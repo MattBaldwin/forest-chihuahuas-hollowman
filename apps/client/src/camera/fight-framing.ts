@@ -38,6 +38,8 @@ const WELL_IN = 0.45;
 const AHEAD_OF = (50 * Math.PI) / 180;
 /** Half a body's breadth, arms and all (m): how much of them could be under a button. */
 const BREADTH = 0.28;
+/** Struck at, all of them is this far inside the picture's half width (NDC). */
+const WHOLE = 0.95;
 
 /** What the turn needs of the view (`ThirdPersonCamera.framing`), in metres and NDC. */
 export interface FramingView {
@@ -83,16 +85,29 @@ function beside(view: Readonly<FramingView>, far: number, aside: number): boolea
   );
 }
 
-/** How far to turn towards `way` (rad, at least 0) until they are beside the player; -1: nowhere. */
-function turnBeside(view: Readonly<FramingView>, far: number, aside: number, way: 1 | -1): number {
-  if (beside(view, far, aside)) return 0;
+/** All of them in the picture and clear of the buttons, wherever that is. */
+function whole(view: Readonly<FramingView>, far: number, aside: number): boolean {
+  const breadth = BREADTH / (Math.max(0.3, view.depth + far * Math.cos(aside)) * view.halfWidth);
+  const x = acrossScreen(view, far, aside);
+  return Math.abs(x) + breadth <= WHOLE && x * view.buttons + breadth <= view.clear;
+}
+
+/** How far to turn towards `way` (rad, at least 0) until they stand as `well` asks; -1: nowhere. */
+function turnUntil(
+  well: typeof beside,
+  view: Readonly<FramingView>,
+  far: number,
+  aside: number,
+  way: 1 | -1,
+): number {
+  if (well(view, far, aside)) return 0;
   for (let out = STRIDE; out < 2 * Math.PI; out += STRIDE) {
-    if (!beside(view, far, aside + way * out)) continue;
+    if (!well(view, far, aside + way * out)) continue;
     let short = out - STRIDE;
     let enough = out;
     for (let i = 0; i < SEARCH; i++) {
       const mid = (short + enough) / 2;
-      if (beside(view, far, aside + way * mid)) enough = mid;
+      if (well(view, far, aside + way * mid)) enough = mid;
       else short = mid;
     }
     return enough;
@@ -124,6 +139,10 @@ function turnToSee(view: Readonly<FramingView>, far: number, aside: number): num
 export const GENTLE = (75 * Math.PI) / 180;
 /** The view holds still through the lunge: until the feet come down (s). */
 export const LUNGE = 0.3;
+/** Let go, it comes round this fast (rad/s). */
+export const COME_ROUND = (90 * Math.PI) / 180;
+/** Running on this long after the dodge or the blow (s), they are leaving the fight. */
+export const LEAVING_AFTER = 0.9;
 /** Come round to someone struck at, it is there when they are this near straight ahead (rad). */
 const THERE = (2 * Math.PI) / 180;
 
@@ -140,6 +159,8 @@ export class FightFraming {
   /** The player dodged round them: 1 on their right (the view comes round to the left), or -1. */
   private round: 1 | -1 | 0 = 0;
   private asked: Asked = 'NO';
+  /** The stick is held on through the strike. */
+  private held = false;
   /** It has come as far round as it was going. */
   private arrived = false;
   /** [0]: how long ago that dodge began (s). [1]: the look a strike out of it ends on (rad). */
@@ -186,11 +207,29 @@ export class FightFraming {
     if (this.asked === 'NO') this.asked = 'SEE';
   }
 
-  /** They strike at the enemy, `yaw` from them: the view starts at once, and comes to look that way. */
-  strike(yaw: number): void {
+  /**
+   * They strike at the enemy, `yaw` from them. With the stick `held` on, the view turns only as far as
+   * shows all of the enemy, and stops as the blow lands: the player means to run on. Else it starts at
+   * once, and comes to look the way of the blow.
+   */
+  strike(yaw: number, held: boolean): void {
     this.asked = 'STRIKE';
+    this.held = held;
     this.arrived = false;
     this.since[1] = yaw;
+  }
+
+  /** The blow has landed: with the stick held on, the view stays where it is. */
+  struck(): void {
+    if (this.asked !== 'STRIKE' || !this.held) return;
+    this.asked = 'NO';
+    // The run starts as the recovery ends: they are leaving from then on.
+    this.since[0] = LUNGE;
+  }
+
+  /** They ran on, past the enemy, and are leaving the fight. */
+  get leaving(): boolean {
+    return this.round !== 0 && this.asked === 'NO' && this.since[0]! > LEAVING_AFTER;
   }
 
   /** The blow is over: once the view has come round, it is an ordinary fight again. */
@@ -204,10 +243,11 @@ export class FightFraming {
   /** How far the view still has to come round (rad, to the left positive). */
   private comeRound(view: Readonly<FramingView>, yaw: number, far: number, aside: number): number {
     if (this.round === 0 || this.asked === 'NO') return 0;
-    if (this.asked === 'SEE') {
+    const least = this.asked === 'STRIKE' && this.held;
+    if (this.asked === 'SEE' || least) {
       if (this.since[0]! < LUNGE) return 0;
-      const by = turnBeside(view, far, aside, this.round);
-      if (by >= 0) return by * this.round;
+      const by = turnUntil(least ? whole : beside, view, far, aside, this.round);
+      if (by >= 0 || least) return Math.max(0, by) * this.round;
     }
     // To the one side only: never there and back in one dodge.
     const off = this.asked === 'STRIKE' ? wrapAngle(this.since[1]! - yaw) : -aside;
@@ -247,6 +287,7 @@ export class FightFraming {
         left = this.comeRound(view, yaw, far, aside);
         this.arrived = Math.abs(left) < THERE;
         if (this.gentle) most = GENTLE;
+        else if (this.asked === 'SEE') most = COME_ROUND;
       } else {
         left = turnToSee(view, far, aside);
         // Where the easy turn alone would have them by then.

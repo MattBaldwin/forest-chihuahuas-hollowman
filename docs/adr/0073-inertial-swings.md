@@ -233,12 +233,13 @@ A second blind review failed the set on the walk and the run: the attacker went 
   compared; the other, a slow turn after every such dodge, is gone). It stays while they run on, and comes
   round when they let go, pull back, attack or block: one way only, at 120 degrees a second at most (75 with reduced
   motion). Let go, it rests with the enemy beside the player and clear of the touch buttons, not behind their head.
-- **An attack out of such a dodge goes to the enemy, and so does the stick** (`HeldPush.strike`, touch only). The view
-  starts round on the press. It cannot be there when the blow lands (0.25 s later, 150 degrees off), so until it is, the
-  camera stands behind the player, further back, and the picture slides to make room on the enemy's side. The press also
-  ends the held way: the stick is read as it will be on the settled view, up being towards the enemy. A thumb held
-  still therefore keeps one heading while the view turns, the ordinary step in applies, and nothing is left to correct
-  when it stops. The view goes to the way of the blow and stays: running on past the enemy does not start another lap.
+- **An attack out of such a dodge goes to the enemy, and so does the stick until the blow lands** (`HeldPush.strike`,
+  touch only), so the ordinary step in applies. From the hit on the stick is plain input again, read on the view as it
+  is. With the stick held on, the view turns only until all of the enemy is in the picture and clear of the buttons,
+  13 degrees at most, and stops at the hit. Room comes from pulling back and sliding the picture, more on the buttons'
+  side. It used to turn 127 degrees and go on after the hit, and the run then went up to 41 degrees off the thumb: the
+  travel was wrong, not the body, because the stick was still being read as on a view that had not arrived. Let go, the
+  view still comes all the way round, at 90 degrees a second. Running on, the fighting view ends as the run begins.
   `dodge-strike.test.ts` plays 120 such dodges in each orientation through the sim, the touch input and the camera.
 - **The fighting view comes and goes over about a second** (it was half of one): it moved unprompted, and showed.
 - **A carried weapon has weight** (`steady-weapon.ts`): the wrist gives up to 40 degrees, so a jog's arms no longer pump

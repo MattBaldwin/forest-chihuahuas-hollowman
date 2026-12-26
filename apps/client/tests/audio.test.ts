@@ -518,6 +518,29 @@ describe('game audio bridge (#75)', () => {
     expect(loaded.some((u) => u.includes('chihuahua-growl'))).toBe(true);
   });
 
+  it('stabs when a thief takes something from camp, wherever the listener is (#50)', async () => {
+    await run(0.1);
+    at(0, 300);
+    await run(0.1);
+    const before = audio.debug().oneShots;
+    const decoded = ctx.decoded.length;
+    store.setState({
+      recentEvents: [
+        {
+          type: 'ENEMY_STOLE',
+          tick: 6,
+          entityId: 11,
+          itemId: 'item.wood',
+          cacheId: 5,
+          at: { x: -2.6, y: 0, z: 2.4 },
+        },
+      ],
+    });
+    await run(0.1);
+    expect(audio.debug().oneShots - before).toBe(1);
+    expect(ctx.decoded.slice(decoded).some((u) => u.includes('stinger-scrape'))).toBe(true);
+  });
+
   it('attaches footsteps to moving players only', async () => {
     store.setState({
       entities: {

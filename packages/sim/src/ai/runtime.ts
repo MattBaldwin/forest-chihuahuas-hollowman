@@ -1,5 +1,11 @@
-import type { EnemyDef } from '@fch/content';
-import { DAMAGE_TYPES, type DamageImmunity, type DamageType, type Phase } from '@fch/protocol';
+import { resolveText, type EnemyDef } from '@fch/content';
+import {
+  DAMAGE_TYPES,
+  type DamageImmunity,
+  type DamageType,
+  type EnemyLineKind,
+  type Phase,
+} from '@fch/protocol';
 import type { Rng } from '@fch/shared';
 import { query } from 'bitecs';
 import type { Components } from '../components';
@@ -8,7 +14,15 @@ import type { LightLineCheck } from '../light/lights';
 import type { PhysicsWorld } from '../physics/physics-world';
 import type { StaticPrimitive } from '../physics/static-world';
 import type { SimWorld } from '../systems/types';
-import { goTo, provoked, withinLeash, type AiStateName, type AiView, type Brain } from './brain';
+import {
+  goTo,
+  provoked,
+  withinLeash,
+  type AiCache,
+  type AiStateName,
+  type AiView,
+  type Brain,
+} from './brain';
 import type { AiConfig } from './config';
 import { NavGrid, type GroundQueries } from './nav/grid';
 import { FootprintIndex } from './nav/obstacles';
@@ -29,6 +43,18 @@ export interface AiLight {
     exclude?: number,
     clear?: LightLineCheck,
   ): number;
+}
+
+/** The camp's caches as a thief sees them (#50: the stash). */
+export interface AiCaches {
+  /** Every cache, in id order. */
+  list(): readonly AiCache[];
+  /** The items in `cache`, one entry per stack, in slot order. */
+  contents(cache: number): readonly string[];
+  /** Take one `itemId` out of `cache`; whether it could. */
+  take(cache: number, itemId: string): boolean;
+  /** Put one `itemId` on the ground at `at` (a thief caught with it); its world item's id. */
+  drop(at: { x: number; y: number; z: number }, itemId: string): number;
 }
 
 export interface AiDeps {
@@ -52,6 +78,10 @@ export interface AiDeps {
   readonly phase: () => Phase;
   /** How far a fighter's swing reaches from its centre: its REACH plus its moveset's hit radius. */
   readonly strikeReach: (eid: number) => number;
+  /** The caches thieves raid (#50); none without it. */
+  readonly caches?: AiCaches;
+  /** Take away a thief that got away (`ENEMY_ESCAPED` is already announced); else it is forgotten. */
+  readonly depart?: (eid: number) => void;
 }
 
 /** An enemy's mind as tests and tools see it. */
@@ -68,6 +98,8 @@ export interface AiStateView {
   watched: boolean;
   /** Passes for its `disguise` right now (#48): not attacking and not unmasked by a status. */
   disguised: boolean;
+  /** What a thief carries off (#50), or null. */
+  carrying: string | null;
 }
 
 /** Things to count per tick (the cost report and its test). */
@@ -273,7 +305,146 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       return null;
     },
     free: (eid) => Combat.state[eid]?.action === 'NONE',
+    raidable: () =>
+      (deps.caches?.list() ?? []).filter((cache) => deps.caches!.contents(cache.id).length > 0),
+    steal(b, cache) {
+      const caches = deps.caches;
+      const thief = b.def.ai.thief;
+      if (!caches || !thief) return null;
+      const held = caches.contents(cache.id);
+      const itemId = thief.prefers.find((id) => held.includes(id)) ?? held[0];
+      if (itemId === undefined || !caches.take(cache.id, itemId)) return null;
+      const p = at(b.eid) ?? { ...cache.at };
+      deps.events.emit({
+        type: 'ENEMY_STOLE',
+        tick: tickNow,
+        entityId: b.eid,
+        itemId,
+        cacheId: cache.id,
+        at: { x: p.x, y: p.y, z: p.z },
+      });
+      say(b, 'STEAL');
+      return itemId;
+    },
+    hideout(b, from, distance) {
+      const me = at(b.eid);
+      if (!me) return null;
+      let dx = me.x - from.x;
+      let dz = me.z - from.z;
+      const len = Math.hypot(dx, dz);
+      const away = len < 1e-3 ? rng.next() * 2 * Math.PI : Math.atan2(dz, dx);
+      let best: PathPoint | null = null;
+      let bestLevel = Number.POSITIVE_INFINITY;
+      // A fan of spots the far side of `from`, past `distance`: the darkest one it can stand in.
+      for (let i = 0; i < 9; i++) {
+        const angle = away + ((i - 4) / 4) * (Math.PI / 3);
+        const r = distance * (1 + 0.25 * rng.next());
+        dx = Math.cos(angle);
+        dz = Math.sin(angle);
+        const spot = view.walkablePointNear(b, { x: from.x + dx * r, z: from.z + dz * r }, 3);
+        if (!spot || Math.hypot(spot.x - from.x, spot.z - from.z) < distance) continue;
+        const level = light.sourceLevelAt({ x: spot.x, y: groundY(spot.x, spot.z) + 1, z: spot.z });
+        if (level < bestLevel) {
+          best = spot;
+          bestLevel = level;
+        }
+      }
+      return best;
+    },
+    depart(b) {
+      if (b.carrying === null || departing.includes(b.eid)) return;
+      const p = at(b.eid) as { x: number; y: number; z: number };
+      deps.events.emit({
+        type: 'ENEMY_ESCAPED',
+        tick: tickNow,
+        entityId: b.eid,
+        itemId: b.carrying,
+        at: { x: p.x, y: p.y, z: p.z },
+      });
+      // Gone with it: announced once, and nothing left to drop when it is taken away.
+      b.carrying = null;
+      departing.push(b.eid);
+    },
   };
+
+  /** Thieves gone this tick: taken away after everyone has thought. */
+  const departing: number[] = [];
+
+  /**
+   * A thief lets go of what it carries (#50), at its feet: a world item anyone can pick up. The
+   * one way an item leaves a thief other than an announced escape, so nothing ever vanishes:
+   * caught, killed, or taken out of the world (despawned at dawn or out of sight).
+   */
+  function dropCarried(b: Brain, p: { x: number; y: number; z: number }, by: number | null): void {
+    if (b.carrying === null) return;
+    const itemId = b.carrying;
+    b.carrying = null;
+    const itemEntityId = deps.caches?.drop(p, itemId) ?? -1;
+    deps.events.emit({
+      type: 'ENEMY_DROPPED_LOOT',
+      tick: tickNow,
+      entityId: b.eid,
+      itemId,
+      itemEntityId,
+      by,
+      at: { x: p.x, y: p.y, z: p.z },
+    });
+  }
+
+  /** A thief says one of its `kind` lines, if it has any (#50): a speech bubble. */
+  function say(b: Brain, kind: EnemyLineKind): void {
+    const lines = b.def.ai.thief?.lines;
+    const group = kind === 'SNEAK' ? lines?.sneak : kind === 'STEAL' ? lines?.steal : lines?.caught;
+    if (!group || group.length === 0) return;
+    const line = group[Math.floor(rng.next() * group.length)] ?? group[0];
+    const p = at(b.eid);
+    if (!line || !p) return;
+    deps.events.emit({
+      type: 'ENEMY_SPOKE',
+      tick: tickNow,
+      entityId: b.eid,
+      kind,
+      text: resolveText(line),
+      at: { x: p.x, y: p.y + b.def.body.height, z: p.z },
+    });
+  }
+
+  /**
+   * A thief is caught (#50) when a foe's body comes within its `contactRadius`, or a blow lands
+   * on it: it drops what it carries at its feet (a world item anyone can pick up) and flees from
+   * whoever caught it. Held or not: being looked at does not save it from a hand on its collar.
+   */
+  function caughtThief(
+    b: Brain,
+    p: { x: number; y: number; z: number },
+    fighters: readonly Candidate[],
+  ): AiStateName | undefined {
+    const thief = b.def.ai.thief;
+    if (!thief) return undefined;
+    const health = Health.current[b.eid] ?? 0;
+    const hurt = health < b.healthWas;
+    b.healthWas = health;
+    let by: number | null = null;
+    let byDistance = Number.POSITIVE_INFINITY;
+    for (const f of fighters) {
+      if (f.eid === b.eid || !hostile(c, b.eid, f.eid)) continue;
+      const d = Math.max(0, Math.hypot(f.x - p.x, f.z - p.z) - (Hitbox.radius[f.eid] ?? 0));
+      if (d < byDistance) {
+        byDistance = d;
+        by = f.eid;
+      }
+    }
+    const touched = by !== null && byDistance <= thief.contactRadius;
+    if (!touched && !hurt) return undefined;
+    if (b.carrying === null && (b.state === 'FLEE' || !touched)) return undefined;
+    const threat = by !== null ? at(by) : null;
+    b.fleeFrom = threat ? { x: threat.x, z: threat.z } : { x: p.x, z: p.z };
+    b.raid = null;
+    b.raidReadyAt = tickNow + ticksIn(thief.raidCooldownSeconds);
+    dropCarried(b, p, touched ? by : null);
+    say(b, 'CAUGHT');
+    return 'FLEE';
+  }
 
   function groundY(x: number, z: number): number {
     return physics.groundHeightAt(x, z) ?? 0;
@@ -440,6 +611,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (!p) continue;
       CombatControl.buttons[b.eid] = 0;
       if (Combat.state[b.eid]?.action === 'DEFEATED') {
+        // A thief struck down (#50) drops what it carries, even to a killing blow.
+        dropCarried(b, p, null);
         goTo(b, null, 'STOP');
         b.face = null;
         continue;
@@ -464,7 +637,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (!b.watched && b.def.ai.heldBy.length > 0) {
         b.watched = deps.statuses.any(b.eid, b.def.ai.heldBy);
       }
-      let next = answerLight(b, p);
+      // A thief caught (#50) drops what it carries and runs, before anything else.
+      let next = caughtThief(b, p, fighters) ?? answerLight(b, p);
       // A `GUARDED` one fights only while provoked (#64): when that ends, it goes home.
       if (
         !next &&
@@ -489,6 +663,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         next = 'FLEE';
       }
       if (next) enter(b, next);
+      // A thief slithering on after being watched (#50) says so, now and then.
+      const thief = b.def.ai.thief;
+      if (thief && b.wasWatched && !b.watched && (b.state === 'STEAL' || b.state === 'ESCAPE')) {
+        if (tick >= b.sneakLineAt) {
+          say(b, 'SNEAK');
+          b.sneakLineAt = tick + ticksIn(thief.sneakLineSeconds);
+        }
+      }
+      b.wasWatched = b.watched;
       // A held enemy still perceives, but neither moves nor acts. One that strikes while held
       // (#48) keeps thinking, so it picks its target and attacks whoever walks within reach; its
       // movement stays held (the steering below never moves a held body).
@@ -498,6 +681,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       CombatControl.buttons[b.eid] = b.buttons;
       b.buttons = 0;
       CombatControl.yaw[b.eid] = aimYaw(b, p);
+    }
+
+    // Thieves that got away are gone.
+    for (const eid of departing.splice(0)) {
+      if (deps.depart) deps.depart(eid);
+      else runtime.forget(eid);
     }
 
     // Path searches, oldest request first, within the budget.
@@ -752,7 +941,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     }
   }
 
-  return {
+  const runtime: AiRuntime = {
     provoked(eid) {
       const b = brains.get(eid);
       return b !== undefined && provoked(b, view);
@@ -815,6 +1004,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         fleeFrom: null,
         provokedBy: null,
         provokedUntil: -1,
+        carrying: null,
+        robbedAt: null,
+        raid: null,
+        raidReadyAt: tickNow,
+        sneakLineAt: tickNow,
+        wasWatched: false,
+        healthWas: Health.current[eid] ?? 0,
       };
       brains.set(eid, b);
       // A stalker needs to know who looks at it (#45).
@@ -829,6 +1025,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       enter(b, 'IDLE');
     },
     forget(eid) {
+      // A thief taken out of the world still carrying (#50: despawned at dawn or out of sight)
+      // leaves the item where it stood.
+      const b = brains.get(eid);
+      const p = at(eid);
+      if (b && p) dropCarried(b, p, null);
       brains.delete(eid);
       exposed.delete(eid);
       deps.observation.forget(eid);
@@ -870,9 +1071,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           b.def.disguise !== undefined &&
           !b.attacking &&
           !deps.statuses.any(b.eid, b.def.disguise.droppedBy),
+        carrying: b.carrying,
       };
     },
     grid,
     counters,
   };
+  return runtime;
 }
