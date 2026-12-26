@@ -92,6 +92,65 @@ export function lowSpot(world: WorldData): LowSpot | null {
   return best?.spot ?? null;
 }
 
+/**
+ * The spot to try hiding at (#333, `?spawn=hide`): a trunk 1.2 m thick lying in the open, the player
+ * close behind it, and beyond it, facing them, a place for an enemy.
+ */
+export interface HideSpot extends LowSpot {
+  enemy: { x: number; y: number; z: number; yaw: number };
+}
+
+const THICK = 0.6;
+/** From the trunk's middle to the player, and to the enemy (m). */
+const BEHIND = 1.35;
+const BEYOND = 7;
+
+export function hideSpot(world: WorldData): HideSpot | null {
+  const { trees } = world;
+  const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
+  const solids: { x: number; z: number; r: number }[] = [
+    ...world.blockers.map((b) => ({ x: b.x, z: b.z, r: b.radius })),
+    ...world.logs.map((l) => ({ x: l.x, z: l.z, r: l.length / 2 })),
+    ...[...world.pois, ...world.landmarks].map((s) => ({ x: s.x, z: s.z, r: s.radius })),
+  ];
+  for (let i = 0; i < trees.x.length; i++)
+    if (Math.hypot(trees.x[i]!, trees.z[i]!) < FAR + 20)
+      solids.push({ x: trees.x[i]!, z: trees.z[i]!, r: trees.radius[i]! });
+  let best: { room: number; x: number; z: number } | null = null;
+  for (let x = -FAR; x <= FAR; x += 4)
+    for (let z = -FAR; z <= FAR; z += 4) {
+      const out = Math.hypot(x, z);
+      if (out < NEAR || out > FAR) continue;
+      const h = ground(x, z);
+      let room = h < -0.15 ? 0 : Infinity;
+      for (let s = -8; s <= 5 && room > (best?.room ?? 0); s++) {
+        if (Math.abs(ground(x, z + s) - h) > 0.25) room = 0;
+        for (const o of solids) {
+          if (room <= (best?.room ?? 0)) break;
+          room = Math.min(room, Math.hypot(o.x - x, o.z - z - s) - o.r);
+        }
+      }
+      if (room > (best?.room ?? 1.5)) best = { room, x, z };
+    }
+  if (!best) return null;
+  const { x, z } = best;
+  const at = (dz: number, yaw: number) => ({ x, y: ground(x, z + dz) + 0.05, z: z + dz, yaw });
+  return {
+    log: {
+      ...{ x, y: ground(x, z) + THICK, z, yaw: 0, pitch: 0 },
+      ...{ length: 5, radius: THICK, featureId: 0 },
+    },
+    // Yaw 0 faces -Z, over the trunk; the enemy looks back at them.
+    start: at(BEHIND, 0),
+    enemy: at(-BEYOND, Math.PI),
+  };
+}
+
+export function withHideLog(world: WorldData): WorldData {
+  const spot = hideSpot(world);
+  return spot ? { ...world, logs: [...world.logs, spot.log] } : world;
+}
+
 /** The world with that log in it. */
 export function withLowLog(world: WorldData): WorldData {
   const spot = lowSpot(world);

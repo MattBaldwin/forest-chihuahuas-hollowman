@@ -13,6 +13,8 @@
  * shader warm-up one of everything (faded bodies and severed pieces included), so no program
  * compiles mid-play.
  */
+import { DEFAULT_COMBAT } from '@fch/sim';
+import { PLAYER_HEIGHT } from './swing-aim';
 import type { CombatFeedbackDef } from '@fch/content';
 import type { EntityId, HitLocation, SimEvent } from '@fch/protocol';
 import {
@@ -107,13 +109,18 @@ export interface CombatPresenterOptions {
    */
   feedback?: CombatFeedback;
   /** The swing to draw for `ATTACK_STARTED`'s `move` and `step` (#310), when content names one. */
-  swingFor?: (move: string | undefined, step: number) => string | undefined;
+  swingFor?: (
+    move: string | undefined,
+    step: number,
+  ) => { motion: string; flat: boolean } | undefined;
 }
 
 /** What the presenter reads of the `combat-feedback` content. */
 export type CombatFeedback = Omit<CombatFeedbackDef, 'id'>;
 
 /** Agent's choice, tuned by eye. */
+/** A flat swing passes at this height, whoever ducks under it (m above the feet, #333). */
+const FLAT_HEIGHT = DEFAULT_COMBAT.flatHeightFraction * PLAYER_HEIGHT;
 const FADE_DELAY = 0.5;
 const FADE_SECONDS = 1.1;
 /** A faded (downed) body stays faintly visible: it can still be revived. */
@@ -532,12 +539,13 @@ export class CombatPresenter {
     if (!character) return;
     const local = e.entityId === this.options.localId();
     if (local) character.confirmSwing();
-    const motion = this.options.swingFor?.(e.move, e.step ?? 0);
+    const swing = this.options.swingFor?.(e.move, e.step ?? 0);
     const drawn =
-      motion !== undefined &&
+      swing !== undefined &&
       (local ||
         character.startSwing({
-          motion,
+          motion: swing.motion,
+          ...(swing.flat ? { height: FLAT_HEIGHT } : {}),
           windup: e.windupMs / 1000,
           active: e.activeMs / 1000,
           recovery: e.recoveryMs / 1000,

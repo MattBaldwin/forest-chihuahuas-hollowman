@@ -1,10 +1,36 @@
-import { INPUT_BUTTON } from '@fch/protocol';
+import { emptyInput, INPUT_BUTTON } from '@fch/protocol';
 import { createSim, initSim } from '@fch/sim';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SINGLE_PLAYER_SEED } from '../src/net/single-player-seed';
-import { lowSpot, withLowLog } from '../src/net/low-log';
+import { hideSpot, lowSpot, withHideLog, withLowLog } from '../src/net/low-log';
 import { wantsTestSpawn } from '../src/net/starter-kit';
 import { worldForSeed } from '../src/world';
+
+describe('?spawn=hide', () => {
+  beforeAll(() => initSim());
+
+  it('hides whoever crouches behind the trunk, and not whoever stands', () => {
+    const seed = worldForSeed(SINGLE_PLAYER_SEED);
+    const world = withHideLog(seed);
+    const spot = hideSpot(seed)!;
+    const noticed = (buttons: number) => {
+      const sim = createSim({ seed: 'hide', mode: 'SINGLE_PLAYER', world });
+      sim.addPlayer('p', { displayName: 'P' });
+      sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, ...spot.start });
+      const step = (t: number) => {
+        sim.applyInput('p', { ...emptyInput(t, sim.tick + 1), yaw: spot.start.yaw, buttons });
+        sim.tickOnce();
+      };
+      for (let t = 1; t <= 10; t++) step(t);
+      const enemy = sim.spawnEnemy('enemy.practice-hollowed', spot.enemy, spot.enemy.yaw);
+      for (let t = 11; t <= 60; t++) step(t);
+      const at = sim.snapshot().entities[enemy]!.transform!;
+      return spot.enemy.z + 1 < at.z;
+    };
+    expect(noticed(0)).toBe(true);
+    expect(noticed(INPUT_BUTTON.CROUCH)).toBe(false);
+  });
+});
 
 /* The test spot to crawl at (#333). */
 describe('?spawn=low', () => {

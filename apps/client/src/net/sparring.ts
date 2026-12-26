@@ -201,6 +201,11 @@ export function sparFights(search: string): boolean {
   return DEBUG_HANDLES && new URLSearchParams(search).get('sparfights') === '1';
 }
 
+/** `?sparflat=1`: that target fights with one slow swing, flat at head height, to duck (#333). */
+export function sparFlat(search: string): boolean {
+  return DEBUG_HANDLES && new URLSearchParams(search).get('sparflat') === '1';
+}
+
 /** `?sparsecond=2.5:1.5`: another enemy like it, so far ahead and to the right (m, #310). */
 export function sparSecond(search: string): { ahead: number; right: number } | undefined {
   const [ahead, right] = (new URLSearchParams(search).get('sparsecond') ?? '')

@@ -39,7 +39,9 @@ import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { playCue } from '../audio/cues';
 import { attackStep } from '../net/attack-step';
-import { withLowLog } from '../net/low-log';
+import { withHideLog, withLowLog } from '../net/low-log';
+import { sparFlat } from '../net/sparring';
+import { sparContent } from '../net/spar-content';
 import { wantsTestSpawn } from '../net/starter-kit';
 import { dodgeView } from '../net/sparring';
 import { dodgePast, passedOn } from '../net/dodge-past';
@@ -551,8 +553,13 @@ export function createGameScene({
       } = await (early?.seed === seed ? early.world : loadClientWorld(seed));
       provideTexturePixels(textures);
       // A test launch may ask for a trunk to crawl under (#333); the authority adds the same one.
-      const low = launch && wantsTestSpawn(window.location.search) === 'low';
-      const worldData = low ? withLowLog(seedWorld) : seedWorld;
+      const spawn = launch && wantsTestSpawn(window.location.search);
+      const worldData =
+        spawn === 'low'
+          ? withLowLog(seedWorld)
+          : spawn === 'hide'
+            ? withHideLog(seedWorld)
+            : seedWorld;
       gameLoadMark('worldgen');
       const staticWorld = worldColliders(worldData);
       // The camera collides with its own world, built here behind the loading screen: the same
@@ -757,7 +764,8 @@ export function createGameScene({
         applyLook: (root) => look0.applyTo(root),
         overlayParent: renderer.domElement.parentElement,
         feedback: combatFeedbackFor(gameContent()),
-        swingFor: (move, step) => swingFor(gameContent(), move, step),
+        swingFor: (move, step) =>
+          swingFor(sparFlat(location.search) ? sparContent() : gameContent(), move, step),
       });
       scene.add(combat.root);
       const presenter = combat;

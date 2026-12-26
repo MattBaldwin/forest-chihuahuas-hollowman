@@ -12,7 +12,7 @@
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
  * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), SECOND (another enemy: "ahead:right" of the player, m), VIEW (once|asked: `?dodgeview`), FIGHTS (it hits back), AHEAD (how far off the target stands, m),
  * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp; low:
- * before a trunk to crawl under), CROUCH="0.2,2" (s: tap crouch then), ALONE (no sparring partner).
+ * before a trunk to crawl under; hide: behind one, an enemy beyond it), CROUCH="0.2,2" (s: tap crouch then), ALONE (no sparring partner), FLAT (the target swings level at head height).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
 import { execFileSync } from 'node:child_process';
@@ -135,6 +135,7 @@ const query = new URLSearchParams({
   ...(env.AHEAD ? { sparat: env.AHEAD } : {}),
   ...(env.TALL ? { spartall: env.TALL } : {}),
   ...(env.FIGHTS ? { sparfights: '1' } : {}),
+  ...(env.FLAT ? { sparflat: '1' } : {}),
   ...(env.SECOND ? { sparsecond: env.SECOND } : {}),
   ...(env.VIEW ? { dodgeview: env.VIEW } : {}),
   quality: env.QUALITY ?? 'medium',

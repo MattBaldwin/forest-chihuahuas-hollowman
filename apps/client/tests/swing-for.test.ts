@@ -7,7 +7,8 @@ describe('swingFor (#310)', () => {
 
   it('finds each swing of a chain from the move and step an attack announces', () => {
     const chain = [0, 1, 2].map((step) => swingFor(content, 'moveset.club:LIGHT', step));
-    expect(chain).toEqual(['forehand', 'backhand', 'overhead']);
+    expect(chain.map((c) => c?.motion)).toEqual(['forehand', 'backhand', 'overhead']);
+    expect(chain.some((c) => c?.flat)).toBe(false);
   });
 
   it('names none for a move without a swing, an unknown moveset, or no move', () => {
