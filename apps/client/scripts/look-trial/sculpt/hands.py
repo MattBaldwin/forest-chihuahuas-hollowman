@@ -95,7 +95,7 @@ def tendons(og, bones):
     return out
 
 
-def detail_hands(o, bones, tendon, joint, nail):
+def detail_hands(o, bones, tendon, joint, nail, short=False):
     """Raises tendons and knuckles, creases the joints and beds the nails; returns what to paint."""
     q, n, og = points(o), normals(o), painted(o, "orig")
     who, run, back, off = on_finger(og, bones)
@@ -106,6 +106,9 @@ def detail_hands(o, bones, tendon, joint, nail):
     wrinkle = f * smooth(0.3, 0.7, back) * sum(gauss(run - c, 0.022) * ((who > 1) | (c > 1.5)) for c in (0.93, 1.03, 1.95, 2.03))
     wide = np.where(who == 1, 0.0062, 0.0050)
     plate = ((np.abs(off) / wide) ** 2.4 + (np.abs(run - 2.92 - 0.05 * (who == 1)) / 0.42) ** 2.4) ** (1 / 2.4)  # an oval, not a square
+    if short:  # cut to the fingertip, squarer, and within the finger's own width
+        half = np.where(who == 1, 0.0056, 0.0042)
+        plate = ((np.abs(off) / half) ** 3.2 + (np.abs(run - 2.80) / 0.24) ** 3.2) ** (1 / 3.2)
     bed = f * smooth(1.08, 0.9, plate) * smooth(0.25, 0.55, back)
     rim = f * gauss(plate - 1.05, 0.10) * smooth(0.25, 0.55, back)
     cord = tendons(og, bones)

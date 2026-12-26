@@ -279,9 +279,9 @@ export class Carriage extends Bone {
       0.34,
     );
     // Its limit is a soft one there: a hard stop drags it round as fast as the rules turn.
-    const lag = (s: Spring, most: number) => {
+    const lag = (s: Spring, most: number, soft = 2.3) => {
       const behind = s.to(this.heading, span * (1 - 0.45 * low)) - this.heading;
-      const wide = most * 2.3;
+      const wide = most * soft;
       const upright = MathUtils.clamp(behind, -most, most);
       return MathUtils.lerp(upright, wide * Math.tanh(behind / wide), low) * share;
     };
@@ -290,7 +290,9 @@ export class Carriage extends Bone {
     const within = (own: number, base: number, most: number) =>
       MathUtils.lerp(own, MathUtils.clamp(own, base - most, base + most), this.held * share);
     const hipLag = within(lag(this.hipYaw, 0.95), bases, 0.4);
-    const chestLag = within(lag(this.chestYaw, 0.7), hipLag, 0.75);
+    // The torch is on the new heading at once: on the way there, a chest left further behind would
+    // have it through the hip.
+    const chestLag = within(lag(this.chestYaw, 0.7, 1.25), hipLag, 0.75);
     const headLag = within(lag(this.headYaw, 0.45), chestLag, 0.75);
 
     for (const f of feet) this.stand(f, span, speed, fresh, hipLag, share, x, z);

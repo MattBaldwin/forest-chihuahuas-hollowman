@@ -269,6 +269,16 @@ class Player(Hollowed):
         self.w = self.w * (1 - k) + np.eye(len(self.names))[self.names.index("head")] * k
         eye, _ = eye_fit(self.p0, self.g, "l")
         self.used = np.unique(np.concatenate([np.array(f) for f in self.g["body"]]))
+        # Softer joints in the hand, and softer still at the wrist: bent, they kinked in straight edges.
+        whole = make("whole", self.p0, self.g["body"])
+        links = edges(whole)
+        bpy.data.objects.remove(whole)
+        t, _ = self.arm_at(self.p0)
+        soft, softer = relax(self.w, links, 2), relax(self.w, links, 7)
+        k = smooth(1.75, 1.95, t)[:, None]
+        wrist = np.exp(-(((t - 1.98) / 0.14) ** 2))[:, None] * (t > 0)[:, None]
+        self.w = self.w * (1 - k) + soft * k
+        self.w = self.w * (1 - wrist) + softer * wrist
         self.p = shape_hands(grown(self.p0, eye), self.w, self.names, self.bones, finger=0.9, knob=0.10, palm=0.95)
         self.near = cKDTree(self.p[self.used])
         self.eyes = [eye_fit(self.p, self.g, s) for s in "lr"]
@@ -467,7 +477,7 @@ class Player(Hollowed):
         o = make("hands", self.p, faces)
         paint(o, self.p0[np.unique(np.concatenate([np.asarray(f) for f in faces]))], "orig")
         subdivide(o, 2)
-        on = detail_hands(o, self.bones, 0.0008, 0.0005, 0.0006)
+        on = detail_hands(o, self.bones, 0.0008, 0.0005, 0.00015, short=True)
         q, og, cav = points(o), painted(o, "orig"), cavity(o, 8)
         FL = rgb("#c25c43")
         c = np.tile(rgb("#c98c66"), (len(q), 1))
@@ -476,8 +486,8 @@ class Player(Hollowed):
         c = blend(c, rgb("#e2ae86"), 0.45 * on["cord"])
         c = blend(c, FL, np.clip(0.5 * on["knuckle"] + 0.38 * on["finger"] * smooth(2.3, 2.9, on["run"]), 0, 0.6))
         c = blend(c, rgb("#8a5240"), 0.22 * np.maximum(on["crease"], on["wrinkle"]))
-        c = blend(c, rgb("#e6b99c"), 0.8 * on["nail"])
-        c = blend(c, rgb("#7a4a38"), 0.7 * on["rim"])
+        c = blend(c, rgb("#e2a98a"), 0.7 * on["nail"])
+        c = blend(c, rgb("#9a5c46"), 0.45 * on["rim"])
         c = blend(c, rgb("#6b4630"), 0.22 * smooth(0.5, 0.8, fbm(q * 60, 61)) * (0.4 + on["finger"]))
         paint(o, c)
         self.parts.append([o, None, "hands"])
@@ -1064,7 +1074,7 @@ class Player(Hollowed):
             yield y - 0.172
 
 
-TRIS = dict(hands=2600, skin=3500, eye0=150, eye1=150, mouth=60, ink=340, hair=5200, tee=500, shirt=2900, cuffs=900, collar=600, trousers=1950, buckle=230, boots=1500, bag=1500, roll=450, straps=700)
+TRIS = dict(hands=3500, skin=3350, eye0=150, eye1=150, mouth=60, ink=340, hair=4850, tee=500, shirt=2700, cuffs=900, collar=600, trousers=1850, buckle=230, boots=1500, bag=1400, roll=450, straps=700)
 JOINT = {"hips": "Hips", "belly": "Abdomen", "neck": "Neck", "head": "Head", "clav": "Shoulder", "arm": "UpperArm", "fore": "LowerArm", "hand": "Hand", "thigh": "UpperLeg", "shin": "LowerLeg", "foot": "Foot"}
 
 
@@ -1126,7 +1136,12 @@ if __name__ == "__main__":
     import bake
 
     strips = [o for o, _, _ in H.parts if o.get("strip")]
-    pairs = [(o, bake.lighten(o, TRIS[k], k + "-low")) for o, _, k in H.parts if o not in strips]
+    def spare(o, k):  # the forearms are plain tubes: their triangles go to the fingers
+        if k != "hands":
+            return None
+        return np.clip(1.15 - 0.75 * smooth(1.8, 2.3, H.arm_at(painted(o, "orig"))[0]), 0, 1)
+
+    pairs = [(o, bake.lighten(o, TRIS[k], k + "-low", spare(o, k))) for o, _, k in H.parts if o not in strips]
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(folder, "player.blend"))
     lows = [l for _, l in pairs]
     face = lambda c: 1.9 if c[1] > 1.5 and c[2] > 0.06 else 1.0 if c[1] > 1.4 else 1.15
