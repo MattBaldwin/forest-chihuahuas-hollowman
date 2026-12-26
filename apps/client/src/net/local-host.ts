@@ -119,6 +119,11 @@ export interface LocalGameOptions {
    * session preset decides (off in all).
    */
   campfireOn?: boolean;
+  /**
+   * Keep Mark and send the night's wave for this game (#51: `?nightwaves=on`; test-kit builds
+   * only). Absent: the session preset decides (off in all).
+   */
+  nightWavesOn?: boolean;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -213,6 +218,7 @@ export class LocalGameHost {
       ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
       ...(this.options.campfireOn ? { campfireOn: true } : {}),
+      ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),
@@ -270,6 +276,7 @@ export class LocalGameHost {
       sim.wildChihuahuaSync(),
       sim.enemySync(), // which enemy each is, for its sounds (#49)
       sim.campfireSync(), // the camp fire, when this game simulates it (#52)
+      sim.markSync(LOCAL_PLAYER_ID), // the player's Mark, when this game keeps it (#51)
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
