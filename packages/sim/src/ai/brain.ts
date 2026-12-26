@@ -12,6 +12,10 @@ export const AI_STATES = [
   'ATTACK',
   'FLEE',
   'STUNNED',
+  /** A thief (#50) goes to a cache and takes one item. */
+  'STEAL',
+  /** A thief with an item runs for the dark, and is gone. */
+  'ESCAPE',
 ] as const;
 export type AiStateName = (typeof AI_STATES)[number];
 
@@ -94,6 +98,27 @@ export interface Brain {
   /** A `GUARDED` one fights this foe (it hit it, or ignored a warning) until `provokedUntil`. */
   provokedBy: number | null;
   provokedUntil: number;
+
+  /** A thief (#50): the item it carries off, or null. */
+  carrying: string | null;
+  /** The cache it is raiding, or null. */
+  raid: number | null;
+  /** Earliest tick it may set out on a raid (after a failed one). */
+  raidReadyAt: number;
+  /** Earliest tick for its next `SNEAK` line. */
+  sneakLineAt: number;
+  /** Whether it was held by being watched last tick (it says a `SNEAK` line as it moves on). */
+  wasWatched: boolean;
+  /** Its health last tick (a blow makes a thief drop what it carries). */
+  healthWas: number;
+}
+
+/** A store a thief raids (#50: the camp stash). */
+export interface AiCache {
+  readonly id: number;
+  /** Its centre on the ground. */
+  readonly at: { x: number; y: number; z: number };
+  readonly radius: number;
 }
 
 /** What a state may read and do (`runtime.ts` builds it each tick). */
@@ -117,6 +142,38 @@ export interface AiView {
   walkablePointNear(b: Brain, around: PathPoint, radius: number): PathPoint | null;
   /** Whether the fighter is free to start an attack (not attacking, staggered or down). */
   free(eid: number): boolean;
+  /** Caches a thief could take something from now (not empty), in id order (#50). */
+  raidable(): readonly AiCache[];
+  /**
+   * A thief at `cache` takes one item: the first of its `prefers` there, else the first the cache
+   * holds. Announces it (`ENEMY_STOLE`, a `STEAL` line). Returns the item, or null if none.
+   */
+  steal(b: Brain, cache: AiCache): string | null;
+  /**
+   * The darkest walkable spot (least light from sources) at least `distance` from `from`, of a
+   * few tried in its direction away; null if none could be found.
+   */
+  hideout(b: Brain, from: PathPoint, distance: number): PathPoint | null;
+  /** A thief that reached its hideout is gone with what it carries (`ENEMY_ESCAPED`). */
+  depart(b: Brain): void;
+}
+
+/** From a thief's centre to the edge of `cache`, metres (0 inside it). */
+export function toCache(v: AiView, b: Brain, cache: AiCache): number {
+  const p = v.position(b.eid);
+  if (!p) return Number.POSITIVE_INFINITY;
+  return Math.max(0, Math.hypot(p.x - cache.at.x, p.z - cache.at.z) - cache.radius);
+}
+
+/** A point on the near edge of `cache`, where a thief stands to reach in. */
+export function cacheEdge(v: AiView, b: Brain, cache: AiCache): PathPoint {
+  const p = v.position(b.eid) ?? cache.at;
+  const dx = p.x - cache.at.x;
+  const dz = p.z - cache.at.z;
+  const len = Math.hypot(dx, dz);
+  const r = cache.radius + b.def.body.radius;
+  if (len < 1e-3) return { x: cache.at.x + r, z: cache.at.z };
+  return { x: cache.at.x + (dx / len) * r, z: cache.at.z + (dz / len) * r };
 }
 
 /** A state of the machine: what it does each tick, and what it turns into. */
@@ -198,10 +255,14 @@ export function provoked(b: Brain, v: AiView): boolean {
 }
 
 /**
- * The calm states' shared check: what has its attention now. A hunter alert to someone gives
- * chase; anything it is suspicious of, it goes to look at.
+ * The calm states' shared check: what has its attention now. A thief with a cache to raid goes
+ * for it; a hunter alert to someone gives chase; anything it is suspicious of, it goes to look at.
  */
 export function noticed(b: Brain, v: AiView): AiStateName | undefined {
+  // A thief (#50) goes for a cache with something in it before anything else.
+  if (b.def.ai.thief && !b.returning && v.tick >= b.raidReadyAt && v.raidable().length > 0) {
+    return 'STEAL';
+  }
   const top = mostAware(b, v);
   if (b.def.ai.temperament === 'GUARDED') return guarded(b, v, top);
   if (top && top.awareness >= v.config.alertAwareness && b.def.ai.temperament === 'HUNTER') {

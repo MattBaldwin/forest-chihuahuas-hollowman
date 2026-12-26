@@ -3,6 +3,7 @@ import { loadGameContent } from '../src/game-content';
 import { ContentRegistry, formatIssue } from '../src/registry';
 import EnemyTableType from '../src/types/enemy-table';
 import EnemyType from '../src/types/enemy';
+import ItemType from '../src/types/item';
 import GoreProfileType from '../src/types/gore-profile';
 import MovesetType from '../src/types/moveset';
 
@@ -81,13 +82,14 @@ describe('enemies (#44)', () => {
     expect(issuesFor([enemy({ loot: 'Not An Id' })]).join()).toMatch(/loot-table/);
   });
 
-  it('loads with the game content: the plain test enemy, the Hollowed (#46), Bark Skins (#48), the wild chihuahua body (#64)', () => {
+  it('loads with the game content: the plain test enemy, the Hollowed (#46), Bark Skins (#48), Snot Meat (#50), the wild chihuahua body (#64)', () => {
     const content = loadGameContent();
     const enemies = content.all(EnemyType);
     expect(enemies.map((e) => e.id).sort()).toEqual([
       'enemy.bark-skin',
       'enemy.hollowed',
       'enemy.practice-hollowed',
+      'enemy.snot-meat',
       'enemy.wild-chihuahua',
     ]);
     const practice = content.require(EnemyType, 'enemy.practice-hollowed');
@@ -95,6 +97,31 @@ describe('enemies (#44)', () => {
     expect(practice.ai.alertRadius).toBe(0); // hunts alone: the default
     // It commits to a swing: it turns slower while winding up than when walking.
     expect(practice.ai.attackTurnRateDegrees).toBeLessThan(practice.ai.turnRateDegrees);
+  });
+
+  it('makes Snot Meat a thief who moves only unseen and keeps out of firelight (#50)', () => {
+    const content = loadGameContent();
+    const s = content.require(EnemyType, 'enemy.snot-meat');
+    expect(s.ai.movesOnlyWhenUnseen).toBe(true); // Lore #15: look-to-freeze
+    expect(s.light.kind).toBe('AVOID'); // a minion: no firelight
+    expect(s.ai.temperament).toBe('WARY'); // after the cache, not the campers
+    const thief = s.ai.thief!;
+    // Fuel first, then marshmallows; every preference is real content.
+    expect(thief.prefers).toEqual(['item.wood', 'item.stick', 'item.marshmallow']);
+    for (const id of thief.prefers) expect(content.get(ItemType, id)).toBeDefined();
+    expect(thief.lines.sneak).toContain('*slithers*');
+    expect(thief.lines.steal).toEqual(expect.arrayContaining(['Yoink.', "You weren't looking."]));
+    expect(thief.lines.caught.length).toBeGreaterThan(0);
+    // Nothing else steals.
+    for (const e of content.all(EnemyType)) if (e.id !== s.id) expect(e.ai.thief).toBeUndefined();
+    // He creeps in from the camp's edge after dark.
+    const edge = content.require(EnemyTableType, 'enemy-table.campground-edge');
+    expect(edge.entries.find((e) => e.enemy === s.id)?.phases).toEqual(['DUSK', 'NIGHT']);
+  });
+
+  it('refuses a thief that prefers something that is not an item', () => {
+    const issues = issuesFor([enemy({ ai: { thief: { prefers: ['item.no-such-thing'] } } })]);
+    expect(issues.join('\n')).toMatch(/prefers/);
   });
 
   it('makes Bark Skins pass for trees, stalk unseen, wait in reach, and burn (#48)', () => {

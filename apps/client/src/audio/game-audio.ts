@@ -37,6 +37,8 @@ import { LoopVoice, playOneShot } from './voices';
 const CHIHUAHUA_BARK = 'sound.chihuahua-bark';
 const CHIHUAHUA_GROWL = 'sound.chihuahua-growl';
 const CHIHUAHUA_MOUTH_HEIGHT = 0.25;
+/** A thief got something from the camp (#50): unpanned, for everyone. */
+const THEFT_STAB = 'sound.theft-stab';
 
 export interface GameAudioOptions {
   engine: AudioEngine;
@@ -286,9 +288,16 @@ export class GameAudio {
 
   /**
    * A wild chihuahua's voice (#64), from where it is: its bark (heard from up to its event's
-   * radius, so players can find it) and the growl that warns before it bites.
+   * radius, so players can find it) and the growl that warns before it bites. And the stab of a
+   * theft from camp (#50), unpanned.
    */
   private voiceOf(e: SimEvent, state: ClientGameState): void {
+    if (e.type === 'ENEMY_STOLE') {
+      if (!this.engine.running) return;
+      this.oneShots++;
+      void playOneShot(this.engine, this.sound(THEFT_STAB), { random: this.random });
+      return;
+    }
     let at: { x: number; y: number; z: number } | undefined;
     let sound: string | undefined;
     if (e.type === 'CHIHUAHUA_BARKED') {
