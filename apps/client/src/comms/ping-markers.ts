@@ -8,12 +8,19 @@
  * A marker off screen (or behind the camera) sits on the screen's edge with an arrow pointing
  * to it. Every marker shows its type and the distance from the local player.
  *
- * A `ring` marker (#296 round 10: a downed teammate) is compact and sits on what it marks: a
- * 44 px disc with its glyph, a ring round it that empties as their time runs out, and a short
- * stem down onto the body. It never moves off the body to make room; its words (who, how long,
- * how far) are in fixed rows at the top of the screen instead (`TeammateRows`). Off screen or
- * behind the camera it sits on the screen's edge with an arrow, like any marker. It never fades
- * below `DOWNED_MIN_OPACITY`.
+ * A `ring` marker (a downed teammate; #296 round 12 redesign) takes one of three forms, chosen
+ * each frame by `ringMode`. Its words (who, how long, how far) are always in the fixed rows at
+ * the top of the screen (`TeammateRows`), so the marker carries none:
+ * - `ground`: within `GROUND_RING_M` with any of the body on screen: no disc and no arrow, a ring
+ *   on the ground round the body (the gather ring's shape, in the downed pink), its arc what is
+ *   left of their time.
+ * - `stem`: farther, with the body on screen: a 44 px disc lifted clear above the body (and the
+ *   local player, the controls and other discs), a stem down to a foot on the body.
+ * - `edge`: off screen, behind the camera, or wholly under a control: a disc on the screen's
+ *   edge, its arrow aimed from where the disc ends up (after sliding clear of the controls and
+ *   of other teammates' discs) to the body's true place.
+ * Two teammates never share a disc: each disc placed in a frame is kept off by the next. It never
+ * fades below `DOWNED_MIN_OPACITY`.
  */
 import { resolveText, type PingIcon } from '@fch/content';
 import { Vector3, type Camera } from 'three';
@@ -71,6 +78,74 @@ const LIFT_GAP = 6;
 const LIFT_HOLD = 12;
 /** The lift eases to its new length over about 150 ms (this time constant), ms. */
 const LIFT_EASE_MS = 50;
+
+/** Within this many metres, with the body on screen, a downed teammate gets a ground ring. */
+export const GROUND_RING_M = 3;
+/** Held this far past `GROUND_RING_M` once on the ground ring, so it doesn't flicker, metres. */
+const GROUND_RING_HOLD = 0.4;
+/** A downed body as a box round its ground point: half its length each way, and its height, m. */
+export const BODY_HALF = 0.9;
+export const BODY_HEIGHT = 0.5;
+/** The ground ring's radius round the body's ground point, metres. */
+export const GROUND_RING_RADIUS = 1.05;
+/** The ground ring sits this far above the ground so it isn't lost in it, metres. */
+const GROUND_RING_LIFT = 0.04;
+const GROUND_SEGMENTS = 64;
+/**
+ * A ring marker's pulse at its widest, CSS px (the disc's 22 px pulse ring scaled by 1.45, its
+ * 2 px stroke and a gap): what a disc on the edge keeps off the controls.
+ */
+export const RING_PULSE_RADIUS = 38;
+/** The shortest stem from a lifted disc down to the body, CSS px. */
+export const RING_STEM_MIN = 18;
+/** Discs on the edge stay this far apart, centre to centre, CSS px (each keeps its own time). */
+export const DISC_SPACING = 2 * 22 + 8;
+
+/** The three forms of a ring marker (see the file's comment). */
+export type RingMode = 'ground' | 'stem' | 'edge';
+
+/**
+ * Which form a downed teammate's marker takes: `body` is their body's box on screen (null when
+ * it is behind the camera), `view` the screen, `controls` the touch controls' boxes. `wasGround`
+ * holds the ground ring a little past its distance.
+ */
+export function ringMode(
+  metres: number,
+  body: ScreenBox | null,
+  view: ScreenBox,
+  controls: readonly ScreenBox[],
+  wasGround = false,
+): RingMode {
+  if (!body) return 'edge';
+  const onScreen =
+    body.right > view.left &&
+    body.left < view.right &&
+    body.bottom > view.top &&
+    body.top < view.bottom;
+  if (!onScreen) return 'edge';
+  // Wholly under one control, or under the controls together with no gap between them.
+  const visible = visiblePart(body, view, controls);
+  if (visible < 0.02) return 'edge';
+  return metres >= 0 && metres <= GROUND_RING_M + (wasGround ? GROUND_RING_HOLD : 0)
+    ? 'ground'
+    : 'stem';
+}
+
+/** About what share of `box` on `view` no control covers (sampled on a 6 × 6 grid). */
+export function visiblePart(box: ScreenBox, view: ScreenBox, covers: readonly ScreenBox[]): number {
+  let seen = 0;
+  const n = 6;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const x = box.left + ((i + 0.5) / n) * (box.right - box.left);
+      const y = box.top + ((j + 0.5) / n) * (box.bottom - box.top);
+      if (x < view.left || x > view.right || y < view.top || y > view.bottom) continue;
+      if (covers.some((c) => x >= c.left && x <= c.right && y >= c.top && y <= c.bottom)) continue;
+      seen++;
+    }
+  }
+  return seen / (n * n);
+}
 
 /**
  * How far a ring marker's disc (centre `x`, `y`, radius `r`) must rise straight up so it covers
@@ -178,6 +253,13 @@ interface Marker {
   side: -1 | 0 | 1;
   /** When it was last placed, ms (for the easing). */
   placedAt: number;
+  /** A ring marker's form as drawn (null before its first frame, and for other markers). */
+  mode: RingMode | null;
+  /** The ground ring (a ring marker's `ground` form): its dark under-stroke, track and arc. */
+  ground: SVGSVGElement;
+  groundShadow: SVGPathElement;
+  groundTrack: SVGPathElement;
+  groundArc: SVGPathElement;
 }
 
 /**
@@ -282,6 +364,8 @@ export class PingMarkerLayer {
     for (const [id, marker] of this.active) {
       if (!pings.some((p) => p.pingId === id)) this.release(id, marker);
     }
+    // The discs placed this frame: each next one keeps off them (two never share a disc).
+    const placed: ScreenBox[] = [];
     for (const ping of pings) {
       const look = ping.look ?? typeLook(ping.pingType);
       if (!look) continue;
@@ -293,9 +377,12 @@ export class PingMarkerLayer {
         marker.shownName = look.name;
         if (look.ring === undefined) marker.name.textContent = look.name;
       }
-      if (look.ring !== undefined) this.drawRing(marker, look.ring);
-      const rise = look.rise ?? (look.ring !== undefined ? RING_RISE : BADGE_RISE);
-      this.place(marker, ping, camera, player, now, width, height, rise, look.ring !== undefined);
+      if (look.ring !== undefined) {
+        this.drawRing(marker, look.ring);
+        this.placeRing(marker, ping, look.ring, camera, player, now, width, height, placed);
+        continue;
+      }
+      this.place(marker, ping, camera, player, now, width, height, look.rise ?? BADGE_RISE);
     }
   }
 
@@ -314,7 +401,6 @@ export class PingMarkerLayer {
     width: number,
     height: number,
     rise: number,
-    ring: boolean,
   ): void {
     ground.set(ping.x, ping.y, ping.z).project(camera);
     top.set(ping.x, ping.y + rise, ping.z).project(camera);
@@ -324,117 +410,260 @@ export class PingMarkerLayer {
     const gy = (1 - (behind ? -ground.y : ground.y)) * 0.5 * height;
     let bx = (top.x + 1) * 0.5 * width;
     let by = (1 - top.y) * 0.5 * height;
-    // A ring marker's disc sits on the body, its stem never long (close up, the rise is tall).
-    if (ring) by = Math.max(by, gy - RING_RADIUS - RING_STEM_MAX);
-    // The edge's line, inside the safe area: where a marker's centre may go.
+    const edge = this.edgeLine(width, height);
+    const inside = bx >= edge.left && bx <= edge.right && by >= edge.top && by <= edge.bottom;
+    const onScreen = !behind && inside;
+    let angle = 0;
+    if (!onScreen) {
+      const spot = toEdge(gx, gy, behind, edge);
+      angle = spot.angle;
+      // Along the edge, clear of the controls; it still points the same way.
+      const slid = slideAlongEdge(
+        spot.x,
+        spot.y,
+        BADGE_HALF + EDGE_CLEAR_GAP,
+        edge,
+        this.edgeClear(),
+      );
+      bx = slid.x;
+      by = slid.y;
+    }
+    if (onScreen && player) by = this.clearOfPlayer(camera, player, bx, by, width, height);
+    this.showEdge(m, !onScreen);
+    const metres = player ? Math.round(groundDistance(player, ping)) : -1;
+    if (metres !== m.shownMetres) {
+      m.shownMetres = metres;
+      m.distance.textContent = metres < 0 ? '' : `${metres} m`;
+    }
+    // Nearer markers a little larger, far ones never smaller than readable.
+    const scale = metres < 0 ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));
+    const left = now - ping.expiresAt + FADE_MS;
+    const fade = left > 0 ? Math.max(0, 1 - left / FADE_MS) : 1;
+    m.root.style.opacity = (fade * nearFade(ping.pingType, metres)).toFixed(3);
+    m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+    if (onScreen) {
+      // The stem joins the badge to the ground point below it.
+      const stem = Math.max(0, Math.min(STEM_MAX, gy - by - BADGE_HALF) / scale);
+      m.stem.style.height = `${stem.toFixed(1)}px`;
+    } else {
+      m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
+    }
+  }
+
+  /** The edge's line, inside the safe area: where a marker's centre may go on the edge. */
+  private edgeLine(width: number, height: number): ScreenBox {
     const inset = this.insets();
-    const edge = {
+    return {
       left: inset.left + EDGE,
       right: width - inset.right - EDGE,
       top: inset.top + EDGE,
       bottom: height - inset.bottom - EDGE,
     };
-    // What a ring marker keeps off (#296 round 10 review): the local player's body and the
-    // touch controls, on screen and on the edge alike.
-    const body = ring && player ? this.playerBox(camera, player, width, height) : null;
-    const keepOff = ring ? [...this.edgeClear(), ...(body ? [body] : [])] : this.edgeClear();
-    // #296 round 11 review: with the teammate behind the local player, their body is hidden and
-    // the stem's foot landed on the player's chest, marking the player as down. The foot (and the
-    // stem and disc over it) goes to the nearer side of the player's outline instead, held there
-    // while the body stays hidden; past the screen's edge, the edge form.
-    if (ring && body && !behind) {
+  }
+
+  private showEdge(m: Marker, edge: boolean): void {
+    if (m.shownEdge === edge) return;
+    m.shownEdge = edge;
+    m.root.dataset.edge = edge ? 'true' : 'false';
+  }
+
+  /**
+   * Place a downed teammate's marker (#296 round 12): a ground ring round them close by, a disc
+   * lifted clear above them farther off, or a disc on the edge aimed at them (see the file's
+   * comment). `placed` holds the discs other teammates' markers took this frame; this one keeps
+   * off them, and adds its own.
+   */
+  private placeRing(
+    m: Marker,
+    ping: PingEntry,
+    left: number,
+    camera: Camera,
+    player: Vec3 | null,
+    now: number,
+    width: number,
+    height: number,
+    placed: ScreenBox[],
+  ): void {
+    const metres = player ? groundDistance(player, ping) : -1;
+    const view = { left: 0, top: 0, right: width, bottom: height };
+    const controls = this.edgeClear();
+    const body = bodyBox(camera, ping, width, height);
+    let mode = ringMode(metres, body, view, controls, m.mode === 'ground');
+    const me = player ? this.playerBox(camera, player, width, height) : null;
+    const opacity = nearFade(ping.pingType, metres < 0 ? -1 : metres, true).toFixed(3);
+    m.root.style.opacity = opacity;
+    m.ground.style.opacity = opacity;
+    if (mode === 'stem' && body) {
+      if (!this.placeStem(m, ping, body, me, controls, placed, camera, now, width, height)) {
+        mode = 'edge';
+      }
+    }
+    if (mode === 'ground') {
+      this.drawGround(m, ping, left, camera, width, height);
+      m.lift = 0;
+      m.liftTo = 0;
+    }
+    if (mode === 'edge') this.placeEdgeDisc(m, ping, body, camera, controls, placed, width, height);
+    if (m.mode !== mode) {
+      m.mode = mode;
+      m.root.dataset.mode = mode;
+      m.ground.style.display = mode === 'ground' ? '' : 'none';
+    }
+  }
+
+  /**
+   * The `stem` form: the disc above the body, lifted clear of it, the local player, the controls
+   * and other discs, its stem down to a foot on the body. False when no clear spot is on screen
+   * within reach (the edge form then).
+   */
+  private placeStem(
+    m: Marker,
+    ping: PingEntry,
+    body: ScreenBox,
+    me: ScreenBox | null,
+    controls: readonly ScreenBox[],
+    placed: ScreenBox[],
+    camera: Camera,
+    now: number,
+    width: number,
+    height: number,
+  ): boolean {
+    ground.set(ping.x, ping.y, ping.z).project(camera);
+    let fx = (ground.x + 1) * 0.5 * width;
+    const fy = (1 - ground.y) * 0.5 * height;
+    // #296 round 11: the foot never lands on the local player. With the teammate behind them,
+    // it goes to the nearer side of the player's outline, held there while it stays hidden.
+    if (me) {
       const g = FOOT_CLEAR;
-      const hidden =
-        gx > body.left - g && gx < body.right + g && gy > body.top - g && gy < body.bottom + g;
+      const hidden = fx > me.left - g && fx < me.right + g && fy > me.top - g && fy < me.bottom + g;
       if (hidden) {
-        if (m.side === 0) m.side = gx < (body.left + body.right) / 2 ? -1 : 1;
-        // A disc's width out, so the disc stands beside the player too, not over their outline.
-        bx = m.side < 0 ? body.left - g - RING_RADIUS : body.right + g + RING_RADIUS;
+        if (m.side === 0) m.side = fx < (me.left + me.right) / 2 ? -1 : 1;
+        fx = m.side < 0 ? me.left - g - RING_RADIUS : me.right + g + RING_RADIUS;
       } else m.side = 0;
     } else m.side = 0;
-    // On screen, a ring marker's disc rises straight up off the body when it would cover one of
-    // them; its stem's foot stays on the body. Held (no jumping between lengths) and eased.
-    let lift = 0;
-    if (ring) {
-      const was = m.liftTo > 0;
-      const need = liftClear(
-        bx,
-        by,
-        RING_RADIUS,
-        keepOff,
-        LIFT_GAP + (was ? LIFT_HOLD : 0),
-        RING_LIFT_MAX,
+    // The disc starts clear above the body (never on it), then rises clear of everything else.
+    const base = Math.min(fy, body.top) - LIFT_GAP - RING_RADIUS - RING_STEM_MIN;
+    const keepOff = [...controls, body, ...(me ? [me] : []), ...placed];
+    const was = m.liftTo > 0;
+    const need = liftClear(
+      fx,
+      base,
+      RING_RADIUS,
+      keepOff,
+      LIFT_GAP + (was ? LIFT_HOLD : 0),
+      RING_LIFT_MAX,
+    );
+    const target = was && need === 0 ? 0 : need;
+    m.tooHigh = m.tooHigh ? target > RING_LIFT_MAX - LIFT_HOLD : target > RING_LIFT_MAX;
+    const edge = this.edgeLine(width, height);
+    const by0 = base - Math.min(target, RING_LIFT_MAX);
+    if (m.tooHigh || fx < edge.left || fx > edge.right || by0 < edge.top) return false;
+    m.liftTo = target;
+    const dt = m.placedAt < 0 ? Infinity : Math.max(0, now - m.placedAt);
+    const k = this.reducedMotion() ? 1 : 1 - Math.exp(-dt / LIFT_EASE_MS);
+    m.lift += (m.liftTo - m.lift) * k;
+    if (Math.abs(m.liftTo - m.lift) < 0.5) m.lift = m.liftTo;
+    m.placedAt = now;
+    const by = base - m.lift;
+    placed.push(disc(fx, by, RING_RADIUS));
+    this.showEdge(m, false);
+    m.root.style.transform = `translate3d(${fx.toFixed(1)}px, ${by.toFixed(1)}px, 0)`;
+    m.stem.style.height = `${Math.max(0, fy - by - RING_RADIUS).toFixed(1)}px`;
+    return true;
+  }
+
+  /**
+   * The `edge` form: the disc on the screen's edge in the body's direction, slid clear of the
+   * controls (its pulse too) and of other discs; its arrow then aimed from where it ended up to
+   * the body's true place (round 12 review: the arrow kept the angle from before the slide).
+   */
+  private placeEdgeDisc(
+    m: Marker,
+    ping: PingEntry,
+    body: ScreenBox | null,
+    camera: Camera,
+    controls: readonly ScreenBox[],
+    placed: ScreenBox[],
+    width: number,
+    height: number,
+  ): void {
+    const edge = this.edgeLine(width, height);
+    const aim = aimPoint(camera, ping, body, width, height);
+    const spot = toEdge(aim.x, aim.y, aim.behind, edge);
+    const keepOff = [...controls, ...placed.map((p) => grow(p, DISC_SPACING / 2 - RING_RADIUS))];
+    const slid = slideAlongEdge(spot.x, spot.y, RING_PULSE_RADIUS, edge, keepOff);
+    placed.push(disc(slid.x, slid.y, RING_RADIUS));
+    const angle = Math.atan2(aim.y - slid.y, aim.x - slid.x);
+    m.side = 0;
+    m.lift = 0;
+    m.liftTo = 0;
+    m.tooHigh = false;
+    this.showEdge(m, true);
+    m.root.style.transform = `translate3d(${slid.x.toFixed(1)}px, ${slid.y.toFixed(1)}px, 0)`;
+    m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
+  }
+
+  /**
+   * The `ground` form: a ring on the ground round the body, projected through the camera each
+   * frame; its arc, from the far side round clockwise on screen, is what is left of their time.
+   */
+  private drawGround(
+    m: Marker,
+    ping: PingEntry,
+    left: number,
+    camera: Camera,
+    width: number,
+    height: number,
+  ): void {
+    this.showEdge(m, false);
+    const svg = m.ground;
+    if (svg.dataset.w !== String(width) || svg.dataset.h !== String(height)) {
+      svg.dataset.w = String(width);
+      svg.dataset.h = String(height);
+      svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      svg.setAttribute('width', String(width));
+      svg.setAttribute('height', String(height));
+    }
+    // Start on the far side of the body (the top of the ring on screen).
+    const cam = camera.position;
+    const start = Math.atan2(ping.z - cam.z, ping.x - cam.x);
+    const pts: ({ x: number; y: number } | null)[] = [];
+    for (let i = 0; i <= GROUND_SEGMENTS; i++) {
+      const a = start + (i / GROUND_SEGMENTS) * Math.PI * 2;
+      ground
+        .set(
+          ping.x + Math.cos(a) * GROUND_RING_RADIUS,
+          ping.y + GROUND_RING_LIFT,
+          ping.z + Math.sin(a) * GROUND_RING_RADIUS,
+        )
+        .project(camera);
+      pts.push(
+        ground.z > 1 ? null : { x: (ground.x + 1) * 0.5 * width, y: (1 - ground.y) * 0.5 * height },
       );
-      const target = was && need === 0 ? 0 : need;
-      // Past the longest stem, the edge form (held a little either side of the line).
-      m.tooHigh = m.tooHigh ? target > RING_LIFT_MAX - LIFT_HOLD : target > RING_LIFT_MAX;
-      m.liftTo = m.tooHigh ? 0 : Math.min(target, RING_LIFT_MAX);
-      const dt = m.placedAt < 0 ? Infinity : Math.max(0, now - m.placedAt);
-      const k = this.reducedMotion() ? 1 : 1 - Math.exp(-dt / LIFT_EASE_MS);
-      m.lift += (m.liftTo - m.lift) * k;
-      if (Math.abs(m.liftTo - m.lift) < 0.5) m.lift = m.liftTo;
-      m.placedAt = now;
-      lift = m.lift;
-      by -= lift;
     }
-    const inside = bx >= edge.left && bx <= edge.right && by >= edge.top && by <= edge.bottom;
-    // A ring marker is on screen only with the body it stands on (round 10: sideways, close by,
-    // the body was under the screen's bottom edge and the stem ran into the inset), and only
-    // while its stem is short enough.
-    const onScreen = !behind && inside && (!ring || (gy <= height - inset.bottom && !m.tooHigh));
-    let angle = 0;
-    if (!onScreen) {
-      // Push the badge out from the middle along its direction until it meets the edge's line.
-      const cx = (edge.left + edge.right) / 2;
-      const cy = (edge.top + edge.bottom) / 2;
-      const dx = gx - cx;
-      let dy = gy - cy;
-      if (behind) dy = Math.max(dy, Math.abs(dx) * 0.2 + 1); // behind reads as "below"
-      const sx = (edge.right - cx) / Math.max(Math.abs(dx), 1e-6);
-      const sy = (edge.bottom - cy) / Math.max(Math.abs(dy), 1e-6);
-      const s = Math.min(sx, sy);
-      bx = cx + dx * s;
-      by = cy + dy * s;
-      angle = Math.atan2(dy, dx);
-      // Along the edge, clear of the controls; it still points the same way.
-      const spot = slideAlongEdge(
-        bx,
-        by,
-        (ring ? RING_RADIUS : BADGE_HALF) + EDGE_CLEAR_GAP,
-        edge,
-        keepOff,
-      );
-      bx = spot.x;
-      by = spot.y;
-    }
-    // A ring marker stays on the body it marks (#296 round 10): it never moves to make room.
-    if (onScreen && player && !ring) {
-      by = this.clearOfPlayer(camera, player, bx, by, width, height);
-    }
-    if (m.shownEdge !== !onScreen) {
-      m.shownEdge = !onScreen;
-      m.root.dataset.edge = onScreen ? 'false' : 'true';
-    }
-    const metres = player ? Math.round(groundDistance(player, ping)) : -1;
-    if (metres !== m.shownMetres) {
-      m.shownMetres = metres;
-      m.distance.textContent = metres < 0 || ring ? '' : `${metres} m`;
-    }
-    // Nearer markers a little larger, far ones never smaller than readable; a ring keeps 44 px.
-    const scale = metres < 0 || ring ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));
-    const left = now - ping.expiresAt + FADE_MS;
-    const fade = left > 0 ? Math.max(0, 1 - left / FADE_MS) : 1;
-    m.root.style.opacity = (fade * nearFade(ping.pingType, metres, ring)).toFixed(3);
-    m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
-    if (onScreen) {
-      // The stem joins the badge to the ground point below it (for a ring, from the disc's edge).
-      const from = ring ? RING_RADIUS : BADGE_HALF;
-      const longest = ring ? RING_STEM_MAX + lift : STEM_MAX;
-      const stem = Math.max(0, Math.min(longest, gy - by - from) / scale);
-      m.stem.style.height = `${stem.toFixed(1)}px`;
-    } else {
-      m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
-    }
+    // Clockwise on screen: if the first steps turn the other way, walk the ring backwards.
+    const a = pts[0];
+    const b = pts[Math.round(GROUND_SEGMENTS / 4)];
+    if (a && b && b.x < a.x) pts.reverse();
+    const path = (to: number) => {
+      let d = '';
+      let pen = false;
+      for (let i = 0; i <= to; i++) {
+        const p = pts[i];
+        if (!p) {
+          pen = false;
+          continue;
+        }
+        d += `${pen ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+        pen = true;
+      }
+      return d;
+    };
+    const whole = path(GROUND_SEGMENTS);
+    m.groundShadow.setAttribute('d', whole);
+    m.groundTrack.setAttribute('d', whole);
+    const v = Math.min(1, Math.max(0, left));
+    m.groundArc.setAttribute('d', v <= 0 ? '' : path(Math.max(1, Math.round(v * GROUND_SEGMENTS))));
   }
 
   /** A ring marker's ring: what is left of its time, as an arc from the top (DOM on change). */
@@ -444,6 +673,7 @@ export class PingMarkerLayer {
     m.shownRing = v;
     m.arc.style.strokeDashoffset = (RING_LENGTH * (1 - v)).toFixed(2);
     m.root.dataset.low = v <= 0.25 ? 'true' : 'false';
+    m.ground.dataset.low = m.root.dataset.low;
   }
 
   /**
@@ -519,9 +749,25 @@ export class PingMarkerLayer {
     arc.style.strokeDasharray = RING_LENGTH.toFixed(2);
     ringSvg.append(track, arc);
     badge.append(ringSvg, glyph);
+    // The ground ring (#296 round 12), drawn over the whole screen in screen space.
+    const groundSvg = this.doc.createElementNS(svgNs, 'svg');
+    groundSvg.setAttribute('class', styles.ground!);
+    groundSvg.dataset.testid = 'downed-ground-ring';
+    const groundPath = (cls: string | undefined) => {
+      const path = this.doc.createElementNS(svgNs, 'path');
+      path.setAttribute('class', cls!);
+      groundSvg.append(path);
+      return path;
+    };
+    const groundShadow = groundPath(styles.groundShadow);
+    const groundTrack = groundPath(styles.groundTrack);
+    const groundArc = groundPath(styles.groundArc);
+    groundSvg.style.display = 'none';
     label.append(name, distance);
     root.append(stem, arrow, badge, label, who);
     root.style.display = 'none';
+    // Under every disc, in screen space (the marker's own element moves with its disc).
+    this.root.prepend(groundSvg);
     this.root.append(root);
     return {
       root,
@@ -544,6 +790,11 @@ export class PingMarkerLayer {
       tooHigh: false,
       side: 0,
       placedAt: -1,
+      mode: null,
+      ground: groundSvg,
+      groundShadow,
+      groundTrack,
+      groundArc,
     };
   }
 
@@ -554,7 +805,9 @@ export class PingMarkerLayer {
     m.shownMetres = Number.NaN;
     m.shownEdge = null;
     m.root.style.setProperty('--ping-color', color);
+    m.ground.style.setProperty('--ping-color', color);
     m.root.dataset.pingType = ping.pingType;
+    m.root.dataset.pingId = String(ping.pingId);
     const ring = look.ring !== undefined;
     m.root.dataset.layout = ring ? 'ring' : 'badge';
     m.shownRing = -1;
@@ -563,6 +816,10 @@ export class PingMarkerLayer {
     m.tooHigh = false;
     m.side = 0;
     m.placedAt = -1;
+    m.mode = null;
+    m.ground.style.display = 'none';
+    delete m.root.dataset.mode;
+    m.root.style.transform = '';
     m.glyph.innerHTML = glyphSvg(icon, ring ? 24 : 22);
     m.name.textContent = ring ? '' : name;
     m.shownName = name;
@@ -591,8 +848,98 @@ export class PingMarkerLayer {
   private release(id: number, m: Marker): void {
     this.active.delete(id);
     m.root.style.display = 'none';
+    m.ground.style.display = 'none';
     m.root.classList.remove(styles.fresh!);
     m.pingId = -1;
     this.pool.push(m);
   }
+}
+
+/** A disc's box: centre (x, y), radius r. */
+function disc(x: number, y: number, r: number): ScreenBox {
+  return { left: x - r, top: y - r, right: x + r, bottom: y + r };
+}
+
+/** `b` grown by `d` on every side. */
+function grow(b: ScreenBox, d: number): ScreenBox {
+  return { left: b.left - d, top: b.top - d, right: b.right + d, bottom: b.bottom + d };
+}
+
+const corner = new Vector3();
+
+/**
+ * A downed body's box on screen, CSS px: the box round its ground point (`BODY_HALF` each way,
+ * `BODY_HEIGHT` tall) through the camera, off screen too. Null when any of it is behind the
+ * camera (then only its direction is known).
+ */
+export function bodyBox(camera: Camera, at: Vec3, width: number, height: number): ScreenBox | null {
+  let l = Infinity;
+  let t = Infinity;
+  let r = -Infinity;
+  let b = -Infinity;
+  for (const dx of [-BODY_HALF, BODY_HALF]) {
+    for (const dz of [-BODY_HALF, BODY_HALF]) {
+      for (const dy of [0, BODY_HEIGHT]) {
+        corner.set(at.x + dx, at.y + dy, at.z + dz).project(camera);
+        if (corner.z > 1 || corner.z < -1) return null;
+        const x = (corner.x + 1) * 0.5 * width;
+        const y = (1 - corner.y) * 0.5 * height;
+        l = Math.min(l, x);
+        r = Math.max(r, x);
+        t = Math.min(t, y);
+        b = Math.max(b, y);
+      }
+    }
+  }
+  return { left: l, top: t, right: r, bottom: b };
+}
+
+/**
+ * Where an edge disc's arrow aims, CSS px: the body's middle on screen (off screen too), or,
+ * with the body behind the camera, a point far off in its direction (behind reads as below).
+ */
+export function aimPoint(
+  camera: Camera,
+  at: Vec3,
+  body: ScreenBox | null,
+  width: number,
+  height: number,
+): { x: number; y: number; behind: boolean } {
+  corner.set(at.x, at.y + BODY_HEIGHT / 2, at.z).project(camera);
+  if (corner.z <= 1) {
+    if (body)
+      return { x: (body.left + body.right) / 2, y: (body.top + body.bottom) / 2, behind: false };
+    return { x: (corner.x + 1) * 0.5 * width, y: (1 - corner.y) * 0.5 * height, behind: false };
+  }
+  corner.set(at.x, at.y + BODY_HEIGHT / 2, at.z).applyMatrix4(camera.matrixWorldInverse);
+  // Camera space: x right, y up, looking down −z; behind, z > 0. Mirror nothing: use x and y.
+  let dx = corner.x;
+  let dy = -corner.y;
+  dy = Math.max(dy, Math.abs(dx) * 0.2 + 0.01);
+  const n = Math.hypot(dx, dy) || 1;
+  const far = 4 * Math.max(width, height);
+  dx = (dx / n) * far;
+  dy = (dy / n) * far;
+  return { x: width / 2 + dx, y: height / 2 + dy, behind: true };
+}
+
+/**
+ * Where a marker off screen goes on the edge's line: pushed out from the middle toward (x, y)
+ * until it meets the line, and the angle of that push.
+ */
+function toEdge(
+  x: number,
+  y: number,
+  behind: boolean,
+  edge: ScreenBox,
+): { x: number; y: number; angle: number } {
+  const cx = (edge.left + edge.right) / 2;
+  const cy = (edge.top + edge.bottom) / 2;
+  const dx = x - cx;
+  let dy = y - cy;
+  if (behind) dy = Math.max(dy, Math.abs(dx) * 0.2 + 1); // behind reads as "below"
+  const sx = (edge.right - cx) / Math.max(Math.abs(dx), 1e-6);
+  const sy = (edge.bottom - cy) / Math.max(Math.abs(dy), 1e-6);
+  const k = Math.min(sx, sy);
+  return { x: cx + dx * k, y: cy + dy * k, angle: Math.atan2(dy, dx) };
 }

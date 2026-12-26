@@ -107,6 +107,8 @@ import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, type TagKind } from '../camera/tag-place';
 import { setPlayerBox, setTagSpot, tagSize } from '../state/tag-store';
+import { setFoeMark } from '../state/foe-mark';
+import { selectFoeTarget } from '../ui/touch/touch-context';
 import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/target-marker';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
@@ -228,6 +230,23 @@ export function createGameScene({
     ringNear.project(camera.camera);
     ringAt.ry = Math.abs(((1 - ringNear.y) / 2) * height - ringAt.y);
     return ringAt;
+  };
+  /**
+   * #296 round 12: the target look goes on the foe a swing would land on (the melee assist's own
+   * choice), at its drawn hips, not at the screen's centre. None while down or off screen.
+   */
+  const foeAt = new Vector3();
+  const placeFoeMark = (): void => {
+    const state = gameStore.getState();
+    const id = selectFoeTarget(state);
+    const hips = id === null ? null : views.get(id)?.character?.body.getObjectByName('Hips');
+    if (!hips) return setFoeMark(null);
+    hips.getWorldPosition(foeAt).project(camera.camera);
+    if (foeAt.z > 1) return setFoeMark(null);
+    setFoeMark({
+      x: ((foeAt.x + 1) / 2) * window.innerWidth,
+      y: ((1 - foeAt.y) / 2) * window.innerHeight,
+    });
   };
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
     const bounds = gathering?.targetBounds() ?? null;
@@ -1161,6 +1180,7 @@ export function createGameScene({
       scenery?.update(eye);
       gathering?.update(eye, local, input.state.look.yaw);
       placeInteractPrompt(local);
+      placeFoeMark();
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         const sim = simFire.look(time, atmosphere.look.fire.radius);
@@ -1222,6 +1242,7 @@ export function createGameScene({
       setPromptBottom(null);
       setTagSpot(null);
       setPlayerBox(null);
+      setFoeMark(null);
       tagKind = null;
       pings = null;
       stopCombatEvents();
