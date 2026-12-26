@@ -190,6 +190,30 @@ describe('Mark accrual (#51)', () => {
   });
 });
 
+describe('a player who leaves takes the day with them (#51 review)', () => {
+  it('is not credited at nightfall, and a newcomer given their entity id starts clean', () => {
+    const b = bench();
+    // Bo is chased by 102, and is at the cairn.
+    b.players[1] = { ...b.players[1]!, x: 198 };
+    b.step({ eid: 102, state: 'CHASE', target: BO, x: 190 });
+    expect(b.mark.of(BO)).toBe(CAIRN);
+    // Bo leaves by day: gone from the players, and from Mark.
+    const bo = b.players.splice(1, 1)[0]!;
+    b.mark.remove(BO);
+    b.step({ eid: 102, state: 'PATROL', x: 190 });
+    b.changes();
+    // Someone else joins the same day and is given Bo's entity id, at the cairn too.
+    b.players.push({ ...bo });
+    b.step({ eid: 102, state: 'PATROL', x: 190 });
+    expect(b.mark.of(BO)).toBe(CAIRN); // the cairn marks them: it is their first visit
+    expect(b.changes()).toMatchObject([{ entityId: BO, reason: 'POI' }]);
+    // 102 never went for them: nothing left alive at nightfall.
+    b.nightfall();
+    expect(b.changes()).toEqual([]);
+    expect(b.mark.of(BO)).toBe(CAIRN);
+  });
+});
+
 describe('Mark is earned by day (#51 review)', () => {
   it('counts nothing at night: a chase given up at the fire, a hostile place', () => {
     const b = bench();
