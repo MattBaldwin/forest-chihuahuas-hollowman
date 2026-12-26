@@ -38,6 +38,14 @@ const WELL_IN = 0.45;
 const AHEAD_OF = (50 * Math.PI) / 180;
 /** Half a body's breadth, arms and all (m): how much of them could be under a button. */
 const BREADTH = 0.28;
+/** Struck, they reel further out than they stand: this much to each side (m) should show. */
+const REELS_OUT = 0.6;
+/**
+ * With the stick held on, the view helps a strike along by no more than this (rad), and this fast at
+ * most (rad/s: 1.9 degrees in a 30 fps frame), from the press on.
+ */
+const STRIKE_TURN = (19.5 * Math.PI) / 180;
+const STRIKE_RATE = (57 * Math.PI) / 180;
 /** Struck at, all of them is this far inside the picture's half width (NDC). */
 const WHOLE = 0.95;
 
@@ -100,9 +108,9 @@ function ahead(view: Readonly<FramingView>, far: number, aside: number): boolean
   return Math.abs(acrossScreen(view, far, aside)) <= WELL_IN + room;
 }
 
-/** All of them in the picture and clear of the buttons, wherever that is. */
+/** All of them in the picture as they reel, and clear of the buttons, wherever that is. */
 function whole(view: Readonly<FramingView>, far: number, aside: number): boolean {
-  const breadth = BREADTH / (Math.max(0.3, view.depth + far * Math.cos(aside)) * view.halfWidth);
+  const breadth = REELS_OUT / (Math.max(0.3, view.depth + far * Math.cos(aside)) * view.halfWidth);
   const x = acrossNow(view, far, aside);
   return Math.abs(x) + breadth <= WHOLE && x * view.buttons + breadth <= view.clear;
 }
@@ -210,8 +218,8 @@ export class FightFraming {
   private arrived = false;
   /** [0]: how long ago that dodge began (s). [1]: the look a strike out of it ends on (rad). */
   private readonly since = new Float64Array(2);
-  /** How far it has turned for this dodge (rad, to the left positive). */
-  private readonly turned = new Float64Array(1);
+  /** How far it has turned for this dodge (rad, to the left positive), and had when they struck. */
+  private readonly turned = new Float64Array(2);
   /** Looking the way they struck, and leaving it at that while they push on. */
   private quiet = false;
 
@@ -276,6 +284,7 @@ export class FightFraming {
    * once, and comes to look the way of the blow.
    */
   strike(yaw: number, held: boolean): void {
+    if (this.asked !== 'STRIKE') this.turned[1] = this.turned[0]!;
     this.asked = 'STRIKE';
     this.held = held;
     this.arrived = false;
@@ -320,7 +329,7 @@ export class FightFraming {
       this.round = this.round > 0 ? -1 : 1;
       return off;
     }
-    if (this.since[0]! < (least ? LUNGE : PUSHED_OFF)) return 0;
+    if (!least && this.since[0]! < PUSHED_OFF) return 0;
     let by = turnToShow(least, view, far, aside, this.round);
     if (by > Math.PI) {
       const back = turnToShow(least, view, far, aside, this.round > 0 ? -1 : 1);
@@ -359,14 +368,18 @@ export class FightFraming {
       const far = Math.sqrt(dx * dx + dz * dz);
       if (this.round !== 0) {
         this.since[0] = this.since[0]! + dt;
-        const so = this.turned[0]!;
+        const helps = this.asked === 'STRIKE' && this.held;
+        const from = helps ? this.turned[1]! : 0;
+        const so = this.turned[0]! - from;
+        const all = helps ? STRIKE_TURN : IN_ALL;
         left = clamp(
           this.comeRound(view, yaw, far, aside),
-          Math.min(0, -IN_ALL - so),
-          Math.max(0, IN_ALL - so),
+          Math.min(0, -all - so),
+          Math.max(0, all - so),
         );
         this.arrived = Math.abs(left) < THERE;
-        if (this.gentle) most = GENTLE;
+        if (helps) most = STRIKE_RATE;
+        else if (this.gentle) most = GENTLE;
         else if (this.asked === 'SEE') most = COME_ROUND;
       } else {
         left = turnToSee(view, far, aside);

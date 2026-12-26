@@ -350,7 +350,7 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
           .toBeLessThan(EASY + 0.01);
         expect.soft(turns.some((v) => v > 1e-3) && turns.some((v) => v < -1e-3), where).toBe(false);
         const whole = Math.abs(r.at(-1)!.yaw) * DEG;
-        expect.soft(whole, `${where}: turned (degrees)`).toBeLessThan(aspect < 1 ? 25 : 15);
+        expect.soft(whole, `${where}: turned (degrees)`).toBeLessThan(20);
         const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
         const later = Math.abs(r.at(-1)!.yaw - r[hit]!.yaw) * DEG;
         expect.soft(later, `${where}: turned after the blow`).toBeLessThan(10);
@@ -430,6 +430,30 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
           expect.soft(Math.abs(r.at(-1)!.yaw) * DEG, `${where}: turned`).toBeLessThan(25);
         }
   });
+
+  it.each([0.8, ...FAR])(
+    'struck from %s m, they show as the blow lands, for a gentle turn',
+    (far) => {
+      each(aspect, far, (all, where) => {
+        const r = all.filter((_s, i) => i % 2 === 1);
+        const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
+        if (hit < 0) return;
+        // Pressed that late from there they are out of the picture, and struck four frames later: no
+        // turn as gentle as this one shows them in the first of those.
+        const late = far === 1 && where.includes('at 0.5 s') && aspect < 1;
+        for (let i = hit - (late ? 2 : 3); i <= hit + 6; i++)
+          expect.soft(r[i]!.cut, `${where}, frame ${i - hit} from the hit`).toBeLessThan(0.2);
+        const first = r[0]!.yaw;
+        for (let i = 1; i <= hit + 6; i++) {
+          const by = Math.abs(r[i]!.yaw - r[i - 1]!.yaw) * DEG;
+          expect.soft(by, `${where}: turned in a frame`).toBeLessThanOrEqual(2);
+          expect
+            .soft(Math.abs(r[i]!.yaw - first) * DEG, `${where}: turned`)
+            .toBeLessThanOrEqual(20);
+        }
+      });
+    },
+  );
 
   it('the player comes first: in the middle of the picture, and it does not nod', () => {
     const runs: [string, ReturnType<typeof strike>][] = [];
