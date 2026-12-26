@@ -6,6 +6,7 @@ import {
   DISC_SPACING,
   GROUND_RING_M,
   GROUND_RING_RADIUS,
+  RING_CLEAR_MIN,
   PingMarkerLayer,
   RING_PULSE_RADIUS,
   RING_RADIUS,
@@ -186,6 +187,24 @@ describe('a downed teammate marker (#296 round 12)', () => {
       expect(share).toBeLessThan(0.5);
       layer.edgeClear = () => phone.controls;
       layer.update(camera, player, 2.5, phone.w, phone.h);
+      expect(m.dataset.ground).toBe('ring');
+      // Round 12 final set: a ring hugging a control (about a third of it under or by the stick) reads as a
+      // second joystick, so even two thirds in the clear lights the outline instead.
+      const halfW = Math.abs(side.x - at.x);
+      const stick = {
+        left: at.x - 300,
+        top: at.y - 200,
+        right: at.x - 0.6 * halfW,
+        bottom: at.y + 200,
+      };
+      layer.edgeClear = () => [...phone.controls, stick];
+      const hugging = ringClearShare(camera, g, view(phone), [stick], phone.w, phone.h);
+      expect(hugging).toBeGreaterThan(0.5);
+      expect(hugging).toBeLessThan(RING_CLEAR_MIN);
+      layer.update(camera, player, 2.6, phone.w, phone.h);
+      expect(m.dataset.ground).toBe('outline');
+      layer.edgeClear = () => phone.controls;
+      layer.update(camera, player, 2.7, phone.w, phone.h);
       expect(m.dataset.ground).toBe('ring');
       // A step out past 3 m does not flicker it; farther, the stem form, and the ring goes.
       mate.z = -(GROUND_RING_M + 0.2);
