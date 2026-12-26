@@ -5,11 +5,15 @@
  *
  * CAMS='{"name":{"from":[x,y,z],"at":[x,y,z]}}' adds pictures from placed cameras (no HUD);
  * NOMAIN=1 skips the main one; COUNT=1 counts at the placed cameras without taking pictures; TOP=1 lists the dearest draws; WARM=1 uses the full light pool (real flashlight), much slower.
+ * FILM=30 with CAMS takes them as points a tenth of a second apart and saves that many frames a
+ * second (`-0001.jpg` ...). The page's clock moves only by one frame each time, so leaves, fire and
+ * models change at the pace a player sees. It says nothing about the speed of a phone.
  * QUALITY=low|medium|high picks the preset. OVERDRAW=1 paints how often each pixel is drawn instead
  * of the picture (after the depth test, before post) (5/255 a layer); use it
  * with the query "look=trial&debug=gl&nopost".
  * Stop the preview afterwards: its lock makes `perf:check` and `e2e` fail to start.
  */
+import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 interface Cost {
@@ -120,6 +124,29 @@ await context.addInitScript(`for (const name of ['drawElements', 'drawArrays', '
   const draw = WebGL2RenderingContext.prototype[name];
   WebGL2RenderingContext.prototype[name] = function (...a) { if (!window.__blind) return draw.apply(this, a); };
 }`);
+/** A clock that can be stopped and stepped: `__step(ms)` runs one frame that much later. */
+const CLOCK = `(() => {
+  const now = performance.now.bind(performance);
+  const raf = window.requestAnimationFrame.bind(window);
+  const cancel = window.cancelAnimationFrame.bind(window);
+  let held = null, queue = new Map(), id = 1e9;
+  performance.now = () => held ?? now();
+  window.requestAnimationFrame = (f) => {
+    if (held === null) return raf((t) => (held === null ? f(t) : queue.set(++id, f)));
+    queue.set(++id, f);
+    return id;
+  };
+  window.cancelAnimationFrame = (i) => void (queue.delete(i) || cancel(i));
+  window.__stop = () => void (held = now());
+  window.__step = (ms) => {
+    held += ms;
+    const run = [...queue.values()];
+    queue = new Map();
+    for (const f of run) f(held);
+    return run.length;
+  };
+})()`;
+if (process.env.FILM) await context.addInitScript(CLOCK);
 if (process.env.OVERDRAW) await context.addInitScript(OVERDRAW);
 await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
 const page = await context.newPage();
@@ -214,6 +241,40 @@ function dearest(draws: Record<string, number> = {}): void {
   for (const [kind, n] of most.slice(0, 26)) console.log(String(n).padStart(8), kind);
 }
 if (!process.env.NOMAIN) await page.screenshot({ path: out, timeout: 300_000 });
+if (process.env.FILM) await film(Number(process.env.FILM));
+async function film(rate: number): Promise<void> {
+  type View = Record<'from' | 'at', [number, number, number]>;
+  const points = Object.values(JSON.parse(process.env.CAMS ?? '{}') as Record<string, View>);
+  const between = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
+  await page.evaluate(() => (window as unknown as { __stop(): void }).__stop());
+  await page.waitForTimeout(500);
+  const last = Math.floor(((points.length - 1) * rate) / 10);
+  // The first frames only settle what the jump to the start upset.
+  for (let i = -20; i <= last; i++) {
+    const t = (Math.max(0, i) * 10) / rate;
+    const k = Math.min(points.length - 2, Math.floor(t));
+    const [a, b] = [points[k]!, points[k + 1]!];
+    const camera = { from: between(a.from, b.from, t - k), at: between(a.at, b.at, t - k) };
+    const url = await page.evaluate(
+      ([c, ms]) => {
+        const w = window as unknown as Handles & { __step(ms: number): number };
+        w.__FCH_CAPTURE_CAMERA__ = c;
+        if (!w.__step(ms)) throw new Error('No frame was waiting');
+        // Read in the same task that drew it, before the browser clears the canvas.
+        const canvas = [...document.querySelectorAll('canvas')].sort(
+          (p, q) => q.width * q.height - p.width * p.height,
+        )[0]!;
+        return canvas.toDataURL('image/jpeg', 0.95);
+      },
+      [camera, 1000 / rate] as const,
+    );
+    if (i < 0) continue;
+    const name = `-${String(i).padStart(4, '0')}.jpg`;
+    writeFileSync(out!.replace('.png', name), Buffer.from(url.split(',')[1]!, 'base64'));
+  }
+  await browser.close();
+  process.exit(0);
+}
 for (const [name, camera] of Object.entries(
   JSON.parse(process.env.CAMS ?? '{}') as Record<string, unknown>,
 )) {
