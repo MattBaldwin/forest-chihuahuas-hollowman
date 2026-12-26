@@ -19,6 +19,7 @@ import {
 import { PHASES, type EntityId, type EntityState, type SimEvent } from '@fch/protocol';
 import type { Camera } from 'three';
 import type { StoreApi } from 'zustand/vanilla';
+import { enemyIdOf, enemyStoreVersion } from '../state/enemy-store';
 import type { ClientGameState } from '../state/game-store';
 import type { AudioEngine } from './engine';
 import {
@@ -129,6 +130,8 @@ export class GameAudio {
   private readonly fireLayers: EmitterLayerVoice[] = [];
   private readonly fireHeight: number;
   private readonly entityEmitters: SoundEmitterDef[];
+  /** The enemy store's version at the last entity sync (#49: which enemy each is). */
+  private enemiesSeen = -1;
   private readonly entityVoices: EntityVoice[] = [];
   private readonly sounds: Map<string, SoundDef>;
 
@@ -238,6 +241,7 @@ export class GameAudio {
 
   /** At the tick rate (store changes): attach and detach entity emitters, find enemies. */
   private syncEntities(state: ClientGameState): void {
+    this.enemiesSeen = enemyStoreVersion();
     const entities = state.entities;
     // Drop voices whose entity is gone.
     for (let i = this.entityVoices.length - 1; i >= 0; i--) {
@@ -259,6 +263,8 @@ export class GameAudio {
       }
       for (const emitter of this.entityEmitters) {
         if (emitter.anchor.type !== 'ENTITY' || emitter.anchor.kind !== entity.kind) continue;
+        // One enemy type's own sound (#49) waits until the authority says which enemy this is.
+        if (emitter.anchor.enemy !== undefined && emitter.anchor.enemy !== enemyIdOf(id)) continue;
         if (this.entityVoices.some((v) => v.entityId === id && v.emitter === emitter)) continue;
         this.entityVoices.push({
           entityId: id,
@@ -331,6 +337,8 @@ export class GameAudio {
     this.clock += dt;
     if (!this.engine.running) return;
     const state = this.store.getState();
+    // Learnt which enemy some are since (#49): give them their own sounds.
+    if (this.enemiesSeen !== enemyStoreVersion()) this.syncEntities(state);
 
     // The listener: the camera's position and orientation (from its world matrix).
     const camera = this.camera();

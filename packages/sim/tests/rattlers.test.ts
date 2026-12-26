@@ -257,6 +257,25 @@ describe('Rattlers (#49)', () => {
     );
   });
 
+  it('tells clients which enemy each is, on spawn and whole on join', () => {
+    const f = field(null);
+    f.sim.events.drain();
+    const r = f.sim.spawnEnemy('enemy.rattler', { x: 0, z: 0 });
+    const h = f.sim.spawnEnemy('enemy.hollowed', { x: 5, z: 0 });
+    expect(ofType(f.sim.events.drain(), 'ENEMIES')).toEqual([
+      expect.objectContaining({ full: false, enemies: [{ entity: r, enemyId: 'enemy.rattler' }] }),
+      expect.objectContaining({ full: false, enemies: [{ entity: h, enemyId: 'enemy.hollowed' }] }),
+    ]);
+    expect(f.sim.enemySync()).toMatchObject({
+      type: 'ENEMIES',
+      full: true,
+      enemies: [
+        { entity: r, enemyId: 'enemy.rattler' },
+        { entity: h, enemyId: 'enemy.hollowed' },
+      ],
+    });
+  });
+
   it('keeps out of firelight like every minion', () => {
     expect(RATTLER.light).toEqual({ kind: 'AVOID', threshold: 0.25 });
   });

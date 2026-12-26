@@ -1,3 +1,4 @@
+import { receiveEnemyEvents, resetEnemyState } from '../src/state/enemy-store';
 import { MusicCueType, SoundType, type SoundDef } from '@fch/content';
 import type { ClientGameState } from '../src/state/game-store';
 import { PerspectiveCamera, Vector3 } from 'three';
@@ -568,6 +569,35 @@ describe('game audio bridge (#75)', () => {
     expect(steps).toHaveLength(1);
     store.setState({ entities: { 1: store.getState().entities[1]! } });
     expect(audio.debug().entityVoices).toBe(3);
+  });
+
+  it('rattles on Rattlers only, once the authority says which enemy each is (#49)', async () => {
+    const enemy = (x: number) => ({ kind: 'ENEMY' as const, transform: { x, y: 0, z: 6, yaw: 0 } });
+    store.setState({ entities: { ...store.getState().entities, 7: enemy(3), 8: enemy(-3) } });
+    await run(0.2);
+    const before = audio.debug().entityVoices;
+    // Not yet known: no rattle.
+    expect(ctx.decoded).not.toContain('/assets/audio/creature/rattle');
+    receiveEnemyEvents([
+      {
+        type: 'ENEMIES',
+        tick: 1,
+        full: true,
+        enemies: [
+          { entity: 7, enemyId: 'enemy.rattler' },
+          { entity: 8, enemyId: 'enemy.hollowed' },
+        ],
+      },
+    ]);
+    await run(0.2);
+    // One rattle, on the Rattler.
+    expect(audio.debug().entityVoices).toBe(before + 1);
+    expect(ctx.decoded).toContain('/assets/audio/creature/rattle');
+    // Gone with it.
+    const { 7: _gone, ...rest } = store.getState().entities;
+    store.setState({ entities: rest });
+    expect(audio.debug().entityVoices).toBe(before);
+    resetEnemyState();
   });
 
   it('scatters distant calls round the listener at night', async () => {

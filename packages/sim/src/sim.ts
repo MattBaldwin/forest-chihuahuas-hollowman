@@ -571,6 +571,8 @@ export interface Sim {
   partySync(playerId: string): SimEvent;
   /** Every wild chihuahua's type, as a full `WILD_CHIHUAHUAS` for a joining client, not emitted. */
   wildChihuahuaSync(): SimEvent;
+  /** Every enemy's content ID, as a full `ENEMIES` for a joining client (#49), not emitted. */
+  enemySync(): SimEvent;
   /** The recruitment trial `playerId` is in (#64), if any. */
   recruitmentTrial(
     playerId: string,
@@ -1581,6 +1583,12 @@ export function createSim(options: SimOptions): Sim {
     getParty: (playerId) => party.get(playerId),
     partySync: (playerId) => party.sync(playerId, tick),
     wildChihuahuaSync: () => encounters.sync(tick),
+    enemySync: () => ({
+      type: 'ENEMIES',
+      tick,
+      full: true,
+      enemies: ai.enemyIds(),
+    }),
     recruitmentTrial: (playerId) => recruitment.trialOf(playerId),
 
     warnCreature(eid, by) {
@@ -1647,6 +1655,12 @@ export function createSim(options: SimOptions): Sim {
       { enemy: true },
     );
     ai.adopt(eid, def, { x: at.x, z: at.z });
+    events.emit({
+      type: 'ENEMIES',
+      tick,
+      full: false,
+      enemies: [{ entity: eid, enemyId: def.id }],
+    });
     return eid;
   }
 

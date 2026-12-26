@@ -136,6 +136,8 @@ export interface AiRuntime {
   forget(eid: number): void;
   /** Whether `eid` is an AI enemy. */
   has(eid: number): boolean;
+  /** Every AI enemy and its content ID, by entity (#49: clients give each its sounds). */
+  enemyIds(): { entity: number; enemyId: string }[];
   /** Why blows on an AI enemy do nothing now, if they do (`UNLIT`: hurt only in light). */
   immunity(eid: number): DamageImmunity | undefined;
   /** How fast an AI enemy may turn during an attack's wind-up, radians per second (#310). */
@@ -1065,6 +1067,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         });
       }
       enter(b, 'IDLE');
+    },
+    enemyIds() {
+      return [...brains.values()]
+        .map((b) => ({ entity: b.eid, enemyId: b.def.id }))
+        .sort((a, b) => a.entity - b.entity);
     },
     forget(eid) {
       // A thief taken out of the world still carrying (#50: despawned at dawn or out of sight)
