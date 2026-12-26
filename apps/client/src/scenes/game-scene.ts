@@ -85,6 +85,7 @@ import { gameContent } from '../content';
 import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
+import { createWorldItemModels } from './gathering/world-item-models';
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
 import { resetChihuahuaState } from '../state/chihuahua-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
@@ -720,6 +721,16 @@ export function createGameScene({
           __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
           // Frames the scene has drawn (#354): it stops counting while a paused game holds still.
           __FCH_FRAMES__: () => still.framesDrawn,
+          // An item's ground model loaded from scratch, off the view (#352, `scripts/find-hitch.ts`):
+          // resolves once it is ready, so a profile can time a find's own work on its own.
+          __FCH_GROUND_MODEL__: (itemId: string) =>
+            new Promise<boolean>((resolve) => {
+              const fresh = createWorldItemModels(assets, content, () => {
+                resolve(true);
+                fresh.dispose();
+              });
+              if (fresh.get(itemId) === null) setTimeout(() => resolve(false), 120_000);
+            }),
           // What combat presentation is showing (#40): live effects, and a fighter's treatment.
           __FCH_COMBAT__: {
             stats: () => combat?.stats ?? null,
