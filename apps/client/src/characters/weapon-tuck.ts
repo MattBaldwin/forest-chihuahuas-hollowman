@@ -18,9 +18,9 @@ const SOON = 0.16;
 /** Someone this far to the side (cosine from straight ahead) is not in its way. */
 const AHEAD = 0.2;
 /** How fast it comes and goes (1/s). */
-const RATE = 14;
+const RATE = 28;
 /** ... but it turns nothing faster than this (rad/s): out of a stagger the club flipped over in a frame. */
-const TURNS = 14;
+const TURNS = 12;
 /** Where the forearm and the weapon hang when it is all the way down (rad from straight down). */
 const FOREARM = 0.25;
 const WEAPON = -0.3;
@@ -41,7 +41,9 @@ export class WeaponTuck {
   /** Which way round forearm and weapon pointed a frame ago (rad), and whether that is known. */
   private readonly was = new Float64Array(2);
   private known = false;
-  /** The furthest either had to turn, all the way down (rad). */
+  /** How fast `amount` changes (1/s). */
+  private readonly pace = new Float64Array(1);
+  /** How far the two have to turn, all the way down (rad). */
   private readonly furthest = new Float64Array(1);
 
   constructor(root: Object3D, forearm: Object3D, hand: Object3D) {
@@ -72,12 +74,17 @@ export class WeaponTuck {
         want = Math.max(want, Math.min(1, (FROM - far) / (FROM - FULL)));
       }
     }
-    const most = (TURNS * dt) / Math.max(1, this.furthest[0]!);
-    const by = (want - this.amount) * (1 - Math.exp(-RATE * dt));
-    this.amount += Math.max(-most, Math.min(most, by));
+    // A critically damped spring: it sets off as gently as it arrives. Forearm and hand together
+    // keep to the limit.
+    const most = TURNS / Math.max(1, this.furthest[0]!);
+    const k = 1 / (1 + RATE * dt);
+    const v = (this.pace[0]! + RATE * RATE * dt * (want - this.amount)) * k * k;
+    this.pace[0] = Math.max(-most, Math.min(most, v));
+    this.amount = Math.min(1, Math.max(0, this.amount + this.pace[0]! * dt));
     if (this.amount < 0.004) {
       if (want === 0) {
         this.amount = 0;
+        this.pace[0] = 0;
         this.known = false;
       }
       return;
@@ -104,7 +111,7 @@ export class WeaponTuck {
     if (this.known) now += 2 * Math.PI * Math.round((this.was[part]! - now) / (2 * Math.PI));
     else if (now < -Math.PI / 2) now += 2 * Math.PI;
     this.was[part] = now;
-    this.furthest[0] = Math.max(this.furthest[0]!, Math.abs(angle - now));
+    this.furthest[0] = this.furthest[0]! + Math.abs(angle - now);
     this.turnBy(bone, turn.setFromAxisAngle(side, (angle - now) * this.amount));
   }
 

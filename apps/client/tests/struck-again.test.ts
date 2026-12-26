@@ -67,3 +67,57 @@ describe('struck again while still reeling', () => {
     expect(seen.club).toBeLessThan(45);
   });
 });
+
+/** A forehand broken off `at` frames in by a blow that staggers for `reels` frames, somebody close. */
+async function brokenOff(at: number, reels: number) {
+  const view = new PlayerView({
+    MASCULINE: await loadRealRig('MASCULINE'),
+    FEMININE: await loadRealRig('FEMININE'),
+  });
+  view.setAppearance(DEFAULT_APPEARANCE);
+  const character = view.character!;
+  character.setWeaponLength(0.61);
+  view.groundAt = () => 0;
+  view.bodiesNear = () => [{ x: 0.2, z: -0.95 }];
+  const base = new Vector3();
+  const tip = new Vector3();
+  const last = new Vector3();
+  let before = 0;
+  let sudden = 0;
+  for (let f = -30; f < 40; f++) {
+    if (f === 0)
+      character.startSwing({
+        motion: 'forehand',
+        windup: 0.15,
+        active: 0.1,
+        recovery: 0.3,
+        elapsed: 0,
+        id: 1,
+        early: false,
+        strike: { active: 2, arc: 1.5, sweep: 1, reach: 1.4, hitRadius: 0.2 },
+      });
+    if (f === at) {
+      character.struck(0, 1, 1, -1);
+      character.stumble();
+      character.hitStop(90);
+    }
+    const action = f < 0 ? 'NONE' : f < at ? 'LIGHT_ATTACK' : f < at + reels ? 'STAGGER' : 'NONE';
+    view.update({ mode: 'IDLE', speed: 0, vy: 0, action }, 1 / FPS);
+    view.root.updateMatrixWorld(true);
+    character.weaponAt(0, base);
+    character.weaponAt(1, tip);
+    tip.sub(base).normalize();
+    const turned = tip.angleTo(last) * DEGREES;
+    if (f > at) sudden = Math.max(sudden, turned - before);
+    before = turned;
+    last.copy(tip);
+  }
+  view.dispose();
+  return sudden;
+}
+
+it('brings the club down beside somebody close without a jerk as the stagger ends', async () => {
+  for (const at of [7, 9, 11, 13])
+    for (const reels of [4, 5, 6, 7])
+      expect(await brokenOff(at, reels), `${at}, ${reels}`).toBeLessThan(32);
+});
