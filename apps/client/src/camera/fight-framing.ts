@@ -14,8 +14,8 @@ export const KEEP_WITHIN = 0.55;
  */
 export const EASY = (120 * Math.PI) / 180;
 const RAMP = 0.13;
-/** Someone about to leave the screen comes first: up to this fast (rad/s). */
-export const FASTEST = 3.2;
+/** Someone about to leave the screen comes first: up to this fast (rad/s: 200 degrees a second). */
+export const FASTEST = (200 * Math.PI) / 180;
 /**
  * Where that begins and is whole: how far out they would soon be if it only turned at ease, in half
  * widths (NDC). Held sideways, a phone's view is wide enough that it never comes to that.

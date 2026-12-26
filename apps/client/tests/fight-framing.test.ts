@@ -11,8 +11,13 @@ import { type CameraInput, ThirdPersonCamera } from '../src/camera/third-person-
 const PHONES = { upright: 390 / 844, sideways: 844 / 390 };
 const SECONDS = DEFAULT_COMBAT.dodgeMs / 1000;
 const TICK = TICK_MS / 1000;
-/** Their middle, at the very edge of the width at worst (a dodge past someone 1 m off, upright). */
-const ON_SCREEN = 0.94;
+/** Their middle stays this far inside the half width… */
+const ON_SCREEN = 0.8;
+/**
+ * …but for one dodge: upright, off to the front on the camera's own side, 1 m from them. The view
+ * would have to turn faster than anyone should be turned.
+ */
+const TIGHTEST = { aspect: PHONES.upright, way: 315, far: 1, side: -1, within: 0.88 };
 
 /** Where the sim takes a player who dodges `way` (degrees) from in front of someone, per tick. */
 function path(way: number, far: number, side: 1 | -1) {
@@ -127,7 +132,9 @@ describe.each(Object.entries(PHONES))('dodging with the phone %s (#310)', (_, as
             const seen = dodge({ aspect, way, far, fps, side });
             const worst = seen.reduce((w, s) => (Math.abs(s.ndc) > Math.abs(w.ndc) ? s : w));
             const where = `${far} m, ${fps} fps, side ${side}, at ${worst.t.toFixed(2)} s`;
-            expect.soft(Math.abs(worst.ndc), where).toBeLessThan(ON_SCREEN);
+            const x = TIGHTEST;
+            const tight = aspect === x.aspect && way === x.way && far === x.far && side === x.side;
+            expect.soft(Math.abs(worst.ndc), where).toBeLessThan(tight ? x.within : ON_SCREEN);
           }
     });
 });

@@ -14,6 +14,20 @@ const max = (xs: number[]) => xs.reduce((m, x) => Math.max(m, x), 0);
  */
 const FLOAT_TOLERANCE_M = 1e-3;
 
+/** Stands where it is put, on the players' side: a body in the way and no more. */
+const posts = () =>
+  loadGameContent().register([
+    EnemyType.define({
+      id: 'enemy.test-post',
+      name: 'Post',
+      model: 'models/test',
+      faction: 'PLAYERS',
+      healthMax: 50,
+      xpTier: 1,
+      ai: { patrolRadius: 0 },
+    }),
+  ]);
+
 describe('Sim player motion state', () => {
   it('round-trips through get/setPlayerMotion and teleports the capsule', () => {
     const sim = createSim({ seed: 's', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
@@ -154,17 +168,6 @@ describe('prediction convergence (recorded inputs)', () => {
   it('shoulders past enemies with corrections under 8 cm at 200 ms, 5 cm at 100, none at 0 (#331)', () => {
     // Enemies standing on the player's path, on the player's side so they never fight: what is
     // left is their bodies, which give way a little and which the client knows only late.
-    const content = loadGameContent().register([
-      EnemyType.define({
-        id: 'enemy.test-post',
-        name: 'Post',
-        model: 'models/test',
-        faction: 'PLAYERS',
-        healthMax: 50,
-        xpTier: 1,
-        ai: { patrolRadius: 0 },
-      }),
-    ]);
     // It ends short of the arena's wall, where the motor drifts for reasons of its own (sooner than
     // it did: walking round them is quicker than shoving, #310).
     const sprint: InputRecording = Array.from({ length: 75 }, (_, t) => ({
@@ -183,7 +186,7 @@ describe('prediction convergence (recorded inputs)', () => {
         upTicks: ticks,
         downTicks: ticks,
         quantize: true,
-        content,
+        content: posts(),
         start: { x: 0, z: -8, yaw: Math.PI },
         enemies: [
           { id: 'enemy.test-post', dx: 0, dz: 2 },
@@ -191,12 +194,45 @@ describe('prediction convergence (recorded inputs)', () => {
           { id: 'enemy.test-post', dx: -0.4, dz: 7 },
         ],
       });
-      // On the way past them. Standing still afterwards, the wire's rounding alone gives about 1 mm,
-      // with nobody around too.
+      // On the way past them; standing by them afterwards is the next test.
       expect(max(r.corrections.slice(0, sprint.length))).toBeLessThan(limit);
       expect(r.finalError).toBeLessThan(0.01);
     }
   });
+
+  it.each([
+    ['right by an enemy', [{ id: 'enemy.test-post', dx: 0, dz: 2 }]],
+    ['between two', [-0.45, 0.45].map((dx) => ({ id: 'enemy.test-post', dx, dz: 2 }))],
+    ['with nobody around', []],
+  ])(
+    'standing still %s, only the rounding of the wire is left: under 2 mm (#310)',
+    (_, enemies) => {
+      const steps = 14;
+      const walk: InputRecording = Array.from({ length: steps }, () => ({
+        moveX: 0,
+        moveY: 1,
+        yaw: Math.PI,
+        pitch: 0,
+        buttons: 0,
+      }));
+      for (const ticks of [0, 1, 2]) {
+        const r = runPredictionHarness(walk, {
+          upTicks: ticks,
+          downTicks: ticks,
+          quantize: true,
+          settleTicks: 100,
+          content: posts(),
+          start: { x: 0, z: -8, yaw: Math.PI },
+          enemies,
+        });
+        // Stopped, and every answer to the walk is in.
+        const still = r.corrections.slice(steps + 10);
+        expect(still.length).toBeGreaterThan(50);
+        expect(max(still), `${ticks} ticks each way`).toBeLessThan(0.002);
+        expect(r.finalError).toBeLessThan(0.002);
+      }
+    },
+  );
 });
 
 describe('previewAttack (#310)', () => {
