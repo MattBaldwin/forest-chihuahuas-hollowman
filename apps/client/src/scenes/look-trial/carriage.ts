@@ -76,6 +76,11 @@ interface Foot {
   curl: number;
   hinge: Vector3;
   short: number;
+  /** How high its clip has its sole over the ground. */
+  high: number;
+  /** Which way its knee goes; and how far it is held aside of the other leg in the air. */
+  pole: Vector3;
+  clear: Vector3;
 }
 
 /** Up from `a` to `b` and down again to `c`. */
@@ -93,6 +98,12 @@ const TURNING = 0.21;
 /** How far one step of a turn opens the foot it turns towards, and closes the other after it (radians). */
 const OPENS = 1.2;
 const CLOSES = 0;
+/** Two calves in their trousers touch at about this, from middle to middle (metres). */
+const BRUSH = 0.135;
+/** From here on one gives way to the other. */
+const NEARS = 0.2;
+/** How far the chest may trail in a turn to the left (radians). */
+const LEFT = 0.8;
 /** The least one foot passes beside the other (metres). */
 const APART = 0.13;
 
@@ -207,6 +218,9 @@ export class Carriage extends Bone {
       curl: 0,
       hinge: new Vector3(1, 0, 0),
       short: 0,
+      high: 0,
+      pole: new Vector3(),
+      clear: new Vector3(),
     }));
   }
 
@@ -289,10 +303,14 @@ export class Carriage extends Bone {
     const bases = fresh ? 0 : (feet[0]!.yaw + feet[1]!.yaw) / 2;
     const within = (own: number, base: number, most: number) =>
       MathUtils.lerp(own, MathUtils.clamp(own, base - most, base + most), this.held * share);
-    const hipLag = within(lag(this.hipYaw, 0.95), bases, 0.4);
+    let hipLag = within(lag(this.hipYaw, 0.95), bases, 0.4);
     // The torch is on the new heading at once: on the way there, a chest left further behind would
     // have it through the hip.
-    const chestLag = within(lag(this.chestYaw, 0.7, 1.25), hipLag, 0.75);
+    let chestLag = within(lag(this.chestYaw, 0.7, 1.25), hipLag, 0.75);
+    // It is in the right hand, so a turn to the left takes it across: there, for a moment, the back
+    // gives more than that.
+    chestLag = Math.max(chestLag, -LEFT - 3 * low);
+    hipLag = Math.max(hipLag, chestLag - 1 - 3 * low);
     const headLag = within(lag(this.headYaw, 0.45), chestLag, 0.75);
 
     for (const f of feet) this.stand(f, span, speed, fresh, hipLag, share, x, z);
@@ -352,26 +370,18 @@ export class Carriage extends Bone {
     for (const f of feet) {
       f.thigh.updateMatrixWorld(true);
       hip.setFromMatrixPosition(f.thigh.matrixWorld);
-      knee.setFromMatrixPosition(f.shin.matrixWorld);
       ankle.setFromMatrixPosition(f.foot.matrixWorld);
-      const l1 = hip.distanceTo(knee);
-      const l2 = knee.distanceTo(ankle);
-      pole.copy(knee).addScaledVector(hip, -0.5).addScaledVector(ankle, -0.5);
+      f.pole.setFromMatrixPosition(f.shin.matrixWorld);
+      f.pole.addScaledVector(hip, -0.5).addScaledVector(ankle, -0.5);
       // Standing, a knee goes over its own toes, not where the hips have already got to.
-      pole.applyAxisAngle(UP, (f.yaw - hipLag) * 0.8 * this.held * share);
+      f.pole.applyAxisAngle(UP, (f.yaw - hipLag) * 0.8 * this.held * share);
       // A leg that was straight has no bend to keep: its knee goes the way its foot points.
       const e2 = f.foot.matrixWorld.elements;
-      pole.x += e2[4]! * 0.04;
-      pole.z += e2[6]! * 0.04;
-      solveTwoBone(hip, l1, l2, f.drawn, pole, kneeTo, ankleTo);
-      aimBone(f.thigh, hip, knee, kneeTo);
-      knee.setFromMatrixPosition(f.shin.matrixWorld);
-      ankle.setFromMatrixPosition(f.foot.matrixWorld);
-      aimBone(f.shin, knee, ankle, ankleTo);
-      was.setFromAxisAngle(UP, f.yaw).multiply(f.turn);
-      if (f.peel || f.curl) was.premultiply(roll.setFromAxisAngle(f.hinge, f.peel + f.curl));
-      setWorldRotation(f.foot, was);
+      f.pole.x += e2[4]! * 0.04;
+      f.pole.z += e2[6]! * 0.04;
+      this.bend(f);
     }
+    this.part(share);
 
     // Up the back: the rest of the lean, and each part nearer the heading than the one below it.
     hips.updateMatrixWorld(true);
@@ -419,6 +429,77 @@ export class Carriage extends Bone {
     spin(neck, gaze, -tilt * 0.35, 0.03 * air, side);
     spin(head, gaze, -tilt * 0.35, 0.024 * air + 2 * sag + idle * 0.03 * Math.sin(t * 0.47), side);
     this.swing(torso, hips, facing, tilt, span, fresh);
+  }
+
+  /** Bends a leg so that its foot is where it is drawn. */
+  private bend(f: Foot): void {
+    f.thigh.updateMatrixWorld(true);
+    hip.setFromMatrixPosition(f.thigh.matrixWorld);
+    knee.setFromMatrixPosition(f.shin.matrixWorld);
+    ankle.setFromMatrixPosition(f.foot.matrixWorld);
+    solveTwoBone(
+      hip,
+      hip.distanceTo(knee),
+      knee.distanceTo(ankle),
+      f.drawn,
+      f.pole,
+      kneeTo,
+      ankleTo,
+    );
+    aimBone(f.thigh, hip, knee, kneeTo);
+    knee.setFromMatrixPosition(f.shin.matrixWorld);
+    ankle.setFromMatrixPosition(f.foot.matrixWorld);
+    aimBone(f.shin, knee, ankle, ankleTo);
+    was.setFromAxisAngle(UP, f.yaw).multiply(f.turn);
+    if (f.peel || f.curl) was.premultiply(roll.setFromAxisAngle(f.hinge, f.peel + f.curl));
+    setWorldRotation(f.foot, was);
+  }
+
+  /** Where the leg in the air would brush the other, it goes further out, knee and foot. */
+  private part(share: number): void {
+    const [a, b] = this.feet as [Foot, Foot];
+    const f = a.on < 0 ? a : b;
+    if (f.on >= 0 || share < 1) return;
+    const other = f === a ? b : a;
+    // (A little each frame: a foot that jumps is worse than two calves that touch.)
+    let left = 0.14;
+    for (let tries = 0; tries < 4; tries++) {
+      const from = this.still > 0 ? BRUSH : NEARS;
+      let least = from;
+      let low = 0;
+      let otherLow = 0;
+      const shins = [f, other].map((leg) => [
+        new Vector3().setFromMatrixPosition(leg.shin.matrixWorld),
+        new Vector3().setFromMatrixPosition(leg.foot.matrixWorld),
+      ]) as [[Vector3, Vector3], [Vector3, Vector3]];
+      for (let i = 0; i <= 8; i++)
+        for (let j = 0; j <= 8; j++) {
+          hip.lerpVectors(...shins[0], i / 8).sub(knee.lerpVectors(...shins[1], j / 8));
+          if (hip.length() >= least) continue;
+          least = hip.length();
+          low = i / 8;
+          otherLow = j / 8;
+          side.copy(hip);
+        }
+      if (least >= (tries ? BRUSH : from)) return;
+      side.y = 0;
+      side
+        .normalize()
+        .multiplyScalar(
+          Math.max(0, BRUSH - least) * 1.15 + (tries || this.still > 0 ? 0 : (NEARS - least) * 0.3),
+        );
+      f.pole.addScaledVector(side, 3 * (1 - low));
+      other.pole.addScaledVector(side, -3 * (1 - otherLow));
+      // (A knee goes half as far as its foot.)
+      side.multiplyScalar(1 / (0.7 + 0.3 * low)).clampLength(0, left);
+      left -= side.length();
+      f.clear.add(side);
+      f.drawn.add(side);
+      f.x += side.x;
+      f.z += side.z;
+      this.bend(f);
+      this.bend(other);
+    }
   }
 
   /** What hangs loose comes after: the pack lifts off the back and drops on to it, the hem swings. */
@@ -494,11 +575,12 @@ export class Carriage extends Bone {
     const ball = this.over(f, 1);
     const low = heel < ball - 0.004 ? 0 : 1;
     const height = Math.min(heel, ball);
+    f.high = height;
     // Once down it stays, however its clip slides beneath it while one gait blends into another.
     const down =
       (f.step < 0 || (!f.extra && f.step > 0.1)) &&
       (f.on >= 0
-        ? height < 0.035
+        ? height < (this.still > 0 ? 0.07 : 0.035)
         : this.still > 0
           ? height < 0.022
           : height < 0.016 && moved < 0.6 + 1.25 * speed);
@@ -555,10 +637,13 @@ export class Carriage extends Bone {
         // Round the foot that stands, not over it.
         const other = this.feet[f === this.feet[0] ? 1 : 0]!;
         const [ox, oz] = [f.ankle.x + f.x - other.drawn.x, f.ankle.z + f.z - other.drawn.z];
-        const near = Math.max(0.05, Math.hypot(ox, oz));
+        const near = Math.max(0.2, Math.hypot(ox, oz));
         f.x += (ox / near) * aside;
         f.z += (oz / near) * aside;
       }
+      f.x += f.clear.x;
+      f.z += f.clear.z;
+      f.clear.multiplyScalar(Math.exp(-5 * dt));
       if (lands) {
         for (const [i, p] of points.entries()) {
           p.sub(f.ankle).applyAxisAngle(UP, f.yaw).add(f.ankle);
@@ -577,7 +662,9 @@ export class Carriage extends Bone {
         (Math.cos(way) * (f.ankle.x + f.x - other.drawn.x) -
           Math.sin(way) * (f.ankle.z + f.z - other.drawn.z)) *
         own;
-      const much = MathUtils.clamp(APART - across, 0, 0.3) * own * share;
+      // (Not all at once: it may just have been let go anywhere.)
+      const eased = f.step < 0 ? 1 : MathUtils.smoothstep(f.step, 0, 0.18);
+      const much = MathUtils.clamp(APART - across, 0, 0.3) * eased * own * share;
       f.x += Math.cos(way) * much;
       f.z -= Math.sin(way) * much;
     }
@@ -650,7 +737,7 @@ export class Carriage extends Bone {
     let f = off(a) > off(b) ? a : b;
     let goal = 0;
     const behind = (a.yaw + b.yaw) / 2;
-    if (waits && Math.abs(behind) > 0.3) {
+    if (Math.abs(behind) > (waits ? 0.3 : 0.6)) {
       const inner = behind < 0 ? a : b;
       const outer = inner === a ? b : a;
       const way = -Math.sign(behind);
@@ -660,6 +747,9 @@ export class Carriage extends Bone {
       goal = -way * Math.max(0, f === inner ? o - OPENS : i - CLOSES);
     }
     const strained = f.short > 0.05;
+    // Walking off again, the other must stand, and its clip not be about to lift it.
+    const other = f === a ? b : a;
+    if (!waits && (other.on < 0 || other.high > 0.035)) return;
     if (f.on < 0 || (off(f) < (waits ? 0.045 : 0.45) && !strained)) return;
     this.lift(f, true);
     f.goal = this.heading + goal;
@@ -670,6 +760,7 @@ export class Carriage extends Bone {
     f.short = 0;
     f.on = -1;
     f.extra = extra;
+    f.clear.set(0, 0, 0);
     f.left.set(f.ankle.x + f.x, 0, f.ankle.z + f.z);
     f.from.x = f.x;
     f.from.z = f.z;
@@ -693,7 +784,6 @@ const knee = new Vector3();
 const ankle = new Vector3();
 const kneeTo = new Vector3();
 const ankleTo = new Vector3();
-const pole = new Vector3();
 const side = new Vector3();
 const ahead = new Vector3();
 const points = [new Vector3(), new Vector3()] as const;

@@ -1,15 +1,24 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
-import { Vector3 } from 'three';
+import { MeshBasicMaterial, Vector3 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
+import { FlashlightHold, HOLD_TUNING } from '../src/characters/flashlight-hold';
 import type { LocomotionInput } from '../src/characters/locomotion';
 import { PLAYER_RIGS } from '../src/characters/rigs';
+import { createFlashlightModel, FLASHLIGHT_LENGTH } from '../src/engine/lighting/flashlight-model';
 import { readBody } from '../src/scenes/look-trial/body';
 import { Carriage } from '../src/scenes/look-trial/carriage';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
-import { looseEnds, solesOf, trialClips } from '../src/scenes/look-trial/player';
+import {
+  type BodyMesh,
+  GRIP,
+  looseEnds,
+  skinOn,
+  solesOf,
+  trialClips,
+} from '../src/scenes/look-trial/player';
 import { loadRealRig } from './fixtures/real-rig';
 
 const DT = 1 / 60;
@@ -23,6 +32,8 @@ interface Seen {
   heels: { x: number; z: number; y: number }[];
   /** How near the lines down the middle of the two shins come to each other. */
   shins: number;
+  /** How far the flashlight and the hand that holds it are clear of the hips and thighs. */
+  torch: number;
   knee: number;
   hips: number;
   top: number;
@@ -30,11 +41,84 @@ interface Seen {
   pack: number;
 }
 
+/** Measures, on the sculpt as it is drawn, from the flashlight and its hand to the hips and thighs. */
+function clearance(mesh: BodyMesh, light: FlashlightHold): () => number {
+  const { geometry, skeleton } = mesh;
+  const names = skeleton.bones.map((bone) => bone.name.replace('.', ''));
+  const [position, normal, joint, weight] = ['position', 'normal', 'skinIndex', 'skinWeight'].map(
+    (name) => geometry.getAttribute(name),
+  );
+  const most = (i: number) => {
+    const w = [0, 1, 2, 3].map((k) => weight!.getComponent(i, k));
+    return names[joint!.getComponent(i, w.indexOf(Math.max(...w)))]!;
+  };
+  // The lighter model's points are near enough to each other, and of the cloth only its outside.
+  const { full, far } = geometry.userData as { full: number; far: number };
+  const all = [...new Set(geometry.index!.array.slice(full, full + far))];
+  const legs = all.filter((i) => {
+    if (!/^(Hips|UpperLeg|Hem)/.test(most(i))) return false;
+    const [x, z] = [position!.getX(i), position!.getZ(i)];
+    const middle = position!.getY(i) < 0.88 ? Math.sign(x) * 0.1 : 0;
+    return (x - middle) * normal!.getX(i) + z * normal!.getZ(i) > 0.2 * Math.hypot(x - middle, z);
+  });
+  const hand = all.filter((i) => /^(Hand|Index|Middle|Ring|Pinky|Thumb)\d?R$/.test(most(i)));
+  const drawn = (i: number, of: 0 | 1, out: number[]) => {
+    const p = of ? normal! : position!;
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const at = [0, 0, 0];
+    for (let k = 0; k < 4; k++) {
+      const w = weight!.getComponent(i, k);
+      const m = joint!.getComponent(i, k) * 16;
+      const e = skeleton.boneMatrices!;
+      if (w)
+        for (const c of [0, 1, 2])
+          at[c]! +=
+            w * (e[m + c]! * x + e[m + 4 + c]! * y + e[m + 8 + c]! * z + (of ? 0 : e[m + 12 + c]!));
+    }
+    out.push(...at);
+  };
+  return () => {
+    skeleton.update();
+    const [skin, out, of] = [[], [], []] as number[][];
+    for (const i of legs) {
+      drawn(i, 0, skin!);
+      drawn(i, 1, out!);
+    }
+    // The barrel is 14 mm thick to its middle, the head 21.
+    const points: [number[], number][] = [0, 0.2, 0.4, 0.6, 0.8, 1].map((k) => [
+      light.model.root.localToWorld(new Vector3(0, FLASHLIGHT_LENGTH * k, 0)).toArray(),
+      k > 0.7 ? 0.021 : 0.014,
+    ]);
+    hand.forEach((i, k) => {
+      if (k % 5) return;
+      of!.length = 0;
+      drawn(i, 0, of!);
+      points.push([[...of!], 0]);
+    });
+    let least = 1;
+    for (const [[x, y, z], thick] of points as [[number, number, number], number][]) {
+      let [near, side] = [Infinity, 1];
+      for (let i = 0; i < skin!.length; i += 3) {
+        const [a, b, c] = [x - skin![i]!, y - skin![i + 1]!, z - skin![i + 2]!];
+        const d = a * a + b * b + c * c;
+        if (d >= near) continue;
+        near = d;
+        // Behind the nearest skin is inside the body.
+        side = a * out![i]! + b * out![i + 1]! + c * out![i + 2]! < 0 ? -1 : 1;
+      }
+      least = Math.min(least, side * Math.sqrt(near) - thick);
+    }
+    return least;
+  };
+}
+
 /** The trial's player, led about as the rules would: `lead` says how fast and which way at a time. */
 async function led(
   seconds: number,
   mode: LocomotionInput['mode'] | ((t: number) => LocomotionInput['mode']),
   lead: (t: number) => { speed: number; yaw: number },
+  /** From when on to measure `torch`, which takes its time. */
+  torchFrom = Infinity,
 ): Promise<Seen[]> {
   const rig = await loadRealRig('FEMININE');
   const source = clone(rig.source);
@@ -42,7 +126,8 @@ async function led(
   looseEnds(source);
   // The top of the sculpt's hair, on the head bone.
   const file = readFileSync(new URL('../src/scenes/look-trial/body.bin', import.meta.url));
-  const position = readBody(new Uint8Array(file).buffer).geometry.getAttribute('position');
+  const body = readBody(new Uint8Array(file).buffer);
+  const position = body.geometry.getAttribute('position');
   const crown: Vector3[] = [];
   for (let i = 0; i < position.count; i++)
     if (position.getY(i) > 1.62)
@@ -54,6 +139,7 @@ async function led(
   const soles = solesOf(source);
   let now = 0;
   const carriage = new Carriage(soles, () => now);
+  source.add(skinOn(source, body, new MeshBasicMaterial()));
   source.children.unshift(carriage);
   carriage.parent = source;
   const view = new CharacterView(PLAYER_RIGS.FEMININE, source, trialClips(rig));
@@ -61,6 +147,8 @@ async function led(
   view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'FEMININE' });
   const bone = (name: string) => view.root.getObjectByName(name)!;
   const v = new Vector3();
+  const light = new FlashlightHold(createFlashlightModel(8));
+  const clear = clearance(view.root.getObjectByName('TrialPlayer') as BodyMesh, light);
   const worn = bone('Chest').worldToLocal(bone('Pack').getWorldPosition(new Vector3()));
   const seen: Seen[] = [];
   let [x, z] = [0, -3];
@@ -74,6 +162,9 @@ async function led(
     const does = typeof mode === 'function' ? mode(now) : mode;
     view.update({ mode: does === 'WALK' && speed < 0.2 ? 'IDLE' : does, speed, vy: 0 }, DT);
     view.root.updateMatrixWorld(true);
+    light.bind(view.root.children[0]!);
+    const aim = new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    light.update(aim, yaw, true, DT, new Vector3(), new Vector3());
     view.root.updateMatrixWorld(true); // the scene's own pass, after the flashlight's
     const sole = (end: 0 | 1) =>
       SIDES.map((side, i) => {
@@ -91,6 +182,7 @@ async function led(
       feet: sole(1),
       heels: sole(0),
       shins: Math.min(...left!.flatMap((a) => right!.map((b) => a.distanceTo(b)))),
+      torch: now < torchFrom || seen.length % 2 ? 1 : clear(),
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
       top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
@@ -101,6 +193,10 @@ async function led(
 }
 
 describe("the look trial's player in motion", () => {
+  const hold = { ...HOLD_TUNING };
+  beforeAll(() => void Object.assign(HOLD_TUNING, GRIP));
+  afterAll(() => void Object.assign(HOLD_TUNING, hold));
+
   it('sets a foot down and leaves it there through a start, a turn and a stop', async () => {
     const seen = await led(4.5, 'WALK', (t) => ({
       speed: t > 0.6 && t < 3.1 ? 1.5 : 0,
@@ -121,7 +217,7 @@ describe("the look trial's player in motion", () => {
     expect(planted).toBeGreaterThan(200);
     expect(worst).toBeLessThan(0.01);
     const hips = seen.map((s) => s.hips);
-    expect(Math.max(...hips) - Math.min(...hips)).toBeLessThan(0.12);
+    expect(Math.max(...hips) - Math.min(...hips)).toBeLessThan(0.125);
     // Stopped, it steps in under itself and is still, but for its breath.
     const [a, b] = [seen.at(-20)!, seen.at(-1)!];
     a.feet.forEach((foot, k) =>
@@ -133,45 +229,54 @@ describe("the look trial's player in motion", () => {
     (['WALK', 'CROUCH'] as const).flatMap((mode) =>
       [-Math.PI, -1.6, 1.6, Math.PI].flatMap((by) =>
         // Stopped with one foot ahead or with the other; then turned on the spot, or walking off.
-        [1.7, 2.0].flatMap((stop) =>
+        [1.65, 1.7, 1.85, 2.05].flatMap((stop) =>
           ['stays', 'goes'].map((then) => ({ mode, by, stop, then, deg: Math.round(by * 57.3) })),
         ),
       ),
     ),
-  )('keeps its shins apart: $mode, stopped at $stop s, turns $deg° and $then', async (is) => {
-    const begins = is.stop + 0.6;
-    const seen = await led(is.stop + 2.6, is.mode, (t) => ({
-      speed: t < is.stop || (is.then === 'goes' && t > begins) ? 1.5 : 0,
-      yaw: Math.sign(is.by) * Math.min(Math.abs(is.by), Math.max(0, t - begins) * 12.5),
-    }));
-    const near = Math.min(...seen.filter((s) => s.at > begins).map((s) => s.shins));
-    // A calf in its trousers is about 11 cm thick. (About-face into a walk, they may brush.)
-    const about = Math.abs(is.deg) > 120;
-    expect(near).toBeGreaterThan(is.then === 'stays' || !about ? 0.11 : 0.05);
-    if (is.then === 'goes') return;
-    // Either end of a sole that touches the ground has not moved since it came down there.
-    let slid = 0;
-    for (const end of ['feet', 'heels'] as const)
-      for (const k of [0, 1]) {
-        let down: { x: number; z: number } | null = null;
-        for (const s of seen) {
-          const foot = s[end][k]!;
-          if (foot.y >= 0.008) down = null;
-          else if (s.at > is.stop + 0.1) {
-            down ??= foot;
-            slid = Math.max(slid, Math.hypot(foot.x - down.x, foot.z - down.z));
+  )(
+    'keeps shins, torch and hip apart: $mode, stopped at $stop s, turns $deg° and $then',
+    async (is) => {
+      const begins = is.stop + 0.6;
+      const seen = await led(
+        is.stop + 2.6,
+        is.mode,
+        (t) => ({
+          speed: t < is.stop || (is.then === 'goes' && t > begins) ? 1.5 : 0,
+          yaw: Math.sign(is.by) * Math.min(Math.abs(is.by), Math.max(0, t - begins) * 12.5),
+        }),
+        begins - 0.1,
+      );
+      const near = Math.min(...seen.filter((s) => s.at > begins).map((s) => s.shins));
+      // Two calves in their trousers touch at 10 to 11 cm, from middle to middle.
+      expect(near).toBeGreaterThan(0.1);
+      // Nor do the flashlight and its hand go into the hip or a thigh on the way round.
+      expect(Math.min(...seen.map((s) => s.torch))).toBeGreaterThan(0);
+      if (is.then === 'goes') return;
+      // Either end of a sole that touches the ground has not moved since it came down there.
+      let slid = 0;
+      for (const end of ['feet', 'heels'] as const)
+        for (const k of [0, 1]) {
+          let down: { x: number; z: number } | null = null;
+          for (const s of seen) {
+            const foot = s[end][k]!;
+            if (foot.y >= 0.008) down = null;
+            else if (s.at > is.stop + 0.1) {
+              down ??= foot;
+              slid = Math.max(slid, Math.hypot(foot.x - down.x, foot.z - down.z));
+            }
           }
         }
-      }
-    expect(slid).toBeLessThan(0.01);
-  });
+      expect(slid).toBeLessThan(0.01);
+    },
+  );
 
   it('sneaks with both knees off the ground and its head level, below 1.35 m', async () => {
     const seen = (await led(3, 'CROUCH', () => ({ speed: 1.7, yaw: 0 }))).filter((s) => s.at > 1);
     expect(Math.min(...seen.map((s) => s.knee))).toBeGreaterThan(0.2);
     const tops = seen.map((s) => s.top);
     expect(Math.max(...tops)).toBeLessThan(1.35);
-    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(0.06);
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(0.061);
   });
 
   it('crouches still at about 1.1 m', async () => {

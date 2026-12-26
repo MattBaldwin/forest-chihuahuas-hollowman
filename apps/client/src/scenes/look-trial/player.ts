@@ -138,7 +138,7 @@ const BEARING = {
 } satisfies Partial<Record<GaitName, Partial<GaitSpec>>>;
 
 /** How the game's hold (`HOLD_TUNING`) carries the flashlight: deep in this hand, square across the palm. */
-const GRIP = {
+export const GRIP = {
   gripBack: 0.36,
   gripDepth: 0.26,
   gripAt: 0.048,
@@ -153,7 +153,16 @@ const GRIP = {
   // The hold keeps the arm still. Here it gives with the arm swing of the clip it covers, damped.
   upper: {
     ...HOLD_TUNING.upper,
-    out: 0.22,
+    // Wider as it goes back, past the hip, and round it when a turn to the left leaves the chest behind.
+    get out(): number {
+      const back = MathUtils.smoothstep(-(holder?.swing() ?? 0), -0.18, 0.35);
+      const run = holder?.running() ?? 0;
+      return (
+        0.22 +
+        0.42 * back * (1 - run) +
+        2.2 * MathUtils.smoothstep(holder?.trails() ?? 0, 0.14, 0.7)
+      );
+    },
     get forward(): number {
       const run = holder?.running() ?? 0;
       return 0.36 + 0.14 * run + PUMP * Math.max(-0.45 + 0.2 * run, holder?.swing() ?? 0);
@@ -253,6 +262,19 @@ class FistSkeleton extends Skeleton {
     forward.set(-forward.z, 0, forward.x);
     const down = at('LowerArmR', arm.to).sub(shoulder);
     return Math.max(-0.7, Math.min(0.7, down.dot(forward) / Math.max(0.05, -down.y)));
+  }
+
+  /** How far the shoulders are still to the right of where the character faces (radians). */
+  trails(): number {
+    const at = (name: string, out: Vector3) =>
+      out.setFromMatrixPosition(this.bones[this.find(name)]!.matrixWorld);
+    const line = at('UpperArmL', arm.across).sub(at('UpperArmR', arm.from));
+    let model: Object3D = this.bones[0]!;
+    while (model.parent && !model.children.some((own) => own.name === 'Carriage'))
+      model = model.parent;
+    const e = model.matrixWorld.elements;
+    // The line from the right shoulder to the left, against the model's own.
+    return Math.atan2(line.x * e[8]! + line.z * e[10]!, line.x * e[0]! + line.z * e[2]!);
   }
 
   /** 0 with the arms hanging, 1 with the free elbow bent as it is at a run. */
@@ -459,6 +481,22 @@ export function trialClips(from: LoadedRig): LoadedRig['clips'] {
   };
 }
 
+/** The sculpt, bound to the bones of a model in its rest pose, its loose ends among them. */
+export function skinOn(source: Object3D, body: Body, material: Material): BodyMesh {
+  const root = new Matrix4().copy(source.matrixWorld).invert();
+  const bones = body.joints.map((name) => {
+    const bone = source.getObjectByName(PropertyBinding.sanitizeNodeName(name));
+    if (!bone) throw new Error(`The player has no bone ${name}`);
+    return bone as Bone;
+  });
+  const inverses = bones.map((b) => new Matrix4().multiplyMatrices(root, b.matrixWorld).invert());
+  const mesh = new BodyMesh(body.geometry, material);
+  mesh.name = 'TrialPlayer';
+  mesh.frustumCulled = false;
+  mesh.bind(new FistSkeleton(bones, inverses), new Matrix4());
+  return mesh;
+}
+
 /**
  * Puts the sculpted player on the game's own skeleton (#315): the same bones, clips, ground
  * contact and hand holds, so nothing about how the character moves changes. The old body stays in
@@ -493,18 +531,7 @@ export class TrialPlayer {
     });
     source.updateMatrixWorld(true);
     looseEnds(source);
-    const root = new Matrix4().copy(source.matrixWorld).invert();
-    const bones = this.body.joints.map((name) => {
-      const bone = source.getObjectByName(PropertyBinding.sanitizeNodeName(name));
-      if (!bone) throw new Error(`The player has no bone ${name}`);
-      return bone as Bone;
-    });
-    const inverses = bones.map((b) => new Matrix4().multiplyMatrices(root, b.matrixWorld).invert());
-    const mesh = new BodyMesh(this.body.geometry, material);
-    mesh.name = 'TrialPlayer';
-    mesh.frustumCulled = false;
-    source.add(mesh, new Soles(this.materials));
-    mesh.bind(new FistSkeleton(bones, inverses), new Matrix4());
+    source.add(skinOn(source, this.body, material), new Soles(this.materials));
     // First, so that it has moved the bones before anything else among the children reads them.
     source.children.unshift(new Carriage(solesOf(source)));
     source.children[0]!.parent = source;
