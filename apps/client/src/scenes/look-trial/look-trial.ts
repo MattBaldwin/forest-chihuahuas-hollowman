@@ -1205,8 +1205,13 @@ export class LookTrial {
   }
 
   /** Once a frame, after the camera has moved: draws only what it sees. */
-  cull(camera: Camera): void {
+  cull(camera: Camera, player: { x: number; z: number } | null = null): void {
     this.lamps(camera.position);
+    const { x, z } = camera.position;
+    // A camera placed elsewhere, for a picture, looks past nobody.
+    if (player && Math.hypot(player.x - x, player.z - z) < 8)
+      T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
+    else T.ltWho.value.setScalar(1e6);
     T.ltCast.value.setX(camera.position.x).setY(camera.position.z);
     if (!plainNear()) this.openings.update(camera.position, T.ltTime.value, T.ltOpen.value);
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {

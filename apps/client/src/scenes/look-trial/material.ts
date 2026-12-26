@@ -144,7 +144,7 @@ ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind ? 'attribute float aWind;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; varying float vLtKeep; attribute vec2 aCard;' : ''}
-${o.leaves ? CLEAR : ''}
+${o.leaves ? CLEAR + BOUGH : ''}
 ${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${o.melts ? 'attribute float aHold;' : ''}
 attribute float aSwap; varying float vLtSwap;
@@ -197,7 +197,7 @@ if ( aCard.y > 50.0 ) {
   // Seen end-on it would shrink to nothing: it leans a little towards the picture.
   vec3 lean = normalize( along - to * dot( along, to ) * 0.5 );
   vec3 across = normalize( cross( lean, to ) + vec3( 0.0, 1e-4, 0.0 ) );
-  float keep = smoothstep( 1.1, 2.1, distance( vLtWorld + along * 0.4 * size, cameraPosition ) );
+  float keep = ltBough( vLtWorld + along * 0.4 * size );
   float wide = aCard.y - 100.0;
   vec3 spread = ( lean * aCard.x + across * wide ) * size * keep;
   vLtWorld += spread;
@@ -253,6 +253,16 @@ varying float vLtTall;
 float ltClear( vec3 p ) {
   float high = smoothstep( 1.75, 2.1, vLtTall ) * smoothstep( - 2.3, - 1.7, p.y - cameraPosition.y );
   return mix( 1.0, smoothstep( 2.6, 4.9, distance( p, cameraPosition ) ), high );
+}`;
+/** How much of a conifer's spray at `p` to keep: none at the eye, or across the player's back. */
+const BOUGH = /* glsl */ `
+uniform vec3 ltWho;
+float ltBough( vec3 p ) {
+  vec3 line = ltWho - cameraPosition;
+  float along = dot( p - cameraPosition, line ) / dot( line, line );
+  float aside = distance( p, cameraPosition + line * clamp( along, 0.0, 1.0 ) );
+  float open = max( smoothstep( 0.45, 1.0, aside ), smoothstep( 0.9, 1.1, along ) );
+  return smoothstep( 1.1, 2.1, distance( p, cameraPosition ) ) * open;
 }`;
 /** How much is left of what stands at `foot`, and of what is rooted against it (`Openings`). */
 const KEEP = /* glsl */ `
