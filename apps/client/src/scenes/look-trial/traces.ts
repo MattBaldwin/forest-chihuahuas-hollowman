@@ -1370,27 +1370,18 @@ function bearer(b: Builder, up: number, at: readonly (readonly [number, number])
 export function rag(up = 3.6): BufferGeometry {
   const b = new Builder();
   bearer(b, up);
+  const rng = createRng('look-trial/rag');
   rod(b, [V(0, 2.2, 0), V(0, up, 0)], 0.01, ROPE, 4, 1);
-  for (const [s, long] of [
-    [1, 1],
-    [-1, 0.68],
+  // What is left of a shirt: strips of all lengths from one knot, some faded, some still dark.
+  for (const [x, z, long, wide, k] of [
+    [0.02, 0.02, 1.05, 0.15, '#8a3026'],
+    [-0.04, 0.01, 0.78, 0.13, '#a1463a'],
+    [0.05, -0.03, 0.62, 0.11, '#6f2822'],
+    [-0.01, -0.05, 0.9, 0.1, '#7d2e27'],
+    [0.01, 0.05, 0.42, 0.12, '#93493d'],
   ] as const)
-    cloth(
-      b,
-      3,
-      9,
-      (u, v) => {
-        const w = 0.05 + 0.09 * v;
-        const a = 0.5 * s + 1.7 * v;
-        const side = (u - 0.5) * 2 * w;
-        return V(
-          s * 0.09 * v + side * Math.cos(a),
-          2.24 - long * v - (v > 0.95 ? 0.09 * Math.sin(u * 19) : 0),
-          side * Math.sin(a) + 0.05 * Math.sin(v * 7),
-        );
-      },
-      (u, v) => c('#b23a2c').multiplyScalar(1.05 - 0.4 * v + 0.16 * Math.sin(u * 9 + v * 4)),
-    );
+    scrap(b, rng, V(x, 2.26, z), long, wide, c(k), CLOTH_UV);
+  binding(b, rng, V(0, 2.22, 0), V(0, 1, 0), 0.042, ROPE, 3);
   return b.geometry();
 }
 

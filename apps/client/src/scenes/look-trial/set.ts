@@ -802,8 +802,9 @@ export function chair(canvasColor: string, taken = false): SetPiece {
         cloth.quad(o, o + 7, o + 8, o + 1);
       }
   };
+  // It stops short of the arm posts, which it would cut through, and of the sitter's calves.
   const EDGE = [
-    [0.28, 0.45],
+    [0.232, 0.442],
     [0.1, 0.42],
     [-0.08, 0.39],
     [-0.22, 0.38],
@@ -821,10 +822,10 @@ export function chair(canvasColor: string, taken = false): SetPiece {
       cols,
       rows,
       (u, v) => {
-        const z = -0.22 + 0.5 * v;
+        const z = -0.22 + (EDGE[0][0] + 0.22) * v;
         const x = 2 * u - 1;
         const back = Math.min(1, 0.3 + (0.7 * (z + 0.22)) / 0.08);
-        return V(0.27 * x, height(z) - 0.068 * (1 - Math.abs(x) ** 7) * back, z);
+        return V(0.255 * x, height(z) - 0.068 * (1 - Math.abs(x) ** 7) * back, z);
       },
       (u) => dark.clone().multiplyScalar(0.8 + 0.4 * Math.abs(2 * u - 1)),
       () => [CLOTH_UV, CLOTH_UV],
@@ -832,7 +833,7 @@ export function chair(canvasColor: string, taken = false): SetPiece {
   } else
     sheet(
       EDGE.map(([z, y]) => V(0, y, z)),
-      0.54,
+      0.51,
       0.045,
     );
   sheet([V(0, 0.4, -0.23), V(0, 0.58, -0.285), V(0, 0.78, -0.355), V(0, 0.98, -0.42)], 0.55, 0.08);
