@@ -21,4 +21,6 @@ export default LightType.define({
   toggleable: true,
   startsOn: true,
   fuel: { capacity: 100, drainPerSecond: 0.09 },
+  // The last minute falters before it dies (#380; agent's choice).
+  low: { secondsLeft: 60 },
 });

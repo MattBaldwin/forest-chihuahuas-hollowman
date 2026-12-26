@@ -20,12 +20,13 @@ const check = (over: Parameters<typeof scenario>[0]) =>
   checkStartScenarios([scenario(over)], content).map((v) => v.message);
 
 describe('start scenarios (#306)', () => {
-  it('ships scratch, midway and endgame, in that menu order, all valid', () => {
+  it('ships scratch, midway, endgame and a failing flashlight, in that menu order, all valid', () => {
     const all = content.all(StartScenarioType).sort((a, b) => a.order - b.order);
     expect(all.map((s) => s.id)).toEqual([
       'start-scenario.scratch',
       'start-scenario.midway',
       'start-scenario.endgame',
+      'start-scenario.failing-flashlight',
     ]);
     expect(checkStartScenarios(all, content)).toEqual([]);
   });
