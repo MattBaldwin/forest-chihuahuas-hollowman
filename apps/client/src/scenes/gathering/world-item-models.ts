@@ -1,3 +1,4 @@
+import { requestRedraw } from '../../engine/still-frame';
 import { ItemType, type ContentRegistry } from '@fch/content';
 import {
   Box3,
@@ -293,6 +294,7 @@ export function createWorldItemModels(
     owned.push(ground);
     loaded.set(itemId, { template: ground.template });
     ready(itemId);
+    requestRedraw(); // a paused game's held picture shows it (#354)
   };
 
   return {

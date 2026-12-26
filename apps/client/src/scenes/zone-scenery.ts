@@ -1,3 +1,4 @@
+import { requestRedraw } from '../engine/still-frame';
 import type { LandmarkDef, PoiPartDef, ZoneDef } from '@fch/content';
 import { BOUNDARY_WOBBLE, type LandmarkSite, type PoiSite } from '@fch/worldgen';
 import type { BufferGeometry, Material, Object3D } from 'three';
@@ -97,12 +98,14 @@ function siteGroups(
         view = createSitesView({ ...opts, pois, landmarks, geometries });
         prepare(view.root);
         parent.add(view.root);
+        requestRedraw(); // a paused game's held picture shows it (#354)
       },
       hide() {
         if (!view) return;
         view.root.removeFromParent();
         view.dispose();
         view = null;
+        requestRedraw();
       },
     };
   });
