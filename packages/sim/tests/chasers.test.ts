@@ -14,20 +14,21 @@ import { createSim } from '../src/sim';
 const EAST = -Math.PI / 2;
 const QUARTER = Math.PI / 2;
 
-/** The game's content, its Hollowed swinging heavy this often. */
+/** The game's content, its enemies swinging heavy this often. */
 function content(heavyAttackShare?: number) {
   const all = loadGameContent();
-  const def = all.require(EnemyType, 'enemy.hollowed') as EnemyDef;
   if (heavyAttackShare === undefined) return all;
-  const ai = { ...def.ai, heavyAttackShare };
+  const swung = (def: EnemyDef) => ({ ...def, ai: { ...def.ai, heavyAttackShare } });
   return Object.create(all, {
     require: {
       value: (type: typeof EnemyType, id: string) =>
-        id === def.id ? { ...def, ai } : all.require(type, id),
+        type === EnemyType ? swung(all.require(type, id) as EnemyDef) : all.require(type, id),
     },
     get: {
-      value: (type: typeof EnemyType, id: string) =>
-        id === def.id ? { ...def, ai } : all.get(type, id),
+      value: (type: typeof EnemyType, id: string) => {
+        const def = all.get(type, id);
+        return def && type === EnemyType ? swung(def as EnemyDef) : def;
+      },
     },
   }) as typeof all;
 }
@@ -43,7 +44,7 @@ const SPRINT: Push = { moveY: 1, buttons: INPUT_BUTTON.SPRINT };
 /** Ticks at which blows start and land on a player who does `push(tick)`, for `seconds`. */
 function fight(
   push: (tick: number) => Push,
-  { seconds = 15, enemies = 1, seed = 'chase', from = CONTENT } = {},
+  { seconds = 15, enemies = 1, seed = 'chase', from = CONTENT, kind = 'enemy.hollowed' } = {},
 ) {
   const sim = createSim({
     seed,
@@ -58,7 +59,7 @@ function fight(
   const me = sim.getPlayerMotion('p')!;
   sim.setPlayerMotion('p', { ...me, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
   for (let k = 0; k < enemies; k++) {
-    sim.spawnEnemy('enemy.hollowed', { x: -3, z: (k - (enemies - 1) / 2) * 1.2 }, EAST);
+    sim.spawnEnemy(kind, { x: -3, z: (k - (enemies - 1) / 2) * 1.2 }, EAST);
   }
   sim.events.drain();
   const starts: number[] = [];
@@ -84,10 +85,19 @@ function fight(
 }
 
 /** Whether the first blow at a walker lands when they do `then` from `late` ticks after it starts. */
-function landsWhen(from: typeof CONTENT, late: number, then: (since: number) => Push): boolean {
-  const start = fight(() => WALK, { seconds: 5, from }).starts[0]!;
+function landsWhen(
+  from: typeof CONTENT,
+  late: number,
+  then: (since: number) => Push,
+  kind = 'enemy.hollowed',
+): boolean {
+  const start = fight(() => WALK, { seconds: 12, from, kind }).starts[0]!;
   const at = start + late;
-  const r = fight((t) => (t < at ? WALK : then(t - at)), { seconds: (start + 12) / 20, from });
+  const r = fight((t) => (t < at ? WALK : then(t - at)), {
+    seconds: (start + 12) / 20,
+    from,
+    kind,
+  });
   return r.hits.length > 0;
 }
 const way = (angle: number): Push => ({ moveX: Math.sin(angle), moveY: Math.cos(angle) });
@@ -138,6 +148,80 @@ describe('getting out of the way of a lunge (#369)', () => {
     for (const side of [QUARTER, -QUARTER]) {
       for (const late of [0, 2]) expect.soft(landsWhen(HEAVY, late, () => way(side))).toBe(false);
     }
+  });
+});
+
+/** Everything that goes after people on foot, whatever is added: not fliers, thieves or the guarded. */
+const HUNTERS = (CONTENT.all(EnemyType) as EnemyDef[]).filter(
+  (d) => !d.flight && !d.ai.thief && d.ai.temperament === 'HUNTER',
+);
+/** Gains at least a metre a second on someone walking (3.6 m/s): it is meant to catch them. */
+const catches = (d: EnemyDef) => d.runSpeed - 3.6 >= 1;
+
+describe('every hunter on foot in the content (#369)', () => {
+  it('there are some, and some that catch a walker', () => {
+    expect(HUNTERS.filter(catches).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each(HUNTERS.map((d) => [d.id as string, d] as const))('%s', (kind, def) => {
+    const walked = fight(() => WALK, { kind });
+    if (catches(def)) {
+      expect.soft(walked.hits[0], 'first blow on a walker').toBeLessThanOrEqual(80);
+      expect.soft(walked.hits.length, 'blows on a walker').toBeGreaterThanOrEqual(4);
+    }
+    expect.soft(fight(() => SPRINT, { kind }).hits, 'on a sprinter').toEqual([]);
+    if (walked.starts.length === 0) return;
+    for (let k = 0; k < 8; k++) {
+      if (k === 4) continue;
+      const dodge = (since: number) => ({
+        ...way(k * (QUARTER / 2)),
+        buttons: since === 0 ? INPUT_BUTTON.DODGE : 0,
+      });
+      expect.soft(landsWhen(LIGHT, 0, dodge, kind), `a dodge, ${k * 45}°`).toBe(false);
+    }
+  });
+});
+
+describe('an attack cut short (#369)', () => {
+  it('leaves nothing spent for the next one', () => {
+    const sim = createSim({
+      ...{ seed: 'cut', mode: 'MULTIPLAYER', content: HEAVY, staticWorld: FLAT_GROUND },
+      config: { combat: { playerHealthMax: 1e5 } },
+    });
+    sim.addPlayer('p', { displayName: 'P' });
+    for (let i = 0; i < 5; i++) sim.tickOnce();
+    sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, x: 0, y: 0, z: 0 });
+    const foe = sim.spawnEnemy('enemy.hollowed', { x: -3, z: 0 }, EAST)!;
+    sim.events.drain();
+    /** How far each of its attacks went, and whether a blow of ours cut it short. */
+    const attacks: { went: number; cut: boolean }[] = [];
+    let was = -3;
+    let swing = false;
+    for (let t = 1; t <= 10 * SERVER_TICK_HZ; t++) {
+      // Backing away from it, and striking at it once its first blow is on the way.
+      const buttons = swing ? INPUT_BUTTON.ATTACK_LIGHT : 0;
+      swing = false;
+      const base = { moveX: 0, moveY: -1, yaw: -EAST, pitch: 0, buttons };
+      sim.applyInput('p', { seq: t, tick: sim.tick + 1, ...base });
+      sim.tickOnce();
+      for (const e of sim.events.drain()) {
+        if (e.type === 'ATTACK_STARTED' && e.entityId === foe) {
+          attacks.push({ went: 0, cut: false });
+          swing = attacks.length === 1;
+        }
+      }
+      const { x } = sim.snapshot().entities[foe]!.transform!;
+      const { action } = sim.getCombatant(foe)!;
+      if (action === 'HEAVY_ATTACK') attacks.at(-1)!.went += x - was;
+      if (action === 'STAGGER' && attacks.length > 0) attacks.at(-1)!.cut = true;
+      was = x;
+    }
+    sim.dispose();
+    expect(attacks[0]!.cut).toBe(true);
+    expect(attacks[0]!.went).toBeGreaterThan(0.2);
+    expect(attacks.length).toBeGreaterThan(1);
+    // A whole lunge again (1.7 m at most, 1.2 and more after someone backing off).
+    for (const a of attacks.slice(1)) expect(a.went).toBeGreaterThan(1.1);
   });
 });
 
