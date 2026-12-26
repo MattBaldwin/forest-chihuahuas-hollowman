@@ -207,6 +207,7 @@ describe('sim physics integration', () => {
       'downed', // #42: after combat has dealt the tick's blows
       'light',
       'campfire', // #52: after the light system burnt the fire's fuel
+      'mark', // #51: after the AI decided who it went for
       'interaction',
       'xp-awards',
     ]);

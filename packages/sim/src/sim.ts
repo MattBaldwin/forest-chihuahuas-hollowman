@@ -40,6 +40,7 @@ import {
   ItemType,
   ProgressionType,
   CampfireType,
+  MarkRulesType,
   SessionPresetType,
   ZoneType,
   sessionPresetFor,
@@ -98,6 +99,8 @@ import { createCampStash, type CampStash } from './stash/stash';
 import { DEFAULT_LOOT, type LootConfig } from './loot/config';
 import { containerSites, createLoot, type ContainerSite, type ContainerView } from './loot/loot';
 import { createCampfire, fireBars, type CampfireRuntime } from './camp/campfire';
+import { createMark, type MarkRuntime } from './mark/mark';
+import { createWaves, waveSize, type WaveRuntime } from './mark/waves';
 import { createCrafting, DEFAULT_CRAFTING, type CraftingConfig } from './crafting/crafting';
 import type { LootContext } from './loot/roll';
 import { DEFAULT_LIGHT, type LightConfig } from './light/config';
@@ -219,6 +222,13 @@ export interface SimOptions {
    * (`?campfire=on`). Off: there is no fire in the sim, as before #52.
    */
   campfireOn?: boolean;
+  /**
+   * Whether this game keeps Mark and brings it to camp at night (#51). Defaults to the session
+   * preset it starts with (`session-preset.nightWaves`, off in every preset for now); test-kit
+   * builds turn it on (`?nightwaves=on`). Waves also need enemy spawning (`enemySpawns`). Off: no
+   * Mark, no wave, as before #51.
+   */
+  nightWavesOn?: boolean;
   /**
    * Whether this game has crafting (#307). Defaults to the session preset it starts with
    * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
@@ -383,6 +393,12 @@ export interface CombatantControl {
   yaw?: number;
 }
 
+/** Mark as tests and tools reach it (#51). */
+export type MarkControls = Pick<
+  MarkRuntime,
+  'of' | 'total' | 'multiplier' | 'angered' | 'zones' | 'tonight' | 'add' | 'set' | 'rules'
+>;
+
 /** The camp fire as tests and tools reach it (#52). */
 export type CampfireControls = Pick<
   CampfireRuntime,
@@ -507,6 +523,20 @@ export interface Sim {
   readonly campfire: CampfireControls | undefined;
   /** The fire as a `CAMPFIRE` event with reason `SYNC`, not emitted (join, reconnect); or none. */
   campfireSync(): SimEvent | undefined;
+  /**
+   * Mark (#51), when this game keeps it (`SimOptions.nightWavesOn`): each player's Mark, its
+   * multiplier, and (tests, tools) setting or raising it. Undefined: no Mark in this game.
+   */
+  readonly mark: MarkControls | undefined;
+  /** The night's wave (#51): kinds still to come and those in the world. Undefined: no waves. */
+  readonly waves: Pick<WaveRuntime, 'queued' | 'members'> | undefined;
+  /** A player's Mark as a `MARK_CHANGED` with reason `SYNC`, not emitted (join); or none. */
+  markSync(playerId: string): SimEvent | undefined;
+  /**
+   * Jump the day/night clock forward to the start of `phase` (tests, tools), through every phase
+   * on the way, each announced (`PHASE_CHANGED`) as if its time had come.
+   */
+  skipToPhase(phase: Phase): void;
   /** A copy of the player's equipment, or undefined if not in the sim. */
   getEquipment(playerId: string): EquipmentState | undefined;
   /** A copy of the player's stats after equipment, or undefined if not in the sim. */
@@ -872,12 +902,16 @@ export function createSim(options: SimOptions): Sim {
   const progressionDef = content.all(ProgressionType)[0];
   const progressionRules = options.progression ?? progressionDef;
   if (!progressionRules) throw new Error('createSim: the content has no progression');
+  // Made below, once the AI and the world are known; kills and finds read it only while running.
+  let mark: MarkRuntime | undefined;
+  let waves: WaveRuntime | undefined;
   const progression = createProgressionActions({
     c,
     events,
     tick: () => tick,
     rules: progressionRules,
     isInLight: options.isInLight ?? light.isInLight,
+    markMultiplier: (eid) => mark?.multiplier(eid) ?? 1,
     levelChanged: (eid) => equipment.refreshStats(eid),
   });
   const equipment = createEquipmentActions({
@@ -985,6 +1019,7 @@ export function createSim(options: SimOptions): Sim {
     (options.containers !== undefined ||
       sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').containers);
   const loot = createLoot({
+    markMultiplier: (eid) => mark?.multiplier(eid) ?? 1,
     c,
     events,
     tick: () => tick,
@@ -1123,6 +1158,7 @@ export function createSim(options: SimOptions): Sim {
       progression,
       ...(downed ? { downed } : {}),
       ...(campfire ? { campfire } : {}),
+      ...(mark ? { mark } : {}),
       ai,
       observation,
       ...(options.othersAround ? { othersAround: options.othersAround } : {}),
@@ -1355,6 +1391,7 @@ export function createSim(options: SimOptions): Sim {
       players.delete(playerId);
       inputQueues.delete(eid);
       downed?.forget(eid);
+      mark?.remove(eid);
       interactions.forget(eid);
       physics.removeCharacter(eid);
       for (const store of PLAYER_COMPONENTS) {
@@ -1503,6 +1540,19 @@ export function createSim(options: SimOptions): Sim {
     stashSync: () => stash.sync(),
     campfire,
     campfireSync: () => campfire?.sync(),
+    get mark() {
+      return mark;
+    },
+    get waves() {
+      return waves;
+    },
+    skipToPhase(phase) {
+      for (const event of clock.skipTo(phase, tick * TICK_MS, tick)) events.emit(event);
+    },
+    markSync(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : mark?.sync(eid);
+    },
     packSync: () => downed?.sync(tick) ?? [],
     getPacks: () => downed?.packs() ?? [],
 
@@ -1844,6 +1894,87 @@ export function createSim(options: SimOptions): Sim {
           preset.enemySpawns.campClearRadius,
     }),
   );
+
+  // Mark and the night's wave (#51).
+  const nightWavesOn =
+    options.nightWavesOn ??
+    sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').nightWaves ??
+    false;
+  const spawnsOn = () => options.enemySpawns ?? preset.enemySpawns.enabled;
+  if (nightWavesOn) {
+    const camp = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
+    const markRules = content.all(MarkRulesType)[0];
+    if (!markRules) throw new Error('createSim: the content has no mark-rules (#51)');
+    const upPlayers = () => {
+      const out: { eid: number; x: number; z: number; up: boolean }[] = [];
+      for (const eid of players.values()) {
+        if (Player.connected[eid] !== true) continue;
+        const x = Transform.x[eid] as number;
+        const z = Transform.z[eid] as number;
+        out.push({ eid, x, z, up: isTargetable(c, eid) });
+      }
+      return out;
+    };
+    const tablesFor = (zoneId: string) =>
+      (zones.get(zoneId)?.enemyTables ?? [])
+        .map((id) => content.get(EnemyTableType, id))
+        .filter((t) => t !== undefined);
+    const zoneAt = (x: number, z: number) => (terrain ? terrain.zoneAt(x, z).id : null);
+    mark = createMark({
+      events,
+      content,
+      tick: () => tick,
+      audience: (eid) => Player.playerId[eid],
+      enemies: () =>
+        ai.enemies().flatMap((eid) => {
+          const v = ai.view(eid);
+          if (!v) return [];
+          return [
+            {
+              eid,
+              enemyId: v.enemyId,
+              state: v.state,
+              target: v.target,
+              x: Transform.x[eid] as number,
+              z: Transform.z[eid] as number,
+              defeated: Combat.state[eid]?.action === 'DEFEATED',
+            },
+          ];
+        }),
+      players: upPlayers,
+      zoneAt,
+      pois: options.world?.pois ?? [],
+      waveSize: (total, n) => waveSize(markRules.waves, total, n),
+      waveOff: () => (spawnsOn() ? null : 'ENEMY_SPAWNS_OFF'),
+      phase: () => clock.state.phase,
+    });
+    const markRef = mark;
+    waves = createWaves({
+      rules: markRules.waves,
+      rng: rootRng.fork('night-waves'),
+      dt: DT,
+      phase: () => clock.state.phase,
+      enabled: spawnsOn,
+      camp,
+      players: () => upPlayers().filter((p) => p.up),
+      tonight: () => markRef.tonight(),
+      tablesFor,
+      enemy: (enemyId) => content.get(EnemyType, enemyId),
+      walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
+      watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
+      sourceLight: (x, z) =>
+        light.sourceLevelAt({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
+      insideFire: (x, z, bodyRadius) => fireBars(campfire?.zone() ?? null, true, x, z, bodyRadius),
+      spawn: (enemyId, x, z, yaw) => sim.spawnEnemy(enemyId, { x, z }, yaw),
+      despawn: (eid) => sim.despawnCombatant(eid),
+      sendTo: (eid, x, z) => ai.setHome(eid, x, z),
+      alive: (eid) => ai.has(eid) && Combat.state[eid]?.action !== 'DEFEATED',
+      exists: (eid) => ai.has(eid),
+      position: (eid) =>
+        ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
+    });
+    ai.useSpawner(waves.spawner);
+  }
 
   // Wild chihuahua encounters (#64).
   const wildTemplate = content.require(EnemyType, preset.chihuahuaEncounters.body);

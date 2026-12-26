@@ -28,6 +28,8 @@ export interface ProgressionDeps {
   readonly tick: () => number;
   readonly rules: ProgressionRules;
   readonly isInLight: LightQuery;
+  /** A player's Mark multiplier for night kills outside firelight (#51); 1 if absent. */
+  readonly markMultiplier?: (eid: number) => number;
   /** Called after a player's level changed, so their stats pick up the new perks. */
   readonly levelChanged: (eid: number) => void;
 }
@@ -130,7 +132,11 @@ export function createProgressionActions(deps: ProgressionDeps): ProgressionActi
     awardKill(killer, victim, night) {
       const base = killXp(rules, c.CombatProfile.xpTier[victim]);
       if (base === 0 || !progresses(killer)) return 0;
-      const multiplier = killMultiplier(rules, { night, inLight: night && deps.isInLight(killer) });
+      const dark = night && !deps.isInLight(killer);
+      // At night outside firelight, the killer's own Mark pays too (#51).
+      const multiplier =
+        killMultiplier(rules, { night, inLight: !dark }) *
+        (dark ? (deps.markMultiplier?.(killer) ?? 1) : 1);
       return award(killer, 'KILL', Math.round(base * multiplier), multiplier);
     },
     discoverPoi(eid, poiKey) {
