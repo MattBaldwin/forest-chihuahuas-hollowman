@@ -400,7 +400,8 @@ export function createGameScene({
       cameraWorld = new CameraWorld(PhysicsWorld, staticWorld);
       cameraCollider.attach(cameraWorld);
       session.enablePrediction((spawn) => {
-        const predictor = new Predictor({ staticWorld }, spawn);
+        const downedRules = session?.welcome?.downedRules ?? false;
+        const predictor = new Predictor({ staticWorld, downedRules }, spawn);
         return {
           predict: (cmd) => predictor.predict(cmd),
           reconcile: (server, ack, pending, exact) =>

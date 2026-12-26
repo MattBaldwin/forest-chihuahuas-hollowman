@@ -23,6 +23,7 @@ type SessionPresetFields = {
   mode: (typeof GAME_MODES)[number];
   sessionLength?: (typeof SESSION_LENGTHS)[number] | undefined;
   containers?: boolean | undefined;
+  downedRules?: boolean | undefined;
   crafting?: boolean | undefined;
 };
 
@@ -60,6 +61,9 @@ export function checkSessionPresets(defs: readonly SessionPresetFields[]): RuleV
   const multi = defs.filter((d) => d.mode === 'MULTIPLAYER');
   if (new Set(multi.map((d) => d.containers ?? false)).size > 1) {
     out.push({ message: 'MULTIPLAYER presets must agree on `containers`' });
+  }
+  if (new Set(multi.map((d) => d.downedRules ?? false)).size > 1) {
+    out.push({ message: 'MULTIPLAYER presets must agree on `downedRules`' });
   }
   if (new Set(multi.map((d) => d.crafting ?? false)).size > 1) {
     out.push({ message: 'MULTIPLAYER presets must agree on `crafting`' });
@@ -162,6 +166,12 @@ const SessionPresetType = defineContentType(
      * turn them on (`SimOptions.containersOn`).
      */
     containers: z.boolean().default(false),
+    /**
+     * Downed, revive, bleed-out, death pack and team wipe (#42). Off in every preset until their
+     * screens, markers and pack pass review: a player at 0 health is defeated and stays down, as
+     * before #42. Test-kit, dev and test builds turn them on (`SimOptions.downedRulesOn`).
+     */
+    downedRules: z.boolean().default(false),
     /**
      * Crafting (#307). Off in every preset until the crafted items' models pass review: no recipe
      * is known or can be made. Test-kit, dev and test builds turn it on (`SimOptions.craftingOn`).
