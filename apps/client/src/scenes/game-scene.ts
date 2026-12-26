@@ -27,6 +27,7 @@ import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
+import type { Trunk } from '../characters/arm-stop';
 import { easeOpacity, enemyOpacity, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
 import { sceneColorForScreen } from '../engine/look/screen-color';
@@ -463,7 +464,7 @@ export function createGameScene({
   }
 
   /** Where everyone `id` could hit is drawn (one list, reused: this runs every frame of a swing). */
-  type FoeSeen = AimTarget & { id: EntityId };
+  type FoeSeen = AimTarget & { id: EntityId; trunk: Trunk | null };
   const foes: FoeSeen[] = [];
   const spare: { -readonly [K in keyof FoeSeen]: FoeSeen[K] }[] = [];
   function foesOf(id: EntityId): readonly FoeSeen[] {
@@ -482,6 +483,7 @@ export function createGameScene({
         radius: undefined,
         height: undefined,
         reeling: false,
+        trunk: null,
       });
       foe.id = f.id;
       foe.x = at.x;
@@ -490,6 +492,7 @@ export function createGameScene({
       foe.radius = body?.radius;
       foe.height = body?.height;
       foe.reeling = entity?.combat?.action === 'STAGGER';
+      foe.trunk = f.character?.trunk ?? null;
       foes.push(foe);
     }
     return foes;

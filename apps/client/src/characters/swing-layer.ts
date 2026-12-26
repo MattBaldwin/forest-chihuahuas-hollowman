@@ -161,8 +161,14 @@ const LEAD_OVER = 0.06;
 const LEAD_BACK = 0.8;
 /** A stick's length past the fist (m), until something is held. */
 const WEAPON = 0.6;
-/** How long joins take (s): into a swing, out of one, out of one into a dodge, and into the walk or idle. */
-export const JOIN = { swing: 0.12, action: 0.12, dodge: 0.24, locomotion: 0.24 } as const;
+/** How long joins take (s): into a swing, into the next of a chain, out of one, out of one into a dodge, and into the walk or idle. */
+export const JOIN = {
+  swing: 0.12,
+  onward: 0.15,
+  action: 0.12,
+  dodge: 0.24,
+  locomotion: 0.24,
+} as const;
 
 /** ... and the longest into a swing with a long wind-up. */
 const SET_OFF_MOST = 0.3;
@@ -516,8 +522,12 @@ export class SwingLayer {
   /** How long the body takes into the swing that just began (s): longer when it has the time. */
   private get setOff(): number {
     return this.follows
-      ? JOIN.swing
-      : Math.max(JOIN.swing, Math.min(SET_OFF_MOST, this.loaded * 0.75));
+      ? JOIN.onward
+      : // One that begins with its arm drawn back has that way still to go: nearly up to the blow.
+        Math.max(
+          JOIN.swing,
+          Math.min(SET_OFF_MOST, this.outset > 0 ? this.contact * 0.85 : this.loaded * 0.75),
+        );
   }
 
   /** It goes on out of the blow before it, from the moment that one had got to. */
