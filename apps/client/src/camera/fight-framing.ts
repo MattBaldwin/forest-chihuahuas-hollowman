@@ -77,12 +77,14 @@ export function underButtons(view: Readonly<FramingView>, far: number, aside: nu
 
 /** Well in the picture and clear of the buttons, beside the player rather than behind their head. */
 function beside(view: Readonly<FramingView>, far: number, aside: number): boolean {
+  const apart = Math.abs(acrossScreen(view, far, aside) - acrossScreen(view, 0, 0));
+  return ahead(view, far, aside) && apart >= Math.min(BESIDE, BESIDE_WIDE / view.halfWidth);
+}
+
+/** The same, but for how far apart the two are: this near, there may be no room for more. */
+function ahead(view: Readonly<FramingView>, far: number, aside: number): boolean {
   if (Math.abs(wrapAngle(aside)) > AHEAD_OF || underButtons(view, far, aside) > 0) return false;
-  const x = acrossScreen(view, far, aside);
-  return (
-    Math.abs(x) <= WELL_IN &&
-    Math.abs(x - acrossScreen(view, 0, 0)) >= Math.min(BESIDE, BESIDE_WIDE / view.halfWidth)
-  );
+  return Math.abs(acrossScreen(view, far, aside)) <= WELL_IN;
 }
 
 /** All of them in the picture and clear of the buttons, wherever that is. */
@@ -268,7 +270,9 @@ export class FightFraming {
     const least = this.asked === 'STRIKE' && this.held;
     if (this.asked === 'SEE' || least) {
       if (this.since[0]! < (least ? LUNGE : PUSHED_OFF)) return 0;
-      const by = turnUntil(least ? whole : beside, view, far, aside, this.round);
+      let by = turnUntil(least ? whole : beside, view, far, aside, this.round);
+      // The first place that will do is the one furthest from behind the player's head.
+      if (by < 0 && !least) by = turnUntil(ahead, view, far, aside, this.round);
       if (by >= 0 || least) return Math.max(0, by) * this.round;
     }
     // To the one side only: never there and back in one dodge.

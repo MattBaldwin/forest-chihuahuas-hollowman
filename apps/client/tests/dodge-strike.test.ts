@@ -33,9 +33,12 @@ interface Run {
   then?: number;
   /** Let the stick go after this long (s). */
   until?: number;
+  /** The enemy comes after the player, at a run, to where a Hollowed stops (1.1 m). */
+  chases?: boolean;
 }
 
-function strike({ aspect, far, side, tap, stick = 0, until = Infinity, then = stick }: Run) {
+function strike(run: Run) {
+  const { aspect, far, side, tap, stick = 0, until = Infinity, then = stick, chases } = run;
   const sim = createSim({ seed: 'strike', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
   sim.addPlayer('p', { displayName: 'P' });
   sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, x: 0, y: 0.02, z: 0, yaw: 0 });
@@ -61,7 +64,8 @@ function strike({ aspect, far, side, tap, stick = 0, until = Infinity, then = st
     yaw: Math.PI,
     healthMax: 5000,
   });
-  const foe = () => sim.snapshot().entities[id]!.transform!;
+  let after: { x: number; z: number } | null = null;
+  const foe = () => after ?? sim.snapshot().entities[id]!.transform!;
   const swingAhead = () => {
     const c = state().combat;
     if (c.attack && c.elapsed + 1 < c.attack.windup) return true;
@@ -167,6 +171,12 @@ function strike({ aspect, far, side, tap, stick = 0, until = Infinity, then = st
       expect(bent).not.toBeNull();
       round = passedOn(state(), cmd, foes);
       input.dodged(bent!);
+    }
+    if (chases && i > 0) {
+      const [m, f] = [state(), foe()];
+      const off = Math.hypot(m.x - f.x, m.z - f.z);
+      const step = Math.max(0, Math.min(off - 1.1, 5.6 * DT)) / off;
+      after = { x: f.x + (m.x - f.x) * step, z: f.z + (m.z - f.z) * step };
     }
     sim.applyInput('p', cmd);
     sim.tickOnce();
@@ -307,6 +317,22 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
       const end = strike({ aspect, far: 1.6, side, tap: 0.3, until: 0.2 }).at(-1)!;
       expect.soft(Math.abs(end.aside)).toBeLessThan(10);
     }
+  });
+
+  it('comes to rest beside one who came after the player, not behind their head', () => {
+    for (const far of FAR)
+      for (const side of [1, -1] as const)
+        for (const until of [0.2, 0.5, 0.75]) {
+          const r = strike({ aspect, far, side, tap: Infinity, until, chases: true });
+          const end = r.at(-1)!;
+          const where = `${far} m, side ${side}, let go at ${until} s`;
+          expect.soft(end.far, where).toBeLessThan(1.2);
+          expect.soft(Math.abs(end.aside), `${where}: off the look`).toBeLessThan(55);
+          expect
+            .soft(Math.abs(end.x - end.me), `${where}: beside`)
+            .toBeGreaterThan(aspect < 1 ? 0.2 : 0.09);
+          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(8);
+        }
   });
 
   it('comes to rest with them beside the player when the stick is let go', () => {
