@@ -187,73 +187,73 @@ function build(): Record<CarvedName, Carving> {
     cuts: [...xfAll(BOOT_CUTS, jumpOpts), slit(3.6, 20.9, 9.6, 20.6, 0.7)],
   };
 
-  // Crouch (#296 round 10 review: the low, level back read as crawling): a person crouching,
-  // side on, facing right. The head up over a back nearly upright, the hips sunk on the back
-  // heel, the front thigh level to the knee and the shin straight down to a flat foot, a hand
-  // resting on that knee. Limbs in straight pieces overlapping at the joints.
+  // Crouch (#296 round 11 review, chosen blind of three): one knee down, the back leaning
+  // forward and an arm reaching ahead, side on, facing right; it reads as sneaking, with no seat
+  // shape under the thighs (round 10's upright back on a level thigh read as sitting). Limbs in
+  // straight pieces overlapping at the joints.
   // prettier-ignore
   const crouchOpts = { s: 0.88, cx: 12, cy: 12.6 };
   const crouch: Carving = {
     body: xfAll(
       [
-        // Head, up and a little forward.
-        ell(13.4, 4.4, 2.8, 2.8, 0, 360, 12),
-        // The back, from the shoulders down to the hips, leaning a little forward.
+        // Head, forward over the knee.
+        ell(15.8, 7.6, 2.7, 2.7, 0, 360, 12),
+        // The back, from the shoulders down to the hips, leaning well forward.
         taper(
           [
-            [12.6, 7.8],
-            [9.8, 14.6],
+            [14.6, 10.4],
+            [9.0, 15.4],
           ],
-          5.2,
-          4.8,
+          5.0,
+          4.6,
         ),
-        // Front leg: thigh level to the knee, shin straight down, foot flat.
+        // Front leg: the thigh rising to a bent knee, the shin down to a flat foot.
         taper(
           [
-            [9.8, 14.6],
-            [16.4, 14.8],
+            [9.0, 15.4],
+            [14.8, 13.8],
           ],
-          4.4,
-          3.8,
-        ),
-        taper(
-          [
-            [16.2, 14.6],
-            [16.0, 21.0],
-          ],
+          4.2,
           3.6,
+        ),
+        taper(
+          [
+            [14.8, 13.8],
+            [15.6, 20.6],
+          ],
+          3.4,
+          2.8,
+        ),
+        taper(
+          [
+            [14.6, 21.0],
+            [19.2, 21.0],
+          ],
+          2.6,
+          2.4,
+        ),
+        // Back leg: down to the knee on the ground, the shin lying back along it.
+        taper(
+          [
+            [9.2, 15.6],
+            [11.6, 20.2],
+          ],
+          4.0,
+          3.6,
+        ),
+        taper(
+          [
+            [11.6, 20.6],
+            [5.0, 20.8],
+          ],
           3.0,
-        ),
-        taper(
-          [
-            [15.0, 21.2],
-            [19.8, 21.2],
-          ],
-          2.6,
           2.4,
         ),
-        // Back leg: from the hips down onto the back heel, the foot on its toes.
+        // Arm reaching forward from the shoulder.
         taper(
           [
-            [9.6, 15.0],
-            [8.4, 20.6],
-          ],
-          3.8,
-          3.2,
-        ),
-        taper(
-          [
-            [7.4, 21.2],
-            [12.4, 21.2],
-          ],
-          2.6,
-          2.4,
-        ),
-        // Arm: shoulder down to the hand on the front knee.
-        taper(
-          [
-            [13.0, 9.2],
-            [16.6, 12.8],
+            [14.4, 10.8],
+            [20.0, 12.6],
           ],
           2.8,
           2.4,
@@ -261,8 +261,7 @@ function build(): Record<CarvedName, Carving> {
       ],
       crouchOpts,
     ),
-    // A knife cut down the back, on the lit side.
-    cuts: xfAll([slit(9.0, 13.0, 10.6, 9.0, 0.9)], crouchOpts),
+    cuts: [],
   };
 
   // Dodge (#296 round 6 review: not a sprint): a figure sidestepping, low and leaning away, one
