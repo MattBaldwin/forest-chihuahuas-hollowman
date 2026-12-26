@@ -150,15 +150,6 @@ await page.getByTestId('display-name').fill('Ana');
 await page.getByTestId('menu-single-player').click();
 await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
 console.log('in game');
-if (env.FOE) {
-  // The scene falls back to its scripted fighters quietly; a film of those would prove nothing.
-  await page.waitForFunction(() => {
-    const w = window as unknown as {
-      __FCH_SESSION__?: { mirror: { all(): Iterable<[number, { kind: string }]> } };
-    };
-    return [...(w.__FCH_SESSION__?.mirror.all() ?? [])].some(([, e]) => e.kind === 'ENEMY');
-  });
-}
 
 await page.waitForTimeout(1500);
 const equipped = await page.evaluate(() => {
@@ -217,10 +208,9 @@ async function centre(page: Page, label: string) {
 }
 const attack = await centre(page, 'Attack');
 const dodge = await centre(page, 'Dodge');
+const light = await centre(page, 'Light');
 const stickBox = (await page.getByTestId('touch-stick').boundingBox())!;
 const stick = { x: stickBox.x + stickBox.width / 2, y: stickBox.y + stickBox.height / 2 };
-
-if (env.LIGHT === 'off') await page.getByRole('button', { name: 'Light', exact: true }).tap();
 
 // Settle, then record. The duelist's own swings start at a fixed tick, the same every run.
 const settle = Math.round(Number(env.START ?? 1) * FPS);
@@ -236,6 +226,9 @@ for (let i = -settle; i < total; i++) {
     } else if (down.has(k) && t >= tap + 0.07 && t < tap + 0.07 + 1 / FPS)
       await touch(cdp, 2, null);
   }
+  // The first press also brings the real enemies (FOE).
+  if (env.LIGHT === 'off' && i === -settle) await touch(cdp, 5, light);
+  if (env.LIGHT === 'off' && i === -settle + 2) await touch(cdp, 5, null);
   if (env.DODGE && i === Math.round(Number(env.DODGE) * FPS)) await touch(cdp, 3, dodge);
   if (env.DODGE && i === Math.round((Number(env.DODGE) + 0.07) * FPS)) await touch(cdp, 3, null);
   if (env.MOVE && i === Math.round(0.2 * FPS)) {
@@ -326,6 +319,11 @@ for (let i = -settle; i < total; i++) {
     }),
   );
 }
+// Without them the scene falls back to its scripted fighters, and the film would prove nothing.
+const seen = (log as { fighters: { kind: string }[] }[]).some((f) =>
+  f.fighters.some((x) => x.kind === 'ENEMY'),
+);
+if (env.FOE && !seen) throw new Error(`no ${env.FOE} came: is it an enemy ID?`);
 await writeFile(join(out, 'frames.json'), JSON.stringify(log, null, 1));
 await browser.close();
 execFileSync('ffmpeg', [

@@ -99,7 +99,10 @@ export interface LocalGameOptions {
     targetHeight?: number | undefined;
     targetFights?: boolean;
     second?: { ahead: number; right: number } | undefined;
-    /** An `enemy` ID: they are real ones, not scripted. */
+    /**
+     * An `enemy` ID: they are real ones, not scripted. They come at the player's first press of any
+     * button: loading takes as long as it takes, and they would have won by the end of it.
+     */
     foe?: string | undefined;
     deathRules?: DeathRulesDef;
     downYou?: boolean;
@@ -172,6 +175,8 @@ export class LocalGameHost {
   private entityId: number | undefined;
   /** While paused no tick runs, so nothing in the world moves (#36). Intents are still answered. */
   private paused = false;
+  /** Real enemies of the sparring ground, until the player's first press (`sparring.foe`). */
+  private foes: { id: string; at: SparSpawn['position']; yaw: number }[] = [];
   /** Sparring fighters (`?spar=1`) and how each is scripted. */
   private readonly sparring: { eid: number; role: SparRole; yaw: number }[] = [];
   /**
@@ -315,7 +320,7 @@ export class LocalGameHost {
       targetFights,
       second,
     )) {
-      if (foe) sim.spawnEnemy(foe, spawn.position, spawn.yaw);
+      if (foe) this.foes.push({ id: foe, at: spawn.position, yaw: spawn.yaw });
       else this.spawnSparFighter(sim, spawn);
     }
     sim.events.drain();
@@ -424,7 +429,11 @@ export class LocalGameHost {
       this.resync = true;
     } else if (message.type === 'INPUT') {
       if (message.ackTick !== undefined) this.stream.ack(message.ackTick);
-      for (const cmd of sanitizeInputBatch(message.commands)) sim.applyInput(LOCAL_PLAYER_ID, cmd);
+      for (const cmd of sanitizeInputBatch(message.commands)) {
+        sim.applyInput(LOCAL_PLAYER_ID, cmd);
+        if (cmd.buttons === 0) continue;
+        for (const f of this.foes.splice(0)) sim.spawnEnemy(f.id, f.at, f.yaw);
+      }
     } else if (message.type === 'INTENT' && Number.isSafeInteger(message.requestId)) {
       // In-game intents go to the sim; always answer, so the client never waits (as the room does).
       const intent = message.intent as { type?: unknown } | null | undefined;
