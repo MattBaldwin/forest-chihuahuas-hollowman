@@ -219,13 +219,18 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - **The fighting view comes in when an enemy is within 6 m** (`camera/fight-view.ts`; it leaves at 7.5), over half
   a second instead of a quarter, and never sets off in the first 0.3 s of a swing. Coming in during the first
   wind-up, it hid the wind-up. A creature that is no enemy brings it in only once blows are traded.
-- **The second and third blows are joined by one round loop** (`ArcKey`, `captured-swing.ts`). The recording leaps
-  there; cut, the stick whipped behind the back in three frames and stood still for five, pointing at the camera.
-  The body still plays the recording; the weapon is led out to the right and up over the shoulder, across the view
-  from behind so its whole length shows. The way starts and ends exactly where the recording has the weapon.
-- **The finisher steps into its blow:** the front foot is down just before contact, the chest drops through after it
-  and the back foot stumbles up beside the front one. The second blow drives its target back 0.35 m (was 0.12), so
-  there is a gap to step across.
+- **The third blow goes on from the second the way the recordings do**, round behind the shoulder and over the top.
+  Cut together, the stick got there in two frames and then hung for five, pointing back at the camera. The arm is
+  led along the same way (`ArcKey`, `captured-swing.ts`): it slows all the way round and leans out to the right, so
+  the stick shows from behind. The way starts and ends exactly where the recordings have the weapon. A higher loop
+  past the enemy and across the view was tried and lost a blind comparison to the plain cut.
+- **The finisher is a lunge** (`lunge-feet.ts`). While the sim carried the body in, the legs were a walk's, and one
+  walk cycle swaps the feet. From a stand they are now the swing's own: the back foot stays where it stands in the
+  world, up on its toes, the front one lands where the body will need it, and the stance opens by as much as the
+  body travels. Further than a leg reaches (over about 0.4 m), the back toe is dragged along the ground.
+- **The front sole comes down flat.** The recording leads that blow with the other foot, so ours landed on tiptoe
+  (`rFlat`, `lHeel`).
+- The second blow drives its target back 0.35 m (was 0.12), so there is a gap to step across.
 
 ## Consequences
 
@@ -244,6 +249,8 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - An attack without a `motion` keeps its stock clip, joined by inertia as well.
 - `tests/swing-feet.test.ts` holds a planted sole to under 2 cm of travel in a 30 fps frame, standing, and every
   blend of every swing to touching its target with a foot on the ground.
+- `tests/lunge-feet.test.ts` holds the finisher's feet: never past each other, the back one standing still up to
+  0.3 m of travel and on the ground at 1 m, the front one flat.
 - `packages/sim/tests/step-in.test.ts` holds two chains in a row from a standstill to six hits out of
   six, with no prediction error, and the step to its cap, ledges and walls.
 - `tests/walk-feet.test.ts` holds a carrying foot to under 2 cm of travel in a 30 fps frame, from a

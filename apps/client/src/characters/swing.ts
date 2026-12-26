@@ -101,6 +101,14 @@ export interface SwingClip {
   readonly contacts: readonly WeaponPose[];
   /** The swing it goes on from in a chain, and where it is taken up (`enterAt`). */
   readonly follows?: { readonly motion: string; readonly at: readonly number[] };
+  /**
+   * When each foot steps (phases, up and down), for a swing whose legs carry the body in as well:
+   * left to a walk, they would change places on the way (`lunge-feet.ts`).
+   */
+  readonly lunge?: {
+    readonly l: readonly (readonly [up: number, down: number])[];
+    readonly r: readonly (readonly [up: number, down: number])[];
+  };
   /** The waist and the weapon's shoulder at the same moments. */
   readonly bends: readonly BendPoints[];
 }

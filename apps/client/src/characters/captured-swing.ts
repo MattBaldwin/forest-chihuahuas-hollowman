@@ -46,6 +46,12 @@ interface GroundKey {
   hip?: number;
   /** The back straightened against the recording (degrees). */
   straight?: number;
+  /**
+   * How flat the right sole is put down, against the recording (0..1), and how far the left heel is
+   * up (degrees): where we lead with the other foot than the recording does.
+   */
+  rFlat?: number;
+  lHeel?: number;
   /** Turned this far to the weapon's side from the waist up, the hips half (degrees). */
   coil?: number;
   /**
@@ -83,6 +89,8 @@ export interface CapturedSpec {
   fist: readonly [near: Offset, far: Offset];
   /** When each foot is off the ground (phases). Between its steps a sole does not move at all. */
   steps: { readonly l: readonly Step[]; readonly r: readonly Step[] };
+  /** Its own steps carry the body in (`SwingClip.lunge`). */
+  lunge?: boolean;
   /** Up close: how much of its reach the arm keeps at contact. Only the elbow bends for it. */
   bend: number;
   /** Where the weapon is led on its way, instead of where the recording has it. */
@@ -130,24 +138,26 @@ const aim = (round: number, up: number): Offset => {
   return [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
 };
 /**
- * From the backhand's contact into the blow from above: one round loop past the target, out to the
- * right and up over the shoulder, in even steps, always across the view from behind so the whole
- * stick shows. It goes on rising there until the blow. By the overhead's phases, and by the
- * backhand's (`after`), whose follow-through is the start of it.
+ * The stick from the backhand's contact into the blow from above. It goes the way the recordings
+ * do, round behind the shoulder and over the top; but they get there in two frames and then hang,
+ * pointing back at the camera. Here it leaves as fast and slows all the way round, and leans out to
+ * the right, so that it shows. By the overhead's phases, and by the backhand's (`after`), whose
+ * follow-through is the start of it.
  */
 const LOOP: readonly (ArcKey & { after?: number })[] = [
   { t: 0, after: 1 },
-  { t: 0.1, after: 1.12, fist: [0.12, 0.2, 0.54], points: aim(-14, 7) },
-  { t: 0.23, after: 1.55, fist: [0.24, 0.14, 0.49], points: aim(6, 11) },
-  { t: 0.29, after: 1.88, fist: [0.39, 0.1, 0.37], points: aim(38, 15) },
-  { t: 0.34, after: 2.15, fist: [0.5, 0.15, 0.2], points: aim(66, 27) },
-  { t: 0.38, after: 2.4, fist: [0.5, 0.27, 0.04], points: aim(87, 41) },
-  { t: 0.43, fist: [0.43, 0.38, -0.05], points: aim(100, 53) },
-  { t: 0.53, fist: [0.38, 0.45, -0.05], points: aim(110, 61) },
-  { t: 0.64, fist: [0.33, 0.5, 0], points: aim(120, 65) },
+  { t: 0.12, after: 1.18, fist: [0.2, 0.22, 0.46], points: aim(-6, 14) },
+  { t: 0.21, after: 1.5, fist: [0.46, 0.17, 0.22], points: aim(42, 14) },
+  { t: 0.25, after: 1.66, fist: [0.53, 0.17, 0.02], points: aim(74, 18) },
+  { t: 0.3, after: 1.92, fist: [0.5, 0.2, -0.13], points: aim(95, 27) },
+  { t: 0.34, after: 2.15, fist: [0.46, 0.23, -0.21], points: aim(109, 35) },
+  { t: 0.38, after: 2.4, fist: [0.42, 0.28, -0.25], points: aim(119, 42) },
+  { t: 0.44, fist: [0.39, 0.33, -0.25], points: aim(126, 47) },
+  { t: 0.58, fist: [0.37, 0.41, -0.15], points: aim(128, 52) },
+  { t: 0.68, fist: [0.36, 0.45, -0.02], points: aim(121, 56) },
   // Over the top, and down on them.
-  { t: 0.8, fist: [0.2, 0.54, 0.18], points: aim(85, 72) },
-  { t: 0.92, fist: [-0.14, 0.34, 0.5], points: aim(25, 40) },
+  { t: 0.8, fist: [0.26, 0.48, 0.2], points: aim(90, 56) },
+  { t: 0.92, fist: [-0.12, 0.33, 0.49], points: aim(27, 36) },
   { t: 1 },
 ];
 
@@ -269,6 +279,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
     ],
     contact: [COMBO, 47.2],
     arc: LOOP,
+    lunge: true,
     carry: {
       times: [
         [0, COMBO, 21.25],
@@ -288,15 +299,12 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
     upright: 10,
     at: [0.7, 1.95],
     steps: {
-      // The front foot reaches out and is down just before the blow, which falls over it; the back
-      // one is dragged along after it, and both catch the balance.
-      l: [
-        [1.5, 2.2],
-        [3.05, 3.5],
-      ],
+      // The front foot reaches out and is down just before the blow, which falls over it. The back
+      // one stands until the body has risen, comes up, and only then the front one goes home.
+      l: [[2.6, 3.28]],
       r: [
-        [0.36, 0.86],
-        [2.55, 2.95],
+        [0.4, 0.88],
+        [3.34, 3.78],
       ],
     },
     ground: [
@@ -305,34 +313,35 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
         l: -0.18,
         r: 0.32,
         stance: 0.6,
-        deep: 0.55,
+        deep: 1,
         lGo: 0,
         rGo: 0,
         hipGo: 0,
         away: 1,
         hip: 0,
       },
-      { t: 0, straight: 8, coil: 0, narrow: 0.5 },
-      // The weight goes back over the back foot as the arm goes up, then through onto the front one.
-      // The shoulders and hips go on winding up while the arm waits at the top.
-      { t: 0.5, coil: 18, hip: -0.16, straight: 24, deep: 0.45, r: 0.32, rGo: 0 },
-      { t: 0.82, r: 0.7, rGo: 1 },
-      { t: 1, coil: 0, hip: -0.06, hipGo: 1, straight: 24, deep: 0.45 },
-      // The chest drops through after it; the back foot stumbles up beside the front one and the
-      // body rises over the two. Left behind, it would read from above as a knee held up.
-      { t: 1.55, hip: 0.1, straight: 4, deep: 0.45, l: -0.18, lGo: 0, r: 0.7 },
-      { t: 2.2, l: 0.4, lGo: 1, straight: 22, deep: 0.05, hip: 0.03, away: 1 },
-      { t: 2.6, r: 0.7, hip: 0, l: 0.4, away: 1 },
-      { t: 2.95, r: 0.12, away: 0.55 },
-      { t: 3, straight: 26, deep: 0, hip: -0.02, l: 0.4 },
-      { t: 3.45, l: HOME.l, r: HOME.r, away: 0 },
-      { t: 3.95, straight: 0, deep: 0, hip: 0, narrow: 1 },
+      // Low and coiling on, the way the backhand left it; it rises only as the arm goes over.
+      { t: 0, straight: 8, coil: 0 },
+      { t: 0.4, straight: 9, deep: 0.95, r: 0.32, rGo: 0, lHeel: 0 },
+      { t: 0.26, rFlat: 0 },
+      { t: 0.5, coil: 16 },
+      { t: 0.84, r: 0.7, rGo: 1, straight: 20, deep: 0.55, rFlat: 1, lHeel: 22 },
+      { t: 1, coil: 0, hip: 0.02, hipGo: 1, straight: 22, deep: 0.5 },
+      // The chest and hips drop through after it onto the front leg, and stay down there.
+      { t: 1.55, hip: 0.2, straight: 3, deep: 0.42, lHeel: 42 },
+      { t: 2.55, hip: 0.2, straight: 14, deep: 0.36, l: -0.18, lGo: 0, r: 0.7, away: 1, lHeel: 42 },
+      { t: 3.4, lHeel: 0 },
+      { t: 3.28, l: HOME.l, lGo: 1, hip: 0.12, straight: 20, deep: 0.03, r: 0.7 },
+      { t: 3.3, away: 0.6 },
+      { t: 3.8, l: HOME.l, r: HOME.r, away: 0, hip: 0 },
+      { t: 3.95, straight: 0, deep: 0 },
     ],
   },
 };
 
 const CHANNELS = [
   ...(['l', 'r', 'stance', 'deep', 'narrow', 'hip', 'straight', 'coil'] as const),
+  ...(['rFlat', 'lHeel'] as const),
   ...(['lGo', 'rGo', 'hipGo', 'away'] as const),
 ] as const;
 type Ground = Record<(typeof CHANNELS)[number], number>;
@@ -661,6 +670,11 @@ class CapturedBuilder extends GaitBuilder {
             (-g.straight * (SPINE[name] ?? 1) * Math.PI) / 180,
           ),
         );
+      if (g.rFlat && name === 'Foot.R') world.slerp(this.rest.get(name)!, g.rFlat);
+      if (g.lHeel && name === 'Foot.L')
+        world
+          .slerp(this.rest.get(name)!, Math.min(1, g.lHeel / 20))
+          .premultiply(new Quaternion().setFromAxisAngle(SIDE, (g.lHeel * Math.PI) / 180));
       // Wound up to the weapon's side, the hips half as far.
       if (g.coil && (name === 'Hips' || !LEGS.test(name)))
         world.premultiply(
@@ -1035,6 +1049,7 @@ class CapturedBuilder extends GaitBuilder {
       contacts,
       bends,
       ...(follows ? { follows } : {}),
+      ...(spec.lunge ? { lunge: spec.steps } : {}),
     };
     return {
       clip,

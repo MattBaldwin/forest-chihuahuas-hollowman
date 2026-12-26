@@ -61,6 +61,8 @@ export type SwingAim = (strike: Strike) => SwingTarget | null;
 /** Up to this speed the legs belong to the swing, past it to the walk (m/s): half of each slides. */
 const STANDING = 0.25;
 const LEGS_RATE = 14;
+/** A stand carried further than this since its swing began is a walk after all (m). */
+const LUNGE_MOST = 1.1;
 /** How fast the drawn time may run while it meets the sim's. */
 const CATCH_UP = 1.6;
 /**
@@ -205,6 +207,9 @@ export class SwingLayer {
   /** The swing is over and the body is settling. */
   private settling = false;
   private legs = 1;
+  /** It set off from a stand, and has been carried this far since (m). */
+  private stood = false;
+  private strode = 0;
   /** A remote attack announced by its event, not yet taken up. */
   private announced: SwingDrive | null = null;
   private unseen = 0;
@@ -312,6 +317,20 @@ export class SwingLayer {
     return this.clip ? this.legs : 0;
   }
 
+  /** When each foot steps, while the legs carry a body from a stand into its blow; else null. */
+  get lunge(): SwingClip['lunge'] | null {
+    if (!this.clip || !this.stood || this.strode > LUNGE_MOST) return null;
+    return this.clip.clip.lunge ?? null;
+  }
+
+  /** The drawn phase (0..4), and how long the whole way to contact takes (s). */
+  get drawnPhase(): number {
+    return this.clip ? this.phase(this.time) : 4;
+  }
+  get untilContact(): number {
+    return this.contact;
+  }
+
   /** Which way the blow playing sweeps: 1 to its right, -1 to its left, 0 straight down or none. */
   get across(): number {
     const s = this.clip ? this.strike : undefined;
@@ -352,6 +371,7 @@ export class SwingLayer {
     real: number,
   ): number {
     let join = 0;
+    const standing = this.legWeight > 0.5;
     this.remote = drive === undefined;
     if (drive === undefined) {
       if (this.announced) {
@@ -402,7 +422,11 @@ export class SwingLayer {
       this.target = t && t.after >= 0 ? t : null;
     }
     this.follow(join > 0, dt);
-    const wantLegs = speed > STANDING ? 0 : 1;
+    if (join > 0) {
+      this.stood = speed <= STANDING || standing;
+      this.strode = 0;
+    } else this.strode += speed * real;
+    const wantLegs = speed > STANDING && !this.lunge ? 0 : 1;
     this.legs = join > 0 ? wantLegs : damp(this.legs, wantLegs, LEGS_RATE, dt);
     if (join === 0) this.advance(dt, real);
     const over = this.settling || this.time >= this.length;

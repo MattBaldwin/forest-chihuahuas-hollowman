@@ -45,6 +45,7 @@ import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
+import { LungeFeet } from './lunge-feet';
 import { type NearBody, WeaponTuck } from './weapon-tuck';
 import { HitStep } from './hit-step';
 import type { SwingClip } from './swing';
@@ -247,6 +248,8 @@ export class CharacterView {
   private readonly tuck: WeaponTuck | null;
   /** Who a held weapon could be standing in; null: nobody is asked about. */
   bodiesNear: (() => readonly NearBody[]) | null = null;
+  /** Its feet as a blow steps in from a stand. */
+  private readonly lunge: LungeFeet | null;
   /** Its legs' part in a hit; null for a rig without the bones. */
   private readonly step: HitStep | null;
   /** A blow is about to be shown: its stagger waits this long for it (s). */
@@ -324,6 +327,9 @@ export class CharacterView {
       hips && legs.every((leg) => leg.every(Boolean))
         ? new HitStep(new LegRig(hips, legs as unknown as LegRig['legs']))
         : null;
+    this.lunge = this.step
+      ? new LungeFeet(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
+      : null;
     const forearm = named('LowerArm.R');
     this.tuck =
       forearm && this.weaponHand ? new WeaponTuck(this.root, forearm, this.weaponHand) : null;
@@ -838,6 +844,7 @@ export class CharacterView {
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
       this.step.update(giving, free && !airborne && !this.swings?.playing);
     }
+    if (this.swings) this.lunge?.update(this.swings, real);
     this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
     this.jolt?.update(giving);
     this.clearance?.update();
