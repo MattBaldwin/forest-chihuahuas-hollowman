@@ -275,11 +275,13 @@ export function createGameScene({
     if (now - buttonBoxesAt < 1000 && size === buttonBoxesSize) return buttonBoxes;
     buttonBoxesAt = now;
     buttonBoxesSize = size;
-    // The buttons on screen, any hidden one whose spot still takes a press (block), and the
-    // stick's drawn ring (round 4 review: a tag for something at the feet sat across it).
+    // The buttons on screen and the stick's drawn ring (round 4 review: a tag for something at
+    // the feet sat across it). Not a hidden button whose spot still takes a press (Block, calm):
+    // nothing is drawn there, and on touch the tag lets presses through to it (#296 round 7: with
+    // Block in the one column, its hidden spot beside the ring sent a long name between the thumbs).
     buttonBoxes = Array.from(
       document.querySelectorAll<HTMLElement>(
-        '[data-touch-button][data-visible="true"], [data-touch-button][data-press-hidden="true"], [data-testid="touch-stick"]',
+        '[data-touch-button][data-visible="true"], [data-testid="touch-stick"]',
       ),
       (el) => {
         const r = el.getBoundingClientRect();

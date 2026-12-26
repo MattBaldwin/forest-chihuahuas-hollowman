@@ -77,6 +77,16 @@ for (const [name, device] of [
       expect(shown.ellipsis, 'no CSS ellipsis').toBe(false);
       expect(shown.clippedX, 'nothing cut across').toBeLessThanOrEqual(1);
       expect(shown.clippedY, 'nothing cut down').toBeLessThanOrEqual(1);
+      if (name.includes('portrait')) {
+        // #296 round 7: upright, the long name stays on its tag by the ring (two short lines,
+        // about 80 pt), never on Use between the thumbs; a press on it reaches what lies under it.
+        expect(id, 'on its tag, not beside Use').toBe('interact-prompt');
+        const box = (await tag.boundingBox())!;
+        const stick = (await page.getByTestId('touch-stick').boundingBox())!;
+        expect(box.width, 'about 80 pt wide').toBeLessThanOrEqual(120);
+        expect(box.y + box.height, 'above the thumbs').toBeLessThanOrEqual(stick.y);
+        expect(await tag.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+      }
       if (id === 'touch-use-name') {
         // The ring is a circle round the idle stick; the name's nearest point keeps off it.
         const ring = (await page.getByTestId('touch-stick').boundingBox())!;
