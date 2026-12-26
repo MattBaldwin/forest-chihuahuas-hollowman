@@ -297,6 +297,10 @@ export class LookTrial {
       const g = new Group();
       const fitted = [s.wood, s.cloth, far?.wood, far?.cloth];
       if (span) for (const k of fitted) if (k) settle(k, { x, z, yaw, size }, span);
+      // The tower is too big to vanish: it melts where the camera touches it.
+      // Nor does a chair with someone in it: they would be left sitting on air.
+      // Marked before the scatter gets them: it draws copies of what a shape has by then.
+      if (!s.glass && !taken) this.hold({ x, z, yaw, size }, whole([...fitted, s.black], s.cloth));
       // All of it goes through the scatter, single pieces too: drawn both ways, timber and canvas
       // would each need two shader programs.
       for (const [geometry, plain, m] of [
@@ -332,9 +336,6 @@ export class LookTrial {
       g.scale.setScalar(size);
       this.root.add(g);
       this.stand([s.wood, s.cloth], { x, z, yaw, size });
-      // The tower is too big to vanish: it melts where the camera touches it.
-      // Nor does a chair with someone in it: they would be left sitting on air.
-      if (!s.glass && !taken) this.hold({ x, z, yaw, size }, whole([...fitted, s.black], s.cloth));
     };
     put(tower(), TOWER.x, TOWER.z, 0.12);
     // The hollowed campsite: everything neat, every chair turned to face the dark.

@@ -1372,15 +1372,38 @@ export function rag(up = 3.6): BufferGeometry {
   bearer(b, up);
   const rng = createRng('look-trial/rag');
   rod(b, [V(0, 2.2, 0), V(0, up, 0)], 0.01, ROPE, 4, 1);
-  // What is left of a shirt: strips of all lengths from one knot, some faded, some still dark.
-  for (const [x, z, long, wide, k] of [
-    [0.02, 0.02, 1.05, 0.15, '#8a3026'],
-    [-0.04, 0.01, 0.78, 0.13, '#a1463a'],
-    [0.05, -0.03, 0.62, 0.11, '#6f2822'],
-    [-0.01, -0.05, 0.9, 0.1, '#7d2e27'],
-    [0.01, 0.05, 0.42, 0.12, '#93493d'],
-  ] as const)
-    scrap(b, rng, V(x, 2.26, z), long, wide, c(k), CLOTH_UV);
+  // Gathered at the knot and wider all the way down, or it closes up like a pod. Two tears run up
+  // it, so it ends in three tails, none as long as the next.
+  const [cols, rows] = [15, 12];
+  const ends = Array.from({ length: cols + 1 }, (_, i) => {
+    const tail = i <= 4 ? 0.8 : i <= 10 ? 1.12 : 0.62;
+    return tail * rng.float(0.86, 1);
+  });
+  const worn = c('#8c3a2f');
+  cloth(
+    b,
+    cols,
+    rows,
+    (u, v) => {
+      const across = (u - 0.5) * (0.07 + 0.36 * Math.min(1, 1.7 * v) ** 0.8);
+      const fold = (0.022 + 0.03 * v) * Math.sin(u * 17 + 1.3 * v);
+      const a = 0.4 + 0.7 * v;
+      const y = 2.27 - v * ends[Math.round(u * cols)]!;
+      const out = fold + 0.05 * Math.sin(v * 5 + u * 2);
+      return V(
+        across * Math.cos(a) - out * Math.sin(a),
+        y,
+        across * Math.sin(a) + out * Math.cos(a),
+      );
+    },
+    (u, v) => worn.clone().multiplyScalar(1.02 - 0.3 * v + 0.26 * Math.sin(u * 17 + 1.3 * v)),
+    (u, v) => {
+      const [i, k] = [Math.floor(u * cols), Math.floor(v * rows)];
+      return (
+        (i === 4 && k > 4) || (i === 10 && k > 3) || (i === 7 && k === 6) || (i === 2 && k === 8)
+      );
+    },
+  );
   binding(b, rng, V(0, 2.22, 0), V(0, 1, 0), 0.042, ROPE, 3);
   return b.geometry();
 }
