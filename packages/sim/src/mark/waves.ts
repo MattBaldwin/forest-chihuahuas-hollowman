@@ -1,4 +1,5 @@
 import type { EnemyDef, EnemyTableDef, MarkRulesDef } from '@fch/content';
+import type { MarkTonight } from './mark';
 import type { Phase } from '@fch/protocol';
 import type { Rng } from '@fch/shared';
 import { pickEnemy } from '../ai/spawner';
@@ -71,11 +72,10 @@ export interface WaveDeps {
   /** Whether waves may come at all (the switch, and enemy spawning). */
   readonly enabled: () => boolean;
   readonly camp: { readonly x: number; readonly z: number };
-  /** Connected players who are up. */
+  /** Connected players who are up: no one appears near them. */
   readonly players: () => readonly { eid: number; x: number; z: number }[];
-  readonly total: (players: readonly number[]) => number;
-  readonly angered: (players: readonly number[]) => ReadonlyMap<string, number>;
-  readonly zones: (players: readonly number[]) => ReadonlyMap<string, number>;
+  /** Tonight's Mark as announced at nightfall: the wave is planned from it. */
+  readonly tonight: () => MarkTonight;
   readonly tablesFor: (zoneId: string) => readonly EnemyTableDef[];
   readonly enemy: (enemyId: string) => EnemyDef | undefined;
   readonly walkable: (x: number, z: number, maxDepth: number) => boolean;
@@ -114,9 +114,9 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
   const nightfall = () => {
     queue = [];
     if (!deps.enabled()) return;
-    const ps = deps.players().map((p) => p.eid);
-    const size = waveSize(rules, deps.total(ps), ps.length);
-    queue = planWave(rules, size, deps.angered(ps), deps.zones(ps), deps.tablesFor, rng);
+    const t = deps.tonight();
+    const size = waveSize(rules, t.total, t.players.length);
+    queue = planWave(rules, size, t.angered, t.zones, deps.tablesFor, rng);
   };
 
   /** A point it may appear at: out of sight, beyond every light, away from anyone out there. */

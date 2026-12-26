@@ -39,10 +39,17 @@ function bench() {
     pois: [{ id: 7, poi: 'poi.bone-cairn', x: 200, z: 0, radius: 6 }],
     waveSize: (total, n) => Math.round(total / n),
     waveOff: () => null,
+    phase: () => phase,
   });
   const to = (next: Phase) => {
-    events.emit({ type: 'PHASE_CHANGED', tick, from: phase, to: next, day: 1 } as SimEvent);
+    const from = phase;
     phase = next;
+    events.emit({ type: 'PHASE_CHANGED', tick, from, to: next, day: 1 } as SimEvent);
+  };
+  /** Through dusk to nightfall, when Mark is counted and announced. */
+  const nightfall = () => {
+    to('DUSK');
+    to('NIGHT');
   };
   return {
     events,
@@ -64,6 +71,7 @@ function bench() {
       mark.update();
     },
     to,
+    nightfall,
     changes: () =>
       events
         .drain()
@@ -108,7 +116,7 @@ describe('Mark accrual (#51)', () => {
         target: state === 'INVESTIGATE' || state === 'SEARCH' ? ANN : null,
       });
     }
-    b.to('DUSK');
+    b.nightfall();
     expect(b.mark.of(ANN)).toBe(0);
   });
 
@@ -127,7 +135,7 @@ describe('Mark accrual (#51)', () => {
       { eid: 102, state: 'CHASE', target: BO, x: 100 },
     );
     expect(b.mark.of(ANN)).toBe(FLED);
-    b.to('DUSK');
+    b.nightfall();
     // 101: FLED then LEFT_ALIVE, which is larger: Ann gets the difference, so LEFT_ALIVE in all.
     expect(b.mark.of(ANN)).toBe(Math.max(FLED, LEFT));
     expect(b.mark.of(BO)).toBe(LEFT);
@@ -160,7 +168,7 @@ describe('Mark accrual (#51)', () => {
     const b = bench();
     b.step({ eid: 100, state: 'CHASE', target: ANN, enemyId: 'enemy.wild-chihuahua' });
     b.step({ eid: 100, state: 'PATROL', enemyId: 'enemy.wild-chihuahua' });
-    b.to('DUSK');
+    b.nightfall();
     expect(b.mark.of(ANN)).toBe(0);
   });
 
@@ -172,14 +180,68 @@ describe('Mark accrual (#51)', () => {
     b.step();
     expect(b.mark.of(BO)).toBe(CAIRN);
     expect(b.changes()).toMatchObject([{ reason: 'POI', poiId: 'poi.bone-cairn' }]);
-    b.to('DUSK');
-    b.to('NIGHT');
+    b.nightfall();
     b.to('DAWN');
     b.to('DAY');
     const kept = Math.floor(CAIRN * RULES.keepAfterDawn);
     expect(b.mark.of(BO)).toBe(kept);
     b.step();
     expect(b.mark.of(BO)).toBe(kept + CAIRN);
+  });
+});
+
+describe('Mark is earned by day (#51 review)', () => {
+  it('counts nothing at night: a chase given up at the fire, a hostile place', () => {
+    const b = bench();
+    b.nightfall();
+    b.changes();
+    b.step({ eid: 100, state: 'CHASE', target: ANN });
+    b.step({ eid: 100, state: 'PATROL' });
+    b.players[1] = { ...b.players[1]!, x: 198 };
+    b.step();
+    expect(b.mark.of(ANN)).toBe(0);
+    expect(b.mark.of(BO)).toBe(0);
+    expect(b.changes()).toEqual([]);
+    // Nor at dawn, until the new day.
+    b.to('DAWN');
+    b.step({ eid: 101, state: 'CHASE', target: ANN });
+    b.step({ eid: 101, state: 'PATROL' });
+    expect(b.mark.of(ANN)).toBe(0);
+    b.to('DAY');
+    b.step({ eid: 101, state: 'CHASE', target: ANN });
+    b.step({ eid: 101, state: 'PATROL' });
+    expect(b.mark.of(ANN)).toBe(FLED);
+  });
+
+  it('counts through dusk, and the summary at nightfall says what is coming', () => {
+    const b = bench();
+    b.to('DUSK');
+    b.step({ eid: 100, state: 'CHASE', target: ANN });
+    b.step({ eid: 100, state: 'PATROL' });
+    b.step({ eid: 101, state: 'CHASE', target: BO, x: 100 });
+    expect(b.mark.of(ANN)).toBe(FLED);
+    b.events.drain();
+    b.to('NIGHT');
+    const summary = b.events.drain().filter((e) => e.type === 'DUSK_SUMMARY');
+    // One summary, at nightfall: Ann's flight and Bo's chaser, left alive, are in it.
+    expect(summary).toMatchObject([{ total: Math.max(FLED, LEFT) + LEFT }]);
+  });
+
+  it('a reused entity id is a new enemy: a killed one does not stop the next counting', () => {
+    const b = bench();
+    // 100 goes for Ann and is killed, then its body goes.
+    b.step({ eid: 100, state: 'CHASE', target: ANN });
+    b.step({ eid: 100, state: 'ATTACK', target: ANN, defeated: true });
+    b.step();
+    // Later a new enemy gets the same id and goes for Bo; 101 goes for Ann and is despawned alive.
+    b.step(
+      { eid: 100, state: 'CHASE', target: BO, x: 100 },
+      { eid: 101, state: 'CHASE', target: ANN },
+    );
+    b.step();
+    b.nightfall();
+    expect(b.mark.of(BO)).toBe(LEFT);
+    expect(b.mark.of(ANN)).toBe(LEFT);
   });
 });
 
@@ -217,9 +279,9 @@ describe('Mark over days (#51)', () => {
     const b = bench();
     b.step({ eid: 100, state: 'CHASE', target: ANN });
     b.step({ eid: 100, state: 'PATROL' });
-    b.to('DUSK');
-    b.to('NIGHT');
+    b.nightfall();
     b.to('DAWN');
+    b.to('DAY');
     const after = b.mark.of(ANN);
     b.step({ eid: 100, state: 'CHASE', target: ANN });
     b.step({ eid: 100, state: 'PATROL' });

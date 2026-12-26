@@ -7,7 +7,7 @@ import {
   type MarkRulesDef,
   type MarkSourceKind,
 } from '@fch/content';
-import type { MarkReason, SimEvent } from '@fch/protocol';
+import type { MarkReason, Phase, SimEvent } from '@fch/protocol';
 import type { EventBus } from '../events';
 
 /**
@@ -16,9 +16,12 @@ import type { EventBus } from '../events';
  *
  * It watches the AI rather than changing it: an enemy that chases or strikes a player is *engaged*
  * with them for the day. If it gives up on them (back to idling or patrolling) while both live,
- * they FLED. At dusk every enemy engaged with them that day and not killed was LEFT_ALIVE. One
- * enemy counts once per player per day, whichever source is larger; kills add nothing. Entering a
- * hostile POI (one whose definition has a `mark`) counts once per POI per player per day.
+ * they FLED. At nightfall every enemy engaged with them that day and not killed was LEFT_ALIVE.
+ * One enemy counts once per player per day, whichever source is larger; kills add nothing.
+ * Entering a hostile POI (one whose definition has a `mark`) counts once per POI per player per
+ * day. Mark is earned by DAY and through DUSK; at nightfall it is frozen and announced
+ * (`DUSK_SUMMARY`), and nothing counts again until the next day, so the night's wave is the one
+ * announced and the night's rewards cannot be raised by kiting at the fire.
  *
  * Each point of Mark remembers the enemy kind and the zone that gave it, so the night's wave can
  * bring back who was angered. After a night survived, `keepAfterDawn` of it stays; after a team
@@ -69,6 +72,17 @@ export interface MarkDeps {
   readonly waveSize: (total: number, players: number) => number;
   /** Why there will be no wave tonight whatever the Mark, if there will not be one. */
   readonly waveOff: () => 'ENEMY_SPAWNS_OFF' | null;
+  /** The phase now: Mark is earned by DAY and through DUSK, up to nightfall. */
+  readonly phase: () => Phase;
+}
+
+/** What the night brings, frozen at nightfall: what the summary announced is what comes. */
+export interface MarkTonight {
+  /** Every connected player at nightfall, downed or not. */
+  readonly players: readonly number[];
+  readonly total: number;
+  readonly angered: ReadonlyMap<string, number>;
+  readonly zones: ReadonlyMap<string, number>;
 }
 
 export interface MarkRuntime {
@@ -79,6 +93,11 @@ export interface MarkRuntime {
   total(players: readonly number[]): number;
   /** Night XP and loot outside firelight scale by this for `eid`: capped (#51). */
   multiplier(eid: number): number;
+  /**
+   * Tonight's Mark as the summary announced it at nightfall, until dawn; or, before any nightfall
+   * (a game started at night), the same taken now over every connected player.
+   */
+  tonight(): MarkTonight;
   /** Enemy kinds angered, weighted by the Mark each gave, over `players`. */
   angered(players: readonly number[]): Map<string, number>;
   /** Zones Mark was earned in, weighted, over `players`. */
@@ -117,15 +136,23 @@ export function createMark(deps: MarkDeps): MarkRuntime {
   });
 
   const mark = new Map<number, number>();
+  /** Tonight, frozen at nightfall; null by day. */
+  let frozen: MarkTonight | null = null;
+  /**
+   * Each enemy's serial: entity ids are reused once an enemy is gone, so the day's records are
+   * kept by a number that never repeats. An id seen again after its enemy went is a new enemy.
+   */
+  const serialOf = new Map<number, number>();
+  let nextSerial = 1;
   const kinds = new Map<number, Map<string, number>>();
   const zoneMark = new Map<number, Map<string, number>>();
-  /** Today: per enemy, the players it went for (and where, and what it is). */
+  /** Today, by enemy serial: the players it went for (and where, and what it is). */
   const engaged = new Map<number, Map<number, { enemyId: string; zone: string | null }>>();
-  /** Today: the most each enemy has given each player (`player:enemy`). */
+  /** Today: the most each enemy has given each player (`player:serial`). */
   const credited = new Map<string, number>();
   /** Today: POIs each player was marked by (`player:poi`). */
   const poisToday = new Set<string>();
-  /** Today: engaged enemies that were killed. */
+  /** Today: engaged enemies (by serial) that were killed. */
   const killed = new Set<number>();
   const lastState = new Map<number, string>();
   let wiped = false;
@@ -202,23 +229,37 @@ export function createMark(deps: MarkDeps): MarkRuntime {
     killed.clear();
   };
 
-  const dusk = () => {
-    // Every enemy that went for someone today and was not killed was left alive.
+  const now = (): MarkTonight => {
+    const players = deps.players().map((p) => p.eid);
+    return {
+      players,
+      total: runtime.total(players),
+      angered: sum(kinds, players),
+      zones: sum(zoneMark, players),
+    };
+  };
+
+  /**
+   * Nightfall, the end of dusk: the day's counting stops. Every enemy that went for someone today
+   * and was not killed was left alive. Then the night is frozen and announced: the summary and
+   * the wave are the same numbers, over the same players (every connected one, downed or not).
+   */
+  const nightfall = () => {
     for (const [enemy, who] of engaged) {
       if (killed.has(enemy)) continue;
       for (const [player, o] of who) credit(player, enemy, 'LEFT_ALIVE', o);
     }
-    const players = deps.players().map((p) => p.eid);
-    const total = runtime.total(players);
+    frozen = now();
+    const { players, total, angered } = frozen;
     const off = deps.waveOff();
-    const angered = [...sum(kinds, players)].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    const ranked = [...angered].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
     events.emit({
       type: 'DUSK_SUMMARY',
       tick: deps.tick(),
       players: players.map((eid) => ({ entityId: eid, mark: mark.get(eid) ?? 0 })),
       total,
       wave: off ? 0 : deps.waveSize(total, players.length),
-      kinds: angered.slice(0, 3).map(([k]) => k),
+      kinds: ranked.slice(0, 3).map(([k]) => k),
       ...(off ? { waveOff: off } : {}),
     });
   };
@@ -238,11 +279,12 @@ export function createMark(deps: MarkDeps): MarkRuntime {
       }
     }
     wiped = false;
+    frozen = null;
     newDay();
   };
 
   const offPhase = events.on('PHASE_CHANGED', (e) => {
-    if (e.to === 'DUSK') dusk();
+    if (e.to === 'NIGHT') nightfall();
     else if (e.to === 'DAWN') dawn();
   });
   const offWipe = events.on('TEAM_WIPED', () => {
@@ -257,6 +299,7 @@ export function createMark(deps: MarkDeps): MarkRuntime {
       const m = rules.multiplier;
       return Math.min(m.maxMultiplier, 1 + m.perMark * (mark.get(eid) ?? 0));
     },
+    tonight: () => frozen ?? now(),
     angered: (players) => sum(kinds, players),
     zones: (players) => sum(zoneMark, players),
     add(eid, kind, o = {}) {
@@ -276,20 +319,34 @@ export function createMark(deps: MarkDeps): MarkRuntime {
       zoneMark.delete(eid);
     },
     update() {
+      // Enemies that are gone give up their serials (their records stay for the day).
+      const enemies = deps.enemies();
+      const present = new Set<number>();
+      for (const e of enemies) present.add(e.eid);
+      for (const [eid, serial] of serialOf) {
+        if (present.has(eid)) continue;
+        serialOf.delete(eid);
+        lastState.delete(serial);
+      }
+      // Hostile daytime encounters (bible): nothing counts from nightfall to the next day.
+      const phase = deps.phase();
+      if (phase !== 'DAY' && phase !== 'DUSK') return;
       const players = deps.players();
       const up = new Set(players.filter((p) => p.up).map((p) => p.eid));
-      for (const e of deps.enemies()) {
+      for (const e of enemies) {
         if (!hostile.has(e.enemyId)) continue;
+        let serial = serialOf.get(e.eid);
+        if (serial === undefined) serialOf.set(e.eid, (serial = nextSerial++));
         if (e.defeated) {
-          if (engaged.has(e.eid)) killed.add(e.eid);
-          lastState.delete(e.eid);
+          if (engaged.has(serial)) killed.add(serial);
+          lastState.delete(serial);
           continue;
         }
-        const was = lastState.get(e.eid);
-        lastState.set(e.eid, e.state);
+        const was = lastState.get(serial);
+        lastState.set(serial, e.state);
         if (ENGAGED.has(e.state) && e.target !== null && up.has(e.target)) {
-          let who = engaged.get(e.eid);
-          if (!who) engaged.set(e.eid, (who = new Map()));
+          let who = engaged.get(serial);
+          if (!who) engaged.set(serial, (who = new Map()));
           if (!who.has(e.target)) {
             who.set(e.target, { enemyId: e.enemyId, zone: deps.zoneAt(e.x, e.z) });
           }
@@ -297,8 +354,8 @@ export function createMark(deps: MarkDeps): MarkRuntime {
         }
         // It gave up on whoever it went for, and lives: they fled it (those still up).
         if (was !== undefined && !CALM.has(was) && CALM.has(e.state)) {
-          for (const [player, o] of engaged.get(e.eid) ?? []) {
-            if (up.has(player)) credit(player, e.eid, 'FLED', o);
+          for (const [player, o] of engaged.get(serial) ?? []) {
+            if (up.has(player)) credit(player, serial, 'FLED', o);
           }
         }
       }

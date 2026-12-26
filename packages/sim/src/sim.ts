@@ -376,7 +376,7 @@ export interface CombatantControl {
 /** Mark as tests and tools reach it (#51). */
 export type MarkControls = Pick<
   MarkRuntime,
-  'of' | 'total' | 'multiplier' | 'angered' | 'zones' | 'add' | 'set' | 'rules'
+  'of' | 'total' | 'multiplier' | 'angered' | 'zones' | 'tonight' | 'add' | 'set' | 'rules'
 >;
 
 /** The camp fire as tests and tools reach it (#52). */
@@ -1878,6 +1878,7 @@ export function createSim(options: SimOptions): Sim {
       pois: options.world?.pois ?? [],
       waveSize: (total, n) => waveSize(markRules.waves, total, n),
       waveOff: () => (spawnsOn() ? null : 'ENEMY_SPAWNS_OFF'),
+      phase: () => clock.state.phase,
     });
     const markRef = mark;
     waves = createWaves({
@@ -1888,9 +1889,7 @@ export function createSim(options: SimOptions): Sim {
       enabled: spawnsOn,
       camp,
       players: () => upPlayers().filter((p) => p.up),
-      total: (ps) => markRef.total(ps),
-      angered: (ps) => markRef.angered(ps),
-      zones: (ps) => markRef.zones(ps),
+      tonight: () => markRef.tonight(),
       tablesFor,
       enemy: (enemyId) => content.get(EnemyType, enemyId),
       walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),

@@ -42,7 +42,11 @@ declare module './messages' {
       enemyId?: string;
       poiId?: string;
     };
-    /** At dusk, to everyone: each player's Mark, the room's total, and how many will come tonight. */
+    /**
+     * At nightfall (the end of dusk, when the day's Mark stops counting), to everyone: each
+     * connected player's Mark, downed or not, the room's total, and how many will come tonight.
+     * The wave is planned from these same numbers.
+     */
     DUSK_SUMMARY: {
       players: MarkSummaryLine[];
       total: number;

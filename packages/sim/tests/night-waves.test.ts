@@ -6,7 +6,7 @@ import {
   loadGameContent,
   type EnemyTableDef,
 } from '@fch/content';
-import type { Phase, SimEvent } from '@fch/protocol';
+import { INPUT_BUTTON, type Phase, type SimEvent } from '@fch/protocol';
 import { createRng } from '@fch/shared';
 import { describe, expect, it } from 'vitest';
 import { createWaves, planWave, waveSize } from '../src/mark/waves';
@@ -99,7 +99,13 @@ describe('wave composition (#51)', () => {
   });
 });
 
-function night(o: { spawns?: boolean; players?: Record<string, { x: number; z: number }> } = {}) {
+function night(
+  o: {
+    spawns?: boolean;
+    downed?: boolean;
+    players?: Record<string, { x: number; z: number }>;
+  } = {},
+) {
   const sim = createSim({
     seed: 'waves',
     mode: 'MULTIPLAYER',
@@ -108,6 +114,7 @@ function night(o: { spawns?: boolean; players?: Record<string, { x: number; z: n
     campfireOn: true,
     nightWavesOn: true,
     enemySpawns: o.spawns ?? true,
+    ...(o.downed ? { downedRulesOn: true } : {}),
     config: { light: { ambient: { DAY: 0, DUSK: 0, NIGHT: 0, DAWN: 0 } } },
   });
   const ids: Record<string, number> = {};
@@ -156,13 +163,13 @@ describe('the night’s wave in the sim (#51)', () => {
     for (let i = 0; i < 4; i++)
       sim.mark!.add(ids.ann!, 'LEFT_ALIVE', { enemyId: 'enemy.hollowed' });
     for (let i = 0; i < 4; i++) sim.mark!.add(ids.ann!, 'LEFT_ALIVE', { enemyId: 'enemy.rattler' });
-    sim.skipToPhase('DUSK');
+    // Announced at nightfall, the end of dusk.
+    sim.skipToPhase('NIGHT');
     const dusk = ofType(sim.events.drain(), 'DUSK_SUMMARY')[0]!;
     const expected = waveSize(WAVES, 8 * LEFT, 2);
     expect(expected).toBeLessThanOrEqual(WAVES.liveCap);
     expect(dusk).toMatchObject({ total: 8 * LEFT, wave: expected });
     expect(dusk.kinds).toEqual(expect.arrayContaining(['enemy.hollowed', 'enemy.rattler']));
-    sim.skipToPhase('NIGHT');
     const spawned: { eid: number; x: number; z: number; kind: string }[] = [];
     let mostAlive = 0;
     const seconds = 120;
@@ -201,6 +208,44 @@ describe('the night’s wave in the sim (#51)', () => {
     expect(sim.waves!.members()).toHaveLength(0);
   });
 
+  it('a player downed at nightfall still counts: the wave is the one the summary announced', () => {
+    const { sim, ids, run, pos } = night({
+      downed: true,
+      players: { ann: { x: 0, z: 2 }, bo: { x: 3, z: 2 } },
+    });
+    for (let i = 0; i < 4; i++)
+      sim.mark!.add(ids.ann!, 'LEFT_ALIVE', { enemyId: 'enemy.hollowed' });
+    sim.skipToPhase('DUSK');
+    const seen: SimEvent[] = sim.events.drain();
+    // Ann is knocked down at dusk (a heavy blow from right in front of her).
+    const at = pos(ids.ann!)!;
+    const brute = sim.spawnCombatant({
+      faction: 'HOLLOW',
+      position: { x: at.x, y: 0, z: at.z - 1.2 },
+      yaw: Math.PI,
+      healthMax: 1000,
+      stats: { DAMAGE: 1000 },
+    });
+    sim.setCombatantControl(brute, { buttons: INPUT_BUTTON.ATTACK_HEAVY, yaw: Math.PI });
+    let downed = false;
+    for (let i = 0; i < 40 && !downed; i++) {
+      const tick = run(1);
+      seen.push(...tick);
+      downed = ofType(tick, 'PLAYER_DOWNED').some((e) => e.entityId === ids.ann);
+      sim.setCombatantControl(brute, { buttons: 0, yaw: Math.PI });
+    }
+    sim.despawnCombatant(brute);
+    expect(downed).toBe(true);
+    sim.skipToPhase('NIGHT');
+    seen.push(...sim.events.drain());
+    // The last word before the night, whenever it came.
+    const summary = ofType(seen, 'DUSK_SUMMARY').at(-1)!;
+    expect(summary.players.map((p) => p.entityId)).toContain(ids.ann);
+    expect(summary.wave).toBeGreaterThan(0);
+    run(1);
+    expect(sim.waves!.queued().length + sim.waves!.members().length).toBe(summary.wave);
+  });
+
   it('holds the rest back at the live cap until some fall', () => {
     const { sim, ids, run } = night();
     for (let i = 0; i < 40; i++)
@@ -224,16 +269,15 @@ describe('the night’s wave in the sim (#51)', () => {
     expect(sim.waves!.members()).toHaveLength(0);
   });
 
-  it('says so at dusk when enemy spawning is off, and sends no one', () => {
+  it('says so at nightfall when enemy spawning is off, and sends no one', () => {
     const { sim, ids, run } = night({ spawns: false });
     sim.mark!.set(ids.ann!, 40);
-    sim.skipToPhase('DUSK');
+    sim.skipToPhase('NIGHT');
     expect(ofType(sim.events.drain(), 'DUSK_SUMMARY')[0]).toMatchObject({
       total: 40,
       wave: 0,
       waveOff: 'ENEMY_SPAWNS_OFF',
     });
-    sim.skipToPhase('NIGHT');
     run(60 * TPS);
     expect(sim.waves!.members()).toHaveLength(0);
   });
@@ -273,9 +317,12 @@ describe('where the wave may appear (#51)', () => {
       enabled: () => true,
       camp: { x: 0, z: 0 },
       players: () => o.players ?? [{ eid: 1, x: 0, z: 0 }],
-      total: () => 1000,
-      angered: () => new Map([['enemy.hollowed', 1]]),
-      zones: () => new Map(),
+      tonight: () => ({
+        players: [1],
+        total: 1000,
+        angered: new Map([['enemy.hollowed', 1]]),
+        zones: new Map(),
+      }),
       tablesFor: () => [],
       enemy: () => hollowed,
       walkable: () => true,
