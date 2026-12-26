@@ -1,0 +1,123 @@
+/**
+ * The last word on how fast a fighting body's hips and feet move (#310). Reeling, lunging and
+ * dodging each lower the hips so that the legs reach their feet, and each could let go of them, or
+ * bring a foot home, in a single frame: a deep lunge became an upright stand between two pictures.
+ * Whatever any of them asks for, here the hips rise and sink, and the feet travel, no faster than
+ * a body's do; the legs bend to fit.
+ *
+ * On the skeleton, over all of them. Allocates nothing.
+ */
+import { type Object3D, Quaternion, Vector3 } from 'three';
+import type { LegRig } from './leg-rig';
+
+/** How fast hips come up, go down, and go to a side, over the ground or under the body (m/s). */
+const RISE = 1.9;
+const SINK = 1.9;
+const SIDE = 1.8;
+/** A blow is not held back: what they still lag behind by dies away this fast in it (1/s). */
+const CATCHES = 20;
+/** How fast a foot goes, over the ground or under the body, whichever is less (m/s). */
+const FOOT = 8.5;
+/** It keeps watch this long after the last thing that moved them (s). */
+const AFTER = 0.5;
+/** Further than this in a frame (m) the body was put somewhere else. */
+const JUMP = 0.8;
+
+const here = new Vector3();
+const hips = new Vector3();
+const local = new Vector3();
+const by = new Vector3();
+const facing = new Quaternion();
+const back = new Quaternion();
+
+export class BodyPace {
+  private readonly root: Object3D;
+  private readonly rig: LegRig;
+  private known = false;
+  /** [0]: how long it still keeps watch (s). */
+  private readonly watch = new Float64Array(1);
+  /** Where the hips were drawn: in the world, and from the body. */
+  private readonly hung = new Vector3();
+  private readonly hangs = new Vector3();
+  private readonly was = new Vector3();
+  /** How far they were from where the rest wanted them (world m). */
+  private readonly behind = new Vector3();
+  /** Where each foot was drawn: in the world, and from the body. */
+  private readonly stood = [new Vector3(), new Vector3()] as const;
+  private readonly under = [new Vector3(), new Vector3()] as const;
+
+  constructor(root: Object3D, rig: LegRig) {
+    this.root = root;
+    this.rig = rig;
+  }
+
+  /**
+   * `active`: something moves hips or feet over the animation, or has the body in a blow. `blow`: it
+   * is on its way through one, with nothing else at its legs.
+   */
+  update(dt: number, active: boolean, blow: boolean): void {
+    const { watch } = this;
+    watch[0] = active ? AFTER : Math.max(0, watch[0]! - dt);
+    if (watch[0] === 0 && !this.known) return;
+    const { root, rig, hung, hangs } = this;
+    rig.hips.updateWorldMatrix(true, true);
+    root.getWorldPosition(here);
+    root.getWorldQuaternion(facing);
+    back.copy(facing).conjugate();
+    rig.hips.getWorldPosition(hips);
+    by.copy(hips);
+    local.copy(hips).sub(here).applyQuaternion(back);
+    let changed = false;
+    const known = this.known && here.distanceToSquared(this.was) < JUMP * JUMP;
+    if (known) {
+      if (blow) hips.addScaledVector(this.behind, Math.exp(-CATCHES * dt));
+      else {
+        const most = SIDE * dt;
+        const world = Math.hypot(hips.x - hung.x, hips.z - hung.z);
+        const body = Math.hypot(local.x - hangs.x, local.z - hangs.z);
+        const high = Math.min(hangs.y + RISE * dt, Math.max(hangs.y - SINK * dt, local.y));
+        if (Math.min(world, body) > most) {
+          if (world < body) hips.lerp(hung, 1 - most / world);
+          else
+            hips
+              .copy(local.lerp(hangs, 1 - most / body))
+              .applyQuaternion(facing)
+              .add(here);
+        }
+        hips.y = here.y + high;
+      }
+      changed = by.distanceToSquared(hips) > 1e-8;
+    }
+    hung.copy(hips);
+    hangs.copy(hips).sub(here).applyQuaternion(back);
+    // From here on, how far they have to be moved.
+    this.behind.subVectors(hips, by);
+    for (let i = 0; i < 2; i++) {
+      const to = rig.legs[i]![2].getWorldPosition(rig.goal(i));
+      local.copy(to).sub(here).applyQuaternion(back);
+      if (known) {
+        const most = blow ? Infinity : FOOT * dt;
+        const world = to.distanceTo(this.stood[i]!);
+        const body = local.distanceTo(this.under[i]!);
+        if (Math.min(world, body) > most) {
+          changed = true;
+          if (world < body) {
+            to.lerp(this.stood[i]!, 1 - most / world);
+            local.copy(to).sub(here).applyQuaternion(back);
+          } else {
+            local.lerp(this.under[i]!, 1 - most / body);
+            to.copy(local).applyQuaternion(facing).add(here);
+          }
+        }
+      }
+      this.stood[i]!.copy(to);
+      this.under[i]!.copy(local);
+    }
+    this.was.copy(here);
+    // Once nobody asks for anything, it lets go only when there is nothing left to make up.
+    this.known = watch[0]! > 0 || changed;
+    if (!changed) return;
+    rig.moveHips(this.behind, 0);
+    for (let i = 0; i < 2; i++) rig.reach(rig.legs[i]!, rig.goal(i));
+  }
+}

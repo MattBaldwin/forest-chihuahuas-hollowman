@@ -21,6 +21,13 @@ const TRUNK = ['Head', 'Chest'];
  * steps and turns in a fight. The last test measures them again.
  */
 const FASTEST = { hands: 0.725, trunk: 0.335, tip: 1.55 };
+/**
+ * Hips, head and feet outside a strike: a body gets up, reels and steps, and the eye follows its
+ * whole mass (m in a frame, over the ground or under the body, whichever is less).
+ */
+const CALM = { hips: 0.135, head: 0.24, feet: 0.3 };
+/** Drawing back for a blow, hips and feet drive it: the step into it is part of the blow. */
+const WINDS_UP = { hips: 0.2, feet: 0.34 };
 /** Hands off a strike (drawing back, coming round, reeling) go no faster than this share of one. */
 const OFF_STRIKE = 0.75;
 /** From fully drawn back until the follow-through is done (phases of a swing). */
@@ -120,7 +127,17 @@ interface Jump {
 /** The largest step of each kind in a fight, with where it was. */
 async function jumpsIn(fight: Fight) {
   const stage = await fightStage(fight);
-  const worst = { strike: none(), hands: none(), trunk: none(), tip: none() };
+  const worst = {
+    strike: none(),
+    hands: none(),
+    trunk: none(),
+    tip: none(),
+    hips: none(),
+    head: none(),
+    feet: none(),
+    hipsBack: none(),
+    feetBack: none(),
+  };
   const last = new Map<
     EntityId,
     { phase: number | undefined; motion?: string; flows: boolean; at: Map<string, Vector3> }
@@ -158,6 +175,32 @@ async function jumpsIn(fight: Fight) {
         const kind = TRUNK.includes(j) ? 'trunk' : strikes ? 'strike' : 'hands';
         if (metres > worst[kind].metres)
           worst[kind] = {
+            metres,
+            what: `${s.kind} ${s.id} ${j}, frame ${f - 1} to ${f}, ${s.action} ${swing?.motion} ${swing?.phase.toFixed(2)}`,
+          };
+      }
+      const hard =
+        inStrike(swing?.phase) || inStrike(before?.phase) || flows || before?.flows === true;
+      for (const j of ['Hips', 'Head', 'FootL', 'FootR']) {
+        const p = body.getObjectByName(j)!.getWorldPosition(new Vector3());
+        now.set(`${j} world`, p.clone());
+        now.set(j, s.view.root.worldToLocal(p));
+      }
+      for (const [kind, j] of [
+        ['hips', 'Hips'],
+        ['head', 'Head'],
+        ['feet', 'FootL'],
+        ['feet', 'FootR'],
+      ] as const) {
+        if (!before || hard || f < 0 || s.action === 'DEFEATED') continue;
+        const metres = Math.min(
+          now.get(j)!.distanceTo(before.at.get(j)!),
+          now.get(`${j} world`)!.distanceTo(before.at.get(`${j} world`)!),
+        );
+        const back = kind !== 'head' && swing !== null && swing.phase < 0.45;
+        const part = back ? (`${kind}Back` as const) : kind;
+        if (metres > worst[part].metres)
+          worst[part] = {
             metres,
             what: `${s.kind} ${s.id} ${j}, frame ${f - 1} to ${f}, ${s.action} ${swing?.motion} ${swing?.phase.toFixed(2)}`,
           };
@@ -253,6 +296,10 @@ describe('a fight, frame by frame', () => {
     expect(worst.hands.metres, worst.hands.what).toBeLessThan(FASTEST.hands * OFF_STRIKE);
     expect(worst.trunk.metres, worst.trunk.what).toBeLessThan(FASTEST.trunk);
     expect(worst.tip.metres, worst.tip.what).toBeLessThan(FASTEST.tip);
+    expect.soft(worst.hipsBack.metres, worst.hipsBack.what).toBeLessThan(WINDS_UP.hips);
+    expect.soft(worst.feetBack.metres, worst.feetBack.what).toBeLessThan(WINDS_UP.feet);
+    for (const part of ['hips', 'head', 'feet'] as const)
+      expect.soft(worst[part].metres, worst[part].what).toBeLessThan(CALM[part]);
   });
 
   it('holds them to the recorded blows', async () => {

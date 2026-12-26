@@ -123,6 +123,8 @@ const AT_NOTHING = 1;
  */
 const HAS_TIME = 0.25;
 const GATHERS = -0.15;
+/** It sets off from rest, up to its even pace, over this share of the way's time. */
+const SETS_OFF = 0.2;
 /** An early swing moves off at full speed this far into its wind-up, then at this rate. */
 const EARLY_START = 0.12;
 const EARLY_RATE = 0.4;
@@ -739,7 +741,9 @@ export class SwingLayer {
       return travel![i]! + (travel![i + 1]! - travel![i]!) * (at - i);
     };
     const from = gone(row(this.entry));
-    const want = from + (gone(row(1)) - from) * (u + GATHERS * (u * u - u));
+    const w = u < SETS_OFF ? (u * u) / (2 * SETS_OFF) : u - SETS_OFF / 2;
+    const v = w / (1 - SETS_OFF / 2);
+    const want = from + (gone(row(1)) - from) * (v + GATHERS * (v * v - v));
     let low = this.entry;
     let high = 1;
     for (let i = 0; i < 12; i++) {

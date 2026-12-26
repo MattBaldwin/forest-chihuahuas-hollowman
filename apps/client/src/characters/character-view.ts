@@ -43,6 +43,7 @@ import {
 import { Inertializer } from './inertia';
 import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
+import { BodyPace } from './body-pace';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
 import { LungeFeet } from './lunge-feet';
@@ -180,6 +181,9 @@ const weaponAxis = new Vector3();
 const DUE = 0.35;
 /** Back to standing or walking, a pose that is far off takes up to this long (s): nothing waits. */
 const NO_HURRY = 0.45;
+/** Fully drawn back, and the blow has gone through (phases of a swing). */
+const DRAWN_BACK = 0.45;
+const GONE_THROUGH = 2.05;
 /** How far a creature's claws reach past the fist (m). */
 const CLAWS = 0.12;
 
@@ -252,6 +256,7 @@ export class CharacterView {
   /** Joins any two animations without a jump (#310). */
   private readonly joins: Inertializer;
   private readonly jolt: HitJolt | null;
+  private readonly pace: BodyPace | null;
   private readonly dodge: DodgeStep | null;
   private readonly tuck: WeaponTuck | null;
   private readonly steady: SteadyWeapon | null;
@@ -338,6 +343,9 @@ export class CharacterView {
         : null;
     this.lunge = this.step
       ? new LungeFeet(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
+      : null;
+    this.pace = this.step
+      ? new BodyPace(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
       : null;
     const forearm = named('LowerArm.R');
     this.tuck =
@@ -871,6 +879,14 @@ export class CharacterView {
     if (this.swings) this.lunge?.update(this.swings, real);
     this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
     this.jolt?.update(giving);
+    const phase = this.swings?.playing ? this.swings.drawnPhase : 4;
+    this.pace?.update(
+      real,
+      !airborne &&
+        input.action !== 'DEFEATED' &&
+        (this.step?.active === true || this.swings?.playing === true || this.joins.active),
+      phase < GONE_THROUGH && (phase >= DRAWN_BACK || this.step?.active !== true),
+    );
     this.clearance?.update(real);
     const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;
     if (this.steady && this.weaponGrip && this.weaponLength > 0)
