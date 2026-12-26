@@ -20,6 +20,7 @@ import {
   type PromptTarget,
 } from '../../state/interaction-store';
 import { playerBox, setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
+import { CarvedEdge } from '../carved/CarvedEdge';
 import { TAG_CHISEL } from '../carved/carved-edge';
 import { safeInsets } from '../../camera/safe-insets';
 import { placeLearnt, type Box } from './learnt-place';
@@ -434,11 +435,13 @@ function LearntNote({ learnt }: { learnt: Learnt }) {
   return (
     <div
       ref={ref}
-      className={styles.learnt}
+      className={`carved ${styles.learnt}`}
       role="status"
       data-testid="recipes-learnt"
       style={{ visibility: 'hidden' }}
     >
+      {/* Hand-cut like the tag and the cards round it (#296 round 11), its edge in amber. */}
+      <CarvedEdge seed={31} chisel={TAG_CHISEL} />
       <span className={styles.learntTitle}>{learnt.count > 1 ? 'New recipes' : 'New recipe'}</span>
       <span className={styles.learntWhere}>In Crafting</span>
     </div>

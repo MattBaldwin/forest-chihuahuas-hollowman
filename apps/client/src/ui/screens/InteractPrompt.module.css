@@ -250,6 +250,9 @@
   background: rgb(9 12 16 / 88%);
   border: 1px solid rgb(255 196 92 / 45%);
   border-radius: var(--radius-md);
+  /* Drawn by its carved edge (#296 round 11): the same fill and amber edge, hand-cut. */
+  --carve-fill: rgb(9 12 16 / 90%);
+  --carve-stroke: rgb(255 196 92 / 50%);
   white-space: nowrap;
   pointer-events: none;
   animation: learnt 2600ms ease-out forwards;
