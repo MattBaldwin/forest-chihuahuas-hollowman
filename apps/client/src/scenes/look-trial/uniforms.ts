@@ -1,6 +1,7 @@
 import { Color, Vector3, Vector4 } from 'three';
 import { MOON_DIRECTION } from '../../engine/look/night-sky';
 import { DARK_PLACES } from './layout';
+import { OPENINGS } from './openings';
 
 /** The trial's colour script (#315): one value per knob for day and for night, sRGB colours. */
 interface Script {
@@ -86,6 +87,8 @@ export const T = {
   ltMist: { value: new Color() },
   ltPlaces: { value: DARK_PLACES.map((p) => new Vector4(...p)) },
   /** The lanterns nearest the camera: where, and how bright (0 by day). */
+  /** What is going: x, z and how much is left (`Openings`). */
+  ltOpen: { value: Array.from({ length: OPENINGS }, () => new Vector3(1e6, 1e6, 1)) },
   ltLamps: { value: Array.from({ length: LAMPS }, () => new Vector4(0, -99, 0, 0)) },
   ltZenith: { value: new Color() },
   ltHorizon: { value: new Color() },

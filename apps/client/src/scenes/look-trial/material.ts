@@ -3,6 +3,8 @@ import {
   type ColorRepresentation,
   DoubleSide,
   FrontSide,
+  MeshBasicMaterial,
+  type MeshBasicMaterialParameters,
   MeshDepthMaterial,
   MeshLambertMaterial,
   MeshStandardMaterial,
@@ -13,6 +15,7 @@ import {
 import { plainNear } from './flag';
 import { DARK_PLACES } from './layout';
 import { LEAF_CELL } from './textures';
+import { OPENINGS, TRUNK_REACH } from './openings';
 import { LAMPS, T } from './uniforms';
 
 /**
@@ -140,8 +143,8 @@ ${o.wind ? 'attribute float aWind;' : ''}${o.wind || o.lurks ? 'uniform float lt
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; attribute vec2 aCard;' : ''}
 ${o.leaves ? CLEAR : ''}
 ${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
-${o.melts ? 'attribute vec3 aHold;' : ''}
-${o.opens || o.leaves ? KEEP : ''}`;
+${o.melts ? 'attribute float aHold;' : ''}
+${o.opens || o.melts || o.leaves ? KEEP : ''}`;
   const main = /* glsl */ `
 ${o.lay === 'bind' ? 'vLtBind = position; vLtBindN = normal;' : ''}
 ${o.lay === 'uv' ? 'vLtUv = uv;' : ''}
@@ -167,7 +170,7 @@ vLtNormal = normalize( mat3( ltModel ) * objectNormal );
 ${o.mossEdge ? 'vLtMossy = fract( sin( dot( ltModel[ 3 ].xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );' : ''}
 ${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}
 ${
-  // Whole, since a trunk cut open shows its shell. What sits up on a trunk (a hollow) goes first.
+  // Whole, since a trunk cut open shows its shell. A hollow in its side goes with it.
   o.opens
     ? /* glsl */ `vLtKeep = ltKeep( ltModel[ 3 ].xyz );
 transformed *= step( 1e-3, vLtKeep );`
@@ -243,14 +246,14 @@ float ltClear( vec3 p ) {
   float high = smoothstep( 1.75, 2.1, vLtTall ) * smoothstep( - 2.3, - 1.7, p.y - cameraPosition.y );
   return mix( 1.0, smoothstep( 2.6, 4.9, distance( p, cameraPosition ) ), high );
 }`;
-/** How much of a tree standing at `foot` to keep, by how near the camera is to its trunk. */
+/** How much is left of what stands at `foot`, and of what is rooted against it (`Openings`). */
 const KEEP = /* glsl */ `
+uniform vec3 ltOpen[ ${OPENINGS} ];
 float ltKeep( vec3 foot ) {
-  vec3 to = foot - cameraPosition;
-  // A hollow sits up on its trunk, and goes a little sooner.
-  float sooner = 0.5 * step( - 1.5, to.y );
-  // Over a hand's breadth: any longer and a ghost of the bark hangs in the air.
-  return smoothstep( 2.22 + sooner, 2.3 + sooner, length( to.xz ) );
+  float keep = 1.0;
+  for ( int i = 0; i < ${OPENINGS}; i ++ )
+    if ( distance( ltOpen[ i ].xy, foot.xz ) < ${TRUNK_REACH.toFixed(2)} ) keep = min( keep, ltOpen[ i ].z );
+  return keep;
 }`;
 /**
  * Multisampled, a melting trunk covers fewer and fewer of each pixel's samples: truly see-through,
@@ -264,23 +267,15 @@ const PANE = /* glsl */ `
 #endif`;
 const LURK = `mix( 1.0, 0.8 * vLtCome * smoothstep( 0.15, 0.75, abs( dot( normalize( vLtNormal ), normalize( cameraPosition - vLtWorld ) ) ) ), ltDay )`;
 /**
- * What people left goes whole, never cut open: `aHold` is half its width, its height and half its
- * depth, and it fades as the camera comes up to that box: gone at 1.5 m for a post or a
- * lantern, only on touching it for a tent. Without `aHold` it melts by the metre (`melt`).
+ * What people left goes whole, never cut open, when the camera comes up to the box round it
+ * (`Openings`). Without `aHold` it melts by the metre (`melt`).
  */
-const HOLD = /* glsl */ `vLtKeep = - 1.0;
-if ( aHold.y > 0.0 ) {
-  float size = length( ltModel[ 0 ].xyz );
-  vec3 eye = ( ( cameraPosition - ltModel[ 3 ].xyz ) * mat3( ltModel ) ) / ( size * size );
-  vec3 out3 = max( vec3( abs( eye.x ) - aHold.x, eye.y - aHold.y, abs( eye.z ) - aHold.z ), 0.0 );
-  float broad = smoothstep( 0.9, 2.2, aHold.x + aHold.z );
-  vLtKeep = smoothstep( mix( 1.5, 0.25, broad ), mix( 1.85, 0.55, broad ), length( out3 ) * size );
-}`;
+const HOLD = /* glsl */ `vLtKeep = aHold > 0.0 ? ltKeep( ltModel[ 3 ].xyz ) : - 1.0;`;
 const melt = (tree: boolean, lurks = false, panes = false) => /* glsl */ `float ltMelt = ${
   lurks
     ? LURK
     : tree
-      ? `min( vLtKeep, smoothstep( 1.7, 1.9, distance( vLtWorld, cameraPosition ) ) )`
+      ? 'vLtKeep'
       : // Four samples a pixel make a slow fade over a broad sheet into rings: a clean edge instead.
         'vLtKeep < 0.0 ? smoothstep( 1.41, 1.45, distance( vLtWorld, cameraPosition ) ) : vLtKeep'
 };
@@ -653,6 +648,49 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
   // Characters clone their materials to tint them; the trial's keep their own colours.
   m.clone = (() => m) as typeof m.clone;
   m.customProgramCacheKey = () => `look-trial|${key}`;
+  return m;
+}
+
+/**
+ * What shines by itself: a flame, lit glass. It goes together with what it belongs to (`aHold`),
+ * or a lantern's light would hang in the air without its lantern.
+ */
+export function glowMaterial(options: MeshBasicMaterialParameters = {}): MeshBasicMaterial {
+  const m = new MeshBasicMaterial({ ...options, fog: false });
+  if (plainNear()) return m;
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.ltOpen = T.ltOpen;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute float aHold; varying float vLtKeep; varying vec3 vLtWorld;${KEEP}`,
+      )
+      .replace(
+        '#include <project_vertex>',
+        `
+#ifdef USE_INSTANCING
+  mat4 ltModel = modelMatrix * instanceMatrix;
+#else
+  mat4 ltModel = modelMatrix;
+#endif
+${HOLD}
+vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
+#include <project_vertex>`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying float vLtKeep; varying vec3 vLtWorld;',
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `${melt(false)}
+if ( vLtKeep >= 0.0 ) outgoingLight *= vLtKeep * vLtKeep; // so bright that a trace would still show
+#include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => 'look-trial|glow';
   return m;
 }
 
