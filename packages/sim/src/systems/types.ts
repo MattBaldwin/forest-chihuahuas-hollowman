@@ -1,7 +1,9 @@
+import type { MarkRuntime } from '../mark/mark';
 import type { CampfireRuntime } from '../camp/campfire';
 import type { Rng } from '@fch/shared';
 import type { GameMode, InputCommand } from '@fch/protocol';
 import type { World } from 'bitecs';
+import type { Body } from '../combat/bodies';
 import type { CombatConfig } from '../combat/config';
 import type { WeaponLookup } from '../combat/weapons';
 import type { Components } from '../components';
@@ -72,8 +74,17 @@ export interface SimContext {
   readonly downed?: DownedRules;
   /** Enemy AI (#44); absent in prediction. */
   readonly ai?: AiRuntime;
+  /**
+   * Prediction only (#331): the bodies near the player as of the tick being predicted. The
+   * authority has the entities themselves.
+   */
+  readonly othersAround?: () => readonly Body[];
+  /** Whether water too deep to wade stands here (#310); none without a generated world. */
+  readonly deepWaterAt: (x: number, z: number) => boolean;
   /** The camp fire (#52), when this game simulates it. */
   readonly campfire?: CampfireRuntime;
+  /** Mark (#51), when this game keeps it. */
+  readonly mark?: MarkRuntime;
   /** Who is looking at what (#45); absent in prediction. */
   readonly observation?: Observation;
 }

@@ -9,12 +9,15 @@ import { combatControlSystem } from './combat-control';
 import { combatHitsSystem } from './combat-hits';
 import { enemyAiSystem, enemyMovementSystem } from './enemy-ai';
 import { inputSystem } from './input';
+import { knockbackSystem } from './knockback';
 import { campfireSystem } from './campfire';
 import { lightSystem } from './light';
+import { markSystem } from './mark';
 import { phaseClockSystem } from './phase-clock';
 import { interactionSystem } from './interaction';
 import { observationSystem } from './observation';
 import { playerMovementSystem } from './player-movement';
+import { softBodiesSystem } from './soft-bodies';
 import type { SystemDef } from './types';
 import { xpAwardsSystem } from './xp-awards';
 
@@ -30,9 +33,12 @@ export const SYSTEMS: readonly SystemDef[] = [
   xpAwardsSystem,
   lightSystem,
   campfireSystem,
+  markSystem,
   downedSystem,
   enemyAiSystem,
   enemyMovementSystem,
+  softBodiesSystem,
+  knockbackSystem,
   observationSystem,
 ];
 
@@ -40,12 +46,14 @@ export const SYSTEMS: readonly SystemDef[] = [
  * The systems that move a player, and nothing else. Client-side prediction runs exactly these
  * for the local player, so predicted movement uses the same code as the authority. Combat control
  * is one of them: attacking, blocking and dodging change how the player moves and spend stamina.
+ * So is the push apart (`soft-bodies`), told where the others are.
  * Hits (`combat-hits`) are not: they depend on other entities, which only the authority knows.
  */
 export const MOVEMENT_SYSTEMS: readonly SystemDef[] = [
   inputSystem,
   combatControlSystem,
   playerMovementSystem,
+  softBodiesSystem,
   characterMotorSystem,
   physicsStepSystem,
 ];

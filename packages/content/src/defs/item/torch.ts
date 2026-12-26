@@ -3,7 +3,7 @@ import ItemType from '../../types/item';
 export default ItemType.define({
   id: 'item.torch',
   name: 'Torch',
-  description: 'Pitch-soaked cloth on a stick. Warm light, for a while.',
+  description: 'Pitch-soaked fiber bound to a stick. Warm light, for a while.',
   rarity: 'NORMAL',
   category: 'LIGHT',
   tier: 'IMPROVISED',

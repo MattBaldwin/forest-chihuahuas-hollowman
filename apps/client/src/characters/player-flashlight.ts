@@ -1,7 +1,7 @@
 import { type Object3D, Vector3 } from 'three';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
 import type { FlashlightSource, SceneLighting } from '../engine/lighting/scene-lighting';
-import { FlashlightHold } from './flashlight-hold';
+import { FlashlightHold, type HoldSide } from './flashlight-hold';
 
 /** The unit direction for a yaw and pitch (yaw 0 faces -Z, positive pitch looks up). */
 export function aimFromYawPitch(yaw: number, pitch: number, out: Vector3): Vector3 {
@@ -42,17 +42,21 @@ export class PlayerFlashlight {
    */
   attach(root: Object3D): void {
     const body = root.children[0];
-    if (body) this.hold.bind(body);
+    if (body) this.hold.bind(body, this.side);
   }
+
+  /** The hand it is in: the left while the right one holds a weapon (#310). */
+  side: HoldSide = 'R';
 
   /**
    * After the character's animation update: pose the hold and aim the light. `root` is the
    * character's root (a `PlayerView.root`); its first child is the current body, so a body
-   * swap re-binds. `aim` is the unit direction to point the beam; `yaw` the body's facing.
+   * swap re-binds. `aim` is the unit direction to point the beam; `yaw` the body's facing;
+   * `loose` as in `FlashlightHold.update`.
    */
-  update(root: Object3D, aim: Vector3, yaw: number, dt: number): void {
+  update(root: Object3D, aim: Vector3, yaw: number, dt: number, loose = 0): void {
     this.attach(root);
-    this.hold.update(aim, yaw, this.source.on, dt, this.lens, this.dir);
+    this.hold.update(aim, yaw, this.source.on, dt, this.lens, this.dir, loose);
     if (!this.hold.bound) {
       // A body without the hold bones: shine from chest height so the light still works.
       root.getWorldPosition(this.lens);

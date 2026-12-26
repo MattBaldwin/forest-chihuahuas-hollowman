@@ -20,6 +20,11 @@ export interface TargetPlace {
   y: number;
   z: number;
   radius: number;
+  /**
+   * Used facing any way: a craft at a station the player stands at (#362), where the screen, not
+   * the view, picked it.
+   */
+  anyFacing?: boolean;
 }
 
 export type BeginResult = { ok: true; seconds: number } | { ok: false; reason: InteractionRefusal };
@@ -72,6 +77,8 @@ export interface InteractionRuntime {
   forget(eid: number): void;
   /** A copy of `eid`'s channel, or undefined. */
   channelOf(eid: number): Channel | undefined;
+  /** Whether `eid` is close enough to `at` to begin a channel there (the rule `begin` uses). */
+  inReach(eid: number, at: TargetPlace): boolean;
   /** Run providers' upkeep, then advance, interrupt or complete every channel. */
   update(tick: number): void;
   readonly intents: IntentHandlers;
@@ -154,7 +161,7 @@ export function createInteractions(deps: InteractionDeps): InteractionRuntime {
     if (current && sameTarget(current.target, target)) return refuse('BUSY');
     if (!free(eid)) return refuse('OCCUPIED');
     if (gap(eid, at) > config.reach) return refuse('OUT_OF_RANGE');
-    if (!facing(eid, at)) return refuse('NOT_FACING');
+    if (!at.anyFacing && !facing(eid, at)) return refuse('NOT_FACING');
     const result = provider.begin(eid, target.id);
     if (!result.ok) return refuse(result.reason);
     // Starting something else gives up what the player was doing.
@@ -193,6 +200,7 @@ export function createInteractions(deps: InteractionDeps): InteractionRuntime {
     forget(eid) {
       channels.delete(eid);
     },
+    inReach: (eid, at) => gap(eid, at) <= config.reach,
     channelOf(eid) {
       const channel = channels.get(eid);
       return channel && { ...channel, target: { ...channel.target } };

@@ -67,9 +67,10 @@ export const DEFAULT_MOVEMENT: MovementConfig = {
  * How the body faces (ADR 0053). `TURN_TO_MOVE`: it turns towards the direction of travel and
  * moves at full speed every way. `STRAFE`: it turns to the camera's aim and steps sideways and
  * backwards at `backpedalFactor` (combat). `HOLD`: it keeps its facing (a dodge, a stagger, a
- * swing that has left its wind-up).
+ * swing that has left its wind-up). `GUARD`: it moves as in `STRAFE` and comes round to the aim at
+ * the ordinary `turnRate` (out of a dodge).
  */
-export type FacingMode = 'TURN_TO_MOVE' | 'STRAFE' | 'HOLD';
+export type FacingMode = 'TURN_TO_MOVE' | 'STRAFE' | 'HOLD' | 'GUARD';
 
 export interface MoverState {
   /**
@@ -100,14 +101,17 @@ export interface MoverResult extends MoverState {
  * The facing rule a combat state asks for (ADR 0053). Blocking, and an attack's wind-up, face
  * the camera's aim (strafe), so a block covers what the player looks at and a swing turns to the
  * aim before it lands. Once the strike is active, and through its recovery, the body holds the
- * facing it struck along. A dodge, a stagger or a defeat holds facing too. Otherwise the body
- * turns to move.
+ * facing it struck along. A stagger or a defeat holds facing too, and so does a dodge until it is
+ * halfway: from there it comes round to the aim, and stays on guard for a moment after (#310).
+ * Otherwise the body turns to move.
  */
 export function facingFor(combat: CombatMotion | undefined): FacingMode {
   if (!combat) return 'TURN_TO_MOVE';
   switch (combat.action) {
     case 'NONE':
-      return 'TURN_TO_MOVE';
+      return combat.guardLeft > 0 ? 'GUARD' : 'TURN_TO_MOVE';
+    case 'DODGE':
+      return combat.elapsed * 2 < combat.duration ? 'HOLD' : 'GUARD';
     case 'BLOCK':
       return 'STRAFE';
     case 'LIGHT_ATTACK':
@@ -198,6 +202,8 @@ export function stepMover(
   let bodyYaw = before;
   if (facing === 'STRAFE') {
     bodyYaw = turnTowards(before, yaw, config.aimTurnRate * dt);
+  } else if (facing === 'GUARD') {
+    bodyYaw = turnTowards(before, yaw, config.turnRate * dt);
   } else if (facing === 'TURN_TO_MOVE' && moving) {
     bodyYaw = turnTowards(before, yawFromDirection(wishX, wishZ), config.turnRate * dt);
   }

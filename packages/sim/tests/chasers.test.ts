@@ -100,7 +100,8 @@ function landsWhen(
   const start = fight(() => WALK, { seconds: 12, from, kind }).starts[0]!;
   const at = start + late;
   const r = fight((t) => (t < at ? WALK : then(t - at)), {
-    seconds: (start + 12) / 20,
+    // Until the strike is over, before another can land.
+    seconds: (start + 20) / 20,
     from,
     kind,
   });
@@ -172,7 +173,7 @@ describe('every hunter on foot in the content (#369)', () => {
   it.each(HUNTERS.map((d) => [d.id as string, d] as const))('%s', (kind, def) => {
     const walked = fight(() => WALK, { kind });
     if (catches(def)) {
-      expect.soft(walked.hits[0], 'first blow on a walker').toBeLessThanOrEqual(80);
+      expect.soft(walked.hits[0], 'first blow on a walker').toBeLessThanOrEqual(85);
       expect.soft(walked.hits.length, 'blows on a walker').toBeGreaterThanOrEqual(4);
     }
     expect.soft(fight(() => SPRINT, { kind }).hits, 'on a sprinter').toEqual([]);
@@ -189,7 +190,7 @@ describe('every hunter on foot in the content (#369)', () => {
 });
 
 describe('an attack cut short (#369)', () => {
-  // Fists whose quick blow makes whoever it hits reel.
+  // Fists (the player's) whose quick blow makes whoever it hits reel.
   const reeling = Object.create(HEAVY, {
     require: {
       value: (type: typeof MovesetType, id: string) => {
@@ -214,18 +215,19 @@ describe('an attack cut short (#369)', () => {
     /** How far each of its attacks went, and whether a blow of ours cut it short. */
     const attacks: { went: number; cut: boolean }[] = [];
     let was = -3;
-    let swing = false;
+    let swingAt = -1;
     for (let t = 1; t <= 10 * SERVER_TICK_HZ; t++) {
-      // Backing away from it, and striking at it once its first blow is on the way.
-      const buttons = swing ? INPUT_BUTTON.ATTACK_LIGHT : 0;
-      swing = false;
-      const base = { moveX: 0, moveY: -1, yaw: -EAST, pitch: 0, buttons };
+      // Backing away from it once it is near, and striking at it once its first blow is on the way.
+      const buttons = t === swingAt ? INPUT_BUTTON.ATTACK_LIGHT : 0;
+      const moveY = was > -2.2 ? -1 : 0;
+      const base = { moveX: 0, moveY, yaw: -EAST, pitch: 0, buttons };
       sim.applyInput('p', { seq: t, tick: sim.tick + 1, ...base });
       sim.tickOnce();
       for (const e of sim.events.drain()) {
         if (e.type === 'ATTACK_STARTED' && e.entityId === foe) {
           attacks.push({ went: 0, cut: false });
-          swing = attacks.length === 1;
+          // Its step has brought it into reach by then.
+          if (attacks.length === 1) swingAt = t + 8;
         }
       }
       const { x } = sim.snapshot().entities[foe]!.transform!;
@@ -237,7 +239,7 @@ describe('an attack cut short (#369)', () => {
     sim.dispose();
     expect(attacks[0]!.cut).toBe(true);
     expect(attacks[0]!.went).toBeGreaterThan(0.2);
-    // The next one has its whole lunge again (1.7 m).
+    // The next one has its whole lunge again (2.6 m).
     expect(attacks[1]!.went).toBeGreaterThan(1.5);
   });
 });

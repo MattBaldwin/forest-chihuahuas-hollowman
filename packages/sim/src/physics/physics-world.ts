@@ -81,12 +81,13 @@ export interface CharacterMoveResult {
 /*
  * Rapier interaction groups: memberships in the high 16 bits, the groups it meets in the low 16.
  * A query meets a collider when each one's memberships are in the other's filter. Colliders are in
- * every group by default; enemy capsules (#44) are in the ENEMY group alone, and character moves
- * filter that group out, so before enemies existed every move met exactly what it meets now.
+ * every group by default; characters' capsules are in the CHARACTER group alone, and character moves
+ * filter that group out: they meet only the static world, which the client has too. What keeps
+ * players and enemies apart is the soft push (`soft-bodies`, #331); players pass through each other.
  */
-const ENEMY_GROUP = 0x0002;
-const ENEMY_COLLIDER_GROUPS = (ENEMY_GROUP << 16) | 0xffff;
-const CHARACTER_MOVE_GROUPS = ((0xffff << 16) | (0xffff & ~ENEMY_GROUP)) >>> 0;
+const CHARACTER_GROUP = 0x0002;
+const CHARACTER_COLLIDER_GROUPS = (CHARACTER_GROUP << 16) | 0xffff;
+const CHARACTER_MOVE_GROUPS = ((0xffff << 16) | (0xffff & ~CHARACTER_GROUP)) >>> 0;
 
 export class PhysicsWorld {
   readonly world: World;
@@ -219,7 +220,6 @@ export class PhysicsWorld {
     eid: number,
     feet: { x: number; y: number; z: number },
     shape: { radius: number; halfHeight: number } = this.character,
-    options: { enemy?: boolean } = {},
   ): void {
     if (this.characters.has(eid)) throw new Error(`Entity ${eid} already has a character body`);
     const R = requireRapier();
@@ -232,9 +232,8 @@ export class PhysicsWorld {
       ),
     );
     const desc = R.ColliderDesc.capsule(shape.halfHeight, shape.radius);
-    // An enemy's capsule (#44) is only its shape for the controller: no character move collides
-    // with it (players' moves are predicted without enemies; enemies keep apart by steering).
-    if (options.enemy) desc.setCollisionGroups(ENEMY_COLLIDER_GROUPS);
+    // Only its shape for the controller: no character move collides with it.
+    desc.setCollisionGroups(CHARACTER_COLLIDER_GROUPS);
     const collider = this.world.createCollider(desc, body);
     this.characters.set(eid, { body, collider, centerOffset });
   }

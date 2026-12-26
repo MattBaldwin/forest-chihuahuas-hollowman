@@ -22,6 +22,10 @@ stamina lasts: a sprint must be an escape, and a walk must not.
 - **Wind-ups keep their length.** The time to read a blow is the same.
 - **Only fighters the AI moves lunge.** Players steer themselves; the fields do nothing for them, and nothing here is
   predicted by the client.
+- **A move may end nearer than it starts** (`lungeTo`): a Rattler's arms are shorter than its reach, so it struck the air
+  0.7 m from the body. It still starts from its reach, or it would never catch a walker; its bodies then all but touch.
+- Claws (light / heavy): Hollowed 2.1 / 2.6 m, Rattler 1.6 / 2.3 m down to 0.28 m, Bark Skin 0.8 / 1.7 m, 200 / 300 ms
+  of lead, 60 degrees a second. More than bare hands, for their longer wind-ups (ADR 0073) leave a walker more time.
 - Bare hands (`moveset.unarmed`): light 0.8 m and 200 ms of lead, heavy 1.7 m and 300 ms, both turning at most
   60 degrees a second. Every other moveset stands its ground until it opts in. Agent's choice, for the balance pass (#99).
 
@@ -32,5 +36,5 @@ stamina lasts: a sprint must be an escape, and a walk must not.
 - A dodge as a blow starts, or up to 100 ms after, beats it in every direction, but for one straight back into a heavy,
   which was so before. A step to either side beats a heavy up to 150 ms after it starts.
 - A walking step aside does not beat a light: 150 ms is too short to leave its reach. A dodge does.
-- Every enemy so far fights with bare hands, so each one on foot lunges when nothing holds it: Rattlers, Bark Skins and
-  wild chihuahuas too. A test runs over every hunter in the content. Fliers strike from where they hover.
+- Hollowed, Rattlers and Bark Skins have claws and wild chihuahuas bare hands, so each one on foot lunges when nothing
+  holds it. A test runs over every hunter in the content. Fliers strike from where they hover.
