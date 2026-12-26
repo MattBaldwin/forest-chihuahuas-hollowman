@@ -1,7 +1,8 @@
+import { type Footprint, Footprints } from './footprints';
 import { createRng, type Rng } from '@fch/shared';
 import { type BufferGeometry, Color, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Builder, plank, tube, type TubeStop, mound } from './builder';
+import { Builder, plank, tube, mound } from './builder';
 import {
   CAMP,
   CAMPSITE,
@@ -715,7 +716,7 @@ function loneChair(): Trace {
   const lamp = lantern(b, V(0.66, 2.02, 1.02));
   asCloth(seat!);
   const shape = mergeGeometries([wood, seat!, b.geometry()])!;
-  return { shape, clear: 1.9, solid: 0.7, lamp, flame: flame(lamp) };
+  return { shape, clear: 1.9, solid: 0.7, lies: 0.4, lamp, flame: flame(lamp) };
 }
 
 /** A board with a pointed end, turned to `way` (1 or -1), its lettering gouged out. */
@@ -1175,6 +1176,9 @@ export function leaveTraces(
   trees: readonly Tree[],
   line: readonly { x: number; z: number }[],
   rng: Rng = createRng('look-trial/traces'),
+  /** What stands there already, and the outline of each kind: ropes and all, none may meet. */
+  taken = new Footprints(),
+  outlines: Partial<Record<TraceKind, Footprint>> = {},
 ): Left[] {
   const out: Left[] = [];
   const add = (
@@ -1214,6 +1218,11 @@ export function leaveTraces(
     // Everything faces the way, but a chair is turned to the trees.
     const away = kind === 'loneChair' ? Math.PI : 0;
     const yaw = Math.atan2(near.x - x, near.z - z) + rng.float(-0.45, 0.45) + away;
+    const outline = outlines[kind];
+    if (outline) {
+      if (taken.meets(outline, x, z, yaw)) return null;
+      taken.add(outline, x, z, yaw);
+    }
     out.push({ kind, x, z, yaw });
     return kind;
   };
@@ -1258,10 +1267,47 @@ const THREE_HUNG = [
   [-0.6, 0.5, 3.45, 0.66, -0.5],
 ] as const;
 
+/**
+ * What a rope hangs from, `up` metres above the ground: the bough back to the trunk (behind, -z), as
+ * stout as it must be, running out ahead into twigs, and the rope's loop round it at (x, z). The
+ * tree's own boughs are drawn only from close by, and without this ropes ended in the air.
+ */
+function bearer(b: Builder, up: number, at: readonly (readonly [number, number])[] = [[0, 0]]) {
+  const k = c('#5d473a');
+  rod(b, [V(0.05, up - 0.05, -0.95), V(-0.02, up + 0.02, -0.4), V(0, up, 0)], 0.045, k, 5, 0.75);
+  rod(b, [V(0, up, 0), V(0.05, up + 0.03, 0.3), V(0.02, up - 0.05, 0.75)], 0.034, k, 5, 0.25);
+  rod(b, [V(-0.02, up + 0.02, -0.3), V(0.24, up + 0.1, 0.02)], 0.018, k, 4, 0.3);
+  for (const [x, z] of at) {
+    if (x || z)
+      rod(
+        b,
+        [V(0, up, -0.1), V(x * 0.6, up + 0.04, z * 0.4), V(x * 1.2, up, z * 1.1)],
+        0.03,
+        k,
+        5,
+        0.4,
+      );
+    const r = 0.055;
+    rod(
+      b,
+      Array.from({ length: 9 }, (_, i) => {
+        const a = (i / 8) * 6.2832;
+        return V(x + Math.sin(a) * r, up - Math.cos(a) * r, z + 0.012 * Math.sin(a * 0.5));
+      }),
+      0.013,
+      ROPE,
+      4,
+      1,
+    );
+    rod(b, [V(x, up - 0.05, z), V(x + 0.005, up - 0.12, z)], 0.024, ROPE, 5, 0.7);
+  }
+}
+
 /** A long rag knotted to a bough, torn off something red. */
 export function rag(up = 3.6): BufferGeometry {
   const b = new Builder();
-  rod(b, [V(0, 2.2, 0), V(0.02, up, 0)], 0.008, ROPE, 4, 1);
+  bearer(b, up);
+  rod(b, [V(0, 2.2, 0), V(0, up - 0.05, 0)], 0.01, ROPE, 4, 1);
   for (const [s, long] of [
     [1, 1],
     [-1, 0.68],
@@ -1297,7 +1343,8 @@ export function stickman(up = 3.6): BufferGeometry {
   stick(-0.13, 2.4, 0.11, 2.24, 0.026);
   stick(-0.11, 2.22, 0.13, 2.42, 0.026);
   for (const y of [2.1, 1.67]) rod(b, [V(-0.05, y, 0), V(0.05, y, 0)], 0.055, ROPE, 5, 1);
-  rod(b, [V(0, 2.32, 0), V(0.02, up, 0)], 0.011, ROPE, 3, 1);
+  bearer(b, up);
+  rod(b, [V(0, 2.32, 0), V(0, up - 0.05, 0)], 0.011, ROPE, 3, 1);
   return b.geometry();
 }
 
@@ -1307,6 +1354,11 @@ export function hanging(
   up = 6.4,
 ): BufferGeometry {
   const b = new Builder();
+  bearer(
+    b,
+    up,
+    strung.map(([x, z]) => [x, z] as const),
+  );
   const rng = createRng('look-trial/hanging');
   for (const [x, z, y, size, turn] of strung) {
     const at = (px: number, py: number, pz = 0) =>
@@ -1315,7 +1367,7 @@ export function hanging(
         y + py * size,
         z + (px * Math.sin(turn) + pz * Math.cos(turn)) * size,
       );
-    rod(b, [at(0, 0.92), V(x + 0.05, up, z)], 0.008, ROPE, 4, 1);
+    rod(b, [at(0, 0.92), V(x, up - 0.05, z)], 0.01, ROPE, 4, 1);
     rod(b, [at(0, 0.3), at(0.01, 0.92)], 0.026 * size, WOOD, 6);
     for (const s of [-1, 1]) {
       rod(b, [at(0, 0.32), at(s * 0.13, 0.12, 0.03), at(s * 0.15, -0.12)], 0.02 * size, WOOD, 5);
@@ -1373,7 +1425,7 @@ export function watcher(): BufferGeometry {
   return b.geometry();
 }
 
-/** By the fire: wood half split with the axe still in it, one boot on its side, a dropped mug. */
+/** By the fire: wood half split with the axe still in it, a dropped mug. */
 export function campLeavings(): BufferGeometry {
   const b = new Builder();
   const rng = createRng('look-trial/leavings');
@@ -1466,23 +1518,50 @@ export function campLeavings(): BufferGeometry {
   return b.geometry();
 }
 
-/** A walking boot lying on its side, laces out: about life size. */
+/**
+ * One walking boot, left standing where its owner stepped out of it: an open top, a heel, a tongue
+ * and laces hanging loose, all to be known from the side.
+ */
 export function boot(): BufferGeometry {
+  const shoe = upright();
+  // Up on its heel, with daylight under the arch.
+  shoe.translate(0, 0.028, 0);
   const b = new Builder();
-  const hide = c('#7b4a2b');
-  const sole = c('#2c2422');
-  const shaft: TubeStop[] = [
-    { at: V(0.23, 0.05, 0), radius: 0.03, color: hide },
-    { at: V(0.2, 0.055, 0), radius: 0.055, color: hide },
-    { at: V(0.1, 0.06, 0), radius: 0.062, color: hide },
-    { at: V(0.02, 0.06, 0.02), radius: 0.062, color: hide },
-    { at: V(-0.04, 0.06, 0.09), radius: 0.06, color: hide },
-    { at: V(-0.05, 0.06, 0.24), radius: 0.066, color: c('#94603a') },
-    { at: V(-0.05, 0.06, 0.23), radius: 0.052, color: BLACK },
-    { at: V(-0.05, 0.06, 0.16), radius: 0.002, color: BLACK },
-  ];
-  tube(b, shaft, 12);
-  plank(b, V(-0.09, 0.06, -0.045), V(0.25, 0.055, -0.06), 0.11, 0.03, sole);
-  rod(b, [V(0.05, 0.12, 0.07), V(0.12, 0.02, 0.17), V(0.24, 0.015, 0.15)], 0.005, PALE, 4, 1);
-  return b.geometry();
+  const sole = c('#241d1a');
+  plank(b, V(0, 0.018, -0.07), V(0, 0.018, 0.035), 0.094, 0.036, sole);
+  plank(b, V(0, 0.02, 0.1), V(0, 0.022, 0.225), 0.104, 0.024, sole);
+  const [hide, inner] = [c('#a86c42'), c('#5a3420')];
+  // The tongue, pulled forward out of the top.
+  const tongue = [V(0, 0.27, 0.06), V(0, 0.36, 0.085), V(0, 0.415, 0.125)];
+  plank(b, tongue[0]!, tongue[1]!, 0.075, 0.012, inner);
+  plank(b, tongue[1]!, tongue[2]!, 0.068, 0.012, hide);
+  // A pale welt all round, between the leather and the sole.
+  rod(
+    b,
+    Array.from({ length: 15 }, (_, i) => {
+      const a = (i / 14) * 6.2832;
+      return V(Math.cos(a) * 0.056, 0.058, 0.088 + Math.sin(a) * 0.15);
+    }),
+    0.006,
+    c('#b98a55'),
+    4,
+    1,
+  );
+  for (const s of [-1, 1])
+    rod(
+      b,
+      [
+        V(s * 0.03, 0.29, 0.07),
+        V(s * 0.075, 0.2, 0.1),
+        V(s * 0.085, 0.07, 0.14),
+        V(s * 0.1, 0.008, 0.2),
+        V(s * 0.16, 0.006, 0.27),
+      ],
+      0.006,
+      PALE,
+      4,
+      1,
+    );
+  b.uv.fill(PLAIN);
+  return mergeGeometries([shoe, b.geometry()])!;
 }

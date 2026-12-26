@@ -3,6 +3,8 @@ import type { BufferGeometry } from 'three';
 /** Grid the footprints are drawn on, and how far round a piece they are worked out (m). */
 const STEP = 0.15;
 const ROUND = 2;
+/** Taller than anything that stands (m): for a footprint of all of it. */
+export const TALL = 40;
 
 /** What a piece covers near the ground: metres from each spot round it to its nearest part. */
 export interface Footprint {
@@ -82,6 +84,22 @@ export class Footprints {
       Math.max(Math.abs(f.z0), f.nz * STEP + f.z0),
     );
     this.all.push({ f, x, z, cos: Math.cos(yaw), sin: Math.sin(yaw), size, far: far * size });
+  }
+
+  /** Whether a shape put here would come within `room` metres of anything. */
+  meets(f: Footprint, x: number, z: number, yaw: number, size = 1, room = 0.15): boolean {
+    const [cos, sin] = [Math.cos(yaw) * size, Math.sin(yaw) * size];
+    for (let k = 0; k < f.gap.length; k++) {
+      if (f.gap[k] !== 0) continue;
+      const [a, b] = [f.x0 + STEP * (k % f.nx), f.z0 + STEP * Math.floor(k / f.nx)];
+      if (this.gap(x + a * cos + b * sin, z + b * cos - a * sin) <= room) return true;
+    }
+    return false;
+  }
+
+  /** Those of `list` that stay `room` metres clear of everything, each by its own size (m). */
+  clear<T extends { x: number; z: number; size: number }>(list: readonly T[], room: number): T[] {
+    return list.filter((p) => this.gap(p.x, p.z) > p.size + room);
   }
 
   /** Metres to the nearest part of anything, `ROUND` at most. */

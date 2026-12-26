@@ -1,5 +1,5 @@
 import {
-  type BufferGeometry,
+  BufferGeometry,
   type Camera,
   Frustum,
   Group,
@@ -51,17 +51,31 @@ const HOLD = 10;
 const STRIDE = 0.5;
 /** The headings the cost is worked out for, and the shares of the distance that are tried. */
 const HEADINGS = 36;
-const SHARES = Array.from({ length: 12 }, (_, i) => 1 - 0.05 * i);
+const SHARES = Array.from({ length: 17 }, (_, i) => 1 - 0.05 * i);
 /** A camera that moves this far between two updates (m) was put there, not carried. */
 const JUMP = 4;
 
+/** How long one model takes to dissolve into the next (s). */
+const SWAP = 0.4;
+/** A finer model comes back this much nearer than it went, so nobody can stand on the line. */
+const BACK = 0.95;
+/** Longer than this (s) no model waits for room to dissolve: it changes at once. */
+const PATIENCE = 0.8;
+/** A cell that is out of the picture: whatever it changes to, nobody sees it change. */
+const UNSEEN = -2;
+
 /** Flashlights and fires throw shadows of what stands within this of the camera (m). */
-const LAMP_REACH = 14;
+export const LAMP_REACH = 14;
 
 interface Cell {
   sphere: Sphere;
   start: number;
   count: number;
+  /** The model it has (-1 none), the one it comes from, how far along that is and how long it waits. */
+  shown: number;
+  old: number;
+  done: number;
+  waits: number;
 }
 interface Row {
   crop: Crop;
@@ -87,7 +101,16 @@ export function cells(crop: Crop): Cell[] {
   order.forEach((i, k) => {
     matrices.set(m.subarray(i * 16, i * 16 + 16), k * 16);
     colors.set(crop.colors.subarray(i * 3, i * 3 + 3), k * 3);
-    if (key(i) !== last) out.push({ sphere: new Sphere(), start: k, count: 0 });
+    if (key(i) !== last)
+      out.push({
+        sphere: new Sphere(),
+        start: k,
+        count: 0,
+        shown: UNSEEN,
+        old: -1,
+        done: 1,
+        waits: 0,
+      });
     last = key(i);
     out.at(-1)!.count++;
   });
@@ -123,6 +146,13 @@ export class Scatter {
   private readonly last = new Matrix4();
   private readonly sphere = new Sphere();
   private readonly limit: number;
+  /** Nothing goes over this, whatever is dissolving: `limit`, and room for some to dissolve in. */
+  private readonly most: number;
+  /** Triangles of the last picture, shadows and `others` included, and cells that were dissolving. */
+  drawn = 0;
+  swapping = 0;
+  /** Cells that had to change at once since the start, for want of room. */
+  jumped = 0;
   others = 0;
   /** The share of their usual distance at which the finer models end. */
   near = 1;
@@ -131,12 +161,14 @@ export class Scatter {
    * `detail` scales the distances at which models change; shadows are cast within `shadowReach`.
    * Where a view in any direction would take more than `limit` triangles, shadows included, simpler
    * models take over sooner, so a thicket costs no more than a clearing. How far things are drawn
-   * stays. `others` is what else is drawn, and counts towards the limit.
+   * stays. `others` is what else is drawn, and counts towards the limit. While one model dissolves
+   * into the next both are drawn, in `room` triangles more: where that is full, the others wait.
    */
-  constructor(detail: number, shadowReach: number, limit = Infinity) {
+  constructor(detail: number, shadowReach: number, limit = Infinity, room = 0) {
     this.detail = detail;
     this.shadowReach = shadowReach;
     this.limit = limit;
+    this.most = limit + room;
     this.root.name = 'look-trial-scatter';
   }
 
@@ -154,7 +186,9 @@ export class Scatter {
       return m;
     };
     const meshes = crop.levels.map((l) => {
-      const m = mesh(l.geometry, crop.material);
+      // Its own list of how far each instance has dissolved, over buffers it shares.
+      const m = mesh(shared(l.geometry), crop.material);
+      m.geometry.setAttribute('aSwap', new InstancedBufferAttribute(new Float32Array(n), 1));
       m.receiveShadow = true;
       return m;
     });
@@ -189,7 +223,7 @@ export class Scatter {
     camera.updateMatrixWorld();
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const still = this.view.equals(this.last);
-    if (still && this.near === this.goal) return;
+    if (still && this.near === this.goal && !this.swapping && !this.waiting) return;
     this.last.copy(this.view);
     this.frustum.setFromProjectionMatrix(this.view);
     const moved = this.eye.distanceTo(this.to.setFromMatrixPosition(camera.matrixWorld));
@@ -205,9 +239,11 @@ export class Scatter {
     }
     const step = put ? 1 : EASE * passed;
     this.near += Math.min(step, Math.max(-step, this.goal - this.near));
+    this.choose(put ? Infinity : passed);
     for (const row of this.rows) this.fill(row);
   }
   private goal = 1;
+  private waiting = 0;
   private now = 0;
   /** Where the cost was last worked out, and where models were last held back. */
   private readonly asked = new Vector3(Infinity, 0, 0);
@@ -218,6 +254,69 @@ export class Scatter {
   private level({ levels }: Crop, d: number, near: number): number {
     const last = levels.length - 1;
     return levels.findIndex((l, i) => d < l.until * this.detail * (i < last ? near : 1));
+  }
+
+  /** The model a cell should have. Coming back to a finer one takes a little more than going. */
+  private wanted(crop: Crop, d: number, shown: number): number {
+    if (d < (crop.from ?? 0)) return -1;
+    const level = this.level(crop, d, this.near);
+    if (shown === UNSEEN || level < 0 || (shown >= 0 && level >= shown)) return level;
+    const back = this.level(crop, d / BACK, this.near);
+    return back < 0 || (shown >= 0 && back > shown) ? shown : back;
+  }
+
+  /** Gives every cell in view its model, and lets as many dissolve at once as there is room for. */
+  private choose(passed: number): void {
+    const queue: { c: Cell; want: number; cost: number[]; gain: number }[] = [];
+    let sum = this.others;
+    this.swapping = 0;
+    for (const { crop, cells: list, cost, shadow } of this.rows) {
+      const reach = Math.min(this.shadowReach, crop.castWithin ?? Infinity);
+      const of = (level: number) => cost[level] ?? 0;
+      for (const c of list) {
+        const d = this.away(c.sphere.center);
+        const close = d - Math.min(c.sphere.radius, crop.cell);
+        if (shadow && close < reach) sum += shadow * c.count * (close < LAMP_REACH ? 2 : 1);
+        if (!this.inView(c.sphere)) {
+          c.shown = UNSEEN;
+          c.done = 1;
+          c.waits = 0;
+          continue;
+        }
+        if (c.done < 1) c.done = Math.min(1, c.done + passed / SWAP);
+        const want = this.wanted(crop, d, c.shown);
+        if (c.shown === UNSEEN || passed === Infinity) {
+          c.shown = want;
+          c.done = 1;
+        }
+        sum += of(c.shown) * c.count;
+        if (c.done < 1) {
+          sum += of(c.old) * c.count;
+          this.swapping++;
+        } else if (want === c.shown) c.waits = 0;
+        else queue.push({ c, want, cost, gain: (of(c.shown) - of(want)) * c.count });
+      }
+    }
+    // Whoever has waited longest first, and what makes the picture cheaper before what adds to it.
+    queue.sort((a, b) => b.c.waits - a.c.waits || b.gain - a.gain);
+    this.waiting = 0;
+    for (const { c, want, cost, gain } of queue) {
+      const more = (cost[want] ?? 0) * c.count;
+      const fits = sum + more <= this.most;
+      if (!fits && (gain <= 0 || (c.waits < PATIENCE && sum <= this.most))) {
+        c.waits += passed;
+        this.waiting++;
+        continue;
+      }
+      c.old = c.shown;
+      c.shown = want;
+      c.waits = 0;
+      c.done = fits ? 0 : 1;
+      sum += fits ? more : -gain;
+      if (fits) this.swapping++;
+      else this.jumped++;
+    }
+    this.drawn = sum;
   }
 
   private inView({ center, radius }: Sphere): boolean {
@@ -293,18 +392,23 @@ export class Scatter {
         }
         if (from < 0) near = casting;
       }
-    for (const c of list) {
-      const d = this.away(c.sphere.center);
-      if (d < (crop.from ?? 0)) continue;
-      const level = this.level(crop, d, this.near);
-      if (level < 0 || !this.inView(c.sphere)) continue;
-      const m = meshes[level]!;
+    const put = (c: Cell, level: number, swap: number) => {
+      const m = meshes[level];
+      if (!m) return;
       copy(crop, c, m, m.count);
+      m.geometry.getAttribute('aSwap').array.fill(swap, m.count, m.count + c.count);
       m.count += c.count;
+    };
+    for (const c of list) {
+      if (c.shown === UNSEEN) continue;
+      // The two halves of a swap keep to each other's gaps: 0 is whole, below it is on its way out.
+      const share = Math.max(0.01, c.done);
+      put(c, c.shown, c.done < 1 ? share : 0);
+      if (c.done < 1) put(c, c.old, -share);
     }
     for (const m of meshes) {
       m.visible = m.count > 0;
-      upload(m, m.count);
+      upload(m, m.count, m.geometry.getAttribute('aSwap') as InstancedBufferAttribute);
     }
     for (const m of casters) {
       m.userData.casting = casting;
@@ -313,6 +417,14 @@ export class Scatter {
       upload(m, casting);
     }
   }
+}
+
+/** A geometry of its own over the same buffers. */
+function shared(g: BufferGeometry): BufferGeometry {
+  const out = new BufferGeometry();
+  out.setIndex(g.getIndex());
+  for (const [name, a] of Object.entries(g.attributes)) out.setAttribute(name, a);
+  return out;
 }
 
 /** One model's triangles. */
@@ -326,9 +438,9 @@ function copy(crop: Crop, c: Cell, m: InstancedMesh, at: number): void {
   m.instanceColor!.array.set(crop.colors.subarray(c.start * 3, end * 3), at * 3);
 }
 
-function upload(m: InstancedMesh, n: number): void {
+function upload(m: InstancedMesh, n: number, swap?: InstancedBufferAttribute): void {
   if (!n) return;
-  for (const a of [m.instanceMatrix, m.instanceColor!]) {
+  for (const a of [m.instanceMatrix, m.instanceColor!, ...(swap ? [swap] : [])]) {
     a.clearUpdateRanges();
     a.addUpdateRange(0, n * a.itemSize);
     a.needsUpdate = true;

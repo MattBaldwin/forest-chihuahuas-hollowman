@@ -2,7 +2,7 @@
 
 A stylized look for one real scene, behind `?look=trial` or **New look (trial)** in the main menu, in dev, end-to-end and `VITE_TEST_KIT=on` review builds (`&stats=1` adds the frame-rate overlay: one line on a phone, tap for the rest). Ordinary builds contain none of it. This is the working recipe: what the picture is made of, how to run it, what was dropped, and what is left.
 
-**Status:** three blind reviews failed, closer each time (the third, fb6b48ce: median 7.5, lowest 6). The props that lost most frames have been rebuilt since, and the pictures in `docs/screenshots/look-trial-315/`, taken on 3152ec65, wait for the next blind review. The owner has since chosen this look for the whole game (#344). People and creatures are reworked under #326.
+**Status:** four blind reviews failed (the latest, 27d4cbff: lowest 6, median 7; start views and threat 8, the faults were motion and props). The code has moved on since. In `docs/screenshots/look-trial-315/`, `walk.mp4` and `turn-portrait.mp4` are from 2dca47cd. Every other picture there, and `turn-landscape.mp4`, is still from the reviewed build, code 3152ec65, and out of date until it is taken again.
 
 ## The picture
 
@@ -55,7 +55,7 @@ They are made like the player (see below) and drawn by `figures.ts`. They are pl
 - **Every five seconds of the walk**: something wrong stands beside the trail about every 13 m (`STRIDE`): a row of boots walking into the trees, a cairn with a figure on it, an effigy, a chair facing a trunk. Tested. Nothing is left within 2.6 m of the standing Hollowed, or 4 m on the side people come from, so nothing hides it.
 - **Season**: lush late summer (owner's choice, `bible.md`): varied greens, moss and grass underfoot. One broadleaf or shrub in fifteen has turned yellow, and a few leaves are down.
 - **Shade by day** is a cool, readable green with light thrown up from the ground. Black is kept for hollows and doorways.
-- **Things hung from boughs**, in a few places only: twig figures over the trail 24 m apart, and stick figures or red rags round the dark places. `tie` (`hang.ts`) starts from the branches the tree models really have, so no rope ends in the air.
+- **Things hung from boughs**, in a few places only: twig figures over the trail 24 m apart, and stick figures or red rags round the dark places. `tie` (`hang.ts`) starts from the branches the tree models really have, so no rope ends in the air. Each hangs by a loop from a bough of its own, a metre from the trunk, and stays clear of everything else people made over its whole height (`hangings`, tested over many seeds).
 - **A watcher** at the edge of every dark place, half behind the nearest trunk, and never within 13 m. At night it is a tall black shape with two pale eyes. By day a solid one read as a cardboard cut-out, so there it is a soft-edged shade without eyes that comes and goes, about twenty seconds in each minute (`lurks`).
 - **Lanterns** light the three nearest at night from the surface shader (`ltLamps`), with no shadows and no extra lights in the pool.
 
@@ -214,7 +214,7 @@ The figures' three: the player (a skeleton), one surface for both Hollowed and t
 How it got there, all in `scatter.ts` and `plants.ts`:
 
 - Plants are kept in small cells. Each frame the camera moves, only cells in view are drawn, with one of up to three models by distance. Each tree is its own cell.
-- `Scatter` has a limit for everything drawn (695 k on Medium, 275 k on Low), and counts the ground, the props too big to scatter and all bodies towards it. Where the dearest direction would go over it, simpler models take over sooner. How far things are drawn does not change. The cost is taken for the dearest direction and not the current one, and finer models only come back 10 m further on, because the follow camera circles the player: otherwise models would switch to and fro as someone turns on the spot. A change takes seconds, so a bank of plants does not switch at once. Near things count twice in shadow, for the flashlight has a map of its own. Without the limit a random viewpoint took up to 805 k, although 21 places along the trail never took more than 714 k: measure at random places, not only on the way.
+- `Scatter` has a limit for everything drawn (695 k on Medium, 275 k on Low), and counts the ground, the props too big to scatter and all bodies towards it. Where the dearest direction would go over it, simpler models take over sooner. How far things are drawn does not change. The cost is taken for the dearest direction and not the current one, and finer models only come back 10 m further on, because the follow camera circles the player: otherwise models would switch to and fro as someone turns on the spot. A change takes seconds, so a bank of plants does not switch at once. Near things count twice in shadow, for the flashlight has a map of its own. Without the limit a random viewpoint took up to 805 k, although 21 places along the trail never took more than 714 k: measure at random places, not only on the way. The shares of the distance it may try go down to 0.2; when they stopped at 0.45, one place of 64 went over the hard cap.
 - The solid balls inside the crowns were two thirds of every tree, hidden behind leaves. They are now 20 or 80 triangles instead of 180. Far crowns use fewer, larger leaf cards.
 - Pebbles 2–6 cm wide had 1,280 triangles each. They have at most 180 now.
 - Shadows come from stand-ins: a crown's masses without cards, five ragged skirts for a conifer (a level hem drew a level line across the trunk), coarse trunks, and simple ferns only near the camera. The stand-ins have no instances except while a shadow map is drawn. The gap pattern in `dappledDepth` still makes the pools of light.
@@ -224,7 +224,13 @@ How it got there, all in `scatter.ts` and `plants.ts`:
 
 **Antialiasing** is on: the phone's preset (Medium) draws the scene into a half-float target with 4 samples a pixel, and turning it off is plainly worse. The steps still seen on hard edges come from only 4 samples, averaged before tone mapping, and from a picture drawn at 2 pixels a point and stretched to the iPhone's 3. The samples take about 63 MB on an iPhone-sized screen (1688 × 780 × 4 samples × 12 bytes of colour and depth). SMAA on top of it softens edges a little more, but the presets are shared with the normal game. What either costs in time is not measured.
 
-Models change at once as you walk towards them. `walk.mp4` and the two `turn-*.mp4` films show it at 30 frames a second. They are drawn one frame at a time on a stepped clock, so they show what changes between frames and nothing about the speed of a phone.
+**Changing models without a jump.** When a plant or tree goes from one model to the next, both are drawn for 0.4 s and each pixel shows exactly one of them, by complementary dots (`TURN`). A share of each in every pixel would let what is behind them through. Drawing both costs triangles, so there is a hard cap above the ordinary limit (711 k on Medium, 286 k on Low): when it is reached the next change waits, and only if waiting would break the cap does a model change at once.
+
+**Things in the camera's way** dissolve with one value for the whole tree: trunk, branches, needles and the shadow on the ground. A tree takes 0.5 s, anything else 0.24 s. With 4 samples a pixel there are only five shades, and a whole tree going through them together goes in visible steps; `SPREAD` shifts each pixel by up to half a shade, so they cross over in their own time.
+
+**Shadows** thin out over the last 5 m of the distance they are cast within (`ltCast`; 14 m for lamps). With a hard limit a tree's shadow fell across the grass between two frames.
+
+The films play at 30 frames a second. They are drawn one frame at a time on a stepped clock, so they show what changes between frames and nothing about the speed of a phone. To look for jumps, compare each frame with its neighbours **tile by tile**: the change of the picture as a whole hides a single tree.
 
 ## Tried and dropped
 

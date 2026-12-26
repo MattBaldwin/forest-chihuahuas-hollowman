@@ -13,17 +13,27 @@ import { describe, expect, it } from 'vitest';
 import { readBody } from '../src/scenes/look-trial/body';
 import { chooseLookTrial, lookTrial, plainNear } from '../src/scenes/look-trial/flag';
 import { type Post, steer } from '../src/scenes/look-trial/steer';
-import { cells, type Crop, Scatter } from '../src/scenes/look-trial/scatter';
-import { groundHeight, TRAIL_LINE, trailDistance } from '../src/scenes/look-trial/layout';
+import { cells, type Crop, type Level, Scatter } from '../src/scenes/look-trial/scatter';
+import { CAMPSITE, groundHeight, TRAIL_LINE, trailDistance } from '../src/scenes/look-trial/layout';
 import { drawnHeight, groundMesh } from '../src/scenes/look-trial/ground';
-import { Footprints, footprint } from '../src/scenes/look-trial/footprints';
+import { type Footprint, Footprints, footprint, TALL } from '../src/scenes/look-trial/footprints';
 import { boulder, pebble, ROCK_DEPTH, ROCK_SINK } from '../src/scenes/look-trial/rocks';
 import { grove } from '../src/scenes/look-trial/grove';
-import { tie } from '../src/scenes/look-trial/hang';
+import { hangings, type Perch, ROPES, tie } from '../src/scenes/look-trial/hang';
 import { Openings, OPENINGS, TRUNK_REACH } from '../src/scenes/look-trial/openings';
 import { conifer } from '../src/scenes/look-trial/plants';
 import { drawn, HALF_VIEW, views } from '../src/scenes/look-trial/lures';
-import { leaveTraces, lures, TRACES, watchers, wrong } from '../src/scenes/look-trial/traces';
+import {
+  hanging,
+  leaveTraces,
+  lures,
+  rag,
+  stickman,
+  TRACES,
+  watchers,
+  wrong,
+} from '../src/scenes/look-trial/traces';
+import { log, tent } from '../src/scenes/look-trial/set';
 
 describe('look trial (#315)', () => {
   it('is on only with ?look=trial, and only in builds that allow it', () => {
@@ -160,9 +170,44 @@ describe('look trial (#315)', () => {
     };
     const [near, far] = count(Infinity);
     const [fewer, more] = count(1);
-    expect(fewer).toBeLessThan(near);
+    // It has to be able to give up most of them: stopping at half, one place drew 731 k of 715 k.
+    expect(fewer).toBeLessThan(0.4 * near);
     expect(fewer).toBeGreaterThan(0);
     expect(fewer + more).toBe(near + far);
+  });
+
+  it('dissolves one model into the next, never over the room it has, and loses nothing', () => {
+    for (const room of [120, 1000]) {
+      const limit = 900;
+      const scatter = new Scatter(1, 0, limit, room);
+      const [near, far] = line().levels as [Level, Level];
+      near.geometry = new BoxGeometry(1, 1, 1, 2, 2, 2);
+      scatter.add({ ...line(), levels: [near, far], casters: [] });
+      const meshes = scatter.root.children as InstancedMesh[];
+      const camera = new PerspectiveCamera(50, 1, 0.1, 200);
+      let [most, seen] = [0, 0];
+      for (let i = 0; i < 300; i++) {
+        camera.position.z = -i * 0.1;
+        scatter.update(camera, i / 30);
+        // Whole ones, and each pair of halves: shares in and out are complements, cell by cell.
+        const [coming, going] = [new Map<string, number>(), new Map<string, number>()];
+        for (const m of meshes)
+          for (let k = 0; k < m.count; k++) {
+            const swap = m.geometry.getAttribute('aSwap').getX(k);
+            const at = `${m.instanceMatrix.array[k * 16 + 12]},${m.instanceMatrix.array[k * 16 + 14]}`;
+            if (swap > 0) coming.set(at, swap);
+            if (swap < 0) going.set(at, -swap);
+          }
+        for (const [at, share] of going)
+          if (coming.has(at)) expect(coming.get(at)).toBeCloseTo(share, 5);
+        for (const at of coming.keys()) if (!going.has(at)) seen++;
+        most = Math.max(most, scatter.swapping);
+        expect(scatter.drawn).toBeLessThanOrEqual(limit + room);
+      }
+      expect(most).toBeGreaterThan(0);
+      // Only what comes into range from nothing has no other half.
+      expect(seen).toBeLessThan(400);
+    }
   });
 
   it('settles while someone turns on the spot, and gives the detail back further on', () => {
@@ -449,6 +494,87 @@ describe('look trial: the menu choice and the walk', () => {
     expect(Math.min(...near)).toBeLessThan(0.01);
     expect(tie(tree, pine.perches, 40, [0.8, 1.25], () => true)).toBeNull();
     expect(tie(tree, pine.perches, 4.2, [0.8, 1.25], () => false)).toBeNull();
+  });
+
+  it('keeps everything people made out of everything else, over its whole height', () => {
+    // Every spot of a shape seen from above, thinned out: no shape is thinner than the gap asked.
+    const spots = (f: Footprint) =>
+      Array.from({ length: f.gap.length }, (_, k) => k)
+        .filter((k) => f.gap[k] === 0)
+        .map((k) => [f.x0 + 0.15 * (k % f.nx), f.z0 + 0.15 * Math.floor(k / f.nx)] as const);
+    const kinds = Object.fromEntries(
+      Object.entries(TRACES).map(([k, make]) => [k, footprint([make().shape], TALL)]),
+    );
+    const camp = tent();
+    const FIXED: [Footprint, { x: number; z: number; yaw: number; size: number }][] = [
+      [
+        footprint([camp.wood!, camp.cloth!], TALL),
+        { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4, yaw: -0.75, size: 1.12 },
+      ],
+    ];
+    const shapes = {
+      over: footprint([hanging()], TALL),
+      low: footprint([stickman(ROPES.low)], TALL),
+      high: footprint([stickman(ROPES.high)], TALL),
+      rag: footprint([rag(ROPES.rag)], TALL),
+    };
+    // Boughs all round a trunk at every height: more to choose from than any real tree has.
+    const perches: Perch[] = Array.from({ length: 160 }, (_, i) => ({
+      x: Math.cos(i * 2.4) * (0.6 + (i % 7) * 0.5),
+      z: Math.sin(i * 2.4) * (0.6 + (i % 7) * 0.5),
+      y: 3.5 + (i % 11) * 0.5,
+    }));
+    let hung = 0;
+    for (let seed = 0; seed < 12; seed++) {
+      const trees = grove(createRng(`look-trial/test-forest${seed}`));
+      const standing = new Footprints();
+      for (const [f, o] of FIXED) standing.add(f, o.x, o.z, o.yaw, o.size);
+      const rng = createRng(`look-trial/test-left${seed}`);
+      const left = leaveTraces(trees, TRAIL_LINE, rng, standing, kinds);
+      const all = [...FIXED, ...left.map((o) => [kinds[o.kind]!, { ...o, size: 1 }] as const)];
+      const things = Object.entries(
+        hangings(
+          trees,
+          Array.from({ length: 8 }, () => perches),
+          (x, z) => standing.gap(x, z),
+        ),
+      ).flatMap(([k, at]) => at.map((o) => [shapes[k as keyof typeof shapes], o] as const));
+      hung += things.length;
+      const every = [...all, ...things];
+      every.forEach(([f, o], i) => {
+        const others = new Footprints();
+        every.forEach(([g, q], j) => {
+          if (j > i && Math.hypot(q.x - o.x, q.z - o.z) < 14)
+            others.add(g, q.x, q.z, q.yaw, q.size);
+        });
+        const [cos, sin] = [Math.cos(o.yaw) * o.size, Math.sin(o.yaw) * o.size];
+        const least = Math.min(
+          ...spots(f).map(([x, z]) => others.gap(o.x + x * cos + z * sin, o.z + z * cos - x * sin)),
+        );
+        expect(least, `${seed}: ${i} at ${o.x.toFixed(1)}, ${o.z.toFixed(1)}`).toBeGreaterThan(0.1);
+      });
+    }
+    expect(hung).toBeGreaterThan(12 * 8);
+  }, 60_000);
+
+  it('keeps stones out from under the belly of a log, all along it', () => {
+    const [length, r] = [1.9, 0.21];
+    const standing = new Footprints();
+    standing.add(footprint([log(length, r, 'log-test')], TALL), 3, -2, 0.7);
+    const [cos, sin] = [Math.cos(0.7), Math.sin(0.7)];
+    const stones = Array.from({ length: 3000 }, (_, i) => ({
+      x: 3 + (((i * 0.7549) % 1) - 0.5) * 4,
+      z: -2 + (((i * 0.5698) % 1) - 0.5) * 4,
+      size: 0.05 + 0.15 * ((i * 0.31) % 1),
+    }));
+    const left = standing.clear(stones, 0.2);
+    expect(left.length).toBeGreaterThan(1500);
+    for (const { x, z, size } of left) {
+      const [dx, dz] = [x - 3, z + 2];
+      const across = Math.max(0, Math.abs(dx * sin + dz * cos) - r);
+      const along = Math.max(0, Math.abs(dx * cos - dz * sin) - length / 2);
+      expect(Math.hypot(across, along)).toBeGreaterThan(size);
+    }
   });
 
   it('counts nothing as seen through a tree, too far off or out of the picture', () => {

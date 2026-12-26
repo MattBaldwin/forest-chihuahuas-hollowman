@@ -683,8 +683,8 @@ function sleepingBag(
   for (let i = first; i < b.count; i++) b.uv[i * 2] = b.uv[i * 2 + 1] = ROOM_UV;
 }
 
-/** A folding camp chair, facing +Z. */
-export function chair(canvasColor: string): SetPiece {
+/** A folding camp chair, facing +Z. With someone in it (`taken`) the seat hangs under them. */
+export function chair(canvasColor: string, taken = false): SetPiece {
   const wood = new Builder();
   const cloth = new Builder();
   const metal = c('#8d6a48');
@@ -730,7 +730,39 @@ export function chair(canvasColor: string): SetPiece {
         cloth.quad(o, o + 7, o + 8, o + 1);
       }
   };
-  sheet([V(0, 0.45, 0.28), V(0, 0.42, 0.1), V(0, 0.39, -0.08), V(0, 0.38, -0.22)], 0.54, 0.09);
+  const EDGE = [
+    [0.28, 0.45],
+    [0.1, 0.42],
+    [-0.08, 0.39],
+    [-0.22, 0.38],
+  ] as const;
+  if (taken) {
+    // Pressed down evenly from the front edge back, under the thighs too, and steep at the rails.
+    const height = (z: number) => {
+      const k = Math.min(2, Math.max(0, EDGE.findIndex(([at]) => at < z) - 1));
+      const [[z0, y0], [z1, y1]] = [EDGE[z < -0.08 ? 2 : k]!, EDGE[(z < -0.08 ? 2 : k) + 1]!];
+      return y0 + ((y1 - y0) * (z - z0)) / (z1 - z0);
+    };
+    const [cols, rows] = [12, 7];
+    sheetOf(
+      cloth,
+      cols,
+      rows,
+      (u, v) => {
+        const z = -0.22 + 0.5 * v;
+        const x = 2 * u - 1;
+        const back = Math.min(1, 0.3 + (0.7 * (z + 0.22)) / 0.08);
+        return V(0.27 * x, height(z) - 0.068 * (1 - Math.abs(x) ** 7) * back, z);
+      },
+      (u) => dark.clone().multiplyScalar(0.8 + 0.4 * Math.abs(2 * u - 1)),
+      () => [CLOTH_UV, CLOTH_UV],
+    );
+  } else
+    sheet(
+      EDGE.map(([z, y]) => V(0, y, z)),
+      0.54,
+      0.045,
+    );
   sheet([V(0, 0.4, -0.23), V(0, 0.58, -0.285), V(0, 0.78, -0.355), V(0, 0.98, -0.42)], 0.55, 0.08);
   cloth.smoothNormals();
   return { wood: wood.geometry(), cloth: cloth.geometry() };
