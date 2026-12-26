@@ -17,6 +17,8 @@ import {
   SRGBColorSpace,
   type Texture,
   Vector3,
+  type InstancedMesh,
+  type Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
@@ -67,7 +69,7 @@ import { type Perch, tie } from './hang';
 import { grove, type Tree } from './grove';
 import { Footprints, footprint } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
-import { type Caster, type Level, Scatter } from './scatter';
+import { type Caster, type Level, Scatter, triangles } from './scatter';
 import { type Post, steer } from './steer';
 import { chair, log, type SetPiece, tent, tower } from './set';
 import { createSky } from './sky';
@@ -138,15 +140,17 @@ export class LookTrial {
 
   static readonly loadFigures = loadFigures;
   private readonly figures: FigureSet;
+  private readonly shadows: boolean;
 
   constructor(quality: QualityPreset, player: TrialPlayer, figures: Figures) {
     const { drawDistance, shadows, moonShadowExtent } = quality;
     // On Low the far treelines (`sky.ts`) stand in for trees past about 63 m.
     this.farthest = quality.level === 'LOW' ? 63 / LOW_DETAIL : 400;
+    this.shadows = shadows;
     this.plants = new Scatter(
       quality.level === 'LOW' ? LOW_DETAIL : 1,
       shadows ? moonShadowExtent + 10 : 0,
-      quality.level === 'LOW' ? 200_000 : 505_000,
+      quality.level === 'LOW' ? 275_000 : 695_000,
     );
     this.player = player;
     this.root.name = 'look-trial';
@@ -1121,7 +1125,31 @@ export class LookTrial {
   /** Once a frame, after the camera has moved: draws only what it sees. */
   cull(camera: Camera): void {
     this.lamps(camera.position);
-    this.plants.update(camera);
+    if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
+      this.counted = T.ltTime.value;
+      this.plants.others = this.others();
+    }
+    this.plants.update(camera, T.ltTime.value);
+  }
+  private counted = Infinity;
+
+  /** What the ground, the props too big to scatter, and all bodies take, wherever one looks. */
+  private others(): number {
+    let scene: Object3D = this.root;
+    while (scene.parent) scene = scene.parent;
+    let sum = 0;
+    const visit = (o: Object3D) => {
+      if (!o.visible || o === this.plants.root) return;
+      const { geometry, isInstancedMesh, count } = o as InstancedMesh;
+      if ((o as Mesh).isMesh && geometry && o.layers.mask) {
+        // A body carries its shadow's shape in its own index.
+        const twice = o.castShadow && this.shadows && !geometry.userData.full ? 2 : 1;
+        sum += triangles(geometry) * twice * (isInstancedMesh ? count : 1);
+      }
+      for (const child of o.children) visit(child);
+    };
+    visit(scene);
+    return sum;
   }
 
   heightAt(x: number, z: number): number {
