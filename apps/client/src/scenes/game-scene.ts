@@ -117,8 +117,11 @@ import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/tar
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
-/** The target look's ember (`--color-ember`), for a foe's tinted edge. */
-const FOE_EMBER = '#ff7a2f';
+/**
+ * The target look's ember for a foe's tinted edge: `--color-ember` (#ff7a2f) lightened, because
+ * the scene's tone mapping pushed the screen's ember to red on a body's edge (round 12 final set).
+ */
+const FOE_EMBER = '#ffa05a';
 
 /** A player light's height when the roster has not said which light they carry yet, metres. */
 const FALLBACK_LIGHT_HEIGHT = 1.3;
