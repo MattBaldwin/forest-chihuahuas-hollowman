@@ -211,6 +211,8 @@
     left: 50%;
     transform: translateX(-50%);
     width: min(420px, calc(100vw - 2 * var(--space-6)));
+    /* Air between the rows and the card (round 10). */
+    gap: var(--space-3);
   }
 
   .card {
