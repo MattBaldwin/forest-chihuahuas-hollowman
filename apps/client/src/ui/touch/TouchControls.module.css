@@ -340,13 +340,19 @@
   opacity: 1;
 }
 
-/* #296 round 7: an action the player's stamina can't pay for has the same look as Use with
-   nothing to use: one look, and one rule, for "not now". It keeps its size and place. */
+/*
+ * #296 round 8: two looks for "not now", one each, whatever the button (the corner, the ring, the
+ * quieter tier), so the reviewer counts two and not four.
+ *
+ * Too tired (Attack, Dodge, Block when stamina can't pay): the disc keeps its size, place and
+ * tone; one plain thin rim, no glow, the glyph and word grey and dim.
+ */
 .button[data-afford='false'] {
   color: var(--color-ink);
 }
 
 .button[data-afford='false']::before {
+  border-width: 1.5px;
   border-color: rgb(201 216 230 / 18%);
 }
 
@@ -358,26 +364,27 @@
   opacity: 0.45;
 }
 
-/* The word dims with the glyph (round 7 captures: a bright caption read as "ready"). */
 .button[data-afford='false'] .caption {
   color: var(--color-ink-soft);
 }
 
-/* Not available (#296 round 5 review: one look for it): the disc stays, its glyph and caption
-   dim and cold, never amber, even where the button is the big one under the thumb. */
+/*
+ * Nothing here (Use with nothing in reach): the same rim, and the whole button back (fainter), a
+ * little smaller about its own middle so nothing round it moves. #296 round 8: drawn at 47 pt of
+ * its 50 (round 7's 0.84 drew it at 42), and its touch area is that circle: 47 pt.
+ */
 .button[data-quiet='true'] {
   color: var(--color-ink);
-  /* #296 round 7: clearly back until there is something to use, smaller and fainter, in its
-     own place (the scale is about its own middle, so nothing round it moves). */
   opacity: 0.6;
-  scale: 0.84;
+  scale: 0.94;
 }
 
 .button[data-quiet='true'][data-pressed='true'] {
-  scale: 0.8;
+  scale: 0.9;
 }
 
 .button[data-quiet='true']::before {
+  border-width: 1.5px;
   border-color: rgb(201 216 230 / 18%);
 }
 

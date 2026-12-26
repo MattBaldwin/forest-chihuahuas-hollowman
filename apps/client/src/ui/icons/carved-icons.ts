@@ -187,36 +187,39 @@ function build(): Record<CarvedName, Carving> {
     cuts: [...xfAll(BOOT_CUTS, jumpOpts), slit(3.6, 20.9, 9.6, 20.6, 0.7)],
   };
 
-  // Crouch: a hooded figure down on one knee, hunched low: plainly a person getting low.
-  // #296 round 7: fewer parts (no bough), thicker limbs, larger, so it reads at 20 px.
+  // Crouch (#296 round 8: a kneeling monk upright; now side on, wider than tall): a figure
+  // facing right, sneaking low: head pushed forward, the back long and sloping down to the hips,
+  // the front leg bent square with its foot flat, the back knee down on the ground. Limbs in
+  // straight pieces overlapping at the joints.
   // prettier-ignore
+  const crouchOpts = { s: 1.08, cx: 12, cy: 16 };
   const crouch: Carving = {
-    body: [
-      // Hooded head, the hood's peak falling behind it.
-      ell(13.8, 6.6, 3.3, 3.2, 0, 360, 12),
-      P(10.6, 5.6, 9.0, 10.0, 12.6, 9.0),
-      // Hunched back, the knee up in front, the other knee down (#296 round 7: no hand).
-      // Each limb in straight pieces that overlap at the joint: a bent band folds over itself at
-      // the inside of the bend and leaves a hole there (#296 round 7).
-      taper([[12.6, 9.4], [10.2, 12.4]], 5.4, 5.0),
-      taper([[10.6, 11.6], [8.6, 16.8]], 5.0, 4.4),
-      taper([[8.4, 17.2], [15.2, 15.4]], 3.9, 3.7),
-      taper([[14.6, 15.0], [16.6, 21.8]], 3.7, 3.3),
-      taper([[8.6, 16.6], [7.4, 21.2]], 3.9, 3.5),
-      taper([[8.6, 20.6], [2.4, 21.8]], 3.3, 3.0),
-    ],
-    // The dark of the hood's opening.
-    cuts: [slit(15.2, 5.2, 15.8, 8.4, 1.6)],
+    body: xfAll([
+      // Head, forward and low.
+      ell(19.6, 9.0, 2.8, 2.7, 0, 360, 12),
+      // The back, from the shoulders down to the hips.
+      taper([[17.0, 10.8], [7.4, 13.6]], 4.6, 4.8),
+      // Front leg: thigh forward to the knee, shin straight down, foot flat.
+      taper([[7.6, 14.4], [14.4, 15.0]], 4.2, 3.8),
+      taper([[14.2, 14.4], [14.8, 20.6]], 3.6, 3.2),
+      taper([[13.4, 20.8], [18.4, 20.8]], 2.6, 2.4),
+      // Back leg: down to the knee on the ground, shin back along it.
+      taper([[7.8, 14.6], [5.8, 20.2]], 4.0, 3.6),
+      taper([[6.2, 20.4], [2.0, 21.0]], 3.0, 2.6),
+    ], crouchOpts),
+    // A knife cut along the back, on the lit side.
+    cuts: xfAll([slit(9.0, 12.4, 15.4, 10.6, 0.9)], crouchOpts),
   };
 
   // Dodge (#296 round 6 review: not a sprint): a figure sidestepping, low and leaning away, one
   // leg still planted, under a hooked arrow arcing over to where it goes. #296 round 7: fewer
   // parts (no arm, no cuts) and thicker limbs and arrow, so it reads at 20 px.
   // prettier-ignore
+  // #296 round 8: the head lower and further from the arrow, so the two never touch.
   const dodge: Carving = {
     body: [
-      ell(8.8, 9.2, 2.9, 2.9, 0, 360, 12),
-      taper([[10.4, 11.4], [13.4, 17.0]], 5.4, 4.6),
+      ell(9.4, 10.9, 2.7, 2.7, 0, 360, 12),
+      taper([[10.8, 12.8], [13.4, 17.0]], 5.2, 4.6),
       taper([[13.0, 16.2], [21.4, 21.8]], 3.6, 3.0),
       taper([[13.0, 16.6], [10.2, 19.8]], 3.6, 3.3),
       taper([[10.4, 19.0], [10.6, 22.6]], 3.3, 3.0),
@@ -428,16 +431,20 @@ function build(): Record<CarvedName, Carving> {
     ],
   };
 
-  // Stamina (#296 round 7: no stock parts): a gust, three cut bands, the top one curling up and
-  // the middle one down. Each curl is wider than half its band, so no band folds over itself.
+  // Stamina (#296 round 8: the gust read as weather): breath, a face in profile breathing out,
+  // three puffs going smaller away from its open mouth. Read with the empty bar, "out of breath".
   // prettier-ignore
   const stamina: Carving = {
     body: [
-      taper([[2.6, 7.6], [15.6, 7.6], ...ell(15.6, 4.8, 2.8, 2.8, 90, -130, 8).slice(1)], 2.6, 1.7),
-      taper([[1.4, 12.6], [19.4, 12.6], ...ell(19.4, 15.4, 2.8, 2.8, -90, 150, 8).slice(1)], 2.6, 1.7),
-      taper([[5.2, 18.6], [13.2, 18.6]], 2.4, 2.0),
+      // The head, its nose and chin to the right.
+      [...ell(6.6, 12.0, 4.9, 5.6, 100, 280, 10), [9.6, 6.8], [11.8, 10.6], [10.4, 11.2], [11.0, 12.4], [10.2, 13.4], [10.8, 15.2], [8.6, 17.4]],
+      // The puffs, from the mouth out.
+      ell(14.8, 12.6, 2.4, 2.2, 0, 360, 10),
+      ell(19.0, 11.0, 2.0, 1.9, 0, 360, 10),
+      ell(22.1, 8.6, 1.3, 1.3, 0, 360, 8),
     ],
-    cuts: [],
+    // The eye.
+    cuts: [slit(7.0, 9.8, 8.8, 9.4, 1.2)],
   };
 
   // Share (#296 round 7: a link, cut like the rest, not a phone's share mark): two chain links,
