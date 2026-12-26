@@ -109,6 +109,8 @@ function arena(
     config: o.night ? { light: { ambient: { DAY: 0, DUSK: 0, NIGHT: 0, DAWN: 0 } } } : undefined,
   });
   const player = sim.addPlayer('p', { displayName: 'P' });
+  // These scenes are written for players in the dark: switch the flashlight (on from the start, #375) off.
+  sim.handleIntent('p', { type: 'TOGGLE_FLASHLIGHT', on: false });
   let seq = 0;
   const step = (buttons = 0, extra: Partial<InputCommand> = {}) => {
     sim.applyInput('p', {

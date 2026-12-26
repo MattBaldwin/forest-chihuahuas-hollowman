@@ -25,6 +25,7 @@ type SessionPresetFields = {
   containers?: boolean | undefined;
   downedRules?: boolean | undefined;
   campfire?: boolean | undefined;
+  nightWaves?: boolean | undefined;
   crafting?: boolean | undefined;
 };
 
@@ -68,6 +69,9 @@ export function checkSessionPresets(defs: readonly SessionPresetFields[]): RuleV
   }
   if (new Set(multi.map((d) => d.campfire ?? false)).size > 1) {
     out.push({ message: 'MULTIPLAYER presets must agree on `campfire`' });
+  }
+  if (new Set(multi.map((d) => d.nightWaves ?? false)).size > 1) {
+    out.push({ message: 'MULTIPLAYER presets must agree on `nightWaves`' });
   }
   if (new Set(multi.map((d) => d.crafting ?? false)).size > 1) {
     out.push({ message: 'MULTIPLAYER presets must agree on `crafting`' });
@@ -252,6 +256,13 @@ const SessionPresetType = defineContentType(
      * on for one game (`?campfire=on`, `SimOptions.campfireOn`).
      */
     campfire: z.boolean().default(false),
+    /**
+     * Whether the night brings the day's Mark to camp (#51): Mark is kept and reported
+     * (`MARK_CHANGED`, `DUSK_SUMMARY`), and at night a wave from it converges on camp. Off in every
+     * preset until the HUD shows Mark. It needs `enemySpawns`; without it there is no wave. Test-kit
+     * builds turn it on for one game (`?nightwaves=on`, `SimOptions.nightWavesOn`).
+     */
+    nightWaves: z.boolean().default(false),
     /** Creature spawning around the players (#46). */
     enemySpawns: EnemySpawns.prefault({}),
     /** Wild chihuahua encounters (#64). */

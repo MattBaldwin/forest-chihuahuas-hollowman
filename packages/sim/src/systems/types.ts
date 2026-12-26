@@ -1,3 +1,4 @@
+import type { MarkRuntime } from '../mark/mark';
 import type { CampfireRuntime } from '../camp/campfire';
 import type { Rng } from '@fch/shared';
 import type { GameMode, InputCommand } from '@fch/protocol';
@@ -74,6 +75,8 @@ export interface SimContext {
   readonly ai?: AiRuntime;
   /** The camp fire (#52), when this game simulates it. */
   readonly campfire?: CampfireRuntime;
+  /** Mark (#51), when this game keeps it. */
+  readonly mark?: MarkRuntime;
   /** Who is looking at what (#45); absent in prediction. */
   readonly observation?: Observation;
 }
