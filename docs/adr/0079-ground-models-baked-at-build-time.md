@@ -56,19 +56,20 @@ Chrome's trace.
 
 | Item               | Before (`main`, built) | After (baked, loaded) |
 | ------------------ | ---------------------- | --------------------- |
-| splitting maul     | 883 ms                 | 6.3 ms                |
-| camp jacket        | 516 ms                 | 9.8 ms                |
-| flashlight battery | 494 ms                 | 6.5 ms                |
-| scrap metal        | 464 ms                 | 7.1 ms                |
-| all 16             | 34 to 883 ms           | 3.3 to 12.4 ms        |
+| splitting maul     | 883 ms                 | 9.7 ms                |
+| camp jacket        | 516 ms                 | 7.6 ms                |
+| flashlight battery | 494 ms                 | 4.1 ms                |
+| hiking boots       | 353 ms                 | 5.1 ms                |
+| all 16             | 34 to 883 ms           | 3.9 to 9.7 ms         |
 
 - **Before:** the build runs inside an animation frame, so frames count.
 - **After:** the load runs in fetch and promise callbacks. The frames the ready model asks for
   (`requestRedraw`) only draw, and they are reported apart. On the software renderer every frame
   is hundreds of milliseconds whatever it holds.
 - **Not counted:** the upload to the GPU at a model's first draw.
-- **Garbage collection:** in one run of 16 back-to-back loads, one major GC of the page's heap
-  (69 ms at 4×) landed during a load.
+- **Garbage collection:** each run of 16 back-to-back loads had one or two major GCs of the
+  page's whole heap (34 to 69 ms at 4×), each landing during whichever load was running. They
+  are the only main-thread tasks over 16 ms. `find-hitch` names them.
 
 **Download:** 662 KB for all 16 files (394 KB gzipped), 11 to 146 KB each. A file loads only
 when its item first lies in view. The shared surface maps and scans they name are already in
@@ -77,6 +78,13 @@ the `items` bundle.
 **Looks:** the finds look the same on a phone, by day and by night
 (`docs/screenshots/loot-finds-352/`). The icons are unchanged: the atlas and its hashes are not
 touched.
+
+Side by side at close range, each baked file and the same model built at runtime differ by 0.1
+to 1.0 levels out of 255 on average (`close-up-built-vs-baked-*.jpg`). One difference is
+deliberate. The boot's lining computed a NaN colour where `pow()` took a value a rounding error
+below zero, and the NaN drew the whole lining black. The ground recipe now counts a NaN colour
+as 0, and the bake refuses any non-finite number. The boot model itself is unchanged, so its
+icon is too.
 
 ## Consequences
 
