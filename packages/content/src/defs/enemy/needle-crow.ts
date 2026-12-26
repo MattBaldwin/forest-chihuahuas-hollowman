@@ -30,6 +30,8 @@ export default EnemyType.define({
     diveCooldownSeconds: 6,
     diveTimeoutSeconds: 3,
   },
+  // A minion of the Hollowman: no firelight (#52).
+  fearsFire: true,
   ai: {
     temperament: 'HUNTER',
     leashRadius: 40,

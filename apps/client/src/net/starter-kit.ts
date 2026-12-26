@@ -121,6 +121,15 @@ export function wantsCreatures(
 }
 
 /**
+ * Whether a launch simulates the camp fire (#52): fuel that burns down, a light that shrinks with
+ * it, and the safe zone creatures keep out of. `?campfire=on`, test-kit builds only: every shipped
+ * preset keeps it off until feeding and relighting have a button and the fire's look follows it.
+ */
+export function wantsCampfire(search: string, allowed = TEST_KIT): boolean {
+  return allowed && new URLSearchParams(search).get('campfire') === 'on';
+}
+
+/**
  * Whether a launch turns wild chihuahua encounters on (#64): the `chihuahuas` scene param, set by
  * Test starts → Chihuahuas, else `?chihuahuas=on`. Test-kit builds only, like creatures:
  * the shipped presets keep encounters off until chihuahuas have their models and screens.

@@ -29,3 +29,4 @@ export * from './status';
 export * from './rooms';
 export * from './wire';
 export * from './fliers';
+export * from './campfire';

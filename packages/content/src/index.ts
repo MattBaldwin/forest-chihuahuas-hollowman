@@ -60,6 +60,7 @@ export {
   type ItemDef,
   type ItemStat,
   type ItemUse,
+  ItemFire,
   type PlayerEquipSlot,
   type RestorableResource,
   type StatOp,
@@ -243,3 +244,4 @@ export {
 } from './types/progression';
 export * from './audio';
 export { default as LightType, LightFuel, MAX_LIGHT_RADIUS, type LightDef } from './types/light';
+export { default as CampfireType, CampfireTier, type CampfireDef } from './types/campfire';
