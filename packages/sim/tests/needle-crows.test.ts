@@ -232,13 +232,22 @@ describe('Needle Crows (#47)', () => {
   });
 
   it('sits on a tree’s crow perch in a generated forest', () => {
-    const world = generateWorld({ seed: 'crows-world', ...worldContent(CONTENT) });
+    // The first ring alone (#334): its trees carry crow perches like every forest ring's, and
+    // it generates in a tenth of the time of the whole world.
+    const content = worldContent(CONTENT);
+    const world = generateWorld({
+      seed: 'crows-world',
+      ...content,
+      zones: content.zones.filter((z) => z.ring === 1),
+    });
     const sim = createSim({ seed: 'crows-world', mode: 'MULTIPLAYER', content: CONTENT, world });
     const terrain = sim.terrain!;
-    // Somewhere with crow perches about: the first tree that has one.
+    // Somewhere in the forest with crow perches about: the first tree that has one.
     let home: { x: number; z: number } | null = null;
-    for (let x = -300; x <= 300 && !home; x += 20) {
-      for (let z = -300; z <= 300 && !home; z += 20) {
+    const reach = world.radius - 20;
+    for (let x = -reach; x <= reach && !home; x += 20) {
+      for (let z = -reach; z <= reach && !home; z += 20) {
+        if (Math.hypot(x, z) > reach) continue;
         if (terrain.perchesNear(x, z, 10, 'crow').length > 0) home = { x, z };
       }
     }

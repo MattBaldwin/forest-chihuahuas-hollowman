@@ -202,10 +202,16 @@ describe('the night’s wave in the sim (#51)', () => {
     });
     expect(closer.length).toBeGreaterThan(spawned.length / 2);
 
-    // At dawn the survivors are gone once no one sees them.
+    // At dawn the survivors are gone once no one sees them, within 90 s. Nothing joins a wave
+    // at dawn (none is queued), so the first second with none left is the answer.
     sim.skipToPhase('DAWN');
-    run(90 * TPS);
+    let gone = 0;
+    while (gone < 90 && sim.waves!.members().length > 0) {
+      run(TPS);
+      gone++;
+    }
     expect(sim.waves!.members()).toHaveLength(0);
+    expect(gone).toBeLessThanOrEqual(90);
   });
 
   it('a player downed at nightfall still counts: the wave is the one the summary announced', () => {
