@@ -161,6 +161,25 @@ export const EnemyAi = z.object({
   maxWadeDepth: z.number().min(0).max(5).default(0.5),
   /** It raids the camp's caches instead of hunting (#50); absent: it does not steal. */
   thief: Thief.optional(),
+  /**
+   * A swarmer (#49): while chasing, it runs not at its target but at its own place on a ring
+   * `spread` metres around it, so a pack closes in from every side.
+   */
+  swarm: z.object({ spread: z.number().positive().max(10).default(1.4) }).optional(),
+  /**
+   * A shrieker (#49): when it first gives chase it shrieks. Every calm enemy of its faction within
+   * `radius` gives chase too, a noise of `noiseRadius` goes out, and each player within `radius`
+   * is told (`ENEMY_SHRIEKED`, with `dread` for the Dread meter to take up). At most once each
+   * `cooldownSeconds`.
+   */
+  shriek: z
+    .object({
+      radius: z.number().positive().max(80).default(25),
+      noiseRadius: z.number().min(0).max(80).default(20),
+      cooldownSeconds: z.number().min(0).max(600).default(12),
+      dread: z.number().min(0).max(1).default(0.15),
+    })
+    .optional(),
 });
 export type EnemyAi = z.infer<typeof EnemyAi>;
 
@@ -216,6 +235,47 @@ const EnemyType = defineContentType(
       .object({
         as: z.enum(['TREE']),
         droppedBy: z.array(z.enum(STATUS_EFFECTS)).default([]),
+      })
+      .optional(),
+    /**
+     * Weak to area attacks (#49): a blow whose swing is at least `minArcDegrees` wide (a sweep
+     * that catches several at once) does `multiplier` times its damage.
+     */
+    areaWeakness: z
+      .object({
+        minArcDegrees: z.number().positive().max(360).default(80),
+        multiplier: z.number().min(1).max(10).default(2),
+      })
+      .optional(),
+    /**
+     * A flier (#47: Needle Crows). It has no feet: it sits on a perch in the canopy (a tree
+     * species' perch with `perchTag`; with none in reach, it hovers `hoverHeight` above its home),
+     * dives onto someone beneath it, strikes once and climbs back to a perch. It flies straight,
+     * over everything: no path finding. Omitted: it walks.
+     */
+    flight: z
+      .object({
+        /** The tree-species perch tag it sits on. */
+        perchTag: z
+          .string()
+          .regex(/^[a-z][a-z0-9-]*$/)
+          .default('crow'),
+        /** How far from home it looks for a perch, metres. */
+        perchRadius: z.number().positive().max(100).default(30),
+        /** Where it waits with no perch in reach: this high above its home, metres. */
+        hoverHeight: z.number().positive().max(40).default(8),
+        /** Flying to a perch, metres a second. */
+        flySpeed: z.number().positive().max(40).default(6),
+        /** Diving, metres a second. */
+        diveSpeed: z.number().positive().max(60).default(14),
+        /** Climbing back after a dive, metres a second. */
+        climbSpeed: z.number().positive().max(40).default(5),
+        /** It dives at someone it is alert to within this far across the ground, metres. */
+        diveRadius: z.number().positive().max(40).default(6),
+        /** Rest on the perch between dives, seconds. */
+        diveCooldownSeconds: z.number().min(0).max(120).default(6),
+        /** A dive that has not struck by then gives up and climbs, seconds. */
+        diveTimeoutSeconds: z.number().positive().max(20).default(3),
       })
       .optional(),
     ai: EnemyAi.prefault({}),

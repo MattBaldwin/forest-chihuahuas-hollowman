@@ -176,6 +176,7 @@ function strike(ctx: SimContext, hit: Contact, stood: CombatMotion): HitOutcome[
     stamina: Stamina.current[target] ?? 0,
     armor: DamageResistance.armor[target] ?? 0,
     resist: DamageResistance.resist[target] ?? NO_RESIST,
+    area: DamageResistance.area[target],
   };
   const outcome = resolveHit(
     defender,

@@ -112,6 +112,22 @@ export const SOURCES = {
     'c56aa632410a9612f3ab6e661cdb041c1f0adff486c97b4a62f63fb2e6868920',
     "A real flashlight's switch (Sennheiser e845)",
   ),
+  toyRattle: fs(
+    '42939',
+    'AGFX',
+    '50975',
+    'Rattle Toy infant stuffet animal_2.L.wav',
+    'bb860859aae88fb97ac2d130f311077cb6dda6056086d4226d00b580a51bde81',
+    "An infant's toy rattle shaken, close",
+  ),
+  woodenSnakeToy: fs(
+    '238898',
+    'Olichite',
+    '4024435',
+    'FX_WOODEN_SNAKE_TOY_SHAKING.wav',
+    'd9c4fbb2a99cbc09b05dc8f65e98079f3aff1f403c8d9372d78ba558ccc63b42',
+    'A jointed wooden snake toy shaken: dry wooden clatter',
+  ),
   chihuahuaBark: fs(
     '842355',
     'TheKingOfGeeks360',
@@ -593,6 +609,37 @@ export const SOUNDS: readonly Sound[] = [
     channels: 1,
     peakDb: -5,
     streamed: true,
+  },
+  {
+    name: 'rattle',
+    category: 'creature',
+    description:
+      "Rattlers (#49): a twisted toy skittering in the dark, a baby's rattle slowed and shaken " +
+      'over wooden joints clattering. Loop, on each Rattler.',
+    layers: [
+      { source: 'toyRattle', start: 0, end: 2.1, pitch: 0.78, filters: ['highpass=f=200'] },
+      {
+        source: 'toyRattle',
+        start: 0.3,
+        end: 2.1,
+        at: 2.2,
+        pitch: 0.66,
+        gainDb: -3,
+        filters: ['highpass=f=200'],
+      },
+      {
+        source: 'woodenSnakeToy',
+        start: 8,
+        end: 13,
+        gainDb: -4,
+        filters: ['highpass=f=150', 'lowpass=f=6000'],
+      },
+    ],
+    reverb: { seconds: 1.4, wet: 0.2, dry: 1, damp: 3500 },
+    length: 5,
+    loop: { crossfade: 0.6 },
+    channels: 1,
+    peakDb: -3,
   },
   {
     name: 'chihuahua-bark',

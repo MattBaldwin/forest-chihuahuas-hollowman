@@ -15,6 +15,7 @@ import type { PhysicsWorld } from '../physics/physics-world';
 import type { StaticPrimitive } from '../physics/static-world';
 import type { SimWorld } from '../systems/types';
 import {
+  FLIER_STATES,
   goTo,
   provoked,
   withinLeash,
@@ -22,6 +23,7 @@ import {
   type AiStateName,
   type AiView,
   type Brain,
+  type FlyPoint,
 } from './brain';
 import type { AiConfig } from './config';
 import { NavGrid, type GroundQueries } from './nav/grid';
@@ -69,6 +71,11 @@ export interface AiDeps {
   readonly light: AiLight;
   /** Water, slope and bounds (worldgen), or null without a generated world (tests). */
   readonly ground: GroundQueries | null;
+  /**
+   * Perches in the canopy with `tag` within `radius` of (`x`, `z`), nearest first (#47: where
+   * fliers sit; the generated world's tree-species perches). Absent: none anywhere.
+   */
+  readonly perches?: (x: number, z: number, radius: number, tag: string) => readonly FlyPoint[];
   /** The static colliders' primitives: trunks, logs, blockers, camp props (#280). */
   readonly primitives: readonly StaticPrimitive[];
   readonly rng: Rng;
@@ -136,6 +143,8 @@ export interface AiRuntime {
   forget(eid: number): void;
   /** Whether `eid` is an AI enemy. */
   has(eid: number): boolean;
+  /** Every AI enemy and its content ID, by entity (#49: clients give each its sounds). */
+  enemyIds(): { entity: number; enemyId: string }[];
   /** Why blows on an AI enemy do nothing now, if they do (`UNLIT`: hurt only in light). */
   immunity(eid: number): DamageImmunity | undefined;
   /** How fast an AI enemy may turn during an attack's wind-up, radians per second (#310). */
@@ -164,6 +173,8 @@ export interface AiRuntime {
 const ATTACKS = new Set(['LIGHT_ATTACK', 'HEAVY_ATTACK']);
 
 const DEG = Math.PI / 180;
+/** How fast a flier struck down drops to the ground, m/s (#47). */
+const FALL_SPEED = 9;
 /** A goal that moved this far since a failed search is a new goal: no backoff, metres. */
 const RETRY_MOVED = 2;
 
@@ -289,6 +300,73 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       // A little inside the weapon's reach, so a step back by the target does not miss.
       const weapon = deps.strikeReach(b.eid) * 0.85;
       return Math.min(weapon, b.def.ai.attackRange ?? weapon);
+    },
+    walkable(b, p) {
+      if (!grid.walkableAt(p.x, p.z, b.def.ai.maxWadeDepth)) return false;
+      if (b.def.light.kind !== 'AVOID') return true;
+      return (
+        light.sourceLevelAt({ x: p.x, y: groundY(p.x, p.z) + 1, z: p.z }) < b.def.light.threshold
+      );
+    },
+    perchFor(b, avoid) {
+      const flight = b.def.flight;
+      const home = b.home;
+      const hover = {
+        x: home.x,
+        y: (physics.groundHeightAt(home.x, home.z) ?? 0) + (flight?.hoverHeight ?? 8),
+        z: home.z,
+      };
+      if (!flight) return hover;
+      const me = at(b.eid) ?? hover;
+      const same = (a: FlyPoint, o: FlyPoint) => Math.hypot(a.x - o.x, a.y - o.y, a.z - o.z) < 0.5;
+      const ok = (p: FlyPoint) => !(avoid && same(p, avoid)) && !view.shuns(b, p);
+      let best: FlyPoint | null = null;
+      let bestD = Number.POSITIVE_INFINITY;
+      for (const p of deps.perches?.(home.x, home.z, flight.perchRadius, flight.perchTag) ?? []) {
+        if (!ok(p)) continue;
+        let taken = false;
+        for (const o of brains.values()) {
+          if (o !== b && o.perch && same(o.perch, p)) taken = true;
+        }
+        if (taken) continue;
+        const d = Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z);
+        if (d < bestD) {
+          best = { x: p.x, y: p.y, z: p.z };
+          bestD = d;
+        }
+      }
+      if (best) return best;
+      // Back to the same spot in the air is fine, unless it is lit.
+      if (!view.shuns(b, hover)) return hover;
+      // Nowhere in the canopy: a spot in the air round home, out of the light, away from `avoid`.
+      const turn = rng.next() * 2 * Math.PI;
+      for (let i = 0; i < 8; i++) {
+        const a = turn + (i * Math.PI) / 4;
+        const r = flight.perchRadius / 2;
+        const x = home.x + Math.cos(a) * r;
+        const z = home.z + Math.sin(a) * r;
+        const spot = { x, y: (physics.groundHeightAt(x, z) ?? 0) + flight.hoverHeight, z };
+        if (ok(spot)) return spot;
+      }
+      return hover;
+    },
+    shuns(b, point) {
+      if (b.def.light.kind !== 'AVOID') return false;
+      return light.sourceLevelAt(point, b.eid) >= b.def.light.threshold;
+    },
+    announceDive(b, target) {
+      const p = at(b.eid);
+      if (!p) return;
+      deps.events.emit({
+        type: 'ENEMY_DIVED',
+        tick: tickNow,
+        entityId: b.eid,
+        targetId: target,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        scare: true,
+      });
     },
     walkablePointNear(b, around, radius) {
       const avoid = b.def.light.kind === 'AVOID' ? b.def.light.threshold : null;
@@ -450,13 +528,58 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return physics.groundHeightAt(x, z) ?? 0;
   }
 
-  function enter(b: Brain, state: AiStateName): void {
+  function enter(b: Brain, wanted: AiStateName): void {
+    // A flier (#47) only perches, dives and climbs: running from something is climbing away,
+    // and anything a walker would do, it does from its perch.
+    let state = wanted;
+    if (b.def.flight && !FLIER_STATES.has(state)) state = state === 'FLEE' ? 'RETREAT' : 'PERCH';
+    if (b.def.flight && state === b.state) return;
     const from = b.state;
     b.state = state;
     b.enteredAt = tickNow;
     AI_STATE_TABLE[state].enter?.(b, view);
     if (state === 'IDLE' || state === 'PATROL') b.called = false;
-    if (state === 'CHASE' && from !== 'CHASE' && from !== 'ATTACK') callPack(b);
+    if (state === 'CHASE' && from !== 'CHASE' && from !== 'ATTACK') {
+      if (!shriek(b)) callPack(b);
+    }
+  }
+
+  /**
+   * A shrieker giving chase (#49) shrieks, if its cooldown is over: it calls its faction within
+   * the shriek's radius (as `callPack` does, wider), makes a noise anything nearby can hear, and
+   * tells the players within the radius (`ENEMY_SHRIEKED`, the Dread hook). Whether it did.
+   */
+  function shriek(b: Brain): boolean {
+    const cry = b.def.ai.shriek;
+    const target = b.target;
+    if (!cry || target === null || b.called || tickNow < b.shriekReadyAt) return false;
+    const me = at(b.eid);
+    if (!me) return false;
+    b.shriekReadyAt = tickNow + ticksIn(cry.cooldownSeconds);
+    const alerted = callPack(b, Math.max(cry.radius, b.def.ai.alertRadius), false);
+    if (cry.noiseRadius > 0) {
+      noises.emit({ ...me, radius: cry.noiseRadius, source: b.eid, tick: tickNow });
+    }
+    const heardBy: number[] = [];
+    for (const eid of query(world, [c.Player, Transform])) {
+      if (c.Player.connected[eid] !== true) continue;
+      const p = at(eid) as { x: number; y: number; z: number };
+      if (Math.hypot(p.x - me.x, p.z - me.z) <= cry.radius) heardBy.push(eid);
+    }
+    deps.events.emit({
+      type: 'ENEMY_SHRIEKED',
+      tick: tickNow,
+      entityId: b.eid,
+      targetId: target,
+      x: me.x,
+      y: me.y,
+      z: me.z,
+      radius: cry.radius,
+      dread: cry.dread,
+      alerted,
+      heardBy: heardBy.sort((x, y) => x - y),
+    });
+    return true;
   }
 
   /**
@@ -464,13 +587,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
    * (#46): each one still calm, up and able to go after the target learns where it is, as sure
    * as if it had seen it, and gives chase on its own turn. Those it called do not call further.
    */
-  function callPack(b: Brain): void {
-    const radius = b.def.ai.alertRadius;
+  function callPack(b: Brain, radius = b.def.ai.alertRadius, announce = true): number[] {
     const target = b.target;
-    if (radius <= 0 || target === null || b.called) return;
+    if (radius <= 0 || target === null || b.called) return [];
     const me = at(b.eid);
     const there = at(target);
-    if (!me || !there) return;
+    if (!me || !there) return [];
     const alerted: number[] = [];
     for (const o of brains.values()) {
       if (o === b || Combat.faction[o.eid] !== Combat.faction[b.eid]) continue;
@@ -487,7 +609,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       o.called = true;
       alerted.push(o.eid);
     }
-    if (alerted.length > 0) {
+    if (announce && alerted.length > 0) {
       deps.events.emit({
         type: 'ENEMY_ALERTED',
         tick: tickNow,
@@ -496,6 +618,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         alerted,
       });
     }
+    return alerted;
   }
 
   /** Hostile, targetable fighters, gathered once a tick for every enemy's perception. */
@@ -787,6 +910,45 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return { x: px * k, z: pz * k };
   }
 
+  /**
+   * A flier (#47) has no feet and no path: it flies straight at `flyTo`, over everything, at
+   * `flySpeed`, never below the ground. Held (a status, a blow's stagger) it hangs where it is;
+   * struck down, it drops to the ground.
+   */
+  function fly(b: Brain, p: { x: number; y: number; z: number }, down: boolean): void {
+    const eid = b.eid;
+    const ground = physics.groundHeightAt(p.x, p.z) ?? 0;
+    let vx = 0;
+    let vy = 0;
+    let vz = 0;
+    const to = down ? { x: p.x, y: ground, z: p.z } : b.flyTo;
+    const speed = down ? FALL_SPEED : b.flySpeed;
+    const held = !down && (b.watched || b.state === 'STUNNED' || b.attacking);
+    if (to && !held) {
+      const dx = to.x - p.x;
+      const dy = to.y - p.y;
+      const dz = to.z - p.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > 1e-6) {
+        const step = Math.min(d, speed * deps.dt);
+        vx = (dx / d) * (step / deps.dt);
+        vy = (dy / d) * (step / deps.dt);
+        vz = (dz / d) * (step / deps.dt);
+      }
+    }
+    Transform.x[eid] = p.x + vx * deps.dt;
+    Transform.z[eid] = p.z + vz * deps.dt;
+    const below = physics.groundHeightAt(Transform.x[eid] as number, Transform.z[eid] as number);
+    Transform.y[eid] = Math.max(below ?? ground, p.y + vy * deps.dt);
+    Velocity.x[eid] = vx;
+    Velocity.y[eid] = vy;
+    Velocity.z[eid] = vz;
+    const want = b.face ? aimYaw(b, p) : Math.hypot(vx, vz) > 0.1 ? Math.atan2(-vx, -vz) : null;
+    if (want !== null && !down) Transform.yaw[eid] = want;
+    CombatControl.moveX[eid] = 0;
+    CombatControl.moveY[eid] = 0;
+  }
+
   function move(tick: number): void {
     crowd.clear();
     for (const b of brains.values()) {
@@ -812,6 +974,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       }
       b.attacking = attacking;
 
+      if (b.def.flight) {
+        fly(b, p, combat?.action === 'DEFEATED');
+        continue;
+      }
       let vx = 0;
       let vz = 0;
       let heading: number | null = null;
@@ -971,7 +1137,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         eid,
         def,
         home: { ...home },
-        state: 'IDLE',
+        state: def.flight ? 'PERCH' : 'IDLE',
         enteredAt: tickNow,
         until: tickNow,
         target: null,
@@ -1011,6 +1177,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         sneakLineAt: tickNow,
         wasWatched: false,
         healthWas: Health.current[eid] ?? 0,
+        shriekReadyAt: tickNow,
+        swarmSlot: null,
+        swarmUntil: 0,
+        perch: null,
+        flyTo: null,
+        flySpeed: 0,
+        diveReadyAt: 0,
+        diveUntil: 0,
+        struck: false,
       };
       brains.set(eid, b);
       // A stalker needs to know who looks at it (#45).
@@ -1023,6 +1198,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         });
       }
       enter(b, 'IDLE');
+    },
+    enemyIds() {
+      return [...brains.values()]
+        .map((b) => ({ entity: b.eid, enemyId: b.def.id }))
+        .sort((a, b) => a.entity - b.entity);
     },
     forget(eid) {
       // A thief taken out of the world still carrying (#50: despawned at dawn or out of sight)
