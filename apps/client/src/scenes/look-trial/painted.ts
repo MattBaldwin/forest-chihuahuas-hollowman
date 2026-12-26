@@ -1,0 +1,163 @@
+import {
+  Color,
+  type Material,
+  SRGBColorSpace,
+  type Texture,
+  Vector3,
+  type WebGLRenderer,
+} from 'three';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { type Extra, type SurfaceOptions, trialMaterial } from './material';
+
+/** The two textures a sculpt was baked to: its colour, and the relief of the dense original (#326). */
+export interface Paint {
+  color: Texture;
+  relief: Texture;
+}
+
+let shared: KTX2Loader | null = null;
+let loading = 0;
+
+/** The figures load before anything hands them a renderer, so a throwaway context says what it can read. */
+function textures(): KTX2Loader {
+  if (shared) return shared;
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const get = (name: string): unknown => gl?.getExtension(name) ?? null;
+  const probe = { extensions: { has: (name: string) => get(name) !== null, get } };
+  shared = new KTX2Loader().detectSupport(probe as unknown as WebGLRenderer);
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return shared;
+}
+
+export async function loadPaint(color: string, relief: string): Promise<Paint> {
+  const loader = textures();
+  loading++;
+  let a: Texture, b: Texture;
+  try {
+    [a, b] = await Promise.all([loader.loadAsync(color), loader.loadAsync(relief)]);
+  } finally {
+    // Its workers go with the last picture; the game keeps a loader of its own.
+    if (--loading === 0) {
+      loader.dispose();
+      shared = null;
+    }
+  }
+  a.colorSpace = SRGBColorSpace;
+  for (const t of [a, b]) t.anisotropy = 4;
+  return { color: a, relief: b };
+}
+
+/**
+ * A figure across the clearing is some forty pixels wide. There an edge light, a highlight or the
+ * relief is narrower than a pixel and breaks into bright dashes, so all three fade out by 10 m,
+ * where the picture's own light and dark have to carry the shape. `ltNear` is 1 up close.
+ */
+const CALM: readonly (readonly [string, string])[] = [
+  // On something small and dark the moon's edge would cover a whole shoulder: there it is a thin line.
+  ['ltE *= ltBroad;', 'ltE *= ltBroad * mix( ltFine > 1.5 ? pow( ltE, 0.9 ) : 1.0, 1.0, ltDay );'],
+  ['* edge * smoothstep( -0.35, 0.5, nl )', '* edge * ltNear * smoothstep( -0.35, 0.5, nl )'],
+  [
+    'float ltApart = 1.0 + 2.6 * ( 1.0 - ltDay ) * smoothstep( 4.0, 15.0, length( vViewPosition ) );',
+    `float ltApart = ltNear;
+  outgoingLight -= ( 1.0 - ltNear ) * totalSpecular;
+  // In place of the edge, a flat fill keeps someone far off from sinking into the trees at night.
+  outgoingLight += diffuseColor.rgb * vec3( 0.06, 0.10, 0.15 ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
+  // And a cold rim, wide enough to survive at forty pixels across.
+  outgoingLight += vec3( 0.045, 0.092, 0.135 ) * smoothstep( 0.45, 0.85, 1.0 - abs( dot( normalize( ( viewMatrix * vec4( normalize( vLtNormal ), 0.0 ) ).xyz ), normalize( vViewPosition ) ) ) ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
+  // Eyeshine: the iris lights up round a dark pupil, most along its lower rim. From afar the pupil
+  // is narrower than a pixel and fills in, so the eye is as bright there as it is up close.
+  float ltWide = max( ltShineSize, 0.0011 * min( length( vViewPosition ), 25.0 ) );
+  float ltOut = length( ltEye ) / ltWide;
+  float ltRing = smoothstep( 0.46, 0.70, ltOut ) * mix( 0.12, 1.0, smoothstep( 0.4, - 0.75, ltEye.y / ltWide ) );
+  ltRing = mix( ltRing, 0.7, smoothstep( 5.0, 11.0, length( vViewPosition ) ) );
+  outgoingLight += ltShine * ltRing * smoothstep( 1.08, 0.86, ltOut ) * ( 1.0 - ltShut );`,
+  ],
+  // A lantern lights the side of a body that is turned to it and leaves the other to the moon; one
+  // that stands behind somebody draws their outline on its side.
+  [
+    'float lit = 0.35 + 0.65 * max( dot( ltN, to ) * inversesqrt( d2 + 1e-4 ), 0.0 );',
+    `float ltTo = dot( ltN, to ) * inversesqrt( d2 + 1e-4 );
+    float lit = clamp( ( ltTo + 0.3 ) / 1.3, 0.0, 1.0 );
+    lit = 0.05 + 2.6 * lit * lit;
+    // The edge glances off whatever they wear, however dark.
+    float ltGlance = smoothstep( - 0.45, 0.35, ltTo ) * pow( 1.0 - abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) ), 2.2 );
+    outgoingLight += vec3( 1.0, 0.46, 0.15 ) * ltLamps[ i ].w * 1.6 * ltGlance / ( 2.0 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );`,
+  ],
+  ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
+];
+
+/** A figure's eyes: the front of each in the world, their light (black for none), how wide the iris is, and how far shut. */
+export interface EyeShine {
+  eyes: readonly [Vector3, Vector3];
+  color: Color;
+  size: number;
+  blink: { value: number };
+}
+const DARK: EyeShine = {
+  eyes: [new Vector3(), new Vector3()],
+  color: new Color(0),
+  size: 0.01,
+  blink: { value: 0 },
+};
+
+/**
+ * The trial's surface, painted: every sculpt shares one shader and brings its own textures. `fine`:
+ * how much smaller its forms are than a person's, so its detail and edge light fade that much nearer.
+ */
+export function paintedMaterial(
+  paint: Paint,
+  options: SurfaceOptions = {},
+  fine = 1,
+  shine = DARK,
+): Material {
+  const extra: Extra = {
+    key: 'painted',
+    vertexPars: '\nvarying vec2 vPaint;\n',
+    vertexMain: 'vPaint = uv;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; vec3 ltEye;\n',
+    // The relief is tangent space. The frame comes from the texture's own direction on screen.
+    tint: /* glsl */ `
+  ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
+  diffuseColor.rgb = texture2D( ltPaint, vPaint, 0.8 - 1.3 * ltNear ).rgb;
+  // A blink: the upper lid comes down over the ball, pale like the fur about it, with a dark edge.
+  ltEye = vLtWorld - ( distance( vLtWorld, ltEyeA ) < distance( vLtWorld, ltEyeB ) ? ltEyeA : ltEyeB );
+  if ( ltBlink > 0.0 ) {
+    float ltLid = ltEye.y / ltShineSize - mix( 1.02, - 0.84, ltBlink );
+    ltShut = smoothstep( - 0.06, 0.06, ltLid ) * smoothstep( 1.24, 1.16, length( ltEye ) / ltShineSize );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.76, 0.55, 0.32 ) * mix( 0.12, 1.0, smoothstep( 0.04, 0.17, ltLid ) ), ltShut );
+  }
+  {
+    vec3 relief = texture2D( ltRelief, vPaint, - 0.5 ).xyz * 2.0 - 1.0;
+    relief.xy *= ltNear;
+    vec3 px = dFdx( vLtWorld ); vec3 py = dFdy( vLtWorld );
+    vec2 ux = dFdx( vPaint ); vec2 uy = dFdy( vPaint );
+    vec3 a = cross( py, ltN ); vec3 b = cross( ltN, px );
+    vec3 t = a * ux.x + b * uy.x; vec3 s = a * ux.y + b * uy.y;
+    float k = inversesqrt( max( max( dot( t, t ), dot( s, s ) ), 1e-20 ) );
+    k *= gl_FrontFacing ? 1.0 : - 1.0;
+    ltN = normalize( t * k * relief.x + s * k * relief.y + ltN * max( relief.z, 0.05 ) );
+  }`,
+    uniforms: {
+      ltPaint: { value: paint.color },
+      ltRelief: { value: paint.relief },
+      ltFine: { value: fine },
+      ltEyeA: { value: shine.eyes[0] },
+      ltEyeB: { value: shine.eyes[1] },
+      ltShine: { value: shine.color },
+      ltShineSize: { value: shine.size },
+      ltBlink: shine.blink,
+    },
+  };
+  const m = trialMaterial({ rim: 0.8, roughness: 0.9, ...options }, extra);
+  m.vertexColors = false;
+  const compile = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    compile.call(m, shader, renderer);
+    for (const [from, to] of CALM) {
+      if (!shader.fragmentShader.includes(from))
+        throw new Error('The shared surface changed its edge light');
+      shader.fragmentShader = shader.fragmentShader.replace(from, to);
+    }
+  };
+  return m;
+}

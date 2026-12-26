@@ -43,7 +43,7 @@ A reviewer liked the speed test but asked whether it was a horror game. The dayl
 - **Someone in the tower window**, and trunks that have opened towards the trail.
 - **One guardian** by the log at the fire, watching the way ahead. Its eyes glow only at night.
 
-`scripts/look-trial/build-figures.ts` sculpts them with the player's tools (`figures.ts` draws them): Hollowed 5.8 k and 5.9 k triangles (112 and 115 KB), guardian 4.6 k (87 KB). None has a skeleton. They are placed by hand and are not part of the simulation.
+They are made like the player (see below) and drawn by `figures.ts`. They are placed by hand and are not part of the simulation. The standing one and the dog have joints (`rig.py`) and can walk, but only when a recording asks for it; nothing moves them in play.
 
 ## What people left
 
@@ -83,35 +83,72 @@ Two far lines of trees are painted in the sky shader, for no triangles. On Low t
 - `ltClear` in `material.ts` folds leaves right in front of the camera, and a trunk the camera is up against disappears whole (`opens`), so nothing hides the player. `ltClear` only touches what stands more than about a metre above the plant's foot; an earlier rule by camera height removed the grass from close-ups.
 - The ambience of the campground's edge suits the scene. The game's only footstep recording is leaf litter, so bare dirt sounds leafy.
 
-## The player
+## The people and the dog
 
-`scripts/look-trial/build-body.ts` sculpts the figure from distance functions (`sdf.ts`), simplifies it, bakes shading into vertex colours, and copies skin weights from `player-female.glb`. It writes `body.bin`, and the same input gives the same file. `player.ts` binds it to the game's own skeleton; the old body stays in the model undrawn, because foot contact and arm clearance read it.
+They are sculpted by code in `scripts/look-trial/sculpt/`, with Blender as a Python module (#326). Each is made twice: a dense sculpt nobody ships, and a light mesh that wears the dense one's detail as two textures (colour with soft shading in it, and relief).
 
-- Head shapes are drawn at life size, then scaled by `HEAD_SCALE` (0.955). At 1.13 the player read as a child of 10 to 13.
-- Every cut edge of the shirt gets a rolled bead. A bare thin shell comes out torn.
-- Meshes can be coarse, since normals come from the distance field; only the outline shows it. A 5,000-triangle copy follows in the index for shadow maps (`BodyMesh`).
-- A shell must follow its own folds (`shirtOuter`), or folds tear holes in it.
-- A flat spot in a distance field gives a zero normal, which shades as NaN and blooms into white specks. `sdf.ts` guards it and a test checks it.
-- Plaid is drawn in the shader in the bind pose; the `kind` attribute picks the cloth.
+| Script                                    | What it does                                                                              |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `kit.py`, `figure.py`, `people.py`        | Shared tools; posing and cloth; faces, eyes and hair                                      |
+| `hands.py`                                | Hands: finger length, knuckles, tendons, nails, creases                                   |
+| `strips.py`                               | Ropes, laces and sinews: ribbons that share one painted band at the bottom of the texture |
+| `bake.py`                                 | Cuts the light mesh, bakes the dense one onto it, renders the turnarounds                 |
+| `hollowed.py`, `player.py`, `guardian.py` | The models                                                                                |
+| `rig.py`                                  | Gives the standing Hollowed and the dog joints and skin weights, after they are baked     |
 
-Triangles by part (30.0 k in all, one draw, 560 KB):
+The people start from MakeHuman's CC0 base mesh; the dog is a distance field. Clothes are cut from the body's own surface and dropped on it by Blender's cloth simulation. `pack.ts` writes the `.bin` that `body.ts` reads, with two lighter copies in the index: one drawn from beyond 7 m and one for shadow maps (`showDetail`). `painted.ts` is their material: one shader for all four, and two textures each. The textures are KTX2, so they stay compressed on the graphics card. Eyes only glow at night.
 
-| Kind      | Parts                                                                             | Triangles |
-| --------- | --------------------------------------------------------------------------------- | --------- |
-| Hairstyle | hair                                                                              | 5.3 k     |
-| Garments  | flannel, collar, cuffs 7.2 k; tee 1.4 k; trousers, belt 2.6 k; boots, socks 3.8 k | 15.0 k    |
-| Gear      | pack, straps, bedroll                                                             | 3.5 k     |
-| Body      | head, brows, hands, eyes                                                          | 6.2 k     |
+What went wrong, so it doesn't again:
 
-To support customization, each part has to be written as its own mesh with tintable colours. Today they are merged with baked colours, only the feminine body is replaced, and appearance choices do nothing.
+- **Drape and bake the player with the arms held clear of the body** (`EASE`). Against the body they crush the shirt between them, and the bake's rays take sleeve for shirt.
+- **The whole face follows the head bone.** Lips that share weight with the neck crumple when the head nods.
+- **What hangs on the pack is one stiff piece** on the chest bone, or it bends with the hips.
+- **Cut the texture on a smoothed copy of the mesh.** Otherwise every wrinkle becomes its own scrap, and scraps bleed into each other at a distance.
+- **What the game measures, it measures on every skin, drawn or not.** The hidden old body's shoes held the new boots above the ground, and its fingers opened the flashlight grip. `dropEnds` moves both out of the way; `GRIP` sets the barrel for these hands.
+- **Paint a thin shell by its middle plane, not by its normals.** Smoothed normals turn round at an ear's rim, and the pink inside leaked on to the back.
+- **Thin a sculpt evenly first, then by weight.** Blender's Decimate all but keeps every point weighted under 1, so lids and nose held thousands of triangles and the body had none left.
+- **No slits or thin shells near the surface.** A shut mouth modelled as a hair-thin gap baked as dark flecks on the chin, and an eyeball under too thin a lid showed through it as a brown patch.
+- **Encode films at the rate they were recorded** (`-framerate 30 … -r 30`). ffmpeg's own 25 repeated every fifth frame of a 20-a-second recording, which looks like stutter.
+- **Drop faces that lie behind the eyes and lips before baking.** Unwrapped, they land on top of the cheek as dark marks.
+- **No strand thinner than a pixel at game distance**, and no loose fur along a back the sun skims: both show as crawling specks.
+- **Detail has to fade before it is smaller than a pixel.** Relief, highlights and edge light all fade from 4 to 10 m (`ltNear` in `painted.ts`), and sooner on the dog, whose forms are smaller. Before that, every figure had a dotted white outline at night.
+- **Take away before adding.** Loose cards, shards and strips read as mistakes at 3 m. What stayed is painted into the coat or cut from the body's own surface: the Hollowed's hair cap and the hollow of its head are both pieces of its own skin, pushed out and in.
+- **Fur and hair are masses, not cards.** The dog's hundred modelled locks read as plates, and the player's hair ribbons as slabs. The dog's fur is now paint, with a few tufts only where they break the outline (`TUFTS`). The player's hair is one solid: a cap and about 160 fat locks melted together by voxels, then combed and painted along each lock, and baked like everything else.
+- **Lay colour in few large areas with ragged edges.** A straight cut between two coats reads as a costume, and small patches break a small animal up against the ground.
+- **Pin cloth at every torn edge.** A shirt with a hole in it slides down out of the hole.
+- **Paint folds and dirt in steps with an edge.** Smooth noise reads as blur beside the forest's cut-out shapes.
+- **Blender draws both sides of a face and the game draws one.** Check ribbons in the game, not only in the turnarounds.
+
+`player.ts` binds the sculpt to the game's own skeleton: bones and rest pose are untouched. The trial builds its own idle, walk, jog, sprint and crouch-walk from the game's gaits with other numbers (`BEARING`): more counter-turn in the shoulders, a lean into the run, a lower and steadier crouch. In the crouch the top of the default player's head (1.75 m tall) is 1.11 m above the soles standing still and 1.24 to 1.31 m on the move, 1.29 on average, with both knees 20 cm or more off the ground. `gait.ts` is not changed.
+
+`carriage.ts` gives that body weight, for the picture only: where the player is, which way they face and how fast they go stay the rules', in the same frame. A foot on the ground is held where it was set until it lifts; one left too far behind peels up onto its ball and then steps. The hips follow a start, a stop or a turn on a spring, a little late and a little past; the chest goes before them and the head first. Standing, the player breathes, and faster after a run. It runs before the flashlight's hold solves the arm, and `tests/look-trial-player.test.ts` holds it to feet that don't slide.
+
+The hand on the flashlight is a pose made by hand for this prop (`FIST`), not solved, so another handle needs its own.
+
+The game's flashlight hold replaces the clip's right arm with constants, so the arm froze at a run. `GRIP.upper.forward` in `player.ts` is a getter instead: it reads the clip's own arm swing, just before the hold overwrites it, and adds it back larger, because the game's own arms stay low at a run. It follows one player, the last one dressed; that must be fixed before multiplayer (see What is left). The free hand is the same fist, mirrored and a little looser.
+
+`stride.ts` walks the Hollowed and the dog. It works the skin out on the processor and only while one of them walks, so a standing figure costs what it did. A real enemy should use the game's own animation instead. `jerk` and `hitch` make the Hollowed's walk uneven: the boot hangs before it drops, the body falls on to it, and the head snaps after. One arm hangs dead.
+
+**Every planted foot has its own dark patch** on the characters' contact-shadow program: `figures.ts` for the creatures, `Soles` in `player.ts` for the player. It fades as the foot lifts. Anything that stands uses `drawnHeight`, the ground as drawn: it differs from the smooth `groundHeight` by a few centimetres, and paws set on the smooth one sank. A foot also stands on the highest point under any part of it (`footing`). `tests/look-trial-figures.test.ts` holds a planted paw to 5 mm through a start, a turn and a stop. `Soles` puts its own material back each frame, because each character is given copies of its materials and a copy loses its shader changes.
+
+**A lantern lights one side of a figure** and leaves the other to the moon; one behind somebody draws their outline (`painted.ts` swaps that line of the shared shader, so no extra program). **A Hollowed far off at night** keeps a wide cold rim (`painted.ts`), and its eye is never drawn smaller than a pixel or two (`figures.ts`).
+
+The old body stays in the model undrawn, because foot contact and arm clearance read it. Only the feminine body is replaced, and appearance choices do nothing; to support them, each garment needs its own mesh and texture.
 
 ## Running it
 
 From `apps/client`:
 
 ```sh
-npx tsx scripts/look-trial/build-body.ts      # after changing the player; about 15 s
-npx tsx scripts/look-trial/build-figures.ts   # the Hollowed and the guardian
+pnpm -w assets:fetch                             # the base mesh, once
+python3 -m venv ~/bl && ~/bl/bin/pip install bpy==5.3.1 scipy pillow scikit-image
+cd scripts/look-trial/sculpt                     # each takes minutes; REUSE=1 keeps finished cloth
+~/bl/bin/python player.py /tmp/sculpt
+~/bl/bin/python hollowed.py /tmp/sculpt standing # and sitting
+~/bl/bin/python guardian.py /tmp/sculpt          # GRAIN=0.0018 for a quick draft
+cd ../../..
+~/bl/bin/python scripts/look-trial/sculpt/rig.py /tmp/sculpt
+npx tsx scripts/look-trial/build-figures.ts /tmp/sculpt
 VITE_DEBUG_HANDLES=true npx vite build --outDir dist-e2e
 npx vite preview --outDir dist-e2e --port 5373
 npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
@@ -123,21 +160,56 @@ npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
 - The software renderer uses one point light and no real flashlight beam unless `&stats=1` or `WARM=1`. Check both ways: the beam burned the pale trail white, and only the full pool showed it.
 - `TOUCH` walks and looks with real touches. `UNTIL_Z=-14` draws nothing until the player is that far up the trail, then holds the game still, because at a few frames a second they overshoot (the steering too: check the forest's edge with `UNTIL_Z=-999`). `CAMS` takes free cameras; `TOP=1` lists the dearest draws.
 - `OVERDRAW=1` with `"look=trial&debug=gl&nopost"` draws how often each pixel is painted (5/255 a layer).
+- **To record motion, put the page and the simulation worker on one stepped clock.** At a few frames a second the worker otherwise runs in real time and everyone jumps. In debug builds `window.__FCH_WALKERS__ = { standing: [x, z, yaw, strides] }` (or `guardian`) walks a figure.
 - `perf:check` measures the game without the flag. It says nothing about the trial.
 
 ## Cost
 
 Medium, at the start of the game, with the full light pool a phone uses (`&stats=1`):
 
-|                             | Stage 1                      | Now                       | Budget      |
-| --------------------------- | ---------------------------- | ------------------------- | ----------- |
-| Triangles, portrait         | 6.18 M (one shadow light)    | 538 k                     | 800 k       |
-| Triangles, landscape        | 6.18 M (one shadow light)    | 694 k                     | 800 k       |
-| Draws, portrait / landscape | 115 / 118 (one shadow light) | 240 / 255                 | 600         |
-| Shader programs             | not measured                 | 49 (Low 37)               | 60 (Low 40) |
-| GPU memory                  | not measured                 | 86 MB (before the traces) | 256 MB      |
+|                             | Stage 1                      | Now                     | Budget      |
+| --------------------------- | ---------------------------- | ----------------------- | ----------- |
+| Triangles, portrait         | 6.18 M (one shadow light)    | 520 k                   | 800 k       |
+| Triangles, landscape        | 6.18 M (one shadow light)    | 663 k                   | 800 k       |
+| Draws, portrait / landscape | 115 / 118 (one shadow light) | 242 / 248               | 600         |
+| Shader programs             | not measured                 | 51 (Low 38)             | 60 (Low 40) |
+| GPU memory                  | not measured                 | 160 MB, before the beam | 256 MB      |
 
-Programs are counted after the loading-screen warm-up a phone runs, in single player. They were 85 (Low 73): `compileAsync` compiles everything in the scene graph, drawn or not, so the old body under the player, the old sky and the old fire ring were all built. The warm-up now leaves out a mesh on no layer (`layers.disableAll()`), and in the trial's single player it skips the stand-ins for players who join, fall or are cut, because nobody else exists there. Co-op keeps them, so it is still over. The ordinary game is unchanged at 75 (Low 66), over its limits. Memory comes from the overlay in an older frame. Worst of 64 random places and headings, four of them with people in view (landscape, 3152ec65): Medium 705 k triangles, shadows included, and 269 draws; Low 251 k triangles and 121 draws, with no shadows. Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.** To time the melting there, open a review build with `?look=trial&stats=1`, then again with `&fade=off`, standing in the same place among trees.
+Programs are counted after the loading-screen warm-up a phone runs, in single player. They were 85 (Low 73): `compileAsync` compiles everything in the scene graph, drawn or not, so the old body under the player, the old sky and the old fire ring were all built. The warm-up now leaves out a mesh on no layer (`layers.disableAll()`), and in the trial's single player it skips the stand-ins for players who join, fall or are cut, because nobody else exists there. Co-op keeps them, so it is still over. The ordinary game is unchanged at 75 (Low 66), over its limits. Memory is read from the overlay (Low 59 MB). Low draws 184 k triangles in 96 draws at the start (landscape day, no shadows; portrait 139 k in 87). Worst of 64 random places and headings, four of them with people in view (landscape, 3152ec65): Medium 705 k triangles, shadows included, and 269 draws; Low 251 k triangles and 121 draws, with no shadows. (The figures were older then.) Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.** To time the melting there, open a review build with `?look=trial&stats=1`, then again with `&fade=off`, standing in the same place among trees.
+
+The figures' share, from their files (not measured in game):
+
+|                   | Full   | Past 7 m | Shadow | Art direction |
+| ----------------- | ------ | -------- | ------ | ------------- |
+| Player            | 23,135 | 11,500   | 3,124  | over          |
+| Guardian          | 7,980  | 3,800    | 1,266  | over          |
+| Standing Hollowed | 7,997  | 2,900    | 1,197  | within 8 k    |
+| Seated Hollowed   | 7,999  | 2,899    | 1,428  | within 8 k    |
+
+On Low the lighter copies take over at 2.5 m instead of 7 (`setDetailDistance`).
+
+Their textures take about 14 MB with mipmaps, calculated at one byte a texel for BC7 or ASTC 4x4.
+
+The guardian is 1.4 times a real chihuahua, 32 cm at the shoulder. That is said once, as `GUARDIAN_SIZE` in `figures.ts`; the scene passes no size of its own. Its trunk is a run of cross-sections (`TRUNK` in `guardian.py`: back, belly and width at each step), so the outline is drawn on purpose: withers, a slight arch over the loin, a round croup, a deep chest and a tuck. Judge changes to it as a black silhouette first, from the side and from behind.
+
+Its eyeshine is part of the painted surface (`EyeShine` in `painted.ts`), a lit iris round a dark pupil, brightest along its lower rim, and no mesh or program of its own. So is its blink, a lid that comes down in the shader. It also flicks its ears and looks aside (`idle` in `stride.ts`); its skin is worked out again only while one of those moves.
+
+It walks by footholds (`Stride.follow`): a paw on the ground stays where it was set in the world, and one in the air heads for where the body will need it as it lands. That is what lets it start, stop and turn without sliding. The caller gives a place and a count of strides; after a stop, let the count run on for one more so the feet step in under it. The scene also says how much time passed, and springs on speed and heading give the weight: a dip before the first step, the head into a turn first and the tail against it, a glance up after a stop.
+
+Shader programs by owner, after the warm-up (single player, portrait, day; `look-trial-programs.md` names each one, counted before these figures came in):
+
+| Owner                                         | Medium: game | Medium: trial | Low: game | Low: trial |
+| --------------------------------------------- | ------------ | ------------- | --------- | ---------- |
+| Old player bodies (hair, skin, eyes, clothes) | 31           | 0             | 31        | 0          |
+| Flashlight prop                               | 5            | 3             | 5         | 3          |
+| Rest of the ordinary game                     | 27           | 12            | 26        | 12         |
+| Trial's forest and camp                       | 0            | 17            | 0         | 16         |
+| Trial's figures                               | 0            | 3             | 0         | 3          |
+| Shadow maps                                   | 7            | 11            | 0         | 0          |
+| Post                                          | 5            | 5             | 4         | 4          |
+| **Total**                                     | **75**       | **51**        | **66**    | **38**     |
+
+The figures' three: the player (a skeleton), one surface for both Hollowed and the guardian, and their foot shadows. The player's foot shadows use the game's own program.
 
 How it got there, all in `scatter.ts` and `plants.ts`:
 
@@ -176,9 +248,10 @@ Done since stage 1: the triangle budget, the grown-up player, the dot grid, the 
 
 1. **Frame rate on a real phone.**
 2. **Motion:** models switching with distance and leaf clusters turning as the camera moves, at a real frame rate.
-3. **Real collision** in the simulation, in place of `steer.ts`. The Hollowed and the guardian need skeletons and clips.
+3. **Real collision** in the simulation, in place of `steer.ts`. The Hollowed and the guardian have joints, but need clips the game's own animation can play.
 4. The beam shows from behind as a faint volume past the shoulder (`beam.ts`): one extra shader that adds up the light along each line of sight in eight steps. On Low, which has no program to spare, it is still the game's own cone, which cannot be seen from behind. The target's shadow falls straight behind it, so it hardly shows.
 5. Grass still ends in a hard edge at the trail. Shadows on Low.
+6. **Before multiplayer:** the flashlight arm swings with the last player dressed (`holder` in `player.ts`), so with two players both arms would follow one of them. The hold should read the swing of the character it poses, which is a change in `flashlight-hold.ts`.
 
 It must work for a generated forest, so no fixing the look by placing things by hand. The 16 framing trees in `forest()` are hand-placed today.
 

@@ -23,6 +23,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
 import type { QualityPreset } from '../../engine/quality';
+import { setDetailDistance } from './body';
 import { type Figures, FigureSet, loadFigures } from './figures';
 import { LitAir } from './beam';
 import { createGround, drawnHeight } from './ground';
@@ -309,6 +310,7 @@ export class LookTrial {
     // The hollowed campsite: everything neat, every chair turned to face the dark.
     put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12, 2);
     // Four pale chairs in a perfect row, close by the trail, with their backs to it. One is taken.
+    setDetailDistance(quality.level === 'LOW' ? 2.5 : 7);
     this.figures = new FigureSet(figures);
     this.materials.push(...this.figures.materials);
     this.root.add(this.figures.root);
@@ -324,7 +326,7 @@ export class LookTrial {
     }
     // One more stands where the trail bends, facing whoever comes; and one guardian keeps watch.
     this.figures.place('standing', -1.75, groundHeight(-1.75, -19.4) - 0.02, -19.4, 0.24, 1.1);
-    this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 2.85, 1.12);
+    this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 0.45);
     // By the fire, where the picture opens on bare earth.
     for (const [geometry, x, z, yaw, size, r] of [
       [campLeavings(), 4.25, -2.3, 2.5, 1, 0.45],

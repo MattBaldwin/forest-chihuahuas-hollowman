@@ -2,98 +2,335 @@ import {
   type BufferGeometry,
   Color,
   Group,
+  InstancedMesh,
   type Material,
   Mesh,
   MeshBasicMaterial,
+  Object3D,
+  PlaneGeometry,
+  Quaternion,
   SphereGeometry,
+  Vector3,
 } from 'three';
-import { readBody } from './body';
+import { DEBUG_HANDLES } from '../../debug';
+import { contactBlobMaterial } from '../../engine/contact-shadows';
+import { readBody, showDetail } from './body';
+import guardianColor from './guardian-color.ktx2?url';
+import guardianRelief from './guardian-normal.ktx2?url';
 import guardian from './guardian.bin?url';
+import sittingColor from './hollowed-sitting-color.ktx2?url';
+import sittingRelief from './hollowed-sitting-normal.ktx2?url';
 import sitting from './hollowed-sitting.bin?url';
+import standingColor from './hollowed-standing-color.ktx2?url';
+import standingRelief from './hollowed-standing-normal.ktx2?url';
 import standing from './hollowed-standing.bin?url';
-import { trialMaterial } from './material';
+import { drawnHeight } from './ground';
+import { groundHeight } from './layout';
+import { type EyeShine, loadPaint, type Paint, paintedMaterial } from './painted';
+import { type Ground, idle, Stride } from './stride';
 
-/** Still studies of the trial's creatures (#315): one pose each, no rig. */
+interface Figure {
+  shape: BufferGeometry;
+  paint: Paint;
+}
+
+/** The trial's creatures (#315, #326): one pose each. Two of them have joints and can walk. */
 export interface Figures {
-  standing: BufferGeometry;
-  sitting: BufferGeometry;
-  guardian: BufferGeometry;
+  standing: Figure;
+  sitting: Figure;
+  guardian: Figure;
 }
 
 export async function loadFigures(): Promise<Figures> {
-  const load = async (url: string) => {
-    const response = await fetch(url);
+  const load = async (url: string, color: string, relief: string): Promise<Figure> => {
+    const [response, paint] = await Promise.all([fetch(url), loadPaint(color, relief)]);
     if (!response.ok) throw new Error(`Figure: ${response.status}`);
-    return readBody(await response.arrayBuffer()).geometry;
+    return { shape: readBody(await response.arrayBuffer()).geometry, paint };
   };
-  const [a, b, c] = await Promise.all([load(standing), load(sitting), load(guardian)]);
+  const [a, b, c] = await Promise.all([
+    load(standing, standingColor, standingRelief),
+    load(sitting, sittingColor, sittingRelief),
+    load(guardian, guardianColor, guardianRelief),
+  ]);
   return { standing: a, sitting: b, guardian: c };
 }
 
-/** Eyes: where, how big, and whose light (cold for the forest's, warm for the guardians'). */
+/**
+ * How big the cold light in the Hollowed's eyes is (the guardian's is in its surface: `EyeShine`).
+ * The seated one is flipped left to right, so the face it turns round is towards the trail.
+ */
 const EYES = {
-  standing: {
-    at: [
-      [0.095, 1.589, 0.21],
-      [0.031, 1.617, 0.21],
-    ],
-    r: 0.0062,
-    cold: true,
-  },
-  sitting: { at: [], r: 0, cold: true },
-  guardian: {
-    at: [
-      [0.029, 0.324, 0.169],
-      [-0.029, 0.324, 0.169],
-    ],
-    r: 0.0112,
-    cold: false,
-  },
+  standing: { r: 0.0052, flip: false },
+  sitting: { r: 0.0052, flip: true },
 } as const;
+
+/** The shade under each foot: how far apart its patches are, and one foot's width, length and lead. */
+const SOLES = {
+  standing: { patch: 0.055, wide: 0.2, long: 0.38, ahead: 0.06 },
+  sitting: { patch: 0.055, wide: 0.2, long: 0.38, ahead: 0.06 },
+  guardian: { patch: 0.022, wide: 0.062, long: 0.075, ahead: 0.008 },
+} as const;
+
+/**
+ * How big a guardian is: 1.4 times a real chihuahua (the owner's choice), so 32 cm at the shoulder.
+ * It is said here and nowhere else.
+ */
+const GUARDIAN_SIZE = 1.4;
+/** It looks past whoever comes, up the trail. */
+const GLANCE = { neck: [0, 0.14, 0], head: [0.04, 0.2, -0.05] } as const;
+type Turns = Record<string, readonly [number, number, number]>;
+const added = (a: Turns, b: Turns): Turns =>
+  Object.fromEntries(
+    [...new Set([...Object.keys(a), ...Object.keys(b)])].map((n) => {
+      const [p, q] = [a[n] ?? [0, 0, 0], b[n] ?? [0, 0, 0]];
+      return [n, [p[0] + q[0], p[1] + q[1], p[2] + q[2]] as const];
+    }),
+  );
+
+/** The drawn ground about a figure that stands at (x, z), in its own space. */
+function over(x: number, z: number, yaw: number, size: number): Ground {
+  const [s, c, own] = [Math.sin(yaw) * size, Math.cos(yaw) * size, drawnHeight(x, z)];
+  return (a, b) => (drawnHeight(x + a * c + b * s, z - a * s + b * c) - own) / size;
+}
+
+/** Where a figure touches the ground, in its own space: one point per `patch` metres. */
+function touching(shape: BufferGeometry, patch: number): Vector3[] {
+  const position = shape.getAttribute('position');
+  const spots: Vector3[] = [];
+  const v = new Vector3();
+  for (let i = 0; i < position.count; i++) {
+    v.fromBufferAttribute(position, i);
+    if (v.y > 0.02 || spots.some((s) => Math.hypot(s.x - v.x, s.z - v.z) < patch)) continue;
+    spots.push(v.clone().setY(0));
+  }
+  return spots;
+}
+const MAX_SPOTS = 96;
+const spot = new Object3D();
+const slope = new Vector3();
+const now = new Vector3();
+const turn = new Quaternion();
+const UP = Object3D.DEFAULT_UP;
+
+interface Placed {
+  group: Group;
+  body: Mesh;
+  /** Its patches of shade: from, up to; and how wide the big one is. */
+  spots: [number, number];
+  reach: number;
+  size: number;
+}
 
 export class FigureSet {
   readonly root = new Group();
   readonly materials: Material[];
   private readonly cold = new MeshBasicMaterial({ fog: false });
-  private readonly warm = new MeshBasicMaterial({ fog: false });
-  private readonly skin = trialMaterial({ rim: 0.8, roughness: 0.9 });
+  /** The guardian's, drawn on its own eyes by its own surface. */
+  private readonly shine: EyeShine = {
+    eyes: [new Vector3(), new Vector3()],
+    color: new Color(0),
+    size: 0.0186,
+    blink: { value: 0 },
+  };
+  private readonly skins: Record<keyof Figures, Material>;
   private readonly figures: Figures;
-  /** The guardian's eyes only burn at night: by day they are brown, with a pupil. */
+  private stirred = false;
+  private walking = false;
+  /** When a guardian last took a step (seconds), and where it is watched from. */
+  private walked = 0;
+  private readonly eyes = new Vector3();
+  /** Eyes only burn at night: by day the painted ones show. */
   private readonly night: Mesh[] = [];
+  private readonly placed: Partial<Record<keyof Figures, Placed>> = {};
+  private readonly strides: Partial<Record<keyof Figures, Stride>> = {};
+  /** The dark under their feet, on the characters' own contact-shadow program. */
+  private readonly shade: InstancedMesh;
 
   constructor(figures: Figures) {
     this.figures = figures;
-    this.materials = [this.skin, this.cold, this.warm];
+    this.skins = {
+      standing: paintedMaterial(figures.standing.paint),
+      sitting: paintedMaterial(figures.sitting.paint),
+      guardian: paintedMaterial(figures.guardian.paint, { roughness: 1 }, 2.4, this.shine),
+    };
+    const blob = contactBlobMaterial();
+    blob.userData.occluderFade = false;
+    this.shade = new InstancedMesh(new PlaneGeometry().rotateX(-Math.PI / 2), blob, MAX_SPOTS);
+    this.shade.count = 0;
+    this.shade.frustumCulled = false;
+    this.shade.renderOrder = -1;
+    this.root.add(this.shade);
+    this.materials = [...Object.values(this.skins), this.cold, blob];
   }
 
-  place(kind: keyof Figures, x: number, y: number, z: number, yaw: number, size = 1): void {
+  place(kind: keyof Figures, x: number, y: number, z: number, yaw: number, scale = 1): void {
+    const size = kind === 'guardian' ? scale * GUARDIAN_SIZE : scale;
     const g = new Group();
-    const shape = this.figures[kind];
-    const full = shape.userData.full as number;
-    const body = new Mesh(shape, this.skin);
-    // The shadow comes from the coarse copy that follows in the index.
-    body.onBeforeShadow = () => shape.setDrawRange(full, Infinity);
-    body.onAfterShadow = () => shape.setDrawRange(0, full);
+    const { shape } = this.figures[kind];
+    const body = new Mesh(shape, this.skins[kind]);
+    body.onBeforeRender = (_renderer, _scene, camera) => {
+      this.eyes.setFromMatrixPosition(camera.matrixWorld);
+      showDetail(body, body.geometry, camera);
+    };
+    body.onBeforeShadow = () => showDetail(body, body.geometry, null);
     body.castShadow = body.receiveShadow = true;
     g.add(body);
-    const { at, r, cold } = EYES[kind];
-    for (const p of at) {
-      const eye = new Mesh(new SphereGeometry(r, 10, 8), cold ? this.cold : this.warm);
-      eye.position.set(p[0], p[1], p[2]);
-      if (!cold) this.night.push(eye);
+    if (kind === 'guardian') {
+      this.strides.guardian = new Stride('guardian', body, shape);
+      this.strides.guardian.hold(GLANCE, over(x, z, yaw, size));
+    }
+    const { r, flip } = kind === 'guardian' ? { r: 0, flip: false } : EYES[kind];
+    for (const p of r ? (shape.userData.eyes as number[][]) : []) {
+      const eye = new Mesh(new SphereGeometry(r, 10, 8), this.cold);
+      eye.position.set(p[0]!, p[1]!, p[2]!);
+      // From across the clearing it is still a point of light, never smaller than a pixel or two.
+      eye.onBeforeRender = (_renderer, _scene, camera) => {
+        now.setFromMatrixPosition(eye.matrixWorld);
+        const far = now.distanceTo(slope.setFromMatrixPosition(camera.matrixWorld));
+        eye.scale.setScalar(Math.max(1, (0.0013 * Math.min(far, 25)) / (r * size)));
+        eye.updateMatrix();
+        eye.matrixWorld.multiplyMatrices(g.matrixWorld, eye.matrix);
+      };
+      this.night.push(eye);
       g.add(eye);
     }
-    g.position.set(x, y, z);
+    // Asked for on the smooth ground, it stands on the drawn one: they differ by centimetres.
+    g.position.set(x, y + drawnHeight(x, z) - groundHeight(x, z), z);
     g.rotation.y = yaw;
-    g.scale.setScalar(size);
+    g.scale.set(flip ? -size : size, size, size);
     this.root.add(g);
+    g.updateMatrixWorld(true);
+    if (kind === 'guardian') this.look(g);
+    const spots = touching(shape, SOLES[kind].patch).map((p) => p.applyMatrix4(g.matrixWorld));
+    const middle = spots.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(spots.length);
+    const reach = Math.max(...spots.map((p) => p.distanceTo(middle)));
+    const first = this.shade.count;
+    this.darken(middle, reach * 1.25 + 0.03, 0.34);
+    for (const p of spots) this.darken(p, SOLES[kind].patch * size * 1.15, 0.5);
+    this.placed[kind] = { group: g, body, spots: [first, this.shade.count], reach, size };
   }
 
-  /** Eyes are dull by day and shine at night. */
+  /**
+   * Walks a figure: where it is, which way it faces, and how many strides it has taken. For looking
+   * at the models in motion (the review's recordings); nothing in the trial calls it while playing.
+   */
+  walk(kind: 'standing' | 'guardian', x: number, z: number, yaw: number, strides: number): void {
+    const { group, body, spots, reach, size } = this.placed[kind]!;
+    this.strides[kind] ??= new Stride(kind, body, this.figures[kind].shape);
+    const stride = this.strides[kind];
+    if (kind === 'guardian') {
+      const { blink, turns } = idle(performance.now() / 1000);
+      this.shine.blink.value = blink;
+      const at = performance.now() / 1000;
+      // It looks up at whoever watches, when it has stopped.
+      const watcher = Math.atan2(this.eyes.x - x, this.eyes.z - z) - yaw;
+      stride.follow(strides, { x, z, yaw, size }, over(x, z, yaw, size), turns, {
+        passed: Math.min(0.1, Math.max(1e-3, at - this.walked)),
+        watcher: Math.atan2(Math.sin(watcher), Math.cos(watcher)),
+      });
+      this.walked = at;
+    } else stride.pose(strides, over(x, z, yaw, size));
+    for (const [i, eye] of group.children.filter((c) => c !== body).entries())
+      eye.position.copy(this.strides[kind].eye(i));
+    group.position.set(x, drawnHeight(x, z), z);
+    group.rotation.y = yaw;
+    group.updateMatrixWorld(true);
+    if (kind === 'guardian') this.look(group);
+    // One soft patch goes along under the body, and a dark one under each foot, less as it lifts.
+    const feet = this.strides[kind].feet();
+    const { wide, long, ahead } = SOLES[kind];
+    for (let i = spots[0]; i < spots[1]; i++) {
+      const foot = feet[i - spots[0] - 1];
+      if (i === spots[0]) this.lay(i, x, z, yaw, reach * 2.2 + 0.06, reach * 2.6 + 0.06, 0.34);
+      else if (foot) {
+        const near = Math.max(0, 1 - foot.y / (wide * 0.8));
+        now.set(foot.x, 0, foot.z + ahead).applyMatrix4(group.matrixWorld);
+        const grow = size * (2 - near);
+        this.lay(i, now.x, now.z, yaw, wide * grow, long * grow, 0.72 * near);
+      } else this.lay(i, x, z, yaw, 0, 0, 0);
+    }
+    this.shade.instanceColor!.needsUpdate = true;
+    this.shade.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Its eyes shine from where they are now. */
+  private look(group: Group): void {
+    for (const i of [0, 1] as const)
+      this.shine.eyes[i].copy(this.strides.guardian!.eye(i)).applyMatrix4(group.matrixWorld);
+  }
+
+  private darken(at: Vector3, radius: number, strength: number): void {
+    if (this.shade.count >= MAX_SPOTS) return;
+    this.lay(this.shade.count++, at.x, at.z, 0, radius * 2, radius * 2, strength);
+  }
+
+  /** Lays a patch of shade along the ground, as steep as it is there. */
+  private lay(
+    i: number,
+    x: number,
+    z: number,
+    yaw: number,
+    wide: number,
+    long: number,
+    strength: number,
+  ): void {
+    const e = Math.max(wide, long, 0.05) / 2;
+    const own = drawnHeight(x, z);
+    const [a, b, c, d] = [
+      drawnHeight(x - e, z),
+      drawnHeight(x + e, z),
+      drawnHeight(x, z - e),
+      drawnHeight(x, z + e),
+    ];
+    slope.set(a - b, 2 * e, c - d);
+    // A flat patch on ground that folds: high enough to clear every fold, or one cuts it to a wedge.
+    let over = 0;
+    for (const u of [-1, -0.5, 0, 0.5, 1])
+      for (const v of [-1, -0.5, 0, 0.5, 1]) {
+        const flat = own + ((b - a) * u + (d - c) * v) / 2;
+        over = Math.max(over, drawnHeight(x + u * e, z + v * e) - flat);
+      }
+    spot.position.set(x, own + 0.004 + over, z);
+    spot.quaternion
+      .setFromUnitVectors(UP, slope.normalize())
+      .multiply(turn.setFromAxisAngle(UP, yaw));
+    spot.scale.set(wide, 1, long);
+    spot.updateMatrix();
+    this.shade.setMatrixAt(i, spot.matrix);
+    this.shade.setColorAt(i, new Color().setScalar(strength));
+  }
+
+  /** The guardian stands, but is alive: it blinks, flicks an ear, looks aside. */
+  private stir(): void {
+    const own = this.placed.guardian;
+    if (!own || this.walking) return;
+    const { blink, turns } = idle(performance.now() / 1000);
+    this.shine.blink.value = blink;
+    // Its skin is only worked out again while something other than an eyelid moves.
+    const busy = Object.values(turns).some((t) => t.some((v) => Math.abs(v) > 1e-3));
+    if (!busy && !this.stirred) return;
+    this.stirred = busy;
+    const { x, z } = own.group.position;
+    this.strides.guardian!.hold(
+      busy ? added(GLANCE, turns) : GLANCE,
+      over(x, z, own.group.rotation.y, own.size),
+    );
+    this.look(own.group);
+  }
+
   light(daylight: number): void {
+    this.stir();
+    // A recording's cue (debug builds only): [x, z, yaw, strides] for each walker.
+    if (DEBUG_HANDLES) {
+      const cue = (window as { __FCH_WALKERS__?: Record<string, [number, number, number, number]> })
+        .__FCH_WALKERS__;
+      if (cue?.standing) this.walk('standing', ...cue.standing);
+      this.walking = !!cue?.guardian;
+      if (cue?.guardian) this.walk('guardian', ...cue.guardian);
+    }
     for (const eye of this.night) eye.visible = daylight < 0.4;
-    this.cold.color.copy(COLD).multiplyScalar(0.45 + 2.9 * (1 - daylight));
-    this.warm.color.copy(WARM).multiplyScalar(0.55 + 1.5 * (1 - daylight));
+    this.cold.color.copy(COLD).multiplyScalar(3.3 * (1 - daylight));
+    this.shine.color.copy(WARM).multiplyScalar(daylight < 0.4 ? 1.15 * (1 - daylight) : 0);
   }
 }
 const COLD = new Color('#c4d48a');
