@@ -12,7 +12,14 @@ import {
 } from '../src/comms/comms-store';
 import { RANGE_MARGIN, rayToGround, withinRange } from '../src/comms/ping-aim';
 import { pingTypes, placePing, setPingAimer } from '../src/comms/ping-bridge';
-import { PingMarkerLayer, RING_RADIUS, RING_RISE, WARM_POOL } from '../src/comms/ping-markers';
+import {
+  PingMarkerLayer,
+  RING_RADIUS,
+  RING_RISE,
+  RING_STEM_MAX,
+  slideAlongEdge,
+  WARM_POOL,
+} from '../src/comms/ping-markers';
 import { clockText } from '../src/scenes/downed/status-markers';
 import { bindIntentSink, resetGameState } from '../src/state/game-store';
 import {
@@ -377,14 +384,13 @@ describe('ping markers', () => {
     expect(m.dataset.edge).toBe('false');
     expect(Number(m.style.opacity)).toBeGreaterThanOrEqual(0.85);
     const on = screen(0, RING_RISE, -6);
+    const feet = screen(0, 0, -6);
     expect(xy(m).x).toBeCloseTo(on.x, 0);
-    expect(xy(m).y).toBeCloseTo(on.y, 0);
-    // A short stem from the disc's edge to the ground point under them.
+    expect(xy(m).y).toBeCloseTo(Math.max(on.y, feet.y - RING_RADIUS - RING_STEM_MAX), 0);
+    // A short stem from the disc's edge to the ground point under them, never long.
     const stem = m.children.find((c) => c.style.height !== undefined && c.style.height !== '')!;
-    expect(RING_RADIUS + Number.parseFloat(stem.style.height!)).toBeCloseTo(
-      screen(0, 0, -6).y - on.y,
-      0,
-    );
+    expect(RING_RADIUS + Number.parseFloat(stem.style.height!)).toBeCloseTo(feet.y - xy(m).y, 0);
+    expect(Number.parseFloat(stem.style.height!)).toBeLessThanOrEqual(RING_STEM_MAX + 0.5);
     // No words on the marker: they are in the rows at the top.
     expect(m.children.find((c) => c.textContent === 'Mate')).toBeUndefined();
     // The ring: full when just down, emptying with their time, red in the last quarter.
@@ -413,9 +419,42 @@ describe('ping markers', () => {
     expect(m.dataset.edge).toBe('true');
     expect(xy(m).y).toBeCloseTo(900 - 44, 0);
     expect(Number(/rotate\(([\d.-]+)rad/.exec(arrow.style.transform!)![1])).toBeGreaterThan(0);
+    // With the body under the screen's bottom edge (here, below the home indicator's inset),
+    // it goes to the edge rather than stand on screen over nothing.
+    layer.insets = () => ({ top: 0, right: 0, bottom: 300, left: 0 });
+    where = { x: 0, z: -6 };
+    layer.update(camera, { x: 0, y: 0, z: 0 }, 5, 1600, 900);
+    expect(feet.y).toBeGreaterThan(900 - 300);
+    expect(m.dataset.edge).toBe('true');
+    expect(xy(m).y).toBeCloseTo(900 - 300 - 44, 0);
+    // On the edge it slides clear of a control in its way, along the edge.
+    layer.edgeClear = () => [{ left: 700, top: 500, right: 900, bottom: 600 }];
+    layer.update(camera, { x: 0, y: 0, z: 0 }, 6, 1600, 900);
+    const slid = xy(m);
+    expect(slid.y).toBeCloseTo(900 - 300 - 44, 0);
+    expect(slid.x + RING_RADIUS <= 700 || slid.x - RING_RADIUS >= 900).toBe(true);
     // Its time reads as minutes and seconds.
     expect(clockText(562)).toBe('9:22');
     expect(clockText(5)).toBe('0:05');
+  });
+
+  it('slides a marker on the edge along it, clear of the controls (#296 round 10)', () => {
+    const rect = { left: 44, top: 44, right: 346, bottom: 766 };
+    // On the bottom edge over the stick: it moves along the bottom edge to the nearest clear spot.
+    const stick = { left: 27, top: 673, right: 143, bottom: 790 };
+    const spot = slideAlongEdge(79, 766, 30, rect, [stick]);
+    expect(spot.y).toBe(766);
+    expect(spot.x).toBeGreaterThanOrEqual(143 + 30);
+    expect(spot.x).toBeLessThan(143 + 30 + 4);
+    // Clear already: it stays. On a side edge it moves up or down. Nowhere clear: it stays.
+    expect(slideAlongEdge(200, 766, 30, rect, [stick])).toEqual({ x: 200, y: 766 });
+    const side = slideAlongEdge(346, 500, 30, rect, [
+      { left: 300, top: 430, right: 390, bottom: 560 },
+    ]);
+    expect(side.x).toBe(346);
+    expect(side.y < 430 - 30 || side.y > 560 + 30).toBe(true);
+    const wall = { left: 0, top: 0, right: 390, bottom: 844 };
+    expect(slideAlongEdge(79, 766, 30, rect, [wall])).toEqual({ x: 79, y: 766 });
   });
 
   it('fades a marker out over the end of its life', () => {

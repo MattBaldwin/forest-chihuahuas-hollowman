@@ -595,6 +595,10 @@ export function createGameScene({
         camera: camera.camera,
         heightAt: (x, z) => terrain.heightAt(x, z),
       });
+      // A marker off screen sits on the edge inside the safe area, clear of the touch controls.
+      pings.setEdge(safeInsets, () =>
+        inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : [],
+      );
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();

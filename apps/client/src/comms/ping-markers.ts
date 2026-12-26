@@ -53,6 +53,58 @@ export const RING_RADIUS = 22;
 const RING_LENGTH = 2 * Math.PI * 19;
 /** How high a ring marker's disc sits over the body it marks, metres: a short stem below. */
 export const RING_RISE = 1.1;
+/** A ring marker's stem is never longer than this, CSS px: close up, the disc stays on the body. */
+export const RING_STEM_MAX = 40;
+/** Room kept round a marker on the screen's edge, besides its disc, from the controls, CSS px. */
+const EDGE_CLEAR_GAP = 8;
+
+/** A screen box, CSS px. */
+export interface ScreenBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** The screen's safe-area insets, CSS px. */
+export interface EdgeInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+const NO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/**
+ * Where a marker on the screen's edge goes so its disc (`half` each way) covers none of `boxes`
+ * (#296 round 10: the touch controls). It slides along the edge it is on, the nearest clear spot
+ * first, inside `rect` (the edge's line: its centre's limits); if nothing on that edge is clear,
+ * it stays. Only on the edge: on screen, a marker stays on what it marks.
+ */
+export function slideAlongEdge(
+  x: number,
+  y: number,
+  half: number,
+  rect: ScreenBox,
+  boxes: readonly ScreenBox[],
+): { x: number; y: number } {
+  const covers = (cx: number, cy: number) =>
+    boxes.some(
+      (b) => cx + half > b.left && cx - half < b.right && cy + half > b.top && cy - half < b.bottom,
+    );
+  if (!covers(x, y)) return { x, y };
+  const across = Math.abs(y - rect.top) < 0.5 || Math.abs(y - rect.bottom) < 0.5;
+  const [lo, hi, at] = across ? [rect.left, rect.right, x] : [rect.top, rect.bottom, y];
+  for (let d = 4; d <= hi - lo; d += 4) {
+    for (const v of [at - d, at + d]) {
+      if (v < lo || v > hi) continue;
+      const [cx, cy] = across ? [v, y] : [x, v];
+      if (!covers(cx, cy)) return { x: cx, y: cy };
+    }
+  }
+  return { x, y };
+}
 
 interface Marker {
   root: HTMLDivElement;
@@ -124,6 +176,13 @@ export class PingMarkerLayer {
   private readonly nameOf: (playerId: string) => string | undefined;
   private readonly doc: Document;
   private readonly source: (now: number) => readonly MarkerEntry[];
+  /** The screen's safe-area insets: the edge a marker goes to is inside them. None by default. */
+  insets: () => EdgeInsets = () => NO_INSETS;
+  /**
+   * Screen boxes a marker on the edge slides clear of (the touch controls: #296 round 10). Set
+   * by the scene; none by default.
+   */
+  edgeClear: () => readonly ScreenBox[] = () => [];
 
   /**
    * `source` gives the markers to place each frame: the live pings by default; another layer
@@ -209,22 +268,44 @@ export class PingMarkerLayer {
     const gy = (1 - (behind ? -ground.y : ground.y)) * 0.5 * height;
     let bx = (top.x + 1) * 0.5 * width;
     let by = (1 - top.y) * 0.5 * height;
-    const onScreen =
-      !behind && bx >= EDGE && bx <= width - EDGE && by >= EDGE && by <= height - EDGE;
+    // A ring marker's disc sits on the body, its stem never long (close up, the rise is tall).
+    if (ring) by = Math.max(by, gy - RING_RADIUS - RING_STEM_MAX);
+    // The edge's line, inside the safe area: where a marker's centre may go.
+    const inset = this.insets();
+    const edge = {
+      left: inset.left + EDGE,
+      right: width - inset.right - EDGE,
+      top: inset.top + EDGE,
+      bottom: height - inset.bottom - EDGE,
+    };
+    const inside = bx >= edge.left && bx <= edge.right && by >= edge.top && by <= edge.bottom;
+    // A ring marker is on screen only with the body it stands on (round 10: sideways, close by,
+    // the body was under the screen's bottom edge and the stem ran into the inset).
+    const onScreen = !behind && inside && (!ring || gy <= height - inset.bottom);
     let angle = 0;
     if (!onScreen) {
-      // Push the badge out from the centre along its direction until it meets the inset edge.
-      const cx = width / 2;
-      const cy = height / 2;
+      // Push the badge out from the middle along its direction until it meets the edge's line.
+      const cx = (edge.left + edge.right) / 2;
+      const cy = (edge.top + edge.bottom) / 2;
       const dx = gx - cx;
       let dy = gy - cy;
       if (behind) dy = Math.max(dy, Math.abs(dx) * 0.2 + 1); // behind reads as "below"
-      const sx = (cx - EDGE) / Math.max(Math.abs(dx), 1e-6);
-      const sy = (cy - EDGE) / Math.max(Math.abs(dy), 1e-6);
+      const sx = (edge.right - cx) / Math.max(Math.abs(dx), 1e-6);
+      const sy = (edge.bottom - cy) / Math.max(Math.abs(dy), 1e-6);
       const s = Math.min(sx, sy);
       bx = cx + dx * s;
       by = cy + dy * s;
       angle = Math.atan2(dy, dx);
+      // Along the edge, clear of the controls; it still points the same way.
+      const spot = slideAlongEdge(
+        bx,
+        by,
+        (ring ? RING_RADIUS : BADGE_HALF) + EDGE_CLEAR_GAP,
+        edge,
+        this.edgeClear(),
+      );
+      bx = spot.x;
+      by = spot.y;
     }
     // A ring marker stays on the body it marks (#296 round 10): it never moves to make room.
     if (onScreen && player && !ring) {
