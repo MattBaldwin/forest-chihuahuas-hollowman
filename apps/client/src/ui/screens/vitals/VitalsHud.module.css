@@ -223,19 +223,20 @@ section.vitals {
 
 .staminaMark {
   flex: none;
+  display: grid;
+  place-items: center;
   width: 20px;
   height: 14px;
-  overflow: visible;
-  fill: none;
-  stroke: var(--color-moon);
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  color: var(--color-moon);
   filter: drop-shadow(0 0 1px rgb(0 0 0 / 80%));
 }
 
+.staminaMark > svg {
+  overflow: visible;
+}
+
 .staminaRow[data-tired='true'] .staminaMark {
-  stroke: var(--color-fog);
+  color: var(--color-fog);
 }
 
 .staminaTrack {

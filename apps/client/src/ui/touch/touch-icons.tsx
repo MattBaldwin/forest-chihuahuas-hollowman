@@ -8,6 +8,10 @@ import { CarvedIcon } from '../icons/CarvedIcon';
 
 /** The least box a touch glyph is drawn in (#336): 20 pt, the ink filling it. */
 export const GLYPH_MIN = 20;
+/** #296 round 7: the small buttons' glyphs, 20% over the old 20 pt. */
+export const GLYPH_SMALL = 24;
+/** #296 round 7: the corner button's glyph, as a share of its disc (84 pt: 39 pt). */
+export const CORNER_GLYPH = 0.465;
 
 export function TouchGlyph({ name, size = 26 }: { name: TouchIcon; size?: number }) {
   return <CarvedIcon name={name} size={size} />;

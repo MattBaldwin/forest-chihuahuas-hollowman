@@ -21,6 +21,8 @@ const NAMES = [
   'chat',
   'map',
   'pack',
+  'stamina',
+  'share',
 ];
 
 test('every carved glyph is solid at 20 px and differs by silhouette (#336)', async ({ page }) => {

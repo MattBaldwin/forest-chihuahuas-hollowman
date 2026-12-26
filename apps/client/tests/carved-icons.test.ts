@@ -28,6 +28,8 @@ describe('the carved glyphs', () => {
         'chat',
         'map',
         'pack',
+        'stamina',
+        'share',
       ].sort(),
     );
     for (const n of CARVED_NAMES) expect(CARVED[n].length, n).toBeGreaterThan(200);

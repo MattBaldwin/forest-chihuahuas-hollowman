@@ -117,10 +117,14 @@
   }
 }
 
-/* Every choice: the same height, its label centred. */
+/* Every choice: the same height, its label centred. #296 round 7: each a carved piece, its fill
+   and edge drawn by `CarvedEdge` from --carve-fill and --carve-stroke (the text stays smooth). */
 .sheet :global(.btn) {
+  position: relative;
   min-height: 48px;
   text-align: center;
+  --carve-fill: var(--color-panel);
+  --carve-stroke: var(--color-line-strong);
 }
 
 /* The way back: the one filled, amber choice. */
@@ -128,6 +132,8 @@
   color: var(--color-night);
   background: var(--color-flame);
   border-color: var(--color-flame);
+  --carve-fill: var(--color-flame);
+  --carve-stroke: var(--color-flame);
 }
 
 /* Focus by keyboard: a ring round the button, its fill unchanged (a fill change read as a
@@ -145,6 +151,8 @@
     color: var(--color-night);
     background: #ffd27f;
     border-color: #ffd27f;
+    --carve-fill: #ffd27f;
+    --carve-stroke: #ffd27f;
   }
 }
 
@@ -153,6 +161,8 @@
   color: var(--color-ink);
   background: transparent;
   border-color: var(--hud-panel-border);
+  --carve-fill: transparent;
+  --carve-stroke: var(--hud-panel-border);
 }
 
 .confirm {
@@ -173,6 +183,8 @@
   background: transparent;
   border-color: var(--color-blood);
   color: var(--color-danger-text);
+  --carve-fill: transparent;
+  --carve-stroke: var(--color-blood);
 }
 
 /* The game code: large, to read out across a room, with its share button. */
@@ -218,6 +230,8 @@
   color: var(--color-flame);
   background: transparent;
   border-color: rgb(255 196 92 / 55%);
+  --carve-fill: transparent;
+  --carve-stroke: rgb(255 196 92 / 55%);
 }
 
 /* The settings scroll inside the sheet; the title, the heading and Done stay in view. */

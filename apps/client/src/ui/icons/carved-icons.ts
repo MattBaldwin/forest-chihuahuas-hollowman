@@ -25,7 +25,9 @@ export type CarvedName =
   | 'pickUp'
   | 'chat'
   | 'map'
-  | 'pack';
+  | 'pack'
+  | 'stamina'
+  | 'share';
 
 interface Carving {
   /** The solid shapes. */
@@ -185,45 +187,44 @@ function build(): Record<CarvedName, Carving> {
     cuts: [...xfAll(BOOT_CUTS, jumpOpts), slit(3.6, 20.9, 9.6, 20.6, 0.7)],
   };
 
-  // Crouch: a hooded figure down on one knee, hunched low under a bough: plainly a person
-  // getting low, drawn from the same parts as Dodge's.
+  // Crouch: a hooded figure down on one knee, hunched low: plainly a person getting low.
+  // #296 round 7: fewer parts (no bough), thicker limbs, larger, so it reads at 20 px.
   // prettier-ignore
   const crouch: Carving = {
     body: [
-      taper([[1.4, 7.4], [5.6, 4.4], [12, 3.2], [18.4, 4.4], [22.6, 7.4]], 2.2, 1.6),
-      slit(5.2, 4.8, 4.4, 8.4, 1.6),
-      slit(19, 4.8, 19.8, 8.4, 1.6),
-      // Hooded head, the hood's peak behind it.
-      ell(14, 11.2, 2.7, 2.6, 0, 360, 10),
-      P(11.2, 10.6, 10.2, 13.2, 12.6, 12.6),
-      // Hunched back, the knee up in front, the other knee down, a hand reaching forward.
-      taper([[12.8, 13.4], [10.2, 15.8], [8.8, 18.4]], 4.4, 3.8),
-      taper([[9.6, 18.4], [14.4, 17.4], [15.6, 22.4]], 2.8, 2.3),
-      taper([[8.6, 18.8], [7.4, 22], [3.6, 22.4]], 2.8, 2.1),
-      taper([[12.4, 14.6], [16.2, 16], [18.6, 19.6]], 2, 1.6),
+      // Hooded head, the hood's peak falling behind it.
+      ell(13.8, 6.6, 3.3, 3.2, 0, 360, 12),
+      P(10.6, 5.6, 9.0, 10.0, 12.6, 9.0),
+      // Hunched back, the knee up in front, the other knee down, a hand on the knee.
+      // Each limb in straight pieces that overlap at the joint: a bent band folds over itself at
+      // the inside of the bend and leaves a hole there (#296 round 7).
+      taper([[12.6, 9.4], [10.2, 12.4]], 6.2, 5.8),
+      taper([[10.6, 11.6], [8.6, 16.8]], 5.8, 5.2),
+      taper([[8.4, 17.2], [15.2, 15.4]], 3.9, 3.7),
+      taper([[14.6, 15.0], [16.6, 21.8]], 3.7, 3.3),
+      taper([[8.6, 16.6], [7.4, 21.2]], 3.9, 3.5),
+      taper([[8.6, 20.6], [2.4, 21.8]], 3.3, 3.0),
+      taper([[12.2, 10.8], [16.6, 13.4]], 2.8, 2.6),
     ],
-    cuts: [
-      // The dark of the hood's opening, and the lit edge of the back.
-      slit(15.2, 10, 15.6, 12.8, 1.4),
-      slit(9.4, 16.4, 11.6, 14, 0.8),
-      slit(6.4, 6.0, 11, 4.0, 0.6),
-    ],
+    // The dark of the hood's opening.
+    cuts: [slit(15.2, 5.2, 15.8, 8.4, 1.6)],
   };
 
   // Dodge (#296 round 6 review: not a sprint): a figure sidestepping, low and leaning away, one
-  // leg still planted, under a hooked arrow arcing over to where it goes. No speed streaks.
+  // leg still planted, under a hooked arrow arcing over to where it goes. #296 round 7: fewer
+  // parts (no arm, no cuts) and thicker limbs and arrow, so it reads at 20 px.
   // prettier-ignore
   const dodge: Carving = {
     body: [
-      ell(9.4, 9.2, 2.4, 2.4, 0, 360, 10),
-      taper([[10.8, 11.6], [12.4, 14.4], [13.4, 16.8]], 4.4, 3.6),
-      taper([[13.6, 16.4], [17.4, 19.2], [21, 21.8]], 2.6, 2.1),
-      taper([[12.6, 17], [10, 19.4], [10.6, 22.6]], 2.6, 2.2),
-      taper([[11.4, 12.4], [7.8, 13.6], [5.2, 16.2]], 2, 1.5),
-      taper([[20.8, 12.6], [19.6, 7.4], [16, 3.8], [11, 2.6], [6.6, 3.6]], 1.5, 2),
-      P(3.4, 4.6, 6.1, 1.2, 7.2, 6),
+      ell(8.8, 9.2, 2.9, 2.9, 0, 360, 12),
+      taper([[10.4, 11.4], [13.4, 17.0]], 5.4, 4.6),
+      taper([[13.0, 16.2], [21.4, 21.8]], 3.6, 3.0),
+      taper([[13.0, 16.6], [10.2, 19.8]], 3.6, 3.3),
+      taper([[10.4, 19.0], [10.6, 22.6]], 3.3, 3.0),
+      taper([[21.0, 13.0], [19.8, 7.6], [16.0, 3.8], [11.0, 2.6], [7.0, 3.4]], 2.2, 2.6),
+      P(2.6, 4.8, 6.4, 0.6, 8.2, 6.6),
     ],
-    cuts: [slit(12.2, 12.6, 13.6, 15.8, 0.8), slit(8.4, 8.2, 10.4, 7.8, 0.6)],
+    cuts: [],
   };
 
   // Light (#296 round 6 review): one joined piece, handle and flared head, larger, and three
@@ -428,7 +429,40 @@ function build(): Record<CarvedName, Carving> {
     ],
   };
 
+  // Stamina (#296 round 7: no stock parts): a gust, three cut bands, the top one curling up and
+  // the middle one down. Each curl is wider than half its band, so no band folds over itself.
+  // prettier-ignore
+  const stamina: Carving = {
+    body: [
+      taper([[2.6, 7.6], [15.6, 7.6], ...ell(15.6, 4.8, 2.8, 2.8, 90, -130, 8).slice(1)], 2.6, 1.7),
+      taper([[1.4, 12.6], [19.4, 12.6], ...ell(19.4, 15.4, 2.8, 2.8, -90, 150, 8).slice(1)], 2.6, 1.7),
+      taper([[5.2, 18.6], [13.2, 18.6]], 2.4, 2.0),
+    ],
+    cuts: [],
+  };
+
+  // Share (#296 round 7: a link, cut like the rest, not a phone's share mark): two chain links,
+  // one through the other, on the diagonal.
+  const link = (cx: number, cy: number): Poly =>
+    xf([...ell(cx - 3, cy, 3.8, 3.8, 90, 270, 8), ...ell(cx + 3, cy, 3.8, 3.8, -90, 90, 8)], {
+      r: -45,
+      cx,
+      cy,
+    });
+  const linkHole = (cx: number, cy: number): Poly =>
+    xf([...ell(cx - 3, cy, 1.6, 1.6, 90, 270, 5), ...ell(cx + 3, cy, 1.6, 1.6, -90, 90, 5)], {
+      r: -45,
+      cx,
+      cy,
+    });
+  const share: Carving = {
+    body: [link(8.6, 15.4), link(15.4, 8.6)],
+    cuts: [linkHole(8.6, 15.4), linkHole(15.4, 8.6)],
+  };
+
   return {
+    stamina,
+    share,
     attack,
     interact,
     jump,
@@ -494,6 +528,8 @@ function toPath(poly: readonly Pt[], positive: boolean): string {
 }
 
 const NAMES: readonly CarvedName[] = [
+  'stamina',
+  'share',
   'attack',
   'interact',
   'jump',

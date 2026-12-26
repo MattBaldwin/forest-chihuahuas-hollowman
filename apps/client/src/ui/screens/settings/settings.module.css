@@ -122,24 +122,21 @@
   width: var(--thumb);
   height: var(--thumb);
   margin-top: calc((var(--track) - var(--thumb)) / 2);
-  border: 3px solid var(--color-night);
+  border: 0;
   border-radius: 50%;
-  background: var(--color-flame);
-  box-shadow:
-    0 0 0 1px var(--color-ember),
-    0 0 12px rgb(255 122 47 / 45%);
+  /* #296 round 7: a carved knob (`carved-controls.ts`), its glow round it. */
+  background: var(--carve-thumb, var(--color-flame)) center / 100% 100% no-repeat;
+  box-shadow: 0 0 12px rgb(255 122 47 / 45%);
   transition: box-shadow var(--transition-fast);
 }
 .range::-moz-range-thumb {
   width: var(--thumb);
   height: var(--thumb);
   box-sizing: border-box;
-  border: 3px solid var(--color-night);
+  border: 0;
   border-radius: 50%;
-  background: var(--color-flame);
-  box-shadow:
-    0 0 0 1px var(--color-ember),
-    0 0 12px rgb(255 122 47 / 45%);
+  background: var(--carve-thumb, var(--color-flame)) center / 100% 100% no-repeat;
+  box-shadow: 0 0 12px rgb(255 122 47 / 45%);
 }
 .range:focus-visible::-webkit-slider-thumb {
   box-shadow:
@@ -172,9 +169,10 @@
   width: 48px;
   height: 28px;
   margin: 0;
-  border: 1px solid var(--color-line-strong);
+  /* #296 round 7: a carved track (`carved-controls.ts`); the border keeps the box's size. */
+  border: 1px solid transparent;
   border-radius: 14px;
-  background: var(--color-night);
+  background: var(--carve-switch, var(--color-night)) center / 100% 100% no-repeat;
   cursor: pointer;
   transition:
     background var(--transition-fast),
@@ -188,18 +186,18 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--color-ink-soft);
+  background: var(--carve-knob, var(--color-ink-soft)) center / 100% 100% no-repeat;
   transition:
     transform var(--transition-fast),
     background var(--transition-fast);
 }
 .switch:checked {
-  border-color: var(--color-ember);
-  background: linear-gradient(90deg, var(--color-ember-deep), var(--color-ember));
+  border-color: transparent;
+  background: var(--carve-switch-on, var(--color-ember)) center / 100% 100% no-repeat;
 }
 .switch:checked::before {
   transform: translateX(20px);
-  background: var(--color-flame);
+  background: var(--carve-knob-on, var(--color-flame)) center / 100% 100% no-repeat;
 }
 .switch:focus {
   outline: none;
@@ -261,9 +259,13 @@
   color: var(--color-ink);
 }
 .segment input:checked + span {
+  position: relative;
   color: var(--color-night);
   background: linear-gradient(180deg, var(--color-flame), var(--color-ember));
   box-shadow: 0 0 10px rgb(255 122 47 / 35%);
+  /* #296 round 7: drawn as a carved piece (`CarvedEdge`), flame with an ember edge. */
+  --carve-fill: var(--color-flame);
+  --carve-stroke: var(--color-ember);
 }
 .segment input:focus-visible + span {
   outline: 2px solid var(--color-ember);

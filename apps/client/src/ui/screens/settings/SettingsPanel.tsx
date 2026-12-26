@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { QUALITY_LEVELS, type QualityLevel } from '../../../engine/quality';
 import { benchUrl } from '../../../engine/perf/bench-url';
 import { touchPrimary } from '../../../engine/touch';
@@ -7,6 +7,7 @@ import { SoundSettings } from '../SoundSettings';
 import { TouchSettings } from '../../touch/TouchSettings';
 import { CombatSettings } from './CombatSettings';
 import { SegmentedRow, SettingsSection, SliderRow, SwitchRow } from './controls';
+import { CARVED_CONTROL_VARS } from '../../carved/carved-controls';
 import styles from './settings.module.css';
 
 const QUALITY_OPTIONS = QUALITY_LEVELS.map((q) => ({
@@ -52,6 +53,8 @@ export function SettingsPanel({
       data-testid="settings-panel"
       // In the game's menu the menu is the frame: no second box inside it (#296 round 7).
       data-in-game={inGame ? 'true' : undefined}
+      // #296 round 7: the carved knobs and track (`carved-controls.ts`).
+      style={CARVED_CONTROL_VARS as CSSProperties}
     >
       <SettingsSection title="Graphics">
         <SegmentedRow

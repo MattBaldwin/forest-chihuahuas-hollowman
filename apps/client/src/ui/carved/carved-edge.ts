@@ -81,3 +81,29 @@ export function carvedRoundRect(w: number, h: number, r: number, cut: CarveCut):
   pts.push(...facets(pts[pts.length - 1]!, pts[0]!, cut, 4));
   return `M${pts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}Z`;
 }
+
+/** Round buttons' rims (#296 round 7: "a slightly rough rim"): a little more than a panel's. */
+export const DISC_CHISEL = 0.8;
+
+/**
+ * A `d`-wide disc, carved, as one closed SVG path in a `d` by `d` box: short straight facets round
+ * the circle, each corner pulled in by up to `chisel` (never out, so the disc never grows).
+ */
+export function carvedDisc(d: number, cut: CarveCut): string {
+  const r = d / 2;
+  const step = cut.step ?? CARVE_STEP;
+  const n = Math.max(12, Math.round((Math.PI * d) / step));
+  const pts: Pt[] = [];
+  for (let k = 0; k < n; k++) {
+    const a = (2 * Math.PI * k) / n;
+    const rr = r - ((carveHash(cut.seed, 9, k) + 1) / 2) * cut.chisel;
+    pts.push([r + rr * Math.cos(a), r + rr * Math.sin(a)]);
+  }
+  return `M${pts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}Z`;
+}
+
+/** `carvedDisc` as a CSS `url()` for a mask (the disc opaque, the rest clear). */
+export function carvedDiscMask(d: number, cut: CarveCut): string {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${f(d)}' height='${f(d)}' viewBox='0 0 ${f(d)} ${f(d)}'><path d='${carvedDisc(d, cut)}'/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}

@@ -2,6 +2,7 @@ import { MAX_PLAYERS } from '@fch/protocol';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import { CarvedEdge } from '../carved/CarvedEdge';
+import { CarvedIcon } from '../icons/CarvedIcon';
 import styles from './GameMenu.module.css';
 import { joinLink } from './lobby-labels';
 import { SettingsPanel } from './settings/SettingsPanel';
@@ -77,11 +78,12 @@ export function GameMenu({
             </h2>
             <button
               type="button"
-              className={`btn ${styles.primary} ${styles.done}`}
+              className={`btn carved ${styles.primary} ${styles.done}`}
               autoFocus={keyboardFirst}
               data-testid="menu-settings-done"
               onClick={() => setView('MAIN')}
             >
+              <CarvedEdge seed={81} />
               Done
             </button>
             <div className={styles.settingsWrap} data-more={more.below ? 'true' : 'false'}>
@@ -129,19 +131,21 @@ export function GameMenu({
                 </p>
                 <button
                   type="button"
-                  className={`btn ${styles.primary}`}
+                  className={`btn carved ${styles.primary}`}
                   autoFocus={keyboardFirst}
                   data-testid="leave-stay"
                   onClick={() => setView('MAIN')}
                 >
+                  <CarvedEdge seed={82} />
                   Stay
                 </button>
                 <button
                   type="button"
-                  className={`btn ${styles.leave}`}
+                  className={`btn carved ${styles.leave}`}
                   data-testid="leave-confirm"
                   onClick={() => goTo('MENU')}
                 >
+                  <CarvedEdge seed={83} />
                   Leave
                 </button>
               </div>
@@ -149,27 +153,30 @@ export function GameMenu({
               <>
                 <button
                   type="button"
-                  className={`btn ${styles.primary}`}
+                  className={`btn carved ${styles.primary}`}
                   autoFocus={keyboardFirst}
                   data-testid="menu-back"
                   onClick={onClose}
                 >
+                  <CarvedEdge seed={84} />
                   Back to game
                 </button>
                 <button
                   type="button"
-                  className={`btn ${styles.quiet}`}
+                  className={`btn carved ${styles.quiet}`}
                   data-testid="menu-open-settings"
                   onClick={() => setView('SETTINGS')}
                 >
+                  <CarvedEdge seed={85} />
                   Settings
                 </button>
                 <button
                   type="button"
-                  className={`btn ${styles.quiet}`}
+                  className={`btn carved ${styles.quiet}`}
                   data-testid="leave-game"
                   onClick={() => setView('LEAVE')}
                 >
+                  <CarvedEdge seed={86} />
                   Leave game
                 </button>
               </>
@@ -243,22 +250,14 @@ function ShareButton({ code }: { code: string }) {
   return (
     <button
       type="button"
-      className={`btn ${styles.share}`}
+      className={`btn carved ${styles.share}`}
       data-testid="menu-share"
       data-mode={mode}
       onClick={() => void share()}
     >
-      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
-        {/* A box with an arrow leaving it: share, on either platform. */}
-        <path
-          d="M10 2.5v9M6.5 6 10 2.5 13.5 6M6 9.5H4.5v8h11v-8H14"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <CarvedEdge seed={87} />
+      {/* Two chain links: the join link, cut like every glyph (#296 round 7). */}
+      <CarvedIcon name="share" size={20} />
       <span>{copied ? 'Link copied' : mode === 'SHARE' ? 'Share' : 'Copy link'}</span>
     </button>
   );
