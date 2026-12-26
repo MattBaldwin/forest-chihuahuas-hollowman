@@ -8,6 +8,52 @@ const UP = new Vector3(0, 1, 0);
 const CLEAR = 1;
 
 /**
+ * The lowest the player may look (radians), for a rig whose crosshair is tilted by `aimTilt`: its
+ * line never points further down than 60 degrees, where some of the way ahead is still in view.
+ */
+export const lowestLook = (aimTilt: number): number => -Math.PI / 3 - aimTilt;
+
+/** The beam lands no further ahead of the player than this, and no nearer (m). */
+const FAR = 7;
+const CLOSE = 0.9;
+/** The lamp hangs at the hip: aimed a little higher far off, it finds a face as well as a chest (m). */
+const LIFT = 0.4;
+/** How high the lamp is held (m). */
+const HAND = 1;
+/** Looking less far down than `from` (rad), a beam `length` m long there grows at `rate` a radian. */
+const EVEN = { from: (21 * Math.PI) / 180, length: 3.9, rate: (0.085 * 180) / Math.PI } as const;
+
+/**
+ * Where the beam goes when the view does: `point`, on the crosshair's line, is moved along it,
+ * within reach of a held light (on level ground upright, below it on a wide screen). Looking
+ * down, the line reaches the player's own feet and passes behind them; the beam stops ahead of
+ * them, or it would fold up from a long one to a spot, and back, within a few degrees.
+ */
+export function landBeam(
+  eye: Vector3,
+  at: { x: number; y: number; z: number },
+  point: Vector3,
+  portrait: number,
+): void {
+  const [dx, dy, dz] = [point.x - eye.x, point.y - eye.y, point.z - eye.z];
+  const all = Math.hypot(dx, dz);
+  if (all < 1e-6) return;
+  const back = Math.hypot(at.x - eye.x, at.z - eye.z);
+  const reach = Math.max(back + CLOSE, Math.min(all, back + FAR));
+  const share = reach / all;
+  const lift = LIFT * Math.min(1, (reach - back - CLOSE) / (FAR - CLOSE));
+  let y = eye.y + dy * Math.min(1, share) + lift;
+  const down = Math.atan2(-dy, all);
+  if (down > 0 && down < EVEN.from && portrait < 1) {
+    // On a wide screen the line starts beside the player and overtakes the beam just below level: a
+    // degree would shorten it by a sixth. It starts down earlier there, and evenly.
+    const long = (EVEN.length * Math.exp(EVEN.rate * (EVEN.from - down))) / (1 - portrait);
+    y = Math.min(y, at.y + HAND - (reach - back) * Math.tan(Math.asin(HAND / long)));
+  }
+  point.set(eye.x + dx * share, y, eye.z + dz * share);
+}
+
+/**
  * How much of the glow an eye sees, 0 to 1. It is drawn on the outside of its cone, so from within
  * there is none: it has to fade before, or it goes out between two frames.
  */

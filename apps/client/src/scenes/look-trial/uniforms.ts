@@ -1,4 +1,4 @@
-import { Color, Vector3, Vector4 } from 'three';
+import { Color, type Texture, Vector3, Vector4 } from 'three';
 import { MOON_DIRECTION } from '../../engine/look/night-sky';
 import { DARK_PLACES } from './layout';
 import { OPENINGS } from './openings';
@@ -70,9 +70,6 @@ export const SCRIPT: Readonly<Record<'day' | 'night', Script>> = {
   },
 };
 
-/** How many lanterns light their surroundings at once. */
-export const LAMPS = 3;
-
 /** Shared by every material in the trial: one update retunes the scene. */
 export const T = {
   ltTime: { value: 0 },
@@ -86,14 +83,15 @@ export const T = {
   ltDark: { value: new Color() },
   ltMist: { value: new Color() },
   ltPlaces: { value: DARK_PLACES.map((p) => new Vector4(...p)) },
-  /** The lanterns nearest the camera: where, and how bright (0 by day). */
   /** What is going: x, z and how much is left (`Openings`). */
   /** How far from the camera shadows show (m). */
   ltShade: { value: 1e6 },
   /** The player's chest while the camera follows them, or far below the camera (`BOUGH`). */
   ltWho: { value: new Vector3(0, -1e6, 0) },
   ltOpen: { value: Array.from({ length: OPENINGS }, () => new Vector3(1e6, 1e6, 1)) },
-  ltLamps: { value: Array.from({ length: LAMPS }, () => new Vector4(0, -99, 0, 0)) },
+  /** Which lanterns light what (`lampMap`): none yet. */
+  ltLampMap: { value: null as Texture | null },
+  ltLampArea: { value: new Vector4(0, 0, 0, 0) },
   ltZenith: { value: new Color() },
   ltHorizon: { value: new Color() },
   ltCloudLit: { value: new Color() },

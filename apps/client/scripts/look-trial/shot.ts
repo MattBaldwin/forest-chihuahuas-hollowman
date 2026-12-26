@@ -10,6 +10,7 @@
  * models change at the pace a player sees. It says nothing about the speed of a phone.
  * PLAY='[[first frame,last frame,x0,y0,x1,y1,frames to get there],...]' with FILM films the game as played,
  * for LAST=300 frames: fingers on the glass, the follow camera, and the simulation's clock in step.
+ * FIRST=100 leaves out the frames before that.
  * QUALITY=low|medium|high picks the preset. OVERDRAW=1 paints how often each pixel is drawn instead
  * of the picture (after the depth test, before post) (5/255 a layer); use it
  * with the query "look=trial&debug=gl&nopost".
@@ -263,6 +264,7 @@ async function play(rate: number): Promise<void> {
   const down = new Map<number, { x: number; y: number; id: number }>();
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd') =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...down.values()] });
+  const start = Number(process.env.FIRST ?? 0); // the way there is not drawn
   for (let i = -20; i <= Number(process.env.LAST ?? 300); i++) {
     for (const [id, [first, last, x0, y0, x1, y1, over]] of fingers.entries()) {
       const t = Math.min(1, (i - first!) / over!);
@@ -278,6 +280,7 @@ async function play(rate: number): Promise<void> {
         await send('touchMove');
       }
     }
+    if (start) await blind(i < start - 40);
     const [url, note] = await page.evaluate((ms) => {
       const w = window as unknown as Handles & { __step(ms: number): number; __note?: unknown };
       if (!w.__step(ms)) throw new Error('No frame was waiting');
@@ -290,7 +293,10 @@ async function play(rate: number): Promise<void> {
     }, 1000 / rate);
     // Long enough for the simulation to notice the time and answer.
     await page.waitForTimeout(60);
-    if (i < 0) continue;
+    if (i < start) {
+      if (i % 10 === 0) console.log(i, note);
+      continue;
+    }
     if (i % 10 === 0) console.log(i, note);
     const name = `-${String(i).padStart(4, '0')}.jpg`;
     writeFileSync(out!.replace('.png', name), Buffer.from(url!.split(',')[1]!, 'base64'));

@@ -16,7 +16,8 @@ import { plainNear } from './flag';
 import { DARK_PLACES } from './layout';
 import { LEAF_CELL } from './textures';
 import { OPENINGS, TRUNK_REACH } from './openings';
-import { LAMPS, T } from './uniforms';
+import { T } from './uniforms';
+import { LAMP_PARS } from './lamp-map';
 
 /**
  * The trial's one surface shader (#315), as patches on three's own lit materials so shadows, the
@@ -76,7 +77,7 @@ uniform vec3 ltGlow;
 uniform vec3 ltDark;
 uniform vec3 ltMist;
 uniform vec4 ltPlaces[ ${DARK_PLACES.length} ];
-uniform vec4 ltLamps[ ${LAMPS} ];
+${LAMP_PARS}
 float ltDarkness( vec3 p ) {
   float k = 0.0;
   for ( int i = 0; i < ${DARK_PLACES.length}; i ++ ) {
@@ -148,7 +149,7 @@ ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind ? 'attribute float aWind;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; varying float vLtKeep; attribute vec2 aCard;' : ''}
-${o.leaves ? CLEAR + BOUGH : ''}
+${o.leaves ? CLEAR : ''}${o.leaves || o.opens ? BOUGH : ''}
 ${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${o.melts ? 'attribute float aHold;' : ''}
 attribute float aSwap; varying float vLtSwap;
@@ -182,7 +183,10 @@ ${
   // Whole, since a trunk cut open shows its shell. A hollow in its side goes with it.
   o.opens
     ? /* glsl */ `vLtKeep = ltKeep( ltModel[ 3 ].xyz );
-transformed *= step( 1e-3, vLtKeep );`
+vec3 ltBole = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
+transformed *= step( 1e-3, vLtKeep );
+// A branch goes with the needles on it, or it would lie bare across the picture.
+if ( position.y > 1.2 ) vLtKeep = min( vLtKeep, mix( 1.0, smoothstep( 0.3, 0.6, ltBough( ltBole ) ), smoothstep( 0.55, 0.8, length( position.xz ) ) ) );`
     : o.melts
       ? HOLD
       : ''
@@ -328,16 +332,28 @@ const OPEN_VIEW = /* glsl */ `if ( vLtCrown < 0.5 && distance( vLtLeaf, vec2( 0.
 function fragmentPars(o: SurfaceOptions, struct: string, direct: string): string {
   const [knee, cap] = o.rim ? ['1.0', '0.8'] : o.leaves ? ['4.0', '3.5'] : ['3.0', '3.0'];
   return /* glsl */ `
+// Lamps and fires are warm, and what grows has almost no red to give back: lit by them it would
+// turn acid. The eye takes the light's own colour for granted there: part of the green goes amber.
+vec3 ltAmber( vec3 c, float warm ) {
+  float green = max( 0.0, c.g - c.r ) * warm * ( 1.0 - ltDay );
+  return c + green * vec3( 0.75, - 0.3, 0.0 );
+}
 float ltBroad = 1.0; // 0 where a surface is too thin on the screen for a lit edge
 #undef RE_Direct
 #define RE_Direct LtDirect
-void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, const in vec3 v, const in vec3 cc, const in ${struct} material, inout ReflectedLight reflected ) {
+void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, const in vec3 v, const in vec3 cc, const in ${struct} given, inout ReflectedLight reflected ) {
   // A flashlight or a fire falls off so steeply that what is close burns out before what is far
   // shows. The eye adapts: past a level, more light adds less. People keep more of it than leaves.
   IncidentLight lamp = light;
   float most = max( max( light.color.r, light.color.g ), light.color.b );
+  ${struct} material = given;
+  material.diffuseColor = ltAmber( given.diffuseColor, smoothstep( 0.05, 0.6, ( light.color.r - light.color.b ) / max( most, 1e-3 ) ) );
   float over = max( most - ${knee}, 0.0 );
   lamp.color *= mix( ( min( most, ${knee} ) + over * ${cap} / ( ${cap} + over ) ) / max( most, 1e-3 ), 1.0, ltDay );
+  ${
+    // The hearts of a crown are smooth balls: in a beam only the leaves round them should show.
+    o.leaves ? 'if ( vLtCrown < - 0.5 ) lamp.color *= mix( 0.22, 1.0, ltDay );' : ''
+  }
   ${direct}( lamp, gp, n, v, cc, material, reflected );
   float nl = dot( n, light.direction );
   ${
@@ -349,7 +365,7 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
   vec3 leaf = material.diffuseColor * vec3( 1.12, 1.12, 0.62 );
   // In a warm beam the dark feet of the grass catch what the blades round them scatter, as the
   // soil does: without it every blade is cut in two, lit above and moonlit blue below.
-  vec3 fill = max( vec3( 0.1, 0.12, 0.028 ) - material.diffuseColor, 0.0 ) * ( 1.0 - ltDay )
+  vec3 fill = max( vec3( 0.1, 0.12, 0.028 ) - material.diffuseColor, 0.0 ) * ( 1.0 - ltDay )${o.leaves ? ' * step( abs( vLtCrown ), 0.1 )' : ''}
     * smoothstep( 0.1, 0.4, ( light.color.r - light.color.b ) / max( most, 1e-3 ) );
   reflected.directDiffuse += lamp.color * RECIPROCAL_PI * fill * max( 0.0, ( nl + 0.45 ) / 1.45 );
   reflected.directDiffuse += lamp.color * RECIPROCAL_PI * ( material.diffuseColor * wrapped * 0.55
@@ -408,13 +424,34 @@ const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
 
 /**
+ * Broad leaves: a rib, veins that run out from the stalk and in again at the tip, and patches of
+ * older and younger green. Plain ones look like plastic.
+ */
+const VEINS = /* glsl */ `
+  vec2 ltV = ( vLtLeaf - vec2( 0.25, 0.75 ) ) / 0.003;
+  if ( vLtCrown == 0.0 && ltV.y > 0.02 && ltV.y < 1.0 && abs( ltV.x ) < 1.01 ) {
+    float px = max( fwidth( ltV.x ), 1e-4 );
+    float near = 1.0 - smoothstep( 0.04, 0.12, px );
+    float vein = abs( fract( abs( ltV.x ) * 4.5 + 0.5 ) - 0.5 ) / 4.5;
+    float line = 1.0 - smoothstep( 0.012, 0.03 + px, vein );
+    float rib = 1.0 - smoothstep( 0.02, 0.05 + px, abs( ltV.x ) );
+    // Between two veins the leaf swells a little and catches more light.
+    float swell = sin( 3.1416 * min( vein * 9.0, 1.0 ) );
+    vec4 spots = texture2D( ltDetail, vLtWorld.xz * 1.7 );
+    diffuseColor.rgb *= 1.0 + near * ( 0.16 * swell - 0.26 * line * ( 1.0 - rib ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.5, 1.35, 1.2 ), 0.55 * near * rib );
+    diffuseColor.rgb *= mix( vec3( 0.78, 0.86, 0.84 ), vec3( 1.3, 1.12, 0.9 ), smoothstep( 0.25, 0.75, spots.r ) );
+  }
+`;
+
+/**
  * The solid heart of a crown shows between the leaves in front. Leaves are painted on it from the
  * same atlas, or it reads as a blurred ball.
  */
 const HEART = ((): string => {
   const [u, v] = LEAF_CELL.small;
   const leaf = (p: string) =>
-    `textureLod( map, vec2( ${(u + 0.01).toFixed(3)}, ${(v + 0.01).toFixed(3)} ) + 0.48 * fract( ${p} * 1.3 ), 1.0 )`;
+    `textureLod( map, vec2( ${(u + 0.01).toFixed(3)}, ${(v + 0.01).toFixed(3)} ) + 0.48 * fract( ${p} * 0.85 ), 1.0 )`;
   return /* glsl */ `if ( vLtCrown < - 0.5 ) {
     vec3 w = pow( abs( ltN ), vec3( 5.0 ) ); w /= w.x + w.y + w.z;
     vec4 a = ${leaf('vLtWorld.zy')} * w.x + ${leaf('vLtWorld.xz')} * w.y + ${leaf('vLtWorld.xy')} * w.z;
@@ -573,7 +610,7 @@ ${o.opens || o.melts || o.lurks || o.leaves ? melt(!!o.opens || !!o.leaves, o.lu
     // Leaf cards carry their mass's normal, whichever side of the card is showing.
     o.twoSided && !o.leaves && !o.through ? 'if ( ! gl_FrontFacing ) ltN = - ltN;' : ''
   }
-  ${o.leaves ? HEART : ''}
+  ${o.leaves ? HEART + VEINS : ''}
   ${tint ?? ''}
   ${o.cloth ? `${o.cloth === true ? '' : 'if ( vLtUv.x > 50.0 && vLtUv.x < 150.0 ) '}{ ${CLOTH} }${o.cloth === true ? '' : ' else'}` : ''}
   ${
@@ -595,14 +632,8 @@ ${o.opens || o.melts || o.lurks || o.leaves ? melt(!!o.opens || !!o.leaves, o.lu
 }
 
 const FINISH = /* glsl */ `
-  // Lanterns someone keeps lit: the nearest few, without shadows. Their glass is the light itself.
-  float ltLit = 0.0;
-  if ( ltDay < 0.95 ) for ( int i = 0; i < ${LAMPS}; i ++ ) {
-    vec3 to = ltLamps[ i ].xyz - vLtWorld;
-    float d2 = dot( to, to );
-    float lit = 0.35 + 0.65 * max( dot( ltN, to ) * inversesqrt( d2 + 1e-4 ), 0.0 );
-    ltLit += ltLamps[ i ].w * lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );
-  }
+  // Lanterns someone keeps lit, without shadows. Their glass is the light itself.
+  float ltLit = ltLampLight( vLtWorld, ltN );
   // By moonlight the eye loses colour before it loses shape; firelight keeps its warmth, and near
   // a lantern so do the dark feet of the grass, which catch what the blades round them scatter.
   float ltL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
@@ -697,7 +728,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
                   )) +
           FINISH.replace(
             'LIT *',
-            `${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.075, 0.09, 0.02 ) )' : 'diffuseColor.rgb'} *`,
+            `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.075, 0.09, 0.02 ) )' : 'diffuseColor.rgb'}, 1.0 ) *`,
           ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
           '#include <opaque_fragment>',

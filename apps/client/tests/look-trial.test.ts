@@ -315,21 +315,22 @@ describe('look trial: trees the camera comes up to', () => {
     const way = Math.sign(to - from);
     const n = Math.ceil((Math.abs(to - from) / speed) * 30);
     for (let i = 0; i <= n; i++) {
-      o.update({ x: from + (way * i * speed) / 30, y: 2.4, z: 0.5 }, start + i / 30, out);
+      o.update({ x: from + (way * i * speed) / 30, y: 2.4, z: 0.5 }, start + i / 30, out, false);
       left.push(out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1);
     }
     return left;
   };
 
-  it('go over several frames even at a run, and always finish going', () => {
+  it('go within four frames, never between two, and always finish going', () => {
     for (const speed of [1.5, 3.2, 5.5]) {
       const o = new Openings();
       o.tree(0, 0);
       const left = walk(6, 1.2, speed, o);
       expect(left[0]).toBe(1);
       expect(left.at(-1)).toBe(0);
-      expect(left.filter((k) => k > 0.01 && k < 0.99).length).toBeGreaterThanOrEqual(6);
-      left.slice(1).forEach((k, i) => expect(Math.abs(k - left[i]!)).toBeLessThan(0.15));
+      const half = left.filter((k) => k > 0.01 && k < 0.99).length;
+      expect(half).toBeGreaterThanOrEqual(2);
+      expect(half).toBeLessThanOrEqual(4);
     }
   });
 
@@ -355,7 +356,7 @@ describe('look trial: trees the camera comes up to', () => {
       const seen = new Set<number>();
       // Standing still, breathing a few centimetres to and fro.
       for (let i = 0; i < 90; i++) {
-        o.update({ x: at + 0.06 * Math.sin(i * 0.7), y: 2.4, z: 0.5 }, 10 + i / 30, out);
+        o.update({ x: at + 0.06 * Math.sin(i * 0.7), y: 2.4, z: 0.5 }, 10 + i / 30, out, false);
         if (i > 20) seen.add(out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1);
       }
       expect(seen.size).toBe(1);

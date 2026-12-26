@@ -38,7 +38,9 @@ function ramp(k: LeafColors): (t: number, out: Color) => Color {
 }
 
 /** A spot inside a leaf of the atlas, for solid shapes that share the leaves' material. */
-const SOLID = { u: 0.25, v: 0.75 } as const;
+export const SOLID = { u: 0.25, v: 0.75 } as const;
+/** A broad leaf's veins: where on it a point is, hidden inside the solid spot (`VEINS`). */
+export const VEINED = 0.003;
 
 interface Puff {
   at: Vector3;
@@ -142,8 +144,7 @@ function crown(
       const a = i * 2.39996 + p.at.x;
       const s = Math.sqrt(1 - y * y);
       dir.set(Math.cos(a) * s, y, Math.sin(a) * s);
-      // Set back by what it has grown, or the outline would swell with it.
-      const out = rng.float(0.82, 1.08) - ((grown - 1.12) * o.size * 0.24) / p.r;
+      const out = rng.float(0.82, 1.08);
       at.set(dir.x, dir.y * p.flat, dir.z)
         .multiplyScalar(p.r * out)
         .add(p.at);
@@ -164,9 +165,15 @@ function crown(
       n.y += 0.18;
       n.normalize();
       const roll = rng.float(0, 6.28);
-      const size = o.size * (0.62 + 0.72 * rng.next() ** 1.4) * grown;
+      const size = o.size * (0.62 + 0.72 * rng.next() ** 1.4);
       if ((i * 0.75488) % 1 >= kept) continue;
-      card(b, at, roll, size, n, color, o.cell, o.wind);
+      // Set back by what it has grown, or the outline would swell with it.
+      const g = Math.min(grown, 1.12 + (1.5 * p.r * p.flat) / size);
+      const back = (g - 1.12) * size * 0.43;
+      at.x -= dir.x * back;
+      at.y -= dir.y * p.flat * back;
+      at.z -= dir.z * back;
+      card(b, at, roll, size * g, n, color, o.cell, o.wind);
     }
   }
   for (const b of balls) b.dispose();
@@ -234,14 +241,14 @@ export function broadleaf(s: BroadleafSpec, detail: Detail = 0): TreeModel {
   const fork = s.clear + (s.height - s.clear) * 0.3;
   const stops: TubeStop[] = [];
   // Wood takes the crown's shade as it goes in: lit bark among dark leaves looks cut off.
-  const within = c(s.colors.dark).multiplyScalar(0.55);
+  const within = c(s.colors.dark).lerp(c(s.colors.mid), 0.35).multiplyScalar(0.8);
   const inCrown = (y: number) =>
     0.94 * Math.min(1, Math.max(0, (y - s.clear * 0.72) / (s.clear * 0.34)));
   const heights = [-1, 0, 0.12, 0.28, 0.5, 0.85, 1.4, 2.2, 3.2];
   for (let y = 4.4; y < fork; y += 1.3) heights.push(y);
   heights.push(fork);
   // On up through the crown to a point: a trunk that stops at the fork shows as a snapped pipe.
-  const tip = s.height * 0.9;
+  const tip = fork + (s.height - fork) * 0.62;
   heights.push(fork + (tip - fork) * 0.5, tip);
   for (const y of heights) {
     const t = Math.max(0, y) / s.height;
@@ -497,7 +504,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       // One spray to a bough, and low down every fifth left to its neighbours.
       if (i % 5 === 4 && q.t < 0.5) return;
       axis.copy(out).setY(slope(0.45)).normalize();
-      spray(leaves, point(0, at), axis, q.len * 1.12, q.len * 0.26 + 0.12, hue(0.6), 0.4);
+      spray(leaves, point(0, at), axis, q.len * 1.05, q.len * 0.2 + 0.12, hue(0.6), 0.4);
       return;
     }
     if (detail === 0) {
@@ -571,7 +578,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
           .addScaledVector(side, Math.sin(turn))
           .setY(slope(f) - 0.16 + 0.12 * own)
           .normalize();
-        const long = (0.3 + q.len * (detail ? 0.34 : 0.25)) * (1.15 - 0.45 * f) * (1 + 0.16 * own);
+        const long = (0.3 + q.len * (detail ? 0.31 : 0.25)) * (1.15 - 0.45 * f) * (1 + 0.16 * own);
         spray(
           leaves,
           point(f * 0.9, at),
@@ -589,7 +596,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       point(from, at),
       axis,
       q.len * (1.04 - from) + 0.12,
-      (q.len * (1.04 - from) + 0.12) * 0.3,
+      (q.len * (1.04 - from) + 0.12) * (detail ? 0.24 : 0.3),
       hue(0.95),
       0.8,
     );
@@ -908,7 +915,7 @@ export function rosette(seed: string, size: number, colors: LeafColors, steps = 
           .addScaledVector(out, 0.55 * t)
           .normalize();
         tint(0.16 + 0.4 * t + (j ? 0.1 * Math.abs(j) : 0.26 * (1 - t)) + tone, color);
-        b.vertex(p, n, color, SOLID.u, SOLID.v, 0.25 * t);
+        b.vertex(p, n, color, SOLID.u + VEINED * j, SOLID.v + VEINED * (0.05 + 0.9 * t), 0.25 * t);
       }
     }
     for (let k = 0; k < steps; k++)
@@ -947,14 +954,14 @@ export function spike(
   const pale = tone.clone().lerp(c('#ffffff'), 0.22);
   const throat = tone.clone().lerp(c('#fff1e6'), 0.62);
   const spot = tone.clone().multiplyScalar(0.28);
-  const bells = 17;
+  const bells = 14;
   for (let i = 0; i < bells; i++) {
     if (detail && i % 2) continue;
     const t = 0.4 + 0.58 * (i / bells);
     // Most hang to the side the stem leans to; the topmost are still buds.
-    const a = 1.15 * Math.sin(i * 2.39996) + rng.float(-0.3, 0.3);
+    const a = 1.7 * Math.sin(i * 2.39996) + rng.float(-0.3, 0.3);
     const bud = smoothBud((t - 0.78) / 0.2);
-    const long = height * 0.088 * (1.12 - 0.45 * t) * (1 - 0.45 * bud) * 1.1;
+    const long = height * 0.076 * (1.12 - 0.45 * t) * (1 - 0.45 * bud) * 1.1;
     const out = V(Math.cos(a), -0.85 - rng.float(0, 0.35), Math.sin(a)).normalize();
     const color = tone
       .clone()
@@ -968,11 +975,11 @@ export function spike(
           [1, 0.42, 1],
         ]
       : [
-          [0, 0.08, 0.5],
-          [0.14, 0.25, 0.62],
-          [0.5, 0.33, 0.82],
-          [0.86, 0.36, 0.98],
-          [1, 0.36 + 0.17 * (1 - bud), 1.18],
+          [0, 0.1, 0.5],
+          [0.1, 0.29, 0.66],
+          [0.42, 0.42, 0.84],
+          [0.8, 0.4, 0.96],
+          [1, 0.42 + 0.2 * (1 - bud), 1.2],
         ];
     const at = (k: number) => stem(t).addScaledVector(out, long * k);
     tube(
@@ -984,7 +991,9 @@ export function spike(
         color: n ? color.clone().multiplyScalar(light) : green,
         wind: 0.6 * t,
       })),
-      detail ? 4 : 8,
+      detail ? 4 : 10,
+      // Four or five lobes round the mouth, the lowest the longest.
+      (a, n) => (detail || n < 4 ? 1 : 1 + 0.14 * Math.cos(5 * a + i)),
     );
     if (detail || bud > 0.5) continue;
     // Looking up into it: pale, with dark spots, and deep in the middle.

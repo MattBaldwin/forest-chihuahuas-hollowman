@@ -24,7 +24,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
 import type { QualityPreset } from '../../engine/quality';
 import { type Figures, FigureSet, loadFigures } from './figures';
-import { LitAir } from './beam';
+import { Stalker } from './stalker';
+import { lampMap } from './lamp-map';
+import { landBeam, LitAir, lowestLook } from './beam';
 import { createGround, drawnHeight } from './ground';
 import {
   CAMP,
@@ -33,6 +35,7 @@ import {
   clearing,
   closing,
   STAIRS,
+  LURKING,
   STANDING,
   DARK_PLACES,
   darkness,
@@ -46,6 +49,8 @@ import {
 } from './layout';
 import { dappledDepth, glowMaterial, trialMaterial } from './material';
 import { TrialPlayer } from './player';
+import type { CameraCollider } from '../../camera/camera-collider';
+import { TrunkCollider } from './boom';
 import { type Hold, Openings } from './openings';
 import {
   broadleaf,
@@ -67,7 +72,7 @@ import {
 } from './plants';
 import { plainNear } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
-import { grove, type Tree } from './grove';
+import { grove, type Tree, GIRTH } from './grove';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
 import { type Caster, type Level, Scatter, triangles } from './scatter';
@@ -90,7 +95,7 @@ import {
   watchers,
   GONE,
 } from './traces';
-import { LAMPS, SCRIPT, setScript, T } from './uniforms';
+import { SCRIPT, setScript, T } from './uniforms';
 
 /**
  * Lush late summer: rich greens, warm where the sun lands and blue-green where it doesn't. A plant
@@ -141,6 +146,7 @@ export class LookTrial {
 
   static readonly loadFigures = loadFigures;
   private readonly figures: FigureSet;
+  private readonly stalker: Stalker;
   private readonly shadows: boolean;
 
   constructor(quality: QualityPreset, player: TrialPlayer, figures: Figures) {
@@ -357,22 +363,23 @@ export class LookTrial {
       if (i === 1) this.figures.place('sitting', x, groundHeight(x, z), z, toDark, 1.12);
     }
     // One more stands where the trail bends, facing whoever comes; and one guardian keeps watch.
-    this.figures.place('standing', -1.75, groundHeight(-1.75, -19.4) - 0.02, -19.4, 0.24, 1.1);
+    this.figures.place('standing', STANDING.x, 0, STANDING.z, 0.24, 1.1);
+    this.stalker = new Stalker(this.figures.root.children.at(-1)!, STANDING, LURKING);
     this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 2.85, 1.12);
     // By the fire, where the picture opens on bare earth.
-    for (const [geometry, x, z, yaw, size, r] of [
-      [campLeavings(), 4.25, -2.3, 2.5, 1, 0.45],
-      [boot(), 2.35, -4.3, 1.45, 1, 0],
+    for (const [geometry, x, z, yaw, fallen, r] of [
+      [campLeavings(), 4.25, -2.3, 2.5, 0, 0.45],
+      // On its side: upright, a flashlight stands a second boot of shadow up behind it.
+      [boot(), 2.45, -4.3, 1.1, 1.42, 0],
     ] as const) {
-      this.hold({ x, z, yaw, size }, whole([geometry]));
+      this.hold({ x, z, yaw, size: 1 }, whole([geometry]));
       const mesh = new Mesh(geometry, props);
-      mesh.position.set(x, drawnHeight(x, z), z);
-      mesh.rotation.y = yaw;
-      mesh.scale.setScalar(size);
+      mesh.position.set(x, drawnHeight(x, z) + (fallen ? 0.055 : 0), z);
+      mesh.rotation.set(0, yaw, fallen);
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.customDepthMaterial = this.gaps;
       this.root.add(mesh);
-      this.stand([geometry], { x, z, yaw, size });
+      this.stand([geometry], { x, z, yaw, size: 1 });
       if (r) this.posts.push({ x, z, r });
     }
     const seat = trialMaterial({ detail: bark, lay: 'uv', scale: 0.7, tone: 0.9, bump: 1.2 });
@@ -472,7 +479,7 @@ export class LookTrial {
           {
             seed: `oak${i}`,
             height: 11.5 + i * 1.4,
-            girth: 0.42 + i * 0.05,
+            girth: GIRTH[i]!,
             clear: 4.2 + i * 0.4,
             spread: 4.4,
             puffs: 11,
@@ -490,7 +497,7 @@ export class LookTrial {
           {
             seed: `birch${i}`,
             height: 10 + i * 1.5,
-            girth: 0.17,
+            girth: GIRTH[3 + i]!,
             clear: 4.4,
             spread: 2.5,
             puffs: 9,
@@ -507,9 +514,9 @@ export class LookTrial {
     // Full, old and gappy, young: a row of them is never one tree repeated.
     const pines = (
       [
-        { height: 15.5, girth: 0.36, clear: 1.7, spread: 3.3, tiers: 24 },
-        { height: 20, girth: 0.46, clear: 3.2, spread: 3.1, tiers: 25, gaps: 0.5 },
-        { height: 8, girth: 0.17, clear: 0.45, spread: 2.05, tiers: 17 },
+        { height: 15.5, girth: GIRTH[5], clear: 1.7, spread: 3.3, tiers: 24 },
+        { height: 20, girth: GIRTH[6], clear: 3.2, spread: 3.1, tiers: 25, gaps: 0.5 },
+        { height: 8, girth: GIRTH[7], clear: 0.45, spread: 2.05, tiers: 17 },
       ] as const
     ).map(
       (shape, i) => (detail: Detail) =>
@@ -567,7 +574,7 @@ export class LookTrial {
       cell: 1,
       reach: 2.2,
     });
-    // Every broad trunk near the way has opened, and all of them face it.
+    // Here and there a broad trunk near the way has opened, and all of those face it.
     const holes: Placed[] = [];
     for (const [i, k] of kinds.slice(0, 3).entries())
       for (const t of k.at) {
@@ -580,7 +587,9 @@ export class LookTrial {
         // Turned a little back along the way, to whoever is coming from the camp.
         const to = TRAIL_LINE[Math.max(0, near - 12)]!;
         const yaw = Math.atan2(to.x - t.x, to.z - t.z);
-        const out = (0.42 + i * 0.05) * 1.02 * t.size;
+        const out = GIRTH[i]! * 1.02 * t.size;
+        // Now and then, not every one: two in one view and neither is a find.
+        if (holes.some((h) => Math.hypot(h.x - t.x, h.z - t.z) < 19)) continue;
         holes.push({
           x: t.x + Math.sin(yaw) * out,
           z: t.z + Math.cos(yaw) * out,
@@ -625,7 +634,9 @@ export class LookTrial {
     const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines);
     for (const [kind, t] of Object.entries(shapes)) {
       const hold = whole([t.shape, t.far, t.glass, t.flame], t.body ?? t.shape);
-      const at = all.filter((o) => o.kind === kind).map((o) => ({ ...o, size: 1 }));
+      const at = all
+        .filter((o) => o.kind === kind)
+        .map((o) => ({ ...o, size: 1, tint: 0.32 * Math.sin(o.x * 7.1 + o.z * 3.7) }));
       for (const o of at) this.hold(o, hold);
       // What lies along the ground is fitted to it, spot by spot.
       const fit = (g: BufferGeometry, o: Placed) => (t.lies ? settle(g.clone(), o, t.lies) : g);
@@ -745,6 +756,25 @@ export class LookTrial {
         at.push({ x: x + dx, z: z + dz, yaw, size: rng.float(0.92, 1.12) });
       }
     }
+    // And before them, one after another up the last of the way, those still on their way there.
+    let walked = 0;
+    TRAIL_LINE.forEach((p, i) => {
+      const from = TRAIL_LINE[i - 1];
+      if (!from || Math.hypot(p.x - TOWER.x, p.z - TOWER.z) > 22) return;
+      const [dx, dz] = [p.x - from.x, p.z - from.z];
+      const step = Math.hypot(dx, dz);
+      walked += step;
+      if (walked < 1.25 || Math.hypot(p.x - STAIRS.x, p.z - STAIRS.z) < 5.4) return;
+      walked = 0;
+      const out = rng.float(0.78, 0.95);
+      const [x, z] = [p.x - (dz / step) * out, p.z + (dx / step) * out];
+      at.push({
+        x,
+        z,
+        yaw: Math.atan2(dx, dz) + rng.float(-0.12, 0.12),
+        size: rng.float(0.92, 1.12),
+      });
+    });
     const { shape, flame } = leftBoots();
     const far = leftBoots(true).shape;
     const f = footprint([shape]);
@@ -762,6 +792,10 @@ export class LookTrial {
     this.scatter(this.flames, [{ geometry: flame, until: 120 }], at, { cell: 4, reach: 0.6 });
     const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
     this.lanterns.push(new Vector3(lit.x, drawnHeight(lit.x, lit.z) + 0.5, lit.z));
+    const { map, area } = lampMap(this.lanterns);
+    this.textures.push(map);
+    T.ltLampMap.value = map;
+    T.ltLampArea.value.copy(area);
   }
 
   /** Metres from the side of the nearest boulder, under 0 inside it. */
@@ -769,21 +803,6 @@ export class LookTrial {
     let d = 9;
     for (const k of this.bedded) d = Math.min(d, Math.hypot(k.x - x, k.z - z) - 0.82 * k.size);
     return d;
-  }
-
-  /**
-   * The nearest lanterns light what is round them. Each dims towards nothing as it gets as far off
-   * as the first that has to wait, so that one takes over from another in the dark.
-   */
-  private lamps(eye: Vector3): void {
-    this.lanterns.sort((a, b) => a.distanceToSquared(eye) - b.distanceToSquared(eye));
-    const next = this.lanterns[LAMPS]?.distanceTo(eye) ?? Infinity;
-    T.ltLamps.value.forEach((v, i) => {
-      const at = this.lanterns[i];
-      if (!at) return;
-      const share = Math.min(1, (next - at.distanceTo(eye)) / HANDOVER);
-      v.set(at.x, at.y, at.z, 1.9 * (1 - T.ltDay.value) * share);
-    });
   }
 
   private readonly posts: Post[] = [
@@ -1203,26 +1222,34 @@ export class LookTrial {
     return until.map((m, d) => ({ geometry: make(d as Detail), until: m }));
   }
 
+  /** The camera's collider, which then keeps out from behind the trial's trunks too. */
+  boom(world: CameraCollider): CameraCollider {
+    return new TrunkCollider(
+      world,
+      this.trunks.map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size })),
+    );
+  }
+
   /** Before the player's input is sent: round the trees, and not out of the forest. */
   steer(cmd: { moveX: number; moveY: number; yaw: number }, at: { x: number; z: number }): void {
     steer(cmd, at, this.posts);
   }
+
+  /** The lowest the player may look (radians): what is sent, drawn and lit all follow from it. */
+  readonly lowestLook = lowestLook;
 
   /**
    * Where the beam points. The game aims it at the ground the crosshair is on, some 18 m ahead: here
    * a bank or a figure stands in the way long before, and took the light on its feet. This is the
    * same line of sight, 7 m ahead of the player, where a figure's chest is.
    */
-  aimBeam(eye: Vector3, at: { x: number; z: number }, point: Vector3): void {
-    const all = Math.hypot(point.x - eye.x, point.z - eye.z);
-    const want = Math.hypot(at.x - eye.x, at.z - eye.z) + 7;
-    if (all > want)
-      point
-        .sub(eye)
-        .multiplyScalar(want / all)
-        .add(eye);
-    // The lamp hangs at the hip: a little higher, and it finds a face as well as a chest.
-    point.y += 0.4;
+  aimBeam(
+    eye: Vector3,
+    at: { x: number; y: number; z: number },
+    point: Vector3,
+    portrait: number,
+  ): void {
+    landBeam(eye, at, point, portrait);
   }
 
   /** The viewer's own flashlight, once aimed: from its lens along `aim` to `point`. */
@@ -1232,14 +1259,15 @@ export class LookTrial {
 
   /** Once a frame, after the camera has moved: draws only what it sees. */
   cull(camera: Camera, player: { x: number; z: number } | null = null): void {
-    this.lamps(camera.position);
     this.air?.seen(camera.position);
+    this.stalker.update(T.ltDay.value, camera.position, camera.getWorldDirection(scratchAhead));
     const { x, z } = camera.position;
     // A camera placed elsewhere, for a picture, looks past nobody: its line goes straight down.
-    if (player && Math.hypot(player.x - x, player.z - z) < 8)
-      T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
+    const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;
+    if (follows) T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
     else T.ltWho.value.set(x, -1e6, z);
-    if (!plainNear()) this.openings.update(camera.position, T.ltTime.value, T.ltOpen.value);
+    if (!plainNear())
+      this.openings.update(camera.position, T.ltTime.value, T.ltOpen.value, follows);
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
       this.plants.others = this.others();
@@ -1343,8 +1371,7 @@ export class LookTrial {
   }
 }
 const scratch = new Color();
-/** A lantern this much nearer (m) than the first that has to wait burns at its full strength. */
-const HANDOVER = 2;
+const scratchAhead = new Vector3();
 /** So far off (m), the light's view holds every tree whose shadow comes near, to its top. */
 const SUN_AWAY = 110;
 

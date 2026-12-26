@@ -660,6 +660,7 @@ export function createGameScene({
         // Its ground is sculpted: a level shadow would be cut by the banks.
         shadows.slopeOf = trial.heightAt.bind(trial);
         scene.add(trial.root);
+        camera.setCollider(trial.boom(cameraCollider));
         const drawn = trial;
         rigs = trial.player.dress(loadedRigs);
         views.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
@@ -905,6 +906,11 @@ export function createGameScene({
       // Snapshots that queued up since the last frame are reconciled once, against the newest.
       if (!holding) session.reconcilePending();
       const ticks = Math.min(clock.advance(dt), 5);
+      // The look trial keeps some of the way ahead in view (#315): straight down is a map.
+      if (trial) {
+        const lowest = trial.lowestLook(camera.rig.aimTilt);
+        if (input.state.look.pitch < lowest) input.state.look.pitch = lowest;
+      }
       for (let i = 0; i < ticks; i++) {
         const cmd = input.sample(session.mirror.tick + 1);
         // Upright, aim at the crosshair's point rather than along the look (#273).
@@ -983,7 +989,8 @@ export function createGameScene({
           // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlightOn;
           aimPoint.copy(crosshairAt);
-          if (trial && local) trial.aimBeam(camera.camera.position, local, aimPoint);
+          if (trial && local)
+            trial.aimBeam(camera.camera.position, local, aimPoint, camera.portraitAmount);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
             aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);

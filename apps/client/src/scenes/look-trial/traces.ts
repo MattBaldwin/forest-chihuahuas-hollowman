@@ -1208,6 +1208,9 @@ const LURES = {
 const FOUND: Partial<Record<TraceKind, number>> = { pack: 0.9, sign: 0.9, notices: 1 };
 const DARK: Partial<Record<TraceKind, number>> = { effigy: 1.2, loneChair: 1.3 };
 
+/** Two of these in one view, and neither is a find (m). */
+const APART: Partial<Record<TraceKind, number>> = { pack: 28, sign: 32, notices: 36, effigy: 30 };
+
 /** Everything in this forest there is to walk towards. */
 export const lures = (left: readonly Left[]): Lure[] => [
   ...FIXED,
@@ -1303,7 +1306,7 @@ export function leaveTraces(
       // Nothing the size of a house at the fireside: it is found, not started from.
       if (needs > 2.5 && Math.hypot(x - CAMP.x, z - CAMP.z) < 17) continue;
       const twins = out.filter((o) => o.kind === k).map((o) => Math.hypot(o.x - x, o.z - z));
-      const apart = k in LURES ? LURES[k as keyof typeof LURES][2] : 17;
+      const apart = k in LURES ? LURES[k as keyof typeof LURES][2] : (APART[k] ?? 17);
       const want = (Math.min(99, ...twins) + rng.float(0, 6)) / apart;
       if (want > best) [kind, best] = [k, want];
     }
@@ -1387,8 +1390,11 @@ function bearer(b: Builder, up: number, at: readonly (readonly [number, number])
       );
     // Turns pulled tight round the wood: an open loop, seen from the side, is a spike above it.
     const wood = x || z ? 0.03 : 0.045;
-    binding(b, knots, V(x, up, z), V(x * 0.6, 0.02, 1), wood * 1.25, ROPE, 3);
-    rod(b, [V(x, up - 0.05, z), V(x + 0.005, up - 0.12, z)], 0.024, ROPE, 5, 0.7);
+    // Weathered as dark as the bark up there: needles hang in front of most of it, and a pale knot
+    // over a rope they cut off reads as a mistake.
+    const old = ROPE.clone().lerp(k, 0.72);
+    binding(b, knots, V(x, up, z), V(x * 0.6, 0.02, 1), wood * 1.25, old, 3);
+    rod(b, [V(x, up + 0.01, z), V(x + 0.003, up - 0.35, z)], 0.02, old, 5, 0.65);
   }
 }
 

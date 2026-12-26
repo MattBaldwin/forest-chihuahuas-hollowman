@@ -50,7 +50,7 @@ const SURFACE = /* glsl */ `
   vec3 fallen = mix( ltLeafB, ltLeafA, smoothstep( 0.15, 0.85, leaves.r ) );
   // Underfoot the thatch is quiet, clumped in light and dark: every stem picked out is a scribble.
   float thatch = smoothstep( 0.2, 0.75, turf.r );
-  thatch = mix( 0.15 + 0.7 * texture2D( ltDetail, gq * 0.31 ).g, thatch, 0.5 );
+  thatch = mix( 0.1 + 0.8 * texture2D( ltDetail, gq * 0.31 ).g, thatch, 0.2 );
   vec3 green = mix( ltGreenB, ltGreenA, thatch );
   green = mix( green, ltGreenC * ( 0.55 + 0.75 * thatch ), vSplat.z );
   // Where the blades end the ground takes their colour, tuft by tuft, so none are missed.
@@ -75,7 +75,7 @@ const SURFACE = /* glsl */ `
   // Earth that has not dried since the last rain.
   float wet = w0 * ( vWet + ( earth.g - 0.4 ) * 0.35 );
   diffuseColor.rgb *= 1.0 - 0.4 * smoothstep( 0.3, 0.6, wet );
-  vec2 slope = ( earth.ba - 0.5 ) * 1.1 * w0 + ( leaves.ba - 0.5 ) * 1.3 * w1 + ( turf.ba - 0.5 ) * ( 0.9 - 0.6 * cushion ) * w2;
+  vec2 slope = ( earth.ba - 0.5 ) * 1.1 * w0 + ( leaves.ba - 0.5 ) * 1.3 * w1 + ( turf.ba - 0.5 ) * ( 0.5 - 0.3 * cushion ) * w2;
   float ltFar = 1.0 - smoothstep( 14.0, 40.0, distance( vLtWorld, cameraPosition ) );
   vec3 ltN = normalize( normalize( vLtNormal ) + vec3( slope.x, 0.0, slope.y ) * ltFar );
   vec3 normal = normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz );

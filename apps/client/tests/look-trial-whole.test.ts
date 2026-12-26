@@ -9,10 +9,12 @@ import {
 import { beforeAll, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import type { Crop } from '../src/scenes/look-trial/scatter';
-import { CHAIRS, STAIRS, TOWER, TRAIL_LINE } from '../src/scenes/look-trial/layout';
+import { CHAIRS, STAIRS, TOWER } from '../src/scenes/look-trial/layout';
 import type { LookTrial } from '../src/scenes/look-trial/look-trial';
-import { glowSeen } from '../src/scenes/look-trial/beam';
-import { setScript, T } from '../src/scenes/look-trial/uniforms';
+import { glowSeen, landBeam, lowestLook } from '../src/scenes/look-trial/beam';
+import { crosshairPoint, pitchTo } from '../src/camera/crosshair';
+import { ThirdPersonCamera } from '../src/camera/third-person-camera';
+import { LAMP_REACH, lampMap } from '../src/scenes/look-trial/lamp-map';
 
 /** What the textures show is no matter here, and painting them takes most of the time. */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
@@ -70,39 +72,26 @@ it('lets nothing people left be cut open near the camera but what has to be', ()
   expect(whole).toBeGreaterThan(60);
 });
 
-it('hands light from one lantern to the next in the dark, never between two frames', () => {
-  setScript(0);
-  const lights = trial as unknown as { lanterns: Vector3[]; lamps(eye: Vector3): void };
-  const lanterns = [...lights.lanterns];
-  const eye = new Vector3();
-  const burning = (x: number, y: number, z: number) => {
-    lights.lamps(eye.set(x, y, z));
-    const out = new Map<string, number>();
-    for (const v of T.ltLamps.value) if (v.w) out.set(`${v.x} ${v.z}`, v.w);
-    return out;
-  };
-  let last: Map<string, number> | null = null;
-  const seen = new Set<string>();
-  for (const [i, a] of TRAIL_LINE.slice(0, -1).entries()) {
-    const b = TRAIL_LINE[i + 1]!;
-    const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.15);
-    for (let k = 0; k < steps; k++) {
-      const x = a.x + ((b.x - a.x) * k) / steps;
-      const z = a.z + ((b.z - a.z) * k) / steps;
-      const now = burning(x, trial.heightAt(x, z) + 2, z);
-      for (const key of new Set([...now.keys(), ...(last ?? now).keys()])) {
-        seen.add(key);
-        const step = Math.abs((now.get(key) ?? 0) - ((last ?? now).get(key) ?? 0));
-        // A run covers 0.15 m in a frame: a tenth of a second at least, from dark to bright.
-        expect(step, `${key} from ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.5);
+it('lights the ground round every lantern, however far off the camera is', () => {
+  const lanterns = (trial as unknown as { lanterns: Vector3[] }).lanterns;
+  expect(lanterns.length).toBeGreaterThan(3);
+  const { map, area } = lampMap(lanterns);
+  const data = map.image.data as Float32Array;
+  const [x0, z0, w, d] = area.toArray() as [number, number, number, number];
+  const lit = (x: number, z: number) =>
+    [0, 1, 2].flatMap((n) => {
+      const at = ((Math.floor(z - z0) + n * d) * w + Math.floor(x - x0)) * 4;
+      return data[at + 3] ? [`${data[at]!.toFixed(2)} ${data[at + 2]!.toFixed(2)}`] : [];
+    });
+  for (const l of lanterns)
+    for (let a = 0; a < 6.28; a += 0.4)
+      for (const r of [0, 2, 4, 6]) {
+        const [x, z] = [l.x + r * Math.cos(a), l.z + r * Math.sin(a)];
+        const near = lanterns.filter((o) => Math.hypot(o.x - x, o.z - z) < LAMP_REACH);
+        // More than three at one place would show a seam where the next is left out.
+        expect(near.length).toBeLessThanOrEqual(3);
+        for (const o of near) expect(lit(x, z)).toContain(`${o.x.toFixed(2)} ${o.z.toFixed(2)}`);
       }
-      last = now;
-    }
-  }
-  expect(seen.size).toBeGreaterThan(3);
-  // Whoever comes up to one finds it alight.
-  for (const { x, y, z } of lanterns)
-    expect(burning(x, y, z + 2.5).get(`${x} ${z}`), `${x}, ${z}`).toBeGreaterThan(0.9);
 });
 
 it('has no glow left by the time the camera gets into the beam, from any side', () => {
@@ -134,4 +123,58 @@ it('has no glow left by the time the camera gets into the beam, from any side', 
   expect(entered).toBeGreaterThan(100);
   // Over the player's own shoulder it is all there.
   expect(glowSeen(new Vector3(0.4, 2.3, 4), lens, aim)).toBe(1);
+});
+
+it.each([
+  ['upright', 390 / 844],
+  ['on its side', 844 / 390],
+])('the beam grows and shrinks evenly as the view tilts, %s', (_, aspect) => {
+  const at = { x: 3, y: 0.4, z: -5 };
+  const dir = new Vector3();
+  const point = new Vector3();
+  // Where a held lamp is: at the hip, a little ahead and to the side.
+  const lens = new Vector3(at.x + 0.25, at.y + 1, at.z - 0.35);
+  const lengths: number[] = [];
+  for (let degrees = -85; degrees <= 85; degrees++) {
+    const view = new ThirdPersonCamera();
+    view.setAspect(aspect);
+    const pitch = (degrees * Math.PI) / 180;
+    view.update({ focus: at, yaw: 0, pitch, aiming: false, side: 1 }, 1);
+    const eye = view.camera.position;
+    view.camera.updateMatrixWorld();
+    view.camera.getWorldDirection(dir);
+    crosshairPoint(eye, dir, at.y, view.portraitAmount, point);
+    landBeam(eye, at, point, view.portraitAmount);
+    const aim = point.clone().sub(lens).normalize();
+    expect(aim.z).toBeLessThan(0);
+    // As far as the light carries, or to the ground.
+    lengths.push(Math.min(11, aim.y < 0 ? (lens.y - at.y) / -aim.y : Infinity));
+  }
+  expect(Math.max(...lengths)).toBe(11);
+  expect(Math.min(...lengths)).toBeGreaterThan(1);
+  for (let i = 1; i < lengths.length; i++)
+    expect(Math.abs(lengths[i]! / lengths[i - 1]! - 1), `${i - 86} to ${i - 85}`).toBeLessThan(0.1);
+});
+
+it.each([
+  ['upright', 390 / 844],
+  ['on its side', 844 / 390],
+])('looking as far down as one may, view, aim and beam agree, %s', (_, aspect) => {
+  const at = { x: 3, y: 0.4, z: -5 };
+  const view = new ThirdPersonCamera();
+  view.setAspect(aspect);
+  const look = lowestLook(view.rig.aimTilt);
+  view.update({ focus: at, yaw: 0, pitch: look, aiming: false, side: 1 }, 1);
+  view.camera.updateMatrixWorld();
+  const dir = view.camera.getWorldDirection(new Vector3());
+  const degrees = (rad: number) => (rad * 180) / Math.PI;
+  expect(degrees(Math.asin(dir.y))).toBeCloseTo(-60, 1);
+  const point = crosshairPoint(view.camera.position, dir, at.y, view.portraitAmount, new Vector3());
+  // What the game sends (`aimPitchOffset`): the aim from the player to that point.
+  const held = at.y + 1;
+  const sent = look + view.portraitAmount * (pitchTo(at.x, held, at.z, point) - look);
+  landBeam(view.camera.position, at, point, view.portraitAmount);
+  // The drawn beam, measured from where the sent aim starts.
+  const drawn = Math.atan2(point.y - held, Math.hypot(point.x - at.x, point.z - at.z));
+  expect(Math.abs(degrees(drawn - sent)), `${degrees(drawn)}, ${degrees(sent)}`).toBeLessThan(6);
 });

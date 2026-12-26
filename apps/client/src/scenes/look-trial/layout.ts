@@ -38,6 +38,8 @@ export const CAMPSITE = { x: 7.6, z: -18.5, r: 4.4 } as const;
 export const CHAIRS = { x: 4.7, z: -14.4, r: 1.9 } as const;
 /** Where the standing Hollowed waits at the bend. Nothing left behind may hide it from the way. */
 export const STANDING = { x: -1.75, z: -19.4 } as const;
+/** And where by day: far down the way, half behind a trunk. */
+export const LURKING = { x: -3.13, z: -28.3 } as const;
 export const CAMP = { x: 0.8, z: 0.5, r: 7.5 } as const;
 /** Places daylight doesn't reach: x, z, radius, how dark (0..1). */
 export const DARK_PLACES: readonly (readonly [number, number, number, number])[] = [
@@ -173,12 +175,13 @@ export function groundHeight(x: number, z: number): number {
   // Banks rise beside the trail, more on one side than the other, and fade out at the clearings.
   const along = 0.62 + 0.38 * rough(x * 0.4, z, 9);
   const bank = smooth(1.15, 3.1, d + rough(x, z, 2.2) * 0.35) * along;
-  const hills = smooth(6, 26, d) * (1.3 + 1.1 * rough(x, z, 19));
-  let h = (bank * 0.95 + hills) * (1 - flat);
+  const hills = smooth(6, 26, d) * (0.95 + 0.8 * rough(x, z, 19));
+  // A long, easy climb to the tower, and no banks beside it: whoever walks up sees its foot.
+  const knoll = 1 - smooth(5, 34, Math.hypot(x - TOWER.x, z - TOWER.z));
+  let h = (bank * 0.95 * (1 - 0.75 * smooth(0.08, 0.5, knoll)) + hills) * (1 - flat);
   h += rough(x, z, 4.3) * 0.12 * (1 - camp * 0.8) * smooth(0.6, 2.5, d);
   h -= 0.1 * worn(x, z, d);
-  const knoll = Math.hypot(x - TOWER.x, z - TOWER.z);
-  h += 4.6 * (1 - smooth(5, 26, knoll));
+  h += 1.9 * knoll;
   // Ground climbs away from the view at the far edge, so the forest closes behind itself.
   h += 5 * smooth(52, 110, Math.hypot(x, z + 25));
   return h;
