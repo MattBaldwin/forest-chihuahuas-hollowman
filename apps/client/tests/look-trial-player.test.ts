@@ -35,6 +35,13 @@ interface Seen {
   shins: number;
   /** How far the flashlight and the hand that holds it are clear of the hips and thighs. */
   torch: number;
+  /** The hand with the flashlight and its elbow: ahead of the middle of the chest, and out to its right. */
+  hand: { ahead: number; right: number };
+  elbow: { ahead: number; right: number };
+  /** How far out that arm's shoulder is. */
+  shoulder: number;
+  /** Whether the chest faces the camera, and has that hand behind it from there. */
+  hidden: boolean;
   /** Where the light leaves it, seen from the character's own place. */
   lens: Vector3;
   knee: number;
@@ -106,8 +113,10 @@ function clearance(mesh: BodyMesh, light: FlashlightHold): () => number {
         const d = a * a + b * b + c * c;
         if (d >= near) continue;
         near = d;
-        // Behind the nearest skin is inside the body.
-        side = a * out![i]! + b * out![i + 1]! + c * out![i + 2]! < 0 ? -1 : 1;
+        // Behind the nearest skin is inside the body. (Not beside it: the skin at the edge of a hem
+        // faces across, and a point well clear of it may lie a hair behind that.)
+        const faces = a * out![i]! + b * out![i + 1]! + c * out![i + 2]!;
+        side = faces < -0.1 * Math.sqrt(d) ? -1 : 1;
       }
       least = Math.min(least, side * Math.sqrt(near) - thick);
     }
@@ -124,6 +133,7 @@ async function led(
   torchFrom = Infinity,
   /** Which way the player looks, and so the light: as the camera, not as the body. */
   look: (t: number) => number = () => 0,
+  lit: (t: number) => boolean = () => true,
 ): Promise<Seen[]> {
   const rig = await loadRealRig('FEMININE');
   const source = clone(rig.source);
@@ -154,7 +164,6 @@ async function led(
   const v = new Vector3();
   const lens = new Vector3();
   const light = new FlashlightHold(createFlashlightModel(8));
-  light.model.setGlow(1); // the game's own does, with the light on
   const clear = clearance(view.root.getObjectByName('TrialPlayer') as BodyMesh, light);
   const worn = bone('Chest').worldToLocal(bone('Pack').getWorldPosition(new Vector3()));
   const seen: Seen[] = [];
@@ -170,13 +179,21 @@ async function led(
     view.update({ mode: does === 'WALK' && speed < 0.2 ? 'IDLE' : does, speed, vy: 0 }, DT);
     view.root.updateMatrixWorld(true);
     light.bind(view.root.children[0]!);
+    light.model.setGlow(lit(now) ? 1 : 0); // as the game's own does
     // As the game aims it: from the lens to a point on the camera's line of sight.
     const toward = new Vector3(-Math.sin(look(now)), -0.1, -Math.cos(look(now)));
     const eye = new Vector3(x, own + 2, z).addScaledVector(toward, -3.4);
     const point = eye.clone().addScaledVector(toward, 20);
     LookTrial.prototype.aimBeam.call(null as never, eye, { x, z }, point);
     if (!now) lens.set(x, own + 1, z);
-    light.update(point.sub(lens).normalize(), yaw, true, DT, lens, new Vector3());
+    light.update(
+      point.sub(lens).normalize(),
+      view.root.rotation.y,
+      lit(now),
+      DT,
+      lens,
+      new Vector3(),
+    );
     view.root.updateMatrixWorld(true); // the scene's own pass, after the flashlight's
     const sole = (end: 0 | 1) =>
       SIDES.map((side, i) => {
@@ -188,6 +205,18 @@ async function led(
       const ankle = bone(`Foot${side}`).getWorldPosition(new Vector3());
       return Array.from({ length: 13 }, (_, k) => knee.clone().lerp(ankle, k / 12));
     });
+    const place = (name: string) => bone(name).getWorldPosition(new Vector3());
+    const [from, across] = [place('UpperArmL'), place('UpperArmR')];
+    const chest = from.clone().add(across).multiplyScalar(0.5);
+    across.sub(from).setY(0).normalize();
+    const front = new Vector3(across.z, 0, -across.x);
+    const inBody = (name: string) => {
+      const off = place(name).sub(chest);
+      return { ahead: off.dot(front), right: off.dot(across) };
+    };
+    const sight = chest.clone().sub(eye).setY(0).normalize();
+    const past = place('HandR').sub(chest).setY(0);
+    const aside = Math.abs(past.x * sight.z - past.z * sight.x);
     const height = (name: string) => bone(name).getWorldPosition(v).y - own;
     seen.push({
       at: now,
@@ -195,6 +224,10 @@ async function led(
       heels: sole(0),
       shins: Math.min(...left!.flatMap((a) => right!.map((b) => a.distanceTo(b)))),
       torch: now < torchFrom || seen.length % 2 ? 1 : clear(),
+      hand: inBody('HandR'),
+      elbow: inBody('LowerArmR'),
+      shoulder: inBody('UpperArmR').right,
+      hidden: front.dot(sight) < 0 && past.dot(sight) > 0 && aside < 0.2,
       lens: lens.clone().sub(view.root.position),
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
@@ -214,10 +247,11 @@ describe("the look trial's player in motion", () => {
   afterAll(() => void Object.assign(HOLD_TUNING, hold));
 
   it('sets a foot down and leaves it there through a start, a turn and a stop', async () => {
-    const seen = await led(4.5, 'WALK', (t) => ({
-      speed: t > 0.6 && t < 3.1 ? 1.5 : 0,
-      yaw: Math.min(1.25, Math.max(0, t - 1.9) * 12.5),
-    }));
+    const yaw = (t: number) => Math.min(1.25, Math.max(0, t - 1.9) * 12.5);
+    const speed = (t: number) => (t > 0.6 && t < 3.1 ? 1.5 : 0);
+    const lead = (t: number) => ({ speed: speed(t), yaw: yaw(t) });
+    // (Looking where it goes: else it would turn to the light, stopped.)
+    const seen = await led(4.5, 'WALK', lead, Infinity, yaw);
     // The ball of a foot on the ground may turn, not travel (metres in a sixtieth of a second): the
     // most is the one frame in which a leg at full stretch draws its foot off the ground.
     let worst = 0;
@@ -245,9 +279,16 @@ describe("the look trial's player in motion", () => {
   it.each(
     (['WALK', 'CROUCH'] as const).flatMap((mode) =>
       [-Math.PI, -1.6, 1.6, Math.PI].flatMap((by) =>
-        // Stopped with one foot ahead or with the other; then turned on the spot, or walking off.
+        // Stopped with one foot ahead or with the other; then the view dragged round, or the light
+        // switched on with it round there already, or walking off that way, at once or once turned.
         [1.65, 1.7, 1.85, 2.05].flatMap((stop) =>
-          ['stays', 'goes'].map((then) => ({ mode, by, stop, then, deg: Math.round(by * 57.3) })),
+          ['drags', 'lights', 'goes', 'leaves'].map((then) => ({
+            mode,
+            by,
+            stop,
+            then,
+            deg: Math.round(by * 57.3),
+          })),
         ),
       ),
     ),
@@ -255,21 +296,33 @@ describe("the look trial's player in motion", () => {
     'keeps shins, torch and hip apart: $mode, stopped at $stop s, turns $deg° and $then',
     async (is) => {
       const begins = is.stop + 0.6;
+      const leaves = begins + 1.4;
+      const round = (t: number, from = begins) =>
+        Math.sign(is.by) * Math.min(Math.abs(is.by), Math.max(0, t - from) * 12.5);
       const seen = await led(
-        is.stop + 2.6,
+        is.stop + (is.then === 'leaves' ? 3.6 : 2.6),
         is.mode,
         (t) => ({
-          speed: t < is.stop || (is.then === 'goes' && t > begins) ? 1.5 : 0,
-          yaw: Math.sign(is.by) * Math.min(Math.abs(is.by), Math.max(0, t - begins) * 12.5),
+          speed:
+            t < is.stop ||
+            (is.then === 'goes' && t > begins) ||
+            (is.then === 'leaves' && t > leaves)
+              ? 1.5
+              : 0,
+          yaw: is.then === 'goes' ? round(t) : is.then === 'leaves' ? round(t, leaves) : 0,
         }),
         begins - 0.1,
+        // Standing, the rules leave the body as it was: it turns to the light by itself.
+        (t) =>
+          is.then === 'drags' || is.then === 'leaves' ? round(t) : is.then === 'lights' ? is.by : 0,
+        (t) => is.then !== 'lights' || t > begins,
       );
       const near = Math.min(...seen.filter((s) => s.at > begins).map((s) => s.shins));
       // Two calves in their trousers touch at 10 to 11 cm, from middle to middle.
       expect(near).toBeGreaterThan(0.1);
       // Nor do the flashlight and its hand go into the hip or a thigh on the way round.
       expect(Math.min(...seen.map((s) => s.torch))).toBeGreaterThan(0);
-      if (is.then === 'goes') return;
+      if (is.then === 'goes' || is.then === 'leaves') return;
       // Either end of a sole that touches the ground has not moved since it came down there.
       let slid = 0;
       for (const end of ['feet', 'heels'] as const)
@@ -311,6 +364,34 @@ describe("the look trial's player in motion", () => {
       const leap = Math.max(...leaps);
       expect(worst.torch).toBeGreaterThan(0);
       expect(leap).toBeLessThan(Math.abs(round) > 1 ? 0.06 : 0.1);
+    },
+  );
+
+  it.each((['WALK', 'CROUCH'] as const).flatMap((mode) => [-1, 1].map((way) => ({ mode, way }))))(
+    'steps round to the light and never has it behind the back: $mode, looking round by $way',
+    async ({ mode, way }) => {
+      // The light on from the start, half round: as the owner found it. Then on, 5 degrees at a time.
+      const seen = await led(
+        1.5 + 72 / 10 + 1,
+        mode,
+        () => ({ speed: 0, yaw: 0 }),
+        Infinity,
+        (t) =>
+          Math.PI + way * MathUtils.degToRad(5 * MathUtils.clamp(Math.ceil((t - 1.5) * 10), 0, 72)),
+        (t) => t > 0.5,
+      );
+      let hidden = 0;
+      let longest = 0;
+      for (const s of seen.slice(30)) {
+        hidden = s.hidden ? hidden + DT : 0;
+        longest = Math.max(longest, hidden);
+        // An elbow goes back past the ribs, not behind them: further out than its shoulder.
+        if (s.elbow.ahead < -0.05) expect(s.elbow.right).toBeGreaterThan(s.shoulder);
+      }
+      expect(longest).toBeLessThan(0.3);
+      // Once it has turned, what it holds is before it.
+      const last = seen.at(-1)!;
+      expect(last.hand.ahead).toBeGreaterThan(0.1);
     },
   );
 

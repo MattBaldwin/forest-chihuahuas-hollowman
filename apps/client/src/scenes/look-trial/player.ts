@@ -529,7 +529,7 @@ export class TrialPlayer {
 
   dress(rigs: LoadedPlayerRigs): LoadedPlayerRigs {
     Object.assign(HOLD_TUNING, GRIP);
-    const material = paintedMaterial(this.paint, { rim: 1, roughness: 0.92 });
+    const material = paintedMaterial(this.paint, { rim: 1, roughness: 0.92 }, 1, undefined, 1);
     material.name = 'trial-player';
     this.materials.push(material);
     const source = clone(rigs.FEMININE.source);

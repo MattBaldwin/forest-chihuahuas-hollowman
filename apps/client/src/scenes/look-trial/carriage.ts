@@ -3,6 +3,7 @@ import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
 import { Carry } from './carry';
 import { drawnHeight } from './ground';
 import { Spring } from './spring';
+import { Stance } from './stance';
 
 /** Heel and ball of a foot, in its bone's own space: what it stands on. */
 export type Sole = readonly [heel: Vector3, ball: Vector3];
@@ -118,6 +119,8 @@ export class Carriage extends Bone {
   private held = 1;
   private sink = 0;
   private breath = 0;
+  /** Standing, it steps round to face the light. */
+  private readonly stance = new Stance();
   /** How it holds the flashlight away from where it faces. */
   carry: Carry | null = null;
   private winded = 0;
@@ -142,8 +145,8 @@ export class Carriage extends Bone {
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
     if (this.position.x !== 0 || !this.parent?.parent) return;
+    this.position.x = 1; // (first: the stance updates the matrices from the root down)
     this.move(this.parent);
-    this.position.x = 1;
   }
 
   private find(model: Object3D): void {
@@ -220,15 +223,17 @@ export class Carriage extends Bone {
     const e = model.matrixWorld.elements;
     const x = e[12]!;
     const z = e[14]!;
-    const facing = Math.atan2(e[8]!, e[10]!);
     const t = this.now();
     const dt = t - last.t;
     const fresh = last.t < 0 || dt > 0.25 || Math.hypot(x - last.x, z - last.z) > 1.5;
-    const turned = wrap(facing - last.yaw);
     if (dt <= 0 && !fresh) return;
     const vx = fresh ? 0 : (x - last.x) / dt;
     const vz = fresh ? 0 : (z - last.z) / dt;
     const speed = Math.hypot(vx, vz);
+    const travels = speed < 0.12 ? null : Math.atan2(vx, vz);
+    this.stance.turn(model, fresh ? 0 : dt, travels, this.carry!.light);
+    const facing = Math.atan2(e[8]!, e[10]!);
+    const turned = wrap(facing - last.yaw);
     Object.assign(last, { x, z, yaw: facing, t });
     if (fresh) {
       this.heading = facing;
@@ -279,6 +284,7 @@ export class Carriage extends Bone {
       0.2,
       0.34,
     );
+    this.stance.low = low;
     // Its limit is a soft one there: a hard stop drags it round as fast as the rules turn.
     const lag = (s: Spring, most: number, soft = 2.3) => {
       const behind = s.to(this.heading, span * (1 - 0.45 * low)) - this.heading;

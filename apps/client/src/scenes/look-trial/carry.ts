@@ -13,6 +13,11 @@ const FRONT = { round: 0.05, out: 0.4, under: 0.24 };
 /** No part of the flashlight comes nearer than this to the line up the middle of the body. */
 const GIRTH = 0.3;
 
+/** How soon it is kept that far off, the light just switched on (1/s). */
+const CLEARS = 45;
+/** And how far it is swung out on its way up (metres). */
+const LIFTS = { out: 0.12, ahead: 0.12 };
+
 /** What the arm that holds the flashlight hangs on, and is. */
 interface Arm {
   hips: Object3D;
@@ -38,7 +43,8 @@ export class Carry extends Bone {
   private left = false;
   /** How far the hand is turned about the light from where the hold has it. */
   private readonly rolled = new Spring(18, 1);
-  private raised = 1;
+  private raised = 0;
+  private apart = 0;
   private due = 0;
   /** Of this frame: which way the body faces, how long it took, how much of all this it takes. */
   private facing = 0;
@@ -51,6 +57,9 @@ export class Carry extends Bone {
     this.name = 'Carry';
     this.arm = arm;
   }
+
+  /** The heading the light points along, or null with the light off. */
+  light: number | null = null;
 
   /** How far the chest turns after the light, to the left (radians). */
   get turn(): number {
@@ -85,7 +94,8 @@ export class Carry extends Bone {
     if (!lamp) return;
     lamp.updateMatrixWorld(true);
     aim.setFromMatrixColumn(lamp.matrixWorld, 1).normalize();
-    const off = wrap(Math.atan2(aim.x, aim.z) - facing);
+    const goesTo = Math.atan2(aim.x, aim.z);
+    const off = wrap(goesTo - facing);
     this.leftward = MathUtils.smoothstep(off, 0, 0.3) * this.raised;
     this.left = off > 0 && off < (this.left ? 2.1 : 1.8);
     // To the left it starts sooner: the arm swings back past the hip, and the light then points into it.
@@ -101,10 +111,16 @@ export class Carry extends Bone {
     // The hold lets the arm down with the light off, as fast as this.
     const lit = (lamp.getObjectByName('flashlight-glow')?.visible ?? true) ? 1 : 0;
     this.raised += (lit - this.raised) * (1 - Math.exp(-9 * dt));
+    // (Until it is up, the barrel still points where it hung.)
+    this.light = lit && this.raised > 0.5 ? goesTo : null;
     // (Pointing back, nothing may be left of the hold's own: its fist follows the light into the body.)
     const sure = MathUtils.smoothstep(Math.abs(off), 1.2, 2.2);
     const much = MathUtils.clamp(Math.max(this.wide.at, sure), 0, 1) * this.share * this.raised;
-    if (much < 1e-3) return;
+    // Switched on, the barrel swings up faster than the arm: out of its way with the fist first.
+    const turns = MathUtils.smoothstep(Math.abs(off), 0.1, 0.4);
+    this.apart += (lit * turns - this.apart) * (1 - Math.exp(-CLEARS * dt));
+    const clear = Math.max(much, this.apart * this.share);
+    if (clear < 1e-3) return;
 
     ahead.set(Math.sin(facing), 0, Math.cos(facing));
     right.set(-ahead.z, 0, ahead.x);
@@ -120,6 +136,8 @@ export class Carry extends Bone {
       .addScaledVector(right, Math.sin(mix('round')) * mix('out'))
       .addScaledVector(UP, -mix('under') * upright);
     goal.lerpVectors(wrist, goal, much);
+    const lifts = lit * clear * Math.sin(Math.PI * Math.sqrt(this.raised));
+    goal.addScaledVector(right, LIFTS.out * lifts).addScaledVector(ahead, LIFTS.ahead * lifts);
     // Wherever the two are on their way, neither end of it dips into the body.
     at(hips, low);
     const k = MathUtils.clamp((goal.y - low.y) / Math.max(0.1, middle.y - low.y), 0, 1);
@@ -128,7 +146,7 @@ export class Carry extends Bone {
       away.copy(goal).addScaledVector(aim, along).sub(middle).setY(0);
       const short = GIRTH - away.length();
       if (short > 0)
-        goal.addScaledVector(away.copy(goal).sub(middle).setY(0).normalize(), short * much);
+        goal.addScaledVector(away.copy(goal).sub(middle).setY(0).normalize(), short * clear);
     }
 
     // The elbow goes out and down, on the far side of where the light goes.

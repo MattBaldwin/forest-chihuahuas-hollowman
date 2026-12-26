@@ -1057,6 +1057,11 @@ class Player(Hollowed):
             break_ = gauss(oy - 0.47, 0.075) + 0.9 * smooth(0.34, 0.20, oy) + 0.7 * gauss(oy - 0.84, 0.05) * smooth(0.05, 0.09, np.abs(ox))
             fold = fbm(np.stack([ox * 15, oy * 46 + np.abs(ox) * 24 * np.sign(oz + 0.02), oz * 15], 1), 44, 2)
             calm = smooth(0.004, 0.030, d)  # but level at the hem
+            # Down the thigh and the shin it pulls in long slanting folds, from the crotch out to the knee.
+            flat = 1 - smooth(-0.03, 0.0, pocket(og)[0])  # none under the pocket
+            slant = fbm(np.stack([ox * 9, oy * 21 + np.abs(ox) * 30, oz * 9], 1), 45, 2)
+            pull = (0.8 * gauss(oy - 0.68, 0.10) + 0.7 * gauss(oy - 0.32, 0.07)) * flat
+            q = q + n * (0.011 * pull * calm * (np.abs(slant - 0.5) * -3 + 0.4))[:, None]
             q = q + n * (0.012 * break_ * calm * (np.abs(fold - 0.5) * -2 + 0.35))[:, None]
             q = q + n * (0.0035 * smooth(0.0215, 0.0195, np.abs(oy - 0.938)))[:, None]
             inside, flap = pocket(og)
@@ -1068,7 +1073,7 @@ class Player(Hollowed):
         base, light, deep, dirt = self.LOOK[kind]
         c = np.tile(rgb(base), (len(q), 1))
         c = blend(c, rgb(light), 0.2 * smooth(0.35, 0.8, fbm(og * 13, 50)))
-        soft = 0.8 if kind == "trousers" else 1
+        soft = 1.15 if kind == "trousers" else 1
         c = blend(c, rgb(deep), np.clip(cav * 420 + wide * 70, 0, 0.72) * soft)
         c = blend(c, rgb(light), np.clip(-cav * 330 - wide * 45, 0, 0.55) * soft)
         hem = 0.009 if kind != "boots" else 0.006

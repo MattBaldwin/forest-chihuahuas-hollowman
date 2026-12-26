@@ -54,12 +54,15 @@ export async function loadPaint(color: string, relief: string): Promise<Paint> {
  */
 const CALM: readonly (readonly [string, string])[] = [
   // On something small and dark the moon's edge would cover a whole shoulder: there it is a thin line.
-  ['ltE *= ltBroad;', 'ltE *= ltBroad * mix( ltFine > 1.5 ? pow( ltE, 0.9 ) : 1.0, 1.0, ltDay );'],
+  [
+    'ltE *= ltBroad;',
+    'ltE *= ( 1.0 - ltLocks ) * ( 1.0 - ltHair * smoothstep( 0.2, 0.7, fwidth( ltE ) ) ) * ltBroad * mix( ltFine > 1.5 ? pow( ltE, 0.9 ) : 1.0, 1.0, ltDay );',
+  ],
   ['* edge * smoothstep( -0.35, 0.5, nl )', '* edge * ltNear * smoothstep( -0.35, 0.5, nl )'],
   [
     'float ltApart = 1.0 + 2.6 * ( 1.0 - ltDay ) * smoothstep( 4.0, 15.0, length( vViewPosition ) );',
     `float ltApart = ltNear;
-  outgoingLight -= ( 1.0 - ltNear ) * totalSpecular;
+  outgoingLight -= max( 1.0 - ltNear, 0.75 * ltLocks ) * totalSpecular;
   // In place of the edge, a flat fill keeps someone far off from sinking into the trees at night.
   outgoingLight += diffuseColor.rgb * vec3( 0.06, 0.10, 0.15 ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
   // And a cold rim, wide enough to survive at forty pixels across.
@@ -103,22 +106,27 @@ const DARK: EyeShine = {
 /**
  * The trial's surface, painted: every sculpt shares one shader and brings its own textures. `fine`:
  * how much smaller its forms are than a person's, so its detail and edge light fade that much nearer.
+ * `hair`: 1 if its red-brown is hair, which takes no edge light by day.
  */
 export function paintedMaterial(
   paint: Paint,
   options: SurfaceOptions = {},
   fine = 1,
   shine = DARK,
+  hair = 0,
 ): Material {
   const extra: Extra = {
     key: 'painted',
     vertexPars: '\nvarying vec2 vPaint;\n',
     vertexMain: 'vPaint = uv;\n',
-    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; vec3 ltEye;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; uniform float ltHair; float ltLocks = 0.0; vec3 ltEye;\n',
     // The relief is tangent space. The frame comes from the texture's own direction on screen.
     tint: /* glsl */ `
   ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
   diffuseColor.rgb = texture2D( ltPaint, vPaint, 0.8 - 1.3 * ltNear ).rgb;
+  // Locks of red hair are thinner than a pixel at their edges: lit there, they sparkle by day.
+  float ltHue = diffuseColor.g / max( diffuseColor.r, 0.001 );
+  ltLocks = ltHair * ltDay * smoothstep( 0.05, 0.11, ltHue ) * ( 1.0 - smoothstep( 0.28, 0.4, ltHue ) );
   // Something small and red goes grey under the moon: only a lamp brings its colour back.
   if ( ltFine > 1.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) * vec3( 1.02, 1.0, 0.7 ), 0.34 * ( 1.0 - ltDay ) );
   // A blink: the upper lid comes down over the ball, the fur's own colour and warmer towards its
@@ -147,6 +155,7 @@ export function paintedMaterial(
       ltPaint: { value: paint.color },
       ltRelief: { value: paint.relief },
       ltFine: { value: fine },
+      ltHair: { value: hair },
       ltEyeA: { value: shine.eyes[0] },
       ltEyeB: { value: shine.eyes[1] },
       ltShine: { value: shine.color },
