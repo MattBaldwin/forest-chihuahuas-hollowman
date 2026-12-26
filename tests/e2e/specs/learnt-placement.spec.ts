@@ -23,6 +23,10 @@ type FchWindow = {
   __FCH__: {
     interaction: { setState(s: { learnt: { id: number; count: number } }): void };
     tag: { player(): Rect | null };
+    game: {
+      getState(): { lastXpGain: { seq: number } | null };
+      setState(p: object): void;
+    };
   };
 };
 
@@ -54,7 +58,8 @@ async function learntFrames(page: Page) {
               document.querySelectorAll<HTMLElement>(
                 '[data-touch-button], [data-testid="touch-stick"], [data-keep-clear], ' +
                   '[data-testid="downed-stack"], [data-testid="interact-prompt"], ' +
-                  '[data-testid="reticle"], [data-testid="open-inventory"], [data-testid="menu"]',
+                  '[data-testid="reticle"], [data-testid="open-inventory"], [data-testid="menu"], ' +
+                  '[data-testid="xp-bar"], [data-testid="vitals"]',
               ),
             )
               .filter((o) => {
@@ -107,6 +112,25 @@ for (const [name, device] of [
       await expect(page.getByTestId('touch-jump')).toBeVisible({ timeout: 90_000 });
       await page.waitForTimeout(1500);
       const vp = page.viewportSize()!;
+      // An award wakes the XP bar, but with a teammate down the top is the downed rows' (#296
+      // round 11: sideways the bar sat under them): it stays hidden.
+      await expect(page.getByTestId('downed-row')).toBeVisible({ timeout: 60_000 });
+      await page.evaluate(() => {
+        const game = (window as unknown as FchWindow).__FCH__.game;
+        const seq = game.getState().lastXpGain?.seq ?? 0;
+        game.setState({
+          lastXpGain: {
+            seq: seq + 1,
+            source: 'KILL',
+            gained: 0,
+            multiplier: 1,
+            levelsGained: 0,
+            level: 1,
+          },
+        });
+      });
+      await page.waitForTimeout(300);
+      await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-shown', 'false');
       const frames = await learntFrames(page);
       note(`${name}: frames ${frames.map((f) => (f.note ? 'N' : f.mounted ? 'h' : '.')).join('')}`);
       // Drawn within a few frames, and from then on, every frame until it is gone (its 2.6 s):

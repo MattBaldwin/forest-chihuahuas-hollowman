@@ -25,7 +25,12 @@ export function XpHud() {
   const gain = useGameState((s) => s.lastXpGain);
   const awake = useAwake(gain?.seq ?? 0);
   const touch = useInputMode() === 'TOUCH';
-  const shown = awake && !!progression;
+  // #296 round 11: while anyone is down, the top of the screen is the downed rows' and card's
+  // (they sat over the waking bar sideways); the XP bar waits, the level is in the pack screen.
+  const anyoneDown = useGameState((s) =>
+    Object.values(s.entities).some((e) => e.player?.connected && e.player.downed),
+  );
+  const shown = awake && !!progression && !anyoneDown;
   useEffect(() => {
     viewStore.setState({ xpShown: shown });
   }, [shown]);
