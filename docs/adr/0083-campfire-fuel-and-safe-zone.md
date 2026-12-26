@@ -41,8 +41,16 @@ test of it). In the AI runtime:
 - a goal inside it is moved to just outside, and the state is told it was blocked;
 - no step, crowd push or spawn lands inside it;
 - a creature inside it (the zone grew, or it was lit round it) runs straight out from the centre
-  at run speed, whatever it was doing. It keeps whatever it carries, and nothing teleports. This
-  comes before the stalker freeze: a watched Snot Meat caught inside still leaves;
+  at run speed, whatever it was doing. It keeps whatever it carries, and nothing teleports.
+- **The freeze wins.** A creature that is held where it is inside the zone stays frozen there.
+  Held means watched (the stalker rule, non-negotiable in the bible) or pinned by a `heldBy`
+  status. It didn't enter the firelight; the light grew over it. It walks out the moment it is
+  free. This works generically from `watched`, not by name, so Snot Meat and Bark Skins behave
+  alike, and with two players either one looking holds it;
+- nothing strikes from inside the zone. A creature in there presses no attack button (not even a
+  Bark Skin, which strikes while held). A swing it already had under way, wind-up or strike, is
+  pulled before that tick's blows are dealt. That is done in the AI runtime; nothing under
+  `combat/` changes;
 - fliers do the same, level, at flying speed. A crow will not dive on someone inside the zone,
   pulls out of a dive when its target reaches it, and never takes a perch inside it.
 

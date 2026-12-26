@@ -32,7 +32,7 @@ import { crossesKeepOut, findPath, insideKeepOut, type KeepOut, type PathPoint }
 import type { FireZone } from '../camp/campfire';
 import { NoiseField } from './noise';
 import type { Observation } from '../observation/observation';
-import type { MoveModifiers } from '../combat/combat';
+import { combatPhase, type MoveModifiers } from '../combat/combat';
 import type { Statuses } from '../status/status';
 import { CHEST_HEIGHT, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
@@ -813,7 +813,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (b.watched && !b.def.ai.strikesWhileHeld) continue;
       const after = AI_STATE_TABLE[b.state].tick(b, view);
       if (after && after !== b.state) enter(b, after);
-      CombatControl.buttons[b.eid] = b.buttons;
+      // Inside the camp fire's keep-out it starts no blow (#52): it is there only because the fire
+      // grew over it, and it strikes no one from there.
+      const fire = keepOut(b);
+      CombatControl.buttons[b.eid] = fire && insideKeepOut(fire, p.x, p.z) ? 0 : b.buttons;
       b.buttons = 0;
       CombatControl.yaw[b.eid] = aimYaw(b, p);
     }
@@ -927,6 +930,22 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     const m = Math.hypot(px, pz);
     const k = m > 1 ? config.separationSpeed / m : config.separationSpeed;
     return { x: px * k, z: pz * k };
+  }
+
+  /**
+   * Pull a swing `eid` has under way, wind-up or strike, before it lands (#52: nothing strikes
+   * from inside the fire's keep-out). Its recovery, if any, is skipped too; nothing else changes.
+   */
+  function pullBlow(eid: number): void {
+    const c = Combat.state[eid];
+    if (!c) return;
+    const phase = combatPhase(c);
+    if (phase !== 'WINDUP' && phase !== 'ACTIVE') return;
+    c.action = 'NONE';
+    c.attack = null;
+    c.elapsed = 0;
+    c.buffered = null;
+    c.bufferLeft = 0;
   }
 
   /** The fire's keep-out for `b` (#52): its safe zone grown by `b`'s body, or null. */
@@ -1060,6 +1079,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       // was doing; a goal inside is moved to the edge, and the state hears it was blocked.
       const out = keepOut(b);
       const inside = out !== null && insideKeepOut(out, p.x, p.z);
+      // Nor lands one it had started: the swing is pulled before any blow is dealt this tick.
+      if (inside) pullBlow(eid);
+      // Held (watched, or pinned by a status) it stays frozen where it is, fire or not; the moment
+      // it is free it walks out (the stalker rule wins: it never entered, the fire grew over it).
+      const leaving = inside && !b.watched;
       if (out && !inside && b.goal && insideKeepOut(out, b.goal.x, b.goal.z)) {
         b.goal = edgeOf(out, b.goal, p);
         b.blocked = true;
@@ -1068,10 +1092,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       }
 
       if (b.def.flight) {
-        fly(b, p, combat?.action === 'DEFEATED', inside ? out : null);
+        fly(b, p, combat?.action === 'DEFEATED', leaving ? out : null);
         continue;
       }
-      if (inside && out && combat?.action !== 'DEFEATED') {
+      if (leaving && out && combat?.action !== 'DEFEATED') {
         leaveFire(b, p, out, mods?.speedFactor ?? 1);
         continue;
       }

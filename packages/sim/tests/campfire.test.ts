@@ -37,6 +37,8 @@ interface Scene {
   /** Players' yaws, by id (default π: facing +Z). */
   look: Record<string, number>;
   run(ticks: number, each?: () => void): SimEvent[];
+  /** Run until `done` says so (or `max` ticks), calling `each` before every tick; the events. */
+  until(done: (events: readonly SimEvent[]) => boolean, max: number, each?: () => void): SimEvent[];
   place(id: string, at: { x: number; z: number }): void;
   pos(eid: number): { x: number; y: number; z: number };
   count(id: string, itemId: string): number;
@@ -50,12 +52,13 @@ function scene(
     on?: boolean;
     night?: boolean;
     stash?: Record<string, number>;
+    content?: ReturnType<typeof loadGameContent>;
   } = {},
 ): Scene {
   const sim = createSim({
     seed: 'campfire',
     mode: 'MULTIPLAYER',
-    content: CONTENT,
+    content: o.content ?? CONTENT,
     staticWorld: FLAT_GROUND,
     campfireOn: o.on ?? true,
     config: o.night ? { light: { ambient: { DAY: 0, DUSK: 0, NIGHT: 0, DAWN: 0 } } } : undefined,
@@ -99,6 +102,11 @@ function scene(
         sim.tickOnce();
         events.push(...sim.events.drain());
       }
+      return events;
+    },
+    until(done, max, each) {
+      const events: SimEvent[] = [];
+      for (let i = 0; i < max && !done(events); i++) events.push(...this.run(1, each));
       return events;
     },
     pos(eid) {
@@ -425,6 +433,75 @@ describe('the safe zone (#52)', () => {
     expect(dist(s.pos(h))).toBeGreaterThanOrEqual(s.keepOut(def.body.radius) - 0.05);
   });
 
+  it('a swing under way is pulled once the fire grows over the one swinging it', () => {
+    // A fire that grows back at once (its content's highest grow rate), so the zone covers a
+    // Hollowed in the middle of its wind-up; the real fire's growth never catches a swing.
+    const fast = loadGameContent();
+    Object.assign(fast.all(CampfireType)[0]!, { growPerSecond: 60 });
+    const hits = (feed: boolean) => {
+      const s = scene({ night: true, players: { a: { x: 0, z: 0 } }, content: fast });
+      const fire = s.sim.campfire!;
+      const low = 45;
+      fire.setFuel(low);
+      s.run(1);
+      const body = CONTENT.require(EnemyType, 'enemy.hollowed').body.radius;
+      // Just inside the edge, where a Hollowed outside still reaches (the measured band).
+      s.place('a', { x: s.keepOut(body) - 0.5, z: 0 });
+      const h = s.sim.spawnEnemy('enemy.hollowed', { x: 14, z: 0 });
+      const me = s.sim.playerEntity('a')!;
+      s.until(
+        (e) => ofType(e, 'ATTACK_STARTED').some((x) => x.entityId === h),
+        TPS * 30,
+        () => fire.setFuel(low),
+      );
+      if (feed) fire.setFuel(TIER.fuelMax);
+      let inside = 0;
+      let insideAtAll = false;
+      const after = s.run(TPS, () => {
+        if (!feed) fire.setFuel(low);
+        if (dist(s.pos(h)) >= s.keepOut(body)) {
+          inside = 0;
+          return;
+        }
+        inside += 1;
+        // The zone grows at the end of a tick; by the end of the next one inside, no swing is
+        // under way, wind-up or strike (it is pulled before that tick's blows).
+        const phase = s.sim.snapshot().entities[h]?.combat?.phase;
+        if (inside >= 2) expect(phase === 'WINDUP' || phase === 'ACTIVE').toBe(false);
+        insideAtAll = true;
+      });
+      if (feed) expect(insideAtAll).toBe(true);
+      return ofType(after, 'ENTITY_DAMAGED').filter((e) => e.sourceId === h && e.entityId === me)
+        .length;
+    };
+    // The same swing lands when the fire stays low...
+    expect(hits(false)).toBeGreaterThan(0);
+    // ...and is pulled when the zone grows over the Hollowed mid-swing.
+    expect(hits(true)).toBe(0);
+  });
+
+  it('a Bark Skin held inside strikes no one who walks up to it there', () => {
+    const s = scene({ night: true, players: { a: { x: 0, z: 20 } } });
+    const fire = s.sim.campfire!;
+    fire.setFuel(TIER.fuelMax);
+    // It was there before the fire grew over it, and someone faces it (it strikes while held).
+    fire.setLit(false);
+    const bark = s.sim.spawnEnemy('enemy.bark-skin', { x: 0, z: 4 });
+    s.look.a = 0; // facing −Z, at it
+    s.run(TPS);
+    fire.setLit(true);
+    s.run(TPS * 6);
+    const body = CONTENT.require(EnemyType, 'enemy.bark-skin').body.radius;
+    const at = s.pos(bark);
+    expect(dist(at)).toBeLessThan(s.keepOut(body));
+    // Right up to it, still watching.
+    s.place('a', { x: at.x, z: at.z + 1 });
+    const events = s.run(TPS * 4);
+    expect(dist(s.pos(bark), at)).toBeLessThan(0.05);
+    expect(ofType(events, 'ATTACK_STARTED').filter((e) => e.entityId === bark)).toEqual([]);
+    expect(ofType(events, 'ENTITY_DAMAGED').filter((e) => e.sourceId === bark)).toEqual([]);
+  });
+
   it('a Needle Crow will not dive on someone by a burning fire, and will by a dead one', () => {
     const crowDives = (lit: boolean) => {
       const s = scene({ players: { a: { x: 7, z: 0 } } });
@@ -472,51 +549,58 @@ describe('Snot Meat and the fire (#52)', () => {
     expect(ofType(events, 'ENEMY_STOLE')).toHaveLength(1);
   });
 
-  it('caught inside as the fire is fed, he leaves the shortest way, still carrying it', () => {
-    // Someone south of camp, back to it while he raids, so he gets the item...
-    const watcher = { x: STASH.x, z: STASH.z - 18 };
-    const s = scene({ players: { w: watcher }, stash: { 'item.wood': 3 } });
-    s.look.w = 0;
+  /**
+   * He raids an ember fire held low; the moment he has an item, `watchers` turn to him (yaw π:
+   * facing +Z, toward camp) and the fire is fed to full: its zone grows over him where he stands.
+   */
+  const caught = (watchers: Record<string, { x: number; z: number }>) => {
+    const s = scene({ players: watchers, stash: { 'item.wood': 3 } });
+    for (const id of Object.keys(watchers)) s.look[id] = 0;
     const fire = s.sim.campfire!;
     const low = 45;
     fire.setFuel(low);
     const snot = s.sim.spawnEnemy('enemy.snot-meat', { x: STASH.x, z: STASH.z - 8 });
-    let fed = false;
-    let inside = 0;
-    let left = false;
-    let maxStep = 0;
+    const events = s.until(
+      () => s.sim.getAi(snot)?.carrying !== null && s.sim.getAi(snot) !== undefined,
+      TPS * 60,
+      () => fire.setFuel(low),
+    );
+    expect(ofType(events, 'ENEMY_STOLE')).toHaveLength(1);
+    for (const id of Object.keys(watchers)) s.look[id] = Math.PI;
+    fire.setFuel(TIER.fuelMax);
+    return { s, snot, fire };
+  };
+
+  it('watched as the fire grows over him, he stays frozen inside; unwatched, he walks out with it', () => {
+    const { s, snot } = caught({ w: { x: STASH.x, z: STASH.z - 18 } });
+    const def = CONTENT.require(EnemyType, 'enemy.snot-meat');
+    const at = s.pos(snot);
+    // Held: the zone grows over him, and he does not move, steal or strike for seconds.
+    const held = s.run(TPS * 5);
+    expect(dist(s.pos(snot), at)).toBeLessThan(0.05);
+    expect(dist(s.pos(snot))).toBeLessThan(s.keepOut(def.body.radius));
+    expect(s.sim.getAi(snot)?.carrying).toBe('item.wood');
+    expect(ofType(held, 'ENEMY_STOLE')).toEqual([]);
+    expect(ofType(held, 'ENTITY_DAMAGED')).toEqual([]);
+    // Nobody looks: straight out, no jump, still carrying it.
+    s.look.w = 0;
     let last = s.pos(snot);
+    let maxStep = 0;
     const carried = new Set<string>();
-    const events = s.run(TPS * 60, () => {
+    let out = false;
+    const events = s.run(TPS * 30, () => {
       const ai = s.sim.getAi(snot);
       if (!ai) return;
       const p = s.pos(snot);
       maxStep = Math.max(maxStep, dist(p, last));
       last = p;
-      if (!fed) {
-        fire.setFuel(low);
-        if (ai.carrying === null) return;
-        // ...then turns round: he freezes where he is, and the fire is fed to full round him.
-        s.look.w = Math.PI;
-        fire.setFuel(TIER.fuelMax);
-        fed = true;
-        return;
-      }
-      if (dist(p) < s.keepOut(0.4)) {
-        inside += 1;
-        if (ai.carrying !== null) carried.add(ai.carrying);
-      } else if (inside > 0) left = true;
+      if (ai.carrying !== null) carried.add(ai.carrying);
+      if (dist(p) >= s.keepOut(def.body.radius)) out = true;
     });
-    expect(fed).toBe(true);
-    // The fire grew over him, he went out of it, watched or not, and never dropped what he had.
-    expect(inside).toBeGreaterThan(0);
-    expect(left).toBe(true);
+    expect(out).toBe(true);
     expect([...carried]).toEqual(['item.wood']);
-    expect(maxStep).toBeLessThanOrEqual(
-      CONTENT.require(EnemyType, 'enemy.snot-meat').runSpeed / TPS + 0.05,
-    );
-    expect(ofType(events, 'ENEMY_STOLE')).toHaveLength(1);
-    expect(s.sim.getAi(snot)?.carrying ?? ofType(events, 'ENEMY_ESCAPED')[0]?.itemId).toBe(
+    expect(maxStep).toBeLessThanOrEqual(def.runSpeed / TPS + 0.05);
+    expect(ofType(events, 'ENEMY_ESCAPED')[0]?.itemId ?? s.sim.getAi(snot)?.carrying).toBe(
       'item.wood',
     );
     // Nothing dropped by magic: two in the stash, one with him, none on the ground.
@@ -524,5 +608,23 @@ describe('Snot Meat and the fire (#52)', () => {
     expect(
       Object.values(s.sim.snapshot().entities).filter((e) => e.item?.itemId === 'item.wood'),
     ).toEqual([]);
+  });
+
+  it('with two players, either one looking holds him inside', () => {
+    const { s, snot } = caught({
+      a: { x: STASH.x - 4, z: STASH.z - 30 },
+      b: { x: STASH.x + 4, z: STASH.z - 30 },
+    });
+    const at = s.pos(snot);
+    s.look.b = 0; // only a looks
+    s.run(TPS * 3);
+    expect(dist(s.pos(snot), at)).toBeLessThan(0.05);
+    s.look.a = 0;
+    s.look.b = Math.PI; // only b
+    s.run(TPS * 3);
+    expect(dist(s.pos(snot), at)).toBeLessThan(0.05);
+    s.look.b = 0; // nobody
+    s.run(TPS * 2);
+    expect(dist(s.pos(snot), at)).toBeGreaterThan(1);
   });
 });
