@@ -8,5 +8,7 @@ export default EnemyTableType.define({
     { enemy: 'enemy.hollowed', weight: 10, phases: ['NIGHT'] },
     // Bark Skins (#48): rings 2–4, by day and by night (they hide in plain sight).
     { enemy: 'enemy.bark-skin', weight: 3 },
+    // Needle Crows (#47): on the dead snags, after dark (bible: the watchtower draws them).
+    { enemy: 'enemy.needle-crow', weight: 3, phases: ['DUSK', 'NIGHT'] },
   ],
 });
