@@ -62,6 +62,13 @@ id?)` does the lookup, so no system names `gore-profile.flesh`.
    just before its own surfaces in the see-through pass (after ground decals), so only its
    nearest surface blends: overlapping layers (shoes, a shirt over skin) do not stack into
    solid patches. Cut-out hair cards fade by opacity² with their alpha cut scaled to match.
+   The faded program also carries an edge colour (`setOutline`, a per-material uniform, off
+   unless set; #296 round 12 review). It lights a downed teammate's edge in the downed pink when
+   less than half of the 0.55 m ground ring round their chest would be in the clear. It tints
+   the edge ember on the foe a swing would land on, when the local player stands in front of
+   that foe's head and the target diamond would sit on the player. That foe is drawn at 0.999
+   opacity, which shows no fade, so the tint uses this already-compiled program and no shader
+   compiles mid-fight.
 6. **Impact feel.** Hit-stop (35–110 ms, 120 ms on a parry) freezes both fighters' animation
    only; camera shake is felt only by a player who dealt or took the blow. Both scale with the
    share of health the blow took, and the **Camera shake and hit-stop** setting (Full, Reduced,
