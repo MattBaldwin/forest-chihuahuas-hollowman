@@ -66,6 +66,10 @@
 /* A placed tag: its box at the spot the scene chose (viewport px). */
 .placed {
   position: fixed;
+  /* Its own width, wherever it stands (#296 round 8 review: placed near the right edge, a
+     fixed box shrank to the room left of it, the name broke between letters, and that narrow,
+     tall size was measured and placed again: a black bar 24 pt wide). */
+  width: max-content;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -397,6 +401,10 @@
   position: fixed;
   top: 0;
   left: 0;
+  /* Its own width (#296 round 8 review): the anchor's transform makes it this box's containing
+     block, and the anchor holds nothing in flow, so it is 0 wide. Shrunk to that, the name broke
+     after every letter and measured 24 by 250; the scene drew the tag's card that size. */
+  width: max-content;
   visibility: hidden;
   pointer-events: none;
 }

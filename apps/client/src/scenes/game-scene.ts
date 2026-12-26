@@ -583,6 +583,10 @@ export function createGameScene({
         camera: camera.camera,
         heightAt: (x, z) => terrain.heightAt(x, z),
       });
+      // A downed teammate's plate keeps off the controls (#296 round 8 review), on touch only.
+      pings.setKeepClear(() =>
+        inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : [],
+      );
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
