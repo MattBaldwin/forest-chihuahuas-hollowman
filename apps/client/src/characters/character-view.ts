@@ -43,7 +43,7 @@ import {
 import { Inertializer } from './inertia';
 import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
-import { BodyPace } from './body-pace';
+import { BodyPace, STANDS_STILL } from './body-pace';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
 import { LungeFeet } from './lunge-feet';
@@ -886,6 +886,7 @@ export class CharacterView {
         input.action !== 'DEFEATED' &&
         (this.step?.active === true || this.swings?.playing === true || this.joins.active),
       phase < GONE_THROUGH && (phase >= DRAWN_BACK || this.step?.active !== true),
+      this.step?.active === true && input.speed < STANDS_STILL && this.dodge?.active !== true,
     );
     this.clearance?.update(real);
     const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;

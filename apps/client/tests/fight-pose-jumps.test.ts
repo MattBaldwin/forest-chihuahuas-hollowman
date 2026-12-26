@@ -28,6 +28,9 @@ const FASTEST = { hands: 0.725, trunk: 0.335, tip: 1.55 };
 const CALM = { hips: 0.135, head: 0.24, feet: 0.3 };
 /** Drawing back for a blow, hips and feet drive it: the step into it is part of the blow. */
 const WINDS_UP = { hips: 0.2, feet: 0.34 };
+/** For this long after they were struck (s), standing, head and feet go no faster than this. */
+const REELS = 0.6;
+const STRUCK = { head: 0.2, feet: 0.2 };
 /** Hands off a strike (drawing back, coming round, reeling) go no faster than this share of one. */
 const OFF_STRIKE = 0.75;
 /** From fully drawn back until the follow-through is done (phases of a swing). */
@@ -137,7 +140,15 @@ async function jumpsIn(fight: Fight) {
     feet: none(),
     hipsBack: none(),
     feetBack: none(),
+    headStruck: none(),
+    feetStruck: none(),
   };
+  /** When each was last struck (frame). */
+  const struck = new Map<EntityId, number>();
+  let frame = 0;
+  stage.session.onEvents((events) => {
+    for (const e of events) if (e.type === 'ENTITY_DAMAGED') struck.set(e.entityId, frame);
+  });
   const last = new Map<
     EntityId,
     { phase: number | undefined; motion?: string; flows: boolean; at: Map<string, Vector3> }
@@ -148,6 +159,7 @@ async function jumpsIn(fight: Fight) {
     if (times.some(at(f - 2))) stage.input.touchAction(action, false);
   };
   for (let f = -FPS; f < fight.seconds * FPS; f++) {
+    frame = f;
     // The first press brings the enemies.
     press('jump', [-1], f);
     press('attackLight', fight.taps, f);
@@ -179,6 +191,11 @@ async function jumpsIn(fight: Fight) {
             what: `${s.kind} ${s.id} ${j}, frame ${f - 1} to ${f}, ${s.action} ${swing?.motion} ${swing?.phase.toFixed(2)}`,
           };
       }
+      // The root goes with the blow: one thrown along catches itself with quick steps.
+      const root = s.view.root.position.clone();
+      now.set('root', root);
+      const from = before?.at.get('root');
+      const thrown = from !== undefined && from.distanceTo(root) > 1.2 / FPS;
       const hard =
         inStrike(swing?.phase) || inStrike(before?.phase) || flows || before?.flows === true;
       for (const j of ['Hips', 'Head', 'FootL', 'FootR']) {
@@ -198,7 +215,18 @@ async function jumpsIn(fight: Fight) {
           now.get(`${j} world`)!.distanceTo(before.at.get(`${j} world`)!),
         );
         const back = kind !== 'head' && swing !== null && swing.phase < 0.45;
+        // Reeling from a blow, with none of their own under way: over three frames, not in two.
+        const reels =
+          swing === null &&
+          s.action !== 'DODGE' &&
+          !thrown &&
+          f - (struck.get(s.id) ?? -FPS) < REELS * FPS;
         const part = back ? (`${kind}Back` as const) : kind;
+        if (reels && kind !== 'hips' && metres > worst[`${kind}Struck`].metres)
+          worst[`${kind}Struck`] = {
+            metres,
+            what: `${s.kind} ${s.id} ${j}, frame ${f - 1} to ${f}, struck, ${s.action}`,
+          };
         if (metres > worst[part].metres)
           worst[part] = {
             metres,
@@ -298,6 +326,8 @@ describe('a fight, frame by frame', () => {
     expect(worst.tip.metres, worst.tip.what).toBeLessThan(FASTEST.tip);
     expect.soft(worst.hipsBack.metres, worst.hipsBack.what).toBeLessThan(WINDS_UP.hips);
     expect.soft(worst.feetBack.metres, worst.feetBack.what).toBeLessThan(WINDS_UP.feet);
+    expect.soft(worst.headStruck.metres, worst.headStruck.what).toBeLessThan(STRUCK.head);
+    expect.soft(worst.feetStruck.metres, worst.feetStruck.what).toBeLessThan(STRUCK.feet);
     for (const part of ['hips', 'head', 'feet'] as const)
       expect.soft(worst[part].metres, worst[part].what).toBeLessThan(CALM[part]);
   });

@@ -18,6 +18,10 @@ const SIDE = 1.8;
 const CATCHES = 20;
 /** How fast a foot goes, over the ground or under the body, whichever is less (m/s). */
 const FOOT = 8.5;
+/** …of one who stands and reels from a blow: over three frames of a film, not in two. */
+const FOOT_REELS = 5.7;
+/** Slower than this (m/s) it stands; one thrown faster has to catch itself. */
+export const STANDS_STILL = 1.2;
 /** It keeps watch this long after the last thing that moved them (s). */
 const AFTER = 0.5;
 /** Further than this in a frame (m) the body was put somewhere else. */
@@ -53,9 +57,10 @@ export class BodyPace {
 
   /**
    * `active`: something moves hips or feet over the animation, or has the body in a blow. `blow`: it
-   * is on its way through one, with nothing else at its legs.
+   * is on its way through one, with nothing else at its legs. `reels`: it was struck, and does
+   * nothing else with its legs. (One still being thrown takes the quick steps that takes.)
    */
-  update(dt: number, active: boolean, blow: boolean): void {
+  update(dt: number, active: boolean, blow: boolean, reels = false): void {
     const { watch } = this;
     watch[0] = active ? AFTER : Math.max(0, watch[0]! - dt);
     if (watch[0] === 0 && !this.known) return;
@@ -68,6 +73,7 @@ export class BodyPace {
     by.copy(hips);
     local.copy(hips).sub(here).applyQuaternion(back);
     let changed = false;
+    const thrown = here.distanceToSquared(this.was) > (STANDS_STILL * dt) ** 2;
     const known = this.known && here.distanceToSquared(this.was) < JUMP * JUMP;
     if (known) {
       if (blow) hips.addScaledVector(this.behind, Math.exp(-CATCHES * dt));
@@ -96,7 +102,7 @@ export class BodyPace {
       const to = rig.legs[i]![2].getWorldPosition(rig.goal(i));
       local.copy(to).sub(here).applyQuaternion(back);
       if (known) {
-        const most = blow ? Infinity : FOOT * dt;
+        const most = blow ? Infinity : (reels && !thrown ? FOOT_REELS : FOOT) * dt;
         const world = to.distanceTo(this.stood[i]!);
         const body = local.distanceTo(this.under[i]!);
         if (Math.min(world, body) > most) {
