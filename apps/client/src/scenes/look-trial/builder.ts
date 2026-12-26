@@ -1,4 +1,4 @@
-import type { Color } from 'three';
+import { Color } from 'three';
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 
 /** Collects vertices for one mesh of the trial: position, normal, colour, uv and wind weight. */
@@ -219,27 +219,65 @@ export function sheetOf(
   b.smoothNormals(from);
 }
 
-/** Earth heaped round the foot of a post, so that it stands in the ground and not on it. */
-export function mound(b: Builder, at: Vector3, radius: number, color: Color): void {
+/**
+ * Earth heaped round the foot of a post, so that it stands in the ground and not on it: low,
+ * lopsided, going over into `ground`, with a few small stones in it.
+ */
+export function mound(
+  b: Builder,
+  at: Vector3,
+  radius: number,
+  color: Color,
+  ground = color,
+  stones = 0,
+  SIDES = 11,
+): void {
   const from = b.count;
   const n = new Vector3(0, 1, 0);
   const rings = [
-    [0.25, 0.3],
-    [0.6, 0.2],
-    [1, -0.12],
+    [0.2, 0.3],
+    [0.5, 0.21],
+    [0.8, 0.07],
+    [1.15, -0.2],
   ] as const;
+  const seed = at.x * 9 + at.z * 5;
   for (const [r, y] of rings)
-    for (let i = 0; i <= 9; i++) {
-      const a = ((i % 9) / 9) * Math.PI * 2;
-      const lump = 1 + 0.16 * Math.sin(a * 3 + at.x * 9) + 0.1 * Math.sin(a * 5 + 2);
+    for (let i = 0; i <= SIDES; i++) {
+      const a = ((i % SIDES) / SIDES) * Math.PI * 2;
+      const lump = 1 + 0.16 * Math.sin(a * 2 + seed) + 0.05 * Math.sin(a * 3 + 2 + seed);
       const p = new Vector3(Math.cos(a) * r * lump, y * lump, Math.sin(a) * r * lump);
-      const k = color.clone().multiplyScalar(0.55 + 0.45 * r);
+      const k = color
+        .clone()
+        .lerp(ground, Math.max(0, r - 0.35) * 1.4)
+        .multiplyScalar((0.6 + 0.4 * Math.min(1, r)) * (1 + 0.12 * Math.sin(a * 4 + r * 9)));
       b.vertex(p.multiplyScalar(radius).add(at), n, k, 0.5, 0.5);
     }
   for (let k = 0; k < rings.length - 1; k++)
-    for (let i = 0; i < 9; i++) {
-      const o = from + k * 10 + i;
-      b.quad(o, o + 1, o + 11, o + 10);
+    for (let i = 0; i < SIDES; i++) {
+      const o = from + k * (SIDES + 1) + i;
+      b.quad(o, o + 1, o + SIDES + 2, o + SIDES + 1);
     }
   b.smoothNormals(from);
+  for (let i = 0; i < stones; i++) {
+    const a = seed + i * 2.4;
+    const out = radius * (0.65 + 0.13 * (i % 4));
+    const size = radius * (0.12 + 0.05 * (i % 3));
+    const foot = new Vector3(Math.cos(a) * out, 0, Math.sin(a) * out).add(at);
+    tube(
+      b,
+      [
+        [-0.5, 0.9],
+        [0.4, 0.95],
+        [0.9, 0.5],
+        [1, 0.05],
+      ].map(([y, r]) => ({
+        at: foot.clone().add(new Vector3(0, y! * size, 0)),
+        radius: r! * size,
+        color: STONE,
+      })),
+      6,
+      (t) => 1 + 0.2 * Math.sin(t * 2 + i),
+    );
+  }
 }
+const STONE = new Color('#8a8379');

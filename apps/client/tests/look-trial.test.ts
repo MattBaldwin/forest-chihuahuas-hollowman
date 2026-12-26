@@ -143,6 +143,49 @@ describe('look trial (#315)', () => {
     scatter.update(camera);
     expect(near!.count + far!.count).toBeLessThan(26);
   });
+
+  it('simplifies a view that costs too much, and drops nothing from it', () => {
+    const count = (limit: number) => {
+      const scatter = new Scatter(1, 0, limit);
+      scatter.add(line());
+      const [near, far] = scatter.root.children as InstancedMesh[];
+      const camera = new PerspectiveCamera(50, 1, 0.1, 200);
+      scatter.update(camera);
+      const first = [near!.count, far!.count];
+      // A camera that is carried changes models a little at a time.
+      for (let i = 0; i < 90; i++) scatter.update(camera, i / 30);
+      expect([near!.count, far!.count]).toEqual(first);
+      return first as [number, number];
+    };
+    const [near, far] = count(Infinity);
+    const [fewer, more] = count(1);
+    expect(fewer).toBeLessThan(near);
+    expect(fewer).toBeGreaterThan(0);
+    expect(fewer + more).toBe(near + far);
+  });
+
+  it('settles while someone turns on the spot, and gives the detail back further on', () => {
+    // Dear to one side of the player only, and the follow camera circles them 4 m out.
+    const scatter = new Scatter(1, 0, 60);
+    scatter.add(line());
+    const camera = new PerspectiveCamera(50, 1, 0.1, 200);
+    let now = 0;
+    const lap = () =>
+      Array.from({ length: 120 }, (_, i) => {
+        const a = (i / 120) * Math.PI * 2;
+        camera.position.set(4 * Math.sin(a), 2, 4 * Math.cos(a));
+        camera.lookAt(0, 1, 0);
+        scatter.update(camera, (now += 1 / 30));
+        return scatter.near;
+      });
+    lap();
+    const [second, third] = [lap(), lap()];
+    expect(new Set([...second, ...third]).size).toBe(1);
+    expect(second[0]).toBeLessThan(1);
+    camera.position.set(200, 2, 0);
+    scatter.update(camera, now);
+    expect(scatter.near).toBe(1);
+  });
 });
 
 describe('look trial: the menu choice and the walk', () => {

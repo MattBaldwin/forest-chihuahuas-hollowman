@@ -7,6 +7,7 @@ import {
   InstancedMesh,
   type Material,
   Matrix4,
+  type PerspectiveCamera,
   Sphere,
   Vector3,
 } from 'three';
@@ -39,6 +40,21 @@ export interface Crop {
   reach: number;
 }
 
+/** The most that share changes in a second: at once, a whole bank of plants would switch. */
+const EASE = 0.3;
+/**
+ * Finer models only come back this far (m) from where they were last held back. The follow camera
+ * circles the player, so without it models would switch to and fro as someone turns on the spot.
+ */
+const HOLD = 10;
+/** The cost is worked out again whenever the camera has moved this far (m). */
+const STRIDE = 0.5;
+/** The headings the cost is worked out for, and the shares of the distance that are tried. */
+const HEADINGS = 36;
+const SHARES = Array.from({ length: 12 }, (_, i) => 1 - 0.05 * i);
+/** A camera that moves this far between two updates (m) was put there, not carried. */
+const JUMP = 4;
+
 /** Flashlights and fires throw shadows of what stands within this of the camera (m). */
 const LAMP_REACH = 14;
 
@@ -52,8 +68,10 @@ interface Row {
   cells: Cell[];
   meshes: InstancedMesh[];
   casters: InstancedMesh[];
+  /** Triangles of one instance: by level, and of its shadow. */
+  cost: number[];
+  shadow: number;
 }
-
 /** Orders a crop's instances by cell, so a cell is one run of the arrays. */
 export function cells(crop: Crop): Cell[] {
   const n = crop.colors.length / 3;
@@ -104,11 +122,21 @@ export class Scatter {
   private readonly eye = new Vector3(Infinity, 0, 0);
   private readonly last = new Matrix4();
   private readonly sphere = new Sphere();
+  private readonly limit: number;
+  others = 0;
+  /** The share of their usual distance at which the finer models end. */
+  near = 1;
 
-  /** `detail` scales the distances at which models change; shadows are cast within `shadowReach`. */
-  constructor(detail: number, shadowReach: number) {
+  /**
+   * `detail` scales the distances at which models change; shadows are cast within `shadowReach`.
+   * Where a view in any direction would take more than `limit` triangles, shadows included, simpler
+   * models take over sooner, so a thicket costs no more than a clearing. How far things are drawn
+   * stays. `others` is what else is drawn, and counts towards the limit.
+   */
+  constructor(detail: number, shadowReach: number, limit = Infinity) {
     this.detail = detail;
     this.shadowReach = shadowReach;
+    this.limit = limit;
     this.root.name = 'look-trial-scatter';
   }
 
@@ -144,17 +172,102 @@ export class Scatter {
       m.userData.casting = m.userData.near = 0;
       return m;
     });
-    this.rows.push({ crop, cells: list, meshes, casters });
+    this.rows.push({
+      crop,
+      cells: list,
+      meshes,
+      casters,
+      cost: crop.levels.map((l) => triangles(l.geometry)),
+      shadow: casters.reduce((sum, m) => sum + triangles(m.geometry), 0),
+    });
   }
 
-  update(camera: Camera): void {
+  /** `now` in seconds, for the pace at which models change. */
+  update(camera: Camera, now = 0): void {
+    const passed = Math.min(0.1, Math.max(0, now - this.now));
+    this.now = now;
     camera.updateMatrixWorld();
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    if (this.view.equals(this.last)) return;
+    const still = this.view.equals(this.last);
+    if (still && this.near === this.goal) return;
     this.last.copy(this.view);
     this.frustum.setFromProjectionMatrix(this.view);
-    this.eye.setFromMatrixPosition(camera.matrixWorld);
+    const moved = this.eye.distanceTo(this.to.setFromMatrixPosition(camera.matrixWorld));
+    this.eye.copy(this.to);
+    const put = moved >= JUMP;
+    if (put || this.eye.distanceTo(this.asked) > STRIDE) {
+      this.asked.copy(this.eye);
+      const share = this.share(camera as PerspectiveCamera);
+      if (put || share <= this.goal || this.eye.distanceTo(this.held) > HOLD) {
+        if (share < 1 || put) this.held.copy(this.eye);
+        this.goal = share;
+      }
+    }
+    const step = put ? 1 : EASE * passed;
+    this.near += Math.min(step, Math.max(-step, this.goal - this.near));
     for (const row of this.rows) this.fill(row);
+  }
+  private goal = 1;
+  private now = 0;
+  /** Where the cost was last worked out, and where models were last held back. */
+  private readonly asked = new Vector3(Infinity, 0, 0);
+  private readonly held = new Vector3(Infinity, 0, 0);
+  private readonly to = new Vector3();
+
+  /** Which model a thing `d` metres away gets, or -1 for none. */
+  private level({ levels }: Crop, d: number, near: number): number {
+    const last = levels.length - 1;
+    return levels.findIndex((l, i) => d < l.until * this.detail * (i < last ? near : 1));
+  }
+
+  private inView({ center, radius }: Sphere): boolean {
+    this.sphere.center.copy(center);
+    this.sphere.radius = radius;
+    return this.frustum.intersectsSphere(this.sphere);
+  }
+
+  /** The largest share of the usual distances that keeps every heading from here within the limit. */
+  private share({ fov, aspect }: PerspectiveCamera): number {
+    if (this.limit === Infinity) return 1;
+    const half = Math.atan(Math.tan((fov * Math.PI) / 360) * aspect);
+    let fixed = this.others;
+    /** For each share, how much the cost changes from one heading to the next. */
+    const turns = SHARES.map(() => new Float64Array(HEADINGS + 1));
+    for (const { crop, cells: list, cost, shadow } of this.rows) {
+      const reach = Math.min(this.shadowReach, crop.castWithin ?? Infinity);
+      for (const { sphere, count } of list) {
+        const d = this.away(sphere.center);
+        const close = d - Math.min(sphere.radius, crop.cell);
+        // Once for the sun or moon, and near the camera again for the flashlight.
+        if (shadow && close < reach) fixed += shadow * count * (close < LAMP_REACH ? 2 : 1);
+        if (d < (crop.from ?? 0) || this.level(crop, d, 1) < 0) continue;
+        const wide = half + (d > sphere.radius ? Math.asin(sphere.radius / d) : Math.PI);
+        const at = Math.atan2(sphere.center.x - this.eye.x, sphere.center.z - this.eye.z);
+        const first = Math.ceil(((at - wide) / (2 * Math.PI)) * HEADINGS);
+        const n = Math.floor(((at + wide) / (2 * Math.PI)) * HEADINGS) - first + 1;
+        if (n <= 0) continue;
+        const from = ((first % HEADINGS) + HEADINGS) % HEADINGS;
+        const to = n >= HEADINGS ? HEADINGS : from + n;
+        SHARES.forEach((share, i) => {
+          const t = turns[i]!;
+          const c = cost[this.level(crop, d, share)]! * count;
+          if (n >= HEADINGS) return void (t[0]! += c);
+          t[from]! += c;
+          if (to < HEADINGS) t[to]! -= c;
+          else if (to > HEADINGS) {
+            t[0]! += c;
+            t[to - HEADINGS]! -= c;
+          }
+        });
+      }
+    }
+    const dearest = (t: Float64Array) => {
+      let [sum, most] = [0, 0];
+      for (let h = 0; h < HEADINGS; h++) most = Math.max(most, (sum += t[h]!));
+      return most;
+    };
+    const fits = SHARES.findIndex((_, i) => fixed + dearest(turns[i]!) <= this.limit);
+    return fits < 0 ? SHARES.at(-1)! : SHARES[fits]!;
   }
 
   private away(p: Vector3): number {
@@ -181,14 +294,10 @@ export class Scatter {
         if (from < 0) near = casting;
       }
     for (const c of list) {
-      const { center, radius } = c.sphere;
-      const d = this.away(center);
+      const d = this.away(c.sphere.center);
       if (d < (crop.from ?? 0)) continue;
-      const level = crop.levels.findIndex((l) => d < l.until * this.detail);
-      if (level < 0) continue;
-      this.sphere.center.copy(center);
-      this.sphere.radius = radius;
-      if (!this.frustum.intersectsSphere(this.sphere)) continue;
+      const level = this.level(crop, d, this.near);
+      if (level < 0 || !this.inView(c.sphere)) continue;
       const m = meshes[level]!;
       copy(crop, c, m, m.count);
       m.count += c.count;
@@ -204,6 +313,11 @@ export class Scatter {
       upload(m, casting);
     }
   }
+}
+
+/** One model's triangles. */
+export function triangles(g: BufferGeometry): number {
+  return (g.getIndex()?.count ?? g.getAttribute('position').count) / 3;
 }
 
 function copy(crop: Crop, c: Cell, m: InstancedMesh, at: number): void {
