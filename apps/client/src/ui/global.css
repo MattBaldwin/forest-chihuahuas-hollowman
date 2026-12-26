@@ -58,11 +58,18 @@ button {
     color var(--transition-fast),
     background var(--transition-fast);
 }
-.btn:hover,
 .btn:focus-visible {
   border-color: var(--color-ember);
   color: var(--color-flame);
   outline: none;
+}
+/* Only where there is a real pointer to hover: a phone keeps :hover where the last tap was, which
+   lit a button that took its place (#296 round 6: Settings, under the main menu's Single player). */
+@media (hover: hover) {
+  .btn:hover {
+    border-color: var(--color-ember);
+    color: var(--color-flame);
+  }
 }
 .btn:disabled {
   opacity: 0.5;
