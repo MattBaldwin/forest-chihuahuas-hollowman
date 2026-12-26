@@ -47,6 +47,14 @@ const jerk = (phase: number, at: number, long: number) => {
   return d < long ? Math.sin(Math.PI * (d / long) ** 0.42) : 0;
 };
 
+/** How far over the late head has sunk: 0 to 1 through most of the stride, then snatched back past 0. */
+const loll = (phase: number) => {
+  const d = (phase - 0.34 + 1) % 1;
+  if (d < 0.055) return 1 - 1.35 * smooth(d / 0.055);
+  if (d < 0.2) return -0.35 * (1 - smooth((d - 0.055) / 0.145));
+  return smooth((d - 0.2) / 0.8) ** 1.3;
+};
+
 const GAITS: Record<'standing' | 'guardian', Gait> = {
   // A walk that has forgotten how. The boot goes out, hangs, and drops; the body falls on to it with
   // a start that ends in the head; the bare foot scrapes after it. The arms just hang.
@@ -80,19 +88,22 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
     turns: (t) => {
       const fall = jerk(t, 0, 0.36);
       const after = jerk(t, 0.05, 0.4);
-      const snap = jerk(t, 0.11, 0.2);
+      // What is wrong with it: the head is always late. It lolls further over all through the stride,
+      // and long after the boot has come down it is snatched upright, too far, and starts to sink again.
+      const l = loll(t);
       return {
         hips: [0.05 * fall, -0.12 * wave(t), 0.07 * wave(t, 0.26)],
         belly: [0.06 * after, 0.08 * wave(t, 0.03), -0.08 * wave(t, 0.3)],
         chest: [0.07 * after, 0.13 * wave(t, 0.06), -0.06 * wave(t, 0.33)],
-        neck: [0.1 * snap, -0.05 * wave(t, 0.12), 0.04 * wave(t, 0.45) - 0.1 * snap],
-        head: [-0.16 * snap, -0.24 * snap, 0.05 * wave(t, 0.48) - 0.2 * snap],
-        'arm.l': [0.12 * wave(t, 0.1) - 0.1 * after, 0, 0.05 * wave(t, 0.3)],
-        'arm.r': [-0.16 * wave(t, 0.14) - 0.08 * after, 0, 0.05 * wave(t, 0.3)],
-        'fore.l': [-0.05 + 0.1 * wave(t, 0.2) - 0.18 * snap, 0, 0],
-        'fore.r': [-0.1 * wave(t, 0.26) - 0.14 * snap, 0, 0],
-        'hand.l': [0.12 * wave(t, 0.3) + 0.2 * snap, 0, 0],
-        'hand.r': [-0.12 * wave(t, 0.36) + 0.2 * snap, 0, 0],
+        neck: [0.12 * l, 0.05 * l, 0.16 * l],
+        head: [0.2 * l, 0.16 * l, 0.5 * l],
+        // One arm is held, bent and stiff. The other is dead: only its own weight swings it.
+        'arm.l': [-0.16 - 0.05 * after, 0, 0.04],
+        'arm.r': [-0.05 - 0.26 * wave(t, 0.24), 0, 0.06 * wave(t, 0.42) - 0.05],
+        'fore.l': [-0.42 - 0.05 * after, 0, 0],
+        'fore.r': [0.04 - 0.16 * wave(t, 0.36), 0, 0.04 * wave(t, 0.5)],
+        'hand.l': [0.3, 0, 0],
+        'hand.r': [-0.2 * wave(t, 0.46), 0, 0.08 * wave(t, 0.55)],
       };
     },
   },
@@ -126,7 +137,7 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
     // It gives as a pair takes the weight, and is thrown up again: all four are clear for a moment.
     shift: (t) => [
       0.006 * wave(t, 0.22),
-      0.0022 * wave(2 * t, 0.9) + 0.001 - 0.0038 * jerk((2 * t) % 1, 0.02, 0.6),
+      0.0022 * wave(2 * t, 0.9) + 0.001 - 0.0052 * jerk((2 * t) % 1, 0.02, 0.6),
     ],
     turns: (t) => ({
       body: [0.03 * wave(2 * t, 0.5), 0, 0.03 * wave(t, 0.22)],
@@ -189,6 +200,37 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 const smoothstep = (v: number, a: number, b: number) =>
   smooth(Math.min(1, Math.max(0, (v - a) / (b - a))));
 
+/** How long since the last picture (seconds), and which way whoever watches is, from straight ahead. */
+export interface Moment {
+  passed: number;
+  watcher: number;
+}
+
+/**
+ * A body has weight: it follows its own speed and heading as if on a spring, a little late and a
+ * little past. The difference is what is seen: held back at a start, carried on and back at a stop.
+ */
+class Weight {
+  private at = NaN;
+  private rate = 0;
+  private readonly stiff: number;
+  private readonly damp: number;
+  constructor(stiff: number, damp: number) {
+    this.stiff = stiff;
+    this.damp = damp;
+  }
+  /** How far `to` is ahead of the body now. */
+  behind(to: number, passed: number): number {
+    if (Number.isNaN(this.at)) this.at = to;
+    for (let left = passed; left > 1e-6; left -= 0.005) {
+      const dt = Math.min(left, 0.005);
+      this.rate += (this.stiff * (to - this.at) - this.damp * this.rate) * dt;
+      this.at += this.rate * dt;
+    }
+    return to - this.at;
+  }
+}
+
 /** A foot in the world: where it last stood, and whether it is in the air. */
 interface Hold {
   x: number;
@@ -215,6 +257,10 @@ export class Stride {
   private readonly holds: Hold[] = [];
   private readonly air: { x: number; z: number }[] = [];
   private last: (Place & { strides: number }) | null = null;
+  private readonly speed = new Weight(150, 10);
+  private readonly heading = new Weight(130, 15);
+  /** Seconds since it stopped, or -1 while it goes. */
+  private stopped = 99;
 
   constructor(kind: 'standing' | 'guardian', body: Mesh, shape: BufferGeometry) {
     const { joints, rest } = shape.userData as { joints: string[]; rest: number[][] };
@@ -268,7 +314,13 @@ export class Stride {
    * it lands. Call it once a picture, in order. When the figure has stopped, let `strides` run on for
    * one more: the feet then step in under it and are still.
    */
-  follow(strides: number, place: Place, ground = FLAT, extra: Turns = {}): void {
+  follow(
+    strides: number,
+    place: Place,
+    ground = FLAT,
+    extra: Turns = {},
+    { passed, watcher }: Moment = { passed: 0, watcher: 0 },
+  ): void {
     const { gait, joints, holds } = this;
     const last = this.last ?? { ...place, strides };
     const past = strides - last.strides;
@@ -287,16 +339,42 @@ export class Stride {
     trunk.position.x += side * much;
     trunk.position.y += (rise - gait.drop) * much;
     const turns = gait.turns(t);
+    // Its weight: `surge` is 1 at the start of a hard start, -1 at a hard stop.
+    const speed = passed ? Math.hypot(place.x - last.x, place.z - last.z) / passed / place.size : 0;
+    const surge = Math.max(-1, Math.min(1, this.speed.behind(speed, passed) / 0.45));
+    const late = Math.max(-0.4, Math.min(0.4, this.heading.behind(place.yaw, passed)));
+    const dip = Math.abs(surge);
+    trunk.position.z -= 0.014 * surge;
+    trunk.position.y -= 0.009 * dip;
+    if (speed > 0.05) this.stopped = -1;
+    else if (passed) this.stopped = this.stopped < 0 ? 0 : this.stopped + passed;
+    const up = smoothstep(this.stopped, 0.3, 0.55) * smoothstep(this.stopped, 2.2, 1.8);
+    const aside = Math.max(-0.7, Math.min(0.7, watcher)) * up;
+    // Head first: it goes with the heading, and past it, while the trunk is still turning after.
+    const leads: Turns = {
+      [gait.trunk]: [0.07 * surge, -0.75 * late, 0],
+      chest: [0.1 * dip, 0.35 * late, 0],
+      rump: [0, -0.3 * late, 0],
+      neck: [0.3 * dip - 0.16 * up, 0.75 * late + 0.4 * aside, 0],
+      head: [-0.12 * dip - 0.2 * up, 0.7 * late + 0.6 * aside, 0.12 * aside],
+      tail: [-0.2 * surge, -1.1 * late, 0],
+      brush: [-0.15 * surge, -0.8 * late, 0],
+    };
     const bend = Math.max(-0.35, Math.min(0.35, turn * 0.22)); // it looks into a turn, and bends to it
-    for (const name of new Set([...Object.keys(turns), ...Object.keys(extra)])) {
+    for (const name of new Set([
+      ...Object.keys(turns),
+      ...Object.keys(leads),
+      ...Object.keys(extra),
+    ])) {
       const [a, b, c] = turns[name] ?? NONE;
       const [d, e, f] = extra[name] ?? NONE;
+      const [g, h, i] = leads[name] ?? NONE;
       const into = name === 'chest' ? 0.4 : name === 'neck' || name === 'head' ? 0.7 : 0;
       const away = name === 'rump' ? -0.4 : name === 'tail' ? -0.8 : 0;
       joints[this.at(name)]!.rotation.set(
-        a * much + d,
-        b * much + e + bend * (into + away),
-        c * much + f,
+        a * much + d + g,
+        b * much + e + h + bend * (into + away),
+        c * much + f + i,
       );
     }
     this.lean(ground);
@@ -336,7 +414,11 @@ export class Stride {
       }
       const { x, z } = local(place, next.x, next.z);
       const raised = lift + 0.018 * Math.sin(trail);
-      this.reach(leg, target.set(x, ankle.y + raised + ground(x, z), z), trail);
+      this.reach(
+        leg,
+        target.set(x, ankle.y + raised + this.footing(ground, x, z), z),
+        trail - this.pitch(ground, x, z),
+      );
       this.lifts[i] = raised;
     });
     this.settle();
@@ -351,7 +433,7 @@ export class Stride {
     this.root.updateMatrixWorld(true);
     this.gait.legs.forEach((leg, i) => {
       const { x, y, z } = this.rest[this.at(leg.joints[2])]!;
-      this.reach(leg, target.set(x, y + ground(x, z), z), 0);
+      this.reach(leg, target.set(x, y + this.footing(ground, x, z), z), -this.pitch(ground, x, z));
       this.lifts[i] = 0;
     });
     this.settle();
@@ -365,7 +447,10 @@ export class Stride {
       return { z, y: ground(x, z) };
     });
     const trunk = joints[this.at(gait.trunk)]!;
-    trunk.position.y += under.reduce((sum, p) => sum + p.y, 0) / under.length;
+    const heights = under.map((p) => p.y);
+    // Nearer the lowest foot than the middle of them, or that leg can't reach.
+    const middle = heights.reduce((sum, y) => sum + y, 0) / under.length;
+    trunk.position.y += 0.35 * middle + 0.65 * Math.min(...heights);
     if (under.length < 4) return;
     const [a, b, c, d] = under as [Spot, Spot, Spot, Spot];
     trunk.rotation.x -= Math.atan2(a.y + b.y - c.y - d.y, a.z + b.z - c.z - d.z);
@@ -422,8 +507,30 @@ export class Stride {
     }
     lift += (leg.toes ?? 0) * Math.sin(trail);
     const z = middle + along;
-    this.reach(leg, target.set(ankle.x, ankle.y + lift + ground(ankle.x, z), z), trail);
+    const pitch = this.pitch(ground, ankle.x, z);
+    this.reach(
+      leg,
+      target.set(ankle.x, ankle.y + lift + this.footing(ground, ankle.x, z), z),
+      trail - pitch,
+    );
     return lift;
+  }
+
+  /** How high a foot stands: on the highest thing under any part of it, or that would come through. */
+  private footing(ground: Ground, x: number, z: number): number {
+    const long = this.gait.length * 0.07;
+    const slope = Math.tan(this.pitch(ground, x, z));
+    let y = ground(x, z);
+    for (const a of [-0.6, 0, 0.6])
+      for (const b of [-1, 0, 1])
+        y = Math.max(y, ground(x + a * long, z + b * long) - slope * b * long);
+    return y;
+  }
+
+  /** How steeply the ground rises under a foot (radians): the foot lies along it. */
+  private pitch(ground: Ground, x: number, z: number): number {
+    const long = this.gait.length * 0.07;
+    return Math.atan2(ground(x, z + long) - ground(x, z - long), 2 * long);
   }
 
   /** Puts a leg's last joint at `target`, its foot at its own angle to the ground plus `trail`. */

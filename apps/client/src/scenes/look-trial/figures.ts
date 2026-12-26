@@ -24,6 +24,7 @@ import sitting from './hollowed-sitting.bin?url';
 import standingColor from './hollowed-standing-color.ktx2?url';
 import standingRelief from './hollowed-standing-normal.ktx2?url';
 import standing from './hollowed-standing.bin?url';
+import { drawnHeight } from './ground';
 import { groundHeight } from './layout';
 import { type EyeShine, loadPaint, type Paint, paintedMaterial } from './painted';
 import { type Ground, idle, Stride } from './stride';
@@ -88,8 +89,8 @@ const added = (a: Turns, b: Turns): Turns =>
 
 /** The drawn ground about a figure that stands at (x, z), in its own space. */
 function over(x: number, z: number, yaw: number, size: number): Ground {
-  const [s, c, own] = [Math.sin(yaw) * size, Math.cos(yaw) * size, groundHeight(x, z)];
-  return (a, b) => (groundHeight(x + a * c + b * s, z - a * s + b * c) - own) / size;
+  const [s, c, own] = [Math.sin(yaw) * size, Math.cos(yaw) * size, drawnHeight(x, z)];
+  return (a, b) => (drawnHeight(x + a * c + b * s, z - a * s + b * c) - own) / size;
 }
 
 /** Where a figure touches the ground, in its own space: one point per `patch` metres. */
@@ -135,6 +136,9 @@ export class FigureSet {
   private readonly figures: Figures;
   private stirred = false;
   private walking = false;
+  /** When a guardian last took a step (seconds), and where it is watched from. */
+  private walked = 0;
+  private readonly eyes = new Vector3();
   /** Eyes only burn at night: by day the painted ones show. */
   private readonly night: Mesh[] = [];
   private readonly placed: Partial<Record<keyof Figures, Placed>> = {};
@@ -147,7 +151,7 @@ export class FigureSet {
     this.skins = {
       standing: paintedMaterial(figures.standing.paint),
       sitting: paintedMaterial(figures.sitting.paint),
-      guardian: paintedMaterial(figures.guardian.paint, {}, 2.4, this.shine),
+      guardian: paintedMaterial(figures.guardian.paint, { roughness: 1 }, 2.4, this.shine),
     };
     const blob = contactBlobMaterial();
     blob.userData.occluderFade = false;
@@ -164,7 +168,10 @@ export class FigureSet {
     const g = new Group();
     const { shape } = this.figures[kind];
     const body = new Mesh(shape, this.skins[kind]);
-    body.onBeforeRender = (_renderer, _scene, camera) => showDetail(body, body.geometry, camera);
+    body.onBeforeRender = (_renderer, _scene, camera) => {
+      this.eyes.setFromMatrixPosition(camera.matrixWorld);
+      showDetail(body, body.geometry, camera);
+    };
     body.onBeforeShadow = () => showDetail(body, body.geometry, null);
     body.castShadow = body.receiveShadow = true;
     g.add(body);
@@ -187,7 +194,8 @@ export class FigureSet {
       this.night.push(eye);
       g.add(eye);
     }
-    g.position.set(x, y, z);
+    // Asked for on the smooth ground, it stands on the drawn one: they differ by centimetres.
+    g.position.set(x, y + drawnHeight(x, z) - groundHeight(x, z), z);
     g.rotation.y = yaw;
     g.scale.set(flip ? -size : size, size, size);
     this.root.add(g);
@@ -213,11 +221,18 @@ export class FigureSet {
     if (kind === 'guardian') {
       const { blink, turns } = idle(performance.now() / 1000);
       this.shine.blink.value = blink;
-      stride.follow(strides, { x, z, yaw, size }, over(x, z, yaw, size), turns);
-    } else stride.pose(strides);
+      const at = performance.now() / 1000;
+      // It looks up at whoever watches, when it has stopped.
+      const watcher = Math.atan2(this.eyes.x - x, this.eyes.z - z) - yaw;
+      stride.follow(strides, { x, z, yaw, size }, over(x, z, yaw, size), turns, {
+        passed: Math.min(0.1, Math.max(1e-3, at - this.walked)),
+        watcher: Math.atan2(Math.sin(watcher), Math.cos(watcher)),
+      });
+      this.walked = at;
+    } else stride.pose(strides, over(x, z, yaw, size));
     for (const [i, eye] of group.children.filter((c) => c !== body).entries())
       eye.position.copy(this.strides[kind].eye(i));
-    group.position.set(x, groundHeight(x, z), z);
+    group.position.set(x, drawnHeight(x, z), z);
     group.rotation.y = yaw;
     group.updateMatrixWorld(true);
     if (kind === 'guardian') this.look(group);
@@ -260,12 +275,22 @@ export class FigureSet {
     strength: number,
   ): void {
     const e = Math.max(wide, long, 0.05) / 2;
-    slope.set(
-      groundHeight(x - e, z) - groundHeight(x + e, z),
-      2 * e,
-      groundHeight(x, z - e) - groundHeight(x, z + e),
-    );
-    spot.position.set(x, groundHeight(x, z) + 0.004 + 0.05 * Math.max(0, e - 0.1), z);
+    const own = drawnHeight(x, z);
+    const [a, b, c, d] = [
+      drawnHeight(x - e, z),
+      drawnHeight(x + e, z),
+      drawnHeight(x, z - e),
+      drawnHeight(x, z + e),
+    ];
+    slope.set(a - b, 2 * e, c - d);
+    // A flat patch on ground that folds: high enough to clear every fold, or one cuts it to a wedge.
+    let over = 0;
+    for (const u of [-1, -0.5, 0, 0.5, 1])
+      for (const v of [-1, -0.5, 0, 0.5, 1]) {
+        const flat = own + ((b - a) * u + (d - c) * v) / 2;
+        over = Math.max(over, drawnHeight(x + u * e, z + v * e) - flat);
+      }
+    spot.position.set(x, own + 0.004 + over, z);
     spot.quaternion
       .setFromUnitVectors(UP, slope.normalize())
       .multiply(turn.setFromAxisAngle(UP, yaw));

@@ -53,15 +53,17 @@ export async function loadPaint(color: string, relief: string): Promise<Paint> {
  * where the picture's own light and dark have to carry the shape. `ltNear` is 1 up close.
  */
 const CALM: readonly (readonly [string, string])[] = [
+  // On something small and dark the moon's edge would cover a whole shoulder: there it is a thin line.
+  ['ltE *= ltBroad;', 'ltE *= ltBroad * mix( ltFine > 1.5 ? pow( ltE, 0.9 ) : 1.0, 1.0, ltDay );'],
   ['* edge * smoothstep( -0.35, 0.5, nl )', '* edge * ltNear * smoothstep( -0.35, 0.5, nl )'],
   [
     'float ltApart = 1.0 + 2.6 * ( 1.0 - ltDay ) * smoothstep( 4.0, 15.0, length( vViewPosition ) );',
     `float ltApart = ltNear;
   outgoingLight -= ( 1.0 - ltNear ) * totalSpecular;
   // In place of the edge, a flat fill keeps someone far off from sinking into the trees at night.
-  outgoingLight += diffuseColor.rgb * vec3( 0.12, 0.18, 0.25 ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
+  outgoingLight += diffuseColor.rgb * vec3( 0.06, 0.10, 0.15 ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
   // And a cold rim, wide enough to survive at forty pixels across.
-  outgoingLight += vec3( 0.030, 0.062, 0.092 ) * smoothstep( 0.35, 0.9, 1.0 - abs( dot( normalize( ( viewMatrix * vec4( normalize( vLtNormal ), 0.0 ) ).xyz ), normalize( vViewPosition ) ) ) ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
+  outgoingLight += vec3( 0.045, 0.092, 0.135 ) * smoothstep( 0.45, 0.85, 1.0 - abs( dot( normalize( ( viewMatrix * vec4( normalize( vLtNormal ), 0.0 ) ).xyz ), normalize( vViewPosition ) ) ) ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
   // Eyeshine: the iris lights up round a dark pupil, most along its lower rim. From afar the pupil
   // is narrower than a pixel and fills in, so the eye is as bright there as it is up close.
   float ltWide = max( ltShineSize, 0.0011 * min( length( vViewPosition ), 25.0 ) );
@@ -69,6 +71,17 @@ const CALM: readonly (readonly [string, string])[] = [
   float ltRing = smoothstep( 0.46, 0.70, ltOut ) * mix( 0.12, 1.0, smoothstep( 0.4, - 0.75, ltEye.y / ltWide ) );
   ltRing = mix( ltRing, 0.7, smoothstep( 5.0, 11.0, length( vViewPosition ) ) );
   outgoingLight += ltShine * ltRing * smoothstep( 1.08, 0.86, ltOut ) * ( 1.0 - ltShut );`,
+  ],
+  // A lantern lights the side of a body that is turned to it and leaves the other to the moon; one
+  // that stands behind somebody draws their outline on its side.
+  [
+    'float lit = 0.35 + 0.65 * max( dot( ltN, to ) * inversesqrt( d2 + 1e-4 ), 0.0 );',
+    `float ltTo = dot( ltN, to ) * inversesqrt( d2 + 1e-4 );
+    float lit = clamp( ( ltTo + 0.3 ) / 1.3, 0.0, 1.0 );
+    lit = 0.05 + 2.6 * lit * lit;
+    // The edge glances off whatever they wear, however dark.
+    float ltGlance = smoothstep( - 0.45, 0.35, ltTo ) * pow( 1.0 - abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) ), 2.2 );
+    outgoingLight += vec3( 1.0, 0.46, 0.15 ) * ltLamps[ i ].w * 1.6 * ltGlance / ( 2.0 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );`,
   ],
   ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
 ];

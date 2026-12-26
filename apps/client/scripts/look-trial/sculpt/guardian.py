@@ -37,8 +37,8 @@ TRUNK = [
 ]
 
 # Each leg is one smooth line, thick to thin: (out, up, along, radius)
-FORE = [(0.032, 0.176, 0.076, 0.0235), (0.038, 0.146, 0.060, 0.0205), (0.0405, 0.116, 0.049, 0.0140), (0.0405, 0.088, 0.051, 0.0104), (0.0400, 0.062, 0.054, 0.0088), (0.0400, 0.041, 0.057, 0.0086), (0.0405, 0.024, 0.062, 0.0080), (0.0410, 0.012, 0.067, 0.0078)]
-HIND = [(0.030, 0.170, -0.098, 0.0300), (0.036, 0.142, -0.088, 0.0275), (0.0405, 0.116, -0.087, 0.0212), (0.0422, 0.092, -0.102, 0.0142), (0.0430, 0.070, -0.120, 0.0098), (0.0435, 0.056, -0.1275, 0.0086), (0.0438, 0.036, -0.1235, 0.0076), (0.0440, 0.013, -0.1150, 0.0076)]
+FORE = [(0.032, 0.176, 0.076, 0.0235), (0.038, 0.146, 0.060, 0.0205), (0.0405, 0.116, 0.049, 0.0140), (0.0405, 0.088, 0.0495, 0.0104), (0.0400, 0.064, 0.0515, 0.0087), (0.0400, 0.045, 0.0530, 0.0096), (0.0405, 0.029, 0.0610, 0.0080), (0.0410, 0.012, 0.0690, 0.0080)]
+HIND = [(0.030, 0.170, -0.098, 0.0300), (0.036, 0.142, -0.088, 0.0275), (0.0405, 0.116, -0.087, 0.0212), (0.0422, 0.092, -0.102, 0.0142), (0.0430, 0.071, -0.121, 0.0092), (0.0435, 0.057, -0.1320, 0.0084), (0.0438, 0.036, -0.1245, 0.0074), (0.0440, 0.013, -0.1150, 0.0076)]
 
 
 def pace(way, step):
@@ -54,6 +54,16 @@ STEP = {1: (0.004, 0.0), -1: (0.026, -0.022)}  # weight on the near fore, the ot
 # Hair is modelled only where it breaks the outline: (root, tip, thickness), for the left side
 TUFTS = [
     (V(0.026, 0.226, 0.098), V(0.042, 0.196, 0.098), 0.0105),  # the ruff, at the sides of the neck
+    (V(0.034, 0.272, 0.124), V(0.0505, 0.2520, 0.110), 0.0135),  # cheek fluff: it breaks the line from skull to neck
+    (V(0.030, 0.258, 0.118), V(0.0425, 0.2380, 0.106), 0.0115),
+    (V(0.034, 0.298, 0.106), V(0.0430, 0.2830, 0.094), 0.0100),  # behind the root of the ear
+    (V(0.007, 0.196, 0.118), V(0.0060, 0.1620, 0.134), 0.0120),  # the breast
+    (V(0.034, 0.168, -0.116), V(0.0360, 0.1330, -0.137), 0.0125),  # the backs of the thighs
+    (V(0.021, 0.176, -0.126), V(0.0230, 0.1500, -0.143), 0.0110),
+]
+BRUSH = [  # under the tail, where its hair is longest
+    (V(0.010, 0.292, -0.164), V(0.012, 0.268, -0.183), 0.0115),
+    (V(0.016, 0.314, -0.150), V(0.019, 0.300, -0.173), 0.0105),
 ]
 
 
@@ -157,10 +167,11 @@ def shape(p, side):
     d = smin(d, ball(V(0.031, 0.152, -0.103), V(0.0235, 0.046, 0.038))(m), 0.018)  # thigh
     d = smin(d, tapered(pace(HIND, hz))(m), 0.014)
     for x0, z0 in ((0.041, 0.072 + fz), (0.044, -0.106 + hz)):  # paws: small, arched, four toes with nails
-        paw = ball(V(x0, 0.0118, z0 - 0.002), V(0.0108, 0.0112, 0.0132))(m)
-        for tx, tz in ((-0.0082, 0.0070), (-0.0030, 0.0112), (0.0030, 0.0112), (0.0082, 0.0070)):
-            toe = limb((x0 + tx * 0.8, 0.0108, z0 + tz - 0.003), (x0 + tx, 0.0056, z0 + tz + 0.0048), 0.0044, 0.0040)(m)
-            paw = smin(paw, toe, 0.0013)
+        paw = ball(V(x0, 0.0124, z0 - 0.002), V(0.0118, 0.0118, 0.0142))(m)
+        paw = smin(paw, ball(V(x0, 0.0066, z0 - 0.0145), V(0.0078, 0.0066, 0.0066))(m), 0.0025)  # the heel
+        for tx, tz in ((-0.0098, 0.0078), (-0.0036, 0.0128), (0.0036, 0.0128), (0.0098, 0.0078)):
+            toe = limb((x0 + tx * 0.8, 0.0108, z0 + tz - 0.003), (x0 + tx, 0.0056, z0 + tz + 0.0048), 0.0048, 0.0043)(m)
+            paw = smin(paw, toe, 0.0009)
             paw = np.minimum(paw, limb((x0 + tx * 1.03, 0.0062, z0 + tz + 0.0075), (x0 + tx * 1.08, 0.0022, z0 + tz + 0.0118), 0.0017, 0.0007)(m))
         d = smin(d, paw, 0.005)
     # head: a round dome, a clear stop, a fine tapering snout, cheeks that carry a bite
@@ -201,7 +212,9 @@ def shape(p, side):
     t = tapered(np.column_stack([SICKLE, THICK]))(p)
     d = smin(d, t, 0.014)
     for a, b, w in TUFTS:
-        d = smin(d, limb(a, b, w, 0.0010)(m), 0.009)
+        d = smin(d, limb(a, b, w, 0.0030)(m), 0.010)
+    for a, b, w in BRUSH:
+        d = smin(d, limb(a, b, w, 0.0030)(p), 0.010)
     return d
 
 
@@ -262,15 +275,18 @@ def coat(q, n):
     # old sable along the back: strongest on the spine, broken up well before it ends
     back = smooth(0.160, 0.218, y + 0.010 * wide + 0.012 * body + 0.10 * np.minimum(z + 0.02, 0)) * smooth(0.108, 0.070, z + 0.010 * body)
     c = blend(c, sable, 0.92 * back * (z > -0.150))
-    nape = gauss(ax, 0.0085 + 0.004 * legs) * smooth(0.205, 0.225, y) * smooth(0.325, 0.295, y) * smooth(0.112, 0.094, z)
-    c = blend(c, sable, 0.7 * nape)
+    nape = gauss(ax, 0.0230 + 0.007 * legs) * smooth(0.200, 0.220, y) * smooth(0.352, 0.338, y) * smooth(0.134, 0.108, z + 0.006 * legs)
+    c = blend(c, sable, 0.88 * nape)
     front = smooth(0.070, 0.104, z + 0.022 * legs * smooth(0.25, 0.21, y) + 0.012 * wide - 0.45 * np.maximum(ax - 0.020, 0) - 0.40 * np.maximum(y - 0.205, 0)) * (y > 0.10)
     belly = smooth(-0.30, -0.80, n[:, 1] + 0.35 * body) * (y > 0.10) * (y < 0.2) * smooth(-0.092, -0.066, z + 0.012 * body)
-    # the seat is only a lighter fawn, lost upwards, outwards and down the thigh
-    breech = smooth(-0.108, -0.150, z + 0.020 * legs + 0.016 * wide) * smooth(0.092, 0.142, y + 0.020 * legs) * smooth(0.196, 0.168, y) * smooth(0.046, 0.020, ax)
-    c = blend(c, rgb("#cf9558"), 0.6 * breech)
+    # the seat: a cream patch under the tail, its edge in tongues of hair
+    seat = np.interp(y, (0.098, 0.128, 0.150, 0.186), (0.016, 0.031, 0.027, 0.006))  # a drop, its point under the tail
+    breech = smooth(-0.108, -0.138, z + 0.020 * legs) * smooth(0.088, 0.138, y + 0.034 * legs) * smooth(0.192, 0.170, y + 0.008 * legs) * smooth(0.009, -0.009, ax - seat + 0.012 * legs)
+    c = blend(c, rgb("#e6c794"), 0.82 * breech)
     c = blend(c, cream, 0.95 * np.maximum(front, belly))
-    c = blend(c, rgb("#ddc398"), 0.85 * smooth(0.052, 0.016, y + 0.018 * legs))  # the pale of the toes fades up the leg
+    sock = 0.036 + 0.010 * np.sign(x) * np.where(z > 0, 1, -0.7) + 0.006 * (z < 0)  # no two socks as high
+    c = blend(c, rgb("#e6d0a6"), 0.9 * smooth(sock + 0.007, sock - 0.004, y + 0.013 * legs))
+    c = blend(c, rgb("#b8743f"), 0.40 * gauss(np.hypot((y - 0.243) / 0.9, z - 0.150), 0.014) * smooth(0.030, 0.015, ax))  # warm shade under the chin
     head = smooth(0.246, 0.266, y - 0.25 * (z - 0.13) + 0.012 * legs) * (z > 0.07) * (y > 0.23)
     face = blend(np.tile(rgb("#b9682f"), (len(q), 1)), rgb("#8a4522"), 0.7 * smooth(0.308, 0.336, y + 0.008 * body))
     blaze = smooth(0.0085, 0.0030, ax + 0.0020 * legs) * smooth(0.284, 0.292, y) * smooth(0.336, 0.316, y + 0.006 * legs) * (z > 0.13)
@@ -284,10 +300,11 @@ def coat(q, n):
     face = blend(face, rgb("#ecd8b2"), 0.92 * pale)
     face = blend(face, rgb("#e4dcc8"), 0.85 * smooth(0.168, 0.186, z + 0.006 * body) * (y < 0.287))
     c = blend(c, face, head)
-    c = blend(c, sable, 0.55 * nape * head)
+    c = blend(c, rgb("#43230f"), 0.92 * nape * head)  # the crown, down the nape and into the saddle
+    c = blend(c, rgb("#dfb27a"), 0.85 * smooth(0.026, 0.012, np.linalg.norm((np.stack([ax, y, z], 1) - V(0.046, 0.290, 0.092)) / V(1, 1, 1), axis=1) + 0.005 * legs) * (z < 0.112))  # paler behind the ears
     ear = smooth(0.298, 0.376, y + 0.010 * legs) * smooth(0.020, 0.036, ax) * (z > 0.05)
     c = blend(c, rgb("#552a16"), 0.9 * ear)
-    c = blend(c, rgb("#2c150c"), 0.6 * smooth(0.306, 0.316, y) * smooth(0.346, 0.324, y) * gauss(ax - 0.034 - 0.42 * (y - 0.31), 0.0030) * smooth(0.0, -0.4, n[:, 2]))  # a crease at its root
+    c = blend(c, rgb("#6b371c"), 0.35 * smooth(0.306, 0.316, y) * smooth(0.346, 0.324, y) * gauss(ax - 0.034 - 0.42 * (y - 0.31), 0.0065) * smooth(0.0, -0.4, n[:, 2]))  # a soft fold at its root
     off = smooth(1.06, 1.16, np.linalg.norm((q - V(0, 0.301, 0.126)) / V(0.0480, 0.0440, 0.0465), axis=1))  # clear of the skull
     t, u, w, width, cup, *_ = ear_at(q * V(1, 1, 1) + (ax - x)[:, None] * V(1, 0, 0))
     # in front of the ear's middle plane, not by the normal: that turns round at so thin a rim
@@ -324,15 +341,17 @@ def paint_coat(o):
     hair = mixed(lambda w: 0.65 * noise(w, 41) + 0.35 * noise(w * 2, 42))
     clump = mixed(lambda w: fbm(w * 0.36, 43, 3))
     cover = np.clip(1 - 1.2 * skin - 0.75 * paw - 0.85 * ear_in - 0.45 * head, 0, 1)
+    # the hairs have no direction at the very back of the skull: smooth there
+    cover *= smooth(0.004, 0.024, np.linalg.norm(q - V(0, 0.300, 0.074), axis=1))
     fine = mixed(lambda w: 0.6 * noise(w * 2.6, 44) + 0.4 * noise(w * 4.5, 45))
-    set_points(o, q + n * (cover * (0.0011 * (clump - 0.5) + 0.0007 * (hair - 0.5) + 0.0005 * (fine - 0.5)))[:, None])
+    set_points(o, q + n * (cover * (0.0021 * (clump - 0.5) + 0.0007 * (hair - 0.5) + 0.0005 * (fine - 0.5)))[:, None])
     cav, wide = cavity(o, 4), cavity(o, 20)
     broad = relax(n, edges(o), 40)  # colour by where the body faces, not by the side of a tuft
     broad /= np.linalg.norm(broad, axis=1)[:, None] + 1e-9
     c = coat(q, broad)
     # painted fur: a few broad strokes with an edge, dark ones under light ones
-    c = blend(c, c * 0.74, cover * 0.6 * smooth(0.47, 0.38, clump))
-    c = blend(c, np.clip(c * 1.22 + 0.006, 0, 1), cover * 0.6 * smooth(0.54, 0.62, clump))
+    c = blend(c, c * 0.68, cover * 0.7 * smooth(0.47, 0.41, clump))
+    c = blend(c, np.clip(c * 1.28 + 0.008, 0, 1), cover * 0.7 * smooth(0.54, 0.60, clump))
     c = blend(c, c * 0.70, cover * 0.45 * smooth(0.42, 0.30, hair))
     c = blend(c, np.clip(c * 1.30 + 0.008, 0, 1), cover * 0.40 * smooth(0.60, 0.70, fine))
     c = blend(c, c * 0.35, np.clip(cav * 500 + wide * 70, 0, 0.6))
@@ -360,10 +379,10 @@ def paint_coat(o):
     for s in (1, -1):  # toes: a dark line between each two, and nails at their ends
         for x0, z0 in ((0.041, 0.072 + STEP[s][0]), (0.044, -0.106 + STEP[s][1])):
             u, w = s * x - x0, z - z0
-            there = (np.abs(u) < 0.016) * (np.abs(w) < 0.026)
-            gap = np.maximum(gauss(u, 0.0007), gauss(np.abs(u) - 0.0057, 0.0007))
-            c = blend(c, c * 0.32, there * gap * smooth(0.002, 0.007, w) * smooth(0.0165, 0.012, y))
-            tip = 0.0190 - 0.0045 * (np.abs(u) > 0.0057)
+            there = (np.abs(u) < 0.018) * (np.abs(w) < 0.029)
+            gap = np.maximum(gauss(u, 0.0008), gauss(np.abs(u) - 0.0067, 0.0008))
+            c = blend(c, c * 0.32, there * gap * smooth(0.002, 0.007, w) * smooth(0.0175, 0.013, y))
+            tip = 0.0208 - 0.0050 * (np.abs(u) > 0.0067)
             c = blend(c, rgb("#1d1512"), 0.9 * there * (y < 0.0068) * smooth(tip - 0.001, tip + 0.0004, w))
     paint(o, c)
 

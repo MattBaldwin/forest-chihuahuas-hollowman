@@ -122,7 +122,7 @@ def grown(p, eye):
     p = brush(p, (0, 1.435, 0.12), (0.03, 0.03, 0.04), move=(0, -0.001, 0.0060))
     p = brush(p, (0, MOUTH_Y, 0.145), (0.036, 0.019, 0.03), move=(0, 0, -0.0010), scale=(0.98, 0.9, 1))
     p = brush(p, (0.024, MOUTH_Y, 0.138), 0.012, move=(0, 0.0016, -0.0008))  # corners that rest upwards
-    p = brush(p, (0.034, 1.556, 0.140), (0.024, 0.0085, 0.02), move=(0, -0.0044, 0.0024))  # the upper lids
+    p = brush(p, (0.034, 1.556, 0.140), (0.024, 0.0092, 0.02), move=(0, -0.0068, 0.0030))  # the upper lids, a week short of sleep
     return p
 
 
@@ -130,7 +130,7 @@ def hairline(x, y, z):
     ax = np.abs(x)
     a = np.degrees(np.arctan2(ax, z - 0.02))
     h = np.interp(a, [0, 25, 40, 47, 53, 58, 63, 66, 82, 95, 115, 140, 180], [1.583, 1.584, 1.587, 1.577, 1.558, 1.541, 1.545, 1.572, 1.568, 1.534, 1.515, 1.492, 1.482])
-    h = h + (0.0030 * np.sin(x * 118 + 0.9) + 0.0022 * np.sin(x * 251 + 2.0)) * smooth(52, 44, a)  # uneven over the brow
+    h = h + (0.0042 * np.sin(x * 97 + 0.9) + 0.0036 * np.sin(x * 211 + 2.0) + 0.0026 * np.sin(x * 389 + 0.4)) * smooth(52, 44, a)  # uneven over the brow
     ear = (np.abs(z - 0.014) < 0.046) & (ax > 0.066) & (y < 1.560)
     return np.where(ear, -0.02, y - h)
 
@@ -307,7 +307,7 @@ class Player(Hollowed):
         paint(o, c)
         self.parts.append([o, None, "skin"])
         for i, (e, er) in enumerate(self.eyes):
-            b = eyeball("eye", e, er * 0.99, gaze=(0.02 if i == 0 else -0.02, -0.01, 1), white="#ad9c8a", iris="#7f4a20", iris_size=0.62, pupil=0.5)
+            b = eyeball("eye", e, er * 0.99, gaze=(0.02 if i == 0 else -0.02, -0.01, 1), white="#ad9c8a", iris="#4d2b14", iris_size=0.51, pupil=0.50)
             paint(b, points(b), "orig")
             self.parts.append([b, None, f"eye{i}"])
         # the dark behind the lips, or the parting shows the trees behind the head
@@ -415,10 +415,14 @@ class Player(Hollowed):
                     a = rng.uniform(0.0020, 0.0048)
                     add(np.array(h), back, 0.070 * rng.uniform(0.85, 1.2), lambda t: a * np.sin(np.pi * min(1, 0.1 + t * 0.9)), 0.0112 * rng.uniform(0.8, 1.2), 0.0056, curl=rng.normal(0, 0.12))
         skin = tree(o)
-        for way, w in (  # three strands that got away: from the hairline down over the brow
+        for way, w in (  # strands that got away: from the hairline down over the brow
             (((0.004, 1.601), (-0.004, 1.592), (-0.013, 1.580), (-0.019, 1.568), (-0.021, 1.561)), 0.0046),
             (((-0.012, 1.600), (-0.020, 1.590), (-0.027, 1.579), (-0.030, 1.571)), 0.0036),
             (((0.030, 1.600), (0.034, 1.590), (0.040, 1.579), (0.043, 1.570)), 0.0040),
+            (((-0.040, 1.602), (-0.045, 1.591), (-0.049, 1.578), (-0.049, 1.563), (-0.046, 1.553)), 0.0050),
+            (((-0.030, 1.602), (-0.036, 1.593), (-0.040, 1.584), (-0.042, 1.577)), 0.0032),
+            (((0.016, 1.601), (0.017, 1.592), (0.021, 1.583), (0.022, 1.576)), 0.0030),
+            (((0.050, 1.600), (0.055, 1.588), (0.059, 1.574), (0.060, 1.562)), 0.0044),
         ):
             path = curve_through(np.array(way), 14)
             hit = [skin.ray_cast(Vector((a, b, 0.4)), Vector((0, 0, -1)))[:2] for a, b in path]

@@ -25,6 +25,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { HOLD_TUNING } from '../../characters/flashlight-hold';
 import {
   buildGaitClips,
+  CROUCH_STANCE,
   type GaitName,
   GAITS,
   type GaitSpec,
@@ -38,7 +39,7 @@ import { type Body, readBody, showDetail } from './body';
 import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
-import { groundHeight } from './layout';
+import { drawnHeight } from './ground';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
 
 /** Standing at ease: weight on one leg, the other knee loose, shoulders tired, an elbow bent. */
@@ -56,6 +57,19 @@ const AT_EASE: StanceSpec = {
   armSpread: -0.02,
   elbow: 0.52,
   fingerCurl: 0.85,
+};
+
+/** Crouched and still: low enough to hide behind a fern, the arms held in over the knees. */
+const LOW: StanceSpec = {
+  ...CROUCH_STANCE,
+  name: 'StanceLow',
+  knee: 2.14,
+  lean: 1,
+  pelvisLean: 0.55,
+  armSpread: 0,
+  armCarry: 0.42,
+  elbow: 1.25,
+  forearmIn: 0.4,
 };
 
 /**
@@ -79,38 +93,42 @@ const BEARING = {
   jog: {
     chestYaw: 0.24,
     lean: 0.2,
-    armSwing: 0.46,
-    armCarry: -0.2,
-    elbow: 1.2,
-    elbowSwing: 0,
-    armCross: 0.05,
+    armSwing: 0.5,
+    armCarry: -0.12,
+    elbow: 1.25,
+    elbowSwing: 0.2,
+    armCross: 0.08,
     fingerCurl: 1.2,
   },
   run: {
-    chestYaw: 0.3,
+    duty: 0.22,
+    bob: 0.034,
+    chestYaw: 0.42,
     lean: 0.32,
-    armSwing: 0.5,
-    armCarry: -0.34,
-    elbow: 1.45,
-    elbowSwing: 0,
-    armCross: 0.06,
+    armSwing: 0.74,
+    armCarry: -0.02,
+    elbow: 1.4,
+    elbowSwing: 0.45,
+    armCross: 0.16,
     fingerCurl: 1.2,
   },
   sneak: {
     cadence: 172,
-    pelvisDrop: 0.26,
+    pelvisDrop: 0.44,
     bob: 0.006,
-    lean: 0.86,
+    lean: 1.04,
     pelvisLean: 0.5,
     plantCentre: -0.05,
     kneesOut: 0.08,
     toeOff: 0.6,
     swingLift: 0.065,
     chestYaw: 0.14,
-    armSwing: 0.2,
-    armCarry: 0.42,
-    elbow: 0.75,
-    forearmIn: 0.15,
+    armSwing: 0.16,
+    armCarry: 0.3,
+    elbow: 1.15,
+    elbowSwing: 0.1,
+    armSpread: 0,
+    forearmIn: 0.3,
   },
 } satisfies Partial<Record<GaitName, Partial<GaitSpec>>>;
 
@@ -120,13 +138,20 @@ const GRIP = {
   gripDepth: 0.26,
   gripAt: 0.048,
   barrelTilt: 0.4,
-  forearm: { ...HOLD_TUNING.forearm, slack: 0.45 },
+  // At a run the wrist gives more, which brings the forearm up level and the fist to the chest.
+  forearm: {
+    ...HOLD_TUNING.forearm,
+    get slack(): number {
+      return 0.45 + 0.45 * (holder?.running() ?? 0);
+    },
+  },
   // The hold keeps the arm still. Here it gives with the arm swing of the clip it covers, damped.
   upper: {
     ...HOLD_TUNING.upper,
     out: 0.22,
     get forward(): number {
-      return 0.36 + PUMP * (holder?.swing() ?? 0);
+      const run = holder?.running() ?? 0;
+      return 0.36 + 0.14 * run + PUMP * Math.max(-0.45 + 0.2 * run, holder?.swing() ?? 0);
     },
   },
 };
@@ -138,7 +163,7 @@ let holder: FistSkeleton | null = null;
 /**
  * The right hand closed on that barrel: a pose made for this hand and this prop, not solved. Each
  * finger's three bones, as turns (x, y, z, w) from the open hand of the rest pose. A weapon with
- * another handle needs a table of its own. The free hand is the same, mirrored and a little looser.
+ * another handle needs a table of its own. The free hand is the same, mirrored and half open.
  */
 const FIST: Record<string, readonly (readonly [number, number, number, number])[]> = {
   Thumb: [
@@ -168,7 +193,14 @@ const FIST: Record<string, readonly (readonly [number, number, number, number])[
   ],
 };
 
-const LOOSE = 0.82;
+/** How far each finger of the free hand is closed: a hand at rest curls more towards the little finger. */
+const LOOSE: Record<string, number> = {
+  Thumb: 0.34,
+  Index: 0.3,
+  Middle: 0.38,
+  Ring: 0.45,
+  Pinky: 0.5,
+};
 
 /** The player's skeleton as the sculpt wears it: the game moves the hands, `FIST` closes them. */
 class FistSkeleton extends Skeleton {
@@ -186,7 +218,7 @@ class FistSkeleton extends Skeleton {
         const at = rest(chain[0]!);
         turns.forEach(([x, y, z, w], k) => {
           const turn = new Quaternion(x, y, z, w);
-          if (side === 'L') turn.set(x, -y, -z, w).slerp(new Quaternion(), 1 - LOOSE);
+          if (side === 'L') turn.set(x, -y, -z, w).slerp(new Quaternion(), 1 - LOOSE[finger]!);
           const joint = rest(chain[k]!);
           const closed = new Matrix4().makeRotationFromQuaternion(turn);
           closed.setPosition(at.clone().sub(joint.clone().applyMatrix4(closed)));
@@ -210,6 +242,19 @@ class FistSkeleton extends Skeleton {
     forward.set(-forward.z, 0, forward.x);
     const down = at('LowerArmR', arm.to).sub(shoulder);
     return Math.max(-0.7, Math.min(0.7, down.dot(forward) / Math.max(0.05, -down.y)));
+  }
+
+  /** 0 with the arms hanging, 1 with the clip's right elbow bent as it is at a run. */
+  running(): number {
+    const at = (name: string, out: Vector3) =>
+      out.setFromMatrixPosition(this.bones[this.find(name)]!.matrixWorld);
+    const elbow = at('LowerArmR', arm.to);
+    const up = at('UpperArmR', arm.from).sub(elbow);
+    return MathUtils.smoothstep(
+      Math.PI - up.angleTo(at('HandR', arm.across).sub(elbow)),
+      0.75,
+      1.3,
+    );
   }
 
   override clone(): this {
@@ -282,13 +327,13 @@ class Soles extends InstancedMesh {
       toes.set(0, 1, 0).transformDirection(foot.matrixWorld).setY(0).normalize();
       const x = ankle.x + toes.x * 0.055;
       const z = ankle.z + toes.z * 0.055;
-      const near = 1 - MathUtils.smoothstep(ankle.y - groundHeight(ankle.x, ankle.z), 0.15, 0.3);
+      const near = 1 - MathUtils.smoothstep(ankle.y - drawnHeight(ankle.x, ankle.z), 0.15, 0.3);
       const slope = (dx: number, dz: number) =>
-        (groundHeight(x - dx, z - dz) - groundHeight(x + dx, z + dz)) / 0.3;
+        (drawnHeight(x - dx, z - dz) - drawnHeight(x + dx, z + dz)) / 0.3;
       up.set(slope(0.15, 0), 1, slope(0, 0.15)).normalize();
       tilt.setFromUnitVectors(Object3D.DEFAULT_UP, up);
       tilt.multiply(yaw.setFromAxisAngle(Object3D.DEFAULT_UP, Math.atan2(toes.x, toes.z)));
-      ankle.set(x, groundHeight(x, z) + 0.016, z);
+      ankle.set(x, drawnHeight(x, z) + 0.016, z);
       this.setMatrixAt(i, sole.compose(ankle, tilt, up.set(0.24, 1, 0.44)));
       this.setColorAt(i, shade.setScalar(0.62 * near));
     });
@@ -383,7 +428,7 @@ export class TrialPlayer {
       ...(rigs.FEMININE.neutral ? { neutral: rigs.FEMININE.neutral } : {}),
       riders: rig.animations?.withHip ?? [],
       armSpread: rig.armSpread ?? 0,
-      stances: [AT_EASE],
+      stances: [AT_EASE, LOW],
     });
     const made = (name: string) => {
       const clip = built.find((c) => c.name === name);
@@ -396,6 +441,7 @@ export class TrialPlayer {
       walk: made(GAITS.walk.name),
       run: made(GAITS.jog.name),
       sprint: made(GAITS.run.name),
+      crouchIdle: made(LOW.name),
       crouchWalk: made(GAITS.sneak.name),
     };
     const dressed = { ...rigs.FEMININE, source, clips };
