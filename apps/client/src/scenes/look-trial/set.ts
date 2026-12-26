@@ -19,7 +19,7 @@ export interface SetPiece {
 }
 
 /** A fire lookout, `H` metres to its deck, its legs spread, one side sagging. */
-export function tower(H = 15): SetPiece {
+export function tower(H = 18.2): SetPiece {
   const rng = createRng('look-trial/tower');
   const wood = new Builder();
   const black = new Builder();
