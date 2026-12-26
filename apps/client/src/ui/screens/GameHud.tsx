@@ -2,6 +2,7 @@ import { MAX_PLAYERS } from '@fch/protocol';
 import { useCallback, useEffect, useState } from 'react';
 import { touchPrimary } from '../../engine/touch';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
+import { useInteractionState } from '../../state/interaction-store';
 import { useViewState } from '../../state/view-store';
 import { commsVisible } from './comms/ChatPanel';
 import { ChihuahuaHud, PartyList } from './chihuahuas/ChihuahuaHud';
@@ -13,7 +14,6 @@ import { GameMenu } from './GameMenu';
 import { InteractPrompt } from './InteractPrompt';
 import { TouchControls } from '../touch/TouchControls';
 import { selectArmed, selectFoeInAim } from '../touch/touch-context';
-import { useInteractionState } from '../../state/interaction-store';
 import { useInputMode } from '../../input/touch/input-mode';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
@@ -42,6 +42,7 @@ export function GameHud() {
   const xpShown = useViewState((s) => s.xpShown);
   // The top-right row's slot for the chat and ping buttons on touch (#296 round 3).
   const [commsSlot, setCommsSlot] = useState<HTMLElement | null>(null);
+  const madeCount = useInteractionState((s) => s.madeCount);
   // The hints are for a mouse and keyboard; a finger gets the touch controls instead (#219).
   const [coarse] = useState(touchPrimary);
   const touch = useInputMode() === 'TOUCH' || coarse;
@@ -145,6 +146,14 @@ export function GameHud() {
           >
             <Icon name="pack" size={20} />
             <span className={styles.packLabel}>Inventory</span>
+            {madeCount > 0 && (
+              <span
+                key={madeCount}
+                className={styles.packPulse}
+                aria-hidden="true"
+                data-testid="pack-pulse"
+              />
+            )}
             <kbd className={styles.key}>I</kbd>
           </button>
           <button

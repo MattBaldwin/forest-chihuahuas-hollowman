@@ -48,7 +48,8 @@ export function wantsTestSpawn(
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
-  return spawn && /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash)$/.test(spawn)
+  return spawn &&
+    /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash|campfire)$/.test(spawn)
     ? spawn
     : null;
 }
@@ -118,6 +119,15 @@ export function wantsCreatures(
 ): boolean {
   if (!allowed) return false;
   return params.creatures === true || new URLSearchParams(search).get('creatures') === 'on';
+}
+
+/**
+ * Whether a launch simulates the camp fire (#52): fuel that burns down, a light that shrinks with
+ * it, and the safe zone creatures keep out of. `?campfire=on`, test-kit builds only: every shipped
+ * preset keeps it off until feeding and relighting have a button and the fire's look follows it.
+ */
+export function wantsCampfire(search: string, allowed = TEST_KIT): boolean {
+  return allowed && new URLSearchParams(search).get('campfire') === 'on';
 }
 
 /**

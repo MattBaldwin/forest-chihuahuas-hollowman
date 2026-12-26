@@ -12,7 +12,25 @@ export const AI_STATES = [
   'ATTACK',
   'FLEE',
   'STUNNED',
+  /** A thief (#50) goes to a cache and takes one item. */
+  'STEAL',
+  /** A thief with an item runs for the dark, and is gone. */
+  'ESCAPE',
+  // Fliers (#47): on a perch, dropping on someone, climbing back.
+  'PERCH',
+  'DIVE',
+  'RETREAT',
 ] as const;
+
+/** The states a flier (`def.flight`) may be in; it is never in another. */
+export const FLIER_STATES: ReadonlySet<AiStateName> = new Set(['PERCH', 'DIVE', 'RETREAT']);
+
+/** A point in the world, metres. */
+export interface FlyPoint {
+  x: number;
+  y: number;
+  z: number;
+}
 export type AiStateName = (typeof AI_STATES)[number];
 
 /** How fast it wants to go. */
@@ -94,6 +112,46 @@ export interface Brain {
   /** A `GUARDED` one fights this foe (it hit it, or ignored a warning) until `provokedUntil`. */
   provokedBy: number | null;
   provokedUntil: number;
+  /** Earliest tick a shrieker (#49) may shriek again. */
+  shriekReadyAt: number;
+  /** A swarmer's place round its target this chase, radians from +X, or null once given up (#49). */
+  swarmSlot: number | null;
+  /** The tick a swarmer gives its place up and goes straight in, reached or not (#49). */
+  swarmUntil: number;
+  /** Which way it prowls round the camp fire's edge when its target is inside (#52): 1 or −1. */
+  prowlDir: number;
+  /** A flier (#47): the perch it sits on or makes for, or null. */
+  perch: FlyPoint | null;
+  /** A flier: where it flies straight to, and how fast (m/s); null: it holds still. */
+  flyTo: FlyPoint | null;
+  flySpeed: number;
+  /** A flier: no dive before this tick; a dive gives up at `diveUntil`; it has struck this dive. */
+  diveReadyAt: number;
+  diveUntil: number;
+  struck: boolean;
+
+  /** A thief (#50): the item it carries off, or null. */
+  carrying: string | null;
+  /** Where it robbed what it carries: it is gone only once `escapeDistance` from here. */
+  robbedAt: PathPoint | null;
+  /** The cache it is raiding, or null. */
+  raid: number | null;
+  /** Earliest tick it may set out on a raid (after a failed one). */
+  raidReadyAt: number;
+  /** Earliest tick for its next `SNEAK` line. */
+  sneakLineAt: number;
+  /** Whether it was held by being watched last tick (it says a `SNEAK` line as it moves on). */
+  wasWatched: boolean;
+  /** Its health last tick (a blow makes a thief drop what it carries). */
+  healthWas: number;
+}
+
+/** A store a thief raids (#50: the camp stash). */
+export interface AiCache {
+  readonly id: number;
+  /** Its centre on the ground. */
+  readonly at: { x: number; y: number; z: number };
+  readonly radius: number;
 }
 
 /** What a state may read and do (`runtime.ts` builds it each tick). */
@@ -113,10 +171,58 @@ export interface AiView {
   toBody(a: number, b: number): number;
   /** How close a target's body must be for this enemy to swing at it (its weapon and content). */
   attackReach(b: Brain): number;
+  /** Whether this enemy may stand at `point`: ground it walks or wades, out of light it avoids. */
+  walkable(b: Brain, point: PathPoint): boolean;
   /** A random walkable point within `radius` of `around` for this enemy, or null. */
   walkablePointNear(b: Brain, around: PathPoint, radius: number): PathPoint | null;
   /** Whether the fighter is free to start an attack (not attacking, staggered or down). */
   free(eid: number): boolean;
+  /**
+   * A flier's perch (#47): the nearest free perch with its `perchTag` within `perchRadius` of
+   * home, other than `avoid`; with none, a point `hoverHeight` above home.
+   */
+  perchFor(b: Brain, avoid?: FlyPoint | null): FlyPoint;
+  /** Whether `point` is in light it shuns (an `AVOID` creature, at or past its threshold). */
+  shuns(b: Brain, point: FlyPoint): boolean;
+  /**
+   * The camp fire's keep-out for `b` (#52): its safe zone grown by `b`'s body, or null (the fire
+   * is out, there is none, or `b` does not fear fire). Nothing that fears fire stands inside it.
+   */
+  keepOut(b: Brain): { x: number; z: number; r: number } | null;
+  /** A flier drops at `target` (#47): tells everyone (`ENEMY_DIVED`, scare-eligible). */
+  announceDive(b: Brain, target: number): void;
+  /** Caches a thief could take something from now (not empty), in id order (#50). */
+  raidable(): readonly AiCache[];
+  /**
+   * A thief at `cache` takes one item: the first of its `prefers` there, else the first the cache
+   * holds. Announces it (`ENEMY_STOLE`, a `STEAL` line). Returns the item, or null if none.
+   */
+  steal(b: Brain, cache: AiCache): string | null;
+  /**
+   * The darkest walkable spot (least light from sources) at least `distance` from `from`, of a
+   * few tried in its direction away; null if none could be found.
+   */
+  hideout(b: Brain, from: PathPoint, distance: number): PathPoint | null;
+  /** A thief that reached its hideout is gone with what it carries (`ENEMY_ESCAPED`). */
+  depart(b: Brain): void;
+}
+
+/** From a thief's centre to the edge of `cache`, metres (0 inside it). */
+export function toCache(v: AiView, b: Brain, cache: AiCache): number {
+  const p = v.position(b.eid);
+  if (!p) return Number.POSITIVE_INFINITY;
+  return Math.max(0, Math.hypot(p.x - cache.at.x, p.z - cache.at.z) - cache.radius);
+}
+
+/** A point on the near edge of `cache`, where a thief stands to reach in. */
+export function cacheEdge(v: AiView, b: Brain, cache: AiCache): PathPoint {
+  const p = v.position(b.eid) ?? cache.at;
+  const dx = p.x - cache.at.x;
+  const dz = p.z - cache.at.z;
+  const len = Math.hypot(dx, dz);
+  const r = cache.radius + b.def.body.radius;
+  if (len < 1e-3) return { x: cache.at.x + r, z: cache.at.z };
+  return { x: cache.at.x + (dx / len) * r, z: cache.at.z + (dz / len) * r };
 }
 
 /** A state of the machine: what it does each tick, and what it turns into. */
@@ -198,10 +304,17 @@ export function provoked(b: Brain, v: AiView): boolean {
 }
 
 /**
- * The calm states' shared check: what has its attention now. A hunter alert to someone gives
- * chase; anything it is suspicious of, it goes to look at.
+ * The calm states' shared check: what has its attention now. A thief with a cache to raid goes
+ * for it; a hunter alert to someone gives chase; anything it is suspicious of, it goes to look at.
  */
 export function noticed(b: Brain, v: AiView): AiStateName | undefined {
+  // A thief (#50) carrying something gets away with it, whatever turned it aside on the way
+  // (light, a fright, a stun) and whatever is left in the cache.
+  if (b.carrying !== null && b.def.ai.thief) return 'ESCAPE';
+  // A thief goes for a cache with something in it before anything else.
+  if (b.def.ai.thief && !b.returning && v.tick >= b.raidReadyAt && v.raidable().length > 0) {
+    return 'STEAL';
+  }
   const top = mostAware(b, v);
   if (b.def.ai.temperament === 'GUARDED') return guarded(b, v, top);
   if (top && top.awareness >= v.config.alertAwareness && b.def.ai.temperament === 'HUNTER') {

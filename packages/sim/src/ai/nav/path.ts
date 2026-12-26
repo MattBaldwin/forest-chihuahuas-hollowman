@@ -87,6 +87,34 @@ class Heap {
   }
 }
 
+/** A circle a path may neither enter nor cut across (#52: the camp fire's safe zone). */
+export interface KeepOut {
+  readonly x: number;
+  readonly z: number;
+  readonly r: number;
+}
+
+/** Whether (x, z) is inside `out`. */
+export function insideKeepOut(out: KeepOut | null | undefined, x: number, z: number): boolean {
+  return !!out && Math.hypot(x - out.x, z - out.z) < out.r;
+}
+
+/** Whether the segment from a to b passes inside `out`. */
+export function crossesKeepOut(
+  out: KeepOut | null | undefined,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): boolean {
+  if (!out) return false;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((out.x - ax) * dx + (out.z - az) * dz) / len2)) : 0;
+  return Math.hypot(ax + dx * t - out.x, az + dz * t - out.z) < out.r;
+}
+
 /** The walkable cell nearest (cx, cz) within `reach` cells, or null. */
 function nearestWalkable(
   grid: NavGrid,
@@ -124,6 +152,8 @@ export function findPath(
   to: PathPoint,
   maxDepth: number,
   maxNodes: number,
+  /** A circle the path keeps out of (#52); from a start inside it, the path only heads out. */
+  avoid?: KeepOut | null,
 ): PathResult | null {
   const s0 = grid.cellOf(from.x, from.z);
   const start = nearestWalkable(grid, s0.cx, s0.cz, maxDepth, 3);
@@ -167,6 +197,15 @@ export function findPath(
       const nx = cx + dx;
       const nz = cz + dz;
       if (!grid.walkable(nx, nz, maxDepth)) continue;
+      if (avoid) {
+        // Inside the keep-out only on the way out of it (it started inside).
+        const to = grid.centre(nx, nz);
+        if (insideKeepOut(avoid, to.x, to.z)) {
+          const here = grid.centre(cx, cz);
+          const out = Math.hypot(to.x - avoid.x, to.z - avoid.z);
+          if (out <= Math.hypot(here.x - avoid.x, here.z - avoid.z)) continue;
+        }
+      }
       if (
         dx !== 0 &&
         dz !== 0 &&
@@ -195,7 +234,7 @@ export function findPath(
   cells.reverse();
   if (reached && cells.length > 0) cells[cells.length - 1] = { x: to.x, z: to.z };
   if (reached && cells.length === 0) cells.push({ x: to.x, z: to.z });
-  return { points: smooth(grid, from, cells, maxDepth), complete: reached, expanded };
+  return { points: smooth(grid, from, cells, maxDepth, avoid), complete: reached, expanded };
 }
 
 /** Drop every waypoint the one before it can see past (grid line of sight). */
@@ -204,13 +243,20 @@ function smooth(
   from: PathPoint,
   points: PathPoint[],
   maxDepth: number,
+  avoid?: KeepOut | null,
 ): PathPoint[] {
   const out: PathPoint[] = [];
   let anchor = from;
   let i = 0;
   while (i < points.length) {
     let j = points.length - 1;
-    while (j > i && !grid.lineClear(anchor.x, anchor.z, points[j]!.x, points[j]!.z, maxDepth)) j--;
+    while (
+      j > i &&
+      (!grid.lineClear(anchor.x, anchor.z, points[j]!.x, points[j]!.z, maxDepth) ||
+        crossesKeepOut(avoid, anchor.x, anchor.z, points[j]!.x, points[j]!.z))
+    ) {
+      j--;
+    }
     out.push(points[j]!);
     anchor = points[j]!;
     i = j + 1;

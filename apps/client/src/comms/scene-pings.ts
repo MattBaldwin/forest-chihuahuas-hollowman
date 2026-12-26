@@ -4,6 +4,7 @@ import { rayToGround, withinRange, type Vec3 } from './ping-aim';
 import { setPingAimer } from './ping-bridge';
 import { statusMarkers } from '../scenes/downed/status-markers';
 import { PingMarkerLayer, type ClearBox } from './ping-markers';
+import { SpeechBubbleLayer } from './speech-bubbles';
 
 /** What the game scene gives the pings (#87): where to draw, its camera and the ground. */
 export interface ScenePingsOptions {
@@ -22,6 +23,8 @@ export class ScenePings {
   private readonly layer: PingMarkerLayer;
   /** Downed teammates and packs (#42), placed the same way as pings. */
   private readonly status: PingMarkerLayer;
+  /** Creatures' lines (#50). */
+  private readonly speech: SpeechBubbleLayer;
   private readonly camera: Camera;
   private player: Vec3 | null = null;
   private readonly ray = new Raycaster();
@@ -35,6 +38,7 @@ export class ScenePings {
     };
     this.layer = new PingMarkerLayer(host, nameOf);
     this.status = new PingMarkerLayer(host, nameOf, statusMarkers, 'status-markers');
+    this.speech = new SpeechBubbleLayer(host, () => gameStore.getState());
     setPingAimer({
       aim: (x, y, range) => {
         const player = this.player;
@@ -62,11 +66,13 @@ export class ScenePings {
     this.camera.updateMatrixWorld();
     this.layer.update(this.camera, this.player);
     this.status.update(this.camera, this.player);
+    this.speech.update(this.camera);
   }
 
   dispose(): void {
     setPingAimer(null);
     this.layer.dispose();
     this.status.dispose();
+    this.speech.dispose();
   }
 }

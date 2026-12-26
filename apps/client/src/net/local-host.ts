@@ -84,6 +84,11 @@ export interface LocalGameOptions {
   /** The downed rules (#42), off in every session preset until their screens pass review. */
   downedRulesOn?: boolean;
   /**
+   * Crafting (#307), off in every session preset until its screens and items pass review.
+   * Test-kit, dev and test builds turn it on (`TEST_KIT`, see `create-transport.ts`).
+   */
+  craftingOn?: boolean;
+  /**
    * Start the local player just in front of (and facing) the nearest resource node of this
    * kind (#34), or of the camp stash with `stash` (#38). Test and preview builds only
    * (`?spawn=`, see `create-transport.ts`).
@@ -121,6 +126,11 @@ export interface LocalGameOptions {
    * `?chihuahuas=on`; test-kit builds only). Absent: the session preset decides (off in all).
    */
   chihuahuaEncounters?: boolean;
+  /**
+   * Simulate the camp fire for this game (#52: `?campfire=on`; test-kit builds only). Absent: the
+   * session preset decides (off in all).
+   */
+  campfireOn?: boolean;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -214,10 +224,12 @@ export class LocalGameHost {
       ...(start ? { start } : {}),
       ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
+      ...(this.options.campfireOn ? { campfireOn: true } : {}),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),
       ...(this.options.downedRulesOn ? { downedRulesOn: true } : {}),
+      ...(this.options.craftingOn ? { craftingOn: true } : {}),
       mode: 'SINGLE_PLAYER',
       ...(this.options.sparring?.deathRules
         ? { deathRules: this.options.sparring.deathRules }
@@ -266,9 +278,12 @@ export class LocalGameHost {
       sim.resourceNodeSync(),
       sim.containerSync(),
       sim.progressionSync(LOCAL_PLAYER_ID),
+      sim.recipesSync(LOCAL_PLAYER_ID), // the recipes known, with crafting on (#307)
       ...sim.packSync(), // where the player's packs lie (#42)
       sim.partySync(LOCAL_PLAYER_ID),
       sim.wildChihuahuaSync(),
+      sim.enemySync(), // which enemy each is, for its sounds (#49)
+      sim.campfireSync(), // the camp fire, when this game simulates it (#52)
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
@@ -483,6 +498,7 @@ const SPAWN_MAX_RANGE = 130;
 function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
   if (kind === 'stash') return spawnAtStash(sim);
+  if (kind === 'campfire') return spawnAtCampfire(sim);
   if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
@@ -608,6 +624,28 @@ function spawnBesideLog(sim: Sim, world: WorldData): void {
     });
     return;
   }
+}
+
+/** How far from the campfire's edge a test spawn stands (m), in its reach (#307). */
+const CAMPFIRE_SPAWN_GAP = 0.6;
+
+/**
+ * `?spawn=campfire`: the local player just south of the campfire, looking at it (−Z), so a
+ * campfire recipe can be made at once (#307: e2e and review captures).
+ */
+function spawnAtCampfire(sim: Sim): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const { x, z, radius } = sim.craftingStation;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, {
+    ...motion,
+    x,
+    z: z + radius + CAMPFIRE_SPAWN_GAP,
+    yaw: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+  });
 }
 
 /** How far from the camp stash's centre a test spawn stands (m): its edge in reach (1.6 m). */

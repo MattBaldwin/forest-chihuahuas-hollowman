@@ -204,6 +204,7 @@ describe('sim physics integration', () => {
       'combat-hits',
       'downed', // #42: after combat has dealt the tick's blows
       'light',
+      'campfire', // #52: after the light system burnt the fire's fuel
       'interaction',
       'xp-awards',
       'exhaustion', // #337: last, it reports where the tick ended
