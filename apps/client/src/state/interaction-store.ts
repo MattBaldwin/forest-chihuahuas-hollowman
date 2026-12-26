@@ -201,7 +201,9 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
       const label =
         prompt && sameTarget(prompt.target, e.target)
           ? `${progressive(prompt.verb)} ${prompt.name}`
-          : 'Working…';
+          : e.target.kind === 'CHIHUAHUA'
+            ? 'Offering…'
+            : 'Working…';
       channel = { target: e.target, label, startedAt: now(), durationMs: e.durationMs };
       changed = true;
     } else if (e.type === 'INTERACTION_ENDED') {

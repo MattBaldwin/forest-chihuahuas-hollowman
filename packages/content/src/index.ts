@@ -30,6 +30,7 @@ export {
   type GoreProfileDef,
   type SeverablePart,
 } from './types/gore-profile';
+export { default as NameFilterType, rot13, type NameFilterDef } from './types/name-filter';
 export {
   default as CombatFeedbackType,
   checkCombatFeedback,
