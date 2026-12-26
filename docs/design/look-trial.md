@@ -2,7 +2,7 @@
 
 A stylized look for one real scene, behind `?look=trial` or **New look (trial)** in the main menu, in dev, end-to-end and `VITE_TEST_KIT=on` review builds (`&stats=1` adds the frame-rate overlay: one line on a phone, tap for the rest). Ordinary builds contain none of it. This is the working recipe: what the picture is made of, how to run it, what was dropped, and what is left.
 
-**Status:** three blind reviews failed, closer each time (the third, fb6b48ce: median 7.5, lowest 6). Most frames lost then were lost to a few props: rocks, tents, tarp, lantern post. Those have been rebuilt, and the frames in `docs/screenshots/look-trial-315/` wait for the next blind review. The owner has since chosen this look for the whole game (#344). People and creatures are reworked under #326.
+**Status:** three blind reviews failed, closer each time (the third, fb6b48ce: median 7.5, lowest 6). The props that lost most frames have been rebuilt since, and the pictures in `docs/screenshots/look-trial-315/`, taken on 3152ec65, wait for the next blind review. The owner has since chosen this look for the whole game (#344). People and creatures are reworked under #326.
 
 ## The picture
 
@@ -169,13 +169,13 @@ Medium, at the start of the game, with the full light pool a phone uses (`&stats
 
 |                             | Stage 1                      | Now                     | Budget      |
 | --------------------------- | ---------------------------- | ----------------------- | ----------- |
-| Triangles, portrait         | 6.18 M (one shadow light)    | 508 k                   | 800 k       |
-| Triangles, landscape        | 6.18 M (one shadow light)    | 672 k                   | 800 k       |
-| Draws, portrait / landscape | 115 / 118 (one shadow light) | 229 / 241               | 600         |
+| Triangles, portrait         | 6.18 M (one shadow light)    | 520 k                   | 800 k       |
+| Triangles, landscape        | 6.18 M (one shadow light)    | 663 k                   | 800 k       |
+| Draws, portrait / landscape | 115 / 118 (one shadow light) | 242 / 248               | 600         |
 | Shader programs             | not measured                 | 51 (Low 38)             | 60 (Low 40) |
 | GPU memory                  | not measured                 | 160 MB, before the beam | 256 MB      |
 
-Programs are counted after the loading-screen warm-up a phone runs, in single player. They were 85 (Low 73): `compileAsync` compiles everything in the scene graph, drawn or not, so the old body under the player, the old sky and the old fire ring were all built. The warm-up now leaves out a mesh on no layer (`layers.disableAll()`), and in the trial's single player it skips the stand-ins for players who join, fall or are cut, because nobody else exists there. Co-op keeps them, so it is still over. The ordinary game is unchanged at 75 (Low 66), over its limits. Memory is read from the overlay (Low 59 MB). Low draws 188 k triangles in 94 draws at the start (landscape day, no shadows; portrait 133 k in 83). Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.** To time the melting there, open a review build with `?look=trial&stats=1`, then again with `&fade=off`, standing in the same place among trees.
+Programs are counted after the loading-screen warm-up a phone runs, in single player. They were 85 (Low 73): `compileAsync` compiles everything in the scene graph, drawn or not, so the old body under the player, the old sky and the old fire ring were all built. The warm-up now leaves out a mesh on no layer (`layers.disableAll()`), and in the trial's single player it skips the stand-ins for players who join, fall or are cut, because nobody else exists there. Co-op keeps them, so it is still over. The ordinary game is unchanged at 75 (Low 66), over its limits. Memory is read from the overlay (Low 59 MB). Low draws 184 k triangles in 96 draws at the start (landscape day, no shadows; portrait 139 k in 87). Worst of 64 random places and headings, four of them with people in view (landscape, 3152ec65): Medium 705 k triangles, shadows included, and 269 draws; Low 251 k triangles and 121 draws, with no shadows. (The figures were older then.) Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.** To time the melting there, open a review build with `?look=trial&stats=1`, then again with `&fade=off`, standing in the same place among trees.
 
 The figures' share, from their files (not measured in game):
 
@@ -224,7 +224,7 @@ How it got there, all in `scatter.ts` and `plants.ts`:
 
 **Antialiasing** is on: the phone's preset (Medium) draws the scene into a half-float target with 4 samples a pixel, and turning it off is plainly worse. The steps still seen on hard edges come from only 4 samples, averaged before tone mapping, and from a picture drawn at 2 pixels a point and stretched to the iPhone's 3. The samples take about 63 MB on an iPhone-sized screen (1688 × 780 × 4 samples × 12 bytes of colour and depth). SMAA on top of it softens edges a little more, but the presets are shared with the normal game. What either costs in time is not measured.
 
-Models change at once as you walk towards them. That pop has not been looked at in motion.
+Models change at once as you walk towards them. `walk.mp4` and the two `turn-*.mp4` films show it at 30 frames a second. They are drawn one frame at a time on a stepped clock, so they show what changes between frames and nothing about the speed of a phone.
 
 ## Tried and dropped
 
