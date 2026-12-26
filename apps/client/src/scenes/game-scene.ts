@@ -969,7 +969,13 @@ export function createGameScene({
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
         }
         const light = session.mirror.get(h.id)?.player?.light;
-        h.flashlight.level = falter.level(h.id, light, time, reducedMotion?.matches === true);
+        h.flashlight.level = falter.level(
+          h.id,
+          light,
+          time,
+          session.mirror.latestTimeMs / 1000,
+          reducedMotion?.matches === true,
+        );
         h.flashlight.update(view.root, aim, yaw, dt);
       }
       const directed = director?.frame(dt, camera.camera);

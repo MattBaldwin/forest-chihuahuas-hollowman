@@ -367,6 +367,18 @@ describe('voices (#75)', () => {
     for (const s of ctx.sources) s.end();
     expect(ctx.sources.every((s) => s.connections.length === 0)).toBe(true);
   });
+
+  it('plays a one-shot at its content rate, jittered around it (#380)', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.setState('running');
+    const engine = engineWith(ctx);
+    const low = sound('sound.flashlight-low');
+    expect(low.rate).toBeLessThan(1);
+    await playOneShot(engine, low, { random: seeded(5) });
+    const rate = ctx.sources.at(-1)!.playbackRate.value;
+    expect(rate).toBeGreaterThanOrEqual(low.rate! * (1 - low.pitchJitter));
+    expect(rate).toBeLessThanOrEqual(low.rate! * (1 + low.pitchJitter));
+  });
 });
 
 describe('game audio bridge (#75)', () => {

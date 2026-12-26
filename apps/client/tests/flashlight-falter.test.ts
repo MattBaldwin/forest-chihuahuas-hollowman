@@ -1,4 +1,4 @@
-import type { LightState, SimEvent } from '@fch/protocol';
+import { SERVER_TICK_HZ, type LightState, type SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { FALTER, FlashlightFalter, falterLevel } from '../src/engine/lighting/flashlight-falter';
 
@@ -63,8 +63,9 @@ describe('FlashlightFalter (#380)', () => {
     ...(low ? { low: true as const } : {}),
   });
   const make = () => new FlashlightFalter((id) => (id === 'light.flashlight' ? LINE : undefined));
+  /** Reduced motion (no falters), with the frame clock and the sim clock in step at `t`. */
   const steadyAt = (f: FlashlightFalter, id: number, light: LightState, t: number) =>
-    f.level(id, light, t, true);
+    f.level(id, light, t, t, true);
 
   it('is full for a light that is not low, off, or of a kind with no low line', () => {
     const f = make();
@@ -86,9 +87,10 @@ describe('FlashlightFalter (#380)', () => {
 
   it('follows the local light’s real seconds left, from its own private events', () => {
     const f = make();
+    // Sent at sim time 10 s (tick 200), as these tests' clocks read 10 when it arrives.
     const own = (charge: number, reason: 'LOW' | 'TOGGLED' | 'SYNC', on = true): SimEvent => ({
       type: 'LIGHT_CHANGED',
-      tick: 1,
+      tick: 10 * SERVER_TICK_HZ,
       audience: 'me',
       entityId: 5,
       sourceId: 'light.flashlight',
@@ -110,5 +112,17 @@ describe('FlashlightFalter (#380)', () => {
     expect(steadyAt(f, 5, lit(true), 20)).toBeCloseTo(falterLevel(10 / 60, 0, 0, true), 9);
     f.reset();
     expect(steadyAt(f, 5, lit(true), 30)).toBe(1);
+  });
+
+  it('dims on sim time, so slow frames do not hold it back; falters run on frame time', () => {
+    const f = make();
+    // Frames crawl (1 s of frame time) while 30 s of sim time pass: half way, as the battery is.
+    expect(f.level(7, lit(true), 50, 100, true)).toBe(1);
+    expect(f.level(7, lit(true), 51, 100 + LINE / 2, true)).toBeCloseTo(
+      falterLevel(0.5, 1, 7, true),
+      9,
+    );
+    // Without reduced motion its falters are timed from frame time since it was seen low.
+    expect(f.level(7, lit(true), 51, 100 + LINE / 2, false)).toBe(falterLevel(0.5, 1, 7, false));
   });
 });
