@@ -59,6 +59,8 @@ export function GameHud() {
       }}
       className={styles.root}
       data-touch={touch ? 'true' : 'false'}
+      // While the menu is open, it is the only thing on the screen (#296 round 7).
+      data-menu={menuOpen ? 'open' : undefined}
       // The chat and ping buttons are in the top-right row (#296 round 3).
       data-comms={touch && commsVisible(mode) ? 'true' : 'false'}
     >

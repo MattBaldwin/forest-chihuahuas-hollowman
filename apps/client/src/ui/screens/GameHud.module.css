@@ -125,6 +125,12 @@
   --hud-row-clear: calc(var(--hud-clock-block) + var(--space-2) + 44px + var(--space-2));
 }
 
+/* The open menu is the only thing on the screen: clock, pack, Menu, bars and all hidden behind
+   it, not just dimmed (#296 round 7). */
+.root[data-menu='open'] > :not([data-testid='menu-scrim']) {
+  visibility: hidden;
+}
+
 @media (orientation: portrait) {
   .root[data-comms='true'] {
     --hud-left-top: max(var(--hud-code-height, 0px), var(--hud-row-clear));

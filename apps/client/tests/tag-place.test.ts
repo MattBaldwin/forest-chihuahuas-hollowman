@@ -255,3 +255,26 @@ describe("the tail points at the item's ring (#296 round 6 review)", () => {
     expect(tip[1]! - root).toBeGreaterThan(0);
   });
 });
+
+describe("#296 round 7: beside the ring, the tail's tip touches the ring's line", () => {
+  // Sideways, the bone low on the right with the spot above it taken: the tag beside it.
+  const target = { left: 600, top: 300, right: 640, bottom: 340 };
+  const ring = { x: 620, y: 336, rx: 30 };
+  const crowded: TagLayout = {
+    ...side,
+    keepClear: [{ left: 500, top: 200, right: 760, bottom: 296 }],
+    ring,
+  };
+
+  it('stands so its tip lands on the line, not short of it', () => {
+    const s = placeTag(target, crowded, SIZE)!;
+    expect(['BESIDE_RIGHT', 'BESIDE_LEFT']).toContain(s.kind);
+    const pts = [...tagPath(s).matchAll(/L(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [+m[1]!, +m[2]!]);
+    const tip =
+      s.kind === 'BESIDE_RIGHT'
+        ? pts.reduce((a, b) => (b[0]! < a[0]! ? b : a))
+        : pts.reduce((a, b) => (b[0]! > a[0]! ? b : a));
+    const line = s.kind === 'BESIDE_RIGHT' ? ring.x + ring.rx : ring.x - ring.rx;
+    expect(Math.abs(tip[0]! - line)).toBeLessThanOrEqual(2);
+  });
+});

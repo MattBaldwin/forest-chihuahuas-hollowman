@@ -16,6 +16,14 @@
   font-family: var(--font-ui);
 }
 
+.panel[data-in-game='true'] {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .section {
   display: flex;
   flex-direction: column;
