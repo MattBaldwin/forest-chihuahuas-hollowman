@@ -135,7 +135,7 @@ export function GameHud() {
             <CarvedEdge seed={2} />
           </div>
         </div>
-        {/* A downed teammate's plate keeps off these (#296 round 9), as it does the clock. */}
+        {/* The downed card keeps off these (#296 round 9), as it does the clock. */}
         <div className={styles.buttons} data-keep-clear>
           {touch && <span ref={setCommsSlot} className={styles.commsSlot} />}
           <button

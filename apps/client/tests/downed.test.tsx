@@ -1,14 +1,15 @@
-import type { EntityState, PackState, SimEvent } from '@fch/protocol';
+import { SERVER_TICK_HZ, type EntityState, type PackState, type SimEvent } from '@fch/protocol';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
 import { nearFade } from '../src/comms/ping-markers';
-import { secondsLeft, statusMarkers } from '../src/scenes/downed/status-markers';
+import { secondsLeft, statusMarkers, timeLeft } from '../src/scenes/downed/status-markers';
 import { InteractionTargets } from '../src/scenes/gathering/interaction-targets';
 import { gameStore, publishEvents, resetGameState } from '../src/state/game-store';
 import { refusalText, setPromptTarget } from '../src/state/interaction-store';
 import { selectDowned } from '../src/ui/touch/touch-context';
-import { DownedCard } from '../src/ui/screens/downed/DownedOverlay';
+import { DownedCard, TeammateRows } from '../src/ui/screens/downed/DownedOverlay';
+import { downedRows, MAX_DOWNED_ROWS } from '../src/ui/screens/downed/downed-rows';
 import { downedText, respawnText } from '../src/ui/screens/downed/downed-text';
 
 /*
@@ -73,7 +74,7 @@ describe('the downed screen (#42)', () => {
     const html = renderToStaticMarkup(<DownedCard down={down} everyoneDown={false} tick={200} />);
     expect(html).toContain('data-testid="downed-screen"');
     expect(html).toContain('You’re down');
-    expect(html).toMatch(/data-testid="downed-countdown">30</);
+    expect(html).toMatch(/data-testid="downed-countdown">0:30</);
     const all = renderToStaticMarkup(<DownedCard down={down} everyoneDown tick={200} />);
     expect(all).toContain('Everyone is down');
     expect(all).not.toContain('downed-countdown');
@@ -86,6 +87,62 @@ describe('the downed screen (#42)', () => {
   });
 });
 
+describe('the rows at the top (#296 round 10)', () => {
+  const at = (x: number, z: number, e: EntityState): EntityState => ({
+    ...e,
+    transform: { x, y: 0, z, yaw: 0 },
+  });
+  it('gives each downed teammate one row (who, how long, how far), the least time first', () => {
+    const hz = SERVER_TICK_HZ;
+    const entities = {
+      [ME]: at(0, 0, player('me', 'Me', { downed: { bleedOutEndsTick: 50, alone: false } })),
+      8: at(
+        0,
+        -6,
+        player('mate', 'Mate', {
+          downed: { bleedOutEndsTick: 600 * hz, alone: false, bleedOutTicks: 600 * hz },
+        }),
+      ),
+      9: at(
+        3,
+        4,
+        player('wren', 'Wren', {
+          downed: { bleedOutEndsTick: 30 * hz, alone: false, bleedOutTicks: 120 * hz },
+        }),
+      ),
+      10: at(9, 9, player('up', 'Up')),
+    };
+    const rows = downedRows(entities, ME, 0);
+    // Not the local player (they have their own card), not someone standing.
+    expect(rows.map((r) => [r.name, r.seconds, r.metres])).toEqual([
+      ['Wren', 30, 5],
+      ['Mate', 600, 6],
+    ]);
+    expect(rows[0]!.left).toBeCloseTo(0.25);
+    // Before the local player appears, no distance.
+    expect(downedRows(entities, null, 0).every((r) => r.metres === null)).toBe(true);
+    const html = renderToStaticMarkup(<TeammateRows rows={rows} />);
+    expect(html.match(/data-testid="downed-row"/g)).toHaveLength(2);
+    expect(html).toContain('>Wren<');
+    expect(html).toContain('>0:30<'); // minutes and seconds, never "30 s"
+    expect(html).toContain('>10:00<');
+    expect(html).toContain('>5 m<');
+    expect(html).toContain('data-low="true"'); // a quarter of Wren's time left
+  });
+
+  it('shows at most three rows', () => {
+    const entities = Object.fromEntries(
+      [1, 2, 3, 4, 5].map((i) => [
+        i,
+        player(`p${i}`, `P${i}`, { downed: { bleedOutEndsTick: 100 * i, alone: false } }),
+      ]),
+    );
+    const rows = downedRows(entities, null, 0);
+    expect(MAX_DOWNED_ROWS).toBe(3);
+    expect(rows.map((r) => r.name)).toEqual(['P1', 'P2', 'P3']);
+  });
+});
+
 describe('markers and prompts (#42)', () => {
   it('marks downed teammates with their time left, and packs the player may take', () => {
     gameStore.setState({
@@ -94,7 +151,9 @@ describe('markers and prompts (#42)', () => {
       tick: 0,
       entities: {
         [ME]: player('me', 'Me', { downed: { bleedOutEndsTick: 400, alone: false } }),
-        8: player('mate', 'Mate', { downed: { bleedOutEndsTick: 300, alone: false } }),
+        8: player('mate', 'Mate', {
+          downed: { bleedOutEndsTick: 300, alone: false, bleedOutTicks: 1200 },
+        }),
         9: player('other', 'Other'),
       },
     });
@@ -108,8 +167,11 @@ describe('markers and prompts (#42)', () => {
     // Not the local player (they have the screen), and not someone else's unshared pack.
     expect(markers.map((m) => m.look?.name)).toEqual(['DOWN 0:15', 'Your pack']);
     expect(markers[0]!.look?.who).toBe('Mate');
-    // #296 round 8: one solid plate with a fallen-figure glyph, never faint.
-    expect(markers[0]!.look).toMatchObject({ icon: 'DOWNED', plate: true });
+    // #296 round 10: a fallen-figure disc on the body, its ring a quarter full (300 of 1200
+    // ticks left), never faint.
+    expect(markers[0]!.look).toMatchObject({ icon: 'DOWNED', ring: 0.25 });
+    expect(timeLeft({ bleedOutEndsTick: 300, alone: false }, 0)).toBe(1); // no length: full
+    expect(timeLeft({ bleedOutEndsTick: 300, alone: false, bleedOutTicks: 1200 }, 400)).toBe(0);
     expect(nearFade('status.downed', 1, true)).toBeGreaterThanOrEqual(0.85);
     // The pack: a backpack glyph, and no line under "Your pack, 24 m".
     expect(markers[1]!.look).toMatchObject({ icon: 'PACK', who: '', rise: 2.4 });
