@@ -1,11 +1,15 @@
+import { ItemType } from '@fch/content';
 import { useEffect, useState } from 'react';
+import { gameContent } from '../../content';
 import {
   pressInteract,
   useInteractionState,
   type ActiveChannel,
+  type Learnt,
   type Notice,
   type PromptTarget,
 } from '../../state/interaction-store';
+import { ItemIcon } from './inventory/icons';
 import styles from './InteractPrompt.module.css';
 
 /** The ring's circumference (r = 20). */
@@ -22,62 +26,91 @@ export function InteractPrompt() {
   const prompt = useInteractionState((s) => s.prompt);
   const channel = useInteractionState((s) => s.channel);
   const notice = useInteractionState((s) => s.notice);
+  const learnt = useInteractionState((s) => s.learnt);
   const noticeShown = useFreshNotice(notice?.id ?? null);
+  const learntShown = useFreshNotice(learnt?.id ?? null);
   return (
     <InteractPromptView
       prompt={prompt}
       channel={channel}
       notice={notice && noticeShown ? notice : null}
+      learnt={learnt && learntShown ? learnt : null}
     />
   );
 }
+
+const itemDef = (itemId: string | undefined) =>
+  itemId ? gameContent().get(ItemType, itemId) : undefined;
 
 export interface InteractPromptViewProps {
   prompt: PromptTarget | null;
   channel: ActiveChannel | null;
   /** The notice to show now (null once it has faded). */
   notice: Notice | null;
+  /** Recipes just learnt, said near the top of the screen (null once faded). */
+  learnt?: Learnt | null;
 }
 
 /** The prompt as a pure view of its state (tests render it directly). */
-export function InteractPromptView({ prompt, channel, notice }: InteractPromptViewProps) {
+export function InteractPromptView({
+  prompt,
+  channel,
+  notice,
+  learnt = null,
+}: InteractPromptViewProps) {
+  const noticeDef = itemDef(notice?.itemId);
   return (
-    <div className={styles.anchor}>
-      {notice && (
-        <div
-          key={notice.id}
-          className={styles.notice}
-          data-tone={notice.tone}
-          role="status"
-          data-testid="interact-notice"
-        >
-          {notice.text}
+    <>
+      {learnt && (
+        <div key={learnt.id} className={styles.learnt} role="status" data-testid="recipes-learnt">
+          <span className={styles.learntTitle}>
+            {learnt.count > 1 ? 'New recipes' : 'New recipe'}
+          </span>
+          <span className={styles.learntWhere}>In Crafting</span>
         </div>
       )}
-      {channel ? (
-        <ChannelButton channel={channel} />
-      ) : (
-        prompt && (
-          <button
-            type="button"
-            className={`ui-interactive ${styles.prompt}`}
-            data-blocked={prompt.missingTool ? 'true' : 'false'}
-            onClick={() => pressInteract()}
-            aria-keyshortcuts="E"
-            data-testid="interact-prompt"
+      <div className={styles.anchor}>
+        {notice && (
+          <div
+            key={notice.id}
+            className={styles.notice}
+            data-tone={notice.tone}
+            role="status"
+            data-testid="interact-notice"
           >
-            <kbd className={styles.key}>E</kbd>
-            <span className={styles.tap} aria-hidden="true">
-              Tap
-            </span>
-            <span className={styles.label}>
-              <span className={styles.verb}>{prompt.verb}</span> {prompt.name}
-            </span>
-            {prompt.missingTool && <span className={styles.need}>Needs a tool</span>}
-          </button>
-        )
-      )}
-    </div>
+            {noticeDef && (
+              <span className={styles.noticeIcon}>
+                <ItemIcon def={noticeDef} size={28} />
+              </span>
+            )}
+            {notice.text}
+          </div>
+        )}
+        {channel ? (
+          <ChannelButton channel={channel} />
+        ) : (
+          prompt && (
+            <button
+              type="button"
+              className={`ui-interactive ${styles.prompt}`}
+              data-blocked={prompt.missingTool ? 'true' : 'false'}
+              onClick={() => pressInteract()}
+              aria-keyshortcuts="E"
+              data-testid="interact-prompt"
+            >
+              <kbd className={styles.key}>E</kbd>
+              <span className={styles.tap} aria-hidden="true">
+                Tap
+              </span>
+              <span className={styles.label}>
+                <span className={styles.verb}>{prompt.verb}</span> {prompt.name}
+              </span>
+              {prompt.missingTool && <span className={styles.need}>Needs a tool</span>}
+            </button>
+          )
+        )}
+      </div>
+    </>
   );
 }
 
@@ -92,22 +125,30 @@ function ChannelButton({ channel }: { channel: ActiveChannel }) {
       onClick={() => pressInteract()}
       aria-label={`${channel.label}. Stop`}
       data-testid="interact-progress"
+      data-item={channel.itemId}
     >
-      <svg className={styles.ring} viewBox="0 0 48 48" aria-hidden="true">
-        <circle className={styles.track} cx="24" cy="24" r="20" />
-        <circle
-          key={channel.startedAt}
-          className={styles.fill}
-          cx="24"
-          cy="24"
-          r="20"
-          strokeDasharray={RING}
-          style={{
-            animationDuration: `${channel.durationMs}ms`,
-            animationDelay: `-${Math.min(elapsed, channel.durationMs)}ms`,
-          }}
-        />
-      </svg>
+      <span className={styles.ringBox} data-item={channel.itemId ? 'true' : undefined}>
+        <svg className={styles.ring} viewBox="0 0 48 48" aria-hidden="true">
+          <circle className={styles.track} cx="24" cy="24" r="20" />
+          <circle
+            key={channel.startedAt}
+            className={styles.fill}
+            cx="24"
+            cy="24"
+            r="20"
+            strokeDasharray={RING}
+            style={{
+              animationDuration: `${channel.durationMs}ms`,
+              animationDelay: `-${Math.min(elapsed, channel.durationMs)}ms`,
+            }}
+          />
+        </svg>
+        {channel.itemId && (
+          <span className={styles.ringItem} data-testid="channel-item">
+            <ItemIcon def={itemDef(channel.itemId)} size={24} />
+          </span>
+        )}
+      </span>
       <span className={styles.label}>{channel.label}</span>
       <span className={styles.stop}>
         <kbd className={styles.key}>E</kbd>

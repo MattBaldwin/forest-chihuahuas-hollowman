@@ -24,6 +24,7 @@ import { dispatchIntent, useGameState, type ClientGameState } from '../../../sta
 import { useCraftingState } from '../../../state/crafting-store';
 import { useViewState } from '../../../state/view-store';
 import { CraftingPanel } from '../crafting/CraftingPanel';
+import { softHyphenate } from './soft-hyphen';
 import { craftList } from '../crafting/crafting-model';
 import { Icon, ItemIcon, SLOT_ICON } from './icons';
 import {
@@ -152,6 +153,7 @@ export function InventoryScreen() {
   const stashOpen = useViewState((s) => s.stashOpen);
   const knownRecipes = useCraftingState((s) => s.known);
   const freshRecipes = useCraftingState((s) => s.fresh.size);
+  const atCampfire = useCraftingState((s) => s.atCampfire);
   return (
     <InventoryView
       inventory={inventory}
@@ -163,6 +165,8 @@ export function InventoryScreen() {
       stash={stashOpen ? (stash?.inventory ?? null) : null}
       knownRecipes={knownRecipes}
       freshRecipes={freshRecipes}
+      craftingStash={stash?.inventory ?? null}
+      atCampfire={atCampfire}
     />
   );
 }
@@ -182,6 +186,10 @@ export type InventoryViewProps = Pick<
   knownRecipes?: ReadonlySet<string> | null;
   /** How many recipes were learnt since the crafting tab last showed them. */
   freshRecipes?: number;
+  /** The camp stash, which campfire recipes draw on (open or not). */
+  craftingStash?: InventoryState | null;
+  /** The authority says the player stands at the campfire (#362). */
+  atCampfire?: boolean;
   /** The crafting tab (a prop so tests can render it without the stores). */
   craftingPanel?: (inventory: InventoryState | null) => ReactNode;
 };
@@ -198,6 +206,8 @@ export function InventoryView({
   initialTab = 'PACK',
   knownRecipes = null,
   freshRecipes = 0,
+  craftingStash = null,
+  atCampfire = false,
   craftingPanel = (pack) => <CraftingPanel inventory={pack} />,
 }: InventoryViewProps) {
   const slots = useMemo(() => inventory?.slots ?? [], [inventory]);
@@ -217,12 +227,18 @@ export function InventoryView({
   const known = knownRecipes;
   const [tab, setTab] = useState<'PACK' | 'CRAFT'>(initialTab);
   const crafting = known !== null && tab === 'CRAFT';
+  // The badge counts what the crafting tab calls ready: makeable here and now.
   const readyToMake = useMemo(
     () =>
       known
-        ? craftList(gameContent(), known, { pack: slots, stash: stash ? stashSlots : [] }).ready
+        ? craftList(
+            gameContent(),
+            known,
+            { pack: slots, stash: craftingStash?.slots ?? [] },
+            atCampfire,
+          ).ready
         : 0,
-    [known, slots, stash, stashSlots],
+    [known, slots, craftingStash, atCampfire],
   );
 
   const [focus, setFocus] = useState<CellId>({ kind: 'INVENTORY', index: 0 });
@@ -541,10 +557,11 @@ export function InventoryView({
     >
       <section
         className={styles.panel}
+        data-tab={crafting ? 'craft' : 'pack'}
         role="dialog"
         aria-modal="true"
         aria-labelledby="inventory-title"
-        aria-describedby="inventory-help"
+        aria-describedby={crafting ? undefined : 'inventory-help'}
       >
         <header className={styles.header}>
           <div className={styles.titleBlock}>
@@ -552,11 +569,17 @@ export function InventoryView({
               {crafting ? 'Crafting' : stashOpen ? 'Camp stash' : 'Inventory'}
             </h2>
             <span className={styles.meta}>
-              {formatWeight(weight)} carried · {slots.filter(Boolean).length} / {capacity} slots
+              <span className={styles.metaPart}>{formatWeight(weight)} carried</span>
+              <span className={styles.metaSep} aria-hidden="true">
+                {' · '}
+              </span>
+              <span className={styles.metaPart}>
+                {slots.filter(Boolean).length} / {capacity} slots
+              </span>
             </span>
           </div>
           {known !== null && (
-            <div className={styles.tabs} role="tablist" aria-label="Pack or crafting">
+            <div className={styles.tabs} role="tablist" aria-label="Inventory or crafting">
               <button
                 type="button"
                 role="tab"
@@ -565,7 +588,7 @@ export function InventoryView({
                 data-testid="tab-pack"
                 onClick={() => setTab('PACK')}
               >
-                {stashOpen ? 'Stash' : 'Pack'}
+                {stashOpen ? 'Stash' : 'Inventory'}
               </button>
               <button
                 type="button"
@@ -575,16 +598,18 @@ export function InventoryView({
                 data-testid="tab-craft"
                 onClick={() => setTab('CRAFT')}
               >
-                Craft
+                Crafting
                 {(readyToMake > 0 || freshRecipes > 0) && (
                   <span
                     className={styles.tabBadge}
                     data-testid="craft-badge"
                     aria-label={
-                      freshRecipes > 0 ? `${freshRecipes} new` : `${readyToMake} ready to make`
+                      freshRecipes > 0
+                        ? `${freshRecipes} new ${freshRecipes === 1 ? 'recipe' : 'recipes'}`
+                        : `${readyToMake} ${readyToMake === 1 ? 'recipe' : 'recipes'} ready to make here`
                     }
                   >
-                    {freshRecipes > 0 ? 'New' : readyToMake}
+                    {freshRecipes > 0 ? 'New' : `${readyToMake} ready`}
                   </span>
                 )}
               </button>
@@ -607,7 +632,7 @@ export function InventoryView({
             type="button"
             className={styles.close}
             onClick={() => setInventoryOpen(false)}
-            aria-label="Close inventory"
+            aria-label={crafting ? 'Close crafting' : 'Close inventory'}
             data-testid="inventory-close"
           >
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
@@ -663,7 +688,7 @@ export function InventoryView({
                 {statSummary(stats)
                   .filter((s) => stats?.[s.stat] !== 0 || s.stat === 'ARMOR')
                   .map((s) => (
-                    <div key={s.stat} className={styles.statRow}>
+                    <div key={s.stat} className={styles.statRow} data-testid={`stat-${s.stat}`}>
                       <dt>{s.label}</dt>
                       <dd>{s.value}</dd>
                     </div>
@@ -743,25 +768,19 @@ export function InventoryView({
           )}
         </div>
 
-        <footer className={styles.footer} id="inventory-help">
-          <ul className={styles.shortcuts} aria-label="Keyboard shortcuts" hidden={crafting}>
+        <footer className={styles.footer} id="inventory-help" hidden={crafting}>
+          <ul className={styles.shortcuts} aria-label="Keyboard shortcuts">
             {SHORTCUTS.map((s) => (
               <li key={s.keys}>
                 <kbd>{s.keys}</kbd> {s.action}
               </li>
             ))}
           </ul>
-          {crafting ? (
-            <p className={styles.craftHelp}>
-              Pick a recipe to see what it needs, then Make. Moving or getting hurt stops a craft.
-            </p>
-          ) : (
-            <p className={styles.touchHelp}>
-              {stashOpen
-                ? 'Tap an item to store or take it · drag between pack and stash'
-                : 'Tap an item for actions · drag to move or equip'}
-            </p>
-          )}
+          <p className={styles.touchHelp}>
+            {stashOpen
+              ? 'Tap an item to store or take it · drag between inventory and stash'
+              : 'Tap an item for actions · drag to move or equip'}
+          </p>
         </footer>
       </section>
 
@@ -884,8 +903,16 @@ function SlotCell({
             className={showName ? `${styles.itemIcon} ${styles.itemIconLabelled}` : styles.itemIcon}
             fluid
           />
-          {showName && <span className={styles.itemName}>{name}</span>}
-          {stack.count > 1 && <span className={styles.count}>{stack.count}</span>}
+          {showName && name && (
+            <span className={styles.itemName} data-part="name">
+              {softHyphenate(name)}
+            </span>
+          )}
+          {stack.count > 1 && (
+            <span className={styles.count} data-part="count">
+              {stack.count}
+            </span>
+          )}
         </>
       ) : emptyIcon ? (
         <>

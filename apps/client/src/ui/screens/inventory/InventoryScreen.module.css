@@ -5,6 +5,8 @@
  */
 
 .backdrop {
+  /* The smallest text on these screens (#362): 14 px on desktop, 15 px on phones (below). */
+  --inv-small: 14px;
   position: absolute;
   inset: 0;
   z-index: 20;
@@ -76,44 +78,44 @@
   color: var(--color-ink-soft);
   font-variant-numeric: tabular-nums;
 }
+/* Each half stays whole: "16 / 20 slots" never leaves "slots" alone on a line (#362). */
+.metaPart {
+  white-space: nowrap;
+}
 
+/* Crafting (#307, #362): on a phone the whole screen (below); on desktop, as tall as it is. */
+.panel[data-tab='craft'] {
+  /* Its height includes its padding, so Make's footer is never pushed off the screen. */
+  box-sizing: border-box;
+}
+
+/* Quiet (#362): plain small text and a dot, not a lit pill. */
 .status {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: 5px var(--space-3);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--color-moon);
-  background: rgb(201 216 230 / 6%);
-  border: 1px solid var(--color-line-strong);
-  border-radius: 999px;
+  gap: 6px;
+  font-size: var(--inv-small);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--color-ink-soft);
   white-space: nowrap;
 }
 .statusDot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--color-danger-text);
-  box-shadow: 0 0 6px rgb(233 139 139 / 60%);
-}
-.status[data-mode='paused'] {
-  color: var(--color-flame);
-  border-color: rgb(255 196 92 / 35%);
-  background: rgb(255 196 92 / 7%);
 }
 .status[data-mode='paused'] .statusDot {
-  background: var(--color-flame);
-  box-shadow: 0 0 6px rgb(255 196 92 / 60%);
+  background: var(--color-ink-soft);
 }
 
 .close {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 36px;
-  padding: 0 10px 0 12px;
+  min-height: 44px;
+  padding: 0 12px 0 14px;
   color: var(--color-ink-soft);
   background: transparent;
   border: 1px solid var(--color-line-strong);
@@ -140,7 +142,7 @@
   min-width: 1.6em;
   padding: 1px 5px;
   font-family: var(--font-ui);
-  font-size: var(--font-size-xs);
+  font-size: var(--inv-small);
   font-weight: 600;
   text-align: center;
   color: var(--color-ink);
@@ -153,6 +155,8 @@
 /* --- Pack and Craft tabs (#307) ------------------------------------------------------------- */
 
 .tabs {
+  /* Its padding and border are inside its width (#362: upright it ran 8 pt past the margin). */
+  box-sizing: border-box;
   display: flex;
   gap: 2px;
   padding: 3px;
@@ -193,7 +197,7 @@
 .tabBadge {
   min-width: 20px;
   padding: 1px 6px;
-  font-size: 11px;
+  font-size: var(--inv-small);
   font-weight: 700;
   line-height: 16px;
   text-align: center;
@@ -205,11 +209,6 @@
   .tab:hover {
     color: var(--color-ink);
   }
-}
-.craftHelp {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-ink-soft);
 }
 /* A tab's hidden half (the board, or the keyboard help, while crafting). */
 .panel [hidden] {
@@ -223,17 +222,29 @@
   grid-template-columns: 300px auto;
   gap: var(--space-7);
   outline: none;
-  /* The one part that scrolls (#360); the padding keeps focus rings clear of its clipped edge. */
+  /*
+   * The one part that scrolls (#360); the padding keeps focus rings clear of its clipped edge.
+   * #362: a short fade at both edges says there is more; the padding keeps what rests at an edge
+   * out of it.
+   */
+  --fade: 12px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  margin: -4px;
-  padding: 4px;
+  margin: calc(-1 * var(--fade)) -4px;
+  padding: var(--fade) 4px;
+  mask-image: linear-gradient(
+    180deg,
+    transparent 0,
+    #000 var(--fade),
+    #000 calc(100% - var(--fade)),
+    transparent 100%
+  );
 }
 
 .sectionLabel {
   margin: 0 0 var(--space-3);
-  font-size: var(--font-size-xs);
+  font-size: var(--inv-small);
   font-weight: 600;
   letter-spacing: 0.24em;
   text-transform: uppercase;
@@ -445,12 +456,23 @@
   width: clamp(46px, 86%, 124px);
   filter: none;
 }
+/*
+ * A named cell is three bands, top to bottom (#362): the count, the picture, the name. So the
+ * count never sits on the picture and the name never runs under it. `--name-lines` is how many
+ * lines a name may take.
+ */
+.cell {
+  --name-lines: 1;
+  --count-band: 17px;
+  --name-band: calc(var(--name-lines) * 1.1 * var(--inv-small) + 7px);
+}
 .itemIconLabelled {
   position: absolute;
-  top: 3%;
+  top: var(--count-band);
   left: 50%;
   width: auto;
-  height: 74%;
+  height: calc(100% - var(--count-band) - var(--name-band));
+  max-width: calc(100% - 8px);
   aspect-ratio: 1;
   transform: translateX(-50%);
 }
@@ -459,12 +481,12 @@
 }
 .itemName {
   position: absolute;
-  right: 4px;
-  bottom: 5px;
-  left: 4px;
+  right: 3px;
+  bottom: 4px;
+  left: 3px;
   max-width: 100%;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--inv-small);
   line-height: 1.1;
   text-align: center;
   text-overflow: ellipsis;
@@ -484,18 +506,19 @@
     0 0 4px rgb(0 0 0 / 80%);
 }
 .grid .count {
-  top: 3px;
+  top: 1px;
   bottom: auto;
+  line-height: var(--count-band);
 }
+/* An empty equipment slot reads at a glance (#362: it was too dim). */
 .emptyIcon {
   color: var(--color-fog);
-  opacity: 0.35;
+  opacity: 0.6;
 }
 .slotLabel {
-  font-size: 11px;
-  letter-spacing: 0.04em;
+  font-size: var(--inv-small);
+  letter-spacing: 0.02em;
   color: var(--color-ink-soft);
-  opacity: 0.75;
   white-space: nowrap;
 }
 .cell[data-blocked='true'] {
@@ -546,7 +569,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: var(--font-size-xs);
+  font-size: var(--inv-small);
   color: var(--color-ink-soft);
 }
 .touchHelp {
@@ -632,7 +655,7 @@
 }
 .compareHead {
   margin-bottom: var(--space-1);
-  font-size: var(--font-size-xs);
+  font-size: var(--inv-small);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -682,7 +705,7 @@
   gap: var(--space-3);
   padding-top: var(--space-2);
   border-top: 1px solid var(--color-line);
-  font-size: var(--font-size-xs);
+  font-size: var(--inv-small);
   color: var(--color-ink-soft);
   font-variant-numeric: tabular-nums;
 }
@@ -809,6 +832,7 @@
 
 @media (max-width: 760px) {
   .backdrop {
+    --inv-small: 15px;
     align-items: flex-start;
     /* Inside the safe area (#360: the title sat under an upright phone's notch). */
     padding: max(var(--space-2), env(safe-area-inset-top))
@@ -822,10 +846,6 @@
   }
   .title {
     font-size: var(--font-size-lg);
-  }
-  .status {
-    padding: 4px 10px;
-    font-size: var(--font-size-xs);
   }
   .panel {
     width: 100%;
@@ -867,7 +887,7 @@
     margin-top: var(--space-2);
     padding-top: var(--space-2);
     gap: 0 var(--space-3);
-    font-size: var(--font-size-xs);
+    font-size: var(--inv-small);
   }
   .statRow {
     padding: 1px 0;
@@ -880,10 +900,15 @@
     display: block;
   }
   .itemName {
-    font-size: 11px;
+    font-size: var(--inv-small);
   }
   .header .meta {
-    font-size: var(--font-size-xs);
+    display: flex;
+    flex-direction: column;
+    font-size: var(--inv-small);
+  }
+  .metaSep {
+    display: none;
   }
   .header {
     flex-wrap: wrap;
@@ -897,10 +922,37 @@
   .tabs {
     order: 10;
     flex: 1 0 100%;
+    min-width: 0;
+    max-width: 100%;
   }
   .tab {
-    flex: 1;
+    flex: 1 1 0;
+    min-width: 0;
     min-height: 44px;
+    padding: 0 var(--space-2);
+  }
+  .panel[data-tab='craft'] {
+    height: 100%;
+  }
+  /* Four columns, so a name gets two lines at a readable size ("Camp Jacket", not "Camp Jac…"). */
+  .board:not([data-stash]) .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .board:not([data-stash]) .grid .cell {
+    --name-lines: 2;
+    aspect-ratio: auto;
+    height: 100px;
+  }
+  .board:not([data-stash]) .grid .itemName {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    hyphens: manual;
+    overflow-wrap: anywhere;
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -982,6 +1034,7 @@
  */
 @media (orientation: landscape) and (max-height: 520px) {
   .backdrop {
+    --inv-small: 15px;
     align-items: stretch;
     padding: max(var(--space-2), env(safe-area-inset-top))
       max(var(--space-2), env(safe-area-inset-right))
@@ -1002,8 +1055,11 @@
     flex: none;
   }
   .tab {
+    /* Its words and badge whole (a 667 pt phone also gets the upright rules, which shrink it). */
+    flex: none;
     min-width: 76px;
     min-height: 44px;
+    padding: 0 var(--space-3);
   }
   .tabs {
     padding: 2px;
@@ -1013,13 +1069,19 @@
   }
   .header .meta,
   .status {
-    font-size: var(--font-size-xs);
+    font-size: var(--inv-small);
   }
-  .status {
-    padding: 4px 10px;
+  .header .meta {
+    display: block;
+  }
+  .metaSep {
+    display: inline;
   }
   .footer {
     display: none;
+  }
+  .panel[data-tab='craft'] {
+    height: 100%;
   }
   .board:not([data-stash]) {
     grid-template-columns: auto minmax(0, 1fr);
@@ -1059,7 +1121,7 @@
     grid-template-columns: minmax(0, 1fr);
     margin-top: var(--space-2);
     padding-top: var(--space-2);
-    font-size: var(--font-size-xs);
+    font-size: var(--inv-small);
   }
   .statRow {
     padding: 1px 0;
@@ -1068,11 +1130,17 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
   .board:not([data-stash]) .grid .cell {
+    /* One line of name here (a 667 pt phone also gets the upright rules' two). */
+    --name-lines: 1;
     aspect-ratio: auto;
-    height: 72px;
+    height: 84px;
+  }
+  .board:not([data-stash]) .grid .itemName {
+    display: block;
+    white-space: nowrap;
   }
   .itemName {
-    font-size: 11px;
+    font-size: var(--inv-small);
   }
   .ground {
     margin-top: var(--space-2);

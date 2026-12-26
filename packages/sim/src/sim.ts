@@ -938,6 +938,7 @@ export function createSim(options: SimOptions): Sim {
     stash,
     begin: (eid, target) => interactions.begin(eid, target),
     channelTarget: (eid) => interactions.channelOf(eid)?.target,
+    inReach: (eid, at) => interactions.inReach(eid, at),
     equipped: (eid) =>
       Object.values(equipment.get(eid) ?? {}).flatMap((s) => (s ? [s.itemId] : [])),
   });

@@ -5,7 +5,7 @@
  * arrives from the authority as events. Pressing the prompt only sends an intent: nothing here
  * decides an outcome (bible Non-Negotiable #3).
  */
-import { ItemType, RecipeType, resolveText } from '@fch/content';
+import { ItemType, resolveText } from '@fch/content';
 import {
   sameTarget,
   type InteractionRefusal,
@@ -36,13 +36,24 @@ export interface ActiveChannel {
   /** `performance.now()` when the authority's start arrived. */
   startedAt: number;
   durationMs: number;
+  /** The item it makes, drawn inside the ring (a craft, #362). */
+  itemId?: string;
 }
 
 export interface Notice {
   /** Changes with every notice, so the same text shown twice still restarts its fade. */
   id: number;
   text: string;
-  tone: 'GAIN' | 'REFUSED';
+  /** `MADE`: a craft finished; shown with the item's picture on a dark backing (#362). */
+  tone: 'GAIN' | 'REFUSED' | 'MADE';
+  /** The item to picture beside the text. */
+  itemId?: string;
+}
+
+/** Recipes just learnt (#362): said on their own, away from the prompt and its progress. */
+export interface Learnt {
+  id: number;
+  count: number;
 }
 
 export interface InteractionState {
@@ -58,6 +69,9 @@ export interface InteractionState {
    */
   containerCount: number;
   notice: Notice | null;
+  learnt: Learnt | null;
+  /** Bumped when a craft puts something in the pack: the backpack button pulses (#362). */
+  madeCount: number;
 }
 
 export const INITIAL_INTERACTION_STATE: InteractionState = {
@@ -67,6 +81,8 @@ export const INITIAL_INTERACTION_STATE: InteractionState = {
   searched: new Set(),
   containerCount: 0,
   notice: null,
+  learnt: null,
+  madeCount: 0,
 };
 
 export const interactionStore = createStore<InteractionState>()(() => INITIAL_INTERACTION_STATE);
@@ -80,8 +96,10 @@ let pending: number | null = null;
 let noticeId = 0;
 const now = () => (typeof performance === 'undefined' ? Date.now() : performance.now());
 
-function notify(text: string, tone: Notice['tone']): void {
-  interactionStore.setState({ notice: { id: ++noticeId, text, tone } });
+function notify(text: string, tone: Notice['tone'], itemId?: string): void {
+  interactionStore.setState({
+    notice: { id: ++noticeId, text, tone, ...(itemId ? { itemId } : {}) },
+  });
 }
 
 /** Scene: the target under the player's look changed (null: nothing in reach). */
@@ -118,22 +136,18 @@ export function pressInteract(): boolean {
 }
 
 /** What the next channel of a kind is called, when it has no prompt (a craft, #307). */
-let expected: { kind: InteractionTarget['kind']; label: string } | null = null;
+let expected: { kind: InteractionTarget['kind']; label: string; itemId?: string } | null = null;
 
 /**
  * A screen asked for a channel that has no prompt in the world (the crafting screen's Make, #307):
  * when the authority starts the next channel of this kind, the prompt calls it `label`.
  */
-export function expectChannel(kind: InteractionTarget['kind'], label: string): void {
-  expected = { kind, label };
-}
-
-/** "Torch", or the recipe's id while content is missing. */
-function recipeName(recipeId: string): string {
-  const def = gameContent().get(RecipeType, recipeId);
-  if (def?.name) return resolveText(def.name);
-  const first = def?.outputs[0];
-  return first ? itemName(first.item) : recipeId;
+export function expectChannel(
+  kind: InteractionTarget['kind'],
+  label: string,
+  itemId?: string,
+): void {
+  expected = { kind, label, ...(itemId ? { itemId } : {}) };
 }
 
 const TOOL_NAMES: Readonly<Record<string, string>> = {
@@ -195,7 +209,8 @@ export function foundText(items: readonly ItemCount[]): string {
 /** Apply the authority's events (exported for tests; installed on the game store below). */
 export function receiveInteractionEvents(events: readonly SimEvent[]): void {
   const me = gameStore.getState().localEntityId;
-  let { depleted, searched, channel, containerCount } = interactionStore.getState();
+  let { depleted, searched, channel, containerCount, learnt, madeCount } =
+    interactionStore.getState();
   let changed = false;
   for (const e of events) {
     if (e.type === 'RESOURCE_NODES_CHANGED') {
@@ -225,8 +240,15 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
             : e.target.kind === 'CHIHUAHUA'
               ? 'Offering…'
               : 'Working…';
+      const itemId = expected?.kind === e.target.kind ? expected.itemId : undefined;
       expected = null;
-      channel = { target: e.target, label, startedAt: now(), durationMs: e.durationMs };
+      channel = {
+        target: e.target,
+        label,
+        startedAt: now(),
+        durationMs: e.durationMs,
+        ...(itemId ? { itemId } : {}),
+      };
       changed = true;
     } else if (e.type === 'INTERACTION_ENDED') {
       if (channel && sameTarget(channel.target, e.target)) channel = null;
@@ -240,12 +262,21 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
     } else if (e.type === 'ITEM_PICKED_UP') {
       notify(gainText([{ itemId: e.itemId, count: e.count }], []), 'GAIN');
     } else if (e.type === 'CRAFTED') {
-      notify(gainText(e.made, e.dropped), 'GAIN');
+      const dropped = e.dropped.length ? ` · pack full, ${foundText(e.dropped)} on the ground` : '';
+      notify(
+        `${foundText(e.made) || 'Nothing'}${dropped}`,
+        'MADE',
+        (e.made[0] ?? e.dropped[0])?.itemId,
+      );
+      if (e.made.length) madeCount += 1;
     } else if (e.type === 'RECIPES_KNOWN' && !e.full && e.learned.length) {
-      notify(`New recipe: ${e.learned.map(recipeName).join(', ')}`, 'GAIN');
+      learnt = { id: ++noticeId, count: e.learned.length };
     }
   }
-  if (changed) interactionStore.setState({ depleted, searched, channel, containerCount });
+  const state = interactionStore.getState();
+  if (changed || learnt !== state.learnt || madeCount !== state.madeCount) {
+    interactionStore.setState({ depleted, searched, channel, containerCount, learnt, madeCount });
+  }
 }
 
 /** "Gather" → "Gathering", "Strip" → "Stripping", "Pick up" → "Picking up". */

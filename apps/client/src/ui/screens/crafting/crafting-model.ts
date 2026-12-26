@@ -23,15 +23,20 @@ export interface NeedLine {
   def: ItemDef | undefined;
   need: number;
   have: number;
+  /** Enough is to hand. */
+  ok: boolean;
 }
 
 /**
- * - `READY`: everything is to hand (for a campfire recipe, counting the camp stash).
+ * - `READY`: it can be made here and now (for a campfire recipe, at the campfire, counting the
+ *   camp stash).
+ * - `ELSEWHERE`: a campfire recipe with everything to hand there, but the player is not at the
+ *   campfire (#362: never shown as ready).
  * - `MISSING`: some input is short; `missing` says what.
  * - `LOCKED`: known, but a requirement the player cannot meet here yet (a camp structure or a
  *   chihuahua in the party); `locked` says which.
  */
-export type CraftStatus = 'READY' | 'MISSING' | 'LOCKED';
+export type CraftStatus = 'READY' | 'ELSEWHERE' | 'MISSING' | 'LOCKED';
 
 export interface KnownRecipe {
   id: string;
@@ -62,8 +67,10 @@ export interface RecipeHint {
 export interface CraftList {
   known: readonly KnownRecipe[];
   hints: readonly RecipeHint[];
-  /** How many known recipes are `READY`. */
+  /** How many known recipes are `READY` (can be made here). */
   ready: number;
+  /** How many are `ELSEWHERE` (ready once the player is at the campfire). */
+  atCampfire: number;
 }
 
 /** What the player holds: their pack, and the camp stash (counted for campfire recipes). */
@@ -105,23 +112,28 @@ function hintKey(def: RecipeDef): string {
   return def.unlock.kind;
 }
 
-const COUNT_WORDS = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
+const COUNT_WORDS = ['', 'a', 'two', 'three', 'four', 'five', 'six'];
+
+/** "a recipe", "two recipes", "12 recipes". */
+function recipesWord(n: number): string {
+  return `${COUNT_WORDS[n] ?? n} recipe${n === 1 ? '' : 's'}`;
+}
 
 /** The hint for `n` recipes not known yet that are learnt as `def` is. */
 export function hintFor(content: ContentRegistry, def: RecipeDef, n = 1): string {
-  const many = n > 1;
-  const things = many ? `${COUNT_WORDS[n] ?? n} things` : 'Something';
+  const what = recipesWord(n);
   switch (def.unlock.kind) {
     case 'MATERIALS': {
       const names = unlockMaterials(def).map((id) => itemNameOf(content, id));
-      return `${things} made from ${listNames(names)}. Hold them all to work ${many ? 'them' : 'it'} out.`;
+      const together = names.length > 1 ? ' together' : '';
+      return `Carry ${listNames(names)}${together} to discover ${what}.`;
     }
     case 'NOTE':
-      return `${things} written on a note somewhere in the forest.`;
+      return `Find a note somewhere in the forest to discover ${what}.`;
     case 'CHIHUAHUA':
-      return `${things} a chihuahua could show you.`;
+      return `A chihuahua could teach you ${what}.`;
     case 'START':
-      return many ? `${things} everyone knows.` : 'Something everyone knows.';
+      return `Everyone knows ${what}.`;
   }
 }
 
@@ -134,6 +146,8 @@ export function craftList(
   content: ContentRegistry,
   known: ReadonlySet<string>,
   holdings: Holdings,
+  /** Whether the authority says the player stands at the campfire (`CRAFT_PLACE`). */
+  atCampfire: boolean,
 ): CraftList {
   const recipes = content.all(RecipeType);
   const out: KnownRecipe[] = [];
@@ -146,14 +160,16 @@ export function craftList(
       unknown.set(key, [...(unknown.get(key) ?? []), def]);
       continue;
     }
-    const atCampfire = def.station === 'CAMPFIRE';
-    const needs = def.inputs.map(({ item, count }) => ({
-      itemId: item,
-      name: itemNameOf(content, item),
-      def: content.get(ItemType, item),
-      need: count,
-      have: countIn(holdings.pack, item) + (atCampfire ? countIn(holdings.stash, item) : 0),
-    }));
+    const station = def.station === 'CAMPFIRE';
+    const needs = def.inputs
+      .map(({ item, count }) => ({
+        itemId: item,
+        name: itemNameOf(content, item),
+        def: content.get(ItemType, item),
+        need: count,
+        have: countIn(holdings.pack, item) + (station ? countIn(holdings.stash, item) : 0),
+      }))
+      .map((n) => ({ ...n, ok: n.have >= n.need }));
     const missing = needs.filter((n) => n.have < n.need).map((n) => `${n.need - n.have} ${n.name}`);
     const locked = lockReason(content, def);
     const first = def.outputs[0]!;
@@ -169,25 +185,60 @@ export function craftList(
       })),
       needs,
       seconds: def.seconds,
-      atCampfire,
-      status: locked ? 'LOCKED' : missing.length ? 'MISSING' : 'READY',
+      atCampfire: station,
+      status: locked
+        ? 'LOCKED'
+        : missing.length
+          ? 'MISSING'
+          : station && !atCampfire
+            ? 'ELSEWHERE'
+            : 'READY',
       missing,
       locked,
     });
   }
-  const rank: Record<CraftStatus, number> = { READY: 0, MISSING: 1, LOCKED: 2 };
+  const rank: Record<CraftStatus, number> = { READY: 0, ELSEWHERE: 1, MISSING: 2, LOCKED: 3 };
   out.sort((a, b) => rank[a.status] - rank[b.status] || a.name.localeCompare(b.name));
   const hints: RecipeHint[] = [...unknown.values()]
     .map((defs) => ({ ids: defs.map((d) => d.id), text: hintFor(content, defs[0]!, defs.length) }))
     .sort((a, b) => a.text.localeCompare(b.text));
-  return { known: out, hints, ready: out.filter((r) => r.status === 'READY').length };
+  const count = (status: CraftStatus) => out.filter((r) => r.status === status).length;
+  return { known: out, hints, ready: count('READY'), atCampfire: count('ELSEWHERE') };
+}
+
+/** The list's heading count: "3 of 3 ready", or "1 ready here, 2 at the campfire". */
+export function readyLine(list: CraftList): string {
+  if (list.atCampfire > 0) return `${list.ready} ready here, ${list.atCampfire} at the campfire`;
+  return `${list.ready} of ${list.known.length} ready`;
 }
 
 /** The short status line under a recipe's name. */
 export function statusLine(recipe: KnownRecipe): string {
   if (recipe.status === 'LOCKED') return recipe.locked ?? 'Not yet';
   if (recipe.status === 'MISSING') return `Missing ${listNames(recipe.missing)}`;
-  return recipe.atCampfire ? 'Ready to make at the campfire' : 'Ready';
+  if (recipe.status === 'ELSEWHERE') return 'Needs the campfire';
+  return 'Ready';
+}
+
+/** What Make says: what it will do, or, unlit, why it won't. */
+export function makeLabel(recipe: KnownRecipe): string {
+  if (recipe.status === 'ELSEWHERE') return 'Needs the campfire';
+  if (recipe.status === 'MISSING') return 'Missing materials';
+  if (recipe.status === 'LOCKED') return 'Can’t make this yet';
+  return `Make ${recipe.name}`;
+}
+
+/** The line under Make when nothing was refused. */
+export function makeNote(recipe: KnownRecipe): string {
+  if (recipe.status === 'ELSEWHERE') return 'Go to the campfire to make this.';
+  if (recipe.status === 'MISSING') return statusLine(recipe);
+  if (recipe.status === 'LOCKED') return recipe.locked ?? '';
+  return 'Moving or getting hurt stops a craft.';
+}
+
+/** "Need 4, have 5". */
+export function needLine(need: NeedLine): string {
+  return `Need ${need.need}, have ${need.have}`;
 }
 
 /** A player-facing line for a refused craft. */
@@ -214,19 +265,24 @@ export function craftRefusalText(reason: string | undefined): string {
 }
 
 /**
- * "10 s", or what it makes when that isn't just one of the item the recipe is named for:
- * "Makes 2 Bandage · 4 s".
+ * "Takes 10 seconds", or what it makes when that isn't just one of the item the recipe is named
+ * for: "Makes 2 Bandage · takes 4 seconds".
  */
 export function makesLine(recipe: KnownRecipe): string {
   const time = formatSeconds(recipe.seconds);
   const [only, ...more] = recipe.outputs;
-  if (only && more.length === 0 && only.count === 1 && only.name === recipe.name) return time;
+  if (only && more.length === 0 && only.count === 1 && only.name === recipe.name) {
+    return `Takes ${time}`;
+  }
   const made = recipe.outputs.map((o) => (o.count > 1 ? `${o.count} ${o.name}` : o.name));
-  return `Makes ${made.join(', ')} · ${time}`;
+  return `Makes ${made.join(', ')} · takes ${time}`;
 }
 
-/** "3 s", "1 min 10 s". */
+const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** "3 seconds", "1 minute 10 seconds". */
 export function formatSeconds(seconds: number): string {
-  const s = Math.round(seconds);
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+  const s = Math.max(1, Math.round(seconds));
+  if (s < 60) return unit(s, 'second');
+  return `${unit(Math.floor(s / 60), 'minute')}${s % 60 ? ` ${unit(s % 60, 'second')}` : ''}`;
 }

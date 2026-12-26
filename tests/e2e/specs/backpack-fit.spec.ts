@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { note } from '../support/diagnostics';
+import { overlaps, smallText, type Box } from '../support/readable';
 import { acceptContentWarning } from '../support/players';
 
 /**
@@ -12,6 +13,9 @@ import { acceptContentWarning } from '../support/players';
  *   to, and the panel never scrolls sideways;
  * - every slot is at least 44 pt;
  * - the title and Close stay in view (and uncovered) wherever the panel is scrolled.
+ * - #362: the stats are inside the panel and the safe screen and never cut; a stack's count
+ *   never sits on its picture; upright, every item's name is shown whole (two lines at most);
+ *   no text is smaller than 15 px.
  *
  * The page runs under the notch as it does once the touch controls are up (`viewport-fit=cover`),
  * with the insets set through the DevTools protocol (as `menu-fit.spec.ts` does).
@@ -187,6 +191,56 @@ for (const size of SIZES) {
           problems.push(`${what} out of view after scrolling to ${id} ${JSON.stringify(box)}`);
       }
     }
+    // The stats (#362): inside, and no row cut.
+    const stats = await page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[data-testid="inventory-stats"] [data-testid^="stat-"]',
+        ),
+      ).map((e) => e.dataset.testid!),
+    );
+    expect(stats.length).toBeGreaterThanOrEqual(4);
+    for (const id of stats) {
+      const row = await page.getByTestId(id).evaluate((e) => {
+        e.scrollIntoView({ block: 'nearest' });
+        const r = e.getBoundingClientRect();
+        const cut = Array.from(e.children).some((c) => c.scrollWidth > c.clientWidth + 1);
+        return { x: r.x, y: r.y, w: r.width, h: r.height, cut };
+      });
+      if (!inside(row, safe)) problems.push(`${id} outside the safe screen ${JSON.stringify(row)}`);
+      if (row.cut) problems.push(`${id} is cut`);
+    }
+
+    // Each filled pack cell (#362): the count clear of the picture; upright, the name whole.
+    const upright = size.height > size.width;
+    const cells = await page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>('[data-testid^="inv-"][data-filled="true"]'),
+      ).map((cell) => {
+        const box = (e: Element | null): Box | null => {
+          if (!e) return null;
+          const r = e.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height };
+        };
+        const name = cell.querySelector<HTMLElement>('[data-part="name"]');
+        return {
+          id: cell.dataset.testid!,
+          icon: box(cell.querySelector('[data-icon], svg')),
+          count: box(cell.querySelector('[data-part="count"]')),
+          nameCut: name
+            ? name.scrollHeight > name.clientHeight + 1 || name.scrollWidth > name.clientWidth + 1
+            : false,
+        };
+      }),
+    );
+    for (const c of cells) {
+      if (c.icon && c.count && overlaps(c.icon, c.count)) {
+        problems.push(`${c.id}: the count is on the picture ${JSON.stringify(c)}`);
+      }
+      if (upright && c.nameCut) problems.push(`${c.id}: its name is cut`);
+    }
+    problems.push(...(await smallText(page, '[data-testid="inventory"]', 15)));
+
     note(`${ids.length} slots measured`);
     expect(problems).toEqual([]);
     await page.context().close();
