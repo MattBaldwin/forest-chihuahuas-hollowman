@@ -20,6 +20,7 @@ import { Footprints, footprint } from '../src/scenes/look-trial/footprints';
 import { boulder, pebble, ROCK_DEPTH, ROCK_SINK } from '../src/scenes/look-trial/rocks';
 import { grove } from '../src/scenes/look-trial/grove';
 import { tie } from '../src/scenes/look-trial/hang';
+import { Openings, OPENINGS, TRUNK_REACH } from '../src/scenes/look-trial/openings';
 import { conifer } from '../src/scenes/look-trial/plants';
 import { drawn, HALF_VIEW, views } from '../src/scenes/look-trial/lures';
 import { leaveTraces, lures, TRACES, watchers, wrong } from '../src/scenes/look-trial/traces';
@@ -185,6 +186,81 @@ describe('look trial (#315)', () => {
     camera.position.set(200, 2, 0);
     scatter.update(camera, now);
     expect(scatter.near).toBe(1);
+  });
+});
+
+describe('look trial: trees the camera comes up to', () => {
+  const slots = () => Array.from({ length: OPENINGS }, () => new Vector3());
+  /** Walks along x at `speed` (m/s), 30 frames a second, and lists what is left of the tree at 0. */
+  const walk = (from: number, to: number, speed: number, o: Openings, start = 0) => {
+    const out = slots();
+    const left: number[] = [];
+    const way = Math.sign(to - from);
+    const n = Math.ceil((Math.abs(to - from) / speed) * 30);
+    for (let i = 0; i <= n; i++) {
+      o.update({ x: from + (way * i * speed) / 30, y: 2.4, z: 0.5 }, start + i / 30, out);
+      left.push(out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1);
+    }
+    return left;
+  };
+
+  it('go over several frames even at a run, and always finish going', () => {
+    for (const speed of [1.5, 3.2, 5.5]) {
+      const o = new Openings();
+      o.tree(0, 0);
+      const left = walk(6, 1.2, speed, o);
+      expect(left[0]).toBe(1);
+      expect(left.at(-1)).toBe(0);
+      expect(left.filter((k) => k > 0.01 && k < 0.99).length).toBeGreaterThanOrEqual(6);
+      left.slice(1).forEach((k, i) => expect(Math.abs(k - left[i]!)).toBeLessThan(0.15));
+    }
+  });
+
+  it('go by the box round them if people left them, whichever way that is turned', () => {
+    const left = (x: number, z: number, y = 1) => {
+      const o = new Openings();
+      o.prop({ x: 0, z: 0, yaw: Math.PI / 2, size: 1 }, 0, [0.3, 1.2, 2.2]);
+      const out = slots();
+      o.update({ x, y, z }, 0, out);
+      return Math.min(...out.map((v) => v.z));
+    };
+    // Turned a quarter, its long side lies along x; as broad as a tent, it goes when almost touched.
+    expect([left(2.6, 0), left(3.2, 0), left(0, 0.7), left(0, 1.4)]).toEqual([0, 1, 0, 1]);
+    expect(left(0, 0, 2.6)).toBe(1);
+  });
+
+  it('are never left half gone, nor flicker, wherever someone stops', () => {
+    for (let at = 2.4; at < 3.5; at += 0.05) {
+      const o = new Openings();
+      o.tree(0, 0);
+      const out = slots();
+      walk(6, at, 3.2, o);
+      const seen = new Set<number>();
+      // Standing still, breathing a few centimetres to and fro.
+      for (let i = 0; i < 90; i++) {
+        o.update({ x: at + 0.06 * Math.sin(i * 0.7), y: 2.4, z: 0.5 }, 10 + i / 30, out);
+        if (i > 20) seen.add(out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1);
+      }
+      expect(seen.size).toBe(1);
+      expect([0, 1]).toContain([...seen][0]);
+    }
+  });
+
+  it('have room for all that can go at once, and no two pass for one', () => {
+    const trees = grove();
+    for (const t of trees) {
+      const close = trees.filter((o) => Math.hypot(o.x - t.x, o.z - t.z) < TRUNK_REACH);
+      expect(close.length).toBe(1);
+    }
+    const left = leaveTraces(trees, TRAIL_LINE);
+    for (const a of left)
+      for (const t of trees) expect(Math.hypot(a.x - t.x, a.z - t.z)).toBeGreaterThan(TRUNK_REACH);
+    const near = (x: number, z: number) =>
+      [...trees, ...left].filter((t) => Math.hypot(t.x - x, t.z - z) < 3.15).length;
+    let most = 0;
+    for (let x = -30; x < 30; x += 0.5)
+      for (let z = -85; z < 30; z += 0.5) most = Math.max(most, near(x, z));
+    expect(most).toBeLessThanOrEqual(OPENINGS);
   });
 });
 

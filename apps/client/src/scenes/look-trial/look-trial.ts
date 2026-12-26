@@ -45,8 +45,9 @@ import {
   trailDistance,
   worn,
 } from './layout';
-import { dappledDepth, trialMaterial } from './material';
+import { dappledDepth, glowMaterial, trialMaterial } from './material';
 import { TrialPlayer } from './player';
+import { type Hold, Openings } from './openings';
 import {
   broadleaf,
   clover,
@@ -230,8 +231,14 @@ export class LookTrial {
       melts: true,
     });
     const black = trialMaterial({ color: '#000' });
-    this.glass = new MeshBasicMaterial({ color: '#000', fog: false });
-    this.flames = new MeshBasicMaterial({ fog: false });
+    this.glass = glowMaterial({ color: '#000' });
+    this.flames = glowMaterial();
+    // The tower's window never goes: plain, the same colour, and one shader program less.
+    const pane = new MeshBasicMaterial({ fog: false });
+    pane.color = this.glass.color;
+    this.eyes = glowMaterial();
+    for (const m of [this.glass, this.flames, this.eyes])
+      m.alphaToCoverage = quality.msaaSamples > 0 && !plainNear();
     this.gaps = dappledDepth(atlas);
     this.materials.push(
       this.gaps,
@@ -244,6 +251,7 @@ export class LookTrial {
       black,
       this.glass,
       this.flames,
+      pane,
     );
 
     const hearth = trialMaterial({
@@ -270,7 +278,6 @@ export class LookTrial {
       cloth: 'marked',
     });
     props.alphaToCoverage = quality.msaaSamples > 0 && !plainNear();
-    this.eyes = new MeshBasicMaterial({ fog: false });
     this.lurker = trialMaterial({ lurks: true });
     this.lurker.alphaToCoverage = quality.msaaSamples > 0;
     this.materials.push(props, this.eyes, this.lurker);
@@ -288,14 +295,14 @@ export class LookTrial {
       add(s.wood, timber);
       add(s.cloth, canvas);
       add(s.black, black, false);
-      add(s.glass, this.glass, false);
+      add(s.glass, pane, false);
       g.position.set(x, drawnHeight(x, z), z);
       g.rotation.y = yaw;
       g.scale.setScalar(size);
       this.root.add(g);
       this.stand([s.wood, s.cloth], { x, z, yaw, size });
       // The tower is too big to vanish: it melts where the camera touches it.
-      if (!s.glass) whole([s.wood, s.cloth, s.black], s.cloth);
+      if (!s.glass) this.hold({ x, z, yaw, size }, whole([s.wood, s.cloth, s.black], s.cloth));
     };
     put(tower(), TOWER.x, TOWER.z, 0.12);
     // The hollowed campsite: everything neat, every chair turned to face the dark.
@@ -323,7 +330,7 @@ export class LookTrial {
       [campLeavings(), 4.25, -2.3, 2.5, 1, 0.45],
       [boot(), 2.35, -4.3, 2.2, 1.1, 0],
     ] as const) {
-      whole([geometry]);
+      this.hold({ x, z, yaw, size }, whole([geometry]));
       const mesh = new Mesh(geometry, props);
       mesh.position.set(x, drawnHeight(x, z), z);
       mesh.rotation.y = yaw;
@@ -458,7 +465,10 @@ export class LookTrial {
       ...pines.map((model) => ({ model, wood: pine, at: [] as Placed[] })),
     ];
     const all = grove();
-    for (const t of all) kinds[t.kind]!.at.push(t);
+    for (const t of all) {
+      kinds[t.kind]!.at.push(t);
+      this.openings.tree(t.x, t.z);
+    }
     for (const k of kinds) {
       const models = ([0, 1, 2] as const).map(k.model);
       this.perches.push(models[0]!.perches);
@@ -527,6 +537,10 @@ export class LookTrial {
     this.trunks = all;
   }
 
+  private readonly openings = new Openings();
+  private hold(at: Placed, hold: Hold): void {
+    this.openings.prop(at, drawnHeight(at.x, at.z), hold);
+  }
   private trunks: readonly Tree[] = [];
   /** By kind of tree. */
   private readonly perches: Perch[][] = [];
@@ -542,8 +556,9 @@ export class LookTrial {
     ) as Record<TraceKind, Trace>;
     const all = leaveTraces(this.trunks, TRAIL_LINE);
     for (const [kind, t] of Object.entries(shapes)) {
-      whole([t.shape, t.far], t.body ?? t.shape);
+      const hold = whole([t.shape, t.far, t.glass, t.flame], t.body ?? t.shape);
       const at = all.filter((o) => o.kind === kind).map((o) => ({ ...o, size: 1 }));
+      for (const o of at) this.hold(o, hold);
       // What lies along the ground is fitted to it, spot by spot.
       const fit = (g: BufferGeometry, o: Placed) => (t.lies ? settle(g.clone(), o, t.lies) : g);
       const sets = t.lies ? at.map((o) => [o]) : [at];
@@ -1127,6 +1142,7 @@ export class LookTrial {
   /** Once a frame, after the camera has moved: draws only what it sees. */
   cull(camera: Camera): void {
     this.lamps(camera.position);
+    this.openings.update(camera.position, T.ltTime.value, T.ltOpen.value);
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
       this.plants.others = this.others();
@@ -1224,8 +1240,8 @@ export class LookTrial {
 }
 const scratch = new Color();
 
-/** Marks parts of one thing to fade as a whole near the camera (`aHold` in material.ts). */
-function whole(parts: readonly (BufferGeometry | undefined)[], body?: BufferGeometry): void {
+/** Marks parts of one thing to go as a whole near the camera, and returns its box (`Openings`). */
+function whole(parts: readonly (BufferGeometry | undefined)[], body?: BufferGeometry): Hold {
   const box = new Box3();
   const shapes = parts.filter((g) => g !== undefined);
   // Its body alone where it has one: guy ropes reach metres past a tent.
@@ -1234,12 +1250,12 @@ function whole(parts: readonly (BufferGeometry | undefined)[], body?: BufferGeom
     box.union(g.boundingBox!);
   }
   const half = (a: number, z: number) => Math.max(Math.abs(a), Math.abs(z));
-  const hold = [half(box.min.x, box.max.x), box.max.y, half(box.min.z, box.max.z)];
+  const hold: Hold = [half(box.min.x, box.max.x), box.max.y, half(box.min.z, box.max.z)];
   for (const g of shapes) {
     const n = g.getAttribute('position').count;
-    const a = Float32Array.from({ length: n * 3 }, (_, i) => hold[i % 3]!);
-    g.setAttribute('aHold', new BufferAttribute(a, 3));
+    g.setAttribute('aHold', new BufferAttribute(new Float32Array(n).fill(1), 1));
   }
+  return hold;
 }
 /** Straight up from the ground at (x, z), taken over `e` metres either way. */
 function lie(x: number, z: number, e: number, out: Vector3): Vector3 {
