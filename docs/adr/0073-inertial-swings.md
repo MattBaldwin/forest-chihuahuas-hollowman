@@ -365,7 +365,12 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
 - `tests/fight-pose-jumps.test.ts` plays six whole fights, one tapped as fast as a thumb can, and holds every
   hand, head, chest and the stick's end to the furthest step of the fastest recorded blow in one 30 fps frame; hands that are not striking to three quarters of it.
   Outside a strike hips, head and feet have tighter limits of their own: 13.5, 24 and 30 cm.
-  A body that stands and reels from a blow moves head and feet by 20 cm at most.
+  A body that stands and reels from a blow moves feet and head by 20 and 21 cm at most.
+- **An arm stops at the body it strikes** (`arm-stop.ts`): wrist and forearm go no further than the skin, by the elbow.
+  Swings are drawn to reach, and one who lunges right up to its target went through it.
+- **A blow leaves a mark on how one stands** (`on-guard.ts`): the foot that gave way stays back for about two seconds.
+  One struck on the run loses a step: the stride catches, the knees give, the next steps hurry.
+- **An enemy between the camera and the player fades to 35%**, with a bright edge while its blow is on the way.
 - `tests/fight-room.test.ts` holds an enemy beside or behind, and a second in front, inside the picture and clear of
   the buttons, and the picture to no jump as one is lost from the fight. `tests/dodge-strike.test.ts` does so in play.
 - `packages/sim/tests/enemy-blows.test.ts` dodges each clawed creature's blows a quarter of a second after they

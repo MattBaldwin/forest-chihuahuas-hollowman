@@ -47,6 +47,7 @@ import { BodyPace } from './body-pace';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
 import { LungeFeet } from './lunge-feet';
+import { OnGuard } from './on-guard';
 import { SteadyWeapon } from './steady-weapon';
 import { type NearBody, WeaponTuck } from './weapon-tuck';
 import { HitStep } from './hit-step';
@@ -267,6 +268,7 @@ export class CharacterView {
   private readonly lunge: LungeFeet | null;
   /** Its legs' part in a hit; null for a rig without the bones. */
   private readonly step: HitStep | null;
+  private readonly guard: OnGuard | null;
   /** A blow is about to be shown: its stagger waits this long for it (s). */
   private awaiting = 0;
   private readonly flinchIndex = COMBAT_CLIPS.indexOf('flinch');
@@ -346,6 +348,9 @@ export class CharacterView {
       hips && legs.every((leg) => leg.every(Boolean))
         ? new HitStep(new LegRig(hips, legs as unknown as LegRig['legs']))
         : null;
+    this.guard = this.step
+      ? new OnGuard(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
+      : null;
     this.lunge = this.step
       ? new LungeFeet(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
       : null;
@@ -568,12 +573,14 @@ export class CharacterView {
   struck(x: number, z: number, strength: number, swing = 0): void {
     this.jolt?.hit(x, z, strength, swing);
     this.step?.hit(x, z, Math.min(1, strength), swing);
+    if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
   }
 
   /** The blow just shown staggers it. */
   stumble(): void {
     this.step?.stagger();
+    this.guard?.stagger();
   }
 
   /** A blow has landed but its weapon is still on the way: no reeling for up to `seconds`. */
@@ -834,6 +841,7 @@ export class CharacterView {
       gaitRate = Math.min(1.6 * own, Math.max(0.5 * own, input.speed * perMetre));
       // Quicker still while the body gets ahead of itself for a blow.
       gaitRate = Math.max(0, Math.min(2.4 * own, gaitRate + surge * perMetre));
+      if (this.step) gaitRate *= this.step.stride;
     }
     for (let i = 0; i < STATE_COUNT; i++) {
       // Only touch an action whose value changed: once a blend settles, a character standing or
@@ -899,6 +907,14 @@ export class CharacterView {
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
       this.step.update(giving, free && !airborne && !this.swings?.playing, action === 'STAGGER');
     }
+    if (this.guard?.active)
+      this.guard.update(
+        giving,
+        (input.action ?? 'NONE') === 'NONE' &&
+          input.speed < 0.25 &&
+          !airborne &&
+          !this.swings?.playing,
+      );
     if (this.swings) this.lunge?.update(this.swings, real);
     this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
     this.jolt?.update(giving);
