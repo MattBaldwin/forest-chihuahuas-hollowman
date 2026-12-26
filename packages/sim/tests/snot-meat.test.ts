@@ -63,6 +63,8 @@ function field(
   const seq: Record<string, number> = {};
   for (const [id, at] of Object.entries(players)) {
     sim.addPlayer(id, { displayName: id });
+    // These scenes are written for players in the dark: switch the flashlight (on from the start, #375) off.
+    sim.handleIntent(id, { type: 'TOGGLE_FLASHLIGHT', on: false });
     const m = sim.getPlayerMotion(id)!;
     sim.setPlayerMotion(id, { ...m, x: at.x, z: at.z, vx: 0, vy: 0, vz: 0 });
     look[id] = AWAY(facing(at, snotAt));

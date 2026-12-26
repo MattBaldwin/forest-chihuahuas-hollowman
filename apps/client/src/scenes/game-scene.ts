@@ -45,6 +45,7 @@ import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
 import { SimFireFollower } from '../engine/lighting/sim-fire';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
+import { FlashlightSwitch } from '../engine/lighting/flashlight-switch';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
 import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
 import {
@@ -241,9 +242,10 @@ export function createGameScene({
     PlayerView,
     { readonly id: EntityId; readonly flashlight: PlayerFlashlight }
   >();
-  // The local flashlight's switch. Presentation only until the sim owns light sources and
-  // battery (#32); remote players' flashlights show as on until then.
-  let localFlashlightOn = true;
+  // Every flashlight is drawn as the sim has it (#375); the local one shows a press at once.
+  const localFlashlight = new FlashlightSwitch();
+  const simLightOn = (id: EntityId | undefined) =>
+    id === undefined ? undefined : session?.mirror.get(id)?.player?.light?.on;
   // Review captures (debug builds): effect time still to show once the game is held.
   let holdAdvance = 0;
   /**
@@ -437,6 +439,7 @@ export function createGameScene({
               mode: view.character?.mode ?? null,
               clearance: view.character?.groundClearance() ?? null,
               planted: view.character?.planted ?? null,
+              beam: h.flashlight.on, // #375: whether its flashlight is drawn lit
             })),
           // The contact-shadow pool: blobs drawn last frame (#198).
           __FCH_CONTACT_SHADOWS__: () => shadows,
@@ -879,7 +882,9 @@ export function createGameScene({
           cmd.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, cmd.pitch + aimPitchOffset));
         }
         const pressed = cmd.buttons & ~prevButtons;
-        if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
+        if (pressed & INPUT_BUTTON.FLASHLIGHT) {
+          localFlashlight.press(simLightOn(session.welcome?.entityId), time);
+        }
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
         prevButtons = cmd.buttons;
         session.sendInput(cmd);
@@ -932,7 +937,7 @@ export function createGameScene({
       }
       // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
       // compare the brightness of two frames: the fire's flicker and flames pinned to one moment,
-      // and other players' flashlights (always on until #32) off.
+      // and other players' flashlights off.
       const steady =
         DEBUG_HANDLES &&
         (window as { __FCH_STEADY_LIGHTS__?: boolean }).__FCH_STEADY_LIGHTS__ === true;
@@ -947,13 +952,13 @@ export function createGameScene({
         if (h.id === session.welcome?.entityId) {
           // The local beam points at what the crosshair is on (#273: 20 m out along the view on
           // a landscape screen; upright, where its line meets the ground ahead).
-          h.flashlight.on = localFlashlightOn;
+          h.flashlight.on = localFlashlight.shown(simLightOn(h.id), time);
           aimPoint.copy(crosshairAt);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
             aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);
         } else {
-          if (DEBUG_HANDLES) h.flashlight.on = !steady;
+          h.flashlight.on = !steady && simLightOn(h.id) === true;
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
         }
         h.flashlight.update(view.root, aim, yaw, dt);
@@ -1077,7 +1082,7 @@ export function createGameScene({
       fire = null;
       time = 0;
       prevButtons = 0;
-      localFlashlightOn = true;
+      localFlashlight.reset();
       if (campfireMapsHeld) releaseCampfireMaps(assets);
       campfireMapsHeld = false;
       if (holdsAssets) {
