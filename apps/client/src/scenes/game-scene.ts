@@ -342,8 +342,6 @@ export function createGameScene({
   const groundAt = (x: number, z: number): number => (world ? world.surfaceAt(x, z) : Number.NaN);
 
   let meleeFor = 0;
-  let wasDodging = false;
-  let wasSwinging = false;
   /** The dodge just asked for goes round someone: by their right (1) or left (-1). */
   let roundThem: 1 | -1 | 0 = 0;
   /** Who they are trading blows with (where they stand), or null. */
@@ -371,16 +369,13 @@ export function createGameScene({
       fought = null;
       foughtId = null;
     }
-    const swinging = me !== undefined && (fighters.get(me)?.character?.swinging ?? false);
     const dodging = session?.prediction?.state.combat.action === 'DODGE';
-    if ((dodging && !wasDodging) || (swinging && !wasSwinging)) {
-      // Striking out of a dodge round them: the view goes on coming round.
-      if (dodging || !framing.past) framing.take(dodging ? roundThem : 0);
+    const swinging =
+      !dodging && me !== undefined && (fighters.get(me)?.character?.swinging ?? false);
+    if (framing.watch(dodging, swinging, roundThem)) {
       framing.gentle = reducedMotion?.matches === true;
       roundThem = 0;
     }
-    wasDodging = dodging;
-    wasSwinging = swinging;
     // However far a dodge goes, it is still the same fight.
     if (dodging && fought) meleeFor = MELEE_LINGER;
     const looking = swinging || (dodging && !fought);
@@ -399,7 +394,7 @@ export function createGameScene({
           foughtId = f.id;
         }
       }
-    const leaving = framing.leaving && !swinging && !dodging;
+    const leaving = framing.leaving(framingView.buttons) && !swinging && !dodging;
     fightView.update(
       leaving ? Infinity : Math.sqrt(near),
       !leaving && meleeFor > 0,

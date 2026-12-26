@@ -975,7 +975,8 @@ export class CharacterView {
         const walking = Math.max(legs, this.swings.legWeight) < 0.02;
         // A spring off the ground out of a swing: the arm trails after the legs, which
         // step on their own. Any quicker and the weapon whirls right round in two frames.
-        if (action === 'DODGE' && this.springs) this.joins.request(JOIN.dodge, 1, true);
+        if (action === 'DODGE' && this.springs && !this.swings.playing)
+          this.joins.request(JOIN.dodge, 1, true);
         else this.joins.request(join, walking ? Infinity : standing ? 2 : 1);
       }
       // The sim's attack may outlast the drawn one by a frame or a snapshot: it is still that one.

@@ -236,11 +236,16 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - **An attack out of such a dodge goes to the enemy, and so does the stick until the blow lands** (`HeldPush.strike`,
   touch only), so the ordinary step in applies. From the hit on the stick is plain input again, read on the view as it
   is. With the stick held on, the view turns only until all of the enemy is in the picture and clear of the buttons,
-  13 degrees at most, and stops at the hit. Room comes from pulling back and sliding the picture, more on the buttons'
-  side. It used to turn 127 degrees and go on after the hit, and the run then went up to 41 degrees off the thumb: the
+  13 degrees at most, and stops at the hit. Room comes from pulling back on either side and sliding the picture, more on
+  the buttons' side: from the press on, all of the enemy stays in it, and does not slide away after the hit. It used to turn 127 degrees and go on after the hit, and the run then went up to 41 degrees off the thumb: the
   travel was wrong, not the body, because the stick was still being read as on a view that had not arrived. Let go, the
-  view still comes all the way round, at 90 degrees a second. Running on, the fighting view ends as the run begins.
+  view still comes all the way round, at 90 degrees a second, from the push-off of the dodge on. Running on, the
+  fighting view ends as the run begins, sooner from an enemy on the buttons' side, who is under them by then.
   `dodge-strike.test.ts` plays 120 such dodges in each orientation through the sim, the touch input and the camera.
+- **A blow asked for in a dodge is drawn from its last 0.14 s** (`LocalPrediction`, `INTO_BLOW`): the feet come down
+  with the weight already going to the blow, where the body used to stand up first and then swing. The sim starts the
+  attack when it always did, and nothing that reads the player's actions takes the drawn wind-up for a blow
+  (`FightFraming.watch`).
 - **The fighting view comes and goes over about a second** (it was half of one): it moved unprompted, and showed.
 - **A carried weapon has weight** (`steady-weapon.ts`): the wrist gives up to 40 degrees, so a jog's arms no longer pump
   it up and down. On the move, a blow's way back is drawn over more frames. Neither touches a strike or the sim.

@@ -69,6 +69,8 @@ export interface LocalRenderState {
 }
 
 const TICK_S = TICK_MS / 1000;
+/** A blow asked for in a dodge is drawn from this long before the dodge ends (s). */
+const INTO_BLOW = 0.14;
 
 /**
  * The local player's predicted motion, for rendering. Each input is applied immediately by the
@@ -251,11 +253,27 @@ export class LocalPrediction {
   private swingNow(b: PlayerMotionState, alpha: number): SwingDrive | null {
     const early = this.pressing ? this.predictor.previewAttack?.(this.pressing) : null;
     if (early?.motion !== undefined) return this.fill(early, early.motion, 0, b.lastSeq + 1, true);
+    const queued = this.queued(b, alpha);
+    if (queued) return this.fill(queued, queued.motion!, 0, b.lastSeq + 1, true);
     const attack = b.combat?.attack;
     if (!attack || attack.motion === undefined) return null;
     const { elapsed } = b.combat;
     const seconds = (elapsed + alpha) * TICK_S;
     return this.fill(attack, attack.motion, seconds, b.lastSeq - elapsed, false);
+  }
+
+  /**
+   * The attack that waits for a dodge to end, once its landing is near: it is drawn back while the
+   * feet come down, so that the two are one move (#310). The sim starts it when it always did.
+   */
+  private queued(b: PlayerMotionState, alpha: number): ResolvedAttack | null {
+    const c = b.combat;
+    if (c?.action !== 'DODGE' || !(c.buffered === 'LIGHT' || c.buffered === 'HEAVY')) return null;
+    if ((c.duration - c.elapsed - alpha) * TICK_S > INTO_BLOW) return null;
+    const { ATTACK_LIGHT, ATTACK_HEAVY } = INPUT_BUTTON;
+    const press = c.buffered === 'LIGHT' ? ATTACK_LIGHT : ATTACK_HEAVY;
+    const next = this.predictor.previewAttack?.(press, true) ?? null;
+    return next?.motion === undefined ? null : next;
   }
 
   private fill(

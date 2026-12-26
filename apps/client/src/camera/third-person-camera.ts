@@ -82,6 +82,8 @@ export interface CameraConfig {
   pastRoom: number;
   /** …and, on the buttons' side, the camera goes this much further back again (of its distance). */
   pastDistance: number;
+  /** The same with them on the other side, where there is more room. */
+  pastOpen: number;
 }
 
 /**
@@ -147,7 +149,8 @@ export const DEFAULT_CAMERA: CameraConfig = {
   fightDistance: 0.8,
   dodgeDistance: 1.05,
   pastRoom: 0.1,
-  pastDistance: 0,
+  pastDistance: 0.25,
+  pastOpen: 0.25,
 };
 
 /**
@@ -176,6 +179,7 @@ export const PORTRAIT_CAMERA: CameraConfig = {
   dodgeDistance: 1.4,
   pastRoom: 0.28,
   pastDistance: 0.35,
+  pastOpen: 0.4,
   shoulder: 0.3,
   fov: 74,
   viewPitch: (-14 * Math.PI) / 180,
@@ -232,6 +236,7 @@ const BLENDED_KEYS = [
   'dodgeDistance',
   'pastRoom',
   'pastDistance',
+  'pastOpen',
 ] as const satisfies readonly (keyof CameraConfig)[];
 
 export interface CameraInput {
@@ -419,7 +424,8 @@ export class ThirdPersonCamera {
         (1 -
           c.fightDistance -
           (c.dodgeDistance - c.fightDistance) * this.back[0]! -
-          c.pastDistance * tight) *
+          c.pastDistance * tight -
+          c.pastOpen * Math.max(0, this.centre[0]! - tight)) *
           fight);
     let distance = restDistance;
     // Review captures (#211) hold the boom short, as a wall behind the player would, to judge the

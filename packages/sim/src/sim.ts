@@ -426,7 +426,7 @@ export interface Sim {
    * The attack the player would start this tick with `buttons` down, or null (#310). Changes
    * nothing: the client draws the first moments of a swing from it before the tick that starts it.
    */
-  previewAttack(playerId: string, buttons: number): ResolvedAttack | null;
+  previewAttack(playerId: string, buttons: number, afterDodge?: boolean): ResolvedAttack | null;
   /** Overwrite the player's motion state (teleports the capsule, drops queued inputs). */
   setPlayerMotion(playerId: string, state: PlayerMotionState): void;
   snapshot(): WorldSnapshot;
@@ -1353,11 +1353,12 @@ export function createSim(options: SimOptions): Sim {
       };
     },
 
-    previewAttack(playerId, buttons) {
+    previewAttack(playerId, buttons, afterDodge = false) {
       const eid = players.get(playerId);
       const state = eid === undefined ? undefined : Combat.state[eid];
       if (eid === undefined || !state) return null;
       const combat = copyCombat(state);
+      if (afterDodge && combat.action === 'DODGE') combat.elapsed = combat.duration;
       const stats = fighterStats({ c }, eid);
       const weapon = weapons.forItem(Equipment.state[eid]?.MAIN_HAND?.itemId);
       const yaw = Transform.yaw[eid] as number;
