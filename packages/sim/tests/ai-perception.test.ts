@@ -74,6 +74,7 @@ function brain(d: EnemyDef): Brain {
     shriekReadyAt: 0,
     swarmSlot: null,
     swarmUntil: 0,
+    prowlDir: 1,
     perch: null,
     flyTo: null,
     flySpeed: 0,

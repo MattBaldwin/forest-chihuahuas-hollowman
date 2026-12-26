@@ -207,6 +207,7 @@ describe('a swarmer gives its place up (#49, review of #368)', () => {
       toBody: () => Math.hypot(me.x - there.x, me.z - there.z) - 0.6,
       attackReach: () => 0.6,
       walkable: (_b: Brain, p: { x: number; z: number }) => o.walkable?.(p) ?? true,
+      keepOut: () => null,
     } as unknown as AiView;
     chase.enter?.(b, v);
     const step = () => {

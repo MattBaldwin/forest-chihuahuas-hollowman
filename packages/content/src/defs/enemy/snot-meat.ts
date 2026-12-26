@@ -22,6 +22,8 @@ export default EnemyType.define({
   goreProfile: 'gore-profile.flesh',
   walkSpeed: 1.3,
   runSpeed: 4.4,
+  // A minion of the Hollowman: no firelight (#52).
+  fearsFire: true,
   ai: {
     // He keeps his distance from people: the cache is what he is after.
     temperament: 'WARY',

@@ -16,12 +16,12 @@ export const pressAt = (b: Brain, v: AiView): number => v.attackReach(b) + STAND
  * An enemy whose turn to strike it is not (#372) stays a threat: at the edge of its reach, facing
  * its target, it goes round it, away from whoever is nearest to it on the ring, so that they
  * come from every side and never queue. It backs off from a target that comes at it, and keeps up
- * with one that leaves.
+ * with one that leaves. False: by the camp fire there is no room to (#52), which has its own rule.
  */
-export function press(b: Brain, v: AiView, target: number): void {
+export function press(b: Brain, v: AiView, target: number): boolean {
   const me = v.position(b.eid);
   const at = v.position(target);
-  if (!me || !at) return;
+  if (!me || !at) return true;
   b.face = { x: at.x, z: at.z };
   const d = Math.hypot(me.x - at.x, me.z - at.z);
   const ring = pressAt(b, v) + d - v.toBody(b.eid, target);
@@ -32,14 +32,21 @@ export function press(b: Brain, v: AiView, target: number): void {
     x: at.x + Math.cos(angle + by) * ring,
     z: at.z + Math.sin(angle + by) * ring,
   });
+  const out = v.keepOut(b);
+  const barred = (to: { x: number; z: number }) =>
+    out !== null && Math.hypot(to.x - out.x, to.z - out.z) < out.r;
   if (Math.abs(off) <= SLACK || off < 0) {
     // On the ring, or too near: round it, the way that leads away from the nearest beside it.
     const way = v.crowdedFrom(b, target, angle);
     for (const by of [ROUND * way, -ROUND * way]) {
       const to = spot(by);
-      if (v.walkable(b, to)) return goTo(b, to, pace);
+      if (barred(to) || !v.walkable(b, to)) continue;
+      goTo(b, to, pace);
+      return true;
     }
   }
   const to = spot(0);
+  if (barred(to)) return false;
   goTo(b, v.walkable(b, to) ? to : null, v.walkable(b, to) ? pace : 'STOP');
+  return true;
 }

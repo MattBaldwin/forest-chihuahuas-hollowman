@@ -1,3 +1,4 @@
+import type { CampfireRuntime } from '../camp/campfire';
 import type { Rng } from '@fch/shared';
 import type { GameMode, InputCommand } from '@fch/protocol';
 import type { World } from 'bitecs';
@@ -71,6 +72,8 @@ export interface SimContext {
   readonly downed?: DownedRules;
   /** Enemy AI (#44); absent in prediction. */
   readonly ai?: AiRuntime;
+  /** The camp fire (#52), when this game simulates it. */
+  readonly campfire?: CampfireRuntime;
   /** Who is looking at what (#45); absent in prediction. */
   readonly observation?: Observation;
 }

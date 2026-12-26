@@ -282,6 +282,12 @@ const EnemyType = defineContentType(
         diveTimeoutSeconds: z.number().positive().max(20).default(3),
       })
       .optional(),
+    /**
+     * The campfire rule (#52; bible: "the Hollowman and his minions cannot enter firelight"). It
+     * never paths into the burning fire's safe zone, and anything inside as the zone grows leaves
+     * it by the shortest way out. False: the fire means nothing to it (a wild chihuahua).
+     */
+    fearsFire: z.boolean().default(false),
     ai: EnemyAi.prefault({}),
     perception: Perception.prefault({}),
     light: LightResponse.default({ kind: 'NONE' }),
