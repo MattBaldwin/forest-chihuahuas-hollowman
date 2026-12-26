@@ -258,6 +258,16 @@ export class FlashlightFalter {
     return level;
   }
 
+  /**
+   * Set the falter clock to `t` outright, even backwards (debug captures only: a capture shows any
+   * moment of the stretch, frame by frame). Play never calls it, so in play the clock never runs
+   * back.
+   */
+  pinClock(t: number): void {
+    this.offset = null;
+    this.clockNow = t;
+  }
+
   /** Where entity `id`'s drawn light is in its last stretch, if it is low (debug, captures). */
   view(id: EntityId): FalterView | undefined {
     return this.views.get(id);

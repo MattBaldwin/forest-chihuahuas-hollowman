@@ -3,10 +3,12 @@
  * held upright and sideways, with the real touch HUD and the default follow camera, playing
  * Test starts → Failing flashlight (night one, 75 s of light). For each way up:
  *
- * - stills (native, 3×): as play starts; faltering half way through its last minute; near the
- *   end, between dips; and dead, after the sim switched it off;
- * - a film of its last 15 s and the dark after, rendered frame by frame at 30 fps, so a software
- *   renderer drops nothing.
+ * - stills (native, 3×): full, as it turns low; faltering half way through its last minute,
+ *   between dips; in a dip; near the end and in its last second, between dips; and dead, after
+ *   the sim switched it off (`STILLS_ONLY=1`: these alone);
+ * - a film of its last 10 s and the dark after, rendered frame by frame at 30 fps, so a software
+ *   renderer drops nothing. It is drawn at 2× (`FILM_DSF`), which a software renderer gets
+ *   through in a sensible time, from a second playthrough.
  *
  * How: once the light turns low, the single-player sim is paused (the battery stops) and the page
  * clock is Playwright's, run 1/30 s a frame. The falter clock (`__FCH_FALTER_CLOCK__`, debug
@@ -39,7 +41,7 @@ await mkdir(out, { recursive: true });
 
 const FPS = 30;
 /** The film: its last this many seconds, then this much dark. */
-const LAST = 15;
+const LAST = 10;
 const DARK = 2;
 const PHONE: BrowserContextOptions = {
   deviceScaleFactor: 3,
@@ -106,21 +108,14 @@ async function frame(page: Page, clock: number | null): Promise<void> {
 const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
-for (const [device, options] of Object.entries(DEVICES)) {
-  if (only && device !== only) continue;
+
+/** A phone playing the start until its light turns low; then the sim is paused, the clock ours. */
+async function playUntilLow(device: string, options: BrowserContextOptions) {
   const context = await browser.newContext(options);
   await context.addInitScript('window.__name = (f) => f; window.__FCH_FORCE_WARMUP__ = true;');
   await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
   const page = await context.newPage();
   page.on('pageerror', (e) => console.error(`${device}: ${e.message}`));
-  const still = async (name: string) => {
-    const l = await light(page);
-    await page.screenshot({
-      path: join(out, `${device}-night-${name}${tag}.png`),
-      timeout: 300_000,
-    });
-    console.log(`${device} ${name}: ${JSON.stringify(l)}`);
-  };
   await page.goto(`${base}/?quality=medium&dynres=0`);
   await page.getByTestId('age-confirm').click();
   await page.getByTestId('display-name').fill('Ana');
@@ -128,10 +123,6 @@ for (const [device, options] of Object.entries(DEVICES)) {
   await page.getByTestId('test-start-failing-flashlight').click();
   await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
   await page.getByTestId('loading-screen').waitFor({ state: 'hidden', timeout: 240_000 });
-  // 1. As play starts: full, if this machine loaded inside the start's 15 s of full light.
-  if (!(await light(page)).low) await still('01-start');
-  else console.log(`${device} 01-start: skipped, already low after loading`);
-  // Once it is low: the battery stops, and the page's clock is ours.
   await until(page, (l) => l.falter !== null, 'the light to turn low');
   await page.evaluate(() => {
     const w = window as unknown as {
@@ -144,13 +135,90 @@ for (const [device, options] of Object.entries(DEVICES)) {
   await page.clock.install();
   await page.clock.runFor(200);
   const at = (await light(page)).falter!;
-  /** The falter clock at which it is `s` seconds into its last stretch. */
-  const clockAt = (s: number) => at.clock + (s - at.s);
-  const line = at.line;
-  // 2. Faltering, half way through its last minute.
-  for (let i = 0; i < FPS / 2; i++) await frame(page, clockAt(line / 2));
-  await still('02-falter');
-  // 3. The film: its last 15 s, frame by frame.
+  return {
+    context,
+    page,
+    line: at.line,
+    /** The falter clock at which it is `s` seconds into its last stretch. */
+    clockAt: (s: number) => at.clock + (s - at.s),
+  };
+}
+
+/** Let the sim run on, nothing drawn, until it switches the light off. */
+async function runOut(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __FCH_SESSION__: { setPaused(p: boolean): boolean } };
+    delete (w as { __FCH_FALTER_CLOCK__?: number }).__FCH_FALTER_CLOCK__;
+    w.__FCH_SESSION__.setPaused(false);
+  });
+  await until(page, (l) => !l.on, 'the light to go out');
+}
+
+type Still = (page: Page, name: string) => Promise<void>;
+/** The film's density: lower than the stills' native 3×, so a software renderer gets through it. */
+const FILM_DSF = Number(process.env.FILM_DSF ?? 2);
+
+for (const [device, options] of Object.entries(DEVICES)) {
+  if (only && device !== only) continue;
+  const still: Still = async (page, name) => {
+    const l = await light(page);
+    await page.screenshot({
+      path: join(out, `${device}-night-${name}${tag}.png`),
+      timeout: 300_000,
+    });
+    console.log(`${device} ${name}: ${JSON.stringify(l)}`);
+  };
+  // Stills, at the phone's own density.
+  {
+    const { context, page, line, clockAt } = await playUntilLow(device, options);
+    // Full: its look the moment it turns low, at brightness 1 before the stutter. (Taken live,
+    // a slow screenshot on a slow machine can land well into the low stretch.)
+    for (let i = 0; i < FPS / 2; i++) await frame(page, clockAt(0.05));
+    await still(page, '01-start');
+    // Faltering, half way through its last minute, between dips.
+    for (let i = 0; i < FPS / 2; i++) await frame(page, clockAt(line / 2));
+    await still(page, '02-falter');
+    // In a dip: the first one from two thirds of the way.
+    for (let s = (line * 2) / 3; s < line; s += 1 / FPS) {
+      await frame(page, clockAt(s));
+      const f = (await light(page)).falter;
+      if (f && f.level < 0.75 * f.steady) {
+        await frame(page, clockAt(s));
+        await still(page, '02-dip');
+        break;
+      }
+    }
+    // Near the end, between dips: the first frame from 2 s left that is not in one.
+    for (let s = line - 2; s < line; s += 1 / FPS) {
+      await frame(page, clockAt(s));
+      const f = (await light(page)).falter;
+      if (f && f.level === f.steady) {
+        for (let i = 0; i < 2; i++) await frame(page, clockAt(s)); // settled at that moment
+        await still(page, '03-end');
+        break;
+      }
+    }
+    // Its last second, between dips.
+    for (let s = line - 1; s < line; s += 1 / FPS) {
+      await frame(page, clockAt(s));
+      const f = (await light(page)).falter;
+      if (f && f.level === f.steady) {
+        for (let i = 0; i < 2; i++) await frame(page, clockAt(s));
+        await still(page, '03-last');
+        break;
+      }
+    }
+    await runOut(page);
+    for (let i = 0; i < FPS; i++) await frame(page, null);
+    await still(page, '04-dead');
+    await context.close();
+  }
+  if (process.env.STILLS_ONLY === '1') continue;
+  // The film: its last 10 s, frame by frame, then the dark.
+  const { context, page, line, clockAt } = await playUntilLow(device, {
+    ...options,
+    deviceScaleFactor: FILM_DSF,
+  });
   const frames = join(out, `.frames-${device}${tag}`);
   await rm(frames, { recursive: true, force: true });
   await mkdir(frames, { recursive: true });
@@ -162,33 +230,15 @@ for (const [device, options] of Object.entries(DEVICES)) {
       quality: 92,
       timeout: 300_000,
     });
-  const endStill = line - 2;
-  let endTaken = false;
   for (let i = 0; i < LAST * FPS; i++) {
-    const s = line - LAST + i / FPS;
-    await frame(page, clockAt(s));
+    await frame(page, clockAt(line - LAST + i / FPS));
     await shoot();
-    // Near the end, between dips: the first frame from 2 s left that is not in one.
-    if (!endTaken && s >= endStill) {
-      const f = (await light(page)).falter;
-      if (f && f.level === f.steady) {
-        await still('03-end');
-        endTaken = true;
-      }
-    }
   }
-  // 4. The sim runs on, nothing drawn, until it switches the light off; then the dark.
-  await page.evaluate(() => {
-    const w = window as unknown as { __FCH_SESSION__: { setPaused(p: boolean): boolean } };
-    delete (w as { __FCH_FALTER_CLOCK__?: number }).__FCH_FALTER_CLOCK__;
-    w.__FCH_SESSION__.setPaused(false);
-  });
-  await until(page, (l) => !l.on, 'the light to go out');
+  await runOut(page);
   for (let i = 0; i < DARK * FPS; i++) {
     await frame(page, null);
     await shoot();
   }
-  await still('04-dead');
   await context.close();
   execFileSync(
     process.env.FFMPEG ?? 'ffmpeg',

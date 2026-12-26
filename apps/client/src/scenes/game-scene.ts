@@ -975,6 +975,7 @@ export function createGameScene({
         const pinned = DEBUG_HANDLES
           ? (window as { __FCH_FALTER_CLOCK__?: number }).__FCH_FALTER_CLOCK__
           : undefined;
+        if (pinned !== undefined) falter.pinClock(pinned);
         const simNow = pinned ?? session.mirror.latestTimeMs / 1000;
         h.flashlight.level = falter.level(
           h.id,

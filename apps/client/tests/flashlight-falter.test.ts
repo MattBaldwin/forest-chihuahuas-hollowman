@@ -254,6 +254,15 @@ describe('FlashlightFalter (#380)', () => {
     expect(f.view(7)!.s).toBeGreaterThanOrEqual(30);
   });
 
+  it('a pinned clock (debug captures only) can show an earlier moment', () => {
+    const f = new FlashlightFalter(lineOf);
+    f.hear([own(7, 100, LINE, 'LOW')]);
+    f.level(7, lit(true), 140, 140, true);
+    f.pinClock(100.05);
+    expect(f.level(7, lit(true), 100.05, 100.05, true)).toBeCloseTo(1, 4);
+    expect(f.view(7)!.s).toBeCloseTo(0.05, 4);
+  });
+
   it('is full for a light that is not low, off, or of a kind with no low line', () => {
     const f = new FlashlightFalter(lineOf);
     expect(f.level(1, lit(false), 5, 5, false)).toBe(1);
