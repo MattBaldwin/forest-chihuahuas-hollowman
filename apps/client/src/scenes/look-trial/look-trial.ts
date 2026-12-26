@@ -781,7 +781,7 @@ export class LookTrial {
     for (const p of at)
       for (const all of [this.footprints, this.standing]) all.add(f, p.x, p.z, p.yaw, p.size);
     const levels = [
-      { geometry: shape, until: 12 },
+      { geometry: shape, until: 8 },
       { geometry: far, until: 36 },
     ];
     this.scatter(props, levels, at, {
@@ -1222,11 +1222,12 @@ export class LookTrial {
     return until.map((m, d) => ({ geometry: make(d as Detail), until: m }));
   }
 
-  /** The camera's collider, which then keeps out from behind the trial's trunks too. */
+  /** The camera's collider, which then keeps out from behind the trial's trunks and above its ground. */
   boom(world: CameraCollider): CameraCollider {
     return new TrunkCollider(
       world,
       this.trunks.map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size })),
+      drawnHeight,
     );
   }
 

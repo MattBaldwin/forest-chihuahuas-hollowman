@@ -52,12 +52,45 @@ export function boomPast(
   return boom;
 }
 
-/** The game's own collider, and the trial's trunks, which the ordinary world knows nothing of. */
+/** How far above the drawn ground the camera stays (m). */
+export const ABOVE = 0.4;
+
+/** It starts to come in when it is this much higher still, or a rise would stop it at once (m). */
+const EASE = 0.6;
+
+/**
+ * How long the boom may be so that its end stays above the ground, looking up (m). Each point along
+ * it holds the boom back the more, the nearer the ground it is.
+ */
+export function boomOver(
+  ground: (x: number, z: number) => number,
+  [ox, oy, oz]: readonly [number, number, number],
+  [dx, dy, dz]: readonly [number, number, number],
+  want: number,
+): number {
+  const STEPS = 40;
+  let boom = want;
+  for (let i = 1; i <= STEPS; i++) {
+    const s = (want * i) / STEPS;
+    const over = oy + dy * s - ground(ox + dx * s, oz + dz * s) - ABOVE;
+    if (over < EASE) boom = Math.min(boom, s + (want - s) * Math.max(0, over / EASE));
+  }
+  return Math.max(Math.min(want, NEAREST), boom);
+}
+
+/** The game's own collider, and the trial's trunks and drawn ground, which the ordinary world knows nothing of. */
 export class TrunkCollider implements CameraCollider {
   private readonly world: CameraCollider;
   private readonly trunks: readonly Trunk[];
 
-  constructor(world: CameraCollider, trunks: readonly Trunk[]) {
+  private readonly ground: (x: number, z: number) => number;
+
+  constructor(
+    world: CameraCollider,
+    trunks: readonly Trunk[],
+    ground: (x: number, z: number) => number,
+  ) {
+    this.ground = ground;
     this.world = world;
     this.trunks = trunks;
   }
@@ -74,7 +107,10 @@ export class TrunkCollider implements CameraCollider {
   ): number | null {
     const hit = this.world.sweepSphere(ox, oy, oz, dx, dy, dz, maxDist, radius);
     if (maxDist < BOOM) return hit;
-    const boom = boomPast(this.trunks, ox, oz, dx, dz, maxDist);
+    const boom = Math.min(
+      boomPast(this.trunks, ox, oz, dx, dz, maxDist),
+      boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist),
+    );
     return boom < maxDist ? Math.min(boom, hit ?? boom) : hit;
   }
 

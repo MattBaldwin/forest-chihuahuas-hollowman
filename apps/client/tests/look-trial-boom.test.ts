@@ -1,7 +1,8 @@
 import { Object3D } from 'three';
 import { expect, it } from 'vitest';
-import { boomPast, CLEAR, NEAREST } from '../src/scenes/look-trial/boom';
+import { ABOVE, boomOver, boomPast, CLEAR, NEAREST } from '../src/scenes/look-trial/boom';
 import { grove } from '../src/scenes/look-trial/grove';
+import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { Stalker } from '../src/scenes/look-trial/stalker';
 
 const trunks = grove().map((t) => ({ x: t.x, z: t.z, r: 0.45 * t.size }));
@@ -54,4 +55,27 @@ it('moves the one who waits only while nobody looks', () => {
   expect(body.visible).toBe(true);
   one.update(1, { x: 0, z: -22 }, south);
   expect(body.visible).toBe(false);
+});
+
+it('looking up, keeps the camera above the drawn ground, and moves it evenly', () => {
+  let held = 0;
+  for (let x = -14; x <= 16; x += 5)
+    for (let z = -60; z <= 12; z += 6) {
+      const from = [x, drawnHeight(x, z) + 1.6, z] as const;
+      for (const yaw of [0, 1.6, 3.1, 4.7]) {
+        let last: number | null = null;
+        for (let up = -60; up <= 80; up++) {
+          const pitch = (up * Math.PI) / 180;
+          const flat = Math.cos(pitch);
+          const back = [Math.sin(yaw) * flat, -Math.sin(pitch), Math.cos(yaw) * flat] as const;
+          const boom = boomOver(drawnHeight, from, back, LONG);
+          const [ex, ey, ez] = from.map((v, i) => v + back[i]! * boom) as [number, number, number];
+          if (boom > NEAREST) expect(ey - drawnHeight(ex, ez)).toBeGreaterThan(ABOVE - 0.12);
+          if (boom < LONG) held++;
+          if (last !== null) expect(Math.abs(boom - last)).toBeLessThan(0.5);
+          last = boom;
+        }
+      }
+    }
+  expect(held).toBeGreaterThan(1000);
 });

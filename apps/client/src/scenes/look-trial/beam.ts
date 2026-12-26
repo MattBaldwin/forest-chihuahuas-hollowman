@@ -139,7 +139,12 @@ void main() {
   /** Once a frame, when the camera is where it will be. */
   seen(eye: Vector3): void {
     const { uLens, uAim } = this.mesh.material.uniforms;
-    this.on.value = this.power * glowSeen(eye, uLens!.value as Vector3, uAim!.value as Vector3);
+    // Against the open sky the lit air would hang there as a smudge.
+    const up = Math.min(1, Math.max(0, ((uAim!.value as Vector3).y - 0.05) / 0.4));
+    this.on.value =
+      this.power *
+      (1 - up * up * (3 - 2 * up)) *
+      glowSeen(eye, uLens!.value as Vector3, uAim!.value as Vector3);
     this.mesh.visible = this.on.value > 0;
   }
 }

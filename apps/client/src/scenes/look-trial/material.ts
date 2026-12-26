@@ -336,7 +336,7 @@ function fragmentPars(o: SurfaceOptions, struct: string, direct: string): string
 // turn acid. The eye takes the light's own colour for granted there: part of the green goes amber.
 vec3 ltAmber( vec3 c, float warm ) {
   float green = max( 0.0, c.g - c.r ) * warm * ( 1.0 - ltDay );
-  return c + green * vec3( 0.75, - 0.3, 0.0 );
+  return c + green * vec3( 1.05, - 0.42, 0.0 );
 }
 float ltBroad = 1.0; // 0 where a surface is too thin on the screen for a lit edge
 #undef RE_Direct
@@ -347,12 +347,15 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
   IncidentLight lamp = light;
   float most = max( max( light.color.r, light.color.g ), light.color.b );
   ${struct} material = given;
-  material.diffuseColor = ltAmber( given.diffuseColor, smoothstep( 0.05, 0.6, ( light.color.r - light.color.b ) / max( most, 1e-3 ) ) );
+  material.diffuseColor = ltAmber( given.diffuseColor, smoothstep( 0.0, 0.3, ( light.color.r - light.color.b ) / max( most, 1e-3 ) )${
+    // Crowns are seen against the sky, and turned as far they would look dead.
+    o.leaves ? ' * ( 1.0 - 0.5 * step( 0.1, abs( vLtCrown ) ) )' : ''
+  } );
   float over = max( most - ${knee}, 0.0 );
   lamp.color *= mix( ( min( most, ${knee} ) + over * ${cap} / ( ${cap} + over ) ) / max( most, 1e-3 ), 1.0, ltDay );
   ${
     // The hearts of a crown are smooth balls: in a beam only the leaves round them should show.
-    o.leaves ? 'if ( vLtCrown < - 0.5 ) lamp.color *= mix( 0.22, 1.0, ltDay );' : ''
+    o.leaves ? 'if ( vLtCrown < - 0.5 ) lamp.color *= mix( 0.7, 1.0, ltDay );' : ''
   }
   ${direct}( lamp, gp, n, v, cc, material, reflected );
   float nl = dot( n, light.direction );
@@ -365,7 +368,7 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
   vec3 leaf = material.diffuseColor * vec3( 1.12, 1.12, 0.62 );
   // In a warm beam the dark feet of the grass catch what the blades round them scatter, as the
   // soil does: without it every blade is cut in two, lit above and moonlit blue below.
-  vec3 fill = max( vec3( 0.1, 0.12, 0.028 ) - material.diffuseColor, 0.0 ) * ( 1.0 - ltDay )${o.leaves ? ' * step( abs( vLtCrown ), 0.1 )' : ''}
+  vec3 fill = max( vec3( 0.12, 0.112, 0.028 ) - material.diffuseColor, 0.0 ) * ( 1.0 - ltDay )${o.leaves ? ' * step( abs( vLtCrown ), 0.1 )' : ''}
     * smoothstep( 0.1, 0.4, ( light.color.r - light.color.b ) / max( most, 1e-3 ) );
   reflected.directDiffuse += lamp.color * RECIPROCAL_PI * fill * max( 0.0, ( nl + 0.45 ) / 1.45 );
   reflected.directDiffuse += lamp.color * RECIPROCAL_PI * ( material.diffuseColor * wrapped * 0.55
@@ -634,13 +637,13 @@ ${o.opens || o.melts || o.lurks || o.leaves ? melt(!!o.opens || !!o.leaves, o.lu
 const FINISH = /* glsl */ `
   // Lanterns someone keeps lit, without shadows. Their glass is the light itself.
   float ltLit = ltLampLight( vLtWorld, ltN );
-  // By moonlight the eye loses colour before it loses shape; firelight keeps its warmth, and near
-  // a lantern so do the dark feet of the grass, which catch what the blades round them scatter.
+  // By moonlight the eye loses colour before it loses shape; firelight keeps its warmth. Near a
+  // lantern what little colour is left is the flame's: uncovered, grass would be plain green there.
   float ltL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
   float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
-  ltCool *= 1.0 - smoothstep( 0.0, 0.25, ltLit );
   // Shadows go to ink blue, and what the moon strikes to silver.
-  outgoingLight = mix( outgoingLight, ltL * mix( vec3( 0.42, 0.86, 1.62 ), vec3( 0.86, 1.02, 1.16 ), smoothstep( 0.03, 0.22, ltL ) ), 0.66 * ( 1.0 - ltDay ) * ltCool );
+  vec3 ltVeil = mix( vec3( 0.42, 0.86, 1.62 ), vec3( 0.86, 1.02, 1.16 ), smoothstep( 0.03, 0.22, ltL ) );
+  outgoingLight = mix( outgoingLight, ltL * mix( ltVeil, vec3( 1.75, 0.86, 0.3 ), smoothstep( 0.0, 0.3, ltLit ) ), 0.66 * ( 1.0 - ltDay ) * ltCool );
   outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.48, 0.62, ltDay ) + ltDark, ltDk );
   outgoingLight += LIT * vec3( 1.0, 0.5, 0.17 ) * ltLit;
   outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk );
@@ -728,7 +731,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
                   )) +
           FINISH.replace(
             'LIT *',
-            `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.075, 0.09, 0.02 ) )' : 'diffuseColor.rgb'}, 1.0 ) *`,
+            `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, 1.0 ) *`,
           ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
           '#include <opaque_fragment>',

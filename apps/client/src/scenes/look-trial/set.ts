@@ -345,7 +345,7 @@ export function tent(
     sheetOf(
       cloth,
       coarse ? 2 : 10,
-      coarse ? 7 : 14,
+      coarse ? 7 : 26,
       (u, v) => flap(s, s > 0 ? 1 - u : u, 1 - v, tie),
       (_, v) => shade(1 - 0.6 * v),
       flat,
@@ -382,7 +382,7 @@ export function tent(
     );
     for (const u of [0, 1])
       roll(
-        line(10, (t) => sheet(s, u, t)),
+        line(20, (t) => sheet(s, u, t)),
         0.015,
         hem,
       );
@@ -396,7 +396,7 @@ export function tent(
           4,
         );
     roll(
-      line(14, (t) => flap(s, 1, t, tie)),
+      line(coarse ? 1 : 40, (t) => flap(s, 1, t, tie)),
       0.012,
       hem,
     );
@@ -404,10 +404,15 @@ export function tent(
     // The tie goes round the gathered flap, twice, and hangs down from its knot.
     const [a, z] = [flap(s, 0, tie, tie), flap(s, 1, tie, tie)];
     const mid = a.clone().add(z).multiplyScalar(0.5);
+    // Closed at its ends, or a cut end shows as an empty ring.
     const cord = (points: Vector3[], radius = 0.008) =>
       tube(
         wood,
-        points.map((at) => ({ at, radius, color: c('#c9b58c') })),
+        [points[0]!, ...points, points.at(-1)!].map((at, i) => ({
+          at: i === 0 || i > points.length ? at.clone().add(V(0, i ? -0.002 : 0.002, 0)) : at,
+          radius: i === 0 || i > points.length ? 0.0004 : radius,
+          color: c('#c9b58c'),
+        })),
         6,
       );
     cord(

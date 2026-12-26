@@ -156,35 +156,51 @@ function bough(g: Ctx, ox: number, oy: number, s: number) {
   g.stroke();
 }
 
-/** A fern frond along +x: overlapping leaflets, longest a third of the way up. */
+/**
+ * A fern frond along +x: a feather of leaflets, longest a third of the way up. Each is broadest
+ * where it meets the rib and its neighbour and only tapers, so the gaps between them only open outward:
+ * leaflets broad in the middle closed up into one striped leaf with steps for an edge.
+ */
 function frond(g: Ctx, ox: number, oy: number, s: number) {
   const cy = oy + s / 2;
-  const n = 19;
+  const n = 20;
   const reach = (t: number) =>
-    s * 0.4 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.35 * t) + s * 0.02;
-  // Solid along the rib: leaflets meet it in points, and the gaps between them read as punched holes.
-  g.fillStyle = grey(0.55);
-  g.beginPath();
-  for (const side of [-1, 1])
-    for (let i = 0; i <= 24; i++) {
-      const t = side < 0 ? i / 24 : 1 - i / 24;
-      g.lineTo(ox + s * (0.03 + 0.93 * t), cy + side * reach(t) * 0.42);
-    }
-  g.fill();
+    s * 0.42 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.3 * t) + s * 0.016;
+  const pitch = (0.89 * s) / (n - 1);
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
-    const x = ox + s * (0.05 + 0.88 * t);
+    const x = ox + s * 0.05 + pitch * i;
     const len = reach(t);
-    for (const side of [-1, 1])
-      leaf(
-        g,
-        x,
-        cy,
-        side * (1.28 - 0.5 * t),
-        len,
-        s * 0.022 + len * 0.07,
-        0.62 + 0.2 * t + (side < 0 ? 0.1 : 0),
-      );
+    for (const side of [-1, 1]) {
+      const a = side * (1.3 - 0.45 * t);
+      // Along the leaflet, which curves on towards the frond's tip, and across it.
+      const at = (u: number, w: number): [number, number] => {
+        const turn = a - side * 0.32 * u;
+        return [
+          x + Math.cos(turn) * u * len - Math.sin(turn) * w,
+          cy + Math.sin(turn) * u * len + Math.cos(turn) * w,
+        ];
+      };
+      const wide = (u: number) => pitch * 0.6 * (1 - u) ** 0.85;
+      const tone = 0.62 + 0.16 * t + (side < 0 ? 0.07 : 0) + 0.05 * Math.sin(i * 2.4);
+      const [x1, y1] = at(1, 0);
+      const fill = g.createLinearGradient(x, cy, x1, y1);
+      fill.addColorStop(0, grey(tone * 0.68));
+      fill.addColorStop(0.45, grey(tone));
+      fill.addColorStop(1, grey(Math.min(1, tone * 1.16)));
+      g.fillStyle = fill;
+      g.beginPath();
+      for (let k = 0; k <= 24; k++) {
+        const u = k <= 12 ? k / 12 : 2 - k / 12;
+        g.lineTo(...at(u, (k <= 12 ? 1 : -1) * wide(u)));
+      }
+      g.fill();
+      g.strokeStyle = grey(Math.min(1, tone * 1.22));
+      g.lineWidth = s * 0.0035;
+      g.beginPath();
+      for (let k = 0; k <= 8; k++) g.lineTo(...at(k / 9, 0));
+      g.stroke();
+    }
   }
   g.strokeStyle = grey(0.95);
   g.lineWidth = s * 0.012;

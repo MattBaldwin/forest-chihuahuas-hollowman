@@ -883,7 +883,10 @@ function boots(): Trace {
 /** One pair, side by side, and a candle in a jar by the heels. */
 export function leftBoots(plain = false): { shape: BufferGeometry; flame: BufferGeometry } {
   const pair = [-1, 1].map((s) => {
-    const g = upright(plain);
+    const ends = new Builder();
+    if (!plain) laceEnds(ends, s > 0);
+    ends.uv.fill(PLAIN);
+    const g = plain ? upright(true) : mergeGeometries([upright(), ends.geometry()])!;
     g.rotateY(s * 0.05);
     g.translate(s * 0.09, 0, 0);
     return g;
@@ -923,48 +926,100 @@ const slump = (p: Vector3, y = p.y): Vector3 => {
   return p;
 };
 
-/** One boot on its sole, toe to +z, empty: outlines of a foot stacked from the sole to the cuff. */
+/**
+ * A boot's outlines, stacked from the sole to the cuff: height, middle, half length, half width, and
+ * what it is there.
+ */
+const BOOT = [
+  [0, 0.09, 0.148, 0.05, 'sole'],
+  [0.012, 0.09, 0.155, 0.058, 'sole'],
+  [0.027, 0.09, 0.154, 0.058, 'sole'],
+  [0.028, 0.088, 0.146, 0.051, 'welt'],
+  [0.036, 0.088, 0.147, 0.053, 'hide'],
+  [0.062, 0.086, 0.145, 0.057, 'worn'],
+  [0.078, 0.079, 0.138, 0.056, 'worn'],
+  [0.092, 0.068, 0.124, 0.052, 'hide'],
+  [0.104, 0.054, 0.108, 0.048, 'crease'],
+  [0.118, 0.042, 0.096, 0.049, 'worn'],
+  [0.132, 0.029, 0.082, 0.046, 'crease'],
+  [0.148, 0.02, 0.075, 0.049, 'hide'],
+  [0.165, 0.011, 0.066, 0.045, 'crease'],
+  [0.188, 0.004, 0.066, 0.05, 'hide'],
+  [0.24, -0.002, 0.062, 0.049, 'worn'],
+  [0.29, -0.004, 0.068, 0.058, 'hide'],
+  [0.31, -0.004, 0.075, 0.065, 'worn'],
+  [0.335, -0.004, 0.074, 0.064, 'worn'],
+  [0.334, -0.004, 0.062, 0.052, 'inside'],
+  [0.2, -0.004, 0.04, 0.034, 'inside'],
+  [0.2, -0.004, 0.001, 0.001, 'inside'],
+] as const;
+/** The part of its outline a boot is laced over, either side of straight ahead (radians). */
+const THROAT = 0.5;
+
+/** Where the leather is at height `y`, `a` round from its right side; `out`: this far off it (m). */
+function onBoot(y: number, a: number, out = 0): Vector3 {
+  let k = 1;
+  while (k < 17 && BOOT[k]![0] < y) k++;
+  const [low, high] = [BOOT[k - 1]!, BOOT[k]!];
+  const t = Math.min(1, Math.max(0, (y - low[0]) / Math.max(1e-6, high[0] - low[0])));
+  const [mid, long, wide] = [1, 2, 3].map(
+    (n) => (low[n] as number) + ((high[n] as number) - (low[n] as number)) * t,
+  );
+  return bootAt(y, a, mid!, long! + out, wide! + out);
+}
+
+function bootAt(y: number, a: number, mid: number, long: number, wide: number): Vector3 {
+  // Broad at the toe, drawn in at the heel. The leather gives unevenly, and the cuff dips in front.
+  const w = wide * (1 + 0.16 * Math.sin(a) * (y < 0.12 ? 1 : 0));
+  const give = y > 0.1 && y < 0.3 ? 1 + 0.04 * Math.sin(a * 2 + y * 60) : 1;
+  const h = y > 0.3 ? y - 0.018 * Math.max(0, Math.sin(a)) ** 3 : y;
+  return slump(V(Math.cos(a) * w * give, h, mid + Math.sin(a) * long * give));
+}
+
+/** One boot on its sole, toe to +z, empty. */
 function upright(plain = false): BufferGeometry {
   const b = new Builder();
-  const [hide, worn, sole] = [c('#6f4126'), c('#8f5a36'), c('#241d1a')];
-  const crease = hide.clone().multiplyScalar(0.72);
-  const rings = [
-    // height, middle, half length, half width
-    [0, 0.09, 0.15, 0.052, sole],
-    [0.026, 0.09, 0.154, 0.058, sole],
-    [0.027, 0.088, 0.146, 0.051, sole],
-    [0.034, 0.088, 0.146, 0.052, hide],
-    [0.062, 0.086, 0.145, 0.057, worn],
-    [0.09, 0.07, 0.126, 0.053, worn],
-    [0.112, 0.044, 0.097, 0.046, crease],
-    [0.135, 0.028, 0.084, 0.05, hide],
-    [0.155, 0.014, 0.068, 0.044, crease],
-    [0.185, 0.004, 0.066, 0.05, hide],
-    [0.235, -0.002, 0.062, 0.049, worn],
-    [0.29, -0.004, 0.068, 0.058, hide],
-    [0.31, -0.004, 0.075, 0.065, worn],
-    [0.335, -0.004, 0.074, 0.064, worn],
-    [0.334, -0.004, 0.062, 0.052, BLACK],
-    [0.2, -0.004, 0.04, 0.034, BLACK],
-    [0.2, -0.004, 0.001, 0.001, BLACK],
-  ] as const;
-  const sides = plain ? 8 : 14;
+  const rng = createRng('look-trial/boot');
+  const dye = {
+    sole: c('#3d332b'),
+    welt: c('#b08a5a'),
+    hide: c('#6f4126'),
+    worn: c('#925d38'),
+    crease: c('#653a22'),
+    inside: BLACK,
+  };
+  const mud = c('#5b4a34');
+  const sides = plain ? 8 : 22;
   // From further off without its sole's edge, its creases and its laces.
-  const drawn = plain ? [0, 3, 4, 5, 7, 9, 11, 13, 14, 16].map((k) => rings[k]!) : rings;
-  for (const [y, z, long, wide, k] of drawn)
+  const drawn = plain ? [0, 4, 5, 7, 11, 13, 16, 17, 19, 20].map((k) => BOOT[k]!) : BOOT;
+  for (const [y, mid, long, wide, part] of drawn)
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * 6.2832;
-      // Broad at the toe, drawn in at the heel. The leather gives unevenly, and the cuff dips
-      // in front.
-      const w = wide * (1 + 0.16 * Math.sin(a) * (y < 0.12 ? 1 : 0));
-      const give = y > 0.1 && y < 0.3 ? 1 + 0.05 * Math.sin(a * 2 + y * 60) : 1;
-      const h = y > 0.3 ? y - 0.018 * Math.max(0, Math.sin(a)) ** 3 : y;
+      const ahead = Math.abs(a - Math.PI / 2);
+      // Lugs stand out all round the sole.
+      const lug = !plain && part === 'sole' ? (i % 2 ? 0.0028 : -0.0028) : 0;
+      // Between its laced edges the leather gives way to the tongue, set back and darker.
+      const throat =
+        !plain && ahead < THROAT * 0.75 && y > 0.1 && y < 0.3 && part !== 'inside' ? 0.005 : 0;
+      const at = bootAt(y, a, mid, long + lug - throat, wide + lug - throat);
+      const k = dye[part].clone();
+      if (throat) k.multiplyScalar(0.62);
+      if (part !== 'inside' && !plain) {
+        // Worn pale at the toe and the heel, stained dark in patches, muddy up from the ground.
+        const blotch = Math.sin(a * 3 + y * 47) * Math.sin(a * 5 - y * 71 + 1.3);
+        k.multiplyScalar(1 + 0.1 * blotch + rng.float(-0.09, 0.09));
+        if (part !== 'sole')
+          k.lerp(dye.welt, 0.3 * Math.max(0, 1 - ahead / 0.5) * (y < 0.08 ? 1 : 0));
+        const splash = 0.05 + 0.03 * Math.sin(a * 4 + 0.7) + 0.02 * Math.sin(a * 9);
+        k.lerp(mud, 0.6 * Math.max(0, 1 - y / splash));
+      }
+      // Grain, from the timber's own picture.
       b.vertex(
-        slump(V(Math.cos(a) * w * give, h, z + Math.sin(a) * long * give)),
+        at,
         V(0, 1, 0),
         k,
-        PLAIN,
-        PLAIN,
+        plain ? PLAIN : 0.3 + at.x * 0.7,
+        plain ? PLAIN : (y + at.z) * 0.7,
       );
     }
   for (let k = 0; k < drawn.length - 1; k++)
@@ -973,22 +1028,69 @@ function upright(plain = false): BufferGeometry {
       b.quad(o, o + sides + 1, o + sides + 2, o + 1);
     }
   b.smoothNormals();
+  // The outline closes: no crease down the side where it begins.
+  for (let k = 0; k < drawn.length; k++) {
+    const [p, q] = [k * (sides + 1) * 3, (k * (sides + 1) + sides) * 3];
+    const n = V(0, 0, 0);
+    for (const o of [p, q]) n.add(V(b.normal[o]!, b.normal[o + 1]!, b.normal[o + 2]!));
+    n.normalize();
+    for (const o of [p, q]) [b.normal[o], b.normal[o + 1], b.normal[o + 2]] = [n.x, n.y, n.z];
+  }
   if (plain) return b.geometry();
   const from = b.count;
-  for (let i = 0; i < 5; i++) {
-    const [y, z] = [0.108 + i * 0.036, [0.148, 0.11, 0.082, 0.07, 0.066][i]!];
-    rod(b, [slump(V(-0.03, y, z - 0.008)), slump(V(0.03, y + 0.014, z))], 0.0045, PALE, 4, 1);
-  }
-  rod(
-    b,
-    [slump(V(0.02, 0.27, 0.066)), V(0.05, 0.2, 0.085), V(0.057, 0.12, 0.09)],
-    0.004,
-    PALE,
-    4,
-    1,
-  );
+  const front = Math.PI / 2;
+  const lace = (points: Vector3[], radius = 0.0032) => rod(b, points, radius, c('#cdbd97'), 4, 1);
+  // Laced crosswise, lying on the leather from eyelet to eyelet.
+  const rows = [0.112, 0.143, 0.176, 0.21, 0.246, 0.28];
+  rows.forEach((y, i) => {
+    for (const s of [-1, 1]) {
+      const eye = front + s * THROAT;
+      rod(b, [onBoot(y, eye, -0.002), onBoot(y, eye, 0.004)], 0.0062, c('#8c7a55'), 6, 1);
+      const next = rows[i + 1];
+      if (next === undefined) continue;
+      lace(
+        [0, 0.25, 0.5, 0.75, 1].map((t) =>
+          onBoot(
+            y + (next - y) * t,
+            eye - 2 * s * THROAT * t,
+            0.004 + (s > 0 ? 0.003 : 0) * Math.sin(Math.PI * t),
+          ),
+        ),
+      );
+    }
+  });
+  // The leather's edge either side of them, sewn double.
+  for (const s of [-1, 1])
+    rod(
+      b,
+      [0.1, 0.125, 0.15, 0.18, 0.22, 0.26, 0.3].map((y) => onBoot(y, front + s * THROAT * 0.76, 0)),
+      0.0028,
+      dye.worn,
+      4,
+      1,
+    );
   for (let i = from; i < b.count; i++) b.uv[i * 2] = b.uv[i * 2 + 1] = PLAIN;
   return b.geometry();
+}
+
+/** How the ends of a boot's laces fall: over the leather and down, `loose` onto the ground. */
+function laceEnds(b: Builder, loose: boolean): void {
+  for (const s of [-1, 1]) {
+    const fall = [
+      onBoot(0.28, Math.PI / 2 + s * THROAT, 0.004),
+      onBoot(0.255, Math.PI / 2 - s * 0.1, 0.009),
+      onBoot(0.225, Math.PI / 2 - s * 0.55, 0.007),
+      onBoot(0.17, Math.PI / 2 - s * 0.8, 0.006),
+      onBoot(0.125, Math.PI / 2 - s * (0.85 + 0.1 * s), 0.006),
+    ];
+    if (loose)
+      fall.push(
+        onBoot(0.07, Math.PI / 2 - s * 0.95, 0.008),
+        V(-s * 0.085, 0.016, 0.16),
+        V(-s * 0.13, 0.015, 0.21),
+      );
+    rod(b, fall, 0.0032, c('#cdbd97'), 4, 1);
+  }
 }
 
 /** Flat stones piled with care, and a figure of twigs sat on top, looking at the way. */
@@ -1713,33 +1815,7 @@ export function boot(): BufferGeometry {
     (_, v) => inner.clone().lerp(hide, Math.min(1, v * 1.3)),
     () => [PLAIN, PLAIN],
   );
-  for (const s of [-1, 1])
-    rod(
-      b,
-      [
-        slump(V(s * 0.03, 0.262, 0.066)),
-        V(s * 0.064, 0.19, 0.095),
-        V(s * 0.068, 0.09, 0.13),
-        V(s * 0.088, 0.014, 0.19),
-        V(s * 0.13, 0.014, 0.25),
-      ],
-      0.005,
-      PALE,
-      4,
-      1,
-    );
-  // A pale welt all round, between the leather and the sole.
-  rod(
-    b,
-    Array.from({ length: 15 }, (_, i) => {
-      const a = (i / 14) * 6.2832;
-      return V(Math.cos(a) * 0.055 * (1 + 0.16 * Math.sin(a)), 0.029, 0.088 + Math.sin(a) * 0.149);
-    }),
-    0.005,
-    c('#b98a55'),
-    4,
-    1,
-  );
+  laceEnds(b, true);
   b.uv.fill(PLAIN);
   return mergeGeometries([shoe, b.geometry()])!.translate(0, -0.012, 0);
 }

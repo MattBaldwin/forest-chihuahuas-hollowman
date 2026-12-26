@@ -251,6 +251,18 @@ describe('stats overlay', () => {
     expect(text).toContain('166 MB');
     expect(text).toContain('character-motor 0.30');
     expect(text).toContain('MEDIUM');
+    const picture = {
+      width: 702,
+      height: 1519,
+      screen: 0.6,
+      scale: 0.9,
+      formats: 'RGBA16F×4',
+      mostSamples: 4,
+    };
+    const smooth = { fps: 60, frameMs: 16, cpu: s.cpu, gpuMs: null };
+    const drawn = overlayLines(s, 'MEDIUM', smooth, '', picture).join('\n');
+    expect(drawn).toContain("702×1519 · scale 0.90 · 60% of the screen's pixels");
+    expect(drawn).toContain('RGBA16F×4 (most ×4)');
   });
 });
 

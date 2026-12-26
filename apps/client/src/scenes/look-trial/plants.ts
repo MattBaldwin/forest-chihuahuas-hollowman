@@ -119,7 +119,8 @@ function crown(
     // The dark heart of each mass: nothing shows through but the leaves in front of it.
     const pos = ball.attributes.position!;
     const base = b.count;
-    const k = o.core ?? 0.74;
+    // Smaller where the leaves in front are set back (below), or it would come out between them.
+    const k = (o.core ?? 0.74) * [1, 0.78, 0.66][detail]!;
     for (let i = 0; i < pos.count; i++) {
       dir.fromBufferAttribute(pos, i);
       const lump = 1 + 0.12 * Math.sin(dir.x * 5 + p.at.x) * Math.sin(dir.y * 6 + p.at.y);
