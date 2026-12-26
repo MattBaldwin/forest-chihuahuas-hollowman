@@ -136,6 +136,8 @@ export interface AiRuntime {
   forget(eid: number): void;
   /** Whether `eid` is an AI enemy. */
   has(eid: number): boolean;
+  /** Every AI enemy and its content ID, by entity (#49: clients give each its sounds). */
+  enemyIds(): { entity: number; enemyId: string }[];
   /** Why blows on an AI enemy do nothing now, if they do (`UNLIT`: hurt only in light). */
   immunity(eid: number): DamageImmunity | undefined;
   /** How fast an AI enemy may turn during an attack's wind-up, radians per second (#310). */
@@ -289,6 +291,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       // A little inside the weapon's reach, so a step back by the target does not miss.
       const weapon = deps.strikeReach(b.eid) * 0.85;
       return Math.min(weapon, b.def.ai.attackRange ?? weapon);
+    },
+    walkable(b, p) {
+      if (!grid.walkableAt(p.x, p.z, b.def.ai.maxWadeDepth)) return false;
+      if (b.def.light.kind !== 'AVOID') return true;
+      return (
+        light.sourceLevelAt({ x: p.x, y: groundY(p.x, p.z) + 1, z: p.z }) < b.def.light.threshold
+      );
     },
     walkablePointNear(b, around, radius) {
       const avoid = b.def.light.kind === 'AVOID' ? b.def.light.threshold : null;
@@ -456,7 +465,47 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     b.enteredAt = tickNow;
     AI_STATE_TABLE[state].enter?.(b, view);
     if (state === 'IDLE' || state === 'PATROL') b.called = false;
-    if (state === 'CHASE' && from !== 'CHASE' && from !== 'ATTACK') callPack(b);
+    if (state === 'CHASE' && from !== 'CHASE' && from !== 'ATTACK') {
+      if (!shriek(b)) callPack(b);
+    }
+  }
+
+  /**
+   * A shrieker giving chase (#49) shrieks, if its cooldown is over: it calls its faction within
+   * the shriek's radius (as `callPack` does, wider), makes a noise anything nearby can hear, and
+   * tells the players within the radius (`ENEMY_SHRIEKED`, the Dread hook). Whether it did.
+   */
+  function shriek(b: Brain): boolean {
+    const cry = b.def.ai.shriek;
+    const target = b.target;
+    if (!cry || target === null || b.called || tickNow < b.shriekReadyAt) return false;
+    const me = at(b.eid);
+    if (!me) return false;
+    b.shriekReadyAt = tickNow + ticksIn(cry.cooldownSeconds);
+    const alerted = callPack(b, Math.max(cry.radius, b.def.ai.alertRadius), false);
+    if (cry.noiseRadius > 0) {
+      noises.emit({ ...me, radius: cry.noiseRadius, source: b.eid, tick: tickNow });
+    }
+    const heardBy: number[] = [];
+    for (const eid of query(world, [c.Player, Transform])) {
+      if (c.Player.connected[eid] !== true) continue;
+      const p = at(eid) as { x: number; y: number; z: number };
+      if (Math.hypot(p.x - me.x, p.z - me.z) <= cry.radius) heardBy.push(eid);
+    }
+    deps.events.emit({
+      type: 'ENEMY_SHRIEKED',
+      tick: tickNow,
+      entityId: b.eid,
+      targetId: target,
+      x: me.x,
+      y: me.y,
+      z: me.z,
+      radius: cry.radius,
+      dread: cry.dread,
+      alerted,
+      heardBy: heardBy.sort((x, y) => x - y),
+    });
+    return true;
   }
 
   /**
@@ -464,13 +513,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
    * (#46): each one still calm, up and able to go after the target learns where it is, as sure
    * as if it had seen it, and gives chase on its own turn. Those it called do not call further.
    */
-  function callPack(b: Brain): void {
-    const radius = b.def.ai.alertRadius;
+  function callPack(b: Brain, radius = b.def.ai.alertRadius, announce = true): number[] {
     const target = b.target;
-    if (radius <= 0 || target === null || b.called) return;
+    if (radius <= 0 || target === null || b.called) return [];
     const me = at(b.eid);
     const there = at(target);
-    if (!me || !there) return;
+    if (!me || !there) return [];
     const alerted: number[] = [];
     for (const o of brains.values()) {
       if (o === b || Combat.faction[o.eid] !== Combat.faction[b.eid]) continue;
@@ -487,7 +535,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       o.called = true;
       alerted.push(o.eid);
     }
-    if (alerted.length > 0) {
+    if (announce && alerted.length > 0) {
       deps.events.emit({
         type: 'ENEMY_ALERTED',
         tick: tickNow,
@@ -496,6 +544,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         alerted,
       });
     }
+    return alerted;
   }
 
   /** Hostile, targetable fighters, gathered once a tick for every enemy's perception. */
@@ -1011,6 +1060,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         sneakLineAt: tickNow,
         wasWatched: false,
         healthWas: Health.current[eid] ?? 0,
+        shriekReadyAt: tickNow,
+        swarmSlot: null,
+        swarmUntil: 0,
       };
       brains.set(eid, b);
       // A stalker needs to know who looks at it (#45).
@@ -1023,6 +1075,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         });
       }
       enter(b, 'IDLE');
+    },
+    enemyIds() {
+      return [...brains.values()]
+        .map((b) => ({ entity: b.eid, enemyId: b.def.id }))
+        .sort((a, b) => a.entity - b.entity);
     },
     forget(eid) {
       // A thief taken out of the world still carrying (#50: despawned at dawn or out of sight)

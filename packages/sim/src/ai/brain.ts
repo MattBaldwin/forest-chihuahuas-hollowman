@@ -98,6 +98,12 @@ export interface Brain {
   /** A `GUARDED` one fights this foe (it hit it, or ignored a warning) until `provokedUntil`. */
   provokedBy: number | null;
   provokedUntil: number;
+  /** Earliest tick a shrieker (#49) may shriek again. */
+  shriekReadyAt: number;
+  /** A swarmer's place round its target this chase, radians from +X, or null once given up (#49). */
+  swarmSlot: number | null;
+  /** The tick a swarmer gives its place up and goes straight in, reached or not (#49). */
+  swarmUntil: number;
 
   /** A thief (#50): the item it carries off, or null. */
   carrying: string | null;
@@ -140,6 +146,8 @@ export interface AiView {
   toBody(a: number, b: number): number;
   /** How close a target's body must be for this enemy to swing at it (its weapon and content). */
   attackReach(b: Brain): number;
+  /** Whether this enemy may stand at `point`: ground it walks or wades, out of light it avoids. */
+  walkable(b: Brain, point: PathPoint): boolean;
   /** A random walkable point within `radius` of `around` for this enemy, or null. */
   walkablePointNear(b: Brain, around: PathPoint, radius: number): PathPoint | null;
   /** Whether the fighter is free to start an attack (not attacking, staggered or down). */
