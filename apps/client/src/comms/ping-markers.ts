@@ -318,7 +318,7 @@ export class PingMarkerLayer {
     const metres = player ? Math.round(groundDistance(player, ping)) : -1;
     if (metres !== m.shownMetres) {
       m.shownMetres = metres;
-      m.distance.textContent = metres < 0 ? '' : `${metres} m`;
+      m.distance.textContent = metres < 0 || ring ? '' : `${metres} m`;
     }
     // Nearer markers a little larger, far ones never smaller than readable; a ring keeps 44 px.
     const scale = metres < 0 || ring ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));

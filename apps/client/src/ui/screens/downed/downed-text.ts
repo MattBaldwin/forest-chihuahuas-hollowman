@@ -10,28 +10,31 @@ export interface DownedText {
 }
 
 /**
- * What the downed screen says. Revived, you keep everything; if nobody reaches you, you respawn at
- * camp and your gear stays where you fell, in a pack you can go back for.
+ * What the downed screen says (#296 round 10: what the clock means, and whether help can still
+ * come). Revived, you keep everything; if nobody reaches you before the clock runs out, you wake
+ * at camp and your gear stays where you fell, in a pack you can go back for (#42).
  */
 export function downedText(down: DownedState, everyoneDown: boolean): DownedText {
   if (everyoneDown) {
     return {
       title: 'Everyone is down',
-      stakes: 'Morning comes at camp. Your gear stays here in your pack: come back for it.',
+      stakes:
+        'Nobody is left to get you up. Morning comes at camp, and your gear stays here in your pack.',
       hint: null,
     };
   }
   if (down.alone) {
     return {
       title: 'You’re down',
-      stakes: 'You’ll wake at camp. Your gear stays here in your pack: come back for it.',
+      stakes:
+        'Nobody can reach you. At 0:00 you wake at camp, and your gear stays here in your pack.',
       hint: null,
     };
   }
   return {
     title: 'You’re down',
-    stakes: 'If nobody reaches you in time, you wake at camp and your gear stays here.',
-    hint: 'Crawl toward your team. They can see where you are.',
+    stakes: 'Hold on: a teammate can still get you up, with all your gear.',
+    hint: 'At 0:00 you wake at camp, and your pack stays here. Crawl toward them.',
   };
 }
 
