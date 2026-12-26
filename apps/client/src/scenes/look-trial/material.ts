@@ -333,6 +333,11 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
   float wrapped = max( 0.0, ( nl + 0.55 ) / 1.55 ) - max( 0.0, nl );
   float behind = pow( max( dot( - v, light.direction ), 0.0 ), 3.0 );
   vec3 leaf = material.diffuseColor * vec3( 1.12, 1.12, 0.62 );
+  // In a warm beam the dark feet of the grass catch what the blades round them scatter, as the
+  // soil does: without it every blade is cut in two, lit above and moonlit blue below.
+  vec3 fill = max( vec3( 0.1, 0.12, 0.028 ) - material.diffuseColor, 0.0 ) * ( 1.0 - ltDay )
+    * smoothstep( 0.1, 0.4, ( light.color.r - light.color.b ) / max( most, 1e-3 ) );
+  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * fill * max( 0.0, ( nl + 0.45 ) / 1.45 );
   reflected.directDiffuse += lamp.color * RECIPROCAL_PI * ( material.diffuseColor * wrapped * 0.55
     + leaf * ${o.through.toFixed(3)} * mix( 0.4, 1.0, ltDay ) * ( 0.34 + 1.5 * behind ) * smoothstep( 0.75, -0.35, nl ) );`
       : ''
@@ -576,19 +581,23 @@ ${o.opens || o.melts || o.lurks || o.leaves ? melt(!!o.opens || !!o.leaves, o.lu
 }
 
 const FINISH = /* glsl */ `
-  // By moonlight the eye loses colour before it loses shape; firelight keeps its warmth.
-  float ltL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
-  float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
-  // Shadows go to ink blue, and what the moon strikes to silver.
-  outgoingLight = mix( outgoingLight, ltL * mix( vec3( 0.42, 0.86, 1.62 ), vec3( 0.86, 1.02, 1.16 ), smoothstep( 0.03, 0.22, ltL ) ), 0.66 * ( 1.0 - ltDay ) * ltCool );
-  outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.48, 0.62, ltDay ) + ltDark, ltDk );
   // Lanterns someone keeps lit: the nearest few, without shadows. Their glass is the light itself.
+  float ltLit = 0.0;
   if ( ltDay < 0.95 ) for ( int i = 0; i < ${LAMPS}; i ++ ) {
     vec3 to = ltLamps[ i ].xyz - vLtWorld;
     float d2 = dot( to, to );
     float lit = 0.35 + 0.65 * max( dot( ltN, to ) * inversesqrt( d2 + 1e-4 ), 0.0 );
-    outgoingLight += diffuseColor.rgb * vec3( 1.0, 0.5, 0.17 ) * ltLamps[ i ].w * lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );
+    ltLit += ltLamps[ i ].w * lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );
   }
+  // By moonlight the eye loses colour before it loses shape; firelight keeps its warmth, and near
+  // a lantern so do the dark feet of the grass, which catch what the blades round them scatter.
+  float ltL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
+  float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
+  ltCool *= 1.0 - smoothstep( 0.0, 0.25, ltLit );
+  // Shadows go to ink blue, and what the moon strikes to silver.
+  outgoingLight = mix( outgoingLight, ltL * mix( vec3( 0.42, 0.86, 1.62 ), vec3( 0.86, 1.02, 1.16 ), smoothstep( 0.03, 0.22, ltL ) ), 0.66 * ( 1.0 - ltDay ) * ltCool );
+  outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.48, 0.62, ltDay ) + ltDark, ltDk );
+  outgoingLight += LIT * vec3( 1.0, 0.5, 0.17 ) * ltLit;
   outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk );
 `;
 /** All of a prop goes at one pace: a pale candle or a moonlit rim would outlast the rest. */
@@ -672,7 +681,10 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
                     o.cloth === 'marked' ? 2.6 : 1,
                     !!o.melts && o.lay === 'uv',
                   )) +
-          FINISH +
+          FINISH.replace(
+            'LIT *',
+            `${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.075, 0.09, 0.02 ) )' : 'diffuseColor.rgb'} *`,
+          ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
           '#include <opaque_fragment>',
       );

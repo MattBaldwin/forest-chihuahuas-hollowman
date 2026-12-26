@@ -291,21 +291,42 @@ export class LookTrial {
       size = 1,
       span = 0,
       taken = false,
+      /** The same piece in few triangles, for its shadow and from further than 14 m. */
+      far?: SetPiece,
     ) => {
       const g = new Group();
-      if (span) for (const k of [s.wood, s.cloth]) if (k) settle(k, { x, z, yaw, size }, span);
-      const add = (geo: BufferGeometry | undefined, m: Material, shadow = true) => {
-        if (!geo) return;
-        const mesh = new Mesh(geo, m);
-        mesh.castShadow = shadow;
-        mesh.receiveShadow = shadow;
-        if (!s.glass) mesh.customDepthMaterial = this.gaps;
-        g.add(mesh);
-      };
-      add(s.wood, timber);
-      add(s.cloth, canvas);
-      add(s.black, black, false);
-      add(s.glass, pane, false);
+      const fitted = [s.wood, s.cloth, far?.wood, far?.cloth];
+      if (span) for (const k of fitted) if (k) settle(k, { x, z, yaw, size }, span);
+      // All of it goes through the scatter, single pieces too: drawn both ways, timber and canvas
+      // would each need two shader programs.
+      for (const [geometry, plain, m] of [
+        [s.wood, far?.wood, timber],
+        [s.cloth, far?.cloth, canvas],
+      ] as const) {
+        if (!geometry) continue;
+        geometry.computeBoundingSphere();
+        const ball = geometry.boundingSphere!;
+        const reach = ball.radius + ball.center.length();
+        const last = plain ?? geometry;
+        // What does not go as a whole (see below) still throws a shadow without the gaps of leaves.
+        const shade = s.glass || taken ? solid(last.clone()) : last;
+        this.scatter(
+          m,
+          plain
+            ? [
+                { geometry, until: 14 },
+                { geometry: last, until: 400 },
+              ]
+            : [{ geometry, until: 400 }],
+          [{ x, z, yaw, size }],
+          { cell: reach, reach, casters: [{ geometry: shade, material: m, depth: this.gaps }] },
+        );
+      }
+      for (const [geometry, m] of [
+        [s.black, black],
+        [s.glass, pane],
+      ] as const)
+        if (geometry) g.add(new Mesh(geometry, m));
       g.position.set(x, drawnHeight(x, z), z);
       g.rotation.y = yaw;
       g.scale.setScalar(size);
@@ -313,12 +334,12 @@ export class LookTrial {
       this.stand([s.wood, s.cloth], { x, z, yaw, size });
       // The tower is too big to vanish: it melts where the camera touches it.
       // Nor does a chair with someone in it: they would be left sitting on air.
-      if (!s.glass && !taken)
-        this.hold({ x, z, yaw, size }, whole([s.wood, s.cloth, s.black], s.cloth));
+      if (!s.glass && !taken) this.hold({ x, z, yaw, size }, whole([...fitted, s.black], s.cloth));
     };
     put(tower(), TOWER.x, TOWER.z, 0.12);
     // The hollowed campsite: everything neat, every chair turned to face the dark.
-    put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12, 2);
+    const plainTent = tent(undefined, undefined, undefined, true);
+    put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12, 2, false, plainTent);
     // Four pale chairs in a perfect row, close by the trail, with their backs to it. One is taken.
     this.figures = new FigureSet(figures);
     this.materials.push(...this.figures.materials);
@@ -652,21 +673,39 @@ export class LookTrial {
   /** What hangs from the trees, once everything stands: each tied to a branch (`hangings`). */
   private hang(props: Material): void {
     const at = hangings(this.trunks, this.perches, (x, z) => this.standing.gap(x, z));
-    const strung = hanging();
-    solid(strung);
+    const strung = solid(hanging());
+    const strungFar = solid(hanging(undefined, undefined, true));
     for (const o of at.over) this.openings.hung(o, o.tree, 1.9);
     for (const o of [...at.low, ...at.high, ...at.rag]) this.openings.hung(o, o.tree, 2.6);
-    this.scatter(props, [{ geometry: strung, until: 45 }], at.over, {
-      cell: 1,
-      reach: 6.5,
-      casters: [{ geometry: strung, material: props, depth: this.gaps }],
-    });
-    for (const [geometry, set] of [
-      [stickman(ROPES.low), at.low],
-      [stickman(ROPES.high), at.high],
-      [rag(ROPES.rag), at.rag],
+    this.scatter(
+      props,
+      [
+        { geometry: strung, until: 14 },
+        { geometry: strungFar, until: 45 },
+      ],
+      at.over,
+      {
+        cell: 1,
+        reach: 6.5,
+        casters: [{ geometry: strungFar, material: props, depth: this.gaps }],
+      },
+    );
+    for (const [geometry, far, set] of [
+      [stickman(ROPES.low), stickman(ROPES.low, true), at.low],
+      [stickman(ROPES.high), stickman(ROPES.high, true), at.high],
+      [rag(ROPES.rag), null, at.rag],
     ] as const)
-      this.scatter(props, [{ geometry: solid(geometry), until: 24 }], set, { cell: 1, reach: 6.4 });
+      this.scatter(
+        props,
+        far
+          ? [
+              { geometry: solid(geometry), until: 11 },
+              { geometry: solid(far), until: 24 },
+            ]
+          : [{ geometry: solid(geometry), until: 24 }],
+        set,
+        { cell: 1, reach: 6.4 },
+      );
   }
 
   /**
@@ -960,11 +999,11 @@ export class LookTrial {
 
     this.scatter(
       leaves,
-      this.levels((d) => rosette('hosta', 0.52, HOSTA, [5, 3, 2][d]), [8, 16, 40]),
+      this.levels((d) => rosette('hosta', 0.52, HOSTA, [9, 4, 3][d]), [8, 16, 40]),
       hostas,
       {
         tilt: 0.7,
-        casters: [{ geometry: rosette('hosta', 0.52, HOSTA, 2), material: leaves }],
+        casters: [{ geometry: rosette('hosta', 0.52, HOSTA, 3), material: leaves }],
         castWithin: 12,
       },
     );

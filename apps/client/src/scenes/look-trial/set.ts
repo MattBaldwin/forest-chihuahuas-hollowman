@@ -265,13 +265,14 @@ export function tent(
     // The whole side hangs in a little, and a little more between the pegs.
     const belly = Math.sin(Math.PI * v) * (0.07 + 0.05 * Math.sin(Math.PI * u) + 0.05 * between);
     const x = s * (W * v - belly * 0.8 - 0.07 * between * v ** 3 + lift);
-    const y = (H - sag) * (1 - v) - belly * 0.5 + 0.012 + 0.035 * between * v ** 5 + lift * 0.6;
+    const y = (H - sag) * (1 - v) - belly * 0.5 + 0.012 + 0.022 * between * v ** 5 + lift * 0.6;
     return V(x, Math.max(0.012, y), L * (1 - 2 * u));
   };
   for (const s of [-1, 1])
     sheetOf(
       cloth,
-      coarse ? 8 : 24,
+      // Enough across for the curve of the hem between two pegs.
+      coarse ? 16 : 32,
       coarse ? 4 : 12,
       (u, v) => sheet(s, s > 0 ? u : 1 - u, 1 - v),
       (_, v) => shade(1 - v),
@@ -288,8 +289,42 @@ export function tent(
     6,
     (u, v) => wall(-L, 0)(1 - u, v),
     (_, v) => shade(1 - v * 0.7),
-    flat,
+    (u, v) => [PEG_UV + 2 * u, 1 - v],
   );
+  // Mended once: a square of other cloth, sewn on by hand.
+  const rng = createRng(`tent/${deep}`);
+  const mended = rng.next() < 0.5 ? -1 : 1;
+  const [pu, pv] = [rng.float(0.3, 0.62), rng.float(0.45, 0.6)];
+  const patch = (u: number, v: number, lift = 0.006) =>
+    sheet(mended, pu + 0.075 * u + 0.008 * v, pv + 0.2 * v - 0.015 * u, lift);
+  if (!coarse) {
+    const other = low.clone().lerp(c('#8d8468'), 0.6);
+    sheetOf(
+      cloth,
+      4,
+      4,
+      (u, v) => patch(mended > 0 ? u : 1 - u, 1 - v),
+      () => other,
+      flat,
+    );
+    const sides = [
+      (t: number, d: number) => patch(t, d, 0.009),
+      (t: number, d: number) => patch(t, 1 - d, 0.009),
+      (t: number, d: number) => patch(d, t, 0.009),
+      (t: number, d: number) => patch(1 - d, t, 0.009),
+    ];
+    for (const at of sides)
+      for (let i = 0; i < 7; i++)
+        tube(
+          wood,
+          [-0.06, 0.1].map((d) => ({
+            at: at((i + 0.5) / 7, d),
+            radius: 0.0035,
+            color: c('#c9b58c'),
+          })),
+          3,
+        );
+  }
   // Door flaps, gathered by a tie at the height of a hand.
   const flap = (s: number, u: number, v: number, tie: number) => {
     const edge = sheet(s, 0, v);
@@ -341,7 +376,7 @@ export function tent(
   );
   for (const [s, tie] of TIES) {
     roll(
-      line(24, (t) => sheet(s, t, 1)),
+      line(32, (t) => sheet(s, t, 1)),
       0.013,
       hem,
     );
@@ -366,20 +401,48 @@ export function tent(
       hem,
     );
     if (coarse) continue;
-    // The tie goes round the gathered flap.
+    // The tie goes round the gathered flap, twice, and hangs down from its knot.
     const [a, z] = [flap(s, 0, tie, tie), flap(s, 1, tie, tie)];
     const mid = a.clone().add(z).multiplyScalar(0.5);
-    tube(
-      wood,
-      line(8, (t) =>
+    const cord = (points: Vector3[], radius = 0.008) =>
+      tube(
+        wood,
+        points.map((at) => ({ at, radius, color: c('#c9b58c') })),
+        6,
+      );
+    cord(
+      line(40, (t) =>
         V(
-          mid.x + Math.cos(t * 6.283) * 0.1,
-          mid.y + 0.012 * Math.sin(t * 6.283),
-          mid.z + 0.02 + Math.sin(t * 6.283) * 0.1,
+          mid.x + Math.cos(t * 12.566) * 0.074,
+          mid.y + 0.018 * (t - 0.5) + 0.008 * Math.sin(t * 12.566),
+          mid.z + 0.012 + Math.sin(t * 12.566) * 0.062,
         ),
-      ).map((at) => ({ at, radius: 0.009, color: c('#c9b58c') })),
-      4,
+      ),
     );
+    const knot = V(mid.x + 0.02 * s, mid.y, mid.z + 0.078);
+    for (const d of [-1, 1]) {
+      cord(
+        line(6, (t) =>
+          V(
+            knot.x + d * (0.008 + 0.03 * Math.sin(t * 2)),
+            knot.y - t * (0.13 + 0.03 * d),
+            knot.z + 0.012 * Math.sin(t * 3),
+          ),
+        ),
+        0.006,
+      );
+      // One loop of the bow each side.
+      cord(
+        line(12, (t) =>
+          V(
+            knot.x + d * 0.055 * Math.sin(Math.PI * t),
+            knot.y + 0.022 * Math.sin(2 * Math.PI * t) - 0.02 * Math.sin(Math.PI * t),
+            knot.z + 0.008,
+          ),
+        ),
+        0.006,
+      );
+    }
   }
   // Lined inside. Little light gets in at the mouth and some comes through the cloth, most of it
   // high up: every part can be made out, and only the far corners go dark.
@@ -459,10 +522,19 @@ export function tent(
     );
     // Nobody pulled its front edge straight.
     const loose = Math.max(0, 1 - (front - z) / 0.4);
+    const y = 0.035 + lip + 0.012 * loose * Math.sin(x * 9);
+    // Inside the lining at its own height, and at the slackest place near by.
+    const v1 = Math.min(1, 1 - y / H);
+    const wide = Math.min(
+      ...[-0.03, 0, 0.03].map((d) => {
+        const w = Math.min(1, Math.max(0, (1 - z / L) / 2 + d));
+        return sheet(1, w, v1, -0.045).x;
+      }),
+    );
     return V(
-      x * W * 0.9,
-      0.035 + lip + 0.012 * loose * Math.sin(x * 9),
-      z + 0.05 * loose * Math.sin(x * 5 + 1),
+      x * Math.min(W * 0.9, wide - 0.035),
+      y,
+      z - 0.05 * loose * (0.5 + 0.5 * Math.sin(x * 5 + 1)),
     );
   };
   sheetOf(

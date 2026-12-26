@@ -122,7 +122,7 @@ export function pebble(seed: string, detail: Detail): BufferGeometry {
 }
 
 /** A flat stone, half a metre high and 1 m from the middle to the side at size 1. */
-export function slab(seed: string): BufferGeometry {
+export function slab(seed: string, detail: Detail = 1): BufferGeometry {
   const rng = createRng(seed);
   const planes = block(rng, V(), 0.86, 0.5, 6);
   planes[0]!.d = 0.5;
@@ -131,7 +131,7 @@ export function slab(seed: string): BufferGeometry {
     const a = i * 1.257 + rng.float(-0.4, 0.4);
     planes.push({ n: V(Math.cos(a), -1, Math.sin(a)).normalize(), d: rng.float(0.72, 0.8) });
   }
-  return build(rng, [planes], 1, 0);
+  return build(rng, [planes], detail, 0);
 }
 
 /** Blocks as faces with worn edges, leaving out the first `hidden` faces of each. */

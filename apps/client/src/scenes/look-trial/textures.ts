@@ -226,6 +226,10 @@ export function leafAtlas(size = 1024): Texture {
   bleed(level.data, size);
   const cells = size / 2;
   const want = coverage(level.data, size, cells, 1);
+  // A cut-out seen from closer than its texels shows them as stairs. With an edge three texels
+  // wide the cut runs between them, smooth.
+  soften(level.data, size);
+  keepCoverage(level.data, size, want);
   const mipmaps = [{ data: level.data, width: size, height: size }];
   while (level.size > 1) {
     const half = level.size / 2;
@@ -237,30 +241,7 @@ export function leafAtlas(size = 1024): Texture {
             level.data[((y * 2 + dy) * level.size + x * 2 + dx) * 4 + c]!;
           next[(y * half + x) * 4 + c] = (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) >> 2;
         }
-    if (half >= 8) {
-      const cell = half / 2;
-      want.forEach((share, i) => {
-        let lo = 0.5;
-        let hi = 4;
-        for (let k = 0; k < 9; k++) {
-          const mid = (lo + hi) / 2;
-          if (coverage(next, half, cell, mid)[i]! < share) lo = mid;
-          else hi = mid;
-        }
-        const x0 = (i % 2) * cell;
-        const y0 = (i >> 1) * cell;
-        for (let y = y0; y < y0 + cell; y++)
-          for (let x = x0; x < x0 + cell; x++) {
-            const k = (y * half + x) * 4 + 3;
-            // Bends the ramp about the cut instead of scaling it: scaling pushes the soft edge to
-            // full and leaves steps the size of a texel along every leaf.
-            const cut = 127.5 / hi;
-            const a = next[k]!;
-            next[k] =
-              a < cut ? (a * 127.5) / cut : 127.5 + ((a - cut) * 127.5) / Math.max(1, 255 - cut);
-          }
-      });
-    }
+    if (half >= 8) keepCoverage(next, half, want);
     level = { size: half, data: next };
     mipmaps.push({ data: next, width: half, height: half });
   }
@@ -275,6 +256,46 @@ export function leafAtlas(size = 1024): Texture {
   t.anisotropy = 4;
   t.needsUpdate = true;
   return t;
+}
+
+/** Bends the alpha of each cell of the atlas until the cut leaves the share of it in `want`. */
+function keepCoverage(d: Uint8Array, size: number, want: readonly number[]): void {
+  const cell = size / 2;
+  want.forEach((share, i) => {
+    let lo = 0.5;
+    let hi = 4;
+    for (let k = 0; k < 9; k++) {
+      const mid = (lo + hi) / 2;
+      if (coverage(d, size, cell, mid)[i]! < share) lo = mid;
+      else hi = mid;
+    }
+    const x0 = (i % 2) * cell;
+    const y0 = (i >> 1) * cell;
+    for (let y = y0; y < y0 + cell; y++)
+      for (let x = x0; x < x0 + cell; x++) {
+        const k = (y * size + x) * 4 + 3;
+        // Bends the ramp about the cut instead of scaling it: scaling pushes the soft edge to
+        // full and leaves steps the size of a texel along every leaf.
+        const cut = 127.5 / hi;
+        const a = d[k]!;
+        d[k] = a < cut ? (a * 127.5) / cut : 127.5 + ((a - cut) * 127.5) / Math.max(1, 255 - cut);
+      }
+  });
+}
+
+/** Spreads the alpha over its neighbours (1-2-1 both ways). */
+function soften(d: Uint8Array, w: number): void {
+  const row = new Uint8Array(w);
+  for (const [along, next] of [
+    [1, w],
+    [w, 1],
+  ] as const)
+    for (let r = 0; r < w; r++) {
+      for (let i = 0; i < w; i++) row[i] = d[(r * next + i * along) * 4 + 3]!;
+      for (let i = 0; i < w; i++)
+        d[(r * next + i * along) * 4 + 3] =
+          (row[Math.max(0, i - 1)]! + 2 * row[i]! + row[Math.min(w - 1, i + 1)]! + 2) >> 2;
+    }
 }
 
 function flip(d: Uint8Array, w: number): Uint8Array<ArrayBuffer> {

@@ -31,7 +31,7 @@ const PARS = /* glsl */ `
 varying vec4 vSplat; varying vec2 vDrag; varying float vWet;
 uniform sampler2D ltLitter; uniform sampler2D ltTurf;
 uniform vec3 ltEarthA; uniform vec3 ltEarthB; uniform vec3 ltLeafA; uniform vec3 ltLeafB;
-uniform vec3 ltGreenA; uniform vec3 ltGreenB; uniform vec3 ltGreenC;`;
+uniform vec3 ltGreenA; uniform vec3 ltGreenB; uniform vec3 ltGreenC; uniform vec3 ltBladeA; uniform vec3 ltBladeB;`;
 
 /** Three painted floors, each winning where its own high points stand above the others'. */
 const SURFACE = /* glsl */ `
@@ -48,8 +48,15 @@ const SURFACE = /* glsl */ `
   float w2 = 1.0 - w0 - w1;
   vec3 dirt = mix( ltEarthB, ltEarthA, smoothstep( 0.2, 0.66, earth.r ) ) * ( 0.82 + 0.4 * broad );
   vec3 fallen = mix( ltLeafB, ltLeafA, smoothstep( 0.15, 0.85, leaves.r ) );
-  vec3 green = mix( ltGreenB, ltGreenA, smoothstep( 0.2, 0.75, turf.r ) );
-  green = mix( green, ltGreenC * ( 0.5 + turf.r ), vSplat.z );
+  // Underfoot the thatch is quiet, clumped in light and dark: every stem picked out is a scribble.
+  float thatch = smoothstep( 0.2, 0.75, turf.r );
+  thatch = mix( 0.15 + 0.7 * texture2D( ltDetail, gq * 0.31 ).g, thatch, 0.5 );
+  vec3 green = mix( ltGreenB, ltGreenA, thatch );
+  green = mix( green, ltGreenC * ( 0.55 + 0.75 * thatch ), vSplat.z );
+  // Where the blades end the ground takes their colour, tuft by tuft, so none are missed.
+  float ltBlades = smoothstep( 8.0, 24.0, distance( vLtWorld, cameraPosition ) ) * ( 1.0 - 0.5 * ltDk );
+  float tufty = texture2D( ltTurf, gq * 0.37 ).r * 0.6 + texture2D( ltDetail, gp * 0.16 ).g * 0.5;
+  green = mix( green, mix( ltBladeB, ltBladeA, smoothstep( 0.2, 0.72, tufty ) ), 0.8 * ltBlades );
   // Grass thins to a mown-looking lip, then dark damp soil, then the trail.
   float lip = w0 * ( 1.0 - smoothstep( 0.5, 0.95, vSplat.x ) );
   diffuseColor.rgb = ( dirt * ( 1.0 - 0.45 * lip ) * w0 + fallen * w1 + green * w2 ) * vSplat.w;
@@ -64,7 +71,7 @@ const SURFACE = /* glsl */ `
   diffuseColor.rgb *= ( 1.0 - 0.5 * furrow ) * ( 1.0 - 0.16 * scuff ) * ( 1.0 + 0.2 * rim );
   // Moss in cushions between the tufts, plain and soft where the turf is all blades.
   float cushion = w2 * smoothstep( 0.5, 0.58, texture2D( ltDetail, gq * 0.19 ).g + 0.25 * ( turf.g - 0.5 ) );
-  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.13, 0.2, 0.035 ) * ( 0.7 + 0.6 * turf.g ) * vSplat.w, 0.8 * cushion );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.13, 0.2, 0.035 ) * ( 0.7 + 0.6 * turf.g ) * vSplat.w, 0.8 * cushion * ( 1.0 - 0.7 * ltBlades ) );
   // Earth that has not dried since the last rain.
   float wet = w0 * ( vWet + ( earth.g - 0.4 ) * 0.35 );
   diffuseColor.rgb *= 1.0 - 0.4 * smoothstep( 0.3, 0.6, wet );
@@ -207,6 +214,9 @@ export function createGround(): Ground {
       ltGreenA: u('#6c8a3e'),
       ltGreenB: u('#2c5230'),
       ltGreenC: u('#7d9048'),
+      // The tips and the roots of the grass that stands on it.
+      ltBladeA: u('#94aa4c'),
+      ltBladeB: u('#3a5c35'),
     },
   };
   const mesh = new Mesh(g, trialMaterial({ detail: textures[0]!, soft: 0.8 }, extra));

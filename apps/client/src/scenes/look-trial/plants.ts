@@ -855,42 +855,44 @@ export function grass(
   return b.geometry();
 }
 
-/** A low rosette of broad, folded leaves with a pale rib. */
-export function rosette(seed: string, size: number, colors: LeafColors, steps = 5): BufferGeometry {
+/** A low rosette of broad leaves: each on its stalk, widest below the middle, drawn out to a point. */
+export function rosette(seed: string, size: number, colors: LeafColors, steps = 9): BufferGeometry {
   const rng = createRng(seed);
   const b = new Builder();
   const tint = ramp(colors);
   const color = new Color();
-  // Up close a leaf is pleated along its veins and has a pale rim; farther off, a plain fold.
-  const near = steps > 3;
-  const across = near ? [-1, -0.88, -0.6, -0.3, 0, 0.3, 0.6, 0.88, 1] : [-1, 0, 1];
+  const near = steps > 4;
+  const across = near ? [-1, -0.5, 0, 0.5, 1] : [-1, 0, 1];
   const last = across.length;
-  for (let i = 0; i < 12; i++) {
-    const a = i * 2.39996;
-    const young = 1 - i / 12;
-    const len = size * (0.65 + 0.5 * (i / 12)) * rng.float(0.88, 1.12);
+  const count = 12;
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.39996 + rng.float(-0.15, 0.15);
+    const young = 1 - i / count;
+    const len = size * (0.65 + 0.5 * (i / count)) * rng.float(0.86, 1.14);
     const out = V(Math.cos(a), 0, Math.sin(a));
     const side = V(-Math.sin(a), 0, Math.cos(a));
-    const rise = 0.35 + 0.65 * young;
+    const rise = 0.4 + 0.7 * young;
+    // Each leans a little to one side, and its edge waves at its own pace.
+    const lean = rng.float(-0.12, 0.12);
+    const wave = rng.float(0, 6.28);
+    const tone = rng.float(-0.05, 0.05);
     const base = b.count;
     for (let k = 0; k <= steps; k++) {
       const t = k / steps;
-      const mid = V(0, 0.03 + len * (rise * t - (0.35 + 0.5 * rise) * t * t), 0).addScaledVector(
-        out,
-        len * t,
-      );
-      const w = len * 0.3 * Math.sin(Math.PI * Math.min(1, 0.1 + 0.9 * t)) ** 0.75;
-      for (const [q, j] of across.entries()) {
+      const mid = V(0, 0.03 + len * (1.2 * rise * t - 0.78 * rise * t * t - 0.13 * t ** 3), 0)
+        .addScaledVector(out, len * t * (1 - 0.06 * t * t))
+        .addScaledVector(side, len * lean * t * t);
+      const u = Math.max(0, (t - 0.1) / 0.9);
+      const w = len * (0.018 + 0.74 * u ** 0.6 * (1 - u) ** 0.9) * (t === 1 ? 0 : 1);
+      for (const j of across) {
         const p = mid.clone().addScaledVector(side, j * w);
-        const rib = near && Math.abs(j) < 0.88 ? (q % 2 ? -1 : 1) : 0;
-        p.y += Math.abs(j) * w * 0.32 + rib * 0.011 * Math.sin(Math.PI * t);
+        // A trough along the rib, round and not folded, with a ripple along the rim.
+        p.y += j * j * w * 0.3 + Math.abs(j) ** 3 * w * 0.12 * Math.sin(t * 11 + wave + j);
         const n = V(0, 1, 0)
-          .addScaledVector(side, -j * 0.55)
-          .addScaledVector(out, 0.3)
+          .addScaledVector(side, -j * 0.42)
+          .addScaledVector(out, 0.55 * t)
           .normalize();
-        const edge = near && Math.abs(j) === 1 ? 0.5 : 0;
-        const vein = near ? 0.13 * rib : 0;
-        tint(0.12 + 0.42 * t + (j ? 0 : 0.28) + vein + edge + rng.float(-0.03, 0.03), color);
+        tint(0.16 + 0.4 * t + (j ? 0.1 * Math.abs(j) : 0.26 * (1 - t)) + tone, color);
         b.vertex(p, n, color, SOLID.u, SOLID.v, 0.25 * t);
       }
     }
@@ -918,9 +920,9 @@ export function spike(
   const stem = (t: number) => V(height * (0.1 * t + 0.13 * t * t), height * t, 0);
   tube(
     b,
-    [0, 0.35, 0.7, 1].map((t) => ({
+    [0, 0.25, 0.5, 0.75, 1].map((t) => ({
       at: stem(t),
-      radius: 0.011 * (1.2 - t),
+      radius: 0.0135 * (1.25 - t),
       color: green,
       wind: 0.6 * t,
     })),
@@ -937,7 +939,7 @@ export function spike(
     // Most hang to the side the stem leans to; the topmost are still buds.
     const a = 1.15 * Math.sin(i * 2.39996) + rng.float(-0.3, 0.3);
     const bud = smoothBud((t - 0.78) / 0.2);
-    const long = height * 0.088 * (1.12 - 0.45 * t) * (1 - 0.45 * bud);
+    const long = height * 0.088 * (1.12 - 0.45 * t) * (1 - 0.45 * bud) * 1.1;
     const out = V(Math.cos(a), -0.85 - rng.float(0, 0.35), Math.sin(a)).normalize();
     const color = tone
       .clone()
@@ -946,7 +948,8 @@ export function spike(
     // Round at the shoulder, straight down the side, then a lip that turns out.
     const shape: readonly (readonly [along: number, wide: number, light: number])[] = detail
       ? [
-          [0, 0.12, 0.6],
+          [0, 0.1, 0.6],
+          [0.34, 0.3, 0.9],
           [1, 0.42, 1],
         ]
       : [
@@ -956,14 +959,15 @@ export function spike(
           [0.86, 0.36, 0.98],
           [1, 0.36 + 0.17 * (1 - bud), 1.18],
         ];
-    const at = (k: number) => stem(t).addScaledVector(out, 0.012 + long * k);
+    const at = (k: number) => stem(t).addScaledVector(out, long * k);
     tube(
       b,
-      shape.map(([k, wide, light]) => ({
+      // It grows out of the stem by a green cup.
+      shape.map(([k, wide, light], n) => ({
         at: at(k),
         radius: long * wide,
-        color: color.clone().multiplyScalar(light),
-        wind: 0.5,
+        color: n ? color.clone().multiplyScalar(light) : green,
+        wind: 0.6 * t,
       })),
       detail ? 4 : 8,
     );

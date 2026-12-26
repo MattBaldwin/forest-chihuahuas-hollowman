@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRng } from '@fch/shared';
 import {
   BoxGeometry,
+  type BufferGeometry,
   type InstancedMesh,
   Mesh,
   MeshBasicMaterial,
@@ -572,5 +573,23 @@ describe('look trial: the menu choice and the walk', () => {
     expect(drawn(eye, 0, [lure], [tree])).toBe(false);
     expect(drawn(eye, 0, [{ ...lure, reach: 15 }], [])).toBe(false);
     expect(drawn(eye, 1, [lure], [])).toBe(false);
+  });
+
+  it('draws the same figure of branches from far off, for much less', () => {
+    const box = (g: BufferGeometry) => {
+      g.computeBoundingBox();
+      return [...g.boundingBox!.min.toArray(), ...g.boundingBox!.max.toArray()];
+    };
+    const [effigy, cairn] = [TRACES.effigy(), TRACES.cairn()];
+    for (const [near, far] of [
+      [effigy.shape, effigy.far],
+      [cairn.shape, cairn.far],
+      [stickman(), stickman(undefined, true)],
+      [hanging(), hanging(undefined, undefined, true)],
+    ] as const) {
+      const [a, b] = [box(near), box(far!)];
+      a.forEach((v, i) => expect(Math.abs(v - b[i]!)).toBeLessThan(0.1));
+      expect(far!.index!.count).toBeLessThan(0.45 * near.index!.count);
+    }
   });
 });

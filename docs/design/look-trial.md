@@ -59,6 +59,8 @@ A reviewer liked the speed test but asked whether it was a horror game. The dayl
 - **A watcher** at the edge of every dark place, half behind the nearest trunk, and never within 13 m. At night it is a tall black shape with two pale eyes. By day a solid one read as a cardboard cut-out, so there it is a soft-edged shade without eyes that comes and goes, about twenty seconds in each minute (`lurks`).
 - **Lanterns** light the three nearest at night from the surface shader (`ltLamps`), with no shadows and no extra lights in the pool.
 
+**Figures of branches** (`sticks.ts`). `branch` is a crooked limb that thins, swells at its knots and forks; `binding` is cord round a joint; `scrap` is a torn strip of cloth. A `Builder(true)` makes the same figure in a fifth of the triangles, for far away and for shadows. It draws the same numbers from the seeded generator, so no limb moves when the models change; a test compares their outlines. Without it one place of 64 drew 757 k of 715 k.
+
 ## The trail
 
 It is at its widest in the camp and closes in on the way out (`closing` in `layout.ts`), with darker, damper earth, litter, roots across it by rule (`roots`) and puddles where the ground is level (`aWet`).
@@ -134,7 +136,7 @@ Medium, at the start of the game, with the full light pool a phone uses (`&stats
 | Triangles, portrait         | 6.18 M (one shadow light)    | 538 k                     | 800 k       |
 | Triangles, landscape        | 6.18 M (one shadow light)    | 694 k                     | 800 k       |
 | Draws, portrait / landscape | 115 / 118 (one shadow light) | 240 / 255                 | 600         |
-| Shader programs             | not measured                 | 49 (Low 37)               | 60 (Low 40) |
+| Shader programs             | not measured                 | 47 (Low 37)               | 60 (Low 40) |
 | GPU memory                  | not measured                 | 86 MB (before the traces) | 256 MB      |
 
 Programs are counted after the loading-screen warm-up a phone runs, in single player. They were 85 (Low 73): `compileAsync` compiles everything in the scene graph, drawn or not, so the old body under the player, the old sky and the old fire ring were all built. The warm-up now leaves out a mesh on no layer (`layers.disableAll()`), and in the trial's single player it skips the stand-ins for players who join, fall or are cut, because nobody else exists there. Co-op keeps them, so it is still over. The ordinary game is unchanged at 75 (Low 66), over its limits. Memory comes from the overlay in an older frame. Worst of 64 random places and headings, four of them with people in view (landscape, 3152ec65): Medium 705 k triangles, shadows included, and 269 draws; Low 251 k triangles and 121 draws, with no shadows. Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.** To time the melting there, open a review build with `?look=trial&stats=1`, then again with `&fade=off`, standing in the same place among trees.
@@ -149,6 +151,10 @@ How it got there, all in `scatter.ts` and `plants.ts`:
 - The flashlight draws a shadow map of its own, so it only gets casters within 14 m. A capture without `&stats=1` or `WARM=1` misses this cost.
 
 **Edge light** (`ltBroad`) fades out on anything narrower than about 28 pixels across and is gone under 9, measured from how fast the surface turns, so it covers small near things as well as far ones. Without it a far figure's outline at night broke into bright steps. It made no difference to the logs' edges, which are the case below.
+
+**One way to draw a set piece.** Tower, tent and chairs go through `Scatter` as well, single as they are. An instanced and a plain mesh with the same material need a shader program each, so mixing them costs two on Low, which has three to spare.
+
+**Dark feet in a beam.** A blade's foot is painted so dark that a flashlight hardly shows on it and the blue of the moon wins: the blade looks cut in two. In warm light at night leaves and grass therefore have a least colour (`fill` in `material.ts`), which stands for what the blades round them scatter.
 
 **Antialiasing** is on: the phone's preset (Medium) draws the scene into a half-float target with 4 samples a pixel, and turning it off is plainly worse. The steps still seen on hard edges come from only 4 samples, averaged before tone mapping, and from a picture drawn at 2 pixels a point and stretched to the iPhone's 3. The samples take about 63 MB on an iPhone-sized screen (1688 × 780 × 4 samples × 12 bytes of colour and depth). SMAA on top of it softens edges a little more, but the presets are shared with the normal game. What either costs in time is not measured.
 

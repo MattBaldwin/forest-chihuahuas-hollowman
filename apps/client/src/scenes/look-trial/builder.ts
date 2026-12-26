@@ -12,6 +12,13 @@ export class Builder {
   readonly card: number[] = [];
   readonly index: number[] = [];
 
+  /** `plain`: the same shape in few triangles, for far away and for shadows (`sticks.ts`). */
+  readonly plain: boolean;
+
+  constructor(plain = false) {
+    this.plain = plain;
+  }
+
   get count(): number {
     return this.position.length / 3;
   }
