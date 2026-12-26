@@ -147,13 +147,23 @@ export class Inertializer {
 
   private begin(dt: number): void {
     const { bones, from, shown, speed, target } = this;
+    // On its way out of a move broken off, a limb is swung and rolled apart: the two together are
+    // no speed of the arm's, and to run on with it threw the hand most of a metre in one frame.
+    const brokenOff = this.broken && this.active;
+    if (brokenOff) speed.fill(0);
+    // No join at all is for bones that are where the walk wants them. Still on their way there out of
+    // the last move, they would be put down in one frame, and all the body hangs from the hips: they go with the rest.
+    this.haste =
+      this.active && this.haste < Infinity
+        ? Math.min(this.haste, this.requestedHaste)
+        : this.requestedHaste;
     this.seconds = this.requested;
-    this.haste = this.requestedHaste;
     this.broken = this.requestedBroken;
     this.onward = this.requestedOnward;
     let furthest = 0;
     // The difference is measured where the old motion would be this frame.
-    this.t = -dt;
+    // (With no motion to run on with, it sets off at once.)
+    this.t = brokenOff ? 0 : -dt;
     for (let i = 0; i < bones.length; i++) {
       const b = bones[i]!;
       const s = i * 7;

@@ -19,9 +19,9 @@ const CATCHES = 20;
 /** How fast a foot goes, over the ground or under the body, whichever is less (m/s). */
 const FOOT = 8.5;
 /** …of one who stands and reels from a blow: over three frames of a film, not in two. */
-const FOOT_REELS = 5.7;
+const FOOT_REELS = 4.7;
 /** Slower than this (m/s) it stands; one thrown faster has to catch itself. */
-export const STANDS_STILL = 1.2;
+const STANDS_STILL = 1.5;
 /** It keeps watch this long after the last thing that moved them (s). */
 const AFTER = 0.5;
 /** Further than this in a frame (m) the body was put somewhere else. */
@@ -57,8 +57,8 @@ export class BodyPace {
 
   /**
    * `active`: something moves hips or feet over the animation, or has the body in a blow. `blow`: it
-   * is on its way through one, with nothing else at its legs. `reels`: it was struck, and does
-   * nothing else with its legs. (One still being thrown takes the quick steps that takes.)
+   * is on its way through one, with nothing else at its legs. `reels`: nothing
+   * but the blow it took, or the way back from its own, is at them. (One still being thrown takes the quick steps that takes.)
    */
   update(dt: number, active: boolean, blow: boolean, reels = false): void {
     const { watch } = this;
