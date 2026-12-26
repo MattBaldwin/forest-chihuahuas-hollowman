@@ -183,6 +183,8 @@ export interface Defender {
   armor: number;
   /** Fraction of each damage type ignored (1 = immune, negative = weak). */
   resist: Readonly<Record<DamageType, number>>;
+  /** Weak to area attacks (#49): a swing at least `minArc` radians wide does `multiplier`×. */
+  area?: { minArc: number; multiplier: number };
 }
 
 export type HitOutcome =
@@ -236,6 +238,10 @@ export function resolveHit(
   config: CombatConfig,
 ): HitOutcome {
   if (isInvulnerable(d.combat, config)) return { kind: 'EVADED' };
+  // A sweep wide enough to catch several at once breaks what is weak to it (#49).
+  if (d.area && attack.arc >= d.area.minArc - 1e-9) {
+    attack = { ...attack, damage: attack.damage * d.area.multiplier };
+  }
   const facing = d.combat.action === 'BLOCK' && inBlockArc(d, attackerX, attackerZ, config);
   if (facing && isParrying(d.combat, config)) {
     return { kind: 'PARRIED', attackerStagger: msToTicks(config.parryStaggerMs) };

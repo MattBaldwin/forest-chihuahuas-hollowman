@@ -1,3 +1,4 @@
+import type { CampfireRuntime } from '../camp/campfire';
 import type { Rng } from '@fch/shared';
 import type { GameMode, InputCommand } from '@fch/protocol';
 import type { World } from 'bitecs';
@@ -79,6 +80,8 @@ export interface SimContext {
   readonly othersAround?: () => readonly Body[];
   /** Whether water too deep to wade stands here (#310); none without a generated world. */
   readonly deepWaterAt: (x: number, z: number) => boolean;
+  /** The camp fire (#52), when this game simulates it. */
+  readonly campfire?: CampfireRuntime;
   /** Who is looking at what (#45); absent in prediction. */
   readonly observation?: Observation;
 }

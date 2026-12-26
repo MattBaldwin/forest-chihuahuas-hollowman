@@ -2,7 +2,7 @@
  * Who the local player can bump into (#331), read from the newest snapshot for prediction. The rule
  * itself (who takes up room, how bodies push) is the sim's `soft-bodies`.
  */
-import type { EntityState } from '@fch/protocol';
+import type { EntityId, EntityState } from '@fch/protocol';
 import { DEFAULT_CHARACTER, takesRoom, type Body } from '@fch/sim';
 
 /** Nobody further off than this (m) is reached before the next few snapshots. */
@@ -18,12 +18,23 @@ export class BodiesNear {
   private readonly list: Body[] = [];
   private readonly pool: { -readonly [K in keyof Body]: Body[K] }[] = [];
 
-  read(entities: Iterable<EntityState>, at: { x: number; z: number }): readonly Body[] {
+  /** Whoever the sim lets players pass through (a flier, #47), besides those `takesRoom` knows of. */
+  private readonly passable: (id: EntityId) => boolean;
+
+  constructor(passable: (id: EntityId) => boolean = () => false) {
+    this.passable = passable;
+  }
+
+  read(
+    entities: Iterable<readonly [EntityId, EntityState]>,
+    at: { x: number; z: number },
+  ): readonly Body[] {
     this.list.length = 0;
-    for (const e of entities) {
+    for (const [id, e] of entities) {
       const t = e.transform;
       if (!t || !e.combat || e.kind === 'PLAYER' || !takesRoom(e.combat)) continue;
       if (Math.abs(t.x - at.x) > NEAR || Math.abs(t.z - at.z) > NEAR) continue;
+      if (this.passable(id)) continue;
       const b = (this.pool[this.list.length] ??= {
         x: 0,
         y: 0,

@@ -240,8 +240,8 @@ export class Predictor {
   }
 
   /** The attack `buttons` would start on the next tick, or null (see `Sim.previewAttack`). */
-  previewAttack(buttons: number): ResolvedAttack | null {
-    return this.sim.previewAttack(Predictor.ID, buttons);
+  previewAttack(buttons: number, afterDodge = false): ResolvedAttack | null {
+    return this.sim.previewAttack(Predictor.ID, buttons, afterDodge);
   }
 
   /**

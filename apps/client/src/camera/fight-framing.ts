@@ -77,12 +77,14 @@ export function underButtons(view: Readonly<FramingView>, far: number, aside: nu
 
 /** Well in the picture and clear of the buttons, beside the player rather than behind their head. */
 function beside(view: Readonly<FramingView>, far: number, aside: number): boolean {
+  const apart = Math.abs(acrossScreen(view, far, aside) - acrossScreen(view, 0, 0));
+  return ahead(view, far, aside) && apart >= Math.min(BESIDE, BESIDE_WIDE / view.halfWidth);
+}
+
+/** The same, but for how far apart the two are: this near, there may be no room for more. */
+function ahead(view: Readonly<FramingView>, far: number, aside: number): boolean {
   if (Math.abs(wrapAngle(aside)) > AHEAD_OF || underButtons(view, far, aside) > 0) return false;
-  const x = acrossScreen(view, far, aside);
-  return (
-    Math.abs(x) <= WELL_IN &&
-    Math.abs(x - acrossScreen(view, 0, 0)) >= Math.min(BESIDE, BESIDE_WIDE / view.halfWidth)
-  );
+  return Math.abs(acrossScreen(view, far, aside)) <= WELL_IN;
 }
 
 /** All of them in the picture and clear of the buttons, wherever that is. */
@@ -139,10 +141,14 @@ function turnToSee(view: Readonly<FramingView>, far: number, aside: number): num
 export const GENTLE = (75 * Math.PI) / 180;
 /** The view holds still through the lunge: until the feet come down (s). */
 export const LUNGE = 0.3;
+/** The stick let go in the dodge itself: it need not wait for that, only for the push-off (s). */
+const PUSHED_OFF = 0.12;
 /** Let go, it comes round this fast (rad/s). */
 export const COME_ROUND = (90 * Math.PI) / 180;
 /** Running on this long after the dodge or the blow (s), they are leaving the fight. */
 export const LEAVING_AFTER = 0.9;
+/** …sooner past someone on the buttons' side, who is under them by then whatever it does. */
+export const LEAVING_BUTTONS = 0.55;
 /** Come round to someone struck at, it is there when they are this near straight ahead (rad). */
 const THERE = (2 * Math.PI) / 180;
 
@@ -156,6 +162,8 @@ export class FightFraming {
   /** [0]: how fast the view turns now (rad/s). In a typed array: see `ThirdPersonCamera.thin`. */
   private readonly rate = new Float64Array(1);
   private yielded = false;
+  private dodging = false;
+  private swinging = false;
   /** The player dodged round them: 1 on their right (the view comes round to the left), or -1. */
   private round: 1 | -1 | 0 = 0;
   private asked: Asked = 'NO';
@@ -187,6 +195,21 @@ export class FightFraming {
     this.asked = 'NO';
     this.arrived = false;
     this.since[0] = 0;
+  }
+
+  /**
+   * What the player does this frame, as it is drawn; true as a dodge or a blow begins (`take`). A
+   * blow out of a dodge goes on with the turn that one began. One drawn back as the dodge lands is
+   * still the dodge: taken for a new fight, it would forget who that went round, and strike past
+   * them.
+   */
+  watch(dodging: boolean, swinging: boolean, round: 1 | -1 | 0): boolean {
+    swinging &&= !dodging;
+    const begins = (dodging && !this.dodging) || (swinging && !this.swinging);
+    this.dodging = dodging;
+    this.swinging = swinging;
+    if (begins && (dodging || !this.past)) this.take(dodging ? round : 0);
+    return begins;
   }
 
   /** The player has dodged round someone, and the view has not come round to them since. */
@@ -228,8 +251,9 @@ export class FightFraming {
   }
 
   /** They ran on, past the enemy, and are leaving the fight. */
-  get leaving(): boolean {
-    return this.round !== 0 && this.asked === 'NO' && this.since[0]! > LEAVING_AFTER;
+  leaving(buttons: 1 | -1): boolean {
+    const after = this.round === -buttons ? LEAVING_BUTTONS : LEAVING_AFTER;
+    return this.round !== 0 && this.asked === 'NO' && this.since[0]! > after;
   }
 
   /** The blow is over: once the view has come round, it is an ordinary fight again. */
@@ -245,8 +269,10 @@ export class FightFraming {
     if (this.round === 0 || this.asked === 'NO') return 0;
     const least = this.asked === 'STRIKE' && this.held;
     if (this.asked === 'SEE' || least) {
-      if (this.since[0]! < LUNGE) return 0;
-      const by = turnUntil(least ? whole : beside, view, far, aside, this.round);
+      if (this.since[0]! < (least ? LUNGE : PUSHED_OFF)) return 0;
+      let by = turnUntil(least ? whole : beside, view, far, aside, this.round);
+      // The first place that will do is the one furthest from behind the player's head.
+      if (by < 0 && !least) by = turnUntil(ahead, view, far, aside, this.round);
       if (by >= 0 || least) return Math.max(0, by) * this.round;
     }
     // To the one side only: never there and back in one dodge.

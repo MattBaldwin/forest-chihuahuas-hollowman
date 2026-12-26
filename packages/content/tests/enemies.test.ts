@@ -6,6 +6,7 @@ import EnemyType from '../src/types/enemy';
 import ItemType from '../src/types/item';
 import GoreProfileType from '../src/types/gore-profile';
 import MovesetType from '../src/types/moveset';
+import TreeSpeciesType from '../src/types/tree-species';
 
 const enemy = (over: Record<string, unknown> = {}) => ({
   id: 'enemy.test-shambler',
@@ -82,13 +83,15 @@ describe('enemies (#44)', () => {
     expect(issuesFor([enemy({ loot: 'Not An Id' })]).join()).toMatch(/loot-table/);
   });
 
-  it('loads with the game content: the plain test enemy, the Hollowed (#46), Bark Skins (#48), Snot Meat (#50), the wild chihuahua body (#64)', () => {
+  it('loads with the game content: the plain test enemy, the Hollowed (#46), Needle Crows (#47), Bark Skins (#48), Rattlers (#49), Snot Meat (#50), the wild chihuahua body (#64)', () => {
     const content = loadGameContent();
     const enemies = content.all(EnemyType);
     expect(enemies.map((e) => e.id).sort()).toEqual([
       'enemy.bark-skin',
       'enemy.hollowed',
+      'enemy.needle-crow',
       'enemy.practice-hollowed',
+      'enemy.rattler',
       'enemy.snot-meat',
       'enemy.wild-chihuahua',
     ]);
@@ -97,6 +100,37 @@ describe('enemies (#44)', () => {
     expect(practice.ai.alertRadius).toBe(0); // hunts alone: the default
     // It commits to a swing: it turns slower while winding up than when walking.
     expect(practice.ai.attackTurnRateDegrees).toBeLessThan(practice.ai.turnRateDegrees);
+  });
+
+  it('makes Rattlers shrieking, swarming packs with sharp ears, weak to sweeps (#49)', () => {
+    const content = loadGameContent();
+    const r = content.require(EnemyType, 'enemy.rattler');
+    expect(r.ai.shriek).toBeDefined();
+    expect(r.ai.swarm).toBeDefined();
+    expect(r.perception.hearing).toBeGreaterThan(2);
+    expect(r.areaWeakness?.multiplier).toBeGreaterThan(1);
+    expect(r.light.kind).toBe('AVOID'); // a minion: no firelight
+    // They come in packs, after dark.
+    for (const id of ['enemy-table.whispering-pines', 'enemy-table.drowned-hollow']) {
+      const entry = content.require(EnemyTableType, id).entries.find((e) => e.enemy === r.id);
+      expect(entry?.pack).toEqual({ min: 3, max: 5 });
+      expect(entry?.phases).toEqual(['DUSK', 'NIGHT']);
+    }
+    // Nothing else shrieks or swarms.
+    for (const e of content.all(EnemyType)) {
+      if (e.id !== r.id) expect(e.ai.shriek ?? e.ai.swarm ?? e.areaWeakness).toBeUndefined();
+    }
+  });
+
+  it('refuses a pack whose max is under its min', () => {
+    const issues = issuesFor([
+      enemy(),
+      {
+        id: 'enemy-table.test-bad-pack',
+        entries: [{ enemy: 'enemy.test-shambler', weight: 1, pack: { min: 4, max: 2 } }],
+      },
+    ]);
+    expect(issues.join('\n')).toMatch(/pack/);
   });
 
   it('makes Snot Meat a thief who moves only unseen and keeps out of firelight (#50)', () => {
@@ -122,6 +156,19 @@ describe('enemies (#44)', () => {
   it('refuses a thief that prefers something that is not an item', () => {
     const issues = issuesFor([enemy({ ai: { thief: { prefers: ['item.no-such-thing'] } } })]);
     expect(issues.join('\n')).toMatch(/prefers/);
+  });
+
+  it('makes Needle Crows fliers that perch on crow perches, shy of fire (#47)', () => {
+    const content = loadGameContent();
+    const crow = content.require(EnemyType, 'enemy.needle-crow');
+    expect(crow.flight?.perchTag).toBe('crow');
+    expect(crow.flight!.diveSpeed).toBeGreaterThan(crow.flight!.climbSpeed);
+    expect(crow.light.kind).toBe('AVOID');
+    // Some tree species carry the perches it looks for.
+    const species = content.all(TreeSpeciesType);
+    expect(species.some((t) => t.perches.some((p) => p.tags.includes('crow')))).toBe(true);
+    // Nothing else flies.
+    for (const e of content.all(EnemyType)) if (e.id !== crow.id) expect(e.flight).toBeUndefined();
   });
 
   it('makes Bark Skins pass for trees, stalk unseen, wait in reach, and burn (#48)', () => {

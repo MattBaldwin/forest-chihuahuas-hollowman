@@ -136,9 +136,17 @@ const health = () => ({
  * What protects an entity from damage (#39): flat `armor` against physical hits (players: their
  * ARMOR stat, refreshed every tick) and, per damage type, the fraction ignored (negative: weak).
  */
+/** A blow whose swing is at least `minArc` radians wide does `multiplier` times its damage (#49). */
+export interface AreaWeakness {
+  minArc: number;
+  multiplier: number;
+}
+
 const damageResistance = () => ({
   armor: [] as number[],
   resist: [] as Record<DamageType, number>[],
+  /** Weak to area attacks (#49): wide sweeps do more; undefined for most. */
+  area: [] as (AreaWeakness | undefined)[],
 });
 
 /** A fighter (#39): its combat state machine, side, and this tick's effect on its movement. */
@@ -170,6 +178,8 @@ const combatProfile = () => ({
   attackSpeed: [] as number[],
   /** How hard it is to shove aside (#331; 1: a grown person). */
   weight: [] as number[],
+  /** Takes no room: players pass through it, and it through them (a flier, #47). */
+  passable: [] as boolean[],
   /** Its tier for kill XP (#43); undefined gives no XP (training targets). */
   xpTier: [] as (number | undefined)[],
   /** The `loot-table` it drops when defeated (#37), if any. */

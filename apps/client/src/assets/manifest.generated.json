@@ -156,6 +156,18 @@
       "kind": "audio",
       "bytes": 35130
     },
+    "creature/rattle.aac": {
+      "url": "/assets/audio/creature/rattle.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 44530
+    },
+    "creature/rattle": {
+      "url": "/assets/audio/creature/rattle.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 39072
+    },
     "creature/wood-creak.aac": {
       "url": "/assets/audio/creature/wood-creak.aac.m4a",
       "bundle": "audio",
@@ -731,6 +743,8 @@
       "creature/hollowman-breathing",
       "creature/hollowman-growl-distant.aac",
       "creature/hollowman-growl-distant",
+      "creature/rattle.aac",
+      "creature/rattle",
       "creature/wood-creak.aac",
       "creature/wood-creak",
       "foley/blow-body.aac",

@@ -102,7 +102,12 @@ export interface LocalGameOptions {
     targetFights?: boolean;
     /** The target swings flat at head height (`spar-content.ts`). */
     flat?: boolean;
-    second?: { ahead: number; right: number } | undefined;
+    others?: { ahead: number; right: number }[];
+    /**
+     * An `enemy` ID: they are real ones, not scripted. They come at the player's first press of any
+     * button: loading takes as long as it takes, and they would have won by the end of it.
+     */
+    foe?: string | undefined;
     deathRules?: DeathRulesDef;
     downYou?: boolean;
   };
@@ -127,6 +132,11 @@ export interface LocalGameOptions {
    * `?chihuahuas=on`; test-kit builds only). Absent: the session preset decides (off in all).
    */
   chihuahuaEncounters?: boolean;
+  /**
+   * Simulate the camp fire for this game (#52: `?campfire=on`; test-kit builds only). Absent: the
+   * session preset decides (off in all).
+   */
+  campfireOn?: boolean;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -174,6 +184,8 @@ export class LocalGameHost {
   private entityId: number | undefined;
   /** While paused no tick runs, so nothing in the world moves (#36). Intents are still answered. */
   private paused = false;
+  /** Real enemies of the sparring ground, until the player's first press (`sparring.foe`). */
+  private foes: { id: string; at: SparSpawn['position']; yaw: number }[] = [];
   /** Sparring fighters (`?spar=1`) and how each is scripted. */
   private readonly sparring: { eid: number; role: SparRole; yaw: number }[] = [];
   /**
@@ -226,6 +238,7 @@ export class LocalGameHost {
       ...(start ? { start } : {}),
       ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
+      ...(this.options.campfireOn ? { campfireOn: true } : {}),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),
@@ -282,6 +295,8 @@ export class LocalGameHost {
       ...sim.packSync(), // where the player's packs lie (#42)
       sim.partySync(LOCAL_PLAYER_ID),
       sim.wildChihuahuaSync(),
+      sim.enemySync(), // which enemy each is, for its sounds (#49)
+      sim.campfireSync(), // the camp fire, when this game simulates it (#52)
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
@@ -295,7 +310,8 @@ export class LocalGameHost {
       targetAhead,
       targetHeight,
       targetFights,
-      second,
+      others,
+      foe,
       downYou = false,
     } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
@@ -320,9 +336,11 @@ export class LocalGameHost {
       targetHealth !== undefined,
       targetHeight,
       targetFights,
-      second,
-    ))
-      this.spawnSparFighter(sim, spawn);
+      others,
+    )) {
+      if (foe) this.foes.push({ id: foe, at: spawn.position, yaw: spawn.yaw });
+      else this.spawnSparFighter(sim, spawn);
+    }
     sim.events.drain();
   }
 
@@ -440,7 +458,11 @@ export class LocalGameHost {
       this.resync = true;
     } else if (message.type === 'INPUT') {
       if (message.ackTick !== undefined) this.stream.ack(message.ackTick);
-      for (const cmd of sanitizeInputBatch(message.commands)) sim.applyInput(LOCAL_PLAYER_ID, cmd);
+      for (const cmd of sanitizeInputBatch(message.commands)) {
+        sim.applyInput(LOCAL_PLAYER_ID, cmd);
+        if (cmd.buttons === 0) continue;
+        for (const f of this.foes.splice(0)) sim.spawnEnemy(f.id, f.at, f.yaw);
+      }
     } else if (message.type === 'INTENT' && Number.isSafeInteger(message.requestId)) {
       // In-game intents go to the sim; always answer, so the client never waits (as the room does).
       const intent = message.intent as { type?: unknown } | null | undefined;

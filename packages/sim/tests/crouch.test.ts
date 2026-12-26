@@ -292,3 +292,47 @@ describe('sight (#333)', () => {
     expect(seen(CROUCH, null)).toBe(true);
   });
 });
+
+describe('enemies round a crouched player (#333)', () => {
+  /** The nearest any of them comes, centre to centre, over ten seconds (m). */
+  function nearest(kind: string, enemies: number, push: Partial<InputCommand>) {
+    const sim = createSim({
+      seed: 'near',
+      mode: 'MULTIPLAYER',
+      content: loadGameContent(),
+      staticWorld: FLAT_GROUND,
+      config: { combat: { playerHealthMax: 1e5 } },
+    });
+    sim.addPlayer('p', { displayName: 'P' });
+    sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, x: 0, y: 0.05, z: 0 });
+    // From in front, where the player sees them coming.
+    const ids = Array.from({ length: enemies }, (_, k) =>
+      sim.spawnEnemy(kind, { x: (k - (enemies - 1) / 2) * 1.2, z: -4 }, Math.PI),
+    );
+    let near = Infinity;
+    for (let i = 1; i <= 200; i++) {
+      sim.applyInput('p', { ...emptyInput(i, sim.tick + 1), ...push });
+      sim.tickOnce();
+      const me = sim.getPlayerMotion('p')!;
+      const { entities } = sim.snapshot();
+      for (const id of ids) {
+        const at = entities[id]!.transform!;
+        near = Math.min(near, Math.hypot(at.x - me.x, at.z - me.z));
+      }
+    }
+    sim.dispose();
+    return near;
+  }
+
+  it.each([
+    ['enemy.hollowed', 1],
+    ['enemy.hollowed', 3],
+    ['enemy.rattler', 1],
+    ['enemy.rattler', 3],
+  ] as const)('%s, %i at once: come no nearer than to one who stands', (kind, enemies) => {
+    const stands = nearest(kind, enemies, {});
+    // They did come.
+    expect(stands).toBeLessThan(2);
+    expect(nearest(kind, enemies, { buttons: CROUCH })).toBeGreaterThan(stands - 0.02);
+  });
+});

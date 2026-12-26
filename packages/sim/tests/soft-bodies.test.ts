@@ -44,6 +44,21 @@ function arena(world: StaticWorldData = FLAT_GROUND, players = ['p']) {
 }
 
 describe('soft bodies', () => {
+  it('a flier takes no room: players walk through where it hovers, and it is not moved (#47)', () => {
+    const { sim, step, at, of } = arena();
+    const eid = sim.spawnCombatant({
+      faction: 'HOLLOW',
+      position: { x: 0, y: 1, z: -2 },
+      healthMax: 12,
+      hitbox: { radius: 0.2, height: 0.35 },
+      passable: true,
+    });
+    for (let i = 0; i < 40; i++) step({ moveY: 1 });
+    expect(at().z).toBeLessThan(-6);
+    expect(Math.abs(at().x)).toBeLessThan(0.01);
+    expect(of(eid)).toMatchObject({ x: 0, z: -2 });
+  });
+
   it.each([0, SPRINT])(
     'nobody walks or sprints through a standing enemy (buttons %i)',
     (buttons) => {

@@ -10,6 +10,36 @@ export const FIGHT_FAR = 7.5;
 /** A swing's first blow has landed by now, as drawn (s). */
 const LANDED = 0.3;
 
+/** Another has to be this much nearer before the view follows them instead (m). */
+const NEARER = 0.4;
+
+/**
+ * Whom the player trades blows with, for the view to follow: the one they already do, unless
+ * another in `range` is clearly nearer. `off`: how far each is (m).
+ */
+export class Trading<Id> {
+  private best = Infinity;
+  private id: Id | null = null;
+
+  /** Ask again: `now` is whom they fight already. */
+  begin(): void {
+    this.best = Infinity;
+    this.id = null;
+  }
+
+  see(id: Id, off: number, range: number, now: Id | null): void {
+    if (off >= range) return;
+    const far = id === now ? off - NEARER : off;
+    if (far >= this.best) return;
+    this.best = far;
+    this.id = id;
+  }
+
+  get with(): Id | null {
+    return this.id;
+  }
+}
+
 export class FightView {
   /** The view to take (`CameraInput`). */
   fighting = false;

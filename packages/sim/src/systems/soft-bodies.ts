@@ -8,7 +8,7 @@ import { defineSystem, type SimContext } from './types';
  * where the others stood as the tick began, so nobody goes first. The motor then moves them, so
  * walls and slopes still have the last word.
  *
- * Passable: players to each other (a doorway never jams), whoever is down, and a dodge.
+ * Passable: players to each other (a doorway never jams), whoever is down, a flier (#47), and a dodge.
  *
  * Client-side prediction runs it too, with the bodies of the newest snapshot (`othersAround`) in
  * place of the entities it does not have. It moves only the player there.
@@ -113,7 +113,7 @@ function enemyBodies(ctx: SimContext): { eids: number[]; bodies: Body[] } {
   const eids: number[] = [];
   const bodies: Body[] = [];
   for (const eid of query(ctx.world, [Combat, CombatProfile, Hitbox, Transform, Velocity])) {
-    if (!takesRoom(Combat.state[eid])) continue;
+    if (CombatProfile.passable[eid] || !takesRoom(Combat.state[eid])) continue;
     eids.push(eid);
     bodies.push({
       x: asSeen(Transform.x[eid] as number),

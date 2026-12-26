@@ -1,4 +1,4 @@
-# 0082: Crouching takes the body down
+# 0086: Crouching takes the body down
 
 - Status: accepted
 - Issue: #333

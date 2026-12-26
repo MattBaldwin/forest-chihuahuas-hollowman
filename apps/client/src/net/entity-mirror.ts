@@ -99,9 +99,9 @@ export class EntityMirror {
     return this.record;
   }
 
-  /** Every entity as the newest snapshot has it. */
-  all(): IterableIterator<EntityState> {
-    return this.states.values();
+  /** Every entity, by id, as the newest snapshot has it. */
+  all(): IterableIterator<[EntityId, EntityState]> {
+    return this.states.entries();
   }
 
   /** The entity's transform at `timeMs` (sim time), interpolated between snapshots. */

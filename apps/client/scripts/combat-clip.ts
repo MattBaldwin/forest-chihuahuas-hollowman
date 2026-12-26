@@ -10,9 +10,11 @@
  *   pnpm --filter @fch/client combat:clip -- <out dir> [base URL]
  * Env: DEVICE=portrait|landscape, SECONDS, FPS (30), TAPS="0.4,0.75,1.1" (s), MOVE=1|run (hold the
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
- * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), SECOND (another enemy: "ahead:right" of the player, m), FIGHTS (it hits back), AHEAD (how far off the target stands, m),
+ * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), SECOND (another enemy: "ahead:right" of the player, m), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
  * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp; low:
  * before a trunk to crawl under; hide: behind one, an enemy beyond it), CROUCH="0.2,2" (s: tap crouch then), ALONE (no sparring partner), FLAT (the target swings level at head height).
+ * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
+ * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
 import { execFileSync } from 'node:child_process';
@@ -128,6 +130,8 @@ const context = await browser.newContext({
 await context.addInitScript(PAGE_CLOCK);
 const page = await context.newPage();
 page.on('pageerror', (e) => console.error(e.message));
+const hp = Number(env.HP ?? 60);
+if (!(hp >= 1 && hp <= 1000)) throw new Error(`HP=${env.HP}: 1 to 1000, or the scene ignores it`);
 const query = new URLSearchParams({
   ...(env.ALONE ? {} : { spar: '1' }),
   kit: '1',
@@ -136,7 +140,8 @@ const query = new URLSearchParams({
   ...(env.TALL ? { spartall: env.TALL } : {}),
   ...(env.FIGHTS ? { sparfights: '1' } : {}),
   ...(env.FLAT ? { sparflat: '1' } : {}),
-  ...(env.SECOND ? { sparsecond: env.SECOND } : {}),
+  ...(env.OTHERS ? { sparothers: env.OTHERS } : {}),
+  ...(env.FOE ? { sparfoe: env.FOE } : {}),
   quality: env.QUALITY ?? 'medium',
   dynres: env.DYNRES ?? '0',
   phase: env.PHASE ?? 'day',
@@ -200,15 +205,16 @@ async function touch(cdp: CDPSession, id: number, at: { x: number; y: number } |
     })),
   });
 }
-async function centre(page: Page, label: string) {
-  const box = await page.getByRole('button', { name: label, exact: true }).boundingBox();
-  if (!box) throw new Error(`no touch button "${label}"`);
+async function centre(page: Page, id: string) {
+  const box = await page.locator(`[data-touch-button="${id}"]`).boundingBox();
+  if (!box) throw new Error(`no touch button "${id}"`);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
-const attack = await centre(page, 'Attack');
-const dodge = await centre(page, 'Dodge');
-const crouch = await centre(page, 'Crouch');
+const attack = await centre(page, 'attack');
+const dodge = await centre(page, 'dodge');
+const crouch = await centre(page, 'crouch');
 const CROUCH = (env.CROUCH ?? '').split(',').filter(Boolean).map(Number);
+const jump = await centre(page, 'jump');
 const stickBox = (await page.getByTestId('touch-stick').boundingBox())!;
 const stick = { x: stickBox.x + stickBox.width / 2, y: stickBox.y + stickBox.height / 2 };
 
@@ -226,6 +232,9 @@ for (let i = -settle; i < total; i++) {
     } else if (down.has(k) && t >= tap + 0.07 && t < tap + 0.07 + 1 / FPS)
       await touch(cdp, 2, null);
   }
+  // The first press brings the real enemies: a jump, over by the first frame (START: 1.1 or more).
+  if (env.FOE && i === -settle) await touch(cdp, 5, jump);
+  if (env.FOE && i === -settle + 2) await touch(cdp, 5, null);
   if (env.DODGE && i === Math.round(Number(env.DODGE) * FPS)) await touch(cdp, 3, dodge);
   if (env.DODGE && i === Math.round((Number(env.DODGE) + 0.07) * FPS)) await touch(cdp, 3, null);
   for (const s of CROUCH) {
@@ -243,9 +252,10 @@ for (let i = -settle; i < total; i++) {
   if (env.LEAN && i === Math.round(Number(env.LEANAT ?? 0.2) * FPS)) {
     const a = (Number(env.LEAN) * Math.PI) / 180;
     if (!env.MOVE) await touch(cdp, 1, stick);
+    const push = stickBox.height * (env.MOVE === 'run' ? 0.75 : 0.5);
     await touch(cdp, 1, {
-      x: stick.x + Math.sin(a) * stickBox.height * 0.5,
-      y: stick.y - Math.cos(a) * stickBox.height * 0.5,
+      x: stick.x + Math.sin(a) * push,
+      y: stick.y - Math.cos(a) * push,
     });
   }
   if (env.MOVE && env.STOP && i === Math.round(Number(env.STOP) * FPS)) await touch(cdp, 1, null);
@@ -296,7 +306,10 @@ for (let i = -settle; i < total; i++) {
   log.push(
     await page.evaluate(() => {
       const w = window as unknown as {
-        __FCH_SESSION__: { welcome: { entityId: number } };
+        __FCH_SESSION__: {
+          welcome: { entityId: number };
+          mirror: { all(): Iterable<[number, Record<string, unknown>]> };
+        };
         __FCH_COMBAT__: {
           swing(id: number): unknown;
           weapon(id: number): unknown;
@@ -307,11 +320,20 @@ for (let i = -settle; i < total; i++) {
         swing: w.__FCH_COMBAT__.swing(w.__FCH_SESSION__.welcome.entityId),
         weapon: w.__FCH_COMBAT__.weapon(w.__FCH_SESSION__.welcome.entityId),
         stats: w.__FCH_COMBAT__.stats(),
+        // Everyone who fights, as the newest snapshot has them: did the enemies come, and strike?
+        fighters: [...w.__FCH_SESSION__.mirror.all()]
+          .filter(([, e]) => e.combat)
+          .map(([id, e]) => ({ id, kind: e.kind, at: e.transform, combat: e.combat })),
         programs: /(\d+) programs/.exec(document.body.innerText)?.[1],
       };
     }),
   );
 }
+// Without them the scene falls back to its scripted fighters, and the film would prove nothing.
+const seen = (log as { fighters: { kind: string }[] }[]).some((f) =>
+  f.fighters.some((x) => x.kind === 'ENEMY'),
+);
+if (env.FOE && !seen) throw new Error(`no ${env.FOE} came: is it an enemy ID?`);
 await writeFile(join(out, 'frames.json'), JSON.stringify(log, null, 1));
 await browser.close();
 execFileSync('ffmpeg', [

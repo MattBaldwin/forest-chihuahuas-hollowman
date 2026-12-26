@@ -25,7 +25,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { FightFraming, type FramingView } from '../camera/fight-framing';
-import { FightView } from '../camera/fight-view';
+import { FightView, Trading } from '../camera/fight-view';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { easeOpacity, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
@@ -43,7 +43,7 @@ import { withHideLog, withLowLog } from '../net/low-log';
 import { sparFlat } from '../net/sparring';
 import { sparContent } from '../net/spar-content';
 import { wantsTestSpawn } from '../net/starter-kit';
-import { dodgePast, passedOn } from '../net/dodge-past';
+import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
 import { swingFor } from '../combat-fx/swing-for';
@@ -57,6 +57,7 @@ import { changedSince, onRedrawRequest, StillFrame } from '../engine/still-frame
 import { ContactShadows, type Footprint } from '../engine/contact-shadows';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
+import { SimFireFollower } from '../engine/lighting/sim-fire';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
 import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
@@ -104,6 +105,7 @@ import { createGatheringLayer, type GatheringLayer } from './gathering/gathering
 import { createWorldItemModels } from './gathering/world-item-models';
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
 import { resetChihuahuaState } from '../state/chihuahua-store';
+import { resetEnemyState } from '../state/enemy-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
 import { CampStashView } from './camp/camp-stash-view';
@@ -255,6 +257,10 @@ export function createGameScene({
   // Combat presentation (#40): sparks, blood, gore and impact feel from the authority's events.
   let combat: CombatPresenter | null = null;
   let stopCombatEvents = () => {};
+  // The sim's camp fire (#52), when the game simulates one (`?campfire=on`): the drawn fire
+  // follows it. Otherwise it never hears of one and the look's fire burns as before.
+  const simFire = new SimFireFollower();
+  let stopFireEvents = () => {};
   const fighters = new Map<EntityId, DrawnFighter>();
   let gores: GoreLookup | null = null;
   const reducedMotion =
@@ -347,8 +353,6 @@ export function createGameScene({
   const groundAt = (x: number, z: number): number => (world ? world.surfaceAt(x, z) : Number.NaN);
 
   let meleeFor = 0;
-  let wasDodging = false;
-  let wasSwinging = false;
   /** The dodge just asked for goes round someone: by their right (1) or left (-1). */
   let roundThem: 1 | -1 | 0 = 0;
   /** Who they are trading blows with (where they stand), or null. */
@@ -365,6 +369,7 @@ export function createGameScene({
     clear: 1,
   };
   const fightView = new FightView();
+  const trading = new Trading<EntityId>();
   /**
    * Whether the camera takes its fighting view. Notes who the player trades blows with: swinging or
    * dodging with someone near, and for a moment after.
@@ -376,19 +381,17 @@ export function createGameScene({
       fought = null;
       foughtId = null;
     }
-    const swinging = me !== undefined && (fighters.get(me)?.character?.swinging ?? false);
     const dodging = session?.prediction?.state.combat.action === 'DODGE';
-    if ((dodging && !wasDodging) || (swinging && !wasSwinging)) {
-      // Striking out of a dodge round them: the view goes on coming round.
-      if (dodging || !framing.past) framing.take(dodging ? roundThem : 0);
+    const swinging =
+      !dodging && me !== undefined && (fighters.get(me)?.character?.swinging ?? false);
+    if (framing.watch(dodging, swinging, roundThem)) {
       framing.gentle = reducedMotion?.matches === true;
       roundThem = 0;
     }
-    wasDodging = dodging;
-    wasSwinging = swinging;
     // However far a dodge goes, it is still the same fight.
     if (dodging && fought) meleeFor = MELEE_LINGER;
     const looking = swinging || (dodging && !fought);
+    trading.begin();
     let near = Infinity;
     if (me !== undefined && fighters.has(me))
       for (const f of fighters.values()) {
@@ -398,13 +401,17 @@ export function createGameScene({
         const p = f.root.position;
         const off = (p.x - at.x) ** 2 + (p.z - at.z) ** 2;
         if (kind === 'ENEMY') near = Math.min(near, off);
-        if (looking && off < MELEE_RANGE ** 2) {
-          meleeFor = MELEE_LINGER;
-          fought = p;
-          foughtId = f.id;
-        }
+        if (looking) trading.see(f.id, Math.sqrt(off), MELEE_RANGE, foughtId);
       }
-    const leaving = framing.leaving && !swinging && !dodging;
+    // Out of a dodge they fight whom it went round, whoever else is nearer: the view turns by the
+    // side that one went by.
+    if (trading.with !== null && framing.past && fought) meleeFor = MELEE_LINGER;
+    else if (trading.with !== null) {
+      // That one is down, and with them the side to turn by.
+      if (framing.past) framing.take();
+      fight(trading.with);
+    }
+    const leaving = framing.leaving(framingView.buttons) && !swinging && !dodging;
     fightView.update(
       leaving ? Infinity : Math.sqrt(near),
       !leaving && meleeFor > 0,
@@ -426,10 +433,20 @@ export function createGameScene({
     return dx * dx + dz * dz < MELEE_RANGE ** 2 ? Math.atan2(-dx, -dz) : Number.NaN;
   }
 
+  /** The one the player trades blows with from now on. */
+  function fight(id: EntityId): void {
+    const f = fighters.get(id);
+    if (!f) return;
+    meleeFor = MELEE_LINGER;
+    fought = f.root.position;
+    foughtId = id;
+  }
+
   /** Where everyone `id` could hit is drawn (one list, reused: this runs every frame of a swing). */
-  const foes: AimTarget[] = [];
-  const spare: { -readonly [K in keyof AimTarget]: AimTarget[K] }[] = [];
-  function foesOf(id: EntityId): readonly AimTarget[] {
+  type FoeSeen = AimTarget & { id: EntityId };
+  const foes: FoeSeen[] = [];
+  const spare: { -readonly [K in keyof FoeSeen]: FoeSeen[K] }[] = [];
+  function foesOf(id: EntityId): readonly FoeSeen[] {
     foes.length = 0;
     const kind = session?.mirror.get(id)?.kind;
     for (const f of fighters.values()) {
@@ -438,6 +455,7 @@ export function createGameScene({
       const at = f.root.position;
       const body = entity?.combat?.body;
       const foe = (spare[foes.length] ??= {
+        id: f.id,
         x: 0,
         y: 0,
         z: 0,
@@ -445,6 +463,7 @@ export function createGameScene({
         height: undefined,
         reeling: false,
       });
+      foe.id = f.id;
       foe.x = at.x;
       foe.y = at.y;
       foe.z = at.z;
@@ -787,6 +806,7 @@ export function createGameScene({
         // Checked as the events land: a frame on a software rasterizer outlasts a droplet.
         if (DEBUG_HANDLES) checkHoldCue();
       });
+      stopFireEvents = session.onEvents((events) => simFire.handle(events, time));
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
 
@@ -1089,7 +1109,11 @@ export function createGameScene({
         if (session.prediction && me !== undefined) {
           const { side } = cameraInput;
           const bent = dodgePast(session.prediction, cmd, dodge, foesOf(me), side);
-          if (bent !== null) roundThem = passedOn(session.prediction.state, cmd, foesOf(me));
+          if (bent !== null) {
+            const past = passedBy(session.prediction.state, cmd, foesOf(me));
+            roundThem = passedOn(session.prediction.state, cmd, foes);
+            if (past) fight(past.id);
+          }
           // Only on touch does the view turn by itself, and the stick with it.
           const touch = inputModeStore.getState().mode === 'TOUCH';
           if (dodge) input.dodged(touch ? (bent ?? 0) : 0);
@@ -1249,7 +1273,9 @@ export function createGameScene({
       gathering?.update(eye, local, input.state.look.yaw);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
-        fire.radius = atmosphere.look.fire.radius;
+        const sim = simFire.look(time, atmosphere.look.fire.radius);
+        fire.radius = sim ? sim.radius : atmosphere.look.fire.radius;
+        if (sim) fire.strength = sim.strength;
         const lightTime = steady ? 0 : time;
         lighting.upright = camera.portraitAmount;
         lighting.update(atmosphere.look, lightTime, camera.camera.position);
@@ -1308,6 +1334,8 @@ export function createGameScene({
       pings = null;
       stopCombatEvents();
       stopCombatEvents = () => {};
+      stopFireEvents();
+      stopFireEvents = () => {};
       combat?.dispose();
       combat = null;
       fighters.clear();
@@ -1360,6 +1388,7 @@ export function createGameScene({
       gathering = null;
       resetInteractionState();
       resetChihuahuaState();
+      resetEnemyState();
       vegetation?.dispose();
       vegetation = null;
       atmosphere?.dispose();

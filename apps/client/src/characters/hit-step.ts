@@ -3,7 +3,8 @@
  * slide along with it, and it would tip like a plank. Here the feet stay where they stood, then
  * step to where the body now is, one after the other, the one it falls towards first. The hips
  * turn with the blow and sink, so the knees give. A heavy blow makes it stagger: wider steps,
- * lower hips, and two more steps to stand again.
+ * lower hips, and two more steps to stand again. One who walks on through the blow keeps their
+ * stride, and only the hips give: feet left standing would drag them down into a split.
  *
  * It plays over whatever poses the body, on its skeleton alone, and allocates nothing.
  */
@@ -43,12 +44,17 @@ const LIGHT_SECONDS = 0.56;
 const HEAVY_SECONDS = 1.1;
 /** Already moving on the frame the blow lands (s). */
 const FIRST = 0.02;
-/** Further than this from where it stood (m), a foot is let go: the body was moved, not pushed. */
-const FARTHEST = 1.5;
+/** This far from where it stood (m), a foot begins to be let go, and is: the body was moved, not pushed. */
+const FARTHEST = [1.1, 1.5] as const;
+/** Going faster than this of itself (m/s), it is walking. */
+const WALKS = 1.2;
+/** A light blow pushes it no further than this (m): from there on, going that fast is its own doing. */
+const PUSHED = 0.4;
 /** How fast it lets go when the body has something else to do (1/s). */
 const LET_GO = 14;
 
 const want = new Vector3();
+const flat = (a: Vector3, b: Vector3): number => Math.hypot(a.x - b.x, a.z - b.z);
 
 const ease = (u: number): number => {
   const v = Math.min(1, Math.max(0, u));
@@ -78,6 +84,8 @@ export class HitStep {
   private readonly over = [false, false];
   private t = Number.POSITIVE_INFINITY;
   private weight = 0;
+  /** [0]: how fast it goes (m/s). [1]: how far the feet are held by the blow (0..1). */
+  private readonly own = new Float64Array(2);
 
   constructor(rig: LegRig) {
     this.rig = rig;
@@ -97,6 +105,7 @@ export class HitStep {
     this.heavy = 0;
     this.t = FIRST;
     this.weight = 1;
+    this.own[1] = this.own[0]! > WALKS ? 0 : 1;
     this.rig.hips.updateWorldMatrix(true, true);
     for (let i = 0; i < 2; i++) this.rig.legs[i]![2].getWorldPosition(this.stood[i]!);
     const [l, r] = this.stood;
@@ -109,7 +118,15 @@ export class HitStep {
 
   /** The blow just landed was a heavy one: it staggers. */
   stagger(): void {
-    if (this.t < LIGHT[0][0]![0] + FIRST) this.heavy = 1;
+    if (this.t >= LIGHT[0][0]![0] + FIRST) return;
+    this.heavy = 1;
+    // It stops them where they are.
+    this.own[1] = 1;
+  }
+
+  /** How fast it goes, every frame (m/s): whether it walked as a blow landed. */
+  goes(speed: number): void {
+    this.own[0] = speed;
   }
 
   /** `free`: it stands, with nothing else for its legs to do. */
@@ -118,7 +135,8 @@ export class HitStep {
     this.t += dt;
     if (!free) this.weight = Math.max(0, this.weight - LET_GO * dt);
     if (!this.active) return;
-    const { t, rig, push, weight, heavy } = this;
+    const { t, rig, push, weight, heavy, own } = this;
+
     const end = heavy ? HEAVY_SECONDS : LIGHT_SECONDS;
     rig.hips.updateWorldMatrix(true, true);
     // Out fast, back slowly, at rest at both ends.
@@ -128,6 +146,10 @@ export class HitStep {
     want.copy(push).multiplyScalar(give * SHIFT[heavy]!);
     want.y -= give * DIP[heavy]!;
     rig.moveHips(want, this.twist * give * TURN[heavy]!);
+
+    let gone = 0;
+    for (let i = 0; i < 2; i++) gone = Math.max(gone, flat(this.stood[i]!, rig.goal(i)));
+    if (!heavy && gone > PUSHED && own[0]! > WALKS) own[1] = Math.max(0, own[1]! - LET_GO * dt);
 
     let sink = 0;
     for (let i = 0; i < 2; i++) {
@@ -151,13 +173,14 @@ export class HitStep {
           this.over[i] = true;
           this.land[i]!.copy(want);
         }
-        const gap = Math.hypot(from.x - to.x, from.z - to.z);
-        const hold = gap > FARTHEST ? 0 : 1 - ease(out / TRAVEL);
+        const gap = flat(from, to);
+        const near = 1 - ease((gap - FARTHEST[0]) / (FARTHEST[1] - FARTHEST[0]));
+        const hold = near * (1 - ease(out / TRAVEL));
         want.x += (from.x - want.x) * hold;
         want.z += (from.z - want.z) * hold;
         want.y += LIFT * Math.sin(Math.PI * out);
       } else want.copy(to);
-      to.lerp(want, weight);
+      to.lerp(want, weight * own[1]!);
       sink = Math.max(sink, rig.beyond(rig.legs[i]!, to));
     }
     // Feet this far apart need the hips lower, or a leg would hang short of the ground.

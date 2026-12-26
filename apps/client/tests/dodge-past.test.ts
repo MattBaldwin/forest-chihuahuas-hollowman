@@ -2,7 +2,7 @@ import { emptyInput, INPUT_BUTTON, type InputCommand } from '@fch/protocol';
 import { DEFAULT_COMBAT, type PlayerMotionState } from '@fch/sim';
 import { describe, expect, it } from 'vitest';
 import type { Foe } from '../src/net/attack-step';
-import { dodgePast } from '../src/net/dodge-past';
+import { dodgePast, passedBy, passedOn } from '../src/net/dodge-past';
 
 /* #310: a dodge at someone goes round their shoulder. The sim runs it as any other. */
 const METRES = (DEFAULT_COMBAT.dodgeSpeed * DEFAULT_COMBAT.dodgeMs) / 1000;
@@ -108,5 +108,29 @@ describe('dodgePast (#310)', () => {
     expect(run({ moveY: 1, buttons: 0 }, [foe]).bent).toBe(false);
     expect(run({ moveY: 1 }, [foe], 1, { action: 'DODGE' }).bent).toBe(false);
     expect(run({ moveY: 1, buttons: 0 }, [foe], 1, { buffered: 'DODGE' }).bent).toBe(true);
+  });
+});
+
+describe('whom a dodge goes round (#310)', () => {
+  const at = { x: 0, z: 0 };
+  // Straight ahead, up the screen (-Z).
+  const cmd = { ...emptyInput(1, 1), moveX: 0, moveY: 1, yaw: 0 };
+
+  it('is the nearest in its way, and the side is theirs, whoever else stands there', () => {
+    const met = { x: 0.2, z: -1.2 };
+    const behindThem = { x: -0.3, z: -2.1 };
+    const beside = { x: -1.1, z: 0.4 };
+    for (const foes of [
+      [met, behindThem, beside],
+      [beside, behindThem, met],
+    ]) {
+      expect(passedBy(at, cmd, foes)).toBe(met);
+      expect(passedOn(at, cmd, foes)).toBe(passedOn(at, cmd, [met]));
+    }
+    expect(passedOn(at, cmd, [behindThem])).toBe(-passedOn(at, cmd, [met]));
+  });
+
+  it('is nobody with the way clear', () => {
+    expect(passedBy(at, cmd, [{ x: 2, z: 1 }])).toBeNull();
   });
 });
