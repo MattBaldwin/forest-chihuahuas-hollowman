@@ -392,6 +392,13 @@
 }
 
 /* The touch tag laid out but not shown, only to be measured (#296 round 4). */
+/* #296 round 10: measured exactly as the placed tag is drawn, with no box border. With the
+   border (from `.tagBox`) it measured 2 px larger; at the edge of a slide the two sizes placed and
+   lost the tag in turn, and it blinked about twelve times a second by the camp stash. */
+.unseen .prompt {
+  border: 0;
+}
+
 .unseen {
   position: fixed;
   top: 0;

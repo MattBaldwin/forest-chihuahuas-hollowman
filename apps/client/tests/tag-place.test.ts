@@ -331,7 +331,7 @@ describe('above its ring, pointing into it (#296 round 10 review)', () => {
         keepClear: [{ left: 330, top: 240, right: 400, bottom: 290 }],
       },
     ],
-    // No room above at all: no tag, never one below over the ring's front edge.
+    // No room above at all: beside the ring, level with it; never below over its front edge.
     [
       'no room above',
       { ...side, crosshairY: 60, ring, safe: { top: 300, right: 0, bottom: 0, left: 0 } },
@@ -341,7 +341,11 @@ describe('above its ring, pointing into it (#296 round 10 review)', () => {
     it(`${name}: above the ring, off it, its tail from the bottom aimed at the ring's middle`, () => {
       const s = placeTag(target, l, SIZE);
       if (name === 'no room above') {
-        expect(s).toBeNull();
+        expect(s).not.toBeNull();
+        expect(s!.kind === 'BESIDE_RIGHT' || s!.kind === 'BESIDE_LEFT').toBe(true);
+        expect(overlaps(box(s!), ringBox)).toBe(false);
+        expect(s!.top).toBeLessThan(ring.y);
+        expect(s!.top + s!.height).toBeGreaterThan(ring.y);
         return;
       }
       expect(s).not.toBeNull();
@@ -358,4 +362,46 @@ describe('above its ring, pointing into it (#296 round 10 review)', () => {
         Math.abs(s!.left + s!.width / 2 - ring.x) + 0.5 || 1,
       );
     });
+
+  it('with the player standing over it, beside the ring and level with it, never over its edge', () => {
+    // Upright, the item at the player's feet (from a real frame): the body takes every spot above.
+    const l: TagLayout = {
+      width: 390,
+      height: 664,
+      crosshairY: 285.7,
+      portrait: true,
+      touch: true,
+      keepClear: [
+        { left: 28, top: 528, right: 142, bottom: 642 },
+        { left: 286, top: 538, right: 370, bottom: 622 },
+        { left: 303, top: 405, right: 353, bottom: 455 },
+        { left: 12, top: 473.3, right: 66, bottom: 527.3 },
+        { left: 304, top: 284, right: 352, bottom: 332 },
+      ],
+      player: { left: 138.6, top: 347.2, right: 193.3, bottom: 518.3 },
+      safe: { top: 0, right: 0, bottom: 0, left: 0 },
+      ring: { x: 168.8, y: 502.2, rx: 32.3, ry: 21.8 },
+    };
+    const item = { left: 144.1, top: 465.9, right: 190.8, bottom: 516.6 };
+    const s = placeTag(item, l, { width: 108, height: 46 }, null)!;
+    expect(s).not.toBeNull();
+    expect(s.kind === 'BESIDE_RIGHT' || s.kind === 'BESIDE_LEFT').toBe(true);
+    const ringBox = {
+      left: 168.8 - 32.3,
+      top: 502.2 - 21.8,
+      right: 168.8 + 32.3,
+      bottom: 502.2 + 21.8,
+    };
+    const tag = { left: s.left, top: s.top, right: s.left + s.width, bottom: s.top + s.height };
+    const overlaps =
+      tag.left < ringBox.right &&
+      tag.right > ringBox.left &&
+      tag.top < ringBox.bottom &&
+      tag.bottom > ringBox.top;
+    expect(overlaps).toBe(false);
+    // Level with the ring, its tail aimed at the ring's middle.
+    expect(s.top).toBeLessThan(502.2);
+    expect(s.top + s.height).toBeGreaterThan(502.2);
+    expect([s.aimX, s.aimY]).toEqual([168.8, 502.2]);
+  });
 });
