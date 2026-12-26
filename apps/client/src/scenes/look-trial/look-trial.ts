@@ -548,7 +548,7 @@ export class LookTrial {
           props,
           t.far
             ? [
-                { geometry: near, until: 14 },
+                { geometry: near, until: 10 },
                 { geometry: far, until: 48 },
               ]
             : [{ geometry: near, until: 48 }],
@@ -560,7 +560,8 @@ export class LookTrial {
         this.scatter(this.flames, [{ geometry: t.flame, until: 90 }], at, { cell: 1, reach: 3.6 });
       if (t.glass)
         this.scatter(this.glass, [{ geometry: t.glass, until: 90 }], at, { cell: 1, reach: 3.6 });
-      const f = footprint([t.shape]);
+      // Grass grows up to a post, through the soil round its foot.
+      const f = footprint([t.body && !t.lies ? t.body : t.shape]);
       for (const { x, z, yaw } of at) {
         this.footprints.add(f, x, z, yaw);
         this.left.push({ x, z, clear: t.clear });
@@ -873,7 +874,7 @@ export class LookTrial {
     this.scatter(
       leaves,
       [
-        { geometry: farGrass(9, 0.036, 2), until: 13 },
+        { geometry: farGrass(9, 0.036, 2), until: 11 },
         { geometry: farGrass(4, 0.105, 1), until: 46 },
       ],
       farTurf,
@@ -1014,7 +1015,7 @@ export class LookTrial {
     );
     // A few fist-sized stones, half in the earth of the way.
     const cobbles = outside(
-      grow(1300, near, 0.7, [0.07, 0.15], (x, z, d) => {
+      grow(1300, near, 0.7, [0.045, 0.085], (x, z, d) => {
         const fire = smooth(1.6, 2.4, Math.hypot(x, z));
         return fire * worn(x, z, d) * (0.1 + 0.5 * smooth(0.4, 1.3, d));
       }),
@@ -1037,18 +1038,9 @@ export class LookTrial {
       }
     }
     this.scatter(
-      hearth,
-      this.levels((d) => pebble('cobble', d), [3, 20]),
-      cobbles,
-      {
-        sink: 0.3,
-      },
-    );
-
-    this.scatter(
       stones,
       this.levels((d) => pebble('cobble', d), [3, 20]),
-      scree,
+      [...cobbles, ...scree],
       { sink: ROCK_SINK },
     );
 
@@ -1084,7 +1076,12 @@ export class LookTrial {
         stones,
         this.levels((d) => boulder(`rock${i}`, d), [9, 22, 80]),
         at,
-        { sink: ROCK_SINK, casters: [{ geometry: boulder(`rock${i}`, 1), material: stones }] },
+        // Set to the slope, or the side downhill hangs out of the bank.
+        {
+          sink: ROCK_SINK,
+          tilt: 0.8,
+          casters: [{ geometry: boulder(`rock${i}`, 1), material: stones }],
+        },
       ),
     );
   }

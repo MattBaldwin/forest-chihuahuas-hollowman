@@ -1,6 +1,7 @@
 import { createRng, type Rng } from '@fch/shared';
 import { type BufferGeometry, Color, Vector3 } from 'three';
-import { Builder } from './builder';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Builder, mound } from './builder';
 import type { Detail } from './plants';
 
 /** How far a boulder goes on below its foot, times its size: it never shows an underside. */
@@ -99,7 +100,19 @@ export function boulder(seed: string, detail: Detail): BufferGeometry {
     );
   }
   // Far off the small blocks are under a pixel.
-  return build(rng, detail === 2 ? blocks.slice(0, 2) : blocks, detail, 1);
+  const g = build(rng, detail === 2 ? blocks.slice(0, 2) : blocks, detail, 1);
+  if (detail > 0) return g;
+  // Tufts along the crest: with moss on them they break the outline, bare they are chips of stone.
+  const k = new Color('#8b8a80');
+  const p = g.getAttribute('position');
+  const high = Array.from({ length: p.count }, (_, i) => i).filter((i) => p.getY(i) > 0.42);
+  const tufts = Array.from({ length: Math.min(5, high.length) }, () => {
+    const at = V().fromBufferAttribute(p, high[rng.int(0, high.length - 1)]!);
+    const b = new Builder();
+    mound(b, at.multiplyScalar(0.97), rng.float(0.07, 0.13), k, k, 0, 6);
+    return b.geometry();
+  });
+  return mergeGeometries([g, ...tufts])!;
 }
 
 /** A stone no bigger than a fist, to the same measures: one block, its edges worn only up close. */
@@ -143,7 +156,7 @@ function build(
       const color = cool.clone().lerp(warm, rng.next()).multiplyScalar(rng.float(0.82, 1.16));
       if (i < hidden || poly.length < 3) return;
       const mid = poly.reduce((a, p) => a.add(p), V()).multiplyScalar(1 / poly.length);
-      const pale = color.clone().multiplyScalar(1.22);
+      const pale = color.clone().multiplyScalar(1.42);
       const outer = poly.map((p) => {
         const e = round(p);
         return b.vertex(

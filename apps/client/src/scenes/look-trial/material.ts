@@ -274,7 +274,7 @@ if ( aHold.y > 0.0 ) {
   vec3 eye = ( ( cameraPosition - ltModel[ 3 ].xyz ) * mat3( ltModel ) ) / ( size * size );
   vec3 out3 = max( vec3( abs( eye.x ) - aHold.x, eye.y - aHold.y, abs( eye.z ) - aHold.z ), 0.0 );
   float broad = smoothstep( 0.9, 2.2, aHold.x + aHold.z );
-  vLtKeep = smoothstep( mix( 1.35, 0.25, broad ), mix( 2.6, 0.55, broad ), length( out3 ) * size );
+  vLtKeep = smoothstep( mix( 1.5, 0.25, broad ), mix( 1.85, 0.55, broad ), length( out3 ) * size );
 }`;
 const melt = (tree: boolean, lurks = false, panes = false) => /* glsl */ `float ltMelt = ${
   lurks
@@ -287,6 +287,7 @@ const melt = (tree: boolean, lurks = false, panes = false) => /* glsl */ `float 
 ${panes ? PANE : ''}
 #ifdef ALPHA_TO_COVERAGE
   if ( ltMelt < 0.02 ) discard;
+  ${tree || lurks ? '' : '// All of it goes at one pace: what is pale would outlast the rest.\n  if ( vLtKeep >= 0.0 ) diffuseColor.rgb *= 0.25 + 0.75 * vLtKeep;'}
   diffuseColor.a = ltMelt;
 #else
   if ( ltMelt < 0.999 && ltMelt <= fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
@@ -353,8 +354,11 @@ const NIGHT_LEAVES = /* glsl */ `
  */
 const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
   // Inside a tent there is no sky to catch.
-  float ltIn = ${rooms ? 'step( vLtUv.x, - 40.0 )' : '0.0'} * ( 1.0 - ltDay );
+  float ltRoom = ${rooms ? 'step( vLtUv.x, - 40.0 )' : '0.0'};
+  float ltIn = ltRoom * ( 1.0 - ltDay );
   outgoingLight *= 1.0 - 0.5 * ltIn;
+  // By day the wall the sun is on glows; at night a little of the fire's light finds its way in.
+  outgoingLight += ltRoom * diffuseColor.rgb * mix( vec3( 0.06, 0.032, 0.018 ), vec3( 0.62, 0.34, 0.16 ) * smoothstep( 0.05, 0.7, dot( - ltN, ltSunDir ) ), ltDay );
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
   outgoingLight += ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
@@ -388,13 +392,15 @@ export const PEG_UV = 100;
 export const ROOM_UV = -50.5;
 /** The uv that marks a vertex as clear glass. */
 export const PANE_UV = 200.5;
-const CLOTH_PARS = /* glsl */ `
+const NOISE = /* glsl */ `
 float ltH3( vec3 p ) { p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) ); p += dot( p, p.yxz + 33.33 ); return fract( ( p.x + p.y ) * p.z ); }
 float ltN3( vec3 p ) {
   vec3 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
   return mix( mix( mix( ltH3( i ), ltH3( i + vec3( 1, 0, 0 ) ), f.x ), mix( ltH3( i + vec3( 0, 1, 0 ) ), ltH3( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
     mix( mix( ltH3( i + vec3( 0, 0, 1 ) ), ltH3( i + vec3( 1, 0, 1 ) ), f.x ), mix( ltH3( i + vec3( 0, 1, 1 ) ), ltH3( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
 }
+`;
+const CLOTH_PARS = /* glsl */ `
 // Tension: straight folds that fan out from every peg and, fewer, from the ridge above it, each
 // tapering to nothing, and small puckers where the seam pulls. Lines through a point, so none can
 // close into a loop the way the contours of a noise do.
@@ -402,16 +408,17 @@ float ltFan( vec2 d, float id, float n, float reach ) {
   float r = length( d );
   float t = atan( d.x, d.y + 0.03 );
   float turn = 6.283 * fract( sin( id * 12.99 ) * 437.5 );
+  // Soft creases: a narrow bright line down each would make it satin.
   float fold = 0.5 + 0.5 * cos( t * n + turn );
   float some = 0.55 + 0.45 * cos( t * 2.7 + turn * 1.7 );
-  return fold * fold * some * smoothstep( 0.03, 0.2, r ) * ( 1.0 - smoothstep( 0.25 * reach, reach, r ) );
+  return fold * some * smoothstep( 0.05, 0.34, r ) * ( 1.0 - smoothstep( 0.25 * reach, reach, r ) );
 }
 float ltFold( vec2 q ) {
   float peg = floor( q.x + 0.5 );
   float x = q.x - peg;
   float apart = 1.0 - smoothstep( 0.3, 0.5, abs( x ) );
-  float h = ltFan( vec2( x, ( 1.0 - q.y ) * 2.0 ), peg, 13.0, 1.5 ) + 0.6 * ltFan( vec2( x, q.y * 2.0 ), peg + 31.0, 9.0, 1.1 );
-  float pucker = exp( - 26.0 * abs( x ) ) * ( 0.5 + 0.5 * sin( q.y * 95.0 ) ) * 0.16;
+  float h = ltFan( vec2( x, ( 1.0 - q.y ) * 2.0 ), peg, 10.0, 1.5 ) + 0.6 * ltFan( vec2( x, q.y * 2.0 ), peg + 31.0, 7.0, 1.1 );
+  float pucker = exp( - 26.0 * abs( x ) ) * ( 0.5 + 0.5 * sin( q.y * 70.0 + 3.0 * sin( q.y * 11.0 ) ) ) * 0.2 * ( 0.5 + 0.5 * sin( q.y * 17.0 + peg ) );
   return h * apart + pucker;
 }`;
 const CLOTH = /* glsl */ `
@@ -425,16 +432,16 @@ const CLOTH = /* glsl */ `
     vec3 r1 = cross( sy, ltN ), r2 = cross( ltN, sx );
     float det = dot( sx, r1 );
     vec3 slope = sign( det ) * ( ( ltFold( q + dFdx( q ) ) - h ) * r1 + ( ltFold( q + dFdy( q ) ) - h ) * r2 );
-    ltN = normalize( abs( det ) * ltN - 0.05 * near * slope );
-    diffuseColor.rgb *= mix( 1.0, 0.86 + 0.3 * h, near );
+    ltN = normalize( abs( det ) * ltN - 0.022 * near * slope );
+    diffuseColor.rgb *= mix( 1.0, 0.88 + 0.2 * h, near );
     // Splashed earth along the lowest hand's breadth.
     float mud = smoothstep( 0.86, 1.0, q.y + 0.07 * ( ltN3( vLtWorld * 5.0 ) - 0.5 ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.115, 0.085, 0.05 ), 0.5 * mud );
   }
-  // The threads, 8 mm apart, for as long as each is wider than two pixels.
+  // The threads, 8 mm apart, only from close up: any finer on the screen and they turn to dots.
   vec3 ltW3 = abs( ltN );
   vec2 ltT2 = ( ltW3.y > max( ltW3.x, ltW3.z ) ? vLtWorld.xz : ltW3.x > ltW3.z ? vLtWorld.zy : vLtWorld.xy ) * 785.0;
-  diffuseColor.rgb *= 1.0 + 0.12 * sin( ltT2.x ) * sin( ltT2.y ) * ( 1.0 - smoothstep( 0.0018, 0.0038, ltPx ) );
+  diffuseColor.rgb *= 1.0 + 0.09 * sin( ltT2.x ) * sin( ltT2.y ) * ( 1.0 - smoothstep( 0.0011, 0.002, ltPx ) );
 `;
 
 /**
@@ -443,18 +450,23 @@ const CLOTH = /* glsl */ `
  * own share, from a fifth to most of it (`vLtMossy`).
  */
 const MOSSY = /* glsl */ `
-  float ltHigh = texture2D( ltDetail, ( ltU.xz + ltU.yy * vec2( 0.8, - 0.6 ) ) * 0.47 ).g;
-  float ltFine = texture2D( ltDetail, ( ltU.xz + ltU.yy * vec2( 0.8, - 0.6 ) ) * 2.9 ).g;
-  float ltRaw = 0.5 * normalize( vLtNormal ).y + 0.75 * vLtBind.y + 1.5 * ( ltHigh - 0.6 ) + 0.45 * ( ltFine - 0.6 ) + 0.35 * ( 0.6 - ltD.g ) - mix( 1.2, 0.5, vLtMossy );
-  float ltM = smoothstep( 0.0, 0.05, ltRaw ) * AMOUNT;
+  // Noise in space, not a picture laid on: on a steep face a picture is drawn out into streaks.
+  float ltClump = ltN3( vLtWorld * 6.5 );
+  float ltFine = ltN3( vLtWorld * 34.0 );
+  float ltRaw = 0.32 * normalize( vLtNormal ).y + 0.7 * vLtBind.y + 0.75 * ( ltN3( vLtWorld * 1.9 + 5.0 ) - 0.5 ) + 0.5 * ( ltClump - 0.5 ) + 0.1 * ( ltFine - 0.5 ) - mix( 0.92, 0.46, vLtMossy );
+  float ltM = smoothstep( 0.0, 0.07, ltRaw ) * AMOUNT;
+  // Pale crusts of lichen on the bare stone.
+  float ltCrust = smoothstep( 0.7, 0.76, ltN3( vLtWorld * 8.0 + 31.0 ) + 0.12 * ( ltFine - 0.5 ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.4, 0.33 ), 0.3 * ltCrust );
   // Damp and soil round the foot, and the shadow under the moss's lumpy rim.
-  diffuseColor.rgb *= mix( 0.42, 1.0, smoothstep( 0.2, 0.52, vLtBind.y + 0.3 * ( ltD.g - 0.5 ) ) ) * ( 1.0 - 0.5 * smoothstep( - 0.11, 0.0, ltRaw ) );
-  vec3 ltGreen = mix( ltMoss * vec3( 0.55, 0.68, 0.7 ), ltMoss, smoothstep( 0.02, 0.22, ltRaw ) );
-  ltGreen = mix( ltGreen, ltMoss * vec3( 1.5, 1.3, 0.85 ), smoothstep( 0.55, 0.85, ltFine ) * smoothstep( 0.1, 0.4, ltRaw ) );
-  diffuseColor.rgb = mix( diffuseColor.rgb, ltGreen * ( 0.6 + 0.65 * ltFine ), ltM );
+  diffuseColor.rgb *= mix( 0.45, 1.0, smoothstep( 0.2, 0.5, vLtBind.y + 0.25 * ( ltClump - 0.5 ) ) ) * ( 1.0 - 0.45 * smoothstep( - 0.09, 0.0, ltRaw ) );
+  vec3 ltGreen = mix( ltMoss * vec3( 0.5, 0.64, 0.66 ), ltMoss, smoothstep( 0.0, 0.2, ltRaw ) );
+  ltGreen = mix( ltGreen, ltMoss * vec3( 1.45, 1.28, 0.85 ), smoothstep( 0.5, 0.85, ltClump ) * smoothstep( 0.05, 0.3, ltRaw ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, ltGreen * ( 0.72 + 0.5 * ltFine ), ltM );
   {
-    // It is a cushion: it swells up from its rim.
-    float h = 0.03 * smoothstep( 0.0, 0.16, ltRaw ) + 0.014 * ltFine * ltM;
+    // It is a cushion: it swells up from its rim, clump by clump.
+    // Without the fine noise: slopes are taken over blocks of 2 x 2 pixels, and it would show them.
+    float h = 0.045 * smoothstep( 0.0, 0.24, ltRaw - 0.1 * ( ltFine - 0.5 ) ) * ( 0.7 + 0.5 * ltClump );
     vec3 sx = dFdx( vLtWorld ), sy = dFdy( vLtWorld );
     vec3 r1 = cross( sy, ltN ), r2 = cross( ltN, sx );
     float det = dot( sx, r1 );
@@ -590,7 +602,7 @@ ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
 ${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;
-${AIR_PARS}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
+${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
       )
       .replace(parsAt, `${parsAt}\n${fragmentPars(o, struct!, direct!)}`)
       .replace('#include <normal_fragment_begin>', extra?.surface ?? surface(o, extra?.tint))

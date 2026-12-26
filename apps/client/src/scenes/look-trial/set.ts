@@ -351,13 +351,15 @@ export function tent(
         0.015,
         hem,
       );
+    // Double seams, raised.
     for (const u of [0.25, 0.5, 0.75])
-      roll(
-        line(10, (t) => sheet(s, u, t, 0.004)),
-        0.008,
-        low.clone().lerp(high, 0.12),
-        4,
-      );
+      for (const d of [-0.0035, 0.0035])
+        roll(
+          line(10, (t) => sheet(s, u + d, t, 0.003)),
+          0.0075,
+          low.clone().lerp(high, 0.3),
+          4,
+        );
     roll(
       line(14, (t) => flap(s, 1, t, tie)),
       0.012,
@@ -409,44 +411,107 @@ export function tent(
     (u, v) => glow(1, v).multiplyScalar(1.1 - 0.5 * Math.abs(2 * u - 1)),
     indoors,
   );
+  if (!coarse) {
+    // The seams of the panels, seen from inside.
+    const seam = dim.clone().multiplyScalar(0.75);
+    const lines = [
+      ...[-1, 1].flatMap((s) =>
+        [0.25, 0.5, 0.75].map((u) => line(8, (t) => sheet(s, u, 0.04 + 0.92 * t, -0.052))),
+      ),
+      line(6, (t) => wall(back + 0.008, -0.045)(0.5, 1 - t)),
+    ];
+    for (const points of lines) {
+      const from = wood.count;
+      tube(
+        wood,
+        points.map((at) => ({ at, radius: 0.011, color: seam })),
+        4,
+      );
+      for (let i = from; i < wood.count; i++) wood.uv[i * 2] = wood.uv[i * 2 + 1] = ROOM_UV;
+    }
+  }
+  // Two people slept here, and neither made the bed: where each bag lies, how it is turned.
+  const BAGS = [
+    { x: -0.56, z: L - 0.5, turn: 0.13, k: '#b08a4c', open: true },
+    { x: 0.44, z: L - 0.72, turn: -0.2, k: '#62748a', open: false },
+  ] as const;
+  /** How dark the floor is: right up against a bag no light gets in. */
+  const contact = (x: number, z: number) => {
+    let d = 1;
+    for (const o of BAGS) {
+      const along = Math.min(1.75, Math.max(0, (o.z - z) / Math.cos(o.turn)));
+      const mid = o.x + along * Math.sin(o.turn);
+      const past = Math.max(0, o.z - 1.75 - z, z - o.z);
+      d = Math.min(d, Math.hypot(Math.max(0, Math.abs(x - mid) - 0.29), past) / 0.16);
+    }
+    return 0.34 + 0.66 * Math.min(1, d);
+  };
   // The ground sheet turns up at its edges, like a tray.
-  const tray = [1, 0.93, 0.86, 0.4, 0, -0.4, -0.86, -0.93, -1];
-  const run = [front - 0.03, front - 0.06, front - 0.15, 1.4, 0.4, -0.8, back + 0.12, back + 0.03];
+  const [nx, nz] = coarse ? [6, 6] : [26, 30];
+  const floor = c('#86603f');
+  const lay = (u: number, v: number) => {
+    const x = 2 * u - 1;
+    const z = front - 0.03 + (back + 0.03 - front + 0.03) * v;
+    const lip = Math.max(
+      0.1 * Math.max(0, (Math.abs(x) - 0.86) / 0.14),
+      0.06 * Math.exp(-(((front - 0.09 - z) / 0.05) ** 2)),
+      0.1 * Math.max(0, 1 - (z - back) / 0.14),
+    );
+    // Nobody pulled its front edge straight.
+    const loose = Math.max(0, 1 - (front - z) / 0.4);
+    return V(
+      x * W * 0.9,
+      0.035 + lip + 0.012 * loose * Math.sin(x * 9),
+      z + 0.05 * loose * Math.sin(x * 5 + 1),
+    );
+  };
   sheetOf(
     wood,
-    tray.length - 1,
-    run.length - 1,
+    nx!,
+    nz!,
+    lay,
     (u, v) => {
-      const x = -tray[Math.round(u * (tray.length - 1))]!;
-      const j = Math.round(v * (run.length - 1));
-      const lip = Math.max(
-        Math.abs(x) > 0.9 ? (Math.abs(x) > 0.95 ? 0.1 : 0.07) : 0,
-        [0.004, 0.06, 0.02, 0, 0, 0, 0.02, 0.1][j]!,
-      );
-      // Nobody pulled its front edge straight.
-      const loose = j < 3 ? 1 : 0;
-      return V(
-        x * W * 0.9,
-        0.035 + lip + loose * 0.014 * Math.sin(x * 9),
-        run[j]! + loose * 0.05 * Math.sin(x * 5 + 1),
-      );
+      const p = lay(u, v);
+      // Creased where it was folded up, and trodden pale in the middle.
+      const crease = (q: number) => 0.2 * Math.exp(-(((q - Math.round(q)) / 0.07) ** 2));
+      const worn = 1 - crease(p.x * 1.6 + 0.3) - crease(p.z * 1.5) + 0.12 * Math.cos(p.x * 2.2);
+      return floor
+        .clone()
+        .multiplyScalar((1.7 - 1.1 * v) * (coarse ? 0.7 : worn * contact(p.x, p.z)));
     },
-    (_, v) => c('#7d5a42').multiplyScalar(2 - 1.2 * v),
     indoors,
   );
-  for (const [x, turn, k] of [
-    [-0.5, 0.06, '#b08a4c'],
-    [0.48, -0.05, '#62748a'],
-  ] as const)
-    if (!coarse) sleepingBag(wood, V(x, 0.055, L - 0.42), turn, c(k), (z) => 1.1 - 0.6 * deepAt(z));
+  if (!coarse)
+    for (const o of BAGS)
+      sleepingBag(wood, V(o.x, 0.04, o.z), o.turn, c(o.k), o.open, (z) => 1.25 - 0.55 * deepAt(z));
   const pole = c('#a5835a');
   const rope = c('#c9b58c');
-  const earth = c('#80623f');
   for (const z of [L + 0.05, -L - 0.05]) {
     const sign = Math.sign(z);
-    plank(wood, V(0, -0.35, z), V(0, H + 0.14, z), 0.06, 0.06, pole);
+    // A trimmed sapling, a little crooked, lashed where the ridge rope crosses it.
+    tube(
+      wood,
+      [-0.35, 0.4, 1.1, H + 0.02, H + 0.15].map((y, i) => ({
+        at: V([0, 0.012, -0.01, 0, 0.004][i]!, y, z),
+        radius: [0.036, 0.034, 0.031, 0.029, 0.024][i]!,
+        color: pole.clone().multiplyScalar([0.55, 0.95, 1, 1, 1.15][i]!),
+      })),
+      coarse ? 5 : 9,
+    );
     if (coarse) continue;
-    mound(wood, V(0, 0, z), 0.15, earth);
+    for (let i = 0; i < 4; i++)
+      tube(
+        wood,
+        line(8, (t) =>
+          V(
+            Math.cos(t * 6.283) * 0.037,
+            H + 0.035 + i * 0.017 + 0.006 * Math.sin(t * 6.283),
+            z + Math.sin(t * 6.283) * 0.037,
+          ),
+        ).map((at) => ({ at, radius: 0.009, color: rope })),
+        4,
+      );
+    mound(wood, V(0, 0, z), 0.13, c('#5e4a30'), c('#77603d'), 4);
     // Off to the side, out of the way of anyone coming in.
     tube(
       wood,
@@ -475,81 +540,147 @@ export function tent(
 }
 
 /**
- * A sleeping bag laid flat, its head at `at` and its foot 1.8 m away from the door: quilted across,
- * a zip down one side, and the top turned back on its paler lining.
+ * A sleeping bag laid flat, its head at `at` and its foot 1.8 m further in: quilted across, a zip
+ * down its edge, a pillow, and the top turned back on its lining: a strip of it, or a whole corner.
  */
 function sleepingBag(
   b: Builder,
   at: Vector3,
   turn: number,
   dye: Color,
+  open: boolean,
   light: (z: number) => number,
 ): void {
   const LONG = 1.8;
-  const QUILTS = 7;
-  const lining = dye.clone().lerp(c('#c9b48c'), 0.5);
+  const lining = dye.clone().lerp(c('#d8b98c'), 0.55);
+  const room = () => [ROOM_UV, ROOM_UV] as const;
   const place = (x: number, y: number, along: number) =>
     V(
       at.x + x * Math.cos(turn) + along * Math.sin(turn),
       at.y + y,
       at.z - along * Math.cos(turn) + x * Math.sin(turn),
     );
-  const half = (t: number) =>
-    0.34 -
-    0.06 * Math.max(0, 1 - t / 0.05) ** 2 -
-    0.08 * t ** 2 -
-    0.12 * Math.max(0, t - 0.9) * 8 * (t - 0.9);
-  const over = (
-    from: number,
-    to: number,
-    high: number,
-    k: (u: number, t: number) => Color,
+  const lit = (k: Color, along: number) => k.multiplyScalar(light(place(0, 0, along).z));
+  const half = (t: number) => 0.33 - 0.09 * t ** 2 - 1.1 * Math.max(0, t - 0.9) ** 1.5;
+  // The quilting is uneven: seams wander, and the down has slipped about between them.
+  const seams = (x: number, t: number) =>
+    t * 7.3 + 0.12 * Math.sin(t * 11 + 1) + 0.1 * x * Math.sin(t * 5);
+  const plump = (x: number, t: number) => Math.abs(Math.sin(Math.PI * seams(x, t))) ** 0.6;
+  const puff = (x: number, t: number) => {
+    const full = 0.85 + 0.2 * Math.sin(Math.floor(seams(x, t)) * 2.4 + 1 + x * 1.5);
+    const round = Math.max(0, 1 - Math.abs(x) ** 2.4) ** 0.5;
+    return 0.17 * round * (0.6 + 0.4 * plump(x, t)) * full * Math.min(1, (1 - t) * 8) ** 0.5;
+  };
+  /** Where the cover begins: straight across, or cut back from one corner. */
+  const from = (x: number) => (open ? 0.2 + 0.2 * Math.max(0, x + 0.25) : 0.2);
+  const sheet = (
     rows: number,
+    spot: (x: number, v: number) => Vector3,
+    k: (x: number, v: number) => Color,
   ) =>
     sheetOf(
       b,
-      8,
+      12,
       rows,
-      (u, v) => {
-        const t = from + (to - from) * v;
-        const x = 2 * u - 1;
-        // Plump between the seams, and flat where it lies on the ground.
-        const quilt = Math.abs(Math.sin(t * Math.PI * QUILTS)) ** 0.5;
-        const end = Math.min(1, (1 - t) * 9, (v + 0.02) * 12);
-        const y = high * (1 - x ** 4) * (0.72 + 0.28 * quilt) * Math.sqrt(Math.max(0, end));
-        return place(x * half(t), Math.max(0, y), t * LONG);
-      },
-      (u, v) => {
-        const t = from + (to - from) * v;
-        const p = place(0, 0, t * LONG);
-        return k(u, t).multiplyScalar(light(p.z));
-      },
-      () => [ROOM_UV, ROOM_UV],
+      (u, v) => spot(2 * u - 1, v),
+      (u, v) => k(2 * u - 1, v),
+      room,
     );
-  over(
-    0.1,
-    1,
-    0.15,
-    (u, t) => {
-      const seam = Math.abs(Math.sin(t * Math.PI * QUILTS)) ** 0.5;
-      return dye
-        .clone()
-        .multiplyScalar((0.55 + 0.45 * seam) * (1 - 0.35 * Math.abs(2 * u - 1) ** 3));
+  const cover = (x: number, v: number) => from(x) + (1 - from(x)) * v;
+  sheet(
+    34,
+    (x, v) => {
+      const t = cover(x, v);
+      return place(x * half(t), puff(x, t), t * LONG);
     },
-    35,
+    (x, v) => {
+      const t = cover(x, v);
+      return lit(
+        dye.clone().multiplyScalar((0.5 + 0.5 * plump(x, t)) * (1 - 0.45 * Math.abs(x) ** 4)),
+        t * LONG,
+      );
+    },
   );
-  // The lower half shows its lining at the head, and the upper is folded back over the first quilt.
-  over(0, 0.14, 0.05, () => lining.clone().multiplyScalar(0.8), 4);
-  over(0.1, 0.26, 0.185, (u) => lining.clone().multiplyScalar(1 - 0.2 * Math.abs(2 * u - 1)), 6);
-  const zip = Array.from({ length: 9 }, (_, i) => {
-    const t = 0.26 + (i / 8) * 0.66;
-    return place(half(t) * 0.93, 0.045, t * LONG);
+  // The half one lies on, padded and round at the head, its lining showing up to the cover.
+  sheet(
+    12,
+    (x, v) => {
+      const t = (from(x) + 0.04) * v;
+      const round = Math.sqrt(1 - (1 - Math.min(1, v * 2.2 + 0.02)) ** 2);
+      const pad = 0.055 * Math.max(0, 1 - x ** 6) ** 0.5 * round ** 0.7;
+      return place(
+        x * half(t) * (0.72 + 0.28 * round),
+        pad + 0.008 * Math.sin(v * 9 + x * 3) * round,
+        (t + 0.03 * x * x * (1 - v)) * LONG,
+      );
+    },
+    (x, v) => {
+      const rim = Math.max(Math.abs(x) ** 5, Math.max(0, 1 - v * 7));
+      return lit(
+        lining
+          .clone()
+          .multiplyScalar(0.72 - 0.25 * v)
+          .lerp(dye.clone().multiplyScalar(0.45), rim),
+        v * 0.4,
+      );
+    },
+  );
+  // The turned-back edge: a soft roll that lies on the cover, broad where the corner is folded.
+  sheet(
+    6,
+    (x, v) => {
+      const wide = open ? 0.07 + 0.14 * Math.max(0, x + 0.25) : 0.1;
+      const t = from(x) + wide * v;
+      const over =
+        Math.max(puff(x, t), 0.1 * Math.max(0, 1 - Math.abs(x) ** 2.4) ** 0.5) +
+        0.022 +
+        0.03 * Math.sin(Math.PI * Math.min(1, v * 1.25 + 0.05));
+      return place(
+        x * half(t) * 0.99,
+        v === 0 ? 0.062 * Math.max(0, 1 - x ** 6) ** 0.5 : over,
+        t * LONG,
+      );
+    },
+    (x, v) =>
+      lit(
+        lining.clone().multiplyScalar(0.7 + 0.35 * Math.sin(Math.PI * v) - 0.1 * Math.abs(x)),
+        0.4,
+      ),
+  );
+  // A pillow, dented where a head lay.
+  sheet(
+    10,
+    (x, v) => {
+      const y = 2 * v - 1;
+      const edge = Math.max(0, (1 - Math.abs(x) ** 3) * (1 - Math.abs(y) ** 3)) ** 0.55;
+      const dent = 0.045 * Math.exp(-((x - 0.1) ** 2 + y ** 2) * 5);
+      const w = 0.23 * (1 - 0.06 * y * y);
+      return place(x * w + 0.03, 0.04 + 0.12 * edge - dent, 0.17 + y * 0.14 * (1 - 0.08 * x * x));
+    },
+    (x, v) =>
+      lit(
+        c('#a79a80').multiplyScalar(
+          0.62 + 0.34 * (1 - Math.max(Math.abs(x), Math.abs(2 * v - 1)) ** 3),
+        ),
+        0.2,
+      ),
+  );
+  // The zip runs down the edge itself, half sunk between the two halves.
+  const zip = Array.from({ length: 15 }, (_, i) => {
+    const t = from(1) + (i / 14) * (0.93 - from(1));
+    return place(half(t) * 0.985, 0.034 + 0.008 * plump(1, t), t * LONG);
   });
+  const first = b.count;
   tube(
     b,
-    zip.map((p) => ({ at: p, radius: 0.009, color: c('#c9b98f').multiplyScalar(light(p.z)) })),
+    zip.map((p) => ({
+      at: p,
+      radius: 0.007,
+      color: dye.clone().multiplyScalar(0.42 * light(p.z)),
+    })),
     4,
   );
+  for (let i = first; i < b.count; i++) b.uv[i * 2] = b.uv[i * 2 + 1] = ROOM_UV;
 }
 
 /** A folding camp chair, facing +Z. */
