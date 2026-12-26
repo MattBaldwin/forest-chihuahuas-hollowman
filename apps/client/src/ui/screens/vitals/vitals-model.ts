@@ -113,8 +113,13 @@ export function hitSide(deg: number): HitSide {
   return deg > 0 ? 'RIGHT' : 'LEFT';
 }
 
-/** The hit mark's ring round the aim point, px. */
-export const HIT_RING = 105;
+/**
+ * The hit mark's ring round the aim point, px (#296 round 8: further out, 128 from 105, so the
+ * slash reads as a pointer on a dial round the aim point rather than a shape beside it).
+ */
+export const HIT_RING = 128;
+/** How far the ring's drawn arc runs each way round from the slash, degrees. */
+export const HIT_ARC = 55;
 /** The slash (#337 review: a short tapered blade, not an arc): its length and widest, px. */
 export const HIT_SLASH_LENGTH = 36;
 export const HIT_SLASH_WIDTH = 12;
@@ -205,4 +210,46 @@ export function hitSlashPath(
     if (!pts.some(inside)) return `M ${pts.map(f).join(' L ')} Z`;
   }
   return '';
+}
+
+/** A point on the ring at `deg` clockwise from up: `HIT_RING` above, `below` under, blended. */
+function ringPoint(deg: number, cx: number, cy: number, below: number): [number, number] {
+  const a = (deg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const ry = c >= 0 ? HIT_RING : HIT_RING + (below - HIT_RING) * -c;
+  return [cx + Math.sin(a) * HIT_RING, cy - c * ry];
+}
+
+/**
+ * The ring the slash sits on (#296 round 8), drawn as a thin arc `HIT_ARC` degrees each way round
+ * from it, as an SVG path in screen px. Where the arc would cross `avoid` (the player) it breaks,
+ * so it never runs over the body.
+ */
+export function hitRingPath(
+  deg: number,
+  cx: number,
+  cy: number,
+  below: number,
+  avoid: { left: number; top: number; right: number; bottom: number } | null = null,
+): string {
+  const PAD = 6;
+  const f = (p: readonly [number, number]) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+  let d = '';
+  let pen = false;
+  for (let t = deg - HIT_ARC; t <= deg + HIT_ARC + 0.01; t += 2.5) {
+    const p = ringPoint(t, cx, cy, below);
+    const blocked =
+      avoid !== null &&
+      p[0] > avoid.left - PAD &&
+      p[0] < avoid.right + PAD &&
+      p[1] > avoid.top - PAD &&
+      p[1] < avoid.bottom + PAD;
+    if (blocked) {
+      pen = false;
+      continue;
+    }
+    d += `${pen ? ' L ' : d ? ' M ' : 'M '}${f(p)}`;
+    pen = true;
+  }
+  return d;
 }

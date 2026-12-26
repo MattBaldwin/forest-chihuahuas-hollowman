@@ -19,6 +19,7 @@ import { useInputMode } from '../../input/touch/input-mode';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
 import { phaseLabel } from './phase-labels';
+import { SkyGlyph } from './sky-glyph';
 import { HitMark, LowHealthEdge, useVitals, VitalsHud } from './vitals/VitalsHud';
 import { XpHud } from './xp/XpHud';
 
@@ -114,18 +115,21 @@ export function GameHud() {
             data-testid="phase-clock"
             data-known={label.detail ? 'true' : 'false'}
           >
-            <div
-              data-testid="phase"
-              data-phase={phase}
-              style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
-            >
-              {label.title}
-            </div>
-            {label.detail && (
-              <div data-testid="phase-time" className={styles.phaseTime}>
-                {label.detail}
+            <SkyGlyph phase={phase} className={styles.sky} />
+            <div className={styles.clockText}>
+              <div
+                data-testid="phase"
+                data-phase={phase}
+                style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
+              >
+                {label.title}
               </div>
-            )}
+              {label.detail && (
+                <div data-testid="phase-time" className={styles.phaseTime}>
+                  {label.detail}
+                </div>
+              )}
+            </div>
             <CarvedEdge seed={2} />
           </div>
         </div>

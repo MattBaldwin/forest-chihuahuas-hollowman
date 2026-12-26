@@ -14,8 +14,12 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 7px var(--hud-panel-pad-x) 7px 8px;
+  /* #296 round 8: the same padding left, right and below; the top keeps room for "−N". Both
+     rows end in one column (`--vitals-end`: the number, or "Too tired"), so the bars are one
+     length, and the two marks share one column at the left. */
+  --vitals-end: 48px;
+  gap: 7px;
+  padding: 7px 10px 10px;
   background: var(--hud-panel-bg);
   border: 1px solid var(--hud-panel-border);
   border-radius: var(--hud-panel-radius);
@@ -29,14 +33,15 @@
 /* #296 rounds 5 and 6: room at the top for "−N" to rest above the bar inside the card, with
    air between them. (Over `.hud-legible`'s padding, which comes later.) */
 /* #296 round 7: room above the bar for "−N" to rest 4 pt or more inside the card's top edge. */
+/* #296 round 8: 8 pt taller, so "−N" rests 8 pt or more under the card's top edge. */
 section.vitals {
-  padding-top: 20px;
-  padding-bottom: 5px;
+  padding-top: 21px;
+  padding-bottom: 10px;
 }
 
-/* #296 round 6 review: a longer health bar. */
+/* As wide as the row to the clock allows upright (12 pt clear of it), for 86 pt bars. */
 .vitals[data-touch='true'] {
-  width: 172px;
+  width: 188px;
 }
 
 /* Full health, rested, nothing near: fade out, as #91's HUD does. */
@@ -136,7 +141,7 @@ section.vitals {
 
 .healthValue {
   flex: none;
-  min-width: 26px;
+  width: var(--vitals-end);
   font-size: var(--font-size-md);
   font-weight: 700;
   line-height: 1;
@@ -215,10 +220,14 @@ section.vitals {
   align-items: center;
   gap: 6px;
   height: 14px;
-  /* #296 round 5 review: its own mark under the heart, and a bar as long as health's (the
-     number's room kept on the right). */
+  /* #296 round 5 review: its own mark under the heart; round 8: a bar exactly as long as
+     health's, its end column kept whether or not "Too tired" shows. */
   position: relative;
-  padding-right: 32px;
+}
+
+.end {
+  flex: none;
+  width: var(--vitals-end);
 }
 
 .staminaMark {
@@ -272,14 +281,12 @@ section.vitals {
     rgb(9 12 16 / 70%);
 }
 
-/* #296 round 7: inside the card, at the end of the stamina row (no tab hanging under the card).
-   The row's right room widens to fit it, so the track shortens rather than run under it. */
-.staminaRow[data-tired='true'] {
-  padding-right: 0;
-}
-
+/* #296 round 7: inside the card, at the end of the stamina row (no tab hanging under the card),
+   in the column health's number uses (round 8). */
 .tired {
   flex: none;
+  width: var(--vitals-end);
+  text-align: right;
   font-size: var(--font-size-xs);
   font-weight: 700;
   line-height: 12px;
@@ -329,6 +336,16 @@ section.vitals {
   stroke-width: 3;
   stroke-linejoin: miter;
   paint-order: stroke;
+}
+
+/* The ring the slash sits on (#296 round 8): thin and light, with a dark edge under it so it
+   reads over sky and snow; the slash is the only filled thing on it. */
+.hitRing {
+  fill: none;
+  stroke: rgb(255 236 214 / 70%);
+  stroke-width: 2;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 1.5px rgb(9 12 16 / 90%));
 }
 
 /* A blocked blow: the same mark, cold (it got through, but little). */

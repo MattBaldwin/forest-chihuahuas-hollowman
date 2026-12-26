@@ -13,6 +13,7 @@ import {
 import { RANGE_MARGIN, rayToGround, withinRange } from '../src/comms/ping-aim';
 import { pingTypes, placePing, setPingAimer } from '../src/comms/ping-bridge';
 import { PingMarkerLayer, WARM_POOL } from '../src/comms/ping-markers';
+import { clockText } from '../src/scenes/downed/status-markers';
 import { bindIntentSink, resetGameState } from '../src/state/game-store';
 import {
   ChatInput,
@@ -185,6 +186,7 @@ class FakeElement {
     this.attributes[k] = v;
   }
   appendChild(c: FakeElement) {
+    c.remove();
     c.parent = this;
     this.children.push(c);
     return c;
@@ -192,8 +194,20 @@ class FakeElement {
   append(...cs: FakeElement[]) {
     for (const c of cs) this.appendChild(c);
   }
+  prepend(...cs: FakeElement[]) {
+    for (const c of [...cs].reverse()) {
+      c.remove();
+      c.parent = this;
+      this.children.unshift(c);
+    }
+  }
+  /** Laid-out width: set by a test, or 0 (not laid out). */
+  width = 0;
+  getBoundingClientRect() {
+    return { width: this.width, height: 0 };
+  }
   remove() {
-    this.parent?.children.splice(this.parent.children.indexOf(this), 1);
+    if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
     this.parent = null;
   }
 }
@@ -304,6 +318,64 @@ describe('ping markers', () => {
     // A marker off to the side stays where it is.
     const side = at('ping-type.loot');
     expect(side.y).toBeCloseTo(screenY(1.6, -6), 0);
+  });
+
+  it('draws a plate marker (a downed teammate) whole, never faint, inside the screen (#296 round 8)', () => {
+    const doc = new FakeDocument();
+    const host = new FakeElement(doc);
+    let where = { x: 0, z: -1 };
+    const layer = new PingMarkerLayer(
+      host as unknown as HTMLElement,
+      () => undefined,
+      () => [
+        {
+          pingId: 5,
+          playerId: 'mate',
+          entityId: 5,
+          pingType: 'status.downed',
+          x: where.x,
+          y: 0,
+          z: where.z,
+          remainingMs: 0,
+          expiresAt: Number.POSITIVE_INFINITY,
+          receivedAt: 0,
+          look: { icon: 'DOWNED', name: 'DOWN 9:22', color: '#e98b8b', who: 'Mate', plate: true },
+        },
+      ],
+      'status-markers',
+    );
+    const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 500);
+    camera.position.set(0, 2, 0);
+    camera.updateMatrixWorld();
+    const plate = () =>
+      (layer.root as unknown as FakeElement).children.find((m) => m.style.display !== 'none')!;
+    const xy = (m: FakeElement) => {
+      const [, x, y] = /translate3d\(([\d.-]+)px, ([\d.-]+)px/.exec(m.style.transform!)!;
+      return { x: Number(x), y: Number(y) };
+    };
+    // Right at the player's feet a pack's marker would be at 30%; a plate stays at full strength.
+    layer.update(camera, { x: 0, y: 0, z: 0 }, 0, 1600, 900);
+    const m = plate();
+    expect(m.dataset.layout).toBe('plate');
+    expect(Number(m.style.opacity)).toBeGreaterThanOrEqual(0.85);
+    // One row: the glyph, the name, the state and the distance, all in the plate.
+    const row = m.children.find((c) => c.children.some((g) => g.textContent === 'DOWN 9:22'))!;
+    expect(row.children.map((c) => c.textContent)).toEqual(['', 'Mate', 'DOWN 9:22', '1 m']);
+    expect(row.children[0]!.innerHTML).toContain('<svg');
+    // Off to the right, the whole plate (about 230 px wide here) stays on screen and the arrow
+    // sits outside it, pointing right.
+    where = { x: 60, z: -10 };
+    (row as FakeElement).width = 230;
+    layer.update(camera, { x: 0, y: 0, z: 0 }, 1, 1600, 900);
+    const edge = plate();
+    expect(edge.dataset.edge).toBe('true');
+    expect(xy(edge).x + 115).toBeLessThanOrEqual(1600);
+    const arrow = edge.children.find((c) => /rotate/.test(c.style.transform ?? ''))!;
+    const [, ax] = /translate\(([\d.-]+)px/.exec(arrow.style.transform!)!;
+    expect(Number(ax)).toBeGreaterThan(0);
+    // Its time reads as minutes and seconds.
+    expect(clockText(562)).toBe('9:22');
+    expect(clockText(5)).toBe('0:05');
   });
 
   it('fades a marker out over the end of its life', () => {

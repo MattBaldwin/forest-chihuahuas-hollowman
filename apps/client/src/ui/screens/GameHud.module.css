@@ -213,7 +213,28 @@
 
 .clock {
   position: relative;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* #296 round 8: the sun or moon beside the phase and its time. */
+.sky {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: var(--color-flame);
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 60%));
+}
+
+.sky[data-sky='moon'] {
+  color: var(--color-moon);
+}
+
+.clockText {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .buttons {
@@ -290,12 +311,19 @@
   height: var(--hud-clock-block);
 }
 
+/* Upright the row is narrow: a smaller mark, nearer its words (#296 round 8). */
+.topRight[data-touch='true'] .sky {
+  width: 22px;
+  height: 22px;
+}
+
 .topRight[data-touch='true'] .clock {
+  gap: var(--space-2);
   box-sizing: border-box;
   display: inline-flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: center;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
   height: var(--hud-clock-block);
   white-space: nowrap;
 }
