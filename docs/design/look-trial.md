@@ -114,6 +114,9 @@ What went wrong, so it doesn't again:
 - **Detail has to fade before it is smaller than a pixel.** Relief, highlights and edge light all fade from 4 to 10 m (`ltNear` in `painted.ts`), and sooner on the dog, whose forms are smaller. Before that, every figure had a dotted white outline at night.
 - **Take away before adding.** Loose cards, shards and strips read as mistakes at 3 m. What stayed is painted into the coat or cut from the body's own surface: the Hollowed's hair cap and the hollow of its head are both pieces of its own skin, pushed out and in.
 - **Fur and hair are masses, not cards.** The dog's hundred modelled locks read as plates, and the player's hair ribbons as slabs. The dog's fur is now paint, with a few tufts only where they break the outline (`TUFTS`). The player's hair is one solid: a cap and about 160 fat locks melted together by voxels, then combed and painted along each lock, and baked like everything else.
+- **Copy the PNGs, not only the webp files, when packing by hand.** `build-figures.ts` reads the PNGs. A new mesh with the old picture looks like a bad unwrap.
+- **A seam across a face shows.** `bake(whole=…)` lays chosen faces of a part out in one piece; the player's face is one island.
+- **Cloth that swings must not leave its shade behind.** `bake(swings=…)` leaves the shirt out while the trousers' shade is baked. With it in, the thighs were black wherever the hem lifted.
 - **Lay colour in few large areas with ragged edges.** A straight cut between two coats reads as a costume, and small patches break a small animal up against the ground.
 - **Pin cloth at every torn edge.** A shirt with a hole in it slides down out of the hole.
 - **Paint folds and dirt in steps with an edge.** Smooth noise reads as blur beside the forest's cut-out shapes.
@@ -122,6 +125,10 @@ What went wrong, so it doesn't again:
 `player.ts` binds the sculpt to the game's own skeleton: bones and rest pose are untouched. The trial builds its own idle, walk, jog, sprint and crouch-walk from the game's gaits with other numbers (`BEARING`): more counter-turn in the shoulders, a lean into the run, a lower and steadier crouch. In the crouch the top of the default player's head (1.75 m tall) is 1.11 m above the soles standing still and 1.24 to 1.31 m on the move, 1.29 on average, with both knees 20 cm or more off the ground. `gait.ts` is not changed.
 
 `carriage.ts` gives that body weight, for the picture only: where the player is, which way they face and how fast they go stay the rules', in the same frame. A foot on the ground is held where it was set until it lifts; one left too far behind peels up onto its ball and then steps. The hips follow a start, a stop or a turn on a spring, a little late and a little past; the chest goes before them and the head first. Standing, the player breathes, and faster after a run. It runs before the flashlight's hold solves the arm, and `tests/look-trial-player.test.ts` holds it to feet that don't slide.
+
+Three joints of its own hang from the game's: `Pack` on the chest, and `Hem.L` and `Hem.R` on the thighs (`LOOSE_ENDS`). The pack lifts and settles late; the shirt's hem turns late and flares as the hips drop, only ever outwards, so no thigh comes through it. The rig's bones measure in centimetres, so anything given to them in metres has to be divided by their world scale.
+
+In a crouch the body comes round about a third more slowly than standing. The free forearm is turned in, so that its palm no longer faces up, and at a run its hand half closes.
 
 The hand on the flashlight is a pose made by hand for this prop (`FIST`), not solved, so another handle needs its own.
 
@@ -157,7 +164,7 @@ npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
 - `shot.ts` also prints draws and triangles for the frame. Pixel ratio 1.2 is enough while iterating; use 3 for finals.
 - Run at most two captures at once on four cores.
 - **Stop the preview server before `perf:check` or `e2e`.** Its lock stops both from starting.
-- The software renderer uses one point light and no real flashlight beam unless `&stats=1` or `WARM=1`. Check both ways: the beam burned the pale trail white, and only the full pool showed it.
+- The software renderer uses one point light, a flashlight with 12 sides instead of 32, and no real beam unless `&stats=1` or `WARM=1`. Check both ways: the beam burned the pale trail white, and only the full pool showed it.
 - `TOUCH` walks and looks with real touches. `UNTIL_Z=-14` draws nothing until the player is that far up the trail, then holds the game still, because at a few frames a second they overshoot (the steering too: check the forest's edge with `UNTIL_Z=-999`). `CAMS` takes free cameras; `TOP=1` lists the dearest draws.
 - `OVERDRAW=1` with `"look=trial&debug=gl&nopost"` draws how often each pixel is painted (5/255 a layer).
 - **To record motion, put the page and the simulation worker on one stepped clock.** At a few frames a second the worker otherwise runs in real time and everyone jumps. In debug builds `window.__FCH_WALKERS__ = { standing: [x, z, yaw, strides] }` (or `guardian`) walks a figure.
@@ -181,10 +188,10 @@ The figures' share, from their files (not measured in game):
 
 |                   | Full   | Past 7 m | Shadow | Art direction |
 | ----------------- | ------ | -------- | ------ | ------------- |
-| Player            | 23,135 | 11,500   | 3,124  | over          |
-| Guardian          | 7,980  | 3,800    | 1,266  | over          |
+| Player            | 23,707 | 11,493   | 3,311  | over          |
+| Guardian          | 7,980  | 3,800    | 1,251  | over          |
 | Standing Hollowed | 7,997  | 2,900    | 1,197  | within 8 k    |
-| Seated Hollowed   | 7,999  | 2,899    | 1,428  | within 8 k    |
+| Seated Hollowed   | 7,997  | 2,900    | 1,461  | within 8 k    |
 
 On Low the lighter copies take over at 2.5 m instead of 7 (`setDetailDistance`).
 

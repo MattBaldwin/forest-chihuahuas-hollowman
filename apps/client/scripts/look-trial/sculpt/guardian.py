@@ -293,7 +293,7 @@ def coat(q, n):
     face = blend(face, rgb("#e4dcc8"), 0.85 * smooth(0.168, 0.186, z + 0.006 * body) * (y < 0.287))
     c = blend(c, face, head)
     c = blend(c, rgb("#43230f"), 0.92 * nape * head)  # the crown, down the nape and into the saddle
-    c = blend(c, rgb("#dfb27a"), 0.85 * smooth(0.026, 0.012, np.linalg.norm((np.stack([ax, y, z], 1) - V(0.046, 0.290, 0.092)) / V(1, 1, 1), axis=1) + 0.005 * legs) * (z < 0.112))  # paler behind the ears
+    c = blend(c, rgb("#cf9355"), 0.6 * smooth(0.034, 0.006, np.linalg.norm((np.stack([ax, y, z], 1) - V(0.046, 0.290, 0.092)) / V(1, 1, 1), axis=1) + 0.010 * legs) * (z < 0.112))  # a little paler behind the ears: a clear pale spot there is a false eye
     ear = smooth(0.298, 0.376, y + 0.010 * legs) * smooth(0.020, 0.036, ax) * (z > 0.05)
     c = blend(c, rgb("#552a16"), 0.9 * ear)
     c = blend(c, rgb("#6b371c"), 0.35 * smooth(0.306, 0.316, y) * smooth(0.346, 0.324, y) * gauss(ax - 0.034 - 0.42 * (y - 0.31), 0.0065) * smooth(0.0, -0.4, n[:, 2]))  # a soft fold at its root
