@@ -169,6 +169,30 @@
   border-color: rgb(228 232 234 / 60%);
 }
 
+/* #296 round 10: pressed shows a bright ring growing outside the button, so a thumb that covers
+   the disc still sees the press round its edge. */
+.button::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: 50%;
+  border: 3px solid rgb(255 236 200 / 90%);
+  box-shadow: 0 0 12px rgb(255 196 92 / 45%);
+  opacity: 0;
+  scale: 0.9;
+  pointer-events: none;
+  transition:
+    opacity 140ms ease-out,
+    scale 140ms ease-out;
+}
+
+.button[data-pressed='true']::after {
+  opacity: 1;
+  /* Grows past the button's own press shrink (0.92), so it lands outside the disc. */
+  scale: 1.18;
+}
+
 .button[data-primary='true'] {
   color: var(--color-flame);
 }
@@ -331,8 +355,8 @@
 .button[data-quiet='true'] {
   color: var(--color-ink);
   /* #296 round 7: clearly back until there is something to use, smaller and fainter, in its
-     own place (the scale is about its own middle, so nothing round it moves). */
-  opacity: 0.6;
+     own place (the scale is about its own middle, so nothing round it moves). Round 10: the
+     glyph and caption go faint, but the disc keeps a solid backing so it reads over the world. */
   scale: 0.84;
 }
 
@@ -341,14 +365,24 @@
 }
 
 .button[data-quiet='true']::before {
-  border-color: rgb(201 216 230 / 18%);
-  box-shadow: 0 1px 6px rgb(0 0 0 / 35%);
+  background: radial-gradient(circle at 50% 35%, rgb(24 32 41 / 96%), rgb(9 12 16 / 96%));
+  border-color: rgb(201 216 230 / 22%);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 45%);
+  opacity: 1;
 }
 
 .button[data-quiet='true'] > svg {
-  opacity: 0.55;
+  opacity: 0.45;
 }
 
 .button[data-quiet='true'] .caption {
   color: var(--color-ink);
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The press ring still shows, at once, without growing. */
+  .button::after {
+    transition: none;
+  }
 }

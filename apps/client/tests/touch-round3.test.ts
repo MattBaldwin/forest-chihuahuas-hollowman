@@ -11,6 +11,7 @@ import {
   placeButtons,
   SLOT_SWAP_LOCKOUT_MS,
   SlotSwap,
+  attackHasCorner,
   STICK_SIDE_COMMIT_MS,
   STICK_SIDE_GAP,
   stickHome,
@@ -419,6 +420,20 @@ describe('a drag that starts on the stick never crouches (#296 round 7)', () => 
 });
 
 describe('Use and Attack swap slots safely (#296 round 3)', () => {
+  it('keeps Attack in the corner unless there is something to use (#296 round 10)', () => {
+    for (const threat of [false, true]) {
+      // Armed: Attack keeps the corner, something in reach or not.
+      expect(attackHasCorner({ armed: true, interact: false, threat })).toBe(true);
+      expect(attackHasCorner({ armed: true, interact: true, threat })).toBe(true);
+      // Unarmed beside something to use: Use takes the corner.
+      expect(attackHasCorner({ armed: false, interact: true, threat })).toBe(false);
+    }
+    // Unarmed, a threat near and nothing to use: a dead Use never pushes Attack aside.
+    expect(attackHasCorner({ armed: false, interact: false, threat: true })).toBe(true);
+    // Calm, unarmed, nothing to use: Attack is not shown, so the dim Use keeps the spot.
+    expect(attackHasCorner({ armed: false, interact: false, threat: false })).toBe(false);
+  });
+
   it('follows the weapon in hand', () => {
     const s = new SlotSwap(false);
     expect(s.swapped).toBe(true); // unarmed: Use in the corner

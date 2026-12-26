@@ -54,16 +54,21 @@ afterEach(() => {
 
 describe('the downed screen (#42)', () => {
   it('says plainly that gear stays behind if nobody comes, and counts down', () => {
+    // A teammate is up: help can still come, and revived means gear kept (#296 round 10).
     const text = downedText({ bleedOutEndsTick: 100, alone: false }, false);
     expect(text.title).toBe('You’re down');
-    expect(text.stakes).toMatch(/nobody reaches you.*gear stays here/);
-    expect(text.hint).toMatch(/can see where you are/);
+    expect(text.stakes).toMatch(/Hold on: a teammate can still get you up, with all your gear/);
+    // What the clock means: at 0:00, camp, and the pack stays where they fell.
+    expect(text.hint).toMatch(/At 0:00 you wake at camp, and your pack stays here/);
+    // Nobody can come: what happens at 0:00.
     expect(downedText({ bleedOutEndsTick: 100, alone: true }, false).stakes).toMatch(
-      /wake at camp.*gear stays here.*come back for it/,
+      /Nobody can reach you\. At 0:00 you wake at camp, and your gear stays here in your pack/,
     );
-    expect(downedText({ bleedOutEndsTick: 100, alone: false }, true).title).toBe(
-      'Everyone is down',
-    );
+    const all = downedText({ bleedOutEndsTick: 100, alone: false }, true);
+    expect(all.title).toBe('Everyone is down');
+    expect(all.stakes).toMatch(/Nobody is left.*Morning comes at camp.*gear stays here/);
+    // Never seconds alone ("541 s", #373): minutes and seconds everywhere.
+    for (const t of [text, all]) expect(`${t.stakes} ${t.hint ?? ''}`).not.toMatch(/\d+ ?s\b/);
     expect(secondsLeft(100, 60)).toBe(2);
     expect(secondsLeft(100, 61)).toBe(2);
     expect(secondsLeft(100, 140)).toBe(0);

@@ -15,6 +15,7 @@ import {
   movedOnSwap,
   placeButtons,
   SlotSwap,
+  attackHasCorner,
   STICK_DRAG_SLOP,
   STICK_SIDE_COMMIT_MS,
   stickHome,
@@ -197,10 +198,11 @@ export function TouchOverlay() {
   const mirror = settings.leftHanded;
   // Use and Attack share the corner (#296 round 3): see `SlotSwap`.
   const swap = useRef<SlotSwap | null>(null);
-  swap.current ??= new SlotSwap(ctx.armed);
+  swap.current ??= new SlotSwap(attackHasCorner(ctx));
   const [swapped, setSwapped] = useState(swap.current.swapped);
-  const armedRef = useRef(ctx.armed);
-  armedRef.current = ctx.armed;
+  // Attack keeps the corner unless there is something to use (#296 round 10).
+  const armedRef = useRef(attackHasCorner(ctx));
+  armedRef.current = attackHasCorner(ctx);
   // Armed with no threat near, Use stands next to Attack (#296 round 7): see `GatherBeside`.
   const besideRef = useRef<GatherBeside | null>(null);
   besideRef.current ??= new GatherBeside(wantsGatherBeside(ctx));
@@ -289,7 +291,7 @@ export function TouchOverlay() {
       interactionStore.getState().channel !== null;
     if (b.update(wantBesideRef.current, heldBeside, now())) setBeside(b.on);
   }
-  useEffect(() => syncSwap(), [ctx.armed, ctx.threat, channeling]);
+  useEffect(() => syncSwap(), [ctx.armed, ctx.interact, ctx.threat, channeling]);
 
   function drawStick() {
     const base = baseRef.current;
