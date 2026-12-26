@@ -154,10 +154,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* #296 round 10: hand-cut like the cards above it, its edge in the downed red. */
+.card {
+  position: relative;
+  border: 1.5px solid transparent;
+  border-radius: var(--hud-panel-radius);
+  --carve-fill: var(--hud-panel-bg);
+  --carve-stroke: rgb(233 139 139 / 45%);
+}
+
 .card[data-tone='camp'] {
-  box-shadow:
-    0 0 0 1px rgb(255 196 92 / 30%),
-    0 8px 28px rgb(0 0 0 / 55%);
+  --carve-stroke: rgb(255 196 92 / 40%);
 }
 
 .head {
