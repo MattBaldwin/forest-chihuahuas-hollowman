@@ -54,7 +54,10 @@ function around(
   if (Math.abs(off) > ASIDE || !met(way, x, z, foe, 0)) return 0;
   // On the side the stick already leans to; dead on, on `side`.
   const round = must || (Math.abs(off) > 0.02 ? (off > 0 ? -1 : 1) : side);
-  const turn = off + round * Math.asin(Math.min(1, room(foe) / Math.max(far, 1e-6)));
+  // Nor further than that from where they stand: nearer than the gap itself, a stick a little aside
+  // would else fling the player straight off sideways, too far to strike back from.
+  const wide = Math.min(MOST, Math.asin(Math.min(1, room(foe) / Math.max(far, 1e-6))));
+  const turn = off + round * wide;
   return Math.max(-MOST, Math.min(MOST, turn));
 }
 

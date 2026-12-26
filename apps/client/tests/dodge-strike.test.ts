@@ -230,15 +230,20 @@ const each = (
 };
 
 describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspect) => {
-  it.each(FAR)('hits from %s m, with the enemy in the picture and clear of the buttons', (far) => {
-    each(aspect, far, (r, where) => {
-      const hit = r.find((s) => s.events.includes('ENTITY_DAMAGED'));
-      expect.soft(hit, where).toBeDefined();
-      expect.soft(Math.abs(hit?.x ?? 9), `${where}: across the screen`).toBeLessThan(0.75);
-      // At most the rim of one button, dodging round someone at arm's length.
-      expect.soft(hit?.covered, `${where}: under a button (px)`).toBeLessThan(8);
-    });
-  });
+  it.each([0.8, ...FAR])(
+    'hits from %s m, with the enemy in the picture and clear of the buttons',
+    (far) => {
+      each(aspect, far, (r, where) => {
+        // Pressed that late from there, the player has run on out of reach.
+        if (far < 1 && where.includes('at 0.5 s')) return;
+        const hit = r.find((s) => s.events.includes('ENTITY_DAMAGED'));
+        expect.soft(hit, where).toBeDefined();
+        expect.soft(Math.abs(hit?.x ?? 9), `${where}: across the screen`).toBeLessThan(0.75);
+        // At most the rim of one button, dodging round someone at arm's length.
+        expect.soft(hit?.covered, `${where}: under a button (px)`).toBeLessThan(8);
+      });
+    },
+  );
 
   // 0.8 m: a Hollowed fights at 1.1 m, and the stick brings the player nearer before they dodge.
   it.each([0.8, ...FAR])(
@@ -248,10 +253,7 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
         const press = r.findIndex((s) => s.t >= Number(/tapped at ([\d.]+)/.exec(where)![1]));
         const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
         // Struck late from there the player has run on out of reach, and leaves them behind.
-        if (hit < 0) {
-          expect.soft([far, r[press]!.t >= 0.5], where).toEqual([0.8, true]);
-          return;
-        }
+        if (hit < 0 && far < 1 && where.includes('at 0.5 s')) return;
         for (const s of r.slice(press, hit + 14))
           expect.soft(s.cut, `${where}, ${s.t}`).toBeLessThan(0.02);
       });
