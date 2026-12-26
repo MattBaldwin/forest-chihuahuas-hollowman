@@ -316,9 +316,21 @@ for (const [orientation, viewport] of [
                 dy: t.bottom - box(first).bottom,
               };
             });
-            return { markShown, onValue, levels };
+            // #296 round 11 review: the bottom fade starts below the last whole row, so no whole
+            // row (a FULL pill, an 80%) is dimmed by it.
+            const vb = box(v);
+            const wrap = v.parentElement!;
+            const more = wrap.dataset.more === 'true';
+            const fadeStart =
+              vb.bottom - parseFloat(getComputedStyle(wrap).getPropertyValue('--fade-bottom'));
+            const dimmed = Array.from(v.querySelectorAll('[data-settings-row]'))
+              .map((r) => box(r))
+              .filter((r) => r.top >= vb.top - 0.5 && r.bottom <= vb.bottom + 0.5)
+              .filter((r) => more && r.bottom > fadeStart + 0.5).length;
+            return { markShown, onValue, levels, dimmed };
           });
           if (look.markShown) expect(look.onValue, `at ${at}: the mark is on a value`).toBe(false);
+          expect(look.dimmed, `at ${at}: whole rows under the bottom fade`).toBe(0);
           if (at === 0) {
             const graphics = look.levels.find((l) => /graphics/i.test(l.title ?? ''))!;
             expect(Math.abs(graphics.dy), 'GRAPHICS level with Quality').toBeLessThanOrEqual(3);
