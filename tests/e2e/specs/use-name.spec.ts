@@ -87,7 +87,20 @@ for (const [name, device] of [
         expect(box.y + box.height, 'above the thumbs').toBeLessThanOrEqual(stick.y);
         expect(await tag.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
       }
-      if (id === 'touch-use-name') {
+      // Held beside Use (as when no tag fits by its object), whichever the scene chose: whole,
+      // off the stick's ring, and under no other button.
+      await page.evaluate(() =>
+        (
+          window as unknown as { __FCH__: { tag: { pin: (s: null, onUse: boolean) => void } } }
+        ).__FCH__.tag.pin(null, true),
+      );
+      await expect(beside).toBeVisible({ timeout: 5_000 });
+      await page.waitForTimeout(300);
+      const held = await whole(page, 'touch-use-name');
+      note(`${name}: held beside Use: ${JSON.stringify(held)}`);
+      expect(held.clippedX, 'beside Use, nothing cut across').toBeLessThanOrEqual(1);
+      expect(held.clippedY, 'beside Use, nothing cut down').toBeLessThanOrEqual(1);
+      {
         // The ring is a circle round the idle stick; the name's nearest point keeps off it.
         const ring = (await page.getByTestId('touch-stick').boundingBox())!;
         const box = (await beside.boundingBox())!;
@@ -98,6 +111,20 @@ for (const [name, device] of [
         const clear = Math.hypot(nx - cx, ny - cy) - ring.width / 2;
         note(`${name}: name beside Use is ${clear.toFixed(1)} px off the stick's ring`);
         expect(clear, 'off the stick ring').toBeGreaterThanOrEqual(8);
+        // Never under another button (sideways it sat under Jump: the playable build's walk).
+        const under = await beside.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return [
+            ...document.querySelectorAll<HTMLElement>('[data-touch-button][data-visible="true"]'),
+          ]
+            .filter((b) => b.dataset.touchButton !== 'interact')
+            .filter((b) => {
+              const o = b.getBoundingClientRect();
+              return o.left < r.right && r.left < o.right && o.top < r.bottom && r.top < o.bottom;
+            })
+            .map((b) => b.dataset.touchButton);
+        });
+        expect(under, 'under no other button').toEqual([]);
       }
     } finally {
       await context.close();

@@ -44,11 +44,12 @@ let pinned = false;
 
 /**
  * Debug handle only (`__FCH__.tag`): hold the tag at `spot`, ignoring the scene, so a check can
- * look at its drawn card at every side and edge; `null` hands it back to the scene.
+ * look at its drawn card at every side and edge; `null` hands it back to the scene. `onUse`
+ * (with a null spot): hold the name beside Use instead, as when no tag fits by its object.
  */
-export function pinTagSpot(spot: TagSpot | null): void {
-  pinned = spot !== null;
-  tagStore.setState({ spot, nameOnUse: false });
+export function pinTagSpot(spot: TagSpot | null, onUse = false): void {
+  pinned = spot !== null || onUse;
+  tagStore.setState({ spot, nameOnUse: spot === null && onUse });
 }
 
 export function useNameOnUse(): boolean {
