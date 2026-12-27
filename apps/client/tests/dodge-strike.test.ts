@@ -39,7 +39,21 @@ interface Run {
   chases?: boolean;
 }
 
+/** Many rules judge the same dodges: each is played once (they are the same every time). */
+const played = new Map<string, readonly ReturnType<typeof play>[number][]>();
 function strike(run: Run) {
+  const key = Object.entries(run)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([k, v]) => `${k}=${v}`)
+    .join();
+  const known = played.get(key);
+  if (known) return known;
+  const now = play(run);
+  played.set(key, now);
+  return now;
+}
+
+function play(run: Run) {
   const {
     aspect,
     far,
@@ -455,9 +469,11 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
     },
   );
 
-  it('the player comes first: in the middle of the picture, and it does not nod', () => {
-    const runs: [string, ReturnType<typeof strike>][] = [];
-    for (const far of [0.8, ...FAR])
+  // One test for each distance: 5 of 20 dodges, 100 in all.
+  it.each([0.8, ...FAR])(
+    'the player comes first, from %s m: in the middle, and no nodding',
+    (far) => {
+      const runs: [string, ReturnType<typeof strike>][] = [];
       for (const side of [1, -1] as const)
         for (const chases of [true, false]) {
           for (const until of [0.2, 0.75, Infinity])
@@ -471,37 +487,38 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
               strike({ aspect, far, side, tap, chases }),
             ]);
         }
-    for (const [where, all] of runs) {
-      // 30 frames a second, as the films.
-      const r = all.filter((_s, i) => i % 2 === 1);
-      const out = r.filter(
-        ({ middle: [x, y] }) => x < 0.25 || x > 0.75 || y < 0.3 || y > 0.72,
-      ).length;
-      expect.soft(out, `${where}: frames out of the middle`).toBeLessThanOrEqual(10);
-      // A change of direction counts once it has gone a quarter of a degree back.
-      let turns = 0;
-      let way = 0;
-      let quick = 0;
-      let peak = r[0]!.pitch;
-      for (let i = 1; i < r.length; i++) {
-        const by = r[i]!.pitch - r[i - 1]!.pitch;
-        quick = Math.max(quick, Math.abs(by));
-        const from = r[i]!.pitch - peak;
-        if (way === 0 ? Math.abs(from) > 0.25 : from * way < -0.25) {
-          if (way !== 0) turns++;
-          way = Math.sign(from);
+      for (const [where, all] of runs) {
+        // 30 frames a second, as the films.
+        const r = all.filter((_s, i) => i % 2 === 1);
+        const out = r.filter(
+          ({ middle: [x, y] }) => x < 0.25 || x > 0.75 || y < 0.3 || y > 0.72,
+        ).length;
+        expect.soft(out, `${where}: frames out of the middle`).toBeLessThanOrEqual(10);
+        // A change of direction counts once it has gone a quarter of a degree back.
+        let turns = 0;
+        let way = 0;
+        let quick = 0;
+        let peak = r[0]!.pitch;
+        for (let i = 1; i < r.length; i++) {
+          const by = r[i]!.pitch - r[i - 1]!.pitch;
+          quick = Math.max(quick, Math.abs(by));
+          const from = r[i]!.pitch - peak;
+          if (way === 0 ? Math.abs(from) > 0.25 : from * way < -0.25) {
+            if (way !== 0) turns++;
+            way = Math.sign(from);
+          }
+          if (way === 0 ? false : from * way > 0 || Math.abs(from) > 0.25) peak = r[i]!.pitch;
         }
-        if (way === 0 ? false : from * way > 0 || Math.abs(from) > 0.25) peak = r[i]!.pitch;
+        expect.soft(quick, `${where}: pitch in a frame (degrees)`).toBeLessThanOrEqual(0.6);
+        expect.soft(turns, `${where}: changes of direction`).toBeLessThanOrEqual(1);
+        if (aspect < 1)
+          for (const s of r.filter((v) => v.action !== 'LIGHT_ATTACK'))
+            expect
+              .soft(s.ground, `${where}, ${s.t.toFixed(2)}: ground 12 m ahead`)
+              .toBeGreaterThan(0.08);
       }
-      expect.soft(quick, `${where}: pitch in a frame (degrees)`).toBeLessThanOrEqual(0.6);
-      expect.soft(turns, `${where}: changes of direction`).toBeLessThanOrEqual(1);
-      if (aspect < 1)
-        for (const s of r.filter((v) => v.action !== 'LIGHT_ATTACK'))
-          expect
-            .soft(s.ground, `${where}, ${s.t.toFixed(2)}: ground 12 m ahead`)
-            .toBeGreaterThan(0.08);
-    }
-  });
+    },
+  );
 
   it('comes in again as soon as they are in the picture, not after the blow', () => {
     for (const side of [1, -1] as const) {
