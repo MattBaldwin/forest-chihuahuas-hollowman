@@ -19,7 +19,7 @@ import { FoeMark } from './FoeMark';
 import { useInputMode } from '../../input/touch/input-mode';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
-import { phaseLabel } from './phase-labels';
+import { selectPhaseDetail, selectPhaseTitle } from './phase-labels';
 import { SkyGlyph } from './sky-glyph';
 import { HitMark, LowHealthEdge, useVitals, VitalsHud } from './vitals/VitalsHud';
 import { XpHud } from './xp/XpHud';
@@ -30,9 +30,11 @@ import { guideOn } from '../guide/guide-switch';
 export function GameHud() {
   const guide = useMemo(() => guideOn(), []);
   const phase = useGameState((s) => s.phase);
-  const clock = useGameState((s) => s.phaseClock);
-  const tick = useGameState((s) => s.tick);
-  const label = phaseLabel(phase, clock, tick);
+  // The clock card's text, not the tick: it changes once a second (#393, React #185).
+  const label = {
+    title: useGameState(selectPhaseTitle),
+    detail: useGameState(selectPhaseDetail),
+  };
   const code = useGameState((s) => s.gameCode);
   const players = useGameState(selectPlayerCount);
   const mode = useGameState((s) => s.mode);

@@ -5,7 +5,14 @@ import { CarvedEdge } from '../../carved/CarvedEdge';
 import { TAG_CHISEL } from '../../carved/carved-edge';
 import { gameStore, onGameEvents, useGameState } from '../../../state/game-store';
 import { clockText, secondsLeft } from '../../../scenes/downed/status-markers';
-import { downedRows, downedTeammates, URGENT_SECONDS, type DownedRow } from './downed-rows';
+import {
+  downedRows,
+  downedTeammates,
+  selectDownedEntities,
+  selectDownedTick,
+  URGENT_SECONDS,
+  type DownedRow,
+} from './downed-rows';
 import { downedText, respawnText, type DownedText } from './downed-text';
 import styles from './DownedOverlay.module.css';
 import { useFitBetween } from './fit-between';
@@ -27,7 +34,8 @@ export function DownedOverlay() {
   const down = useGameState((s) =>
     s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.player?.downed,
   );
-  const tick = useGameState((s) => s.tick);
+  // Only while someone is down: not a re-render per snapshot otherwise (#393, React #185).
+  const tick = useGameState(selectDownedTick);
   const everyoneDown = useGameState((s) => {
     if (s.mode !== 'MULTIPLAYER') return false;
     const players = Object.values(s.entities).filter((e) => e.player?.connected);
@@ -69,7 +77,7 @@ export function DownedOverlay() {
     return () => setWokeShown(false);
   }, [woke]);
 
-  const entities = useGameState((s) => s.entities);
+  const entities = useGameState(selectDownedEntities);
   const rows = useMemo(
     () => downedRows(entities, localEntityId, tick),
     [entities, localEntityId, tick],
