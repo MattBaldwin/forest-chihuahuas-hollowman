@@ -294,6 +294,8 @@ export interface GroundRingSpec {
   left: number;
   /** The marker's opacity (it fades as you reach them). */
   opacity: number;
+  /** Their time is short: the ring is red (with the marker's ring and the row at the top). */
+  urgent: boolean;
 }
 
 /**
@@ -312,6 +314,8 @@ export interface MarkerLook {
    * disc on the body with the ring round it; `name` and `who` are not drawn.
    */
   ring?: number;
+  /** A ring marker's time is short (`URGENT_SECONDS`): the ring turns red. */
+  urgent?: boolean;
 }
 
 /** One marker to place: a live ping, or a status marker with its own look. */
@@ -423,8 +427,19 @@ export class PingMarkerLayer {
         if (look.ring === undefined) marker.name.textContent = look.name;
       }
       if (look.ring !== undefined) {
-        this.drawRing(marker, look.ring);
-        this.placeRing(marker, ping, look.ring, camera, player, now, width, height, placed);
+        this.drawRing(marker, look.ring, look.urgent ?? false);
+        this.placeRing(
+          marker,
+          ping,
+          look.ring,
+          look.urgent ?? false,
+          camera,
+          player,
+          now,
+          width,
+          height,
+          placed,
+        );
         continue;
       }
       this.place(marker, ping, camera, player, now, width, height, look.rise ?? BADGE_RISE);
@@ -522,6 +537,7 @@ export class PingMarkerLayer {
     m: Marker,
     ping: PingEntry,
     left: number,
+    urgent: boolean,
     camera: Camera,
     player: Vec3 | null,
     now: number,
@@ -573,6 +589,7 @@ export class PingMarkerLayer {
             z: c.z,
             left: Math.min(1, Math.max(0, left)),
             opacity: Number(opacity),
+            urgent,
           });
         } else {
           this.outlines.push(ping.entityId);
@@ -671,8 +688,7 @@ export class PingMarkerLayer {
     width: number,
     height: number,
   ): boolean {
-    const x =
-      m.side < 0 ? me.left - FOOT_CLEAR - RING_RADIUS : me.right + FOOT_CLEAR + RING_RADIUS;
+    const x = m.side < 0 ? me.left - FOOT_CLEAR - RING_RADIUS : me.right + FOOT_CLEAR + RING_RADIUS;
     const y0 = Math.min(fy, me.bottom - RING_RADIUS);
     const keepOff = [...controls, me, ...placed];
     const need = liftClear(x, y0, RING_RADIUS, keepOff, LIFT_GAP, RING_LIFT_MAX);
@@ -728,12 +744,13 @@ export class PingMarkerLayer {
   }
 
   /** A ring marker's ring: what is left of its time, as an arc from the top (DOM on change). */
-  private drawRing(m: Marker, left: number): void {
+  private drawRing(m: Marker, left: number, urgent: boolean): void {
     const v = Math.round(Math.min(1, Math.max(0, left)) * 200) / 200;
+    const low = urgent ? 'true' : 'false';
+    if (m.root.dataset.low !== low) m.root.dataset.low = low;
     if (v === m.shownRing) return;
     m.shownRing = v;
     m.arc.style.strokeDashoffset = (RING_LENGTH * (1 - v)).toFixed(2);
-    m.root.dataset.low = v <= 0.25 ? 'true' : 'false';
   }
 
   /**
