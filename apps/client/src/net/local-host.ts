@@ -32,6 +32,7 @@ import { gameContent } from '../content';
 import { MOON_TOWARDS } from '../engine/look/moon-towards';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
+import { STALL_AFTER_MS } from './worker/outbox';
 import {
   DOWN_YOU_AFTER,
   executionerOver,
@@ -195,6 +196,8 @@ export class LocalGameHost {
   private paused = false;
   /** Real enemies of the sparring ground, until the player's first press (`sparring.foe`). */
   private foes: { id: string; at: SparSpawn['position']; yaw: number }[] = [];
+  /** The page's last sign of life (#406); null until the first, so tests and benches tick freely. */
+  private lastAlive: number | null = null;
   /** Sparring fighters (`?spar=1`) and how each is scripted. */
   private readonly sparring: { eid: number; role: SparRole; yaw: number }[] = [];
   /**
@@ -408,11 +411,32 @@ export class LocalGameHost {
     return this.paused;
   }
 
+  /**
+   * The page is alive (#406). Without a sign of life for `STALL_AFTER_MS` (its main thread
+   * stalled or frozen) the world stops: the player would otherwise come back to a fight already
+   * lost. It goes on from where it stood once the page answers; the silent time is never caught
+   * up.
+   */
+  alive(): void {
+    const now = this.now();
+    if (this.stalled(now)) this.last = now;
+    this.lastAlive = now;
+  }
+
+  /** Whether the page has been silent too long for the world to go on. */
+  stalled(now = this.now()): boolean {
+    return this.lastAlive !== null && now - this.lastAlive > STALL_AFTER_MS;
+  }
+
   /** Advance by the time elapsed since the last update (called by the timer, or by tests). */
   update(): void {
     const sim = this.sim;
     if (!sim || this.paused) return;
     const now = this.now();
+    if (this.stalled(now)) {
+      this.last = now;
+      return;
+    }
     const dt = (now - this.last) / 1000;
     this.last = now;
     const ticks = Math.min(this.clock.advance(dt), MAX_TICKS_PER_UPDATE);
