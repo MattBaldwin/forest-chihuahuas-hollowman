@@ -15,8 +15,10 @@ interface Touch {
   who: EntityId;
   /** Nearest the claws come to the middle of the body, level (m), on the frame of the damage. */
   claws: number;
-  /** The same for the flash. */
+  /** The same for the flash (a leg may be a stride from there). */
   flash: number;
+  /** From the palm of the hand that strikes to the flash (m). */
+  apart: number;
   /** How long the arm had been seen to move (s). */
   warned: number;
 }
@@ -57,6 +59,7 @@ async function touches(foe: string, foes: { ahead: number; right: number }[]): P
         who: e.sourceId!,
         claws: Math.min(...claws),
         flash: Math.hypot(at[i]!.x - me.x, at[i]!.z - me.z),
+        apart: from.palmAt(hand).distanceTo(at[i]!),
         warned: (frame - began.get(e.sourceId!)!) / FPS,
       });
     });
@@ -70,12 +73,13 @@ beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dis
 
 describe('claws', () => {
   it.each([
-    ['enemy.hollowed', 0.45, 0.4],
+    ['enemy.hollowed', 0.45, 0.4, 0.12],
     // Knee-high, with arms to match: the bodies already touch, and it scratches at the shins.
-    ['enemy.rattler', 0.3, 0.8],
+    // (It does not step in yet, and may fall a hand's breadth short: #369.)
+    ['enemy.rattler', 0.3, 0.8, 0.3],
   ] as const)(
     '%s: on the body as the damage shows, after a warning',
-    async (foe, warning, near) => {
+    async (foe, warning, near, short) => {
       const all = await touches(foe, [
         { ahead: 2.2, right: 0 },
         { ahead: 2.4, right: 1.6 },
@@ -83,7 +87,8 @@ describe('claws', () => {
       expect(all.length).toBeGreaterThan(3);
       for (const t of all) {
         expect(t.claws, JSON.stringify(t)).toBeLessThan(near);
-        expect(t.flash, JSON.stringify(t)).toBeLessThan(0.35);
+        expect(t.flash, JSON.stringify(t)).toBeLessThan(0.45);
+        expect(t.apart, JSON.stringify(t)).toBeLessThan(short);
         expect(t.warned, JSON.stringify(t)).toBeGreaterThanOrEqual(warning);
       }
     },

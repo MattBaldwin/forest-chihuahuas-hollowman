@@ -10,13 +10,14 @@ import {
 } from 'three';
 import { PALETTE } from '../palette';
 import type { LookSettings } from './look-settings';
+import { MOON_TOWARDS } from './moon-towards';
 
 /**
  * Direction towards the moon (unit vector, world space). The moonlight key shines from here and
  * the sky draws the moon disc here, so the two always agree. Low in the sky, towards -Z, so it
  * rises behind the treeline in the default camp framing and throws long shadows.
  */
-export const MOON_DIRECTION = new Vector3(-0.42, 0.55, -0.72).normalize();
+export const MOON_DIRECTION = new Vector3(...MOON_TOWARDS).normalize();
 
 /*
  * Cloud density. The same value-noise fBm runs in the sky shader (to draw the clouds) and here

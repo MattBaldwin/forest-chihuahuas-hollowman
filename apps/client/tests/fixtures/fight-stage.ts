@@ -156,7 +156,10 @@ export async function fightStage(stage: Stage) {
       const { x, y, z } = f.root.position;
       const { radius, height } = e?.combat?.body ?? {};
       const reeling = e?.combat?.action === 'STAGGER';
-      return [{ id: f.id, x, y, z, radius, height, reeling, trunk: f.character?.trunk ?? null }];
+      const trunk = f.character?.trunk ?? null;
+      const at = { x: 0, y: 0, z: 0, yaw: 0 };
+      const truth = f.id === session.welcome?.entityId ? session.transformInto(f.id, at) : null;
+      return [{ id: f.id, x, y, z, radius, height, reeling, trunk, truth: truth ?? null }];
     });
   };
   const sync = () => {
@@ -166,13 +169,14 @@ export async function fightStage(stage: Stage) {
       const view = new PlayerView(rigs);
       view.groundAt = () => 0;
       view.bodiesNear = () => foesOf(id);
-      view.swingAim = (strike) =>
+      view.swingAim = (strike, closing) =>
         aimStrike(
           strike,
           view.root.position,
           view.root.rotation.y,
           foesOf(id),
           session.mirror.get(id)?.combat?.body?.height,
+          closing,
         );
       view.setAppearance(e.kind === 'PLAYER' ? appearance : HOLLOWED_STAND_IN);
       if (e.kind !== 'PLAYER' && e.combat?.body)
