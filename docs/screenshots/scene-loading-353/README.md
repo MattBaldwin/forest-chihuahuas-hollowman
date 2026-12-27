@@ -4,36 +4,68 @@ What the player sees between tapping **Single Player** and the game, on an iPhon
 
 ## `picture/`: the two stills alone, full size
 
-Rendered from the look lane's issue-315-look-trial at b0f76dc6 (lamp posts drawn as far as their light, a window figure with head, neck and shoulders). Both are rendered at twice the phone's size (pixel ratio 6) and averaged down 2×2 before the grade, so needle edges and the window's edge have no stair steps. That costs the game nothing: it loads a picture of the same size. WebP at quality 0.86 (upright, 136 KB) and 0.82 (sideways, 125 KB), under the 150 KB limit.
+Rendered from the look lane's issue-315-look-trial at b0f76dc6, with the local still-only switches in `look-checkout.patch` (below).
+
+**Sharpness.** Both stills are drawn at three times the phone's size and averaged down 3×3 before the grade (a box filter: each pixel is the plain mean of the nine it covers).
+
+- Round 1 asked for 2×, but the look's quality presets cap the pixel ratio at 2, so the shot was really drawn at 780×1688. The screenshot enlarged that, which is where the 2–3 px steps on needles and the window's edge came from.
+- The shot now lifts the cap (`maxdpr=9`) and keeps the render scale at 1 (`dynres=0`).
+- Each shot logs what was drawn into `sizes/`:
+  - the drawing buffer is 3510×7596 upright and 7596×3510 sideways;
+  - every full-size target (the MSAA renderbuffers, the post textures) is the same size;
+  - only the bloom's half- and quarter-size targets are smaller.
+- `sizes/` also has the old shot's log (`before-2x-cap.json`: 780×1688).
+- `sharpness/` shows the three spots the review named (needles, round crowns, the window's top edge), before and after, at 1:1 enlarged with nearest-neighbour so each pixel shows.
+
+WebP at quality 0.78: 122 KB upright, 138 KB sideways, under the 150 KB limit. The finer picture takes more bytes at the same quality.
 
 - **`landscape.jpg`** (2532×1170, sideways): from the trail at eye height (1.9 m), turned 16° right of the tower, 56° lens.
   - In the foreground: the lamp-lit grass, the whole hollow trunk and the path up to the tower.
   - The tower is whole, with sky above its roof, and the figure is in its lit window.
   - **The moon is moved in this still.** A lens wide enough for all that takes in the moon at the top left, stretched into a pale egg brighter than the window. So the sky's moon is drawn behind the camera here (`moonsky=0,0.3,1`). Only the painted sky changes: the moonlight and the shadows are the game's own.
+  - The candles up the path are lit. Each has a small round glow, the one the lanterns have from afar, and stands on its own: the boots beside them read as flat brown blocks from here, so this still leaves them out.
+  - Nothing stands under the words. A heap of scrap and a supply crate there were the game's own pickups, and this still leaves them out.
   - The great crown over the hollow trunk is lifted a little in the grade. Any lone pale speck in it (a gap, a leaf turned to the moon) is filled from the leaves round it.
-- **`portrait.jpg`** (1170×2532, upright): up the trail to the tower, 1.6 m right of where it stood before, so that a broadleaf crown no longer hangs on a fir trunk at the top left. The foot of the grade is lighter (0.75, was 0.9), so the grass in the bottom quarter reads.
+  - The stars are drawn again smaller and of uneven size. None is drawn between the tower's braces or where the picture's edge would cut it.
+- **`portrait.jpg`** (1170×2532, upright): up the trail to the tower, 1.6 m right of where it stood in round 1, so that a broadleaf crown no longer hangs on a fir trunk at the top left.
+  - The foot of the grade is lighter (0.75, was 0.9), so the grass in the bottom quarter reads.
+  - Left out of this still: the row of boots in the grass at the right, which read as three chair seats without legs; the notice board, which stood in front of the hollow trunk; the game's pickups; and the flower spikes in line with the figure of sticks.
+  - The same star rules as sideways, at the usual size.
+- **The window, both stills:** a frame of its own, with clean corners and one glazing bar, a transom over the figure's head. There are no deck posts across it, so nothing notches its lower left. The figure stays in front of the glass and inside the frame, and the deck rail still crosses it below the shoulders, as before.
 
-## `fades/`: the two ways in and out, as film
+## `fades/`: the way in and out, as film
 
-Painted frames at the phone's own pace (CPU not slowed), each held as long as it was on the screen. Made with `FILM=1 SLOWDOWN=1` (see below).
+`A-short-dip-*.mp4`: every frame painted from the tap to the game alone, made from the current code at the phone's own pace (CPU not slowed), each frame held as long as it was on the screen. Made with `FILM=1 SLOWDOWN=1` (see below).
 
-- **`A-short-dip-*.mp4`, the one in the code.**
-  - In: the menu's words go (90 ms), the night comes up with the words (100 ms), then the picture (120 ms). The dark between is about 70 ms.
-  - Out: the words go (80 ms), the picture goes to the night (80 ms), then the night to the game (110 ms).
-  - No frame shows the picture and the game at once.
-- **`B-faster-middle-*.mp4`**, for comparison.
-  - In: the picture comes up together with the night (a crossfade from the menu).
-  - Out: a 70 ms crossfade, which still shows one frame of the picture over the game.
+- In: the menu's words go (90 ms), the night comes up with the words (100 ms), then the picture (120 ms). The dark between them is about 70 ms.
+- Out: the words go (80 ms), the picture goes to the night (80 ms), then the night eases into the game over 200 ms (ease-in-out; it was 110 ms).
+- No frame shows the picture and the game at once.
 
-Both films were made before the marks went from four to three.
+The round-1 films showed four marks, and they are replaced. The crossfade variant B, which was not chosen, is removed rather than re-made.
+
+**The mark being waited for pulses.**
+
+- A soft ember glow over it rises to 70% and falls back every 1.4 s. Only its opacity animates, so the compositor runs it alone, and with reduced motion it holds still at 35%.
+- It keeps moving through the game's first frame: in software rendering that is one 2.0–2.4 s task in which the page draws nothing. The films show it pulsing there, and the screen no longer looks stuck.
+- Cost, at 4× CPU, two runs each, tap to loading screen gone:
+  - pulse: 11.6 / 11.9 s and 11.6 / 11.4 s;
+  - no pulse: 11.3 / 11.6 s and 10.6 / 11.2 s (upright / sideways).
+  - Within the run-to-run spread (about 0.7 s). The compositor does paint every frame while it runs (about 620 frames per load against 80), which is GPU work, not main-thread work.
+- `scene-loading-shots.ts` finds the first game frame by the page's own frames (the first after a long one, once the melt is set), no longer by the first frame painted after the HUD mounts. With the pulse, the compositor keeps sending frames of the old loading screen during the long task, and those had been taken for the game.
 
 The menu stays unchanged up to about 400 ms after the tap, upright and sideways alike. That is `SCENE_LOADING_DELAY_MS` (300 ms) plus the menu's own 90 ms fade: a change quicker than that shows no loading screen at all.
 
 ## `marks/`: each mark as first painted
 
-The first frame painted after each step's mark, sideways and upright, at 4× CPU. Times from the tap: `worldgen` +2.6 s, painted about 0.2 s later; `scenery` +4.0 s, painted 20 ms later; `loaded` lights as the game comes up, and all three are then held 120 ms before the words go.
+The first frame painted after each step's mark, sideways and upright, at 4× CPU. Times from the tap, sideways (upright):
 
-There used to be four marks. The third, `assets`, fired about 0.35 s before `loaded`, but the browser painted nothing between them, so it only ever lit together with the last one (at 1× as well). Waiting for a paint there costs 100–380 ms, so it was dropped: three marks, each seen lit before the next. After `worldgen` and `scenery` the load now waits for two animation frames (at most 60 ms each) so that their marks are painted.
+- `worldgen` +2.8 s (+3.2 s), painted within 20 ms;
+- `scenery` +4.1 s (+4.5 s), painted within 10 ms;
+- `loaded` +6.5 s (+7.3 s), painted within 10 ms.
+
+The marks are then held lit until the game's first frame is done.
+
+There used to be four marks. The third, `assets`, fired about 0.35 s before `loaded`, but the browser painted nothing between them, so it only ever lit together with the last one (at 1× as well). Waiting for a paint there costs 100–380 ms, so it was dropped: three marks, each seen lit before the next. After `worldgen` and `scenery` the load waits for two animation frames (at most 60 ms each), so that their marks are painted.
 
 ## `after/`: tap to game, as painted
 
@@ -65,9 +97,23 @@ The blank screen of a few seconds that #353 fixes.
 
 ## Re-rendering the stills
 
-`apps/client/scripts/loading-picture.ts <look checkout>` renders both stills through the look trial's `scripts/look-trial/shot.ts`, then grades them into `apps/client/src/ui/screens/scene-loading/forest-*.webp`. `NORENDER=1` re-grades without rendering.
+`apps/client/scripts/loading-picture.ts <look checkout>` renders both stills through the look trial's `scripts/look-trial/shot.ts`, then grades them into `apps/client/src/ui/screens/scene-loading/forest-*.webp`. A 3× still takes about ten minutes to draw in software.
 
-The look checkout needs two small local edits, in `look-checkout.patch` here (apply it to b0f76dc6):
+- `NORENDER=1` re-grades without rendering.
+- `ONLY=portrait` (or `landscape`) renders one still and keeps the other's raw picture.
 
-- `shot.ts` reads `SETTLE`, how long the shot waits after moving the camera. The script passes 9000: with its own 700 ms wait, a shot sometimes caught the frame from before the camera moved.
-- The look trial's sky reads `?moonsky=x,y,z`, where the sideways still draws its moon.
+The look checkout needs local edits, all in `look-checkout.patch` here (apply it to b0f76dc6). Everything in the scene is still-only: it changes nothing unless a query asks.
+
+- `shot.ts`:
+  - `SETTLE`: how long the shot waits after moving the camera. The script passes 9000; with the default 700 ms, a shot sometimes caught the frame from before the camera moved.
+  - `SIZES=1` logs the drawing buffer and every texture and renderbuffer allocated.
+  - `PICK` names what is at given points of the picture (a ray from the posed camera). That's how the props under the words were found.
+  - A longer screenshot timeout, as a 3× still reads back slowly.
+- `?maxdpr=`: the renderer's pixel-ratio cap, lifted.
+- `?moonsky=x,y,z`: where the sky draws its moon.
+- `?still=`:
+  - `window`: the lit window's frame and transom, and no deck posts across it;
+  - `candles`: candles and glows without the boots;
+  - `nogame`: the game's pickups hidden.
+- `?drop=x,z;…`: what people left within 1.5 m of those points is left out.
+- `?clear=cx,cz,tx,tz,deg`: no flower spike in line with (tx, tz) as seen from (cx, cz).

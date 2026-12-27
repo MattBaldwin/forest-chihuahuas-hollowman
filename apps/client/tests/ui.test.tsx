@@ -97,7 +97,7 @@ describe('UI', () => {
     expect(shown).toContain('--picture-in:120ms');
     expect(shown).toContain('--words-out:80ms');
     expect(shown).toContain('--picture-out:80ms');
-    expect(shown).toContain('--fade-out:110ms');
+    expect(shown).toContain('--fade-out:200ms');
     // Into a game, the marks are seen all lit for a moment before the words go; not elsewhere.
     expect(shown).toContain('--hold:120ms');
     expect(renderToStaticMarkup(<SceneLoading to="LOBBY" shown />)).toContain('--hold:0ms');
@@ -111,6 +111,9 @@ describe('UI', () => {
     expect(SCENE_LOADING_STEPS).toEqual(['worldgen', 'scenery', 'loaded']);
     expect(shown.match(/data-step=/g)).toHaveLength(3);
     expect(shown).not.toContain('data-done="true"');
+    // The first step is under way: its mark alone pulses.
+    expect(shown.match(/data-current="true"/g)).toHaveLength(1);
+    expect(shown).toMatch(/data-step="worldgen" data-done="false" data-current="true"/);
     // Other scenes have no steps to show.
     expect(renderToStaticMarkup(<SceneLoading to="LOBBY" shown />)).not.toContain('data-step=');
     // Melting out over the next scene: still the line, no longer busy.

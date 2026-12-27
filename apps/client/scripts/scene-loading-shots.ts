@@ -70,6 +70,27 @@ for (const [device, options] of Object.entries(DEVICES)) {
       else requestAnimationFrame(watch);
     }
     requestAnimationFrame(watch);
+    // When the melt starts (the game's first frame is done) and when the loading screen is gone.
+    new MutationObserver(() => {
+      const el = document.querySelector('[data-testid="scene-loading"]');
+      if (el && el.getAttribute('data-melting') === 'true' && window.__marks.melt === undefined) {
+        window.__marks.melt = Date.now();
+        // The melt's class is set in a frame that may still run the game's first (long) frame
+        // before it is painted: the melt is seen from the first frame after a long one, or from
+        // the next frame if none comes within 3 s.
+        let last = performance.now();
+        const begun = last;
+        requestAnimationFrame(function resume(now) {
+          if (now - last > 150 || now - begun > 3000) window.__marks.resumed = Date.now();
+          else {
+            last = now;
+            requestAnimationFrame(resume);
+          }
+        });
+      }
+      if (!el && window.__marks.melt !== undefined && window.__marks.gone === undefined)
+        window.__marks.gone = Date.now();
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
   })()`);
   const cdp = await context.newCDPSession(page);
   const painted: Painted[] = [];
@@ -99,7 +120,12 @@ for (const [device, options] of Object.entries(DEVICES)) {
   await page.waitForTimeout(1000);
   await cdp.send('Page.stopScreencast');
   const marks = await page.evaluate(
-    () => (window as unknown as { __marks: { tap: number; hud: number } }).__marks,
+    () =>
+      (
+        window as unknown as {
+          __marks: { tap: number; hud: number; melt: number; resumed: number; gone: number };
+        }
+      ).__marks,
   );
   const save = async (name: string, frame: Painted | undefined) => {
     if (!frame) return console.log(`${device} ${name}: no frame`);
@@ -117,22 +143,20 @@ for (const [device, options] of Object.entries(DEVICES)) {
     await save(`0${i + 1}-tap-${ms}ms`, firstFrom(marks.tap + ms));
   }
   // The game is ready when its HUD mounts, but the browser paints it only once the game's first
-  // frame (a long task on a slow CPU) is done; nothing is painted in between. So the last loading
-  // frame is the last one painted before the HUD mounted, and the first game frame the next one:
-  // the first of the loading screen's melt (the menu's bare backdrop before #353).
-  const lastLoading = painted.filter((f) => f.at < marks.hud).at(-1);
-  const handover = painted.find((f) => f.at >= marks.hud);
+  // frame (a long task on a slow CPU) is done. The loading screen starts its melt on the first frame
+  // after that, so the last loading frame is the last one painted before the melt starts, and the
+  // first game frame the next one. (Not the frame after the HUD mounts: the pulsing mark keeps the
+  // compositor painting through the long task, so frames keep coming that still show the loading
+  // screen as it was.)
+  const lastLoading = painted.filter((f) => f.at < marks.resumed).at(-1);
+  const handover = painted.find((f) => f.at >= marks.resumed);
   const handedAt = handover?.at ?? Number.NaN;
   await save('07-last-loading', lastLoading);
   await save('08-first-game', handover);
-  // The melt: a slow CPU paints only a few frames of it, so three of those painted between the
-  // first game frame and the game alone (into a game: the lit marks held 120 ms, the words out
-  // over 100 ms, then the night and the picture over 150 ms), spread evenly.
-  const after = painted.filter((f) => f.at >= handedAt);
-  const stall = after.findIndex((f, i) => i > 0 && f.at - after[i - 1]!.at > 200);
-  const resumed = (stall > 0 ? after[stall] : after[1])?.at ?? handedAt;
-  const game = firstFrom(resumed + 600);
-  const melt = after.filter((f) => f.at > handedAt && (!game || f.at < game.at));
+  // The melt: three frames painted between the first game frame and the loading screen gone,
+  // spread evenly; then the game alone, 100 ms after.
+  const game = firstFrom(marks.gone + 100);
+  const melt = painted.filter((f) => f.at > handedAt && f.at < marks.gone);
   const pick = [1, 2, 3].map((k) => melt[Math.round((k * (melt.length + 1)) / 4) - 1]);
   for (const [k, frame] of [...new Set(pick)].entries()) await save(`09${'abc'[k]}-melting`, frame);
   await save('10-game', game);
@@ -167,7 +191,7 @@ for (const [device, options] of Object.entries(DEVICES)) {
     await writeFile(join(out, `${device}-film.txt`), `${list.join('\n')}\n`);
   }
   console.log(
-    `${device}: ${painted.length} frames painted, tap → HUD ${Math.round(marks.hud - marks.tap)} ms, → first game frame ${Math.round(handedAt - marks.tap)} ms`,
+    `${device}: ${painted.length} frames painted, tap → HUD ${Math.round(marks.hud - marks.tap)} ms, → melt set ${Math.round(marks.melt - marks.tap)} ms, → painted ${Math.round(marks.resumed - marks.tap)} ms, → loading gone ${Math.round(marks.gone - marks.tap)} ms`,
   );
   await context.close();
 }

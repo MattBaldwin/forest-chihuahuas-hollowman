@@ -28,7 +28,8 @@ export const SCENE_PICTURE_IN_MS = 120;
  */
 export const SCENE_WORDS_OUT_MS = 80;
 export const SCENE_PICTURE_OUT_MS = 80;
-export const SCENE_FADE_OUT_MS = 110;
+/** The night to the game, eased over about 200 ms (#388): 110 ms read as a cut. */
+export const SCENE_FADE_OUT_MS = 200;
 /**
  * Going into a game, the last step's mark lights as the game comes up: all three lit are held this
  * long before the words fade, so the marks are seen complete, not cut short.
@@ -161,6 +162,10 @@ export function SceneLoading({
                       className={styles.step}
                       data-step={step}
                       data-done={done.has(step) ? 'true' : 'false'}
+                      // The step under way: its mark pulses slowly, so a long step isn't frozen.
+                      data-current={
+                        step === SCENE_LOADING_STEPS.find((s) => !done.has(s)) ? 'true' : undefined
+                      }
                     />
                   ))}
                 </ol>

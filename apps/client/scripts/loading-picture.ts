@@ -28,8 +28,11 @@ const MAX_BYTES = 150 * 1024;
  * The stills are rendered this many times the phone's own size and averaged down before the grade
  * (#388): a fine needle or the window's edge then lands on a pixel as the share of it it covers,
  * instead of in stair steps. It costs the game nothing: the picture it loads is the same size.
+ * The look's quality presets cap the pixel ratio at 2, so the shot lifts that cap (`maxdpr`) and
+ * pins the render scale at 1 (`dynres=0`); each shot logs the size actually drawn
+ * (`<name>-still-sizes.json` beside the raw pictures).
  */
-const SUPERSAMPLE = 2;
+const SUPERSAMPLE = 3;
 const raw = join(look, 'loading-picture');
 
 type View = { from: number[]; at: number[]; fov?: number };
@@ -51,6 +54,11 @@ const PICTURES: {
    * filled from the leaves round it.
    */
   crown?: { x: number; y: number; r: number; lift: number };
+  /**
+   * The stars as drawn again in the grade: `size` times the usual, and none inside `out` (boxes,
+   * as fractions of the picture: between a tower's braces) or cut by the picture's edge.
+   */
+  stars?: { size: number; out: [number, number, number, number][] };
 }[] = [
   // Up the trail to the tower, its one lit window far off; crowns close the top, grass the foot.
   // From the trail's own edge: fallen leaves are scattered off the trail, and pale ones close to
@@ -60,10 +68,18 @@ const PICTURES: {
     device: 'portrait',
     // 1.6 m right of where it stood: from there a broadleaf crown no longer hangs on a fir trunk (#388).
     camera: { from: [4.0, 1.4, -22.2], at: [2.2, 3.8, -60] },
+    // The look checkout's still-only switches (`look-checkout.patch`): the lit window framed, with
+    // one glazing bar and no deck post across it; none of the game's pickups (a crate, scrap);
+    // two things left out: the row of boots in the grass at the right, which read as chairs
+    // without legs, and the notice board, which stood in front of the hollow trunk; and no
+    // flower spike against the figure of sticks.
+    query: 'still=window,nogame&drop=6.9,-34.5;6.6,-42.4&clear=4,-22.2,-1.1,-46.7,2.5',
     floor: 0.6,
     edge: 0.62,
     // Not quite black at the foot: the grass there still reads (#388).
     foot: 0.75,
+    // No star between the tower's braces.
+    stars: { size: 1, out: [[0.35, 0.31, 0.56, 0.53]] },
   },
   // From the trail at eye height: the lamp-lit grass, the whole hollow trunk, the path up to the
   // tower, and the tower whole with sky above its roof, the figure in its lit window. A lens wide
@@ -74,7 +90,10 @@ const PICTURES: {
     name: 'landscape',
     device: 'landscape',
     camera: { from: [1.6, 1.9, -45], at: [8.197, 9.805, -77.438], fov: 56 },
-    query: 'moonsky=0,0.3,1',
+    // As upright, and along the trail the candles alone, each with its glow: the boots beside
+    // them read as brown blocks from here. None of the game's pickups: a crate and a heap of scrap
+    // stood under the words.
+    query: 'moonsky=0,0.3,1&still=window,candles,nogame',
     floor: 0.5,
     // Lighter: sideways the edges are most of the picture.
     edge: 0.4,
@@ -82,6 +101,8 @@ const PICTURES: {
     foot: 0.45,
     // The great crown over the hollow trunk.
     crown: { x: 0.86, y: 0.2, r: 0.2, lift: 0.24 },
+    // Smaller stars, and none between the tower's braces.
+    stars: { size: 0.7, out: [[0.335, 0.2, 0.44, 0.68]] },
   },
 ];
 
@@ -110,7 +131,8 @@ function render(): void {
   mkdirSync(raw, { recursive: true });
   try {
     spawnSync('sleep', ['3']);
-    for (const p of PICTURES)
+    // ONLY=<name> renders that picture alone, keeping the other's raw picture.
+    for (const p of PICTURES.filter((q) => !process.env.ONLY || q.name === process.env.ONLY))
       run(
         'npx',
         [
@@ -119,7 +141,7 @@ function render(): void {
           join(raw, `${p.name}.png`),
           p.device,
           'NIGHT',
-          ['look=trial', p.query].filter(Boolean).join('&'),
+          ['look=trial', p.query, `maxdpr=${3 * SUPERSAMPLE}`].filter(Boolean).join('&'),
           String(3 * SUPERSAMPLE),
         ],
         {
@@ -129,6 +151,7 @@ function render(): void {
           // How long the shot waits after moving the camera, where the look checkout's shot.ts
           // reads it: its own 700 ms sometimes catches the frame from before the move.
           SETTLE: '9000',
+          SIZES: '1',
         },
       );
   } finally {
@@ -153,7 +176,7 @@ for (const p of PICTURES) {
     max: MAX_BYTES,
     scale: SUPERSAMPLE,
     // NOSTARS=1 leaves the stars as rendered, to compare with.
-    stars: !process.env.NOSTARS,
+    stars: process.env.NOSTARS ? null : (p.stars ?? { size: 1, out: [] }),
   });
   const [q, url] = quality;
   const file = join(outDir, `forest-${p.name}.webp`);
@@ -180,7 +203,7 @@ async function GRADE({
   foot: number;
   crown?: { x: number; y: number; r: number; lift: number };
   max: number;
-  stars: boolean;
+  stars: { size: number; out: [number, number, number, number][] } | null;
   scale: number;
 }) {
   const image = new Image();
@@ -214,7 +237,7 @@ async function GRADE({
   g.filter = 'brightness(0.85) saturate(0.85)';
   g.drawImage(still, 0, 0);
   g.filter = 'none';
-  if (stars) smallerStars(g, w, h);
+  if (stars) smallerStars(g, w, h, stars);
   if (crown) lighterCrown(crown);
   // Darker only towards the edges: an ellipse the shape of the picture, clear across the middle
   // band (tower, mist, trunks), so the picture still reads on a phone in daylight.
@@ -285,7 +308,12 @@ async function GRADE({
   }
 
   /** Each star (`loading-picture-stars.ts`) painted over with its sky and drawn again smaller. */
-  function smallerStars(c: CanvasRenderingContext2D, width: number, height: number): void {
+  function smallerStars(
+    c: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    { size, out }: { size: number; out: [number, number, number, number][] },
+  ): void {
     const find = (window as unknown as { findStars: typeof findStars }).findStars;
     const stars = find(c.getImageData(0, 0, width, height).data, width, height);
     for (const { x, y, radius, sky } of stars) {
@@ -294,16 +322,27 @@ async function GRADE({
       c.arc(x, y, radius, 0, 2 * Math.PI);
       c.fill();
     }
-    for (const { x, y } of stars) {
+    for (const { x, y, radius } of stars) {
+      // Painted out and not drawn again: between a tower's braces, or cut by the edge.
+      if (
+        out.some(
+          ([x0, y0, x1, y1]) =>
+            x > x0 * width && x < x1 * width && y > y0 * height && y < y1 * height,
+        )
+      )
+        continue;
+      if (Math.min(x, y, width - x, height - y) < radius + 3) continue;
       // A hash of the place: uneven, and the same on every run.
       const h1 = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
       const h2 = Math.abs(Math.sin(x * 39.3468 + y * 11.135) * 24634.6345) % 1;
-      const glow = c.createRadialGradient(x, y, 0, x, y, 1.6 + h2 * 1.6);
+      // Most small, a few larger: sizes from the square of the hash.
+      const r = size * (1.3 + h2 * h2 * 2.2);
+      const glow = c.createRadialGradient(x, y, 0, x, y, r);
       glow.addColorStop(0, `rgb(232 238 246 / ${0.3 + h1 * 0.6})`);
       glow.addColorStop(1, 'rgb(232 238 246 / 0)');
       c.fillStyle = glow;
       c.beginPath();
-      c.arc(x, y, 1.6 + h2 * 1.6, 0, 2 * Math.PI);
+      c.arc(x, y, r, 0, 2 * Math.PI);
       c.fill();
     }
   }

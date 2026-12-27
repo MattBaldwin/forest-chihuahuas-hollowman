@@ -14,10 +14,12 @@
  * (`--fade-out`): a short dip, never the picture and the game at once (#388). So no frame is cut, blank or black, and two
  * screens' words never cross.
  *
- * Nothing moves endlessly: any endless animation here (a breathing glow, a sweeping line) made
- * the load itself about 0.5 s slower at a 4× CPU slowdown with software rendering, as the
- * compositor redrew the screen 60 times a second for the CPU the load needs. The marks only
- * change when a step is done.
+ * Little moves endlessly: an endless animation that repaints (a breathing glow, a sweeping line)
+ * made the load itself about 0.5 s slower at a 4× CPU slowdown with software rendering, as the
+ * screen was redrawn 60 times a second for the CPU the load needs. The one exception is the mark
+ * of the step under way, whose ember pulses slowly (#388: a three-second step looked frozen). It
+ * is opacity alone, on its own small layer, so nothing is repainted; see the README for its
+ * measured cost.
  */
 .root {
   position: absolute;
@@ -70,7 +72,7 @@
  * button the player can't see. The night and the picture start to go halfway through the words.
  */
 .melting {
-  animation: melt-out var(--fade-out) ease-in
+  animation: melt-out var(--fade-out) ease-in-out
     calc(var(--hold) + var(--words-out) / 2 + var(--picture-out)) both;
   pointer-events: none;
 }
@@ -148,6 +150,26 @@
   background: var(--color-ember);
   box-shadow: 0 0 7px rgb(255 122 47 / 65%);
 }
+/* The step under way: its ember comes and goes, slowly, on its own layer (opacity only). */
+.step {
+  position: relative;
+}
+.step[data-current='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-ember);
+  box-shadow: 0 0 7px rgb(255 122 47 / 65%);
+  opacity: 0;
+  will-change: opacity;
+  animation: warming 1.4s ease-in-out infinite alternate;
+}
+@keyframes warming {
+  to {
+    opacity: 0.7;
+  }
+}
 @keyframes melt-in {
   from {
     opacity: 0;
@@ -166,5 +188,9 @@
 @media (prefers-reduced-motion: reduce) {
   .picture {
     transition: none;
+  }
+  .step[data-current='true']::after {
+    animation: none;
+    opacity: 0.35;
   }
 }

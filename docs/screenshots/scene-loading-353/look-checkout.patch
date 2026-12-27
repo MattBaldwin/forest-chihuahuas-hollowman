@@ -1,8 +1,30 @@
 diff --git a/apps/client/scripts/look-trial/shot.ts b/apps/client/scripts/look-trial/shot.ts
-index e2e1dfc4..c05b0d02 100644
+index e2e1dfc4..21a648a0 100644
 --- a/apps/client/scripts/look-trial/shot.ts
 +++ b/apps/client/scripts/look-trial/shot.ts
-@@ -348,7 +348,7 @@ for (const [name, camera] of Object.entries(
+@@ -163,6 +163,21 @@ if (process.env.PLAY)
+   });
+ if (process.env.OVERDRAW) await context.addInitScript(OVERDRAW);
+ await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
++// SIZES=1 (#388): every texture and renderbuffer the page allocates, to prove the size drawn.
++if (process.env.SIZES)
++  await context.addInitScript(`(() => {
++    const P = WebGL2RenderingContext.prototype;
++    const seen = (window.__sizes = {});
++    const note = (kind, w, h) => { if (w > 4 && h > 4) { const k = kind + ' ' + w + 'x' + h; seen[k] = (seen[k] || 0) + 1; } };
++    const s2 = P.texStorage2D;
++    P.texStorage2D = function (t, l, f, w, h) { note('texStorage2D', w, h); return s2.apply(this, arguments); };
++    const i2 = P.texImage2D;
++    P.texImage2D = function (...a) { if (a.length >= 8 && typeof a[3] === 'number') note('texImage2D', a[3], a[4]); return i2.apply(this, a); };
++    const rb = P.renderbufferStorage;
++    P.renderbufferStorage = function (t, f, w, h) { note('renderbuffer', w, h); return rb.apply(this, arguments); };
++    const rbm = P.renderbufferStorageMultisample;
++    P.renderbufferStorageMultisample = function (t, s, f, w, h) { note('renderbufferMS' + s, w, h); return rbm.apply(this, arguments); };
++  })()`);
+ const page = await context.newPage();
+ page.on('pageerror', (e) => console.log('page error:', e.message));
+ // A shader that fails to build draws nothing at all: easy to miss in a picture.
+@@ -348,11 +363,41 @@ for (const [name, camera] of Object.entries(
    await page.addStyleTag({
      content: '[data-testid=game-hud],[class*=touch],[class*=Touch]{visibility:hidden!important}',
    });
@@ -11,6 +33,251 @@ index e2e1dfc4..c05b0d02 100644
    const { top, ...cost } = await page.evaluate(() => (window as unknown as Handles).__cost!);
    console.log(name, JSON.stringify(cost));
    dearest(top);
+   if (process.env.COUNT) continue;
+-  await page.screenshot({ path: out.replace('.png', `-${name}.png`), timeout: 300_000 });
++  // PICK='[[x,y],...]' (#388): what is at those points of the picture, as fractions of it.
++  for (const [x, y] of JSON.parse(process.env.PICK ?? '[]') as number[][]) {
++    const hits = await page.evaluate(
++      ([px, py]) =>
++        (window as unknown as { __FCH_PICK__(x: number, y: number): unknown }).__FCH_PICK__(
++          px!,
++          py!,
++        ),
++      [x, y],
++    );
++    console.log('PICK', x, y, JSON.stringify(hits));
++  }
++  if (process.env.SIZES) {
++    const sizes = await page.evaluate(() => {
++      const canvas = [...document.querySelectorAll('canvas')].sort(
++        (p, q) => q.width * q.height - p.width * p.height,
++      )[0]!;
++      const gl = canvas.getContext('webgl2')!;
++      return {
++        dpr: devicePixelRatio,
++        css: [canvas.clientWidth, canvas.clientHeight],
++        canvas: [canvas.width, canvas.height],
++        drawingBuffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
++        allocated: (window as unknown as { __sizes: Record<string, number> }).__sizes,
++      };
++    });
++    writeFileSync(out.replace('.png', `-${name}-sizes.json`), JSON.stringify(sizes, null, 1));
++    console.log(name, JSON.stringify({ ...sizes, allocated: undefined }));
++  }
++  // A 3× still takes minutes to read back in software (#388).
++  await page.screenshot({ path: out.replace('.png', `-${name}.png`), timeout: 1_800_000 });
+ }
+ await browser.close();
+diff --git a/apps/client/src/engine/renderer.ts b/apps/client/src/engine/renderer.ts
+index 9bd68ae9..20009e91 100644
+--- a/apps/client/src/engine/renderer.ts
++++ b/apps/client/src/engine/renderer.ts
+@@ -96,9 +96,10 @@ export class Renderer {
+   readonly resize = (): void => {
+     const { width, height } = this.size;
+     if (width === 0 || height === 0) return;
+-    this.three.setPixelRatio(
+-      effectivePixelRatio(window.devicePixelRatio, this.preset) * this.dynamicScale,
+-    );
++    // Stills only (#388): `?maxdpr=6` lifts the preset's pixel-ratio cap for a supersampled shot.
++    const cap = Number(new URLSearchParams(location.search).get('maxdpr') ?? Number.NaN);
++    const preset = cap > 0 ? { ...this.preset, maxPixelRatio: cap } : this.preset;
++    this.three.setPixelRatio(effectivePixelRatio(window.devicePixelRatio, preset) * this.dynamicScale);
+     this.three.setSize(width, height, false);
+     for (const listener of this.resizeListeners) listener(width, height);
+   };
+diff --git a/apps/client/src/scenes/game-scene.ts b/apps/client/src/scenes/game-scene.ts
+index 8d6cbdde..c56c462d 100644
+--- a/apps/client/src/scenes/game-scene.ts
++++ b/apps/client/src/scenes/game-scene.ts
+@@ -20,6 +20,7 @@ import {
+   Raycaster,
+   Scene,
+   Vector3,
++  Vector2,
+ } from 'three';
+ import type { GLTF } from '../assets/three-loaders';
+ import { CameraWorld } from '../camera/camera-world';
+@@ -1135,6 +1136,31 @@ export function createGameScene({
+           camera.camera.updateProjectionMatrix();
+         }
+         focus = { x: shot.at[0], z: shot.at[2] };
++        // Scratch (#388): `?still=nogame` leaves the game's pickups out of a loading still.
++        if (/(^|,)nogame(,|$)/.test(new URLSearchParams(location.search).get('still') ?? ''))
++          for (const name of ['resource-nodes', 'containers']) {
++            const o = scene.getObjectByName(name);
++            if (o) o.visible = false;
++          }
++        // Scratch (#388): what is at a point of the posed picture, to find a prop by its pixels.
++        (window as { __FCH_PICK__?: unknown }).__FCH_PICK__ = (nx: number, ny: number) => {
++          const ray = new Raycaster();
++          ray.setFromCamera(new Vector2(nx * 2 - 1, 1 - ny * 2), camera.camera);
++          return ray.intersectObjects(scene.children, true).slice(0, 4).map((h) => {
++            const chain: string[] = [];
++            for (let o: Object3D | null = h.object; o; o = o.parent)
++              chain.push(`${o.type}:${o.name}`);
++            const g = (h.object as Mesh).geometry;
++            return {
++              at: [h.point.x, h.point.y, h.point.z].map((v) => Math.round(v * 100) / 100),
++              d: Math.round(h.distance * 10) / 10,
++              chain: chain.slice(0, 4).join(' < '),
++              verts: g?.getAttribute?.('position')?.count,
++              instance: h.instanceId,
++              mat: ((h.object as Mesh).material as { name?: string; type?: string } | undefined)?.type,
++            };
++          });
++        };
+       }
+       const eye = camera.camera.position;
+       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
+diff --git a/apps/client/src/scenes/look-trial/look-trial.ts b/apps/client/src/scenes/look-trial/look-trial.ts
+index d3666f33..4f4c439a 100644
+--- a/apps/client/src/scenes/look-trial/look-trial.ts
++++ b/apps/client/src/scenes/look-trial/look-trial.ts
+@@ -94,6 +94,7 @@ import {
+   stickman,
+   leaveTraces,
+   leftBoots,
++  spark,
+   type Trace,
+   type TraceKind,
+   TRACES,
+@@ -103,6 +104,10 @@ import {
+ } from './traces';
+ import { SCRIPT, setScript, T } from './uniforms';
+ 
++/** Scratch (#388): fixes for the loading still alone, `?still=candles,...`. */
++const stillFix = (name: string): boolean =>
++  (new URLSearchParams(location.search).get('still') ?? '').split(',').includes(name);
++
+ /**
+  * Lush late summer: rich greens, warm where the sun lands and blue-green where it doesn't. A plant
+  * that has turned is the exception (`turned`).
+@@ -679,7 +684,15 @@ export class LookTrial {
+     const outlines = Object.fromEntries(
+       Object.entries(shapes).map(([k, t]) => [k, footprint([t.shape], TALL)]),
+     ) as Record<TraceKind, Footprint>;
+-    const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines);
++    // Scratch (#388): `?drop=x,z;x,z` leaves out what stands within 1.5 m of those points, for
++    // the loading still alone.
++    const drop = (new URLSearchParams(location.search).get('drop') ?? '')
++      .split(';')
++      .filter(Boolean)
++      .map((p) => p.split(',').map(Number));
++    const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines).filter(
++      (o) => !drop.some(([x, z]) => Math.hypot(o.x - x!, o.z - z!) < 1.5),
++    );
+     for (const [kind, t] of Object.entries(shapes)) {
+       const hold = whole([t.shape, t.far, t.glass, t.flame, t.spark], t.body ?? t.shape);
+       const at = all
+@@ -817,6 +830,7 @@ export class LookTrial {
+       }
+     }
+     // And before them, one after another up the last of the way, those still on their way there.
++    const ring = at.length;
+     let walked = 0;
+     TRAIL_LINE.forEach((p, i) => {
+       const from = TRAIL_LINE[i - 1];
+@@ -838,18 +852,32 @@ export class LookTrial {
+     const { shape, flame } = leftBoots();
+     const far = leftBoots(true).shape;
+     const f = footprint([shape]);
+-    for (const p of at)
++    // Scratch (#388), the loading still: the candles alone, each with a glow, as the boots read
++    // as brown blocks from there.
++    const candles = stillFix('candles');
++    const booted = candles ? [] : at;
++    for (const p of booted)
+       for (const all of [this.footprints, this.standing]) all.add(f, p.x, p.z, p.yaw, p.size);
+     const levels = [
+       { geometry: shape, until: 8 },
+       { geometry: far, until: this.gone(36) },
+     ];
+-    this.scatter(props, levels, at, {
++    this.scatter(props, levels, booted, {
+       cell: 1,
+       reach: 0.6,
+       casters: [this.plain(far.clone(), props)],
+     });
+     this.scatter(this.flames, [{ geometry: flame, until: 120 }], at, { cell: 4, reach: 0.6 });
++    if (candles && at.length > ring) {
++      const lone = at;
++      this.scatter(props, [{ geometry: leftBoots(false, true).shape, until: 120 }], lone, {
++        cell: 1,
++        reach: 0.6,
++      });
++      const glow = spark([0.3, 0.165, -0.02]).scale(0.55, 0.55, 0.55);
++      glow.translate(0.3 * 0.45, 0.165 * 0.45, -0.02 * 0.45);
++      this.scatter(this.flames, [{ geometry: glow, until: 120 }], lone, { cell: 4, reach: 0.6 });
++    }
+     const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
+     this.lanterns.push(new Vector3(lit.x, drawnHeight(lit.x, lit.z) + 0.5, lit.z));
+     const { map, area } = lampMap(this.lanterns);
+@@ -1160,7 +1188,21 @@ export class LookTrial {
+         0.5
+       );
+     });
+-    split(outside(flowers, 0.18), 2).forEach((at, i) =>
++    // Scratch (#388): `?clear=cx,cz,tx,tz,deg` keeps the flower spikes from standing in front
++    // of (or just behind) what is at (tx, tz) as seen from (cx, cz), for the loading still.
++    const clear = (new URLSearchParams(location.search).get('clear') ?? '').split(',').map(Number);
++    const kept = (at: Placed[]) => {
++      if (clear.length !== 5) return at;
++      const [cx, cz, tx, tz, deg] = clear as [number, number, number, number, number];
++      const toward = Math.atan2(tx - cx, tz - cz);
++      const far = Math.hypot(tx - cx, tz - cz) + 2;
++      return at.filter((p) => {
++        const off = Math.atan2(p.x - cx, p.z - cz) - toward;
++        const a = Math.abs(Math.atan2(Math.sin(off), Math.cos(off)));
++        return a > (deg * Math.PI) / 180 || Math.hypot(p.x - cx, p.z - cz) > far;
++      });
++    };
++    split(kept(outside(flowers, 0.18)), 2).forEach((at, i) =>
+       this.scatter(
+         leaves,
+         this.levels(
+diff --git a/apps/client/src/scenes/look-trial/set.ts b/apps/client/src/scenes/look-trial/set.ts
+index 3a6a8ffa..bae2d25c 100644
+--- a/apps/client/src/scenes/look-trial/set.ts
++++ b/apps/client/src/scenes/look-trial/set.ts
+@@ -19,6 +19,11 @@ export interface SetPiece {
+ }
+ 
+ /** A fire lookout, `H` metres to its deck, its legs spread, one side sagging. */
++/** Scratch (#388): fixes for the loading still alone, `?still=window,...`. */
++const stillFix = (name: string): boolean =>
++  typeof location !== 'undefined' &&
++  (new URLSearchParams(location.search).get('still') ?? '').split(',').includes(name);
++
+ export function tower(H = 18.2): SetPiece {
+   const rng = createRng('look-trial/tower');
+   const wood = new Builder();
+@@ -85,6 +90,8 @@ export function tower(H = 18.2): SetPiece {
+     const [bx, bz] = sides[(i + 1) % 4]!;
+     for (let k = 0; k < 5; k++) {
+       const t = k / 5;
++      // The still (#388): no post on the lit window's side where it would notch the window.
++      if (i === 2 && (k === 2 || k === 3) && stillFix('window')) continue;
+       const x = (ax + (bx - ax) * t) * 3.6;
+       const z = (az + (bz - az) * t) * 3.6;
+       plank(wood, top(x, 0.2, z), top(x, 1.28, z), 0.14, 0.14, tone(dark));
+@@ -148,6 +155,16 @@ export function tower(H = 18.2): SetPiece {
+         b.vertex(q, n, white, j % 3 ? 1 : 0, j > 1 ? 1 : 0),
+       );
+       b.quad(id[0]!, id[3]!, id[2]!, id[1]!);
++      // The still (#388): the lit window gets a frame and one glazing bar, a transom over the head.
++      if (b === glass && stillFix('window')) {
++        const f = (t: number, y: number) =>
++          top((ax + (bx - ax) * t) * W * 1.005, y, (az + (bz - az) * t) * W * 1.005);
++        const [l, r] = [t0 + 0.02, t1 - 0.02];
++        const bar = 0.08;
++        for (const t of [l, r]) plank(wood, f(t, 1.2), f(t, 3), bar, bar, tone(dark));
++        for (const y of [1.2 + bar / 2, 3 - bar / 2, 2.8])
++          plank(wood, f(l, y), f(r, y), bar * (y === 2.8 ? 0.7 : 1), bar, tone(dark));
++      }
+     }
+   }
+   const eave = 3.35;
 diff --git a/apps/client/src/scenes/look-trial/sky.ts b/apps/client/src/scenes/look-trial/sky.ts
 index cecee249..50f43ee8 100644
 --- a/apps/client/src/scenes/look-trial/sky.ts
@@ -38,3 +305,37 @@ index cecee249..50f43ee8 100644
    c += ltGlow * ltAir.z * ( 0.55 * pow( toward, 6.0 ) + 0.9 * pow( toward, 60.0 ) );
    float az = atan( d.x, - d.z );
    // Behind the camp the angle wraps round: there the two ends are drawn over each other.
+diff --git a/apps/client/src/scenes/look-trial/traces.ts b/apps/client/src/scenes/look-trial/traces.ts
+index cf60c0fc..e9bbeb42 100644
+--- a/apps/client/src/scenes/look-trial/traces.ts
++++ b/apps/client/src/scenes/look-trial/traces.ts
+@@ -160,7 +160,7 @@ function flame([x, y, z]: readonly [number, number, number]): BufferGeometry {
+ }
+ 
+ /** The same light from far off: round. */
+-function spark([x, y, z]: readonly [number, number, number]): BufferGeometry {
++export function spark([x, y, z]: readonly [number, number, number]): BufferGeometry {
+   const b = new Builder();
+   const k = c('#ffffff');
+   const ring = (h: number) => {
+@@ -916,7 +916,11 @@ function boots(): Trace {
+ }
+ 
+ /** One pair, side by side, and a candle in a jar by the heels. */
+-export function leftBoots(plain = false): { shape: BufferGeometry; flame: BufferGeometry } {
++export function leftBoots(
++  plain = false,
++  /** Scratch (#388): the candle alone, no boots, for the loading still. */
++  candleOnly = false,
++): { shape: BufferGeometry; flame: BufferGeometry } {
+   const pair = [-1, 1].map((s) => {
+     const ends = new Builder();
+     if (!plain) laceEnds(ends, s > 0);
+@@ -950,6 +954,7 @@ export function leftBoots(plain = false): { shape: BufferGeometry; flame: Buffer
+     ].map(([y, radius]) => ({ at: V(x, y!, z), radius: radius!, color: c('#ffffff') })),
+     6,
+   );
++  if (candleOnly) return { shape: b.geometry(), flame: f.geometry() };
+   return { shape: mergeGeometries([...pair, b.geometry()])!, flame: f.geometry() };
+ }
+ 
