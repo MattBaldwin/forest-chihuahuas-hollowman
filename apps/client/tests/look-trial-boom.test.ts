@@ -3,12 +3,14 @@ import { expect, it } from 'vitest';
 import {
   ABOVE,
   type Block,
+  BlockCollider,
   boomOver,
   boomPast,
   CLEAR,
   NEAREST,
   rowOf,
 } from '../src/scenes/look-trial/boom';
+import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { grove } from '../src/scenes/look-trial/grove';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { Stalker } from '../src/scenes/look-trial/stalker';
@@ -153,4 +155,43 @@ it('keeps out from behind a tent, and looks over what is low', () => {
   expect(Math.hypot(end.x, end.z) + end.r).toBeCloseTo(1.6, 5);
   expect(boomAt(row, 0, -2.4, 0)).toBeLessThan(2);
   expect(boomAt(rowOf(at, 0, [1.1, 0.5, 1.6]), 0, -2.4, 0)).toBeGreaterThan(LONG * 0.6);
+});
+
+it('turns past a tent without hopping onto it', () => {
+  // A solid box a metre and a half high, up to the player's elbow on one side.
+  const tent = (x: number, z: number) => x > 0.5 && x < 3.5 && Math.abs(z) < 1.4;
+  const world = {
+    sweepSphere: () => null,
+    castRay: (x: number, y: number, z: number, _x: number, _y: number, _z: number, far: number) => {
+      const down = y - (tent(x, z) ? 1.5 : 0);
+      return down <= far ? down : null;
+    },
+  };
+  // A trunk behind the box holds the camera close in, over the box.
+  const near = { x: 1.6, z: 0, r: 0.3 };
+  const most = (collider: ConstructorParameters<typeof BlockCollider>[0]) => {
+    const camera = new ThirdPersonCamera();
+    camera.setAspect(9 / 19.5);
+    camera.setCollider(collider);
+    let [last, step, over] = [NaN, 0, 0];
+    for (let a = -60; a <= 960; a++) {
+      const yaw = (Math.max(0, a) * Math.PI) / 180;
+      const at = { focus: { x: 0, y: 0, z: 0 }, yaw, pitch: 0.35, aiming: false, side: 1 as const };
+      const { x, y, z } = camera.update(at, 1 / 30);
+      if (a > 0) step = Math.max(step, Math.abs(y - last));
+      if (tent(x, z)) over++;
+      last = y;
+    }
+    expect(over).toBeGreaterThan(20);
+    return step;
+  };
+  const past = new BlockCollider(world, [near], () => 0);
+  expect(most(past)).toBeLessThan(0.05);
+  // What it is for: the world alone, with the same boom, does hop.
+  expect(
+    most({
+      sweepSphere: (...a) => past.sweepSphere(...a),
+      castRay: world.castRay,
+    }),
+  ).toBeGreaterThan(0.15);
 });

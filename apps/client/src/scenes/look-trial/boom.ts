@@ -168,7 +168,15 @@ export class BlockCollider implements CameraCollider {
     return boom < maxDist ? Math.min(boom, hit ?? boom) : hit;
   }
 
+  /**
+   * Straight down, for the height it must keep, the camera asks for the ground and gets the drawn
+   * one. The world would answer with the top of whatever solid thing is there, a tent's box say,
+   * and the camera would hop up onto it and down again from one frame to the next.
+   */
   castRay(...ray: Parameters<CameraCollider['castRay']>): number | null {
-    return this.world.castRay(...ray);
+    const [ox, oy, oz, , dy, , reach] = ray;
+    if (dy > -0.999) return this.world.castRay(...ray);
+    const down = oy - this.ground(ox, oz);
+    return down <= reach ? Math.max(0, down) : null;
   }
 }
