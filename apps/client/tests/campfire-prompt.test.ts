@@ -162,6 +162,16 @@ describe('Use at the camp fire (#52, the playable build)', () => {
     };
     expect(targets.pick(look)).toBe(prompt);
     expect(targets.pick({ ...look, z: 6 })).toBeNull();
+    // Beside it, facing away: offered when Use can feed it; with nothing to burn, only in view
+    // (the playable build starts the player 1.1 m from the ring with an empty pack).
+    const away = { ...look, x: 1.2, z: 0.4, yaw: -Math.PI / 2 };
+    expect(
+      new InteractionTargets({ nodes: [], content: gameContent(), nodeDefs: [] }).pick(away),
+    ).toBe(prompt);
+    const idle = firePrompt(burning, null, fireUse);
+    const fresh = new InteractionTargets({ nodes: [], content: gameContent(), nodeDefs: [] });
+    expect(fresh.pick({ ...away, fire: { ...away.fire, prompt: idle } })).toBeNull();
+    expect(fresh.pick({ ...look, fire: { ...look.fire, prompt: idle } })).toBe(idle);
   });
 });
 

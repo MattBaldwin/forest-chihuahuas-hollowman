@@ -262,7 +262,9 @@ export class InteractionTargets {
     }
     const fire = look.fire;
     if (fire) {
-      consider('FIRE', fire.id, fireScore(look.x, look.z, look.yaw, fire.x, fire.z, fire.radius));
+      // Unfaced only when Use can do something there (not at spawn with an empty pack, #393).
+      const score = fire.prompt.act && 'intent' in fire.prompt.act ? fireScore : targetScore;
+      consider('FIRE', fire.id, score(look.x, look.z, look.yaw, fire.x, fire.z, fire.radius));
     }
     const stash = look.stash;
     if (stash) {
