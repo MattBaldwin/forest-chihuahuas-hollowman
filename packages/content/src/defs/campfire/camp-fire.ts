@@ -9,10 +9,10 @@ import CampfireType from '../../types/campfire';
 export default CampfireType.define({
   id: 'campfire.camp',
   light: 'light.campfire',
-  // Playable build 1 (#393): lit and full at the start, it lasts untouched to about a minute
-  // after dark (day 600 s + dusk 150 s), shrinking from half-way; a wood (120) is ~160 s more.
-  tiers: [{ tier: 1, fullRadius: 12, fuelMax: 600, burnPerSecond: 0.74 }],
-  startShare: 1,
+  // Playable build 1 (#393): lit and nearly full at the start, it lasts untouched to about a minute
+  // after dark (day 600 s + dusk 150 s), shrinking from half-way; a wood (120) is ~185 s more.
+  tiers: [{ tier: 1, fullRadius: 12, fuelMax: 700, burnPerSecond: 0.65 }],
+  startShare: 0.75,
   fullAtShare: 0.5,
   emberShare: 0.3,
   growPerSecond: 2,

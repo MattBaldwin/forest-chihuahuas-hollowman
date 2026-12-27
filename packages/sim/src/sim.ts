@@ -994,12 +994,13 @@ export function createSim(options: SimOptions): Sim {
   if (!deathRules) throw new Error('createSim: the content has no death-rules');
   /**
    * Where a player stands up at camp, by join order (#393): the first free spot 2 to 3.5 m from
-   * the fire, starting at their own angle, clear of anything static and out of water, whatever
+   * the camp's centre (the fire), starting at their own angle, clear of anything static and out of water, whatever
    * this world puts in its camp. In an open camp that is the old 2 m ring. Nothing free: the ring.
    */
   const campSpot = (slot: number): { x: number; y: number; z: number } => {
     const start = (slot / MAX_PLAYERS) * Math.PI * 2;
-    const fire = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
+    // The camp's centre, where the fire stands in every shipped world.
+    const fire = { x: 0, z: 0 };
     for (const r of [2, 2.5, 3, 3.5]) {
       for (let k = 0; k < 16; k++) {
         const a = start + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8);
