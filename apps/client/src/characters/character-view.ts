@@ -61,6 +61,7 @@ import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
 import { roomAhead } from './room-ahead';
+import { FootPlant } from './foot-plant';
 import { type Arm, ArmStop, type Leg, type Trunk } from './arm-stop';
 import { ClawReach } from './claw-reach';
 import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
@@ -181,6 +182,7 @@ const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
 const STILL: LocomotionInput = { mode: 'IDLE', speed: 0, vy: 0 };
 
 const weaponAxis = new Vector3();
+const footing = new Vector3();
 
 /** A body whose own blow lands within this long is not held by one it takes (s). */
 const DUE = 0.35;
@@ -262,6 +264,8 @@ export class CharacterView {
   private readonly joins: Inertializer;
   private readonly jolt: HitJolt | null;
   private readonly pace: BodyPace | null;
+  /** After a blow: no foot slides, it steps. */
+  private readonly plant: FootPlant | null;
   private readonly dodge: DodgeStep | null;
   private readonly tuck: WeaponTuck | null;
   private readonly steady: SteadyWeapon | null;
@@ -363,6 +367,9 @@ export class CharacterView {
       : null;
     this.lunge = this.step
       ? new LungeFeet(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
+      : null;
+    this.plant = this.step
+      ? new FootPlant(new LegRig(hips!, legs as unknown as LegRig['legs']))
       : null;
     this.pace = this.step
       ? new BodyPace(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
@@ -623,6 +630,7 @@ export class CharacterView {
   struck(x: number, z: number, strength: number, swing = 0): void {
     this.jolt?.hit(x, z, strength, swing);
     this.step?.hit(x, z, Math.min(1, strength), swing);
+    this.plant?.hit();
     if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
   }
@@ -635,6 +643,8 @@ export class CharacterView {
 
   /** A blow has landed but its weapon is still on the way: no reeling for up to `seconds`. */
   awaitBlow(seconds: number): void {
+    // The authority shoves it already: its feet hold from here on.
+    this.plant?.hit();
     this.awaiting = seconds;
   }
 
@@ -1017,6 +1027,15 @@ export class CharacterView {
       let planted = 0;
       for (let i = 0; i < STATE_COUNT; i++) planted += this.plants[i]! * this.weights[i]!;
       this.contact?.plantFeet(this.groundAt, planted * layer * (1 - swingLegs));
+    }
+    // Over where the ground has put it: measured by the held foot, the body would stay up with it.
+    if (this.plant?.active) {
+      if (airborne || input.action === 'DEFEATED' || input.action === 'DODGE') this.plant.drop();
+      else {
+        this.root.getWorldPosition(footing);
+        const ground = this.groundAt?.(footing.x, footing.z) ?? footing.y;
+        this.plant.update(real, ground, this.root.scale.y, input.speed);
+      }
     }
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
     this.sphere?.update();

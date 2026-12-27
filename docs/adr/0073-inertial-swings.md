@@ -393,6 +393,12 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
 - **A contact shadow is as wide as the body,** not as the stride, and a stride with both feet off the ground is not a jump.
 - **An attacker's extra step stops chest to chest** (`room-ahead.ts`): one who strikes back leans well ahead of the place
   the step is measured to.
+- **A knee-high attacker stops at the shin,** not at the middle: it bites from beside the leg, not from inside the body.
+- **No foot slides out of a blow** (`foot-plant.ts`). The shove, the interrupted swing, the step to catch itself and the
+  run it sets off on all move a struck body's legs, and dragged a standing foot up to 43 cm in a frame. Last of all, over
+  where the ground has put the body, a foot that would slide stays and then takes a real, lifted step, never both at
+  once. It begins as the authority says the blow landed, which is before it is drawn. `tests/foot-plant.test.ts` allows
+  3 cm a frame, for Hollowed, Rattlers and the player.
 - `tests/fight-room.test.ts` holds an enemy beside or behind, and a second in front, inside the picture and clear of
   the buttons, and the picture to no jump as one is lost from the fight. `tests/dodge-strike.test.ts` does so in play.
 - `packages/sim/tests/enemy-blows.test.ts` dodges each clawed creature's blows a quarter of a second after they
