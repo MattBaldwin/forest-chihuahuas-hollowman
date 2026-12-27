@@ -12,6 +12,8 @@ const APART = 0.36;
 const PERSON = 0.66;
 /** Half a shin's thickness (m). */
 const SHIN = 0.06;
+/** Faster than this it walks (m/s). */
+const WALKS = 0.5;
 
 const neck = new Vector3();
 const hips = new Vector3();
@@ -37,8 +39,9 @@ export function roomAhead(
     other.hips.getWorldPosition(low);
     other.head.getWorldPosition(high);
     if (neck.y < low.y) {
-      // Knee-high ones strike at legs, and stop at the nearer shin.
-      if (!other.legs) continue;
+      // Knee-high ones strike at legs, and stop at the nearer shin. (Someone walking off takes it
+      // along: stopped there, the claws would fall short.)
+      if (!other.legs || (other.speed ?? 0) > WALKS) continue;
       for (let k = 0; k < other.legs.length; k++) {
         other.legs[k]![1].getWorldPosition(low);
         other.legs[k]![2].getWorldPosition(high);
