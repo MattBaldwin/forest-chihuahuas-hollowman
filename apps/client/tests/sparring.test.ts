@@ -102,9 +102,7 @@ describe('sparring ground (#40, ?spar=1)', () => {
       undefined,
       undefined,
       { damage: 15, behind: true },
-    ).find(
-      (s) => s.role === 'DUELIST',
-    )!;
+    ).find((s) => s.role === 'DUELIST')!;
     expect(behind.stats?.DAMAGE).toBe(15);
     // Yaw 0 looks down -Z: behind is +Z.
     expect(behind.position.z).toBeGreaterThan(1);
