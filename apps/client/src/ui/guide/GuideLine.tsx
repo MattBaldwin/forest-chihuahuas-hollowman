@@ -18,7 +18,7 @@ import {
 } from './guide-model';
 import styles from './GuideLine.module.css';
 
-/** How long a finished step stays, ticked, before the next one shows, ms. */
+/** How long a finished step stays, ticked, before the next one shows, ms (unless it says). */
 export const GUIDE_DONE_MS = 1200;
 
 let ordered: GuideStepDef[] | null = null;
@@ -87,7 +87,8 @@ function useShownStep(step: GuideStepDef | null): { step: GuideStepDef; done: bo
       return;
     }
     if (shown?.done) {
-      const timer = setTimeout(() => setShown(step ? { step, done: false } : null), GUIDE_DONE_MS);
+      const ms = shown.step.linger === undefined ? GUIDE_DONE_MS : shown.step.linger * 1000;
+      const timer = setTimeout(() => setShown(step ? { step, done: false } : null), ms);
       return () => clearTimeout(timer);
     }
     if (!shown && step) setShown({ step, done: false });

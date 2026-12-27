@@ -35,6 +35,8 @@ import styles from './ping-markers.module.css';
 
 /** Elements made up front (each player has at most a few live pings). */
 export const WARM_POOL = 8;
+/** Room kept between a marker's label and the screen's side, CSS px. */
+const LABEL_MARGIN = 6;
 /** Screen-edge inset for markers that are off screen, CSS px. */
 const EDGE = 44;
 /** The badge floats this far above the ground point, metres. */
@@ -261,6 +263,10 @@ interface Marker {
   pingId: number;
   shownName: string;
   shownMetres: number;
+  /** Half the label's width, CSS px, measured after its text changes (-1: measure again). */
+  labelHalf: number;
+  /** How far the label is slid sideways to stay whole on screen, CSS px (#393). */
+  labelShift: number;
   shownEdge: boolean | null;
   /** What is left of a ring marker's ring, 0 to 1, as drawn (-1 for other markers). */
   shownRing: number;
@@ -424,7 +430,10 @@ export class PingMarkerLayer {
         this.active.set(ping.pingId, marker);
       } else if (marker.shownName !== look.name) {
         marker.shownName = look.name;
-        if (look.ring === undefined) marker.name.textContent = look.name;
+        if (look.ring === undefined) {
+          marker.name.textContent = look.name;
+          marker.labelHalf = -1;
+        }
       }
       if (look.ring !== undefined) {
         this.drawRing(marker, look.ring, look.urgent ?? false);
@@ -494,6 +503,7 @@ export class PingMarkerLayer {
     if (metres !== m.shownMetres) {
       m.shownMetres = metres;
       m.distance.textContent = metres < 0 ? '' : `${metres} m`;
+      m.labelHalf = -1;
     }
     // Nearer markers a little larger, far ones never smaller than readable.
     const scale = metres < 0 ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));
@@ -501,6 +511,7 @@ export class PingMarkerLayer {
     const fade = left > 0 ? Math.max(0, 1 - left / FADE_MS) : 1;
     m.root.style.opacity = (fade * nearFade(ping.pingType, metres)).toFixed(3);
     m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+    this.keepLabelOn(m, bx, scale, width);
     if (onScreen) {
       // The stem joins the badge to the ground point below it.
       const stem = Math.max(0, Math.min(STEM_MAX, gy - by - BADGE_HALF) / scale);
@@ -508,6 +519,23 @@ export class PingMarkerLayer {
     } else {
       m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
     }
+  }
+
+  /**
+   * Slide the label sideways so it stays whole on screen (#393, the supervisor: "ADFALL PILE 5 m"
+   * at the left edge). It is centred on the badge otherwise. Measured only when its text changed.
+   */
+  private keepLabelOn(m: Marker, x: number, scale: number, width: number): void {
+    if (m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+    const half = m.labelHalf * scale;
+    const inset = this.insets();
+    const lo = inset.left + LABEL_MARGIN + half - x;
+    const hi = width - inset.right - LABEL_MARGIN - half - x;
+    const px = lo > 0 ? lo : hi < 0 ? hi : 0;
+    const shift = Math.round(px / scale);
+    if (shift === m.labelShift) return;
+    m.labelShift = shift;
+    m.label.style.transform = shift === 0 ? '' : `translateX(calc(-50% + ${shift}px))`;
   }
 
   /** The edge's line, inside the safe area: where a marker's centre may go on the edge. */
@@ -844,6 +872,8 @@ export class PingMarkerLayer {
       pingId: -1,
       shownName: '',
       shownMetres: Number.NaN,
+      labelHalf: -1,
+      labelShift: 0,
       shownEdge: null,
       shownRing: -1,
       lift: 0,

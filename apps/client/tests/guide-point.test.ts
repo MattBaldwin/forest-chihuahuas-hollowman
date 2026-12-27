@@ -86,3 +86,15 @@ describe('where the guide points', () => {
     setGuidePoint(null);
   });
 });
+
+describe('the guide points at the nearest cooler not yet searched (#393)', () => {
+  it('passes over searched ones', async () => {
+    const { nearestUnsearched } = await import('../src/ui/guide/guide-point');
+    const site = (id: number, x: number) =>
+      ({ id, container: 'container.cooler', poi: 0, part: 0, x, y: 0, z: 0 }) as never;
+    const all = [site(1, 2), site(2, 5), site(3, 9)];
+    expect(nearestUnsearched(all, new Set(), 0, 0)?.id).toBe(1);
+    expect(nearestUnsearched(all, new Set([1]), 0, 0)?.id).toBe(2);
+    expect(nearestUnsearched(all, new Set([1, 2, 3]), 0, 0)).toBe(null);
+  });
+});

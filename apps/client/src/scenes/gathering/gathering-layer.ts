@@ -127,7 +127,7 @@ function stashLook(stash: StashView | null, prev: LookState['stash']): LookState
 export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLayer {
   const defs = opts.content.all(ResourceNodeType);
   // The guide points at the nearest node that yields what its step asks for (#393).
-  setGuideSites(opts.nodes);
+  setGuideSites(opts.nodes, opts.containers ?? []);
   // The camp fire's prompt (#52): what items do for a fire, and the ring Use is measured from.
   const fireUse: FireUse = (id) => opts.content.get(ItemType, id)?.fire;
   const ringRadius = opts.content.all(CampfireType)[0]?.ringRadius ?? 0.9;

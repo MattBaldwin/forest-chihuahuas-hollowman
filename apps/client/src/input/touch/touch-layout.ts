@@ -412,8 +412,8 @@ export function placeButtons(
 }
 
 /**
- * Whether Attack has the corner slot (#296 round 10): always with a weapon in hand, and unarmed
- * whenever Attack is shown (a threat near) and there is nothing to use. A dead Use never takes
+ * Whether Attack has the corner slot (#296 round 10, #393): always with a weapon in hand, and
+ * unarmed whenever Attack is shown (a threat near), unless reviving with no foe within reach. A dead Use never takes
  * the main spot and pushes Attack aside; Use takes it over only with something in reach (a
  * prompt, or a channel running). This reverses round 9. Calm and unarmed with nothing to use,
  * Attack is not shown at all, so the dim Use keeps the spot rather than leave it empty.
@@ -422,8 +422,11 @@ export function attackHasCorner(state: {
   armed: boolean;
   interact: boolean;
   threat: boolean;
+  reviveCalm?: boolean;
 }): boolean {
-  return state.armed || (state.threat && !state.interact);
+  // #393 (the supervisor): in a fight the corner is Attack, whatever is in reach; Use moves to the
+  // small slot and still works. Only reviving a teammate with no foe within reach keeps it.
+  return state.armed || (state.threat && !(state.interact && state.reviveCalm === true));
 }
 
 /**
@@ -536,7 +539,15 @@ export interface TouchContext {
   threat: boolean;
   /** The local player is down (#42): they can only crawl, so jump and crouch go. */
   down?: boolean;
+  /**
+   * The prompt is a downed teammate and no foe is within `REVIVE_CALM_RANGE` (#393): reviving may
+   * keep the corner in a fight.
+   */
+  reviveCalm?: boolean;
 }
+
+/** No foe within this many metres lets a revive keep the corner in a fight (#393), metres. */
+export const REVIVE_CALM_RANGE = 3;
 
 /** The glyph Use shows for what it will do (by target kind, never by content id). */
 export function useIcon(kind: string | null): TouchIcon {

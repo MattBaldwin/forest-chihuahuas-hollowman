@@ -57,6 +57,8 @@ export type GuideSkip = (typeof GUIDE_SKIPS)[number];
 export const GuidePoint = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('NODE'), item: ref('item') }),
   z.strictObject({ kind: z.literal('CAMPFIRE') }),
+  /** The nearest container not yet searched (#393). */
+  z.strictObject({ kind: z.literal('CONTAINER') }),
 ]);
 export type GuidePoint = z.infer<typeof GuidePoint>;
 
@@ -107,6 +109,11 @@ const GuideStepType = defineContentType(
      * them it steps aside, and comes back when they come round. Every part when absent.
      */
     during: z.array(z.enum(PHASES)).min(1).optional(),
+    /**
+     * How long the step stays, ticked, once done, seconds (#393: the cooler's finds still lay on
+     * the ground when the sticks' line came). A moment when absent.
+     */
+    linger: z.number().min(0).max(30).optional(),
   }),
   { check: checkGuideSteps },
 );
