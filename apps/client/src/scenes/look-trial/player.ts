@@ -399,6 +399,8 @@ export class BodyMesh extends SkinnedMesh {
  */
 export class Soles extends InstancedMesh {
   private feet: Object3D[] = [];
+  /** Where each boot stands, and how high its ankle is over the ground there. */
+  private readonly casts = [new Vector3(), new Vector3()] as const;
 
   constructor() {
     const dark = contactShade();
@@ -435,7 +437,8 @@ export class Soles extends InstancedMesh {
       toes.set(0, 1, 0).transformDirection(foot.matrixWorld).setY(0).normalize();
       const x = ankle.x + toes.x * 0.055;
       const z = ankle.z + toes.z * 0.055;
-      const near = 1 - MathUtils.smoothstep(ankle.y - underfoot(ankle.x, ankle.z), 0.15, 0.3);
+      const high = ankle.y - underfoot(ankle.x, ankle.z);
+      const near = 1 - MathUtils.smoothstep(high, 0.15, 0.3);
       const slope = (dx: number, dz: number) =>
         (underfoot(x - dx, z - dz) - underfoot(x + dx, z + dz)) / 0.3;
       up.set(slope(0.15, 0), 1, slope(0, 0.15)).normalize();
@@ -444,9 +447,21 @@ export class Soles extends InstancedMesh {
       ankle.set(x, underfoot(x, z) + 0.016, z);
       this.setMatrixAt(i, sole.compose(ankle, tilt, up.set(0.24, 1, 0.44)));
       this.setColorAt(i, shade.setScalar(0.62 * near));
-      this.streak(i + 2, x, z, STREAKS.leg, near);
+      this.casts[i]!.set(x, high, z);
       if (i) middle.set((middle.x + x) / 2, 0, (middle.z + z) / 2);
       else middle.set(x, 0, z);
+    });
+    // A leg's shadow stays when its boot lifts, and slides off from the sun. Where the two cross, step
+    // after step, they are no darker than one.
+    const sun = T.ltSunDir.value;
+    const [a, b] = this.casts;
+    const apart = Math.abs((a.x - b.x) * sun.z - (a.z - b.z) * sun.x) / Math.hypot(sun.x, sun.z);
+    const alone = MathUtils.lerp(0.6, 1, MathUtils.smoothstep(apart, 0, STREAKS.leg.wide * 0.8));
+    this.casts.forEach(({ x, y, z }, i) => {
+      const off = MathUtils.clamp(y - 0.1, 0, 0.5) * 2;
+      toes.set(-sun.x, 0, -sun.z).normalize().multiplyScalar(off);
+      const down = 1 - MathUtils.smoothstep(y, 0.5, 1.2);
+      this.streak(i + 2, x + toes.x, z + toes.z, STREAKS.leg, alone * down);
     });
     this.streak(4, middle.x, middle.z, STREAKS.body, this.mapped ? 0 : 1);
     this.instanceMatrix.needsUpdate = true;
