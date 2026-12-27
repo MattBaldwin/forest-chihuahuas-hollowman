@@ -26,6 +26,7 @@ import {
 import type { LoadedRig } from '../../characters/rig-loader';
 import { PLAYER_RIGS } from '../../characters/rigs';
 import type { Body } from './body';
+import { fitFalls } from './falls';
 import { felled } from './fighting';
 import { BodyMesh, putAway, Soles } from './player';
 
@@ -301,9 +302,11 @@ export function hollowedRig(
     if (!clip) throw new Error(`No clip ${name}`);
     return clip;
   };
+  const combatClips = fitFalls(source, from.combatClips);
   return {
     ...from,
     source,
+    ...(combatClips ? { combatClips } : {}),
     clips: {
       ...from.clips,
       idle: made(SLUMPED.name),

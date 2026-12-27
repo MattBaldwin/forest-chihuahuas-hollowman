@@ -32,6 +32,7 @@ import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
 import { Carriage, type Sole } from './carriage';
+import { fitFalls } from './falls';
 import { underfoot } from './footing';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
 
@@ -552,7 +553,13 @@ export class TrialPlayer {
     source.children.unshift(new Carriage(solesOf(source)));
     source.children[0]!.parent = source;
     const clips = trialClips(rigs.FEMININE);
-    const dressed = { ...rigs.FEMININE, source, clips };
+    const combatClips = fitFalls(source, rigs.FEMININE.combatClips);
+    const dressed: LoadedRig = {
+      ...rigs.FEMININE,
+      source,
+      clips,
+      ...(combatClips ? { combatClips } : {}),
+    };
     // There is one sculpt, so everyone wears it: the old bodies don't belong in this forest, and
     // their skin, cloth and hair were seven more programs on Low, and six more textures.
     return { MASCULINE: dressed, FEMININE: dressed };
