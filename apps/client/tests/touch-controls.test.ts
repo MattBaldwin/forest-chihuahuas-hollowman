@@ -1,3 +1,4 @@
+import { LOOK_UP_MAX } from '../src/input/look';
 import { INPUT_BUTTON, MAX_PITCH, type EntityState } from '@fch/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlayerInput } from '../src/input/player-input';
@@ -325,7 +326,10 @@ describe('touch look (#219)', () => {
     applyTouchLook(look, 0, -40, 0.01, true);
     expect(look.pitch).toBeCloseTo(0);
     applyTouchLook(look, 0, -1e5, 0.01, false);
-    expect(look.pitch).toBe(MAX_PITCH);
+    // Up only as far as LOOK_UP_MAX (#393); down as far as the protocol allows.
+    expect(look.pitch).toBe(LOOK_UP_MAX);
+    applyTouchLook(look, 0, 1e5, 0.01, false);
+    expect(look.pitch).toBe(-MAX_PITCH);
   });
 
   it('applies reticle friction from the ranged hook (#41)', () => {
