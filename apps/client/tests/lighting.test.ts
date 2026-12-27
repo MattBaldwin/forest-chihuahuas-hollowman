@@ -380,8 +380,32 @@ describe('SceneLighting', () => {
         const end = Math.max(0, 1 - (d / p.distance) ** 4) ** 2;
         return ((p.intensity / fire.level) * end * (p.position.y / d)) / d ** p.decay;
       };
-      expect(onGround(safeRadius), `${share}: at the edge`).toBeGreaterThan(0.06);
+      expect(onGround(safeRadius), `${share}: at the edge`).toBeGreaterThan(0.12);
       expect(onGround(safeRadius * 1.4), `${share}: past it`).toBeLessThan(0.01);
+    }
+    lighting.dispose();
+  });
+
+  it('a fire burning low keeps its light when a lamp is nearer (#394)', () => {
+    const lighting = new SceneLighting(new Scene(), {
+      quality: QUALITY_PRESETS.LOW,
+      budget: { ...LIGHT_BUDGETS.LOW, point: 1 },
+    });
+    const fire = lighting.addFire({ x: 0, y: 1, z: 0 }, DEFAULT_LOOK.fire.radius);
+    const lamp = new Object3D();
+    lamp.position.set(1.5, 2, -1);
+    lighting.attach(lamp, 'LANTERN');
+    for (const share of [1, 0.65, 0.33, 0.3]) {
+      fire.radius = DEFAULT_LOOK.fire.radius * share;
+      fire.strength = share;
+      for (const [x, z] of [
+        [4, 0],
+        [4, -4],
+        [-4, 4],
+      ] as const) {
+        lighting.update(DEFAULT_LOOK, 0, new Vector3(x, 4, z));
+        expect(fire.request.slot, `${share} from ${x}, ${z}`).toBe(0);
+      }
     }
     lighting.dispose();
   });

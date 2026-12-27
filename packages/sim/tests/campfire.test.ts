@@ -338,6 +338,28 @@ describe('relighting the fire (#52)', () => {
     expect(fire.state().radius).toBeCloseTo(FIRE.growPerSecond, 1);
   });
 
+  it('says how long its embers still glow, and wood alone lights it exactly that long (#394)', () => {
+    const s = scene({ players: { a: { x: 1.5, z: 0 } } });
+    const fire = s.sim.campfire!;
+    expect(fire.state().embersLeft).toBe(0);
+    fire.setLit(false);
+    s.run(1);
+    // Put out with fuel in it: there are no embers to feed.
+    expect(fire.state().embersLeft).toBe(0);
+    fire.setLit(true);
+    fire.setFuel(1);
+    const events = s.until(() => !fire.state().lit, TPS * 5);
+    const out = ofType(events, 'CAMPFIRE').find((e) => e.reason === 'WENT_OUT');
+    expect(out?.embersLeft).toBeCloseTo(FIRE.embersSeconds, 0);
+    s.run(TPS * 10);
+    expect(fire.state().embersLeft).toBeCloseTo(FIRE.embersSeconds - 10, 0);
+    s.run(Math.ceil(TPS * fire.state().embersLeft!));
+    expect(fire.state().embersLeft).toBe(0);
+    s.sim.giveItem('a', 'item.wood', 1);
+    expect(s.sim.handleIntent('a', { type: 'ADD_FUEL', itemId: 'item.wood' })?.ok).toBe(true);
+    expect(fire.state().lit).toBe(false);
+  });
+
   it('without a starter: refused, and the pack is untouched', () => {
     const s = scene({ players: { a: { x: 1.5, z: 0 } } });
     const fire = s.sim.campfire!;

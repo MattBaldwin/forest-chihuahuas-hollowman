@@ -70,11 +70,12 @@ export const POINT_STYLES: Readonly<Record<Exclude<PointKind, 'FIRE'>, PointStyl
 const REACH = 2.2;
 /**
  * How the fire's light falls off with distance. From a metre up, light that falls off with the square
- * all but misses flat ground a few metres out; this one still warms it where the safe ground ends.
+ * all but misses flat ground a few metres out; this one still warms it where the safe ground ends,
+ * grass as well as bare earth.
  */
-const FIRE_DECAY = 1;
+const FIRE_DECAY = 0.35;
 /** …and it ends a little past there, so that what looks lit is safe. */
-const FIRE_REACH = 1.35;
+const FIRE_REACH = 1.2;
 const FLASHLIGHT_KELVIN = 5200;
 const PENUMBRA = 0.5;
 /** How the flashlight's spot falls off with distance (`LookSettings.flashlight.upright`). */
@@ -506,7 +507,8 @@ export class SceneLighting {
     r.x = s.position.x;
     r.y = s.position.y;
     r.z = s.position.z;
-    r.radius = s.radius;
+    // A low fire counts as a full one: its light shows the safe ground, so no lamp takes its place.
+    r.radius = s.kind === 'FIRE' ? Math.max(s.radius, look.fire.radius) : s.radius;
   }
 
   dispose(): void {
