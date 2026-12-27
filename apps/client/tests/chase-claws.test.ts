@@ -16,45 +16,46 @@ const APART = 0.12;
 describe('claws at somebody walking away', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it.each(['enemy.hollowed', 'enemy.rattler'])('%s: the hand is at the flash', async (foe) => {
+  // (One test per way they go, so that none runs into the time limit.)
+  it.each(
+    ['enemy.hollowed', 'enemy.rattler'].flatMap((foe) =>
+      [
+        ['away', 0, 1],
+        ['to one side', 1, 0],
+        ['to the other', -1, 0],
+      ].map(([way, right, back]) => [foe, way, right, back] as [string, string, number, number]),
+    ),
+  )('%s, %s: the hand is at the flash', async (foe, _way, right, back) => {
     let blows = 0;
-    for (const [right, back] of [
-      [0, 1],
-      [1, 0],
-      [-1, 0],
-    ] as const)
-      for (const ahead of [1.3, 1.6, 2, 2.4]) {
-        const stage = await fightStage({ foe, foes: [{ ahead, right: 0 }], fps: FPS });
-        const hits: string[] = [];
-        stage.session.onEvents((es) => {
-          for (const e of es as readonly SimEvent[])
-            if (e.type === 'ENTITY_DAMAGED' && e.entityId === stage.me)
-              hits.push(String(e.sourceId));
-        });
-        const flashes: Vector3[] = [];
-        vi.spyOn(
-          stage.presenter as unknown as { flashAt: (at: Vector3) => void },
-          'flashAt',
-        ).mockImplementation((at: Vector3) => void flashes.push(at.clone()));
-        for (let f = 0; f < 6 * FPS; f++) {
-          if (f === 0) stage.input.touchAction('jump', true);
-          if (f === 2) stage.input.touchAction('jump', false);
-          if (f === 5) stage.input.setTouchMove(right, -back, false);
-          hits.length = flashes.length = 0;
-          stage.step();
-          for (const [i, by] of hits.entries()) {
-            const claws = stage.seen().find((s) => String(s.id) === by)!.view.character!;
-            const apart = claws.palmAt(new Vector3()).distanceTo(flashes[i]!);
-            expect(apart, `from ${ahead} m, stick ${right}/${-back}, frame ${f}`).toBeLessThan(
-              APART,
-            );
-            blows++;
-          }
+    for (const ahead of [1.3, 1.6, 2, 2.4]) {
+      const stage = await fightStage({ foe, foes: [{ ahead, right: 0 }], fps: FPS });
+      const hits: string[] = [];
+      stage.session.onEvents((es) => {
+        for (const e of es as readonly SimEvent[])
+          if (e.type === 'ENTITY_DAMAGED' && e.entityId === stage.me) hits.push(String(e.sourceId));
+      });
+      const flashes: Vector3[] = [];
+      vi.spyOn(
+        stage.presenter as unknown as { flashAt: (at: Vector3) => void },
+        'flashAt',
+      ).mockImplementation((at: Vector3) => void flashes.push(at.clone()));
+      for (let f = 0; f < 6 * FPS; f++) {
+        if (f === 0) stage.input.touchAction('jump', true);
+        if (f === 2) stage.input.touchAction('jump', false);
+        if (f === 5) stage.input.setTouchMove(right, -back, false);
+        hits.length = flashes.length = 0;
+        stage.step();
+        for (const [i, by] of hits.entries()) {
+          const claws = stage.seen().find((s) => String(s.id) === by)!.view.character!;
+          const apart = claws.palmAt(new Vector3()).distanceTo(flashes[i]!);
+          expect(apart, `from ${ahead} m, stick ${right}/${-back}, frame ${f}`).toBeLessThan(APART);
+          blows++;
         }
-        stage.dispose();
-        vi.restoreAllMocks();
       }
+      stage.dispose();
+      vi.restoreAllMocks();
+    }
     // Or nothing was looked at.
-    expect(blows).toBeGreaterThan(8);
+    expect(blows).toBeGreaterThan(3);
   });
 });
