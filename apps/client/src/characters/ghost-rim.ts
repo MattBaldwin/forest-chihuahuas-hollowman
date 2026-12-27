@@ -14,7 +14,17 @@ import { Color, type Material, Vector3, Vector4 } from 'three';
 export const ghostRimUniforms = {
   uFchGhostColor: { value: new Color(0, 0, 0) },
   uFchGhost: { value: new Vector3(0, 2, 0) },
+  /** The outline's width in the drawn target's pixels (`setOutlineWidth`). */
+  uFchEdgePx: { value: 2 },
 };
+
+/**
+ * The edge colour's width: `cssPx` CSS pixels, drawn into a target `scale` device pixels per CSS
+ * pixel (#296 round 12 final review: a thin line, about 2 px at 1x, not a wash).
+ */
+export function setOutlineWidth(cssPx: number, scale: number): void {
+  ghostRimUniforms.uFchEdgePx.value = Math.max(1, cssPx * scale);
+}
 
 export interface GhostRimSettings {
   /** sRGB hex. */
@@ -42,7 +52,10 @@ export const GHOST_FRAGMENT = /* glsl */ `
   float fchRim = pow( 1.0 - fchFacing, uFchGhost.y ) * clamp( ( 0.7 - opacity ) * 2.1, 0.0, 1.0 );
   outgoingLight += uFchGhostColor * ( fchRim * uFchGhost.x );
   diffuseColor.a = mix( diffuseColor.a, 1.0, fchRim * uFchGhost.z );
-  float fchEdge = pow( 1.0 - fchFacing, 2.0 ) * uFchOutline.w;
+  // A thin line at the silhouette: facing falls to 0 there by about fwidth per pixel, so the last
+  // uFchEdgePx pixels before the edge (and none of the body inside) take the colour.
+  float fchStep = max( fwidth( fchFacing ), 1e-5 );
+  float fchEdge = ( 1.0 - smoothstep( fchStep * ( uFchEdgePx - 0.5 ), fchStep * ( uFchEdgePx + 0.5 ), fchFacing ) ) * uFchOutline.w;
   outgoingLight = mix( outgoingLight, uFchOutline.rgb, clamp( fchEdge, 0.0, 1.0 ) );
   diffuseColor.a = mix( diffuseColor.a, 1.0, clamp( fchEdge, 0.0, 1.0 ) );
 }
@@ -51,7 +64,8 @@ export const GHOST_FRAGMENT = /* glsl */ `
 const PARS = /* glsl */ `#include <common>
 uniform vec3 uFchGhostColor;
 uniform vec3 uFchGhost;
-uniform vec4 uFchOutline;`;
+uniform vec4 uFchOutline;
+uniform float uFchEdgePx;`;
 
 /**
  * Each faded material's own outline (#296 round 12 review): a downed teammate whose ground ring
@@ -70,7 +84,7 @@ function outlineOf(m: Material): { value: Vector4 } {
 }
 
 /** Light a faded material's edge in `color` (scene colour), or take it away with null. */
-export function setOutline(m: Material, color: Color | null, strength = 0.9): void {
+export function setOutline(m: Material, color: Color | null, strength = 1): void {
   if (!rimmable(m)) return;
   const u = outlineOf(m);
   if (color) u.value.set(color.r, color.g, color.b, strength);

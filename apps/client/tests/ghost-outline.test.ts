@@ -1,6 +1,12 @@
 import { Color, MeshStandardMaterial, type WebGLProgramParametersWithUniforms } from 'three';
 import { describe, expect, it } from 'vitest';
-import { GHOST_FRAGMENT, setGhost, setOutline } from '../src/characters/ghost-rim';
+import {
+  GHOST_FRAGMENT,
+  ghostRimUniforms,
+  setGhost,
+  setOutline,
+  setOutlineWidth,
+} from '../src/characters/ghost-rim';
 
 /**
  * #296 round 12 review: a downed teammate whose ground ring would be mostly hidden has their body's
@@ -36,6 +42,19 @@ describe('the downed outline on a faded body', () => {
     expect(ub.value.w).toBe(0);
     setOutline(a, null);
     expect(ua.value.w).toBe(0);
+    // A thin line at the silhouette, about 2 px at 1x, never a wash over the body (#296 round 12
+    // final review): its width is measured in pixels by the facing's own per-pixel change.
+    expect(GHOST_FRAGMENT).toContain('fwidth( fchFacing )');
+    expect(GHOST_FRAGMENT).toContain('uFchEdgePx');
+    expect(GHOST_FRAGMENT).not.toMatch(/fchEdge = pow/);
+    expect((sa.uniforms as Record<string, { value: number }>).uFchEdgePx).toBe(
+      ghostRimUniforms.uFchEdgePx,
+    );
+    setOutlineWidth(2, 3);
+    expect(ghostRimUniforms.uFchEdgePx.value).toBe(6);
+    setOutlineWidth(2, 0.25);
+    expect(ghostRimUniforms.uFchEdgePx.value).toBe(1);
+    setOutlineWidth(2, 1);
     // The program is the ghost's own: its key does not change with the outline.
     const key = a.customProgramCacheKey();
     setOutline(a, new Color(1, 0, 0));

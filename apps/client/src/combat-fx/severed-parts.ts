@@ -158,10 +158,6 @@ export function buildSeveredPiece(model: Object3D, bone: Bone): Group | null {
   model.traverse((o) => {
     const mesh = o as SkinnedMesh;
     if (!mesh.isMesh || !mesh.visible) return;
-    // A see-through body's depth twins (`CharacterView`) only write its depth; a piece cut from a
-    // body with a tinted edge (#296 round 12: drawn at 0.999) must not copy them: their own
-    // unskinned program would compile mid-fight.
-    if (mesh.userData.fchDepthTwin === true) return;
     if (mesh.isSkinnedMesh) {
       const geometry = bakeSkinnedPart(mesh, bone);
       if (!geometry) return;

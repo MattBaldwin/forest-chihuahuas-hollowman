@@ -1,17 +1,18 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { FOE_MARK_HALF, foeMarkClear } from '../src/camera/foe-mark-place';
+import { foeHeadCovered } from '../src/camera/foe-mark-place';
 import { projectBounds, type ScreenRect } from '../src/camera/prompt-place';
 
 /**
- * #296 round 12 review: sideways, a foe straight behind the player put the diamond on the PLAYER's
- * head, so it seemed to mark them. The diamond is never within the player's silhouette or
- * directly above their head; there the foe's edge is tinted instead.
+ * #296 round 12 final review: the target diamond shows over the foe's head whenever that head is
+ * visible beside or above the player's silhouette; with the head behind the player there is no
+ * world mark at all (an earlier tint of the foe's edge read as red noise and was removed).
  */
-describe('the target diamond keeps off the player', () => {
+describe('the target diamond and the player', () => {
   const PHONES = { upright: [390, 844], sideways: [844, 390] } as const;
-  /** The diamond's point: just over a foe's head (as the scene places it). */
-  const MARK_HEIGHT = 1.62 + 0.42;
+  /** A foe's head bone, and the diamond just over it (as the scene places them). */
+  const HEAD = 1.62;
+  const MARK = HEAD + 0.42;
   const player = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
 
   for (const [name, [w, h]] of Object.entries(PHONES)) {
@@ -24,38 +25,42 @@ describe('the target diamond keeps off the player', () => {
       return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h, behind: p.z > 1 };
     };
     const me = projectBounds(player, camera, w, h, {} as ScreenRect)!;
+    const inside = (p: { x: number; y: number }) =>
+      p.x >= me.left && p.x <= me.right && p.y >= me.top && p.y <= me.bottom;
 
-    it(`${name}: over a sweep of foe positions, a drawn diamond is never on or above the player`, () => {
+    it(`${name}: over a sweep of foe positions, drawn exactly when the head is not covered`, () => {
       let drawn = 0;
       let held = 0;
-      for (let r = 0.8; r <= 6; r += 0.4) {
+      let aboveOrBeside = 0;
+      for (let r = 0.8; r <= 8; r += 0.4) {
         for (let deg = 0; deg < 360; deg += 6) {
           const a = (deg * Math.PI) / 180;
-          const spot = project(Math.sin(a) * r, MARK_HEIGHT, -Math.cos(a) * r);
-          if (spot.behind) continue;
-          if (!foeMarkClear(spot, me)) {
-            held++;
-            continue;
+          const x = Math.sin(a) * r;
+          const z = -Math.cos(a) * r;
+          const head = project(x, HEAD, z);
+          if (head.behind || project(x, MARK, z).behind) continue;
+          const covered = foeHeadCovered(head, me);
+          expect(covered, `${r.toFixed(1)} m at ${deg}°`).toBe(inside(head));
+          if (covered) held++;
+          else {
+            drawn++;
+            // A head beside or above the player, straight behind them in the world.
+            if (Math.abs(x) < 0.5 && z < 0) aboveOrBeside++;
           }
-          drawn++;
-          const inColumn =
-            spot.x >= me.left - FOE_MARK_HALF &&
-            spot.x <= me.right + FOE_MARK_HALF &&
-            spot.y <= me.bottom + FOE_MARK_HALF;
-          expect(inColumn, `${r.toFixed(1)} m at ${deg}°: (${spot.x}, ${spot.y})`).toBe(false);
         }
       }
-      // Both cases happen in the sweep.
       expect(drawn).toBeGreaterThan(100);
       expect(held).toBeGreaterThan(5);
+      expect(
+        aboveOrBeside,
+        'some heads straight behind still show above the player',
+      ).toBeGreaterThan(0);
     });
 
-    it(`${name}: a foe straight behind the player gets no diamond`, () => {
-      for (const r of [1, 2, 3, 5]) {
-        expect(foeMarkClear(project(0, MARK_HEIGHT, -r), me)).toBe(false);
-      }
-      // Well to the side: drawn.
-      expect(foeMarkClear(project(3, MARK_HEIGHT, -3), me)).toBe(true);
+    it(`${name}: a foe right behind the player gets no mark; one well to the side does`, () => {
+      expect(foeHeadCovered(project(0, HEAD, -1), me)).toBe(true);
+      expect(foeHeadCovered(project(3, HEAD, -3), me)).toBe(false);
+      expect(foeHeadCovered(project(3, HEAD, -3), null)).toBe(false);
     });
   }
 });
