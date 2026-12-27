@@ -119,7 +119,8 @@ import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/promp
 import { placeTag, type TagKind } from '../camera/tag-place';
 import { setPlayerBox, setTagSpot, tagSize } from '../state/tag-store';
 import { setFoeMark } from '../state/foe-mark';
-import { selectFoeTarget } from '../ui/touch/touch-context';
+import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
+import { quietInFight } from '../camera/fight-quiet';
 import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/target-marker';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
@@ -304,7 +305,11 @@ export function createGameScene({
     setFoeMark(foeHeadCovered(headSpot, me) ? null : spot);
   };
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
-    const bounds = gathering?.targetBounds() ?? null;
+    const quiet = quietInFight(
+      interactionStore.getState().prompt?.target ?? null,
+      selectThreat(gameStore.getState()),
+    );
+    const bounds = quiet ? null : (gathering?.targetBounds() ?? null);
     const width = window.innerWidth;
     const height = window.innerHeight;
     const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);

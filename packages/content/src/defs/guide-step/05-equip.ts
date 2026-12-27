@@ -6,4 +6,5 @@ export default GuideStepType.define({
   order: 50,
   text: 'Arm yourself: in Inventory, tap a stick, then Equip',
   done: { kind: 'DEED', deed: 'EQUIPPED' },
+  during: ['DAY', 'DAWN'],
 });

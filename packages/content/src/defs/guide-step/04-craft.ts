@@ -6,4 +6,5 @@ export default GuideStepType.define({
   order: 40,
   text: 'Make a torch: Inventory, then Crafting, then Make',
   done: { kind: 'DEED', deed: 'CRAFTED' },
+  during: ['DAY', 'DAWN'],
 });

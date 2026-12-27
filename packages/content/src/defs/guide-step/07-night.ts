@@ -4,6 +4,8 @@ import GuideStepType from '../../types/guide-step';
 export default GuideStepType.define({
   id: 'guide-step.night',
   order: 70,
-  text: 'They come at night. Stay by the fire, live till dawn',
+  text: "At night stay in the fire's light, keep it fed: Use by it",
   done: { kind: 'PHASE', phase: 'DAWN', day: 1 },
+  during: ['DAY', 'DUSK', 'NIGHT'],
+  point: { kind: 'CAMPFIRE' },
 });

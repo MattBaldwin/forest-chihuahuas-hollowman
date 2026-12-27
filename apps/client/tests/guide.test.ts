@@ -131,6 +131,29 @@ describe('the first minutes guide (#296, the playable build)', () => {
     expect(currentStep(all, p)).toBe(null);
   });
 
+  it('gives the day steps way to the night at dusk, and brings them back at dawn (#393)', () => {
+    const all = steps();
+    let p = withPhase(NO_PROGRESS, 'DAY', 1);
+    p = withPosition(withPosition(p, { x: 0, z: 0 }), { x: 9, z: 0 });
+    p = withEvents(
+      p,
+      [ev({ type: 'CONTAINER_SEARCHED', entityId: ME, containerId: 0, items: [] })],
+      ME,
+    );
+    expect(currentStep(all, p)?.id).toBe('guide-step.gather');
+    p = withPhase(p, 'DUSK', 1);
+    const night = currentStep(all, p);
+    expect(night?.id).toBe('guide-step.night');
+    expect(night?.point).toEqual({ kind: 'CAMPFIRE' });
+    p = withPhase(p, 'NIGHT', 1);
+    expect(currentStep(all, p)?.id).toBe('guide-step.night');
+    p = withPhase(p, 'DAWN', 1);
+    expect(currentStep(all, p)?.id).toBe('guide-step.gather');
+    // The second night: the night's own step is done, and the sticks still wait for day.
+    p = withPhase(p, 'NIGHT', 2);
+    expect(currentStep(all, p)).toBe(null);
+  });
+
   it('skips the search where the game has no containers', () => {
     let p = withPosition(withPosition(NO_PROGRESS, { x: 0, z: 0 }), { x: 9, z: 0 });
     p = withEvents(p, [ev({ type: 'CONTAINERS_CHANGED', searched: [], full: true, count: 0 })], ME);
