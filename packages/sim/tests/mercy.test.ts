@@ -94,6 +94,7 @@ describe('a beaten player is let be (#394)', () => {
     let atDown: number[] | null = null;
     const from = new Map<number, number>();
     let left: number | null = null;
+    let striking: number | null = null;
     g.run(150, () => {
       const me = g.sim.getPlayerMotion('ann')!;
       const all = g.sim.snapshot().entities;
@@ -110,16 +111,20 @@ describe('a beaten player is let be (#394)', () => {
       }
       const first = g.events.find((e) => e.type === 'PLAYER_DOWNED');
       if (!first) return;
-      if (!atDown) {
-        atDown = here.filter((eid) => (last.get(eid) ?? 99) < 4);
+      atDown ??= here.filter((eid) => (last.get(eid) ?? 99) < 4);
+      const since = (g.sim.tick - first.tick) / TPS;
+      // Whoever was in the middle of a blow has finished it, and nobody begins another.
+      if (since === 2) {
         for (const eid of atDown) from.set(eid, last.get(eid)!);
+        striking = atDown.filter((eid) => all[eid]?.combat?.action !== 'NONE').length;
       }
-      // Six seconds on, still lying there: every one of them has walked off, this much further.
-      if (g.sim.tick === first.tick + 6 * TPS)
+      // Four seconds on, still lying there: every one of them has walked on away.
+      if (since === 6)
         left = Math.min(...atDown.map((eid) => (last.get(eid) ?? 99) - from.get(eid)!));
     });
     expect(atDown!.length).toBeGreaterThan(0);
-    expect(left).toBeGreaterThan(4.5);
+    expect(striking).toBe(0);
+    expect(left).toBeGreaterThan(3.5);
     expect(gone.length).toBeGreaterThan(0);
     for (const d of gone) expect(d).toBeGreaterThanOrEqual(24.5);
   });
