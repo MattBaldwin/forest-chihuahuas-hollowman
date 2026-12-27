@@ -239,9 +239,14 @@ export async function createTransport(
         ? {
             enemySpawnTuning: {
               campClearRadius: 30,
-              graceSeconds: 120,
+              graceSeconds: 150,
               visitPlayer: true,
               dayHoldSeconds: 20,
+              // The first days' pace (the supervisor): three by day at most, 2:30 apart, and 2 min
+              // of quiet after going down.
+              dayPace: { perDay: 3, gapSeconds: 150, downedQuietSeconds: 120 },
+              // Sitting in the fire's light heals, slowly (the supervisor: one way back on Day 1).
+              fireHealPerSecond: 1,
             },
             enemiesPerPlayer: 1,
             // At least three come to camp every night (combat lane, #396).

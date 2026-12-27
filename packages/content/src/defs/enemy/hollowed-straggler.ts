@@ -32,7 +32,8 @@ export default EnemyType.define({
     temperament: 'HUNTER',
     patrolRadius: 8,
     leashRadius: 40,
-    heavyAttackShare: 0.15,
+    // Only light blows (#393, the supervisor): his heavy one took 17–18 a blow.
+    heavyAttackShare: 0,
     attackCooldownMs: 1300,
     alertRadius: 14,
   },

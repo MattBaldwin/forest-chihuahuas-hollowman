@@ -284,6 +284,18 @@ export interface SimOptions {
      * to a player outside the fire's light. Absent: they wait.
      */
     dayHoldSeconds?: number;
+    /**
+     * #393, the first days' pace (outside NIGHT only): at most `perDay` zone enemies set out each
+     * day; the next sets out no sooner than `gapSeconds` after the last one is beaten or leaves; and
+     * while a player is down every day visitor walks off and none sets out until `downedQuietSeconds`
+     * after the last player got up. Absent: no pace beyond the population's.
+     */
+    dayPace?: { perDay: number; gapSeconds: number; downedQuietSeconds: number };
+    /**
+     * #393: a player up and inside a burning fire's light gets this much health back a second, up to
+     * their maximum: the playable build's one way back from a fight. Absent: none.
+     */
+    fireHealPerSecond?: number;
   };
   /**
    * Turn wild chihuahua encounters on or off for this game, whatever the session preset says (#64:
@@ -1920,6 +1932,27 @@ export function createSim(options: SimOptions): Sim {
   const inFireLight = (x: number, z: number): boolean =>
     options.enemySpawnTuning?.dayHoldSeconds !== undefined &&
     fireBars(campfire?.zone() ?? null, true, x, z, 0.5);
+  // Sends a zone enemy off, out by a spot it can stand on, heeding nobody unless struck (#393).
+  const gone = new Set<number>();
+  const sendOff = (eid: number): void => {
+    gone.add(eid);
+    const camp = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
+    const ex = Transform.x[eid] as number;
+    const ez = Transform.z[eid] as number;
+    const wade = content.get(EnemyType, ai.view(eid)?.enemyId ?? '')?.ai.maxWadeDepth ?? 0;
+    const far = Math.hypot(ex - camp.x, ez - camp.z) + 60;
+    const to = wayOut(camp, { x: ex, z: ez }, far, (x, z) => ai.grid.walkableAt(x, z, wade));
+    ai.sendAway(eid, to.x, to.z);
+  };
+  // The first days' pace (#393): day spawns counted by day, and when the next may set out (s).
+  const pace = options.enemySpawnTuning?.dayPace;
+  const paced = { day: -1, count: 0, nextAt: 0 };
+  const seconds = (): number => (tick * TICK_MS) / 1000;
+  const paceAllows = (): boolean => {
+    if (!pace || clock.state.phase === 'NIGHT') return true;
+    if (paced.day !== clock.state.day) return seconds() >= paced.nextAt;
+    return paced.count < pace.perDay && seconds() >= paced.nextAt;
+  };
   const zones = new Map<string, ZoneDef>(content.all(ZoneType).map((z) => [z.id, z]));
   ai.useSpawner(
     createSpawner({
@@ -1957,6 +1990,11 @@ export function createSim(options: SimOptions): Sim {
       spawn: (enemyId, x, z, yaw) => {
         const eid = sim.spawnEnemy(enemyId, { x, z }, yaw);
         spawnedByZone.add(eid);
+        if (pace && clock.state.phase !== 'NIGHT') {
+          if (paced.day !== clock.state.day) paced.count = 0;
+          paced.day = clock.state.day;
+          paced.count++;
+        }
         // A visitor (#393): outside NIGHT a new spawn makes for where the nearest player stands,
         // so one who lingers by camp is found; a burning fire still holds it at its edge (#52).
         if (options.enemySpawnTuning?.visitPlayer && clock.state.phase !== 'NIGHT') {
@@ -1984,6 +2022,7 @@ export function createSim(options: SimOptions): Sim {
       // game started later on (a test start, a save) is already under way.
       enabled: () =>
         (options.enemySpawns ?? preset.enemySpawns.enabled) &&
+        paceAllows() &&
         (startDay > 1 ||
           (tick * TICK_MS) / 1000 >=
             (options.enemySpawnTuning?.graceSeconds ?? preset.enemySpawns.graceSeconds)),
@@ -1997,9 +2036,8 @@ export function createSim(options: SimOptions): Sim {
 
   const holdSeconds = options.enemySpawnTuning?.dayHoldSeconds;
   if (holdSeconds !== undefined) {
-    // eid → seconds it has waited at the fire's edge; and those already walking off.
+    // eid → seconds it has waited at the fire's edge (those already walking off are in `gone`).
     const held = new Map<number, number>();
-    const gone = new Set<number>();
     // eid → where it was last sent: a visitor follows a player who moved on (outside its sight).
     const sentTo = new Map<number, { x: number; z: number }>();
     ai.useSpawner((t) => {
@@ -2048,15 +2086,47 @@ export function createSim(options: SimOptions): Sim {
         const waited = (held.get(eid) ?? 0) + 1;
         held.set(eid, waited);
         if (waited < holdSeconds) continue;
-        gone.add(eid);
         held.delete(eid);
         // Out by a spot it can stand on, heeding nobody unless struck (combat lane's way out).
-        const camp = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
-        const wade = content.get(EnemyType, ai.view(eid)?.enemyId ?? '')?.ai.maxWadeDepth ?? 0;
-        const far = Math.hypot(ex - camp.x, ez - camp.z) + 60;
-        const to = wayOut(camp, { x: ex, z: ez }, far, (x, z) => ai.grid.walkableAt(x, z, wade));
-        ai.sendAway(eid, to.x, to.z);
+        sendOff(eid);
       }
+    });
+  }
+
+  const fireHeal = options.enemySpawnTuning?.fireHealPerSecond;
+  if (fireHeal !== undefined && fireHeal > 0) {
+    ai.useSpawner((t) => {
+      if (t % SERVER_TICK_HZ !== 0) return;
+      for (const p of players.values()) {
+        if (Player.connected[p] !== true || !isTargetable(c, p)) continue;
+        const max = Health.max[p] as number;
+        const now = Health.current[p] as number;
+        if (!(now < max)) continue;
+        const px = Transform.x[p] as number;
+        const pz = Transform.z[p] as number;
+        if (!fireBars(campfire?.zone() ?? null, true, px, pz, 0.5)) continue;
+        Health.current[p] = Math.min(max, now + fireHeal);
+      }
+    });
+  }
+
+  if (pace) {
+    ai.useSpawner((t) => {
+      if (t % SERVER_TICK_HZ !== 0) return;
+      for (const eid of gone) if (!spawnedByZone.has(eid)) gone.delete(eid);
+      if (clock.state.phase === 'NIGHT') return;
+      const now = seconds();
+      let down = false;
+      for (const p of players.values())
+        if (Player.connected[p] === true && !isTargetable(c, p)) down = true;
+      for (const eid of spawnedByZone) {
+        if (gone.has(eid) || !ai.has(eid) || Combat.state[eid]?.action === 'DEFEATED') continue;
+        // A player is down: whoever is about walks off and stays gone.
+        if (down) sendOff(eid);
+        // One still about: the next waits until the gap after it is beaten or leaves.
+        else paced.nextAt = Math.max(paced.nextAt, now + pace.gapSeconds);
+      }
+      if (down) paced.nextAt = Math.max(paced.nextAt, now + pace.downedQuietSeconds);
     });
   }
 
