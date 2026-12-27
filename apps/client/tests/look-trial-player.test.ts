@@ -31,6 +31,9 @@ interface Seen {
   feet: { x: number; z: number; y: number }[];
   /** Per foot: its heel, likewise. */
   heels: { x: number; z: number; y: number }[];
+  /** How far a foot on the ground is from under its own hip, at most; and the back's lean (degrees). */
+  reach: number;
+  lean: number;
   /** How near the lines down the middle of the two shins come to each other. */
   shins: number;
   /** How far the flashlight and the hand that holds it are clear of the hips and thighs. */
@@ -222,6 +225,22 @@ async function led(
       at: now,
       feet: sole(1),
       heels: sole(0),
+      reach: Math.max(
+        0,
+        ...SIDES.map((side, i) =>
+          Math.min(sole(0)[i]!.y, sole(1)[i]!.y) > 0.03
+            ? 0
+            : place(`Foot${side}`)
+                .sub(place(`UpperLeg${side}`))
+                .setY(0)
+                .length(),
+        ),
+      ),
+      lean: MathUtils.radToDeg(
+        place('Neck')
+          .sub(place('Hips'))
+          .angleTo(new Vector3(0, 1, 0)),
+      ),
       shins: Math.min(...left!.flatMap((a) => right!.map((b) => a.distanceTo(b)))),
       torch: now < torchFrom || seen.length % 2 ? 1 : clear(),
       hand: inBody('HandR'),
@@ -238,8 +257,30 @@ async function led(
   return seen;
 }
 
-/** Known faults: the turns made while moving in which the calves brush (6.8 and 9.6 cm), by when. */
-const BRUSHES: Record<string, string[]> = { 'WALK 180': ['1.75'], 'CROUCH -109': ['2.25'] };
+/**
+ * The limits the owner's side set for a hard turn on the move (#326), over what was seen from `from`
+ * on: how many frames on end both feet are over 3 cm up, how far a foot on the ground is from under
+ * its hip, how near the shins get (two calves in their trousers touch at 10 to 11 cm, from middle to
+ * middle), and how much further over the body leans than in its steady gait (`usual`, degrees).
+ */
+function turned(seen: readonly Seen[], from: number, crouched: boolean, usual: number): string[] {
+  const after = seen.filter((s) => s.at > from);
+  let up = 0;
+  let most = 0;
+  for (const s of after) {
+    up = s.feet.every((foot, i) => Math.min(foot.y, s.heels[i]!.y) > 0.03) ? up + 1 : 0;
+    most = Math.max(most, up);
+  }
+  const reach = Math.max(...after.map((s) => s.reach));
+  const shins = Math.min(...after.map((s) => s.shins));
+  const lean = Math.max(...after.map((s) => s.lean)) - usual;
+  return [
+    most > 2 && `both feet up for ${most} frames`,
+    reach > (crouched ? 0.5 : 0.6) && `a foot ${reach.toFixed(3)} m from under its hip`,
+    shins < 0.1 && `shins ${shins.toFixed(3)} m apart`,
+    lean > 25 && `leans ${lean.toFixed(0)} degrees further`,
+  ].filter((fault) => fault !== false);
+}
 
 describe("the look trial's player in motion", () => {
   const hold = { ...HOLD_TUNING };
@@ -318,6 +359,10 @@ describe("the look trial's player in motion", () => {
         (t) => is.then !== 'lights' || t > begins,
       );
       const near = Math.min(...seen.filter((s) => s.at > begins).map((s) => s.shins));
+      if (is.then === 'goes' || is.then === 'leaves') {
+        const from = is.then === 'goes' ? begins : leaves;
+        expect(turned(seen, from, is.mode === 'CROUCH', is.mode === 'CROUCH' ? 45 : 4)).toEqual([]);
+      }
       // Two calves in their trousers touch at 10 to 11 cm, from middle to middle.
       expect(near).toBeGreaterThan(0.1);
       // Nor do the flashlight and its hand go into the hip or a thigh on the way round.
@@ -400,21 +445,21 @@ describe("the look trial's player in motion", () => {
       [-180, -109, -69, 69, 109, 180].map((deg) => ({ mode, deg })),
     ),
   )(
-    'keeps its shins apart in a turn while moving: $mode, $deg°',
+    'makes a hard turn on the move in short quick steps: $mode, $deg°',
     async ({ mode, deg }) => {
       const by = MathUtils.degToRad(deg);
+      const round = (t: number) => Math.sign(by) * Math.min(Math.abs(by), Math.max(0, t) * 12.5);
+      const gait = (await led(4, mode, () => ({ speed: 1.5, yaw: 0 }))).filter((s) => s.at > 1.5);
+      const usual = Math.max(...gait.map((s) => s.lean));
       // Wherever in its stride the turn catches it: 20 moments, 50 ms apart.
-      const near: Record<string, number> = {};
+      const faults: string[] = [];
       for (let k = 0; k < 20; k++) {
         const at = 1.5 + k / 20;
-        const seen = await led(at + 1.2, mode, (t) => ({
-          speed: 1.5,
-          yaw: Math.sign(by) * Math.min(Math.abs(by), Math.max(0, t - at) * 12.5),
-        }));
-        near[at.toFixed(2)] = Math.min(...seen.filter((s) => s.at > at).map((s) => s.shins));
+        const seen = await led(at + 2, mode, (t) => ({ speed: 1.5, yaw: round(t - at) }));
+        const what = turned(seen, at, mode === 'CROUCH', usual);
+        if (what.length) faults.push(`${at.toFixed(2)}: ${what.join(', ')}`);
       }
-      const brushes = Object.keys(near).filter((at) => near[at]! < 0.1);
-      expect(brushes).toEqual(BRUSHES[`${mode} ${deg}`] ?? []);
+      expect(faults).toEqual([]);
     },
     60_000,
   );
