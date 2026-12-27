@@ -215,6 +215,25 @@ describe('TouchController: multi-touch pointer simulation (#219)', () => {
     expect(input.sample(5).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
   });
 
+  it('interact: a tap handled late (a slow frame) is still a tap, by its own timestamps', () => {
+    // #393's walk, sideways at 3 fps: an 80 ms tap was handled a second after it went down,
+    // after the hold timer had fired, and its lift cancelled the search it had just started.
+    vi.useFakeTimers();
+    const { c, channel } = controller();
+    c.down(9, 200, 700, spec('interact'), 'interact', 1000);
+    expect(input.sample(1).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+    channel.on = true;
+    vi.advanceTimersByTime(1000); // the frame stalls past the hold time
+    c.up(9, false, 1080); // the finger really lifted 80 ms after it went down
+    expect(input.sample(2).buttons & INPUT_BUTTON.INTERACT).toBe(0);
+    // Really held (by the timestamps), lifting still stops the channel.
+    c.down(10, 200, 700, spec('interact'), 'interact', 5000);
+    input.sample(3);
+    vi.advanceTimersByTime(600);
+    c.up(10, false, 5600);
+    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+  });
+
   it('crouch toggles, block holds, flashlight and dodge press once', () => {
     const { c } = controller();
     c.down(1, 0, 0, spec('crouch'), 'crouch');

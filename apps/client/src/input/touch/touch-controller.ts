@@ -62,6 +62,8 @@ class Finger {
   downY = 0;
   /** A TAP_HOLD or CHANNEL finger passed its hold time (a stick-side one: its press committed). */
   held = false;
+  /** When it lifted (set by `up`). */
+  upAt = 0;
   timer: ReturnType<typeof setTimeout> | null = null;
 }
 
@@ -110,7 +112,8 @@ export class TouchController {
 
   /**
    * A finger went down at (x, y), on the control button `button` (with id `buttonId`) or on
-   * open screen (null). Returns its role, or 'NONE' when it is ignored (too many fingers).
+   * open screen (null). Returns its role, or 'NONE' when it is ignored (too many fingers). `at`:
+   * when the touch happened (the event's `timeStamp`, on the `now` clock); default now.
    */
   down(
     pointerId: number,
@@ -118,6 +121,7 @@ export class TouchController {
     y: number,
     button: TouchButtonSpec | null = null,
     buttonId = '',
+    at?: number,
   ): FingerRole {
     if (this.find(pointerId)) this.up(pointerId);
     const f = this.find(-1);
@@ -125,7 +129,7 @@ export class TouchController {
     f.id = pointerId;
     f.lastX = x;
     f.lastY = y;
-    f.downAt = this.now();
+    f.downAt = at ?? this.now();
     f.downX = x;
     f.downY = y;
     f.held = false;
@@ -179,10 +183,14 @@ export class TouchController {
     }
   }
 
-  /** A finger lifted. `cancelled` (pointercancel: the system took the touch) skips tap actions. */
-  up(pointerId: number, cancelled = false): void {
+  /**
+   * A finger lifted. `cancelled` (pointercancel: the system took the touch) skips tap actions.
+   * `at`: when it lifted (the event's `timeStamp`); default now.
+   */
+  up(pointerId: number, cancelled = false, at?: number): void {
     const f = this.find(pointerId);
     if (!f) return;
+    f.upAt = at ?? this.now();
     if (f.role === 'STICK') {
       this.stick.end();
       this.pushMove();
@@ -287,13 +295,18 @@ export class TouchController {
           sink?.touchAction(b.tap, false);
         }
         break;
-      case 'CHANNEL':
-        // Hold-to-channel: lifting a held finger stops the channel it started.
-        if (f.held && !cancelled && (this.opts.isChanneling?.() ?? false)) {
+      case 'CHANNEL': {
+        // Hold-to-channel: lifting a held finger stops the channel it started. Held is judged by
+        // when the finger really went down and up, not by the hold timer: on a slow frame (a
+        // shader compiling, 3 fps) the lift is handled a second late, after the timer, and a tap
+        // stopped the search it had just started (#393's walk, sideways).
+        const held = f.held && f.upAt - f.downAt >= b.holdMs;
+        if (held && !cancelled && (this.opts.isChanneling?.() ?? false)) {
           sink?.touchAction(b.action, true);
           sink?.touchAction(b.action, false);
         }
         break;
+      }
       default:
         break;
     }
