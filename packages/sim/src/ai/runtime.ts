@@ -257,7 +257,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   });
   deps.events.on('ENTITY_DAMAGED', (e) => {
     const p = at(e.entityId);
-    if (p) noises.emit({ ...p, radius: config.noise.hit, source: e.sourceId, tick: e.tick });
+    const from = e.sourceId === null ? null : at(e.sourceId);
+    const struck =
+      from && e.sourceId !== null && hostile(c, e.entityId, e.sourceId)
+        ? { eid: e.entityId, x: from.x, z: from.z }
+        : undefined;
+    if (p) {
+      const noise = { ...p, radius: config.noise.hit, source: e.sourceId, tick: e.tick };
+      noises.emit(struck ? { ...noise, struck } : noise);
+    }
     // A blow provokes a `GUARDED` one at once (#64): no warning for a hit.
     const b = brains.get(e.entityId);
     if (b && e.sourceId !== null && b.def.ai.temperament === 'GUARDED') {

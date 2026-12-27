@@ -38,3 +38,6 @@ stamina lasts: a sprint must be an escape, and a walk must not.
 - A walking step aside does not beat a light with bare hands: 150 ms is too short to leave its reach. A dodge does.
 - Hollowed, Rattlers and Bark Skins have claws and wild chihuahuas bare hands, so each one on foot lunges when nothing
   holds it. A test runs over every hunter in the content. Fliers strike from where they hover.
+- **One struck from behind goes to where the blow came from** (#389). The noise of a blow is made at the victim, who
+  heard it at its own feet and ran on the spot. It now takes its attacker's place at that moment as the last known one,
+  a place and not a trail. Everyone else still hears the blow where the victim stands.
