@@ -1,5 +1,3 @@
-import { DEBUG_HANDLES } from '../debug';
-
 /**
  * A look trial for a faded (downed) body (#339): `?ghost=dither`, honoured only where the other
  * test switches are (dev and end-to-end builds, and `VITE_TEST_KIT=on` review builds). Off by
@@ -14,7 +12,11 @@ import { DEBUG_HANDLES } from '../debug';
  */
 export function ghostDither(
   search: string = globalThis.location?.search ?? '',
-  allowed: boolean = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
+  // Read here rather than through `../debug`: the character view loads this, and the frame-heap
+  // fixture runs it under plain Node, which has no `import.meta.env`.
+  allowed: boolean = import.meta.env?.DEV === true ||
+    import.meta.env?.VITE_DEBUG_HANDLES === 'true' ||
+    import.meta.env?.VITE_TEST_KIT === 'on',
 ): boolean {
   return allowed && new URLSearchParams(search).get('ghost') === 'dither';
 }
