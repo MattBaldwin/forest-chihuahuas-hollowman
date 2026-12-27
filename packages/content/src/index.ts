@@ -67,7 +67,13 @@ export {
   type UsableBy,
   type UseEffect,
 } from './types/item';
-export { default as MovesetType, AttackMove, DamageType, type MovesetDef } from './types/moveset';
+export {
+  default as MovesetType,
+  AttackMove,
+  DamageType,
+  movesetMove,
+  type MovesetDef,
+} from './types/moveset';
 export {
   default as ChihuahuaType,
   CHIHUAHUA_ROLES,
@@ -96,6 +102,7 @@ export {
 } from './types/chihuahua';
 export {
   default as ZoneType,
+  DEFAULT_DAYLIGHT,
   DIFFICULTIES,
   TERRAIN_FEATURE_TYPES,
   checkZones,
@@ -103,6 +110,7 @@ export {
   type TerrainFeatureType,
   type ZoneAtmosphere,
   type ZoneDef,
+  type ZoneDaylight,
   type ZoneVegetation,
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
@@ -158,6 +166,7 @@ export {
   TREE_KINDS,
   checkTreeSpecies,
   type CrownForm,
+  type LeafShape,
   type Perch,
   type TreeKind,
   type TreeSpeciesDef,
@@ -258,3 +267,15 @@ export {
   type MarkSourceKind,
 } from './types/mark-source';
 export { default as MarkRulesType, type MarkRulesDef } from './types/mark-rules';
+export {
+  default as GuideStepType,
+  GUIDE_DEEDS,
+  GUIDE_SKIPS,
+  GuideDone,
+  GuidePoint,
+  MAX_GUIDE_TEXT,
+  checkGuideSteps,
+  type GuideDeed,
+  type GuideSkip,
+  type GuideStepDef,
+} from './types/guide-step';

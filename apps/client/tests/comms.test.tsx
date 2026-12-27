@@ -12,7 +12,8 @@ import {
 } from '../src/comms/comms-store';
 import { RANGE_MARGIN, rayToGround, withinRange } from '../src/comms/ping-aim';
 import { pingTypes, placePing, setPingAimer } from '../src/comms/ping-bridge';
-import { PingMarkerLayer, WARM_POOL } from '../src/comms/ping-markers';
+import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
+import { PingMarkerLayer, liftClear, slideAlongEdge, WARM_POOL } from '../src/comms/ping-markers';
 import { bindIntentSink, resetGameState } from '../src/state/game-store';
 import {
   ChatInput,
@@ -156,56 +157,6 @@ describe('ping aiming', () => {
   });
 });
 
-/** Just enough DOM for the marker layer (no browser in unit tests). */
-class FakeElement {
-  className = '';
-  textContent = '';
-  innerHTML = '';
-  offsetWidth = 0;
-  readonly children: FakeElement[] = [];
-  readonly dataset: Record<string, string> = {};
-  readonly attributes: Record<string, string> = {};
-  readonly style: Record<string, string> & { setProperty(k: string, v: string): void } =
-    Object.assign(Object.create(null) as Record<string, string>, {
-      setProperty(this: Record<string, string>, k: string, v: string) {
-        this[k] = v;
-      },
-    });
-  readonly classList = {
-    set: new Set<string>(),
-    add: (c: string) => void this.classList.set.add(c),
-    remove: (c: string) => void this.classList.set.delete(c),
-  };
-  parent: FakeElement | null = null;
-  readonly ownerDocument: FakeDocument;
-  constructor(doc: FakeDocument) {
-    this.ownerDocument = doc;
-  }
-  setAttribute(k: string, v: string) {
-    this.attributes[k] = v;
-  }
-  appendChild(c: FakeElement) {
-    c.parent = this;
-    this.children.push(c);
-    return c;
-  }
-  append(...cs: FakeElement[]) {
-    for (const c of cs) this.appendChild(c);
-  }
-  remove() {
-    this.parent?.children.splice(this.parent.children.indexOf(this), 1);
-    this.parent = null;
-  }
-}
-class FakeDocument {
-  created = 0;
-  defaultView = { innerWidth: 1600, innerHeight: 900 };
-  createElement() {
-    this.created++;
-    return new FakeElement(this);
-  }
-}
-
 describe('ping markers', () => {
   function setup() {
     const doc = new FakeDocument();
@@ -304,6 +255,39 @@ describe('ping markers', () => {
     // A marker off to the side stays where it is.
     const side = at('ping-type.loot');
     expect(side.y).toBeCloseTo(screenY(1.6, -6), 0);
+  });
+
+  it('works out how far a disc must rise to clear boxes above it', () => {
+    expect(liftClear(100, 100, 20, [], 6, 120)).toBe(0);
+    // A box under the disc's lower half: rise to its top less the gap and radius.
+    expect(liftClear(100, 100, 20, [{ left: 80, top: 110, right: 120, bottom: 200 }], 6, 120)).toBe(
+      100 - (110 - 6 - 20),
+    );
+    // Two stacked boxes: past the first, then past the second.
+    const two = [
+      { left: 80, top: 90, right: 120, bottom: 200 },
+      { left: 80, top: 30, right: 120, bottom: 60 },
+    ];
+    expect(liftClear(100, 100, 20, two, 6, 200)).toBe(100 - (30 - 6 - 20));
+  });
+
+  it('slides a marker on the edge along it, clear of the controls (#296 round 10)', () => {
+    const rect = { left: 44, top: 44, right: 346, bottom: 766 };
+    // On the bottom edge over the stick: it moves along the bottom edge to the nearest clear spot.
+    const stick = { left: 27, top: 673, right: 143, bottom: 790 };
+    const spot = slideAlongEdge(79, 766, 30, rect, [stick]);
+    expect(spot.y).toBe(766);
+    expect(spot.x).toBeGreaterThanOrEqual(143 + 30);
+    expect(spot.x).toBeLessThan(143 + 30 + 4);
+    // Clear already: it stays. On a side edge it moves up or down. Nowhere clear: it stays.
+    expect(slideAlongEdge(200, 766, 30, rect, [stick])).toEqual({ x: 200, y: 766 });
+    const side = slideAlongEdge(346, 500, 30, rect, [
+      { left: 300, top: 430, right: 390, bottom: 560 },
+    ]);
+    expect(side.x).toBe(346);
+    expect(side.y < 430 - 30 || side.y > 560 + 30).toBe(true);
+    const wall = { left: 0, top: 0, right: 390, bottom: 844 };
+    expect(slideAlongEdge(79, 766, 30, rect, [wall])).toEqual({ x: 79, y: 766 });
   });
 
   it('fades a marker out over the end of its life', () => {

@@ -55,7 +55,7 @@ async function holdPhase(page: Page, phase: string): Promise<void> {
       __FCH__: {
         game: {
           setState(p: object): void;
-          getState(): { phase: string };
+          getState(): { phase: string; tick: number; phaseClock: { phase: string } | null };
           subscribe(f: (s: { phase: string }) => void): void;
         };
       };
@@ -66,7 +66,20 @@ async function holdPhase(page: Page, phase: string): Promise<void> {
     w.__portraitShotsPhase = want;
     const hold = () => {
       const p = w.__portraitShotsPhase!;
-      if (game.getState().phase !== p) game.setState({ phase: p, phaseClock: null });
+      // With a real clock (#296 round 4: the card always reads "Night 3 / 2:41 until dawn"),
+      // held at day 3 with 2:41 left whenever the server's own clock disagrees.
+      const st = game.getState();
+      if (st.phase !== p || st.phaseClock?.phase !== p) {
+        const now = st.tick * 50;
+        const clock = {
+          phase: p,
+          day: 3,
+          startedAtMs: now - 60_000,
+          endsAtMs: now + 161_000,
+          days: 10,
+        };
+        game.setState({ phase: p, phaseClock: clock });
+      }
     };
     if (first) game.subscribe(hold);
     hold();

@@ -3,7 +3,7 @@
  * re-run them on replayed inputs and reach the same result as the server.
  */
 import { hasButton, type InputCommand, type MovementMode } from '@fch/protocol';
-import type { CombatMotion, MoveModifiers } from './combat/combat';
+import { msToTicks, type CombatMotion, type MoveModifiers } from './combat/combat';
 
 /** Tunable movement numbers. Systems read these; they never hard-code speeds. */
 export interface MovementConfig {
@@ -11,6 +11,10 @@ export interface MovementConfig {
   walkSpeed: number;
   sprintSpeed: number;
   crouchSpeed: number;
+  /** Height of a crouched player (m): what is hit, seen, and has to fit under things (#333). */
+  crouchHeight: number;
+  /** How long going all the way down, or up, takes (ms). */
+  crouchMs: number;
   /**
    * In strafe mode (ADR 0053), backwards and sideways movement is scaled by this, and sprint only
    * applies going forward. Turn-to-move never slows any direction.
@@ -46,6 +50,9 @@ export const DEFAULT_MOVEMENT: MovementConfig = {
   walkSpeed: 3.6,
   sprintSpeed: 6.4,
   crouchSpeed: 1.7,
+  // As drawn: 1.32 to 1.36 m, still and sneaking, on both bodies; down in about 0.25 s.
+  crouchHeight: 1.35,
+  crouchMs: 250,
   backpedalFactor: 0.7,
   // 720°/s: a quarter turn in 2.5 ticks, a reversal in 5 (agent's choice, ADR 0053).
   turnRate: (720 * Math.PI) / 180,
@@ -67,9 +74,10 @@ export const DEFAULT_MOVEMENT: MovementConfig = {
  * How the body faces (ADR 0053). `TURN_TO_MOVE`: it turns towards the direction of travel and
  * moves at full speed every way. `STRAFE`: it turns to the camera's aim and steps sideways and
  * backwards at `backpedalFactor` (combat). `HOLD`: it keeps its facing (a dodge, a stagger, a
- * swing that has left its wind-up).
+ * swing that has left its wind-up). `GUARD`: it moves as in `STRAFE` and comes round to the aim at
+ * the ordinary `turnRate` (out of a dodge).
  */
-export type FacingMode = 'TURN_TO_MOVE' | 'STRAFE' | 'HOLD';
+export type FacingMode = 'TURN_TO_MOVE' | 'STRAFE' | 'HOLD' | 'GUARD';
 
 export interface MoverState {
   /**
@@ -88,26 +96,34 @@ export interface MoverState {
   exhausted: boolean;
   /** Buttons of the previously applied command, for press (edge) detection. */
   prevButtons: number;
+  /** How far down in a crouch, ticks (0: standing). */
+  low?: number;
+  /** No room above to stand up: it crouches whatever the button says. */
+  cramped?: boolean;
 }
 
 export interface MoverResult extends MoverState {
   /** Body facing after this tick. */
   yaw: number;
   mode: MovementMode;
+  low: number;
 }
 
 /**
  * The facing rule a combat state asks for (ADR 0053). Blocking, and an attack's wind-up, face
  * the camera's aim (strafe), so a block covers what the player looks at and a swing turns to the
  * aim before it lands. Once the strike is active, and through its recovery, the body holds the
- * facing it struck along. A dodge, a stagger or a defeat holds facing too. Otherwise the body
- * turns to move.
+ * facing it struck along. A stagger or a defeat holds facing too, and so does a dodge until it is
+ * halfway: from there it comes round to the aim, and stays on guard for a moment after (#310).
+ * Otherwise the body turns to move.
  */
 export function facingFor(combat: CombatMotion | undefined): FacingMode {
   if (!combat) return 'TURN_TO_MOVE';
   switch (combat.action) {
     case 'NONE':
-      return 'TURN_TO_MOVE';
+      return combat.guardLeft > 0 ? 'GUARD' : 'TURN_TO_MOVE';
+    case 'DODGE':
+      return combat.elapsed * 2 < combat.duration ? 'HOLD' : 'GUARD';
     case 'BLOCK':
       return 'STRAFE';
     case 'LIGHT_ATTACK':
@@ -116,6 +132,16 @@ export function facingFor(combat: CombatMotion | undefined): FacingMode {
     default:
       return 'HOLD';
   }
+}
+
+/** How many ticks a crouch takes to go all the way down. */
+export function crouchTicks(config: MovementConfig): number {
+  return Math.max(1, msToTicks(config.crouchMs));
+}
+
+/** Height (m) of a player `standing` metres tall who is `low` ticks into a crouch. */
+export function crouchedHeight(standing: number, low: number, config: MovementConfig): number {
+  return standing - (standing - config.crouchHeight) * (low / crouchTicks(config));
 }
 
 /** The yaw whose forward vector is (x, z) (inverse of `forwardFromYaw`). */
@@ -182,7 +208,7 @@ export function stepMover(
   const moveY = cmd?.moveY ?? 0;
   const yaw = cmd?.yaw ?? 0;
   const moving = moveX !== 0 || moveY !== 0;
-  const crouching = hasButton(buttons, 'CROUCH');
+  const crouching = hasButton(buttons, 'CROUCH') || (state.cramped ?? false);
   // Strafe and hold both move relative to the look, slower backwards and sideways.
   const strafing = facing !== 'TURN_TO_MOVE';
   // How far the stick is pushed (0..1), and where it points in the world (camera-relative).
@@ -198,6 +224,8 @@ export function stepMover(
   let bodyYaw = before;
   if (facing === 'STRAFE') {
     bodyYaw = turnTowards(before, yaw, config.aimTurnRate * dt);
+  } else if (facing === 'GUARD') {
+    bodyYaw = turnTowards(before, yaw, config.turnRate * dt);
   } else if (facing === 'TURN_TO_MOVE' && moving) {
     bodyYaw = turnTowards(before, yawFromDirection(wishX, wishZ), config.turnRate * dt);
   }
@@ -295,6 +323,7 @@ export function stepMover(
     sinceDrain,
     exhausted,
     prevButtons: buttons,
+    low: Math.max(0, Math.min(crouchTicks(config), (state.low ?? 0) + (crouching ? 1 : -1))),
     mode,
   };
 }

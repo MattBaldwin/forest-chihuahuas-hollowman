@@ -301,6 +301,8 @@ describe('relighting the fire (#52)', () => {
     fire.setFuel(1);
     s.run(TPS * 2);
     expect(fire.state().lit).toBe(false);
+    // Its embers gone cold as well (#394).
+    s.run(TPS * FIRE.embersSeconds);
     // Out and empty: feed it first.
     s.sim.giveItem('a', 'item.torch', 2);
     expect(relight()).toEqual({ ok: false, reason: 'NO_FUEL' });
@@ -319,6 +321,19 @@ describe('relighting the fire (#52)', () => {
     expect(relit[0]).toMatchObject({ itemId: 'item.torch', by: s.sim.playerEntity('a') });
     // It grows back from nothing, smoothly.
     expect(fire.state().radius).toBe(0);
+    s.run(TPS);
+    expect(fire.state().radius).toBeCloseTo(FIRE.growPerSecond, 1);
+  });
+
+  it('while its embers glow, wood alone brings it back (#394)', () => {
+    const s = scene({ players: { a: { x: 1.5, z: 0 } } });
+    const fire = s.sim.campfire!;
+    fire.setFuel(1);
+    s.run(TPS * (FIRE.embersSeconds - 2));
+    expect(fire.state().lit).toBe(false);
+    s.sim.giveItem('a', 'item.wood', 1);
+    expect(s.sim.handleIntent('a', { type: 'ADD_FUEL', itemId: 'item.wood' })?.ok).toBe(true);
+    expect(fire.state().lit).toBe(true);
     s.run(TPS);
     expect(fire.state().radius).toBeCloseTo(FIRE.growPerSecond, 1);
   });
@@ -392,6 +407,40 @@ describe('the safe zone (#52)', () => {
     ).toEqual([]);
   });
 
+  it('three round someone at its edge stay out, and the one waiting its turn keeps moving (#372)', () => {
+    const body = CONTENT.require(EnemyType, 'enemy.hollowed').body.radius;
+    const s = scene({ night: true, players: { a: { x: 0, z: 0 } } });
+    const fire = s.sim.campfire!;
+    fire.setFuel(TIER.fuelMax);
+    s.run(1);
+    // Just inside, where they still reach from outside.
+    s.place('a', { x: s.keepOut(body) - 0.5, z: 0 });
+    const ids = [-1, 0, 1].map((z) =>
+      s.sim.spawnEnemy('enemy.hollowed', { x: s.keepOut(body) + 5, z }),
+    );
+    const still = ids.map(() => 0);
+    const longest = ids.map(() => 0);
+    let was = ids.map((id) => s.pos(id));
+    const hits = ofType(
+      // Long enough for all three to notice them, whichever way their first stroll leads.
+      s.run(TPS * 25, () => {
+        fire.setFuel(TIER.fuelMax);
+        const now = ids.map((id) => s.pos(id));
+        now.forEach((p, i) => {
+          expect(dist(p)).toBeGreaterThanOrEqual(s.keepOut(body) - 0.05);
+          // Before it has noticed them and once they are down, it may stand as it likes.
+          const busy = s.sim.getAi(ids[i]!)!.state !== 'CHASE' || dist(p, was[i]!) > 0.005;
+          still[i] = busy ? 0 : still[i]! + 1;
+          longest[i] = Math.max(longest[i]!, still[i]!);
+        });
+        was = now;
+      }),
+      'ENTITY_DAMAGED',
+    ).length;
+    expect(hits).toBeGreaterThan(5);
+    for (const ticks of longest) expect(ticks / TPS).toBeLessThan(1);
+  });
+
   it('once the fire is out the same Hollowed comes in', () => {
     const s = scene({ night: true, players: { a: { x: 0.5, z: 1.5 } } });
     const fire = s.sim.campfire!;
@@ -431,6 +480,42 @@ describe('the safe zone (#52)', () => {
     });
     expect(maxStep).toBeLessThanOrEqual(def.runSpeed / TPS + 0.05);
     expect(dist(s.pos(h))).toBeGreaterThanOrEqual(s.keepOut(def.body.radius) - 0.05);
+  });
+
+  it('a lunge after someone stepping back into it stops at the edge (#369)', () => {
+    const body = CONTENT.require(EnemyType, 'enemy.hollowed').body.radius;
+    /** How near the fire it gets in the swing, against the edge it had as that began. */
+    const lunge = (lit: boolean) => {
+      const s = scene({ night: true, players: { a: { x: 0, z: 0 } } });
+      const fire = s.sim.campfire!;
+      const keep = () => fire.setFuel(TIER.fuelMax);
+      keep();
+      s.run(1);
+      const edge = s.keepOut(body);
+      let x = edge - 0.5;
+      s.place('a', { x, z: 0 });
+      const h = s.sim.spawnEnemy('enemy.hollowed', { x: edge + 5, z: 0 });
+      const started = s.until(
+        (e) => ofType(e, 'ATTACK_STARTED').some((v) => v.entityId === h),
+        TPS * 30,
+        keep,
+      );
+      expect(ofType(started, 'ATTACK_STARTED').length).toBeGreaterThan(0);
+      if (!lit) fire.setLit(false);
+      let nearest = Infinity;
+      s.run(8, () => {
+        if (lit) keep();
+        // Back towards the fire at a walk.
+        x -= 3.6 / TPS;
+        s.place('a', { x, z: 0 });
+        nearest = Math.min(nearest, dist(s.pos(h)));
+      });
+      return nearest - edge;
+    };
+    // By a dead fire the same swing carries it past where the edge was...
+    expect(lunge(false)).toBeLessThan(-0.05);
+    // ...by a burning one it stays out.
+    expect(lunge(true)).toBeGreaterThanOrEqual(-0.001);
   });
 
   it('a swing under way is pulled once the fire grows over the one swinging it', () => {

@@ -180,6 +180,18 @@
       "kind": "audio",
       "bytes": 43894
     },
+    "foley/blow-body.aac": {
+      "url": "/assets/audio/foley/blow-body.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 5980
+    },
+    "foley/blow-body": {
+      "url": "/assets/audio/foley/blow-body.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3872
+    },
     "foley/campfire-far.aac": {
       "url": "/assets/audio/foley/campfire-far.aac.m4a",
       "bundle": "audio",
@@ -251,6 +263,30 @@
       "bundle": "audio",
       "kind": "audio",
       "bytes": 45434
+    },
+    "foley/weapon-whoosh-a.aac": {
+      "url": "/assets/audio/foley/weapon-whoosh-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3500
+    },
+    "foley/weapon-whoosh-a": {
+      "url": "/assets/audio/foley/weapon-whoosh-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2058
+    },
+    "foley/weapon-whoosh-b.aac": {
+      "url": "/assets/audio/foley/weapon-whoosh-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4634
+    },
+    "foley/weapon-whoosh-b": {
+      "url": "/assets/audio/foley/weapon-whoosh-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2689
     },
     "music/calm-cello.aac": {
       "url": "/assets/audio/music/calm-cello.aac.m4a",
@@ -390,6 +426,48 @@
       "kind": "ktx2",
       "bytes": 12382
     },
+    "textures/forest-bark": {
+      "url": "/assets/core/textures/forest-bark.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 223370
+    },
+    "textures/forest-canopy": {
+      "url": "/assets/core/textures/forest-canopy.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 229689
+    },
+    "textures/forest-floor-ash": {
+      "url": "/assets/core/textures/forest-floor-ash.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 219276
+    },
+    "textures/forest-floor-litter": {
+      "url": "/assets/core/textures/forest-floor-litter.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 231367
+    },
+    "textures/forest-floor-moss": {
+      "url": "/assets/core/textures/forest-floor-moss.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 213469
+    },
+    "textures/forest-needles": {
+      "url": "/assets/core/textures/forest-needles.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 214764
+    },
+    "textures/forest-undergrowth": {
+      "url": "/assets/core/textures/forest-undergrowth.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 249168
+    },
     "textures/hair-detail": {
       "url": "/assets/core/textures/hair-detail.ktx2",
       "bundle": "core",
@@ -401,6 +479,30 @@
       "bundle": "core",
       "kind": "ktx2",
       "bytes": 336384
+    },
+    "textures/props/forest-bark-nor": {
+      "url": "/assets/core/textures/props/forest-bark-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 332598
+    },
+    "textures/props/forest-floor-ash-nor": {
+      "url": "/assets/core/textures/props/forest-floor-ash-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 335097
+    },
+    "textures/props/forest-floor-litter-nor": {
+      "url": "/assets/core/textures/props/forest-floor-litter-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 342728
+    },
+    "textures/props/forest-floor-moss-nor": {
+      "url": "/assets/core/textures/props/forest-floor-moss-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 340688
     },
     "textures/props/pine-bark-diff": {
       "url": "/assets/core/textures/props/pine-bark-diff.ktx2",
@@ -711,6 +813,8 @@
       "creature/rattle",
       "creature/wood-creak.aac",
       "creature/wood-creak",
+      "foley/blow-body.aac",
+      "foley/blow-body",
       "foley/campfire-far.aac",
       "foley/campfire-far",
       "foley/campfire-near.aac",
@@ -723,6 +827,10 @@
       "foley/footsteps-leaves",
       "foley/footsteps-wood.aac",
       "foley/footsteps-wood",
+      "foley/weapon-whoosh-a.aac",
+      "foley/weapon-whoosh-a",
+      "foley/weapon-whoosh-b.aac",
+      "foley/weapon-whoosh-b",
       "music/calm-cello.aac",
       "music/calm-cello",
       "music/combat-pulse.aac",
@@ -748,8 +856,19 @@
       "textures/cotton-jersey-detail",
       "textures/denim-detail",
       "textures/eye",
+      "textures/forest-bark",
+      "textures/forest-canopy",
+      "textures/forest-floor-ash",
+      "textures/forest-floor-litter",
+      "textures/forest-floor-moss",
+      "textures/forest-needles",
+      "textures/forest-undergrowth",
       "textures/hair-detail",
       "textures/leather-detail",
+      "textures/props/forest-bark-nor",
+      "textures/props/forest-floor-ash-nor",
+      "textures/props/forest-floor-litter-nor",
+      "textures/props/forest-floor-moss-nor",
       "textures/props/pine-bark-diff",
       "textures/props/pine-bark-nor",
       "textures/props/pine-bark-rough",

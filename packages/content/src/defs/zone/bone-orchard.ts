@@ -1,6 +1,6 @@
 import ZoneType from '../../types/zone';
 
-/** Ring 4. Ash-grey fog and pale dead grass: a dead orchard, a burned church and ravines. */
+/** Ring 4, grey and dead: bare, twisted trees over ash and pale grass; a burned church, ravines. */
 export default ZoneType.define({
   id: 'zone.bone-orchard',
   name: 'The Bone Orchard',
@@ -12,7 +12,7 @@ export default ZoneType.define({
   chihuahuaRarityWeights: { RARE: 3, EPIC: 2 },
   enemyTables: ['enemy-table.bone-orchard'],
   ambience: ['audio/ambience/bone-orchard'],
-  palette: { ground: '#5a5546', groundAlt: '#47443a', rock: '#6d6a63', water: '#12161a' },
+  palette: { ground: '#55524b', groundAlt: '#403e3a', rock: '#6d6a63', water: '#12161a' },
   atmosphere: {
     fogColor: '#2e2a2a',
     fogDensity: 0.08,
@@ -20,6 +20,18 @@ export default ZoneType.define({
     fogBrightness: 0.8,
     cloudCover: 0.6,
     moonlight: 0.72,
+    day: {
+      hazeColor: '#8b8a88',
+      hazeDistance: 170,
+      fog: 0.05,
+      sunColor: '#e6e2da',
+      sun: 0.55,
+      sky: 0.75,
+      cloudCover: 0.85,
+      shade: 0.8,
+      saturation: 0.55,
+      shafts: 0,
+    },
   },
   terrain: {
     relief: 12,
@@ -37,7 +49,7 @@ export default ZoneType.define({
     outcropHeight: [4, 8],
   },
   vegetation: {
-    treeDensity: 30,
+    treeDensity: 60,
     trees: [
       { species: 'tree-species.red-oak', weight: 4 },
       { species: 'tree-species.sugar-maple', weight: 2 },
@@ -60,6 +72,26 @@ export default ZoneType.define({
     ],
     leafLitter: 0.7,
     litterColor: '#4b3a2b',
+    vitality: 0,
+    carpet: {
+      density: 0.35,
+      patchiness: 0.8,
+      plants: [
+        { cover: 'ground-cover.dead-grass', weight: 8 },
+        { cover: 'ground-cover.dead-bracken', weight: 2 },
+        { cover: 'ground-cover.bare-shrub', weight: 1 },
+      ],
+    },
+    // Dead evergreens grown so close that their boughs still shut the light out.
+    thickets: {
+      perKm2: 22,
+      radius: [12, 18],
+      spacing: 3,
+      trees: [
+        { species: 'tree-species.eastern-hemlock', weight: 5 },
+        { species: 'tree-species.charred-snag', weight: 2 },
+      ],
+    },
   },
   poiDensity: 8,
 });

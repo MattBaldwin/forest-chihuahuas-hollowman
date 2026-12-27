@@ -30,8 +30,7 @@ export function yawToward(fromX: number, fromZ: number, toX: number, toZ: number
 
 /**
  * The yaw a melee swing should take: toward the best target in reach and inside the cone, or
- * `NaN` when there is none. Targets are scored by distance plus how far off-centre they are, so
- * the one under the view wins over a slightly nearer one at the cone's edge.
+ * `NaN` when there is none (`meleeAssistTarget`'s yaw).
  */
 export function meleeAssistYaw(
   originX: number,
@@ -42,8 +41,28 @@ export function meleeAssistYaw(
   reach: number,
   tuning: AssistTuning = DEFAULT_ASSIST,
 ): number {
+  return (
+    meleeAssistTarget(originX, originZ, lookYaw, entities, selfId, reach, tuning)?.yaw ?? Number.NaN
+  );
+}
+
+/**
+ * The target a melee swing would turn to, and the yaw that faces it: the best hostile in reach
+ * and inside the cone, or null when there is none. Targets are scored by distance plus how far
+ * off-centre they are, so the one under the view wins over a slightly nearer one at the cone's
+ * edge. The HUD reads this to mark that foe (#296 round 12); it adds no rule of its own.
+ */
+export function meleeAssistTarget(
+  originX: number,
+  originZ: number,
+  lookYaw: number,
+  entities: Readonly<Record<EntityId, EntityState>>,
+  selfId: EntityId | null,
+  reach: number,
+  tuning: AssistTuning = DEFAULT_ASSIST,
+): { id: EntityId; yaw: number } | null {
   const maxDist = reach + tuning.reachMargin;
-  let best = Number.NaN;
+  let best: { id: EntityId; yaw: number } | null = null;
   let bestScore = Infinity;
   for (const id in entities) {
     if (Number(id) === selfId) continue;
@@ -59,6 +78,45 @@ export function meleeAssistYaw(
     const score = dist / maxDist + off / tuning.halfCone;
     if (score < bestScore) {
       bestScore = score;
+      best = { id: Number(id), yaw };
+    }
+  }
+  return best;
+}
+
+/** Whoever is this near is struck at whichever side they are on (m, between centres; #310). */
+const AT_HAND = 3;
+/** The stick points at someone this near its way (rad). */
+const POINTED = (35 * Math.PI) / 180;
+/** Straight behind counts as this much further away than straight ahead (m). */
+const BEHIND = 0.6;
+
+/**
+ * The yaw of a touch swing at whoever is at hand on any side (#310): no thumb turns the view while
+ * the other taps. The one the stick points at (`stickYaw`, NaN at rest), else the nearest, where of
+ * two about as near the one in view wins. `NaN`: nobody is.
+ */
+export function foeAtHandYaw(
+  x: number,
+  z: number,
+  lookYaw: number,
+  stickYaw: number,
+  entities: Readonly<Record<EntityId, EntityState>>,
+  selfId: EntityId | null,
+): number {
+  let best = Number.NaN;
+  let least = Infinity;
+  for (const id in entities) {
+    if (Number(id) === selfId) continue;
+    const e = entities[id]!;
+    if (!isHostile(e) || !e.transform) continue;
+    const dist = Math.hypot(e.transform.x - x, e.transform.z - z);
+    if (dist > AT_HAND || dist < 1e-3) continue;
+    const yaw = yawToward(x, z, e.transform.x, e.transform.z);
+    let score = dist + (Math.abs(wrapAngle(yaw - lookYaw)) / Math.PI) * BEHIND;
+    if (Math.abs(wrapAngle(yaw - stickYaw)) <= POINTED) score -= 2 * AT_HAND;
+    if (score < least) {
+      least = score;
       best = yaw;
     }
   }

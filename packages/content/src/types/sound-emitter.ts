@@ -15,6 +15,8 @@ export const EmitterAnchor = z.discriminatedUnion('type', [
     movement: z.array(z.enum(MOVEMENT_MODES)).min(1).optional(),
     /** Only on enemies of this type (#49: a Rattler's rattle). Omitted: every one of the kind. */
     enemy: ref('enemy').optional(),
+    /** Only while it gets anywhere: the steps of one that says nothing of how it moves (#394). */
+    onTheMove: z.boolean().optional(),
   }),
   z.strictObject({
     /** The camp fire, at the camp's centre. */

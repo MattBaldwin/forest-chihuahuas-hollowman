@@ -38,7 +38,7 @@ describe('enemies (#44)', () => {
     registry.register([enemy()]);
     const def = registry.get(EnemyType, 'enemy.test-shambler')!;
     expect(def.faction).toBe('HOLLOW');
-    expect(def.body).toEqual({ radius: 0.35, height: 1.8 });
+    expect(def.body).toEqual({ radius: 0.35, height: 1.8, weight: 1 });
     expect(def.ai.temperament).toBe('HUNTER');
     expect(def.ai.leashRadius).toBeGreaterThan(def.ai.patrolRadius);
     expect(def.perception.sightRange).toBe(25);

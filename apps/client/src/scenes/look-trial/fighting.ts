@@ -1,0 +1,36 @@
+import type { Object3D } from 'three';
+
+/** What of a character says it is fighting (a `CharacterView`; `swinging` once #310 is in). */
+interface Fighter {
+  readonly combatLayer: { readonly weight: number; readonly clip?: string | null };
+  readonly swinging?: boolean;
+}
+
+const views = new WeakMap<Object3D, () => Fighter | null>();
+
+/** Lets a new body know when its character fights. `root` is the `PlayerView`'s. */
+export function followFights(root: Object3D, fighter: () => Fighter | null): void {
+  views.set(root, fighter);
+}
+
+/** How far the model's pose is a blow's, a dodge's or a fall's now (0 to 1): then it is left alone. */
+export function fights(model: Object3D): number {
+  const root = model.parent?.parent;
+  const own = root ? views.get(root)?.() : null;
+  if (!own) return 0;
+  return own.swinging ? 1 : own.combatLayer.weight;
+}
+
+/** Whether a model's character is down. */
+export function felled(model: Object3D): boolean {
+  const root = model.parent?.parent;
+  const layer = root ? views.get(root)?.()?.combatLayer : undefined;
+  return layer?.clip === 'defeated';
+}
+
+/** Whether it rolls or lies: posed over level ground, with no foot to stand it on the real one. */
+export function offItsFeet(model: Object3D): boolean {
+  const root = model.parent?.parent;
+  const layer = root ? views.get(root)?.()?.combatLayer : undefined;
+  return !!layer && layer.weight > 0.5 && (layer.clip === 'defeated' || layer.clip === 'dodge');
+}

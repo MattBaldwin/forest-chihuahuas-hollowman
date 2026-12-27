@@ -24,6 +24,8 @@ export interface QualityPreset {
   readonly shadowMapSize: number;
   /** Far clip plane in metres. */
   readonly drawDistance: number;
+  /** How far the carpet of ferns, grass and herbs grows from the camera, in metres. */
+  readonly undergrowthDistance: number;
   /** Half-width of the moonlight's shadow box around the player, in metres. */
   readonly moonShadowExtent: number;
   /** Bloom on flames, embers and eyes. */
@@ -50,6 +52,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     shadows: false,
     shadowMapSize: 512,
     drawDistance: 120,
+    undergrowthDistance: 22,
     moonShadowExtent: 25,
     bloom: false,
     chromaticAberration: false,
@@ -65,6 +68,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     shadows: true,
     shadowMapSize: 1024,
     drawDistance: 180,
+    undergrowthDistance: 30,
     moonShadowExtent: 30,
     bloom: true,
     chromaticAberration: true,
@@ -80,6 +84,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     shadows: true,
     shadowMapSize: 2048,
     drawDistance: 260,
+    undergrowthDistance: 48,
     moonShadowExtent: 40,
     bloom: true,
     chromaticAberration: true,
@@ -95,6 +100,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     shadows: true,
     shadowMapSize: 4096,
     drawDistance: 350,
+    undergrowthDistance: 60,
     moonShadowExtent: 50,
     bloom: true,
     chromaticAberration: true,

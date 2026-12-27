@@ -13,6 +13,8 @@
  * shader warm-up one of everything (faded bodies and severed pieces included), so no program
  * compiles mid-play.
  */
+import { DEFAULT_COMBAT } from '@fch/sim';
+import { PLAYER_HEIGHT } from './swing-aim';
 import type { CombatFeedbackDef } from '@fch/content';
 import type { EntityId, HitLocation, SimEvent } from '@fch/protocol';
 import {
@@ -31,8 +33,10 @@ import {
   Vector3,
 } from 'three';
 import type { CharacterView } from '../characters/character-view';
+import { setLampCeiling } from '../engine/look/lamp-ceiling';
 import { setGhostRim } from '../characters/ghost-rim';
 import type { CharacterRig } from '../characters/rigs';
+import type { Strike } from '../characters/swing-layer';
 import { DecalPool } from './decals';
 import { dropTexture, mistTexture, splatTextures, woundNormalTexture } from './fx-textures';
 import {
@@ -43,9 +47,17 @@ import {
   hitSeverity,
   resolveGoreTreatment,
 } from './gore-treatment';
-import { impactFeel, type ImpactSettings, SHAKE_SECONDS, shakeOffset } from './impact-feel';
+import {
+  impactFeel,
+  type ImpactSettings,
+  nudgeAt,
+  SHAKE_SECONDS,
+  shakeOffset,
+} from './impact-feel';
 import { ParticlePool } from './particles';
 import { buildSeveredPiece, findBone } from './severed-parts';
+import type { Announced } from './swing-for';
+import { sampleTrail, SwingTrail, trailMaterial } from './swing-trail';
 
 /** A fighter's gore rules and colours (from its policy or profile). */
 export interface FighterGore {
@@ -68,6 +80,11 @@ export interface PresentedFighter {
   readonly healthMax: number;
   /** The authority shows it down (`DEFEATED`); when it is up again its treatment is undone. */
   readonly defeated: boolean;
+  /**
+   * Down but still revivable (a player whose bleed-out is running): its body fades only a little.
+   * Absent or false: dead, and its body fades deep.
+   */
+  readonly revivable?: boolean;
 }
 
 export interface CombatPresenterOptions {
@@ -78,6 +95,10 @@ export interface CombatPresenterOptions {
   screenColor?(hex: string): Color;
   /** The drawn fighter for an entity, or null when it is not drawn. */
   fighter(id: EntityId): PresentedFighter | null;
+  /** Play a sound (content id) at a place in the world, now. */
+  sound?: (id: string, at: Vector3, gain: number) => void;
+  /** Everyone drawn as a fighter (for their weapons' smears). */
+  fighterIds?: () => Iterable<EntityId>;
   /** The local player's entity. */
   localId(): EntityId | undefined;
   /** Terrain height (NaN before the world loads). */
@@ -95,16 +116,30 @@ export interface CombatPresenterOptions {
    * their world size only, no flash, no rim, no nudge floor.
    */
   feedback?: CombatFeedback;
+  /** The swing to draw for `ATTACK_STARTED`'s `move` and `step` (#310), when content names one. */
+  swingFor?: (
+    move: string | undefined,
+    step: number,
+  ) => { motion: string; flat: boolean } | undefined;
+  /** How that attack sweeps, to draw it onto what it is about to hit (`strikeFor`). */
+  strikeFor?: (e: Announced) => Strike | undefined;
 }
 
 /** What the presenter reads of the `combat-feedback` content. */
 export type CombatFeedback = Omit<CombatFeedbackDef, 'id'>;
 
 /** Agent's choice, tuned by eye. */
+/** A flat swing passes at this height, whoever ducks under it (m above the feet, #333). */
+const FLAT_HEIGHT = DEFAULT_COMBAT.flatHeightFraction * PLAYER_HEIGHT;
 const FADE_DELAY = 0.5;
 const FADE_SECONDS = 1.1;
-/** A faded (downed) body stays faintly visible: it can still be revived. */
+/**
+ * How far a faded body fades (#296 round 12 review: at 0.22 a downed teammate read as a head and a
+ * faint outline, and nobody saves what they cannot see). A body that can still be revived stays
+ * nearly solid; a dead one keeps the deep fade.
+ */
 const FADE_FLOOR = 0.22;
+const REVIVABLE_FADE_FLOOR = 0.88;
 const CUT_AWAY_HOLD = 1.4;
 const SPURT_SECONDS = 1.3;
 const MAX_PIECES = 8;
@@ -194,7 +229,78 @@ const splashAxis = new Vector3();
 const splashSide = new Vector3();
 const splashUp = new Vector3();
 
+/** Who struck, for the events a landing blow brings; null for any other event. */
+function blowFrom(e: SimEvent): EntityId | null {
+  switch (e.type) {
+    case 'ENTITY_DAMAGED':
+    case 'ENTITY_STAGGERED':
+    case 'ATTACK_PARRIED':
+    case 'ATTACK_EVADED':
+    case 'ENTITY_DEFEATED':
+      return e.sourceId;
+    default:
+      return null;
+  }
+}
+
+/** A blow the sim has landed and the drawn weapon has not. */
+interface Waiting {
+  readonly event: SimEvent;
+  /** Whom it hurts. */
+  readonly on: EntityId | null;
+  age: number;
+  /** The swing it belongs to: by now its holder may be drawn in the next one. */
+  readonly swing: number;
+  /** Which way the weapon goes round as it lands (1: to its holder's right; 0: straight down). */
+  readonly side: number;
+  /** The least it still had to go round to them (rad). */
+  left: number;
+}
+
+/** The longest a landed blow waits for the drawn weapon (s). */
+const MAX_WAIT = 0.2;
+/** ... and for one that goes on through the body before it, the pause on that one included (s). */
+const PASSES_WITHIN = 0.35;
+/** A weapon this near the target's middle (m, level) is on its body. */
+const TOUCHING = 0.35;
+/** Even the lightest blow drives a guard this far (share of the heaviest). */
+const CAUGHT = 0.55;
+/** A weapon this near a body on its way round is at it, and one gone back by this will not be (rad). */
+const AT_THEM = 0.12;
+const STOPS_AT = 0.35;
+const GONE_BACK = 0.6;
+/** A blow this soon after another finds the body still reeling (s). */
+const REELS = 1;
+/**
+ * ... and how much further each next one moves it. The second swings back across what the first
+ * left, which carries it further by itself.
+ */
+const REELING = [1, 0.85, 1.35];
+/** How deep in a body the mark of a blow sits (m from its middle): just under the skin. */
+const SKIN = 0.16;
+/** The part of a swing that leaves a smear, in its phases. */
+const TRAIL_FROM = 0.45;
+const TRAIL_TO = 2.1;
+const weaponPoint = new Vector3();
+const guardFrom = new Vector3();
+const guardTo = new Vector3();
+const travel = new Vector3();
+const push = new Vector3();
+
 export class CombatPresenter {
+  /** Blows landed by the authority whose drawn weapon is still on its way (#310). */
+  private readonly waiting: Waiting[] = [];
+  /**
+   * The hit being shown is one the weapon goes on from: on its way to the one it is aimed at, or
+   * already in the next swing. Neither has landed with it, and neither stops for it.
+   */
+  private inPassing = false;
+  private readonly trails = new Map<EntityId, SwingTrail>();
+  /** Who was hit when, and how many blows in a row that made (0: the first). */
+  private readonly reeling = new Map<EntityId, { at: number; nth: number }>();
+  private clock = 0;
+  private readonly trailMaterial: MeshBasicMaterial;
+  private readonly trailColor = new Color('#cfd6d8');
   readonly root = new Group();
   private readonly options: CombatPresenterOptions;
   private readonly random: () => number;
@@ -228,6 +334,8 @@ export class CombatPresenter {
   private readonly emberColor = new Color('#ff7a2f');
   private shakeT = SHAKE_SECONDS;
   private shakeStrength = 0;
+  /** The way the last felt blow travelled. */
+  private readonly nudge = new Vector3();
   private readonly shake = { yaw: 0, pitch: 0, roll: 0 };
   private overlay: HTMLDivElement | null = null;
   private overlayT = -1;
@@ -279,6 +387,8 @@ export class CombatPresenter {
       blending: AdditiveBlending,
       toneMapped: false,
     });
+    this.trailMaterial = trailMaterial(mistTexture());
+    this.ownMaterials.push(this.trailMaterial);
     const splat = splatTextures();
     // Wet: a soft sheen and the rim's relief. Glossier, the moon's highlight washes it pale.
     const decalMaterial = new MeshStandardMaterial({
@@ -295,6 +405,8 @@ export class CombatPresenter {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
+    // As much lamp light as the ground it lies on, so a pool stays readable in the beam.
+    setLampCeiling(decalMaterial, { knee: 0, max: 30 });
     this.ownMaterials.push(
       bloodMaterial,
       dropsMaterial,
@@ -410,26 +522,120 @@ export class CombatPresenter {
 
   /** Present a batch of the authority's events. */
   handle(events: readonly SimEvent[]): void {
-    for (const e of events) {
-      switch (e.type) {
-        case 'ENTITY_DAMAGED':
-          this.damaged(e);
-          break;
-        case 'ATTACK_PARRIED':
-          this.parried(e.entityId, e.sourceId);
-          break;
-        case 'ATTACK_STARTED':
-          this.options
-            .fighter(e.entityId)
-            ?.character?.setActionLength(e.windupMs + e.activeMs + e.recoveryMs);
-          break;
-        case 'ENTITY_DEFEATED':
-          this.down(e.entityId, { kind: 'DOWNED' });
-          break;
-        default:
-          break;
+    for (const e of events) if (!this.waits(e)) this.present(e);
+  }
+
+  /**
+   * A blow whose drawn weapon has not reached the target yet waits for it (#310), so everything it
+   * shows lands with the weapon. What follows on the same body keeps its place behind it. The sim
+   * sweeps through several bodies in a tenth of a second; the drawn weapon stops at the first and
+   * goes on from there, and each of the others is hit as it gets to them.
+   */
+  private waits(e: SimEvent): boolean {
+    const from = blowFrom(e);
+    if (from === null) return false;
+    const on = 'entityId' in e ? e.entityId : null;
+    const by = this.options.fighter(from)?.character;
+    const queued = this.waiting.some((w) => w.on === on && blowFrom(w.event) === from);
+    if (!queued && !by?.striking && !(by?.swinging && by.weaponAt(1, weaponPoint))) return false;
+    by?.expectHit();
+    // The snapshot may say so first: the one struck does not reel before it is touched.
+    if (e.type === 'ENTITY_DAMAGED')
+      this.options.fighter(e.entityId)?.character?.awaitBlow(PASSES_WITHIN);
+    const w: Waiting = {
+      event: e,
+      on,
+      age: 0,
+      side: by?.sweeps ?? 0,
+      left: Infinity,
+      swing: by?.swingsBegun ?? 0,
+    };
+    this.waiting.push(w);
+    return true;
+  }
+
+  private showWaiting(dt: number): void {
+    const { waiting } = this;
+    let kept = 0;
+    for (let i = 0; i < waiting.length; i++) {
+      const w = waiting[i]!;
+      w.age += dt;
+      if (this.onItsWay(w)) waiting[kept++] = w;
+      else {
+        const by = this.options.fighter(blowFrom(w.event)!)?.character;
+        this.inPassing = by?.swingsBegun !== w.swing || (by.striking && w.age < MAX_WAIT);
+        this.present(w.event);
+        this.inPassing = false;
       }
     }
+    waiting.length = kept;
+  }
+
+  /** Whether the weapon drawn for `w` has yet to get to the one it hurts. */
+  private onItsWay(w: Waiting): boolean {
+    const by = this.options.fighter(blowFrom(w.event)!)?.character;
+    if (!by) return false;
+    const target = w.on === null ? null : this.options.fighter(w.on);
+    const striking = by.striking && by.swingsBegun === w.swing;
+    if (target && w.side !== 0) {
+      const left = leftToGo(by, target) * w.side;
+      // The one it is aimed at is hit as the weapon stops at them, a little short of their middle.
+      const at = !striking && w.swing === by.swingsBegun && w.on === by.aimedAt;
+      const back = left > w.left + GONE_BACK;
+      w.left = Math.min(w.left, left);
+      if (left < (at ? STOPS_AT : AT_THEM) || back) return false;
+      if (!striking) return by.swinging && w.age < PASSES_WITHIN;
+    }
+    return striking && w.age < MAX_WAIT;
+  }
+
+  private present(e: SimEvent): void {
+    const from = blowFrom(e);
+    if (from !== null && !this.inPassing) this.options.fighter(from)?.character?.landSwing();
+    switch (e.type) {
+      case 'ENTITY_DAMAGED':
+        this.damaged(e);
+        break;
+      case 'ENTITY_STAGGERED':
+        this.options.fighter(e.entityId)?.character?.stumble();
+        break;
+      case 'ATTACK_PARRIED':
+        this.parried(e.entityId, e.sourceId);
+        break;
+      case 'ATTACK_STARTED':
+        this.attackStarted(e);
+        break;
+      case 'ENTITY_DEFEATED':
+        this.down(e.entityId, { kind: 'DOWNED' });
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** The local player's swings are drawn from prediction; everyone else's start here. */
+  private attackStarted(e: Extract<SimEvent, { type: 'ATTACK_STARTED' }>): void {
+    const character = this.options.fighter(e.entityId)?.character;
+    if (!character) return;
+    const local = e.entityId === this.options.localId();
+    if (local) character.confirmSwing();
+    const swing = this.options.swingFor?.(e.move, e.step ?? 0);
+    const strike = local ? undefined : this.options.strikeFor?.(e);
+    const drawn =
+      swing !== undefined &&
+      (local ||
+        character.startSwing({
+          motion: swing.motion,
+          ...(swing.flat ? { height: FLAT_HEIGHT } : {}),
+          windup: e.windupMs / 1000,
+          active: e.activeMs / 1000,
+          recovery: e.recoveryMs / 1000,
+          elapsed: 0,
+          id: e.tick,
+          early: false,
+          ...(strike ? { strike } : {}),
+        }));
+    if (!drawn) character.setActionLength(e.windupMs + e.activeMs + e.recoveryMs);
   }
 
   private damaged(e: Extract<SimEvent, { type: 'ENTITY_DAMAGED' }>): void {
@@ -451,11 +657,17 @@ export class CombatPresenter {
     this.blowDirection(target, attacker, dir);
     const severity = hitSeverity(e.amount, target.healthMax);
     const fb = this.options.feedback;
+    if (event.blocked) {
+      this.onGuard(target, attacker, at);
+      target.character?.caught(CAUGHT + (1 - CAUGHT) * severity);
+    }
     if (t.sparks > 0) {
       this.burst(this.sparks, at, dir, t.sparks, this.sparkColor, 4.5, 0.012, fb?.sparkMinPx);
       this.flashAt(at);
     }
     if (t.embers > 0) this.burst(this.sparks, at, dir, t.embers, this.emberColor, 2.2, 0.02);
+    if (fb?.sounds && !event.blocked && e.amount > 0)
+      this.options.sound?.(fb.sounds.blow, at, 0.65 + 0.35 * severity);
     // A blow that lands flashes small and pale at the wound, whatever the blood (#251).
     if (!event.blocked && e.amount > 0) this.flashAt(at, fb?.hitFlash, this.hitFlashColor);
     if (t.spray > 0) {
@@ -487,6 +699,9 @@ export class CombatPresenter {
     if (!event.blocked && t.sever === null && e.health !== undefined && e.health > 0) {
       target.character?.flinch();
     }
+    // The body gives way along the blow; a guard only rocks (#310).
+    if (e.amount > 0 || event.blocked)
+      this.giveWay(e.entityId, target, e.sourceId, event.blocked ? 0.25 : 0.6 + 0.4 * severity);
     const local = this.options.localId();
     const feel = impactFeel(
       {
@@ -499,7 +714,54 @@ export class CombatPresenter {
       settings,
       this.options.feedback?.blockNudge,
     );
-    this.feel(feel.hitStopMs, feel.shake, target, attacker);
+    this.feel(feel.hitStopMs, feel.shake, target, this.inPassing ? null : attacker);
+  }
+
+  /**
+   * The struck body goes the way the weapon was going (a swing from the right knocks it left, one
+   * from above folds it), and away from the attacker.
+   */
+  private giveWay(
+    id: EntityId,
+    target: PresentedFighter,
+    from: EntityId | null,
+    strength: number,
+  ): void {
+    const trail = from === null ? undefined : this.trails.get(from);
+    const across = (from === null ? null : this.options.fighter(from))?.character?.sweeps ?? 0;
+    push.copy(dir);
+    let twist = 0;
+    if (across !== 0) {
+      // Across the attacker's view, the way the sim sweeps the blow, and a little away.
+      push.multiplyScalar(0.4);
+      push.x -= dir.z * across;
+      push.z += dir.x * across;
+      twist = -across;
+    } else if (trail?.travel(travel)) {
+      const flat = Math.hypot(travel.x, travel.z);
+      if (-travel.y > flat) push.negate();
+      else if (flat > 0.05) {
+        // On its way round the weapon may already be coming back: it never pulls them closer.
+        const along = (travel.x * dir.x + travel.z * dir.z) / flat;
+        const back = Math.min(0, along);
+        push.multiplyScalar(0.25);
+        push.x += travel.x / flat - dir.x * back;
+        push.z += travel.z / flat - dir.z * back;
+        // Which side of the line between them it crossed from: it turns the shoulders too.
+        twist = Math.sign(dir.z * travel.x - dir.x * travel.z);
+      }
+    }
+    // Every blow that follows quickly on another moves the body further.
+    const now = this.clock;
+    const last = this.reeling.get(id);
+    const nth = last && now - last.at < REELS ? last.nth + 1 : 0;
+    this.reeling.set(id, { at: now, nth });
+    target.character?.struck(
+      push.x,
+      push.z,
+      strength * REELING[Math.min(nth, REELING.length - 1)]!,
+      twist,
+    );
   }
 
   /** A brief flash at `at`, sized on the screen: a block's or parry's, or a landed hit's. */
@@ -541,6 +803,7 @@ export class CombatPresenter {
       this.options.feedback?.sparkMinPx,
     );
     this.flashAt(at);
+    defender.character?.caught(CAUGHT);
     const local = this.options.localId();
     const feel = impactFeel(
       {
@@ -570,6 +833,7 @@ export class CombatPresenter {
     if (shake > 0 && (this.shakeT >= SHAKE_SECONDS || shake >= this.shakeStrength)) {
       this.shakeT = 0;
       this.shakeStrength = shake;
+      this.nudge.copy(dir);
     }
   }
 
@@ -587,6 +851,16 @@ export class CombatPresenter {
     if (t.body === 'CUT_AWAY' && id === this.options.localId() && this.overlay) this.overlayT = 0;
   }
 
+  /** A caught blow meets the weapon held against it, not the body behind: `at` moves there. */
+  private onGuard(target: PresentedFighter, attacker: PresentedFighter | null, at: Vector3): void {
+    const guard = target.character;
+    if (!guard?.weaponAt(0, guardFrom) || !guard.weaponAt(1, guardTo)) return;
+    if (!attacker?.character?.clawAt(weaponPoint)) weaponPoint.copy(at);
+    guardTo.sub(guardFrom);
+    const along = weaponPoint.sub(guardFrom).dot(guardTo) / (guardTo.lengthSq() || 1);
+    at.copy(guardFrom).addScaledVector(guardTo, Math.min(0.9, Math.max(0.3, along)));
+  }
+
   /** Where on the target a blow lands (world space, into a shared scratch vector). */
   private hitPoint(
     target: PresentedFighter,
@@ -599,6 +873,31 @@ export class CombatPresenter {
       bone && target.character?.boneWorldPosition(bone, scratch2)
         ? scratch2
         : scratch2.copy(target.root.position).setY(target.root.position.y + 1.2);
+    // Where the drawn weapon touches the body, when it is a swing that put it there (#310).
+    const from = attacker?.character;
+    if (!guard && from?.swinging) {
+      // Claws go to a place on the body themselves.
+      if (from.clawAt(weaponPoint)) return at.copy(weaponPoint);
+      let least = TOUCHING;
+      const { x, z } = target.root.position;
+      for (let along = 0.2; along <= 1; along += 0.1) {
+        if (!from.weaponAt(along, weaponPoint)) break;
+        const d = Math.hypot(weaponPoint.x - x, weaponPoint.z - z);
+        if (d >= least) continue;
+        least = d;
+        at.copy(weaponPoint);
+      }
+      if (least < TOUCHING) {
+        // On the body that is hit, never out by the one hitting: the fist's end of the weapon is
+        // the nearest part when the two stand close.
+        const skin = SKIN * Math.abs(target.root.scale.x);
+        if (least > skin) {
+          at.x = x + ((at.x - x) * skin) / least;
+          at.z = z + ((at.z - z) * skin) / least;
+        }
+        return at;
+      }
+    }
     // On the skin facing the blow; a guarded blow meets the forearms, in front of the body.
     this.blowDirection(target, attacker, dir);
     const depth = SURFACE_DEPTH[location] * Math.abs(target.root.scale.x);
@@ -969,10 +1268,12 @@ export class CombatPresenter {
     if (!bone) return;
     const piece = buildSeveredPiece(character.body, bone);
     const wound = this.capMaterial(target.gore.woundColor);
+    // As wide as this body's limbs: a small creature's wound was as wide as its chest (#310).
+    const size = Math.abs(target.root.scale.x);
     if (piece) {
       const cap = new Mesh(this.capGeometry, wound);
       // A flattened cap across the cut (the bone's own axis runs along the limb).
-      setCapScale(cap, 1 / Math.max(1e-3, piece.scale.x));
+      setCapScale(cap, size / Math.max(1e-3, piece.scale.x));
       piece.add(cap);
       this.blowDirection(target, attacker, dir);
       const r = this.random;
@@ -989,7 +1290,7 @@ export class CombatPresenter {
       const cap = new Mesh(this.capGeometry, wound);
       cap.position.copy(bone.position);
       cap.quaternion.setFromUnitVectors(UP, scratch.copy(bone.position).normalize());
-      setCapScale(cap, 1 / Math.max(1e-3, parentWorldScale(parent)));
+      setCapScale(cap, size / Math.max(1e-3, parentWorldScale(parent)));
       parent.add(cap);
       const list = this.caps.get(id) ?? [];
       list.push(cap);
@@ -1019,6 +1320,9 @@ export class CombatPresenter {
 
   /** Advance every effect; call once a frame, after the fighters are drawn. */
   update(dt: number, camera: Camera): void {
+    this.clock += dt;
+    this.showWaiting(dt);
+    this.updateTrails(dt);
     this.blood.update(dt, camera, this.screenHeight);
     this.mist.update(dt, camera, this.screenHeight);
     this.drops.update(dt, camera, this.screenHeight);
@@ -1038,6 +1342,38 @@ export class CombatPresenter {
       }
       const s = o.toFixed(3);
       if (this.overlay.style.opacity !== s) this.overlay.style.opacity = s;
+    }
+  }
+
+  /** Follow every armed fighter's strike with its smear. */
+  private updateTrails(dt: number): void {
+    const ids = this.options.fighterIds?.();
+    if (!ids) return;
+    for (const id of ids) {
+      const character = this.options.fighter(id)?.character;
+      const phase = character?.swing?.phase ?? 0;
+      let trail = this.trails.get(id);
+      const strikes = phase > TRAIL_FROM && phase < TRAIL_TO;
+      // On the way round into the next blow it is as fast, and the eye needs it as much.
+      const cutting = strikes || (character?.chaining === true && phase < TRAIL_TO);
+      if (!trail) {
+        if (!cutting) continue;
+        trail = new SwingTrail(this.trailMaterial, this.trailColor);
+        this.trails.set(id, trail);
+        this.root.add(trail.mesh);
+        this.options.applyLook?.(trail.mesh);
+      }
+      if (!cutting) trail.heard = false;
+      if (!cutting && !trail.active) continue;
+      if (cutting && character) {
+        // The air is heard as the strike sets off, once a swing.
+        const { sounds } = this.options.feedback ?? {};
+        if (!trail.heard && strikes && phase < 0.9 && sounds && character.weaponAt(1, weaponPoint))
+          this.options.sound?.(sounds.swing, weaponPoint, 1);
+        trail.heard = strikes;
+        sampleTrail(trail, character, dt);
+      }
+      trail.update(dt);
     }
   }
 
@@ -1104,7 +1440,8 @@ export class CombatPresenter {
       const fade = body.treatment === 'FADE' || body.treatment === 'CUT_AWAY';
       if (!fade) continue;
       const k = Math.min(1, Math.max(0, (body.t - FADE_DELAY) / FADE_SECONDS));
-      fighter.character.setOpacity(1 - (1 - FADE_FLOOR) * k * k * (3 - 2 * k));
+      const floor = fighter.revivable === true ? REVIVABLE_FADE_FLOOR : FADE_FLOOR;
+      fighter.character.setOpacity(1 - (1 - floor) * k * k * (3 - 2 * k));
     }
   }
 
@@ -1131,6 +1468,9 @@ export class CombatPresenter {
   forget(id: EntityId): void {
     this.bodies.delete(id);
     this.bled.delete(id);
+    this.trails.get(id)?.dispose();
+    this.trails.delete(id);
+    this.reeling.delete(id);
     this.caps.delete(id);
     for (let i = this.spurts.length - 1; i >= 0; i--) {
       if (this.spurts[i]!.id === id) this.spurts.splice(i, 1);
@@ -1141,6 +1481,7 @@ export class CombatPresenter {
   applyShake(camera: Camera): void {
     if (this.shakeT >= SHAKE_SECONDS) return;
     shakeOffset(this.shakeT, this.shakeStrength, this.shake);
+    camera.position.addScaledVector(this.nudge, nudgeAt(this.shakeT, this.shakeStrength));
     camera.rotateY(this.shake.yaw);
     camera.rotateX(this.shake.pitch);
     camera.rotateZ(this.shake.roll);
@@ -1192,6 +1533,8 @@ export class CombatPresenter {
 
   dispose(): void {
     this.root.removeFromParent();
+    for (const t of this.trails.values()) t.dispose();
+    this.trails.clear();
     for (const p of this.pieces) p.group.removeFromParent();
     this.pieces.length = 0;
     for (const caps of this.caps.values()) for (const c of caps) c.removeFromParent();
@@ -1227,4 +1570,13 @@ function setCapScale(cap: Object3D, k: number): void {
 function parentWorldScale(bone: Object3D): number {
   bone.updateWorldMatrix(true, false);
   return scratch.setFromMatrixScale(bone.matrixWorld).x;
+}
+
+/** How far round to its right the weapon in `by`'s hand is from being in line with `target` (rad). */
+function leftToGo(by: CharacterView, target: PresentedFighter): number {
+  if (!by.weaponAt(0.6, weaponPoint)) return 0;
+  const { x, z } = by.root.getWorldPosition(scratch);
+  const to = Math.atan2(target.root.position.x - x, -(target.root.position.z - z));
+  const at = Math.atan2(weaponPoint.x - x, -(weaponPoint.z - z));
+  return Math.atan2(Math.sin(to - at), Math.cos(to - at));
 }

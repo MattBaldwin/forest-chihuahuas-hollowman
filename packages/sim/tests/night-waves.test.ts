@@ -39,6 +39,9 @@ describe('wave size (#51)', () => {
     // Never past the cap, however marked the room.
     expect(waveSize(WAVES, 10_000, 10)).toBe(WAVES.maxTotal);
     expect(waveSize(WAVES, 0, 4)).toBe(0);
+    // Unless a game wants some every night: then never fewer, and more Mark still brings more.
+    expect([0, 2, 40].map((n) => waveSize({ ...WAVES, atLeast: 3 }, n, 1))).toEqual([3, 3, 20]);
+    expect(waveSize({ ...WAVES, atLeast: 3 }, 0, 0)).toBe(0);
   });
 });
 
@@ -103,6 +106,7 @@ function night(
   o: {
     spawns?: boolean;
     downed?: boolean;
+    atLeast?: number;
     players?: Record<string, { x: number; z: number }>;
   } = {},
 ) {
@@ -115,6 +119,7 @@ function night(
     nightWavesOn: true,
     enemySpawns: o.spawns ?? true,
     ...(o.downed ? { downedRulesOn: true } : {}),
+    ...(o.atLeast === undefined ? {} : { nightWaveAtLeast: o.atLeast }),
     config: { light: { ambient: { DAY: 0, DUSK: 0, NIGHT: 0, DAWN: 0 } } },
   });
   const ids: Record<string, number> = {};
@@ -172,7 +177,8 @@ describe('the night’s wave in the sim (#51)', () => {
     expect(dusk.kinds).toEqual(expect.arrayContaining(['enemy.hollowed', 'enemy.rattler']));
     const spawned: { eid: number; x: number; z: number; kind: string }[] = [];
     let mostAlive = 0;
-    const seconds = 120;
+    // All spawned within half a minute, and at camp within half a minute more (#394).
+    const seconds = 60;
     for (let t = 0; t < seconds * TPS; t++) {
       for (const e of ofType(run(1), 'ENEMIES')) {
         for (const x of e.enemies) {
@@ -275,6 +281,12 @@ describe('the night’s wave in the sim (#51)', () => {
     expect(sim.waves!.members()).toHaveLength(0);
   });
 
+  it('`nightWaveAtLeast` are announced even without any Mark', () => {
+    const { sim } = night({ atLeast: 3 });
+    sim.skipToPhase('NIGHT');
+    expect(ofType(sim.events.drain(), 'DUSK_SUMMARY')[0]).toMatchObject({ total: 0, wave: 3 });
+  });
+
   it('says so at nightfall when enemy spawning is off, and sends no one', () => {
     const { sim, ids, run } = night({ spawns: false });
     sim.mark!.set(ids.ann!, 40);
@@ -306,8 +318,11 @@ describe('where the wave may appear (#51)', () => {
     watched?: (x: number, z: number) => boolean;
     light?: (x: number, z: number) => number;
     players?: { eid: number; x: number; z: number }[];
+    walkable?: (x: number, z: number) => boolean;
     /** Members stay alive where they spawned (default: each falls at once). */
     stay?: boolean;
+    /** Nobody was angered, and this many come all the same. */
+    atLeast?: number;
   }) {
     const spawned: { x: number; z: number }[] = [];
     const sentTo: { x: number; z: number }[] = [];
@@ -316,7 +331,7 @@ describe('where the wave may appear (#51)', () => {
     const at = new Map<number, { x: number; z: number }>();
     const gone: number[] = [];
     const w = createWaves({
-      rules: WAVES,
+      rules: { ...WAVES, atLeast: o.atLeast ?? 0 },
       rng: createRng('where'),
       dt: 1 / TPS,
       phase: () => phase,
@@ -325,13 +340,17 @@ describe('where the wave may appear (#51)', () => {
       players: () => o.players ?? [{ eid: 1, x: 0, z: 0 }],
       tonight: () => ({
         players: [1],
-        total: 1000,
-        angered: new Map([['enemy.hollowed', 1]]),
+        total: o.atLeast ? 0 : 1000,
+        angered: new Map(o.atLeast ? [] : [['enemy.hollowed', 1]]),
         zones: new Map(),
       }),
-      tablesFor: () => [],
+      home: () => 'zone.whispering-pines',
+      tablesFor: (zone) =>
+        o.atLeast && zone === 'zone.whispering-pines'
+          ? [CONTENT.require(EnemyTableType, 'enemy-table.whispering-pines')]
+          : [],
       enemy: () => hollowed,
-      walkable: () => true,
+      walkable: o.walkable ?? (() => true),
       watched: o.watched ?? (() => false),
       sourceLight: o.light ?? (() => 0),
       insideFire: (x, z) => Math.hypot(x, z) < 10,
@@ -344,6 +363,7 @@ describe('where the wave may appear (#51)', () => {
         gone.push(eid);
         at.delete(eid);
       },
+      summon: (_eid, x, z) => sentTo.push({ x, z }),
       sendTo: (_eid, x, z) => sentTo.push({ x, z }),
       alive: (eid) => (o.stay ? at.has(eid) : false),
       exists: (eid) => (o.stay ? at.has(eid) : true),
@@ -367,6 +387,12 @@ describe('where the wave may appear (#51)', () => {
       },
     };
   }
+
+  it('nobody angered: as many as come at least, from the tables of the zone camp is in', () => {
+    const w = waves({ atLeast: 3, stay: true });
+    w.night();
+    expect(w.spawned).toHaveLength(3);
+  });
 
   it('never where anyone is looking', () => {
     const w = waves({ watched: (_x, z) => z > 0 });
@@ -412,6 +438,25 @@ describe('where the wave may appear (#51)', () => {
     w.dawn(1);
     expect(w.members()).toHaveLength(0);
     expect(w.gone).toHaveLength(WAVES.liveCap);
+  });
+
+  it('at dawn, each leaves for somewhere it can stand, not into a lake or off the map', () => {
+    // Nowhere to stand further out than the map's edge, nor in the lake north of camp.
+    const dry = (x: number, z: number) => Math.hypot(x, z) < 70 && !(z > 5 && Math.abs(x) < z);
+    let looking = false;
+    const w = waves({ stay: true, watched: () => looking, walkable: dry });
+    w.night();
+    const came = w.spawned.slice(0, WAVES.liveCap);
+    looking = true;
+    w.dawn(1);
+    const away = w.sentTo.slice(-WAVES.liveCap);
+    expect(came).toHaveLength(away.length);
+    away.forEach((p, i) => {
+      expect(dry(p.x, p.z)).toBe(true);
+      // Away from camp all the same, and not across it.
+      expect(Math.hypot(p.x, p.z)).toBeGreaterThan(40);
+      expect(p.x * came[i]!.x + p.z * came[i]!.z).toBeGreaterThan(0);
+    });
   });
 
   it('waits rather than break a rule: nowhere unseen, no one comes', () => {

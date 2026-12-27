@@ -27,6 +27,8 @@ The list grows with `owner-feedback-log.md`.
 - [ ] Trees and branches near the camera don't cover the crosshair or the way ahead.
 - [ ] No HUD element overlaps another or covers the player's body; safe areas respected.
 - [ ] The real touch HUD shows (not the desktop hints).
+- [ ] The interact prompt never covers what it names: a node, an item, the stash (owner-view `09-prompt`; `prompt-placement.spec.ts`, #296).
+- [ ] HUD text drawn on the world (phase, countdown, game code, level) reads over white cloud and bright leaves: 4.5:1 or better, with no heavy box (`hud-contrast.spec.ts`, #296).
 
 ## Character
 

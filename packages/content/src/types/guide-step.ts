@@ -1,0 +1,121 @@
+import { PHASES } from '@fch/protocol';
+import { z } from 'zod';
+import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
+import { LocalizableText } from '../schema/primitives';
+import { ref } from '../schema/refs';
+
+/**
+ * What a player has done, as the guide counts it from the sim's own events to that player. Each
+ * names a kind of deed, never a content id: adding a step needs no code, a new kind of deed does
+ * (the client counts it).
+ * - `CONTAINER_SEARCHED`: searched a container.
+ * - `RESOURCES_GATHERED`: gathered from a resource node (once per gather).
+ * - `CRAFTED`: finished a craft.
+ * - `EQUIPPED`: put something in the main hand.
+ * - `FIRE_FED`: fed or relit the camp fire.
+ * - `FOE_DEFEATED`: something the player hit last was defeated.
+ */
+export const GUIDE_DEEDS = [
+  'CONTAINER_SEARCHED',
+  'RESOURCES_GATHERED',
+  'CRAFTED',
+  'EQUIPPED',
+  'FIRE_FED',
+  'FOE_DEFEATED',
+] as const;
+export type GuideDeed = (typeof GUIDE_DEEDS)[number];
+
+/**
+ * When a step is done:
+ * - `WALKED`: the player has moved this far from where they started, metres.
+ * - `DEED`: the player has done `deed` this many times.
+ * - `PHASE`: the game has reached `phase` on day `day` or later.
+ */
+export const GuideDone = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('WALKED'), meters: z.number().positive().max(200) }),
+  z.strictObject({
+    kind: z.literal('DEED'),
+    deed: z.enum(GUIDE_DEEDS),
+    times: z.number().int().min(1).max(50).default(1),
+  }),
+  z.strictObject({
+    kind: z.literal('PHASE'),
+    phase: z.enum(PHASES),
+    day: z.number().int().min(1).max(100).default(1),
+  }),
+]);
+export type GuideDone = z.infer<typeof GuideDone>;
+
+/** A step is skipped when the game has none of the thing it asks for (no containers). */
+export const GUIDE_SKIPS = ['NO_CONTAINERS'] as const;
+export type GuideSkip = (typeof GUIDE_SKIPS)[number];
+
+/**
+ * Where a step points while it shows (#393, the supervisor: "point the way"): a marker with the
+ * distance on the nearest resource node that yields `item` (not yet emptied), or on the camp fire.
+ */
+export const GuidePoint = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('NODE'), item: ref('item') }),
+  z.strictObject({ kind: z.literal('CAMPFIRE') }),
+  /** The nearest container not yet searched (#393). */
+  z.strictObject({ kind: z.literal('CONTAINER') }),
+]);
+export type GuidePoint = z.infer<typeof GuidePoint>;
+
+/** Longest line a step may show, characters: one short line on an upright phone. */
+export const MAX_GUIDE_TEXT = 64;
+
+type GuideStepFields = { id: string; order: number; text: LocalizableText };
+
+/** No two steps in one place, and every line short enough for an upright phone. */
+export function checkGuideSteps(defs: readonly GuideStepFields[]): RuleViolation[] {
+  const out: RuleViolation[] = [];
+  const seen = new Map<number, string>();
+  for (const d of defs) {
+    const other = seen.get(d.order);
+    if (other !== undefined) {
+      out.push({ id: d.id, path: ['order'], message: `Same order as ${other}` });
+    }
+    seen.set(d.order, d.id);
+    const texts = typeof d.text === 'string' ? [d.text] : Object.values(d.text);
+    for (const t of texts) {
+      if (t.length > MAX_GUIDE_TEXT) {
+        out.push({ id: d.id, path: ['text'], message: `Longer than ${MAX_GUIDE_TEXT} characters` });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * One line of guidance for a new player's first minutes. The client shows the first step not
+ * yet done or skipped, one at a time, in `order`, and drops it once `done` holds. Read from the
+ * sim's events and the phase clock only; it decides nothing in the game.
+ */
+const GuideStepType = defineContentType(
+  'guide-step',
+  z.object({
+    /** Position in the sequence, lowest first. */
+    order: z.number().int().min(0),
+    /** The line, in the game's own voice: short, and saying how (which button). */
+    text: LocalizableText,
+    done: GuideDone,
+    /** Skip the step in a game that has none of what it asks for. */
+    skip: z.enum(GUIDE_SKIPS).optional(),
+    /** Where a marker points while the step shows. */
+    point: GuidePoint.optional(),
+    /**
+     * The parts of the day the step shows in (#393: the sticks hint gave way to the night). Out of
+     * them it steps aside, and comes back when they come round. Every part when absent.
+     */
+    during: z.array(z.enum(PHASES)).min(1).optional(),
+    /**
+     * How long the step stays, ticked, once done, seconds (#393: the cooler's finds still lay on
+     * the ground when the sticks' line came). A moment when absent.
+     */
+    linger: z.number().min(0).max(30).optional(),
+  }),
+  { check: checkGuideSteps },
+);
+export default GuideStepType;
+export type GuideStepDef = ContentOf<typeof GuideStepType>;

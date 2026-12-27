@@ -14,6 +14,20 @@ const max = (xs: number[]) => xs.reduce((m, x) => Math.max(m, x), 0);
  */
 const FLOAT_TOLERANCE_M = 1e-3;
 
+/** Stands where it is put, on the players' side: a body in the way and no more. */
+const posts = () =>
+  loadGameContent().register([
+    EnemyType.define({
+      id: 'enemy.test-post',
+      name: 'Post',
+      model: 'models/test',
+      faction: 'PLAYERS',
+      healthMax: 50,
+      xpTier: 1,
+      ai: { patrolRadius: 0 },
+    }),
+  ]);
+
 describe('Sim player motion state', () => {
   it('round-trips through get/setPlayerMotion and teleports the capsule', () => {
     const sim = createSim({ seed: 's', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
@@ -90,6 +104,21 @@ describe('prediction convergence (recorded inputs)', () => {
     expect(r.finalError).toBeLessThan(FLOAT_TOLERANCE_M);
   });
 
+  it('predicts an attack tapped early in a dodge, at 0 and 200 ms (#310)', () => {
+    const tapped: InputRecording = Array.from({ length: 40 }, (_, t) => ({
+      moveX: t < 12 ? 1 : 0,
+      moveY: 0,
+      yaw: 0,
+      pitch: 0,
+      buttons: t === 5 ? INPUT_BUTTON.DODGE : t === 7 ? INPUT_BUTTON.ATTACK_LIGHT : 0,
+    }));
+    for (const ticks of [0, 2]) {
+      const r = runPredictionHarness(tapped, { upTicks: ticks, downTicks: ticks });
+      expect(max(r.corrections)).toBeLessThan(FLOAT_TOLERANCE_M);
+      expect(r.finalError).toBeLessThan(FLOAT_TOLERANCE_M);
+    }
+  });
+
   it('converges despite lost input messages (resends cover them)', () => {
     const r = runPredictionHarness(recording, {
       upTicks: 2,
@@ -151,40 +180,115 @@ describe('prediction convergence (recorded inputs)', () => {
     expect(r.finalError).toBeLessThan(0.002);
   });
 
-  it('runs straight past and through enemies with corrections under 1 cm (#44)', () => {
+  it('shoulders past enemies with corrections under 8 cm at 200 ms, 5 cm at 100, none at 0 (#331)', () => {
     // Enemies standing on the player's path, on the player's side so they never fight: what is
-    // left is their capsules, which the client does not have. Players walk through enemy bodies
-    // (they are in a collision group character moves ignore), so prediction stays exact.
-    const content = loadGameContent().register([
-      EnemyType.define({
-        id: 'enemy.test-post',
-        name: 'Post',
-        model: 'models/test',
-        faction: 'PLAYERS',
-        healthMax: 50,
-        xpTier: 1,
-        ai: { patrolRadius: 0 },
-      }),
-    ]);
-    const sprint: InputRecording = Array.from({ length: 160 }, (_, t) => ({
-      moveX: t > 80 && t < 100 ? 1 : 0,
+    // left is their bodies, which give way a little and which the client knows only late.
+    // It ends short of the arena's wall, where the motor drifts for reasons of its own (sooner than
+    // it did: walking round them is quicker than shoving, #310).
+    const sprint: InputRecording = Array.from({ length: 75 }, (_, t) => ({
+      moveX: t > 60 && t < 70 ? 1 : 0,
       moveY: 1,
       yaw: Math.PI,
       pitch: 0,
       buttons: t < 60 ? INPUT_BUTTON.SPRINT : 0,
     }));
-    const r = runPredictionHarness(sprint, {
-      upTicks: 2,
-      downTicks: 2,
-      content,
-      start: { x: 0, z: -8, yaw: Math.PI },
-      enemies: [
-        { id: 'enemy.test-post', dx: 0, dz: 2 },
-        { id: 'enemy.test-post', dx: 0.3, dz: 4 },
-        { id: 'enemy.test-post', dx: -0.4, dz: 7 },
-      ],
-    });
-    expect(max(r.corrections)).toBeLessThan(0.01);
-    expect(r.finalError).toBeLessThan(0.01);
+    for (const [ticks, limit] of [
+      [0, FLOAT_TOLERANCE_M],
+      [1, 0.05],
+      [2, 0.08],
+    ] as const) {
+      const r = runPredictionHarness(sprint, {
+        upTicks: ticks,
+        downTicks: ticks,
+        quantize: true,
+        content: posts(),
+        start: { x: 0, z: -8, yaw: Math.PI },
+        enemies: [
+          { id: 'enemy.test-post', dx: 0, dz: 2 },
+          { id: 'enemy.test-post', dx: 0.3, dz: 4 },
+          { id: 'enemy.test-post', dx: -0.4, dz: 7 },
+        ],
+      });
+      // On the way past them; standing by them afterwards is the next test.
+      expect(max(r.corrections.slice(0, sprint.length))).toBeLessThan(limit);
+      expect(r.finalError).toBeLessThan(0.01);
+    }
+  });
+
+  it.each([
+    ['right by an enemy', [{ id: 'enemy.test-post', dx: 0, dz: 2 }]],
+    ['between two', [-0.45, 0.45].map((dx) => ({ id: 'enemy.test-post', dx, dz: 2 }))],
+    ['with nobody around', []],
+  ])(
+    'standing still %s, only the rounding of the wire is left: under 2 mm (#310)',
+    (_, enemies) => {
+      const steps = 14;
+      const walk: InputRecording = Array.from({ length: steps }, () => ({
+        moveX: 0,
+        moveY: 1,
+        yaw: Math.PI,
+        pitch: 0,
+        buttons: 0,
+      }));
+      for (const ticks of [0, 1, 2]) {
+        const r = runPredictionHarness(walk, {
+          upTicks: ticks,
+          downTicks: ticks,
+          quantize: true,
+          settleTicks: 100,
+          content: posts(),
+          start: { x: 0, z: -8, yaw: Math.PI },
+          enemies,
+        });
+        // Stopped, and every answer to the walk is in.
+        const still = r.corrections.slice(steps + 10);
+        expect(still.length).toBeGreaterThan(50);
+        expect(max(still), `${ticks} ticks each way`).toBeLessThan(0.002);
+        expect(r.finalError).toBeLessThan(0.002);
+      }
+    },
+  );
+});
+
+describe('previewAttack (#310)', () => {
+  it('names the attack a press would start, and changes nothing', () => {
+    const sim = createSim({ seed: 's', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
+    sim.addPlayer('p', { displayName: 'P' });
+    for (let i = 0; i < 5; i++) sim.tickOnce();
+    const before = sim.getPlayerMotion('p') as PlayerMotionState;
+    const preview = sim.previewAttack('p', INPUT_BUTTON.ATTACK_LIGHT);
+    expect(preview).not.toBeNull();
+    expect(sim.previewAttack('p', 0)).toBeNull();
+    expect(sim.previewAttack('nobody', INPUT_BUTTON.ATTACK_LIGHT)).toBeNull();
+    expect(sim.getPlayerMotion('p')).toEqual(before);
+    // The press then starts exactly that attack.
+    sim.applyInput('p', { ...emptyInput(1, 1), buttons: INPUT_BUTTON.ATTACK_LIGHT });
+    sim.tickOnce();
+    expect((sim.getPlayerMotion('p') as PlayerMotionState).combat.attack).toEqual(preview);
+    // While it runs, a press cannot start another at once.
+    expect(sim.previewAttack('p', INPUT_BUTTON.ATTACK_LIGHT)).toBeNull();
+    sim.dispose();
+  });
+});
+
+describe('awaitsStamina (#310)', () => {
+  it('is up from the press the player cannot pay for until the held attack starts', () => {
+    const sim = createSim({ seed: 's', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
+    sim.addPlayer('p', { displayName: 'P' });
+    const p = new Predictor({ staticWorld: FLAT_GROUND }, sim.getPlayerMotion('p')!);
+    sim.dispose();
+    let seq = 0;
+    const tick = (buttons: number) => p.predict({ ...emptyInput(++seq, seq), buttons });
+    for (let i = 0; i < 5; i++) tick(0);
+    // Heavy after heavy until one cannot be paid for.
+    let ticks = 0;
+    while (!p.awaitsStamina && ticks++ < 2000) tick(ticks % 12 < 6 ? INPUT_BUTTON.ATTACK_HEAVY : 0);
+    expect(p.awaitsStamina).toBe(true);
+    expect(p.state.combat.action).toBe('NONE');
+    ticks = 0;
+    while (p.awaitsStamina && ticks++ < 400) tick(INPUT_BUTTON.ATTACK_HEAVY);
+    expect(p.state.combat.action).toBe('HEAVY_ATTACK');
+    expect(p.awaitsStamina).toBe(false);
+    p.dispose();
   });
 });

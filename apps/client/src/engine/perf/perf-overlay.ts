@@ -1,5 +1,6 @@
 import { FpsCounter, STATS_TOGGLE_KEY } from '../stats';
 import { FRAME_BUDGETS, GLOBAL_BUDGETS, budgetState, type BudgetState } from './budgets';
+import type { Picture } from '../renderer';
 import type { FrameSample, PerfMonitor } from './perf-monitor';
 import type { QualityLevel } from '../quality';
 
@@ -39,6 +40,7 @@ export function overlayLines(
   level: QualityLevel,
   smooth: { fps: number; frameMs: number; cpu: FrameSample['cpu']; gpuMs: number | null },
   label = '',
+  picture?: Picture,
 ): string[] {
   const b = FRAME_BUDGETS[level];
   const cpu = smooth.cpu;
@@ -75,6 +77,11 @@ export function overlayLines(
       `tick ${judged(`${t.mean.toFixed(2)} ms`, t.mean, GLOBAL_BUDGETS.serverTickMs)} p95 ${t.p95.toFixed(2)} · ${top}`,
     );
   }
+  if (picture)
+    lines.push(
+      `picture ${picture.width}×${picture.height} · scale ${picture.scale.toFixed(2)} · ${(picture.screen * 100).toFixed(0)}% of the screen's pixels`,
+      `edges ${picture.formats} (most ×${picture.mostSamples || '?'})`,
+    );
   lines.push(`<span style="opacity:.6">${level}${label ? ` · ${label}` : ''}</span>`);
   return lines;
 }
@@ -97,16 +104,39 @@ export class PerfOverlay {
   };
   private readonly gpu = new Smoothed();
   private visible = false;
+  /** On a touch screen it starts as one short line, clear of the game's own controls (#315). */
+  private small: boolean;
   private sinceDraw = 0;
 
   private readonly monitor: PerfMonitor;
 
-  constructor(parent: HTMLElement, monitor: PerfMonitor, visible = false) {
+  constructor(
+    parent: HTMLElement,
+    monitor: PerfMonitor,
+    visible = false,
+    small?: boolean,
+    /** Playable build 1 (#393): the one line sits at the bottom centre, clear of the vitals. */
+    bottom = false,
+  ) {
     this.monitor = monitor;
     this.el = parent.ownerDocument.createElement('div');
     this.el.setAttribute('data-testid', 'stats-overlay');
     this.el.style.cssText =
-      'position:fixed;top:8px;left:8px;z-index:1000;padding:4px 8px;font:12px/1.45 ui-monospace,monospace;color:#cfe3c4;background:rgba(0,0,0,.66);border-radius:4px;pointer-events:none;white-space:pre;max-width:calc(100vw - 16px);overflow:hidden';
+      'position:fixed;top:8px;left:8px;z-index:1000;padding:4px 8px;font:12px/1.45 ui-monospace,monospace;color:#cfe3c4;background:rgba(0,0,0,.66);border-radius:4px;pointer-events:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none;white-space:pre;max-width:calc(100vw - 16px);overflow:hidden';
+    this.small =
+      small ?? parent.ownerDocument.defaultView?.matchMedia?.('(pointer: coarse)').matches ?? false;
+    if (bottom) {
+      Object.assign(this.el.style, {
+        top: 'auto',
+        left: '50%',
+        bottom: 'calc(env(safe-area-inset-bottom, 0px) + 2px)',
+        transform: 'translateX(-50%)',
+        padding: '1px 6px',
+        font: '11px/1.3 ui-monospace,monospace',
+        background: 'rgba(0,0,0,.45)',
+      });
+    }
+    this.el.addEventListener('pointerdown', this.onTap);
     parent.append(this.el);
     this.toggle(visible);
     parent.ownerDocument.addEventListener('keydown', this.onKey);
@@ -117,6 +147,13 @@ export class PerfOverlay {
       e.preventDefault();
       this.toggle();
     }
+  };
+
+  /** A tap opens or closes the full readout, and never reaches the game behind it. */
+  private readonly onTap = (e: Event): void => {
+    e.stopPropagation();
+    this.small = !this.small;
+    this.sinceDraw = Infinity;
   };
 
   toggle(force?: boolean): void {
@@ -131,7 +168,12 @@ export class PerfOverlay {
   }
 
   /** Feed the last frame's sample (every frame while visible, so the smoothing stays current). */
-  update(sample: FrameSample | null, level: QualityLevel, label = ''): void {
+  update(
+    sample: FrameSample | null,
+    level: QualityLevel,
+    label = '',
+    picture?: () => Picture,
+  ): void {
     if (!sample || !this.visible) return;
     const fps = this.fps.frame(sample.frameMs / 1000);
     const smooth = {
@@ -149,7 +191,11 @@ export class PerfOverlay {
     this.sinceDraw += sample.frameMs;
     if (this.sinceDraw < 250) return;
     this.sinceDraw = 0;
-    this.el.innerHTML = overlayLines(sample, level, smooth, label).join('\n');
+    const drawn = picture?.();
+    const share = drawn ? ` · scale ${drawn.scale.toFixed(2)}` : '';
+    this.el.innerHTML = this.small
+      ? `${judged(`${fps.toFixed(0)} fps`, smooth.frameMs, FRAME_BUDGETS[level].frameMs)} ${level}${share}`
+      : overlayLines(sample, level, smooth, label, drawn).join('\n');
   }
 
   dispose(): void {

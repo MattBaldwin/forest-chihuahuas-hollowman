@@ -87,6 +87,10 @@ const statuses = () => ({
 const mover = () => ({
   mode: [] as MovementMode[],
   prevButtons: [] as number[],
+  /** How far down in a crouch (#333), ticks: 0 standing. Undefined: as far as the roof makes it. */
+  low: [] as (number | undefined)[],
+  /** No room above to stand up straight: the crouch holds itself. */
+  cramped: [] as boolean[],
 });
 
 /**
@@ -152,6 +156,8 @@ const combat = () => ({
   faction: [] as string[],
   /** Targets the current attack has already resolved against (each is struck once a swing). */
   struck: [] as number[][],
+  /** A blow's push still being carried out: metres along x and z, and ticks spent (#310). */
+  push: [] as ({ x: number; z: number; ticks: number } | null)[],
   /** Written by the combat-control system before movement; movement reads it. */
   moves: [] as MoveModifiers[],
 });
@@ -170,6 +176,10 @@ const combatProfile = () => ({
   stats: [] as CharacterStats[],
   moveset: [] as string[],
   attackSpeed: [] as number[],
+  /** How hard it is to shove aside (#331; 1: a grown person). */
+  weight: [] as number[],
+  /** Takes no room: players pass through it, and it through them (a flier, #47). */
+  passable: [] as boolean[],
   /** Its tier for kill XP (#43); undefined gives no XP (training targets). */
   xpTier: [] as (number | undefined)[],
   /** The `loot-table` it drops when defeated (#37), if any. */

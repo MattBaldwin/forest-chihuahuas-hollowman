@@ -2,7 +2,7 @@ import { EnemyType, loadGameContent, type EnemyDef } from '@fch/content';
 import { describe, expect, it } from 'vitest';
 import type { Brain } from '../src/ai/brain';
 import { NoiseField } from '../src/ai/noise';
-import { perceive, type Candidate, type Senses } from '../src/ai/perception';
+import { perceive, SEEN_HEIGHT, type Candidate, type Senses } from '../src/ai/perception';
 
 /** An enemy def with the content defaults and the given changes. */
 function def(over: Record<string, unknown> = {}): EnemyDef {
@@ -63,10 +63,28 @@ function brain(d: EnemyDef): Brain {
     raidReadyAt: 0,
     sneakLineAt: 0,
     wasWatched: false,
+    turn: null,
+    turnUntil: -1,
+    turnAt: -1,
+    answers: false,
+    waryUntil: 0,
+    leaving: false,
+    lunged: 0,
+    lungeOf: -1,
+    targetWas: null,
     healthWas: 0,
     shriekReadyAt: 0,
     swarmSlot: null,
     swarmUntil: 0,
+    summoned: false,
+    besieging: false,
+    siegeFrom: null,
+    siegeSince: 0,
+    siegeLook: 0,
+    turnedAt: 0,
+    prowlAgain: 0,
+    prowlAt: 0,
+    placeAgain: 0,
     prowlDir: 1,
     perch: null,
     flyTo: null,
@@ -126,8 +144,9 @@ describe('enemy perception (#44)', () => {
       }),
     );
     expect(b.awareness.has(2)).toBe(false);
-    // From its eyes (0.9 of 1.8 m) to the target's chest (0.6 of 1.8 m).
-    expect(asked).toEqual([0, 1.62, 0, 0, 1.08, -10]);
+    // From its eyes (0.9 of 1.8 m) to the target's shoulders (0.75 of 1.8 m, #333).
+    expect(asked).toEqual([0, 1.62, 0, 0, 1.8 * SEEN_HEIGHT, -10]);
+    expect(SEEN_HEIGHT).toBe(0.75);
   });
 
   it('sees a lit target from further than one in the dark', () => {

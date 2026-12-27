@@ -138,12 +138,12 @@ th{color:var(--soft);font-weight:600}
 <div class="cap">
 <span class="status">Final: look-dev values from #108, approved</span>
 <h1>Forest Chihuahuas: Hollowman. Art direction</h1>
-<p>The dark is the default. Firelight is safety, and the chihuahuas are the warmth. Everything else in the forest should feel cold, quiet and wrong.</p>
+<p>By day, a rich, living late-summer forest worth exploring, with dread waiting in its dark places. By night, the dark is the default: firelight is safety, and the chihuahuas are the warmth. The further from camp, the more the forest has died.</p>
 </div>
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#pillars">Pillars</a><a href="#palette">Palette</a><a href="#lighting">Lighting</a><a href="#type">Type</a><a href="#hud">HUD</a><a href="#cast">Cast</a><a href="#camp">Camp tiers</a><a href="#zones">Zones</a><a href="#gore">Gore rules</a><a href="#budgets">Budgets</a><a href="#dodont">Do and don't</a>
+<a href="#pillars">Pillars</a><a href="#palette">Palette</a><a href="#lighting">Lighting</a><a href="#type">Type</a><a href="#hud">HUD</a><a href="#day">Daylight</a><a href="#dark">Dark places</a><a href="#cast">Cast</a><a href="#camp">Camp tiers</a><a href="#zones">Zones</a><a href="#gore">Gore rules</a><a href="#budgets">Budgets</a><a href="#dodont">Do and don't</a>
 </nav>
 
 <section class="band" id="pillars"><div class="wrap">
@@ -152,8 +152,8 @@ th{color:var(--soft);font-weight:600}
 </div></section>
 
 <section class="band" id="palette"><div class="wrap">
-<h2>Palette: cold everywhere except the fire</h2>
-<p class="soft">These are the colour tokens for the grading LUT, the UI and the VFX. Nothing in the world is saturated unless it is fire, an eye, blood or rarity.</p>
+<h2>Palette: a living forest by day, cold everywhere except the fire by night</h2>
+<p class="soft">These are the colour tokens for the grading LUT, the UI and the VFX. At night nothing in the world is saturated unless it is fire, an eye, blood or rarity. By day the living forest carries its own greens (see the zone palettes); people's belongings are faded, so they never compete with it.</p>
 <div class="sw" id="swatches"></div>
 <h3 style="margin-top:28px">Rarity colours (chihuahuas and gear)</h3>
 <p class="soft">Used for item frames, the collar glow and loot beams. The game world never uses these colours for anything else.</p>
@@ -237,6 +237,47 @@ th{color:var(--soft);font-weight:600}
 <p class="note" style="margin-top:10px">The chihuahua names in the mock-up are sample names chosen by a player.</p>
 </div></section>
 
+<section class="band" id="day"><div class="wrap two">
+<div>
+<h2>Daylight: clear air and a forest worth walking into</h2>
+<ul class="rules">
+<li><b>Season</b>: lush late summer. Full green canopies of mixed species, never bare trees in a living ring.</li>
+<li><b>Sun</b>: warm and directional, breaking through gaps in the canopy as dapples on the ground. Shafts stand in the gaps, in a few places at a time.</li>
+<li><b>Air</b>: clear. Distance reads by depth: far trees shift gently toward the ring's haze colour, warmer toward the sun. The haze never becomes a wall, and nearby trees keep full contrast.</li>
+<li><b>Mist</b>: only low in hollows and over water.</li>
+<li><b>Sky</b>: blue with broken cloud over the camp; the cloud closes ring by ring to a flat grey lid over The Bone Orchard.</li>
+</ul>
+</div>
+<div>
+<h3>What the forest is made of</h3>
+<ul class="rules">
+<li><b>Trees</b>: real limbs that branch and branch again, carrying clusters of leaves or needles. Leaves glow when the sun is behind them and move in the wind.</li>
+<li><b>Layers</b>: canopy, saplings and shrubs, ferns and herbs, then moss, mushrooms and fallen wood. A living view shows at least three.</li>
+<li><b>Ground</b>: moss in the shade, leaf litter under hardwoods, packed earth on trails and in camp, ash in the dead rings. No flat colour.</li>
+</ul>
+</div>
+</div></section>
+
+<section class="band" id="dark"><div class="wrap two">
+<div>
+<h2>Dark places: where the dread lives by day</h2>
+<p>Every living view needs somewhere the eye can't get into. The player should be able to walk past it, and not want to.</p>
+<ul class="rules">
+<li><b>Shade</b>: closed canopy takes up to 80% of the sun and sky light in ring 1. Full shade is reached a few steps in from the edge.</li>
+<li><b>How far the eye sees in</b>: about 15 m. Shade deepens with distance from the eye and is complete by 28 m, so the edge is readable, the middle is guesswork and the back is black.</li>
+<li><b>Up close</b>: the shade lifts around the player, so walking in is never blind.</li>
+<li><b>Edge</b>: hard. A sunlit fringe of ferns right up to the dark makes it darker.</li>
+</ul>
+</div>
+<div class="scroll"><table class="stack"><thead><tr><th>Place</th><th>How it is built</th></tr></thead><tbody>
+<tr><td>Thicket</td><td>12–20 m in radius, trunks about 3 m apart, evergreens with low boughs. Always within a few metres of a trail, never across it.</td></tr>
+<tr><td>Hollowed campsite</td><td>Set with a thicket or treeline behind it. Faded belongings in the light, an open door or tent mouth that is pure black.</td></tr>
+<tr><td>Ravine</td><td>Walls steal the sky: light falls away with depth and mist lies on the floor. <i>To build after sign-off.</i></td></tr>
+<tr><td>Cave mouth</td><td>Black within 3 m of the lip, with moss and ferns stopping short of it. <i>To build after sign-off.</i></td></tr>
+<tr><td>Dead stand (rings 4 and 5)</td><td>Trunks and twigs so close that they shut the light out without a single leaf.</td></tr>
+</tbody></table></div>
+</div></section>
+
 <section class="band" id="cast"><div class="wrap">
 <h2>The cast: silhouettes first</h2>
 <p class="soft">Every creature must be identifiable from its silhouette alone, at night, at 30 metres. Briefs are for the modelling and animation issues.</p>
@@ -254,9 +295,9 @@ th{color:var(--soft);font-weight:600}
 
 <section class="band" id="zones"><div class="wrap two">
 <div>
-<h2>Zone rings: further out is darker and stranger</h2>
-<p>Each ring has its own fog colour and ground palette, so players always know roughly where they are. Every ring mixes streams, gullies, hollowed campsites and random encounters (bible Non-Negotiable #16).</p>
-<div class="scroll"><table class="stack"><thead><tr><th>Ring</th><th>Fog and ground</th><th>Signature sights</th></tr></thead><tbody id="zoneRows"></tbody></table></div>
+<h2>Zone rings: walking out is walking into his influence</h2>
+<p>The forest decays with distance from camp, from lush to withered. Each ring has its own greenery, daylight and night fog, so players always know roughly where they are. “Alive” is the share of trees and plants still in leaf (<code>vegetation.vitality</code>). Rings 1 and 4 are built to this look for sign-off (#259); the values for rings 2, 3 and 5 are targets. Every ring mixes streams, gullies, hollowed campsites and random encounters (bible Non-Negotiable #16).</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Ring</th><th>By day: ground, leaf and haze</th><th>By night</th><th>Signature sights</th></tr></thead><tbody id="zoneRows"></tbody></table></div>
 </div>
 <svg viewBox="0 0 400 400" role="img" aria-label="Concentric zone rings around the camp, darker toward the outside" style="width:100%;max-width:440px;justify-self:center">
 <g id="rings"></g>
@@ -295,9 +336,9 @@ th{color:var(--soft);font-weight:600}
 {
 const $=id=>document.getElementById(id);
 const pillars=[
-["Dark is the default","Most of every frame is near-black. Players should squint, then fear what they almost see."],
+["Lush by day, dark by night","By day the forest is green, deep and inviting, and the threat is what the eye can't get into. By night most of the frame is near-black: players squint, then fear what they almost see."],
 ["Warm means safe","Fire, lanterns and chihuahua eyes are the only warm colours. If something warm moves in the dark, it's a friend."],
-["Cold means wrong","Moonlight, fog and the Hollowman's eyes are cold and desaturated. Anything that glows cold is a threat."],
+["Cold means wrong at night","Moonlight, fog and the Hollowman's eyes are cold and desaturated. Anything that glows cold is a threat."],
 ["Stylized, not realistic","Low-to-mid poly with strong shapes and painted-feel textures. Atmosphere does the work, not detail."]];
 $('pillarList').innerHTML=pillars.map(p=>`<div class="card"><h3>${p[0]}</h3><p>${p[1]}</p></div>`).join('');
 
@@ -308,17 +349,17 @@ const rar=[["Normal","#b8b2a7"],["Uncommon","#6fbf73"],["Rare","#4aa3df"],["Epic
 $('rarity').innerHTML=rar.map(r=>`<span style="border-color:${r[1]};color:${r[1]}">${r[0]}</span>`).join('');
 
 const lr=[
-["Two-light rule","every outdoor scene is lit by cold moonlight (around 8000K, low intensity) plus warm local sources (fire around 1900K, torches, flashlight). Never add neutral fill light."],
-["Fog","use height fog that gets denser per ring. Fog takes the moonlight colour away from the fire and turns amber inside the light radius."],
+["Two-light rule (night)","every outdoor scene is lit by cold moonlight (around 8000K, low intensity) plus warm local sources (fire around 1900K, torches, flashlight). Never add neutral fill light."],
+["Fog","is a local effect: low mist in hollows and over water, around the Hollowman, and at night. At night, use height fog that gets denser per ring. Fog takes the moonlight colour away from the fire and turns amber inside the light radius."],
 ["Firelight","flickers (two layered noise frequencies) and casts shadows on Medium and up. The light radius on screen must match the gameplay safe radius exactly."],
 ["Flashlight","held in the hand: a narrow cone with a static cookie texture and a clean beam (no dust motes or moving speckles), and quick battery drop-off below 20%."],
 ["Bloom","only on flames, embers, eyes and rarity glows. Never on UI or sky."],
-["Film grain and vignette","always on at a low level. Both rise with Dread."],
+["Film grain and vignette","always on at a low level, and never enough to grey out the day. Both rise with Dread."],
 ["Chromatic aberration","off by default, and only flashes during jump scares and high Dread. Disabled in photosensitivity mode."],
-["Colour grading","use a LUT: lift shadows toward blue-green, keep the midtones neutral, warm the highlights."]];
+["Colour grading","use a LUT. By day: neutral midtones, contrast 1.1, saturation set per ring. By night: lift shadows toward blue-green, keep the midtones neutral, warm the highlights."]];
 $('lightRules').innerHTML=lr.map(r=>`<li><b>${r[0]}</b>: ${r[1]}</li>`).join('');
 
-const pb=[["Fog, ring 1",30],["Fog, ring 5",85],["Bloom",35],["Film grain",25],["Vignette",40],["Chromatic aberration (on scare)",70],["Shadowed lights on Medium",50]];
+const pb=[["Night fog, ring 1",30],["Night fog, ring 5",85],["Day fog (local mist only)",5],["Bloom",35],["Film grain",25],["Vignette",40],["Chromatic aberration (on scare)",70],["Shadowed lights on Medium",50]];
 $('postBars').innerHTML=pb.map(b=>`<div><span>${b[0]}</span><em style="width:${b[1]}%"></em></div>`).join('');
 
 const chiSvg=(coat,eye,glow,extra)=>`<svg viewBox="0 0 200 150" aria-hidden="true"><ellipse cx="100" cy="138" rx="60" ry="7" fill="#05070a"/>${glow?`<circle cx="100" cy="88" r="60" fill="${glow}" opacity=".12"/>`:''}<ellipse cx="88" cy="108" rx="38" ry="24" fill="${coat}"/><circle cx="118" cy="78" r="24" fill="${coat}"/><path d="M102 64 L88 18 L114 56 Z" fill="${coat}"/><path d="M128 58 L144 14 L142 66 Z" fill="${coat}"/><path d="M100 60 L93 32 L110 56 Z" fill="#c98a5e" opacity=".6"/><path d="M131 56 L140 30 L139 62 Z" fill="#c98a5e" opacity=".6"/><path d="M104 70 l10 5 M134 70 l-10 5" stroke="#1b120c" stroke-width="3"/><circle cx="111" cy="79" r="4" fill="${eye}"/><circle cx="127" cy="79" r="4" fill="${eye}"/>${extra||''}<rect x="94" y="96" width="40" height="7" rx="3" fill="${glow||'#3a2a1c'}"/></svg>`;
@@ -349,20 +390,20 @@ const tiers=[
 $('tierList').innerHTML=tiers.map(t=>`<div class="tier"><div><h3>${t[0]}. ${t[1]}</h3><small>${t[2]}</small></div><div><div class="r" style="width:${t[4]}%"></div><p><b>Twist:</b> ${t[3]}</p></div></div>`).join('');
 
 const zones=[
-["1. Campground Edge","#2b3a45","Blue-grey fog, mossy ground","Rotted picnic tables, trail markers, shallow streams"],
-["2. Whispering Pines","#26343b","Teal-grey fog, needle floor","Dense pines, abandoned scout camp, first hollowed campsites"],
-["3. Drowned Hollow","#24302b","Green-grey fog, black water","Flooded marsh, sunken cabins, deep fords, bogs"],
-["4. The Bone Orchard","#2e2a2a","Ash-grey fog, pale dead grass","Dead orchard, burned church, ravines"],
-["5. Hollowheart","#1c1b20","Near-black, with cold glow motes","Roots like ribs, the Hollowman's lair, no birdsong"]];
-$('zoneRows').innerHTML=zones.map(z=>`<tr><td>${z[0]}</td><td>${z[2]}</td><td>${z[3]}</td></tr>`).join('');
+["1. Campground Edge","100% alive","#2c4018,#3c5220,#4f7a2c,#86a585","Lush: full canopy, ferns, herbs, saplings and moss. Warm sun, blue sky, sun shafts","Blue-grey night fog","Rotted picnic tables, trail markers, shallow streams"],
+["2. Whispering Pines","80% alive","#34401f,#3a3420,#2f4a1e,#7f9a88","Dense conifers over needles, fewer flowers and herbs, cooler and closer light","Teal-grey night fog","Dense pines, abandoned scout camp, first hollowed campsites"],
+["3. Drowned Hollow","55% alive","#2f3820,#25301f,#46552c,#7d8c78","Half the trees are bare. Dull olive green, mist over the water","Green-grey night fog","Flooded marsh, sunken cabins, deep fords, bogs"],
+["4. The Bone Orchard","0% alive","#5a5650,#77736b,#5a5148,#9a9a96","Grey and dead: bare limbs, ash and pale dead grass under a flat overcast. No shafts","Ash-grey night fog","Dead orchard, burned church, ravines"],
+["5. Hollowheart","0% alive","#1c1b20,#26242a,#33302f,#4a4a50","Dead and nearly lightless even by day","Near-black night fog, with cold glow motes","Roots like ribs, the Hollowman's lair, no birdsong"]];
+$('zoneRows').innerHTML=zones.map(z=>`<tr><td>${z[0]}<br><small>${z[1]}</small></td><td>${z[2].split(',').map(c=>`<i title="${c}" style="display:inline-block;width:22px;height:22px;background:${c}"></i>`).join('')}<br>${z[3]}</td><td>${z[4]}</td><td>${z[5]}</td></tr>`).join('');
 const rad=[190,155,120,86,52];
 $('rings').innerHTML=zones.map((z,i)=>`<circle cx="200" cy="200" r="${rad[i]}" fill="${['#14181c','#192127','#1c262b','#202c32','#26343d'][i]}" stroke="#090c10" stroke-width="2"/><text x="200" y="${200-rad[i]+18}" text-anchor="middle" fill="#9aa6ae" font-size="12" font-family="Barlow Semi Condensed, sans-serif">${5-i}</text>`).join('');
 
-const budgets=[["Player character","10–14k","2k atlas","Shared skeleton; builder uses morph targets"],["Chihuahua","3–5k","1k","40 on screen; LOD1 at 1.5k"],["Minion","4–8k","1k","Gore profile uses swappable mesh pieces"],["The Hollowman","12–18k","2k","Single instance; extra bones for stop-motion"],["Tree","1–3k + impostor","1k atlas","Instanced, with billboard LOD"],["Camp tier set","20–40k","2k","One active tier at a time"],["Hollowed campsite part","0.5–3k","1k shared","Modular, so many variants share textures"]];
+const budgets=[["Player character","10–14k","2k atlas","Shared skeleton; builder uses morph targets"],["Chihuahua","3–5k","1k","40 on screen; LOD1 at 1.5k"],["Minion","4–8k","1k","Gore profile uses swappable mesh pieces"],["The Hollowman","12–18k","2k","Single instance; extra bones for stop-motion"],["Tree","2–6k near, under 0.9k mid, 2 far","1k atlas","Instanced; branching limbs with leaf cards, then a baked impostor"],["Undergrowth plant","under 0.6k","Shares the 1k atlas","Instanced, drawn within 22–60 m by preset"],["Camp tier set","20–40k","2k","One active tier at a time"],["Hollowed campsite part","0.5–3k","1k shared","Modular, so many variants share textures"]];
 $('budgetRows').innerHTML=budgets.map(b=>`<tr>${b.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
 
-const dos=["Let darkness hide most of the frame; players should look for things","Make the fire the warmest, brightest thing on screen","Keep creature silhouettes distinct and readable at distance","Give chihuahuas personality in pose and ears, even when still","Use sound and partial visibility before showing a full creature","Make every ring's fog colour different enough to tell where you are"];
-const donts=["Make it cartoony, retro or PS1, or chase photorealism","Use saturated colour outside fire, eyes, blood and rarity","Light scenes with neutral fill so nothing is hidden","Make chihuahuas cute-fluffy pets; they're ancient guardians","Show George's face clearly or explain him","Show graphic gore on teen player characters"];
+const dos=["At night, let darkness hide most of the frame; by day, let deep shade hide the few places that matter","Make the fire the warmest, brightest thing on screen","Keep creature silhouettes distinct and readable at distance","Give chihuahuas personality in pose and ears, even when still","Use sound and partial visibility before showing a full creature","Make every ring's greenery, light and night fog different enough to tell where you are","Give every daytime view one place the eye can't get into"];
+const donts=["Make it cartoony, retro or PS1, or chase photorealism","At night, use saturated colour outside fire, eyes, blood and rarity","Use fog as a wall to hide distance by day","Plant bare or single-card trees in a living ring","Light the night, or the dark places, with neutral fill so nothing is hidden","Make chihuahuas cute-fluffy pets; they're ancient guardians","Show George's face clearly or explain him","Show graphic gore on teen player characters"];
 $('doList').innerHTML=dos.map(d=>`<li>${d}</li>`).join('');
 $('dontList').innerHTML=donts.map(d=>`<li>${d}</li>`).join('');
 }

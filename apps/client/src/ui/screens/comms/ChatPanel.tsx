@@ -17,6 +17,7 @@ import {
   useComms,
   type ChatEntry,
 } from '../../../comms/comms-store';
+import { createPortal } from 'react-dom';
 import { dispatchIntent, useGameState } from '../../../state/game-store';
 import { viewStore } from '../../../state/view-store';
 import { isTyping } from '../inventory/open';
@@ -26,7 +27,16 @@ import { CommsNotice } from './CommsNotice';
 
 /** Lines the closed in-game log shows, and how long each stays before fading (ms). */
 const HUD_LINES = 5;
+/** With touch controls the idle feed is compact (#296 round 3): at most this many lines. */
+export const TOUCH_FEED_LINES = 2;
 const HUD_LINE_MS = 12_000;
+/**
+ * With touch controls a line stays a few seconds, then fades (#296 round 5 review: the feed sat
+ * over the game too long and too heavy).
+ */
+export const TOUCH_LINE_MS = 6_000;
+/** How long a line takes to fade out (matches the CSS transition). */
+const FADE_MS = 2_000;
 /** Show the character count once a message gets this close to the limit. */
 const COUNT_FROM = MAX_CHAT_LENGTH - 30;
 
@@ -75,7 +85,28 @@ function LobbyChatView() {
 }
 
 /** The in-game chat; `dock` goes beside the chat button (the ping button). */
-export function HudChat({ dock }: { dock?: ReactNode }) {
+/**
+ * The lines the idle in-game log shows: the newest few that are still fresh. With touch controls
+ * (`compact`) it is a two-line feed (#296 round 3).
+ */
+export function idleLines(
+  messages: readonly ChatEntry[],
+  now: number,
+  compact: boolean,
+): readonly ChatEntry[] {
+  return messages
+    .slice(compact ? -TOUCH_FEED_LINES : -HUD_LINES)
+    .filter((m) => now - m.receivedAt < (compact ? TOUCH_LINE_MS : HUD_LINE_MS));
+}
+
+export function HudChat({
+  dock,
+  dockSlot = null,
+}: {
+  dock?: ReactNode;
+  /** Where the chat and ping buttons go instead of the dock (the touch top-right row). */
+  dockSlot?: HTMLElement | null;
+}) {
   const messages = useComms((s) => s.messages);
   const open = useComms((s) => s.chatOpen);
   const me = useGameState((s) => s.localPlayerId);
@@ -83,9 +114,24 @@ export function HudChat({ dock }: { dock?: ReactNode }) {
   useChatKey();
   const panel = useRef<HTMLDivElement>(null);
   const keyboard = useKeyboardRoom(panel, open);
-  const shown = open
-    ? messages
-    : messages.slice(-HUD_LINES).filter((m) => now - m.receivedAt < HUD_LINE_MS);
+  const shown = open ? messages : idleLines(messages, now, dockSlot !== null);
+  const buttons = (
+    <div className={dockSlot ? `${styles.dock} ${styles.dockRound}` : styles.dock}>
+      <button
+        type="button"
+        className={`ui-interactive ${styles.iconButton}`}
+        onClick={() => openChat()}
+        aria-label="Chat"
+        aria-keyshortcuts="Enter T"
+        data-testid="open-chat"
+      >
+        <ChatIcon />
+        <span className={styles.buttonLabel}>Chat</span>
+        <kbd className={styles.key}>Enter</kbd>
+      </button>
+      {dock}
+    </div>
+  );
   const room: CSSProperties | undefined = keyboard
     ? ({
         ['--keyboard-inset' as string]: `${keyboard.inset}px`,
@@ -93,7 +139,14 @@ export function HudChat({ dock }: { dock?: ReactNode }) {
       } as CSSProperties)
     : undefined;
   return (
-    <div ref={panel} className={styles.hud} style={room} data-open={open} data-testid="chat-panel">
+    <div
+      ref={panel}
+      className={styles.hud}
+      style={room}
+      data-open={open}
+      data-feed={dockSlot ? 'top' : 'dock'}
+      data-testid="chat-panel"
+    >
       {shown.length > 0 && (
         <ChatLog
           // A fresh log each time it opens or closes: opening always starts at the newest line.
@@ -102,26 +155,15 @@ export function HudChat({ dock }: { dock?: ReactNode }) {
           me={me}
           className={open ? styles.hudLogOpen : styles.hudLog}
           fadeFrom={open ? undefined : now}
+          lifeMs={dockSlot ? TOUCH_LINE_MS : HUD_LINE_MS}
         />
       )}
       {open ? (
         <ChatInput autoFocus onDone={() => setChatOpen(false)} compact />
+      ) : dockSlot ? (
+        createPortal(buttons, dockSlot)
       ) : (
-        <div className={styles.dock}>
-          <button
-            type="button"
-            className={`ui-interactive ${styles.iconButton}`}
-            onClick={() => openChat()}
-            aria-label="Chat"
-            aria-keyshortcuts="Enter T"
-            data-testid="open-chat"
-          >
-            <ChatIcon />
-            <span className={styles.buttonLabel}>Chat</span>
-            <kbd className={styles.key}>Enter</kbd>
-          </button>
-          {dock}
-        </div>
+        buttons
       )}
     </div>
   );
@@ -148,12 +190,15 @@ export function ChatLog({
   me,
   className,
   fadeFrom,
+  lifeMs = HUD_LINE_MS,
 }: {
   messages: readonly ChatEntry[];
   me: string | null;
   className: string | undefined;
   /** With a time, lines fade over the last part of their stay (the idle in-game log). */
   fadeFrom?: number | undefined;
+  /** How long an idle line stays, fade included (ms). */
+  lifeMs?: number;
 }) {
   const list = useRef<HTMLOListElement>(null);
   // Whether the reader is at the newest line; a log starts there.
@@ -184,6 +229,21 @@ export function ChatLog({
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  // The idle feed (#296 round 4): a line that would be cut off at the top of its room is left out
+  // whole, oldest first, never drawn half there. Run after every render (it re-renders each
+  // second while idle), so a line comes back when there is room again.
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (fadeFrom === undefined || !el) return;
+    const items = Array.from(el.children) as HTMLElement[];
+    for (const li of items) li.style.removeProperty('display');
+    el.scrollTop = el.scrollHeight;
+    for (const li of items.slice(0, -1)) {
+      if (li.getBoundingClientRect().top >= el.getBoundingClientRect().top - 0.5) break;
+      li.style.display = 'none';
+      el.scrollTop = el.scrollHeight;
+    }
+  });
   const onScroll = () => {
     const el = list.current;
     if (!el) return;
@@ -199,10 +259,15 @@ export function ChatLog({
         aria-live="polite"
         aria-label="Chat messages"
         data-testid="chat-log"
+        // Every line on its way out: the feed's shared backing fades with them (#296 round 6).
+        data-fading={
+          fadeFrom !== undefined &&
+          messages.every((m) => fadeFrom - m.receivedAt > lifeMs - FADE_MS)
+        }
       >
         {messages.map((m) => {
           const age = fadeFrom === undefined ? 0 : fadeFrom - m.receivedAt;
-          const fading = age > HUD_LINE_MS - 3000;
+          const fading = age > lifeMs - FADE_MS;
           return (
             <li
               key={m.messageId}

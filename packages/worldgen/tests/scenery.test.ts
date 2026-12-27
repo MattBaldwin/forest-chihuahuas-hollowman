@@ -48,6 +48,7 @@ function clearance(p: WorldPrimitive, x: number, z: number): number {
   if (p.shape.type === 'CYLINDER') {
     return Math.hypot(p.position.x - x, p.position.z - z) - p.shape.radius;
   }
+  if (p.shape.type === 'BOX') throw new Error('The generator makes no boxes');
   // A log capsule lying along (cos yaw, 0, sin yaw), recovered from its rotation.
   const { x: qx, z: qz } = p.rotation;
   const len = Math.hypot(qx, qz) || 1;

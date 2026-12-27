@@ -42,7 +42,9 @@ export { transferStack, type TransferResult } from './inventory/transfer';
 export { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
 export { DEFAULT_COMBAT, STAT_LIMITS, type CombatConfig } from './combat/config';
 export {
+  canBlock,
   combatPhase,
+  dodgeTravelled,
   idleCombat,
   moveModifiers,
   msToTicks,
@@ -52,6 +54,9 @@ export {
   type MoveModifiers,
   type ResolvedAttack,
 } from './combat/combat';
+export { affordableActions, type AffordableActions } from './combat/afford';
+export { takesRoom, type Body } from './combat/bodies';
+export { rebasePush, stepInWanted } from './combat/step-in';
 export { mitigate, resolveHit, strikeHeight, sweepStrike, type HitOutcome } from './combat/hits';
 export {
   createWeaponLookup,

@@ -34,6 +34,16 @@ const DeathRulesType = defineContentType(
     reviveHealthShare: z.number().gt(0).max(1),
     /** Health a respawned player starts with, as a share of their maximum. */
     respawnHealthShare: z.number().gt(0).max(1).default(1),
+    /**
+     * Seconds after a respawn in which enemies let the player be, unless the player strikes one
+     * first: time to see where they are and pick up a stick (#394).
+     */
+    peaceSeconds: z.number().nonnegative().max(600).default(0),
+    /**
+     * Whether those who put a player down go away, if nobody else is standing for them to go for:
+     * else they wait where the player wakes (#394). One that belongs to a place goes back to it.
+     */
+    winnersLeave: z.boolean().default(false),
     /** What becomes of a bled-out player's equipped gear and carried items. */
     loss: z.enum(DEATH_LOSSES).default('DROPPED'),
     /**

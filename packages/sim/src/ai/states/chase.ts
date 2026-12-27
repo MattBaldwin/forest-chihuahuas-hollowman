@@ -1,5 +1,23 @@
 import { goTo, type AiState, type AiView, type Brain } from '../brain';
+import {
+  asNearAs,
+  besieges,
+  edgeSpot,
+  FIRE_EDGE,
+  PROWL_EDGE,
+  goesRound,
+  inSight,
+  placeInRow,
+  turnedBack,
+} from '../firelight';
+import { press, pressAt } from '../press';
 
+/** It presses round a target seen this lately (ticks); else it goes to where it was. */
+const PRESSES = 10;
+/** Out of its sight this long, seconds, and not where it last was, its target has got away... */
+const LOOKS_FOR_SECONDS = 1;
+/** ...which it knows this near that place, metres. */
+const THERE = 1;
 /** Spreads swarmers' places round a ring evenly whatever their number (radians). */
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 /** How far round from its approach a swarmer's place may be, radians (120°). */
@@ -9,18 +27,32 @@ const SLOT_REACHED = 1;
 /** How long past the time it should take to get there a swarmer keeps running for its place
  * before going straight in, seconds. */
 const SLOT_SECONDS = 2;
-/** How far outside the camp fire's keep-out it stands or prowls, metres (#52). */
-const FIRE_EDGE = 0.3;
 /** Prowling round the fire's edge: each goal this far on along it, metres. */
 const PROWL_STEP = 1.5;
-/** ...pacing back and forth up to this far either side of its target, metres along the edge. */
-const PROWL_SWING = 3;
+/** Several kept off the same target stand in a row, this far apart along the edge, metres... */
+const ROW_GAP = 4;
+/** ...each pacing up to this far either side of its place in it. */
+const ROW_SWING = 1.3;
+/** One alone paces back and forth up to this far either side of its target, metres along the edge. */
+const PROWL_SWING = 2;
+/** They gather where the one by the fire looks, and drift this far to and fro across it, metres... */
+const DRIFT = 9;
+/** ...once in this long, seconds: somebody always comes and goes at the edge of the light (#394). */
+const DRIFT_SECONDS = 60;
+/** It thinks again about where to prowl this often, ticks. */
+const PROWL_TICKS = 6;
+/** ...and where its place in the row is, this often. */
+const PLACE_TICKS = 20;
+/** Light it avoids reaches no further than this past the fire's keep-out, metres. */
+const LIGHT_REACHES = 8;
+/** Struck from inside the light, it paces this much further out for a while, metres (#394). */
+const GIVES_GROUND = 1.8;
 /** About a player's body radius, metres: how far the target's edge lies inside its centre. */
 const TARGET_BODY = 0.35;
 
 /**
  * Runs at its target: at it while it is seen, otherwise to where it was last known. Attacks once
- * in range; gives up past its leash or once the trail goes cold, and never chases a target it may
+ * in range and it is its turn (#372); gives up past its leash or once the trail goes cold, and never chases a target it may
  * not (#42 decides who is down, through `targetable`).
  */
 export const chase: AiState = {
@@ -29,6 +61,10 @@ export const chase: AiState = {
     // A swarmer's place round its target (#49): within 120° either side of where it comes from,
     // spread by its id, fixed for this chase.
     b.swarmSlot = null;
+    b.siegeLook = v.tick;
+    b.prowlAgain = v.tick;
+    b.placeAgain = v.tick;
+    b.siegeFrom = null;
     const me = v.position(b.eid);
     const there = b.target !== null ? v.position(b.target) : null;
     if (!b.def.ai.swarm || !me || !there) return;
@@ -61,7 +97,13 @@ export const chase: AiState = {
     }
     const memory = v.ticks(b.def.perception.memorySeconds);
     if (v.tick - b.seenAt > memory) return 'INVESTIGATE';
-    if (v.toBody(b.eid, target) <= v.attackReach(b)) return 'ATTACK';
+    const near = v.toBody(b.eid, target);
+    // Not its turn (#372): it presses round its target instead.
+    if (b.turn !== target && near <= pressAt(b, v) + 0.35 && v.tick - b.seenAt <= PRESSES) {
+      b.swarmSlot = null;
+      if (press(b, v, target)) return undefined;
+    }
+    if (b.turn === target && near <= v.attackReach(b)) return 'ATTACK';
     // Seen this perception: run at it; heard or lost for a moment: to where it was.
     const at = v.tick - b.seenAt <= v.config.perceptionEveryTicks ? v.position(target) : null;
     // A swarmer (#49) first runs to its own place on a ring round the target, so a pack comes
@@ -89,7 +131,12 @@ export const chase: AiState = {
       b.swarmSlot = null;
     }
     const aim = at ? { x: at.x, z: at.z } : b.lastKnown;
+    // Before a burning camp fire: no one where it last knew it to be, so it prowls on (#394).
+    const lost = !at && besieges(b, v) && v.tick - b.seenAt > v.ticks(LOOKS_FOR_SECONDS);
+    const gone = asNearAs(b, v, aim);
+    if (lost && gone && Math.hypot(gone.x - me.x, gone.z - me.z) <= THERE) return 'INVESTIGATE';
     if (aim && besideFire(b, v, me, aim)) return undefined;
+    if (aim && goesRound(b, v, me, aim)) return undefined;
     goTo(b, aim, 'RUN');
     b.face = null;
     return undefined;
@@ -102,8 +149,9 @@ const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /**
  * The campfire rule (#52) for a chaser that fears fire, whose target stands inside the fire's
  * keep-out. If it could strike from the nearest point on the edge, it goes there (and attacks
- * from outside). If not, it prowls: it comes round the edge to the target's side, then paces back
- * and forth along it at a walk, watching, never running on the spot. Returns whether it did.
+ * from outside). If not, it prowls: it comes round the edge to where the target looks, then paces
+ * back and forth along it at a walk, watching, never running on the spot. One that avoids light keeps
+ * out of the fire's as well, further out (`edgeSpot`). Returns whether it did.
  */
 function besideFire(
   b: Brain,
@@ -113,31 +161,50 @@ function besideFire(
 ): boolean {
   const out = v.keepOut(b);
   if (!out) return false;
-  const edge = out.r + FIRE_EDGE;
   const fromCentre = Math.hypot(aim.x - out.x, aim.z - out.z);
-  if (fromCentre >= edge) return false;
+  if (fromCentre >= out.r + (b.def.light.kind === 'AVOID' ? LIGHT_REACHES : FIRE_EDGE))
+    return false;
+  b.face = { x: aim.x, z: aim.z };
+  if (v.tick < b.prowlAgain && b.goal && !b.blocked) return true;
   const towards =
     fromCentre > 1e-3
       ? Math.atan2(aim.z - out.z, aim.x - out.x)
       : Math.atan2(me.z - out.z, me.x - out.x);
-  const ring = (a: number) => ({ x: out.x + Math.cos(a) * edge, z: out.z + Math.sin(a) * edge });
+  const near = edgeSpot(b, v, towards, FIRE_EDGE);
+  const edge = near ? Math.hypot(near.x - out.x, near.z - out.z) : out.r + FIRE_EDGE;
+  if (fromCentre >= edge) return false;
+  const back = v.tick < b.waryUntil ? GIVES_GROUND : 0;
+  const ring = (a: number) =>
+    edgeSpot(b, v, a, PROWL_EDGE + back) ?? {
+      x: out.x + Math.cos(a) * (edge + back),
+      z: out.z + Math.sin(a) * (edge + back),
+    };
   if (edge - fromCentre - TARGET_BODY <= v.attackReach(b)) {
-    goTo(b, ring(towards), 'RUN');
+    goTo(b, near ?? ring(towards), 'RUN');
     b.face = null;
     return true;
   }
+  b.prowlAgain = v.tick + PROWL_TICKS;
+  if (turnedBack(b, v, me)) return true;
   const mine = Math.atan2(me.z - out.z, me.x - out.x);
-  const step = PROWL_STEP / edge;
-  const swing = PROWL_SWING / edge;
-  const off = wrap(towards - mine);
-  let next: number;
-  if (Math.abs(off) > swing) {
-    next = mine + Math.sign(off) * step;
-  } else {
-    if (Math.abs(wrap(mine + b.prowlDir * step - towards)) > swing) b.prowlDir = -b.prowlDir;
-    next = mine + b.prowlDir * step;
+  // Several are spread along the edge in the order they stand in, so that none is in another's way.
+  const yaw = v.looks(b.target as number);
+  const before = yaw === null ? towards : inSight(out, aim, yaw, edge);
+  const row = v.inRow(b, b.target as number, out, before);
+  if (v.tick >= b.placeAgain) {
+    b.placeAgain = v.tick + PLACE_TICKS;
+    const drift =
+      yaw === null ? 0 : DRIFT * Math.sin((2 * Math.PI * v.tick) / v.ticks(DRIFT_SECONDS));
+    const middle = before + drift / edge;
+    b.prowlAt = placeInRow(b, v, middle, row, ROW_GAP / (out.r + FIRE_EDGE));
   }
-  goTo(b, ring(next), 'WALK');
-  b.face = { x: aim.x, z: aim.z };
+  const place = b.prowlAt;
+  const swing = (row.of > 1 ? ROW_SWING : PROWL_SWING) / edge;
+  const step = PROWL_STEP / edge;
+  const off = wrap(place - mine);
+  if (Math.abs(off) > swing) b.prowlDir = Math.sign(off);
+  const next = mine + b.prowlDir * step;
+  const tooNear = back > 0 && Math.hypot(me.x - out.x, me.z - out.z) < edge + back / 2;
+  goTo(b, ring(next), tooNear ? 'RUN' : 'WALK');
   return true;
 }

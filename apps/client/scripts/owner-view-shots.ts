@@ -8,9 +8,14 @@
  * Build and serve the end-to-end preview first (it exposes the debug handles):
  *   VITE_DEBUG_HANDLES=true pnpm --filter @fch/client exec vite build --outDir dist-e2e
  *   pnpm --filter @fch/client exec vite preview --outDir dist-e2e --port 5373
- * then `pnpm --filter @fch/client owner-view:shots -- <out dir> [base URL] [device filter]`.
+ * then `pnpm --filter @fch/client owner-view:shots -- <out dir> [base URL] [device filter] [phase]`.
+ * `SHOTS=01,09` takes only those shots (by number), for a quick before/after of one change.
+ *
+ * It also measures the night forest shots (#259): a frame whose median brightness is under
+ * `NIGHT_MEDIAN` is too dark to play on a phone in a lit room, and the script then exits with 1.
  */
 import { mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright';
 
@@ -18,11 +23,23 @@ const IOS_WEBGL = new URL('../../../tests/e2e/support/ios-webgl.ts', import.meta
 const { IOS_FLOAT_FILTERING_SCRIPT } = (await import(IOS_WEBGL)) as {
   IOS_FLOAT_FILTERING_SCRIPT: string;
 };
+// The PNG codec the asset pipeline already uses.
+const { PNG } = createRequire(
+  new URL('../../../tools/optimize-assets/package.json', import.meta.url),
+)('pngjs') as { PNG: { sync: { read(png: Buffer): { data: Buffer } } } };
 // `pnpm … owner-view:shots -- <out>` passes the `--` separator through: skip it.
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const out = resolve(args[0] ?? 'owner-view-shots');
 const base = args[1] ?? 'http://localhost:5373';
 const only = args[2];
+const onlyPhase = args[3]?.toUpperCase();
+/** The least median luma (0..255) of a frame under the trees at night, and the shots it holds for. */
+const NIGHT_MEDIAN = 15;
+const NIGHT_FOREST = /-night-(03|06|08)-/;
+const tooDark: string[] = [];
+const shots = process.env.SHOTS?.split(',').map((s) => s.trim().padStart(2, '0'));
+/** Whether shot `n` (two digits) is wanted. */
+const wanted = (n: string) => !shots || shots.includes(n);
 await mkdir(out, { recursive: true });
 
 const IPHONE_UA =
@@ -50,14 +67,27 @@ async function holdPhase(page: Page, phase: string): Promise<void> {
         __FCH__: {
           game: {
             setState(s: object): void;
-            getState(): { phase: string };
+            getState(): { phase: string; tick: number; phaseClock: { phase: string } | null };
             subscribe(f: () => void): void;
           };
         };
       }
     ).__FCH__.game;
     const hold = () => {
-      if (game.getState().phase !== p) game.setState({ phase: p, phaseClock: null });
+      // With a real clock (#296 round 4: the card always reads "Night 3 / 2:41 until dawn"),
+      // held at day 3 with 2:41 left whenever the server's own clock disagrees.
+      const st = game.getState();
+      if (st.phase !== p || st.phaseClock?.phase !== p) {
+        const now = st.tick * 50;
+        const clock = {
+          phase: p,
+          day: 3,
+          startedAtMs: now - 60_000,
+          endsAtMs: now + 161_000,
+          days: 10,
+        };
+        game.setState({ phase: p, phaseClock: clock });
+      }
     };
     game.subscribe(hold);
     hold();
@@ -98,59 +128,98 @@ async function tap(page: Page, label: string): Promise<void> {
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
 
+/** The median luma (0..255, Rec. 709) of a PNG. */
+function medianLuma(png: Buffer): number {
+  const { data } = PNG.sync.read(png);
+  const counts = new Uint32Array(256);
+  for (let i = 0; i < data.length; i += 4) {
+    counts[Math.round(0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!)]!++;
+  }
+  let seen = 0;
+  return counts.findIndex((n) => (seen += n) >= data.length / 8);
+}
+
 async function shoot(page: Page, name: string, settleMs = 2500): Promise<void> {
+  if (!wanted(/-(\d\d)-/.exec(name)?.[1] ?? '')) return;
   await page.waitForTimeout(settleMs);
-  await page.screenshot({ path: join(out, `${name}.png`), type: 'png', timeout: 300_000 });
-  console.log(`wrote ${name}.png`);
+  const png = await page.screenshot({
+    path: join(out, `${name}.png`),
+    type: 'png',
+    timeout: 300_000,
+  });
+  if (!NIGHT_FOREST.test(name)) return console.log(`wrote ${name}.png`);
+  const median = medianLuma(png);
+  console.log(`wrote ${name}.png (median luma ${median}, at least ${NIGHT_MEDIAN} wanted)`);
+  if (median < NIGHT_MEDIAN) tooDark.push(`${name}: ${median}`);
 }
 
 for (const [device, options] of Object.entries(DEVICES)) {
   if (only && !device.startsWith(only)) continue;
   for (const phase of PHASES) {
+    if (onlyPhase && phase !== onlyPhase) continue;
     const context = await browser.newContext(options);
     await context.addInitScript('window.__name = (f) => f; window.__FCH_FORCE_WARMUP__ = true;');
     await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
     const page = await context.newPage();
     page.on('pageerror', (e) => console.error(`${device}-${phase}: ${e.message}`));
-    await page.goto(`${base}/?quality=medium&dynres=0`);
-    await page.getByTestId('age-confirm').click();
-    await page.getByTestId('display-name').fill('Ana');
-    await page.getByTestId('menu-single-player').click();
-    await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
-    await holdPhase(page, phase);
-    await page.waitForTimeout(12_000);
     const tag = `${device}-${phase.toLowerCase()}`;
-    // 1. Spawn, untouched: exactly what the owner sees first.
-    await shoot(page, `${tag}-01-spawn`);
-    // 2. Flashlight off, then on again: a game starts with it on, and every later shot needs it.
-    await tap(page, 'Light');
-    await shoot(page, `${tag}-02-light-off`);
-    await tap(page, 'Light');
-    // 3. Running away from the camera, stick fully forward (gait, back view, forest ahead).
-    let release = await stick(page, 0, -1);
-    await shoot(page, `${tag}-03-running`, 3000);
-    await release();
-    // 4. Side profile: turn-to-move swings the body side-on to the camera.
-    release = await stick(page, 1, 0);
-    await shoot(page, `${tag}-04-profile`, 700);
-    await release();
-    // 5. Front: walk toward the camera (face, proportions, arms).
-    release = await stick(page, 0, 0.6);
-    await shoot(page, `${tag}-05-front`, 1200);
-    await release();
-    // 6. Standing in the forest, idle (trees, ground, fog, sky share of frame).
-    release = await stick(page, 0, -1);
-    await page.waitForTimeout(6000);
-    await release();
-    await shoot(page, `${tag}-06-forest-idle`, 1500);
-    // 7. Crouched.
-    await tap(page, 'Crouch');
-    await shoot(page, `${tag}-07-crouch`);
-    // 8. Sneaking away from the camera (#262): the crouch as it is mostly seen, in motion.
-    release = await stick(page, 0, -1);
-    await shoot(page, `${tag}-08-sneaking`, 2000);
-    await release();
+    const start = async (query: string) => {
+      await page.goto(`${base}/?quality=medium&dynres=0${query}`);
+      // The age gate shows once per context; a second start goes straight to the menu.
+      const gate = page.getByTestId('age-confirm');
+      await gate.or(page.getByTestId('display-name')).first().waitFor({ timeout: 120_000 });
+      if (await gate.isVisible()) await gate.click();
+      await page.getByTestId('display-name').fill('Ana');
+      await page.getByTestId('menu-single-player').click();
+      await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
+      await holdPhase(page, phase);
+      await page.waitForTimeout(12_000);
+    };
+    if (['01', '02', '03', '04', '05', '06', '07', '08'].some(wanted)) {
+      await start('');
+      // 1. Spawn, untouched: exactly what the owner sees first.
+      await shoot(page, `${tag}-01-spawn`);
+      // 2. Flashlight off, then on again: a game starts with it on, and every later shot needs it.
+      await tap(page, 'Light');
+      await shoot(page, `${tag}-02-light-off`);
+      await tap(page, 'Light');
+      // 3. Running away from the camera, stick fully forward (gait, back view, forest ahead).
+      let release = await stick(page, 0, -1);
+      await shoot(page, `${tag}-03-running`, 3000);
+      await release();
+      // 4. Side profile: turn-to-move swings the body side-on to the camera.
+      release = await stick(page, 1, 0);
+      await shoot(page, `${tag}-04-profile`, 700);
+      await release();
+      // 5. Front: walk toward the camera (face, proportions, arms).
+      release = await stick(page, 0, 0.6);
+      await shoot(page, `${tag}-05-front`, 1200);
+      await release();
+      // 6. Standing in the forest, idle (trees, ground, fog, sky share of frame).
+      release = await stick(page, 0, -1);
+      await page.waitForTimeout(6000);
+      await release();
+      await shoot(page, `${tag}-06-forest-idle`, 1500);
+      // 7. Crouched.
+      await tap(page, 'Crouch');
+      await shoot(page, `${tag}-07-crouch`);
+      // 8. Sneaking away from the camera (#262): the crouch as it is mostly seen, in motion.
+      release = await stick(page, 0, -1);
+      await shoot(page, `${tag}-08-sneaking`, 2000);
+      await release();
+    }
+    // 9. In front of something to use, the prompt up (#296: the prompt covered what it named).
+    // The test launch stands the player before a deadfall pile at the default camera pitch.
+    if (wanted('09')) {
+      await start('&kit=1&spawn=resource-node.deadfall-pile');
+      await page.getByTestId('interact-prompt').waitFor({ timeout: 120_000 });
+      await shoot(page, `${tag}-09-prompt`);
+    }
     await context.close();
   }
 }
 await browser.close();
+if (tooDark.length) {
+  console.error(`Too dark to play at night:\n  ${tooDark.join('\n  ')}`);
+  process.exitCode = 1;
+}

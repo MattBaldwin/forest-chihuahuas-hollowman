@@ -23,6 +23,7 @@ export interface SparSpawn {
   yaw: number;
   healthMax: number;
   stats?: { DAMAGE?: number; REACH?: number };
+  hitbox?: { radius: number; height: number };
 }
 
 /** The faction the sparring fighters are on (hostile to players). */
@@ -41,6 +42,25 @@ export function yawTowards(a: Point, b: Point): number {
   return Math.atan2(-(b.x - a.x), -(b.z - a.z));
 }
 
+/**
+ * How the duelist fights, for captures of a hurt player (#337): `damage` per blow (default 1, a
+ * scratch), and `behind` puts it behind the player instead of ahead to the right.
+ */
+export interface DuelistOptions {
+  damage?: number;
+  behind?: boolean;
+}
+
+/** The duelist options a page asks for (`?sparHit=N`, `?sparAt=behind`), test builds only. */
+export function duelistOptions(search: string): DuelistOptions {
+  const q = new URLSearchParams(search);
+  const hit = Number(q.get('sparHit'));
+  return {
+    ...(Number.isFinite(hit) && hit > 0 ? { damage: Math.min(hit, 100) } : {}),
+    ...(q.get('sparAt') === 'behind' ? { behind: true } : {}),
+  };
+}
+
 /** The executioner, standing over `victim` and facing it. */
 export function executionerOver(victim: Point): SparSpawn {
   const spot = { x: victim.x + 1.05, y: victim.y, z: victim.z };
@@ -54,7 +74,17 @@ export function executionerOver(victim: Point): SparSpawn {
 }
 
 /** Where the sparring fighters stand, given the local player and the sparring teen. */
-export function sparSpawns(player: Point & { yaw: number }, teen: Point | null): SparSpawn[] {
+export function sparSpawns(
+  player: Point & { yaw: number },
+  teen: Point | null,
+  targetHealth = 12,
+  targetAhead = 1.05,
+  alone = false,
+  targetHeight?: number,
+  targetFights = false,
+  others: readonly { ahead: number; right: number }[] = [],
+  duelistOpts: DuelistOptions = {},
+): SparSpawn[] {
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
   // The player's right hand side.
@@ -70,8 +100,8 @@ export function sparSpawns(player: Point & { yaw: number }, teen: Point | null):
   // they read as separate fighters and the target's right (where a swing's spray goes) is open,
   // and the target is outside the duelist's swing (its arc and reach), which finds only the
   // player.
-  const target = at(1.05, -0.3);
-  const duelist = at(1.2, 1.2);
+  const target = at(targetAhead, alone ? 0 : -0.3);
+  const duelist = duelistOpts.behind ? at(-1.4, 0.3) : at(1.2, 1.2);
   const out: SparSpawn[] = [
     {
       role: 'DUELIST',
@@ -79,10 +109,29 @@ export function sparSpawns(player: Point & { yaw: number }, teen: Point | null):
       yaw: yawTowards(duelist, player),
       healthMax: 400,
       // Light blows (a scratch each), so a reviewer who never blocks is not downed by it.
-      stats: { DAMAGE: 1, REACH: 1.5 },
+      stats: { DAMAGE: duelistOpts.damage ?? 1, REACH: 1.5 },
     },
-    { role: 'TARGET', position: target, yaw: yawTowards(target, player), healthMax: 12 },
+    {
+      role: 'TARGET',
+      position: target,
+      yaw: yawTowards(target, player),
+      healthMax: targetHealth,
+      ...(targetHeight
+        ? { hitbox: { radius: targetHeight > 2.2 ? 0.5 : 0.35, height: targetHeight } }
+        : {}),
+    },
   ];
+  // A target that fights back throws the duelist's blows from where it stands.
+  if (alone) {
+    const lone = out
+      .filter((o) => o.role === 'TARGET')
+      .map((o): SparSpawn => (targetFights ? { ...o, role: 'DUELIST', stats: { DAMAGE: 1 } } : o));
+    for (const other of others) {
+      const spot = at(other.ahead, other.right);
+      lone.push({ ...lone[0]!, position: spot, yaw: yawTowards(spot, player) });
+    }
+    return lone;
+  }
   if (teen) out.push(executionerOver(teen));
   return out;
 }
@@ -132,7 +181,13 @@ export function sparDownsYou(search: string, allowed = DEBUG_HANDLES): boolean {
  * stays down for ten minutes and blows no longer shorten it, so the teen's fade (#40) holds for
  * review instead of bleeding out and waking at camp (#42).
  */
-export function sparDeathRules(rules: DeathRulesDef): DeathRulesDef {
+export function sparDeathRules(rules: DeathRulesDef, search = ''): DeathRulesDef {
+  // `&sparBleed=real` (#296 round 10 review): the content's own bleed-out, so a capture shows
+  // its ring full, half gone and in its last quarter at the real pace. Blows still don't shorten it.
+  // Round 12 blind review: the team's length (40 s), alone too. Single player marks every downed
+  // player alone (8 s), so the teen's ring was drawn over 8 s, not the 40 s a teammate has.
+  if (new URLSearchParams(search).get('sparBleed') === 'real')
+    return { ...rules, aloneBleedOutSeconds: rules.bleedOutSeconds, hitSeconds: 0 };
   return { ...rules, bleedOutSeconds: 600, aloneBleedOutSeconds: 600, hitSeconds: 0 };
 }
 
@@ -145,4 +200,57 @@ export const DOWN_YOU_AFTER = 3;
  */
 export function sparDownRules(rules: DeathRulesDef): DeathRulesDef {
   return { ...rules, aloneBleedOutSeconds: rules.bleedOutSeconds };
+}
+
+/**
+ * `?sparhp=60`: the target's health, for recordings of a whole chain (#310); undefined when not
+ * asked for. Such a target also stands alone, straight ahead at a weapon's length, not a fist's. Only where `?spar=1`
+ * is honoured.
+ */
+export function sparTargetHealth(search: string): number | undefined {
+  const hp = Number(new URLSearchParams(search).get('sparhp') ?? Number.NaN);
+  return hp >= 1 && hp <= 1000 ? hp : undefined;
+}
+
+/** How far ahead a target with `?sparhp` stands (m). */
+export const SPAR_WEAPON_LENGTH = 1.35;
+
+/** `?spartall=2.6`: that target's height (m), to record swings at low and tall ones (#330). */
+export function sparHeight(search: string): number | undefined {
+  const m = Number(new URLSearchParams(search).get('spartall') ?? Number.NaN);
+  return DEBUG_HANDLES && m >= 0.4 && m <= 8 ? m : undefined;
+}
+
+/** `?sparfoe=enemy.hollowed`: real enemies, with their AI, stand where the targets would. */
+export function sparFoe(search: string): string | undefined {
+  return (DEBUG_HANDLES && new URLSearchParams(search).get('sparfoe')) || undefined;
+}
+
+/** `?sparfights=1`: that target throws a light attack every 2.5 s, to record a real exchange. */
+export function sparFights(search: string): boolean {
+  return DEBUG_HANDLES && new URLSearchParams(search).get('sparfights') === '1';
+}
+
+/** `?sparflat=1`: that target fights with one slow swing, flat at head height, to duck (#333). */
+export function sparFlat(search: string): boolean {
+  return DEBUG_HANDLES && new URLSearchParams(search).get('sparflat') === '1';
+}
+
+/** `?sparothers=2.5:1.5,3:-1`: more enemies like it, each so far ahead and to the right (m, #310). */
+export function sparOthers(search: string): { ahead: number; right: number }[] {
+  if (!DEBUG_HANDLES) return [];
+  const near = (m: number | undefined): m is number => m !== undefined && Math.abs(m) < 20;
+  return (new URLSearchParams(search).get('sparothers') ?? '')
+    .split(',')
+    .slice(0, 8)
+    .flatMap((spot) => {
+      const [ahead, right] = spot.split(':').map(Number);
+      return ahead && near(ahead) && near(right) ? [{ ahead, right }] : [];
+    });
+}
+
+/** `?sparat=1.9`: where that target stands instead (m ahead), to record a blow at any distance. */
+export function sparDistance(search: string): number {
+  const at = Number(new URLSearchParams(search).get('sparat') ?? Number.NaN);
+  return DEBUG_HANDLES && at > 0 && at < 20 ? at : SPAR_WEAPON_LENGTH;
 }
