@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
-import { MathUtils, MeshBasicMaterial, Vector3 } from 'three';
+import { MathUtils, MeshBasicMaterial, type Object3D, Vector3 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
@@ -133,6 +133,13 @@ function clearance(mesh: BodyMesh, light: FlashlightHold): () => number {
   };
 }
 
+/** The game's own rig and the trial's clips: the same for every run, and a quarter of each one's time. */
+let made: ReturnType<typeof make> | undefined;
+async function make() {
+  const rig = await loadRealRig('FEMININE');
+  return { rig, clips: trialClips(rig) };
+}
+
 /** The trial's player, led about as the rules would: `lead` says how fast and which way at a time. */
 async function led(
   seconds: number,
@@ -144,7 +151,7 @@ async function led(
   look: (t: number) => number = () => 0,
   lit: (t: number) => boolean = () => true,
 ): Promise<Seen[]> {
-  const rig = await loadRealRig('FEMININE');
+  const { rig, clips } = await (made ??= make());
   const source = clone(rig.source);
   source.updateMatrixWorld(true);
   looseEnds(source);
@@ -166,15 +173,21 @@ async function led(
   source.add(skinOn(source, body, new MeshBasicMaterial()));
   source.children.unshift(carriage);
   carriage.parent = source;
-  const view = new CharacterView(PLAYER_RIGS.FEMININE, source, trialClips(rig));
+  const view = new CharacterView(PLAYER_RIGS.FEMININE, source, clips);
   view.groundAt = drawnHeight;
   view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'FEMININE' });
-  const bone = (name: string) => view.root.getObjectByName(name)!;
+  const bones = new Map<string, Object3D>();
+  const bone = (name: string) => {
+    const own = bones.get(name) ?? view.root.getObjectByName(name)!;
+    bones.set(name, own);
+    return own;
+  };
   const v = new Vector3();
   const lens = new Vector3();
   const light = new FlashlightHold(createFlashlightModel(8));
   const clear = clearance(view.root.getObjectByName('TrialPlayer') as BodyMesh, light);
   const worn = bone('Chest').worldToLocal(bone('Pack').getWorldPosition(new Vector3()));
+  const carried = bone('Carriage') as Carriage;
   const seen: Seen[] = [];
   let [x, z] = [0, -3];
   for (now = 0; now < seconds; now += DT) {
@@ -204,29 +217,30 @@ async function led(
       new Vector3(),
     );
     view.root.updateMatrixWorld(true); // the scene's own pass, after the flashlight's
+    const at = (name: string, out = new Vector3()) =>
+      out.setFromMatrixPosition(bone(name).matrixWorld);
     const sole = (end: 0 | 1) =>
       SIDES.map((side, i) => {
         v.copy(soles[i]![end]).applyMatrix4(bone(`Foot${side}`).matrixWorld);
         return { x: v.x, z: v.z, y: v.y - drawnHeight(v.x, v.z) };
       });
     const [left, right] = SIDES.map((side) => {
-      const knee = bone(`LowerLeg${side}`).getWorldPosition(new Vector3());
-      const ankle = bone(`Foot${side}`).getWorldPosition(new Vector3());
+      const knee = at(`LowerLeg${side}`);
+      const ankle = at(`Foot${side}`);
       return Array.from({ length: 13 }, (_, k) => knee.clone().lerp(ankle, k / 12));
     });
-    const place = (name: string) => bone(name).getWorldPosition(new Vector3());
-    const [from, across] = [place('UpperArmL'), place('UpperArmR')];
+    const [from, across] = [at('UpperArmL'), at('UpperArmR')];
     const chest = from.clone().add(across).multiplyScalar(0.5);
     across.sub(from).setY(0).normalize();
     const front = new Vector3(across.z, 0, -across.x);
     const inBody = (name: string) => {
-      const off = place(name).sub(chest);
+      const off = at(name).sub(chest);
       return { ahead: off.dot(front), right: off.dot(across) };
     };
     const sight = chest.clone().sub(eye).setY(0).normalize();
-    const past = place('HandR').sub(chest).setY(0);
+    const past = at('HandR').sub(chest).setY(0);
     const aside = Math.abs(past.x * sight.z - past.z * sight.x);
-    const height = (name: string) => bone(name).getWorldPosition(v).y - own;
+    const height = (name: string) => at(name, v).y - own;
     seen.push({
       at: now,
       feet: sole(1),
@@ -236,15 +250,15 @@ async function led(
         ...SIDES.map((side, i) =>
           Math.min(sole(0)[i]!.y, sole(1)[i]!.y) > 0.03
             ? 0
-            : place(`Foot${side}`)
-                .sub(place(`UpperLeg${side}`))
+            : at(`Foot${side}`)
+                .sub(at(`UpperLeg${side}`))
                 .setY(0)
                 .length(),
         ),
       ),
       lean: MathUtils.radToDeg(
-        place('Neck')
-          .sub(place('Hips'))
+        at('Neck')
+          .sub(at('Hips'))
           .angleTo(new Vector3(0, 1, 0)),
       ),
       shins: Math.min(...left!.flatMap((a) => right!.map((b) => a.distanceTo(b)))),
@@ -258,8 +272,8 @@ async function led(
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
       top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
-      scurries: (view.root.getObjectByName('Carriage') as Carriage).scurries,
-      pack: bone('Pack').getWorldPosition(v).distanceTo(bone('Chest').localToWorld(worn.clone())),
+      scurries: carried.scurries,
+      pack: at('Pack', v).distanceTo(bone('Chest').localToWorld(worn.clone())),
     });
   }
   return seen;
