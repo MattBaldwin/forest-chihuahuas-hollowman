@@ -1,7 +1,13 @@
 /*
- * While a scene loads (#353): one line in the lore face over the menu's backdrop (the trees and
- * the fire's glow stay drawn behind it), centred, with the title's ember glow. A slow breath on
- * the line says the game hasn't stopped; still for players who ask for less motion.
+ * While a scene loads (#353). Its own composition, in CSS only: an opaque night (near-black blue,
+ * darkest at the edges) with one wide ember glow just under the line, as if a fire burned below
+ * the words. It melts in over the screen that was tapped and melts out over the first game frame
+ * (`--scene-fade`, set from `SCENE_FADE_MS`), so no frame is cut, blank or black.
+ *
+ * Still, on purpose: any endless animation here (a breathing glow or line) made the load itself
+ * about 0.5 s slower at a 4× CPU slowdown with software rendering, as the compositor redrew the
+ * screen 60 times a second for the CPU the load needs. No grain either: Chrome dithers the
+ * gradients, which show no rings on 3× captures even with the contrast stretched 8×.
  */
 .root {
   position: absolute;
@@ -14,7 +20,43 @@
   pointer-events: auto;
 }
 .shown {
-  background: radial-gradient(ellipse at 50% 55%, rgb(9 12 16 / 0%) 0%, rgb(9 12 16 / 45%) 100%);
+  isolation: isolate;
+  overflow: hidden;
+  background-color: #05080c;
+  background-image: radial-gradient(
+    ellipse 120% 95% at 50% 46%,
+    #0d141c 0%,
+    #0a1017 38%,
+    #070b10 70%,
+    #04070a 100%
+  );
+  animation: melt-in var(--scene-fade) ease-out both;
+}
+/* Leaving: the game is ready and drawing under it, and taps already go to the game. */
+.leaving {
+  animation: melt-out var(--scene-fade) ease-in both;
+  pointer-events: none;
+}
+/* The fire under the words: a wide, soft core and a wider, fainter halo. */
+.shown::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image:
+    radial-gradient(
+      ellipse min(78vw, 72vh) min(30vw, 26vh) at 50% calc(50% + min(7vw, 6vh)),
+      rgb(255 122 47 / 34%) 0%,
+      rgb(232 96 34 / 20%) 30%,
+      rgb(122 47 16 / 9%) 62%,
+      rgb(122 47 16 / 0%) 100%
+    ),
+    radial-gradient(
+      ellipse min(130vw, 120vh) min(62vw, 54vh) at 50% calc(50% + min(10vw, 9vh)),
+      rgb(255 122 47 / 7%) 0%,
+      rgb(122 47 16 / 4%) 45%,
+      rgb(122 47 16 / 0%) 100%
+    );
 }
 .line {
   margin: 0;
@@ -26,19 +68,23 @@
   text-shadow:
     0 0 24px rgb(255 122 47 / 30%),
     0 1px 2px rgb(0 0 0 / 80%);
-  animation:
-    arrive var(--transition-slow) both,
-    breathe 2.4s ease-in-out 0.4s infinite;
+  animation: arrive var(--transition-slow) both;
 }
-@keyframes arrive {
+@keyframes melt-in {
   from {
-    opacity: 0.5;
-    transform: translateY(4px);
+    opacity: 0;
   }
 }
-@keyframes breathe {
-  50% {
+@keyframes melt-out {
+  to {
+    opacity: 0;
+  }
+}
+/* From 0.72: even arriving, the line keeps 6.9:1 against the brightest of the glow behind it. */
+@keyframes arrive {
+  from {
     opacity: 0.72;
+    transform: translateY(4px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

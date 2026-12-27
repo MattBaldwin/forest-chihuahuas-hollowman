@@ -87,6 +87,13 @@ describe('UI', () => {
     expect(shown).toContain('data-testid="scene-loading-line"');
     expect(shown).toContain('Into the forest…');
     expect(shown).toContain('role="status"');
+    expect(shown).toContain('--scene-fade:200ms');
+    expect(shown).not.toContain('data-leaving');
+    // Melting out over the next scene: still the line, no longer busy.
+    const leaving = renderToStaticMarkup(<SceneLoading to="GAME" shown leaving />);
+    expect(leaving).toContain('data-leaving="true"');
+    expect(leaving).toContain('aria-busy="false"');
+    expect(leaving).toContain('Into the forest…');
     expect(sceneLoadingLine('LOBBY')).toBe('Loading…');
     expect(sceneLoadingLine(null)).toBe('Loading…');
     expect(SCENE_LOADING_DELAY_MS).toBe(300);

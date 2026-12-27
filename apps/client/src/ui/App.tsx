@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { SceneId } from '../scenes/types';
 import { useApp } from './app-context';
 import { BuilderScreen } from './screens/BuilderScreen';
@@ -35,13 +35,42 @@ function Screen() {
   const loading = useApp((s) => s.loading);
   const loadingTo = useApp((s) => s.loadingTo);
   const late = useLate(loading, SCENE_LOADING_DELAY_MS);
-  const screen = !loading || (!late && HELD.has(scene)) ? <SceneScreen scene={scene} /> : null;
+  // The tapped screen stays under the loading screen until it has melted in over it: told by the
+  // fade's own end, not a timer, which a busy CPU would fire early.
+  const [covered, setCovered] = useState(false);
+  useEffect(() => setCovered(false), [loading]);
+  // Once the next scene is up, the loading screen melts out over it rather than being cut, and
+  // goes when the fade ends.
+  const [lingering, setLingering] = useState(false);
+  useEffect(() => {
+    if (loading) setLingering(late);
+  }, [loading, late]);
+  const leaving = lingering && !loading;
+  const cover = useCallback(() => setCovered(true), []);
+  const endLinger = useCallback(() => setLingering(false), []);
+  const to = useLast(loadingTo);
+  const screen = !loading || (!covered && HELD.has(scene)) ? <SceneScreen scene={scene} /> : null;
   return (
     <>
       {screen}
-      {loading && <SceneLoading to={loadingTo} shown={late} />}
+      {(loading || leaving) && (
+        <SceneLoading
+          to={to}
+          shown={late || leaving}
+          leaving={leaving}
+          onCovered={cover}
+          onGone={endLinger}
+        />
+      )}
     </>
   );
+}
+
+/** The last value that wasn't null: the scene being loaded, still named while it melts out. */
+function useLast<T>(value: T | null): T | null {
+  const [last, setLast] = useState(value);
+  if (value !== null && value !== last) setLast(value);
+  return value ?? last;
 }
 
 /** True once `on` has held for `ms`; false again as soon as it is off. */
