@@ -14,7 +14,9 @@ import {
   stepText,
   withEvents,
   withPhase,
-  withPosition,
+  trackWalk,
+  walkTarget,
+  withWalk,
   withState,
   type GuideProgress,
 } from './guide-model';
@@ -52,11 +54,15 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   useEffect(() => {
     const at = (s: ReturnType<typeof gameStore.getState>) =>
       s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform;
+    // Not a state set per snapshot: only when the walk the guide counts changes (#393, React #185).
+    const track = trackWalk(walkTarget(guideSteps()), (walk) =>
+      setProgress((p) => withWalk(p, walk)),
+    );
     const first = at(gameStore.getState());
-    if (first) setProgress((p) => withPosition(p, first));
+    if (first) track(first);
     return gameStore.subscribe((s) => {
       const t = at(s);
-      if (t) setProgress((p) => withPosition(p, t));
+      if (t) track(t);
     });
   }, []);
   useEffect(() => {

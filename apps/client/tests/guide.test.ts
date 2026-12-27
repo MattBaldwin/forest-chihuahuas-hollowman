@@ -9,7 +9,11 @@ import {
   stepText,
   withEvents,
   withPhase,
+  WALK_STEP,
+  trackWalk,
+  walkTarget,
   withPosition,
+  withWalk,
   withState,
 } from '../src/ui/guide/guide-model';
 import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
@@ -85,6 +89,29 @@ describe('the first minutes guide (#296, the playable build)', () => {
         ME,
       ),
     ).toBe(null);
+  });
+
+  it('sets the walk a few times in a run, not on every snapshot (#393, React #185)', () => {
+    // 200 m straight out at 5 m/s, a snapshot every 50 ms: 800 positions. The guide must hear of
+    // the walk only when what it counts changes, or a slow phone hits React's update limit.
+    const upTo = walkTarget(steps());
+    expect(upTo).toBe(3);
+    const walks: number[] = [];
+    const track = trackWalk(upTo, (w) => walks.push(w.walked));
+    for (let i = 0; i <= 800; i++) track({ x: 10 + i * 0.25, z: -4 });
+    expect(walks.length).toBeLessThanOrEqual(1 + upTo / WALK_STEP);
+    expect(walks.at(-1)).toBe(3);
+    // Standing still, or walking back and forth inside what is counted: nothing more.
+    for (let i = 0; i < 400; i++) track({ x: 10 + (i % 7), z: -4 });
+    expect(walks.length).toBeLessThanOrEqual(1 + upTo / WALK_STEP);
+    // And the walk it hands over finishes the walk step.
+    let p = withPhase(NO_PROGRESS, 'DAY', 1);
+    const seen: Parameters<typeof withWalk>[1][] = [];
+    const track2 = trackWalk(upTo, (w) => seen.push(w));
+    track2({ x: 0, z: 0 });
+    track2({ x: 4, z: 0 });
+    for (const w of seen) p = withWalk(p, w);
+    expect(currentStep(steps(), p)?.id).toBe('guide-step.search');
   });
 
   it('walks the steps in order as the sim says each is done', () => {

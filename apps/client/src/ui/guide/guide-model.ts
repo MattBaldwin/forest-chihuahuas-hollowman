@@ -74,10 +74,55 @@ export function withEvents(
 }
 
 /** Progress with the player now at `at`. */
-export function withPosition(progress: GuideProgress, at: { x: number; z: number }): GuideProgress {
+export function withPosition(
+  progress: GuideProgress,
+  at: { x: number; z: number },
+  upTo = Number.POSITIVE_INFINITY,
+): GuideProgress {
   if (!progress.start) return { ...progress, start: { x: at.x, z: at.z } };
   const d = Math.hypot(at.x - progress.start.x, at.z - progress.start.z);
-  return d > progress.walked ? { ...progress, walked: d } : progress;
+  // In whole steps, and no further than any step asks: running on changes nothing the guide shows,
+  // so it must not change the progress either (#393: see `trackWalk`).
+  const walked = Math.min(upTo, Math.floor(d / WALK_STEP) * WALK_STEP);
+  return walked > progress.walked ? { ...progress, walked } : progress;
+}
+
+/** How finely the distance walked is kept, metres. */
+export const WALK_STEP = 0.5;
+
+/** The farthest any step asks the player to walk, metres (0: none asks). */
+export function walkTarget(steps: readonly GuideStepDef[]): number {
+  let most = 0;
+  for (const s of steps) if (s.done?.kind === 'WALKED') most = Math.max(most, s.done.meters);
+  return most;
+}
+
+/**
+ * Follows the player's position, snapshot by snapshot, and calls `changed` only when the walk the
+ * guide counts changes: a few times in a game, not 20 times a second while they run (#393: a
+ * React state set on every snapshot, on a slow or stalled main thread, reached React's limit of
+ * 50 nested updates and the whole HUD went, error #185).
+ */
+export function trackWalk(
+  upTo: number,
+  changed: (walk: Pick<GuideProgress, 'start' | 'walked'>) => void,
+): (at: { x: number; z: number }) => void {
+  let mine: GuideProgress = NO_PROGRESS;
+  return (at) => {
+    const next = withPosition(mine, at, upTo);
+    if (next === mine) return;
+    mine = next;
+    changed({ start: next.start, walked: next.walked });
+  };
+}
+
+/** `progress` with the walk from `trackWalk`. */
+export function withWalk(
+  progress: GuideProgress,
+  walk: Pick<GuideProgress, 'start' | 'walked'>,
+): GuideProgress {
+  if (progress.start === walk.start && progress.walked >= walk.walked) return progress;
+  return { ...progress, start: walk.start, walked: Math.max(progress.walked, walk.walked) };
 }
 
 /** Progress with the phase clock at `phase` on `day`. */
