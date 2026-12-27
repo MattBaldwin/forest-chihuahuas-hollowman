@@ -160,6 +160,12 @@ keep-out lays siege to it (`ai/firelight.ts`):
 - `waves.atLeast` (0 in the content, `SimOptions.nightWaveAtLeast` for one game) come even without any
   Mark, from the tables of the zone camp is in. Who beat every visitor by day had an empty night.
 - A Hollowed on the move is heard: an emitter with `onTheMove`, slowed steps through the leaves.
+- Nobody standing in the safe ground is struck: from outside it no one gets a turn at them, and it is prowled
+  round instead. Up to 0.9 m inside the edge they used to be, though the light said otherwise. A blow already on
+  its way still lands, and an arm's length outside the safe ground they still strike.
+- What looks lit is safe, and the other way round. The fire's light falls off with distance instead of its square
+  and ends 1.35 times as far out as its radius (`scene-lighting.ts`), so it warms flat ground up to the edge of the
+  safe ground at every fuel level. Before, that edge was dark at 8.9 m with a full fire, lit to about 5 m.
 - Struck by someone standing inside the light, where it may not follow, it backs 1.8 m further out for
   6 s, and then comes to the edge again.
 - The fire burns out: they come in and circle, but nobody strikes for `breathSeconds` (13), and for

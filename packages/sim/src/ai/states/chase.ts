@@ -99,7 +99,12 @@ export const chase: AiState = {
     if (v.tick - b.seenAt > memory) return 'INVESTIGATE';
     const near = v.toBody(b.eid, target);
     // Not its turn (#372): it presses round its target instead.
-    if (b.turn !== target && near <= pressAt(b, v) + 0.35 && v.tick - b.seenAt <= PRESSES) {
+    if (
+      b.turn !== target &&
+      !v.sheltered(b) &&
+      near <= pressAt(b, v) + 0.35 &&
+      v.tick - b.seenAt <= PRESSES
+    ) {
       b.swarmSlot = null;
       if (press(b, v, target)) return undefined;
     }
@@ -148,8 +153,8 @@ const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
  * The campfire rule (#52) for a chaser that fears fire, whose target stands inside the fire's
- * keep-out. If it could strike from the nearest point on the edge, it goes there (and attacks
- * from outside). If not, it prowls: it comes round the edge to where the target looks, then paces
+ * keep-out. Between the safe ground and the keep-out it goes to the nearest point on the edge and
+ * strikes from there. Nobody in the safe ground is struck (#394); there it prowls: it comes round the edge to where the target looks, then paces
  * back and forth along it at a walk, watching, never running on the spot. One that avoids light keeps
  * out of the fire's as well, further out (`edgeSpot`). Returns whether it did.
  */
@@ -179,7 +184,7 @@ function besideFire(
       x: out.x + Math.cos(a) * (edge + back),
       z: out.z + Math.sin(a) * (edge + back),
     };
-  if (edge - fromCentre - TARGET_BODY <= v.attackReach(b)) {
+  if (!v.sheltered(b) && edge - fromCentre - TARGET_BODY <= v.attackReach(b)) {
     goTo(b, near ?? ring(towards), 'RUN');
     b.face = null;
     return true;

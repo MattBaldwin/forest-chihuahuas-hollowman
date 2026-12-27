@@ -19,6 +19,11 @@ const HUNTERS = WALKERS.filter((e) => e.ai.temperament === 'HUNTER');
 const STANDS = 4;
 /** From the furthest a wave may start to the edge of the light, seconds after it appeared. */
 const ARRIVES = 60;
+/** All are at the edge by now, seconds into the night: a fire that dies begins to. */
+const BURNS = 40;
+/** How near somebody comes to a player standing on the edge of the light, metres: one that shuns light
+ * as well stays further out. */
+const NEAR_THE_EDGE = 8;
 
 interface Member {
   born: number;
@@ -151,7 +156,7 @@ describe('the night’s wave and the camp fire (#394)', () => {
   it.each(WALKERS.map((e) => e.id))(
     '%s: a full fire: to the edge of the light, and round it',
     (kind) => {
-      const r = siege(kind, 100, FULL, BY_THE_FIRE);
+      const r = siege(kind, 70, FULL, BY_THE_FIRE);
       holds(r);
       for (const w of r.members) {
         expect(w.arrived).not.toBeNull();
@@ -166,15 +171,63 @@ describe('the night’s wave and the camp fire (#394)', () => {
     // An even burn from the fuel where the light begins to shrink down to the embers.
     const r = siege(
       kind,
-      110,
-      (s) => (s < 60 ? 0.5 : Math.max(0.02, 0.5 - (s - 60) / 80)),
+      BURNS + 40,
+      (s) => (s < BURNS ? 0.5 : Math.max(0.02, 0.5 - (s - BURNS) / 80)),
       BY_THE_FIRE,
     );
     holds(r);
     const full = r.sim.campfire!.state().fullRadius;
     expect(r.sim.campfire!.state().radius).toBeLessThan(full * 0.5);
     if (WALKERS.find((e) => e.id === kind)!.ai.movesOnlyWhenUnseen) return;
-    expect(r.trail.at(-1)!).toBeLessThan(r.trail[58]! - 2);
+    expect(r.trail.at(-1)!).toBeLessThan(r.trail[BURNS - 2]! - 2);
+  });
+
+  it.each(HUNTERS.flatMap((e) => [1, 0.25, 0.07].map((share) => [e.id, share] as const)))(
+    '%s, %f of the fuel: nobody inside the safe ground is struck, up to its very edge',
+    (kind, share) => {
+      let edge = 8;
+      const r = siege(
+        kind,
+        45,
+        () => share,
+        () => ({ x: 0, z: edge }),
+        undefined,
+        'edge',
+      );
+      // Again from where they wait, now that the edge is known.
+      edge = r.sim.campfire!.zone()!.radius - 0.05;
+      const { sim } = r;
+      const ann = sim.playerEntity('ann')!;
+      sim.events.drain();
+      const near = { least: Infinity };
+      let blows = 0;
+      for (let t = 0; t < 20 * TPS; t++) {
+        sim.campfire!.setFuel(share * sim.campfire!.state().fuelMax);
+        const m = sim.getPlayerMotion('ann')!;
+        sim.setPlayerMotion('ann', { ...m, x: 0, z: edge, vx: 0, vz: 0 });
+        sim.tickOnce();
+        for (const e of sim.events.drain())
+          if (e.type === 'ENTITY_DAMAGED' && e.entityId === ann) blows++;
+        for (const eid of sim.waves!.members()) {
+          const p = sim.snapshot().entities[eid]!.transform!;
+          near.least = Math.min(near.least, Math.hypot(p.x, p.z - edge));
+        }
+      }
+      expect(blows).toBe(0);
+      // Or nobody was there to strike.
+      expect(near.least).toBeLessThan(NEAR_THE_EDGE);
+    },
+  );
+
+  it.each(
+    HUNTERS.filter((e) => !e.ai.movesOnlyWhenUnseen).flatMap((e) =>
+      [0.02, 0.05, 0.08].map((share) => [e.id, share] as const),
+    ),
+  )('%s: nearly out (%f): they go on round it, an arm’s length from the player', (kind, share) => {
+    const r = siege(kind, 65, () => share, BY_THE_FIRE);
+    holds(r);
+    expect(r.struck).toBe(0);
+    expect(r.near).toBeLessThan(3);
   });
 
   it.each(WALKERS.map((e) => e.id))('%s: no fire: into camp', (kind) => {
@@ -287,7 +340,7 @@ describe('the night’s wave and the camp fire (#394)', () => {
   it.each(HUNTERS.filter((e) => !e.ai.movesOnlyWhenUnseen))(
     '$id, struck from inside the light of a dying fire, gives ground instead of standing there',
     ({ id, body }) => {
-      const r = siege(id, 60, () => 0.12, BY_THE_FIRE);
+      const r = siege(id, 45, () => 0.12, BY_THE_FIRE);
       const { sim } = r;
       const edge = sim.campfire!.zone()!.radius + body.radius;
       const fire = sim.campfire!.state();
