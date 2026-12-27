@@ -80,12 +80,13 @@ describe('prediction at a low solid (#294)', () => {
     return inputs;
   }
 
-  // One test for each delay and way of running: 6 tests of 16 runs, 96 in all.
-  const cases = [1, 2, 4].flatMap((delay) =>
+  // One test per delay and approach, so each has the time limit to itself on a busy machine
+  // (#334); together they are every case the single test ran.
+  const CASES = [1, 2, 4].flatMap((delay) =>
     (['stop', 'push'] as const).map((mode) => ({ delay, mode })),
   );
-  it.each(cases)(
-    'needs no correction above 1 cm at $delay ticks of delay ($mode), from 8 directions',
+  it.each(CASES)(
+    'needs no correction above 1 cm at $delay tick(s) of delay, from 8 directions ($mode)',
     ({ delay, mode }) => {
       let worst = 0;
       for (let k = 0; k < 8; k++) {

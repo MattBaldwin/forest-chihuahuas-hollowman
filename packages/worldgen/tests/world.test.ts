@@ -31,8 +31,10 @@ function centreLine(f: TerrainFeature): { x: number; z: number; i: number }[] {
 
 describe('generateWorld', () => {
   it('is deterministic: the same seed gives the same world, bit for bit', () => {
-    const a = generateWorld({ seed: 'repeat', zones: FIXTURE_ZONES });
-    const b = generateWorld({ seed: 'repeat', zones: [...FIXTURE_ZONES].reverse() });
+    // An 8 m grid (#334): the same generator, a quarter of the cells. The default grid's output
+    // is pinned run to run by the golden fingerprint below.
+    const a = generateWorld({ seed: 'repeat', zones: FIXTURE_ZONES, cellSize: 8 });
+    const b = generateWorld({ seed: 'repeat', zones: [...FIXTURE_ZONES].reverse(), cellSize: 8 });
     expect(worldFingerprint(a)).toBe(worldFingerprint(b));
     expect(Array.from(a.heightmap.heights)).toEqual(Array.from(b.heightmap.heights));
     expect(a.features).toEqual(b.features);
