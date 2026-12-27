@@ -31,10 +31,10 @@ stamina lasts: a sprint must be an escape, and a walk must not.
 
 ## Consequences
 
-- One Hollowed 3 m behind a walker lands its first blow after 2.6 s and about 7 in 15 s (was none). A sprinter is never
+- One Hollowed 3 m behind a walker lands its first blow after 2.9 s and 5 in 15 s (was none). A sprinter is never
   touched. Someone standing still takes as many as before.
 - A dodge as a blow starts, or up to 100 ms after, beats it in every direction, but for one straight back into a heavy,
   which was so before. A step to either side beats a heavy up to 150 ms after it starts.
-- A walking step aside does not beat a light: 150 ms is too short to leave its reach. A dodge does.
+- A walking step aside does not beat a light with bare hands: 150 ms is too short to leave its reach. A dodge does.
 - Hollowed, Rattlers and Bark Skins have claws and wild chihuahuas bare hands, so each one on foot lunges when nothing
   holds it. A test runs over every hunter in the content. Fliers strike from where they hover.
