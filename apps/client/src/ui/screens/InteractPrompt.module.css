@@ -199,6 +199,18 @@
   color: var(--color-flame);
 }
 
+/* What a search or a gather found: on a dark backing (over grass the bare text was hard to read),
+   wrapping inside the screen rather than running off it (`keepOnScreen` keeps it in). */
+.notice[data-tone='GAIN'] {
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  white-space: normal;
+  background: rgb(9 12 16 / 88%);
+  border: 1px solid rgb(255 196 92 / 35%);
+  border-radius: 10px;
+  text-shadow: none;
+}
+
 /* A craft finished (#362): the item's picture and its name, on a dark backing. */
 .notice[data-tone='MADE'] {
   display: inline-flex;

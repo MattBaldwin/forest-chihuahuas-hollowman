@@ -83,8 +83,8 @@ describe('the first minutes guide (#296, the playable build)', () => {
     const all = steps();
     let p = withPhase(NO_PROGRESS, 'DAY', 1);
     expect(currentStep(all, p)?.id).toBe('guide-step.walk');
-    p = withPosition(withPosition(p, { x: 0, z: 0 }), { x: 3, z: 4 });
-    expect(p.walked).toBe(5);
+    p = withPosition(withPosition(p, { x: 0, z: 0 }), { x: 1.5, z: 2 });
+    expect(p.walked).toBe(2.5);
     expect(currentStep(all, p)?.id).toBe('guide-step.walk');
     p = withPosition(p, { x: 6, z: 0 });
     expect(currentStep(all, p)?.id).toBe('guide-step.search');

@@ -5,5 +5,5 @@ export default GuideStepType.define({
   id: 'guide-step.walk',
   order: 10,
   text: 'Walk with the left thumb, drag on the right to look',
-  done: { kind: 'WALKED', meters: 6 },
+  done: { kind: 'WALKED', meters: 3 },
 });
