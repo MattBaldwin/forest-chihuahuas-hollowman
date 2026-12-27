@@ -183,7 +183,7 @@ async function boot(): Promise<void> {
   mountUi(uiRoot, store);
   if (DEBUG_HANDLES) {
     // Debugging handle (end-to-end checks read app and game state through it).
-    const { gameStore } = await import('./state/game-store');
+    const { gameStore, holdPhaseForCaptures } = await import('./state/game-store');
     const { commsStore } = await import('./comms/comms-store');
     const { pinTagSpot, playerBox, tagSize } = await import('./state/tag-store');
     const { interactionStore } = await import('./state/interaction-store');
@@ -191,6 +191,8 @@ async function boot(): Promise<void> {
       __FCH__: {
         app: store,
         game: gameStore,
+        // Review captures hold the phase here, never by writing from a store subscription (#393).
+        holdPhase: holdPhaseForCaptures,
         comms: commsStore,
         tag: { pin: pinTagSpot, size: tagSize, player: playerBox },
         interaction: interactionStore,
