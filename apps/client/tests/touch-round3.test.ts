@@ -425,9 +425,18 @@ describe('Use and Attack swap slots safely (#296 round 3)', () => {
       // Armed: Attack keeps the corner, something in reach or not.
       expect(attackHasCorner({ armed: true, interact: false, threat })).toBe(true);
       expect(attackHasCorner({ armed: true, interact: true, threat })).toBe(true);
-      // Unarmed beside something to use: Use takes the corner.
-      expect(attackHasCorner({ armed: false, interact: true, threat })).toBe(false);
     }
+    // Unarmed beside something to use, calm: Use takes the corner.
+    expect(attackHasCorner({ armed: false, interact: true, threat: false })).toBe(false);
+    // In a fight (#393): Attack keeps the corner beside a pack, a cooler or a pile; Use is small.
+    expect(attackHasCorner({ armed: false, interact: true, threat: true })).toBe(true);
+    // Reviving with no foe within reach may keep it; with one in reach, Attack again.
+    expect(attackHasCorner({ armed: false, interact: true, threat: true, reviveCalm: true })).toBe(
+      false,
+    );
+    expect(attackHasCorner({ armed: false, interact: true, threat: true, reviveCalm: false })).toBe(
+      true,
+    );
     // Unarmed, a threat near and nothing to use: a dead Use never pushes Attack aside.
     expect(attackHasCorner({ armed: false, interact: false, threat: true })).toBe(true);
     // Calm, unarmed, nothing to use: Attack is not shown, so the dim Use keeps the spot.

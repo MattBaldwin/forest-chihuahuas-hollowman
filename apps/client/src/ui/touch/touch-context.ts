@@ -14,7 +14,7 @@ import {
   isHostile,
   meleeAssistTarget,
 } from '../../input/touch/aim-assist';
-import type { TouchContext } from '../../input/touch/touch-layout';
+import { REVIVE_CALM_RANGE, type TouchContext } from '../../input/touch/touch-layout';
 
 /** A hostile within this many metres puts the touch HUD in a fight (block and dodge show). */
 export const THREAT_RANGE = 12;
@@ -137,8 +137,13 @@ export function useTouchContext(): TouchContext {
   const armed = useGameState(selectArmed);
   const threat = useGameState((s) => selectThreat(s));
   const down = useGameState(selectDowned);
+  const reviving = useInteractionState((s) => s.prompt?.target.kind === 'DOWNED_PLAYER');
+  const foeClose = useGameState((s) => {
+    const me = s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform;
+    return !!me && hostileWithin(me.x, me.z, REVIVE_CALM_RANGE, s.entities);
+  });
   // Down, they can only crawl: no fight, jump or crouch buttons. Light stays (it still works, and
   // a lit-up teammate is easier to find).
   if (down) return { interact: false, armed: false, threat: false, down: true };
-  return { interact: prompt || channel, armed, threat };
+  return { interact: prompt || channel, armed, threat, reviveCalm: reviving && !foeClose };
 }
