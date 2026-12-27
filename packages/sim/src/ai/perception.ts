@@ -93,8 +93,10 @@ export function perceive(
       touched.add(n.source);
       if (b.target !== null && b.target !== n.source) continue;
     }
-    // Worth a look: where the noise came from (not where its maker is now).
-    b.lastKnown = { x: n.x, z: n.z };
+    // Worth a look: where the noise came from (not where its maker is now). A blow to its own body
+    // came from where its attacker stood then.
+    const from = n.struck?.eid === b.eid ? n.struck : n;
+    b.lastKnown = { x: from.x, z: from.z };
     b.lastKnownAt = senses.tick;
   }
   b.heardUpTo = senses.noises.latest;

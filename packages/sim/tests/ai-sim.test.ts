@@ -163,6 +163,71 @@ describe('enemy AI in the sim (#44)', () => {
     expect(sim.physics.hasCharacter(eid)).toBe(false);
   });
 
+  it('goes after whoever struck it from behind and walked off (#389)', () => {
+    const { sim, player, run, me, pos } = arena();
+    const p = me();
+    // Its back to the player, who strikes once and backs away.
+    const eid = sim.spawnEnemy('enemy.test-hunter', { x: p.x, z: p.z - 1.2 }, 0);
+    sim.events.drain();
+    run(1, INPUT_BUTTON.ATTACK_LIGHT);
+    let blow: { x: number; z: number } | null = null;
+    for (let i = 0; i < 20 && !blow; i++) {
+      run(1);
+      if (damaged(sim.events.drain()).some((e) => e.entityId === eid && e.sourceId === player))
+        blow = me();
+    }
+    expect(blow).not.toBeNull();
+    const struckAt = pos(eid);
+    run(5, 0, { moveY: -1 });
+    const known = sim.getAi(eid)!.lastKnown!;
+    expect(dist(known, struckAt)).toBeGreaterThan(0.9);
+    run(75, 0, { moveY: -1 });
+    expect(dist(pos(eid), struckAt)).toBeGreaterThan(4);
+  });
+
+  it('knows where the blow came from, not where its attacker goes (#389)', () => {
+    const { sim, player, run, me, pos } = arena();
+    const p = me();
+    // Far out of its sight, behind it: a blow is all it has to go by.
+    const eid = sim.spawnEnemy('enemy.test-guard', { x: p.x, z: p.z - 11 }, 0);
+    const other = sim.spawnEnemy('enemy.test-guard', { x: p.x + 5, z: p.z - 11 }, 0);
+    const from = me();
+    const at = pos(eid);
+    sim.events.emit({
+      type: 'ENTITY_DAMAGED',
+      tick: sim.tick,
+      entityId: eid,
+      sourceId: player,
+      amount: 1,
+    });
+    run(5, 0, { moveX: 1 });
+    expect(dist(me(), from)).toBeGreaterThan(0.3);
+    expect(dist(sim.getAi(eid)!.lastKnown!, from)).toBeLessThan(0.05);
+    // Whoever stands by hears it where the one struck stands.
+    expect(dist(sim.getAi(other)!.lastKnown!, at)).toBeLessThan(0.05);
+  });
+
+  it('learns nothing new from damage without a source, or from its own side (#389)', () => {
+    const { sim, run, me, pos } = arena();
+    const p = me();
+    const eid = sim.spawnEnemy('enemy.test-guard', { x: p.x, z: p.z - 15 }, 0);
+    const friend = sim.spawnEnemy('enemy.test-guard', { x: p.x + 14, z: p.z - 15 }, 0);
+    const hurt = (sourceId: number | null) =>
+      sim.events.emit({
+        type: 'ENTITY_DAMAGED',
+        tick: sim.tick,
+        entityId: eid,
+        sourceId,
+        amount: 1,
+      });
+    hurt(friend);
+    run(5);
+    expect(sim.getAi(eid)!.lastKnown).toBeNull();
+    hurt(null);
+    run(5);
+    expect(dist(sim.getAi(eid)!.lastKnown!, pos(eid))).toBeLessThan(0.5);
+  });
+
   it('sees a player in front, chases and attacks through the combat core', () => {
     const { sim, player, run, me, pos } = arena();
     const p = me();
