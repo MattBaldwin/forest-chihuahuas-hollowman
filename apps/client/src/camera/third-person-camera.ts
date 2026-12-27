@@ -100,6 +100,8 @@ const FIGHT_OUT = 4;
 /** How fast the picture makes room, and out of a dodge, with the leap and not after it (1/s). */
 const MAKE_ROOM = 5.5;
 const MAKE_ROOM_FAST = 30;
+/** How soon a sprint counts as one (1/s). */
+const SPRINT_RATE = 12;
 /** One out of the picture this long gets no more room (s). */
 const GIVE_UP = 0.5;
 /**
@@ -291,6 +293,8 @@ export interface CameraInput {
    * camera: it stands behind the player and not over the shoulder.
    */
   past?: 1 | -1 | 0;
+  /** They sprint, and neither dodge nor strike. */
+  sprinting?: boolean;
 }
 
 /**
@@ -534,6 +538,8 @@ export class ThirdPersonCamera {
     const vz = this.going[3]!;
     const leap = clamp((Math.sqrt(vx * vx + vz * vz) - LEAP_FROM) / LEAP_FROM, 0, 1);
     this.room.leap[0] = leap;
+    const { sprint } = this.room;
+    sprint[0] = damp(sprint[0]!, input.sprinting === true ? 1 : 0, SPRINT_RATE, dt);
     // Someone who has been out of the picture for a while, and not for a dodge or a blow, is given up.
     const { gone, given } = this.room;
     const busy = past !== 0 || input.striking === true;

@@ -31,6 +31,7 @@ import type { DeathRulesDef } from '@fch/content';
 import { containerSites } from '@fch/sim/loot-sites';
 import { sampleHeightmap, type WorldData } from '@fch/worldgen';
 import { gameContent } from '../content';
+import { MOON_TOWARDS } from '../engine/look/moon-towards';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
 import {
@@ -716,9 +717,32 @@ function spawnBeforeLowLog(sim: Sim, world: WorldData): void {
     sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, ...spot.start, vx: 0, vy: 0, vz: 0 });
 }
 
+/** A recording's ground is looked for this far out (m), and wants this much of it lit and free. */
+const CLEAR_RANGE = 150;
+const CLEAR_RADIUS = 10;
+
+/** Square metres of ground within `range` that a tree's crown or trunk throws its shadow on. */
+function treeShade(world: WorldData, range: number): (x: number, z: number) => boolean {
+  const n = 2 * range + 1;
+  const shaded = new Uint8Array(n * n);
+  const [lx, ly, lz] = MOON_TOWARDS;
+  const { x: tx, z: tz, height } = world.trees;
+  for (let i = 0; i < tx.length; i++)
+    for (let up = 0.15; up <= 1; up += 0.05) {
+      const y = height[i]! * up;
+      const x = tx[i]! - (lx / ly) * y;
+      const z = tz[i]! - (lz / ly) * y;
+      const r = up < 0.3 ? 0.6 : 2.6;
+      for (let a = Math.max(-range, Math.floor(x - r)); a <= Math.min(range, x + r); a++)
+        for (let b = Math.max(-range, Math.floor(z - r)); b <= Math.min(range, z + r); b++)
+          shaded[(a + range) * n + b + range] = 1;
+    }
+  return (x, z) => shaded[(Math.round(x) + range) * n + Math.round(z) + range] === 1;
+}
+
 /**
- * `?spawn=clear` (#310, recordings of a fight): the level ground outside the camp that is furthest
- * from any trunk, boulder, log or site.
+ * `?spawn=clear` (#310, recordings of a fight): level ground outside the camp, out of the trees'
+ * shadows and away from any trunk, boulder, log or site.
  */
 function spawnInTheClear(sim: Sim, world: WorldData): void {
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
@@ -731,9 +755,22 @@ function spawnInTheClear(sim: Sim, world: WorldData): void {
   for (let i = 0; i < world.trees.x.length; i++)
     solids.push({ x: world.trees.x[i]!, z: world.trees.z[i]!, r: world.trees.radius[i]! });
   const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
-  let best = { x: motion.x, z: motion.z, room: 0 };
-  for (let x = -SPAWN_MAX_RANGE; x <= SPAWN_MAX_RANGE; x += 2)
-    for (let z = -SPAWN_MAX_RANGE; z <= SPAWN_MAX_RANGE; z += 2) {
+  const shaded = treeShade(world, CLEAR_RANGE + CLEAR_RADIUS);
+  /** 0..1: how much of the ground around is lit. */
+  const lit = (x: number, z: number) => {
+    let all = 0;
+    let light = 0;
+    for (let a = -CLEAR_RADIUS; a <= CLEAR_RADIUS; a += 2)
+      for (let b = -CLEAR_RADIUS; b <= CLEAR_RADIUS; b += 2) {
+        if (Math.hypot(a, b) >= CLEAR_RADIUS) continue;
+        all++;
+        if (!shaded(x + a, z + b)) light++;
+      }
+    return light / all;
+  };
+  let best = { x: motion.x, z: motion.z, score: 0 };
+  for (let x = -CLEAR_RANGE; x <= CLEAR_RANGE; x += 2)
+    for (let z = -CLEAR_RANGE; z <= CLEAR_RANGE; z += 2) {
       if (Math.hypot(x, z) < SPAWN_CAMP_CLEARANCE) continue;
       const h = ground(x, z);
       const level = [0, 1, 2, 3].every((k) => {
@@ -741,12 +778,12 @@ function spawnInTheClear(sim: Sim, world: WorldData): void {
         return Math.abs(ground(x + Math.sin(a) * 4, z + Math.cos(a) * 4) - h) < 0.35;
       });
       if (h < -0.15 || !level) continue;
-      let room = Infinity;
-      for (const s of solids) {
-        room = Math.min(room, Math.hypot(s.x - x, s.z - z) - s.r);
-        if (room <= best.room) break;
-      }
-      if (room > best.room) best = { x, z, room };
+      const light = lit(x, z);
+      if (light <= best.score - 1) continue;
+      let room = CLEAR_RADIUS;
+      for (const s of solids) room = Math.min(room, Math.hypot(s.x - x, s.z - z) - s.r);
+      const score = light + room / CLEAR_RADIUS;
+      if (score > best.score) best = { x, z, score };
     }
   const { x, z } = best;
   const y = ground(x, z) + 0.05;

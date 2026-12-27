@@ -59,7 +59,7 @@ export function teammateOpacity(feet: Point, eye: Point, player: Point, fight = 
 }
 
 /** How much of an enemy in the way is left. */
-export const ENEMY_FLOOR = 0.35;
+export const ENEMY_FLOOR = 0.5;
 /** Nearer to the camera than the first an enemy is as faint as they get (m), beyond the second not. */
 const ENEMY_CLOSE = [1, 1.5] as const;
 /** How far beside the line from the camera to the player their bodies stop covering each other (m). */

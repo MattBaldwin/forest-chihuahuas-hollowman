@@ -446,6 +446,7 @@ export function createGameScene({
       dt,
     );
     cameraInput.striking = swinging || session?.prediction?.swingAhead === true;
+    cameraInput.sprinting = !dodging && !swinging && session?.prediction?.state.mode === 'SPRINT';
     cameraInput.past = inputModeStore.getState().mode === 'TOUCH' ? framing.passed : 0;
     return fightView.fighting;
   }
@@ -472,8 +473,11 @@ export function createGameScene({
   type FoeSeen = AimTarget & { id: EntityId; trunk: Trunk | null };
   const foes: FoeSeen[] = [];
   const spare: { -readonly [K in keyof FoeSeen]: FoeSeen[K] }[] = [];
+  /** Where the authority has the local player, at the moment everyone else is drawn at. */
+  const truth = { x: 0, y: 0, z: 0, yaw: 0 };
   function foesOf(id: EntityId): readonly FoeSeen[] {
     foes.length = 0;
+    const me = session?.welcome?.entityId;
     const kind = session?.mirror.get(id)?.kind;
     for (const f of fighters.values()) {
       const entity = session?.mirror.get(f.id);
@@ -489,6 +493,7 @@ export function createGameScene({
         height: undefined,
         reeling: false,
         trunk: null,
+        truth: null,
       });
       foe.id = f.id;
       foe.x = at.x;
@@ -498,6 +503,7 @@ export function createGameScene({
       foe.height = body?.height;
       foe.reeling = entity?.combat?.action === 'STAGGER';
       foe.trunk = f.character?.trunk ?? null;
+      foe.truth = f.id === me && session?.transformInto(f.id, truth) ? truth : null;
       foes.push(foe);
     }
     return foes;
@@ -535,13 +541,14 @@ export function createGameScene({
       const view = new PlayerView(rigs);
       view.groundAt = groundAt;
       view.bodiesNear = () => foesOf(id);
-      view.swingAim = (strike) =>
+      view.swingAim = (strike, closing) =>
         aimStrike(
           strike,
           view.root.position,
           view.root.rotation.y,
           foesOf(id),
           session?.mirror.get(id)?.combat?.body?.height,
+          closing,
         );
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
