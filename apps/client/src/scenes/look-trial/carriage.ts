@@ -9,6 +9,7 @@ import {
   Vector3,
 } from 'three';
 import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
+import { Aside } from './aside';
 import { Carry } from './carry';
 import { fights, felled } from './fighting';
 import { Lying } from './lying';
@@ -280,6 +281,15 @@ export class Carriage extends Bone {
       hand: get('Hand.R'),
     });
     get('Hand.R').add(this.carry);
+    get('Hand.L').add(
+      new Aside({
+        hips: this.bones.hips,
+        shoulders: [this.bones.arm, get('UpperArm.R')],
+        upper: this.bones.arm,
+        fore: this.bones.forearm,
+        hand: this.bones.hand,
+      }),
+    );
     const ends = ['Pack', 'Hem.L', 'Hem.R'].map((name) =>
       model.getObjectByName(PropertyBinding.sanitizeNodeName(name)),
     );
