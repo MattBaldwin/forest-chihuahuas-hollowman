@@ -407,7 +407,8 @@ describe('the safe zone (#52)', () => {
     const longest = ids.map(() => 0);
     let was = ids.map((id) => s.pos(id));
     const hits = ofType(
-      s.run(TPS * 15, () => {
+      // Long enough for all three to notice them, whichever way their first stroll leads.
+      s.run(TPS * 25, () => {
         fire.setFuel(TIER.fuelMax);
         const now = ids.map((id) => s.pos(id));
         now.forEach((p, i) => {

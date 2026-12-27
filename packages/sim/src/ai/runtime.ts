@@ -144,6 +144,12 @@ export interface AiRuntime {
    */
   setHome(eid: number, x: number, z: number): void;
   /**
+   * Call an enemy to (x, z), its home from now on (#51: the night's wave comes to camp). Unlike
+   * `setHome` it heeds whoever it meets on the way once inside its leash. If the camp fire keeps it
+   * from there, it lays siege: to the edge of the light, and round it (`firelight.ts`).
+   */
+  summon(eid: number, x: number, z: number): void;
+  /**
    * Let other enemies go after `eid` even though its type is `ignoredByEnemies`, or stop (#64:
    * the Hollowed come for a wild chihuahua a player is defending).
    */
@@ -226,6 +232,9 @@ export function combatMotion(
 /** Attackers within this of their target count as round it (m), and ones this far off the ring get a turn (#372). */
 const PRESSED_ROUND = 5;
 const TURN_NEAR = 1;
+/** Another this near ahead is in its way (m), and one this far out from the fire is not in the row (#51). */
+const IN_THE_WAY = 2.2;
+const IN_ROW = 6;
 
 export function createAiRuntime(deps: AiDeps): AiRuntime {
   const { world, c, physics, config, rng } = deps;
@@ -436,6 +445,41 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (b.def.light.kind !== 'AVOID') return false;
       return light.sourceLevelAt(point, b.eid) >= b.def.light.threshold;
     },
+    tooBright: (b, p) =>
+      view.shuns(b, { x: p.x, y: groundY(p.x, p.z) + b.def.body.height * CHEST_HEIGHT, z: p.z }),
+    taken(b, from, to) {
+      const dx = to.x - from.x;
+      const dz = to.z - from.z;
+      const d = Math.hypot(dx, dz) || 1;
+      for (const o of brains.values()) {
+        const p = o === b || o.def.flight ? null : at(o.eid);
+        if (!p || Combat.state[o.eid]?.action === 'DEFEATED') continue;
+        const ahead = ((p.x - from.x) * dx + (p.z - from.z) * dz) / d;
+        const aside = Math.abs((p.x - from.x) * dz - (p.z - from.z) * dx) / d;
+        if (ahead > 0 && ahead < IN_THE_WAY && aside < IN_THE_WAY / 2) return true;
+      }
+      return false;
+    },
+    inRow(b, target, out, towards) {
+      const angleOf = (p: { x: number; z: number }) => {
+        const off = Math.atan2(p.z - out.z, p.x - out.x) - towards;
+        return Math.atan2(Math.sin(off), Math.cos(off));
+      };
+      const me = at(b.eid);
+      const mine = me ? angleOf(me) : 0;
+      let before = 0;
+      let of = 1;
+      for (const o of brains.values()) {
+        if (o === b || o.target !== target || o.def.flight || o.state !== 'CHASE') continue;
+        const p = at(o.eid);
+        if (!p || Combat.state[o.eid]?.action === 'DEFEATED' || !keepOut(o)) continue;
+        if (Math.hypot(p.x - out.x, p.z - out.z) > out.r + IN_ROW) continue;
+        const theirs = angleOf(p);
+        of++;
+        if (theirs < mine || (theirs === mine && o.eid < b.eid)) before++;
+      }
+      return { at: before, of };
+    },
     keepOut: (b) => keepOut(b),
     announceDive(b, target) {
       const p = at(b.eid);
@@ -453,12 +497,14 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     walkablePointNear(b, around, radius) {
       const avoid = b.def.light.kind === 'AVOID' ? b.def.light.threshold : null;
+      const fire = keepOut(b);
       for (let i = 0; i < 8; i++) {
         const angle = rng.next() * 2 * Math.PI;
         const r = radius * Math.sqrt(rng.next());
         const x = around.x + Math.cos(angle) * r;
         const z = around.z + Math.sin(angle) * r;
         if (!grid.walkableAt(x, z, b.def.ai.maxWadeDepth)) continue;
+        if (insideKeepOut(fire, x, z)) continue;
         if (avoid !== null && light.sourceLevelAt({ x, y: groundY(x, z) + 1, z }) >= avoid)
           continue;
         return { x, z };
@@ -1404,6 +1450,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const b = brains.get(eid);
       if (!b) return;
       b.home = { x, z };
+      b.summoned = false;
+      b.returning = true;
+      enter(b, 'PATROL');
+    },
+    summon(eid, x, z) {
+      const b = brains.get(eid);
+      if (!b) return;
+      b.home = { x, z };
+      b.summoned = true;
       b.returning = true;
       enter(b, 'PATROL');
     },
@@ -1467,6 +1522,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         shriekReadyAt: tickNow,
         swarmSlot: null,
         swarmUntil: 0,
+        summoned: false,
+        besieging: false,
+        siegeFrom: null,
+        siegeSince: tickNow,
+        siegeLook: tickNow,
+        turnedAt: -1000,
+        prowlAgain: tickNow,
+        prowlAt: 0,
+        placeAgain: tickNow,
         prowlDir: eid % 2 === 0 ? 1 : -1,
         perch: null,
         flyTo: null,
