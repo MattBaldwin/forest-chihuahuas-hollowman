@@ -42,6 +42,7 @@ import {
   FLINCH_SECONDS,
 } from './combat-pose';
 import { applyAppearance } from './appearance';
+import { ghostDither } from './ghost-dither';
 import { setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
@@ -378,7 +379,9 @@ export class CharacterView {
     const crossed = o < 1 !== this.opacityNow < 1;
     this.opacityNow = o;
     this.model.visible = o > 0.001;
-    if (crossed) {
+    // The dithered trial (#339) keeps the body solid: no depth twins, and it keeps its draw order.
+    const dither = ghostDither();
+    if (crossed && !dither) {
       this.showDepthTwins(o < 1);
       this.drawAfterGround(o >= 1);
     }
@@ -393,9 +396,9 @@ export class CharacterView {
           m.userData.fchAlphaTest = m.alphaTest;
         }
         if (crossed) {
-          m.transparent = o < 1 || m.userData.fchTransparent === true;
+          m.transparent = (o < 1 && !dither) || m.userData.fchTransparent === true;
           // The ghost's rim keeps the faded silhouette readable (#251).
-          setGhost(m, o < 1);
+          setGhost(m, o < 1, dither);
           m.needsUpdate = true;
         }
         // Cut-out cards (hair shells) stack several layers deep, so they fade faster, and their
