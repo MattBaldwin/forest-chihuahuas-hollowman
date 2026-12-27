@@ -49,16 +49,19 @@ const PICTURES: {
     edge: 0.62,
     foot: 0.9,
   },
-  // Close below the tower, whole and big, its lit window high; a fir on the left hides the moon
-  // (a wide lens stretches it into a pale egg brighter than the window), grass under the words.
+  // Up the trail to the tower, whole with air above its roof, the figure in its lit window seen
+  // head and shoulders over the rail; the lamp, the hollow trunk and the tent on the right. Turned
+  // right of the tower so the moon is out of the frame (a wide lens stretches it into a pale egg
+  // brighter than the window), and from 5 m up so the tower hardly leans.
   {
     name: 'landscape',
     device: 'landscape',
-    camera: { from: [1.6, 1.9, -45], at: [-1.0, 9.5, -78], fov: 50 },
+    camera: { from: [1.313, 5, -42.014], at: [4.483, 10.837, -74.964], fov: 50 },
     floor: 0.5,
     // Lighter: sideways the edges are most of the picture.
     edge: 0.4,
-    foot: 0.72,
+    // Light enough at the foot that the path to the tower reads.
+    foot: 0.45,
   },
 ];
 
@@ -103,6 +106,9 @@ function render(): void {
           NOMAIN: '1',
           QUALITY: 'high',
           CAMS: JSON.stringify({ still: p.camera }),
+          // How long the shot waits after moving the camera, where the look checkout's shot.ts
+          // reads it: its own 700 ms sometimes catches the frame from before the move.
+          SETTLE: '9000',
         },
       );
   } finally {

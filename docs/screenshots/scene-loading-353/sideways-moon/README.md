@@ -11,3 +11,13 @@ The chosen J-left framing (`../sideways-options/J-left.jpg`) has a full moon at 
 Moving left or back from J-left brings a stick figure from the look trial into the foreground. Every framing here keeps it out of the picture.
 
 Renders: the look trial at 5f914098, NIGHT, High, pixel ratio 3, through `scripts/look-trial/shot.ts`; graded by `scripts/loading-picture.ts`. The game's picture (`forest-landscape.webp`) is unchanged until one is chosen.
+
+**Chosen: 1, turn right.** Refined after review:
+
+- the eye is raised to 5 m and set 3 m back, turned 10° instead of 16°;
+- the figure now shows head and shoulders over the rail;
+- the tower hardly leans and has air above its roof;
+- there are no pale scraps in the crowns;
+- the tent now reads as a tent.
+
+The result is `../picture/landscape.jpg`.
