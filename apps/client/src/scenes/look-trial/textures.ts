@@ -400,16 +400,23 @@ const step = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 
-function detail(size: number, slope: number, height: Field, tone: Field): Texture {
-  const h = new Float32Array(size * size);
+function detail(
+  size: number,
+  slope: number,
+  height: Field,
+  tone: (u: number, v: number, own: number) => number,
+): Texture {
+  // The tone is given the height there, not left to work it out again: that is most of the work.
+  const own = new Float64Array(size * size);
   for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) h[y * size + x] = height((x + 0.5) / size, (y + 0.5) / size);
+    for (let x = 0; x < size; x++) own[y * size + x] = height((x + 0.5) / size, (y + 0.5) / size);
+  const h = Float32Array.from(own);
   const d = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
       const at = (i: number, j: number) => h[wrap(y + j, size) * size + wrap(x + i, size)]!;
       const k = (y * size + x) * 4;
-      d[k] = clamp01(tone((x + 0.5) / size, (y + 0.5) / size)) * 255;
+      d[k] = clamp01(tone((x + 0.5) / size, (y + 0.5) / size, own[y * size + x]!)) * 255;
       d[k + 1] = clamp01(at(0, 0)) * 255;
       d[k + 2] = clamp01(0.5 + (at(-1, 0) - at(1, 0)) * slope) * 255;
       d[k + 3] = clamp01(0.5 + (at(0, -1) - at(0, 1)) * slope) * 255;
@@ -450,8 +457,7 @@ export function barkDetail(): Texture {
     const furrow = Math.max(furrows(u, v, 11, 0.12, 3), 0.55 * furrows(u + 0.03, v, 19, 0.16, 13));
     return (1 - furrow) * (0.66 + 0.34 * value(u, v, 34, 9, 7));
   };
-  return detail(512, 2.6, h, (u, v) => {
-    const t = h(u, v);
+  return detail(512, 2.6, h, (u, v, t) => {
     return 0.2 + 0.62 * t + 0.16 * (value(u, v, 5, 3, 21) - 0.5);
   });
 }
@@ -470,7 +476,7 @@ export function plateDetail(): Texture {
     );
     return (1 - furrow) * (0.7 + 0.3 * value(u, v, 48, 9, 45));
   };
-  return detail(512, 2, h, (u, v) => 0.33 + 0.26 * h(u, v) + 0.12 * (value(u, v, 9, 5, 51) - 0.5));
+  return detail(512, 2, h, (u, v, own) => 0.33 + 0.26 * own + 0.12 * (value(u, v, 9, 5, 51) - 0.5));
 }
 
 export function birchDetail(): Texture {
@@ -516,7 +522,11 @@ export function rockDetail(): Texture {
       const [dx, dy] = [x1 - x, y1 - y];
       for (const a of [-1, 0, 1])
         for (const b of [-1, 0, 1]) {
-          const [px, py] = [u + a - x, v + b - y];
+          const px = u + a - x;
+          const py = v + b - y;
+          // Nowhere near it: nothing to add.
+          if (px < Math.min(0, dx) - w || px > Math.max(0, dx) + w) continue;
+          if (py < Math.min(0, dy) - w || py > Math.max(0, dy) + w) continue;
           const t = clamp01((px * dx + py * dy) / (dx * dx + dy * dy));
           deep = Math.max(deep, 1 - Math.hypot(px - dx * t, py - dy * t) / w);
         }
@@ -535,7 +545,7 @@ export function rockDetail(): Texture {
     512,
     1.9,
     h,
-    (u, v) => 0.18 + 0.62 * h(u, v) + 0.12 * (value(u, v, 40, 40, 6) - 0.5),
+    (u, v, own) => 0.18 + 0.62 * own + 0.12 * (value(u, v, 40, 40, 6) - 0.5),
   );
 }
 
