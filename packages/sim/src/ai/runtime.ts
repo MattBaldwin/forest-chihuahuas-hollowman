@@ -86,6 +86,8 @@ export interface AiDeps {
    * creature that `fearsFire` never paths into it, and leaves it by the shortest way out.
    */
   readonly fireZone?: () => FireZone | null;
+  /** How many who fear the camp fire may strike at once at someone at (x, z) by it, or null (#394). */
+  readonly fireStrikers?: (x: number, z: number) => number | null;
   /** The static colliders' primitives: trunks, logs, blockers, camp props (#280). */
   readonly primitives: readonly StaticPrimitive[];
   readonly rng: Rng;
@@ -342,12 +344,20 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return combat.elapsed < combat.attack.windup + combat.attack.active;
   }
 
+  /** How many may strike `b`'s target at once by the camp fire it fears (#394), or null. */
+  const byTheFire = (b: Brain): number | null => {
+    const at = b.def.fearsFire && b.target !== null ? view.position(b.target) : null;
+    return at ? (deps.fireStrikers?.(at.x, at.z) ?? null) : null;
+  };
+
   const turns: TurnRules<Brain> = {
     get tick() {
       return tickNow;
     },
     patience: ticksIn(config.turnPatienceSeconds),
-    places: (b) => b.def.ai.attackersAtOnce,
+    places: (b) => Math.min(b.def.ai.attackersAtOnce, byTheFire(b) ?? Infinity),
+    // By a fire just gone out, one at a time, even if struck.
+    most: (b) => (byTheFire(b) === null ? Infinity : 1),
     able(b) {
       if (b.def.flight || (b.state !== 'CHASE' && b.state !== 'ATTACK')) return false;
       if (b.watched && !b.def.ai.strikesWhileHeld) return false;

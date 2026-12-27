@@ -26,6 +26,8 @@ export interface TurnRules<T extends TurnTaker> {
   readonly tick: number;
   /** How many places its target has for it. */
   places(b: T): number;
+  /** The most there may be, one who answers a blow included. */
+  most(b: T): number;
   /** It fights its target from the ground and can act now. */
   able(b: T): boolean;
   /** Its attack, or the pause after one, is not over. */
@@ -66,7 +68,7 @@ export function takeTurns<T extends TurnTaker>(all: Iterable<T>, rules: TurnRule
   for (const b of waiting) {
     const at = b.target as number;
     const n = taken.get(at) ?? 0;
-    if (n >= rules.places(b) + (b.answers ? 1 : 0)) continue;
+    if (n >= Math.min(rules.most(b), rules.places(b) + (b.answers ? 1 : 0))) continue;
     taken.set(at, n + 1);
     b.turn = at;
     b.turnUntil = tick + rules.patience;

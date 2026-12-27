@@ -52,6 +52,11 @@ export interface CampfireRuntime {
   state(): CampfireState;
   /** The safe zone now, or null while the fire is out. */
   zone(): FireZone | null;
+  /**
+   * How many of those who fear it may strike at once at someone by it: none for a while once it is
+   * out (its last seconds too), then one (#394). Null: as many as they would anywhere.
+   */
+  strikers(): number | null;
   /** Fuel straight in or out (tests, tools, a start scenario): clamped to the tier's maximum. */
   setFuel(fuel: number): void;
   /** Light it or put it out without an item (tests, tools). */
@@ -62,6 +67,9 @@ export interface CampfireRuntime {
   sync(): SimEvent;
   readonly intents: IntentHandlers;
 }
+
+/** Burning still, but about to go out: this near the end nobody strikes any more, seconds. */
+const LAST_SECONDS = 5;
 
 const smoothstep = (edge: number, x: number): number => {
   const t = Math.min(1, Math.max(0, x / edge));
@@ -119,6 +127,9 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
   let radius = target();
   let rate = 0;
   let wasLit = lit();
+  /** When it last burnt out, and when it last went out or came back (ticks). */
+  let burntOut = Number.NEGATIVE_INFINITY;
+  let changed = Number.NEGATIVE_INFINITY;
   let nextSync = deps.tick() + Math.max(1, Math.round(def.syncEverySeconds / deps.dt));
   L.radius[eid] = Math.max(radius, 1e-3);
 
@@ -176,6 +187,13 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
       lit() && radius > 0
         ? { x: deps.at.x, z: deps.at.z, radius: safeRadiusFor(radius, intensity, def.safeLevel) }
         : null,
+    strikers() {
+      if (def.breathSeconds <= 0) return null;
+      const since = (deps.tick() - changed) * deps.dt;
+      if (since < def.breathSeconds) return 0;
+      if (lit()) return fuel() < LAST_SECONDS * tier.burnPerSecond ? 0 : null;
+      return since < def.breathSeconds + def.aloneSeconds ? 1 : null;
+    },
     setFuel(value) {
       L.fuel[eid] = Math.min(tier.fuelMax, Math.max(0, value));
       if (fuel() <= 0) L.on[eid] = false;
@@ -186,7 +204,12 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
     update() {
       resize();
       const now = lit();
-      if (wasLit && !now) emit('WENT_OUT');
+      if (wasLit && !now) {
+        changed = deps.tick();
+        if (fuel() <= 0) burntOut = changed;
+        emit('WENT_OUT');
+      }
+      if (now && !wasLit) changed = deps.tick();
       wasLit = now;
       if (deps.tick() >= nextSync) {
         nextSync = deps.tick() + Math.max(1, Math.round(def.syncEverySeconds / deps.dt));
@@ -206,7 +229,9 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
         if (!has(player, itemId)) return refuse('NO_ITEM');
         // All or nothing, and exactly one: the pack loses the item only as the fire gains it.
         if (!deps.inventory.take(player, [{ itemId, count: 1 }], 'USED')) return refuse('NO_ITEM');
+        const glows = (deps.tick() - burntOut) * deps.dt < def.embersSeconds;
         L.fuel[eid] = Math.min(tier.fuelMax, fuel() + seconds);
+        if (glows) L.on[eid] = true;
         emit('FED', { by: player, itemId });
         return { ok: true };
       },
@@ -231,7 +256,6 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
         if (!has(player, itemId)) return refuse('NO_ITEM');
         if (!deps.inventory.take(player, [{ itemId, count: 1 }], 'USED')) return refuse('NO_ITEM');
         L.on[eid] = true;
-        wasLit = true;
         emit('RELIT', { by: player, itemId });
         return { ok: true };
       },

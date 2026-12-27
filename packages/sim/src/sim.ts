@@ -892,6 +892,12 @@ export function createSim(options: SimOptions): Sim {
     ground: terrain,
     ...(terrain ? { perches: (x, z, r, tag) => terrain.perchesNear(x, z, r, tag) } : {}),
     fireZone: () => campfire?.zone() ?? null,
+    fireStrikers: (x, z) => {
+      if (!campfire) return null;
+      const f = campfire.state();
+      // By it, or on the run from it.
+      return Math.hypot(x - f.x, z - f.z) < 2 * f.fullRadius ? campfire.strikers() : null;
+    },
     primitives: staticData.primitives ?? [],
     rng: rootRng.fork('ai'),
     config: {
