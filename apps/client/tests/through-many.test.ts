@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 
 /*
@@ -77,6 +77,9 @@ async function puffs(at: readonly (readonly [number, number])[]): Promise<Puff[]
   stage.dispose();
   return out;
 }
+
+// (Reads the bodies once, outside the first test's time.)
+beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dispose());
 
 describe('a swing through several bodies', () => {
   it.each([

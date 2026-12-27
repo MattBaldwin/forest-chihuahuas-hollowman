@@ -388,6 +388,8 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
 - **One swing through several bodies hurts each as the weapon gets to it** (`combat-presenter.ts`). The sim is through
   them in a tenth of a second and decides as before; the drawn weapon stops only at the one it is aimed at. With others
   on the side it comes from, its strike takes up to 65 ms longer. Once a hit is known, the swing keeps its target.
+- **A swing keeps its place when its blow turns out to land sooner or later** (as the body turns to its target). By the time
+  alone it stood still, then went from upright to a deep lunge in one frame. A late blow still gets 65 ms to swing through.
 - **A contact shadow is as wide as the body,** not as the stride, and a stride with both feet off the ground is not a jump.
 - **An attacker's extra step stops chest to chest** (`room-ahead.ts`): one who strikes back leans well ahead of the place
   the step is measured to.
