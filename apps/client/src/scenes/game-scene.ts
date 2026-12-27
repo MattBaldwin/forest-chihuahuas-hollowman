@@ -36,7 +36,7 @@ import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
 import { isCharacter, lampCeilingGaps } from '../engine/look/lamp-ceiling';
 import { nearBlackObjects } from '../engine/look/shade-walk';
 import { sceneColorForScreen } from '../engine/look/screen-color';
-import { aimLight } from '../characters/flashlight-aim';
+import { aimLight, lightAhead } from '../characters/flashlight-aim';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { HeldItem, HeldModels } from '../characters/held-item';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
@@ -1731,8 +1731,10 @@ export function createGameScene({
           h.flashlight.on = localFlashlight.shown(simLightOn(h.id), time);
           setLightShown(h.flashlight.on);
           aimPoint.copy(crosshairAt);
-          if (trial && local)
+          if (trial && local) {
             trial.aimBeam(camera.camera.position, local, aimPoint, camera.portraitAmount);
+            lightAhead(aimPoint, camera.camera.position, local, input.state.look.pitch);
+          }
           const lies = session.mirror.get(h.id)?.combat?.action === 'DEFEATED';
           aimLight(aimPoint, h.flashlight.lensPosition, view.root.position, yaw, lies, aim);
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
