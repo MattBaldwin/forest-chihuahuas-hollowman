@@ -5,8 +5,8 @@ import { aimFromYawPitch } from './player-flashlight';
 const LYING_PITCH = 0.3;
 /** What the light is aimed at is at least this far beyond the hand that holds it (m). */
 const BEYOND = 0.4;
-/** How high the light is aimed over where the player stands (m): at a chest. */
-const CHEST = 0.9;
+/** How high over where the player stands the light is aimed (m): it then starts a step before the feet. */
+const HIGH = 0.45;
 /** How far to the player's side (m). */
 const ASIDE = 0.7;
 /** Looking up, it goes up by this share of it. */
@@ -32,7 +32,7 @@ export function lightAhead(
   point.x += rightX * by;
   point.z += rightZ * by;
   const far = Math.hypot(point.x - at.x, point.z - at.z);
-  point.y = Math.min(point.y, at.y + CHEST + far * Math.tan(Math.max(0, pitch) * RISES));
+  point.y = Math.min(point.y, at.y + HIGH + far * Math.tan(Math.max(0, pitch) * RISES));
 }
 
 /**

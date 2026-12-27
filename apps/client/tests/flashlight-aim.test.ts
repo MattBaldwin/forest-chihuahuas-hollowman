@@ -147,7 +147,7 @@ describe('where the local flashlight points', () => {
           v.applyAxisAngle(new Vector3(0, 1, 0), turn).add(new Vector3(at.x, at.y, at.z));
         const point = spin(new Vector3(2.2, 3, -7));
         lightAhead(point, spin(new Vector3(2.2, 4, 4)), at, 0);
-        expect(point.y - at.y).toBeCloseTo(0.9);
+        expect(point.y - at.y).toBeCloseTo(0.45);
         const ahead = new Vector3(0, 0, -7).applyAxisAngle(new Vector3(0, 1, 0), turn);
         const off = point
           .clone()

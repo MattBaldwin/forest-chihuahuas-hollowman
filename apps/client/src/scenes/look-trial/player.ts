@@ -222,7 +222,13 @@ const LOOSE: Record<string, number> = {
 
 /** The player's skeleton as the sculpt wears it: the game moves the hands, `FIST` closes them. */
 class FistSkeleton extends Skeleton {
-  private readonly fist: { hand: number; bone: number; closed: Matrix4; tight: Matrix4 }[] = [];
+  private readonly fist: {
+    hand: number;
+    bone: number;
+    closed: Matrix4;
+    tight: Matrix4;
+    full: Matrix4;
+  }[] = [];
 
   constructor(bones: Bone[], inverses: Matrix4[]) {
     super(bones, inverses);
@@ -246,8 +252,9 @@ class FistSkeleton extends Skeleton {
         };
         const loose = close(LOOSE[finger]!);
         const tight = close(LOOSE[finger]! + 0.62);
+        const full = close(1);
         chain.forEach((bone, k) =>
-          this.fist.push({ hand, bone, closed: loose[k]!, tight: tight[k]! }),
+          this.fist.push({ hand, bone, closed: loose[k]!, tight: tight[k]!, full: full[k]! }),
         );
       }
     }
@@ -309,9 +316,12 @@ class FistSkeleton extends Skeleton {
     const matrices = this.boneMatrices as Float32Array;
     // At a run the free hand half closes, and in a fight it is a fist.
     const run = Math.max(this.running(), this.carriage()?.fight ?? 0);
-    for (const { hand, bone, closed, tight } of this.fist) {
+    for (const { hand, bone, closed, tight, full } of this.fist) {
+      // With a weapon in the right hand the flashlight is in the left (#310), which then holds it.
+      if (holdsLight(this.bones[hand]!)) part.copy(full);
       // Between two poses this near each other, a straight blend of the matrices is off by a few per cent.
-      closed.elements.forEach((v, i) => (part.elements[i] = v + (tight.elements[i]! - v) * run));
+      else
+        closed.elements.forEach((v, i) => (part.elements[i] = v + (tight.elements[i]! - v) * run));
       moved
         .fromArray(matrices, hand * 16)
         .multiply(part)
@@ -319,6 +329,7 @@ class FistSkeleton extends Skeleton {
     }
   }
 }
+const holdsLight = (hand: Object3D) => hand.children.some((own) => own.name === 'flashlight');
 const moved = new Matrix4();
 const part = new Matrix4();
 const arm = { from: new Vector3(), to: new Vector3(), across: new Vector3() };
