@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { type InstancedMesh, Matrix4, Mesh, Texture, Vector3 } from 'three';
+import { type InstancedMesh, Matrix4, Mesh, ShaderLib, Texture, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { readBody } from '../src/scenes/look-trial/body';
 import { FigureSet } from '../src/scenes/look-trial/figures';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
+import { paintedMaterial } from '../src/scenes/look-trial/painted';
 import { Stride } from '../src/scenes/look-trial/stride';
 
 const DT = 1 / 30;
@@ -135,4 +136,11 @@ it('takes the shade under a figure along when it is put elsewhere or taken away'
   who.visible = true;
   set.light(1);
   for (const p of patches()) expect(Math.abs(p.wide!)).toBeGreaterThan(0.05);
+});
+
+it('finds every line of the shared surface that a painted one changes', () => {
+  // It throws when one is gone, and then the whole scene is never drawn.
+  const material = paintedMaterial({ color: new Texture(), relief: new Texture() });
+  const shader = { ...ShaderLib.standard, uniforms: {} };
+  expect(() => material.onBeforeCompile(shader as never, null as never)).not.toThrow();
 });

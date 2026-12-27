@@ -78,13 +78,18 @@ const CALM: readonly (readonly [string, string])[] = [
   // A lantern lights the side of a body that is turned to it and leaves the other to the moon; one
   // that stands behind somebody draws their outline on its side.
   [
-    'float lit = 0.35 + 0.65 * max( dot( ltN, to ) * inversesqrt( d2 + 1e-4 ), 0.0 );',
-    `float ltTo = dot( ltN, to ) * inversesqrt( d2 + 1e-4 );
+    'float lit = 0.35 + 0.65 * max( dot( n, to ) * inversesqrt( d2 + 1e-4 ), 0.0 );',
+    `float ltTo = dot( n, to ) * inversesqrt( d2 + 1e-4 );
     float lit = clamp( ( ltTo + 0.3 ) / 1.3, 0.0, 1.0 );
     lit = 0.05 + 2.6 * lit * lit;
     // The edge glances off whatever they wear, however dark.
-    float ltGlance = smoothstep( - 0.45, 0.35, ltTo ) * pow( 1.0 - abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) ), 2.2 );
-    outgoingLight += vec3( 1.0, 0.46, 0.15 ) * ltLamps[ i ].w * 1.6 * ltGlance / ( 2.0 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );`,
+    ltGlance += smoothstep( - 0.45, 0.35, ltTo ) * pow( 1.0 - abs( dot( n, normalize( cameraPosition - at ) ) ), 2.2 ) / ( 2.0 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );`,
+  ],
+  ['float ltLampLight(', 'float ltGlance = 0.0;\nfloat ltLampLight('],
+  [
+    '* vec3( 1.0, 0.5, 0.17 ) * ltLit;',
+    `* vec3( 1.0, 0.5, 0.17 ) * ltLit;
+  outgoingLight += vec3( 1.0, 0.46, 0.15 ) * 3.04 * ( 1.0 - ltDay ) * ltGlance;`,
   ],
   ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
 ];
@@ -170,7 +175,7 @@ export function paintedMaterial(
     compile.call(m, shader, renderer);
     for (const [from, to] of CALM) {
       if (!shader.fragmentShader.includes(from))
-        throw new Error('The shared surface changed its edge light');
+        throw new Error(`The shared surface no longer has: ${from}`);
       shader.fragmentShader = shader.fragmentShader.replace(from, to);
     }
   };
