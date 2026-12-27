@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Object3D, Texture, Vector3 } from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
-import { aimLight } from '../src/characters/flashlight-aim';
+import { aimLight, lightAhead } from '../src/characters/flashlight-aim';
 import { FlashlightHold } from '../src/characters/flashlight-hold';
 import type { LoadedRig } from '../src/characters/rig-loader';
 import { PLAYER_RIGS } from '../src/characters/rigs';
@@ -123,5 +123,58 @@ describe('where the local flashlight points', () => {
     const lens = new Vector3(0.3, 1, -0.5);
     const aim = aimLight(new Vector3(0, 0, -7), lens, { x: 0, z: 0 }, 0, false, new Vector3());
     expect(degrees(aim, new Vector3(-0.3, -1, -6.5))).toBeLessThan(0.01);
+  });
+
+  describe('brought down before the player', () => {
+    const at = { x: 2, y: 0.1, z: -8 };
+    /** The direction of the light for a camera at `eye` with this on its line of sight. */
+    const lit = (eye: Vector3, point: Vector3, pitch: number) => {
+      lightAhead(point, eye, at, pitch);
+      return aimLight(point, new Vector3(1.7, 0.9, -8.5), at, 0, false, new Vector3());
+    };
+    const up = (aim: Vector3) => (Math.asin(aim.y) * 180) / Math.PI;
+
+    it('from the fight’s camera, high and to the side, it lights the ground ahead', () => {
+      // As measured in the game: it pointed 17 degrees up, and 19 to the side.
+      const aim = lit(new Vector3(4.15, 4.34, -3.84), new Vector3(4.15, 3.05, -15.9), 0);
+      expect(Math.abs(up(aim))).toBeLessThan(3);
+      expect(degrees(aim.setY(0).normalize(), new Vector3(0, 0, -1))).toBeLessThan(9);
+    });
+
+    it('does so whichever way the camera looks', () => {
+      for (const turn of [0, 1, 2, 3, 4, 5, 6]) {
+        const spin = (v: Vector3) =>
+          v.applyAxisAngle(new Vector3(0, 1, 0), turn).add(new Vector3(at.x, at.y, at.z));
+        const point = spin(new Vector3(2.2, 3, -7));
+        lightAhead(point, spin(new Vector3(2.2, 4, 4)), at, 0);
+        expect(point.y - at.y).toBeCloseTo(0.9);
+        const ahead = new Vector3(0, 0, -7).applyAxisAngle(new Vector3(0, 1, 0), turn);
+        const off = point
+          .clone()
+          .sub(at as Vector3)
+          .setY(0)
+          .sub(ahead);
+        expect(off.length()).toBeCloseTo(0.7);
+      }
+    });
+
+    it('rises when the player looks up, evenly', () => {
+      const seen: number[] = [];
+      for (let pitch = -20; pitch <= 35; pitch++) {
+        const rad = (pitch * Math.PI) / 180;
+        const point = new Vector3(2.3, 1.6 + 11 * Math.tan(rad) + 1.4, -15);
+        seen.push(up(lit(new Vector3(2.3, 3, -4), point, rad)));
+      }
+      const steps = seen.slice(1).map((v, i) => v - seen[i]!);
+      expect(Math.min(...steps)).toBeGreaterThanOrEqual(-1e-6);
+      expect(Math.max(...steps)).toBeLessThan(2.5);
+      expect(seen.at(-1)).toBeGreaterThan(12);
+    });
+
+    it('leaves a point that is already low before the player where it is', () => {
+      const point = new Vector3(2.4, 0.3, -12);
+      lightAhead(point, { x: 2.4, z: -4 }, at, 0);
+      expect(point.toArray()).toEqual([2.4, 0.3, -12]);
+    });
   });
 });
