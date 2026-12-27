@@ -1,6 +1,6 @@
 import type { SimEvent } from '@fch/protocol';
 import { Vector3 } from 'three';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 
 const FPS = 30;
@@ -14,6 +14,12 @@ const APART = 0.12;
  * are, not an arm's length short of it. (Every claw motion strikes with the right hand.)
  */
 describe('claws at somebody walking away', () => {
+  // The models and the physics load once: not on the first case's time.
+  beforeAll(async () =>
+    (
+      await fightStage({ foe: 'enemy.hollowed', foes: [{ ahead: 2, right: 0 }], fps: FPS })
+    ).dispose(),
+  );
   afterEach(() => vi.restoreAllMocks());
 
   // (One test per way they go, so that none runs into the time limit.)
