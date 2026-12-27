@@ -724,13 +724,14 @@ export function createGameScene({
         // Its ground is sculpted: a level shadow would be cut by the banks.
         shadows.slopeOf = trial.heightAt.bind(trial);
         scene.add(trial.root);
-        camera.setCollider(trial.boom(cameraCollider));
         const drawn = trial;
         // Single player's world has this place in it (`trialStamp`); a server's has not.
         drawn.stamped = (worldData.solids?.length ?? 0) > 0;
+        camera.setCollider(drawn.boom(cameraCollider));
         rigs = trial.player.dress(loadedRigs);
         views.lift = wilds.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
         gathering.lift = (x, z) => drawn.heightAt(x, z) - queries.heightAt(x, z);
+        gathering.settled = drawn.stamped;
         for (const root of gathering.roots) drawn.found(root);
         campfire.root.position.y = drawn.heightAt(0, 0);
         campfire.root.traverse((o) => {

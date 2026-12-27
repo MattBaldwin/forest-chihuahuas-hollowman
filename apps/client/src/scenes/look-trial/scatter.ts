@@ -36,6 +36,8 @@ export interface Crop {
    * made, whose far model has lost its ropes and ties. Plants give way first.
    */
   keep?: number;
+  /** How long one model takes to give way to the next (s), if not as long as the rest. */
+  takes?: number;
   /** Instances, 16 floats each, and their tints, 3 floats each. */
   matrices: Float32Array;
   colors: Float32Array;
@@ -61,7 +63,7 @@ const SHARES = Array.from({ length: 17 }, (_, i) => 1 - 0.05 * i);
 const JUMP = 4;
 
 /** How long one model takes to dissolve into the next (s). */
-const SWAP = 0.4;
+const SWAP = 0.5;
 /** A finer model comes back this much nearer than it went, so nobody can stand on the line. */
 const BACK = 0.95;
 /** Longer than this (s) no model waits for room to dissolve: it changes at once. */
@@ -310,7 +312,7 @@ export class Scatter {
           c.waits = 0;
           continue;
         }
-        if (c.done < 1) c.done = Math.min(1, c.done + passed / SWAP);
+        if (c.done < 1) c.done = Math.min(1, c.done + passed / (crop.takes ?? SWAP));
         const want = this.wanted(crop, d, c.shown);
         if (c.shown === UNSEEN || passed === Infinity) {
           c.shown = want;
@@ -476,10 +478,11 @@ export class Scatter {
     };
     for (const c of list) {
       if (c.shown === UNSEEN) continue;
-      // The two halves of a swap keep to each other's gaps: 0 is whole, below it is on its way out.
+      // How far a change has come: 0 is whole, below it is on its way out, and one more stands for
+      // what comes from nothing, or goes to it, with no other model to take its place.
       const share = Math.max(0.01, c.done);
-      put(c, c.shown, c.done < 1 ? share : 0);
-      if (c.done < 1) put(c, c.old, -share);
+      put(c, c.shown, c.done < 1 ? share + (c.old < 0 ? 1 : 0) : 0);
+      if (c.done < 1) put(c, c.old, -share - (c.shown < 0 ? 1 : 0));
     }
     for (const m of meshes) {
       m.visible = m.count > 0;

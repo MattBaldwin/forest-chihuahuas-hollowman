@@ -3,12 +3,15 @@ import { expect, it } from 'vitest';
 import {
   ABOVE,
   type Block,
+  BlockCollider,
   boomOver,
   boomPast,
   CLEAR,
   NEAREST,
   rowOf,
+  SLIDES,
 } from '../src/scenes/look-trial/boom';
+import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { grove } from '../src/scenes/look-trial/grove';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { Stalker } from '../src/scenes/look-trial/stalker';
@@ -85,7 +88,7 @@ it('looking up, keeps the camera above the drawn ground, and moves it evenly', (
           const back = [Math.sin(yaw) * flat, -Math.sin(pitch), Math.cos(yaw) * flat] as const;
           const boom = boomOver(drawnHeight, from, back, LONG);
           const [ex, ey, ez] = from.map((v, i) => v + back[i]! * boom) as [number, number, number];
-          if (boom > NEAREST) expect(ey - drawnHeight(ex, ez)).toBeGreaterThan(ABOVE - 0.12);
+          if (boom > SLIDES) expect(ey - drawnHeight(ex, ez)).toBeGreaterThan(ABOVE - 0.12);
           if (boom < LONG) held++;
           if (last !== null) expect(Math.abs(boom - last)).toBeLessThan(0.5);
           last = boom;
@@ -153,4 +156,110 @@ it('keeps out from behind a tent, and looks over what is low', () => {
   expect(Math.hypot(end.x, end.z) + end.r).toBeCloseTo(1.6, 5);
   expect(boomAt(row, 0, -2.4, 0)).toBeLessThan(2);
   expect(boomAt(rowOf(at, 0, [1.1, 0.5, 1.6]), 0, -2.4, 0)).toBeGreaterThan(LONG * 0.6);
+});
+
+it('turns past a tent without hopping onto it', () => {
+  // A solid box a metre and a half high, up to the player's elbow on one side.
+  const tent = (x: number, z: number) => x > 0.5 && x < 3.5 && Math.abs(z) < 1.4;
+  const world = {
+    sweepSphere: () => null,
+    castRay: (x: number, y: number, z: number, _x: number, _y: number, _z: number, far: number) => {
+      const down = y - (tent(x, z) ? 1.5 : 0);
+      return down <= far ? down : null;
+    },
+  };
+  // A trunk behind the box holds the camera close in, over the box.
+  const near = { x: 1.6, z: 0, r: 0.3 };
+  const most = (collider: ConstructorParameters<typeof BlockCollider>[0]) => {
+    const camera = new ThirdPersonCamera();
+    camera.setAspect(9 / 19.5);
+    camera.setCollider(collider);
+    let [last, step, over] = [NaN, 0, 0];
+    for (let a = -60; a <= 960; a++) {
+      const yaw = (Math.max(0, a) * Math.PI) / 180;
+      const at = { focus: { x: 0, y: 0, z: 0 }, yaw, pitch: 0.35, aiming: false, side: 1 as const };
+      now += 1 / 30;
+      const { x, y, z } = camera.update(at, 1 / 30);
+      if (a > 0) step = Math.max(step, Math.abs(y - last));
+      if (tent(x, z)) over++;
+      last = y;
+    }
+    expect(over).toBeGreaterThan(20);
+    return step;
+  };
+  let now = 0;
+  const past = new BlockCollider(
+    world,
+    [near],
+    () => 0,
+    () => now,
+  );
+  expect(most(past)).toBeLessThan(0.05);
+  // What it is for: the world alone, with the same boom, does hop.
+  expect(
+    most({
+      sweepSphere: (...a) => past.sweepSphere(...a),
+      castRay: world.castRay,
+    }),
+  ).toBeGreaterThan(0.15);
+});
+
+it('looks up in one smooth move, and turns past a real tent without a jump in distance', () => {
+  // The trial's own ground and tents alone, as in single player.
+  const tents = rowOf({ x: 1.9, z: 0.4, yaw: 0.7, size: 1 }, 0, [1.7, 1.5, 1.1]);
+  let now = 0;
+  const clock = () => now;
+  const camera = new ThirdPersonCamera();
+  camera.setAspect(9 / 19.5);
+  camera.setCollider(new BlockCollider(null, tents, drawnHeight, clock));
+  const y = drawnHeight(0, 0);
+  const blocked = new BlockCollider(null, tents, () => y, clock);
+  const run = (n: number, at: (i: number) => { yaw: number; pitch: number }) => {
+    let [last, most] = [NaN, 0];
+    for (let i = -40; i <= n; i++) {
+      now += 1 / 30;
+      camera.update(
+        { focus: { x: 0, y, z: 0 }, ...at(Math.max(0, i)), aiming: false, side: 1 },
+        1 / 30,
+      );
+      if (i > 0) most = Math.max(most, grows(camera.boomLength, last));
+      last = camera.boomLength;
+    }
+    return most;
+  };
+  // Two seconds from level to a steep look up; then once round, two degrees a frame.
+  expect(run(60, (i) => ({ yaw: 2.5, pitch: (i / 60) * 1.05 }))).toBeLessThan(0.12);
+  camera.setCollider(blocked);
+  expect(run(180, (i) => ({ yaw: (i * Math.PI) / 90, pitch: 0 }))).toBeLessThan(0.12);
+});
+
+it('takes a third of a second for what blocks it at once, and brings the player to the middle', () => {
+  let now = 0;
+  const wall: Block[] = [];
+  const camera = new ThirdPersonCamera();
+  camera.setCollider(
+    new BlockCollider(
+      null,
+      wall,
+      () => -9,
+      () => now,
+    ),
+  );
+  const step = () => {
+    now += 1 / 30;
+    const at = { focus: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, aiming: false, side: 1 as const };
+    return camera.update(at, 1 / 30).x;
+  };
+  for (let i = 0; i < 20; i++) step();
+  const [far, beside] = [camera.boomLength, step()];
+  wall.push({ x: 0.3, z: 1.6, r: 0.45 });
+  let [last, most] = [far, 0];
+  for (let i = 0; i < 12; i++) {
+    step();
+    most = Math.max(most, grows(camera.boomLength, last));
+    last = camera.boomLength;
+  }
+  expect(last).toBeLessThan(NEAREST * 1.1);
+  expect(most).toBeLessThan(0.3);
+  expect(step()).toBeLessThan(beside * 0.45);
 });

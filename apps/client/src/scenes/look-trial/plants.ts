@@ -88,6 +88,24 @@ function card(
   b.quad(...id);
 }
 
+/** `many` of `all`, as far from each other as can be, beginning with the one furthest from `mid`. */
+function spread<T extends { at: Vector3 }>(all: readonly T[], mid: Vector3, many: number): T[] {
+  if (many >= all.length) return [...all];
+  const apart = all.map(() => Infinity);
+  const picked: T[] = [];
+  let next = all.reduce(
+    (best, l, i) => (l.at.distanceToSquared(mid) > all[best]!.at.distanceToSquared(mid) ? i : best),
+    0,
+  );
+  while (picked.length < many) {
+    const last = all[next]!;
+    picked.push(last);
+    all.forEach((l, i) => (apart[i] = Math.min(apart[i]!, l.at.distanceToSquared(last.at))));
+    next = apart.reduce((best, d, i) => (d > apart[best]! ? i : best), 0);
+  }
+  return picked;
+}
+
 function crown(
   b: Builder,
   rng: Rng,
@@ -137,9 +155,18 @@ function crown(
       Math.max([14, 9, 5][d]!, Math.round(p.r * p.r * o.density * [0.72, 0.42, 0.16][d]!));
     const count = many(0);
     // The simpler models keep some of the finest one's own leaves, each where it was and as it was,
-    // only larger: one can turn into the other without the crown changing shape.
+    // only larger: one can turn into the other without the crown changing shape. Of those that
+    // show, spread out: a mass at the rim shows few, and must not lose them all.
     const kept = many(detail) / count;
     const grown = [1.12, 1.4, 2.2][detail]!;
+    const shown: {
+      at: Vector3;
+      dir: Vector3;
+      n: Vector3;
+      color: Color;
+      roll: number;
+      size: number;
+    }[] = [];
     for (let i = 0; i < count; i++) {
       const y = 1 - (2 * (i + 0.5)) / count;
       const a = i * 2.39996 + p.at.x;
@@ -167,14 +194,17 @@ function crown(
       n.normalize();
       const roll = rng.float(0, 6.28);
       const size = o.size * (0.62 + 0.72 * rng.next() ** 1.4);
-      if ((i * 0.75488) % 1 >= kept) continue;
+      const leaf = { at: at.clone(), dir: dir.clone(), n: n.clone(), color: color.clone() };
+      shown.push({ ...leaf, roll, size });
+    }
+    for (const leaf of spread(shown, mid, Math.max(3, Math.round(shown.length * kept)))) {
       // Set back by what it has grown, or the outline would swell with it.
-      const g = Math.min(grown, 1.12 + (1.5 * p.r * p.flat) / size);
-      const back = (g - 1.12) * size * 0.43;
-      at.x -= dir.x * back;
-      at.y -= dir.y * p.flat * back;
-      at.z -= dir.z * back;
-      card(b, at, roll, size * g, n, color, o.cell, o.wind);
+      const g = Math.min(grown, 1.12 + (1.5 * p.r * p.flat) / leaf.size);
+      const back = (g - 1.12) * leaf.size * 0.43;
+      leaf.at.x -= leaf.dir.x * back;
+      leaf.at.y -= leaf.dir.y * p.flat * back;
+      leaf.at.z -= leaf.dir.z * back;
+      card(b, leaf.at, leaf.roll, leaf.size * g, leaf.n, leaf.color, o.cell, o.wind);
     }
   }
   for (const b of balls) b.dispose();
@@ -433,8 +463,8 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       .lerp(within, 0.6 * Math.min(1, Math.max(0, (y - s.clear) / 5)));
   const heights =
     detail < 2
-      ? [-0.4, 0, 0.15, 0.4, 0.8, 1.6, 3, s.height * 0.5, s.height * 0.97]
-      : [-0.4, 0.3, s.clear + 2, s.height * 0.95];
+      ? [-0.9, 0, 0.15, 0.4, 0.8, 1.6, 3, s.height * 0.5, s.height * 0.97]
+      : [-0.9, 0.3, s.clear + 2, s.height * 0.95];
   tube(
     wood,
     heights.map((y) => ({
@@ -613,6 +643,8 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     out.set(Math.cos(turn), 0, Math.sin(turn));
     side.set(-out.z, 0, out.x);
     const y = s.clear + (s.height - s.clear) * t;
+    // Level with the eye a sprig across the trunk looks pasted on.
+    if (s.height > 6 && y < 5) continue;
     const long = (0.4 + 0.34 * s.spread * (1 - t)) * (1 + 0.25 * own) * [1, 1.2, 1.5][detail]!;
     axis
       .copy(out)

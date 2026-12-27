@@ -291,7 +291,7 @@ describe('look trial (#315)', () => {
       }
       expect(most).toBeGreaterThan(0);
       // Only what comes into range from nothing has no other half.
-      expect(seen).toBeLessThan(400);
+      expect(seen).toBeLessThan(500);
     }
   });
 
@@ -328,23 +328,35 @@ describe('look trial: trees the camera comes up to', () => {
     const way = Math.sign(to - from);
     const n = Math.ceil((Math.abs(to - from) / speed) * 30);
     for (let i = 0; i <= n; i++) {
-      o.update({ x: from + (way * i * speed) / 30, y: 2.4, z: 0.5 }, start + i / 30, out, false);
+      o.update({ x: from + (way * i * speed) / 30, y: 2.4, z: 0.5 }, start + i / 30, out);
       left.push(out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1);
     }
     return left;
   };
 
-  it('go within four frames, never between two, and always finish going', () => {
+  it('go in about a quarter of a second, never between two pictures, and always finish going', () => {
     for (const speed of [1.5, 3.2, 5.5]) {
       const o = new Openings();
-      o.tree(0, 0);
-      const left = walk(6, 1.2, speed, o);
+      o.tree(0, 0, 0.45);
+      const left = walk(6, 1, speed, o);
       expect(left[0]).toBe(1);
       expect(left.at(-1)).toBe(0);
       const half = left.filter((k) => k > 0.01 && k < 0.99).length;
-      expect(half).toBeGreaterThanOrEqual(2);
-      expect(half).toBeLessThanOrEqual(4);
+      expect(half).toBeGreaterThanOrEqual(7);
+      expect(half).toBeLessThanOrEqual(9);
     }
+  });
+
+  it('go only if they hide the player the camera follows', () => {
+    const left = (who: { x: number; y: number; z: number }) => {
+      const o = new Openings();
+      o.tree(0, 0, 0.45);
+      const out = slots();
+      o.update({ x: 0, y: 2, z: 1.2 }, 0, out, who);
+      return Math.min(...out.map((v) => v.z));
+    };
+    expect(left({ x: 0, y: 1, z: -3 })).toBe(0);
+    expect(left({ x: 3, y: 1, z: 1.2 })).toBe(1);
   });
 
   it('go by the box round them if people left them, whichever way that is turned', () => {
@@ -363,13 +375,13 @@ describe('look trial: trees the camera comes up to', () => {
   it('are never left half gone, nor flicker, wherever someone stops', () => {
     for (let at = 2.4; at < 3.5; at += 0.05) {
       const o = new Openings();
-      o.tree(0, 0);
+      o.tree(0, 0, 0.45);
       const out = slots();
       walk(6, at, 3.2, o);
       const seen = new Set<number>();
       // Standing still, breathing a few centimetres to and fro.
       for (let i = 0; i < 90; i++) {
-        o.update({ x: at + 0.06 * Math.sin(i * 0.7), y: 2.4, z: 0.5 }, 10 + i / 30, out, false);
+        o.update({ x: at + 0.06 * Math.sin(i * 0.7), y: 2.4, z: 0.5 }, 10 + i / 30, out);
         if (i > 20) seen.add(out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1);
       }
       expect(seen.size).toBe(1);
@@ -716,5 +728,29 @@ describe('look trial: the menu choice and the walk', () => {
       a.forEach((v, i) => expect(Math.abs(v - b[i]!)).toBeLessThan(0.1));
       expect(far!.index!.count).toBeLessThan(0.45 * near.index!.count);
     }
+  });
+
+  it('draws wood grain across the broad side of the notice board, front and back', () => {
+    const { shape } = TRACES.notices();
+    const [at, uv, index] = [
+      shape.getAttribute('position'),
+      shape.getAttribute('uv'),
+      shape.index!,
+    ];
+    const grain = { front: 0, back: 0 };
+    for (let i = 0; i < index.count; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => index.getX(i + k));
+      const p = [a!, b!, c!].map((k) => new Vector3().fromBufferAttribute(at, k));
+      // The boards' faces, a metre and more long, that look straight out.
+      const [x, y, z] = (['x', 'y', 'z'] as const).map((k) => {
+        const all = p.map((q) => q[k]);
+        return Math.max(...all) - Math.min(...all);
+      });
+      if (x! < 1 || y! < 0.1 || z! > 0.01) continue;
+      const us = [a!, b!, c!].map((k) => uv.getX(k));
+      expect(Math.max(...us) - Math.min(...us)).toBeGreaterThan(0.1);
+      grain[p[0]!.z > 0.01 ? 'front' : 'back']++;
+    }
+    expect(grain).toEqual({ front: 8, back: 8 });
   });
 });

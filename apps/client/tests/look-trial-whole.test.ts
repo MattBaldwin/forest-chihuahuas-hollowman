@@ -302,12 +302,17 @@ it('never shows a light without the post that carries it', async () => {
       Array.from({ length: c.matrices.length / 16 }, (_, i) =>
         [12, 14].map((k) => c.matrices[i * 16 + k]!.toFixed(2)).join(),
       );
+    const low = ({ levels: [near] }: Crop) => {
+      near!.geometry.computeBoundingBox();
+      return near!.geometry.boundingBox!.max.y < 0.5;
+    };
     const carried = new Map<string, number>();
     for (const { crop } of plants.rows)
       if (crop.keep) for (const at of spots(crop)) carried.set(at, crop.levels.at(-1)!.until);
     let lights = 0;
     for (const { crop } of plants.rows)
-      if (crop.material === flames && crop.levels.length > 1)
+      // A candle stands on the ground: no post carries it.
+      if (crop.material === flames && crop.levels.length > 1 && !low(crop))
         for (const at of spots(crop)) {
           lights++;
           expect(carried.get(at)).toBeGreaterThanOrEqual(crop.levels.at(-1)!.until);

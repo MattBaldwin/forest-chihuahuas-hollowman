@@ -1,9 +1,12 @@
+import { ContainerType } from '@fch/content';
 import { INPUT_BUTTON } from '@fch/protocol';
 import { createSim, initSim, type Sim } from '@fch/sim';
 import { containerSites } from '@fch/sim/loot-sites';
 import { sampleHeightmap, stampWorld, type WorldData, type WorldStamp } from '@fch/worldgen';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
+import { InteractionTargets } from '../src/scenes/gathering/interaction-targets';
+import { TRAIL_LINE } from '../src/scenes/look-trial/layout';
 import { SINGLE_PLAYER_SEED } from '../src/net/single-player-seed';
 import written from '../src/scenes/look-trial/stamp.json';
 import { worldForSeed } from '../src/world';
@@ -67,6 +70,50 @@ describe('a game in the trial’s place', () => {
   };
   const inside = (x: number, z: number) =>
     Math.hypot((x - bounds.x) / bounds.rx, (z - bounds.z) / bounds.rz) < 1;
+
+  it('names what can be searched to whoever walks by on the trail', () => {
+    const containers = containerSites(world.pois, gameContent());
+    const targets = new InteractionTargets({
+      nodes: [],
+      content: gameContent(),
+      nodeDefs: [],
+      containers,
+      containerDefs: gameContent().all(ContainerType),
+    });
+    const look = {
+      depleted: new Set<number>(),
+      mainHand: undefined,
+      items: [],
+      item: () => undefined,
+      containerCount: containers.length,
+    };
+    const named = new Map<string, number>();
+    // Up the trail, and back down it.
+    const way = [...TRAIL_LINE, ...[...TRAIL_LINE].reverse()];
+    for (let i = 1; i < way.length; i++) {
+      const [a, b] = [way[i - 1]!, way[i]!];
+      const long = Math.hypot(b.x - a.x, b.z - a.z);
+      const yaw = Math.atan2(a.x - b.x, a.z - b.z);
+      for (let d = 0; d < long; d += 0.1) {
+        const at = { x: a.x + ((b.x - a.x) * d) / long, z: a.z + ((b.z - a.z) * d) / long, yaw };
+        for (const c of containers) {
+          const others = containers.filter((o) => o !== c).map((o) => o.id);
+          if (targets.notice({ ...look, ...at, searched: new Set(others) }))
+            named.set(`${c.id}`, (named.get(`${c.id}`) ?? 0) + 0.1);
+        }
+      }
+    }
+    // Walking takes a second or more over 2.5 m.
+    const here = containers.filter((c) => inside(c.x, c.z));
+    expect(here).toHaveLength(place.sites.length);
+    for (const c of here) expect(named.get(`${c.id}`) ?? 0, c.container).toBeGreaterThan(2.5);
+    // Behind them, or once searched, it says nothing.
+    const c = here[0]!;
+    const by = { ...look, x: c.x, z: c.z + 3, yaw: 0 };
+    expect(targets.notice(by)).toBeTruthy();
+    expect(targets.notice({ ...by, yaw: Math.PI })).toBeNull();
+    expect(targets.notice({ ...by, searched: new Set([c.id]) })).toBeNull();
+  });
 
   it('stops the player at the fire, a trunk, a tent and a log, from every side', () => {
     const sim = start();

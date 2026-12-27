@@ -136,7 +136,11 @@ export function tube(
   }
 }
 
-/** A sawn or hewn length from `a` to `z`: `w` by `h`, chamfered, each face with its own normal. */
+/**
+ * A sawn or hewn length from `a` to `z`: `w` by `h`, chamfered, each face with its own normal. Its
+ * grain is drawn across `w`, so a board's broad face is `w` (turn it with `up`). `along` is where
+ * on the grain it was cut from (m), so that boards side by side are not all the same one.
+ */
 export function plank(
   b: Builder,
   a: Vector3,
@@ -147,6 +151,7 @@ export function plank(
   up = new Vector3(0, 1, 0),
   taper = 1,
   bevel = 0.18,
+  along = 0,
 ): void {
   const dir = new Vector3().subVectors(z, a).normalize();
   const side = new Vector3().crossVectors(up, dir);
@@ -182,10 +187,10 @@ export function plank(
     // Edges catch a little more light: worn corners, drawn on.
     shade.copy(color).multiplyScalar(i % 2 ? 1.28 : 1);
     const v = [
-      b.vertex(at(a, p, 1), n, shade, p[0], 0),
-      b.vertex(at(a, q, 1), n, shade, q[0], 0),
-      b.vertex(at(z, q, taper), n, shade, q[0], len),
-      b.vertex(at(z, p, taper), n, shade, p[0], len),
+      b.vertex(at(a, p, 1), n, shade, p[0], along),
+      b.vertex(at(a, q, 1), n, shade, q[0], along),
+      b.vertex(at(z, q, taper), n, shade, q[0], along + len),
+      b.vertex(at(z, p, taper), n, shade, p[0], along + len),
     ] as const;
     b.quad(v[0], v[3], v[2], v[1]);
   }
