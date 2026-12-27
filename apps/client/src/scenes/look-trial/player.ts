@@ -28,6 +28,7 @@ import type { LoadedPlayerRigs, LoadedRig } from '../../characters/rig-loader';
 import { PLAYER_RIGS } from '../../characters/rigs';
 import { type Body, readBody, showDetail } from './body';
 import { contactShade, dropContactShade } from './contact-shade';
+import { T } from './uniforms';
 import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
@@ -110,15 +111,16 @@ const BEARING = {
     fingerCurl: 1.2,
   },
   sneak: {
-    cadence: 178,
+    cadence: 160,
+    stanceWidth: 0.118,
     duty: 0.58,
-    pelvisDrop: 0.28,
+    pelvisDrop: 0.305,
     bob: 0.005,
-    lean: 1.12,
-    pelvisLean: 0.5,
-    headLean: 0.28,
-    plantCentre: 0.13,
-    kneesOut: 0.08,
+    lean: 1.14,
+    pelvisLean: 0.48,
+    headLean: 0.2,
+    plantCentre: 0.15,
+    kneesOut: 0.1,
     toeOff: 0.38,
     heelKick: 0,
     swingLift: 0.06,
@@ -134,8 +136,8 @@ const BEARING = {
 
 /** How the game's hold (`HOLD_TUNING`) carries the flashlight: deep in this hand, square across the palm. */
 export const GRIP = {
-  gripBack: 0.36,
-  gripDepth: 0.26,
+  gripBack: 0.245,
+  gripDepth: 0.229,
   gripAt: 0.048,
   barrelTilt: 0.4,
   // At a run the wrist gives more, which brings the forearm up level and the fist to the chest.
@@ -179,35 +181,65 @@ const PUMP = 1.35;
 let holder: FistSkeleton | null = null;
 
 /**
- * The right hand closed on that barrel: a pose made for this hand and this prop, not solved. Each
- * finger's three bones, as turns (x, y, z, w) from the open hand of the rest pose. A weapon with
- * another handle needs a table of its own. The free hand is the same, mirrored and half open.
+ * The right hand closed on that barrel: a pose fitted to this hand and this prop, so that all of each
+ * finger lies against it and not only the tip. Each finger's three bones, as turns (x, y, z, w) from
+ * the open hand of the rest pose. The free hand is the same, mirrored and half open.
  */
-const FIST: Record<string, readonly (readonly [number, number, number, number])[]> = {
+type Closed = Record<string, readonly (readonly [number, number, number, number])[]>;
+const FIST: Closed = {
   Thumb: [
-    [0.32, -0.27, 0.134, 0.898],
-    [0.367, -0.362, 0.066, 0.854],
-    [0.43, -0.549, -0.202, 0.688],
+    [-0.075, -0.374, 0.057, 0.923],
+    [-0.034, -0.426, 0.088, 0.9],
+    [-0.257, 0.714, -0.289, -0.583],
   ],
   Index: [
-    [-0.153, -0.133, 0.499, 0.843],
-    [-0.269, -0.099, 0.876, 0.387],
-    [-0.292, -0.065, 0.952, 0.07],
+    [0.04, -0.001, 0.527, 0.849],
+    [0.061, -0.001, 0.798, 0.6],
+    [0.076, -0.0, 0.997, 0.017],
   ],
   Middle: [
-    [-0.171, -0.025, 0.525, 0.834],
-    [-0.291, -0.034, 0.895, 0.336],
-    [0.309, 0.033, -0.95, 0.017],
+    [-0.001, -0.001, 0.668, 0.744],
+    [-0.001, -0.0, 0.903, 0.429],
+    [-0.001, 0.0, 0.98, -0.199],
   ],
   Ring: [
-    [-0.159, -0.004, 0.536, 0.829],
-    [-0.27, -0.025, 0.908, 0.319],
-    [0.284, 0.033, -0.957, 0.04],
+    [-0.13, -0.02, 0.746, 0.653],
+    [-0.155, -0.013, 0.89, 0.428],
+    [-0.17, 0.003, 0.98, -0.102],
   ],
   Pinky: [
-    [-0.135, 0.027, 0.52, 0.843],
-    [-0.234, -0.012, 0.902, 0.364],
-    [-0.251, -0.032, 0.967, 0.023],
+    [-0.167, 0.045, 0.741, 0.649],
+    [-0.193, 0.033, 0.857, 0.477],
+    [-0.213, 0.016, 0.948, 0.235],
+  ],
+};
+
+/** The same round a branch: thicker, and it lies elsewhere in the palm. */
+const HANDLE: Closed = {
+  Thumb: [
+    [0.435, 0.053, -0.279, 0.855],
+    [0.41, 0.127, -0.257, 0.866],
+    [0.474, -0.091, -0.316, 0.817],
+  ],
+  Index: [
+    [0.032, -0.001, 0.422, 0.906],
+    [0.06, -0.001, 0.782, 0.62],
+    [0.074, -0.0, 0.962, 0.264],
+  ],
+  Middle: [
+    [-0.002, -0.002, 0.633, 0.774],
+    [-0.002, -0.001, 0.862, 0.506],
+    [-0.002, 0.0, 0.997, -0.074],
+  ],
+  Ring: [
+    [-0.106, 0.001, 0.75, 0.653],
+    [-0.116, 0.001, 0.826, 0.551],
+    [-0.133, 0.0, 0.944, 0.302],
+  ],
+  Pinky: [
+    [-0.221, -0.001, 0.738, 0.638],
+    [-0.24, -0.0, 0.8, 0.55],
+    [-0.241, -0.0, 0.806, 0.54],
   ],
 };
 
@@ -228,6 +260,7 @@ class FistSkeleton extends Skeleton {
     closed: Matrix4;
     tight: Matrix4;
     full: Matrix4;
+    handle: Matrix4;
   }[] = [];
 
   constructor(bones: Bone[], inverses: Matrix4[]) {
@@ -239,9 +272,9 @@ class FistSkeleton extends Skeleton {
       for (const [finger, turns] of Object.entries(FIST)) {
         const chain = turns.map((_, k) => this.find(`${finger}${k + 2}${side}`));
         if (hand < 0 || chain.includes(-1)) throw new Error(`The player has no ${finger}`);
-        const close = (much: number) => {
+        const close = (much: number, own = turns) => {
           const at = rest(chain[0]!);
-          return turns.map(([x, y, z, w], k) => {
+          return own.map(([x, y, z, w], k) => {
             const turn = new Quaternion(x, y, z, w);
             if (side === 'L') turn.set(x, -y, -z, w).slerp(new Quaternion(), 1 - much);
             const closed = new Matrix4().makeRotationFromQuaternion(turn);
@@ -253,8 +286,16 @@ class FistSkeleton extends Skeleton {
         const loose = close(LOOSE[finger]!);
         const tight = close(LOOSE[finger]! + 0.62);
         const full = close(1);
+        const handle = close(1, HANDLE[finger]!);
         chain.forEach((bone, k) =>
-          this.fist.push({ hand, bone, closed: loose[k]!, tight: tight[k]!, full: full[k]! }),
+          this.fist.push({
+            hand,
+            bone,
+            closed: loose[k]!,
+            tight: tight[k]!,
+            full: full[k]!,
+            handle: handle[k]!,
+          }),
         );
       }
     }
@@ -316,9 +357,10 @@ class FistSkeleton extends Skeleton {
     const matrices = this.boneMatrices as Float32Array;
     // At a run the free hand half closes, and in a fight it is a fist.
     const run = Math.max(this.running(), this.carriage()?.fight ?? 0);
-    for (const { hand, bone, closed, tight, full } of this.fist) {
+    for (const { hand, bone, closed, tight, full, handle } of this.fist) {
       // With a weapon in the right hand the flashlight is in the left (#310), which then holds it.
-      if (holdsLight(this.bones[hand]!)) part.copy(full);
+      if (holds(this.bones[hand]!, 'flashlight')) part.copy(full);
+      else if (holds(this.bones[hand]!, 'held-item')) part.copy(handle);
       // Between two poses this near each other, a straight blend of the matrices is off by a few per cent.
       else
         closed.elements.forEach((v, i) => (part.elements[i] = v + (tight.elements[i]! - v) * run));
@@ -329,7 +371,7 @@ class FistSkeleton extends Skeleton {
     }
   }
 }
-const holdsLight = (hand: Object3D) => hand.children.some((own) => own.name === 'flashlight');
+const holds = (hand: Object3D, what: string) => hand.children.some((own) => own.name === what);
 const moved = new Matrix4();
 const part = new Matrix4();
 const arm = { from: new Vector3(), to: new Vector3(), across: new Vector3() };
@@ -351,17 +393,20 @@ export class BodyMesh extends SkinnedMesh {
 /**
  * A dark patch under each boot, on the contact shadows' own program: the game's one soft shadow lies
  * under the whole body, and the feet seem to float on it. It goes as the boot lifts.
+ *
+ * By day two more join the boots to the body's shadow: in the sun's map a leg is two or three points
+ * wide and blurs away. Without that map (Low) a last one stands in for the body's.
  */
 export class Soles extends InstancedMesh {
   private feet: Object3D[] = [];
 
   constructor() {
     const dark = contactShade();
-    super(new PlaneGeometry().rotateX(-Math.PI / 2), dark, 2);
+    super(new PlaneGeometry().rotateX(-Math.PI / 2), dark, 5);
     // Each character is given copies of its materials, but a copy loses its shader and would be a
     // program of its own. So this one stays, and shares the contact shadows' program.
     Object.defineProperty(this, 'material', { get: () => dark, set: () => {} });
-    for (const i of [0, 1]) {
+    for (let i = 0; i < this.count; i++) {
       this.setMatrixAt(i, sole.makeScale(0, 0, 0));
       this.setColorAt(i, shade.setScalar(0));
     }
@@ -372,6 +417,11 @@ export class Soles extends InstancedMesh {
     return new Soles() as this;
   }
   override raycast(): void {}
+  /** Whether the sun draws shadows of its own (all but Low). */
+  private mapped = true;
+  override onBeforeRender = (renderer: WebGLRenderer): void => {
+    this.mapped = renderer.shadowMap.enabled;
+  };
   /** The bones are posed and placed by now: this comes after them among the model's children. */
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
@@ -394,11 +444,45 @@ export class Soles extends InstancedMesh {
       ankle.set(x, underfoot(x, z) + 0.016, z);
       this.setMatrixAt(i, sole.compose(ankle, tilt, up.set(0.24, 1, 0.44)));
       this.setColorAt(i, shade.setScalar(0.62 * near));
+      this.streak(i + 2, x, z, STREAKS.leg, near);
+      if (i) middle.set((middle.x + x) / 2, 0, (middle.z + z) / 2);
+      else middle.set(x, 0, z);
     });
+    this.streak(4, middle.x, middle.z, STREAKS.body, this.mapped ? 0 : 1);
     this.instanceMatrix.needsUpdate = true;
     this.instanceColor!.needsUpdate = true;
   }
+
+  /** A long patch on the ground, away from the sun: from `from` to `to` metres off. */
+  private streak(i: number, x: number, z: number, own: Streak, share: number): void {
+    const sun = T.ltSunDir.value;
+    toes.set(-sun.x, 0, -sun.z).normalize();
+    const mid = (own.from + own.to) / 2;
+    const long = own.to - own.from;
+    const at = (d: number) => underfoot(x + toes.x * d, z + toes.z * d);
+    const [near, far] = [at(own.from), at(own.to)];
+    ankle.set(x + toes.x * mid, Math.max(at(mid), (near + far) / 2) + 0.012, z + toes.z * mid);
+    // Level across, and along as the ground goes.
+    tilt.setFromAxisAngle(Object3D.DEFAULT_UP, Math.atan2(toes.x, toes.z));
+    tilt.multiply(yaw.setFromAxisAngle(ACROSS, -Math.atan2(far - near, long)));
+    this.setMatrixAt(i, sole.compose(ankle, tilt, up.set(own.wide, 1, long)));
+    this.setColorAt(i, shade.setScalar(own.dark * share * T.ltDay.value));
+  }
 }
+
+interface Streak {
+  readonly from: number;
+  readonly to: number;
+  readonly wide: number;
+  readonly dark: number;
+}
+/** With the sun 26 degrees up a shadow is twice as long as what throws it. */
+const STREAKS = {
+  leg: { from: -0.25, to: 1.7, wide: 0.34, dark: 0.5 },
+  body: { from: 0.7, to: 3.9, wide: 0.85, dark: 0.55 },
+} as const satisfies Record<string, Streak>;
+const ACROSS = new Vector3(1, 0, 0);
+const middle = new Vector3();
 const sole = new Matrix4();
 const shade = new Color();
 const ankle = new Vector3();
@@ -448,13 +532,14 @@ export function putAway(source: Object3D): void {
 }
 
 /**
- * What hangs loose on the body: two joints beside the game's own, for the picture only. Where each
+ * What hangs loose on the body: joints beside the game's own, for the picture only. Where each
  * turns, in the model's rest pose, and the game's bone that carries it. `Carriage` moves them.
  */
 const LOOSE_ENDS = {
   Pack: { on: 'Chest', at: [0, 1.42, -0.06] },
   'Hem.L': { on: 'UpperLeg.L', at: [0.05, 1.06, 0.01] },
   'Hem.R': { on: 'UpperLeg.R', at: [-0.05, 1.06, 0.01] },
+  Tail: { on: 'Hips', at: [0, 1.06, 0] },
 } as const;
 
 /** Gives a model in its rest pose the joints that hang loose. */

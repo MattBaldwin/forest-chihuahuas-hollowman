@@ -108,7 +108,19 @@ const CALM: readonly (readonly [string, string])[] = [
   [
     '* vec3( 1.0, 0.5, 0.17 ) * ltLit;',
     `* vec3( 1.0, 0.5, 0.17 ) * ltLit;
-  outgoingLight += vec3( 1.0, 0.46, 0.15 ) * 3.04 * ( 1.0 - ltDay ) * ltGlance;`,
+  outgoingLight += vec3( 1.0, 0.46, 0.15 ) * 3.04 * ( 1.0 - ltDay ) * ltGlance;
+  // The camp fire is a light of the scene, and does the same.
+  #if NUM_POINT_LIGHTS > 0
+    for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+      vec3 ltWay = pointLights[ i ].position + vViewPosition;
+      float ltOff = length( ltWay );
+      float ltAround = smoothstep( - 0.6, 0.3, dot( normal, ltWay / ltOff ) ) * pow( 1.0 - abs( dot( normal, normalize( vViewPosition ) ) ), 1.7 );
+      // Only from behind: what the fire shines on from this side is lit already.
+      ltAround *= smoothstep( 0.35, - 0.5, dot( ltWay / ltOff, normalize( vViewPosition ) ) );
+      // (A small round back shows less of an edge: its edge is the brighter.)
+      outgoingLight += pointLights[ i ].color * getDistanceAttenuation( ltOff, pointLights[ i ].distance, pointLights[ i ].decay ) * ltAround * ( ltFine > 1.5 ? 0.9 : 0.16 ) * ( 1.0 - ltDay );
+    }
+  #endif`,
   ],
   ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
 ];

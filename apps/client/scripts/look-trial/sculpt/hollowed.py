@@ -288,6 +288,7 @@ class Hollowed:
         dark = blend(dark, rgb("#c9b796"), 0.9 * smooth(0.10, 0.02, cr))
         paint(o, np.concatenate([c, dark])[ids])
         keep_ = np.maximum(smooth(0.5, 0.1, cr), smooth(0.03, 0.09, og[:, 2]) * (og[:, 1] > 1.42))
+        keep_ = np.maximum(keep_, smooth(0.16, 0.10, og[:, 1]))  # and the bare foot, which stands in the light
         self.spare = 1 - 0.7 * np.concatenate([keep_, 0.25 * keep_])[ids]
         self.outer = N
         self.scalp, self.broken = og, cr
@@ -429,6 +430,7 @@ class Hollowed:
         bpy.data.objects.remove(bpy.data.objects["hull"])
         o = make("roots", P, F)
         paint(o, np.concatenate(C))
+        self.behind = smooth(0.0, -0.03, P[:, 2])
         self.add(o, self.weights(P), "roots")
 
     def mouth(self):
@@ -507,12 +509,12 @@ class Hollowed:
         paint(cap, c)
         self.add(cap, self.only("head", len(q)), "cap")
         sc = Scalp(cap)
-        for ph, th, L in ((66, 0.80, 0.15), (84, 1.02, 0.10), (104, 0.95, 0.15), (128, 1.10, 0.11), (150, 0.90, 0.17), (176, 1.10, 0.12), (200, 1.0, 0.15), (36, 0.42, 0.13), (12, 0.50, 0.09)):
+        for ph, th, L in ((66, 0.80, 0.15), (84, 1.02, 0.10), (104, 0.95, 0.15), (128, 1.10, 0.11), (150, 0.90, 0.17), (176, 1.10, 0.12), (200, 1.0, 0.15), (36, 0.42, 0.13), (12, 0.50, 0.09), (94, 0.86, 0.12), (138, 0.98, 0.15), (164, 1.02, 0.13), (188, 0.92, 0.11)):
             ph = math.radians(ph)
             d = np.array([math.sin(ph) * math.sin(th), math.cos(th), math.cos(ph) * math.sin(th)])
             hit = sc.t.ray_cast(Vector(np.array([0, 1.565, 0.02]) + d * 0.4), Vector(-d))[0]
             if hit is not None:
-                locks.append(comb(sc, np.array(hit), fall, L, lambda t: 0.0018 - 0.0060 * (1 - t) ** 4, 0.0115 * rng.uniform(0.75, 1.25), 0.0040, steps=7, curl=rng.normal(0, 0.10), tip=0.18, shape=lite, cling=1.0))
+                locks.append(comb(sc, np.array(hit), fall, L, lambda t: 0.0018 - 0.0060 * (1 - t) ** 4, 0.0084 * rng.uniform(0.7, 1.25), 0.0034, steps=7, curl=rng.normal(0, 0.16), tip=0.05, shape=lite, cling=1.0))
         h = strip_object("hair-low", locks, lambda i: ROW["hair"] + i % 3, len(ROWS))
         self.add(h, self.only("head", len(points(h))), "hair")
 
@@ -595,9 +597,7 @@ class Hollowed:
         def trousers(q):
             x, y, z = q.T
             end = np.where(x > 0, 0.13 if tag == "standing" else 0.205 + 0.3 * rag(q, 9), 0.25 + 0.9 * rag(q, 9))
-            tear = 0.62 if tag == "standing" else -9  # bent, the hole showed no more than a pale plate
-            knee = (np.hypot((x - 0.15) / 0.05, (y - 0.47) / 0.055) + 0.5 * ns(q, 30, 12) < tear) & (z > 0.0)
-            return (y < 0.985) & (y > end) & ~knee & (np.abs(x) < 0.30)
+            return (y < 0.985) & (y > end) & (np.abs(x) < 0.30)
 
         garments = {
             "trousers": (trousers, lambda q: 0.013 + 0.005 * smooth(0.93, 0.96, q[:, 1]) + (tag == "sitting") * 0.012 * smooth(0.36, 0.22, q[:, 1]) * (q[:, 0] > 0), (), 0.011, 3, -0.10, 0.004),
@@ -681,7 +681,7 @@ class Hollowed:
                 set_points(o, skin(points(o), w, M))
         return M
 
-    def collar(self, on, dress, kind, torn=0.0, size=1.0):
+    def collar(self, on, dress, kind, torn=0.0, size=1.0, over=0.0):
         """A stand round the neck, folded over and spread at the front."""
         U, V = 97, 15
         shirt = next(o for o, _, k in self.parts if k == on)
@@ -712,7 +712,12 @@ class Hollowed:
         under = Scalp(shirt)
         lead = np.tile(np.arange(V) > V * 0.55, U)
         q = np.array([under.outside(v, 0.004) if f else v for v, f in zip(q, lead)])
-        set_points(o, relax(q, edges(o), 5))
+        q = relax(q, edges(o), 5)
+        if over:  # its points lie on the open shirt, however that has fallen
+            tips = np.repeat(np.abs(np.linspace(-1, 1, U)) > 0.62, V) | lead
+            q = np.array([under.outside(v, over) if f else v for v, f in zip(q, tips)])
+            q = relax(q, edges(o), 2)
+        set_points(o, q)
         self.finish(o, kind)
         self.parts.append([o, "done", kind])
 
@@ -752,7 +757,8 @@ class Hollowed:
         c = c * (0.94 + 0.12 * weave)[:, None]
         if kind == "shirt":  # a faint stripe, so it was once somebody's
             c = blend(c, rgb("#7d4a3c"), 0.45 * smooth(0.6, 0.85, np.cos(ox * 2 * np.pi / 0.021)))
-        for x, y, w, h, tone in PATCHES.get(kind, ()):  # mended, more than once
+        knee = ((0.150, 0.475, 0.034, 0.042, "#7d6a4a"),) if kind == "trousers" and self.tag == "standing" else ()
+        for x, y, w, h, tone in PATCHES.get(kind, ()) + knee:  # mended, more than once
             u, v = np.abs(ox - x) / w, np.abs(oy - y) / h
             m = np.maximum(u, v) * (oz < 0 if kind == "jacket" else oz > 0) + 9 * (oz >= 0 if kind == "jacket" else oz <= 0)
             c = blend(c, rgb(tone), smooth(1.02, 0.98, m))
@@ -765,7 +771,8 @@ class Hollowed:
         c = blend(c, rgb(deep), 0.55 * gauss(d - 0.011, 0.004))
         for line in self.seams(kind, og):
             c = blend(c, rgb(deep), 0.75 * gauss(line, 0.0017))
-            c = blend(c, rgb(light), 0.6 * gauss(np.abs(line) - 0.0052, 0.0013) * (np.sin((oy + ox * 0.7) * 900) > -0.3))
+            pit = (np.abs(np.abs(ox) - 0.172) < 0.02) & (oy < 1.36) & (kind == "jacket")  # crushed under the arm, its thread is no more than specks
+            c = blend(c, rgb(light), 0.6 * gauss(np.abs(line) - 0.0052, 0.0013) * (np.sin((oy + ox * 0.7) * 900) > -0.3) * ~pit)
         lowest = {"collar": 0.72, "jacket": 0.72, "shirt": 0.85, "trousers": 0.13, "boot": 0.0}[kind]
         up = smooth(lowest + 0.42, lowest, oy)
         mud = 0.95 * up * (0.25 + 1.1 * fbm(og * 14, 52)) + 0.55 * smooth(0.5, 0.72, fbm(og * 9, 53))
@@ -1022,7 +1029,7 @@ ROWS = (
     strands("#1f1613", "#3d2c23", "#6a5444", 11, root=0.9, coarse=0.5),
 )
 ROW = dict(hair=0, bark=3, spine=5, lace=6, bone=7, sinew=8)
-TRIANGLES = dict(hands=1350, skin=1670, roots=1050, throat=90, eye=80, maw=50, upper=150, lower=110, trousers=560, bowl=200, cap=380, shirt=200, boot=280, jacket=1060, collar=280)
+TRIANGLES = dict(hands=1310, skin=1670, roots=1120, throat=90, eye=80, maw=50, upper=150, lower=110, trousers=560, bowl=150, cap=380, shirt=200, boot=280, jacket=1000, collar=240)
 # where, half size, colour
 PATCHES = {
     "jacket": ((-0.075, 1.12, 0.034, 0.042, "#8a6a3c"), (0.085, 0.93, 0.040, 0.036, "#6f4a3a")),
@@ -1040,7 +1047,7 @@ if __name__ == "__main__":
         glint = points(eye)[H.glint].tolist()
         strips = [o for o, _, _ in H.parts if o.get("strip")]
         # the face and the edges of the breaks keep their triangles; the back of the head gives them up
-        spare = lambda o, kind: H.spare if kind == "skin" else None
+        spare = lambda o, kind: {"skin": H.spare, "roots": 0.25 + 0.75 * H.behind}.get(kind)
         pairs = [(o, bake.lighten(o, TRIANGLES[kind], kind + "-low", spare(o, kind))) for o, _, kind in H.parts if o not in strips]
         if tag == "sitting":  # bent, a thigh made light cuts through cloth made light: under the trousers it goes in
             low, cloth = (next(o for pair in pairs for o in pair if o.name == n) for n in ("skin-low", "trousers"))

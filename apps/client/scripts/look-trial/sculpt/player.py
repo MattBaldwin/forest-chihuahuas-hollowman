@@ -201,10 +201,11 @@ def plaid(og, col, sleeve_of):
 
 
 def brows(x, y):
-    """Two strokes: blunt by the nose, highest past the middle, drawn out to the temple. His left sits a little higher."""
+    """Two strokes: blunt by the nose, highest past the middle, drawn out to the temple. His left sits a little higher.
+    The inner ends are drawn up: he is not at ease here."""
     t = (np.abs(x) - 0.0120) / 0.0450
     k = np.clip(t, 0, 1)
-    mid = 1.5620 + 0.0095 * np.sin(np.pi * k * 0.70) - 0.0062 * k**2 + 0.0022 * (x > 0)
+    mid = 1.5620 + 0.0095 * np.sin(np.pi * k * 0.70) - 0.0074 * k**2 + 0.0022 * (x > 0) + 0.0030 * (1 - k) ** 2.5
     half = 0.0056 * (0.62 + 0.9 * k - 1.42 * k**2.2).clip(0.02)
     return smooth(1.12, 0.78, np.abs(y - mid) / half) * smooth(-0.03, 0.05, t + 0.6 * (y - mid) / 0.045) * smooth(1.02, 0.92, t)
 
@@ -411,7 +412,11 @@ class Player(Hollowed):
             xs, up = self.lid(skin, e, er)
             bp = points(b)
             over = np.interp(bp[:, 0], xs, up) - bp[:, 1]
-            paint(b, blend(painted(b), painted(b) * np.array([0.22, 0.17, 0.17]), 0.85 * smooth(0.0052, 0.0012, over)))  # the lid's shadow
+            paint(b, blend(painted(b), painted(b) * np.array([0.22, 0.17, 0.17]), 0.85 * smooth(0.0068, 0.0014, over)))  # the lid's shadow
+            for way, size, much in (((-0.20, 0.13), 0.125, 0.95), ((0.24, -0.26), 0.085, 0.35)):  # the sky and the ground, caught in the wet of the eye
+                g = np.array([(0.02 if i == 0 else -0.02) + way[0], way[1] - 0.01, 1.0])
+                off = np.arccos(np.clip((bp - e) @ (g / np.linalg.norm(g)) / np.linalg.norm(bp - e, axis=1), -1, 1))
+                paint(b, blend(painted(b), rgb("#fbf6ea"), much * smooth(size, size * 0.72, off)))
             paint(b, bp, "orig")
             self.parts.append([b, None, f"eye{i}"])
             ink.append(self.lash(skin, e, er, xs, up))
@@ -475,7 +480,7 @@ class Player(Hollowed):
         """The lips' parting, one clean stroke turning up at the ends: the sculpt's own edge is ragged up close."""
         t = np.linspace(-1, 1, 33)
         x = 0.0262 * t
-        y = MOUTH_Y + 0.0003 * np.cos(t * 3 * np.pi) * (1 - t**2) + 0.0042 * np.abs(t) ** 2.6 + 0.0006 * t * (t > 0)
+        y = MOUTH_Y + 0.0003 * np.cos(t * 3 * np.pi) * (1 - t**2) + 0.0030 * np.abs(t) ** 2.6 + 0.0006 * t * (t > 0)
         z = [max(skin.ray_cast(Vector((a, b + d, 0.3)), Vector((0, 0, -1)))[0][2] for d in (-0.0016, 0.0016)) for a, b in zip(x, y)]
         z = np.convolve(np.pad(z, 3, "edge"), np.ones(7) / 7, "valid") + 0.0012
         w = 0.00062 * (1 - 0.8 * np.abs(t) ** 3)
@@ -589,7 +594,7 @@ class Player(Hollowed):
             hit = [skin.ray_cast(Vector((a, b, 0.4)), Vector((0, 0, -1)))[:2] for a, b in path]
             t = np.linspace(0, 1, 14)
             path = np.array([np.array(h) + np.array(n) * g for (h, n), g in zip(hit, np.interp(t, (0, 0.45, 0.8, 1), (0.0115, 1.15 * up_, 0.7 * up_, 0.0026)))])
-            taper = np.interp(t, (0, 0.3, 0.6, 0.85, 1), (0.8, 1, 0.82, 0.42, 0.08))
+            taper = np.interp(t, (0, 0.3, 0.6, 0.85, 1), (0.8, 1, 0.74, 0.30, 0.03))
             locks.append(lock(path, np.array([n for _, n in hit]), w * taper, th * taper))
             tone.append(rng.normal(0.4, 0.7))
         for k in (1, -1):  # the sides: a pointed sideburn, two over the ear, two behind it down to the nape
@@ -606,7 +611,7 @@ class Player(Hollowed):
                 hit = [skin.find_nearest(Vector((0.085 * k, b, a)))[:2] for a, b in path]
                 t = np.linspace(0, 1, 16)
                 path = np.array([np.array(h) + np.array(n) * g for (h, n), g in zip(hit, np.interp(t, (0, 0.4, 0.75, 1), (0.009, 0.0105, 0.0065, 0.0016)))])
-                taper = np.interp(t, (0, 0.3, 0.6, 0.85, 1), (0.8, 1, 0.80, 0.42, 0.08))
+                taper = np.interp(t, (0, 0.3, 0.6, 0.85, 1), (0.8, 1, 0.72, 0.30, 0.03))
                 locks.append(lock(path, np.array([n for _, n in hit]), w * taper, th * taper))
                 tone.append(rng.normal(0, 0.5))
 
@@ -746,7 +751,7 @@ class Player(Hollowed):
             if name == "shirt":  # one clean layer, for what lies on it
                 self.shell = make("shell", d["q"], [[i for i in f if i >= 0] for f in d["F"].tolist()])
         self.cuffs()
-        self.collar("shirt", self.dress, "collar")
+        self.collar("shirt", self.dress, "collar", over=0.008)
         self.pack()
         bpy.data.objects.remove(body)
 
@@ -1162,12 +1167,25 @@ def bind(H, data):
     # halves ride the thighs as the cloth does, so that no thigh comes through it.
     W = np.stack(cols, 1)
     own = np.concatenate([np.full(count, name.split("-")[0]) for name, count, _ in data["pieces"]])
-    pack = np.where(np.isin(own, ("bag", "roll")), 1.0, np.where(own == "straps", smooth(-0.02, -0.10, t[:, 2]), 0))
+    # What lies on the shirt goes with it: by weights of their own the straps fold over themselves as
+    # the arms come down, and the collar's points dive through the cloth.
+    cloth = cKDTree(q[own == "shirt"])
+    for kind, wide in (("straps", 0.022), ("collar", 0.012)):
+        ids = np.flatnonzero(own == kind)
+        far, near = cloth.query(q[ids], k=40)
+        k = np.exp(-((far / wide) ** 2))[:, :, None] + 1e-9
+        on = (W[own == "shirt"][near] * k).sum(1) / k.sum(1)
+        lies = (smooth(0.030, 0.012, far[:, 0]) if kind == "collar" else np.ones(len(ids)))[:, None]
+        W[ids] = W[ids] * (1 - lies) + on * lies
+    pack = np.where(np.isin(own, ("bag", "roll")), 1.0, np.where(own == "straps", smooth(0.02, -0.11, t[:, 2]), 0))
     legs = [names.index("UpperLeg.L"), names.index("UpperLeg.R")]
     hem = np.where(own == "shirt", smooth(1.06, 0.86, t[:, 1]), 0)[:, None] * W[:, legs]
     W[:, legs] -= hem
-    W = np.column_stack([W * (1 - pack)[:, None], pack, hem])
-    names += ["Pack", "Hem.L", "Hem.R"]
+    # Its back is one piece, hung from the hips: folded thighs would draw it in under the seat.
+    back = hem * smooth(0.035, -0.045, t[:, 2])[:, None]
+    hem -= back
+    W = np.column_stack([W * (1 - pack)[:, None], pack, hem, back.sum(1)])
+    names += ["Pack", "Hem.L", "Hem.R", "Tail"]
     print("loose: pack", int((pack > 0.5).sum()), "hem", (hem > 0.5).sum(0), "shirt down to", t[own == "shirt", 1].min().round(3), "bag", t[own == "bag"].min(0).round(3), t[own == "bag"].max(0).round(3))
     top = np.argsort(-W, axis=1)[:, :4]
     v = np.take_along_axis(W, top, 1)

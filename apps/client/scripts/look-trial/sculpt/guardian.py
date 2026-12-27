@@ -472,7 +472,12 @@ if __name__ == "__main__":
     bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=40, radius=1)
     stone = bpy.context.object
     q = points(stone)
-    set_points(stone, q * V(0.0088, 0.0112, 0.0040) + front + V(0, -0.012, 0.006))
+    rest, out = sc.on(front + V(0, -0.0112, 0.002))  # it lies on the chest, its top behind the cord
+    lean = np.arctan2(-out[1], out[2])
+    q = q * V(0.0088, 0.0112, 0.0040)
+    flat = np.stack([q[:, 0], q[:, 1] * np.cos(lean) - q[:, 2] * np.sin(lean), q[:, 1] * np.sin(lean) + q[:, 2] * np.cos(lean)], 1)
+    set_points(stone, flat + rest + out * 0.0028)
+    q = q / V(0.0088, 0.0112, 0.0040)
     c = blend(np.tile(rgb("#5f7f86"), (len(q), 1)), rgb("#2e4046"), 0.6 * smooth(0.4, 0.7, fbm(q * 3, 5)))
     r, th = np.hypot(q[:, 0], q[:, 1]), np.arctan2(q[:, 1], q[:, 0])
     c = blend(c, rgb("#ffc163"), smooth(0.2, 0.6, np.cos(r * 13 - th)) * (q[:, 2] > 0) * (r < 0.75))
