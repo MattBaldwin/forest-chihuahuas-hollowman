@@ -67,7 +67,13 @@ export {
   type UsableBy,
   type UseEffect,
 } from './types/item';
-export { default as MovesetType, AttackMove, DamageType, type MovesetDef } from './types/moveset';
+export {
+  default as MovesetType,
+  AttackMove,
+  DamageType,
+  movesetMove,
+  type MovesetDef,
+} from './types/moveset';
 export {
   default as ChihuahuaType,
   CHIHUAHUA_ROLES,

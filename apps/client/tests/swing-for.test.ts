@@ -1,0 +1,18 @@
+import { loadGameContent } from '@fch/content';
+import { describe, expect, it } from 'vitest';
+import { swingFor } from '../src/combat-fx/swing-for';
+
+describe('swingFor (#310)', () => {
+  const content = loadGameContent();
+
+  it('finds each swing of a chain from the move and step an attack announces', () => {
+    const chain = [0, 1, 2].map((step) => swingFor(content, 'moveset.club:LIGHT', step));
+    expect(chain).toEqual(['forehand', 'backhand', 'overhead']);
+  });
+
+  it('names none for a move without a swing, an unknown moveset, or no move', () => {
+    expect(swingFor(content, 'moveset.club:HEAVY', 0)).toBeUndefined();
+    expect(swingFor(content, 'moveset.nope:LIGHT', 0)).toBeUndefined();
+    expect(swingFor(content, undefined, 0)).toBeUndefined();
+  });
+});

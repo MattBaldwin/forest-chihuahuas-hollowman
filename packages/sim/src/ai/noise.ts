@@ -11,6 +11,8 @@ export interface Noise {
   /** The entity that made it, or null (a lure, a thrown object). */
   source: number | null;
   tick: number;
+  /** A blow: whom it struck, and where that one takes it to have come from (not its own feet). */
+  struck?: { readonly eid: number; readonly x: number; readonly z: number };
 }
 
 /** A noise as the field keeps it: numbered in the order it was made. */

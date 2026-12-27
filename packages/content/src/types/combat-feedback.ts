@@ -128,6 +128,8 @@ const CombatFeedbackType = defineContentType(
       shake: z.number().min(0).max(1),
       hitStopMs: z.number().int().min(0).max(200),
     }),
+    /** Sounds of a fight (#310, sound ids): a weapon cutting the air, and a blow landing. */
+    sounds: z.object({ swing: z.string(), blow: z.string() }).optional(),
   }),
   { check: checkCombatFeedback },
 );

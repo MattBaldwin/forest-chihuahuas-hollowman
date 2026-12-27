@@ -35,6 +35,7 @@ import { lightShown } from '../../state/light-shown';
 import { useNameOnUse } from '../../state/tag-store';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
+import { useAttackWaiting } from '../../state/attack-cue';
 import { CANT, selectUnaffordable, useTouchContext } from './touch-context';
 import { useGameState } from '../../state/game-store';
 import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
@@ -196,6 +197,7 @@ export function TouchOverlay() {
   const buttonRefs = useRef(new Map<string, HTMLElement>());
   const settings = useTouchSettings((s) => s);
   const ctx = useTouchContext();
+  const attackWaiting = useAttackWaiting();
   const channeling = useInteractionState((s) => s.channel !== null);
   // #296 round 7: one rule for dimming. What the player can't pay for is dimmed; nothing else.
   const cant = useGameState(selectUnaffordable);
@@ -450,6 +452,7 @@ export function TouchOverlay() {
             data-ready={ready ? 'true' : 'false'}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}
+            data-waiting={def.id === 'attack' && attackWaiting ? 'true' : undefined}
             style={{
               width: size,
               height: size,

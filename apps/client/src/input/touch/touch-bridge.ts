@@ -16,6 +16,11 @@ export interface TouchSink {
   touchLook(dx: number, dy: number): void;
   /** A control went down or up. Presses are latched until the next command, as for keys. */
   touchAction(action: TouchAction, down: boolean): void;
+  /**
+   * A finger rests on a control that will press `action` when it lifts (#310): nothing is pressed
+   * yet, but the body may already draw back for it. False when it lifts or becomes a hold.
+   */
+  touchReady?(action: TouchAction, ready: boolean): void;
   /** Whether a held action (crouch) is down, for toggles. */
   isHeld(action: TouchAction): boolean;
 }

@@ -172,6 +172,27 @@ describe('character footprint', () => {
     for (let i = 0; i < 3; i++) view.update({ mode: 'AIRBORNE', speed: 0, vy: 2 }, 1 / 30);
     expect(view.footprint(foot()).height).toBeGreaterThan(0.4);
   });
+
+  it('keeps its size and strength through every stride, and is as big as its caster (#310)', async () => {
+    const rig = await loadRealRig('MASCULINE');
+    const view = new CharacterView(PLAYER_RIGS.MASCULINE, rig.source, rig.clips);
+    view.groundAt = () => 0;
+    const seen: Footprint[] = [];
+    for (const speed of [3.6, 6.4]) {
+      for (let i = 0; i < 90; i++) {
+        view.update({ mode: speed > 5 ? 'SPRINT' : 'WALK', speed, vy: 0 }, 1 / 30);
+        if (i >= 30) seen.push({ ...view.footprint(foot()) });
+      }
+    }
+    const of = (f: (at: Footprint) => number) => seen.map(f);
+    const wide = of((f) => f.radius);
+    expect(Math.max(...wide) / Math.min(...wide)).toBeLessThan(1.02);
+    const dark = of((f) => contactShadowStrength(f.height, 5));
+    expect(Math.max(...dark) / Math.min(...dark)).toBeLessThan(1.05);
+    view.root.scale.setScalar(0.4);
+    expect(view.footprint(foot()).radius).toBeCloseTo(wide[0]! * 0.4);
+    view.dispose();
+  });
 });
 
 describe('the blob in fog (#259)', () => {

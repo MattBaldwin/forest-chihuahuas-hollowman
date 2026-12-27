@@ -145,3 +145,8 @@ phase of a jog or run instead of pinning a foot to the ground.
 - Your own flashlight, held while running across or toward the camera, points where you look, so
   the arm reaches sideways or back. That is the honest picture of what the sim lights. Other
   players' beams point where their bodies face until #240.
+
+## Amendment (2026-12-25, #310)
+
+A dodge holds the facing only until it is halfway. From there the body turns to the aim (`GUARD`) and stays on
+guard for `dodgeGuardMs` after it. See ADR 0073.

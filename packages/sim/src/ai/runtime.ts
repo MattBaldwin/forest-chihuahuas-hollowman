@@ -29,11 +29,14 @@ import type { AiConfig } from './config';
 import { NavGrid, type GroundQueries } from './nav/grid';
 import { FootprintIndex } from './nav/obstacles';
 import { crossesKeepOut, findPath, insideKeepOut, type KeepOut, type PathPoint } from './nav/path';
-import type { FireZone } from '../camp/campfire';
+import { fireBars, type FireZone } from '../camp/campfire';
 import { NoiseField } from './noise';
 import type { Observation } from '../observation/observation';
-import { combatPhase, type MoveModifiers } from '../combat/combat';
+import { combatPhase, type MoveModifiers, type ResolvedAttack } from '../combat/combat';
 import type { Statuses } from '../status/status';
+import { lungeSpeed } from './lunge';
+import { pressAt } from './press';
+import { takeTurns, type TurnRules } from './turns';
 import { CHEST_HEIGHT, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
 import { hostile, isTargetable } from './targets';
@@ -193,13 +196,15 @@ const RETRY_MOVED = 2;
  */
 export function turnRate(
   b: { def: { ai: { turnRateDegrees: number; attackTurnRateDegrees: number } } },
-  combat: { action: string; elapsed: number; attack?: { windup: number } | null } | undefined,
+  combat:
+    | { action: string; elapsed: number; attack?: { windup: number; turnMax?: number } | null }
+    | undefined,
 ): number {
   if (!combat || combat.action === 'NONE' || combat.action === 'BLOCK') {
     return b.def.ai.turnRateDegrees * DEG;
   }
   if (ATTACKS.has(combat.action) && combat.attack && combat.elapsed < combat.attack.windup) {
-    return b.def.ai.attackTurnRateDegrees * DEG;
+    return Math.min(b.def.ai.attackTurnRateDegrees * DEG, combat.attack.turnMax ?? Infinity);
   }
   if (combat.action === 'DODGE') return b.def.ai.turnRateDegrees * DEG;
   return 0;
@@ -217,6 +222,10 @@ export function combatMotion(
   if (held || !mods || mods.overrideVx === null || mods.overrideVz === null) return null;
   return { x: mods.overrideVx, z: mods.overrideVz };
 }
+
+/** Attackers within this of their target count as round it (m), and ones this far off the ring get a turn (#372). */
+const PRESSED_ROUND = 5;
+const TURN_NEAR = 1;
 
 export function createAiRuntime(deps: AiDeps): AiRuntime {
   const { world, c, physics, config, rng } = deps;
@@ -254,13 +263,53 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   });
   deps.events.on('ENTITY_DAMAGED', (e) => {
     const p = at(e.entityId);
-    if (p) noises.emit({ ...p, radius: config.noise.hit, source: e.sourceId, tick: e.tick });
+    const from = e.sourceId === null ? null : at(e.sourceId);
+    const struck =
+      from && e.sourceId !== null && hostile(c, e.entityId, e.sourceId)
+        ? { eid: e.entityId, x: from.x, z: from.z }
+        : undefined;
+    if (p) {
+      const noise = { ...p, radius: config.noise.hit, source: e.sourceId, tick: e.tick };
+      noises.emit(struck ? { ...noise, struck } : noise);
+    }
     // A blow provokes a `GUARDED` one at once (#64): no warning for a hit.
     const b = brains.get(e.entityId);
+    // Struck while it waits its turn, it answers; an attack that was blocked is over (#372).
+    if (b && b.turn === null && e.sourceId === b.target) b.answers = true;
+    const by = e.sourceId === null ? undefined : brains.get(e.sourceId);
+    if (by && e.blocked) {
+      by.turn = null;
+      by.turnAt = e.tick;
+    }
     if (b && e.sourceId !== null && b.def.ai.temperament === 'GUARDED') {
       provoke(b, e.sourceId, e.tick);
     }
   });
+
+  /** Whether `b` is in the wind-up or strike of an attack at `target`, or has just begun one. */
+  function striking(b: Brain, target: number): boolean {
+    if (b.target !== target) return false;
+    if (b.buttons !== 0 || (CombatControl.buttons[b.eid] ?? 0) !== 0) return true;
+    const combat = Combat.state[b.eid];
+    if (!combat || !ATTACKS.has(combat.action) || !combat.attack) return false;
+    return combat.elapsed < combat.attack.windup + combat.attack.active;
+  }
+
+  const turns: TurnRules<Brain> = {
+    get tick() {
+      return tickNow;
+    },
+    patience: ticksIn(config.turnPatienceSeconds),
+    places: (b) => b.def.ai.attackersAtOnce,
+    able(b) {
+      if (b.def.flight || (b.state !== 'CHASE' && b.state !== 'ATTACK')) return false;
+      if (b.watched && !b.def.ai.strikesWhileHeld) return false;
+      const action = Combat.state[b.eid]?.action;
+      return action !== 'STAGGER' && action !== 'DEFEATED';
+    },
+    busy: (b) => b.attacking || tickNow < b.attackReadyAt - ticksIn(config.turnHandoverSeconds),
+    near: (b) => b.target !== null && view.toBody(b.eid, b.target) <= pressAt(b, view) + TURN_NEAR,
+  };
 
   /** A `GUARDED` one now fights `by` for its `provokedSeconds` (#64). */
   function provoke(b: Brain, by: number, tick: number): void {
@@ -308,6 +357,28 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       // A little inside the weapon's reach, so a step back by the target does not miss.
       const weapon = deps.strikeReach(b.eid) * 0.85;
       return Math.min(weapon, b.def.ai.attackRange ?? weapon);
+    },
+    mayStrike(b, target) {
+      let n = 0;
+      for (const o of brains.values()) if (o !== b && striking(o, target)) n++;
+      return n < b.def.ai.attackersAtOnce;
+    },
+    crowdedFrom(b, target, angle) {
+      const there = at(target);
+      let nearest = Infinity;
+      let way: 1 | -1 = b.eid % 2 ? 1 : -1;
+      for (const o of brains.values()) {
+        const p = at(o.eid);
+        if (o === b || o.target !== target || !p || !there) continue;
+        if (Combat.state[o.eid]?.action === 'DEFEATED') continue;
+        if (Math.hypot(p.x - there.x, p.z - there.z) > PRESSED_ROUND) continue;
+        const by = angle - Math.atan2(p.z - there.z, p.x - there.x);
+        const gap = Math.atan2(Math.sin(by), Math.cos(by));
+        if (Math.abs(gap) >= nearest) continue;
+        nearest = Math.abs(gap);
+        way = gap > 0 || (gap === 0 && b.eid < o.eid) ? 1 : -1;
+      }
+      return way;
     },
     walkable(b, p) {
       if (!grid.walkableAt(p.x, p.z, b.def.ai.maxWadeDepth)) return false;
@@ -741,10 +812,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         Combat.faction[a] !== undefined && Combat.faction[a] === Combat.faction[b],
     };
 
+    for (const b of brains.values()) CombatControl.buttons[b.eid] = 0;
+    takeTurns(brains.values(), turns);
     for (const b of brains.values()) {
       const p = at(b.eid);
       if (!p) continue;
-      CombatControl.buttons[b.eid] = 0;
       if (Combat.state[b.eid]?.action === 'DEFEATED') {
         // A thief struck down (#50) drops what it carries, even to a killing blow.
         dropCarried(b, p, null);
@@ -899,8 +971,16 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   const crowdKey = (x: number, z: number) =>
     Math.floor(x / CROWD_CELL) * 73856093 + Math.floor(z / CROWD_CELL) * 19349663;
 
-  /** The push away from enemies closer than the gap, as a velocity. */
-  function separation(eid: number, p: { x: number; z: number }): { x: number; z: number } {
+  /**
+   * The push away from enemies closer than the gap, as a velocity. One in the middle of a blow is
+   * not moved off its target for the last quarter of it: the others make the room.
+   */
+  function separation(
+    eid: number,
+    p: { x: number; z: number },
+    striking: boolean,
+  ): { x: number; z: number } {
+    const gap = striking ? config.separationGap * 0.75 : config.separationGap;
     let px = 0;
     let pz = 0;
     const r = Hitbox.radius[eid] ?? 0;
@@ -914,7 +994,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           if (other === eid) continue;
           const dx = p.x - (Transform.x[other] as number);
           const dz = p.z - (Transform.z[other] as number);
-          const want = r + (Hitbox.radius[other] ?? 0) + config.separationGap;
+          const want = r + (Hitbox.radius[other] ?? 0) + gap;
           const d2 = dx * dx + dz * dz;
           if (d2 >= want * want) continue;
           const d = Math.sqrt(d2);
@@ -930,6 +1010,62 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     const m = Math.hypot(px, pz);
     const k = m > 1 ? config.separationSpeed / m : config.separationSpeed;
     return { x: px * k, z: pz * k };
+  }
+
+  /**
+   * The velocity its attack carries it forward at (#369), or null when it does not: along the way
+   * its body faces, never into light it avoids, water it does not wade, or a drop.
+   */
+  function lunge(
+    b: Brain,
+    p: { x: number; y: number; z: number },
+    combat: { action: string; elapsed: number; attack?: ResolvedAttack | null } | undefined,
+  ): { x: number; z: number } | null {
+    const attack = combat && ATTACKS.has(combat.action) ? combat.attack : null;
+    const to = b.target === null ? null : at(b.target);
+    if (!combat || !attack?.lungeMax || !to) {
+      b.targetWas = null;
+      return null;
+    }
+    const began = tickNow - combat.elapsed;
+    if (began !== b.lungeOf) {
+      b.lungeOf = began;
+      b.lunged = 0;
+    }
+    const was = b.targetWas ?? to;
+    b.targetWas = { x: to.x, z: to.z };
+    const yaw = Transform.yaw[b.eid] as number;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const speed = lungeSpeed(
+      attack,
+      combat.elapsed,
+      b.lunged,
+      {
+        ahead: (to.x - p.x) * fx + (to.z - p.z) * fz,
+        away: ((to.x - was.x) * fx + (to.z - was.z) * fz) / deps.dt,
+        want:
+          Math.min(view.attackReach(b), attack.lungeTo ?? Infinity) +
+          (Hitbox.radius[b.target as number] ?? 0),
+      },
+      b.def.runSpeed,
+    );
+    if (speed <= 0) return null;
+    // Short of the camp fire's safe zone (#52), whoever it is after.
+    const step = speed * deps.dt;
+    const zone = deps.fireZone?.() ?? null;
+    if (fireBars(zone, b.def.fearsFire, p.x + fx * step, p.z + fz * step, b.def.body.radius))
+      return null;
+    const ahead = step + (Hitbox.radius[b.eid] ?? 0);
+    const x = p.x + fx * ahead;
+    const z = p.z + fz * ahead;
+    if (!grid.lineClear(p.x, p.z, x, z, b.def.ai.maxWadeDepth)) return null;
+    if (b.def.light.kind === 'AVOID') {
+      const chest = { x, y: p.y + b.def.body.height * CHEST_HEIGHT, z };
+      if (light.sourceLevelAt(chest, b.eid) >= b.def.light.threshold) return null;
+    }
+    b.lunged += step;
+    return { x: fx * speed, z: fz * speed };
   }
 
   /**
@@ -1177,6 +1313,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         b.stuckAt = { x: p.x, z: p.z };
         b.stuckSince = tick;
       }
+      if (!b.watched && b.state !== 'STUNNED') {
+        const go = lunge(b, p, combat);
+        if (go) {
+          vx = go.x;
+          vz = go.z;
+        }
+      }
       // Make room for each other, unless held (stunned, watched, staggered, down).
       const held =
         b.watched ||
@@ -1184,7 +1327,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         combat?.action === 'DEFEATED' ||
         (mods?.speedFactor ?? 1) === 0;
       if (!held) {
-        const push = separation(eid, p);
+        const striking = combat?.action === 'LIGHT_ATTACK' || combat?.action === 'HEAVY_ATTACK';
+        const push = separation(eid, p, striking);
         if (push.x !== 0 || push.z !== 0) {
           const nx = vx + push.x;
           const nz = vz + push.z;
@@ -1300,6 +1444,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         buttons: 0,
         attackReadyAt: tickNow,
         attacking: false,
+        turn: null,
+        turnUntil: -1,
+        turnAt: -1,
+        answers: false,
+        lunged: 0,
+        lungeOf: -1,
+        targetWas: null,
         stunReadyAt: tickNow,
         lit: 0,
         watched: false,
@@ -1359,7 +1510,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     attackTurnRate(eid) {
       const b = brains.get(eid);
-      return b ? (b.def.ai.attackTurnRateDegrees * Math.PI) / 180 : undefined;
+      if (!b) return undefined;
+      const own = b.def.ai.attackTurnRateDegrees * DEG;
+      return Math.min(own, Combat.state[eid]?.attack?.turnMax ?? Infinity);
     },
     enemies: () => [...brains.keys()].sort((a, b) => a - b),
     emitNoise(x, y, z, radius, source) {

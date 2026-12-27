@@ -30,8 +30,14 @@ import { soloBots } from './solo-bots';
 import {
   duelistOptions,
   sparDeathRules,
+  sparDistance,
   sparDownRules,
   sparDownsYou,
+  sparFights,
+  sparFoe,
+  sparOthers,
+  sparHeight,
+  sparTargetHealth,
   wantsSparring,
 } from './sparring';
 import type { ResumeTicket } from './resume-ticket';
@@ -178,6 +184,7 @@ export async function createTransport(
     // The sparring ground (`?spar=1`) has scripted fighters and a sparring teen, wearing the
     // first `TEEN` preset (#40), and no roaming bots.
     const spar = wantsSparring(search);
+    const targetHealth = sparTargetHealth(search);
     const downYou = spar && sparDownsYou(search);
     const presets = appearancePresets(gameContent());
     const teen = presets.find((p) => p.appearance.ageBand === 'TEEN')?.appearance;
@@ -190,6 +197,16 @@ export async function createTransport(
           ...(teen ? { teenAppearance: teen } : {}),
           ...(deathRules ? { deathRules: sparDeathRules(deathRules, search) } : {}),
           duelist: duelistOptions(search),
+          ...(targetHealth === undefined
+            ? {}
+            : {
+                targetHealth,
+                targetAhead: sparDistance(search),
+                targetHeight: sparHeight(search),
+                targetFights: sparFights(search),
+                others: sparOthers(search),
+                foe: sparFoe(search),
+              }),
         };
     const stamp = await trialStamp(search);
     const options = {
