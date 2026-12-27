@@ -49,11 +49,12 @@ const PICTURES: {
     edge: 0.62,
     foot: 0.9,
   },
-  // Between two big trunks, a row of them either side of the trail; the tower small between.
+  // Close below the tower, whole and big, its lit window high; a fir on the left hides the moon
+  // (a wide lens stretches it into a pale egg brighter than the window), grass under the words.
   {
     name: 'landscape',
     device: 'landscape',
-    camera: { from: [1.2, 1.6, -23], at: [0.6, 4.2, -60], fov: 48 },
+    camera: { from: [1.6, 1.9, -45], at: [-1.0, 9.5, -78], fov: 50 },
     floor: 0.5,
     // Lighter: sideways the edges are most of the picture.
     edge: 0.4,
