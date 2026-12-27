@@ -6,5 +6,6 @@ export default GuideStepType.define({
   order: 20,
   text: 'Search the crate by camp, pick up what falls out',
   done: { kind: 'DEED', deed: 'CONTAINER_SEARCHED' },
+  during: ['DAY', 'DAWN'],
   skip: 'NO_CONTAINERS',
 });

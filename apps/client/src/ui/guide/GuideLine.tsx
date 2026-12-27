@@ -5,6 +5,7 @@ import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
 import { useFitBetween } from '../screens/downed/fit-between';
 import { useWokeShown } from '../screens/downed/woke-shown';
+import { selectThreat } from '../touch/touch-context';
 import { setGuidePoint } from './guide-point';
 import {
   NO_PROGRESS,
@@ -30,7 +31,7 @@ function guideSteps(): readonly GuideStepDef[] {
  * The first minutes' guide (#296, the owner's playable build): one short line at a time, at the
  * top under the bar, saying what to do next and how. Each goes once the sim says it is done. It
  * steps aside while anyone is down (their rows take that place) and while the card after waking
- * at camp shows (#393: one card in that place), and is hidden (still counting:
+ * at camp shows (#393: one card in that place) and in a fight, and is hidden (still counting:
  * crafting and equipping happen in the pack) while a menu or the pack is open. Presentation only.
  */
 export function GuideLine({ hidden = false }: { hidden?: boolean }) {
@@ -39,6 +40,8 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const clock = useGameState((s) => s.phaseClock);
   const anyoneDown = useGameState((s) => Object.values(s.entities).some((e) => e.player?.downed));
   const woke = useWokeShown();
+  // In a fight no hint at all (#393): it comes back when the fight is over.
+  const fight = useGameState((s) => selectThreat(s));
 
   useEffect(
     () => onGameEvents((events) => setProgress((p) => withEvents(p, events, localEntityId))),
@@ -62,12 +65,14 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const shown = useShownStep(step);
   // The marker points while the step is up and not yet done (#393); none while the line steps aside.
   const pointing =
-    shown && !shown.done && !anyoneDown && !woke && !hidden ? (shown.step.point ?? null) : null;
+    shown && !shown.done && !anyoneDown && !woke && !hidden && !fight
+      ? (shown.step.point ?? null)
+      : null;
   useEffect(() => {
     setGuidePoint(pointing);
     return () => setGuidePoint(null);
   }, [pointing]);
-  if (!shown || anyoneDown || woke || hidden) return null;
+  if (!shown || anyoneDown || woke || hidden || fight) return null;
   return <GuideCard step={shown.step} done={shown.done} />;
 }
 

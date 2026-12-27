@@ -102,6 +102,11 @@ const GuideStepType = defineContentType(
     skip: z.enum(GUIDE_SKIPS).optional(),
     /** Where a marker points while the step shows. */
     point: GuidePoint.optional(),
+    /**
+     * The parts of the day the step shows in (#393: the sticks hint gave way to the night). Out of
+     * them it steps aside, and comes back when they come round. Every part when absent.
+     */
+    during: z.array(z.enum(PHASES)).min(1).optional(),
   }),
   { check: checkGuideSteps },
 );

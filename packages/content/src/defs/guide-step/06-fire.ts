@@ -10,5 +10,6 @@ export default GuideStepType.define({
   order: 60,
   text: 'The fire dies soon after dark: feed it 3 wood, press Use by it',
   done: { kind: 'DEED', deed: 'FIRE_FED' },
+  during: ['DAY', 'DAWN'],
   point: { kind: 'CAMPFIRE' },
 });

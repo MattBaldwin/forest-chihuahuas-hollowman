@@ -105,18 +105,27 @@ export function isSkipped(step: GuideStepDef, p: GuideProgress): boolean {
   return step.skip === 'NO_CONTAINERS' && p.containers === 0;
 }
 
+/** Whether `step` shows at this time of day (its `during`; every part before the clock is known). */
+export function isInSeason(step: GuideStepDef, p: GuideProgress): boolean {
+  return !step.during || p.phase === null || step.during.includes(p.phase);
+}
+
 /**
- * The step to show: the first, in order, after the last step done, that is not done or skipped.
+ * The step to show: the first, in order, after the last step done, that is not done or skipped
+ * and shows at this time of day.
  * `null` once all are.
  */
 export function currentStep(steps: readonly GuideStepDef[], p: GuideProgress): GuideStepDef | null {
   // A step the player went past (never searched the crate, but has made a torch) no longer holds
   // the line: only steps after the last one done are shown (the playable build's walk, #393).
+  // A step done by the clock (the first night) passes nothing over: the day's steps come back.
   let from = 0;
   steps.forEach((s, i) => {
-    if (isDone(s, p)) from = i + 1;
+    if (s.done.kind !== 'PHASE' && isDone(s, p)) from = i + 1;
   });
-  return steps.slice(from).find((s) => !isDone(s, p) && !isSkipped(s, p)) ?? null;
+  return (
+    steps.slice(from).find((s) => !isDone(s, p) && !isSkipped(s, p) && isInSeason(s, p)) ?? null
+  );
 }
 
 /** The line a step shows, in English (the game's only language so far). */
