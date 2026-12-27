@@ -1,5 +1,6 @@
 import { SERVER_TICK_HZ, type DownedState } from '@fch/protocol';
 import type { MarkerEntry } from '../../comms/ping-markers';
+import { guideMarker } from '../../ui/guide/guide-point';
 import { gameStore } from '../../state/game-store';
 import { interactionStore } from '../../state/interaction-store';
 
@@ -105,5 +106,8 @@ export function statusMarkers(): MarkerEntry[] {
       },
     });
   }
+  // Where the first minutes' guide points (#393): the nearest deadfall, the fire.
+  const guide = guideMarker();
+  if (guide) out.push(guide);
   return out;
 }

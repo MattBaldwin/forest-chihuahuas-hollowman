@@ -2,6 +2,7 @@ import { PHASES } from '@fch/protocol';
 import { z } from 'zod';
 import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
 import { LocalizableText } from '../schema/primitives';
+import { ref } from '../schema/refs';
 
 /**
  * What a player has done, as the guide counts it from the sim's own events to that player. Each
@@ -49,6 +50,16 @@ export type GuideDone = z.infer<typeof GuideDone>;
 export const GUIDE_SKIPS = ['NO_CONTAINERS'] as const;
 export type GuideSkip = (typeof GUIDE_SKIPS)[number];
 
+/**
+ * Where a step points while it shows (#393, the supervisor: "point the way"): a marker with the
+ * distance on the nearest resource node that yields `item` (not yet emptied), or on the camp fire.
+ */
+export const GuidePoint = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('NODE'), item: ref('item') }),
+  z.strictObject({ kind: z.literal('CAMPFIRE') }),
+]);
+export type GuidePoint = z.infer<typeof GuidePoint>;
+
 /** Longest line a step may show, characters: one short line on an upright phone. */
 export const MAX_GUIDE_TEXT = 64;
 
@@ -89,6 +100,8 @@ const GuideStepType = defineContentType(
     done: GuideDone,
     /** Skip the step in a game that has none of what it asks for. */
     skip: z.enum(GUIDE_SKIPS).optional(),
+    /** Where a marker points while the step shows. */
+    point: GuidePoint.optional(),
   }),
   { check: checkGuideSteps },
 );

@@ -5,6 +5,7 @@ import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
 import { useFitBetween } from '../screens/downed/fit-between';
 import { useWokeShown } from '../screens/downed/woke-shown';
+import { setGuidePoint } from './guide-point';
 import {
   NO_PROGRESS,
   currentStep,
@@ -59,6 +60,13 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
 
   const step = useMemo(() => currentStep(guideSteps(), progress), [progress]);
   const shown = useShownStep(step);
+  // The marker points while the step is up and not yet done (#393); none while the line steps aside.
+  const pointing =
+    shown && !shown.done && !anyoneDown && !woke && !hidden ? (shown.step.point ?? null) : null;
+  useEffect(() => {
+    setGuidePoint(pointing);
+    return () => setGuidePoint(null);
+  }, [pointing]);
   if (!shown || anyoneDown || woke || hidden) return null;
   return <GuideCard step={shown.step} done={shown.done} />;
 }
