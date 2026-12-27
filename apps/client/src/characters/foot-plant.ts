@@ -125,7 +125,7 @@ export class FootPlant {
         ) {
           does[i] = STEPS;
           time[i] = dt;
-          time[3 + i] = Math.max(STEP, (gap / size) * STEP_PER_METRE);
+          time[3 + i] = Math.max(STEP, (was.distanceTo(goal) / size) * STEP_PER_METRE);
           from[i]!.copy(was);
         } else goal.copy(was);
       }
@@ -138,9 +138,9 @@ export class FootPlant {
         const over = goes > FASTEST * size * dt ? (FASTEST * size * dt) / goes : 1;
         by.x = was.x + (by.x - was.x) * over;
         by.z = was.z + (by.z - was.z) * over;
-        by.y =
-          Math.max(by.y, y) +
-          LIFT * size * Math.max(Math.sin(Math.PI * u), Math.min(1, goes / (LANDS * size)));
+        by.y += LIFT * size * Math.max(Math.sin(Math.PI * u), Math.min(1, goes / (LANDS * size)));
+        const up = (FASTEST * size * dt) / 1.4;
+        by.y = Math.max(was.y - up, Math.min(was.y + up, by.y));
         if (u >= 1 && over === 1 && (goes <= CREEPS * size * dt || y > low)) does[i] = WITH;
         goal.copy(by);
       }
