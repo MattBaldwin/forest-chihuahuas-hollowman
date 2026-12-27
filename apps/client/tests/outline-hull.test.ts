@@ -113,6 +113,11 @@ describe('the downed outline hull', () => {
     // Lit again, the same hulls come back (none made twice).
     view.setOutline(new Color(1, 0, 0));
     expect(hulls()).toHaveLength(made.length);
+    // Disposing the body keeps the hull material (and so its shared program) alive: the warm-up's
+    // stand-ins are disposed right after compiling it.
+    let disposed = 0;
+    (made[0]!.material as Material).addEventListener('dispose', () => disposed++);
     view.dispose();
+    expect(disposed).toBe(0);
   });
 });

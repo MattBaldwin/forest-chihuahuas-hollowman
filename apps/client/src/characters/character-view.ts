@@ -782,7 +782,9 @@ export class CharacterView {
   }
 
   dispose(): void {
-    this.hulls?.material.dispose();
+    // The outline's hull material is never disposed: disposing the last one releases the shared
+    // hull program, and the next downed teammate's outline would compile it mid-fight (the
+    // warm-up's stand-ins are disposed straight after compiling it).
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.mixer.getRoot());
     this.root.removeFromParent();
