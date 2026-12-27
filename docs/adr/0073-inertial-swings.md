@@ -400,8 +400,15 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
   the step is measured to.
 - **A knee-high attacker stops at the shin,** not at the middle: it bites from beside the leg, not from inside the body.
   Someone walking off is not stopped at. Once the blow has landed, an attacker carries its extra step no further.
+- **Nobody who steps in pulls a blow about.** A swing is blended between a close one and a long lunge by how far off the
+  target is. An enemy 30 cm nearer in two frames drew the player's hips back 30 cm in one; the blend has a top speed now.
+  An attacker whose room goes after its blow has landed leans back slowly, a blow that starts out of a reeling body takes
+  up to half a second to join, and a body struck in a swing at nobody gives way at half the pace. With these the pose
+  tests hold the limits they had before enemies stepped through their swings.
+- **A weapon drawn short of a body, or past it, leaves its puff on the side it is nearest to**, not on the side that
+  faces the attacker.
 - **Known gap:** an enemy that walks past during the swing ends up beside the player, further round than the body twists.
-  The weapon passes them a frame or two before the hit is known, and the puff comes up to 40 degrees behind it.
+  The weapon passes them a frame or two before the hit is known, and the puff comes up behind it.
 - **No foot slides out of a blow** (`foot-plant.ts`). The shove, the interrupted swing, the step to catch itself and the
   run it sets off on all move a struck body's legs, and dragged a standing foot up to 43 cm in a frame. Last of all, over
   where the ground has put the body, a foot that would slide stays and then takes a real, lifted step, never both at

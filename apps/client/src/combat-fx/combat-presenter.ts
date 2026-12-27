@@ -880,6 +880,19 @@ export class CombatPresenter {
     // On the skin facing the blow; a guarded blow meets the forearms, in front of the body.
     this.blowDirection(target, attacker, dir);
     const depth = SURFACE_DEPTH[location] * Math.abs(target.root.scale.x);
+    // (A weapon that is drawn short of the body, or past it: on the side it is nearest to.)
+    if (!guard && from?.swinging) {
+      let least = Number.POSITIVE_INFINITY;
+      for (let along = 0.2; along <= 1; along += 0.1) {
+        if (!from.weaponAt(along, weaponPoint)) break;
+        const x = at.x - weaponPoint.x;
+        const z = at.z - weaponPoint.z;
+        const d = Math.hypot(x, z);
+        if (d >= least || d < 1e-3) continue;
+        least = d;
+        dir.set(x / d, 0, z / d);
+      }
+    }
     at.addScaledVector(dir, guard ? -0.32 : -depth);
     return at;
   }

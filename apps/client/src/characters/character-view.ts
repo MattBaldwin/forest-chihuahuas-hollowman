@@ -177,6 +177,13 @@ const SEVERED_SCALE = 1e-4;
 const PAUSE_AGAIN = 0.16;
 /** How fast a struck body gives way during a hit pause (of its normal speed). */
 const PAUSED_JOLT = 0.4;
+/** ... and in the middle of a blow of its own that meets nobody, at this share. */
+const FLAILING_JOLT = 0.5;
+/** From a stand the legs join a swing this many times faster than the rest: a foot must lift before it travels. */
+const LEGS_FIRST = 1.9;
+/** A swing begun out of a run this fast (m/s) has a foot still far out in front; the run counts on, fading by this (m/s²). */
+const RUNS_IN = 2;
+const STOPS = 20;
 
 /** What gives way to a blow, from the waist up (`HitJolt`). */
 const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
@@ -266,6 +273,9 @@ export class CharacterView {
   /** Joins any two animations without a jump (#310). */
   private readonly joins: Inertializer;
   private readonly jolt: HitJolt | null;
+  /** How fast it lately went over the ground (m/s), and whether its swing began out of a run. */
+  private lastPace = 0;
+  private ranIn = false;
   private readonly pace: BodyPace | null;
   /** After a blow: no foot slides, it steps. */
   private readonly plant: FootPlant | null;
@@ -992,7 +1002,10 @@ export class CharacterView {
       );
     if (this.swings) this.lunge?.update(this.swings, real);
     this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
-    this.jolt?.update(giving);
+    // Struck in a strike of its own at nobody: the two together would throw the head.
+    const flails =
+      this.swings?.playing === true && !this.swings.aimed && this.swings.drawnPhase < 1;
+    this.jolt?.update(flails ? giving * FLAILING_JOLT : giving);
     this.shock?.update(giving);
     const phase = this.swings?.playing ? this.swings.drawnPhase : 4;
     this.pace?.update(
@@ -1000,7 +1013,7 @@ export class CharacterView {
       !airborne &&
         input.action !== 'DEFEATED' &&
         (this.step?.active === true || this.swings?.playing === true || this.joins.active),
-      phase < GONE_THROUGH && (phase >= DRAWN_BACK || this.step?.active !== true),
+      phase < GONE_THROUGH && (phase >= DRAWN_BACK || (this.step?.active !== true && !this.ranIn)),
       !this.swings?.playing && this.dodge?.active !== true,
     );
     this.clearance?.update(real);
@@ -1148,6 +1161,8 @@ export class CharacterView {
       const was = this.swings.current;
       const join = this.swings.update(input.swing, attacking, other, input.speed, dt, real);
       const began = this.swings.playing && this.swings.current !== was;
+      if (began) this.ranIn = this.lastPace > RUNS_IN;
+      this.lastPace = Math.max(input.speed, this.lastPace - STOPS * real);
       if (join > 0) {
         const walking = Math.max(legs, this.swings.legWeight) < 0.02;
         // A spring off the ground out of a swing: the arm trails after the legs, which
@@ -1157,7 +1172,7 @@ export class CharacterView {
         else
           this.joins.request(
             join,
-            walking ? Infinity : standing ? 2 : 1,
+            walking ? Infinity : standing ? LEGS_FIRST : 1,
             action === 'STAGGER',
             began && this.swings.chained,
             began,
