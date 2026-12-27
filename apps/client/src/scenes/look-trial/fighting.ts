@@ -27,3 +27,10 @@ export function felled(model: Object3D): boolean {
   const layer = root ? views.get(root)?.()?.combatLayer : undefined;
   return layer?.clip === 'defeated';
 }
+
+/** Whether it rolls or lies: posed over level ground, with no foot to stand it on the real one. */
+export function offItsFeet(model: Object3D): boolean {
+  const root = model.parent?.parent;
+  const layer = root ? views.get(root)?.()?.combatLayer : undefined;
+  return !!layer && layer.weight > 0.5 && (layer.clip === 'defeated' || layer.clip === 'dodge');
+}
