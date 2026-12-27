@@ -156,10 +156,11 @@ const SEVERED_SCALE = 1e-4;
 /** A standing body drawn on the faded program for an edge tint: no visible fade. */
 export const EDGE_TINT_OPACITY = 0.999;
 /**
- * The tint's strength at the very edge (round 12 final set: at the outline's 0.9 a foe's edge read
- * as red-hot, not as the target look's ember).
+ * The tint's strength (clamped per pixel to 1): above 1, a full-colour band at the edge and a short
+ * ramp inside it (round 12 final set: at the outline's 0.9 the long ramp mixed the ember into a
+ * dark body and read as brick red).
  */
-export const EDGE_TINT_STRENGTH = 0.6;
+export const EDGE_TINT_STRENGTH = 1.8;
 
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 export class CharacterView {
