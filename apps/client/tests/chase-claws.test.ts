@@ -1,0 +1,60 @@
+import type { SimEvent } from '@fch/protocol';
+import { Vector3 } from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fightStage } from './fixtures/fight-stage';
+
+const FPS = 30;
+
+/** Between the hand that struck and the flash drawn for its blow, on the frame of the hit (m). */
+const APART = 0.12;
+
+/**
+ * Whoever is hunted seldom stands still for the blow: it falls on somebody walking off, who is
+ * drawn a step further on than the sim has them. The hand must be where the flash and the blood
+ * are, not an arm's length short of it. (Every claw motion strikes with the right hand.)
+ */
+describe('claws at somebody walking away', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['enemy.hollowed', 'enemy.rattler'])('%s: the hand is at the flash', async (foe) => {
+    let blows = 0;
+    for (const [right, back] of [
+      [0, 1],
+      [1, 0],
+      [-1, 0],
+    ] as const)
+      for (const ahead of [1.3, 1.6, 2, 2.4]) {
+        const stage = await fightStage({ foe, foes: [{ ahead, right: 0 }], fps: FPS });
+        const hits: string[] = [];
+        stage.session.onEvents((es) => {
+          for (const e of es as readonly SimEvent[])
+            if (e.type === 'ENTITY_DAMAGED' && e.entityId === stage.me)
+              hits.push(String(e.sourceId));
+        });
+        const flashes: Vector3[] = [];
+        vi.spyOn(
+          stage.presenter as unknown as { flashAt: (at: Vector3) => void },
+          'flashAt',
+        ).mockImplementation((at: Vector3) => void flashes.push(at.clone()));
+        for (let f = 0; f < 6 * FPS; f++) {
+          if (f === 0) stage.input.touchAction('jump', true);
+          if (f === 2) stage.input.touchAction('jump', false);
+          if (f === 5) stage.input.setTouchMove(right, -back, false);
+          hits.length = flashes.length = 0;
+          stage.step();
+          for (const [i, by] of hits.entries()) {
+            const claws = stage.seen().find((s) => String(s.id) === by)!.view.character!;
+            const apart = claws.palmAt(new Vector3()).distanceTo(flashes[i]!);
+            expect(apart, `from ${ahead} m, stick ${right}/${-back}, frame ${f}`).toBeLessThan(
+              APART,
+            );
+            blows++;
+          }
+        }
+        stage.dispose();
+        vi.restoreAllMocks();
+      }
+    // Or nothing was looked at.
+    expect(blows).toBeGreaterThan(8);
+  });
+});

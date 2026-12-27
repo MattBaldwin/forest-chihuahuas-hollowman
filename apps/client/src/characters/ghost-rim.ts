@@ -69,9 +69,14 @@ function rimmable(m: Material): boolean {
   return s.isMeshStandardMaterial === true;
 }
 
+/**
+ * Each material's own pick of the two looks, the same object for good. Faded a second time, a
+ * material gets the program it had, with the uniforms of the first time: a new object here would be
+ * one nothing reads (the trousers alone took the rim of a coming blow, #310).
+ */
+const looks = new WeakMap<Material, { value: Vector4 }>();
+
 interface Saved {
-  /** This material's own pick of the two looks. */
-  readonly ghost: { value: Vector4 };
   readonly onBeforeCompile: Material['onBeforeCompile'] | undefined;
   readonly customProgramCacheKey: Material['customProgramCacheKey'] | undefined;
 }
@@ -90,7 +95,9 @@ const saved = new WeakMap<Material, Saved>();
 export function setGhost(m: Material, on: boolean, inTheWay = false): void {
   if (!rimmable(m)) return;
   const was = saved.get(m);
-  if (on && was) was.ghost.value = inTheWay ? IN_THE_WAY : ghostRimUniforms.uFchGhost.value;
+  let ghost = looks.get(m);
+  if (!ghost) looks.set(m, (ghost = { value: ghostRimUniforms.uFchGhost.value }));
+  if (on) ghost.value = inTheWay ? IN_THE_WAY : ghostRimUniforms.uFchGhost.value;
   if (on === (was !== undefined)) return;
   if (!on) {
     restore(m, 'onBeforeCompile', was!.onBeforeCompile);
@@ -98,9 +105,7 @@ export function setGhost(m: Material, on: boolean, inTheWay = false): void {
     saved.delete(m);
     return;
   }
-  const ghost = { value: inTheWay ? IN_THE_WAY : ghostRimUniforms.uFchGhost.value };
   saved.set(m, {
-    ghost,
     onBeforeCompile: Object.hasOwn(m, 'onBeforeCompile') ? m.onBeforeCompile : undefined,
     customProgramCacheKey: Object.hasOwn(m, 'customProgramCacheKey')
       ? m.customProgramCacheKey
