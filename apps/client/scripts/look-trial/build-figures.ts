@@ -26,7 +26,6 @@ interface Baked {
 
 const [folder, ...only] = process.argv.slice(2);
 if (!folder) throw new Error('Which folder did the sculpts go to?');
-setMaxTextureSize(2048);
 /**
  * Triangles in the copies for a distance and for shadows, and the parts a distance leaves out:
  * thinner than a pixel there, they only glitter. The paint under them already says hair.
@@ -59,10 +58,14 @@ for (const [name, triangles] of Object.entries(COPIES)) {
     typeof eyes[0] === 'number' ? [eyes as number[]] : (eyes as number[][]),
     baked.rest,
   );
-  for (const kind of ['color', 'normal'])
+  for (const kind of ['color', 'normal']) {
+    // The Hollowed's relief is wrinkles, and the guardian is 32 cm tall: half the size draws the same.
+    const half = kind === 'normal' ? /^hollowed/ : /^guardian/;
+    setMaxTextureSize(half.test(name) ? 512 : 2048);
     writeFileSync(
       new URL(`../../src/scenes/look-trial/${out}-${kind}.ktx2`, import.meta.url),
       // Both as the fine kind of block (the name says so): the coarse kind smears painted edges.
       await optimizeTexture(readFileSync(join(folder, `${name}-${kind}.png`)), 'paint-normal.png'),
     );
+  }
 }

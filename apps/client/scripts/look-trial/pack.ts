@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { Vector3 } from 'three';
 
@@ -126,7 +127,7 @@ export function writeBody(
     o += 2;
   }
   const file = new URL(`../../src/scenes/look-trial/${name}.bin`, import.meta.url);
-  writeFileSync(file, new Uint8Array(buf, 0, o));
+  writeFileSync(file, gzipSync(new Uint8Array(buf, 0, o), { level: 9 }));
   console.log(
     `${name}: ${count} vertices, ${full / 3} triangles (${far.length / 3} from afar, ${coarse.length / 3} in shadows), ${(o / 1024).toFixed(0)} KB`,
   );

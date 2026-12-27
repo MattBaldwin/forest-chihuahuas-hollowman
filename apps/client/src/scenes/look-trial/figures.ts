@@ -13,8 +13,8 @@ import {
   Vector3,
 } from 'three';
 import { DEBUG_HANDLES } from '../../debug';
-import { contactBlobMaterial } from '../../engine/contact-shadows';
 import { readBody, showDetail } from './body';
+import { contactShade } from './contact-shade';
 import guardianColor from './guardian-color.ktx2?url';
 import guardianRelief from './guardian-normal.ktx2?url';
 import guardian from './guardian.bin?url';
@@ -145,7 +145,7 @@ export class FigureSet {
   private readonly night: Mesh[] = [];
   private readonly placed: Partial<Record<keyof Figures, Placed>> = {};
   private readonly strides: Partial<Record<keyof Figures, Stride>> = {};
-  /** The dark under their feet, on the characters' own contact-shadow program. */
+  /** The dark under their feet, on the player's own material (`contactShade`). */
   private readonly shade: InstancedMesh;
 
   constructor(figures: Figures) {
@@ -155,14 +155,13 @@ export class FigureSet {
       sitting: paintedMaterial(figures.sitting.paint),
       guardian: paintedMaterial(figures.guardian.paint, { roughness: 1 }, 2.4, this.shine),
     };
-    const blob = contactBlobMaterial();
-    blob.userData.occluderFade = false;
-    this.shade = new InstancedMesh(new PlaneGeometry().rotateX(-Math.PI / 2), blob, MAX_SPOTS);
+    const flat = new PlaneGeometry().rotateX(-Math.PI / 2);
+    this.shade = new InstancedMesh(flat, contactShade(), MAX_SPOTS);
     this.shade.count = 0;
     this.shade.frustumCulled = false;
     this.shade.renderOrder = -1;
     this.root.add(this.shade);
-    this.materials = [...Object.values(this.skins), this.cold, blob];
+    this.materials = [...Object.values(this.skins), this.cold];
   }
 
   place(kind: keyof Figures, x: number, y: number, z: number, yaw: number, scale = 1): void {

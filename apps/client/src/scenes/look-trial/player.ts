@@ -1,12 +1,4 @@
-import type {
-  Camera,
-  DataTexture,
-  Material,
-  Mesh,
-  MeshBasicMaterial,
-  Scene,
-  WebGLRenderer,
-} from 'three';
+import type { Camera, Material, Mesh, Scene, WebGLRenderer } from 'three';
 import {
   Bone,
   Color,
@@ -34,8 +26,8 @@ import {
 } from '../../characters/gait';
 import type { LoadedPlayerRigs, LoadedRig } from '../../characters/rig-loader';
 import { PLAYER_RIGS } from '../../characters/rigs';
-import { contactBlobMaterial } from '../../engine/contact-shadows';
 import { type Body, readBody, showDetail } from './body';
+import { contactShade, dropContactShade } from './contact-shade';
 import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
@@ -344,15 +336,10 @@ export class BodyMesh extends SkinnedMesh {
  */
 class Soles extends InstancedMesh {
   private feet: Object3D[] = [];
-  /** Every pair's material, for whoever clears up. */
-  private readonly made: Material[];
 
-  constructor(made: Material[], map?: DataTexture) {
-    const dark = contactBlobMaterial(map);
-    dark.userData.occluderFade = false;
-    made.push(dark);
+  constructor() {
+    const dark = contactShade();
     super(new PlaneGeometry().rotateX(-Math.PI / 2), dark, 2);
-    this.made = made;
     // Each character is given copies of its materials, but a copy loses its shader and would be a
     // program of its own. So this one stays, and shares the contact shadows' program.
     Object.defineProperty(this, 'material', { get: () => dark, set: () => {} });
@@ -364,7 +351,7 @@ class Soles extends InstancedMesh {
     this.renderOrder = -1;
   }
   override clone(): this {
-    return new Soles(this.made, (this.material as MeshBasicMaterial).map as DataTexture) as this;
+    return new Soles() as this;
   }
   override raycast(): void {}
   /** The bones are posed and placed by now: this comes after them among the model's children. */
@@ -545,13 +532,15 @@ export class TrialPlayer {
     });
     source.updateMatrixWorld(true);
     looseEnds(source);
-    source.add(skinOn(source, this.body, material), new Soles(this.materials));
+    source.add(skinOn(source, this.body, material), new Soles());
     // First, so that it has moved the bones before anything else among the children reads them.
     source.children.unshift(new Carriage(solesOf(source)));
     source.children[0]!.parent = source;
     const clips = trialClips(rigs.FEMININE);
     const dressed = { ...rigs.FEMININE, source, clips };
-    return { ...rigs, FEMININE: dressed };
+    // There is one sculpt, so everyone wears it: the old bodies don't belong in this forest, and
+    // their skin, cloth and hair were seven more programs on Low, and six more textures.
+    return { MASCULINE: dressed, FEMININE: dressed };
   }
 
   dispose(): void {
@@ -561,5 +550,6 @@ export class TrialPlayer {
     this.paint.color.dispose();
     this.paint.relief.dispose();
     for (const m of this.materials) m.dispose();
+    dropContactShade();
   }
 }

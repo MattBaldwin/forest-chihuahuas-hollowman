@@ -36,11 +36,14 @@ export async function loadPaint(color: string, relief: string): Promise<Paint> {
   try {
     [a, b] = await Promise.all([loader.loadAsync(color), loader.loadAsync(relief)]);
   } finally {
-    // Its workers go with the last picture; the game keeps a loader of its own.
-    if (--loading === 0) {
+    // Its workers go some time after the last picture (the figures are asked for once the player is
+    // here, and another loader would fetch the transcoder again); the game keeps one of its own.
+    loading--;
+    setTimeout(() => {
+      if (loading || shared !== loader) return;
       loader.dispose();
       shared = null;
-    }
+    }, 2000);
   }
   a.colorSpace = SRGBColorSpace;
   for (const t of [a, b]) t.anisotropy = 4;

@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, type Camera, type Object3D, Vector3 } from 'three';
+import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 
 export interface Body {
   /** Its index holds three models over the same vertices; `showDetail` picks one. */
@@ -29,7 +30,9 @@ export function showDetail(mesh: Object3D, geometry: BufferGeometry, camera: Cam
 }
 
 /** Reads a sculpt that `scripts/look-trial/pack.ts` wrote. */
-export function readBody(buffer: ArrayBuffer): Body {
+export function readBody(packed: ArrayBuffer): Body {
+  // Packed in the file: a host compresses what it knows for text or code, and this is neither.
+  const { buffer } = gunzipSync(new Uint8Array(packed)).slice();
   const length = new DataView(buffer).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length))) as {
     vertices: number;
