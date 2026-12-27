@@ -1,5 +1,13 @@
 import { readFileSync } from 'node:fs';
-import { MeshBasicMaterial, Object3D, type SkinnedMesh, Texture, Vector3 } from 'three';
+import {
+  type Mesh,
+  MeshBasicMaterial,
+  Object3D,
+  PerspectiveCamera,
+  type SkinnedMesh,
+  Texture,
+  Vector3,
+} from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import type { LoadedRig } from '../src/characters/rig-loader';
@@ -146,6 +154,17 @@ describe('the new people in play (#326)', () => {
     shineCold(light, 0);
     live(0.2, {});
     expect(eyes()).toEqual([true]);
+    // Sized for how far off it is, it stays where it was: in the face.
+    const eye = view.body.getObjectByName('cold-eye') as Mesh;
+    const at = () => new Vector3().setFromMatrixPosition(eye.matrixWorld);
+    const was = at();
+    const camera = new PerspectiveCamera();
+    camera.position.set(0, 2, -9);
+    camera.updateMatrixWorld();
+    eye.onBeforeRender(...([null, null, camera] as unknown as Parameters<Mesh['onBeforeRender']>));
+    expect(at().distanceTo(was)).toBeLessThan(1e-6);
+    const head = view.body.getObjectByName('Head')!.getWorldPosition(new Vector3());
+    expect(was.distanceTo(head)).toBeLessThan(0.3);
     live(1, { action: 'DEFEATED' });
     expect(eyes()).toEqual([false]);
     live(1, {});

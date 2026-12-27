@@ -207,12 +207,22 @@ export function fitHollowed(source: Object3D, body: Body): SkinnedMesh['skeleton
 const EYE = 0.007;
 const FAINTEST = 0.0026;
 
+const here = new Vector3();
+const eyeAt = new Vector3();
+
 /** The light in one eye. It goes with the head, and goes out for good when the body goes down. */
 class ColdEye extends Mesh<SphereGeometry, MeshBasicMaterial> {
   constructor(shape: SphereGeometry, light: MeshBasicMaterial) {
     super(shape, light);
-    // Every character is given copies of its materials; the night dims this one for all of them.
-    Object.defineProperty(this, 'material', { get: () => light, set: () => {} });
+    // Every character is given copies of its materials, to fade by itself; the night dims them all.
+    let own = light;
+    Object.defineProperty(this, 'material', {
+      get: () => own,
+      set: (copy: MeshBasicMaterial) => {
+        copy.color = light.color;
+        own = copy;
+      },
+    });
     this.name = 'cold-eye';
   }
   override clone(): this {
@@ -230,14 +240,10 @@ class ColdEye extends Mesh<SphereGeometry, MeshBasicMaterial> {
     this.visible = this.material.color.r > 0.02 && !(up && felled(up));
   }
   override onBeforeRender: Mesh['onBeforeRender'] = (_renderer, _scene, camera) => {
-    const e = this.matrixWorld.elements;
-    const far = Math.hypot(
-      e[12]! - camera.matrixWorld.elements[12]!,
-      e[13]! - camera.matrixWorld.elements[13]!,
-      e[14]! - camera.matrixWorld.elements[14]!,
-    );
+    const at = here.setFromMatrixPosition(this.matrixWorld);
+    const far = at.distanceTo(eyeAt.setFromMatrixPosition(camera.matrixWorld));
     const size = Math.max(EYE, FAINTEST * Math.min(far, 25));
-    this.matrixWorld.makeScale(size, size, size).setPosition(e[12]!, e[13]!, e[14]!);
+    this.matrixWorld.makeScale(size, size, size).setPosition(at);
   };
 }
 
