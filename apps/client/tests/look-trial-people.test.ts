@@ -1,0 +1,156 @@
+import { readFileSync } from 'node:fs';
+import { MeshBasicMaterial, Object3D, type SkinnedMesh, Texture, Vector3 } from 'three';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CharacterView } from '../src/characters/character-view';
+import type { LoadedRig } from '../src/characters/rig-loader';
+import { PLAYER_RIGS } from '../src/characters/rigs';
+import { readBody } from '../src/scenes/look-trial/body';
+import { followFights } from '../src/scenes/look-trial/fighting';
+import { standOn } from '../src/scenes/look-trial/footing';
+import { coldLight, hollowedRig, shineCold } from '../src/scenes/look-trial/hollowed-rig';
+import { newPeople } from '../src/scenes/look-trial/people';
+import { TrialPlayer } from '../src/scenes/look-trial/player';
+import { loadRealRig } from './fixtures/real-rig';
+
+const bin = (name: string) =>
+  readBody(new Uint8Array(readFileSync(`src/scenes/look-trial/${name}.bin`)).buffer);
+/** A bank as steep as the forest has them. */
+const bank = (x: number, z: number) => 3 + 0.25 * x - 0.1 * z;
+const DT = 1 / 30;
+
+const light = coldLight();
+const rigs = {} as Record<'player' | 'hollowed', LoadedRig>;
+let theirs: LoadedRig;
+let now = 1000;
+
+/** One of the new bodies in the game's own hands. */
+function stand(who: LoadedRig, x = 0, z = 0) {
+  const view = new CharacterView(
+    PLAYER_RIGS.FEMININE,
+    who.source,
+    who.clips,
+    undefined,
+    who.combatClips,
+  );
+  view.groundAt = bank;
+  // (A `PlayerView` holds it in a root of its own.)
+  const root = new Object3D();
+  root.add(view.root);
+  followFights(root, () => view);
+  // As far over the ground as the rules may have it.
+  root.position.set(x, bank(x, z) + 0.15, z);
+  return {
+    view,
+    live(seconds: number, input: { speed?: number; action?: string; heading?: number }) {
+      for (let t = 0; t < seconds; t += DT) {
+        now += DT * 1000;
+        view.update({ mode: 'GROUND', speed: 0, action: 'NONE', ...input } as never, DT);
+        root.updateMatrixWorld(true);
+      }
+    },
+  };
+}
+
+/** How high over the ground the lowest point of each part of the drawn body is. */
+function lowest(root: Object3D): Record<string, number> {
+  const low: Record<string, number> = {};
+  const v = new Vector3();
+  root.traverse((o) => {
+    const mesh = o as SkinnedMesh;
+    if (!mesh.isSkinnedMesh || !mesh.visible || mesh.name.startsWith('old-')) return;
+    mesh.skeleton.update();
+    const { skinIndex, skinWeight, position } = mesh.geometry.attributes;
+    for (let i = 0; i < position!.count; i += 5) {
+      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld);
+      const w = [0, 1, 2, 3].map((k) => skinWeight!.getComponent(i, k));
+      const bone = skinIndex!.getComponent(i, w.indexOf(Math.max(...w)));
+      const part = mesh.skeleton.bones[bone]!.name;
+      low[part] = Math.min(low[part] ?? 9, v.y - bank(v.x, v.z));
+    }
+  });
+  return low;
+}
+
+describe('the new people in play (#326)', () => {
+  beforeAll(async () => {
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    standOn(bank);
+    theirs = await loadRealRig('FEMININE');
+    rigs.hollowed = hollowedRig(theirs, bin('hollowed-standing'), new MeshBasicMaterial(), light);
+    const Dressed = TrialPlayer as unknown as new (body: unknown, paint: unknown) => TrialPlayer;
+    const player = new Dressed(bin('body'), { color: new Texture(), relief: new Texture() });
+    rigs.player = player.dress({ FEMININE: theirs, MASCULINE: theirs }).FEMININE;
+  });
+  afterAll(() => {
+    standOn(null);
+    vi.restoreAllMocks();
+  });
+
+  it('come only when asked for, and only where the look trial may', () => {
+    expect(newPeople('?people=new', true)).toBe('new');
+    expect(newPeople('?people=player', true)).toBe('player');
+    expect(newPeople('?people=old', true)).toBeNull();
+    expect(newPeople('', true)).toBeNull();
+    expect(newPeople('?people=new', false)).toBeNull();
+  });
+
+  it.each(['player', 'hollowed'] as const)('the %s faces the way it goes', (who) => {
+    const { view, live } = stand(rigs[who]);
+    live(1, { speed: 2 });
+    const across = (bone: string) =>
+      new Vector3().setFromMatrixPosition(view.body.getObjectByName(bone)!.matrixWorld);
+    // Facing down -z, its left is at -x.
+    expect(across('UpperLegL').x).toBeLessThan(across('UpperLegR').x - 0.05);
+    view.body.traverse((o) => {
+      if ((o as { isBone?: boolean }).isBone) expect(o.name).not.toBe('');
+    });
+  });
+
+  it.each(['player', 'hollowed'] as const)('the %s goes down flat, on a bank too', (who) => {
+    const { view, live } = stand(rigs[who], 2, 1);
+    live(0.5, {});
+    live(3, { action: 'DEFEATED' });
+    const low = lowest(view.root);
+    for (const [part, high] of Object.entries(low)) {
+      if (part === 'Neck' || part === 'Pack') continue;
+      expect(high, part).toBeGreaterThan(-0.09);
+      expect(high, part).toBeLessThan(0.12);
+    }
+    // And up again on its feet.
+    live(1.5, {});
+    const up = lowest(view.root);
+    expect(up['Head']).toBeGreaterThan(1);
+    expect(Math.min(...Object.values(up))).toBeGreaterThan(-0.04);
+    expect(Math.min(...Object.values(up))).toBeLessThan(0.04);
+  });
+
+  it('a blow is posed as the combat clips have it, whatever the body was doing', () => {
+    const [mine, own] = [stand(rigs.player), stand(theirs)];
+    for (const s of [mine, own]) {
+      s.live(1, { speed: 2 });
+      s.live(0.35, { action: 'LIGHT_ATTACK' });
+    }
+    const fist = (v: CharacterView) =>
+      new Vector3().setFromMatrixPosition(v.body.getObjectByName('HandR')!.matrixWorld);
+    expect(mine.view.combatLayer.weight).toBeGreaterThan(0.9);
+    expect(fist(mine.view).distanceTo(fist(own.view))).toBeLessThan(0.05);
+  });
+
+  it('the light in its one eye is there at night, and goes out when it goes down', () => {
+    const { view, live } = stand(rigs.hollowed);
+    const eyes = () => {
+      const seen: boolean[] = [];
+      view.body.traverse((o) => o.name === 'cold-eye' && seen.push(o.visible));
+      return seen;
+    };
+    shineCold(light, 0);
+    live(0.2, {});
+    expect(eyes()).toEqual([true]);
+    live(1, { action: 'DEFEATED' });
+    expect(eyes()).toEqual([false]);
+    live(1, {});
+    shineCold(light, 1);
+    live(0.1, {});
+    expect(eyes()).toEqual([false]);
+  });
+});

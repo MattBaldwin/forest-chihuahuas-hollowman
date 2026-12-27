@@ -264,6 +264,11 @@ class Marker extends Bone {
   readonly isHollowed = true;
   private readonly rest = new Lying();
   private last = 0;
+  constructor() {
+    super();
+    // (Without a name the gait's clips take it for the whole model, and turn that about.)
+    this.name = 'Hollowed';
+  }
   override clone(): this {
     return new Marker() as this;
   }
@@ -275,7 +280,6 @@ class Marker extends Bone {
     const now = performance.now() / 1000;
     const hips = model.getObjectByName('Hips');
     if (!hips) return;
-    model.updateWorldMatrix(true, true);
     this.rest.lay(model, hips, MathUtils.clamp(now - this.last, 0, 0.1));
     this.last = now;
   }

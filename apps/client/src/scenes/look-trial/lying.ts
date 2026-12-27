@@ -17,6 +17,7 @@ export class Lying {
   lay(model: Object3D, hips: Object3D, dt: number): void {
     this.much += (Number(offItsFeet(model)) - this.much) * (1 - Math.exp(-20 * dt));
     if (this.much < 0.002) return;
+    model.updateWorldMatrix(true, true);
     const level = model.matrixWorld.elements[13]!;
     at.setFromMatrixPosition(hips.matrixWorld);
     const { x, z } = at;
@@ -27,19 +28,25 @@ export class Lying {
       ((underfoot(x - dx, z - dz) - underfoot(x + dx, z + dz)) / (2 * SPAN)) * flat;
     up.set(slope(SPAN, 0), 1, slope(0, SPAN)).normalize();
     turn.setFromUnitVectors(UP, up);
-    at.set(0, high, 0).applyQuaternion(turn);
-    at.x += x;
-    at.y += level + (underfoot(x, z) - level) * this.much - GIVES * flat;
-    at.z += z;
-    hips.getWorldQuaternion(own).premultiply(turn);
-    hips.position.copy(hips.parent!.worldToLocal(at));
-    hips.quaternion.copy(hips.parent!.getWorldQuaternion(turn).invert().multiply(own));
-    hips.updateMatrixWorld(true);
+    const down = (underfoot(x, z) - level) * this.much - GIVES * flat;
+    // (The thighs hang beside the hips, not from them.)
+    for (const bone of hips.parent!.children) {
+      if (bone !== hips && !bone.name.startsWith('UpperLeg')) continue;
+      at.setFromMatrixPosition(bone.matrixWorld).sub(foot.set(x, level, z));
+      at.applyQuaternion(turn).add(foot);
+      at.y += down;
+      bone.getWorldQuaternion(own).premultiply(turn);
+      bone.position.copy(bone.parent!.worldToLocal(at));
+      bone.quaternion.copy(bone.parent!.getWorldQuaternion(back).invert().multiply(own));
+      bone.updateMatrixWorld(true);
+    }
   }
 }
 
 const UP = new Vector3(0, 1, 0);
 const up = new Vector3();
 const at = new Vector3();
+const foot = new Vector3();
 const turn = new Quaternion();
 const own = new Quaternion();
+const back = new Quaternion();
