@@ -195,3 +195,29 @@ it('turns past a tent without hopping onto it', () => {
     }),
   ).toBeGreaterThan(0.15);
 });
+
+it('looks up in one smooth move, and turns past a real tent without a jump in distance', () => {
+  // The trial's own ground and tents alone, as in single player.
+  const tents = rowOf({ x: 1.9, z: 0.4, yaw: 0.7, size: 1 }, 0, [1.7, 1.5, 1.1]);
+  const camera = new ThirdPersonCamera();
+  camera.setAspect(9 / 19.5);
+  camera.setCollider(new BlockCollider(null, tents, drawnHeight));
+  const y = drawnHeight(0, 0);
+  const blocked = new BlockCollider(null, tents, () => y);
+  const run = (n: number, at: (i: number) => { yaw: number; pitch: number }) => {
+    let [last, most] = [NaN, 0];
+    for (let i = -40; i <= n; i++) {
+      camera.update(
+        { focus: { x: 0, y, z: 0 }, ...at(Math.max(0, i)), aiming: false, side: 1 },
+        1 / 30,
+      );
+      if (i > 0) most = Math.max(most, grows(camera.boomLength, last));
+      last = camera.boomLength;
+    }
+    return most;
+  };
+  // Two seconds from level to a steep look up; then once round, two degrees a frame.
+  expect(run(60, (i) => ({ yaw: 2.5, pitch: (i / 60) * 1.05 }))).toBeLessThan(0.12);
+  camera.setCollider(blocked);
+  expect(run(180, (i) => ({ yaw: (i * Math.PI) / 90, pitch: 0 }))).toBeLessThan(0.12);
+});

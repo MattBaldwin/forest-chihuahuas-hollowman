@@ -132,15 +132,19 @@ export function boomOver(
   return Math.max(Math.min(want, NEAREST), boom);
 }
 
-/** The game's own collider, and the trial's trunks, big props and drawn ground, which the ordinary world knows nothing of. */
+/**
+ * The trial's trunks, big props and drawn ground, and `world`: the game's own collider where the
+ * ordinary world lies underneath, or null where that world is this very place. Its tents and ground
+ * would then be there twice, and the second time with hard edges: the camera would jump at them.
+ */
 export class BlockCollider implements CameraCollider {
-  private readonly world: CameraCollider;
+  private readonly world: CameraCollider | null;
   private readonly blocks: readonly Block[];
 
   private readonly ground: (x: number, z: number) => number;
 
   constructor(
-    world: CameraCollider,
+    world: CameraCollider | null,
     blocks: readonly Block[],
     ground: (x: number, z: number) => number,
   ) {
@@ -159,7 +163,7 @@ export class BlockCollider implements CameraCollider {
     maxDist: number,
     radius: number,
   ): number | null {
-    const hit = this.world.sweepSphere(ox, oy, oz, dx, dy, dz, maxDist, radius);
+    const hit = this.world?.sweepSphere(ox, oy, oz, dx, dy, dz, maxDist, radius) ?? null;
     if (maxDist < BOOM) return hit;
     const boom = Math.min(
       boomPast(this.blocks, [ox, oy, oz], [dx, dy, dz], maxDist),
@@ -175,7 +179,7 @@ export class BlockCollider implements CameraCollider {
    */
   castRay(...ray: Parameters<CameraCollider['castRay']>): number | null {
     const [ox, oy, oz, , dy, , reach] = ray;
-    if (dy > -0.999) return this.world.castRay(...ray);
+    if (dy > -0.999) return this.world?.castRay(...ray) ?? null;
     const down = oy - this.ground(ox, oz);
     return down <= reach ? Math.max(0, down) : null;
   }

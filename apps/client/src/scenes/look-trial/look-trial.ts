@@ -1299,10 +1299,13 @@ export class LookTrial {
     return until.map((m, d) => ({ geometry: make(d as Detail), until: m }));
   }
 
-  /** The camera's collider, which then keeps out from behind the trial's trunks and tents and above its ground. */
+  /**
+   * The camera's collider, which then keeps out from behind the trial's trunks and tents and above
+   * its ground. Ask once `stamped` is known.
+   */
   boom(world: CameraCollider): CameraCollider {
     return new BlockCollider(
-      world,
+      this.stamped ? null : world,
       [
         // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
         ...this.trunks
