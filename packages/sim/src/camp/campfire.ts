@@ -127,6 +127,7 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
   let radius = target();
   let rate = 0;
   let wasLit = lit();
+  let glowed = false;
   /** When it last burnt out, and when it last went out or came back (ticks). */
   let burntOut = Number.NEGATIVE_INFINITY;
   let changed = Number.NEGATIVE_INFINITY;
@@ -149,7 +150,9 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
     radiusPerSecond: rate,
     fullRadius: tier.fullRadius,
     safeRadius: lit() ? safeRadiusFor(radius, intensity, def.safeLevel) : 0,
-    ...(def.embersSeconds > 0 ? { embersLeft: lit() ? 0 : embers() } : {}),
+    ...(def.embersSeconds > 0
+      ? { embersLeft: lit() ? 0 : embers(), embersFor: def.embersSeconds }
+      : {}),
   });
 
   const emit = (reason: CampfireReason, extra: { by?: number; itemId?: string } = {}): void => {
@@ -215,9 +218,14 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
       }
       if (now && !wasLit) changed = deps.tick();
       wasLit = now;
+      // Told every second while the embers glow, and on the tick they are cold: what is drawn is
+      // what fuel alone can still light.
+      const glows = !now && embers() > 0;
+      if (glowed && !glows && !now) emit('TICK');
+      glowed = glows;
       if (deps.tick() >= nextSync) {
         nextSync = deps.tick() + Math.max(1, Math.round(def.syncEverySeconds / deps.dt));
-        if (now) emit('TICK');
+        if (now || glows) emit('TICK');
       }
     },
     sync: () => ({ type: 'CAMPFIRE', tick: deps.tick(), ...state(), reason: 'SYNC' }),

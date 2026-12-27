@@ -168,7 +168,10 @@ keep-out lays siege to it (`ai/firelight.ts`):
   far out as its radius (`scene-lighting.ts`), so earth and grass are warm up to the edge of the safe ground at
   every fuel level. Before, that edge was dark at 8.9 m with a full fire, lit to about 5 m. Among the few lamps
   that are really lit, a low fire counts as a full one, or a nearer lantern would take its light away.
-- `CampfireState.embersLeft` tells clients how long fuel alone still lights it again.
+- `CampfireState.embersLeft`, of `embersFor`, tells clients how long fuel alone still lights it again: every
+  second, and on the tick it is over. The coals of a dead fire glow by it (`emberGlow`), deep orange-red with a
+  slow uneven pulse, down to grey ash exactly then. The fire's own light, low over them, shows the stones and a
+  step of ground, 1.4 m at most, so it does not look safe. No light, draw call or shader is added.
 - Struck by someone standing inside the light, where it may not follow, it backs 1.8 m further out for
   6 s, and then comes to the edge again.
 - The fire burns out: they come in and circle, but nobody strikes for `breathSeconds` (13), and for

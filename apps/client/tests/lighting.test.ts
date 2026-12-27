@@ -410,6 +410,34 @@ describe('SceneLighting', () => {
     lighting.dispose();
   });
 
+  it('the embers of a dead fire light a step of ground and no more, by the fire’s own light (#394)', () => {
+    const lighting = new SceneLighting(new Scene(), { quality: QUALITY_PRESETS.LOW });
+    const fire = lighting.addFire({ x: 0, y: 1, z: 0 }, 9);
+    const pool = lighting.points.length;
+    fire.radius = 0;
+    fire.strength = 0;
+    const lit = () => lighting.points.filter((p) => p.intensity > 0);
+    lighting.update(DEFAULT_LOOK, 0, new Vector3(0, 1, 8));
+    expect(lit()).toHaveLength(0);
+    let before = Infinity;
+    for (const glow of [1, 0.6, 0.2]) {
+      fire.embers = glow;
+      lighting.update(DEFAULT_LOOK, 0, new Vector3(0, 1, 8));
+      expect(lit()).toHaveLength(1);
+      const p = lit()[0]!;
+      // Nothing beyond a metre and a bit of ground, far from what a burning fire keeps safe.
+      expect(Math.sqrt(p.distance ** 2 - p.position.y ** 2)).toBeLessThan(1.4);
+      expect(p.color.r).toBeGreaterThan(p.color.g * 3);
+      expect(p.intensity).toBeLessThan(before);
+      before = p.intensity;
+    }
+    expect(lighting.points).toHaveLength(pool);
+    fire.embers = 0;
+    lighting.update(DEFAULT_LOOK, 0, new Vector3(0, 1, 8));
+    expect(lit()).toHaveLength(0);
+    lighting.dispose();
+  });
+
   it('flickers the fire around its signed-off intensity', () => {
     const lighting = new SceneLighting(new Scene(), { quality: QUALITY_PRESETS.LOW });
     const fire = lighting.addFire({ x: 0, y: 1, z: 0 }, 9);

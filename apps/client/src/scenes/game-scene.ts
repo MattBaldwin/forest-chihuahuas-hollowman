@@ -54,7 +54,7 @@ import { changedSince, onRedrawRequest, StillFrame } from '../engine/still-frame
 import { ContactShadows, type Footprint } from '../engine/contact-shadows';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
-import { SimFireFollower } from '../engine/lighting/sim-fire';
+import { emberGlow, SimFireFollower } from '../engine/lighting/sim-fire';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
 import { FlashlightFalter } from '../engine/lighting/flashlight-falter';
 import { FlashlightSwitch } from '../engine/lighting/flashlight-switch';
@@ -1333,10 +1333,11 @@ export function createGameScene({
         const sim = simFire.look(time, atmosphere.look.fire.radius);
         fire.radius = sim ? sim.radius : atmosphere.look.fire.radius;
         if (sim) fire.strength = sim.strength;
+        fire.embers = emberGlow(simFire.embers(time));
         const lightTime = steady ? 0 : time;
         lighting.upright = camera.portraitAmount;
         lighting.update(atmosphere.look, lightTime, camera.camera.position);
-        campfire.update(lightTime, fire.level, renderer.three.getPixelRatio());
+        campfire.update(lightTime, fire.level, renderer.three.getPixelRatio(), fire.embers);
         atmosphere.setFire(fire.position, fire.radius, fire.level);
       }
       // Last, so nothing aimed from the camera (the local beam) shakes with it.

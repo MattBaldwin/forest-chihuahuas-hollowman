@@ -9,6 +9,14 @@ export interface FireLook {
 }
 
 /**
+ * How brightly embers glow with `share` of their time left (0..1): falling all the way, to nothing
+ * exactly when they are cold, but still easy to see a few seconds before.
+ */
+export function emberGlow(share: number): number {
+  return share > 0 ? Math.min(1, share) ** 0.7 : 0;
+}
+
+/**
  * Follows the sim's camp fire (#52) when the game simulates one (`?campfire=on`): the drawn
  * fire's light radius and strength track its burn-down, its growth when fed, and going out.
  * Between the sim's updates (about once a second) it carries on at the rate the sim gave, so the
@@ -30,6 +38,18 @@ export class SimFireFollower {
   /** The ground its light keeps safe, as last told; null: none, or it is out. */
   get safe(): { readonly x: number; readonly z: number; readonly safeRadius: number } | null {
     return this.last?.lit ? this.last : null;
+  }
+
+  /**
+   * How much of their time the embers of a fire that burnt out still have at `now`: 1 as it goes
+   * out, 0 once they are cold and fuel alone lights it no more (and while it burns). By the sim's
+   * clock, carried on between its updates.
+   */
+  embers(now: number): number {
+    const e = this.last;
+    if (!e || e.lit || !e.embersFor || !e.embersLeft) return 0;
+    const since = Math.max(0, Math.min(2, now - this.at));
+    return Math.min(1, Math.max(0, e.embersLeft - since) / e.embersFor);
   }
 
   /** The fire's look at `now` for a look whose full-size fire is `fullRadius`; null: unchanged. */

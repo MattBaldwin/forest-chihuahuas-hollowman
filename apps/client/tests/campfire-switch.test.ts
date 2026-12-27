@@ -2,7 +2,7 @@ import type { SimEvent } from '@fch/protocol';
 import * as simModule from '@fch/sim';
 import { testStaticWorld } from '@fch/sim/test-arena';
 import { describe, expect, it, vi } from 'vitest';
-import { SimFireFollower } from '../src/engine/lighting/sim-fire';
+import { emberGlow, SimFireFollower } from '../src/engine/lighting/sim-fire';
 import { parseGameLaunch } from '../src/net/create-transport';
 import { LocalGameHost } from '../src/net/local-host';
 import { wantsCampfire } from '../src/net/starter-kit';
@@ -90,5 +90,35 @@ describe('the drawn fire follows the sim fire (#52)', () => {
     expect(f.look(100, 10)!.radius).toBeCloseTo((5 / 12) * 10, 5);
     f.handle([event({ lit: false, radius: 0, reason: 'WENT_OUT' })], 12);
     expect(f.look(12, 10)).toEqual({ radius: 0, strength: 0 });
+  });
+
+  it('its embers glow as long as fuel alone lights it: falling all the way, then nothing (#394)', () => {
+    const f = new SimFireFollower();
+    const glow = (now: number) => emberGlow(f.embers(now));
+    f.handle([event({ embersLeft: 0, embersFor: 30 })], 0);
+    expect(glow(0)).toBe(0);
+    const out = { lit: false, radius: 0, safeRadius: 0, embersFor: 30 } as const;
+    let before = Infinity;
+    // Sixty frames a second, told once a second how long is left.
+    for (let i = 0; i < 30 * 60; i++) {
+      if (i % 60 === 0) f.handle([event({ ...out, embersLeft: 30 - i / 60 })], i / 60);
+      const now = glow(i / 60);
+      expect(now).toBeGreaterThan(0);
+      expect(now).toBeLessThan(before);
+      expect(f.look(i / 60, 10)!.strength).toBe(0);
+      before = now;
+    }
+    // Two seconds before the end it is still easy to see.
+    expect(emberGlow(2 / 30)).toBeGreaterThan(0.12);
+    f.handle([event({ ...out, embersLeft: 0 })], 30);
+    expect(glow(30)).toBe(0);
+    f.handle([event({ embersLeft: 0, embersFor: 30 })], 31);
+    expect(glow(31)).toBe(0);
+  });
+
+  it('untold, embers do not go on fading for long by the client’s own clock', () => {
+    const f = new SimFireFollower();
+    f.handle([event({ lit: false, embersLeft: 20, embersFor: 30 })], 0);
+    expect(f.embers(100)).toBeCloseTo(18 / 30, 5);
   });
 });
