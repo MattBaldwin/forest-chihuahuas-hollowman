@@ -91,9 +91,11 @@ for (const [device, options] of Object.entries(DEVICES)) {
   await page.screenshot({ path: join(out, `${device}-06b-loading-3x.png`) });
   const shotTo = Date.now();
   await page.getByTestId('game-hud').waitFor({ timeout: 120_000 });
+  // The load is shot at a phone's pace; the melt at the normal one. Slowed, with software
+  // rendering, the game first paints a few frames a second, too few to see a 370 ms melt by.
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   await page.getByTestId('scene-loading').waitFor({ state: 'detached', timeout: 120_000 });
   await page.waitForTimeout(1000);
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   await cdp.send('Page.stopScreencast');
   const marks = await page.evaluate(
     () => (window as unknown as { __marks: { tap: number; hud: number } }).__marks,
@@ -122,8 +124,17 @@ for (const [device, options] of Object.entries(DEVICES)) {
   const handedAt = handover?.at ?? Number.NaN;
   await save('07-last-loading', lastLoading);
   await save('08-first-game', handover);
-  await save('09-melting', firstFrom(handedAt + 100));
-  await save('10-game', firstFrom(handedAt + 400));
+  // The melt: a slow CPU paints only a few frames of it, so three of those painted between the
+  // first game frame and the game alone (into a game: the lit marks held 120 ms, the words out
+  // over 100 ms, then the night and the picture over 150 ms), spread evenly.
+  const after = painted.filter((f) => f.at >= handedAt);
+  const stall = after.findIndex((f, i) => i > 0 && f.at - after[i - 1]!.at > 200);
+  const resumed = (stall > 0 ? after[stall] : after[1])?.at ?? handedAt;
+  const game = firstFrom(resumed + 600);
+  const melt = after.filter((f) => f.at > handedAt && (!game || f.at < game.at));
+  const pick = [1, 2, 3].map((k) => melt[Math.round((k * (melt.length + 1)) / 4) - 1]);
+  for (const [k, frame] of [...new Set(pick)].entries()) await save(`09${'abc'[k]}-melting`, frame);
+  await save('10-game', game);
   console.log(
     `${device}: ${painted.length} frames painted, tap → HUD ${Math.round(marks.hud - marks.tap)} ms, → first game frame ${Math.round(handedAt - marks.tap)} ms`,
   );

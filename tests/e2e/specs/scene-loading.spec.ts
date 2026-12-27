@@ -34,6 +34,10 @@ interface Frame {
   /** The loading screen is up and opaque (shown, not melting out). */
   cover: boolean;
   leaving: boolean;
+  /** Its melt has started: once the game's frames run freely. */
+  melting: boolean;
+  /** The melt's animations as set (delay and duration, ms), on the frames it runs. */
+  melt: string;
   /** The picture's orientation, and whether it is showing (fetched and decoded). */
   orientation: string;
   picture: boolean;
@@ -42,6 +46,12 @@ interface Frame {
   /** How visible the menu's Single Player button and the line really are, fades included. */
   menuSeen: number;
   lineSeen: number;
+  /**
+   * How much of the tapped screen's backdrop shows through the loading screen's night, and how
+   * visible the picture is: a frame with both is a blend of two pictures.
+   */
+  backdropSeen: number;
+  pictureSeen: number;
 }
 
 /** Record every animation frame, in the page, until `until` matches and `unless` doesn't. */
@@ -88,6 +98,20 @@ async function recordFrames(page: Page, until: string, unless = ''): Promise<voi
             ),
           ),
           leaving: !!document.querySelector('[data-testid="scene-loading"][data-leaving]'),
+          melting: !!document.querySelector('[data-testid="scene-loading"][data-melting]'),
+          melt: (() => {
+            const cover = document.querySelector('[data-testid="scene-loading"][data-melting]');
+            if (!cover) return '';
+            const words = document.querySelector(
+              '[data-testid="scene-loading-line"]',
+            )?.parentElement;
+            const timing = (el: Element | null | undefined) =>
+              (el?.getAnimations() ?? [])
+                .map((a) => a.effect?.getTiming())
+                .map((t) => `${Number(t?.delay)}+${Number(t?.duration)}`)
+                .join(',');
+            return `words ${timing(words)} all ${timing(cover)}`;
+          })(),
           orientation:
             document
               .querySelector('[data-testid="scene-loading-picture"]')
@@ -96,6 +120,19 @@ async function recordFrames(page: Page, until: string, unless = ''): Promise<voi
             '[data-testid="scene-loading-picture"][data-ready="true"]',
           ),
           menuSeen: seen(document.querySelector('[data-testid="menu-single-player"]')),
+          backdropSeen: (() => {
+            // The menu's own root, beside the loading screen: its backdrop.
+            const button = document.querySelector('[data-testid="menu-single-player"]');
+            const cover = document.querySelector('[data-testid="scene-loading"]');
+            if (!button || !cover?.parentElement) return 0;
+            const held = Array.from(cover.parentElement.children).find((c) => c.contains(button));
+            if (!held) return 0;
+            const night = document.querySelector('[data-testid="scene-loading-night"]');
+            return seen(held) * (1 - seen(night));
+          })(),
+          pictureSeen: seen(
+            document.querySelector('[data-testid="scene-loading-picture"][data-ready="true"]'),
+          ),
           lineSeen: seen(line),
           lit: document.querySelectorAll('[data-testid="scene-loading-steps"] [data-done="true"]')
             .length,
@@ -169,6 +206,9 @@ test('says the game is loading on every frame from the tap until the game is up'
   // The menu's words have gone before the loading screen's come: never both at once.
   const crossed = span.filter((f) => f.menuSeen > 0.05 && f.lineSeen > 0.05);
   expect(crossed, JSON.stringify(crossed.slice(0, 2))).toEqual([]);
+  // Nor do two pictures: the menu's backdrop is under the opaque night before the picture comes.
+  const blended = span.filter((f) => f.backdropSeen > 0.02 && f.pictureSeen > 0.02);
+  expect(blended, JSON.stringify(blended.slice(0, 2))).toEqual([]);
   // (Melting out, the words go first, on purpose.)
   const steady = lined.filter((f) => !f.leaving);
   expect(Math.min(...steady.map((f) => f.lineOpacity))).toBeGreaterThanOrEqual(0.5);
@@ -178,23 +218,19 @@ test('says the game is loading on every frame from the tap until the game is up'
   const lit = span.filter((f) => f.line).map((f) => f.lit);
   expect(lit.every((n, i) => i === 0 || n >= lit[i - 1]!)).toBe(true);
   expect(span.find((f) => f.leaving)?.lit).toBe(4);
-  // Going, the four lit marks are held, words and all, for a moment before the words fade, so the
-  // last thing seen is not two of four. Then they go: the hold is 120 ms, not longer.
-  const leaving = span.filter((f) => f.leaving);
-  const held = leaving.filter((f) => f.lit === 4 && f.lineSeen >= 0.95);
-  expect(held.length).toBeGreaterThan(0);
-  // Timed from when frames run again: the game's first frame is one long task, and a fade's clock
-  // only starts at the next paint after it.
-  const stall = leaving.reduce(
-    (most, f, i) =>
-      i && f.t - leaving[i - 1]!.t > most.gap ? { gap: f.t - leaving[i - 1]!.t, i } : most,
-    { gap: 0, i: 0 },
-  );
-  const resumed = stall.gap > 200 ? leaving[stall.i]! : leaving[0]!;
-  note(
-    `held ${Math.round(held.at(-1)!.t - resumed.t)} ms after a ${Math.round(stall.gap)} ms stall`,
-  );
-  expect(held.at(-1)!.t - resumed.t).toBeLessThan(120 + 50);
+  // Going, the four lit marks are held, words and all, for 120 ms before the words fade over
+  // 100 ms, so the last thing seen is not two of four; then the night and the picture go over
+  // 150 ms. The melt starts only once the game's frames run again, not on the handover frame: a
+  // melt over the game's first long frame would run out unseen. (At this slowdown, with software
+  // rendering, the game then paints a few frames a second, too few to sample the melt itself;
+  // `scripts/scene-loading-shots.ts` shoots it at the normal pace.)
+  const melting = span.filter((f) => f.melting);
+  expect(melting.length).toBeGreaterThan(0);
+  expect(span.findIndex((f) => f.melting)).toBeGreaterThan(span.findIndex((f) => f.leaving));
+  expect(melting[0]!.lit).toBe(4);
+  expect(melting[0]!.lineSeen).toBeGreaterThanOrEqual(0.95);
+  note(`melt ${melting[0]!.melt}`);
+  expect(melting[0]!.melt).toBe('words 120+100 all 220+150');
   note(`marks lit: ${[...new Set(lit)].join(' → ')}`);
   // The line never comes up before the change has taken 300 ms.
   const first = span.find((f) => f.line)!;

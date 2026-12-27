@@ -34,6 +34,9 @@ const PICTURES: {
   camera: View;
   /** Fraction of the height from which the dark under the words begins. */
   floor: number;
+  /** How dark the corners go, and the foot (0 to 1). */
+  edge: number;
+  foot: number;
 }[] = [
   // Up the trail to the tower, its one lit window far off; crowns close the top, grass the foot.
   // From the trail's own edge: fallen leaves are scattered off the trail, and pale ones close to
@@ -43,6 +46,8 @@ const PICTURES: {
     device: 'portrait',
     camera: { from: [2.4, 1.4, -22.2], at: [0.6, 3.8, -60] },
     floor: 0.6,
+    edge: 0.62,
+    foot: 0.9,
   },
   // Between two big trunks, a row of them either side of the trail; the tower small between.
   {
@@ -50,6 +55,9 @@ const PICTURES: {
     device: 'landscape',
     camera: { from: [1.2, 1.6, -23], at: [0.6, 4.2, -60], fov: 48 },
     floor: 0.5,
+    // Lighter: sideways the edges are most of the picture.
+    edge: 0.4,
+    foot: 0.72,
   },
 ];
 
@@ -112,6 +120,8 @@ for (const p of PICTURES) {
   const quality = await page.evaluate(GRADE, {
     png,
     floor: p.floor,
+    edge: p.edge,
+    foot: p.foot,
     max: MAX_BYTES,
     // NOSTARS=1 leaves the stars as rendered, to compare with.
     stars: !process.env.NOSTARS,
@@ -128,11 +138,15 @@ await browser.close();
 async function GRADE({
   png,
   floor,
+  edge: corners,
+  foot,
   max,
   stars,
 }: {
   png: string;
   floor: number;
+  edge: number;
+  foot: number;
   max: number;
   stars: boolean;
 }) {
@@ -154,7 +168,7 @@ async function GRADE({
   g.scale(w / 2, h / 2);
   const edge = g.createRadialGradient(0, 0, 0.55, 0, 0, 1.45);
   edge.addColorStop(0, 'rgb(4 7 10 / 0)');
-  edge.addColorStop(1, 'rgb(4 7 10 / 0.62)');
+  edge.addColorStop(1, `rgb(4 7 10 / ${corners})`);
   g.fillStyle = edge;
   g.fillRect(-1, -0.9, 2, 2);
   g.restore();
@@ -162,8 +176,8 @@ async function GRADE({
   // close to the lens.
   const under = g.createLinearGradient(0, h * floor, 0, h);
   under.addColorStop(0, 'rgb(4 7 10 / 0)');
-  under.addColorStop(0.4, 'rgb(4 7 10 / 0.6)');
-  under.addColorStop(1, 'rgb(4 7 10 / 0.9)');
+  under.addColorStop(0.4, `rgb(4 7 10 / ${foot * (2 / 3)})`);
+  under.addColorStop(1, `rgb(4 7 10 / ${foot})`);
   g.fillStyle = under;
   g.fillRect(0, h * floor, w, h * (1 - floor));
   for (let q = 0.86; ; q -= 0.04) {

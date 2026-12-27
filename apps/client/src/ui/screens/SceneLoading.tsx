@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { onGameLoadMark, type GameLoadPhase } from '../../engine/perf/load-marks';
 import type { SceneId } from '../../scenes/types';
 import { useLoadingPicture } from './scene-loading/picture';
@@ -13,6 +13,13 @@ export const SCENE_LOADING_DELAY_MS = 300;
  */
 export const SCENE_HELD_FADE_MS = 90;
 export const SCENE_FADE_IN_MS = 160;
+/** The words come up sooner than the night, so there is plainly something to read as it darkens. */
+export const SCENE_WORDS_IN_MS = 100;
+/**
+ * Then the picture comes in under the words, only once the night under it is opaque: no frame
+ * mixes the tapped screen's backdrop with the picture, and the words are there throughout.
+ */
+export const SCENE_PICTURE_IN_MS = 200;
 /** Melting out over the game, 250 ms in all: the words go first, then the picture. */
 export const SCENE_WORDS_OUT_MS = 100;
 export const SCENE_FADE_OUT_MS = 150;
@@ -69,29 +76,31 @@ export function SceneLoading({
   const picture = useLoadingPicture();
   const hold = to === 'GAME' ? SCENE_MARKS_HOLD_MS : 0;
   const done = useLoadSteps();
+  const night = useRef<HTMLDivElement>(null);
+  const melting = useFramesRunning(leaving);
   useEffect(() => {
-    if (!leaving) return;
+    if (!melting) return;
     // In case the fade never runs (animations off in the browser): gone a little after it would
-    // have ended. Timed from the next frame, as the fade is: a timer started now would fire after
-    // a busy main thread, maybe before the fade had played.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => onGone?.(), hold + SCENE_WORDS_OUT_MS + SCENE_FADE_OUT_MS + 100);
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(timer);
-    };
-  }, [leaving, onGone, hold]);
+    // have ended.
+    const timer = setTimeout(() => onGone?.(), hold + SCENE_WORDS_OUT_MS + SCENE_FADE_OUT_MS + 100);
+    return () => clearTimeout(timer);
+  }, [melting, onGone, hold]);
   return (
     <div
-      className={[styles.root, shown && styles.shown, leaving && styles.leaving]
+      className={[
+        styles.root,
+        shown && styles.shown,
+        leaving && styles.leaving,
+        melting && styles.melting,
+      ]
         .filter(Boolean)
         .join(' ')}
       style={
         {
           '--held-fade': `${SCENE_HELD_FADE_MS}ms`,
           '--fade-in': `${SCENE_FADE_IN_MS}ms`,
+          '--words-in': `${SCENE_WORDS_IN_MS}ms`,
+          '--picture-in': `${SCENE_PICTURE_IN_MS}ms`,
           '--words-out': `${SCENE_WORDS_OUT_MS}ms`,
           '--fade-out': `${SCENE_FADE_OUT_MS}ms`,
           '--hold': `${hold}ms`,
@@ -100,11 +109,13 @@ export function SceneLoading({
       data-testid="scene-loading"
       data-shown={shown ? 'true' : 'false'}
       data-leaving={leaving ? 'true' : undefined}
+      data-melting={melting ? 'true' : undefined}
       onAnimationEnd={(event) => {
-        // Its own melt, not the line's or the marks'.
-        if (event.target !== event.currentTarget || event.pseudoElement) return;
-        if (leaving) onGone?.();
-        else if (shown) onCovered?.();
+        // Its own melt out, or the night's melt in (the tapped screen is covered); not the
+        // picture's, the line's or the marks'.
+        if (event.pseudoElement) return;
+        if (leaving && event.target === event.currentTarget) onGone?.();
+        else if (shown && !leaving && event.target === night.current) onCovered?.();
       }}
       role="status"
       aria-busy={!leaving}
@@ -113,34 +124,72 @@ export function SceneLoading({
       {shown && (
         <>
           <div
-            className={styles.picture}
-            data-testid="scene-loading-picture"
-            data-orientation={picture.orientation}
-            data-ready={picture.ready ? 'true' : 'false'}
-            style={picture.ready ? { backgroundImage: `url(${picture.url})` } : undefined}
+            ref={night}
+            className={styles.night}
+            data-testid="scene-loading-night"
             aria-hidden="true"
           />
-          <div className={styles.words}>
-            <p className={styles.line} data-testid="scene-loading-line">
-              {sceneLoadingLine(to)}
-            </p>
-            {to === 'GAME' && (
-              <ol className={styles.steps} data-testid="scene-loading-steps" aria-hidden="true">
-                {SCENE_LOADING_STEPS.map((step) => (
-                  <li
-                    key={step}
-                    className={styles.step}
-                    data-step={step}
-                    data-done={done.has(step) ? 'true' : 'false'}
-                  />
-                ))}
-              </ol>
-            )}
+          <div className={styles.scene}>
+            <div className={styles.pictureIn} aria-hidden="true">
+              <div
+                className={styles.picture}
+                data-testid="scene-loading-picture"
+                data-orientation={picture.orientation}
+                data-ready={picture.ready ? 'true' : 'false'}
+                style={picture.ready ? { backgroundImage: `url(${picture.url})` } : undefined}
+                aria-hidden="true"
+              />
+            </div>
+            <div className={styles.words}>
+              <p className={styles.line} data-testid="scene-loading-line">
+                {sceneLoadingLine(to)}
+              </p>
+              {to === 'GAME' && (
+                <ol className={styles.steps} data-testid="scene-loading-steps" aria-hidden="true">
+                  {SCENE_LOADING_STEPS.map((step) => (
+                    <li
+                      key={step}
+                      className={styles.step}
+                      data-step={step}
+                      data-done={done.has(step) ? 'true' : 'false'}
+                    />
+                  ))}
+                </ol>
+              )}
+            </div>
           </div>
         </>
       )}
     </div>
   );
+}
+
+/**
+ * Whether frames run freely again since `on` turned true. The game's first frame is one long task
+ * on a slow phone, and nothing is painted while it runs: a fade started with it would run out
+ * unseen, and the player would see the loading screen cut, not melt. So the melt starts once two
+ * frames come within 50 ms of each other, or after 1.5 s whatever happens.
+ */
+function useFramesRunning(on: boolean): boolean {
+  const [running, setRunning] = useState(false);
+  useEffect(() => {
+    if (!on) {
+      setRunning(false);
+      return;
+    }
+    const start = performance.now();
+    let last = Number.NaN;
+    let frame = requestAnimationFrame(function tick(now) {
+      if (now - last < 50 || now - start > 1500) {
+        setRunning(true);
+        return;
+      }
+      last = now;
+      frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [on]);
+  return running;
 }
 
 /**

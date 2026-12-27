@@ -92,6 +92,8 @@ describe('UI', () => {
     // first, then the picture. 250 ms each way.
     expect(shown).toContain('--held-fade:90ms');
     expect(shown).toContain('--fade-in:160ms');
+    expect(shown).toContain('--words-in:100ms');
+    expect(shown).toContain('--picture-in:200ms');
     expect(shown).toContain('--words-out:100ms');
     expect(shown).toContain('--fade-out:150ms');
     // Into a game, the marks are seen all lit for a moment before the words go; not elsewhere.
