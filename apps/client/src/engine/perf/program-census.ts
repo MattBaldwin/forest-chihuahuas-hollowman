@@ -81,7 +81,15 @@ function describe(material: Material, object: Object3D | null): string {
   if (material.side === DoubleSide) flags.push('double-sided');
   // A material's own program key names its variant (e.g. `fch-detail-hair|hfog|ghost`).
   const own = material.customProgramCacheKey !== Material.prototype.customProgramCacheKey;
-  if (own) flags.push(`key ${material.customProgramCacheKey()}`);
+  // Some keys carry a whole shader hook's source: keep only the short, named parts.
+  const key = own
+    ? material
+        .customProgramCacheKey()
+        .split('|')
+        .filter((part) => part.length <= 40)
+        .join('|')
+    : '';
+  if (key) flags.push(`key ${key}`);
   const name = material.name ? ` "${material.name}"` : '';
   const on = object ? ` on "${object.name || object.type}"` : '';
   return `${material.type}${name}${on}${flags.length ? ` (${flags.join(', ')})` : ''}`;

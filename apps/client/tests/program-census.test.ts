@@ -181,6 +181,18 @@ describe('program census (#339)', () => {
     expect(post!.pass).toBe('post');
   });
 
+  it("names a material's own program key, without a shader hook's source", () => {
+    const { renderer, draw } = fakeRenderer();
+    const census = new ProgramCensusRecorder(renderer);
+    const hair = new MeshStandardMaterial({ name: 'Hair' });
+    hair.customProgramCacheKey = () => `(e,n)=>{${'x'.repeat(80)}}|fch-detail-hair|hfog|ghost`;
+    draw(new Mesh(undefined, hair), undefined, new Scene());
+
+    expect(census.read().entries[0]!.askedBy[0]).toBe(
+      'MeshStandardMaterial "Hair" on "Mesh" (key fch-detail-hair|hfog|ghost)',
+    );
+  });
+
   it('does not count a draw that drew nothing, nor a program that was released', () => {
     const { renderer, draw, release } = fakeRenderer();
     const census = new ProgramCensusRecorder(renderer);
