@@ -264,6 +264,11 @@ export interface SimOptions {
    */
   enemySpawns?: boolean;
   /**
+   * This game's spawn clearance and quiet start, in place of the session preset's (#393: the
+   * playable build's walkable ground reaches only ~70 m from camp). Absent: the preset's.
+   */
+  enemySpawnTuning?: { campClearRadius?: number; graceSeconds?: number };
+  /**
    * Turn wild chihuahua encounters on or off for this game, whatever the session preset says (#64:
    * test builds turn them on, Test starts → Chihuahuas). Absent: the preset's
    * `chihuahuaEncounters.enabled`.
@@ -1924,12 +1929,14 @@ export function createSim(options: SimOptions): Sim {
       // game started later on (a test start, a save) is already under way.
       enabled: () =>
         (options.enemySpawns ?? preset.enemySpawns.enabled) &&
-        (startDay > 1 || (tick * TICK_MS) / 1000 >= preset.enemySpawns.graceSeconds),
+        (startDay > 1 ||
+          (tick * TICK_MS) / 1000 >=
+            (options.enemySpawnTuning?.graceSeconds ?? preset.enemySpawns.graceSeconds)),
       // Outside NIGHT, the camp's surroundings stay clear (#46).
       blockedAt: (x, z) =>
         clock.state.phase !== 'NIGHT' &&
         (terrain ? terrain.distanceFromCamp(x, z) : Math.hypot(x, z)) <
-          preset.enemySpawns.campClearRadius,
+          (options.enemySpawnTuning?.campClearRadius ?? preset.enemySpawns.campClearRadius),
     }),
   );
 

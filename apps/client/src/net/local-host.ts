@@ -138,6 +138,8 @@ export interface LocalGameOptions {
    * test-kit builds only). Absent: the session preset decides, and every shipped preset has it off.
    */
   enemySpawns?: boolean;
+  /** Spawn clearance and quiet start for this game (#393's playable build). */
+  enemySpawnTuning?: { campClearRadius?: number; graceSeconds?: number };
   /**
    * Turn wild chihuahua encounters on for this game (#64: Test starts → Chihuahuas,
    * `?chihuahuas=on`; test-kit builds only). Absent: the session preset decides (off in all).
@@ -253,6 +255,7 @@ export class LocalGameHost {
       ...(this.profiler ? { profiler: this.profiler } : {}),
       ...(start ? { start } : {}),
       ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
+      ...(this.options.enemySpawnTuning ? { enemySpawnTuning: this.options.enemySpawnTuning } : {}),
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
       ...(this.options.campfireOn ? { campfireOn: true } : {}),
       ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),

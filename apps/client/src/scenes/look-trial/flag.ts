@@ -25,7 +25,13 @@ export function lookTrial(
   allowed: boolean = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on' || PLAYABLE_BUILD,
 ): boolean {
   // Playable build 1 (#393): the new look from the normal menu button.
-  if (allowed && PLAYABLE_LOOK && new URLSearchParams(search).get('look') !== 'plain') return true;
+  if (
+    allowed &&
+    PLAYABLE_BUILD &&
+    PLAYABLE_LOOK &&
+    new URLSearchParams(search).get('look') !== 'plain'
+  )
+    return true;
   return allowed && (chosen || new URLSearchParams(search).get('look') === 'trial');
 }
 

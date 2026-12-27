@@ -1,10 +1,11 @@
 /**
  * Playable build 1 (#393): this branch is never merged. Everything that exists is on from the
- * normal menu button, with no web address options: enemies, chihuahua encounters, containers,
+ * normal menu button, with no web address options: enemies, containers,
  * crafting, the camp fire, downed rules and the night's wave. Only this file and the few lines
- * that read it are the build's own; every rule stays in its lane.
+ * that read it are the build's own; every rule stays in its lane. Unit tests (Vitest's `test`
+ * mode) keep main's defaults, so they still test what main ships.
  */
-export const PLAYABLE_BUILD: boolean = true;
+export const PLAYABLE_BUILD: boolean = import.meta.env.MODE !== 'test';
 
 /**
  * The new look (#315's stamped world) or, set false, the plain generated map: the backup if the
