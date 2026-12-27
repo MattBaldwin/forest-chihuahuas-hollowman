@@ -8,7 +8,7 @@ import { audioEngine } from '../../../audio/audio-system';
 import { playHeartbeat } from '../../../audio/heartbeat';
 import { playerOnScreen } from '../../../camera/player-screen';
 import { useGameState, type ClientGameState } from '../../../state/game-store';
-import { selectThreat } from '../../touch/touch-context';
+import { useThreat } from '../../touch/touch-context';
 import { CarvedEdge } from '../../carved/CarvedEdge';
 import { CarvedIcon } from '../../icons/CarvedIcon';
 import { TAG_CHISEL } from '../../carved/carved-edge';
@@ -57,7 +57,7 @@ export function useVitals(): VitalsView | null {
   const staminaMax = useGameState(selectStaminaMax);
   const exhausted = useGameState((s) => s.exhausted);
   const lastHit = useGameState((s) => s.lastHit);
-  const inFight = useGameState((s) => selectThreat(s));
+  const inFight = useThreat();
   // Tick while something times out: the amount lost, the hit mark, the fade after a hit.
   const [recent, setRecent] = useState(false);
   useEffect(() => {

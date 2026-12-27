@@ -6,7 +6,7 @@ import { useInteractionState } from '../../state/interaction-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
 import { useFitBetween } from '../screens/downed/fit-between';
 import { useWokeShown } from '../screens/downed/woke-shown';
-import { selectThreat } from '../touch/touch-context';
+import { useThreat } from '../touch/touch-context';
 import { setGuidePoint } from './guide-point';
 import {
   NO_PROGRESS,
@@ -47,7 +47,7 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const anyoneDown = useGameState((s) => Object.values(s.entities).some((e) => e.player?.downed));
   const woke = useWokeShown();
   // In a fight no hint at all (#393): it comes back when the fight is over.
-  const fight = useGameState((s) => selectThreat(s));
+  const fight = useThreat();
 
   useEffect(
     () => onGameEvents((events) => setProgress((p) => withEvents(p, events, localEntityId))),
