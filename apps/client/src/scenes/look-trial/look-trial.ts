@@ -130,7 +130,7 @@ const KEEP = { low: 6, high: 12 } as const;
 /** What can be gathered or searched here, which plants keep clear of: metres. */
 const FOUND = [
   ...place.nodes.map((n) => ({ x: n.x, z: n.z, r: 0.62 * n.size })),
-  ...place.sites.flatMap((s) => s.parts.map((p) => ({ x: p.x, z: p.z, r: 0.6 }))),
+  ...place.sites.flatMap((s) => s.parts.map((p) => ({ x: p.x, z: p.z, r: 0.42 }))),
 ];
 
 /**
@@ -1326,7 +1326,7 @@ export class LookTrial {
         mine =
           old.alphaTest > 0 && old.map
             ? this.cards(old.map)
-            : this.bare(old.color.clone().multiplyScalar(0.55));
+            : this.bare(old.color.clone().multiplyScalar(m.name === 'node-stone' ? 0.3 : 0.55));
         mine.name = `trial:${m.name}`;
         this.materials.push(mine);
         by.set(m, mine);
