@@ -48,6 +48,8 @@ const TOO_NEAR = [1.0, 1.8] as const;
 const SEEN_FROM = 2.9;
 /** The second one counts whole this near to the player, and not at all from there (m). */
 const SECOND = [2.2, 3.4] as const;
+/** Room is made whole for one of whom this much stays beyond the edge all the same, and none from there. */
+const HOPELESS = [0.6, 1.2] as const;
 /** How soft the controls' upper edge is, so that nothing jumps as someone crosses it. */
 const SOFT = 0.25;
 
@@ -73,6 +75,10 @@ export class FightRoom {
    * slide. In an array, not as arguments: a double handed to a function lands on the heap.
    */
   readonly from = new Float64Array(11);
+  /** [0]: how far the nearest is out of the picture, whatever room is made (0..1). */
+  readonly gone = new Float64Array(1);
+  /** [0]: how far they have been given up, as they have been gone for a while (0..1). */
+  readonly given = new Float64Array(1);
   /** [0]: how much of a leap this is (0..1). */
   readonly leap = new Float64Array(1);
 
@@ -88,6 +94,7 @@ export class FightRoom {
     want.fill(0);
     want[3] = MOST_UP;
     this.beside[0] = 1;
+    this.gone[0] = 0;
     if (!foe) return;
     const sin = from[3]!;
     const cos = from[4]!;
@@ -157,6 +164,14 @@ export class FightRoom {
     const inner = Math.max(mine, thumbs.buttons - mineWide);
     const room = inner + (Math.max(inner, aside) - inner) * over;
     slide = Math.min(room - mine, Math.max(-aside - mine, slide));
+    // Room that still would not show them is none: the player runs on in the middle, not under the
+    // buttons, with someone out of the picture on their heels.
+    this.place(side, foe);
+    const beyond = Math.abs(at[0]! + slide) + at[1]! - 1;
+    this.gone[0] = between(HOPELESS[0], HOPELESS[1], beyond / (2 * at[1]!));
+    const shows = 1 - this.gone[0]! * this.given[0]!;
+    slide *= shows;
+    want[1] = lift * shows;
     want[0] = Math.min(MOST_ASIDE, Math.max(-MOST_ASIDE, slide));
     // How much further back it takes for the nearest to be seen from the knees up, and to stand at
     // one side of the picture with the player at the other.
