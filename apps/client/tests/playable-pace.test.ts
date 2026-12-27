@@ -31,11 +31,19 @@ interface Run {
   downed: number[];
   woke: number[];
   hurt: number[];
+  /** Each enemy that comes into the world, by when (ids are reused after one is removed). */
+  spawns: { id: number; at: number }[];
   /** The player's health every 10 s (s, health). */
   health: [number, number][];
 }
 
-function play(world: WorldData, fights: boolean, seconds: number, nightFrom: () => boolean): Run {
+function play(
+  world: WorldData,
+  fights: boolean,
+  seconds: number,
+  nightFrom: () => boolean,
+  toFire = false,
+): Run {
   const sim = createSim({
     seed: SINGLE_PLAYER_SEED,
     lootSeed: 'pace',
@@ -53,9 +61,21 @@ function play(world: WorldData, fights: boolean, seconds: number, nightFrom: () 
   const [x, z] = [0, -18];
   const y = sampleHeightmap(world.heightmap, x, z) + 0.05;
   sim.setPlayerMotion('ann', { ...sim.getPlayerMotion('ann')!, x, y, z, vx: 0, vy: 0, vz: 0 });
-  const run: Run = { appeared: [], beaten: [], downed: [], woke: [], hurt: [], health: [] };
+  const run: Run = {
+    appeared: [],
+    beaten: [],
+    downed: [],
+    woke: [],
+    hurt: [],
+    spawns: [],
+    health: [],
+  };
   const seen = new Set<string>();
   sim.events.on('PLAYER_DOWNED', (e) => void run.downed.push(e.tick / TPS));
+  sim.events.on('ENEMIES', (e) => {
+    if (e.full) return;
+    for (const x of e.enemies) run.spawns.push({ id: x.entity, at: e.tick / TPS });
+  });
   sim.events.on('PLAYER_RESPAWNED', (e) => void run.woke.push(e.tick / TPS));
   sim.events.on('ENTITY_DAMAGED', (e) => {
     if (e.entityId === me) run.hurt.push(e.tick / TPS);
@@ -102,6 +122,16 @@ function play(world: WorldData, fights: boolean, seconds: number, nightFrom: () 
         move(0, -18);
       }
     }
+    if (toFire && run.hurt.length > 0 && !rest.done) {
+      const now = t / TPS;
+      if (rest.from < 0) {
+        rest.from = now;
+        move(0, -3);
+      } else if (now >= rest.from + 70) {
+        rest.done = true;
+        move(0, -15);
+      }
+    }
     if (t % 10) continue;
     if (nightFrom()) continue;
     const { entities, clock } = sim.snapshot() as ReturnType<typeof sim.snapshot> & {
@@ -133,6 +163,20 @@ function play(world: WorldData, fights: boolean, seconds: number, nightFrom: () 
 }
 
 describe('playable build 1: the first day’s pace', () => {
+  it('one who gives up at the fire never strikes again, and frees the day for the next (#400)', () => {
+    const run = play(world, false, 600, () => false, true);
+    console.log('gives up', JSON.stringify({ ...run, health: undefined }));
+    // Hit once outside the light; the player then stands in it and he gives up after 20 s.
+    const hit = run.hurt[0]!;
+    const next = run.spawns[1]?.at;
+    expect(next, 'another sets out the same day').toBeDefined();
+    expect(next!, 'no sooner than 150 s after he left').toBeGreaterThanOrEqual(hit + 20 + 150 - 1);
+    expect(
+      run.hurt.filter((h) => h > hit + 1 && h < next!),
+      'he never strikes again',
+    ).toEqual([]);
+  }, 240_000);
+
   let world: WorldData;
   beforeAll(async () => {
     await initSim();
