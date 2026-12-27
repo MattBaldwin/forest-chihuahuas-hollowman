@@ -181,6 +181,31 @@ describe('program census (#339)', () => {
     expect(post!.pass).toBe('post');
   });
 
+  it('names the objects seen drawing a program before those a compile guessed', () => {
+    const { renderer, draw } = fakeRenderer();
+    const census = new ProgramCensusRecorder(renderer);
+    const skin = new MeshStandardMaterial({ name: 'Skin' });
+    const body = new SkinnedMesh(undefined, skin);
+    body.name = 'body';
+    const piece = new Mesh(undefined, skin);
+    piece.name = 'severed';
+    const scene = new Scene();
+    scene.add(piece, body);
+    renderer.compile(scene, new PerspectiveCamera());
+    // The compile names one owner for both of the material's programs.
+    expect(census.read().entries.map((e) => e.askedBy[0])).toEqual([
+      'MeshStandardMaterial "Skin" on "severed"',
+      'MeshStandardMaterial "Skin" on "severed"',
+    ]);
+    draw(body, undefined, scene);
+
+    const skinned = census.read().entries.find((e) => e.use === 'load')!;
+    expect(skinned.askedBy).toEqual([
+      'MeshStandardMaterial "Skin" on "body" (skinned)',
+      'MeshStandardMaterial "Skin" on "severed"',
+    ]);
+  });
+
   it("names a material's own program key, without a shader hook's source", () => {
     const { renderer, draw } = fakeRenderer();
     const census = new ProgramCensusRecorder(renderer);

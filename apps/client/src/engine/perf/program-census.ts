@@ -71,14 +71,14 @@ type Properties = { get(material: Material): MaterialProperties };
 
 const MAX_ASKERS = 6;
 
-function describe(material: Material, object: Object3D | null): string {
+function describe(material: Material, object: Object3D | null, twoPass: boolean): string {
   const flags: string[] = [];
   if (object) {
     if ((object as { isSkinnedMesh?: boolean }).isSkinnedMesh) flags.push('skinned');
     if ((object as { isInstancedMesh?: boolean }).isInstancedMesh) flags.push('instanced');
   }
   if (material.transparent) flags.push('see-through');
-  if (material.side === DoubleSide) flags.push('double-sided');
+  if (material.side === DoubleSide || twoPass) flags.push('double-sided');
   // A material's own program key names its variant (e.g. `fch-detail-hair|hfog|ghost`).
   const own = material.customProgramCacheKey !== Material.prototype.customProgramCacheKey;
   // Some keys carry a whole shader hook's source: keep only the short, named parts.
@@ -116,6 +116,13 @@ export class ProgramCensusRecorder {
   private readonly renderer: WebGLRenderer;
   private phase: 'load' | 'play' = 'load';
   private readonly byId = new Map<number, CensusEntry>();
+  /**
+   * Who a compile asked for each program: a guess (the compile reports a material's programs,
+   * not which of its objects needed each one), so these come after the objects seen drawing it.
+   */
+  private readonly compiledFor = new Map<number, string[]>();
+  /** See-through double-sided materials seen drawing their back pass (`side` is not DoubleSide then). */
+  private readonly twoPass = new WeakSet<Material>();
   /** The first program seen for each material, to name the others its variants. */
   private readonly firstOf = new WeakMap<Material, number>();
 
@@ -140,7 +147,7 @@ export class ProgramCensusRecorder {
         const twoPass = isTwoPass(material) && list.length === 2;
         list.forEach((program, i) => {
           const side: CensusEntry['side'] = twoPass ? (i === 0 ? 'back' : 'front') : undefined;
-          this.note(program, material, owners.get(material) ?? null, 'scene', side, false);
+          this.note(program, material, owners.get(material) ?? null, 'scene', side, 'compile');
         });
       }
       return materials;
@@ -155,7 +162,10 @@ export class ProgramCensusRecorder {
       // A two-pass draw sets `side` to Back, then Front, for each call. Only the back pass can be
       // told apart here (the front pass looks like a one-sided see-through material).
       const side = material.transparent && material.side === BackSide ? 'back' : undefined;
-      this.note(program, material, object, passOf(material, scene, camera), side, drawn);
+      // The back pass comes first: the front pass after it is of a double-sided material too.
+      if (side) this.twoPass.add(material);
+      const pass = passOf(material, scene, camera);
+      this.note(program, material, object, pass, side, drawn ? 'drew' : 'bound');
     };
   }
 
@@ -170,8 +180,9 @@ export class ProgramCensusRecorder {
     object: Object3D | null,
     pass: ProgramPass,
     side: 'back' | 'front' | undefined,
-    drawn: boolean,
+    how: 'compile' | 'bound' | 'drew',
   ): void {
+    const drawn = how === 'drew';
     let entry = this.byId.get(program.id);
     if (!entry) {
       entry = { id: program.id, name: program.name, use: 'never', alive: true, pass, askedBy: [] };
@@ -183,8 +194,13 @@ export class ProgramCensusRecorder {
     // A draw tells the pass better than a compile does (the compile sees scene materials only).
     if (drawn || entry.use === 'never') entry.pass = pass;
     if (side) entry.side = side;
-    const who = describe(material, object);
-    if (entry.askedBy.length < MAX_ASKERS && !entry.askedBy.includes(who)) entry.askedBy.push(who);
+    const who = describe(material, object, this.twoPass.has(material));
+    const list =
+      how === 'compile'
+        ? (this.compiledFor.get(program.id) ??
+          this.compiledFor.set(program.id, []).get(program.id)!)
+        : entry.askedBy;
+    if (list.length < MAX_ASKERS && !list.includes(who)) list.push(who);
     if (drawn) {
       if (this.phase === 'play') entry.use = 'play';
       else if (entry.use === 'never') entry.use = 'load';
@@ -195,8 +211,13 @@ export class ProgramCensusRecorder {
     const alive = new Set(
       ((this.renderer.info.programs ?? []) as unknown as ProgramLike[]).map((p) => p.id),
     );
-    const entries = [...this.byId.values()].sort((a, b) => a.id - b.id);
-    for (const e of entries) e.alive = alive.has(e.id);
+    const entries = [...this.byId.values()]
+      .sort((a, b) => a.id - b.id)
+      .map((e) => {
+        const guessed = (this.compiledFor.get(e.id) ?? []).filter((w) => !e.askedBy.includes(w));
+        const askedBy = [...e.askedBy, ...guessed].slice(0, MAX_ASKERS);
+        return { ...e, alive: alive.has(e.id), askedBy };
+      });
     // A program created outside both wrappers (none expected) still counts as alive.
     for (const id of alive) {
       if (!this.byId.has(id)) {
