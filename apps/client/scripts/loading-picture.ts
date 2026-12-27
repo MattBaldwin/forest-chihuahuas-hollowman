@@ -15,7 +15,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
-import { findStars } from './loading-picture-stars';
+import { placeStars, SKY_EVEN, STAR_CLEARANCE, type StarField } from './loading-picture-stars';
 
 const here = new URL('.', import.meta.url).pathname;
 const [checkout, flag, previewDir] = process.argv.slice(2);
@@ -55,10 +55,24 @@ const PICTURES: {
    */
   crown?: { x: number; y: number; r: number; lift: number };
   /**
-   * The stars as drawn again in the grade: `size` times the usual, and none inside `out` (boxes,
-   * as fractions of the picture: between a tower's braces) or cut by the picture's edge.
+   * The stars, placed by the grade only where the sky is clear all round them
+   * (`loading-picture-stars.ts`): none are rendered (`nostars`). `out`: boxes, as fractions of
+   * the picture, left without any (between a tower's braces, in front of clouds).
    */
-  stars?: { size: number; out: [number, number, number, number][] };
+  stars?: StarField;
+  /**
+   * Places darkened in the grade, in pixels of the finished picture: an ellipse (`ellipse`:
+   * x, y, rx, ry) or a polygon (`poly`), by `k` (0 to 1), with a soft edge `feather` px wide.
+   */
+  shade?: (
+    | { ellipse: [number, number, number, number]; k: number; feather: number }
+    | { poly: [number, number][]; k: number; feather: number }
+  )[];
+  /**
+   * A crown the moon should edge (#388), in pixels: the leaves' lit sides lifted toward the
+   * moon's cool colour, and the brown cast taken out, softly from the box's edge in.
+   */
+  moonEdge?: { box: [number, number, number, number]; k: number };
 }[] = [
   // Up the trail to the tower, its one lit window far off; crowns close the top, grass the foot.
   // From the trail's own edge: fallen leaves are scattered off the trail, and pale ones close to
@@ -73,13 +87,26 @@ const PICTURES: {
     // two things left out: the row of boots in the grass at the right, which read as chairs
     // without legs, and the notice board, which stood in front of the hollow trunk; and no
     // flower spike against the figure of sticks.
-    query: 'still=window,nogame&drop=6.9,-34.5;6.6,-42.4&clear=4,-22.2,-1.1,-46.7,2.5',
+    // No stars from the renderer (`nostars`): the grade places them. And the thin far trunk
+    // behind the figure's head, which tangled with it (`cut`: x, z, radius, the shape's vertex
+    // count).
+    query:
+      'nostars&still=window,nogame&drop=6.9,-34.5;6.6,-42.4&clear=4,-22.2,-1.1,-46.7,2.5&cut=-9.39,-83.21,2,170',
     floor: 0.6,
     edge: 0.62,
     // Not quite black at the foot: the grass there still reads (#388).
     foot: 0.75,
-    // No star between the tower's braces.
-    stars: { size: 1, out: [[0.35, 0.31, 0.56, 0.53]] },
+    // None between the tower's braces, and none low down, where the sky between trunks is mist.
+    stars: {
+      size: 1,
+      cell: 34,
+      density: 0.45,
+      out: [
+        [0.35, 0.31, 0.56, 0.53],
+        [0, 0.45, 1, 1],
+      ],
+      skyFloor: 120,
+    },
   },
   // From the trail at eye height: the lamp-lit grass, the whole hollow trunk, the path up to the
   // tower, and the tower whole with sky above its roof, the figure in its lit window. A lens wide
@@ -93,7 +120,10 @@ const PICTURES: {
     // As upright, and along the trail the candles alone, each with its glow: the boots beside
     // them read as brown blocks from here. None of the game's pickups: a crate and a heap of scrap
     // stood under the words.
-    query: 'moonsky=0,0.3,1&still=window,candles,nogame',
+    // Two things cut: the cabin, whose stepped gable end reads as a staircase from here (the
+    // bushes behind close the gap), and the cairn, which stood over the words.
+    query:
+      'nostars&moonsky=0,0.3,1&still=window,candles,nogame&cut=-6,-70.3,4,679;1.15,-60.5,1.5,595',
     floor: 0.5,
     // Lighter: sideways the edges are most of the picture.
     edge: 0.4,
@@ -101,8 +131,46 @@ const PICTURES: {
     foot: 0.45,
     // The great crown over the hollow trunk.
     crown: { x: 0.86, y: 0.2, r: 0.2, lift: 0.24 },
-    // Smaller stars, and none between the tower's braces.
-    stars: { size: 0.7, out: [[0.335, 0.2, 0.44, 0.68]] },
+    // Smaller stars; none between the tower's braces, in front of the clouds or in the mist low down.
+    stars: {
+      size: 0.7,
+      cell: 40,
+      density: 0.3,
+      skyFloor: 88,
+      out: [
+        [0.335, 0.2, 0.44, 0.68],
+        [0.28, 0.25, 0.37, 0.36],
+        [0, 0.5, 1, 1],
+      ],
+    },
+    // The ferns under the steps' marks,
+    // and the split limb over the hollow trunk, which stood out of the crown as if pasted on:
+    // into the crown's dark, most at its top, nothing at its base.
+    shade: [
+      { ellipse: [1266, 1051, 190, 50], k: 0.6, feather: 20 },
+      {
+        poly: [
+          [2000, 40],
+          [2085, 40],
+          [2068, 190],
+          [2000, 190],
+        ],
+        k: 0.85,
+        feather: 16,
+      },
+      {
+        poly: [
+          [1995, 170],
+          [2070, 170],
+          [2055, 300],
+          [1990, 300],
+        ],
+        k: 0.5,
+        feather: 22,
+      },
+    ],
+    // The crown at the top right, edged by the moon like the one left of it.
+    moonEdge: { box: [1700, 0, 2532, 520], k: 2.2 },
   },
 ];
 
@@ -164,7 +232,9 @@ const browser = await chromium.launch();
 const page = await browser.newPage();
 // tsx names the functions it compiles with a helper the page doesn't have.
 await page.evaluate('window.__name = (f) => f');
-await page.evaluate(`window.findStars = ${findStars.toString()}`);
+await page.evaluate(
+  `window.STAR_CLEARANCE = ${STAR_CLEARANCE}; window.SKY_EVEN = ${SKY_EVEN}; window.placeStars = ${placeStars.toString()}`,
+);
 for (const p of PICTURES) {
   const png = readFileSync(join(raw, `${p.name}-still.png`)).toString('base64');
   const quality = await page.evaluate(GRADE, {
@@ -175,8 +245,9 @@ for (const p of PICTURES) {
     crown: p.crown,
     max: MAX_BYTES,
     scale: SUPERSAMPLE,
-    // NOSTARS=1 leaves the stars as rendered, to compare with.
-    stars: process.env.NOSTARS ? null : (p.stars ?? { size: 1, out: [] }),
+    stars: p.stars ?? null,
+    shade: p.shade ?? [],
+    moonEdge: p.moonEdge ?? null,
   });
   const [q, url] = quality;
   const file = join(outDir, `forest-${p.name}.webp`);
@@ -195,6 +266,8 @@ async function GRADE({
   crown,
   max,
   stars,
+  shade,
+  moonEdge,
   scale,
 }: {
   png: string;
@@ -203,7 +276,9 @@ async function GRADE({
   foot: number;
   crown?: { x: number; y: number; r: number; lift: number };
   max: number;
-  stars: { size: number; out: [number, number, number, number][] } | null;
+  stars: StarField | null;
+  shade: NonNullable<(typeof PICTURES)[number]['shade']>;
+  moonEdge: { box: [number, number, number, number]; k: number } | null;
   scale: number;
 }) {
   const image = new Image();
@@ -237,8 +312,10 @@ async function GRADE({
   g.filter = 'brightness(0.85) saturate(0.85)';
   g.drawImage(still, 0, 0);
   g.filter = 'none';
-  if (stars) smallerStars(g, w, h, stars);
   if (crown) lighterCrown(crown);
+  if (moonEdge) moonlit(moonEdge);
+  for (const place of shade) darker(place);
+  if (stars) drawStars(stars);
   // Darker only towards the edges: an ellipse the shape of the picture, clear across the middle
   // band (tower, mist, trunks), so the picture still reads on a phone in daylight.
   g.save();
@@ -307,44 +384,89 @@ async function GRADE({
     g.restore();
   }
 
-  /** Each star (`loading-picture-stars.ts`) painted over with its sky and drawn again smaller. */
-  function smallerStars(
-    c: CanvasRenderingContext2D,
-    width: number,
-    height: number,
-    { size, out }: { size: number; out: [number, number, number, number][] },
-  ): void {
-    const find = (window as unknown as { findStars: typeof findStars }).findStars;
-    const stars = find(c.getImageData(0, 0, width, height).data, width, height);
-    for (const { x, y, radius, sky } of stars) {
-      c.fillStyle = `rgb(${sky.map(Math.round).join(' ')})`;
-      c.beginPath();
-      c.arc(x, y, radius, 0, 2 * Math.PI);
-      c.fill();
-    }
-    for (const { x, y, radius } of stars) {
-      // Painted out and not drawn again: between a tower's braces, or cut by the edge.
-      if (
-        out.some(
-          ([x0, y0, x1, y1]) =>
-            x > x0 * width && x < x1 * width && y > y0 * height && y < y1 * height,
-        )
-      )
-        continue;
-      if (Math.min(x, y, width - x, height - y) < radius + 3) continue;
-      // A hash of the place: uneven, and the same on every run.
-      const h1 = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
-      const h2 = Math.abs(Math.sin(x * 39.3468 + y * 11.135) * 24634.6345) % 1;
-      // Most small, a few larger: sizes from the square of the hash.
-      const r = size * (1.3 + h2 * h2 * 2.2);
-      const glow = c.createRadialGradient(x, y, 0, x, y, r);
-      glow.addColorStop(0, `rgb(232 238 246 / ${0.3 + h1 * 0.6})`);
+  /** The stars, where `placeStars` finds the sky clear all round. */
+  function drawStars(field: StarField): void {
+    const place = (window as unknown as { placeStars: typeof placeStars }).placeStars;
+    for (const { x, y, r, alpha } of place(g.getImageData(0, 0, w, h).data, w, h, field)) {
+      const glow = g.createRadialGradient(x, y, 0, x, y, r);
+      glow.addColorStop(0, `rgb(232 238 246 / ${alpha})`);
       glow.addColorStop(1, 'rgb(232 238 246 / 0)');
-      c.fillStyle = glow;
-      c.beginPath();
-      c.arc(x, y, r, 0, 2 * Math.PI);
-      c.fill();
+      g.fillStyle = glow;
+      g.beginPath();
+      g.arc(x, y, r, 0, 2 * Math.PI);
+      g.fill();
     }
+  }
+
+  /** A place darkened, with a soft edge. */
+  function darker(place: (typeof shade)[number]): void {
+    g.save();
+    g.filter = `blur(${place.feather}px)`;
+    g.fillStyle = `rgb(4 7 10 / ${place.k})`;
+    g.beginPath();
+    if ('ellipse' in place) {
+      const [x, y, rx, ry] = place.ellipse;
+      g.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI);
+    } else {
+      place.poly.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.closePath();
+    }
+    g.fill();
+    g.restore();
+  }
+
+  /** Leaves edged by the moon: their lit sides lifted toward its cool colour, the brown cast out. */
+  function moonlit({
+    box: [x0, y0, x1, y1],
+    k,
+  }: {
+    box: [number, number, number, number];
+    k: number;
+  }) {
+    const [bw, bh] = [x1 - x0, y1 - y0];
+    const box = g.getImageData(x0, y0, bw, bh);
+    const d = box.data;
+    const luma = new Float32Array(bw * bh);
+    for (let i = 0; i < bw * bh; i++)
+      luma[i] = 0.2126 * d[i * 4]! + 0.7152 * d[i * 4 + 1]! + 0.0722 * d[i * 4 + 2]!;
+    // The mean of the leaves round each pixel (a box 13 px across, by running sums).
+    const r = 6;
+    const sums = new Float64Array((bw + 1) * (bh + 1));
+    for (let y = 0; y < bh; y++)
+      for (let x = 0; x < bw; x++)
+        sums[(y + 1) * (bw + 1) + x + 1] =
+          luma[y * bw + x]! +
+          sums[y * (bw + 1) + x + 1]! +
+          sums[(y + 1) * (bw + 1) + x]! -
+          sums[y * (bw + 1) + x]!;
+    const mean = (x: number, y: number) => {
+      const [a, b] = [Math.max(0, x - r), Math.max(0, y - r)];
+      const [c, e] = [Math.min(bw, x + r + 1), Math.min(bh, y + r + 1)];
+      const s =
+        sums[e * (bw + 1) + c]! -
+        sums[b * (bw + 1) + c]! -
+        sums[e * (bw + 1) + a]! +
+        sums[b * (bw + 1) + a]!;
+      return s / ((c - a) * (e - b));
+    };
+    const fade = 60;
+    for (let y = 0; y < bh; y++)
+      for (let x = 0; x < bw; x++) {
+        // Softly from the box's edge in (the picture's own edges excepted).
+        const edge = Math.min(
+          x0 > 0 ? x : fade,
+          y0 > 0 ? y : fade,
+          x1 < w ? bw - 1 - x : fade,
+          y1 < h ? bh - 1 - y : fade,
+        );
+        const wgt = Math.min(1, edge / fade);
+        const i = (y * bw + x) * 4;
+        const lit = Math.max(0, luma[y * bw + x]! - mean(x, y)) * k * wgt;
+        d[i] = d[i]! * (1 - 0.18 * wgt) + lit * 0.55;
+        d[i + 1] = d[i + 1]! * (1 - 0.04 * wgt) + lit * 0.8;
+        d[i + 2] = d[i + 2]! * (1 + 0.12 * wgt) + lit;
+      }
+    g.putImageData(box, x0, y0);
   }
 }
 

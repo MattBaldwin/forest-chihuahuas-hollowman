@@ -87,7 +87,7 @@ index 9bd68ae9..20009e91 100644
      for (const listener of this.resizeListeners) listener(width, height);
    };
 diff --git a/apps/client/src/scenes/game-scene.ts b/apps/client/src/scenes/game-scene.ts
-index 8d6cbdde..c56c462d 100644
+index 8d6cbdde..75b35db0 100644
 --- a/apps/client/src/scenes/game-scene.ts
 +++ b/apps/client/src/scenes/game-scene.ts
 @@ -20,6 +20,7 @@ import {
@@ -98,7 +98,7 @@ index 8d6cbdde..c56c462d 100644
  } from 'three';
  import type { GLTF } from '../assets/three-loaders';
  import { CameraWorld } from '../camera/camera-world';
-@@ -1135,6 +1136,31 @@ export function createGameScene({
+@@ -1135,6 +1136,38 @@ export function createGameScene({
            camera.camera.updateProjectionMatrix();
          }
          focus = { x: shot.at[0], z: shot.at[2] };
@@ -112,37 +112,54 @@ index 8d6cbdde..c56c462d 100644
 +        (window as { __FCH_PICK__?: unknown }).__FCH_PICK__ = (nx: number, ny: number) => {
 +          const ray = new Raycaster();
 +          ray.setFromCamera(new Vector2(nx * 2 - 1, 1 - ny * 2), camera.camera);
-+          return ray.intersectObjects(scene.children, true).slice(0, 4).map((h) => {
-+            const chain: string[] = [];
-+            for (let o: Object3D | null = h.object; o; o = o.parent)
-+              chain.push(`${o.type}:${o.name}`);
-+            const g = (h.object as Mesh).geometry;
-+            return {
-+              at: [h.point.x, h.point.y, h.point.z].map((v) => Math.round(v * 100) / 100),
-+              d: Math.round(h.distance * 10) / 10,
-+              chain: chain.slice(0, 4).join(' < '),
-+              verts: g?.getAttribute?.('position')?.count,
-+              instance: h.instanceId,
-+              mat: ((h.object as Mesh).material as { name?: string; type?: string } | undefined)?.type,
-+            };
-+          });
++          return ray
++            .intersectObjects(scene.children, true)
++            .slice(0, 4)
++            .map((h) => {
++              const chain: string[] = [];
++              for (let o: Object3D | null = h.object; o; o = o.parent)
++                chain.push(`${o.type}:${o.name}`);
++              const g = (h.object as Mesh).geometry;
++              return {
++                at: [h.point.x, h.point.y, h.point.z].map((v) => Math.round(v * 100) / 100),
++                d: Math.round(h.distance * 10) / 10,
++                chain: chain.slice(0, 4).join(' < '),
++                verts: g?.getAttribute?.('position')?.count,
++                gname: (g as { name?: string } | undefined)?.name,
++                mname: ((h.object as Mesh).material as { name?: string } | undefined)?.name,
++                ud: JSON.stringify(h.object.userData).slice(0, 60),
++                instance: h.instanceId,
++                mat: ((h.object as Mesh).material as { name?: string; type?: string } | undefined)
++                  ?.type,
++              };
++            });
 +        };
        }
        const eye = camera.camera.position;
        if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
 diff --git a/apps/client/src/scenes/look-trial/look-trial.ts b/apps/client/src/scenes/look-trial/look-trial.ts
-index d3666f33..4f4c439a 100644
+index d3666f33..e701650a 100644
 --- a/apps/client/src/scenes/look-trial/look-trial.ts
 +++ b/apps/client/src/scenes/look-trial/look-trial.ts
-@@ -94,6 +94,7 @@ import {
+@@ -12,6 +12,8 @@ import {
+   type Material,
+   Matrix4,
+   Mesh,
++  AdditiveBlending,
++  DoubleSide,
+   MeshBasicMaterial,
+   Quaternion,
+   SphereGeometry,
+@@ -94,6 +96,8 @@ import {
    stickman,
    leaveTraces,
    leftBoots,
-+  spark,
++  stillCandle,
++  warmPatch,
    type Trace,
    type TraceKind,
    TRACES,
-@@ -103,6 +104,10 @@ import {
+@@ -103,6 +107,10 @@ import {
  } from './traces';
  import { SCRIPT, setScript, T } from './uniforms';
  
@@ -153,7 +170,24 @@ index d3666f33..4f4c439a 100644
  /**
   * Lush late summer: rich greens, warm where the sun lands and blue-green where it doesn't. A plant
   * that has turned is the exception (`turned`).
-@@ -679,7 +684,15 @@ export class LookTrial {
+@@ -480,6 +488,16 @@ export class LookTrial {
+   ): void {
+     if (this.growing)
+       at = at.filter((p) => FOUND.every((f) => Math.hypot(f.x - p.x, f.z - p.z) > f.r));
++    // Scratch (#388): `?cut=x,z,r[,verts];…` leaves out, for a loading still, what this scatters
++    // within r (m) of a point: all of it, or only a shape with that many vertices at some level.
++    const counts = levels.map((l) => l.geometry.getAttribute('position')?.count);
++    const cuts = (new URLSearchParams(location.search).get('cut') ?? '')
++      .split(';')
++      .filter(Boolean)
++      .map((c) => c.split(',').map(Number))
++      .filter(([, , , verts]) => !verts || counts.includes(verts));
++    if (cuts.length)
++      at = at.filter((p) => cuts.every(([x, z, r]) => Math.hypot(p.x - x!, p.z - z!) >= r!));
+     const matrices = new Float32Array(at.length * 16);
+     const colors = new Float32Array(at.length * 3);
+     const m = new Matrix4();
+@@ -679,7 +697,15 @@ export class LookTrial {
      const outlines = Object.fromEntries(
        Object.entries(shapes).map(([k, t]) => [k, footprint([t.shape], TALL)]),
      ) as Record<TraceKind, Footprint>;
@@ -170,7 +204,7 @@ index d3666f33..4f4c439a 100644
      for (const [kind, t] of Object.entries(shapes)) {
        const hold = whole([t.shape, t.far, t.glass, t.flame, t.spark], t.body ?? t.shape);
        const at = all
-@@ -817,6 +830,7 @@ export class LookTrial {
+@@ -817,6 +843,7 @@ export class LookTrial {
        }
      }
      // And before them, one after another up the last of the way, those still on their way there.
@@ -178,7 +212,7 @@ index d3666f33..4f4c439a 100644
      let walked = 0;
      TRAIL_LINE.forEach((p, i) => {
        const from = TRAIL_LINE[i - 1];
-@@ -838,18 +852,32 @@ export class LookTrial {
+@@ -838,18 +865,59 @@ export class LookTrial {
      const { shape, flame } = leftBoots();
      const far = leftBoots(true).shape;
      const f = footprint([shape]);
@@ -199,21 +233,49 @@ index d3666f33..4f4c439a 100644
        reach: 0.6,
        casters: [this.plain(far.clone(), props)],
      });
-     this.scatter(this.flames, [{ geometry: flame, until: 120 }], at, { cell: 4, reach: 0.6 });
+-    this.scatter(this.flames, [{ geometry: flame, until: 120 }], at, { cell: 4, reach: 0.6 });
++    this.scatter(this.flames, [{ geometry: flame, until: 120 }], booted, { cell: 4, reach: 0.6 });
 +    if (candles && at.length > ring) {
-+      const lone = at;
-+      this.scatter(props, [{ geometry: leftBoots(false, true).shape, until: 120 }], lone, {
-+        cell: 1,
-+        reach: 0.6,
++      // Unevenly spaced, of four heights and girths, each flame a warm point with a paler core
++      // and a soft warm patch on the ground round it.
++      const jitter = createRng('look-trial/still-candles');
++      const lone = at.map((p) => ({
++        ...p,
++        x: p.x + jitter.float(-0.32, 0.32),
++        z: p.z + jitter.float(-0.32, 0.32),
++        size: jitter.float(0.85, 1.2),
++      }));
++      const sizes = [
++        [0.07, 0.03],
++        [0.11, 0.036],
++        [0.15, 0.028],
++        [0.2, 0.04],
++      ] as const;
++      const warm = glowMaterial({ vertexColors: true });
++      const patch = new MeshBasicMaterial({
++        vertexColors: true,
++        blending: AdditiveBlending,
++        transparent: true,
++        depthWrite: false,
++        side: DoubleSide,
++        fog: false,
 +      });
-+      const glow = spark([0.3, 0.165, -0.02]).scale(0.55, 0.55, 0.55);
-+      glow.translate(0.3 * 0.45, 0.165 * 0.45, -0.02 * 0.45);
-+      this.scatter(this.flames, [{ geometry: glow, until: 120 }], lone, { cell: 4, reach: 0.6 });
++      const ground = warmPatch(0.5, 0.24, 0.17);
++      sizes.forEach(([height, girth], k) => {
++        const these = lone.filter((_, i) => (i * 7 + Math.floor(jitter.float(0, 4))) % 4 === k);
++        const { wax, flame, core } = stillCandle(height, girth);
++        this.scatter(props, [{ geometry: wax, until: 120 }], these, { cell: 1, reach: 0.6 });
++        this.scatter(warm, [{ geometry: flame, until: 120 }], these, { cell: 4, reach: 0.6 });
++        this.scatter(warm, [{ geometry: core, until: 120 }], these, { cell: 4, reach: 0.6 });
++        // Turned to the still's camera (`loading-picture.ts`, sideways).
++        const facing = these.map((p) => ({ ...p, yaw: Math.atan2(1.6 - p.x, -45 - p.z), size: 1 }));
++        this.scatter(patch, [{ geometry: ground, until: 120 }], facing, { cell: 4, reach: 0.6 });
++      });
 +    }
      const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
      this.lanterns.push(new Vector3(lit.x, drawnHeight(lit.x, lit.z) + 0.5, lit.z));
      const { map, area } = lampMap(this.lanterns);
-@@ -1160,7 +1188,21 @@ export class LookTrial {
+@@ -1160,7 +1228,21 @@ export class LookTrial {
          0.5
        );
      });
@@ -279,21 +341,25 @@ index 3a6a8ffa..bae2d25c 100644
    }
    const eave = 3.35;
 diff --git a/apps/client/src/scenes/look-trial/sky.ts b/apps/client/src/scenes/look-trial/sky.ts
-index cecee249..50f43ee8 100644
+index cecee249..0ca4c1d6 100644
 --- a/apps/client/src/scenes/look-trial/sky.ts
 +++ b/apps/client/src/scenes/look-trial/sky.ts
-@@ -3,7 +3,10 @@ import { T } from './uniforms';
+@@ -3,7 +3,14 @@ import { T } from './uniforms';
  
  /** The painted sky: a clean gradient, soft built-up clouds lit from the sun's side; stars and the moon by night. */
  export function createSky(radius: number): Mesh {
 +  // Scratch only (loading still, #388): `?moonsky=x,y,z` moves the painted moon, not the light.
 +  const moonSky = /[?&]moonsky=([-\d.]+),([-\d.]+),([-\d.]+)/.exec(globalThis.location?.search ?? '');
    const m = new ShaderMaterial({
-+    defines: moonSky ? { LT_MOON_SKY: `vec3(${moonSky[1]}, ${moonSky[2]}, ${moonSky[3]})` } : {},
++    defines: {
++      ...(moonSky ? { LT_MOON_SKY: `vec3(${moonSky[1]}, ${moonSky[2]}, ${moonSky[3]})` } : {}),
++      // `?nostars`: none painted; the loading still's grade draws its own, where the sky is clear.
++      ...(/[?&]nostars\b/.test(globalThis.location?.search ?? '') ? { LT_NO_STARS: '' } : {}),
++    },
      side: BackSide,
      depthWrite: false,
      fog: false,
-@@ -102,7 +105,11 @@ void main() {
+@@ -102,7 +109,11 @@ void main() {
    vec3 d = normalize( vDir );
    float up = max( d.y, 0.0 );
    vec3 c = mix( ltHorizon, ltZenith, 1.0 - exp( - up * 3.4 ) );
@@ -305,19 +371,20 @@ index cecee249..50f43ee8 100644
    c += ltGlow * ltAir.z * ( 0.55 * pow( toward, 6.0 ) + 0.9 * pow( toward, 60.0 ) );
    float az = atan( d.x, - d.z );
    // Behind the camp the angle wraps round: there the two ends are drawn over each other.
+@@ -117,6 +128,9 @@ void main() {
+     vec2 s = d.xz / ( 1.0 + d.y ) * 150.0;
+     vec2 id = floor( s );
+     float star = step( 0.975, h2( id ) ) * smoothstep( 0.24, 0.0, length( fract( s ) - 0.5 ) );
++#ifdef LT_NO_STARS
++    star = 0.0;
++#endif
+     c += vec3( 0.75, 0.88, 1.0 ) * star * ( 1.0 - cover ) * night * 0.9 * smoothstep( 0.05, 0.4, up );
+     float disc = smoothstep( 0.99875, 0.99905, toward );
+     float face = 0.8 + 0.3 * n2( d.xy * 90.0 );
 diff --git a/apps/client/src/scenes/look-trial/traces.ts b/apps/client/src/scenes/look-trial/traces.ts
-index cf60c0fc..e9bbeb42 100644
+index cf60c0fc..4c24771f 100644
 --- a/apps/client/src/scenes/look-trial/traces.ts
 +++ b/apps/client/src/scenes/look-trial/traces.ts
-@@ -160,7 +160,7 @@ function flame([x, y, z]: readonly [number, number, number]): BufferGeometry {
- }
- 
- /** The same light from far off: round. */
--function spark([x, y, z]: readonly [number, number, number]): BufferGeometry {
-+export function spark([x, y, z]: readonly [number, number, number]): BufferGeometry {
-   const b = new Builder();
-   const k = c('#ffffff');
-   const ring = (h: number) => {
 @@ -916,7 +916,11 @@ function boots(): Trace {
  }
  
@@ -339,3 +406,79 @@ index cf60c0fc..e9bbeb42 100644
    return { shape: mergeGeometries([...pair, b.geometry()])!, flame: f.geometry() };
  }
  
+@@ -1854,3 +1859,75 @@ export function boot(): BufferGeometry {
+   b.uv.fill(PLAIN);
+   return mergeGeometries([shoe, b.geometry()])!.translate(0, -0.012, 0);
+ }
++
++/**
++ * Scratch (#388), the loading still: a candle of its own height and girth, and its flame, a
++ * warm point with a paler core. One shape of each per call; the still scatters a few sizes.
++ */
++export function stillCandle(
++  height: number,
++  girth: number,
++): { wax: BufferGeometry; flame: BufferGeometry; core: BufferGeometry } {
++  const b = new Builder();
++  const wax = c('#e8dcb8');
++  rod(b, [V(0, 0, 0), V(0, height, 0)], girth, wax, 10, 0.92);
++  facet(
++    b,
++    Array.from({ length: 10 }, (_, i) =>
++      V(girth * 0.95 * Math.cos(-i * 0.628), height, girth * 0.95 * Math.sin(-i * 0.628)),
++    ),
++    wax.clone().multiplyScalar(0.85),
++  );
++  rod(b, [V(0, height, 0), V(0.002, height + 0.018, 0)], 0.004, BLACK, 4, 1);
++  b.uv.fill(PLAIN);
++  const tip = (scale: number, colour: string, lift: number) => {
++    const f = new Builder();
++    const y = height + 0.012 + lift;
++    tube(
++      f,
++      [
++        [0, 0.004],
++        [0.016, 0.017],
++        [0.04, 0.012],
++        [0.085, 0.001],
++      ].map(([dy, radius]) => ({
++        at: V(0, y + dy! * scale, 0),
++        radius: radius! * scale,
++        color: c(colour),
++      })),
++      8,
++    );
++    return f.geometry();
++  };
++  return { wax: b.geometry(), flame: tip(1.45, '#ff9a3c', 0), core: tip(0.7, '#fff2cf', 0.006) };
++}
++
++/**
++ * Scratch (#388): the warm light round a candle's foot, as the still's camera sees it: a soft
++ * oval standing upright (in x, y, facing +z), brightest at the middle, added to what is behind.
++ */
++export function warmPatch(width: number, height: number, warmth: number): BufferGeometry {
++  const b = new Builder();
++  const facing = V(0, 0, 1);
++  const middle = c('#ff9b45').multiplyScalar(warmth);
++  const centre = b.vertex(V(0, height * 0.35, 0), facing, middle, 0, 0);
++  const rings = [0.3, 0.6, 1].map((k) =>
++    Array.from({ length: 24 }, (_, i) => {
++      const a = (i / 24) * 2 * Math.PI;
++      return b.vertex(
++        V(Math.cos(a) * width * k, height * 0.35 + Math.sin(a) * height * k, 0),
++        facing,
++        middle.clone().multiplyScalar((1 - k) ** 2.4),
++        0,
++        0,
++      );
++    }),
++  );
++  for (let i = 0; i < 24; i++) b.index.push(centre, rings[0]![i]!, rings[0]![(i + 1) % 24]!);
++  for (let r = 0; r < 2; r++)
++    for (let i = 0; i < 24; i++) {
++      const [p, q] = [rings[r]!, rings[r + 1]!];
++      b.quad(p[i]!, q[i]!, q[(i + 1) % 24]!, p[(i + 1) % 24]!);
++    }
++  return b.geometry();
++}

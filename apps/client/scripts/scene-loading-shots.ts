@@ -12,7 +12,7 @@
  *   pnpm --filter @fch/client exec vite preview --outDir dist-e2e --port 5373
  * then `pnpm --filter @fch/client exec tsx scripts/scene-loading-shots.ts <out dir> [base URL]`.
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { link, mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium, type BrowserContextOptions } from 'playwright';
 
@@ -119,6 +119,9 @@ for (const [device, options] of Object.entries(DEVICES)) {
   await page.getByTestId('scene-loading').waitFor({ state: 'detached', timeout: 120_000 });
   await page.waitForTimeout(1000);
   await cdp.send('Page.stopScreencast');
+  // In the order they were painted: the screencast sometimes sends a frame after a later one, and
+  // a film in the order they came then steps back and holds (#388: a fade that seemed to pop in).
+  painted.sort((a, b) => a.at - b.at);
   const marks = await page.evaluate(
     () =>
       (
@@ -176,19 +179,31 @@ for (const [device, options] of Object.entries(DEVICES)) {
       `${device} mark ${m.name}: +${Math.round(m.at - marks.tap)} ms, painted ${seen ? `${Math.round(seen.at - m.at)} ms later` : 'never'}`,
     );
   }
-  // FILM=1: every frame painted from the tap to the game alone, with an ffmpeg concat list that
-  // holds each for as long as it was on the screen (`ffmpeg -f concat -i <device>-film.txt`).
+  // FILM=1: every frame painted from the tap to the game alone, as the screen showed it 60 times a
+  // second: `<device>-film/00000.png` on, each painted frame repeated for as long as it was up.
+  // Make the film with `ffmpeg -framerate 60 -i <device>-film/%05d.png`. (Not an ffmpeg concat
+  // list with each frame's duration: ffmpeg rounds a picture's duration to 1/25 s, and the film
+  // then holds and skips frames the screen never did, #388.) `<device>-film.json`: each painted
+  // frame's time from the tap (ms) and its mean brightness is measured from these.
   if (process.env.FILM && game) {
     const film = painted.filter((f) => f.at >= marks.tap - 200 && f.at <= game.at + 500);
-    const list: string[] = ['ffconcat version 1.0'];
+    const dir = join(out, `${device}-film`);
+    await mkdir(dir, { recursive: true });
+    const start = film[0]!.at;
+    let slot = 0;
     for (const [i, f] of film.entries()) {
-      const name = `${device}-film-${String(i).padStart(4, '0')}.png`;
-      await writeFile(join(out, name), Buffer.from(f.data, 'base64'));
-      const next = film[i + 1]?.at ?? f.at + 500;
-      list.push(`file '${name}'`, `duration ${((next - f.at) / 1000).toFixed(4)}`);
+      const first = join(dir, `${String(slot).padStart(5, '0')}.png`);
+      await writeFile(first, Buffer.from(f.data, 'base64'));
+      slot += 1;
+      // Up until the next frame was painted (the last, half a second).
+      const until = Math.round(((film[i + 1]?.at ?? f.at + 500) - start) / (1000 / 60));
+      for (; slot < until; slot++)
+        await link(first, join(dir, `${String(slot).padStart(5, '0')}.png`));
     }
-    list.push(`file '${device}-film-${String(film.length - 1).padStart(4, '0')}.png'`);
-    await writeFile(join(out, `${device}-film.txt`), `${list.join('\n')}\n`);
+    await writeFile(
+      join(out, `${device}-film.json`),
+      JSON.stringify(film.map((f) => Math.round(f.at - marks.tap))),
+    );
   }
   console.log(
     `${device}: ${painted.length} frames painted, tap → HUD ${Math.round(marks.hud - marks.tap)} ms, → melt set ${Math.round(marks.melt - marks.tap)} ms, → painted ${Math.round(marks.resumed - marks.tap)} ms, → loading gone ${Math.round(marks.gone - marks.tap)} ms`,

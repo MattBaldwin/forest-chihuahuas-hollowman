@@ -94,9 +94,9 @@ describe('UI', () => {
     expect(shown).toContain('--held-fade:90ms');
     expect(shown).toContain('--fade-in:100ms');
     expect(shown).toContain('--words-in:80ms');
-    expect(shown).toContain('--picture-in:120ms');
+    expect(shown).toContain('--picture-in:240ms');
     expect(shown).toContain('--words-out:80ms');
-    expect(shown).toContain('--picture-out:80ms');
+    expect(shown).toContain('--picture-out:140ms');
     expect(shown).toContain('--fade-out:200ms');
     // Into a game, the marks are seen all lit for a moment before the words go; not elsewhere.
     expect(shown).toContain('--hold:120ms');
@@ -106,6 +106,8 @@ describe('UI', () => {
     expect(shown).toContain('data-testid="scene-loading-picture"');
     expect(shown).toContain('data-orientation="portrait"');
     expect(shown).toContain('data-ready="false"');
+    // Not coming in before it is decoded and painted once (#388).
+    expect(shown).not.toContain('data-in');
     expect(shown).not.toContain('background-image');
     // A mark for each real load step, none lit before the load has done any.
     expect(SCENE_LOADING_STEPS).toEqual(['worldgen', 'scenery', 'loaded']);

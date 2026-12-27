@@ -18,16 +18,18 @@ export const SCENE_WORDS_IN_MS = 80;
 /**
  * Then the picture comes in under the words, only once the night under it is opaque: no frame
  * mixes the tapped screen's backdrop with the picture, and the words are there throughout. The
- * night alone is a short, clean dip, not a held dark (#388).
+ * night alone is a short, clean dip, not a held dark (#388). Over 240 ms at an even rate: at 120 ms
+ * eased out, a film at 30 frames a second saw it come in nearly in one step.
  */
-export const SCENE_PICTURE_IN_MS = 120;
+export const SCENE_PICTURE_IN_MS = 240;
 /**
  * Melting out over the game: the words go first, then the picture goes to the night, then the
  * night to the game. So no frame mixes the picture with the game (two forests at once, #388); the
  * dark between them is as short as the night's dip coming in.
  */
 export const SCENE_WORDS_OUT_MS = 80;
-export const SCENE_PICTURE_OUT_MS = 80;
+/** Eased at both ends: over 80 ms a film at 30 frames a second saw it fall in two steps (#388). */
+export const SCENE_PICTURE_OUT_MS = 140;
 /** The night to the game, eased over about 200 ms (#388): 110 ms read as a cut. */
 export const SCENE_FADE_OUT_MS = 200;
 /**
@@ -78,6 +80,8 @@ export function SceneLoading({
     if (active instanceof HTMLElement) active.blur();
   }, []);
   const picture = useLoadingPicture();
+  const [covered, cover] = useCovered(shown);
+  const pictureIn = usePictureIn(covered, shown && picture.ready ? picture.url : null);
   const hold = to === 'GAME' ? SCENE_MARKS_HOLD_MS : 0;
   const done = useLoadSteps();
   const night = useRef<HTMLDivElement>(null);
@@ -125,7 +129,10 @@ export function SceneLoading({
         // picture's, the line's or the marks'.
         if (event.pseudoElement) return;
         if (leaving && event.target === event.currentTarget) onGone?.();
-        else if (shown && !leaving && event.target === night.current) onCovered?.();
+        else if (shown && !leaving && event.target === night.current) {
+          cover();
+          onCovered?.();
+        }
       }}
       role="status"
       aria-busy={!leaving}
@@ -146,6 +153,7 @@ export function SceneLoading({
                 data-testid="scene-loading-picture"
                 data-orientation={picture.orientation}
                 data-ready={picture.ready ? 'true' : 'false'}
+                data-in={pictureIn ? 'true' : undefined}
                 style={picture.ready ? { backgroundImage: `url(${picture.url})` } : undefined}
                 aria-hidden="true"
               />
@@ -226,4 +234,49 @@ function useLoadSteps(): ReadonlySet<GameLoadPhase> {
     [],
   );
   return done;
+}
+
+/**
+ * When the picture may start to come in: once the night under it is opaque (`covered`), and the
+ * picture is decoded (`decode()` on the same picture) and a frame has been painted with it on the
+ * screen, all but invisible. So its decode and its upload to the GPU are done before the fade
+ * starts, the fade is seen whole, and it never mixes with the tapped screen (#388).
+ */
+function usePictureIn(covered: boolean, url: string | null): boolean {
+  const [painted, setPainted] = useState<string | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    let cancelled = false;
+    const image = new Image();
+    image.src = url;
+    image
+      .decode()
+      .catch(() => {})
+      .then(() => {
+        // The first callback runs before the frame that paints it; the second after that frame.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (!cancelled) setPainted(url);
+          }),
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+  return covered && painted !== null && painted === url;
+}
+
+/**
+ * True once the night is opaque over the tapped screen: when its melt in ends, or a little after
+ * it would have (the browser may run no animations).
+ */
+function useCovered(shown: boolean): [boolean, () => void] {
+  const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setTimeout(() => setCovered(true), SCENE_HELD_FADE_MS + SCENE_FADE_IN_MS + 100);
+    return () => clearTimeout(timer);
+  }, [shown]);
+  return [covered, () => setCovered(true)];
 }

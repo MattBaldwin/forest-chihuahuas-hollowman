@@ -17,35 +17,81 @@ Rendered from the look lane's issue-315-look-trial at b0f76dc6, with the local s
 - `sizes/` also has the old shot's log (`before-2x-cap.json`: 780×1688).
 - `sharpness/` shows the three spots the review named (needles, round crowns, the window's top edge), before and after, at 1:1 enlarged with nearest-neighbour so each pixel shows.
 
-WebP at quality 0.78: 122 KB upright, 138 KB sideways, under the 150 KB limit. The finer picture takes more bytes at the same quality.
+WebP at quality 0.78: 124 KB upright, 142 KB sideways, under the 150 KB limit. The finer picture takes more bytes at the same quality.
 
 - **`landscape.jpg`** (2532×1170, sideways): from the trail at eye height (1.9 m), turned 16° right of the tower, 56° lens.
   - In the foreground: the lamp-lit grass, the whole hollow trunk and the path up to the tower.
   - The tower is whole, with sky above its roof, and the figure is in its lit window.
   - **The moon is moved in this still.** A lens wide enough for all that takes in the moon at the top left, stretched into a pale egg brighter than the window. So the sky's moon is drawn behind the camera here (`moonsky=0,0.3,1`). Only the painted sky changes: the moonlight and the shadows are the game's own.
-  - The candles up the path are lit. Each has a small round glow, the one the lanterns have from afar, and stands on its own: the boots beside them read as flat brown blocks from here, so this still leaves them out.
-  - Nothing stands under the words. A heap of scrap and a supply crate there were the game's own pickups, and this still leaves them out.
+  - The candles up the path are lit, and stand on their own: the boots beside them read as flat brown blocks from here, so this still leaves them out.
+    - Round 3: each has a small pointed flame, warm, with a paler core, instead of the round glow that read as a light bulb.
+    - The wax comes in four heights and girths, the candles are spaced unevenly, and each throws a soft warm patch on the path and grass round its foot.
+  - Left out (round 3), with nothing in their place but what stood behind them:
+    - the cabin at the left, whose stepped gable end reads as a wooden staircase with a door stuck on from this side (reported to the look lane: the game needs it fixed too);
+    - the cairn that stood just over the "I" of _Into_.
+  - Nothing stands under the words. A heap of scrap and a supply crate there were the game's own pickups, and this still leaves them out. The ferns under the marks are darkened in the grade.
   - The great crown over the hollow trunk is lifted a little in the grade. Any lone pale speck in it (a gap, a leaf turned to the moon) is filled from the leaves round it.
-  - The stars are drawn again smaller and of uneven size. None is drawn between the tower's braces or where the picture's edge would cut it.
+  - Round 3, the crown at the top right: its leaves get the same cool moonlit edge as the crown left of it, and its brown cast is gone. The split limb above the hollow trunk, which stood out as if pasted on, is darkened into the crown from its top, and left as it is at its base.
+  - Smaller stars than upright, thinner right of the tower, and none in front of the clouds (see **Stars** below).
 - **`portrait.jpg`** (1170×2532, upright): up the trail to the tower, 1.6 m right of where it stood in round 1, so that a broadleaf crown no longer hangs on a fir trunk at the top left.
   - The foot of the grade is lighter (0.75, was 0.9), so the grass in the bottom quarter reads.
-  - Left out of this still: the row of boots in the grass at the right, which read as three chair seats without legs; the notice board, which stood in front of the hollow trunk; the game's pickups; and the flower spikes in line with the figure of sticks.
+  - Left out of this still: the row of boots in the grass at the right, which read as three chair seats without legs; the notice board, which stood in front of the hollow trunk; the game's pickups; the flower spikes in line with the figure of sticks; and (round 3) the thin far trunk that stood up behind the figure's head and tangled with it.
   - The same star rules as sideways, at the usual size.
 - **The window, both stills:** a frame of its own, with clean corners and one glazing bar, a transom over the figure's head. There are no deck posts across it, so nothing notches its lower left. The figure stays in front of the glass and inside the frame, and the deck rail still crosses it below the shoulders, as before.
 
+## Stars
+
+Round 3 draws every star in the grade. The renderer draws none (`?nostars`), and `apps/client/scripts/loading-picture-stars.ts` places each star only where the sky is clear all round it:
+
+- clear of the frame by its glow and 4 px more;
+- every sample of its disc and of a ring round it is night sky, blue over red, as light as this picture's sky at least;
+- that sky changes by no more than 7 levels across it. Sky changes by one or two; dark leaves, even blue ones, by tens.
+
+None are drawn in the boxes each picture names: between the tower's braces, in front of the sideways clouds, and in the lower half, where the sky between the trunks is mist.
+
+**Why round 2's test missed the stars the review found.** In round 2 the grade found the renderer's stars and drew each again smaller. A dot it was unsure of, it left alone: one cut by the top edge, or one whose ring touched a brace or a branch. Its test checked exactly that: that the finder skipped lamps and dots at the edge. But those skipped dots were the bad ones, and left alone they stayed at the renderer's full size. So the test passed on the very stars that were wrong.
+
+The new test, `apps/client/tests/loading-picture-stars.test.ts`, checks the result instead. On a sky with braces, a branch, a pale cloud and a trunk at the edge, every star placed is clear of all of them and of the frame by its glow and the margin. It also checks that dark leaves, uneven or flat, get none. The same rule, run on the round-2 picture, refuses all six spots the review named upright:
+
+- (440, 2): at the frame's edge;
+- (483, 913) and (575, 1008): non-sky round them (braces);
+- (126, 536): non-sky round it (a branch);
+- (62, 252) and (160, 445): sky too uneven (branches).
+
+`round3/stars-upright.jpg` shows round 2 and round 3 side by side.
+
+## `round3/`: the review's spots, round 2 and round 3
+
+At 1:1, round 2 on the left:
+
+- `1-cabin.jpg`: the cabin, left out;
+- `2-candles.jpg`: the candles;
+- `7-top-right.jpg`: the crown at the top right and the split limb;
+- `stars-upright.jpg`;
+- `sapling-upright.jpg`: the figure of sticks without the trunk behind its head.
+
 ## `fades/`: the way in and out, as film
 
-`A-short-dip-*.mp4`: every frame painted from the tap to the game alone, made from the current code at the phone's own pace (CPU not slowed), each frame held as long as it was on the screen. Made with `FILM=1 SLOWDOWN=1` (see below).
+`landscape.mp4`, `portrait.mp4`: every frame painted from the tap to the game alone, made from the current code at the phone's own pace (CPU not slowed), 60 frames a second, each painted frame held as long as it was on the screen. Made with `FILM=1 SLOWDOWN=1` (see below). `brightness.txt` gives each frame's mean brightness, and the in and out as tables.
 
-- In: the menu's words go (90 ms), the night comes up with the words (100 ms), then the picture (120 ms). The dark between them is about 70 ms.
-- Out: the words go (80 ms), the picture goes to the night (80 ms), then the night eases into the game over 200 ms (ease-in-out; it was 110 ms).
-- No frame shows the picture and the game at once.
+- In: the menu's words go (90 ms), the night comes up with the words (100 ms), then the picture (240 ms, at an even rate).
+- Out: the words go (80 ms), the picture goes to the night (140 ms, eased at both ends), then the night eases into the game over 200 ms.
+- No frame shows the picture and the game at once, or the picture and the menu.
+
+**Round 3: the picture seemed to pop in.** The round-2 film showed two nearly black frames, then a nearly full one. Two causes, and neither was the picture's decode or upload:
+
+- **The films themselves.** The screencast sometimes sends a frame after a later one, and the film list kept the order they came in, so it stepped back. ffmpeg's concat list also rounds each picture's duration to 1/25 s, so the film held and skipped frames the screen never did. That is also where the hold and the empty dark frame on the way out (frames 231–233) came from: painted, that fall was even. `scene-loading-shots.ts` now sorts the frames by when they were painted and writes them 60 a second, each repeated for as long as it was up.
+- **The fade started too early.** A probe of the picture's opacity each frame showed it began 80 ms before the night under it had begun to come up: its wait was counted from when the screen was made, not from when it was shown, 300 ms later. So the picture came in over the menu's backdrop, and that mix made the uneven rise. Now it waits for the night's own melt-in to end (or a timer, if the browser runs no animations).
+
+The picture now also waits until it is decoded (`img.decode()`) and has been painted once, all but invisible (opacity 0.004), so neither can land inside the fade. In the probe the fade starts one frame after the night is opaque and rises an even 0.069 opacity a frame.
+
+Largest step of the whole rise in one film frame: 9% sideways and 11% upright (16% and 11% over 1/30 s). The way out falls by at most 19% of its fall in a frame, and rises by at most 15% of its rise.
 
 The round-1 films showed four marks, and they are replaced. The crossfade variant B, which was not chosen, is removed rather than re-made.
 
 **The mark being waited for pulses.**
 
-- A soft ember glow over it rises to 70% and falls back every 1.4 s. Only its opacity animates, so the compositor runs it alone, and with reduced motion it holds still at 35%.
+- A soft ember glow over it goes between 50% and 95% lit every 1.4 s (round 3: it used to fall to 0, near the unlit grey, and seemed to switch off). Only its opacity animates, so the compositor runs it alone, and with reduced motion it holds still at 70%. `tests/scene-loading-pulse.test.ts` holds the low at 45% or more.
 - It keeps moving through the game's first frame: in software rendering that is one 2.0–2.4 s task in which the page draws nothing. The films show it pulsing there, and the screen no longer looks stuck.
 - Cost, at 4× CPU, two runs each, tap to loading screen gone:
   - pulse: 11.6 / 11.9 s and 11.6 / 11.4 s;
@@ -59,9 +105,9 @@ The menu stays unchanged up to about 400 ms after the tap, upright and sideways 
 
 The first frame painted after each step's mark, sideways and upright, at 4× CPU. Times from the tap, sideways (upright):
 
-- `worldgen` +2.8 s (+3.2 s), painted within 20 ms;
-- `scenery` +4.1 s (+4.5 s), painted within 10 ms;
-- `loaded` +6.5 s (+7.3 s), painted within 10 ms.
+- `worldgen` +2.8 s (+3.0 s), painted within 21 ms;
+- `scenery` +4.1 s (+4.2 s), painted within 15 ms;
+- `loaded` +6.6 s (+6.9 s), painted within 16 ms.
 
 The marks are then held lit until the game's first frame is done.
 
@@ -117,3 +163,7 @@ The look checkout needs local edits, all in `look-checkout.patch` here (apply it
   - `nogame`: the game's pickups hidden.
 - `?drop=x,z;…`: what people left within 1.5 m of those points is left out.
 - `?clear=cx,cz,tx,tz,deg`: no flower spike in line with (tx, tz) as seen from (cx, cz).
+- `?cut=x,z,r[,verts];…`: whatever the look scatters within r of (x, z) is left out, only shapes with that many vertices if given (round 3: the cabin, the cairn, the trunk behind the figure).
+- `?nostars`: the sky draws no stars; the grade places them.
+- `?still=candles` (round 3): candles of four sizes, spaced unevenly, each with a pointed flame, a paler core and a warm patch at its foot, facing the sideways still's camera.
+- `PICK` also names each hit's geometry and material and its vertex count, which is what `cut` matches on.
