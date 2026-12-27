@@ -51,6 +51,20 @@
   overflow-wrap: anywhere;
 }
 
+/* A name's state (#393, the fire's time left): inline after a dot, or on a phone its own line,
+ * never broken. */
+.detail {
+  white-space: nowrap;
+}
+.prompt[data-touch='true'] .detail {
+  display: block;
+  font-weight: 500;
+  opacity: 0.85;
+}
+.prompt[data-touch='true'] .detailDot {
+  display: none;
+}
+
 /* Without a placed tag (keyboard, no target drawn), the box is drawn here instead. */
 .tagBox .prompt {
   background: var(--hud-panel-bg, rgb(17 23 29 / 92%));

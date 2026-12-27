@@ -51,7 +51,9 @@ describe('Use at the camp fire (#52, the playable build)', () => {
     const [best, worse] = [fuels[0]!.id as string, fuels.at(-1)!.id as string];
     const p = firePrompt(burning, pack(worse, best), fireUse);
     expect(p.verb).toBe('Feed');
-    expect(p.name).toBe('Camp fire · 1 min left');
+    // The time is the name's detail (#393): a line of its own on a phone, never broken.
+    expect(p.name).toBe('Camp fire');
+    expect(p.detail).toBe('1 min left');
     expect(p.act).toEqual({ intent: { type: 'ADD_FUEL', itemId: best } });
   });
 
