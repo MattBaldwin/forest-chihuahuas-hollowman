@@ -64,6 +64,8 @@ export interface SurfaceOptions {
   /** By day barely there: a soft-edged shade that comes and goes. Whole and black at night. */
   lurks?: boolean;
   color?: ColorRepresentation;
+  /** For leaf cards whose texture does not keep its cover when it shrinks: over 1 fills them out. */
+  thin?: number;
 }
 
 /** A flashlight's most, the raw light that gives half of it, and how fast it fades outwards. */
@@ -163,9 +165,10 @@ const [TORCH_PARS, TORCH_LIGHTS] = ((): [string, string] => {
     'light.color *= getDistanceAttenuation( lightDistance, spotLight.distance, spotLight.decay );',
     /* glsl */ `light.color *= getDistanceAttenuation( lightDistance, spotLight.distance, spotLight.decay );
       ltTorch = 1.0;
+      ltBeam = exp( - ${TORCH.narrow.toFixed(2)} * r * r ) * ( 1.0 - smoothstep( 0.7, 1.0, r ) );
       // What lies at the player's feet would still be the brightest of all.
       light.color *= ${TORCH.most.toFixed(2)} / ( max( max( light.color.r, light.color.g ), light.color.b ) + ${TORCH.half.toFixed(1)} )
-        * exp( - ${TORCH.narrow.toFixed(2)} * r * r ) * ( 1.0 - smoothstep( 0.7, 1.0, r ) ) * mix( 0.55, 1.0, smoothstep( 1.0, 4.5, lightDistance ) );`,
+        * ltBeam * mix( 0.55, 1.0, smoothstep( 1.0, 4.5, lightDistance ) );`,
   );
   const lights = swap(
     ShaderChunk.lights_fragment_begin,
@@ -176,7 +179,7 @@ const [TORCH_PARS, TORCH_LIGHTS] = ((): [string, string] => {
   const shadow = /getShadow\( spotShadowMap\[ i \][^;]*? \) : 1\.0;/;
   if (!shadow.test(lights)) throw new Error('three changed its spot shadows');
   return [
-    `float ltTorch = 0.0;\n${pars}`,
+    `float ltTorch = 0.0, ltBeam = 0.0;\n${pars}`,
     lights.replace(
       shadow,
       (s) =>
@@ -446,6 +449,7 @@ vec3 ltAmber( vec3 c, float warm ) {
   float green = max( 0.0, c.g - c.r ) * warm * ( 1.0 - ltDay );
   return c + green * vec3( 1.05, - 0.42, 0.0 );
 }
+float ltFireside = 0.0; // how much of a fire's or lamp's light arrives
 float ltBroad = 1.0; // 0 where a surface is too thin on the screen for a lit edge
 #undef RE_Direct
 #define RE_Direct LtDirect
@@ -465,8 +469,9 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
     material.diffuseColor = mix( ltAmber( given.diffuseColor, 0.3 ), grey * vec3( 1.2, 1.0, 0.72 ), 0.35 );
   }
   float over = max( most - ${knee}, 0.0 );
-  // A torch has its level already, and people take less of it than what grows.
-  lamp.color *= ltTorch > 0.5 ? ${o.rim ? '0.45' : '1.0'} : mix( ( min( most, ${knee} ) + over * ${cap} / ( ${cap} + over ) ) / max( most, 1e-3 ), 1.0, ltDay );
+  // A torch has its level already. People take less of it than what grows, and take it evenly: it
+  // is aimed at the ground, and by its own shape would light their legs and leave the face dark.
+  lamp.color *= ltTorch > 0.5 ? ${o.rim ? '0.6 / sqrt( max( ltBeam, 1e-3 ) )' : '1.0'} : mix( ( min( most, ${knee} ) + over * ${cap} / ( ${cap} + over ) ) / max( most, 1e-3 ), 1.0, ltDay );
   ${
     // The hearts of a crown are smooth balls: in a beam only the leaves round them should show.
     o.leaves ? 'if ( vLtCrown < - 0.5 ) lamp.color *= mix( 0.7, 1.0, ltDay );' : ''
@@ -506,6 +511,15 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
     + ( material.diffuseColor * 0.75 + 0.12 ) * ${o.rim.toFixed(3)} * ltBroad * edge * smoothstep( -0.35, 0.5, nl ) );`
       : ''
   }
+  ${
+    o.through || o.rim || o.soft
+      ? ''
+      : /* glsl */ `
+  // The lit ground throws a fire's light up at the side that is turned away from it: without that a
+  // log lies on glowing sand with a back as blue as the forest.
+  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * material.diffuseColor * vec3( 0.42, 0.33, 0.22 ) * ${o.lay === 'bind' ? '0.4' : '1.0'} * ( 1.0 - ltDay ) * ( 1.0 - ltTorch ) * ( 1.0 - max( 0.0, nl ) );
+  ltFireside += ${o.lay === 'bind' ? '0.0' : '1.0'} * max( 0.0, lamp.color.r - lamp.color.b ) * ( 1.0 - ltTorch );`
+  }
   ltTorch = 0.0;
 }`;
 }
@@ -539,7 +553,7 @@ const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
   // By day the wall the sun is on glows; at night a little of the fire's light finds its way in.
   outgoingLight += ltRoom * diffuseColor.rgb * mix( vec3( 0.06, 0.032, 0.018 ), vec3( 0.62, 0.34, 0.16 ) * smoothstep( 0.05, 0.7, dot( - ltN, ltSunDir ) ), ltDay );
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
-  outgoingLight += ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
+  outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) ) * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
 
@@ -815,6 +829,7 @@ export function trialMaterial(
     Object.assign(shader.uniforms, T, extra?.uniforms ?? {}, {
       ltDetail: { value: o.detail ?? null },
       ltMoss: { value: new Color(o.moss ?? '#000') },
+      ltThin: { value: o.thin ?? 1 },
     });
     const [vp, vm] = vertex(o);
     shader.vertexShader = shader.vertexShader
@@ -824,6 +839,10 @@ export function trialMaterial(
       ? '#include <lights_physical_pars_fragment>'
       : '#include <lights_lambert_pars_fragment>';
     shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>\n${o.leaves ? 'diffuseColor.a = min( 1.0, diffuseColor.a * ltThin );' : ''}`,
+      )
       .replace('#include <lights_pars_begin>', TORCH_PARS)
       .replace('#include <lights_fragment_begin>', TORCH_LIGHTS)
       .replace('#include <shadowmap_pars_fragment>', o.leaves ? CROWN_SHADOWS : SMOOTH_SHADOWS)
@@ -838,7 +857,7 @@ ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf; varying float vLtKee
 ${o.leaves ? CLEAR : ''}
 ${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${PATCHES}
-uniform sampler2D ltDetail; uniform vec3 ltMoss;
+uniform sampler2D ltDetail; uniform vec3 ltMoss;${o.leaves ? ' uniform float ltThin;' : ''}
 ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
       )
       .replace(parsAt, `${parsAt}\n${fragmentPars(o, struct!, direct!)}`)

@@ -294,7 +294,7 @@ export class LookTrial {
     this.bare = (color) =>
       trialMaterial({ detail: rock, lay: 'bind', scale: 0.55, tone: 0.85, bump: 1.1, color });
     this.cards = (map) => {
-      const m = trialMaterial({ leaves: map, through: 0.7, wind: true, color: tone });
+      const m = trialMaterial({ leaves: map, through: 0.7, wind: true, color: tone, thin: 2.4 });
       m.alphaToCoverage = leaves.alphaToCoverage;
       return m;
     };
@@ -837,7 +837,7 @@ export class LookTrial {
         size: rng.float(0.92, 1.12),
       });
     });
-    const { shape, flame } = leftBoots();
+    const { shape, flame, glow } = leftBoots();
     const far = leftBoots(true).shape;
     const f = footprint([shape]);
     for (const p of at)
@@ -851,7 +851,12 @@ export class LookTrial {
       reach: 0.6,
       casters: [this.plain(far.clone(), props)],
     });
-    this.scatter(this.flames, [{ geometry: flame, until: 120 }], at, { cell: 4, reach: 0.6 });
+    // From the trail a flame is a pixel wide: from there it is a small round glow.
+    const flames = [
+      { geometry: flame, until: 9 },
+      { geometry: glow, until: 120 },
+    ];
+    this.scatter(this.flames, flames, at, { cell: 4, reach: 0.6 });
     const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
     this.lanterns.push(new Vector3(lit.x, drawnHeight(lit.x, lit.z) + 0.5, lit.z));
     const { map, area } = lampMap(this.lanterns);

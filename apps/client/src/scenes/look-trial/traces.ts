@@ -161,14 +161,14 @@ function flame([x, y, z]: readonly [number, number, number]): BufferGeometry {
 }
 
 /** The same light from far off: round. */
-function spark([x, y, z]: readonly [number, number, number]): BufferGeometry {
+function spark([x, y, z]: readonly [number, number, number], size = 0.1): BufferGeometry {
   const b = new Builder();
   const k = c('#ffffff');
   const ring = (h: number) => {
-    const r = 0.1 * Math.sqrt(1 - h * h);
+    const r = size * Math.sqrt(1 - h * h);
     return Array.from({ length: 8 }, (_, i) => {
       const a = (i / 8) * 2 * Math.PI;
-      return V(x + r * Math.cos(a), y + 0.1 * h, z + r * Math.sin(a));
+      return V(x + r * Math.cos(a), y + size * h, z + r * Math.sin(a));
     });
   };
   const rings = [-0.98, -0.62, 0, 0.62, 0.98].map(ring);
@@ -971,11 +971,11 @@ function boots(): Trace {
         return g;
       }),
     )!;
-  return { shape: row(false), far: row(true), clear: 1.25, solid: 0.4 };
+  return { shape: row(false), far: row(true), clear: 1.7, solid: 0.4 };
 }
 
 /** One pair, side by side, and a candle in a jar by the heels. */
-export function leftBoots(plain = false): { shape: BufferGeometry; flame: BufferGeometry } {
+export function leftBoots(plain = false): Record<'shape' | 'flame' | 'glow', BufferGeometry> {
   const pair = [-1, 1].map((s) => {
     const ends = new Builder();
     if (!plain) laceEnds(ends, s > 0);
@@ -1009,7 +1009,11 @@ export function leftBoots(plain = false): { shape: BufferGeometry; flame: Buffer
     ].map(([y, radius]) => ({ at: V(x, y!, z), radius: radius!, color: c('#ffffff') })),
     6,
   );
-  return { shape: mergeGeometries([...pair, b.geometry()])!, flame: f.geometry() };
+  return {
+    shape: mergeGeometries([...pair, b.geometry()])!,
+    flame: f.geometry(),
+    glow: spark([x, 0.165, z], 0.055),
+  };
 }
 
 /** A boot nobody stands in: its shaft leans back and to one side, more towards the top. */
