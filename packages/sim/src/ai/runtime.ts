@@ -350,6 +350,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return at ? (deps.fireStrikers?.(at.x, at.z) ?? null) : null;
   };
 
+  /** Whether `b`'s target stands in the safe ground of a burning fire `b` fears. */
+  const sheltered = (b: Brain): boolean => {
+    const zone = b.def.fearsFire && b.target !== null ? (deps.fireZone?.() ?? null) : null;
+    const at = zone && view.position(b.target as number);
+    return !!at && Math.hypot(at.x - zone.x, at.z - zone.z) <= zone.radius;
+  };
+
   const turns: TurnRules<Brain> = {
     get tick() {
       return tickNow;
@@ -361,6 +368,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     able(b) {
       if (b.def.flight || (b.state !== 'CHASE' && b.state !== 'ATTACK')) return false;
       if (b.watched && !b.def.ai.strikesWhileHeld) return false;
+      // Nobody in the light is struck, except by a blow already on its way (#394).
+      if (!b.attacking && sheltered(b)) return false;
       const action = Combat.state[b.eid]?.action;
       return action !== 'STAGGER' && action !== 'DEFEATED';
     },
@@ -531,6 +540,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       return { at: before, of };
     },
     keepOut: (b) => keepOut(b),
+    sheltered,
     announceDive(b, target) {
       const p = at(b.eid);
       if (!p) return;

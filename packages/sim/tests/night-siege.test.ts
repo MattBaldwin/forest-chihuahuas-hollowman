@@ -19,6 +19,9 @@ const HUNTERS = WALKERS.filter((e) => e.ai.temperament === 'HUNTER');
 const STANDS = 4;
 /** From the furthest a wave may start to the edge of the light, seconds after it appeared. */
 const ARRIVES = 60;
+/** How near somebody comes to a player standing on the edge of the light, metres: one that shuns light
+ * as well stays further out. */
+const NEAR_THE_EDGE = 8;
 
 interface Member {
   born: number;
@@ -176,6 +179,43 @@ describe('the night’s wave and the camp fire (#394)', () => {
     if (WALKERS.find((e) => e.id === kind)!.ai.movesOnlyWhenUnseen) return;
     expect(r.trail.at(-1)!).toBeLessThan(r.trail[58]! - 2);
   });
+
+  it.each(HUNTERS.flatMap((e) => [1, 0.25, 0.07].map((share) => [e.id, share] as const)))(
+    '%s, %f of the fuel: nobody inside the safe ground is struck, up to its very edge',
+    (kind, share) => {
+      let edge = 8;
+      const r = siege(
+        kind,
+        60,
+        () => share,
+        () => ({ x: 0, z: edge }),
+        undefined,
+        'edge',
+      );
+      // Again from where they wait, now that the edge is known.
+      edge = r.sim.campfire!.zone()!.radius - 0.05;
+      const { sim } = r;
+      const ann = sim.playerEntity('ann')!;
+      sim.events.drain();
+      const near = { least: Infinity };
+      let blows = 0;
+      for (let t = 0; t < 40 * TPS; t++) {
+        sim.campfire!.setFuel(share * sim.campfire!.state().fuelMax);
+        const m = sim.getPlayerMotion('ann')!;
+        sim.setPlayerMotion('ann', { ...m, x: 0, z: edge, vx: 0, vz: 0 });
+        sim.tickOnce();
+        for (const e of sim.events.drain())
+          if (e.type === 'ENTITY_DAMAGED' && e.entityId === ann) blows++;
+        for (const eid of sim.waves!.members()) {
+          const p = sim.snapshot().entities[eid]!.transform!;
+          near.least = Math.min(near.least, Math.hypot(p.x, p.z - edge));
+        }
+      }
+      expect(blows).toBe(0);
+      // Or nobody was there to strike.
+      expect(near.least).toBeLessThan(NEAR_THE_EDGE);
+    },
+  );
 
   it.each(WALKERS.map((e) => e.id))('%s: no fire: into camp', (kind) => {
     const r = siege(kind, 60, OUT, () => ({ x: 0, z: 40 }));

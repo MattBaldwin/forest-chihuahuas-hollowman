@@ -116,7 +116,7 @@ export const DEFAULT_LOOK: LookSettings = {
     twilightAzimuth: Math.PI,
     daylight: 0,
   },
-  fire: { kelvin: COLOR_TEMPERATURES.fire, intensity: 22, radius: 9, flicker: 1, emberGlow: 6 },
+  fire: { kelvin: COLOR_TEMPERATURES.fire, intensity: 13, radius: 9, flicker: 1, emberGlow: 6 },
   flashlight: {
     intensity: 2000,
     angleDeg: 16,

@@ -242,6 +242,8 @@ export interface AiView {
    * is out, there is none, or `b` does not fear fire). Nothing that fears fire stands inside it.
    */
   keepOut(b: Brain): { x: number; z: number; r: number } | null;
+  /** Whether `b`'s target stands in the safe ground of a burning fire `b` fears (#394). */
+  sheltered(b: Brain): boolean;
   /** A flier drops at `target` (#47): tells everyone (`ENEMY_DIVED`, scare-eligible). */
   announceDive(b: Brain, target: number): void;
   /** Caches a thief could take something from now (not empty), in id order (#50). */

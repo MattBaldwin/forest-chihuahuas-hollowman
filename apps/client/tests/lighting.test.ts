@@ -1,3 +1,5 @@
+import { loadGameContent } from '@fch/content';
+import { createSim, FLAT_GROUND, initSim } from '@fch/sim';
 import {
   Bone,
   Box3,
@@ -346,6 +348,41 @@ describe('SceneLighting', () => {
     lantern.strength = 0;
     lighting.update(DEFAULT_LOOK, 1, new Vector3(5, 1, 5));
     expect(lighting.points.every((p) => p.intensity === 0)).toBe(true);
+    lighting.dispose();
+  });
+
+  it('the fire warms the ground as far as it keeps enemies out, and not much further (#394)', async () => {
+    await initSim();
+    const content = loadGameContent();
+    const sim = createSim({
+      seed: 'light',
+      mode: 'SINGLE_PLAYER',
+      content,
+      staticWorld: FLAT_GROUND,
+      campfireOn: true,
+    });
+    const lighting = new SceneLighting(new Scene(), { quality: QUALITY_PRESETS.MEDIUM });
+    const fire = lighting.addFire({ x: 0, y: 1, z: 0 }, DEFAULT_LOOK.fire.radius);
+    const { fuelMax } = sim.campfire!.state();
+    for (const share of [1, 0.5, 0.25, 0.125, 0.06, 0.03]) {
+      // (Growing eases in: a few seconds for the light to be as large as its fuel.)
+      for (let t = 0; t < 200; t++) {
+        sim.campfire!.setFuel(share * fuelMax);
+        sim.tickOnce();
+      }
+      const { radius, fullRadius, safeRadius } = sim.campfire!.state();
+      fire.radius = DEFAULT_LOOK.fire.radius * (radius / fullRadius);
+      lighting.update(DEFAULT_LOOK, 0, new Vector3(0, 1, 3));
+      const p = lighting.points.find((q) => q.intensity > 0)!;
+      /** Light on flat ground `r` metres out, as three.js draws a point light, without the flicker. */
+      const onGround = (r: number) => {
+        const d = Math.hypot(r, p.position.y);
+        const end = Math.max(0, 1 - (d / p.distance) ** 4) ** 2;
+        return ((p.intensity / fire.level) * end * (p.position.y / d)) / d ** p.decay;
+      };
+      expect(onGround(safeRadius), `${share}: at the edge`).toBeGreaterThan(0.06);
+      expect(onGround(safeRadius * 1.4), `${share}: past it`).toBeLessThan(0.01);
+    }
     lighting.dispose();
   });
 

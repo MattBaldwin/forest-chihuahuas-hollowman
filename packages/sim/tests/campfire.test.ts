@@ -413,8 +413,8 @@ describe('the safe zone (#52)', () => {
     const fire = s.sim.campfire!;
     fire.setFuel(TIER.fuelMax);
     s.run(1);
-    // Just inside, where they still reach from outside.
-    s.place('a', { x: s.keepOut(body) - 0.5, z: 0 });
+    // A step out of the safe ground, where they still reach from outside: nobody in it is struck (#394).
+    s.place('a', { x: s.keepOut(body) - 0.3, z: 0 });
     const ids = [-1, 0, 1].map((z) =>
       s.sim.spawnEnemy('enemy.hollowed', { x: s.keepOut(body) + 5, z }),
     );
@@ -492,7 +492,7 @@ describe('the safe zone (#52)', () => {
       keep();
       s.run(1);
       const edge = s.keepOut(body);
-      let x = edge - 0.5;
+      let x = edge - 0.3;
       s.place('a', { x, z: 0 });
       const h = s.sim.spawnEnemy('enemy.hollowed', { x: edge + 5, z: 0 });
       const started = s.until(
@@ -530,8 +530,8 @@ describe('the safe zone (#52)', () => {
       fire.setFuel(low);
       s.run(1);
       const body = CONTENT.require(EnemyType, 'enemy.hollowed').body.radius;
-      // Just inside the edge, where a Hollowed outside still reaches (the measured band).
-      s.place('a', { x: s.keepOut(body) - 0.5, z: 0 });
+      // A step out of the safe ground, where a Hollowed outside still reaches.
+      s.place('a', { x: s.keepOut(body) - 0.3, z: 0 });
       const h = s.sim.spawnEnemy('enemy.hollowed', { x: 14, z: 0 });
       const me = s.sim.playerEntity('a')!;
       s.until(
