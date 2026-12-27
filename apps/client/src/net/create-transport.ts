@@ -236,7 +236,10 @@ export async function createTransport(
       // and reeds by the camp: the new look's walkable ground reaches only ~70 m from camp, so the
       // day's clear radius is the camp's own clearing (#393).
       ...(PLAYABLE_BUILD
-        ? { enemySpawnTuning: { campClearRadius: 30, graceSeconds: 120 }, enemiesPerPlayer: 1 }
+        ? {
+            enemySpawnTuning: { campClearRadius: 30, graceSeconds: 120, visitPlayer: true },
+            enemiesPerPlayer: 1,
+          }
         : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
       ...(launch.campfire ? { campfireOn: true } : {}),

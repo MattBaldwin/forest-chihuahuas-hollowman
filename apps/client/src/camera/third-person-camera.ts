@@ -128,11 +128,11 @@ const PAST_BACK = 0.5;
 const CENTRE = 12;
 
 /** How far out the fighting buttons begin (NDC; pinned to `TOUCH_LAYOUTS` by a test). */
-export const BUTTONS_AT = { upright: 0.27, sideways: 0.48 } as const;
+export const BUTTONS_AT = { upright: 0.27, sideways: 0.4 } as const;
 /** The rest of the touch controls (`Thumbs`), pinned the same way. */
 export const THUMBS: Readonly<Record<'upright' | 'sideways', Readonly<Thumbs>>> = {
-  upright: { buttons: BUTTONS_AT.upright, buttonsTop: -0.12, stick: 0.28, stickTop: -0.6 },
-  sideways: { buttons: BUTTONS_AT.sideways, buttonsTop: 0.2, stick: 0.49, stickTop: -0.05 },
+  upright: { buttons: BUTTONS_AT.upright, buttonsTop: -0.1, stick: 0.28, stickTop: -0.55 },
+  sideways: { buttons: BUTTONS_AT.sideways, buttonsTop: -0.1, stick: 0.49, stickTop: 0.03 },
 };
 
 /** Move `s` ([0] value, [1] speed) towards `goal`: a critically damped spring's exact answer. */

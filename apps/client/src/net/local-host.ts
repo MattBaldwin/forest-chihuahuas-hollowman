@@ -139,7 +139,7 @@ export interface LocalGameOptions {
    */
   enemySpawns?: boolean;
   /** Spawn clearance and quiet start for this game (#393's playable build). */
-  enemySpawnTuning?: { campClearRadius?: number; graceSeconds?: number };
+  enemySpawnTuning?: { campClearRadius?: number; graceSeconds?: number; visitPlayer?: boolean };
   /** Enemies wanted near the player by day (#393's playable build). Absent: the AI default. */
   enemiesPerPlayer?: number;
   /**

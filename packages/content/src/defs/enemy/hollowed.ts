@@ -14,7 +14,8 @@ export default EnemyType.define({
   id: 'enemy.hollowed',
   name: 'Hollowed',
   model: 'models/enemies/hollowed',
-  healthMax: 50,
+  // Playable build 1 only (#393, combat lane): a beginner standing still wins.
+  healthMax: 35,
   stats: { DAMAGE: 8 },
   moveset: 'moveset.claws',
   xpTier: 1,
@@ -28,7 +29,7 @@ export default EnemyType.define({
     patrolRadius: 8,
     leashRadius: 40,
     heavyAttackShare: 0.15,
-    attackCooldownMs: 200,
+    attackCooldownMs: 900,
     alertRadius: 14,
   },
   perception: {

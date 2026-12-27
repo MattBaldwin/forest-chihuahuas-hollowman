@@ -267,7 +267,7 @@ export interface SimOptions {
    * This game's spawn clearance and quiet start, in place of the session preset's (#393: the
    * playable build's walkable ground reaches only ~70 m from camp). Absent: the preset's.
    */
-  enemySpawnTuning?: { campClearRadius?: number; graceSeconds?: number };
+  enemySpawnTuning?: { campClearRadius?: number; graceSeconds?: number; visitPlayer?: boolean };
   /**
    * Turn wild chihuahua encounters on or off for this game, whatever the session preset says (#64:
    * test builds turn them on, Test starts → Chihuahuas). Absent: the preset's
@@ -992,6 +992,30 @@ export function createSim(options: SimOptions): Sim {
   };
   const deathRules = options.deathRules ?? content.all(DeathRulesType)[0];
   if (!deathRules) throw new Error('createSim: the content has no death-rules');
+  /**
+   * Where a player stands up at camp, by join order (#393): the first free spot 2 to 3.5 m from
+   * the fire, starting at their own angle, clear of anything static and out of water, whatever
+   * this world puts in its camp. In an open camp that is the old 2 m ring. Nothing free: the ring.
+   */
+  const campSpot = (slot: number): { x: number; y: number; z: number } => {
+    const start = (slot / MAX_PLAYERS) * Math.PI * 2;
+    const fire = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
+    for (const r of [2, 2.5, 3, 3.5]) {
+      for (let k = 0; k < 16; k++) {
+        const a = start + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8);
+        const x = fire.x + Math.cos(a) * r;
+        const z = fire.z + Math.sin(a) * r;
+        const ground = physics.groundHeightAt(x, z);
+        if (ground === null) continue;
+        if (terrain && terrain.waterDepthAt(x, z) > 0) continue;
+        const feet = { x, y: ground + 0.05, z };
+        if (!physics.cramped(feet, 0.3)) return feet;
+      }
+    }
+    const x = fire.x + Math.cos(start) * 2;
+    const z = fire.z + Math.sin(start) * 2;
+    return { x, y: (physics.groundHeightAt(x, z) ?? 0) + 0.05, z };
+  };
   const downed = downedRulesOn
     ? createDownedRules({
         world,
@@ -1007,14 +1031,7 @@ export function createSim(options: SimOptions): Sim {
         packSeconds: config.interaction.pickupSeconds,
         startOut,
         players: () => players.values(),
-        respawnPoint: (eid) => {
-          // The camp ring players first spawn on, at their place in join order.
-          const slot = Math.max(0, [...players.values()].indexOf(eid));
-          const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
-          const x = Math.cos(angle) * 2;
-          const z = Math.sin(angle) * 2;
-          return { x, y: (physics.groundHeightAt(x, z) ?? 0) + 0.05, z };
-        },
+        respawnPoint: (eid) => campSpot(Math.max(0, [...players.values()].indexOf(eid))),
         place: (eid, feet) => {
           setVec3(Transform, eid, feet.x, feet.y, feet.z);
           physics.setCharacterPosition(eid, feet);
@@ -1363,16 +1380,16 @@ export function createSim(options: SimOptions): Sim {
       // Spawn around the camp centre in join order, so players do not overlap, unless the start
       // puts this player out in the forest (#306).
       const slot = players.size;
-      const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
       const start = options.start?.players?.[playerId];
       const spot =
         start?.place && options.world && terrain
           ? startSpot(options.world, terrain, physics, start.place, slot)
           : null;
-      const sx = spot ? spot.x : Math.cos(angle) * 2;
-      const sz = spot ? spot.z : Math.sin(angle) * 2;
+      const at = spot ? null : campSpot(slot);
+      const sx = spot ? spot.x : at!.x;
+      const sz = spot ? spot.z : at!.z;
       const syaw = spot?.yaw ?? 0;
-      const sy = (physics.groundHeightAt(sx, sz) ?? 0) + 0.05;
+      const sy = at ? at.y : (physics.groundHeightAt(sx, sz) ?? 0) + 0.05;
       setVec3(Transform, eid, sx, sy, sz);
       physics.addCharacter(eid, { x: sx, y: sy, z: sz });
       CharacterBody.grounded[eid] = false;
@@ -1919,6 +1936,23 @@ export function createSim(options: SimOptions): Sim {
       spawn: (enemyId, x, z, yaw) => {
         const eid = sim.spawnEnemy(enemyId, { x, z }, yaw);
         spawnedByZone.add(eid);
+        // A visitor (#393): outside NIGHT a new spawn makes for where the nearest player stands,
+        // so one who lingers by camp is found; a burning fire still holds it at its edge (#52).
+        if (options.enemySpawnTuning?.visitPlayer && clock.state.phase !== 'NIGHT') {
+          let best: { x: number; z: number } | null = null;
+          let bestD = Infinity;
+          for (const p of players.values()) {
+            if (Player.connected[p] !== true) continue;
+            const px = Transform.x[p] as number;
+            const pz = Transform.z[p] as number;
+            const d = Math.hypot(px - x, pz - z);
+            if (d < bestD) {
+              bestD = d;
+              best = { x: px, z: pz };
+            }
+          }
+          if (best) ai.summon(eid, best.x, best.z);
+        }
         return eid;
       },
       despawn: (eid) => {
