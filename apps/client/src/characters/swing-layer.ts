@@ -76,6 +76,8 @@ const LEGS_RATE = 10;
 const LUNGE_MOST = 1.1;
 /** How fast the drawn time may run while it meets the sim's. */
 const CATCH_UP = 1.6;
+/** ... and in a strike already known to land: what the blow does waits for it. */
+const STRIKE_UP = 1.3;
 /**
  * Where the weapon is fully drawn back (a share of the wind-up); the strike is the rest, always at
  * full speed. Time to spare before the hit is spent coiling up to here, never hanging still.
@@ -84,7 +86,7 @@ const LOADED = 0.45;
 /** Where a swing made to follow another sets off when it follows none (a phase): arm already back. */
 const OUTSET = 0.34;
 /** The least the first half of the follow-through takes (s). */
-const THROUGH = 0.065;
+const THROUGH = 0.07;
 /** With time to spare the strike takes this many times its length: seen on its way, still quick. */
 const EASY = 1.3;
 /**
@@ -741,11 +743,14 @@ export class SwingLayer {
         this.time < loaded
           ? Math.min(hurry, (loaded - this.time + dt * 0.5) / Math.max(dt, wait + dt * 0.5))
           : // Someone else's may land a moment late (what it does waits for it): never rushed.
-            Math.min(this.remote ? 1 : CATCH_UP, (contact - this.time) / Math.max(1e-3, left));
+            Math.min(
+              this.remote ? 1 : this.known ? STRIKE_UP : CATCH_UP,
+              (contact - this.time) / Math.max(1e-3, left),
+            );
       const k = this.even;
       if (k > 0) {
         const steady = (contact - this.time) / Math.max(1e-3, left + (expecting ? FIRST_LAG : 0));
-        rate += (Math.min(CATCH_UP, steady) - rate) * k;
+        rate += (Math.min(this.known ? STRIKE_UP : CATCH_UP, steady) - rate) * k;
       }
     } else if (gap > 1e-3) {
       // After a hit it drags through what it struck, and only then makes the time up.
@@ -961,7 +966,9 @@ export class SwingLayer {
    * `room` (m): one who strikes back leans well in front of the place they are aimed at.
    */
   carryFurther(room = Infinity): void {
-    const by = Math.min(this.further, Math.max(0, room)) - this.given;
+    // The blow has landed: held back until now, it does not go on into whoever it struck.
+    const most = this.clip && this.phase(this.time) >= 1 ? this.given : Infinity;
+    const by = Math.min(this.further, most, Math.max(0, room)) - this.given;
     this.given += Math.max(-this.gives, Math.min(this.gives, by));
     for (let i = 0; i < this.carried.length; i++)
       this.carried[i]!.position.addScaledVector(this.front, this.given / this.scale);

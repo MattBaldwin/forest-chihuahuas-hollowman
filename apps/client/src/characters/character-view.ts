@@ -955,6 +955,7 @@ export class CharacterView {
     this.swings?.apply();
     this.joins.update(dt);
     // (After the joins: they would hold it back at first, and then hurry.)
+    if (this.trunk) this.trunk.speed = input.speed;
     if (this.swings?.goesFurther)
       this.swings.carryFurther(
         this.trunk && this.bodiesNear
@@ -991,8 +992,10 @@ export class CharacterView {
     );
     this.clearance?.update(real);
     const strikes = this.swings?.playing === true;
-    if (this.armStop && this.bodiesNear && (strikes || this.armStop.active))
-      this.armStop.update(real, strikes, this.bodiesNear());
+    // (Reeling into somebody, its arms stop at them too.)
+    const reels = this.step?.active === true;
+    if (this.armStop && this.bodiesNear && (strikes || reels || this.armStop.active))
+      this.armStop.update(real, strikes || reels, this.bodiesNear());
     if (this.clawReach && this.bodiesNear && (strikes || this.clawReach.active))
       this.clawReach.update(
         real,

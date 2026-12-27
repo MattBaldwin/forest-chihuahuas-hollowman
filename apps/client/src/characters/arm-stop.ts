@@ -16,6 +16,8 @@ export interface Trunk {
   readonly head: Object3D;
   /** Each leg from the hip to the ankle, for claws that come no higher. */
   readonly legs?: readonly Leg[];
+  /** How fast it walks (m/s), kept by whoever draws it. */
+  speed?: number;
 }
 export type Arm = readonly [upper: Object3D, fore: Object3D, hand: Object3D];
 
