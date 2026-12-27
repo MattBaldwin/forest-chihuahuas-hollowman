@@ -315,7 +315,10 @@ test('sparks on a block, blood and a severed part on the target, a fading teen; 
     .toBe('DEFEATED');
   note('the teen is down');
   await expect.poll(async () => (await handle(teen.id)).treating).toBe('FADE');
-  await expect.poll(async () => (await handle(teen.id)).opacity ?? 1).toBeLessThan(0.5);
+  // Revivable, the teen fades only to 0.7 and stays a solid person (#296 round 12 review: a
+  // teammate who can still be saved never fades to the dead body's 0.22).
+  await expect.poll(async () => (await handle(teen.id)).opacity ?? 1).toBeLessThan(0.71);
+  expect((await handle(teen.id)).opacity).toBeGreaterThanOrEqual(0.699);
   // Only the target lost a part: the teen's body was never cut.
   expect((await stats(page))?.pieces).toBe(1);
 
