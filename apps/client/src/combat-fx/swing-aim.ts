@@ -24,6 +24,8 @@ export interface AimBody {
 export interface AimTarget extends AimBody {
   readonly radius?: number | undefined;
   readonly height?: number | undefined;
+  /** An entity id, handed on to who swings. */
+  readonly id?: number;
   /** They reel from a blow (`Foe`). */
   readonly reeling?: boolean;
   /**
@@ -40,6 +42,9 @@ const HEIGHT = PLAYER_HEIGHT;
 const TICK_S = TICK_MS / 1000;
 /** Further than any strike: not worth asking about (m). */
 const FAR = 5;
+/** How fast a drawn weapon goes round into its target (rad/s), and what it leaves of the strike (s). */
+const ROUND = 17;
+const ROUND_LEAVES = 0.035;
 /** The steps a gap that may still close is tried in. */
 const CLOSING_STEPS = 4;
 
@@ -49,6 +54,8 @@ const found: SwingTarget = {
   after: 0,
   height: undefined,
   radius: undefined,
+  id: undefined,
+  late: 0,
 };
 
 /**
@@ -67,6 +74,9 @@ export function aimStrike(
   closing = 0,
 ): SwingTarget | null {
   let best: SwingTarget | null = null;
+  /** How far round to the side it comes from another stands whom it goes through first (rad). */
+  let first = -Infinity;
+  const side = strike.sweep ?? 1;
   const shoulderY = from.y + height * DEFAULT_COMBAT.strikeHeightFraction;
   const origin = { x: from.x, y: shoulderY, z: from.z };
   const { reach, hitRadius } = strike as ResolvedAttack;
@@ -74,7 +84,7 @@ export function aimStrike(
     const dx = t.x - from.x;
     const dz = t.z - from.z;
     const distance = Math.hypot(dx, dz);
-    if (distance > FAR || (best && distance >= found.distance)) continue;
+    if (distance > FAR) continue;
     const box = {
       x: t.x,
       y: t.y,
@@ -98,12 +108,25 @@ export function aimStrike(
     }
     if (after < 0) continue;
     const bearing = Math.atan2(-dx, -dz) - simYaw;
+    const round = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+    if (after === 0 && nearer === 0) first = Math.max(first, round * side);
+    if (best && distance >= found.distance) continue;
     found.distance = Math.max(0, distance - nearer);
-    found.bearing = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+    found.bearing = round;
     found.after = after * TICK_S;
     found.height = origin.y === shoulderY ? undefined : origin.y - from.y;
     found.radius = t.radius;
+    found.id = t.id;
+    found.late = 0;
     best = found;
+  }
+  // The sim is through the first of them as it lands; the weapon drawn is only there a moment before
+  // it gets to the nearest. It gets there that much later, and each is hit as it is touched.
+  if (best) {
+    const before = (first - best.bearing * side) / ROUND;
+    // (Within the strike: a blow drawn after it would skip its own follow-through.)
+    const latest = strike.active * TICK_S - ROUND_LEAVES;
+    if (before > 0.01) found.late = Math.max(0, Math.min(latest - found.after, before));
   }
   return best;
 }

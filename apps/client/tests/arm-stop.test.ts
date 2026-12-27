@@ -28,7 +28,7 @@ async function nearest(foes: { ahead: number; right: number }[], taps: number[],
     const seen = stage.seen().filter((s) => s.action !== 'DEFEATED');
     for (const a of seen) {
       const phase = a.view.character!.swing?.phase ?? 4;
-      if (phase < 0.6 || phase > 2) continue;
+      if (phase < 0.6) continue;
       for (const b of seen) {
         if (a.kind === b.kind) continue;
         const trunk = b.view.character!.trunk!;
