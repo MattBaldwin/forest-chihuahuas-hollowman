@@ -1,0 +1,35 @@
+/**
+ * The camera while the local player is down (the playable build, #393): it looks down on their
+ * body and the ground round it, never up at the sky. A fight's framing (close and low, toward the
+ * foe), the crouch framing (a body on the ground counts as low) and a look tilted up from the
+ * fight are dropped; the player may still look round, and further down. Presentation only.
+ */
+
+/** The highest the look may tilt while down, radians (negative: down; the boom tilts down too). */
+export const DOWNED_MAX_PITCH = -0.12;
+
+/** The camera inputs a down changes (the fight's are optional: not every build has them). */
+export interface DownedViewInput {
+  pitch: number;
+  aiming: boolean;
+  crouched?: boolean;
+  fighting?: boolean;
+  foe?: unknown;
+  other?: unknown;
+  striking?: boolean;
+  sprinting?: boolean;
+  past?: 1 | -1 | 0;
+}
+
+/** Adjust `input` in place for a downed player. */
+export function downedView(input: DownedViewInput): void {
+  input.aiming = false;
+  input.pitch = Math.min(input.pitch, DOWNED_MAX_PITCH);
+  if ('crouched' in input) input.crouched = false;
+  if ('fighting' in input) input.fighting = false;
+  if ('foe' in input) input.foe = null;
+  if ('other' in input) input.other = null;
+  if ('striking' in input) input.striking = false;
+  if ('sprinting' in input) input.sprinting = false;
+  if ('past' in input) input.past = 0;
+}

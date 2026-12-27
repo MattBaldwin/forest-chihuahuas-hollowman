@@ -26,12 +26,13 @@ export const FIRE_REFUSALS = {
  * callers cache by `fireKey`.
  */
 export function firePrompt(
-  fire: Pick<CampfireState, 'entityId' | 'lit' | 'fuel' | 'fuelMax'>,
+  fire: Pick<CampfireState, 'entityId' | 'lit' | 'fuel' | 'fuelMax'> &
+    Partial<Pick<CampfireState, 'burnPerSecond'>>,
   inventory: InventoryState | null,
   fireUse: FireUse,
 ): PromptTarget {
   const target = { kind: 'CAMPFIRE', id: fire.entityId } as const;
-  const name = FIRE_NAME;
+  const name = `${FIRE_NAME} · ${fireLeft(fire)}`;
   if (!fire.lit && fire.fuel > 0) {
     const starter = slotsOf(inventory).find((id) => fireUse(id)?.starter === true);
     return starter
@@ -55,6 +56,19 @@ export function firePrompt(
     : { target, verb: 'Feed', name, act: { refuse: FIRE_REFUSALS.NOTHING_TO_BURN } };
 }
 
+/**
+ * How long the fire has, for its tag (the supervisor, #393: "show how much is left"): whole
+ * minutes, "going out" in its last one, "out" when it is. In minutes so the tag changes rarely.
+ */
+export function fireLeft(
+  fire: Pick<CampfireState, 'lit' | 'fuel'> & Partial<Pick<CampfireState, 'burnPerSecond'>>,
+): string {
+  if (!fire.lit) return 'out';
+  const seconds = fire.fuel / Math.max(1e-6, fire.burnPerSecond ?? 1);
+  if (seconds < 60) return 'going out';
+  return `${Math.floor(seconds / 60)} min left`;
+}
+
 /** A key that changes whenever the fire's prompt would. */
 export function fireKey(p: PromptTarget): string {
   const act = p.act;
@@ -63,7 +77,7 @@ export function fireKey(p: PromptTarget): string {
     : 'refuse' in act
       ? act.refuse
       : `${act.intent.type}:${'itemId' in act.intent ? String(act.intent.itemId) : ''}`;
-  return `${p.target.id}:${p.verb}:${what}`;
+  return `${p.target.id}:${p.verb}:${p.name}:${what}`;
 }
 
 function slotsOf(inventory: InventoryState | null): string[] {

@@ -1,4 +1,5 @@
 import { type Object3D, PerspectiveCamera } from 'three';
+import { downedView } from './downed-view';
 import { MAX_PITCH } from '@fch/protocol';
 import { clamp, damp } from '@fch/shared';
 import { setActiveCamera } from './active-camera';
@@ -295,6 +296,8 @@ export interface CameraInput {
   past?: 1 | -1 | 0;
   /** They sprint, and neither dodge nor strike. */
   sprinting?: boolean;
+  /** The player is down (#393): look down on the body, whatever the fight or the look did. */
+  downed?: boolean;
 }
 
 /**
@@ -516,6 +519,7 @@ export class ThirdPersonCamera {
    */
   update(input: CameraInput, dt: number): Readonly<Vec3> {
     setActiveCamera(this.camera);
+    if (input.downed) downedView(input);
     if (this.portraitT !== this.portraitTarget) {
       const t = damp(this.portraitT, this.portraitTarget, PORTRAIT_BLEND_RATE, dt);
       this.blendTo(Math.abs(t - this.portraitTarget) < 1e-4 ? this.portraitTarget : t);
