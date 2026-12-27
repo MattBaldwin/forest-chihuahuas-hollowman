@@ -1435,13 +1435,13 @@ export class LookTrial {
     // By day the camp fire is a flame, not a lamp.
     look.fire.intensity = 14 - 10 * d;
     look.fire.kelvin = 2550;
-    // The trial's trail is pale: the game's beam burns it white. By day a torch does not show, and
-    // any more than this puts a white disc on canvas at arm's length.
+    // The trial's trail is pale: the game's beam burns it white. By day a torch gives
+    // nothing: however little, it is a white disc on canvas at arm's length.
     const f = look.flashlight;
-    f.intensity = BEAM.intensity * (0.55 - 0.545 * d);
+    f.intensity = BEAM.intensity * 0.55 * (1 - d);
     // Upright the target fills the picture's height: a wider beam lights the ground before and
     // behind it, where its shadow falls, instead of a patch that stops at its feet.
-    f.upright.intensity = BEAM.upright * (0.8 - 0.795 * d);
+    f.upright.intensity = BEAM.upright * 0.8 * (1 - d);
     f.upright.angleDeg = 25;
     // The beam shows in the damp air at night.
     f.beam = this.air ? 0 : 2.5 - 2.4 * d;
