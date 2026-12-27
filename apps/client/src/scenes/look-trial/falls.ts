@@ -1,5 +1,6 @@
 import {
   type AnimationClip,
+  Euler,
   MathUtils,
   type Object3D,
   PropertyBinding,
@@ -25,6 +26,9 @@ const comes = (t: number): number => {
   return t < to ? from + ((t - from) / (to - from)) * KNEELS_FOR : t - (to - from) + KNEELS_FOR;
 };
 
+/** What joints give when a body lies: about the bone's own x, and round its own length (radians). */
+export type Lies = Readonly<Record<string, readonly [number, number?]>>;
+
 /**
  * The game's fall and roll for a body of its own shape (#326). The fall ends on the tips of the toes,
  * which holds the whole body a hand's breadth or two over the ground: here the feet lie down as well.
@@ -32,11 +36,13 @@ const comes = (t: number): number => {
 export function fitFalls(
   source: Object3D,
   clips: LoadedRig['combatClips'],
+  lies: Lies,
 ): LoadedRig['combatClips'] {
   if (!clips) return clips;
   const fall = clips.defeated.clone();
   for (const name of ['Foot.L', 'Foot.R'].map((n) => PropertyBinding.sanitizeNodeName(n)))
     lieDown(fall, name);
+  for (const [name, give] of Object.entries(lies)) settle(fall, name, give);
   for (const track of fall.tracks) track.times = track.times.map(comes);
   fall.resetDuration();
   return {
@@ -44,6 +50,28 @@ export function fitFalls(
     defeated: groundToBody(source, fall),
     dodge: groundToBody(source, clips.dodge),
   };
+}
+
+/** The joints give as it comes down. */
+function settle(
+  fall: AnimationClip,
+  bone: string,
+  [bend, round = 0]: readonly [number, number?],
+): void {
+  const name = PropertyBinding.sanitizeNodeName(bone);
+  const track = fall.tracks.find((t) => t.name === `${name}.quaternion`);
+  if (!(track instanceof QuaternionKeyframeTrack)) return;
+  const own = new Quaternion();
+  const turn = new Quaternion();
+  const by = new Euler();
+  track.times.forEach((t, i) => {
+    const much = MathUtils.smoothstep(t, ...PITCHES);
+    turn.setFromEuler(by.set(bend * much, round * much, 0));
+    own
+      .fromArray(track.values, i * 4)
+      .multiply(turn)
+      .toArray(track.values, i * 4);
+  });
 }
 
 function lieDown(fall: AnimationClip, name: string): void {

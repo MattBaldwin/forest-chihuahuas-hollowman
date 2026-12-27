@@ -32,7 +32,7 @@ import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
 import { Carriage, type Sole } from './carriage';
-import { fitFalls } from './falls';
+import { fitFalls, type Lies } from './falls';
 import { underfoot } from './footing';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
 
@@ -470,6 +470,19 @@ export function solesOf(source: Object3D): Sole[] {
   });
 }
 
+/** How its joints give once it is down, so that it lies flat (radians). */
+const LIES: Lies = {
+  Hips: [0.12],
+  Abdomen: [-0.06],
+  Torso: [-0.1],
+  Neck: [0.25],
+  Head: [0.32, 1],
+  'UpperLeg.L': [0.16],
+  'UpperLeg.R': [0.12],
+  'LowerLeg.L': [-0.07],
+  'UpperArm.R': [-0.08],
+};
+
 /** The game's own clips, with the trial's bearing. */
 export function trialClips(from: LoadedRig): LoadedRig['clips'] {
   const rig = PLAYER_RIGS.FEMININE;
@@ -553,7 +566,7 @@ export class TrialPlayer {
     source.children.unshift(new Carriage(solesOf(source)));
     source.children[0]!.parent = source;
     const clips = trialClips(rigs.FEMININE);
-    const combatClips = fitFalls(source, rigs.FEMININE.combatClips);
+    const combatClips = fitFalls(source, rigs.FEMININE.combatClips, LIES);
     const dressed: LoadedRig = {
       ...rigs.FEMININE,
       source,

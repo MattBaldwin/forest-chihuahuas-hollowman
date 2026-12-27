@@ -1,11 +1,12 @@
 import {
-  type Bone,
+  Bone,
   Color,
+  MathUtils,
   type Material,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  Object3D,
+  type Object3D,
   PropertyBinding,
   Quaternion,
   Skeleton,
@@ -26,7 +27,8 @@ import {
 import type { LoadedRig } from '../../characters/rig-loader';
 import { PLAYER_RIGS } from '../../characters/rigs';
 import type { Body } from './body';
-import { fitFalls } from './falls';
+import { fitFalls, type Lies } from './falls';
+import { Lying } from './lying';
 import { felled } from './fighting';
 import { BodyMesh, putAway, Soles } from './player';
 
@@ -239,11 +241,43 @@ class ColdEye extends Mesh<SphereGeometry, MeshBasicMaterial> {
   };
 }
 
-/** Marks a model as one of these, as its first child. */
-class Marker extends Object3D {
+/** How its joints give once it is down: on its chest, and not on its chin and toes (radians). */
+const LIES: Lies = {
+  Hips: [0.07],
+  Abdomen: [-0.29],
+  Torso: [-0.24],
+  Neck: [0.15],
+  Head: [0.06, 1],
+  'UpperLeg.L': [0.1],
+  'UpperLeg.R': [0.11],
+  'LowerLeg.L': [0.12],
+  'LowerLeg.R': [0.08],
+  'UpperArm.L': [0.07],
+  'UpperArm.R': [0.03],
+};
+
+/**
+ * Marks a model as one of these, as its first child, and lays it on the ground when it goes down. A
+ * bone that moves no skin, as the `Carriage` is: the game puts it back before each frame.
+ */
+class Marker extends Bone {
   readonly isHollowed = true;
+  private readonly rest = new Lying();
+  private last = 0;
   override clone(): this {
     return new Marker() as this;
+  }
+  override updateMatrixWorld(force?: boolean): void {
+    super.updateMatrixWorld(force);
+    const model = this.parent;
+    if (this.position.x !== 0 || !model?.parent) return;
+    this.position.x = 1;
+    const now = performance.now() / 1000;
+    const hips = model.getObjectByName('Hips');
+    if (!hips) return;
+    model.updateWorldMatrix(true, true);
+    this.rest.lay(model, hips, MathUtils.clamp(now - this.last, 0, 0.1));
+    this.last = now;
   }
 }
 
@@ -302,7 +336,7 @@ export function hollowedRig(
     if (!clip) throw new Error(`No clip ${name}`);
     return clip;
   };
-  const combatClips = fitFalls(source, from.combatClips);
+  const combatClips = fitFalls(source, from.combatClips, LIES);
   return {
     ...from,
     source,

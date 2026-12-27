@@ -1,7 +1,8 @@
 import { Bone, Euler, MathUtils, type Object3D, PropertyBinding, Quaternion, Vector3 } from 'three';
 import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
 import { Carry } from './carry';
-import { fights, offItsFeet } from './fighting';
+import { fights } from './fighting';
+import { Lying } from './lying';
 import { underfoot } from './footing';
 import { level, type Runner, Scurry } from './scurry';
 import { Spring } from './spring';
@@ -78,8 +79,6 @@ const headingOf = (foot: Object3D) => {
   return Math.atan2(e[4]!, e[6]!);
 };
 
-/** Half of how much ground a lying body goes by (metres). */
-const SPAN = 0.6;
 /** How much of what the hips are behind they still are when a quick step lands. */
 const HIPS = 0.5;
 /** How long a step in place takes (seconds). */
@@ -193,7 +192,7 @@ export class Carriage extends Bone {
       this.last.t = -1; // it begins afresh from wherever that leaves it
       this.scurry.end();
       this.carry!.hung();
-      this.lie(model, dt);
+      this.rest.lay(model, this.bones!.hips, dt);
       return;
     }
     const { hips } = this.bones!;
@@ -208,32 +207,10 @@ export class Carriage extends Bone {
       bone.quaternion.slerp(turn, this.fight);
     }
     hips.parent!.updateMatrixWorld(true);
-    this.lie(model, dt);
+    this.rest.lay(model, this.bones!.hips, dt);
   }
 
-  /** Rolling or lying it is on the ground as drawn, and slopes with it: the clip knows level ground only. */
-  private lie(model: Object3D, dt: number): void {
-    const off = offItsFeet(model);
-    const e = model.matrixWorld.elements;
-    const { hips } = this.bones!;
-    pivot.setFromMatrixPosition(hips.matrixWorld);
-    const { x, z } = pivot;
-    const under = underfoot(x, z) - e[13]!;
-    this.lies += (Number(off) - this.lies) * (1 - Math.exp(-20 * dt));
-    if (this.lies < 0.002) return;
-    // The lower it is, the more of it touches: kneeling, it still stands up straight.
-    const flat = this.lies * (1 - MathUtils.smoothstep(pivot.y - e[13]!, 0.25, 0.55));
-    const slope = (dx: number, dz: number) =>
-      ((underfoot(x - dx, z - dz) - underfoot(x + dx, z + dz)) / (2 * SPAN)) * flat;
-    up.set(slope(SPAN, 0), 1, slope(0, SPAN)).normalize();
-    turn.setFromUnitVectors(hip.set(0, 1, 0), up);
-    const high = pivot.y - e[13]!;
-    hip.set(0, high, 0).applyQuaternion(turn);
-    hip.add(shift.set(x, e[13]! + under * this.lies, z));
-    place(hips, hip, hips.getWorldQuaternion(was).premultiply(turn));
-    hips.updateMatrixWorld(true);
-  }
-  private lies = 0;
+  private readonly rest = new Lying();
   private readonly posed: { bone: Object3D; at: Vector3; turn: Quaternion }[] = [];
   private asked = 0;
   /** How much of its pose is a blow's, a dodge's or a fall's (0 to 1). */
