@@ -9,7 +9,7 @@ import {
   type WorldStamp,
 } from '@fch/worldgen';
 import { containerSites } from '@fch/sim/loot-sites';
-import { BoxGeometry } from 'three';
+import { BoxGeometry, MeshBasicMaterial } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { gameContent } from '../src/content';
 import { QUALITY_PRESETS } from '../src/engine/quality';
@@ -31,7 +31,7 @@ vi.mock('../src/scenes/look-trial/textures', async (original) => {
 const place = written as unknown as WorldStamp;
 const made = async (level: 'MEDIUM' | 'LOW'): Promise<WorldStamp> => {
   const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
-  const still = () => new BoxGeometry();
+  const still = () => ({ shape: new BoxGeometry(), paint: new MeshBasicMaterial() });
   return new LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
     standing: still(),
     sitting: still(),
