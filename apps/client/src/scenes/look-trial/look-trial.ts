@@ -103,6 +103,7 @@ import {
   GONE,
 } from './traces';
 import { SCRIPT, setScript, T } from './uniforms';
+import { PLAYABLE_BUILD } from '../../net/playable-build';
 
 /**
  * Lush late summer: rich greens, warm where the sun lands and blue-green where it doesn't. A plant
@@ -397,10 +398,14 @@ export class LookTrial {
       put(chair(CANVAS, i === 1), x, z, toDark, 1.12, 0.4, i === 1);
       this.posts.push({ x, z, r: 0.4, h: 1 });
       if (i === 1) this.figures.place('sitting', x, groundHeight(x, z), z, toDark, 1.12);
+      // In the playable build (#393) the live Hollowed are the threat: a staged one reads as one
+      // more enemy, so the staged figures stay out (the guardian stays).
+      if (i === 1 && PLAYABLE_BUILD) this.figures.root.children.at(-1)!.visible = false;
     }
     // One more stands where the trail bends, facing whoever comes; and one guardian keeps watch.
     this.figures.place('standing', STANDING.x, 0, STANDING.z, 0.24, 1.1);
     this.stalker = new Stalker(this.figures.root.children.at(-1)!, STANDING, LURKING);
+    if (PLAYABLE_BUILD) this.figures.root.children.at(-1)!.visible = false;
     this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 0.45);
     // By the fire, where the picture opens on bare earth.
     for (const [geometry, x, z, yaw, fallen, r] of [
@@ -1385,7 +1390,8 @@ export class LookTrial {
   /** Once a frame, after the camera has moved: draws only what it sees. */
   cull(camera: Camera, player: { x: number; z: number } | null = null): void {
     this.air?.seen(camera.position);
-    this.stalker.update(T.ltDay.value, camera.position, camera.getWorldDirection(scratchAhead));
+    if (!PLAYABLE_BUILD)
+      this.stalker.update(T.ltDay.value, camera.position, camera.getWorldDirection(scratchAhead));
     const { x, z } = camera.position;
     // A camera placed elsewhere, for a picture, looks past nobody: its line goes straight down.
     const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;

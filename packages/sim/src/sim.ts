@@ -267,7 +267,26 @@ export interface SimOptions {
    * This game's spawn clearance and quiet start, in place of the session preset's (#393: the
    * playable build's walkable ground reaches only ~70 m from camp). Absent: the preset's.
    */
-  enemySpawnTuning?: { campClearRadius?: number; graceSeconds?: number; visitPlayer?: boolean };
+  enemySpawnTuning?: {
+    campClearRadius?: number;
+    graceSeconds?: number;
+    visitPlayer?: boolean;
+    /**
+     * #393: seconds after waking at camp in which no enemy goes after the player. Absent: none.
+     */
+    peaceAfterWakeSeconds?: number;
+    /**
+     * #393: when a player goes down outside NIGHT, the enemies the zones spawned near them lose
+     * interest and walk off, and are gone once far from everyone. Absent: they stay.
+     */
+    leaveAfterDown?: boolean;
+    /**
+     * #393: outside NIGHT, a zone enemy that has waited this many seconds at the edge of a burning
+     * fire's light near a player inside it loses interest and walks off; and a visitor is sent only
+     * to a player outside the fire's light. Absent: they wait.
+     */
+    dayHoldSeconds?: number;
+  };
   /**
    * Turn wild chihuahua encounters on or off for this game, whatever the session preset says (#64:
    * test builds turn them on, Test starts → Chihuahuas). Absent: the preset's
@@ -852,7 +871,10 @@ export function createSim(options: SimOptions): Sim {
   const statuses = createStatuses(c, () => tick, DT);
   // Made below, once the light and the pack exist; the AI reads its zone only while running.
   let campfire: CampfireRuntime | undefined;
+  // The peace after waking (#393): eid → the tick it ends.
+  const peaceUntil = new Map<number, number>();
   const ai = createAiRuntime({
+    spared: (eid) => (peaceUntil.get(eid) ?? -1) > tick,
     world,
     c,
     observation,
@@ -1900,6 +1922,32 @@ export function createSim(options: SimOptions): Sim {
   }
 
   const spawnedByZone = new Set<number>();
+  const inFireLight = (x: number, z: number): boolean =>
+    options.enemySpawnTuning?.dayHoldSeconds !== undefined &&
+    fireBars(campfire?.zone() ?? null, true, x, z, 0.5);
+  const peaceSeconds = options.enemySpawnTuning?.peaceAfterWakeSeconds ?? 0;
+  if (peaceSeconds > 0) {
+    events.on('PLAYER_RESPAWNED', (e) => {
+      peaceUntil.set(e.entityId, e.tick + Math.round(peaceSeconds * SERVER_TICK_HZ));
+    });
+  }
+  if (options.enemySpawnTuning?.leaveAfterDown) {
+    // Off into the trees, away from camp, far enough that the spawner's despawn takes it.
+    events.on('PLAYER_DOWNED', (e) => {
+      if (clock.state.phase === 'NIGHT' || e.reason !== 'DOWNED') return;
+      const px = Transform.x[e.entityId] as number;
+      const pz = Transform.z[e.entityId] as number;
+      for (const eid of spawnedByZone) {
+        const ex = Transform.x[eid] as number;
+        const ez = Transform.z[eid] as number;
+        if (Math.hypot(ex - px, ez - pz) > 40) continue;
+        const dx = ex - px;
+        const dz = ez - pz;
+        const d = Math.hypot(dx, dz) || 1;
+        ai.summon(eid, ex + (dx / d) * 120, ez + (dz / d) * 120);
+      }
+    });
+  }
   const zones = new Map<string, ZoneDef>(content.all(ZoneType).map((z) => [z.id, z]));
   ai.useSpawner(
     createSpawner({
@@ -1952,7 +2000,7 @@ export function createSim(options: SimOptions): Sim {
               best = { x: px, z: pz };
             }
           }
-          if (best) ai.summon(eid, best.x, best.z);
+          if (best && !inFireLight(best.x, best.z)) ai.summon(eid, best.x, best.z);
         }
         return eid;
       },
@@ -1974,6 +2022,69 @@ export function createSim(options: SimOptions): Sim {
           (options.enemySpawnTuning?.campClearRadius ?? preset.enemySpawns.campClearRadius),
     }),
   );
+
+  const holdSeconds = options.enemySpawnTuning?.dayHoldSeconds;
+  if (holdSeconds !== undefined) {
+    // eid → seconds it has waited at the fire's edge; and those already walking off.
+    const held = new Map<number, number>();
+    const gone = new Set<number>();
+    // eid → where it was last sent: a visitor follows a player who moved on (outside its sight).
+    const sentTo = new Map<number, { x: number; z: number }>();
+    ai.useSpawner((t) => {
+      if (t % SERVER_TICK_HZ !== 0) return;
+      for (const eid of held.keys()) if (!spawnedByZone.has(eid)) held.delete(eid);
+      for (const eid of gone) if (!spawnedByZone.has(eid)) gone.delete(eid);
+      for (const eid of sentTo.keys()) if (!spawnedByZone.has(eid)) sentTo.delete(eid);
+      if (clock.state.phase === 'NIGHT') {
+        held.clear();
+        return;
+      }
+      for (const eid of spawnedByZone) {
+        if (gone.has(eid)) continue;
+        const ex = Transform.x[eid] as number;
+        const ez = Transform.z[eid] as number;
+        let best: { x: number; z: number } | null = null;
+        let bestD = Infinity;
+        for (const p of players.values()) {
+          if (Player.connected[p] !== true) continue;
+          const px = Transform.x[p] as number;
+          const pz = Transform.z[p] as number;
+          const d = Math.hypot(px - ex, pz - ez);
+          if (d < bestD) {
+            bestD = d;
+            best = { x: px, z: pz };
+          }
+        }
+        if (!best) continue;
+        if (!inFireLight(best.x, best.z)) {
+          held.delete(eid);
+          const was = sentTo.get(eid);
+          if (
+            options.enemySpawnTuning?.visitPlayer &&
+            bestD > 25 &&
+            (!was || Math.hypot(was.x - best.x, was.z - best.z) > 10)
+          ) {
+            sentTo.set(eid, best);
+            ai.summon(eid, best.x, best.z);
+          }
+          continue;
+        }
+        if (bestD > 30) {
+          held.delete(eid);
+          continue;
+        }
+        const waited = (held.get(eid) ?? 0) + 1;
+        held.set(eid, waited);
+        if (waited < holdSeconds) continue;
+        gone.add(eid);
+        held.delete(eid);
+        const dx = ex - best.x;
+        const dz = ez - best.z;
+        const d = Math.hypot(dx, dz) || 1;
+        ai.summon(eid, ex + (dx / d) * 120, ez + (dz / d) * 120);
+      }
+    });
+  }
 
   // Mark and the night's wave (#51).
   const nightWavesOn =

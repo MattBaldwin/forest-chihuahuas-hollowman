@@ -23,6 +23,7 @@ import type {
   defaultContent as DefaultContent,
   startStateForScenario as StartStateForScenario,
   Sim,
+  SimOptions,
   StaticWorldData,
   TickProfiler as TickProfilerClass,
   TickTimingSummary,
@@ -139,7 +140,7 @@ export interface LocalGameOptions {
    */
   enemySpawns?: boolean;
   /** Spawn clearance and quiet start for this game (#393's playable build). */
-  enemySpawnTuning?: { campClearRadius?: number; graceSeconds?: number; visitPlayer?: boolean };
+  enemySpawnTuning?: SimOptions['enemySpawnTuning'];
   /** Enemies wanted near the player by day (#393's playable build). Absent: the AI default. */
   enemiesPerPlayer?: number;
   /**

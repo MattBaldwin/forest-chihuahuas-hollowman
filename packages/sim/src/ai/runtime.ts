@@ -64,6 +64,11 @@ export interface AiCaches {
 }
 
 export interface AiDeps {
+  /**
+   * A player the enemies leave alone for now, although up (#393: the peace after waking).
+   * Absent: nobody is spared.
+   */
+  readonly spared?: (eid: number) => boolean;
   readonly world: SimWorld;
   readonly c: Components;
   /** Who is looking at what (#45): holds a stalker still, keeps spawns out of view. */
@@ -354,7 +359,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     rng,
     ticks: ticksIn,
     position: at,
-    targetable: (eid) => isTargetable(c, eid),
+    targetable: (eid) => isTargetable(c, eid) && deps.spared?.(eid) !== true,
     healthShare: (eid) => (Health.current[eid] ?? 0) / Math.max(1e-6, Health.max[eid] ?? 1),
     toBody(a, b) {
       const pa = at(a);
@@ -763,7 +768,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   function gatherFighters(): Candidate[] {
     const out: Candidate[] = [];
     for (const eid of query(world, [Combat, Health, Transform, Hitbox])) {
-      if (!isTargetable(c, eid)) continue;
+      if (!isTargetable(c, eid) || deps.spared?.(eid) === true) continue;
       out.push({
         eid,
         x: Transform.x[eid] as number,

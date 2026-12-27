@@ -237,7 +237,14 @@ export async function createTransport(
       // day's clear radius is the camp's own clearing (#393).
       ...(PLAYABLE_BUILD
         ? {
-            enemySpawnTuning: { campClearRadius: 30, graceSeconds: 120, visitPlayer: true },
+            enemySpawnTuning: {
+              campClearRadius: 30,
+              graceSeconds: 120,
+              visitPlayer: true,
+              peaceAfterWakeSeconds: 45,
+              leaveAfterDown: true,
+              dayHoldSeconds: 20,
+            },
             enemiesPerPlayer: 1,
           }
         : {}),
