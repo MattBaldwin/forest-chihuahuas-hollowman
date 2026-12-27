@@ -43,7 +43,8 @@ import {
   FLINCH_SECONDS,
 } from './combat-pose';
 import { applyAppearance } from './appearance';
-import { setGhost, setOutline } from './ghost-rim';
+import { setGhost } from './ghost-rim';
+import { hullMaterial, hullSource, makeHull } from './outline-hull';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
@@ -411,18 +412,36 @@ export class CharacterView {
   }
 
   /**
-   * Light the body's edge in `color` (a scene colour), or stop with null (#296 round 12 review: a
-   * downed teammate whose ground ring would be mostly hidden). Shows while the body is faded.
+   * Draw a thin line round the body in `color` (a scene colour), or stop with null (#296 round 12
+   * reviews: a downed teammate whose ground ring would be mostly hidden). An inverted hull
+   * (`outline-hull.ts`), about 2 px at 1x, with nothing over the body inside the line.
    */
   setOutline(color: Color | null): void {
     if (color === this.outlineNow || (color && this.outlineNow?.equals(color))) return;
     this.outlineNow = color;
-    this.model.traverse((node) => {
-      if (!(node instanceof Mesh) || node.userData.fchDepthTwin === true) return;
-      const list = node.material as Material | Material[];
-      for (const m of Array.isArray(list) ? list : [list]) setOutline(m, color);
-    });
+    if (color && !this.hulls) {
+      const material = hullMaterial(color);
+      const sources: SkinnedMesh[] = [];
+      this.model.traverse((node) => {
+        if (node.userData.fchDepthTwin === true) return;
+        if (hullSource(node as SkinnedMesh)) sources.push(node as SkinnedMesh);
+      });
+      this.hulls = {
+        material,
+        meshes: sources.map((mesh) => {
+          const hull = makeHull(mesh, material);
+          mesh.parent?.add(hull);
+          return hull;
+        }),
+      };
+    }
+    if (!this.hulls) return;
+    if (color) this.hulls.material.color.copy(color);
+    for (const hull of this.hulls.meshes) hull.visible = color !== null;
   }
+
+  /** The outline's hulls and their material, made the first time an outline is drawn. */
+  private hulls: { material: MeshBasicMaterial; meshes: SkinnedMesh[] } | null = null;
 
   /**
    * Draw the solid parts after the ground and its contact shadows (#262). See-through ones, and all
@@ -763,6 +782,7 @@ export class CharacterView {
   }
 
   dispose(): void {
+    this.hulls?.material.dispose();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.mixer.getRoot());
     this.root.removeFromParent();
