@@ -11,6 +11,29 @@ import { defineSystem } from './types';
 export const MAX_INPUT_BACKLOG = 4;
 
 /**
+ * How many of the waiting commands to skip: down to `MAX_INPUT_BACKLOG`, but only as far as the
+ * buttons carried over still show every press. Two quick taps with the release between them skipped
+ * would be one long hold, and the second did nothing (#310). `held`: the buttons applied last.
+ */
+function skippable(queue: readonly InputCommand[], held: number): number {
+  const most = queue.length - MAX_INPUT_BACKLOG;
+  let skip = 0;
+  let seen = held;
+  let carried = 0;
+  for (let i = 0; i <= most; i++) {
+    const { buttons } = queue[i] as InputCommand;
+    // Down before, let go, and down again.
+    if (buttons & ~held & seen) break;
+    seen |= buttons;
+    carried |= buttons;
+    held = buttons;
+    // What this one would carry must not cover a press in the one after it.
+    if (((queue[i + 1]?.buttons ?? 0) & ~buttons & carried) === 0) skip = i;
+  }
+  return skip;
+}
+
+/**
  * Feeds each player entity one input command per tick, in sequence order.
  * Commands at or below the last applied seq are dropped (duplicates from resends).
  * If no new command arrived, the previous one stays current, so a late packet
@@ -29,8 +52,9 @@ export const inputSystem = defineSystem({
       if (!queue || queue.length === 0) continue;
       const last = PlayerInput.lastSeq[eid] ?? 0;
       while (queue.length && (queue[0] as InputCommand).seq <= last) queue.shift();
+      const skip = skippable(queue, PlayerInput.current[eid]?.buttons ?? 0);
       let carried = 0;
-      while (queue.length > MAX_INPUT_BACKLOG) carried |= (queue.shift() as InputCommand).buttons;
+      for (let i = 0; i < skip; i++) carried |= (queue.shift() as InputCommand).buttons;
       const next = queue.shift();
       if (!next) continue;
       PlayerInput.current[eid] = carried ? { ...next, buttons: next.buttons | carried } : next;
