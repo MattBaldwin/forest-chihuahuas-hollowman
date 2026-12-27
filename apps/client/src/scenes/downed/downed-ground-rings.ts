@@ -80,6 +80,9 @@ export class DownedGroundRings {
     const paint = options.paint ?? ((hex: string) => new Color(hex));
     this.pink = paint(options.color);
     this.red = paint(LOW_COLOR);
+    // One hidden ring from the start, so the shader warm-up (which compiles hidden objects too)
+    // compiles its program behind the loading screen, not when a teammate first goes down.
+    this.pool.push(this.make());
   }
 
   /** The rings shown, by entity (tests and debug handles). */
