@@ -26,6 +26,7 @@ At 100 health that is over in about 5 s, and three wind-ups at once cannot be re
   chaser there does: pace along its edge.
 - **Enemies keep 0.6 m between their bodies** (`separationGap`, was 0.3). Two striking side by side leaned into one
   shape on a phone; now they stand about a metre apart or more, except for moments. It holds for every enemy.
+  One in the middle of a blow keeps three quarters of that, or its neighbour would push it off whom it strikes.
 - **No counter.** `ai/turns.ts` reads who has a place off the enemies every tick. A stunned, staggered, blocked, dead,
   watched or removed one has none, so none can leak. One that does not strike within 2 s gives its place up.
 
