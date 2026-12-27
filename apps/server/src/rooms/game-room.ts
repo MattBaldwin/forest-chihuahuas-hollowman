@@ -215,6 +215,8 @@ export class GameRoom extends Room {
         staticPhysics,
         profiler: this.tickMetrics.profiler,
       });
+      // The AI's grid around camp, a slice at a time too, so the first spawns build none (#377).
+      await runInSlices(this.sim.prebuildNav());
       const content = defaultContent();
       const arc = infiltratorArc(content, GameRoom.infiltratorArcId ?? undefined);
       const persona = infiltratorPersona(content, arc);

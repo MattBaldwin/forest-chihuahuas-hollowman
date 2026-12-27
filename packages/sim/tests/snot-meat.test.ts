@@ -399,8 +399,10 @@ describe('Snot Meat (#50)', () => {
     }
   });
 
-  it('never makes an item vanish: stash, ground, carried and escaped always add up', () => {
-    for (const seed of ['p1', 'p2', 'p3', 'p4']) {
+  // One test per seed, so each has the time limit to itself on a busy machine (#334).
+  it.each(['p1', 'p2', 'p3', 'p4'])(
+    'never makes an item vanish: stash, ground, carried and escaped always add up (%s)',
+    (seed) => {
       const rng = createRng(`conserve-${seed}`);
       const at = { a: { x: STASH.x + 6, z: STASH.z + 6 }, b: { x: STASH.x - 6, z: STASH.z - 9 } };
       const f = field(at);
@@ -456,8 +458,8 @@ describe('Snot Meat (#50)', () => {
         expect(stash + total() + carried + escaped).toBe(STOCK);
       }
       f.sim.dispose();
-    }
-  });
+    },
+  );
   it('with nowhere dark to make for, runs on away and is gone only past his escape distance', () => {
     // The ESCAPE state alone: no hideout anywhere, every point walkable, and he is moved
     // straight to each goal he picks.

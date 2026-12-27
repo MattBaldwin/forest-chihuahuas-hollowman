@@ -253,6 +253,8 @@ export class LocalGameHost {
       ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),
     });
     this.sim = sim;
+    // The AI's grid around camp, while still loading, so the first spawns' tick builds none (#377).
+    for (const _ of sim.prebuildNav());
     if (this.options.startPhase) sim.setStartPhase(this.options.startPhase);
     const { displayName, appearance, botAppearances = [] } = this.options;
     const entityId = sim.addPlayer(LOCAL_PLAYER_ID, {

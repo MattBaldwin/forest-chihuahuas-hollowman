@@ -690,6 +690,15 @@ export interface Sim {
   hasStatus(entityId: EntityId, status: StatusEffect): boolean;
   /** The AI's work in the last tick, and how much nav grid it has built (cost reports). */
   aiCost(): AiCounters & { enemies: number; navChunks: number };
+  /**
+   * Build the AI's walkable grid around camp, one chunk per `next()`, returning how many chunks it
+   * built (#377). Loaders drive it before the first tick, so the first enemies' tick builds none;
+   * the grid stays lazy beyond. It reaches the night wave's farthest spawn plus
+   * `navPrebuildMargin`, and builds nothing in a game where no creature the AI drives can come
+   * (no enemy spawns, night wave or wild chihuahuas). The same chunks
+   * would be built lazily otherwise: the sim is the same either way.
+   */
+  prebuildNav(): Generator<void, number, undefined>;
   /** Free the physics world. The sim must not be used afterwards. */
   dispose(): void;
 }
@@ -1786,6 +1795,15 @@ export function createSim(options: SimOptions): Sim {
       enemies: ai.enemies().length,
       navChunks: ai.grid.builtChunks,
     }),
+
+    *prebuildNav() {
+      const encounters = options.chihuahuaEncounters ?? preset.chihuahuaEncounters.enabled;
+      if (!spawnsOn() && !nightWavesOn && !encounters) return 0;
+      const fire = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
+      const reach = content.all(MarkRulesType)[0]?.waves.maxFromCamp ?? 0;
+      const margin = aiOptions?.navPrebuildMargin ?? DEFAULT_AI.navPrebuildMargin;
+      return yield* ai.grid.buildAround(fire.x, fire.z, reach + margin);
+    },
 
     dispose() {
       physics.dispose();

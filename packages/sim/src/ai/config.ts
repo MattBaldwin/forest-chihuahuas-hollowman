@@ -28,6 +28,11 @@ export interface AiConfig {
   navClearance: number;
   /** Steepest ground walked, rise over run (1 = 45°). */
   navMaxSlope: number;
+  /**
+   * Loading builds the grid around camp out to the night wave's farthest spawn plus this, metres
+   * (#377): a wave spawning at its edge paths in over ground already built.
+   */
+  navPrebuildMargin: number;
   /** A goal this close counts as reached, metres. */
   arriveDistance: number;
   /** Moving less than this over `stuckSeconds` while trying to move means stuck: path again. */
@@ -96,6 +101,7 @@ export const DEFAULT_AI: AiConfig = {
   navChunkCells: 64,
   navClearance: 0.3,
   navMaxSlope: 1,
+  navPrebuildMargin: 16,
   arriveDistance: 0.6,
   stuckDistance: 0.25,
   stuckSeconds: 1,
