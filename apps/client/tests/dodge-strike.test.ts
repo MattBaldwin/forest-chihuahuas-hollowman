@@ -5,7 +5,12 @@ import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EASY, FightFraming, type FramingView, underButtons } from '../src/camera/fight-framing';
 import { CHASED, FightView } from '../src/camera/fight-view';
-import { BUTTONS_AT, type CameraInput, ThirdPersonCamera } from '../src/camera/third-person-camera';
+import {
+  BUTTONS_AT,
+  THUMBS,
+  type CameraInput,
+  ThirdPersonCamera,
+} from '../src/camera/third-person-camera';
 import { placeButtons, TOUCH_LAYOUTS } from '../src/input/touch/touch-layout';
 import { PlayerInput } from '../src/input/player-input';
 import { attackStep } from '../src/net/attack-step';
@@ -580,11 +585,22 @@ it('the camera knows where the fighting buttons begin', () => {
   ] as const) {
     const layout = TOUCH_LAYOUTS[name === 'upright' ? 'PORTRAIT' : 'LANDSCAPE'];
     const safe = { top: 0, right: name === 'upright' ? 0 : 47, bottom: 0, left: 0 };
-    const edge = Math.min(
-      ...placeButtons(layout, { ...size, safe }, false)
-        .filter((b) => b.def.id !== 'interact')
-        .map((b) => ((b.x - b.size / 2) / size.width) * 2 - 1),
+    const all = placeButtons(layout, { ...size, safe }, false).filter(
+      (b) => b.def.id !== 'interact',
     );
+    const at = (x: number, of: number) => (x / of) * 2 - 1;
+    // Under the right thumb.
+    const right = all.filter((b) => b.x > size.width / 2);
+    const edge = Math.min(...right.map((b) => at(b.x - b.size / 2, size.width)));
     expect(Math.abs(BUTTONS_AT[name] - edge), `${name}: ${edge}`).toBeLessThan(0.12);
+    // Beside the stick: inside the corner the camera keeps the player's body out of anyway.
+    for (const b of all.filter((b) => b.x <= size.width / 2)) {
+      expect(at(b.x + b.size / 2, size.width), `${name} ${b.def.id}`).toBeLessThan(
+        -THUMBS[name].stick,
+      );
+      expect(-at(b.y - b.size / 2, size.height), `${name} ${b.def.id}`).toBeLessThan(
+        THUMBS[name].stickTop + 0.1,
+      );
+    }
   }
 });

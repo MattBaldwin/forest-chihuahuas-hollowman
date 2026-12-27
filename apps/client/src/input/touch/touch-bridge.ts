@@ -21,6 +21,8 @@ export interface TouchSink {
    * yet, but the body may already draw back for it. False when it lifts or becomes a hold.
    */
   touchReady?(action: TouchAction, ready: boolean): void;
+  /** The system took the touch: a press of `action` not sent yet is taken back. */
+  touchCancel?(action: TouchAction): void;
   /** Whether a held action (crouch) is down, for toggles. */
   isHeld(action: TouchAction): boolean;
 }

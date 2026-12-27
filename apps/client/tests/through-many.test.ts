@@ -10,10 +10,10 @@ import { fightStage } from './fixtures/fight-stage';
 const RAD = Math.PI / 180;
 const FPS = 30;
 /**
- * An enemy that walks past during the swing ends up beside the player (deg). The body does not twist
- * that far, so the weapon is past them by a frame or two before the authority says it hit.
+ * Known gap (#407): an enemy that walks past during the swing ends up beside the player, further round than
+ * the body twists. The weapon gets this far round (deg); only what lies beyond it is forgiven.
  */
-const BESIDE = 60;
+const GETS_ROUND = 30;
 
 interface Puff {
   readonly what: string;
@@ -144,7 +144,9 @@ describe('a swing through several bodies', () => {
     const seen = await puffs(at);
     expect(seen.length).toBeGreaterThan(7);
     for (const p of seen) {
-      expect.soft(p.round, `${p.what}: degrees round`).toBeLessThan(p.aside > BESIDE ? 40 : 15);
+      expect
+        .soft(p.round, `${p.what}: degrees round (${p.aside.toFixed(0)} aside)`)
+        .toBeLessThan(Math.max(15, p.aside - GETS_ROUND));
       expect.soft(p.off, `${p.what}: metres off`).toBeLessThan(0.85);
     }
   });

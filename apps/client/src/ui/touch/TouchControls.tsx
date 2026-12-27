@@ -219,7 +219,7 @@ export function TouchOverlay() {
       const id = el?.dataset.touchButton ?? '';
       const spec = (el && el.dataset.visible === 'true' && SPECS.get(id)) || null;
       const p = local(e);
-      const role = controller.down(e.pointerId, p.x, p.y, spec, spec ? id : '');
+      const role = controller.down(e.pointerId, p.x, p.y, spec, spec ? id : '', e.timeStamp);
       if (role !== 'NONE') {
         e.preventDefault();
         try {

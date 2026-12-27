@@ -3,7 +3,7 @@
  * stick: the sim caps it and carries it out, in prediction and on the authority alike.
  */
 import { INPUT_BUTTON, type InputCommand } from '@fch/protocol';
-import { stepInWanted } from '@fch/sim';
+import { DEFAULT_CHARACTER, stepInWanted } from '@fch/sim';
 import type { LocalPrediction } from './local-prediction';
 
 const ATTACKS = INPUT_BUTTON.ATTACK_LIGHT | INPUT_BUTTON.ATTACK_HEAVY;
@@ -22,15 +22,24 @@ export interface Foe {
   readonly reeling?: boolean;
 }
 
+/** The ground a burning fire's light keeps safe (`CampfireState`). */
+export interface Safe {
+  readonly x: number;
+  readonly z: number;
+  readonly safeRadius: number;
+}
+
 /**
  * How far this tick the attack `cmd` starts or continues should step in towards the nearest of
  * `foes` it is aimed at. With none in reach it is the move's own short step, unless the player is
- * walking: the stick then says how far.
+ * walking: the stick then says how far. It never carries them out of the light of a burning `fire`,
+ * unless they push that way themselves.
  */
 export function attackStep(
   prediction: Pick<LocalPrediction, 'state' | 'swingAhead' | 'previewAttack'>,
   cmd: InputCommand,
   foes: Iterable<Foe>,
+  fire: Safe | null = null,
 ): number {
   const { combat, x, z } = prediction.state;
   const winding = combat.attack && combat.elapsed + 1 < combat.attack.windup;
@@ -52,5 +61,28 @@ export function attackStep(
   }
   const pushed = Math.hypot(cmd.moveX, cmd.moveY) > PUSHED;
   if (near === Infinity && pushed) return 0;
-  return stepInWanted(attack, winding ? combat.elapsed + 1 : 0, near, radius);
+  const step = stepInWanted(attack, winding ? combat.elapsed + 1 : 0, near, radius);
+  if (step === 0 || !fire || (pushed && pushesOut(cmd, x - fire.x, z - fire.z))) return step;
+  return Math.min(step, leftInside(x - fire.x, z - fire.z, fx, fz, fire.safeRadius));
+}
+
+/** Whether the stick is pushed away from the fire, `(x, z)` from it. */
+function pushesOut({ moveX, moveY, yaw }: InputCommand, x: number, z: number): boolean {
+  const wx = -Math.sin(yaw) * moveY + Math.cos(yaw) * moveX;
+  const wz = -Math.cos(yaw) * moveY - Math.sin(yaw) * moveX;
+  return wx * x + wz * z > 0;
+}
+
+/**
+ * How far (m) one can go along (fx, fz) from (x, z) with all of the body still in a circle of
+ * `radius` round the origin; as far as they like from outside it.
+ */
+function leftInside(x: number, z: number, fx: number, fz: number, radius: number): number {
+  const far = Math.hypot(x, z);
+  if (far > radius) return Infinity;
+  const r = radius - DEFAULT_CHARACTER.radius;
+  const along = x * fx + z * fz;
+  // Already at its edge: inwards only.
+  if (far >= r) return along < 0 ? Infinity : 0;
+  return -along + Math.sqrt(along * along + r * r - far * far);
 }
