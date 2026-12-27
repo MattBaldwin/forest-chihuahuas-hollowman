@@ -46,7 +46,12 @@ const LATCHED: ReadonlySet<Action> = new Set([
   'dodge',
   'interact',
   'flashlight',
+  'jump',
+  'block',
 ]);
+
+/** Those that count while held too: a key already down when the pointer lock arrives is held. */
+const ALSO_HELD: ReadonlySet<Action> = new Set(['jump', 'block']);
 
 /** Each held (or latched) action's input button. */
 const ACTION_BUTTONS: Partial<Record<Action, number>> = {
@@ -129,6 +134,8 @@ export class PlayerInput implements TouchSink {
   /** Buttons of the last command, and the latched ones let go since it was sampled. */
   private lastButtons = 0;
   private released = 0;
+  /** Buttons tapped a second time before the first tap was sampled: it follows (#310). */
+  private twice = 0;
   /** The button a resting finger is about to press (`touchReady`). */
   private ready = 0;
   /**
@@ -291,12 +298,20 @@ export class PlayerInput implements TouchSink {
     this.ready = ready ? (ACTION_BUTTONS[action] ?? 0) : 0;
   }
 
+  touchCancel(action: TouchAction): void {
+    this.pressed.delete(action);
+    this.twice &= ~(ACTION_BUTTONS[action] ?? 0);
+  }
+
   isHeld(action: TouchAction): boolean {
     return this.held.has(action);
   }
 
   private setHeld(action: Action, down: boolean): void {
-    if (down && !this.held.has(action) && LATCHED.has(action)) this.pressed.add(action);
+    if (down && !this.held.has(action) && LATCHED.has(action)) {
+      if (this.pressed.has(action)) this.twice |= ACTION_BUTTONS[action] ?? 0;
+      this.pressed.add(action);
+    }
     if (down) this.held.add(action);
     else {
       if (this.held.has(action) && LATCHED.has(action))
@@ -313,7 +328,8 @@ export class PlayerInput implements TouchSink {
   private holdKeysAlreadyDown(): void {
     for (const code of this.keysDown) {
       const action = ACTION_BY_CODE.get(code);
-      if (!action || LATCHED.has(action) || action === 'shoulderSwap') continue;
+      if (!action || action === 'shoulderSwap') continue;
+      if (LATCHED.has(action) && !ALSO_HELD.has(action)) continue;
       this.held.add(action);
     }
   }
@@ -322,6 +338,7 @@ export class PlayerInput implements TouchSink {
     this.held.clear();
     this.pressed.clear();
     this.released = 0;
+    this.twice = 0;
     this.ready = 0;
     this.touchX = this.touchY = 0;
     this.touchSprint = false;
@@ -374,7 +391,10 @@ export class PlayerInput implements TouchSink {
       if (button & again) buttons &= ~button;
       else {
         buttons |= button;
-        this.pressed.delete(action);
+        if (this.twice & button) {
+          this.twice &= ~button;
+          this.released |= button;
+        } else this.pressed.delete(action);
       }
     }
     this.lastButtons = buttons;

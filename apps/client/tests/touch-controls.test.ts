@@ -189,6 +189,45 @@ describe('TouchController: multi-touch pointer simulation (#219)', () => {
     expect(input.sample(4).buttons & INPUT_BUTTON.ATTACK_LIGHT).toBe(0);
   });
 
+  it('attack: a tap whose lift a slow frame held up is still a tap, and a hold a hold', () => {
+    vi.useFakeTimers();
+    const { c } = controller();
+    const t = performance.now();
+    // At 4 fps: handled 480 ms after the finger landed, and its lift as long after that.
+    vi.advanceTimersByTime(480);
+    c.down(5, 330, 700, spec('attack'), 'attack', t);
+    vi.advanceTimersByTime(490);
+    c.up(5);
+    expect(input.sample(1).buttons).toBe(INPUT_BUTTON.ATTACK_LIGHT);
+    expect(input.sample(2).buttons).toBe(0);
+    // Really held, it is a heavy attack all the same, a little later than on time.
+    c.down(7, 330, 700, spec('attack'), 'attack', performance.now() - 480);
+    vi.advanceTimersByTime(1100);
+    expect(input.sample(3).buttons).toBe(INPUT_BUTTON.ATTACK_HEAVY);
+    c.up(7);
+    expect(input.sample(4).buttons).toBe(0);
+  });
+
+  it.each([
+    ['attack', INPUT_BUTTON.ATTACK_LIGHT],
+    ['dodge', INPUT_BUTTON.DODGE],
+    ['jump', INPUT_BUTTON.JUMP],
+    ['block', INPUT_BUTTON.BLOCK],
+    ['interact', INPUT_BUTTON.INTERACT],
+  ] as const)('%s: a tap within one frame is one press, and two are two', (id, button) => {
+    const { c } = controller();
+    const tap = () => {
+      c.down(3, 330, 700, spec(id), id);
+      c.up(3);
+    };
+    const down = (tick: number) => (input.sample(tick).buttons & button) !== 0;
+    tap();
+    expect([1, 2, 3].map(down)).toEqual([true, false, false]);
+    tap();
+    tap();
+    expect([4, 5, 6, 7, 8].map(down)).toEqual([true, false, true, false, false]);
+  });
+
   it('a finger on the attack button also turns the camera as it slides', () => {
     const { c } = controller();
     c.down(5, 330, 700, spec('attack'), 'attack');

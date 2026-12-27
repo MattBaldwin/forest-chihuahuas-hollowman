@@ -216,7 +216,6 @@ const dodge = await centre(page, 'dodge');
 const crouch = await centre(page, 'crouch');
 const CROUCH = (env.CROUCH ?? '').split(',').filter(Boolean).map(Number);
 const jump = await centre(page, 'jump');
-const block = await centre(page, 'block');
 const light = await centre(page, 'flashlight');
 const BLOCK = (env.BLOCK ?? '').split(',').filter(Boolean).map(Number);
 const stickBox = (await page.getByTestId('touch-stick').boundingBox())!;
@@ -246,7 +245,8 @@ for (let i = -settle; i < total; i++) {
     if (i === Math.round((s + 0.07) * FPS)) await touch(cdp, 4, null);
   }
   for (const [k, s] of BLOCK.entries())
-    if (i === Math.round(s * FPS)) await touch(cdp, 6, k % 2 ? null : block);
+    // (Found when pressed: the button may only come when there is someone to block.)
+    if (i === Math.round(s * FPS)) await touch(cdp, 6, k % 2 ? null : await centre(page, 'block'));
   if (env.LIGHT && i === -settle) await touch(cdp, 7, light);
   if (env.LIGHT && i === -settle + 2) await touch(cdp, 7, null);
   if (env.MOVE && i === Math.round(0.2 * FPS)) {
