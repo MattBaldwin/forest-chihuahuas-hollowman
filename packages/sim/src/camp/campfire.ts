@@ -229,7 +229,8 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
         const seconds = fireOf(itemId)?.fuelSeconds;
         if (seconds === undefined) return refuse('NOT_FUEL');
         if (!inReach(player)) return refuse('OUT_OF_REACH');
-        if (fuel() >= tier.fuelMax) return refuse('FULL');
+        // A feed mostly wasted is refused and the item kept: less than half of it fits (#393).
+        if (tier.fuelMax - fuel() < seconds / 2) return refuse('FULL');
         if (!has(player, itemId)) return refuse('NO_ITEM');
         // All or nothing, and exactly one: the pack loses the item only as the fire gains it.
         if (!deps.inventory.take(player, [{ itemId, count: 1 }], 'USED')) return refuse('NO_ITEM');

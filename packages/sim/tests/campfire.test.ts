@@ -4,6 +4,7 @@ import {
   ItemType,
   LightType,
   RecipeType,
+  SessionPresetType,
   loadGameContent,
 } from '@fch/content';
 import type { SimEvent } from '@fch/protocol';
@@ -53,11 +54,14 @@ function scene(
     night?: boolean;
     stash?: Record<string, number>;
     content?: ReturnType<typeof loadGameContent>;
+    /** Single player runs its own day/night pace (the playable build's). */
+    solo?: boolean;
   } = {},
 ): Scene {
   const sim = createSim({
     seed: 'campfire',
-    mode: 'MULTIPLAYER',
+    mode: o.solo ? 'SINGLE_PLAYER' : 'MULTIPLAYER',
+    ...(o.solo ? { enemySpawns: false } : {}),
     content: o.content ?? CONTENT,
     staticWorld: FLAT_GROUND,
     campfireOn: o.on ?? true,
@@ -288,6 +292,104 @@ describe('feeding the fire (#52)', () => {
     expect(ofType(s.sim.events.drain(), 'CAMPFIRE').filter((e) => e.reason === 'FED')).toHaveLength(
       3,
     );
+  });
+});
+
+describe('the fire through the first night (#393)', () => {
+  const STICK = CONTENT.require(ItemType, 'item.stick').fire!.fuelSeconds!;
+  const PACE = CONTENT.require(SessionPresetType, 'session-preset.single-player').phaseSeconds;
+  /** The first dawn, seconds from the start (the playable build's pace). */
+  const DAWN = PACE.DAY + PACE.DUSK + PACE.NIGHT;
+  /** Seconds of burning left in it. */
+  const left = (s: Scene) => s.sim.campfire!.state().fuel / TIER.burnPerSecond;
+
+  /** A single-player game whose one player feeds three wood at `at` seconds; is it lit at dawn? */
+  function night(at: number | null) {
+    const s = scene({ solo: true, players: { a: { x: 1.5, z: 0 } } });
+    const fire = s.sim.campfire!;
+    let outAt: number | null = null;
+    let fed = 0;
+    s.run(TPS * DAWN + 1, () => {
+      const now = s.sim.tick / TPS;
+      if (at !== null && fed === 0 && now >= at) {
+        s.sim.giveItem('a', 'item.wood', 3);
+        for (let i = 0; i < 3; i++) {
+          expect(s.sim.handleIntent('a', { type: 'ADD_FUEL', itemId: 'item.wood' })).toEqual({
+            ok: true,
+          });
+        }
+        fed = 3;
+        expect(s.count('a', 'item.wood')).toBe(0);
+      }
+      if (outAt === null && !fire.state().lit) outAt = now;
+    });
+    expect(s.sim.phase).toBe('DAWN');
+    return { s, outAt, lit: fire.state().lit };
+  }
+
+  it('starts with the same 800 s as before and holds three wood more whenever they are fed', () => {
+    const s = scene({ solo: true });
+    expect(left(s)).toBeCloseTo(800, 0);
+    expect(TIER.fuelMax - s.sim.campfire!.state().fuel).toBeGreaterThanOrEqual(3 * WOOD);
+    expect(DAWN).toBe(1020);
+  });
+
+  it('three wood fed a minute in keep it lit past dawn', () => {
+    const { s, outAt, lit } = night(60);
+    expect(outAt).toBeNull();
+    expect(lit).toBe(true);
+    // Fed from the start's own fuel: all of it went in (1077 s in all).
+    expect(left(s) + DAWN).toBeCloseTo((TIER.fuelMax * FIRE.startShare + 3 * WOOD) / 1.3, -1);
+  });
+
+  it('the same three fed late, at 700 s, keep it lit past dawn too', () => {
+    const { outAt, lit } = night(700);
+    expect(outAt).toBeNull();
+    expect(lit).toBe(true);
+  });
+
+  it('unfed, it still goes out at about 800 s, before dawn', () => {
+    const { outAt, lit } = night(null);
+    expect(lit).toBe(false);
+    expect(outAt).not.toBeNull();
+    expect(outAt!).toBeGreaterThan(795);
+    expect(outAt!).toBeLessThan(805);
+  });
+
+  it('a feed less than half of which fits is refused, and the item stays in the pack', () => {
+    const s = scene({ players: { a: { x: 1.5, z: 0 } } });
+    const fire = s.sim.campfire!;
+    const add = (itemId: string) => s.sim.handleIntent('a', { type: 'ADD_FUEL', itemId });
+    s.sim.giveItem('a', 'item.wood', 2);
+    s.sim.giveItem('a', 'item.stick', 1);
+    // Just under half a wood of room: wood refused, the stick (all of it fits) taken.
+    fire.setFuel(TIER.fuelMax - WOOD / 2 + 1);
+    expect(add('item.wood')).toEqual({ ok: false, reason: 'FULL' });
+    expect(s.count('a', 'item.wood')).toBe(2);
+    expect(fire.state().fuel).toBeCloseTo(TIER.fuelMax - WOOD / 2 + 1, 5);
+    expect(add('item.stick')).toEqual({ ok: true });
+    expect(s.count('a', 'item.stick')).toBe(0);
+    // Exactly half a wood of room: taken, and the rest of it is lost to the full fire.
+    fire.setFuel(TIER.fuelMax - WOOD / 2);
+    expect(add('item.wood')).toEqual({ ok: true });
+    expect(s.count('a', 'item.wood')).toBe(1);
+    expect(fire.state().fuel).toBe(TIER.fuelMax);
+    // A stick with less than half of it fitting: refused, kept.
+    s.sim.giveItem('a', 'item.stick', 1);
+    fire.setFuel(TIER.fuelMax - STICK / 2 + 1);
+    expect(add('item.stick')).toEqual({ ok: false, reason: 'FULL' });
+    expect(s.count('a', 'item.stick')).toBe(1);
+  });
+
+  it('an unfed fire shrinks with the seconds it has left exactly as it did when it held 1040', () => {
+    // Before #393: it held 1040 and stayed full down to half of that.
+    const before = { def: { ...FIRE, fullAtShare: 0.5 }, tier: { ...TIER, fuelMax: 1040 } };
+    for (let fuel = 0; fuel <= 1040; fuel += 10) {
+      expect(radiusForFuel(FIRE, TIER, fuel / TIER.fuelMax)).toBeCloseTo(
+        radiusForFuel(before.def, before.tier, fuel / 1040),
+        9,
+      );
+    }
   });
 });
 
