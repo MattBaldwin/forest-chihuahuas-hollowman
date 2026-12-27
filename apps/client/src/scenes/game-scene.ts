@@ -481,6 +481,9 @@ export function createGameScene({
   let stopResize = () => {};
   let stopRestore = () => {};
   let rigs: LoadedPlayerRigs | null = null;
+  // Whether the bodies are chosen (the new people, #326): until then a view made for someone who
+  // appears while loading (a start at night) got the player's old body (combat lane, #393).
+  let bodiesReady = false;
   /** The shared camp stash's crate (#38), placed from the authority's stash events. */
   let stash: CampStashView | null = null;
   // True from the moment the load asks for the lantern and rigs, so `unload` releases only what
@@ -811,8 +814,8 @@ export function createGameScene({
       combat?.forget(id);
       view.dispose();
     }
-    // Views wait for the rig; load() syncs every entity once it is ready.
-    if (!rigs) return;
+    // Views wait for the rig and the bodies; load() syncs every entity once they are ready.
+    if (!rigs || !bodiesReady) return;
     for (const id of added) {
       const entity = session?.mirror.get(id);
       if (!entity || views.has(id) || wilds.has(id)) continue;
@@ -1263,6 +1266,7 @@ export function createGameScene({
           followPeople = NewPeople.follow;
         }
       }
+      bodiesReady = true;
       syncViews({ added: [...session.mirror.ids()], removed: [] });
 
       // Size the camera and the post targets before the warm-up (`onResize` applies the current
@@ -1930,6 +1934,7 @@ export function createGameScene({
         holdsAssets = false;
       }
       rigs = null;
+      bodiesReady = false;
       if (stash) scene.remove(stash.root);
       stash = null;
       // Sites and bundles first: the terrain's dispose frees what its chunks still hold.

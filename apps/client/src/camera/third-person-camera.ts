@@ -270,6 +270,11 @@ const BLENDED_KEYS = [
   'roomDistance',
 ] as const satisfies readonly (keyof CameraConfig)[];
 
+/** In a fight, the highest the look may tilt the view, radians: level (#393). */
+export const FIGHT_LOOK_UP = 0;
+/** How fast the view comes down to level as a fight starts, and back as it ends (1/s). */
+const FIGHT_LEVEL_RATE = 3;
+
 export interface CameraInput {
   /** Character feet position (interpolated). */
   focus: Vec3;
@@ -336,6 +341,8 @@ export class ThirdPersonCamera {
   private beneath = false;
   /** The fighting view: [0] how far it is in (0..1), [1] how fast that changes (1/s). */
   private readonly fight = new Float64Array(2);
+  /** How far a fight has brought the view down to level (0..1), eased gently (#393). */
+  private readonly levelled = new Float64Array(2);
   /** How far it is in behind a player who dodged past someone (0..1), and how fast (1/s). */
   private readonly centre = new Float64Array(2);
   /** [0]: how long the nearest has been out of the picture (s). */
@@ -599,17 +606,19 @@ export class ThirdPersonCamera {
     // The boom orbits the pivot at the look plus `viewPitch`; the camera looks along the look
     // plus `aimTilt` (the same on the landscape rig, where both are 0).
     const viewPitch = c.viewPitch + c.fightPitch * fight;
+    // In a fight the view never looks above level (#393: looking up, the camera sank under the
+    // player's chest and saw the sky, the foe out of view). Eased with the fight itself.
+    spring(this.levelled, fights && !input.aiming ? 1 : 0, FIGHT_LEVEL_RATE, dt);
+    const look = input.pitch - this.levelled[0]! * Math.max(0, input.pitch - FIGHT_LOOK_UP);
     // Under a roof the whole view tilts up until the boom is level, or its edge would push the
     // camera onto their head.
-    const lift = Math.max(0, -(input.pitch + viewPitch)) * this.level;
-    const pitch = clamp(input.pitch + viewPitch + lift, -MAX_PITCH, MAX_PITCH);
+    const lift = Math.max(0, -(look + viewPitch)) * this.level;
+    const pitch = clamp(look + viewPitch + lift, -MAX_PITCH, MAX_PITCH);
     // The same number when the two tilts match (the landscape rig): reused rather than computed
     // again, because a second double handed to the camera's rotation was boxed on the heap every
     // frame (about 16 B a frame since #273; measured in #277). The upright rig still pays it.
     const aim =
-      c.aimTilt === viewPitch
-        ? pitch
-        : clamp(input.pitch + c.aimTilt + lift, -MAX_PITCH, MAX_PITCH);
+      c.aimTilt === viewPitch ? pitch : clamp(look + c.aimTilt + lift, -MAX_PITCH, MAX_PITCH);
     const sinYaw = Math.sin(input.yaw);
     const cosYaw = Math.cos(input.yaw);
     const cosPitch = Math.cos(pitch);
@@ -652,7 +661,7 @@ export class ThirdPersonCamera {
     // one without meeting what they crawled under, unless it is itself cut short.
     this.beneath = false;
     if (collider && this.level > 0.01 && allowed === distance && distance > 1e-6) {
-      const high = clamp(input.pitch + viewPitch, -MAX_PITCH, MAX_PITCH);
+      const high = clamp(look + viewPitch, -MAX_PITCH, MAX_PITCH);
       for (let k = 1; k <= RISE_STEPS && !this.beneath; k++) {
         const t = k / RISE_STEPS;
         const up = Math.min(high, 0) * t + Math.max(high, 0);

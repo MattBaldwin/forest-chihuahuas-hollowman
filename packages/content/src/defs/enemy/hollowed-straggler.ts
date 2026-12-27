@@ -2,7 +2,8 @@ import EnemyType from '../../types/enemy';
 
 /**
  * Playable build 1 only (#393, combat lane's numbers): the day's visitor, a Hollowed that a
- * beginner who only taps Attack with bare hands beats at 3–4 fps, ending at about half health. The
+ * beginner who only taps Attack with bare hands beats at 3–4 fps: a tap every 2 s wins with about
+ * half health after 6 hits (supervisor's target, combat lane's count). The
  * night wave keeps `enemy.hollowed`. Otherwise a copy of it:
  *
  * The Hollowed (#46; bible → Minions: "shamble, then sprint"): former campers, emptied out. The
@@ -18,7 +19,7 @@ export default EnemyType.define({
   id: 'enemy.hollowed-straggler',
   name: 'Hollowed',
   model: 'models/enemies/hollowed',
-  healthMax: 20,
+  healthMax: 12,
   stats: { DAMAGE: 8 },
   moveset: 'moveset.claws',
   xpTier: 1,
