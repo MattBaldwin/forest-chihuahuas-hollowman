@@ -426,6 +426,12 @@ export function createGameScene({
       .then(rebakeIfLost)
       .then(() => still.invalidate());
   };
+  /** Whether the local player is down, as the authority last said (#393: the camera's view). */
+  function localDowned(): boolean {
+    const { localEntityId, entities } = gameStore.getState();
+    return localEntityId !== null && !!entities[localEntityId]?.player?.downed;
+  }
+
   function rebakeIfLost() {
     if (!impostorsLost || !vegetation) return;
     impostorsLost = false;
@@ -1168,6 +1174,8 @@ export function createGameScene({
         const mirrored =
           inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
         cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
+        // Down: look down on the body, never up from a fight's framing (#393).
+        cameraInput.downed = localDowned();
         camera.update(cameraInput, dt);
         // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
         // line meets the ground far ahead (#273). The local beam and the aim sent to the authority
