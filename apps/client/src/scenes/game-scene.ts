@@ -111,7 +111,7 @@ import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
-import { lookTrial } from './look-trial/flag';
+import { lookTrial, trialStamp } from './look-trial/flag';
 import type { LookTrial } from './look-trial/look-trial';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
@@ -416,7 +416,10 @@ export function createGameScene({
       // world now, while the sim worker generates the same world for the authority (#161).
       const early: { seed: string; world: Promise<LoadedWorld> } | null =
         launch?.mode === 'SINGLE_PLAYER'
-          ? { seed: SINGLE_PLAYER_SEED, world: loadClientWorld(SINGLE_PLAYER_SEED) }
+          ? {
+              seed: SINGLE_PLAYER_SEED,
+              world: loadClientWorld(SINGLE_PLAYER_SEED, undefined, trialStamp(location.search)),
+            }
           : null;
       early?.world.catch(() => undefined); // awaited below; a failed connect drops it
       // Connect first: if it fails, nothing else has been allocated yet. A multiplayer game
@@ -509,7 +512,7 @@ export function createGameScene({
       pings = new ScenePings({
         host: renderer.domElement.parentElement ?? document.body,
         camera: camera.camera,
-        heightAt: (x, z) => terrain.heightAt(x, z),
+        heightAt: (x, z) => (trial ? trial.heightAt(x, z) : terrain.heightAt(x, z)),
       });
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
@@ -717,8 +720,12 @@ export function createGameScene({
         scene.add(trial.root);
         camera.setCollider(trial.boom(cameraCollider));
         const drawn = trial;
+        // Single player's world has this place in it (`trialStamp`); a server's has not.
+        drawn.stamped = (worldData.solids?.length ?? 0) > 0;
         rigs = trial.player.dress(loadedRigs);
-        views.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
+        views.lift = wilds.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
+        gathering.lift = (x, z) => drawn.heightAt(x, z) - queries.heightAt(x, z);
+        for (const root of gathering.roots) drawn.found(root);
         campfire.root.position.y = drawn.heightAt(0, 0);
         campfire.root.traverse((o) => {
           const m = (o as Mesh).material as Material | undefined;
@@ -729,8 +736,7 @@ export function createGameScene({
         atmosphere.post.toneMapping = ToneMappingMode.ACES_FILMIC;
         // On no layer, not only hidden: the warm-up then leaves its program out.
         atmosphere.sky.mesh.layers.disableAll();
-        for (const o of [terrain.root, vegetation.root, lantern.scene, ...gathering.roots])
-          o.removeFromParent();
+        for (const o of [terrain.root, vegetation.root, lantern.scene]) o.removeFromParent();
         shafts?.mesh.removeFromParent();
       }
       syncViews({ added: [...session.mirror.ids()], removed: [] });

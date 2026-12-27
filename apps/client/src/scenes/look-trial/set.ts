@@ -918,36 +918,38 @@ export function chair(canvasColor: string, taken = false): SetPiece {
 }
 
 /** A felled log to sit on: bark round it, pale rings at the sawn ends. */
-export function log(length: number, radius: number, seed: string): BufferGeometry {
+export function log(length: number, radius: number, seed: string, sides = 16): BufferGeometry {
   const rng = createRng(seed);
   const b = new Builder();
   const bark = c('#7b6650');
   const cut = c('#d6ad74');
   const stops = [];
-  for (let k = 0; k <= 8; k++) {
-    const t = k / 8;
+  // Seen from afar it is straight, with plain ends.
+  const n = sides < 16 ? 2 : 8;
+  for (let k = 0; k <= n; k++) {
+    const t = k / n;
     stops.push({
       at: V((t - 0.5) * length, radius * 0.82 + 0.03 * Math.sin(t * 6), 0.05 * Math.sin(t * 4)),
       radius: radius * (1.06 - 0.12 * t) * rng.float(0.98, 1.03),
       color: bark,
     });
   }
-  tube(b, stops, 16, (a) => 1 + 0.035 * Math.sin(a * 5) + 0.02 * Math.sin(a * 9 + 1), 2);
-  for (const k of [0, 8]) {
+  tube(b, stops, sides, (a) => 1 + 0.035 * Math.sin(a * 5) + 0.02 * Math.sin(a * 9 + 1), 2);
+  for (const k of [0, n]) {
     const s = stops[k]!;
-    const n = V(k ? 1 : -1, 0, 0);
-    const middle = b.vertex(s.at, n, cut.clone().multiplyScalar(0.7), 0, 0);
+    const face = V(k ? 1 : -1, 0, 0);
+    const middle = b.vertex(s.at, face, cut.clone().multiplyScalar(0.7), 0, 0);
     let last = middle;
-    for (const f of [0.3, 0.55, 0.8, 0.94, 1]) {
+    for (const f of sides < 16 ? [0.3, 1] : [0.3, 0.55, 0.8, 0.94, 1]) {
       const first = b.count;
-      for (let i = 0; i <= 16; i++) {
-        const a = (i / 16) * 6.283;
+      for (let i = 0; i <= sides; i++) {
+        const a = (i / sides) * 6.283;
         const p = s.at
           .clone()
           .add(V(0, Math.cos(a) * s.radius * f * 1.02, Math.sin(a) * s.radius * f * 1.02));
-        b.vertex(p, n, f === 1 ? bark : cut.clone().multiplyScalar(f === 0.55 ? 0.8 : 1), 0, 0);
+        b.vertex(p, face, f === 1 ? bark : cut.clone().multiplyScalar(f === 0.55 ? 0.8 : 1), 0, 0);
       }
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < sides; i++) {
         const q = f === 0.3 ? null : last + i;
         const o = first + i;
         const tri = (x: number, y: number, z: number) =>

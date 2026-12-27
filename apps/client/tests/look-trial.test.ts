@@ -413,13 +413,13 @@ describe('look trial: the menu choice and the walk', () => {
 
   it('leaves the input alone in the open', () => {
     const cmd = { moveX: 0.3, moveY: 0.8, yaw: 0.7 };
-    steer(cmd, { x: 0, z: 0 }, [{ x: 5, z: 5, r: 0.5 }]);
+    steer(cmd, { x: 0, z: 0 }, [{ x: 5, z: 5, r: 0.5, h: 1 }]);
     expect(cmd.moveX).toBeCloseTo(0.3);
     expect(cmd.moveY).toBeCloseTo(0.8);
   });
 
   it('keeps out of a tent from every side, and lets whoever slides along it go on', () => {
-    const tent: Slab = { x: 0, z: 0, yaw: 0.5, w: 1.1, d: 1.6 };
+    const tent: Slab = { x: 0, z: 0, yaw: 0.5, w: 1.1, d: 1.6, h: 1 };
     const [sin, cos] = [Math.sin(tent.yaw), Math.cos(tent.yaw)];
     let held = 0;
     for (let a = 0; a < 6.28; a += 0.1)
@@ -446,7 +446,7 @@ describe('look trial: the menu choice and the walk', () => {
   });
 
   it('slides round a trunk instead of through it', () => {
-    const { at, nearest } = walk({ x: 0.1, z: 0 }, 0, 80, [{ x: 0, z: -5, r: 0.5 }]);
+    const { at, nearest } = walk({ x: 0.1, z: 0 }, 0, 80, [{ x: 0, z: -5, r: 0.5, h: 1 }]);
     expect(nearest).toBeGreaterThan(0.1);
     expect(at.z).toBeLessThan(-6);
   });
@@ -456,7 +456,7 @@ describe('look trial: the menu choice and the walk', () => {
       const { at } = walk({ x: 2, z: 0 }, yaw, 1500, []);
       expect(Math.abs(at.x)).toBeLessThan(36);
       expect(at.z).toBeGreaterThan(-80);
-      expect(at.z).toBeLessThan(28);
+      expect(at.z).toBeLessThan(30);
     }
   });
 

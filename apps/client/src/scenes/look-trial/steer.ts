@@ -3,6 +3,8 @@ export interface Post {
   x: number;
   z: number;
   r: number;
+  /** Its height. */
+  h: number;
 }
 
 /** The same with corners, a tent or a log: half its width and half its depth, turned by `yaw`. */
@@ -12,10 +14,11 @@ export interface Slab {
   yaw: number;
   w: number;
   d: number;
+  h: number;
 }
 
 /** Where the forest is deep enough to walk in: an oval round the trail, ending before the tower. */
-const WOOD = { x: 0, z: -22, rx: 34, rz: 48 };
+export const WOOD = { x: 0, z: -22, rx: 34, rz: 50 };
 /** The player's own width, and how early they start to turn. */
 const BODY = 0.38;
 

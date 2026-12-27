@@ -271,5 +271,6 @@ export function worldColliders(world: WorldData): {
   const primitives = world.logs.map(logCollider);
   for (let i = 0; i < world.trees.x.length; i++) primitives.push(treeCollider(world.trees, i));
   for (const b of world.blockers) primitives.push(blockerCollider(b));
+  if (world.solids) primitives.push(...world.solids);
   return { heightfields: [world.heightmap], primitives };
 }

@@ -1,3 +1,4 @@
+import type { WorldStamp } from '@fch/worldgen';
 import type { TexturePixels } from '../scenes/flora/texture-pixels';
 import type { ClientWorld } from './build';
 import type { FromWorldWorker, ToTextureWorker, ToWorldWorker } from './messages';
@@ -123,14 +124,17 @@ function request<In, Out>(
 export async function loadClientWorld(
   seed: string,
   timeoutMs = WORLD_WORKER_TIMEOUT_MS,
+  stamp?: WorldStamp | Promise<WorldStamp | undefined>,
 ): Promise<LoadedWorld> {
   warmWorldWorker();
+  const place = stamp ? await stamp : undefined;
+  warmWorldWorker(); // the pair may have been retired meanwhile
   const pair = workers!;
   const [world, textures] = await Promise.all([
     request(
       pair,
       pair.world,
-      { type: 'BUILD', id: nextId++, seed },
+      { type: 'BUILD', id: nextId++, seed, ...(place ? { stamp: place } : {}) },
       (r) => (r.type === 'BUILT' ? unpack<ClientWorld>(r.world) : undefined),
       timeoutMs,
     ),

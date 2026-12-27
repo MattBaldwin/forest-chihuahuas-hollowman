@@ -1,4 +1,5 @@
 import { createRng, type Rng } from '@fch/shared';
+import type { WorldStamp } from '@fch/worldgen';
 import {
   Box3,
   BufferAttribute,
@@ -15,8 +16,10 @@ import {
   Quaternion,
   SphereGeometry,
   SRGBColorSpace,
+  InstancedBufferAttribute,
   type Texture,
   Vector3,
+  type MeshStandardMaterial,
   type InstancedMesh,
   type Object3D,
 } from 'three';
@@ -76,7 +79,10 @@ import { grove, type Tree, GIRTH } from './grove';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
 import { type Caster, type Level, Scatter, triangles } from './scatter';
-import { type Post, type Slab, steer } from './steer';
+import { edgeOf, TRUNK } from './edge';
+import { stampOf } from './stamp';
+import place from './stamp.json';
+import { type Post, type Slab, steer, WOOD } from './steer';
 import { CANVAS, chair, log, type SetPiece, tent, tower } from './set';
 import { createSky } from './sky';
 import { barkDetail, birchDetail, leafAtlas, rockDetail, plateDetail } from './textures';
@@ -120,6 +126,12 @@ interface Placed {
 const LOW_DETAIL = 0.42;
 /** What people made keeps its finest model out to here (m), on Low and otherwise. */
 const KEEP = { low: 6, high: 12 } as const;
+
+/** What can be gathered or searched here, which plants keep clear of: metres. */
+const FOUND = [
+  ...place.nodes.map((n) => ({ x: n.x, z: n.z, r: 0.62 * n.size })),
+  ...place.sites.flatMap((s) => s.parts.map((p) => ({ x: p.x, z: p.z, r: 0.6 }))),
+];
 
 /**
  * The look trial's scene (#315): replaces the terrain, forest, sites and sky of the real game when
@@ -281,6 +293,14 @@ export class LookTrial {
       color: '#c3a795',
     });
     this.materials.push(hearth);
+    // The same surfaces for what can be gathered and searched, so it needs no shader of its own.
+    this.bare = (color) =>
+      trialMaterial({ detail: rock, lay: 'bind', scale: 0.55, tone: 0.85, bump: 1.1, color });
+    this.cards = (map) => {
+      const m = trialMaterial({ leaves: map, through: 0.7, wind: true, color: tone });
+      m.alphaToCoverage = leaves.alphaToCoverage;
+      return m;
+    };
     for (const m of [leaves, wood, pale, pine, timber, canvas])
       m.alphaToCoverage = quality.msaaSamples > 0 && !plainNear();
     this.forest(leaves, wood, pale, pine);
@@ -373,7 +393,7 @@ export class LookTrial {
       const k = (i - 1.5) * 1.02;
       const [x, z] = [row.x + Math.cos(toDark) * k, row.z - Math.sin(toDark) * k];
       put(chair(CANVAS, i === 1), x, z, toDark, 1.12, 0.4, i === 1);
-      this.posts.push({ x, z, r: 0.4 });
+      this.posts.push({ x, z, r: 0.4, h: 1 });
       if (i === 1) this.figures.place('sitting', x, groundHeight(x, z), z, toDark, 1.12);
     }
     // One more stands where the trail bends, facing whoever comes; and one guardian keeps watch.
@@ -394,7 +414,7 @@ export class LookTrial {
       mesh.customDepthMaterial = this.gaps;
       this.root.add(mesh);
       this.stand([geometry], { x, z, yaw, size: 1 });
-      if (r) this.posts.push({ x, z, r });
+      if (r) this.posts.push({ x, z, r, h: 0.5 });
     }
     const seat = trialMaterial({ detail: bark, lay: 'uv', scale: 0.7, tone: 0.9, bump: 1.2 });
     this.materials.push(seat);
@@ -408,12 +428,12 @@ export class LookTrial {
       mesh.castShadow = mesh.receiveShadow = true;
       this.root.add(mesh);
       this.stand([mesh.geometry], { x, z, yaw, size: 1 });
-      this.slabs.push({ x, z, yaw, w: len / 2, d: r });
+      this.slabs.push({ x, z, yaw, w: len / 2, d: r, h: 2 * r });
     }
     this.leave(props);
     this.hang(props);
     // Last, round everything that stands.
-    this.undergrowth(leaves, stones, hearth);
+    this.undergrowth(leaves, stones, hearth, wood);
     ground.press((x, z) => Math.min(this.footprints.gap(x, z), this.fromRock(x, z)));
   }
 
@@ -458,6 +478,8 @@ export class LookTrial {
       keep?: number;
     } = {},
   ): void {
+    if (this.growing)
+      at = at.filter((p) => FOUND.every((f) => Math.hypot(f.x - p.x, f.z - p.z) > f.r));
     const matrices = new Float32Array(at.length * 16);
     const colors = new Float32Array(at.length * 3);
     const m = new Matrix4();
@@ -619,10 +641,10 @@ export class LookTrial {
     });
     kinds.forEach((k, i) => {
       const r = i < 3 ? 0.55 : i < 5 || i > 6 ? 0.2 : 0.42;
-      for (const t of k.at) this.posts.push({ x: t.x, z: t.z, r: r * t.size });
+      for (const t of k.at) this.posts.push({ x: t.x, z: t.z, r: r * t.size, h: 7 * t.size });
     });
     // The whole foot of the tower: among its beams the camera sees nothing else.
-    this.posts.push({ ...TOWER, r: 7.5 });
+    this.posts.push({ ...TOWER, r: 7.5, h: 14 });
     this.trunks = all;
   }
 
@@ -634,7 +656,7 @@ export class LookTrial {
     if (hold[1] * at.size > 1.15 && Math.min(hold[0], hold[2]) * at.size > 0.6)
       this.blocks.push(...rowOf(at, y, hold));
     if (hold[1] * at.size > 0.8 && Math.min(hold[0], hold[2]) * at.size > 0.5)
-      this.slabs.push({ ...at, w: hold[0] * at.size, d: hold[2] * at.size });
+      this.slabs.push({ ...at, w: hold[0] * at.size, d: hold[2] * at.size, h: hold[1] * at.size });
   }
   private readonly blocks: Block[] = [];
   /** What nobody walks through, besides `posts`: tents, huts and logs. */
@@ -705,7 +727,7 @@ export class LookTrial {
       for (const { x, z, yaw } of at) {
         this.footprints.add(f, x, z, yaw);
         this.left.push({ x, z, clear: t.clear });
-        this.posts.push({ x, z, r: t.solid });
+        this.posts.push({ x, z, r: t.solid, h: hold[1] });
         if (!t.lamp) continue;
         const [a, y, b] = t.lamp;
         this.lanterns.push(
@@ -844,11 +866,25 @@ export class LookTrial {
   }
 
   private readonly posts: Post[] = [
-    { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4, r: 1.7 },
-    { ...STANDING, r: 0.3 },
+    { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4, r: 1.7, h: 1.6 },
+    { ...STANDING, r: 0.3, h: 1.8 },
+    // The ring of stones round the fire: as wide as the rules' own (`campfire.camp`).
+    { x: 0, z: 0, r: 0.9, h: 0.5 },
   ];
 
-  private undergrowth(leaves: Material, stones: Material, hearth: Material): void {
+  /** While what grows is laid out: it leaves room for what can be gathered or searched. */
+  private growing = false;
+  private undergrowth(leaves: Material, stones: Material, hearth: Material, bark: Material): void {
+    this.growing = true;
+    // The way out of this wood is overgrown; the tower's foot closes the rest.
+    const rim = edgeOf(WOOD, (x, z) => Math.hypot(x - TOWER.x, z - TOWER.z) < 7, 'look-trial');
+    this.slabs.push(...rim.walls);
+    this.scatter(
+      bark,
+      this.levels((d) => log(TRUNK.length, TRUNK.radius, 'trunk', d ? 6 : 16), [12, 80]),
+      rim.trunks,
+      { tilt: 1, sink: 0.06, reach: 3.2, cell: 4 },
+    );
     const main = createRng('look-trial/undergrowth');
     const rng = main;
     const nearTrunk = (x: number, z: number) => {
@@ -945,7 +981,7 @@ export class LookTrial {
         this.posts.every((o) => Math.hypot(o.x - k.x, o.z - k.z) > o.r + k.size + 0.25),
     );
     for (const k of this.bedded)
-      if (k.size > 0.45) this.posts.push({ x: k.x, z: k.z, r: 0.7 * k.size });
+      if (k.size > 0.45) this.posts.push({ x: k.x, z: k.z, r: 0.7 * k.size, h: 0.75 * k.size });
     const open = (x: number, z: number) => Math.min(this.fromRock(x, z), this.footprints.gap(x, z));
     /** Drops what would reach into a stone or anything people left, `reach` m wide at size 1. */
     const outside = (list: Placed[], reach: number) =>
@@ -1103,7 +1139,8 @@ export class LookTrial {
     });
     // One shrub in fifteen has turned.
     for (const p of bushes) if (rng.next() < 1 / 15) p.tint = rng.float(0.8, 1.05);
-    split(outside(bushes, 1.05), 2).forEach((at, i) => {
+    split(outside(bushes, 1.05), 2).forEach((some, i) => {
+      const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i)];
       const bush = (d: Detail) =>
         shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
       this.scatter(leaves, this.levels(bush, [9, 15, 80]), at, {
@@ -1247,7 +1284,7 @@ export class LookTrial {
       this.scatter(
         stones,
         this.levels((d) => boulder(`rock${i}`, d), [9, 22, 80]),
-        at,
+        [...at, ...rim.stones.filter((_, k) => k % 4 === i)],
         // Set to the slope, or the side downhill hangs out of the bank.
         {
           sink: ROCK_SINK,
@@ -1277,9 +1314,48 @@ export class LookTrial {
     );
   }
 
+  private readonly bare: (color: Color) => Material;
+  private readonly cards: (map: Texture) => Material;
+  /** Draws the game's own gatherables and containers with this place's surfaces. */
+  found(root: Object3D): void {
+    const by = new Map<Material, Material>();
+    const dress = (m: Material): Material => {
+      const old = m as MeshStandardMaterial;
+      let mine = by.get(m);
+      if (!mine) {
+        mine =
+          old.alphaTest > 0 && old.map
+            ? this.cards(old.map)
+            : this.bare(old.color.clone().multiplyScalar(0.55));
+        mine.name = `trial:${m.name}`;
+        this.materials.push(mine);
+        by.set(m, mine);
+      }
+      return mine;
+    };
+    root.traverse((o) => {
+      const mesh = o as InstancedMesh;
+      if (!mesh.isInstancedMesh) return;
+      mesh.material = Array.isArray(mesh.material)
+        ? mesh.material.map(dress)
+        : dress(mesh.material);
+      // As the scatter draws: with a colour each, which is part of a program's key.
+      const n = mesh.instanceMatrix.count;
+      mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);
+    });
+  }
+
+  /** This place as data, for the world the simulation runs in (`stamp.json` is this, written down). */
+  stamp(): WorldStamp {
+    return stampOf(this.posts, this.slabs, 'look-trial');
+  }
+
+  /** The world the simulation runs in holds this place: its own bodies stop the player. */
+  stamped = false;
+
   /** Before the player's input is sent: round the trees, and not out of the forest. */
   steer(cmd: { moveX: number; moveY: number; yaw: number }, at: { x: number; z: number }): void {
-    steer(cmd, at, this.posts, this.slabs);
+    if (!this.stamped) steer(cmd, at, this.posts, this.slabs);
   }
 
   /** The lowest the player may look (radians): what is sent, drawn and lit all follow from it. */

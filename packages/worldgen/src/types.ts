@@ -157,7 +157,8 @@ export interface Heightmap {
 export interface WorldPrimitive {
   shape:
     | { type: 'CAPSULE'; halfHeight: number; radius: number }
-    | { type: 'CYLINDER'; halfHeight: number; radius: number };
+    | { type: 'CYLINDER'; halfHeight: number; radius: number }
+    | { type: 'BOX'; halfExtents: { x: number; y: number; z: number } };
   position: { x: number; y: number; z: number };
   rotation: { x: number; y: number; z: number; w: number };
 }
@@ -216,6 +217,10 @@ export interface WorldData {
    * client share (they all build this same world from the seed).
    */
   resourceNodes: ResourceNodeSite[];
+  /** Solid things of any other shape. The generator makes none; a stamped place may (#315). */
+  solids?: WorldPrimitive[];
+  /** Ground outside this oval is out of bounds (#315): no one is put there and no path leads there. */
+  bounds?: { x: number; z: number; rx: number; rz: number };
 }
 
 /** A thicket: `radius` around (x, z) that daylight never reaches (#259). */
