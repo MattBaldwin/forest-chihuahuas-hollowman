@@ -94,6 +94,9 @@ describe('UI', () => {
     expect(shown).toContain('--fade-in:160ms');
     expect(shown).toContain('--words-out:100ms');
     expect(shown).toContain('--fade-out:150ms');
+    // Into a game, the marks are seen all lit for a moment before the words go; not elsewhere.
+    expect(shown).toContain('--hold:120ms');
+    expect(renderToStaticMarkup(<SceneLoading to="LOBBY" shown />)).toContain('--hold:0ms');
     expect(shown).not.toContain('data-leaving');
     // The picture for the way the phone is held; before it has arrived, the plain night only.
     expect(shown).toContain('data-testid="scene-loading-picture"');

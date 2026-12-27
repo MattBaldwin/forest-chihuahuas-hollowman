@@ -6,7 +6,8 @@
  *
  * In, 250 ms: the tapped screen's text and buttons go first (`--held-fade`; its backdrop stays,
  * so no frame is bare), then the picture and the words come together (`--fade-in`). Out over the
- * game, 250 ms: the words go first (`--words-out`), then the picture (`--fade-out`). So no frame
+ * game, 250 ms: the words go first (`--words-out`), then the picture (`--fade-out`); into a game,
+ * after the marks have been seen all lit for `--hold`. So no frame
  * is cut, blank or black, and two screens' words never cross.
  *
  * Nothing moves endlessly: any endless animation here (a breathing glow, a sweeping line) made
@@ -49,7 +50,7 @@
 }
 /* Leaving: the game is ready and drawing under it, and taps already go to the game. */
 .leaving {
-  animation: melt-out var(--fade-out) ease-in var(--words-out) both;
+  animation: melt-out var(--fade-out) ease-in calc(var(--hold) + var(--words-out)) both;
   pointer-events: none;
 }
 .picture {
@@ -73,7 +74,7 @@
   padding: 0 var(--space-5);
 }
 .leaving .words {
-  animation: melt-out var(--words-out) ease-in both;
+  animation: melt-out var(--words-out) ease-in var(--hold) both;
 }
 .line {
   margin: 0;

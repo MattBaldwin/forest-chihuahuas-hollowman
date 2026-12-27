@@ -178,6 +178,23 @@ test('says the game is loading on every frame from the tap until the game is up'
   const lit = span.filter((f) => f.line).map((f) => f.lit);
   expect(lit.every((n, i) => i === 0 || n >= lit[i - 1]!)).toBe(true);
   expect(span.find((f) => f.leaving)?.lit).toBe(4);
+  // Going, the four lit marks are held, words and all, for a moment before the words fade, so the
+  // last thing seen is not two of four. Then they go: the hold is 120 ms, not longer.
+  const leaving = span.filter((f) => f.leaving);
+  const held = leaving.filter((f) => f.lit === 4 && f.lineSeen >= 0.95);
+  expect(held.length).toBeGreaterThan(0);
+  // Timed from when frames run again: the game's first frame is one long task, and a fade's clock
+  // only starts at the next paint after it.
+  const stall = leaving.reduce(
+    (most, f, i) =>
+      i && f.t - leaving[i - 1]!.t > most.gap ? { gap: f.t - leaving[i - 1]!.t, i } : most,
+    { gap: 0, i: 0 },
+  );
+  const resumed = stall.gap > 200 ? leaving[stall.i]! : leaving[0]!;
+  note(
+    `held ${Math.round(held.at(-1)!.t - resumed.t)} ms after a ${Math.round(stall.gap)} ms stall`,
+  );
+  expect(held.at(-1)!.t - resumed.t).toBeLessThan(120 + 50);
   note(`marks lit: ${[...new Set(lit)].join(' → ')}`);
   // The line never comes up before the change has taken 300 ms.
   const first = span.find((f) => f.line)!;

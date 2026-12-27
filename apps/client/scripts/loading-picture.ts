@@ -15,6 +15,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { findStars } from './loading-picture-stars';
 
 const here = new URL('.', import.meta.url).pathname;
 const [checkout, flag, previewDir] = process.argv.slice(2);
@@ -35,10 +36,12 @@ const PICTURES: {
   floor: number;
 }[] = [
   // Up the trail to the tower, its one lit window far off; crowns close the top, grass the foot.
+  // From the trail's own edge: fallen leaves are scattered off the trail, and pale ones close to
+  // the lens read as smudges.
   {
     name: 'portrait',
     device: 'portrait',
-    camera: { from: [1.5, 1.4, -21], at: [0.2, 3.8, -60] },
+    camera: { from: [2.4, 1.4, -22.2], at: [0.6, 3.8, -60] },
     floor: 0.6,
   },
   // Between two big trunks, a row of them either side of the trail; the tower small between.
@@ -68,6 +71,8 @@ function render(): void {
     {
       cwd: look,
       stdio: 'ignore',
+      // Its own process group, so the server npx starts goes with it.
+      detached: true,
     },
   );
   mkdirSync(raw, { recursive: true });
@@ -92,7 +97,7 @@ function render(): void {
         },
       );
   } finally {
-    server.kill();
+    process.kill(-server.pid!);
   }
 }
 
@@ -101,9 +106,16 @@ const browser = await chromium.launch();
 const page = await browser.newPage();
 // tsx names the functions it compiles with a helper the page doesn't have.
 await page.evaluate('window.__name = (f) => f');
+await page.evaluate(`window.findStars = ${findStars.toString()}`);
 for (const p of PICTURES) {
   const png = readFileSync(join(raw, `${p.name}-still.png`)).toString('base64');
-  const quality = await page.evaluate(GRADE, { png, floor: p.floor, max: MAX_BYTES });
+  const quality = await page.evaluate(GRADE, {
+    png,
+    floor: p.floor,
+    max: MAX_BYTES,
+    // NOSTARS=1 leaves the stars as rendered, to compare with.
+    stars: !process.env.NOSTARS,
+  });
   const [q, url] = quality;
   const file = join(outDir, `forest-${p.name}.webp`);
   writeFileSync(file, Buffer.from(url.split(',')[1]!, 'base64'));
@@ -113,7 +125,17 @@ for (const p of PICTURES) {
 await browser.close();
 
 /** Darker and quieter than a view in play, then WebP at the best quality under the limit. */
-async function GRADE({ png, floor, max }: { png: string; floor: number; max: number }) {
+async function GRADE({
+  png,
+  floor,
+  max,
+  stars,
+}: {
+  png: string;
+  floor: number;
+  max: number;
+  stars: boolean;
+}) {
   const image = new Image();
   image.src = `data:image/png;base64,${png}`;
   await image.decode();
@@ -124,7 +146,7 @@ async function GRADE({ png, floor, max }: { png: string; floor: number; max: num
   g.filter = 'brightness(0.85) saturate(0.85)';
   g.drawImage(image, 0, 0);
   g.filter = 'none';
-  smallerStars(g, w, h);
+  if (stars) smallerStars(g, w, h);
   // Darker only towards the edges: an ellipse the shape of the picture, clear across the middle
   // band (tower, mist, trunks), so the picture still reads on a phone in daylight.
   g.save();
@@ -150,72 +172,17 @@ async function GRADE({ png, floor, max }: { png: string; floor: number; max: num
       return [Math.round(q * 100) / 100, url] as const;
   }
 
-  /**
-   * The renderer draws every star as the same round dot, about 10 px across at 3x. Each small,
-   * pale, grey-white spot in the sky is painted over with the sky round it and drawn again as a
-   * smaller point, of a brightness fixed by where it is (so the same picture comes out each time).
-   */
+  /** Each star (`loading-picture-stars.ts`) painted over with its sky and drawn again smaller. */
   function smallerStars(c: CanvasRenderingContext2D, width: number, height: number): void {
-    const data = c.getImageData(0, 0, width, height);
-    const px = data.data;
-    const sky = Math.floor(height * 0.7);
-    const star = (i: number) => {
-      const [r, gr, b] = [px[i * 4]!, px[i * 4 + 1]!, px[i * 4 + 2]!];
-      return Math.min(r, gr, b) > 120 && Math.max(r, gr, b) - Math.min(r, gr, b) < 60;
-    };
-    const seen = new Uint8Array(width * sky);
-    const points: { x: number; y: number }[] = [];
-    for (let i = 0; i < width * sky; i++) {
-      if (seen[i] || !star(i)) continue;
-      const blob: number[] = [];
-      const stack = [i];
-      seen[i] = 1;
-      while (stack.length && blob.length < 400) {
-        const k = stack.pop()!;
-        blob.push(k);
-        const [x, y] = [k % width, Math.floor(k / width)];
-        for (const [dx, dy] of [
-          [1, 0],
-          [-1, 0],
-          [0, 1],
-          [0, -1],
-        ] as const) {
-          const [nx, ny] = [x + dx, y + dy];
-          if (nx < 0 || ny < 0 || nx >= width || ny >= sky) continue;
-          const n = ny * width + nx;
-          if (!seen[n] && star(n)) {
-            seen[n] = 1;
-            stack.push(n);
-          }
-        }
-      }
-      if (blob.length < 12 || blob.length > 160) continue; // not a star: a window, a sign
-      const xs = blob.map((k) => k % width);
-      const ys = blob.map((k) => Math.floor(k / width));
-      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      if (x1 - x0 > 16 || y1 - y0 > 16) continue; // round dots only
-      // The sky round it, a ring just outside the dot and its soft edge.
-      const [cx, cy, rad] = [(x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, y1 - y0) / 2 + 4];
-      let [sr, sg, sb] = [0, 0, 0];
-      let n = 0;
-      for (let a = 0; a < 24; a++) {
-        const rx = Math.round(cx + Math.cos((a / 24) * 2 * Math.PI) * rad);
-        const ry = Math.round(cy + Math.sin((a / 24) * 2 * Math.PI) * rad);
-        if (rx < 0 || ry < 0 || rx >= width || ry >= height) continue;
-        const k = (ry * width + rx) * 4;
-        sr += px[k]!;
-        sg += px[k + 1]!;
-        sb += px[k + 2]!;
-        n++;
-      }
-      if (!n) continue;
-      points.push({ x: cx, y: cy });
-      c.fillStyle = `rgb(${[sr, sg, sb].map((v) => Math.round(v / n)).join(' ')})`;
+    const find = (window as unknown as { findStars: typeof findStars }).findStars;
+    const stars = find(c.getImageData(0, 0, width, height).data, width, height);
+    for (const { x, y, radius, sky } of stars) {
+      c.fillStyle = `rgb(${sky.map(Math.round).join(' ')})`;
       c.beginPath();
-      c.arc(cx, cy, rad - 1, 0, 2 * Math.PI);
+      c.arc(x, y, radius, 0, 2 * Math.PI);
       c.fill();
     }
-    for (const { x, y } of points) {
+    for (const { x, y } of stars) {
       // A hash of the place: uneven, and the same on every run.
       const h1 = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
       const h2 = Math.abs(Math.sin(x * 39.3468 + y * 11.135) * 24634.6345) % 1;

@@ -16,6 +16,11 @@ export const SCENE_FADE_IN_MS = 160;
 /** Melting out over the game, 250 ms in all: the words go first, then the picture. */
 export const SCENE_WORDS_OUT_MS = 100;
 export const SCENE_FADE_OUT_MS = 150;
+/**
+ * Going into a game, the last step's mark lights as the game comes up: all four lit are held this
+ * long before the words fade, so the marks are seen complete, not cut short.
+ */
+export const SCENE_MARKS_HOLD_MS = 120;
 
 /**
  * The game's load steps the progress marks stand for, one mark each, lit when the step is done:
@@ -62,6 +67,7 @@ export function SceneLoading({
     if (active instanceof HTMLElement) active.blur();
   }, []);
   const picture = useLoadingPicture();
+  const hold = to === 'GAME' ? SCENE_MARKS_HOLD_MS : 0;
   const done = useLoadSteps();
   useEffect(() => {
     if (!leaving) return;
@@ -70,13 +76,13 @@ export function SceneLoading({
     // a busy main thread, maybe before the fade had played.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => onGone?.(), SCENE_WORDS_OUT_MS + SCENE_FADE_OUT_MS + 100);
+      timer = setTimeout(() => onGone?.(), hold + SCENE_WORDS_OUT_MS + SCENE_FADE_OUT_MS + 100);
     });
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [leaving, onGone]);
+  }, [leaving, onGone, hold]);
   return (
     <div
       className={[styles.root, shown && styles.shown, leaving && styles.leaving]
@@ -88,6 +94,7 @@ export function SceneLoading({
           '--fade-in': `${SCENE_FADE_IN_MS}ms`,
           '--words-out': `${SCENE_WORDS_OUT_MS}ms`,
           '--fade-out': `${SCENE_FADE_OUT_MS}ms`,
+          '--hold': `${hold}ms`,
         } as CSSProperties
       }
       data-testid="scene-loading"
