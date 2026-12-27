@@ -463,8 +463,8 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       .lerp(within, 0.6 * Math.min(1, Math.max(0, (y - s.clear) / 5)));
   const heights =
     detail < 2
-      ? [-0.4, 0, 0.15, 0.4, 0.8, 1.6, 3, s.height * 0.5, s.height * 0.97]
-      : [-0.4, 0.3, s.clear + 2, s.height * 0.95];
+      ? [-0.9, 0, 0.15, 0.4, 0.8, 1.6, 3, s.height * 0.5, s.height * 0.97]
+      : [-0.9, 0.3, s.clear + 2, s.height * 0.95];
   tube(
     wood,
     heights.map((y) => ({
@@ -643,6 +643,8 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     out.set(Math.cos(turn), 0, Math.sin(turn));
     side.set(-out.z, 0, out.x);
     const y = s.clear + (s.height - s.clear) * t;
+    // Level with the eye a sprig across the trunk looks pasted on.
+    if (s.height > 6 && y < 5) continue;
     const long = (0.4 + 0.34 * s.spread * (1 - t)) * (1 + 0.25 * own) * [1, 1.2, 1.5][detail]!;
     axis
       .copy(out)

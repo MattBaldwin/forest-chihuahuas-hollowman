@@ -9,6 +9,7 @@ import {
   CLEAR,
   NEAREST,
   rowOf,
+  SLIDES,
 } from '../src/scenes/look-trial/boom';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { grove } from '../src/scenes/look-trial/grove';
@@ -87,7 +88,7 @@ it('looking up, keeps the camera above the drawn ground, and moves it evenly', (
           const back = [Math.sin(yaw) * flat, -Math.sin(pitch), Math.cos(yaw) * flat] as const;
           const boom = boomOver(drawnHeight, from, back, LONG);
           const [ex, ey, ez] = from.map((v, i) => v + back[i]! * boom) as [number, number, number];
-          if (boom > NEAREST) expect(ey - drawnHeight(ex, ez)).toBeGreaterThan(ABOVE - 0.12);
+          if (boom > SLIDES) expect(ey - drawnHeight(ex, ez)).toBeGreaterThan(ABOVE - 0.12);
           if (boom < LONG) held++;
           if (last !== null) expect(Math.abs(boom - last)).toBeLessThan(0.5);
           last = boom;
@@ -177,6 +178,7 @@ it('turns past a tent without hopping onto it', () => {
     for (let a = -60; a <= 960; a++) {
       const yaw = (Math.max(0, a) * Math.PI) / 180;
       const at = { focus: { x: 0, y: 0, z: 0 }, yaw, pitch: 0.35, aiming: false, side: 1 as const };
+      now += 1 / 30;
       const { x, y, z } = camera.update(at, 1 / 30);
       if (a > 0) step = Math.max(step, Math.abs(y - last));
       if (tent(x, z)) over++;
@@ -185,7 +187,13 @@ it('turns past a tent without hopping onto it', () => {
     expect(over).toBeGreaterThan(20);
     return step;
   };
-  const past = new BlockCollider(world, [near], () => 0);
+  let now = 0;
+  const past = new BlockCollider(
+    world,
+    [near],
+    () => 0,
+    () => now,
+  );
   expect(most(past)).toBeLessThan(0.05);
   // What it is for: the world alone, with the same boom, does hop.
   expect(
@@ -199,14 +207,17 @@ it('turns past a tent without hopping onto it', () => {
 it('looks up in one smooth move, and turns past a real tent without a jump in distance', () => {
   // The trial's own ground and tents alone, as in single player.
   const tents = rowOf({ x: 1.9, z: 0.4, yaw: 0.7, size: 1 }, 0, [1.7, 1.5, 1.1]);
+  let now = 0;
+  const clock = () => now;
   const camera = new ThirdPersonCamera();
   camera.setAspect(9 / 19.5);
-  camera.setCollider(new BlockCollider(null, tents, drawnHeight));
+  camera.setCollider(new BlockCollider(null, tents, drawnHeight, clock));
   const y = drawnHeight(0, 0);
-  const blocked = new BlockCollider(null, tents, () => y);
+  const blocked = new BlockCollider(null, tents, () => y, clock);
   const run = (n: number, at: (i: number) => { yaw: number; pitch: number }) => {
     let [last, most] = [NaN, 0];
     for (let i = -40; i <= n; i++) {
+      now += 1 / 30;
       camera.update(
         { focus: { x: 0, y, z: 0 }, ...at(Math.max(0, i)), aiming: false, side: 1 },
         1 / 30,
@@ -220,4 +231,35 @@ it('looks up in one smooth move, and turns past a real tent without a jump in di
   expect(run(60, (i) => ({ yaw: 2.5, pitch: (i / 60) * 1.05 }))).toBeLessThan(0.12);
   camera.setCollider(blocked);
   expect(run(180, (i) => ({ yaw: (i * Math.PI) / 90, pitch: 0 }))).toBeLessThan(0.12);
+});
+
+it('takes a third of a second for what blocks it at once, and brings the player to the middle', () => {
+  let now = 0;
+  const wall: Block[] = [];
+  const camera = new ThirdPersonCamera();
+  camera.setCollider(
+    new BlockCollider(
+      null,
+      wall,
+      () => -9,
+      () => now,
+    ),
+  );
+  const step = () => {
+    now += 1 / 30;
+    const at = { focus: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, aiming: false, side: 1 as const };
+    return camera.update(at, 1 / 30).x;
+  };
+  for (let i = 0; i < 20; i++) step();
+  const [far, beside] = [camera.boomLength, step()];
+  wall.push({ x: 0.3, z: 1.6, r: 0.45 });
+  let [last, most] = [far, 0];
+  for (let i = 0; i < 12; i++) {
+    step();
+    most = Math.max(most, grows(camera.boomLength, last));
+    last = camera.boomLength;
+  }
+  expect(last).toBeLessThan(NEAREST * 1.1);
+  expect(most).toBeLessThan(0.3);
+  expect(step()).toBeLessThan(beside * 0.45);
 });

@@ -118,7 +118,7 @@ export function boulder(seed: string, detail: Detail): BufferGeometry {
 /** A stone no bigger than a fist, to the same measures: one block, its edges worn only up close. */
 export function pebble(seed: string, detail: Detail): BufferGeometry {
   const rng = createRng(seed);
-  return build(rng, [block(rng, V(), 0.86, rng.float(0.6, 0.75), 3)], detail === 0 ? 0 : 2, 1);
+  return build(rng, [block(rng, V(), 0.86, rng.float(0.6, 0.75), 3)], detail, 1);
 }
 
 /**
