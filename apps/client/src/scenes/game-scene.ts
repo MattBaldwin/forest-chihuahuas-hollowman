@@ -955,6 +955,8 @@ export function createGameScene({
           // Beams, their fake pools and SceneLighting's spare flashlight are hidden until needed
           // (players usually arrive after this): show them so they never compile mid-play.
           const hideBeams = lighting.revealForWarmUp();
+          // The downed ground ring likewise (its program into the post stack's target).
+          const hideRing = downedRings?.revealForWarmUp() ?? (() => {});
           try {
             // `compileAsync` polls each program until it links, and a lost context never answers,
             // so the warm-up is raced against the context not coming back (#177).
@@ -976,6 +978,7 @@ export function createGameScene({
             warm = await (guard ? guard.race(warming) : warming);
           } finally {
             hideBeams();
+            hideRing();
           }
         }
       } finally {
