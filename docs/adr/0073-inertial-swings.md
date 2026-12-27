@@ -379,6 +379,10 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
   This is drawing only: the sim's reach is unchanged. Every claw motion strikes with the right hand.
 - **In a sprint the framing never slides the player under the buttons.** The slide that makes room for an enemy fades out
   within a few frames of the sprint, so the player is clear of them 0.7 s after it starts (`tests/sprint-clear.test.ts`).
+- **Who sprints away from someone out of the picture is not in a fight, for the camera.** After half a second the view
+  comes down again, until the sprint ends. From above, a conifer on the way filled the picture for twice as long.
+- **An attacker's extra step stops chest to chest** (`room-ahead.ts`): one who strikes back leans well ahead of the place
+  the step is measured to.
 - `tests/fight-room.test.ts` holds an enemy beside or behind, and a second in front, inside the picture and clear of
   the buttons, and the picture to no jump as one is lost from the fight. `tests/dodge-strike.test.ts` does so in play.
 - `packages/sim/tests/enemy-blows.test.ts` dodges each clawed creature's blows a quarter of a second after they
