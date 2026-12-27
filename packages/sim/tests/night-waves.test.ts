@@ -8,7 +8,7 @@ import {
 } from '@fch/content';
 import { INPUT_BUTTON, type Phase, type SimEvent } from '@fch/protocol';
 import { createRng } from '@fch/shared';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { createWaves, planWave, waveSize } from '../src/mark/waves';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim } from '../src/sim';
@@ -161,11 +161,13 @@ function night(
 
 describe('the night’s wave in the sim (#51)', () => {
   describe('a night, and its dawn', () => {
-    const { sim, ids, run, pos } = night({
-      players: { ann: { x: 0, z: 2 }, bo: { x: 36, z: 0 } },
+    let game: ReturnType<typeof night>;
+    beforeAll(() => {
+      game = night({ players: { ann: { x: 0, z: 2 }, bo: { x: 36, z: 0 } } });
     });
 
     it('comes from the dark at night, beyond the light, a few at a time, and walks to camp', () => {
+      const { sim, ids, run, pos } = game;
       // Ann angered Rattlers and Hollowed today.
       for (let i = 0; i < 4; i++)
         sim.mark!.add(ids.ann!, 'LEFT_ALIVE', { enemyId: 'enemy.hollowed' });
@@ -213,6 +215,7 @@ describe('the night’s wave in the sim (#51)', () => {
     });
 
     it('at dawn its survivors are gone', () => {
+      const { sim, run } = game;
       expect(sim.waves!.members().length).toBeGreaterThan(0);
       // At dawn the survivors are gone once no one sees them, within 90 s. Nothing joins a wave
       // at dawn (none is queued), so the first second with none left is the answer.
