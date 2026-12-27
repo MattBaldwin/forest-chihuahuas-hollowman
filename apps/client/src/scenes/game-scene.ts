@@ -32,6 +32,7 @@ import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
+import { WildChihuahuaView } from '../characters/wild-chihuahua-view';
 import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { bakeFigure } from '../characters/still-figure';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
@@ -41,10 +42,14 @@ import { DEBUG_HANDLES } from '../debug';
 import { glDebugFlags } from '../engine/debug/gl-debug-flags';
 import { type ContextGuard, contextGuard, guardedContext } from '../engine/context-loss';
 import { TOUCH_TARGET_FPS, touchPrimary } from '../engine/touch';
+import { changedSince, onRedrawRequest, StillFrame } from '../engine/still-frame';
 import { ContactShadows, type Footprint } from '../engine/contact-shadows';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
+import { SimFireFollower } from '../engine/lighting/sim-fire';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
+import { FlashlightFalter } from '../engine/lighting/flashlight-falter';
+import { FlashlightSwitch } from '../engine/lighting/flashlight-switch';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
 import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
 import {
@@ -75,6 +80,7 @@ import { SINGLE_PLAYER_SEED } from '../net/single-player-seed';
 import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './flora/textures';
 import {
   combatFeedbackFor,
+  ContainerType,
   GroundCoverType,
   LandmarkType,
   LightType,
@@ -82,8 +88,11 @@ import {
   TreeSpeciesType,
 } from '@fch/content';
 import { gameContent } from '../content';
+import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
+import { resetCraftingState } from '../state/crafting-store';
+import { createWorldItemModels } from './gathering/world-item-models';
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
 import {
   createVegetationViewInSteps,
@@ -94,6 +103,8 @@ import {
 import { SunShafts } from './forest/sun-shafts';
 import { buildCanopyShade, type CanopyShade } from './forest/canopy-shade';
 import { acquireForestMaps, type ForestMaps, releaseForestMaps } from './forest/forest-maps';
+import { resetChihuahuaState } from '../state/chihuahua-store';
+import { resetEnemyState } from '../state/enemy-store';
 import { EntityDrawer } from './entity-drawer';
 import { CampStashView } from './camp/camp-stash-view';
 import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
@@ -153,6 +164,8 @@ export function createGameScene({
   const scene = new Scene();
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
   const views = new EntityDrawer<PlayerView>();
+  // Wild chihuahuas (#64), drawn as the look-dev stand-in until they have models.
+  const wilds = new EntityDrawer<WildChihuahuaView>();
   // Camera collision queries the local predictor's Rapier world (the authority's colliders).
   const cameraCollider = new PhysicsCameraCollider();
   camera.setCollider(cameraCollider);
@@ -210,9 +223,21 @@ export function createGameScene({
   // vegetation is still being built leaves `impostorsLost` set for the load to finish.
   let impostorsLost = false;
   let restoring: Promise<void> = Promise.resolve();
+  // While single player is paused the world is drawn once and the picture kept (#354).
+  const still = new StillFrame();
+  const settingsChanged = changedSince<unknown>();
+  const gameChanged = changedSince<unknown>();
+  let stopRedraws = () => {};
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') still.invalidate();
+  };
   const onRestored = () => {
+    still.invalidate();
     impostorsLost = true;
-    restoring = restoreTextures(() => loadTexturePixels()).then(rebakeIfLost);
+    // Redrawn again once the textures and impostors are back, for a paused game's held picture.
+    restoring = restoreTextures(() => loadTexturePixels())
+      .then(rebakeIfLost)
+      .then(() => still.invalidate());
   };
   function rebakeIfLost() {
     if (!impostorsLost || !vegetation) return;
@@ -241,6 +266,10 @@ export function createGameScene({
   // Combat presentation (#40): sparks, blood, gore and impact feel from the authority's events.
   let combat: CombatPresenter | null = null;
   let stopCombatEvents = () => {};
+  // The sim's camp fire (#52), when the game simulates one (`?campfire=on`): the drawn fire
+  // follows it. Otherwise it never hears of one and the look's fire burns as before.
+  const simFire = new SimFireFollower();
+  let stopFireEvents = () => {};
   const fighters = new Map<EntityId, DrawnFighter>();
   let gores: GoreLookup | null = null;
   const reducedMotion =
@@ -249,9 +278,12 @@ export function createGameScene({
     PlayerView,
     { readonly id: EntityId; readonly flashlight: PlayerFlashlight }
   >();
-  // The local flashlight's switch. Presentation only until the sim owns light sources and
-  // battery (#32); remote players' flashlights show as on until then.
-  let localFlashlightOn = true;
+  // Every flashlight is drawn as the sim has it (#375); the local one shows a press at once.
+  const localFlashlight = new FlashlightSwitch();
+  // A light running low falters before it dies (#380): its low line is content's.
+  const falter = new FlashlightFalter((id) => gameContent().get(LightType, id)?.low?.secondsLeft);
+  const simLightOn = (id: EntityId | undefined) =>
+    id === undefined ? undefined : session?.mirror.get(id)?.player?.light?.on;
   // Review captures (debug builds): effect time still to show once the game is held.
   let holdAdvance = 0;
   /**
@@ -324,6 +356,7 @@ export function createGameScene({
 
   function syncViews({ added, removed }: MirrorChanges) {
     gathering?.sync({ added, removed });
+    for (const id of removed) wilds.remove(id)?.dispose();
     for (const id of removed) {
       const view = views.remove(id);
       if (!view) continue;
@@ -337,7 +370,15 @@ export function createGameScene({
     if (!rigs) return;
     for (const id of added) {
       const entity = session?.mirror.get(id);
-      if (!entity || views.has(id)) continue;
+      if (!entity || views.has(id) || wilds.has(id)) continue;
+      if (entity.kind === 'CHIHUAHUA') {
+        const wild = new WildChihuahuaView();
+        castPointShadows(wild.root);
+        atmosphere?.applyTo(wild.root);
+        scene.add(wild.root);
+        wilds.add(id, wild);
+        continue;
+      }
       // Players, and any other fighter (drawn as a stand-in until creatures have models, #44).
       const isPlayer = entity.kind === 'PLAYER';
       if (!isPlayer && !entity.combat) continue;
@@ -411,7 +452,8 @@ export function createGameScene({
       cameraWorld = new CameraWorld(PhysicsWorld, staticWorld);
       cameraCollider.attach(cameraWorld);
       session.enablePrediction((spawn) => {
-        const predictor = new Predictor({ staticWorld }, spawn);
+        const downedRules = session?.welcome?.downedRules ?? false;
+        const predictor = new Predictor({ staticWorld, downedRules }, spawn);
         return {
           predict: (cmd) => predictor.predict(cmd),
           reconcile: (server, ack, pending, exact) =>
@@ -438,6 +480,9 @@ export function createGameScene({
               mode: view.character?.mode ?? null,
               clearance: view.character?.groundClearance() ?? null,
               planted: view.character?.planted ?? null,
+              beam: h.flashlight.on, // #375: whether its flashlight is drawn lit
+              beamLevel: h.flashlight.level, // #380: how bright, below 1 as it falters
+              falter: falter.view(h.id) ?? null, // #380: where it is in its last stretch
             })),
           // The contact-shadow pool: blobs drawn last frame (#198).
           __FCH_CONTACT_SHADOWS__: () => shadows,
@@ -505,6 +550,10 @@ export function createGameScene({
       await step();
       // Terrain chunks, sites and zone bundles stream with the camera's distance from the camp
       // (#31); nothing is shown until the camera is placed below.
+      // Parts that are lootable containers are drawn (open or closed) by the gathering layer (#37).
+      const containers = containerSites(worldData.pois, content);
+      const containerParts = new Set(content.all(ContainerType).flatMap((d) => d.parts));
+      const scenicParts = content.all(PoiPartType).filter((p) => !containerParts.has(p.id));
       scenery = createZoneScenery({
         zones: zoneDefs,
         viewDistance: quality.drawDistance,
@@ -513,7 +562,7 @@ export function createGameScene({
         sites: {
           pois: worldData.pois,
           landmarks: worldData.landmarks,
-          parts: content.all(PoiPartType),
+          parts: scenicParts,
           landmarkDefs: content.all(LandmarkType),
           material: vegetation.weathered,
         },
@@ -525,8 +574,10 @@ export function createGameScene({
       });
       gathering = createGatheringLayer({
         nodes: worldData.resourceNodes,
+        containers,
         content,
         materials: vegetation.materials,
+        assets,
         session,
         shadows: quality.shadows,
       });
@@ -646,6 +697,10 @@ export function createGameScene({
         // Checked as the events land: a frame on a software rasterizer outlasts a droplet.
         if (DEBUG_HANDLES) checkHoldCue();
       });
+      stopFireEvents = session.onEvents((events) => {
+        simFire.handle(events, time);
+        falter.hear(events);
+      });
       atmosphere.applyTo(scene);
       // Spelled out so an ordinary build drops the branch, and with it the trial's code and files.
       if (
@@ -684,6 +739,7 @@ export function createGameScene({
       // size at once), so the warm-up frame draws at the size every later frame uses and the
       // first frame does not reallocate the targets (#161).
       stopResize = renderer.onResize((w, h) => {
+        still.invalidate();
         camera.setAspect(w / h);
         combat?.setViewport(h);
         atmosphere?.setSize(w, h);
@@ -759,7 +815,12 @@ export function createGameScene({
             // so the warm-up is raced against the context not coming back (#177).
             const guard = gpu;
             const warming = warmShaders(renderer.three, scene, camera.camera, {
-              extras: [...standIns.map((v) => v.root), ...(fxWarm?.objects ?? [])],
+              extras: [
+                ...standIns.map((v) => v.root),
+                ...(fxWarm?.objects ?? []),
+                // Items that land later (drops, finds): their program now, not mid-play (#37).
+                ...(gathering ? [gathering.items.warmUpObject()] : []),
+              ],
               // Not after the load gave up: the scene is unloaded by then.
               renderFrame: () => {
                 if (!guard?.failed) look.render(0);
@@ -789,6 +850,18 @@ export function createGameScene({
               nearBlackObjects(renderer.three, scene, camera.camera, isCharacter, reach, below),
           },
           __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
+          // Frames the scene has drawn (#354): it stops counting while a paused game holds still.
+          __FCH_FRAMES__: () => still.framesDrawn,
+          // An item's ground model loaded from scratch, off the view (#352, `scripts/find-hitch.ts`):
+          // resolves once it is ready, so a profile can time a find's own work on its own.
+          __FCH_GROUND_MODEL__: (itemId: string) =>
+            new Promise<boolean>((resolve) => {
+              const fresh = createWorldItemModels(assets, content, () => {
+                resolve(true);
+                fresh.dispose();
+              });
+              if (fresh.get(itemId) === null) setTimeout(() => resolve(false), 120_000);
+            }),
           // What combat presentation is showing (#40): live effects, and a fighter's treatment.
           __FCH_COMBAT__: {
             stats: () => combat?.stats ?? null,
@@ -891,6 +964,10 @@ export function createGameScene({
       gameLoadMark('loaded');
     },
     enter() {
+      still.invalidate();
+      stopRedraws();
+      stopRedraws = onRedrawRequest(() => still.invalidate());
+      document.addEventListener('visibilitychange', onVisible);
       input = new PlayerInput(renderer.domElement, getSettings, (s) =>
         viewStore.setState({ pointerLocked: s.locked, aiming: s.aiming }),
       );
@@ -901,6 +978,18 @@ export function createGameScene({
       // inputs, animation or effects, so a slow full-resolution review capture shows one instant.
       const holding = DEBUG_HANDLES && (window as { __FCH_HOLD__?: boolean }).__FCH_HOLD__ === true;
       const dt = holding ? 0 : frameDt;
+      // Paused (single player, a full panel open): draw once, then only when something that
+      // shows changes (#354). Review captures pause the game too, and keep drawing.
+      const capturing =
+        DEBUG_HANDLES &&
+        (holding ||
+          (window as { __FCH_CAPTURE_CAMERA__?: unknown }).__FCH_CAPTURE_CAMERA__ != null ||
+          (window as { __FCH_PHASE__?: unknown }).__FCH_PHASE__ !== undefined);
+      const holdPicture = session.paused && !capturing;
+      if (holdPicture && (settingsChanged(getSettings()) || gameChanged(gameStore.getState()))) {
+        still.invalidate();
+      }
+      if (!still.shouldDraw(holdPicture)) return;
       // Sample one input per client tick and send it with any unacknowledged ones.
       framePhases.begin('sim');
       // Snapshots that queued up since the last frame are reconciled once, against the newest.
@@ -918,7 +1007,9 @@ export function createGameScene({
           cmd.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, cmd.pitch + aimPitchOffset));
         }
         const pressed = cmd.buttons & ~prevButtons;
-        if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
+        if (pressed & INPUT_BUTTON.FLASHLIGHT) {
+          localFlashlight.press(simLightOn(session.welcome?.entityId), time);
+        }
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
         prevButtons = cmd.buttons;
         if (trial && walkedTo) trial.steer(cmd, walkedTo);
@@ -930,6 +1021,7 @@ export function createGameScene({
       // The local player is drawn from prediction (immediate); everyone else is interpolated.
       const local = views.draw(session, clock.alpha, dt);
       walkedTo = local;
+      wilds.draw(session, clock.alpha, dt);
       let focus: { x: number; z: number } | null = local;
       if (local) {
         const { look, aiming, shoulder } = input.state;
@@ -972,7 +1064,7 @@ export function createGameScene({
       }
       // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
       // compare the brightness of two frames: the fire's flicker and flames pinned to one moment,
-      // and other players' flashlights (always on until #32) off.
+      // and other players' flashlights off.
       const steady =
         DEBUG_HANDLES &&
         (window as { __FCH_STEADY_LIGHTS__?: boolean }).__FCH_STEADY_LIGHTS__ === true;
@@ -987,17 +1079,35 @@ export function createGameScene({
         if (h.id === session.welcome?.entityId) {
           // The local beam points at what the crosshair is on (#273: 20 m out along the view on
           // a landscape screen; upright, where its line meets the ground ahead).
-          h.flashlight.on = localFlashlightOn;
+          h.flashlight.on = localFlashlight.shown(simLightOn(h.id), time);
           aimPoint.copy(crosshairAt);
           if (trial && local)
             trial.aimBeam(camera.camera.position, local, aimPoint, camera.portraitAmount);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
             aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);
-          trial?.shine(h.flashlight.lensPosition, aim, aimPoint, localFlashlightOn);
         } else {
-          if (DEBUG_HANDLES) h.flashlight.on = !steady;
+          h.flashlight.on = !steady && simLightOn(h.id) === true;
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
+        }
+        const light = session.mirror.get(h.id)?.player?.light;
+        // Review captures can set the falter clock (`__FCH_FALTER_CLOCK__`, sim seconds) to show
+        // a chosen moment of a light's last stretch, frame by frame (debug builds only).
+        const pinned = DEBUG_HANDLES
+          ? (window as { __FCH_FALTER_CLOCK__?: number }).__FCH_FALTER_CLOCK__
+          : undefined;
+        if (pinned !== undefined) falter.pinClock(pinned);
+        const simNow = pinned ?? session.mirror.latestTimeMs / 1000;
+        h.flashlight.level = falter.level(
+          h.id,
+          light,
+          pinned ?? time,
+          simNow,
+          reducedMotion?.matches === true,
+        );
+        if (h.id === session.welcome?.entityId) {
+          const { on, level, lensPosition } = h.flashlight;
+          trial?.shine(lensPosition, aim, aimPoint, on ? level : 0);
         }
         h.flashlight.update(view.root, aim, yaw, dt);
       }
@@ -1028,6 +1138,8 @@ export function createGameScene({
           const body = drawn[i]!.character;
           if (body) shadows.add(body.footprint(footprint));
         }
+        const dogs = wilds.values();
+        for (let i = 0; i < dogs.length; i++) shadows.add(dogs[i]!.footprint(footprint, groundAt));
         shadows.end();
       }
       world?.update(eye);
@@ -1037,7 +1149,9 @@ export function createGameScene({
       gathering?.update(eye, local, input.state.look.yaw);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
-        fire.radius = atmosphere.look.fire.radius;
+        const sim = simFire.look(time, atmosphere.look.fire.radius);
+        fire.radius = sim ? sim.radius : atmosphere.look.fire.radius;
+        if (sim) fire.strength = sim.strength;
         const lightTime = steady ? 0 : time;
         lighting.upright = camera.portraitAmount;
         lighting.update(atmosphere.look, lightTime, camera.camera.position);
@@ -1078,6 +1192,9 @@ export function createGameScene({
       }
     },
     exit() {
+      stopRedraws();
+      stopRedraws = () => {};
+      document.removeEventListener('visibilitychange', onVisible);
       input?.dispose();
       input = null;
       viewStore.setState(INITIAL_VIEW_STATE);
@@ -1094,6 +1211,8 @@ export function createGameScene({
       pings = null;
       stopCombatEvents();
       stopCombatEvents = () => {};
+      stopFireEvents();
+      stopFireEvents = () => {};
       combat?.dispose();
       combat = null;
       fighters.clear();
@@ -1101,6 +1220,7 @@ export function createGameScene({
       closeGame();
       session = null;
       views.clear((view) => view.dispose());
+      wilds.clear((view) => view.dispose());
       for (const h of held.values()) h.flashlight.dispose();
       for (const h of heldWarm) h.dispose();
       heldWarm.length = 0;
@@ -1114,7 +1234,8 @@ export function createGameScene({
       fire = null;
       time = 0;
       prevButtons = 0;
-      localFlashlightOn = true;
+      localFlashlight.reset();
+      falter.reset();
       if (campfireMapsHeld) releaseCampfireMaps(assets);
       campfireMapsHeld = false;
       if (holdsAssets) {
@@ -1137,6 +1258,9 @@ export function createGameScene({
       gathering?.dispose();
       gathering = null;
       resetInteractionState();
+      resetCraftingState();
+      resetChihuahuaState();
+      resetEnemyState();
       vegetation?.dispose();
       vegetation = null;
       shafts?.dispose();

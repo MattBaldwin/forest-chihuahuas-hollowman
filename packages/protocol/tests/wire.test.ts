@@ -173,13 +173,14 @@ describe('quantization', () => {
       connected: true,
       stamina: 42.5,
       light: { sourceId: 'light.flashlight', on: true, radius: 18, intensity: 1, cone: 0.7 },
+      downed: { bleedOutEndsTick: 640, alone: false },
     } satisfies Required<PlayerState>;
     const full = {
       kind: 'PLAYER',
       transform: { x: 1.5, y: 2, z: -3, yaw: 0.5 } satisfies Required<TransformState>,
       velocity: { x: 1, y: -2, z: 0.5 } satisfies Required<VelocityState>,
       player,
-      item: { itemId: 'item.torch', count: 3 } satisfies Required<WorldItemState>,
+      item: { itemId: 'item.torch', count: 3, rotsAtTick: 6000 } satisfies Required<WorldItemState>,
       combat: {
         health: 37.5,
         healthMax: 100,
@@ -248,6 +249,15 @@ describe('quantization', () => {
     const item: EntityState = { kind: 'ITEM', item: { itemId: 'item.torch', count: 3 } };
     expect(fromWire(toWire(item, 1), undefined)).toEqual(item);
     expect(fromWire(toWire(item, 1), undefined)).not.toHaveProperty('combat');
+    // An item that never rots carries no rot tick; one that does, its exact tick (#37).
+    expect(fromWire(toWire(item, 1), undefined).item).not.toHaveProperty('rotsAtTick');
+    for (const rotsAtTick of [0, 1, 123_456]) {
+      const rotting: EntityState = {
+        kind: 'ITEM',
+        item: { itemId: 'item.torch', count: 3, rotsAtTick },
+      };
+      expect(fromWire(toWire(rotting, 1), undefined)).toEqual(rotting);
+    }
   });
 
   it('carries every combat action and phase, and health to 1/16 of a point', () => {
@@ -509,17 +519,19 @@ function runLink(
 }
 
 describe('snapshot codec', () => {
-  it('applying the deltas reproduces exactly the state of full snapshots', () => {
-    const cases: LinkOptions[] = [
-      { seed: 11, maxDelay: 0, loss: 0, ackLoss: 0, reconnect: 0 },
-      { seed: 12, maxDelay: 3, loss: 0, ackLoss: 0, reconnect: 0 },
-      { seed: 13, maxDelay: 8, loss: 0.2, ackLoss: 0.2, reconnect: 0 },
-      { seed: 14, maxDelay: 4, loss: 0.5, ackLoss: 0.5, reconnect: 0.01 },
-      { seed: 15, maxDelay: 40, loss: 0.05, ackLoss: 0.05, reconnect: 0 },
-      // A 2 s round trip.
-      { seed: 16, minDelay: 19, maxDelay: 21, loss: 0.05, ackLoss: 0.05, reconnect: 0 },
-    ];
-    for (const link of cases) {
+  // One test per link, so each has the time limit to itself on a busy machine (#334).
+  const cases: LinkOptions[] = [
+    { seed: 11, maxDelay: 0, loss: 0, ackLoss: 0, reconnect: 0 },
+    { seed: 12, maxDelay: 3, loss: 0, ackLoss: 0, reconnect: 0 },
+    { seed: 13, maxDelay: 8, loss: 0.2, ackLoss: 0.2, reconnect: 0 },
+    { seed: 14, maxDelay: 4, loss: 0.5, ackLoss: 0.5, reconnect: 0.01 },
+    { seed: 15, maxDelay: 40, loss: 0.05, ackLoss: 0.05, reconnect: 0 },
+    // A 2 s round trip.
+    { seed: 16, minDelay: 19, maxDelay: 21, loss: 0.05, ackLoss: 0.05, reconnect: 0 },
+  ];
+  it.each(cases)(
+    'applying the deltas reproduces exactly the state of full snapshots (link $seed)',
+    (link) => {
       const world = new RandomWorld(link.seed, 40);
       const result = runLink(world, 600, link, (d, frame, snapshot) => {
         expect(d.ids).toEqual(frame.ids);
@@ -548,8 +560,8 @@ describe('snapshot codec', () => {
         expect(d.ack).toBe(snapshot.tick * 3);
       });
       expect(result.decoded).toBeGreaterThan(100);
-    }
-  });
+    },
+  );
 
   it('assembles exactly what a full snapshot shows, roster included', () => {
     const world = new RandomWorld(21, 30);

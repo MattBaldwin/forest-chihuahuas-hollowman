@@ -1,0 +1,110 @@
+/*
+ * The downed screen (#42): the stakes and the countdown, readable on a 390 px phone in either
+ * orientation. It sits at the top so the movement stick stays free (a downed player crawls), and
+ * never takes a touch. The edge darkens toward blood red while down; the card is the HUD's panel.
+ */
+.vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 45%,
+    rgb(60 6 6 / 55%) 85%,
+    rgb(30 2 2 / 80%) 100%
+  );
+  animation: pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.7;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vignette {
+    animation: none;
+  }
+}
+
+.card {
+  position: absolute;
+  /* Below the top bar (the day, the pack and menu buttons), so nothing is covered. */
+  top: calc(max(var(--space-4), env(safe-area-inset-top)) + 104px);
+  left: 50%;
+  transform: translateX(-50%);
+  /* Border-box, so the padding stays inside: a 12 px margin each side on a 390 px phone. */
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  padding: var(--space-3) var(--space-4);
+  border-radius: 10px;
+  background: rgb(17 23 29 / 88%);
+  box-shadow:
+    0 0 0 1px rgb(233 139 139 / 28%),
+    0 8px 28px rgb(0 0 0 / 55%);
+  color: var(--color-ink);
+  font-family: var(--font-ui);
+  text-align: center;
+  pointer-events: none;
+}
+
+.card[data-tone='camp'] {
+  box-shadow:
+    0 0 0 1px rgb(255 196 92 / 30%),
+    0 8px 28px rgb(0 0 0 / 55%);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.count {
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-danger-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  margin-left: 2px;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-soft);
+}
+
+.stakes {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-md);
+  line-height: 1.3;
+}
+
+.hint {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-soft);
+}
+
+/* A short phone in landscape: tighter, so the card stays clear of the controls. */
+@media (max-height: 430px) {
+  .card {
+    top: calc(max(var(--space-2), env(safe-area-inset-top)) + 64px);
+    width: min(420px, calc(100vw - 2 * var(--space-6)));
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .stakes {
+    margin-top: var(--space-1);
+    font-size: var(--font-size-sm);
+  }
+}

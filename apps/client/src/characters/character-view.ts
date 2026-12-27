@@ -46,7 +46,7 @@ import { setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
-import type { Footprint } from '../engine/contact-shadows';
+import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
 
 /**
  * Depth only, drawn just before a faded character's own surfaces (#40): only its nearest surface
@@ -246,6 +246,7 @@ export class CharacterView {
     model.traverse((o) => {
       if ((o as Bone).isBone) this.bones.push(o);
     });
+    this.drawAfterGround(true);
     this.animated = new Float64Array(this.bones.length * 7);
     this.directional = OPTIONAL_STATES.some((s) => rig.clips[s] !== undefined);
     this.mixer = new AnimationMixer(model);
@@ -377,7 +378,10 @@ export class CharacterView {
     const crossed = o < 1 !== this.opacityNow < 1;
     this.opacityNow = o;
     this.model.visible = o > 0.001;
-    if (crossed) this.showDepthTwins(o < 1);
+    if (crossed) {
+      this.showDepthTwins(o < 1);
+      this.drawAfterGround(o >= 1);
+    }
     this.model.traverse((node) => {
       if (!(node instanceof Mesh) || node.userData.fchDepthTwin === true) return;
       const list = node.material as Material | Material[];
@@ -401,6 +405,20 @@ export class CharacterView {
         if (cut > 0) m.alphaTest = cut * Math.max(o * o, 0.01);
         m.opacity = (cut > 0 ? o * o : o) * ((m.userData.fchOpacity as number | undefined) ?? 1);
       }
+    });
+  }
+
+  /**
+   * Draw the solid parts after the ground and its contact shadows (#262). See-through ones, and all
+   * of them while the body fades, keep their place among the other see-through things.
+   */
+  private drawAfterGround(solid: boolean): void {
+    this.model.traverse((node) => {
+      if (!(node instanceof Mesh) || node.userData.fchDepthTwin === true) return;
+      const list = node.material as Material | Material[];
+      const clear = (m: Material) => (m.userData.fchTransparent ?? m.transparent) === true;
+      const after = solid && !(Array.isArray(list) ? list : [list]).some(clear);
+      node.renderOrder = after ? CHARACTER_ORDER : 0;
     });
   }
 

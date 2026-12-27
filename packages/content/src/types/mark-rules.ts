@@ -1,0 +1,64 @@
+import { z } from 'zod';
+import { defineContentType, type ContentOf } from '../registry';
+
+/**
+ * How Mark carries over, pays, and comes to camp at night (#51). One definition. Every number is
+ * agent's choice for the balance pass.
+ */
+const MarkRulesType = defineContentType(
+  'mark-rules',
+  z.object({
+    /** Share of each player's Mark kept after a night survived (bible: whole after a team wipe). */
+    keepAfterDawn: z.number().min(0).max(1).default(0.25),
+    /**
+     * Night XP and rarer loot outside firelight scale with a player's own Mark:
+     * `1 + perMark × mark`, never past `maxMultiplier`.
+     */
+    multiplier: z
+      .object({
+        perMark: z.number().min(0).max(1).default(0.02),
+        maxMultiplier: z.number().min(1).max(10).default(2),
+      })
+      .prefault({}),
+    /** The night's wave, from the room's total Mark. */
+    waves: z
+      .object({
+        /** Enemies a point of Mark brings, for one player. */
+        perMark: z.number().min(0).max(10).default(0.5),
+        /**
+         * How the wave grows with the room: the total's share is scaled by `players^(exponent − 1)`,
+         * so four players each as marked as one bring `4^exponent` times that one's wave, not 4×.
+         */
+        playerExponent: z.number().min(0).max(1).default(0.5),
+        /** Most enemies a wave may hold in all. */
+        maxTotal: z.number().int().min(0).max(200).default(24),
+        /** Most of a wave alive at once (sized for a phone); the rest queue. */
+        liveCap: z.number().int().min(1).max(40).default(8),
+        /** One spawn at most this often, seconds. */
+        spawnEverySeconds: z.number().positive().max(60).default(4),
+        /** Share of a wave drawn from the kinds the players angered; the rest from those zones' tables. */
+        angeredShare: z.number().min(0).max(1).default(0.7),
+        /**
+         * Spawn distance from camp's centre, metres: beyond the fire's light, and reaching past
+         * the players' view range (60 m), so that a camp watched all round still has dark ground
+         * to come from.
+         */
+        minFromCamp: z.number().positive().max(200).default(26),
+        maxFromCamp: z.number().positive().max(300).default(80),
+        /**
+         * At dawn the survivors walk this far from camp's centre, metres, and vanish once no one
+         * sees them: past the players' view range, so they leave the way they came.
+         */
+        leaveDistance: z.number().positive().max(400).default(100),
+        /** Never within this of a player outside camp, metres. */
+        fairDistance: z.number().min(0).max(100).default(18),
+        /** A player this close to camp's centre is in camp, metres. */
+        campRadius: z.number().positive().max(100).default(14),
+        /** Light from sources a spawn point must be under ("beyond every light"). */
+        maxLight: z.number().min(0).max(1).default(0.02),
+      })
+      .prefault({}),
+  }),
+);
+export default MarkRulesType;
+export type MarkRulesDef = ContentOf<typeof MarkRulesType>;

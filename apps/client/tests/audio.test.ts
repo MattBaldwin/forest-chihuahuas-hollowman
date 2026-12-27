@@ -1,4 +1,6 @@
+import { receiveEnemyEvents, resetEnemyState } from '../src/state/enemy-store';
 import { MusicCueType, SoundType, type SoundDef } from '@fch/content';
+import type { EntityState } from '@fch/protocol';
 import type { ClientGameState } from '../src/state/game-store';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -365,6 +367,18 @@ describe('voices (#75)', () => {
     for (const s of ctx.sources) s.end();
     expect(ctx.sources.every((s) => s.connections.length === 0)).toBe(true);
   });
+
+  it('plays a one-shot at its content rate, jittered around it (#380)', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.setState('running');
+    const engine = engineWith(ctx);
+    const low = sound('sound.flashlight-low');
+    expect(low.rate).toBeLessThan(1);
+    await playOneShot(engine, low, { random: seeded(5) });
+    const rate = ctx.sources.at(-1)!.playbackRate.value;
+    expect(rate).toBeGreaterThanOrEqual(low.rate! * (1 - low.pitchJitter));
+    expect(rate).toBeLessThanOrEqual(low.rate! * (1 + low.pitchJitter));
+  });
 });
 
 describe('game audio bridge (#75)', () => {
@@ -485,6 +499,91 @@ describe('game audio bridge (#75)', () => {
     expect(audio.debug().music).toBe('TENSION');
   });
 
+  it('plays a wild chihuahua’s bark from where it barked, and its growl from where it stands (#64)', async () => {
+    await run(0.1);
+    const before = audio.debug().oneShots;
+    const decoded = ctx.decoded.length;
+    store.setState({
+      entities: {
+        ...store.getState().entities,
+        9: { kind: 'CHIHUAHUA', transform: { x: 4, y: 0, z: -20, yaw: 0 } },
+        10: { kind: 'ENEMY', transform: { x: -4, y: 0, z: -20, yaw: 0 } },
+      },
+      recentEvents: [
+        {
+          type: 'CHIHUAHUA_BARKED',
+          tick: 3,
+          entityId: 9,
+          chihuahuaId: 'chihuahua.standard',
+          x: 4,
+          y: 0,
+          z: -20,
+          radius: 35,
+        },
+        { type: 'CREATURE_WARNED', tick: 4, entityId: 9, targetId: 1, seconds: 1.5 },
+        // Only a chihuahua growls: a warning from anything else plays nothing here.
+        { type: 'CREATURE_WARNED', tick: 4, entityId: 10, targetId: 1, seconds: 1.5 },
+      ],
+    });
+    await run(0.1);
+    expect(audio.debug().oneShots - before).toBe(2);
+    const loaded = ctx.decoded.slice(decoded);
+    expect(loaded.some((u) => u.includes('chihuahua-bark'))).toBe(true);
+    expect(loaded.some((u) => u.includes('chihuahua-growl'))).toBe(true);
+  });
+
+  it('stabs when a thief takes something from camp, wherever the listener is (#50)', async () => {
+    await run(0.1);
+    at(0, 300);
+    await run(0.1);
+    const before = audio.debug().oneShots;
+    const decoded = ctx.decoded.length;
+    store.setState({
+      recentEvents: [
+        {
+          type: 'ENEMY_STOLE',
+          tick: 6,
+          entityId: 11,
+          itemId: 'item.wood',
+          cacheId: 5,
+          at: { x: -2.6, y: 0, z: 2.4 },
+        },
+      ],
+    });
+    await run(0.1);
+    expect(audio.debug().oneShots - before).toBe(1);
+    expect(ctx.decoded.slice(decoded).some((u) => u.includes('stinger-scrape'))).toBe(true);
+  });
+
+  it('clicks low as the local flashlight falters, and dull as it dies; not for others (#380)', async () => {
+    await run(0.1);
+    const light = (reason: 'LOW' | 'EMPTY' | 'TOGGLED', tick: number, audience?: string) => ({
+      type: 'LIGHT_CHANGED' as const,
+      tick,
+      ...(audience ? { audience } : {}),
+      entityId: 1,
+      sourceId: 'light.flashlight',
+      reason,
+      on: reason !== 'EMPTY',
+      charge: reason === 'EMPTY' ? 0 : 5,
+      chargeMax: 100,
+      drainPerSecond: 0.09,
+    });
+    const before = audio.debug().oneShots;
+    const decoded = ctx.decoded.length;
+    // Someone else's light (no audience: not sent to this client in a real game) and a plain
+    // switch play nothing here.
+    store.setState({ recentEvents: [light('LOW', 20), light('TOGGLED', 21, 'p')] });
+    await run(0.1);
+    expect(audio.debug().oneShots - before).toBe(0);
+    store.setState({ recentEvents: [light('LOW', 22, 'p')] });
+    await run(0.1);
+    store.setState({ recentEvents: [light('EMPTY', 23, 'p')] });
+    await run(0.1);
+    expect(audio.debug().oneShots - before).toBe(2);
+    expect(ctx.decoded.slice(decoded).some((u) => u.includes('flashlight-click'))).toBe(true);
+  });
+
   it('attaches footsteps to moving players only', async () => {
     store.setState({
       entities: {
@@ -512,6 +611,60 @@ describe('game audio bridge (#75)', () => {
     expect(steps).toHaveLength(1);
     store.setState({ entities: { 1: store.getState().entities[1]! } });
     expect(audio.debug().entityVoices).toBe(3);
+  });
+
+  it('rattles on Rattlers only, once the authority says which enemy each is (#49)', async () => {
+    const enemy = (x: number) => ({ kind: 'ENEMY' as const, transform: { x, y: 0, z: 6, yaw: 0 } });
+    store.setState({ entities: { ...store.getState().entities, 7: enemy(3), 8: enemy(-3) } });
+    await run(0.2);
+    const before = audio.debug().entityVoices;
+    // Not yet known: no rattle.
+    expect(ctx.decoded).not.toContain('/assets/audio/creature/rattle');
+    receiveEnemyEvents([
+      {
+        type: 'ENEMIES',
+        tick: 1,
+        full: true,
+        enemies: [
+          { entity: 7, enemyId: 'enemy.rattler' },
+          { entity: 8, enemyId: 'enemy.hollowed' },
+        ],
+      },
+    ]);
+    await run(0.2);
+    // One rattle, on the Rattler.
+    expect(audio.debug().entityVoices).toBe(before + 1);
+    expect(ctx.decoded).toContain('/assets/audio/creature/rattle');
+    // Gone with it.
+    const { 7: _gone, ...rest } = store.getState().entities;
+    store.setState({ entities: rest });
+    expect(audio.debug().entityVoices).toBe(before);
+    resetEnemyState();
+  });
+
+  it('plays only the nearest four of a pack of six rattling at once (#49)', async () => {
+    const pack: Record<number, EntityState> = {};
+    for (let k = 0; k < 6; k++) {
+      pack[20 + k] = { kind: 'ENEMY', transform: { x: 2 + k * 3, y: 0, z: 0, yaw: 0 } };
+    }
+    store.setState({ entities: { ...store.getState().entities, ...pack } });
+    receiveEnemyEvents([
+      {
+        type: 'ENEMIES',
+        tick: 1,
+        full: true,
+        enemies: Object.keys(pack).map((e) => ({ entity: Number(e), enemyId: 'enemy.rattler' })),
+      },
+    ]);
+    await run(0.5);
+    const rattles = () => ctx.playing().filter((src) => src.loopEnd === 5).length; // the rattle loops every 5 s
+    expect(rattles()).toBe(4);
+    // The nearest walks off: the next in line takes its place.
+    const { 20: _gone, ...rest } = store.getState().entities;
+    store.setState({ entities: rest });
+    await run(2);
+    expect(rattles()).toBe(4);
+    resetEnemyState();
   });
 
   it('scatters distant calls round the listener at night', async () => {

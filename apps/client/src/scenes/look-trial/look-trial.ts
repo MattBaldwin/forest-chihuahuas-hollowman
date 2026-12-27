@@ -119,6 +119,8 @@ interface Placed {
 
 /** How far detail reaches on the Low preset, against 1 on the others. */
 const LOW_DETAIL = 0.42;
+/** What people made keeps its finest model out to here (m), on Low and otherwise. */
+const KEEP = { low: 6, high: 12 } as const;
 
 /**
  * The look trial's scene (#315): replaces the terrain, forest, sites and sky of the real game when
@@ -149,14 +151,21 @@ export class LookTrial {
   private readonly figures: FigureSet;
   private readonly stalker: Stalker;
   private readonly shadows: boolean;
+  private readonly keep: number;
+  private readonly detail: number;
+  /** How far off a lantern shows (m). */
+  private readonly sight: number;
 
   constructor(quality: QualityPreset, player: TrialPlayer, figures: Figures) {
     const { drawDistance, shadows, moonShadowExtent } = quality;
     // On Low the far treelines (`sky.ts`) stand in for trees past about 63 m.
+    this.detail = quality.level === 'LOW' ? LOW_DETAIL : 1;
+    this.sight = quality.level === 'LOW' ? 60 : 90;
     this.farthest = quality.level === 'LOW' ? 63 / LOW_DETAIL : 400;
     this.shadows = shadows;
+    this.keep = quality.level === 'LOW' ? KEEP.low : KEEP.high;
     this.plants = new Scatter(
-      quality.level === 'LOW' ? LOW_DETAIL : 1,
+      this.detail,
       shadows ? moonShadowExtent + 10 : 0,
       quality.level === 'LOW' ? 275_000 : 695_000,
       quality.level === 'LOW' ? 11_000 : 16_000,
@@ -331,7 +340,12 @@ export class LookTrial {
               ]
             : [{ geometry, until: 400 }],
           [{ x, z, yaw, size }],
-          { cell: reach, reach, casters: [{ geometry: shade, material: m, depth: this.gaps }] },
+          {
+            cell: reach,
+            reach,
+            keep: this.keep,
+            casters: [{ geometry: shade, material: m, depth: this.gaps }],
+          },
         );
       }
       for (const [geometry, m] of [
@@ -443,6 +457,7 @@ export class LookTrial {
       casters?: Caster[];
       castWithin?: number;
       from?: number;
+      keep?: number;
     } = {},
   ): void {
     const matrices = new Float32Array(at.length * 16);
@@ -469,8 +484,8 @@ export class LookTrial {
       const k = p.tint ?? 0;
       colors.set([1 + k * 0.7, 1 + k * 0.25, 1 - k * 0.35], i * 3);
     });
-    const { cell = 3, reach = 1.2, casters, castWithin, from } = o;
-    this.plants.add({ material, levels, casters, castWithin, from, matrices, colors, cell, reach });
+    const { sink: _sink, tilt: _tilt, cell = 3, reach = 1.2, ...rest } = o;
+    this.plants.add({ material, levels, matrices, colors, cell, reach, ...rest });
   }
 
   private forest(leaves: Material, wood: Material, pale: Material, pine: Material): void {
@@ -646,7 +661,7 @@ export class LookTrial {
     ) as Record<TraceKind, Footprint>;
     const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines);
     for (const [kind, t] of Object.entries(shapes)) {
-      const hold = whole([t.shape, t.far, t.glass, t.flame], t.body ?? t.shape);
+      const hold = whole([t.shape, t.far, t.glass, t.flame, t.spark], t.body ?? t.shape);
       const at = all
         .filter((o) => o.kind === kind)
         .map((o) => ({ ...o, size: 1, tint: 0.32 * Math.sin(o.x * 7.1 + o.z * 3.7) }));
@@ -654,6 +669,8 @@ export class LookTrial {
       // What lies along the ground is fitted to it, spot by spot.
       const fit = (g: BufferGeometry, o: Placed) => (t.lies ? settle(g.clone(), o, t.lies) : g);
       const sets = t.lies ? at.map((o) => [o]) : [at];
+      // What is alight shows from further off, and what carries the light has to as well.
+      const last = this.gone(t.flame || t.glass ? this.sight : 48);
       for (const set of sets) {
         if (!set.length) continue;
         const near = fit(t.shape, set[0]!);
@@ -663,27 +680,28 @@ export class LookTrial {
           t.far
             ? [
                 { geometry: near, until: 10 },
-                { geometry: far, until: 48 },
+                { geometry: far, until: last },
               ]
-            : [{ geometry: near, until: 48 }],
+            : [{ geometry: near, until: last }],
           set,
           {
             cell: 1,
             reach: 3.6,
+            keep: this.keep,
             casters: [{ geometry: far, material: props, depth: this.gaps }],
           },
         );
       }
-      for (const [glow, m] of [
-        [t.flame, this.flames],
-        [t.glass, this.glass],
+      for (const [glow, round, m] of [
+        [t.flame, t.spark, this.flames],
+        [t.glass, undefined, this.glass],
       ] as const)
-        for (const set of glow ? sets : [])
-          if (set.length)
-            this.scatter(m, [{ geometry: fit(glow!, set[0]!), until: 90 }], set, {
-              cell: 1,
-              reach: 3.6,
-            });
+        for (const set of glow ? sets : []) {
+          if (!set.length) continue;
+          const levels = [{ geometry: fit(glow!, set[0]!), until: round ? 22 : last }];
+          if (round) levels.push({ geometry: fit(round, set[0]!), until: last });
+          this.scatter(m, levels, set, { cell: 1, reach: 3.6 });
+        }
       // Grass grows up to a post, through the soil round its foot.
       const f = footprint([t.body && !t.lies ? t.body : t.shape]);
       for (const { x, z, yaw } of at) {
@@ -711,6 +729,14 @@ export class LookTrial {
     this.scatter(this.eyes, [{ geometry: pair, until: 80 }], waiting, far);
   }
 
+  /**
+   * Where a thing stops being drawn, `m` metres away on every preset: on Low the scatter shortens
+   * all distances, and a tent would come out of nothing on open grass.
+   */
+  private gone(m: number): number {
+    return m / this.detail;
+  }
+
   /** What hangs from the trees, once everything stands: each tied to a branch (`hangings`). */
   private hang(props: Material): void {
     const at = hangings(this.trunks, this.perches, (x, z) => this.standing.gap(x, z));
@@ -722,12 +748,13 @@ export class LookTrial {
       props,
       [
         { geometry: strung, until: 14 },
-        { geometry: strungFar, until: 45 },
+        { geometry: strungFar, until: this.gone(45) },
       ],
       at.over,
       {
         cell: 1,
         reach: 6.5,
+        keep: this.keep,
         casters: [{ geometry: strungFar, material: props, depth: this.gaps }],
       },
     );
@@ -741,11 +768,11 @@ export class LookTrial {
         far
           ? [
               { geometry: solid(geometry), until: 11 },
-              { geometry: solid(far), until: 24 },
+              { geometry: solid(far), until: this.gone(24) },
             ]
-          : [{ geometry: solid(geometry), until: 24 }],
+          : [{ geometry: solid(geometry), until: this.gone(24) }],
         set,
-        { cell: 1, reach: 6.4 },
+        { cell: 1, reach: 6.4, keep: this.keep },
       );
   }
 
@@ -795,7 +822,7 @@ export class LookTrial {
       for (const all of [this.footprints, this.standing]) all.add(f, p.x, p.z, p.yaw, p.size);
     const levels = [
       { geometry: shape, until: 8 },
-      { geometry: far, until: 36 },
+      { geometry: far, until: this.gone(36) },
     ];
     this.scatter(props, levels, at, {
       cell: 1,
@@ -1275,8 +1302,8 @@ export class LookTrial {
   }
 
   /** The viewer's own flashlight, once aimed: from its lens along `aim` to `point`. */
-  shine(lens: Vector3, aim: Vector3, point: Vector3, on: boolean): void {
-    this.air?.update(lens, aim, lens.distanceTo(point), on ? AIR * (1 - T.ltDay.value) : 0);
+  shine(lens: Vector3, aim: Vector3, point: Vector3, level: number): void {
+    this.air?.update(lens, aim, lens.distanceTo(point), level * AIR * (1 - T.ltDay.value));
   }
 
   /** Once a frame, after the camera has moved: draws only what it sees. */
@@ -1334,12 +1361,13 @@ export class LookTrial {
     // By day the camp fire is a flame, not a lamp.
     look.fire.intensity = 14 - 10 * d;
     look.fire.kelvin = 2550;
-    // The trial's trail is pale: the game's beam burns it white, and by day a torch barely shows.
+    // The trial's trail is pale: the game's beam burns it white. By day a torch does not show, and
+    // any more than this puts a white disc on canvas at arm's length.
     const f = look.flashlight;
-    f.intensity = BEAM.intensity * (0.55 - 0.5 * d);
+    f.intensity = BEAM.intensity * (0.55 - 0.545 * d);
     // Upright the target fills the picture's height: a wider beam lights the ground before and
     // behind it, where its shadow falls, instead of a patch that stops at its feet.
-    f.upright.intensity = BEAM.upright * (0.8 - 0.75 * d);
+    f.upright.intensity = BEAM.upright * (0.8 - 0.795 * d);
     f.upright.angleDeg = 25;
     // The beam shows in the damp air at night.
     f.beam = this.air ? 0 : 2.5 - 2.4 * d;

@@ -1,7 +1,7 @@
 import GoreProfileType from '../../types/gore-profile';
 
 /**
- * Splinter: creatures of wood and bark (Bark Skins, #47). They bleed dark amber sap and lose
+ * Splinter: creatures of wood and bark (Bark Skins, #48). They bleed dark amber sap and lose
  * limbs, never heads (the head is the trunk).
  */
 export default GoreProfileType.define({

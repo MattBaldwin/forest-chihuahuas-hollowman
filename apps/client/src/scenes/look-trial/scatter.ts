@@ -31,6 +31,11 @@ export interface Crop {
   castWithin?: number;
   /** Not drawn nearer than this (m): what must never be seen up close. */
   from?: number;
+  /**
+   * The finest model stays at least this far out (m), however little room there is: for what people
+   * made, whose far model has lost its ropes and ties. Plants give way first.
+   */
+  keep?: number;
   /** Instances, 16 floats each, and their tints, 3 floats each. */
   matrices: Float32Array;
   colors: Float32Array;
@@ -269,9 +274,11 @@ export class Scatter {
   private readonly to = new Vector3();
 
   /** Which model a thing `d` metres away gets, or -1 for none. */
-  private level({ levels }: Crop, d: number, near: number): number {
+  private level({ levels, keep = 0 }: Crop, d: number, near: number): number {
     const last = levels.length - 1;
-    return levels.findIndex((l, i) => d < l.until * this.detail * (i < last ? near : 1));
+    return levels.findIndex(
+      (l, i) => d < Math.max(l.until * this.detail * (i < last ? near : 1), i ? 0 : keep),
+    );
   }
 
   /** The model a cell should have. Coming back to a finer one takes a little more than going. */

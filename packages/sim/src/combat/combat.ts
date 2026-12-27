@@ -25,6 +25,8 @@ export function msToTicks(ms: number): number {
 /** An attack as it will play out: the moveset's numbers resolved against the wielder's stats. */
 export interface ResolvedAttack {
   readonly kind: AttackKind;
+  /** Which move it is, for animation: `<moveset id>:<kind>` (e.g. `moveset.unarmed:LIGHT`). */
+  readonly move: string;
   /** Phase lengths in ticks (`active` is at least 1). */
   readonly windup: number;
   readonly active: number;
@@ -358,8 +360,11 @@ export function moveModifiers(
       mods.overrideVz = c.dirZ * config.dodgeSpeed;
       break;
     case 'STAGGER':
-    case 'DEFEATED':
       mods.speedFactor = 0;
+      break;
+    case 'DEFEATED':
+      // Downed players crawl (#42); nothing else that is defeated moves itself.
+      mods.speedFactor = config.downedMoveFactor;
       break;
   }
   mods.canSprint = false;

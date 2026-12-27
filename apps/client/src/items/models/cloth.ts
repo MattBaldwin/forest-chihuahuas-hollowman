@@ -21,8 +21,9 @@ import { defineItemModel, surfaceRefs } from '../model';
 
 const W = 0.26;
 const H = 0.2;
-const COLS = 140;
-const ROWS = 108;
+/** The scrap's grid at full detail. */
+const FULL_COLS = 140;
+const FULL_ROWS = 108;
 
 /** Muted buffalo-check flannel: faded red and charcoal with thin tan lines. */
 function plaid() {
@@ -66,6 +67,8 @@ export default defineItemModel({
     fabric.map = map;
     fabric.side = DoubleSide;
 
+    const COLS = kit.segments(FULL_COLS, 16);
+    const ROWS = kit.segments(FULL_ROWS, 12);
     const positions: number[] = [];
     const uvs: number[] = [];
     const keep: boolean[] = [];

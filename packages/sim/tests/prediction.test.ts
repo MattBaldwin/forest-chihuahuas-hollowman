@@ -1,4 +1,5 @@
-import { emptyInput } from '@fch/protocol';
+import { EnemyType, loadGameContent } from '@fch/content';
+import { INPUT_BUTTON, emptyInput } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { Predictor } from '../src/prediction';
 import { createSim, type PlayerMotionState } from '../src/sim';
@@ -148,5 +149,42 @@ describe('prediction convergence (recorded inputs)', () => {
     );
     expect(max(r.corrections)).toBeLessThan(1);
     expect(r.finalError).toBeLessThan(0.002);
+  });
+
+  it('runs straight past and through enemies with corrections under 1 cm (#44)', () => {
+    // Enemies standing on the player's path, on the player's side so they never fight: what is
+    // left is their capsules, which the client does not have. Players walk through enemy bodies
+    // (they are in a collision group character moves ignore), so prediction stays exact.
+    const content = loadGameContent().register([
+      EnemyType.define({
+        id: 'enemy.test-post',
+        name: 'Post',
+        model: 'models/test',
+        faction: 'PLAYERS',
+        healthMax: 50,
+        xpTier: 1,
+        ai: { patrolRadius: 0 },
+      }),
+    ]);
+    const sprint: InputRecording = Array.from({ length: 160 }, (_, t) => ({
+      moveX: t > 80 && t < 100 ? 1 : 0,
+      moveY: 1,
+      yaw: Math.PI,
+      pitch: 0,
+      buttons: t < 60 ? INPUT_BUTTON.SPRINT : 0,
+    }));
+    const r = runPredictionHarness(sprint, {
+      upTicks: 2,
+      downTicks: 2,
+      content,
+      start: { x: 0, z: -8, yaw: Math.PI },
+      enemies: [
+        { id: 'enemy.test-post', dx: 0, dz: 2 },
+        { id: 'enemy.test-post', dx: 0.3, dz: 4 },
+        { id: 'enemy.test-post', dx: -0.4, dz: 7 },
+      ],
+    });
+    expect(max(r.corrections)).toBeLessThan(0.01);
+    expect(r.finalError).toBeLessThan(0.01);
   });
 });

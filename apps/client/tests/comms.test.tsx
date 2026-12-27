@@ -1,5 +1,5 @@
 import type { Intent, PingView, SimEvent } from '@fch/protocol';
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -265,6 +265,45 @@ describe('ping markers', () => {
     expect(Number(x)).toBeCloseTo(800, 0);
     expect(Number(y)).toBeGreaterThan(450);
     expect(Number(y)).toBeLessThanOrEqual(900);
+  });
+
+  it('keeps a marker off the local player: one just beyond them rises over their head', () => {
+    const { layer, camera } = setup();
+    // A follow camera 4 m behind the player, at eye height 2 m, looking down −z.
+    camera.position.set(0, 2, 4);
+    camera.updateMatrixWorld();
+    applyCommsEvents(
+      [
+        { type: 'PING_PLACED', tick: 1, ping: pingView(1, { x: 0, z: -6 }) },
+        {
+          type: 'PING_PLACED',
+          tick: 1,
+          ping: pingView(2, { x: 6, z: -6, pingType: 'ping-type.loot' }),
+        },
+      ],
+      0,
+    );
+    layer.update(camera, { x: 0, y: 0, z: 0 }, 0, 1600, 900);
+    const at = (t: string) => {
+      const m = markers(layer).find((e) => e.dataset.pingType === t)!;
+      const [, x, y] = /translate3d\(([\d.-]+)px, ([\d.-]+)px/.exec(m.style.transform!)!;
+      return { x: Number(x), y: Number(y), m };
+    };
+    const screenY = (y: number, z: number) =>
+      (1 - new Vector3(0, y, z).project(camera).y) * 0.5 * 900;
+    const headY = screenY(1.8, 0);
+    const behind = at('ping-type.danger');
+    // Its badge (19 px radius) sits above the head, not on the body; its stem still reaches
+    // the ground point it marks.
+    expect(behind.y + 19).toBeLessThanOrEqual(headY);
+    expect(screenY(1.6, -6) + 19).toBeGreaterThan(headY); // unmoved, it would cover the face
+    const stem = behind.m.children.find(
+      (c) => c.style.height !== undefined && c.style.height !== '',
+    );
+    expect(Number.parseFloat(stem!.style.height!)).toBeGreaterThan(screenY(0, -6) - behind.y - 30);
+    // A marker off to the side stays where it is.
+    const side = at('ping-type.loot');
+    expect(side.y).toBeCloseTo(screenY(1.6, -6), 0);
   });
 
   it('fades a marker out over the end of its life', () => {

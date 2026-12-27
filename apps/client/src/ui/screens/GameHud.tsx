@@ -3,8 +3,11 @@ import { useEffect, useState } from 'react';
 import { touchPrimary } from '../../engine/touch';
 import { useApp } from '../app-context';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
+import { useInteractionState } from '../../state/interaction-store';
 import { useViewState } from '../../state/view-store';
+import { ChihuahuaHud, PartyList } from './chihuahuas/ChihuahuaHud';
 import { CommsHud } from './comms/CommsHud';
+import { DownedOverlay } from './downed/DownedOverlay';
 import styles from './GameHud.module.css';
 import { Icon } from './inventory/icons';
 import { InteractPrompt } from './InteractPrompt';
@@ -28,6 +31,7 @@ export function GameHud() {
   const aiming = useViewState((s) => s.aiming);
   const locked = useViewState((s) => s.pointerLocked);
   const inventoryOpen = useViewState((s) => s.inventoryOpen);
+  const madeCount = useInteractionState((s) => s.madeCount);
   // The hints are for a mouse and keyboard; a finger gets the touch controls instead (#219).
   const [coarse] = useState(touchPrimary);
   const touch = useInputMode() === 'TOUCH' || coarse;
@@ -95,6 +99,14 @@ export function GameHud() {
           >
             <Icon name="pack" size={20} />
             <span className={styles.packLabel}>Inventory</span>
+            {madeCount > 0 && (
+              <span
+                key={madeCount}
+                className={styles.packPulse}
+                aria-hidden="true"
+                data-testid="pack-pulse"
+              />
+            )}
             <kbd className={styles.key}>I</kbd>
           </button>
           <button
@@ -106,10 +118,13 @@ export function GameHud() {
             Menu
           </button>
         </div>
+        <PartyList />
       </div>
       {!inventoryOpen && <InteractPrompt />}
+      {!inventoryOpen && <ChihuahuaHud />}
       <CommsHud />
       <XpHud />
+      <DownedOverlay />
       {inventoryOpen && <InventoryScreen />}
     </div>
   );

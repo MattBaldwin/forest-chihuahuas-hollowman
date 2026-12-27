@@ -13,12 +13,15 @@ files the client loads from `apps/client/public/assets/`. Only the optimized out
   that zone ring needs, is fetched as the camera nears the ring and is released when it is far
   away. Only `zone-1` (the camp's ring) is needed before the first playable moment. Put anything
   that can appear anywhere (players, creatures, items) in `core`.
-- `items` (#194, ADR 0047) holds the item models and the scan surfaces they use. The game loads it
-  lazily; today only the build-time icon render reads it. `pnpm assets:item-sources` writes its
-  sources (`assets-src/items/...`) from the Poly Haven scans listed in `sources.json`: it keeps
-  the named node of each scan, centers and scales it, and resamples every surface map to a 1024²
-  square. Then run `pnpm assets:optimize --only items/`, `pnpm --filter @fch/client
-assets:manifest` and `pnpm --filter @fch/client item-icons:render`.
+- `items` (#194, ADR 0047) holds the item models and the scan surfaces they use, and each item's
+  ground model (`models/ground/`, #352, ADR 0079). The game loads it lazily, a find at a time.
+  `pnpm assets:item-sources` writes its sources (`assets-src/items/...`) from the Poly Haven
+  scans listed in `sources.json`: it keeps the named node of each scan, centers and scales it,
+  and resamples every surface map to a 1024² square. Then run
+  `pnpm assets:optimize --only items/`, `pnpm --filter @fch/client assets:manifest`,
+  `pnpm --filter @fch/client item-icons:render` and
+  `pnpm --filter @fch/client ground-models:bake` (then `assets:manifest` again). A changed item
+  model, kit or scan fails `tests/ground-models.test.ts` until it is baked again.
 - Camp props (#38: the stash's crate) are whole Poly Haven scans: `pnpm assets:prop-sources`
   scales each to its real size, stands it on the origin and writes
   `assets-src/<bundle>/models/<name>.glb`. Then run `pnpm assets:optimize --only <name>` and

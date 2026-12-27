@@ -67,6 +67,8 @@ export const EQUIPMENT_CHANGE_REASONS = [
   'STATS',
   /** Not a change: the full equipment, sent to its owner on join, reconnect or reload. */
   'SYNC',
+  /** The wearer bled out: their gear stayed behind in their pack (#42). */
+  'LEFT_BEHIND',
 ] as const;
 export type EquipmentChangeReason = (typeof EQUIPMENT_CHANGE_REASONS)[number];
 

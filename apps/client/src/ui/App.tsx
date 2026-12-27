@@ -4,6 +4,7 @@ import { ContentWarning } from './screens/ContentWarning';
 import { GameHud } from './screens/GameHud';
 import { LobbyScreen } from './screens/LobbyScreen';
 import { MainMenu } from './screens/MainMenu';
+import { PrivacyNotice } from './screens/privacy/PrivacyNotice';
 import { Placeholder } from './screens/Placeholder';
 
 export function App() {
@@ -14,6 +15,7 @@ export function App() {
     <>
       <Screen />
       {contentWarning === 'REVIEW' && <ContentWarning />}
+      <PrivacyNotice />
     </>
   );
 }

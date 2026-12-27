@@ -1,3 +1,4 @@
+import type { DownedState } from './downed';
 import type { AttackKind, CombatAction, DamageType, HitLocation } from './combat';
 import type { CharacterStatsState, EquipmentChangeReason, EquipmentState } from './equipment';
 import type { ErrorCode } from './errors';
@@ -73,6 +74,12 @@ export interface WelcomeMessage {
    */
   worldgenVersion?: number;
   worldContentHash?: string;
+  /**
+   * Whether this game has the downed rules (#42; off in every shipped preset until their screens
+   * pass review). Prediction needs it: a downed player crawls, a defeated one without the rules
+   * cannot move. Absent means off.
+   */
+  downedRules?: boolean;
 }
 
 /**
@@ -186,6 +193,8 @@ export interface RosterEntry {
   equipment?: VisibleEquipment;
   /** The light the player carries (#32); omitted when they carry none. */
   light?: LightState;
+  /** Set while the player is down (#42). */
+  downed?: DownedState;
 }
 
 /**
@@ -199,6 +208,10 @@ export interface RosterMessage {
   entries: RosterEntry[];
   removed: EntityId[];
 }
+
+/** Why a blow that landed did nothing (`ENTITY_DAMAGED.immune`, #44). */
+export const DAMAGE_IMMUNITIES = ['UNLIT'] as const;
+export type DamageImmunity = (typeof DAMAGE_IMMUNITIES)[number];
 
 /**
  * Domain events emitted by the sim (for effects, audio, UI). Extend by adding entries
@@ -231,6 +244,12 @@ export interface SimEventPayloads {
     blocked?: boolean;
     /** The defender's health after the hit. */
     health?: number;
+    /**
+     * The blow landed but could do nothing, and why (#44): `UNLIT`, a creature that can be hurt
+     * only in light (`VULNERABLE_ONLY_IN`) was struck in the dark. The client shows the player
+     * why their hit did nothing.
+     */
+    immune?: DamageImmunity;
   };
   /**
    * A melee attack began (for animation and sound). Durations are in ms, after the attacker's
@@ -242,6 +261,41 @@ export interface SimEventPayloads {
     windupMs: number;
     activeMs: number;
     recoveryMs: number;
+    /** Which move (`<moveset id>:<kind>`), so the client picks the motion for it (#44, #310). */
+    move?: string;
+    /** The attacker's facing as the attack starts, radians (sim convention: 0 faces -Z). */
+    yaw?: number;
+    /**
+     * How fast the attacker may still turn during the wind-up, radians per second; it turns no
+     * more from the strike until the attack ends. Absent: no limit (players aim as they like).
+     */
+    turnRate?: number;
+  };
+  /**
+   * `entityId`, a creature that just noticed `targetId`, called the others of its kind around it
+   * (`alerted`), who now come for the same target (#46: the Hollowed hunt in packs). For the
+   * client's cry and the pack's turn; the sim has already set them running.
+   */
+  ENEMY_ALERTED: { entityId: EntityId; targetId: EntityId; alerted: EntityId[] };
+  /**
+   * `entityId`, a creature that fights only when provoked (#64: a wild chihuahua), growls at
+   * `targetId`: back off within `seconds` or it attacks. For the growl and a clear on-screen cue.
+   */
+  CREATURE_WARNED: { entityId: EntityId; targetId: EntityId; seconds: number };
+  /** `entityId` now fights `targetId` (it was hit, or a warning went unheeded) (#64). */
+  CREATURE_PROVOKED: { entityId: EntityId; targetId: EntityId };
+  /**
+   * A wild chihuahua (`entityId`, of type `chihuahuaId`) barked at the point given, carrying
+   * `radius` metres (#64). Every client in range plays it from that direction and shows the same
+   * cue on screen, for players without sound.
+   */
+  CHIHUAHUA_BARKED: {
+    entityId: EntityId;
+    chihuahuaId: string;
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
   };
   /** `entityId` parried `sourceId`'s attack: no damage, and the attacker is staggered. */
   ATTACK_PARRIED: { entityId: EntityId; sourceId: EntityId };
@@ -322,11 +376,16 @@ export interface SimEventPayloads {
     charge: number;
     chargeMax: number;
     drainPerSecond: number;
+    /** Lit and running low (#380; see `LightState.low`). */
+    low?: true;
   };
 }
 
-/** Why a light changed (`LIGHT_CHANGED`). `SYNC` is a full resend, not a change. */
-export const LIGHT_CHANGE_REASONS = ['TOGGLED', 'EMPTY', 'REFILLED', 'SYNC'] as const;
+/**
+ * Why a light changed (`LIGHT_CHANGED`). `SYNC` is a full resend, not a change. `LOW`: it has
+ * just started running low (#380).
+ */
+export const LIGHT_CHANGE_REASONS = ['TOGGLED', 'EMPTY', 'REFILLED', 'SYNC', 'LOW'] as const;
 export type LightChangeReason = (typeof LIGHT_CHANGE_REASONS)[number];
 export type SimEventType = keyof SimEventPayloads;
 export type SimEvent = {

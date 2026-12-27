@@ -52,8 +52,8 @@ export default defineItemModel({
         const taper = t > 0.985 ? Math.max(0.2, (1 - t) / 0.015) : t < 0.004 ? t / 0.004 : 1;
         return CORD * lobes * taper;
       },
-      lengthSegments: 900,
-      radialSegments: 24,
+      lengthSegments: kit.segments(900, 60),
+      radialSegments: kit.segments(24, 6),
       uRepeat: 1,
       vScale: 0.05,
     });

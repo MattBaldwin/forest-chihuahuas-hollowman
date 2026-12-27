@@ -558,13 +558,14 @@ const CLOTH = /* glsl */ `
 /**
  * Moss on a stone: by what faces up and how high it lies, but mostly by a noise that takes no
  * notice of the stone's edges, so it runs over them and down into the cracks. Each stone has its
- * own share, from a fifth to most of it (`vLtMossy`).
+ * own share, from a fifth to most of it (`vLtMossy`). Clumps only fray its rim: any stronger they
+ * left round islands on bare stone, and one of those is an eye.
  */
 const MOSSY = /* glsl */ `
   // Noise in space, not a picture laid on: on a steep face a picture is drawn out into streaks.
   float ltClump = ltN3( vLtWorld * 6.5 );
   float ltFine = ltN3( vLtWorld * 34.0 );
-  float ltRaw = 0.32 * normalize( vLtNormal ).y + 0.7 * vLtBind.y + 0.75 * ( ltN3( vLtWorld * 1.9 + 5.0 ) - 0.5 ) + 0.5 * ( ltClump - 0.5 ) + 0.1 * ( ltFine - 0.5 ) - mix( 0.92, 0.46, vLtMossy );
+  float ltRaw = 0.32 * normalize( vLtNormal ).y + 0.7 * vLtBind.y + 0.75 * ( ltN3( vLtWorld * 1.9 + 5.0 ) - 0.5 ) + 0.24 * ( ltClump - 0.5 ) + 0.1 * ( ltFine - 0.5 ) - mix( 0.92, 0.46, vLtMossy );
   float ltM = smoothstep( 0.0, 0.07, ltRaw ) * AMOUNT;
   // Pale crusts of lichen on the bare stone.
   float ltCrust = smoothstep( 0.7, 0.76, ltN3( vLtWorld * 8.0 + 31.0 ) + 0.12 * ( ltFine - 0.5 ) );
@@ -650,9 +651,13 @@ const FINISH = /* glsl */ `
   float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
   // Shadows go to ink blue, and what the moon strikes to silver.
   vec3 ltVeil = mix( vec3( 0.42, 0.86, 1.62 ), vec3( 0.86, 1.02, 1.16 ), smoothstep( 0.03, 0.22, ltL ) );
-  outgoingLight = mix( outgoingLight, ltL * mix( ltVeil, vec3( 1.75, 0.86, 0.3 ), smoothstep( 0.0, 0.3, ltLit ) ), 0.66 * ( 1.0 - ltDay ) * ltCool );
+  // It takes over by its share of the light and no sooner, or a lamp would leave the grass darker.
+  vec3 ltFire = LIT * vec3( 1.0, 0.5, 0.17 ) * ltLit;
+  float ltFlame = dot( ltFire, vec3( 0.2126, 0.7152, 0.0722 ) );
+  ltVeil = mix( ltVeil, vec3( 1.75, 0.86, 0.3 ), ltFlame / ( ltFlame + ltL + 1e-4 ) );
+  outgoingLight = mix( outgoingLight, ltL * ltVeil, 0.66 * ( 1.0 - ltDay ) * ltCool );
   outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.48, 0.62, ltDay ) + ltDark, ltDk );
-  outgoingLight += LIT * vec3( 1.0, 0.5, 0.17 ) * ltLit;
+  outgoingLight += ltFire;
   outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk );
 `;
 /** All of a prop goes at one pace: a pale candle or a moonlit rim would outlast the rest. */

@@ -16,9 +16,26 @@ import type { EntityId } from './snapshot';
  * What an interaction targets. `RESOURCE_NODE` ids are indexes into the generated world's
  * `resourceNodes` (every client builds the same world from the seed, so ids agree);
  * `WORLD_ITEM` ids are entity ids of items lying in the world. `STASH` ids are the camp stash's
- * entity id (#38).
+ * entity id (#38). `CONTAINER` ids are indexes into the world's containers (#37, see `loot.ts`).
+ * `CHIHUAHUA` ids are wild chihuahuas' entity ids (#64).
  */
-export const INTERACTION_TARGET_KINDS = ['RESOURCE_NODE', 'WORLD_ITEM', 'STASH'] as const;
+export const INTERACTION_TARGET_KINDS = [
+  'RESOURCE_NODE',
+  'WORLD_ITEM',
+  'STASH',
+  /** A downed teammate (#42): the channel revives them. `id` is their entity. */
+  'DOWNED_PLAYER',
+  /** A pack left where a player bled out (#42): the channel takes it. `id` is its entity. */
+  'PACK',
+  'CONTAINER',
+  /**
+   * A craft in progress (#307): `id` is the craft job the sim made for it, standing where it is
+   * made (the crafter, or the campfire for a campfire recipe).
+   */
+  'CRAFT',
+  /** A wild chihuahua's entity id: an offering's channel (#64, started by the `RECRUIT` intent). */
+  'CHIHUAHUA',
+] as const;
 export type InteractionTargetKind = (typeof INTERACTION_TARGET_KINDS)[number];
 
 export interface InteractionTarget {
@@ -78,6 +95,18 @@ export const INTERACTION_REFUSALS = [
   'NOT_IN_GAME',
   /** Nothing of it fits in the inventory (picking up an item). */
   'INVENTORY_FULL',
+  /** Someone else's pack, before the dawn that lets teammates take it (#42). */
+  'NOT_YOURS',
+  /** Someone else is already on it (a container being searched, #37). */
+  'IN_USE',
+  /** Crafting (#307): no such recipe, or the player hasn't learned it. */
+  'UNKNOWN_RECIPE',
+  /** Crafting: the pack (and the camp stash, at the campfire) lacks an input. */
+  'MISSING_MATERIALS',
+  /** Crafting: the recipe is made at a station (the campfire) the player isn't at. */
+  'NEEDS_STATION',
+  /** Crafting is off in this game (its session preset). */
+  'CRAFTING_OFF',
 ] as const;
 export type InteractionRefusal = (typeof INTERACTION_REFUSALS)[number];
 

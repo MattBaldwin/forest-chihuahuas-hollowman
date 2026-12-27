@@ -1,4 +1,10 @@
-import { ItemType, resolveText, type ContentRegistry, type ResourceNodeDef } from '@fch/content';
+import {
+  ItemType,
+  resolveText,
+  type ContainerDef,
+  type ContentRegistry,
+  type ResourceNodeDef,
+} from '@fch/content';
 import {
   INTERACTION_FACING_FREE_DISTANCE,
   INTERACTION_FACING_HALF_ANGLE,
@@ -6,6 +12,7 @@ import {
   type EntityId,
   type EntityState,
 } from '@fch/protocol';
+import type { ContainerSite } from '@fch/sim/loot-sites';
 import type { ResourceNodeSite } from '@fch/worldgen';
 import type { PromptTarget } from '../../state/interaction-store';
 
@@ -17,6 +24,29 @@ const REACH = INTERACTION_REACH - 0.15;
 const HALF_ANGLE = INTERACTION_FACING_HALF_ANGLE - (10 * Math.PI) / 180;
 /** How big an item on the ground is, for reach (as the sim's). */
 const ITEM_RADIUS = 0.25;
+/** How big a downed player and a pack are, for reach (as the sim's, #42). */
+const DOWNED_RADIUS = 0.4;
+const PACK_RADIUS = 0.35;
+
+/** A downed teammate the local player could revive (#42). */
+export interface DownedLook {
+  id: EntityId;
+  x: number;
+  z: number;
+  name: string;
+}
+
+/** A pack the local player may take (#42): theirs, or shared since dawn. */
+export interface PackLook {
+  id: EntityId;
+  x: number;
+  z: number;
+  /** "your pack", "Ana's pack". */
+  name: string;
+}
+
+/** How big a container is, for reach (as the sim's, #37). */
+const CONTAINER_RADIUS = 0.35;
 
 /**
  * How well a player at (px, pz) looking along `yaw` is aimed at a target at (x, z) of `radius`:
@@ -45,6 +75,9 @@ export interface InteractionTargetsOptions {
   nodes: readonly ResourceNodeSite[];
   content: ContentRegistry;
   nodeDefs: readonly ResourceNodeDef[];
+  /** Lootable containers (#37) and their content. */
+  containers?: readonly ContainerSite[];
+  containerDefs?: readonly ContainerDef[];
 }
 
 /** Everything the picker reads each frame. */
@@ -61,13 +94,21 @@ export interface LookState {
   item: (id: EntityId) => EntityState | undefined;
   /** The camp stash (#38), once the authority has said where it is. */
   stash?: { id: EntityId; x: number; z: number; radius: number } | null;
+  /** Downed teammates (#42). */
+  downed?: readonly DownedLook[];
+  /** Packs the player may take (#42). */
+  packs?: readonly PackLook[];
+  /** Searched containers (never offered, #37). */
+  searched?: ReadonlySet<number>;
+  /** How many containers this game has (#37): ids at or above are never offered. Default 0. */
+  containerCount?: number;
 }
 
 /** The camp stash's prompt (#38). Its id comes from the authority. */
 const STASH_PROMPT = { verb: 'Open', name: 'Camp stash' } as const;
 
 /**
- * Decides what the local player is looking at (#34): the resource node, item or camp stash in reach whose
+ * Decides what the local player is looking at (#34): the resource node, container, item or camp stash in reach whose
  * direction is closest to their look. Only decides what the prompt offers; the authority checks
  * reach and facing again when asked. Prompt objects are cached, so a frame allocates nothing
  * while the target stays the same.
@@ -77,11 +118,15 @@ export class InteractionTargets {
   private readonly defs: Map<string, ResourceNodeDef>;
   private readonly content: ContentRegistry;
   private readonly prompts = new Map<string, PromptTarget>();
+  private readonly containers: readonly ContainerSite[];
+  private readonly containerDefs: Map<string, ContainerDef>;
 
   constructor(opts: InteractionTargetsOptions) {
     this.nodes = opts.nodes;
     this.content = opts.content;
     this.defs = new Map(opts.nodeDefs.map((d) => [d.id as string, d]));
+    this.containers = opts.containers ?? [];
+    this.containerDefs = new Map((opts.containerDefs ?? []).map((d) => [d.id as string, d]));
   }
 
   pick(look: LookState): PromptTarget | null {
@@ -97,6 +142,17 @@ export class InteractionTargets {
         node = n.id;
       }
     }
+    let container = -1;
+    for (const k of this.containers) {
+      if (Math.abs(k.x - look.x) > 4 || Math.abs(k.z - look.z) > 4) continue;
+      if (k.id >= (look.containerCount ?? 0) || look.searched?.has(k.id)) continue;
+      const score = targetScore(look.x, look.z, look.yaw, k.x, k.z, CONTAINER_RADIUS);
+      if (score < best) {
+        best = score;
+        container = k.id;
+        node = -1;
+      }
+    }
     let item: EntityId | null = null;
     for (const id of look.items) {
       const t = look.item(id)?.transform;
@@ -107,11 +163,32 @@ export class InteractionTargets {
         item = id;
       }
     }
+    // A downed teammate comes first within reach: getting them up is what matters (#42).
+    let downed: DownedLook | null = null;
+    let downedBest = Infinity;
+    for (const d of look.downed ?? []) {
+      const score = targetScore(look.x, look.z, look.yaw, d.x, d.z, DOWNED_RADIUS);
+      if (score < downedBest) {
+        downedBest = score;
+        downed = d;
+      }
+    }
+    if (downed) return this.namedPrompt('DOWNED_PLAYER', downed.id, 'Revive', downed.name);
+    let pack: PackLook | null = null;
+    for (const p of look.packs ?? []) {
+      const score = targetScore(look.x, look.z, look.yaw, p.x, p.z, PACK_RADIUS);
+      if (score < best) {
+        best = score;
+        pack = p;
+      }
+    }
     const stash = look.stash;
     if (stash && targetScore(look.x, look.z, look.yaw, stash.x, stash.z, stash.radius) < best) {
       return this.stashPrompt(stash.id);
     }
+    if (pack) return this.namedPrompt('PACK', pack.id, 'Take', pack.name);
     if (item !== null) return this.itemPrompt(item, look.item(item));
+    if (container >= 0) return this.containerPrompt(container);
     if (node >= 0) return this.nodePrompt(node, look.mainHand);
     return null;
   }
@@ -134,6 +211,39 @@ export class InteractionTargets {
         verb: resolveText(def.verb),
         name: resolveText(def.name),
         ...(missingTool ? { missingTool } : {}),
+      };
+      this.prompts.set(key, prompt);
+    }
+    return prompt;
+  }
+
+  /** A prompt for a target the authority names by entity id (a downed teammate, a pack). */
+  private namedPrompt(
+    kind: 'DOWNED_PLAYER' | 'PACK',
+    id: EntityId,
+    verb: string,
+    name: string,
+  ): PromptTarget {
+    const key = `${kind}:${id}:${name}`;
+    let prompt = this.prompts.get(key);
+    if (!prompt) {
+      prompt = { target: { kind, id }, verb, name };
+      this.prompts.set(key, prompt);
+    }
+    return prompt;
+  }
+
+  private containerPrompt(id: number): PromptTarget | null {
+    const site = this.containers[id];
+    const def = site && this.containerDefs.get(site.container);
+    if (!def) return null;
+    const key = `c${id}`;
+    let prompt = this.prompts.get(key);
+    if (!prompt) {
+      prompt = {
+        target: { kind: 'CONTAINER', id },
+        verb: resolveText(def.verb),
+        name: resolveText(def.name),
       };
       this.prompts.set(key, prompt);
     }

@@ -156,6 +156,18 @@
       "kind": "audio",
       "bytes": 35130
     },
+    "creature/rattle.aac": {
+      "url": "/assets/audio/creature/rattle.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 44530
+    },
+    "creature/rattle": {
+      "url": "/assets/audio/creature/rattle.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 39072
+    },
     "creature/wood-creak.aac": {
       "url": "/assets/audio/creature/wood-creak.aac.m4a",
       "bundle": "audio",
@@ -346,13 +358,13 @@
       "url": "/assets/core/models/player-female.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 426904
+      "bytes": 427128
     },
     "models/player-male": {
       "url": "/assets/core/models/player-male.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 439308
+      "bytes": 436668
     },
     "textures/cloth-folds-detail": {
       "url": "/assets/core/textures/cloth-folds-detail.ktx2",
@@ -497,6 +509,102 @@
       "bundle": "core",
       "kind": "ktx2",
       "bytes": 272979
+    },
+    "models/ground/bone": {
+      "url": "/assets/items/models/ground/bone.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 21408
+    },
+    "models/ground/camp-jacket": {
+      "url": "/assets/items/models/ground/camp-jacket.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 102688
+    },
+    "models/ground/cloth": {
+      "url": "/assets/items/models/ground/cloth.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 56852
+    },
+    "models/ground/fiber": {
+      "url": "/assets/items/models/ground/fiber.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 38548
+    },
+    "models/ground/flashlight-battery": {
+      "url": "/assets/items/models/ground/flashlight-battery.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 35840
+    },
+    "models/ground/hiking-boots": {
+      "url": "/assets/items/models/ground/hiking-boots.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 35532
+    },
+    "models/ground/lucky-acorn": {
+      "url": "/assets/items/models/ground/lucky-acorn.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 63520
+    },
+    "models/ground/marshmallow": {
+      "url": "/assets/items/models/ground/marshmallow.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 18888
+    },
+    "models/ground/rock": {
+      "url": "/assets/items/models/ground/rock.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 14700
+    },
+    "models/ground/scrap-metal": {
+      "url": "/assets/items/models/ground/scrap-metal.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 64440
+    },
+    "models/ground/splitting-maul": {
+      "url": "/assets/items/models/ground/splitting-maul.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 95164
+    },
+    "models/ground/stick": {
+      "url": "/assets/items/models/ground/stick.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 18976
+    },
+    "models/ground/stone": {
+      "url": "/assets/items/models/ground/stone.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 18840
+    },
+    "models/ground/torch": {
+      "url": "/assets/items/models/ground/torch.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 27296
+    },
+    "models/ground/wood": {
+      "url": "/assets/items/models/ground/wood.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 55036
+    },
+    "models/ground/work-gloves": {
+      "url": "/assets/items/models/ground/work-gloves.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 9224
     },
     "models/items/hiking-boots": {
       "url": "/assets/items/models/items/hiking-boots.glb",
@@ -665,6 +773,8 @@
       "creature/hollowman-breathing",
       "creature/hollowman-growl-distant.aac",
       "creature/hollowman-growl-distant",
+      "creature/rattle.aac",
+      "creature/rattle",
       "creature/wood-creak.aac",
       "creature/wood-creak",
       "foley/campfire-far.aac",
@@ -726,6 +836,22 @@
       "textures/skin-detail"
     ],
     "items": [
+      "models/ground/bone",
+      "models/ground/camp-jacket",
+      "models/ground/cloth",
+      "models/ground/fiber",
+      "models/ground/flashlight-battery",
+      "models/ground/hiking-boots",
+      "models/ground/lucky-acorn",
+      "models/ground/marshmallow",
+      "models/ground/rock",
+      "models/ground/scrap-metal",
+      "models/ground/splitting-maul",
+      "models/ground/stick",
+      "models/ground/stone",
+      "models/ground/torch",
+      "models/ground/wood",
+      "models/ground/work-gloves",
       "models/items/hiking-boots",
       "models/items/rock",
       "models/items/stick",

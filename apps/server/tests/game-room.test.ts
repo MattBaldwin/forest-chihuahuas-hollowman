@@ -42,6 +42,7 @@ import { roomWorldOffThread, worldgenPool } from '../src/worldgen/pool';
 import {
   GameRoom,
   MOTION_MIN_INTERVAL_TICKS,
+  validateJoinOptions,
   type RoomCreatedReport,
 } from '../src/rooms/game-room';
 
@@ -293,6 +294,27 @@ describe('GameRoom', () => {
     await guest.room.leave(true);
     await expect.poll(() => sim.hasPlayer(guest.welcome.playerId)).toBe(false);
     expect(sim.hasPlayer(hostWelcome.playerId)).toBe(true);
+  });
+
+  it('ignores a test start a client sends: every multiplayer game starts new (#306)', async () => {
+    const scenario = {
+      scenario: 'start-scenario.endgame',
+      start: {
+        day: 28,
+        players: { any: { xp: 9999, inventory: [{ itemId: 'item.wood', count: 5 }] } },
+      },
+    };
+    expect(validateJoinOptions({ ...OPTIONS, ...scenario })).toEqual(validateJoinOptions(OPTIONS));
+    const { status, json } = await post(HOST_GAME_PATH, { ...OPTIONS, ...scenario });
+    expect(status).toBe(200);
+    const { code, reservation } = json as JoinGameResponse;
+    const { room, welcome } = await connect(reservation);
+    await startGame(code, room);
+    const sim = serverRoom(code).game;
+    expect(sim.phaseClock.day).toBe(1);
+    expect(sim.getProgression(welcome.playerId)).toMatchObject({ level: 1, xp: 0 });
+    expect(sim.getInventory(welcome.playerId)?.slots.every((s) => s === null)).toBe(true);
+    expect(sim.stash.get().slots.every((s) => s === null)).toBe(true);
   });
 
   it('steps the sim at the server tick rate once the game has started', async () => {
@@ -606,6 +628,32 @@ describe('reconnection', () => {
     await expect
       .poll(() => reloadSaw.find((e) => e.type === 'XP_CHANGED' && e.source === 'SYNC'))
       .toMatchObject({ audience: id, progression: sim.getProgression(id) });
+  });
+
+  it('sends the party privately on reconnect (#64)', async () => {
+    const { room: hostRoom, guest, id, sim } = await gameWithGuest();
+    const seen = (room: ClientRoom) => {
+      const events: SimEvent[] = [];
+      room.onMessage('EVENTS', (m: EventsMessage) => events.push(...m.events));
+      return events;
+    };
+    const hostSaw = seen(hostRoom);
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    const room = await new Client(base).reconnect(token);
+    open.push(room);
+    const reloadSaw = seen(room);
+    await nextWelcome(room);
+    await expect
+      .poll(() => reloadSaw.find((e) => e.type === 'PARTY_CHANGED'))
+      .toMatchObject({
+        audience: id,
+        reason: 'SYNC',
+        party: { owner: id, version: 1, members: [] },
+      });
+    expect(hostSaw.filter((e) => e.type === 'PARTY_CHANGED' && e.audience === id)).toEqual([]);
   });
 
   it("keeps the dropped player's seat, so the room stays full", async () => {

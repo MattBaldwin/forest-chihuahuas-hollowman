@@ -58,16 +58,37 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 
 `pnpm dev` starts the Vite dev server at http://localhost:5173. Useful URL parameters:
 
-| Parameter                           | Effect                                                                                 |
-| ----------------------------------- | -------------------------------------------------------------------------------------- |
-| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)                     |
-| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                            |
-| `?bench=1`                          | Run the 60 s hands-free benchmark                                                      |
-| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                     |
-| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)         |
-| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`           |
-| `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds) |
-| `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)           |
+| Parameter                           | Effect                                                                                                    |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)                                        |
+| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                                               |
+| `?bench=1`                          | Run the 60 s hands-free benchmark                                                                         |
+| `?creatures=on`                     | Single player with creature spawning on (#46; off in every shipped game; dev, e2e, preview)               |
+| `?chihuahuas=on`                    | Single player with wild chihuahua encounters on (#64; off in every shipped game; same builds)             |
+| `?nightwaves=on&creatures=on`       | Single player with Mark and the night's wave on (#51; off in every shipped game; same builds)             |
+| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                                        |
+| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)                            |
+| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`                              |
+| `?spawn=chihuahua.<name>`           | Single player with a wild chihuahua of that type a few steps ahead, e.g. `chihuahua.standard`             |
+| `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds)                    |
+| `?kit=1&loot=<seed>`                | …with that loot seed, so containers hold the same finds every run (#341; same builds)                     |
+| `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)                              |
+| `?spar=down`                        | …and the executioner downs you instead, under the real death rules (same builds)                          |
+| `?start=midway`                     | Single player from a test start (`scratch`, `midway`, `endgame`, `failing-flashlight`; dev, e2e, preview) |
+
+The same builds have **Single Player → Test starts** on the menu: a game from scratch, midway or
+at the endgame, built by the sim from a described state (#306; see
+[docs/process/start-scenarios.md](docs/process/start-scenarios.md)). A production build leaves it
+out, and the game server ignores any start a client sends. Its **Creatures** switch turns creature
+spawning on for that game (#46): it is off in the shipped game until the creatures have their
+models. Its **Chihuahuas** switch does the same for wild chihuahuas (#64): the first one
+turns up near camp at once, drawn as the look-dev stand-in.
+
+Near a wild chihuahua the HUD shows what it asks for (#64): an offering, said on the button with
+what is missing, or a trial (DUEL, DEFEND, ENDURE_DARK, FOLLOW) with a progress bar and a pointer
+to it. It joins under its type's name at once; a small prompt to name it waits for a calm moment.
+The party list sits at the top of the screen. `?kit=1&spawn=chihuahua.standard` puts one within
+reach, with marshmallows in the pack.
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -106,8 +127,11 @@ Each ring has its own night air (fog colour and density, cloud and moonlight, de
 zone in `packages/content`), blended as you walk between rings. The graphics presets and what
 each one turns on are documented in [`docs/quality-presets.md`](docs/quality-presets.md).
 The camp has a flickering campfire with embers. Every player holds a flashlight in their right
-hand, raised to aim the beam (F switches yours). Lights are drawn under a per-preset light budget
-(ADR 0021).
+hand, raised to aim the beam (F switches yours). Its battery lasts about 18 minutes switched on;
+for its last minute it dims and falters, never more than 3 times a second (with reduced motion it
+only dims; other players' beams only dim), and its holder hears it click as it starts to go and as
+it dies (#380; Test starts → **Failing
+flashlight** shows it in a minute). Lights are drawn under a per-preset light budget (ADR 0021).
 
 ### Look-dev scene (dev only)
 
@@ -123,8 +147,9 @@ captures the preset, zone and phase comparisons into `docs/screenshots/atmospher
 held flashlight; `pnpm --filter @fch/client lighting:shots -- after` captures the lighting set
 (with draw-call and shader-program counts) into `docs/screenshots/lighting/after/`, and
 `pnpm --filter @fch/client flashlight:clip` renders the 1080p held-flashlight walking clip
-frame by frame (needs ffmpeg). `?lineup=front|side|poses` (with `&body=` for `poses`) stands a
-row of player bodies by the fire to check proportions, grounding and clipping (#198). The scene
+frame by frame (needs ffmpeg), and `flashlight:falter-clip` the same walk as the light turns low,
+then its last 15 s and death (#380; `REDUCED=1` for what reduced motion shows).
+`?lineup=front|side|poses` (with `&body=` for `poses`) stands a row of player bodies by the fire to check proportions, grounding and clipping (#198). The scene
 is excluded from production builds.
 
 ### Prototype demo video (dev only)
@@ -210,6 +235,23 @@ With the dev server running, `pnpm --filter @fch/client combat:shots` captures i
 `SHOTS=touch` captures it as a phone player sees it: iPhone 13 landscape with the touch controls,
 from the follow camera.
 
+### Downed, revive and death
+
+At 0 HP a player goes **down**: they can only crawl, and a countdown shows how long they have.
+A teammate who reaches them and holds **Use** revives them, and they keep everything. If nobody
+does in time, they wake at camp at once. Their equipped gear and everything they carried stay
+where they fell, in **one pack** they can go back for. A marker shows the way to it, and only its
+owner can take it until the next dawn, then teammates can too. Hits on a downed player shorten
+their countdown. If the whole team is down, morning comes: the clock runs on to dawn and
+everyone wakes at camp. Single player wakes at camp after a short countdown. Nothing deletes the
+save. Teammates see a marker over anyone who is down, with their name and the seconds left.
+
+The rules and the numbers are content (`death-rules`). See
+[ADR 0067](docs/adr/0067-downed-death-and-the-pack-left-behind.md). `?spar=1` holds the downed
+for review (ten minutes). `?spar=down` downs you under the real rules, and
+`pnpm --filter @fch/client exec tsx scripts/downed-shots.ts <out>` captures the downed screen,
+waking at camp and a teammate's view on a phone.
+
 On a small screen, feedback is sized in screen space so it still reads on a phone. A block throws
 sparks and a short flash of light, blood droplets keep a minimum size for their blood level, and
 a faded (downed) body keeps a cold rim around its silhouette. The tuning is content
@@ -251,7 +293,10 @@ See [ADR 0063](docs/adr/0063-shared-camp-stash.md).
 
 `pnpm --filter @fch/server dev` starts the Colyseus server with reload on change, on port 2567 by
 default. It reads `.env` at the repo root if present. Copy `.env.example` and see it for every
-variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL` and `SHUTDOWN_TIMEOUT_MS`.
+variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT_MS` and
+`LOOT_CONTAINERS` (`on` places lootable containers in this server's games; off by default until
+their art passes review, #37) and `DOWNED_RULES` (`on` turns on downed, revive, bleed-out and the
+death pack in this server's games; off by default until their screens pass review, #42).
 
 - `GET /health` returns `200` with `{ status, service, version, protocolVersion, uptimeSeconds }`.
 - Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.
@@ -521,7 +566,7 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
   `FCH_BASE_PATH` (the sub-path, default `/`), `FCH_SOURCEMAPS=false` (default on) and
   `VITE_MULTIPLAYER=off` (default on), `VITE_LOOKDEV=on` (default off outside dev) and
   `VITE_TEST_KIT=on` (lets `?kit=1` start single player with one of every item, to try the
-  inventory, and `?phase=` start it at another phase; default off). Every build also writes `404.html`, a copy of
+  inventory, `?phase=` start it at another phase, and the menu's Test starts; default off). Every build also writes `404.html`, a copy of
   `index.html`, so static hosts serve the app for deep links.
 - **Locally:** `pnpm e2e:pages` builds the preview into `apps/client/dist-pages` under
   `/fch-preview/` (or `FCH_BASE_PATH`) and runs the smoke test against `vite preview --base`:

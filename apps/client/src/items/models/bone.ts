@@ -1,7 +1,7 @@
 import { type BufferGeometry, Group, Mesh, SphereGeometry, Vector3 } from 'three';
 import { deform, displace, paint, smoothNormals, sweep } from '../kit/geometry';
 import { fbm3, noise3 } from '../kit/noise';
-import { defineItemModel, surfaceRefs } from '../model';
+import { defineItemModel, surfaceRefs, type ItemModelKit } from '../model';
 
 /**
  * A long bone picked clean: a gently bowed shaft widening into a knobbed joint at each end, two
@@ -21,8 +21,8 @@ const smoothstep = (a: number, b: number, x: number) => {
 const bow = (y: number) => 0.007 * Math.cos((y / HALF) * (Math.PI / 2));
 
 /** A condyle: a slightly squashed, lumpy ball. */
-function condyle(centre: Vector3, r: number, seed: number): BufferGeometry {
-  const g = new SphereGeometry(r, 48, 32);
+function condyle(kit: ItemModelKit, centre: Vector3, r: number, seed: number): BufferGeometry {
+  const g = new SphereGeometry(r, kit.segments(48, 10), kit.segments(32, 6));
   deform(g, (p) => {
     const lump = 1 + 0.06 * noise3(p.x / r, p.y / r, p.z / r + seed, seed);
     return new Vector3(p.x * lump, p.y * 0.85 * lump, p.z * 0.9 * lump).add(centre);
@@ -71,8 +71,8 @@ export default defineItemModel({
           const close = d < capT ? Math.sqrt(1 - Math.pow(1 - d / capT, 2)) : 1;
           return r * close * (1 + 0.03 * noise3(a * 2, t * 12, 0, 4));
         },
-        lengthSegments: 160,
-        radialSegments: 48,
+        lengthSegments: kit.segments(160, 12),
+        radialSegments: kit.segments(48, 8),
         uRepeat: 1,
         vScale: 0.12,
       }),
@@ -83,7 +83,7 @@ export default defineItemModel({
       for (const side of [-1, 1]) {
         const r = end > 0 ? 0.0185 : 0.017;
         parts.push(
-          condyle(new Vector3(bow(y) + side * 0.0125, y, side * 0.002), r, end * 3 + side),
+          condyle(kit, new Vector3(bow(y) + side * 0.0125, y, side * 0.002), r, end * 3 + side),
         );
       }
     }

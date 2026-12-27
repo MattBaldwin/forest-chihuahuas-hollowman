@@ -31,6 +31,10 @@
   gap: var(--space-4);
   width: fit-content;
   max-width: 100%;
+  /* #360: the panel stays inside the screen and its board scrolls, so the title and Close stay
+     in view however long the pack is. */
+  max-height: 100%;
+  min-height: 0;
   padding: var(--space-5) var(--space-6) var(--space-4);
   background: linear-gradient(180deg, rgb(17 23 29 / 96%), rgb(12 16 21 / 96%));
   border: 1px solid var(--color-line);
@@ -43,6 +47,7 @@
 /* --- Header ---------------------------------------------------------------------------------- */
 
 .header {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -152,6 +157,12 @@
   grid-template-columns: 300px auto;
   gap: var(--space-7);
   outline: none;
+  /* The one part that scrolls (#360); the padding keeps focus rings clear of its clipped edge. */
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: -4px;
+  padding: 4px;
 }
 
 .sectionLabel {
@@ -455,6 +466,7 @@
 /* --- Footer ---------------------------------------------------------------------------------- */
 
 .footer {
+  flex: none;
   /* Takes the panel's width without widening it: the board decides how wide the panel is. */
   width: 0;
   min-width: 100%;
@@ -732,7 +744,11 @@
 @media (max-width: 760px) {
   .backdrop {
     align-items: flex-start;
-    padding: var(--space-2);
+    /* Inside the safe area (#360: the title sat under an upright phone's notch). */
+    padding: max(var(--space-2), env(safe-area-inset-top))
+      max(var(--space-2), env(safe-area-inset-right))
+      max(var(--space-2), env(safe-area-inset-bottom))
+      max(var(--space-2), env(safe-area-inset-left));
   }
   .panel {
     gap: var(--space-3);
@@ -872,6 +888,99 @@
   }
   .panel:has(.board[data-stash]) .footer {
     display: none;
+  }
+}
+
+/*
+ * A phone held sideways (#360): it had the desktop layout, and the pack's fifth column ran off
+ * the screen. The panel fills the safe area; the equipment is a compact two-column block (the
+ * figure left out at this size); the pack's five columns share the rest of the width, with
+ * shorter cells. The board scrolls under a one-line header; the footer gives its height to it.
+ */
+@media (orientation: landscape) and (max-height: 520px) {
+  .backdrop {
+    align-items: stretch;
+    padding: max(var(--space-2), env(safe-area-inset-top))
+      max(var(--space-2), env(safe-area-inset-right))
+      max(var(--space-2), env(safe-area-inset-bottom))
+      max(var(--space-2), env(safe-area-inset-left));
+  }
+  .panel {
+    width: 100%;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+  }
+  .header {
+    padding-bottom: var(--space-2);
+  }
+  .title {
+    font-size: var(--font-size-lg);
+  }
+  .header .meta,
+  .status {
+    font-size: var(--font-size-xs);
+  }
+  .status {
+    padding: 4px 10px;
+  }
+  .footer {
+    display: none;
+  }
+  .board:not([data-stash]) {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+  .sectionLabel {
+    margin-bottom: var(--space-2);
+  }
+  /* Also overrides the upright-phone layout, which a 667 px wide phone would otherwise get. */
+  .doll {
+    display: grid;
+    grid-template-columns: repeat(2, 64px);
+    gap: var(--space-2);
+  }
+  .silhouette {
+    display: none;
+  }
+  .dollLeft,
+  .dollRight {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .stats {
+    gap: 0;
+  }
+  .dollRight {
+    grid-column: 2;
+  }
+  .doll .cell {
+    width: 64px;
+    aspect-ratio: auto;
+    height: 56px;
+    gap: 2px;
+  }
+  .stats {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    font-size: var(--font-size-xs);
+  }
+  .statRow {
+    padding: 1px 0;
+  }
+  .board:not([data-stash]) .grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .board:not([data-stash]) .grid .cell {
+    aspect-ratio: auto;
+    height: 72px;
+  }
+  .itemName {
+    font-size: 11px;
+  }
+  .ground {
+    margin-top: var(--space-2);
   }
 }
 

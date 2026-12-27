@@ -33,7 +33,10 @@ const base = process.argv.find((a) => a.startsWith('http')) ?? 'http://localhost
 const out = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/screenshots/combat');
 await mkdir(out, { recursive: true });
 
+// Chromium's own headless mode: it locks the pointer, and the default headless shell then
+// invents mouse moves that slow every frame more and more (#357).
 const browser = await chromium.launch({
+  channel: 'chromium',
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 

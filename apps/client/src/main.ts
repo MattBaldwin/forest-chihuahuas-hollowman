@@ -67,6 +67,12 @@ async function boot(): Promise<void> {
     await startItemIconPage(root);
     return;
   }
+  // Dev-only ground-model bake (#352): `scripts/ground-models/bake.ts` builds items' ground models here.
+  if (import.meta.env.DEV && location.pathname.replace(/\/+$/, '') === '/ground-models') {
+    const { startGroundBakePage } = await import('./items/ground/bake-page');
+    await startGroundBakePage(root);
+    return;
+  }
   const params = new URLSearchParams(location.search);
   const settings = loadSettings();
   // Off (and free) until the overlay or the benchmark turns it on (#156). GPU memory is counted

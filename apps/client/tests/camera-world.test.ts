@@ -22,6 +22,11 @@ let rapierMemory: WebAssembly.Memory;
 beforeAll(async () => {
   rapierMemory = await initSimWithRapierMemory();
 });
+// The forest these tests share, read-only, generated once for the file (#334) rather than by
+// whichever test happens to run first.
+beforeAll(() => {
+  worldForSeed('client-terrain');
+});
 
 const base = { focus: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, aiming: false, side: 1 as const };
 

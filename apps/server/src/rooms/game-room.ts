@@ -151,6 +151,10 @@ export class GameRoom extends Room {
   static voiceFor: VoiceFactory = voiceFactory(loadConfig({}).hollowman);
   /** The `infiltrator-arc` rooms run (null: the content's default). */
   static infiltratorArcId: string | null = null;
+  /** Lootable containers on in this server's games (`LOOT_CONTAINERS=on`, #37); else the preset's. */
+  static lootContainers = false;
+  /** The downed rules on in this server's games (`DOWNED_RULES=on`, #42); else the preset's. */
+  static downedRules = false;
   override maxClients = MAX_PLAYERS;
   /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
   override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
@@ -202,11 +206,17 @@ export class GameRoom extends Room {
       const staticPhysics = await runInSlices(buildStaticPhysics(world));
       this.sim = createSim({
         seed,
+        // Each game's own loot (#37); the room keeps it as `sim.lootSeed`.
+        lootSeed: newRoomSeed(),
+        ...(GameRoom.lootContainers ? { containersOn: true } : {}),
+        ...(GameRoom.downedRules ? { downedRulesOn: true } : {}),
         mode: 'MULTIPLAYER',
         world,
         staticPhysics,
         profiler: this.tickMetrics.profiler,
       });
+      // The AI's grid around camp, a slice at a time too, so the first spawns build none (#377).
+      await runInSlices(this.sim.prebuildNav());
       const content = defaultContent();
       const arc = infiltratorArc(content, GameRoom.infiltratorArcId ?? undefined);
       const persona = infiltratorPersona(content, arc);
@@ -302,6 +312,7 @@ export class GameRoom extends Room {
       seed: String(sim.seed),
       tick: sim.tick,
       ...serverWorldVersion(),
+      ...(sim.downedRulesOn ? { downedRules: true } : {}),
     };
     client.send(welcome.type, welcome);
     const snapshot = sim.snapshot();
@@ -310,15 +321,24 @@ export class GameRoom extends Room {
     client.send(roster.type, roster);
     this.sendSnapshot(client, wireFrame(snapshot), snapshot);
     // A fresh client (join, reconnect, reload) needs its private inventory, equipment and XP once,
-    // which resource nodes are spent (#34), and the shared camp stash (#38).
+    // which resource nodes are spent (#34) and containers searched (#37), and the shared camp
+    // stash (#38), and their party of chihuahuas (#64).
     const sync = [
       sim.phaseSync(),
       sim.inventorySync(client.sessionId),
       sim.stashSync(),
       sim.equipmentSync(client.sessionId),
       sim.resourceNodeSync(),
+      sim.containerSync(),
       this.comms.sync(this.commsTime()),
       sim.progressionSync(client.sessionId),
+      ...sim.packSync(), // where everyone's packs lie (#42)
+      sim.recipesSync(client.sessionId),
+      sim.partySync(client.sessionId),
+      sim.wildChihuahuaSync(),
+      sim.enemySync(), // which enemy each is, for its sounds (#49)
+      sim.campfireSync(), // the camp fire, when this game simulates it (#52)
+      sim.markSync(client.sessionId), // their Mark, when this game keeps it (#51)
     ].filter((e) => e !== undefined);
     if (sync.length > 0) {
       client.send('EVENTS', { type: 'EVENTS', events: sync } satisfies EventsMessage);

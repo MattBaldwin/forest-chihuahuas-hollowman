@@ -18,7 +18,7 @@ void main() {
     fragmentShader: /* glsl */ `
 varying vec3 vDir;
 uniform float ltTime; uniform float ltDay; uniform vec3 ltSunDir;
-uniform vec3 ltZenith; uniform vec3 ltHorizon; uniform vec3 ltCloudLit; uniform vec3 ltCloudShade; uniform vec3 ltGlow; uniform vec4 ltAir;
+uniform vec3 ltZenith; uniform vec3 ltHorizon; uniform vec3 ltCloudLit; uniform vec3 ltCloudShade; uniform vec3 ltGlow; uniform vec4 ltAir; uniform vec3 ltHazeFar;
 float h2( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
 float n2( vec2 p ) {
   vec2 i = floor( p ); vec2 f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
@@ -89,7 +89,11 @@ vec3 ltTrees( vec3 c, vec3 d, float az ) {
       }
     }
     float line = 0.105 - 0.04 * row + 0.03 * n2( vec2( az * 3.0 + 7.0 * row, 2.5 ) ) + top + 0.007 * n2( vec2( az * 260.0, el * 260.0 ) );
+    // As pale as the last real trees before it, and lost in the haze at its foot: darker, it stood
+    // behind them as a flat shape cut off along the ground.
     vec3 wood = mix( vec3( 0.006, 0.022, 0.03 ), vec3( 0.045, 0.12, 0.085 ), ltDay );
+    wood = mix( wood, ltHazeFar, mix( 0.72 - 0.16 * row, 0.3 - 0.1 * row, ltDay ) );
+    wood = mix( ltHazeFar * mix( 1.12, 0.8, ltDay ), wood, smoothstep( 0.0, 0.075, el ) );
     c = mix( c, mix( c, wood, mix( 0.5, 0.78, row ) ), smoothstep( 0.0025, - 0.0025, el - line ) );
   }
   return c;

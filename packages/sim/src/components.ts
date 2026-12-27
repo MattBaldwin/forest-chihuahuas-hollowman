@@ -17,6 +17,7 @@ import type {
   InputCommand,
   InventoryState,
   MovementMode,
+  StatusEffect,
 } from '@fch/protocol';
 import type { CombatMotion, MoveModifiers } from './combat/combat';
 import type { CharacterStats } from './equipment/stats';
@@ -63,6 +64,25 @@ const look = () => ({
   pitch: [] as number[],
 });
 
+/**
+ * Something players may be watching (#45): the observation system fills `observedBy` each tick
+ * with the players (entity ids) who observe it. `range` caps how far it is seen, metres;
+ * `height` is where its centre is above its origin, metres.
+ */
+const observable = () => ({
+  range: [] as number[],
+  height: [] as number[],
+  /** Half its width, and its head above its centre, metres (#48: lines of sight to them). */
+  radius: [] as number[],
+  top: [] as number[],
+  observedBy: [] as Set<number>[],
+});
+
+/** Timed status effects (#48), by name: the tick each one ends on. See status/status.ts. */
+const statuses = () => ({
+  until: [] as (Map<StatusEffect, number> | undefined)[],
+});
+
 /** Movement bookkeeping for player-controlled movers. */
 const mover = () => ({
   mode: [] as MovementMode[],
@@ -101,15 +121,28 @@ const equipment = () => ({
 const health = () => ({
   current: [] as number[],
   max: [] as number[],
+  /**
+   * Health a blow never takes it below (#64: a wild chihuahua flinches and yields, never falls).
+   * Absent or 0: blows can defeat it.
+   */
+  floor: [] as (number | undefined)[],
 });
 
 /**
  * What protects an entity from damage (#39): flat `armor` against physical hits (players: their
  * ARMOR stat, refreshed every tick) and, per damage type, the fraction ignored (negative: weak).
  */
+/** A blow whose swing is at least `minArc` radians wide does `multiplier` times its damage (#49). */
+export interface AreaWeakness {
+  minArc: number;
+  multiplier: number;
+}
+
 const damageResistance = () => ({
   armor: [] as number[],
   resist: [] as Record<DamageType, number>[],
+  /** Weak to area attacks (#49): wide sweeps do more; undefined for most. */
+  area: [] as (AreaWeakness | undefined)[],
 });
 
 /** A fighter (#39): its combat state machine, side, and this tick's effect on its movement. */
@@ -139,6 +172,8 @@ const combatProfile = () => ({
   attackSpeed: [] as number[],
   /** Its tier for kill XP (#43); undefined gives no XP (training targets). */
   xpTier: [] as (number | undefined)[],
+  /** The `loot-table` it drops when defeated (#37), if any. */
+  lootTable: [] as (string | undefined)[],
 });
 
 /** Buttons and movement for a fighter that is not a player (written by AI, #44). */
@@ -160,6 +195,8 @@ const progression = () => ({
 const worldItem = () => ({
   itemId: [] as string[],
   count: [] as number[],
+  /** The tick it rots away on (loot, #37); undefined for items that stay (player drops). */
+  despawnTick: [] as (number | undefined)[],
 });
 
 /**
@@ -182,6 +219,8 @@ const lightSource = () => ({
   fuel: [] as number[],
   fuelMax: [] as number[],
   drainPerSecond: [] as number[],
+  /** Seconds of fuel left at which a lit light counts as running low (#380); 0 never. */
+  lowSeconds: [] as number[],
   /** Whether the FLASHLIGHT button was held last tick (it toggles on the press). */
   buttonHeld: [] as boolean[],
   /** Tick it was last switched, and how many ticks must pass before it can switch again. */
@@ -211,6 +250,8 @@ export function createComponents() {
     CombatControl: combatControl(),
     Progression: progression(),
     LightSource: lightSource(),
+    Observable: observable(),
+    Statuses: statuses(),
   };
 }
 

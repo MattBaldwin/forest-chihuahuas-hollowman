@@ -17,7 +17,21 @@ export const PING_GLYPHS: Readonly<Record<PingIcon, string>> = {
     '<circle cx="12" cy="9.9" r="2.4" fill="currentColor"/>',
 };
 
+/** Glyphs for status markers only (#42), which are not ping types: a player's left-behind pack. */
+export const STATUS_GLYPHS = {
+  PACK:
+    // A backpack: carry loop, body, flap seam, front pocket and a shoulder strap at each side.
+    '<path d="M9.6 5.6V4.5a1.5 1.5 0 0 1 1.5-1.5h1.8a1.5 1.5 0 0 1 1.5 1.5v1.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+    '<path d="M6.4 9a3.4 3.4 0 0 1 3.4-3.4h4.4A3.4 3.4 0 0 1 17.6 9v11a1 1 0 0 1-1 1H7.4a1 1 0 0 1-1-1Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>' +
+    '<path d="M6.4 11.2h11.2" stroke="currentColor" stroke-width="1.5"/>' +
+    '<path d="M9 14.4h6v3.8a.8.8 0 0 1-.8.8H9.8a.8.8 0 0 1-.8-.8Z" fill="currentColor" opacity=".85"/>' +
+    '<path d="M6.4 12.6H5.2a1 1 0 0 0-1 1v4.6M17.6 12.6h1.2a1 1 0 0 1 1 1v4.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+} as const;
+export type StatusIcon = keyof typeof STATUS_GLYPHS;
+
 /** An `<svg>` element string for `icon`. */
-export function glyphSvg(icon: PingIcon, size: number): string {
-  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false">${PING_GLYPHS[icon]}</svg>`;
+export function glyphSvg(icon: PingIcon | StatusIcon, size: number): string {
+  const body =
+    icon in STATUS_GLYPHS ? STATUS_GLYPHS[icon as StatusIcon] : PING_GLYPHS[icon as PingIcon];
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false">${body}</svg>`;
 }

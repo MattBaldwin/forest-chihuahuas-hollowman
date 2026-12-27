@@ -1,3 +1,4 @@
+import { GROUND_ORDER } from '../engine/contact-shadows';
 import type { ZoneDef } from '@fch/content';
 import { sampleTerrainMesh, TerrainQueries, type WorldData } from '@fch/worldgen';
 import {
@@ -116,7 +117,7 @@ export function createTerrainView(
     const ground = new Mesh(geo, groundMat);
     ground.name = 'terrain-chunk';
     // The ground costs the most per pixel, so it goes last, under everything standing on it.
-    ground.renderOrder = 1;
+    ground.renderOrder = GROUND_ORDER;
     root.add(ground);
     collidables.push(ground);
     disposables.push(geo);

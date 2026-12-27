@@ -1,0 +1,33 @@
+import { INPUT_BUTTON } from '@fch/protocol';
+import { goTo, type AiState } from '../brain';
+
+/**
+ * In reach: faces the target and swings, light or heavy by its share, with a pause after each
+ * attack. The combat core decides whether a swing lands; the AI only presses its buttons.
+ */
+export const attack: AiState = {
+  name: 'ATTACK',
+  enter(b) {
+    goTo(b, null, 'STOP');
+  },
+  tick(b, v) {
+    const target = b.target;
+    if (target === null || !v.targetable(target)) {
+      b.target = null;
+      b.face = null;
+      return 'IDLE';
+    }
+    const at = v.position(target);
+    if (!at) return 'IDLE';
+    b.face = { x: at.x, z: at.z };
+    // Out of reach (with a little slack, so it does not flicker at the edge): close in again.
+    if (v.toBody(b.eid, target) > v.attackReach(b) * 1.25 && v.free(b.eid)) return 'CHASE';
+    if (v.tick >= b.attackReadyAt && v.free(b.eid) && !b.attacking) {
+      b.buttons =
+        v.rng.next() < b.def.ai.heavyAttackShare
+          ? INPUT_BUTTON.ATTACK_HEAVY
+          : INPUT_BUTTON.ATTACK_LIGHT;
+    }
+    return undefined;
+  },
+};

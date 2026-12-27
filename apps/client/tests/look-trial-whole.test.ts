@@ -1,10 +1,19 @@
 import { readFileSync } from 'node:fs';
-import { type InstancedMesh, type Material, type Mesh, ShaderLib, Texture, Vector3 } from 'three';
+import {
+  type InstancedMesh,
+  type Material,
+  type Mesh,
+  PerspectiveCamera,
+  ShaderLib,
+  type Sphere,
+  Texture,
+  Vector3,
+} from 'three';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import { readBody } from '../src/scenes/look-trial/body';
 import type { Crop } from '../src/scenes/look-trial/scatter';
-import { CHAIRS, STAIRS, TOWER } from '../src/scenes/look-trial/layout';
+import { CAMPSITE, CHAIRS, STAIRS, TOWER } from '../src/scenes/look-trial/layout';
 import type { LookTrial } from '../src/scenes/look-trial/look-trial';
 import { glowSeen, landBeam, lowestLook } from '../src/scenes/look-trial/beam';
 import { crosshairPoint, pitchTo } from '../src/camera/crosshair';
@@ -27,8 +36,7 @@ const reads = (m: Material) => {
   return shader.vertexShader.includes('attribute float aHold');
 };
 
-let trial: LookTrial;
-beforeAll(async () => {
+const build = async (level: 'MEDIUM' | 'LOW') => {
   const trialModule = await import('../src/scenes/look-trial/look-trial');
   const still = (name: string) => ({
     shape: readBody(
@@ -37,11 +45,15 @@ beforeAll(async () => {
     ).geometry,
     paint: { color: new Texture(), relief: new Texture() },
   });
-  trial = new trialModule.LookTrial(QUALITY_PRESETS.MEDIUM, { dispose: () => undefined } as never, {
+  return new trialModule.LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
     standing: still('hollowed-standing'),
     sitting: still('hollowed-sitting'),
     guardian: still('guardian'),
   });
+};
+let trial: LookTrial;
+beforeAll(async () => {
+  trial = await build('MEDIUM');
 }, 60_000);
 
 it('lets nothing people left be cut open near the camera but what has to be', () => {
@@ -179,3 +191,127 @@ it.each([
   const drawn = Math.atan2(point.y - held, Math.hypot(point.x - at.x, point.z - at.z));
   expect(Math.abs(degrees(drawn - sent)), `${degrees(drawn)}, ${degrees(sent)}`).toBeLessThan(6);
 });
+
+it('keeps the ropes and ties on what people made, however little room there is', () => {
+  // As in the game with everyone in view: bodies, ground and sky are drawn besides (triangles).
+  const others = 119_100;
+  const shown = trial as unknown as {
+    plants: {
+      others: number;
+      near: number;
+      drawn: number;
+      update(camera: PerspectiveCamera, now: number): void;
+      rows: { crop: Crop; cells: { sphere: Sphere; shown: number }[] }[];
+    };
+  };
+  const { plants } = shown;
+  plants.others = others;
+  const made = plants.rows.filter((r) => r.crop.keep && r.crop.levels.length > 1);
+  expect(made.length).toBeGreaterThan(10);
+  const camera = new PerspectiveCamera(50, 844 / 390, 0.1, 300);
+  let [close, tightest, now] = [0, 1, 0];
+  for (let x = -20; x <= 20; x += 8)
+    for (let z = -74; z <= 10; z += 7)
+      for (let turn = 0; turn < 6; turn++) {
+        camera.position.set(x, 2.6 + trial.heightAt(x, z), z);
+        camera.rotation.set(0, turn, 0);
+        plants.update(camera, (now += 5));
+        tightest = Math.min(tightest, plants.near);
+        expect(plants.drawn).toBeLessThan(715_000);
+        for (const { cells } of made)
+          for (const c of cells)
+            if (c.shown >= 0 && Math.hypot(c.sphere.center.x - x, c.sphere.center.z - z) < 11) {
+              close++;
+              expect(c.shown).toBe(0);
+            }
+      }
+  // The squeeze was on, and there was something to keep.
+  expect(tightest).toBeLessThan(0.6);
+  expect(close).toBeGreaterThan(200);
+});
+
+it('has them back before a player walking up can miss them', () => {
+  const { plants } = trial as unknown as {
+    plants: {
+      others: number;
+      update(camera: PerspectiveCamera, now: number): void;
+      rows: { crop: Crop; cells: { sphere: Sphere; shown: number; done: number }[] }[];
+    };
+  };
+  plants.others = 119_100;
+  const made = plants.rows.filter((r) => r.crop.keep && r.crop.levels.length > 1);
+  const camera = new PerspectiveCamera(50, 844 / 390, 0.1, 300);
+  const tent = { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4 };
+  let now = 1000;
+  for (let a = 0; a < 8; a++) {
+    // Running in from 24 m, 30 frames a second.
+    const [dx, dz] = [Math.sin((a * Math.PI) / 4), Math.cos((a * Math.PI) / 4)];
+    for (let d = 24; d > 4; d -= 5.5 / 30) {
+      const [x, z] = [tent.x + dx * d, tent.z + dz * d];
+      camera.position.set(x, 2.6 + trial.heightAt(x, z), z);
+      camera.lookAt(tent.x, 1, tent.z);
+      plants.update(camera, (now += 1 / 30));
+      for (const { cells } of made)
+        for (const { sphere, shown } of cells)
+          if (shown >= 0 && Math.hypot(sphere.center.x - x, sphere.center.z - z) < 9)
+            expect(shown).toBe(0);
+    }
+    now += 10;
+  }
+});
+
+it('shows on Low what people made from as far as on Medium, and stays inside the limit', async () => {
+  const low = await build('LOW');
+  type Shown = {
+    plants: {
+      others: number;
+      detail: number;
+      drawn: number;
+      update(camera: PerspectiveCamera, now: number): void;
+      rows: { crop: Crop }[];
+    };
+  };
+  const reach = (t: LookTrial) => {
+    const { plants } = t as unknown as Shown;
+    return plants.rows
+      .filter((r) => r.crop.keep)
+      .map((r) => Math.min(60, Math.round(r.crop.levels.at(-1)!.until * plants.detail)));
+  };
+  expect(reach(low)).toEqual(reach(trial));
+  const { plants } = low as unknown as Shown;
+  plants.others = 119_100;
+  const camera = new PerspectiveCamera(50, 844 / 390, 0.1, 300);
+  let now = 0;
+  for (let x = -20; x <= 20; x += 8)
+    for (let z = -74; z <= 10; z += 7)
+      for (let turn = 0; turn < 6; turn++) {
+        camera.position.set(x, 2.6 + low.heightAt(x, z), z);
+        camera.rotation.set(0, turn, 0);
+        plants.update(camera, (now += 5));
+        expect(plants.drawn).toBeLessThan(290_000);
+      }
+}, 60_000);
+
+it('never shows a light without the post that carries it', async () => {
+  for (const t of [trial, await build('LOW')]) {
+    const { plants, flames } = t as unknown as {
+      plants: { rows: { crop: Crop }[] };
+      flames: Material;
+    };
+    const spots = (c: Crop) =>
+      Array.from({ length: c.matrices.length / 16 }, (_, i) =>
+        [12, 14].map((k) => c.matrices[i * 16 + k]!.toFixed(2)).join(),
+      );
+    const carried = new Map<string, number>();
+    for (const { crop } of plants.rows)
+      if (crop.keep) for (const at of spots(crop)) carried.set(at, crop.levels.at(-1)!.until);
+    let lights = 0;
+    for (const { crop } of plants.rows)
+      if (crop.material === flames && crop.levels.length > 1)
+        for (const at of spots(crop)) {
+          lights++;
+          expect(carried.get(at)).toBeGreaterThanOrEqual(crop.levels.at(-1)!.until);
+        }
+    expect(lights).toBeGreaterThan(20);
+  }
+}, 60_000);
