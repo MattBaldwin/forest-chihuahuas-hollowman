@@ -26,6 +26,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
 import type { QualityPreset } from '../../engine/quality';
+import { setDetailDistance } from './body';
 import { type Figures, FigureSet, loadFigures } from './figures';
 import { Stalker } from './stalker';
 import { lampMap } from './lamp-map';
@@ -383,6 +384,7 @@ export class LookTrial {
     const plainTent = tent(undefined, undefined, undefined, true);
     put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12, 2, false, plainTent);
     // Four pale chairs in a perfect row, close by the trail, with their backs to it. One is taken.
+    setDetailDistance(quality.level === 'LOW' ? 2.5 : 7);
     this.figures = new FigureSet(figures);
     this.materials.push(...this.figures.materials);
     this.root.add(this.figures.root);
@@ -399,7 +401,7 @@ export class LookTrial {
     // One more stands where the trail bends, facing whoever comes; and one guardian keeps watch.
     this.figures.place('standing', STANDING.x, 0, STANDING.z, 0.24, 1.1);
     this.stalker = new Stalker(this.figures.root.children.at(-1)!, STANDING, LURKING);
-    this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 2.85, 1.12);
+    this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 0.45);
     // By the fire, where the picture opens on bare earth.
     for (const [geometry, x, z, yaw, fallen, r] of [
       [campLeavings(), 4.25, -2.3, 2.5, 0, 0.45],

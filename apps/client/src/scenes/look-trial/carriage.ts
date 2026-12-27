@@ -1,0 +1,1093 @@
+import {
+  Bone,
+  Euler,
+  MathUtils,
+  type Object3D,
+  PropertyBinding,
+  Quaternion,
+  Vector2,
+  Vector3,
+} from 'three';
+import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
+import { Carry } from './carry';
+import { fights, felled } from './fighting';
+import { Lying } from './lying';
+import { underfoot } from './footing';
+import { level, type Runner, Scurry } from './scurry';
+import type { Rising } from './rising';
+import { Spring } from './spring';
+import { Stance } from './stance';
+
+/** Heel and ball of a foot, in its bone's own space: what it stands on. */
+export type Sole = readonly [heel: Vector3, ball: Vector3];
+
+/** The bones it moves; the names are the game's. */
+const BONES = {
+  hips: 'Hips',
+  spine: ['Abdomen', 'Torso'],
+  neck: 'Neck',
+  head: 'Head',
+  shoulders: ['Shoulder.L', 'Shoulder.R'],
+  arm: 'UpperArm.L',
+  forearm: 'LowerArm.L',
+  hand: 'Hand.L',
+} as const;
+
+/** One foot: where it stands in the world, and how far the drawing holds it from its clip. */
+interface Foot {
+  thigh: Object3D;
+  shin: Object3D;
+  foot: Object3D;
+  sole: Sole;
+  /** Its clip's place this frame, and the way it points. */
+  ankle: Vector3;
+  turn: Quaternion;
+  heading: number;
+  /** From its clip's place to where it is drawn, on the ground (metres), and turned (radians). */
+  x: number;
+  z: number;
+  yaw: number;
+  /** Which part of the sole it stands on (0 heel, 1 ball), or -1 in the air; and where. */
+  on: number;
+  at: Vector3;
+  /** Heel and ball as last drawn. */
+  ends: readonly [Vector3, Vector3];
+  /** Seconds since it was lifted, or -1: it makes good `from` on the way. `extra`: not by its clip. */
+  step: number;
+  extra: boolean;
+  /** The heading a step of its own goes to, and how long it takes: a turn may take it several. */
+  goal: number;
+  lasts: number;
+  from: { x: number; z: number; yaw: number };
+  drawn: Vector3;
+  /** Where its ankle was as it left the ground. */
+  left: Vector3;
+  /** How far its heel is up over the ball (radians), about which line; and how much too short the leg is. */
+  peel: number;
+  /** How far its step has it on its toes (radians). */
+  curl: number;
+  hinge: Vector3;
+  short: number;
+  /** How high its clip has its sole over the ground. */
+  high: number;
+  /** Which way its knee goes; and how far it is held aside of the other leg in the air. */
+  pole: Vector3;
+  clear: Vector3;
+  /** How level it is held, whatever its clip does (0 to 1); and how much higher than it should be, still. */
+  flat: number;
+  over: number;
+  /** Left standing by a hard turn that ended in a stop: there until it steps in under the body. */
+  kept: boolean;
+}
+
+/** Up from `a` to `b` and down again to `c`. */
+const smooth = (k: number, a: number, b: number, c: number) =>
+  MathUtils.smoothstep(k, a, b) * (1 - MathUtils.smoothstep(k, b, c));
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const headingOf = (foot: Object3D) => {
+  const e = foot.matrixWorld.elements;
+  return Math.atan2(e[4]!, e[6]!);
+};
+
+/** How much of what the hips are behind they still are when a quick step lands. */
+const HIPS = 0.5;
+/** How long a step in place takes (seconds). */
+const STEP = 0.27;
+/** And one of a turn: with little to make good, and with much. */
+const TURNING = [0.24, 0.16] as const;
+/** How far one of those opens the foot it turns towards, likewise (radians); the other closes up to it. */
+const OPENS = [0.55, 0.75] as const;
+/** No two are quite alike: by so much, of either. */
+const VARIES = 0.14;
+/** The hips swing with each, and the shoulders against them (radians). */
+const SWAYS = 0.09;
+/** Two calves in their trousers touch at about this, from middle to middle (metres). */
+const BRUSH = 0.135;
+/** From here on one gives way to the other. */
+const NEARS = 0.2;
+/** How far the chest may trail in a turn to the left (radians). */
+const LEFT = 0.8;
+/** The least one foot passes beside the other (metres). */
+const APART = 0.13;
+
+/**
+ * How the player's body answers the rules (#326), for the picture only: where it is, which way it
+ * faces and how fast it goes stay the rules', in the very frame they say so. But a body has weight.
+ * A foot on the ground stays where it was set until it is lifted; the hips follow a start, a stop or
+ * a turn late and a little past; the chest goes before them and the head first; and it breathes.
+ *
+ * It is a bone, though it moves no skin: the game puts every bone of a character back to its clip's
+ * pose before each frame, and that is how it knows a new one has begun. It is the first child of the
+ * model, so it has bent the body before the flashlight's hold reads the arms.
+ */
+export class Carriage extends Bone {
+  private readonly soles: readonly Sole[];
+  private readonly now: () => number;
+  /** How it gets up again. */
+  private readonly rising: Rising | null;
+  private feet: Foot[] = [];
+  private bones: Record<
+    'hips' | 'abdomen' | 'torso' | 'neck' | 'head' | 'left' | 'right' | 'arm' | 'forearm' | 'hand',
+    Object3D
+  > | null = null;
+  private last = { x: 0, z: 0, yaw: 0, t: -1 };
+  /** The heading without its jumps at half a turn. */
+  private heading = 0;
+  private readonly goX = new Spring(9, 0.52);
+  private readonly goZ = new Spring(9, 0.52);
+  private readonly hipYaw = new Spring(13, 0.72);
+  private readonly chestYaw = new Spring(19, 0.75);
+  private readonly headYaw = new Spring(32, 0.9);
+  private drop = 0;
+  private readonly pull = new Vector3();
+  /** Its feet in a hard turn while moving. */
+  private readonly scurry = new Scurry();
+  private runners!: [Runner, Runner];
+  /** The weight coming down as a step in place lands. */
+  private readonly landing = new Spring(15, 0.38);
+  private still = 0;
+  /** Seconds since it last turned hard on the move. */
+  private since = 9;
+  /** How far the body is held to the ground by its lower foot: all the way at rest, not at all in a stride. */
+  private held = 1;
+  private sink = 0;
+  private breath = 0;
+  /** Standing, it steps round to face the light. */
+  private readonly stance = new Stance();
+  private chance = 326;
+  /** Where the head looks, from the heading: at what the light is on. */
+  private readonly gaze = new Spring(16, 1);
+  /** How it holds the flashlight away from where it faces. */
+  carry: Carry | null = null;
+  private winded = 0;
+  /** The pack rides the back and the hem the hips: both late, up and down as well as round. */
+  private readonly packRise = new Spring(21, 0.32);
+  private readonly packYaw = new Spring(15, 0.4);
+  private readonly hemRise = new Spring(17, 0.3);
+  private readonly hemYaw = new Spring(12, 0.36);
+  private loose: { bone: Object3D; at: Vector3; turn: Quaternion }[] = [];
+
+  constructor(
+    soles: readonly Sole[],
+    now = () => performance.now() / 1000,
+    rising: Rising | null = null,
+  ) {
+    super();
+    this.name = 'Carriage';
+    this.soles = soles;
+    this.rising = rising;
+    this.now = now;
+  }
+
+  override clone(): this {
+    return new Carriage(this.soles, this.now, this.rising?.another() ?? null) as this;
+  }
+
+  override updateMatrixWorld(force?: boolean): void {
+    super.updateMatrixWorld(force);
+    if (this.position.x !== 0 || !this.parent?.parent) return;
+    this.position.x = 1; // (first: the stance updates the matrices from the root down)
+    this.give(this.parent);
+  }
+
+  /**
+   * A blow, a dodge or a fall is posed whole, from the fist to the feet, to land where the rules say:
+   * nothing here may move it. The body goes over to that pose, and comes back from it more slowly.
+   */
+  private give(model: Object3D): void {
+    const own = fights(model);
+    const t = this.now();
+    const dt = MathUtils.clamp(t - this.asked, 0, 0.1);
+    this.asked = t;
+    const eased = this.fight + MathUtils.clamp(own - this.fight, -dt / 0.22, dt / 0.09);
+    this.fight = MathUtils.clamp(eased, 0, 1);
+    const rises = this.goesUp(model, own, dt);
+    this.carry?.rests(this.fight === 1 || rises);
+    if (this.fight === 0) {
+      this.move(model);
+      if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
+      return;
+    }
+    this.stance.off *= Math.exp(-30 * dt);
+    if (!this.bones) this.find(model);
+    if (this.fight === 1) {
+      this.last.t = -1; // it begins afresh from wherever that leaves it
+      this.scurry.end();
+      this.carry!.hung();
+      this.rest.lay(model, this.bones!.hips, dt);
+      if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
+      return;
+    }
+    const { hips } = this.bones!;
+    this.posed.length = 0;
+    hips.parent!.traverse((bone) => {
+      if (bone === this || bone === this.carry || !(bone as Bone).isBone) return;
+      this.posed.push({ bone, at: bone.position.clone(), turn: bone.quaternion.clone() });
+    });
+    this.move(model);
+    for (const { bone, at, turn } of this.posed) {
+      bone.position.lerp(at, this.fight);
+      bone.quaternion.slerp(turn, this.fight);
+    }
+    hips.parent!.updateMatrixWorld(true);
+    this.rest.lay(model, this.bones!.hips, dt);
+    if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
+  }
+
+  /** Whether it is getting up from the ground now; quicker if it is moving off or fights. */
+  private goesUp(model: Object3D, own: number, dt: number): boolean {
+    const e = model.matrixWorld.elements;
+    const moves = Math.hypot(e[12]! - this.was.x, e[14]! - this.was.y);
+    this.was.set(e[12]!, e[14]!);
+    const lies = felled(model);
+    const down = lies && own > 0.99;
+    // (Down, it may wake elsewhere: that is no hurry.)
+    const hurries = (moves > 0.5 * dt && moves < 1) || (own > 0.5 && !lies);
+    return this.rising?.goes(down, hurries, dt) ?? false;
+  }
+
+  private readonly was = new Vector2();
+
+  private readonly rest = new Lying();
+  private readonly posed: { bone: Object3D; at: Vector3; turn: Quaternion }[] = [];
+  private asked = 0;
+  /** How much of its pose is a blow's, a dodge's or a fall's (0 to 1). */
+  fight = 0;
+
+  private find(model: Object3D): void {
+    const get = (name: string) => {
+      const bone = model.getObjectByName(PropertyBinding.sanitizeNodeName(name));
+      if (!bone) throw new Error(`The player has no bone ${name}`);
+      return bone;
+    };
+    this.bones = {
+      hips: get(BONES.hips),
+      abdomen: get(BONES.spine[0]),
+      torso: get(BONES.spine[1]),
+      neck: get(BONES.neck),
+      head: get(BONES.head),
+      left: get(BONES.shoulders[0]),
+      right: get(BONES.shoulders[1]),
+      arm: get(BONES.arm),
+      forearm: get(BONES.forearm),
+      hand: get(BONES.hand),
+    };
+    this.carry = new Carry({
+      hips: this.bones.hips,
+      other: this.bones.arm,
+      upper: get('UpperArm.R'),
+      fore: get('LowerArm.R'),
+      hand: get('Hand.R'),
+    });
+    get('Hand.R').add(this.carry);
+    const ends = ['Pack', 'Hem.L', 'Hem.R'].map((name) =>
+      model.getObjectByName(PropertyBinding.sanitizeNodeName(name)),
+    );
+    if (ends.every((bone) => bone))
+      this.loose = ends.map((bone) => ({
+        bone: bone!,
+        at: bone!.position.clone(),
+        turn: bone!.quaternion.clone(),
+      }));
+    this.feet = ['L', 'R'].map((side, i) => ({
+      thigh: get(`UpperLeg.${side}`),
+      shin: get(`LowerLeg.${side}`),
+      foot: get(`Foot.${side}`),
+      sole: this.soles[i]!,
+      ankle: new Vector3(),
+      turn: new Quaternion(),
+      heading: 0,
+      x: 0,
+      z: 0,
+      yaw: 0,
+      on: -1,
+      at: new Vector3(),
+      ends: [new Vector3(), new Vector3()],
+      step: -1,
+      extra: false,
+      goal: 0,
+      lasts: STEP,
+      from: { x: 0, z: 0, yaw: 0 },
+      drawn: new Vector3(),
+      left: new Vector3(),
+      peel: 0,
+      curl: 0,
+      hinge: new Vector3(1, 0, 0),
+      short: 0,
+      high: 0,
+      pole: new Vector3(),
+      clear: new Vector3(),
+      flat: 0,
+      over: 0,
+      kept: false,
+    }));
+    this.runners = this.feet.map((f) => ({
+      ankle: f.ankle,
+      heading: 0,
+      high: 0,
+      drawn: new Vector3(),
+      way: 0,
+      over: new Vector3(),
+    })) as unknown as [Runner, Runner];
+  }
+
+  private move(model: Object3D): void {
+    if (!this.bones) this.find(model);
+    const { hips, abdomen, torso, neck, head, left, right, arm, forearm, hand } = this.bones!;
+    const { last, feet } = this;
+    const root = hips.parent!;
+    root.updateWorldMatrix(true, true);
+    const e = model.matrixWorld.elements;
+    const x = e[12]!;
+    const z = e[14]!;
+    const t = this.now();
+    const dt = t - last.t;
+    const fresh = last.t < 0 || dt > 0.25 || Math.hypot(x - last.x, z - last.z) > 1.5;
+    if (dt <= 0 && !fresh) return;
+    const vx = fresh ? 0 : (x - last.x) / dt;
+    const vz = fresh ? 0 : (z - last.z) / dt;
+    const speed = Math.hypot(vx, vz);
+    const travels = speed < 0.12 ? null : Math.atan2(vx, vz);
+    this.stance.turn(model, fresh ? 0 : dt, travels, this.carry!.light);
+    const facing = Math.atan2(e[8]!, e[10]!);
+    const turned = wrap(facing - last.yaw);
+    Object.assign(last, { x, z, yaw: facing, t });
+    if (fresh) {
+      this.heading = facing;
+      for (const s of [this.hipYaw, this.chestYaw, this.headYaw]) s.set(facing);
+      this.goX.set(0);
+      this.goZ.set(0);
+      this.drop = 0;
+      this.landing.set(0);
+      for (const f of feet)
+        Object.assign(f, { x: 0, z: 0, yaw: 0, on: -1, step: -1, peel: 0, short: 0 });
+    } else this.heading += turned;
+    this.since = !fresh && speed > 0.5 && Math.abs(turned) > 3 * dt ? 0 : this.since + dt;
+    this.still = speed < 0.12 ? this.still + (fresh ? 1 : dt) : 0;
+
+    // Bent double (a roll, a fall), the body is not this one's to carry.
+    up.set(0, 1, 0).transformDirection(hips.matrixWorld);
+    const share = MathUtils.smoothstep(up.y, 0.3, 0.6);
+
+    // Between standing and crouching each joint goes its own way, and the feet leave the ground
+    // together: at rest the whole body goes down until a foot stands: the lower one, or the one
+    // that isn't taking a step. Not in a jump.
+    this.held = MathUtils.clamp(this.held + (this.still > 0 ? 6 : -6) * (fresh ? 1 : dt), 0, 1);
+    // (The character's own place tells: the model in it moves up and down with the blend.)
+    const above = model.parent!.matrixWorld.elements[13]! - underfoot(x, z);
+    const aloft = MathUtils.smoothstep(above, 0.06, 0.16);
+    const rests = feet.filter((f) => f.step < 0 || !f.extra);
+    const hangs = Math.min(...rests.flatMap((f) => [this.over(f, 0), this.over(f, 1)]));
+    const out = hangs - MathUtils.clamp(hangs, -0.005, 0.005);
+    const down = MathUtils.clamp(out, -0.05, 0.08) * this.held * share * (1 - aloft);
+    this.sink = fresh ? down : MathUtils.damp(this.sink, down, 45, dt);
+    for (const bone of [hips, feet[0]!.thigh, feet[1]!.thigh]) {
+      hip.setFromMatrixPosition(bone.matrixWorld);
+      hip.y -= this.sink;
+      bone.position.copy(bone.parent!.worldToLocal(hip));
+      bone.updateMatrixWorld(true);
+    }
+
+    // What the hips have still to make up: of speed (metres a second), and of heading.
+    const span = fresh ? 0 : dt;
+    let dx = (vx - this.goX.to(vx, span)) * share;
+    let dz = (vz - this.goZ.to(vz, span)) * share;
+    const much = Math.hypot(dx, dz);
+    const cap = much > 2.4 ? 2.4 / much : 1;
+    dx *= cap;
+    dz *= cap;
+    // Down in a crouch a body comes round more slowly than on straight legs.
+    const low = MathUtils.smoothstep(
+      1 - (pivot.setFromMatrixPosition(hips.matrixWorld).y - e[13]!),
+      0.2,
+      0.34,
+    );
+    this.stance.low = low;
+    // Its limit is a soft one there: a hard stop drags it round as fast as the rules turn.
+    const lag = (s: Spring, most: number, soft = 2.3) => {
+      const behind = s.to(this.heading, span * (1 - 0.45 * low)) - this.heading;
+      const wide = most * soft;
+      const upright = MathUtils.clamp(behind, -most, most);
+      return MathUtils.lerp(upright, wide * Math.tanh(behind / wide), low) * share;
+    };
+    // Standing still the legs carry it round: no part twists further from the one below than a back can.
+    const bases = fresh ? 0 : (feet[0]!.yaw + feet[1]!.yaw) / 2;
+    const within = (own: number, base: number, most: number) =>
+      MathUtils.lerp(own, MathUtils.clamp(own, base - most, base + most), this.held * share);
+    let hipLag = within(lag(this.hipYaw, 0.95), bases, 0.3);
+    // The torch is on the new heading at once: on the way there, a chest left further behind would
+    // have it through the hip.
+    let chestLag = within(lag(this.chestYaw, 0.7, 1.25), hipLag, 0.75);
+    // It is in the right hand, so a turn to the left takes it across: there, for a moment, the back
+    // gives more than that.
+    chestLag = Math.max(chestLag, -LEFT - 3 * low);
+    hipLag = Math.max(hipLag, chestLag - 1 - 3 * low);
+    this.carry!.begin(facing, this.stance.off, span, share, fresh);
+    const chestTo = chestLag + this.carry!.turn * share;
+    chestLag = MathUtils.clamp(
+      chestTo,
+      Math.min(chestLag, hipLag - 0.9),
+      Math.max(chestLag, hipLag + 0.9),
+    );
+    const lit = this.carry!.light;
+    const at = lit === null ? 0 : MathUtils.clamp(wrap(lit - facing), -1.3, 1.3);
+    if (fresh) this.gaze.set(0);
+    const looks = this.gaze.to(at, span) * 0.8 * this.held * share;
+    const headLag = within(lag(this.headYaw, 0.45) + looks, chestLag, 0.75);
+
+    const runs = !fresh && share > 0.99 && aloft < 0.5 && speed > 0.5 && speed < 3;
+    if (this.scurry.on && !runs) this.yields();
+    // A foot that points well off the new way, or, just after a turn in a crouch, that its
+    // clip has left far behind. (Never in a plain gait: the feet are its clip's there.)
+    else if (
+      runs &&
+      !this.scurry.on &&
+      feet.some(
+        (f) =>
+          Math.abs(wrap(this.heading - f.heading - f.yaw)) > 0.55 ||
+          (low > 0.5 &&
+            this.since < 1.3 &&
+            f.on >= 0 &&
+            Math.hypot(f.x, f.z) > 0.3 &&
+            this.gone(f) > 0.39),
+      )
+    )
+      this.sets();
+    for (const f of feet) {
+      f.flat = MathUtils.clamp(f.flat + (this.scurry.on ? 12 : -8) * span, 0, 1);
+      f.over *= Math.exp(-16 * span);
+      if (!f.flat) continue;
+      f.foot.getWorldQuaternion(was);
+      level(was, ...(f.sole as [Vector3, Vector3]), f.flat);
+      setWorldRotation(f.foot, was);
+      f.foot.updateMatrixWorld(true);
+    }
+    if (this.scurry.on) this.hurry(span, turned / Math.max(span, 1e-3), vx, vz, hipLag, low);
+    else {
+      for (const f of feet) this.stand(f, span, speed, fresh, hipLag, share, x, z);
+      this.settle(vx, vz);
+    }
+    const sag = this.landing.to(0, span) * share;
+    const steps = feet.findIndex((f) => f.step >= 0 && f.extra);
+    if (steps >= 0) {
+      const f = feet[steps]!;
+      const way = Math.sign(f.goal - this.heading - f.from.yaw);
+      const much = SWAYS * Math.min(1, 1.6 * Math.abs(f.goal - this.heading - f.from.yaw));
+      const sways = way * much * Math.sin((Math.PI * Math.min(f.step, f.lasts)) / f.lasts) ** 2;
+      hipLag += sways * share;
+      chestLag -= 0.5 * sways * share;
+    }
+
+    // The hips, and the thighs that hang beside them, move as one piece.
+    pivot.setFromMatrixPosition(hips.matrixWorld);
+    lean.set(dz, 0, -dx);
+    const tilt = Math.min(0.26, 0.11 * lean.length());
+    if (tilt > 1e-5) lean.normalize();
+    else lean.set(1, 0, 0);
+    const ease = Math.hypot(dx, dz);
+    shift.set(-0.05 * dx, -0.012 * ease, -0.05 * dz);
+    // The weight goes over whichever foot is down while the other steps, the less so the quicker.
+    for (const f of feet)
+      if (f.step >= 0 && f.extra) {
+        const other = feet[f === feet[0] ? 1 : 0]!;
+        const over = 2.2 * f.lasts ** 2 * Math.sin((Math.PI * f.step) / f.lasts);
+        shift.x += (other.drawn.x - pivot.x) * over;
+        shift.z += (other.drawn.z - pivot.z) * over;
+        shift.y -= 0.012 * Math.sin((Math.PI * f.step) / f.lasts);
+      }
+    shift.y += sag;
+    turn.setFromAxisAngle(UP, hipLag).premultiply(roll.setFromAxisAngle(lean, tilt * 0.4));
+    // Over a foot that is about to be left too far behind the hips wait a little.
+    this.pull.multiplyScalar(Math.exp(-9 * span));
+    if (this.still <= 0)
+      for (const f of feet) {
+        if (f.on < 0) continue;
+        hip.setFromMatrixPosition(f.thigh.matrixWorld);
+        hip.sub(pivot).applyQuaternion(turn).add(pivot).add(shift).add(this.pull);
+        hip.subVectors(f.drawn, hip).setY(0);
+        const over = hip.length() - (0.575 - 0.095 * low);
+        if (over > 0) this.pull.add(hip.setLength(over)).clampLength(0, 0.08);
+      }
+    shift.addScaledVector(this.pull, share);
+    let need = 0;
+    for (const f of feet) {
+      hip.setFromMatrixPosition(f.thigh.matrixWorld);
+      knee.setFromMatrixPosition(f.shin.matrixWorld);
+      const whole = hip.distanceTo(knee) + knee.distanceTo(f.ankle);
+      const long = Math.max(whole * 0.99, Math.min(whole * 0.999, hip.distanceTo(f.ankle)));
+      hip.sub(pivot).applyQuaternion(turn).add(pivot).add(shift);
+      // Left behind, a foot peels: its heel comes up over the ball before the leg pulls the body down.
+      const more = this.peeled(f, long);
+      f.peel = Math.max(f.on < 0 ? 0 : more, f.peel - (f.on < 0 ? 5 : 3) * span);
+      if (f.curl && !f.peel) {
+        const way = f.heading + f.yaw;
+        f.hinge.set(Math.cos(way), 0, -Math.sin(way));
+      }
+      this.roll(f, f.peel + f.curl);
+      if (f.on < 0) continue;
+      const flat = Math.min(long * 0.95, Math.hypot(hip.x - f.drawn.x, hip.z - f.drawn.z));
+      f.short = hip.y - f.drawn.y - Math.sqrt(long * long - flat * flat);
+      need = Math.max(need, f.short);
+    }
+    // Deeper in a hard turn, or the leg left behind would come off the ground.
+    const hard =
+      this.still > 0
+        ? 0
+        : Math.max(
+            this.scurry.on ? 0.4 : 0,
+            MathUtils.smoothstep(Math.max(...feet.map((f) => Math.abs(f.yaw))), 0.4, 1),
+          );
+    const deepest = 0.05 + 0.065 * hard;
+    const sinks = Math.min(
+      need,
+      deepest,
+      Math.max(0.05, this.drop + (this.scurry.on ? 1 : 0.7) * span),
+    );
+    this.drop = Math.max(sinks, this.drop * Math.exp(-9 * span));
+    shift.y -= this.drop;
+
+    for (const f of feet) {
+      hip.setFromMatrixPosition(f.thigh.matrixWorld);
+      hip.sub(pivot).applyQuaternion(turn).add(pivot).add(shift);
+      f.thigh.getWorldQuaternion(was).premultiply(turn);
+      place(f.thigh, hip, was);
+    }
+    hips.getWorldQuaternion(was).premultiply(turn);
+    place(hips, hip.copy(pivot).add(shift), was);
+    for (const f of feet) {
+      f.thigh.updateMatrixWorld(true);
+      hip.setFromMatrixPosition(f.thigh.matrixWorld);
+      ankle.setFromMatrixPosition(f.foot.matrixWorld);
+      f.pole.setFromMatrixPosition(f.shin.matrixWorld);
+      f.pole.addScaledVector(hip, -0.5).addScaledVector(ankle, -0.5);
+      // Standing, a knee goes over its own toes, not where the hips have already got to.
+      // (A leg that was straight has no bend to keep: its knee goes the way its foot points.)
+      const e2 = f.foot.matrixWorld.elements;
+      f.pole.x += e2[4]! * 0.04;
+      f.pole.z += e2[6]! * 0.04;
+      f.pole.applyAxisAngle(UP, (f.yaw - hipLag) * 0.9 * this.held * share);
+      this.bend(f);
+    }
+    const swung = this.scurry.on ? feet.findIndex((f) => f.on < 0) : -1;
+    if (swung >= 0) shift.copy(feet[swung]!.drawn);
+    this.part(share);
+    if (swung >= 0)
+      this.scurry.push(swung, feet[swung]!.drawn.x - shift.x, feet[swung]!.drawn.z - shift.z);
+
+    // Up the back: the rest of the lean, and each part nearer the heading than the one below it.
+    hips.updateMatrixWorld(true);
+    const spin = (bone: Object3D, yaw: number, over: number, nod: number, own = UP) => {
+      bone.getWorldQuaternion(was);
+      was.premultiply(roll.setFromAxisAngle(UP, yaw));
+      was.premultiply(roll.setFromAxisAngle(lean, over));
+      if (nod) was.premultiply(roll.setFromAxisAngle(own, nod));
+      setWorldRotation(bone, was);
+      bone.updateMatrixWorld(true);
+    };
+    // About 15 breaths a minute at rest and 34 after a run, deeper too.
+    const wind = MathUtils.clamp((speed - 2.5) / 3.5, 0, 1);
+    this.winded += (wind - this.winded) * (1 - Math.exp(-(wind > this.winded ? 0.5 : 0.16) * span));
+    this.breath += span * (0.26 + 0.32 * this.winded);
+    const deep =
+      share * (1 + 0.9 * this.winded) * (1 - 0.65 * MathUtils.smoothstep(speed, 0.2, 1.6));
+    // In for two fifths of it, out for the rest, and a short rest.
+    const b = this.breath % 1;
+    const air =
+      deep *
+      (b < 0.4
+        ? 0.5 - 0.5 * Math.cos((Math.PI * b) / 0.4)
+        : 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, (b - 0.4) / 0.5)));
+    side.set(Math.cos(facing), 0, -Math.sin(facing));
+    const chest = (chestLag - hipLag) / 2;
+    spin(abdomen, chest, tilt * 0.3, 0);
+    spin(torso, chest, tilt * 0.3, -0.062 * air - 3.2 * sag, side);
+    ahead.set(Math.sin(facing), 0, Math.cos(facing));
+    spin(left, 0, 0, 0.1 * air + 5 * sag, ahead);
+    spin(right, 0.4 * this.carry!.reach * share, 0, -0.1 * air - 5 * sag, ahead);
+    // The free arm is left behind, and swings on.
+    spin(arm, 0, -tilt * 1.1, 0);
+    // The clips leave its palm half up, as if it begged. Turned in along the whole forearm, the hand
+    // hangs with its thumb ahead and its back outwards.
+    ahead.setFromMatrixPosition(hand.matrixWorld);
+    ahead.sub(kneeTo.setFromMatrixPosition(forearm.matrixWorld)).normalize();
+    const inward = share * (0.62 + 0.5 * MathUtils.smoothstep(speed, 0.3, 1.6));
+    spin(forearm, 0, 0, inward * 0.5, ahead);
+    spin(hand, 0, 0, inward * 0.5, ahead);
+    // Standing, the eyes wander; whatever the back does, they stay level.
+    const idle = share * MathUtils.smoothstep(this.still, 0.8, 2.2);
+    const look = idle * 0.13 * Math.sin(t * 0.61) * Math.sin(t * 0.23 + 1);
+    const gaze = (headLag - chestLag) / 2 + look / 2;
+    spin(neck, gaze, -tilt * 0.35, 0.03 * air, side);
+    spin(head, gaze, -tilt * 0.35, 0.024 * air + 2 * sag + idle * 0.03 * Math.sin(t * 0.47), side);
+    this.carry!.hung();
+    this.swing(torso, hips, facing, tilt, span, fresh);
+  }
+
+  get scurries(): boolean {
+    return this.scurry.on;
+  }
+
+  /** How far a foot is from under its hip, along the ground. */
+  private gone(f: Foot): number {
+    hip.setFromMatrixPosition(f.thigh.matrixWorld);
+    return Math.hypot(f.drawn.x - hip.x, f.drawn.z - hip.z);
+  }
+
+  /** Hands its feet over to the quick steps of a hard turn. */
+  private sets(): void {
+    const feet = this.feet as [Foot, Foot];
+    feet.forEach((f, i) => {
+      const r = this.runners[i]!;
+      r.drawn.copy(f.drawn);
+      r.way = f.heading + f.yaw;
+      // Until it is where they would have it, it keeps its height.
+      f.over = Math.max(0, f.drawn.y - this.stands(f, f.drawn, f.yaw));
+    });
+    this.scurry.begin(this.runners, [feet[0].on < 0, feet[1].on < 0]);
+  }
+
+  /** How high an ankle is at `at`, its sole on the ground there and turned by `yaw`. */
+  private stands(f: Foot, at: Vector3, yaw: number): number {
+    let y = -Infinity;
+    for (const end of f.sole) {
+      knee.copy(end).applyMatrix4(f.foot.matrixWorld);
+      knee.sub(ankle.setFromMatrixPosition(f.foot.matrixWorld)).applyAxisAngle(UP, yaw);
+      y = Math.max(y, underfoot(at.x + knee.x, at.z + knee.z) - knee.y);
+    }
+    return y;
+  }
+
+  /** The feet in a hard turn while moving: `Scurry` says where, whatever their clips do. */
+  private hurry(dt: number, spin: number, vx: number, vz: number, lag: number, low: number): void {
+    pivot.setFromMatrixPosition(this.bones!.hips.matrixWorld);
+    this.feet.forEach((f, i) => {
+      const r = this.runners[i]!;
+      f.ankle.setFromMatrixPosition(f.foot.matrixWorld);
+      f.foot.getWorldQuaternion(f.turn);
+      f.heading = r.heading = headingOf(f.foot);
+      f.high = Math.min(this.over(f, 0), this.over(f, 1));
+      r.high = f.high;
+      r.over.setFromMatrixPosition(f.thigh.matrixWorld).sub(pivot).applyAxisAngle(UP, lag);
+      r.over.add(pivot);
+    });
+    // The hips come round after the heading: the feet go to where those will be, once down.
+    const way = this.heading + lag * HIPS;
+    const done = this.scurry.run(this.runners, dt, way, spin, lag, vx, vz, low);
+    this.feet.forEach((f, i) => {
+      const r = this.runners[i]!;
+      const air = r.drawn.y > 0 || this.scurry.inAir(i);
+      f.x = r.drawn.x - f.ankle.x;
+      f.z = r.drawn.z - f.ankle.z;
+      f.yaw = wrap(r.way - f.heading);
+      f.curl = 0;
+      const y = this.stands(f, r.drawn, f.yaw) + (air ? r.drawn.y : 0) + f.over;
+      f.drawn.set(r.drawn.x, y, r.drawn.z);
+      f.clear.set(0, 0, 0);
+      points.forEach((p, end) => {
+        p.copy(f.sole[end as 0 | 1])
+          .applyMatrix4(f.foot.matrixWorld)
+          .sub(f.ankle);
+        p.applyAxisAngle(UP, f.yaw).add(f.drawn);
+        f.ends[end as 0 | 1].set(p.x, 0, p.z);
+      });
+      f.on = air ? -1 : 1;
+      f.at.copy(f.ends[1]);
+      f.step = air ? 0 : -1;
+      f.extra = false;
+    });
+    if (done) this.yields();
+  }
+
+  /** The clips have their feet back, and make good what is left on the way. */
+  private yields(): void {
+    for (const f of this.feet) {
+      Object.assign(f.from, { x: f.x, z: f.z, yaw: f.yaw });
+      const due = f.ankle.y + underfoot(f.drawn.x, f.drawn.z) - underfoot(f.ankle.x, f.ankle.z);
+      f.over = f.drawn.y - due;
+      f.kept = f.on >= 0;
+    }
+    this.scurry.end();
+  }
+
+  /** Bends a leg so that its foot is where it is drawn. */
+  private bend(f: Foot): void {
+    f.thigh.updateMatrixWorld(true);
+    hip.setFromMatrixPosition(f.thigh.matrixWorld);
+    knee.setFromMatrixPosition(f.shin.matrixWorld);
+    ankle.setFromMatrixPosition(f.foot.matrixWorld);
+    solveTwoBone(
+      hip,
+      hip.distanceTo(knee),
+      knee.distanceTo(ankle),
+      f.drawn,
+      f.pole,
+      kneeTo,
+      ankleTo,
+    );
+    aimBone(f.thigh, hip, knee, kneeTo);
+    knee.setFromMatrixPosition(f.shin.matrixWorld);
+    ankle.setFromMatrixPosition(f.foot.matrixWorld);
+    aimBone(f.shin, knee, ankle, ankleTo);
+    was.setFromAxisAngle(UP, f.yaw).multiply(f.turn);
+    if (f.peel || f.curl) was.premultiply(roll.setFromAxisAngle(f.hinge, f.peel + f.curl));
+    setWorldRotation(f.foot, was);
+  }
+
+  /** Where the leg in the air would brush the other, it goes further out, knee and foot. */
+  private part(share: number): void {
+    const [a, b] = this.feet as [Foot, Foot];
+    const f = a.on < 0 ? a : b;
+    if (f.on >= 0 || share < 1) return;
+    const other = f === a ? b : a;
+    // (A little each frame: a foot that jumps is worse than two calves that touch.)
+    let left = 0.14;
+    for (let tries = 0; tries < 4; tries++) {
+      const from = this.still > 0 ? BRUSH : NEARS;
+      let least = from;
+      let low = 0;
+      let otherLow = 0;
+      const shins = [f, other].map((leg) => [
+        new Vector3().setFromMatrixPosition(leg.shin.matrixWorld),
+        new Vector3().setFromMatrixPosition(leg.foot.matrixWorld),
+      ]) as [[Vector3, Vector3], [Vector3, Vector3]];
+      for (let i = 0; i <= 8; i++)
+        for (let j = 0; j <= 8; j++) {
+          hip.lerpVectors(...shins[0], i / 8).sub(knee.lerpVectors(...shins[1], j / 8));
+          if (hip.length() >= least) continue;
+          least = hip.length();
+          low = i / 8;
+          otherLow = j / 8;
+          side.copy(hip);
+        }
+      if (least >= (tries ? BRUSH : from)) return;
+      side.y = 0;
+      side
+        .normalize()
+        .multiplyScalar(
+          Math.max(0, BRUSH - least) * 1.15 + (tries || this.still > 0 ? 0 : (NEARS - least) * 0.3),
+        );
+      f.pole.addScaledVector(side, 3 * (1 - low));
+      other.pole.addScaledVector(side, -3 * (1 - otherLow));
+      // (A knee goes half as far as its foot.)
+      side.multiplyScalar(1 / (0.7 + 0.3 * low)).clampLength(0, left);
+      left -= side.length();
+      f.clear.add(side);
+      f.drawn.add(side);
+      f.x += side.x;
+      f.z += side.z;
+      this.bend(f);
+      this.bend(other);
+    }
+  }
+
+  /** What hangs loose comes after: the pack lifts off the back and drops on to it, the hem swings. */
+  private swing(
+    torso: Object3D,
+    hips: Object3D,
+    facing: number,
+    tilt: number,
+    dt: number,
+    fresh: boolean,
+  ): void {
+    const [pack, ...hems] = this.loose;
+    if (!pack) return;
+    const behind = (bone: Object3D, rise: Spring, yaw: Spring) => {
+      const { elements: m } = bone.matrixWorld;
+      const y = m[13]!;
+      const own = this.heading + wrap(Math.atan2(m[8]!, m[10]!) - facing);
+      if (fresh) {
+        rise.set(y);
+        yaw.set(own);
+      }
+      return [
+        MathUtils.clamp(rise.to(y, dt) - y, -0.03, 0.03),
+        MathUtils.clamp(yaw.to(own, dt) - own, -0.16, 0.16),
+      ] as const;
+    };
+    const [up, round] = behind(torso, this.packRise, this.packYaw);
+    // Up it goes a little, and out from the back about its straps; never into the back.
+    // (The bones measure in the model's own units, not in metres.)
+    const unit = 0.45 / pack.bone.parent!.getWorldScale(shift).y;
+    pack.bone.position.copy(shift.set(0, unit * up, 0).applyQuaternion(pack.turn)).add(pack.at);
+    bend.set(2.2 * Math.abs(up) + 0.25 * tilt, 0.6 * round, 0.35 * round);
+    pack.bone.quaternion.copy(pack.turn).multiply(was.setFromEuler(bend));
+    const [lift, sway] = behind(hips, this.hemRise, this.hemYaw);
+    // It turns late, and flares as the hips drop: only ever outwards, so that no thigh shows through.
+    was.setFromEuler(bend.set(0, 0.8 * sway, 0));
+    const flare = 1.05 + 3 * Math.abs(lift);
+    for (const hem of hems) {
+      hem.bone.quaternion.copy(hem.turn).multiply(was);
+      hem.bone.scale.set(flare, 1, flare);
+    }
+  }
+
+  /** How high an end of a sole is over the ground as drawn, in its clip. */
+  private over(f: Foot, i: 0 | 1): number {
+    const p = points[i].copy(f.sole[i]).applyMatrix4(f.foot.matrixWorld);
+    return p.y - underfoot(p.x, p.z);
+  }
+
+  /** Where a foot is drawn: held to the ground while its clip has it down, and else on its way back. */
+  private stand(
+    f: Foot,
+    dt: number,
+    speed: number,
+    fresh: boolean,
+    lag: number,
+    share: number,
+    rootX: number,
+    rootZ: number,
+  ): void {
+    const beforeX = f.ankle.x;
+    const beforeZ = f.ankle.z;
+    f.ankle.setFromMatrixPosition(f.foot.matrixWorld);
+    f.foot.getWorldQuaternion(f.turn);
+    const heading = headingOf(f.foot);
+    const moved = fresh || dt <= 0 ? 0 : Math.hypot(f.ankle.x - beforeX, f.ankle.z - beforeZ) / dt;
+    const spun = fresh ? 0 : wrap(heading - f.heading);
+    f.heading = heading;
+    let curl = 0;
+    let lands = false;
+    // The lower end of the sole is the one it stands on.
+    const heel = this.over(f, 0);
+    const ball = this.over(f, 1);
+    const low = heel < ball - 0.004 ? 0 : 1;
+    const height = Math.min(heel, ball);
+    f.high = height;
+    // Once down it stays, however its clip slides beneath it while one gait blends into another; but
+    // if its clip has gone on well ahead of it, it goes after as soon as that lifts.
+    if (this.still <= 0 || f.on < 0) f.kept = false;
+    const down =
+      f.kept ||
+      ((f.step < 0 || (!f.extra && f.step > 0.1)) &&
+        (f.on >= 0
+          ? height < (this.still > 0 ? 0.07 : f.x * f.x + f.z * f.z > 0.04 ? 0.018 : 0.035)
+          : this.still > 0
+            ? height < 0.022
+            : height < 0.016 && moved < 0.6 + 1.25 * speed));
+    if (down) {
+      // The foot turns about its ankle, so both ends of the sole go round with it.
+      if (f.on >= 0) f.yaw -= spun;
+      for (const p of points) p.sub(f.ankle).applyAxisAngle(UP, f.yaw).add(f.ankle);
+      const p = points[low];
+      if (f.on < 0) {
+        f.at.set(p.x + f.x, 0, p.z + f.z);
+      } else {
+        // Rolled from heel to ball, it stands where that end was drawn, not where its clip is by now.
+        if (f.on !== low) f.at.copy(f.ends[low]);
+        f.x = f.at.x - p.x;
+        f.z = f.at.z - p.z;
+      }
+      f.on = low;
+      points.forEach((end, i) => f.ends[i]!.set(end.x + f.x, 0, end.z + f.z));
+      f.step = -1;
+    } else {
+      // Its clip lifts it: it leaves from where it stood.
+      if (f.on >= 0) this.lift(f, false);
+      // In the air it goes round with the hips, not with the heading, which turns in a blink; a step
+      // of its own goes to the heading it was given.
+      const to = f.step >= 0 && f.extra ? f.goal - this.heading : lag;
+      let from = 0;
+      let aside = 0;
+      if (f.step >= 0) {
+        f.step += dt;
+        const k = Math.min(1, f.step / f.lasts);
+        // (A step of its own is over its place before it touches down.)
+        from =
+          1 - (f.extra ? MathUtils.smootherstep(k, 0.04, 0.88) : MathUtils.smootherstep(k, 0, 1));
+        f.from.yaw -= spun;
+        if (f.extra) {
+          aside = 0.11 * Math.sin(Math.PI * from) * Math.min(1, Math.abs(f.from.yaw - to));
+          // The heel leaves first and the toe last, and the heel is the first down again.
+          curl = 0.5 * Math.sin(Math.PI * Math.min(1, k / 0.55)) - 0.08 * smooth(k, 0.5, 0.68, 0.9);
+        }
+        if (k >= 1) {
+          f.step = -1;
+          lands = f.extra;
+          if (lands) this.landing.rate -= 0.13;
+        }
+      }
+      const [px, pz] = [f.ankle.x - rootX, f.ankle.z - rootZ];
+      const [c, n] = [Math.cos(to) - 1, Math.sin(to)];
+      // A step of its own leaves from where the foot stood, however the clip is turned meanwhile.
+      const own = f.step >= 0 && f.extra;
+      const [fx, fz] = own ? [f.left.x - f.ankle.x, f.left.z - f.ankle.z] : [f.from.x, f.from.z];
+      f.x = fx * from + (px * c + pz * n) * (1 - from);
+      f.z = fz * from + (pz * c - px * n) * (1 - from);
+      f.yaw = f.from.yaw * from + to * (1 - from);
+      if (aside) {
+        // Round the foot that stands, not over it.
+        const other = this.feet[f === this.feet[0] ? 1 : 0]!;
+        const [ox, oz] = [f.ankle.x + f.x - other.drawn.x, f.ankle.z + f.z - other.drawn.z];
+        const near = Math.max(0.2, Math.hypot(ox, oz));
+        f.x += (ox / near) * aside;
+        f.z += (oz / near) * aside;
+      }
+      f.x += f.clear.x;
+      f.z += f.clear.z;
+      f.clear.multiplyScalar(Math.exp(-5 * dt));
+      if (lands) {
+        for (const [i, p] of points.entries()) {
+          p.sub(f.ankle).applyAxisAngle(UP, f.yaw).add(f.ankle);
+          f.ends[i]!.set(p.x + f.x, 0, p.z + f.z);
+        }
+        f.on = low;
+        f.at.copy(f.ends[low]);
+      }
+    }
+    if (f.on < 0 && !fresh && !(f.step >= 0 && f.extra) && !lands) {
+      // In the air it keeps to its own side of the other, across the hips: legs pass, never cross.
+      const other = this.feet[f === this.feet[0] ? 1 : 0]!;
+      const own = f === this.feet[0] ? 1 : -1;
+      const way = this.heading + lag;
+      const across =
+        (Math.cos(way) * (f.ankle.x + f.x - other.drawn.x) -
+          Math.sin(way) * (f.ankle.z + f.z - other.drawn.z)) *
+        own;
+      // (Not all at once: it may just have been let go anywhere.)
+      const eased = f.step < 0 ? 1 : MathUtils.smoothstep(f.step, 0, 0.18);
+      const much = MathUtils.clamp(APART - across, 0, 0.3) * eased * own * share;
+      f.x += Math.cos(way) * much;
+      f.z -= Math.sin(way) * much;
+    }
+    f.curl = curl;
+    const rise =
+      f.step >= 0 && f.extra
+        ? Math.sin(Math.PI * Math.min(1, f.step / f.lasts)) *
+          (0.036 + 0.05 * Math.min(0.4, Math.hypot(f.from.x, f.from.z)))
+        : 0;
+    f.drawn.set(f.ankle.x + f.x, f.ankle.y + rise, f.ankle.z + f.z);
+    // The ground may lie otherwise there than under the clip's foot.
+    f.drawn.y += underfoot(f.drawn.x, f.drawn.z) - underfoot(f.ankle.x, f.ankle.z);
+    f.drawn.y += f.over;
+    // However low its clip has it, and whichever way the slope runs there, its sole stays above.
+    let lowest = 1;
+    for (const end of f.sole) {
+      knee.copy(end).applyMatrix4(f.foot.matrixWorld).sub(f.ankle).applyAxisAngle(UP, f.yaw);
+      knee.add(f.drawn);
+      lowest = Math.min(lowest, knee.y - underfoot(knee.x, knee.z));
+    }
+    // Nor is one that stands far off the ground.
+    if (f.on >= 0 && this.still <= 0) f.drawn.y -= Math.max(0, lowest - 0.02);
+    f.drawn.y +=
+      Math.max(0, rise - lowest) * ((f.step >= 0 && f.extra) || f.over < -0.002 ? 1 : this.held);
+  }
+
+  /** How far a foot must peel for a leg `long` metres long to reach it from `hip` (radians). */
+  private peeled(f: Foot, long: number): number {
+    if (f.on < 0) return 0;
+    // Over the ball, between the way it points and the way the hip has gone; one ahead of it can't.
+    const own = f.heading + f.yaw;
+    const gone = Math.atan2(hip.x - f.drawn.x, hip.z - f.drawn.z);
+    const aside = wrap(gone - own);
+    if (Math.abs(aside) > 1.75) return 0;
+    const way = own + aside / 2;
+    f.hinge.set(Math.cos(way), 0, -Math.sin(way));
+    // No further than on its toes, its clip's own share counted.
+    const most = Math.min(
+      0.9,
+      1.2 - Math.asin(MathUtils.clamp(-f.foot.matrixWorld.elements[5]!, -1, 1)),
+    );
+    for (let a = 0; a < most; a += 0.06) {
+      ankleTo.copy(f.drawn);
+      this.roll(f, a);
+      const reached = f.drawn.distanceTo(hip) <= long;
+      f.drawn.copy(ankleTo);
+      if (reached) return a;
+    }
+    return Math.max(0, most);
+  }
+
+  /** Turns a foot's ankle up and over the ball it stands on. */
+  private roll(f: Foot, angle: number): void {
+    if (!angle) return;
+    kneeTo.copy(f.sole[1]).applyMatrix4(f.foot.matrixWorld).sub(f.ankle).applyAxisAngle(UP, f.yaw);
+    kneeTo.add(f.drawn);
+    f.drawn.sub(kneeTo).applyAxisAngle(f.hinge, angle).add(kneeTo);
+  }
+
+  /** One or a little more or less: always the same row of them, but no beat in it. */
+  private about(): number {
+    this.chance = (this.chance * 1103 + 377) % 9973;
+    return 1 + VARIES * ((2 * this.chance) / 9973 - 1);
+  }
+
+  /**
+   * A foot left too far from where the body needs it takes a step there, one at a time. In a turn the
+   * foot on its inner side opens first and the outer one follows round it, as often as it takes: so
+   * neither ever has to cross the other.
+   */
+  private settle(vx: number, vz: number): void {
+    if (this.feet.some((f) => f.step >= 0 && f.extra)) return;
+    const waits = this.still > 0.07;
+    // It goes to where the body will face once it is down.
+    const lead = waits ? this.stance.comes(TURNING[0]) : 0;
+    const off = (f: Foot) => Math.hypot(f.x, f.z) + (waits ? 0.16 : 0.34) * Math.abs(f.yaw);
+    const [a, b] = this.feet as [Foot, Foot];
+    let f = off(a) > off(b) ? a : b;
+    let goal = 0;
+    let lasts = STEP;
+    const behind = (a.yaw + b.yaw) / 2 - lead;
+    const turns = Math.abs(behind) > (waits ? 0.3 : 0.6);
+    if (turns) {
+      const inner = behind < 0 ? a : b;
+      const outer = inner === a ? b : a;
+      const way = -Math.sign(behind);
+      // How far each has still to go; the inner one leads until it is a good way open.
+      const [i, o] = [way * (lead - inner.yaw), way * (lead - outer.yaw)];
+      const much = MathUtils.smoothstep(Math.abs(behind), 0.3, 1);
+      const opens = MathUtils.lerp(...OPENS, much) * this.about();
+      lasts = MathUtils.lerp(...TURNING, much) * this.about();
+      f = o - i < 0.3 && i > 0.1 ? inner : outer;
+      goal = lead - way * Math.max(0, f === inner ? o - opens : i);
+    }
+    // (One set down ahead is short for a moment only: the body comes over it.)
+    hip.setFromMatrixPosition(f.thigh.matrixWorld);
+    const ahead = (f.drawn.x - hip.x) * vx + (f.drawn.z - hip.z) * vz > 0;
+    const strained = f.short > 0.05 && (waits || !ahead);
+    // Walking off again, the other must stand, and its clip not be about to lift it.
+    const other = f === a ? b : a;
+    if (!waits && (other.on < 0 || other.high > 0.035) && !(strained && f.short > 0.12)) return;
+    if (f.on < 0 || (off(f) < (waits ? 0.045 : 0.45) && !strained && !(turns && waits))) return;
+    this.lift(f, true);
+    f.goal = this.heading + goal;
+    f.lasts = lasts;
+  }
+
+  private lift(f: Foot, extra: boolean): void {
+    f.step = 0;
+    f.short = 0;
+    f.on = -1;
+    f.extra = extra;
+    f.lasts = STEP;
+    f.clear.set(0, 0, 0);
+    f.left.set(f.ankle.x + f.x, 0, f.ankle.z + f.z);
+    f.from.x = f.x;
+    f.from.z = f.z;
+    f.from.yaw = f.yaw;
+  }
+}
+
+/** Puts a bone at a place in the world, turned so. */
+function place(bone: Object3D, at: Vector3, world: Quaternion): void {
+  bone.position.copy(bone.parent!.worldToLocal(at));
+  setWorldRotation(bone, world);
+}
+
+const UP = new Vector3(0, 1, 0);
+const up = new Vector3();
+const lean = new Vector3();
+const shift = new Vector3();
+const pivot = new Vector3();
+const hip = new Vector3();
+const knee = new Vector3();
+const ankle = new Vector3();
+const kneeTo = new Vector3();
+const ankleTo = new Vector3();
+const side = new Vector3();
+const ahead = new Vector3();
+const points = [new Vector3(), new Vector3()] as const;
+const turn = new Quaternion();
+const roll = new Quaternion();
+const was = new Quaternion();
+const bend = new Euler();

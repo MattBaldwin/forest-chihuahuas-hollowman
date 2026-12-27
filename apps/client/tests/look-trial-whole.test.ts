@@ -1,15 +1,17 @@
+import { readFileSync } from 'node:fs';
 import {
-  BoxGeometry,
   type InstancedMesh,
   type Material,
   type Mesh,
   PerspectiveCamera,
   ShaderLib,
   type Sphere,
+  Texture,
   Vector3,
 } from 'three';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
+import { readBody } from '../src/scenes/look-trial/body';
 import type { Crop } from '../src/scenes/look-trial/scatter';
 import { CAMPSITE, CHAIRS, STAIRS, TOWER } from '../src/scenes/look-trial/layout';
 import type { LookTrial } from '../src/scenes/look-trial/look-trial';
@@ -36,11 +38,17 @@ const reads = (m: Material) => {
 
 const build = async (level: 'MEDIUM' | 'LOW') => {
   const trialModule = await import('../src/scenes/look-trial/look-trial');
-  const still = () => new BoxGeometry();
+  const still = (name: string) => ({
+    shape: readBody(
+      new Uint8Array(readFileSync(new URL(`../src/scenes/look-trial/${name}.bin`, import.meta.url)))
+        .buffer,
+    ).geometry,
+    paint: { color: new Texture(), relief: new Texture() },
+  });
   return new trialModule.LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
-    standing: still(),
-    sitting: still(),
-    guardian: still(),
+    standing: still('hollowed-standing'),
+    sitting: still('hollowed-sitting'),
+    guardian: still('guardian'),
   });
 };
 let trial: LookTrial;

@@ -63,7 +63,9 @@ export function bakeSkinnedPart(mesh: SkinnedMesh, bone: Bone): BufferGeometry |
     }
     const index = source.getIndex();
     const tri: number[] = [];
-    const n = index ? index.count : position.count;
+    // A sculpt keeps lighter copies of itself behind its full model (#326): only that one is cut.
+    const full = source.userData.full as number | undefined;
+    const n = full ?? (index ? index.count : position.count);
     for (let t = 0; t + 2 < n; t += 3) {
       const a = index ? index.getX(t) : t;
       const b = index ? index.getX(t + 1) : t + 1;

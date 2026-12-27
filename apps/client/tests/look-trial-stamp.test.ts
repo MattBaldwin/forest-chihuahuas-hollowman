@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ResourceNodeType } from '@fch/content';
 import {
@@ -9,11 +9,12 @@ import {
   type WorldStamp,
 } from '@fch/worldgen';
 import { containerSites } from '@fch/sim/loot-sites';
-import { BoxGeometry } from 'three';
+import { Texture } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { gameContent } from '../src/content';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import { SINGLE_PLAYER_SEED } from '../src/net/single-player-seed';
+import { readBody } from '../src/scenes/look-trial/body';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import written from '../src/scenes/look-trial/stamp.json';
 import { WOOD } from '../src/scenes/look-trial/steer';
@@ -31,11 +32,17 @@ vi.mock('../src/scenes/look-trial/textures', async (original) => {
 const place = written as unknown as WorldStamp;
 const made = async (level: 'MEDIUM' | 'LOW'): Promise<WorldStamp> => {
   const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
-  const still = () => new BoxGeometry();
+  const still = (name: string) => ({
+    shape: readBody(
+      new Uint8Array(readFileSync(resolve(__dirname, `../src/scenes/look-trial/${name}.bin`)))
+        .buffer,
+    ).geometry,
+    paint: { color: new Texture(), relief: new Texture() },
+  });
   return new LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
-    standing: still(),
-    sitting: still(),
-    guardian: still(),
+    standing: still('hollowed-standing'),
+    sitting: still('hollowed-sitting'),
+    guardian: still('guardian'),
   }).stamp();
 };
 const inWood = (x: number, z: number) =>
