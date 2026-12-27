@@ -108,6 +108,10 @@ export interface Brain {
   turnAt: number;
   /** It was struck while it waited its turn. */
   answers: boolean;
+  /** Sent away for good (#394): it heeds no one on its way, unless it is struck. */
+  leaving: boolean;
+  /** Struck from inside the camp fire's light, it keeps further out of it until this tick (#394). */
+  waryUntil: number;
   /** How far it has gone forward in the current attack, metres (#369). */
   lunged: number;
   /** The tick that attack began: another one starts from nothing, however the last one ended. */
@@ -358,6 +362,7 @@ export function provoked(b: Brain, v: AiView): boolean {
  * for it; a hunter alert to someone gives chase; anything it is suspicious of, it goes to look at.
  */
 export function noticed(b: Brain, v: AiView): AiStateName | undefined {
+  if (b.leaving) return undefined;
   // A thief (#50) carrying something gets away with it, whatever turned it aside on the way
   // (light, a fright, a stun) and whatever is left in the cache.
   if (b.carrying !== null && b.def.ai.thief) return 'ESCAPE';

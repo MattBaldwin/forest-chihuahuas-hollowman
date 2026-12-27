@@ -15,6 +15,8 @@ export const idle: AiState = {
     b.until = v.tick + v.ticks(b.summoned ? pause * RESTLESS : pause);
   },
   tick(b, v) {
+    // Sent away, it does not stand about (#394).
+    if (b.leaving) return 'PATROL';
     const next = noticed(b, v);
     if (next) return next;
     // Laying siege to a burning camp fire it never stands about (#51).

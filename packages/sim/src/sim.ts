@@ -66,6 +66,7 @@ import { addComponent, addEntity, createWorld, hasComponent, query, removeEntity
 import { DEFAULT_AI, type AiConfig } from './ai/config';
 import { createAiRuntime, type AiCounters, type AiStateView } from './ai/runtime';
 import { createSpawner } from './ai/spawner';
+import { createMercy } from './ai/mercy';
 import { isTargetable } from './ai/targets';
 import {
   combatPhase,
@@ -1993,6 +1994,42 @@ export function createSim(options: SimOptions): Sim {
         ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
     });
     ai.useSpawner(waves.spawner);
+  }
+
+  // A beaten player is let be for a while (#394).
+  if (downed && (deathRules.winnersLeave || deathRules.peaceSeconds > 0)) {
+    ai.useSpawner(
+      createMercy({
+        rules: deathRules,
+        events,
+        dt: DT,
+        ai,
+        camp: { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire },
+        roams: (eid) => spawnedByZone.has(eid) || waves?.members().includes(eid) === true,
+        enemy: (eid) => {
+          const enemyId = ai.view(eid)?.enemyId;
+          return enemyId === undefined ? undefined : content.get(EnemyType, enemyId);
+        },
+        players: () => {
+          const out: { x: number; z: number }[] = [];
+          for (const eid of players.values()) {
+            if (Player.connected[eid] !== true) continue;
+            out.push({ x: Transform.x[eid] as number, z: Transform.z[eid] as number });
+          }
+          return out;
+        },
+        position: (eid) =>
+          ai.has(eid) && Combat.state[eid]?.action !== 'DEFEATED'
+            ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number }
+            : null,
+        walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
+        watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
+        despawn: (eid) => {
+          spawnedByZone.delete(eid);
+          sim.despawnCombatant(eid);
+        },
+      }),
+    );
   }
 
   // Wild chihuahua encounters (#64).

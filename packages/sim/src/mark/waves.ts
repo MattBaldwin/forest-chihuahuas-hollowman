@@ -3,6 +3,7 @@ import type { MarkTonight } from './mark';
 import type { Phase } from '@fch/protocol';
 import type { Rng } from '@fch/shared';
 import { pickEnemy } from '../ai/spawner';
+import { wayOut } from '../ai/way-out';
 
 /**
  * The night's wave (#51): what the day's Mark brings to camp. At nightfall the room's total Mark
@@ -104,10 +105,6 @@ export interface WaveRuntime {
 
 /** Tries for a spawn point per spawn. */
 const TRIES = 12;
-/** Ways out tried at dawn, radians from straight out... */
-const WAYS_OUT = [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, Math.PI];
-/** ...each as far as it leaves, then nearer, shares of that way. */
-const HOW_FAR = [1, 0.8, 0.6, 0.45];
 
 export function createWaves(deps: WaveDeps): WaveRuntime {
   const { rules, rng, camp } = deps;
@@ -150,25 +147,6 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     return null;
   };
 
-  /**
-   * Where one at `p` leaves to: straight out from camp, or as near that as it can stand. Sent into
-   * a lake or off the map it found no way and stood by the fire all the next day (#394).
-   */
-  const wayOut = (p: { x: number; z: number }, wade: number): { x: number; z: number } => {
-    const out = Math.atan2(p.z - camp.z, p.x - camp.x);
-    const at = (by: number, share: number) => ({
-      x: camp.x + Math.cos(out + by) * rules.leaveDistance * share,
-      z: camp.z + Math.sin(out + by) * rules.leaveDistance * share,
-    });
-    for (const share of HOW_FAR) {
-      for (const by of WAYS_OUT) {
-        const spot = at(by, share);
-        if (deps.walkable(spot.x, spot.z, wade)) return spot;
-      }
-    }
-    return at(0, 1);
-  };
-
   const spawner = (tick: number) => {
     const phase = deps.phase();
     if (phase !== lastPhase) {
@@ -181,7 +159,8 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
           leaving.add(eid);
           const p = deps.position(eid);
           if (!p || !deps.alive(eid)) continue;
-          const to = wayOut(p, wades.get(eid) ?? 0);
+          const wade = wades.get(eid) ?? 0;
+          const to = wayOut(camp, p, rules.leaveDistance, (x, z) => deps.walkable(x, z, wade));
           deps.sendTo(eid, to.x, to.z);
         }
       }

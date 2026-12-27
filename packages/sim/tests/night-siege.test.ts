@@ -197,6 +197,42 @@ describe('the night’s wave and the camp fire (#394)', () => {
     },
   );
 
+  it('struck from inside the light of a dying fire, one gives ground instead of standing there', () => {
+    for (const { id, body } of HUNTERS.filter((e) => !e.ai.movesOnlyWhenUnseen)) {
+      const r = siege(id, 60, () => 0.12, BY_THE_FIRE);
+      const { sim } = r;
+      const edge = sim.campfire!.zone()!.radius + body.radius;
+      const fire = sim.campfire!.state();
+      const out = (eid: number) => {
+        const p = sim.snapshot().entities[eid]!.transform!;
+        return Math.hypot(p.x - fire.x, p.z - fire.z) - edge;
+      };
+      const eid = sim.waves!.members().find((m) => out(m) < 1)!;
+      expect(eid, id).toBeDefined();
+      const ann = sim.playerEntity('ann')!;
+      sim.events.emit({
+        type: 'ENTITY_DAMAGED',
+        tick: sim.tick,
+        entityId: eid,
+        sourceId: ann,
+        amount: 1,
+      } as never);
+      let most = 0;
+      let again = Infinity;
+      for (let t = 1; t <= 14 * TPS; t++) {
+        const fuel = 0.12 * fire.fuelMax;
+        sim.campfire!.setFuel(fuel);
+        sim.tickOnce();
+        const d = out(eid);
+        if (t <= 3 * TPS) most = Math.max(most, d);
+        if (t > 8 * TPS) again = Math.min(again, d);
+      }
+      expect(most, id).toBeGreaterThan(1.3);
+      // And comes back to the edge.
+      expect(again, id).toBeLessThan(1);
+    }
+  });
+
   it.each(['one', 'two', 'three'])(
     'in a generated world (%s)',
     (seed) => {
