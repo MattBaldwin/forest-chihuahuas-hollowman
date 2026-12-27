@@ -54,3 +54,56 @@ describe('a severed head', () => {
     expect(left.getSize(new Vector3()).length(), 'hair left on the body (m)').toBeLessThan(0.001);
   });
 });
+
+describe('a severed piece keeps the skinned shader programs (#339)', () => {
+  it('is skinned meshes on one still bone, drawn where the cut put them', async () => {
+    const rig = await loadRealRig('FEMININE');
+    const view = new CharacterView(
+      PLAYER_RIGS.FEMININE,
+      rig.source,
+      rig.clips,
+      undefined,
+      rig.combatClips,
+    );
+    const scene = new Scene();
+    scene.add(view.root);
+    for (let i = 0; i < 5; i++) view.update(IDLE, 0.1);
+    const sources = new Map<string, SkinnedMesh>();
+    view.body.traverse((o) => {
+      if ((o as SkinnedMesh).isSkinnedMesh) sources.set(o.name, o as SkinnedMesh);
+    });
+    const pieces = ['Head', 'UpperArm.L'].map((name) => {
+      const piece = buildSeveredPiece(view.body, findBone(view.body, name)!)!;
+      scene.add(piece);
+      return piece;
+    });
+    scene.updateMatrixWorld(true);
+    const skeletons = new Set<unknown>();
+    const p = new Vector3();
+    let parts = 0;
+    for (const piece of pieces) {
+      for (const child of piece.children) {
+        const source = sources.get(child.name);
+        if (!source) continue;
+        parts++;
+        const part = child as SkinnedMesh;
+        // Skinned like the body it came from, so the body's programs draw it; same attributes.
+        expect(part.isSkinnedMesh, child.name).toBe(true);
+        expect(Object.keys(part.geometry.attributes).sort(), child.name).toEqual(
+          Object.keys(source.geometry.attributes).sort(),
+        );
+        expect(part.material).toBe(source.material);
+        skeletons.add(part.skeleton);
+        // Skinning moves no vertex: each is drawn where the bake put it.
+        part.skeleton.update();
+        const position = part.geometry.getAttribute('position');
+        for (let v = 0; v < position.count; v += 97) {
+          part.getVertexPosition(v, p);
+          expect(p.distanceTo(new Vector3().fromBufferAttribute(position, v))).toBeLessThan(1e-6);
+        }
+      }
+    }
+    expect(parts).toBeGreaterThan(3);
+    expect(skeletons.size, 'one still skeleton for every piece').toBe(1);
+  });
+});
