@@ -312,6 +312,7 @@ export class ThirdPersonCamera {
   /** How far it is in behind a player who dodged past someone (0..1), and how fast (1/s). */
   private readonly centre = new Float64Array(2);
   /** [0]: how long the nearest has been out of the picture (s). */
+  private fled = false;
   private readonly lost = new Float64Array(1);
   /** What the ones they fight ask of the picture. */
   private readonly room = new FightRoom();
@@ -500,7 +501,12 @@ export class ThirdPersonCamera {
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);
     this.shoulderBlend = damp(this.shoulderBlend, input.side, c.shoulderRate, dt);
     // The spring's exact answer after `dt`, so it looks the same at any frame rate.
-    spring(this.fight, input.fighting ? 1 : 0, input.fighting ? FIGHT_IN : FIGHT_OUT, dt);
+    // Who runs off from someone the picture has lost is on the road again, not in a fight: the view
+    // from above had a conifer fill it for twice as long.
+    if (input.sprinting !== true) this.fled = false;
+    else if (this.lost[0]! > GIVE_UP) this.fled = true;
+    const fights = input.fighting === true && !this.fled;
+    spring(this.fight, fights ? 1 : 0, fights ? FIGHT_IN : FIGHT_OUT, dt);
     const past = input.fighting === true ? (input.past ?? 0) : 0;
     spring(this.centre, past !== 0 ? 1 : 0, past !== 0 ? CENTRE : FIGHT_IN, dt);
     const half = Math.tan(((c.fov / 2) * Math.PI) / 180);
