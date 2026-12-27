@@ -34,6 +34,7 @@ import url from './body.bin?url';
 import { Carriage, type Sole } from './carriage';
 import { fitFalls, type Lies } from './falls';
 import { underfoot } from './footing';
+import { onGuard } from './guard';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
 
 /** Standing at ease: weight on one leg, the other knee loose, shoulders tired, an elbow bent. */
@@ -567,6 +568,7 @@ export class TrialPlayer {
     source.children[0]!.parent = source;
     const clips = trialClips(rigs.FEMININE);
     const combatClips = fitFalls(source, rigs.FEMININE.combatClips, LIES);
+    if (combatClips) combatClips.block = onGuard(source, combatClips.block);
     const dressed: LoadedRig = {
       ...rigs.FEMININE,
       source,

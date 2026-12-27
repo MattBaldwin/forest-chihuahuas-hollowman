@@ -144,6 +144,24 @@ describe('the new people in play (#326)', () => {
     expect(fist(mine.view).distanceTo(fist(own.view))).toBeLessThan(0.05);
   });
 
+  it('blocks with the weapon hand up before its chest, and the other behind it', () => {
+    const { view, live } = stand(rigs.player);
+    live(1, { action: 'BLOCK' });
+    const at = (bone: string) =>
+      new Vector3().setFromMatrixPosition(view.body.getObjectByName(bone)!.matrixWorld);
+    const chest = at('Chest');
+    for (const hand of ['HandL', 'HandR']) {
+      expect(at(hand).y - bank(0, 0)).toBeGreaterThan(1.05);
+      // It faces down -z.
+      expect(chest.z - at(hand).z).toBeGreaterThan(0.2);
+      expect(Math.abs(at(hand).x - chest.x)).toBeLessThan(0.3);
+    }
+    // What the fist holds goes up, and across.
+    const holds = at('Index2R').sub(at('Pinky2R')).normalize();
+    expect(holds.y).toBeGreaterThan(0.5);
+    expect(holds.x).toBeLessThan(-0.3);
+  });
+
   it('the light in its one eye is there at night, and goes out when it goes down', () => {
     const { view, live } = stand(rigs.hollowed);
     const eyes = () => {
