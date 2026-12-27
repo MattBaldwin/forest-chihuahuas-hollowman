@@ -95,6 +95,8 @@ const FIGHT_OUT = 4;
 /** How fast the picture makes room, and out of a dodge, with the leap and not after it (1/s). */
 const MAKE_ROOM = 5.5;
 const MAKE_ROOM_FAST = 30;
+/** One out of the picture this long gets no more room (s). */
+const GIVE_UP = 0.5;
 /**
  * The picture tips up or down no faster than this (rad/s: 0.55 degrees in a 30 fps frame), whatever
  * asks for it, and after making room it comes back at `TIP_BACK`: quicker, it reads as a nod.
@@ -305,6 +307,8 @@ export class ThirdPersonCamera {
   private readonly fight = new Float64Array(2);
   /** How far it is in behind a player who dodged past someone (0..1), and how fast (1/s). */
   private readonly centre = new Float64Array(2);
+  /** [0]: how long the nearest has been out of the picture (s). */
+  private readonly lost = new Float64Array(1);
   /** What the ones they fight ask of the picture. */
   private readonly room = new FightRoom();
   /** The nearest to the player, (x, z), and how that changes, (x, z) a second. */
@@ -502,6 +506,11 @@ export class ThirdPersonCamera {
     const vz = this.going[3]!;
     const leap = clamp((Math.sqrt(vx * vx + vz * vz) - LEAP_FROM) / LEAP_FROM, 0, 1);
     this.room.leap[0] = leap;
+    // Someone who has been out of the picture for a while, and not for a dodge or a blow, is given up.
+    const { gone, given } = this.room;
+    const busy = past !== 0 || input.striking === true;
+    this.lost[0] = busy || gone[0]! < 0.5 ? 0 : this.lost[0]! + dt;
+    given[0] = damp(given[0]!, this.lost[0]! > GIVE_UP ? 1 : 0, busy ? MAKE_ROOM_FAST : 4, dt);
     const hurry = past !== 0 ? 1 : leap;
     const quick = MAKE_ROOM + (MAKE_ROOM_FAST - MAKE_ROOM) * hurry;
     // Out of the way for a leap, the player is soon back in the middle.
