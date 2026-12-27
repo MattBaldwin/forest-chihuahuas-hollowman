@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
 import {
+  Matrix4,
   type Material,
   type Mesh,
   Object3D,
   PerspectiveCamera,
+  Quaternion,
   ShaderLib,
   type SkinnedMesh,
   Texture,
@@ -205,6 +207,40 @@ describe('the new people in play (#326)', () => {
       new Vector3().setFromMatrixPosition(v.body.getObjectByName('HandR')!.matrixWorld);
     expect(mine.view.combatLayer.weight).toBeGreaterThan(0.9);
     expect(fist(mine.view).distanceTo(fist(own.view))).toBeLessThan(0.05);
+  });
+
+  it('its left hand closes round the flashlight, and hangs open without it', () => {
+    const { view, live } = stand(rigs.player);
+    const left = view.body.getObjectByName('HandL')!;
+    let mesh: SkinnedMesh | null = null;
+    view.body.traverse((o) => {
+      const own = o as SkinnedMesh;
+      if (own.isSkinnedMesh && !own.name.startsWith('old-')) mesh = own;
+    });
+    const { skeleton } = mesh!;
+    /** How far a bone of the hand is turned from its open pose, as drawn (degrees). */
+    const bent = (name: string) => {
+      skeleton.update();
+      const of = (n: string) => {
+        const i = skeleton.bones.findIndex((b) => b.name === n);
+        const drawn = new Matrix4().fromArray(skeleton.boneMatrices as Float32Array, i * 16);
+        return new Quaternion().setFromRotationMatrix(new Matrix4().extractRotation(drawn));
+      };
+      return (of(name).angleTo(of(`Hand${name.at(-1)}`)) * 180) / Math.PI;
+    };
+    const fingers = ['Index4', 'Middle4', 'Ring4', 'Pinky4', 'Thumb4'];
+    const light = new Object3D();
+    light.name = 'flashlight';
+    live(0.5, {});
+    for (const f of fingers) expect(bent(`${f}L`), f).toBeLessThan(0.7 * bent(`${f}R`));
+    left.add(light);
+    for (const speed of [0, 2, 5]) {
+      live(0.5, { speed });
+      for (const f of fingers) expect(bent(`${f}L`), f).toBeCloseTo(bent(`${f}R`), 0);
+    }
+    light.removeFromParent();
+    live(0.5, {});
+    for (const f of fingers) expect(bent(`${f}L`), f).toBeLessThan(0.7 * bent(`${f}R`));
   });
 
   it('blocks with the weapon hand up before its chest, and the other behind it', () => {
