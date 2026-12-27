@@ -723,6 +723,7 @@ export function createGameScene({
         const stack = document.querySelector('[data-testid="downed-stack"]');
         return stack ? [...boxes, stack.getBoundingClientRect()] : boxes;
       });
+      pings.setCards(hudCardBoxes);
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();

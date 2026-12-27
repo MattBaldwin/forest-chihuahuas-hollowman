@@ -198,6 +198,7 @@ function WokeCard({ text }: { text: DownedText }) {
       className={`carved ${styles.card}`}
       data-tone="camp"
       data-testid="woke-at-camp"
+      data-keep-clear
       role="status"
     >
       <h2 className={styles.title}>{text.title}</h2>

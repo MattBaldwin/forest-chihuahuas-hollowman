@@ -71,6 +71,11 @@ export class ScenePings {
     }
   }
 
+  /** The HUD's cards: markers on screen keep out from under them (#393). */
+  setCards(cards: () => readonly ScreenBox[]): void {
+    for (const layer of [this.layer, this.status]) layer.cardClear = cards;
+  }
+
   /** Where a downed teammate's ground ring is centred (under their drawn chest). */
   setAnchor(anchor: (entityId: number) => Vec3 | null): void {
     this.status.anchor = anchor;

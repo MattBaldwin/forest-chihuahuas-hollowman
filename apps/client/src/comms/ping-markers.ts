@@ -37,6 +37,10 @@ import styles from './ping-markers.module.css';
 export const WARM_POOL = 8;
 /** Room kept between a marker's label and the screen's side, CSS px. */
 const LABEL_MARGIN = 6;
+/** From the badge's centre to the label's near side, CSS px (`.label`'s 23 px in the CSS). */
+const LABEL_OFFSET = 23;
+/** The largest a marker is drawn (its distance scale), for room kept round its label. */
+const LABEL_SCALE_MAX = 1.1;
 /** Screen-edge inset for markers that are off screen, CSS px. */
 const EDGE = 44;
 /** The badge floats this far above the ground point, metres. */
@@ -49,6 +53,8 @@ const PLAYER_HEIGHT = 1.8;
  */
 const MARK_ABOVE = 64;
 const MARK_HALF_WIDTH = 70;
+/** Room kept between a marker and a HUD card above it, CSS px. */
+const CARD_GAP = 4;
 /** Gap kept between a lifted marker's badge and the player's head, CSS px. */
 const HEAD_GAP = 10;
 /** A placed ping's badge half size, CSS px (`.badge`: 38 px across). */
@@ -229,11 +235,16 @@ export function slideAlongEdge(
   half: number,
   rect: ScreenBox,
   boxes: readonly ScreenBox[],
+  label?: (cx: number, cy: number) => ScreenBox,
 ): { x: number; y: number } {
-  const covers = (cx: number, cy: number) =>
-    boxes.some(
-      (b) => cx + half > b.left && cx - half < b.right && cy + half > b.top && cy - half < b.bottom,
-    );
+  const over = (a: ScreenBox, b: ScreenBox) =>
+    a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+  // The disc, and its label when given (#393: a label under the disc slid behind Light and Jump).
+  const covers = (cx: number, cy: number) => {
+    const d = { left: cx - half, right: cx + half, top: cy - half, bottom: cy + half };
+    const l = label?.(cx, cy);
+    return boxes.some((b) => over(d, b) || (l !== undefined && over(l, b)));
+  };
   if (!covers(x, y)) return { x, y };
   const across = Math.abs(y - rect.top) < 0.5 || Math.abs(y - rect.bottom) < 0.5;
   const [lo, hi, at] = across ? [rect.left, rect.right, x] : [rect.top, rect.bottom, y];
@@ -267,6 +278,10 @@ interface Marker {
   labelHalf: number;
   /** How far the label is slid sideways to stay whole on screen, CSS px (#393). */
   labelShift: number;
+  /** The label's height, CSS px (-1: measure again). */
+  labelHeight: number;
+  /** The label sits above the disc (an edge marker on the bottom edge, #393). */
+  labelUp: boolean;
   shownEdge: boolean | null;
   /** What is left of a ring marker's ring, 0 to 1, as drawn (-1 for other markers). */
   shownRing: number;
@@ -363,6 +378,11 @@ export class PingMarkerLayer {
    */
   edgeClear: () => readonly ScreenBox[] = () => [];
   /**
+   * The HUD's cards (health, the clock, the guide, the card after waking): a marker on screen
+   * that would sit under one moves down to just below it (#393: the woke card hid YOUR PACK).
+   */
+  cardClear: () => readonly ScreenBox[] = () => [];
+  /**
    * Where a downed body's ground ring is centred: under its chest (set by the scene, which knows
    * the drawn body). Null, or unset: its ground point.
    */
@@ -433,6 +453,7 @@ export class PingMarkerLayer {
         if (look.ring === undefined) {
           marker.name.textContent = look.name;
           marker.labelHalf = -1;
+          marker.labelHeight = -1;
         }
       }
       if (look.ring !== undefined) {
@@ -451,7 +472,7 @@ export class PingMarkerLayer {
         );
         continue;
       }
-      this.place(marker, ping, camera, player, now, width, height, look.rise ?? BADGE_RISE);
+      this.place(marker, ping, camera, player, now, width, height, look.rise ?? BADGE_RISE, placed);
     }
   }
 
@@ -470,6 +491,7 @@ export class PingMarkerLayer {
     width: number,
     height: number,
     rise: number,
+    placed: ScreenBox[] = [],
   ): void {
     ground.set(ping.x, ping.y, ping.z).project(camera);
     top.set(ping.x, ping.y + rise, ping.z).project(camera);
@@ -486,18 +508,29 @@ export class PingMarkerLayer {
     if (!onScreen) {
       const spot = toEdge(gx, gy, behind, edge);
       angle = spot.angle;
-      // Along the edge, clear of the controls; it still points the same way.
+      // On the bottom edge the label goes above the disc, or it would be cut off (#393).
+      const up = spot.y >= edge.bottom - 0.5;
+      if (m.labelUp !== up) {
+        m.labelUp = up;
+        m.root.dataset.labelUp = up ? 'true' : 'false';
+      }
+      const label = this.edgeLabelBox(m, up, width);
+      // Along the edge, clear of the controls and of markers already there, the label too; it
+      // still points the same way.
       const slid = slideAlongEdge(
         spot.x,
         spot.y,
         BADGE_HALF + EDGE_CLEAR_GAP,
         edge,
-        this.edgeClear(),
+        [...this.edgeClear(), ...placed],
+        label,
       );
       bx = slid.x;
       by = slid.y;
+      placed.push(disc(bx, by, BADGE_HALF), label(bx, by));
     }
     if (onScreen && player) by = this.clearOfPlayer(camera, player, bx, by, width, height);
+    if (onScreen) by = this.clearOfCards(m, bx, by, height);
     this.showEdge(m, !onScreen);
     const metres = player ? Math.round(groundDistance(player, ping)) : -1;
     if (metres !== m.shownMetres) {
@@ -519,6 +552,28 @@ export class PingMarkerLayer {
     } else {
       m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
     }
+  }
+
+  /** Where an edge marker's label sits for a disc at (cx, cy): under it, or above (`up`). */
+  private edgeLabelBox(
+    m: Marker,
+    up: boolean,
+    width: number,
+  ): (cx: number, cy: number) => ScreenBox {
+    if (m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+    if (m.labelHeight < 0) m.labelHeight = m.label.offsetHeight;
+    const inset = this.insets();
+    const half = m.labelHalf * LABEL_SCALE_MAX;
+    const h = m.labelHeight * LABEL_SCALE_MAX;
+    const lo = inset.left + LABEL_MARGIN;
+    const hi = width - inset.right - LABEL_MARGIN;
+    return (cx, cy) => {
+      const left = Math.max(lo, Math.min(cx - half, hi - 2 * half));
+      const top = up
+        ? cy - LABEL_OFFSET * LABEL_SCALE_MAX - h
+        : cy + LABEL_OFFSET * LABEL_SCALE_MAX;
+      return { left, right: left + 2 * half, top, bottom: top + h };
+    };
   }
 
   /**
@@ -801,6 +856,24 @@ export class PingMarkerLayer {
    * badge and labels would cover them (a pack or teammate just behind them, as a low landscape
    * camera often has it) rises above their head, and its stem grows to keep joining the ground.
    */
+  /** `by` moved down so the marker, label and name above it, is under no HUD card. */
+  private clearOfCards(m: Marker, bx: number, by: number, height: number): number {
+    const cards = this.cardClear();
+    if (cards.length === 0) return by;
+    if (m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+    const half = Math.max(BADGE_HALF, m.labelHalf * LABEL_SCALE_MAX);
+    let y = by;
+    // Twice: below one card can be under the next.
+    for (let pass = 0; pass < 2; pass++) {
+      for (const c of cards) {
+        const across = bx + half > c.left && bx - half < c.right;
+        const down = y - MARK_ABOVE < c.bottom && y + BADGE_HALF > c.top;
+        if (across && down) y = c.bottom + MARK_ABOVE + CARD_GAP;
+      }
+    }
+    return Math.min(y, height - EDGE);
+  }
+
   private clearOfPlayer(
     camera: Camera,
     player: Vec3,
@@ -874,6 +947,8 @@ export class PingMarkerLayer {
       shownMetres: Number.NaN,
       labelHalf: -1,
       labelShift: 0,
+      labelHeight: -1,
+      labelUp: false,
       shownEdge: null,
       shownRing: -1,
       lift: 0,
