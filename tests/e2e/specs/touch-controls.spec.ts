@@ -162,8 +162,12 @@ test('touch: gather, move and look at once, and attack (#219)', async ({ page })
   const u = await centre(page, 'touch-interact');
   // The ring can come and go while the tap itself is still being delivered (#234).
   const ringShown = await watchAppearance(page, 'interact-progress');
+  // Round 12 blind review: Use itself shows the channel filling (where the name is beside Use,
+  // no tag is drawn on the object, so this is the only progress a phone shows).
+  const useRingShown = await watchAppearance(page, 'use-progress');
   await fingers.tap(1, u.x, u.y);
   await ringShown();
+  await useRingShown();
   await expect.poll(() => gathered(page)).toBeGreaterThan(before);
   note('gathered by touch');
 

@@ -37,6 +37,7 @@ import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { CANT, selectUnaffordable, useTouchContext } from './touch-context';
 import { TiredWord, TIRED_WORD_MS } from './tired-word';
+import { UseProgress } from './UseProgress';
 import { useGameState } from '../../state/game-store';
 import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
 import { carvedDiscMask, DISC_CHISEL } from '../carved/carved-edge';
@@ -198,6 +199,7 @@ export function TouchOverlay() {
   const settings = useTouchSettings((s) => s);
   const ctx = useTouchContext();
   const channeling = useInteractionState((s) => s.channel !== null);
+  const channel = useInteractionState((s) => s.channel);
   // #296 round 7: one rule for dimming. What the player can't pay for is dimmed; nothing else.
   const cant = useGameState(selectUnaffordable);
   const tired = useRef(new TiredWord());
@@ -460,6 +462,7 @@ export function TouchOverlay() {
             data-primary={corner ? 'true' : 'false'}
             data-secondary={secondary ? 'true' : 'false'}
             data-ready={ready ? 'true' : 'false'}
+            data-channel={use && channel ? 'true' : undefined}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}
             style={{
@@ -478,6 +481,7 @@ export function TouchOverlay() {
               size={corner ? Math.round(size * CORNER_GLYPH) : smallGlyphSize(icon)}
             />
             <span className={styles.caption}>{label}</span>
+            {use && channel && <UseProgress channel={channel} now={performance.now()} />}
             {CANT_BY_BUTTON[def.id] !== undefined && (
               <span className={styles.tiredWord} aria-hidden="true">
                 Too tired
