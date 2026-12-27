@@ -377,7 +377,7 @@ export function TouchOverlay() {
       const takes = el && (el.dataset.visible === 'true' || el.dataset.pressHidden === 'true');
       const spec = (takes && specs.current.get(id)) || null;
       const p = local(e);
-      const role = controller.down(e.pointerId, p.x, p.y, spec, spec ? id : '');
+      const role = controller.down(e.pointerId, p.x, p.y, spec, spec ? id : '', e.timeStamp);
       if (role !== 'NONE') {
         e.preventDefault();
         try {
@@ -391,7 +391,8 @@ export function TouchOverlay() {
       const p = local(e);
       controller.move(e.pointerId, p.x, p.y);
     };
-    const onUp = (e: PointerEvent) => controller.up(e.pointerId, e.type === 'pointercancel');
+    const onUp = (e: PointerEvent) =>
+      controller.up(e.pointerId, e.type === 'pointercancel', e.timeStamp);
     const onBlur = () => controller.cancelAll();
     root.addEventListener('pointerdown', onDown);
     root.addEventListener('pointermove', onMove);
