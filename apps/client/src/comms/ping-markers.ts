@@ -294,6 +294,8 @@ export interface GroundRingSpec {
   left: number;
   /** The marker's opacity (it fades as you reach them). */
   opacity: number;
+  /** Their time is short: the ring is red (with the marker's ring and the row at the top). */
+  urgent: boolean;
 }
 
 /**
@@ -312,6 +314,8 @@ export interface MarkerLook {
    * disc on the body with the ring round it; `name` and `who` are not drawn.
    */
   ring?: number;
+  /** A ring marker's time is short (`URGENT_SECONDS`): the ring turns red. */
+  urgent?: boolean;
 }
 
 /** One marker to place: a live ping, or a status marker with its own look. */
@@ -423,8 +427,19 @@ export class PingMarkerLayer {
         if (look.ring === undefined) marker.name.textContent = look.name;
       }
       if (look.ring !== undefined) {
-        this.drawRing(marker, look.ring);
-        this.placeRing(marker, ping, look.ring, camera, player, now, width, height, placed);
+        this.drawRing(marker, look.ring, look.urgent ?? false);
+        this.placeRing(
+          marker,
+          ping,
+          look.ring,
+          look.urgent ?? false,
+          camera,
+          player,
+          now,
+          width,
+          height,
+          placed,
+        );
         continue;
       }
       this.place(marker, ping, camera, player, now, width, height, look.rise ?? BADGE_RISE);
@@ -522,6 +537,7 @@ export class PingMarkerLayer {
     m: Marker,
     ping: PingEntry,
     left: number,
+    urgent: boolean,
     camera: Camera,
     player: Vec3 | null,
     now: number,
@@ -573,6 +589,7 @@ export class PingMarkerLayer {
             z: c.z,
             left: Math.min(1, Math.max(0, left)),
             opacity: Number(opacity),
+            urgent,
           });
         } else {
           this.outlines.push(ping.entityId);
@@ -609,18 +626,22 @@ export class PingMarkerLayer {
     height: number,
   ): boolean {
     ground.set(ping.x, ping.y, ping.z).project(camera);
-    let fx = (ground.x + 1) * 0.5 * width;
+    const fx = (ground.x + 1) * 0.5 * width;
     const fy = (1 - ground.y) * 0.5 * height;
-    // #296 round 11: the foot never lands on the local player. With the teammate behind them,
-    // it goes to the nearer side of the player's outline, held there while it stays hidden.
+    // #296 round 11: the foot never lands on the local player. Round 12 blind review: moved
+    // aside, it stood on empty ground and named nothing. With the teammate behind the player,
+    // the disc stands beside the player instead, with no stem or foot, its arrow aimed at where
+    // the body lies behind them (held on one side while it stays hidden).
     if (me) {
       const g = FOOT_CLEAR;
       const hidden = fx > me.left - g && fx < me.right + g && fy > me.top - g && fy < me.bottom + g;
       if (hidden) {
         if (m.side === 0) m.side = fx < (me.left + me.right) / 2 ? -1 : 1;
-        fx = m.side < 0 ? me.left - g - RING_RADIUS : me.right + g + RING_RADIUS;
-      } else m.side = 0;
-    } else m.side = 0;
+        return this.placeBehind(m, fx, fy, me, controls, placed, width, height);
+      }
+    }
+    m.side = 0;
+    this.setBehind(m, false);
     // The disc starts clear above the body (never on it), then rises clear of everything else.
     const base = Math.min(fy, body.top) - LIFT_GAP - RING_RADIUS - RING_STEM_MIN;
     const keepOff = [...controls, body, ...(me ? [me] : []), ...placed];
@@ -650,6 +671,45 @@ export class PingMarkerLayer {
     m.root.style.transform = `translate3d(${fx.toFixed(1)}px, ${by.toFixed(1)}px, 0)`;
     m.stem.style.height = `${Math.max(0, fy - by - RING_RADIUS).toFixed(1)}px`;
     return true;
+  }
+
+  /**
+   * A teammate hidden behind the local player (round 12 blind review): the disc beside the
+   * player at the body's height, clear of the controls and other discs, with the edge form's
+   * arrow (no stem, no foot) aimed at where the body lies. False when no clear spot is on screen.
+   */
+  private placeBehind(
+    m: Marker,
+    fx: number,
+    fy: number,
+    me: ScreenBox,
+    controls: readonly ScreenBox[],
+    placed: ScreenBox[],
+    width: number,
+    height: number,
+  ): boolean {
+    const x = m.side < 0 ? me.left - FOOT_CLEAR - RING_RADIUS : me.right + FOOT_CLEAR + RING_RADIUS;
+    const y0 = Math.min(fy, me.bottom - RING_RADIUS);
+    const keepOff = [...controls, me, ...placed];
+    const need = liftClear(x, y0, RING_RADIUS, keepOff, LIFT_GAP, RING_LIFT_MAX);
+    const edge = this.edgeLine(width, height);
+    const y = y0 - need;
+    if (need >= RING_LIFT_MAX || x < edge.left || x > edge.right || y < edge.top) return false;
+    placed.push(disc(x, y, RING_RADIUS));
+    m.lift = 0;
+    m.liftTo = 0;
+    m.tooHigh = false;
+    this.showEdge(m, true);
+    this.setBehind(m, true);
+    m.root.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    m.arrow.style.transform = `rotate(${Math.atan2(fy - y, fx - x).toFixed(3)}rad)`;
+    return true;
+  }
+
+  private setBehind(m: Marker, behind: boolean): void {
+    if ((m.root.dataset.behind === 'true') === behind) return;
+    if (behind) m.root.dataset.behind = 'true';
+    else delete m.root.dataset.behind;
   }
 
   /**
@@ -684,12 +744,13 @@ export class PingMarkerLayer {
   }
 
   /** A ring marker's ring: what is left of its time, as an arc from the top (DOM on change). */
-  private drawRing(m: Marker, left: number): void {
+  private drawRing(m: Marker, left: number, urgent: boolean): void {
     const v = Math.round(Math.min(1, Math.max(0, left)) * 200) / 200;
+    const low = urgent ? 'true' : 'false';
+    if (m.root.dataset.low !== low) m.root.dataset.low = low;
     if (v === m.shownRing) return;
     m.shownRing = v;
     m.arc.style.strokeDashoffset = (RING_LENGTH * (1 - v)).toFixed(2);
-    m.root.dataset.low = v <= 0.25 ? 'true' : 'false';
   }
 
   /**

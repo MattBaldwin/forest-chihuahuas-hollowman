@@ -16,11 +16,12 @@
   flex-direction: column;
   /* #296 round 8: both rows end in one column (`--vitals-end`: "−N" and the number, or "Too
      tired"), so the bars are one length, and the two marks share one column at the left. */
-  /* #296 round 10 review: 28, the number alone ("−N" takes its place), so the bars run longer:
-     about 56% of the card, not 40%. */
-  --vitals-end: 28px;
   /* The room "−N" takes beside the number while it shows (#296 round 12). */
   --vitals-lost: 30px;
+  /* #296 round 12 blind review: the number and the room for "−N" always, so the bars keep one
+     length. The column widened only while "−N" showed, so the same health was drawn at two
+     lengths and the bar grew back after a hit. */
+  --vitals-end: calc(28px + 3px + var(--vitals-lost));
   gap: 0;
   padding: 7px 10px 10px;
   background: var(--hud-panel-bg);
@@ -149,8 +150,7 @@ section.vitals {
 }
 
 /* The row's end column: the number, right-aligned (#296 round 12 review: always shown, never
-   swapped or faded), with "−N" beside it while it shows. The column widens for "−N" on both rows
-   (`data-lost`), so the bars stay one length, and narrows back as it fades. */
+   swapped or faded), with "−N" beside it while it shows, in room kept for it always. */
 .healthEnd {
   flex: none;
   display: flex;
@@ -158,19 +158,6 @@ section.vitals {
   justify-content: flex-end;
   gap: 3px;
   width: var(--vitals-end);
-  transition: width 140ms ease-out;
-}
-
-.vitals[data-lost='true'] {
-  --vitals-end: calc(28px + 3px + var(--vitals-lost));
-}
-
-/* Wider at once when "−N" arrives, narrower smoothly once it has gone (#296 round 12 checkpoint:
-   while the column eased wider, the first frames drew the badge over the bar's end). */
-.vitals[data-lost='true'] .healthEnd,
-.vitals[data-lost='true'] .end,
-.vitals[data-lost='true'] .tired {
-  transition: none;
 }
 
 .healthValue {
@@ -259,7 +246,6 @@ section.vitals {
 .end {
   flex: none;
   width: var(--vitals-end);
-  transition: width 140ms ease-out;
 }
 
 /*
@@ -347,7 +333,6 @@ section.vitals {
 .tired {
   flex: none;
   width: var(--vitals-end);
-  transition: width 140ms ease-out;
   text-align: right;
   font-size: var(--font-size-xs);
   font-weight: 700;

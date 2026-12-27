@@ -142,7 +142,7 @@ export function TeammateRows({
           key={r.entityId}
           className={`hud-legible carved ${styles.row}`}
           data-testid="downed-row"
-          data-low={r.left <= 0.25 ? 'true' : 'false'}
+          data-low={r.seconds < URGENT_SECONDS ? 'true' : 'false'}
           data-urgent={r.seconds < URGENT_SECONDS ? 'true' : 'false'}
         >
           <span className={styles.rowMark} aria-hidden="true">

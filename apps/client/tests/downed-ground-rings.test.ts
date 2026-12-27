@@ -16,13 +16,14 @@ describe('the ground ring round a downed teammate', () => {
     camera.position.set(0, 2.4, 4);
     camera.lookAt(0, 0, 0);
     camera.updateMatrixWorld();
-    const spec = (left: number): GroundRingSpec => ({
+    const spec = (left: number, urgent = false): GroundRingSpec => ({
       entityId: 5,
       x: 0,
       y: 0,
       z: 0,
       left,
       opacity: 0.9,
+      urgent,
     });
     const mesh = () => parent.children.find((c) => c.visible) as Mesh | undefined;
     return { parent, rings, camera, spec, mesh };
@@ -63,7 +64,7 @@ describe('the ground ring round a downed teammate', () => {
       expect(mat[key]).toBe(gather[key]);
   });
 
-  it('shows what is left as an arc from the far side, the rest a faint track, red at the end', () => {
+  it('shows what is left as an arc from the far side, the rest a faint track, red when urgent', () => {
     const { rings, camera, spec, mesh } = setup();
     rings.update([spec(1)], camera);
     expect(bandAlpha(mesh()!).every((a) => a === 1)).toBe(true);
@@ -80,10 +81,13 @@ describe('the ground ring round a downed teammate', () => {
     expect(half.at(-1)).toBeLessThan(1);
     // Clockwise on screen from there: the next loops step to the camera's right (+x).
     expect(p.getX(2 + 6 * 4)).toBeGreaterThan(0.1);
-    // The last quarter: red.
+    // Red when their time is short (`URGENT_SECONDS`, with the row and the marker), whatever
+    // share of it is left: not by the arc's length.
     const c = mesh()!.geometry.getAttribute('color');
     const pink = c.getX(2);
     rings.update([spec(0.2)], camera);
+    expect(c.getX(2)).toBe(pink);
+    rings.update([spec(0.2, true)], camera);
     expect(c.getX(2)).toBeGreaterThan(pink);
   });
 

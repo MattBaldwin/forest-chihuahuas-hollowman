@@ -11,6 +11,14 @@ const PACK_COLOR = '#ffc45c';
 /** A pack's marker floats this high, metres: its label clears the pack's bandana (#42). */
 export const PACK_MARKER_RISE = 2.4;
 
+/**
+ * Under this many seconds a downed teammate is urgent (#296 round 12, F): the row's time, the
+ * row's arc, the marker's ring and the ground ring all turn red at this one moment (round 12
+ * blind review: the number turned red at 30 s and the rings in their last quarter, so with 40 s
+ * to bleed out the number was red nearly always and the two never agreed).
+ */
+export const URGENT_SECONDS = 15;
+
 /** Whole seconds left before a downed player bleeds out, from the authority's tick. */
 export function secondsLeft(endsTick: number, tick: number): number {
   return Math.max(0, Math.ceil((endsTick - tick) / SERVER_TICK_HZ));
@@ -68,6 +76,7 @@ export function statusMarkers(): MarkerEntry[] {
         // On the body, a ring that empties with their time (#296 round 10); the words are in
         // the rows at the top (`TeammateRows`).
         ring: timeLeft(down, tick),
+        urgent: secondsLeft(down.bleedOutEndsTick, tick) < URGENT_SECONDS,
       },
     });
   }
