@@ -55,6 +55,10 @@ export interface CampfireState {
   fullRadius: number;
   /** The safe zone's radius now: no creature that fears fire comes nearer, metres (0 when out). */
   safeRadius: number;
+  /** While it is out: seconds its embers still glow, when fuel alone lights it again (0: cold, or lit). Absent: no embers rule. */
+  embersLeft?: number;
+  /** Health a player in its light regains each second (absent or 0: it does not heal). */
+  healPerSecond?: number;
 }
 
 declare module './messages' {

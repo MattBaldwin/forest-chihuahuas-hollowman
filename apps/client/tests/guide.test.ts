@@ -14,6 +14,8 @@ import {
   walkTarget,
   withPosition,
   withWalk,
+  fireStates,
+  withFire,
   withState,
 } from '../src/ui/guide/guide-model';
 import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
@@ -41,6 +43,8 @@ describe('the first minutes guide (#296, the playable build)', () => {
       'guide-step.equip',
       'guide-step.fire',
       'guide-step.night',
+      'guide-step.fire-embers',
+      'guide-step.fire-out-heals',
       'guide-step.fire-out',
     ]);
     expect(checkGuideSteps(all)).toEqual([]);
@@ -196,13 +200,58 @@ describe('the first minutes guide (#296, the playable build)', () => {
     p = withState(p, 'FIRE_OUT', true);
     const out = currentStep(all, p);
     expect(out?.id).toBe('guide-step.fire-out');
-    expect(stepText(out!)).toMatch(/no safety or healing/);
+    expect(stepText(out!)).toMatch(/no safety/);
+    expect(stepText(out!)).not.toMatch(/heal/);
     expect(stepText(out!)).toMatch(/torch/);
     expect(out?.point).toEqual({ kind: 'CAMPFIRE' });
     p = withPhase(p, 'NIGHT', 1);
     expect(currentStep(all, p)?.id).toBe('guide-step.fire-out');
     p = withState(p, 'FIRE_OUT', false);
     expect(currentStep(all, p)?.id).toBe('guide-step.night');
+  });
+
+  it('says wood alone relights while the embers glow, and the torch once cold (#394)', () => {
+    const all = steps();
+    const day = withPhase(NO_PROGRESS, 'DAY', 1);
+    // Out with 30 s of embers left: the wood line, no torch.
+    const warm = fireStates({ lit: false, embersLeft: 30 });
+    expect(warm).toEqual({ out: true, heals: false, embersMs: 30_000 });
+    let p = withFire(day, warm);
+    const embers = currentStep(all, p);
+    expect(embers?.id).toBe('guide-step.fire-embers');
+    expect(stepText(embers!)).toMatch(/wood/);
+    expect(stepText(embers!)).not.toMatch(/torch|heal/);
+    expect(embers?.point).toEqual({ kind: 'CAMPFIRE' });
+    // The embers go cold: the torch line.
+    p = withState(p, 'FIRE_EMBERS', false);
+    expect(currentStep(all, p)?.id).toBe('guide-step.fire-out');
+    // Sent cold, or without an embers rule at all (the field absent): the torch line.
+    expect(currentStep(all, withFire(day, fireStates({ lit: false, embersLeft: 0 })))?.id).toBe(
+      'guide-step.fire-out',
+    );
+    expect(currentStep(all, withFire(day, fireStates({ lit: false })))?.id).toBe(
+      'guide-step.fire-out',
+    );
+    // Lit again: the embers no longer count, and the sequence comes back.
+    p = withFire(p, fireStates({ lit: true, embersLeft: 12 }));
+    expect(currentStep(all, p)?.id).toBe('guide-step.walk');
+    expect(currentStep(all, withFire(day, fireStates(null)))?.id).toBe('guide-step.walk');
+  });
+
+  it('says healing stopped only where the fire heals (#393)', () => {
+    const all = steps();
+    const day = withPhase(NO_PROGRESS, 'DAY', 1);
+    const cold = currentStep(all, withFire(day, fireStates({ lit: false, healPerSecond: 1 })));
+    expect(cold?.id).toBe('guide-step.fire-out-heals');
+    expect(stepText(cold!)).toMatch(/no safety or healing/);
+    expect(stepText(cold!)).toMatch(/torch/);
+    // Healing on, embers warm: the wood line still comes first.
+    const warm = fireStates({ lit: false, embersLeft: 5, healPerSecond: 1 });
+    expect(currentStep(all, withFire(day, warm))?.id).toBe('guide-step.fire-embers');
+    // No line but the healing one ever says "heal".
+    for (const s of all.filter((x) => String(x.id) !== 'guide-step.fire-out-heals')) {
+      expect(stepText(s)).not.toMatch(/heal/i);
+    }
   });
 
   it('skips the search where the game has no containers', () => {

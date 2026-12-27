@@ -1,4 +1,5 @@
 import type { GuideDeed, GuideState, GuideStepDef } from '@fch/content';
+import type { CampfireState } from '@fch/protocol';
 import { PHASES, type EntityId, type Phase, type SimEvent } from '@fch/protocol';
 
 /**
@@ -17,7 +18,7 @@ export interface GuideProgress {
   readonly day: number;
   /** Containers in this game, once a full sync said (`null` until then). */
   readonly containers: number | null;
-  /** States of the game that hold now (`while` steps): the fire out. */
+  /** States of the game that hold now (`while` steps): the fire out, its embers, its healing. */
   readonly states?: Readonly<Partial<Record<GuideState, boolean>>>;
 }
 
@@ -136,6 +137,13 @@ export function withState(progress: GuideProgress, state: GuideState, on: boolea
   return { ...progress, states: { ...progress.states, [state]: on } };
 }
 
+/** Whether `step` is a `while` step whose every state holds now. */
+export function holds(step: GuideStepDef, p: GuideProgress): boolean {
+  if (step.while === undefined) return false;
+  const all: readonly GuideState[] = typeof step.while === 'string' ? [step.while] : step.while;
+  return all.every((s) => p.states?.[s] === true);
+}
+
 /** Whether `step` is done (a `while` step never is). */
 export function isDone(step: GuideStepDef, p: GuideProgress): boolean {
   const done = step.done;
@@ -174,7 +182,7 @@ export function currentStep(steps: readonly GuideStepDef[], p: GuideProgress): G
   // the line: only steps after the last one done are shown (the playable build's walk, #393).
   // A step done by the clock (the first night) passes nothing over: the day's steps come back.
   // A state that holds (the fire out) comes first, whatever the sequence says.
-  const now = steps.find((s) => s.while !== undefined && p.states?.[s.while] === true);
+  const now = steps.find((s) => holds(s, p));
   if (now) return now;
   const sequence = steps.filter((s) => s.while === undefined);
   let from = 0;
@@ -189,4 +197,32 @@ export function currentStep(steps: readonly GuideStepDef[], p: GuideProgress): G
 /** The line a step shows, in English (the game's only language so far). */
 export function stepText(step: GuideStepDef): string {
   return typeof step.text === 'string' ? step.text : step.text.en;
+}
+
+/** The fire's `while` states as the authority last sent them (#393, #394). */
+export interface FireStates {
+  /** It is out. */
+  readonly out: boolean;
+  /** Its light heals in this game. */
+  readonly heals: boolean;
+  /** How long its embers still glow from when this was sent, ms (0: cold, or lit). */
+  readonly embersMs: number;
+}
+
+/** The fire's states from its last sent state (none: no fire, nothing holds). */
+export function fireStates(
+  fire: Pick<CampfireState, 'lit' | 'embersLeft' | 'healPerSecond'> | null,
+): FireStates {
+  if (!fire) return { out: false, heals: false, embersMs: 0 };
+  return {
+    out: !fire.lit,
+    heals: (fire.healPerSecond ?? 0) > 0,
+    embersMs: fire.lit ? 0 : Math.max(0, (fire.embersLeft ?? 0) * 1000),
+  };
+}
+
+/** `progress` with the fire's states set from `f` (embers as glowing now). */
+export function withFire(progress: GuideProgress, f: FireStates): GuideProgress {
+  const p = withState(withState(progress, 'FIRE_OUT', f.out), 'FIRE_HEALS', f.heals);
+  return withState(p, 'FIRE_EMBERS', f.embersMs > 0);
 }

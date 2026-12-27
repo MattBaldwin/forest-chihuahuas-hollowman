@@ -49,9 +49,11 @@ export type GuideDone = z.infer<typeof GuideDone>;
 /**
  * A state of the game a step can be about (#393): such a step shows, ahead of the sequence,
  * whenever the state holds, and steps aside when it ends; it is never done.
- * - `FIRE_OUT`: the camp fire is out (it neither keeps them off nor heals).
+ * - `FIRE_OUT`: the camp fire is out (it no longer keeps them off).
+ * - `FIRE_EMBERS`: its embers still glow, so fuel alone lights it again (#394).
+ * - `FIRE_HEALS`: its light heals in this game (an option): only then may a step say so.
  */
-export const GUIDE_STATES = ['FIRE_OUT'] as const;
+export const GUIDE_STATES = ['FIRE_OUT', 'FIRE_EMBERS', 'FIRE_HEALS'] as const;
 export type GuideState = (typeof GUIDE_STATES)[number];
 
 /** A step is skipped when the game has none of the thing it asks for (no containers). */
@@ -78,7 +80,7 @@ type GuideStepFields = {
   order: number;
   text: LocalizableText;
   done?: unknown;
-  while?: string;
+  while?: string | readonly string[];
 };
 
 /** No two steps in one place, and every line short enough for an upright phone. */
@@ -118,8 +120,11 @@ const GuideStepType = defineContentType(
     text: LocalizableText,
     /** When the step is done: every step in the sequence has one; a `while` step has none. */
     done: GuideDone.optional(),
-    /** Show the step whenever this state holds, ahead of the sequence (see `GUIDE_STATES`). */
-    while: z.enum(GUIDE_STATES).optional(),
+    /**
+     * Show the step whenever this state holds (or every state of a list), ahead of the sequence
+     * (see `GUIDE_STATES`). Where several such steps hold, the lowest order shows.
+     */
+    while: z.union([z.enum(GUIDE_STATES), z.array(z.enum(GUIDE_STATES)).min(1)]).optional(),
     /** Skip the step in a game that has none of what it asks for. */
     skip: z.enum(GUIDE_SKIPS).optional(),
     /** Where a marker points while the step shows. */

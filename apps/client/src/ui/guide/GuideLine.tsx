@@ -17,6 +17,8 @@ import {
   trackWalk,
   walkTarget,
   withWalk,
+  fireStates,
+  withFire,
   withState,
   type GuideProgress,
 } from './guide-model';
@@ -68,9 +70,19 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   useEffect(() => {
     if (clock) setProgress((p) => withPhase(p, clock.phase, clock.day));
   }, [clock]);
-  // The fire out (#393): neither keeps them off nor heals; the guide says so, and how to relight.
-  const fireOut = useInteractionState((s) => s.campfire !== null && !s.campfire.lit);
-  useEffect(() => setProgress((p) => withState(p, 'FIRE_OUT', fireOut)), [fireOut]);
+  // The fire out (#393): it no longer keeps them off (nor heals, where it heals); the guide says so,
+  // and how to relight: wood alone while its embers glow (#394), a torch once they are cold.
+  const fire = useInteractionState((s) => s.campfire);
+  useEffect(() => {
+    const f = fireStates(fire);
+    setProgress((p) => withFire(p, f));
+    if (f.embersMs <= 0) return undefined;
+    const cold = setTimeout(
+      () => setProgress((p) => withState(p, 'FIRE_EMBERS', false)),
+      f.embersMs,
+    );
+    return () => clearTimeout(cold);
+  }, [fire]);
 
   const step = useMemo(() => currentStep(guideSteps(), progress), [progress]);
   const shown = useShownStep(step);
