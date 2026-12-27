@@ -5,6 +5,7 @@ import {
   type Mesh,
   Object3D,
   PerspectiveCamera,
+  ShaderLib,
   type SkinnedMesh,
   Texture,
   Vector3,
@@ -176,6 +177,22 @@ describe('the new people in play (#326)', () => {
     expect(b.transparent).toBe(false);
     near.setOpacity(1);
     expect(a.customProgramCacheKey()).toBe(b.customProgramCacheKey());
+  });
+
+  it('the player and the Hollowed are drawn by one program', () => {
+    const paint = { color: new Texture(), relief: new Texture() };
+    const [player, hollowed] = [{ rim: 1, roughness: 0.92 }, {}].map((o) => {
+      const m = paintedMaterial(paint, o);
+      const { vertexShader, fragmentShader } = ShaderLib.standard;
+      const shader = { uniforms: {}, vertexShader, fragmentShader };
+      m.onBeforeCompile(shader as never, null as never);
+      return { key: m.customProgramCacheKey(), ...shader };
+    });
+    expect(player!.key).toBe(hollowed!.key);
+    expect(player!.fragmentShader).toBe(hollowed!.fragmentShader);
+    expect(player!.vertexShader).toBe(hollowed!.vertexShader);
+    expect(player!.uniforms).toMatchObject({ ltEdge: { value: 1 } });
+    expect(hollowed!.uniforms).toMatchObject({ ltEdge: { value: 0.8 } });
   });
 
   it('a blow is posed as the combat clips have it, whatever the body was doing', () => {
