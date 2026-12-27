@@ -11,18 +11,26 @@ const FPS = 60;
 const SPRINT = 6.4;
 const CHASER = 5.6;
 
-/** Per frame, from the start of the sprint: how far towards the buttons the player's middle is (NDC). */
-function sprint(aspect: number, side: 1 | -1, lean: number, far: number): number[] {
+interface Seen {
+  /** Per frame, from the start of the sprint: how far towards the buttons the player's middle is (NDC). */
+  readonly across: number[];
+  /** ... how high the camera is over their feet (m), and whether any of the other's trunk shows. */
+  readonly height: number[];
+  readonly shown: boolean[];
+}
+
+/** `far`: how far ahead the other stands at first; `Infinity`: nobody does. */
+function sprint(aspect: number, side: 1 | -1, lean: number, far: number): Seen {
   const camera = new ThirdPersonCamera();
   camera.setAspect(aspect);
   const at = { x: 0, y: 0, z: 0 };
-  const foe = { x: 0, y: 0, z: -far };
+  const foe = { x: 0, y: 0, z: far < Infinity ? -far : 0 };
   const input: CameraInput = {
     ...{ focus: at, yaw: 0, pitch: 0, aiming: false, side },
-    ...{ fighting: true, foe, sprinting: false },
+    ...{ fighting: far < Infinity, foe: far < Infinity ? foe : null, sprinting: false },
   };
   const p = new Vector3();
-  const out: number[] = [];
+  const seen: Seen = { across: [], height: [], shown: [] };
   const a = (lean * Math.PI) / 180;
   for (let i = -FPS; i < 2.5 * FPS; i++) {
     if (i >= 0) {
@@ -38,9 +46,13 @@ function sprint(aspect: number, side: 1 | -1, lean: number, far: number): number
     }
     camera.update(input, 1 / FPS);
     camera.camera.updateMatrixWorld(true);
-    if (i >= 0) out.push(p.set(at.x, 0.9, at.z).project(camera.camera).x * side);
+    if (i < 0) continue;
+    seen.across.push(p.set(at.x, 0.9, at.z).project(camera.camera).x * side);
+    seen.height.push(camera.camera.position.y);
+    p.set(foe.x, 1.1, foe.z).project(camera.camera);
+    seen.shown.push(p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1);
   }
-  return out;
+  return seen;
 }
 
 describe.each([
@@ -50,7 +62,7 @@ describe.each([
   it.each([1, -1] as const)('the player is soon clear of the buttons (side %s)', (side) => {
     for (let lean = -90; lean <= 90; lean += 15)
       for (const far of [1.4, 2.2, 3]) {
-        const seen = sprint(aspect, side, lean, far);
+        const seen = sprint(aspect, side, lean, far).across;
         const what = `${lean} degrees, ${far} m`;
         const late = Math.max(...seen.slice(0.7 * FPS));
         // Their trunk, 0.16 m to each side of the middle, is about 0.07 upright.
@@ -59,5 +71,19 @@ describe.each([
         const jump = Math.max(...seen.slice(1).map((x, i) => Math.abs(x - seen[i]!)));
         expect.soft(jump, what).toBeLessThan(0.08);
       }
+  });
+
+  it('the view comes down to the road again once whoever follows is out of the picture', () => {
+    let lost = 0;
+    for (let lean = -90; lean <= 90; lean += 15)
+      for (const far of [1.4, 2.2, 3]) {
+        const { height, shown } = sprint(aspect, 1, lean, far);
+        if (shown.slice(-1.5 * FPS).some(Boolean)) continue;
+        lost++;
+        const rest = sprint(aspect, 1, lean, Infinity).height.at(-1)!;
+        expect.soft(height.at(-1)! - rest, `${lean} degrees, ${far} m`).toBeLessThan(0.15);
+      }
+    // (Sideways the picture is wide enough to show them all the way.)
+    if (held === 'upright') expect(lost).toBeGreaterThan(5);
   });
 });
