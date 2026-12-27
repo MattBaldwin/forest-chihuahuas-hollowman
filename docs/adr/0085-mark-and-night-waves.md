@@ -162,7 +162,8 @@ keep-out lays siege to it (`ai/firelight.ts`):
 - A Hollowed on the move is heard: an emitter with `onTheMove`, slowed steps through the leaves.
 - Nobody standing in the safe ground is struck: from outside it no one gets a turn at them, and it is prowled
   round instead. Up to 0.9 m inside the edge they used to be, though the light said otherwise. A blow already on
-  its way still lands, and an arm's length outside the safe ground they still strike.
+  its way is broken off as they step in, and hits nobody there: before, it still landed, at any fuel level. An arm's
+  length outside the safe ground they still strike.
 - What looks lit is safe, and the other way round. The fire's light hardly falls off until it ends, 1.2 times as
   far out as its radius (`scene-lighting.ts`), so earth and grass are warm up to the edge of the safe ground at
   every fuel level. Before, that edge was dark at 8.9 m with a full fire, lit to about 5 m. Among the few lamps

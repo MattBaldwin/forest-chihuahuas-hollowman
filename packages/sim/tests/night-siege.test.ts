@@ -143,6 +143,8 @@ function siege(
 
 const FULL = () => 1;
 const OUT = () => 0;
+/** The sweep over the fuel goes in steps of this much. */
+const STEP = 25;
 const BY_THE_FIRE = () => ({ x: 0, z: 2 });
 
 /** What every one of these nights has to hold. */
@@ -218,6 +220,78 @@ describe('the night’s wave and the camp fire (#394)', () => {
       expect(near.least).toBeLessThan(NEAR_THE_EDGE);
     },
   );
+
+  // Both ways into it: standing there all along, and stepping in from under a blow already begun.
+  it.each(WALKERS.map((e) => [e.id, e.ai.movesOnlyWhenUnseen] as const))(
+    '%s: nobody in the safe ground is struck at any fuel level, by a blow already begun either',
+    (kind, shy) => {
+      const { sim } = siege(
+        kind,
+        45,
+        () => FIRE.fullAtShare,
+        BY_THE_FIRE,
+        undefined,
+        'edge',
+        shy ? 0 : Math.PI,
+      );
+      const ann = sim.playerEntity('ann')!;
+      const camp = { x: sim.campfire!.state().x, z: sim.campfire!.state().z };
+      const members = () => sim.waves!.members();
+      const struckAt = new Set<number>();
+      let begun = 0;
+      /** One tick with the player `out` metres outside the safe ground's edge; how often she is struck. */
+      const tick = (fuel: number, out: number) => {
+        sim.campfire!.setFuel(fuel);
+        const m = sim.getPlayerMotion('ann')!;
+        const z = camp.z + sim.campfire!.zone()!.radius + out;
+        sim.setPlayerMotion('ann', { ...m, x: camp.x, z, vx: 0, vz: 0 });
+        sim.tickOnce();
+        return sim.events.drain().filter((e) => e.type === 'ENTITY_DAMAGED' && e.entityId === ann)
+          .length;
+      };
+      const winding = () =>
+        members().some((e) => /ATTACK/.test(sim.snapshot().entities[e]!.combat?.action ?? ''));
+      const most = FIRE.fullAtShare * sim.campfire!.state().fuelMax;
+      for (let fuel = most + STEP; fuel > 0; fuel -= STEP) {
+        // Out in the dark until somebody swings, then in.
+        for (let t = 0; t < 6 * TPS && !winding(); t++) tick(fuel, 0.8);
+        if (winding()) begun++;
+        for (let t = 0; t < 2 * TPS; t++) if (tick(fuel, -0.05) > 0) struckAt.add(fuel);
+      }
+      expect([...struckAt], 'fuel levels').toEqual([]);
+      // (One that moves only unseen seldom gets to swing at somebody so near the light.)
+      if (!shy) expect(begun, 'blows begun').toBeGreaterThan(5);
+    },
+  );
+
+  it('a blow at somebody outside the safe ground spares whoever stands beside them in it', () => {
+    const { sim } = siege('enemy.hollowed', 45, FULL, BY_THE_FIRE, undefined, 'edge');
+    const ann = sim.playerEntity('ann')!;
+    sim.addPlayer('bob', { displayName: 'Bob' });
+    const bob = sim.playerEntity('bob')!;
+    const { x, z } = sim.campfire!.state();
+    const struck = new Map([
+      [ann, 0],
+      [bob, 0],
+    ]);
+    sim.events.drain();
+    for (let t = 0; t < 30 * TPS; t++) {
+      sim.campfire!.setFuel(sim.campfire!.state().fuelMax);
+      const edge = z + sim.campfire!.zone()!.radius;
+      for (const [who, dx, out] of [
+        ['ann', 0, 0.4],
+        ['bob', 0.5, -0.05],
+      ] as const) {
+        const m = sim.getPlayerMotion(who)!;
+        sim.setPlayerMotion(who, { ...m, x: x + dx, z: edge + out, vx: 0, vz: 0 });
+      }
+      sim.tickOnce();
+      for (const e of sim.events.drain())
+        if (e.type === 'ENTITY_DAMAGED') struck.set(e.entityId, (struck.get(e.entityId) ?? 0) + 1);
+    }
+    expect(struck.get(ann)).toBeGreaterThan(5);
+    expect(struck.get(bob)).toBe(0);
+  });
 
   it.each(
     HUNTERS.filter((e) => !e.ai.movesOnlyWhenUnseen).flatMap((e) =>

@@ -59,10 +59,14 @@ export const combatHitsSystem = defineSystem({
         // A downed player can still be struck: each blow brings their bleed-out closer (#42).
         const down = tc.action === 'DEFEATED';
         if (down && !ctx.downed?.isDowned(target)) continue;
+        // Somebody in a fire's safe ground is out of reach of all who fear it (#394).
+        const x = Transform.x[target] as number;
+        const z = Transform.z[target] as number;
+        if (ctx.ai?.spares(attacker, x, z)) continue;
         const body = {
-          x: Transform.x[target] as number,
+          x,
           y: Transform.y[target] as number,
-          z: Transform.z[target] as number,
+          z,
           radius: Hitbox.radius[target] as number,
           height: Hitbox.height[target] as number,
         };
