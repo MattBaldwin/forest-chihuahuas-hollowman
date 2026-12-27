@@ -57,6 +57,8 @@ class Finger {
   timer: ReturnType<typeof setTimeout> | null = null;
 }
 
+/** A press or a timer handled no later than this was not held up by a slow frame, ms. */
+const ON_TIME_MS = 50;
 /** At most this many fingers are tracked at once (iOS reports up to 5; spare room for Android). */
 const MAX_FINGERS = 10;
 
@@ -102,7 +104,8 @@ export class TouchController {
 
   /**
    * A finger went down at (x, y), on the control button `button` (with id `buttonId`) or on
-   * open screen (null). Returns its role, or 'NONE' when it is ignored (too many fingers).
+   * open screen (null). Returns its role, or 'NONE' when it is ignored (too many fingers). `at`:
+   * when the touch happened (the event's `timeStamp`, on the `now` clock); default now.
    */
   down(
     pointerId: number,
@@ -110,6 +113,7 @@ export class TouchController {
     y: number,
     button: TouchButtonSpec | null = null,
     buttonId = '',
+    at?: number,
   ): FingerRole {
     if (this.find(pointerId)) this.up(pointerId);
     const f = this.find(-1);
@@ -117,7 +121,7 @@ export class TouchController {
     f.id = pointerId;
     f.lastX = x;
     f.lastY = y;
-    f.downAt = this.now();
+    f.downAt = at ?? this.now();
     f.held = false;
     if (button) {
       f.role = 'BUTTON';
@@ -193,14 +197,7 @@ export class TouchController {
         break;
       case 'TAP_HOLD':
         sink?.touchReady?.(b.tap, true);
-        f.timer = setTimeout(() => {
-          f.timer = null;
-          f.held = true;
-          const s = this.opts.sink();
-          s?.touchReady?.(b.tap, false);
-          s?.touchAction(b.hold, true);
-          s?.touchAction(b.hold, false);
-        }, b.holdMs);
+        this.waitForHold(f, b, this.now());
         break;
       case 'CHANNEL':
         sink?.touchAction(b.action, true);
@@ -213,6 +210,27 @@ export class TouchController {
     }
   }
 
+  /**
+   * Press `hold` once the finger has been down for `holdMs`. After a slow frame the lift may be
+   * waiting its turn behind the timer, as late as the press was: then give it that long to show up,
+   * or a tap turns into a heavy attack (#310, at 4 fps a tap's lift came half a second later).
+   */
+  private waitForHold(f: Finger, b: Extract<ButtonBehavior, { kind: 'TAP_HOLD' }>, from: number) {
+    const press = () => {
+      f.timer = null;
+      f.held = true;
+      const s = this.opts.sink();
+      s?.touchReady?.(b.tap, false);
+      s?.touchAction(b.hold, true);
+      s?.touchAction(b.hold, false);
+    };
+    f.timer = setTimeout(() => {
+      const late = Math.max(from - f.downAt, this.now() - from - b.holdMs);
+      if (late > ON_TIME_MS) f.timer = setTimeout(press, 1.5 * late);
+      else press();
+    }, b.holdMs);
+  }
+
   private buttonUp(f: Finger, cancelled: boolean): void {
     const sink = this.opts.sink();
     const b = f.button!.behavior;
@@ -220,6 +238,7 @@ export class TouchController {
       case 'PRESS':
       case 'HOLD':
         sink?.touchAction(b.action, false);
+        if (cancelled && b.kind === 'HOLD') sink?.touchCancel?.(b.action);
         break;
       case 'TAP_HOLD':
         sink?.touchReady?.(b.tap, false);

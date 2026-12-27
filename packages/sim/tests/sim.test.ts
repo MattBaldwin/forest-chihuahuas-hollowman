@@ -163,6 +163,40 @@ describe('inputs', () => {
     sim.tickOnce();
     expect(sim.lastProcessedInput('p')).toBe(6 - MAX_INPUT_BACKLOG + 2);
   });
+
+  it.each([3, 4, 7, 12, 60])('every tap is a press, however the inputs bunch up: %i fps', (fps) => {
+    // The client sends one input per tick, all of a frame's at once; a tap is down in the first of
+    // them and up in the next. The sim ticks on, so what it has waiting grows and shrinks.
+    for (const late of [0, 1, 2]) {
+      const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+      sim.addPlayer('p', { displayName: 'P' });
+      for (let i = 0; i < 5; i++) sim.tickOnce(); // land
+      let seq = 0;
+      let taps = 0;
+      let presses = 0;
+      let was = 0;
+      let owed = 0;
+      const frame = 20 / fps;
+      let next = frame;
+      for (let t = 0; t < 400; t++) {
+        if (t >= next + (Math.floor(next / frame) % 3 === 0 ? late : 0) && t < 380) {
+          next += frame;
+          owed += frame;
+          for (let k = 0; owed >= 1; k++, owed--) {
+            // A tap a frame, or every other tick when frames are as short as that.
+            const tap = frame >= 2 ? k === 0 : seq % 2 === 0;
+            if (tap) taps++;
+            sim.applyInput('p', { ...cmd(++seq), buttons: tap ? buttonsOf('FLASHLIGHT') : 0 });
+          }
+        }
+        sim.tickOnce();
+        const now = sim.getPlayerMotion('p')!.prevButtons & buttonsOf('FLASHLIGHT');
+        if (now && !was) presses++;
+        was = now;
+      }
+      expect(presses, `${late} ticks late now and then`).toBe(taps);
+    }
+  });
 });
 
 describe('isolation', () => {
