@@ -209,6 +209,7 @@ for (const [name, viewport, touch] of [
       // A game code (as in multiplayer) and the XP bar awake, as portrait-hud.spec.ts does.
       await page.evaluate(() => {
         // The XP bar shows when XP changes (#296 round 3): a fresh award wakes it.
+        // A real award: a gain of 0 is no change and no longer wakes it (#296 round 12, H).
         const game = (window as unknown as GameHandles).__FCH__.game;
         const seq = game.getState().lastXpGain?.seq ?? 0;
         game.setState({
@@ -217,7 +218,7 @@ for (const [name, viewport, touch] of [
           lastXpGain: {
             seq: seq + 1,
             source: 'KILL',
-            gained: 0,
+            gained: 5,
             multiplier: 1,
             levelsGained: 0,
             level: 1,
