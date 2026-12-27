@@ -163,7 +163,7 @@ describe('aim dot targets (#296 round 4)', () => {
     expect(useRule).not.toMatch(/border-radius/);
   });
 
-  it('keeps the idle touch dot\'s dark outline solid over pale branches (round 12, H)', () => {
+  it("keeps the idle touch dot's dark outline solid over pale branches (round 12, H)", () => {
     const css = src('ui/screens/GameHud.module.css');
     const idle = css.slice(css.indexOf(".reticle[data-touch='true'] {"));
     const rule = idle.slice(0, idle.indexOf('}'));
