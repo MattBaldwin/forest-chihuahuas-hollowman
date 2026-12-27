@@ -178,6 +178,38 @@ export function bindIntentSink(next: IntentSink | null): void {
 /** Transport layer: connect (or disconnect with null) the session controls. */
 export function bindSessionControls(next: SessionControls | null): void {
   controls = next;
+  // Each game starts unpaused: a reason left from the last game does not carry over.
+  pauseReasons.clear();
+}
+
+/**
+ * Why single player is paused (#406). The game is paused while any reason holds, so one being
+ * lifted never lifts another: coming back to the page does not close a pause the player set.
+ * - `PANEL`: a full panel is open (the bag, #36).
+ * - `MENU`: the in-game menu is open.
+ * - `HIDDEN`: the page is in the background.
+ * - `BREATH`: the page just came back; a moment before the world moves again.
+ */
+export type PauseReason = 'PANEL' | 'MENU' | 'HIDDEN' | 'BREATH';
+const pauseReasons = new Set<PauseReason>();
+
+/**
+ * Hold or lift one reason to pause. Only single player pauses; returns whether the game is now
+ * paused (for any reason).
+ */
+export function setPauseReason(reason: PauseReason, on: boolean): boolean {
+  if (on) pauseReasons.add(reason);
+  else pauseReasons.delete(reason);
+  const want = pauseReasons.size > 0;
+  const done = controls?.setPaused(want) ?? false;
+  const now = want && done;
+  if (gameStore.getState().paused !== now) gameStore.setState({ paused: now });
+  return now;
+}
+
+/** The reasons the game is held paused now (tests, debugging). */
+export function pauseReasonsNow(): readonly PauseReason[] {
+  return [...pauseReasons];
 }
 
 /**
@@ -185,10 +217,7 @@ export function bindSessionControls(next: SessionControls | null): void {
  * player pauses; returns whether the game is now paused.
  */
 export function requestPause(paused: boolean): boolean {
-  const done = controls?.setPaused(paused) ?? false;
-  const now = paused && done;
-  if (gameStore.getState().paused !== now) gameStore.setState({ paused: now });
-  return now;
+  return setPauseReason('PANEL', paused);
 }
 
 /** UI: ask the authority to do something. Returns the request id, or null when offline. */
@@ -201,7 +230,44 @@ export function dispatchIntent(intent: Intent): number | null {
  * build per-tick patches with `changedSlices` so subscribers only hear about real changes.
  */
 export function publishGameState(patch: Partial<ClientGameState>): void {
-  if (Object.keys(patch).length > 0) gameStore.setState(patch);
+  if (Object.keys(patch).length > 0) write(patch);
+}
+
+/** While a batch runs: the writes so far, merged, not yet in the store (#406). */
+let batch: Partial<ClientGameState> | null = null;
+
+/** Write to the store, or into the running batch. */
+function write(
+  update: Partial<ClientGameState> | ((s: ClientGameState) => Partial<ClientGameState>),
+): void {
+  if (batch === null) {
+    gameStore.setState(update);
+    return;
+  }
+  const patch =
+    typeof update === 'function' ? update({ ...gameStore.getState(), ...batch }) : update;
+  Object.assign(batch, patch);
+}
+
+/**
+ * Transport layer: publish everything `run` publishes as one store write (#406). For a backlog
+ * of messages arriving at once (after the page stalled): React hears one change, not one per
+ * old snapshot. Event listeners (`onGameEvents`) still hear each batch of events, in order. A
+ * batch inside a batch joins the outer one.
+ */
+export function batchGameState(run: () => void): void {
+  if (batch !== null) {
+    run();
+    return;
+  }
+  batch = {};
+  try {
+    run();
+  } finally {
+    const patch = batch;
+    batch = null;
+    if (Object.keys(patch).length > 0) gameStore.setState(patch);
+  }
 }
 
 /** The fields of `patch` whose values differ (by identity) from `state`. */
@@ -240,7 +306,7 @@ export function publishEvents(events: readonly SimEvent[]): void {
 }
 
 function publishToStore(events: readonly SimEvent[]): void {
-  gameStore.setState((s) => {
+  write((s) => {
     const patch: Partial<ClientGameState> = {
       recentEvents: [...s.recentEvents, ...events].slice(-MAX_RECENT_EVENTS),
     };
@@ -295,7 +361,7 @@ function publishToStore(events: readonly SimEvent[]): void {
 
 /** Transport layer: an intent was answered. Refusals are kept for UI feedback. */
 export function publishIntentResult(result: IntentResultMessage): void {
-  if (!result.ok) gameStore.setState({ lastRefusal: result });
+  if (!result.ok) write({ lastRefusal: result });
 }
 
 export function resetGameState(): void {
