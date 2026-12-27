@@ -16,19 +16,23 @@ export class Lying {
 
   lay(model: Object3D, hips: Object3D, dt: number): void {
     this.much += (Number(offItsFeet(model)) - this.much) * (1 - Math.exp(-20 * dt));
-    if (this.much < 0.002) return;
+    if (this.much >= 0.002) this.put(model, hips, this.much);
+  }
+
+  /** The same, all at once and only so `much` (0 to 1): on its way up it is held to the ground too. */
+  put(model: Object3D, hips: Object3D, much: number): void {
     model.updateWorldMatrix(true, true);
     const level = model.matrixWorld.elements[13]!;
     at.setFromMatrixPosition(hips.matrixWorld);
     const { x, z } = at;
     const high = at.y - level;
     // The lower it is, the more of it touches: kneeling, it still stands up straight.
-    const flat = this.much * (1 - MathUtils.smoothstep(high, 0.25, 0.55));
+    const flat = much * (1 - MathUtils.smoothstep(high, 0.25, 0.55));
     const slope = (dx: number, dz: number) =>
       ((underfoot(x - dx, z - dz) - underfoot(x + dx, z + dz)) / (2 * SPAN)) * flat;
     up.set(slope(SPAN, 0), 1, slope(0, SPAN)).normalize();
     turn.setFromUnitVectors(UP, up);
-    const down = (underfoot(x, z) - level) * this.much - GIVES * flat;
+    const down = (underfoot(x, z) - level) * much - GIVES * flat;
     // (The thighs hang beside the hips, not from them.)
     for (const bone of hips.parent!.children) {
       if (bone !== hips && !bone.name.startsWith('UpperLeg')) continue;

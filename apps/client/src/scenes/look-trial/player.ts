@@ -35,6 +35,7 @@ import { Carriage, type Sole } from './carriage';
 import { fitFalls, type Lies } from './falls';
 import { underfoot } from './footing';
 import { onGuard } from './guard';
+import { Rising, waysUp } from './rising';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
 
 /** Standing at ease: weight on one leg, the other knee loose, shoulders tired, an elbow bent. */
@@ -563,12 +564,14 @@ export class TrialPlayer {
     source.updateMatrixWorld(true);
     looseEnds(source);
     source.add(skinOn(source, this.body, material), new Soles());
-    // First, so that it has moved the bones before anything else among the children reads them.
-    source.children.unshift(new Carriage(solesOf(source)));
-    source.children[0]!.parent = source;
     const clips = trialClips(rigs.FEMININE);
     const combatClips = fitFalls(source, rigs.FEMININE.combatClips, LIES);
     if (combatClips) combatClips.block = onGuard(source, combatClips.block);
+    const soles = solesOf(source);
+    const rising = combatClips ? new Rising(waysUp(source, combatClips.defeated), soles) : null;
+    // First, so that it has moved the bones before anything else among the children reads them.
+    source.children.unshift(new Carriage(soles, undefined, rising));
+    source.children[0]!.parent = source;
     const dressed: LoadedRig = {
       ...rigs.FEMININE,
       source,

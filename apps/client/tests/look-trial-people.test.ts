@@ -132,6 +132,33 @@ describe('the new people in play (#326)', () => {
     expect(Math.min(...Object.values(up))).toBeLessThan(0.04);
   });
 
+  it('the player gets up off its hands and one knee, over the ground, and at once if it must', () => {
+    const { view, live } = stand(rigs.player, 2, 1);
+    const head = () => lowest(view.root)['Head']!;
+    live(3, { action: 'DEFEATED' });
+    const seen: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      live(0.2, {});
+      const low = lowest(view.root);
+      seen.push(low['Head']!);
+      for (const foot of ['FootL', 'FootR'])
+        expect(low[foot], `${foot} ${i}`).toBeGreaterThan(-0.09);
+    }
+    // Lying, on its hands and knees, on one knee, standing: never down again on the way.
+    expect(seen[0]).toBeLessThan(0.4);
+    expect(seen[3]).toBeGreaterThan(0.6);
+    expect(seen[3]).toBeLessThan(1);
+    expect(seen.at(-1)).toBeGreaterThan(1.5);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThan(seen[i - 1]! - 0.02);
+    live(3, { action: 'DEFEATED' });
+    live(0.8, { action: 'BLOCK' });
+    expect(head()).toBeGreaterThan(1.3);
+    // Felled and up again before it lay: it only straightens.
+    live(0.5, { action: 'DEFEATED' });
+    live(0.4, {});
+    expect(head()).toBeGreaterThan(1.3);
+  });
+
   it('a blow is posed as the combat clips have it, whatever the body was doing', () => {
     const [mine, own] = [stand(rigs.player), stand(theirs)];
     for (const s of [mine, own]) {

@@ -1,10 +1,20 @@
-import { Bone, Euler, MathUtils, type Object3D, PropertyBinding, Quaternion, Vector3 } from 'three';
+import {
+  Bone,
+  Euler,
+  MathUtils,
+  type Object3D,
+  PropertyBinding,
+  Quaternion,
+  Vector2,
+  Vector3,
+} from 'three';
 import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
 import { Carry } from './carry';
-import { fights } from './fighting';
+import { fights, felled } from './fighting';
 import { Lying } from './lying';
 import { underfoot } from './footing';
 import { level, type Runner, Scurry } from './scurry';
+import type { Rising } from './rising';
 import { Spring } from './spring';
 import { Stance } from './stance';
 
@@ -113,6 +123,8 @@ const APART = 0.13;
 export class Carriage extends Bone {
   private readonly soles: readonly Sole[];
   private readonly now: () => number;
+  /** How it gets up again. */
+  private readonly rising: Rising | null;
   private feet: Foot[] = [];
   private bones: Record<
     'hips' | 'abdomen' | 'torso' | 'neck' | 'head' | 'left' | 'right' | 'arm' | 'forearm' | 'hand',
@@ -155,15 +167,20 @@ export class Carriage extends Bone {
   private readonly hemYaw = new Spring(12, 0.36);
   private loose: { bone: Object3D; at: Vector3; turn: Quaternion }[] = [];
 
-  constructor(soles: readonly Sole[], now = () => performance.now() / 1000) {
+  constructor(
+    soles: readonly Sole[],
+    now = () => performance.now() / 1000,
+    rising: Rising | null = null,
+  ) {
     super();
     this.name = 'Carriage';
     this.soles = soles;
+    this.rising = rising;
     this.now = now;
   }
 
   override clone(): this {
-    return new Carriage(this.soles, this.now) as this;
+    return new Carriage(this.soles, this.now, this.rising?.another() ?? null) as this;
   }
 
   override updateMatrixWorld(force?: boolean): void {
@@ -184,8 +201,13 @@ export class Carriage extends Bone {
     this.asked = t;
     const eased = this.fight + MathUtils.clamp(own - this.fight, -dt / 0.22, dt / 0.09);
     this.fight = MathUtils.clamp(eased, 0, 1);
-    this.carry?.rests(this.fight === 1);
-    if (this.fight === 0) return this.move(model);
+    const rises = this.goesUp(model, own, dt);
+    this.carry?.rests(this.fight === 1 || rises);
+    if (this.fight === 0) {
+      this.move(model);
+      if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
+      return;
+    }
     this.stance.off *= Math.exp(-30 * dt);
     if (!this.bones) this.find(model);
     if (this.fight === 1) {
@@ -193,6 +215,7 @@ export class Carriage extends Bone {
       this.scurry.end();
       this.carry!.hung();
       this.rest.lay(model, this.bones!.hips, dt);
+      if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
       return;
     }
     const { hips } = this.bones!;
@@ -208,7 +231,22 @@ export class Carriage extends Bone {
     }
     hips.parent!.updateMatrixWorld(true);
     this.rest.lay(model, this.bones!.hips, dt);
+    if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
   }
+
+  /** Whether it is getting up from the ground now; quicker if it is moving off or fights. */
+  private goesUp(model: Object3D, own: number, dt: number): boolean {
+    const e = model.matrixWorld.elements;
+    const moves = Math.hypot(e[12]! - this.was.x, e[14]! - this.was.y);
+    this.was.set(e[12]!, e[14]!);
+    const lies = felled(model);
+    const down = lies && own > 0.99;
+    // (Down, it may wake elsewhere: that is no hurry.)
+    const hurries = (moves > 0.5 * dt && moves < 1) || (own > 0.5 && !lies);
+    return this.rising?.goes(down, hurries, dt) ?? false;
+  }
+
+  private readonly was = new Vector2();
 
   private readonly rest = new Lying();
   private readonly posed: { bone: Object3D; at: Vector3; turn: Quaternion }[] = [];
