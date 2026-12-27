@@ -1,17 +1,11 @@
-import {
-  EnemyTableType,
-  EnemyType,
-  loadGameContent,
-  worldContent,
-  type EnemyTableDef,
-} from '@fch/content';
+import { EnemyTableType, EnemyType, loadGameContent, type EnemyTableDef } from '@fch/content';
 import type { Phase } from '@fch/protocol';
 import { createRng } from '@fch/shared';
-import { generateWorld } from '@fch/worldgen';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_AI } from '../src/ai/config';
 import { createSpawner, pickEnemy, type SpawnerDeps } from '../src/ai/spawner';
 import { createSim } from '../src/sim';
+import { ringOneWorld } from './ring-one-world';
 
 /*
  * The zone and phase spawner (#44). The spawner runs on its inputs alone, so these tests give it
@@ -177,7 +171,9 @@ describe('enemy spawner (#44)', () => {
 
   it('spawns nothing in the shipped game: every preset keeps spawning off until models land (#46)', () => {
     const content = loadGameContent();
-    const world = generateWorld({ seed: 'spawner-world', ...worldContent(content) });
+    // The first ring is all the spawner can reach from a player at camp in these ticks
+    // (spawns land 35–60 m away; the ring reaches past 200 m).
+    const world = ringOneWorld(content, 'spawner-world');
     const sim = createSim({ seed: 'spawner-world', mode: 'MULTIPLAYER', world, content });
     sim.addPlayer('p', { displayName: 'P' });
     for (let i = 0; i < 100; i++) sim.tickOnce();
