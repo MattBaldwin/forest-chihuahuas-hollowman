@@ -147,3 +147,47 @@ it.each([
     expect(Math.abs(grows - shrinks)).toBeLessThan(0.05);
   }
 });
+
+it('wears a branch down to a thread, and never the trunk', () => {
+  const spec = {
+    height: 11,
+    girth: 0.3,
+    clear: 2,
+    spread: 2.4,
+    bark: ['#5a4030', '#6d4c38'] as const,
+    colors: { dark: '#123', mid: '#234', light: '#345', tip: '#456' },
+  };
+  // The third model is never drawn as near as this happens.
+  const models = [0, 1].flatMap((d) => [
+    conifer({ ...spec, seed: 'thin', tiers: 14, gaps: 0.6 }, d as Detail),
+    broadleaf(
+      { ...spec, seed: 'thin', puffs: 9, bark: ['#543', '#654', '#765'] as const },
+      d as Detail,
+    ),
+  ]);
+  for (const { wood } of models) {
+    const { position, normal, aWind } = wood.attributes as Record<
+      string,
+      { array: ArrayLike<number>; count: number }
+    >;
+    const rings = new Map<string, number>();
+    for (let i = 0; i < position!.count; i++) {
+      const thick = aWind!.array[i]!;
+      if (!thick) continue;
+      // What a ring shrinks to: its points must meet, whichever side of it they were on.
+      const [x, y, z] = [0, 1, 2].map(
+        (k) => position!.array[i * 3 + k]! - normal!.array[i * 3 + k]! * thick,
+      );
+      const near = [...rings.keys()].some((key) => {
+        const [a, b, c] = key.split(',').map(Number);
+        return Math.hypot(a! - x!, b! - y!, c! - z!) < Math.max(0.006, thick * 0.5);
+      });
+      if (!near) rings.set(`${x},${y},${z}`, thick);
+    }
+    const branches = [...(aWind!.array as Float32Array)].filter((v) => v > 0).length;
+    if (branches) expect(rings.size).toBeLessThan(branches / 2.5);
+    // The trunk's foot is whole.
+    for (let i = 0; i < position!.count; i++)
+      if (position!.array[i * 3 + 1]! < 0.5) expect(aWind!.array[i]).toBe(0);
+  }
+});

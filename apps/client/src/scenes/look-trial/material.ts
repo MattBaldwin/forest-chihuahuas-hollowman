@@ -47,7 +47,7 @@ export interface SurfaceOptions {
   mossEdge?: boolean;
   /** An edge of light round the silhouette (people). */
   rim?: number;
-  /** Sways in the wind by its `aWind` attribute. */
+  /** Sways in the wind by its `aWind` attribute (on wood that `opens`: a branch's radius, m). */
   wind?: boolean;
   /** Physically based highlights at this roughness (people, metal); otherwise plain diffuse. */
   roughness?: number;
@@ -147,7 +147,7 @@ varying vec3 vLtWorld;
 varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
-${o.wind ? 'attribute float aWind;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
+${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; varying float vLtKeep; attribute vec2 aCard;' : ''}
 ${o.leaves ? CLEAR : ''}${o.leaves || o.opens ? BOUGH : ''}
 ${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
@@ -183,10 +183,15 @@ ${
   // Whole, since a trunk cut open shows its shell. A hollow in its side goes with it.
   o.opens
     ? /* glsl */ `vLtKeep = ltKeep( ltModel[ 3 ].xyz );
-vec3 ltBole = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
-transformed *= step( 1e-3, vLtKeep );
-// A branch goes with the needles on it, or it would lie bare across the picture.
-if ( position.y > 0.6 ) vLtKeep = min( vLtKeep, mix( 1.0, smoothstep( 0.8, 0.95, ltBough( ltBole ) ), smoothstep( 0.55, 0.8, length( position.xz ) ) ) );`
+// A branch goes with the needles on it, or it would lie bare across the picture. It wears thin and
+// stays solid: this follows where the camera is, so a branch half see-through could last. Only the
+// thread that is left in the end melts, a few millimetres of it.
+if ( aWind > 0.0 ) {
+  float thick = smoothstep( 0.45, 0.95, ltBough( ( ltModel * vec4( transformed, 1.0 ) ).xyz ) );
+  transformed -= normal * aWind * ( 1.0 - thick );
+  vLtKeep *= smoothstep( 0.02, 0.3, thick );
+}
+transformed *= step( 1e-3, ltKeep( ltModel[ 3 ].xyz ) );`
     : o.melts
       ? HOLD
       : ''

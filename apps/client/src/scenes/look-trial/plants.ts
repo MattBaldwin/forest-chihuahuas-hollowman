@@ -320,7 +320,7 @@ export function broadleaf(s: BroadleafSpec, detail: Detail = 0): TreeModel {
         .addScaledVector(to, t * t),
       radius: r0 * (1 - 0.75 * t),
       color: top.clone().lerp(within, Math.max(0.6, inCrown(from.y + (to.y - from.y) * t))),
-      wind: 0.2 * t,
+      wind: r0 * (1 - 0.75 * t),
     }));
     tube(wood, detail < 2 ? limb : [limb[0]!, limb[3]!], [7, 4, 3][detail]!, undefined, 1);
   }
@@ -535,6 +535,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
         stops.map(([f, wide], k) => ({
           at: point(f, V()),
           radius: thick * wide,
+          wind: thick * wide,
           color: k ? bark(q.y).lerp(dead, low && k === 1 ? 0.4 : 1) : bark(q.y),
         })),
         low ? 5 : 3,
@@ -548,6 +549,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
           [0, 0.4, 0.74].map((f) => ({
             at: point(f, V()),
             radius: (0.012 + q.len * 0.011) * (1.1 - f),
+            wind: (0.012 + q.len * 0.011) * (1.1 - f),
             color: f ? dead : bark(q.y),
           })),
           3,
