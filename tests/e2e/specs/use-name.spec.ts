@@ -114,9 +114,9 @@ for (const [name, device] of [
         // Never under another button (sideways it sat under Jump: the playable build's walk).
         const under = await beside.evaluate((el) => {
           const r = el.getBoundingClientRect();
-          return [
-            ...document.querySelectorAll<HTMLElement>('[data-touch-button][data-visible="true"]'),
-          ]
+          return Array.from(
+            document.querySelectorAll<HTMLElement>('[data-touch-button][data-visible="true"]'),
+          )
             .filter((b) => b.dataset.touchButton !== 'interact')
             .filter((b) => {
               const o = b.getBoundingClientRect();
