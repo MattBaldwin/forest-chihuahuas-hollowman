@@ -13,6 +13,8 @@ export interface CombatConfig {
   readonly attackMoveFactor: number;
   /** Movement speed multiplier while blocking. */
   readonly blockMoveFactor: number;
+  /** Movement speed multiplier while downed (#42): a slow crawl. 0 for fighters that never move. */
+  readonly downedMoveFactor: number;
   /** Stamina regenerates at this fraction of the normal rate while blocking. */
   readonly blockRegenFactor: number;
 
@@ -48,7 +50,10 @@ export interface CombatConfig {
 
   /** Armour can never reduce a physical hit below this fraction of it. */
   readonly minArmorFraction: number;
-  /** Strike origin height, as a fraction of the attacker's hitbox height (about the shoulder). */
+  /**
+   * Strike origin height, as a fraction of the attacker's hitbox height (about the shoulder). Each
+   * strike moves from there to the target's height, within the attacker's body and reach (#330).
+   */
   readonly strikeHeightFraction: number;
   /** Hit location bands, as fractions of the target's hitbox height from its feet. */
   readonly headFraction: number;
@@ -61,6 +66,7 @@ export const DEFAULT_COMBAT: CombatConfig = {
 
   attackMoveFactor: 0.4,
   blockMoveFactor: 0.5,
+  downedMoveFactor: 0.2,
   blockRegenFactor: 0.5,
 
   blockArcDegrees: 120,

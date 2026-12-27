@@ -1,6 +1,8 @@
 import { GAME_MODES, PHASES, SESSION_LENGTHS } from '@fch/protocol';
 import { z } from 'zod';
 import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
+import { RARITIES } from '../schema/primitives';
+import { ref } from '../schema/refs';
 
 /** Longest phase a preset may set, in seconds (a sanity bound for typos, not a design limit). */
 export const MAX_PHASE_SECONDS = 60 * 60;
@@ -20,6 +22,11 @@ type SessionPresetFields = {
   id: string;
   mode: (typeof GAME_MODES)[number];
   sessionLength?: (typeof SESSION_LENGTHS)[number] | undefined;
+  containers?: boolean | undefined;
+  downedRules?: boolean | undefined;
+  campfire?: boolean | undefined;
+  nightWaves?: boolean | undefined;
+  crafting?: boolean | undefined;
 };
 
 /**
@@ -52,10 +59,163 @@ export function checkSessionPresets(defs: readonly SessionPresetFields[]): RuleV
       });
     }
   }
+  // The lobby picks a multiplayer preset after the world exists, so they agree on containers.
+  const multi = defs.filter((d) => d.mode === 'MULTIPLAYER');
+  if (new Set(multi.map((d) => d.containers ?? false)).size > 1) {
+    out.push({ message: 'MULTIPLAYER presets must agree on `containers`' });
+  }
+  if (new Set(multi.map((d) => d.downedRules ?? false)).size > 1) {
+    out.push({ message: 'MULTIPLAYER presets must agree on `downedRules`' });
+  }
+  if (new Set(multi.map((d) => d.campfire ?? false)).size > 1) {
+    out.push({ message: 'MULTIPLAYER presets must agree on `campfire`' });
+  }
+  if (new Set(multi.map((d) => d.nightWaves ?? false)).size > 1) {
+    out.push({ message: 'MULTIPLAYER presets must agree on `nightWaves`' });
+  }
+  if (new Set(multi.map((d) => d.crafting ?? false)).size > 1) {
+    out.push({ message: 'MULTIPLAYER presets must agree on `crafting`' });
+  }
   const single = defs.filter((d) => d.mode === 'SINGLE_PLAYER').length;
   if (single !== 1) out.push({ message: `Need exactly one SINGLE_PLAYER preset, found ${single}` });
   return out;
 }
+
+/**
+ * Where and when the zone spawner (#44) may put creatures around the players (#46). Agent's-choice
+ * numbers for the balance pass.
+ */
+export const EnemySpawns = z.object({
+  /**
+   * Off by default, and in every shipped preset, until the creatures have their models (#46;
+   * supervisor decision, 2026-12-25): on, stand-in bodies would hunt players in the real game.
+   * Test builds turn it on for one game (Test starts → Creatures, or `?creatures=on`).
+   */
+  enabled: z.boolean().default(false),
+  /** Except at NIGHT, nothing spawns this close to the camp, metres: Day 1 stays learnable. */
+  campClearRadius: z.number().min(0).max(1000).default(80),
+  /** Nothing spawns for this long after a new game starts (on Day 1), seconds. */
+  graceSeconds: z.number().min(0).max(3600).default(120),
+});
+export type EnemySpawns = z.infer<typeof EnemySpawns>;
+
+/**
+ * Wild chihuahua encounters (#64). Every number is agent's choice for the balance pass.
+ *
+ * The first one is guaranteed (owner's playable test, #308: "earn a first chihuahua" within a
+ * 15-minute game from scratch). In a new game it turns up within `first.withinSeconds`, in a zone of
+ * ring `first.maxRing` or nearer, of `first.rarity`, and only a type with an ask the player can meet
+ * there: a trial (any one works solo), or an offering made only of `first.offerableItems` (things a
+ * new player can gather that near camp). The guarantee holds until that player recruits one or
+ * makes one yield: if the first leaves without either, another such comes after `first.retrySeconds`
+ * rather than the full cooldown. After that, each player meets one now and then.
+ */
+export const ChihuahuaEncounters = z.object({
+  /**
+   * Off by default, and in every shipped preset, until chihuahuas have their models and screens
+   * (supervisor decision, 2026-12-25). Test builds turn it on for one game (Test starts →
+   * Chihuahuas, or `?chihuahuas=on`).
+   */
+  enabled: z.boolean().default(false),
+  first: z
+    .object({
+      withinSeconds: z.number().positive().max(3600).default(150),
+      /** Nothing until this long into a new game, seconds: the player has a moment first. */
+      afterSeconds: z.number().min(0).max(3600).default(30),
+      maxRing: z.number().int().min(1).max(5).default(2),
+      rarity: z.enum(RARITIES).default('NORMAL'),
+      offerableItems: z.array(ref('item')).prefault(['item.wood', 'item.fiber', 'item.stone']),
+      /** While the guarantee holds, the wait after one leaves, seconds (uniform in the range). */
+      retrySeconds: z
+        .object({ min: z.number().min(0).max(3600), max: z.number().min(0).max(3600) })
+        .default({ min: 60, max: 90 }),
+    })
+    .prefault({}),
+  /** After one leaves a player, the next is this long coming, seconds (uniform in the range). */
+  cooldownSeconds: z
+    .object({ min: z.number().min(0).max(7200), max: z.number().min(0).max(7200) })
+    .default({ min: 240, max: 360 }),
+  /** How far from the player it appears, metres: out of sight, near enough to hear. */
+  spawnMin: z.number().positive().max(200).default(25),
+  spawnMax: z.number().positive().max(200).default(45),
+  /** Gone once no player is this near, metres. */
+  despawnRadius: z.number().positive().max(500).default(90),
+  /** The body it fights and moves with; its type's `baseStats` replace the numbers. */
+  body: ref('enemy').prefault('enemy.wild-chihuahua'),
+  /**
+   * Sprint this close and it growls (`CREATURE_WARNED`), metres. Still this close once the warning
+   * runs out and it bites; back off and it calms. A blow provokes it at once.
+   */
+  warnRadius: z.number().positive().max(20).default(3.5),
+  warnSeconds: z.number().positive().max(10).default(1.5),
+  /** It barks now and then while a player is within `barkRadius`, metres, so they can find it. */
+  barkRadius: z.number().positive().max(100).default(35),
+  barkEverySeconds: z.number().positive().max(120).default(8),
+  /**
+   * Its health never drops below this share of its maximum: there it yields and runs, and leaves
+   * that player's game for the rest of the day.
+   */
+  yieldShare: z.number().min(0.01).max(1).default(0.25),
+  /** Recruiting one (#64): offerings and trials. Agent's choice; balance may change them. */
+  recruit: z
+    .object({
+      /** How close a player must be to make an offer or start a trial, metres. */
+      reach: z.number().positive().max(20).default(3),
+      /** How long an offering is held out before it is taken, seconds (an interaction channel). */
+      offerSeconds: z.number().positive().max(10).default(1.5),
+      /** A trial fails once its player is this far from it, metres. */
+      leaveRadius: z.number().positive().max(200).default(25),
+      /** Players this close when a trial starts count for co-op scaling, metres. */
+      helpRadius: z.number().positive().max(100).default(15),
+      /** A timed trial whose content gives no duration lasts this long, seconds. */
+      defaultSeconds: z.number().positive().max(600).default(45),
+      /** Co-op scaling: added per player beyond the first, as a share of the solo amount. */
+      coop: z
+        .object({
+          /** DUEL: its health. */
+          duelHealth: z.number().min(0).max(4).default(0.6),
+          /** Timed trials (DEFEND, ENDURE_DARK) and FOLLOW: their length. */
+          seconds: z.number().min(0).max(4).default(0.25),
+          /** DEFEND: how many come for it. */
+          attackers: z.number().min(0).max(4).default(0.5),
+        })
+        .prefault({}),
+      defend: z
+        .object({
+          /** What comes for it. */
+          attacker: ref('enemy').prefault('enemy.hollowed'),
+          /** How many come, solo. */
+          attackers: z.number().int().min(1).max(20).default(2),
+          /** How far from it they appear, metres. */
+          distance: z.number().positive().max(80).default(18),
+        })
+        .prefault({}),
+      endureDark: z
+        .object({
+          /** Stay this close to it, metres. */
+          radius: z.number().positive().max(40).default(8),
+          /** In the light or too far for this long, seconds, and it fails. */
+          graceSeconds: z.number().min(0).max(30).default(2),
+        })
+        .prefault({}),
+      follow: z
+        .object({
+          /** Lose sight of it, or fall this far behind, for `loseSeconds` and it fails, metres. */
+          radius: z.number().positive().max(60).default(15),
+          loseSeconds: z.number().positive().max(30).default(4),
+          /**
+           * It waits while its player is farther than this, metres. Under 12 m (the night sight
+           * range without light, #45), so a player who keeps up can always see it.
+           */
+          waitDistance: z.number().positive().max(30).default(7),
+          /** Each stretch it runs before the next, metres. */
+          legMetres: z.number().positive().max(60).default(10),
+        })
+        .prefault({}),
+    })
+    .prefault({}),
+});
+export type ChihuahuaEncounters = z.infer<typeof ChihuahuaEncounters>;
 
 /**
  * The pace of a game: how long each phase of the `DAY → DUSK → NIGHT → DAWN` loop lasts and how
@@ -72,6 +232,41 @@ const SessionPresetType = defineContentType(
     phaseSeconds: PhaseDurations,
     /** Planned days before the final assault (the clock keeps counting past it). */
     days: z.number().int().positive().max(100),
+    /**
+     * Lootable containers at points of interest (#37). Off in every preset until their art
+     * passes review: no container is placed, offered or drawn. Test-kit, dev and test builds
+     * turn them on (`SimOptions.containersOn`).
+     */
+    containers: z.boolean().default(false),
+    /**
+     * Downed, revive, bleed-out, death pack and team wipe (#42). Off in every preset until their
+     * screens, markers and pack pass review: a player at 0 health is defeated and stays down, as
+     * before #42. Test-kit, dev and test builds turn them on (`SimOptions.downedRulesOn`).
+     */
+    downedRules: z.boolean().default(false),
+    /**
+     * Crafting (#307). Off in every preset until the crafted items' models pass review: no recipe
+     * is known or can be made. Test-kit, dev and test builds turn it on (`SimOptions.craftingOn`).
+     */
+    crafting: z.boolean().default(false),
+    /**
+     * The camp fire's rules (#52): fuel that burns down, a light radius that follows it, the safe
+     * zone, feeding and relighting. Off in every preset until the fire's new look and its buttons
+     * land: no fire is simulated and the client draws its fire as before. Test-kit builds turn it
+     * on for one game (`?campfire=on`, `SimOptions.campfireOn`).
+     */
+    campfire: z.boolean().default(false),
+    /**
+     * Whether the night brings the day's Mark to camp (#51): Mark is kept and reported
+     * (`MARK_CHANGED`, `DUSK_SUMMARY`), and at night a wave from it converges on camp. Off in every
+     * preset until the HUD shows Mark. It needs `enemySpawns`; without it there is no wave. Test-kit
+     * builds turn it on for one game (`?nightwaves=on`, `SimOptions.nightWavesOn`).
+     */
+    nightWaves: z.boolean().default(false),
+    /** Creature spawning around the players (#46). */
+    enemySpawns: EnemySpawns.prefault({}),
+    /** Wild chihuahua encounters (#64). */
+    chihuahuaEncounters: ChihuahuaEncounters.prefault({}),
   }),
   { check: checkSessionPresets },
 );

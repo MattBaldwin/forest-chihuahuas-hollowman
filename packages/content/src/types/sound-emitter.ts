@@ -13,6 +13,8 @@ export const EmitterAnchor = z.discriminatedUnion('type', [
     kind: z.enum(ENTITY_KINDS),
     /** Only while the entity moves like this (players report a movement mode). Omitted: always. */
     movement: z.array(z.enum(MOVEMENT_MODES)).min(1).optional(),
+    /** Only on enemies of this type (#49: a Rattler's rattle). Omitted: every one of the kind. */
+    enemy: ref('enemy').optional(),
   }),
   z.strictObject({
     /** The camp fire, at the camp's centre. */
@@ -51,6 +53,11 @@ const SoundEmitterType = defineContentType(
     /** Metres above the anchor's ground position the sound comes from. */
     height: z.number().min(-5).max(20).default(0),
     layers: z.array(EmitterLayer).min(1),
+    /**
+     * At most this many of its anchors sound at once, the nearest (#49: a pack of Rattlers).
+     * Omitted: every one in range.
+     */
+    maxVoices: z.number().int().min(1).max(16).optional(),
   }),
 );
 export default SoundEmitterType;

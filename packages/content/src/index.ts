@@ -5,6 +5,7 @@ export * from './registry';
 export * from './game-content';
 export * from './schema/appearance';
 export * from './players';
+export { PLANNED_RECIPES, teachableUnlocks } from './planned-recipes';
 export {
   default as AppearancePresetType,
   type AppearancePresetDef,
@@ -29,6 +30,7 @@ export {
   type GoreProfileDef,
   type SeverablePart,
 } from './types/gore-profile';
+export { default as NameFilterType, rot13, type NameFilterDef } from './types/name-filter';
 export {
   default as CombatFeedbackType,
   checkCombatFeedback,
@@ -58,6 +60,7 @@ export {
   type ItemDef,
   type ItemStat,
   type ItemUse,
+  ItemFire,
   type PlayerEquipSlot,
   type RestorableResource,
   type StatOp,
@@ -106,6 +109,51 @@ export {
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
 export {
+  default as DeathRulesType,
+  DEATH_LOSSES,
+  type DeathLoss,
+  type DeathRulesDef,
+} from './types/death-rules';
+export {
+  default as LootTableType,
+  checkLootTables,
+  GuaranteedDrop,
+  LootEntry,
+  ItemEntry,
+  TableEntry,
+  NothingEntry,
+  type LootEntryKind,
+  type LootTableDef,
+} from './types/loot-table';
+export {
+  default as ContainerType,
+  checkContainers,
+  CONTAINER_FORMS,
+  ContainerForm,
+  type ContainerDef,
+} from './types/container';
+export {
+  default as RecipeType,
+  checkRecipes,
+  unlockMaterials,
+  CRAFTING_STATIONS,
+  CraftingStation,
+  ChihuahuaRequirement,
+  RecipeItem,
+  RecipeUnlock,
+  type RecipeDef,
+} from './types/recipe';
+export {
+  default as EnemyType,
+  EnemyAi,
+  LIGHT_RESPONSES,
+  LightResponse,
+  Perception,
+  Thief,
+  type EnemyDef,
+  type LightResponseKind,
+} from './types/enemy';
+export {
   default as TreeSpeciesType,
   CROWN_FORMS,
   MAX_HARDWOOD_LEAF_RETENTION,
@@ -134,12 +182,21 @@ export {
 } from './types/poi-part';
 export { default as PoiType, type PoiDef } from './types/poi';
 export { default as LandmarkType, type LandmarkDef } from './types/landmark';
+export {
+  default as StartScenarioType,
+  StartPlace,
+  StartStack,
+  checkStartScenarios,
+  type StartScenarioDef,
+} from './types/start-scenario';
 export * from './schema/scenery';
 export * from './schema/placement';
 export * from './schema/icon';
 export { worldContent, type WorldContent } from './world-content';
 export {
   default as SessionPresetType,
+  ChihuahuaEncounters,
+  EnemySpawns,
   MAX_PHASE_SECONDS,
   PhaseDurations,
   checkSessionPresets,
@@ -189,4 +246,18 @@ export {
   type ProgressionDef,
 } from './types/progression';
 export * from './audio';
-export { default as LightType, LightFuel, MAX_LIGHT_RADIUS, type LightDef } from './types/light';
+export {
+  default as LightType,
+  LightFuel,
+  LightLow,
+  MAX_LIGHT_RADIUS,
+  type LightDef,
+} from './types/light';
+export { default as CampfireType, CampfireTier, type CampfireDef } from './types/campfire';
+export {
+  default as MarkSourceType,
+  MARK_SOURCE_KINDS,
+  type MarkSourceDef,
+  type MarkSourceKind,
+} from './types/mark-source';
+export { default as MarkRulesType, type MarkRulesDef } from './types/mark-rules';

@@ -29,6 +29,22 @@ interface GameHandles {
   };
 }
 
+/** Frames the game scene has drawn (#354). */
+const framesDrawn = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __FCH_FRAMES__: () => number }).__FCH_FRAMES__());
+
+/** Let the browser run `count` animation frames (paced by the page, not by the clock). */
+const animationFrames = (page: Page, count: number) =>
+  page.evaluate(
+    (n) =>
+      new Promise<void>((resolve) => {
+        let seen = 0;
+        const next = () => (++seen >= n ? resolve() : requestAnimationFrame(next));
+        requestAnimationFrame(next);
+      }),
+    count,
+  );
+
 const state = (page: Page) =>
   page.evaluate(() => {
     const s = (window as unknown as GameHandles).__FCH__.game.getState();
@@ -80,11 +96,20 @@ test('single player: opening pauses; drag and keyboard equip through the sim', a
   const pausedAt = (await state(page)).tick;
   await page.waitForTimeout(400);
   expect((await state(page)).tick).toBe(pausedAt);
+  // Paused, the world is drawn once and the picture kept (#354): no frames while nothing changes.
+  const held = await framesDrawn(page);
+  await animationFrames(page, 10);
+  expect(await framesDrawn(page)).toBe(held);
 
   // Drag the jacket onto the body slot.
   await drag(page, `inv-${await slotOf(page, 'item.camp-jacket')}`, 'equip-BODY');
   await expect(page.getByTestId('equip-BODY')).toHaveAttribute('data-item', 'item.camp-jacket');
   note('dragged the jacket on');
+  // A change in the game is drawn once into the held picture, and then it holds again.
+  await expect.poll(() => framesDrawn(page)).toBeGreaterThan(held);
+  const afterJacket = await framesDrawn(page);
+  await animationFrames(page, 10);
+  expect(await framesDrawn(page)).toBe(afterJacket);
 
   // A wrong slot sends nothing and says why.
   await drag(page, `inv-${await slotOf(page, 'item.wood')}`, 'equip-HEAD');
@@ -101,6 +126,13 @@ test('single player: opening pauses; drag and keyboard equip through the sim', a
   const tooltip = page.getByTestId('item-tooltip');
   await expect(tooltip).toContainText('Splitting Maul');
   await expect(tooltip.getByTestId('stat-comparison')).toContainText('Damage');
+
+  // Closed, the game runs again and every frame is drawn (#354).
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('inventory')).toHaveCount(0);
+  const resumed = await framesDrawn(page);
+  await animationFrames(page, 3);
+  expect(await framesDrawn(page)).toBeGreaterThanOrEqual(resumed + 2);
 });
 
 test('single player: right-click, keyboard moves and unequip; closing resumes', async ({

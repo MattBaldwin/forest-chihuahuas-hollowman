@@ -135,6 +135,20 @@ export const UseEffect = z.discriminatedUnion('kind', [
 ]);
 export type UseEffect = z.infer<typeof UseEffect>;
 
+/**
+ * What an item does for the camp fire (#52). `fuelSeconds`: fed to the fire, it adds this many
+ * seconds of burning at tier 1's rate. `starter`: it can light a dead fire (spent doing it).
+ */
+export const ItemFire = z
+  .object({
+    fuelSeconds: z.number().positive().max(3600).optional(),
+    starter: z.boolean().default(false),
+  })
+  .refine((f) => f.fuelSeconds !== undefined || f.starter, {
+    message: 'A fire entry must give fuelSeconds or be a starter',
+  });
+export type ItemFire = z.infer<typeof ItemFire>;
+
 /** What using the item does. */
 export const ItemUse = z.object({
   /** Whether one unit is used up. */
@@ -240,6 +254,8 @@ const ItemType = defineContentType(
     toolKinds: z.array(ToolKind).default([]),
     /** What using it does; omit if it cannot be used. */
     use: ItemUse.optional(),
+    /** Fuel for the camp fire, or what lights it (#52). Absent: neither. */
+    fire: ItemFire.optional(),
     /** World model, from the asset manifest. */
     asset: AssetRef,
     /**

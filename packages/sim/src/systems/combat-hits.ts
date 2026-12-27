@@ -1,4 +1,4 @@
-import { TICK_MS } from '@fch/protocol';
+import { TICK_MS, type DamageImmunity } from '@fch/protocol';
 import { query } from 'bitecs';
 import {
   combatPhase,
@@ -7,7 +7,13 @@ import {
   type CombatMotion,
   type ResolvedAttack,
 } from '../combat/combat';
-import { resolveHit, sweepStrike, type Defender, type HitOutcome } from '../combat/hits';
+import {
+  resolveHit,
+  strikeHeight,
+  sweepStrike,
+  type Defender,
+  type HitOutcome,
+} from '../combat/hits';
 import { defineSystem, type SimContext } from './types';
 
 /**
@@ -38,11 +44,10 @@ export const combatHitsSystem = defineSystem({
       const c = Combat.state[attacker];
       if (!c || combatPhase(c) !== 'ACTIVE') continue;
       const attack = c.attack as ResolvedAttack;
-      const origin = {
+      const feetY = Transform.y[attacker] as number;
+      const shoulder = {
         x: Transform.x[attacker] as number,
-        y:
-          (Transform.y[attacker] as number) +
-          (Hitbox.height[attacker] as number) * ctx.config.combat.strikeHeightFraction,
+        y: feetY + (Hitbox.height[attacker] as number) * ctx.config.combat.strikeHeightFraction,
         z: Transform.z[attacker] as number,
       };
       const struck = (Combat.struck[attacker] ??= []);
@@ -50,13 +55,24 @@ export const combatHitsSystem = defineSystem({
         if (target === attacker || struck.includes(target)) continue;
         if (Combat.faction[target] === Combat.faction[attacker]) continue;
         const tc = Combat.state[target];
-        if (!tc || tc.action === 'DEFEATED') continue;
+        if (!tc) continue;
+        // A downed player can still be struck: each blow brings their bleed-out closer (#42).
+        const down = tc.action === 'DEFEATED';
+        if (down && !ctx.downed?.isDowned(target)) continue;
         const body = {
           x: Transform.x[target] as number,
           y: Transform.y[target] as number,
           z: Transform.z[target] as number,
           radius: Hitbox.radius[target] as number,
           height: Hitbox.height[target] as number,
+        };
+        // Swung at this target's height, as far as the attacker's body and reach allow (#330).
+        const origin = {
+          ...shoulder,
+          y: strikeHeight(
+            { feetY, shoulderY: shoulder.y, reach: attack.reach, hitRadius: attack.hitRadius },
+            body,
+          ),
         };
         const contact = sweepStrike(
           origin,
@@ -72,6 +88,10 @@ export const combatHitsSystem = defineSystem({
         const axis = { x: body.x, y: clamp(origin.y, body.y, body.y + body.height), z: body.z };
         if (blockedByWorld(ctx, origin, axis)) continue;
         struck.push(target);
+        if (down) {
+          ctx.downed?.hit(target);
+          continue;
+        }
         contacts.push({ attacker, target, attack, location: contact.location });
       }
     }
@@ -115,10 +135,17 @@ function announceStarts(ctx: SimContext, fighters: readonly number[]): void {
         windupMs: c.attack.windup * TICK_MS,
         activeMs: c.attack.active * TICK_MS,
         recoveryMs: c.attack.recovery * TICK_MS,
+        move: c.attack.move,
+        yaw: ctx.c.Transform.yaw[eid] as number,
+        ...withTurnRate(ctx.ai?.attackTurnRate(eid)),
       });
     }
   }
 }
+
+const immunity = (immune: DamageImmunity | undefined) => (immune ? { immune } : {});
+
+const withTurnRate = (turnRate: number | undefined) => (turnRate === undefined ? {} : { turnRate });
 
 /** Whether static geometry stands between the strike's origin and `point`. */
 function blockedByWorld(
@@ -148,6 +175,7 @@ function strike(ctx: SimContext, hit: Contact, stood: CombatMotion): HitOutcome[
     stamina: Stamina.current[target] ?? 0,
     armor: DamageResistance.armor[target] ?? 0,
     resist: DamageResistance.resist[target] ?? NO_RESIST,
+    area: DamageResistance.area[target],
   };
   const outcome = resolveHit(
     defender,
@@ -179,7 +207,10 @@ function strike(ctx: SimContext, hit: Contact, stood: CombatMotion): HitOutcome[
     Stamina.sinceDrain[target] = 0;
     if (left === 0) Stamina.exhausted[target] = true;
   }
-  const health = Math.max(0, (Health.current[target] as number) - outcome.amount);
+  const health = Math.max(
+    Health.floor[target] ?? 0,
+    (Health.current[target] as number) - outcome.amount,
+  );
   Health.current[target] = health;
   events.emit({
     type: 'ENTITY_DAMAGED',
@@ -191,6 +222,7 @@ function strike(ctx: SimContext, hit: Contact, stood: CombatMotion): HitOutcome[
     hitLocation: location,
     blocked: outcome.blocked,
     health,
+    ...immunity(ctx.ai?.immunity(target)),
   });
   if (health === 0) {
     defeat(tc);

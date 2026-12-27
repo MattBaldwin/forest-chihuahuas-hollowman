@@ -85,18 +85,26 @@ export default defineItemModel({
     const rimCentre = rimBox.getCenter(new Vector3());
     const rimSize = rimBox.getSize(new Vector3());
     const padded = new MeshStandardMaterial({ color: 0x241a14, roughness: 0.95 });
-    const collar = new Mesh(new TorusGeometry(1, 1, 12, 48), padded);
+    const collar = new Mesh(
+      new TorusGeometry(1, 1, kit.segments(12, 4), kit.segments(48, 24)),
+      padded,
+    );
     collar.rotation.x = Math.PI / 2;
     // A rolled pad around the rim: the tube is 6 mm, whatever the rim's size.
     collar.scale.set(rimSize.x / 2, rimSize.z / 2, 0.006);
-    collar.geometry = new TorusGeometry(1, 0.006 / (rimSize.x / 2), 12, 48);
+    collar.geometry = new TorusGeometry(
+      1,
+      0.006 / (rimSize.x / 2),
+      kit.segments(12, 4),
+      kit.segments(48, 24),
+    );
     collar.scale.set(rimSize.x / 2, rimSize.z / 2, rimSize.x / 2);
     collar.position.copy(rimCentre);
     root.add(collar);
 
     // The opening itself: a lining wall going down into the dark inside of the boot.
     const DEEP = 0.045;
-    const lining = new CylinderGeometry(1, 1, DEEP, 48, 8, true);
+    const lining = new CylinderGeometry(1, 1, DEEP, kit.segments(48, 24), kit.segments(8, 1), true);
     lining.translate(0, -DEEP / 2, 0);
     paint(lining, (p) => {
       const k = 0.08 + 0.92 * Math.pow(1 + p.y / DEEP, 2.5);
@@ -115,7 +123,7 @@ export default defineItemModel({
     inside.position.copy(rimCentre).setY(top + 0.001);
     root.add(inside);
     const floorDisc = new Mesh(
-      new CircleGeometry(1, 48),
+      new CircleGeometry(1, kit.segments(48, 24)),
       new MeshStandardMaterial({ color: 0x050403, roughness: 1 }),
     );
     floorDisc.rotation.x = -Math.PI / 2;
@@ -129,8 +137,8 @@ export default defineItemModel({
       path: (t) =>
         tongueBase.clone().add(new Vector3(0, 0.034 * t, toe * (0.004 * t + 0.01 * t * t))),
       radius: (t) => 0.013 * (t > 0.85 ? Math.sqrt(Math.max(0, 1 - ((t - 0.85) / 0.15) ** 2)) : 1),
-      lengthSegments: 40,
-      radialSegments: 32,
+      lengthSegments: kit.segments(40, 8),
+      radialSegments: kit.segments(32, 8),
       uRepeat: 1,
       vScale: 0.05,
     });
@@ -165,7 +173,10 @@ export default defineItemModel({
     const laces = new Group();
     for (const [l, r] of rows) {
       for (const p of [l, r]) {
-        const eyelet = new Mesh(new TorusGeometry(0.0034, 0.0011, 8, 20), brass);
+        const eyelet = new Mesh(
+          new TorusGeometry(0.0034, 0.0011, kit.segments(8, 3), kit.segments(20, 6)),
+          brass,
+        );
         eyelet.position.copy(p);
         eyelet.lookAt(p.clone().add(new Vector3(0, 1, 0)));
         laces.add(eyelet);
@@ -178,7 +189,12 @@ export default defineItemModel({
         .multiplyScalar(0.5)
         .add(new Vector3(0, 0.004, 0));
       const curve = new CatmullRomCurve3([a, mid, b]);
-      laces.add(new Mesh(new TubeGeometry(curve, 16, 0.0016, 8, false), cord));
+      laces.add(
+        new Mesh(
+          new TubeGeometry(curve, kit.segments(16, 4), 0.0016, kit.segments(8, 3), false),
+          cord,
+        ),
+      );
     };
     for (let k = 0; k + 1 < rows.length; k++) {
       const [l0, r0] = rows[k] as [Vector3, Vector3];
@@ -202,13 +218,23 @@ export default defineItemModel({
           knot.clone().add(new Vector3(side * 0.014, -0.002, toe * 0.004)),
           knot,
         ]);
-        laces.add(new Mesh(new TubeGeometry(loop, 24, 0.0016, 8, false), cord));
+        laces.add(
+          new Mesh(
+            new TubeGeometry(loop, kit.segments(24, 6), 0.0016, kit.segments(8, 3), false),
+            cord,
+          ),
+        );
         const end = new CatmullRomCurve3([
           knot,
           knot.clone().add(new Vector3(side * 0.01, -0.004, toe * 0.008)),
           knot.clone().add(new Vector3(side * 0.02, -0.018, toe * 0.012)),
         ]);
-        laces.add(new Mesh(new TubeGeometry(end, 16, 0.0016, 8, false), cord));
+        laces.add(
+          new Mesh(
+            new TubeGeometry(end, kit.segments(16, 4), 0.0016, kit.segments(8, 3), false),
+            cord,
+          ),
+        );
       }
     }
     root.add(laces);

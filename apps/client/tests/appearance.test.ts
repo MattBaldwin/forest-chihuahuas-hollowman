@@ -75,6 +75,10 @@ describe('applyAppearance', () => {
     expect(mats(a)[0]!.color.getHexString()).toBe('abcdef');
     expect(mats(a)[1]!.color.getHexString()).toBe('123456');
     expect(mats(b)[1]!.color.getHexString()).toBe('654321');
+    // A shade darkens its own material only, and applying it again doesn't darken it further.
+    const worn = { ...MAP, shades: { [mats(b)[1]!.name]: 0.25 } };
+    for (let i = 0; i < 2; i++) applyAppearance(b, look({ skinTone: '#ffffff' }), worn);
+    expect(mats(b)[1]!.color.r).toBeCloseTo(0.25, 5);
     // The shared source materials are untouched (each character owns its copies).
     expect(shared.panel.color.getHexString()).toBe('888888');
     expect(body(a).morphTargetInfluences).toEqual([0.5, 0.5]);

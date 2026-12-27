@@ -119,12 +119,16 @@ describe('lobby screen', () => {
     expect(guest).toMatch(/data-testid="setting-difficulty" disabled=""/);
   });
 
-  it('has "The Hollowman listens" on by default, for the host, with the AI notice (#230)', () => {
+  it('has "The Hollowman listens" on by default, for the host, and a privacy link (#230, #244)', () => {
     const host = lobbyHtml('a');
     expect(host).toMatch(/data-testid="setting-hollowman-listens" checked=""/);
     expect(host).not.toMatch(/data-testid="setting-hollowman-listens"[^>]*disabled=""/);
-    expect(host).toContain('chat is sent to an AI service to write his replies');
-    expect(lobbyHtml('b')).toMatch(/data-testid="setting-hollowman-listens"[^>]*disabled=""/);
+    // The AI disclosure lives in the privacy notice now (owner decision, #244), not the lobby.
+    expect(host).not.toContain('hollowman-notice');
+    expect(host).not.toContain('AI service');
+    const guest = lobbyHtml('b');
+    expect(guest).toMatch(/data-testid="setting-hollowman-listens"[^>]*disabled=""/);
+    for (const html of [host, guest]) expect(html).toContain('data-testid="lobby-privacy"');
   });
 
   it('renders nothing until connected, and builds share links', () => {

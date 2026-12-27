@@ -18,18 +18,43 @@ import {
 } from '@fch/protocol';
 import type {
   createSim as CreateSim,
+  defaultContent as DefaultContent,
+  startStateForScenario as StartStateForScenario,
   Sim,
   StaticWorldData,
   TickProfiler as TickProfilerClass,
   TickTimingSummary,
 } from '@fch/sim';
+import type { DeathRulesDef } from '@fch/content';
+import { containerSites } from '@fch/sim/loot-sites';
 import { sampleHeightmap, type WorldData } from '@fch/worldgen';
+import { gameContent } from '../content';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
-import { SPAR_FACTION, SPAR_TEEN_ID, sparButtons, sparSpawns, type SparRole } from './sparring';
+import {
+  DOWN_YOU_AFTER,
+  executionerOver,
+  SPAR_FACTION,
+  SPAR_TEEN_ID,
+  sparButtons,
+  sparSpawns,
+  type SparRole,
+  type SparSpawn,
+} from './sparring';
+
+/** A fresh loot seed for a new game: 64 bits of entropy as hex (like the server's room seeds). */
+export function newLootSeed(): string {
+  const words = crypto.getRandomValues(new Uint32Array(2));
+  return [...words].map((w) => w.toString(16).padStart(8, '0')).join('');
+}
 
 export interface LocalGameOptions {
   seed: string;
+  /**
+   * This game's loot seed (#37). The single-player world is fixed, so a new one per game keeps
+   * each playthrough's loot different. Made fresh when left out; tests pin it.
+   */
+  lootSeed?: string;
   displayName: string;
   appearance?: Appearance;
   /**
@@ -51,6 +76,18 @@ export interface LocalGameOptions {
    */
   starterKit?: readonly { itemId: string; count: number }[];
   /**
+   * Lootable containers (#37), off in every session preset until their art passes review.
+   * Test-kit, dev and test builds turn them on (`TEST_KIT`, see `create-transport.ts`).
+   */
+  containersOn?: boolean;
+  /** The downed rules (#42), off in every session preset until their screens pass review. */
+  downedRulesOn?: boolean;
+  /**
+   * Crafting (#307), off in every session preset until its screens and items pass review.
+   * Test-kit, dev and test builds turn it on (`TEST_KIT`, see `create-transport.ts`).
+   */
+  craftingOn?: boolean;
+  /**
    * Start the local player just in front of (and facing) the nearest resource node of this
    * kind (#34), or of the camp stash with `stash` (#38). Test and preview builds only
    * (`?spawn=`, see `create-transport.ts`).
@@ -60,12 +97,38 @@ export interface LocalGameOptions {
    * The sparring ground (`?spar=1`, dev and test builds only; see `sparring.ts`): scripted
    * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
    */
-  sparring?: { teenAppearance?: Appearance };
+  sparring?: { teenAppearance?: Appearance; deathRules?: DeathRulesDef; downYou?: boolean };
   /**
    * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
    */
   startPhase?: Phase;
+  /**
+   * Start from this `start-scenario` (#306: Test starts, test-kit builds only): the sim builds
+   * the game from the scenario's described state through its normal rules. An id that names no
+   * scenario starts a new game. `startPhase` still overrides the scenario's phase.
+   */
+  scenario?: string;
+  /**
+   * Turn creature spawning on for this game (#46: Test starts → Creatures, `?creatures=on`;
+   * test-kit builds only). Absent: the session preset decides, and every shipped preset has it off.
+   */
+  enemySpawns?: boolean;
+  /**
+   * Turn wild chihuahua encounters on for this game (#64: Test starts → Chihuahuas,
+   * `?chihuahuas=on`; test-kit builds only). Absent: the session preset decides (off in all).
+   */
+  chihuahuaEncounters?: boolean;
+  /**
+   * Simulate the camp fire for this game (#52: `?campfire=on`; test-kit builds only). Absent: the
+   * session preset decides (off in all).
+   */
+  campfireOn?: boolean;
+  /**
+   * Keep Mark and send the night's wave for this game (#51: `?nightwaves=on`; test-kit builds
+   * only). Absent: the session preset decides (off in all).
+   */
+  nightWavesOn?: boolean;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -74,6 +137,9 @@ export interface SimModule {
   createSim: typeof CreateSim;
   /** Present to time ticks (#156); hosts given a `reportTimings` callback use it. */
   TickProfiler?: typeof TickProfilerClass;
+  /** Present to start from a scenario (#306: `scenario`); with the content the sim runs. */
+  startStateForScenario?: typeof StartStateForScenario;
+  defaultContent?: typeof DefaultContent;
 }
 
 /** Ticks per timing report: one a second. */
@@ -112,6 +178,13 @@ export class LocalGameHost {
   private paused = false;
   /** Sparring fighters (`?spar=1`) and how each is scripted. */
   private readonly sparring: { eid: number; role: SparRole; yaw: number }[] = [];
+  /**
+   * `?spar=down` (#42): where the local player started (the executioner comes once they have
+   * walked away from it, then null), and whether it has downed them (it then stands down, so
+   * they bleed out and wake at camp once).
+   */
+  private downYouFrom: { x: number; z: number } | null = null;
+  private executionerDone = false;
 
   /** `reportTimings`, when given, receives the sim's tick timings once a second (#156). */
   constructor(
@@ -139,14 +212,33 @@ export class LocalGameHost {
     }
     const world =
       typeof this.options.world === 'function' ? this.options.world() : this.options.world;
+    const scenario = this.options.scenario;
+    const start =
+      scenario && simModule.startStateForScenario && simModule.defaultContent
+        ? simModule.startStateForScenario(simModule.defaultContent(), scenario, LOCAL_PLAYER_ID)
+        : null;
     const sim = simModule.createSim({
       ...(this.profiler ? { profiler: this.profiler } : {}),
+      ...(start ? { start } : {}),
+      ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
+      ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
+      ...(this.options.campfireOn ? { campfireOn: true } : {}),
+      ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),
       seed: this.options.seed,
+      lootSeed: this.options.lootSeed ?? newLootSeed(),
+      ...(this.options.containersOn ? { containersOn: true } : {}),
+      ...(this.options.downedRulesOn ? { downedRulesOn: true } : {}),
+      ...(this.options.craftingOn ? { craftingOn: true } : {}),
       mode: 'SINGLE_PLAYER',
+      ...(this.options.sparring?.deathRules
+        ? { deathRules: this.options.sparring.deathRules }
+        : {}),
       ...(world ? { world } : {}),
       ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),
     });
     this.sim = sim;
+    // The AI's grid around camp, while still loading, so the first spawns' tick builds none (#377).
+    for (const _ of sim.prebuildNav());
     if (this.options.startPhase) sim.setStartPhase(this.options.startPhase);
     const { displayName, appearance, botAppearances = [] } = this.options;
     const entityId = sim.addPlayer(LOCAL_PLAYER_ID, {
@@ -172,6 +264,7 @@ export class LocalGameHost {
       code: null,
       seed: this.options.seed,
       tick: sim.tick,
+      ...(sim.downedRulesOn ? { downedRules: true } : {}),
     });
     this.stream = new SnapshotStream({ viewer: entityId, interest: NO_INTEREST });
     this.entityId = entityId;
@@ -184,7 +277,15 @@ export class LocalGameHost {
       sim.stashSync(),
       sim.equipmentSync(LOCAL_PLAYER_ID),
       sim.resourceNodeSync(),
+      sim.containerSync(),
       sim.progressionSync(LOCAL_PLAYER_ID),
+      sim.recipesSync(LOCAL_PLAYER_ID), // the recipes known, with crafting on (#307)
+      ...sim.packSync(), // where the player's packs lie (#42)
+      sim.partySync(LOCAL_PLAYER_ID),
+      sim.wildChihuahuaSync(),
+      sim.enemySync(), // which enemy each is, for its sounds (#49)
+      sim.campfireSync(), // the camp fire, when this game simulates it (#52)
+      sim.markSync(LOCAL_PLAYER_ID), // the player's Mark, when this game keeps it (#51)
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
@@ -192,10 +293,11 @@ export class LocalGameHost {
   }
 
   private spawnSparring(sim: Sim, entityId: number): void {
-    const { teenAppearance } = this.options.sparring ?? {};
+    const { teenAppearance, downYou = false } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
     const local = entities[entityId]?.transform;
     if (!local) return;
+    if (downYou) this.downYouFrom = { x: local.x, z: local.z };
     let teen = null;
     if (teenAppearance) {
       const id = sim.addPlayer(SPAR_TEEN_ID, {
@@ -204,17 +306,46 @@ export class LocalGameHost {
       });
       teen = sim.snapshot().entities[id]?.transform ?? null;
     }
-    for (const spawn of sparSpawns(local, teen)) {
-      const eid = sim.spawnCombatant({
-        faction: SPAR_FACTION,
-        position: spawn.position,
-        yaw: spawn.yaw,
-        healthMax: spawn.healthMax,
-        ...(spawn.stats ? { stats: spawn.stats } : {}),
-      });
-      this.sparring.push({ eid, role: spawn.role, yaw: spawn.yaw });
-    }
+    // `?spar=down` has only the executioner, which comes later: nothing stands in the way.
+    if (!downYou) for (const spawn of sparSpawns(local, teen)) this.spawnSparFighter(sim, spawn);
     sim.events.drain();
+  }
+
+  private spawnSparFighter(sim: Sim, spawn: SparSpawn): void {
+    const eid = sim.spawnCombatant({
+      faction: SPAR_FACTION,
+      position: spawn.position,
+      yaw: spawn.yaw,
+      healthMax: spawn.healthMax,
+      ...(spawn.stats ? { stats: spawn.stats } : {}),
+    });
+    this.sparring.push({ eid, role: spawn.role, yaw: spawn.yaw });
+  }
+
+  /** `?spar=down`: bring the executioner once the player has walked away, stand it down after. */
+  private stepDownYou(sim: Sim): void {
+    if (this.downYouFrom) {
+      const at = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+      if (!at) return;
+      const away = Math.hypot(at.x - this.downYouFrom.x, at.z - this.downYouFrom.z);
+      // Away, and stopped: the executioner then stands right beside them.
+      if (away < DOWN_YOU_AFTER || Math.hypot(at.vx, at.vz) > 0.2) return;
+      this.downYouFrom = null;
+      this.spawnSparFighter(sim, executionerOver(at));
+      return;
+    }
+    if (this.executionerDone) return;
+    this.executionerDone = sim.events
+      .peek()
+      .some((e) => e.type === 'PLAYER_DOWNED' && e.playerId === LOCAL_PLAYER_ID);
+    if (!this.executionerDone) return;
+    // Its work done, it leaves: the walk back to the pack meets nobody.
+    for (let i = this.sparring.length - 1; i >= 0; i--) {
+      const f = this.sparring[i]!;
+      if (f.role !== 'EXECUTIONER') continue;
+      sim.despawnCombatant(f.eid);
+      this.sparring.splice(i, 1);
+    }
   }
 
   /**
@@ -245,9 +376,14 @@ export class LocalGameHost {
       const tick = sim.tick + 1;
       for (let b = 1; b <= this.bots; b++) sim.applyInput(`bot-${b}`, botInput(b, tick, tick));
       for (const f of this.sparring) {
-        sim.setCombatantControl(f.eid, { buttons: sparButtons(f.role, tick), yaw: f.yaw });
+        const idle = f.role === 'EXECUTIONER' && this.executionerDone;
+        sim.setCombatantControl(f.eid, {
+          buttons: idle ? 0 : sparButtons(f.role, tick),
+          yaw: f.yaw,
+        });
       }
       sim.tickOnce();
+      if (this.options.sparring?.downYou) this.stepDownYou(sim);
     }
     if (ticks > 0) this.publish();
     if (this.profiler?.enabled && this.profiler.recorded >= TIMING_REPORT_TICKS) {
@@ -353,10 +489,15 @@ const SPAWN_CAMP_CLEARANCE = 45;
 /** …but no further than this from the camp, where the light and the ground are kinder (m). */
 const SPAWN_MAX_RANGE = 130;
 
-/** Put the local player in front of a node of `kind` near the camp, facing it (−Z). */
+/**
+ * Put the local player in front of a node of `kind` near the camp, facing it (−Z). A `container.`
+ * kind stands them before a container of that kind (#37) instead.
+ */
 function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
   if (kind === 'stash') return spawnAtStash(sim);
+  if (kind === 'campfire') return spawnAtCampfire(sim);
+  if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
   // The world's own heightmap: far from camp the physics ground may not be loaded yet.
@@ -367,7 +508,9 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     z: b.z,
     r: b.radius,
   }));
-  for (const site of [...world.pois, ...world.landmarks]) {
+  const container = kind.startsWith('container.');
+  // A container stands inside its point of interest, so the site's own circle is no obstacle.
+  for (const site of container ? world.landmarks : [...world.pois, ...world.landmarks]) {
     solids.push({ x: site.x, z: site.z, r: site.radius });
   }
   // Fallen logs along their length: the camera's collider pulls it in front of one.
@@ -390,9 +533,12 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     const size = world.cover.size[i]!;
     if (size > 1) solids.push({ x: world.cover.x[i]!, z: world.cover.z[i]!, r: size / 2 });
   }
-  const nodes = world.resourceNodes
-    .filter((n) => n.node === kind)
-    .sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  const targets: { x: number; y: number; z: number; size: number }[] = container
+    ? containerSites(world.pois, gameContent())
+        .filter((c) => c.container === kind)
+        .map((c) => ({ x: c.x, y: c.y, z: c.z, size: 0.7 }))
+    : world.resourceNodes.filter((n) => n.node === kind);
+  const nodes = targets.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
   // The player looks down −Z at yaw 0, as the camera starts. Stand on the node's +Z side, a little
   // to its left, so the node is ahead and to the right (inside the facing cone) and the camera
   // over the shoulder sees it beside the player rather than behind them.
@@ -478,6 +624,28 @@ function spawnBesideLog(sim: Sim, world: WorldData): void {
   }
 }
 
+/** How far from the campfire's edge a test spawn stands (m), in its reach (#307). */
+const CAMPFIRE_SPAWN_GAP = 0.6;
+
+/**
+ * `?spawn=campfire`: the local player just south of the campfire, looking at it (−Z), so a
+ * campfire recipe can be made at once (#307: e2e and review captures).
+ */
+function spawnAtCampfire(sim: Sim): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const { x, z, radius } = sim.craftingStation;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, {
+    ...motion,
+    x,
+    z: z + radius + CAMPFIRE_SPAWN_GAP,
+    yaw: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+  });
+}
+
 /** How far from the camp stash's centre a test spawn stands (m): its edge in reach (1.6 m). */
 const STASH_SPAWN_DISTANCE = 1.8;
 /**
@@ -485,6 +653,32 @@ const STASH_SPAWN_DISTANCE = 1.8;
  * than for nodes, so a phone held sideways shows the crate beside the prompt, not under it.
  */
 const STASH_SPAWN_ANGLE = 0.8;
+
+/**
+ * Where `?spawn=chihuahua.<type>` places a wild chihuahua (#64): this far from the player,
+ * metres, and this far round to the right of straight ahead, radians, so the player's own body
+ * does not hide it from the follow camera. Within reach, so a test can make an offer at once.
+ */
+const WILD_AHEAD_DISTANCE = 1.5;
+const WILD_AHEAD_ANGLE = 0.55;
+
+/**
+ * `?spawn=chihuahua.<type>`: a wild chihuahua a few steps ahead of the local player, facing them,
+ * so the default camera frames both (#64: review captures). An unknown type places nothing.
+ */
+function spawnWildAhead(sim: Sim, chihuahuaId: string): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  // Yaw 0 faces -Z; turning right is a smaller yaw.
+  const yaw = motion.yaw - WILD_AHEAD_ANGLE;
+  const x = motion.x - Math.sin(yaw) * WILD_AHEAD_DISTANCE;
+  const z = motion.z - Math.cos(yaw) * WILD_AHEAD_DISTANCE;
+  try {
+    sim.spawnWildChihuahua(chihuahuaId, { x, z }, yaw + Math.PI);
+  } catch {
+    // Not a chihuahua type: nothing to place.
+  }
+}
 
 /**
  * Put the local player on the camp stash's far side from the fire, looking down −Z with the

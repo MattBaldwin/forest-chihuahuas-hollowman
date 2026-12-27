@@ -1,3 +1,4 @@
+import { PHASES } from '@fch/protocol';
 import { z } from 'zod';
 import { defineContentType, type ContentOf } from '../registry';
 import { ref } from '../schema/refs';
@@ -16,6 +17,13 @@ const EnemyTableType = defineContentType(
         z.object({
           enemy: ref('enemy'),
           weight: z.number().positive(),
+          /** Phases it spawns in (#44); every phase if absent. */
+          phases: z.array(z.enum(PHASES)).min(1).optional(),
+          /** It comes in a pack of `min` to `max` (#49), together; one at a time if absent. */
+          pack: z
+            .object({ min: z.number().int().min(1).max(12), max: z.number().int().min(1).max(12) })
+            .refine((p) => p.max >= p.min, 'pack.max must be at least pack.min')
+            .optional(),
         }),
       )
       .default([]),

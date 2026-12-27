@@ -39,7 +39,7 @@ function nutSkin() {
 export default defineItemModel({
   asset: 'models/items/lucky-acorn',
   uses: [],
-  async build() {
+  async build(kit) {
     const root = new Group();
     const nut = sweep({
       path: (t) => new Vector3(0, t * NUT, 0),
@@ -49,8 +49,8 @@ export default defineItemModel({
         const tip = t < 0.06 ? 0.4 + 0.6 * (t / 0.06) : 1;
         return R * shape * tip;
       },
-      lengthSegments: 80,
-      radialSegments: 64,
+      lengthSegments: kit.segments(80, 10),
+      radialSegments: kit.segments(64, 10),
       vScale: NUT,
     });
     root.add(
@@ -66,7 +66,16 @@ export default defineItemModel({
 
     // The cap: a shallow cup of overlapping scales.
     const capR = R * 1.08;
-    const cap = new SphereGeometry(capR, 96, 48, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    // Its scales are geometry: kept fine enough to read even on the ground.
+    const cap = new SphereGeometry(
+      capR,
+      kit.segments(96, 64),
+      kit.segments(48, 32),
+      0,
+      Math.PI * 2,
+      0,
+      Math.PI * 0.56,
+    );
     const pos = cap.getAttribute('position');
     const uv = cap.getAttribute('uv');
     const n = new Vector3();

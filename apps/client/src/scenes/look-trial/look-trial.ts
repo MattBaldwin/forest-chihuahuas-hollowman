@@ -1300,8 +1300,8 @@ export class LookTrial {
   }
 
   /** The viewer's own flashlight, once aimed: from its lens along `aim` to `point`. */
-  shine(lens: Vector3, aim: Vector3, point: Vector3, on: boolean): void {
-    this.air?.update(lens, aim, lens.distanceTo(point), on ? AIR * (1 - T.ltDay.value) : 0);
+  shine(lens: Vector3, aim: Vector3, point: Vector3, level: number): void {
+    this.air?.update(lens, aim, lens.distanceTo(point), level * AIR * (1 - T.ltDay.value));
   }
 
   /** Once a frame, after the camera has moved: draws only what it sees. */

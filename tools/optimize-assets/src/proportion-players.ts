@@ -1,6 +1,6 @@
 /**
  * pnpm assets:proportion-players: give the composed bodies adult proportions (issue #257) and
- * fit their garments (`garment-fit.ts`, issue #260).
+ * fit their garments (`garment-fit.ts`, issue #260) and shoes (`shoes.ts`, issue #262).
  *
  *   assets-src/.sources/composed/player-{male,female}.glb  →  assets-src/core/models/
  *
@@ -16,6 +16,7 @@ import { followShirt, garment, type Garment, settleLedges, tuckWaist } from './g
 import { createIO } from './optimize';
 import { invertAffine } from './player-bodies';
 import { proportionBody } from './proportion-bodies';
+import { fitShoes, lengthenTrousers, SHOE_SHAPES } from './shoes';
 
 const root = fileURLToPath(new URL('../../../assets-src/', import.meta.url));
 /** Where `compose-players.ts` leaves the bodies before they are proportioned. */
@@ -33,10 +34,16 @@ export async function proportionPlayers(log = console.log): Promise<void> {
     const tucked = tuckWaist(bottom, top, shape.depthAxis);
     followShirt(bottom, top);
     const ledges = settleLedges(bottom) + settleLedges(top);
+    const shoe = SHOE_SHAPES[name as keyof typeof SHOE_SHAPES];
+    const cuffs = lengthenTrousers(doc, shoe, invertAffine);
+    const shoes = fitShoes(doc, shoe, invertAffine);
     const out = join(root, `core/models/${name}.glb`);
     await mkdir(dirname(out), { recursive: true });
     await io.write(out, doc);
-    log(`core/models/${name}.glb proportioned (${tucked} waist vertices tucked, ${ledges} ledges)`);
+    log(
+      `core/models/${name}.glb proportioned (${tucked} waist vertices tucked, ${ledges} ledges, ` +
+        `shoes ${shoes} triangles, cuffs ${cuffs})`,
+    );
   }
 }
 

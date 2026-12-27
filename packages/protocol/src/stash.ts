@@ -18,6 +18,8 @@ export const STASH_CHANGE_REASONS = [
   'MOVED',
   /** A sim system took items (a thief, later). */
   'REMOVED',
+  /** The game put items in without a player (a test start or a loaded save, #306). */
+  'ADDED',
   /** Not a change: the whole stash, sent on join, reconnect or reload. */
   'SYNC',
 ] as const;

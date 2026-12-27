@@ -9,6 +9,8 @@ export default ItemType.define({
   stackSize: 20,
   weight: 1,
   usableBy: 'PLAYER',
+  // Two minutes of fire at tier 1's rate (#52).
+  fire: { fuelSeconds: 120 },
   asset: 'models/items/wood',
   icon: {
     paths: [

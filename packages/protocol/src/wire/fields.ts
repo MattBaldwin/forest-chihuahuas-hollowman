@@ -94,9 +94,11 @@ export const F = {
   HEALTH_MAX: 12,
   /** Combat phase index (bits 0–1), combat action index (bits 2+). */
   COMBAT_FLAGS: 13,
+  /** The tick an item rots away on, plus one; 0 when it never does (#37). */
+  ITEM_ROTS_AT: 14,
 } as const;
 
-export const FIELD_COUNT = 14;
+export const FIELD_COUNT = 15;
 
 /** The shape bit each field belongs to, in field order (the order fields are written). */
 export const FIELD_SHAPE: readonly number[] = [
@@ -114,6 +116,7 @@ export const FIELD_SHAPE: readonly number[] = [
   SHAPE.COMBAT,
   SHAPE.COMBAT,
   SHAPE.COMBAT,
+  SHAPE.ITEM,
 ];
 
 /**
@@ -135,6 +138,7 @@ export const FIELD_ORDER: readonly number[] = [
   F.HEALTH,
   F.HEALTH_MAX,
   F.COMBAT_FLAGS,
+  F.ITEM_ROTS_AT,
 ];
 
 /** Fields that are angles in `YAW_STEPS` per turn: deltas wrap around. */
@@ -222,13 +226,14 @@ export const snapshotFields = () =>
       appearance: 'roster',
       equipment: 'roster',
       light: 'roster',
+      downed: 'roster',
       pitch: 'wire',
       grounded: 'wire',
       movement: 'wire',
       connected: 'wire',
       stamina: 'wire',
     },
-    item: { itemId: 'wire', count: 'wire' },
+    item: { itemId: 'wire', count: 'wire', rotsAtTick: 'wire' },
     combat: { health: 'wire', healthMax: 'wire', action: 'wire', phase: 'wire' },
   }) as const satisfies {
     world: Record<keyof WorldSnapshot, Carrier>;
@@ -278,6 +283,8 @@ export function toWire(state: EntityState, origin: number): WireEntity {
     shape |= SHAPE.ITEM;
     itemId = state.item.itemId;
     values[F.ITEM_COUNT] = quant(state.item.count, 1);
+    const rotsAt = state.item.rotsAtTick;
+    values[F.ITEM_ROTS_AT] = rotsAt === undefined ? 0 : quant(rotsAt + 1, 1);
   }
   const k = state.combat;
   if (k) {
@@ -297,6 +304,7 @@ export interface PlayerIdentity {
   appearance: NonNullable<EntityState['player']>['appearance'];
   equipment?: NonNullable<EntityState['player']>['equipment'];
   light?: NonNullable<EntityState['player']>['light'];
+  downed?: NonNullable<EntityState['player']>['downed'];
 }
 
 /**
@@ -337,9 +345,12 @@ export function fromWire(w: WireEntity, identity: PlayerIdentity | undefined): E
     }
     if (identity?.equipment) state.player.equipment = identity.equipment;
     if (identity?.light) state.player.light = identity.light;
+    if (identity?.downed) state.player.downed = identity.downed;
   }
   if (w.shape & SHAPE.ITEM) {
     state.item = { itemId: w.itemId, count: q[F.ITEM_COUNT] as number };
+    const rotsAt = q[F.ITEM_ROTS_AT] as number;
+    if (rotsAt > 0) state.item.rotsAtTick = rotsAt - 1;
   }
   if (w.shape & SHAPE.COMBAT) {
     const flags = q[F.COMBAT_FLAGS] as number;

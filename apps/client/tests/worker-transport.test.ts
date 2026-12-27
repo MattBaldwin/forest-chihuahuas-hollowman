@@ -12,7 +12,10 @@ import {
 import * as simModule from '@fch/sim';
 import { testStaticWorld } from '@fch/sim/test-arena';
 import { describe, expect, it, vi } from 'vitest';
+import { DeathRulesType } from '@fch/content';
+import { gameContent } from '../src/content';
 import { LOCAL_PLAYER_ID, LocalGameHost } from '../src/net/local-host';
+import { sparDownRules } from '../src/net/sparring';
 import { WorkerTransport, type WorkerPort } from '../src/net/worker-transport';
 import { transferables, type FromWorker, type ToWorker } from '../src/net/worker/messages';
 
@@ -215,6 +218,44 @@ describe('LocalGameHost', () => {
     }
     const events = sent.flatMap((m) => (m.type === 'EVENTS' ? m.events : []));
     expect(events.some((e) => e.type === 'ATTACK_STARTED')).toBe(true);
+    host.stop();
+  });
+
+  it('?spar=down (#42): the executioner comes once you walk away, downs you once; you wake at camp', async () => {
+    const sent: ServerMessage[] = [];
+    let now = 0;
+    const rules = sparDownRules(gameContent().all(DeathRulesType)[0]!);
+    const host = new LocalGameHost(
+      { ...options, bots: 0, downedRulesOn: true, sparring: { downYou: true, deathRules: rules } },
+      (m) => sent.push(m),
+      () => now,
+    );
+    await host.start(simModule, false);
+    const events = () => sent.flatMap((m) => (m.type === 'EVENTS' ? m.events : []));
+    const step = (ticks: number) => {
+      for (let i = 0; i < ticks; i++) {
+        now += 50;
+        host.update();
+      }
+    };
+    // Nobody stands in the way, and nobody comes while the player stays where they started.
+    expect(Object.values(decodeAll(sent).at(-1)!.entities).map((e) => e.kind)).toEqual(['PLAYER']);
+    step(100);
+    expect(events().some((e) => e.type === 'PLAYER_DOWNED')).toBe(false);
+    // Walked away: the executioner appears beside them and downs them.
+    const sim = (host as unknown as { sim: simModule.Sim }).sim;
+    const at = sim.getPlayerMotion(LOCAL_PLAYER_ID)!;
+    sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...at, x: at.x + 6 });
+    step(600);
+    const downed = events().filter((e) => e.type === 'PLAYER_DOWNED');
+    expect(downed.length).toBeGreaterThan(0);
+    // It stands down: the full (team-length) bleed-out runs, then they wake at camp, once.
+    step(rules.bleedOutSeconds * 20 + 40);
+    const woke = events().filter((e) => e.type === 'PLAYER_RESPAWNED');
+    expect(woke).toHaveLength(1);
+    expect(
+      events().filter((e) => e.type === 'PLAYER_DOWNED' && e.reason === 'DOWNED'),
+    ).toHaveLength(1);
     host.stop();
   });
 });

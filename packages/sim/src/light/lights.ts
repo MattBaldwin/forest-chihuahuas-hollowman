@@ -29,6 +29,8 @@ export interface LightView {
   charge: number;
   chargeMax: number;
   drainPerSecond: number;
+  /** Lit and running low (#380). */
+  low: boolean;
 }
 
 export function hasLight(c: Components, eid: number): boolean {
@@ -39,6 +41,22 @@ export function hasLight(c: Components, eid: number): boolean {
 export function isLit(c: Components, eid: number): boolean {
   const L = c.LightSource;
   return L.on[eid] === true && (L.fuel[eid] as number) > 0;
+}
+
+/**
+ * Whether the entity's light is lit and running low (#380): its fuel left lasts no more than its
+ * kind's `low.secondsLeft` at its drain. A light that never runs out is never low. Derived, so it
+ * needs no state of its own: it starts as the fuel crosses the line and ends when the light goes
+ * off, runs dry or is refilled.
+ */
+export function isLow(c: Components, eid: number): boolean {
+  const L = c.LightSource;
+  if (!isLit(c, eid)) return false;
+  const seconds = L.lowSeconds[eid] ?? 0;
+  const fuel = L.fuel[eid] as number;
+  return (
+    seconds > 0 && Number.isFinite(fuel) && fuel <= (L.drainPerSecond[eid] as number) * seconds
+  );
 }
 
 /**
@@ -65,6 +83,7 @@ export function attachLight(
   L.fuel[eid] = capacity;
   L.fuelMax[eid] = capacity;
   L.drainPerSecond[eid] = def.fuel?.drainPerSecond ?? 0;
+  L.lowSeconds[eid] = def.fuel ? (def.low?.secondsLeft ?? 0) : 0;
   L.buttonHeld[eid] = false;
   L.switchedAt[eid] = -Infinity;
   L.cooldownTicks[eid] = Math.max(0, cooldownTicks);
@@ -92,6 +111,7 @@ export function lightChangedEvent(
     charge: finite ? (L.fuel[eid] as number) : 0,
     chargeMax: finite ? max : 0,
     drainPerSecond: finite ? (L.drainPerSecond[eid] as number) : 0,
+    ...(isLow(c, eid) ? { low: true as const } : {}),
   };
 }
 
@@ -184,6 +204,19 @@ export function lightFrom(
   return level;
 }
 
+/**
+ * Whether nothing solid stands between two points (#44): a light query given one leaves out every
+ * source whose light the static world (trunks, rocks, ground) blocks from the point.
+ */
+export type LightLineCheck = (
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+) => boolean;
+
 export interface LightDeps {
   readonly world: World;
   readonly c: Components;
@@ -208,9 +241,23 @@ export interface LightActions {
   toggle(eid: number, on?: boolean): IntentOutcome;
   /**
    * The light level at a point, 0–1: the sky's light for the phase plus every lit source near it
-   * (`lightFrom`), capped at 1. `exclude` leaves one entity's light out.
+   * (`lightFrom`), capped at 1. `exclude` leaves one entity's light out. With `clear`, a source
+   * counts only if nothing solid stands between it and the point (#44: shadows).
    */
-  levelAt(position: { x: number; y: number; z: number }, exclude?: number): number;
+  levelAt(
+    position: { x: number; y: number; z: number },
+    exclude?: number,
+    clear?: LightLineCheck,
+  ): number;
+  /**
+   * The light at a point from lit sources only (fires, lanterns, flashlights), without the sky's,
+   * capped at 1 (#44: creatures that answer light answer these, never daylight).
+   */
+  sourceLevelAt(
+    position: { x: number; y: number; z: number },
+    exclude?: number,
+    clear?: LightLineCheck,
+  ): number;
   /**
    * Whether an entity stands in light: the level at its chest reaches `litThreshold`. Its own
    * beam does not count (it lights what it points at), but its own torch or lantern does.
@@ -240,17 +287,39 @@ export function createLightActions(deps: LightDeps): LightActions {
       charge: L.fuel[eid] as number,
       chargeMax: L.fuelMax[eid] as number,
       drainPerSecond: L.drainPerSecond[eid] as number,
+      low: isLow(c, eid),
     };
   };
 
-  const levelAt = (p: { x: number; y: number; z: number }, exclude?: number): number => {
-    let level = config.ambient[deps.phase()] ?? 0;
+  type Point = { x: number; y: number; z: number };
+  const sum = (p: Point, from: number, exclude?: number, clear?: LightLineCheck): number => {
+    let level = from;
     for (const eid of query(world, [L])) {
       if (eid === exclude || level >= 1) continue;
-      level += lightFrom(c, eid, p.x, p.y, p.z, config.coneSoftness);
+      const add = lightFrom(c, eid, p.x, p.y, p.z, config.coneSoftness);
+      // Only a source that lights the point costs a ray, and only when the caller asks.
+      if (
+        add > 0 &&
+        clear &&
+        !clear(
+          c.Transform.x[eid] as number,
+          (c.Transform.y[eid] as number) + (L.height[eid] as number),
+          c.Transform.z[eid] as number,
+          p.x,
+          p.y,
+          p.z,
+        )
+      ) {
+        continue;
+      }
+      level += add;
     }
     return Math.min(1, level);
   };
+  const levelAt = (p: Point, exclude?: number, clear?: LightLineCheck): number =>
+    sum(p, config.ambient[deps.phase()] ?? 0, exclude, clear);
+  const sourceLevelAt = (p: Point, exclude?: number, clear?: LightLineCheck): number =>
+    sum(p, 0, exclude, clear);
 
   const toggle = (eid: number, on?: boolean): IntentOutcome => {
     const result = switchLight(c, eid, on, deps.tick());
@@ -290,10 +359,12 @@ export function createLightActions(deps: LightDeps): LightActions {
         radius: L.radius[eid] as number,
         intensity: L.intensity[eid] as number,
         cone: L.cone[eid] as number,
+        ...(isLow(c, eid) ? { low: true as const } : {}),
       };
     },
     toggle,
     levelAt,
+    sourceLevelAt,
     isInLight(eid) {
       const T = c.Transform;
       if (T.x[eid] === undefined) return false;

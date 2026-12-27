@@ -45,10 +45,10 @@ export class PhaseClock {
     this.value = PhaseClock.start(pace, nowMs, 'DAY');
   }
 
-  private static start(pace: PhasePace, nowMs: number, phase: Phase): PhaseClockState {
+  private static start(pace: PhasePace, nowMs: number, phase: Phase, day = 1): PhaseClockState {
     return {
       phase,
-      day: 1,
+      day,
       startedAtMs: nowMs,
       endsAtMs: nowMs + phaseMs(pace, phase),
       days: pace.days,
@@ -61,11 +61,13 @@ export class PhaseClock {
 
   /**
    * Start over on Day 1 under a new pace (the game's session length was chosen). The day starts
-   * at `DAY` unless `phase` says otherwise (a test launch that starts at night, #215).
+   * at `DAY` unless `phase` says otherwise (a test launch that starts at night, #215), and on
+   * day 1 unless `day` says otherwise (a test start or a loaded save, #306).
    */
-  reset(pace: PhasePace, nowMs = 0, phase: Phase = 'DAY'): void {
+  reset(pace: PhasePace, nowMs = 0, phase: Phase = 'DAY', day = 1): void {
+    if (!(Number.isSafeInteger(day) && day >= 1)) throw new RangeError(`reset: bad day ${day}`);
     this.pace = pace;
-    this.value = PhaseClock.start(pace, nowMs, phase);
+    this.value = PhaseClock.start(pace, nowMs, phase, day);
   }
 
   /** The pace the clock runs at. */
@@ -98,6 +100,20 @@ export class PhaseClock {
         endsAtMs: this.value.endsAtMs,
         days: this.pace.days,
       });
+    }
+    return out;
+  }
+
+  /**
+   * Run the clock on to the start of the next `phase` now (a team wipe runs on to dawn, #42):
+   * each phase on the way ends at `nowMs`, so its `PHASE_CHANGED` fires in order. Nothing
+   * happens if it is already `phase`.
+   */
+  skipTo(phase: Phase, nowMs: number, tick: number): PhaseChangedEvent[] {
+    const out: PhaseChangedEvent[] = [];
+    while (this.value.phase !== phase) {
+      this.value = { ...this.value, endsAtMs: Math.min(this.value.endsAtMs, nowMs) };
+      out.push(...this.advance(nowMs, tick));
     }
     return out;
   }

@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { Document } from '@gltf-transform/core';
 import { PIECES } from '../src/compose-players';
 import { BODY_SHAPES } from '../src/body-shapes';
-import { garment, lowest, radiusAt, sliceAt } from '../src/garment-fit';
+import { type Garment, garment, lowest, radiusAt, sliceAt } from '../src/garment-fit';
 import { createIO } from '../src/optimize';
-import { HEAD_MOUNT, invertAffine } from '../src/player-bodies';
+import { SHOE, SHOE_SHAPES } from '../src/shoes';
+import { HEAD_MOUNT, invertAffine, type Vec3 } from '../src/player-bodies';
 
 const models = fileURLToPath(
   new URL('../../../apps/client/public/assets/core/models/', import.meta.url),
@@ -142,6 +143,89 @@ describe('shipped player bodies', () => {
       const crown = Math.max(...g.points.map((p) => p[1]));
       const ledges = g.points.filter((p, i) => p[1] < crown * 0.7 && g.up[i]! > 0.8);
       expect(ledges).toEqual([]);
+    });
+
+    it(`${name}.glb: the boots have a sole, a toe, laces and no bare ankle (#262)`, async () => {
+      const doc = await (await createIO()).read(`${models}${name}.glb`);
+      const last = SHOE_SHAPES[name as keyof typeof SHOE_SHAPES];
+      const feet = doc
+        .getRoot()
+        .listNodes()
+        .find((n) => n.getSkin() && n.getName().endsWith('_Feet'))!;
+      const materials = feet
+        .getMesh()!
+        .listPrimitives()
+        .map((p) => p.getMaterial()!.getName());
+      expect(materials.sort()).toEqual(['ShoeLaces', 'ShoeTrim', 'Shoes']);
+
+      const [upper, trim, laces, legs] = ['Shoes', 'ShoeTrim', 'ShoeLaces', 'Bottom'].map((m) =>
+        garment(doc, m, invertAffine),
+      ) as [Garment, Garment, Garment, Garment];
+      const span = (ps: readonly Vec3[], a: 0 | 1 | 2) =>
+        Math.max(...ps.map((p) => p[a])) - Math.min(...ps.map((p) => p[a]));
+      const left = trim.points.filter((p) => p[0] > 0);
+      const above = (p: Vec3) => p[1] - last.ground;
+      const along = (p: Vec3) => (p[2] - last.heel) / (last.toe - last.heel);
+      // A flat sole under the whole foot, on the ground, standing out past the upper.
+      const sole = left.filter((p) => above(p) < SHOE.heelSole + 0.005);
+      expect(span(sole, 2)).toBeCloseTo(last.toe - last.heel, 2);
+      expect(lowest(trim)).toBeCloseTo(last.ground, 2);
+      expect(span(sole, 0)).toBeGreaterThan(
+        span(
+          upper.points.filter((p) => p[0] > 0),
+          0,
+        ),
+      );
+      // Narrower at the heel than at the ball: a foot, not a slab.
+      const width = (from: number, to: number) =>
+        span(
+          sole.filter((p) => along(p) > from && along(p) < to),
+          0,
+        );
+      expect(width(0.05, 0.35) / width(0.6, 0.9)).toBeLessThan(0.8);
+      // Rounded at the toes, not a box: the last 5% is under two thirds of the ball's width.
+      expect(width(0.95, 1.01) / width(0.6, 0.9)).toBeLessThan(0.67);
+      // Cut away under the arch, in front of a heel block that stands on the ground.
+      const under = (from: number, to: number) =>
+        Math.min(...left.filter((p) => along(p) > from && along(p) < to).map(above));
+      expect(under(0, 0.2)).toBeLessThan(0.002);
+      expect(under(0.22, 0.3)).toBeGreaterThan(0.012);
+      expect(under(0.5, 0.75)).toBeLessThan(0.003);
+      // The toes lift a little.
+      expect(under(0.99, 1.01)).toBeGreaterThan(0.008);
+      // A cap over the toes, and laces on top of the foot.
+      expect(left.some((p) => along(p) > 0.85 && above(p) > 0.05)).toBe(true);
+      expect(laces.points.length).toBeGreaterThan(20);
+      expect(laces.points.every((p) => above(p) > 0.06 && along(p) < 0.7)).toBe(true);
+      // They lie flat: none stands more than 4 mm clear of the boot under it.
+      const leftLaces = laces.points.filter((p) => p[0] > 0);
+      const leatherAt = (x: number, z: number): number => {
+        let top = -Infinity;
+        for (let t = 0; t < upper.indices.length; t += 3) {
+          const [a, b, c] = [0, 1, 2].map((k) => upper.points[upper.indices[t + k]!]!) as Vec3[];
+          const [bx, bz, cx, cz] = [b![0] - a![0], b![2] - a![2], c![0] - a![0], c![2] - a![2]];
+          const d = bx * cz - cx * bz;
+          const u = ((x - a![0]) * cz - cx * (z - a![2])) / d;
+          const v = (bx * (z - a![2]) - (x - a![0]) * bz) / d;
+          if (u < 0 || v < 0 || u + v > 1) continue;
+          top = Math.max(top, a![1] + u * (b![1] - a![1]) + v * (c![1] - a![1]));
+        }
+        return top;
+      };
+      const proud = leftLaces.map((p) => p[1] - leatherAt(p[0], p[2]));
+      expect(Math.max(...proud)).toBeLessThan(0.004);
+      // A low, broad heel.
+      const heelTop = Math.max(...sole.filter((p) => along(p) < 0.02).map(above));
+      expect(width(0, 0.2) / heelTop).toBeGreaterThan(1.8);
+      // Leather darker than denim (#4a5260), rubber darker than the leather.
+      const [leather, rubber] = [upper, trim].map((g) => {
+        const [r, green, b] = g.prim.getMaterial()!.getBaseColorFactor();
+        return 0.2126 * r + 0.7152 * green + 0.0722 * b;
+      }) as [number, number];
+      expect(leather).toBeLessThan(0.084 / 2);
+      expect(rubber).toBeLessThan(leather / 2);
+      // The hem hangs below the collar.
+      expect(lowest(legs) - last.ground).toBeLessThan(SHOE.collarSide - 0.02);
     });
   }
 });

@@ -210,6 +210,17 @@ const skin: SurfaceSpec = {
 };
 /** Garment-scale folds over every fabric. */
 const folds = { detail: 'textures/cloth-folds-detail', tile: 0.45, normalScale: 0.75 };
+/** The boots' laces and rubber (#262). Fully rough: by the fire, any shine showed more than the colour. */
+const rough: SurfaceSpec = {
+  kind: 'cloth',
+  detail: 'textures/leather-detail',
+  macro: { ...folds, normalScale: 0.3 },
+  tile: 0.4,
+  normalScale: 0.6,
+  roughness: 1,
+  roughnessDetail: 0.5,
+  albedoDetail: 0.5,
+};
 const hair: SurfaceSpec = {
   kind: 'hair',
   detail: 'textures/hair-detail',
@@ -257,17 +268,9 @@ const PLAYER_SURFACES: Readonly<Record<string, SurfaceSpec>> = {
     roughnessDetail: 0.9,
     albedoDetail: 0.8,
   },
-  // The soles: the shoes' leather, so they take light as the rest of the body does (#260).
-  ShoeTrim: {
-    kind: 'cloth',
-    detail: 'textures/leather-detail',
-    macro: { ...folds, normalScale: 0.3 },
-    tile: 0.4,
-    normalScale: 0.6,
-    roughness: 0.8,
-    roughnessDetail: 0.5,
-    albedoDetail: 0.5,
-  },
+  // Shaded like the shoes' leather, so they take light as the rest of the body does (#260).
+  ShoeTrim: { ...rough, metalness: 0.8 },
+  ShoeLaces: rough,
   // Scalp hair (its mass and sculpted locks) is stylized and painted: smooth shading (no strand
   // normals or roughness streaks), its colour broken up by the build's painted clumps, and a
   // broad, soft sheen that wanders slowly over the hair rather than a sharp, ruled band.
@@ -323,8 +326,11 @@ const PLAYER_APPEARANCE: RigAppearance = {
     FacialHairShell: 'facialHair',
     Top: 'primary',
     Bottom: 'secondary',
-    Shoes: 'accent',
+    // The boots are brown leather whatever the outfit: in a pale accent they read as bare feet (#262).
+    ShoeLaces: 'accent',
   },
+  // Trodden laces: at full strength a pale accent glowed in a flashlight (#262).
+  shades: { ShoeLaces: 0.25 },
   surfaces: PLAYER_SURFACES,
   faces: [],
   parts: {

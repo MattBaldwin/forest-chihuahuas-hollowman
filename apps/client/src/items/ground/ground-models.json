@@ -1,0 +1,84 @@
+{
+  "models": {
+    "models/items/bone": {
+      "hash": "754e20d48d8e4515",
+      "triangles": 2352,
+      "bytes": 21408
+    },
+    "models/items/camp-jacket": {
+      "hash": "e9128e2d0cb8f739",
+      "triangles": 13912,
+      "bytes": 102688
+    },
+    "models/items/cloth": {
+      "hash": "9e0b0bd218be489b",
+      "triangles": 6924,
+      "bytes": 56852
+    },
+    "models/items/fiber": {
+      "hash": "3435c81d208c6560",
+      "triangles": 5580,
+      "bytes": 38548
+    },
+    "models/items/flashlight-battery": {
+      "hash": "bd970fb41b2b815e",
+      "triangles": 4184,
+      "bytes": 35840
+    },
+    "models/items/hiking-boots": {
+      "hash": "4165879398999199",
+      "triangles": 2654,
+      "bytes": 35532
+    },
+    "models/items/lucky-acorn": {
+      "hash": "b38ed024a5372b5b",
+      "triangles": 5352,
+      "bytes": 63520
+    },
+    "models/items/marshmallow": {
+      "hash": "c875d324a46dfbf1",
+      "triangles": 2166,
+      "bytes": 18888
+    },
+    "models/items/rock": {
+      "hash": "75375fae2263a93d",
+      "triangles": 1440,
+      "bytes": 14700
+    },
+    "models/items/scrap-metal": {
+      "hash": "ee2d28d61dbd334f",
+      "triangles": 10368,
+      "bytes": 64440
+    },
+    "models/items/splitting-maul": {
+      "hash": "2d9c4b8f41d68012",
+      "triangles": 15608,
+      "bytes": 95164
+    },
+    "models/items/stick": {
+      "hash": "4f9224ea1cec4e95",
+      "triangles": 1460,
+      "bytes": 18976
+    },
+    "models/items/stone": {
+      "hash": "e3087473aebb3b56",
+      "triangles": 1768,
+      "bytes": 18840
+    },
+    "models/items/torch": {
+      "hash": "7f7590123c4fcbe9",
+      "triangles": 3104,
+      "bytes": 27296
+    },
+    "models/items/wood": {
+      "hash": "d62f12389a6d0b80",
+      "triangles": 8624,
+      "bytes": 55036
+    },
+    "models/items/work-gloves": {
+      "hash": "e5a875380c4ad093",
+      "triangles": 612,
+      "bytes": 9224
+    }
+  }
+}

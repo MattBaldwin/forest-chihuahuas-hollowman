@@ -1,7 +1,7 @@
 import { Group, Mesh, MeshPhysicalMaterial, Vector3 } from 'three';
 import { deform, displace, line, paint, roundedProfile, sweep } from '../kit/geometry';
 import { fbm3, noise3 } from '../kit/noise';
-import { defineItemModel } from '../model';
+import { defineItemModel, type ItemModelKit } from '../model';
 
 /**
  * Three marshmallows, slightly squashed, one toasted gold and brown on one side: soft, powdery
@@ -11,13 +11,13 @@ import { defineItemModel } from '../model';
 const H = 0.03;
 const R = 0.0165;
 
-function mallow(seed: number, squash: number, toast: number) {
+function mallow(kit: ItemModelKit, seed: number, squash: number, toast: number) {
   const g = sweep({
     path: line(new Vector3(0, -H / 2, 0), new Vector3(0, H / 2, 0)),
     radius: (t, a) =>
       roundedProfile(t, H, R, 0.0075) * (1 + 0.025 * noise3(a * 1.5, t * 3, 0, seed)),
-    lengthSegments: 64,
-    radialSegments: 64,
+    lengthSegments: kit.segments(64, 8),
+    radialSegments: kit.segments(64, 10),
     uRepeat: 2,
     vScale: 0.05,
   });
@@ -42,7 +42,7 @@ function mallow(seed: number, squash: number, toast: number) {
 export default defineItemModel({
   asset: 'models/items/marshmallow',
   uses: [],
-  async build() {
+  async build(kit) {
     const powder = new MeshPhysicalMaterial({
       color: 0xf3eee4,
       roughness: 0.92,
@@ -52,13 +52,13 @@ export default defineItemModel({
       vertexColors: true,
     });
     const root = new Group();
-    const a = new Mesh(mallow(1, 0.12, 0), powder);
+    const a = new Mesh(mallow(kit, 1, 0.12, 0), powder);
     a.position.set(-0.012, 0.004, -0.012);
     a.rotation.set(0.1, 0, 0.08);
-    const b = new Mesh(mallow(2, 0.2, 0), powder);
+    const b = new Mesh(mallow(kit, 2, 0.2, 0), powder);
     b.position.set(0.02, -0.006, -0.004);
     b.rotation.set(Math.PI / 2, 0.4, 0.1);
-    const c = new Mesh(mallow(3, 0.16, 1), powder);
+    const c = new Mesh(mallow(kit, 3, 0.16, 1), powder);
     c.position.set(-0.006, -0.009, 0.022);
     c.rotation.set(Math.PI / 2 - 0.15, -2.2, 0);
     root.add(a, b, c);

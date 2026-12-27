@@ -194,12 +194,18 @@ describe('sim physics integration', () => {
     expect(sim.systemNames).toEqual([
       'phase-clock',
       'input',
+      'observation', // #45: who looks at what, before the AI reads it
+      'enemy-ai', // #44: before combat control, which acts on its buttons
       'combat-control',
       'player-movement',
+      'enemy-movement', // #44: after combat control's movement modifiers
       'character-motor',
       'physics-step',
       'combat-hits',
+      'downed', // #42: after combat has dealt the tick's blows
       'light',
+      'campfire', // #52: after the light system burnt the fire's fuel
+      'mark', // #51: after the AI decided who it went for
       'interaction',
       'xp-awards',
     ]);

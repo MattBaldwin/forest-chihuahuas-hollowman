@@ -63,17 +63,15 @@ async function twoPlayersInGame(
   opened.push(bo);
   await bo.getByTestId('join-submit').click();
   await expect(bo.getByTestId('lobby-player')).toHaveCount(2);
-  // On by default, with the notice that chat goes to an AI service.
+  // On by default. The AI disclosure is in the privacy notice, not the lobby (#244).
   for (const page of [ana, bo]) {
     await expect(page.getByTestId('setting-hollowman-listens')).toBeChecked();
-    await expect(page.getByTestId('hollowman-notice')).toContainText('AI service');
   }
   if (!listens) {
     // The box follows the server's lobby state, so it changes after the round trip.
     await ana.getByTestId('setting-hollowman-listens').click();
     await expect(ana.getByTestId('setting-hollowman-listens')).not.toBeChecked();
     await expect(bo.getByTestId('setting-hollowman-listens')).not.toBeChecked();
-    await expect(bo.getByTestId('hollowman-notice')).toContainText('nothing is sent');
   }
   await bo.getByTestId('lobby-ready').click();
   await ana.getByTestId('lobby-start').click();

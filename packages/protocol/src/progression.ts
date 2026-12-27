@@ -17,6 +17,8 @@ export const XP_SOURCES = [
   'CAMP_UPGRADE',
   /** Not an award: the player's whole progression, sent on join, reconnect or reload. */
   'SYNC',
+  /** Not earned in play: the game started further along (a test start or a loaded save, #306). */
+  'START',
 ] as const;
 export type XpSource = (typeof XP_SOURCES)[number];
 

@@ -19,6 +19,7 @@ import {
 import { PHASES, type EntityId, type EntityState, type SimEvent } from '@fch/protocol';
 import type { Camera } from 'three';
 import type { StoreApi } from 'zustand/vanilla';
+import { enemyIdOf, enemyStoreVersion } from '../state/enemy-store';
 import type { ClientGameState } from '../state/game-store';
 import type { AudioEngine } from './engine';
 import {
@@ -32,6 +33,18 @@ import {
 } from './mix';
 import { isLocalCombat, MusicDirector, musicStateFor } from './music';
 import { LoopVoice, playOneShot } from './voices';
+
+/** A wild chihuahua's bark and growl (#64), and how high its mouth is, metres. */
+const CHIHUAHUA_BARK = 'sound.chihuahua-bark';
+const CHIHUAHUA_GROWL = 'sound.chihuahua-growl';
+const CHIHUAHUA_MOUTH_HEIGHT = 0.25;
+/** A thief got something from the camp (#50): unpanned, for everyone. */
+const THEFT_STAB = 'sound.theft-stab';
+/** The local player's flashlight starts to falter, and dies (#380): only its holder hears. */
+const FLASHLIGHT_CUES: Partial<Record<string, string>> = {
+  LOW: 'sound.flashlight-low',
+  EMPTY: 'sound.flashlight-dies',
+};
 
 export interface GameAudioOptions {
   engine: AudioEngine;
@@ -82,6 +95,9 @@ interface EntityVoice {
   entityId: EntityId;
   emitter: SoundEmitterDef;
   layers: EmitterLayerVoice[];
+  /** This frame: whether it may sound, and its distance from the listener (m). */
+  active: boolean;
+  distance: number;
 }
 
 /** What the bridge is doing, for tests and the e2e checks. */
@@ -96,6 +112,23 @@ export interface GameAudioDebug {
 }
 
 const EPS = 1e-4;
+
+/**
+ * Whether `ev` is among the `maxVoices` nearest sounding voices of its emitter (#49: a pack of
+ * Rattlers is as many loops as the emitter allows, the nearest ones). Ties go to the earlier.
+ */
+function withinVoices(voices: readonly EntityVoice[], index: number): boolean {
+  const ev = voices[index]!;
+  const max = ev.emitter.maxVoices;
+  if (max === undefined) return true;
+  let nearer = 0;
+  for (let i = 0; i < voices.length; i++) {
+    const o = voices[i]!;
+    if (i === index || o.emitter !== ev.emitter || !o.active) continue;
+    if (o.distance < ev.distance || (o.distance === ev.distance && i < index)) nearer++;
+  }
+  return nearer < max;
+}
 
 export class GameAudio {
   private readonly engine: AudioEngine;
@@ -122,6 +155,8 @@ export class GameAudio {
   private readonly fireLayers: EmitterLayerVoice[] = [];
   private readonly fireHeight: number;
   private readonly entityEmitters: SoundEmitterDef[];
+  /** The enemy store's version at the last entity sync (#49: which enemy each is). */
+  private enemiesSeen = -1;
   private readonly entityVoices: EntityVoice[] = [];
   private readonly sounds: Map<string, SoundDef>;
 
@@ -231,6 +266,7 @@ export class GameAudio {
 
   /** At the tick rate (store changes): attach and detach entity emitters, find enemies. */
   private syncEntities(state: ClientGameState): void {
+    this.enemiesSeen = enemyStoreVersion();
     const entities = state.entities;
     // Drop voices whose entity is gone.
     for (let i = this.entityVoices.length - 1; i >= 0; i--) {
@@ -252,11 +288,15 @@ export class GameAudio {
       }
       for (const emitter of this.entityEmitters) {
         if (emitter.anchor.type !== 'ENTITY' || emitter.anchor.kind !== entity.kind) continue;
+        // One enemy type's own sound (#49) waits until the authority says which enemy this is.
+        if (emitter.anchor.enemy !== undefined && emitter.anchor.enemy !== enemyIdOf(id)) continue;
         if (this.entityVoices.some((v) => v.entityId === id && v.emitter === emitter)) continue;
         this.entityVoices.push({
           entityId: id,
           emitter,
           layers: emitter.layers.map((l) => this.layerVoice(l)),
+          active: false,
+          distance: Infinity,
         });
       }
     }
@@ -272,9 +312,59 @@ export class GameAudio {
       start = i === -1 ? 0 : i + 1;
     }
     for (let i = start; i < events.length; i++) {
-      if (isLocalCombat(events[i]!, state.localEntityId)) this.lastCombatAt = this.clock;
+      const e = events[i]!;
+      if (isLocalCombat(e, state.localEntityId)) this.lastCombatAt = this.clock;
+      this.voiceOf(e, state);
     }
     this.lastEvent = events.at(-1) ?? null;
+  }
+
+  /**
+   * A wild chihuahua's voice (#64), from where it is: its bark (heard from up to its event's
+   * radius, so players can find it) and the growl that warns before it bites. And the stab of a
+   * theft from camp (#50), unpanned.
+   */
+  private voiceOf(e: SimEvent, state: ClientGameState): void {
+    if (e.type === 'ENEMY_STOLE') {
+      if (!this.engine.running) return;
+      this.oneShots++;
+      void playOneShot(this.engine, this.sound(THEFT_STAB), { random: this.random });
+      return;
+    }
+    // Private (`audience`): the authority sends each client only its own player's light.
+    if (e.type === 'LIGHT_CHANGED') {
+      const cue = e.audience !== undefined ? FLASHLIGHT_CUES[e.reason] : undefined;
+      if (!cue || !this.engine.running) return;
+      this.oneShots++;
+      void playOneShot(this.engine, this.sound(cue), { random: this.random });
+      return;
+    }
+    let at: { x: number; y: number; z: number } | undefined;
+    let sound: string | undefined;
+    if (e.type === 'CHIHUAHUA_BARKED') {
+      at = e;
+      sound = CHIHUAHUA_BARK;
+    } else if (e.type === 'CREATURE_WARNED') {
+      const entity = state.entities[e.entityId];
+      if (entity?.kind === 'CHIHUAHUA' && entity.transform) {
+        at = entity.transform;
+        sound = CHIHUAHUA_GROWL;
+      }
+    }
+    if (!at || !sound || !this.engine.running) return;
+    const me = state.localEntityId === null ? undefined : state.entities[state.localEntityId];
+    const t = me?.transform;
+    const away = t ? Math.hypot(at.x - t.x, at.z - t.z) : 0;
+    occlusion(away, 0, this.occ);
+    this.oneShots++;
+    void playOneShot(this.engine, this.sound(sound), {
+      x: at.x,
+      y: at.y + CHIHUAHUA_MOUTH_HEIGHT,
+      z: at.z,
+      gain: this.occ.gain,
+      cutoff: this.occ.cutoff,
+      random: this.random,
+    });
   }
 
   /** Per frame. */
@@ -282,6 +372,8 @@ export class GameAudio {
     this.clock += dt;
     if (!this.engine.running) return;
     const state = this.store.getState();
+    // Learnt which enemy some are since (#49): give them their own sounds.
+    if (this.enemiesSeen !== enemyStoreVersion()) this.syncEntities(state);
 
     // The listener: the camera's position and orientation (from its world matrix).
     const camera = this.camera();
@@ -378,26 +470,31 @@ export class GameAudio {
     const fireDist = Math.hypot(lx, ly - fireY, lz);
     this.steer(this.fireLayers, fireDist, 0, fireY, 0, lx, lz, dt);
 
-    // Entity emitters (footsteps on moving players, ...).
-    for (let i = 0; i < this.entityVoices.length; i++) {
-      const ev = this.entityVoices[i]!;
+    // Entity emitters (footsteps on moving players, a Rattler's rattle, ...). First where each
+    // is; then each sounds unless it is past its emitter's `maxVoices` nearest (#49).
+    const voices = this.entityVoices;
+    for (let i = 0; i < voices.length; i++) {
+      const ev = voices[i]!;
       const entity: EntityState | undefined = state.entities[ev.entityId];
       const t = entity?.transform;
       const anchor = ev.emitter.anchor;
-      const active =
+      ev.active =
         !!t &&
         anchor.type === 'ENTITY' &&
         (!anchor.movement || (!!entity.player && anchor.movement.includes(entity.player.movement)));
-      if (!t || !active) {
+      ev.distance = t ? Math.hypot(t.x - lx, t.y + ev.emitter.height - ly, t.z - lz) : Infinity;
+    }
+    for (let i = 0; i < voices.length; i++) {
+      const ev = voices[i]!;
+      const t = state.entities[ev.entityId]?.transform;
+      if (!t || !ev.active || !withinVoices(voices, i)) {
         for (let j = 0; j < ev.layers.length; j++) {
           ev.layers[j]!.voice.target = 0;
           ev.layers[j]!.voice.update(dt);
         }
         continue;
       }
-      const y = t.y + ev.emitter.height;
-      const d = Math.hypot(t.x - lx, y - ly, t.z - lz);
-      this.steer(ev.layers, d, t.x, y, t.z, lx, lz, dt);
+      this.steer(ev.layers, ev.distance, t.x, t.y + ev.emitter.height, t.z, lx, lz, dt);
     }
   }
 

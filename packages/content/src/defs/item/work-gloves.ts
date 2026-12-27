@@ -3,7 +3,7 @@ import ItemType from '../../types/item';
 export default ItemType.define({
   id: 'item.work-gloves',
   name: 'Work Gloves',
-  description: 'Stiff leather gloves from the groundskeeper\u2019s shed.',
+  description: 'Cloth gloves stitched with fiber. Rough work, softer hands.',
   rarity: 'NORMAL',
   category: 'ARMOR',
   tier: 'IMPROVISED',

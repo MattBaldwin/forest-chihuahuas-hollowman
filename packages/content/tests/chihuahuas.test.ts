@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { generateChihuahuaDocs, isChihuahuaDocsCurrent } from '../scripts/chihuahua-docs';
 import { loadGameContent } from '../src/game-content';
+import { PLANNED_RECIPES, teachableUnlocks } from '../src/planned-recipes';
 import { ContentRegistry, defineContentType, formatIssue } from '../src/registry';
 import { RARITIES, resolveText } from '../src/schema/primitives';
 import ChihuahuaType, {
@@ -190,6 +191,35 @@ describe('chihuahua roster', () => {
 
   it('has no dangling ability, job or recipe refs once those types exist', () => {
     expect(danglingPendingRefs(content)).toEqual([]);
+  });
+
+  it('lists only planned recipes: each with its issue, named by the roster, not yet defined', () => {
+    const planned = Object.keys(PLANNED_RECIPES);
+    const named = new Set(roster.flatMap((d) => d.craftingUnlocks as readonly string[]));
+    expect(planned.length).toBeGreaterThan(0);
+    for (const id of planned) expect(PLANNED_RECIPES[id], id).toMatch(/^#\d+$/);
+    // Remove a recipe from PLANNED_RECIPES when its issue defines it…
+    expect(planned.filter((id) => content.has(id))).toEqual([]);
+    // …and never keep one no chihuahua names any more.
+    expect(planned.filter((id) => !named.has(id))).toEqual([]);
+  });
+
+  it('never offers a player a planned recipe (#307)', () => {
+    for (const def of roster) {
+      const shown = teachableUnlocks(content, def.craftingUnlocks);
+      expect(
+        shown.filter((id) => id in PLANNED_RECIPES),
+        def.id,
+      ).toEqual([]);
+      expect(
+        shown.every((id) => content.has(id)),
+        def.id,
+      ).toBe(true);
+    }
+    // A defined recipe a chihuahua names does come through.
+    expect(teachableUnlocks(content, ['recipe.torch', 'recipe.moss-bandage'])).toEqual([
+      'recipe.torch',
+    ]);
   });
 });
 

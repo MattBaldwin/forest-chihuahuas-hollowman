@@ -35,6 +35,15 @@ export class PlayerFlashlight {
     this.source.on = value;
   }
 
+  /** Brightness while on, 0..1: below 1 as it falters running low (#380). */
+  get level(): number {
+    return this.source.level;
+  }
+
+  set level(value: number) {
+    this.source.level = Math.min(1, Math.max(0, value));
+  }
+
   /**
    * Put the flashlight in the character's hand now. Call when the view is created, so the model
    * is in the scene when the game compiles its shaders behind the loading screen (#157), not on
@@ -60,7 +69,7 @@ export class PlayerFlashlight {
       this.lens.addScaledVector(aim, 0.4);
       this.dir.copy(aim);
     }
-    this.hold.model.setGlow(this.source.on ? 1 : 0);
+    this.hold.model.setGlow(this.source.on ? this.source.level : 0);
     this.source.aim(this.lens, this.dir);
   }
 

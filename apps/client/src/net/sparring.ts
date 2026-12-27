@@ -1,3 +1,4 @@
+import type { DeathRulesDef } from '@fch/content';
 import { INPUT_BUTTON } from '@fch/protocol';
 import { DEBUG_HANDLES } from '../debug';
 
@@ -40,6 +41,18 @@ export function yawTowards(a: Point, b: Point): number {
   return Math.atan2(-(b.x - a.x), -(b.z - a.z));
 }
 
+/** The executioner, standing over `victim` and facing it. */
+export function executionerOver(victim: Point): SparSpawn {
+  const spot = { x: victim.x + 1.05, y: victim.y, z: victim.z };
+  return {
+    role: 'EXECUTIONER',
+    position: spot,
+    yaw: yawTowards(spot, victim),
+    healthMax: 400,
+    stats: { DAMAGE: 12, REACH: 1.2 },
+  };
+}
+
 /** Where the sparring fighters stand, given the local player and the sparring teen. */
 export function sparSpawns(player: Point & { yaw: number }, teen: Point | null): SparSpawn[] {
   const fx = -Math.sin(player.yaw);
@@ -70,16 +83,7 @@ export function sparSpawns(player: Point & { yaw: number }, teen: Point | null):
     },
     { role: 'TARGET', position: target, yaw: yawTowards(target, player), healthMax: 12 },
   ];
-  if (teen) {
-    const spot = { x: teen.x + 1.05, y: teen.y, z: teen.z };
-    out.push({
-      role: 'EXECUTIONER',
-      position: spot,
-      yaw: yawTowards(spot, teen),
-      healthMax: 400,
-      stats: { DAMAGE: 12, REACH: 1.2 },
-    });
-  }
+  if (teen) out.push(executionerOver(teen));
   return out;
 }
 
@@ -108,5 +112,37 @@ export function sparButtons(role: SparRole, tick: number): number {
  * builds (`DEBUG_HANDLES`), like `?kit=1`.
  */
 export function wantsSparring(search: string, allowed = DEBUG_HANDLES): boolean {
-  return allowed && new URLSearchParams(search).get('spar') === '1';
+  const spar = new URLSearchParams(search).get('spar');
+  return allowed && (spar === '1' || spar === 'down');
+}
+
+/**
+ * `?spar=down` (#42): no teen, duelist or target. Instead, once the local player has walked
+ * `DOWN_YOU_AFTER` metres from where they started and stopped, the executioner appears beside
+ * them and downs them, once. They bleed out under the real rules (`sparDownRules`) and wake at
+ * camp, and their pack lies where they fell, away from camp: the downed screen, waking at camp
+ * and the pack can all be reviewed.
+ */
+export function sparDownsYou(search: string, allowed = DEBUG_HANDLES): boolean {
+  return allowed && new URLSearchParams(search).get('spar') === 'down';
+}
+
+/**
+ * The death rules on the sparring ground (`?spar=1`): the real ones, except that a downed fighter
+ * stays down for ten minutes and blows no longer shorten it, so the teen's fade (#40) holds for
+ * review instead of bleeding out and waking at camp (#42).
+ */
+export function sparDeathRules(rules: DeathRulesDef): DeathRulesDef {
+  return { ...rules, bleedOutSeconds: 600, aloneBleedOutSeconds: 600, hitSeconds: 0 };
+}
+
+/** Metres from the start the local player walks before `?spar=down`'s executioner appears. */
+export const DOWN_YOU_AFTER = 3;
+
+/**
+ * The death rules for `?spar=down`: the real ones, except that the alone bleed-out is as long as
+ * the one with a team (40 s), so a slow capture can frame the downed screen before waking.
+ */
+export function sparDownRules(rules: DeathRulesDef): DeathRulesDef {
+  return { ...rules, aloneBleedOutSeconds: rules.bleedOutSeconds };
 }

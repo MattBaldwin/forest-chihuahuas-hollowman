@@ -57,6 +57,7 @@ export function resolveAttack(
   const speed = clamp(ratio, ATTACK_SPEED_FACTOR_LIMITS.min, ATTACK_SPEED_FACTOR_LIMITS.max);
   return {
     kind,
+    move: `${weapon.moveset.id}:${kind}`,
     windup: msToTicks(move.windupMs / speed),
     active: Math.max(1, msToTicks(move.activeMs / speed)),
     recovery: msToTicks(move.recoveryMs / speed),

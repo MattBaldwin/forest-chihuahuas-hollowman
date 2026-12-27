@@ -41,6 +41,10 @@ export const INVENTORY_CHANGE_REASONS = [
   'DEPOSITED',
   /** Items came from the camp stash into the inventory (#38). */
   'WITHDRAWN',
+  /** The owner bled out: everything stayed behind in their pack (#42). */
+  'LEFT_BEHIND',
+  /** A craft used inputs from the inventory, or put what it made there (#307). */
+  'CRAFTED',
 ] as const;
 export type InventoryChangeReason = (typeof INVENTORY_CHANGE_REASONS)[number];
 
@@ -77,4 +81,6 @@ export type InventoryRefusal = (typeof INVENTORY_REFUSALS)[number];
 export interface WorldItemState {
   itemId: string;
   count: number;
+  /** The tick it rots away on (common loot, #37); absent when it never does. */
+  rotsAtTick?: number;
 }

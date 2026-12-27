@@ -1,0 +1,57 @@
+/*
+ * Creature speech bubbles (#50). HTML over the canvas like the ping markers, under the HUD: fog,
+ * grading and grain never reach them, so a line reads at night. Tinted with the Hollow green.
+ */
+.layer {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 5;
+  contain: strict;
+}
+
+.bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 200px;
+  padding: 7px 12px 8px;
+  border-radius: 14px;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--color-ink);
+  background: linear-gradient(180deg, rgb(24 30 22 / 94%), rgb(11 14 10 / 92%));
+  border: 1.5px solid color-mix(in srgb, var(--color-hollow) 70%, transparent);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 50%),
+    0 0 12px color-mix(in srgb, var(--color-hollow) 28%, transparent),
+    0 4px 12px rgb(0 0 0 / 55%);
+  will-change: transform, opacity;
+}
+
+/* The tail, pointing down at the speaker. */
+.bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  transform: rotate(45deg);
+  background: rgb(11 14 10 / 94%);
+  border-right: 1.5px solid color-mix(in srgb, var(--color-hollow) 70%, transparent);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--color-hollow) 70%, transparent);
+}
+
+/* An action, not words (`*slithers*`): italic, softer, in the Hollow green. */
+.action {
+  font-style: italic;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--color-hollow) 80%, var(--color-ink));
+}
