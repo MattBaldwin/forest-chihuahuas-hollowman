@@ -133,6 +133,9 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
   let nextSync = deps.tick() + Math.max(1, Math.round(def.syncEverySeconds / deps.dt));
   L.radius[eid] = Math.max(radius, 1e-3);
 
+  /** Seconds its embers still glow since it last burnt out. */
+  const embers = () => Math.max(0, def.embersSeconds - (deps.tick() - burntOut) * deps.dt);
+
   const state = (): CampfireState => ({
     entityId: eid,
     x: deps.at.x,
@@ -146,6 +149,7 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
     radiusPerSecond: rate,
     fullRadius: tier.fullRadius,
     safeRadius: lit() ? safeRadiusFor(radius, intensity, def.safeLevel) : 0,
+    ...(def.embersSeconds > 0 ? { embersLeft: lit() ? 0 : embers() } : {}),
   });
 
   const emit = (reason: CampfireReason, extra: { by?: number; itemId?: string } = {}): void => {
@@ -229,7 +233,7 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
         if (!has(player, itemId)) return refuse('NO_ITEM');
         // All or nothing, and exactly one: the pack loses the item only as the fire gains it.
         if (!deps.inventory.take(player, [{ itemId, count: 1 }], 'USED')) return refuse('NO_ITEM');
-        const glows = (deps.tick() - burntOut) * deps.dt < def.embersSeconds;
+        const glows = embers() > 0;
         L.fuel[eid] = Math.min(tier.fuelMax, fuel() + seconds);
         if (glows) L.on[eid] = true;
         emit('FED', { by: player, itemId });

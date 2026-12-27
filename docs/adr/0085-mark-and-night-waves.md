@@ -163,9 +163,11 @@ keep-out lays siege to it (`ai/firelight.ts`):
 - Nobody standing in the safe ground is struck: from outside it no one gets a turn at them, and it is prowled
   round instead. Up to 0.9 m inside the edge they used to be, though the light said otherwise. A blow already on
   its way still lands, and an arm's length outside the safe ground they still strike.
-- What looks lit is safe, and the other way round. The fire's light falls off with distance instead of its square
-  and ends 1.35 times as far out as its radius (`scene-lighting.ts`), so it warms flat ground up to the edge of the
-  safe ground at every fuel level. Before, that edge was dark at 8.9 m with a full fire, lit to about 5 m.
+- What looks lit is safe, and the other way round. The fire's light hardly falls off until it ends, 1.2 times as
+  far out as its radius (`scene-lighting.ts`), so earth and grass are warm up to the edge of the safe ground at
+  every fuel level. Before, that edge was dark at 8.9 m with a full fire, lit to about 5 m. Among the few lamps
+  that are really lit, a low fire counts as a full one, or a nearer lantern would take its light away.
+- `CampfireState.embersLeft` tells clients how long fuel alone still lights it again.
 - Struck by someone standing inside the light, where it may not follow, it backs 1.8 m further out for
   6 s, and then comes to the edge again.
 - The fire burns out: they come in and circle, but nobody strikes for `breathSeconds` (13), and for
