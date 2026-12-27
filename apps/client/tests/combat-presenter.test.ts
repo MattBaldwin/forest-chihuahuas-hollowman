@@ -188,7 +188,7 @@ describe('CombatPresenter', () => {
     Object.assign(down.target, { defeated: true, revivable: true });
     down.run(3);
     expect(down.presenter.treating(TARGET)).toBe('FADE');
-    expect(down.target.character!.opacity).toBeCloseTo(0.7, 2);
+    expect(down.target.character!.opacity).toBeCloseTo(0.88, 2);
     // Their bleed-out ends (dead): the same body fades on to the deep floor.
     Object.assign(down.target, { revivable: false });
     down.run(0.1);

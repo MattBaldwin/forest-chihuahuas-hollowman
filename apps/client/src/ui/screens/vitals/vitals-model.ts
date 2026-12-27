@@ -50,9 +50,19 @@ export interface VitalsView {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
+/**
+ * The health number shown for `h` (#296 round 12 final review: rounded up, 99.6 showed 100 beside
+ * "−1", and a number that doesn't move after a hit reads as broken). Rounded down, but never 0
+ * while alive.
+ */
+export function shownHealth(h: number): number {
+  if (h <= 0) return 0;
+  return Math.max(1, Math.floor(h + 1e-6));
+}
+
 export function vitalsView(i: VitalsInput): VitalsView {
   const max = Math.max(1, i.healthMax);
-  const health = Math.max(0, Math.ceil(i.health));
+  const health = shownHealth(i.health);
   const fraction = clamp01(i.health / max);
   const age = i.lastHit ? i.now - i.lastHit.at : Infinity;
   const hit = i.lastHit;
@@ -60,8 +70,9 @@ export function vitalsView(i: VitalsInput): VitalsView {
     hit && age < LOST_MS && hit.amount > 0
       ? (() => {
           const after = hit.health ?? i.health;
+          // What the shown number drops by, so "−N" and the number always agree (at least 1).
           return {
-            amount: Math.round(hit.amount),
+            amount: Math.max(1, shownHealth(after + hit.amount) - shownHealth(after)),
             from: clamp01((after + hit.amount) / max),
             to: clamp01(after / max),
           };

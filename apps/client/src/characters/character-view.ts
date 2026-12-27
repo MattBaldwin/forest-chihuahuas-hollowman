@@ -153,15 +153,6 @@ const UPPER_BODY_WEIGHT_MAX = 49;
 /** Scale a severed bone collapses to (not 0: a singular matrix breaks skinning normals). */
 const SEVERED_SCALE = 1e-4;
 
-/** A standing body drawn on the faded program for an edge tint: no visible fade. */
-export const EDGE_TINT_OPACITY = 0.999;
-/**
- * The tint's strength (clamped per pixel to 1): above 1, a full-colour band at the edge and a short
- * ramp inside it (round 12 final set: at the outline's 0.9 the long ramp mixed the ember into a
- * dark body and read as brick red).
- */
-export const EDGE_TINT_STRENGTH = 1.8;
-
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 export class CharacterView {
   readonly root = new Group();
@@ -420,32 +411,16 @@ export class CharacterView {
   }
 
   /**
-   * Tint a standing body's visible edge in `color`, or stop with null (#296 round 12 review: the
-   * foe a swing would land on, when the local player stands in front of its head). The edge rides
-   * on the faded body's own program: the body is drawn at `EDGE_TINT_OPACITY` (no visible change)
-   * so no new shader program compiles mid-fight. A body already faded keeps its fade.
-   */
-  setEdgeTint(color: Color | null): void {
-    if (color) {
-      if (this.opacityNow >= 1) this.setOpacity(EDGE_TINT_OPACITY);
-      this.setOutline(color, EDGE_TINT_STRENGTH);
-      return;
-    }
-    this.setOutline(null);
-    if (this.opacityNow === EDGE_TINT_OPACITY) this.setOpacity(1);
-  }
-
-  /**
    * Light the body's edge in `color` (a scene colour), or stop with null (#296 round 12 review: a
    * downed teammate whose ground ring would be mostly hidden). Shows while the body is faded.
    */
-  setOutline(color: Color | null, strength?: number): void {
+  setOutline(color: Color | null): void {
     if (color === this.outlineNow || (color && this.outlineNow?.equals(color))) return;
     this.outlineNow = color;
     this.model.traverse((node) => {
       if (!(node instanceof Mesh) || node.userData.fchDepthTwin === true) return;
       const list = node.material as Material | Material[];
-      for (const m of Array.isArray(list) ? list : [list]) setOutline(m, color, strength);
+      for (const m of Array.isArray(list) ? list : [list]) setOutline(m, color);
     });
   }
 

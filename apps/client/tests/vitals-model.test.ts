@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { gameStore, publishEvents, resetGameState, type HitView } from '../src/state/game-store';
 import {
   FADE_AFTER_MS,
+  shownHealth,
   hitSlashPath,
   hitRingPath,
   HIT_SLASH_LENGTH,
@@ -62,7 +63,8 @@ describe('vitals view (#337)', () => {
   });
 
   it('reads health as whole points and never below zero', () => {
-    expect(vitalsView({ ...base, health: 41.2 }).health).toBe(42);
+    // Rounded down since #296 round 12 final review (a hit off 100 must move the number).
+    expect(vitalsView({ ...base, health: 41.2 }).health).toBe(41);
     expect(vitalsView({ ...base, health: -3 }).health).toBe(0);
     expect(vitalsView({ ...base, health: -3 }).fraction).toBe(0);
   });
@@ -271,5 +273,23 @@ describe('the hit mark as a cut wedge (#296 round 6)', () => {
       }).length;
     expect(inward(-1)).toBe(2);
     expect(inward(1)).toBe(1);
+  });
+});
+
+describe('the shown health number (#296 round 12 final review)', () => {
+  it('moves with every hit: rounded down, never 0 while alive, and "−N" is what it dropped by', () => {
+    expect(shownHealth(100)).toBe(100);
+    expect(shownHealth(99.6)).toBe(99);
+    expect(shownHealth(99.999999)).toBe(100);
+    expect(shownHealth(0.4)).toBe(1);
+    expect(shownHealth(0)).toBe(0);
+    const at = (health: number, amount: number) =>
+      vitalsView({ ...base, health, lastHit: hit({ amount, health }) });
+    // 100 to 99.4: the number shows 99 and the card is awake (rounded up it read 100, "full").
+    expect(at(99.4, 0.6).health).toBe(99);
+    expect(at(99.4, 0.6).lost?.amount).toBe(1);
+    expect(at(99.4, 0.6).shown).toBe(true);
+    // 100 to 98.6: the number drops by 2, and so does "−N".
+    expect(at(98.6, 1.4).lost?.amount).toBe(2);
   });
 });
