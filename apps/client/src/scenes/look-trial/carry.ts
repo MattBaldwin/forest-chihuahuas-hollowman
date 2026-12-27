@@ -98,7 +98,12 @@ export class Carry extends Bone {
    */
   goesOut(much: number): number {
     this.out = much;
-    return much * Math.cos(this.off);
+    return much * this.squarely;
+  }
+
+  /** How much of the hold's "out" is out from the body as it is drawn. */
+  get squarely(): number {
+    return Math.cos(this.off);
   }
 
   /** The body is posed, and the hold hasn't touched the arm yet: so it hangs. */

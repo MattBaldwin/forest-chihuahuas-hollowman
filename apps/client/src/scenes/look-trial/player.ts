@@ -146,6 +146,11 @@ export const GRIP = {
   // At a run the wrist gives more, which brings the forearm up level and the fist to the chest.
   forearm: {
     ...HOLD_TUNING.forearm,
+    // It leans out from the elbow, or from behind the player's own ribs hide the hand and the light.
+    get inward(): number {
+      const out = 0.6 * (1 - (holder?.running() ?? 0));
+      return -out * (holder?.carriage()?.carry?.squarely ?? 1);
+    },
     get slack(): number {
       // (Read as the hold begins to pose the arm, and only then.)
       holder?.carriage()?.carry?.posing();
@@ -160,7 +165,8 @@ export const GRIP = {
       const back = MathUtils.smoothstep(-(holder?.swing() ?? 0), -0.18, 0.35);
       const run = holder?.running() ?? 0;
       const out =
-        0.5 +
+        0.4 +
+        0.1 * run +
         0.42 * back * (1 - run) +
         2.2 * MathUtils.smoothstep(holder?.trails() ?? 0, 0.14, 0.7);
       return holder?.carriage()?.carry?.goesOut(out) ?? out;
@@ -168,7 +174,7 @@ export const GRIP = {
     get forward(): number {
       const run = holder?.running() ?? 0;
       const least = -0.45 + 0.2 * run + 0.4 * (holder?.carriage()?.carry?.leftward ?? 0);
-      return 0.36 + 0.14 * run + PUMP * Math.max(least, holder?.swing() ?? 0);
+      return 0.2 + 0.3 * run + PUMP * Math.max(least, holder?.swing() ?? 0);
     },
   },
 };

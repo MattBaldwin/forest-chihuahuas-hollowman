@@ -137,6 +137,10 @@ The rules turn the player 24 degrees in a thirtieth of a second. In a crouch the
 
 The hand on the flashlight is a pose made by hand for this prop (`FIST`), not solved, so another handle needs its own.
 
+Seen from behind, a forearm held straight ahead is hidden by the player's own ribs, so with the light on the arm seemed to be missing. `GRIP.forearm.inward` leans it out from the elbow: the wrist is 20 cm outside its shoulder where it was 13. The hold still turns the lamp itself onto the aim, so the beam stays where it was. The torch points away from the camera, so only its tail shows in the fist.
+
+A hard turn is made in quick steps (`scurry.ts`), and it can take over a second until both feet are back on their clip. The longest were filmed at the game's camera and at boot level (`hand-backs.mp4`, half speed) and stepped through: the quick steps are over in about half a second, and what follows are ordinary steps a few centimetres off the clip, with no slide and no crossing. A second burst of quick steps comes when a boulder pushes the player round again in the middle of a turn. So they were left as they are.
+
 The game's flashlight hold replaces the clip's right arm with constants, so the arm froze at a run. `GRIP.upper.forward` in `player.ts` is a getter instead: it reads the clip's own arm swing, just before the hold overwrites it, and adds it back larger, because the game's own arms stay low at a run. It follows one player, the last one dressed; that must be fixed before multiplayer (see What is left). The free hand is the same fist, mirrored and a little looser.
 
 `stride.ts` walks the Hollowed and the dog. It works the skin out on the processor and only while one of them walks, so a standing figure costs what it did. A real enemy should use the game's own animation instead. `jerk` and `hitch` make the Hollowed's walk uneven: the boot hangs before it drops, the body falls on to it, and the head snaps after. One arm hangs dead.

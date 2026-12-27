@@ -501,6 +501,15 @@ describe("the look trial's player in motion", () => {
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(0.061);
   });
 
+  it('holds the lit flashlight out past its own ribs, where it shows from behind', async () => {
+    // Standing, facing where the camera looks: the hand is well out from its own shoulder.
+    const still = (await led(3, 'WALK', () => ({ speed: 0, yaw: 0 }))).filter((s) => s.at > 1);
+    expect(Math.min(...still.map((s) => s.hand.right - s.shoulder))).toBeGreaterThan(0.17);
+    // And so it stays at a walk.
+    const walks = (await led(4, 'WALK', () => ({ speed: 1.5, yaw: 0 }))).filter((s) => s.at > 1);
+    expect(Math.min(...walks.map((s) => s.hand.right - s.shoulder))).toBeGreaterThan(0.17);
+  });
+
   it('crouches still at about 1.1 m', async () => {
     const top = (await led(2, 'CROUCH', () => ({ speed: 0, yaw: 0 }))).at(-1)!.top;
     expect(top).toBeGreaterThan(1.05);
