@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
 import {
+  type BufferGeometry,
   Matrix4,
   type Material,
   type Mesh,
+  type MeshBasicMaterial,
   Object3D,
   PerspectiveCamera,
   Quaternion,
@@ -23,6 +25,7 @@ import { coldLight, hollowedRig, shineCold } from '../src/scenes/look-trial/holl
 import { newPeople } from '../src/scenes/look-trial/people';
 import { paintedMaterial } from '../src/scenes/look-trial/painted';
 import { TrialPlayer } from '../src/scenes/look-trial/player';
+import { rises } from './fixtures/eyes-at-dusk';
 import { loadRealRig } from './fixtures/real-rig';
 
 const bin = (name: string) =>
@@ -288,5 +291,16 @@ describe('the new people in play (#326)', () => {
     shineCold(light, 1);
     live(0.1, {});
     expect(eyes()).toEqual([false]);
+  });
+
+  it('the light in its eyes comes up through dusk, never from one frame to the next', () => {
+    const { view, live } = stand(rigs.hollowed);
+    live(0.1, {});
+    const eye = view.body.getObjectByName('cold-eye') as Mesh<BufferGeometry, MeshBasicMaterial>;
+    rises((daylight) => {
+      shineCold(light, daylight);
+      view.root.updateMatrixWorld(true);
+      return eye.visible ? eye.material.color.r : 0;
+    });
   });
 });

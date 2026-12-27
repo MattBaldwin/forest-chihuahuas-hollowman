@@ -26,7 +26,7 @@ import standingRelief from './hollowed-standing-normal.ktx2?url';
 import standing from './hollowed-standing.bin?url';
 import { drawnHeight } from './ground';
 import { groundHeight } from './layout';
-import { type EyeShine, loadPaint, type Paint, paintedMaterial } from './painted';
+import { type EyeShine, eyesLit, loadPaint, type Paint, paintedMaterial } from './painted';
 import { type Ground, idle, Stride } from './stride';
 
 interface Figure {
@@ -355,9 +355,10 @@ export class FigureSet {
       this.walking = !!cue?.guardian;
       if (cue?.guardian) this.walk('guardian', ...cue.guardian);
     }
-    for (const eye of this.night) eye.visible = daylight < 0.4;
-    this.cold.color.copy(COLD).multiplyScalar(3.3 * (1 - daylight));
-    this.shine.color.copy(WARM).multiplyScalar(daylight < 0.4 ? 1.15 * (1 - daylight) : 0);
+    const lit = eyesLit(daylight) * (1 - daylight);
+    for (const eye of this.night) eye.visible = lit > 0;
+    this.cold.color.copy(COLD).multiplyScalar(3.3 * lit);
+    this.shine.color.copy(WARM).multiplyScalar(1.15 * lit);
   }
 }
 const COLD = new Color('#c4d48a');

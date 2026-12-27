@@ -113,6 +113,10 @@ const CALM: readonly (readonly [string, string])[] = [
   ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
 ];
 
+/** How much of the light in a figure's eyes is on (0 to 1): none by day, coming up evenly to the eye through dusk. */
+export const eyesLit = (daylight: number): number =>
+  Math.min(1, Math.max(0, (0.6 - daylight) / 0.2)) ** 1.7;
+
 /** A figure's eyes: the front of each in the world, their light (black for none), how wide the iris is, and how far shut. */
 export interface EyeShine {
   eyes: readonly [Vector3, Vector3];
