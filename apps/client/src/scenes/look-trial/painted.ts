@@ -56,6 +56,8 @@ export async function loadPaint(color: string, relief: string): Promise<Paint> {
  * where the picture's own light and dark have to carry the shape. `ltNear` is 1 up close.
  */
 const CALM: readonly (readonly [string, string])[] = [
+  // (Not a number in the text: with it, everyone painted is one program, however bright their edge.)
+  ['* 1.000 * ltBroad', '* ltEdge * ltBroad'],
   // On something small and dark the moon's edge would cover a whole shoulder: there it is a thin line.
   [
     'ltE *= ltBroad;',
@@ -129,7 +131,7 @@ export function paintedMaterial(
     key: 'painted',
     vertexPars: '\nvarying vec2 vPaint;\n',
     vertexMain: 'vPaint = uv;\n',
-    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; uniform float ltHair; float ltLocks = 0.0; vec3 ltEye;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform float ltEdge; uniform sampler2D ltRelief; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; uniform float ltHair; float ltLocks = 0.0; vec3 ltEye;\n',
     // The relief is tangent space. The frame comes from the texture's own direction on screen.
     tint: /* glsl */ `
   ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
@@ -163,6 +165,7 @@ export function paintedMaterial(
   }`,
     uniforms: {
       ltPaint: { value: paint.color },
+      ltEdge: { value: options.rim ?? 0.8 },
       ltRelief: { value: paint.relief },
       ltFine: { value: fine },
       ltHair: { value: hair },
@@ -173,7 +176,7 @@ export function paintedMaterial(
       ltBlink: shine.blink,
     },
   };
-  const m = trialMaterial({ rim: 0.8, roughness: 0.9, ...options }, extra);
+  const m = trialMaterial({ roughness: 0.9, ...options, rim: 1 }, extra);
   m.vertexColors = false;
   const compile = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
