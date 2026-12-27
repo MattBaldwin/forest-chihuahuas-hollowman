@@ -19,7 +19,7 @@ const RISES = 0.6;
  */
 export function lightAhead(
   point: Vector3,
-  eye: { x: number; z: number },
+  eye: { x: number; y: number; z: number },
   at: { x: number; y: number; z: number },
   pitch: number,
 ): void {
@@ -32,7 +32,10 @@ export function lightAhead(
   point.x += rightX * by;
   point.z += rightZ * by;
   const far = Math.hypot(point.x - at.x, point.z - at.z);
-  point.y = Math.min(point.y, at.y + HIGH + far * Math.tan(Math.max(0, pitch) * RISES));
+  // The fight's camera does not tilt up with the look: a light that did left the ground for treetops
+  // that are not in the picture, and was gone. So no higher than the picture goes.
+  const up = Math.max(0, Math.min(pitch, Math.atan2(point.y - eye.y, long)));
+  point.y = Math.min(point.y, at.y + HIGH + far * Math.tan(up * RISES));
 }
 
 /**

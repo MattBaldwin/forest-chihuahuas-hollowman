@@ -171,9 +171,15 @@ describe('where the local flashlight points', () => {
       expect(seen.at(-1)).toBeGreaterThan(12);
     });
 
+    it('stays on the ground in a fight, whose camera does not tilt up with the look', () => {
+      const [eye, seen] = [new Vector3(4.15, 4.34, -3.84), new Vector3(4.15, 3.05, -15.9)];
+      for (const pitch of [0, 0.2, 0.4, 0.6])
+        expect(Math.abs(up(lit(eye, seen.clone(), pitch))), `looking up ${pitch}`).toBeLessThan(4);
+    });
+
     it('leaves a point that is already low before the player where it is', () => {
       const point = new Vector3(2.4, 0.3, -12);
-      lightAhead(point, { x: 2.4, z: -4 }, at, 0);
+      lightAhead(point, { x: 2.4, y: 1.6, z: -4 }, at, 0);
       expect(point.toArray()).toEqual([2.4, 0.3, -12]);
     });
   });
