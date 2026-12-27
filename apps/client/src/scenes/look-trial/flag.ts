@@ -1,5 +1,6 @@
 import type { WorldStamp } from '@fch/worldgen';
 import { DEBUG_HANDLES } from '../../debug';
+import { PLAYABLE_BUILD, PLAYABLE_LOOK } from '../../net/playable-build';
 
 /**
  * The stylized look trial (#315): `?look=trial`, honoured only where the other test switches are
@@ -21,8 +22,10 @@ export const plainNear = (search = globalThis.location?.search ?? ''): boolean =
 
 export function lookTrial(
   search: string,
-  allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
+  allowed: boolean = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on' || PLAYABLE_BUILD,
 ): boolean {
+  // Playable build 1 (#393): the new look from the normal menu button.
+  if (allowed && PLAYABLE_LOOK && new URLSearchParams(search).get('look') !== 'plain') return true;
   return allowed && (chosen || new URLSearchParams(search).get('look') === 'trial');
 }
 
@@ -35,7 +38,8 @@ export async function trialStamp(search: string): Promise<WorldStamp | undefined
   if (
     (import.meta.env.DEV ||
       import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
-      import.meta.env.VITE_TEST_KIT === 'on') &&
+      import.meta.env.VITE_TEST_KIT === 'on' ||
+      PLAYABLE_BUILD) &&
     lookTrial(search)
   )
     return (await import('./stamp.json')).default as unknown as WorldStamp;

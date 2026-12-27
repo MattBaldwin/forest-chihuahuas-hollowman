@@ -139,6 +139,7 @@ import { setOutlineWidth } from '../characters/outline-hull';
 import { foeHeadCovered, type PlayerShape, playerShape } from '../camera/foe-mark-place';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { lookTrial, trialStamp } from './look-trial/flag';
+import { PLAYABLE_BUILD } from '../net/playable-build';
 import type { LookTrial } from './look-trial/look-trial';
 import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
@@ -1168,7 +1169,8 @@ export function createGameScene({
       if (
         (import.meta.env.DEV ||
           import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
-          import.meta.env.VITE_TEST_KIT === 'on') &&
+          import.meta.env.VITE_TEST_KIT === 'on' ||
+          PLAYABLE_BUILD) &&
         lookTrial(location.search)
       ) {
         const { LookTrial } = await import('./look-trial/look-trial');

@@ -110,14 +110,32 @@ export class PerfOverlay {
 
   private readonly monitor: PerfMonitor;
 
-  constructor(parent: HTMLElement, monitor: PerfMonitor, visible = false) {
+  constructor(
+    parent: HTMLElement,
+    monitor: PerfMonitor,
+    visible = false,
+    small?: boolean,
+    /** Playable build 1 (#393): the one line sits at the bottom centre, clear of the vitals. */
+    bottom = false,
+  ) {
     this.monitor = monitor;
     this.el = parent.ownerDocument.createElement('div');
     this.el.setAttribute('data-testid', 'stats-overlay');
     this.el.style.cssText =
       'position:fixed;top:8px;left:8px;z-index:1000;padding:4px 8px;font:12px/1.45 ui-monospace,monospace;color:#cfe3c4;background:rgba(0,0,0,.66);border-radius:4px;pointer-events:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none;white-space:pre;max-width:calc(100vw - 16px);overflow:hidden';
     this.small =
-      parent.ownerDocument.defaultView?.matchMedia?.('(pointer: coarse)').matches ?? false;
+      small ?? parent.ownerDocument.defaultView?.matchMedia?.('(pointer: coarse)').matches ?? false;
+    if (bottom) {
+      Object.assign(this.el.style, {
+        top: 'auto',
+        left: '50%',
+        bottom: 'calc(env(safe-area-inset-bottom, 0px) + 2px)',
+        transform: 'translateX(-50%)',
+        padding: '1px 6px',
+        font: '11px/1.3 ui-monospace,monospace',
+        background: 'rgba(0,0,0,.45)',
+      });
+    }
     this.el.addEventListener('pointerdown', this.onTap);
     parent.append(this.el);
     this.toggle(visible);

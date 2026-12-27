@@ -1,3 +1,4 @@
+import { PLAYABLE_BUILD } from './net/playable-build';
 import { ERROR_MESSAGES } from '@fch/protocol';
 import { createThreeAssetManager } from './assets/three-loaders';
 import { startAudio } from './audio/audio-system';
@@ -99,7 +100,14 @@ async function boot(): Promise<void> {
     );
   }
   const monitor = new PerfMonitor(renderer.three, preset.level, { trackMemory: measuring });
-  const stats = new PerfOverlay(document.body, monitor, params.get('stats') === '1');
+  // Playable build 1 (#393): a small frame-rate number, always.
+  const stats = new PerfOverlay(
+    document.body,
+    monitor,
+    params.get('stats') === '1' || PLAYABLE_BUILD,
+    PLAYABLE_BUILD && params.get('stats') !== '1',
+    PLAYABLE_BUILD && params.get('stats') !== '1',
+  );
   // `?bench=1`: the hands-free benchmark (#156). Lazy, so the menu bundle does not carry it.
   const benchMode = params.get('bench');
   const bench = benchMode
