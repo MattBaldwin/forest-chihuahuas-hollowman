@@ -1,4 +1,4 @@
-import { resolveText, ResourceNodeType, type GuidePoint } from '@fch/content';
+import { ContainerType, resolveText, ResourceNodeType, type GuidePoint } from '@fch/content';
 import type { ResourceNodeSite } from '@fch/worldgen';
 import type { MarkerEntry } from '../../comms/ping-markers';
 import { gameContent } from '../../content';
@@ -24,15 +24,49 @@ const FIRE_NAME = 'Camp fire';
 
 let point: GuidePoint | null = null;
 let sites: readonly ResourceNodeSite[] = [];
+/** What the guide reads of a container's site (the world's, handed in by the gathering layer). */
+export interface GuideContainerSite {
+  readonly id: number;
+  readonly container: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+let containers: readonly GuideContainerSite[] = [];
 
 /** The guide line: what the step on screen points at (null: none, or no step shows). */
 export function setGuidePoint(next: GuidePoint | null): void {
   point = next;
 }
 
-/** The gathering layer: the world's resource nodes. */
-export function setGuideSites(next: readonly ResourceNodeSite[]): void {
+/** The gathering layer: the world's resource nodes and containers. */
+export function setGuideSites(
+  next: readonly ResourceNodeSite[],
+  nextContainers: readonly GuideContainerSite[] = [],
+): void {
   sites = next;
+  containers = nextContainers;
+}
+
+/** The nearest container not yet searched, from (x, z); null if none. */
+export function nearestUnsearched(
+  all: readonly GuideContainerSite[],
+  searched: ReadonlySet<number>,
+  x: number,
+  z: number,
+): GuideContainerSite | null {
+  let best: GuideContainerSite | null = null;
+  let bestD = Infinity;
+  for (const c of all) {
+    if (searched.has(c.id)) continue;
+    const d = (c.x - x) ** 2 + (c.z - z) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best;
 }
 
 /** Whether node content `nodeId` yields `item`. */
@@ -77,6 +111,10 @@ export function guideMarker(): MarkerEntry | null {
   if (point.kind === 'NODE') {
     const site = nearestYielding(sites, point.item, interactionStore.getState().depleted, x, z);
     const def = site && gameContent().get(ResourceNodeType, site.node);
+    if (site && def) at = { x: site.x, y: site.y, z: site.z, name: resolveText(def.name) };
+  } else if (point.kind === 'CONTAINER') {
+    const site = nearestUnsearched(containers, interactionStore.getState().searched, x, z);
+    const def = site && gameContent().get(ContainerType, site.container);
     if (site && def) at = { x: site.x, y: site.y, z: site.z, name: resolveText(def.name) };
   } else {
     const fire = interactionStore.getState().campfire;
