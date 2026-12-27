@@ -9,6 +9,7 @@ import { downedRows, downedTeammates, URGENT_SECONDS, type DownedRow } from './d
 import { downedText, respawnText, type DownedText } from './downed-text';
 import styles from './DownedOverlay.module.css';
 import { useFitBetween } from './fit-between';
+import { setWokeShown } from './woke-shown';
 
 /**
  * The card after waking at camp stays up until the player walks this far from where they woke
@@ -62,6 +63,11 @@ export function DownedOverlay() {
   useEffect(() => {
     if (down) setWoke(null);
   }, [down]);
+  // The guide line steps aside while the card shows (#393).
+  useEffect(() => {
+    setWokeShown(woke !== null);
+    return () => setWokeShown(false);
+  }, [woke]);
 
   const entities = useGameState((s) => s.entities);
   const rows = useMemo(

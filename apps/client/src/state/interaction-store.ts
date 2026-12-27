@@ -151,7 +151,13 @@ export function setPromptTarget(prompt: PromptTarget | null): void {
 export function pressInteract(): boolean {
   const { channel, prompt } = interactionStore.getState();
   if (channel) return dispatchIntent({ type: 'CANCEL_INTERACTION' }) !== null;
-  if (!prompt) return false;
+  if (!prompt) {
+    // Something to search is named ahead, still out of reach (#315's `ahead`): say so, rather
+    // than nothing (#393, the supervisor: at 2 to 3 m from the cooler Use did nothing).
+    const { ahead } = interactionStore.getState() as { ahead?: string | null };
+    if (ahead) notify(closerText(ahead), 'REFUSED');
+    return false;
+  }
   if (prompt.missingTool) {
     notify(refusalText('TOOL_REQUIRED', prompt), 'REFUSED');
     return false;
@@ -167,6 +173,11 @@ export function pressInteract(): boolean {
   if (prompt.target.kind === 'CAMPFIRE') return false;
   pending = dispatchIntent({ type: 'BEGIN_INTERACTION', target: { ...prompt.target } });
   return pending !== null;
+}
+
+/** Use pressed with something named ahead but out of reach. */
+export function closerText(name: string): string {
+  return `Walk closer to the ${name}`;
 }
 
 /** What the next channel of a kind is called, when it has no prompt (a craft, #307). */

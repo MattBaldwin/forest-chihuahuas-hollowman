@@ -4,6 +4,7 @@ import { gameContent } from '../../content';
 import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
 import { useFitBetween } from '../screens/downed/fit-between';
+import { useWokeShown } from '../screens/downed/woke-shown';
 import {
   NO_PROGRESS,
   currentStep,
@@ -27,7 +28,8 @@ function guideSteps(): readonly GuideStepDef[] {
 /**
  * The first minutes' guide (#296, the owner's playable build): one short line at a time, at the
  * top under the bar, saying what to do next and how. Each goes once the sim says it is done. It
- * steps aside while anyone is down (their rows take that place), and is hidden (still counting:
+ * steps aside while anyone is down (their rows take that place) and while the card after waking
+ * at camp shows (#393: one card in that place), and is hidden (still counting:
  * crafting and equipping happen in the pack) while a menu or the pack is open. Presentation only.
  */
 export function GuideLine({ hidden = false }: { hidden?: boolean }) {
@@ -35,6 +37,7 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const localEntityId = useGameState((s) => s.localEntityId);
   const clock = useGameState((s) => s.phaseClock);
   const anyoneDown = useGameState((s) => Object.values(s.entities).some((e) => e.player?.downed));
+  const woke = useWokeShown();
 
   useEffect(
     () => onGameEvents((events) => setProgress((p) => withEvents(p, events, localEntityId))),
@@ -56,7 +59,7 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
 
   const step = useMemo(() => currentStep(guideSteps(), progress), [progress]);
   const shown = useShownStep(step);
-  if (!shown || anyoneDown || hidden) return null;
+  if (!shown || anyoneDown || woke || hidden) return null;
   return <GuideCard step={shown.step} done={shown.done} />;
 }
 

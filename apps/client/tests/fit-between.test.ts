@@ -36,4 +36,19 @@ describe('"You\'re down" keeps clear of the cards beside it (#296 round 9)', () 
     expect(spot.left).toBeGreaterThanOrEqual(150 + FIT_GAP);
     expect(spot.left + spot.width).toBeLessThanOrEqual(clock.left - FIT_GAP);
   });
+
+  it('upright, a line across the middle (the guide) is not beside it: never off the left edge (#393)', () => {
+    // The woke card under the top bar, 350 px wide; the guide line level with it, 20..370.
+    const woke: Box = { left: 20, top: 179, right: 370, bottom: 305 };
+    const guide: Box = { left: 20, top: 170, right: 370, bottom: 210 };
+    expect(fitBetween(woke, [guide], 390)).toBeNull();
+  });
+
+  it('is always on screen, however little room the cards beside it leave', () => {
+    const woke: Box = { left: 20, top: 179, right: 370, bottom: 305 };
+    const right: Box = { left: 200, top: 170, right: 380, bottom: 210 };
+    const spot = fitBetween(woke, [right], 390)!;
+    expect(spot.left).toBeGreaterThanOrEqual(FIT_GAP);
+    expect(spot.left + spot.width).toBeLessThanOrEqual(390 - FIT_GAP);
+  });
 });

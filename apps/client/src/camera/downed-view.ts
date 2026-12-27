@@ -5,8 +5,14 @@
  * fight are dropped; the player may still look round, and further down. Presentation only.
  */
 
-/** The highest the look may tilt while down, radians (negative: down; the boom tilts down too). */
-export const DOWNED_MAX_PITCH = -0.12;
+/**
+ * The highest the look may tilt while down, radians (negative: down): the boom rises behind the
+ * body and the camera sees it from above, with the ground round it.
+ */
+export const DOWNED_MAX_PITCH = -0.3;
+
+/** How high the body lying on the ground is, at its middle, m: what the camera looks at. */
+export const DOWNED_BODY_HEIGHT = 0.25;
 
 /** The camera inputs a down changes (the fight's are optional: not every build has them). */
 export interface DownedViewInput {

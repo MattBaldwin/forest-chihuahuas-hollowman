@@ -1,5 +1,5 @@
 import { type Object3D, PerspectiveCamera } from 'three';
-import { downedView } from './downed-view';
+import { DOWNED_BODY_HEIGHT, downedView } from './downed-view';
 import { MAX_PITCH } from '@fch/protocol';
 import { clamp, damp } from '@fch/shared';
 import { setActiveCamera } from './active-camera';
@@ -459,6 +459,10 @@ export class ThirdPersonCamera {
     // quaternion → Euler round trip each frame. The boom (lx, ly, lz) is steeper; the lens shift
     // keeps the pivot at the middle of the screen.
     this.camera.rotation.set(aim, input.yaw, 0);
+    // Down (#393): wherever the boom put it (above the ground, clear of trunks, pulled in or
+    // not), the camera looks at the body, so it is always in view, seen from above.
+    if (input.downed)
+      this.camera.lookAt(input.focus.x, input.focus.y + DOWNED_BODY_HEIGHT, input.focus.z);
     return pos;
   }
 
