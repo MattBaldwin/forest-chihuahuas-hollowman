@@ -22,10 +22,19 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 
+/**
+ * The hull's set-back, metres. 1.5 cm left specks at a hem and a shoulder; 3 cm hid them all, and
+ * the line along a body lying on the ground stays whole (it is drawn at the body's sides, well
+ * above the ground).
+ */
+export const HULL_DEPTH = 0.03;
+
 /** The line's width in the drawn target's pixels, and that target's size. Shared by every hull. */
 export const outlineHullUniforms = {
   uFchHullPx: { value: 2 },
   uFchViewport: { value: new Vector2(1, 1) },
+  /** How far the hull is set back from the camera, metres (`HULL_DEPTH`). */
+  uFchHullDepth: { value: HULL_DEPTH },
 };
 
 /**
@@ -40,6 +49,12 @@ export function setOutlineWidth(cssPx: number, scale: number, width: number, hei
 /** The push, after the vertex is projected (`transformedNormal` is view space; skinned). */
 export const HULL_VERTEX = /* glsl */ `#include <project_vertex>
 {
+  // Set back from the camera along its view ray (#296 round 12 review: at a cloth layer's open
+  // edge, a shirt's hem or a sleeve's end, the inside of the cloth shows, and its hull drew pink
+  // specks over the body; set back, the layer just inside hides them).
+  vec4 fchMv = mvPosition;
+  fchMv.xyz += normalize( mvPosition.xyz ) * uFchHullDepth;
+  gl_Position = projectionMatrix * fchMv;
   vec3 fchNormal = normalize( transformedNormal );
   #ifdef FLIP_SIDED
     fchNormal = - fchNormal;
@@ -54,7 +69,8 @@ export const HULL_VERTEX = /* glsl */ `#include <project_vertex>
 
 const PARS = /* glsl */ `#include <common>
 uniform float uFchHullPx;
-uniform vec2 uFchViewport;`;
+uniform vec2 uFchViewport;
+uniform float uFchHullDepth;`;
 
 /** Draw after the faded body's own surfaces (which draw at 0 among the see-through things). */
 export const HULL_ORDER = 1;

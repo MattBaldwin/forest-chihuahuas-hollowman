@@ -34,7 +34,6 @@ const TURN = 0.03;
 /** The faint track where the time has gone, as a share of the arc's alpha. */
 const TRACK = 0.32;
 /** At or under this much time left the arc turns red, as the disc's does. */
-const LOW = 0.25;
 const LOW_COLOR = '#ff5f52';
 /** Across the band, inner to outer: offset from its middle line (m), band or dark edge, alpha. */
 const LOOPS: readonly { at: number; band: boolean; a: number }[] = [
@@ -124,7 +123,7 @@ export class DownedGroundRings {
       ring.mesh.visible = true;
       ring.material.opacity = spec.opacity;
       this.place(ring, spec, camera);
-      this.paint(ring, spec.left);
+      this.paint(ring, spec.left, spec.urgent);
     }
   }
 
@@ -212,9 +211,8 @@ export class DownedGroundRings {
   }
 
   /** The arc (`left` of the ring from the start) full, the rest a faint track. */
-  private paint(ring: Ring, left: number): void {
+  private paint(ring: Ring, left: number, low: boolean): void {
     const steps = Math.round(Math.min(1, Math.max(0, left)) * SEGMENTS);
-    const low = left <= LOW;
     if (ring.shown && ring.shown.steps === steps && ring.shown.low === low) return;
     ring.shown = { steps, low };
     const tint = low ? this.red : this.pink;

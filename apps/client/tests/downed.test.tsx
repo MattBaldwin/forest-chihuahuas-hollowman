@@ -145,7 +145,8 @@ describe('the rows at the top (#296 round 10)', () => {
     expect(html).toContain('>0:30<'); // minutes and seconds, never "30 s"
     expect(html).toContain('>10:00<');
     expect(html).toContain('>5 m<');
-    expect(html).toContain('data-low="true"'); // a quarter of Wren's time left
+    // A quarter of Wren's time left, but 30 s: not yet urgent, so the arc is not red either.
+    expect(html).not.toContain('data-low="true"');
   });
 
   it('shows at most three rows', () => {
@@ -160,19 +161,26 @@ describe('the rows at the top (#296 round 10)', () => {
     expect(rows.map((r) => r.name)).toEqual(['P1', 'P2', 'P3']);
   });
 
-  it('marks a row urgent under 30 s: its time steady, larger and a strong red (round 12, F)', () => {
+  it('marks a row urgent under 15 s: its time steady, larger and a strong red, its arc too (round 12, F)', () => {
     const hz = SERVER_TICK_HZ;
+    // B has most of a long time left but only 15 s: the arc's share decides nothing.
     const entities = {
-      1: player('a', 'A', { downed: { bleedOutEndsTick: 29 * hz, alone: false } }),
-      2: player('b', 'B', { downed: { bleedOutEndsTick: 30 * hz, alone: false } }),
+      1: player('a', 'A', {
+        downed: { bleedOutEndsTick: 14 * hz, alone: false, bleedOutTicks: 15 * hz },
+      }),
+      2: player('b', 'B', {
+        downed: { bleedOutEndsTick: 15 * hz, alone: false, bleedOutTicks: 100 * hz },
+      }),
     };
     const rows = downedRows(entities, null, 0);
-    expect(URGENT_SECONDS).toBe(30);
+    expect(URGENT_SECONDS).toBe(15);
     const html = renderToStaticMarkup(<TeammateRows rows={rows} />);
     expect(html.match(/data-urgent="(true|false)"/g)).toEqual([
       'data-urgent="true"',
       'data-urgent="false"',
     ]);
+    // The arc turns red at the same moment as the number, by the same constant.
+    expect(html.match(/data-low="(true|false)"/g)).toEqual(['data-low="true"', 'data-low="false"']);
     const css = cssOf('../src/ui/screens/downed/DownedOverlay.module.css');
     const rule = css.slice(css.indexOf(".row[data-urgent='true'] .rowTime {")).split('}')[0]!;
     expect(rule).toMatch(/color: #ff5f52;/);
@@ -227,7 +235,7 @@ describe('markers and prompts (#42)', () => {
     expect(markers[0]!.look?.who).toBe('Mate');
     // #296 round 10: a fallen-figure disc on the body, its ring a quarter full (300 of 1200
     // ticks left), never faint.
-    expect(markers[0]!.look).toMatchObject({ icon: 'DOWNED', ring: 0.25 });
+    expect(markers[0]!.look).toMatchObject({ icon: 'DOWNED', ring: 0.25, urgent: false });
     expect(timeLeft({ bleedOutEndsTick: 300, alone: false }, 0)).toBe(1); // no length: full
     expect(timeLeft({ bleedOutEndsTick: 300, alone: false, bleedOutTicks: 1200 }, 400)).toBe(0);
     expect(nearFade('status.downed', 1, true)).toBeGreaterThanOrEqual(0.85);

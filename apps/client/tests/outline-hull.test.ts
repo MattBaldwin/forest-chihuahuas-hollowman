@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import {
+  HULL_DEPTH,
   HULL_ORDER,
   HULL_VERTEX,
   hullMaterial,
@@ -44,6 +45,9 @@ describe('the downed outline hull', () => {
     );
     // A back-side material's normal is flipped by three: the push undoes that, so it goes out.
     expect(HULL_VERTEX).toContain('FLIP_SIDED');
+    // Set back from the camera, so the inside of a hem or cuff shows no specks over the body.
+    expect(HULL_VERTEX).toContain('normalize( mvPosition.xyz ) * uFchHullDepth');
+    expect(outlineHullUniforms.uFchHullDepth.value).toBe(HULL_DEPTH);
     // Scaled by w: the same width in pixels near and far.
     expect(HULL_VERTEX).toContain('* gl_Position.w');
     expect((s.uniforms as Record<string, unknown>).uFchHullPx).toBe(outlineHullUniforms.uFchHullPx);

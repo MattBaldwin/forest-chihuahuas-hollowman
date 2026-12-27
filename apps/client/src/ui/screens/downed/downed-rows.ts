@@ -7,9 +7,9 @@ export const MAX_DOWNED_ROWS = 3;
 
 /**
  * Under this many seconds a teammate's row is urgent (#296 round 12, F): its time turns a strong
- * red, larger and steady, so the player sees who to reach first.
+ * red, larger and steady, so the player sees who to reach first; its arc and their rings too.
  */
-export const URGENT_SECONDS = 30;
+export { URGENT_SECONDS } from '../../../scenes/downed/status-markers';
 
 /** One downed teammate's row at the top of the screen (#296 round 10). */
 export interface DownedRow {
