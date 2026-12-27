@@ -260,6 +260,9 @@ export class SwingLayer {
   private walkAhead = 0;
   /** ... and how much further for a target beyond its reach, in its own metres (`goFurther`). */
   private further = 0;
+  /** ... of which there was room for this much, and how much that may change in this frame (m). */
+  private given = 0;
+  private gives = 0;
   private metre = 1;
   private readonly frame: Object3D | null;
   private readonly arm: Object3D | null;
@@ -856,6 +859,7 @@ export class SwingLayer {
     this.metre = metre;
     let want = 0;
     let rate = FURTHER_BACK * metre;
+    this.gives = FURTHER_FASTEST * metre * dt;
     if (this.clip && this.remote && this.legs < 0.5 && this.time < this.windup + this.active) {
       want = target && !this.settling ? Math.min(FURTHER * metre, this.beyond(target)) : 0;
       const left = this.contact - this.time;
@@ -921,11 +925,20 @@ export class SwingLayer {
       this.carried[i]!.position.addScaledVector(this.front, (this.ahead * share) / this.scale);
   }
 
-  /** Put the whole body where `goFurther` has got to, over `apply`; swing or not. */
-  carryFurther(): void {
-    if (this.further === 0) return;
+  /** Whether `carryFurther` has anything to do. */
+  get goesFurther(): boolean {
+    return this.further > 0 || this.given > 0;
+  }
+
+  /**
+   * Put the whole body where `goFurther` has got to, over `apply`; swing or not. No further than
+   * `room` (m): one who strikes back leans well in front of the place they are aimed at.
+   */
+  carryFurther(room = Infinity): void {
+    const by = Math.min(this.further, Math.max(0, room)) - this.given;
+    this.given += Math.max(-this.gives, Math.min(this.gives, by));
     for (let i = 0; i < this.carried.length; i++)
-      this.carried[i]!.position.addScaledVector(this.front, this.further / this.scale);
+      this.carried[i]!.position.addScaledVector(this.front, this.given / this.scale);
   }
 
   /** Write the swing's pose over the one the bones hold. */
