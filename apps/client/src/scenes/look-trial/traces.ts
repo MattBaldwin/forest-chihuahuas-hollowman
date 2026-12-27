@@ -13,7 +13,7 @@ import {
   STANDING,
   trailDistance,
 } from './layout';
-import type { Tree } from './grove';
+import { GIRTH, type Tree } from './grove';
 import { FIXED, fillViews, type Lure } from './lures';
 import { slab } from './rocks';
 import { CLOTH_UV, PANE_UV, PEG_UV } from './material';
@@ -121,7 +121,8 @@ const square = (x: number, y: number, z: number, r: number) =>
 
 /** A square lantern hanging from `at`: four posts, a pitched cap, clear panes and a candle. */
 function lantern(b: Builder, at: Vector3): readonly [number, number, number] {
-  const iron = c('#3a3431');
+  // Worn brass, not black iron: at night the frame has to show round its own light.
+  const iron = c('#a5784a');
   const { x, z } = at;
   const y = at.y - 0.42;
   rod(b, [V(x, at.y, z), V(x, y + 0.33, z)], 0.008, iron, 5, 1);
@@ -188,7 +189,7 @@ function lanternPost(): Trace {
 function hungPost(close: boolean): Trace {
   const b = new Builder();
   const post = (to: Builder) =>
-    rod(to, [V(0, -0.3, 0), V(0.05, 1.2, 0), V(0.14, 2.5, 0.02)], 0.065, WOOD, 8);
+    rod(to, [V(0, -0.75, 0), V(0.05, 1.2, 0), V(0.14, 2.5, 0.02)], 0.065, WOOD, 8);
   const pole = new Builder();
   post(b);
   post(pole);
@@ -215,7 +216,7 @@ function hungPost(close: boolean): Trace {
 function washing(): Trace {
   const b = new Builder();
   for (const s of [-1, 1])
-    rod(b, [V(s * 1.75, -0.3, 0), V(s * 1.82, 2.15, 0.03 * s)], 0.05, WOOD, 7);
+    rod(b, [V(s * 1.75, -0.75, 0), V(s * 1.82, 2.15, 0.03 * s)], 0.05, WOOD, 7);
   const line = (x: number) => 2.02 - 0.2 * (1 - (x / 1.8) ** 2);
   rod(
     b,
@@ -792,7 +793,15 @@ function loneChair(): Trace {
 }
 
 /** A board with a pointed end, turned to `way` (1 or -1), its lettering gouged out. */
-function pointer(b: Builder, at: Vector3, long: number, way: number, dip: number, k: Color): void {
+function pointer(
+  b: Builder,
+  at: Vector3,
+  long: number,
+  way: number,
+  dip: number,
+  k: Color,
+  name: string,
+): void {
   const [h, t] = [0.115, 0.022];
   const p = (x: number, y: number, z: number) =>
     V(at.x + way * x, at.y + y - dip * x, at.z + z * way);
@@ -812,22 +821,72 @@ function pointer(b: Builder, at: Vector3, long: number, way: number, dip: number
     const [u, v] = shape[(i + 1) % shape.length]!;
     facet(b, [p(x, y, t), p(x, y, -t), p(u, v, -t), p(u, v, t)], k.clone().multiplyScalar(1.25));
   });
+  // The name, letter by letter, and one long scratch through it.
   const cut = c('#1c1512');
-  for (let i = 0; i < 6; i++) {
-    const x = 0.08 + ((long - 0.12) * i) / 6;
-    const y = i % 2 ? 0.05 : -0.05;
-    const [q, r] = [p(x, y, t + 0.003), p(x + 0.09, -y * 0.8, t + 0.003)];
-    if (way < 0) [q.z, r.z] = [at.z + t + 0.003, at.z + t + 0.003];
-    plank(b, q, r, 0.006, 0.02, cut, V(0, 0, 1));
-  }
+  const front = at.z + t + 0.003;
+  const stroke = (x0: number, y0: number, x1: number, y1: number, wide: number) => {
+    const ends = [p(x0, y0, 0), p(x1, y1, 0)] as const;
+    for (const e of ends) e.z = front;
+    plank(b, ends[0], ends[1], wide, 0.006, cut, V(0, 0, 1));
+  };
+  const [wide, tall] = [0.058, 0.1];
+  [...name].forEach((letter, i) => {
+    // Read from left to right, whichever way the board points.
+    const from = way > 0 ? 0.02 + i * 0.09 : 0.02 + (name.length - i) * 0.09 - 0.03;
+    for (const [x0, y0, x1, y1] of LETTERS[letter]!)
+      stroke(
+        from + way * x0 * wide,
+        (y0 - 0.5) * tall,
+        from + way * x1 * wide,
+        (y1 - 0.5) * tall,
+        0.013,
+      );
+  });
+  stroke(-0.03, -0.035, long + 0.02, 0.04, 0.008);
 }
+
+/** The strokes of the letters the signs need, in a box one wide and one high. */
+const LETTERS: Readonly<Record<string, readonly (readonly [number, number, number, number])[]>> = {
+  A: [
+    [0, 0, 0.5, 1],
+    [0.5, 1, 1, 0],
+    [0.2, 0.38, 0.8, 0.38],
+  ],
+  E: [
+    [0, 0, 0, 1],
+    [0, 1, 0.9, 1],
+    [0, 0.5, 0.75, 0.5],
+    [0, 0, 0.9, 0],
+  ],
+  I: [[0.5, 0, 0.5, 1]],
+  K: [
+    [0, 0, 0, 1],
+    [0, 0.42, 0.95, 1],
+    [0.3, 0.6, 1, 0],
+  ],
+  L: [
+    [0, 0, 0, 1],
+    [0, 0, 0.9, 0],
+  ],
+  R: [
+    [0, 0, 0, 1],
+    [0, 1, 0.85, 0.9],
+    [0.85, 0.9, 0.85, 0.6],
+    [0.85, 0.6, 0, 0.48],
+    [0.4, 0.5, 1, 0],
+  ],
+  T: [
+    [0.5, 0, 0.5, 1],
+    [0, 1, 1, 1],
+  ],
+};
 
 /** A trail sign. Both arrows have been turned to the trees, and the names scratched out. */
 function sign(): Trace {
   const b = new Builder();
-  rod(b, [V(0, -0.3, 0), V(-0.05, 1.62, 0.0)], 0.06, WOOD, 8, 0.9);
-  pointer(b, V(-0.02, 1.4, 0.07), 0.62, 1, 0.1, PALE);
-  pointer(b, V(-0.02, 1.1, 0.075), 0.5, -1, -0.08, PALE.clone().multiplyScalar(0.78));
+  rod(b, [V(0, -0.75, 0), V(-0.05, 1.62, 0.0)], 0.06, WOOD, 8, 0.9);
+  pointer(b, V(-0.02, 1.4, 0.07), 0.62, 1, 0.1, PALE, 'TRAIL');
+  pointer(b, V(-0.02, 1.1, 0.075), 0.5, -1, -0.08, PALE.clone().multiplyScalar(0.78), 'LAKE');
   return { shape: b.geometry(), clear: 1.5, solid: 0.2 };
 }
 
@@ -835,7 +894,7 @@ function sign(): Trace {
 function notices(): Trace {
   const b = new Builder();
   for (const s of [-1, 1])
-    rod(b, [V(s * 0.56, -0.3, 0), V(s * 0.56, 1.68, 0)], 0.045, WOOD, 7, 0.95);
+    rod(b, [V(s * 0.56, -0.75, 0), V(s * 0.56, 1.68, 0)], 0.045, WOOD, 7, 0.95);
   for (let i = 0; i < 4; i++)
     plank(
       b,
@@ -1346,7 +1405,7 @@ const FOUND: Partial<Record<TraceKind, number>> = { pack: 0.9, sign: 0.9, notice
 const DARK: Partial<Record<TraceKind, number>> = { effigy: 1.2, loneChair: 1.3 };
 
 /** Two of these in one view, and neither is a find (m). */
-const APART: Partial<Record<TraceKind, number>> = { pack: 28, sign: 32, notices: 36, effigy: 30 };
+const APART: Partial<Record<TraceKind, number>> = { pack: 28, sign: 32, notices: 58, effigy: 30 };
 
 /** Everything in this forest there is to walk towards. */
 export const lures = (left: readonly Left[]): Lure[] => [
@@ -1364,7 +1423,7 @@ export const GONE = 13;
 export function watchers(
   line: readonly { x: number; z: number }[],
   trees: readonly Tree[],
-): Omit<Left, 'kind'>[] {
+): (Omit<Left, 'kind'> & { trunk: [number, number, number] })[] {
   return DARK_PLACES.map(([x, z, r], i) => {
     let near = line[0]!;
     for (const p of line)
@@ -1373,15 +1432,22 @@ export function watchers(
     const d = Math.hypot(dx, dz);
     const edge = { x: x + (dx / d) * r * 0.5, z: z + (dz / d) * r * 0.5 };
     const off = (t: Tree) => Math.hypot(t.x - edge.x, t.z - edge.z);
-    const tree = trees.filter((t) => t.kind !== 7).reduce((a, t) => (off(t) < off(a) ? t : a));
+    const tree = trees
+      .filter((t) => GIRTH[t.kind]! * t.size > 0.3)
+      .reduce((a, t) => (off(t) < off(a) ? t : a));
     // Behind it as seen from the way, and out to one side by about a shoulder.
     const [wx, wz] = [near.x - tree.x, near.z - tree.z];
     const w = Math.hypot(wx, wz);
     const side = i % 2 ? 0.5 : -0.5;
+    const [px, pz] = [
+      tree.x - (wx / w) * 0.6 + (wz / w) * side,
+      tree.z - (wz / w) * 0.6 - (wx / w) * side,
+    ];
     return {
-      x: tree.x - (wx / w) * 0.6 + (wz / w) * side,
-      z: tree.z - (wz / w) * 0.6 - (wx / w) * side,
+      x: px,
+      z: pz,
       yaw: Math.atan2(wx, wz),
+      trunk: [tree.x - px, 0, tree.z - pz],
     };
   });
 }
@@ -1729,6 +1795,25 @@ export function watcher(): BufferGeometry {
     ].map(([y, radius]) => ({ at: V(y! > 2.5 ? 0.05 : 0, y!, 0.02), radius: radius!, color: k })),
     10,
   );
+  // Its eyes: what is marked in `aWind` shines (`lurks`).
+  const from = b.wind.length;
+  for (const s of [-1, 1])
+    tube(
+      b,
+      [
+        [-0.02, 0.001],
+        [-0.012, 0.016],
+        [0, 0.02],
+        [0.012, 0.016],
+        [0.02, 0.001],
+      ].map(([y, radius]) => ({
+        at: V(0.05 + s * 0.045, 2.77 + y!, 0.115),
+        radius: radius!,
+        color: k,
+      })),
+      8,
+    );
+  b.wind.fill(1, from);
   return b.geometry();
 }
 

@@ -116,7 +116,10 @@ void main() {
   if ( night > 0.01 ) {
     vec2 s = d.xz / ( 1.0 + d.y ) * 150.0;
     vec2 id = floor( s );
-    float star = step( 0.975, h2( id ) ) * smoothstep( 0.24, 0.0, length( fract( s ) - 0.5 ) );
+    // Many faint and small, a few large and bright.
+    float mag = h2( id + 17.3 );
+    mag = 0.25 + 0.75 * mag * mag * mag;
+    float star = step( 0.965, h2( id ) ) * smoothstep( 0.13 + 0.2 * mag, 0.0, length( fract( s ) - 0.5 ) ) * ( 0.35 + 1.1 * mag );
     c += vec3( 0.75, 0.88, 1.0 ) * star * ( 1.0 - cover ) * night * 0.9 * smoothstep( 0.05, 0.4, up );
     float disc = smoothstep( 0.99875, 0.99905, toward );
     float face = 0.8 + 0.3 * n2( d.xy * 90.0 );
