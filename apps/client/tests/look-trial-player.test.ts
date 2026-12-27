@@ -54,6 +54,8 @@ interface Seen {
   top: number;
   /** How far the pack has come off the back. */
   pack: number;
+  /** Whether its feet have left their clips for the quick steps of a hard turn. */
+  scurries: boolean;
 }
 
 /** Measures, on the sculpt as it is drawn, from the flashlight and its hand to the hips and thighs. */
@@ -256,6 +258,7 @@ async function led(
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
       top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
+      scurries: (view.root.getObjectByName('Carriage') as Carriage).scurries,
       pack: bone('Pack').getWorldPosition(v).distanceTo(bone('Chest').localToWorld(worn.clone())),
     });
   }
@@ -277,11 +280,18 @@ function turned(seen: readonly Seen[], from: number, crouched: boolean, usual: n
     most = Math.max(most, up);
   }
   const reach = Math.max(...after.map((s) => s.reach));
+  const split = Math.max(
+    ...after.map(({ feet: [a, b], heels: [c, d] }) =>
+      Math.hypot(a!.x + c!.x - b!.x - d!.x, a!.z + c!.z - b!.z - d!.z),
+    ),
+  );
   const shins = Math.min(...after.map((s) => s.shins));
   const lean = Math.max(...after.map((s) => s.lean)) - usual;
   return [
     most > 2 && `both feet up for ${most} frames`,
     reach > (crouched ? 0.5 : 0.6) && `a foot ${reach.toFixed(3)} m from under its hip`,
+    // (The plain sneak's own is 0.7.)
+    split / 2 > (crouched ? 0.85 : 1) && `legs split ${(split / 2).toFixed(2)} m`,
     shins < 0.1 && `shins ${shins.toFixed(3)} m apart`,
     lean > 25 && `leans ${lean.toFixed(0)} degrees further`,
   ].filter((fault) => fault !== false);
@@ -471,6 +481,16 @@ describe("the look trial's player in motion", () => {
     },
     60_000,
   );
+
+  it.each([
+    { mode: 'CROUCH', speed: 0.9 },
+    { mode: 'CROUCH', speed: 1.7 },
+    { mode: 'WALK', speed: 1.5 },
+    { mode: 'WALK', speed: 2.6 },
+  ] as const)('keeps to its clip straight on: $mode at $speed m/s', async ({ mode, speed }) => {
+    const seen = await led(5, mode, () => ({ speed, yaw: 0 }));
+    expect(seen.filter((s) => s.scurries)).toHaveLength(0);
+  });
 
   it('sneaks with both knees off the ground and its head level, below 1.35 m', async () => {
     const seen = (await led(3, 'CROUCH', () => ({ speed: 1.7, yaw: 0 }))).filter((s) => s.at > 1);

@@ -41,7 +41,7 @@ interface Arm {
 export class Carry extends Bone {
   private readonly arm: Arm;
   private readonly wide = new Spring(18, 1);
-  private readonly front = new Spring(8, 1);
+  private readonly front = new Spring(7.7, 1);
   private left = false;
   /** How far the hand is turned about the light from where the hold has it. */
   private readonly rolled = new Spring(18, 1);

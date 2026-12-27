@@ -132,6 +132,8 @@ export class Carriage extends Bone {
   /** The weight coming down as a step in place lands. */
   private readonly landing = new Spring(15, 0.38);
   private still = 0;
+  /** Seconds since it last turned hard on the move. */
+  private since = 9;
   /** How far the body is held to the ground by its lower foot: all the way at rest, not at all in a stride. */
   private held = 1;
   private sink = 0;
@@ -277,6 +279,7 @@ export class Carriage extends Bone {
       for (const f of feet)
         Object.assign(f, { x: 0, z: 0, yaw: 0, on: -1, step: -1, peel: 0, short: 0 });
     } else this.heading += turned;
+    this.since = !fresh && speed > 0.5 && Math.abs(turned) > 3 * dt ? 0 : this.since + dt;
     this.still = speed < 0.12 ? this.still + (fresh ? 1 : dt) : 0;
 
     // Bent double (a roll, a fall), the body is not this one's to carry.
@@ -351,14 +354,19 @@ export class Carriage extends Bone {
 
     const runs = !fresh && share > 0.99 && aloft < 0.5 && speed > 0.5 && speed < 3;
     if (this.scurry.on && !runs) this.yields();
-    // A foot that points well off the new way, or, crouched, that its clip has left far behind.
+    // A foot that points well off the new way, or, just after a turn in a crouch, that its
+    // clip has left far behind. (Never in a plain gait: the feet are its clip's there.)
     else if (
       runs &&
       !this.scurry.on &&
       feet.some(
         (f) =>
           Math.abs(wrap(this.heading - f.heading - f.yaw)) > 0.55 ||
-          (low > 0.5 && f.on >= 0 && Math.hypot(f.x, f.z) > 0.3 && this.gone(f) > 0.39),
+          (low > 0.5 &&
+            this.since < 1.3 &&
+            f.on >= 0 &&
+            Math.hypot(f.x, f.z) > 0.3 &&
+            this.gone(f) > 0.39),
       )
     )
       this.sets();
@@ -530,6 +538,10 @@ export class Carriage extends Bone {
     spin(head, gaze, -tilt * 0.35, 0.024 * air + 2 * sag + idle * 0.03 * Math.sin(t * 0.47), side);
     this.carry!.hung();
     this.swing(torso, hips, facing, tilt, span, fresh);
+  }
+
+  get scurries(): boolean {
+    return this.scurry.on;
   }
 
   /** How far a foot is from under its hip, along the ground. */

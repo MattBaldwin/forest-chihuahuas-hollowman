@@ -1,5 +1,4 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
-import { drawnHeight } from './ground';
 
 const UP = new Vector3(0, 1, 0);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -24,6 +23,8 @@ const AHEAD = 0.13;
 const PASS = 0.2;
 /** Nor does one come down nearer than this to the other's side. */
 const BESIDE = 0.18;
+/** Nor so far from it that the legs split. */
+const SPLIT = 0.56;
 /** Nor further than this from under its hip. */
 const REACH = 0.28;
 const AT_MOST = 0.34;
@@ -248,7 +249,8 @@ export class Scurry {
     s.t += dt;
     // The other foot is being left: down with this one.
     const strain = Math.hypot(other.drawn.x - other.over.x, other.drawn.z - other.over.z);
-    if (strain > far * 0.8 && !s.home) s.lasts = Math.max(s.least, Math.min(s.lasts, s.t + 0.034));
+    if (strain > far * (s.home ? 0.88 : 0.8))
+      s.lasts = Math.max(s.least, Math.min(s.lasts, s.t + 0.034));
     const k = Math.min(1, s.t / s.lasts);
     const left = Math.max(0, s.lasts - s.t);
     const own = i ? -1 : 1;
@@ -266,6 +268,7 @@ export class Scurry {
     const [hx, hz] = [f.over.x + vx * left, f.over.z + vz * left];
     within(goal, hx, hz, REACH);
     const [sx, sz] = [Math.cos(way) * own, -Math.sin(way) * own];
+    within(goal, other.drawn.x, other.drawn.z, SPLIT);
     const beside = (goal.x - other.drawn.x) * sx + (goal.z - other.drawn.z) * sz;
     if (beside < BESIDE) {
       goal.x += sx * (BESIDE - beside);
