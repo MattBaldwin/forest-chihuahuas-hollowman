@@ -222,8 +222,10 @@ describe('TouchController: multi-touch pointer simulation (#219)', () => {
     c.down(10, 200, 700, spec('interact'), 'interact', 5000);
     input.sample(3);
     vi.advanceTimersByTime(600);
+    // Commands go out all through the hold, as in play (Use up in them).
+    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBe(0);
     c.up(10, false, 5600);
-    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+    expect(input.sample(5).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
   });
 
   it('crouch toggles, block holds, flashlight and dodge press once', () => {
