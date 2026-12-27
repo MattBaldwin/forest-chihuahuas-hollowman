@@ -717,11 +717,13 @@ export function createGameScene({
       });
       // A marker off screen sits on the edge inside the safe area, clear of the touch controls;
       // and (#296 round 10 review) clear of the downed rows and card at the top, which would
-      // otherwise hide another teammate's disc.
+      // otherwise hide another teammate's disc; and (#393) of the HUD's cards, or a marker on
+      // the top edge slid its label under the clock.
       pings.setEdge(safeInsets, () => {
         const boxes = inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : [];
         const stack = document.querySelector('[data-testid="downed-stack"]');
-        return stack ? [...boxes, stack.getBoundingClientRect()] : boxes;
+        const cards = hudCardBoxes();
+        return stack ? [...boxes, ...cards, stack.getBoundingClientRect()] : [...boxes, ...cards];
       });
       pings.setCards(hudCardBoxes);
       await step();

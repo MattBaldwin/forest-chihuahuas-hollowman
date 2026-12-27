@@ -7,7 +7,9 @@ import { acceptContentWarning } from '../support/players';
  * "BACKPACK 12 m" and "CAMP FIRE 18 m" under Light, "COOLER 6 m" under Jump, unreadable. Every
  * marker on the screen's edge, its disc and its label, must be clear of every drawn touch button
  * and the stick, in both orientations. The view is turned a full circle with
- * look drags, checking after each small step, so the marker visits every edge.
+ * look drags, checking after each small step, so the marker visits every edge. Then again looking
+ * down at the ground, so a marker ahead leaves by the top edge: there it must be clear of the HUD's
+ * cards too (the 16 states, upright: YOUR PACK's distance under the clock).
  */
 
 test.beforeEach(() => resetDiagnostics());
@@ -67,7 +69,11 @@ const read = (page: Page) =>
         '[data-touch-button][data-visible="true"], [data-testid="touch-stick"]',
       ),
     ).map((b) => ({ id: b.dataset.touchButton ?? 'stick', box: box(b) }));
-    return { markers, buttons, yaw };
+    // The HUD's cards: the clock, health, the top buttons, the guide line.
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-keep-clear]'))
+      .filter((c) => c.offsetWidth > 0)
+      .map((c) => ({ id: c.dataset.testid ?? 'top-buttons', box: box(c) }));
+    return { markers, buttons: [...buttons, ...cards], yaw };
   });
 
 const overlaps = (a: Box, b: Box) =>
@@ -80,7 +86,7 @@ const overlaps = (a: Box, b: Box) =>
  * Turn the player's view a full circle with look drags (a finger on the right of the screen), and
  * check every edge marker after each step.
  */
-async function sweep(page: Page, cdp: CDPSession, what: string) {
+async function sweep(page: Page, cdp: CDPSession, what: string, down = 0) {
   const found: Overlap[] = [];
   let seen = 0;
   const edges = new Set<string>();
@@ -95,7 +101,7 @@ async function sweep(page: Page, cdp: CDPSession, what: string) {
     for (let i = 1; i <= 3; i++)
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchMove',
-        touchPoints: [{ x: x0 + i * 6, y: y0, id: 2 }],
+        touchPoints: [{ x: x0 + i * 6, y: y0 + i * down, id: 2 }],
       });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     const view = await read(page);
@@ -178,6 +184,12 @@ for (const [what, viewport] of RUNS) {
       );
       expect(result.seen, 'markers reached the edges').toBeGreaterThan(5);
       expect(result.found, 'nothing on the edge under a button').toEqual([]);
+      // Looking down (the drags pitch the camera to its lowest within a few steps), round again.
+      const low = await sweep(page, cdp, `${what}, looking down`, 6);
+      // Upright the crate ahead leaves by the top; sideways the wide view keeps it on the sides.
+      if (what === 'upright')
+        expect(low.edges.has('top'), 'a marker left by the top edge').toBe(true);
+      expect(low.found, 'nothing on the top edge under a card').toEqual([]);
     } finally {
       await context.close();
     }

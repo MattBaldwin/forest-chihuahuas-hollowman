@@ -44,6 +44,9 @@
 .text {
   position: relative;
   min-width: 0;
+  /* Two lines of even length, never one word left alone on the second ("…light it with a /
+   * torch", #393 fire-out capture). */
+  text-wrap: balance;
 }
 
 /* Done: the tick, and the line fades as the next comes. */
