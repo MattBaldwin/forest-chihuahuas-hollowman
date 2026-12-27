@@ -4,6 +4,8 @@ import { underfoot } from './footing';
 
 /** Half of how much ground a lying body goes by (metres). */
 const SPAN = 0.6;
+/** How far it sinks into moss and leaves (metres). */
+const GIVES = 0.04;
 
 /**
  * Rolling or lying, a body is put on the ground as drawn, and slopes with it (#326): its clip knows
@@ -27,7 +29,7 @@ export class Lying {
     turn.setFromUnitVectors(UP, up);
     at.set(0, high, 0).applyQuaternion(turn);
     at.x += x;
-    at.y += level + (underfoot(x, z) - level) * this.much;
+    at.y += level + (underfoot(x, z) - level) * this.much - GIVES * flat;
     at.z += z;
     hips.getWorldQuaternion(own).premultiply(turn);
     hips.position.copy(hips.parent!.worldToLocal(at));
