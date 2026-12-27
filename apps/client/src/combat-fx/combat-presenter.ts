@@ -777,6 +777,8 @@ export class CombatPresenter {
     // Where the drawn weapon touches the body, when it is a swing that put it there (#310).
     const from = attacker?.character;
     if (!guard && from?.swinging) {
+      // Claws go to a place on the body themselves.
+      if (from.clawAt(weaponPoint)) return at.copy(weaponPoint);
       let least = TOUCHING;
       const { x, z } = target.root.position;
       for (let along = 0.2; along <= 1; along += 0.1) {

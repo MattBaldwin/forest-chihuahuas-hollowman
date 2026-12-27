@@ -370,7 +370,15 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
   Swings are drawn to reach, and one who lunges right up to its target went through it.
 - **A blow leaves a mark on how one stands** (`on-guard.ts`): the foot that gave way stays back for about two seconds.
   One struck on the run loses a step: the stride catches, the knees give, the next steps hurry.
-- **An enemy between the camera and the player fades to 35%**, with a bright edge while its blow is on the way.
+- **An enemy between the camera and the player fades to 50%**, with a bright edge on the whole body while its blow is on
+  the way, and none otherwise. (A material faded a second time kept reading the rim it was first given, so the legs
+  glowed by themselves. Each material now has one uniform for good.)
+- **Claws land where the flash is** (`claw-reach.ts`): on the frame of the hit the palm is on the skin of the trunk or leg
+  it struck, and the flash is drawn there. The struck player is drawn up to a third of a metre ahead of the sim, so an
+  attacker aims at where both will be, and its body goes up to 0.65 m further where the lunge alone would fall short.
+  This is drawing only: the sim's reach is unchanged. Every claw motion strikes with the right hand.
+- **In a sprint the framing never slides the player under the buttons.** The slide that makes room for an enemy fades out
+  within a few frames of the sprint, so the player is clear of them 0.7 s after it starts (`tests/sprint-clear.test.ts`).
 - `tests/fight-room.test.ts` holds an enemy beside or behind, and a second in front, inside the picture and clear of
   the buttons, and the picture to no jump as one is lost from the fight. `tests/dodge-strike.test.ts` does so in play.
 - `packages/sim/tests/enemy-blows.test.ts` dodges each clawed creature's blows a quarter of a second after they

@@ -13,6 +13,13 @@ function look(m: MeshStandardMaterial): { ghost: Vector4; fragment: string } {
   return { ghost: shader.uniforms.uFchGhost!.value as Vector4, fragment: shader.fragmentShader };
 }
 
+/** The uniform object the shader is given as it compiles. */
+function compiled(m: MeshStandardMaterial): { value: Vector4 } {
+  const shader = { uniforms: {} as Record<string, unknown>, vertexShader: '', fragmentShader: '' };
+  m.onBeforeCompile(shader as never, null as unknown as WebGLRenderer);
+  return shader.uniforms.uFchGhost as { value: Vector4 };
+}
+
 describe('a faded body', () => {
   it('in the way has no rim and hardly any light; downed keeps both', () => {
     const downed = new MeshStandardMaterial();
@@ -40,5 +47,19 @@ describe('a faded body', () => {
     expect(look(m).ghost).toBe(ghostRimUniforms.uFchGhost.value);
     setGhost(m, false);
     expect(m.customProgramCacheKey()).toBe(own);
+  });
+
+  it('takes the look asked for the second time it fades too, on every material', () => {
+    // three gives a material that goes back to a program it had the uniforms it had with it: what
+    // the first fade handed over is all the shader ever reads. In a reviewed film a creature's
+    // trousers kept the rim of its last blow while the rest of it had none.
+    const m = new MeshStandardMaterial();
+    setGhost(m, true, false);
+    const read = compiled(m);
+    setGhost(m, false);
+    setGhost(m, true, true);
+    expect(read.value.x).toBe(0);
+    setGhost(m, true, false);
+    expect(read.value).toBe(ghostRimUniforms.uFchGhost.value);
   });
 });

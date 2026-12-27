@@ -81,6 +81,8 @@ export class FightRoom {
   readonly given = new Float64Array(1);
   /** [0]: how much of a leap this is (0..1). */
   readonly leap = new Float64Array(1);
+  /** [0]: how much of a sprint the player is in (0..1). */
+  readonly sprint = new Float64Array(1);
 
   /** `side`: the buttons' (1: right). Nobody to make room for: null. */
   look(
@@ -160,7 +162,10 @@ export class FightRoom {
       const goal = Math.min(high, Math.max(low, x + slide)) - x;
       slide += (goal - slide) * counts;
     }
-    const over = between(thumbs.buttonsTop - SOFT, thumbs.buttonsTop, mineLow + lift);
+    // The picture comes up slowly. In a sprint it would be two seconds before the player was over the
+    // buttons, and they ran on under them: there the player stays clear beside them.
+    const over =
+      between(thumbs.buttonsTop - SOFT, thumbs.buttonsTop, mineLow + lift) * (1 - this.sprint[0]!);
     const inner = Math.max(mine, thumbs.buttons - mineWide);
     const room = inner + (Math.max(inner, aside) - inner) * over;
     slide = Math.min(room - mine, Math.max(-aside - mine, slide));

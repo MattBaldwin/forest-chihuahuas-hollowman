@@ -8,10 +8,14 @@
 import { type Object3D, Vector3 } from 'three';
 import { aimBone, solveTwoBone } from './ik';
 
+export type Leg = readonly [thigh: Object3D, shin: Object3D, foot: Object3D];
+
 /** Somebody's trunk, as it is drawn: from the hips to the head. */
 export interface Trunk {
   readonly hips: Object3D;
   readonly head: Object3D;
+  /** Each leg from the hip to the ankle, for claws that come no higher. */
+  readonly legs?: readonly Leg[];
 }
 export type Arm = readonly [upper: Object3D, fore: Object3D, hand: Object3D];
 
@@ -22,8 +26,10 @@ const FIST = 0.05;
 const PAST = 0.14;
 /** From a person's hips to their head (m). */
 const PERSON = 0.66;
-/** An arm is never pulled back further than this (m). */
-const MOST = 0.45;
+/** An arm is never pulled back further than this share of its length. */
+const MOST = 0.85;
+/** How fast it goes on again once the body is out of its way (1/s). */
+const GOES_ON = 16;
 /** Someone's hips further off than this are out of reach (m). */
 const NEAR = 1.9;
 /** How fast it comes and goes with a blow (1/s). */
@@ -36,17 +42,45 @@ const low = new Vector3();
 const high = new Vector3();
 const p = new Vector3();
 const back = new Vector3();
+const free = new Vector3();
 const pole = new Vector3();
 const elbowTo = new Vector3();
 const wristTo = new Vector3();
+
+/** Bend `arm` so its wrist is at `to` (world), or as near as it reaches. Shoulder and body stay. */
+export function bringWrist(arm: Arm, to: Vector3): void {
+  const [upper, fore, hand] = arm;
+  upper.getWorldPosition(shoulder);
+  fore.getWorldPosition(elbow);
+  hand.getWorldPosition(p);
+  // The elbow goes on bending the way it does; a straight arm's goes down.
+  pole.copy(elbow).multiplyScalar(2).sub(shoulder).sub(p);
+  pole.y -= 0.06;
+  solveTwoBone(
+    shoulder,
+    shoulder.distanceTo(elbow),
+    elbow.distanceTo(p),
+    to,
+    pole,
+    elbowTo,
+    wristTo,
+  );
+  aimBone(upper, shoulder, elbow, elbowTo);
+  fore.getWorldPosition(elbow);
+  hand.getWorldPosition(p);
+  aimBone(fore, elbow, p, wristTo);
+}
 
 export class ArmStop {
   private readonly arms: readonly Arm[];
   /** How much of it is on (0..1); [1]: how far the last arm looked at has to come back (m). */
   private readonly state = new Float64Array(2);
+  /** Which way, and how far, each arm was held back last (world, m). */
+  private readonly held: readonly Vector3[];
 
   constructor(arms: readonly Arm[]) {
     this.arms = arms;
+    this.held = arms.map(() => new Vector3());
   }
 
   get active(): boolean {
@@ -58,17 +92,33 @@ export class ArmStop {
     const { state } = this;
     const step = RATE * dt;
     state[0] = strikes ? Math.min(1, state[0]! + step) : Math.max(0, state[0]! - step);
-    if (state[0] === 0) return;
-    for (let k = 0; k < bodies.length; k++) {
-      const trunk = bodies[k]!.trunk;
-      if (!trunk) continue;
-      trunk.hips.getWorldPosition(low);
-      for (let i = 0; i < this.arms.length; i++) this.stop(this.arms[i]!, trunk);
+    if (state[0] === 0) {
+      for (let i = 0; i < this.held.length; i++) this.held[i]!.set(0, 0, 0);
+      return;
+    }
+    const fade = Math.exp(-GOES_ON * dt);
+    for (let i = 0; i < this.arms.length; i++) {
+      const arm = this.arms[i]!;
+      const held = this.held[i]!;
+      arm[2].getWorldPosition(free);
+      for (let k = 0; k < bodies.length; k++) {
+        const trunk = bodies[k]!.trunk;
+        if (trunk) this.stop(arm, trunk);
+      }
+      // Off the body it goes on over a few frames: let go at once, it leapt.
+      arm[2].getWorldPosition(wrist);
+      const now = wrist.distanceTo(free);
+      const before = held.length() * fade;
+      if (before > now && before > 1e-3)
+        bringWrist(arm, wrist.addScaledVector(held, ((before - now) * fade) / before));
+      arm[2].getWorldPosition(wrist);
+      held.copy(wrist).sub(free);
     }
   }
 
   private stop(arm: Arm, trunk: Trunk): void {
     const [upper, fore, hand] = arm;
+    trunk.hips.getWorldPosition(low);
     upper.getWorldPosition(shoulder);
     if ((shoulder.x - low.x) ** 2 + (shoulder.z - low.z) ** 2 > NEAR * NEAR) return;
     trunk.head.getWorldPosition(high);
@@ -84,26 +134,10 @@ export class ArmStop {
     // The middle of the forearm goes about half as far as the wrist.
     p.copy(elbow).lerp(wrist, 0.5);
     this.inside(p, SKIN * size, 2);
-    const by = Math.min(MOST, this.state[1]) * this.state[0]!;
+    const most = MOST * (shoulder.distanceTo(elbow) + elbow.distanceTo(wrist));
+    const by = Math.min(most, this.state[1]) * this.state[0]!;
     if (by < 1e-3) return;
-    wrist.addScaledVector(back, by);
-    // The elbow goes on bending the way it does; a straight arm's goes down.
-    hand.getWorldPosition(p);
-    pole.copy(elbow).multiplyScalar(2).sub(shoulder).sub(p);
-    pole.y -= 0.06;
-    solveTwoBone(
-      shoulder,
-      shoulder.distanceTo(elbow),
-      elbow.distanceTo(p),
-      wrist,
-      pole,
-      elbowTo,
-      wristTo,
-    );
-    aimBone(upper, shoulder, elbow, elbowTo);
-    fore.getWorldPosition(elbow);
-    hand.getWorldPosition(p);
-    aimBone(fore, elbow, p, wristTo);
+    bringWrist(arm, wrist.addScaledVector(back, by));
   }
 
   /** How far `at` has to come back out of the trunk from `low` to `high`, if more than so far. */

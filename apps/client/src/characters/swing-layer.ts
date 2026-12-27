@@ -53,10 +53,15 @@ export interface SwingTarget {
   height?: number | undefined;
   /** Its hit capsule's radius (m), when it is not a player's. */
   radius?: number | undefined;
+  /** A metre of the world, at the body's own scale. */
+  metre?: number;
 }
 
-/** Finds what a strike is about to hit (null: nothing). */
-export type SwingAim = (strike: Strike) => SwingTarget | null;
+/**
+ * Finds what a strike is about to hit (null: nothing). `closing`: how much nearer the attacker may
+ * still get before it lands (m).
+ */
+export type SwingAim = (strike: Strike, closing: number) => SwingTarget | null;
 
 /** Up to this speed the legs belong to the swing, past it to the walk (m/s): half of each slides. */
 const STANDING = 0.25;
@@ -157,6 +162,21 @@ const LEAD_MOST = 0.6;
 const LEAD_FASTEST = 2.4;
 /** ... a little further than the swing itself, which stands lower than a walk does (m) ... */
 const LEAD_OVER = 0.06;
+/** ... further still for someone else, whose target may be drawn that much further on than it is hit ... */
+const FURTHER = 0.65;
+const FURTHER_FASTEST = 2.4;
+const FURTHER_BACK = 0.45;
+/**
+ * ... but not in the rest of the draw back, which whips the body itself: in this first share of it,
+ * and from the drawn-back pose on, easing in over this share of the strike.
+ */
+const FURTHER_EARLY = 0.45;
+const FURTHER_EASES = 0.25;
+const FURTHER_FIRST = 0.6;
+/** ... setting off for it this many times as long before the blow as it takes at the fastest. */
+const LATE = 1.5;
+/** How fast someone else's lunge may still close on its target (m/s). */
+const CLOSES = 2;
 /** ... and falls back this fast. */
 const LEAD_BACK = 0.8;
 /** A stick's length past the fist (m), until something is held. */
@@ -236,6 +256,9 @@ export class SwingLayer {
   /** How far the walking body has got ahead of itself for a blow, and where a walk has the hips (m). */
   private ahead = 0;
   private walkAhead = 0;
+  /** ... and how much further for a target beyond its reach, in its own metres (`goFurther`). */
+  private further = 0;
+  private metre = 1;
   private readonly frame: Object3D | null;
   private readonly arm: Object3D | null;
   private clip: BoundClip | null = null;
@@ -245,6 +268,8 @@ export class SwingLayer {
   private early = false;
   /** Someone else's: it follows their snapshots, and nothing confirms it. */
   private remote = false;
+  /** How fast the sim carries the body (m/s). */
+  private pace = 0;
   private windup = 0;
   private active = 0;
   private recovery = 0;
@@ -445,6 +470,7 @@ export class SwingLayer {
     let join = 0;
     const standing = this.legWeight > 0.5;
     this.remote = drive === undefined;
+    this.pace = speed;
     if (drive === undefined) {
       if (this.announced) {
         this.begin(this.announced);
@@ -490,7 +516,7 @@ export class SwingLayer {
     }
 
     if (join > 0 || this.time < this.contact - 1e-4) {
-      const t = this.strike && this.aim ? this.aim(this.strike) : null;
+      const t = this.strike && this.aim ? this.aim(this.strike, this.closing) : null;
       this.target = t && t.after >= 0 ? t : null;
     }
     this.follow(join > 0, dt);
@@ -798,6 +824,7 @@ export class SwingLayer {
    */
   lead(dt: number): number {
     if (dt <= 0) return 0;
+    this.goFurther(dt);
     let want = 0;
     let rate = LEAD_BACK;
     if (this.clip && this.legs < 0.5 && !this.settling) {
@@ -812,6 +839,53 @@ export class SwingLayer {
     const step = rate * dt;
     this.ahead += Math.max(-step, Math.min(step, want - was));
     return (this.ahead - was) / dt;
+  }
+
+  /**
+   * Someone else's blow at a target drawn further on than the longest lunge reaches: the whole body
+   * goes the rest of the way, and comes back slowly.
+   */
+  private goFurther(dt: number): void {
+    const { target } = this;
+    const metre = target?.metre ?? this.metre;
+    this.metre = metre;
+    let want = 0;
+    let rate = FURTHER_BACK * metre;
+    if (this.clip && this.remote && this.legs < 0.5 && this.time < this.windup + this.active) {
+      want = target && !this.settling ? Math.min(FURTHER * metre, this.beyond(target)) : 0;
+      const left = this.contact - this.time;
+      if (left <= 0) want = Math.min(want, this.further);
+      else {
+        if (target) {
+          const drawn = (this.time - this.loaded) / ((this.contact - this.loaded) * FURTHER_EASES);
+          const early = this.time < this.loaded * FURTHER_EARLY ? FURTHER_FIRST : 0;
+          rate = FURTHER_FASTEST * metre * Math.min(1, Math.max(early, drawn));
+        }
+        // No sooner than it must: until then the gap closes by itself.
+        if ((want - this.further) * LATE < left * rate) want = Math.min(want, this.further);
+      }
+    }
+    this.further += Math.max(-rate * dt, Math.min(rate * dt, want - this.further));
+  }
+
+  /** How much nearer someone else's attack may still get to its target before it lands (m). */
+  private get closing(): number {
+    if (!this.remote || !this.clip) return 0;
+    return Math.min(CLOSES, this.pace) * Math.max(0, this.contact - this.time);
+  }
+
+  /** How far past the reach of this swing's longest lunge the target is (m). */
+  private beyond(t: SwingTarget): number {
+    const touches = this.touchesFor(t);
+    let most = 0;
+    // (0: that step of the blend touches nobody, at any distance.)
+    for (let i = 0; i < touches.length; i++) most = Math.max(most, touches[i]!);
+    return most > 0 ? Math.max(0, t.distance - most) : 0;
+  }
+
+  /** It has a target it is going to land on, or has landed on. */
+  get aimed(): boolean {
+    return this.clip !== null && !this.settling && this.target !== null;
   }
 
   /** How far ahead the swing has the hips as it lands (m). */
@@ -840,6 +914,13 @@ export class SwingLayer {
     // The thighs hang from the same frame as the hips on this skeleton, not from the hips.
     for (let i = 0; i < this.carried.length; i++)
       this.carried[i]!.position.addScaledVector(this.front, (this.ahead * share) / this.scale);
+  }
+
+  /** Put the whole body where `goFurther` has got to, over `apply`; swing or not. */
+  carryFurther(): void {
+    if (this.further === 0) return;
+    for (let i = 0; i < this.carried.length; i++)
+      this.carried[i]!.position.addScaledVector(this.front, this.further / this.scale);
   }
 
   /** Write the swing's pose over the one the bones hold. */

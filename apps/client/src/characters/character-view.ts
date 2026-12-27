@@ -59,7 +59,8 @@ import { setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
-import { type Arm, ArmStop, type Trunk } from './arm-stop';
+import { type Arm, ArmStop, type Leg, type Trunk } from './arm-stop';
+import { ClawReach } from './claw-reach';
 import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
 
 /**
@@ -289,6 +290,9 @@ export class CharacterView {
   /** Keeps the arms out of the body (null for a rig without the bones). */
   private readonly clearance: ArmClearance | null;
   private readonly armStop: ArmStop | null;
+  private readonly strikingArm: Arm | null;
+  /** Brings its claws onto the skin they hurt; null: it strikes with a weapon, or its fists. */
+  private clawReach: ClawReach | null = null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
   /**
@@ -411,8 +415,19 @@ export class CharacterView {
     this.armStop = strikers.every((a) => a.every(Boolean))
       ? new ArmStop(strikers as unknown as Arm[])
       : null;
+    this.strikingArm = this.armStop ? (strikers[1] as unknown as Arm) : null;
     const head = named('Head');
-    this.trunk = hips && head ? { hips, head } : null;
+    const limbs = ['.L', '.R'].map((s) =>
+      ['UpperLeg', 'LowerLeg', 'Foot'].map((b) => named(b + s)),
+    );
+    this.trunk =
+      hips && head
+        ? {
+            hips,
+            head,
+            ...(limbs.every((l) => l.every(Boolean)) ? { legs: limbs as unknown as Leg[] } : {}),
+          }
+        : null;
     this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
     this.weights[LOCOMOTION_STATES.indexOf('idle')] = 1;
     this.actions.idle.setEffectiveWeight(1);
@@ -492,14 +507,16 @@ export class CharacterView {
     if (!this.swings) return;
     this.swings.aim =
       aim &&
-      ((strike) => {
-        const target = aim(strike);
+      ((strike, closing) => {
+        const target = aim(strike, closing);
         if (!target) return null;
-        // In the body's own size: a taller one reaches further.
-        this.aimed.distance = (target.distance * this.rig.scale) / this.model.scale.z;
+        // In the body's own size: a taller one reaches further, a creature's stand-in as far as it is
+        // drawn.
+        const own = this.rig.scale / this.model.scale.z / (this.root.parent?.scale.y ?? 1);
+        this.aimed.metre = own;
+        this.aimed.distance = target.distance * own;
         this.aimed.bearing = target.bearing;
         this.aimed.after = target.after;
-        const own = this.rig.scale / this.model.scale.z;
         this.aimed.height = target.height === undefined ? undefined : target.height * own;
         this.aimed.radius = target.radius === undefined ? undefined : target.radius * own;
         return this.aimed;
@@ -516,6 +533,21 @@ export class CharacterView {
   /** It strikes with its claws: they reach a little past the fist. */
   useClaws(): void {
     this.swings?.setWeapon(CLAWS);
+    if (this.strikingArm && this.weaponGrip)
+      this.clawReach ??= new ClawReach(this.root, this.strikingArm, this.weaponGrip.point);
+  }
+
+  /** Where on a body its claws land, in the world, while such a blow does; else false. */
+  clawAt(out: Vector3): boolean {
+    if (!this.clawReach?.active) return false;
+    out.copy(this.clawReach.at);
+    return true;
+  }
+
+  /** The palm of the hand it strikes with, in the world (tests). */
+  palmAt(out: Vector3): Vector3 {
+    this.weaponHand!.updateWorldMatrix(true, false);
+    return out.copy(this.weaponGrip!.point).applyMatrix4(this.weaponHand!.matrixWorld);
   }
 
   /** The held weapon, `along` from the fist (0) to its tip (1), in the world; false without one. */
@@ -899,6 +931,8 @@ export class CharacterView {
     this.swings?.carry();
     this.swings?.apply();
     this.joins.update(dt);
+    // (After the joins: they would hold it back at first, and then hurry.)
+    this.swings?.carryFurther();
     // A struck body starts to give in the hit pause itself: only the rest of it holds still.
     const giving = dt > 0 ? dt : real * PAUSED_JOLT;
     this.step?.goes(input.speed);
@@ -931,6 +965,13 @@ export class CharacterView {
     const strikes = this.swings?.playing === true;
     if (this.armStop && this.bodiesNear && (strikes || this.armStop.active))
       this.armStop.update(real, strikes, this.bodiesNear());
+    if (this.clawReach && this.bodiesNear && (strikes || this.clawReach.active))
+      this.clawReach.update(
+        real,
+        this.swings?.aimed === true,
+        this.swings?.drawnPhase ?? 4,
+        this.bodiesNear(),
+      );
     const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;
     if (this.steady && this.weaponGrip && this.weaponLength > 0)
       this.steady.update(dt, resting && !airborne, this.weaponGrip.axis);
