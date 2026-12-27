@@ -205,18 +205,21 @@ Done since stage 1: the triangle budget, the grown-up player, the dot grid, the 
 
 It must work for a generated forest, so no fixing the look by placing things by hand. The 16 framing trees in `forest()` are hand-placed today.
 
-## Proposal for #344: a real dusk
+## A real dusk and dawn (#344)
 
-**Not decided. The owner sees pictures before anything changes.**
+**Off unless the address has `&dusk=1`**, until its pictures have passed the blind review. The owner chose it from three proposals: golden hour. Without the flag the trial still goes from day to night within the first 8 s of dusk.
 
-Today the trial has two lights, day and night. `DUSK` lasts 90 to 150 s, depending on the session preset, and the ordinary game gives it a twilight: an orange glow low in the sky and a third of the stars (`zone-atmosphere.ts`). It has no daylight, though, and the trial reads only daylight, so 8 s after dusk begins the trial shows full night.
+- **Whole phase.** The light changes through all of dusk and all of dawn, however long the session preset makes them. No rule and no timer changed.
+- **By the simulation's clock.** `Twilight.at(phase, share, seconds)` works the light out from how much of the phase is over, and remembers nothing from the frames before. So everyone in a game sees the same light, and whoever joins in the middle has it at once.
+- **Data.** A phase is a list of stops (`twilight.ts`), each naming only what differs from day or night; between two stops everything is blended (`moment.ts`). Dusk: low gold through the trunks, orange, rose and violet, blue, then the moon. The dawn is a setting, `gold` or `rose`. The owner has not named one; pale gold is the working choice.
+- **One key light.** The sun has set completely before the light moves over to the moon's side of the sky, so no shadow ever swings round. The sky's own light is raised for that stretch. The darkest moment, at about 70% of dusk, is still a little darker than the night that follows: on average 15 to 25% over five measured views.
+- **Skipped time.** Sleeping until morning blends from the light that was there to the new one over 6 s. The start and end of a phase need no blend: they are the light of the phase next to them.
+- **No step.** Lamps, the lit window and the watchers' eyes come up by degrees. The guardian's eyes still switch on at once; the change for `figures.ts` is with #326. The standing Hollowed takes its night place only while nobody is looking.
+- **No new shader program:** only colours, strengths and one direction change. Low stays at 38 of 40 through a dusk, a night and a dawn; Medium was counted to 42% of dusk only (47 of 60).
 
-- **How long:** as long as the phase, with no change to any rule or timer. The light keeps moving through the whole of it, where today it stops after 8 s.
-- **What light:** a third script next to `day` and `night` in `uniforms.ts`. First third: the sun low and amber through the trunks, long shadows across the trail, warm tips on dark blue-green grass. Middle: the sun gone, a rust-coloured band behind the tower, the forest floor already in shade while the crowns still hold light. Last third: blue, lanterns lit one by one, the first eyes.
-- **Why:** it is the player's warning to go home, and dread that comes from light leaving, without fog or bare trees.
-- **Cost:** colours and one sun direction, so no new shader programs. Longer shadows from a low sun need a look at the shadow map's reach.
-- **Dawn** would be the same script backwards, colder; it lasts 30 to 45 s.
-- **To settle:** whether the sun may move at all during a phase (shadows crawl), and how dark the last third may get before a flashlight is needed.
+Pictures are in `docs/screenshots/golden-dusk-344/`: steps at 0, 20, 42, 62, 70, 80 and 100% (`dusk-hollowed`: 0, 60, 70, 80, 90, 100%; `dawn-*`: 0, 20, 36, 60, 82, 100%), with the phase held at each. `dusk.mp4` shows the whole 150 s in 10 s, 15 times as fast, drawn frame by frame, so it says nothing about a phone's frame rate.
+
+`tests/look-trial-twilight.test.ts` holds the first and last light, the step size through a whole day, the change from sun to moon, joining late and sleeping.
 
 ## Known problems outside the trial
 
