@@ -1,0 +1,71 @@
+/**
+ * Packs the painted sculpts (#326) for the game: `npx tsx scripts/look-trial/build-figures.ts <folder> [name…]`,
+ * where `<folder>` is where the scripts in `sculpt/` left their `<name>.json`. The textures they
+ * baked go beside the packed models as KTX2, which stays compressed on the graphics card.
+ */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { optimizeTexture, setMaxTextureSize } from '../../../../tools/optimize-assets/src/optimize';
+import { type Raw, writeBody } from './pack';
+
+interface Baked {
+  position: number[];
+  normal: number[];
+  uv: number[];
+  index: number[];
+  eye?: number[] | number[][];
+  /** A figure with a skeleton: joint names, and four joints and weights per vertex. */
+  joints?: string[];
+  skin?: number[];
+  weights?: number[];
+  /** From `rig.py`: the parent of each joint and where it sits. */
+  rest?: number[][];
+  /** Name, vertices and triangles of each part, in the order of the vertices. */
+  pieces: [string, number, number][];
+}
+
+const [folder, ...only] = process.argv.slice(2);
+if (!folder) throw new Error('Which folder did the sculpts go to?');
+/**
+ * Triangles in the copies for a distance and for shadows, and the parts a distance leaves out:
+ * thinner than a pixel there, they only glitter. The paint under them already says hair.
+ */
+const COPIES: Record<string, { far: number; shadow: number; drop: RegExp }> = {
+  'hollowed-standing': { far: 2900, shadow: 1200, drop: /^(hair|laces|sinew)/ },
+  'hollowed-sitting': { far: 2900, shadow: 1200, drop: /^(hair|laces|sinew)/ },
+  guardian: { far: 3800, shadow: 700, drop: /^laces/ },
+  player: { far: 11500, shadow: 3500, drop: /^laces/ },
+};
+for (const [name, triangles] of Object.entries(COPIES)) {
+  const file = join(folder, `${name}.json`);
+  if ((only.length && !only.includes(name)) || !existsSync(file)) continue;
+  const baked = JSON.parse(readFileSync(file, 'utf8')) as Baked;
+  const out = name === 'player' ? 'body' : name;
+  const raw: Raw = {
+    ...baked,
+    joints: baked.skin ?? [],
+    weights: baked.weights ?? [],
+  };
+  const parts = baked.pieces.flatMap(([part, vertices]) => Array<string>(vertices).fill(part));
+  const eyes = (baked.eye ?? []) as number[] | number[][];
+  writeBody(
+    raw,
+    baked.joints ?? [],
+    out,
+    triangles,
+    (i) => (name === 'player' ? /^laces/ : /^(hair|roots|laces)/).test(parts[i]!),
+    (i) => triangles.drop.test(parts[i]!),
+    typeof eyes[0] === 'number' ? [eyes as number[]] : (eyes as number[][]),
+    baked.rest,
+  );
+  for (const kind of ['color', 'normal']) {
+    // The Hollowed's relief is wrinkles, and the guardian is 32 cm tall: half the size draws the same.
+    const half = kind === 'normal' ? /^hollowed/ : /^guardian/;
+    setMaxTextureSize(half.test(name) ? 512 : 2048);
+    writeFileSync(
+      new URL(`../../src/scenes/look-trial/${out}-${kind}.ktx2`, import.meta.url),
+      // Both as the fine kind of block (the name says so): the coarse kind smears painted edges.
+      await optimizeTexture(readFileSync(join(folder, `${name}-${kind}.png`)), 'paint-normal.png'),
+    );
+  }
+}

@@ -196,9 +196,12 @@ describe('sim physics integration', () => {
       'input',
       'observation', // #45: who looks at what, before the AI reads it
       'enemy-ai', // #44: before combat control, which acts on its buttons
+      'headroom', // #333: before combat control and movement, which ask for room to stand
       'combat-control',
       'player-movement',
       'enemy-movement', // #44: after combat control's movement modifiers
+      'soft-bodies', // #331: players and enemies pushed apart, then moved by the motor
+      'knockback', // #310: after everything that steers a body, before its motor
       'character-motor',
       'physics-step',
       'combat-hits',
@@ -208,6 +211,7 @@ describe('sim physics integration', () => {
       'mark', // #51: after the AI decided who it went for
       'interaction',
       'xp-awards',
+      'exhaustion', // #337: last, it reports where the tick ended
     ]);
     sim.removePlayer('p');
     expect(sim.physics.hasCharacter(eid)).toBe(false);

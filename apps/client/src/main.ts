@@ -1,3 +1,4 @@
+import { PLAYABLE_BUILD } from './net/playable-build';
 import { ERROR_MESSAGES } from '@fch/protocol';
 import { createThreeAssetManager } from './assets/three-loaders';
 import { startAudio } from './audio/audio-system';
@@ -99,7 +100,14 @@ async function boot(): Promise<void> {
     );
   }
   const monitor = new PerfMonitor(renderer.three, preset.level, { trackMemory: measuring });
-  const stats = new PerfOverlay(document.body, monitor, params.get('stats') === '1');
+  // Playable build 1 (#393): a small frame-rate number, always.
+  const stats = new PerfOverlay(
+    document.body,
+    monitor,
+    params.get('stats') === '1' || PLAYABLE_BUILD,
+    PLAYABLE_BUILD && params.get('stats') !== '1',
+    PLAYABLE_BUILD && params.get('stats') !== '1',
+  );
   // `?bench=1`: the hands-free benchmark (#156). Lazy, so the menu bundle does not carry it.
   const benchMode = params.get('bench');
   const bench = benchMode
@@ -150,7 +158,7 @@ async function boot(): Promise<void> {
     SCENE_FACTORIES,
   );
   scenes.onChange(({ id, pointer, params }) =>
-    store.setState({ scene: id, pointer, sceneParams: params, loading: false }),
+    store.setState({ scene: id, pointer, sceneParams: params, loading: false, loadingTo: null }),
   );
   store.setState({
     goTo: (scene, sceneParams) => {
@@ -158,7 +166,7 @@ async function boot(): Promise<void> {
         toMenu(MULTIPLAYER_UNAVAILABLE);
         return;
       }
-      store.setState({ loading: true });
+      store.setState({ loading: true, loadingTo: scene });
       // The lobby owns /join/{CODE} (#20), also while its player is in the character builder;
       // every other scene lives at /.
       const inLobby =
@@ -184,13 +192,29 @@ async function boot(): Promise<void> {
   if (DEBUG_HANDLES) {
     // Debugging handle (end-to-end checks read app and game state through it).
     const { gameStore } = await import('./state/game-store');
-    Object.assign(window, { __FCH__: { app: store, game: gameStore } });
+    const { commsStore } = await import('./comms/comms-store');
+    const { pinTagSpot, playerBox, tagSize } = await import('./state/tag-store');
+    const { interactionStore } = await import('./state/interaction-store');
+    Object.assign(window, {
+      __FCH__: {
+        app: store,
+        game: gameStore,
+        comms: commsStore,
+        tag: { pin: pinTagSpot, size: tagSize, player: playerBox },
+        interaction: interactionStore,
+      },
+    });
+    // The #336 glyphs drawn into a given element, for the check that compares their silhouettes.
+    Object.assign(window, {
+      __FCH_GLYPHS__: async (el: HTMLElement) =>
+        (await import('./ui/touch/glyph-sheet')).mountGlyphSheet(el),
+    });
   }
   if (bench) {
     // Starts the moment the gate is passed: at once if this browser confirmed 18+ before.
     void ageGatePassed.then(() => {
       bench.start();
-      store.setState({ loading: true });
+      store.setState({ loading: true, loadingTo: 'GAME' });
       scenes
         .goTo('GAME', { mode: 'SINGLE_PLAYER', displayName: 'Bench' })
         .catch((error: unknown) => bench.fail(error));
@@ -241,7 +265,7 @@ async function boot(): Promise<void> {
     monitor.beginFrame(now);
     scenes.frame({ dt, now });
     monitor.sceneDone();
-    stats.update(monitor.sample, preset.level, store.getState().scene);
+    stats.update(monitor.sample, preset.level, store.getState().scene, () => renderer.picture);
     const sample = monitor.endFrame();
     if (sample) bench?.record(sample);
   });

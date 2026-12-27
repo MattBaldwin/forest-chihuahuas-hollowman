@@ -18,6 +18,7 @@ pages keep the default.
 | Dynamic resolution floor            | off (fixed 0.75) | 0.6              | 0.75           | 0.85           |
 | Antialiasing                        | SMAA (high)      | MSAA ×4          | MSAA ×4        | MSAA ×8        |
 | Draw distance (far plane)           | 120 m            | 180 m            | 260 m          | 350 m          |
+| Small undergrowth drawn within      | 22 m             | 38 m             | 48 m           | 60 m           |
 | Shadows                             | off              | on               | on             | on             |
 | Shadow map size (moon)              | –                | 1024             | 2048           | 4096           |
 | Moon shadow box (half-width)        | –                | 30 m             | 40 m           | 50 m           |

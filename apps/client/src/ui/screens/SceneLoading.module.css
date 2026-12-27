@@ -1,0 +1,164 @@
+/*
+ * While a scene loads (#353): a still of the forest at night (`scene-loading/picture.ts`), the
+ * line in the picture's dark lower third, and under it one small ember mark for each real load
+ * step, lit when the step is done. Under the picture, a plain dark night, which is all there is
+ * when the picture hasn't arrived (it is never waited for); the picture fades in if it comes.
+ *
+ * In, 450 ms: the tapped screen's text and buttons go first (`--held-fade`; its backdrop stays,
+ * so no frame is bare). Then a plain dark night comes up over that backdrop with the words on it
+ * (`--fade-in`; the words sooner, `--words-in`), and only once the night is opaque does the
+ * picture come in under the words (`--picture-in`). So the words are on every frame from then
+ * on, and no frame mixes the tapped screen's backdrop with the picture. Out over the game: into a
+ * game the marks are first seen all lit for `--hold`, then the words go (`--words-out`), and
+ * halfway through them the night and the picture start to go (`--fade-out`). So no frame is cut, blank or black, and two
+ * screens' words never cross.
+ *
+ * Nothing moves endlessly: any endless animation here (a breathing glow, a sweeping line) made
+ * the load itself about 0.5 s slower at a 4× CPU slowdown with software rendering, as the
+ * compositor redrew the screen 60 times a second for the CPU the load needs. The marks only
+ * change when a step is done.
+ */
+.root {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  pointer-events: auto;
+}
+.shown {
+  isolation: isolate;
+  overflow: hidden;
+}
+/* The plain dark night: over the tapped screen's backdrop, with the words; then under the picture. */
+.night {
+  position: absolute;
+  inset: 0;
+  background-color: #05080c;
+  background-image: radial-gradient(
+    ellipse 120% 95% at 50% 46%,
+    #0d141c 0%,
+    #0a1017 38%,
+    #070b10 70%,
+    #04070a 100%
+  );
+  animation: melt-in var(--fade-in) ease-out var(--held-fade) both;
+}
+/* The words, with the night; the picture in under them once the night is opaque. */
+.scene {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  display: grid;
+  grid-template-rows: 2fr 1fr;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  animation: melt-in var(--words-in) ease-out var(--held-fade) both;
+}
+/*
+ * The tapped screen's own words and buttons go first; its backdrop stays until this covers it.
+ * Two levels down, as a screen's content may be `display: contents` (the menu sideways), which no
+ * opacity reaches. The time is written out (it is `SCENE_HELD_FADE_MS`): the tapped screen is not
+ * inside this one, so it can't read `--held-fade`.
+ */
+:global(*):has(~ .shown:not(.leaving)) > :global(*),
+:global(*):has(~ .shown:not(.leaving)) > :global(*) > :global(*) {
+  animation: held-out 90ms ease-in both;
+}
+/*
+ * Leaving: the game is ready and drawing under it. It melts once the game's frames run again
+ * (`useFramesRunning`), so the melt is seen; until then it still takes taps, so none lands on a
+ * button the player can't see. The night and the picture start to go halfway through the words.
+ */
+.melting {
+  animation: melt-out var(--fade-out) ease-in calc(var(--hold) + var(--words-out) / 2) both;
+  pointer-events: none;
+}
+.pictureIn {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  animation: melt-in var(--picture-in) ease-out calc(var(--held-fade) + var(--fade-in)) both;
+}
+.picture {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: center / cover no-repeat;
+  opacity: 0;
+  transition: opacity 400ms ease-out;
+}
+.picture[data-ready='true'] {
+  opacity: 1;
+}
+.words {
+  grid-row: 2;
+  align-self: center;
+  justify-self: center;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+  /*
+   * On its own layer from the start: it is given one when its fade out starts, and its wide
+   * shadow, drawn again there, came out lighter, so the shading behind the words changed on the
+   * first game frame.
+   */
+  will-change: opacity;
+}
+.melting .words {
+  animation: melt-out var(--words-out) ease-in var(--hold) both;
+}
+.line {
+  margin: 0;
+  font-family: var(--font-lore);
+  font-weight: 400;
+  font-size: var(--font-size-xl);
+  line-height: 1.1;
+  text-align: center;
+  /* Bone: warm, not the interface's grey-white. */
+  color: #e6dccb;
+  text-shadow:
+    0 0 28px rgb(0 0 0 / 85%),
+    0 0 60px rgb(0 0 0 / 60%);
+}
+/*
+ * One small ember mark a step: unlit, a dash plain at arm's length; lit, ember with a soft glow.
+ * A mark lights at once, so the last one is at full strength for the whole hold before the fade.
+ */
+.steps {
+  display: flex;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  width: 20px;
+  height: 3px;
+  border-radius: 1.5px;
+  background: rgb(230 220 203 / 42%);
+  box-shadow: 0 0 3px rgb(0 0 0 / 70%);
+}
+.step[data-done='true'] {
+  background: var(--color-ember);
+  box-shadow: 0 0 7px rgb(255 122 47 / 65%);
+}
+@keyframes melt-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes melt-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes held-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .picture {
+    transition: none;
+  }
+}

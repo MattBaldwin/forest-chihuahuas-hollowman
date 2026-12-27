@@ -33,10 +33,13 @@ import { LIGHT_BUDGETS, type LightBudget, LightPlanner, type LightRequest } from
  */
 export const POINT_SHADOW_LAYER = 4;
 
-/** Let an object's shadow-casting meshes cast fire, torch and lantern shadows. */
+/**
+ * Let an object's shadow-casting meshes cast fire, torch and lantern shadows. A mesh on no layer is
+ * one that is never drawn, and stays so.
+ */
 export function castPointShadows(root: Object3D): void {
   root.traverse((o) => {
-    if (o.castShadow) o.layers.enable(POINT_SHADOW_LAYER);
+    if (o.castShadow && o.layers.mask !== 0) o.layers.enable(POINT_SHADOW_LAYER);
   });
 }
 
@@ -68,6 +71,14 @@ export const POINT_STYLES: Readonly<Record<Exclude<PointKind, 'FIRE'>, PointStyl
 
 /** How far a point light's cut-off sits beyond its radius (the fire's signed-off 2.2). */
 const REACH = 2.2;
+/**
+ * How the fire's light falls off with distance. From a metre up, light that falls off with the square
+ * all but misses flat ground a few metres out; this one still warms it where the safe ground ends,
+ * grass as well as bare earth.
+ */
+const FIRE_DECAY = 0.35;
+/** …and it ends a little past there, so that what looks lit is safe. */
+const FIRE_REACH = 1.2;
 const FLASHLIGHT_KELVIN = 5200;
 const PENUMBRA = 0.5;
 /** How the flashlight's spot falls off with distance (`LookSettings.flashlight.upright`). */
@@ -465,13 +476,15 @@ export class SceneLighting {
       if (src.kind === 'FIRE') {
         kelvinColor(look.fire.kelvin, p.color);
         p.intensity = look.fire.intensity * src.level;
+        p.decay = FIRE_DECAY;
       } else {
         const style = POINT_STYLES[src.kind];
         kelvinColor(style.kelvin, p.color);
         p.intensity = style.intensity * src.level;
+        p.decay = 2;
       }
-      p.distance = src.radius * REACH;
-      if (p.castShadow) p.shadow.camera.far = src.radius * REACH;
+      p.distance = src.radius * (src.kind === 'FIRE' ? FIRE_REACH : REACH);
+      if (p.castShadow) p.shadow.camera.far = p.distance;
     }
     // A shadowed slot nobody holds keeps its (unused) map instead of re-rendering it.
     for (let i = 0; i < this.spots.length; i++) {
@@ -497,7 +510,8 @@ export class SceneLighting {
     r.x = s.position.x;
     r.y = s.position.y;
     r.z = s.position.z;
-    r.radius = s.radius;
+    // A low fire counts as a full one: its light shows the safe ground, so no lamp takes its place.
+    r.radius = s.kind === 'FIRE' ? Math.max(s.radius, look.fire.radius) : s.radius;
   }
 
   dispose(): void {

@@ -192,6 +192,8 @@ describe('a swarmer gives its place up (#49, review of #368)', () => {
       face: null,
       swarmSlot: null,
       swarmUntil: 0,
+      // Its turn to strike (#372): it goes in.
+      turn: 1,
       returning: false,
     } as unknown as Brain;
     const v = {

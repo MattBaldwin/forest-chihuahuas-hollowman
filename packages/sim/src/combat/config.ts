@@ -42,11 +42,15 @@ export interface CombatConfig {
   readonly dodgeStaminaCost: number;
   readonly dodgeIframeStartMs: number;
   readonly dodgeIframeEndMs: number;
+  /** After a dodge the body keeps facing the aim this long, however it moves (ms). */
+  readonly dodgeGuardMs: number;
   /** A dodge may cut an attack's recovery short. */
   readonly dodgeCancelsRecovery: boolean;
 
   /** A press made while busy is remembered this long and acted on when free (ms). */
   readonly inputBufferMs: number;
+  /** After a light swing ends, the chain goes on if the next one starts within this long (ms). */
+  readonly chainGraceMs: number;
 
   /** Armour can never reduce a physical hit below this fraction of it. */
   readonly minArmorFraction: number;
@@ -55,6 +59,8 @@ export interface CombatConfig {
    * strike moves from there to the target's height, within the attacker's body and reach (#330).
    */
   readonly strikeHeightFraction: number;
+  /** The same for a flat swing (`AttackMove.flat`, #333): about the head. */
+  readonly flatHeightFraction: number;
   /** Hit location bands, as fractions of the target's hitbox height from its feet. */
   readonly headFraction: number;
   readonly legsFraction: number;
@@ -78,6 +84,7 @@ export const DEFAULT_COMBAT: CombatConfig = {
   guardBreakStaggerMs: 700,
 
   dodgeMs: 400,
+  dodgeGuardMs: 600,
   dodgeSpeed: 7,
   dodgeStaminaCost: 20,
   dodgeIframeStartMs: 50,
@@ -85,9 +92,11 @@ export const DEFAULT_COMBAT: CombatConfig = {
   dodgeCancelsRecovery: true,
 
   inputBufferMs: 250,
+  chainGraceMs: 300,
 
   minArmorFraction: 0.25,
   strikeHeightFraction: 0.7,
+  flatHeightFraction: 0.9,
   headFraction: 0.8,
   legsFraction: 0.45,
 };

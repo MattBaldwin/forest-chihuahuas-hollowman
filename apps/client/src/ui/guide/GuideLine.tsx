@@ -1,0 +1,122 @@
+import { GuideStepType, type GuideStepDef } from '@fch/content';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { gameContent } from '../../content';
+import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
+import { CarvedEdge } from '../carved/CarvedEdge';
+import { useFitBetween } from '../screens/downed/fit-between';
+import { useWokeShown } from '../screens/downed/woke-shown';
+import { selectThreat } from '../touch/touch-context';
+import { setGuidePoint } from './guide-point';
+import {
+  NO_PROGRESS,
+  currentStep,
+  stepText,
+  withEvents,
+  withPhase,
+  withPosition,
+  type GuideProgress,
+} from './guide-model';
+import styles from './GuideLine.module.css';
+
+/** How long a finished step stays, ticked, before the next one shows, ms (unless it says). */
+export const GUIDE_DONE_MS = 1200;
+
+let ordered: GuideStepDef[] | null = null;
+function guideSteps(): readonly GuideStepDef[] {
+  ordered ??= [...gameContent().all(GuideStepType)].sort((a, b) => a.order - b.order);
+  return ordered;
+}
+
+/**
+ * The first minutes' guide (#296, the owner's playable build): one short line at a time, at the
+ * top under the bar, saying what to do next and how. Each goes once the sim says it is done. It
+ * steps aside while anyone is down (their rows take that place) and while the card after waking
+ * at camp shows (#393: one card in that place) and in a fight, and is hidden (still counting:
+ * crafting and equipping happen in the pack) while a menu or the pack is open. Presentation only.
+ */
+export function GuideLine({ hidden = false }: { hidden?: boolean }) {
+  const [progress, setProgress] = useState<GuideProgress>(NO_PROGRESS);
+  const localEntityId = useGameState((s) => s.localEntityId);
+  const clock = useGameState((s) => s.phaseClock);
+  const anyoneDown = useGameState((s) => Object.values(s.entities).some((e) => e.player?.downed));
+  const woke = useWokeShown();
+  // In a fight no hint at all (#393): it comes back when the fight is over.
+  const fight = useGameState((s) => selectThreat(s));
+
+  useEffect(
+    () => onGameEvents((events) => setProgress((p) => withEvents(p, events, localEntityId))),
+    [localEntityId],
+  );
+  useEffect(() => {
+    const at = (s: ReturnType<typeof gameStore.getState>) =>
+      s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform;
+    const first = at(gameStore.getState());
+    if (first) setProgress((p) => withPosition(p, first));
+    return gameStore.subscribe((s) => {
+      const t = at(s);
+      if (t) setProgress((p) => withPosition(p, t));
+    });
+  }, []);
+  useEffect(() => {
+    if (clock) setProgress((p) => withPhase(p, clock.phase, clock.day));
+  }, [clock]);
+
+  const step = useMemo(() => currentStep(guideSteps(), progress), [progress]);
+  const shown = useShownStep(step);
+  // The marker points while the step is up and not yet done (#393); none while the line steps aside.
+  const pointing =
+    shown && !shown.done && !anyoneDown && !woke && !hidden && !fight
+      ? (shown.step.point ?? null)
+      : null;
+  useEffect(() => {
+    setGuidePoint(pointing);
+    return () => setGuidePoint(null);
+  }, [pointing]);
+  if (!shown || anyoneDown || woke || hidden || fight) return null;
+  return <GuideCard step={shown.step} done={shown.done} />;
+}
+
+/** The step on screen: a finished one stays, ticked, for `GUIDE_DONE_MS` before the next. */
+function useShownStep(step: GuideStepDef | null): { step: GuideStepDef; done: boolean } | null {
+  const [shown, setShown] = useState<{ step: GuideStepDef; done: boolean } | null>(
+    step ? { step, done: false } : null,
+  );
+  useEffect(() => {
+    if (shown && !shown.done && shown.step.id !== step?.id) {
+      setShown({ step: shown.step, done: true });
+      return;
+    }
+    if (shown?.done) {
+      const ms = shown.step.linger === undefined ? GUIDE_DONE_MS : shown.step.linger * 1000;
+      const timer = setTimeout(() => setShown(step ? { step, done: false } : null), ms);
+      return () => clearTimeout(timer);
+    }
+    if (!shown && step) setShown({ step, done: false });
+    return undefined;
+  }, [step, shown]);
+  return shown;
+}
+
+export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFitBetween(ref);
+  return (
+    <div
+      ref={ref}
+      key={step.id}
+      className={`hud-legible carved ${styles.guide}`}
+      role="status"
+      aria-live="polite"
+      data-testid="guide-line"
+      data-step={step.id}
+      data-done={done ? 'true' : 'false'}
+      data-keep-clear
+    >
+      <span className={styles.mark} aria-hidden="true">
+        {done ? '✓' : '›'}
+      </span>
+      <span className={styles.text}>{stepText(step)}</span>
+      <CarvedEdge seed={7} />
+    </div>
+  );
+}

@@ -301,6 +301,8 @@ describe('relighting the fire (#52)', () => {
     fire.setFuel(1);
     s.run(TPS * 2);
     expect(fire.state().lit).toBe(false);
+    // Its embers gone cold as well (#394).
+    s.run(TPS * FIRE.embersSeconds);
     // Out and empty: feed it first.
     s.sim.giveItem('a', 'item.torch', 2);
     expect(relight()).toEqual({ ok: false, reason: 'NO_FUEL' });
@@ -321,6 +323,41 @@ describe('relighting the fire (#52)', () => {
     expect(fire.state().radius).toBe(0);
     s.run(TPS);
     expect(fire.state().radius).toBeCloseTo(FIRE.growPerSecond, 1);
+  });
+
+  it('while its embers glow, wood alone brings it back (#394)', () => {
+    const s = scene({ players: { a: { x: 1.5, z: 0 } } });
+    const fire = s.sim.campfire!;
+    fire.setFuel(1);
+    s.run(TPS * (FIRE.embersSeconds - 2));
+    expect(fire.state().lit).toBe(false);
+    s.sim.giveItem('a', 'item.wood', 1);
+    expect(s.sim.handleIntent('a', { type: 'ADD_FUEL', itemId: 'item.wood' })?.ok).toBe(true);
+    expect(fire.state().lit).toBe(true);
+    s.run(TPS);
+    expect(fire.state().radius).toBeCloseTo(FIRE.growPerSecond, 1);
+  });
+
+  it('says how long its embers still glow, and wood alone lights it exactly that long (#394)', () => {
+    const s = scene({ players: { a: { x: 1.5, z: 0 } } });
+    const fire = s.sim.campfire!;
+    expect(fire.state().embersLeft).toBe(0);
+    fire.setLit(false);
+    s.run(1);
+    // Put out with fuel in it: there are no embers to feed.
+    expect(fire.state().embersLeft).toBe(0);
+    fire.setLit(true);
+    fire.setFuel(1);
+    const events = s.until(() => !fire.state().lit, TPS * 5);
+    const out = ofType(events, 'CAMPFIRE').find((e) => e.reason === 'WENT_OUT');
+    expect(out?.embersLeft).toBeCloseTo(FIRE.embersSeconds, 0);
+    s.run(TPS * 10);
+    expect(fire.state().embersLeft).toBeCloseTo(FIRE.embersSeconds - 10, 0);
+    s.run(Math.ceil(TPS * fire.state().embersLeft!));
+    expect(fire.state().embersLeft).toBe(0);
+    s.sim.giveItem('a', 'item.wood', 1);
+    expect(s.sim.handleIntent('a', { type: 'ADD_FUEL', itemId: 'item.wood' })?.ok).toBe(true);
+    expect(fire.state().lit).toBe(false);
   });
 
   it('without a starter: refused, and the pack is untouched', () => {
@@ -392,6 +429,40 @@ describe('the safe zone (#52)', () => {
     ).toEqual([]);
   });
 
+  it('three round someone at its edge stay out, and the one waiting its turn keeps moving (#372)', () => {
+    const body = CONTENT.require(EnemyType, 'enemy.hollowed').body.radius;
+    const s = scene({ night: true, players: { a: { x: 0, z: 0 } } });
+    const fire = s.sim.campfire!;
+    fire.setFuel(TIER.fuelMax);
+    s.run(1);
+    // A step out of the safe ground, where they still reach from outside: nobody in it is struck (#394).
+    s.place('a', { x: s.keepOut(body) - 0.3, z: 0 });
+    const ids = [-1, 0, 1].map((z) =>
+      s.sim.spawnEnemy('enemy.hollowed', { x: s.keepOut(body) + 5, z }),
+    );
+    const still = ids.map(() => 0);
+    const longest = ids.map(() => 0);
+    let was = ids.map((id) => s.pos(id));
+    const hits = ofType(
+      // Long enough for all three to notice them, whichever way their first stroll leads.
+      s.run(TPS * 25, () => {
+        fire.setFuel(TIER.fuelMax);
+        const now = ids.map((id) => s.pos(id));
+        now.forEach((p, i) => {
+          expect(dist(p)).toBeGreaterThanOrEqual(s.keepOut(body) - 0.05);
+          // Before it has noticed them and once they are down, it may stand as it likes.
+          const busy = s.sim.getAi(ids[i]!)!.state !== 'CHASE' || dist(p, was[i]!) > 0.005;
+          still[i] = busy ? 0 : still[i]! + 1;
+          longest[i] = Math.max(longest[i]!, still[i]!);
+        });
+        was = now;
+      }),
+      'ENTITY_DAMAGED',
+    ).length;
+    expect(hits).toBeGreaterThan(5);
+    for (const ticks of longest) expect(ticks / TPS).toBeLessThan(1);
+  });
+
   it('once the fire is out the same Hollowed comes in', () => {
     const s = scene({ night: true, players: { a: { x: 0.5, z: 1.5 } } });
     const fire = s.sim.campfire!;
@@ -433,6 +504,42 @@ describe('the safe zone (#52)', () => {
     expect(dist(s.pos(h))).toBeGreaterThanOrEqual(s.keepOut(def.body.radius) - 0.05);
   });
 
+  it('a lunge after someone stepping back into it stops at the edge (#369)', () => {
+    const body = CONTENT.require(EnemyType, 'enemy.hollowed').body.radius;
+    /** How near the fire it gets in the swing, against the edge it had as that began. */
+    const lunge = (lit: boolean) => {
+      const s = scene({ night: true, players: { a: { x: 0, z: 0 } } });
+      const fire = s.sim.campfire!;
+      const keep = () => fire.setFuel(TIER.fuelMax);
+      keep();
+      s.run(1);
+      const edge = s.keepOut(body);
+      let x = edge - 0.3;
+      s.place('a', { x, z: 0 });
+      const h = s.sim.spawnEnemy('enemy.hollowed', { x: edge + 5, z: 0 });
+      const started = s.until(
+        (e) => ofType(e, 'ATTACK_STARTED').some((v) => v.entityId === h),
+        TPS * 30,
+        keep,
+      );
+      expect(ofType(started, 'ATTACK_STARTED').length).toBeGreaterThan(0);
+      if (!lit) fire.setLit(false);
+      let nearest = Infinity;
+      s.run(8, () => {
+        if (lit) keep();
+        // Back towards the fire at a walk.
+        x -= 3.6 / TPS;
+        s.place('a', { x, z: 0 });
+        nearest = Math.min(nearest, dist(s.pos(h)));
+      });
+      return nearest - edge;
+    };
+    // By a dead fire the same swing carries it past where the edge was...
+    expect(lunge(false)).toBeLessThan(-0.05);
+    // ...by a burning one it stays out.
+    expect(lunge(true)).toBeGreaterThanOrEqual(-0.001);
+  });
+
   it('a swing under way is pulled once the fire grows over the one swinging it', () => {
     // A fire that grows back at once (its content's highest grow rate), so the zone covers a
     // Hollowed in the middle of its wind-up; the real fire's growth never catches a swing.
@@ -445,8 +552,8 @@ describe('the safe zone (#52)', () => {
       fire.setFuel(low);
       s.run(1);
       const body = CONTENT.require(EnemyType, 'enemy.hollowed').body.radius;
-      // Just inside the edge, where a Hollowed outside still reaches (the measured band).
-      s.place('a', { x: s.keepOut(body) - 0.5, z: 0 });
+      // A step out of the safe ground, where a Hollowed outside still reaches.
+      s.place('a', { x: s.keepOut(body) - 0.3, z: 0 });
       const h = s.sim.spawnEnemy('enemy.hollowed', { x: 14, z: 0 });
       const me = s.sim.playerEntity('a')!;
       s.until(

@@ -1,0 +1,1565 @@
+import { createRng, type Rng } from '@fch/shared';
+import type { WorldStamp } from '@fch/worldgen';
+import {
+  Box3,
+  BufferAttribute,
+  type BufferGeometry,
+  type Camera,
+  Color,
+  type DirectionalLight,
+  Group,
+  type HemisphereLight,
+  type Material,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  Quaternion,
+  SphereGeometry,
+  SRGBColorSpace,
+  InstancedBufferAttribute,
+  type Texture,
+  Vector3,
+  type MeshStandardMaterial,
+  type InstancedMesh,
+  type Object3D,
+} from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
+import type { QualityPreset } from '../../engine/quality';
+import { setDetailDistance } from './body';
+import { type Figures, FigureSet, loadFigures } from './figures';
+import { Stalker } from './stalker';
+import { lampMap } from './lamp-map';
+import { landBeam, LitAir, lowestLook } from './beam';
+import { createGround, drawnHeight } from './ground';
+import {
+  CAMP,
+  CAMPSITE,
+  CHAIRS,
+  clearing,
+  closing,
+  STAIRS,
+  LURKING,
+  STANDING,
+  DARK_PLACES,
+  darkness,
+  groundHeight,
+  rough,
+  smooth,
+  TOWER,
+  TRAIL_LINE,
+  trailDistance,
+  worn,
+} from './layout';
+import { dappledDepth, glowMaterial, trialMaterial } from './material';
+import { TrialPlayer } from './player';
+import type { CameraCollider } from '../../camera/camera-collider';
+import { type Block, BlockCollider, rowOf } from './boom';
+import { type Hold, Openings } from './openings';
+import {
+  broadleaf,
+  clover,
+  conifer,
+  type Detail,
+  fallen,
+  fern,
+  grass,
+  hollow,
+  type LeafColors,
+  roots,
+  rosette,
+  shrub,
+  spike,
+  stone,
+  type TreeModel,
+  twigs,
+} from './plants';
+import { plainNear } from './flag';
+import { hangings, type Perch, ROPES } from './hang';
+import { grove, type Tree, GIRTH } from './grove';
+import { type Footprint, Footprints, footprint, TALL } from './footprints';
+import { boulder, pebble, ROCK_SINK } from './rocks';
+import { type Caster, type Level, Scatter, triangles } from './scatter';
+import { edgeOf, TRUNK } from './edge';
+import { stampOf } from './stamp';
+import place from './stamp.json';
+import { type Post, type Slab, steer, WOOD } from './steer';
+import { CANVAS, chair, log, type SetPiece, tent, tower } from './set';
+import { createSky } from './sky';
+import { barkDetail, birchDetail, leafAtlas, rockDetail, plateDetail } from './textures';
+import {
+  boot,
+  campLeavings,
+  hanging,
+  rag,
+  stickman,
+  leaveTraces,
+  leftBoots,
+  type Trace,
+  type TraceKind,
+  TRACES,
+  watcher,
+  watchers,
+  GONE,
+} from './traces';
+import { SCRIPT, setScript, T } from './uniforms';
+import { PLAYABLE_BUILD } from '../../net/playable-build';
+
+/**
+ * Lush late summer: rich greens, warm where the sun lands and blue-green where it doesn't. A plant
+ * that has turned is the exception (`turned`).
+ */
+const OAK: LeafColors = { dark: '#17443a', mid: '#41733f', light: '#9aac52' };
+const LIME: LeafColors = { dark: '#25583c', mid: '#578546', light: '#a6b85c' };
+const PINE: LeafColors = { dark: '#123f3a', mid: '#2f6a4e', light: '#86a05a' };
+const FERN: LeafColors = { dark: '#1f5236', mid: '#55883e', light: '#a4b854' };
+const BUSH: LeafColors = { dark: '#184a36', mid: '#3f7a3e', light: '#94ac4c' };
+const HOSTA: LeafColors = { dark: '#15443a', mid: '#3c7450', light: '#93b46a' };
+
+interface Placed {
+  x: number;
+  z: number;
+  yaw: number;
+  size: number;
+  tint?: number;
+}
+
+/** How far detail reaches on the Low preset, against 1 on the others. */
+const LOW_DETAIL = 0.42;
+/** What people made keeps its finest model out to here (m), on Low and otherwise. */
+const KEEP = { low: 6, high: 12 } as const;
+
+/** What can be gathered or searched here, which plants keep clear of: metres. */
+const FOUND = [
+  ...place.nodes.map((n) => ({ x: n.x, z: n.z, r: 0.62 * n.size })),
+  ...place.sites.flatMap((s) => s.parts.map((p) => ({ x: p.x, z: p.z, r: 0.42 }))),
+];
+
+/**
+ * The look trial's scene (#315): replaces the terrain, forest, sites and sky of the real game when
+ * `?look=trial` is on. Presentation only: the authority still walks its own (nearly flat) ground,
+ * and `lift` says how much higher the sculpted ground is where a figure stands.
+ */
+export class LookTrial {
+  readonly root = new Group();
+  readonly player: TrialPlayer;
+  private readonly plants: Scatter;
+  private readonly textures: Texture[] = [];
+  private readonly materials: Material[] = [];
+  private readonly glass: MeshBasicMaterial;
+  /** Candles behind glass, at night only. */
+  private readonly flames: MeshBasicMaterial;
+  private readonly gaps: Material;
+  /** The watchers' eyes, at night only. */
+  private readonly eyes: MeshBasicMaterial;
+  /** Where trees end, before the preset's scale (m). */
+  private readonly farthest: number;
+  private readonly air: LitAir | null = null;
+  private readonly lurker: Material;
+
+  /** The sculpted player's shapes, to hand to the constructor. */
+  static readonly loadPlayer = (): Promise<TrialPlayer> => TrialPlayer.load();
+
+  static readonly loadFigures = loadFigures;
+  private readonly figures: FigureSet;
+  private readonly stalker: Stalker;
+  private readonly shadows: boolean;
+  private readonly keep: number;
+  private readonly detail: number;
+  /** How far off a lantern shows (m). */
+  private readonly sight: number;
+
+  constructor(quality: QualityPreset, player: TrialPlayer, figures: Figures) {
+    const { drawDistance, shadows, moonShadowExtent } = quality;
+    // On Low the far treelines (`sky.ts`) stand in for trees past about 63 m.
+    this.detail = quality.level === 'LOW' ? LOW_DETAIL : 1;
+    this.sight = quality.level === 'LOW' ? 60 : 90;
+    this.farthest = quality.level === 'LOW' ? 63 / LOW_DETAIL : 400;
+    this.shadows = shadows;
+    this.keep = quality.level === 'LOW' ? KEEP.low : KEEP.high;
+    this.plants = new Scatter(
+      this.detail,
+      shadows ? moonShadowExtent + 10 : 0,
+      quality.level === 'LOW' ? 275_000 : 695_000,
+      quality.level === 'LOW' ? 11_000 : 16_000,
+      T.ltSunDir.value,
+    );
+    T.ltShade.value = moonShadowExtent + 10;
+    this.player = player;
+    this.root.name = 'look-trial';
+    this.root.add(this.plants.root);
+    // Low has no shader program to spare: it keeps the game's own cone.
+    if (quality.level !== 'LOW') {
+      this.air = new LitAir();
+      this.root.add(this.air.mesh);
+      this.materials.push(this.air.mesh.material);
+    }
+    setScript(1);
+    const ground = createGround();
+    this.textures.push(...ground.textures);
+    this.root.add(ground.mesh, createSky(drawDistance * 0.9));
+    const atlas = leafAtlas();
+    const [bark, birch, rock] = [barkDetail(), birchDetail(), rockDetail()];
+    this.textures.push(atlas, bark, birch, rock);
+    const tone = new Color(1.5, 1.5, 1.5);
+    const leaves = trialMaterial({ leaves: atlas, through: 0.7, wind: true, color: tone });
+    const wood = trialMaterial({
+      detail: bark,
+      lay: 'uv',
+      scale: 0.62,
+      tone: 0.75,
+      bump: 1.5,
+      moss: '#56712f',
+      mossAmount: 0.32,
+      opens: true,
+    });
+    const plates = plateDetail();
+    this.textures.push(plates);
+    const pine = trialMaterial({
+      detail: plates,
+      lay: 'uv',
+      scale: 0.62,
+      tone: 0.75,
+      bump: 1.5,
+      moss: '#56712f',
+      mossAmount: 0.32,
+      opens: true,
+    });
+    this.materials.push(pine);
+    const pale = trialMaterial({
+      detail: birch,
+      lay: 'uv',
+      scale: 0.62,
+      tone: 1,
+      bump: 0.8,
+      moss: '#7c9a3a',
+      mossAmount: 0.3,
+      opens: true,
+    });
+    const stones = trialMaterial({
+      soft: 0.6,
+      detail: rock,
+      lay: 'bind',
+      scale: 0.55,
+      tone: 0.85,
+      bump: 1.1,
+      moss: '#66803a',
+      mossAmount: 0.92,
+      mossEdge: true,
+    });
+    const timber = trialMaterial({
+      detail: bark,
+      lay: 'uv',
+      scale: 0.8,
+      tone: 0.45,
+      bump: 0.7,
+      melts: true,
+    });
+    const canvas = trialMaterial({
+      cloth: true,
+      lay: 'uv',
+      through: 0.35,
+      twoSided: true,
+      melts: true,
+    });
+    const black = trialMaterial({ color: '#000' });
+    this.glass = glowMaterial({ color: '#000' });
+    this.flames = glowMaterial();
+    // The tower's window never goes: plain, the same colour, and one shader program less.
+    const pane = new MeshBasicMaterial({ fog: false });
+    pane.color = this.glass.color;
+    this.eyes = glowMaterial();
+    for (const m of [this.glass, this.flames, this.eyes])
+      m.alphaToCoverage = quality.msaaSamples > 0 && !plainNear();
+    this.gaps = dappledDepth(atlas);
+    this.materials.push(
+      this.gaps,
+      leaves,
+      wood,
+      pale,
+      stones,
+      timber,
+      canvas,
+      black,
+      this.glass,
+      this.flames,
+      pane,
+    );
+
+    const hearth = trialMaterial({
+      detail: rock,
+      lay: 'bind',
+      scale: 0.55,
+      tone: 0.85,
+      bump: 1.1,
+      color: '#c3a795',
+    });
+    this.materials.push(hearth);
+    // The same surfaces for what can be gathered and searched, so it needs no shader of its own.
+    this.bare = (color) =>
+      trialMaterial({ detail: rock, lay: 'bind', scale: 0.55, tone: 0.85, bump: 1.1, color });
+    this.cards = (map) => {
+      const m = trialMaterial({ leaves: map, through: 0.7, wind: true, color: tone });
+      m.alphaToCoverage = leaves.alphaToCoverage;
+      return m;
+    };
+    for (const m of [leaves, wood, pale, pine, timber, canvas])
+      m.alphaToCoverage = quality.msaaSamples > 0 && !plainNear();
+    this.forest(leaves, wood, pale, pine);
+    // Everything people left is one material: timber, cloth and rope by their colours alone.
+    const props = trialMaterial({
+      detail: bark,
+      lay: 'uv',
+      scale: 0.8,
+      tone: 0.45,
+      bump: 0.6,
+      twoSided: true,
+      melts: true,
+      cloth: 'marked',
+    });
+    props.alphaToCoverage = quality.msaaSamples > 0 && !plainNear();
+    this.lurker = trialMaterial({ lurks: true });
+    this.lurker.alphaToCoverage = quality.msaaSamples > 0;
+    this.materials.push(props, this.eyes, this.lurker);
+    const put = (
+      s: SetPiece,
+      x: number,
+      z: number,
+      yaw: number,
+      size = 1,
+      span = 0,
+      taken = false,
+      /** The same piece in few triangles, for its shadow and from further than 14 m. */
+      far?: SetPiece,
+    ) => {
+      const g = new Group();
+      const fitted = [s.wood, s.cloth, far?.wood, far?.cloth];
+      if (span) for (const k of fitted) if (k) settle(k, { x, z, yaw, size }, span);
+      // The tower is too big to vanish: it melts where the camera touches it.
+      // Nor does a chair with someone in it: they would be left sitting on air.
+      // Marked before the scatter gets them: it draws copies of what a shape has by then.
+      if (!s.glass && !taken) this.hold({ x, z, yaw, size }, whole([...fitted, s.black], s.cloth));
+      // All of it goes through the scatter, single pieces too: drawn both ways, timber and canvas
+      // would each need two shader programs.
+      for (const [geometry, plain, m] of [
+        [s.wood, far?.wood, timber],
+        [s.cloth, far?.cloth, canvas],
+      ] as const) {
+        if (!geometry) continue;
+        geometry.computeBoundingSphere();
+        const ball = geometry.boundingSphere!;
+        const reach = ball.radius + ball.center.length();
+        const last = plain ?? geometry;
+        // What does not go as a whole (see below) still throws a shadow without the gaps of leaves.
+        const shade = s.glass || taken ? solid(last.clone()) : last;
+        this.scatter(
+          m,
+          plain
+            ? [
+                { geometry, until: 14 },
+                { geometry: last, until: 400 },
+              ]
+            : [{ geometry, until: 400 }],
+          [{ x, z, yaw, size }],
+          {
+            cell: reach,
+            reach,
+            keep: this.keep,
+            casters: [{ geometry: shade, material: m, depth: this.gaps }],
+          },
+        );
+      }
+      for (const [geometry, m] of [
+        [s.black, black],
+        [s.glass, pane],
+      ] as const)
+        if (geometry) g.add(new Mesh(geometry, m));
+      g.position.set(x, drawnHeight(x, z), z);
+      g.rotation.y = yaw;
+      g.scale.setScalar(size);
+      this.root.add(g);
+      this.stand([s.wood, s.cloth], { x, z, yaw, size });
+    };
+    put(tower(), TOWER.x, TOWER.z, 0.12);
+    // The hollowed campsite: everything neat, every chair turned to face the dark.
+    const plainTent = tent(undefined, undefined, undefined, true);
+    put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12, 2, false, plainTent);
+    // Four pale chairs in a perfect row, close by the trail, with their backs to it. One is taken.
+    setDetailDistance(quality.level === 'LOW' ? 2.5 : 7);
+    this.figures = new FigureSet(figures);
+    this.materials.push(...this.figures.materials);
+    this.root.add(this.figures.root);
+    const gap = DARK_PLACES[1]!;
+    const row = CHAIRS;
+    const toDark = Math.atan2(gap[0] - row.x, gap[1] - row.z);
+    for (let i = 0; i < 4; i++) {
+      const k = (i - 1.5) * 1.02;
+      const [x, z] = [row.x + Math.cos(toDark) * k, row.z - Math.sin(toDark) * k];
+      put(chair(CANVAS, i === 1), x, z, toDark, 1.12, 0.4, i === 1);
+      this.posts.push({ x, z, r: 0.4, h: 1 });
+      if (i === 1) this.figures.place('sitting', x, groundHeight(x, z), z, toDark, 1.12);
+      // In the playable build (#393) the live Hollowed are the threat: a staged one reads as one
+      // more enemy, so the staged figures stay out (the guardian stays).
+      if (i === 1 && PLAYABLE_BUILD) this.figures.root.children.at(-1)!.visible = false;
+    }
+    // One more stands where the trail bends, facing whoever comes; and one guardian keeps watch.
+    this.figures.place('standing', STANDING.x, 0, STANDING.z, 0.24, 1.1);
+    this.stalker = new Stalker(this.figures.root.children.at(-1)!, STANDING, LURKING);
+    if (PLAYABLE_BUILD) this.figures.root.children.at(-1)!.visible = false;
+    this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 0.45);
+    // By the fire, where the picture opens on bare earth.
+    for (const [geometry, x, z, yaw, fallen, r] of [
+      [campLeavings(), 4.25, -2.3, 2.5, 0, 0.45],
+      // On its side: upright, a flashlight stands a second boot of shadow up behind it.
+      [boot(), 2.45, -4.3, 1.1, 1.42, 0],
+    ] as const) {
+      this.hold({ x, z, yaw, size: 1 }, whole([geometry]));
+      const mesh = new Mesh(geometry, props);
+      mesh.position.set(x, drawnHeight(x, z) + (fallen ? 0.055 : 0), z);
+      mesh.rotation.set(0, yaw, fallen);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.customDepthMaterial = this.gaps;
+      this.root.add(mesh);
+      this.stand([geometry], { x, z, yaw, size: 1 });
+      if (r) this.posts.push({ x, z, r, h: 0.5 });
+    }
+    const seat = trialMaterial({ detail: bark, lay: 'uv', scale: 0.7, tone: 0.9, bump: 1.2 });
+    this.materials.push(seat);
+    for (const [x, z, yaw, len, r] of [
+      [-2.5, 0.3, 1.45, 1.9, 0.21],
+      [-0.7, -2.5, 0.35, 2.1, 0.23],
+    ] as const) {
+      const mesh = new Mesh(log(len, r, `log${x}`), seat);
+      mesh.position.set(x, drawnHeight(x, z) - 0.03, z);
+      mesh.rotation.y = yaw;
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.root.add(mesh);
+      this.stand([mesh.geometry], { x, z, yaw, size: 1 });
+      this.slabs.push({ x, z, yaw, w: len / 2, d: r, h: 2 * r });
+    }
+    this.leave(props);
+    this.hang(props);
+    // Last, round everything that stands.
+    this.undergrowth(leaves, stones, hearth, wood);
+    ground.press((x, z) => Math.min(this.footprints.gap(x, z), this.fromRock(x, z)));
+  }
+
+  /** Keeps plants out from under a shape people put down. */
+  private stand(shapes: readonly (BufferGeometry | undefined)[], at: Placed): void {
+    const f = footprint(shapes.filter((g) => g !== undefined));
+    this.footprints.add(f, at.x, at.z, at.yaw, at.size);
+    this.standing.add(
+      footprint(
+        shapes.filter((g) => g !== undefined),
+        TALL,
+      ),
+      at.x,
+      at.z,
+      at.yaw,
+      at.size,
+    );
+  }
+
+  /** What throws the shadow of something solid. */
+  private plain(geometry: BufferGeometry, material: Material): Caster {
+    return { geometry: solid(geometry), material, depth: this.gaps };
+  }
+
+  /** What throws the shadow of a low plant: its leaves, without the gaps between a crown's. */
+  private low(geometry: BufferGeometry, material: Material): Caster {
+    return { geometry: solid(geometry, -1), material, depth: this.gaps };
+  }
+
+  private scatter(
+    material: Material,
+    levels: readonly Level[],
+    at: readonly Placed[],
+    o: {
+      sink?: number;
+      tilt?: number;
+      cell?: number;
+      reach?: number;
+      casters?: Caster[];
+      castWithin?: number;
+      from?: number;
+      keep?: number;
+    } = {},
+  ): void {
+    if (this.growing)
+      at = at.filter((p) => FOUND.every((f) => Math.hypot(f.x - p.x, f.z - p.z) > f.r));
+    const matrices = new Float32Array(at.length * 16);
+    const colors = new Float32Array(at.length * 3);
+    const m = new Matrix4();
+    const q = new Quaternion();
+    const t = new Quaternion();
+    const up = new Vector3(0, 1, 0);
+    const slope = new Vector3();
+    at.forEach((p, i) => {
+      const y = drawnHeight(p.x, p.z);
+      q.setFromAxisAngle(up, p.yaw);
+      if (o.tilt) {
+        lie(p.x, p.z, 0.4, slope)
+          .lerp(up, 1 - o.tilt)
+          .normalize();
+        q.premultiply(t.setFromUnitVectors(up, slope));
+      }
+      m.compose(
+        new Vector3(p.x, y - (o.sink ?? 0) * p.size, p.z),
+        q,
+        new Vector3(p.size, p.size, p.size),
+      ).toArray(matrices, i * 16);
+      const k = p.tint ?? 0;
+      colors.set([1 + k * 0.7, 1 + k * 0.25, 1 - k * 0.35], i * 3);
+    });
+    const { sink: _sink, tilt: _tilt, cell = 3, reach = 1.2, ...rest } = o;
+    this.plants.add({ material, levels, matrices, colors, cell, reach, ...rest });
+  }
+
+  private forest(leaves: Material, wood: Material, pale: Material, pine: Material): void {
+    const oakBark = ['#4b3a34', '#8a6a52', '#a98a68'] as const;
+    const birchBark = ['#4d5138', '#aaa594', '#9d9988'] as const;
+    const oaks = [0, 1, 2].map(
+      (i) => (detail: Detail) =>
+        broadleaf(
+          {
+            seed: `oak${i}`,
+            height: 11.5 + i * 1.4,
+            girth: GIRTH[i]!,
+            clear: 4.2 + i * 0.4,
+            spread: 4.4,
+            puffs: 11,
+            bark: oakBark,
+            colors: OAK,
+            cardSize: 1.2,
+            flare: 1.1,
+          },
+          detail,
+        ),
+    );
+    const birches = [0, 1].map(
+      (i) => (detail: Detail) =>
+        broadleaf(
+          {
+            seed: `birch${i}`,
+            height: 10 + i * 1.5,
+            girth: GIRTH[3 + i]!,
+            clear: 4.4,
+            spread: 2.5,
+            puffs: 9,
+            lean: i ? -0.7 : 0.6,
+            bark: birchBark,
+            colors: LIME,
+            cell: 'small',
+            cardSize: 1.15,
+            flare: 0.45,
+          },
+          detail,
+        ),
+    );
+    // Full, old and gappy, young: a row of them is never one tree repeated. The young ones are low
+    // enough to be seen over: at eye level a broad one is a wall.
+    const pines = (
+      [
+        { height: 15.5, girth: GIRTH[5], clear: 1.7, spread: 3.3, tiers: 24 },
+        { height: 20, girth: GIRTH[6], clear: 3.2, spread: 3.1, tiers: 25, gaps: 0.5 },
+        { height: 3.1, girth: GIRTH[7], clear: 0.25, spread: 1.05, tiers: 11 },
+      ] as const
+    ).map(
+      (shape, i) => (detail: Detail) =>
+        conifer({ seed: `pine${i}`, ...shape, bark: ['#4c3d38', '#86654f'], colors: PINE }, detail),
+    );
+    type Grow = (detail: Detail) => TreeModel;
+    const kinds: { model: Grow; wood: Material; at: Placed[] }[] = [
+      ...oaks.map((model) => ({ model, wood, at: [] as Placed[] })),
+      ...birches.map((model) => ({ model, wood: pale, at: [] as Placed[] })),
+      ...pines.map((model) => ({ model, wood: pine, at: [] as Placed[] })),
+    ];
+    const all = grove();
+    for (const t of all) {
+      kinds[t.kind]!.at.push(t);
+      this.openings.tree(t.x, t.z);
+    }
+    for (const k of kinds) {
+      const models = ([0, 1, 2] as const).map(k.model);
+      this.perches.push(models[0]!.perches);
+      const levels = (part: 'wood' | 'leaves') =>
+        models.map((m, i) => ({ geometry: m[part], until: [13, 20, this.farthest][i]! }));
+      // A tree is its own cell: each changes model by itself.
+      const o = { cell: 1, reach: 20 };
+      const shade = models[0]!.shade();
+      // Leaves turn; bark does not.
+      const trunks = k.at.map((t) => ({ ...t, tint: Math.min(0.1, t.tint ?? 0) }));
+      this.scatter(k.wood, levels('wood'), trunks, {
+        ...o,
+        casters: [
+          {
+            geometry: solid(models[1]!.trunk ?? models[1]!.wood),
+            material: k.wood,
+            depth: this.gaps,
+          },
+        ],
+      });
+      this.scatter(leaves, levels('leaves'), k.at, {
+        ...o,
+        casters: [{ geometry: shade, material: leaves, depth: this.gaps }],
+      });
+    }
+    // Where a tree stands close to the way, its roots cross it.
+    const over: Placed[] = [];
+    const root = createRng('look-trial/roots');
+    for (const t of all) {
+      const at = TRAIL_LINE.reduce((a, p) =>
+        Math.hypot(p.x - t.x, p.z - t.z) < Math.hypot(a.x - t.x, a.z - t.z) ? p : a,
+      );
+      if (Math.hypot(at.x - t.x, at.z - t.z) > 6.2 || closing(at.x, at.z) < 0.25) continue;
+      if (over.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < 2.6)) continue;
+      const yaw = Math.atan2(-(at.z - t.z), at.x - t.x) + root.float(-0.35, 0.35);
+      over.push({ x: at.x, z: at.z, yaw, size: root.float(0.85, 1.25) });
+    }
+    this.scatter(wood, [{ geometry: roots('roots', ['#4a3a32', '#8a6f58']), until: 45 }], over, {
+      cell: 1,
+      reach: 2.2,
+    });
+    // Here and there a broad trunk near the way has opened, and all of those face it.
+    const holes: Placed[] = [];
+    for (const [i, k] of kinds.slice(0, 3).entries())
+      for (const t of k.at) {
+        if (trailDistance(t.x, t.z) > 13 && Math.hypot(t.x, t.z) > 16) continue;
+        let near = 0;
+        TRAIL_LINE.forEach((p, k) => {
+          const best = TRAIL_LINE[near]!;
+          if (Math.hypot(p.x - t.x, p.z - t.z) < Math.hypot(best.x - t.x, best.z - t.z)) near = k;
+        });
+        // Turned a little back along the way, to whoever is coming from the camp.
+        const to = TRAIL_LINE[Math.max(0, near - 12)]!;
+        const yaw = Math.atan2(to.x - t.x, to.z - t.z);
+        const out = GIRTH[i]! * 1.02 * t.size;
+        // Now and then, not every one: two in one view and neither is a find.
+        if (holes.some((h) => Math.hypot(h.x - t.x, h.z - t.z) < 19)) continue;
+        holes.push({
+          x: t.x + Math.sin(yaw) * out,
+          z: t.z + Math.cos(yaw) * out,
+          yaw,
+          size: t.size,
+        });
+      }
+    this.scatter(wood, [{ geometry: hollow('hollow', ['#8a6a52', '#4b3a34']), until: 90 }], holes, {
+      sink: -1.75,
+    });
+    kinds.forEach((k, i) => {
+      const r = i < 3 ? 0.55 : i < 5 || i > 6 ? 0.2 : 0.42;
+      for (const t of k.at) this.posts.push({ x: t.x, z: t.z, r: r * t.size, h: 7 * t.size });
+    });
+    // The whole foot of the tower: among its beams the camera sees nothing else.
+    this.posts.push({ ...TOWER, r: 7.5, h: 14 });
+    this.trunks = all;
+  }
+
+  private readonly openings = new Openings();
+  private hold(at: Placed, hold: Hold): void {
+    const y = drawnHeight(at.x, at.z);
+    this.openings.prop(at, y, hold);
+    // Tents and huts: what would hide a player from the waist up. No rock is that high.
+    if (hold[1] * at.size > 1.15 && Math.min(hold[0], hold[2]) * at.size > 0.6)
+      this.blocks.push(...rowOf(at, y, hold));
+    if (hold[1] * at.size > 0.8 && Math.min(hold[0], hold[2]) * at.size > 0.5)
+      this.slabs.push({ ...at, w: hold[0] * at.size, d: hold[2] * at.size, h: hold[1] * at.size });
+  }
+  private readonly blocks: Block[] = [];
+  /** What nobody walks through, besides `posts`: tents, huts and logs. */
+  private readonly slabs: Slab[] = [];
+  private trunks: readonly Tree[] = [];
+  /** By kind of tree. */
+  private readonly perches: Perch[][] = [];
+  /** What people left, seen from above: near the ground for plants, all of it for what hangs. */
+  private readonly footprints = new Footprints();
+  private readonly standing = new Footprints();
+  private bedded: readonly Placed[] = [];
+  private left: { x: number; z: number; clear: number }[] = [];
+  private readonly lanterns: Vector3[] = [];
+
+  /** What people left behind, and who stands far back in the dark places. */
+  private leave(props: Material): void {
+    const shapes = Object.fromEntries(
+      Object.entries(TRACES).map(([k, make]) => [k, make()]),
+    ) as Record<TraceKind, Trace>;
+    const outlines = Object.fromEntries(
+      Object.entries(shapes).map(([k, t]) => [k, footprint([t.shape], TALL)]),
+    ) as Record<TraceKind, Footprint>;
+    const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines);
+    for (const [kind, t] of Object.entries(shapes)) {
+      const hold = whole([t.shape, t.far, t.glass, t.flame, t.spark], t.body ?? t.shape);
+      const at = all
+        .filter((o) => o.kind === kind)
+        .map((o) => ({ ...o, size: 1, tint: 0.32 * Math.sin(o.x * 7.1 + o.z * 3.7) }));
+      for (const o of at) this.hold(o, hold);
+      // What lies along the ground is fitted to it, spot by spot.
+      const fit = (g: BufferGeometry, o: Placed) => (t.lies ? settle(g.clone(), o, t.lies) : g);
+      const sets = t.lies ? at.map((o) => [o]) : [at];
+      // What is alight shows from further off, and what carries the light has to as well.
+      const last = this.gone(t.flame || t.glass ? this.sight : 48);
+      for (const set of sets) {
+        if (!set.length) continue;
+        const near = fit(t.shape, set[0]!);
+        const far = t.far ? fit(t.far, set[0]!) : near;
+        this.scatter(
+          props,
+          t.far
+            ? [
+                { geometry: near, until: 10 },
+                { geometry: far, until: last },
+              ]
+            : [{ geometry: near, until: last }],
+          set,
+          {
+            cell: 1,
+            reach: 3.6,
+            keep: this.keep,
+            casters: [{ geometry: far, material: props, depth: this.gaps }],
+          },
+        );
+      }
+      for (const [glow, round, m] of [
+        [t.flame, t.spark, this.flames],
+        [t.glass, undefined, this.glass],
+      ] as const)
+        for (const set of glow ? sets : []) {
+          if (!set.length) continue;
+          const levels = [{ geometry: fit(glow!, set[0]!), until: round ? 22 : last }];
+          if (round) levels.push({ geometry: fit(round, set[0]!), until: last });
+          this.scatter(m, levels, set, { cell: 1, reach: 3.6 });
+        }
+      // Grass grows up to a post, through the soil round its foot.
+      const f = footprint([t.body && !t.lies ? t.body : t.shape]);
+      for (const { x, z, yaw } of at) {
+        this.footprints.add(f, x, z, yaw);
+        this.left.push({ x, z, clear: t.clear });
+        this.posts.push({ x, z, r: t.solid, h: hold[1] });
+        if (!t.lamp) continue;
+        const [a, y, b] = t.lamp;
+        this.lanterns.push(
+          new Vector3(
+            x + a * Math.cos(yaw) + b * Math.sin(yaw),
+            drawnHeight(x, z) + y,
+            z - a * Math.sin(yaw) + b * Math.cos(yaw),
+          ),
+        );
+      }
+    }
+    this.vigil(props);
+    const waiting = watchers(TRAIL_LINE, this.trunks).map((o) => ({ ...o, size: 1 }));
+    const pair = mergeGeometries(
+      [-1, 1].map((s) => new SphereGeometry(0.02, 8, 6).translate(0.05 + s * 0.045, 2.77, 0.115)),
+    );
+    const far = { cell: 1, reach: 3, from: GONE };
+    // Not in the playable build (#393): there the live Hollowed are what waits in the dark.
+    if (!PLAYABLE_BUILD) {
+      this.scatter(this.lurker, [{ geometry: watcher(), until: 80 }], waiting, far);
+      this.scatter(this.eyes, [{ geometry: pair, until: 80 }], waiting, far);
+    }
+  }
+
+  /**
+   * Where a thing stops being drawn, `m` metres away on every preset: on Low the scatter shortens
+   * all distances, and a tent would come out of nothing on open grass.
+   */
+  private gone(m: number): number {
+    return m / this.detail;
+  }
+
+  /** What hangs from the trees, once everything stands: each tied to a branch (`hangings`). */
+  private hang(props: Material): void {
+    const at = hangings(this.trunks, this.perches, (x, z) => this.standing.gap(x, z));
+    const strung = solid(hanging());
+    const strungFar = solid(hanging(undefined, undefined, true));
+    for (const o of at.over) this.openings.hung(o, o.tree, 1.9);
+    for (const o of [...at.low, ...at.high, ...at.rag]) this.openings.hung(o, o.tree, 2.6);
+    this.scatter(
+      props,
+      [
+        { geometry: strung, until: 14 },
+        { geometry: strungFar, until: this.gone(45) },
+      ],
+      at.over,
+      {
+        cell: 1,
+        reach: 6.5,
+        keep: this.keep,
+        casters: [{ geometry: strungFar, material: props, depth: this.gaps }],
+      },
+    );
+    for (const [geometry, far, set] of [
+      [stickman(ROPES.low), stickman(ROPES.low, true), at.low],
+      [stickman(ROPES.high), stickman(ROPES.high, true), at.high],
+      [rag(ROPES.rag), null, at.rag],
+    ] as const)
+      this.scatter(
+        props,
+        far
+          ? [
+              { geometry: solid(geometry), until: 11 },
+              { geometry: solid(far), until: this.gone(24) },
+            ]
+          : [{ geometry: solid(geometry), until: this.gone(24) }],
+        set,
+        { cell: 1, reach: 6.4, keep: this.keep },
+      );
+  }
+
+  /**
+   * At the foot of the tower's stairs, everyone who went up took off their boots first. Rows of
+   * pairs, toes to the steps, a candle by each that somebody still lights; one place is free.
+   */
+  private vigil(props: Material): void {
+    const rng = createRng('look-trial/vigil');
+    const at: Placed[] = [];
+    for (const [row, r] of [2.1, 2.9, 3.75, 4.65].entries()) {
+      const n = 5 + row * 2;
+      for (let i = 0; i < n; i++) {
+        // An arc open to the trail, and the place in its middle left empty.
+        const a = ((i - (n - 1) / 2) / n) * 2.75 - 0.25;
+        if (row === 0 && i === 2) continue;
+        const [x, z] = [STAIRS.x + Math.sin(a) * r, STAIRS.z + Math.cos(a) * r];
+        if (row > 0 && trailDistance(x, z) < 0.38) continue;
+        const [dx, dz] = [rng.float(-0.05, 0.05), rng.float(-0.05, 0.05)];
+        const yaw = Math.atan2(STAIRS.x - x, STAIRS.z - z) + rng.float(-0.06, 0.06);
+        at.push({ x: x + dx, z: z + dz, yaw, size: rng.float(0.92, 1.12) });
+      }
+    }
+    // And before them, one after another up the last of the way, those still on their way there.
+    let walked = 0;
+    TRAIL_LINE.forEach((p, i) => {
+      const from = TRAIL_LINE[i - 1];
+      if (!from || Math.hypot(p.x - TOWER.x, p.z - TOWER.z) > 22) return;
+      const [dx, dz] = [p.x - from.x, p.z - from.z];
+      const step = Math.hypot(dx, dz);
+      walked += step;
+      if (walked < 1.25 || Math.hypot(p.x - STAIRS.x, p.z - STAIRS.z) < 5.4) return;
+      walked = 0;
+      const out = rng.float(0.78, 0.95);
+      const [x, z] = [p.x - (dz / step) * out, p.z + (dx / step) * out];
+      at.push({
+        x,
+        z,
+        yaw: Math.atan2(dx, dz) + rng.float(-0.12, 0.12),
+        size: rng.float(0.92, 1.12),
+      });
+    });
+    const { shape, flame } = leftBoots();
+    const far = leftBoots(true).shape;
+    const f = footprint([shape]);
+    for (const p of at)
+      for (const all of [this.footprints, this.standing]) all.add(f, p.x, p.z, p.yaw, p.size);
+    const levels = [
+      { geometry: shape, until: 8 },
+      { geometry: far, until: this.gone(36) },
+    ];
+    this.scatter(props, levels, at, {
+      cell: 1,
+      reach: 0.6,
+      casters: [this.plain(far.clone(), props)],
+    });
+    this.scatter(this.flames, [{ geometry: flame, until: 120 }], at, { cell: 4, reach: 0.6 });
+    const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
+    this.lanterns.push(new Vector3(lit.x, drawnHeight(lit.x, lit.z) + 0.5, lit.z));
+    const { map, area } = lampMap(this.lanterns);
+    this.textures.push(map);
+    T.ltLampMap.value = map;
+    T.ltLampArea.value.copy(area);
+  }
+
+  /** Metres from the side of the nearest boulder, under 0 inside it. */
+  private fromRock(x: number, z: number): number {
+    let d = 9;
+    for (const k of this.bedded) d = Math.min(d, Math.hypot(k.x - x, k.z - z) - 0.82 * k.size);
+    return d;
+  }
+
+  private readonly posts: Post[] = [
+    { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4, r: 1.7, h: 1.6 },
+    { ...STANDING, r: 0.3, h: 1.8 },
+    // The ring of stones round the fire: as wide as the rules' own (`campfire.camp`).
+    { x: 0, z: 0, r: 0.9, h: 0.5 },
+  ];
+
+  /** While what grows is laid out: it leaves room for what can be gathered or searched. */
+  private growing = false;
+  private undergrowth(leaves: Material, stones: Material, hearth: Material, bark: Material): void {
+    this.growing = true;
+    // The way out of this wood is overgrown; the tower's foot closes the rest.
+    const rim = edgeOf(WOOD, (x, z) => Math.hypot(x - TOWER.x, z - TOWER.z) < 7, 'look-trial');
+    this.slabs.push(...rim.walls);
+    this.scatter(
+      bark,
+      this.levels((d) => log(TRUNK.length, TRUNK.radius, 'trunk', d ? 6 : 16), [12, 80]),
+      rim.trunks,
+      { tilt: 1, sink: 0.06, reach: 3.2, cell: 4 },
+    );
+    const main = createRng('look-trial/undergrowth');
+    const rng = main;
+    const nearTrunk = (x: number, z: number) => {
+      let d = 99;
+      for (const t of this.trunks) d = Math.min(d, Math.hypot(t.x - x, t.z - z));
+      return d;
+    };
+    /** 0 right by something people left, 1 from its clear edge (times `k`) outwards. */
+    const beside = (x: number, z: number, k = 1) => {
+      let out = 1;
+      for (const o of this.left)
+        out = Math.min(
+          out,
+          smooth(o.clear * k * 0.8, o.clear * k * 1.15, Math.hypot(o.x - x, o.z - z)),
+        );
+      return out;
+    };
+    /** Keep a spot with chance `want(x, z)`, and only `gap` from its own kind. */
+    const grow = (
+      count: number,
+      area: readonly [x0: number, x1: number, z0: number, z1: number],
+      gap: number,
+      size: readonly [number, number],
+      want: (x: number, z: number, d: number, r: Rng) => number,
+      rng = main,
+    ): Placed[] => {
+      const out: Placed[] = [];
+      const grid = new Map<string, Placed[]>();
+      const cell = (v: number) => Math.floor(v / Math.max(gap, 0.2));
+      for (let i = 0; i < count; i++) {
+        const x = rng.float(area[0], area[1]);
+        const z = rng.float(area[2], area[3]);
+        // Everything that keeps off the way comes in where it has closed.
+        const d = trailDistance(x, z) + closing(x, z);
+        if (rng.next() >= Math.min(1, Math.max(0, want(x, z, d, rng)))) continue;
+        let clash = false;
+        for (let a = -1; a <= 1 && !clash; a++)
+          for (let b = -1; b <= 1 && !clash; b++)
+            for (const p of grid.get(`${cell(x) + a},${cell(z) + b}`) ?? [])
+              if (Math.hypot(p.x - x, p.z - z) < gap) clash = true;
+        if (clash) continue;
+        const p = {
+          x,
+          z,
+          yaw: rng.float(0, 6.28),
+          size: rng.float(size[0], size[1]),
+          tint: rng.float(-0.25, 0.14),
+        };
+        out.push(p);
+        const key = `${cell(x)},${cell(z)}`;
+        grid.set(key, [...(grid.get(key) ?? []), p]);
+      }
+      return out;
+    };
+    const drift = (x: number, z: number, s: number, o: number) =>
+      smooth(0.05, 0.38, rough(x + o, z - o, s));
+    const off = (x: number, z: number, d: number) => 1 - smooth(0.12, 0.5, worn(x, z, d));
+    const split = (list: Placed[], n: number): Placed[][] => {
+      const out: Placed[][] = Array.from({ length: n }, () => []);
+      for (const p of list) out[rng.int(0, n - 1)]!.push(p);
+      return out;
+    };
+    // Over the crest and round the tower's foot, or the hilltop is a bald lawn.
+    const near: [number, number, number, number] = [-22, 24, -80, 28];
+    const wide: [number, number, number, number] = [-34, 34, -96, 34];
+
+    // Boulders bedded in the banks, small ones along the trail, a few big ones by hand.
+    const stony = createRng('look-trial/boulders');
+    const rocks: Placed[] = [
+      { x: -1.7, z: -7.4, yaw: 0.4, size: 0.62 },
+      { x: -2.5, z: -8.1, yaw: 2.4, size: 0.36 },
+      { x: 5.9, z: -9.6, yaw: 1.4, size: 0.8 },
+      { x: 6.7, z: -9, yaw: 3.4, size: 0.4 },
+      { x: -2.1, z: -20.5, yaw: 1, size: 1 },
+      { x: 6.9, z: -28, yaw: 2, size: 0.7 },
+      { x: 1.6, z: -33.4, yaw: 5, size: 1.1 },
+      { x: 7.4, z: -36, yaw: 5, size: 1.2 },
+      ...grow(
+        850,
+        wide,
+        1.2,
+        [0.14, 0.5],
+        (x, z, d) =>
+          (1 - clearing(x, z, CAMP, 3)) *
+          smooth(1.3, 1.9, d) *
+          (0.06 + 0.35 * Math.exp(-(((d - 1.9) / 0.6) ** 2))),
+        stony,
+      ),
+    ];
+    // Nothing anyone put up stands in a stone.
+    this.bedded = rocks.filter(
+      (k) =>
+        this.footprints.gap(k.x, k.z) > k.size + 0.15 &&
+        this.posts.every((o) => Math.hypot(o.x - k.x, o.z - k.z) > o.r + k.size + 0.25),
+    );
+    for (const k of this.bedded)
+      if (k.size > 0.45) this.posts.push({ x: k.x, z: k.z, r: 0.7 * k.size, h: 0.75 * k.size });
+    const open = (x: number, z: number) => Math.min(this.fromRock(x, z), this.footprints.gap(x, z));
+    /** Drops what would reach into a stone or anything people left, `reach` m wide at size 1. */
+    const outside = (list: Placed[], reach: number) =>
+      list.filter((p) => open(p.x, p.z) > reach * p.size);
+
+    // First, so that no grass comes up through a leaf.
+    const hostas = outside(
+      grow(8900, near, 0.42, [0.55, 1.15], (x, z, d) => {
+        const open = Math.max(
+          clearing(x, z, { ...CAMP, r: CAMP.r - 1.5 }, 2),
+          clearing(x, z, { ...CHAIRS, r: 2.6 }, 1),
+        );
+        return (
+          off(x, z, d) *
+          (1 - open) *
+          smooth(1.5, 2.1, d) *
+          drift(x, z, 2.7, 140) *
+          0.55 *
+          beside(x, z, 0.6)
+        );
+      }),
+      0.45,
+    );
+    const byCell = new Map<string, Placed[]>();
+    for (const p of hostas) {
+      const key = `${Math.round(p.x)},${Math.round(p.z)}`;
+      byCell.set(key, [...(byCell.get(key) ?? []), p]);
+    }
+    const fromHosta = (x: number, z: number) => {
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++)
+          for (const p of byCell.get(`${Math.round(x) + a},${Math.round(z) + b}`) ?? [])
+            if (Math.hypot(p.x - x, p.z - z) < 0.62 * p.size) return 0;
+      return 1;
+    };
+
+    const edge = (gap: number) => (gap < 0.05 ? 0 : 1 + 1.6 * smooth(0.5, 0.15, gap));
+    // Grass: thick on the banks and in drifts, thinning to nothing at the trail's lip.
+    const turf = grow(83000, near, 0.13, [0.7, 1.25], (x, z, d) => {
+      const lip = Math.exp(-(((d - 1.75) / 0.7) ** 2));
+      const camp = clearing(x, z, CAMP, 4);
+      return (
+        off(x, z, d) *
+        (0.4 +
+          0.7 * drift(x, z, 3.1, 0) +
+          0.7 * lip +
+          // Nobody has walked round these in weeks.
+          0.5 * smooth(1.9, 0.4, this.footprints.gap(x, z))) *
+        (1 - 0.2 * camp) *
+        (1 - 0.5 * darkness(x, z)) *
+        (1 - clearing(x, z, CHAIRS, 1.2)) *
+        fromHosta(x, z) *
+        // Longer and thicker where no foot or blade gets at it: round stones and along walls.
+        edge(open(x, z))
+      );
+    }).map((p) => ({ ...p, size: p.size * (this.footprints.gap(p.x, p.z) < 0.45 ? 0.72 : 1) }));
+    const tufts = [0, 1, 2].map((i) =>
+      (
+        [
+          [15, 1, 3, 7],
+          [8, 1.7, 2, 12],
+          [4, 3.1, 1, 24],
+        ] as const
+      ).map(([blades, wide, segments, until]) => ({
+        geometry: grass(`turf${i}`, {
+          blades,
+          height: 0.34 + i * 0.09,
+          width: 0.026 * wide,
+          radius: 0.17,
+          segments,
+          root: '#294a30',
+          tip: i === 1 ? '#b4bd5a' : '#8fab48',
+        }),
+        until,
+      })),
+    );
+    split(turf, 3).forEach((at, i) => this.scatter(leaves, tufts[i]!, at, { tilt: 0.6 }));
+    const farTurf = grow(19000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
+      x > near[0] && x < near[1] && z > near[2] && z < near[3]
+        ? 0
+        : off(x, z, d) *
+          (0.35 + 0.65 * drift(x, z, 4, 0)) *
+          (1 - darkness(x, z)) *
+          (open(x, z) < 0.15 ? 0 : 1),
+    );
+    const farGrass = (blades: number, width: number, segments: number) =>
+      grass('far', {
+        blades,
+        height: 0.42,
+        width,
+        radius: 0.26,
+        segments,
+        root: '#294a30',
+        tip: '#94aa4c',
+      });
+    this.scatter(
+      leaves,
+      [
+        { geometry: farGrass(9, 0.036, 2), until: 11 },
+        { geometry: farGrass(4, 0.105, 1), until: 46 },
+      ],
+      farTurf,
+      { tilt: 0.6, cell: 5 },
+    );
+
+    // Ferns in banks of their own, under the trees and along the trail's shoulders.
+    const ferns = grow(7950, wide, 0.5, [0.6, 1.25], (x, z, d) => {
+      const shoulder = Math.exp(-(((d - 3) / 1.3) ** 2));
+      const trunk = Math.exp(-((nearTrunk(x, z) / 1.7) ** 2));
+      const open = Math.max(
+        clearing(x, z, { ...CAMP, r: CAMP.r + 0.5 }, 3),
+        clearing(x, z, CAMPSITE, 2),
+        clearing(x, z, { ...CHAIRS, r: 2.6 }, 1),
+      );
+      return (
+        off(x, z, d) *
+        (1 - open) *
+        smooth(1.7, 2.5, d) *
+        beside(x, z, 0.55) *
+        smooth(0.55, 0.95, nearTrunk(x, z)) *
+        // Where it is dark they are the floor.
+        (drift(x, z, 4.6, 60) * (0.35 + 0.6 * shoulder) + 0.6 * trunk + 0.16 * darkness(x, z))
+      );
+    });
+    split(outside(ferns, 0.8), 2).forEach((at, i) =>
+      this.scatter(
+        leaves,
+        this.levels((d) => fern(`fern${i}`, 0.95, FERN, d), [9, 16, 60]),
+        at,
+        {
+          tilt: 0.5,
+          casters: [this.low(fern(`fern${i}`, 0.95, FERN, 2), leaves)],
+          castWithin: 13,
+        },
+      ),
+    );
+
+    this.scatter(
+      leaves,
+      this.levels((d) => rosette('hosta', 0.52, HOSTA, [9, 4, 3][d]), [8, 16, 40]),
+      hostas,
+      {
+        tilt: 0.7,
+        casters: [this.low(rosette('hosta', 0.52, HOSTA, 3), leaves)],
+        castWithin: 12,
+      },
+    );
+
+    const bushes = grow(2300, wide, 1.7, [0.75, 1.5], (x, z, d) => {
+      const open = Math.max(
+        clearing(x, z, { ...CAMP, r: CAMP.r + 1.6 }, 2),
+        clearing(x, z, { ...CAMPSITE, r: 5.4 }, 2),
+      );
+      return (1 - open) * smooth(3.1, 4.4, d) * drift(x, z, 6, 220) * 0.7 * beside(x, z, 0.8);
+    });
+    // One shrub in fifteen has turned.
+    for (const p of bushes) if (rng.next() < 1 / 15) p.tint = rng.float(0.8, 1.05);
+    split(outside(bushes, 1.05), 2).forEach((some, i) => {
+      const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i)];
+      const bush = (d: Detail) =>
+        shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
+      this.scatter(leaves, this.levels(bush, [9, 15, 80]), at, {
+        reach: 1.6,
+        casters: [this.low(bush(2), leaves)],
+      });
+    });
+
+    const flowers = grow(7700, near, 0.24, [0.75, 1.25], (x, z, d) => {
+      const open = clearing(x, z, { ...CAMP, r: CAMP.r - 0.5 }, 2);
+      return (
+        off(x, z, d) *
+        (1 - open) *
+        smooth(1.6, 2.1, d) *
+        smooth(0.3, 0.55, rough(x - 90, z + 33, 3.6)) *
+        (1 - clearing(x, z, { ...CAMPSITE, r: 7 }, 2)) *
+        0.5
+      );
+    });
+    split(outside(flowers, 0.18), 2).forEach((at, i) =>
+      this.scatter(
+        leaves,
+        this.levels(
+          (d) => spike(`spike${i}`, i ? 0.8 : 1.05, i ? '#8d76bd' : '#a85a9c', FERN, d),
+          [8, 30],
+        ),
+        at,
+      ),
+    );
+
+    const ring: Placed[] = [];
+    for (let i = 0; i < 11; i++) {
+      const a = (i / 11) * 6.283 + rng.float(-0.1, 0.1);
+      ring.push({
+        x: Math.cos(a) * 0.78,
+        z: Math.sin(a) * 0.78,
+        yaw: rng.float(0, 6),
+        size: rng.float(0.2, 0.28),
+      });
+    }
+    const cobble = stone('hearth', 6, 0.86, '#a29b98', 0.82, 4);
+    this.scatter(hearth, [{ geometry: cobble, until: 60 }], ring, {
+      sink: 0.1,
+      casters: [this.plain(stone('hearth', 6, 0.86, '#a29b98', 0.82, 2), hearth)],
+    });
+    // Pebbles kicked to the trail's edges, and a few leaves down, thickest beside the way.
+    const grit = grow(
+      5200,
+      near,
+      0.09,
+      [0.018, 0.062],
+      (x, z, d) =>
+        worn(x, z, d) *
+        (0.12 + 0.6 * smooth(0.55, 1.4, d) + 0.5 * smooth(0.2, 0.6, rough(x, z, 1.3))),
+    );
+    this.scatter(
+      hearth,
+      this.levels((d) => stone('grit', 7, 0.7, '#b3a08c', 0.7, [2, 1][d]), [7, 20]),
+      grit,
+      { sink: 0.15 },
+    );
+    const FALLEN = ['#8f9a42', '#a8a04a', '#7b6a3a', '#6f7f3c', '#b98a3c'];
+    const down = grow(3900, [-12, 14, -80, 16], 0.34, [0.85, 1.25], (x, z, d) => {
+      const trunk = Math.exp(-((nearTrunk(x, z) / 3.4) ** 2));
+      const fire = smooth(1.2, 2.6, Math.hypot(x, z));
+      return (
+        fire *
+        (0.3 + 0.4 * smooth(0.1, 0.55, rough(x + 7, z, 2.1)) + 0.5 * trunk) *
+        (0.5 + 0.5 * smooth(0.3, 1.5, d))
+      );
+    });
+    split(outside(down, 0.1), 2).forEach((at, i) =>
+      this.scatter(
+        leaves,
+        this.levels((d) => fallen(`fallen${i}`, 7 + i * 4, 0.36, FALLEN, d), [7, 26]),
+        at,
+        { tilt: 1 },
+      ),
+    );
+    // A few fist-sized stones, half in the earth of the way.
+    const cobbles = outside(
+      grow(1300, near, 0.7, [0.045, 0.085], (x, z, d) => {
+        const fire = smooth(1.6, 2.4, Math.hypot(x, z));
+        return fire * worn(x, z, d) * (0.1 + 0.5 * smooth(0.4, 1.3, d));
+      }),
+      1,
+    );
+    const scree: Placed[] = [];
+    // Pieces that have come off the bigger stones lie round them.
+    for (const k of this.bedded) {
+      if (k.size < 0.45) continue;
+      const n = stony.int(4, 7);
+      for (let i = 0; i < n; i++) {
+        const a = stony.float(0, 6.283);
+        const out = k.size * stony.float(0.9, 1.25) + 0.05;
+        scree.push({
+          x: k.x + Math.cos(a) * out,
+          z: k.z + Math.sin(a) * out,
+          yaw: stony.float(0, 6.28),
+          size: stony.float(0.07, 0.2) * (0.6 + 0.4 * k.size),
+        });
+      }
+    }
+    this.scatter(
+      stones,
+      this.levels((d) => pebble('cobble', d), [3, 20]),
+      // Clear of what people put down, over its whole height: under the belly of a log a stone
+      // looks like a patch on its side.
+      this.standing.clear([...cobbles, ...scree], 0.2),
+      { sink: ROCK_SINK },
+    );
+
+    // What covers the floor between the tufts: clover in drifts, and dead twigs under the trees.
+    const patches = grow(17800, near, 0.32, [0.75, 1.4], (x, z, d) => {
+      const drifts = smooth(-0.05, 0.3, rough(x + 70, z - 20, 2.3));
+      return off(x, z, d) * (0.34 + 0.6 * drifts) * (1 - 0.3 * darkness(x, z)) * fromHosta(x, z);
+    });
+    split(outside(patches, 0.2), 2).forEach((at, i) =>
+      this.scatter(
+        leaves,
+        this.levels((d) => clover(`clover${i}`, d), [4, 8, 16]),
+        at,
+        {
+          tilt: 0.9,
+        },
+      ),
+    );
+    const dropped = grow(4700, near, 0.5, [0.7, 1.4], (x, z, d) => {
+      const trunk = Math.exp(-((nearTrunk(x, z) / 2.6) ** 2));
+      return (0.1 + 0.8 * trunk + 0.3 * darkness(x, z)) * (0.25 + 0.75 * smooth(0.4, 1.5, d));
+    });
+    split(outside(dropped, 0.3), 2).forEach((at, i) =>
+      this.scatter(
+        hearth,
+        this.levels((d) => twigs(`twigs${i}`, d), [4, 9, 16]),
+        at,
+        { tilt: 1 },
+      ),
+    );
+    split([...this.bedded], 4).forEach((at, i) =>
+      this.scatter(
+        stones,
+        this.levels((d) => boulder(`rock${i}`, d), [9, 22, 80]),
+        [...at, ...rim.stones.filter((_, k) => k % 4 === i)],
+        // Set to the slope, or the side downhill hangs out of the bank.
+        {
+          sink: ROCK_SINK,
+          tilt: 0.8,
+          casters: [this.plain(boulder(`rock${i}`, 1), stones)],
+        },
+      ),
+    );
+  }
+
+  private levels(make: (detail: Detail) => BufferGeometry, until: readonly number[]): Level[] {
+    return until.map((m, d) => ({ geometry: make(d as Detail), until: m }));
+  }
+
+  /** The camera's collider, which then keeps out from behind the trial's trunks and tents and above its ground. */
+  boom(world: CameraCollider): CameraCollider {
+    return new BlockCollider(
+      world,
+      [
+        // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
+        ...this.trunks
+          .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
+          .filter((t) => t.r > 0.12),
+        ...this.blocks,
+      ],
+      drawnHeight,
+    );
+  }
+
+  private readonly bare: (color: Color) => Material;
+  private readonly cards: (map: Texture) => Material;
+  /** Draws the game's own gatherables and containers with this place's surfaces. */
+  found(root: Object3D): void {
+    const by = new Map<Material, Material>();
+    const dress = (m: Material): Material => {
+      const old = m as MeshStandardMaterial;
+      let mine = by.get(m);
+      if (!mine) {
+        mine =
+          old.alphaTest > 0 && old.map
+            ? this.cards(old.map)
+            : this.bare(old.color.clone().multiplyScalar(m.name === 'node-stone' ? 0.3 : 0.55));
+        mine.name = `trial:${m.name}`;
+        this.materials.push(mine);
+        by.set(m, mine);
+      }
+      return mine;
+    };
+    root.traverse((o) => {
+      const mesh = o as InstancedMesh;
+      if (!mesh.isInstancedMesh) return;
+      mesh.material = Array.isArray(mesh.material)
+        ? mesh.material.map(dress)
+        : dress(mesh.material);
+      // As the scatter draws: with a colour each, which is part of a program's key.
+      const n = mesh.instanceMatrix.count;
+      mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);
+    });
+  }
+
+  /** This place as data, for the world the simulation runs in (`stamp.json` is this, written down). */
+  stamp(): WorldStamp {
+    return stampOf(this.posts, this.slabs, 'look-trial');
+  }
+
+  /** The world the simulation runs in holds this place: its own bodies stop the player. */
+  stamped = false;
+
+  /** Before the player's input is sent: round the trees, and not out of the forest. */
+  steer(cmd: { moveX: number; moveY: number; yaw: number }, at: { x: number; z: number }): void {
+    if (!this.stamped) steer(cmd, at, this.posts, this.slabs);
+  }
+
+  /** The lowest the player may look (radians): what is sent, drawn and lit all follow from it. */
+  readonly lowestLook = lowestLook;
+
+  /**
+   * Where the beam points. The game aims it at the ground the crosshair is on, some 18 m ahead: here
+   * a bank or a figure stands in the way long before, and took the light on its feet. This is the
+   * same line of sight, 7 m ahead of the player, where a figure's chest is.
+   */
+  aimBeam(
+    eye: Vector3,
+    at: { x: number; y: number; z: number },
+    point: Vector3,
+    portrait: number,
+  ): void {
+    landBeam(eye, at, point, portrait);
+  }
+
+  /** The viewer's own flashlight, once aimed: from its lens along `aim` to `point`. */
+  shine(lens: Vector3, aim: Vector3, point: Vector3, level: number): void {
+    this.air?.update(lens, aim, lens.distanceTo(point), level * AIR * (1 - T.ltDay.value));
+  }
+
+  /** Once a frame, after the camera has moved: draws only what it sees. */
+  cull(camera: Camera, player: { x: number; z: number } | null = null): void {
+    this.air?.seen(camera.position);
+    if (!PLAYABLE_BUILD)
+      this.stalker.update(T.ltDay.value, camera.position, camera.getWorldDirection(scratchAhead));
+    const { x, z } = camera.position;
+    // A camera placed elsewhere, for a picture, looks past nobody: its line goes straight down.
+    const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;
+    if (follows) T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
+    else T.ltWho.value.set(x, -1e6, z);
+    if (!plainNear())
+      this.openings.update(camera.position, T.ltTime.value, T.ltOpen.value, follows);
+    if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
+      this.counted = T.ltTime.value;
+      this.plants.others = this.others();
+    }
+    this.plants.update(camera, T.ltTime.value);
+  }
+  private counted = Infinity;
+
+  /** What the ground, the props too big to scatter, and all bodies take, wherever one looks. */
+  private others(): number {
+    let scene: Object3D = this.root;
+    while (scene.parent) scene = scene.parent;
+    let sum = 0;
+    const visit = (o: Object3D) => {
+      if (!o.visible || o === this.plants.root) return;
+      const { geometry, isInstancedMesh, count } = o as InstancedMesh;
+      if ((o as Mesh).isMesh && geometry && o.layers.mask) {
+        // A body carries its shadow's shape in its own index.
+        const twice = o.castShadow && this.shadows && !geometry.userData.full ? 2 : 1;
+        sum += triangles(geometry) * twice * (isInstancedMesh ? count : 1);
+      }
+      for (const child of o.children) visit(child);
+    };
+    visit(scene);
+    return sum;
+  }
+
+  heightAt(x: number, z: number): number {
+    return drawnHeight(x, z);
+  }
+
+  /** Grade and exposure for this frame's daylight, over the game's own look (`Atmosphere.tune`). */
+  tune = (look: LookSettings): void => {
+    const d = look.sky.daylight;
+    look.post.exposure = 1;
+    look.post.vignette = 0.32 - 0.06 * d;
+    look.post.grain = 0.035;
+    look.post.bloomIntensity = 0.55;
+    look.post.bloomThreshold = 0.95;
+    look.moon.cloudShade = 0;
+    look.day.shafts = 0;
+    // By day the camp fire is a flame, not a lamp.
+    look.fire.intensity = 14 - 10 * d;
+    look.fire.kelvin = 2550;
+    // The trial's trail is pale: the game's beam burns it white. By day a torch does not show, and
+    // any more than this puts a white disc on canvas at arm's length.
+    const f = look.flashlight;
+    f.intensity = BEAM.intensity * (0.55 - 0.545 * d);
+    // Upright the target fills the picture's height: a wider beam lights the ground before and
+    // behind it, where its shadow falls, instead of a patch that stops at its feet.
+    f.upright.intensity = BEAM.upright * (0.8 - 0.795 * d);
+    f.upright.angleDeg = 25;
+    // The beam shows in the damp air at night.
+    f.beam = this.air ? 0 : 2.5 - 2.4 * d;
+    const g = look.post.grade;
+    g.saturation = 1 - 0.14 * d;
+    g.contrast = 1.05 + 0.03 * d;
+    g.shadowTint = { r: -0.004 * d, g: 0.004, b: 0.012 };
+    g.highlightTint = { r: 1.02, g: 1, b: 0.97 };
+  };
+
+  /** The sun or moon, and the light of the sky and the ground. After the atmosphere's own update. */
+  light(key: DirectionalLight, sky: HemisphereLight, daylight: number, dt: number): void {
+    setScript(daylight);
+    this.figures.light(daylight);
+    T.ltTime.value += dt;
+    const mix = (a: string, b: string, out: Color) =>
+      out.setStyle(b, SRGBColorSpace).lerp(scratch.setStyle(a, SRGBColorSpace), daylight);
+    const { day, night } = SCRIPT;
+    const n = (a: number, b: number) => b + (a - b) * daylight;
+    mix(day.sun, night.sun, key.color);
+    key.position.copy(key.target.position).addScaledVector(T.ltSunDir.value, SUN_AWAY);
+    const view = key.shadow.camera;
+    if (view.far !== SUN_AWAY + 60) {
+      // As much slack in metres as over the game's own, shorter range.
+      key.shadow.bias = -0.095 / (SUN_AWAY + 60);
+      view.far = SUN_AWAY + 60;
+      view.updateProjectionMatrix();
+    }
+    key.intensity = n(day.sunPower, night.sunPower);
+    // By the fire, hard moon shadows would show as rust-red stains.
+    key.shadow.intensity = n(1, 0.62);
+    mix(day.sky, night.sky, sky.color);
+    mix(day.bounce, night.bounce, sky.groundColor);
+    sky.intensity = n(day.skyPower, night.skyPower);
+    // By day the watchers are shades without eyes.
+    this.eyes.visible = daylight < 0.5;
+    this.eyes.color.set('#c4d48a').multiplyScalar(0.55 + 2 * (1 - daylight));
+    this.flames.visible = daylight < 0.6;
+    this.flames.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
+    // One window at the top of the tower is lit, at night only.
+    this.glass.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
+    if (daylight > 0.99) this.glass.color.set('#48575a'); // nobody home
+  }
+
+  dispose(): void {
+    this.root.traverse((o) => (o as Mesh).geometry?.dispose());
+    for (const t of this.textures) t.dispose();
+    for (const m of this.materials) m.dispose();
+    this.player.dispose();
+    this.root.removeFromParent();
+  }
+}
+const scratch = new Color();
+const scratchAhead = new Vector3();
+/** So far off (m), the light's view holds every tree whose shadow comes near, to its top. */
+const SUN_AWAY = 110;
+
+/** Marks parts of one thing to go as a whole near the camera, and returns its box (`Openings`). */
+function whole(parts: readonly (BufferGeometry | undefined)[], body?: BufferGeometry): Hold {
+  const box = new Box3();
+  const shapes = parts.filter((g) => g !== undefined);
+  // Its body alone where it has one: guy ropes reach metres past a tent.
+  for (const g of body ? [body] : shapes) {
+    g.computeBoundingBox();
+    box.union(g.boundingBox!);
+  }
+  const half = (a: number, z: number) => Math.max(Math.abs(a), Math.abs(z));
+  const hold: Hold = [half(box.min.x, box.max.x), box.max.y, half(box.min.z, box.max.z)];
+  for (const g of shapes) solid(g);
+  return hold;
+}
+/** Marks a shape to go as a whole, and to throw a shadow without gaps (-1: with a leaf's own). */
+function solid(g: BufferGeometry, mark = 1): BufferGeometry {
+  const n = g.getAttribute('position').count;
+  return g.setAttribute('aHold', new BufferAttribute(new Float32Array(n).fill(mark), 1));
+}
+/** Straight up from the ground at (x, z), taken over `e` metres either way. */
+function lie(x: number, z: number, e: number, out: Vector3): Vector3 {
+  return out
+    .set(
+      groundHeight(x - e, z) - groundHeight(x + e, z),
+      2 * e,
+      groundHeight(x, z - e) - groundHeight(x, z + e),
+    )
+    .normalize();
+}
+/**
+ * Fits a shape to the ground where it stands: its foot follows every rise and dip, and higher up
+ * it only leans with the slope over `span` metres, so that cloth and poles stay true.
+ */
+function settle(g: BufferGeometry, at: Placed, span: number): BufferGeometry {
+  const p = g.getAttribute('position');
+  const n = lie(at.x, at.z, span, new Vector3());
+  const [cos, sin] = [Math.cos(at.yaw) * at.size, Math.sin(at.yaw) * at.size];
+  const foot = drawnHeight(at.x, at.z);
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const [dx, dz] = [x * cos + z * sin, z * cos - x * sin];
+    const slope = -(n.x * dx + n.z * dz) / n.y;
+    const rise = drawnHeight(at.x + dx, at.z + dz) - foot;
+    p.setY(i, y + (slope + (rise - slope) * Math.exp(-2.5 * Math.max(0, y))) / at.size);
+  }
+  return g;
+}
+/** How much the lit air in the beam shows at night. */
+const AIR = 0.035;
+const BEAM = {
+  intensity: DEFAULT_LOOK.flashlight.intensity,
+  upright: DEFAULT_LOOK.flashlight.upright.intensity,
+};

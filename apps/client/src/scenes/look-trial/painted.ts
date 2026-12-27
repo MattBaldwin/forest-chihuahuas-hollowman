@@ -1,0 +1,211 @@
+import {
+  Color,
+  type Material,
+  SRGBColorSpace,
+  type Texture,
+  Vector3,
+  type WebGLRenderer,
+} from 'three';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { type Extra, type SurfaceOptions, trialMaterial } from './material';
+
+/** The two textures a sculpt was baked to: its colour, and the relief of the dense original (#326). */
+export interface Paint {
+  color: Texture;
+  relief: Texture;
+}
+
+let shared: KTX2Loader | null = null;
+let loading = 0;
+
+/** The figures load before anything hands them a renderer, so a throwaway context says what it can read. */
+function textures(): KTX2Loader {
+  if (shared) return shared;
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const get = (name: string): unknown => gl?.getExtension(name) ?? null;
+  const probe = { extensions: { has: (name: string) => get(name) !== null, get } };
+  shared = new KTX2Loader().detectSupport(probe as unknown as WebGLRenderer);
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return shared;
+}
+
+/** Who is painted alike shares one copy, until it is thrown away. */
+const loaded = new Map<string, Promise<Paint>>();
+export function loadPaint(color: string, relief: string): Promise<Paint> {
+  let paint = loaded.get(color);
+  if (!paint) {
+    const forget = () => void loaded.delete(color);
+    loaded.set(color, (paint = load(color, relief)));
+    paint.then((p) => p.color.addEventListener('dispose', forget), forget);
+  }
+  return paint;
+}
+
+async function load(color: string, relief: string): Promise<Paint> {
+  const loader = textures();
+  loading++;
+  let a: Texture, b: Texture;
+  try {
+    [a, b] = await Promise.all([loader.loadAsync(color), loader.loadAsync(relief)]);
+  } finally {
+    // Its workers go some time after the last picture (the figures are asked for once the player is
+    // here, and another loader would fetch the transcoder again); the game keeps one of its own.
+    loading--;
+    setTimeout(() => {
+      if (loading || shared !== loader) return;
+      loader.dispose();
+      shared = null;
+    }, 2000);
+  }
+  a.colorSpace = SRGBColorSpace;
+  for (const t of [a, b]) t.anisotropy = 4;
+  return { color: a, relief: b };
+}
+
+/**
+ * A figure across the clearing is some forty pixels wide. There an edge light, a highlight or the
+ * relief is narrower than a pixel and breaks into bright dashes, so all three fade out by 10 m,
+ * where the picture's own light and dark have to carry the shape. `ltNear` is 1 up close.
+ */
+const CALM: readonly (readonly [string, string])[] = [
+  // (Not a number in the text: with it, everyone painted is one program, however bright their edge.)
+  ['* 1.000 * ltBroad', '* ltEdge * ltBroad'],
+  // On something small and dark the moon's edge would cover a whole shoulder: there it is a thin line.
+  [
+    'ltE *= ltBroad;',
+    'ltE *= ( 1.0 - ltLocks ) * ( 1.0 - ltHair * smoothstep( 0.2, 0.7, fwidth( ltE ) ) ) * ltBroad * mix( ltFine > 1.5 ? pow( ltE, 0.9 ) : 1.0, 1.0, ltDay );',
+  ],
+  ['* edge * smoothstep( -0.35, 0.5, nl )', '* edge * ltNear * smoothstep( -0.35, 0.5, nl )'],
+  [
+    'float ltApart = 1.0 + 2.6 * ( 1.0 - ltDay ) * smoothstep( 4.0, 15.0, length( vViewPosition ) );',
+    `float ltApart = ltNear;
+  outgoingLight -= max( 1.0 - ltNear, 0.75 * ltLocks ) * totalSpecular;
+  // In place of the edge, a flat fill keeps someone far off from sinking into the trees at night.
+  outgoingLight += diffuseColor.rgb * vec3( 0.06, 0.10, 0.15 ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
+  // And a cold rim, wide enough to survive at forty pixels across.
+  outgoingLight += vec3( 0.045, 0.092, 0.135 ) * smoothstep( 0.45, 0.85, 1.0 - abs( dot( normalize( ( viewMatrix * vec4( normalize( vLtNormal ), 0.0 ) ).xyz ), normalize( vViewPosition ) ) ) ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
+  // Eyeshine: the iris lights up round a dark pupil, most along its lower rim. From afar the pupil
+  // is narrower than a pixel and fills in, so the eye is as bright there as it is up close.
+  float ltWide = max( ltShineSize, 0.0011 * min( length( vViewPosition ), 25.0 ) );
+  float ltOut = length( ltEye ) / ltWide;
+  float ltRing = smoothstep( 0.46, 0.70, ltOut ) * mix( 0.12, 1.0, smoothstep( 0.4, - 0.75, ltEye.y / ltWide ) );
+  ltRing = mix( ltRing, 0.7, smoothstep( 5.0, 11.0, length( vViewPosition ) ) );
+  outgoingLight += ltShine * ltRing * smoothstep( 1.08, 0.86, ltOut ) * ( 1.0 - ltShut );`,
+  ],
+  // A lantern lights the side of a body that is turned to it and leaves the other to the moon; one
+  // that stands behind somebody draws their outline on its side.
+  [
+    'float lit = 0.35 + 0.65 * max( dot( n, to ) * far, 0.0 );',
+    `float ltTo = dot( n, to ) * far;
+    float lit = clamp( ( ltTo + 0.3 ) / 1.3, 0.0, 1.0 );
+    lit = 0.05 + 2.6 * lit * lit;
+    // The edge glances off whatever they wear, however dark.
+    ltGlance += smoothstep( - 0.45, 0.35, ltTo ) * pow( 1.0 - abs( dot( n, normalize( cameraPosition - at ) ) ), 2.2 ) / ( 2.0 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );`,
+  ],
+  // (What the ground gets on top of it is for earth and moss.)
+  ['lit *= 1.0 + 2.0 * max( n.y, 0.0 ) * max( to.y * far, 0.0 );', ''],
+  ['float ltLampLight(', 'float ltGlance = 0.0;\nfloat ltLampLight('],
+  [
+    '* vec3( 1.0, 0.5, 0.17 ) * ltLit;',
+    `* vec3( 1.0, 0.5, 0.17 ) * ltLit;
+  outgoingLight += vec3( 1.0, 0.46, 0.15 ) * 3.04 * ( 1.0 - ltDay ) * ltGlance;`,
+  ],
+  ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
+];
+
+/** A figure's eyes: the front of each in the world, their light (black for none), how wide the iris is, and how far shut. */
+export interface EyeShine {
+  eyes: readonly [Vector3, Vector3];
+  color: Color;
+  size: number;
+  blink: { value: number };
+}
+const DARK: EyeShine = {
+  eyes: [new Vector3(), new Vector3()],
+  color: new Color(0),
+  size: 0.01,
+  blink: { value: 0 },
+};
+
+/**
+ * The trial's surface, painted: every sculpt shares one shader and brings its own textures. `fine`:
+ * how much smaller its forms are than a person's, so its detail and edge light fade that much nearer.
+ * `hair`: 1 if its red-brown is hair, which takes no edge light by day.
+ */
+export function paintedMaterial(
+  paint: Paint,
+  options: SurfaceOptions = {},
+  fine = 1,
+  shine = DARK,
+  hair = 0,
+): Material {
+  const extra: Extra = {
+    key: 'painted',
+    vertexPars: '\nvarying vec2 vPaint;\n',
+    vertexMain: 'vPaint = uv;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform float ltEdge; uniform sampler2D ltRelief; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; uniform float ltHair; float ltLocks = 0.0; vec3 ltEye;\n',
+    // The relief is tangent space. The frame comes from the texture's own direction on screen.
+    tint: /* glsl */ `
+  ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
+  diffuseColor.rgb = texture2D( ltPaint, vPaint, 0.8 - 1.3 * ltNear ).rgb;
+  // Locks of red hair are thinner than a pixel at their edges: lit there, they sparkle by day.
+  float ltHue = diffuseColor.g / max( diffuseColor.r, 0.001 );
+  ltLocks = ltHair * ltDay * smoothstep( 0.05, 0.11, ltHue ) * ( 1.0 - smoothstep( 0.28, 0.4, ltHue ) );
+  // Something small and red goes grey under the moon: only a lamp brings its colour back.
+  if ( ltFine > 1.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) * vec3( 1.02, 1.0, 0.7 ), 0.34 * ( 1.0 - ltDay ) );
+  // A blink: the upper lid comes down over the ball, the fur's own colour and warmer towards its
+  // edge. It closes on a dark line that hangs a little in the middle, as a lash line does.
+  ltEye = vLtWorld - ( distance( vLtWorld, ltEyeA ) < distance( vLtWorld, ltEyeB ) ? ltEyeA : ltEyeB );
+  if ( ltBlink > 0.0 ) {
+    float ltAway = length( ltEye.xz ) / ltShineSize;
+    float ltLid = ltEye.y / ltShineSize - mix( 1.02, - 0.78, ltBlink ) - 0.42 * ltBlink * ltAway * ltAway;
+    ltShut = smoothstep( - 0.05, 0.05, ltLid ) * smoothstep( 1.26, 1.06, length( ltEye ) / ltShineSize );
+    vec3 ltFur = mix( vec3( 0.50, 0.23, 0.085 ), vec3( 0.74, 0.55, 0.33 ), smoothstep( 0.15, 1.5, ltLid ) );
+    ltFur *= mix( 1.0, 0.94, ltDay ) * mix( 0.07, 1.0, smoothstep( 0.10, 0.24, ltLid ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, ltFur, ltShut );
+  }
+  {
+    vec3 relief = texture2D( ltRelief, vPaint, - 0.5 ).xyz * 2.0 - 1.0;
+    relief.xy *= ltNear;
+    vec3 px = dFdx( vLtWorld ); vec3 py = dFdy( vLtWorld );
+    vec2 ux = dFdx( vPaint ); vec2 uy = dFdy( vPaint );
+    vec3 a = cross( py, ltN ); vec3 b = cross( ltN, px );
+    vec3 t = a * ux.x + b * uy.x; vec3 s = a * ux.y + b * uy.y;
+    float k = inversesqrt( max( max( dot( t, t ), dot( s, s ) ), 1e-20 ) );
+    k *= gl_FrontFacing ? 1.0 : - 1.0;
+    ltN = normalize( t * k * relief.x + s * k * relief.y + ltN * max( relief.z, 0.05 ) );
+  }`,
+    uniforms: {
+      ltPaint: { value: paint.color },
+      ltEdge: { value: options.rim ?? 0.8 },
+      ltRelief: { value: paint.relief },
+      ltFine: { value: fine },
+      ltHair: { value: hair },
+      ltEyeA: { value: shine.eyes[0] },
+      ltEyeB: { value: shine.eyes[1] },
+      ltShine: { value: shine.color },
+      ltShineSize: { value: shine.size },
+      ltBlink: shine.blink,
+    },
+  };
+  const m = trialMaterial({ roughness: 0.9, ...options, rim: 1 }, extra);
+  m.vertexColors = false;
+  const compile = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    compile.call(m, shader, renderer);
+    for (const [from, to] of CALM) {
+      if (!shader.fragmentShader.includes(from))
+        throw new Error(`The shared surface no longer has: ${from}`);
+      shader.fragmentShader = shader.fragmentShader.replace(from, to);
+    }
+  };
+  // Whoever is drawn as a character gets a real copy, to fade by itself: with one for all, a friend
+  // who faded near the camera took the player with them (#310). The same key, so the same program.
+  m.clone = (() => {
+    const copy = Object.getPrototypeOf(m).clone.call(m) as typeof m;
+    copy.onBeforeCompile = m.onBeforeCompile;
+    copy.customProgramCacheKey = m.customProgramCacheKey;
+    return copy;
+  }) as typeof m.clone;
+  return m;
+}

@@ -1,4 +1,5 @@
 import { useId, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { CarvedEdge } from '../../carved/CarvedEdge';
 import styles from './settings.module.css';
 
 /**
@@ -28,7 +29,10 @@ export function SettingsSection({
       <h3 id={id} className={styles.sectionTitle}>
         {title}
       </h3>
-      {columns ? <div className={styles.columns}>{children}</div> : children}
+      {/* Its rows, as one box (#296 round 10: sideways, beside a title that stays in view). */}
+      <div className={styles.sectionBody}>
+        {columns ? <div className={styles.columns}>{children}</div> : children}
+      </div>
     </section>
   );
 }
@@ -58,7 +62,7 @@ export function SliderRow({
   const shown = format(value);
   const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
-    <div className={styles.slider}>
+    <div className={styles.slider} data-settings-row>
       <div className={styles.sliderHead}>
         <label htmlFor={id} className={styles.rowLabel}>
           {label}
@@ -97,7 +101,7 @@ export function SwitchRow({
   testId?: string;
 }) {
   return (
-    <label className={styles.switchRow}>
+    <label className={styles.switchRow} data-settings-row>
       <span className={styles.rowLabel}>{label}</span>
       <input
         className={styles.switch}
@@ -129,7 +133,7 @@ export function SegmentedRow<T extends string>({
 }) {
   const id = useId();
   return (
-    <div className={styles.segmentedRow}>
+    <div className={styles.segmentedRow} data-settings-row>
       <span id={id} className={styles.rowLabel}>
         {label}
       </span>
@@ -151,7 +155,11 @@ export function SegmentedRow<T extends string>({
               data-testid={testId ? `${testId}-${o.value.toLowerCase()}` : undefined}
               onChange={() => onChange(o.value)}
             />
-            <span>{o.label}</span>
+            {/* #296 round 7: the chosen segment is a carved piece (its text stays smooth). */}
+            <span className={o.value === value ? 'carved' : undefined}>
+              {o.value === value && <CarvedEdge seed={70 + options.indexOf(o)} />}
+              {o.label}
+            </span>
           </label>
         ))}
       </div>

@@ -126,6 +126,12 @@ export const EnemyAi = z.object({
   attackRange: z.number().positive().max(10).optional(),
   /** Share of attacks that are heavy (the rest are light). */
   heavyAttackShare: z.number().min(0).max(1).default(0.25),
+  /**
+   * It strikes only while fewer than this many are striking the same target (#372). An attacker
+   * keeps its place until the pause after its attack is over; the others press round the target
+   * and take turns. A swarm or a boss's phase may set its own.
+   */
+  attackersAtOnce: z.number().int().min(1).max(20).default(2),
   /** Pause between attacks, ms, after one ends. */
   attackCooldownMs: z.number().int().min(0).max(10_000).default(600),
   /** How fast its body turns when not attacking, degrees per second. */
@@ -207,6 +213,8 @@ const EnemyType = defineContentType(
       .object({
         radius: z.number().min(0.1).max(3).default(0.35),
         height: z.number().min(0.3).max(8).default(1.8),
+        /** How hard it is to shove aside (#331; 1: a grown person, more gives way less). */
+        weight: z.number().min(0.1).max(50).default(1),
       })
       .prefault({}),
     walkSpeed: z.number().positive().max(15).default(1.6),

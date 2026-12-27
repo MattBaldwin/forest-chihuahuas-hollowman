@@ -138,10 +138,16 @@
   text-underline-offset: 0.2em;
   cursor: pointer;
 }
-.inlineLink:hover,
 .inlineLink:focus-visible {
   color: var(--color-ember);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .inlineLink:hover {
+    color: var(--color-ember);
+    outline: none;
+  }
 }
 .inlineLink:focus-visible,
 .dismiss:focus-visible {
@@ -162,9 +168,12 @@
   color: var(--color-ink-soft);
   cursor: pointer;
 }
-.dismiss:hover {
-  border-color: var(--color-line-strong);
-  color: var(--color-ink);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .dismiss:hover {
+    border-color: var(--color-line-strong);
+    color: var(--color-ink);
+  }
 }
 
 .name {
@@ -225,8 +234,14 @@
   .nav > * {
     grid-column: 1 / -1;
   }
-  .nav > .pair {
-    grid-column: auto;
+  .nav > .pair,
+  .nav > .trial,
+  .nav > .trial + button {
+    grid-column: auto; /* the look trial's button (#315) shares a line with Settings */
+  }
+  .nav > .trial {
+    padding-inline: var(--space-3);
+    white-space: nowrap; /* on two lines it pushes the menu off the smallest phone */
   }
   .name {
     margin-bottom: 0;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { gameLoadMark } from '../src/engine/perf/load-marks';
+import { gameLoadMark, onGameLoadMark } from '../src/engine/perf/load-marks';
 
 const marks = () =>
   performance
@@ -29,5 +29,15 @@ describe('gameLoadMark', () => {
     performance.mark('something-else');
     gameLoadMark('load-start');
     expect(performance.getEntriesByName('something-else')).toHaveLength(1);
+  });
+
+  it('tells listeners of each mark as it is made, until they stop (#353)', () => {
+    const heard: string[] = [];
+    const stop = onGameLoadMark((phase) => heard.push(phase));
+    gameLoadMark('load-start');
+    gameLoadMark('worldgen');
+    stop();
+    gameLoadMark('scenery');
+    expect(heard).toEqual(['load-start', 'worldgen']);
   });
 });

@@ -9,11 +9,11 @@ export default PoiPartType.define({
   text: "It said my name from the trees. In my mother's voice. I almost went.",
   placeholder: [
     {
-      shape: 'BOX',
-      size: [0.18, 0.01, 0.24],
-      at: [0, 0.01, 0],
-      color: '#8a826e',
-      rotation: [0, 1.1, 0],
+      shape: 'TARP',
+      size: [0.17, 0.03, 0.23],
+      at: [0, 0.025, 0],
+      color: '#b0a68c',
+      rotation: [0.05, 1.1, 0.05],
     },
   ],
 });

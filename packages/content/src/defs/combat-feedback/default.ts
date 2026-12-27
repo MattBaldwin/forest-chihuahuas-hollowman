@@ -22,5 +22,6 @@ export default CombatFeedbackType.define({
     shadeMin: 0.65,
   },
   fadeRim: { color: '#c9d8e6', strength: 0.7, power: 2.5, opacity: 0.7 },
+  sounds: { swing: 'sound.weapon-whoosh', blow: 'sound.blow-body' },
   blockNudge: { shake: 0.35, hitStopMs: 60 },
 });

@@ -142,6 +142,12 @@ const POINTS = 5;
 const FINGER_REACH = 0.85;
 /** How far past its base the thumb reaches, as a fraction of wrist → thumb base. */
 const THUMB_REACH = 1.0;
+/**
+ * How fast the push out of the body may change (rad/s). A walk's changes far slower; but a body bent
+ * hard by a blow passes an arm that lay before it, whose way out is then round its other side, and
+ * the hand was there in one frame (#310).
+ */
+const FASTEST = 10;
 /** Passes per frame (pushing off one solid can touch another). */
 const PASSES = 4;
 
@@ -150,6 +156,10 @@ export class ArmClearance {
   private readonly solids: { readonly bone: Object3D; readonly profile: Profile }[];
   private readonly arms: ArmBones[];
   private readonly margin: number;
+  /** The push each arm got last frame (its turn, in the shoulder's frame). */
+  private readonly given: Quaternion[];
+  private known = false;
+  private readonly before = new Quaternion();
   // Scratch.
   private readonly m = new Matrix4();
   private readonly inv = new Matrix4();
@@ -176,6 +186,7 @@ export class ArmClearance {
     this.solids = solids;
     this.arms = arms;
     this.margin = margin;
+    this.given = arms.map(() => new Quaternion());
   }
 
   /** Clearance for `model` (a clone of `source`, in its bind pose), or null without the bones. */
@@ -248,9 +259,11 @@ export class ArmClearance {
   }
 
   /** Swing each upper arm clear of the body. Call after the mixer has posed the skeleton. */
-  update(): void {
-    for (const arm of this.arms) {
+  update(dt: number): void {
+    for (let i = 0; i < this.arms.length; i++) {
+      const arm = this.arms[i]!;
       const upper = arm[0];
+      this.before.copy(upper.quaternion);
       for (let pass = 0; pass < PASSES; pass++) {
         this.armPoints(arm);
         const depth = this.deepest();
@@ -267,6 +280,12 @@ export class ArmClearance {
         this.worldOf(upper.parent!, this.m).decompose(this.d, this.q2, this.scale);
         upper.quaternion.premultiply(this.q2).premultiply(this.q).premultiply(this.q2.invert());
       }
+      const given = this.given[i]!;
+      this.q.copy(this.before).conjugate().premultiply(upper.quaternion);
+      if (this.known) given.rotateTowards(this.q, FASTEST * dt);
+      else given.copy(this.q);
+      upper.quaternion.copy(this.before).premultiply(given);
     }
+    this.known = true;
   }
 }

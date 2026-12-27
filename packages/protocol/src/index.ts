@@ -25,6 +25,7 @@ export * from './lobby';
 export * from './messages';
 export * from './progression';
 export * from './snapshot';
+export * from './stamina';
 export * from './status';
 export * from './rooms';
 export * from './wire';

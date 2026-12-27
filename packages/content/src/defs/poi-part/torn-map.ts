@@ -9,11 +9,25 @@ export default PoiPartType.define({
   text: 'Someone has circled the campground in red and written beside it: "the only place it won\'t follow".',
   placeholder: [
     {
-      shape: 'BOX',
-      size: [0.4, 0.01, 0.3],
-      at: [0, 0.01, 0],
-      color: '#7a705a',
-      rotation: [0, 0.4, 0],
+      shape: 'TARP',
+      size: [0.42, 0.035, 0.3],
+      at: [0, 0.03, 0],
+      color: '#a89b7c',
+      rotation: [0, 0.4, 0.03],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.005, 0.163, 0.005],
+      at: [-0.04, 0.048, 0.005],
+      color: '#7a2a20',
+      rotation: [1.616, 0, -0.828],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.005, 0.128, 0.005],
+      at: [0.07, 0.048, 0.02],
+      color: '#7a2a20',
+      rotation: [-1.508, 0, -0.895],
     },
   ],
 });

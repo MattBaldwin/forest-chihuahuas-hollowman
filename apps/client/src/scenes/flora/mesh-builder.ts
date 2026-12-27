@@ -13,11 +13,11 @@ const MAX_V_REPEAT = 40;
  * maps) and 1 = alpha-tested cards (UVs inside a card-atlas cell). See `materials.ts`.
  */
 export class MeshBuilder {
-  private readonly pos: number[] = [];
-  private readonly col: number[] = [];
-  private readonly uvs: number[] = [];
-  private readonly solid: number[] = [];
-  private readonly cards: number[] = [];
+  protected readonly pos: number[] = [];
+  protected readonly col: number[] = [];
+  protected readonly uvs: number[] = [];
+  protected readonly solid: number[] = [];
+  protected readonly cards: number[] = [];
 
   get vertexCount(): number {
     return this.pos.length / 3;
@@ -61,13 +61,15 @@ export class MeshBuilder {
     radii: readonly number[],
     sides: number,
     color: Color | ((t: number) => Color),
+    /** False: one texel all over, so the surface shows no bark grain. */
+    grain = true,
   ): void {
     const n = path.length;
     if (n < 2) return;
     const rings: number[][] = [];
     // Bark tiles around the tube a whole number of times; along it, at the same texel aspect.
     const meanR = radii.reduce((a, r) => a + r, 0) / Math.max(1, radii.length);
-    const uRepeat = Math.max(1, Math.round(2 * Math.PI * meanR * 12));
+    const uRepeat = grain ? Math.max(1, Math.round(2 * Math.PI * meanR * 12)) : 0;
     const vRate = Math.min(MAX_V_REPEAT, uRepeat / Math.max(1e-4, 2 * Math.PI * meanR));
     let along = 0;
     const up = new Vector3(0, 1, 0);
@@ -164,9 +166,11 @@ export class MeshBuilder {
   blob(
     centre: Vector3,
     size: Vector3,
-    color: Color,
-    jitter: (i: number) => number,
+    color: Color | ((v: Vector3) => Color),
+    jitter: (i: number, v: Vector3) => number,
     detail = 1,
+    /** Lay the texture round it like a globe's map (rocks) instead of straight through it. */
+    wrap = false,
   ): void {
     const verts: Vector3[] = [
       new Vector3(1, 0, 0),
@@ -213,14 +217,18 @@ export class MeshBuilder {
       });
     }
     const ids = verts.map((v, i) => {
-      const k = jitter(i);
+      const k = jitter(i, v);
       const q = new Vector3(
         centre.x + v.x * size.x * k,
         centre.y + v.y * size.y * k,
         centre.z + v.z * size.z * k,
       );
       // A blended planar projection: no seam, stretch hidden by the noisy stone maps.
-      return this.vertex(q, color, (q.x + q.z * 0.6) * 1.6, (q.y + q.z * 0.6) * 1.6);
+      const c = color instanceof Color ? color : color(v);
+      // Folded at the back, so it has no seam; sideways it narrows to a point at the top only.
+      if (wrap)
+        return this.vertex(q, c, Math.abs(Math.atan2(v.z, v.x)) * 0.55, Math.asin(v.y) * 0.55);
+      return this.vertex(q, c, (q.x + q.z * 0.6) * 1.6, (q.y + q.z * 0.6) * 1.6);
     });
     for (const [a, b, c] of faces) this.tri(ids[a] as number, ids[b] as number, ids[c] as number);
   }

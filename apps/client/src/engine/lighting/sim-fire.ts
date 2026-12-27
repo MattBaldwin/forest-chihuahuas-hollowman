@@ -27,6 +27,11 @@ export class SimFireFollower {
     }
   }
 
+  /** The ground its light keeps safe, as last told; null: none, or it is out. */
+  get safe(): { readonly x: number; readonly z: number; readonly safeRadius: number } | null {
+    return this.last?.lit ? this.last : null;
+  }
+
   /** The fire's look at `now` for a look whose full-size fire is `fullRadius`; null: unchanged. */
   look(now: number, fullRadius: number): FireLook | null {
     const e = this.last;
