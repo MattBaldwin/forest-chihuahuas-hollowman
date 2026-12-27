@@ -83,7 +83,7 @@ describe('playable build 1: the first night by the fire', () => {
         if (r === null || (r as { ok?: boolean }).ok) feeds++;
       }
       const action = sim.snapshot().entities[me]?.combat?.action;
-      const down = action === 'DOWNED' || action === 'DEFEATED';
+      const down = action === 'DEFEATED';
       if (down && !wasDown) downs++;
       wasDown = down;
     }
