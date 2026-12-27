@@ -5,6 +5,7 @@ import { gameContent } from '../src/content';
 import {
   FIRE_REFUSALS,
   fireKey,
+  fireLeft,
   firePrompt,
   type FireUse,
 } from '../src/scenes/gathering/fire-prompt';
@@ -50,7 +51,7 @@ describe('Use at the camp fire (#52, the playable build)', () => {
     const [best, worse] = [fuels[0]!.id as string, fuels.at(-1)!.id as string];
     const p = firePrompt(burning, pack(worse, best), fireUse);
     expect(p.verb).toBe('Feed');
-    expect(p.name).toBe('Camp fire');
+    expect(p.name).toBe('Camp fire · 1 min left');
     expect(p.act).toEqual({ intent: { type: 'ADD_FUEL', itemId: best } });
   });
 
@@ -85,9 +86,15 @@ describe('Use at the camp fire (#52, the playable build)', () => {
     expect(empty.act).toEqual({ intent: { type: 'ADD_FUEL', itemId: fuels[0]!.id } });
   });
 
+  it("the tag says how long the fire has, in minutes (the supervisor: show what's left)", () => {
+    expect(fireLeft({ lit: true, fuel: 300, burnPerSecond: 0.74 })).toBe('6 min left');
+    expect(fireLeft({ lit: true, fuel: 40, burnPerSecond: 0.74 })).toBe('going out');
+    expect(fireLeft({ lit: false, fuel: 40, burnPerSecond: 0.74 })).toBe('out');
+  });
+
   it('keys change exactly when what Use would do changes', () => {
     const a = firePrompt(burning, pack(fuels[0]!.id), fireUse);
-    const b = firePrompt({ ...burning, fuel: 200 }, pack(fuels[0]!.id), fireUse);
+    const b = firePrompt({ ...burning, fuel: 110 }, pack(fuels[0]!.id), fireUse); // the same minute
     const c = firePrompt(burning, pack(fuels.at(-1)!.id), fireUse);
     expect(fireKey(a)).toBe(fireKey(b));
     expect(fireKey(a)).not.toBe(fireKey(c));
