@@ -79,6 +79,40 @@ describe('the swing clock (#310)', () => {
     view.dispose();
   });
 
+  it.each(['overhead', 'forehand', 'backhand'])(
+    'is not pulled back by someone who steps in while the %s is on its way',
+    async (motion) => {
+      /** The furthest the hips go in a 30th of a second (m), with the target stepping in from `at`. */
+      const hips = async (at: number) => {
+        const { view } = await fighter();
+        view.setWeaponLength(0.61);
+        const strike = { active: 2, arc: 1.6, sweep: 1, reach: 1.6, hitRadius: 0.2 } as const;
+        const last = new Vector3();
+        const now = new Vector3();
+        let most = 0;
+        for (let f = 0; f < 14; f++) {
+          // 30 cm nearer in two frames: an attacker's step, and the player's own towards it.
+          const distance = 1.56 - 0.155 * Math.max(0, Math.min(2, f - at + 1));
+          view.swingAim = () => ({ distance, bearing: 0, after: 0 });
+          const swing = {
+            ...{ motion, windup: 0.2, active: 0.1, recovery: 0.3, strike },
+            ...{ elapsed: f / 30, id: 7, early: false },
+          };
+          view.update({ mode: 'IDLE', speed: 0, vy: 0, action: 'LIGHT_ATTACK', swing }, 1 / 30);
+          view.root.updateMatrixWorld(true);
+          view.body.getObjectByName('Hips')!.getWorldPosition(now);
+          if (f > 0) most = Math.max(most, now.distanceTo(last));
+          last.copy(now);
+        }
+        view.dispose();
+        return most;
+      };
+      const still = await hips(99);
+      for (const at of [3, 4, 5, 6])
+        expect(await hips(at), `from ${at}`).toBeLessThan(still + 0.03);
+    },
+  );
+
   it.each([0.03, 0.05, 0.075, 0.1])(
     'reaches the target when an authority %f s behind says it hit, in a strike that can be seen',
     async (late) => {

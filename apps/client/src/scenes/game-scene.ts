@@ -1105,7 +1105,7 @@ export function createGameScene({
         (s) => viewStore.setState({ pointerLocked: s.locked, aiming: s.aiming }),
         {
           dodgedYaw,
-          meleeAssist: (yaw) => touchMeleeAssist(yaw, session?.prediction?.stepReach),
+          meleeAssist: (yaw, stick) => touchMeleeAssist(yaw, session?.prediction?.stepReach, stick),
           swingAhead: () => session?.prediction?.swingAhead ?? false,
         },
       );
@@ -1142,7 +1142,7 @@ export function createGameScene({
         const me = session.welcome?.entityId;
         const step =
           session.prediction && me !== undefined
-            ? attackStep(session.prediction, cmd, foesOf(me))
+            ? attackStep(session.prediction, cmd, foesOf(me), simFire.safe)
             : 0;
         if (step > 0) cmd.step = step;
         const pressed = cmd.buttons & ~prevButtons;

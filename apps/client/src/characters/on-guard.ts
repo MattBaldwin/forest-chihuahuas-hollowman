@@ -15,6 +15,8 @@ const LONGER = 0.6;
 const STEP_SECONDS = 0.24;
 /** It stands like this for so long after the last blow (s). */
 const STANDS = 2.6;
+/** ... and for so long after its own guard has come down (s). */
+const AFTER_HOLD = 0.3;
 /** How far the foot goes back and out (m), and how high on the way. */
 const BACK = 0.17;
 const OUT = 0.05;
@@ -58,6 +60,13 @@ export class OnGuard {
   /** The blow just landed was a heavy one. */
   stagger(): void {
     if (this.state[0]! < AFTER) this.state[0] = -LONGER;
+  }
+
+  /** Holding its guard up it stands like this too, for as long as that lasts. */
+  hold(): void {
+    const { state } = this;
+    if (state[1] === 0 && state[0]! >= STANDS) this.foot = 1;
+    if (state[0]! >= STANDS - AFTER_HOLD) state[0] = STANDS - AFTER_HOLD;
   }
 
   /** `free`: it stands, with nothing else for its legs to do. */

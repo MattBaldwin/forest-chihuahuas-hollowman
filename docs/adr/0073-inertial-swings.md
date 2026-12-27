@@ -268,8 +268,9 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - **The finisher closes in up to 1 m** (`stepIn`; the opener 0.8, the second blow 0.4), exactly as far as its target
   is: the blows before drive the target back. Bodies, walls and drops stop it, and now deep water does too
   (`SimContext.deepWaterAt`; a predictor is given the same query, as it has no world).
-- **With nobody in reach a swing steps `stepAlone`** (content: 0.5, 0.2 and 0.4 m), so a blow at the air still has
-  weight, and a missed tap cannot carry the player off. A player who is walking gets none: the stick says how far.
+- **With nobody in reach a swing may step `stepAlone`.** It was 0.5, 0.2 and 0.4 m, to give a blow at the air
+  weight. Fifteen taps then carried a player 4 to 7 m, at night out of the firelight. The content has 0 now: whoever
+  swings at nobody stands where they are. The field stays for a weapon that wants it.
 - **The fighting view comes in when an enemy is within 6 m** (`camera/fight-view.ts`; it leaves at 7.5), over half
   a second instead of a quarter, and never sets off in the first 0.3 s of a swing. Coming in during the first
   wind-up, it hid the wind-up. A creature that is no enemy brings it in only once blows are traded.
@@ -370,6 +371,10 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
   Swings are drawn to reach, and one who lunges right up to its target went through it.
 - **A blow leaves a mark on how one stands** (`on-guard.ts`): the foot that gave way stays back for about two seconds.
   One struck on the run loses a step: the stride catches, the knees give, the next steps hurry.
+- **Block is a guard** (`guard-pose.ts`, `guard-shock.ts`): the weapon across the body, the left palm behind it, one
+  foot back. The clip is worked out at load from where the hands belong, because the joint angles it had before (#40)
+  left the arms hanging once the standing pose under them changed (#279). A caught blow drives the guard down against
+  the chest, and its flash is on the weapon. Pinned by `guard.test.ts`.
 - **An enemy between the camera and the player fades to 50%**, with a bright edge on the whole body while its blow is on
   the way, and none otherwise. (A material faded a second time kept reading the rim it was first given, so the legs
   glowed by themselves. Each material now has one uniform for good.)
@@ -395,8 +400,15 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
   the step is measured to.
 - **A knee-high attacker stops at the shin,** not at the middle: it bites from beside the leg, not from inside the body.
   Someone walking off is not stopped at. Once the blow has landed, an attacker carries its extra step no further.
+- **Nobody who steps in pulls a blow about.** A swing is blended between a close one and a long lunge by how far off the
+  target is. An enemy 30 cm nearer in two frames drew the player's hips back 30 cm in one; the blend has a top speed now.
+  An attacker whose room goes after its blow has landed leans back slowly, a blow that starts out of a reeling body takes
+  up to half a second to join, and a body struck in a swing at nobody gives way at half the pace. With these the pose
+  tests hold the limits they had before enemies stepped through their swings.
+- **A weapon drawn short of a body, or past it, leaves its puff on the side it is nearest to**, not on the side that
+  faces the attacker.
 - **Known gap:** an enemy that walks past during the swing ends up beside the player, further round than the body twists.
-  The weapon passes them a frame or two before the hit is known, and the puff comes up to 40 degrees behind it.
+  The weapon passes them a frame or two before the hit is known, and the puff comes up behind it.
 - **No foot slides out of a blow** (`foot-plant.ts`). The shove, the interrupted swing, the step to catch itself and the
   run it sets off on all move a struck body's legs, and dragged a standing foot up to 43 cm in a frame. Last of all, over
   where the ground has put the body, a foot that would slide stays and then takes a real, lifted step, never both at

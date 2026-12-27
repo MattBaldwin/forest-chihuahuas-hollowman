@@ -65,6 +65,45 @@ export function meleeAssistYaw(
   return best;
 }
 
+/** Whoever is this near is struck at whichever side they are on (m, between centres; #310). */
+const AT_HAND = 3;
+/** The stick points at someone this near its way (rad). */
+const POINTED = (35 * Math.PI) / 180;
+/** Straight behind counts as this much further away than straight ahead (m). */
+const BEHIND = 0.6;
+
+/**
+ * The yaw of a touch swing at whoever is at hand on any side (#310): no thumb turns the view while
+ * the other taps. The one the stick points at (`stickYaw`, NaN at rest), else the nearest, where of
+ * two about as near the one in view wins. `NaN`: nobody is.
+ */
+export function foeAtHandYaw(
+  x: number,
+  z: number,
+  lookYaw: number,
+  stickYaw: number,
+  entities: Readonly<Record<EntityId, EntityState>>,
+  selfId: EntityId | null,
+): number {
+  let best = Number.NaN;
+  let least = Infinity;
+  for (const id in entities) {
+    if (Number(id) === selfId) continue;
+    const e = entities[id]!;
+    if (!isHostile(e) || !e.transform) continue;
+    const dist = Math.hypot(e.transform.x - x, e.transform.z - z);
+    if (dist > AT_HAND || dist < 1e-3) continue;
+    const yaw = yawToward(x, z, e.transform.x, e.transform.z);
+    let score = dist + (Math.abs(wrapAngle(yaw - lookYaw)) / Math.PI) * BEHIND;
+    if (Math.abs(wrapAngle(yaw - stickYaw)) <= POINTED) score -= 2 * AT_HAND;
+    if (score < least) {
+      least = score;
+      best = yaw;
+    }
+  }
+  return best;
+}
+
 /** Something a player may swing at: a living enemy (co-op only, so never a player or chihuahua). */
 export function isHostile(e: EntityState): boolean {
   return e.kind === 'ENEMY' && (!e.combat || e.combat.action !== 'DEFEATED');

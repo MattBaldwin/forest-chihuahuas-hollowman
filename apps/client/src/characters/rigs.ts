@@ -35,6 +35,8 @@ export interface ClipSource {
    * under it (a block held while side-stepping) instead of standing still and sliding.
    */
   upperBody?: boolean;
+  /** Both arms on guard, the weapon across the body (`guard-pose.ts`, #310). */
+  guard?: boolean;
 }
 
 /**
@@ -145,20 +147,8 @@ const PLAYER_CLIPS: CharacterRig['clips'] = {
 
 const PLAYER_GAITS: readonly GaitSpec[] = Object.values(GAITS);
 
-/**
- * Guard up: both forearms raised in front of the face, the upper arms forward and a little out
- * like `ARMS_CLEAR`, so the forearms stay clear of the chest (layered on Idle, #40). Agent's
- * choice, tuned with the pose check in `tests/pose-quality.test.ts`.
- */
-const BLOCK: PoseOffset = {
-  bend: {
-    'UpperArm.L': { x: -1.3, y: 0, z: ARM_SPREAD },
-    'UpperArm.R': { x: -1.3, y: 0, z: -ARM_SPREAD },
-    'LowerArm.L': { x: -1.4, y: 0, z: 0 },
-    'LowerArm.R': { x: -1.4, y: 0, z: 0 },
-    Abdomen: { x: 0.12, y: 0, z: 0 },
-  },
-};
+/** Behind the guard the body leans in a little (#40); the arms are placed by `guard-pose.ts`. */
+const BLOCK: PoseOffset = { bend: { Abdomen: { x: 0.12, y: 0, z: 0 } } };
 
 /**
  * Combat on the same Quaternius pack (#40): fists for light attacks, the sword slash's big swing
@@ -167,7 +157,7 @@ const BLOCK: PoseOffset = {
 const PLAYER_COMBAT_CLIPS: NonNullable<CharacterRig['combatClips']> = {
   attackLight: { clip: 'Punch', once: true },
   attackHeavy: { clip: 'SwordSlash', once: true },
-  block: { clip: RELAXED_STANCE.name, pose: BLOCK, upperBody: true },
+  block: { clip: RELAXED_STANCE.name, pose: BLOCK, upperBody: true, guard: true },
   dodge: { clip: 'Roll', once: true },
   stagger: { clip: 'RecieveHit', once: true },
   defeated: { clip: 'Death', once: true, pose: ARMS_CLEAR },

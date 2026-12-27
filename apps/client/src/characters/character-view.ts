@@ -52,6 +52,8 @@ import { SteadyWeapon } from './steady-weapon';
 import { type NearBody, WeaponTuck } from './weapon-tuck';
 import { HitStep } from './hit-step';
 import type { SwingClip } from './swing';
+import { GuardShock } from './guard-shock';
+import { onGuardClip } from './guard-pose';
 import { type GripFrame, gripFrame } from './grip';
 import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } from './swing-layer';
 import { applyAppearance } from './appearance';
@@ -142,6 +144,7 @@ export function resolveCombatClips(
     let resolved = src.pose ? deriveClip(base, `${src.clip}+${clip}`, src.pose, source) : base;
     // Each combat clip gets its own action, and never shares a locomotion clip's.
     if (seen.has(resolved) || !src.pose) resolved = resolved.clone();
+    if (src.guard) resolved = onGuardClip(source, resolved, rig.facing);
     if (src.upperBody) resolved = withoutBones(resolved, rig.lowerBody ?? []);
     seen.add(resolved);
     out[clip] = resolved;
@@ -174,6 +177,13 @@ const SEVERED_SCALE = 1e-4;
 const PAUSE_AGAIN = 0.16;
 /** How fast a struck body gives way during a hit pause (of its normal speed). */
 const PAUSED_JOLT = 0.4;
+/** ... and in the middle of a blow of its own that meets nobody, at this share. */
+const FLAILING_JOLT = 0.5;
+/** From a stand the legs join a swing this many times faster than the rest: a foot must lift before it travels. */
+const LEGS_FIRST = 1.9;
+/** A swing begun out of a run this fast (m/s) has a foot still far out in front; the run counts on, fading by this (m/s²). */
+const RUNS_IN = 2;
+const STOPS = 20;
 
 /** What gives way to a blow, from the waist up (`HitJolt`). */
 const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
@@ -263,6 +273,9 @@ export class CharacterView {
   /** Joins any two animations without a jump (#310). */
   private readonly joins: Inertializer;
   private readonly jolt: HitJolt | null;
+  /** How fast it lately went over the ground (m/s), and whether its swing began out of a run. */
+  private lastPace = 0;
+  private ranIn = false;
   private readonly pace: BodyPace | null;
   /** After a blow: no foot slides, it steps. */
   private readonly plant: FootPlant | null;
@@ -276,6 +289,7 @@ export class CharacterView {
   /** Its legs' part in a hit; null for a rig without the bones. */
   private readonly step: HitStep | null;
   private readonly guard: OnGuard | null;
+  private readonly shock: GuardShock | null;
   /** A blow is about to be shown: its stagger waits this long for it (s). */
   private awaiting = 0;
   private readonly flinchIndex = COMBAT_CLIPS.indexOf('flinch');
@@ -379,6 +393,7 @@ export class CharacterView {
       forearm && this.weaponHand ? new WeaponTuck(this.root, forearm, this.weaponHand) : null;
     this.steady = this.weaponHand ? new SteadyWeapon(this.root, this.weaponHand) : null;
     const arms = ['UpperArm.L', 'UpperArm.R'].map(named);
+    this.shock = arms[0] && arms[1] ? new GuardShock(arms[1], arms[0]) : null;
     this.dodge =
       this.step && hips && spine.length === JOLT_BONES.length && arms.every(Boolean)
         ? new DodgeStep(
@@ -628,6 +643,11 @@ export class CharacterView {
     this.plant?.hit();
     if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
+  }
+
+  /** It caught the blow just shown on its guard (`strength` 0..1). */
+  caught(strength: number): void {
+    this.shock?.hit(strength);
   }
 
   /** The blow just shown staggers it. */
@@ -970,24 +990,30 @@ export class CharacterView {
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
       this.step.update(giving, free && !airborne && !this.swings?.playing, action === 'STAGGER');
     }
+    const guards = input.action === 'BLOCK';
+    if (guards) this.guard?.hold();
     if (this.guard?.active)
       this.guard.update(
         giving,
-        (input.action ?? 'NONE') === 'NONE' &&
+        (guards || (input.action ?? 'NONE') === 'NONE') &&
           input.speed < 0.25 &&
           !airborne &&
           !this.swings?.playing,
       );
     if (this.swings) this.lunge?.update(this.swings, real);
     this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
-    this.jolt?.update(giving);
+    // Struck in a strike of its own at nobody: the two together would throw the head.
+    const flails =
+      this.swings?.playing === true && !this.swings.aimed && this.swings.drawnPhase < 1;
+    this.jolt?.update(flails ? giving * FLAILING_JOLT : giving);
+    this.shock?.update(giving);
     const phase = this.swings?.playing ? this.swings.drawnPhase : 4;
     this.pace?.update(
       real,
       !airborne &&
         input.action !== 'DEFEATED' &&
         (this.step?.active === true || this.swings?.playing === true || this.joins.active),
-      phase < GONE_THROUGH && (phase >= DRAWN_BACK || this.step?.active !== true),
+      phase < GONE_THROUGH && (phase >= DRAWN_BACK || (this.step?.active !== true && !this.ranIn)),
       !this.swings?.playing && this.dodge?.active !== true,
     );
     this.clearance?.update(real);
@@ -1135,6 +1161,8 @@ export class CharacterView {
       const was = this.swings.current;
       const join = this.swings.update(input.swing, attacking, other, input.speed, dt, real);
       const began = this.swings.playing && this.swings.current !== was;
+      if (began) this.ranIn = this.lastPace > RUNS_IN;
+      this.lastPace = Math.max(input.speed, this.lastPace - STOPS * real);
       if (join > 0) {
         const walking = Math.max(legs, this.swings.legWeight) < 0.02;
         // A spring off the ground out of a swing: the arm trails after the legs, which
@@ -1144,7 +1172,7 @@ export class CharacterView {
         else
           this.joins.request(
             join,
-            walking ? Infinity : standing ? 2 : 1,
+            walking ? Infinity : standing ? LEGS_FIRST : 1,
             action === 'STAGGER',
             began && this.swings.chained,
             began,

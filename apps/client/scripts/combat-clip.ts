@@ -10,11 +10,10 @@
  *   pnpm --filter @fch/client combat:clip -- <out dir> [base URL]
  * Env: DEVICE=portrait|landscape, SECONDS, FPS (30), TAPS="0.4,0.75,1.1" (s), MOVE=1|run (hold the
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
- * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), SECOND (another enemy: "ahead:right" of the player, m), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
+ * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
+ * BLOCK="0.5,2" (s: hold block from, until, from, ...), LIGHT=1 (switch the flashlight first),
  * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp; low:
  * before a trunk to crawl under; hide: behind one, an enemy beyond it), CROUCH="0.2,2" (s: tap crouch then), ALONE (no sparring partner), FLAT (the target swings level at head height).
- * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
- * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
 import { execFileSync } from 'node:child_process';
@@ -215,6 +214,8 @@ const dodge = await centre(page, 'dodge');
 const crouch = await centre(page, 'crouch');
 const CROUCH = (env.CROUCH ?? '').split(',').filter(Boolean).map(Number);
 const jump = await centre(page, 'jump');
+const light = await centre(page, 'flashlight');
+const BLOCK = (env.BLOCK ?? '').split(',').filter(Boolean).map(Number);
 const stickBox = (await page.getByTestId('touch-stick').boundingBox())!;
 const stick = { x: stickBox.x + stickBox.width / 2, y: stickBox.y + stickBox.height / 2 };
 
@@ -241,6 +242,11 @@ for (let i = -settle; i < total; i++) {
     if (i === Math.round(s * FPS)) await touch(cdp, 4, crouch);
     if (i === Math.round((s + 0.07) * FPS)) await touch(cdp, 4, null);
   }
+  for (const [k, s] of BLOCK.entries())
+    // (Found when pressed: the button may only come when there is someone to block.)
+    if (i === Math.round(s * FPS)) await touch(cdp, 6, k % 2 ? null : await centre(page, 'block'));
+  if (env.LIGHT && i === -settle) await touch(cdp, 7, light);
+  if (env.LIGHT && i === -settle + 2) await touch(cdp, 7, null);
   if (env.MOVE && i === Math.round(0.2 * FPS)) {
     await touch(cdp, 1, stick);
     await touch(cdp, 1, {

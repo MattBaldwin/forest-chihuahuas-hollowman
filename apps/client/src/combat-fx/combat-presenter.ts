@@ -252,6 +252,8 @@ const MAX_WAIT = 0.2;
 const PASSES_WITHIN = 0.35;
 /** A weapon this near the target's middle (m, level) is on its body. */
 const TOUCHING = 0.35;
+/** Even the lightest blow drives a guard this far (share of the heaviest). */
+const CAUGHT = 0.55;
 /** A weapon this near a body on its way round is at it, and one gone back by this will not be (rad). */
 const AT_THEM = 0.12;
 const STOPS_AT = 0.35;
@@ -269,6 +271,8 @@ const SKIN = 0.16;
 const TRAIL_FROM = 0.45;
 const TRAIL_TO = 2.1;
 const weaponPoint = new Vector3();
+const guardFrom = new Vector3();
+const guardTo = new Vector3();
 const travel = new Vector3();
 const push = new Vector3();
 
@@ -640,6 +644,10 @@ export class CombatPresenter {
     this.blowDirection(target, attacker, dir);
     const severity = hitSeverity(e.amount, target.healthMax);
     const fb = this.options.feedback;
+    if (event.blocked) {
+      this.onGuard(target, attacker, at);
+      target.character?.caught(CAUGHT + (1 - CAUGHT) * severity);
+    }
     if (t.sparks > 0) {
       this.burst(this.sparks, at, dir, t.sparks, this.sparkColor, 4.5, 0.012, fb?.sparkMinPx);
       this.flashAt(at);
@@ -782,6 +790,7 @@ export class CombatPresenter {
       this.options.feedback?.sparkMinPx,
     );
     this.flashAt(at);
+    defender.character?.caught(CAUGHT);
     const local = this.options.localId();
     const feel = impactFeel(
       {
@@ -829,6 +838,16 @@ export class CombatPresenter {
     if (t.body === 'CUT_AWAY' && id === this.options.localId() && this.overlay) this.overlayT = 0;
   }
 
+  /** A caught blow meets the weapon held against it, not the body behind: `at` moves there. */
+  private onGuard(target: PresentedFighter, attacker: PresentedFighter | null, at: Vector3): void {
+    const guard = target.character;
+    if (!guard?.weaponAt(0, guardFrom) || !guard.weaponAt(1, guardTo)) return;
+    if (!attacker?.character?.clawAt(weaponPoint)) weaponPoint.copy(at);
+    guardTo.sub(guardFrom);
+    const along = weaponPoint.sub(guardFrom).dot(guardTo) / (guardTo.lengthSq() || 1);
+    at.copy(guardFrom).addScaledVector(guardTo, Math.min(0.9, Math.max(0.3, along)));
+  }
+
   /** Where on the target a blow lands (world space, into a shared scratch vector). */
   private hitPoint(
     target: PresentedFighter,
@@ -869,6 +888,19 @@ export class CombatPresenter {
     // On the skin facing the blow; a guarded blow meets the forearms, in front of the body.
     this.blowDirection(target, attacker, dir);
     const depth = SURFACE_DEPTH[location] * Math.abs(target.root.scale.x);
+    // (A weapon that is drawn short of the body, or past it: on the side it is nearest to.)
+    if (!guard && from?.swinging) {
+      let least = Number.POSITIVE_INFINITY;
+      for (let along = 0.2; along <= 1; along += 0.1) {
+        if (!from.weaponAt(along, weaponPoint)) break;
+        const x = at.x - weaponPoint.x;
+        const z = at.z - weaponPoint.z;
+        const d = Math.hypot(x, z);
+        if (d >= least || d < 1e-3) continue;
+        least = d;
+        dir.set(x / d, 0, z / d);
+      }
+    }
     at.addScaledVector(dir, guard ? -0.32 : -depth);
     return at;
   }

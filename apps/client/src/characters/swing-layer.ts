@@ -160,6 +160,11 @@ const FREE_REACH = 0.45;
 const REACH_RATE = 30;
 /** Drawing back, or with the target gone, there is time: the pose is not thrown about. */
 const COIL_REACH_RATE = 9;
+/**
+ * The blend goes no faster than this, in shares of the way from the closest blow to the longest lunge (1/s). An
+ * enemy who steps in during the strike is a third of it nearer in two frames, and the hips were pulled back with them.
+ */
+const REACH_FASTEST = 1.5;
 /** A strike that sweeps less than this (rad) comes down rather than across. */
 const ACROSS = 0.7;
 /** The most the body turns to a target that is not straight ahead (rad), and how fast. */
@@ -170,12 +175,16 @@ const EASY_TURN_RATE = 7;
 /** A walking body gets this far ahead of itself for a blow (m), this fast at most (m/s) ... */
 const LEAD_MOST = 0.6;
 const LEAD_FASTEST = 2.4;
+/** ... and someone else's, which may have to go `FURTHER` in the same frames. */
+const LEAD_THEIRS = 2.15;
 /** ... a little further than the swing itself, which stands lower than a walk does (m) ... */
 const LEAD_OVER = 0.06;
 /** ... further still for someone else, whose target may be drawn that much further on than it is hit ... */
 const FURTHER = 0.65;
 const FURTHER_FASTEST = 2.4;
 const FURTHER_BACK = 0.45;
+/** Once it has landed, a body that loses its room gives way at this share of the fastest. */
+const GIVES_BACK = 0.1;
 /**
  * ... but not in the rest of the draw back, which whips the body itself: in this first share of it,
  * and from the drawn-back pose on, easing in over this share of the strike.
@@ -202,6 +211,8 @@ export const JOIN = {
 
 /** ... and the longest into a swing with a long wind-up. */
 const SET_OFF_MOST = 0.3;
+/** ... or that begins with the arm drawn back, out of a body that may be bent right over. */
+const SET_BACK_MOST = 0.5;
 
 const q = new Quaternion();
 const lunge = new Quaternion();
@@ -549,7 +560,9 @@ export class SwingLayer {
       this.strode = 0;
     } else this.strode += speed * real;
     const wantLegs = speed > STANDING && !this.lunge ? 0 : 1;
-    this.legs = join > 0 ? wantLegs : damp(this.legs, wantLegs, LEGS_RATE, dt);
+    // (A blow chained on from a stand steps in at once: its legs go over to the walk, not into it.)
+    const hands = join === 0 || (this.follows && standing);
+    this.legs = hands ? damp(this.legs, wantLegs, LEGS_RATE, dt) : wantLegs;
     if (join === 0) this.advance(dt, real);
     const over = this.settling || this.time >= this.length;
     // Something else to do, or somewhere to go: leave the swing for it.
@@ -576,7 +589,9 @@ export class SwingLayer {
       : // One that begins with its arm drawn back has that way still to go: nearly up to the blow.
         Math.max(
           JOIN.swing,
-          Math.min(SET_OFF_MOST, this.outset > 0 ? this.contact * 0.85 : this.loaded * 0.75),
+          this.outset > 0
+            ? Math.min(SET_BACK_MOST, this.contact * 0.85)
+            : Math.min(SET_OFF_MOST, this.loaded * 0.75),
         );
   }
 
@@ -639,7 +654,9 @@ export class SwingLayer {
     if (open || now) {
       const rate = t && this.time >= this.loaded ? REACH_RATE : COIL_REACH_RATE;
       const reach = t ? reachFor(this.touchesFor(t), t.distance) : FREE_REACH;
-      this.reach = now ? reach : damp(this.reach, reach, rate, dt);
+      const most = REACH_FASTEST * dt;
+      const by = damp(this.reach, reach, rate, dt) - this.reach;
+      this.reach = now ? reach : this.reach + Math.max(-most, Math.min(most, by));
       const height = this.level ?? t?.height;
       const bend = height === undefined ? 0 : this.bendFor(height);
       this.bend = now ? bend : damp(this.bend, bend, rate, dt);
@@ -871,7 +888,10 @@ export class SwingLayer {
       if (this.time < this.windup + this.active) {
         want = this.target ? this.contactAhead() - this.walkAhead + LEAD_OVER : this.ahead;
         want = Math.max(-LEAD_MOST, Math.min(LEAD_MOST, want));
-        rate = Math.min(LEAD_FASTEST, Math.abs(want - this.ahead) / Math.max(dt, left));
+        rate = Math.min(
+          this.remote ? LEAD_THEIRS : LEAD_FASTEST,
+          Math.abs(want - this.ahead) / Math.max(dt, left),
+        );
       }
     }
     const was = this.ahead;
@@ -969,7 +989,9 @@ export class SwingLayer {
     // The blow has landed: held back until now, it does not go on into whoever it struck.
     const most = this.clip && this.phase(this.time) >= 1 ? this.given : Infinity;
     const by = Math.min(this.further, most, Math.max(0, room)) - this.given;
-    this.given += Math.max(-this.gives, Math.min(this.gives, by));
+    // (Landed, there is no hurry back: at the pace it came with, the trunk snapped upright.)
+    const back = most < Infinity ? this.gives * GIVES_BACK : this.gives;
+    this.given += Math.max(-back, Math.min(this.gives, by));
     for (let i = 0; i < this.carried.length; i++)
       this.carried[i]!.position.addScaledVector(this.front, this.given / this.scale);
   }
