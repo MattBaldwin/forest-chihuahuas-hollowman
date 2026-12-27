@@ -25,6 +25,7 @@ import type {
 import { TICK_MS } from '@fch/protocol';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
+import { callEach, guardListeners } from './guarded-listeners';
 
 export interface ClientGameState {
   connected: boolean;
@@ -185,7 +186,10 @@ export const INITIAL_GAME_STATE: ClientGameState = {
   packs: {},
 };
 
-export const gameStore = createStore<ClientGameState>()(() => INITIAL_GAME_STATE);
+export const gameStore = guardListeners(
+  createStore<ClientGameState>()(() => INITIAL_GAME_STATE),
+  'game',
+);
 
 let sink: IntentSink | null = null;
 let controls: SessionControls | null = null;
@@ -298,7 +302,7 @@ export function onGameEvents(listener: (events: readonly SimEvent[]) => void): (
 export function publishEvents(events: readonly SimEvent[]): void {
   if (events.length === 0) return;
   publishToStore(events);
-  for (const listener of eventListeners) listener(events);
+  callEach('game events', eventListeners, events);
 }
 
 function publishToStore(events: readonly SimEvent[]): void {

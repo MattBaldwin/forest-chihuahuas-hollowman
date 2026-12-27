@@ -1,4 +1,4 @@
-import { MAX_PLAYERS } from '@fch/protocol';
+import { MAX_PLAYERS, type Phase } from '@fch/protocol';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { touchPrimary } from '../../engine/touch';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
@@ -22,6 +22,8 @@ import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from 
 import { selectPhaseDetail, selectPhaseTitle } from './phase-labels';
 import { SkyGlyph } from './sky-glyph';
 import { HitMark, LowHealthEdge, useVitals, VitalsHud } from './vitals/VitalsHud';
+import { HudBoundary } from '../hud-boundary';
+import { releaseTouchInput } from '../../input/touch/touch-bridge';
 import { XpHud } from './xp/XpHud';
 import { GuideLine } from '../guide/GuideLine';
 import { guideOn } from '../guide/guide-switch';
@@ -30,11 +32,6 @@ import { guideOn } from '../guide/guide-switch';
 export function GameHud() {
   const guide = useMemo(() => guideOn(), []);
   const phase = useGameState((s) => s.phase);
-  // The clock card's text, not the tick: it changes once a second (#393, React #185).
-  const label = {
-    title: useGameState(selectPhaseTitle),
-    detail: useGameState(selectPhaseDetail),
-  };
   const code = useGameState((s) => s.gameCode);
   const players = useGameState(selectPlayerCount);
   const mode = useGameState((s) => s.mode);
@@ -84,10 +81,20 @@ export function GameHud() {
       {/* Under everything: the low-health rim at the screen's edges (#337). */}
       <LowHealthEdge low={vitals?.low ?? false} />
       {/* First, so the rest of the HUD sits above it (#219). Hidden while the menu is open. */}
-      {!menuOpen && <TouchControls />}
+      {/* Its own boundary, which always tries again: a broken label never takes the controls away
+          (#404). */}
+      {!menuOpen && (
+        <HudBoundary name="touch-controls" always onFailure={releaseTouchInput}>
+          <TouchControls />
+        </HudBoundary>
+      )}
       {/* Down, nothing can be aimed: no hit mark round the crosshair (#296 round 11). */}
       {!down && <HitMark />}
-      {vitals && <VitalsHud view={vitals} touch={touch} />}
+      {vitals && (
+        <HudBoundary name="vitals">
+          <VitalsHud view={vitals} touch={touch} />
+        </HudBoundary>
+      )}
       {!down && !menuOpen && <FoeMark armed={armed} />}
       {!down && (
         <div
@@ -123,29 +130,9 @@ export function GameHud() {
       )}
       <div className={styles.topRight} data-touch={touch ? 'true' : 'false'}>
         <div className={styles.clockSlot}>
-          <div
-            className={`hud-legible carved ${styles.clock}`}
-            data-testid="phase-clock"
-            data-known={label.detail ? 'true' : 'false'}
-            data-keep-clear
-          >
-            <SkyGlyph phase={phase} className={styles.sky} />
-            <div className={styles.clockText}>
-              <div
-                data-testid="phase"
-                data-phase={phase}
-                style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
-              >
-                {label.title}
-              </div>
-              {label.detail && (
-                <div data-testid="phase-time" className={styles.phaseTime}>
-                  {label.detail}
-                </div>
-              )}
-            </div>
-            <CarvedEdge seed={2} />
-          </div>
+          <HudBoundary name="phase">
+            <PhaseClock phase={phase} />
+          </HudBoundary>
         </div>
         {/* The downed card keeps off these (#296 round 9), as it does the clock. */}
         <div className={styles.buttons} data-keep-clear>
@@ -183,7 +170,9 @@ export function GameHud() {
             Menu
           </button>
         </div>
-        <PartyList />
+        <HudBoundary name="party">
+          <PartyList />
+        </HudBoundary>
       </div>
       {menuOpen && (
         <GameMenu
@@ -193,13 +182,75 @@ export function GameHud() {
           onClose={closeMenu}
         />
       )}
-      {!inventoryOpen && !menuOpen && <InteractPrompt />}
-      {!inventoryOpen && !menuOpen && <ChihuahuaHud />}
-      {!menuOpen && <CommsHud dockSlot={touch ? commsSlot : null} />}
-      <XpHud />
-      {guide && <GuideLine hidden={inventoryOpen || menuOpen} />}
-      <DownedOverlay />
-      {inventoryOpen && <InventoryScreen />}
+      {/* Each part in its own boundary (#404): one that throws is left out for a moment and tried
+          again, and the rest, the Menu button with it, keeps working. */}
+      {!inventoryOpen && !menuOpen && (
+        <HudBoundary name="interact-prompt">
+          <InteractPrompt />
+        </HudBoundary>
+      )}
+      {!inventoryOpen && !menuOpen && (
+        <HudBoundary name="chihuahuas">
+          <ChihuahuaHud />
+        </HudBoundary>
+      )}
+      {!menuOpen && (
+        <HudBoundary name="comms">
+          <CommsHud dockSlot={touch ? commsSlot : null} />
+        </HudBoundary>
+      )}
+      <HudBoundary name="xp">
+        <XpHud />
+      </HudBoundary>
+      {guide && (
+        <HudBoundary name="guide">
+          <GuideLine hidden={inventoryOpen || menuOpen} />
+        </HudBoundary>
+      )}
+      <HudBoundary name="downed">
+        <DownedOverlay />
+      </HudBoundary>
+      {inventoryOpen && (
+        // A broken inventory closes, so the game and the Menu button are back in view.
+        <HudBoundary name="inventory" onFailure={() => setInventoryOpen(false)}>
+          <InventoryScreen />
+        </HudBoundary>
+      )}
+    </div>
+  );
+}
+
+/** The day or night and the time left in it. */
+/**
+ * The clock card (its own boundary, #404). It reads the card's text, not the tick: that changes
+ * once a second (#393, React #185).
+ */
+function PhaseClock({ phase }: { phase: Phase }) {
+  const title = useGameState(selectPhaseTitle);
+  const detail = useGameState(selectPhaseDetail);
+  return (
+    <div
+      className={`hud-legible carved ${styles.clock}`}
+      data-testid="phase-clock"
+      data-known={detail ? 'true' : 'false'}
+      data-keep-clear
+    >
+      <SkyGlyph phase={phase} className={styles.sky} />
+      <div className={styles.clockText}>
+        <div
+          data-testid="phase"
+          data-phase={phase}
+          style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
+        >
+          {title}
+        </div>
+        {detail && (
+          <div data-testid="phase-time" className={styles.phaseTime}>
+            {detail}
+          </div>
+        )}
+      </div>
+      <CarvedEdge seed={2} />
     </div>
   );
 }
