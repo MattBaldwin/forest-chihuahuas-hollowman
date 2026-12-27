@@ -1,0 +1,185 @@
+import { expect, test, type CDPSession, type Page } from '@playwright/test';
+import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
+import { acceptContentWarning } from '../support/players';
+
+/**
+ * #393 (the supervisor's play, upright 390 px wide): edge markers sat under the touch buttons,
+ * "BACKPACK 12 m" and "CAMP FIRE 18 m" under Light, "COOLER 6 m" under Jump, unreadable. Every
+ * marker on the screen's edge, its disc and its label, must be clear of every drawn touch button
+ * and the stick, in both orientations. The view is turned a full circle with
+ * look drags, checking after each small step, so the marker visits every edge.
+ */
+
+test.beforeEach(() => resetDiagnostics());
+// eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern before testInfo
+test.afterEach(async ({}, testInfo) => dumpDiagnostics(testInfo, { timing: true }));
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+interface Overlap {
+  heading: number;
+  marker: string;
+  part: string;
+  button: string;
+}
+
+interface Handles {
+  __FCH__: {
+    game: {
+      getState(): {
+        localEntityId: number | null;
+        entities: Record<
+          number,
+          { transform?: { x: number; y?: number; z: number; yaw?: number } }
+        >;
+        inventory: { slots: ({ itemId: string } | null)[] } | null;
+      };
+    };
+  };
+}
+
+/** Every edge marker and drawn button now, and the player's heading. */
+const read = (page: Page) =>
+  page.evaluate(async () => {
+    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(() => r(null)));
+    const w = window as unknown as Handles;
+    const s = w.__FCH__.game.getState();
+    const yaw = s.localEntityId === null ? 0 : (s.entities[s.localEntityId]?.transform?.yaw ?? 0);
+    const box = (el: Element): Box => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    };
+    const markers = Array.from(document.querySelectorAll<HTMLElement>('[data-edge="true"]'))
+      .filter((m) => m.style.display !== 'none' && Number(m.style.opacity || '1') > 0.05)
+      .map((m) => ({
+        text: m.querySelector('[data-part="label"]')?.textContent ?? '',
+        parts: (['badge', 'label'] as const).flatMap((part) => {
+          const el = m.querySelector(`[data-part="${part}"]`);
+          return el && (el as HTMLElement).offsetWidth > 0 ? [{ part, box: box(el) }] : [];
+        }),
+      }));
+    const buttons = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-touch-button][data-visible="true"], [data-testid="touch-stick"]',
+      ),
+    ).map((b) => ({ id: b.dataset.touchButton ?? 'stick', box: box(b) }));
+    return { markers, buttons, yaw };
+  });
+
+const overlaps = (a: Box, b: Box) =>
+  a.right > b.left + 0.5 &&
+  a.left < b.right - 0.5 &&
+  a.bottom > b.top + 0.5 &&
+  a.top < b.bottom - 0.5;
+
+/**
+ * Turn the player's view a full circle with look drags (a finger on the right of the screen), and
+ * check every edge marker after each step.
+ */
+async function sweep(page: Page, cdp: CDPSession, what: string) {
+  const found: Overlap[] = [];
+  let seen = 0;
+  const edges = new Set<string>();
+  const size = page.viewportSize()!;
+  const x0 = size.width * 0.72;
+  const y0 = size.height * 0.35;
+  for (let step = 0; step < 60; step++) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: x0, y: y0, id: 2 }],
+    });
+    for (let i = 1; i <= 3; i++)
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x0 + i * 6, y: y0, id: 2 }],
+      });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const view = await read(page);
+    const heading = Math.round((view.yaw * 180) / Math.PI);
+    for (const m of view.markers) {
+      seen++;
+      const b0 = m.parts.find((p) => p.part === 'badge')?.box;
+      if (b0) {
+        const cx = (b0.left + b0.right) / 2;
+        const cy = (b0.top + b0.bottom) / 2;
+        const edge =
+          cy < size.height * 0.2
+            ? 'top'
+            : cy > size.height * 0.8
+              ? 'bottom'
+              : cx < size.width / 2
+                ? 'left'
+                : 'right';
+        edges.add(edge);
+      }
+      for (const p of m.parts)
+        for (const b of view.buttons)
+          if (overlaps(p.box, b.box))
+            found.push({ heading, marker: m.text, part: p.part, button: b.id });
+    }
+  }
+  note(
+    `${what}: ${seen} edge markers seen on ${[...edges].join(', ')}, ${found.length} overlaps ${JSON.stringify(found.slice(0, 8))}`,
+  );
+  return { found, seen, edges };
+}
+
+const RUNS = [
+  ['upright', { width: 390, height: 844 }],
+  ['sideways', { width: 844, height: 390 }],
+] as const;
+
+for (const [what, viewport] of RUNS) {
+  test(`edge markers and their labels stay clear of every touch button, ${what} (#393)`, async ({
+    browser,
+  }) => {
+    test.setTimeout(300_000);
+    const context = await browser.newContext({
+      viewport,
+      hasTouch: true,
+      isMobile: true,
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    try {
+      page.on('pageerror', (error) => {
+        throw new Error(`uncaught page error: ${error.message}`);
+      });
+      // Before a supply crate, which the guide's search step points at.
+      await page.goto('/?kit=1&guide=1&spawn=container.supply-crate');
+      await acceptContentWarning(page);
+      await page.getByTestId('menu-single-player').tap();
+      await expect(page.getByTestId('touch-controls')).toBeVisible({ timeout: 90_000 });
+      await expect(page.getByTestId('loading-screen')).toBeHidden({ timeout: 90_000 });
+      await page.evaluate(() => document.fonts.ready);
+      // Back away from the crate: past the guide's first step (walk 3 m), and far enough
+      // that the crate is not at hand, so its marker shows.
+      const cdp = await context.newCDPSession(page);
+      const stick = await page.getByTestId('touch-stick').boundingBox();
+      const sx = stick!.x + stick!.width / 2;
+      const sy = stick!.y + stick!.height / 2;
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) =>
+        cdp.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: type === 'touchEnd' ? [] : [{ x: sx, y, id: 1 }],
+        });
+      await touch('touchStart', sy);
+      for (let i = 1; i <= 6; i++) await touch('touchMove', sy + i * 10);
+      await page.waitForTimeout(2500);
+      await touch('touchEnd', sy);
+      await expect(page.locator('[data-edge]').first()).toBeAttached({ timeout: 20_000 });
+      const result = await sweep(page, cdp, what);
+      expect([...result.edges].sort(), 'the marker visited both sides').toEqual(
+        expect.arrayContaining(['left', 'right']),
+      );
+      expect(result.seen, 'markers reached the edges').toBeGreaterThan(5);
+      expect(result.found, 'nothing on the edge under a button').toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}

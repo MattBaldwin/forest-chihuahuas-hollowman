@@ -31,4 +31,28 @@ describe('an edge marker keeps its label clear of the buttons', () => {
     const slid = slideAlongEdge(edge.right, 626, 26, edge, [first], label);
     expect(slid.y + 26 <= first.top || slid.y - 26 >= first.bottom).toBe(true);
   });
+
+  it('goes round the corner when nothing on its own edge is clear (upright, behind the player)', () => {
+    // The bottom edge: the stick on the left, the buttons on the right, nothing clear between.
+    const stick = { left: 0, right: 200, top: 640, bottom: 844 };
+    const buttons = { left: 180, right: 390, top: 560, bottom: 844 };
+    const above = (cx: number, cy: number) => ({
+      left: cx - 50,
+      right: cx + 50,
+      top: cy - 50,
+      bottom: cy - 28,
+    });
+    const slid = slideAlongEdge(195, edge.bottom, 26, edge, [stick, buttons], above);
+    const d = { left: slid.x - 26, right: slid.x + 26, top: slid.y - 26, bottom: slid.y + 26 };
+    for (const b of [stick, buttons]) {
+      for (const box of [d, above(slid.x, slid.y)]) {
+        const over =
+          box.right > b.left && box.left < b.right && box.bottom > b.top && box.top < b.bottom;
+        expect(over).toBe(false);
+      }
+    }
+    // On a side edge now, the nearest clear place up from the corner.
+    expect([edge.left, edge.right]).toContain(slid.x);
+    expect(slid.y).toBeLessThan(edge.bottom);
+  });
 });

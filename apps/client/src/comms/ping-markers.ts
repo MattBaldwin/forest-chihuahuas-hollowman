@@ -225,9 +225,11 @@ const NO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 /**
  * Where a marker on the screen's edge goes so its disc (`half` each way) covers none of `boxes`
- * (#296 round 10: the touch controls). It slides along the edge it is on, the nearest clear spot
- * first, inside `rect` (the edge's line: its centre's limits); if nothing on that edge is clear,
- * it stays. Only on the edge: on screen, a marker stays on what it marks.
+ * (#296 round 10: the touch controls). It slides along the edge, the nearest clear spot first,
+ * inside `rect` (the edge's line: its centre's limits), round the corners onto the next edges
+ * when nothing on its own is clear (#393: upright, the bottom edge between the stick and the
+ * buttons is too narrow for a label, so a marker behind the player sat on both). If nothing on
+ * the whole edge is clear, it stays. Only on the edge: on screen, a marker stays on what it marks.
  */
 export function slideAlongEdge(
   x: number,
@@ -246,13 +248,30 @@ export function slideAlongEdge(
     return boxes.some((b) => over(d, b) || (l !== undefined && over(l, b)));
   };
   if (!covers(x, y)) return { x, y };
-  const across = Math.abs(y - rect.top) < 0.5 || Math.abs(y - rect.bottom) < 0.5;
-  const [lo, hi, at] = across ? [rect.left, rect.right, x] : [rect.top, rect.bottom, y];
-  for (let d = 4; d <= hi - lo; d += 4) {
-    for (const v of [at - d, at + d]) {
-      if (v < lo || v > hi) continue;
-      const [cx, cy] = across ? [v, y] : [x, v];
-      if (!covers(cx, cy)) return { x: cx, y: cy };
+  // The edge as one loop, clockwise from the top left corner.
+  const w = Math.max(0, rect.right - rect.left);
+  const h = Math.max(0, rect.bottom - rect.top);
+  const loop = 2 * (w + h);
+  if (loop <= 0) return { x, y };
+  const at = (t: number): { x: number; y: number } => {
+    const u = ((t % loop) + loop) % loop;
+    if (u < w) return { x: rect.left + u, y: rect.top };
+    if (u < w + h) return { x: rect.right, y: rect.top + (u - w) };
+    if (u < 2 * w + h) return { x: rect.right - (u - w - h), y: rect.bottom };
+    return { x: rect.left, y: rect.bottom - (u - 2 * w - h) };
+  };
+  // Where (x, y) is on the loop: the side it is on (the nearest).
+  const sides = [
+    { d: Math.abs(y - rect.top), t: x - rect.left },
+    { d: Math.abs(x - rect.right), t: w + (y - rect.top) },
+    { d: Math.abs(y - rect.bottom), t: w + h + (rect.right - x) },
+    { d: Math.abs(x - rect.left), t: 2 * w + h + (rect.bottom - y) },
+  ];
+  const start = sides.reduce((a, b) => (b.d < a.d ? b : a)).t;
+  for (let d = 4; d <= loop / 2; d += 4) {
+    for (const t of [start - d, start + d]) {
+      const p = at(t);
+      if (!covers(p.x, p.y)) return p;
     }
   }
   return { x, y };
@@ -928,6 +947,9 @@ export class PingMarkerLayer {
     ringSvg.append(track, arc);
     badge.append(ringSvg, glyph);
     label.append(name, distance);
+    // For tests and captures to find the parts (#393: labels clear of the touch buttons).
+    badge.dataset.part = 'badge';
+    label.dataset.part = 'label';
     root.append(stem, arrow, badge, label, who);
     root.style.display = 'none';
     this.root.append(root);
