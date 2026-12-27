@@ -1496,7 +1496,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     summon(eid, x, z) {
       const b = brains.get(eid);
-      if (!b) return;
+      // One sent away for good is not called back.
+      if (!b || b.leaving) return;
       b.home = { x, z };
       b.summoned = true;
       b.returning = true;
