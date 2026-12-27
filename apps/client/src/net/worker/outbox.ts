@@ -2,9 +2,17 @@ import type { FromWorker } from './messages';
 
 /**
  * How long the page may go without a sign of life before the worker holds its messages back,
- * ms (#406). The page posts one every `ALIVE_EVERY_MS`; a frame a little slow never reaches this.
+ * ms (#406), on a page that keeps up. The page posts one every `ALIVE_EVERY_MS`.
  */
 export const HOLD_AFTER_MS = 100;
+/**
+ * A slow phone's steady frames (110-150 ms) space its signs of life as far apart: the wait
+ * stretches to twice the longest of the last `PACE_SAMPLES` gaps, up to this, so a page that is
+ * slow but steady is never held from frame to frame (measured: holding every few frames cost
+ * 8-17 ms more per update at 117-167 ms frames). Only a real stall is held.
+ */
+export const HOLD_AFTER_MAX_MS = 500;
+const PACE_SAMPLES = 8;
 /** How long without a sign of life before the world stops, ms (#406). */
 export const STALL_AFTER_MS = 1000;
 /** How often the page says it is alive, ms. */
@@ -22,6 +30,8 @@ export class HeldOutbox {
   private readonly post: (message: FromWorker) => void;
   private readonly now: () => number;
   private lastAlive: number | null = null;
+  /** The last few gaps between signs of life, ms: the page's own pace. */
+  private gaps: number[] = [];
   private held: FromWorker[] = [];
   private gameId = -1;
 
@@ -32,7 +42,12 @@ export class HeldOutbox {
 
   /** Whether the page has been silent too long, so messages are held. */
   get holding(): boolean {
-    return this.lastAlive !== null && this.now() - this.lastAlive > HOLD_AFTER_MS;
+    return this.lastAlive !== null && this.now() - this.lastAlive > this.holdAfter;
+  }
+
+  /** How long a silence is held for, ms: by the page's own recent pace. */
+  get holdAfter(): number {
+    return Math.min(HOLD_AFTER_MAX_MS, Math.max(HOLD_AFTER_MS, 2 * Math.max(0, ...this.gaps)));
   }
 
   /** A message for the page: posted now, or held while the page is silent. */
@@ -44,7 +59,10 @@ export class HeldOutbox {
 
   /** The page is alive: send what was held, as one batch. */
   alive(): void {
-    this.lastAlive = this.now();
+    const now = this.now();
+    if (this.lastAlive !== null)
+      this.gaps = [...this.gaps, now - this.lastAlive].slice(-PACE_SAMPLES);
+    this.lastAlive = now;
     if (this.held.length === 0) return;
     const messages = this.held;
     this.held = [];
@@ -55,5 +73,6 @@ export class HeldOutbox {
   reset(): void {
     this.held = [];
     this.lastAlive = null;
+    this.gaps = [];
   }
 }

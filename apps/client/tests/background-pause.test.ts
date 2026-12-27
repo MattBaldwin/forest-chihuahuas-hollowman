@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BREATH_MS, pauseInBackground } from '../src/net/background-pause';
 import { LocalGameHost } from '../src/net/local-host';
 import type { FromWorker } from '../src/net/worker/messages';
-import { HOLD_AFTER_MS, HeldOutbox, STALL_AFTER_MS } from '../src/net/worker/outbox';
+import {
+  HOLD_AFTER_MAX_MS,
+  HOLD_AFTER_MS,
+  HeldOutbox,
+  STALL_AFTER_MS,
+} from '../src/net/worker/outbox';
 import {
   batchGameState,
   bindSessionControls,
@@ -161,6 +166,42 @@ describe('a stalled page (#406)', () => {
     expect(posted[2]).toEqual({ type: 'BATCH', gameId: 7, messages: [perf(3), perf(4)] });
     out.send(perf(5));
     expect(posted.at(-1)).toEqual(perf(5));
+  });
+
+  it('a slow but steady page (110-150 ms frames) is never held; a stall still is', () => {
+    let now = 0;
+    const posted: FromWorker[] = [];
+    const out = new HeldOutbox(
+      (m) => posted.push(m),
+      () => now,
+    );
+    const msg = (n: number): FromWorker => ({
+      type: 'SERVER',
+      gameId: 7,
+      message: { type: 'INTENT_RESULT', requestId: n, ok: true },
+    });
+    // A slow phone: one sign of life per frame, 110-150 ms apart; snapshots every 50 ms between.
+    const frames = [110, 150, 130, 140, 120, 150, 110, 145, 135, 150, 125, 140];
+    out.alive();
+    let n = 0;
+    for (const frame of frames) {
+      for (let t = 50; t <= frame; t += 50) {
+        now += 50;
+        out.send(msg(++n));
+      }
+      now += frame % 50;
+      out.alive();
+    }
+    expect(posted.filter((m) => m.type === 'BATCH')).toEqual([]);
+    expect(posted).toHaveLength(n);
+    expect(out.holdAfter).toBe(300);
+    // A real stall is still held, and the wait never grows past its cap.
+    now += HOLD_AFTER_MAX_MS + 1;
+    out.send(msg(++n));
+    expect(posted).toHaveLength(n - 1);
+    out.alive();
+    expect(posted.at(-1)).toEqual({ type: 'BATCH', gameId: 7, messages: [msg(n)] });
+    expect(out.holdAfter).toBe(HOLD_AFTER_MAX_MS);
   });
 
   it('the world stops after a second without a sign of life and goes on, nothing caught up', async () => {
