@@ -12,6 +12,7 @@ import guardian from './guardian.bin?url';
 import sitting from './hollowed-sitting.bin?url';
 import standing from './hollowed-standing.bin?url';
 import { trialMaterial } from './material';
+import { dims } from './twilight';
 
 /** Still studies of the trial's creatures (#315): one pose each, no rig. */
 export interface Figures {
@@ -91,9 +92,10 @@ export class FigureSet {
 
   /** Eyes are dull by day and shine at night. */
   light(daylight: number): void {
-    for (const eye of this.night) eye.visible = daylight < 0.4;
+    const lit = dims(daylight, 0.6, 0.4);
+    for (const eye of this.night) eye.visible = lit > 0;
     this.cold.color.copy(COLD).multiplyScalar(0.45 + 2.9 * (1 - daylight));
-    this.warm.color.copy(WARM).multiplyScalar(0.55 + 1.5 * (1 - daylight));
+    this.warm.color.copy(WARM).multiplyScalar((0.55 + 1.5 * (1 - daylight)) * lit);
   }
 }
 const COLD = new Color('#c4d48a');

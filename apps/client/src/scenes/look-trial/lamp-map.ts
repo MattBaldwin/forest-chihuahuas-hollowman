@@ -47,7 +47,7 @@ export const LAMP_PARS = /* glsl */ `
 uniform highp sampler2D ltLampMap; uniform vec4 ltLampArea;
 float ltLampLight( vec3 at, vec3 n ) {
   ivec2 c = ivec2( floor( ( at.xz - ltLampArea.xy ) / ${SQUARE.toFixed(1)} ) );
-  if ( ltDay > 0.95 || c.x < 0 || c.y < 0 || c.x >= int( ltLampArea.z ) || c.y >= int( ltLampArea.w ) ) return 0.0;
+  if ( ltDay > 0.995 || c.x < 0 || c.y < 0 || c.x >= int( ltLampArea.z ) || c.y >= int( ltLampArea.w ) ) return 0.0;
   float sum = 0.0;
   for ( int i = 0; i < ${LAMPS}; i ++ ) {
     vec4 lamp = texelFetch( ltLampMap, c + ivec2( 0, i * int( ltLampArea.w ) ), 0 );

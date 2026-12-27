@@ -1,3 +1,4 @@
+import type { Phase } from '@fch/protocol';
 import { createRng, type Rng } from '@fch/shared';
 import type { WorldStamp } from '@fch/worldgen';
 import {
@@ -15,7 +16,6 @@ import {
   MeshBasicMaterial,
   Quaternion,
   SphereGeometry,
-  SRGBColorSpace,
   InstancedBufferAttribute,
   type Texture,
   Vector3,
@@ -73,7 +73,7 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { plainNear } from './flag';
+import { goldenDusk, plainNear } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree, GIRTH } from './grove';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
@@ -101,7 +101,9 @@ import {
   watchers,
   GONE,
 } from './traces';
-import { SCRIPT, setScript, T } from './uniforms';
+import { copyMoment, moment } from './moment';
+import { dims, plain, Twilight } from './twilight';
+import { setMoment, T } from './uniforms';
 
 /**
  * Lush late summer: rich greens, warm where the sun lands and blue-green where it doesn't. A plant
@@ -192,7 +194,7 @@ export class LookTrial {
       this.root.add(this.air.mesh);
       this.materials.push(this.air.mesh.material);
     }
-    setScript(1);
+    setMoment(plain(1, this.moment));
     const ground = createGround();
     this.textures.push(...ground.textures);
     this.root.add(ground.mesh, createSky(drawDistance * 0.9));
@@ -1425,8 +1427,17 @@ export class LookTrial {
     return drawnHeight(x, z);
   }
 
+  /** The light being drawn, and what makes it pass through dusk and dawn, where that is on. */
+  private readonly moment = moment({ at: 0, day: 1 });
+  private readonly twilight = goldenDusk() ? new Twilight() : null;
+  /** Before the atmosphere's update: `share` (0..1) of `phase` is over, `seconds` after it began. */
+  clock(phase: Phase, share: number, seconds: number): void {
+    if (this.twilight) copyMoment(this.twilight.at(phase, share, seconds), this.moment);
+  }
+
   /** Grade and exposure for this frame's daylight, over the game's own look (`Atmosphere.tune`). */
   tune = (look: LookSettings): void => {
+    if (this.twilight) look.sky.daylight = this.moment.day;
     const d = look.sky.daylight;
     look.post.exposure = 1;
     look.post.vignette = 0.32 - 0.06 * d;
@@ -1449,22 +1460,22 @@ export class LookTrial {
     // The beam shows in the damp air at night.
     f.beam = this.air ? 0 : 2.5 - 2.4 * d;
     const g = look.post.grade;
-    g.saturation = 1 - 0.14 * d;
-    g.contrast = 1.05 + 0.03 * d;
-    g.shadowTint = { r: -0.004 * d, g: 0.004, b: 0.012 };
+    // In steps too small to see: each new grade bakes a table.
+    const s = Math.round(d * 32) / 32;
+    g.saturation = 1 - 0.14 * s;
+    g.contrast = 1.05 + 0.03 * s;
+    g.shadowTint = { r: -0.004 * s, g: 0.004, b: 0.012 };
     g.highlightTint = { r: 1.02, g: 1, b: 0.97 };
   };
 
   /** The sun or moon, and the light of the sky and the ground. After the atmosphere's own update. */
   light(key: DirectionalLight, sky: HemisphereLight, daylight: number, dt: number): void {
-    setScript(daylight);
+    const m = this.moment;
+    if (!this.twilight) plain(daylight, m);
+    setMoment(m);
     this.figures.light(daylight);
     T.ltTime.value += dt;
-    const mix = (a: string, b: string, out: Color) =>
-      out.setStyle(b, SRGBColorSpace).lerp(scratch.setStyle(a, SRGBColorSpace), daylight);
-    const { day, night } = SCRIPT;
-    const n = (a: number, b: number) => b + (a - b) * daylight;
-    mix(day.sun, night.sun, key.color);
+    key.color.copy(m.sun);
     key.position.copy(key.target.position).addScaledVector(T.ltSunDir.value, SUN_AWAY);
     const view = key.shadow.camera;
     if (view.far !== SUN_AWAY + 60) {
@@ -1473,20 +1484,22 @@ export class LookTrial {
       view.far = SUN_AWAY + 60;
       view.updateProjectionMatrix();
     }
-    key.intensity = n(day.sunPower, night.sunPower);
+    key.intensity = m.sunPower;
     // By the fire, hard moon shadows would show as rust-red stains.
-    key.shadow.intensity = n(1, 0.62);
-    mix(day.sky, night.sky, sky.color);
-    mix(day.bounce, night.bounce, sky.groundColor);
-    sky.intensity = n(day.skyPower, night.skyPower);
+    key.shadow.intensity = 0.62 + 0.38 * daylight;
+    sky.color.copy(m.sky);
+    sky.groundColor.copy(m.bounce);
+    sky.intensity = m.skyPower;
     // By day the watchers are shades without eyes.
-    this.eyes.visible = daylight < 0.5;
-    this.eyes.color.set('#c4d48a').multiplyScalar(0.55 + 2 * (1 - daylight));
-    this.flames.visible = daylight < 0.6;
+    const seen = dims(daylight, 0.65, 0.45);
+    this.eyes.visible = seen > 0;
+    this.eyes.color.set('#c4d48a').multiplyScalar((0.55 + 2 * (1 - daylight)) * seen);
+    this.flames.visible = daylight < 0.95;
     this.flames.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
     // One window at the top of the tower is lit, at night only.
     this.glass.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
-    if (daylight > 0.99) this.glass.color.set('#48575a'); // nobody home
+    // Nobody home: dull glass, the last of the day to go.
+    this.glass.color.lerp(scratch.set('#48575a'), 1 - dims(daylight, 1, 0.94));
   }
 
   dispose(): void {
