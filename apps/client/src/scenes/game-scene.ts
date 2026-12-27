@@ -48,6 +48,10 @@ import { bakeFigure } from '../characters/still-figure';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { playCue } from '../audio/cues';
 import { attackStep } from '../net/attack-step';
+import { withHideLog, withLowLog } from '../net/low-log';
+import { sparFlat } from '../net/sparring';
+import { sparContent } from '../net/spar-content';
+import { wantsTestSpawn } from '../net/starter-kit';
 import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
@@ -106,6 +110,7 @@ import {
 } from '@fch/content';
 import { gameContent } from '../content';
 import { setAttackWaiting } from '../state/attack-cue';
+import { setCrouchHeld } from '../state/crouch-cue';
 import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
@@ -869,11 +874,19 @@ export function createGameScene({
       const seed = session.welcome?.seed;
       if (seed === undefined) throw new TransportError('DISCONNECTED');
       const {
-        world: worldData,
+        world: seedWorld,
         terrain: terrainMesh,
         textures,
       } = await (early?.seed === seed ? early.world : loadClientWorld(seed));
       provideTexturePixels(textures);
+      // A test launch may ask for a trunk to crawl under (#333); the authority adds the same one.
+      const spawn = launch && wantsTestSpawn(window.location.search);
+      const worldData =
+        spawn === 'low'
+          ? withLowLog(seedWorld)
+          : spawn === 'hide'
+            ? withHideLog(seedWorld)
+            : seedWorld;
       gameLoadMark('worldgen');
       const staticWorld = worldColliders(worldData);
       // The camera collides with its own world, built here behind the loading screen: the same
@@ -1124,8 +1137,9 @@ export function createGameScene({
         applyLook: (root) => look0.applyTo(root),
         overlayParent: renderer.domElement.parentElement,
         feedback: combatFeedbackFor(gameContent()),
-        swingFor: (move, step) => swingFor(gameContent(), move, step),
-        strikeFor: (e) => strikeFor(gameContent(), e),
+        swingFor: (move, step) =>
+          swingFor(sparFlat(location.search) ? sparContent() : gameContent(), move, step),
+        strikeFor: (e) => strikeFor(sparFlat(location.search) ? sparContent() : gameContent(), e),
       });
       scene.add(combat.root);
       // Downed teammates close by: a ring on the ground round the chest, in the HUD's pink.
@@ -1533,6 +1547,10 @@ export function createGameScene({
       // A tap not yet sampled into a command already moves the body (#310).
       session.prediction?.press(input.pending);
       setAttackWaiting(session.prediction?.awaitsStamina ?? false);
+      const mine = session.prediction?.state;
+      setCrouchHeld(mine?.cramped ?? false);
+      cameraInput.roofed = mine?.cramped ?? false;
+      cameraInput.crouched = (mine?.low ?? 0) > 0;
       // The local player is drawn from prediction (immediate); everyone else is interpolated.
       const local = views.draw(session, clock.alpha, dt);
       walkedTo = local;
@@ -1781,6 +1799,7 @@ export function createGameScene({
       document.removeEventListener('visibilitychange', onVisible);
       input?.dispose();
       setAttackWaiting(false);
+      setCrouchHeld(false);
       input = null;
       viewStore.setState(INITIAL_VIEW_STATE);
     },

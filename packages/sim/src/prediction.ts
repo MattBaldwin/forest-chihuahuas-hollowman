@@ -318,6 +318,7 @@ export class Predictor {
       sinceDrain: server.sinceDrain ?? known?.sinceDrain ?? 0,
       exhausted: server.exhausted ?? known?.exhausted ?? false,
       prevButtons: known?.prevButtons ?? 0,
+      low: known?.low,
       lastSeq: ack,
       current: known?.current,
       combat: adoptCombat(known?.combat, server),

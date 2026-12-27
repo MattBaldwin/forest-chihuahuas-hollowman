@@ -36,6 +36,7 @@ import { useNameOnUse } from '../../state/tag-store';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { useAttackWaiting } from '../../state/attack-cue';
+import { useCrouchHeld } from '../../state/crouch-cue';
 import { CANT, selectUnaffordable, useTouchContext } from './touch-context';
 import { useGameState } from '../../state/game-store';
 import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
@@ -198,6 +199,7 @@ export function TouchOverlay() {
   const settings = useTouchSettings((s) => s);
   const ctx = useTouchContext();
   const attackWaiting = useAttackWaiting();
+  const crouchHeld = useCrouchHeld();
   const channeling = useInteractionState((s) => s.channel !== null);
   // #296 round 7: one rule for dimming. What the player can't pay for is dimmed; nothing else.
   const cant = useGameState(selectUnaffordable);
@@ -262,14 +264,16 @@ export function TouchOverlay() {
     layout: OrientationLayout;
     vp: Viewport;
     mirror: boolean;
+    crouchHeld: boolean;
     home: typeof home;
   }>({
     layout,
     vp,
     mirror,
+    crouchHeld,
     home,
   });
-  live.current = { layout, vp, mirror, home };
+  live.current = { layout, vp, mirror, home, crouchHeld };
 
   const controller = useMemo(
     () =>
@@ -328,7 +332,8 @@ export function TouchOverlay() {
       el.dataset.pressed = controller.pressed.has(id) ? 'true' : 'false';
     }
     const crouch = buttonRefs.current.get('crouch');
-    if (crouch) crouch.dataset.on = touchSink()?.isHeld('crouch') ? 'true' : 'false';
+    const down = live.current.crouchHeld || touchSink()?.isHeld('crouch');
+    if (crouch) crouch.dataset.on = down ? 'true' : 'false';
     const light = buttonRefs.current.get('flashlight');
     if (light) light.dataset.on = lightShown() ? 'true' : 'false';
   }

@@ -87,6 +87,10 @@ const statuses = () => ({
 const mover = () => ({
   mode: [] as MovementMode[],
   prevButtons: [] as number[],
+  /** How far down in a crouch (#333), ticks: 0 standing. Undefined: as far as the roof makes it. */
+  low: [] as (number | undefined)[],
+  /** No room above to stand up straight: the crouch holds itself. */
+  cramped: [] as boolean[],
 });
 
 /**

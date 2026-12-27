@@ -21,15 +21,17 @@ function find(content: ContentRegistry, move: string | undefined, step: number) 
 
 /**
  * The swing content names for an announced attack (#310): `move` is `ATTACK_STARTED`'s
- * `<moveset id>:<kind>`, `step` its place in the light chain. Undefined when the event names no
- * move, or the move names no swing: the caller then plays the default clip.
+ * `<moveset id>:<kind>`, `step` its place in the light chain; `flat`: swung level at head height
+ * (#333). Undefined when the event names no move, or the move names no swing: the caller then plays
+ * the default clip.
  */
 export function swingFor(
   content: ContentRegistry,
   move: string | undefined,
   step: number,
-): string | undefined {
-  return find(content, move, step)?.move.motion;
+): { motion: string; flat: boolean } | undefined {
+  const found = find(content, move, step)?.move;
+  return found?.motion === undefined ? undefined : { motion: found.motion, flat: found.flat };
 }
 
 /**

@@ -40,6 +40,8 @@ export interface SwingDrive {
   early: boolean;
   /** The strike as the sim sweeps it, to know what it will hit. Absent: it is aimed at nothing. */
   strike?: Strike;
+  /** Swung at this height whatever stands there (m above the feet): a flat swing at the head (#333). */
+  height?: number;
 }
 
 /** What a swing is aimed at (reused by its owner every frame). */
@@ -308,6 +310,7 @@ export class SwingLayer {
   /** What it is aimed at; null: nothing in reach. */
   private target: SwingTarget | null = null;
   private strike: Strike | undefined;
+  private level: number | undefined;
   /** Asked every frame while the strike can still be shaped. */
   aim: SwingAim | null = null;
   private weapon = WEAPON;
@@ -606,6 +609,7 @@ export class SwingLayer {
     this.active = d.active;
     this.recovery = d.recovery;
     this.strike = d.strike;
+    this.level = d.height;
     this.sim = d.elapsed;
     // From its first moment, not from where the sim already is: the start is what sells it.
     this.time = Math.min(Math.max(d.elapsed, 0.017), 0.034) + this.entry * d.windup;
@@ -636,7 +640,8 @@ export class SwingLayer {
       const rate = t && this.time >= this.loaded ? REACH_RATE : COIL_REACH_RATE;
       const reach = t ? reachFor(this.touchesFor(t), t.distance) : FREE_REACH;
       this.reach = now ? reach : damp(this.reach, reach, rate, dt);
-      const bend = t?.height === undefined ? 0 : this.bendFor(t.height);
+      const height = this.level ?? t?.height;
+      const bend = height === undefined ? 0 : this.bendFor(height);
       this.bend = now ? bend : damp(this.bend, bend, rate, dt);
     }
     const turn =
