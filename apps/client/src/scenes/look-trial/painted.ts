@@ -29,7 +29,19 @@ function textures(): KTX2Loader {
   return shared;
 }
 
-export async function loadPaint(color: string, relief: string): Promise<Paint> {
+/** Who is painted alike shares one copy, until it is thrown away. */
+const loaded = new Map<string, Promise<Paint>>();
+export function loadPaint(color: string, relief: string): Promise<Paint> {
+  let paint = loaded.get(color);
+  if (!paint) {
+    const forget = () => void loaded.delete(color);
+    loaded.set(color, (paint = load(color, relief)));
+    paint.then((p) => p.color.addEventListener('dispose', forget), forget);
+  }
+  return paint;
+}
+
+async function load(color: string, relief: string): Promise<Paint> {
   const loader = textures();
   loading++;
   let a: Texture, b: Texture;
