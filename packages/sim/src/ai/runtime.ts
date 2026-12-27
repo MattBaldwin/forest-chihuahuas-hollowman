@@ -392,6 +392,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     rng,
     ticks: ticksIn,
     position: at,
+    looks: (eid) =>
+      c.Player.playerId[eid] === undefined ? null : (c.Look.yaw[eid] ?? Transform.yaw[eid] ?? null),
     targetable: (eid) => isTargetable(c, eid) && !letBe(eid),
     healthShare: (eid) => (Health.current[eid] ?? 0) / Math.max(1e-6, Health.max[eid] ?? 1),
     toBody(a, b) {

@@ -231,6 +231,11 @@ export interface SimOptions {
    */
   nightWavesOn?: boolean;
   /**
+   * This many come to camp on every night of this game, however little Mark there is, in place of
+   * the content's `mark-rules` `waves.atLeast` (#394: a first game's night is never empty).
+   */
+  nightWaveAtLeast?: number;
+  /**
    * Whether this game has crafting (#307). Defaults to the session preset it starts with
    * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
    */
@@ -1924,6 +1929,10 @@ export function createSim(options: SimOptions): Sim {
     const camp = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
     const markRules = content.all(MarkRulesType)[0];
     if (!markRules) throw new Error('createSim: the content has no mark-rules (#51)');
+    const waveRules = {
+      ...markRules.waves,
+      ...(options.nightWaveAtLeast === undefined ? {} : { atLeast: options.nightWaveAtLeast }),
+    };
     const upPlayers = () => {
       const out: { eid: number; x: number; z: number; up: boolean }[] = [];
       for (const eid of players.values()) {
@@ -1963,13 +1972,13 @@ export function createSim(options: SimOptions): Sim {
       players: upPlayers,
       zoneAt,
       pois: options.world?.pois ?? [],
-      waveSize: (total, n) => waveSize(markRules.waves, total, n),
+      waveSize: (total, n) => waveSize(waveRules, total, n),
       waveOff: () => (spawnsOn() ? null : 'ENEMY_SPAWNS_OFF'),
       phase: () => clock.state.phase,
     });
     const markRef = mark;
     waves = createWaves({
-      rules: markRules.waves,
+      rules: waveRules,
       rng: rootRng.fork('night-waves'),
       dt: DT,
       phase: () => clock.state.phase,
@@ -1978,6 +1987,7 @@ export function createSim(options: SimOptions): Sim {
       players: () => upPlayers().filter((p) => p.up),
       tonight: () => markRef.tonight(),
       tablesFor,
+      home: () => zoneAt(camp.x, camp.z),
       enemy: (enemyId) => content.get(EnemyType, enemyId),
       walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
       watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),

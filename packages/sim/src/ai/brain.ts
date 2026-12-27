@@ -196,6 +196,8 @@ export interface AiView {
   ticks(seconds: number): number;
   /** Where an entity stands (feet), or null if it is gone. */
   position(eid: number): { x: number; y: number; z: number } | null;
+  /** Which way a player looks (yaw, radians), or null for anyone else. */
+  looks(eid: number): number | null;
   /** Whether it may still be chased (#42's downed rules decide, through `isTargetable`). */
   targetable(eid: number): boolean;
   /** Its health as a share of its maximum. */

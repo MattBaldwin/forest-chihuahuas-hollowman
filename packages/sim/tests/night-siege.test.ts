@@ -38,6 +38,7 @@ function siege(
   at: (t: number) => { x: number; z: number },
   world?: WorldData,
   seed = 'siege',
+  yaw = Math.PI,
 ) {
   const sim = createSim({
     seed,
@@ -78,7 +79,7 @@ function siege(
       tick: sim.tick + 1,
       moveX: 0,
       moveY: 0,
-      yaw: Math.PI,
+      yaw,
       pitch: 0,
       buttons: 0,
     });
@@ -194,6 +195,33 @@ describe('the night’s wave and the camp fire (#394)', () => {
       if (CONTENT.require(EnemyType, kind).ai.movesOnlyWhenUnseen) expect(r.near).toBeLessThan(7);
       else expect(r.struck).toBeGreaterThan(0);
       expect(r.mostStriking).toBeLessThanOrEqual(2);
+    },
+  );
+
+  it.each([0, Math.PI / 2, Math.PI, -Math.PI / 2])(
+    'they gather where the one by the fire looks (%f): somebody comes through the middle of it',
+    (yaw) => {
+      const r = siege('enemy.hollowed', 50, FULL, BY_THE_FIRE, undefined, 'looks', yaw);
+      const { sim } = r;
+      let since = 0;
+      let longest = 0;
+      for (let t = 0; t < 60 * TPS; t++) {
+        sim.campfire!.setFuel(sim.campfire!.state().fuelMax);
+        sim.tickOnce();
+        if (t % TPS !== 0) continue;
+        const all = sim.snapshot().entities;
+        const me = all[sim.playerEntity('ann')!]!.transform!;
+        // From where the camera stands, a phone held upright: 16° either side.
+        const [cx, cz] = [me.x + Math.sin(yaw) * 3.5, me.z + Math.cos(yaw) * 3.5];
+        const seen = sim.waves!.members().some((eid) => {
+          const p = all[eid]!.transform!;
+          const off = Math.atan2(-(p.x - cx), -(p.z - cz)) - yaw;
+          return Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.28;
+        });
+        since = seen ? 0 : since + 1;
+        longest = Math.max(longest, since);
+      }
+      expect(longest).toBeLessThanOrEqual(20);
     },
   );
 

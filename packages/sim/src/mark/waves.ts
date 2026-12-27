@@ -16,12 +16,12 @@ import { wayOut } from '../ai/way-out';
 /**
  * How many come for a room total of `total` Mark among `players` players: `perMark × total`,
  * scaled by `players^(exponent − 1)` so a bigger room's wave grows less than its total, and
- * never past `maxTotal`.
+ * never past `maxTotal`. `atLeast` come whatever the Mark.
  */
 export function waveSize(rules: MarkRulesDef['waves'], total: number, players: number): number {
-  if (!(total > 0) || players <= 0) return 0;
-  const n = rules.perMark * total * players ** (rules.playerExponent - 1);
-  return Math.min(rules.maxTotal, Math.round(n));
+  if (players <= 0) return 0;
+  const n = total > 0 ? rules.perMark * total * players ** (rules.playerExponent - 1) : 0;
+  return Math.min(rules.maxTotal, Math.max(rules.atLeast, Math.round(n)));
 }
 
 /** A weighted pick from `weights`, in key order, or null when all are 0. */
@@ -78,6 +78,8 @@ export interface WaveDeps {
   /** Tonight's Mark as announced at nightfall: the wave is planned from it. */
   readonly tonight: () => MarkTonight;
   readonly tablesFor: (zoneId: string) => readonly EnemyTableDef[];
+  /** The zone camp is in: who comes from there when nobody was angered (`atLeast`). */
+  readonly home?: () => string | null;
   readonly enemy: (enemyId: string) => EnemyDef | undefined;
   readonly walkable: (x: number, z: number, maxDepth: number) => boolean;
   readonly watched: (x: number, z: number) => boolean;
@@ -121,7 +123,9 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     if (!deps.enabled()) return;
     const t = deps.tonight();
     const size = waveSize(rules, t.total, t.players.length);
-    queue = planWave(rules, size, t.angered, t.zones, deps.tablesFor, rng);
+    const home = t.angered.size === 0 && t.zones.size === 0 ? (deps.home?.() ?? null) : null;
+    const zones = home === null ? t.zones : new Map([[home, 1]]);
+    queue = planWave(rules, size, t.angered, zones, deps.tablesFor, rng);
   };
 
   /** A point it may appear at: out of sight, beyond every light, away from anyone out there. */

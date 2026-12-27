@@ -17,7 +17,13 @@ import {
   type SoundEmitterDef,
   type ZoneDef,
 } from '@fch/content';
-import { PHASES, type EntityId, type EntityState, type SimEvent } from '@fch/protocol';
+import {
+  PHASES,
+  TICK_SECONDS,
+  type EntityId,
+  type EntityState,
+  type SimEvent,
+} from '@fch/protocol';
 import type { Camera } from 'three';
 import type { StoreApi } from 'zustand/vanilla';
 import { enemyIdOf, enemyStoreVersion } from '../state/enemy-store';
@@ -100,7 +106,16 @@ interface EntityVoice {
   /** This frame: whether it may sound, and its distance from the listener (m). */
   active: boolean;
   distance: number;
+  /** Where it was last, and for how long yet it counts as on the move (s). */
+  x: number;
+  z: number;
+  moving: number;
 }
+
+/** It goes at least this fast to be on the move, m/s... */
+const ON_THE_MOVE = 0.25;
+/** ...and still is this long after, seconds: the store moves it only once a tick. */
+const MOVED_LATELY = 0.3;
 
 /** What the bridge is doing, for tests and the e2e checks. */
 export interface GameAudioDebug {
@@ -317,6 +332,9 @@ export class GameAudio {
           layers: emitter.layers.map((l) => this.layerVoice(l)),
           active: false,
           distance: Infinity,
+          x: entity.transform?.x ?? 0,
+          z: entity.transform?.z ?? 0,
+          moving: 0,
         });
       }
     }
@@ -499,9 +517,18 @@ export class GameAudio {
       const entity: EntityState | undefined = state.entities[ev.entityId];
       const t = entity?.transform;
       const anchor = ev.emitter.anchor;
+      ev.moving = Math.max(0, ev.moving - dt);
+      if (t && (t.x !== ev.x || t.z !== ev.z)) {
+        // A step of the store is a tick, however many frames are drawn in it.
+        if (Math.hypot(t.x - ev.x, t.z - ev.z) > ON_THE_MOVE * TICK_SECONDS)
+          ev.moving = MOVED_LATELY;
+        ev.x = t.x;
+        ev.z = t.z;
+      }
       ev.active =
         !!t &&
         anchor.type === 'ENTITY' &&
+        (!anchor.onTheMove || ev.moving > 0) &&
         (!anchor.movement || (!!entity.player && anchor.movement.includes(entity.player.movement)));
       ev.distance = t ? Math.hypot(t.x - lx, t.y + ev.emitter.height - ly, t.z - lz) : Infinity;
     }
