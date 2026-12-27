@@ -32,7 +32,7 @@ import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
 import { Carriage, type Sole } from './carriage';
-import { drawnHeight } from './ground';
+import { underfoot } from './footing';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
 
 /** Standing at ease: weight on one leg, the other knee loose, shoulders tired, an elbow bent. */
@@ -304,8 +304,8 @@ class FistSkeleton extends Skeleton {
   override update(): void {
     super.update();
     const matrices = this.boneMatrices as Float32Array;
-    // At a run the free hand half closes.
-    const run = this.running();
+    // At a run the free hand half closes, and in a fight it is a fist.
+    const run = Math.max(this.running(), this.carriage()?.fight ?? 0);
     for (const { hand, bone, closed, tight } of this.fist) {
       // Between two poses this near each other, a straight blend of the matrices is off by a few per cent.
       closed.elements.forEach((v, i) => (part.elements[i] = v + (tight.elements[i]! - v) * run));
@@ -328,13 +328,17 @@ export class BodyMesh extends SkinnedMesh {
   override onBeforeShadow(): void {
     showDetail(this, this.geometry, null);
   }
+  /** Whoever draws the same shape next (a faded body's depth) gets one that is meant to be seen. */
+  override onAfterShadow(): void {
+    this.geometry.setDrawRange(0, this.geometry.userData.full as number);
+  }
 }
 
 /**
  * A dark patch under each boot, on the contact shadows' own program: the game's one soft shadow lies
  * under the whole body, and the feet seem to float on it. It goes as the boot lifts.
  */
-class Soles extends InstancedMesh {
+export class Soles extends InstancedMesh {
   private feet: Object3D[] = [];
 
   constructor() {
@@ -367,13 +371,13 @@ class Soles extends InstancedMesh {
       toes.set(0, 1, 0).transformDirection(foot.matrixWorld).setY(0).normalize();
       const x = ankle.x + toes.x * 0.055;
       const z = ankle.z + toes.z * 0.055;
-      const near = 1 - MathUtils.smoothstep(ankle.y - drawnHeight(ankle.x, ankle.z), 0.15, 0.3);
+      const near = 1 - MathUtils.smoothstep(ankle.y - underfoot(ankle.x, ankle.z), 0.15, 0.3);
       const slope = (dx: number, dz: number) =>
-        (drawnHeight(x - dx, z - dz) - drawnHeight(x + dx, z + dz)) / 0.3;
+        (underfoot(x - dx, z - dz) - underfoot(x + dx, z + dz)) / 0.3;
       up.set(slope(0.15, 0), 1, slope(0, 0.15)).normalize();
       tilt.setFromUnitVectors(Object3D.DEFAULT_UP, up);
       tilt.multiply(yaw.setFromAxisAngle(Object3D.DEFAULT_UP, Math.atan2(toes.x, toes.z)));
-      ankle.set(x, drawnHeight(x, z) + 0.016, z);
+      ankle.set(x, underfoot(x, z) + 0.016, z);
       this.setMatrixAt(i, sole.compose(ankle, tilt, up.set(0.24, 1, 0.44)));
       this.setColorAt(i, shade.setScalar(0.62 * near));
     });
@@ -413,6 +417,20 @@ function dropEnds(mesh: SkinnedMesh): void {
     }
   geometry.setAttribute('skinIndex', joints);
   mesh.geometry = geometry;
+}
+
+/**
+ * Hides a model's own body. What measures it still can; its name goes, or the character's appearance
+ * would show it again, and what is cut off or fades would show it too.
+ */
+export function putAway(source: Object3D): void {
+  source.traverse((o) => {
+    if (!(o as Mesh).isMesh) return;
+    o.layers.disableAll();
+    o.visible = false;
+    o.name = `old-${o.name}`;
+    if ((o as SkinnedMesh).isSkinnedMesh) dropEnds(o as SkinnedMesh);
+  });
 }
 
 /**
@@ -526,10 +544,7 @@ export class TrialPlayer {
     material.name = 'trial-player';
     this.materials.push(material);
     const source = clone(rigs.FEMININE.source);
-    source.traverse((o) => {
-      if ((o as Mesh).isMesh) o.layers.disableAll();
-      if ((o as SkinnedMesh).isSkinnedMesh) dropEnds(o as SkinnedMesh);
-    });
+    putAway(source);
     source.updateMatrixWorld(true);
     looseEnds(source);
     source.add(skinOn(source, this.body, material), new Soles());

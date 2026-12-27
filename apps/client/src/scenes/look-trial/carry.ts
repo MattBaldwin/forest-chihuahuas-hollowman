@@ -120,8 +120,16 @@ export class Carry extends Bone {
     this.due = 3;
   }
 
+  /** In a fight the arm is not this one's to pose. */
+  rests(on: boolean): void {
+    this.resting = on;
+    if (on) this.light = null;
+  }
+  private resting = false;
+
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
+    if (this.resting) this.due = 0;
     if (!this.due) return this.eases();
     if (--this.due) return;
     this.pose();

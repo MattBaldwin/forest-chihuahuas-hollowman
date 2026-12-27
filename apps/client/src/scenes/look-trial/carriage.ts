@@ -1,7 +1,8 @@
 import { Bone, Euler, MathUtils, type Object3D, PropertyBinding, Quaternion, Vector3 } from 'three';
 import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
 import { Carry } from './carry';
-import { drawnHeight } from './ground';
+import { fights } from './fighting';
+import { underfoot } from './footing';
 import { level, type Runner, Scurry } from './scurry';
 import { Spring } from './spring';
 import { Stance } from './stance';
@@ -168,8 +169,47 @@ export class Carriage extends Bone {
     super.updateMatrixWorld(force);
     if (this.position.x !== 0 || !this.parent?.parent) return;
     this.position.x = 1; // (first: the stance updates the matrices from the root down)
-    this.move(this.parent);
+    this.give(this.parent);
   }
+
+  /**
+   * A blow, a dodge or a fall is posed whole, from the fist to the feet, to land where the rules say:
+   * nothing here may move it. The body goes over to that pose, and comes back from it more slowly.
+   */
+  private give(model: Object3D): void {
+    const own = fights(model);
+    const t = this.now();
+    const dt = MathUtils.clamp(t - this.asked, 0, 0.1);
+    this.asked = t;
+    const eased = this.fight + MathUtils.clamp(own - this.fight, -dt / 0.22, dt / 0.09);
+    this.fight = MathUtils.clamp(eased, 0, 1);
+    this.carry?.rests(this.fight === 1);
+    if (this.fight === 0) return this.move(model);
+    this.stance.off *= Math.exp(-30 * dt);
+    if (!this.bones) this.find(model);
+    if (this.fight === 1) {
+      this.last.t = -1; // it begins afresh from wherever that leaves it
+      this.scurry.end();
+      this.carry!.hung();
+      return;
+    }
+    const { hips } = this.bones!;
+    this.posed.length = 0;
+    hips.parent!.traverse((bone) => {
+      if (bone === this || bone === this.carry || !(bone as Bone).isBone) return;
+      this.posed.push({ bone, at: bone.position.clone(), turn: bone.quaternion.clone() });
+    });
+    this.move(model);
+    for (const { bone, at, turn } of this.posed) {
+      bone.position.lerp(at, this.fight);
+      bone.quaternion.slerp(turn, this.fight);
+    }
+    hips.parent!.updateMatrixWorld(true);
+  }
+  private readonly posed: { bone: Object3D; at: Vector3; turn: Quaternion }[] = [];
+  private asked = 0;
+  /** How much of its pose is a blow's, a dodge's or a fall's (0 to 1). */
+  fight = 0;
 
   private find(model: Object3D): void {
     const get = (name: string) => {
@@ -291,7 +331,7 @@ export class Carriage extends Bone {
     // that isn't taking a step. Not in a jump.
     this.held = MathUtils.clamp(this.held + (this.still > 0 ? 6 : -6) * (fresh ? 1 : dt), 0, 1);
     // (The character's own place tells: the model in it moves up and down with the blend.)
-    const above = model.parent!.matrixWorld.elements[13]! - drawnHeight(x, z);
+    const above = model.parent!.matrixWorld.elements[13]! - underfoot(x, z);
     const aloft = MathUtils.smoothstep(above, 0.06, 0.16);
     const rests = feet.filter((f) => f.step < 0 || !f.extra);
     const hangs = Math.min(...rests.flatMap((f) => [this.over(f, 0), this.over(f, 1)]));
@@ -569,7 +609,7 @@ export class Carriage extends Bone {
     for (const end of f.sole) {
       knee.copy(end).applyMatrix4(f.foot.matrixWorld);
       knee.sub(ankle.setFromMatrixPosition(f.foot.matrixWorld)).applyAxisAngle(UP, yaw);
-      y = Math.max(y, drawnHeight(at.x + knee.x, at.z + knee.z) - knee.y);
+      y = Math.max(y, underfoot(at.x + knee.x, at.z + knee.z) - knee.y);
     }
     return y;
   }
@@ -619,7 +659,7 @@ export class Carriage extends Bone {
   private yields(): void {
     for (const f of this.feet) {
       Object.assign(f.from, { x: f.x, z: f.z, yaw: f.yaw });
-      const due = f.ankle.y + drawnHeight(f.drawn.x, f.drawn.z) - drawnHeight(f.ankle.x, f.ankle.z);
+      const due = f.ankle.y + underfoot(f.drawn.x, f.drawn.z) - underfoot(f.ankle.x, f.ankle.z);
       f.over = f.drawn.y - due;
       f.kept = f.on >= 0;
     }
@@ -741,7 +781,7 @@ export class Carriage extends Bone {
   /** How high an end of a sole is over the ground as drawn, in its clip. */
   private over(f: Foot, i: 0 | 1): number {
     const p = points[i].copy(f.sole[i]).applyMatrix4(f.foot.matrixWorld);
-    return p.y - drawnHeight(p.x, p.z);
+    return p.y - underfoot(p.x, p.z);
   }
 
   /** Where a foot is drawn: held to the ground while its clip has it down, and else on its way back. */
@@ -875,14 +915,14 @@ export class Carriage extends Bone {
         : 0;
     f.drawn.set(f.ankle.x + f.x, f.ankle.y + rise, f.ankle.z + f.z);
     // The ground may lie otherwise there than under the clip's foot.
-    f.drawn.y += drawnHeight(f.drawn.x, f.drawn.z) - drawnHeight(f.ankle.x, f.ankle.z);
+    f.drawn.y += underfoot(f.drawn.x, f.drawn.z) - underfoot(f.ankle.x, f.ankle.z);
     f.drawn.y += f.over;
     // However low its clip has it, and whichever way the slope runs there, its sole stays above.
     let lowest = 1;
     for (const end of f.sole) {
       knee.copy(end).applyMatrix4(f.foot.matrixWorld).sub(f.ankle).applyAxisAngle(UP, f.yaw);
       knee.add(f.drawn);
-      lowest = Math.min(lowest, knee.y - drawnHeight(knee.x, knee.z));
+      lowest = Math.min(lowest, knee.y - underfoot(knee.x, knee.z));
     }
     // Nor is one that stands far off the ground.
     if (f.on >= 0 && this.still <= 0) f.drawn.y -= Math.max(0, lowest - 0.02);

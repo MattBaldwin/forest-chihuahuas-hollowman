@@ -113,6 +113,7 @@ import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { lookTrial } from './look-trial/flag';
 import type { LookTrial } from './look-trial/look-trial';
+import type { NewPeople } from './look-trial/people';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
@@ -182,6 +183,9 @@ export function createGameScene({
   let vegetation: VegetationView | null = null;
   /** The stylized look trial (#315, `?look=trial` in review builds): replaces the world as drawn. */
   let trial: LookTrial | null = null;
+  /** The new people (#326, `?people=new` in review builds, and with the trial). */
+  let people: NewPeople | null = null;
+  let followPeople: ((view: PlayerView) => void) | null = null;
   let canopyShade: CanopyShade | null = null;
   let shafts: SunShafts | null = null;
   let forestMapsHeld = false;
@@ -382,7 +386,8 @@ export function createGameScene({
       // Players, and any other fighter (drawn as a stand-in until creatures have models, #44).
       const isPlayer = entity.kind === 'PLAYER';
       if (!isPlayer && !entity.combat) continue;
-      const view = new PlayerView(rigs);
+      const view = new PlayerView(isPlayer ? rigs : (people?.hollowed ?? rigs));
+      followPeople?.(view);
       view.groundAt = groundAt;
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
@@ -732,6 +737,24 @@ export function createGameScene({
         for (const o of [terrain.root, vegetation.root, lantern.scene, ...gathering.roots])
           o.removeFromParent();
         shafts?.mesh.removeFromParent();
+      }
+      if (
+        import.meta.env.DEV ||
+        import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
+        import.meta.env.VITE_TEST_KIT === 'on'
+      ) {
+        const { NewPeople, newPeople } = await import('./look-trial/people');
+        const asked = trial ? 'new' : newPeople(location.search);
+        if (asked) {
+          people = await NewPeople.load(
+            loadedRigs,
+            trial ? null : groundAt,
+            trial ? rigs : undefined,
+          );
+          rigs = people.players;
+          if (asked === 'player') people.hollowed = loadedRigs;
+          followPeople = NewPeople.follow;
+        }
       }
       syncViews({ added: [...session.mirror.ids()], removed: [] });
 
@@ -1176,6 +1199,7 @@ export function createGameScene({
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
         trial?.light(atmosphere.moon.key, atmosphere.moon.sky, atmosphere.look.sky.daylight, dt);
         trial?.cull(camera.camera, walkedTo);
+        people?.shine(atmosphere.look.sky.daylight);
         shafts?.update(atmosphere.look, camera.camera.position);
         // `?debug=gl&nopost` skips the post stack to bisect a broken frame (#191).
         if (glDebugFlags().nopost) renderer.render(scene, camera.camera);
@@ -1265,6 +1289,8 @@ export function createGameScene({
       vegetation = null;
       shafts?.dispose();
       shafts = null;
+      people?.dispose();
+      people = followPeople = null;
       trial?.dispose();
       trial = null;
       views.lift = null;
