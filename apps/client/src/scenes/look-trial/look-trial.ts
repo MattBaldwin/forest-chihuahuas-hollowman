@@ -118,6 +118,8 @@ interface Placed {
 
 /** How far detail reaches on the Low preset, against 1 on the others. */
 const LOW_DETAIL = 0.42;
+/** What people made keeps its finest model out to here (m), on Low and otherwise. */
+const KEEP = { low: 6, high: 12 } as const;
 
 /**
  * The look trial's scene (#315): replaces the terrain, forest, sites and sky of the real game when
@@ -148,12 +150,14 @@ export class LookTrial {
   private readonly figures: FigureSet;
   private readonly stalker: Stalker;
   private readonly shadows: boolean;
+  private readonly keep: number;
 
   constructor(quality: QualityPreset, player: TrialPlayer, figures: Figures) {
     const { drawDistance, shadows, moonShadowExtent } = quality;
     // On Low the far treelines (`sky.ts`) stand in for trees past about 63 m.
     this.farthest = quality.level === 'LOW' ? 63 / LOW_DETAIL : 400;
     this.shadows = shadows;
+    this.keep = quality.level === 'LOW' ? KEEP.low : KEEP.high;
     this.plants = new Scatter(
       quality.level === 'LOW' ? LOW_DETAIL : 1,
       shadows ? moonShadowExtent + 10 : 0,
@@ -330,7 +334,12 @@ export class LookTrial {
               ]
             : [{ geometry, until: 400 }],
           [{ x, z, yaw, size }],
-          { cell: reach, reach, casters: [{ geometry: shade, material: m, depth: this.gaps }] },
+          {
+            cell: reach,
+            reach,
+            keep: this.keep,
+            casters: [{ geometry: shade, material: m, depth: this.gaps }],
+          },
         );
       }
       for (const [geometry, m] of [
@@ -441,6 +450,7 @@ export class LookTrial {
       casters?: Caster[];
       castWithin?: number;
       from?: number;
+      keep?: number;
     } = {},
   ): void {
     const matrices = new Float32Array(at.length * 16);
@@ -467,8 +477,8 @@ export class LookTrial {
       const k = p.tint ?? 0;
       colors.set([1 + k * 0.7, 1 + k * 0.25, 1 - k * 0.35], i * 3);
     });
-    const { cell = 3, reach = 1.2, casters, castWithin, from } = o;
-    this.plants.add({ material, levels, casters, castWithin, from, matrices, colors, cell, reach });
+    const { sink: _sink, tilt: _tilt, cell = 3, reach = 1.2, ...rest } = o;
+    this.plants.add({ material, levels, matrices, colors, cell, reach, ...rest });
   }
 
   private forest(leaves: Material, wood: Material, pale: Material, pine: Material): void {
@@ -668,6 +678,7 @@ export class LookTrial {
           {
             cell: 1,
             reach: 3.6,
+            keep: this.keep,
             casters: [{ geometry: far, material: props, depth: this.gaps }],
           },
         );
@@ -726,6 +737,7 @@ export class LookTrial {
       {
         cell: 1,
         reach: 6.5,
+        keep: this.keep,
         casters: [{ geometry: strungFar, material: props, depth: this.gaps }],
       },
     );
@@ -743,7 +755,7 @@ export class LookTrial {
             ]
           : [{ geometry: solid(geometry), until: 24 }],
         set,
-        { cell: 1, reach: 6.4 },
+        { cell: 1, reach: 6.4, keep: this.keep },
       );
   }
 

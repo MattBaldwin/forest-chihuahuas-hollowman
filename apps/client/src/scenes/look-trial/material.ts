@@ -650,9 +650,13 @@ const FINISH = /* glsl */ `
   float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
   // Shadows go to ink blue, and what the moon strikes to silver.
   vec3 ltVeil = mix( vec3( 0.42, 0.86, 1.62 ), vec3( 0.86, 1.02, 1.16 ), smoothstep( 0.03, 0.22, ltL ) );
-  outgoingLight = mix( outgoingLight, ltL * mix( ltVeil, vec3( 1.75, 0.86, 0.3 ), smoothstep( 0.0, 0.3, ltLit ) ), 0.66 * ( 1.0 - ltDay ) * ltCool );
+  // It takes over by its share of the light and no sooner, or a lamp would leave the grass darker.
+  vec3 ltFire = LIT * vec3( 1.0, 0.5, 0.17 ) * ltLit;
+  float ltFlame = dot( ltFire, vec3( 0.2126, 0.7152, 0.0722 ) );
+  ltVeil = mix( ltVeil, vec3( 1.75, 0.86, 0.3 ), ltFlame / ( ltFlame + ltL + 1e-4 ) );
+  outgoingLight = mix( outgoingLight, ltL * ltVeil, 0.66 * ( 1.0 - ltDay ) * ltCool );
   outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.48, 0.62, ltDay ) + ltDark, ltDk );
-  outgoingLight += LIT * vec3( 1.0, 0.5, 0.17 ) * ltLit;
+  outgoingLight += ltFire;
   outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk );
 `;
 /** All of a prop goes at one pace: a pale candle or a moonlit rim would outlast the rest. */

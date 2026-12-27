@@ -54,7 +54,10 @@ float ltLampLight( vec3 at, vec3 n ) {
     if ( lamp.w < 0.5 ) break;
     vec3 to = lamp.xyz - at;
     float d2 = dot( to, to );
-    float lit = 0.35 + 0.65 * max( dot( n, to ) * inversesqrt( d2 + 1e-4 ), 0.0 );
+    float far = inversesqrt( d2 + 1e-4 );
+    float lit = 0.35 + 0.65 * max( dot( n, to ) * far, 0.0 );
+    // The ground under a lamp is dark earth and moss: it gets more, or the pool would be a hole.
+    lit *= 1.0 + 2.0 * max( n.y, 0.0 ) * max( to.y * far, 0.0 );
     sum += lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );
   }
   return 1.9 * ( 1.0 - ltDay ) * sum;
