@@ -609,18 +609,22 @@ export class PingMarkerLayer {
     height: number,
   ): boolean {
     ground.set(ping.x, ping.y, ping.z).project(camera);
-    let fx = (ground.x + 1) * 0.5 * width;
+    const fx = (ground.x + 1) * 0.5 * width;
     const fy = (1 - ground.y) * 0.5 * height;
-    // #296 round 11: the foot never lands on the local player. With the teammate behind them,
-    // it goes to the nearer side of the player's outline, held there while it stays hidden.
+    // #296 round 11: the foot never lands on the local player. Round 12 blind review: moved
+    // aside, it stood on empty ground and named nothing. With the teammate behind the player,
+    // the disc stands beside the player instead, with no stem or foot, its arrow aimed at where
+    // the body lies behind them (held on one side while it stays hidden).
     if (me) {
       const g = FOOT_CLEAR;
       const hidden = fx > me.left - g && fx < me.right + g && fy > me.top - g && fy < me.bottom + g;
       if (hidden) {
         if (m.side === 0) m.side = fx < (me.left + me.right) / 2 ? -1 : 1;
-        fx = m.side < 0 ? me.left - g - RING_RADIUS : me.right + g + RING_RADIUS;
-      } else m.side = 0;
-    } else m.side = 0;
+        return this.placeBehind(m, fx, fy, me, controls, placed, width, height);
+      }
+    }
+    m.side = 0;
+    this.setBehind(m, false);
     // The disc starts clear above the body (never on it), then rises clear of everything else.
     const base = Math.min(fy, body.top) - LIFT_GAP - RING_RADIUS - RING_STEM_MIN;
     const keepOff = [...controls, body, ...(me ? [me] : []), ...placed];
@@ -650,6 +654,46 @@ export class PingMarkerLayer {
     m.root.style.transform = `translate3d(${fx.toFixed(1)}px, ${by.toFixed(1)}px, 0)`;
     m.stem.style.height = `${Math.max(0, fy - by - RING_RADIUS).toFixed(1)}px`;
     return true;
+  }
+
+  /**
+   * A teammate hidden behind the local player (round 12 blind review): the disc beside the
+   * player at the body's height, clear of the controls and other discs, with the edge form's
+   * arrow (no stem, no foot) aimed at where the body lies. False when no clear spot is on screen.
+   */
+  private placeBehind(
+    m: Marker,
+    fx: number,
+    fy: number,
+    me: ScreenBox,
+    controls: readonly ScreenBox[],
+    placed: ScreenBox[],
+    width: number,
+    height: number,
+  ): boolean {
+    const x =
+      m.side < 0 ? me.left - FOOT_CLEAR - RING_RADIUS : me.right + FOOT_CLEAR + RING_RADIUS;
+    const y0 = Math.min(fy, me.bottom - RING_RADIUS);
+    const keepOff = [...controls, me, ...placed];
+    const need = liftClear(x, y0, RING_RADIUS, keepOff, LIFT_GAP, RING_LIFT_MAX);
+    const edge = this.edgeLine(width, height);
+    const y = y0 - need;
+    if (need >= RING_LIFT_MAX || x < edge.left || x > edge.right || y < edge.top) return false;
+    placed.push(disc(x, y, RING_RADIUS));
+    m.lift = 0;
+    m.liftTo = 0;
+    m.tooHigh = false;
+    this.showEdge(m, true);
+    this.setBehind(m, true);
+    m.root.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    m.arrow.style.transform = `rotate(${Math.atan2(fy - y, fx - x).toFixed(3)}rad)`;
+    return true;
+  }
+
+  private setBehind(m: Marker, behind: boolean): void {
+    if ((m.root.dataset.behind === 'true') === behind) return;
+    if (behind) m.root.dataset.behind = 'true';
+    else delete m.root.dataset.behind;
   }
 
   /**
