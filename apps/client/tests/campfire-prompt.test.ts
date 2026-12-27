@@ -22,10 +22,12 @@ import {
 /** What items do for a fire, from the real content (never by id in the code under test). */
 const fireUse: FireUse = (id) => gameContent().get(ItemType, id)?.fire;
 const burning = { entityId: 50, lit: true, fuel: 100, fuelMax: 600 };
-const pack = (...ids: string[]): InventoryState => ({
-  capacity: 8,
-  slots: [...ids.map((itemId) => ({ itemId, count: 1 })), null],
-});
+const pack = (...ids: string[]): InventoryState =>
+  // A stand-in pack: the prompt reads only item ids (other stack fields vary by branch).
+  ({
+    capacity: 8,
+    slots: [...ids.map((itemId, i) => ({ itemId, count: 1, instanceId: i + 1 })), null],
+  }) as unknown as InventoryState;
 const fuels = gameContent()
   .all(ItemType)
   .filter((d) => (d.fire?.fuelSeconds ?? 0) > 0)
