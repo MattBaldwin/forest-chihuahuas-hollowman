@@ -601,11 +601,6 @@ export class CharacterView {
     return this.swings?.across ?? 0;
   }
 
-  /** Its blow is drawn as over, or as good as: only the way back is left. */
-  get spent(): boolean {
-    return this.swings !== null && this.swings.playing && this.swings.drawnPhase >= FOLLOWED[0];
-  }
-
   /** An authored swing is playing (its settle included). */
   get swinging(): boolean {
     return this.swings?.playing ?? false;
