@@ -135,7 +135,10 @@ export function sparDownsYou(search: string, allowed = DEBUG_HANDLES): boolean {
 export function sparDeathRules(rules: DeathRulesDef, search = ''): DeathRulesDef {
   // `&sparBleed=real` (#296 round 10 review): the content's own bleed-out, so a capture shows
   // its ring full, half gone and in its last quarter at the real pace. Blows still don't shorten it.
-  if (new URLSearchParams(search).get('sparBleed') === 'real') return { ...rules, hitSeconds: 0 };
+  // Round 12 blind review: the team's length (40 s), alone too. Single player marks every downed
+  // player alone (8 s), so the teen's ring was drawn over 8 s, not the 40 s a teammate has.
+  if (new URLSearchParams(search).get('sparBleed') === 'real')
+    return { ...rules, aloneBleedOutSeconds: rules.bleedOutSeconds, hitSeconds: 0 };
   return { ...rules, bleedOutSeconds: 600, aloneBleedOutSeconds: 600, hitSeconds: 0 };
 }
 
