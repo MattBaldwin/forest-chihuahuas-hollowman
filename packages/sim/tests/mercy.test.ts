@@ -74,10 +74,10 @@ describe('a beaten player is let be (#394)', () => {
   it.each([
     ['is put down again and again without these rules', { winnersLeave: false, peaceSeconds: 0 }],
     ['is put down once or twice with them', {}],
-  ])('one who does nothing for two minutes of the night %s', (_name, rules) => {
+  ])('one who does nothing for a minute and a half of the night %s', (_name, rules) => {
     const g = game({ rules });
     g.night();
-    g.run(120);
+    g.run(90);
     const downs = g.count('PLAYER_DOWNED', 'DOWNED');
     if ('winnersLeave' in rules) expect(downs).toBeGreaterThan(3);
     else {

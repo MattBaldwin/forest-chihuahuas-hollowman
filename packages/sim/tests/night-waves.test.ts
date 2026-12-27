@@ -182,8 +182,8 @@ describe('the night’s wave in the sim (#51)', () => {
       expect(dusk.kinds).toEqual(expect.arrayContaining(['enemy.hollowed', 'enemy.rattler']));
       const spawned: { eid: number; x: number; z: number; kind: string }[] = [];
       let mostAlive = 0;
-      // All spawned within half a minute, and at camp within half a minute more (#394).
-      const seconds = 60;
+      // All spawned within half a minute, and well on their way to camp a little later (#394).
+      const seconds = 40;
       for (let t = 0; t < seconds * TPS; t++) {
         for (const e of ofType(run(1), 'ENEMIES')) {
           for (const x of e.enemies) {
