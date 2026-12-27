@@ -518,14 +518,16 @@
 }
 
 /*
- * Round 12 blind review: the first refused press of a tired spell says why, in words, above the
- * button (`TiredWord`): it fades in, holds, and fades out. Later presses in the spell only shake.
+ * Round 12 blind review: the first refused press of a tired spell says why, in words, beside the
+ * button on the screen's inner side (`TiredWord`; above it, Jump covered the words): it fades in,
+ * holds, and fades out. Later presses in the spell only shake.
  */
 .tiredWord {
   position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  translate: -50% 0;
+  top: 50%;
+  right: calc(100% + 8px);
+  translate: 0 -50%;
+  z-index: 1;
   display: none;
   padding: 4px 9px;
   border-radius: 6px;
@@ -541,6 +543,16 @@
   white-space: nowrap;
   color: var(--color-ink);
   pointer-events: none;
+}
+
+[data-mirror='true'] .tiredWord {
+  right: auto;
+  left: calc(100% + 8px);
+}
+
+/* Over its neighbours while it speaks, so no other button covers the words. */
+.button[data-said='true'] {
+  z-index: 3;
 }
 
 .button[data-said='true'] .tiredWord {

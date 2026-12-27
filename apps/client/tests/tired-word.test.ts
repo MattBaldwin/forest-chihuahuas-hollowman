@@ -18,13 +18,17 @@ describe('"Too tired" at a refused press (#296 round 12 blind review)', () => {
     expect(w.press(true)).toBe(true);
   });
 
-  it('is drawn above the button, in the HUD panel look, and never takes a touch', () => {
+  it('is drawn beside the button on the inner side, over its neighbours, and never takes a touch', () => {
     const css = readFileSync(
       fileURLToPath(new URL('../src/ui/touch/TouchControls.module.css', import.meta.url)),
       'utf8',
     );
     const rule = css.slice(css.indexOf('.tiredWord {')).split('}')[0]!;
-    expect(rule).toMatch(/bottom: calc\(100% \+/);
+    expect(rule).toMatch(/right: calc\(100% \+ 8px\)/);
+    expect(css).toMatch(
+      /\[data-mirror='true'\] \.tiredWord \{\s*right: auto;\s*left: calc\(100% \+ 8px\)/,
+    );
+    expect(css).toMatch(/\.button\[data-said='true'\] \{\s*z-index: 3;/);
     expect(rule).toMatch(/pointer-events: none/);
     expect(rule).toMatch(/display: none/);
     expect(css).toMatch(/\.button\[data-said='true'\] \.tiredWord \{[^}]*display: block/);
