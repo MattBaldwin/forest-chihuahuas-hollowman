@@ -443,3 +443,15 @@ describe('the tail meets the ring sideways (#296 round 12 review)', () => {
     expect(s.top + s.height).toBeLessThanOrEqual(390 - 21);
   });
 });
+
+describe('the tag keeps clear of the HUD cards (#393: in a fight "Cooler" slid under the health card)', () => {
+  it('upright, an object just under the top bar: the tag is never under the health card', () => {
+    // The health card in a fight, taller than the top band allows for.
+    const health = { left: 20, top: 59, right: 210, bottom: 175 };
+    const target = { left: 60, top: 180, right: 150, bottom: 240 };
+    // Without the card in the list the tag went above the object, at 138..166: under the card.
+    expect(overlaps(box(placeTag(target, up, SIZE)!), health)).toBe(true);
+    const s = placeTag(target, { ...up, keepClear: [health] }, SIZE)!;
+    expect(overlaps(box(s), health)).toBe(false);
+  });
+});

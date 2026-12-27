@@ -198,6 +198,9 @@ interface HoldCue {
   advance?: number;
 }
 
+/** How often the HUD's card boxes are measured again for the tag, ms (they change slowly). */
+const HUD_BOXES_MS = 250;
+
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
  * a Web Worker (single player) or a Colyseus room (multiplayer, connected in the lobby). Characters render from snapshots,
@@ -382,7 +385,8 @@ export function createGameScene({
       crosshairY: ((1 - camera.crosshairNdcY) / 2) * height,
       portrait: height > width && coarse.matches,
       touch: inputModeStore.getState().mode === 'TOUCH',
-      keepClear: touchButtonBoxes(),
+      // The touch buttons, and the HUD's cards (#393: in a fight a name slid under the health card).
+      keepClear: [...touchButtonBoxes(), ...hudCardBoxes()],
       player,
       safe: safeInsets(),
       ring: rect && bounds ? projectRing(bounds, width, height) : null,
@@ -415,6 +419,20 @@ export function createGameScene({
   let buttonBoxes: ScreenRect[] = [];
   let buttonBoxesAt = -Infinity;
   let buttonBoxesSize = '';
+  /** The HUD's cards (`data-keep-clear`): health, the clock, the top buttons, the guide line. */
+  let hudBoxes: readonly ScreenRect[] = [];
+  let hudBoxesAt = -Infinity;
+  const hudCardBoxes = (): readonly ScreenRect[] => {
+    const now = performance.now();
+    if (now - hudBoxesAt < HUD_BOXES_MS) return hudBoxes;
+    hudBoxesAt = now;
+    hudBoxes = Array.from(document.querySelectorAll<HTMLElement>('[data-keep-clear]'), (el) =>
+      el.getBoundingClientRect(),
+    )
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
+    return hudBoxes;
+  };
   const touchButtonBoxes = (): readonly ScreenRect[] => {
     const now = performance.now();
     // Armed and unarmed have their own places (#296 round 4), and buttons show and hide with the

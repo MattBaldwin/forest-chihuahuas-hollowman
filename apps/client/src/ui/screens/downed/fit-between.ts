@@ -14,9 +14,11 @@ export const FIT_GAP = 8;
 /**
  * Where a centred card goes so it covers none of `others` beside it (#296 round 9: sideways in
  * Safari's 750 px, "You're down" reached the clock card). Only `others` level with the card
- * count; those left of the screen's middle bound it on the left, the rest on the right. Null
- * when the card covers none of them as it is. Otherwise its left edge and width: as wide as it
- * was if that fits, centred in the room between them, never narrower than `minWidth`.
+ * count; those left of the screen's middle bound it on the left, the rest on the right. One
+ * across the middle is not beside it, and no move sideways clears it: it does not count (#393:
+ * upright, the guide line pushed the woke card half off the left edge). Null when the card covers
+ * none of them as it is. Otherwise its left edge and width: as wide as it was if that fits,
+ * centred in the room between them, never narrower than `minWidth`, and always on screen.
  */
 export function fitBetween(
   card: Box,
@@ -24,18 +26,24 @@ export function fitBetween(
   viewportWidth: number,
   minWidth = 240,
 ): { left: number; width: number } | null {
-  const level = others.filter((o) => o.bottom > card.top && o.top < card.bottom);
+  const mid = viewportWidth / 2;
+  const level = others.filter(
+    (o) => o.bottom > card.top && o.top < card.bottom && (o.right <= mid || o.left >= mid),
+  );
   const covers = level.some((o) => o.left < card.right && o.right > card.left);
   if (!covers) return null;
-  const mid = viewportWidth / 2;
   let from = 0;
   let to = viewportWidth;
   for (const o of level) {
     if ((o.left + o.right) / 2 < mid) from = Math.max(from, o.right + FIT_GAP);
     else to = Math.min(to, o.left - FIT_GAP);
   }
-  const width = Math.max(minWidth, Math.min(card.right - card.left, to - from));
-  return { left: from + (to - from - width) / 2, width };
+  const width = Math.min(
+    viewportWidth - 2 * FIT_GAP,
+    Math.max(minWidth, Math.min(card.right - card.left, to - from)),
+  );
+  const left = from + (to - from - width) / 2;
+  return { left: Math.max(FIT_GAP, Math.min(viewportWidth - FIT_GAP - width, left)), width };
 }
 
 /**
