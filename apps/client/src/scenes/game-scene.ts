@@ -725,6 +725,7 @@ export function createGameScene({
         rigs = trial.player.dress(loadedRigs);
         views.lift = wilds.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
         gathering.lift = (x, z) => drawn.heightAt(x, z) - queries.heightAt(x, z);
+        gathering.settled = drawn.stamped;
         for (const root of gathering.roots) drawn.found(root);
         campfire.root.position.y = drawn.heightAt(0, 0);
         campfire.root.traverse((o) => {

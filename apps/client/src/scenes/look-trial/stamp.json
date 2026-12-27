@@ -839,71 +839,53 @@
     [33.962, -24.377, -1.538, 2.727, 0.55, 2.6]
   ],
   "nodes": [
-    { "node": "resource-node.deadfall-pile", "x": 9.449, "z": 4.682, "yaw": 0.273, "size": 1.214 },
+    { "node": "resource-node.deadfall-pile", "x": 6.774, "z": 3.352, "yaw": 2.919, "size": 1.048 },
     {
       "node": "resource-node.deadfall-pile",
-      "x": -5.949,
-      "z": -13.034,
-      "yaw": 4.105,
-      "size": 1.115
+      "x": -3.212,
+      "z": -18.416,
+      "yaw": 2.167,
+      "size": 1.206
+    },
+    { "node": "resource-node.deadfall-pile", "x": 0.1, "z": -29.129, "yaw": 3.28, "size": 1.025 },
+    {
+      "node": "resource-node.deadfall-pile",
+      "x": -0.129,
+      "z": -38.411,
+      "yaw": 0.303,
+      "size": 1.039
     },
     {
       "node": "resource-node.deadfall-pile",
-      "x": 11.832,
-      "z": -27.275,
-      "yaw": 1.146,
-      "size": 1.105
+      "x": -5.251,
+      "z": -58.267,
+      "yaw": 1.065,
+      "size": 1.213
     },
-    { "node": "resource-node.deadfall-pile", "x": -3.113, "z": -42.095, "yaw": 6.11, "size": 1.28 },
-    {
-      "node": "resource-node.deadfall-pile",
-      "x": 2.911,
-      "z": -52.036,
-      "yaw": 2.375,
-      "size": 1.114
-    },
-    { "node": "resource-node.loose-stones", "x": 7.562, "z": 1.825, "yaw": 3.231, "size": 1.279 },
-    {
-      "node": "resource-node.loose-stones",
-      "x": -3.405,
-      "z": -20.362,
-      "yaw": 5.158,
-      "size": 1.231
-    },
-    {
-      "node": "resource-node.loose-stones",
-      "x": -1.143,
-      "z": -34.934,
-      "yaw": 1.983,
-      "size": 1.171
-    },
-    {
-      "node": "resource-node.loose-stones",
-      "x": -3.853,
-      "z": -57.957,
-      "yaw": 5.921,
-      "size": 1.165
-    },
-    { "node": "resource-node.dry-reeds", "x": 7.121, "z": -12.495, "yaw": 5.432, "size": 1.163 },
-    { "node": "resource-node.dry-reeds", "x": -2.957, "z": -23.801, "yaw": 0.994, "size": 1.264 },
-    { "node": "resource-node.dry-reeds", "x": -2.951, "z": -38.498, "yaw": 5.589, "size": 0.994 },
-    { "node": "resource-node.dry-reeds", "x": 3.802, "z": -56.468, "yaw": 2.583, "size": 1.082 },
+    { "node": "resource-node.loose-stones", "x": 6.153, "z": 10.252, "yaw": 4.599, "size": 1.185 },
+    { "node": "resource-node.loose-stones", "x": -5.994, "z": -21.002, "yaw": 2.703, "size": 1 },
+    { "node": "resource-node.loose-stones", "x": 10.725, "z": -37.48, "yaw": 2.156, "size": 1.267 },
+    { "node": "resource-node.loose-stones", "x": -3.09, "z": -49.478, "yaw": 0.459, "size": 1.124 },
+    { "node": "resource-node.dry-reeds", "x": -4.486, "z": -13.278, "yaw": 1.659, "size": 1.256 },
+    { "node": "resource-node.dry-reeds", "x": -1.414, "z": -25.541, "yaw": 4.548, "size": 1.179 },
+    { "node": "resource-node.dry-reeds", "x": -4.427, "z": -40.545, "yaw": 1.589, "size": 1.134 },
+    { "node": "resource-node.dry-reeds", "x": -2.995, "z": -45.105, "yaw": 1.414, "size": 1.115 },
     {
       "node": "resource-node.fallen-hardwood",
-      "x": -6.374,
-      "z": -16.574,
-      "yaw": 5.223,
-      "size": 1.211
+      "x": 7.567,
+      "z": -24.842,
+      "yaw": 2.151,
+      "size": 1.159
     },
     {
       "node": "resource-node.fallen-hardwood",
-      "x": -5.255,
-      "z": -50.961,
-      "yaw": 0.808,
-      "size": 1.293
+      "x": -7.775,
+      "z": -50.873,
+      "yaw": 4.894,
+      "size": 1.147
     },
-    { "node": "resource-node.rusted-scrap", "x": 0.379, "z": -27.677, "yaw": 3.2, "size": 1.206 },
-    { "node": "resource-node.rusted-scrap", "x": -5.207, "z": -61.971, "yaw": 0.306, "size": 1.158 }
+    { "node": "resource-node.rusted-scrap", "x": 3.966, "z": -18.05, "yaw": 0.594, "size": 1.025 },
+    { "node": "resource-node.rusted-scrap", "x": 2.042, "z": -54.838, "yaw": 2.113, "size": 1.031 }
   ],
   "sites": [
     {
@@ -914,9 +896,9 @@
           "part": "poi-part.supply-crate",
           "slot": "LOOT",
           "loot": 2,
-          "x": 4.93,
-          "z": 5.369,
-          "yaw": 6.257,
+          "x": 4.316,
+          "z": 5.79,
+          "yaw": 4.293,
           "solid": { "radius": 0.42, "height": 0.5 }
         }
       ]
@@ -929,9 +911,9 @@
           "part": "poi-part.overturned-cooler",
           "slot": "BELONGINGS",
           "loot": 1,
-          "x": 3.979,
-          "z": -17.563,
-          "yaw": 2.429,
+          "x": 1.869,
+          "z": -14.755,
+          "yaw": 1.486,
           "solid": { "radius": 0.32, "height": 0.4 }
         }
       ]
@@ -944,9 +926,9 @@
           "part": "poi-part.spilled-backpack",
           "slot": "BELONGINGS",
           "loot": 1,
-          "x": 7.624,
-          "z": -30.186,
-          "yaw": 1.276
+          "x": 6.328,
+          "z": -32.866,
+          "yaw": 1.402
         }
       ]
     },
@@ -958,9 +940,9 @@
           "part": "poi-part.supply-crate",
           "slot": "LOOT",
           "loot": 1,
-          "x": -2.896,
-          "z": -47.8,
-          "yaw": 1.474,
+          "x": -2.502,
+          "z": -54.651,
+          "yaw": 0.542,
           "solid": { "radius": 0.42, "height": 0.5 }
         }
       ]

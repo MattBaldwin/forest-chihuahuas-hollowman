@@ -87,7 +87,8 @@ export function stampOf(posts: readonly Post[], slabs: readonly Slab[], seed: st
         part,
         slot,
         loot,
-        ...spot(spread(i, FINDS.length, 0.3), 1.9, 4.5, solid?.radius ?? 0.4),
+        // At the way's edge: whoever walks by has it before them.
+        ...spot(spread(i, FINDS.length, 0.3), 1.35, 1.9, solid?.radius ?? 0.4),
         ...(solid ? { solid } : {}),
       },
     ],
