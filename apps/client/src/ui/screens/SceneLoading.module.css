@@ -1,20 +1,25 @@
 /*
- * While a scene loads (#353). Its own composition, in CSS only: an opaque night (near-black blue,
- * darkest at the edges) with one wide ember glow just under the line, as if a fire burned below
- * the words. It melts in over the screen that was tapped and melts out over the first game frame
- * (`--scene-fade`, set from `SCENE_FADE_MS`), so no frame is cut, blank or black.
+ * While a scene loads (#353): a still of the forest at night (`scene-loading/picture.ts`), the
+ * line in the picture's dark lower third, and under it one small ember mark for each real load
+ * step, lit when the step is done. Under the picture, a plain dark night, which is all there is
+ * when the picture hasn't arrived (it is never waited for); the picture fades in if it comes.
  *
- * Still, on purpose: any endless animation here (a breathing glow or line) made the load itself
- * about 0.5 s slower at a 4× CPU slowdown with software rendering, as the compositor redrew the
- * screen 60 times a second for the CPU the load needs. No grain either: Chrome dithers the
- * gradients, which show no rings on 3× captures even with the contrast stretched 8×.
+ * In, 250 ms: the tapped screen's text and buttons go first (`--held-fade`; its backdrop stays,
+ * so no frame is bare), then the picture and the words come together (`--fade-in`). Out over the
+ * game, 250 ms: the words go first (`--words-out`), then the picture (`--fade-out`). So no frame
+ * is cut, blank or black, and two screens' words never cross.
+ *
+ * Nothing moves endlessly: any endless animation here (a breathing glow, a sweeping line) made
+ * the load itself about 0.5 s slower at a 4× CPU slowdown with software rendering, as the
+ * compositor redrew the screen 60 times a second for the CPU the load needs. The marks only
+ * change when a step is done.
  */
 .root {
   position: absolute;
   inset: 0;
   z-index: 50;
   display: grid;
-  place-items: center;
+  grid-template-rows: 2fr 1fr;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
   pointer-events: auto;
@@ -30,33 +35,45 @@
     #070b10 70%,
     #04070a 100%
   );
-  animation: melt-in var(--scene-fade) ease-out both;
+  animation: melt-in var(--fade-in) ease-out var(--held-fade) both;
+}
+/*
+ * The tapped screen's own words and buttons go first; its backdrop stays until this covers it.
+ * Two levels down, as a screen's content may be `display: contents` (the menu sideways), which no
+ * opacity reaches. The time is written out (it is `SCENE_HELD_FADE_MS`): the tapped screen is not
+ * inside this one, so it can't read `--held-fade`.
+ */
+:global(*):has(~ .shown:not(.leaving)) > :global(*),
+:global(*):has(~ .shown:not(.leaving)) > :global(*) > :global(*) {
+  animation: held-out 90ms ease-in both;
 }
 /* Leaving: the game is ready and drawing under it, and taps already go to the game. */
 .leaving {
-  animation: melt-out var(--scene-fade) ease-in both;
+  animation: melt-out var(--fade-out) ease-in var(--words-out) both;
   pointer-events: none;
 }
-/* The fire under the words: a wide, soft core and a wider, fainter halo. */
-.shown::before {
-  content: '';
+.picture {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background-image:
-    radial-gradient(
-      ellipse min(78vw, 72vh) min(30vw, 26vh) at 50% calc(50% + min(7vw, 6vh)),
-      rgb(255 122 47 / 34%) 0%,
-      rgb(232 96 34 / 20%) 30%,
-      rgb(122 47 16 / 9%) 62%,
-      rgb(122 47 16 / 0%) 100%
-    ),
-    radial-gradient(
-      ellipse min(130vw, 120vh) min(62vw, 54vh) at 50% calc(50% + min(10vw, 9vh)),
-      rgb(255 122 47 / 7%) 0%,
-      rgb(122 47 16 / 4%) 45%,
-      rgb(122 47 16 / 0%) 100%
-    );
+  background: center / cover no-repeat;
+  opacity: 0;
+  transition: opacity 400ms ease-out;
+}
+.picture[data-ready='true'] {
+  opacity: 1;
+}
+.words {
+  grid-row: 2;
+  align-self: center;
+  justify-self: center;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+}
+.leaving .words {
+  animation: melt-out var(--words-out) ease-in both;
 }
 .line {
   margin: 0;
@@ -64,11 +81,33 @@
   font-weight: 400;
   font-size: var(--font-size-xl);
   line-height: 1.1;
-  color: var(--color-ink);
+  text-align: center;
+  /* Bone: warm, not the interface's grey-white. */
+  color: #e6dccb;
   text-shadow:
-    0 0 24px rgb(255 122 47 / 30%),
-    0 1px 2px rgb(0 0 0 / 80%);
-  animation: arrive var(--transition-slow) both;
+    0 0 28px rgb(0 0 0 / 85%),
+    0 0 60px rgb(0 0 0 / 60%);
+}
+/* One small ember mark a step: unlit, a faint dash; lit, a soft glow. */
+.steps {
+  display: flex;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  width: 18px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgb(230 220 203 / 16%);
+  transition:
+    background-color 300ms ease-out,
+    box-shadow 300ms ease-out;
+}
+.step[data-done='true'] {
+  background: var(--color-ember);
+  box-shadow: 0 0 6px rgb(255 122 47 / 55%);
 }
 @keyframes melt-in {
   from {
@@ -80,15 +119,14 @@
     opacity: 0;
   }
 }
-/* From 0.72: even arriving, the line keeps 6.9:1 against the brightest of the glow behind it. */
-@keyframes arrive {
-  from {
-    opacity: 0.72;
-    transform: translateY(4px);
+@keyframes held-out {
+  to {
+    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .line {
-    animation: none;
+  .picture,
+  .step {
+    transition: none;
   }
 }

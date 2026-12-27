@@ -6,8 +6,10 @@ import { pngLuminance } from '../support/png-luminance';
 /**
  * #353: from the tap on Single Player until the game is up, there is always something on screen
  * saying the game is loading: the menu for the first moments, then "Into the forest…" on its own
- * ember screen, which melts out over the first game frame. Never the bare backdrop, never a blank
- * or black frame. A scene change quicker than the delay shows no loading line at all. Checked
+ * screen, a still of the forest fetched while the menu was up, which melts out over the first game
+ * frame. Never the bare backdrop, never a blank or black frame. Its marks light only as the
+ * game's real load steps are done, and turning the phone while it loads changes the picture
+ * without waiting for it. A scene change quicker than the delay shows no loading line at all. Checked
  * on every animation frame the page runs and on every frame Chrome's screencast sends, with the
  * CPU slowed to stand in for a phone.
  */
@@ -32,6 +34,14 @@ interface Frame {
   /** The loading screen is up and opaque (shown, not melting out). */
   cover: boolean;
   leaving: boolean;
+  /** The picture's orientation, and whether it is showing (fetched and decoded). */
+  orientation: string;
+  picture: boolean;
+  /** How many of the step marks are lit. */
+  lit: number;
+  /** How visible the menu's Single Player button and the line really are, fades included. */
+  menuSeen: number;
+  lineSeen: number;
 }
 
 /** Record every animation frame, in the page, until `until` matches and `unless` doesn't. */
@@ -55,6 +65,11 @@ async function recordFrames(page: Page, until: string, unless = ''): Promise<voi
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
       };
+      const seen = (el: Element | null) => {
+        let o = el ? 1 : 0;
+        for (let e = el; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
+        return o;
+      };
       const frame = () => {
         const line = document.querySelector('[data-testid="scene-loading-line"]');
         const t = performance.now();
@@ -73,6 +88,17 @@ async function recordFrames(page: Page, until: string, unless = ''): Promise<voi
             ),
           ),
           leaving: !!document.querySelector('[data-testid="scene-loading"][data-leaving]'),
+          orientation:
+            document
+              .querySelector('[data-testid="scene-loading-picture"]')
+              ?.getAttribute('data-orientation') ?? '',
+          picture: !!document.querySelector(
+            '[data-testid="scene-loading-picture"][data-ready="true"]',
+          ),
+          menuSeen: seen(document.querySelector('[data-testid="menu-single-player"]')),
+          lineSeen: seen(line),
+          lit: document.querySelectorAll('[data-testid="scene-loading-steps"] [data-done="true"]')
+            .length,
         });
         const done = document.querySelector(stop) && !(but && document.querySelector(but));
         if (done) unsubscribe();
@@ -100,6 +126,8 @@ test('says the game is loading on every frame from the tap until the game is up'
   await acceptContentWarning(page);
   await expect(page.getByTestId('menu-single-player')).toBeVisible();
   await expect(page.getByTestId('loading-screen')).toBeHidden();
+  // The menu fetches the loading screen's picture for the way the screen is held.
+  await expect.poll(() => pictureFetched(page)).toBe(true);
   const cdp = await page.context().newCDPSession(page);
   const shots: Shot[] = [];
   cdp.on('Page.screencastFrame', (frame) => {
@@ -138,7 +166,19 @@ test('says the game is loading on every frame from the tap until the game is up'
   const lined = span.filter((f) => f.line);
   expect(lined.length).toBeGreaterThan(0);
   expect(lined.every((f) => f.line === 'Into the forest…')).toBe(true);
-  expect(Math.min(...lined.map((f) => f.lineOpacity))).toBeGreaterThanOrEqual(0.5);
+  // The menu's words have gone before the loading screen's come: never both at once.
+  const crossed = span.filter((f) => f.menuSeen > 0.05 && f.lineSeen > 0.05);
+  expect(crossed, JSON.stringify(crossed.slice(0, 2))).toEqual([]);
+  // (Melting out, the words go first, on purpose.)
+  const steady = lined.filter((f) => !f.leaving);
+  expect(Math.min(...steady.map((f) => f.lineOpacity))).toBeGreaterThanOrEqual(0.5);
+  // Fetched while the menu was up, the picture is there from the first frame the screen shows.
+  expect(span.filter((f) => f.line && !f.picture)).toEqual([]);
+  // The marks only ever light, one step at a time, and all four have lit once the game is up.
+  const lit = span.filter((f) => f.line).map((f) => f.lit);
+  expect(lit.every((n, i) => i === 0 || n >= lit[i - 1]!)).toBe(true);
+  expect(span.find((f) => f.leaving)?.lit).toBe(4);
+  note(`marks lit: ${[...new Set(lit)].join(' → ')}`);
   // The line never comes up before the change has taken 300 ms.
   const first = span.find((f) => f.line)!;
   expect(first.sinceLoad).toBeGreaterThanOrEqual(300);
@@ -157,6 +197,45 @@ test('says the game is loading on every frame from the tap until the game is up'
   );
   expect(blank, JSON.stringify(blank.slice(0, 3))).toEqual([]);
 });
+
+test('turning the phone while the game loads changes the picture and waits for nothing', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await acceptContentWarning(page);
+  await expect(page.getByTestId('menu-single-player')).toBeVisible();
+  await expect.poll(() => pictureFetched(page)).toBe(true);
+  await recordFrames(page, '[data-testid="game-hud"]', '[data-testid="scene-loading"]');
+  await page.getByTestId('menu-single-player').click();
+  const picture = page.getByTestId('scene-loading-picture');
+  await expect(picture).toHaveAttribute('data-orientation', 'portrait');
+  await expect(picture).toHaveAttribute('data-ready', 'true');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(picture).toHaveAttribute('data-orientation', 'landscape');
+  await expect(page.getByTestId('game-hud')).toBeVisible();
+  await expect(page.getByTestId('scene-loading')).toHaveCount(0);
+  const all = await frames(page);
+  const from = all.findIndex((f) => f.loading);
+  const end = all.findIndex((f) => f.hud && !f.cover && !f.leaving);
+  const span = all.slice(from, end + 1);
+  // Turned, the screen still covers every frame; the sideways picture shows if it has come, and
+  // the plain night until then.
+  expect(span.filter((f) => !f.menu && !f.cover && !f.assets && !f.hud)).toEqual([]);
+  expect(span.some((f) => f.orientation === 'landscape')).toBe(true);
+  note(
+    `sideways frames: ${span.filter((f) => f.orientation === 'landscape').length}, with the picture: ${span.filter((f) => f.orientation === 'landscape' && f.picture).length}`,
+  );
+});
+
+/** Whether the page has fetched the loading screen's picture for the way it is held. */
+const pictureFetched = (page: Page) =>
+  page.evaluate(() => {
+    const way = matchMedia('(orientation: portrait)').matches ? 'portrait' : 'landscape';
+    return performance
+      .getEntriesByType('resource')
+      .some((r) => r.name.includes(`forest-${way}`) && r.name.endsWith('.webp'));
+  });
 
 test('a scene change quicker than 300 ms shows no loading line', async ({ page }) => {
   await page.goto('/');

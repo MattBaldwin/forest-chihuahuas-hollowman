@@ -9,6 +9,7 @@ import { MainMenu } from './screens/MainMenu';
 import { PrivacyNotice } from './screens/privacy/PrivacyNotice';
 import { Placeholder } from './screens/Placeholder';
 import { SCENE_LOADING_DELAY_MS, SceneLoading } from './screens/SceneLoading';
+import { usePrefetchLoadingPicture } from './screens/scene-loading/picture';
 
 export function App() {
   const contentWarning = useApp((s) => s.contentWarning);
@@ -35,6 +36,9 @@ function Screen() {
   const loading = useApp((s) => s.loading);
   const loadingTo = useApp((s) => s.loadingTo);
   const late = useLate(loading, SCENE_LOADING_DELAY_MS);
+  // The loading screen's picture is fetched while a screen a game starts from is up, so it is
+  // there at the tap.
+  usePrefetchLoadingPicture(!loading && HELD.has(scene));
   // The tapped screen stays under the loading screen until it has melted in over it: told by the
   // fade's own end, not a timer, which a busy CPU would fire early.
   const [covered, setCovered] = useState(false);

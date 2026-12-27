@@ -87,7 +87,9 @@ for (const [device, options] of Object.entries(DEVICES)) {
   await page.getByTestId('menu-single-player').tap();
   // The steady loading screen at the phone's own resolution (the screencast's frames are 1×).
   await page.waitForTimeout(1500);
+  const shotFrom = Date.now();
   await page.screenshot({ path: join(out, `${device}-06b-loading-3x.png`) });
+  const shotTo = Date.now();
   await page.getByTestId('game-hud').waitFor({ timeout: 120_000 });
   await page.getByTestId('scene-loading').waitFor({ state: 'detached', timeout: 120_000 });
   await page.waitForTimeout(1000);
@@ -101,6 +103,12 @@ for (const [device, options] of Object.entries(DEVICES)) {
     await writeFile(join(out, `${device}-${name}.png`), Buffer.from(frame.data, 'base64'));
     console.log(`${device} ${name}: +${Math.round(frame.at - marks.tap)} ms`);
   };
+  // Frames Chrome sent while it took the 3× picture are of its own resizing, not the game's.
+  const taking = painted.findIndex((f) => f.at >= shotFrom - 50);
+  if (taking >= 0) {
+    const after = painted.findIndex((f) => f.at > shotTo + 50);
+    painted.splice(taking, (after < 0 ? painted.length : after) - taking);
+  }
   const firstFrom = (at: number) => painted.find((f) => f.at >= at);
   for (const [i, ms] of AFTER_TAP_MS.entries()) {
     await save(`0${i + 1}-tap-${ms}ms`, firstFrom(marks.tap + ms));

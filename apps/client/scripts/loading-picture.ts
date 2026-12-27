@@ -39,7 +39,7 @@ const PICTURES: {
     name: 'portrait',
     device: 'portrait',
     camera: { from: [1.5, 1.4, -21], at: [0.2, 3.8, -60] },
-    floor: 0.52,
+    floor: 0.6,
   },
   // Between two big trunks, a row of them either side of the trail; the tower small between.
   {
@@ -99,6 +99,8 @@ function render(): void {
 mkdirSync(outDir, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage();
+// tsx names the functions it compiles with a helper the page doesn't have.
+await page.evaluate('window.__name = (f) => f');
 for (const p of PICTURES) {
   const png = readFileSync(join(raw, `${p.name}-still.png`)).toString('base64');
   const quality = await page.evaluate(GRADE, { png, floor: p.floor, max: MAX_BYTES });
@@ -119,33 +121,112 @@ async function GRADE({ png, floor, max }: { png: string; floor: number; max: num
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [w, h];
   const g = canvas.getContext('2d')!;
-  g.filter = 'brightness(0.74) saturate(0.82)';
+  g.filter = 'brightness(0.85) saturate(0.85)';
   g.drawImage(image, 0, 0);
   g.filter = 'none';
-  // Darkest at the edges, so the eye goes up the trail.
-  const edge = g.createRadialGradient(
-    w / 2,
-    h * 0.42,
-    Math.min(w, h) * 0.25,
-    w / 2,
-    h * 0.42,
-    Math.hypot(w, h) * 0.62,
-  );
+  smallerStars(g, w, h);
+  // Darker only towards the edges: an ellipse the shape of the picture, clear across the middle
+  // band (tower, mist, trunks), so the picture still reads on a phone in daylight.
+  g.save();
+  g.translate(w / 2, h * 0.45);
+  g.scale(w / 2, h / 2);
+  const edge = g.createRadialGradient(0, 0, 0.55, 0, 0, 1.45);
   edge.addColorStop(0, 'rgb(4 7 10 / 0)');
-  edge.addColorStop(1, 'rgb(4 7 10 / 0.72)');
+  edge.addColorStop(1, 'rgb(4 7 10 / 0.62)');
   g.fillStyle = edge;
-  g.fillRect(0, 0, w, h);
-  // A calm dark place for the words, deepening to the foot.
+  g.fillRect(-1, -0.9, 2, 2);
+  g.restore();
+  // A calm dark place for the words, deepening to the foot, where it also swallows what lies
+  // close to the lens.
   const under = g.createLinearGradient(0, h * floor, 0, h);
   under.addColorStop(0, 'rgb(4 7 10 / 0)');
-  under.addColorStop(0.35, 'rgb(4 7 10 / 0.55)');
-  under.addColorStop(1, 'rgb(4 7 10 / 0.86)');
+  under.addColorStop(0.4, 'rgb(4 7 10 / 0.6)');
+  under.addColorStop(1, 'rgb(4 7 10 / 0.9)');
   g.fillStyle = under;
   g.fillRect(0, h * floor, w, h * (1 - floor));
   for (let q = 0.86; ; q -= 0.04) {
     const url = canvas.toDataURL('image/webp', q);
     if ((url.length - 23) * 0.75 <= max || q < 0.3)
       return [Math.round(q * 100) / 100, url] as const;
+  }
+
+  /**
+   * The renderer draws every star as the same round dot, about 10 px across at 3x. Each small,
+   * pale, grey-white spot in the sky is painted over with the sky round it and drawn again as a
+   * smaller point, of a brightness fixed by where it is (so the same picture comes out each time).
+   */
+  function smallerStars(c: CanvasRenderingContext2D, width: number, height: number): void {
+    const data = c.getImageData(0, 0, width, height);
+    const px = data.data;
+    const sky = Math.floor(height * 0.7);
+    const star = (i: number) => {
+      const [r, gr, b] = [px[i * 4]!, px[i * 4 + 1]!, px[i * 4 + 2]!];
+      return Math.min(r, gr, b) > 120 && Math.max(r, gr, b) - Math.min(r, gr, b) < 60;
+    };
+    const seen = new Uint8Array(width * sky);
+    const points: { x: number; y: number }[] = [];
+    for (let i = 0; i < width * sky; i++) {
+      if (seen[i] || !star(i)) continue;
+      const blob: number[] = [];
+      const stack = [i];
+      seen[i] = 1;
+      while (stack.length && blob.length < 400) {
+        const k = stack.pop()!;
+        blob.push(k);
+        const [x, y] = [k % width, Math.floor(k / width)];
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ] as const) {
+          const [nx, ny] = [x + dx, y + dy];
+          if (nx < 0 || ny < 0 || nx >= width || ny >= sky) continue;
+          const n = ny * width + nx;
+          if (!seen[n] && star(n)) {
+            seen[n] = 1;
+            stack.push(n);
+          }
+        }
+      }
+      if (blob.length < 12 || blob.length > 160) continue; // not a star: a window, a sign
+      const xs = blob.map((k) => k % width);
+      const ys = blob.map((k) => Math.floor(k / width));
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      if (x1 - x0 > 16 || y1 - y0 > 16) continue; // round dots only
+      // The sky round it, a ring just outside the dot and its soft edge.
+      const [cx, cy, rad] = [(x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, y1 - y0) / 2 + 4];
+      let [sr, sg, sb] = [0, 0, 0];
+      let n = 0;
+      for (let a = 0; a < 24; a++) {
+        const rx = Math.round(cx + Math.cos((a / 24) * 2 * Math.PI) * rad);
+        const ry = Math.round(cy + Math.sin((a / 24) * 2 * Math.PI) * rad);
+        if (rx < 0 || ry < 0 || rx >= width || ry >= height) continue;
+        const k = (ry * width + rx) * 4;
+        sr += px[k]!;
+        sg += px[k + 1]!;
+        sb += px[k + 2]!;
+        n++;
+      }
+      if (!n) continue;
+      points.push({ x: cx, y: cy });
+      c.fillStyle = `rgb(${[sr, sg, sb].map((v) => Math.round(v / n)).join(' ')})`;
+      c.beginPath();
+      c.arc(cx, cy, rad - 1, 0, 2 * Math.PI);
+      c.fill();
+    }
+    for (const { x, y } of points) {
+      // A hash of the place: uneven, and the same on every run.
+      const h1 = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+      const h2 = Math.abs(Math.sin(x * 39.3468 + y * 11.135) * 24634.6345) % 1;
+      const glow = c.createRadialGradient(x, y, 0, x, y, 1.6 + h2 * 1.6);
+      glow.addColorStop(0, `rgb(232 238 246 / ${0.3 + h1 * 0.6})`);
+      glow.addColorStop(1, 'rgb(232 238 246 / 0)');
+      c.fillStyle = glow;
+      c.beginPath();
+      c.arc(x, y, 1.6 + h2 * 1.6, 0, 2 * Math.PI);
+      c.fill();
+    }
   }
 }
 

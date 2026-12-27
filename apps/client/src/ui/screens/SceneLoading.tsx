@@ -1,12 +1,32 @@
-import { useEffect, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
+import { onGameLoadMark, type GameLoadPhase } from '../../engine/perf/load-marks';
 import type { SceneId } from '../../scenes/types';
+import { useLoadingPicture } from './scene-loading/picture';
 import styles from './SceneLoading.module.css';
 
 /** How long a scene change may take before it says so (#353): quicker ones show nothing. */
 export const SCENE_LOADING_DELAY_MS = 300;
 
-/** How long the loading screen takes to melt in over the tapped screen, and out over the next. */
-export const SCENE_FADE_MS = 200;
+/**
+ * Melting in, 250 ms in all: the text and buttons of the tapped screen go first, then the picture
+ * and the words come, so the two screens' words never cross.
+ */
+export const SCENE_HELD_FADE_MS = 90;
+export const SCENE_FADE_IN_MS = 160;
+/** Melting out over the game, 250 ms in all: the words go first, then the picture. */
+export const SCENE_WORDS_OUT_MS = 100;
+export const SCENE_FADE_OUT_MS = 150;
+
+/**
+ * The game's load steps the progress marks stand for, one mark each, lit when the step is done:
+ * real steps only, never invented progress.
+ */
+export const SCENE_LOADING_STEPS: readonly GameLoadPhase[] = [
+  'worldgen',
+  'scenery',
+  'assets',
+  'loaded',
+];
 
 /** What the line says while `to` loads. */
 export function sceneLoadingLine(to: SceneId | null): string {
@@ -14,8 +34,9 @@ export function sceneLoadingLine(to: SceneId | null): string {
 }
 
 /**
- * While a scene loads (#353). `shown`: its own screen, the line over an ember glow, once the
- * change has taken `SCENE_LOADING_DELAY_MS`. Before that, nothing to see: it only keeps taps and
+ * While a scene loads (#353). `shown`: its own screen, a still of the forest at night with the line
+ * in its dark lower third (and, for a game, a mark for each load step), once the change has taken
+ * `SCENE_LOADING_DELAY_MS`. Before that, nothing to see: it only keeps taps and
  * keys off the screen that started the change, which stays up under it so a quick change doesn't
  * flash. `leaving`: the next scene is up and drawing under it while it melts away.
  */
@@ -40,6 +61,8 @@ export function SceneLoading({
     const active = document.activeElement;
     if (active instanceof HTMLElement) active.blur();
   }, []);
+  const picture = useLoadingPicture();
+  const done = useLoadSteps();
   useEffect(() => {
     if (!leaving) return;
     // In case the fade never runs (animations off in the browser): gone a little after it would
@@ -47,7 +70,7 @@ export function SceneLoading({
     // a busy main thread, maybe before the fade had played.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => onGone?.(), SCENE_FADE_MS + 100);
+      timer = setTimeout(() => onGone?.(), SCENE_WORDS_OUT_MS + SCENE_FADE_OUT_MS + 100);
     });
     return () => {
       cancelAnimationFrame(frame);
@@ -59,12 +82,19 @@ export function SceneLoading({
       className={[styles.root, shown && styles.shown, leaving && styles.leaving]
         .filter(Boolean)
         .join(' ')}
-      style={{ '--scene-fade': `${SCENE_FADE_MS}ms` } as CSSProperties}
+      style={
+        {
+          '--held-fade': `${SCENE_HELD_FADE_MS}ms`,
+          '--fade-in': `${SCENE_FADE_IN_MS}ms`,
+          '--words-out': `${SCENE_WORDS_OUT_MS}ms`,
+          '--fade-out': `${SCENE_FADE_OUT_MS}ms`,
+        } as CSSProperties
+      }
       data-testid="scene-loading"
       data-shown={shown ? 'true' : 'false'}
       data-leaving={leaving ? 'true' : undefined}
       onAnimationEnd={(event) => {
-        // Its own melt, not the line's, the glow's or the grain's animations.
+        // Its own melt, not the line's or the marks'.
         if (event.target !== event.currentTarget || event.pseudoElement) return;
         if (leaving) onGone?.();
         else if (shown) onCovered?.();
@@ -74,10 +104,50 @@ export function SceneLoading({
       aria-live="polite"
     >
       {shown && (
-        <p className={styles.line} data-testid="scene-loading-line">
-          {sceneLoadingLine(to)}
-        </p>
+        <>
+          <div
+            className={styles.picture}
+            data-testid="scene-loading-picture"
+            data-orientation={picture.orientation}
+            data-ready={picture.ready ? 'true' : 'false'}
+            style={picture.ready ? { backgroundImage: `url(${picture.url})` } : undefined}
+            aria-hidden="true"
+          />
+          <div className={styles.words}>
+            <p className={styles.line} data-testid="scene-loading-line">
+              {sceneLoadingLine(to)}
+            </p>
+            {to === 'GAME' && (
+              <ol className={styles.steps} data-testid="scene-loading-steps" aria-hidden="true">
+                {SCENE_LOADING_STEPS.map((step) => (
+                  <li
+                    key={step}
+                    className={styles.step}
+                    data-step={step}
+                    data-done={done.has(step) ? 'true' : 'false'}
+                  />
+                ))}
+              </ol>
+            )}
+          </div>
+        </>
       )}
     </div>
   );
+}
+
+/**
+ * The game's load steps done since this loading screen came up. It comes up with the tap, before
+ * the load starts, so a step from an earlier game is never counted.
+ */
+function useLoadSteps(): ReadonlySet<GameLoadPhase> {
+  const [done, setDone] = useState<ReadonlySet<GameLoadPhase>>(() => new Set());
+  useEffect(
+    () =>
+      onGameLoadMark((phase) =>
+        setDone((was) => (phase === 'load-start' ? new Set() : new Set(was).add(phase))),
+      ),
+    [],
+  );
+  return done;
 }

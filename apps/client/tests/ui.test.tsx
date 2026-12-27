@@ -9,6 +9,7 @@ import { DEFAULT_SETTINGS, createAppStore, type Settings } from '../src/state/ap
 import { App } from '../src/ui/App';
 import {
   SCENE_LOADING_DELAY_MS,
+  SCENE_LOADING_STEPS,
   SceneLoading,
   sceneLoadingLine,
 } from '../src/ui/screens/SceneLoading';
@@ -87,8 +88,24 @@ describe('UI', () => {
     expect(shown).toContain('data-testid="scene-loading-line"');
     expect(shown).toContain('Into the forest…');
     expect(shown).toContain('role="status"');
-    expect(shown).toContain('--scene-fade:200ms');
+    // In: the tapped screen's words go first, then the picture and the words; out: the words
+    // first, then the picture. 250 ms each way.
+    expect(shown).toContain('--held-fade:90ms');
+    expect(shown).toContain('--fade-in:160ms');
+    expect(shown).toContain('--words-out:100ms');
+    expect(shown).toContain('--fade-out:150ms');
     expect(shown).not.toContain('data-leaving');
+    // The picture for the way the phone is held; before it has arrived, the plain night only.
+    expect(shown).toContain('data-testid="scene-loading-picture"');
+    expect(shown).toContain('data-orientation="portrait"');
+    expect(shown).toContain('data-ready="false"');
+    expect(shown).not.toContain('background-image');
+    // A mark for each real load step, none lit before the load has done any.
+    expect(SCENE_LOADING_STEPS).toEqual(['worldgen', 'scenery', 'assets', 'loaded']);
+    expect(shown.match(/data-step=/g)).toHaveLength(4);
+    expect(shown).not.toContain('data-done="true"');
+    // Other scenes have no steps to show.
+    expect(renderToStaticMarkup(<SceneLoading to="LOBBY" shown />)).not.toContain('data-step=');
     // Melting out over the next scene: still the line, no longer busy.
     const leaving = renderToStaticMarkup(<SceneLoading to="GAME" shown leaving />);
     expect(leaving).toContain('data-leaving="true"');
