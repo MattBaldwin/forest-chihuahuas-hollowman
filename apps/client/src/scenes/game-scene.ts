@@ -1196,6 +1196,16 @@ export function createGameScene({
       stopFireEvents = session.onEvents((events) => {
         simFire.handle(events, time);
         falter.hear(events);
+        // Waking at camp (#393): the look level and turned to the pack, not still steeply up.
+        for (const e of events) {
+          if (e.type !== 'PLAYER_RESPAWNED' || e.entityId !== gameStore.getState().localEntityId)
+            continue;
+          const pack = e.packId === null ? undefined : gameStore.getState().packs[e.packId];
+          const yaw = pack
+            ? Math.atan2(-(pack.x - e.x), -(pack.z - e.z))
+            : (input?.state.look.yaw ?? 0);
+          input?.levelLook(yaw);
+        }
       });
       atmosphere.applyTo(scene);
       // Spelled out so an ordinary build drops the branch, and with it the trial's code and files.

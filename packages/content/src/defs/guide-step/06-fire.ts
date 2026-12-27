@@ -1,9 +1,14 @@
 import GuideStepType from '../../types/guide-step';
 
-/** First minutes: the fire keeps the dark off. Agent's choice: words. */
+/**
+ * First minutes: the fire keeps the dark off. Agent's choice: words. Its cost (#393, the
+ * supervisor): a full fire lasts to about a minute after dark; one wood about 92 s; three last the
+ * night.
+ */
 export default GuideStepType.define({
   id: 'guide-step.fire',
   order: 60,
-  text: 'Feed the fire before dark: stand by it, press Use',
+  text: 'The fire dies soon after dark: feed it 3 wood, press Use by it',
   done: { kind: 'DEED', deed: 'FIRE_FED' },
+  point: { kind: 'CAMPFIRE' },
 });

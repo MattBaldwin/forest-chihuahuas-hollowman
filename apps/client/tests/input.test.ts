@@ -1,6 +1,7 @@
 import { INPUT_BUTTON, MAX_PITCH } from '@fch/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { applyMouseDelta, AIM_SENSITIVITY_SCALE } from '../src/input/look';
+import { applyMouseDelta, AIM_SENSITIVITY_SCALE, LOOK_UP_MAX } from '../src/input/look';
+import { applyTouchLook } from '../src/input/touch/touch-look';
 import { PlayerInput } from '../src/input/player-input';
 
 const settings = { mouseSensitivity: 2, invertY: false };
@@ -20,7 +21,7 @@ describe('applyMouseDelta', () => {
     expect(
       applyMouseDelta({ yaw: 0, pitch: 0 }, 100, 0, { ...settings, mouseSensitivity: 4 }).yaw,
     ).toBeCloseTo(-0.4);
-    expect(applyMouseDelta({ yaw: 0, pitch: 0 }, 0, -1e6, settings).pitch).toBe(MAX_PITCH);
+    expect(applyMouseDelta({ yaw: 0, pitch: 0 }, 0, -1e6, settings).pitch).toBe(LOOK_UP_MAX);
     expect(applyMouseDelta({ yaw: 0, pitch: 0 }, 0, 1e6, settings).pitch).toBe(-MAX_PITCH);
   });
   it('wraps yaw', () => {
@@ -211,5 +212,15 @@ describe('PlayerInput', () => {
     expect(doc.exitPointerLock).toHaveBeenCalled();
     doc.dispatchEvent(mouse('mousemove', { movementX: 100, movementY: 0 }));
     expect(input.state.look.yaw).toBeCloseTo(0);
+  });
+});
+
+describe('the look up is limited, and level on waking (#393)', () => {
+  it('never above LOOK_UP_MAX up, by mouse or by thumb; down as far as the protocol allows', () => {
+    expect(LOOK_UP_MAX).toBeCloseTo((35 * Math.PI) / 180);
+    expect(applyMouseDelta({ yaw: 0, pitch: 0 }, 0, 1e6, settings).pitch).toBe(-MAX_PITCH);
+    const look = { yaw: 0, pitch: 0 };
+    applyTouchLook(look, 0, -1e6, 0.01, false);
+    expect(look.pitch).toBe(LOOK_UP_MAX);
   });
 });

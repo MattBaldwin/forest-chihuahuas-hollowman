@@ -272,6 +272,7 @@ export {
   GUIDE_DEEDS,
   GUIDE_SKIPS,
   GuideDone,
+  GuidePoint,
   MAX_GUIDE_TEXT,
   checkGuideSteps,
   type GuideDeed,

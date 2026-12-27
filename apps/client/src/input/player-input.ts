@@ -424,6 +424,14 @@ export class PlayerInput implements TouchSink {
     };
   }
 
+  /**
+   * Waking at camp (#393): the look level, turned to `yaw` (toward their pack), not wherever it
+   * was when they fell (looking steeply up, they woke to their back and the sky).
+   */
+  levelLook(yaw: number): void {
+    this.state.look = { yaw: wrapAngle(yaw), pitch: 0 };
+  }
+
   dispose(): void {
     this.detachTouch();
     for (const [t, type, fn] of this.listeners) t.removeEventListener(type, fn);
