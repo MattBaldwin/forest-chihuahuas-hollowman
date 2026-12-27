@@ -370,8 +370,9 @@ function build(): Record<CarvedName, Carving> {
   const pickUp: Carving = {
     body: [
       ...xfAll(hand(), pickOpts),
-      // The ground: a low, flat slab, wider than the hand.
-      P(4.2, 20.6, 19.8, 20.2, 20.4, 22.4, 3.6, 22.6),
+      // The ground: a short, thin cut under the fingertips (round 12 gate: a slab as wide as
+      // Jump's made the two share half their silhouette at 20 px).
+      P(7.4, 21, 16.6, 20.7, 17, 22, 7, 22.2),
     ],
     cuts: xfAll([slit(9, 15.4, 15, 14.4, 0.9)], pickOpts),
   };
