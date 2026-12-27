@@ -291,10 +291,10 @@ for (const [orientation, width, height, insets] of [
     // reaches the bar's end. Every frame "−N" is drawn, it starts after the bar's right end.
     const frames = await page.evaluate(
       () =>
-        new Promise<number[]>((resolve) => {
+        new Promise<{ gap: number; bar: number }[]>((resolve) => {
           const game = (window as unknown as { __FCH__: { game: { setState(p: object): void } } })
             .__FCH__.game;
-          const gaps: number[] = [];
+          const gaps: { gap: number; bar: number }[] = [];
           const t0 = performance.now();
           game.setState({
             lastHit: {
@@ -310,7 +310,8 @@ for (const [orientation, width, height, insets] of [
             const pill = document.querySelector('[data-testid="health-lost"]');
             if (pill) {
               const bar = document.querySelector('[data-testid="health-bar"]')!;
-              gaps.push(pill.getBoundingClientRect().left - bar.getBoundingClientRect().right);
+              const b = bar.getBoundingClientRect();
+              gaps.push({ gap: pill.getBoundingClientRect().left - b.right, bar: b.width });
             }
             if (performance.now() - t0 < 2400) requestAnimationFrame(step);
             else resolve(gaps);
@@ -318,10 +319,12 @@ for (const [orientation, width, height, insets] of [
           requestAnimationFrame(step);
         }),
     );
-    note(`small hit: ${frames.length} frames, nearest ${Math.min(...frames).toFixed(1)} px`);
+    note(
+      `small hit: ${frames.length} frames, nearest ${Math.min(...frames.map((f) => f.gap)).toFixed(1)} px`,
+    );
     expect(frames.length, 'the small hit drew "−1"').toBeGreaterThan(0);
-    for (const gap of frames) {
-      expect(gap, '"−1" after the bar\'s end on every frame').toBeGreaterThanOrEqual(2);
+    for (const f of frames) {
+      expect(f.gap, '"−1" after the bar\'s end on every frame').toBeGreaterThanOrEqual(2);
     }
     const rest = await page.evaluate(() => {
       for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
@@ -329,9 +332,16 @@ for (const [orientation, width, height, insets] of [
         document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().width;
       return { bar: w('health-bar'), card: w('vitals') };
     });
-    expect(rest.bar / rest.card, 'the health bar runs most of the card').toBeGreaterThanOrEqual(
-      0.55,
-    );
+    // Round 12 blind review: one track length, "−N" shown or not (the room for it is kept
+    // always), so the same health is never drawn at two lengths and the bar never grows back.
+    for (const f of frames) {
+      expect(f.bar, 'the bar as long while "−1" shows as at rest').toBeCloseTo(rest.bar, 1);
+    }
+    note(`health bar ${rest.bar.toFixed(1)} of ${rest.card.toFixed(1)} px`);
+    expect(
+      rest.bar / rest.card,
+      'the health bar is over a third of the card',
+    ).toBeGreaterThanOrEqual(0.36);
 
     // #296 round 12 review: rested again, the stamina row folds away and the card shrinks with
     // it: no empty lower half (the room under the health row as above it).
