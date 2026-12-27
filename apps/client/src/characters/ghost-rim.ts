@@ -9,6 +9,7 @@
  * stand-ins). One set of uniforms, shared by every ghost, set from content (`combat-feedback`).
  */
 import { Color, type Material, Vector3 } from 'three';
+import { DITHER_CUT, DITHER_PARS } from './ghost-dither';
 
 /** The rim's colour, and its (strength, power, opacity lift). Shared by every faded body. */
 export const ghostRimUniforms = {
@@ -69,7 +70,7 @@ const saved = new WeakMap<Material, Saved>();
  * same hooks are put back. A default program key is the hook's source text, so leaving a wrapper
  * in place would key a standing body to a new program (one that compiles mid-play).
  */
-export function setGhost(m: Material, on: boolean): void {
+export function setGhost(m: Material, on: boolean, dither = false): void {
   if (!rimmable(m)) return;
   const was = saved.get(m);
   if (on === (was !== undefined)) return;
@@ -90,11 +91,20 @@ export function setGhost(m: Material, on: boolean): void {
   m.onBeforeCompile = (shader, renderer) => {
     previous.call(m, shader, renderer);
     Object.assign(shader.uniforms, ghostRimUniforms);
+    // The dithered trial (`?ghost=dither`, #339) cuts the faded body away instead of blending it.
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', PARS)
-      .replace('#include <opaque_fragment>', GHOST_FRAGMENT);
+      .replace('#include <common>', dither ? `${PARS}\n${DITHER_PARS}` : PARS)
+      .replace(
+        '#include <opaque_fragment>',
+        dither
+          ? GHOST_FRAGMENT.replace(
+              '#include <opaque_fragment>',
+              `${DITHER_CUT}\n#include <opaque_fragment>`,
+            )
+          : GHOST_FRAGMENT,
+      );
   };
-  m.customProgramCacheKey = () => `${previousKey.call(m)}|ghost`;
+  m.customProgramCacheKey = () => `${previousKey.call(m)}|ghost${dither ? '-dither' : ''}`;
 }
 
 function restore<K extends 'onBeforeCompile' | 'customProgramCacheKey'>(

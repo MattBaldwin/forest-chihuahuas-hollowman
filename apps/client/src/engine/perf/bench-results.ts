@@ -1,4 +1,5 @@
 import type { LoadTasks } from './load-tasks';
+import type { ProgramCensus } from './program-census';
 import { quantile } from './quantile';
 import type { QualityLevel } from '../quality';
 import { FRAME_BUDGETS, budgetState, type BudgetState } from './budgets';
@@ -67,6 +68,10 @@ export interface BenchResult {
   verdict: Record<string, BudgetState>;
   /** The game load before the run: phase times and the longest main-thread task (#161). */
   load?: LoadTasks | null;
+  /** Every shader program the run held: what asked for it and whether a frame drew it (#339). */
+  programCensus?: ProgramCensus;
+  /** The sim tick the CI views started at (`VIEW_START_TICK` or later; #339). */
+  viewStartTick?: number | null;
 }
 
 /** What zone streaming did during a run (#31). */

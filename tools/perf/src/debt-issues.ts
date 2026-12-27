@@ -20,7 +20,10 @@ export function issueFor(id: string): { issue: string; note: string } {
       note: 'Post composer keeps two full-resolution MSAA half-float targets (input and output) plus depth.',
     };
   if (id.endsWith('.programs'))
-    return { issue: '#157', note: 'Shader variants; warm-up and variant count.' };
+    return {
+      issue: '#339',
+      note: 'The warm-up compiles every variant a player can need (#339): see-through two-pass hair, faded bodies, severed pieces.',
+    };
   return {
     issue: '#160',
     note: 'Shadow casters per light, character and terrain draw cost (shadow-caster policy, terrain LOD).',

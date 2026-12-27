@@ -140,6 +140,13 @@ gates only numbers that do not depend on the GPU's speed, and never frame rate:
 - **Render counters per preset.** A production build in headless Chromium at 1920×1080, DPR 1,
   `?bench=views&dynres=0` with no stand-ins: the camp and a trail viewpoint in each of rings 1–3.
   Draw calls, triangles, shader programs, GPU memory and shadow-casting lights.
+  The benchmark runs the shader warm-up as a GPU does, even on SwiftShader (#339): the game skips
+  it on a software rasterizer, and without it the gate counted 38 programs on Low where a phone
+  holds 62. A program census (`apps/client/src/engine/perf/program-census.ts`) records for each
+  program what asked for it (material, object, shadow or post pass, the back or front pass of a
+  see-through double-sided material) and whether a frame drew it after the game started, only
+  while loading (the warm-up's frame), or never. The report gives the counts per preset, and
+  `tools/perf/out/programs.md` lists every alive program.
 - **First-playable bytes.** Every response the page loads until the game's first frame (menu,
   single player, the sim worker and its physics, models, fonts), gzipped as a static host serves
   it (already-compressed formats as they are).

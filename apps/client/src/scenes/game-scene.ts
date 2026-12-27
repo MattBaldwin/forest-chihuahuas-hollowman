@@ -662,10 +662,12 @@ export function createGameScene({
       // Compile every shader the game can need now, behind the loading screen, instead of on
       // first sight mid-play: a character of each body frame (players who join later), and one
       // frame through shadows and the post stack. Skipped on a software rasterizer (see
-      // `isSoftwareRenderer`); end-to-end tests force it with `__FCH_FORCE_WARMUP__`.
+      // `isSoftwareRenderer`); end-to-end tests force it with `__FCH_FORCE_WARMUP__`, and the
+      // benchmark (`?bench`) runs it as a GPU would, so it counts the programs a phone holds (#339).
       const look = atmosphere;
       const forced =
-        DEBUG_HANDLES && (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__;
+        search.has('bench') ||
+        (DEBUG_HANDLES && (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__);
       const warmUp = forced || !isSoftwareRenderer(renderer.three);
       // Each body frame twice: as drawn, and faded (a downed body's fade draws it see-through:
       // another program, #40).
@@ -756,6 +758,9 @@ export function createGameScene({
             bled: (id: EntityId) => combat?.bledCount(id) ?? 0,
             treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
             opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
+            // Fade a fighter the combat presenter is not treating (#339's fade trial films an
+            // enemy fading as it stands in front of the player).
+            fade: (id: EntityId, opacity: number) => views.get(id)?.character?.setOpacity(opacity),
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
             // Where a fighter's hips are on the screen (CSS px), for reviewing touch captures.
             onScreen: (id: EntityId) => {
@@ -839,6 +844,7 @@ export function createGameScene({
         heightAt: (x, z) => terrain.heightAt(x, z),
         applyLook: (root) => atmosphere?.applyTo(root),
         players: () => [...views.values()].map((v) => v.root),
+        tick: () => session?.mirror.tick ?? 0,
         streaming: () => {
           const streamer = scenery?.streamer;
           return {
