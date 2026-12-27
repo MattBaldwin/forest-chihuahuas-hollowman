@@ -15,8 +15,10 @@ const GIRTH = 0.3;
 
 /** How soon it is kept that far off, the light just switched on (1/s). */
 const CLEARS = 45;
-/** And how far it is swung out on its way up (metres). */
-const LIFTS = { out: 0.12, ahead: 0.12 };
+/** How long the light takes from where it hangs to where it points (seconds). */
+const RAISING = 0.3;
+/** And how far out it swings on the way (metres). */
+const ASIDE = 0.05;
 
 /** What the arm that holds the flashlight hangs on, and is. */
 interface Arm {
@@ -46,8 +48,19 @@ export class Carry extends Bone {
   private raised = 0;
   private apart = 0;
   private due = 0;
+  /** How far through that it is (0 to 1), and how the arm would hang, from the shoulder, as it faces. */
+  private lifted = 0;
+  /** How the flashlight lies in the fist, before the hold turns it there. */
+  private readonly held = { turn: new Quaternion(), at: new Vector3(), eased: true };
+  private readonly hangs = {
+    turn: new Quaternion(),
+    fist: new Vector3(),
+    elbow: new Vector3(),
+  };
   /** Of this frame: which way the body faces, how long it took, how much of all this it takes. */
   private facing = 0;
+  private off = 0;
+  private out = 0;
   private dt = 0;
   private share = 1;
   private fresh = true;
@@ -73,8 +86,28 @@ export class Carry extends Bone {
   /** How far the light points to the left already (0 to 1): the arm then no longer swings back. */
   leftward = 0;
 
-  begin(facing: number, dt: number, share: number, fresh: boolean): void {
-    Object.assign(this, { facing, dt, share, fresh });
+  /** `off`: how far that is from the rules' heading. */
+  begin(facing: number, off: number, dt: number, share: number, fresh: boolean): void {
+    Object.assign(this, { facing, off, dt, share, fresh });
+  }
+
+  /**
+   * How far out the upper arm goes, for the hold. It takes "out" to be the rules' right, which is
+   * the wrong side of a body drawn turned round to its light: so it is told only as much of it as
+   * lies that way, and `squares` does the rest.
+   */
+  goesOut(much: number): number {
+    this.out = much;
+    return much * Math.cos(this.off);
+  }
+
+  /** The body is posed, and the hold hasn't touched the arm yet: so it hangs. */
+  hung(): void {
+    const { upper, fore, hand } = this.arm;
+    at(upper, shoulder);
+    at(fore, this.hangs.elbow).sub(shoulder);
+    at(hand, this.hangs.fist).sub(shoulder);
+    hand.getWorldQuaternion(this.hangs.turn);
   }
 
   /** The hold is about to pose the arm: it touches the hand once for each of the three bones. */
@@ -84,7 +117,10 @@ export class Carry extends Bone {
 
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
-    if (this.due && !--this.due) this.pose();
+    if (!this.due) return this.eases();
+    if (--this.due) return;
+    this.pose();
+    if (!this.fresh) this.raises();
   }
 
   private pose(): void {
@@ -113,6 +149,7 @@ export class Carry extends Bone {
     this.raised += (lit - this.raised) * (1 - Math.exp(-9 * dt));
     // (Until it is up, the barrel still points where it hung.)
     this.light = lit && this.raised > 0.5 ? goesTo : null;
+    if (Math.abs(this.off) > 1e-3) this.squares();
     // (Pointing back, nothing may be left of the hold's own: its fist follows the light into the body.)
     const sure = MathUtils.smoothstep(Math.abs(off), 1.2, 2.2);
     const much = MathUtils.clamp(Math.max(this.wide.at, sure), 0, 1) * this.share * this.raised;
@@ -136,8 +173,6 @@ export class Carry extends Bone {
       .addScaledVector(right, Math.sin(mix('round')) * mix('out'))
       .addScaledVector(UP, -mix('under') * upright);
     goal.lerpVectors(wrist, goal, much);
-    const lifts = lit * clear * Math.sin(Math.PI * Math.sqrt(this.raised));
-    goal.addScaledVector(right, LIFTS.out * lifts).addScaledVector(ahead, LIFTS.ahead * lifts);
     // Wherever the two are on their way, neither end of it dips into the body.
     at(hips, low);
     const k = MathUtils.clamp((goal.y - low.y) / Math.max(0.1, middle.y - low.y), 0, 1);
@@ -188,8 +223,97 @@ export class Carry extends Bone {
     setWorldRotation(hand, held);
     hand.updateMatrixWorld(true);
   }
+
+  /** Brings the arm out to the side of the body as it is drawn (see `goesOut`). */
+  private squares(): void {
+    const { upper, fore, hand } = this.arm;
+    at(upper, shoulder);
+    at(fore, elbow);
+    at(hand, wrist);
+    hand.getWorldQuaternion(held);
+    const rules = this.facing - this.off;
+    const told = this.out * Math.cos(this.off);
+    pole.subVectors(elbow, shoulder);
+    const long = pole.length();
+    // (The hold's own measure of it: as much down as one.)
+    pole.multiplyScalar(1 / Math.max(0.3 * long, -pole.y));
+    pole.x += (-Math.cos(this.facing) * this.out + Math.cos(rules) * told) * this.raised;
+    pole.z += (Math.sin(this.facing) * this.out - Math.sin(rules) * told) * this.raised;
+    elbowTo.copy(shoulder).add(pole.setLength(long));
+    wristTo.copy(wrist).add(elbowTo).sub(elbow);
+    aimBone(upper, shoulder, elbow, elbowTo);
+    upper.updateMatrixWorld(true);
+    aimBone(fore, at(fore, elbow), at(hand, wrist), wristTo);
+    fore.updateMatrixWorld(true);
+    setWorldRotation(hand, held);
+    hand.updateMatrixWorld(true);
+  }
+
+  /** The hold then turns the flashlight in the fist on to the aim, however far: no faster than the arm. */
+  private eases(): void {
+    if (this.held.eased) return;
+    this.held.eased = true;
+    const lamp = this.arm.hand.getObjectByName('flashlight');
+    if (!lamp) return;
+    const k = MathUtils.smoothstep(this.lifted, 0, 1);
+    lamp.quaternion.copy(roll.copy(this.held.turn).slerp(lamp.quaternion, k));
+    lamp.position.lerpVectors(this.held.at, lamp.position, k);
+    lamp.updateMatrixWorld(true);
+  }
+
+  /**
+   * On its way up the arm goes along one line from where it hangs, and the wrist turns with it, all
+   * the way at about one speed: the hold starts both at their fastest, so the light flips over.
+   */
+  private raises(): void {
+    const { upper, fore, hand } = this.arm;
+    const { hangs, dt, facing } = this;
+    const lit = hand.getObjectByName('flashlight-glow')?.visible ?? true;
+    this.lifted = MathUtils.clamp(this.lifted + ((lit ? 1 : -1) * dt) / RAISING, 0, 1);
+    if (this.lifted >= 1 || this.share < 1) return;
+    const k = MathUtils.smoothstep(this.lifted, 0, 1);
+    const arc = Math.sin(Math.PI * k);
+    at(upper, shoulder);
+    at(fore, elbow);
+    at(hand, wrist);
+    hand.getWorldQuaternion(held);
+    rest.copy(hangs.fist).add(shoulder);
+    fist.lerpVectors(rest, wrist, k);
+    right.set(-Math.cos(facing), 0, Math.sin(facing));
+    fist.addScaledVector(right, ASIDE * arc);
+    rest.copy(hangs.elbow).add(shoulder);
+    pole
+      .copy(rest)
+      .lerp(elbow, k ** 3)
+      .addScaledVector(shoulder, -0.5)
+      .addScaledVector(fist, -0.5);
+    pole.normalize();
+    solveTwoBone(
+      shoulder,
+      shoulder.distanceTo(elbow),
+      elbow.distanceTo(wrist),
+      fist,
+      pole,
+      elbowTo,
+      wristTo,
+    );
+    aimBone(upper, shoulder, elbow, elbowTo);
+    upper.updateMatrixWorld(true);
+    aimBone(fore, at(fore, elbow), at(hand, wrist), wristTo);
+    fore.updateMatrixWorld(true);
+    roll.copy(hangs.turn).slerp(held, k);
+    setWorldRotation(hand, roll);
+    hand.updateMatrixWorld(true);
+    const lamp = hand.getObjectByName('flashlight');
+    if (lamp) {
+      this.held.turn.copy(lamp.quaternion);
+      this.held.at.copy(lamp.position);
+      this.held.eased = false;
+    }
+  }
 }
 
+const [rest, fist] = [new Vector3(), new Vector3()] as const;
 const [aim, ahead, right, shoulder, elbow, wrist, middle] = Array.from(
   { length: 7 },
   () => new Vector3(),

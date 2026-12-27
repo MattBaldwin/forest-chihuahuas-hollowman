@@ -159,11 +159,11 @@ export const GRIP = {
     get out(): number {
       const back = MathUtils.smoothstep(-(holder?.swing() ?? 0), -0.18, 0.35);
       const run = holder?.running() ?? 0;
-      return (
-        0.22 +
+      const out =
+        0.5 +
         0.42 * back * (1 - run) +
-        2.2 * MathUtils.smoothstep(holder?.trails() ?? 0, 0.14, 0.7)
-      );
+        2.2 * MathUtils.smoothstep(holder?.trails() ?? 0, 0.14, 0.7);
+      return holder?.carriage()?.carry?.goesOut(out) ?? out;
     },
     get forward(): number {
       const run = holder?.running() ?? 0;

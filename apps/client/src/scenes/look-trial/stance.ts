@@ -2,10 +2,12 @@ import { MathUtils, type Object3D } from 'three';
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Further than this off where the body faces, a standing player turns to the light (radians). */
-const TURNS = 1.05;
+/** Further than this off where the body faces, a standing player turns to the light (radians); */
+const TURNS = 0.42;
+/** and sooner while the view goes on round: by so much of its way (seconds). */
+const SOONER = 0.16;
 /** It stops with the light, in the right hand, a little to its right (radians). */
-const RIGHT = 0.22;
+const RIGHT = 0.03;
 /** So near it is faced. */
 const FACED = 0.06;
 /** How fast it comes round (radians a second), and how soon it is as fast as that. */
@@ -25,15 +27,27 @@ const LEAVES = 14;
  */
 export class Stance {
   /** How far the body is drawn off the rules' heading; and how fast it goes round. */
-  private off = 0;
+  off = 0;
   private rate = 0;
   private turning = false;
+  /** How far it has still to go; how fast the light goes round, and where it last was. */
+  private left = 0;
+  private view = 0;
+  private lit: number | null = null;
   /** The rules' heading as of the last frame; and the angle written then, to know it by. */
   private own = 0;
   private wrote = Number.NaN;
 
   /** How far down in a crouch (0 to 1): it comes round more slowly there. */
   low = 0;
+
+  /** How much further round it will be in `t` seconds. */
+  comes(t: number): number {
+    if (!this.turning) return 0;
+    const way = Math.sign(this.left);
+    const goes = Math.max(0, way * this.rate) * t + 0.5 * GAINS * t * t;
+    return way * Math.min(Math.abs(this.left), goes, SPIN * t) + this.view * t * 0.5;
+  }
 
   /** `travels`: the heading it walks along, or null standing. `light`: where the light points, if lit. */
   turn(model: Object3D, dt: number, travels: number | null, light: number | null): void {
@@ -47,7 +61,8 @@ export class Stance {
     else if (this.off) {
       // While the rules are still turning, straight to where they turn to, not after them.
       this.turning = false;
-      this.rate = 0;
+      this.rate = this.view = 0;
+      this.lit = null;
       const drawn = own - turned + this.off;
       const to = Math.abs(turned) > 1e-3 ? travels - model.rotation.y : own;
       const step = LEAVES * dt;
@@ -69,10 +84,15 @@ export class Stance {
     // Straight behind, it goes on the way it goes; from rest by the right, where the light is held.
     if (Math.abs(left) > 2.2 && (this.turning || Math.abs(left) > 2.6))
       left = Math.abs(left) * (this.turning && this.rate > 0 ? 1 : -1);
-    if (Math.abs(left) > TURNS + RIGHT) this.turning = true;
-    if (Math.abs(left) < FACED && Math.abs(this.rate) < 1) this.turning = false;
+    this.left = left;
+    const swept = light === null || this.lit === null ? 0 : wrap(light - this.lit) / dt;
+    this.lit = light;
+    this.view += (MathUtils.clamp(swept, -SPIN, SPIN) - this.view) * (1 - Math.exp(-12 * dt));
+    if (light !== null && Math.abs(left + SOONER * this.view) > TURNS + RIGHT) this.turning = true;
+    if (Math.abs(left) < FACED && Math.abs(this.rate) < 1 && Math.abs(this.view) < 0.3)
+      this.turning = false;
     const spin = SPIN * (1 - 0.35 * this.low);
-    const want = this.turning ? MathUtils.clamp(left * 6, -spin, spin) : 0;
+    const want = this.turning ? MathUtils.clamp(left * 6 + this.view, -spin, spin) : 0;
     this.rate += MathUtils.clamp(want - this.rate, -GAINS * dt, GAINS * dt);
     this.off = wrap(this.off + this.rate * dt);
   }

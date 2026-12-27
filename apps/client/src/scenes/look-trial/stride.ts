@@ -23,6 +23,8 @@ interface Leg {
   hitch?: number;
   /** Its steps are set this much further forward than under the hip (metres). */
   ahead?: number;
+  /** And this much further out, as it goes (metres). */
+  wide?: number;
   /** From ankle to toes: a foot that trails is carried this much higher, so its toes only scrape. */
   toes?: number;
 }
@@ -58,9 +60,9 @@ const loll = (strides: number) => {
   if (strides < snatch(n).at) n--;
   const [was, next] = [snatch(n), snatch(n + 1)];
   const d = strides - was.at;
-  if (d < 0.055) return was.deep - (was.deep + 0.35) * smooth(d / 0.055);
-  if (d < 0.2) return -0.35 * (1 - smooth((d - 0.055) / 0.145));
-  return next.deep * smooth((d - 0.2) / (next.at - was.at - 0.2)) ** 1.3;
+  if (d < 0.105) return was.deep - (was.deep + 0.35) * smooth(d / 0.105);
+  if (d < 0.25) return -0.35 * (1 - smooth((d - 0.105) / 0.145));
+  return next.deep * smooth((d - 0.25) / (next.at - was.at - 0.25)) ** 1.3;
 };
 
 const GAITS: Record<'standing' | 'guardian', Gait> = {
@@ -107,19 +109,19 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
         neck: [0.12 * l, 0.05 * l, 0.16 * l],
         head: [0.2 * l, 0.16 * l, 0.5 * l],
         // The arms are dead weight: each part is swung by the one above it, and late. One hangs from
-        // a stiff elbow and hardly gets going; the other flies out behind and is flung forward by the fall.
+        // a stiff elbow and hardly gets going; the other flies out behind and is flung forward by the fall, its elbow giving.
         'arm.l': [
           -0.1 + 0.15 * wave(t, 0.12) - 0.07 * after,
           0.05 * wave(t, 0.2),
           0.07 + 0.05 * wave(t, 0.45),
         ],
         'arm.r': [
-          -0.02 - 0.36 * wave(t, 0.26) - 0.1 * jerk(t, 0.08, 0.3) + 0.06 * wave(2 * t, 0.4),
+          0.08 - 0.29 * wave(t, 0.26) - 0.06 * jerk(t, 0.08, 0.3) + 0.06 * wave(2 * t, 0.4),
           0,
           0.07 * wave(t, 0.44) - 0.06,
         ],
         'fore.l': [-0.3 + 0.13 * wave(t, 0.24) - 0.08 * after, 0, 0],
-        'fore.r': [-0.08 - 0.24 * wave(t, 0.4), 0, 0.06 * wave(t, 0.54)],
+        'fore.r': [-0.34 - 0.24 * wave(t, 0.38), 0, 0.06 * wave(t, 0.54)],
         'hand.l': [0.2 + 0.18 * wave(t, 0.36), 0, 0.06 * wave(t, 0.5)],
         'hand.r': [-0.3 * wave(t, 0.52), 0, 0.12 * wave(t, 0.6)],
       };
@@ -133,8 +135,22 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
     trunk: 'body',
     drop: 0.004,
     legs: [
-      { joints: ['arm.l', 'fore.l', 'paw.l'], lands: 0, lift: 0.036, trail: 1.25, bends: -1 },
-      { joints: ['arm.r', 'fore.r', 'paw.r'], lands: 0.5, lift: 0.036, trail: 1.25, bends: -1 },
+      {
+        joints: ['arm.l', 'fore.l', 'paw.l'],
+        lands: 0,
+        lift: 0.036,
+        trail: 1.25,
+        bends: -1,
+        wide: 0.006,
+      },
+      {
+        joints: ['arm.r', 'fore.r', 'paw.r'],
+        lands: 0.5,
+        lift: 0.036,
+        trail: 1.25,
+        bends: -1,
+        wide: 0.006,
+      },
       {
         joints: ['thigh.l', 'shin.l', 'foot.l'],
         lands: 0.5,
@@ -155,23 +171,23 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
     // It gives as a pair takes the weight, and is thrown up again: all four are clear for a moment.
     shift: (t) => [
       0.006 * wave(t, 0.22),
-      0.0036 * wave(2 * t, 0.9) + 0.0016 - 0.0062 * jerk((2 * t) % 1, 0.02, 0.6),
+      0.0022 * wave(2 * t, 0.9) + 0.001 - 0.0052 * jerk((2 * t) % 1, 0.02, 0.6),
     ],
     turns: (t) => ({
-      body: [0.045 * wave(2 * t, 0.5), 0, 0.04 * wave(t, 0.22)],
-      chest: [0.08 * wave(2 * t, 0.7), -0.13 * wave(t), 0.12 * wave(t, 0.2)],
-      rump: [-0.12 * wave(2 * t, 0.6), 0.17 * wave(t, 0.02), -0.16 * wave(t, 0.24)],
-      neck: [0.07 * wave(2 * t, 1.12), 0.06 * wave(t, 0.04), -0.07 * wave(t, 0.24)],
-      head: [-0.1 * wave(2 * t, 1.24), 0.05 * wave(t, 0.08), -0.06 * wave(t, 0.3)],
-      // Big ears on a small head: they flop back as it is thrown up, the tips after them.
-      'ear.l': [-0.14 + 0.23 * wave(2 * t, 1.46), 0, 0.09 * wave(2 * t, 1.5)],
-      'ear.r': [-0.14 + 0.23 * wave(2 * t, 1.5), 0, -0.09 * wave(2 * t, 1.54)],
-      'eartip.l': [-0.1 + 0.36 * wave(2 * t, 1.64), 0, 0.1 * wave(2 * t, 1.66)],
-      'eartip.r': [-0.1 + 0.36 * wave(2 * t, 1.68), 0, -0.1 * wave(2 * t, 1.7)],
-      tail: [0.14 * wave(2 * t, 0.85), -0.12 * wave(t, 0.12), 0.18 * wave(t, 0.32)],
-      brush: [0.14 * wave(2 * t, 1.02), -0.08 * wave(t, 0.24), 0.17 * wave(t, 0.42)],
-      plume: [0.17 * wave(2 * t, 1.18), 0, 0.2 * wave(t, 0.52)],
-      tip: [0.2 * wave(2 * t, 1.34), 0, 0.2 * wave(t, 0.62)],
+      // (The back gives: chest and rump nod against each other as a pair lands.)
+      body: [0.035 * wave(2 * t, 0.5), 0, 0.03 * wave(t, 0.22)],
+      chest: [0.068 * wave(2 * t, 0.7), -0.1 * wave(t), 0.1 * wave(t, 0.2)],
+      rump: [-0.1 * wave(2 * t, 0.6), 0.13 * wave(t, 0.02), -0.13 * wave(t, 0.24)],
+      neck: [0.03 * wave(2 * t, 1.12), 0.05 * wave(t, 0.04), -0.06 * wave(t, 0.24)],
+      head: [-0.075 * wave(2 * t, 1.24), 0.045 * wave(t, 0.08), -0.05 * wave(t, 0.3)],
+      'ear.l': [-0.1 + 0.13 * wave(2 * t, 1.46), 0, 0.05 * wave(2 * t, 1.5)],
+      'ear.r': [-0.1 + 0.13 * wave(2 * t, 1.5), 0, -0.05 * wave(2 * t, 1.54)],
+      'eartip.l': [-0.06 + 0.2 * wave(2 * t, 1.64), 0, 0.05 * wave(2 * t, 1.66)],
+      'eartip.r': [-0.06 + 0.2 * wave(2 * t, 1.68), 0, -0.05 * wave(2 * t, 1.7)],
+      tail: [0.09 * wave(2 * t, 0.85), -0.06 * wave(t, 0.12), 0.1 * wave(t, 0.32)],
+      brush: [0.09 * wave(2 * t, 1.02), 0, 0.1 * wave(t, 0.42)],
+      plume: [0.11 * wave(2 * t, 1.18), 0, 0.12 * wave(t, 0.52)],
+      tip: [0.14 * wave(2 * t, 1.34), 0, 0.13 * wave(t, 0.62)],
     }),
   },
 };
@@ -414,7 +430,7 @@ export class Stride {
         const then = { ...place, yaw: place.yaw + turn * left };
         then.x += go.x * (left + gait.duty / 2);
         then.z += go.z * (left + gait.duty / 2);
-        const goal = world(then, ankle.x, home);
+        const goal = world(then, ankle.x + Math.sign(ankle.x) * (leg.wide ?? 0) * pace, home);
         const far = Math.hypot(goal.x - hold.x, goal.z - hold.z) / (gait.length * place.size);
         const high = Math.min(1, Math.sqrt(far * 2));
         const on = smooth(k ** 0.8); // quick off the ground, so the leg folds under and not behind
@@ -509,6 +525,7 @@ export class Stride {
     const middle = this.middle(leg) + (leg.ahead ?? 0);
     const reach = gait.length * gait.duty;
     const own = (t - leg.lands + 1) % 1;
+    const x = ankle.x + Math.sign(ankle.x) * (leg.wide ?? 0);
     let along: number;
     let lift: number;
     let trail: number;
@@ -526,12 +543,8 @@ export class Stride {
     }
     lift += (leg.toes ?? 0) * Math.sin(trail);
     const z = middle + along;
-    const pitch = this.pitch(ground, ankle.x, z);
-    this.reach(
-      leg,
-      target.set(ankle.x, ankle.y + lift + this.footing(ground, ankle.x, z), z),
-      trail - pitch,
-    );
+    const pitch = this.pitch(ground, x, z);
+    this.reach(leg, target.set(x, ankle.y + lift + this.footing(ground, x, z), z), trail - pitch);
     return lift;
   }
 

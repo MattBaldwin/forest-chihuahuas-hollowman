@@ -273,7 +273,8 @@ export class Scurry {
       within(goal, hx, hz, AT_MOST);
     }
     if (s.home) goal.copy(f.ankle);
-    const go = MathUtils.smootherstep(k, 0.02, 0.98);
+    // (A foot left behind leaves at once: eased in as gently as it lands, it would trail.)
+    const go = MathUtils.smootherstep(s.home ? k : k ** 0.7, 0.02, 0.98);
     at.lerpVectors(s.from, goal, go).add(s.push);
     // Round the foot that stands, not over it.
     const x = at.x - other.drawn.x;

@@ -45,6 +45,8 @@ interface Seen {
   shoulder: number;
   /** Whether the chest faces the camera, and has that hand behind it from there. */
   hidden: boolean;
+  /** How far the chest is turned from where the player looks (degrees). */
+  trails: number;
   /** Where the light leaves it, seen from the character's own place. */
   lens: Vector3;
   knee: number;
@@ -121,6 +123,8 @@ function clearance(mesh: BodyMesh, light: FlashlightHold): () => number {
         const faces = a * out![i]! + b * out![i + 1]! + c * out![i + 2]!;
         side = faces < -0.1 * Math.sqrt(d) ? -1 : 1;
       }
+      // (Nor is anything inside so far from all skin: the body is some 25 cm through.)
+      if (near > 0.14 ** 2) side = 1;
       least = Math.min(least, side * Math.sqrt(near) - thick);
     }
     return least;
@@ -191,7 +195,7 @@ async function led(
     if (!now) lens.set(x, own + 1, z);
     light.update(
       point.sub(lens).normalize(),
-      view.root.rotation.y,
+      yaw, // the rules' heading: the game asks before the drawn body has turned from it
       lit(now),
       DT,
       lens,
@@ -247,6 +251,7 @@ async function led(
       elbow: inBody('LowerArmR'),
       shoulder: inBody('UpperArmR').right,
       hidden: front.dot(sight) < 0 && past.dot(sight) > 0 && aside < 0.2,
+      trails: MathUtils.radToDeg(front.angleTo(toward.clone().setY(0))),
       lens: lens.clone().sub(view.root.position),
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
@@ -408,6 +413,9 @@ describe("the look trial's player in motion", () => {
       const leaps = seen.slice(40).map((s, i) => s.lens.distanceTo(seen[i + 39]!.lens));
       const leap = Math.max(...leaps);
       expect(worst.torch).toBeGreaterThan(0);
+      // Standing, the chest comes round with the view: never more than 45 degrees off for long.
+      const trails = seen.filter((s) => s.trails > 45).length * DT;
+      if (!speed && Math.abs(round) > 1) expect(trails).toBeLessThan(0.25);
       expect(leap).toBeLessThan(Math.abs(round) > 1 ? 0.06 : 0.1);
     },
   );
