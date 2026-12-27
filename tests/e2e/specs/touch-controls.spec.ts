@@ -168,6 +168,18 @@ test('touch: gather, move and look at once, and attack (#219)', async ({ page })
   await fingers.tap(1, u.x, u.y);
   await ringShown();
   await useRingShown();
+  // The ring runs on its own clock from where the channel was when it appeared: re-renders while
+  // the channel runs must not move its start (doing so counted the elapsed time twice).
+  const ringStart = () =>
+    page.evaluate(
+      () =>
+        document.querySelector<SVGElement>('[data-testid="use-progress"] circle:last-child')?.style
+          .animationDelay ?? null,
+    );
+  const firstStart = await ringStart();
+  await page.waitForTimeout(300);
+  const laterStart = await ringStart();
+  if (laterStart !== null) expect(laterStart).toBe(firstStart);
   await expect.poll(() => gathered(page)).toBeGreaterThan(before);
   note('gathered by touch');
 
