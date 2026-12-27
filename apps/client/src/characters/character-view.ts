@@ -51,7 +51,7 @@ import { OnGuard } from './on-guard';
 import { SteadyWeapon } from './steady-weapon';
 import { type NearBody, WeaponTuck } from './weapon-tuck';
 import { HitStep } from './hit-step';
-import { FOLLOWED, type SwingClip } from './swing';
+import type { SwingClip } from './swing';
 import { type GripFrame, gripFrame } from './grip';
 import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } from './swing-layer';
 import { applyAppearance } from './appearance';
