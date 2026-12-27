@@ -1589,7 +1589,7 @@ export function createGameScene({
         const me = session.welcome?.entityId;
         const step =
           session.prediction && me !== undefined
-            ? attackStep(session.prediction, cmd, foesOf(me))
+            ? attackStep(session.prediction, cmd, foesOf(me), simFire.safe)
             : 0;
         if (step > 0) cmd.step = step;
         const pressed = cmd.buttons & ~prevButtons;
