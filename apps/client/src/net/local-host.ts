@@ -259,6 +259,9 @@ export class LocalGameHost {
       ...(start ? { start } : {}),
       ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
       ...(this.options.enemySpawnTuning ? { enemySpawnTuning: this.options.enemySpawnTuning } : {}),
+      ...(this.options.enemiesPerPlayer !== undefined
+        ? { config: { ai: { population: { perPlayer: this.options.enemiesPerPlayer } } } }
+        : {}),
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
       ...(this.options.campfireOn ? { campfireOn: true } : {}),
       ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),
