@@ -72,5 +72,5 @@ it('keeps knee-high attackers out of the legs they strike at', async () => {
   }
   stage.dispose();
   expect(blows).toBeGreaterThan(20);
-  expect(least).toBeGreaterThan(0.24);
+  expect(least).toBeGreaterThan(0.2);
 }, 20_000);

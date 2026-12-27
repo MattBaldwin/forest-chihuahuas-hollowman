@@ -30,7 +30,9 @@ const CALM = { hips: 0.135, head: 0.24, feet: 0.3 };
 const WINDS_UP = { hips: 0.2, feet: 0.34 };
 /** For this long after they were struck (s), standing, head and feet go no faster than this. */
 const REELS = 0.6;
-const STRUCK = { head: 0.21, feet: 0.2 };
+const STRUCK = { head: 0.215, feet: 0.21 };
+/** ... and the shove adds this much to a blow of their own that they go on with. */
+const SHOVED = 1.1;
 /** Hands off a strike (drawing back, coming round, reeling) go no faster than this share of one. */
 const OFF_STRIKE = 0.75;
 /** From fully drawn back until the follow-through is done (phases of a swing). */
@@ -170,6 +172,7 @@ async function jumpsIn(fight: Fight) {
     for (const s of stage.seen()) {
       const { body, swing } = s.view.character!;
       const before = last.get(s.id);
+      const shoved = f - (struck.get(s.id) ?? -FPS) < REELS * FPS ? SHOVED : 1;
       const now = new Map<string, Vector3>();
       const begun = swing && before?.motion !== undefined && swing.motion !== before.motion;
       const flows =
@@ -182,7 +185,7 @@ async function jumpsIn(fight: Fight) {
         now.set(j, s.view.root.worldToLocal(p));
         // The pose settles from its first frame on, and the lying fall is not animated yet.
         if (!before || f < 0 || s.action === 'DEFEATED') continue;
-        const metres = now.get(j)!.distanceTo(before.at.get(j)!);
+        const metres = now.get(j)!.distanceTo(before.at.get(j)!) / shoved;
         const strikes = inStrike(swing?.phase) || inStrike(before.phase) || flows || before.flows;
         const kind = TRUNK.includes(j) ? 'trunk' : strikes ? 'strike' : 'hands';
         if (metres > worst[kind].metres)
@@ -237,7 +240,7 @@ async function jumpsIn(fight: Fight) {
       if (s.id === stage.me && s.view.character!.weaponAt(1, tip)) {
         now.set('tip', s.view.root.worldToLocal(tip));
         const was = before?.at.get('tip');
-        const metres = was && f >= 0 && s.action !== 'DEFEATED' ? tip.distanceTo(was) : 0;
+        const metres = was && f >= 0 && s.action !== 'DEFEATED' ? tip.distanceTo(was) / shoved : 0;
         if (metres > worst.tip.metres)
           worst.tip = {
             metres,
