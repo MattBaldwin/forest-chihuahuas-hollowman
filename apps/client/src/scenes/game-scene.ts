@@ -15,7 +15,7 @@ import { safeInsets } from '../camera/safe-insets';
 import { createTagHold, holdTag } from '../camera/tag-hold';
 import {
   Box3,
-  type Color,
+  Color,
   Group,
   type InstancedMesh,
   type Material,
@@ -107,8 +107,8 @@ import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { DownedGroundRings } from './downed/downed-ground-rings';
 import { DOWNED_COLOR } from './downed/status-markers';
-import { setOutlineWidth } from '../characters/ghost-rim';
-import { foeHeadCovered } from '../camera/foe-mark-place';
+import { setOutlineWidth } from '../characters/outline-hull';
+import { foeHeadCovered, type PlayerShape, playerShape } from '../camera/foe-mark-place';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
@@ -119,6 +119,9 @@ import { selectFoeTarget } from '../ui/touch/touch-context';
 import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/target-marker';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
+
+/** Any colour: the warm-up's faded stand-ins draw an outline so its program compiles. */
+const WARM_OUTLINE = new Color(1, 0.5, 0.6);
 
 /** A downed teammate's pink outline: a thin line, CSS px (#296 round 12 final review). */
 const OUTLINE_CSS_PX = 2;
@@ -253,8 +256,8 @@ export function createGameScene({
    */
   const foeAt = new Vector3();
   const foeHeadAt = new Vector3();
-  const foeMarkBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
-  const foeMarkRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  const myHead = new Vector3();
+  const myFeet = new Vector3();
   /** How far over the foe's head bone (or its hips, if it has no head) the mark sits, metres. */
   const FOE_MARK_ABOVE_HEAD = 0.42;
   const FOE_MARK_ABOVE_HIPS = 1.25;
@@ -283,12 +286,13 @@ export function createGameScene({
     // Round 12 final review: the diamond whenever the foe's head shows beside or above the
     // player; with the head behind the player, no world mark (the lit crosshair and Attack are
     // enough).
-    let me: ScreenRect | null = null;
-    if (local) {
-      foeMarkBounds.x = local.x;
-      foeMarkBounds.y = local.y;
-      foeMarkBounds.z = local.z;
-      me = projectBounds(foeMarkBounds, camera.camera, width, height, foeMarkRect);
+    let me: PlayerShape | null = null;
+    const myBody = state.localEntityId === null ? null : views.get(state.localEntityId)?.character;
+    const myHeadBone = myBody?.body.getObjectByName('Head');
+    if (local && myHeadBone) {
+      myHeadBone.getWorldPosition(myHead);
+      myFeet.set(local.x, local.y, local.z);
+      me = playerShape(myHead, myFeet, camera.camera, width, height);
     }
     setFoeMark(foeHeadCovered(headSpot, me) ? null : spot);
   };
@@ -920,7 +924,11 @@ export function createGameScene({
           heldWarm.push(hold);
         }
         look.applyTo(view.root);
-        if (faded) view.character?.setOpacity(0.5);
+        if (faded) {
+          view.character?.setOpacity(0.5);
+          // A downed teammate's outline (#296 round 12): its one hull program compiles here.
+          view.character?.setOutline(WARM_OUTLINE);
+        }
         return view;
       });
       // Severed pieces (cut from the stand-ins: their materials without skinning), a wound cap
@@ -1190,7 +1198,8 @@ export function createGameScene({
         // The outline is a 2 px line at 1x, drawn into the post stack's target (its own scale).
         if (outlines.length > 0 && atmosphere) {
           const target = atmosphere.post.sceneTarget;
-          setOutlineWidth(OUTLINE_CSS_PX, target.width / Math.max(1, window.innerWidth));
+          const scale = target.width / Math.max(1, window.innerWidth);
+          setOutlineWidth(OUTLINE_CSS_PX, scale, target.width, target.height);
         }
       }
       // After the fighters are posed: effects follow their bones. A capture's cue can hold the
