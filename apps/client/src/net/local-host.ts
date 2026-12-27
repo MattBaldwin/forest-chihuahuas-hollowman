@@ -140,6 +140,8 @@ export interface LocalGameOptions {
   enemySpawns?: boolean;
   /** Spawn clearance and quiet start for this game (#393's playable build). */
   enemySpawnTuning?: { campClearRadius?: number; graceSeconds?: number };
+  /** Enemies wanted near the player by day (#393's playable build). Absent: the AI default. */
+  enemiesPerPlayer?: number;
   /**
    * Turn wild chihuahua encounters on for this game (#64: Test starts → Chihuahuas,
    * `?chihuahuas=on`; test-kit builds only). Absent: the session preset decides (off in all).

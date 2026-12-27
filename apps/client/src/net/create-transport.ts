@@ -232,9 +232,12 @@ export async function createTransport(
       ...(wantsTestPhase(search) ? { startPhase: wantsTestPhase(search) as Phase } : {}),
       ...(launch.scenario ? { scenario: launch.scenario } : {}),
       ...(launch.creatures ? { enemySpawns: true } : {}),
-      // A first Hollowed within about three minutes: the new look's walkable ground reaches only
-      // ~70 m from camp, so the day's clear radius is the camp's own clearing (#393).
-      ...(PLAYABLE_BUILD ? { enemySpawnTuning: { campClearRadius: 30, graceSeconds: 60 } } : {}),
+      // One Hollowed at a time by day, the first two to three minutes in, after the stones, wood
+      // and reeds by the camp: the new look's walkable ground reaches only ~70 m from camp, so the
+      // day's clear radius is the camp's own clearing (#393).
+      ...(PLAYABLE_BUILD
+        ? { enemySpawnTuning: { campClearRadius: 30, graceSeconds: 120 }, enemiesPerPlayer: 1 }
+        : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
       ...(launch.campfire ? { campfireOn: true } : {}),
       ...(launch.nightWaves ? { nightWavesOn: true } : {}),
