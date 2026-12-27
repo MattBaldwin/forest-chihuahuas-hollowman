@@ -14,6 +14,7 @@
  * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp; low:
  * before a trunk to crawl under; hide: behind one, an enemy beyond it), CROUCH="0.2,2" (s: tap crouch then), ALONE (no sparring partner), FLAT (the target swings level at head height).
  * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
+ * BLOCK="0.5,2" (s: hold block from, until, from, ...), LIGHT=1 (switch the flashlight first),
  * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
@@ -215,6 +216,9 @@ const dodge = await centre(page, 'dodge');
 const crouch = await centre(page, 'crouch');
 const CROUCH = (env.CROUCH ?? '').split(',').filter(Boolean).map(Number);
 const jump = await centre(page, 'jump');
+const block = await centre(page, 'block');
+const light = await centre(page, 'flashlight');
+const BLOCK = (env.BLOCK ?? '').split(',').filter(Boolean).map(Number);
 const stickBox = (await page.getByTestId('touch-stick').boundingBox())!;
 const stick = { x: stickBox.x + stickBox.width / 2, y: stickBox.y + stickBox.height / 2 };
 
@@ -241,6 +245,10 @@ for (let i = -settle; i < total; i++) {
     if (i === Math.round(s * FPS)) await touch(cdp, 4, crouch);
     if (i === Math.round((s + 0.07) * FPS)) await touch(cdp, 4, null);
   }
+  for (const [k, s] of BLOCK.entries())
+    if (i === Math.round(s * FPS)) await touch(cdp, 6, k % 2 ? null : block);
+  if (env.LIGHT && i === -settle) await touch(cdp, 7, light);
+  if (env.LIGHT && i === -settle + 2) await touch(cdp, 7, null);
   if (env.MOVE && i === Math.round(0.2 * FPS)) {
     await touch(cdp, 1, stick);
     await touch(cdp, 1, {

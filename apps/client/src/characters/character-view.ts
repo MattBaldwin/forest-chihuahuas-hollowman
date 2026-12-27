@@ -53,6 +53,8 @@ import { SteadyWeapon } from './steady-weapon';
 import { type NearBody, WeaponTuck } from './weapon-tuck';
 import { HitStep } from './hit-step';
 import type { SwingClip } from './swing';
+import { GuardShock } from './guard-shock';
+import { onGuardClip } from './guard-pose';
 import { type GripFrame, gripFrame } from './grip';
 import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } from './swing-layer';
 import { applyAppearance } from './appearance';
@@ -144,6 +146,7 @@ export function resolveCombatClips(
     let resolved = src.pose ? deriveClip(base, `${src.clip}+${clip}`, src.pose, source) : base;
     // Each combat clip gets its own action, and never shares a locomotion clip's.
     if (seen.has(resolved) || !src.pose) resolved = resolved.clone();
+    if (src.guard) resolved = onGuardClip(source, resolved, rig.facing);
     if (src.upperBody) resolved = withoutBones(resolved, rig.lowerBody ?? []);
     seen.add(resolved);
     out[clip] = resolved;
@@ -278,6 +281,7 @@ export class CharacterView {
   /** Its legs' part in a hit; null for a rig without the bones. */
   private readonly step: HitStep | null;
   private readonly guard: OnGuard | null;
+  private readonly shock: GuardShock | null;
   /** A blow is about to be shown: its stagger waits this long for it (s). */
   private awaiting = 0;
   private readonly flinchIndex = COMBAT_CLIPS.indexOf('flinch');
@@ -382,6 +386,7 @@ export class CharacterView {
       forearm && this.weaponHand ? new WeaponTuck(this.root, forearm, this.weaponHand) : null;
     this.steady = this.weaponHand ? new SteadyWeapon(this.root, this.weaponHand) : null;
     const arms = ['UpperArm.L', 'UpperArm.R'].map(named);
+    this.shock = arms[0] && arms[1] ? new GuardShock(arms[1], arms[0]) : null;
     this.dodge =
       this.step && hips && spine.length === JOLT_BONES.length && arms.every(Boolean)
         ? new DodgeStep(
@@ -631,6 +636,11 @@ export class CharacterView {
     this.plant?.hit();
     if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
+  }
+
+  /** It caught the blow just shown on its guard (`strength` 0..1). */
+  caught(strength: number): void {
+    this.shock?.hit(strength);
   }
 
   /** The blow just shown staggers it. */
@@ -1005,10 +1015,12 @@ export class CharacterView {
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
       this.step.update(giving, free && !airborne && !this.swings?.playing, action === 'STAGGER');
     }
+    const guards = input.action === 'BLOCK';
+    if (guards) this.guard?.hold();
     if (this.guard?.active)
       this.guard.update(
         giving,
-        (input.action ?? 'NONE') === 'NONE' &&
+        (guards || (input.action ?? 'NONE') === 'NONE') &&
           input.speed < 0.25 &&
           !airborne &&
           !this.swings?.playing,
@@ -1016,6 +1028,7 @@ export class CharacterView {
     if (this.swings) this.lunge?.update(this.swings, real);
     this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
     this.jolt?.update(giving);
+    this.shock?.update(giving);
     const phase = this.swings?.playing ? this.swings.drawnPhase : 4;
     this.pace?.update(
       real,
