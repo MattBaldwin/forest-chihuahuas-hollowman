@@ -154,5 +154,9 @@ keep-out lays siege to it (`ai/firelight.ts`):
 - A summoned enemy heeds whoever it meets once inside its leash, where `setHome` heeds no one until
   it is home.
 
+- At dawn each is sent to a spot it can stand on, as near straight out as there is one, nearer than
+  `leaveDistance` if need be. Sent into water or off the map it had no way to go, and stood by the
+  fire all the next day.
+
 Nothing here names a kind of enemy: it follows from `fearsFire`, `light` and `ai` in its content.
 Fliers keep to their perches.

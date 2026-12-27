@@ -104,11 +104,17 @@ export interface WaveRuntime {
 
 /** Tries for a spawn point per spawn. */
 const TRIES = 12;
+/** Ways out tried at dawn, radians from straight out... */
+const WAYS_OUT = [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, Math.PI];
+/** ...each as far as it leaves, then nearer, shares of that way. */
+const HOW_FAR = [1, 0.8, 0.6, 0.45];
 
 export function createWaves(deps: WaveDeps): WaveRuntime {
   const { rules, rng, camp } = deps;
   let queue: string[] = [];
   const members = new Set<number>();
+  /** How deep each wades. */
+  const wades = new Map<number, number>();
   const leaving = new Set<number>();
   let lastPhase: Phase | null = null;
   const every = Math.max(1, Math.round(rules.spawnEverySeconds / deps.dt));
@@ -144,6 +150,25 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     return null;
   };
 
+  /**
+   * Where one at `p` leaves to: straight out from camp, or as near that as it can stand. Sent into
+   * a lake or off the map it found no way and stood by the fire all the next day (#394).
+   */
+  const wayOut = (p: { x: number; z: number }, wade: number): { x: number; z: number } => {
+    const out = Math.atan2(p.z - camp.z, p.x - camp.x);
+    const at = (by: number, share: number) => ({
+      x: camp.x + Math.cos(out + by) * rules.leaveDistance * share,
+      z: camp.z + Math.sin(out + by) * rules.leaveDistance * share,
+    });
+    for (const share of HOW_FAR) {
+      for (const by of WAYS_OUT) {
+        const spot = at(by, share);
+        if (deps.walkable(spot.x, spot.z, wade)) return spot;
+      }
+    }
+    return at(0, 1);
+  };
+
   const spawner = (tick: number) => {
     const phase = deps.phase();
     if (phase !== lastPhase) {
@@ -156,11 +181,8 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
           leaving.add(eid);
           const p = deps.position(eid);
           if (!p || !deps.alive(eid)) continue;
-          const dx = p.x - camp.x;
-          const dz = p.z - camp.z;
-          const d = Math.hypot(dx, dz) || 1;
-          const far = rules.leaveDistance;
-          deps.sendTo(eid, camp.x + (dx / d) * far, camp.z + (dz / d) * far);
+          const to = wayOut(p, wades.get(eid) ?? 0);
+          deps.sendTo(eid, to.x, to.z);
         }
       }
       lastPhase = phase;
@@ -168,6 +190,7 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     for (const eid of members) {
       if (!deps.exists(eid)) {
         members.delete(eid);
+        wades.delete(eid);
         leaving.delete(eid);
       }
     }
@@ -177,6 +200,7 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
         const p = deps.position(eid);
         if (p && deps.watched(p.x, p.z)) continue;
         members.delete(eid);
+        wades.delete(eid);
         leaving.delete(eid);
         deps.despawn(eid);
       }
@@ -197,6 +221,7 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     queue.shift();
     const eid = deps.spawn(enemyId, at.x, at.z, Math.atan2(-(camp.x - at.x), -(camp.z - at.z)));
     members.add(eid);
+    wades.set(eid, def.ai.maxWadeDepth);
     deps.summon(eid, camp.x, camp.z);
   };
 
