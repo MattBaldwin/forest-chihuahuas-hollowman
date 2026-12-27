@@ -184,5 +184,13 @@ export function paintedMaterial(
       shader.fragmentShader = shader.fragmentShader.replace(from, to);
     }
   };
+  // Whoever is drawn as a character gets a real copy, to fade by itself: with one for all, a friend
+  // who faded near the camera took the player with them (#310). The same key, so the same program.
+  m.clone = (() => {
+    const copy = Object.getPrototypeOf(m).clone.call(m) as typeof m;
+    copy.onBeforeCompile = m.onBeforeCompile;
+    copy.customProgramCacheKey = m.customProgramCacheKey;
+    return copy;
+  }) as typeof m.clone;
   return m;
 }

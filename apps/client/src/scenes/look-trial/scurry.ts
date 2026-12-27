@@ -16,15 +16,19 @@ const ROUND = 1.7;
 const LONGEST = 0.22;
 /** A clip has lifted its foot once that is so high. */
 const LIFTED = 0.02;
+/** One that much higher than the other is well on its way. */
+const WELL = 0.04;
 /** Where a foot comes down: out to its own side of the middle, and ahead (seconds of the way to go). */
 const ASIDE = 0.115;
 const AHEAD = 0.13;
 /** Feet pass no nearer to each other than this (metres). */
 const PASS = 0.2;
 /** Nor does one come down nearer than this to the other's side. */
-const BESIDE = 0.18;
+const BESIDE = 0.19;
 /** Nor so far from it that the legs split. */
 const SPLIT = 0.56;
+/** Going home, upright and crouched: a stride. */
+const WIDE = [0.9, 0.74] as const;
 /** Nor further than this from under its hip. */
 const REACH = 0.28;
 const AT_MOST = 0.34;
@@ -71,9 +75,13 @@ export class Scurry {
   private calm = 0;
   private last = 1;
 
-  begin(feet: readonly [Runner, Runner], up: readonly [boolean, boolean]): void {
+  begin(feet: readonly [Runner, Runner], up: readonly [boolean, boolean], left: boolean): void {
     this.on = true;
     this.calm = 0;
+    // Caught with both feet up, it goes on with the one well up, or else on the side it turns to.
+    const rises = feet[1].high - feet[0].high;
+    const higher = Math.abs(rises) > WELL ? rises > 0 : !left;
+    const lifts = up[0] && up[1] ? Number(higher) : up.indexOf(true);
     feet.forEach((f, i) => {
       const s = this.steps[i]!;
       s.t = -1;
@@ -81,7 +89,7 @@ export class Scurry {
       s.stood = 1;
       s.from.copy(f.drawn);
       s.way = f.way;
-      if (up[i] && !(i === 1 && this.steps[0].t >= 0)) {
+      if (i === lifts) {
         this.lift(f, i, QUICK);
         // (It has been in the air for a while already.)
         s.least = ENDS;
@@ -275,7 +283,14 @@ export class Scurry {
       goal.z += sz * (BESIDE - beside);
       within(goal, hx, hz, AT_MOST);
     }
-    if (s.home) goal.copy(f.ankle);
+    let short = false;
+    if (s.home) {
+      goal.copy(f.ankle);
+      // Its clip may be far ahead yet of a foot that was left behind: then it only goes part of the way.
+      const wide = MathUtils.lerp(WIDE[0], WIDE[1], low);
+      short = Math.hypot(goal.x - other.drawn.x, goal.z - other.drawn.z) > wide;
+      within(goal, other.drawn.x, other.drawn.z, wide);
+    }
     // (A foot left behind leaves at once: eased in as gently as it lands, it would trail.)
     const go = MathUtils.smootherstep(s.home ? k : k ** 0.7, 0.02, 0.98);
     at.lerpVectors(s.from, goal, go).add(s.push);
@@ -301,7 +316,7 @@ export class Scurry {
     s.t = -1;
     s.stood = 0;
     f.drawn.y = 0;
-    if (!s.home) return;
+    if (!s.home || short) return;
     s.there = true;
     f.drawn.set(f.ankle.x, Math.max(0, f.high), f.ankle.z);
   }
