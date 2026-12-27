@@ -752,8 +752,11 @@ export class LookTrial {
       [-1, 1].map((s) => new SphereGeometry(0.02, 8, 6).translate(0.05 + s * 0.045, 2.77, 0.115)),
     );
     const far = { cell: 1, reach: 3, from: GONE };
-    this.scatter(this.lurker, [{ geometry: watcher(), until: 80 }], waiting, far);
-    this.scatter(this.eyes, [{ geometry: pair, until: 80 }], waiting, far);
+    // Not in the playable build (#393): there the live Hollowed are what waits in the dark.
+    if (!PLAYABLE_BUILD) {
+      this.scatter(this.lurker, [{ geometry: watcher(), until: 80 }], waiting, far);
+      this.scatter(this.eyes, [{ geometry: pair, until: 80 }], waiting, far);
+    }
   }
 
   /**
