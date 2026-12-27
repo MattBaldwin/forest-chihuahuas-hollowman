@@ -758,6 +758,9 @@ export function createGameScene({
             bled: (id: EntityId) => combat?.bledCount(id) ?? 0,
             treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
             opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
+            // Fade a fighter the combat presenter is not treating (#339's fade trial films an
+            // enemy fading as it stands in front of the player).
+            fade: (id: EntityId, opacity: number) => views.get(id)?.character?.setOpacity(opacity),
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
             // Where a fighter's hips are on the screen (CSS px), for reviewing touch captures.
             onScreen: (id: EntityId) => {
@@ -841,6 +844,7 @@ export function createGameScene({
         heightAt: (x, z) => terrain.heightAt(x, z),
         applyLook: (root) => atmosphere?.applyTo(root),
         players: () => [...views.values()].map((v) => v.root),
+        tick: () => session?.mirror.tick ?? 0,
         streaming: () => {
           const streamer = scenery?.streamer;
           return {

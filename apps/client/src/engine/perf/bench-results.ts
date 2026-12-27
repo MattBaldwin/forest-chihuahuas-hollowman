@@ -70,6 +70,8 @@ export interface BenchResult {
   load?: LoadTasks | null;
   /** Every shader program the run held: what asked for it and whether a frame drew it (#339). */
   programCensus?: ProgramCensus;
+  /** The sim tick the CI views started at (`VIEW_START_TICK` or later; #339). */
+  viewStartTick?: number | null;
 }
 
 /** What zone streaming did during a run (#31). */

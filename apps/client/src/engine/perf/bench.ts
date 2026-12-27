@@ -31,6 +31,12 @@ const WARMUP_S = 1;
 /** Frames to settle, then frames to record, at each CI view. */
 const VIEW_SETTLE_FRAMES = 4;
 const VIEW_RECORD_FRAMES = 3;
+/**
+ * The sim tick the CI views start at (15 s of sim at 20 Hz). The bots walk on the sim's clock, so
+ * starting at a fixed tick shows them where they were in every run, however long the load took
+ * (#339: the shader warm-up made loading 0.4 s longer and moved them). Above any load seen so far.
+ */
+export const VIEW_START_TICK = 300;
 
 export interface BenchState {
   state: 'loading' | 'running' | 'done' | 'failed';
@@ -96,6 +102,9 @@ export class Benchmark {
   private readonly samples: FrameSample[] = [];
   private viewIndex = 0;
   private viewFrame = 0;
+  /** The sim tick the views started at (null until then, or when the scene gives no tick). */
+  private viewStartTick: number | null = null;
+  private viewsStarted = false;
   private readonly views: Record<string, ViewCounters> = {};
   private loadTasks: ReturnType<typeof watchLoadTasks> | null = null;
   /** Which shader programs the run holds, and why (#339). */
@@ -205,6 +214,13 @@ export class Benchmark {
   }
 
   private recordView(sample: FrameSample): void {
+    if (!this.viewsStarted) {
+      // Hold the first view until the sim reaches the start tick.
+      const tick = this.ctx?.tick?.();
+      if (tick !== undefined && tick < VIEW_START_TICK) return;
+      this.viewsStarted = true;
+      this.viewStartTick = tick ?? null;
+    }
     const name = BENCH_VIEWS[this.viewIndex]!;
     this.viewFrame++;
     if (this.viewFrame > VIEW_SETTLE_FRAMES) {
@@ -265,6 +281,7 @@ export class Benchmark {
     });
     result.load = this.loadTasks?.read() ?? null;
     result.programCensus = this.census.read();
+    if (this.mode === 'views') result.viewStartTick = this.viewStartTick;
     result.streaming = this.ctx?.streaming?.() ?? null;
     this.loadTasks?.stop();
     this.status.result = result;

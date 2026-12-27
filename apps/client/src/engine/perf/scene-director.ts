@@ -11,6 +11,8 @@ export interface DirectorContext {
   applyLook(root: Object3D): void;
   /** The player characters' roots (positions are current after each frame's update). */
   players(): Iterable<Object3D>;
+  /** The newest sim tick the client has applied (#339: the views start at a fixed one). */
+  tick?(): number;
   /** What zone streaming has done so far (#31), for the results. */
   streaming?(): StreamingStats;
 }
