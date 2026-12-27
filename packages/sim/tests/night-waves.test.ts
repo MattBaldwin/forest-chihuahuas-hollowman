@@ -307,6 +307,7 @@ describe('where the wave may appear (#51)', () => {
     watched?: (x: number, z: number) => boolean;
     light?: (x: number, z: number) => number;
     players?: { eid: number; x: number; z: number }[];
+    walkable?: (x: number, z: number) => boolean;
     /** Members stay alive where they spawned (default: each falls at once). */
     stay?: boolean;
   }) {
@@ -332,7 +333,7 @@ describe('where the wave may appear (#51)', () => {
       }),
       tablesFor: () => [],
       enemy: () => hollowed,
-      walkable: () => true,
+      walkable: o.walkable ?? (() => true),
       watched: o.watched ?? (() => false),
       sourceLight: o.light ?? (() => 0),
       insideFire: (x, z) => Math.hypot(x, z) < 10,
@@ -414,6 +415,25 @@ describe('where the wave may appear (#51)', () => {
     w.dawn(1);
     expect(w.members()).toHaveLength(0);
     expect(w.gone).toHaveLength(WAVES.liveCap);
+  });
+
+  it('at dawn, each leaves for somewhere it can stand, not into a lake or off the map', () => {
+    // Nowhere to stand further out than the map's edge, nor in the lake north of camp.
+    const dry = (x: number, z: number) => Math.hypot(x, z) < 70 && !(z > 5 && Math.abs(x) < z);
+    let looking = false;
+    const w = waves({ stay: true, watched: () => looking, walkable: dry });
+    w.night();
+    const came = w.spawned.slice(0, WAVES.liveCap);
+    looking = true;
+    w.dawn(1);
+    const away = w.sentTo.slice(-WAVES.liveCap);
+    expect(came).toHaveLength(away.length);
+    away.forEach((p, i) => {
+      expect(dry(p.x, p.z)).toBe(true);
+      // Away from camp all the same, and not across it.
+      expect(Math.hypot(p.x, p.z)).toBeGreaterThan(40);
+      expect(p.x * came[i]!.x + p.z * came[i]!.z).toBeGreaterThan(0);
+    });
   });
 
   it('waits rather than break a rule: nowhere unseen, no one comes', () => {
