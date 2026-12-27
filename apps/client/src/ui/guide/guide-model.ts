@@ -1,4 +1,4 @@
-import type { GuideDeed, GuideStepDef } from '@fch/content';
+import type { GuideDeed, GuideState, GuideStepDef } from '@fch/content';
 import { PHASES, type EntityId, type Phase, type SimEvent } from '@fch/protocol';
 
 /**
@@ -17,6 +17,8 @@ export interface GuideProgress {
   readonly day: number;
   /** Containers in this game, once a full sync said (`null` until then). */
   readonly containers: number | null;
+  /** States of the game that hold now (`while` steps): the fire out. */
+  readonly states?: Readonly<Partial<Record<GuideState, boolean>>>;
 }
 
 export const NO_PROGRESS: GuideProgress = {
@@ -83,9 +85,16 @@ export function withPhase(progress: GuideProgress, phase: Phase, day: number): G
   return progress.phase === phase && progress.day === day ? progress : { ...progress, phase, day };
 }
 
-/** Whether `step` is done. */
+/** Progress with `state` now holding or not. */
+export function withState(progress: GuideProgress, state: GuideState, on: boolean): GuideProgress {
+  if ((progress.states?.[state] ?? false) === on) return progress;
+  return { ...progress, states: { ...progress.states, [state]: on } };
+}
+
+/** Whether `step` is done (a `while` step never is). */
 export function isDone(step: GuideStepDef, p: GuideProgress): boolean {
   const done = step.done;
+  if (!done) return false;
   switch (done.kind) {
     case 'WALKED':
       return p.walked >= done.meters;
@@ -119,12 +128,16 @@ export function currentStep(steps: readonly GuideStepDef[], p: GuideProgress): G
   // A step the player went past (never searched the crate, but has made a torch) no longer holds
   // the line: only steps after the last one done are shown (the playable build's walk, #393).
   // A step done by the clock (the first night) passes nothing over: the day's steps come back.
+  // A state that holds (the fire out) comes first, whatever the sequence says.
+  const now = steps.find((s) => s.while !== undefined && p.states?.[s.while] === true);
+  if (now) return now;
+  const sequence = steps.filter((s) => s.while === undefined);
   let from = 0;
-  steps.forEach((s, i) => {
-    if (s.done.kind !== 'PHASE' && isDone(s, p)) from = i + 1;
+  sequence.forEach((s, i) => {
+    if (s.done?.kind !== 'PHASE' && isDone(s, p)) from = i + 1;
   });
   return (
-    steps.slice(from).find((s) => !isDone(s, p) && !isSkipped(s, p) && isInSeason(s, p)) ?? null
+    sequence.slice(from).find((s) => !isDone(s, p) && !isSkipped(s, p) && isInSeason(s, p)) ?? null
   );
 }
 

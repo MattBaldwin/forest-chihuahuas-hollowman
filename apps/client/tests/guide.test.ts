@@ -10,6 +10,7 @@ import {
   withEvents,
   withPhase,
   withPosition,
+  withState,
 } from '../src/ui/guide/guide-model';
 import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
 
@@ -36,11 +37,18 @@ describe('the first minutes guide (#296, the playable build)', () => {
       'guide-step.equip',
       'guide-step.fire',
       'guide-step.night',
+      'guide-step.fire-out',
     ]);
     expect(checkGuideSteps(all)).toEqual([]);
-    expect(checkGuideSteps([{ id: 'guide-step.x', order: 0, text: 'x'.repeat(65) }])).toHaveLength(
-      1,
-    );
+    const done = { kind: 'WALKED', meters: 1 };
+    expect(
+      checkGuideSteps([{ id: 'guide-step.x', order: 0, text: 'x'.repeat(65), done }]),
+    ).toHaveLength(1);
+    // Exactly one of done and while (#393).
+    expect(checkGuideSteps([{ id: 'guide-step.y', order: 1, text: 'y' }])).toHaveLength(1);
+    expect(
+      checkGuideSteps([{ id: 'guide-step.z', order: 2, text: 'z', done, while: 'FIRE_OUT' }]),
+    ).toHaveLength(1);
   });
 
   it("counts only the player's own deeds", () => {
@@ -152,6 +160,22 @@ describe('the first minutes guide (#296, the playable build)', () => {
     // The second night: the night's own step is done, and the sticks still wait for day.
     p = withPhase(p, 'NIGHT', 2);
     expect(currentStep(all, p)).toBe(null);
+  });
+
+  it('says the fire is out, ahead of everything, until it is lit again (#393)', () => {
+    const all = steps();
+    let p = withPhase(NO_PROGRESS, 'DAY', 1);
+    expect(currentStep(all, p)?.id).toBe('guide-step.walk');
+    p = withState(p, 'FIRE_OUT', true);
+    const out = currentStep(all, p);
+    expect(out?.id).toBe('guide-step.fire-out');
+    expect(stepText(out!)).toMatch(/no safety or healing/);
+    expect(stepText(out!)).toMatch(/torch/);
+    expect(out?.point).toEqual({ kind: 'CAMPFIRE' });
+    p = withPhase(p, 'NIGHT', 1);
+    expect(currentStep(all, p)?.id).toBe('guide-step.fire-out');
+    p = withState(p, 'FIRE_OUT', false);
+    expect(currentStep(all, p)?.id).toBe('guide-step.night');
   });
 
   it('skips the search where the game has no containers', () => {

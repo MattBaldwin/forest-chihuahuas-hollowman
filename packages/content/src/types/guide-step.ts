@@ -46,6 +46,14 @@ export const GuideDone = z.discriminatedUnion('kind', [
 ]);
 export type GuideDone = z.infer<typeof GuideDone>;
 
+/**
+ * A state of the game a step can be about (#393): such a step shows, ahead of the sequence,
+ * whenever the state holds, and steps aside when it ends; it is never done.
+ * - `FIRE_OUT`: the camp fire is out (it neither keeps them off nor heals).
+ */
+export const GUIDE_STATES = ['FIRE_OUT'] as const;
+export type GuideState = (typeof GUIDE_STATES)[number];
+
 /** A step is skipped when the game has none of the thing it asks for (no containers). */
 export const GUIDE_SKIPS = ['NO_CONTAINERS'] as const;
 export type GuideSkip = (typeof GUIDE_SKIPS)[number];
@@ -65,7 +73,13 @@ export type GuidePoint = z.infer<typeof GuidePoint>;
 /** Longest line a step may show, characters: one short line on an upright phone. */
 export const MAX_GUIDE_TEXT = 64;
 
-type GuideStepFields = { id: string; order: number; text: LocalizableText };
+type GuideStepFields = {
+  id: string;
+  order: number;
+  text: LocalizableText;
+  done?: unknown;
+  while?: string;
+};
 
 /** No two steps in one place, and every line short enough for an upright phone. */
 export function checkGuideSteps(defs: readonly GuideStepFields[]): RuleViolation[] {
@@ -77,6 +91,9 @@ export function checkGuideSteps(defs: readonly GuideStepFields[]): RuleViolation
       out.push({ id: d.id, path: ['order'], message: `Same order as ${other}` });
     }
     seen.set(d.order, d.id);
+    if ((d.done === undefined) === (d.while === undefined)) {
+      out.push({ id: d.id, path: ['done'], message: 'Needs exactly one of done or while' });
+    }
     const texts = typeof d.text === 'string' ? [d.text] : Object.values(d.text);
     for (const t of texts) {
       if (t.length > MAX_GUIDE_TEXT) {
@@ -99,7 +116,10 @@ const GuideStepType = defineContentType(
     order: z.number().int().min(0),
     /** The line, in the game's own voice: short, and saying how (which button). */
     text: LocalizableText,
-    done: GuideDone,
+    /** When the step is done: every step in the sequence has one; a `while` step has none. */
+    done: GuideDone.optional(),
+    /** Show the step whenever this state holds, ahead of the sequence (see `GUIDE_STATES`). */
+    while: z.enum(GUIDE_STATES).optional(),
     /** Skip the step in a game that has none of what it asks for. */
     skip: z.enum(GUIDE_SKIPS).optional(),
     /** Where a marker points while the step shows. */

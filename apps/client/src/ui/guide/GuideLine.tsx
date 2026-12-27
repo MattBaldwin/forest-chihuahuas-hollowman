@@ -2,6 +2,7 @@ import { GuideStepType, type GuideStepDef } from '@fch/content';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { gameContent } from '../../content';
 import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
+import { useInteractionState } from '../../state/interaction-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
 import { useFitBetween } from '../screens/downed/fit-between';
 import { useWokeShown } from '../screens/downed/woke-shown';
@@ -14,6 +15,7 @@ import {
   withEvents,
   withPhase,
   withPosition,
+  withState,
   type GuideProgress,
 } from './guide-model';
 import styles from './GuideLine.module.css';
@@ -60,6 +62,9 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   useEffect(() => {
     if (clock) setProgress((p) => withPhase(p, clock.phase, clock.day));
   }, [clock]);
+  // The fire out (#393): neither keeps them off nor heals; the guide says so, and how to relight.
+  const fireOut = useInteractionState((s) => s.campfire !== null && !s.campfire.lit);
+  useEffect(() => setProgress((p) => withState(p, 'FIRE_OUT', fireOut)), [fireOut]);
 
   const step = useMemo(() => currentStep(guideSteps(), progress), [progress]);
   const shown = useShownStep(step);

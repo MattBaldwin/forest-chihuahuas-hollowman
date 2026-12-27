@@ -262,11 +262,13 @@ export {
   default as GuideStepType,
   GUIDE_DEEDS,
   GUIDE_SKIPS,
+  GUIDE_STATES,
   GuideDone,
   GuidePoint,
   MAX_GUIDE_TEXT,
   checkGuideSteps,
   type GuideDeed,
   type GuideSkip,
+  type GuideState,
   type GuideStepDef,
 } from './types/guide-step';
