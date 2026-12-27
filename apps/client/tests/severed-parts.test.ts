@@ -54,33 +54,3 @@ describe('a severed head', () => {
     expect(left.getSize(new Vector3()).length(), 'hair left on the body (m)').toBeLessThan(0.001);
   });
 });
-
-describe('a part cut from a body with a tinted edge (#296 round 12)', () => {
-  it("copies none of the see-through body's depth twins", async () => {
-    const rig = await loadRealRig('MASCULINE');
-    const view = new CharacterView(
-      PLAYER_RIGS.MASCULINE,
-      rig.source,
-      rig.clips,
-      undefined,
-      rig.combatClips,
-    );
-    const scene = new Scene();
-    scene.add(view.root);
-    for (let i = 0; i < 3; i++) view.update(IDLE, 0.1);
-    // The target look tints a foe's edge by drawing it at 0.999: see-through, with depth twins.
-    view.setOpacity(0.999);
-    let twins = 0;
-    view.body.traverse((o) => {
-      if (o.userData.fchDepthTwin === true) twins++;
-    });
-    expect(twins, 'the faded body has depth twins').toBeGreaterThan(0);
-    const piece = buildSeveredPiece(view.body, findBone(view.body, 'UpperArmR')!)!;
-    const copied: string[] = [];
-    piece.traverse((o) => {
-      const m = (o as Mesh).material as { type?: string } | undefined;
-      if (m && !Array.isArray(m) && m.type === 'MeshBasicMaterial') copied.push(o.name);
-    });
-    expect(copied).toEqual([]);
-  });
-});

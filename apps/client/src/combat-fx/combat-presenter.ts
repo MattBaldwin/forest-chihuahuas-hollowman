@@ -114,7 +114,7 @@ const FADE_SECONDS = 1.1;
  * nearly solid; a dead one keeps the deep fade.
  */
 const FADE_FLOOR = 0.22;
-const REVIVABLE_FADE_FLOOR = 0.7;
+const REVIVABLE_FADE_FLOOR = 0.88;
 const CUT_AWAY_HOLD = 1.4;
 const SPURT_SECONDS = 1.3;
 const MAX_PIECES = 8;
