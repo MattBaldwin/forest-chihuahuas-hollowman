@@ -1,6 +1,6 @@
 import { DeathRulesType, loadGameContent } from '@fch/content';
 import { INPUT_BUTTON, SERVER_TICK_HZ as TPS, type SimEvent } from '@fch/protocol';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim } from '../src/sim';
 
@@ -71,18 +71,23 @@ function game(o: { rules?: Partial<typeof RULES>; players?: string[]; health?: n
 }
 
 describe('a beaten player is let be (#394)', () => {
+  // The physics loads once: not on the first case's time.
+  beforeAll(() => game().run(1));
+
   it.each([
     ['is put down again and again without these rules', { winnersLeave: false, peaceSeconds: 0 }],
     ['is put down once or twice with them', {}],
   ])('one who does nothing for a minute and a half of the night %s', (_name, rules) => {
     const g = game({ rules });
     g.night();
-    g.run(90);
-    const downs = g.count('PLAYER_DOWNED', 'DOWNED');
-    if ('winnersLeave' in rules) expect(downs).toBeGreaterThan(3);
+    const downs = () => g.count('PLAYER_DOWNED', 'DOWNED');
+    // (Without them it is over with the fourth time.)
+    const over = 'winnersLeave' in rules ? 4 : Infinity;
+    for (let s = 0; s < 90 && downs() < over; s++) g.run(1);
+    if ('winnersLeave' in rules) expect(downs()).toBe(4);
     else {
-      expect(downs).toBeGreaterThan(0);
-      expect(downs).toBeLessThanOrEqual(2);
+      expect(downs()).toBeGreaterThan(0);
+      expect(downs()).toBeLessThanOrEqual(2);
     }
   });
 
