@@ -107,6 +107,19 @@ describe('XP HUD', () => {
     expect(quiet).toContain('data-shown="false"');
     expect(quiet).not.toContain('+60 XP');
   });
+
+  it('never shows "+0 XP" (#296 round 12, H)', () => {
+    publishEvents([xpEvent({ gained: 0, multiplier: 1, levelsGained: 0 })]);
+    const { progression, lastXpGain } = gameStore.getState();
+    expect(lastXpGain?.gained).toBe(0);
+    for (const touch of [false, true]) {
+      const html = renderToStaticMarkup(
+        <XpHudView progression={progression!} gain={lastXpGain} shown touch={touch} />,
+      );
+      expect(html).not.toContain('+0 XP');
+      expect(html).not.toContain('data-testid="xp-gain"');
+    }
+  });
 });
 
 describe('single player sends the XP sync', () => {

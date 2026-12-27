@@ -55,7 +55,10 @@ async function atTheStash(page: Page, tap = false): Promise<void> {
   await expect
     .poll(async () => (await state(page)).pack.filter(Boolean).length)
     .toBeGreaterThan(10);
-  await expect(page.getByTestId('interact-prompt')).toContainText('Camp stash');
+  // On its tag, or (touch) on Use when no spot close to it is clear (#296 rounds 4 and 6).
+  await expect(
+    page.getByTestId('interact-prompt').or(page.getByTestId('touch-use-name')).first(),
+  ).toContainText('Camp stash');
   note('beside the stash with the test kit');
 }
 

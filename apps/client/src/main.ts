@@ -184,7 +184,23 @@ async function boot(): Promise<void> {
   if (DEBUG_HANDLES) {
     // Debugging handle (end-to-end checks read app and game state through it).
     const { gameStore } = await import('./state/game-store');
-    Object.assign(window, { __FCH__: { app: store, game: gameStore } });
+    const { commsStore } = await import('./comms/comms-store');
+    const { pinTagSpot, playerBox, tagSize } = await import('./state/tag-store');
+    const { interactionStore } = await import('./state/interaction-store');
+    Object.assign(window, {
+      __FCH__: {
+        app: store,
+        game: gameStore,
+        comms: commsStore,
+        tag: { pin: pinTagSpot, size: tagSize, player: playerBox },
+        interaction: interactionStore,
+      },
+    });
+    // The #336 glyphs drawn into a given element, for the check that compares their silhouettes.
+    Object.assign(window, {
+      __FCH_GLYPHS__: async (el: HTMLElement) =>
+        (await import('./ui/touch/glyph-sheet')).mountGlyphSheet(el),
+    });
   }
   if (bench) {
     // Starts the moment the gate is passed: at once if this browser confirmed 18+ before.

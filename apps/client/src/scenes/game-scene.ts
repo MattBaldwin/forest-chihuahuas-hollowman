@@ -3,14 +3,19 @@ import {
   DEFAULT_APPEARANCE,
   type EntityId,
   INPUT_BUTTON,
+  type InteractionTarget,
   MAX_PITCH,
   type Phase,
+  sameTarget,
   SERVER_TICK_HZ,
   TICK_MS,
 } from '@fch/protocol';
 import { createCarpet, RingMap, worldColliders } from '@fch/worldgen';
+import { safeInsets } from '../camera/safe-insets';
+import { createTagHold, holdTag } from '../camera/tag-hold';
 import {
   Box3,
+  Color,
   Group,
   type InstancedMesh,
   type Material,
@@ -50,6 +55,7 @@ import { SimFireFollower } from '../engine/lighting/sim-fire';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
 import { FlashlightFalter } from '../engine/lighting/flashlight-falter';
 import { FlashlightSwitch } from '../engine/lighting/flashlight-switch';
+import { setLightShown } from '../state/light-shown';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
 import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
 import {
@@ -93,7 +99,7 @@ import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
 import { resetCraftingState } from '../state/crafting-store';
 import { createWorldItemModels } from './gathering/world-item-models';
-import { pressInteract, resetInteractionState } from '../state/interaction-store';
+import { interactionStore, pressInteract, resetInteractionState } from '../state/interaction-store';
 import {
   createVegetationViewInSteps,
   treeWithered,
@@ -110,11 +116,28 @@ import { CampStashView } from './camp/camp-stash-view';
 import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
+import { DownedGroundRings } from './downed/downed-ground-rings';
+import { DOWNED_COLOR } from './downed/status-markers';
+import { setOutlineWidth } from '../characters/outline-hull';
+import { foeHeadCovered, type PlayerShape, playerShape } from '../camera/foe-mark-place';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { lookTrial, trialStamp } from './look-trial/flag';
 import type { LookTrial } from './look-trial/look-trial';
+import { setPlayerOnScreen } from '../camera/player-screen';
+import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
+import { placeTag, type TagKind } from '../camera/tag-place';
+import { setPlayerBox, setTagSpot, tagSize } from '../state/tag-store';
+import { setFoeMark } from '../state/foe-mark';
+import { selectFoeTarget } from '../ui/touch/touch-context';
+import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/target-marker';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
+
+/** Any colour: the warm-up's faded stand-ins draw an outline so its program compiles. */
+const WARM_OUTLINE = new Color(1, 0.5, 0.6);
+
+/** A downed teammate's pink outline: a thin line, CSS px (#296 round 12 final review). */
+const OUTLINE_CSS_PX = 2;
 
 /** A player light's height when the roster has not said which light they carry yet, metres. */
 const FALLBACK_LIGHT_HEIGHT = 1.3;
@@ -206,6 +229,201 @@ export function createGameScene({
   let scenery: ZoneScenery | null = null;
   // Resource nodes, items on the ground and the interaction prompt (#34).
   let gathering: GatheringLayer | null = null;
+  // The interact tag sits on the target it names, from its drawn outline (#296 round 3).
+  let tagKind: TagKind | null = null;
+  const tagHold = createTagHold();
+  let heldTarget: InteractionTarget | null = null;
+  /** The mark on the object the tag names, round its base (#296 round 3). */
+  let marker: TargetMarker | null = null;
+  /** The rings on the ground round downed teammates close by (#296 round 12 review). */
+  let downedRings: DownedGroundRings | null = null;
+  /** The downed bodies whose outline is lit (their ring would be mostly hidden). */
+  const outlined = new Set<number>();
+  let downedPink: Color | null = null;
+  const chestAt = new Vector3();
+  const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  // The target's ring on screen (its centre on the ground), for the tag's tail (#296 round 6).
+  const ringScratch = new Vector3();
+  const ringAt = { x: 0, y: 0, rx: 0, ry: 0 };
+  const ringNear = new Vector3();
+  const ringSide = new Vector3();
+  const playerRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  // The body as drawn: shoulders about 0.25 m either side (#296 round 4: 0.35 kept the tag out of
+  // the clear spot right above a pile beside the player).
+  const playerBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
+  const coarse =
+    typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : { matches: false };
+  const projectRing = (
+    b: { x: number; y: number; z: number; radius: number },
+    width: number,
+    height: number,
+  ) => {
+    ringScratch.set(b.x, b.y, b.z).project(camera.camera);
+    if (ringScratch.z > 1) return null; // behind the camera
+    ringAt.x = ((ringScratch.x + 1) / 2) * width;
+    ringAt.y = ((1 - ringScratch.y) / 2) * height;
+    // Half its drawn width: its line, the camera's right of the centre (#296 round 7).
+    const r = b.radius + RING_OUT;
+    ringSide.setFromMatrixColumn(camera.camera.matrixWorld, 0);
+    ringSide.y = 0;
+    ringSide
+      .normalize()
+      .multiplyScalar(r)
+      .add(ringScratch.set(b.x, b.y, b.z));
+    ringSide.project(camera.camera);
+    ringAt.rx = Math.abs(((ringSide.x + 1) / 2) * width - ringAt.x);
+    // Half its drawn height: its front edge, toward the camera on the ground (#296 round 10: the
+    // tag stays above the ring, never over its front edge).
+    ringNear.setFromMatrixColumn(camera.camera.matrixWorld, 2);
+    ringNear.y = 0;
+    if (ringNear.lengthSq() < 1e-6) ringNear.set(0, 0, 1);
+    ringNear
+      .normalize()
+      .multiplyScalar(r)
+      .add(ringScratch.set(b.x, b.y, b.z));
+    ringNear.project(camera.camera);
+    ringAt.ry = Math.abs(((1 - ringNear.y) / 2) * height - ringAt.y);
+    return ringAt;
+  };
+  /**
+   * #296 round 12: the target look goes on the foe a swing would land on (the melee assist's own
+   * choice), just over its head, not at the screen's centre. None while down or off screen.
+   */
+  const foeAt = new Vector3();
+  const foeHeadAt = new Vector3();
+  const myHead = new Vector3();
+  const myFeet = new Vector3();
+  /** How far over the foe's head bone (or its hips, if it has no head) the mark sits, metres. */
+  const FOE_MARK_ABOVE_HEAD = 0.42;
+  const FOE_MARK_ABOVE_HIPS = 1.25;
+  const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
+    const state = gameStore.getState();
+    // Down, nothing can be aimed (round 11): no diamond.
+    const self = state.localEntityId === null ? undefined : state.entities[state.localEntityId];
+    const id = self?.player?.downed ? null : selectFoeTarget(state);
+    const body = id === null ? null : views.get(id)?.character?.body;
+    const head = body?.getObjectByName('Head') ?? body?.getObjectByName('Hips');
+    if (!head || id === null) return setFoeMark(null);
+    // Just over the foe's head (round 12 checkpoint: at the hips, a foe right ahead of the player
+    // was hidden by them and the mark sat on the player's back).
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    head.getWorldPosition(foeAt);
+    foeHeadAt.copy(foeAt).project(camera.camera);
+    const headSpot = {
+      x: ((foeHeadAt.x + 1) / 2) * width,
+      y: ((1 - foeHeadAt.y) / 2) * height,
+    };
+    foeAt.y += head.name === 'Head' ? FOE_MARK_ABOVE_HEAD : FOE_MARK_ABOVE_HIPS;
+    foeAt.project(camera.camera);
+    if (foeAt.z > 1 || foeHeadAt.z > 1) return setFoeMark(null);
+    const spot = { x: ((foeAt.x + 1) / 2) * width, y: ((1 - foeAt.y) / 2) * height };
+    // Round 12 final review: the diamond whenever the foe's head shows beside or above the
+    // player; with the head behind the player, no world mark (the lit crosshair and Attack are
+    // enough).
+    let me: PlayerShape | null = null;
+    const myBody = state.localEntityId === null ? null : views.get(state.localEntityId)?.character;
+    const myHeadBone = myBody?.body.getObjectByName('Head');
+    if (local && myHeadBone) {
+      myHeadBone.getWorldPosition(myHead);
+      myFeet.set(local.x, local.y, local.z);
+      me = playerShape(myHead, myFeet, camera.camera, width, height);
+    }
+    setFoeMark(foeHeadCovered(headSpot, me) ? null : spot);
+  };
+  const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
+    const bounds = gathering?.targetBounds() ?? null;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);
+    let player: ScreenRect | null = null;
+    if (local) {
+      playerBounds.x = local.x;
+      playerBounds.y = local.y;
+      playerBounds.z = local.z;
+      player = projectBounds(playerBounds, camera.camera, width, height, playerRect);
+    }
+    setPlayerOnScreen(player);
+    const layout = {
+      width,
+      height,
+      crosshairY: ((1 - camera.crosshairNdcY) / 2) * height,
+      portrait: height > width && coarse.matches,
+      touch: inputModeStore.getState().mode === 'TOUCH',
+      keepClear: touchButtonBoxes(),
+      player,
+      safe: safeInsets(),
+      ring: rect && bounds ? projectRing(bounds, width, height) : null,
+    };
+    const spot = placeTag(rect, layout, tagSize(), tagKind);
+    tagKind = spot?.kind ?? null;
+    // Held steady (#296 round 4 review): no flicker between the tag and the name on Use.
+    const target = interactionStore.getState().prompt?.target ?? null;
+    const newTarget = !(
+      target === heldTarget ||
+      (target !== null && heldTarget !== null && sameTarget(target, heldTarget))
+    );
+    heldTarget = target;
+    const held = holdTag(tagHold, spot, newTarget, performance.now());
+    setTagSpot(held.spot, held.nameOnUse);
+    setPlayerBox(player);
+    // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
+    // names it), while the object is on screen.
+    marker?.update(rect && bounds ? bounds : null);
+    if (DEBUG_HANDLES) {
+      promptTargetOnScreen = rect ? { ...rect } : null;
+      tagInput = { rect: rect && { ...rect }, layout, size: tagSize(), spot };
+    }
+  };
+  /**
+   * The touch buttons' and the stick's boxes, for the prompt to keep clear of (#296). They move only with the
+   * viewport, the touch settings and the weapon in hand, so they are read at most once a second
+   * (and on a resize or a swap), not every frame.
+   */
+  let buttonBoxes: ScreenRect[] = [];
+  let buttonBoxesAt = -Infinity;
+  let buttonBoxesSize = '';
+  const touchButtonBoxes = (): readonly ScreenRect[] => {
+    const now = performance.now();
+    // Armed and unarmed have their own places (#296 round 4), and buttons show and hide with the
+    // fight, so the key holds which layout is up and how many buttons show.
+    const hand = touchSettingsStore.getState().leftHanded ? 'L' : 'R';
+    const corner =
+      document.querySelector<HTMLElement>('[data-touch-button="attack"]')?.dataset.primary ?? '';
+    const drawn = (el: HTMLElement): boolean =>
+      el.dataset.visible === 'true' || Number(getComputedStyle(el).opacity) > 0;
+    const shown = Array.from(document.querySelectorAll<HTMLElement>('[data-touch-button]'), (el) =>
+      drawn(el) ? '1' : '0',
+    ).join('');
+    const size = `${window.innerWidth}x${window.innerHeight}:${hand}:${corner}:${shown}`;
+    if (now - buttonBoxesAt < 1000 && size === buttonBoxesSize) return buttonBoxes;
+    buttonBoxesAt = now;
+    buttonBoxesSize = size;
+    // The buttons on screen and the stick's drawn ring (round 4 review: a tag for something at
+    // the feet sat across it). Not a hidden button whose spot still takes a press (Block, calm):
+    // nothing is drawn there, and on touch the tag lets presses through to it (#296 round 7: with
+    // Block in the one column, its hidden spot beside the ring sent a long name between the thumbs).
+    // Round 9: and a button drawn dim though it takes no press (Use while the player is down)
+    // is still drawn there, so it counts too.
+    buttonBoxes = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-touch-button], [data-testid="touch-stick"]'),
+    )
+      .filter((el) => el.dataset.touchButton === undefined || drawn(el))
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      });
+    return buttonBoxes;
+  };
+  // End-to-end tests check the prompt against where its target is drawn (#296).
+  let promptTargetOnScreen: ScreenRect | null = null;
+  let tagInput: unknown = null;
+  if (DEBUG_HANDLES && typeof window !== 'undefined')
+    Object.assign(window, {
+      __FCH_PROMPT_TARGET__: () => promptTargetOnScreen,
+      __FCH_TAG_INPUT__: () => tagInput,
+    });
+
   /** Ping markers and aiming (#87). */
   let pings: ScenePings | null = null;
   let session: GameSession | null = null;
@@ -514,6 +732,14 @@ export function createGameScene({
         camera: camera.camera,
         heightAt: (x, z) => (trial ? trial.heightAt(x, z) : terrain.heightAt(x, z)),
       });
+      // A marker off screen sits on the edge inside the safe area, clear of the touch controls;
+      // and (#296 round 10 review) clear of the downed rows and card at the top, which would
+      // otherwise hide another teammate's disc.
+      pings.setEdge(safeInsets, () => {
+        const boxes = inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : [];
+        const stack = document.querySelector('[data-testid="downed-stack"]');
+        return stack ? [...boxes, stack.getBoundingClientRect()] : boxes;
+      });
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
@@ -588,6 +814,8 @@ export function createGameScene({
       // shader programs (the fade is part of a program's key).
       for (const root of gathering.roots) occluders.applyTo(root);
       scene.add(...gathering.roots);
+      marker = createTargetMarker(groundAt);
+      scene.add(marker.mesh);
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
       releaseTexturePixels();
@@ -694,6 +922,17 @@ export function createGameScene({
         feedback: combatFeedbackFor(gameContent()),
       });
       scene.add(combat.root);
+      // Downed teammates close by: a ring on the ground round the chest, in the HUD's pink.
+      const paint = (hex: string) => sceneColorForScreen(hex, look0.look.post);
+      downedPink = paint(DOWNED_COLOR);
+      downedRings = new DownedGroundRings(scene, { groundAt, paint, color: DOWNED_COLOR });
+      pings?.setAnchor((id) => {
+        const chest = views.get(id)?.character?.body.getObjectByName('Chest');
+        if (!chest) return null;
+        chest.getWorldPosition(chestAt);
+        const y = groundAt(chestAt.x, chestAt.z);
+        return { x: chestAt.x, y: Number.isFinite(y) ? y : chestAt.y, z: chestAt.z };
+      });
       const presenter = combat;
       stopCombatEvents = session.onEvents((events) => {
         presenter.handle(events);
@@ -796,7 +1035,11 @@ export function createGameScene({
           heldWarm.push(hold);
         }
         look.applyTo(view.root);
-        if (faded) view.character?.setOpacity(0.5);
+        if (faded) {
+          view.character?.setOpacity(0.5);
+          // A downed teammate's outline (#296 round 12): its one hull program compiles here.
+          view.character?.setOutline(WARM_OUTLINE);
+        }
         return view;
       });
       // Severed pieces (cut from the stand-ins: their materials without skinning), a wound cap
@@ -816,6 +1059,8 @@ export function createGameScene({
           // Beams, their fake pools and SceneLighting's spare flashlight are hidden until needed
           // (players usually arrive after this): show them so they never compile mid-play.
           const hideBeams = lighting.revealForWarmUp();
+          // The downed ground ring likewise (its program into the post stack's target).
+          const hideRing = downedRings?.revealForWarmUp() ?? (() => {});
           try {
             // `compileAsync` polls each program until it links, and a lost context never answers,
             // so the warm-up is raced against the context not coming back (#177).
@@ -837,6 +1082,7 @@ export function createGameScene({
             warm = await (guard ? guard.race(warming) : warming);
           } finally {
             hideBeams();
+            hideRing();
           }
         }
       } finally {
@@ -874,6 +1120,9 @@ export function createGameScene({
             bled: (id: EntityId) => combat?.bledCount(id) ?? 0,
             treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
             opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
+            // Downed teammates close by (#296 round 12): rings drawn on the ground, outlines lit.
+            downedRings: () => downedRings?.shown ?? [],
+            downedOutlines: () => [...outlined],
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
             // Where a fighter's hips are on the screen (CSS px), for reviewing touch captures.
             onScreen: (id: EntityId) => {
@@ -1059,6 +1308,25 @@ export function createGameScene({
       }
       if (!local) aimPitchOffset = 0;
       pings?.update(local);
+      if (pings && downedRings) {
+        const { grounds, outlines } = pings.downed;
+        downedRings.update(grounds, camera.camera);
+        for (const id of outlined) {
+          if (outlines.includes(id)) continue;
+          views.get(id)?.character?.setOutline(null);
+          outlined.delete(id);
+        }
+        for (const id of outlines) {
+          views.get(id)?.character?.setOutline(downedPink);
+          outlined.add(id);
+        }
+        // The outline is a 2 px line at 1x, drawn into the post stack's target (its own scale).
+        if (outlines.length > 0 && atmosphere) {
+          const target = atmosphere.post.sceneTarget;
+          const scale = target.width / Math.max(1, window.innerWidth);
+          setOutlineWidth(OUTLINE_CSS_PX, scale, target.width, target.height);
+        }
+      }
       // After the fighters are posed: effects follow their bones. A capture's cue can hold the
       // game mid-frame (as this frame's events land): from then on no effect time passes.
       const heldNow =
@@ -1086,6 +1354,7 @@ export function createGameScene({
           // The local beam points at what the crosshair is on (#273: 20 m out along the view on
           // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlight.shown(simLightOn(h.id), time);
+          setLightShown(h.flashlight.on);
           aimPoint.copy(crosshairAt);
           if (trial && local)
             trial.aimBeam(camera.camera.position, local, aimPoint, camera.portraitAmount);
@@ -1153,6 +1422,8 @@ export function createGameScene({
       if (!trial) vegetation?.update(viewWedge());
       if (!trial) scenery?.update(eye);
       gathering?.update(eye, local, input.state.look.yaw);
+      placeInteractPrompt(local);
+      placeFoeMark(local);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         const sim = simFire.look(time, atmosphere.look.fire.radius);
@@ -1214,6 +1485,12 @@ export function createGameScene({
       director = null;
       pings?.dispose();
       setCrosshairNdcY(0);
+      setPromptBottom(null);
+      setTagSpot(null);
+      setPlayerBox(null);
+      setLightShown(false);
+      setFoeMark(null);
+      tagKind = null;
       pings = null;
       stopCombatEvents();
       stopCombatEvents = () => {};
@@ -1262,6 +1539,14 @@ export function createGameScene({
       cameraWorld?.dispose();
       cameraWorld = null;
       gathering?.dispose();
+      if (marker) {
+        marker.mesh.removeFromParent();
+        marker.dispose();
+        marker = null;
+      }
+      downedRings?.dispose();
+      downedRings = null;
+      outlined.clear();
       gathering = null;
       resetInteractionState();
       resetCraftingState();

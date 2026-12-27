@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
 import { DeathRulesType } from '@fch/content';
 import {
+  duelistOptions,
   executionerOver,
   sparButtons,
   sparDownRules,
@@ -37,6 +38,11 @@ describe('sparring ground (#40, ?spar=1)', () => {
     expect(executioner.role).toBe('EXECUTIONER');
     expect(executioner.yaw).toBeCloseTo(yawTowards(executioner.position, player));
     expect(Math.hypot(executioner.position.x - 2, executioner.position.z)).toBeCloseTo(1.05);
+    // `&sparBleed=real`: the content's own length, still not shortened by blows.
+    const real = sparDeathRules(rules, '?kit=1&spar=1&sparBleed=real');
+    expect(real.bleedOutSeconds).toBe(rules.bleedOutSeconds);
+    expect(real.aloneBleedOutSeconds).toBe(rules.aloneBleedOutSeconds);
+    expect(real.hitSeconds).toBe(0);
   });
 
   it('places the fighters round the player, each facing whom it fights', () => {
@@ -67,5 +73,26 @@ describe('sparring ground (#40, ?spar=1)', () => {
     expect(presses('DUELIST').every((b) => b === INPUT_BUTTON.ATTACK_LIGHT)).toBe(true);
     expect(presses('EXECUTIONER').every((b) => b === INPUT_BUTTON.ATTACK_HEAVY)).toBe(true);
     expect(sparButtons('DUELIST', 0)).toBe(0);
+  });
+
+  it('lets a capture ask for a harder duelist, or one behind the player (#337)', () => {
+    expect(duelistOptions('?spar=1')).toEqual({});
+    expect(duelistOptions('?spar=1&sparHit=15&sparAt=behind')).toEqual({
+      damage: 15,
+      behind: true,
+    });
+    expect(duelistOptions('?sparHit=900').damage).toBe(100);
+    expect(duelistOptions('?sparHit=-3')).toEqual({});
+    const player = { x: 0, y: 0, z: 0, yaw: 0 };
+    const ahead = sparSpawns(player, null).find((s) => s.role === 'DUELIST')!;
+    expect(ahead.stats?.DAMAGE).toBe(1);
+    expect(ahead.position.z).toBeLessThan(0);
+    const behind = sparSpawns(player, null, { damage: 15, behind: true }).find(
+      (s) => s.role === 'DUELIST',
+    )!;
+    expect(behind.stats?.DAMAGE).toBe(15);
+    // Yaw 0 looks down -Z: behind is +Z.
+    expect(behind.position.z).toBeGreaterThan(1);
+    expect(behind.yaw).toBeCloseTo(yawTowards(behind.position, player));
   });
 });

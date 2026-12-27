@@ -208,6 +208,7 @@ describe('sim physics integration', () => {
       'mark', // #51: after the AI decided who it went for
       'interaction',
       'xp-awards',
+      'exhaustion', // #337: last, it reports where the tick ended
     ]);
     sim.removePlayer('p');
     expect(sim.physics.hasCharacter(eid)).toBe(false);

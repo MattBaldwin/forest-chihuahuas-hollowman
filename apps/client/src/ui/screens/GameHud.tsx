@@ -1,41 +1,62 @@
 import { MAX_PLAYERS } from '@fch/protocol';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { touchPrimary } from '../../engine/touch';
-import { useApp } from '../app-context';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
 import { useViewState } from '../../state/view-store';
+import { commsVisible } from './comms/ChatPanel';
 import { ChihuahuaHud, PartyList } from './chihuahuas/ChihuahuaHud';
 import { CommsHud } from './comms/CommsHud';
 import { DownedOverlay } from './downed/DownedOverlay';
 import styles from './GameHud.module.css';
-import { Icon } from './inventory/icons';
+import { CarvedIcon } from '../icons/CarvedIcon';
+import { GameMenu } from './GameMenu';
+import { CarvedEdge } from '../carved/CarvedEdge';
 import { InteractPrompt } from './InteractPrompt';
 import { TouchControls } from '../touch/TouchControls';
+import { selectArmed, selectDowned } from '../touch/touch-context';
+import { FoeMark } from './FoeMark';
 import { useInputMode } from '../../input/touch/input-mode';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
 import { phaseLabel } from './phase-labels';
+import { SkyGlyph } from './sky-glyph';
+import { HitMark, LowHealthEdge, useVitals, VitalsHud } from './vitals/VitalsHud';
 import { XpHud } from './xp/XpHud';
 
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
 export function GameHud() {
-  const goTo = useApp((s) => s.goTo);
   const phase = useGameState((s) => s.phase);
   const clock = useGameState((s) => s.phaseClock);
   const tick = useGameState((s) => s.tick);
   const label = phaseLabel(phase, clock, tick);
   const code = useGameState((s) => s.gameCode);
   const players = useGameState(selectPlayerCount);
+  const mode = useGameState((s) => s.mode);
   const reconnecting = useGameState((s) => s.reconnecting);
   const aiming = useViewState((s) => s.aiming);
+  // The aim dot's shape and reaction (#296 round 4).
+  const armed = useGameState(selectArmed);
+  // Down, nothing can be aimed (#296 round 11 review: the crosshair showed cut by the card).
+  const down = useGameState(selectDowned);
+  const usable = useInteractionState((s) => s.prompt !== null);
   const locked = useViewState((s) => s.pointerLocked);
   const inventoryOpen = useViewState((s) => s.inventoryOpen);
+  const xpShown = useViewState((s) => s.xpShown);
+  // The top-right row's slot for the chat and ping buttons on touch (#296 round 3).
+  const [commsSlot, setCommsSlot] = useState<HTMLElement | null>(null);
   const madeCount = useInteractionState((s) => s.madeCount);
   // The hints are for a mouse and keyboard; a finger gets the touch controls instead (#219).
   const [coarse] = useState(touchPrimary);
   const touch = useInputMode() === 'TOUCH' || coarse;
   useInventoryKey();
+  // On a touch screen the game code and player count live in the in-game menu once the game has
+  // started (#296 round 5 review: the top of a phone is for the game); the lobby shows them too.
+  const codeShown = !!code && !touch;
+  const vitals = useVitals();
+  const vitalsShown = vitals?.shown ?? false;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
   return (
     <div
       data-testid="game-hud"
@@ -43,25 +64,46 @@ export function GameHud() {
       style={{
         position: 'absolute',
         inset: 0,
-        ['--hud-code-height' as string]: code ? '76px' : '0px',
+        ['--hud-code-height' as string]: codeShown ? 'var(--hud-code-block)' : '0px',
+        ['--hud-xp-height' as string]: xpShown ? 'var(--hud-xp-block)' : '0px',
+        ['--hud-vitals-height' as string]: vitalsShown ? 'var(--hud-vitals-block)' : '0px',
       }}
+      className={styles.root}
+      data-touch={touch ? 'true' : 'false'}
+      // While the menu is open, it is the only thing on the screen (#296 round 7).
+      data-menu={menuOpen ? 'open' : undefined}
+      // The chat and ping buttons are in the top-right row (#296 round 3).
+      data-comms={touch && commsVisible(mode) ? 'true' : 'false'}
+      data-vitals={vitalsShown ? 'true' : 'false'}
     >
-      {/* First, so the rest of the HUD sits above it (#219). */}
-      <TouchControls />
-      <div
-        data-testid="reticle"
-        className={styles.reticle}
-        data-aiming={aiming ? 'true' : 'false'}
-        data-touch={touch ? 'true' : 'false'}
-        aria-hidden="true"
-      />
-      {code && (
-        <div className={styles.code} data-testid="game-code">
+      {/* Under everything: the low-health rim at the screen's edges (#337). */}
+      <LowHealthEdge low={vitals?.low ?? false} />
+      {/* First, so the rest of the HUD sits above it (#219). Hidden while the menu is open. */}
+      {!menuOpen && <TouchControls />}
+      {/* Down, nothing can be aimed: no hit mark round the crosshair (#296 round 11). */}
+      {!down && <HitMark />}
+      {vitals && <VitalsHud view={vitals} touch={touch} />}
+      {!down && !menuOpen && <FoeMark armed={armed} />}
+      {!down && (
+        <div
+          data-testid="reticle"
+          className={styles.reticle}
+          data-aiming={aiming ? 'true' : 'false'}
+          data-touch={touch ? 'true' : 'false'}
+          data-armed={armed ? 'true' : 'false'}
+          // #296 round 12: a foe in reach is marked on the foe itself (`FoeMark`), not here.
+          data-target={usable ? 'use' : 'none'}
+          aria-hidden="true"
+        />
+      )}
+      {codeShown && (
+        <div className={`hud-legible carved ${styles.code}`} data-testid="game-code">
           <span className={styles.codeLabel}>Game code</span>
           <span className={styles.codeValue}>{code}</span>
           <span className={styles.codeLabel} data-testid="player-count">
             {players} / {MAX_PLAYERS} players
           </span>
+          <CarvedEdge seed={4} />
         </div>
       )}
       {reconnecting && (
@@ -75,19 +117,34 @@ export function GameHud() {
         </div>
       )}
       <div className={styles.topRight} data-touch={touch ? 'true' : 'false'}>
-        <div
-          data-testid="phase"
-          data-phase={phase}
-          style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
-        >
-          {label.title}
-        </div>
-        {label.detail && (
-          <div data-testid="phase-time" className={styles.phaseTime}>
-            {label.detail}
+        <div className={styles.clockSlot}>
+          <div
+            className={`hud-legible carved ${styles.clock}`}
+            data-testid="phase-clock"
+            data-known={label.detail ? 'true' : 'false'}
+            data-keep-clear
+          >
+            <SkyGlyph phase={phase} className={styles.sky} />
+            <div className={styles.clockText}>
+              <div
+                data-testid="phase"
+                data-phase={phase}
+                style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
+              >
+                {label.title}
+              </div>
+              {label.detail && (
+                <div data-testid="phase-time" className={styles.phaseTime}>
+                  {label.detail}
+                </div>
+              )}
+            </div>
+            <CarvedEdge seed={2} />
           </div>
-        )}
-        <div className={styles.buttons}>
+        </div>
+        {/* The downed card keeps off these (#296 round 9), as it does the clock. */}
+        <div className={styles.buttons} data-keep-clear>
+          {touch && <span ref={setCommsSlot} className={styles.commsSlot} />}
           <button
             type="button"
             className={`btn ui-interactive ${styles.packButton}`}
@@ -97,7 +154,7 @@ export function GameHud() {
             aria-expanded={inventoryOpen}
             data-testid="open-inventory"
           >
-            <Icon name="pack" size={20} />
+            <CarvedIcon name="pack" size={20} />
             <span className={styles.packLabel}>Inventory</span>
             {madeCount > 0 && (
               <span
@@ -113,16 +170,27 @@ export function GameHud() {
             type="button"
             className="btn ui-interactive"
             style={{ width: 'auto' }}
-            onClick={() => goTo('MENU')}
+            aria-expanded={menuOpen}
+            aria-haspopup="dialog"
+            data-testid="menu"
+            onClick={() => setMenuOpen((o) => !o)}
           >
             Menu
           </button>
         </div>
         <PartyList />
       </div>
-      {!inventoryOpen && <InteractPrompt />}
-      {!inventoryOpen && <ChihuahuaHud />}
-      <CommsHud />
+      {menuOpen && (
+        <GameMenu
+          code={code}
+          players={players}
+          multiplayer={mode === 'MULTIPLAYER'}
+          onClose={closeMenu}
+        />
+      )}
+      {!inventoryOpen && !menuOpen && <InteractPrompt />}
+      {!inventoryOpen && !menuOpen && <ChihuahuaHud />}
+      {!menuOpen && <CommsHud dockSlot={touch ? commsSlot : null} />}
       <XpHud />
       <DownedOverlay />
       {inventoryOpen && <InventoryScreen />}

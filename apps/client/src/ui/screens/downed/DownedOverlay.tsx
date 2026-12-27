@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DownedState } from '@fch/protocol';
+import { glyphSvg } from '../../../comms/ping-glyphs';
+import { CarvedEdge } from '../../carved/CarvedEdge';
+import { TAG_CHISEL } from '../../carved/carved-edge';
 import { gameStore, onGameEvents, useGameState } from '../../../state/game-store';
-import { secondsLeft } from '../../../scenes/downed/status-markers';
+import { clockText, secondsLeft } from '../../../scenes/downed/status-markers';
+import { downedRows, downedTeammates, URGENT_SECONDS, type DownedRow } from './downed-rows';
 import { downedText, respawnText, type DownedText } from './downed-text';
 import styles from './DownedOverlay.module.css';
+import { useFitBetween } from './fit-between';
 
 /**
  * The card after waking at camp stays up until the player walks this far from where they woke
@@ -58,16 +63,142 @@ export function DownedOverlay() {
     if (down) setWoke(null);
   }, [down]);
 
-  if (down) return <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />;
-  if (woke) {
-    return (
-      <div className={styles.card} data-tone="camp" data-testid="woke-at-camp" role="status">
-        <h2 className={styles.title}>{woke.title}</h2>
-        <p className={styles.stakes}>{woke.stakes}</p>
-      </div>
-    );
-  }
-  return null;
+  const entities = useGameState((s) => s.entities);
+  const rows = useMemo(
+    () => downedRows(entities, localEntityId, tick),
+    [entities, localEntityId, tick],
+  );
+  const teammatesDown = useMemo(
+    () => downedTeammates(entities, localEntityId),
+    [entities, localEntityId],
+  );
+
+  const card = down ? (
+    <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />
+  ) : woke ? (
+    <WokeCard text={woke} />
+  ) : null;
+  if (!card && rows.length === 0) return null;
+  return (
+    <>
+      {down && <div className={styles.vignette} />}
+      <TopStack tight={!!down && rows.length > 0}>
+        {rows.length > 0 &&
+          (down ? (
+            // #296 round 12, G: while the player is down themselves, the most urgent teammate
+            // only, and how many more, so the stack keeps clear of the middle of the screen.
+            <TeammateRows rows={rows.slice(0, 1)} more={teammatesDown - 1} />
+          ) : (
+            <TeammateRows rows={rows} />
+          ))}
+        {card}
+      </TopStack>
+    </>
+  );
+}
+
+/**
+ * The top of the screen while anyone is down (#296 round 10): a row for each downed teammate,
+ * then the local player's own card. One column under the top bar (upright), or between the
+ * health and clock cards (sideways), kept clear of the cards beside it.
+ */
+function TopStack({ children, tight }: { children: ReactNode; tight: boolean }) {
+  const stack = useRef<HTMLDivElement>(null);
+  useFitBetween(stack);
+  return (
+    <div
+      ref={stack}
+      className={styles.stack}
+      data-testid="downed-stack"
+      data-tight={tight ? 'true' : 'false'}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * One fixed row per downed teammate (#296 round 10): the fallen figure in a ring that empties as
+ * their marker's does, their name, the time they have left and how far they are. The marker on
+ * their body has no words; these are its words, always in the same place.
+ */
+export function TeammateRows({
+  rows,
+  more = 0,
+}: {
+  rows: readonly DownedRow[];
+  /** Teammates down who have no row here (shown as "+N" on the last row). */
+  more?: number;
+}) {
+  return (
+    <ul
+      className={styles.rows}
+      data-testid="downed-rows"
+      data-many={rows.length > 1 ? 'true' : 'false'}
+      aria-label="Teammates down"
+    >
+      {rows.map((r, i) => (
+        <li
+          key={r.entityId}
+          className={`hud-legible carved ${styles.row}`}
+          data-testid="downed-row"
+          data-low={r.left <= 0.25 ? 'true' : 'false'}
+          data-urgent={r.seconds < URGENT_SECONDS ? 'true' : 'false'}
+        >
+          <span className={styles.rowMark} aria-hidden="true">
+            <svg viewBox="0 0 44 44" className={styles.rowRing}>
+              <circle cx="22" cy="22" r="19" className={styles.rowTrack} />
+              <circle
+                cx="22"
+                cy="22"
+                r="19"
+                className={styles.rowArc}
+                pathLength={100}
+                strokeDasharray="100"
+                strokeDashoffset={(100 * (1 - r.left)).toFixed(1)}
+              />
+            </svg>
+            <span
+              className={styles.rowGlyph}
+              // Our own fixed SVG, no outside text.
+              dangerouslySetInnerHTML={{ __html: glyphSvg('DOWNED', 16) }}
+            />
+          </span>
+          <span className={styles.rowName}>{r.name}</span>
+          <span className={styles.rowTime} data-testid="downed-row-time">
+            {clockText(r.seconds)}
+          </span>
+          {r.metres !== null && <span className={styles.rowDistance}>{r.metres} m</span>}
+          {more > 0 && i === rows.length - 1 && (
+            <span
+              className={styles.rowMore}
+              data-testid="downed-row-more"
+              aria-label={`${more} more down`}
+            >
+              +{more}
+            </span>
+          )}
+          <CarvedEdge seed={20 + (r.entityId % 7)} chisel={TAG_CHISEL} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The card after waking at camp: where their gear is. */
+function WokeCard({ text }: { text: DownedText }) {
+  return (
+    <div
+      className={`carved ${styles.card}`}
+      data-tone="camp"
+      data-testid="woke-at-camp"
+      role="status"
+    >
+      <h2 className={styles.title}>{text.title}</h2>
+      <p className={styles.stakes}>{text.stakes}</p>
+      <CarvedEdge seed={6} />
+    </div>
+  );
 }
 
 /** The card while down: the stakes and the seconds left (or that everyone is down). */
@@ -84,19 +215,24 @@ export function DownedCard({
   const seconds = secondsLeft(down.bleedOutEndsTick, tick);
   return (
     <>
-      <div className={styles.vignette} />
-      <div className={styles.card} data-testid="downed-screen" role="status" aria-live="polite">
+      <div
+        className={`carved ${styles.card}`}
+        data-testid="downed-screen"
+        data-keep-clear
+        role="status"
+        aria-live="polite"
+      >
         <div className={styles.head}>
           <h2 className={styles.title}>{text.title}</h2>
           {!everyoneDown && (
             <span className={styles.count} data-testid="downed-countdown">
-              {seconds}
-              <span className={styles.unit}>s</span>
+              {clockText(seconds)}
             </span>
           )}
         </div>
         <p className={styles.stakes}>{text.stakes}</p>
         {text.hint && <p className={styles.hint}>{text.hint}</p>}
+        <CarvedEdge seed={5} />
       </div>
     </>
   );

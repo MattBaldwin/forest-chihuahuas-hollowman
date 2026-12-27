@@ -13,6 +13,7 @@ import { modeForPointer } from '../src/input/touch/input-mode';
 import {
   buttonVisible,
   clampStick,
+  interactQuiet,
   inStickZone,
   orientationOf,
   placeButtons,
@@ -405,23 +406,28 @@ describe('touch layout (#219)', () => {
     }
   });
 
-  it("landscape (primary): every button is within a right thumb's reach of the corner", () => {
+  it("landscape (primary): every ring button is within a right thumb's reach of the corner", () => {
     const vp = IPHONE_13.LANDSCAPE;
     const cornerX = vp.width - vp.safe.right;
     const cornerY = vp.height - vp.safe.bottom;
-    for (const b of placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, false)) {
-      expect(Math.hypot(cornerX - b.x, cornerY - b.y), b.def.id).toBeLessThanOrEqual(240);
+    for (const swapped of [false, true]) {
+      for (const b of placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, false, { swapped })) {
+        if (b.stickSide) continue; // the left thumb's (touch-round3.test.ts)
+        expect(Math.hypot(cornerX - b.x, cornerY - b.y), b.def.id).toBeLessThanOrEqual(240);
+      }
     }
   });
 
-  it('landscape (primary): Attack hugs the corner, and every action is a short thumb move from it', () => {
+  it('landscape (primary): the corner slot hugs the corner, and the ring is a short move from it', () => {
     const vp = IPHONE_13.LANDSCAPE;
     for (const mirror of [false, true]) {
-      const placed = placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, mirror);
-      const attack = placed.find((b) => b.def.id === 'attack');
-      expect(attack).toBeDefined();
+      // #296 round 6: one list armed or not; unarmed, Use has the corner. The inner arc (Dodge,
+      // the shared slot, Jump) is a short move from it, the quieter pair just outside.
+      const placed = placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, mirror, { swapped: true });
+      const attack = placed.find((b) => b.def.id === 'interact');
+      expect(attack?.corner).toBe(true);
       if (!attack) return;
-      // Attack's edge is 24 to 36 pt inside the safe area's side and bottom.
+      // The corner slot's edge is 24 pt inside the safe area's bottom and side (#296 round 3).
       const side = mirror
         ? attack.x - attack.size / 2 - vp.safe.left
         : vp.width - vp.safe.right - (attack.x + attack.size / 2);
@@ -431,10 +437,9 @@ describe('touch layout (#219)', () => {
       expect(bottom).toBeGreaterThanOrEqual(24);
       expect(bottom).toBeLessThanOrEqual(36);
       for (const b of placed) {
-        if (b === attack) continue;
+        if (b === attack || b.stickSide) continue;
         const d = Math.hypot(b.x - attack.x, b.y - attack.y);
-        expect(d, b.def.id).toBeGreaterThanOrEqual(110);
-        expect(d, b.def.id).toBeLessThanOrEqual(130);
+        expect(d, b.def.id).toBeLessThanOrEqual(b.secondary ? 146 : 90.01);
       }
     }
   });
@@ -481,8 +486,10 @@ describe('touch layout (#219)', () => {
   it('shows buttons by context', () => {
     const def = (id: string) => TOUCH_BUTTONS.find((b) => b.id === id)!;
     const calm = { interact: false, armed: false, threat: false };
-    expect(buttonVisible(def('interact'), calm)).toBe(false);
-    expect(buttonVisible(def('interact'), { ...calm, interact: true })).toBe(true);
+    // Use is always there (#296 round 3): quiet with nothing in reach, ready with something.
+    expect(buttonVisible(def('interact'), calm)).toBe(true);
+    expect(interactQuiet(calm)).toBe(true);
+    expect(interactQuiet({ ...calm, interact: true })).toBe(false);
     expect(buttonVisible(def('attack'), calm)).toBe(false);
     expect(buttonVisible(def('attack'), { ...calm, armed: true })).toBe(true);
     expect(buttonVisible(def('attack'), { ...calm, threat: true })).toBe(true);

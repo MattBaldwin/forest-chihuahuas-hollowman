@@ -15,6 +15,7 @@ import {
 import type { ContainerSite } from '@fch/sim/loot-sites';
 import type { ResourceNodeSite } from '@fch/worldgen';
 import type { PromptTarget } from '../../state/interaction-store';
+import type { DrawnShape } from './drawn-shape';
 
 /**
  * The prompt shows a little inside what the authority accepts, so a target that shows a prompt
@@ -24,14 +25,52 @@ const REACH = INTERACTION_REACH - 0.15;
 const HALF_ANGLE = INTERACTION_FACING_HALF_ANGLE - (10 * Math.PI) / 180;
 /** How big an item on the ground is, for reach (as the sim's). */
 const ITEM_RADIUS = 0.25;
+/** How tall an item lying on the ground is drawn, about (m). */
+const ITEM_HEIGHT = 0.3;
+/** How tall the camp stash's crate is drawn, about (m). */
+const STASH_HEIGHT = 0.6;
+/** How tall a resource node is drawn for its size, about (logs and stones are low, piles taller). */
+const NODE_HEIGHT_FOR_SIZE = 0.7;
+
+/**
+ * Where the picked target stands, for keeping the prompt off it (#296): a cylinder on the ground
+ * at (x, y, z) of `radius`, `height` tall.
+ */
+export interface TargetBounds {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  height: number;
+  /**
+   * Its model's drawn outline (#296 round 3), turned by `yaw` and scaled by `scale`: the tag sits
+   * above what is drawn. Without one, the cylinder.
+   */
+  shape?: DrawnShape | undefined;
+  yaw?: number;
+  scale?: number;
+}
+
+/**
+ * A new target must look this much better (radians off the look, as `targetScore`) to take the
+ * prompt from the one it names now (#296 round 3): with things close together only one is marked,
+ * and the choice does not flicker as the camera sways.
+ */
+export const SWITCH_MARGIN = 0.12;
+
 /** How big a downed player and a pack are, for reach (as the sim's, #42). */
 const DOWNED_RADIUS = 0.4;
 const PACK_RADIUS = 0.35;
+/** How tall a downed player lying down and a pack are drawn, about (m), for the tag (#296). */
+const DOWNED_HEIGHT = 0.5;
+const PACK_HEIGHT = 0.4;
 
 /** A downed teammate the local player could revive (#42). */
 export interface DownedLook {
   id: EntityId;
   x: number;
+  /** Ground height, m (#296: the ring sits on it). Default 0. */
+  y?: number;
   z: number;
   name: string;
 }
@@ -40,6 +79,8 @@ export interface DownedLook {
 export interface PackLook {
   id: EntityId;
   x: number;
+  /** Ground height, m (#296: the ring sits on it). Default 0. */
+  y?: number;
   z: number;
   /** "your pack", "Ana's pack". */
   name: string;
@@ -47,6 +88,11 @@ export interface PackLook {
 
 /** How big a container is, for reach (as the sim's, #37). */
 const CONTAINER_RADIUS = 0.35;
+/**
+ * How tall a container is drawn, at most (m): the crate is the tallest form. Its bounds keep the
+ * prompt above it (#296), so they may run a little high, never low.
+ */
+const CONTAINER_HEIGHT = 0.6;
 
 /**
  * How well a player at (px, pz) looking along `yaw` is aimed at a target at (x, z) of `radius`:
@@ -78,7 +124,12 @@ export interface InteractionTargetsOptions {
   /** Lootable containers (#37) and their content. */
   containers?: readonly ContainerSite[];
   containerDefs?: readonly ContainerDef[];
+  /** Drawn outlines, for the tag (#296 round 3): a node kind's, and a container form's. */
+  nodeShape?: (nodeId: string) => DrawnShape | undefined;
+  containerShape?: (form: string) => DrawnShape | undefined;
 }
+
+type PickKind = 'NODE' | 'CONTAINER' | 'ITEM' | 'STASH' | 'DOWNED' | 'PACK';
 
 /** Everything the picker reads each frame. */
 export interface LookState {
@@ -93,7 +144,7 @@ export interface LookState {
   items: Iterable<EntityId>;
   item: (id: EntityId) => EntityState | undefined;
   /** The camp stash (#38), once the authority has said where it is. */
-  stash?: { id: EntityId; x: number; z: number; radius: number } | null;
+  stash?: { id: EntityId; x: number; y?: number; z: number; radius: number } | null;
   /** Downed teammates (#42). */
   downed?: readonly DownedLook[];
   /** Packs the player may take (#42). */
@@ -118,8 +169,14 @@ export class InteractionTargets {
   private readonly defs: Map<string, ResourceNodeDef>;
   private readonly content: ContentRegistry;
   private readonly prompts = new Map<string, PromptTarget>();
+  private readonly picked: TargetBounds = { x: 0, y: 0, z: 0, radius: 0, height: 0 };
+  private hasPicked = false;
   private readonly containers: readonly ContainerSite[];
   private readonly containerDefs: Map<string, ContainerDef>;
+  private readonly nodeShape: (nodeId: string) => DrawnShape | undefined;
+  private readonly containerShape: (form: string) => DrawnShape | undefined;
+  /** What the last `pick` chose, for hysteresis (`SWITCH_MARGIN`). */
+  private current: { kind: PickKind; id: number } | null = null;
 
   constructor(opts: InteractionTargetsOptions) {
     this.nodes = opts.nodes;
@@ -127,70 +184,157 @@ export class InteractionTargets {
     this.defs = new Map(opts.nodeDefs.map((d) => [d.id as string, d]));
     this.containers = opts.containers ?? [];
     this.containerDefs = new Map((opts.containerDefs ?? []).map((d) => [d.id as string, d]));
+    this.nodeShape = opts.nodeShape ?? (() => undefined);
+    this.containerShape = opts.containerShape ?? (() => undefined);
   }
 
   pick(look: LookState): PromptTarget | null {
     let best = Infinity;
-    let node = -1;
+    let kind: PickKind | null = null;
+    let pickedId = -1;
+    // The current target's score this frame (Infinity once it is out of reach or gone).
+    let held = Infinity;
+    const cur = this.current;
+    const consider = (k: PickKind, id: number, score: number) => {
+      if (cur && cur.kind === k && cur.id === id) held = score;
+      if (score < best) {
+        best = score;
+        kind = k;
+        pickedId = id;
+      }
+    };
     for (const n of this.nodes) {
       // Cheap reject before the trig.
       if (Math.abs(n.x - look.x) > 4 || Math.abs(n.z - look.z) > 4) continue;
       if (look.depleted.has(n.id)) continue;
-      const score = targetScore(look.x, look.z, look.yaw, n.x, n.z, n.size / 2);
-      if (score < best) {
-        best = score;
-        node = n.id;
-      }
+      consider('NODE', n.id, targetScore(look.x, look.z, look.yaw, n.x, n.z, n.size / 2));
     }
-    let container = -1;
     for (const k of this.containers) {
       if (Math.abs(k.x - look.x) > 4 || Math.abs(k.z - look.z) > 4) continue;
       if (k.id >= (look.containerCount ?? 0) || look.searched?.has(k.id)) continue;
-      const score = targetScore(look.x, look.z, look.yaw, k.x, k.z, CONTAINER_RADIUS);
-      if (score < best) {
-        best = score;
-        container = k.id;
-        node = -1;
-      }
+      consider(
+        'CONTAINER',
+        k.id,
+        targetScore(look.x, look.z, look.yaw, k.x, k.z, CONTAINER_RADIUS),
+      );
     }
-    let item: EntityId | null = null;
     for (const id of look.items) {
       const t = look.item(id)?.transform;
       if (!t) continue;
-      const score = targetScore(look.x, look.z, look.yaw, t.x, t.z, ITEM_RADIUS);
-      if (score < best) {
-        best = score;
-        item = id;
-      }
+      consider('ITEM', id, targetScore(look.x, look.z, look.yaw, t.x, t.z, ITEM_RADIUS));
     }
-    // A downed teammate comes first within reach: getting them up is what matters (#42).
-    let downed: DownedLook | null = null;
-    let downedBest = Infinity;
-    for (const d of look.downed ?? []) {
-      const score = targetScore(look.x, look.z, look.yaw, d.x, d.z, DOWNED_RADIUS);
-      if (score < downedBest) {
-        downedBest = score;
-        downed = d;
-      }
-    }
-    if (downed) return this.namedPrompt('DOWNED_PLAYER', downed.id, 'Revive', downed.name);
-    let pack: PackLook | null = null;
     for (const p of look.packs ?? []) {
-      const score = targetScore(look.x, look.z, look.yaw, p.x, p.z, PACK_RADIUS);
-      if (score < best) {
-        best = score;
-        pack = p;
-      }
+      consider('PACK', p.id, targetScore(look.x, look.z, look.yaw, p.x, p.z, PACK_RADIUS));
     }
     const stash = look.stash;
-    if (stash && targetScore(look.x, look.z, look.yaw, stash.x, stash.z, stash.radius) < best) {
-      return this.stashPrompt(stash.id);
+    if (stash) {
+      consider(
+        'STASH',
+        stash.id,
+        targetScore(look.x, look.z, look.yaw, stash.x, stash.z, stash.radius),
+      );
     }
-    if (pack) return this.namedPrompt('PACK', pack.id, 'Take', pack.name);
-    if (item !== null) return this.itemPrompt(item, look.item(item));
-    if (container >= 0) return this.containerPrompt(container);
-    if (node >= 0) return this.nodePrompt(node, look.mainHand);
-    return null;
+    // Keep what is named now unless something else is clearly better aimed at.
+    if (cur && Number.isFinite(held) && held - SWITCH_MARGIN <= best) {
+      kind = cur.kind;
+      pickedId = cur.id;
+    }
+    // A downed teammate comes first within reach: getting them up is what matters (#42). Among
+    // several, the best aimed at, held the same way.
+    let downedBest = Infinity;
+    let downedHeld = Infinity;
+    let downedId = -1;
+    for (const d of look.downed ?? []) {
+      const score = targetScore(look.x, look.z, look.yaw, d.x, d.z, DOWNED_RADIUS);
+      if (cur && cur.kind === 'DOWNED' && cur.id === d.id) downedHeld = score;
+      if (score < downedBest) {
+        downedBest = score;
+        downedId = d.id;
+      }
+    }
+    if (downedId >= 0) {
+      kind = 'DOWNED';
+      pickedId =
+        Number.isFinite(downedHeld) && downedHeld - SWITCH_MARGIN <= downedBest
+          ? cur!.id
+          : downedId;
+    }
+    this.hasPicked = false;
+    const prompt = kind === null ? null : this.promptFor(kind, pickedId, look);
+    this.current = prompt && kind !== null ? { kind, id: pickedId } : null;
+    return prompt;
+  }
+
+  private promptFor(kind: PickKind, id: number, look: LookState): PromptTarget | null {
+    switch (kind) {
+      case 'STASH': {
+        const stash = look.stash!;
+        this.setPicked(stash.x, stash.y ?? 0, stash.z, stash.radius, STASH_HEIGHT);
+        return this.stashPrompt(stash.id);
+      }
+      case 'ITEM': {
+        const t = look.item(id)?.transform;
+        if (t) this.setPicked(t.x, t.y, t.z, ITEM_RADIUS, ITEM_HEIGHT);
+        return this.itemPrompt(id, look.item(id));
+      }
+      case 'CONTAINER': {
+        const k = this.containers[id];
+        if (k) {
+          const form = this.containerDefs.get(k.container)?.form;
+          const shape = form ? this.containerShape(form) : undefined;
+          this.setPicked(k.x, k.y, k.z, CONTAINER_RADIUS, CONTAINER_HEIGHT, shape, k.yaw, 1);
+        }
+        return this.containerPrompt(id);
+      }
+      case 'DOWNED': {
+        const d = look.downed?.find((x) => x.id === id);
+        if (!d) return null;
+        this.setPicked(d.x, d.y ?? 0, d.z, DOWNED_RADIUS, DOWNED_HEIGHT);
+        return this.namedPrompt('DOWNED_PLAYER', d.id, 'Revive', d.name);
+      }
+      case 'PACK': {
+        const p = look.packs?.find((x) => x.id === id);
+        if (!p) return null;
+        this.setPicked(p.x, p.y ?? 0, p.z, PACK_RADIUS, PACK_HEIGHT);
+        return this.namedPrompt('PACK', p.id, 'Take', p.name);
+      }
+      case 'NODE': {
+        const n = this.nodes[id];
+        if (n) {
+          const shape = this.nodeShape(n.node);
+          const height = Math.max(0.3, n.size * NODE_HEIGHT_FOR_SIZE);
+          this.setPicked(n.x, n.y, n.z, n.size / 2, height, shape, n.yaw, n.size);
+        }
+        return this.nodePrompt(id, look.mainHand);
+      }
+    }
+  }
+
+  /** Where the target the last `pick` chose stands (null when it chose none). Reused object. */
+  bounds(): Readonly<TargetBounds> | null {
+    return this.hasPicked ? this.picked : null;
+  }
+
+  private setPicked(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    height: number,
+    shape?: DrawnShape,
+    yaw = 0,
+    scale = 1,
+  ): void {
+    this.picked.x = x;
+    this.picked.y = y;
+    this.picked.z = z;
+    // A drawn outline gives the body's own size (the marker ring and the tag follow it).
+    this.picked.radius = shape ? shape.radius * scale : radius;
+    this.picked.height = shape ? shape.height * scale : height;
+    this.picked.shape = shape;
+    this.picked.yaw = yaw;
+    this.picked.scale = scale;
+    this.hasPicked = true;
   }
 
   private nodePrompt(id: number, mainHand: string | undefined): PromptTarget | null {
@@ -270,7 +414,8 @@ export class InteractionTargets {
       prompt = {
         target: { kind: 'WORLD_ITEM', id },
         verb: 'Pick up',
-        name: e.item.count > 1 ? `${name} ×${e.item.count}` : name,
+        // A no-break space: a wrapped name never leaves its count alone on a line (#296 round 6).
+        name: e.item.count > 1 ? `${name}\u00a0×${e.item.count}` : name,
       };
       this.prompts.set(key, prompt);
     }
