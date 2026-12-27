@@ -244,6 +244,8 @@ export async function createTransport(
               dayHoldSeconds: 20,
             },
             enemiesPerPlayer: 1,
+            // At least three come to camp every night (combat lane, #396).
+            nightWaveAtLeast: 3,
           }
         : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
