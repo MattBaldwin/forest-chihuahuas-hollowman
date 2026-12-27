@@ -1,5 +1,5 @@
 import { emptyInput, INPUT_BUTTON } from '@fch/protocol';
-import type { PlayerMotionState, ResolvedAttack } from '@fch/sim';
+import { DEFAULT_CHARACTER, type PlayerMotionState, type ResolvedAttack } from '@fch/sim';
 import { describe, expect, it } from 'vitest';
 import { attackStep, type Foe } from '../src/net/attack-step';
 
@@ -46,5 +46,32 @@ describe('attackStep (#310)', () => {
     expect(attackStep(standing({ swingAhead: true }), emptyInput(1, 1), [ahead])).toBeGreaterThan(
       0,
     );
+  });
+
+  describe('in the light of a burning fire', () => {
+    const wish = attackStep(standing(), press, [ahead]);
+    /** The player is at the origin; the fire behind them, its light ending `left` m ahead of them. */
+    const fire = (left: number) => ({ x: 0, z: 6 - left, safeRadius: 6 });
+    const step = (left: number, over: Partial<typeof press> = {}) =>
+      attackStep(standing(), { ...press, ...over }, [ahead], fire(left));
+
+    it('it goes no further than the light', () => {
+      expect(step(5)).toBe(wish);
+      expect(step(DEFAULT_CHARACTER.radius + 0.05)).toBeCloseTo(0.05);
+      expect(step(DEFAULT_CHARACTER.radius)).toBeCloseTo(0);
+      expect(step(0.1)).toBe(0);
+    });
+
+    it('towards the fire, from outside its light, or with it out: as ever', () => {
+      const across = { x: 0, z: -5.9, safeRadius: 6 };
+      expect(attackStep(standing(), press, [ahead], across)).toBe(wish);
+      expect(step(-1)).toBe(wish);
+      expect(attackStep(standing(), press, [ahead], null)).toBe(wish);
+    });
+
+    it('a stick pushed out of it is the player’s own choice', () => {
+      expect(step(0.1, { moveY: 1 })).toBeGreaterThan(0);
+      expect(step(0.1, { moveY: -1 })).toBe(0);
+    });
   });
 });
