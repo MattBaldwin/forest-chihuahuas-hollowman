@@ -18,6 +18,7 @@ import { gpuName } from './device-info';
 import { watchLoadTasks } from './load-tasks';
 import type { FrameSample, PerfMonitor } from './perf-monitor';
 import { sceneDirector, type DirectorContext, type SceneDirector } from './scene-director';
+import { ProgramCensusRecorder } from './program-census';
 
 import { benchModeFromSearch, type BenchMode } from './bench-url';
 
@@ -97,6 +98,8 @@ export class Benchmark {
   private viewFrame = 0;
   private readonly views: Record<string, ViewCounters> = {};
   private loadTasks: ReturnType<typeof watchLoadTasks> | null = null;
+  /** Which shader programs the run holds, and why (#339). */
+  private readonly census: ProgramCensusRecorder;
 
   constructor(opts: {
     mode: BenchMode;
@@ -112,6 +115,8 @@ export class Benchmark {
     this.doc = opts.doc ?? document;
     this.standIns = standInsFromSearch(location.search, this.mode);
     this.status = { state: 'loading', mode: this.mode, result: null };
+    // Before the game scene loads, so the warm-up's compiles are seen.
+    this.census = new ProgramCensusRecorder(this.monitor.renderer);
     Object.assign(globalThis, { __FCH_BENCH__: this.status });
   }
 
@@ -168,6 +173,7 @@ export class Benchmark {
     if (this.startedAt < 0) {
       this.startedAt = performance.now();
       this.status.state = 'running';
+      this.census.play();
     }
     // Wall-clock time, so the path takes 60 s even when frames are slow (CI's software GPU).
     if (this.pinnedAt !== null) this.elapsed = this.pinnedAt;
@@ -258,6 +264,7 @@ export class Benchmark {
       ...(this.mode === 'views' ? { views: this.views } : {}),
     });
     result.load = this.loadTasks?.read() ?? null;
+    result.programCensus = this.census.read();
     result.streaming = this.ctx?.streaming?.() ?? null;
     this.loadTasks?.stop();
     this.status.result = result;

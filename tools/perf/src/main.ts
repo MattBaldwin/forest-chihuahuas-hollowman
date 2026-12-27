@@ -35,6 +35,7 @@ import {
   type Measurement,
 } from './budget-check';
 import { issueFor } from './debt-issues';
+import { programListing, programSummary } from './program-report';
 import { runRenderBench, startPreview, type RenderBenchResult } from './render-bench';
 import { runNetBench, type NetBenchResult } from './net-bench';
 import { runSimBench, type SimBenchResult } from './sim-bench';
@@ -236,10 +237,13 @@ async function main(): Promise<void> {
   }
 
   const results = checkBudgets(measurements, debt);
-  const report = markdownReport(results);
+  const programs = render ? programSummary(render.views) : '';
+  const report = [markdownReport(results), programs].filter(Boolean).join('\n\n');
   console.log(`\n${report}\n`);
   writeJson(join(outDir, 'results.json'), { sim, simCreatures, net, netOrbit, render, results });
   writeFileSync(join(outDir, 'report.md'), `${report}\n`);
+  // What asked for each program, per preset (#339).
+  if (render) writeFileSync(join(outDir, 'programs.md'), `${programListing(render.views)}\n`);
   if (render?.path) writeJson(join(outDir, 'bench-path.json'), cpuSideOnly(render.path));
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Performance budgets\n\n${report}\n`);

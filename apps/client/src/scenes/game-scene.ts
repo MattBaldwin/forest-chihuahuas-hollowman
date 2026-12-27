@@ -662,10 +662,12 @@ export function createGameScene({
       // Compile every shader the game can need now, behind the loading screen, instead of on
       // first sight mid-play: a character of each body frame (players who join later), and one
       // frame through shadows and the post stack. Skipped on a software rasterizer (see
-      // `isSoftwareRenderer`); end-to-end tests force it with `__FCH_FORCE_WARMUP__`.
+      // `isSoftwareRenderer`); end-to-end tests force it with `__FCH_FORCE_WARMUP__`, and the
+      // benchmark (`?bench`) runs it as a GPU would, so it counts the programs a phone holds (#339).
       const look = atmosphere;
       const forced =
-        DEBUG_HANDLES && (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__;
+        search.has('bench') ||
+        (DEBUG_HANDLES && (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__);
       const warmUp = forced || !isSoftwareRenderer(renderer.three);
       // Each body frame twice: as drawn, and faded (a downed body's fade draws it see-through:
       // another program, #40).
