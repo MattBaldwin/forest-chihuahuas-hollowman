@@ -260,7 +260,7 @@ def coat(q, n):
     ax = np.abs(x)
     body, legs = ragged(q, (0.010, 0.010, 0.034), 51), ragged(q, (0.007, 0.030, 0.007), 52)
     wide = ragged(q, (0.030, 0.026, 0.060), 53)
-    red, cream, sable = rgb("#a4562a"), rgb("#e9d3aa"), rgb("#3d2217")
+    red, cream, sable = rgb("#a4562a"), rgb("#e9d3aa"), rgb("#5a2d14")
     c = np.tile(red, (len(q), 1))
     c = blend(c, rgb("#c27a42"), 0.7 * smooth(0.185, 0.135, y + 0.012 * body) * (z < 0.09))  # flanks and thighs are lighter
     c = blend(c, rgb("#8a4522"), 0.6 * smooth(0.10, 0.05, y + 0.012 * legs) * (z < 0.12))

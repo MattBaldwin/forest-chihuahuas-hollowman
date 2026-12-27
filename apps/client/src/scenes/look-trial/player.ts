@@ -5,6 +5,7 @@ import {
   InstancedMesh,
   MathUtils,
   Matrix4,
+  MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
   PropertyBinding,
@@ -301,6 +302,22 @@ class FistSkeleton extends Skeleton {
     }
   }
 
+  /**
+   * The items' own colours were chosen under the studio's lamps. Under this place's trees the side
+   * away from the sun went black, so whatever isn't metal is a shade paler in the hand.
+   */
+  private lift(): void {
+    const held = this.bones[this.fist[0]!.hand]!.children.find((own) => own.name === 'held-item');
+    if (held === this.lifted) return;
+    this.lifted = held;
+    held?.traverse((part) => {
+      for (const own of [(part as Mesh).material ?? []].flat())
+        if (own instanceof MeshStandardMaterial && !own.metalnessMap && own.metalness < 0.5)
+          own.color.multiply(PALER);
+    });
+  }
+  private lifted: Object3D | undefined;
+
   private find(name: string): number {
     return this.bones.findIndex((b) => b.name.replace('.', '') === name);
   }
@@ -355,6 +372,7 @@ class FistSkeleton extends Skeleton {
   override update(): void {
     super.update();
     const matrices = this.boneMatrices as Float32Array;
+    this.lift();
     // At a run the free hand half closes, and in a fight it is a fist.
     const run = Math.max(this.running(), this.carriage()?.fight ?? 0);
     for (const { hand, bone, closed, tight, full, handle } of this.fist) {
@@ -371,6 +389,8 @@ class FistSkeleton extends Skeleton {
     }
   }
 }
+/** How much paler: warmer too, or by the moon bark is slate. */
+const PALER = new Color(3.3, 2.6, 1.9);
 const holds = (hand: Object3D, what: string) => hand.children.some((own) => own.name === what);
 const moved = new Matrix4();
 const part = new Matrix4();
@@ -408,6 +428,8 @@ export class Soles extends InstancedMesh {
     // Each character is given copies of its materials, but a copy loses its shader and would be a
     // program of its own. So this one stays, and shares the contact shadows' program.
     Object.defineProperty(this, 'material', { get: () => dark, set: () => {} });
+    // Nor does it throw a shadow, though every part of a character is told to: it is one.
+    Object.defineProperty(this, 'castShadow', { get: () => false, set: () => {} });
     for (let i = 0; i < this.count; i++) {
       this.setMatrixAt(i, sole.makeScale(0, 0, 0));
       this.setColorAt(i, shade.setScalar(0));

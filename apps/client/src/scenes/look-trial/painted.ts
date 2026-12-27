@@ -167,8 +167,8 @@ export function paintedMaterial(
   // Locks of red hair are thinner than a pixel at their edges: lit there, they sparkle by day.
   float ltHue = diffuseColor.g / max( diffuseColor.r, 0.001 );
   ltLocks = ltHair * ltDay * smoothstep( 0.05, 0.11, ltHue ) * ( 1.0 - smoothstep( 0.28, 0.4, ltHue ) );
-  // Something small and red goes grey under the moon: only a lamp brings its colour back.
-  if ( ltFine > 1.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) * vec3( 1.02, 1.0, 0.7 ), 0.34 * ( 1.0 - ltDay ) );
+  // Something small and red goes a little grey under the moon: only a lamp brings all its colour back.
+  if ( ltFine > 1.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) * vec3( 1.16, 0.98, 0.6 ), 0.2 * ( 1.0 - ltDay ) );
   // A blink: the upper lid comes down over the ball, the fur's own colour and warmer towards its
   // edge. It closes on a dark line that hangs a little in the middle, as a lash line does.
   ltEye = vLtWorld - ( distance( vLtWorld, ltEyeA ) < distance( vLtWorld, ltEyeB ) ? ltEyeA : ltEyeB );
