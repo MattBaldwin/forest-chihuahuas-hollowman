@@ -106,11 +106,17 @@ export function isSkipped(step: GuideStepDef, p: GuideProgress): boolean {
 }
 
 /**
- * The step to show: the first, in order, not yet done or skipped. A later step already done (the
- * player gathered before searching) is passed over when its turn comes. `null` once all are.
+ * The step to show: the first, in order, after the last step done, that is not done or skipped.
+ * `null` once all are.
  */
 export function currentStep(steps: readonly GuideStepDef[], p: GuideProgress): GuideStepDef | null {
-  return steps.find((s) => !isDone(s, p) && !isSkipped(s, p)) ?? null;
+  // A step the player went past (never searched the crate, but has made a torch) no longer holds
+  // the line: only steps after the last one done are shown (the playable build's walk, #393).
+  let from = 0;
+  steps.forEach((s, i) => {
+    if (isDone(s, p)) from = i + 1;
+  });
+  return steps.slice(from).find((s) => !isDone(s, p) && !isSkipped(s, p)) ?? null;
 }
 
 /** The line a step shows, in English (the game's only language so far). */

@@ -3,10 +3,8 @@ import {
   DEFAULT_APPEARANCE,
   type EntityId,
   INPUT_BUTTON,
-  type InteractionTarget,
   MAX_PITCH,
   type Phase,
-  sameTarget,
   SERVER_TICK_HZ,
   TICK_MS,
 } from '@fch/protocol';
@@ -96,7 +94,13 @@ import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
 import { resetCraftingState } from '../state/crafting-store';
 import { createWorldItemModels } from './gathering/world-item-models';
-import { interactionStore, pressInteract, resetInteractionState } from '../state/interaction-store';
+import {
+  interactionStore,
+  pressInteract,
+  resetInteractionState,
+  sameRef,
+  type PromptRef,
+} from '../state/interaction-store';
 import { resetChihuahuaState } from '../state/chihuahua-store';
 import { resetEnemyState } from '../state/enemy-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
@@ -197,7 +201,7 @@ export function createGameScene({
   // The interact tag sits on the target it names, from its drawn outline (#296 round 3).
   let tagKind: TagKind | null = null;
   const tagHold = createTagHold();
-  let heldTarget: InteractionTarget | null = null;
+  let heldTarget: PromptRef | null = null;
   /** The mark on the object the tag names, round its base (#296 round 3). */
   let marker: TargetMarker | null = null;
   /** The rings on the ground round downed teammates close by (#296 round 12 review). */
@@ -326,7 +330,7 @@ export function createGameScene({
     const target = interactionStore.getState().prompt?.target ?? null;
     const newTarget = !(
       target === heldTarget ||
-      (target !== null && heldTarget !== null && sameTarget(target, heldTarget))
+      (target !== null && heldTarget !== null && sameRef(target, heldTarget))
     );
     heldTarget = target;
     const held = holdTag(tagHold, spot, newTarget, performance.now());

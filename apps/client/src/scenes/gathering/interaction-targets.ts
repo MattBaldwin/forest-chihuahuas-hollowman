@@ -129,7 +129,7 @@ export interface InteractionTargetsOptions {
   containerShape?: (form: string) => DrawnShape | undefined;
 }
 
-type PickKind = 'NODE' | 'CONTAINER' | 'ITEM' | 'STASH' | 'DOWNED' | 'PACK';
+type PickKind = 'NODE' | 'CONTAINER' | 'ITEM' | 'STASH' | 'DOWNED' | 'PACK' | 'FIRE';
 
 /** Everything the picker reads each frame. */
 export interface LookState {
@@ -153,9 +153,24 @@ export interface LookState {
   searched?: ReadonlySet<number>;
   /** How many containers this game has (#37): ids at or above are never offered. Default 0. */
   containerCount?: number;
+  /**
+   * The camp fire, when this game simulates one (#52): where it burns, its ring's radius, and the
+   * prompt Use gives there (`firePrompt`).
+   */
+  fire?: {
+    id: EntityId;
+    x: number;
+    y?: number;
+    z: number;
+    radius: number;
+    prompt: PromptTarget;
+  } | null;
 }
 
 /** The camp stash's prompt (#38). Its id comes from the authority. */
+/** How tall the fire's marker reaches, metres (its logs and the flame). */
+const FIRE_HEIGHT = 0.6;
+
 const STASH_PROMPT = { verb: 'Open', name: 'Camp stash' } as const;
 
 /**
@@ -226,6 +241,10 @@ export class InteractionTargets {
     for (const p of look.packs ?? []) {
       consider('PACK', p.id, targetScore(look.x, look.z, look.yaw, p.x, p.z, PACK_RADIUS));
     }
+    const fire = look.fire;
+    if (fire) {
+      consider('FIRE', fire.id, targetScore(look.x, look.z, look.yaw, fire.x, fire.z, fire.radius));
+    }
     const stash = look.stash;
     if (stash) {
       consider(
@@ -271,6 +290,12 @@ export class InteractionTargets {
         const stash = look.stash!;
         this.setPicked(stash.x, stash.y ?? 0, stash.z, stash.radius, STASH_HEIGHT);
         return this.stashPrompt(stash.id);
+      }
+      case 'FIRE': {
+        const fire = look.fire;
+        if (!fire) return null;
+        this.setPicked(fire.x, fire.y ?? 0, fire.z, fire.radius, FIRE_HEIGHT);
+        return fire.prompt;
       }
       case 'ITEM': {
         const t = look.item(id)?.transform;

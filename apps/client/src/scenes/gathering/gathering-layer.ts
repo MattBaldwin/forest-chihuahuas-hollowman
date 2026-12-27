@@ -1,4 +1,10 @@
-import { ContainerType, ResourceNodeType, type ContentRegistry } from '@fch/content';
+import {
+  CampfireType,
+  ContainerType,
+  ItemType,
+  ResourceNodeType,
+  type ContentRegistry,
+} from '@fch/content';
 import type { AssetManager } from '../../assets/asset-manager';
 import { INTERACTION_REACH, type EntityId } from '@fch/protocol';
 import type { ContainerSite } from '@fch/sim/loot-sites';
@@ -10,6 +16,7 @@ import { interactionStore, setPromptTarget } from '../../state/interaction-store
 import { viewStore } from '../../state/view-store';
 import type { FloraMaterials } from '../flora/materials';
 import { createContainerView, type ContainerView } from './container-view';
+import { fireKey, firePrompt, type FireUse } from './fire-prompt';
 import {
   InteractionTargets,
   type DownedLook,
@@ -108,6 +115,31 @@ function stashLook(stash: StashView | null, prev: LookState['stash']): LookState
 
 export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLayer {
   const defs = opts.content.all(ResourceNodeType);
+  // The camp fire's prompt (#52): what items do for a fire, and the ring Use is measured from.
+  const fireUse: FireUse = (id) => opts.content.get(ItemType, id)?.fire;
+  const ringRadius = opts.content.all(CampfireType)[0]?.ringRadius ?? 0.9;
+  let fireCache: { key: string; look: NonNullable<LookState['fire']> } | null = null;
+  const fireLook = (): LookState['fire'] => {
+    const fire = interactionStore.getState().campfire;
+    if (!fire) return (fireCache = null);
+    const prompt = firePrompt(fire, gameStore.getState().inventory, fireUse);
+    const key = `${fireKey(prompt)}@${fire.x},${fire.z}`;
+    if (fireCache?.key !== key) {
+      const y = opts.session.mirror.get(fire.entityId)?.transform?.y;
+      fireCache = {
+        key,
+        look: {
+          id: fire.entityId,
+          x: fire.x,
+          z: fire.z,
+          radius: ringRadius,
+          prompt,
+          ...(y === undefined ? {} : { y }),
+        },
+      };
+    }
+    return fireCache.look;
+  };
   // Review captures (#34) record a gather's channel here and show it again held halfway.
   if (DEBUG_HANDLES && typeof window !== 'undefined')
     Object.assign(window, { __FCH_INTERACTION__: interactionStore });
@@ -150,6 +182,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     items: [] as Iterable<EntityId>,
     item: (id: EntityId) => opts.session.mirror.get(id),
     stash: null as LookState['stash'],
+    fire: null as LookState['fire'],
     downed: [] as DownedLook[],
     packs: [] as PackLook[],
     searched: interactionStore.getState().searched,
@@ -183,6 +216,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
       look.mainHand = gameStore.getState().equipment?.MAIN_HAND?.itemId;
       look.items = items.ids();
       look.stash = stashLook(gameStore.getState().stash, look.stash);
+      look.fire = fireLook();
       downedLook(opts.session, gameStore.getState().localEntityId, look.downed);
       packsLook(look.packs);
       setPromptTarget(targets.pick(look));

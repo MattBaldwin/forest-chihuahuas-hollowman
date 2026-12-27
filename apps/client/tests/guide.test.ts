@@ -97,7 +97,8 @@ describe('the first minutes guide (#296, the playable build)', () => {
       dropped: [],
     });
     p = withEvents(p, [gather, gather, gather], ME);
-    expect(currentStep(all, p)?.id).toBe('guide-step.search');
+    // Gathered without searching the crate: the search step no longer holds the line.
+    expect(currentStep(all, p)?.id).toBe('guide-step.craft');
     p = withEvents(
       p,
       [ev({ type: 'CONTAINER_SEARCHED', entityId: ME, containerId: 0, items: [] })],

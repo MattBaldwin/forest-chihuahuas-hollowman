@@ -7,7 +7,6 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { sameTarget } from '@fch/protocol';
 import { tagPath, type TagSpot } from '../../camera/tag-place';
 import { useInputMode } from '../../input/touch/input-mode';
 import { gameContent } from '../../content';
@@ -18,6 +17,7 @@ import {
   type Learnt,
   type Notice,
   type PromptTarget,
+  sameRef,
 } from '../../state/interaction-store';
 import { playerBox, setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
@@ -59,7 +59,7 @@ export interface TagGhost {
 /** Whether the tag just left, and how: toward Use (`SLIDE`) or with the prompt (`FADE`). */
 export function tagGhost(prev: PromptFrame, next: PromptFrame): TagGhost | null {
   if (!prev.prompt || prev.channel || next.channel) return null;
-  const same = !!next.prompt && sameTarget(next.prompt.target, prev.prompt.target);
+  const same = !!next.prompt && sameRef(next.prompt.target, prev.prompt.target);
   if (same && prev.spot && !next.spot && next.nameOnUse) {
     return { prompt: prev.prompt, spot: prev.spot, mode: 'SLIDE' };
   }

@@ -1,0 +1,164 @@
+import { ItemType } from '@fch/content';
+import type { CampfireState, Intent, InventoryState, SimEvent } from '@fch/protocol';
+import { afterEach, describe, expect, it } from 'vitest';
+import { gameContent } from '../src/content';
+import {
+  FIRE_REFUSALS,
+  fireKey,
+  firePrompt,
+  type FireUse,
+} from '../src/scenes/gathering/fire-prompt';
+import { InteractionTargets } from '../src/scenes/gathering/interaction-targets';
+import { bindIntentSink, gameStore } from '../src/state/game-store';
+import {
+  fireRefusalText,
+  interactionStore,
+  pressInteract,
+  receiveInteractionEvents,
+  resetInteractionState,
+  setPromptTarget,
+} from '../src/state/interaction-store';
+
+/** What items do for a fire, from the real content (never by id in the code under test). */
+const fireUse: FireUse = (id) => gameContent().get(ItemType, id)?.fire;
+const burning = { entityId: 50, lit: true, fuel: 100, fuelMax: 600 };
+const pack = (...ids: string[]): InventoryState => ({
+  capacity: 8,
+  slots: [...ids.map((itemId) => ({ itemId, count: 1 })), null],
+});
+const fuels = gameContent()
+  .all(ItemType)
+  .filter((d) => (d.fire?.fuelSeconds ?? 0) > 0)
+  .sort((a, b) => (b.fire!.fuelSeconds ?? 0) - (a.fire!.fuelSeconds ?? 0));
+const starter = gameContent()
+  .all(ItemType)
+  .find((d) => d.fire?.starter === true);
+const inert = gameContent()
+  .all(ItemType)
+  .find((d) => !d.fire);
+
+describe('Use at the camp fire (#52, the playable build)', () => {
+  afterEach(() => {
+    bindIntentSink(null);
+    resetInteractionState();
+  });
+
+  it('feeds the item that burns longest, one at a time', () => {
+    expect(fuels.length).toBeGreaterThanOrEqual(2);
+    const [best, worse] = [fuels[0]!.id as string, fuels.at(-1)!.id as string];
+    const p = firePrompt(burning, pack(worse, best), fireUse);
+    expect(p.verb).toBe('Feed');
+    expect(p.name).toBe('Camp fire');
+    expect(p.act).toEqual({ intent: { type: 'ADD_FUEL', itemId: best } });
+  });
+
+  it('says why when there is nothing to burn, or the fire is full', () => {
+    expect(firePrompt(burning, pack(inert!.id), fireUse).act).toEqual({
+      refuse: FIRE_REFUSALS.NOTHING_TO_BURN,
+    });
+    expect(firePrompt(burning, null, fireUse).act).toEqual({
+      refuse: FIRE_REFUSALS.NOTHING_TO_BURN,
+    });
+    const full = { ...burning, fuel: burning.fuelMax };
+    expect(firePrompt(full, pack(fuels[0]!.id), fireUse).act).toEqual({
+      refuse: FIRE_REFUSALS.FULL,
+    });
+  });
+
+  it('lights a dead fire that has fuel; feeds one that has none', () => {
+    const out = { ...burning, lit: false };
+    const withStarter = firePrompt(
+      out,
+      pack(fuels[0]!.id, ...(starter ? [starter.id] : [])),
+      fireUse,
+    );
+    expect(withStarter.verb).toBe('Light');
+    expect(withStarter.act).toEqual(
+      starter
+        ? { intent: { type: 'RELIGHT_FIRE', itemId: starter.id } }
+        : { refuse: FIRE_REFUSALS.NOTHING_TO_LIGHT },
+    );
+    const empty = firePrompt({ ...out, fuel: 0 }, pack(fuels[0]!.id), fireUse);
+    expect(empty.verb).toBe('Feed');
+    expect(empty.act).toEqual({ intent: { type: 'ADD_FUEL', itemId: fuels[0]!.id } });
+  });
+
+  it('keys change exactly when what Use would do changes', () => {
+    const a = firePrompt(burning, pack(fuels[0]!.id), fireUse);
+    const b = firePrompt({ ...burning, fuel: 200 }, pack(fuels[0]!.id), fireUse);
+    const c = firePrompt(burning, pack(fuels.at(-1)!.id), fireUse);
+    expect(fireKey(a)).toBe(fireKey(b));
+    expect(fireKey(a)).not.toBe(fireKey(c));
+  });
+
+  it('pressing Use sends the fire intent, or only says why, and never begins a channel', () => {
+    const sent: Intent[] = [];
+    bindIntentSink({ sendIntent: (i: Intent) => (sent.push(i), sent.length) } as never);
+    setPromptTarget(firePrompt(burning, pack(fuels[0]!.id), fireUse));
+    expect(pressInteract()).toBe(true);
+    expect(sent).toEqual([{ type: 'ADD_FUEL', itemId: fuels[0]!.id }]);
+    setPromptTarget(firePrompt(burning, null, fireUse));
+    expect(pressInteract()).toBe(false);
+    expect(sent).toHaveLength(1);
+    expect(interactionStore.getState().notice?.text).toBe(FIRE_REFUSALS.NOTHING_TO_BURN);
+    expect(interactionStore.getState().notice?.tone).toBe('REFUSED');
+  });
+
+  it("a refused fire intent is said in words; the authority's fire state is kept", () => {
+    const sent: Intent[] = [];
+    bindIntentSink({ sendIntent: (i: Intent) => (sent.push(i), 7) } as never);
+    setPromptTarget(firePrompt(burning, pack(fuels[0]!.id), fireUse));
+    pressInteract();
+    gameStore.setState({
+      lastRefusal: {
+        type: 'INTENT_RESULT',
+        requestId: 7,
+        ok: false,
+        reason: 'OUT_OF_REACH',
+      } as never,
+    });
+    expect(interactionStore.getState().notice?.text).toBe(fireRefusalText('OUT_OF_REACH'));
+    gameStore.setState({ localEntityId: 3 });
+    const fire: CampfireState = {
+      ...burning,
+      x: 1,
+      z: 2,
+      tier: 1,
+      burnPerSecond: 1,
+      radius: 6,
+      radiusPerSecond: 0,
+      fullRadius: 8,
+      safeRadius: 5,
+    };
+    receiveInteractionEvents([
+      {
+        type: 'CAMPFIRE',
+        tick: 1,
+        ...fire,
+        reason: 'FED',
+        by: 3,
+        itemId: fuels[0]!.id,
+      } as SimEvent,
+    ]);
+    expect(interactionStore.getState().campfire).toMatchObject({ entityId: 50, x: 1, z: 2 });
+    expect(interactionStore.getState().notice?.text).toMatch(/^Fed the fire: /);
+    gameStore.setState({ localEntityId: null, lastRefusal: null });
+  });
+
+  it('the fire is offered in reach and faced, like any target', () => {
+    const targets = new InteractionTargets({ nodes: [], content: gameContent(), nodeDefs: [] });
+    const prompt = firePrompt(burning, pack(fuels[0]!.id), fireUse);
+    const look = {
+      x: 0,
+      z: 2,
+      yaw: 0,
+      depleted: new Set<number>(),
+      mainHand: undefined,
+      items: [],
+      item: () => undefined,
+      fire: { id: 50, x: 0, z: 0, radius: 0.9, prompt },
+    };
+    expect(targets.pick(look)).toBe(prompt);
+    expect(targets.pick({ ...look, z: 6 })).toBeNull();
+  });
+});
