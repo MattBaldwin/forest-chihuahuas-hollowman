@@ -342,6 +342,12 @@
       "kind": "gltf",
       "bytes": 507412
     },
+    "models/chihuahua": {
+      "url": "/assets/core/models/chihuahua.glb",
+      "bundle": "core",
+      "kind": "gltf",
+      "bytes": 225620
+    },
     "models/lantern": {
       "url": "/assets/core/models/lantern.glb",
       "bundle": "core",
@@ -389,6 +395,12 @@
       "bundle": "core",
       "kind": "ktx2",
       "bytes": 12382
+    },
+    "textures/fur-detail": {
+      "url": "/assets/core/textures/fur-detail.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 86660
     },
     "textures/hair-detail": {
       "url": "/assets/core/textures/hair-detail.ktx2",
@@ -740,6 +752,7 @@
     ],
     "core": [
       "models/camp-stash",
+      "models/chihuahua",
       "models/lantern",
       "models/player-animations",
       "models/player-female",
@@ -748,6 +761,7 @@
       "textures/cotton-jersey-detail",
       "textures/denim-detail",
       "textures/eye",
+      "textures/fur-detail",
       "textures/hair-detail",
       "textures/leather-detail",
       "textures/props/pine-bark-diff",

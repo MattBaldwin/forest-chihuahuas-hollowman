@@ -63,7 +63,7 @@ jobs and recipes are content IDs that their own issues define (`ability` #67, `c
 
 ### Standard
 
-`chihuahua.standard` · Normal Guardian · model `models/chihuahuas/standard`
+`chihuahua.standard` · Normal Guardian · model `models/chihuahua`
 
 Tan, wire-tough and older than the trees it guards. It plants itself between you and the dark and does not move.
 

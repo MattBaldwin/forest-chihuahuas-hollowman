@@ -67,6 +67,11 @@ export function prepareLowDetail(
   });
 }
 
+/** The simplified index buffer prepared for a geometry, for a caller that switches per mesh. */
+export function lowDetailIndex(geometry: BufferGeometry): BufferAttribute | undefined {
+  return details.get(geometry)?.low;
+}
+
 /** Draw the simplified (true) or the full (false) index buffers prepared on `model`. */
 export function setLowDetail(model: Object3D, low: boolean): void {
   model.traverse((node) => {

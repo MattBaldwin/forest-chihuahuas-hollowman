@@ -15,7 +15,8 @@
     "check": "tsx src/check-assets.ts",
     "character-textures": "tsx src/character-textures.ts",
     "item-sources": "tsx src/item-sources.ts",
-    "prop-sources": "tsx src/prop-sources.ts"
+    "prop-sources": "tsx src/prop-sources.ts",
+    "chihuahua": "tsx src/chihuahua/build.ts"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

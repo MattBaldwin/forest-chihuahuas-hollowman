@@ -27,6 +27,7 @@
     "assets:character-textures": "pnpm --filter @fch/tools-optimize-assets character-textures",
     "assets:item-sources": "pnpm --filter @fch/tools-optimize-assets item-sources",
     "assets:prop-sources": "pnpm --filter @fch/tools-optimize-assets prop-sources",
+    "assets:chihuahua": "pnpm --filter @fch/tools-optimize-assets chihuahua",
     "assets:optimize": "pnpm --filter @fch/tools-optimize-assets optimize",
     "assets:check": "pnpm --filter @fch/tools-optimize-assets check",
     "demo:video": "pnpm --filter @fch/tools-demo-video video",

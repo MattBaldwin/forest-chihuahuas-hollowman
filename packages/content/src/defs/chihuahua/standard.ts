@@ -67,5 +67,9 @@ export default ChihuahuaType.define({
     hurt: ['STILL STANDING.'],
     dusk: ['STAY IN THE LIGHT.'],
   },
-  model: 'models/chihuahuas/standard',
+  model: 'models/chihuahua',
+  look: {
+    coat: { base: '#a87c45', light: '#e6d6b4', dark: '#21170f', skin: '#a8786a' },
+    eyes: '#ff8f1a',
+  },
 });
