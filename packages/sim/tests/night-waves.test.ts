@@ -172,7 +172,8 @@ describe('the night’s wave in the sim (#51)', () => {
     expect(dusk.kinds).toEqual(expect.arrayContaining(['enemy.hollowed', 'enemy.rattler']));
     const spawned: { eid: number; x: number; z: number; kind: string }[] = [];
     let mostAlive = 0;
-    const seconds = 120;
+    // All spawned within half a minute, and at camp within half a minute more (#394).
+    const seconds = 60;
     for (let t = 0; t < seconds * TPS; t++) {
       for (const e of ofType(run(1), 'ENEMIES')) {
         for (const x of e.enemies) {
@@ -344,6 +345,7 @@ describe('where the wave may appear (#51)', () => {
         gone.push(eid);
         at.delete(eid);
       },
+      summon: (_eid, x, z) => sentTo.push({ x, z }),
       sendTo: (_eid, x, z) => sentTo.push({ x, z }),
       alive: (eid) => (o.stay ? at.has(eid) : false),
       exists: (eid) => (o.stay ? at.has(eid) : true),

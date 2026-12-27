@@ -1,6 +1,7 @@
 import type { EnemyDef } from '@fch/content';
 import type { Rng } from '@fch/shared';
 import type { AiConfig } from './config';
+import { heldOff } from './firelight';
 import type { PathPoint } from './nav/path';
 
 /** The states an enemy can be in (#44). */
@@ -130,6 +131,22 @@ export interface Brain {
   swarmSlot: number | null;
   /** The tick a swarmer gives its place up and goes straight in, reached or not (#49). */
   swarmUntil: number;
+  /**
+   * It was called to its home by the night (#51): it hurries there from afar, and heeds whoever it
+   * meets once inside its leash, not only when it has arrived.
+   */
+  summoned: boolean;
+  /** Laying siege to a burning camp fire: where it last got to and when, and its next look. */
+  besieging: boolean;
+  siegeFrom: PathPoint | null;
+  siegeSince: number;
+  siegeLook: number;
+  /** Kept off someone by the fire: when it last had to turn back, and when it next thinks again. */
+  turnedAt: number;
+  prowlAgain: number;
+  /** Its place in the row before the fire, as a bearing from it, and when it looks for it again. */
+  prowlAt: number;
+  placeAgain: number;
   /** Which way it prowls round the camp fire's edge when its target is inside (#52): 1 or −1. */
   prowlDir: number;
   /** A flier (#47): the perch it sits on or makes for, or null. */
@@ -196,6 +213,20 @@ export interface AiView {
   perchFor(b: Brain, avoid?: FlyPoint | null): FlyPoint;
   /** Whether `point` is in light it shuns (an `AVOID` creature, at or past its threshold). */
   shuns(b: Brain, point: FlyPoint): boolean;
+  /** Whether light from sources at chest height over `point` is more than `b` puts up with. */
+  tooBright(b: Brain, point: PathPoint): boolean;
+  /** Whether another enemy stands in `b`'s way from `from` towards `to`, a step or two ahead. */
+  taken(b: Brain, from: PathPoint, to: PathPoint): boolean;
+  /**
+   * `b`'s place in the row of those kept off `target` by the camp fire at `out` (#52), by their
+   * angle round it from `towards`: its number from one end, and how many there are.
+   */
+  inRow(
+    b: Brain,
+    target: number,
+    out: { x: number; z: number; r: number },
+    towards: number,
+  ): { at: number; of: number };
   /** Whether it may begin a strike at `target` now: fewer are at it than it allows (#372). */
   mayStrike(b: Brain, target: number): boolean;
   /** Which way round `target` leads away from the attacker nearest beside `b`, at `angle` (1 or -1). */
@@ -265,6 +296,9 @@ export function goTo(b: Brain, goal: PathPoint | null, pace: Pace): void {
     b.pathGoal = null;
   }
 }
+
+/** One called to camp by the night that could not get to what drew it lets it be this long, seconds. */
+const LETS_BE_SECONDS = 4;
 
 /** Whether it stands within the arrive distance of its goal (or has none). */
 export function arrived(b: Brain, v: AiView): boolean {
@@ -337,13 +371,21 @@ export function noticed(b: Brain, v: AiView): AiStateName | undefined {
     b.target = top.eid;
     return 'CHASE';
   }
-  if (top && top.awareness >= v.config.suspiciousAwareness) {
+  // Something by a burning camp fire is looked at from the edge, not again and again from here (#52).
+  const seen = top ? v.position(top.eid) : null;
+  if (
+    top &&
+    top.awareness >= v.config.suspiciousAwareness &&
+    !(seen !== null && heldOff(b, v, seen)) &&
+    !(b.summoned && v.tick - b.turnedAt < v.ticks(LETS_BE_SECONDS))
+  ) {
     b.target = top.eid;
     return 'INVESTIGATE';
   }
   if (
     b.lastKnown &&
     withinLeash(b, b.lastKnown) &&
+    !heldOff(b, v, b.lastKnown) &&
     v.tick - b.lastKnownAt <= v.ticks(b.def.perception.memorySeconds)
   ) {
     // A noise with no maker (a lure) is worth a look too.

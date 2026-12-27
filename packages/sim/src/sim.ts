@@ -1985,6 +1985,7 @@ export function createSim(options: SimOptions): Sim {
       insideFire: (x, z, bodyRadius) => fireBars(campfire?.zone() ?? null, true, x, z, bodyRadius),
       spawn: (enemyId, x, z, yaw) => sim.spawnEnemy(enemyId, { x, z }, yaw),
       despawn: (eid) => sim.despawnCombatant(eid),
+      summon: (eid, x, z) => ai.summon(eid, x, z),
       sendTo: (eid, x, z) => ai.setHome(eid, x, z),
       alive: (eid) => ai.has(eid) && Combat.state[eid]?.action !== 'DEFEATED',
       exists: (eid) => ai.has(eid),

@@ -84,7 +84,9 @@ export interface WaveDeps {
   readonly insideFire: (x: number, z: number, bodyRadius: number) => boolean;
   readonly spawn: (enemyId: string, x: number, z: number, yaw: number) => number;
   readonly despawn: (eid: number) => void;
-  /** Send it walking to (x, z): camp at night, away at dawn. */
+  /** Call it to camp, at (x, z), from the dark. */
+  readonly summon: (eid: number, x: number, z: number) => void;
+  /** Send it walking to (x, z): away, at dawn. */
   readonly sendTo: (eid: number, x: number, z: number) => void;
   readonly alive: (eid: number) => boolean;
   readonly exists: (eid: number) => boolean;
@@ -195,7 +197,7 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     queue.shift();
     const eid = deps.spawn(enemyId, at.x, at.z, Math.atan2(-(camp.x - at.x), -(camp.z - at.z)));
     members.add(eid);
-    deps.sendTo(eid, camp.x, camp.z);
+    deps.summon(eid, camp.x, camp.z);
   };
 
   return {

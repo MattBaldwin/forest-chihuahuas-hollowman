@@ -133,3 +133,26 @@ and despawn as soon as no one sees them.
 - Mark set directly (`sim.mark.set`, tools) has no kind or zone, so it brings no wave. Real Mark
   always has a source.
 - #51 stays open until the HUD shows Mark.
+
+## Before a burning fire (#394)
+
+The wave's home is camp, and a burning fire's keep-out (ADR 0083) covers all of it. Every spot a
+patrol could pick there was refused, the patrol counted as blocked, and the wave idled where it had
+spawned. `AiRuntime.summon` now calls an enemy to a place, and an enemy whose home lies in the
+keep-out lays siege to it (`ai/firelight.ts`):
+
+- It comes in to the nearest spot it can stand on outside the safe zone and outside light it avoids,
+  running while it is more than 20 m from there (a wave starts up to 80 m out), and then walks.
+- At the edge it goes round at a walk, looking in. The edge is looked for again twice a second, so
+  it moves in as the fire burns down. With the fire out it walks into camp.
+- Someone by the fire whom it is alert to is kept in view: those after the same target stand in a
+  row along the edge, 4 m apart, each pacing. Places in light from elsewhere, water or a wall are
+  left out. Someone who steps out is chased, and at most two strike at once (ADR 0087).
+- Nothing waits. One that gets nowhere for 1.5 s, or meets light it avoids, turns round, and if that
+  way is shut too it draws back 4 m into the dark. Exceptions are the rules that hold it still:
+  being watched, a stun, its own attack.
+- A summoned enemy heeds whoever it meets once inside its leash, where `setHome` heeds no one until
+  it is home.
+
+Nothing here names a kind of enemy: it follows from `fearsFire`, `light` and `ai` in its content.
+Fliers keep to their perches.
