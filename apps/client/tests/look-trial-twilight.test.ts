@@ -1,4 +1,5 @@
 import { type Phase } from '@fch/protocol';
+import type { Color } from 'three';
 import { describe, expect, it } from 'vitest';
 import { copyMoment, type Moment, moment } from '../src/scenes/look-trial/moment';
 import { SUN_DIRECTION } from '../src/scenes/look-trial/script';
@@ -64,6 +65,20 @@ describe('dusk and dawn (#344)', () => {
     const dusk = run('DUSK');
     expect(dusk).toEqual([...dusk].sort((a, b) => b - a));
     for (const d of dawns) expect(run('DAWN', d)).toEqual(run('DAWN', d).sort((a, b) => a - b));
+  });
+
+  it('is never darker than the night it leads to, nor than the dawn it came from', () => {
+    const bright = (c: Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    /** What lands on the ground, about half of which lies in the shade of the trees. */
+    const ground = (m: Moment) =>
+      0.5 * bright(m.sun) * m.sunPower * m.from.y +
+      (0.6 * bright(m.sky) + 0.4 * bright(m.bounce)) * m.skyPower;
+    const run = (phase: Phase, dawn?: Dawn) =>
+      Array.from({ length: 101 }, (_, i) => ground(new Twilight(dawn).at(phase, i / 100, LATE)));
+    const falls = (all: number[]) =>
+      all.forEach((x, i) => i && expect(x, `${i} %`).toBeLessThanOrEqual(all[i - 1]! + 1e-3));
+    falls(run('DUSK'));
+    for (const d of dawns) falls(run('DAWN', d).reverse());
   });
 
   it('only lets the light change from sun to moon while neither shines', () => {
