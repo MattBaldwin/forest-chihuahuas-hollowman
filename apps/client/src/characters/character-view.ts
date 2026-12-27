@@ -59,6 +59,7 @@ import { setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
+import { roomAhead } from './room-ahead';
 import { type Arm, ArmStop, type Leg, type Trunk } from './arm-stop';
 import { ClawReach } from './claw-reach';
 import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
@@ -932,7 +933,12 @@ export class CharacterView {
     this.swings?.apply();
     this.joins.update(dt);
     // (After the joins: they would hold it back at first, and then hurry.)
-    this.swings?.carryFurther();
+    if (this.swings?.goesFurther)
+      this.swings.carryFurther(
+        this.trunk && this.bodiesNear
+          ? roomAhead(this.root, this.trunk, this.bodiesNear())
+          : undefined,
+      );
     // A struck body starts to give in the hit pause itself: only the rest of it holds still.
     const giving = dt > 0 ? dt : real * PAUSED_JOLT;
     this.step?.goes(input.speed);
