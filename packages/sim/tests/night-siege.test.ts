@@ -1,6 +1,6 @@
 import { CampfireType, EnemyType, loadGameContent, worldContent } from '@fch/content';
 import { generateWorld, type WorldData } from '@fch/worldgen';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim } from '../src/sim';
 
@@ -69,74 +69,78 @@ function siege(
   /** The nearest any came to the player, metres. */
   let near = Infinity;
   const trail: number[] = [];
-  for (let t = 0; t < seconds * TPS; t++) {
-    const s = t / TPS;
-    const fuel = fire(s);
-    if (fuel > 0) sim.campfire!.setFuel(fuel * sim.campfire!.state().fuelMax);
-    else sim.campfire!.setLit(false);
-    const to = at(s);
-    const m = sim.getPlayerMotion('ann')!;
-    if (Math.hypot(m.x - camp.x - to.x, m.z - camp.z - to.z) > 0.3)
-      sim.setPlayerMotion('ann', { ...m, x: camp.x + to.x, z: camp.z + to.z, vx: 0, vz: 0 });
-    sim.applyInput('ann', {
-      seq: t + 1,
-      tick: sim.tick + 1,
-      moveX: 0,
-      moveY: 0,
-      yaw,
-      pitch: 0,
-      buttons: 0,
-    });
-    sim.tickOnce();
-    for (const e of sim.events.drain())
-      if (e.type === 'ENTITY_DAMAGED' && e.entityId === ann) struck++;
-    // Five looks a second are plenty.
-    if (t % 4 !== 0) continue;
-    const zone = sim.campfire!.zone();
-    const all = sim.snapshot().entities;
-    let striking = 0;
-    for (const eid of sim.waves!.members()) {
-      const p = all[eid]!.transform!;
-      const ai = sim.getAi(eid)!;
-      const action = all[eid]!.combat?.action ?? 'NONE';
-      const def = CONTENT.require(EnemyType, ai.enemyId);
-      const d = Math.hypot(p.x - camp.x, p.z - camp.z);
-      let w = members.get(eid);
-      if (!w) {
-        w = {
-          born: s,
-          from: { x: p.x, z: p.z, t: s },
-          stood: 0,
-          stoodAt: '',
-          arrived: null,
-          far: d,
-          least: d,
-        };
-        members.set(eid, w);
+  let t = 0;
+  const go = (until: number) => {
+    for (; t < until * TPS; t++) {
+      const s = t / TPS;
+      const fuel = fire(s);
+      if (fuel > 0) sim.campfire!.setFuel(fuel * sim.campfire!.state().fuelMax);
+      else sim.campfire!.setLit(false);
+      const to = at(s);
+      const m = sim.getPlayerMotion('ann')!;
+      if (Math.hypot(m.x - camp.x - to.x, m.z - camp.z - to.z) > 0.3)
+        sim.setPlayerMotion('ann', { ...m, x: camp.x + to.x, z: camp.z + to.z, vx: 0, vz: 0 });
+      sim.applyInput('ann', {
+        seq: t + 1,
+        tick: sim.tick + 1,
+        moveX: 0,
+        moveY: 0,
+        yaw,
+        pitch: 0,
+        buttons: 0,
+      });
+      sim.tickOnce();
+      for (const e of sim.events.drain())
+        if (e.type === 'ENTITY_DAMAGED' && e.entityId === ann) struck++;
+      // Five looks a second are plenty.
+      if (t % 4 !== 0) continue;
+      const zone = sim.campfire!.zone();
+      const all = sim.snapshot().entities;
+      let striking = 0;
+      for (const eid of sim.waves!.members()) {
+        const p = all[eid]!.transform!;
+        const ai = sim.getAi(eid)!;
+        const action = all[eid]!.combat?.action ?? 'NONE';
+        const def = CONTENT.require(EnemyType, ai.enemyId);
+        const d = Math.hypot(p.x - camp.x, p.z - camp.z);
+        let w = members.get(eid);
+        if (!w) {
+          w = {
+            born: s,
+            from: { x: p.x, z: p.z, t: s },
+            stood: 0,
+            stoodAt: '',
+            arrived: null,
+            far: d,
+            least: d,
+          };
+          members.set(eid, w);
+        }
+        // Looked at, dazzled or in a fight, it may well stand still.
+        const held =
+          ai.watched || ai.state === 'STUNNED' || ai.state === 'ATTACK' || action !== 'NONE';
+        if (held || Math.hypot(p.x - w.from.x, p.z - w.from.z) > 0.5)
+          w.from = { x: p.x, z: p.z, t: s };
+        else if (s - w.from.t > w.stood) {
+          w.stood = s - w.from.t;
+          w.stoodAt = `${ai.enemyId} ${ai.state} ${d.toFixed(1)} m out at ${s.toFixed(1)} s`;
+        }
+        if (action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK') striking++;
+        if (zone && d < zone.radius + def.body.radius - 0.05) trespass++;
+        if (w.arrived === null && d < 14) w.arrived = s - w.born;
+        near = Math.min(near, Math.hypot(p.x - camp.x - to.x, p.z - camp.z - to.z));
+        w.far = d;
+        w.least = Math.min(w.least, d);
       }
-      // Looked at, dazzled or in a fight, it may well stand still.
-      const held =
-        ai.watched || ai.state === 'STUNNED' || ai.state === 'ATTACK' || action !== 'NONE';
-      if (held || Math.hypot(p.x - w.from.x, p.z - w.from.z) > 0.5)
-        w.from = { x: p.x, z: p.z, t: s };
-      else if (s - w.from.t > w.stood) {
-        w.stood = s - w.from.t;
-        w.stoodAt = `${ai.enemyId} ${ai.state} ${d.toFixed(1)} m out at ${s.toFixed(1)} s`;
-      }
-      if (action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK') striking++;
-      if (zone && d < zone.radius + def.body.radius - 0.05) trespass++;
-      if (w.arrived === null && d < 14) w.arrived = s - w.born;
-      near = Math.min(near, Math.hypot(p.x - camp.x - to.x, p.z - camp.z - to.z));
-      w.far = d;
-      w.least = Math.min(w.least, d);
+      mostStriking = Math.max(mostStriking, striking);
+      if (t % TPS === 0 && members.size)
+        trail.push([...members.values()].reduce((n, w) => n + w.far, 0) / members.size);
     }
-    mostStriking = Math.max(mostStriking, striking);
-    if (t % TPS === 0 && members.size)
-      trail.push([...members.values()].reduce((n, w) => n + w.far, 0) / members.size);
-  }
-  const list = [...members.values()];
-  const worst = list.reduce((a, b) => (b.stood > a.stood ? b : a), list[0]!);
-  return { sim, members: list, worst, trespass, mostStriking, struck, near, trail };
+    const list = [...members.values()];
+    const worst = list.reduce((a, b) => (b.stood > a.stood ? b : a), list[0]!);
+    return { sim, members: list, worst, trespass, mostStriking, struck, near, trail, go };
+  };
+  return go(seconds);
 }
 
 const FULL = () => 1;
@@ -165,19 +169,23 @@ describe('the night’s wave and the camp fire (#394)', () => {
     },
   );
 
-  it.each(WALKERS.map((e) => e.id))('%s: a dying fire: in as the light shrinks', (kind) => {
-    // An even burn from the fuel where the light begins to shrink down to the embers.
-    const r = siege(
-      kind,
-      110,
-      (s) => (s < 60 ? 0.5 : Math.max(0.02, 0.5 - (s - 60) / 80)),
-      BY_THE_FIRE,
-    );
-    holds(r);
-    const full = r.sim.campfire!.state().fullRadius;
-    expect(r.sim.campfire!.state().radius).toBeLessThan(full * 0.5);
-    if (WALKERS.find((e) => e.id === kind)!.ai.movesOnlyWhenUnseen) return;
-    expect(r.trail.at(-1)!).toBeLessThan(r.trail[58]! - 2);
+  describe.each(WALKERS.map((e) => e.id))('%s: a dying fire', (kind) => {
+    let r: ReturnType<typeof siege>;
+    // They come to its light first; what is looked at below is the whole night, this part too.
+    beforeAll(() => {
+      // An even burn from the fuel where the light begins to shrink down to the embers.
+      const fire = (s: number) => (s < 60 ? 0.5 : Math.max(0.02, 0.5 - (s - 60) / 80));
+      r = siege(kind, 60, fire, BY_THE_FIRE);
+    });
+
+    it('in as the light shrinks', () => {
+      r = r.go(110);
+      holds(r);
+      const full = r.sim.campfire!.state().fullRadius;
+      expect(r.sim.campfire!.state().radius).toBeLessThan(full * 0.5);
+      if (WALKERS.find((e) => e.id === kind)!.ai.movesOnlyWhenUnseen) return;
+      expect(r.trail.at(-1)!).toBeLessThan(r.trail[58]! - 2);
+    });
   });
 
   it.each(HUNTERS.flatMap((e) => [1, 0.25, 0.07].map((share) => [e.id, share] as const)))(

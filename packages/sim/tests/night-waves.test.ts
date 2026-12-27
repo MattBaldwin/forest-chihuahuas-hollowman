@@ -160,64 +160,71 @@ function night(
 }
 
 describe('the night’s wave in the sim (#51)', () => {
-  it('comes from the dark at night, beyond the light, a few at a time, and walks to camp', () => {
+  describe('a night, and its dawn', () => {
     const { sim, ids, run, pos } = night({
       players: { ann: { x: 0, z: 2 }, bo: { x: 36, z: 0 } },
     });
-    // Ann angered Rattlers and Hollowed today.
-    for (let i = 0; i < 4; i++)
-      sim.mark!.add(ids.ann!, 'LEFT_ALIVE', { enemyId: 'enemy.hollowed' });
-    for (let i = 0; i < 4; i++) sim.mark!.add(ids.ann!, 'LEFT_ALIVE', { enemyId: 'enemy.rattler' });
-    // Announced at nightfall, the end of dusk.
-    sim.skipToPhase('NIGHT');
-    const dusk = ofType(sim.events.drain(), 'DUSK_SUMMARY')[0]!;
-    const expected = waveSize(WAVES, 8 * LEFT, 2);
-    expect(expected).toBeLessThanOrEqual(WAVES.liveCap);
-    expect(dusk).toMatchObject({ total: 8 * LEFT, wave: expected });
-    expect(dusk.kinds).toEqual(expect.arrayContaining(['enemy.hollowed', 'enemy.rattler']));
-    const spawned: { eid: number; x: number; z: number; kind: string }[] = [];
-    let mostAlive = 0;
-    // All spawned within half a minute, and at camp within half a minute more (#394).
-    const seconds = 60;
-    for (let t = 0; t < seconds * TPS; t++) {
-      for (const e of ofType(run(1), 'ENEMIES')) {
-        for (const x of e.enemies) {
-          const p = pos(x.entity)!;
-          spawned.push({ eid: x.entity, x: p.x, z: p.z, kind: x.enemyId });
-        }
-      }
-      mostAlive = Math.max(mostAlive, sim.waves!.members().length);
-    }
-    expect(spawned.length).toBe(expected);
-    expect(sim.waves!.queued()).toHaveLength(0);
-    expect(mostAlive).toBeLessThanOrEqual(WAVES.liveCap);
-    for (const s of spawned) {
-      const fromCamp = Math.hypot(s.x, s.z);
-      expect(fromCamp).toBeGreaterThanOrEqual(WAVES.minFromCamp - 0.01);
-      // Never close to Bo, who is out in the forest.
-      expect(Math.hypot(s.x - 36, s.z)).toBeGreaterThanOrEqual(WAVES.fairDistance);
-    }
-    const angered = spawned.filter(
-      (s) => s.kind === 'enemy.hollowed' || s.kind === 'enemy.rattler',
-    );
-    expect(angered.length).toBe(spawned.length);
-    // They head for camp.
-    const closer = spawned.filter((s) => {
-      const p = pos(s.eid);
-      return p && Math.hypot(p.x, p.z) < Math.hypot(s.x, s.z) - 3;
-    });
-    expect(closer.length).toBeGreaterThan(spawned.length / 2);
 
-    // At dawn the survivors are gone once no one sees them, within 90 s. Nothing joins a wave
-    // at dawn (none is queued), so the first second with none left is the answer.
-    sim.skipToPhase('DAWN');
-    let gone = 0;
-    while (gone < 90 && sim.waves!.members().length > 0) {
-      run(TPS);
-      gone++;
-    }
-    expect(sim.waves!.members()).toHaveLength(0);
-    expect(gone).toBeLessThanOrEqual(90);
+    it('comes from the dark at night, beyond the light, a few at a time, and walks to camp', () => {
+      // Ann angered Rattlers and Hollowed today.
+      for (let i = 0; i < 4; i++)
+        sim.mark!.add(ids.ann!, 'LEFT_ALIVE', { enemyId: 'enemy.hollowed' });
+      for (let i = 0; i < 4; i++)
+        sim.mark!.add(ids.ann!, 'LEFT_ALIVE', { enemyId: 'enemy.rattler' });
+      // Announced at nightfall, the end of dusk.
+      sim.skipToPhase('NIGHT');
+      const dusk = ofType(sim.events.drain(), 'DUSK_SUMMARY')[0]!;
+      const expected = waveSize(WAVES, 8 * LEFT, 2);
+      expect(expected).toBeLessThanOrEqual(WAVES.liveCap);
+      expect(dusk).toMatchObject({ total: 8 * LEFT, wave: expected });
+      expect(dusk.kinds).toEqual(expect.arrayContaining(['enemy.hollowed', 'enemy.rattler']));
+      const spawned: { eid: number; x: number; z: number; kind: string }[] = [];
+      let mostAlive = 0;
+      // All spawned within half a minute, and at camp within half a minute more (#394).
+      const seconds = 60;
+      for (let t = 0; t < seconds * TPS; t++) {
+        for (const e of ofType(run(1), 'ENEMIES')) {
+          for (const x of e.enemies) {
+            const p = pos(x.entity)!;
+            spawned.push({ eid: x.entity, x: p.x, z: p.z, kind: x.enemyId });
+          }
+        }
+        mostAlive = Math.max(mostAlive, sim.waves!.members().length);
+      }
+      expect(spawned.length).toBe(expected);
+      expect(sim.waves!.queued()).toHaveLength(0);
+      expect(mostAlive).toBeLessThanOrEqual(WAVES.liveCap);
+      for (const s of spawned) {
+        const fromCamp = Math.hypot(s.x, s.z);
+        expect(fromCamp).toBeGreaterThanOrEqual(WAVES.minFromCamp - 0.01);
+        // Never close to Bo, who is out in the forest.
+        expect(Math.hypot(s.x - 36, s.z)).toBeGreaterThanOrEqual(WAVES.fairDistance);
+      }
+      const angered = spawned.filter(
+        (s) => s.kind === 'enemy.hollowed' || s.kind === 'enemy.rattler',
+      );
+      expect(angered.length).toBe(spawned.length);
+      // They head for camp.
+      const closer = spawned.filter((s) => {
+        const p = pos(s.eid);
+        return p && Math.hypot(p.x, p.z) < Math.hypot(s.x, s.z) - 3;
+      });
+      expect(closer.length).toBeGreaterThan(spawned.length / 2);
+    });
+
+    it('at dawn its survivors are gone', () => {
+      expect(sim.waves!.members().length).toBeGreaterThan(0);
+      // At dawn the survivors are gone once no one sees them, within 90 s. Nothing joins a wave
+      // at dawn (none is queued), so the first second with none left is the answer.
+      sim.skipToPhase('DAWN');
+      let gone = 0;
+      while (gone < 90 && sim.waves!.members().length > 0) {
+        run(TPS);
+        gone++;
+      }
+      expect(sim.waves!.members()).toHaveLength(0);
+      expect(gone).toBeLessThanOrEqual(90);
+    });
   });
 
   it('a player downed at nightfall still counts: the wave is the one the summary announced', () => {
