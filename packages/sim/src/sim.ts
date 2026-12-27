@@ -2121,12 +2121,24 @@ export function createSim(options: SimOptions): Sim {
       if (t % SERVER_TICK_HZ !== 0) return;
       for (const eid of gone) if (!spawnedByZone.has(eid)) gone.delete(eid);
       if (clock.state.phase === 'NIGHT') return;
+      // One sent off and still on his way (#400) is gone for good once nobody can see him, at any
+      // distance: the walkable ground ends before the spawner's own despawn range, so he would
+      // otherwise keep the day's one place. Struck, he is no longer leaving and stays.
+      for (const eid of [...spawnedByZone]) {
+        if (!ai.has(eid) || !ai.leaving(eid)) continue;
+        const ex = Transform.x[eid] as number;
+        const ez = Transform.z[eid] as number;
+        if (ai.watched({ x: ex, y: (physics.groundHeightAt(ex, ez) ?? 0) + 1, z: ez })) continue;
+        gone.delete(eid);
+        spawnedByZone.delete(eid);
+        sim.despawnCombatant(eid);
+      }
       const now = seconds();
       let down = false;
       for (const p of players.values())
         if (Player.connected[p] === true && !isTargetable(c, p)) down = true;
       for (const eid of spawnedByZone) {
-        if (gone.has(eid) || !ai.has(eid) || Combat.state[eid]?.action === 'DEFEATED') continue;
+        if (!ai.has(eid) || ai.leaving(eid) || Combat.state[eid]?.action === 'DEFEATED') continue;
         // A player is down: whoever is about walks off and stays gone.
         if (down) sendOff(eid);
         // One still about: the next waits until the gap after it is beaten or leaves.
