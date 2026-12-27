@@ -117,6 +117,25 @@ export function targetScore(
   return angle > HALF_ANGLE ? Infinity : angle + d * 0.05;
 }
 
+/**
+ * The camp fire's score: like any target when faced; in reach but not faced, still offered (the
+ * authority asks only reach to feed it, and a player standing at the fire has it by the knee, not
+ * in view), behind anything that is faced.
+ */
+export function fireScore(
+  px: number,
+  pz: number,
+  yaw: number,
+  x: number,
+  z: number,
+  radius: number,
+): number {
+  const faced = targetScore(px, pz, yaw, x, z, radius);
+  if (Number.isFinite(faced)) return faced;
+  const gap = Math.hypot(x - px, z - pz) - radius;
+  return gap > REACH ? Infinity : HALF_ANGLE + 1 + gap * 0.05;
+}
+
 export interface InteractionTargetsOptions {
   nodes: readonly ResourceNodeSite[];
   content: ContentRegistry;
@@ -243,7 +262,7 @@ export class InteractionTargets {
     }
     const fire = look.fire;
     if (fire) {
-      consider('FIRE', fire.id, targetScore(look.x, look.z, look.yaw, fire.x, fire.z, fire.radius));
+      consider('FIRE', fire.id, fireScore(look.x, look.z, look.yaw, fire.x, fire.z, fire.radius));
     }
     const stash = look.stash;
     if (stash) {

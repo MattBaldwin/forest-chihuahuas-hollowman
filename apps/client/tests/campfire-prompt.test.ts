@@ -164,3 +164,18 @@ describe('Use at the camp fire (#52, the playable build)', () => {
     expect(targets.pick({ ...look, z: 6 })).toBeNull();
   });
 });
+
+describe('the fire is offered by the knee, not only in view', () => {
+  it('in reach but behind the player: offered; anything faced wins over it', async () => {
+    const { fireScore, targetScore } = await import('../src/scenes/gathering/interaction-targets');
+    // Facing -x (yaw π/2) at (0.31, -1.23): the fire at the origin is ~76° off the look.
+    const yaw = Math.PI / 2;
+    expect(targetScore(0.31, -1.23, yaw, 0, 0, 0.9)).toBe(Infinity);
+    const fire = fireScore(0.31, -1.23, yaw, 0, 0, 0.9);
+    expect(Number.isFinite(fire)).toBe(true);
+    // A node straight ahead scores better than the unfaced fire.
+    expect(targetScore(0.31, -1.23, yaw, -0.9, -1.23, 0.3)).toBeLessThan(fire);
+    // Out of reach: never.
+    expect(fireScore(0.31, -6, yaw, 0, 0, 0.9)).toBe(Infinity);
+  });
+});
