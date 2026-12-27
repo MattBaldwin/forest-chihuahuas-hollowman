@@ -1152,11 +1152,11 @@ export class LookTrial {
 
     this.scatter(
       leaves,
-      this.levels((d) => rosette('hosta', 0.52, HOSTA, [9, 4, 3][d]), [8, 16, 40]),
+      this.levels((d) => rosette('hosta', 0.52, HOSTA, [9, 4, 2][d], d === 2), [8, 16, 40]),
       hostas,
       {
         tilt: 0.7,
-        casters: [this.low(rosette('hosta', 0.52, HOSTA, 3), leaves)],
+        casters: [this.low(rosette('hosta', 0.52, HOSTA, 3, true), leaves)],
         castWithin: 12,
       },
     );

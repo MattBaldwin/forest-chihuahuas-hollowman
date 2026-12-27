@@ -412,30 +412,53 @@ function effigy(plain = false): Trace {
   return { shape: b.geometry(), clear: 1.8, solid: 0.4 };
 }
 
-/** One corner of a cabin, the rest gone: notched logs, a doorway into nothing, a fallen beam. */
+/**
+ * One end of a cabin, the rest gone: a log wall up to its gable, a piece of roof still on it, a
+ * doorway into nothing. (Logs that got shorter course by course read as a flight of steps.)
+ */
 function cabin(): Trace {
   const b = new Builder();
   const rng = createRng('look-trial/cabin');
   const tone = (k: Color) => k.clone().multiplyScalar(rng.float(0.8, 1.15));
-  for (let i = 0; i < 10; i++) {
+  const [D, wall, ridge] = [2.5, 2.16, 3.2];
+  for (let i = 0; i < 9; i++) {
     const y = 0.1 + i * 0.235;
-    // Each course is shorter than the one below, broken off unevenly.
-    const long = 3.4 * (1 - (i / 11) ** 2.2) * rng.float(0.86, 1.05);
-    const side = 2.5 * (1 - (i / 10) ** 1.8) * rng.float(0.82, 1.05);
-    // The door: courses 0..7 leave a gap in the long wall.
+    // The door: a gap in the long wall, whose far end has broken off unevenly.
     const parts: [number, number][] =
-      i < 8 && long > 1.9
+      i < 8
         ? [
             [-0.18, 0.85],
-            [1.75, long],
+            [1.75, rng.float(2.5, 3.4)],
           ]
-        : [[-0.18, long]];
+        : [[-0.18, 2.3]];
     for (const [a, z] of parts)
-      if (z - a > 0.15)
-        rod(b, [V(a, y, 0), V(z, y + rng.float(-0.02, 0.02), 0)], 0.125, tone(WOOD), 8, 0.95);
-    if (side > 0.4)
-      rod(b, [V(0, y + 0.115, 0.18), V(0, y + 0.115, -side)], 0.125, tone(WOOD), 8, 0.95);
+      rod(b, [V(a, y, 0), V(z, y + rng.float(-0.02, 0.02), 0)], 0.125, tone(WOOD), 8, 0.95);
+    const end = -D - rng.float(0.14, 0.24);
+    rod(b, [V(0, y + 0.115, 0.18), V(0, y + 0.115, end)], 0.125, tone(WOOD), 8, 0.95);
   }
+  // The gable, board by board.
+  for (let i = 0; i < 9; i++) {
+    const y = wall + 0.09 + ((ridge - wall) * i) / 9;
+    const half = (D / 2) * (1 - (i + 0.2) / 9.4);
+    plank(b, V(0, y, -D / 2 - half), V(0, y, -D / 2 + half), 0.05, 0.124, tone(PALE));
+  }
+  // Boards along its edge, a second pair of rafters, and what is left of the shingles on them.
+  const slope = (x: number, s: number, q: number, up = 0) =>
+    V(x, ridge + 0.1 + up - (ridge - wall + 0.22) * q, -D / 2 + s * (D / 2 + 0.34) * q);
+  for (const s of [-1, 1]) {
+    plank(b, slope(-0.2, s, 0), slope(-0.2, s, 1), 0.06, 0.2, tone(PALE));
+    plank(b, slope(1.2, s, 0), slope(1.2, s, s > 0 ? 0.97 : 0.7), 0.1, 0.12, tone(WOOD));
+    for (let j = 0; j < 4; j++)
+      for (let i = 0; i < 2; i++) {
+        // Gone at the broken end, more of it the lower down.
+        if (i > 0 && (j === 3 || (s < 0 && j > 1))) continue;
+        const [x, t] = [0.12 + i * 0.72 + rng.float(-0.03, 0.03), j / 4];
+        const k = c('#5c4a40').lerp(c('#5f7040'), rng.next() < 0.3 ? 0.7 : 0.1);
+        const long = rng.float(0.26, 0.31);
+        plank(b, slope(x, s, t, 0.1), slope(x, s, t + long, 0.06), 0.72, 0.05, tone(k));
+      }
+  }
+  rod(b, [V(-0.3, ridge + 0.04, -D / 2), V(1.9, ridge - 0.1, -D / 2)], 0.08, tone(WOOD), 7, 0.8);
   for (const x of [0.86, 1.74])
     plank(b, V(x, -0.05, 0.02), V(x, 2.02, 0.02), 0.13, 0.3, tone(PALE), V(1, 0, 0));
   plank(b, V(0.76, 2.04, 0.02), V(1.84, 2.0, 0.02), 0.3, 0.13, tone(PALE));
@@ -984,8 +1007,10 @@ export function leftBoots(plain = false): Record<'shape' | 'flame' | 'glow', Buf
     if (!plain) laceEnds(ends, s > 0);
     ends.uv.fill(PLAIN);
     const g = plain ? upright(true) : mergeGeometries([upright(), ends.geometry()])!;
-    g.rotateY(s * 0.05);
-    g.translate(s * 0.09, 0, 0);
+    // Apart, toes out, tops leaning away from each other: side by side they read as one brown box.
+    g.rotateZ(-s * 0.09);
+    g.rotateY(s * 0.24);
+    g.translate(s * 0.115, 0, 0);
     return g;
   });
   const b = new Builder();

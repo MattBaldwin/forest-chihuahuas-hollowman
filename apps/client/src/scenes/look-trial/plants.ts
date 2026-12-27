@@ -210,18 +210,17 @@ function crown(
   for (const b of balls) b.dispose();
 }
 
-/** The masses alone, a little fuller: what a crown's shadow is cast from. */
+/**
+ * The masses alone, a little fuller: what a crown's shadow is cast from. Plain solids of the same
+ * bulk: a shadow's edge is softer than their corners.
+ */
 function masses(puffs: readonly Puff[], size: number): BufferGeometry {
   const b = new Builder();
-  const balls = [
-    new IcosahedronGeometry(size, 1),
-    new IcosahedronGeometry(size * 1.14, 0),
-  ] as const;
-  const largest = Math.max(...puffs.map((p) => p.r));
+  const ball = new IcosahedronGeometry(size * 1.14, 0);
+  const pos = ball.attributes.position!;
   const white = c('#fff');
   const dir = V();
-  for (const p of puffs) {
-    const pos = balls[p.r < largest * 0.5 ? 1 : 0].attributes.position!;
+  for (const p of puffs)
     for (let i = 0; i < pos.count; i++) {
       dir.fromBufferAttribute(pos, i);
       const at = V(dir.x, dir.y * p.flat, dir.z)
@@ -229,8 +228,7 @@ function masses(puffs: readonly Puff[], size: number): BufferGeometry {
         .add(p.at);
       b.index.push(b.vertex(at, dir, white, SOLID.u, SOLID.v));
     }
-  }
-  for (const b of balls) b.dispose();
+  ball.dispose();
   return b.geometry();
 }
 
@@ -912,14 +910,23 @@ export function grass(
   return b.geometry();
 }
 
-/** A low rosette of broad leaves: each on its stalk, widest below the middle, drawn out to a point. */
-export function rosette(seed: string, size: number, colors: LeafColors, steps = 9): BufferGeometry {
+/**
+ * A low rosette of broad leaves: each on its stalk, widest below the middle, drawn out to a point.
+ * `flat` leaves have no rib: for their shadow, and from so far off that a rib is under a pixel.
+ */
+export function rosette(
+  seed: string,
+  size: number,
+  colors: LeafColors,
+  steps = 9,
+  flat = false,
+): BufferGeometry {
   const rng = createRng(seed);
   const b = new Builder();
   const tint = ramp(colors);
   const color = new Color();
   const near = steps > 4;
-  const across = near ? [-1, -0.5, 0, 0.5, 1] : [-1, 0, 1];
+  const across = near ? [-1, -0.5, 0, 0.5, 1] : flat ? [-1, 1] : [-1, 0, 1];
   const last = across.length;
   const count = 12;
   for (let i = 0; i < count; i++) {
@@ -1157,7 +1164,7 @@ export function fallen(
     const steps = detail ? [0, 0.45, 1] : [0, 0.12, 0.3, 0.5, 0.7, 0.87, 1];
     const rows = steps.map((t) => {
       const w = Math.sin(Math.PI * t ** 0.8) ** 0.8;
-      return [-1, 0, 1].map((k) =>
+      return (detail ? [-1, 1] : [-1, 0, 1]).map((k) =>
         b.vertex(
           spot(t, k * w),
           n
@@ -1172,7 +1179,7 @@ export function fallen(
       );
     });
     for (let k = 1; k < rows.length; k++)
-      for (const q of [0, 1]) {
+      for (let q = 0; q < rows[k]!.length - 1; q++) {
         const [u, v] = [rows[k - 1]!, rows[k]!];
         b.index.push(u[q]!, u[q + 1]!, v[q + 1]!, u[q]!, v[q + 1]!, v[q]!);
       }
