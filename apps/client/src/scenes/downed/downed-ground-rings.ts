@@ -85,6 +85,20 @@ export class DownedGroundRings {
     this.pool.push(this.make());
   }
 
+  /**
+   * Show the spare ring for the shader warm-up's drawn frame (as `SceneLighting` does for its
+   * beams): `compileAsync` compiles a hidden ring only for the canvas, and the game draws it into
+   * the post stack's linear target, another program. Returns the undo.
+   */
+  revealForWarmUp(): () => void {
+    const ring = this.pool[0];
+    if (!ring) return () => {};
+    ring.mesh.visible = true;
+    return () => {
+      ring.mesh.visible = false;
+    };
+  }
+
   /** The rings shown, by entity (tests and debug handles). */
   get shown(): readonly number[] {
     return [...this.rings.keys()];
