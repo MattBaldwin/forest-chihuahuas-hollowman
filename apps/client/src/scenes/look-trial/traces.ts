@@ -841,9 +841,13 @@ function notices(): Trace {
       b,
       V(-0.6, 0.84 + i * 0.19, 0.01),
       V(0.6, 0.835 + i * 0.19, 0.01),
-      0.035,
       0.18,
+      0.035,
       WOOD.clone().multiplyScalar(0.9 + 0.12 * (i % 2)),
+      V(0, 0, 1),
+      1,
+      0.18,
+      i * 1.37,
     );
   for (const s of [-1, 1])
     plank(

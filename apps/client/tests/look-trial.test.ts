@@ -704,4 +704,28 @@ describe('look trial: the menu choice and the walk', () => {
       expect(far!.index!.count).toBeLessThan(0.45 * near.index!.count);
     }
   });
+
+  it('draws wood grain across the broad side of the notice board, front and back', () => {
+    const { shape } = TRACES.notices();
+    const [at, uv, index] = [
+      shape.getAttribute('position'),
+      shape.getAttribute('uv'),
+      shape.index!,
+    ];
+    const grain = { front: 0, back: 0 };
+    for (let i = 0; i < index.count; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => index.getX(i + k));
+      const p = [a!, b!, c!].map((k) => new Vector3().fromBufferAttribute(at, k));
+      // The boards' faces, a metre and more long, that look straight out.
+      const [x, y, z] = (['x', 'y', 'z'] as const).map((k) => {
+        const all = p.map((q) => q[k]);
+        return Math.max(...all) - Math.min(...all);
+      });
+      if (x! < 1 || y! < 0.1 || z! > 0.01) continue;
+      const us = [a!, b!, c!].map((k) => uv.getX(k));
+      expect(Math.max(...us) - Math.min(...us)).toBeGreaterThan(0.1);
+      grain[p[0]!.z > 0.01 ? 'front' : 'back']++;
+    }
+    expect(grain).toEqual({ front: 8, back: 8 });
+  });
 });
