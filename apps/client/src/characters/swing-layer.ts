@@ -55,6 +55,10 @@ export interface SwingTarget {
   radius?: number | undefined;
   /** A metre of the world, at the body's own scale. */
   metre?: number;
+  /** How much later than that the weapon is there, for those it goes through on the way (s). */
+  late?: number;
+  /** Who it is (an entity id), when the aim knows. */
+  id?: number | undefined;
 }
 
 /**
@@ -314,6 +318,8 @@ export class SwingLayer {
   private known = false;
   /** The hit comes this long after the wind-up (s); settled once the strike begins. */
   private after = 0;
+  /** ... of which the weapon takes this much to go through others first (s). */
+  private late = 0;
   private held = 0;
   /** The phase it was taken up at, out of the swing before it. */
   private entry = 0;
@@ -361,6 +367,11 @@ export class SwingLayer {
 
   has(motion: string | undefined): boolean {
     return motion !== undefined && this.clips.has(motion);
+  }
+
+  /** Whom it is aimed at (an entity id); undefined: nobody, or the aim does not say. */
+  get at(): number | undefined {
+    return this.target?.id;
   }
 
   /** Counts the swings begun, to tell one from the next. */
@@ -518,7 +529,10 @@ export class SwingLayer {
       this.measured = true;
     }
 
-    if (join > 0 || this.time < this.contact - 1e-4) {
+    // Its blow is known to land, and on its way: it goes where it was going. By the snapshot those it
+    // went through may be dead by now, and the next nearest is somewhere else.
+    const settled = this.known && this.target !== null;
+    if (join > 0 || (!settled && this.time < this.contact - 1e-4)) {
       const t = this.strike && this.aim ? this.aim(this.strike, this.closing) : null;
       this.target = t && t.after >= 0 ? t : null;
     }
@@ -606,7 +620,10 @@ export class SwingLayer {
   private follow(now: boolean, dt: number): void {
     const t = this.target;
     const open = !this.settling && this.time < this.contact - 1e-4;
-    if (now || this.time < this.loaded) this.after = t ? t.after : 0;
+    if (now || this.time < this.loaded) {
+      this.late = t?.late ?? 0;
+      this.after = (t ? t.after : 0) + this.late;
+    }
     if (open || now) {
       const rate = t && this.time >= this.loaded ? REACH_RATE : COIL_REACH_RATE;
       const reach = t ? reachFor(this.touchesFor(t), t.distance) : FREE_REACH;
@@ -667,7 +684,8 @@ export class SwingLayer {
 
   /** When it is fully drawn back (s). */
   private get loaded(): number {
-    const { contact } = this;
+    // (As without the others on the way: only the strike itself takes longer for them.)
+    const contact = this.contact - this.late;
     const own = this.clip!.clip.spec.seconds[0] * SLOWEST;
     return contact - (1 - LOADED) * Math.min(contact, own);
   }

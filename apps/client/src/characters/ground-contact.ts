@@ -147,8 +147,11 @@ const SHIN_MIN = 0.05;
 /** Ground under a point, in world metres; `null` means flat at the character's own height. */
 export type GroundAt = ((x: number, z: number) => number) | null;
 
-/** The smallest footprint radius (metres): feet together still cast a body-wide shadow. */
-const FOOTPRINT_MIN_RADIUS = 0.22;
+/**
+ * The footprint's radius for a grown body (metres). It is the body's width, not the spread of the
+ * feet: a runner's swelled to twice its size and shrank again with every stride (#310).
+ */
+const FOOTPRINT_RADIUS = 0.3;
 
 /** One character's ground contact. */
 export class GroundContact {
@@ -161,6 +164,7 @@ export class GroundContact {
   private readonly m = new Matrix4();
   private readonly p = new Vector3();
   private readonly base = new Vector3();
+  private readonly scale = new Vector3();
   private readonly hip = new Vector3();
   private readonly knee = new Vector3();
   private readonly ankle = new Vector3();
@@ -234,15 +238,17 @@ export class GroundContact {
 
   /**
    * Where the feet stand, as posed now, for the contact shadow: the soles' centre, the ground
-   * there, the soles' spread and the lowest sole's height above the ground.
+   * there, the body's width and, in the air, the lowest sole's height above the ground. A stride
+   * whose feet both leave the ground for a moment is not in the air.
    */
-  footprint(model: Object3D, groundAt: GroundAt, out: Footprint): Footprint {
+  footprint(model: Object3D, groundAt: GroundAt, airborne: boolean, out: Footprint): Footprint {
     if (!model.parent) {
       out.height = Infinity;
       return out;
     }
     this.worldOf(model.parent, this.m);
     this.base.setFromMatrixPosition(this.m);
+    this.scale.setFromMatrixScale(this.m);
     let n = 0;
     let cx = 0;
     let cz = 0;
@@ -260,16 +266,7 @@ export class GroundContact {
     }
     out.x = cx / n;
     out.z = cz / n;
-    // The soles' spread round their centre: the second pass re-reads them (four points).
-    let r = 0;
-    for (let f = 0; f < this.feet.length; f++) {
-      this.worldOf(this.feet[f]!, this.m);
-      for (const point of this.points[f]!) {
-        const p = this.p.copy(point).applyMatrix4(this.m);
-        r = Math.max(r, Math.hypot(p.x - out.x, p.z - out.z));
-      }
-    }
-    out.radius = Math.max(FOOTPRINT_MIN_RADIUS, r);
+    out.radius = FOOTPRINT_RADIUS * this.scale.y;
     const reach = out.radius;
     out.slopeX = groundAt
       ? (groundAt(out.x + reach, out.z) - groundAt(out.x - reach, out.z)) / (2 * reach)
@@ -278,7 +275,7 @@ export class GroundContact {
       ? (groundAt(out.x, out.z + reach) - groundAt(out.x, out.z - reach)) / (2 * reach)
       : 0;
     out.ground = groundAt ? groundAt(out.x, out.z) : this.base.y;
-    out.height = low;
+    out.height = airborne ? low : Math.min(0, low);
     return out;
   }
 

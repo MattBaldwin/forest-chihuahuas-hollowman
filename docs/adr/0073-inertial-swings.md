@@ -381,6 +381,14 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
   within a few frames of the sprint, so the player is clear of them 0.7 s after it starts (`tests/sprint-clear.test.ts`).
 - **Who sprints away from someone out of the picture is not in a fight, for the camera.** After half a second the view
   comes down again, until the sprint ends. From above, a conifer on the way filled the picture for twice as long.
+- **One sphere decides whether a body is in the picture** (`body-sphere.ts`): it follows the hips and reaches as far
+  as the skin can with every joint straight. three measures each part's sphere once, in its first pose; in a lunge at
+  the edge of the picture a body went and left its hair.
+- **An enemy in the way shows its edge until its arm is back,** and the edge comes and goes over a few frames.
+- **One swing through several bodies hurts each as the weapon gets to it** (`combat-presenter.ts`). The sim is through
+  them in a tenth of a second and decides as before; the drawn weapon stops only at the one it is aimed at. With others
+  on the side it comes from, its strike takes up to 65 ms longer. Once a hit is known, the swing keeps its target.
+- **A contact shadow is as wide as the body,** not as the stride, and a stride with both feet off the ground is not a jump.
 - **An attacker's extra step stops chest to chest** (`room-ahead.ts`): one who strikes back leans well ahead of the place
   the step is measured to.
 - `tests/fight-room.test.ts` holds an enemy beside or behind, and a second in front, inside the picture and clear of
