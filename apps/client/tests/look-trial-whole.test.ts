@@ -267,7 +267,7 @@ it('shows on Low what people made from as far as on Medium, and stays inside the
     const { plants } = t as unknown as Shown;
     return plants.rows
       .filter((r) => r.crop.keep)
-      .map((r) => Math.min(100, Math.round(r.crop.levels.at(-1)!.until * plants.detail)));
+      .map((r) => Math.min(60, Math.round(r.crop.levels.at(-1)!.until * plants.detail)));
   };
   expect(reach(low)).toEqual(reach(trial));
   const { plants } = low as unknown as Shown;
@@ -282,4 +282,28 @@ it('shows on Low what people made from as far as on Medium, and stays inside the
         plants.update(camera, (now += 5));
         expect(plants.drawn).toBeLessThan(290_000);
       }
+}, 60_000);
+
+it('never shows a light without the post that carries it', async () => {
+  for (const t of [trial, await build('LOW')]) {
+    const { plants, flames } = t as unknown as {
+      plants: { rows: { crop: Crop }[] };
+      flames: Material;
+    };
+    const spots = (c: Crop) =>
+      Array.from({ length: c.matrices.length / 16 }, (_, i) =>
+        [12, 14].map((k) => c.matrices[i * 16 + k]!.toFixed(2)).join(),
+      );
+    const carried = new Map<string, number>();
+    for (const { crop } of plants.rows)
+      if (crop.keep) for (const at of spots(crop)) carried.set(at, crop.levels.at(-1)!.until);
+    let lights = 0;
+    for (const { crop } of plants.rows)
+      if (crop.material === flames && crop.levels.length > 1)
+        for (const at of spots(crop)) {
+          lights++;
+          expect(carried.get(at)).toBeGreaterThanOrEqual(crop.levels.at(-1)!.until);
+        }
+    expect(lights).toBeGreaterThan(20);
+  }
 }, 60_000);

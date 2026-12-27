@@ -69,6 +69,17 @@ export function tower(H = 18.2): SetPiece {
   }
   for (const z of [-2.2, 0, 2.2])
     plank(wood, top(-3.8, -0.02, z), top(3.8, -0.02, z), 0.3, 0.34, tone(dark));
+  // Boards laid under the joists.
+  const shut = [
+    [-3.88, -3.88],
+    [3.88, -3.88],
+    [3.88, 3.88],
+    [-3.88, 3.88],
+  ].map(([x, z]) =>
+    wood.vertex(top(x!, -0.2, z!), V(0, -1, 0), dark.clone().multiplyScalar(0.16), x!, z!),
+  );
+  wood.quad(shut[0]!, shut[1]!, shut[2]!, shut[3]!);
+  wood.quad(shut[3]!, shut[2]!, shut[1]!, shut[0]!);
   for (let i = 0; i < 4; i++) {
     const [ax, az] = sides[i]!;
     const [bx, bz] = sides[(i + 1) % 4]!;
@@ -175,7 +186,9 @@ export function tower(H = 18.2): SetPiece {
     }
   }
   // Boarded underneath: from the ground the shingles' backs showed, with sky between them.
-  const under = dark.clone().multiplyScalar(0.55);
+  // Dark, both here and below the deck: as pale as the walls, the eaves looked like a wall that
+  // slants and the joists like striped awnings.
+  const under = dark.clone().multiplyScalar(0.16);
   const foot = sides.map(([x, z]) => top(x * eave * 0.97, 2.93, z * eave * 0.97));
   const tip = V(peak.x, peak.y - 0.12, 0);
   for (let i = 0; i < 4; i++) {
@@ -216,23 +229,43 @@ export function tower(H = 18.2): SetPiece {
       plank(wood, V(x, y, 3.7), V(x, y, 4.65), 0.36, 0.08, tone(pale));
     }
   }
-  // Someone stands at the lit window: a dark shape by day, a silhouette at night.
+  // Someone stands at the lit window: a dark shape by day, a silhouette at night. Head and shoulders
+  // clear the rail even from the foot of the trail; the head is bent a little to one side.
   const pane = top(0, 1.2, W * 0.97 + 0.03);
   const shape = [
-    [0, 0.44],
-    [0.6, 0.38],
-    [0.76, 0.12],
-    [0.92, 0.19],
-    [1.14, 0.19],
-    [1.3, 0.08],
+    [0, 0.24],
+    [0.35, 0.22],
+    [0.6, 0.265],
+    [0.78, 0.31],
+    [0.88, 0.315],
+    [0.95, 0.285],
+    [1, 0.215],
+    [1.04, 0.14],
+    [1.08, 0.095],
+    [1.12, 0.086],
+    [1.16, 0.1],
+    [1.23, 0.122],
+    [1.31, 0.135],
+    [1.39, 0.128],
+    [1.45, 0.1],
+    [1.5, 0.05],
   ] as const;
   const inky = c('#ffffff');
   const front = V(0, 0, 1);
-  const ids = shape.map(([y, w]) =>
-    [-1, 1].map((s) =>
-      black.vertex(V(pane.x + s * w * 0.72 + y * 0.06, pane.y + y, pane.z), front, inky, 0, 0),
-    ),
-  );
+  const ids = shape.map(([y, w]) => {
+    const bent = 0.01 + 0.09 * Math.max(0, y - 1);
+    // One shoulder hangs lower than the other.
+    const drop = y > 0.7 && y < 1.02 ? 0.03 : 0;
+    return [-1, 1].map((s) =>
+      black.vertex(
+        V(pane.x + s * w + bent, pane.y + y - (s > 0 ? drop : 0), pane.z),
+        front,
+        inky,
+        0,
+        0,
+      ),
+    );
+  });
   for (let k = 0; k < ids.length - 1; k++)
     black.quad(ids[k]![0]!, ids[k]![1]!, ids[k + 1]![1]!, ids[k + 1]![0]!);
   return { wood: wood.geometry(), black: black.geometry(), glass: glass.geometry() };

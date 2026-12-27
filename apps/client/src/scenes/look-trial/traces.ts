@@ -53,6 +53,8 @@ export interface Trace {
   glass?: BufferGeometry;
   /** A lantern's light: not there at all by day. */
   flame?: BufferGeometry;
+  /** That light from far off, where a pane would be a square of a few pixels. */
+  spark?: BufferGeometry;
 }
 
 const rod = (b: Builder, points: readonly Vector3[], r: number, k: Color, sides = 6, thin = 0.7) =>
@@ -157,6 +159,27 @@ function flame([x, y, z]: readonly [number, number, number]): BufferGeometry {
   return b.geometry();
 }
 
+/** The same light from far off: round. */
+function spark([x, y, z]: readonly [number, number, number]): BufferGeometry {
+  const b = new Builder();
+  const k = c('#ffffff');
+  const ring = (h: number) => {
+    const r = 0.1 * Math.sqrt(1 - h * h);
+    return Array.from({ length: 8 }, (_, i) => {
+      const a = (i / 8) * 2 * Math.PI;
+      return V(x + r * Math.cos(a), y + 0.1 * h, z + r * Math.sin(a));
+    });
+  };
+  const rings = [-0.98, -0.62, 0, 0.62, 0.98].map(ring);
+  for (let j = 0; j < rings.length - 1; j++)
+    for (let i = 0; i < 8; i++) {
+      const [p, q] = [rings[j]!, rings[j + 1]!];
+      const n = (i + 1) % 8;
+      facet(b, [p[i]!, p[n]!, q[n]!, q[i]!], k);
+    }
+  return b.geometry();
+}
+
 /** A leaning post with a lantern on its arm. Nobody has lived here for weeks; it is lit at night. */
 function lanternPost(): Trace {
   const near = hungPost(true);
@@ -177,7 +200,15 @@ function hungPost(close: boolean): Trace {
   const lamp = lantern(b, V(0.68, 2.38, 0.03));
   // How near it is counts from the pole, not from the end of its arm.
   const body = pole.geometry();
-  return { shape: b.geometry(), body, clear: 1.5, solid: 0.2, lamp, flame: flame(lamp) };
+  return {
+    shape: b.geometry(),
+    body,
+    clear: 1.5,
+    solid: 0.2,
+    lamp,
+    flame: flame(lamp),
+    spark: spark(lamp),
+  };
 }
 
 /** Washing still on the line. From far off they are people; one has a hole worn through its chest. */
@@ -757,7 +788,7 @@ function loneChair(): Trace {
   rod(b, [V(0.02, 1.7, 1.04), V(0.5, 2.0, 1), V(0.8, 2.05, 1.05)], 0.04, c('#54433a'), 6);
   const lamp = lantern(b, V(0.66, 2.02, 1.02));
   const shape = mergeGeometries([wood, seat!, b.geometry()])!;
-  return { shape, clear: 1.9, solid: 0.7, lies: 0.4, lamp, flame: flame(lamp) };
+  return { shape, clear: 1.9, solid: 0.7, lies: 0.4, lamp, flame: flame(lamp), spark: spark(lamp) };
 }
 
 /** A board with a pointed end, turned to `way` (1 or -1), its lettering gouged out. */

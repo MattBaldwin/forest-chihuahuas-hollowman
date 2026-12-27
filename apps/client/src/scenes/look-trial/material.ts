@@ -558,13 +558,14 @@ const CLOTH = /* glsl */ `
 /**
  * Moss on a stone: by what faces up and how high it lies, but mostly by a noise that takes no
  * notice of the stone's edges, so it runs over them and down into the cracks. Each stone has its
- * own share, from a fifth to most of it (`vLtMossy`).
+ * own share, from a fifth to most of it (`vLtMossy`). Clumps only fray its rim: any stronger they
+ * left round islands on bare stone, and one of those is an eye.
  */
 const MOSSY = /* glsl */ `
   // Noise in space, not a picture laid on: on a steep face a picture is drawn out into streaks.
   float ltClump = ltN3( vLtWorld * 6.5 );
   float ltFine = ltN3( vLtWorld * 34.0 );
-  float ltRaw = 0.32 * normalize( vLtNormal ).y + 0.7 * vLtBind.y + 0.75 * ( ltN3( vLtWorld * 1.9 + 5.0 ) - 0.5 ) + 0.5 * ( ltClump - 0.5 ) + 0.1 * ( ltFine - 0.5 ) - mix( 0.92, 0.46, vLtMossy );
+  float ltRaw = 0.32 * normalize( vLtNormal ).y + 0.7 * vLtBind.y + 0.75 * ( ltN3( vLtWorld * 1.9 + 5.0 ) - 0.5 ) + 0.24 * ( ltClump - 0.5 ) + 0.1 * ( ltFine - 0.5 ) - mix( 0.92, 0.46, vLtMossy );
   float ltM = smoothstep( 0.0, 0.07, ltRaw ) * AMOUNT;
   // Pale crusts of lichen on the bare stone.
   float ltCrust = smoothstep( 0.7, 0.76, ltN3( vLtWorld * 8.0 + 31.0 ) + 0.12 * ( ltFine - 0.5 ) );

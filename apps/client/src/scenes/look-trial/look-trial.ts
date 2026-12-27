@@ -152,11 +152,14 @@ export class LookTrial {
   private readonly shadows: boolean;
   private readonly keep: number;
   private readonly detail: number;
+  /** How far off a lantern shows (m). */
+  private readonly sight: number;
 
   constructor(quality: QualityPreset, player: TrialPlayer, figures: Figures) {
     const { drawDistance, shadows, moonShadowExtent } = quality;
     // On Low the far treelines (`sky.ts`) stand in for trees past about 63 m.
     this.detail = quality.level === 'LOW' ? LOW_DETAIL : 1;
+    this.sight = quality.level === 'LOW' ? 60 : 90;
     this.farthest = quality.level === 'LOW' ? 63 / LOW_DETAIL : 400;
     this.shadows = shadows;
     this.keep = quality.level === 'LOW' ? KEEP.low : KEEP.high;
@@ -656,7 +659,7 @@ export class LookTrial {
     ) as Record<TraceKind, Footprint>;
     const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines);
     for (const [kind, t] of Object.entries(shapes)) {
-      const hold = whole([t.shape, t.far, t.glass, t.flame], t.body ?? t.shape);
+      const hold = whole([t.shape, t.far, t.glass, t.flame, t.spark], t.body ?? t.shape);
       const at = all
         .filter((o) => o.kind === kind)
         .map((o) => ({ ...o, size: 1, tint: 0.32 * Math.sin(o.x * 7.1 + o.z * 3.7) }));
@@ -664,6 +667,8 @@ export class LookTrial {
       // What lies along the ground is fitted to it, spot by spot.
       const fit = (g: BufferGeometry, o: Placed) => (t.lies ? settle(g.clone(), o, t.lies) : g);
       const sets = t.lies ? at.map((o) => [o]) : [at];
+      // What is alight shows from further off, and what carries the light has to as well.
+      const last = this.gone(t.flame || t.glass ? this.sight : 48);
       for (const set of sets) {
         if (!set.length) continue;
         const near = fit(t.shape, set[0]!);
@@ -673,9 +678,9 @@ export class LookTrial {
           t.far
             ? [
                 { geometry: near, until: 10 },
-                { geometry: far, until: this.gone(48) },
+                { geometry: far, until: last },
               ]
-            : [{ geometry: near, until: this.gone(48) }],
+            : [{ geometry: near, until: last }],
           set,
           {
             cell: 1,
@@ -685,16 +690,16 @@ export class LookTrial {
           },
         );
       }
-      for (const [glow, m] of [
-        [t.flame, this.flames],
-        [t.glass, this.glass],
+      for (const [glow, round, m] of [
+        [t.flame, t.spark, this.flames],
+        [t.glass, undefined, this.glass],
       ] as const)
-        for (const set of glow ? sets : [])
-          if (set.length)
-            this.scatter(m, [{ geometry: fit(glow!, set[0]!), until: 90 }], set, {
-              cell: 1,
-              reach: 3.6,
-            });
+        for (const set of glow ? sets : []) {
+          if (!set.length) continue;
+          const levels = [{ geometry: fit(glow!, set[0]!), until: round ? 22 : last }];
+          if (round) levels.push({ geometry: fit(round, set[0]!), until: last });
+          this.scatter(m, levels, set, { cell: 1, reach: 3.6 });
+        }
       // Grass grows up to a post, through the soil round its foot.
       const f = footprint([t.body && !t.lies ? t.body : t.shape]);
       for (const { x, z, yaw } of at) {
