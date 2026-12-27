@@ -8,37 +8,40 @@ import styles from './SceneLoading.module.css';
 export const SCENE_LOADING_DELAY_MS = 300;
 
 /**
- * Melting in, 250 ms in all: the text and buttons of the tapped screen go first, then the picture
+ * Melting in, 310 ms in all: the text and buttons of the tapped screen go first, then the night
  * and the words come, so the two screens' words never cross.
  */
 export const SCENE_HELD_FADE_MS = 90;
-export const SCENE_FADE_IN_MS = 160;
+export const SCENE_FADE_IN_MS = 100;
 /** The words come up sooner than the night, so there is plainly something to read as it darkens. */
-export const SCENE_WORDS_IN_MS = 100;
+export const SCENE_WORDS_IN_MS = 80;
 /**
  * Then the picture comes in under the words, only once the night under it is opaque: no frame
- * mixes the tapped screen's backdrop with the picture, and the words are there throughout.
+ * mixes the tapped screen's backdrop with the picture, and the words are there throughout. The
+ * night alone is a short, clean dip, not a held dark (#388).
  */
-export const SCENE_PICTURE_IN_MS = 200;
-/** Melting out over the game, 250 ms in all: the words go first, then the picture. */
-export const SCENE_WORDS_OUT_MS = 100;
-export const SCENE_FADE_OUT_MS = 150;
+export const SCENE_PICTURE_IN_MS = 120;
 /**
- * Going into a game, the last step's mark lights as the game comes up: all four lit are held this
+ * Melting out over the game: the words go first, then the picture goes to the night, then the
+ * night to the game. So no frame mixes the picture with the game (two forests at once, #388); the
+ * dark between them is as short as the night's dip coming in.
+ */
+export const SCENE_WORDS_OUT_MS = 80;
+export const SCENE_PICTURE_OUT_MS = 80;
+export const SCENE_FADE_OUT_MS = 110;
+/**
+ * Going into a game, the last step's mark lights as the game comes up: all three lit are held this
  * long before the words fade, so the marks are seen complete, not cut short.
  */
 export const SCENE_MARKS_HOLD_MS = 120;
 
 /**
  * The game's load steps the progress marks stand for, one mark each, lit when the step is done:
- * real steps only, never invented progress.
+ * real steps only, never invented progress, and each seen lit before the next (#388). Not
+ * `assets`: the browser paints nothing between it and `loaded` (100–380 ms later), so its mark
+ * only ever lit together with the last one, and waiting for a paint there costs that much.
  */
-export const SCENE_LOADING_STEPS: readonly GameLoadPhase[] = [
-  'worldgen',
-  'scenery',
-  'assets',
-  'loaded',
-];
+export const SCENE_LOADING_STEPS: readonly GameLoadPhase[] = ['worldgen', 'scenery', 'loaded'];
 
 /** What the line says while `to` loads. */
 export function sceneLoadingLine(to: SceneId | null): string {
@@ -83,7 +86,10 @@ export function SceneLoading({
     if (!melting) return;
     // In case the fade never runs (animations off in the browser): gone a little after it would
     // have ended.
-    const timer = setTimeout(() => onGone?.(), hold + SCENE_WORDS_OUT_MS + SCENE_FADE_OUT_MS + 100);
+    const timer = setTimeout(
+      () => onGone?.(),
+      hold + SCENE_WORDS_OUT_MS / 2 + SCENE_PICTURE_OUT_MS + SCENE_FADE_OUT_MS + 100,
+    );
     return () => clearTimeout(timer);
   }, [melting, onGone, hold]);
   return (
@@ -104,6 +110,7 @@ export function SceneLoading({
           '--words-in': `${SCENE_WORDS_IN_MS}ms`,
           '--picture-in': `${SCENE_PICTURE_IN_MS}ms`,
           '--words-out': `${SCENE_WORDS_OUT_MS}ms`,
+          '--picture-out': `${SCENE_PICTURE_OUT_MS}ms`,
           '--fade-out': `${SCENE_FADE_OUT_MS}ms`,
           '--hold': `${hold}ms`,
         } as CSSProperties

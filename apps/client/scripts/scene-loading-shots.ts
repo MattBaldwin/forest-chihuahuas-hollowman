@@ -36,7 +36,8 @@ const DEVICES: Record<
   portrait: { ...PHONE, viewport: { width: 390, height: 844 } },
   landscape: { ...PHONE, viewport: { width: 844, height: 390 } },
 };
-const SLOWDOWN = 4;
+// SLOWDOWN=1 for a film of the fades at their own pace.
+const SLOWDOWN = Number(process.env.SLOWDOWN ?? 4);
 const AFTER_TAP_MS = [0, 150, 300, 400, 500, 1500];
 
 const browser = await chromium.launch({
@@ -135,6 +136,36 @@ for (const [device, options] of Object.entries(DEVICES)) {
   const pick = [1, 2, 3].map((k) => melt[Math.round((k * (melt.length + 1)) / 4) - 1]);
   for (const [k, frame] of [...new Set(pick)].entries()) await save(`09${'abc'[k]}-melting`, frame);
   await save('10-game', game);
+  // Each load mark the screen shows, and the first frame painted after it (#388): a mark whose
+  // frame is the next mark's was never seen lit on its own.
+  const loadMarks = await page.evaluate(() =>
+    performance
+      .getEntriesByType('mark')
+      .filter((m) => m.name.startsWith('fch:game:'))
+      .map((m) => ({ name: m.name.slice(9), at: performance.timeOrigin + m.startTime })),
+  );
+  for (const m of loadMarks) {
+    const seen = firstFrom(m.at);
+    if (seen)
+      await writeFile(join(out, `${device}-mark-${m.name}.png`), Buffer.from(seen.data, 'base64'));
+    console.log(
+      `${device} mark ${m.name}: +${Math.round(m.at - marks.tap)} ms, painted ${seen ? `${Math.round(seen.at - m.at)} ms later` : 'never'}`,
+    );
+  }
+  // FILM=1: every frame painted from the tap to the game alone, with an ffmpeg concat list that
+  // holds each for as long as it was on the screen (`ffmpeg -f concat -i <device>-film.txt`).
+  if (process.env.FILM && game) {
+    const film = painted.filter((f) => f.at >= marks.tap - 200 && f.at <= game.at + 500);
+    const list: string[] = ['ffconcat version 1.0'];
+    for (const [i, f] of film.entries()) {
+      const name = `${device}-film-${String(i).padStart(4, '0')}.png`;
+      await writeFile(join(out, name), Buffer.from(f.data, 'base64'));
+      const next = film[i + 1]?.at ?? f.at + 500;
+      list.push(`file '${name}'`, `duration ${((next - f.at) / 1000).toFixed(4)}`);
+    }
+    list.push(`file '${device}-film-${String(film.length - 1).padStart(4, '0')}.png'`);
+    await writeFile(join(out, `${device}-film.txt`), `${list.join('\n')}\n`);
+  }
   console.log(
     `${device}: ${painted.length} frames painted, tap → HUD ${Math.round(marks.hud - marks.tap)} ms, → first game frame ${Math.round(handedAt - marks.tap)} ms`,
   );

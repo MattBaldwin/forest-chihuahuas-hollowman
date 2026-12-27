@@ -4,13 +4,14 @@
  * step, lit when the step is done. Under the picture, a plain dark night, which is all there is
  * when the picture hasn't arrived (it is never waited for); the picture fades in if it comes.
  *
- * In, 450 ms: the tapped screen's text and buttons go first (`--held-fade`; its backdrop stays,
+ * In, 310 ms: the tapped screen's text and buttons go first (`--held-fade`; its backdrop stays,
  * so no frame is bare). Then a plain dark night comes up over that backdrop with the words on it
  * (`--fade-in`; the words sooner, `--words-in`), and only once the night is opaque does the
  * picture come in under the words (`--picture-in`). So the words are on every frame from then
  * on, and no frame mixes the tapped screen's backdrop with the picture. Out over the game: into a
- * game the marks are first seen all lit for `--hold`, then the words go (`--words-out`), and
- * halfway through them the night and the picture start to go (`--fade-out`). So no frame is cut, blank or black, and two
+ * game the marks are first seen all lit for `--hold`, then the words go (`--words-out`); halfway
+ * through them the picture goes to the night (`--picture-out`), and then the night to the game
+ * (`--fade-out`): a short dip, never the picture and the game at once (#388). So no frame is cut, blank or black, and two
  * screens' words never cross.
  *
  * Nothing moves endlessly: any endless animation here (a breathing glow, a sweeping line) made
@@ -69,8 +70,13 @@
  * button the player can't see. The night and the picture start to go halfway through the words.
  */
 .melting {
-  animation: melt-out var(--fade-out) ease-in calc(var(--hold) + var(--words-out) / 2) both;
+  animation: melt-out var(--fade-out) ease-in
+    calc(var(--hold) + var(--words-out) / 2 + var(--picture-out)) both;
   pointer-events: none;
+}
+/* First the picture goes to the night, so the picture and the game are never seen together. */
+.melting .pictureIn {
+  animation: melt-out var(--picture-out) ease-in calc(var(--hold) + var(--words-out) / 2) both;
 }
 .pictureIn {
   position: absolute;

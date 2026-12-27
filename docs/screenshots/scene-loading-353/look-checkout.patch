@@ -1,0 +1,40 @@
+diff --git a/apps/client/scripts/look-trial/shot.ts b/apps/client/scripts/look-trial/shot.ts
+index e2e1dfc4..c05b0d02 100644
+--- a/apps/client/scripts/look-trial/shot.ts
++++ b/apps/client/scripts/look-trial/shot.ts
+@@ -348,7 +348,7 @@ for (const [name, camera] of Object.entries(
+   await page.addStyleTag({
+     content: '[data-testid=game-hud],[class*=touch],[class*=Touch]{visibility:hidden!important}',
+   });
+-  await page.waitForTimeout(700);
++  await page.waitForTimeout(Number(process.env.SETTLE ?? 700));
+   const { top, ...cost } = await page.evaluate(() => (window as unknown as Handles).__cost!);
+   console.log(name, JSON.stringify(cost));
+   dearest(top);
+diff --git a/apps/client/src/scenes/look-trial/sky.ts b/apps/client/src/scenes/look-trial/sky.ts
+index cecee249..50f43ee8 100644
+--- a/apps/client/src/scenes/look-trial/sky.ts
++++ b/apps/client/src/scenes/look-trial/sky.ts
+@@ -3,7 +3,10 @@ import { T } from './uniforms';
+ 
+ /** The painted sky: a clean gradient, soft built-up clouds lit from the sun's side; stars and the moon by night. */
+ export function createSky(radius: number): Mesh {
++  // Scratch only (loading still, #388): `?moonsky=x,y,z` moves the painted moon, not the light.
++  const moonSky = /[?&]moonsky=([-\d.]+),([-\d.]+),([-\d.]+)/.exec(globalThis.location?.search ?? '');
+   const m = new ShaderMaterial({
++    defines: moonSky ? { LT_MOON_SKY: `vec3(${moonSky[1]}, ${moonSky[2]}, ${moonSky[3]})` } : {},
+     side: BackSide,
+     depthWrite: false,
+     fog: false,
+@@ -102,7 +105,11 @@ void main() {
+   vec3 d = normalize( vDir );
+   float up = max( d.y, 0.0 );
+   vec3 c = mix( ltHorizon, ltZenith, 1.0 - exp( - up * 3.4 ) );
++#ifdef LT_MOON_SKY
++  float toward = max( dot( d, normalize( LT_MOON_SKY ) ), 0.0 );
++#else
+   float toward = max( dot( d, ltSunDir ), 0.0 );
++#endif
+   c += ltGlow * ltAir.z * ( 0.55 * pow( toward, 6.0 ) + 0.9 * pow( toward, 60.0 ) );
+   float az = atan( d.x, - d.z );
+   // Behind the camp the angle wraps round: there the two ends are drawn over each other.

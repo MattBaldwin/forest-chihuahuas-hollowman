@@ -24,6 +24,12 @@ if (!checkout || (flag && flag !== '--preview') || (flag && !previewDir))
 const look = resolve(checkout, 'apps/client');
 const outDir = resolve(here, '../src/ui/screens/scene-loading');
 const MAX_BYTES = 150 * 1024;
+/**
+ * The stills are rendered this many times the phone's own size and averaged down before the grade
+ * (#388): a fine needle or the window's edge then lands on a pixel as the share of it it covers,
+ * instead of in stair steps. It costs the game nothing: the picture it loads is the same size.
+ */
+const SUPERSAMPLE = 2;
 const raw = join(look, 'loading-picture');
 
 type View = { from: number[]; at: number[]; fov?: number };
@@ -32,11 +38,19 @@ const PICTURES: {
   name: string;
   device: 'portrait' | 'landscape';
   camera: View;
+  /** More of the look trial's query, for this still alone. */
+  query?: string;
   /** Fraction of the height from which the dark under the words begins. */
   floor: number;
   /** How dark the corners go, and the foot (0 to 1). */
   edge: number;
   foot: number;
+  /**
+   * A crown the night leaves too dark (#388), as fractions of the picture: lifted softly toward
+   * the moonlit sky's colour, and any lone pale speck in it (a gap, a leaf turned to the moon)
+   * filled from the leaves round it.
+   */
+  crown?: { x: number; y: number; r: number; lift: number };
 }[] = [
   // Up the trail to the tower, its one lit window far off; crowns close the top, grass the foot.
   // From the trail's own edge: fallen leaves are scattered off the trail, and pale ones close to
@@ -44,24 +58,30 @@ const PICTURES: {
   {
     name: 'portrait',
     device: 'portrait',
-    camera: { from: [2.4, 1.4, -22.2], at: [0.6, 3.8, -60] },
+    // 1.6 m right of where it stood: from there a broadleaf crown no longer hangs on a fir trunk (#388).
+    camera: { from: [4.0, 1.4, -22.2], at: [2.2, 3.8, -60] },
     floor: 0.6,
     edge: 0.62,
-    foot: 0.9,
+    // Not quite black at the foot: the grass there still reads (#388).
+    foot: 0.75,
   },
-  // Up the trail to the tower, whole with air above its roof, the figure in its lit window seen
-  // head and shoulders over the rail; the lamp, the hollow trunk and the tent on the right. Turned
-  // right of the tower so the moon is out of the frame (a wide lens stretches it into a pale egg
-  // brighter than the window), and from 5 m up so the tower hardly leans.
+  // From the trail at eye height: the lamp-lit grass, the whole hollow trunk, the path up to the
+  // tower, and the tower whole with sky above its roof, the figure in its lit window. A lens wide
+  // enough for all that takes in the moon at the top left, stretched into a pale egg brighter than
+  // the window; so in this still alone the moon is painted behind the camera (`moonsky`, the sky
+  // only: the moonlight and the shadows are the game's own).
   {
     name: 'landscape',
     device: 'landscape',
-    camera: { from: [1.313, 5, -42.014], at: [4.483, 10.837, -74.964], fov: 50 },
+    camera: { from: [1.6, 1.9, -45], at: [8.197, 9.805, -77.438], fov: 56 },
+    query: 'moonsky=0,0.3,1',
     floor: 0.5,
     // Lighter: sideways the edges are most of the picture.
     edge: 0.4,
     // Light enough at the foot that the path to the tower reads.
     foot: 0.45,
+    // The great crown over the hollow trunk.
+    crown: { x: 0.86, y: 0.2, r: 0.2, lift: 0.24 },
   },
 ];
 
@@ -99,8 +119,8 @@ function render(): void {
           join(raw, `${p.name}.png`),
           p.device,
           'NIGHT',
-          'look=trial',
-          '3',
+          ['look=trial', p.query].filter(Boolean).join('&'),
+          String(3 * SUPERSAMPLE),
         ],
         {
           NOMAIN: '1',
@@ -129,7 +149,9 @@ for (const p of PICTURES) {
     floor: p.floor,
     edge: p.edge,
     foot: p.foot,
+    crown: p.crown,
     max: MAX_BYTES,
+    scale: SUPERSAMPLE,
     // NOSTARS=1 leaves the stars as rendered, to compare with.
     stars: !process.env.NOSTARS,
   });
@@ -147,27 +169,53 @@ async function GRADE({
   floor,
   edge: corners,
   foot,
+  crown,
   max,
   stars,
+  scale,
 }: {
   png: string;
   floor: number;
   edge: number;
   foot: number;
+  crown?: { x: number; y: number; r: number; lift: number };
   max: number;
   stars: boolean;
+  scale: number;
 }) {
   const image = new Image();
   image.src = `data:image/png;base64,${png}`;
   await image.decode();
-  const { width: w, height: h } = image;
+  // Each output pixel is the plain average of the `scale`×`scale` it covers: a box filter, which
+  // for a whole-number step is the true area average, with no ringing.
+  const big = document.createElement('canvas');
+  [big.width, big.height] = [image.width, image.height];
+  const bg = big.getContext('2d')!;
+  bg.drawImage(image, 0, 0);
+  const from = bg.getImageData(0, 0, big.width, big.height).data;
+  const [w, h] = [Math.floor(image.width / scale), Math.floor(image.height / scale)];
+  const small = new ImageData(w, h);
+  const n = scale * scale;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      for (let k = 0; k < 4; k++) {
+        let sum = 0;
+        for (let dy = 0; dy < scale; dy++)
+          for (let dx = 0; dx < scale; dx++)
+            sum += from[((y * scale + dy) * big.width + x * scale + dx) * 4 + k]!;
+        small.data[(y * w + x) * 4 + k] = Math.round(sum / n);
+      }
+  const still = document.createElement('canvas');
+  [still.width, still.height] = [w, h];
+  still.getContext('2d')!.putImageData(small, 0, 0);
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [w, h];
   const g = canvas.getContext('2d')!;
   g.filter = 'brightness(0.85) saturate(0.85)';
-  g.drawImage(image, 0, 0);
+  g.drawImage(still, 0, 0);
   g.filter = 'none';
   if (stars) smallerStars(g, w, h);
+  if (crown) lighterCrown(crown);
   // Darker only towards the edges: an ellipse the shape of the picture, clear across the middle
   // band (tower, mist, trunks), so the picture still reads on a phone in daylight.
   g.save();
@@ -191,6 +239,49 @@ async function GRADE({
     const url = canvas.toDataURL('image/webp', q);
     if ((url.length - 23) * 0.75 <= max || q < 0.3)
       return [Math.round(q * 100) / 100, url] as const;
+  }
+
+  function lighterCrown({ x, y, r, lift }: { x: number; y: number; r: number; lift: number }) {
+    const [cx, cy, R] = [x * w, y * h, r * w];
+    const [x0, y0] = [Math.max(0, Math.floor(cx - R)), Math.max(0, Math.floor(cy - R))];
+    const [x1, y1] = [Math.min(w, Math.ceil(cx + R)), Math.min(h, Math.ceil(cy + R))];
+    const box = g.getImageData(x0, y0, x1 - x0, y1 - y0);
+    const d = box.data;
+    const bw = x1 - x0;
+    const luma = (i: number) => 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
+    // A speck: much paler than the ring of leaves 6 px round it. Filled with that ring's mean.
+    const ring = 6;
+    const fills: [number, number, number, number][] = [];
+    for (let py = ring; py < y1 - y0 - ring; py++)
+      for (let px = ring; px < bw - ring; px++) {
+        if (Math.hypot(px + x0 - cx, py + y0 - cy) > R) continue;
+        const i = (py * bw + px) * 4;
+        const sum = [0, 0, 0];
+        let n = 0;
+        let pale = 0;
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * 2 * Math.PI;
+          const j =
+            (Math.round(py + Math.sin(a) * ring) * bw + Math.round(px + Math.cos(a) * ring)) * 4;
+          for (let c = 0; c < 3; c++) sum[c]! += d[j + c]!;
+          pale = Math.max(pale, luma(j));
+          n++;
+        }
+        const mean = (0.2126 * sum[0]! + 0.7152 * sum[1]! + 0.0722 * sum[2]!) / n;
+        if (luma(i) > mean * 1.8 + 12 && luma(i) > pale * 1.15)
+          fills.push([i, sum[0]! / n, sum[1]! / n, sum[2]! / n]);
+      }
+    for (const [i, r0, g0, b0] of fills) [d[i], d[i + 1], d[i + 2]] = [r0, g0, b0];
+    g.putImageData(box, x0, y0);
+    // Then lifted, softly from the middle of the crown out.
+    const glow = g.createRadialGradient(cx, cy, 0, cx, cy, R);
+    glow.addColorStop(0, `rgb(70 100 120 / ${lift})`);
+    glow.addColorStop(1, 'rgb(70 100 120 / 0)');
+    g.save();
+    g.globalCompositeOperation = 'screen';
+    g.fillStyle = glow;
+    g.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+    g.restore();
   }
 
   /** Each star (`loading-picture-stars.ts`) painted over with its sky and drawn again smaller. */

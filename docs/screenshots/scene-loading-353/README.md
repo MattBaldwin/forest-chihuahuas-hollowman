@@ -4,20 +4,43 @@ What the player sees between tapping **Single Player** and the game, on an iPhon
 
 ## `picture/`: the two stills alone, full size
 
-- **`landscape.jpg`** (2532×1170, sideways): up the trail to the fire tower, from 5 m up, 3 m back from the trail's edge and turned 10° right of the tower.
-  - The tower is whole, nearly upright, with air above its roof.
-  - The figure in the lit window shows as head and shoulders over the rail.
-  - The moon is out of the frame. A wide lens stretches it into a pale egg brighter than the window.
-  - On the right: a lit lamp, the hollow trunk, and a tent by it.
-  - The foot of the grade is lighter (0.45), so the path up to the tower reads under the words.
-- **`portrait.jpg`** (1170×2532, upright): unchanged. Up the trail to the tower from the trail's own edge; crowns close the top and grass the foot.
+Rendered from the look lane's issue-315-look-trial at b0f76dc6 (lamp posts drawn as far as their light, a window figure with head, neck and shoulders). Both are rendered at twice the phone's size (pixel ratio 6) and averaged down 2×2 before the grade, so needle edges and the window's edge have no stair steps. That costs the game nothing: it loads a picture of the same size. WebP at quality 0.86 (upright, 136 KB) and 0.82 (sideways, 125 KB), under the 150 KB limit.
+
+- **`landscape.jpg`** (2532×1170, sideways): from the trail at eye height (1.9 m), turned 16° right of the tower, 56° lens.
+  - In the foreground: the lamp-lit grass, the whole hollow trunk and the path up to the tower.
+  - The tower is whole, with sky above its roof, and the figure is in its lit window.
+  - **The moon is moved in this still.** A lens wide enough for all that takes in the moon at the top left, stretched into a pale egg brighter than the window. So the sky's moon is drawn behind the camera here (`moonsky=0,0.3,1`). Only the painted sky changes: the moonlight and the shadows are the game's own.
+  - The great crown over the hollow trunk is lifted a little in the grade. Any lone pale speck in it (a gap, a leaf turned to the moon) is filled from the leaves round it.
+- **`portrait.jpg`** (1170×2532, upright): up the trail to the tower, 1.6 m right of where it stood before, so that a broadleaf crown no longer hangs on a fir trunk at the top left. The foot of the grade is lighter (0.75, was 0.9), so the grass in the bottom quarter reads.
+
+## `fades/`: the two ways in and out, as film
+
+Painted frames at the phone's own pace (CPU not slowed), each held as long as it was on the screen. Made with `FILM=1 SLOWDOWN=1` (see below).
+
+- **`A-short-dip-*.mp4`, the one in the code.**
+  - In: the menu's words go (90 ms), the night comes up with the words (100 ms), then the picture (120 ms). The dark between is about 70 ms.
+  - Out: the words go (80 ms), the picture goes to the night (80 ms), then the night to the game (110 ms).
+  - No frame shows the picture and the game at once.
+- **`B-faster-middle-*.mp4`**, for comparison.
+  - In: the picture comes up together with the night (a crossfade from the menu).
+  - Out: a 70 ms crossfade, which still shows one frame of the picture over the game.
+
+Both films were made before the marks went from four to three.
+
+The menu stays unchanged up to about 400 ms after the tap, upright and sideways alike. That is `SCENE_LOADING_DELAY_MS` (300 ms) plus the menu's own 90 ms fade: a change quicker than that shows no loading screen at all.
+
+## `marks/`: each mark as first painted
+
+The first frame painted after each step's mark, sideways and upright, at 4× CPU. Times from the tap: `worldgen` +2.6 s, painted about 0.2 s later; `scenery` +4.0 s, painted 20 ms later; `loaded` lights as the game comes up, and all three are then held 120 ms before the words go.
+
+There used to be four marks. The third, `assets`, fired about 0.35 s before `loaded`, but the browser painted nothing between them, so it only ever lit together with the last one (at 1× as well). Waiting for a paint there costs 100–380 ms, so it was dropped: three marks, each seen lit before the next. After `worldgen` and `scenery` the load now waits for two animation frames (at most 60 ms each) so that their marks are painted.
 
 ## `after/`: tap to game, as painted
 
 For each of `landscape-` and `portrait-`:
 
 - `01-tap-0ms` … `05-tap-500ms`: the menu as it is tapped. Its words and buttons fade first while its backdrop stays, then the plain night with _Into the forest…_ comes over it.
-- `06-tap-1500ms`: the forest picture is in under the words, with the progress marks.
+- `06-tap-1500ms`: the forest picture is in under the words, with the three progress marks.
 - `06b-loading-3x`: the steady loading screen at the phone's own 3×, to judge the picture, banding and type.
 - `07-last-loading`: the last loading frame, every mark lit.
 - `08-first-game`: the first frame where the game can show through.
@@ -44,4 +67,7 @@ The blank screen of a few seconds that #353 fixes.
 
 `apps/client/scripts/loading-picture.ts <look checkout>` renders both stills through the look trial's `scripts/look-trial/shot.ts`, then grades them into `apps/client/src/ui/screens/scene-loading/forest-*.webp`. `NORENDER=1` re-grades without rendering.
 
-It passes `SETTLE=9000`: how long the shot waits after moving the camera before taking it. The look checkout's `shot.ts` needs to read it (`page.waitForTimeout(Number(process.env.SETTLE ?? 700))`): with its own 700 ms wait, a shot sometimes caught the frame from before the camera moved.
+The look checkout needs two small local edits, in `look-checkout.patch` here (apply it to b0f76dc6):
+
+- `shot.ts` reads `SETTLE`, how long the shot waits after moving the camera. The script passes 9000: with its own 700 ms wait, a shot sometimes caught the frame from before the camera moved.
+- The look trial's sky reads `?moonsky=x,y,z`, where the sideways still draws its moon.
