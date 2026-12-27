@@ -108,7 +108,7 @@ async function recordFrames(page: Page, until: string, unless = ''): Promise<voi
             const timing = (el: Element | null | undefined) =>
               (el?.getAnimations() ?? [])
                 .map((a) => a.effect?.getTiming())
-                .map((t) => `${Number(t?.delay)}+${Number(t?.duration)}`)
+                .map((t) => `${Math.round(Number(t?.delay))}+${Math.round(Number(t?.duration))}`)
                 .join(',');
             return `words ${timing(words)} all ${timing(cover)}`;
           })(),
@@ -219,8 +219,8 @@ test('says the game is loading on every frame from the tap until the game is up'
   expect(lit.every((n, i) => i === 0 || n >= lit[i - 1]!)).toBe(true);
   expect(span.find((f) => f.leaving)?.lit).toBe(4);
   // Going, the four lit marks are held, words and all, for 120 ms before the words fade over
-  // 100 ms, so the last thing seen is not two of four; then the night and the picture go over
-  // 150 ms. The melt starts only once the game's frames run again, not on the handover frame: a
+  // 100 ms, so the last thing seen is not two of four; halfway through them the night and the
+  // picture start to go, over 150 ms. The melt starts only once the game's frames run again, not on the handover frame: a
   // melt over the game's first long frame would run out unseen. (At this slowdown, with software
   // rendering, the game then paints a few frames a second, too few to sample the melt itself;
   // `scripts/scene-loading-shots.ts` shoots it at the normal pace.)
@@ -230,7 +230,7 @@ test('says the game is loading on every frame from the tap until the game is up'
   expect(melting[0]!.lit).toBe(4);
   expect(melting[0]!.lineSeen).toBeGreaterThanOrEqual(0.95);
   note(`melt ${melting[0]!.melt}`);
-  expect(melting[0]!.melt).toBe('words 120+100 all 220+150');
+  expect(melting[0]!.melt).toBe('words 120+100 all 170+150');
   note(`marks lit: ${[...new Set(lit)].join(' → ')}`);
   // The line never comes up before the change has taken 300 ms.
   const first = span.find((f) => f.line)!;

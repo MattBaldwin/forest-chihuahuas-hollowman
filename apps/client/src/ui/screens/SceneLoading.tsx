@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { onGameLoadMark, type GameLoadPhase } from '../../engine/perf/load-marks';
 import type { SceneId } from '../../scenes/types';
 import { useLoadingPicture } from './scene-loading/picture';
@@ -77,7 +77,8 @@ export function SceneLoading({
   const hold = to === 'GAME' ? SCENE_MARKS_HOLD_MS : 0;
   const done = useLoadSteps();
   const night = useRef<HTMLDivElement>(null);
-  const melting = useFramesRunning(leaving);
+  const root = useRef<HTMLDivElement>(null);
+  const melting = useFramesRunning(leaving, root);
   useEffect(() => {
     if (!melting) return;
     // In case the fade never runs (animations off in the browser): gone a little after it would
@@ -87,6 +88,7 @@ export function SceneLoading({
   }, [melting, onGone, hold]);
   return (
     <div
+      ref={root}
       className={[
         styles.root,
         shown && styles.shown,
@@ -167,10 +169,11 @@ export function SceneLoading({
 /**
  * Whether frames run freely again since `on` turned true. The game's first frame is one long task
  * on a slow phone, and nothing is painted while it runs: a fade started with it would run out
- * unseen, and the player would see the loading screen cut, not melt. So the melt starts once two
- * frames come within 50 ms of each other, or after 1.5 s whatever happens.
+ * unseen, and the player would see the loading screen cut, not melt. So the melt starts on the
+ * first frame after a long one (the game's first frame is done), or once two frames come within
+ * 50 ms of each other (there was none), or after 1.5 s whatever happens.
  */
-function useFramesRunning(on: boolean): boolean {
+function useFramesRunning(on: boolean, root: RefObject<HTMLElement | null>): boolean {
   const [running, setRunning] = useState(false);
   useEffect(() => {
     if (!on) {
@@ -178,9 +181,14 @@ function useFramesRunning(on: boolean): boolean {
       return;
     }
     const start = performance.now();
-    let last = Number.NaN;
+    // From now: the game's first frame may come before this hook's first frame.
+    let last = start;
     let frame = requestAnimationFrame(function tick(now) {
-      if (now - last < 50 || now - start > 1500) {
+      if (now - last < 50 || now - last > 100 || now - start > 1500) {
+        // On the element now, in this frame: through React it would come a frame later, and the
+        // first frames after the game's first are far apart on a slow phone.
+        root.current?.classList.add(styles.melting!);
+        root.current?.setAttribute('data-melting', 'true');
         setRunning(true);
         return;
       }
@@ -188,7 +196,7 @@ function useFramesRunning(on: boolean): boolean {
       frame = requestAnimationFrame(tick);
     });
     return () => cancelAnimationFrame(frame);
-  }, [on]);
+  }, [on, root]);
   return running;
 }
 

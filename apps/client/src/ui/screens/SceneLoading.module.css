@@ -9,8 +9,8 @@
  * (`--fade-in`; the words sooner, `--words-in`), and only once the night is opaque does the
  * picture come in under the words (`--picture-in`). So the words are on every frame from then
  * on, and no frame mixes the tapped screen's backdrop with the picture. Out over the game: into a
- * game the marks are first seen all lit for `--hold`, then the words go (`--words-out`), then the
- * night and the picture together (`--fade-out`). So no frame is cut, blank or black, and two
+ * game the marks are first seen all lit for `--hold`, then the words go (`--words-out`), and
+ * halfway through them the night and the picture start to go (`--fade-out`). So no frame is cut, blank or black, and two
  * screens' words never cross.
  *
  * Nothing moves endlessly: any endless animation here (a breathing glow, a sweeping line) made
@@ -64,14 +64,13 @@
   animation: held-out 90ms ease-in both;
 }
 /*
- * Leaving: the game is ready and drawing under it, and taps already go to the game. It melts once
- * the game's frames run freely (`useFramesRunning`), so the melt is seen.
+ * Leaving: the game is ready and drawing under it. It melts once the game's frames run again
+ * (`useFramesRunning`), so the melt is seen; until then it still takes taps, so none lands on a
+ * button the player can't see. The night and the picture start to go halfway through the words.
  */
-.leaving {
-  pointer-events: none;
-}
 .melting {
-  animation: melt-out var(--fade-out) ease-in calc(var(--hold) + var(--words-out)) both;
+  animation: melt-out var(--fade-out) ease-in calc(var(--hold) + var(--words-out) / 2) both;
+  pointer-events: none;
 }
 .pictureIn {
   position: absolute;
