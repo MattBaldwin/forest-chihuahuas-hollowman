@@ -282,7 +282,8 @@ for (const [name, device] of [
             mode: m?.dataset.mode ?? '',
             edge: m?.dataset.edge === 'true',
             behind: m?.dataset.behind === 'true',
-            foot: r && r.height > 0 ? [(r.left + r.right) / 2, r.bottom] : null,
+            foot:
+              r && r.height > 0 ? ([(r.left + r.right) / 2, r.bottom] as [number, number]) : null,
           };
         });
         if (f.metres >= 7) seen.far++;
