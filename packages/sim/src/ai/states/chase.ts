@@ -6,6 +6,7 @@ import {
   FIRE_EDGE,
   PROWL_EDGE,
   goesRound,
+  inSight,
   placeInRow,
   turnedBack,
 } from '../firelight';
@@ -34,6 +35,10 @@ const ROW_GAP = 4;
 const ROW_SWING = 1.3;
 /** One alone paces back and forth up to this far either side of its target, metres along the edge. */
 const PROWL_SWING = 2;
+/** They gather where the one by the fire looks, and drift this far to and fro across it, metres... */
+const DRIFT = 9;
+/** ...once in this long, seconds: somebody always comes and goes at the edge of the light (#394). */
+const DRIFT_SECONDS = 60;
 /** It thinks again about where to prowl this often, ticks. */
 const PROWL_TICKS = 6;
 /** ...and where its place in the row is, this often. */
@@ -144,8 +149,8 @@ const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /**
  * The campfire rule (#52) for a chaser that fears fire, whose target stands inside the fire's
  * keep-out. If it could strike from the nearest point on the edge, it goes there (and attacks
- * from outside). If not, it prowls: it comes round the edge to the target's side, then paces back
- * and forth along it at a walk, watching, never running on the spot. One that avoids light keeps
+ * from outside). If not, it prowls: it comes round the edge to where the target looks, then paces
+ * back and forth along it at a walk, watching, never running on the spot. One that avoids light keeps
  * out of the fire's as well, further out (`edgeSpot`). Returns whether it did.
  */
 function besideFire(
@@ -183,10 +188,15 @@ function besideFire(
   if (turnedBack(b, v, me)) return true;
   const mine = Math.atan2(me.z - out.z, me.x - out.x);
   // Several are spread along the edge in the order they stand in, so that none is in another's way.
-  const row = v.inRow(b, b.target as number, out, towards);
+  const yaw = v.looks(b.target as number);
+  const before = yaw === null ? towards : inSight(out, aim, yaw, edge);
+  const row = v.inRow(b, b.target as number, out, before);
   if (v.tick >= b.placeAgain) {
     b.placeAgain = v.tick + PLACE_TICKS;
-    b.prowlAt = placeInRow(b, v, towards, row, ROW_GAP / (out.r + FIRE_EDGE));
+    const drift =
+      yaw === null ? 0 : DRIFT * Math.sin((2 * Math.PI * v.tick) / v.ticks(DRIFT_SECONDS));
+    const middle = before + drift / edge;
+    b.prowlAt = placeInRow(b, v, middle, row, ROW_GAP / (out.r + FIRE_EDGE));
   }
   const place = b.prowlAt;
   const swing = (row.of > 1 ? ROW_SWING : PROWL_SWING) / edge;

@@ -39,6 +39,9 @@ describe('wave size (#51)', () => {
     // Never past the cap, however marked the room.
     expect(waveSize(WAVES, 10_000, 10)).toBe(WAVES.maxTotal);
     expect(waveSize(WAVES, 0, 4)).toBe(0);
+    // Unless a game wants some every night: then never fewer, and more Mark still brings more.
+    expect([0, 2, 40].map((n) => waveSize({ ...WAVES, atLeast: 3 }, n, 1))).toEqual([3, 3, 20]);
+    expect(waveSize({ ...WAVES, atLeast: 3 }, 0, 0)).toBe(0);
   });
 });
 
@@ -103,6 +106,7 @@ function night(
   o: {
     spawns?: boolean;
     downed?: boolean;
+    atLeast?: number;
     players?: Record<string, { x: number; z: number }>;
   } = {},
 ) {
@@ -115,6 +119,7 @@ function night(
     nightWavesOn: true,
     enemySpawns: o.spawns ?? true,
     ...(o.downed ? { downedRulesOn: true } : {}),
+    ...(o.atLeast === undefined ? {} : { nightWaveAtLeast: o.atLeast }),
     config: { light: { ambient: { DAY: 0, DUSK: 0, NIGHT: 0, DAWN: 0 } } },
   });
   const ids: Record<string, number> = {};
@@ -276,6 +281,12 @@ describe('the night’s wave in the sim (#51)', () => {
     expect(sim.waves!.members()).toHaveLength(0);
   });
 
+  it('`nightWaveAtLeast` are announced even without any Mark', () => {
+    const { sim } = night({ atLeast: 3 });
+    sim.skipToPhase('NIGHT');
+    expect(ofType(sim.events.drain(), 'DUSK_SUMMARY')[0]).toMatchObject({ total: 0, wave: 3 });
+  });
+
   it('says so at nightfall when enemy spawning is off, and sends no one', () => {
     const { sim, ids, run } = night({ spawns: false });
     sim.mark!.set(ids.ann!, 40);
@@ -310,6 +321,8 @@ describe('where the wave may appear (#51)', () => {
     walkable?: (x: number, z: number) => boolean;
     /** Members stay alive where they spawned (default: each falls at once). */
     stay?: boolean;
+    /** Nobody was angered, and this many come all the same. */
+    atLeast?: number;
   }) {
     const spawned: { x: number; z: number }[] = [];
     const sentTo: { x: number; z: number }[] = [];
@@ -318,7 +331,7 @@ describe('where the wave may appear (#51)', () => {
     const at = new Map<number, { x: number; z: number }>();
     const gone: number[] = [];
     const w = createWaves({
-      rules: WAVES,
+      rules: { ...WAVES, atLeast: o.atLeast ?? 0 },
       rng: createRng('where'),
       dt: 1 / TPS,
       phase: () => phase,
@@ -327,11 +340,15 @@ describe('where the wave may appear (#51)', () => {
       players: () => o.players ?? [{ eid: 1, x: 0, z: 0 }],
       tonight: () => ({
         players: [1],
-        total: 1000,
-        angered: new Map([['enemy.hollowed', 1]]),
+        total: o.atLeast ? 0 : 1000,
+        angered: new Map(o.atLeast ? [] : [['enemy.hollowed', 1]]),
         zones: new Map(),
       }),
-      tablesFor: () => [],
+      home: () => 'zone.whispering-pines',
+      tablesFor: (zone) =>
+        o.atLeast && zone === 'zone.whispering-pines'
+          ? [CONTENT.require(EnemyTableType, 'enemy-table.whispering-pines')]
+          : [],
       enemy: () => hollowed,
       walkable: o.walkable ?? (() => true),
       watched: o.watched ?? (() => false),
@@ -370,6 +387,12 @@ describe('where the wave may appear (#51)', () => {
       },
     };
   }
+
+  it('nobody angered: as many as come at least, from the tables of the zone camp is in', () => {
+    const w = waves({ atLeast: 3, stay: true });
+    w.night();
+    expect(w.spawned).toHaveLength(3);
+  });
 
   it('never where anyone is looking', () => {
     const w = waves({ watched: (_x, z) => z > 0 });

@@ -627,7 +627,7 @@ describe('game audio bridge (#75)', () => {
         full: true,
         enemies: [
           { entity: 7, enemyId: 'enemy.rattler' },
-          { entity: 8, enemyId: 'enemy.hollowed' },
+          { entity: 8, enemyId: 'enemy.bark-skin' },
         ],
       },
     ]);
@@ -639,6 +639,38 @@ describe('game audio bridge (#75)', () => {
     const { 7: _gone, ...rest } = store.getState().entities;
     store.setState({ entities: rest });
     expect(audio.debug().entityVoices).toBe(before);
+    resetEnemyState();
+  });
+
+  it('hears a Hollowed drag its feet while it walks, and not while it stands (#394)', async () => {
+    const at = (x: number) =>
+      store.setState({
+        entities: {
+          ...store.getState().entities,
+          9: { kind: 'ENEMY' as const, transform: { x, y: 0, z: 6, yaw: 0 } },
+        },
+      });
+    at(3);
+    receiveEnemyEvents([
+      {
+        type: 'ENEMIES',
+        tick: 1,
+        full: true,
+        enemies: [{ entity: 9, enemyId: 'enemy.hollowed' }],
+      },
+    ]);
+    const steps = () => ctx.playing().filter((src) => src.playbackRate.value === 0.62).length;
+    await run(1);
+    expect(steps()).toBe(0);
+    // A walk of a metre a second, in the store's twentieths of a second.
+    for (let i = 1; i <= 40; i++) {
+      at(3 + i / 20);
+      await run(0.05);
+    }
+    expect(steps()).toBe(1);
+    // It fades, and the voice stops once it has been silent for a while.
+    await run(10);
+    expect(steps()).toBe(0);
     resetEnemyState();
   });
 

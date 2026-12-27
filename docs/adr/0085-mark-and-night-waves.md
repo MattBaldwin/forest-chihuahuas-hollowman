@@ -154,6 +154,12 @@ keep-out lays siege to it (`ai/firelight.ts`):
 - A summoned enemy heeds whoever it meets once inside its leash, where `setHome` heeds no one until
   it is home.
 
+- The row's middle is where that someone looks, not where they stand, and it drifts 9 m to and fro in
+  60 s: they come and go. Otherwise the wave could stand behind the camera all night: a player who looked along the
+  trail for four minutes saw nobody. They walk there round the edge; nobody is moved.
+- `waves.atLeast` (0 in the content, `SimOptions.nightWaveAtLeast` for one game) come even without any
+  Mark, from the tables of the zone camp is in. Who beat every visitor by day had an empty night.
+- A Hollowed on the move is heard: an emitter with `onTheMove`, slowed steps through the leaves.
 - Struck by someone standing inside the light, where it may not follow, it backs 1.8 m further out for
   6 s, and then comes to the edge again.
 - At dawn each is sent to a spot it can stand on, as near straight out as there is one, nearer than

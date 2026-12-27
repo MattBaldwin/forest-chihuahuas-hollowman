@@ -158,6 +158,8 @@ export interface LocalGameOptions {
    * only). Absent: the session preset decides (off in all).
    */
   nightWavesOn?: boolean;
+  /** At least this many come to camp every night (`SimOptions.nightWaveAtLeast`). */
+  nightWaveAtLeast?: number;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -265,6 +267,9 @@ export class LocalGameHost {
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
       ...(this.options.campfireOn ? { campfireOn: true } : {}),
       ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),
+      ...(this.options.nightWaveAtLeast === undefined
+        ? {}
+        : { nightWaveAtLeast: this.options.nightWaveAtLeast }),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),

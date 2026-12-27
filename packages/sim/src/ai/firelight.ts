@@ -75,6 +75,25 @@ export function asNearAs(b: Brain, v: AiView, at: PathPoint | null): PathPoint |
   return edgeSpot(b, v, angle) ?? at;
 }
 
+/**
+ * The bearing from the camp fire of where somebody at `at`, inside `edge` metres of it, who looks
+ * along `yaw`, sees the edge of its light.
+ */
+export function inSight(
+  out: { x: number; z: number },
+  at: { x: number; z: number },
+  yaw: number,
+  edge: number,
+): number {
+  const x = at.x - out.x;
+  const z = at.z - out.z;
+  const fx = -Math.sin(yaw);
+  const fz = -Math.cos(yaw);
+  const along = x * fx + z * fz;
+  const far = Math.sqrt(Math.max(0, along * along - x * x - z * z + edge * edge)) - along;
+  return Math.atan2(z + fz * far, x + fx * far);
+}
+
 /** A spot this much further out than the safe zone's edge is no place to prowl, metres. */
 const FAR_OUT = 3;
 /** Places tried on top of one each, when some of them are no good. */
