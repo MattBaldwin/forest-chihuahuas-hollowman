@@ -162,6 +162,11 @@ keep-out lays siege to it (`ai/firelight.ts`):
 - A Hollowed on the move is heard: an emitter with `onTheMove`, slowed steps through the leaves.
 - Struck by someone standing inside the light, where it may not follow, it backs 1.8 m further out for
   6 s, and then comes to the edge again.
+- The fire burns out: they come in and circle, but nobody strikes for `breathSeconds` (13), and for
+  `aloneSeconds` (25) after that one at a time, even if struck. Without it whoever let it go out was
+  down 7 to 12 s later, before knowing why. For `embersSeconds` (30) fuel alone lights it again, no
+  starter needed, and coming back it gives the same breath while its light grows. All three are the
+  camp fire's content, and 0 by default. They hold for anyone within twice its light's radius.
 - At dawn each is sent to a spot it can stand on, as near straight out as there is one, nearer than
   `leaveDistance` if need be. Sent into water or off the map it had no way to go, and stood by the
   fire all the next day.

@@ -189,7 +189,7 @@ describe('takeTurns', () => {
     ...more,
   });
   const rules = (tick: number, out: number[] = [], busy: number[] = []): TurnRules<TurnTaker> => ({
-    ...{ tick, patience: 40, places: () => 2, near: () => true },
+    ...{ tick, patience: 40, places: () => 2, most: () => Infinity, near: () => true },
     able: (b) => !out.includes(b.eid),
     busy: (b) => busy.includes(b.eid),
   });

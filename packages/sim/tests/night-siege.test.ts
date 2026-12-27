@@ -1,4 +1,4 @@
-import { EnemyType, loadGameContent, worldContent } from '@fch/content';
+import { CampfireType, EnemyType, loadGameContent, worldContent } from '@fch/content';
 import { generateWorld, type WorldData } from '@fch/worldgen';
 import { describe, expect, it } from 'vitest';
 import { FLAT_GROUND } from '../src/physics/static-world';
@@ -11,6 +11,7 @@ import { createSim } from '../src/sim';
  */
 
 const CONTENT = loadGameContent();
+const FIRE = CONTENT.require(CampfireType, 'campfire.camp');
 const TPS = 20;
 const WALKERS = CONTENT.all(EnemyType).filter((e) => e.fearsFire && !e.flight);
 const HUNTERS = WALKERS.filter((e) => e.ai.temperament === 'HUNTER');
@@ -225,8 +226,67 @@ describe('the night’s wave and the camp fire (#394)', () => {
     },
   );
 
-  it('struck from inside the light of a dying fire, one gives ground instead of standing there', () => {
-    for (const { id, body } of HUNTERS.filter((e) => !e.ai.movesOnlyWhenUnseen)) {
+  it.each(['stays out', 'is fed on its embers'])(
+    'the fire burns out and %s: a breath without a blow, and then one of them at a time',
+    (how) => {
+      const sim = createSim({
+        seed: 'breath',
+        mode: 'SINGLE_PLAYER',
+        content: CONTENT,
+        staticWorld: FLAT_GROUND,
+        campfireOn: true,
+        nightWavesOn: true,
+        enemySpawns: true,
+        config: {
+          light: { ambient: { DAY: 0, DUSK: 0, NIGHT: 0, DAWN: 0 } },
+          combat: { playerHealthMax: 1e5 },
+        },
+      });
+      const ann = sim.addPlayer('ann', { displayName: 'Ann' });
+      for (let i = 0; i < 4; i++) sim.mark!.add(ann, 'LEFT_ALIVE', { enemyId: 'enemy.hollowed' });
+      sim.skipToPhase('NIGHT');
+      sim.campfire!.setFuel(60);
+      let out: number | null = null;
+      let most = 0;
+      let nearest = Infinity;
+      const blows: number[] = [];
+      for (let t = 0; t < 110 * TPS; t++) {
+        sim.tickOnce();
+        const events = sim.events.drain();
+        if (events.some((e) => e.type === 'CAMPFIRE' && e.reason === 'WENT_OUT')) out ??= t;
+        const since = out === null ? -1 : (t - out) / TPS;
+        if (how !== 'stays out' && since === 10) {
+          sim.giveItem('ann', 'item.wood', 1);
+          sim.handleIntent('ann', { type: 'ADD_FUEL', itemId: 'item.wood' });
+        }
+        for (const e of events)
+          if (e.type === 'ENTITY_DAMAGED' && e.entityId === ann) blows.push(since);
+        if (since < 0) continue;
+        const all = sim.snapshot().entities;
+        const me = all[ann]!.transform!;
+        let striking = 0;
+        for (const eid of sim.waves!.members()) {
+          const { transform: p, combat } = all[eid]!;
+          if (since < FIRE.breathSeconds)
+            nearest = Math.min(nearest, Math.hypot(p!.x - me.x, p!.z - me.z));
+          if (combat && !['NONE', 'STAGGER', 'DEFEATED'].includes(combat.action)) striking++;
+        }
+        if (since < FIRE.breathSeconds + FIRE.aloneSeconds) most = Math.max(most, striking);
+      }
+      expect(out).not.toBeNull();
+      // They close in and circle, and hold their blows;
+      expect(nearest).toBeLessThan(3);
+      expect(blows.filter((s) => s < FIRE.breathSeconds)).toEqual([]);
+      if (how === 'stays out') {
+        expect(blows[0]).toBeLessThan(FIRE.breathSeconds + 4);
+        expect(most).toBe(1);
+      } else expect(blows).toEqual([]);
+    },
+  );
+
+  it.each(HUNTERS.filter((e) => !e.ai.movesOnlyWhenUnseen))(
+    '$id, struck from inside the light of a dying fire, gives ground instead of standing there',
+    ({ id, body }) => {
       const r = siege(id, 60, () => 0.12, BY_THE_FIRE);
       const { sim } = r;
       const edge = sim.campfire!.zone()!.radius + body.radius;
@@ -247,7 +307,7 @@ describe('the night’s wave and the camp fire (#394)', () => {
       } as never);
       let most = 0;
       let again = Infinity;
-      for (let t = 1; t <= 14 * TPS; t++) {
+      for (let t = 1; t <= 24 * TPS; t++) {
         const fuel = 0.12 * fire.fuelMax;
         sim.campfire!.setFuel(fuel);
         sim.tickOnce();
@@ -256,10 +316,10 @@ describe('the night’s wave and the camp fire (#394)', () => {
         if (t > 8 * TPS) again = Math.min(again, d);
       }
       expect(most, id).toBeGreaterThan(1.3);
-      // And comes back to the edge.
+      // And comes back to the edge, wherever along it the row has drifted meanwhile.
       expect(again, id).toBeLessThan(1);
-    }
-  });
+    },
+  );
 
   it.each(['one', 'two', 'three'])(
     'in a generated world (%s)',

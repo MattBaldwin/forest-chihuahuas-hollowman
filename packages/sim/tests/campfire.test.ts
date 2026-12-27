@@ -301,6 +301,8 @@ describe('relighting the fire (#52)', () => {
     fire.setFuel(1);
     s.run(TPS * 2);
     expect(fire.state().lit).toBe(false);
+    // Its embers gone cold as well (#394).
+    s.run(TPS * FIRE.embersSeconds);
     // Out and empty: feed it first.
     s.sim.giveItem('a', 'item.torch', 2);
     expect(relight()).toEqual({ ok: false, reason: 'NO_FUEL' });
@@ -319,6 +321,19 @@ describe('relighting the fire (#52)', () => {
     expect(relit[0]).toMatchObject({ itemId: 'item.torch', by: s.sim.playerEntity('a') });
     // It grows back from nothing, smoothly.
     expect(fire.state().radius).toBe(0);
+    s.run(TPS);
+    expect(fire.state().radius).toBeCloseTo(FIRE.growPerSecond, 1);
+  });
+
+  it('while its embers glow, wood alone brings it back (#394)', () => {
+    const s = scene({ players: { a: { x: 1.5, z: 0 } } });
+    const fire = s.sim.campfire!;
+    fire.setFuel(1);
+    s.run(TPS * (FIRE.embersSeconds - 2));
+    expect(fire.state().lit).toBe(false);
+    s.sim.giveItem('a', 'item.wood', 1);
+    expect(s.sim.handleIntent('a', { type: 'ADD_FUEL', itemId: 'item.wood' })?.ok).toBe(true);
+    expect(fire.state().lit).toBe(true);
     s.run(TPS);
     expect(fire.state().radius).toBeCloseTo(FIRE.growPerSecond, 1);
   });

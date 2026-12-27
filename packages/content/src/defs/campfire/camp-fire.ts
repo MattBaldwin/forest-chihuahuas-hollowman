@@ -17,5 +17,8 @@ export default CampfireType.define({
   safeLevel: 0.3,
   reach: 2,
   ringRadius: 0.9,
+  breathSeconds: 13,
+  aloneSeconds: 25,
+  embersSeconds: 30,
   syncEverySeconds: 1,
 });
