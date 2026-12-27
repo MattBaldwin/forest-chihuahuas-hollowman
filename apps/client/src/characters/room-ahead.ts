@@ -10,6 +10,8 @@ import type { Trunk } from './arm-stop';
 /** Between the necks of two people, chest to chest (m), and hips to head. */
 const APART = 0.36;
 const PERSON = 0.66;
+/** Half a shin's thickness (m). */
+const SHIN = 0.06;
 
 const neck = new Vector3();
 const hips = new Vector3();
@@ -34,16 +36,29 @@ export function roomAhead(
     if (!other || other === trunk) continue;
     other.hips.getWorldPosition(low);
     other.head.getWorldPosition(high);
-    // Knee-high ones strike at legs: they go under.
-    if (neck.y < low.y) continue;
+    if (neck.y < low.y) {
+      // Knee-high ones strike at legs, and stop at the nearer shin.
+      if (!other.legs) continue;
+      for (let k = 0; k < other.legs.length; k++) {
+        other.legs[k]![1].getWorldPosition(low);
+        other.legs[k]![2].getWorldPosition(high);
+        low.lerp(high, Math.min(1, Math.max(0, (low.y - neck.y) / Math.max(1e-3, low.y - high.y))));
+        room = roomTo(APART * size + SHIN, room);
+      }
+      continue;
+    }
     low.lerp(high, Math.min(1, (neck.y - low.y) / Math.max(1e-3, high.y - low.y)));
-    const x = low.x - neck.x;
-    const z = low.z - neck.z;
-    const ahead = x * front.x + z * front.z;
-    const aside = x * front.z - z * front.x;
-    const apart = APART * size;
-    if (ahead <= 0 || Math.abs(aside) >= apart) continue;
-    room = Math.min(room, ahead - Math.sqrt(apart * apart - aside * aside));
+    room = roomTo(APART * size, room);
   }
   return room;
+}
+
+/** `room`, or less: how far the neck can go before it is `apart` from the upright line at `low`. */
+function roomTo(apart: number, room: number): number {
+  const x = low.x - neck.x;
+  const z = low.z - neck.z;
+  const ahead = x * front.x + z * front.z;
+  const aside = x * front.z - z * front.x;
+  if (ahead <= 0 || Math.abs(aside) >= apart) return room;
+  return Math.min(room, ahead - Math.sqrt(apart * apart - aside * aside));
 }

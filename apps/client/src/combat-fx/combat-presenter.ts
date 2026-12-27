@@ -232,10 +232,30 @@ function blowFrom(e: SimEvent): EntityId | null {
   }
 }
 
+/** A blow the sim has landed and the drawn weapon has not. */
+interface Waiting {
+  readonly event: SimEvent;
+  /** Whom it hurts. */
+  readonly on: EntityId | null;
+  age: number;
+  /** The swing it belongs to: by now its holder may be drawn in the next one. */
+  readonly swing: number;
+  /** Which way the weapon goes round as it lands (1: to its holder's right; 0: straight down). */
+  readonly side: number;
+  /** The least it still had to go round to them (rad). */
+  left: number;
+}
+
 /** The longest a landed blow waits for the drawn weapon (s). */
 const MAX_WAIT = 0.2;
+/** ... and for one that goes on through the body before it, the pause on that one included (s). */
+const PASSES_WITHIN = 0.35;
 /** A weapon this near the target's middle (m, level) is on its body. */
 const TOUCHING = 0.35;
+/** A weapon this near a body on its way round is at it, and one gone back by this will not be (rad). */
+const AT_THEM = 0.12;
+const STOPS_AT = 0.35;
+const GONE_BACK = 0.6;
 /** A blow this soon after another finds the body still reeling (s). */
 const REELS = 1;
 /**
@@ -254,7 +274,12 @@ const push = new Vector3();
 
 export class CombatPresenter {
   /** Blows landed by the authority whose drawn weapon is still on its way (#310). */
-  private readonly waiting: { event: SimEvent; age: number }[] = [];
+  private readonly waiting: Waiting[] = [];
+  /**
+   * The hit being shown is one the weapon goes on from: on its way to the one it is aimed at, or
+   * already in the next swing. Neither has landed with it, and neither stops for it.
+   */
+  private inPassing = false;
   private readonly trails = new Map<EntityId, SwingTrail>();
   /** Who was hit when, and how many blows in a row that made (0: the first). */
   private readonly reeling = new Map<EntityId, { at: number; nth: number }>();
@@ -485,18 +510,30 @@ export class CombatPresenter {
 
   /**
    * A blow whose drawn weapon has not reached the target yet waits for it (#310), so everything it
-   * shows lands with the weapon. What follows from the same attacker keeps its place behind it.
+   * shows lands with the weapon. What follows on the same body keeps its place behind it. The sim
+   * sweeps through several bodies in a tenth of a second; the drawn weapon stops at the first and
+   * goes on from there, and each of the others is hit as it gets to them.
    */
   private waits(e: SimEvent): boolean {
     const from = blowFrom(e);
     if (from === null) return false;
-    const queued = this.waiting.some((w) => blowFrom(w.event) === from);
-    if (!queued && !this.options.fighter(from)?.character?.striking) return false;
-    this.options.fighter(from)?.character?.expectHit();
+    const on = 'entityId' in e ? e.entityId : null;
+    const by = this.options.fighter(from)?.character;
+    const queued = this.waiting.some((w) => w.on === on && blowFrom(w.event) === from);
+    if (!queued && !by?.striking && !(by?.swinging && by.weaponAt(1, weaponPoint))) return false;
+    by?.expectHit();
     // The snapshot may say so first: the one struck does not reel before it is touched.
     if (e.type === 'ENTITY_DAMAGED')
-      this.options.fighter(e.entityId)?.character?.awaitBlow(MAX_WAIT);
-    this.waiting.push({ event: e, age: 0 });
+      this.options.fighter(e.entityId)?.character?.awaitBlow(PASSES_WITHIN);
+    const w: Waiting = {
+      event: e,
+      on,
+      age: 0,
+      side: by?.sweeps ?? 0,
+      left: Infinity,
+      swing: by?.swingsBegun ?? 0,
+    };
+    this.waiting.push(w);
     return true;
   }
 
@@ -506,16 +543,38 @@ export class CombatPresenter {
     for (let i = 0; i < waiting.length; i++) {
       const w = waiting[i]!;
       w.age += dt;
-      const from = blowFrom(w.event)!;
-      if (w.age < MAX_WAIT && this.options.fighter(from)?.character?.striking) waiting[kept++] = w;
-      else this.present(w.event);
+      if (this.onItsWay(w)) waiting[kept++] = w;
+      else {
+        const by = this.options.fighter(blowFrom(w.event)!)?.character;
+        this.inPassing = by?.swingsBegun !== w.swing || (by.striking && w.age < MAX_WAIT);
+        this.present(w.event);
+        this.inPassing = false;
+      }
     }
     waiting.length = kept;
   }
 
+  /** Whether the weapon drawn for `w` has yet to get to the one it hurts. */
+  private onItsWay(w: Waiting): boolean {
+    const by = this.options.fighter(blowFrom(w.event)!)?.character;
+    if (!by) return false;
+    const target = w.on === null ? null : this.options.fighter(w.on);
+    const striking = by.striking && by.swingsBegun === w.swing;
+    if (target && w.side !== 0) {
+      const left = leftToGo(by, target) * w.side;
+      // The one it is aimed at is hit as the weapon stops at them, a little short of their middle.
+      const at = !striking && w.swing === by.swingsBegun && w.on === by.aimedAt;
+      const back = left > w.left + GONE_BACK;
+      w.left = Math.min(w.left, left);
+      if (left < (at ? STOPS_AT : AT_THEM) || back) return false;
+      if (!striking) return by.swinging && w.age < PASSES_WITHIN;
+    }
+    return striking && w.age < MAX_WAIT;
+  }
+
   private present(e: SimEvent): void {
     const from = blowFrom(e);
-    if (from !== null) this.options.fighter(from)?.character?.landSwing();
+    if (from !== null && !this.inPassing) this.options.fighter(from)?.character?.landSwing();
     switch (e.type) {
       case 'ENTITY_DAMAGED':
         this.damaged(e);
@@ -634,7 +693,7 @@ export class CombatPresenter {
       settings,
       this.options.feedback?.blockNudge,
     );
-    this.feel(feel.hitStopMs, feel.shake, target, attacker);
+    this.feel(feel.hitStopMs, feel.shake, target, this.inPassing ? null : attacker);
   }
 
   /**
@@ -1177,10 +1236,12 @@ export class CombatPresenter {
     if (!bone) return;
     const piece = buildSeveredPiece(character.body, bone);
     const wound = this.capMaterial(target.gore.woundColor);
+    // As wide as this body's limbs: a small creature's wound was as wide as its chest (#310).
+    const size = Math.abs(target.root.scale.x);
     if (piece) {
       const cap = new Mesh(this.capGeometry, wound);
       // A flattened cap across the cut (the bone's own axis runs along the limb).
-      setCapScale(cap, 1 / Math.max(1e-3, piece.scale.x));
+      setCapScale(cap, size / Math.max(1e-3, piece.scale.x));
       piece.add(cap);
       this.blowDirection(target, attacker, dir);
       const r = this.random;
@@ -1197,7 +1258,7 @@ export class CombatPresenter {
       const cap = new Mesh(this.capGeometry, wound);
       cap.position.copy(bone.position);
       cap.quaternion.setFromUnitVectors(UP, scratch.copy(bone.position).normalize());
-      setCapScale(cap, 1 / Math.max(1e-3, parentWorldScale(parent)));
+      setCapScale(cap, size / Math.max(1e-3, parentWorldScale(parent)));
       parent.add(cap);
       const list = this.caps.get(id) ?? [];
       list.push(cap);
@@ -1476,4 +1537,13 @@ function setCapScale(cap: Object3D, k: number): void {
 function parentWorldScale(bone: Object3D): number {
   bone.updateWorldMatrix(true, false);
   return scratch.setFromMatrixScale(bone.matrixWorld).x;
+}
+
+/** How far round to its right the weapon in `by`'s hand is from being in line with `target` (rad). */
+function leftToGo(by: CharacterView, target: PresentedFighter): number {
+  if (!by.weaponAt(0.6, weaponPoint)) return 0;
+  const { x, z } = by.root.getWorldPosition(scratch);
+  const to = Math.atan2(target.root.position.x - x, -(target.root.position.z - z));
+  const at = Math.atan2(weaponPoint.x - x, -(weaponPoint.z - z));
+  return Math.atan2(Math.sin(to - at), Math.cos(to - at));
 }

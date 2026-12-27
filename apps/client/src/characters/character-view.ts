@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Vector3, Vector4 } from 'three';
 import {
   type AnimationAction,
   AnimationMixer,
@@ -55,11 +55,13 @@ import { FOLLOWED, type SwingClip } from './swing';
 import { type GripFrame, gripFrame } from './grip';
 import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } from './swing-layer';
 import { applyAppearance } from './appearance';
-import { setGhost } from './ghost-rim';
+import { BodySphere } from './body-sphere';
+import { inTheWayLook, setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
 import { roomAhead } from './room-ahead';
+import { FootPlant } from './foot-plant';
 import { type Arm, ArmStop, type Leg, type Trunk } from './arm-stop';
 import { ClawReach } from './claw-reach';
 import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
@@ -180,6 +182,7 @@ const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
 const STILL: LocomotionInput = { mode: 'IDLE', speed: 0, vy: 0 };
 
 const weaponAxis = new Vector3();
+const footing = new Vector3();
 
 /** A body whose own blow lands within this long is not held by one it takes (s). */
 const DUE = 0.35;
@@ -261,6 +264,8 @@ export class CharacterView {
   private readonly joins: Inertializer;
   private readonly jolt: HitJolt | null;
   private readonly pace: BodyPace | null;
+  /** After a blow: no foot slides, it steps. */
+  private readonly plant: FootPlant | null;
   private readonly dodge: DodgeStep | null;
   private readonly tuck: WeaponTuck | null;
   private readonly steady: SteadyWeapon | null;
@@ -284,7 +289,10 @@ export class CharacterView {
   /** What the fades ask for: a treatment's, and the view's. */
   private treated = 1;
   inTheWay = 1;
-  private outlined = false;
+  /** How bright its edge is while it is in the way (0..1), and the look all its parts read. */
+  edge = 0;
+  private readonly wayLook = inTheWayLook(0, new Vector4());
+  private readonly sphere: BodySphere | null;
   private opacityNow = 1;
   /** Keeps the soles on the ground (null for a rig without feet). */
   private readonly contact: GroundContact | null;
@@ -327,6 +335,7 @@ export class CharacterView {
     model.scale.setScalar(rig.scale);
     model.rotation.y = rig.facing;
     this.root.add(model);
+    this.sphere = BodySphere.of(model, source);
     model.traverse((o) => {
       if ((o as Bone).isBone) this.bones.push(o);
     });
@@ -358,6 +367,9 @@ export class CharacterView {
       : null;
     this.lunge = this.step
       ? new LungeFeet(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
+      : null;
+    this.plant = this.step
+      ? new FootPlant(new LegRig(hips!, legs as unknown as LegRig['legs']))
       : null;
     this.pace = this.step
       ? new BodyPace(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
@@ -515,6 +527,8 @@ export class CharacterView {
         // drawn.
         const own = this.rig.scale / this.model.scale.z / (this.root.parent?.scale.y ?? 1);
         this.aimed.metre = own;
+        this.aimed.id = target.id;
+        this.aimed.late = target.late ?? 0;
         this.aimed.distance = target.distance * own;
         this.aimed.bearing = target.bearing;
         this.aimed.after = target.after;
@@ -597,6 +611,16 @@ export class CharacterView {
     return this.swings?.playing ?? false;
   }
 
+  /** Whom its swing is aimed at (an entity id). */
+  get aimedAt(): number | undefined {
+    return this.swings?.at;
+  }
+
+  /** Counts the authored swings begun, to tell one from the next. */
+  get swingsBegun(): number {
+    return this.swings?.current ?? 0;
+  }
+
   /** Its weapon goes on out of one blow round into the next. */
   get chaining(): boolean {
     return this.swings?.chained ?? false;
@@ -606,6 +630,7 @@ export class CharacterView {
   struck(x: number, z: number, strength: number, swing = 0): void {
     this.jolt?.hit(x, z, strength, swing);
     this.step?.hit(x, z, Math.min(1, strength), swing);
+    this.plant?.hit();
     if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
   }
@@ -618,6 +643,8 @@ export class CharacterView {
 
   /** A blow has landed but its weapon is still on the way: no reeling for up to `seconds`. */
   awaitBlow(seconds: number): void {
+    // The authority shoves it already: its feet hold from here on.
+    this.plant?.hit();
     this.awaiting = seconds;
   }
 
@@ -679,19 +706,18 @@ export class CharacterView {
   }
 
   /**
-   * Fade it on top of that because it stands in the way of the view (1: it does not); `outlined`:
-   * its edge stays bright, for it is about to strike.
+   * Fade it on top of that because it stands in the way of the view (1: it does not); `edge` (0..1):
+   * how much of its outline shows, for one who strikes.
    */
-  setInTheWay(opacity: number, outlined = false): void {
-    if (opacity === this.inTheWay && outlined === this.outlined) return;
+  setInTheWay(opacity: number, edge = 0): void {
+    if (edge !== this.edge) inTheWayLook((this.edge = edge), this.wayLook);
+    if (opacity === this.inTheWay) return;
     this.inTheWay = opacity;
-    const changed = outlined !== this.outlined;
-    this.outlined = outlined;
-    this.fadeTo(this.treated * opacity, changed);
+    this.fadeTo(this.treated * opacity);
   }
 
-  private fadeTo(o: number, relit = false): void {
-    if (o === this.opacityNow && !(relit && o < 1)) return;
+  private fadeTo(o: number): void {
+    if (o === this.opacityNow) return;
     const crossed = o < 1 !== this.opacityNow < 1;
     this.opacityNow = o;
     this.model.visible = o > 0.001;
@@ -713,8 +739,8 @@ export class CharacterView {
           m.needsUpdate = true;
         }
         // A downed body's rim keeps its faded silhouette readable (#251); someone merely in the way
-        // is a dim shadow, unless a blow is coming from them (#310).
-        setGhost(m, o < 1, this.treated >= 1 && !this.outlined);
+        // is a dim shadow, but for the edge of one who strikes (#310).
+        setGhost(m, o < 1, this.treated >= 1 ? this.wayLook : undefined);
         m.opacity = o * ((m.userData.fchOpacity as number | undefined) ?? 1);
       }
     });
@@ -763,6 +789,7 @@ export class CharacterView {
         twin.quaternion.copy(mesh.quaternion);
         twin.scale.copy(mesh.scale);
         twin.frustumCulled = mesh.frustumCulled;
+        twin.boundingSphere = mesh.boundingSphere;
         twin.castShadow = false;
         twin.receiveShadow = false;
         twin.renderOrder = DEPTH_TWIN_ORDER;
@@ -1001,7 +1028,17 @@ export class CharacterView {
       for (let i = 0; i < STATE_COUNT; i++) planted += this.plants[i]! * this.weights[i]!;
       this.contact?.plantFeet(this.groundAt, planted * layer * (1 - swingLegs));
     }
+    // Over where the ground has put it: measured by the held foot, the body would stay up with it.
+    if (this.plant?.active) {
+      if (airborne || input.action === 'DEFEATED' || input.action === 'DODGE') this.plant.drop();
+      else {
+        this.root.getWorldPosition(footing);
+        const ground = this.groundAt?.(footing.x, footing.z) ?? footing.y;
+        this.plant.update(real, ground, this.root.scale.y, input.speed);
+      }
+    }
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
+    this.sphere?.update();
   }
 
   private saveAnimatedPose(): void {
@@ -1034,7 +1071,7 @@ export class CharacterView {
       out.height = Number.POSITIVE_INFINITY;
       return out;
     }
-    return this.contact.footprint(this.model, this.groundAt, out);
+    return this.contact.footprint(this.model, this.groundAt, this.drawnMode === 'AIRBORNE', out);
   }
 
   /** The model's ground-contact offset this frame (metres; for tests and debugging). */

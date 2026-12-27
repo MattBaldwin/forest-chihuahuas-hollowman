@@ -1312,7 +1312,7 @@ export function createGameScene({
         const entity = session?.mirror.get(f.id);
         if (!entity) continue;
         let to = 1;
-        let outlined = false;
+        let edge = 0;
         if (entity.kind === 'PLAYER') {
           if (local && !shot && !directed)
             to = teammateOpacity(f.root.position, eye, local, meleeFor > 0);
@@ -1320,9 +1320,14 @@ export function createGameScene({
           const tall = entity.combat?.body?.height ?? PLAYER_HEIGHT;
           to = enemyOpacity(f.root.position, tall, eye, local, downed);
           const action = entity.combat?.action;
-          outlined = (action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK') && !f.character.spent;
+          // Until the arm is back: who has just hurt the player must not melt away as they do.
+          if (action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK' || f.character.swinging)
+            edge = 1;
         }
-        f.character.setInTheWay(easeOpacity(f.character.inTheWay, to, dt), outlined);
+        f.character.setInTheWay(
+          easeOpacity(f.character.inTheWay, to, dt),
+          easeOpacity(f.character.edge, edge, dt),
+        );
       }
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();

@@ -25,6 +25,11 @@ export const ghostRimUniforms = {
  */
 const IN_THE_WAY = new Vector4(0, 2, 0, 0.12);
 
+/** The look of one who is in the way, `edge` (0..1) of the way to a downed body's bright edge. */
+export function inTheWayLook(edge: number, out: Vector4): Vector4 {
+  return out.lerpVectors(IN_THE_WAY, ghostRimUniforms.uFchGhost.value, edge);
+}
+
 export interface GhostRimSettings {
   /** sRGB hex. */
   readonly color: string;
@@ -70,7 +75,7 @@ function rimmable(m: Material): boolean {
 }
 
 /**
- * Each material's own pick of the two looks, the same object for good. Faded a second time, a
+ * Each material's own pick of the looks, the same object for good. Faded a second time, a
  * material gets the program it had, with the uniforms of the first time: a new object here would be
  * one nothing reads (the trousers alone took the rim of a coming blow, #310).
  */
@@ -91,13 +96,15 @@ const saved = new WeakMap<Material, Saved>();
  * While faded the material's compile hook and program key are wrapped; standing again, the very
  * same hooks are put back. A default program key is the hook's source text, so leaving a wrapper
  * in place would key a standing body to a new program (one that compiles mid-play).
+ *
+ * `look`: the numbers this body's materials read from now on, live (none: a downed body's).
  */
-export function setGhost(m: Material, on: boolean, inTheWay = false): void {
+export function setGhost(m: Material, on: boolean, look?: Vector4): void {
   if (!rimmable(m)) return;
   const was = saved.get(m);
   let ghost = looks.get(m);
   if (!ghost) looks.set(m, (ghost = { value: ghostRimUniforms.uFchGhost.value }));
-  if (on) ghost.value = inTheWay ? IN_THE_WAY : ghostRimUniforms.uFchGhost.value;
+  if (on) ghost.value = look ?? ghostRimUniforms.uFchGhost.value;
   if (on === (was !== undefined)) return;
   if (!on) {
     restore(m, 'onBeforeCompile', was!.onBeforeCompile);

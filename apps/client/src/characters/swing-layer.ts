@@ -57,6 +57,10 @@ export interface SwingTarget {
   radius?: number | undefined;
   /** A metre of the world, at the body's own scale. */
   metre?: number;
+  /** How much later than that the weapon is there, for those it goes through on the way (s). */
+  late?: number;
+  /** Who it is (an entity id), when the aim knows. */
+  id?: number | undefined;
 }
 
 /**
@@ -79,6 +83,8 @@ const CATCH_UP = 1.6;
 const LOADED = 0.45;
 /** Where a swing made to follow another sets off when it follows none (a phase): arm already back. */
 const OUTSET = 0.34;
+/** The least the first half of the follow-through takes (s). */
+const THROUGH = 0.065;
 /** With time to spare the strike takes this many times its length: seen on its way, still quick. */
 const EASY = 1.3;
 /**
@@ -105,7 +111,7 @@ const UNSEEN_GRACE = 0.15;
  * An early swing draws back this far into its wind-up and waits there for the sim (a finger still
  * resting on the button); one whose press goes nowhere is dropped after `EARLY_GRACE` s.
  */
-const EARLY_REACH = 0.3;
+const EARLY_REACH = 0.34;
 const EARLY_GRACE = 0.06;
 /** The most a local swing is held back to meet the authority's hits (s). */
 const MAX_LAG = 0.12;
@@ -134,7 +140,7 @@ const GATHERS = -0.15;
 const SETS_OFF = 0.3;
 /** An early swing moves off at full speed this far into its wind-up, then at this rate. */
 const EARLY_START = 0.12;
-const EARLY_RATE = 0.4;
+const EARLY_RATE = 0.6;
 /**
  * Until the authority says the blow lands, the weapon waits this long before the target (s): near
  * enough to arrive within the frame the word does, far enough that it is not seen touching yet.
@@ -317,6 +323,8 @@ export class SwingLayer {
   private known = false;
   /** The hit comes this long after the wind-up (s); settled once the strike begins. */
   private after = 0;
+  /** ... of which the weapon takes this much to go through others first (s). */
+  private late = 0;
   private held = 0;
   /** The phase it was taken up at, out of the swing before it. */
   private entry = 0;
@@ -364,6 +372,11 @@ export class SwingLayer {
 
   has(motion: string | undefined): boolean {
     return motion !== undefined && this.clips.has(motion);
+  }
+
+  /** Whom it is aimed at (an entity id); undefined: nobody, or the aim does not say. */
+  get at(): number | undefined {
+    return this.target?.id;
   }
 
   /** Counts the swings begun, to tell one from the next. */
@@ -521,7 +534,10 @@ export class SwingLayer {
       this.measured = true;
     }
 
-    if (join > 0 || this.time < this.contact - 1e-4) {
+    // Its blow is known to land, and on its way: it goes where it was going. By the snapshot those it
+    // went through may be dead by now, and the next nearest is somewhere else.
+    const settled = this.known && this.target !== null;
+    if (join > 0 || (!settled && this.time < this.contact - 1e-4)) {
       const t = this.strike && this.aim ? this.aim(this.strike, this.closing) : null;
       this.target = t && t.after >= 0 ? t : null;
     }
@@ -610,7 +626,14 @@ export class SwingLayer {
   private follow(now: boolean, dt: number): void {
     const t = this.target;
     const open = !this.settling && this.time < this.contact - 1e-4;
-    if (now || this.time < this.loaded) this.after = t ? t.after : 0;
+    if (now || this.time < this.loaded) {
+      const { loaded } = this;
+      this.late = t?.late ?? 0;
+      this.after = (t ? t.after : 0) + this.late;
+      // As far drawn back as it was, though the blow now lands sooner or later (the body turned): by
+      // the time alone it stood still, and then leapt into the coil.
+      if (!now && !this.follows) this.time *= this.loaded / loaded;
+    }
     if (open || now) {
       const rate = t && this.time >= this.loaded ? REACH_RATE : COIL_REACH_RATE;
       const reach = t ? reachFor(this.touchesFor(t), t.distance) : FREE_REACH;
@@ -672,7 +695,8 @@ export class SwingLayer {
 
   /** When it is fully drawn back (s). */
   private get loaded(): number {
-    const { contact } = this;
+    // (As without the others on the way: only the strike itself takes longer for them.)
+    const contact = this.contact - this.late;
     const own = this.clip!.clip.spec.seconds[0] * SLOWEST;
     return contact - (1 - LOADED) * Math.min(contact, own);
   }
@@ -701,7 +725,7 @@ export class SwingLayer {
       // Ease into the drawn-back pose, never past it.
       const pace = this.time < this.windup * EARLY_START ? 1 : EARLY_RATE;
       const reach = Math.max(EARLY_REACH, this.entry + EARLY_START);
-      rate = Math.min(pace, Math.max(0, (this.windup * reach - this.time) / 0.04));
+      rate = Math.min(pace, Math.max(0, (this.contact * reach - this.time) / 0.04));
     } else if (this.time < contact) {
       // Meet the sim where the weapon does: one steady pace to the coil, then the strike. (Behind,
       // both run a little fast.)
@@ -819,8 +843,10 @@ export class SwingLayer {
         : LOADED +
             (1 - LOADED) * even((t - loaded) / (c - loaded), this.clip!.clip.spec.early ?? 0);
     }
-    if (t < w + a) return 1 + (t - c) / (w + a - c);
-    if (t < w + a + r) return 2 + (t - w - a) / r;
+    // (However late it lands, the weapon takes its time through: it whipped round.)
+    const through = Math.max(w + a, Math.min(c + THROUGH, w + a + r / 2));
+    if (t < through) return 1 + (t - c) / (through - c);
+    if (t < w + a + r) return 2 + (t - through) / (w + a + r - through);
     return Math.min(4, 3 + (t - this.length) / this.settleLength);
   }
 
