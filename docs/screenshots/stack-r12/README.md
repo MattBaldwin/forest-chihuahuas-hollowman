@@ -1,50 +1,72 @@
-# HUD round 12 checkpoint (#296, #337, #336): A, B, C, D
-
-This is the checkpoint asked for before the full set. Items E to H are not in it yet.
+# HUD round 12, full set (#296, #337, #336): A to H and the checkpoint fixes
 
 - DPR 3 captures on iPhone 13-sized viewports (390x844 upright, 844x390 sideways). The real safe-area insets are drawn as red bands.
-- All frames come from the stack top `issue-336-touch-icons`.
+- All frames come from the stack top `issue-336-touch-icons`, with `main` merged.
 - The backdrop is #322's new-look forest (`?look=trial`), merged locally for these captures only. It is not part of these PRs.
 - The sparring ground (`?spar=1`) supplies the downed teen and the foes.
-- Every frame was opened and checked before sending.
+- Every frame was opened and checked one at a time. The `*-crop.png` files are native-resolution crops of the part under review.
+- Two kinds of frame are staged, because a real game cannot hold them still:
+  - `*-refused-strip`: a copy of the Block button set to "too tired" and pressed, paused at 0, 60, 120 and 200 ms.
+  - `*-bothdown-plus2`: two more downed teammates added to the client store, to show "+2".
 
-**A. The downed teammate marker** (`up-mate-*`, `side-mate-*`, `*-offscreen-crop`)
+## A and checkpoint fixes 1 and 2: the downed teammate (`*-mate-*`, `*-matenight-*`)
 
-|                      | Upright                                                                                                                          | Sideways                                                                                               |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| 1 m, on screen       | `up-mate-1m`: a ground ring round the body, the gather ring's shape in downed pink. Its arc is the time left. No disc, no arrow. | `side-mate-1m`: the same. The body lies at the player's feet, so most of the ring runs off the bottom. |
-| about 8 m, on screen | `up-mate-7m`: the stem and foot, lifted clear of the body                                                                        | `side-mate-7m`: the same                                                                               |
-| off screen           | `up-mate-offscreen`: an edge disc. Its arrow is aimed from where the disc ends up to the body's true direction.                  | `side-mate-offscreen`: the same                                                                        |
+|                      | Upright                                                                                                                                                | Sideways                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| 1 m, on screen       | `up-mate-1m` (crop `up-mate-1m-crop`): the body lies under the stick, so there is no ring there. The body's own outline is lit in downed pink instead. | `side-mate-1m` (crop): the same, at the bottom |
+| about 8 m, on screen | `up-mate-7m`: the stem and foot, lifted clear of the body                                                                                              | `side-mate-7m`: the same                       |
+| off screen           | `up-mate-offscreen`: an edge disc, with its arrow aimed at the body                                                                                    | `side-mate-offscreen`: the same                |
 
-- The form switches at 3 m, with a 0.4 m hold so it doesn't flicker.
-- On screen now means inside the safe area. A body under the home indicator gets the edge disc, not a sliver of ring.
-- A body wholly under a control also gets the edge disc.
-- Two teammates are never merged into one disc. They are spread along the edge, at least one disc's width plus a gap apart, and each shows its own time.
-- The pulse is kept clear of every button.
-- `downed-marker-forms.test.ts` checks every form in both orientations:
-  - a sweep of positions at 5, 9, 18 and 40 m, every 6°, where the arrow's line must pass within half a body width of the body;
-  - the pulse kept off the controls;
-  - two teammates kept apart;
-  - a body under a control.
+- **Fix 1, body floors.** A revivable body never fades below 0.7. A dead body fades to 0.22. Nothing in `@fch/protocol` marks a body as "being taken", so that case uses the dead floor. The ghost rim now draws only below 0.7, so a revivable body stays solid.
+- **Fix 2, ground ring.**
+  - The ring is about 0.55 m across, centred on the chest. It is drawn in the 3D scene, so characters standing in front of it hide it.
+  - The ring needs three quarters of itself clear of the touch controls, where a point within 12 px of a control counts as covered. It also needs half of itself clear once the player's own body is counted.
+  - When it fails either test, the body's outline is lit in pink instead. Both tests switch back only 0.1 above their limits, so the look does not flicker.
+  - In the first final frames, a ring round the stick's base, mostly outside it, still read as a second joystick. That is why the controls test is stricter.
+  - `downed-marker-forms.test.ts` checks both looks in both orientations, including a ring hugging the stick.
 
-**B. The pickup tag sideways with a long name** (`side-longname`, crop: `side-longname-crop`; upright for comparison: `up-longname-crop`)
+## B. The pickup tag sideways (`side-longname`, `up-longname`)
 
-- Sideways, the tag used to sit above the ring with its tail stopping short. A beside-the-ring spot is now taken only when the tail reaches the ring, the same rule as upright.
-- The same rule changed one more case: with a button above the ring, the tag now goes beside the ring at its level. Before, it went above with a tail 39 px short.
+The tag's tail reaches the ring in both orientations. It is unchanged since the checkpoint.
 
-**C. The health card through one hit** (`up-hit-strip`, `side-hit-strip`)
+## C and checkpoint fix 4: the health card through a hit
 
-- Every second frame of a real sparring blow (9 damage), from just before "−9" shows until after it is gone. The times are relative to when the page saw "−9".
-- The number is always shown. It is never swapped or cross-faded.
-- "−9" sits beside the number and fades.
-- The end column widens at once when "−9" arrives and eases back only once it has gone. The first strips showed the column easing wider, which drew the badge over the bar's end for a few frames. That is fixed, and `vitals-layout.spec` now checks the first frame.
-- Trade-off: while "−N" shows, the bar is about 33 px shorter, rather than always reserving that room. A permanent slot would take the bar below the 55% share the owner asked for in round 10.
-- The stamina row folds away with the card, so it never leaves an empty lower half. `vitals-layout.spec` checks that the folded card has equal room above and below: 11 px and 11 px.
-- Upright, the player had lost more health in that run, so the bar is in its hatched, low state.
+- `*-hit-strip`: a real sparring blow of 9 damage. Every second frame is shown.
+- `*-hit92-strip`: a small hit ("−1") at near-full health. The card is hidden at full health and fades in with the hit. Here the fill runs to the bar's end, which is the hardest case for the badge.
+  - "−1" starts after the bar's end in every frame.
+  - `vitals-layout.spec` checks this on every animation frame, requiring at least 2 px of gap.
 
-**D. The target look** (`up-foe`, `side-foe`, crops: `*-foe-crop`)
+## D and checkpoint fix 3: the target look (`*-foe`, crop `up-foe-crop`)
 
-- It shows only when a blow would land: armed, and with a foe the melee assist (#325) has chosen. It is drawn just over that foe's head.
-- The idle crosshair stays at the screen's centre.
-- The chosen foe was not exposed before. Now `meleeAssistTarget()` returns it, and `meleeAssistYaw` uses the same choice, so the rules did not change.
-- Over the hips, a foe straight ahead was hidden by the player, so the mark sat on the player's back. Over the head it always shows.
+- When the player stands in front of the target's head, there is no diamond. The target's edge is tinted ember instead.
+- The first tint read as brick red on a dark body: the colour's long fade into the body went red through the tone mapping. The tint is now a lighter ember (`#ffb066`) in a full-colour band. Its strength is 1.8, clamped per pixel, so the band at the edge is solid and the fade inside it is short.
+- While the player is down, nothing is marked: no diamond and no tint.
+- `foe-mark-place.test.ts` sweeps the target round the player in both orientations.
+
+## E. Block refused while tired (`*-refused-strip`)
+
+- A refused press gets no bright pressed ring. It gives a short dull shake of 260 ms instead.
+- With reduced motion, the button dims for a moment instead of shaking.
+- The last frame is the button when it can act, for comparison.
+
+## F. Under 30 seconds (`*-urgent`, `*-urgent-night`, crop `up-urgent-crop`)
+
+- The row's time turns strong red and larger, and holds steady.
+- The distance stays the dimmest part of the row, but is brighter than before.
+
+## G. When you are down yourself (`*-bothdown`, `*-bothdown-plus2`, crops `*-bothdown-plus2-crop`)
+
+- The list collapses to the most urgent row, with "+2" for the others, and the card tightens.
+- The stack ends at 0.348 of the screen height upright (the limit is 0.40) and 0.356 sideways (the limit is 0.45). `downed-card.spec` checks this on every frame.
+
+## H. Small items
+
+- `*-battery` (crop `up-battery-crop`): PICK UP shows an open hand over a ground slab. There is no bone.
+- `*-sky`: "+0 XP" is never shown, and "+12 XP" is shown.
+- **The crosshair in up-sky.** The idle crosshair is at 43% of the height in every upright frame (1089 of 2532 px), and 43.026% here.
+  - The old up-sky capture shrank the page's root to 2x2 to show the sky.
+  - With no tall viewport, the camera's lens shift went to 0, so the crosshair dropped to the screen's middle (1266 px).
+  - The capture is fixed, and the game was not at fault. The same capture had also staged a gain of 0, which is where the "+0 XP" came from.
+- The idle crosshair now has a dark outline (2 px, with a softer 3.5 px outer ring), so it holds on pale branches.
+- `*-menu-settings`, `*-menu-night-settings`: the scroll arrow is centred, and the list is cut through a row, so a part row shows there is more.
+- When you are down and a teammate can reach you, the card leads with "Crawl toward your teammate." in bright text, with the dim line under it. Both frames in G have nobody who can reach you, so this text is covered by `downed.test.tsx`, not by a frame.
