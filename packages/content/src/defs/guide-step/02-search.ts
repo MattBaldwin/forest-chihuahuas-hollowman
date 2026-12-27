@@ -4,7 +4,7 @@ import GuideStepType from '../../types/guide-step';
 export default GuideStepType.define({
   id: 'guide-step.search',
   order: 20,
-  text: 'Search the cooler by camp, pick up what falls out',
+  text: 'Search the {target|container}, pick up what falls out',
   done: { kind: 'DEED', deed: 'CONTAINER_SEARCHED' },
   during: ['DAY', 'DAWN'],
   skip: 'NO_CONTAINERS',

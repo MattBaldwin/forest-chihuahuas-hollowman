@@ -81,7 +81,13 @@ type GuideStepFields = {
   text: LocalizableText;
   done?: unknown;
   while?: string | readonly string[];
+  point?: unknown;
 };
+
+/** In a step's words, what it points at: `{target|word}`, with `word` until one is chosen. */
+const TARGET = /\{target(?:\|([^}]*))?\}/g;
+/** Room a target's name may take in the line, characters (a name such as "Deadfall Pile"). */
+const TARGET_ROOM = 14;
 
 /** No two steps in one place, and every line short enough for an upright phone. */
 export function checkGuideSteps(defs: readonly GuideStepFields[]): RuleViolation[] {
@@ -98,7 +104,10 @@ export function checkGuideSteps(defs: readonly GuideStepFields[]): RuleViolation
     }
     const texts = typeof d.text === 'string' ? [d.text] : Object.values(d.text);
     for (const t of texts) {
-      if (t.length > MAX_GUIDE_TEXT) {
+      if (t.search(TARGET) >= 0 && d.point === undefined) {
+        out.push({ id: d.id, path: ['text'], message: 'Names {target} but points at nothing' });
+      }
+      if (t.replace(TARGET, 'x'.repeat(TARGET_ROOM)).length > MAX_GUIDE_TEXT) {
         out.push({ id: d.id, path: ['text'], message: `Longer than ${MAX_GUIDE_TEXT} characters` });
       }
     }
@@ -116,7 +125,11 @@ const GuideStepType = defineContentType(
   z.object({
     /** Position in the sequence, lowest first. */
     order: z.number().int().min(0),
-    /** The line, in the game's own voice: short, and saying how (which button). */
+    /**
+     * The line, in the game's own voice: short, and saying how (which button). `{target|word}`
+     * names what the step points at, as its marker does ("the supply crate"), with `word` until
+     * one is chosen (#393).
+     */
     text: LocalizableText,
     /** When the step is done: every step in the sequence has one; a `while` step has none. */
     done: GuideDone.optional(),

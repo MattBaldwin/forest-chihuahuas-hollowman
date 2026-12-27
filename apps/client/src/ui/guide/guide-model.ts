@@ -199,6 +199,17 @@ export function stepText(step: GuideStepDef): string {
   return typeof step.text === 'string' ? step.text : step.text.en;
 }
 
+/**
+ * A step's words with what it points at (#393: the line said cooler while the marker named a
+ * supply crate): `{target|word}` becomes the target's name, in lower case mid-sentence ("the
+ * supply crate"), or `word` until one is chosen.
+ */
+export function withTarget(text: string, name: string | null): string {
+  return text.replace(/\{target(?:\|([^}]*))?\}/g, (_, fallback: string | undefined) =>
+    name ? name.toLowerCase() : (fallback ?? ''),
+  );
+}
+
 /** The fire's `while` states as the authority last sent them (#393, #394). */
 export interface FireStates {
   /** It is out. */

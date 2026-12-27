@@ -1,5 +1,5 @@
 import { GuideStepType, type GuideStepDef } from '@fch/content';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { gameContent } from '../../content';
 import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
@@ -7,11 +7,12 @@ import { CarvedEdge } from '../carved/CarvedEdge';
 import { useFitBetween } from '../screens/downed/fit-between';
 import { useWokeShown } from '../screens/downed/woke-shown';
 import { useThreat } from '../touch/touch-context';
-import { setGuidePoint } from './guide-point';
+import { guideTargetName, setGuidePoint, subscribeGuideTarget } from './guide-point';
 import {
   NO_PROGRESS,
   currentStep,
   stepText,
+  withTarget,
   withEvents,
   withPhase,
   trackWalk,
@@ -123,6 +124,9 @@ function useShownStep(step: GuideStepDef | null): { step: GuideStepDef; done: bo
 export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useFitBetween(ref);
+  // The words name what the marker points at (#393), kept as long as the marker keeps it.
+  const nameNow = useCallback(() => guideTargetName(step.point), [step.point]);
+  const target = useSyncExternalStore(subscribeGuideTarget, nameNow, nameNow);
   return (
     <div
       ref={ref}
@@ -138,7 +142,7 @@ export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean })
       <span className={styles.mark} aria-hidden="true">
         {done ? '✓' : '›'}
       </span>
-      <span className={styles.text}>{stepText(step)}</span>
+      <span className={styles.text}>{withTarget(stepText(step), target)}</span>
       <CarvedEdge seed={7} />
     </div>
   );
