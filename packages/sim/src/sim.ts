@@ -66,6 +66,8 @@ import { addComponent, addEntity, createWorld, hasComponent, query, removeEntity
 import { DEFAULT_AI, type AiConfig } from './ai/config';
 import { createAiRuntime, type AiCounters, type AiStateView } from './ai/runtime';
 import { createSpawner } from './ai/spawner';
+import { wayOut } from './ai/way-out';
+import { createMercy } from './ai/mercy';
 import { isTargetable } from './ai/targets';
 import {
   combatPhase,
@@ -271,15 +273,6 @@ export interface SimOptions {
     campClearRadius?: number;
     graceSeconds?: number;
     visitPlayer?: boolean;
-    /**
-     * #393: seconds after waking at camp in which no enemy goes after the player. Absent: none.
-     */
-    peaceAfterWakeSeconds?: number;
-    /**
-     * #393: when a player goes down outside NIGHT, the enemies the zones spawned near them lose
-     * interest and walk off, and are gone once far from everyone. Absent: they stay.
-     */
-    leaveAfterDown?: boolean;
     /**
      * #393: outside NIGHT, a zone enemy that has waited this many seconds at the edge of a burning
      * fire's light near a player inside it loses interest and walks off; and a visitor is sent only
@@ -871,10 +864,7 @@ export function createSim(options: SimOptions): Sim {
   const statuses = createStatuses(c, () => tick, DT);
   // Made below, once the light and the pack exist; the AI reads its zone only while running.
   let campfire: CampfireRuntime | undefined;
-  // The peace after waking (#393): eid → the tick it ends.
-  const peaceUntil = new Map<number, number>();
   const ai = createAiRuntime({
-    spared: (eid) => (peaceUntil.get(eid) ?? -1) > tick,
     world,
     c,
     observation,
@@ -1925,29 +1915,6 @@ export function createSim(options: SimOptions): Sim {
   const inFireLight = (x: number, z: number): boolean =>
     options.enemySpawnTuning?.dayHoldSeconds !== undefined &&
     fireBars(campfire?.zone() ?? null, true, x, z, 0.5);
-  const peaceSeconds = options.enemySpawnTuning?.peaceAfterWakeSeconds ?? 0;
-  if (peaceSeconds > 0) {
-    events.on('PLAYER_RESPAWNED', (e) => {
-      peaceUntil.set(e.entityId, e.tick + Math.round(peaceSeconds * SERVER_TICK_HZ));
-    });
-  }
-  if (options.enemySpawnTuning?.leaveAfterDown) {
-    // Off into the trees, away from camp, far enough that the spawner's despawn takes it.
-    events.on('PLAYER_DOWNED', (e) => {
-      if (clock.state.phase === 'NIGHT' || e.reason !== 'DOWNED') return;
-      const px = Transform.x[e.entityId] as number;
-      const pz = Transform.z[e.entityId] as number;
-      for (const eid of spawnedByZone) {
-        const ex = Transform.x[eid] as number;
-        const ez = Transform.z[eid] as number;
-        if (Math.hypot(ex - px, ez - pz) > 40) continue;
-        const dx = ex - px;
-        const dz = ez - pz;
-        const d = Math.hypot(dx, dz) || 1;
-        ai.summon(eid, ex + (dx / d) * 120, ez + (dz / d) * 120);
-      }
-    });
-  }
   const zones = new Map<string, ZoneDef>(content.all(ZoneType).map((z) => [z.id, z]));
   ai.useSpawner(
     createSpawner({
@@ -2078,10 +2045,12 @@ export function createSim(options: SimOptions): Sim {
         if (waited < holdSeconds) continue;
         gone.add(eid);
         held.delete(eid);
-        const dx = ex - best.x;
-        const dz = ez - best.z;
-        const d = Math.hypot(dx, dz) || 1;
-        ai.summon(eid, ex + (dx / d) * 120, ez + (dz / d) * 120);
+        // Out by a spot it can stand on, heeding nobody unless struck (combat lane's way out).
+        const camp = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
+        const wade = content.get(EnemyType, ai.view(eid)?.enemyId ?? '')?.ai.maxWadeDepth ?? 0;
+        const far = Math.hypot(ex - camp.x, ez - camp.z) + 60;
+        const to = wayOut(camp, { x: ex, z: ez }, far, (x, z) => ai.grid.walkableAt(x, z, wade));
+        ai.sendAway(eid, to.x, to.z);
       }
     });
   }
@@ -2166,6 +2135,42 @@ export function createSim(options: SimOptions): Sim {
         ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
     });
     ai.useSpawner(waves.spawner);
+  }
+
+  // A beaten player is let be for a while (#394).
+  if (downed && (deathRules.winnersLeave || deathRules.peaceSeconds > 0)) {
+    ai.useSpawner(
+      createMercy({
+        rules: deathRules,
+        events,
+        dt: DT,
+        ai,
+        camp: { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire },
+        roams: (eid) => spawnedByZone.has(eid) || waves?.members().includes(eid) === true,
+        enemy: (eid) => {
+          const enemyId = ai.view(eid)?.enemyId;
+          return enemyId === undefined ? undefined : content.get(EnemyType, enemyId);
+        },
+        players: () => {
+          const out: { x: number; z: number }[] = [];
+          for (const eid of players.values()) {
+            if (Player.connected[eid] !== true) continue;
+            out.push({ x: Transform.x[eid] as number, z: Transform.z[eid] as number });
+          }
+          return out;
+        },
+        position: (eid) =>
+          ai.has(eid) && Combat.state[eid]?.action !== 'DEFEATED'
+            ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number }
+            : null,
+        walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
+        watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
+        despawn: (eid) => {
+          spawnedByZone.delete(eid);
+          sim.despawnCombatant(eid);
+        },
+      }),
+    );
   }
 
   // Wild chihuahua encounters (#64).

@@ -241,8 +241,6 @@ export async function createTransport(
               campClearRadius: 30,
               graceSeconds: 120,
               visitPlayer: true,
-              peaceAfterWakeSeconds: 45,
-              leaveAfterDown: true,
               dayHoldSeconds: 20,
             },
             enemiesPerPlayer: 1,

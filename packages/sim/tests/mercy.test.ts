@@ -1,0 +1,204 @@
+import { DeathRulesType, loadGameContent } from '@fch/content';
+import { INPUT_BUTTON, SERVER_TICK_HZ as TPS, type SimEvent } from '@fch/protocol';
+import { describe, expect, it } from 'vitest';
+import { FLAT_GROUND } from '../src/physics/static-world';
+import { createSim } from '../src/sim';
+
+/**
+ * A beaten player is let be (#394): whoever put them down goes away, by day and by night, and they
+ * wake to a moment's peace, unless they start it again themselves.
+ */
+
+const CONTENT = loadGameContent();
+const RULES = CONTENT.require(DeathRulesType, 'death-rules.player');
+const HOLLOWED = 'enemy.hollowed';
+
+function game(o: { rules?: Partial<typeof RULES>; players?: string[]; health?: number } = {}) {
+  const ids = o.players ?? ['ann'];
+  const sim = createSim({
+    seed: 'mercy',
+    mode: ids.length > 1 ? 'MULTIPLAYER' : 'SINGLE_PLAYER',
+    content: CONTENT,
+    staticWorld: FLAT_GROUND,
+    campfireOn: true,
+    nightWavesOn: true,
+    enemySpawns: true,
+    downedRulesOn: true,
+    deathRules: { ...RULES, ...o.rules },
+    config: {
+      light: { ambient: { DAY: 0, DUSK: 0, NIGHT: 0, DAWN: 0 } },
+      ...(o.health ? { combat: { playerHealthMax: o.health } } : {}),
+    },
+  });
+  const eid = Object.fromEntries(ids.map((id) => [id, sim.addPlayer(id, { displayName: id })]));
+  const events: SimEvent[] = [];
+  const spot: Record<string, { x: number; z: number }> = {};
+  let seq = 0;
+  /** `each` sees every tick; `buttons` are held by the first player. */
+  const run = (seconds: number, each?: () => void, buttons = 0) => {
+    for (let t = 0; t < seconds * TPS; t++) {
+      seq++;
+      for (const [i, id] of ids.entries()) {
+        const at = spot[id];
+        const m = sim.getPlayerMotion(id)!;
+        if (at) sim.setPlayerMotion(id, { ...m, x: at.x, z: at.z, vx: 0, vz: 0 });
+        sim.applyInput(id, {
+          seq,
+          tick: sim.tick + 1,
+          moveX: 0,
+          moveY: 0,
+          yaw: 0,
+          pitch: 0,
+          buttons: i === 0 ? buttons : 0,
+        });
+      }
+      sim.tickOnce();
+      events.push(...sim.events.drain());
+      each?.();
+    }
+  };
+  /** Night, the fire out, and a wave of four Hollowed on its way. */
+  const night = () => {
+    for (let i = 0; i < 4; i++) sim.mark!.add(eid[ids[0]!]!, 'LEFT_ALIVE', { enemyId: HOLLOWED });
+    sim.skipToPhase('NIGHT');
+    sim.campfire!.setLit(false);
+  };
+  const count = (type: SimEvent['type'], reason?: string) =>
+    events.filter(
+      (e) => e.type === type && (!reason || (e as { reason?: string }).reason === reason),
+    ).length;
+  return { sim, eid, spot, run, night, events, count };
+}
+
+describe('a beaten player is let be (#394)', () => {
+  it.each([
+    ['is put down again and again without these rules', { winnersLeave: false, peaceSeconds: 0 }],
+    ['is put down once or twice with them', {}],
+  ])('one who does nothing for two minutes of the night %s', (_name, rules) => {
+    const g = game({ rules });
+    g.night();
+    g.run(120);
+    const downs = g.count('PLAYER_DOWNED', 'DOWNED');
+    if ('winnersLeave' in rules) expect(downs).toBeGreaterThan(3);
+    else {
+      expect(downs).toBeGreaterThan(0);
+      expect(downs).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('those who put them down turn away at once, and are only taken away far off and unseen', () => {
+    const g = game();
+    g.night();
+    const last = new Map<number, number>();
+    const gone: number[] = [];
+    let atDown: number[] | null = null;
+    let left: number | null = null;
+    g.run(150, () => {
+      const me = g.sim.getPlayerMotion('ann')!;
+      const all = g.sim.snapshot().entities;
+      const here = g.sim.waves!.members();
+      for (const [eid, d] of last) {
+        if (here.includes(eid)) continue;
+        gone.push(d);
+        last.delete(eid);
+      }
+      for (const eid of here) {
+        const p = all[eid]?.transform;
+        if (!p) continue;
+        last.set(eid, Math.hypot(p.x - me.x, p.z - me.z));
+      }
+      const first = g.events.find((e) => e.type === 'PLAYER_DOWNED');
+      if (!first) return;
+      atDown ??= here.filter((eid) => (last.get(eid) ?? 99) < 4);
+      // Six seconds on, still lying there: every one of them has walked off.
+      if (g.sim.tick === first.tick + 6 * TPS)
+        left = Math.min(...atDown.map((eid) => last.get(eid) ?? 99));
+    });
+    expect(atDown!.length).toBeGreaterThan(0);
+    expect(left).toBeGreaterThan(6);
+    expect(gone.length).toBeGreaterThan(0);
+    for (const d of gone) expect(d).toBeGreaterThanOrEqual(24.5);
+  });
+
+  it('nobody walks past them while they are at peace: whoever comes near turns off', () => {
+    const g = game();
+    g.night();
+    let woke: number | null = null;
+    let least = Infinity;
+    const near = new Set<number>();
+    g.run(150, () => {
+      const e = g.events.at(-1);
+      if (woke === null && g.count('PLAYER_RESPAWNED') > 0) woke = g.sim.tick;
+      if (woke === null || !e || g.sim.tick > woke + RULES.peaceSeconds * TPS) return;
+      const me = g.sim.getPlayerMotion('ann')!;
+      const all = g.sim.snapshot().entities;
+      for (const eid of g.sim.waves!.members()) {
+        const p = all[eid]?.transform;
+        if (!p) continue;
+        const d = Math.hypot(p.x - me.x, p.z - me.z);
+        // Those who were there as they fell are on their way out.
+        if (g.sim.tick < woke + 10 * TPS && d < 10) near.add(eid);
+        if (!near.has(eid)) least = Math.min(least, d);
+      }
+    });
+    expect(woke).not.toBeNull();
+    expect(least).toBeGreaterThan(5);
+  });
+
+  it('they go for someone else who is still standing, and do not leave', () => {
+    const g = game({ players: ['ann', 'bob'], health: 40 });
+    g.spot.ann = { x: 0, z: 20 };
+    g.spot.bob = { x: 3, z: 20 };
+    g.night();
+    const downs = () => g.events.filter((e) => e.type === 'PLAYER_DOWNED' && e.reason === 'DOWNED');
+    while (downs().length < 2 && g.sim.tick < 200 * TPS) g.run(1 / TPS);
+    expect(downs()).toHaveLength(2);
+    expect(downs()[1]!.tick - downs()[0]!.tick).toBeLessThan(12 * TPS);
+  });
+
+  it('one that keeps a place of its own goes back to it, and is not taken away', () => {
+    const g = game({ health: 20 });
+    g.spot.ann = { x: 0, z: 40 };
+    const h = g.sim.spawnEnemy(HOLLOWED, { x: 0, z: 44 });
+    g.run(6);
+    expect(g.count('PLAYER_DOWNED', 'DOWNED')).toBe(1);
+    delete g.spot.ann;
+    g.run(60);
+    expect(g.sim.getAi(h)).toBeDefined();
+  });
+
+  it(`${RULES.peaceSeconds} s of peace after waking: near, but not after them, and then it is`, () => {
+    const g = game({ health: 20 });
+    g.spot.ann = { x: 0, z: 40 };
+    const h = g.sim.spawnEnemy(HOLLOWED, { x: 0, z: 44 });
+    while (g.count('PLAYER_RESPAWNED') === 0 && g.sim.tick < 40 * TPS) g.run(1 / TPS);
+    expect(g.count('PLAYER_RESPAWNED')).toBe(1);
+    const woke = g.sim.tick;
+    // Right beside it, in plain sight.
+    let after: number | null = null;
+    g.run(RULES.peaceSeconds + 20, () => {
+      const p = g.sim.snapshot().entities[h]!.transform!;
+      if (after === null) g.spot.ann = { x: p.x, z: p.z + 3 };
+      if (after === null && g.sim.getAi(h)!.state === 'CHASE') after = g.sim.tick - woke;
+    });
+    expect(after).not.toBeNull();
+    expect(after! / TPS).toBeGreaterThanOrEqual(RULES.peaceSeconds - 0.1);
+  });
+
+  it('the peace is over as soon as they strike', () => {
+    const g = game({ health: 20 });
+    g.spot.ann = { x: 0, z: 40 };
+    const h = g.sim.spawnEnemy(HOLLOWED, { x: 0, z: 44 });
+    while (g.count('PLAYER_RESPAWNED') === 0 && g.sim.tick < 40 * TPS) g.run(1 / TPS);
+    const near = () => {
+      const p = g.sim.snapshot().entities[h]!.transform!;
+      g.spot.ann = { x: p.x, z: p.z + 1.1 };
+    };
+    for (let i = 0; i < 20 && g.sim.getAi(h)!.state !== 'CHASE'; i++) {
+      g.run(1 / TPS, near, INPUT_BUTTON.ATTACK_LIGHT);
+      g.run(0.7, near);
+      if (['CHASE', 'ATTACK'].includes(g.sim.getAi(h)!.state)) break;
+    }
+    expect(['CHASE', 'ATTACK']).toContain(g.sim.getAi(h)!.state);
+  });
+});

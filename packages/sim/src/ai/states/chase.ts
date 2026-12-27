@@ -4,6 +4,7 @@ import {
   besieges,
   edgeSpot,
   FIRE_EDGE,
+  PROWL_EDGE,
   goesRound,
   placeInRow,
   turnedBack,
@@ -39,6 +40,8 @@ const PROWL_TICKS = 6;
 const PLACE_TICKS = 20;
 /** Light it avoids reaches no further than this past the fire's keep-out, metres. */
 const LIGHT_REACHES = 8;
+/** Struck from inside the light, it paces this much further out for a while, metres (#394). */
+const GIVES_GROUND = 1.8;
 /** About a player's body radius, metres: how far the target's edge lies inside its centre. */
 const TARGET_BODY = 0.35;
 
@@ -165,8 +168,12 @@ function besideFire(
   const near = edgeSpot(b, v, towards, FIRE_EDGE);
   const edge = near ? Math.hypot(near.x - out.x, near.z - out.z) : out.r + FIRE_EDGE;
   if (fromCentre >= edge) return false;
+  const back = v.tick < b.waryUntil ? GIVES_GROUND : 0;
   const ring = (a: number) =>
-    edgeSpot(b, v, a) ?? { x: out.x + Math.cos(a) * edge, z: out.z + Math.sin(a) * edge };
+    edgeSpot(b, v, a, PROWL_EDGE + back) ?? {
+      x: out.x + Math.cos(a) * (edge + back),
+      z: out.z + Math.sin(a) * (edge + back),
+    };
   if (edge - fromCentre - TARGET_BODY <= v.attackReach(b)) {
     goTo(b, near ?? ring(towards), 'RUN');
     b.face = null;
@@ -187,6 +194,7 @@ function besideFire(
   const off = wrap(place - mine);
   if (Math.abs(off) > swing) b.prowlDir = Math.sign(off);
   const next = mine + b.prowlDir * step;
-  goTo(b, ring(next), 'WALK');
+  const tooNear = back > 0 && Math.hypot(me.x - out.x, me.z - out.z) < edge + back / 2;
+  goTo(b, ring(next), tooNear ? 'RUN' : 'WALK');
   return true;
 }

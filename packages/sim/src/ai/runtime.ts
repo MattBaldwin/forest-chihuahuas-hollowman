@@ -17,6 +17,7 @@ import type { SimWorld } from '../systems/types';
 import {
   FLIER_STATES,
   goTo,
+  mostAware,
   provoked,
   withinLeash,
   type AiCache,
@@ -64,11 +65,6 @@ export interface AiCaches {
 }
 
 export interface AiDeps {
-  /**
-   * A player the enemies leave alone for now, although up (#393: the peace after waking).
-   * Absent: nobody is spared.
-   */
-  readonly spared?: (eid: number) => boolean;
   readonly world: SimWorld;
   readonly c: Components;
   /** Who is looking at what (#45): holds a stalker still, keeps spawns out of view. */
@@ -171,6 +167,19 @@ export interface AiRuntime {
   attackTurnRate(eid: number): number | undefined;
   /** Every AI enemy, in id order. */
   enemies(): number[];
+  /** Send it off to (x, z) for good (#394): it heeds no one, unless it is struck on the way. */
+  sendAway(eid: number, x: number, z: number): void;
+  /** Whether it is on its way out (`sendAway`). */
+  leaving(eid: number): boolean;
+  /**
+   * The hunters who have nobody but player `eid` to go for (#394): those after them, or with
+   * `within`, all that near to them (m), whether they know of them or not.
+   */
+  after(eid: number, within?: number): number[];
+  /** Whether enemies let player `eid` be now (`letBe`). */
+  atPeace(eid: number): boolean;
+  /** Enemies neither see nor hear player `eid` until `untilTick`, or until they strike (#394). */
+  letBe(eid: number, untilTick: number): void;
   /** A noise enemies can hear (#44): lures (#41) and anything else that makes one. */
   emitNoise(x: number, y: number, z: number, radius: number, source: number | null): void;
   /**
@@ -197,6 +206,8 @@ const DEG = Math.PI / 180;
 const FALL_SPEED = 9;
 /** A goal the fire keeps it from is moved this far outside the fire's keep-out, metres (#52). */
 const FIRE_EDGE = 0.25;
+/** Struck by someone the fire keeps it from, it keeps further out for this long, seconds (#394). */
+const WARY_SECONDS = 6;
 /** A goal that moved this far since a failed search is a new goal: no backoff, metres. */
 const RETRY_MOVED = 2;
 
@@ -259,6 +270,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   const pathQueue: number[] = [];
   const counters: AiCounters = { perceptions: 0, rays: 0, pathSearches: 0, pathNodes: 0 };
   const ticksIn = (seconds: number) => Math.round(seconds / deps.dt);
+  /** Players enemies let be, and until when (#394). */
+  const peace = new Map<number, number>();
+  const letBe = (eid: number) => {
+    const until = peace.get(eid);
+    return until !== undefined && tickNow < until;
+  };
+  const loud = (noise: Parameters<typeof noises.emit>[0]) => {
+    if (noise.source === null || !letBe(noise.source)) noises.emit(noise);
+  };
   let tickNow = 0;
   const spawners: ((tick: number) => void)[] = [];
 
@@ -273,9 +293,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         };
   deps.events.on('ATTACK_STARTED', (e) => {
     const p = at(e.entityId);
-    if (p) noises.emit({ ...p, radius: config.noise.attack, source: e.entityId, tick: e.tick });
+    if (p) loud({ ...p, radius: config.noise.attack, source: e.entityId, tick: e.tick });
   });
   deps.events.on('ENTITY_DAMAGED', (e) => {
+    // Whoever strikes first has no more peace.
+    if (e.sourceId !== null && e.sourceId !== e.entityId) peace.delete(e.sourceId);
     const p = at(e.entityId);
     const from = e.sourceId === null ? null : at(e.sourceId);
     const struck =
@@ -288,8 +310,19 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     }
     // A blow provokes a `GUARDED` one at once (#64): no warning for a hit.
     const b = brains.get(e.entityId);
+    // On its way out it turns on whoever strikes it (#394).
+    if (b?.leaving && struck && p) {
+      b.leaving = false;
+      b.returning = false;
+      b.home = { x: p.x, z: p.z };
+    }
     // Struck while it waits its turn, it answers; an attack that was blocked is over (#372).
     if (b && b.turn === null && e.sourceId === b.target) b.answers = true;
+    // Struck by someone the fire keeps it from, it gives ground (#394).
+    if (b && from && insideKeepOut(keepOut(b), from.x, from.z)) {
+      b.waryUntil = e.tick + ticksIn(WARY_SECONDS);
+      b.prowlAgain = e.tick;
+    }
     const by = e.sourceId === null ? undefined : brains.get(e.sourceId);
     if (by && e.blocked) {
       by.turn = null;
@@ -359,7 +392,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     rng,
     ticks: ticksIn,
     position: at,
-    targetable: (eid) => isTargetable(c, eid) && deps.spared?.(eid) !== true,
+    targetable: (eid) => isTargetable(c, eid) && !letBe(eid),
     healthShare: (eid) => (Health.current[eid] ?? 0) / Math.max(1e-6, Health.max[eid] ?? 1),
     toBody(a, b) {
       const pa = at(a);
@@ -729,7 +762,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     if (!me || !there) return [];
     const alerted: number[] = [];
     for (const o of brains.values()) {
-      if (o === b || Combat.faction[o.eid] !== Combat.faction[b.eid]) continue;
+      if (o === b || o.leaving || Combat.faction[o.eid] !== Combat.faction[b.eid]) continue;
       if (o.state === 'CHASE' || o.state === 'ATTACK' || o.state === 'STUNNED') continue;
       if (o.state === 'FLEE' || Combat.state[o.eid]?.action === 'DEFEATED') continue;
       const p = at(o.eid);
@@ -768,7 +801,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   function gatherFighters(): Candidate[] {
     const out: Candidate[] = [];
     for (const eid of query(world, [Combat, Health, Transform, Hitbox])) {
-      if (!isTargetable(c, eid) || deps.spared?.(eid) === true) continue;
+      if (!isTargetable(c, eid) || letBe(eid)) continue;
       out.push({
         eid,
         x: Transform.x[eid] as number,
@@ -785,7 +818,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     for (const eid of query(world, [c.Player, c.Mover, Transform])) {
       if (c.Mover.mode[eid] !== 'SPRINT' || c.Player.connected[eid] !== true) continue;
       const p = at(eid) as { x: number; y: number; z: number };
-      noises.emit({ ...p, radius: config.noise.sprint, source: eid, tick });
+      loud({ ...p, radius: config.noise.sprint, source: eid, tick });
     }
   }
 
@@ -817,6 +850,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     );
     switch (response.kind) {
       case 'STUNNED_BY':
+        // One sent away is not held where it is (#394).
+        if (b.leaving) return undefined;
         if (b.lit >= response.threshold && tickNow >= b.stunReadyAt && b.state !== 'STUNNED') {
           b.until = tickNow + ticksIn(response.stunMs / 1000);
           b.stunReadyAt = b.until + ticksIn(response.cooldownMs / 1000);
@@ -1461,11 +1496,44 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     summon(eid, x, z) {
       const b = brains.get(eid);
-      if (!b) return;
+      // One sent away for good is not called back.
+      if (!b || b.leaving) return;
       b.home = { x, z };
       b.summoned = true;
       b.returning = true;
       enter(b, 'PATROL');
+    },
+    sendAway(eid, x, z) {
+      const b = brains.get(eid);
+      if (!b) return;
+      b.target = null;
+      b.lastKnown = null;
+      b.awareness.clear();
+      b.leaving = true;
+      runtime.setHome(eid, x, z);
+    },
+    leaving: (eid) => brains.get(eid)?.leaving === true,
+    after(eid, within) {
+      const out: number[] = [];
+      const there = at(eid);
+      for (const b of brains.values()) {
+        if (b.def.ai.temperament !== 'HUNTER' || b.leaving) continue;
+        if (within === undefined) {
+          if (b.target !== eid && (b.awareness.get(eid) ?? 0) < config.alertAwareness) continue;
+        } else {
+          const p = at(b.eid);
+          if (!p || !there || Math.hypot(p.x - there.x, p.z - there.z) > within) continue;
+        }
+        const other = mostAware(b, view);
+        if (other && other.eid !== eid && other.awareness >= config.alertAwareness) continue;
+        out.push(b.eid);
+      }
+      return out;
+    },
+    atPeace: (eid) => letBe(eid),
+    letBe(eid, untilTick) {
+      if (untilTick > tickNow) peace.set(eid, untilTick);
+      else peace.delete(eid);
     },
     expose(eid, on) {
       if (on) exposed.add(eid);
@@ -1508,6 +1576,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         turnUntil: -1,
         turnAt: -1,
         answers: false,
+        waryUntil: 0,
+        leaving: false,
         lunged: 0,
         lungeOf: -1,
         targetWas: null,

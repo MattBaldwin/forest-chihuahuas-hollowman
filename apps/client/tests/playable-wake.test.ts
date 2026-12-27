@@ -35,8 +35,6 @@ describe('playable build 1: waking by day', () => {
         campClearRadius: 30,
         graceSeconds: 120,
         visitPlayer: true,
-        peaceAfterWakeSeconds: 45,
-        leaveAfterDown: true,
         dayHoldSeconds: 20,
       },
       config: { ai: { population: { perPlayer: 1 } } },
