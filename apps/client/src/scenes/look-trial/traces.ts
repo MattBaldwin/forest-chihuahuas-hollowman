@@ -2,7 +2,7 @@ import { type Footprint, Footprints } from './footprints';
 import { createRng, type Rng } from '@fch/shared';
 import { type BufferGeometry, Color, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Builder, plank, tube, mound } from './builder';
+import { Builder, plank, sheetOf, tube, mound } from './builder';
 import {
   CAMP,
   CAMPSITE,
@@ -17,7 +17,8 @@ import type { Tree } from './grove';
 import { FIXED, fillViews, type Lure } from './lures';
 import { slab } from './rocks';
 import { CLOTH_UV, PANE_UV, PEG_UV } from './material';
-import { chair, tent } from './set';
+import { CANVAS, chair, tent } from './set';
+import { binding, branch, scrap } from './sticks';
 
 /**
  * What people left in the forest (#315), scattered by rule: wherever you stand there is something
@@ -98,12 +99,6 @@ function cloth(
       b.quad(o, o + cols + 1, o + cols + 2, o + 1);
     }
   b.smoothNormals(from);
-}
-
-/** Marks a whole piece as cloth. */
-function asCloth(g: BufferGeometry): void {
-  const uv = g.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, CLOTH_UV, CLOTH_UV);
 }
 
 /** A flat face with its own normal. */
@@ -272,66 +267,113 @@ function washing(): Trace {
 }
 
 /** A figure of branches and twine, taller than a person, with a ring where its chest should be. */
-function effigy(): Trace {
-  const b = new Builder();
+function effigy(plain = false): Trace {
+  const b = new Builder(plain);
   const rng = createRng('look-trial/effigy');
-  const j = () => rng.float(-0.05, 0.05);
-  rod(b, [V(0, -0.3, 0), V(0.03, 0.9, 0)], 0.05, WOOD, 7, 0.9);
+  const j = (d = 0.05) => rng.float(-d, d);
+  const dark = WOOD.clone().multiplyScalar(0.82);
+  // One leg is the stake it stands on; the other was a forked branch.
+  branch(b, rng, [V(0.02, -0.3, 0), V(-0.05, 0.45, 0.04), V(0.03, 1.12, 0)], {
+    color: WOOD,
+    from: 0.062,
+    to: 0.045,
+    sides: 8,
+    forks: 1,
+    twig: 0.2,
+  });
   for (const s of [-1, 1]) {
-    // Legs, then arms that hang too long.
-    rod(b, [V(s * 0.3, -0.1, j()), V(s * 0.2, 0.5, 0.03), V(0.02, 1.02, 0)], 0.034, WOOD, 6);
-    rod(
+    branch(b, rng, [V(s * 0.03, 1.08, 0), V(s * 0.25, 0.52, 0.1), V(s * 0.27, -0.12, j())], {
+      color: dark,
+      from: 0.05,
+      to: 0.03,
+      sides: 7,
+      forks: 2,
+      twig: 0.15,
+    });
+    // Arms that hang too long, the elbows bent the wrong way.
+    const wrist = V(s * 0.66, 0.66, 0.24);
+    const arm = branch(
       b,
-      [V(0, 1.9, 0), V(s * 0.46, 1.86, 0.03), V(s * 0.62, 1.3, 0.1), V(s * 0.6, 0.62, 0.2)],
-      0.036,
-      WOOD,
-      6,
-      0.45,
+      rng,
+      [V(-s * 0.06, 1.93, 0), V(s * 0.46, 1.9 + s * 0.05, -0.04), V(s * 0.64, 1.28, -0.08), wrist],
+      { color: WOOD, from: 0.05, to: 0.022, sides: 7, forks: 3, twig: 0.2 },
     );
-    for (let k = 0; k < 4; k++)
-      rod(
+    binding(b, rng, arm.getPoint(0.36), arm.getTangent(0.36), 0.05, ROPE, 3);
+    binding(b, rng, wrist, arm.getTangent(1), 0.032, ROPE, 3);
+    // Fingers: twigs of all lengths, each bent at its own joint.
+    for (let k = 0; k < 5; k++) {
+      const a = (k - 2) * 0.32 + j(0.12);
+      const long = 0.24 + 0.16 * Math.sin(1 + k * 1.1) + j(0.04);
+      const joint = V(wrist.x + Math.sin(a) * long * 0.62, wrist.y - long * 0.45, 0.28 + j(0.06));
+      branch(
         b,
-        [V(s * 0.6, 0.66, 0.19), V(s * (0.5 + 0.08 * k), 0.4 + j(), 0.24 + j())],
-        0.01,
-        PALE,
-        4,
+        rng,
+        [wrist, joint, V(joint.x + Math.sin(a) * 0.03, joint.y - long * 0.6, joint.z + 0.06)],
+        { color: PALE, from: 0.013, to: 0.004, sides: 4, crooked: 0.02 },
       );
-  }
-  // The ring: three hoops of twigs, and nothing inside.
-  for (let h = 0; h < 3; h++) {
-    const hoop: Vector3[] = [];
-    for (let i = 0; i <= 14; i++) {
-      const a = (i / 14) * 6.283;
-      const r = 0.25 + 0.02 * h + 0.018 * Math.sin(a * 5 + h * 2);
-      hoop.push(V(Math.cos(a) * r, 1.45 + Math.sin(a) * r * 1.35, 0.03 * (h - 1) + j() * 0.5));
     }
-    rod(b, hoop, 0.021, h === 1 ? PALE : WOOD, 5, 1);
+    scrap(b, rng, arm.getPoint(0.55), 0.42 + j(0.12), 0.13, c('#6d6250'), CLOTH_UV);
   }
-  rod(b, [V(0.01, 1.78, 0), V(-0.02, 2.2, 0.03)], 0.03, WOOD, 6);
-  // A bundle for a head, bound, tilted, with antlers of bare twig.
-  tube(
-    b,
-    [0, 0.25, 0.6, 0.85, 1].map((t) => ({
-      at: V(-0.03 - 0.06 * t, 2.08 + 0.36 * t, 0.03 + 0.05 * t),
-      radius: 0.02 + 0.12 * Math.sin(Math.PI * (0.12 + 0.8 * t)),
-      color: t === 0.25 || t === 0.6 ? ROPE : PALE,
-    })),
-    9,
-    (a) => 1 + 0.12 * Math.sin(a * 6),
-  );
-  for (const s of [-1, 1])
-    for (const [x, y] of [
-      [0.32, 2.72],
-      [0.16, 2.86],
-    ] as const)
-      rod(
-        b,
-        [V(-0.07, 2.38, 0.06), V(s * x * 0.7 - 0.05, 2.5, 0.05), V(s * x - 0.05, y + j(), 0.02)],
-        0.014,
-        WOOD,
-        4,
-        0.4,
+  // The ring: withies twisted round each other, ends sticking out, and nothing inside.
+  for (let h = 0; h < 4; h++) {
+    const turn = h * 1.7;
+    const hoop: Vector3[] = [];
+    for (let i = 0; i <= 9; i++) {
+      const a = turn + (i / 9) * 6.6;
+      const r = 0.25 + 0.03 * Math.sin(a * 2.5 + h * 2) + j(0.012);
+      hoop.push(
+        V(Math.cos(a) * r, 1.47 + Math.sin(a) * r * 1.32, 0.05 * Math.sin(a * 3 + h * 1.6)),
       );
+    }
+    branch(b, rng, hoop, {
+      color: h % 2 ? PALE : WOOD,
+      from: 0.022,
+      to: 0.01,
+      sides: 5,
+      crooked: 0.006,
+      forks: 2,
+      twig: 0.12,
+    });
+  }
+  const across = V(1, 0.2, 0);
+  binding(b, rng, V(0.02, 1.12, 0), V(0.05, 1, 0), 0.07, ROPE, 5);
+  binding(b, rng, V(0, 1.86, 0), across, 0.06, ROPE, 4);
+  scrap(b, rng, V(0.05, 1.12, 0.05), 0.5, 0.16, c('#7c3327'), CLOTH_UV);
+  const neck = branch(b, rng, [V(0.01, 1.78, 0), V(-0.05, 2.02, 0.02), V(-0.03, 2.24, 0.05)], {
+    color: WOOD,
+    from: 0.042,
+    to: 0.03,
+  });
+  binding(b, rng, neck.getPoint(0.72), neck.getTangent(0.72), 0.045, ROPE, 4);
+  // The head: a sheaf of twigs bent over and tied, hollow where a face would be.
+  for (let i = 0; i < 9; i++) {
+    const a = 0.75 + (i / 8) * 4.8 + 0.8;
+    const [x, z] = [Math.sin(a) * 0.135, Math.cos(a) * 0.12];
+    branch(
+      b,
+      rng,
+      [
+        V(-0.03, 2.16, 0.05),
+        V(-0.05 + x, 2.3 + j(0.02), 0.05 + z),
+        V(-0.07 + x * 0.95, 2.46 + j(0.03), 0.05 + z * 0.95),
+        V(-0.09 + x * 0.3 + j(0.03), 2.6 + j(0.05), 0.06 + z * 0.3),
+      ],
+      { color: i % 3 ? PALE : dark, from: 0.022, to: 0.009, sides: 5, crooked: 0.012 },
+    );
+  }
+  binding(b, rng, V(-0.085, 2.56, 0.06), V(-0.1, 1, 0), 0.055, ROPE, 3);
+  // Antlers of bare branch, no two alike.
+  for (const s of [-1, 1])
+    branch(
+      b,
+      rng,
+      [
+        V(-0.08, 2.5, 0.05),
+        V(s * 0.24 - 0.06, 2.66 + j(), 0.02),
+        V(s * 0.4 - 0.05, 3.02 + j(), 0.05),
+      ],
+      { color: dark, from: 0.03, to: 0.007, sides: 5, forks: 4, twig: 0.26 },
+    );
   return { shape: b.geometry(), clear: 1.8, solid: 0.4 };
 }
 
@@ -709,12 +751,11 @@ function pack(): Trace {
 
 /** One more chair, on its own, much too close to a tree. It faces the trunk. */
 function loneChair(): Trace {
-  const { wood, cloth: seat } = chair('#cfc3a2');
+  const { wood, cloth: seat } = chair(CANVAS);
   const b = new Builder();
   rod(b, [V(0, -0.2, 1.05), V(0.03, 1.1, 1.02), V(-0.05, 2.3, 1.08)], 0.12, c('#54433a'), 9);
   rod(b, [V(0.02, 1.7, 1.04), V(0.5, 2.0, 1), V(0.8, 2.05, 1.05)], 0.04, c('#54433a'), 6);
   const lamp = lantern(b, V(0.66, 2.02, 1.02));
-  asCloth(seat!);
   const shape = mergeGeometries([wood, seat!, b.geometry()])!;
   return { shape, clear: 1.9, solid: 0.7, lies: 0.4, lamp, flame: flame(lamp) };
 }
@@ -827,19 +868,25 @@ function notices(): Trace {
 
 /** Boots set down one behind the other, neatly, walking off the way into the trees. */
 function boots(): Trace {
-  const parts = [0, 1, 2, 3, 4, 5].map((i) => {
-    const g = upright();
-    g.rotateY(Math.PI + (i % 2 ? 0.16 : -0.12));
-    g.translate(i % 2 ? 0.13 : -0.13, 0, 0.75 - i * 0.42);
-    return g;
-  });
-  return { shape: mergeGeometries(parts)!, clear: 1.25, solid: 0.4 };
+  const row = (plain: boolean) =>
+    mergeGeometries(
+      [0, 1, 2, 3, 4, 5].map((i) => {
+        const g = upright(plain);
+        g.rotateY(Math.PI + (i % 2 ? 0.16 : -0.12));
+        g.translate(i % 2 ? 0.13 : -0.13, 0, 0.75 - i * 0.42);
+        return g;
+      }),
+    )!;
+  return { shape: row(false), far: row(true), clear: 1.25, solid: 0.4 };
 }
 
 /** One pair, side by side, and a candle in a jar by the heels. */
-export function leftBoots(): { shape: BufferGeometry; flame: BufferGeometry } {
+export function leftBoots(plain = false): { shape: BufferGeometry; flame: BufferGeometry } {
   const pair = [-1, 1].map((s) => {
-    const g = upright();
+    const ends = new Builder();
+    if (!plain) laceEnds(ends, s > 0);
+    ends.uv.fill(PLAIN);
+    const g = plain ? upright(true) : mergeGeometries([upright(), ends.geometry()])!;
     g.rotateY(s * 0.05);
     g.translate(s * 0.09, 0, 0);
     return g;
@@ -871,88 +918,240 @@ export function leftBoots(): { shape: BufferGeometry; flame: BufferGeometry } {
   return { shape: mergeGeometries([...pair, b.geometry()])!, flame: f.geometry() };
 }
 
-/** One boot on its sole, toe to +z, empty: outlines of a foot stacked from the sole to the cuff. */
-function upright(): BufferGeometry {
+/** A boot nobody stands in: its shaft leans back and to one side, more towards the top. */
+const slump = (p: Vector3, y = p.y): Vector3 => {
+  const k = Math.max(0, y - 0.11) / 0.22;
+  p.x += 0.014 * k * k;
+  p.z -= 0.022 * k * k;
+  return p;
+};
+
+/**
+ * A boot's outlines, stacked from the sole to the cuff: height, middle, half length, half width, and
+ * what it is there.
+ */
+const BOOT = [
+  [0, 0.09, 0.148, 0.05, 'sole'],
+  [0.012, 0.09, 0.155, 0.058, 'sole'],
+  [0.027, 0.09, 0.154, 0.058, 'sole'],
+  [0.028, 0.088, 0.146, 0.051, 'welt'],
+  [0.036, 0.088, 0.147, 0.053, 'hide'],
+  [0.062, 0.086, 0.145, 0.057, 'worn'],
+  [0.078, 0.079, 0.138, 0.056, 'worn'],
+  [0.092, 0.068, 0.124, 0.052, 'hide'],
+  [0.104, 0.054, 0.108, 0.048, 'crease'],
+  [0.118, 0.042, 0.096, 0.049, 'worn'],
+  [0.132, 0.029, 0.082, 0.046, 'crease'],
+  [0.148, 0.02, 0.075, 0.049, 'hide'],
+  [0.165, 0.011, 0.066, 0.045, 'crease'],
+  [0.188, 0.004, 0.066, 0.05, 'hide'],
+  [0.24, -0.002, 0.062, 0.049, 'worn'],
+  [0.29, -0.004, 0.068, 0.058, 'hide'],
+  [0.31, -0.004, 0.075, 0.065, 'worn'],
+  [0.335, -0.004, 0.074, 0.064, 'worn'],
+  [0.334, -0.004, 0.062, 0.052, 'inside'],
+  [0.2, -0.004, 0.04, 0.034, 'inside'],
+  [0.2, -0.004, 0.001, 0.001, 'inside'],
+] as const;
+/** The part of its outline a boot is laced over, either side of straight ahead (radians). */
+const THROAT = 0.5;
+
+/** Where the leather is at height `y`, `a` round from its right side; `out`: this far off it (m). */
+function onBoot(y: number, a: number, out = 0): Vector3 {
+  let k = 1;
+  while (k < 17 && BOOT[k]![0] < y) k++;
+  const [low, high] = [BOOT[k - 1]!, BOOT[k]!];
+  const t = Math.min(1, Math.max(0, (y - low[0]) / Math.max(1e-6, high[0] - low[0])));
+  const [mid, long, wide] = [1, 2, 3].map(
+    (n) => (low[n] as number) + ((high[n] as number) - (low[n] as number)) * t,
+  );
+  return bootAt(y, a, mid!, long! + out, wide! + out);
+}
+
+function bootAt(y: number, a: number, mid: number, long: number, wide: number): Vector3 {
+  // Broad at the toe, drawn in at the heel. The leather gives unevenly, and the cuff dips in front.
+  const w = wide * (1 + 0.16 * Math.sin(a) * (y < 0.12 ? 1 : 0));
+  const give = y > 0.1 && y < 0.3 ? 1 + 0.04 * Math.sin(a * 2 + y * 60) : 1;
+  const h = y > 0.3 ? y - 0.018 * Math.max(0, Math.sin(a)) ** 3 : y;
+  return slump(V(Math.cos(a) * w * give, h, mid + Math.sin(a) * long * give));
+}
+
+/** One boot on its sole, toe to +z, empty. */
+function upright(plain = false): BufferGeometry {
   const b = new Builder();
-  const [hide, worn, sole] = [c('#6f4126'), c('#8f5a36'), c('#241d1a')];
-  const rings = [
-    // height, middle, half length, half width
-    [0, 0.09, 0.15, 0.05, sole],
-    [0.026, 0.09, 0.154, 0.056, sole],
-    [0.027, 0.088, 0.146, 0.05, sole],
-    [0.034, 0.088, 0.146, 0.051, hide],
-    [0.066, 0.085, 0.144, 0.054, worn],
-    [0.09, 0.072, 0.128, 0.052, worn],
-    [0.115, 0.046, 0.1, 0.048, hide],
-    [0.15, 0.018, 0.074, 0.046, hide],
-    [0.2, 0, 0.062, 0.048, hide],
-    [0.29, -0.006, 0.066, 0.055, hide],
-    [0.31, -0.006, 0.071, 0.06, worn],
-    [0.335, -0.006, 0.07, 0.059, worn],
-    [0.334, -0.006, 0.058, 0.047, BLACK],
-    [0.2, -0.004, 0.04, 0.034, BLACK],
-    [0.2, -0.004, 0.001, 0.001, BLACK],
-  ] as const;
-  const sides = 14;
-  for (const [y, z, long, wide, k] of rings)
+  const rng = createRng('look-trial/boot');
+  const dye = {
+    sole: c('#3d332b'),
+    welt: c('#b08a5a'),
+    hide: c('#6f4126'),
+    worn: c('#925d38'),
+    crease: c('#653a22'),
+    inside: BLACK,
+  };
+  const mud = c('#5b4a34');
+  const sides = plain ? 8 : 22;
+  // From further off without its sole's edge, its creases and its laces.
+  const drawn = plain ? [0, 4, 5, 7, 11, 13, 16, 17, 19, 20].map((k) => BOOT[k]!) : BOOT;
+  for (const [y, mid, long, wide, part] of drawn)
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * 6.2832;
-      // Broad at the toe, drawn in at the heel.
-      const w = wide * (1 + 0.16 * Math.sin(a) * (y < 0.12 ? 1 : 0));
-      b.vertex(V(Math.cos(a) * w, y, z + Math.sin(a) * long), V(0, 1, 0), k, PLAIN, PLAIN);
+      const ahead = Math.abs(a - Math.PI / 2);
+      // Lugs stand out all round the sole.
+      const lug = !plain && part === 'sole' ? (i % 2 ? 0.0028 : -0.0028) : 0;
+      // Between its laced edges the leather gives way to the tongue, set back and darker.
+      const throat =
+        !plain && ahead < THROAT * 0.75 && y > 0.1 && y < 0.3 && part !== 'inside' ? 0.005 : 0;
+      const at = bootAt(y, a, mid, long + lug - throat, wide + lug - throat);
+      const k = dye[part].clone();
+      if (throat) k.multiplyScalar(0.62);
+      if (part !== 'inside' && !plain) {
+        // Worn pale at the toe and the heel, stained dark in patches, muddy up from the ground.
+        const blotch = Math.sin(a * 3 + y * 47) * Math.sin(a * 5 - y * 71 + 1.3);
+        k.multiplyScalar(1 + 0.1 * blotch + rng.float(-0.09, 0.09));
+        if (part !== 'sole')
+          k.lerp(dye.welt, 0.3 * Math.max(0, 1 - ahead / 0.5) * (y < 0.08 ? 1 : 0));
+        const splash = 0.05 + 0.03 * Math.sin(a * 4 + 0.7) + 0.02 * Math.sin(a * 9);
+        k.lerp(mud, 0.6 * Math.max(0, 1 - y / splash));
+      }
+      // Grain, from the timber's own picture.
+      b.vertex(
+        at,
+        V(0, 1, 0),
+        k,
+        plain ? PLAIN : 0.3 + at.x * 0.7,
+        plain ? PLAIN : (y + at.z) * 0.7,
+      );
     }
-  for (let k = 0; k < rings.length - 1; k++)
+  for (let k = 0; k < drawn.length - 1; k++)
     for (let i = 0; i < sides; i++) {
       const o = k * (sides + 1) + i;
       b.quad(o, o + sides + 1, o + sides + 2, o + 1);
     }
   b.smoothNormals();
-  const from = b.count;
-  for (let i = 0; i < 5; i++) {
-    const [y, z] = [0.108 + i * 0.036, [0.15, 0.108, 0.082, 0.067, 0.063][i]!];
-    rod(b, [V(-0.03, y, z - 0.008), V(0.03, y + 0.014, z)], 0.0045, PALE, 4, 1);
+  // The outline closes: no crease down the side where it begins.
+  for (let k = 0; k < drawn.length; k++) {
+    const [p, q] = [k * (sides + 1) * 3, (k * (sides + 1) + sides) * 3];
+    const n = V(0, 0, 0);
+    for (const o of [p, q]) n.add(V(b.normal[o]!, b.normal[o + 1]!, b.normal[o + 2]!));
+    n.normalize();
+    for (const o of [p, q]) [b.normal[o], b.normal[o + 1], b.normal[o + 2]] = [n.x, n.y, n.z];
   }
-  rod(b, [V(0.02, 0.27, 0.06), V(0.05, 0.2, 0.085), V(0.055, 0.12, 0.09)], 0.004, PALE, 4, 1);
+  if (plain) return b.geometry();
+  const from = b.count;
+  const front = Math.PI / 2;
+  const lace = (points: Vector3[], radius = 0.0032) => rod(b, points, radius, c('#cdbd97'), 4, 1);
+  // Laced crosswise, lying on the leather from eyelet to eyelet.
+  const rows = [0.112, 0.143, 0.176, 0.21, 0.246, 0.28];
+  rows.forEach((y, i) => {
+    for (const s of [-1, 1]) {
+      const eye = front + s * THROAT;
+      rod(b, [onBoot(y, eye, -0.002), onBoot(y, eye, 0.004)], 0.0062, c('#8c7a55'), 6, 1);
+      const next = rows[i + 1];
+      if (next === undefined) continue;
+      lace(
+        [0, 0.25, 0.5, 0.75, 1].map((t) =>
+          onBoot(
+            y + (next - y) * t,
+            eye - 2 * s * THROAT * t,
+            0.004 + (s > 0 ? 0.003 : 0) * Math.sin(Math.PI * t),
+          ),
+        ),
+      );
+    }
+  });
+  // The leather's edge either side of them, sewn double.
+  for (const s of [-1, 1])
+    rod(
+      b,
+      [0.1, 0.125, 0.15, 0.18, 0.22, 0.26, 0.3].map((y) => onBoot(y, front + s * THROAT * 0.76, 0)),
+      0.0028,
+      dye.worn,
+      4,
+      1,
+    );
   for (let i = from; i < b.count; i++) b.uv[i * 2] = b.uv[i * 2 + 1] = PLAIN;
   return b.geometry();
 }
 
+/** How the ends of a boot's laces fall: over the leather and down, `loose` onto the ground. */
+function laceEnds(b: Builder, loose: boolean): void {
+  for (const s of [-1, 1]) {
+    const fall = [
+      onBoot(0.28, Math.PI / 2 + s * THROAT, 0.004),
+      onBoot(0.255, Math.PI / 2 - s * 0.1, 0.009),
+      onBoot(0.225, Math.PI / 2 - s * 0.55, 0.007),
+      onBoot(0.17, Math.PI / 2 - s * 0.8, 0.006),
+      onBoot(0.125, Math.PI / 2 - s * (0.85 + 0.1 * s), 0.006),
+    ];
+    if (loose)
+      fall.push(
+        onBoot(0.07, Math.PI / 2 - s * 0.95, 0.008),
+        V(-s * 0.085, 0.016, 0.16),
+        V(-s * 0.13, 0.015, 0.21),
+      );
+    rod(b, fall, 0.0032, c('#cdbd97'), 4, 1);
+  }
+}
+
 /** Flat stones piled with care, and a figure of twigs sat on top, looking at the way. */
-function cairn(): Trace {
-  const b = new Builder();
+function cairn(plain = false): Trace {
+  const b = new Builder(plain);
   const rng = createRng('look-trial/cairn');
   const pile: BufferGeometry[] = [];
-  let y = 0;
+  // Bedded in the earth, not laid on the grass.
+  let y = -0.04;
   for (let i = 0; i < 6; i++) {
     // Each a stone of its own, flat, lying a little off the one below.
     const r = 0.36 * 0.8 ** i * rng.float(0.92, 1.1);
     const flat = rng.float(0.2, 0.27);
-    const g = slab(`cairn${i}`);
+    const g = slab(`cairn${i}`, plain);
     g.rotateY(rng.float(0, 6));
     g.scale(r, r * flat * 2, r * rng.float(0.8, 0.95));
-    g.rotateZ(rng.float(-0.05, 0.05));
-    g.translate(rng.float(-0.04, 0.04), y + r * flat, rng.float(-0.03, 0.03));
-    const grain = g.getAttribute('uv');
-    for (let k = 0; k < grain.count; k++) grain.setXY(k, PLAIN, PLAIN);
+    // It leans the way the one below lets it.
+    g.rotateZ(rng.float(-0.09, 0.09));
+    g.translate(rng.float(-0.055, 0.055), y + r * flat, rng.float(-0.045, 0.045));
     pile.push(g);
     y += r * flat * 1.9;
   }
-  const stick = (from: Vector3, to: Vector3, r = 0.016) => rod(b, [from, to], r, BONE, 5, 0.7);
-  const hip = V(0, y + 0.05, 0.02);
-  const neck = V(0, y + 0.36, -0.02);
-  stick(hip, neck, 0.024);
+  const old = BONE.clone().lerp(WOOD, 0.35);
+  const o = (from: number, to: number, forks = 0, color = BONE) => ({
+    color,
+    from,
+    to,
+    sides: 5,
+    crooked: 0.045,
+    forks,
+    twig: 0.06,
+  });
+  const hip = V(0, y + 0.04, 0.02);
+  const neck = V(0.01, y + 0.36, -0.01);
+  branch(b, rng, [hip, V(-0.015, y + 0.2, -0.03), neck], o(0.021, 0.017, 0, old));
   for (const s of [-1, 1]) {
-    rod(b, [hip, V(s * 0.09, y + 0.07, 0.2), V(s * 0.1, y - 0.16, 0.24)], 0.016, BONE, 5);
-    rod(
-      b,
-      [V(0, y + 0.3, 0), V(s * 0.16, y + 0.2, 0.03), V(s * 0.12, y + 0.06, 0.16)],
-      0.014,
-      BONE,
-      5,
-    );
+    // Its legs hang over the edge; it holds its knees.
+    const knee = V(s * 0.09, y + 0.09, 0.19);
+    branch(b, rng, [hip, knee, V(s * 0.1, y - 0.17, 0.23)], o(0.017, 0.006, 1));
+    const hand = V(s * 0.1, y + 0.12, 0.18);
+    branch(b, rng, [V(-s * 0.03, y + 0.31, 0), V(s * 0.16, y + 0.23, 0.02), hand], {
+      ...o(0.013, 0.006),
+      color: s > 0 ? old : BONE,
+    });
+    for (let k = -1; k <= 1; k++)
+      branch(b, rng, [hand, V(s * 0.1 + k * 0.022, y + 0.07, 0.225)], {
+        ...o(0.0045, 0.002),
+        sides: 3,
+      });
   }
-  rod(b, [neck, V(0.01, y + 0.44, 0), V(0.02, y + 0.53, 0.01)], 0.05, PALE, 7, 0.7);
-  rod(b, [V(-0.05, y + 0.31, 0), V(0.05, y + 0.31, 0)], 0.03, c('#a3342a'), 6, 1);
+  // A forked twig bent round for a head, tipped as if it listened.
+  branch(
+    b,
+    rng,
+    [0, 1.2, 2.5, 3.8, 5.1, 6.1].map((a) =>
+      V(0.035 + 0.055 * Math.sin(a), y + 0.445 - 0.075 * Math.cos(a), 0.01),
+    ),
+    { ...o(0.012, 0.007, 1), crooked: 0.01 },
+  );
+  binding(b, rng, neck, V(0.1, 1, 0), 0.026, c('#a3342a'), 3);
+  scrap(b, rng, V(0.02, y + 0.35, 0.02), 0.16, 0.05, c('#a3342a'), CLOTH_UV);
   return { shape: mergeGeometries([...pile, b.geometry()])!, clear: 0.95, solid: 0.4 };
 }
 
@@ -1062,9 +1261,9 @@ function lodge(): Trace {
 export const TRACES = {
   lanternPost,
   washing,
-  effigy,
+  effigy: () => ({ ...effigy(), far: effigy(true).shape }),
   boots,
-  cairn,
+  cairn: () => ({ ...cairn(), far: cairn(true).shape }),
   cabin,
   shelter,
   pack,
@@ -1110,6 +1309,9 @@ const LURES = {
 /** What is found up close, and the room it needs. The figure of sticks keeps to the dark places. */
 const FOUND: Partial<Record<TraceKind, number>> = { pack: 0.9, sign: 0.9, notices: 1 };
 const DARK: Partial<Record<TraceKind, number>> = { effigy: 1.2, loneChair: 1.3 };
+
+/** Two of these in one view, and neither is a find (m). */
+const APART: Partial<Record<TraceKind, number>> = { pack: 28, sign: 32, notices: 36, effigy: 30 };
 
 /** Everything in this forest there is to walk towards. */
 export const lures = (left: readonly Left[]): Lure[] => [
@@ -1206,7 +1408,7 @@ export function leaveTraces(
       // Nothing the size of a house at the fireside: it is found, not started from.
       if (needs > 2.5 && Math.hypot(x - CAMP.x, z - CAMP.z) < 17) continue;
       const twins = out.filter((o) => o.kind === k).map((o) => Math.hypot(o.x - x, o.z - z));
-      const apart = k in LURES ? LURES[k as keyof typeof LURES][2] : 17;
+      const apart = k in LURES ? LURES[k as keyof typeof LURES][2] : (APART[k] ?? 17);
       const want = (Math.min(99, ...twins) + rng.float(0, 6)) / apart;
       if (want > best) [kind, best] = [k, want];
     }
@@ -1269,11 +1471,12 @@ const THREE_HUNG = [
 
 /**
  * What a rope hangs from, `up` metres above the ground: the bough back to the trunk (behind, -z), as
- * stout as it must be, running out ahead into twigs, and the rope's loop round it at (x, z). The
+ * stout as it must be, running out ahead into twigs, and the rope's turns round it at (x, z). The
  * tree's own boughs are drawn only from close by, and without this ropes ended in the air.
  */
 function bearer(b: Builder, up: number, at: readonly (readonly [number, number])[] = [[0, 0]]) {
   const k = c('#5d473a');
+  const knots = createRng(`look-trial/knots${up}`);
   rod(b, [V(0.05, up - 0.05, -0.95), V(-0.02, up + 0.02, -0.4), V(0, up, 0)], 0.045, k, 5, 0.75);
   rod(b, [V(0, up, 0), V(0.05, up + 0.03, 0.3), V(0.02, up - 0.05, 0.75)], 0.034, k, 5, 0.25);
   rod(b, [V(-0.02, up + 0.02, -0.3), V(0.24, up + 0.1, 0.02)], 0.018, k, 4, 0.3);
@@ -1287,19 +1490,13 @@ function bearer(b: Builder, up: number, at: readonly (readonly [number, number])
         5,
         0.4,
       );
-    const r = 0.055;
-    rod(
-      b,
-      Array.from({ length: 9 }, (_, i) => {
-        const a = (i / 8) * 6.2832;
-        return V(x + Math.sin(a) * r, up - Math.cos(a) * r, z + 0.012 * Math.sin(a * 0.5));
-      }),
-      0.013,
-      ROPE,
-      4,
-      1,
-    );
-    rod(b, [V(x, up - 0.05, z), V(x + 0.005, up - 0.12, z)], 0.024, ROPE, 5, 0.7);
+    // Turns pulled tight round the wood: an open loop, seen from the side, is a spike above it.
+    const wood = x || z ? 0.03 : 0.045;
+    // Weathered as dark as the bark up there: needles hang in front of most of it, and a pale knot
+    // over a rope they cut off reads as a mistake.
+    const old = ROPE.clone().lerp(k, 0.72);
+    binding(b, knots, V(x, up, z), V(x * 0.6, 0.02, 1), wood * 1.25, old, 3);
+    rod(b, [V(x, up + 0.01, z), V(x + 0.003, up - 0.35, z)], 0.02, old, 5, 0.65);
   }
 }
 
@@ -1307,86 +1504,161 @@ function bearer(b: Builder, up: number, at: readonly (readonly [number, number])
 export function rag(up = 3.6): BufferGeometry {
   const b = new Builder();
   bearer(b, up);
-  rod(b, [V(0, 2.2, 0), V(0, up - 0.05, 0)], 0.01, ROPE, 4, 1);
-  for (const [s, long] of [
-    [1, 1],
-    [-1, 0.68],
-  ] as const)
-    cloth(
+  const rng = createRng('look-trial/rag');
+  rod(b, [V(0, 2.2, 0), V(0, up, 0)], 0.01, ROPE, 4, 1);
+  // Gathered at the knot and wider all the way down, or it closes up like a pod. Two tears run up
+  // it, so it ends in three tails, none as long as the next.
+  const [cols, rows] = [15, 12];
+  const ends = Array.from({ length: cols + 1 }, (_, i) => {
+    const tail = i <= 4 ? 0.8 : i <= 10 ? 1.12 : 0.62;
+    return tail * rng.float(0.86, 1);
+  });
+  const worn = c('#8c3a2f');
+  cloth(
+    b,
+    cols,
+    rows,
+    (u, v) => {
+      const across = (u - 0.5) * (0.07 + 0.36 * Math.min(1, 1.7 * v) ** 0.8);
+      const fold = (0.022 + 0.03 * v) * Math.sin(u * 17 + 1.3 * v);
+      const a = 0.4 + 0.7 * v;
+      const y = 2.27 - v * ends[Math.round(u * cols)]!;
+      const out = fold + 0.05 * Math.sin(v * 5 + u * 2);
+      return V(
+        across * Math.cos(a) - out * Math.sin(a),
+        y,
+        across * Math.sin(a) + out * Math.cos(a),
+      );
+    },
+    (u, v) => worn.clone().multiplyScalar(1.02 - 0.3 * v + 0.26 * Math.sin(u * 17 + 1.3 * v)),
+    (u, v) => {
+      const [i, k] = [Math.floor(u * cols), Math.floor(v * rows)];
+      return (
+        (i === 4 && k > 4) || (i === 10 && k > 3) || (i === 7 && k === 6) || (i === 2 && k === 8)
+      );
+    },
+  );
+  binding(b, rng, V(0, 2.22, 0), V(0, 1, 0), 0.042, ROPE, 3);
+  return b.geometry();
+}
+
+/**
+ * A person of branches with its feet at y 0 and its crown at 1, `at` putting each point in place.
+ * Bleached like bone. Its legs are one forked branch, its arms another, and its head hangs.
+ */
+function twigFigure(b: Builder, rng: Rng, at: (x: number, y: number, z?: number) => Vector3): void {
+  const size = at(0, 1).distanceTo(at(0, 0));
+  const j = (d = 0.02) => rng.float(-d, d);
+  const pale = BONE.clone().multiplyScalar(rng.float(0.82, 1));
+  const old = BONE.clone().lerp(WOOD, 0.45);
+  const o = (from: number, to: number, forks = 0, color = pale) => ({
+    color,
+    from: from * size,
+    to: to * size,
+    sides: 5,
+    crooked: 0.04,
+    forks,
+    twig: 0.09 * size,
+  });
+  const hip = at(0.01, 0.46);
+  branch(b, rng, [at(0.02, 0.8), at(-0.015, 0.62, 0.015), hip], o(0.026, 0.03));
+  for (const s of [-1, 1]) {
+    // A knee, and a foot that drags.
+    branch(
       b,
-      3,
-      9,
-      (u, v) => {
-        const w = 0.05 + 0.09 * v;
-        const a = 0.5 * s + 1.7 * v;
-        const side = (u - 0.5) * 2 * w;
-        return V(
-          s * 0.09 * v + side * Math.cos(a),
-          2.24 - long * v - (v > 0.95 ? 0.09 * Math.sin(u * 19) : 0),
-          side * Math.sin(a) + 0.05 * Math.sin(v * 7),
-        );
-      },
-      (u, v) => c('#b23a2c').multiplyScalar(1.05 - 0.4 * v + 0.16 * Math.sin(u * 9 + v * 4)),
+      rng,
+      [
+        hip,
+        at(s * 0.1 + j(), 0.24 + j(), 0.05),
+        at(s * 0.12 + j(), 0.03, -0.03),
+        at(s * 0.17, -0.01, 0.04),
+      ],
+      o(0.026, 0.009, 1),
     );
-  return b.geometry();
+    const wrist = at(s * 0.3 + j(), 0.43 + j(0.05), 0.04);
+    const arm = branch(
+      b,
+      rng,
+      [at(-s * 0.04, 0.755), at(s * 0.2, 0.74 + s * 0.03, -0.01), at(s * 0.29, 0.58, -0.03), wrist],
+      o(0.021, 0.008, 1, s > 0 ? old : pale),
+    );
+    for (let k = -1; k <= 1; k++)
+      branch(
+        b,
+        rng,
+        [
+          wrist,
+          at(s * 0.3 + k * 0.035 + j(), 0.36 + j(), 0.05),
+          at(s * 0.3 + k * 0.05, 0.29 + j(0.03), 0.03),
+        ],
+        { ...o(0.006, 0.0025), sides: 3 },
+      );
+    if (s > 0) scrap(b, rng, arm.getPoint(0.6), 0.26 * size, 0.08 * size, c('#7a6f5a'), CLOTH_UV);
+  }
+  // Ribs: a few hoops lashed on, open in front.
+  for (let i = 0; i < 3; i++) {
+    const y = 0.69 - i * 0.065;
+    const r = 0.075 - i * 0.006;
+    branch(
+      b,
+      rng,
+      [-2.2, -1.1, 0, 1.1, 2.2].map((a) =>
+        at(Math.sin(a) * r, y + j(0.012), 0.04 - Math.cos(a) * r),
+      ),
+      { ...o(0.008, 0.004, 0, old), sides: 4, crooked: 0.01 },
+    );
+  }
+  const up = at(0, 1).sub(at(0, 0));
+  binding(b, rng, at(0, 0.76), up, 0.036 * size, ROPE, 3);
+  binding(b, rng, at(0.01, 0.47), up, 0.038 * size, ROPE, 3);
+  // The head lolls: a knot of twigs round nothing.
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.257 + j(0.2);
+    const [x, z] = [Math.sin(a) * 0.05, Math.cos(a) * 0.05];
+    branch(
+      b,
+      rng,
+      [at(0.01, 0.8), at(0.03 + x, 0.87, z), at(0.045 + x, 0.94 + j(), z), at(0.05 + j(), 1.0, 0)],
+      { ...o(0.011, 0.005, 0, i % 2 ? old : pale), sides: 4, crooked: 0.015 },
+    );
+  }
+  for (const s of [-1, 1])
+    branch(b, rng, [at(0.05, 0.96), at(0.05 + s * 0.09, 1.06 + j(), 0)], o(0.008, 0.002, 1, old));
 }
 
-/** Sticks lashed into the shape of a person, arms out, nearly a metre tall. */
-export function stickman(up = 3.6): BufferGeometry {
-  const b = new Builder();
-  const stick = (x0: number, y0: number, x1: number, y1: number, r = 0.036, k = BONE) =>
-    rod(b, [V(x0, y0, r * 0.6), V(x1, y1, -r * 0.6)], r, k, 5, 0.6);
-  stick(0.02, 2.36, -0.02, 1.62, 0.042);
-  stick(-0.36, 2.06, 0.38, 2.14);
-  stick(0, 1.68, -0.24, 1.16);
-  stick(0, 1.68, 0.22, 1.12);
-  stick(-0.13, 2.4, 0.11, 2.24, 0.026);
-  stick(-0.11, 2.22, 0.13, 2.42, 0.026);
-  for (const y of [2.1, 1.67]) rod(b, [V(-0.05, y, 0), V(0.05, y, 0)], 0.055, ROPE, 5, 1);
+/** One of them on a rope, nearly a metre and a half tall, the knot at its neck. */
+export function stickman(up = 3.6, plain = false): BufferGeometry {
+  const b = new Builder(plain);
+  const rng = createRng(`look-trial/stickman${up}`);
+  twigFigure(b, rng, (x, y, z = 0) => V(x * 1.35, 1.12 + y * 1.35, z * 1.35));
   bearer(b, up);
-  rod(b, [V(0, 2.32, 0), V(0, up - 0.05, 0)], 0.011, ROPE, 3, 1);
+  rod(b, [V(0.02, 2.2, 0), V(0, up, 0)], 0.011, ROPE, 4, 1);
+  binding(b, rng, V(0.02, 2.2, 0), V(0, 1, 0), 0.045, ROPE, 4);
   return b.geometry();
 }
 
-/** Little figures of bound twigs hung over the way, turning on their strings: the lowest at 2.6 m. */
+/** Small ones hung over the way, turning on their strings: the lowest at 2.6 m. */
 export function hanging(
   strung: readonly (readonly [number, number, number, number, number])[] = THREE_HUNG,
   up = 6.4,
+  plain = false,
 ): BufferGeometry {
-  const b = new Builder();
+  const b = new Builder(plain);
+  const rng = createRng('look-trial/hanging');
   bearer(
     b,
     up,
     strung.map(([x, z]) => [x, z] as const),
   );
-  const rng = createRng('look-trial/hanging');
   for (const [x, z, y, size, turn] of strung) {
     const at = (px: number, py: number, pz = 0) =>
       V(
         x + (px * Math.cos(turn) - pz * Math.sin(turn)) * size,
-        y + py * size,
+        y + (py - 0.1) * size,
         z + (px * Math.sin(turn) + pz * Math.cos(turn)) * size,
       );
-    rod(b, [at(0, 0.92), V(x, up - 0.05, z)], 0.01, ROPE, 4, 1);
-    rod(b, [at(0, 0.3), at(0.01, 0.92)], 0.026 * size, WOOD, 6);
-    for (const s of [-1, 1]) {
-      rod(b, [at(0, 0.32), at(s * 0.13, 0.12, 0.03), at(s * 0.15, -0.12)], 0.02 * size, WOOD, 5);
-      rod(b, [at(0, 0.72), at(s * 0.24, 0.66, 0.02), at(s * 0.3, 0.32)], 0.019 * size, WOOD, 5);
-    }
-    const hoop = Array.from({ length: 11 }, (_, i) => {
-      const a = (i / 10) * 6.283;
-      return at(Math.cos(a) * 0.11, 0.54 + Math.sin(a) * 0.14, 0.02 + rng.float(-0.01, 0.01));
-    });
-    rod(b, hoop, 0.012 * size, PALE, 4, 1);
-    tube(
-      b,
-      [0, 0.3, 0.7, 1].map((t) => ({
-        at: at(0.02 * t, 0.8 + 0.2 * t),
-        radius: size * (0.015 + 0.065 * Math.sin(Math.PI * (0.1 + 0.8 * t))),
-        color: t === 0.3 ? ROPE : PALE,
-      })),
-      7,
-    );
+    rod(b, [at(0.02, 0.8), V(x, up, z)], 0.01, ROPE, 4, 1);
+    twigFigure(b, rng, at);
   }
   return b.geometry();
 }
@@ -1519,49 +1791,31 @@ export function campLeavings(): BufferGeometry {
 }
 
 /**
- * One walking boot, left standing where its owner stepped out of it: an open top, a heel, a tongue
- * and laces hanging loose, all to be known from the side.
+ * One walking boot, left standing where its owner stepped out of it: an open top, its tongue
+ * pulled forward and the laces hanging loose. Its sole is pressed into the earth.
  */
 export function boot(): BufferGeometry {
   const shoe = upright();
-  // Up on its heel, with daylight under the arch.
-  shoe.translate(0, 0.028, 0);
   const b = new Builder();
-  const sole = c('#241d1a');
-  plank(b, V(0, 0.018, -0.07), V(0, 0.018, 0.035), 0.094, 0.036, sole);
-  plank(b, V(0, 0.02, 0.1), V(0, 0.022, 0.225), 0.104, 0.024, sole);
   const [hide, inner] = [c('#a86c42'), c('#5a3420')];
-  // The tongue, pulled forward out of the top.
-  const tongue = [V(0, 0.27, 0.06), V(0, 0.36, 0.085), V(0, 0.415, 0.125)];
-  plank(b, tongue[0]!, tongue[1]!, 0.075, 0.012, inner);
-  plank(b, tongue[1]!, tongue[2]!, 0.068, 0.012, hide);
-  // A pale welt all round, between the leather and the sole.
-  rod(
+  // The tongue comes up out of the throat inside the cuff and flops over it, round at its end.
+  sheetOf(
     b,
-    Array.from({ length: 15 }, (_, i) => {
-      const a = (i / 14) * 6.2832;
-      return V(Math.cos(a) * 0.056, 0.058, 0.088 + Math.sin(a) * 0.15);
-    }),
-    0.006,
-    c('#b98a55'),
     4,
-    1,
+    9,
+    (u, v) => {
+      const x = 2 * u - 1;
+      const wide = 0.036 * (1 - 0.65 * Math.max(0, (v - 0.6) / 0.4) ** 3);
+      const over = Math.max(0, v - 0.6) / 0.4;
+      return slump(
+        V(x * wide, 0.2 + 0.18 * v, 0.03 + 0.028 * v + 0.05 * over * over - 0.008 * x * x),
+        0.3,
+      );
+    },
+    (_, v) => inner.clone().lerp(hide, Math.min(1, v * 1.3)),
+    () => [PLAIN, PLAIN],
   );
-  for (const s of [-1, 1])
-    rod(
-      b,
-      [
-        V(s * 0.03, 0.29, 0.07),
-        V(s * 0.075, 0.2, 0.1),
-        V(s * 0.085, 0.07, 0.14),
-        V(s * 0.1, 0.008, 0.2),
-        V(s * 0.16, 0.006, 0.27),
-      ],
-      0.006,
-      PALE,
-      4,
-      1,
-    );
+  laceEnds(b, true);
   b.uv.fill(PLAIN);
-  return mergeGeometries([shoe, b.geometry()])!;
+  return mergeGeometries([shoe, b.geometry()])!.translate(0, -0.012, 0);
 }

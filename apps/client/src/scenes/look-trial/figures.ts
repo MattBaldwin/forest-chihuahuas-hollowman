@@ -117,6 +117,8 @@ interface Placed {
   body: Mesh;
   /** Its patches of shade: from, up to; and how wide the big one is. */
   spots: [number, number];
+  /** Where it stood when they were laid, and where each one lay (null: it walks, and lays its own). */
+  stood: { x: number; z: number; seen: boolean; at: Vector3[] } | null;
   reach: number;
   size: number;
 }
@@ -207,7 +209,8 @@ export class FigureSet {
     const first = this.shade.count;
     this.darken(middle, reach * 1.25 + 0.03, 0.34);
     for (const p of spots) this.darken(p, SOLES[kind].patch * size * 1.15, 0.5);
-    this.placed[kind] = { group: g, body, spots: [first, this.shade.count], reach, size };
+    const stood = { x, z, seen: true, at: [middle, ...spots] };
+    this.placed[kind] = { group: g, body, spots: [first, this.shade.count], stood, reach, size };
   }
 
   /**
@@ -215,7 +218,10 @@ export class FigureSet {
    * at the models in motion (the review's recordings); nothing in the trial calls it while playing.
    */
   walk(kind: 'standing' | 'guardian', x: number, z: number, yaw: number, strides: number): void {
-    const { group, body, spots, reach, size } = this.placed[kind]!;
+    const placed = this.placed[kind]!;
+    const { group, body, spots, reach, size } = placed;
+    placed.stood = null;
+    group.visible = true;
     this.strides[kind] ??= new Stride(kind, body, this.figures[kind].shape);
     const stride = this.strides[kind];
     if (kind === 'guardian') {
@@ -249,6 +255,27 @@ export class FigureSet {
         this.lay(i, now.x, now.z, yaw, wide * grow, long * grow, 0.72 * near);
       } else this.lay(i, x, z, yaw, 0, 0, 0);
     }
+    this.shade.instanceColor!.needsUpdate = true;
+    this.shade.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Whoever was put elsewhere, or taken away, while nobody looked: the shade goes with them. */
+  private follow(kind: keyof Figures): void {
+    const own = this.placed[kind];
+    if (!own?.stood) return;
+    const { group, spots, stood, reach, size } = own;
+    const { x, z } = group.position;
+    group.position.y = drawnHeight(x, z) - 0.02;
+    if (stood.x === x && stood.z === z && stood.seen === group.visible) return;
+    group.updateMatrixWorld(true);
+    for (let i = spots[0]; i < spots[1]; i++) {
+      const p = stood.at[i - spots[0]]!;
+      p.set(p.x + x - stood.x, 0, p.z + z - stood.z);
+      const wide = i === spots[0] ? reach * 2.5 + 0.06 : SOLES[kind].patch * size * 2.3;
+      const strength = group.visible ? (i === spots[0] ? 0.34 : 0.5) : 0;
+      this.lay(i, p.x, p.z, 0, group.visible ? wide : 0, group.visible ? wide : 0, strength);
+    }
+    Object.assign(stood, { x, z, seen: group.visible });
     this.shade.instanceColor!.needsUpdate = true;
     this.shade.instanceMatrix.needsUpdate = true;
   }
@@ -320,6 +347,7 @@ export class FigureSet {
 
   light(daylight: number): void {
     this.stir();
+    this.follow('standing');
     // A recording's cue (debug builds only): [x, z, yaw, strides] for each walker.
     if (DEBUG_HANDLES) {
       const cue = (window as { __FCH_WALKERS__?: Record<string, [number, number, number, number]> })

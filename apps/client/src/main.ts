@@ -235,7 +235,7 @@ async function boot(): Promise<void> {
     monitor.beginFrame(now);
     scenes.frame({ dt, now });
     monitor.sceneDone();
-    stats.update(monitor.sample, preset.level, store.getState().scene);
+    stats.update(monitor.sample, preset.level, store.getState().scene, () => renderer.picture);
     const sample = monitor.endFrame();
     if (sample) bench?.record(sample);
   });

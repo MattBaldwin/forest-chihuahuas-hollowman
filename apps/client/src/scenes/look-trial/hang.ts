@@ -76,6 +76,8 @@ export function hangings(
       trailDistance(x, z) > 2.6 &&
       clearing(x, z, { ...CAMP, r: CAMP.r + 1 }, 1) === 0 &&
       apart(all(), x, z, 3) &&
+      // No two of a sort side by side.
+      apart(out[kind], x, z, 12) &&
       gap(x, z) > ROOM[kind];
     const at = tie(t, perches[t.kind]!, ROPES[kind], [0.84, 1.24], may, rng.int(0, 40));
     if (at) out[kind].push(at);

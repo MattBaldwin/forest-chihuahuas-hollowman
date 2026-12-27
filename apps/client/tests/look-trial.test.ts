@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRng } from '@fch/shared';
 import {
   BoxGeometry,
+  type BufferGeometry,
   type InstancedMesh,
   Mesh,
   MeshBasicMaterial,
@@ -12,7 +13,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { readBody } from '../src/scenes/look-trial/body';
 import { chooseLookTrial, lookTrial, plainNear } from '../src/scenes/look-trial/flag';
-import { type Post, steer } from '../src/scenes/look-trial/steer';
+import { type Post, type Slab, steer } from '../src/scenes/look-trial/steer';
 import { cells, type Crop, type Level, Scatter } from '../src/scenes/look-trial/scatter';
 import { CAMPSITE, groundHeight, TRAIL_LINE, trailDistance } from '../src/scenes/look-trial/layout';
 import { drawnHeight, groundMesh } from '../src/scenes/look-trial/ground';
@@ -145,14 +146,98 @@ describe('look trial (#315)', () => {
     expect(near!.count).toBeLessThan(15);
     expect(near!.count + far!.count).toBeGreaterThanOrEqual(39);
     expect(near!.count + far!.count).toBeLessThan(46);
-    // Shadows of what stands behind the camera still fall into view, so those are cast too.
     expect(caster!.count).toBe(0);
-    expect(caster!.userData.casting).toBeGreaterThan(48);
     expect(caster!.userData.near).toBeLessThan(caster!.userData.casting as number);
     // Turned round, the 20 behind are ahead.
     camera.rotation.y = Math.PI;
     scatter.update(camera);
     expect(near!.count + far!.count).toBeLessThan(26);
+  });
+
+  it('casts by where a shadow falls, not by where the thing stands', () => {
+    const casting = (sun: Vector3) => {
+      const scatter = new Scatter(1, 30, Infinity, 0, sun.normalize());
+      scatter.add(line());
+      scatter.update(new PerspectiveCamera(50, 1, 0.1, 200));
+      return (scatter.root.children[2] as InstancedMesh).userData.casting as number;
+    };
+    // Half a metre high under a sun this low, a plant throws its shadow some twenty metres.
+    const ahead = casting(new Vector3(0, 0.025, -1));
+    const overhead = casting(new Vector3(0, 1, 0));
+    expect(ahead).toBeGreaterThan(overhead + 15);
+  });
+
+  it('never starts or drops a shadow that shows, walking and turning through any forest', () => {
+    const SHOWN = 40;
+    const tall = 18;
+    const wide = 3;
+    for (const seed of ['shadows/a', 'shadows/b'])
+      for (const sun of [new Vector3(-0.5, 0.43, -0.72), new Vector3(-0.42, 0.55, -0.72)]) {
+        sun.normalize();
+        const trees = grove(createRng(seed));
+        const matrices = new Float32Array(trees.length * 16);
+        trees.forEach((t, i) => {
+          for (const k of [0, 5, 10]) matrices[i * 16 + k] = t.size;
+          matrices.set([t.x, drawnHeight(t.x, t.z), t.z, 1], i * 16 + 12);
+        });
+        const geometry = new BoxGeometry(2 * wide, tall, 2 * wide).translate(0, tall / 2, 0);
+        const material = new MeshBasicMaterial();
+        const scatter = new Scatter(1, SHOWN, Infinity, 0, sun);
+        scatter.add({
+          material,
+          levels: [{ geometry, until: 60 }],
+          casters: [{ geometry, material }],
+          matrices,
+          colors: new Float32Array(trees.length * 3),
+          cell: 1,
+          reach: 20,
+        });
+        const caster = scatter.root.children[1] as InstancedMesh;
+        const camera = new PerspectiveCamera(60, 0.46, 0.1, 300);
+        const p = new Vector3();
+        /** Whether any of a tree's shadow lies on ground that is in the picture and near enough. */
+        const shows = (key: string) => {
+          const [x, z] = key.split(' ').map(Number) as [number, number];
+          const t = trees.find((o) => Math.fround(o.x) === x && Math.fround(o.z) === z)!;
+          for (let h = 0; h <= 1; h += 0.05)
+            for (const side of [-1, 0, 1]) {
+              const up = h * tall * t.size;
+              const at = side * wide * t.size;
+              p.set(t.x + at - (sun.x / sun.y) * up, 0, t.z + at - (sun.z / sun.y) * up);
+              p.y = drawnHeight(p.x, p.z);
+              if (p.distanceTo(camera.position) > SHOWN) continue;
+              p.project(camera);
+              if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(p.z) < 1) return true;
+            }
+          return false;
+        };
+        let last: Set<string> | null = null;
+        let changes = 0;
+        for (let i = 0; i < 420; i++) {
+          // Up the trail, then once round on the spot.
+          const z = -Math.min(i, 300) * 0.15;
+          camera.position.set(2, drawnHeight(2, z) + 2, z);
+          camera.rotation.set(-0.12, i > 300 ? ((i - 300) / 120) * Math.PI * 2 : 0, 0, 'YXZ');
+          scatter.update(camera, i / 30);
+          const m = caster.instanceMatrix.array;
+          const now = new Set<string>();
+          for (let k = 0; k < (caster.userData.casting as number); k++)
+            now.add(`${m[k * 16 + 12]} ${m[k * 16 + 14]}`);
+          for (const key of new Set([...now, ...(last ?? now)])) {
+            if (now.has(key) === (last ?? now).has(key)) continue;
+            changes++;
+            // It may come in a frame before it shows, never after; and go only once it does not.
+            if (!now.has(key)) expect(shows(key), `${seed}: ${key} at frame ${i}`).toBe(false);
+          }
+          // Whatever shows is there, which also says that nothing came late.
+          for (const t of i % 10 ? [] : trees) {
+            const key = `${Math.fround(t.x)} ${Math.fround(t.z)}`;
+            if (shows(key)) expect(now.has(key), `${seed}: ${key} at frame ${i}`).toBe(true);
+          }
+          last = now;
+        }
+        expect(changes).toBeGreaterThan(50);
+      }
   });
 
   it('simplifies a view that costs too much, and drops nothing from it', () => {
@@ -243,21 +328,22 @@ describe('look trial: trees the camera comes up to', () => {
     const way = Math.sign(to - from);
     const n = Math.ceil((Math.abs(to - from) / speed) * 30);
     for (let i = 0; i <= n; i++) {
-      o.update({ x: from + (way * i * speed) / 30, y: 2.4, z: 0.5 }, start + i / 30, out);
+      o.update({ x: from + (way * i * speed) / 30, y: 2.4, z: 0.5 }, start + i / 30, out, false);
       left.push(out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1);
     }
     return left;
   };
 
-  it('go over several frames even at a run, and always finish going', () => {
+  it('go within four frames, never between two, and always finish going', () => {
     for (const speed of [1.5, 3.2, 5.5]) {
       const o = new Openings();
       o.tree(0, 0);
       const left = walk(6, 1.2, speed, o);
       expect(left[0]).toBe(1);
       expect(left.at(-1)).toBe(0);
-      expect(left.filter((k) => k > 0.01 && k < 0.99).length).toBeGreaterThanOrEqual(6);
-      left.slice(1).forEach((k, i) => expect(Math.abs(k - left[i]!)).toBeLessThan(0.15));
+      const half = left.filter((k) => k > 0.01 && k < 0.99).length;
+      expect(half).toBeGreaterThanOrEqual(2);
+      expect(half).toBeLessThanOrEqual(4);
     }
   });
 
@@ -283,7 +369,7 @@ describe('look trial: trees the camera comes up to', () => {
       const seen = new Set<number>();
       // Standing still, breathing a few centimetres to and fro.
       for (let i = 0; i < 90; i++) {
-        o.update({ x: at + 0.06 * Math.sin(i * 0.7), y: 2.4, z: 0.5 }, 10 + i / 30, out);
+        o.update({ x: at + 0.06 * Math.sin(i * 0.7), y: 2.4, z: 0.5 }, 10 + i / 30, out, false);
         if (i > 20) seen.add(out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1);
       }
       expect(seen.size).toBe(1);
@@ -343,6 +429,33 @@ describe('look trial: the menu choice and the walk', () => {
     steer(cmd, { x: 0, z: 0 }, [{ x: 5, z: 5, r: 0.5 }]);
     expect(cmd.moveX).toBeCloseTo(0.3);
     expect(cmd.moveY).toBeCloseTo(0.8);
+  });
+
+  it('keeps out of a tent from every side, and lets whoever slides along it go on', () => {
+    const tent: Slab = { x: 0, z: 0, yaw: 0.5, w: 1.1, d: 1.6 };
+    const [sin, cos] = [Math.sin(tent.yaw), Math.cos(tent.yaw)];
+    let held = 0;
+    for (let a = 0; a < 6.28; a += 0.1)
+      for (const aim of [-0.5, -0.25, 0, 0.25, 0.5]) {
+        const at = { x: 4 * Math.sin(a), z: 4 * Math.cos(a) };
+        for (let i = 0; i < 90; i++) {
+          const cmd = { moveX: 0, moveY: 1, yaw: a + aim };
+          steer(cmd, at, [], [tent]);
+          const [s, c] = [Math.sin(cmd.yaw), Math.cos(cmd.yaw)];
+          at.x += (cmd.moveX * c - cmd.moveY * s) * 0.12;
+          at.z += (-cmd.moveX * s - cmd.moveY * c) * 0.12;
+          const [u, v] = [at.x * cos - at.z * sin, at.x * sin + at.z * cos];
+          const out = Math.hypot(
+            Math.max(0, Math.abs(u) - tent.w),
+            Math.max(0, Math.abs(v) - tent.d),
+          );
+          if (out < 0.6) held++;
+          expect(out, `from ${a}, aim ${aim}`).toBeGreaterThan(0.2);
+        }
+        // Whoever aims well off its middle comes round it.
+        if (Math.abs(aim) === 0.5) expect(Math.hypot(at.x, at.z)).toBeGreaterThan(3);
+      }
+    expect(held).toBeGreaterThan(500);
   });
 
   it('slides round a trunk instead of through it', () => {
@@ -585,5 +698,23 @@ describe('look trial: the menu choice and the walk', () => {
     expect(drawn(eye, 0, [lure], [tree])).toBe(false);
     expect(drawn(eye, 0, [{ ...lure, reach: 15 }], [])).toBe(false);
     expect(drawn(eye, 1, [lure], [])).toBe(false);
+  });
+
+  it('draws the same figure of branches from far off, for much less', () => {
+    const box = (g: BufferGeometry) => {
+      g.computeBoundingBox();
+      return [...g.boundingBox!.min.toArray(), ...g.boundingBox!.max.toArray()];
+    };
+    const [effigy, cairn] = [TRACES.effigy(), TRACES.cairn()];
+    for (const [near, far] of [
+      [effigy.shape, effigy.far],
+      [cairn.shape, cairn.far],
+      [stickman(), stickman(undefined, true)],
+      [hanging(), hanging(undefined, undefined, true)],
+    ] as const) {
+      const [a, b] = [box(near), box(far!)];
+      a.forEach((v, i) => expect(Math.abs(v - b[i]!)).toBeLessThan(0.1));
+      expect(far!.index!.count).toBeLessThan(0.45 * near.index!.count);
+    }
   });
 });

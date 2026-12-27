@@ -1,0 +1,61 @@
+import { DataTexture, FloatType, NearestFilter, RGBAFormat, Vector4 } from 'three';
+
+/** A lantern's light ends here (m), and is brightest at its glass. */
+export const LAMP_REACH = Math.sqrt(40);
+/** Side of a square of the map (m). */
+const SQUARE = 1;
+/** How many lanterns may light one place. */
+export const LAMPS = 3;
+
+type Lamp = { x: number; y: number; z: number };
+
+/**
+ * Which lanterns light which square metre: a picture of their places, and the ground it covers (its
+ * corner x, z in metres, its size in squares). Every surface looks up its own, so any number of
+ * them burn at once, near and far alike: a list of the nearest few to the camera left the ground
+ * dark under a lantern that could already be seen.
+ */
+export function lampMap(lamps: readonly Lamp[]): { map: DataTexture; area: Vector4 } {
+  const span = (of: (l: Lamp) => number) => {
+    const from = Math.floor(Math.min(0, ...lamps.map(of)) - LAMP_REACH);
+    return [from, Math.ceil((Math.max(0, ...lamps.map(of)) + LAMP_REACH - from) / SQUARE)] as const;
+  };
+  const [x0, w] = span((l) => l.x);
+  const [z0, d] = span((l) => l.z);
+  const data = new Float32Array(w * d * LAMPS * 4);
+  for (let k = 0; k < d; k++)
+    for (let i = 0; i < w; i++)
+      lampsAt(lamps, x0 + (i + 0.5) * SQUARE, z0 + (k + 0.5) * SQUARE).forEach((l, n) =>
+        data.set([l.x, l.y, l.z, 1], ((k + n * d) * w + i) * 4),
+      );
+  const map = new DataTexture(data, w, d * LAMPS, RGBAFormat, FloatType);
+  map.minFilter = map.magFilter = NearestFilter;
+  map.needsUpdate = true;
+  return { map, area: new Vector4(x0, z0, w, d) };
+}
+
+/** The nearest lanterns whose light gets to the square metre round a point. */
+export function lampsAt<L extends Lamp>(lamps: readonly L[], x: number, z: number): L[] {
+  const off = (l: Lamp) => Math.hypot(l.x - x, l.z - z);
+  return lamps
+    .filter((l) => off(l) < LAMP_REACH + SQUARE * Math.SQRT1_2)
+    .sort((a, b) => off(a) - off(b))
+    .slice(0, LAMPS);
+}
+
+export const LAMP_PARS = /* glsl */ `
+uniform highp sampler2D ltLampMap; uniform vec4 ltLampArea;
+float ltLampLight( vec3 at, vec3 n ) {
+  ivec2 c = ivec2( floor( ( at.xz - ltLampArea.xy ) / ${SQUARE.toFixed(1)} ) );
+  if ( ltDay > 0.95 || c.x < 0 || c.y < 0 || c.x >= int( ltLampArea.z ) || c.y >= int( ltLampArea.w ) ) return 0.0;
+  float sum = 0.0;
+  for ( int i = 0; i < ${LAMPS}; i ++ ) {
+    vec4 lamp = texelFetch( ltLampMap, c + ivec2( 0, i * int( ltLampArea.w ) ), 0 );
+    if ( lamp.w < 0.5 ) break;
+    vec3 to = lamp.xyz - at;
+    float d2 = dot( to, to );
+    float lit = 0.35 + 0.65 * max( dot( n, to ) * inversesqrt( d2 + 1e-4 ), 0.0 );
+    sum += lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );
+  }
+  return 1.9 * ( 1.0 - ltDay ) * sum;
+}`;

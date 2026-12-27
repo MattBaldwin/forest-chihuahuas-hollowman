@@ -1,5 +1,6 @@
 import { FpsCounter, STATS_TOGGLE_KEY } from '../stats';
 import { FRAME_BUDGETS, GLOBAL_BUDGETS, budgetState, type BudgetState } from './budgets';
+import type { Picture } from '../renderer';
 import type { FrameSample, PerfMonitor } from './perf-monitor';
 import type { QualityLevel } from '../quality';
 
@@ -39,6 +40,7 @@ export function overlayLines(
   level: QualityLevel,
   smooth: { fps: number; frameMs: number; cpu: FrameSample['cpu']; gpuMs: number | null },
   label = '',
+  picture?: Picture,
 ): string[] {
   const b = FRAME_BUDGETS[level];
   const cpu = smooth.cpu;
@@ -75,6 +77,11 @@ export function overlayLines(
       `tick ${judged(`${t.mean.toFixed(2)} ms`, t.mean, GLOBAL_BUDGETS.serverTickMs)} p95 ${t.p95.toFixed(2)} · ${top}`,
     );
   }
+  if (picture)
+    lines.push(
+      `picture ${picture.width}×${picture.height} · scale ${picture.scale.toFixed(2)} · ${(picture.screen * 100).toFixed(0)}% of the screen's pixels`,
+      `edges ${picture.formats} (most ×${picture.mostSamples || '?'})`,
+    );
   lines.push(`<span style="opacity:.6">${level}${label ? ` · ${label}` : ''}</span>`);
   return lines;
 }
@@ -143,7 +150,12 @@ export class PerfOverlay {
   }
 
   /** Feed the last frame's sample (every frame while visible, so the smoothing stays current). */
-  update(sample: FrameSample | null, level: QualityLevel, label = ''): void {
+  update(
+    sample: FrameSample | null,
+    level: QualityLevel,
+    label = '',
+    picture?: () => Picture,
+  ): void {
     if (!sample || !this.visible) return;
     const fps = this.fps.frame(sample.frameMs / 1000);
     const smooth = {
@@ -161,9 +173,11 @@ export class PerfOverlay {
     this.sinceDraw += sample.frameMs;
     if (this.sinceDraw < 250) return;
     this.sinceDraw = 0;
+    const drawn = picture?.();
+    const share = drawn ? ` · scale ${drawn.scale.toFixed(2)}` : '';
     this.el.innerHTML = this.small
-      ? `${judged(`${fps.toFixed(0)} fps`, smooth.frameMs, FRAME_BUDGETS[level].frameMs)} ${level}`
-      : overlayLines(sample, level, smooth, label).join('\n');
+      ? `${judged(`${fps.toFixed(0)} fps`, smooth.frameMs, FRAME_BUDGETS[level].frameMs)} ${level}${share}`
+      : overlayLines(sample, level, smooth, label, drawn).join('\n');
   }
 
   dispose(): void {

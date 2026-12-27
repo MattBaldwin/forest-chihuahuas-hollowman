@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { Mesh } from 'three';
-import { describe, expect, it } from 'vitest';
+import { type InstancedMesh, Matrix4, Mesh, Texture, Vector3 } from 'three';
+import { describe, expect, it, vi } from 'vitest';
 import { readBody } from '../src/scenes/look-trial/body';
+import { FigureSet } from '../src/scenes/look-trial/figures';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { Stride } from '../src/scenes/look-trial/stride';
 
@@ -94,4 +95,44 @@ describe('look trial figures (#326)', () => {
     expect(planted).toBeGreaterThan(20);
     expect(deepest).toBeGreaterThan(-0.02);
   });
+});
+
+it('takes the shade under a figure along when it is put elsewhere or taken away', () => {
+  const figure = (name: string) => {
+    const file = readFileSync(new URL(`../src/scenes/look-trial/${name}.bin`, import.meta.url));
+    const { geometry } = readBody(new Uint8Array(file).buffer);
+    return { shape: geometry, paint: { color: new Texture(), relief: new Texture() } };
+  };
+  vi.stubGlobal('window', {}); // where a recording leaves its cues
+  const set = new FigureSet({
+    standing: figure('hollowed-standing'),
+    sitting: figure('hollowed-sitting'),
+    guardian: figure('guardian'),
+  });
+  set.place('standing', -1.75, 0, -19.4, 0.24, 1.1);
+  const who = set.root.children.at(-1)!;
+  const shade = set.root.children[0] as InstancedMesh;
+  const m = new Matrix4();
+  const patches = () =>
+    Array.from({ length: shade.count }, (_, i) => {
+      shade.getMatrixAt(i, m);
+      const at = new Vector3().setFromMatrixPosition(m);
+      return { off: Math.hypot(at.x - who.position.x, at.z - who.position.z), wide: m.elements[0] };
+    });
+  const before = patches();
+  for (const [x, z] of [
+    [-3.13, -28.3],
+    [-1.75, -19.4],
+  ] as const) {
+    who.position.set(x, 0, z);
+    set.light(1);
+    expect(who.position.y).toBeCloseTo(drawnHeight(x, z) - 0.02, 5);
+    patches().forEach((p, i) => expect(p.off).toBeCloseTo(before[i]!.off, 4));
+  }
+  who.visible = false;
+  set.light(1);
+  for (const p of patches()) expect(Math.abs(p.wide!)).toBeLessThan(1e-6);
+  who.visible = true;
+  set.light(1);
+  for (const p of patches()) expect(Math.abs(p.wide!)).toBeGreaterThan(0.05);
 });

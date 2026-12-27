@@ -193,7 +193,7 @@ async function led(
     const toward = new Vector3(-Math.sin(look(now)), -0.1, -Math.cos(look(now)));
     const eye = new Vector3(x, own + 2, z).addScaledVector(toward, -3.4);
     const point = eye.clone().addScaledVector(toward, 20);
-    LookTrial.prototype.aimBeam.call(null as never, eye, { x, z }, point);
+    LookTrial.prototype.aimBeam.call(null as never, eye, { x, y: own, z }, point, 1);
     if (!now) lens.set(x, own + 1, z);
     light.update(
       point.sub(lens).normalize(),

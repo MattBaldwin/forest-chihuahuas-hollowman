@@ -1,18 +1,19 @@
 import type { Vector3 } from 'three';
 
-/** A tree starts to go when the camera is this near its trunk (m). */
-const TREE = 2.9;
+/**
+ * A tree goes when the camera is this near its trunk (m): a last resort, since the camera keeps out
+ * from behind trunks by itself (`BlockCollider`). One that follows nobody knows no such thing.
+ */
+const TREE = 0.8;
+const ALONE = 2.9;
 /** A post or a chair goes this near the box round it (m), a tent only when almost touched. */
 const SMALL = 1.9;
 const BROAD = 0.5;
 /** Coming back takes this much more distance than going (m). */
 const SLACK = 0.25;
-/** How long a tree and anything else takes to go or to come back (s). */
-const TREE_TAKES = 0.5;
+/** How long a tree and anything else takes to go or to come back (s): too short to be a ghost. */
+const TREE_TAKES = 0.13;
 const TAKES = 0.24;
-/** However fast the camera comes, nothing is left of a tree this far inside its line (m), from this. */
-const GONE = 1.6;
-const HURRY = 1.2;
 /** A camera that moves this far between two updates (m) was put there, not carried. */
 const JUMP = 4;
 /** Side of a square of the lookup (m); no less than anything's reach. */
@@ -47,22 +48,19 @@ export class Openings {
   private readonly near = new Set<Thing>();
   private readonly eye = { x: Infinity, z: 0 };
   private time = 0;
+  private bole = TREE;
 
   tree(x: number, z: number): void {
-    this.add(x, z, (eye) => Math.hypot(x - eye.x, z - eye.z) - TREE, TREE_TAKES);
+    this.add(x, z, (eye) => Math.hypot(x - eye.x, z - eye.z) - this.bole, TREE_TAKES);
   }
 
   /** What hangs in a tree: it goes with the tree, or by itself when the camera is `near` it (m). */
   hung(at: { x: number; z: number }, tree: { x: number; z: number }, near: number): void {
-    this.add(
-      at.x,
-      at.z,
-      (eye) =>
-        Math.min(
-          Math.hypot(tree.x - eye.x, tree.z - eye.z) - TREE,
-          Math.hypot(at.x - eye.x, at.z - eye.z) - near,
-        ),
-      TREE_TAKES,
+    this.add(at.x, at.z, (eye) =>
+      Math.min(
+        Math.hypot(tree.x - eye.x, tree.z - eye.z) - this.bole,
+        Math.hypot(at.x - eye.x, at.z - eye.z) - near,
+      ),
     );
   }
 
@@ -88,8 +86,12 @@ export class Openings {
     else this.squares.set(key, [thing]);
   }
 
-  /** Writes x, z and how much is left of each thing that is not whole to `out`. */
-  update(eye: Eye, time: number, out: readonly Vector3[]): void {
+  /**
+   * Writes x, z and how much is left of each thing that is not whole to `out`. `follows`: the camera
+   * is on its boom behind a player.
+   */
+  update(eye: Eye, time: number, out: readonly Vector3[], follows = true): void {
+    this.bole = follows ? TREE : ALONE;
     const jumped = !(Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) < JUMP);
     const passed = jumped ? Infinity : Math.max(0, time - this.time);
     this.eye.x = eye.x;
@@ -103,8 +105,6 @@ export class Openings {
       t.going = t.outside(eye) < (t.going && !jumped ? SLACK : 0);
       const step = Math.min(1, passed / t.takes);
       t.keep = Math.min(1, Math.max(0, t.keep + (t.going ? -step : step)));
-      if (t.takes === TREE_TAKES)
-        t.keep = Math.min(t.keep, Math.max(0, (t.outside(eye) + GONE) / HURRY));
       if (!t.going && t.keep === 1) this.near.delete(t);
     }
     const open = [...this.near]
