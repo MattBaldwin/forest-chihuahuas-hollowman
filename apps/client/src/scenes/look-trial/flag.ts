@@ -1,3 +1,4 @@
+import type { WorldStamp } from '@fch/worldgen';
 import { DEBUG_HANDLES } from '../../debug';
 
 /**
@@ -23,4 +24,20 @@ export function lookTrial(
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
 ): boolean {
   return allowed && (chosen || new URLSearchParams(search).get('look') === 'trial');
+}
+
+/**
+ * The trial's place as data (`stamp.json`, written by `tests/look-trial-stamp.test.ts`), for the
+ * workers to lay into single player's world: then its ground and everything solid on it are part
+ * of the world the simulation runs in. Nothing without the trial, and an ordinary build drops it.
+ */
+export async function trialStamp(search: string): Promise<WorldStamp | undefined> {
+  if (
+    (import.meta.env.DEV ||
+      import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
+      import.meta.env.VITE_TEST_KIT === 'on') &&
+    lookTrial(search)
+  )
+    return (await import('./stamp.json')).default as unknown as WorldStamp;
+  return undefined;
 }

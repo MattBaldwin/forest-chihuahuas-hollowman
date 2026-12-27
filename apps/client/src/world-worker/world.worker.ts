@@ -12,10 +12,10 @@ import { pack } from './transfer';
 declare const self: DedicatedWorkerGlobalScope;
 
 self.onmessage = (event: MessageEvent<ToWorldWorker>) => {
-  const { id, seed } = event.data;
+  const { id, seed, stamp } = event.data;
   let message: FromWorldWorker;
   try {
-    const world = pack(buildClientWorld(seed));
+    const world = pack(buildClientWorld(seed, stamp));
     message = { type: 'BUILT', id, world };
     self.postMessage(message, [world]);
   } catch (error) {

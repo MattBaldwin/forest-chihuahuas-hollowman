@@ -28,6 +28,8 @@ export interface ResourceNodeViewOptions {
   materials: FloraMaterials;
   drawDistance?: number;
   shadows?: boolean;
+  /** How much higher than the simulation's ground the drawn one lies at a point (#315). */
+  lift?: (x: number, z: number) => number;
 }
 
 export interface ResourceNodeView {
@@ -129,7 +131,7 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
         if (k === undefined) continue;
         const mesh = meshes[k]!;
         q.setFromAxisAngle(Y, n.yaw);
-        m4.compose(p.set(n.x, n.y, n.z), q, s.setScalar(n.size));
+        m4.compose(p.set(n.x, n.y + (opts.lift?.(n.x, n.z) ?? 0), n.z), q, s.setScalar(n.size));
         mesh.setMatrixAt(mesh.count++, m4);
       }
       drawn = 0;

@@ -47,6 +47,8 @@ export interface GatheringLayer {
   readonly containers: ContainerView;
   /** Add every view to the scene through this group. */
   readonly roots: readonly Group[];
+  /** Set where the drawn ground is finer than the simulation's (#315): how much higher it lies. */
+  lift: (x: number, z: number) => number;
   /** Entities appeared or went away (world items). */
   sync(changes: { added: Iterable<EntityId>; removed: Iterable<EntityId> }): void;
   /** Per frame: refresh what is drawn near the camera, and the prompt for the local player. */
@@ -101,7 +103,10 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
   // Review captures (#34) record a gather's channel here and show it again held halfway.
   if (DEBUG_HANDLES && typeof window !== 'undefined')
     Object.assign(window, { __FCH_INTERACTION__: interactionStore });
+  const on = { lift: (_x: number, _z: number) => 0 };
+  const lift = (x: number, z: number) => on.lift(x, z);
   const nodes = createResourceNodeView({
+    lift,
     nodes: opts.nodes,
     defs,
     materials: opts.materials,
@@ -112,10 +117,12 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     opts.session,
     opts.materials,
     opts.assets ? { assets: opts.assets, content: opts.content } : undefined,
+    lift,
   );
   const containerSites = opts.containers ?? [];
   const containerDefs = opts.content.all(ContainerType);
   const containers = createContainerView({
+    lift,
     sites: containerSites,
     defs: containerDefs,
     materials: opts.materials,
@@ -148,6 +155,12 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     items,
     containers,
     roots: [nodes.root, items.root, containers.root],
+    get lift() {
+      return on.lift;
+    },
+    set lift(by) {
+      on.lift = by;
+    },
     sync: (changes) => items.sync(changes),
     update(camera, player, yaw) {
       const { depleted, searched, containerCount } = interactionStore.getState();
