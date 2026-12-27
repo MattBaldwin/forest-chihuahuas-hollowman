@@ -150,15 +150,15 @@ describe('the opener steps in', () => {
     }
   });
 
-  it('goes only a short way with nobody in reach, predicted exactly', () => {
+  it('stands where it is with nobody in reach, however often it swings, predicted exactly', () => {
     for (const from of [null, 3.6, 6]) {
       const f = fight();
       const foe = from === null ? 'NOBODY' : f.target(from);
       f.step(foe, ATTACK_LIGHT);
-      for (let i = 0; i < 12; i++) f.step(foe);
-      const went = f.start.z - f.at().z;
-      expect(went, `from ${from} m`).toBeGreaterThan(0.2);
-      expect(went, `from ${from} m`).toBeLessThanOrEqual(0.51);
+      // The whole chain: swings at the air used to carry a player out of the firelight (#394).
+      for (let i = 1; i < 60; i++) f.step(foe, i % 5 === 0 ? ATTACK_LIGHT : 0);
+      expect(f.at().stamina).toBeLessThan(75);
+      expect(Math.abs(f.start.z - f.at().z), `from ${from} m`).toBeLessThan(0.01);
       expect(f.off()).toBe(0);
     }
   });
