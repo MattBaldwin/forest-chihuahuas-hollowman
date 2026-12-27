@@ -61,7 +61,7 @@ The tag's tail reaches the ring in both orientations. It is unchanged since the 
 
 ## H. Small items
 
-- `*-battery` (crop `up-battery-crop`): PICK UP shows an open hand over a ground slab. There is no bone.
+- `*-battery` (crop `up-battery-crop`): PICK UP shows an open hand reaching to a short cut of ground. There is no bone. (A first version stood on a slab as wide as Jump's, and the gate's `touch-icons.spec` found the two shared 50.2% of their silhouette at 20 px, against a limit under 50%.)
 - `*-sky`: "+0 XP" is never shown, and "+12 XP" is shown.
 - **The crosshair in up-sky.** The idle crosshair is at 43% of the height in every upright frame (1089 of 2532 px), and 43.026% here.
   - The old up-sky capture shrank the page's root to 2x2 to show the sky.
