@@ -475,6 +475,106 @@
   }
 }
 
+/*
+ * Round 12 blind review: a channel's progress round Use (`UseProgress`), an amber arc that fills
+ * clockwise from the top over a dark track, just outside the disc. It stands in for the bright
+ * press ring while the channel runs (one ring round the button, not two).
+ */
+.useProgress {
+  position: absolute;
+  inset: -8px;
+  width: calc(100% + 16px);
+  height: calc(100% + 16px);
+  rotate: -90deg;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.useProgressTrack {
+  fill: none;
+  stroke: rgb(9 12 16 / 60%);
+  stroke-width: 6;
+}
+
+.useProgressArc {
+  fill: none;
+  stroke: var(--color-flame);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  filter: drop-shadow(0 0 3px rgb(255 196 92 / 55%));
+  animation: use-fill linear forwards;
+}
+
+@keyframes use-fill {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.button[data-channel='true']::after {
+  opacity: 0;
+}
+
+/*
+ * Round 12 blind review: the first refused press of a tired spell says why, in words, beside the
+ * button on the screen's inner side (`TiredWord`; above it, Jump covered the words): it fades in,
+ * holds, and fades out. Later presses in the spell only shake.
+ */
+.tiredWord {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  translate: 0 -50%;
+  z-index: 1;
+  display: none;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--hud-panel-bg);
+  border: 1px solid var(--hud-panel-border);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 15px;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+  color: var(--color-ink);
+  pointer-events: none;
+}
+
+[data-mirror='true'] .tiredWord {
+  right: auto;
+  left: calc(100% + 8px);
+}
+
+/* Over its neighbours while it speaks, so no other button covers the words. */
+.button[data-said='true'] {
+  z-index: 3;
+}
+
+.button[data-said='true'] .tiredWord {
+  display: block;
+  animation: tired-word 1400ms ease-out forwards;
+}
+
+@keyframes tired-word {
+  0% {
+    opacity: 0;
+  }
+
+  12%,
+  75% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* No shake: the disc dims for a moment instead. */
   .button[data-afford='false'][data-pressed='true'] {

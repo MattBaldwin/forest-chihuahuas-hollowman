@@ -117,6 +117,25 @@ export function targetScore(
   return angle > HALF_ANGLE ? Infinity : angle + d * 0.05;
 }
 
+/**
+ * The camp fire's score: like any target when faced; in reach but not faced, still offered (the
+ * authority asks only reach to feed it, and a player standing at the fire has it by the knee, not
+ * in view), behind anything that is faced.
+ */
+export function fireScore(
+  px: number,
+  pz: number,
+  yaw: number,
+  x: number,
+  z: number,
+  radius: number,
+): number {
+  const faced = targetScore(px, pz, yaw, x, z, radius);
+  if (Number.isFinite(faced)) return faced;
+  const gap = Math.hypot(x - px, z - pz) - radius;
+  return gap > REACH ? Infinity : HALF_ANGLE + 1 + gap * 0.05;
+}
+
 export interface InteractionTargetsOptions {
   nodes: readonly ResourceNodeSite[];
   content: ContentRegistry;
@@ -129,7 +148,7 @@ export interface InteractionTargetsOptions {
   containerShape?: (form: string) => DrawnShape | undefined;
 }
 
-type PickKind = 'NODE' | 'CONTAINER' | 'ITEM' | 'STASH' | 'DOWNED' | 'PACK';
+type PickKind = 'NODE' | 'CONTAINER' | 'ITEM' | 'STASH' | 'DOWNED' | 'PACK' | 'FIRE';
 
 /** Everything the picker reads each frame. */
 export interface LookState {
@@ -153,9 +172,24 @@ export interface LookState {
   searched?: ReadonlySet<number>;
   /** How many containers this game has (#37): ids at or above are never offered. Default 0. */
   containerCount?: number;
+  /**
+   * The camp fire, when this game simulates one (#52): where it burns, its ring's radius, and the
+   * prompt Use gives there (`firePrompt`).
+   */
+  fire?: {
+    id: EntityId;
+    x: number;
+    y?: number;
+    z: number;
+    radius: number;
+    prompt: PromptTarget;
+  } | null;
 }
 
 /** The camp stash's prompt (#38). Its id comes from the authority. */
+/** How tall the fire's marker reaches, metres (its logs and the flame). */
+const FIRE_HEIGHT = 0.6;
+
 const STASH_PROMPT = { verb: 'Open', name: 'Camp stash' } as const;
 
 /** From how far, and how far off the look, something to search is named before it is in reach. */
@@ -230,6 +264,12 @@ export class InteractionTargets {
     for (const p of look.packs ?? []) {
       consider('PACK', p.id, targetScore(look.x, look.z, look.yaw, p.x, p.z, PACK_RADIUS));
     }
+    const fire = look.fire;
+    if (fire) {
+      // Unfaced only when Use can do something there (not at spawn with an empty pack, #393).
+      const score = fire.prompt.act && 'intent' in fire.prompt.act ? fireScore : targetScore;
+      consider('FIRE', fire.id, score(look.x, look.z, look.yaw, fire.x, fire.z, fire.radius));
+    }
     const stash = look.stash;
     if (stash) {
       consider(
@@ -275,6 +315,12 @@ export class InteractionTargets {
         const stash = look.stash!;
         this.setPicked(stash.x, stash.y ?? 0, stash.z, stash.radius, STASH_HEIGHT);
         return this.stashPrompt(stash.id);
+      }
+      case 'FIRE': {
+        const fire = look.fire;
+        if (!fire) return null;
+        this.setPicked(fire.x, fire.y ?? 0, fire.z, fire.radius, FIRE_HEIGHT);
+        return fire.prompt;
       }
       case 'ITEM': {
         const t = look.item(id)?.transform;

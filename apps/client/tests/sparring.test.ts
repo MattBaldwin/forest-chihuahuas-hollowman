@@ -38,10 +38,11 @@ describe('sparring ground (#40, ?spar=1)', () => {
     expect(executioner.role).toBe('EXECUTIONER');
     expect(executioner.yaw).toBeCloseTo(yawTowards(executioner.position, player));
     expect(Math.hypot(executioner.position.x - 2, executioner.position.z)).toBeCloseTo(1.05);
-    // `&sparBleed=real`: the content's own length, still not shortened by blows.
+    // `&sparBleed=real`: a teammate's own length (alone too: single player marks the teen
+    // alone), still not shortened by blows.
     const real = sparDeathRules(rules, '?kit=1&spar=1&sparBleed=real');
     expect(real.bleedOutSeconds).toBe(rules.bleedOutSeconds);
-    expect(real.aloneBleedOutSeconds).toBe(rules.aloneBleedOutSeconds);
+    expect(real.aloneBleedOutSeconds).toBe(rules.bleedOutSeconds);
     expect(real.hitSeconds).toBe(0);
   });
 

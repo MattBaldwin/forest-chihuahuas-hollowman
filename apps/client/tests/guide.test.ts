@@ -1,0 +1,151 @@
+import { GuideStepType, checkGuideSteps, type GuideStepDef } from '@fch/content';
+import type { SimEvent } from '@fch/protocol';
+import { describe, expect, it } from 'vitest';
+import { gameContent } from '../src/content';
+import {
+  NO_PROGRESS,
+  currentStep,
+  deedOf,
+  stepText,
+  withEvents,
+  withPhase,
+  withPosition,
+} from '../src/ui/guide/guide-model';
+import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
+
+const ME = 7;
+const steps = (): GuideStepDef[] =>
+  [...gameContent().all(GuideStepType)].sort((a, b) => a.order - b.order);
+const ev = (e: Record<string, unknown>) => ({ tick: 1, ...e }) as unknown as SimEvent;
+
+describe('the first minutes guide (#296, the playable build)', () => {
+  it('is off on main, and ?guide=1 or ?guide=0 says otherwise', () => {
+    expect(FIRST_MINUTES_GUIDE).toBe(false);
+    expect(guideOn('')).toBe(false);
+    expect(guideOn('?guide=1')).toBe(true);
+    expect(guideOn('?guide=0')).toBe(false);
+  });
+
+  it('has its steps as content: valid, in order, each a short line', () => {
+    const all = steps();
+    expect(all.map((s) => s.id)).toEqual([
+      'guide-step.walk',
+      'guide-step.search',
+      'guide-step.gather',
+      'guide-step.craft',
+      'guide-step.equip',
+      'guide-step.fire',
+      'guide-step.night',
+    ]);
+    expect(checkGuideSteps(all)).toEqual([]);
+    expect(checkGuideSteps([{ id: 'guide-step.x', order: 0, text: 'x'.repeat(65) }])).toHaveLength(
+      1,
+    );
+  });
+
+  it("counts only the player's own deeds", () => {
+    expect(
+      deedOf(ev({ type: 'CONTAINER_SEARCHED', entityId: ME, containerId: 0, items: [] }), ME),
+    ).toBe('CONTAINER_SEARCHED');
+    expect(
+      deedOf(
+        ev({ type: 'CRAFTED', entityId: 9, recipeId: 'r', made: [], dropped: [], used: [] }),
+        ME,
+      ),
+    ).toBe(null);
+    expect(deedOf(ev({ type: 'CAMPFIRE', reason: 'FED', by: ME }), ME)).toBe('FIRE_FED');
+    expect(deedOf(ev({ type: 'CAMPFIRE', reason: 'TICK' }), ME)).toBe(null);
+    expect(
+      deedOf(
+        ev({
+          type: 'EQUIPMENT_CHANGED',
+          entityId: ME,
+          reason: 'EQUIPPED',
+          equipment: { MAIN_HAND: { itemId: 'item.club', count: 1 } },
+        }),
+        ME,
+      ),
+    ).toBe('EQUIPPED');
+    expect(
+      deedOf(
+        ev({
+          type: 'EQUIPMENT_CHANGED',
+          entityId: ME,
+          reason: 'EQUIPPED',
+          equipment: { MAIN_HAND: null },
+        }),
+        ME,
+      ),
+    ).toBe(null);
+  });
+
+  it('walks the steps in order as the sim says each is done', () => {
+    const all = steps();
+    let p = withPhase(NO_PROGRESS, 'DAY', 1);
+    expect(currentStep(all, p)?.id).toBe('guide-step.walk');
+    p = withPosition(withPosition(p, { x: 0, z: 0 }), { x: 1.5, z: 2 });
+    expect(p.walked).toBe(2.5);
+    expect(currentStep(all, p)?.id).toBe('guide-step.walk');
+    p = withPosition(p, { x: 6, z: 0 });
+    expect(currentStep(all, p)?.id).toBe('guide-step.search');
+    // Gathered before searching: those count when gathering's turn comes.
+    const gather = ev({
+      type: 'RESOURCES_GATHERED',
+      entityId: ME,
+      nodeId: 1,
+      items: [],
+      dropped: [],
+    });
+    p = withEvents(p, [gather, gather, gather], ME);
+    // Gathered without searching the crate: the search step no longer holds the line.
+    expect(currentStep(all, p)?.id).toBe('guide-step.craft');
+    p = withEvents(
+      p,
+      [ev({ type: 'CONTAINER_SEARCHED', entityId: ME, containerId: 0, items: [] })],
+      ME,
+    );
+    expect(currentStep(all, p)?.id).toBe('guide-step.craft');
+    p = withEvents(
+      p,
+      [ev({ type: 'CRAFTED', entityId: ME, recipeId: 'r', made: [], dropped: [], used: [] })],
+      ME,
+    );
+    p = withEvents(
+      p,
+      [
+        ev({
+          type: 'EQUIPMENT_CHANGED',
+          entityId: ME,
+          reason: 'EQUIPPED',
+          equipment: { MAIN_HAND: { itemId: 'i', count: 1 } },
+        }),
+      ],
+      ME,
+    );
+    expect(currentStep(all, p)?.id).toBe('guide-step.fire');
+    p = withEvents(p, [ev({ type: 'CAMPFIRE', reason: 'FED', by: ME })], ME);
+    expect(stepText(currentStep(all, p)!)).toMatch(/fire/i);
+    p = withPhase(p, 'NIGHT', 1);
+    expect(currentStep(all, p)?.id).toBe('guide-step.night');
+    p = withPhase(p, 'DAWN', 1);
+    expect(currentStep(all, p)).toBe(null);
+  });
+
+  it('skips the search where the game has no containers', () => {
+    let p = withPosition(withPosition(NO_PROGRESS, { x: 0, z: 0 }), { x: 9, z: 0 });
+    p = withEvents(p, [ev({ type: 'CONTAINERS_CHANGED', searched: [], full: true, count: 0 })], ME);
+    expect(currentStep(steps(), p)?.id).toBe('guide-step.gather');
+  });
+
+  it('keeps clear of the bar and steps aside for the downed rows (the same place, CSS)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(
+      new URL('../src/ui/guide/GuideLine.module.css', import.meta.url),
+      'utf8',
+    );
+    expect(css).toMatch(
+      /top: calc\(max\(var\(--space-4\), env\(safe-area-inset-top\)\) \+ 132px\)/,
+    );
+    expect(css).toMatch(/pointer-events: none/);
+  });
+});

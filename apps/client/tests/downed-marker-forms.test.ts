@@ -30,6 +30,7 @@ interface Mate {
   x: number;
   z: number;
   ring: number;
+  urgent?: boolean;
 }
 
 const downed = (m: Mate): MarkerEntry => ({
@@ -43,7 +44,14 @@ const downed = (m: Mate): MarkerEntry => ({
   remainingMs: 0,
   expiresAt: Number.POSITIVE_INFINITY,
   receivedAt: 0,
-  look: { icon: 'DOWNED', name: 'DOWN', color: '#e98b8b', who: `Mate ${m.id}`, ring: m.ring },
+  look: {
+    icon: 'DOWNED',
+    name: 'DOWN',
+    color: '#e98b8b',
+    who: `Mate ${m.id}`,
+    ring: m.ring,
+    urgent: m.urgent,
+  },
 });
 
 /** The two phone shapes the HUD is checked in, with their touch controls (CSS px). */
@@ -333,8 +341,12 @@ describe('a downed teammate marker (#296 round 12)', () => {
       // Each its own time.
       expect(ma.dataset.low).toBe('false');
       expect(mb.dataset.low).toBe('false');
+      // Red only when urgent (by seconds, with the row at the top), not by the ring's share.
       b.ring = 0.2;
       layer.update(camera, player, 1, phone.w, phone.h);
+      expect(marker(12).dataset.low).toBe('false');
+      (b as Mate).urgent = true;
+      layer.update(camera, player, 2, phone.w, phone.h);
       expect(marker(11).dataset.low).toBe('false');
       expect(marker(12).dataset.low).toBe('true');
     });

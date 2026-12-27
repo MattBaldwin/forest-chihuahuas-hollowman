@@ -214,4 +214,96 @@ for (const [name, device] of [
       await context.close();
     }
   });
+
+  // Round 12 blind review: sideways at 7 m the stem's foot stood on empty ground, moved aside off
+  // the local player whose body hid the teammate's. A foot is only ever drawn on the body.
+  test(`${name}: walking away, the stem's foot is always on the teammate's body`, async ({
+    browser,
+  }) => {
+    test.setTimeout(240_000);
+    const { defaultBrowserType: _b, ...dev } = device;
+    const context = await browser.newContext({ ...dev });
+    const page = await context.newPage();
+    try {
+      await page.goto('/?kit=1&spar=1');
+      await acceptContentWarning(page);
+      await page.getByTestId('menu-single-player').tap();
+      await expect(page.getByTestId('touch-jump')).toBeVisible({ timeout: 90_000 });
+      await expect(page.getByTestId('downed-row').first()).toBeAttached({ timeout: 90_000 });
+      const cdp = await context.newCDPSession(page);
+      const stick = (await page.getByTestId('touch-stick').boundingBox())!;
+      const sx = stick.x + stick.width / 2;
+      const sy = stick.y + stick.height / 2;
+      // Back away from the teen (the stick pulled down), the camera behind the player.
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: sx, y: sy, id: 1 }],
+      });
+      for (let i = 1; i <= 6; i++)
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: sx, y: sy + (22 * i) / 6, id: 1 }],
+        });
+      const seen = { foot: 0, behind: 0, far: 0 };
+      const t0 = Date.now();
+      while (Date.now() - t0 < 20_000) {
+        const f = await page.evaluate(() => {
+          const w = window as unknown as {
+            __FCH__: {
+              game: {
+                getState(): {
+                  localEntityId: number;
+                  entities: Record<
+                    string,
+                    {
+                      transform?: { x: number; z: number };
+                      player?: { downed?: unknown };
+                    }
+                  >;
+                };
+              };
+            };
+            __FCH_COMBAT__: { onScreen(id: number): [number, number] | null };
+          };
+          const s = w.__FCH__.game.getState();
+          const me = s.entities[s.localEntityId]?.transform;
+          const teen = Object.entries(s.entities).find(
+            ([k, e]) => +k !== s.localEntityId && e.player?.downed,
+          );
+          const m = document.querySelector<HTMLElement>('[data-ping-type="status.downed"]');
+          const stem = m?.querySelector<HTMLElement>('[class*="stem"]');
+          const r = stem?.getBoundingClientRect();
+          return {
+            metres:
+              me && teen?.[1].transform
+                ? Math.hypot(me.x - teen[1].transform.x, me.z - teen[1].transform.z)
+                : -1,
+            hips: teen ? w.__FCH_COMBAT__.onScreen(+teen[0]) : null,
+            mode: m?.dataset.mode ?? '',
+            edge: m?.dataset.edge === 'true',
+            behind: m?.dataset.behind === 'true',
+            foot:
+              r && r.height > 0 ? ([(r.left + r.right) / 2, r.bottom] as [number, number]) : null,
+          };
+        });
+        if (f.metres >= 7) seen.far++;
+        if (f.mode === 'stem' && f.behind) {
+          seen.behind++;
+          expect(f.edge, 'hidden behind the player: the arrow, with no stem').toBe(true);
+        } else if (f.mode === 'stem' && f.foot && f.hips) {
+          seen.foot++;
+          const off = Math.hypot(f.foot[0] - f.hips[0], f.foot[1] - f.hips[1]);
+          expect(off, `${f.metres.toFixed(1)} m: foot ${f.foot}, body ${f.hips}`).toBeLessThan(40);
+        }
+        if (seen.far > 10) break;
+        await page.waitForTimeout(50);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      note(`${name}: ${seen.foot} feet on the body, ${seen.behind} beside the player`);
+      expect(seen.far, 'walked to 7 m').toBeGreaterThan(10);
+      expect(seen.foot + seen.behind, 'the stem form was drawn').toBeGreaterThan(10);
+    } finally {
+      await context.close();
+    }
+  });
 }

@@ -7,7 +7,6 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { sameTarget } from '@fch/protocol';
 import { tagPath, type TagSpot } from '../../camera/tag-place';
 import { useInputMode } from '../../input/touch/input-mode';
 import { gameContent } from '../../content';
@@ -18,6 +17,7 @@ import {
   type Learnt,
   type Notice,
   type PromptTarget,
+  sameRef,
 } from '../../state/interaction-store';
 import { playerBox, setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
@@ -59,7 +59,7 @@ export interface TagGhost {
 /** Whether the tag just left, and how: toward Use (`SLIDE`) or with the prompt (`FADE`). */
 export function tagGhost(prev: PromptFrame, next: PromptFrame): TagGhost | null {
   if (!prev.prompt || prev.channel || next.channel) return null;
-  const same = !!next.prompt && sameTarget(next.prompt.target, prev.prompt.target);
+  const same = !!next.prompt && sameRef(next.prompt.target, prev.prompt.target);
   if (same && prev.spot && !next.spot && next.nameOnUse) {
     return { prompt: prev.prompt, spot: prev.spot, mode: 'SLIDE' };
   }
@@ -228,6 +228,7 @@ export function InteractPromptView({
   const noticeEl = notice && (
     <div
       key={notice.id}
+      ref={keepOnScreen}
       className={styles.notice}
       data-tone={notice.tone}
       role="status"
@@ -459,3 +460,22 @@ function LearntNote({ learnt }: { learnt: Learnt }) {
     </div>
   );
 }
+
+/**
+ * A notice is placed at its tag's left edge; a long one ("Found 4 Fiber, 2 Marshmallow, 5
+ * Scrap…", the playable build's first crate) ran off the screen's right edge and under Pick up.
+ * Once laid out, it is moved back inside the screen, 8 px from either edge.
+ */
+export function keepOnScreen(el: HTMLElement | null): void {
+  if (!el) return;
+  el.style.removeProperty('translate');
+  const r = el.getBoundingClientRect();
+  const width = el.ownerDocument.defaultView?.innerWidth ?? r.right;
+  const over = r.right - (width - NOTICE_EDGE);
+  const under = NOTICE_EDGE - r.left;
+  const dx = over > 0 ? -Math.min(over, r.left - NOTICE_EDGE) : under > 0 ? under : 0;
+  if (dx !== 0) el.style.translate = `${dx.toFixed(1)}px 0`;
+}
+
+/** Room kept between a notice and the screen's edge, px. */
+export const NOTICE_EDGE = 8;

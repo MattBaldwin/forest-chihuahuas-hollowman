@@ -38,6 +38,8 @@ import styles from './TouchControls.module.css';
 import { useAttackWaiting } from '../../state/attack-cue';
 import { useCrouchHeld } from '../../state/crouch-cue';
 import { CANT, selectUnaffordable, useTouchContext } from './touch-context';
+import { TiredWord, TIRED_WORD_MS } from './tired-word';
+import { UseProgress } from './UseProgress';
 import { useGameState } from '../../state/game-store';
 import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
 import { carvedDiscMask, DISC_CHISEL } from '../carved/carved-edge';
@@ -201,8 +203,11 @@ export function TouchOverlay() {
   const attackWaiting = useAttackWaiting();
   const crouchHeld = useCrouchHeld();
   const channeling = useInteractionState((s) => s.channel !== null);
+  const channel = useInteractionState((s) => s.channel);
   // #296 round 7: one rule for dimming. What the player can't pay for is dimmed; nothing else.
   const cant = useGameState(selectUnaffordable);
+  const tired = useRef(new TiredWord());
+  useEffect(() => tired.current.afford(cant), [cant]);
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
   const promptName = useInteractionState((s) => s.prompt?.name ?? null);
@@ -314,6 +319,11 @@ export function TouchOverlay() {
   }
   useEffect(() => syncSwap(), [ctx.armed, ctx.interact, ctx.threat, channeling]);
 
+  function sayTired(el: HTMLElement) {
+    el.dataset.said = 'true';
+    window.setTimeout(() => delete el.dataset.said, TIRED_WORD_MS);
+  }
+
   function drawStick() {
     const base = baseRef.current;
     const knob = knobRef.current;
@@ -329,7 +339,11 @@ export function TouchOverlay() {
     base.dataset.active = s.active ? 'true' : 'false';
     base.dataset.sprint = s.sprint ? 'true' : 'false';
     for (const [id, el] of buttonRefs.current) {
-      el.dataset.pressed = controller.pressed.has(id) ? 'true' : 'false';
+      const on = controller.pressed.has(id);
+      // A press that began on a button the player can't afford: "Too tired", once a spell.
+      if (on && el.dataset.pressed !== 'true' && tired.current.press(el.dataset.afford === 'false'))
+        sayTired(el);
+      el.dataset.pressed = on ? 'true' : 'false';
     }
     const crouch = buttonRefs.current.get('crouch');
     const down = live.current.crouchHeld || touchSink()?.isHeld('crouch');
@@ -455,6 +469,7 @@ export function TouchOverlay() {
             data-primary={corner ? 'true' : 'false'}
             data-secondary={secondary ? 'true' : 'false'}
             data-ready={ready ? 'true' : 'false'}
+            data-channel={use && channel ? 'true' : undefined}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}
             data-waiting={def.id === 'attack' && attackWaiting ? 'true' : undefined}
@@ -474,6 +489,12 @@ export function TouchOverlay() {
               size={corner ? Math.round(size * CORNER_GLYPH) : smallGlyphSize(icon)}
             />
             <span className={styles.caption}>{label}</span>
+            {use && channel && <UseProgress channel={channel} now={performance.now()} />}
+            {CANT_BY_BUTTON[def.id] !== undefined && (
+              <span className={styles.tiredWord} aria-hidden="true">
+                Too tired
+              </span>
+            )}
             {use && (useNameNow ?? leavingName) && (
               <span
                 key={useNameNow ? 'name' : 'leaving'}

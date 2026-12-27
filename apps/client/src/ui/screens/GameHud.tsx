@@ -1,5 +1,5 @@
 import { MAX_PLAYERS } from '@fch/protocol';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { touchPrimary } from '../../engine/touch';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
@@ -23,9 +23,12 @@ import { phaseLabel } from './phase-labels';
 import { SkyGlyph } from './sky-glyph';
 import { HitMark, LowHealthEdge, useVitals, VitalsHud } from './vitals/VitalsHud';
 import { XpHud } from './xp/XpHud';
+import { GuideLine } from '../guide/GuideLine';
+import { guideOn } from '../guide/guide-switch';
 
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
 export function GameHud() {
+  const guide = useMemo(() => guideOn(), []);
   const phase = useGameState((s) => s.phase);
   const clock = useGameState((s) => s.phaseClock);
   const tick = useGameState((s) => s.tick);
@@ -192,6 +195,7 @@ export function GameHud() {
       {!inventoryOpen && !menuOpen && <ChihuahuaHud />}
       {!menuOpen && <CommsHud dockSlot={touch ? commsSlot : null} />}
       <XpHud />
+      {guide && <GuideLine hidden={inventoryOpen || menuOpen} />}
       <DownedOverlay />
       {inventoryOpen && <InventoryScreen />}
     </div>
