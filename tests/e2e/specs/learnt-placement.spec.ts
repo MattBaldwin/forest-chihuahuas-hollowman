@@ -114,6 +114,7 @@ for (const [name, device] of [
       const vp = page.viewportSize()!;
       // An award wakes the XP bar, but with a teammate down the top is the downed rows' (#296
       // round 11: sideways the bar sat under them): it stays hidden.
+      // A real award: a gain of 0 never wakes it (#296 round 12, H).
       await expect(page.getByTestId('downed-row')).toBeVisible({ timeout: 60_000 });
       await page.evaluate(() => {
         const game = (window as unknown as FchWindow).__FCH__.game;
@@ -122,7 +123,7 @@ for (const [name, device] of [
           lastXpGain: {
             seq: seq + 1,
             source: 'KILL',
-            gained: 0,
+            gained: 5,
             multiplier: 1,
             levelsGained: 0,
             level: 1,
