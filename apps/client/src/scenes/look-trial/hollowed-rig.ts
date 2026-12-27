@@ -204,8 +204,8 @@ export function fitHollowed(source: Object3D, body: Body): SkinnedMesh['skeleton
 }
 
 /** How big the cold light in its eyes is (metres), and how little of the picture it may ever fill. */
-const EYE = 0.0052;
-const FAINTEST = 0.0013;
+const EYE = 0.007;
+const FAINTEST = 0.0026;
 
 /** The light in one eye. It goes with the head, and goes out for good when the body goes down. */
 class ColdEye extends Mesh<SphereGeometry, MeshBasicMaterial> {
