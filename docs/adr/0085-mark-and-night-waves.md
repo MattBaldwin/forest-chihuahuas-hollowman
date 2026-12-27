@@ -148,7 +148,7 @@ keep-out lays siege to it (`ai/firelight.ts`):
 - Someone by the fire whom it is alert to is kept in view: those after the same target stand in a
   row along the edge, 4 m apart, each pacing. Places in light from elsewhere, water or a wall are
   left out. Someone who steps out is chased, and at most two strike at once (ADR 0087).
-- Nothing waits. One that gets nowhere for 1.5 s, or meets light it avoids, turns round, and if that
+- Nothing waits. One that gets nowhere for a second, or meets light it avoids, turns round, and if that
   way is shut too it draws back 4 m into the dark. Exceptions are the rules that hold it still:
   being watched, a stun, its own attack.
 - A summoned enemy heeds whoever it meets once inside its leash, where `setHome` heeds no one until

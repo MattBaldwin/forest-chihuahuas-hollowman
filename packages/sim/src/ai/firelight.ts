@@ -21,7 +21,7 @@ const AT_EDGE = 3;
 const HURRIES = 20;
 /** It moves less than this in `HELD_UP_SECONDS`: something is in its way, metres. */
 const HELD_UP = 0.5;
-const HELD_UP_SECONDS = 1.5;
+const HELD_UP_SECONDS = 1;
 /** ... and it tries again from this far round, radians. */
 const ANOTHER_WAY = 0.5;
 /** Hemmed in at the edge (a lantern beside it, a wall), it draws back into the dark this far, metres. */
@@ -106,6 +106,33 @@ export function placeInRow(
   return towards + (good[Math.min(row.at, good.length - 1)] ?? 0);
 }
 
+/** Going round what stops it on its way to someone, it steps this far aside, metres. */
+const SIDESTEP = 5;
+
+/**
+ * One that runs at its target and gets nowhere (light it avoids across its way, something it cannot
+ * push aside) goes off to one side for a while and tries from there; to the other side the next
+ * time. Whether it is doing so.
+ */
+export function goesRound(b: Brain, v: AiView, me: PathPoint, to: PathPoint): boolean {
+  if (b.watched) return false;
+  const aside = v.tick < b.siegeLook && b.goal !== null && !arrived(b, v);
+  if (aside && !b.blocked) return true;
+  if (!aside && !isHeldUp(b, v, me)) return false;
+  b.siegeFrom = null;
+  b.prowlDir = -b.prowlDir;
+  const ahead = Math.atan2(to.z - me.z, to.x - me.x);
+  for (const by of [1.2, 2, -1.2, -2]) {
+    const a = ahead + by * b.prowlDir;
+    const spot = { x: me.x + Math.cos(a) * SIDESTEP, z: me.z + Math.sin(a) * SIDESTEP };
+    if (!v.walkable(b, spot) || !darkStep(b, v, me, spot)) continue;
+    b.siegeLook = v.tick + v.ticks(TURNED_SECONDS);
+    turnTo(b, spot, 'RUN');
+    return true;
+  }
+  return false;
+}
+
 /** Whether the place it keeps to lies where the camp fire keeps it from: it lays siege to it. */
 export function besieges(b: Brain, v: AiView): boolean {
   return !b.def.flight && barred(b, v, b.home);
@@ -118,6 +145,14 @@ export function heldOff(b: Brain, v: AiView, at: { x: number; z: number }): bool
   const out = v.keepOut(b);
   const me = v.position(b.eid);
   return !!out && !!me && Math.hypot(me.x - out.x, me.z - out.z) <= out.r + AT_EDGE;
+}
+
+/** Off another way at once: what it had found of the old one does not count any more. */
+export function turnTo(b: Brain, spot: PathPoint, pace: Pace): void {
+  goTo(b, spot, pace);
+  b.blocked = false;
+  b.path = [];
+  b.pathGoal = null;
 }
 
 /** Whether its first step from `me` towards `to` stays out of light it avoids. */
@@ -181,7 +216,7 @@ export function turnedBack(b: Brain, v: AiView, me: PathPoint): boolean {
       ),
     );
     const on = back ?? ways.find((to) => to && darkStep(b, v, me, to)) ?? intoTheDark(b, v, me);
-    if (on) goTo(b, on, 'WALK');
+    if (on) turnTo(b, on, 'WALK');
   }
   return v.tick < b.siegeLook && b.goal !== null && !arrived(b, v);
 }
@@ -244,7 +279,8 @@ export function laySiege(b: Brain, v: AiView): void {
     ]) {
       const spot = edgeSpot(b, v, mine + by);
       if (!spot) continue;
-      goTo(b, spot, pace);
+      if (aside === 0) goTo(b, spot, pace);
+      else turnTo(b, spot, pace);
       return;
     }
     return;
@@ -254,7 +290,7 @@ export function laySiege(b: Brain, v: AiView): void {
   const back = (heldUp || b.blocked) && isHemmed(b, v, heldUp) ? intoTheDark(b, v, me) : null;
   if (back) {
     b.siegeLook = v.tick + v.ticks(TURNED_SECONDS);
-    goTo(b, back, 'WALK');
+    turnTo(b, back, 'WALK');
     return;
   }
   if (there && b.goal && v.rng.next() < TURNS_ROUND) b.prowlDir = -b.prowlDir;

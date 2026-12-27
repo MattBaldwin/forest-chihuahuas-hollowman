@@ -1,5 +1,13 @@
 import { goTo, type AiState, type AiView, type Brain } from '../brain';
-import { asNearAs, besieges, edgeSpot, FIRE_EDGE, placeInRow, turnedBack } from '../firelight';
+import {
+  asNearAs,
+  besieges,
+  edgeSpot,
+  FIRE_EDGE,
+  goesRound,
+  placeInRow,
+  turnedBack,
+} from '../firelight';
 import { press, pressAt } from '../press';
 
 /** It presses round a target seen this lately (ticks); else it goes to where it was. */
@@ -120,6 +128,7 @@ export const chase: AiState = {
     const gone = asNearAs(b, v, aim);
     if (lost && gone && Math.hypot(gone.x - me.x, gone.z - me.z) <= THERE) return 'INVESTIGATE';
     if (aim && besideFire(b, v, me, aim)) return undefined;
+    if (aim && goesRound(b, v, me, aim)) return undefined;
     goTo(b, aim, 'RUN');
     b.face = null;
     return undefined;

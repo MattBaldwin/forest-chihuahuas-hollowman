@@ -7,7 +7,7 @@ import {
   type AiView,
   type Brain,
 } from '../brain';
-import { besieges, isHeldUp, laySiege, startSiege } from '../firelight';
+import { besieges, isHeldUp, laySiege, startSiege, turnTo } from '../firelight';
 
 /** Back near home: this far past its patrol radius, metres, a returning enemy notices again. */
 const HOME_MARGIN = 2;
@@ -95,7 +95,8 @@ export const patrol: AiState = {
     if (b.summoned && b.goal && me && isHeldUp(b, v, me)) {
       // Something it cannot see past or push aside: from another side.
       b.siegeFrom = null;
-      goTo(b, wayRound(b, v) ?? spotNearHome(b, v), 'WALK');
+      const round = wayRound(b, v) ?? spotNearHome(b, v);
+      if (round) turnTo(b, round, 'WALK');
       return undefined;
     }
     if (b.summoned && b.goal) {
@@ -106,7 +107,7 @@ export const patrol: AiState = {
       // Light it avoids lies across its way home: round that, not standing before it (#394).
       const to = b.blocked ? wayRound(b, v) : spotNearHome(b, v);
       if (to) {
-        goTo(b, to, 'WALK');
+        turnTo(b, to, 'WALK');
         return undefined;
       }
     }

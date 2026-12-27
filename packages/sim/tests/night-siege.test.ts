@@ -15,7 +15,7 @@ const TPS = 20;
 const WALKERS = CONTENT.all(EnemyType).filter((e) => e.fearsFire && !e.flight);
 const HUNTERS = WALKERS.filter((e) => e.ai.temperament === 'HUNTER');
 /** Nobody stands within half a metre of one spot for longer than this, seconds. */
-const STANDS = 5;
+const STANDS = 4;
 /** From the furthest a wave may start to the edge of the light, seconds after it appeared. */
 const ARRIVES = 60;
 
