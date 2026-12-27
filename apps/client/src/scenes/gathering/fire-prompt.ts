@@ -21,9 +21,10 @@ export const FIRE_REFUSALS = {
 } as const;
 
 /**
- * The prompt at the fire. Lit, or out with no fuel in it: feed the item that burns longest (one at
- * a time). Out with fuel in it: light it with a starter from the pack. A new object each call;
- * callers cache by `fireKey`.
+ * The prompt at the fire. Lit, or out with no fuel in it: feed the item that burns longest of
+ * those it has room for (one at a time). Like the authority, it counts an item as fitting when at
+ * least half of its fuel does; none fitting is FULL. Out with fuel in it: light it with a starter
+ * from the pack. A new object each call; callers cache by `fireKey`.
  */
 export function firePrompt(
   fire: Pick<CampfireState, 'entityId' | 'lit' | 'fuel' | 'fuelMax'> &
@@ -39,21 +40,28 @@ export function firePrompt(
       ? { target, verb: 'Light', name, act: { intent: { type: 'RELIGHT_FIRE', itemId: starter } } }
       : { target, verb: 'Light', name, act: { refuse: FIRE_REFUSALS.NOTHING_TO_LIGHT } };
   }
-  if (fire.fuel >= fire.fuelMax) {
-    return { target, verb: 'Feed', name, act: { refuse: FIRE_REFUSALS.FULL } };
-  }
+  const room = fire.fuelMax - fire.fuel;
+  if (room <= 0) return { target, verb: 'Feed', name, act: { refuse: FIRE_REFUSALS.FULL } };
   let best: string | undefined;
   let bestSeconds = 0;
+  let anyFuel = false;
   for (const id of slotsOf(inventory)) {
     const s = fireUse(id)?.fuelSeconds ?? 0;
-    if (s > bestSeconds) {
+    if (s <= 0) continue;
+    anyFuel = true;
+    if (room >= s / 2 && s > bestSeconds) {
       best = id;
       bestSeconds = s;
     }
   }
-  return best
-    ? { target, verb: 'Feed', name, act: { intent: { type: 'ADD_FUEL', itemId: best } } }
-    : { target, verb: 'Feed', name, act: { refuse: FIRE_REFUSALS.NOTHING_TO_BURN } };
+  if (best)
+    return { target, verb: 'Feed', name, act: { intent: { type: 'ADD_FUEL', itemId: best } } };
+  return {
+    target,
+    verb: 'Feed',
+    name,
+    act: { refuse: anyFuel ? FIRE_REFUSALS.FULL : FIRE_REFUSALS.NOTHING_TO_BURN },
+  };
 }
 
 /**

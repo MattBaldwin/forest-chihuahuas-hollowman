@@ -68,6 +68,30 @@ describe('Use at the camp fire (#52, the playable build)', () => {
     });
   });
 
+  it('agrees with the authority: an item fits when at least half of its fuel does (#393)', () => {
+    const [best, worse] = [fuels[0]!, fuels.at(-1)!];
+    const long = best.fire!.fuelSeconds!;
+    const short = worse.fire!.fuelSeconds!;
+    expect(long).toBeGreaterThan(short);
+    // Room for exactly half the longest: still fed.
+    const half = { ...burning, fuel: burning.fuelMax - long / 2 };
+    expect(firePrompt(half, pack(best.id), fireUse).act).toEqual({
+      intent: { type: 'ADD_FUEL', itemId: best.id },
+    });
+    // Less than half of it fits: the shorter one goes in instead, if half of that fits...
+    const tight = { ...burning, fuel: burning.fuelMax - Math.max(short / 2, long / 2 - 1) };
+    if (tight.fuelMax - tight.fuel < long / 2) {
+      expect(firePrompt(tight, pack(best.id, worse.id), fireUse).act).toEqual({
+        intent: { type: 'ADD_FUEL', itemId: worse.id },
+      });
+    }
+    // ...and with no room for half of anything in the pack, the fire is full.
+    const brim = { ...burning, fuel: burning.fuelMax - short / 2 + 1 };
+    expect(firePrompt(brim, pack(best.id, worse.id), fireUse).act).toEqual({
+      refuse: FIRE_REFUSALS.FULL,
+    });
+  });
+
   it('lights a dead fire that has fuel; feeds one that has none', () => {
     const out = { ...burning, lit: false };
     const withStarter = firePrompt(
