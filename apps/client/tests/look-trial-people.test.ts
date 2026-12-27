@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { DEFAULT_APPEARANCE } from '@fch/protocol';
 import {
+  type Material,
   type Mesh,
-  MeshBasicMaterial,
   Object3D,
   PerspectiveCamera,
   type SkinnedMesh,
@@ -17,6 +18,7 @@ import { followFights } from '../src/scenes/look-trial/fighting';
 import { standOn } from '../src/scenes/look-trial/footing';
 import { coldLight, hollowedRig, shineCold } from '../src/scenes/look-trial/hollowed-rig';
 import { newPeople } from '../src/scenes/look-trial/people';
+import { paintedMaterial } from '../src/scenes/look-trial/painted';
 import { TrialPlayer } from '../src/scenes/look-trial/player';
 import { loadRealRig } from './fixtures/real-rig';
 
@@ -84,9 +86,10 @@ describe('the new people in play (#326)', () => {
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     standOn(bank);
     theirs = await loadRealRig('FEMININE');
-    rigs.hollowed = hollowedRig(theirs, bin('hollowed-standing'), new MeshBasicMaterial(), light);
+    const paint = () => ({ color: new Texture(), relief: new Texture() });
+    rigs.hollowed = hollowedRig(theirs, bin('hollowed-standing'), paintedMaterial(paint()), light);
     const Dressed = TrialPlayer as unknown as new (body: unknown, paint: unknown) => TrialPlayer;
-    const player = new Dressed(bin('body'), { color: new Texture(), relief: new Texture() });
+    const player = new Dressed(bin('body'), paint());
     rigs.player = player.dress({ FEMININE: theirs, MASCULINE: theirs }).FEMININE;
   });
   afterAll(() => {
@@ -157,6 +160,22 @@ describe('the new people in play (#326)', () => {
     live(0.5, { action: 'DEFEATED' });
     live(0.4, {});
     expect(head()).toBeGreaterThan(1.3);
+  });
+
+  it.each(['player', 'hollowed'] as const)('one %s fades, and no other does with it', (who) => {
+    const [near, far] = [stand(rigs[who]).view, stand(rigs[who]).view];
+    const drawn = (v: CharacterView) => {
+      v.setAppearance(DEFAULT_APPEARANCE);
+      const body = v.body.getObjectByName({ player: 'TrialPlayer', hollowed: 'NewHollowed' }[who]);
+      return (body as Mesh).material as Material;
+    };
+    const [a, b] = [drawn(near), drawn(far)];
+    near.setOpacity(0.3);
+    expect(a.opacity).toBeCloseTo(0.3);
+    expect(b.opacity).toBe(1);
+    expect(b.transparent).toBe(false);
+    near.setOpacity(1);
+    expect(a.customProgramCacheKey()).toBe(b.customProgramCacheKey());
   });
 
   it('a blow is posed as the combat clips have it, whatever the body was doing', () => {

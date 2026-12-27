@@ -379,7 +379,13 @@ export class Carriage extends Bone {
     const rests = feet.filter((f) => f.step < 0 || !f.extra);
     const hangs = Math.min(...rests.flatMap((f) => [this.over(f, 0), this.over(f, 1)]));
     const out = hangs - MathUtils.clamp(hangs, -0.005, 0.005);
-    const down = MathUtils.clamp(out, -0.05, 0.08) * this.held * share * (1 - aloft);
+    // At a walk its clips do that, all but where the ground falls away under both feet.
+    const floats =
+      speed < 2.2 && feet.every((f) => f.on < 0)
+        ? MathUtils.clamp(hangs - 0.005, 0, 0.05) * (1 - this.held)
+        : 0;
+    const settles = MathUtils.clamp(out, -0.05, 0.08) * this.held + floats;
+    const down = settles * share * (1 - aloft);
     this.sink = fresh ? down : MathUtils.damp(this.sink, down, 45, dt);
     for (const bone of [hips, feet[0]!.thigh, feet[1]!.thigh]) {
       hip.setFromMatrixPosition(bone.matrixWorld);
@@ -640,10 +646,12 @@ export class Carriage extends Bone {
       const r = this.runners[i]!;
       r.drawn.copy(f.drawn);
       r.way = f.heading + f.yaw;
+      r.high = f.high;
       // Until it is where they would have it, it keeps its height.
       f.over = Math.max(0, f.drawn.y - this.stands(f, f.drawn, f.yaw));
     });
-    this.scurry.begin(this.runners, [feet[0].on < 0, feet[1].on < 0]);
+    const left = feet.reduce((sum, f) => sum + wrap(this.heading - f.heading - f.yaw), 0) > 0;
+    this.scurry.begin(this.runners, [feet[0].on < 0, feet[1].on < 0], left);
   }
 
   /** How high an ankle is at `at`, its sole on the ground there and turned by `yaw`. */
