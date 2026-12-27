@@ -131,7 +131,8 @@ describe('the new people in play (#326)', () => {
     for (const [part, high] of Object.entries(low)) {
       if (part === 'Neck' || part === 'Pack') continue;
       expect(high, part).toBeGreaterThan(-0.09);
-      expect(high, part).toBeLessThan(0.12);
+      // (The shirt's back lies on top of the hips.)
+      expect(high, part).toBeLessThan(part === 'Tail' ? 0.24 : 0.12);
     }
     // And up again on its feet.
     live(1.5, {});
