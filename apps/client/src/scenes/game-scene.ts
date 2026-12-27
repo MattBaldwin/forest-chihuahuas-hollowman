@@ -120,9 +120,10 @@ import type { ClientScene, SceneServices } from './types';
 
 /**
  * The target look's ember for a foe's tinted edge: `--color-ember` (#ff7a2f) lightened, because
- * the scene's tone mapping pushed the screen's ember to red on a body's edge (round 12 final set).
+ * through the scene's tone mapping the screen's ember came out red on a body's edge (round 12
+ * final set; on screen this reads as the ember).
  */
-const FOE_EMBER = '#ffa05a';
+const FOE_EMBER = '#ffb066';
 
 /** A player light's height when the roster has not said which light they carry yet, metres. */
 const FALLBACK_LIGHT_HEIGHT = 1.3;

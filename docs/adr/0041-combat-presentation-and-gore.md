@@ -67,7 +67,7 @@ id?)` does the lookup, so no system names `gore-profile.flesh`.
    the 0.55 m ground ring round their chest would hug the touch controls (under three quarters
    of it clear of them, 12 px round each) or be mostly hidden (under half clear once the player's
    own box is counted). It tints
-   the edge a lightened ember, softer (0.6), on the foe a swing would land on, when the local player stands in front of
+   the edge a lightened ember, in a full-colour band (strength 1.8, clamped), on the foe a swing would land on, when the local player stands in front of
    that foe's head and the target diamond would sit on the player. That foe is drawn at 0.999
    opacity, which shows no fade, so the tint uses this already-compiled program and no shader
    compiles mid-fight.
