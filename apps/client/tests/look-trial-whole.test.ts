@@ -34,15 +34,18 @@ const reads = (m: Material) => {
   return shader.vertexShader.includes('attribute float aHold');
 };
 
-let trial: LookTrial;
-beforeAll(async () => {
+const build = async (level: 'MEDIUM' | 'LOW') => {
   const trialModule = await import('../src/scenes/look-trial/look-trial');
   const still = () => new BoxGeometry();
-  trial = new trialModule.LookTrial(QUALITY_PRESETS.MEDIUM, { dispose: () => undefined } as never, {
+  return new trialModule.LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
     standing: still(),
     sitting: still(),
     guardian: still(),
   });
+};
+let trial: LookTrial;
+beforeAll(async () => {
+  trial = await build('MEDIUM');
 }, 60_000);
 
 it('lets nothing people left be cut open near the camera but what has to be', () => {
@@ -248,3 +251,35 @@ it('has them back before a player walking up can miss them', () => {
     now += 10;
   }
 });
+
+it('shows on Low what people made from as far as on Medium, and stays inside the limit', async () => {
+  const low = await build('LOW');
+  type Shown = {
+    plants: {
+      others: number;
+      detail: number;
+      drawn: number;
+      update(camera: PerspectiveCamera, now: number): void;
+      rows: { crop: Crop }[];
+    };
+  };
+  const reach = (t: LookTrial) => {
+    const { plants } = t as unknown as Shown;
+    return plants.rows
+      .filter((r) => r.crop.keep)
+      .map((r) => Math.min(100, Math.round(r.crop.levels.at(-1)!.until * plants.detail)));
+  };
+  expect(reach(low)).toEqual(reach(trial));
+  const { plants } = low as unknown as Shown;
+  plants.others = 119_100;
+  const camera = new PerspectiveCamera(50, 844 / 390, 0.1, 300);
+  let now = 0;
+  for (let x = -20; x <= 20; x += 8)
+    for (let z = -74; z <= 10; z += 7)
+      for (let turn = 0; turn < 6; turn++) {
+        camera.position.set(x, 2.6 + low.heightAt(x, z), z);
+        camera.rotation.set(0, turn, 0);
+        plants.update(camera, (now += 5));
+        expect(plants.drawn).toBeLessThan(290_000);
+      }
+}, 60_000);

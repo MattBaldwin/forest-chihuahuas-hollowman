@@ -151,15 +151,17 @@ export class LookTrial {
   private readonly stalker: Stalker;
   private readonly shadows: boolean;
   private readonly keep: number;
+  private readonly detail: number;
 
   constructor(quality: QualityPreset, player: TrialPlayer, figures: Figures) {
     const { drawDistance, shadows, moonShadowExtent } = quality;
     // On Low the far treelines (`sky.ts`) stand in for trees past about 63 m.
+    this.detail = quality.level === 'LOW' ? LOW_DETAIL : 1;
     this.farthest = quality.level === 'LOW' ? 63 / LOW_DETAIL : 400;
     this.shadows = shadows;
     this.keep = quality.level === 'LOW' ? KEEP.low : KEEP.high;
     this.plants = new Scatter(
-      quality.level === 'LOW' ? LOW_DETAIL : 1,
+      this.detail,
       shadows ? moonShadowExtent + 10 : 0,
       quality.level === 'LOW' ? 275_000 : 695_000,
       quality.level === 'LOW' ? 11_000 : 16_000,
@@ -671,9 +673,9 @@ export class LookTrial {
           t.far
             ? [
                 { geometry: near, until: 10 },
-                { geometry: far, until: 48 },
+                { geometry: far, until: this.gone(48) },
               ]
-            : [{ geometry: near, until: 48 }],
+            : [{ geometry: near, until: this.gone(48) }],
           set,
           {
             cell: 1,
@@ -720,6 +722,14 @@ export class LookTrial {
     this.scatter(this.eyes, [{ geometry: pair, until: 80 }], waiting, far);
   }
 
+  /**
+   * Where a thing stops being drawn, `m` metres away on every preset: on Low the scatter shortens
+   * all distances, and a tent would come out of nothing on open grass.
+   */
+  private gone(m: number): number {
+    return m / this.detail;
+  }
+
   /** What hangs from the trees, once everything stands: each tied to a branch (`hangings`). */
   private hang(props: Material): void {
     const at = hangings(this.trunks, this.perches, (x, z) => this.standing.gap(x, z));
@@ -731,7 +741,7 @@ export class LookTrial {
       props,
       [
         { geometry: strung, until: 14 },
-        { geometry: strungFar, until: 45 },
+        { geometry: strungFar, until: this.gone(45) },
       ],
       at.over,
       {
@@ -751,9 +761,9 @@ export class LookTrial {
         far
           ? [
               { geometry: solid(geometry), until: 11 },
-              { geometry: solid(far), until: 24 },
+              { geometry: solid(far), until: this.gone(24) },
             ]
-          : [{ geometry: solid(geometry), until: 24 }],
+          : [{ geometry: solid(geometry), until: this.gone(24) }],
         set,
         { cell: 1, reach: 6.4, keep: this.keep },
       );
@@ -805,7 +815,7 @@ export class LookTrial {
       for (const all of [this.footprints, this.standing]) all.add(f, p.x, p.z, p.yaw, p.size);
     const levels = [
       { geometry: shape, until: 8 },
-      { geometry: far, until: 36 },
+      { geometry: far, until: this.gone(36) },
     ];
     this.scatter(props, levels, at, {
       cell: 1,
