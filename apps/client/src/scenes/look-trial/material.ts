@@ -203,7 +203,7 @@ varying vec3 vLtWorld;
 varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
-${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
+${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.opens && !o.leaves ? ' attribute vec2 aCard;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; varying float vLtKeep; attribute vec2 aCard;' : ''}
 ${o.leaves ? CLEAR : ''}${o.leaves || o.opens ? BOUGH : ''}
 ${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
@@ -245,7 +245,7 @@ ${
 // stays solid: this follows where the camera is, so a branch half see-through could last. Only the
 // thread that is left in the end melts, a few millimetres of it.
 if ( aWind > 0.0 ) {
-  float thick = ltHeld( ( ltModel * vec4( transformed, 1.0 ) ).xyz, ltModel[ 3 ].xyz );
+  float thick = ltHeld( ( ltModel * vec4( transformed, 1.0 ) ).xyz, ( ltModel * vec4( 0.0, aCard.y, 0.0, 1.0 ) ).xyz );
   thick *= ltTurn( 0.5 );
   transformed -= normal * aWind * ( 1.0 - thick );
   vLtKeep *= smoothstep( 0.02, 0.3, thick );
@@ -269,8 +269,9 @@ if ( aCard.y > 50.0 ) {
   // Seen end-on it would shrink to nothing: it leans a little towards the picture.
   vec3 lean = normalize( along - to * dot( along, to ) * 0.5 );
   vec3 across = normalize( cross( lean, to ) + vec3( 0.0, 1e-4, 0.0 ) );
-  float keep = ltHeld( vLtWorld + along * 0.4 * size, ltModel[ 3 ].xyz ) * ltTurn( ltOwn( position ) );
-  float wide = aCard.y - 100.0;
+  float hundreds = floor( aCard.y / 100.0 + 0.5 );
+  float keep = ltHeld( vLtWorld + along * 0.4 * size, ( ltModel * vec4( 0.0, ( hundreds - 1.0 ) * 0.1, 0.0, 1.0 ) ).xyz ) * ltTurn( ltOwn( position ) );
+  float wide = aCard.y - 100.0 * hundreds;
   vec3 spread = ( lean * aCard.x + across * wide ) * size * keep;
   vLtWorld += spread;
   vLtNormal = normalize( vec3( along.x * 0.62, 0.72, along.z * 0.62 ) + across * sign( wide ) * 0.3 );
@@ -368,12 +369,11 @@ float ltBough( vec3 p ) {
   float open = max( smoothstep( 0.7, 1.35, aside ), smoothstep( 0.95, 1.15, along ) );
   return smoothstep( 1.3, 2.5, distance( p, cameraPosition ) ) * open;
 }
-// The same for what grows at 'p' on the tree at 'foot': where its bough is gone nearer the trunk, all
-// further out goes too, or its last sprays would hang in the air.
-float ltHeld( vec3 p, vec3 foot ) {
+// The same for what grows at 'p' on the bough that leaves its trunk at 'root': where that is gone
+// nearer the trunk, all further out goes too, or its last sprays would hang in the air.
+float ltHeld( vec3 p, vec3 root ) {
   float least = ltBough( p );
   if ( distance( p, cameraPosition ) > 10.0 ) return 1.0;
-  vec3 root = vec3( foot.x, p.y, foot.z );
   for ( int i = 1; i < 5; i ++ ) least = min( least, ltBough( mix( root, p, 0.2 * float( i ) ) ) );
   // Needles and wood by one measure, so neither outlasts the other.
   return smoothstep( 0.45, 0.95, least );
@@ -407,8 +407,11 @@ const HOLD = /* glsl */ `vLtKeep = aHold > 0.0 ? ltKeep( ltModel[ 3 ].xyz ) : - 
 /**
  * Four samples a pixel only make five shades, and a whole crown going through them together steps.
  * So each part of it crosses from one to the next in its own time: each pixel would show as dots.
- * On smooth wood the parts would show, as holes in it: that goes evenly.
+ * On smooth wood the parts would show, as holes in it: there each pixel is a little ahead or behind,
+ * by less than one of those shades, and a fine grain for a moment is all there is to see.
  */
+const GRAIN = `  if ( ltMelt < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ${DOTS} - 0.5 ), 0.0, 1.0 );
+`;
 const SPREAD = /* glsl */ `  if ( vLtKeep > 0.0 && vLtKeep < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ltPatch( vLtWorld * 5.0 ) - 0.5 ), 0.0, 1.0 );
 `;
 const melt = (tree: boolean, panes = false, leaves = false) => /* glsl */ `float ltMelt = ${
@@ -421,7 +424,7 @@ ${panes ? PANE : ''}
 #ifdef ALPHA_TO_COVERAGE
   if ( ltMelt < 0.02 ) discard;
   diffuseColor.a *= ltMelt;
-${leaves ? SPREAD : ''}#else
+${leaves ? SPREAD : GRAIN}#else
   if ( ltMelt < 0.999 && ltMelt <= ltPatch( vLtWorld * 7.0 ) ) discard;
 #endif`;
 /**

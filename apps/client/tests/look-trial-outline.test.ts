@@ -1,6 +1,6 @@
 import type { BufferGeometry } from 'three';
 import { expect, it } from 'vitest';
-import { broadleaf, conifer, type Detail } from '../src/scenes/look-trial/plants';
+import { broadleaf, conifer, type TreeDetail } from '../src/scenes/look-trial/plants';
 import { LEAF_CELL } from '../src/scenes/look-trial/textures';
 
 /** Side of a square of the outline (m): what a phone shows as two pixels at 20 m. */
@@ -25,11 +25,12 @@ function outline(leaves: BufferGeometry, turn: number): Uint8Array {
     const [cx, cy] = [aCard!.array[i * 2]!, aCard!.array[i * 2 + 1]!];
     let [h, v] = [x * c + z * s, y];
     if (cy > 50) {
-      // A spray, along its length and across it.
+      // A spray, along its length and across it; the hundreds are its bough's.
+      const wide = cy - 100 * Math.floor(cy / 100 + 0.5);
       const [ah, av] = [nx * c + nz * s, ny];
       const l = Math.hypot(ah, av) || 1;
-      h += ah * cx - (av / l) * (cy - 100);
-      v += av * cx + (ah / l) * (cy - 100);
+      h += ah * cx - (av / l) * wide;
+      v += av * cx + (ah / l) * wide;
     } else if (cy > -40) [h, v] = [h + cx, v + cy];
     return { h, v, u: uv!.array[i * 2]!, w: uv!.array[i * 2 + 1]!, spray: cy > 50, card: cx || cy };
   };
@@ -92,7 +93,7 @@ function sprouts(a: Uint8Array, b: Uint8Array): number {
   return n * STEP * STEP;
 }
 const LEAF = { dark: '#1d3a1c', mid: '#2f5a26', light: '#6b9a3a' };
-const oak = (detail: Detail, i = 1) =>
+const oak = (detail: TreeDetail, i = 1) =>
   broadleaf(
     {
       seed: `oak${i}`,
@@ -108,7 +109,7 @@ const oak = (detail: Detail, i = 1) =>
     },
     detail,
   );
-const birch = (detail: Detail) =>
+const birch = (detail: TreeDetail) =>
   broadleaf(
     {
       seed: 'birch1',
@@ -126,7 +127,7 @@ const birch = (detail: Detail) =>
     },
     detail,
   );
-const pine = (detail: Detail) =>
+const pine = (detail: TreeDetail) =>
   conifer(
     {
       seed: 'pine0',
@@ -146,7 +147,8 @@ it.each([
   ['birch', birch],
   ['pine', pine],
 ] as const)('a %s keeps its outline when its model changes', (_, make) => {
-  const [near, mid, far] = ([0, 1, 2] as const).map((d) => make(d).leaves) as [
+  const [near, mid, far, last] = ([0, 1, 2, 3] as const).map((d) => make(d).leaves) as [
+    BufferGeometry,
     BufferGeometry,
     BufferGeometry,
     BufferGeometry,
@@ -154,10 +156,13 @@ it.each([
   for (const [a, b] of [
     [near, mid],
     [mid, far],
+    [far, last],
   ] as const) {
     const [grows, shrinks] = apart(a, b);
-    expect(grows).toBeLessThan(0.07);
-    expect(shrinks).toBeLessThan(0.07);
+    // The last one takes over twice as far off as the one before, where a leaf is a pixel or two.
+    const most = b === last ? 0.08 : 0.07;
+    expect(grows).toBeLessThan(most);
+    expect(shrinks).toBeLessThan(most);
     expect(Math.abs(grows - shrinks)).toBeLessThan(0.05);
   }
 });
@@ -173,10 +178,10 @@ it('wears a branch down to a thread, and never the trunk', () => {
   };
   // The third model is never drawn as near as this happens.
   const models = [0, 1].flatMap((d) => [
-    conifer({ ...spec, seed: 'thin', tiers: 14, gaps: 0.6 }, d as Detail),
+    conifer({ ...spec, seed: 'thin', tiers: 14, gaps: 0.6 }, d as TreeDetail),
     broadleaf(
       { ...spec, seed: 'thin', puffs: 9, bark: ['#543', '#654', '#765'] as const },
-      d as Detail,
+      d as TreeDetail,
     ),
   ]);
   for (const { wood } of models) {

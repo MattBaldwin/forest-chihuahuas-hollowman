@@ -8,7 +8,7 @@ export class Builder {
   readonly color: number[] = [];
   readonly uv: number[] = [];
   readonly wind: number[] = [];
-  /** A leaf card's corner, metres from its middle; zero for solid shapes. */
+  /** A leaf card's corner, metres from its middle; for wood that sways, (0, `TubeStop.root`). */
   readonly card: number[] = [];
   readonly index: number[] = [];
 
@@ -78,6 +78,8 @@ export interface TubeStop {
   radius: number;
   color: Color;
   wind?: number;
+  /** How high the bough this is part of leaves its trunk (m): it goes with all it carries. */
+  root?: number;
 }
 
 /**
@@ -113,7 +115,8 @@ export function tube(
       const a = (i / sides) * Math.PI * 2;
       n.copy(x).multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a));
       p.copy(s.at).addScaledVector(n, s.radius * lobes(a, k));
-      b.vertex(p, n, s.color, (i / sides) * uRepeat, v, s.wind ?? 0);
+      const id = b.vertex(p, n, s.color, (i / sides) * uRepeat, v, s.wind ?? 0);
+      b.card[id * 2 + 1] = s.root ?? 0;
     }
   });
   const w = sides + 1;

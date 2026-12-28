@@ -430,6 +430,32 @@ describe('look trial: trees the camera comes up to', () => {
     }
   });
 
+  it('never come up and go down again within half a second, however the camera swings', () => {
+    const rng = createRng('swings');
+    for (let run = 0; run < 60; run++) {
+      const o = new Openings();
+      o.tree(0, 0, 0.45);
+      const out = slots();
+      const [pace, wide, lag] = [rng.float(1, 9), rng.float(0.3, 2.5), rng.float(0, 6)];
+      let was = 1;
+      let rose = -Infinity;
+      for (let i = 0; i < 600; i++) {
+        const now = i / 30;
+        const x = 2.9 + wide * Math.sin(now * pace + lag) * Math.sin(now * 0.7);
+        o.update({ x, y: 2.4, z: 0.5 }, now, out);
+        const left = out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1;
+        if (left > was && rose < 0) rose = now;
+        if (left < was) {
+          expect(now - rose).toBeGreaterThan(0.5);
+          // And it had come back whole.
+          if (rose > 0) expect(was).toBe(1);
+          rose = -Infinity;
+        }
+        was = left;
+      }
+    }
+  });
+
   it('go only if they hide the player the camera follows', () => {
     const left = (who: { x: number; y: number; z: number }) => {
       const o = new Openings();

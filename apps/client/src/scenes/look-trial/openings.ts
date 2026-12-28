@@ -14,6 +14,13 @@ const BROAD = 0.5;
 const SLACK = 0.25;
 /** How long anything takes to go or to come back (s): no blink, and too short to be a ghost. */
 const TAKES = 0.27;
+/**
+ * It only comes back once it has been out of the way for this long (s), and then stays for as long
+ * (from when it began to): a trunk the camera swings past would show for a picture or two, half
+ * there, and go again.
+ */
+const CLEAR = 0.4;
+const STAYS = 0.55;
 /** A camera that moves this far between two updates (m) was put there, not carried. */
 const JUMP = 4;
 /** Side of a square of the lookup (m); no less than anything's reach. */
@@ -32,6 +39,9 @@ interface Thing {
   z: number;
   keep: number;
   going: boolean;
+  /** Since when the camera is clear of it, and when it last began to come back (s). */
+  clear: number;
+  back: number;
   /** How far the camera is outside the line where it goes (m). */
   outside: (eye: Eye, who?: Eye) => number;
 }
@@ -90,7 +100,7 @@ export class Openings {
 
   private add(x: number, z: number, outside: Thing['outside']): void {
     const key = `${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`;
-    const thing = { x, z, keep: 1, going: false, outside };
+    const thing = { x, z, keep: 1, going: false, clear: Infinity, back: -Infinity, outside };
     const square = this.squares.get(key);
     if (square) square.push(thing);
     else this.squares.set(key, [thing]);
@@ -111,10 +121,15 @@ export class Openings {
       for (let b = k - 1; b <= k + 1; b++)
         for (const t of this.squares.get(`${a},${b}`) ?? []) this.near.add(t);
     for (const t of this.near) {
-      t.going = t.outside(eye, who) < (t.going && !jumped ? SLACK : 0);
+      if (jumped) [t.clear, t.back] = [-Infinity, -Infinity];
+      const hides = t.outside(eye, who) < (t.going && !jumped ? SLACK : 0);
+      if (hides) t.clear = Infinity;
+      else t.clear = Math.min(t.clear, time);
+      if (t.going && time - t.clear >= CLEAR) [t.going, t.back] = [false, time];
+      else if (!t.going && hides && time - t.back >= STAYS) t.going = true;
       const step = Math.min(1, passed / TAKES);
       t.keep = Math.min(1, Math.max(0, t.keep + (t.going ? -step : step)));
-      if (!t.going && t.keep === 1) this.near.delete(t);
+      if (!t.going && t.keep === 1 && time - t.back >= STAYS) this.near.delete(t);
     }
     const open = [...this.near]
       .filter((t) => t.keep < 1)

@@ -382,6 +382,7 @@ export function broadleaf(s: BroadleafSpec, detail: TreeDetail = 0): TreeModel {
       radius: r0 * (1 - 0.75 * t),
       color: top.clone().lerp(within, Math.max(0.6, inCrown(from.y + (to.y - from.y) * t))),
       wind: r0 * (1 - 0.75 * t),
+      root: from.y,
     }));
     tube(wood, detail < 2 ? limb : [limb[0]!, limb[3]!], [7, 4, 3, 3][detail]!, undefined, 1);
   }
@@ -449,6 +450,8 @@ function spray(
   wind: number,
   /** Where it starts, if not the same: one long spray for a whole bough is dark at the trunk. */
   foot = color,
+  /** How high the bough it grows on leaves the trunk (m). */
+  root = at.y,
 ): void {
   const [u0, v0] = LEAF_CELL.bough;
   const flip = Math.sin(at.x * 91 + at.y * 57 + at.z * 73) < 0 ? -1 : 1;
@@ -469,8 +472,9 @@ function spray(
       wind * (0.4 + 0.6 * f),
     );
     b.card[v * 2] = f * len;
-    // Past 50 marks a card of this sort: no other is anywhere near that wide.
-    b.card[v * 2 + 1] = 100 + j * wide;
+    // Past 50 marks a card of this sort: no other is anywhere near that wide. The hundreds beyond
+    // the first are the height of its bough's root, in steps of 10 cm (`ltHeld`).
+    b.card[v * 2 + 1] = 100 * (1 + Math.max(0, Math.round(root * 10))) + j * wide;
     return v;
   }) as [number, number, number, number];
   b.quad(...id);
@@ -569,7 +573,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
       if (i % 5 === 4 && q.t < 0.5) return;
       // The far side of the forest: every other one, twice as broad.
       if (detail === 3 && i % 2 && q.t < 0.85) return;
-      const broad = detail === 3 && q.t < 0.85 ? 1.7 : 1;
+      const broad = detail === 3 && q.t < 0.85 ? 1.9 : 1;
       axis.copy(out).setY(slope(0.45)).normalize();
       const foot = hue(0.12).clone();
       spray(
@@ -612,6 +616,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
           at: point(f, V()),
           radius: thick * wide,
           wind: thick * wide,
+          root: q.y,
           color: k ? bark(q.y).lerp(dead, low && k === 1 ? 0.4 : 1) : bark(q.y),
         })),
         low ? 5 : 3,
@@ -626,6 +631,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
             at: point(f, V()),
             radius: (0.012 + q.len * 0.011) * (1.1 - f),
             wind: (0.012 + q.len * 0.011) * (1.1 - f),
+            root: q.y,
             color: f ? dead : bark(q.y),
           })),
           3,
@@ -638,7 +644,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
           .setY(slope(f) - 0.2)
           .normalize();
         const long = 0.3 + q.len * 0.2;
-        spray(leaves, point(f, at), axis, long, long * 0.3, hue(0.3), 0.6);
+        spray(leaves, point(f, at), axis, long, long * 0.3, hue(0.3), 0.6, undefined, q.y);
       }
       return;
     }
@@ -666,6 +672,8 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
           long * 0.34,
           hue(f, 0.05 * own),
           0.4 + 0.4 * f,
+          undefined,
+          q.y,
         );
       }
     axis.copy(out).setY(slope(0.8)).normalize();
@@ -681,6 +689,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
       hue(0.95),
       0.8,
       base,
+      q.y,
     );
   });
   // Short growth against the trunk, crossing in front of it: no bare pole from any side.
