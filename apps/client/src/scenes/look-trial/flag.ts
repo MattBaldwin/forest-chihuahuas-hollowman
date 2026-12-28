@@ -21,6 +21,13 @@ export function chooseLookTrial(on: boolean): void {
 export const plainNear = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('fade') === 'off';
 
+/**
+ * `&cover=unshaded`: ground cover with no shadows falling on it, its shadow code compiled out
+ * (#412, for the slow phone: a picture pair and the speed test decide whether it stays).
+ */
+export const unshadedCover = (search = pageSearch()): boolean =>
+  new URLSearchParams(search).get('cover') === 'unshaded';
+
 export function lookTrial(
   search: string,
   allowed: boolean = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on' || PLAYABLE_BUILD,

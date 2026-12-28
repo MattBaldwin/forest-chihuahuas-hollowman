@@ -74,7 +74,7 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { plainNear } from './flag';
+import { plainNear, unshadedCover } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree, GIRTH } from './grove';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
@@ -439,8 +439,21 @@ export class LookTrial {
     }
     this.leave(props);
     this.hang(props);
+    // Ground cover: its own leaves, with no shadow lookups, behind a switch (#412).
+    let cover = leaves;
+    if (unshadedCover()) {
+      cover = trialMaterial({
+        leaves: atlas,
+        through: 0.7,
+        wind: true,
+        color: tone,
+        unshaded: true,
+      });
+      cover.alphaToCoverage = leaves.alphaToCoverage;
+      this.materials.push(cover);
+    }
     // Last, round everything that stands.
-    this.undergrowth(leaves, stones, hearth, wood);
+    this.undergrowth(cover, stones, hearth, wood);
     ground.press((x, z) => Math.min(this.footprints.gap(x, z), this.fromRock(x, z)));
   }
 
