@@ -263,6 +263,7 @@ export {
   GUIDE_DEEDS,
   GUIDE_SKIPS,
   GUIDE_STATES,
+  FIRE_LOW_SECONDS,
   GuideDone,
   GuidePoint,
   MAX_GUIDE_TEXT,

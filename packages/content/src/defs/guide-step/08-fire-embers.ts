@@ -10,4 +10,5 @@ export default GuideStepType.define({
   text: 'Fire out, embers still warm: add wood now to relight it',
   while: ['FIRE_OUT', 'FIRE_EMBERS'],
   point: { kind: 'CAMPFIRE' },
+  urgent: true,
 });

@@ -146,18 +146,28 @@ describe('the tag sits on its object', () => {
     expect(overlaps(box(s), { left: 692, top: 212, right: 798, bottom: 318 })).toBe(false);
   });
 
-  it('holds a fallback spot while the spot above is taken, then goes back above', () => {
+  it('keeps its place while that is clear, and moves only when it would cover something', () => {
     const target = { left: 380, top: 200, right: 460, bottom: 260 };
     const first = placeTag(target, side, SIZE)!;
+    expect(first.kind).not.toBe('ABOVE');
     const again = placeTag({ ...target, left: 381, right: 461 }, side, SIZE, first.kind)!;
     expect(again.kind).toBe(first.kind);
-    const clearNow = placeTag(
-      { left: 560, top: 250, right: 660, bottom: 320 },
-      side,
-      SIZE,
-      first.kind,
-    )!;
-    expect(clearNow.kind).toBe('ABOVE');
+    // Above is clear here, but its own place still is too: it stays (the supervisor: running
+    // past, "Cooler" changed place three times in half a second).
+    const moved = { left: 560, top: 250, right: 660, bottom: 320 };
+    expect(placeTag(moved, side, SIZE)!.kind).toBe('ABOVE');
+    const kept = placeTag(moved, side, SIZE, first.kind)!;
+    expect(kept.kind).toBe(first.kind);
+    // A button where it stands: now it moves, and covers nothing.
+    const button = {
+      left: kept.left - 4,
+      top: kept.top - 4,
+      right: kept.left + 40,
+      bottom: kept.top + 40,
+    };
+    const pushed = placeTag(moved, { ...side, keepClear: [button] }, SIZE, first.kind)!;
+    expect(pushed.kind).not.toBe(first.kind);
+    expect(overlaps(box(pushed), button)).toBe(false);
   });
 
   it('#296 round 4 review: stays inside the safe area (sideways, home indicator under the feet)', () => {

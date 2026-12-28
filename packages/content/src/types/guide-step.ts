@@ -52,9 +52,17 @@ export type GuideDone = z.infer<typeof GuideDone>;
  * - `FIRE_OUT`: the camp fire is out (it no longer keeps them off).
  * - `FIRE_EMBERS`: its embers still glow, so fuel alone lights it again (#394).
  * - `FIRE_HEALS`: its light heals in this game (an option): only then may a step say so.
+ * - `FIRE_LOW`: the camp fire is lit with `FIRE_LOW_SECONDS` of fuel or less left.
  */
-export const GUIDE_STATES = ['FIRE_OUT', 'FIRE_EMBERS', 'FIRE_HEALS'] as const;
+export const GUIDE_STATES = ['FIRE_OUT', 'FIRE_EMBERS', 'FIRE_HEALS', 'FIRE_LOW'] as const;
 export type GuideState = (typeof GUIDE_STATES)[number];
+
+/**
+ * When the fire counts as low (`FIRE_LOW`): this many seconds of fuel left or fewer (#393, the
+ * supervisor: a dying fire is the most important thing on the screen). Agent's choice: two
+ * minutes, time to fetch wood from the camp's edge.
+ */
+export const FIRE_LOW_SECONDS = 120;
 
 /** A step is skipped when the game has none of the thing it asks for (no containers). */
 export const GUIDE_SKIPS = ['NO_CONTAINERS'] as const;
@@ -152,6 +160,11 @@ const GuideStepType = defineContentType(
      * the ground when the sticks' line came). A moment when absent.
      */
     linger: z.number().min(0).max(30).optional(),
+    /**
+     * Shows even in a fight, where every other step steps aside (#393, the supervisor: the fire is
+     * what ends the siege, so "fire low" and "fire out" must show then). Not by default.
+     */
+    urgent: z.boolean().optional(),
   }),
   { check: checkGuideSteps },
 );

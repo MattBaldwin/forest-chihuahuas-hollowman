@@ -1,4 +1,4 @@
-import type { GuideDeed, GuideState, GuideStepDef } from '@fch/content';
+import { FIRE_LOW_SECONDS, type GuideDeed, type GuideState, type GuideStepDef } from '@fch/content';
 import type { CampfireState } from '@fch/protocol';
 import { PHASES, type EntityId, type Phase, type SimEvent } from '@fch/protocol';
 
@@ -218,22 +218,58 @@ export interface FireStates {
   readonly heals: boolean;
   /** How long its embers still glow from when this was sent, ms (0: cold, or lit). */
   readonly embersMs: number;
+  /** It is lit with `FIRE_LOW_SECONDS` of fuel or less left. */
+  readonly low: boolean;
+  /** While lit and not yet low: how long until it is, from when this was sent, ms (else 0). */
+  readonly lowInMs: number;
 }
 
 /** The fire's states from its last sent state (none: no fire, nothing holds). */
 export function fireStates(
-  fire: Pick<CampfireState, 'lit' | 'embersLeft' | 'healPerSecond'> | null,
+  fire:
+    | (Pick<CampfireState, 'lit' | 'embersLeft' | 'healPerSecond'> &
+        Partial<Pick<CampfireState, 'fuel' | 'burnPerSecond'>>)
+    | null,
 ): FireStates {
-  if (!fire) return { out: false, heals: false, embersMs: 0 };
+  if (!fire) return { out: false, heals: false, embersMs: 0, low: false, lowInMs: 0 };
+  // Seconds of fuel left at the rate it burns (none while out, or a fire that does not burn).
+  const burn = fire.burnPerSecond ?? 0;
+  const left = fire.lit && burn > 0 ? (fire.fuel ?? 0) / burn : Infinity;
+  const low = fire.lit && left <= FIRE_LOW_SECONDS;
   return {
     out: !fire.lit,
     heals: (fire.healPerSecond ?? 0) > 0,
+    // Optional (#396 sends it; without it the plain "fire out" line shows).
     embersMs: fire.lit ? 0 : Math.max(0, (fire.embersLeft ?? 0) * 1000),
+    low,
+    lowInMs: fire.lit && !low && Number.isFinite(left) ? (left - FIRE_LOW_SECONDS) * 1000 : 0,
   };
 }
 
 /** `progress` with the fire's states set from `f` (embers as glowing now). */
 export function withFire(progress: GuideProgress, f: FireStates): GuideProgress {
   const p = withState(withState(progress, 'FIRE_OUT', f.out), 'FIRE_HEALS', f.heals);
-  return withState(p, 'FIRE_EMBERS', f.embersMs > 0);
+  return withState(withState(p, 'FIRE_EMBERS', f.embersMs > 0), 'FIRE_LOW', f.low);
+}
+
+/** Why the line may step aside now. */
+export interface LineAside {
+  /** Someone is down. */
+  readonly down: boolean;
+  /** The waking card shows (one card in that place). */
+  readonly woke: boolean;
+  /** The HUD hides it (a screen over the game). */
+  readonly hidden: boolean;
+  /** A fight is on. */
+  readonly fight: boolean;
+}
+
+/**
+ * Whether `step` shows now (#393): never while someone is down, the waking card shows or the HUD
+ * hides it; in a fight only an `urgent` step (the fire low or out: the fire is what ends the
+ * siege), every other hint comes back when the fight is over.
+ */
+export function lineShows(step: GuideStepDef, aside: LineAside): boolean {
+  if (aside.down || aside.woke || aside.hidden) return false;
+  return !aside.fight || step.urgent === true;
 }

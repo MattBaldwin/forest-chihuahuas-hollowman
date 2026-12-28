@@ -10,4 +10,5 @@ export default GuideStepType.define({
   text: 'Fire out: no safety or healing. Add wood, light it with a torch',
   while: ['FIRE_OUT', 'FIRE_HEALS'],
   point: { kind: 'CAMPFIRE' },
+  urgent: true,
 });

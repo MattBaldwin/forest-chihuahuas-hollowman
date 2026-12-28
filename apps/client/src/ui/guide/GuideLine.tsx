@@ -27,6 +27,7 @@ import {
   walkTarget,
   withWalk,
   fireStates,
+  lineShows,
   withFire,
   withState,
   type GuideProgress,
@@ -55,7 +56,7 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const clock = useGameState((s) => s.phaseClock);
   const anyoneDown = useGameState((s) => Object.values(s.entities).some((e) => e.player?.downed));
   const woke = useWokeShown();
-  // In a fight no hint at all (#393): it comes back when the fight is over.
+  // In a fight no hint but the fire's warnings (#393): the rest come back when it is over.
   const fight = useThreat();
 
   useEffect(
@@ -82,30 +83,33 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   // The fire out (#393): it no longer keeps them off (nor heals, where it heals); the guide says so,
   // and how to relight: wood alone while its embers glow (#394), a torch once they are cold.
   const fire = useInteractionState((s) => s.campfire);
+  // The fire low (#393): it burns down between the authority's messages, so the moment it is
+  // low is timed from the last one, as the embers' cooling is.
   useEffect(() => {
     const f = fireStates(fire);
     setProgress((p) => withFire(p, f));
-    if (f.embersMs <= 0) return undefined;
-    const cold = setTimeout(
-      () => setProgress((p) => withState(p, 'FIRE_EMBERS', false)),
-      f.embersMs,
-    );
-    return () => clearTimeout(cold);
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    if (f.embersMs > 0)
+      timers.push(
+        setTimeout(() => setProgress((p) => withState(p, 'FIRE_EMBERS', false)), f.embersMs),
+      );
+    if (f.lowInMs > 0)
+      timers.push(setTimeout(() => setProgress((p) => withState(p, 'FIRE_LOW', true)), f.lowInMs));
+    return () => timers.forEach(clearTimeout);
   }, [fire]);
 
   const step = useMemo(() => currentStep(guideSteps(), progress), [progress]);
   const shown = useShownStep(step);
-  // The marker points while the step is up and not yet done (#393); none while the line steps aside.
-  const pointing =
-    shown && !shown.done && !anyoneDown && !woke && !hidden && !fight
-      ? (shown.step.point ?? null)
-      : null;
+  // In a fight only the fire's warnings (`urgent`); the marker points while the line shows and its
+  // step is not yet done (#393).
+  const showing = shown ? lineShows(shown.step, { down: anyoneDown, woke, hidden, fight }) : false;
+  const pointing = shown && showing && !shown.done ? (shown.step.point ?? null) : null;
   // Before paint: the target's name is in the first frame of the step's words.
   useLayoutEffect(() => {
     setGuidePoint(pointing);
     return () => setGuidePoint(null);
   }, [pointing]);
-  if (!shown || anyoneDown || woke || hidden || fight) return null;
+  if (!shown || !showing) return null;
   return <GuideCard step={shown.step} done={shown.done} />;
 }
 

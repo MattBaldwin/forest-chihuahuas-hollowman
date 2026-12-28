@@ -1,4 +1,4 @@
-import { GuideStepType, checkGuideSteps, type GuideStepDef } from '@fch/content';
+import { FIRE_LOW_SECONDS, GuideStepType, checkGuideSteps, type GuideStepDef } from '@fch/content';
 import type { SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
@@ -17,6 +17,7 @@ import {
   fireStates,
   withFire,
   withState,
+  lineShows,
 } from '../src/ui/guide/guide-model';
 import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
 
@@ -43,6 +44,7 @@ describe('the first minutes guide (#296, the playable build)', () => {
       'guide-step.equip',
       'guide-step.fire',
       'guide-step.night',
+      'guide-step.fire-low',
       'guide-step.fire-embers',
       'guide-step.fire-out-heals',
       'guide-step.fire-out',
@@ -215,7 +217,7 @@ describe('the first minutes guide (#296, the playable build)', () => {
     const day = withPhase(NO_PROGRESS, 'DAY', 1);
     // Out with 30 s of embers left: the wood line, no torch.
     const warm = fireStates({ lit: false, embersLeft: 30 });
-    expect(warm).toEqual({ out: true, heals: false, embersMs: 30_000 });
+    expect(warm).toEqual({ out: true, heals: false, embersMs: 30_000, low: false, lowInMs: 0 });
     let p = withFire(day, warm);
     const embers = currentStep(all, p);
     expect(embers?.id).toBe('guide-step.fire-embers');
@@ -252,6 +254,70 @@ describe('the first minutes guide (#296, the playable build)', () => {
     for (const s of all.filter((x) => String(x.id) !== 'guide-step.fire-out-heals')) {
       expect(stepText(s)).not.toMatch(/heal/i);
     }
+  });
+
+  it('in a night fight by camp, the fire line shows from low until out, without a gap (#393)', () => {
+    const all = steps();
+    const night = withPhase(NO_PROGRESS, 'NIGHT', 1);
+    const fight = { down: false, woke: false, hidden: false, fight: true };
+    // A foe at the camp's edge the whole time, the fire burning down a second at a time, as the
+    // authority sends it: out at 0, with warm embers for 20 s (#396) or with no embers rule (main).
+    for (const embers of [20, undefined]) {
+      let p = night;
+      const seen: string[] = [];
+      for (let fuel = FIRE_LOW_SECONDS + 30; fuel >= -25; fuel--) {
+        const lit = fuel > 0;
+        const sent = lit
+          ? { lit, fuel, burnPerSecond: 1 }
+          : {
+              lit,
+              fuel: 0,
+              burnPerSecond: 1,
+              ...(embers === undefined ? {} : { embersLeft: Math.max(0, embers + fuel) }),
+            };
+        p = withFire(p, fireStates(sent));
+        const step = currentStep(all, p)!;
+        const shows = lineShows(step, fight);
+        if (fuel > FIRE_LOW_SECONDS) {
+          // Not low yet: an ordinary hint, which steps aside in the fight.
+          expect(step.urgent ?? false).toBe(false);
+          expect(shows).toBe(false);
+          continue;
+        }
+        expect(shows, `a fire line shows at ${fuel} s`).toBe(true);
+        seen.push(String(step.id));
+      }
+      expect([...new Set(seen)]).toEqual(
+        embers === undefined
+          ? ['guide-step.fire-low', 'guide-step.fire-out']
+          : ['guide-step.fire-low', 'guide-step.fire-embers', 'guide-step.fire-out'],
+      );
+    }
+    // Ordinary steps still step aside in a fight, and nothing shows while down or under the
+    // waking card.
+    const walk = all.find((s) => String(s.id) === 'guide-step.walk')!;
+    expect(lineShows(walk, fight)).toBe(false);
+    expect(lineShows(walk, { ...fight, fight: false })).toBe(true);
+    const low = all.find((s) => String(s.id) === 'guide-step.fire-low')!;
+    expect(lineShows(low, { ...fight, down: true })).toBe(false);
+    expect(lineShows(low, { ...fight, woke: true })).toBe(false);
+  });
+
+  it('times the fire going low from the last message, and says Feed as the button does', () => {
+    expect(fireStates({ lit: true, fuel: FIRE_LOW_SECONDS + 30, burnPerSecond: 0.5 })).toEqual(
+      expect.objectContaining({ low: false, lowInMs: (FIRE_LOW_SECONDS + 60) * 1000 }),
+    );
+    expect(fireStates({ lit: true, fuel: 10, burnPerSecond: 1 })).toEqual(
+      expect.objectContaining({ low: true, lowInMs: 0 }),
+    );
+    // Out, or a fire that does not burn: never low.
+    expect(fireStates({ lit: false, fuel: 0, burnPerSecond: 1 }).low).toBe(false);
+    expect(fireStates({ lit: true, fuel: 10, burnPerSecond: 0 }).low).toBe(false);
+    // The button at the fire says Feed (fire-prompt.ts): the lines that say which to press too.
+    for (const s of steps().filter(
+      (x) => /press/.test(stepText(x)) && x.point?.kind === 'CAMPFIRE',
+    ))
+      expect(stepText(s), String(s.id)).toMatch(/press Feed/);
   });
 
   it('skips the search where the game has no containers', () => {
