@@ -31,12 +31,12 @@ const BACK = 30;
  * so a modest change in what the forest draws passes and a doubling does not.
  */
 export const WALK_LIMITS = {
-  /** All upload calls over the walk (today 17 799). */
-  calls: 22_250,
-  /** All bytes uploaded over the walk (today 24 848 194). */
-  bytes: 31_060_000,
-  /** The most bytes uploaded in one frame of it (today 736 252). */
-  worstFrameBytes: 920_000,
+  /** All upload calls over the walk (10 117; 17 799 before #419). */
+  calls: 12_650,
+  /** All bytes uploaded over the walk (13 451 498; 24 848 194 before #419). */
+  bytes: 16_820_000,
+  /** The most bytes uploaded in one frame of it (514 496; 736 252 before #419). */
+  worstFrameBytes: 644_000,
 };
 
 export interface Walked {
