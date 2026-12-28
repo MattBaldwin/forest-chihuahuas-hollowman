@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, type Camera, type Object3D, Vector3 } 
 import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 
 export interface Body {
-  /** Its index holds three models over the same vertices; `showDetail` picks one. */
+  /** Its index holds three or four models over the same vertices; `showDetail` picks one. */
   geometry: BufferGeometry;
   /** Joint names, in the order `skinIndex` counts them. */
   joints: string[];
@@ -10,21 +10,26 @@ export interface Body {
 
 /** Beyond this many metres the lighter model is drawn: smaller than its triangles, detail only flickers. */
 let far = 7;
+/** And beyond this one, on Low, the lightest, if the sculpt has it. */
+let further = Infinity;
 /** Low quality has fewer triangles to spend and passes a shorter distance. */
 export function setDetailDistance(metres: number): void {
   far = metres;
+  further = metres < 5 ? 2 * metres : Infinity;
 }
 const eye = new Vector3();
 const at = new Vector3();
 
-/** Sets which of a sculpt's three models is drawn: by how far `mesh` is from `camera`, or the shadow's. */
+/** Sets which of a sculpt's models is drawn: by how far `mesh` is from `camera`, or the shadow's. */
 export function showDetail(mesh: Object3D, geometry: BufferGeometry, camera: Camera | null): void {
-  const { full, far: light } = geometry.userData as { full: number; far: number };
-  if (!camera) geometry.setDrawRange(full + light, Infinity);
+  const { full, far: light, least } = geometry.userData as Record<'full' | 'far' | 'least', number>;
+  if (!camera) geometry.setDrawRange(full + light + least, Infinity);
   else {
     eye.setFromMatrixPosition(camera.matrixWorld);
     at.setFromMatrixPosition(mesh.matrixWorld);
-    if (eye.distanceTo(at) > far) geometry.setDrawRange(full, light);
+    const off = eye.distanceTo(at);
+    if (off > further && least) geometry.setDrawRange(full + light, least);
+    else if (off > far) geometry.setDrawRange(full, light);
     else geometry.setDrawRange(0, full);
   }
 }
@@ -39,6 +44,7 @@ export function readBody(packed: ArrayBuffer): Body {
     indices: number;
     full: number;
     far: number;
+    least?: number;
     joints: string[];
     eyes: number[][];
     rest: number[][];
@@ -69,6 +75,7 @@ export function readBody(packed: ArrayBuffer): Body {
   geometry.setIndex(new BufferAttribute(new Uint16Array(buffer, offset, head.indices), 1));
   geometry.userData.full = head.full;
   geometry.userData.far = head.far;
+  geometry.userData.least = head.least ?? 0;
   geometry.userData.eyes = head.eyes;
   geometry.userData.rest = head.rest;
   geometry.userData.joints = head.joints;

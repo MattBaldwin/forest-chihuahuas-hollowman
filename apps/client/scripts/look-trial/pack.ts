@@ -44,14 +44,14 @@ function sound({ position, normal, index }: Raw): number[] {
 
 /**
  * Writes `src/scenes/look-trial/<name>.bin`, read by `body.ts`: quantized blocks, the full index,
- * a lighter one to draw from a distance, and a coarse one for shadow maps, where only the outline
- * shows. All three use the same vertices.
+ * a lighter one to draw from a distance, for some a third one for a small picture, and a coarse one
+ * for shadow maps, where only the outline shows. All use the same vertices.
  */
 export function writeBody(
   out: Raw,
   names: readonly string[],
   name: string,
-  triangles: { far: number; shadow: number },
+  triangles: { far: number; shadow: number; least?: number },
   /** Vertices that cast nothing worth drawing: hair lies on a head that already does. */
   thin: (vertex: number) => boolean,
   /** Vertices the distant copy leaves out. */
@@ -81,25 +81,29 @@ export function writeBody(
     triangles.shadow * 3,
     0.05,
   ) as [Uint32Array];
-  const [far] = MeshoptSimplifier.simplifyWithAttributes(
-    Uint32Array.from(out.index.filter((_, k) => !near(out.index[k - (k % 3)]!))),
-    Float32Array.from(out.position),
-    3,
-    Float32Array.from(out.uv),
-    2,
-    [0.4, 0.4],
-    null,
-    triangles.far * 3,
-    0.1,
-    ['Prune', 'Permissive'],
-  ) as [Uint32Array];
+  const light = (much: number) =>
+    MeshoptSimplifier.simplifyWithAttributes(
+      Uint32Array.from(out.index.filter((_, k) => !near(out.index[k - (k % 3)]!))),
+      Float32Array.from(out.position),
+      3,
+      Float32Array.from(out.uv),
+      2,
+      [0.4, 0.4],
+      null,
+      much * 3,
+      0.1,
+      ['Prune', 'Permissive'],
+    )[0] as Uint32Array;
+  const far = light(triangles.far);
+  const least = triangles.least ? light(triangles.least) : [];
   const full = out.index.length;
-  const index = [...out.index, ...far, ...coarse];
+  const index = [...out.index, ...far, ...least, ...coarse];
   const json = JSON.stringify({
     vertices: count,
     indices: index.length,
     full,
     far: far.length,
+    ...(least.length && { least: least.length }),
     joints: names,
     eyes,
     rest,
@@ -129,6 +133,6 @@ export function writeBody(
   const file = new URL(`../../src/scenes/look-trial/${name}.bin`, import.meta.url);
   writeFileSync(file, gzipSync(new Uint8Array(buf, 0, o), { level: 9 }));
   console.log(
-    `${name}: ${count} vertices, ${full / 3} triangles (${far.length / 3} from afar, ${coarse.length / 3} in shadows), ${(o / 1024).toFixed(0)} KB`,
+    `${name}: ${count} vertices, ${full / 3} triangles (${far.length / 3} from afar, ${least.length / 3} from further, ${coarse.length / 3} in shadows), ${(o / 1024).toFixed(0)} KB`,
   );
 }
