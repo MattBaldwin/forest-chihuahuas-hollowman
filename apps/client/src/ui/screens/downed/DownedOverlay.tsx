@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import type { DownedState } from '@fch/protocol';
 import { glyphSvg } from '../../../comms/ping-glyphs';
 import { CarvedEdge } from '../../carved/CarvedEdge';
@@ -24,6 +31,12 @@ import { setWokeShown } from './woke-shown';
  */
 const WOKE_WALK_M = 2;
 const WOKE_MS = 20_000;
+/**
+ * The down card waits this long, then eases in (#397: sideways it came up at health 0 and covered
+ * the player's upper body while they were still falling). About the fall's length. The count in it
+ * runs from the moment the player went down all the same.
+ */
+export const DOWNED_CARD_DELAY_MS = 800;
 
 /**
  * The downed screen (#42). While the local player is down: the stakes and the seconds they have
@@ -231,7 +244,8 @@ export function DownedCard({
   return (
     <>
       <div
-        className={`carved ${styles.card}`}
+        className={`carved ${styles.card} ${styles.arriving}`}
+        style={{ '--downed-card-delay': `${DOWNED_CARD_DELAY_MS}ms` } as CSSProperties}
         data-testid="downed-screen"
         data-keep-clear
         role="status"

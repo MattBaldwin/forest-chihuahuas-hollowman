@@ -138,7 +138,48 @@ for (const [name, device] of [
       await page.keyboard.press('e');
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('inventory')).toHaveCount(0);
+      // #397: every frame from the moment the card is there, its opacity and its count.
+      await page.evaluate(() => {
+        const seen: { t: number; opacity: number; count: string }[] = [];
+        (window as unknown as { __cardFrames: typeof seen }).__cardFrames = seen;
+        let first = 0;
+        const step = (now: number) => {
+          const card = document.querySelector<HTMLElement>('[data-testid="downed-screen"]');
+          if (card) {
+            first ||= now;
+            seen.push({
+              t: now - first,
+              opacity: Number(getComputedStyle(card).opacity),
+              count:
+                card.querySelector('[data-testid="downed-countdown"]')?.textContent?.trim() ?? '',
+            });
+          }
+          if (!card || now - first < 1600) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
       await expect(page.getByTestId('downed-screen')).toBeVisible({ timeout: 150_000 });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (window as unknown as { __cardFrames: { t: number }[] }).__cardFrames.at(-1)?.t ?? 0,
+          ),
+        )
+        .toBeGreaterThanOrEqual(1500);
+      const arrival = await page.evaluate(
+        () =>
+          (window as unknown as { __cardFrames: { t: number; opacity: number; count: string }[] })
+            .__cardFrames,
+      );
+      // The fall first: the card is not seen for about its length (0.8 s)...
+      for (const f of arrival.filter((f) => f.t < 650))
+        expect(f.opacity, `at ${Math.round(f.t)} ms the card waits for the fall`).toBeLessThan(
+          0.05,
+        );
+      // ...while its count runs from the start, then it is all there.
+      expect(arrival[0]?.count, 'the count is there from the first frame').toMatch(/\d:\d\d/);
+      expect(arrival.at(-1)!.opacity, 'whole once the fall is done').toBe(1);
       await expect(
         page.locator('[data-testid="status-markers"] [data-layout="ring"]').first(),
       ).toBeAttached({ timeout: 90_000 });

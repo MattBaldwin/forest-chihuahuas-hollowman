@@ -246,6 +246,39 @@
   --carve-stroke: rgb(233 139 139 / 45%);
 }
 
+/* #397: the down card waits for the fall, then eases in; under reduced motion it fades only. */
+.arriving {
+  animation: card-arrive 280ms ease-out var(--downed-card-delay, 0ms) both;
+}
+
+@keyframes card-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes card-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arriving {
+    animation-name: card-fade;
+  }
+}
+
 .card[data-tone='camp'] {
   --carve-stroke: rgb(255 196 92 / 40%);
 }
