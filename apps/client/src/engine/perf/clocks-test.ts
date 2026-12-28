@@ -536,13 +536,13 @@ const holdText = (h: Hold) =>
     ? `skipped (${h.skipped})`
     : `${h.backAt === null ? `not back in ${h.bins.length} s` : `back after ${h.backAt + 1} s`}; as is after: fast ${h.afterFast}/${h.after.length} s`;
 
-/** The opening's stages, from the marks the game made: "connected 0.4 s · … · first-frame 9.8 s". */
-export const openingText = (stages: readonly { phase: string; ms: number }[]): string =>
-  stages.length
-    ? stages
-        .filter((s) => s.phase !== 'load-start')
-        .map((s) => `${s.phase} ${(s.ms / 1000).toFixed(1)} s`)
-        .join(' · ')
+/** The opening, step by step, from the marks the game made: "tap › connected 0.4 › … · total 20.4 s". */
+export const openingText = (opening: ReturnType<typeof gameLoadStages>): string =>
+  opening
+    ? [
+        opening.fromTap ? 'tap' : 'load start',
+        ...opening.stages.map((s) => `${s.name} ${(s.stepMs / 1000).toFixed(1)}`),
+      ].join(' › ') + ` · total ${(opening.totalMs / 1000).toFixed(1)} s`
     : 'not marked';
 
 const hiddenText = (r: ClocksResult) =>

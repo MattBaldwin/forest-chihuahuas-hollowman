@@ -410,23 +410,40 @@ describe('the clock test (#412, speed test 4)', () => {
     expect(geometry.drawRange).toEqual({ start: 0, count: Infinity });
   });
 
-  it('writes the opening by the marks the game made, from load-start', () => {
+  it('writes the opening as steps from the tap, in time order, and the total', () => {
     const marks: Record<string, number> = {
+      'fch:game:tap': 900,
       'fch:game:load-start': 1000,
       'fch:game:connected': 1400,
       'fch:game:worldgen': 3100,
-      'fch:game:first-frame': 10_800,
+      'fch:game:assets': 4000,
+      'fch:game:trial-built': 12_200,
+      'fch:game:controls': 12_300,
+      'fch:game:first-frame': 14_000,
     };
-    const stages = gameLoadStages((name) =>
-      marks[name] === undefined ? [] : [{ startTime: marks[name]! }],
+    const read = (m: Record<string, number>) =>
+      gameLoadStages((name) => (m[name] === undefined ? [] : [{ startTime: m[name]! }]));
+    expect(read(marks)).toEqual({
+      fromTap: true,
+      totalMs: 13_100,
+      stages: [
+        { name: 'connected', stepMs: 500 },
+        { name: 'world', stepMs: 1700 },
+        { name: 'files', stepMs: 900 },
+        { name: 'trial built', stepMs: 8200 },
+        { name: 'controls', stepMs: 100 },
+        { name: 'first frame', stepMs: 1700 },
+      ],
+    });
+    expect(openingText(read(marks))).toBe(
+      'tap › connected 0.5 › world 1.7 › files 0.9 › trial built 8.2 › controls 0.1 › first frame 1.7 · total 13.1 s',
     );
-    expect(stages).toEqual([
-      { phase: 'load-start', ms: 0 },
-      { phase: 'connected', ms: 400 },
-      { phase: 'worldgen', ms: 2100 },
-      { phase: 'first-frame', ms: 9800 },
-    ]);
-    expect(openingText(stages)).toBe('connected 0.4 s · worldgen 2.1 s · first-frame 9.8 s');
-    expect(openingText(gameLoadStages(() => []))).toBe('not marked');
+    // No tap marked (a game started another way), and an earlier game's trial mark: left out.
+    const untapped: Record<string, number> = { ...marks, 'fch:game:trial-built': 500 };
+    delete untapped['fch:game:tap'];
+    expect(openingText(read(untapped))).toBe(
+      'load start › connected 0.4 › world 1.7 › files 0.9 › controls 8.3 › first frame 1.7 · total 13.0 s',
+    );
+    expect(openingText(read({}))).toBe('not marked');
   });
 });
