@@ -32,7 +32,9 @@ It moves again, through the controller as before, on the tick that any of these 
 - it is not grounded;
 - the static world changed anywhere: `PhysicsWorld.staticEpoch` counts colliders added or removed
   through `PhysicsWorld` (doors, walls, structures). This is global, not only near the body, which
-  is simpler and errs towards waking;
+  is simpler and errs towards waking. Nothing comes to rest on the tick of such a change (#401):
+  physics queries meet a new collider only from the next step on, so that tick's move says nothing
+  about it;
 - a player's capsule comes within 0.5 m beyond the two radii. Players' capsules are the only bodies
   a non-player's move collides with: enemy capsules stop no character's move (#44), so another
   enemy can never push one;
@@ -56,5 +58,9 @@ tests and the bench to compare.
   and health.
 - Static colliders must be changed through `PhysicsWorld` (`addPrimitive`, `addHeightfield`,
   `removeStatic`), never through `world` directly, or resting bodies won't notice.
+- Rejected (#401): the same skip for a body that wants a move but is held in place, pushing straight
+  into a trunk. Such a move costs some 600 µs against 40 for a walking body, but asked again with
+  nothing changed the controller does not always give the same answer: 27 of 12,641 held moves in
+  random worlds where nothing else moved. The cure is that nobody keeps pushing.
 - Rejected: a cheaper controller for idle bodies (a different path could disagree with the full
   one), and raising the budget or changing the bench.
