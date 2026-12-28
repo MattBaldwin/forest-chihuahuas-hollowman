@@ -1,5 +1,5 @@
 import { MAX_PLAYERS, type Phase } from '@fch/protocol';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { touchPrimary } from '../../engine/touch';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
@@ -22,6 +22,7 @@ import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
 import { selectPhaseDetail, selectPhaseTitle } from './phase-labels';
 import { SkyGlyph } from './sky-glyph';
+import { countHudRender } from './hud-renders';
 import { HitMark, LowHealthEdge, useVitals, VitalsHud } from './vitals/VitalsHud';
 import { HudBoundary } from '../hud-boundary';
 import { releaseTouchInput } from '../../input/touch/touch-bridge';
@@ -29,8 +30,38 @@ import { XpHud } from './xp/XpHud';
 import { GuideLine } from '../guide/GuideLine';
 import { guideOn } from '../guide/guide-switch';
 
+interface VitalsFlags {
+  readonly shown: boolean;
+  readonly low: boolean;
+}
+const NO_VITALS: VitalsFlags = { shown: false, low: false };
+
+/**
+ * The health and stamina card, with its own subscription to the game (#412: in the HUD, each
+ * snapshot that moved stamina rendered the whole HUD). It tells the HUD only the two things the
+ * HUD itself draws from: whether the card shows, and whether health is low.
+ */
+function VitalsSlot({
+  touch,
+  onFlags,
+}: {
+  touch: boolean;
+  onFlags: (set: (was: VitalsFlags) => VitalsFlags) => void;
+}) {
+  const vitals = useVitals();
+  const shown = vitals?.shown ?? false;
+  const low = vitals?.low ?? false;
+  useLayoutEffect(() => {
+    onFlags((was) => (was.shown === shown && was.low === low ? was : { shown, low }));
+  }, [shown, low, onFlags]);
+  // Gone (its boundary caught a fault): no card, and no low-health rim, in the HUD.
+  useLayoutEffect(() => () => onFlags(() => NO_VITALS), [onFlags]);
+  return vitals ? <VitalsHud view={vitals} touch={touch} /> : null;
+}
+
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
 export function GameHud() {
+  countHudRender();
   const guide = useMemo(() => guideOn(), []);
   const phase = useGameState((s) => s.phase);
   const code = useGameState((s) => s.gameCode);
@@ -56,8 +87,10 @@ export function GameHud() {
   // On a touch screen the game code and player count live in the in-game menu once the game has
   // started (#296 round 5 review: the top of a phone is for the game); the lobby shows them too.
   const codeShown = !!code && !touch;
-  const vitals = useVitals();
-  const vitalsShown = vitals?.shown ?? false;
+  // Only whether the card shows and health is low: the card renders on its own with each change
+  // of health or stamina, not the whole HUD (#412).
+  const [vitalsFlags, setVitalsFlags] = useState(NO_VITALS);
+  const vitalsShown = vitalsFlags.shown;
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   return (
@@ -80,7 +113,7 @@ export function GameHud() {
       data-vitals={vitalsShown ? 'true' : 'false'}
     >
       {/* Under everything: the low-health rim at the screen's edges (#337). */}
-      <LowHealthEdge low={vitals?.low ?? false} />
+      <LowHealthEdge low={vitalsFlags.low} />
       {/* First, so the rest of the HUD sits above it (#219). Hidden while the menu is open. */}
       {/* Its own boundary, which always tries again: a broken label never takes the controls away
           (#404). */}
@@ -91,11 +124,9 @@ export function GameHud() {
       )}
       {/* Down, nothing can be aimed: no hit mark round the crosshair (#296 round 11). */}
       {!down && <HitMark />}
-      {vitals && (
-        <HudBoundary name="vitals">
-          <VitalsHud view={vitals} touch={touch} />
-        </HudBoundary>
-      )}
+      <HudBoundary name="vitals">
+        <VitalsSlot touch={touch} onFlags={setVitalsFlags} />
+      </HudBoundary>
       {!down && !menuOpen && <FoeMark armed={armed} />}
       {!down && (
         <Reticle

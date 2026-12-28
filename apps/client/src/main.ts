@@ -188,6 +188,7 @@ async function boot(): Promise<void> {
     const { pinTagSpot, pinPlayerBox, playerBox, tagSize } = await import('./state/tag-store');
     const { interactionStore } = await import('./state/interaction-store');
     const { breakHudPart } = await import('./ui/hud-break');
+    const { hudRenders } = await import('./ui/screens/hud-renders');
     Object.assign(window, {
       __FCH__: {
         app: store,
@@ -198,6 +199,7 @@ async function boot(): Promise<void> {
         tag: { pin: pinTagSpot, size: tagSize, player: playerBox, pinPlayer: pinPlayerBox },
         interaction: interactionStore,
         breakHudPart,
+        hudRenders,
       },
     });
     // The #336 glyphs drawn into a given element, for the check that compares their silhouettes.
