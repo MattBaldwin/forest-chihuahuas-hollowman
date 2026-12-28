@@ -74,9 +74,9 @@ const WALKED = 15;
 const HEADINGS = 36;
 const SHARES = Array.from({ length: 27 }, (_, i) => (i < 16 ? 1 - 0.05 * i : 0.36 - 0.01 * i));
 /**
- * Where even this share is too much, what was to stay fine gives way as well, bit by bit and no
- * further than it must: first the ground at the player's feet (`floor`), then what people made
- * (`keep`).
+ * Where even this share is too much, the ground at the player's feet (`floor`) gives way as well,
+ * bit by bit and no further than it must. What people made never does (`keep`): a tent that turns
+ * into its plain model beside the player is seen by everyone.
  */
 const LEAST = 0.2;
 /** How much of a promise still holds at a share: all of it at `from`, down to nothing 0.05 below. */
@@ -342,11 +342,7 @@ export class Scatter {
     near: number,
   ): number {
     const last = levels.length - 1;
-    if (
-      d < keep * holds(near, LEAST - 0.05) ||
-      d < floor * holds(near, stays ? LEAST - 0.05 : LEAST)
-    )
-      return 0;
+    if (d < keep || d < floor * holds(near, stays ? LEAST - 0.05 : LEAST)) return 0;
     for (let i = 0; i <= last; i++)
       if (
         d < Math.max(levels[i]!.until * this.detail * (i < last ? near : 1), i === 1 ? second : 0)
