@@ -343,10 +343,11 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
 
 The recorded backhand is a leap: at the hit both feet were behind the hips, 28 cm off the middle between them, and the
 one who struck looked to be falling on their face. Now it is a lunge like the first. The front foot steps in as the
-chain takes the blow up and is down before the hit, the back one follows, and the hips are 9 cm further back. A foot
+chain takes the blow up and is down before the hit, the back one leaves soon after, and the hips are 9 cm further back. A foot
 that stands keeps its toe's place in the world, whatever else moves the pose (`lunge-feet.ts`): it slid 3 to 10 cm a
-frame. `tests/lunge-balance.test.ts`: at the hit the hips are within 20 cm of between the feet, and a standing sole
-moves less than 5 cm a frame.
+frame. Its heel lifts over the foot's own length: rolled to the front, a foot that points aside brought the leg no
+nearer, and the hips dropped 13 cm in a frame. `tests/lunge-balance.test.ts`: at the hit the hips are within 20 cm of between the feet, and a standing sole
+moves less than 5 cm a frame, the hips up or down less than 8.5.
 
 ## Consequences
 

@@ -22,8 +22,8 @@ const LET_GO = 12;
 const DEEPEST = 0.12;
 /** A foot this far behind the hips (m) starts to lift its heel: by this much per metre, at most. */
 const HEEL_FROM = 0.3;
-const HEEL_PER_METRE = 1;
-const HEEL_MOST = 0.35;
+const HEEL_PER_METRE = 2;
+const HEEL_MOST = 0.6;
 /** The legs are the swing's alone from this share of them on. */
 const ALL = 0.98;
 /** From the ankle to the ball of the foot: ahead and down (m). */
@@ -133,7 +133,6 @@ export class LungeFeet {
     const { rig, off } = this;
 
     ahead.set(0, 0, -1).applyQuaternion(this.root.getWorldQuaternion(turn));
-    side.set(-ahead.z, 0, ahead.x);
     rig.hips.updateWorldMatrix(true, true);
     rig.hips.getWorldPosition(hips);
     let sink = 0;
@@ -148,6 +147,9 @@ export class LungeFeet {
         if (this.soles)
           foot.localToWorld(ball.copy(this.soles[i]!)).sub(foot.getWorldPosition(toe));
         else ball.copy(ahead).multiplyScalar(BALL).setY(-ANKLE);
+        // (Over its own length: rolled to the front, one that points aside would bring it no nearer.)
+        side.copy(ball).setY(0).normalize();
+        side.set(-side.z, 0, side.x);
         turn.setFromAxisAngle(side, -heel);
         to.add(ball).sub(ball.applyQuaternion(turn));
         setWorldRotation(foot, foot.getWorldQuaternion(sole).premultiply(turn));
