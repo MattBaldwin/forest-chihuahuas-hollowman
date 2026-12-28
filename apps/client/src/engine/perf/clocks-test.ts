@@ -1,21 +1,20 @@
 /**
- * The clock test (#412, speed test 3): `?bench=clocks`. The owner's phone drew the same frame in
- * 17 ms in one state and 52 in another, the main thread and the simulation's worker slowing by
- * two to three times together; a burst of full load brought the fast state back for 15 s or more.
- * A hypothesis, not known: the phone's power management lowers its clocks under a steady, moderate
- * load and raises them on a burst of work, or a touch. Within 170 s of the game's first frame, most
- * telling first:
+ * The clock test (#412, speed test 4): `?bench=clocks`. The owner's phone draws the same frame in
+ * 17 ms in one state and 52 in another, its clocks lowered under steady load (speed test 3). At
+ * 0.15 render scale, with the same draws, the slow state still took 26 ms, with 10 of script: this
+ * test splits that fixed part. Within 170 s of the game's first frame, time standing still while
+ * the page is hidden:
+ * 0. every switch used once, at the start, so that none compiles in the slow state (a compile is a
+ *    burst of work that can raise the clocks by itself);
  * 1. from the start until it drops (60 s at most), then 3 s more: does it come back by itself;
- * 2. at once, in the slow state, what each of a dozen switches saves, roughly, before anyone builds
- *    it: a tiny render size with the same draws (what does not depend on pixels), and that without
- *    the shadow pass, without post, with half the plants; scale 0.6, alone and with half the
- *    plants; ground cover at a quarter; trees at half; ground cover lit plainly with no shadow
- *    lookups; leaves cut at their alpha test; "as is" first and last to show drift. A row measured
- *    with the clocks back up (its script ms near the fast state's) is run again once after the
- *    next drop, else marked not comparable;
- * 3. from the slow state, bursts of 0.1, 0.3 and 1 s: no reaction within 3 s, it goes on; if the
- *    fast state comes back, it is watched until it drops again (40 s at most);
- * 4. if time is left, 8 s of the owner dragging a finger, from the slow state.
+ * 2. at once, in the slow state, at scale 0.15 (what does not depend on pixels): the same draws,
+ *    the draws skipped (the main thread's part alone), one plain material, plants without wind, no
+ *    shadow pass, no post, half the plants, half of each plant's triangles in the same draws; then
+ *    the overlay's GPU query as it was, at the test's own scale. "As is" before each and at the
+ *    end. A row measured with the clocks back up (its script ms near the fast state's) is run
+ *    again once after the next drop, else marked not comparable;
+ * 3. 0.15 held for 20 s from the slow state, then 5 s as is: does a light frame bring the fast
+ *    state back by itself.
  * Every figure has script ms beside frame ms: script ms shows the state whatever is drawn.
  *
  * The order is `clocksPlan`, over a small interface, so a simulated phone runs it in the unit
@@ -40,28 +39,29 @@ export const FAST_MS = 30;
 /** How long the start is watched for the drop at most, and after it, seconds. */
 export const START_WATCH_S = 60;
 export const AFTER_DROP_S = 3;
-/** The bursts tried from the slow state, seconds. */
-export const BURSTS: readonly number[] = [0.1, 0.3, 1];
-/** A burst with no fast second within this many has had no effect. */
-export const REACT_S = 3;
-/** The longest a fast state after a burst is watched. */
-export const BURST_WATCH_S = 40;
-export const FINGER_S = 8;
+/** 0.15 held this long from the slow state, then as is this long (seconds). */
+export const HOLD_S = 20;
+export const AFTER_HOLD_S = 5;
+/** Frames each switch is used for at the start, and frames after it before the next. */
+export const WARM_FRAMES = 3;
 
-/** The slow state's rows: the parts switched off for each, one second to settle, one measured. */
-export const SLOW_ROWS: readonly { label: string; parts: readonly ScenePart[] }[] = [
-  { label: 'As is', parts: [] },
-  { label: 'Scale 0.15, same draws', parts: ['tinyScale'] },
+/** The slow state's cases: the parts switched off for each, one second to settle, one measured. */
+export const SLOW_CASES: readonly { label: string; parts: readonly ScenePart[] }[] = [
+  { label: '0.15, same draws', parts: ['tinyScale'] },
+  { label: '0.15, draws skipped', parts: ['tinyScale', 'draws'] },
+  { label: '0.15, one plain material', parts: ['tinyScale', 'shading'] },
+  { label: '0.15, plants without wind', parts: ['tinyScale', 'plantsStill'] },
   { label: '0.15, no shadow pass', parts: ['tinyScale', 'shadows'] },
   { label: '0.15, no post', parts: ['tinyScale', 'post'] },
   { label: '0.15, plants half', parts: ['tinyScale', 'plantsHalf'] },
-  { label: 'Scale 0.6', parts: ['lowScale'] },
-  { label: '0.6, plants half', parts: ['lowScale', 'plantsHalf'] },
-  { label: 'Cover at a quarter', parts: ['coverQuarter'] },
-  { label: 'Trees at half', parts: ['treesHalf'] },
-  { label: 'Cover plain, no shadows', parts: ['coverPlain'] },
-  { label: 'Leaves cut at alpha', parts: ['alphaCut'] },
-  { label: 'As is, again', parts: [] },
+  { label: '0.15, plant triangles half', parts: ['tinyScale', 'plantTrisHalf'] },
+  { label: 'Overlay GPU query as it was', parts: ['gpuQuery'] },
+];
+export const AS_IS = 'As is';
+/** The rows in order: "as is" before each case and after the last. */
+export const SLOW_ROWS: readonly { label: string; parts: readonly ScenePart[] }[] = [
+  ...SLOW_CASES.flatMap((c) => [{ label: AS_IS, parts: [] }, c]),
+  { label: AS_IS, parts: [] },
 ];
 export const ROW_SETTLE_S = 1;
 export const ROW_S = 1;
@@ -86,28 +86,31 @@ export interface Row {
   skipped?: string;
 }
 
-export interface Burst {
-  seconds: number;
-  /** Whether the fast state came back within REACT_S. */
-  back: boolean;
-  /** Fast seconds until it dropped again (or the watch ended). */
-  fastFor: number;
-  /** Whether it was still fast when the watch ended. */
-  stillFast: boolean;
+/** 0.15 held from the slow state, then as is. */
+export interface Hold {
   bins: Bin[];
+  /** The first second of the hold with script ms near the fast state's, or null. */
+  backAt: number | null;
+  /** The seconds as is after it, and how many of them were in the fast state (by script ms). */
+  after: Bin[];
+  afterFast: number;
   skipped?: string;
 }
 
 export interface ClocksResult {
+  /** `dropAt`: seconds from the game's first frame to the first slow second. */
   start: { bins: Bin[]; dropAt: number | null; backBySelf: boolean };
   rows: Row[];
-  bursts: Burst[];
-  finger: { fast: number; of: number; moves: number; bins: Bin[]; skipped?: string };
+  hold: Hold;
+  /** Seconds the switches took to use once at the start. */
+  warmS: number;
   fastMs: number;
   /** The fast state's script ms (median of its seconds at the start; 3.5 if none). */
   fastScript: number;
-  /** Seconds the whole test took. */
+  /** Seconds the whole test took, not counting the page hidden. */
   seconds: number;
+  /** Seconds the page was hidden (not counted: time stood still). */
+  hiddenS: number;
 }
 
 const median = (xs: readonly number[]) => quantile([...xs], 0.5);
@@ -165,15 +168,14 @@ export function backFast(b: Bin, fastScriptMs: number): boolean {
 export interface ClocksIO {
   /** The next whole second of frames. */
   nextBin(): Promise<Bin>;
-  /** Seconds since the test began. */
+  /** Seconds since the test began, the page hidden not counted. */
   elapsed(): number;
-  /** Full load on the main thread for `seconds`, in one piece. The second under way starts again. */
-  burst(seconds: number): void;
+  /** Seconds the page has been hidden. */
+  hidden(): number;
+  /** The next `n` frames. The second under way starts again after. */
+  frames(n: number): Promise<void>;
   setPart(part: ScenePart, on: boolean): void;
   say(text: string): void;
-  /** Start counting finger moves; the count since. */
-  fingerStart(): void;
-  fingerStop(): number;
 }
 
 /** The test's order, from the first game frame. */
@@ -191,22 +193,38 @@ export async function clocksPlan(
     return false;
   };
 
+  // 0. Every switch used once, so that nothing compiles in the slow state.
+  io.say('Speed test 4: getting ready');
+  const warmFrom = io.elapsed();
+  for (const c of SLOW_CASES) {
+    for (const part of c.parts) io.setPart(part, false);
+    await io.frames(WARM_FRAMES);
+    for (const part of [...c.parts].reverse()) io.setPart(part, true);
+    await io.frames(WARM_FRAMES);
+  }
+  const warmS = io.elapsed() - warmFrom;
+
   // 1. From the start until it drops, and 3 s more.
-  io.say('Clock test 1/4: from the start, hands off');
+  io.say('Speed test 4 (1/3): from the start, hands off');
   const startBins: Bin[] = [];
   let drop = -1;
+  let dropAt: number | null = null;
   while (startBins.length < START_WATCH_S) {
     const b = await io.nextBin();
     startBins.push(b);
-    if (drop < 0 && !fast(b)) drop = startBins.length - 1;
+    if (drop < 0 && !fast(b)) {
+      drop = startBins.length - 1;
+      dropAt = Math.round(io.elapsed() - 1);
+    }
     if (drop >= 0 && startBins.length - drop > AFTER_DROP_S) break;
   }
   const start = {
     bins: startBins,
-    dropAt: drop < 0 ? null : drop,
+    dropAt,
     backBySelf: drop >= 0 && startBins.slice(drop + 1).some(fast),
   };
   const fastScriptMs = fastScript(startBins, fastMs);
+  const HOLD = HOLD_S + AFTER_HOLD_S + 1;
 
   // 2. At once, in the slow state: each row; one caught in the fast state again after a drop.
   const ROW = ROW_SETTLE_S + ROW_S;
@@ -223,8 +241,8 @@ export async function clocksPlan(
   };
   const rows: Row[] = [];
   for (const row of SLOW_ROWS) {
-    io.say(`Clock test 2/4: ${row.label}`);
-    if (left() < ROW + 1) {
+    io.say(`Speed test 4 (2/3): ${row.label}`);
+    if (left() < ROW + HOLD + 1) {
       rows.push({ label: row.label, bin: null, skipped: 'no time' });
       continue;
     }
@@ -233,8 +251,8 @@ export async function clocksPlan(
   }
   for (const [i, row] of rows.entries()) {
     if (!row.fast) continue;
-    io.say(`Clock test 2/4: ${row.label}, again after the drop`);
-    if (!(await untilSlow(ROW))) continue;
+    io.say(`Speed test 4 (2/3): ${row.label}, again after the drop`);
+    if (!(await untilSlow(ROW + HOLD))) continue;
     const bin = await measure(SLOW_ROWS[i]!);
     rows[i] = {
       label: row.label,
@@ -244,57 +262,75 @@ export async function clocksPlan(
     };
   }
 
-  // 3. From the slow state: bursts, each watched until the drop if the fast state comes back.
-  const bursts: Burst[] = [];
-  for (const seconds of BURSTS) {
-    io.say(`Clock test 3/4: a ${seconds} s burst, from the slow state`);
-    const none = { seconds, back: false, fastFor: 0, stillFast: false, bins: [] };
-    if (!(await untilSlow(REACT_S + seconds))) {
-      bursts.push({ ...none, skipped: 'no time' });
-      continue;
-    }
-    io.burst(seconds);
+  // 3. 0.15 held from the slow state, then as is: does a light frame bring the fast state back?
+  let hold: Hold = { bins: [], backAt: null, after: [], afterFast: 0, skipped: 'no time' };
+  io.say('Speed test 4 (3/3): 0.15 held for 20 s');
+  if (await untilSlow(HOLD - 1)) {
     const bins: Bin[] = [];
-    let back = false;
-    while (left() >= 1 && bins.length < BURST_WATCH_S) {
-      const b = await io.nextBin();
-      bins.push(b);
-      if (fast(b)) back = true;
-      if (!back && bins.length >= REACT_S) break;
-      // Dropped again: two slow seconds in a row after the fast ones.
-      if (back && bins.length >= 2 && !fast(b) && !fast(bins.at(-2)!)) break;
+    io.setPart('tinyScale', false);
+    try {
+      for (let i = 0; i < HOLD_S; i++) bins.push(await io.nextBin());
+    } finally {
+      io.setPart('tinyScale', true);
     }
-    const fastFor = bins.filter(fast).length;
-    const last = bins.at(-1);
-    bursts.push({ seconds, back, fastFor, stillFast: back && !!last && fast(last), bins });
-  }
-
-  // 4. If time is left: a finger on the screen, from the slow state.
-  let finger: ClocksResult['finger'] = { fast: 0, of: 0, moves: 0, bins: [], skipped: 'no time' };
-  if (left() >= FINGER_S + 1 && (await untilSlow(FINGER_S))) {
-    io.fingerStart();
-    io.say('Clock test 4/4: DRAG A FINGER on the screen now, 8 s');
-    const bins: Bin[] = [];
-    for (let i = 0; i < FINGER_S; i++) bins.push(await io.nextBin());
-    finger = { fast: bins.filter(fast).length, of: bins.length, moves: io.fingerStop(), bins };
+    io.say('Speed test 4 (3/3): as is again, 5 s');
+    const after: Bin[] = [];
+    for (let i = 0; i < AFTER_HOLD_S; i++) after.push(await io.nextBin());
+    const back = bins.findIndex((b) => backFast(b, fastScriptMs));
+    hold = {
+      bins,
+      backAt: back < 0 ? null : back,
+      after,
+      afterFast: after.filter((b) => backFast(b, fastScriptMs)).length,
+    };
   }
   return {
     start,
     rows,
-    bursts,
-    finger,
+    hold,
+    warmS,
     fastMs,
     fastScript: fastScriptMs,
     seconds: Math.round(io.elapsed()),
+    hiddenS: Math.round(io.hidden()),
   };
 }
 
-/** Busy the main thread for `ms`. */
-function spin(ms: number): void {
-  const until = performance.now() + ms;
-  let x = 0;
-  while (performance.now() < until) x = (x + Math.sqrt(x + 1)) % 1e6;
-  if (x < 0) throw new Error('unreachable');
+/**
+ * Seconds since a start, the time the page was hidden left out: a phone that puts the page in the
+ * background (a call, the lock button) stops its frames, and the test's budget waits with them.
+ */
+export class VisibleClock {
+  private readonly from: number;
+  private hiddenMs = 0;
+  private hiddenAt: number | null = null;
+  private readonly now: () => number;
+  constructor(
+    doc: Pick<Document, 'visibilityState' | 'addEventListener'>,
+    now: () => number = () => performance.now(),
+    /** Called when the page is shown again. */
+    onShown: () => void = () => undefined,
+  ) {
+    this.now = now;
+    this.from = now();
+    if (doc.visibilityState === 'hidden') this.hiddenAt = this.from;
+    doc.addEventListener('visibilitychange', () => {
+      if (doc.visibilityState === 'hidden') this.hiddenAt ??= this.now();
+      else if (this.hiddenAt !== null) {
+        this.hiddenMs += this.now() - this.hiddenAt;
+        this.hiddenAt = null;
+        onShown();
+      }
+    });
+  }
+  /** Seconds hidden so far. */
+  hidden(): number {
+    return (this.hiddenMs + (this.hiddenAt === null ? 0 : this.now() - this.hiddenAt)) / 1000;
+  }
+  /** Seconds since the start, shown. */
+  elapsed(): number {
+    return (this.now() - this.from) / 1000 - this.hidden();
+  }
 }
 
 export interface ClocksState {
@@ -314,6 +350,7 @@ export class ClocksTest {
   private ctx: DirectorContext | null = null;
   private held: { position: number[]; quaternion: number[] } | null = null;
   private startedAt = -1;
+  private clock: VisibleClock | null = null;
   private bin: {
     at: number;
     frames: number[];
@@ -321,12 +358,11 @@ export class ClocksTest {
     draws: number[];
     tris: number[];
   } | null = null;
-  /** The next frame's sample is dropped (it holds a burst the test made). */
+  /** The next frame's sample is dropped (it spans the page hidden). */
   private dropNext = false;
   private waiters: ((bin: Bin) => void)[] = [];
+  private frameWaiters: { left: number; done: () => void }[] = [];
   private banner: HTMLElement | null = null;
-  private moves = 0;
-  private readonly countMove = () => void this.moves++;
 
   constructor(opts: { monitor: PerfMonitor; preset: string; doc?: Document }) {
     this.monitor = opts.monitor;
@@ -354,26 +390,22 @@ export class ClocksTest {
 
   private readonly io: ClocksIO = {
     nextBin: () => new Promise((resolve) => this.waiters.push(resolve)),
-    elapsed: () => (performance.now() - this.startedAt) / 1000,
-    burst: (seconds) => {
-      spin(seconds * 1000);
-      this.bin = null;
-      this.dropNext = true;
-    },
+    elapsed: () => this.clock?.elapsed() ?? 0,
+    hidden: () => this.clock?.hidden() ?? 0,
+    frames: (n) =>
+      new Promise((resolve) =>
+        this.frameWaiters.push({
+          left: n,
+          done: () => {
+            this.bin = null;
+            resolve();
+          },
+        }),
+      ),
     setPart: (part, on) => this.ctx?.parts?.set(part, on),
     say: (text) => {
       this.status.step = text;
       if (this.banner && this.banner.textContent !== text) this.banner.textContent = text;
-    },
-    fingerStart: () => {
-      this.moves = 0;
-      this.doc.addEventListener('pointermove', this.countMove, { passive: true });
-      this.doc.addEventListener('touchmove', this.countMove, { passive: true });
-    },
-    fingerStop: () => {
-      this.doc.removeEventListener('pointermove', this.countMove);
-      this.doc.removeEventListener('touchmove', this.countMove);
-      return this.moves;
     },
   };
 
@@ -382,6 +414,11 @@ export class ClocksTest {
     const now = performance.now();
     if (this.startedAt < 0) {
       this.startedAt = now;
+      // A second that spans the page hidden is not a second of frames: it starts again.
+      this.clock = new VisibleClock(this.doc, undefined, () => {
+        this.bin = null;
+        this.dropNext = true;
+      });
       this.status.state = 'running';
       this.showBanner();
       void clocksPlan(this.io, { fastMs: this.fastMs })
@@ -404,6 +441,11 @@ export class ClocksTest {
     if (this.status.state !== 'running') return;
     if (this.dropNext) {
       this.dropNext = false;
+      return;
+    }
+    if (this.frameWaiters.length) {
+      for (const w of this.frameWaiters) if (--w.left <= 0) w.done();
+      this.frameWaiters = this.frameWaiters.filter((w) => w.left > 0);
       return;
     }
     const now = performance.now();
@@ -448,7 +490,6 @@ export class ClocksTest {
   fail(error: unknown): void {
     this.status.state = 'failed';
     this.status.error = String(error);
-    this.io.fingerStop();
     this.monitor.setActive('bench', false);
     this.io.say(`Clock test failed: ${String(error)}`);
   }
@@ -468,15 +509,19 @@ const startText = (r: ClocksResult) =>
     ? `no drop in ${r.start.bins.length} s`
     : `drops at ${r.start.dropAt} s, back by itself within ${AFTER_DROP_S} s: ${r.start.backBySelf ? 'yes' : 'no'}`;
 
-const burstText = (b: Burst) =>
-  b.skipped
-    ? `skipped (${b.skipped})`
-    : !b.back
-      ? `no effect in ${REACT_S} s`
-      : `fast for ${b.fastFor} s${b.stillFast ? '+ (still fast at the end)' : ', then dropped'}`;
+const holdText = (h: Hold) =>
+  h.skipped
+    ? `skipped (${h.skipped})`
+    : `${h.backAt === null ? `not back in ${h.bins.length} s` : `back after ${h.backAt + 1} s`}; as is after: fast ${h.afterFast}/${h.after.length} s`;
+
+const hiddenText = (r: ClocksResult) =>
+  r.hiddenS > 0 ? `page hidden ${r.hiddenS} s, not counted` : 'page never hidden';
 
 const rowNote = (row: Row) =>
   row.fast ? 'fast state, not comparable' : row.again ? 'again, after a drop' : '';
+
+/** In the hold, the state by script ms: a light frame is quick in either state. */
+const slowScript = (r: ClocksResult) => (b: Bin) => backFast(b, r.fastScript);
 
 /** The whole result as plain text, for "Copy results". */
 export function clocksText(r: ClocksResult, env: Record<string, string>): string {
@@ -486,14 +531,13 @@ export function clocksText(r: ClocksResult, env: Record<string, string>): string
       ? `${b.frameMs.toFixed(1)} ms, script ${b.scriptMs.toFixed(1)}, ${b.draws} draws, ${(b.tris / 1e6).toFixed(2)} M tris`
       : 'skipped';
   return [
-    'Clock test (#412, speed test 3)',
+    'Clock test (#412, speed test 4)',
     ...Object.entries(env).map(([k, v]) => `${k}: ${v}`),
-    `${r.seconds} s; fast: a second's median frame under ${r.fastMs} ms; fast script ${r.fastScript.toFixed(1)} ms`,
+    `${r.seconds} s (${hiddenText(r)}); switches used first, ${r.warmS.toFixed(1)} s; fast: a second's median frame under ${r.fastMs} ms; fast script ${r.fastScript.toFixed(1)} ms`,
     `1 start: ${startText(r)}: ${runs(r.start.bins, fast, 8)}`,
     '2 slow state:',
     ...r.rows.map((x) => `  ${x.label}: ${bin(x.bin)}${rowNote(x) ? ` (${rowNote(x)})` : ''}`),
-    ...r.bursts.map((b) => `3 burst ${b.seconds} s: ${burstText(b)}: ${runs(b.bins, fast, 8)}`),
-    `4 finger: ${r.finger.skipped ? `skipped (${r.finger.skipped})` : `fast ${r.finger.fast}/${r.finger.of} s, ${r.finger.moves} moves: ${runs(r.finger.bins, fast, 8)}`}`,
+    `3 0.15 held: ${holdText(r.hold)}: ${runs(r.hold.bins, slowScript(r), 8)} | ${runs(r.hold.after, slowScript(r), 8)}`,
   ].join('\n');
 }
 
@@ -524,26 +568,25 @@ export function showClocksCard(
   const rows = [
     row('1 Start', `${strong(startText(r))} ${grey(runs(r.start.bins, fast))}`),
     ...r.rows.map((x) => row(`2 ${x.label}`, bin(x))),
-    ...r.bursts.map((b) =>
-      row(
-        `3 Burst ${b.seconds} s`,
-        b.skipped ? grey(burstText(b)) : `${strong(burstText(b))} ${grey(runs(b.bins, fast))}`,
-      ),
-    ),
     row(
-      '4 Finger',
-      r.finger.skipped
-        ? grey(`skipped (${r.finger.skipped})`)
-        : `${strong(`fast ${r.finger.fast}/${r.finger.of} s`)} ${grey(`${r.finger.moves} moves ${runs(r.finger.bins, fast)}`)}`,
+      '3 0.15 held 20 s',
+      r.hold.skipped
+        ? grey(holdText(r.hold))
+        : `${strong(holdText(r.hold))} ${grey(`${runs(r.hold.bins, slowScript(r))} | ${runs(r.hold.after, slowScript(r))}`)}`,
     ),
   ].join('');
   card.innerHTML = `
-    <h1 style="margin:0 0 2px;font:700 15px system-ui,sans-serif">Clock test</h1>
+    <h1 style="margin:0 0 2px;font:700 15px system-ui,sans-serif">Speed test 4</h1>
     <p style="margin:0 0 4px;color:#b8b2a6">${esc(
-      [...Object.entries(env).map(([k, v]) => `${k} ${v}`), `${r.seconds} s`].join(' · '),
+      [
+        ...Object.entries(env).map(([k, v]) => `${k} ${v}`),
+        `${r.seconds} s`,
+        hiddenText(r),
+        `switches used first (${r.warmS.toFixed(1)} s)`,
+      ].join(' · '),
     )}</p>
     <table style="width:100%;border-collapse:collapse">${rows}</table>
-    <p style="margin:4px 0;color:#9a958a">Each figure: frame ms · script ms, ×seconds; in 2, draws and triangles a frame. Fast: a second's median frame under ${r.fastMs} ms. * script near the fast state's (${r.fastScript.toFixed(1)} ms) even after a drop: fast state, not comparable. ² measured again after a drop. Take one screenshot.</p>`;
+    <p style="margin:4px 0;color:#9a958a">Each figure: frame ms · script ms, ×seconds; in 2, draws and triangles a frame. Fast: a second's median frame under ${r.fastMs} ms. * script near the fast state's (${r.fastScript.toFixed(1)} ms) even after a drop: fast state, not comparable. ² measured again after a drop. In 3, runs split by script ms (fast state: near ${r.fastScript.toFixed(1)}). Take one screenshot.</p>`;
   const actions = doc.createElement('div');
   actions.style.cssText = 'display:flex;gap:6px';
   const button = (label: string, testId: string, onClick: () => void) => {
