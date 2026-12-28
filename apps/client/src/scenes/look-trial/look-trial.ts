@@ -76,7 +76,7 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { farTrees, nearFirst, opaqueGrass, plainNear, thinCover } from './flag';
+import { farTrees, nearFirst, opaqueGrass, plainNear } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree, GIRTH } from './grove';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
@@ -554,8 +554,7 @@ export class LookTrial {
     const { opaque } = this;
     if (opaque && material === opaque.from)
       levels = levels.map((l) => (isSolid(l.geometry) ? { ...l, material: opaque.to } : l));
-    const thins = !!cover && material.alphaTest > 0 && thinCover();
-    this.plants.add({ material, thins, levels, matrices, colors, cell, reach, floor, ...rest });
+    this.plants.add({ material, levels, matrices, colors, cell, reach, floor, ...rest });
   }
 
   /** Draws what is close first and the ground last. May change at any time, for speed tests. */
