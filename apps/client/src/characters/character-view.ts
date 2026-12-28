@@ -378,6 +378,7 @@ export class CharacterView {
     const crossed = o < 1 !== this.opacityNow < 1;
     this.opacityNow = o;
     this.model.visible = o > 0.001;
+    this.model.userData.opacity = o; // for the shades of its own under its feet
     if (crossed) {
       this.showDepthTwins(o < 1);
       this.drawAfterGround(o >= 1);

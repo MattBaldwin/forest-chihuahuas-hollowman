@@ -445,6 +445,7 @@ export class Soles extends InstancedMesh {
   override raycast(): void {}
   /** Whether the sun draws shadows of its own (all but Low). */
   private mapped = true;
+  private there = 1;
   override onBeforeRender = (renderer: WebGLRenderer): void => {
     this.mapped = renderer.shadowMap.enabled;
   };
@@ -456,6 +457,8 @@ export class Soles extends InstancedMesh {
         (name) => this.parent?.getObjectByName(PropertyBinding.sanitizeNodeName(name)) ?? [],
       );
     this.matrixWorld.identity();
+    // Someone who fades takes the dark under the feet along (`CharacterView.setOpacity`).
+    this.there = (this.parent?.userData.opacity as number | undefined) ?? 1;
     let down = 1;
     this.feet.forEach((foot, i) => {
       ankle.setFromMatrixPosition(foot.matrixWorld);
@@ -479,7 +482,7 @@ export class Soles extends InstancedMesh {
         i,
         sole.compose(ankle, tilt, up.set(0.24, 1, MathUtils.lerp(0.44, 0.3, heel))),
       );
-      this.setColorAt(i, shade.setScalar(0.62 * near));
+      this.setColorAt(i, shade.setScalar(0.62 * near * this.there));
       down = Math.min(down, near);
       this.casts[i]!.set(x, high, z);
       if (i) middle.set((middle.x + x) / 2, 0, (middle.z + z) / 2);
@@ -517,7 +520,7 @@ export class Soles extends InstancedMesh {
     tilt.setFromAxisAngle(Object3D.DEFAULT_UP, Math.atan2(toes.x, toes.z));
     tilt.multiply(yaw.setFromAxisAngle(ACROSS, -Math.atan2(far - near, long)));
     this.setMatrixAt(i, sole.compose(ankle, tilt, up.set(own.wide, 1, long)));
-    this.setColorAt(i, shade.setScalar(own.dark * share * T.ltDay.value));
+    this.setColorAt(i, shade.setScalar(own.dark * share * T.ltDay.value * this.there));
   }
 }
 

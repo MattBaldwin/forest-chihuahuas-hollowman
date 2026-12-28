@@ -3,6 +3,7 @@ import { DEFAULT_APPEARANCE } from '@fch/protocol';
 import {
   type BufferGeometry,
   Matrix4,
+  type InstancedMesh,
   type Material,
   type Mesh,
   type MeshBasicMaterial,
@@ -188,6 +189,26 @@ describe('the new people in play (#326)', () => {
     expect(b.transparent).toBe(false);
     near.setOpacity(1);
     expect(a.customProgramCacheKey()).toBe(b.customProgramCacheKey());
+  });
+
+  it.each(['player', 'hollowed'] as const)('a %s that fades takes its shade along', (who) => {
+    const { view, live } = stand(rigs[who]);
+    const dark = () => {
+      live(DT, {});
+      let sum = 0;
+      view.body.traverse((o) => {
+        const m = o as InstancedMesh;
+        if (m.isInstancedMesh && m.instanceColor) sum += (m.instanceColor.array[0] ?? 0) as number;
+      });
+      return sum;
+    };
+    live(0.5, {});
+    const whole = dark();
+    expect(whole).toBeGreaterThan(0.3);
+    view.setOpacity(0.3);
+    expect(dark() / whole).toBeCloseTo(0.3, 1);
+    view.setOpacity(1);
+    expect(dark() / whole).toBeCloseTo(1, 1);
   });
 
   it('the player and the Hollowed are drawn by one program', () => {
