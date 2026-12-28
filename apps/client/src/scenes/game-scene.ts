@@ -57,8 +57,10 @@ import {
 import { Atmosphere } from '../engine/look/atmosphere';
 import { gameStore } from '../state/game-store';
 import { framePhases } from '../engine/perf/frame-phases';
-import { gameLoadMark } from '../engine/perf/load-marks';
+import { gameLoadMark, hasGameLoadMark } from '../engine/perf/load-marks';
+import { PipelineWarmQueue, warmQueueWanted } from '../engine/pipeline-warm';
 import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director';
+import { GpuCaughtUp } from '../engine/gpu-caught-up';
 import { isSoftwareRenderer, programCount, warmShaders } from '../engine/shader-warmup';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
@@ -327,6 +329,14 @@ export function createGameScene({
   if (pinned > 0) renderer.setDynamicScale(Math.min(1, pinned));
   const clock = new TickClock(SERVER_TICK_HZ);
   let firstFrameDrawn = false;
+  // Asked each frame after the first whether the GPU has caught up with it (#353).
+  let caughtUp: GpuCaughtUp | null = null;
+  // The kinds the warm-up frame did not draw, drawn one a frame from the melt on (#353).
+  let warmQueue: PipelineWarmQueue | null = null;
+  let lastFrameAt = 0;
+  let lastFrameMs = 0;
+  let queueRecord: PipelineWarmQueue['done'] | null = null;
+  let inputOpen = false;
 
   // A soft shadow under every figure's feet, in any light (#198): one pooled draw.
   let shadows: ContactShadows | null = null;
@@ -744,6 +754,14 @@ export function createGameScene({
               pause: step,
             });
             warm = await (guard ? guard.race(warming) : warming);
+            if (warm?.undrawn.length && warmQueueWanted(location.search))
+              warmQueue = new PipelineWarmQueue(
+                renderer.three,
+                scene,
+                camera.camera,
+                look.post.sceneTarget,
+                warm.undrawn,
+              );
           } finally {
             hideBeams();
           }
@@ -757,7 +775,12 @@ export function createGameScene({
       }
       if (DEBUG_HANDLES) {
         Object.assign(window, {
-          __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
+          __FCH_SHADERS__: {
+            warmUp: warm,
+            programs: () => programCount(renderer.three),
+            // The queue after the melt (#353): kinds drawn, frames skipped, frames taken.
+            queue: () => queueRecord,
+          },
           // Frames the scene has drawn (#354): it stops counting while a paused game holds still.
           __FCH_FRAMES__: () => still.framesDrawn,
           // An item's ground model loaded from scratch, off the view (#352, `scripts/find-hitch.ts`):
@@ -881,6 +904,14 @@ export function createGameScene({
       );
     },
     frame({ dt: frameDt }) {
+      const now = performance.now();
+      lastFrameMs = lastFrameAt ? now - lastFrameAt : 0;
+      lastFrameAt = now;
+      // Before anything that may skip the frame: the loading screen waits on this.
+      if (caughtUp?.poll()) {
+        caughtUp = null;
+        gameLoadMark('gpu-caught-up');
+      }
       if (!input || !session) return;
       // End-to-end builds can hold the moment still (`__FCH_HOLD__`, #40): no time passes for
       // inputs, animation or effects, so a slow full-resolution review capture shows one instant.
@@ -1080,12 +1111,25 @@ export function createGameScene({
       if (!firstFrameDrawn) {
         firstFrameDrawn = true;
         gameLoadMark('first-frame');
+        // After the first frame's draws: the loading screen melts once the GPU has done them.
+        caughtUp = new GpuCaughtUp(renderer.three.getContext() as WebGL2RenderingContext);
+        caughtUp.start();
+      }
+      // From the melt on: the player sees little and can't act yet (#353).
+      if (warmQueue && (inputOpen ||= hasGameLoadMark('input-open'))) {
+        queueRecord = warmQueue.done;
+        if (warmQueue.frame(lastFrameMs)) {
+          warmQueue = null;
+          gameLoadMark('pipelines-warm');
+        }
       }
     },
     exit() {
       stopRedraws();
       stopRedraws = () => {};
       document.removeEventListener('visibilitychange', onVisible);
+      warmQueue?.dispose();
+      warmQueue = null;
       input?.dispose();
       input = null;
       viewStore.setState(INITIAL_VIEW_STATE);

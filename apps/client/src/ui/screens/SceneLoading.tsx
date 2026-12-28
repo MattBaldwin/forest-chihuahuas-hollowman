@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import { onGameLoadMark, type GameLoadPhase } from '../../engine/perf/load-marks';
+import {
+  gameLoadMark,
+  hasGameLoadMark,
+  onGameLoadMark,
+  type GameLoadPhase,
+} from '../../engine/perf/load-marks';
 import type { SceneId } from '../../scenes/types';
+import { MeltTiming } from './scene-loading/melt-timing';
 import { useLoadingPicture } from './scene-loading/picture';
 import styles from './SceneLoading.module.css';
 
@@ -90,17 +96,13 @@ export function SceneLoading({
   const done = useLoadSteps();
   const night = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
-  const melting = useFramesRunning(leaving, root);
-  useEffect(() => {
-    if (!melting) return;
-    // In case the fade never runs (animations off in the browser): gone a little after it would
-    // have ended.
-    const timer = setTimeout(
-      () => onGone?.(),
-      hold + SCENE_PICTURE_OUT_MS + SCENE_FADE_OUT_MS + 100,
-    );
-    return () => clearTimeout(timer);
-  }, [melting, onGone, hold]);
+  const melting = useMelt(
+    leaving,
+    to === 'GAME',
+    hold + SCENE_PICTURE_OUT_MS + SCENE_FADE_OUT_MS,
+    root,
+    onGone,
+  );
   return (
     <div
       ref={root}
@@ -191,37 +193,66 @@ export function SceneLoading({
 }
 
 /**
- * Whether frames run freely again since `on` turned true. The game's first frame is one long task
- * on a slow phone, and nothing is painted while it runs: a fade started with it would run out
- * unseen, and the player would see the loading screen cut, not melt. So the melt starts on the
- * first frame after a long one (the game's first frame is done), or once two frames come within
- * 50 ms of each other (there was none), or after 1.5 s whatever happens.
+ * The melt out, once the next scene is up (`on`), timed by `MeltTiming` (#353): into a game, from
+ * the frame after the GPU has done the game's first frame, and run on time shown, so a slow GPU
+ * neither holds it up by its frame rate nor lets it run out unseen. The melt's CSS animations are
+ * driven by hand (paused, set to the time shown each frame); with animations off in the browser
+ * there are none, and the screen still goes once the time is shown. True while it melts; the
+ * player's taps reach the game from its first frame (`input-open`).
  */
-function useFramesRunning(on: boolean, root: RefObject<HTMLElement | null>): boolean {
-  const [running, setRunning] = useState(false);
+function useMelt(
+  on: boolean,
+  intoGame: boolean,
+  totalMs: number,
+  root: RefObject<HTMLElement | null>,
+  onGone: (() => void) | undefined,
+): boolean {
+  const [melting, setMelting] = useState(false);
+  const gone = useRef(onGone);
+  gone.current = onGone;
   useEffect(() => {
     if (!on) {
-      setRunning(false);
+      setMelting(false);
       return;
     }
-    const start = performance.now();
-    // From now: the game's first frame may come before this hook's first frame.
-    let last = start;
+    const timing = new MeltTiming({ waitForGpu: intoGame, totalMs });
+    // The marks are cleared when a load starts: one here is this game's.
+    if (intoGame && hasGameLoadMark('gpu-caught-up')) timing.gpuCaughtUp();
+    const stop = onGameLoadMark((phase) => {
+      if (phase === 'gpu-caught-up') timing.gpuCaughtUp();
+    });
     let frame = requestAnimationFrame(function tick(now) {
-      if (now - last < 50 || now - last > 100 || now - start > 1500) {
-        // On the element now, in this frame: through React it would come a frame later, and the
-        // first frames after the game's first are far apart on a slow phone.
-        root.current?.classList.add(styles.melting!);
-        root.current?.setAttribute('data-melting', 'true');
-        setRunning(true);
+      const step = timing.frame(now);
+      const el = root.current;
+      if (step.started) {
+        // On the element now, in this frame: through React it would come a frame later.
+        el?.classList.add(styles.melting!);
+        el?.setAttribute('data-melting', 'true');
+        setMelting(true);
+        if (intoGame) gameLoadMark('input-open');
+      }
+      if (step.phase !== 'waiting' && el) showMeltAt(el, step.shownMs);
+      if (step.phase === 'gone') {
+        gone.current?.();
         return;
       }
-      last = now;
       frame = requestAnimationFrame(tick);
     });
-    return () => cancelAnimationFrame(frame);
-  }, [on, root]);
-  return running;
+    return () => {
+      cancelAnimationFrame(frame);
+      stop();
+    };
+  }, [on, intoGame, totalMs, root]);
+  return melting;
+}
+
+/** The melt's animations (`melt-out`, under any CSS-module name), held at `ms` of time shown. */
+function showMeltAt(el: HTMLElement, ms: number): void {
+  for (const a of el.getAnimations?.({ subtree: true }) ?? []) {
+    if (!(a as CSSAnimation).animationName?.includes('melt-out')) continue;
+    if (a.playState !== 'paused') a.pause();
+    a.currentTime = ms;
+  }
 }
 
 /**
