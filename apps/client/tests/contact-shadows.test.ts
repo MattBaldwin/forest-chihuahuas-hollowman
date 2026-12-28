@@ -124,6 +124,27 @@ describe('ContactShadows pool', () => {
 });
 
 describe('character footprint', () => {
+  it('goes faint with a body that is drawn faint, as it stands in the way of the view (#372)', async () => {
+    const rig = await loadRealRig('MASCULINE');
+    const view = new CharacterView(PLAYER_RIGS.MASCULINE, rig.source, rig.clips);
+    view.groundAt = () => 0;
+    view.update({ mode: 'IDLE', speed: 0, vy: 0 }, 1 / 30);
+    const pool = new ContactShadows(2);
+    const dark = () => {
+      pool.begin(new Vector3());
+      pool.add(view.footprint(foot()));
+      pool.end();
+      return pool.drawn ? pool.mesh.instanceColor!.getX(0) : 0;
+    };
+    const solid = dark();
+    view.setInTheWay(0.3);
+    expect(dark()).toBeCloseTo(0.3 * solid);
+    view.setInTheWay(1);
+    expect(dark()).toBeCloseTo(solid);
+    pool.dispose();
+    view.dispose();
+  });
+
   it('is under the feet, body-wide, on the ground standing and off it in a jump', async () => {
     const rig = await loadRealRig('MASCULINE');
     const view = new CharacterView(PLAYER_RIGS.MASCULINE, rig.source, rig.clips);

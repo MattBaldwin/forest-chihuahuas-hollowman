@@ -1255,6 +1255,7 @@ export class CharacterView {
     }
     this.contact.footprint(this.model, this.groundAt, this.drawnMode === 'AIRBORNE', out);
     this.lies?.footprint(this.groundAt, out);
+    out.shown = this.inTheWay;
     return out;
   }
 

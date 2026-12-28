@@ -50,6 +50,8 @@ export interface Footprint {
   radius: number;
   /** How far the caster's lowest point is above the ground (metres; ≤ 0 standing on it). */
   height: number;
+  /** How much of the caster shows (1 when omitted): one drawn see-through has as faint a shade. */
+  shown?: number;
 }
 
 /** Tunables (agent's choice). */
@@ -190,7 +192,9 @@ export class ContactShadows {
   add(f: Footprint): void {
     if (this.count >= this.capacity) return;
     if (!Number.isFinite(f.ground) || !Number.isFinite(f.x) || !Number.isFinite(f.z)) return;
-    const k = contactShadowStrength(f.height, Math.hypot(f.x - this.eye.x, f.z - this.eye.z));
+    const k =
+      (f.shown ?? 1) *
+      contactShadowStrength(f.height, Math.hypot(f.x - this.eye.x, f.z - this.eye.z));
     if (k <= 0) return;
     const T = CONTACT_SHADOW;
     const lift = Math.max(0, f.height);
