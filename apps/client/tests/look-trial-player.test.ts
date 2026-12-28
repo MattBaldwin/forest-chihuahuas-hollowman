@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
+import { DEFAULT_MOVEMENT, turnTowards } from '@fch/sim';
 import { MathUtils, MeshBasicMaterial, type Object3D, Vector3 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
+import { aimLight } from '../src/characters/flashlight-aim';
 import { FlashlightHold, HOLD_TUNING } from '../src/characters/flashlight-hold';
 import type { LocomotionInput } from '../src/characters/locomotion';
 import { PLAYER_RIGS } from '../src/characters/rigs';
@@ -47,7 +49,7 @@ interface Seen {
   hidden: boolean;
   /** How far the chest is turned from where the player looks (degrees). */
   trails: number;
-  /** Where the light leaves it, seen from the character's own place. */
+  /** Where the light leaves it, from the character's own place and the way that faces. */
   lens: Vector3;
   knee: number;
   hips: number;
@@ -147,8 +149,8 @@ async function led(
   lead: (t: number) => { speed: number; yaw: number },
   /** From when on to measure `torch`, which takes its time. */
   torchFrom = Infinity,
-  /** Which way the player looks, and so the light: as the camera, not as the body. */
-  look: (t: number) => number = () => 0,
+  /** Which way the player looks: with the light on, a standing body comes round to that (ADR 0092). */
+  look: ((t: number) => number) | null = null,
   lit: (t: number) => boolean = () => true,
 ): Promise<Seen[]> {
   const { rig, clips } = await (made ??= make());
@@ -190,8 +192,13 @@ async function led(
   const carried = bone('Carriage') as Carriage;
   const seen: Seen[] = [];
   let [x, z] = [0, -3];
+  let yaw = lead(0).yaw;
   for (now = 0; now < seconds; now += DT) {
-    const { speed, yaw } = lead(now);
+    const { speed, yaw: goes } = lead(now);
+    // The rules' own turn: to the way it walks, or slower to where the player looks.
+    if (speed || !look) yaw = turnTowards(yaw, goes, DEFAULT_MOVEMENT.turnRate * DT);
+    else if (lit(now)) yaw = turnTowards(yaw, look(now), DEFAULT_MOVEMENT.lookTurnRate * DT);
+    const looks = look ? look(now) : yaw;
     x -= Math.sin(yaw) * speed * DT;
     z -= Math.cos(yaw) * speed * DT;
     const own = drawnHeight(x, z);
@@ -202,15 +209,15 @@ async function led(
     view.root.updateMatrixWorld(true);
     light.bind(view.root.children[0]!);
     light.model.setGlow(lit(now) ? 1 : 0); // as the game's own does
-    // As the game aims it: from the lens to a point on the camera's line of sight.
-    const toward = new Vector3(-Math.sin(look(now)), -0.1, -Math.cos(look(now)));
+    // As the game aims it: the way the body faces, as low as what is on the camera's line of sight.
+    const toward = new Vector3(-Math.sin(looks), -0.1, -Math.cos(looks));
     const eye = new Vector3(x, own + 2, z).addScaledVector(toward, -3.4);
     const point = eye.clone().addScaledVector(toward, 20);
     LookTrial.prototype.aimBeam.call(null as never, eye, { x, y: own, z }, point, 1);
     if (!now) lens.set(x, own + 1, z);
     light.update(
-      point.sub(lens).normalize(),
-      yaw, // the rules' heading: the game asks before the drawn body has turned from it
+      aimLight(point, lens, { x, z }, yaw, false, new Vector3()),
+      yaw,
       lit(now),
       DT,
       lens,
@@ -268,7 +275,10 @@ async function led(
       shoulder: inBody('UpperArmR').right,
       hidden: front.dot(sight) < 0 && past.dot(sight) > 0 && aside < 0.2,
       trails: MathUtils.radToDeg(front.angleTo(toward.clone().setY(0))),
-      lens: lens.clone().sub(view.root.position),
+      lens: lens
+        .clone()
+        .sub(view.root.position)
+        .applyAxisAngle(new Vector3(0, 1, 0), -yaw),
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
       top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
@@ -320,8 +330,7 @@ describe("the look trial's player in motion", () => {
     const yaw = (t: number) => Math.min(1.25, Math.max(0, t - 1.9) * 12.5);
     const speed = (t: number) => (t > 0.6 && t < 3.1 ? 1.5 : 0);
     const lead = (t: number) => ({ speed: speed(t), yaw: yaw(t) });
-    // (Looking where it goes: else it would turn to the light, stopped.)
-    const seen = await led(4.5, 'WALK', lead, Infinity, yaw);
+    const seen = await led(4.5, 'WALK', lead);
     // The ball of a foot on the ground may turn, not travel (metres in a sixtieth of a second): the
     // most is the one frame in which a leg at full stretch draws its foot off the ground.
     let worst = 0;
@@ -350,7 +359,8 @@ describe("the look trial's player in motion", () => {
     (['WALK', 'CROUCH'] as const).flatMap((mode) =>
       [-Math.PI, -1.6, 1.6, Math.PI].flatMap((by) =>
         // Stopped with one foot ahead or with the other; then the view dragged round, or the light
-        // switched on with it round there already, or walking off that way, at once or once turned.
+        // switched on with it round there already, or walking off that way at once; or, once turned,
+        // walking off the way it came from.
         [1.65, 1.7, 1.85, 2.05].flatMap((stop) =>
           ['drags', 'lights', 'goes', 'leaves'].map((then) => ({
             mode,
@@ -379,10 +389,9 @@ describe("the look trial's player in motion", () => {
             (is.then === 'leaves' && t > leaves)
               ? 1.5
               : 0,
-          yaw: is.then === 'goes' ? round(t) : is.then === 'leaves' ? round(t, leaves) : 0,
+          yaw: is.then === 'goes' ? round(t) : 0,
         }),
         begins - 0.1,
-        // Standing, the rules leave the body as it was: it turns to the light by itself.
         (t) =>
           is.then === 'drags' || is.then === 'leaves' ? round(t) : is.then === 'lights' ? is.by : 0,
         (t) => is.then !== 'lights' || t > begins,
@@ -425,16 +434,24 @@ describe("the look trial's player in motion", () => {
   )(
     'keeps the flashlight clear of the body wherever the player looks: $mode at $speed m/s, once round in $round s',
     async ({ mode, speed, round }) => {
+      const view = (t: number) =>
+        MathUtils.clamp((t - 1.2) / Math.abs(round), 0, 1) * 2 * Math.PI * Math.sign(round);
       const seen = await led(
         1.2 + Math.abs(round) + 0.6,
         mode,
-        () => ({ speed, yaw: 0 }),
+        // (Walking, the body goes round with it: in a circle.)
+        (t) => ({ speed, yaw: speed ? view(t) : 0 }),
         0.9,
-        (t) => MathUtils.clamp((t - 1.2) / Math.abs(round), 0, 1) * 2 * Math.PI * Math.sign(round),
+        view,
       );
       const worst = seen.reduce((a, b) => (b.torch < a.torch ? b : a));
       // Out to the side and back again it is carried, not thrown (metres in a sixtieth of a second).
-      const leaps = seen.slice(40).map((s, i) => s.lens.distanceTo(seen[i + 39]!.lens));
+      // Walking, the heading turns in a blink and the chest comes after: there it goes with the chest.
+      const leaps = seen.slice(40).map((s, i) => {
+        const { lens, hand } = seen[i + 39]!;
+        if (!speed) return s.lens.distanceTo(lens);
+        return Math.hypot(s.hand.ahead - hand.ahead, s.hand.right - hand.right, s.lens.y - lens.y);
+      });
       const leap = Math.max(...leaps);
       expect(worst.torch).toBeGreaterThan(0);
       // Standing, the chest comes round with the view: never more than 45 degrees off for long.

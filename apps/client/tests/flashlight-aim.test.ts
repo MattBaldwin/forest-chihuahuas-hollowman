@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { forwardFromYaw } from '@fch/sim';
 import { Object3D, Texture, Vector3 } from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
@@ -25,6 +26,9 @@ function play(
   side: 'L' | 'R',
   point: Vector3,
   parts: readonly (readonly [number, Record<string, unknown>])[],
+  yaw = 0,
+  /** Where the lens is from the player, in every frame. */
+  held: Vector3[] = [],
 ): Vector3[][] {
   const rig = bodies[body];
   const view = new CharacterView(
@@ -35,6 +39,7 @@ function play(
     rig.combatClips,
   );
   view.groundAt = () => 0;
+  view.root.rotation.y = yaw;
   const root = new Object3D();
   root.add(view.root);
   followFights(root, () => view);
@@ -46,8 +51,10 @@ function play(
       view.update({ mode: 'GROUND', speed: 0, action: 'NONE', ...input } as never, DT);
       root.updateMatrixWorld(true);
       bind.call(hold, view.root, side);
-      aimLight(point, lens, { x: 0, z: 0 }, 0, input.action === 'DEFEATED', aim);
-      hold.update(aim, 0, true, DT, lens, beam);
+      const to = point.clone(); // (it moves that to where the light lands)
+      aimLight(to, lens, { x: 0, z: 0 }, yaw, input.action === 'DEFEATED', aim);
+      hold.update(aim, yaw, true, DT, lens, beam);
+      held.push(lens.clone());
       return beam.clone();
     }),
   );
@@ -122,8 +129,40 @@ describe('where the local flashlight points', () => {
   it('is aimed at the point itself when that is out of reach', () => {
     const lens = new Vector3(0.3, 1, -0.5);
     const aim = aimLight(new Vector3(0, 0, -7), lens, { x: 0, z: 0 }, 0, false, new Vector3());
-    expect(degrees(aim, new Vector3(-0.3, -1, -6.5))).toBeLessThan(0.01);
+    expect(degrees(aim, new Vector3(0, -1, -6.5))).toBeLessThan(0.01);
   });
+
+  it.each([0, 1, 2, 3, 4, 5, 6, 7].map((i) => i * 45))(
+    'goes the way the rules have the body face, at %d° to the view, and the arm is in front (#413)',
+    (deg) => {
+      const yaw = (deg * Math.PI) / 180;
+      const way = forwardFromYaw(yaw);
+      const goes = new Vector3(way.x, 0, way.z);
+      for (const body of ['the look trial’s', 'the game’s'] as const)
+        for (const input of [
+          {},
+          { speed: 3.6 },
+          { mode: 'CROUCH' },
+          { mode: 'SPRINT', speed: 6 },
+        ]) {
+          const seen: Vector3[] = [];
+          const point = new Vector3(0.7, 0.45, -7); // the camera looks along -z throughout
+          const [, beam] = play(
+            body,
+            'R',
+            point,
+            [
+              [1, input],
+              [1, input],
+            ],
+            yaw,
+            seen,
+          );
+          for (const b of beam!) expect(degrees(b.clone().setY(0), goes)).toBeLessThan(1);
+          for (const hand of seen.slice(60)) expect(hand.dot(goes), body).toBeGreaterThan(0);
+        }
+    },
+  );
 
   describe('brought down before the player', () => {
     const at = { x: 2, y: 0.1, z: -8 };
@@ -148,13 +187,6 @@ describe('where the local flashlight points', () => {
         const point = spin(new Vector3(2.2, 3, -7));
         lightAhead(point, spin(new Vector3(2.2, 4, 4)), at, 0);
         expect(point.y - at.y).toBeCloseTo(0.45);
-        const ahead = new Vector3(0, 0, -7).applyAxisAngle(new Vector3(0, 1, 0), turn);
-        const off = point
-          .clone()
-          .sub(at as Vector3)
-          .setY(0)
-          .sub(ahead);
-        expect(off.length()).toBeCloseTo(0.7);
       }
     });
 
