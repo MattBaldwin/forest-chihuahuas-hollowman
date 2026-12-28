@@ -114,10 +114,14 @@ test('upright, the longest names beside Use keep off the player (#393)', async (
         if (seen.place === 'none') {
           // No clear place beside or above Use: not drawn at all (the in-world tag names it).
           await expect(beside).toBeHidden();
+          // Not drawn, so nothing has to keep clear of it.
+          await expect(beside).not.toHaveAttribute('data-keep-clear');
           hidden = true;
           continue;
         }
         await expect(beside).toBeVisible();
+        // Drawn, the edge markers and tags keep clear of it, as of a HUD card.
+        await expect(beside).toHaveAttribute('data-keep-clear', '');
         expect(seen.player, 'the player is drawn').not.toBeNull();
         const p = seen.player!;
         const b = seen.box;

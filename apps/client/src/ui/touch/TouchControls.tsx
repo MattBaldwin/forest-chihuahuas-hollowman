@@ -559,9 +559,16 @@ function UseName({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // Drawn, the edge markers and tags keep clear of it like a HUD card (#393, the re-shoot: a
+    // marker's label slid under it on the bottom edge); leaving, or not drawn, they need not.
+    const keep = (on: boolean) => {
+      if (on && !leaving) el.dataset.keepClear = '';
+      else delete el.dataset.keepClear;
+    };
     if (!beside) {
       el.style.maxWidth = `${max}px`;
       delete el.dataset.place;
+      keep(true);
       return;
     }
     let raf = 0;
@@ -584,12 +591,13 @@ function UseName({
         el.style.maxWidth = `${at.width}px`;
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
+        keep(at.place !== 'NONE');
       }
       raf = requestAnimationFrame(place);
     };
     place();
     return () => cancelAnimationFrame(raf);
-  }, [beside, max, mirror]);
+  }, [beside, max, mirror, leaving]);
   return (
     <span
       ref={ref}
