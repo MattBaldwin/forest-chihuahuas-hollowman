@@ -75,7 +75,8 @@ const OVER_ONE_LYING = 0.95;
 /**
  * How solid an enemy of `height` metres standing at `feet` is drawn, for a camera at `eye` and the
  * local `player`'s feet; `down`: the player lies there. Only who stands between the two, or right
- * at the camera, fades: anyone else is in the fight.
+ * at the camera, fades: anyone else is in the fight. `chest`: where that is drawn. One who bends far
+ * over covers the player with their back while their feet are well beside the line.
  */
 export function enemyOpacity(
   feet: Point,
@@ -83,14 +84,22 @@ export function enemyOpacity(
   eye: Point,
   player: Point,
   down: boolean,
+  chest: Point = feet,
 ): number {
-  const x = feet.x - eye.x;
-  const z = feet.z - eye.z;
+  const own = covering(feet, feet.y + height, eye, player, down);
+  // (No higher than its back: it is that which is over them.)
+  const bent = chest === feet ? 1 : covering(chest, feet.y + height, eye, player, down);
+  return ENEMY_FLOOR + (1 - ENEMY_FLOOR) * Math.min(own, bent);
+}
+
+/** 0: a body at `at` with its top at `top` hides the player, or is right at the camera; 1: clear. */
+function covering(at: Point, top: number, eye: Point, player: Point, down: boolean): number {
+  const x = at.x - eye.x;
+  const z = at.z - eye.z;
   const px = player.x - eye.x;
   const pz = player.z - eye.z;
-  const top = feet.y + height;
   const aside = Math.hypot(x, z);
-  const nearest = Math.hypot(aside, eye.y - Math.min(top, Math.max(feet.y, eye.y)));
+  const nearest = Math.hypot(aside, eye.y - Math.min(top, Math.max(at.y, eye.y)));
   let clear = smooth(ENEMY_CLOSE[0], ENEMY_CLOSE[1], nearest);
   const length = px * px + pz * pz;
   const along = length > 1e-6 ? (x * px + z * pz) / length : 1;
@@ -103,7 +112,7 @@ export function enemyOpacity(
       Math.max(beside, below, smooth(down ? OVER_ONE_LYING : LINE_END, 1, along)),
     );
   }
-  return ENEMY_FLOOR + (1 - ENEMY_FLOOR) * clear;
+  return clear;
 }
 
 /** `now` on its way to `to`, `dt` later; it ends exactly there, so a solid body is solid. */

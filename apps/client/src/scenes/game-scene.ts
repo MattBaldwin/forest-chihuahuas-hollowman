@@ -247,6 +247,7 @@ export function createGameScene({
   };
   /** The camera's look direction for the fade's crosshair window, reused every frame. */
   const lookScratch = new Vector3();
+  const chestScratch = new Vector3();
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
   let lighting: SceneLighting | null = null;
   let campfire: CampfireView | null = null;
@@ -1300,7 +1301,8 @@ export function createGameScene({
             to = teammateOpacity(f.root.position, eye, local, meleeFor > 0);
         } else if (local && !shot && !directed) {
           const tall = entity.combat?.body?.height ?? PLAYER_HEIGHT;
-          to = enemyOpacity(f.root.position, tall, eye, local, downed);
+          const chest = f.character.chestAt(chestScratch) ? chestScratch : undefined;
+          to = enemyOpacity(f.root.position, tall, eye, local, downed, chest);
           const action = entity.combat?.action;
           // Until the arm is back: who has just hurt the player must not melt away as they do.
           if (action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK' || f.character.swinging)

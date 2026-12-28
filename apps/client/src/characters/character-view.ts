@@ -195,6 +195,7 @@ const STILL: LocomotionInput = { mode: 'IDLE', speed: 0, vy: 0 };
 
 const weaponAxis = new Vector3();
 const rightward = new Vector3();
+const chest = new Vector3();
 const UPWARD = new Vector3(0, -1, 0);
 const footing = new Vector3();
 
@@ -595,6 +596,14 @@ export class CharacterView {
   palmAt(out: Vector3): Vector3 {
     this.weaponHand!.updateWorldMatrix(true, false);
     return out.copy(this.weaponGrip!.point).applyMatrix4(this.weaponHand!.matrixWorld);
+  }
+
+  /** The middle of its trunk as last drawn, in the world; false without one. */
+  chestAt(out: Vector3): boolean {
+    if (!this.trunk) return false;
+    out.setFromMatrixPosition(this.trunk.hips.matrixWorld);
+    out.lerp(chest.setFromMatrixPosition(this.trunk.head.matrixWorld), 0.5);
+    return true;
   }
 
   /** The held weapon, `along` from the fist (0) to its tip (1), in the world; false without one. */
