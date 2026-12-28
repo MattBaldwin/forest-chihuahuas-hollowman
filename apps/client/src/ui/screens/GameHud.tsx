@@ -20,14 +20,12 @@ import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
 import { phaseLabel } from './phase-labels';
 import { SkyGlyph } from './sky-glyph';
+import { HudBoundary } from '../hud-boundary';
+import { releaseTouchInput } from '../../input/touch/touch-bridge';
 import { XpHud } from './xp/XpHud';
 
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
 export function GameHud() {
-  const phase = useGameState((s) => s.phase);
-  const clock = useGameState((s) => s.phaseClock);
-  const tick = useGameState((s) => s.tick);
-  const label = phaseLabel(phase, clock, tick);
   const code = useGameState((s) => s.gameCode);
   const players = useGameState(selectPlayerCount);
   const mode = useGameState((s) => s.mode);
@@ -70,8 +68,13 @@ export function GameHud() {
       // The chat and ping buttons are in the top-right row (#296 round 3).
       data-comms={touch && commsVisible(mode) ? 'true' : 'false'}
     >
-      {/* First, so the rest of the HUD sits above it (#219). Hidden while the menu is open. */}
-      {!menuOpen && <TouchControls />}
+      {/* First, so the rest of the HUD sits above it (#219). Hidden while the menu is open. Its own
+          boundary, which always tries again: a broken label never takes the controls away (#404). */}
+      {!menuOpen && (
+        <HudBoundary name="touch-controls" always onFailure={releaseTouchInput}>
+          <TouchControls />
+        </HudBoundary>
+      )}
       {!down && !menuOpen && <FoeMark armed={armed} />}
       {!down && (
         <div
@@ -106,28 +109,9 @@ export function GameHud() {
       )}
       <div className={styles.topRight} data-touch={touch ? 'true' : 'false'}>
         <div className={styles.clockSlot}>
-          <div
-            className={`hud-legible ${styles.clock}`}
-            data-testid="phase-clock"
-            data-known={label.detail ? 'true' : 'false'}
-            data-keep-clear
-          >
-            <SkyGlyph phase={phase} className={styles.sky} />
-            <div className={styles.clockText}>
-              <div
-                data-testid="phase"
-                data-phase={phase}
-                style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
-              >
-                {label.title}
-              </div>
-              {label.detail && (
-                <div data-testid="phase-time" className={styles.phaseTime}>
-                  {label.detail}
-                </div>
-              )}
-            </div>
-          </div>
+          <HudBoundary name="phase">
+            <PhaseClock />
+          </HudBoundary>
         </div>
         {/* The downed card keeps off these (#296 round 9), as it does the clock. */}
         <div className={styles.buttons} data-keep-clear>
@@ -165,7 +149,9 @@ export function GameHud() {
             Menu
           </button>
         </div>
-        <PartyList />
+        <HudBoundary name="party">
+          <PartyList />
+        </HudBoundary>
       </div>
       {menuOpen && (
         <GameMenu
@@ -175,12 +161,67 @@ export function GameHud() {
           onClose={closeMenu}
         />
       )}
-      {!inventoryOpen && !menuOpen && <InteractPrompt />}
-      {!inventoryOpen && !menuOpen && <ChihuahuaHud />}
-      {!menuOpen && <CommsHud dockSlot={touch ? commsSlot : null} />}
-      <XpHud />
-      <DownedOverlay />
-      {inventoryOpen && <InventoryScreen />}
+      {/* Each part in its own boundary (#404): one that throws is left out for a moment and tried
+          again, and the rest, the Menu button with it, keeps working. */}
+      {!inventoryOpen && !menuOpen && (
+        <HudBoundary name="interact-prompt">
+          <InteractPrompt />
+        </HudBoundary>
+      )}
+      {!inventoryOpen && !menuOpen && (
+        <HudBoundary name="chihuahuas">
+          <ChihuahuaHud />
+        </HudBoundary>
+      )}
+      {!menuOpen && (
+        <HudBoundary name="comms">
+          <CommsHud dockSlot={touch ? commsSlot : null} />
+        </HudBoundary>
+      )}
+      <HudBoundary name="xp">
+        <XpHud />
+      </HudBoundary>
+      <HudBoundary name="downed">
+        <DownedOverlay />
+      </HudBoundary>
+      {inventoryOpen && (
+        // A broken inventory closes, so the game and the Menu button are back in view.
+        <HudBoundary name="inventory" onFailure={() => setInventoryOpen(false)}>
+          <InventoryScreen />
+        </HudBoundary>
+      )}
+    </div>
+  );
+}
+
+/** The day or night and the time left in it, with the sun or moon. */
+function PhaseClock() {
+  const phase = useGameState((s) => s.phase);
+  const clock = useGameState((s) => s.phaseClock);
+  const tick = useGameState((s) => s.tick);
+  const label = phaseLabel(phase, clock, tick);
+  return (
+    <div
+      className={`hud-legible ${styles.clock}`}
+      data-testid="phase-clock"
+      data-known={label.detail ? 'true' : 'false'}
+      data-keep-clear
+    >
+      <SkyGlyph phase={phase} className={styles.sky} />
+      <div className={styles.clockText}>
+        <div
+          data-testid="phase"
+          data-phase={phase}
+          style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
+        >
+          {label.title}
+        </div>
+        {label.detail && (
+          <div data-testid="phase-time" className={styles.phaseTime}>
+            {label.detail}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

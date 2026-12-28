@@ -26,6 +26,7 @@ import { LocalPrediction, motionFromEntity, type PredictorLike } from './local-p
 import { meterTransport } from './metered-transport';
 import { ServerClock } from './server-clock';
 import type { ConnectionChange, GameTransport, TransportError } from './transport';
+import { pauseInBackground } from './background-pause';
 
 export interface GameSessionOptions {
   /** How far behind the estimated server time remote entities are drawn. */
@@ -103,6 +104,10 @@ export class GameSession {
     this.welcomeMessage = welcome;
     bindIntentSink(this.transport);
     bindSessionControls({ setPaused: (paused) => this.setPaused(paused) });
+    // Single player stops while the page is in the background (#406).
+    if (welcome.mode === 'SINGLE_PLAYER' && typeof document !== 'undefined') {
+      this.unsubscribe.push(pauseInBackground());
+    }
     publishGameState({
       mode: welcome.mode,
       connected: true,

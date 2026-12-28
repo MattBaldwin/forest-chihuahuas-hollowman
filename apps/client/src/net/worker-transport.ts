@@ -15,6 +15,8 @@ import type { LocalGameOptions } from './local-host';
 import { SnapshotReceiver } from './snapshot-receiver';
 import { TransportError, type GameTransport } from './transport';
 import type { FromWorker, ToWorker } from './worker/messages';
+import { ALIVE_EVERY_MS } from './worker/outbox';
+import { batchGameState } from '../state/game-store';
 
 /** The part of a `Worker` the transport uses (a fake in tests). */
 export interface WorkerPort {
@@ -45,6 +47,8 @@ export class WorkerTransport implements GameTransport {
   /** The worker reported FATAL or an error: it is never handed back for another game (#161). */
   private broken = false;
   private unfollowTimings: (() => void) | null = null;
+  /** Says the page is alive every `ALIVE_EVERY_MS` (#406); it stops when the page stalls. */
+  private aliveTimer: ReturnType<typeof setInterval> | null = null;
   private welcome: ((message: WelcomeMessage) => void) | null = null;
   private failure: ((error: TransportError) => void) | null = null;
   private readonly snapshots = new Emitter<SnapshotMessage>();
@@ -79,6 +83,9 @@ export class WorkerTransport implements GameTransport {
       this.worker.postMessage({ type: 'START', gameId: this.gameId, options: this.options });
       this.profile(simTimings.wanted);
       this.unfollowTimings = simTimings.onWanted((on) => this.profile(on));
+      this.aliveTimer = setInterval(() => {
+        if (!this.closed) this.worker.postMessage({ type: 'ALIVE', gameId: this.gameId });
+      }, ALIVE_EVERY_MS);
     });
   }
 
@@ -138,6 +145,8 @@ export class WorkerTransport implements GameTransport {
     simTimings.set(null);
     this.unfollowTimings?.();
     this.unfollowTimings = null;
+    if (this.aliveTimer !== null) clearInterval(this.aliveTimer);
+    this.aliveTimer = null;
     this.worker.postMessage({ type: 'STOP', gameId: this.gameId });
     this.worker.removeEventListener('message', this.onMessage);
     this.worker.removeEventListener('error', this.onError);
@@ -162,6 +171,14 @@ export class WorkerTransport implements GameTransport {
     }
     if (data.type === 'PERF') {
       if (simTimings.wanted) simTimings.set(data.timings);
+      return;
+    }
+    if (data.type === 'BATCH') {
+      // Held while the page was silent (#406): every message is handled, in order, and the UI
+      // hears the result as one store write.
+      batchGameState(() => {
+        for (const m of data.messages) this.receive(m);
+      });
       return;
     }
     const message = data.message;
