@@ -14,14 +14,18 @@ import type { SwingLayer } from './swing-layer';
 
 /** The body got somewhere else than by stepping: nothing to hold on to (m in a frame). */
 const JUMP = 0.5;
+/** The body is trusted to go on no further than this after a foot has landed (m): it may stop. */
+const GOES_ON = 0.12;
 /** How fast the feet come back under a body that has stopped swinging (1/s). */
 const LET_GO = 12;
 /** The hips sink no further than this for the feet to reach (m). */
-const DEEPEST = 0.14;
+const DEEPEST = 0.12;
 /** A foot this far behind the hips (m) starts to lift its heel: by this much per metre, at most. */
 const HEEL_FROM = 0.3;
 const HEEL_PER_METRE = 1;
 const HEEL_MOST = 0.35;
+/** The legs are the swing's alone from this share of them on. */
+const ALL = 0.98;
 /** From the ankle to the ball of the foot: ahead and down (m). */
 const BALL = 0.15;
 const ANKLE = 0.08;
@@ -32,6 +36,7 @@ const side = new Vector3();
 const by = new Vector3();
 const hips = new Vector3();
 const ball = new Vector3();
+const toe = new Vector3();
 const turn = new Quaternion();
 const sole = new Quaternion();
 
@@ -47,13 +52,20 @@ export class LungeFeet {
   private readonly off = [new Vector3(), new Vector3()] as const;
   private readonly from = [new Vector3(), new Vector3()] as const;
   private readonly stepping = [false, false];
+  /** Where each toe was drawn last (world), and since when a blow has been drawn without a break. */
+  private readonly toes = [new Vector3(), new Vector3()] as const;
+  private drawn = false;
 
   private readonly root: Object3D;
   private readonly rig: LegRig;
 
-  constructor(root: Object3D, rig: LegRig) {
+  private readonly soles: readonly Vector3[] | null;
+
+  /** `soles`: the toe end of each, in its foot's own frame. */
+  constructor(root: Object3D, rig: LegRig, soles: readonly Vector3[] | null = null) {
     this.root = root;
     this.rig = rig;
+    this.soles = soles;
   }
 
   /** Once a frame, over the swing's pose. `dt`: the world's time, the body moves through a pause. */
@@ -65,6 +77,7 @@ export class LungeFeet {
     if (!this.seen || by.lengthSq() > JUMP * JUMP) by.set(0, 0, 0);
     this.seen = true;
     const steps = swings.lunge;
+    if (swings.playing) rig.hips.updateWorldMatrix(true, true);
     let most = 0;
     for (let i = 0; i < 2; i++) {
       const o = off[i]!;
@@ -83,17 +96,41 @@ export class LungeFeet {
           if (!this.stepping[i]) this.from[i]!.copy(o);
           const u = ease((phase - step[0]) / (step[1] - step[0]));
           // The body still travels after the foot is down: it lands that much ahead.
-          const left = dt > 0 && step[1] < 1 ? (swings.untilContact * (1 - step[1])) / dt : 0;
+          const going = by.length();
+          const left =
+            dt > 0 && step[1] < 1
+              ? Math.min(
+                  (swings.untilContact * (1 - step[1])) / dt,
+                  GOES_ON / Math.max(1e-6, going),
+                )
+              : 0;
           o.copy(this.from[i]!)
             .multiplyScalar(1 - u)
             .addScaledVector(by, left * u);
+        } else if (this.soles && this.drawn && swings.legWeight > ALL) {
+          // It stands: whatever moves the pose (another reach, a turn), the toe stays.
+          toe.copy(this.soles[i]!);
+          rig.legs[i]![2].localToWorld(toe);
+          o.copy(this.toes[i]!).sub(toe).setY(0);
         } else o.sub(by);
         this.stepping[i] = up;
       }
       most = Math.max(most, o.lengthSq());
     }
     const share = swings.legWeight || (steps ? 0 : 1);
-    if (most < 1e-6 || share < 1e-3) return;
+    if (most >= 1e-6 && share >= 1e-3) this.move(share);
+    this.drawn = swings.playing;
+    if (!this.drawn || !this.soles) return;
+    for (let i = 0; i < 2; i++) {
+      const foot = rig.legs[i]![2];
+      foot.updateWorldMatrix(true, false);
+      foot.localToWorld(this.toes[i]!.copy(this.soles[i]!));
+    }
+  }
+
+  /** Put the feet where they are to be, `share` of the way. */
+  private move(share: number): void {
+    const { rig, off } = this;
 
     ahead.set(0, 0, -1).applyQuaternion(this.root.getWorldQuaternion(turn));
     side.set(-ahead.z, 0, ahead.x);
@@ -108,8 +145,9 @@ export class LungeFeet {
       const heel = Math.min(HEEL_MOST, Math.max(0, behind - HEEL_FROM) * HEEL_PER_METRE) * held;
       if (heel > 0) {
         // Up on the ball of the foot, which stays where it is.
-        ball.copy(ahead).multiplyScalar(BALL);
-        ball.y = -ANKLE;
+        if (this.soles)
+          foot.localToWorld(ball.copy(this.soles[i]!)).sub(foot.getWorldPosition(toe));
+        else ball.copy(ahead).multiplyScalar(BALL).setY(-ANKLE);
         turn.setFromAxisAngle(side, -heel);
         to.add(ball).sub(ball.applyQuaternion(turn));
         setWorldRotation(foot, foot.getWorldQuaternion(sole).premultiply(turn));

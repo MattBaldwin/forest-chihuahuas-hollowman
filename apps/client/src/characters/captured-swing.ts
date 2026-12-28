@@ -240,14 +240,19 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
     leaves: 0.2,
     upright: 8,
     at: [0.7, 1.95],
+    lunge: true,
     steps: {
       l: [
         // The back foot comes up behind the blow; left where it was, it would pull the hips down.
-        [0.4, 0.95],
+        [0.54, 0.98],
         [2.45, 3],
         [3.5, 3.95],
       ],
-      r: [[3, 3.5]],
+      // The front one steps in first, from where a chain takes this up, and is down before the blow.
+      r: [
+        [0.26, 0.56],
+        [3, 3.5],
+      ],
     },
     ground: [
       {
@@ -259,13 +264,17 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
         lGo: 0,
         rGo: 0,
         hipGo: 0,
+        hip: 0,
         away: 1,
         straight: 0,
       },
-      { t: 0.4, l: -0.18, lGo: 0 },
-      { t: 0.92, l: -0.18, lGo: 1 },
-      { t: 1, hipGo: 1, straight: 27, deep: 0.45 },
-      { t: 2.33, deep: 0.55, straight: 22, l: -0.18, r: 0.32 },
+      { t: 0.26, rGo: 0 },
+      { t: 0.54, rGo: 1 },
+      { t: 0.54, l: -0.18, lGo: 0 },
+      { t: 0.96, l: -0.4, lGo: 1 },
+      // (The recording leaps: its hips are far ahead of its feet.)
+      { t: 1, hipGo: 1, hip: -0.09, straight: 27, deep: 0.45 },
+      { t: 2.33, hip: -0.09, deep: 0.55, straight: 22, l: -0.4, r: 0.32 },
       ...back(-0.1, 0.32),
     ],
   },
@@ -313,23 +322,23 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
     ground: [
       {
         t: 0,
-        l: -0.18,
+        l: -0.4,
         r: 0.32,
         stance: 0.6,
-        deep: 1,
+        deep: 0.7,
         lGo: 0,
         rGo: 0,
         hipGo: 0,
         away: 1,
-        hip: 0,
+        hip: -0.09,
       },
       // Low and coiling on, the way the backhand left it; it rises only as the arm goes over.
       { t: 0, straight: 8, coil: 0 },
-      { t: 0.4, straight: 9, deep: 0.95, r: 0.32, rGo: 0, lHeel: 0 },
+      { t: 0.4, straight: 14, hip: -0.06, deep: 0.65, r: 0.32, rGo: 0, lHeel: 0 },
       { t: 0.26, rFlat: 0 },
       { t: 0.5, coil: 16 },
       { t: 0.84, r: 0.7, rGo: 1, straight: 20, deep: 0.55, rFlat: 1, lHeel: 22 },
-      { t: 1, coil: 0, hip: 0.02, hipGo: 1, straight: 22, deep: 0.5 },
+      { t: 1, l: -0.18, coil: 0, hip: 0.02, hipGo: 1, straight: 22, deep: 0.5 },
       // The chest and hips drop through after it onto the front leg, and stay down there.
       { t: 1.55, hip: 0.2, straight: 3, deep: 0.42, lHeel: 42 },
       { t: 2.55, hip: 0.2, straight: 14, deep: 0.36, l: -0.18, lGo: 0, r: 0.7, away: 1, lHeel: 42 },
@@ -982,7 +991,7 @@ class CapturedBuilder extends GaitBuilder {
           .lerp(to, MathUtils.smoothstep(u, 0.12, 0.88))
           .setY(
             (lift / this.scale) *
-              MathUtils.smoothstep(u, 0, 0.35) *
+              MathUtils.smoothstep(u, 0, 0.22) *
               (1 - MathUtils.smoothstep(u, 0.65, 1)),
           );
       };

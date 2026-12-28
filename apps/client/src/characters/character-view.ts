@@ -60,12 +60,14 @@ import { applyAppearance } from './appearance';
 import { BodySphere } from './body-sphere';
 import { inTheWayLook, setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
-import { GroundContact, type GroundAt } from './ground-contact';
+import { findSoles, GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
 import { roomAhead } from './room-ahead';
 import { FootPlant } from './foot-plant';
+import { BodySkin } from './body-skin';
 import { type Arm, ArmStop, type Leg, type Trunk } from './arm-stop';
 import { ClawReach } from './claw-reach';
+import { StickStop } from './stick-stop';
 import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
 
 /**
@@ -192,6 +194,8 @@ const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
 const STILL: LocomotionInput = { mode: 'IDLE', speed: 0, vy: 0 };
 
 const weaponAxis = new Vector3();
+const rightward = new Vector3();
+const UPWARD = new Vector3(0, -1, 0);
 const footing = new Vector3();
 
 /** A body whose own blow lands within this long is not held by one it takes (s). */
@@ -316,6 +320,7 @@ export class CharacterView {
   private readonly strikingArm: Arm | null;
   /** Brings its claws onto the skin they hurt; null: it strikes with a weapon, or its fists. */
   private clawReach: ClawReach | null = null;
+  private readonly stickStop: StickStop | null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
   /**
@@ -380,7 +385,14 @@ export class CharacterView {
       ? new OnGuard(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
       : null;
     this.lunge = this.step
-      ? new LungeFeet(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
+      ? new LungeFeet(
+          this.root,
+          new LegRig(hips!, legs as unknown as LegRig['legs']),
+          findSoles(
+            source,
+            QUATERNIUS_GAIT_BONES.legs.map((l) => l[2]),
+          )?.points.map((p) => p[1]) ?? null,
+        )
       : null;
     this.plant = this.step
       ? new FootPlant(new LegRig(hips!, legs as unknown as LegRig['legs']))
@@ -444,6 +456,10 @@ export class CharacterView {
       ? new ArmStop(strikers as unknown as Arm[])
       : null;
     this.strikingArm = this.armStop ? (strikers[1] as unknown as Arm) : null;
+    this.stickStop =
+      this.strikingArm && this.weaponGrip
+        ? new StickStop(this.strikingArm, (share, out) => this.weaponAt(share, out))
+        : null;
     const head = named('Head');
     const limbs = ['.L', '.R'].map((s) =>
       ['UpperLeg', 'LowerLeg', 'Foot'].map((b) => named(b + s)),
@@ -453,6 +469,7 @@ export class CharacterView {
         ? {
             hips,
             head,
+            skin: BodySkin.create(source, model),
             ...(limbs.every((l) => l.every(Boolean)) ? { legs: limbs as unknown as Leg[] } : {}),
           }
         : null;
@@ -1029,11 +1046,22 @@ export class CharacterView {
         this.swings?.drawnPhase ?? 4,
         this.bodiesNear(),
       );
+    if (this.stickStop && this.weaponLength > 0 && this.swings?.aimed && this.bodiesNear)
+      this.stickStop.update(this.swings.drawnPhase, this.swings.across, this.bodiesNear());
     const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;
     if (this.steady && this.weaponGrip && this.weaponLength > 0)
       this.steady.update(dt, resting && !airborne, this.weaponGrip.axis);
     if (this.tuck && this.bodiesNear && this.weaponGrip && this.weaponLength > 0) {
       this.tuck.update(dt, resting, input.speed, this.bodiesNear(), this.weaponGrip.axis);
+    }
+    if (this.stickStop && this.weaponLength > 0 && this.trunk?.skin) {
+      const swing = this.swings;
+      this.stickStop.clearOwn(
+        real,
+        this.trunk.skin,
+        this.root.getWorldDirection(rightward).cross(UPWARD),
+        input.action !== 'DEFEATED' && (!swing?.playing || swing.drawnPhase > 2.2),
+      );
     }
     let authored = 0;
     for (let i = 0; i < STATE_COUNT; i++) if (this.authoredGait[i]) authored += this.weights[i]!;
