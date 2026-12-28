@@ -8,7 +8,9 @@ const SQUARE = 1;
 export const LAMPS = 3;
 
 /** `power`: how bright, against a lantern; a candle has little. */
-type Lamp = { x: number; y: number; z: number; power?: number };
+export type Lamp = { x: number; y: number; z: number; power?: number };
+/** A weaker light ends sooner (m). */
+export const reachOf = ({ power = 1 }: Lamp): number => LAMP_REACH * Math.sqrt(power);
 
 /**
  * Which lanterns light which square metre: a picture of their places, and the ground it covers (its
@@ -39,7 +41,7 @@ export function lampMap(lamps: readonly Lamp[]): { map: DataTexture; area: Vecto
 export function lampsAt<L extends Lamp>(lamps: readonly L[], x: number, z: number): L[] {
   const off = (l: Lamp) => Math.hypot(l.x - x, l.z - z);
   return lamps
-    .filter((l) => off(l) < LAMP_REACH + SQUARE * Math.SQRT1_2)
+    .filter((l) => off(l) < reachOf(l) + SQUARE * Math.SQRT1_2)
     .sort((a, b) => off(a) - off(b))
     .slice(0, LAMPS);
 }
@@ -59,7 +61,7 @@ float ltLampLight( vec3 at, vec3 n ) {
     float lit = 0.35 + 0.65 * max( dot( n, to ) * far, 0.0 );
     // The ground under a lamp is dark earth and moss: it gets more, or the pool would be a hole.
     lit *= 1.0 + 2.0 * max( n.y, 0.0 ) * max( to.y * far, 0.0 );
-    sum += lamp.w * lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 5.0, 30.0, d2 ) );
+    sum += lamp.w * lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 5.0 * lamp.w, 30.0 * lamp.w, d2 ) );
   }
   return 1.9 * ( 1.0 - ltDay ) * sum;
 }`;

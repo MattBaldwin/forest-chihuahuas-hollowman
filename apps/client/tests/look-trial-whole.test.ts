@@ -17,7 +17,7 @@ import type { LookTrial } from '../src/scenes/look-trial/look-trial';
 import { glowSeen, landBeam, lowestLook } from '../src/scenes/look-trial/beam';
 import { crosshairPoint, pitchTo } from '../src/camera/crosshair';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
-import { LAMP_REACH, lampMap } from '../src/scenes/look-trial/lamp-map';
+import { type Lamp, lampMap, reachOf } from '../src/scenes/look-trial/lamp-map';
 
 /** What the textures show is no matter here, and painting them takes most of the time. */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
@@ -79,8 +79,7 @@ it('lets nothing people left be cut open near the camera but what has to be', ()
 });
 
 it('lights the ground round every lantern, however far off the camera is', () => {
-  const lanterns = (trial as unknown as { lanterns: Parameters<typeof lampMap>[0][number][] })
-    .lanterns;
+  const lanterns = (trial as unknown as { lanterns: Lamp[] }).lanterns;
   expect(lanterns.length).toBeGreaterThan(3);
   const { map, area } = lampMap(lanterns);
   const data = map.image.data as Float32Array;
@@ -94,7 +93,7 @@ it('lights the ground round every lantern, however far off the camera is', () =>
     for (let a = 0; a < 6.28; a += 0.4)
       for (const r of [0, 2, 4, 6]) {
         const [x, z] = [l.x + r * Math.cos(a), l.z + r * Math.sin(a)];
-        const near = lanterns.filter((o) => Math.hypot(o.x - x, o.z - z) < LAMP_REACH);
+        const near = lanterns.filter((o) => Math.hypot(o.x - x, o.z - z) < reachOf(o));
         // More than three at one place would show a seam where the next is left out.
         expect(near.length).toBeLessThanOrEqual(3);
         for (const o of near) expect(lit(x, z)).toContain(`${o.x.toFixed(2)} ${o.z.toFixed(2)}`);
