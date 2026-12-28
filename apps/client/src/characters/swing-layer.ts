@@ -160,6 +160,11 @@ const RELEASE = 0.1;
 const RELEASE_SECONDS = 0.07;
 /** The weapon waits for the target this long (s) for the authority's word, then swings through. */
 const HOLD = 0.12;
+/**
+ * …and once on the target, so long again, however long it waited before it (s): the blow came just as
+ * it let go, and the pause held it a quarter turn past the wound.
+ */
+const HOLDS_ON_IT = 0.07;
 /** It goes through no more of its phases than this in a second, up to the blow. */
 const FASTEST_PHASE = 8;
 /** ... nor through more than this many times as many as it has time for. */
@@ -356,6 +361,7 @@ export class SwingLayer {
   /** ... of which the weapon takes this much to go through others first (s). */
   private late = 0;
   private held = 0;
+  private on = 0;
   /** The phase it was taken up at, out of the swing before it. */
   private entry = 0;
   private follows = false;
@@ -696,6 +702,7 @@ export class SwingLayer {
     this.landed = false;
     this.known = false;
     this.held = 0;
+    this.on = 0;
     this.over = 0;
   }
 
@@ -886,14 +893,18 @@ export class SwingLayer {
       if (this.time > short) {
         this.held += real;
         if (this.held <= HOLD) this.time = Math.max(before, short);
-        else this.known = true;
+        else {
+          this.known = true;
+          this.time = Math.min(this.time, contact);
+        }
       }
       return;
     }
     // On the target: stay there until the blow is felt (or it turns out that it was not).
     if (this.target && !this.landed && before <= contact && this.time > contact) {
       this.held += real;
-      if (this.held <= HOLD) this.time = contact;
+      this.on += real;
+      if (this.held <= HOLD || this.on <= HOLDS_ON_IT) this.time = contact;
       else this.landed = true;
     }
   }

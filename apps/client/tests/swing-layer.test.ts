@@ -169,6 +169,25 @@ describe('the swing clock (#310)', () => {
     },
   );
 
+  it('stays on the target for a hit that comes as it gives up waiting for one (#372)', async () => {
+    const { view } = await fighter();
+    view.setWeaponLength(0.61);
+    view.swingAim = () => ({ distance: 1.3, bearing: 0, after: 0 });
+    const strike = { active: 2, arc: 1.57, sweep: -1, reach: 1.4, hitRadius: 0.2 } as const;
+    let on = 0;
+    for (let f = 0; f < 24; f++) {
+      const swing = { ...FOREHAND, elapsed: f / 30, id: 7, early: false, strike };
+      view.update({ mode: 'IDLE', speed: 0, vy: 0, action: 'LIGHT_ATTACK', swing }, 1 / 30);
+      const { phase } = view.swing!;
+      if (phase > 0.999 && phase < 1.05) on++;
+    }
+    // No word at all: seen there for three pictures, and then on its way.
+    expect(on).toBeGreaterThanOrEqual(3);
+    expect(on).toBeLessThanOrEqual(4);
+    expect(view.swing!.phase).toBeGreaterThan(2);
+    view.dispose();
+  });
+
   it.each([true, false])(
     'struck as it lands, it reels at once unless its own hit counts: %s',
     async (lands) => {
