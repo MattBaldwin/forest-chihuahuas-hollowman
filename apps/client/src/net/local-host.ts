@@ -27,7 +27,7 @@ import type {
 } from '@fch/sim';
 import type { DeathRulesDef } from '@fch/content';
 import { containerSites } from '@fch/sim/loot-sites';
-import { sampleHeightmap, type WorldData } from '@fch/worldgen';
+import { sampleHeightmap, type WorldData, type WorldStamp } from '@fch/worldgen';
 import { gameContent } from '../content';
 import { MOON_TOWARDS } from '../engine/look/moon-towards';
 import { TickClock } from '../engine/tick-clock';
@@ -65,6 +65,8 @@ export interface LocalGameOptions {
    * `staticWorld`.
    */
   world?: WorldData | (() => WorldData);
+  /** A place to lay into the world generated from `seed` (#315). Plain data. */
+  stamp?: WorldStamp;
   /** Collision geometry without a generated world (tests). */
   staticWorld?: StaticWorldData;
   /** Scripted test bots: none in play; the benchmark and `?bots=N` ask for them (#261). */
@@ -572,6 +574,7 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'clear') return spawnInTheClear(sim, world);
   if (kind === 'campfire') return spawnAtCampfire(sim);
   if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
+  if (kind.startsWith('enemy.')) return spawnEnemyAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
   // The world's own heightmap: far from camp the physics ground may not be loaded yet.
@@ -612,7 +615,12 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
         .filter((c) => c.container === kind)
         .map((c) => ({ x: c.x, y: c.y, z: c.z, size: 0.7 }))
     : world.resourceNodes.filter((n) => n.node === kind);
-  const nodes = targets.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  // Only what can be walked to, where the world ends sooner than its ground (#315).
+  const b = world.bounds;
+  const near = b
+    ? targets.filter((t) => Math.hypot((t.x - b.x) / b.rx, (t.z - b.z) / b.rz) < 1)
+    : targets;
+  const nodes = near.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
   // The player looks down −Z at yaw 0, as the camera starts. Stand on the node's +Z side, a little
   // to its left, so the node is ahead and to the right (inside the facing cone) and the camera
   // over the shoulder sees it beside the player rather than behind them.
@@ -824,6 +832,23 @@ function spawnWildAhead(sim: Sim, chihuahuaId: string): void {
     sim.spawnWildChihuahua(chihuahuaId, { x, z }, yaw + Math.PI);
   } catch {
     // Not a chihuahua type: nothing to place.
+  }
+}
+
+/**
+ * Put an enemy of `enemyId` straight ahead of the player, as far as `spawnWildAhead` puts a
+ * chihuahua, facing them (#353): a blow thrown without turning reaches it.
+ */
+function spawnEnemyAhead(sim: Sim, enemyId: string): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const yaw = motion.yaw;
+  const x = motion.x - Math.sin(yaw) * WILD_AHEAD_DISTANCE;
+  const z = motion.z - Math.cos(yaw) * WILD_AHEAD_DISTANCE;
+  try {
+    sim.spawnEnemy(enemyId, { x, z }, yaw + Math.PI);
+  } catch {
+    // Not an enemy type: nothing to place.
   }
 }
 

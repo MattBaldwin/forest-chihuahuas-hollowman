@@ -30,6 +30,8 @@ const REMEMBERS = 1.5;
 /** One who strikes goes before the nearest when they do by this much more; and as if so much nearer (m). */
 const GOES_BEFORE = 0.2;
 const PULLS = 1.5;
+/** Whom the player's own blow is for goes before those who strike, while it lasts. */
+const AIMED = 1.25;
 const FORGOTTEN = 0.1;
 /** Half the breadth of a man (m), and how tall he is: a giant is as much broader as he is taller. */
 const HALF = 0.25;
@@ -63,6 +65,7 @@ export class GroupLook {
   private readonly half = new Float64Array(MOST);
   private readonly lately = new Float64Array(MOST);
   private readonly struck = new Uint8Array(MOST);
+  private readonly aimed = new Uint8Array(MOST);
   private readonly seen = new Uint8Array(MOST);
   /** Whom the picture made room for before the others. */
   private front: number | null = null;
@@ -81,8 +84,18 @@ export class GroupLook {
     }
   }
 
-  /** One of them: where they stand, how tall they are (m), whether they are the one struck, or strike. */
-  see(id: number, spot: Spot, tall: number, struck: boolean, strikes: boolean): void {
+  /**
+   * One of them: where they stand, how tall they are (m), whether they are the one struck, or strike;
+   * `aimed`: the player's blow is on its way to them (that only makes room, it turns no view).
+   */
+  see(
+    id: number,
+    spot: Spot,
+    tall: number,
+    struck: boolean,
+    strikes: boolean,
+    aimed = false,
+  ): void {
     let i = this.ids.indexOf(id);
     if (i < 0) i = this.ids.indexOf(null);
     if (i < 0) return;
@@ -91,6 +104,7 @@ export class GroupLook {
     this.half[i] = (HALF * Math.max(MAN, tall)) / MAN;
     this.struck[i] = struck ? 1 : 0;
     if (strikes) this.lately[i] = 1;
+    this.aimed[i] = aimed ? 1 : 0;
     this.seen[i] = 1;
   }
 
@@ -118,7 +132,7 @@ export class GroupLook {
 
   private of(id: number): number {
     const i = this.ids.indexOf(id);
-    return i < 0 ? 0 : this.lately[i]!;
+    return i < 0 ? 0 : Math.max(this.lately[i]!, AIMED * this.aimed[i]!);
   }
 
   /** Not in a fight with several: whatever it was going to do is forgotten. */

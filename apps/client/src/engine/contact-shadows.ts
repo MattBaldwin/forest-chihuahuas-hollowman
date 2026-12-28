@@ -10,8 +10,10 @@
  * the caster rises off the ground, so a jump reads as a jump. It needs no shadow maps and runs on
  * every preset, the software Low one included.
  *
- * The material darkens what is already drawn (`dst × (1 − src)`), so the blob tints the ground
- * under it by its own lighting, fog included, instead of painting a grey disc over it.
+ * The material darkens what is already drawn (`dst × (1 − k)`), so the blob tints the ground under
+ * it by its own lighting instead of painting a grey disc over it. Only the ground is in shadow, not
+ * the air in front of it, so it adds back `k ×` the fog there: without that, the shade under far
+ * trees at night showed as black dashes in the fog (#259).
  */
 import {
   CustomBlending,
@@ -24,7 +26,7 @@ import {
   Matrix4,
   MeshBasicMaterial,
   OneFactor,
-  OneMinusSrcColorFactor,
+  OneMinusSrcAlphaFactor,
   PlaneGeometry,
   Quaternion,
   RGBAFormat,
@@ -115,6 +117,54 @@ function blobTexture(): DataTexture {
   return tex;
 }
 
+/**
+ * The soft dark blob's material: black, as strong as the texture times the instance's colour. The
+ * fog turns the black into the fog's light in front of it, then three premultiplies by the strength
+ * k: `dst × (1 − k) + k × fog`, exactly the ground darkened behind the same fog.
+ * `pull`: see `CONTACT_SHADOW.pull`. A uniform, so characters and trees share one program.
+ */
+export function contactBlobMaterial(map: DataTexture = blobTexture(), pull = 0): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    map,
+    transparent: true,
+    depthWrite: false,
+    blending: CustomBlending,
+    premultipliedAlpha: true,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    // Alpha untouched: the scene target's alpha is its coverage, and zeroing it let the
+    // background show through as a pale square.
+    blendSrcAlpha: ZeroFactor,
+    blendDstAlpha: OneFactor,
+    fog: true,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  material.name = 'contact-shadow';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.blobPull = { value: pull };
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'uniform float blobPull;\nvoid main() {')
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        float away = length( mvPosition.xyz );
+        float near = 1.0 - min( blobPull / max( away, 0.001 ), 0.5 );
+        vec4 pulled = projectionMatrix * vec4( mvPosition.xyz * near, 1.0 );
+        gl_Position.z = pulled.z / pulled.w * gl_Position.w;`,
+      );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      diffuseColor = vec4( vec3( 0.0 ), diffuseColor.r );`,
+    );
+  };
+  material.customProgramCacheKey = () => 'contact-shadow';
+  return material;
+}
+
 const UP = new Vector3(0, 1, 0);
 const FACE = new Vector3(0, 0, 1);
 const ROUND = new Quaternion();
@@ -127,6 +177,13 @@ export class ContactShadows {
   private readonly texture: DataTexture;
   private readonly capacity: number;
   private count = 0;
+  /**
+   * The ground's height, where it is sculpted finely enough to cut a flat blob: each blob is then
+   * raised clear of it. Used in place of the footprint's own slope.
+   */
+  slopeOf: ((x: number, z: number) => number) | null = null;
+  private readonly q = new Quaternion();
+  private readonly n = new Vector3();
   private readonly eye = new Vector3();
   private readonly m = new Matrix4();
   private readonly p = new Vector3();
@@ -138,34 +195,11 @@ export class ContactShadows {
   constructor(capacity = 32) {
     this.capacity = capacity;
     this.texture = blobTexture();
-    this.material = new MeshBasicMaterial({
-      map: this.texture,
-      // Drawn with the solid things, before the characters, who then cover it. The see-through
-      // pass comes too late for that: the shoes are there already.
-      transparent: false,
-      depthWrite: false,
-      // dst × (1 − src): the texture (times each blob's strength) is how much it darkens.
-      blending: CustomBlending,
-      blendSrc: ZeroFactor,
-      blendDst: OneMinusSrcColorFactor,
-      // Alpha untouched: the scene target's alpha is its coverage, and zeroing it let the
-      // background show through as a pale square.
-      blendSrcAlpha: ZeroFactor,
-      blendDstAlpha: OneFactor,
-      fog: false,
-      toneMapped: false,
-    });
-    this.material.name = 'contact-shadow';
-    this.material.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
-        float away = length( mvPosition.xyz );
-        float near = 1.0 - min( ${CONTACT_SHADOW.pull.toFixed(2)} / max( away, 0.001 ), 0.5 );
-        vec4 pulled = projectionMatrix * vec4( mvPosition.xyz * near, 1.0 );
-        gl_Position.z = pulled.z / pulled.w * gl_Position.w;`,
-      );
-    };
+    this.material = contactBlobMaterial(this.texture, CONTACT_SHADOW.pull);
+    // Drawn with the solid things, before the characters, who then cover it. The see-through
+    // pass comes too late for that: the shoes are there already.
+    this.material.transparent = false;
+    this.material.polygonOffset = false;
     const geometry = new PlaneGeometry(1, 1);
     this.mesh = new InstancedMesh(geometry, this.material, capacity);
     this.mesh.name = 'contact-shadows';
@@ -206,14 +240,36 @@ export class ContactShadows {
     this.up.set(-(f.slopeX || 0), 1, -(f.slopeZ || 0)).normalize();
     this.turn.setFromUnitVectors(UP, this.up).multiply(FLAT);
     const long = f.long ?? 1;
+    const turn = this.slopeOf ? this.lie(f, (size / 2) * long) : this.turn;
     if (long > 1) {
       // The plane's own x runs along the body (it lies on its back, so round it turns by z).
-      this.turn.multiply(ROUND.setFromAxisAngle(FACE, Math.atan2(-(f.alongZ ?? 0), f.alongX ?? 0)));
+      turn.multiply(ROUND.setFromAxisAngle(FACE, Math.atan2(-(f.alongZ ?? 0), f.alongX ?? 0)));
       this.s.x *= long;
     }
-    this.m.compose(this.p, this.turn, this.s);
+    this.m.compose(this.p, turn, this.s);
     this.mesh.setMatrixAt(i, this.m);
     this.color.setXYZ(i, k, k, k);
+  }
+
+  /**
+   * Turned to the slope across the footprint (`e`: the blob's radius), and raised until no part of
+   * the ground under it stands through. Moves `this.p`.
+   */
+  private lie(f: Footprint, e: number): Quaternion {
+    const h = this.slopeOf!;
+    this.n
+      .set(h(f.x - e, f.z) - h(f.x + e, f.z), 2 * e, h(f.x, f.z - e) - h(f.x, f.z + e))
+      .normalize();
+    const { x, y, z } = this.n;
+    let over = 0;
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 4;
+      const r = i < 8 ? e : e / 2;
+      const [dx, dz] = [Math.cos(a) * r, Math.sin(a) * r];
+      over = Math.max(over, h(f.x + dx, f.z + dz) - (f.ground - (x * dx + z * dz) / y));
+    }
+    this.p.y += over;
+    return this.q.setFromUnitVectors(UP, this.n).multiply(FLAT);
   }
 
   /** Finish the frame: upload this frame's blobs. */

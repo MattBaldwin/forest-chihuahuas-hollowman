@@ -113,6 +113,12 @@ describe('the view with several round the player, upright', () => {
     let now = true;
     for (let i = 0; i < 60; i++) now = tell(true, false);
     expect(now).toBe(false);
+    // The player's own blow at the second one goes before that, and only while it lasts.
+    group.begin(1 / 60);
+    group.see(1, at, GIANT, false, true);
+    group.see(2, at, GIANT, true, false, true);
+    expect(group.goesBefore(2, 1)).toBe(true);
+    expect(group.pull(2)).toBeGreaterThan(group.pull(1));
     // Nobody strikes any more: the nearest.
     for (let i = 0; i < 600; i++) now = tell(false, false);
     expect(now).toBe(false);

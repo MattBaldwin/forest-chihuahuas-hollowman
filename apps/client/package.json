@@ -28,6 +28,7 @@
     "inventory-icons:shots": "tsx scripts/inventory-icon-shots.ts",
     "combat:clip": "tsx scripts/combat-clip.ts",
     "combat:shots": "tsx scripts/combat-shots.ts",
+    "forest-cards:bake": "tsx scripts/forest-cards/bake.ts",
     "item-icons:render": "tsx scripts/item-icons/render.ts",
     "ground-models:bake": "tsx scripts/ground-models/bake.ts",
     "flashlight:clip": "tsx scripts/flashlight-clip.ts",

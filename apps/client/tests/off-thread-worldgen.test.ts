@@ -86,7 +86,7 @@ describe('client worldgen stays off the main thread (#149, ADR 0025)', () => {
     ]);
     // Both modes load the rendered world through it: `loadClientWorld(seed)`.
     const scene = readFileSync(resolve(SRC, 'scenes/game-scene.ts'), 'utf8');
-    expect(scene).toMatch(/loadClientWorld\(SINGLE_PLAYER_SEED\)/);
+    expect(scene).toMatch(/loadClientWorld\(\s*SINGLE_PLAYER_SEED\b/);
     expect(scene).toMatch(/loadClientWorld\(seed\)/);
   });
 
