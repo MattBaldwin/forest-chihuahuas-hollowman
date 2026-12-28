@@ -231,11 +231,14 @@ export class Carriage extends Bone {
   private give(model: Object3D): void {
     const own = fights(model);
     const t = this.now();
-    const dt = MathUtils.clamp(t - this.asked, 0, 0.1);
+    const passed = Math.max(0, t - this.asked);
+    const dt = Math.min(passed, 0.1);
     this.asked = t;
     const eased = this.fight + MathUtils.clamp(own - this.fight, -dt / 0.22, dt / 0.09);
     this.fight = MathUtils.clamp(eased, 0, 1);
-    const rises = this.goesUp(model, own, dt);
+    // (By the clock, however slow the pictures come, or it is still on its knees seconds later. Only a
+    // stop, as while the camp it wakes at is put up, does not count.)
+    const rises = this.goesUp(model, own, passed < 0.5 ? passed : dt);
     this.carry?.rests(this.fight === 1 || rises);
     if (this.fight === 0) {
       this.move(model);
