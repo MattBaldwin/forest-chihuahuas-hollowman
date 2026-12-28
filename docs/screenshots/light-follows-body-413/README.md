@@ -11,7 +11,13 @@ The look trial, Medium, night, with the phone's own lights (`GPU=1`), upright, r
 - `turn.mp4`: standing, the view is drawn round by six swipes. The body, its feet and the light
   come after it.
 - `run-back.mp4`: running towards the camera.
-- `fight.mp4`: three swings at a Hollowed.
+- `fight.mp4`: three swings at a Hollowed. The dark stripes beyond the Hollowed are their shadow.
+- `swing-upright.mp4`, `swing-sideways.mp4`: the three blows with nobody near.
+- `swing-before-after.jpg`: the same four moments of the blows. Above, before: the player's own arm,
+  back and club stood in the lamp's shadow map and cut the beam along a straight edge. Below, after:
+  the holder and what they hold are left out of that one shadow. The fire and the sun still throw it.
+- `towards-the-camera.jpg`: one full-size frame of a run towards the camera at a dark place, away
+  from the fire: the darkest this gets.
 
-Running towards the camera, the lit ground is behind the camera, so the picture itself is darker
-than before. That follows from the rule.
+Running towards the camera, the lit ground is behind the camera, so the picture is darker than
+before. That follows from the rule.
