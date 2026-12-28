@@ -187,6 +187,7 @@ async function boot(): Promise<void> {
     const { commsStore } = await import('./comms/comms-store');
     const { pinTagSpot, playerBox, tagSize } = await import('./state/tag-store');
     const { interactionStore } = await import('./state/interaction-store');
+    const { breakHudPart } = await import('./ui/hud-break');
     Object.assign(window, {
       __FCH__: {
         app: store,
@@ -194,6 +195,7 @@ async function boot(): Promise<void> {
         comms: commsStore,
         tag: { pin: pinTagSpot, size: tagSize, player: playerBox },
         interaction: interactionStore,
+        breakHudPart,
       },
     });
   }
