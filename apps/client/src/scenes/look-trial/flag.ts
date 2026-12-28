@@ -29,6 +29,10 @@ export const plainNear = (search = pageSearch()): boolean =>
 export const opaqueGrass = (search = globalThis.location?.search ?? ''): boolean =>
   new URLSearchParams(search).get('grass') === 'opaque';
 
+/** `&thin=1`: grass and ferns stand thinner with distance (`thinning.ts`). For timing. */
+export const thinCover = (search = globalThis.location?.search ?? ''): boolean =>
+  new URLSearchParams(search).get('thin') === '1';
+
 /**
  * `&cover=unshaded`: ground cover with no shadows falling on it, its shadow code compiled out
  * (#412, for the slow phone: a picture pair and the speed test decide whether it stays).

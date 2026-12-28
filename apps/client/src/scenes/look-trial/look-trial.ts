@@ -76,7 +76,7 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { opaqueGrass, plainNear, unshadedCover } from './flag';
+import { opaqueGrass, plainNear, thinCover, unshadedCover } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree, GIRTH } from './grove';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
@@ -570,7 +570,8 @@ export class LookTrial {
     const { opaque } = this;
     if (opaque && material === opaque.from)
       levels = levels.map((l) => (isSolid(l.geometry) ? { ...l, material: opaque.to } : l));
-    this.plants.add({ material, levels, matrices, colors, cell, reach, floor, ...rest });
+    const thins = !!cover && material.alphaTest > 0 && thinCover();
+    this.plants.add({ material, thins, levels, matrices, colors, cell, reach, floor, ...rest });
   }
 
   private forest(leaves: Material, wood: Material, pale: Material, pine: Material): void {

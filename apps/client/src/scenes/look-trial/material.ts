@@ -12,9 +12,10 @@ import {
   ShaderChunk,
   type Texture,
 } from 'three';
-import { plainNear } from './flag';
+import { plainNear, thinCover } from './flag';
 import { DARK_PLACES } from './layout';
 import { LEAF_CELL } from './textures';
+import { THIN_MAIN, THIN_PARS } from './thinning';
 import { OPENINGS, TRUNK_REACH } from './openings';
 import { T } from './uniforms';
 import { LAMP_PARS } from './lamp-map';
@@ -209,7 +210,7 @@ varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
-${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; varying float vLtKeep; attribute vec2 aCard;' : ''}
+${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; varying float vLtKeep; attribute vec2 aCard;' : ''}${o.leaves && thinCover() ? THIN_PARS : ''}
 ${o.leaves ? CLEAR : ''}${o.leaves || o.opens ? BOUGH : ''}
 ${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${o.melts ? 'attribute float aHold;' : ''}
@@ -298,12 +299,14 @@ if ( aCard.y > 50.0 ) {
   transformed += ( spread * mat3( ltModel ) ) / ( size * size );
 } else {
   // A fern, a flower or a tuft folds down whole when the camera is almost in it.
-  vec3 eye = cameraPosition - ltModel[ 3 ].xyz;
+  vec3 foot = ltModel[ 3 ].xyz;
+  vec3 eye = cameraPosition - foot;
   float size = length( ltModel[ 0 ].xyz );
   eye.y -= clamp( eye.y, 0.0, 0.9 * size );
-  float near = smoothstep( 0.8, 1.5, length( eye ) ) * ltTurn( ltOwn( ltModel[ 3 ].xyz ) );
+  float near = smoothstep( 0.8, 1.5, length( eye ) ) * ltTurn( ltOwn( foot ) );
+  ${thinCover() ? THIN_MAIN : ''}
   transformed *= near;
-  vLtWorld = mix( ltModel[ 3 ].xyz, vLtWorld, near );
+  vLtWorld = mix( foot, vLtWorld, near );
 }
 // A crown goes with its trunk, by one and the same share, up to its top: shrinking its sprays left
 // the last of them hanging in the sky, and keeping what is high above left a stain on it. What only
