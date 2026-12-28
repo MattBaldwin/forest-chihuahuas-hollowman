@@ -163,15 +163,22 @@ describe('the hit mark never crosses the player (#337)', () => {
     // Sideways with the feet below the safe floor: the ring under them would cross the legs.
     const player = { left: 367, top: 180, right: 445, bottom: 362 };
     const below = ringBelow(195, player, 390 - 21 - 22);
-    const slash = hitSlashPath(170, 422, 195, below, player);
+    const slash = hitSlashPath(170, 422, 195, below, player, HIT_RING, [], {
+      width: 844,
+      height: 390,
+    });
     expect(slash).not.toBe('');
     for (const [x, y] of pts(slash)) {
       const inside = x > player.left - 6 && x < player.right + 6 && y > player.top - 6;
       expect(inside, `${x},${y}`).toBe(false);
     }
-    // Straight down through the body, with nowhere to slide to: none rather than over them.
-    const tall = { left: 300, top: 0, right: 540, bottom: 2000 };
-    expect(hitSlashPath(180, 422, 195, below, tall)).toBe('');
+    // Straight down through a body that covers the whole screen, with nowhere to slide to: still
+    // drawn, on its bearing (#397: a hit always shows its direction).
+    const tall = { left: -100, top: -100, right: 2000, bottom: 2000 };
+    const covered = pts(hitSlashPath(180, 422, 195, below, tall));
+    expect(covered.length).toBeGreaterThan(0);
+    const tip = covered.reduce((a, b) => (b[1] > a[1] ? b : a));
+    expect(tip[0]).toBeCloseTo(422, 0);
   });
 });
 
@@ -364,4 +371,103 @@ describe('the hit ring under the cards at the top (#397 review of the fight film
     expect(points(slash).some(on)).toBe(false);
     expect(points(hitRingPath(45, 320, 180, HIT_RING, null, above, cards)).some(on)).toBe(false);
   });
+});
+
+describe('a hit always shows its direction (#397)', () => {
+  // Layouts read from the game on the sparring ground (aim point, ring depths, the player's box,
+  // the HUD's cards), at the e2e's 640 × 360, a 1280 × 720 window and an iPhone 13 both ways.
+  type R = { left: number; top: number; right: number; bottom: number };
+  const box = (l: number, t: number, r: number, b: number): R => ({
+    left: l,
+    top: t,
+    right: r,
+    bottom: b,
+  });
+  const layouts = [
+    {
+      name: '640 × 360',
+      w: 640,
+      h: 360,
+      cx: 320,
+      cy: 180,
+      below: 158,
+      player: box(240, 166, 295, 325),
+      cards: [box(24, 24, 220, 66), box(464, 24, 616, 88), box(369, 96, 616, 145)],
+    },
+    {
+      name: '1280 × 720',
+      w: 1280,
+      h: 720,
+      cx: 640,
+      cy: 360,
+      below: 304,
+      player: box(481, 333, 591, 650),
+      cards: [box(24, 24, 220, 66), box(1104, 24, 1256, 88), box(1009, 96, 1256, 145)],
+    },
+    {
+      name: 'iPhone 13 upright',
+      w: 390,
+      h: 664,
+      cx: 195,
+      cy: 286,
+      below: 49,
+      player: box(138, 347, 193, 519),
+      cards: [box(24, 24, 212, 66), box(222, 24, 366, 86), box(222, 94, 366, 138)],
+    },
+    {
+      name: 'iPhone 13 sideways',
+      w: 750,
+      h: 340,
+      cx: 375,
+      cy: 171,
+      below: 149,
+      player: box(299, 158, 352, 309),
+      cards: [box(24, 24, 212, 66), box(582, 24, 726, 86), box(582, 94, 726, 138)],
+    },
+  ];
+  // A fight pose: arms and weapon out, so the box is half as wide again each side, a little taller.
+  const fight = (p: R): R => {
+    const half = (p.right - p.left) / 2;
+    return box(p.left - half, p.top - 12, p.right + half, p.bottom);
+  };
+  const points = (d: string) => {
+    const n = d.match(/-?\d+\.\d/g)!.map(Number);
+    return n.flatMap((v, i) => (i % 2 === 0 ? [[v, n[i + 1]!] as const] : []));
+  };
+  const hits = (p: readonly [number, number], o: R) =>
+    p[0] > o.left - 6 && p[0] < o.right + 6 && p[1] > o.top - 6 && p[1] < o.bottom + 6;
+
+  for (const l of layouts)
+    for (const [pose, player] of [
+      ['standing', l.player],
+      ['fight pose', fight(l.player)],
+    ] as const)
+      it(`${l.name}, ${pose}: every one of 36 directions is drawn, on screen, clear of the player and the cards`, () => {
+        const above = ringAbove(l.cx, l.cy, l.cards);
+        const off: number[] = [];
+        for (let deg = -180; deg < 180; deg += 10) {
+          const d = hitSlashPath(deg, l.cx, l.cy, l.below, player, above, l.cards, {
+            width: l.w,
+            height: l.h,
+          });
+          const pts = points(d);
+          expect(pts.length, `${deg}°`).toBeGreaterThan(0);
+          for (const p of pts) {
+            expect(p[0] >= 0 && p[0] <= l.w && p[1] >= 0 && p[1] <= l.h, `${deg}° ${p}`).toBe(true);
+            expect(
+              [player, ...l.cards].some((o) => hits(p, o)),
+              `${deg}° ${p}`,
+            ).toBe(false);
+          }
+          // How far round it went: the bearing of its point, clockwise from up.
+          const tip = pts.reduce((a, b) =>
+            Math.hypot(b[0] - l.cx, b[1] - l.cy) > Math.hypot(a[0] - l.cx, a[1] - l.cy) ? b : a,
+          );
+          const drawn = (Math.atan2(tip[0] - l.cx, -(tip[1] - l.cy)) * 180) / Math.PI;
+          off.push(Math.abs(((drawn - deg + 540) % 360) - 180));
+        }
+        // Most go on their own bearing; none further round than the model allows.
+        expect(Math.max(...off)).toBeLessThanOrEqual(90 + 1);
+        expect(off.filter((o) => o <= 40 + 1).length).toBeGreaterThanOrEqual(30);
+      });
 });

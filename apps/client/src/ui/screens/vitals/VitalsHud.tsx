@@ -300,9 +300,12 @@ export function HitMark() {
   // #397 review: clear of the cards at the top, as of the player below.
   const cards = hudCards();
   const above = ringAbove(cx, cy, cards);
-  const slash = hitSlashPath(deg, cx, cy, below, player, above, cards);
+  const slash = hitSlashPath(deg, cx, cy, below, player, above, cards, {
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
   // The slash may have turned round the ring, clear of the player and the cards: the arc follows.
-  const ring = slash ? hitRingPath(deg, cx, cy, below, player, above, cards) : '';
+  const ring = hitRingPath(deg, cx, cy, below, player, above, cards);
   return (
     <div
       key={hit.seq}
