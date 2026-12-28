@@ -626,6 +626,11 @@ export class SwingLayer {
     return this.clip !== null && this.follows;
   }
 
+  /** It carries the body in on steps of its own (and its arm goes up with them). */
+  get stepsIn(): boolean {
+    return this.clip?.clip.lunge !== undefined;
+  }
+
   private motionIs(name: string): boolean {
     return this.clip!.clip.name === name;
   }
