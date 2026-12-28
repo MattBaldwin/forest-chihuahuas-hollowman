@@ -16,6 +16,7 @@ import { useFitBetween } from '../screens/downed/fit-between';
 import { useWokeShown } from '../screens/downed/woke-shown';
 import { useThreat } from '../touch/touch-context';
 import { guideTargetName, setGuidePoint, subscribeGuideTarget } from './guide-point';
+import { shownAfter, type Shown } from './guide-model';
 import {
   NO_PROGRESS,
   currentStep,
@@ -35,7 +36,6 @@ import {
 import styles from './GuideLine.module.css';
 
 /** How long a finished step stays, ticked, before the next one shows, ms (unless it says). */
-export const GUIDE_DONE_MS = 1200;
 
 let ordered: GuideStepDef[] | null = null;
 function guideSteps(): readonly GuideStepDef[] {
@@ -113,23 +113,19 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   return <GuideCard step={shown.step} done={shown.done} />;
 }
 
-/** The step on screen: a finished one stays, ticked, for `GUIDE_DONE_MS` before the next. */
-function useShownStep(step: GuideStepDef | null): { step: GuideStepDef; done: boolean } | null {
-  const [shown, setShown] = useState<{ step: GuideStepDef; done: boolean } | null>(
-    step ? { step, done: false } : null,
-  );
+/** The step on screen (`shownAfter`): a finished one stays, ticked, before the next; a fire warning at once. */
+function useShownStep(step: GuideStepDef | null): Shown {
+  const [shown, setShown] = useState<Shown>(step ? { step, done: false } : null);
   useEffect(() => {
-    if (shown && !shown.done && shown.step.id !== step?.id) {
-      setShown({ step: shown.step, done: true });
+    const next = shownAfter(shown, step);
+    if (next.now !== shown) {
+      setShown(next.now);
       return;
     }
-    if (shown?.done) {
-      const ms = shown.step.linger === undefined ? GUIDE_DONE_MS : shown.step.linger * 1000;
-      const timer = setTimeout(() => setShown(step ? { step, done: false } : null), ms);
-      return () => clearTimeout(timer);
-    }
-    if (!shown && step) setShown({ step, done: false });
-    return undefined;
+    const then = next.then;
+    if (!then) return undefined;
+    const timer = setTimeout(() => setShown(then.shown), then.ms);
+    return () => clearTimeout(timer);
   }, [step, shown]);
   return shown;
 }

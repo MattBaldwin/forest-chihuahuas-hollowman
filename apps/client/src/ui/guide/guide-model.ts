@@ -273,3 +273,33 @@ export function lineShows(step: GuideStepDef, aside: LineAside): boolean {
   if (aside.down || aside.woke || aside.hidden) return false;
   return !aside.fight || step.urgent === true;
 }
+
+/** How long a finished step stays on screen, ticked, before the next (ms). */
+export const GUIDE_DONE_MS = 1200;
+
+/** The step on screen, and whether it is shown as done (ticked). */
+export type Shown = { step: GuideStepDef; done: boolean } | null;
+
+/**
+ * What the line shows next, given what it shows and the current step: a finished step stays,
+ * ticked, for `GUIDE_DONE_MS` (or its `linger`) before the next (`then`). An urgent step (the
+ * fire's warnings, #393) takes the line at once, with no tick before it: otherwise a warning that
+ * came while the pack or the card after waking was open, or in a fight (where the ticked step is
+ * not shown at all), waited behind a step nobody saw finish.
+ */
+export function shownAfter(
+  shown: Shown,
+  step: GuideStepDef | null,
+): { now: Shown; then?: { ms: number; shown: Shown } } {
+  const fresh: Shown = step ? { step, done: false } : null;
+  if (step?.urgent === true && shown?.step.id !== step.id) return { now: fresh };
+  if (shown && !shown.done && shown.step.id !== step?.id) {
+    return { now: { step: shown.step, done: true } };
+  }
+  if (shown?.done) {
+    const ms = shown.step.linger === undefined ? GUIDE_DONE_MS : shown.step.linger * 1000;
+    return { now: shown, then: { ms, shown: fresh } };
+  }
+  if (!shown && step) return { now: fresh };
+  return { now: shown };
+}

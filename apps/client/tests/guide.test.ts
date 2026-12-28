@@ -18,6 +18,8 @@ import {
   withFire,
   withState,
   lineShows,
+  GUIDE_DONE_MS,
+  shownAfter,
 } from '../src/ui/guide/guide-model';
 import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
 
@@ -336,5 +338,38 @@ describe('the first minutes guide (#296, the playable build)', () => {
       /top: calc\(max\(var\(--space-4\), env\(safe-area-inset-top\)\) \+ 132px\)/,
     );
     expect(css).toMatch(/pointer-events: none/);
+  });
+});
+
+describe('a fire warning takes the line at once (#393)', () => {
+  const all = steps();
+  const find = (id: string) => all.find((s) => String(s.id) === id)!;
+  const low = find('guide-step.fire-low');
+  const walk = all.find((s) => !s.urgent)!;
+  const aside = { down: false, woke: false, hidden: false, fight: false };
+
+  it('an ordinary step ticks first; an urgent one replaces it with no tick', () => {
+    const next = all.find((s) => !s.urgent && s.id !== walk.id)!;
+    const ticked = shownAfter({ step: walk, done: false }, next);
+    expect(ticked.now).toEqual({ step: walk, done: true });
+    expect(shownAfter(ticked.now, next).then).toEqual({
+      ms: walk.linger === undefined ? GUIDE_DONE_MS : walk.linger * 1000,
+      shown: { step: next, done: false },
+    });
+    expect(shownAfter({ step: walk, done: false }, low)).toEqual({
+      now: { step: low, done: false },
+    });
+    // Mid-tick too.
+    expect(shownAfter({ step: walk, done: true }, low).now).toEqual({ step: low, done: false });
+  });
+
+  it('there the moment the pack or the card after waking closes, and in a fight', () => {
+    // The fire went low while the pack was open: the line already holds the warning, hidden.
+    const shown = shownAfter({ step: walk, done: false }, low).now!;
+    expect(lineShows(shown.step, { ...aside, hidden: true })).toBe(false);
+    expect(lineShows(shown.step, { ...aside, woke: true })).toBe(false);
+    // Closed: shown on that same render, nothing between.
+    expect(lineShows(shown.step, aside)).toBe(true);
+    expect(lineShows(shown.step, { ...aside, fight: true })).toBe(true);
   });
 });
