@@ -82,6 +82,8 @@ export const FOOT_CLEAR = 10;
 export const RING_STEM_MAX = 40;
 /** Room kept round a marker on the screen's edge, besides its disc, from the controls, CSS px. */
 const EDGE_CLEAR_GAP = 8;
+/** Room kept round an edge marker's label (#397). */
+const EDGE_LABEL_GAP = 2;
 /**
  * #296 round 10 review: a ring marker's disc rises straight up off the body, its stem growing,
  * when it would cover the local player or a touch control; never longer than this, CSS px (past
@@ -683,7 +685,11 @@ export class PingMarkerLayer {
       const top = up(cy)
         ? cy - LABEL_OFFSET * LABEL_SCALE_MAX - h
         : cy + LABEL_OFFSET * LABEL_SCALE_MAX;
-      return { left, right: left + 2 * half, top, bottom: top + h };
+      // A little room round it (#397, the supervisor's play: "BACKPACK 7 m" ran into Light;
+      // with none, the label could stop flush against a button and touch it). Not the disc's
+      // full 8 px: then no spot is left on the crowded edges (sideways the right, upright the top).
+      const g = EDGE_LABEL_GAP;
+      return { left: left - g, right: left + 2 * half + g, top: top - g, bottom: top + h + g };
     };
   }
 
