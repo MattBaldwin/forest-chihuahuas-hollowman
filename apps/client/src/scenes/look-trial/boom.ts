@@ -269,6 +269,18 @@ const WAITS = 0.12;
 const STAYS = 1.2;
 /** How quickly it goes over (1/s): about half a second, gently at both ends. */
 const OVER = 9;
+/** Turning faster than this (rad/s) sweeps trunks past that nobody walks up to. */
+const TURNS = 0.5;
+/** And this long after a turn (s) it is still one: a thumb on the glass goes in jerks. */
+const SETTLES = 0.2;
+
+/** What the player is doing, as far as the shoulder goes. */
+export interface Going {
+  /** The stick is held: the picture never slides by itself while the player stands. */
+  walking: boolean;
+  /** Nobody is fighting. A fight has a camera of its own, so then it is the player's own side. */
+  calm?: boolean;
+}
 
 /**
  * Over which shoulder the camera looks, so that a trunk the player passes closely goes by beside
@@ -282,6 +294,10 @@ export class Shoulder {
   private last = Number.NEGATIVE_INFINITY;
   private changed = Number.NEGATIVE_INFINITY;
   private better = 0;
+  /** Where the camera itself has got to: it follows `at` a little behind. */
+  private shown = 1;
+  private yaw = 0;
+  private turned = Number.NEGATIVE_INFINITY;
 
   constructor(blocks: readonly Block[]) {
     this.blocks = blocks.filter((b) => b.top === undefined);
@@ -289,39 +305,56 @@ export class Shoulder {
 
   /**
    * `own`: the shoulder the player chose, 1 right or -1 left; `wide`, `boom`: how far the camera
-   * stands out to the side and behind (m). Returns where it is between the two, 1 to -1.
+   * stands out to the side and behind (m), `shoulderRate` how fast it follows (1/s). Returns where it is between the two, 1 to -1.
+   *
+   * It goes over only while the player walks, and stops where it is when they stop. While they turn
+   * it neither goes over nor back: what is beside them then is not what they walk up to.
    */
   side(
     who: { x: number; z: number },
     yaw: number,
     own: 1 | -1,
     now: number,
-    { shoulder, distance }: { shoulder: number; distance: number },
+    {
+      shoulder,
+      distance,
+      shoulderRate,
+    }: { shoulder: number; distance: number; shoulderRate: number },
+    { walking, calm = true }: Going,
   ): number {
     const passed = now - this.last;
     this.last = now;
     const jumped = !(passed >= 0 && passed < GAP);
+    const swung = Math.abs(Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw)));
+    this.yaw = yaw;
+    if (!jumped && swung > TURNS * passed) this.turned = now;
+    const turning = now - this.turned < SETTLES;
     const [bad, other] = [
       this.trouble(who, yaw, this.want * shoulder, distance),
       this.trouble(who, yaw, -this.want * shoulder, distance),
     ];
     // The player's own side wins if nothing speaks against it.
     const gain = bad - other + (this.want === own ? 0 : other < 0.02 ? 2 * BETTER : 0);
-    this.better = gain > BETTER ? this.better + (jumped ? 0 : passed) : 0;
-    if (jumped) this.want = this.at = own;
+    this.better = gain > BETTER && walking && !turning ? this.better + (jumped ? 0 : passed) : 0;
+    if (jumped) this.want = this.at = this.shown = own;
+    else if (!calm) this.want = own;
     else if (this.better >= WAITS && now - this.changed >= STAYS) {
       this.want = -this.want;
       this.changed = now;
       this.better = 0;
     }
-    if (jumped) this.speed = 0;
-    else {
+    // Out of a trunk's way it goes on through a turn; back it waits until the turn is over.
+    if (jumped || (calm && (!walking || (turning && this.want === own)))) {
+      this.speed = 0;
+      this.at = this.shown;
+    } else {
       const off = this.at - this.want;
       const push = this.speed + OVER * off;
       const left = Math.exp(-OVER * passed);
       this.at = this.want + (off + push * passed) * left;
       this.speed = (this.speed - OVER * push * passed) * left;
       if (Math.abs(this.at - this.want) < 1e-3 && Math.abs(this.speed) < 1e-2) this.at = this.want;
+      this.shown = this.at + (this.shown - this.at) * Math.exp(-shoulderRate * passed);
     }
     return this.at;
   }

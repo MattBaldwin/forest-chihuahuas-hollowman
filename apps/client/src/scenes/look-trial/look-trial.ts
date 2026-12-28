@@ -55,7 +55,15 @@ import {
 import { dappledDepth, glowMaterial, trialMaterial } from './material';
 import { TrialPlayer } from './player';
 import type { CameraCollider } from '../../camera/camera-collider';
-import { type Block, BlockCollider, HEAD_HIGH, rowOf, Shoulder, STAND_OFF } from './boom';
+import {
+  type Block,
+  BlockCollider,
+  type Going,
+  HEAD_HIGH,
+  rowOf,
+  Shoulder,
+  STAND_OFF,
+} from './boom';
 import { type Hold, Openings } from './openings';
 import {
   broadleaf,
@@ -1553,16 +1561,20 @@ export class LookTrial {
   }
 
   private over: Shoulder | null = null;
-  /** The shoulder the camera looks over, `own` unless a trunk is in the way: 1 right, -1 left. */
+  /**
+   * The shoulder the camera looks over, `own` unless a trunk is in the way: 1 right, -1 left. With
+   * `calm` false (a fight is on, which has its own camera) it goes back to `own` and stays there.
+   */
   shoulder(
     who: { x: number; z: number },
     yaw: number,
     own: 1 | -1,
-    rig: { shoulder: number; distance: number },
+    rig: { shoulder: number; distance: number; shoulderRate: number },
+    going: Going,
   ): number {
     if (!overShoulder()) return own;
     this.over ??= new Shoulder(this.stems());
-    return this.over.side(who, yaw, own, T.ltTime.value, rig);
+    return this.over.side(who, yaw, own, T.ltTime.value, rig, going);
   }
 
   private readonly bare: (color: Color) => Material;
