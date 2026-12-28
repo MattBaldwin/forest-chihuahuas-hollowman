@@ -5,7 +5,10 @@
  */
 import {
   Box3,
+  type BufferGeometry,
+  MeshBasicMaterial,
   MeshLambertMaterial,
+  type Scene,
   type InstancedMesh,
   type Material,
   type Mesh,
@@ -13,6 +16,7 @@ import {
   type SkinnedMesh,
   type WebGLRenderer,
 } from 'three';
+import { overlayQuery } from '../engine/perf/overlay-query';
 import type { SceneParts, ScenePart } from '../engine/perf/scene-director';
 
 /** Scattered things at most this tall (metres, as modelled) are ground cover; taller are trees. */
@@ -44,6 +48,23 @@ const THIN: Partial<Record<ScenePart, number>> = {
   coverQuarter: 0.25,
   treesHalf: 0.5,
 };
+/**
+ * A plant's vertex shader without its wind: the wind's sway is multiplied by nothing, so the
+ * compiler drops the work that makes it (the speed test's `plantsStill`).
+ */
+export function still(vertexShader: string): string {
+  return vertexShader.replace(/transformed\.xz \+= aWind \*/g, 'transformed.xz += 0.0 * aWind *');
+}
+
+/** The WebGL 2 calls that draw (`draws` off drops them). */
+const DRAW_CALLS = [
+  'drawArrays',
+  'drawElements',
+  'drawArraysInstanced',
+  'drawElementsInstanced',
+  'drawRangeElements',
+] as const;
+
 /** Its own draw hooks, given back when the part is whole again. */
 type Hooks = Pick<InstancedMesh, 'onBeforeRender' | 'onAfterRender'>;
 
@@ -87,6 +108,21 @@ export function sceneParts(deps: ScenePartsDeps): SceneParts {
   const plain = new Map<Mesh, { material: Mesh['material']; receiveShadow: boolean }>();
   const plainOf = new Map<Material, MeshLambertMaterial>();
   const cut = new Set<Material>();
+  /** The context's draw calls while `draws` is off, given back after. */
+  const drawn = new Map<string, { own: boolean; fn: unknown }>();
+  let plainAll: MeshBasicMaterial | null = null;
+  /** Each stilled material's own compile hooks, given back. */
+  const stilled = new Map<Material, Pick<Material, 'onBeforeCompile' | 'customProgramCacheKey'>>();
+  /** Each halved geometry's own draw range, given back. */
+  const halved = new Map<BufferGeometry, { start: number; count: number }>();
+  const plantMaterials = () => {
+    const out = new Set<Material>();
+    for (const o of meshesUnder(deps.plants(), () => true)) {
+      const list = (o as Mesh).material;
+      for (const m of Array.isArray(list) ? list : [list]) out.add(m);
+    }
+    return out;
+  };
   const meshesUnder = (roots: readonly Object3D[], keep: (o: Object3D) => boolean) => {
     const out: Object3D[] = [];
     for (const root of roots)
@@ -202,6 +238,78 @@ export function sceneParts(deps: ScenePartsDeps): SceneParts {
           }
           return;
         }
+        case 'draws': {
+          const gl = deps.three.getContext() as unknown as Record<string, unknown>;
+          if (!on) {
+            for (const name of DRAW_CALLS)
+              if (!drawn.has(name) && typeof gl[name] === 'function') {
+                drawn.set(name, { own: Object.hasOwn(gl, name), fn: gl[name] });
+                gl[name] = () => undefined;
+              }
+          } else {
+            for (const [name, { own, fn }] of drawn)
+              if (own) gl[name] = fn;
+              else delete gl[name];
+            drawn.clear();
+          }
+          return;
+        }
+        case 'shading': {
+          const scene = deps.scene as Scene;
+          if (!on) {
+            plainAll ??= new MeshBasicMaterial({ color: 0x55605a });
+            scene.overrideMaterial = plainAll;
+          } else {
+            scene.overrideMaterial = null;
+            plainAll?.dispose();
+            plainAll = null;
+          }
+          return;
+        }
+        case 'plantsStill':
+          if (!on) {
+            for (const m of plantMaterials()) {
+              if (stilled.has(m)) continue;
+              const own = {
+                onBeforeCompile: m.onBeforeCompile,
+                customProgramCacheKey: m.customProgramCacheKey,
+              };
+              stilled.set(m, own);
+              m.onBeforeCompile = function (shader, renderer) {
+                own.onBeforeCompile.call(this, shader, renderer);
+                shader.vertexShader = still(shader.vertexShader);
+              };
+              m.customProgramCacheKey = function () {
+                return `${own.customProgramCacheKey.call(this)}|still`;
+              };
+              m.needsUpdate = true;
+            }
+          } else {
+            for (const [m, own] of stilled) {
+              Object.assign(m, own);
+              m.needsUpdate = true;
+            }
+            stilled.clear();
+          }
+          return;
+        case 'plantTrisHalf':
+          if (!on) {
+            for (const o of meshesUnder(deps.plants(), () => true)) {
+              const g = (o as Mesh).geometry;
+              if (halved.has(g)) continue;
+              halved.set(g, { ...g.drawRange });
+              const all = g.index ? g.index.count : (g.getAttribute('position')?.count ?? 0);
+              const count = Math.min(g.drawRange.count, all - g.drawRange.start);
+              g.setDrawRange(g.drawRange.start, Math.floor(count / 6) * 3);
+            }
+          } else {
+            for (const [g, { start, count }] of halved) g.setDrawRange(start, count);
+            halved.clear();
+          }
+          return;
+        case 'gpuQuery':
+          overlayQuery.cached = on;
+          return;
         case 'alphaCut':
           if (!on) {
             for (const o of meshesUnder(deps.plants(), () => true)) {

@@ -40,7 +40,23 @@ export type ScenePart =
   /** The clock test: ground cover lit plainly while off, with no shadow lookups (a rough look). */
   | 'coverPlain'
   /** The clock test: the forest's leaves cut at their alpha test while off, not blended by coverage. */
-  | 'alphaCut';
+  | 'alphaCut'
+  /**
+   * The clock test (speed test 4): the GPU given no draws while off. The renderer does all of its
+   * main-thread work as ever (lists, state, uniforms, buffers); only the draw calls are dropped.
+   */
+  | 'draws'
+  /**
+   * The clock test: one plain material over the whole scene while off. The same draws and
+   * vertices, with next to no vertex or pixel shading (no wind, no light, no alpha test).
+   */
+  | 'shading'
+  /** The clock test: while off, the perf overlay asks the GPU its question each time, as before. */
+  | 'gpuQuery'
+  /** The clock test: the plants' wind (their vertex animation) left out of their shaders while off. */
+  | 'plantsStill'
+  /** The clock test: half of each plant's triangles drawn while off, in the same number of draws. */
+  | 'plantTrisHalf';
 
 export interface SceneParts {
   set(part: ScenePart, on: boolean): void;

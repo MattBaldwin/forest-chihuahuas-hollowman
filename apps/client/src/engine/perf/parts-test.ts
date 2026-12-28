@@ -80,6 +80,11 @@ export const PART_LABEL: Record<PartCase, string> = {
   treesHalf: 'Trees at half',
   coverPlain: 'Cover lit plainly, no shadows',
   alphaCut: 'Leaves cut at their alpha test',
+  draws: 'No draws (main thread as is)',
+  shading: 'One plain material',
+  gpuQuery: 'Overlay asks the GPU each time (as before)',
+  plantsStill: 'Plants without wind',
+  plantTrisHalf: 'Plants at half their triangles, same draws',
 };
 
 /** Standing in the game before the first block: its first half minute is not like the rest. */
