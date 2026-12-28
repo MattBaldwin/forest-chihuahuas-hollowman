@@ -2,12 +2,13 @@ import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 
-const FPS = 30;
-/** The death fall kneels first; the trunk is down after this many frames, and then settles. */
-const TRUNK_DOWN = 41;
-const SETTLES = 15;
+/** Lying still needs no more pictures, and a fight of five costs a lot. */
+const FPS = 15;
+/** The death fall kneels first; the trunk is down after 1.37 s, and settles in half of one (frames). */
+const TRUNK_DOWN = 21;
+const SETTLES = 7;
 /** Each is watched this long as it lies; once nobody is still going down, that is it. */
-const WATCHED = 30;
+const WATCHED = 15;
 const LIMBS = [
   'HandL',
   'HandR',
@@ -55,7 +56,7 @@ describe('one struck down', () => {
     const v = new Vector3();
     for (let f = -30; f < 16 * FPS && !enough(f); f++) {
       stage.input.touchAction('jump', f === -30 || f === -29);
-      stage.input.touchAction('attackLight', f > 5 && f % 11 < 2);
+      stage.input.touchAction('attackLight', f > 5 && f % 6 < 2);
       stage.step();
       for (const { id, action, kind, view } of stage.seen()) {
         if (action !== 'DEFEATED') continue;
