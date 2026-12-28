@@ -76,6 +76,7 @@ describe('the fall of one struck down (#310)', () => {
       rig.swings,
     );
     view.groundAt = () => 0;
+    view.setWeaponLength(0.8);
     const update = (action: 'NONE' | 'DEFEATED') => {
       view.update({ mode: 'IDLE', speed: 0, vy: 0, action }, 1 / 30);
       view.root.updateMatrixWorld(true);
@@ -98,6 +99,10 @@ describe('the fall of one struck down (#310)', () => {
       expect(v.y, name).toBeGreaterThan(0);
       expect(v.y, name).toBeLessThan(0.3);
     }
+    // What the hand holds lies on the ground with it (it pointed up from there).
+    expect(view.weaponAt(1, v)).toBe(true);
+    expect(v.y, 'the tip of the stick').toBeLessThan(0.08);
+    expect(v.y, 'the tip of the stick').toBeGreaterThan(0);
     const shade = view.footprint({ x: 0, z: 0, ground: 0, radius: 0, height: 0 });
     const hips = view.body.getObjectByName('Hips')!.getWorldPosition(new Vector3());
     expect(Math.hypot(shade.x - hips.x, shade.z - hips.z)).toBeLessThan(0.1);

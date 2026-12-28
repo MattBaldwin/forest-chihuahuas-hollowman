@@ -1220,6 +1220,7 @@ export class CharacterView {
       }
     }
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
+    if (this.weaponHand) this.lies?.layDown(this.weaponHand, this, this.groundAt);
     this.sphere?.update();
   }
 

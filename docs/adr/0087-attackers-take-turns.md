@@ -132,6 +132,8 @@ and the player lost most of their health to somebody barely visible. The bodies 
   an arm that arrives last. It used to tip over like a board, and a lower leg kicked up once it lay there.
 - **The body lies on the ground and its shade under it** (`characters/lies.ts`, `Footprint.long`): the shade is as long as the
   body and turned with it. A round one beside the hips made the body hover.
+- **What the hand still holds comes down with it**: the wrist gives until the tip is on the ground. The stick pointed up at
+  21 degrees out of the hand of whoever lay there.
 - **After a blow the back foot is drawn in and the arm comes home by its own hip**, not over the player it has just hit.
 - **A blow at nothing goes through** (`swing-layer.ts`). At a target the drawing waits at the point of contact for the
   tick that decides. With nobody there it waited too, and the stick stood still for a frame in the middle of the sweep.
