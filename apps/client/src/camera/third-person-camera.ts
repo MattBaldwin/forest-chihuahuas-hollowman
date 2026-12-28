@@ -594,8 +594,17 @@ export class ThirdPersonCamera {
     // keeps it through every later `updateProjectionMatrix` and in the inverse used by rays.
     const across = (over * this.shoulderBlend) / (restDistance * half * this.aspect);
     const up = Math.tan(c.aimTilt - c.viewPitch - c.fightPitch * fight) / half;
-    this.lensSide = across + this.slid[0]! * fight;
-    this.tip(up + this.lifted[0]! * fight, half, input.aiming || this.aimBlend > 0.01, dt);
+    if (input.downed) {
+      // Down (#393): the camera looks straight at the body (`lookAt` below), so no lens shift may
+      // carry it off the middle. The fight's sideways shift eased out with the fight and kept the
+      // body off the screen's edge for the first frames down (the combat lane's film c, 18
+      // frames). Gone at once; on waking the rig's own shift eases back as after aiming.
+      this.lensSide = 0;
+      this.tip(0, half, true, dt);
+    } else {
+      this.lensSide = across + this.slid[0]! * fight;
+      this.tip(up + this.lifted[0]! * fight, half, input.aiming || this.aimBlend > 0.01, dt);
+    }
     this.applyLensShift();
 
     // Pivot above the feet; right vector and look direction (see camera-rig.ts).

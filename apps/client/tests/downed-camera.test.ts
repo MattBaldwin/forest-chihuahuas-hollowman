@@ -4,7 +4,12 @@ import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PhysicsCameraCollider } from '../src/camera/camera-collider';
 import { DOWNED_BODY_HEIGHT as BODY_Y } from '../src/camera/downed-view';
-import { DEFAULT_CAMERA, ThirdPersonCamera } from '../src/camera/third-person-camera';
+import { enemyOpacity } from '../src/camera/teammate-fade';
+import {
+  DEFAULT_CAMERA,
+  ThirdPersonCamera,
+  type CameraInput,
+} from '../src/camera/third-person-camera';
 import { createTerrainView } from '../src/scenes/terrain-view';
 import { worldForSeed, zones } from '../src/world';
 
@@ -72,7 +77,6 @@ describe('the camera while down', () => {
           // Down: 3 s, the player still dragging the look up.
           for (let i = 0; i < 180; i++) {
             const p = cam.update({ ...fight, downed: true }, 1 / 60);
-            if (i < 60) continue; // the camera eases over the first second
             expect(p.y).toBeGreaterThan(terrain.heightAt(p.x, p.z));
             expect(p.y).toBeGreaterThan(focus.y + BODY_Y);
             cam.camera.updateMatrixWorld();
@@ -92,6 +96,98 @@ describe('the camera while down', () => {
         }
       }
       expect(DEFAULT_CAMERA.groundClearance).toBeGreaterThan(0);
+      predictor.dispose();
+    });
+  }
+
+  /*
+   * From the blow that puts them down to getting up (the combat lane's film c, 18 frames of empty
+   * ground: the fight's lens shift carried the body off the screen's edge while the camera already
+   * looked at it). Every frame, from the first one down: the whole body lying on the ground in the
+   * picture, in a crowd that made the fight's camera make room, with the foes standing round it,
+   * upright and sideways, flat and on slopes; and on waking, the player standing in the picture.
+   */
+  for (const [orientation, aspect] of [
+    ['upright', 390 / 844],
+    ['sideways', 844 / 390],
+  ] as const) {
+    it(`${orientation}: the body in the picture in every frame from the blow to waking, in a crowd`, () => {
+      const predictor = new Predictor({ staticWorld }, { ...SPAWN, stamina: 1 });
+      const collider = new PhysicsCameraCollider();
+      collider.attach(predictor.physics);
+      const ndc = new Vector3();
+      const worst = { x: 0, frame: -1 };
+      for (const spot of [spots[0]!, spots.at(-1)!, spots.at(-3)!]) {
+        for (const yaw of [0, 2.2, 4.4]) {
+          const cam = new ThirdPersonCamera();
+          cam.setCollider(collider);
+          cam.setAspect(aspect);
+          const y = (x: number, z: number) => terrain.heightAt(x, z);
+          const focus = { x: spot.x, y: y(spot.x, spot.z), z: spot.z };
+          // Three round them, a step or two away: in front to one side, beside, and behind.
+          const at = (a: number, r: number) => {
+            const x = focus.x + Math.sin(yaw + a) * r;
+            const z = focus.z - Math.cos(yaw + a) * r;
+            return { x, y: y(x, z), z };
+          };
+          const foes = [at(0.6, 1.1), at(-1.4, 1.3), at(2.8, 1.6)];
+          const fight: CameraInput = {
+            focus,
+            yaw,
+            pitch: 0.2,
+            aiming: false,
+            side: 1,
+            fighting: true,
+            foe: foes[0]!,
+            other: foes[1]!,
+          };
+          // A fight with dodges and blows, the camera making room for the crowd.
+          for (let i = 0; i < 90; i++)
+            cam.update(
+              { ...fight, striking: i % 20 < 8, past: i % 30 < 10 ? 1 : 0, sprinting: false },
+              1 / 60,
+            );
+          const inPicture = (x: number, py: number, z: number, frame: number, what: string) => {
+            cam.camera.updateMatrixWorld();
+            ndc.set(x, py, z).project(cam.camera);
+            const out = Math.max(Math.abs(ndc.x), Math.abs(ndc.y));
+            if (out > worst.x) Object.assign(worst, { x: out, frame });
+            if (out >= 1 || ndc.z >= 1)
+              throw new Error(
+                `${orientation} ${what} spot ${spot.x},${spot.z} slope ${slope(spot.x, spot.z).toFixed(2)} yaw ${yaw} frame ${frame}: ndc ${ndc.x.toFixed(2)},${ndc.y.toFixed(2)},${ndc.z.toFixed(2)}`,
+              );
+          };
+          // Down for 3 s, from the very first frame: its middle and all round it (head and feet lie
+          // within 0.8 m of the middle, whichever way it fell).
+          for (let i = 0; i < 180; i++) {
+            const p = cam.update({ ...fight, striking: true, past: 1, downed: true }, 1 / 60);
+            expect(p.y).toBeGreaterThan(terrain.heightAt(p.x, p.z));
+            inPicture(focus.x, focus.y + BODY_Y, focus.z, i, 'body');
+            for (let k = 0; k < 8; k++) {
+              const bx = focus.x + Math.sin((k * Math.PI) / 4) * 0.8;
+              const bz = focus.z + Math.cos((k * Math.PI) / 4) * 0.8;
+              inPicture(bx, y(bx, bz) + 0.15, bz, i, `body edge ${k}`);
+            }
+            // A foe standing between the camera and the body, its line passing through them below
+            // their head (a Bark Skin, 2.4 m), is asked to fade.
+            for (const f of foes) {
+              const ex = focus.x - p.x;
+              const ez = focus.z - p.z;
+              const along = ((f.x - p.x) * ex + (f.z - p.z) * ez) / (ex * ex + ez * ez);
+              const off = Math.hypot(f.x - p.x - ex * along, f.z - p.z - ez * along);
+              const line = p.y + (focus.y + BODY_Y - p.y) * along;
+              if (along > 0.1 && along < 0.9 && off < 0.3 && line < f.y + 2.4 - 0.1)
+                expect(enemyOpacity(f, 2.4, p, focus, true)).toBeLessThan(0.75);
+            }
+          }
+          // Up again: standing, no longer fighting, in the picture every frame.
+          for (let i = 0; i < 90; i++) {
+            cam.update({ ...fight, fighting: false, foe: null, other: null }, 1 / 60);
+            inPicture(focus.x, focus.y + 0.9, focus.z, 180 + i, 'standing');
+          }
+        }
+      }
+      expect(worst.x).toBeLessThan(1);
       predictor.dispose();
     });
   }
