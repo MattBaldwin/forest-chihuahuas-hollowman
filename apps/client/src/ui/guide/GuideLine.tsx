@@ -1,5 +1,13 @@
 import { GuideStepType, type GuideStepDef } from '@fch/content';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { gameContent } from '../../content';
 import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
@@ -92,7 +100,8 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
     shown && !shown.done && !anyoneDown && !woke && !hidden && !fight
       ? (shown.step.point ?? null)
       : null;
-  useEffect(() => {
+  // Before paint: the target's name is in the first frame of the step's words.
+  useLayoutEffect(() => {
     setGuidePoint(pointing);
     return () => setGuidePoint(null);
   }, [pointing]);

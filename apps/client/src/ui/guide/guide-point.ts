@@ -55,9 +55,14 @@ export interface GuideContainerSite {
 
 let containers: readonly GuideContainerSite[] = [];
 
-/** The guide line: what the step on screen points at (null: none, or no step shows). */
+/**
+ * The guide line: what the step on screen points at (null: none, or no step shows). Its target is
+ * chosen at once, not at the next drawn frame, so a new step's words name it from the first
+ * paint (the 16 states: at dawn the search step showed "the container" for a frame).
+ */
 export function setGuidePoint(next: GuidePoint | null): void {
   point = next;
+  if (next) guideMarker();
 }
 
 /** The gathering layer: the world's resource nodes and containers. */

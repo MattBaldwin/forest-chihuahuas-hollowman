@@ -188,6 +188,23 @@ describe('the line names what the marker points at, and the marker keeps its tar
     setGuidePoint(null);
   });
 
+  it('a new step names its target at once, before any frame is drawn', () => {
+    setGuideSites([], boxes);
+    interactionStore.setState({ searched: new Set() });
+    setGuidePoint(null);
+    at(0, 0);
+    // Forget earlier choices: with every box searched there is none.
+    interactionStore.setState({ searched: new Set(boxes.map((b) => b.id)) });
+    setGuidePoint(SEARCH);
+    expect(guideTargetName(SEARCH)).toBeNull();
+    setGuidePoint(null);
+    interactionStore.setState({ searched: new Set() });
+    // No guideMarker() call (the drawn frame) in between: the step alone chooses.
+    setGuidePoint(SEARCH);
+    expect(guideTargetName(SEARCH)).toBe('Cooler');
+    setGuidePoint(null);
+  });
+
   it('stickyPick switches only for a much nearer one', () => {
     const a = { x: 10, z: 0 };
     const b = { x: -6, z: 0 };
