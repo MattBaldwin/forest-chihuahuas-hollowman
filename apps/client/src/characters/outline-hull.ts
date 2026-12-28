@@ -120,5 +120,8 @@ export function makeHull(mesh: SkinnedMesh, material: MeshBasicMaterial): Skinne
   hull.castShadow = false;
   hull.receiveShadow = false;
   hull.renderOrder = HULL_ORDER;
+  // The body's own hook before it is drawn (the sculpt's level of detail, `BodyMesh`): the hull
+  // shares its shape, so it draws the same detail, even on a frame the body itself is not drawn.
+  hull.onBeforeRender = mesh.onBeforeRender.bind(mesh);
   return hull;
 }
