@@ -656,6 +656,8 @@ export function createGameScene({
   if (pinned > 0) renderer.setDynamicScale(Math.min(1, pinned));
   const clock = new TickClock(SERVER_TICK_HZ);
   let firstFrameDrawn = false;
+  /** The first frame the player could move: input read, the loading screen gone (#412's card). */
+  let canMove = false;
 
   // A soft shadow under every figure's feet, in any light (#198): one pooled draw.
   let shadows: ContactShadows | null = null;
@@ -1614,6 +1616,10 @@ export function createGameScene({
       }
       for (let i = 0; i < ticks; i++) {
         const cmd = input.sample(session.mirror.tick + 1);
+        if (!canMove && !document.querySelector('[data-testid="scene-loading"]')) {
+          canMove = true;
+          openingMark('can-move');
+        }
         // Upright, aim at the crosshair's point rather than along the look (#273).
         if (aimPitchOffset !== 0) {
           cmd.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, cmd.pitch + aimPitchOffset));

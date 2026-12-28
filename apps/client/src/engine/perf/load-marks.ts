@@ -44,9 +44,10 @@ export function onGameLoadMark(listener: (phase: GameLoadPhase) => void): () => 
 /**
  * Marks of the opening outside the load proper (#412), for the speed test's card: the tap that
  * asked for a game, the look trial built, and the controls given. Not load phases: the loading
- * screen and the load summary don't see them. A tap clears the previous game's.
+ * screen and the load summary don't see them. `can-move` is the first frame that reads input with
+ * the loading screen gone. A tap clears the previous game's.
  */
-export const OPENING_MARKS = ['tap', 'trial-built', 'controls'] as const;
+export const OPENING_MARKS = ['tap', 'trial-built', 'controls', 'can-move'] as const;
 export type OpeningMark = (typeof OPENING_MARKS)[number];
 
 export function openingMark(name: OpeningMark): void {
@@ -64,6 +65,7 @@ const STAGE_NAMES: Partial<Record<GameLoadPhase | OpeningMark, string>> = {
   'trial-built': 'trial built',
   'first-frame': 'first frame',
   controls: 'controls',
+  'can-move': 'can move',
 };
 
 export interface OpeningStage {

@@ -420,12 +420,13 @@ describe('the clock test (#412, speed test 4)', () => {
       'fch:game:trial-built': 12_200,
       'fch:game:controls': 12_300,
       'fch:game:first-frame': 14_000,
+      'fch:game:can-move': 19_400,
     };
     const read = (m: Record<string, number>) =>
       gameLoadStages((name) => (m[name] === undefined ? [] : [{ startTime: m[name]! }]));
     expect(read(marks)).toEqual({
       fromTap: true,
-      totalMs: 13_100,
+      totalMs: 18_500,
       stages: [
         { name: 'connected', stepMs: 500 },
         { name: 'world', stepMs: 1700 },
@@ -433,16 +434,17 @@ describe('the clock test (#412, speed test 4)', () => {
         { name: 'trial built', stepMs: 8200 },
         { name: 'controls', stepMs: 100 },
         { name: 'first frame', stepMs: 1700 },
+        { name: 'can move', stepMs: 5400 },
       ],
     });
     expect(openingText(read(marks))).toBe(
-      'tap › connected 0.5 › world 1.7 › files 0.9 › trial built 8.2 › controls 0.1 › first frame 1.7 · total 13.1 s',
+      'tap › connected 0.5 › world 1.7 › files 0.9 › trial built 8.2 › controls 0.1 › first frame 1.7 › can move 5.4 · total 18.5 s',
     );
     // No tap marked (a game started another way), and an earlier game's trial mark: left out.
     const untapped: Record<string, number> = { ...marks, 'fch:game:trial-built': 500 };
     delete untapped['fch:game:tap'];
     expect(openingText(read(untapped))).toBe(
-      'load start › connected 0.4 › world 1.7 › files 0.9 › controls 8.3 › first frame 1.7 · total 13.0 s',
+      'load start › connected 0.4 › world 1.7 › files 0.9 › controls 8.3 › first frame 1.7 › can move 5.4 · total 18.4 s',
     );
     expect(openingText(read({}))).toBe('not marked');
   });
