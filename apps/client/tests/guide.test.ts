@@ -19,9 +19,10 @@ const steps = (): GuideStepDef[] =>
 const ev = (e: Record<string, unknown>) => ({ tick: 1, ...e }) as unknown as SimEvent;
 
 describe('the first minutes guide (#296, the playable build)', () => {
-  it('is off on main, and ?guide=1 or ?guide=0 says otherwise', () => {
-    expect(FIRST_MINUTES_GUIDE).toBe(false);
-    expect(guideOn('')).toBe(false);
+  it('is on in the playable build (off on main), and ?guide=1 or ?guide=0 says otherwise', () => {
+    // The playable build turns the switch on (#393, 66ddea61); on main it stays off.
+    expect(FIRST_MINUTES_GUIDE).toBe(true);
+    expect(guideOn('')).toBe(true);
     expect(guideOn('?guide=1')).toBe(true);
     expect(guideOn('?guide=0')).toBe(false);
   });

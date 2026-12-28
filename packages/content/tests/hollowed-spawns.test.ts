@@ -5,22 +5,32 @@ import SessionPresetType from '../src/types/session-preset';
 import ZoneType from '../src/types/zone';
 
 /*
- * Where the Hollowed spawn (#46): rings 1–3 by day, every ring at night. And the switch that keeps
+ * Where the Hollowed spawn (#46): rings 1–3 by day, every ring at night. In the playable build
+ * (#393) the day's Hollowed in rings 1–3 is its straggler, the night's the Hollowed itself. And the switch that keeps
  * every creature out of the shipped game until the models land (off in every preset).
  */
 describe('Hollowed spawns (#46)', () => {
   const content = loadGameContent();
 
   it('spawn in rings 1–3 in every phase, and in the deeper rings only at night', () => {
+    const ALL = ['DAWN', 'DAY', 'DUSK', 'NIGHT'];
     for (const zone of content.all(ZoneType)) {
       const entries = zone.enemyTables
         .map((id) => content.require(EnemyTableType, id))
-        .flatMap((t) => t.entries)
-        .filter((e) => e.enemy === 'enemy.hollowed');
-      expect(entries, zone.id).toHaveLength(1);
-      const phases = entries[0]!.phases;
-      if (zone.ring <= 3) expect(phases, zone.id).toBeUndefined();
-      else expect(phases, zone.id).toEqual(['NIGHT']);
+        .flatMap((t) => t.entries);
+      const of = (enemy: string) => entries.filter((e) => e.enemy === enemy);
+      const hollowed = of('enemy.hollowed');
+      const straggler = of('enemy.hollowed-straggler');
+      expect(hollowed, zone.id).toHaveLength(1);
+      if (zone.ring > 3) {
+        expect(hollowed[0]!.phases, zone.id).toEqual(['NIGHT']);
+        expect(straggler, zone.id).toHaveLength(0);
+        continue;
+      }
+      // Each phase has exactly one of them: the straggler by day, if it is there, else the Hollowed.
+      const phases = [...hollowed, ...straggler].flatMap((e) => e.phases ?? ALL);
+      expect([...phases].sort(), zone.id).toEqual([...ALL].sort());
+      if (straggler.length) expect(hollowed[0]!.phases, zone.id).toEqual(['NIGHT']);
     }
   });
 

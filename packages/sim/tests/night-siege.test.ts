@@ -141,6 +141,24 @@ function siege(
   return { sim, members: list, worst, trespass, mostStriking, struck, near, trail };
 }
 
+/** The fire's safe ground at `share` of its fuel: its edge, metres from the fire, once grown. */
+function edgeAt(share: number): number {
+  const sim = createSim({
+    seed: 'edge',
+    mode: 'MULTIPLAYER',
+    content: CONTENT,
+    staticWorld: FLAT_GROUND,
+    campfireOn: true,
+  });
+  for (let t = 0; t < 10 * TPS; t++) {
+    sim.campfire!.setFuel(share * sim.campfire!.state().fuelMax);
+    sim.tickOnce();
+  }
+  const radius = sim.campfire!.zone()!.radius;
+  sim.dispose();
+  return radius;
+}
+
 const FULL = () => 1;
 const OUT = () => 0;
 const BY_THE_FIRE = () => ({ x: 0, z: 2 });
@@ -185,7 +203,9 @@ describe('the night’s wave and the camp fire (#394)', () => {
   it.each(HUNTERS.flatMap((e) => [1, 0.25, 0.07].map((share) => [e.id, share] as const)))(
     '%s, %f of the fuel: nobody inside the safe ground is struck, up to its very edge',
     (kind, share) => {
-      let edge = 8;
+      // They gather while the player waits just inside the light, wherever its edge is at this
+      // fuel (a spot outside it would be fair game, #394).
+      let edge = edgeAt(share) - 0.05;
       const r = siege(
         kind,
         45,
@@ -218,6 +238,48 @@ describe('the night’s wave and the camp fire (#394)', () => {
       expect(near.least).toBeLessThan(NEAR_THE_EDGE);
     },
   );
+
+  it('a blow begun while the player stood outside may land as they step in; none begins once they are in', () => {
+    const share = 0.25;
+    const inside = edgeAt(share) - 0.05;
+    let landedAfter = 0;
+    for (const kind of HUNTERS.map((e) => e.id)) {
+      // They gather on a player waiting just outside the light, and strike.
+      const r = siege(
+        kind,
+        45,
+        () => share,
+        () => ({ x: 0, z: inside + 0.7 }),
+        undefined,
+        'edge',
+      );
+      const { sim } = r;
+      const ann = sim.playerEntity('ann')!;
+      const attacking = (eid: number) => {
+        const action = sim.snapshot().entities[eid]?.combat?.action ?? 'NONE';
+        return action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK';
+      };
+      const was = new Map(sim.waves!.members().map((eid) => [eid, attacking(eid)]));
+      sim.events.drain();
+      let begun = 0;
+      for (let t = 0; t < 10 * TPS; t++) {
+        sim.campfire!.setFuel(share * sim.campfire!.state().fuelMax);
+        const m = sim.getPlayerMotion('ann')!;
+        sim.setPlayerMotion('ann', { ...m, x: 0, z: inside, vx: 0, vz: 0 });
+        sim.tickOnce();
+        for (const e of sim.events.drain())
+          if (e.type === 'ENTITY_DAMAGED' && e.entityId === ann) landedAfter++;
+        for (const eid of sim.waves!.members()) {
+          const now = attacking(eid);
+          if (now && !was.get(eid)) begun++;
+          was.set(eid, now);
+        }
+      }
+      expect(begun, kind).toBe(0);
+    }
+    // The exception is there to be seen: some blow under way at the step in still lands.
+    expect(landedAfter).toBeGreaterThan(0);
+  });
 
   it.each(
     HUNTERS.filter((e) => !e.ai.movesOnlyWhenUnseen).flatMap((e) =>
