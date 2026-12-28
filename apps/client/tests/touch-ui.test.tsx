@@ -59,3 +59,28 @@ describe('the chat keeps clear of the idle stick (#296)', () => {
     expect(stickReach(l, false, 1)).toBe(0);
   });
 });
+
+describe('the Light button follows the light (#421 review)', () => {
+  it('is told each time the light switches, once a change, and not after it stops listening', async () => {
+    const { onLightShown, setLightShown } = await import('../src/state/light-shown');
+    setLightShown(false);
+    const seen: boolean[] = [];
+    const stop = onLightShown((on) => seen.push(on));
+    // Published every frame by the scene: only a switch is told.
+    for (const on of [false, true, true, true, false, false, true]) setLightShown(on);
+    stop();
+    setLightShown(false);
+    expect(seen).toEqual([true, false, true]);
+  });
+
+  it('redraws the button when the light switches, not only on a render or a touch', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(
+      new URL('../src/ui/touch/TouchControls.tsx', import.meta.url),
+      'utf8',
+    );
+    // A quick tap ends before the light has switched: the switch itself must redraw.
+    expect(source).toMatch(/onLightShown\(\(\) => drawLatest\.current\(\)\)/);
+    expect(source).toMatch(/lightOn: lightShown\(\)/);
+  });
+});
