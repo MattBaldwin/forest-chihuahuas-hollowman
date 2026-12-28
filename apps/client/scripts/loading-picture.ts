@@ -89,15 +89,9 @@ const PICTURES: {
     // flower spike against the figure of sticks.
     // No stars from the renderer (`nostars`): the grade places them. And the thin far trunk
     // behind the figure's head, which tangled with it (`cut`: x, z, radius, the shape's vertex
-    // count). Round 4: no dark cloud undersides (`softclouds`), the candles as sideways
-    // (`candles`, their warm patches turned to this camera), the hollow with depth (`hollow`),
-    // the stones of the cairn without the twig figure on top (`barecairn`), and the figure of
-    // sticks darker so it reads against the mist (`figure`).
-    query: [
-      'nostars&softclouds',
-      'still=window,nogame,candles,hollow,barecairn&candlecam=4,-22.2&figure=0.3',
-      'drop=6.9,-34.5;6.6,-42.4&clear=4,-22.2,-1.1,-46.7,2.5&cut=-9.39,-83.21,2,170',
-    ].join('&'),
+    // count).
+    query:
+      'nostars&still=window,nogame&drop=6.9,-34.5;6.6,-42.4&clear=4,-22.2,-1.1,-46.7,2.5&cut=-9.39,-83.21,2,170',
     floor: 0.6,
     edge: 0.62,
     // Not quite black at the foot: the grass there still reads (#388).
@@ -126,15 +120,10 @@ const PICTURES: {
     // As upright, and along the trail the candles alone, each with its glow: the boots beside
     // them read as brown blocks from here. None of the game's pickups: a crate and a heap of scrap
     // stood under the words.
-    // Cut: the cabin, whose stepped gable end reads as a staircase from here (the bushes behind
-    // close the gap), the cairn, which stood over the words, and (round 4) the ferns under the
-    // marks. The hollow with depth, and a mass of oak leaves in front of the bare split limb
-    // over it (`leafmass`: x, y, z, size).
-    query: [
-      'nostars&moonsky=0,0.3,1&still=window,candles,nogame,hollow',
-      'cut=-6,-70.3,4,679;1.15,-60.5,1.5,595;2.75,-50.6,2.2,42',
-      'leafmass=6.55,5.9,-49.1,1.5;6.9,5.2,-49.4,1.2',
-    ].join('&'),
+    // Two things cut: the cabin, whose stepped gable end reads as a staircase from here (the
+    // bushes behind close the gap), and the cairn, which stood over the words.
+    query:
+      'nostars&moonsky=0,0.3,1&still=window,candles,nogame&cut=-6,-70.3,4,679;1.15,-60.5,1.5,595',
     floor: 0.5,
     // Lighter: sideways the edges are most of the picture.
     edge: 0.4,
@@ -154,6 +143,32 @@ const PICTURES: {
         [0, 0.5, 1, 1],
       ],
     },
+    // The ferns under the steps' marks,
+    // and the split limb over the hollow trunk, which stood out of the crown as if pasted on:
+    // into the crown's dark, most at its top, nothing at its base.
+    shade: [
+      { ellipse: [1266, 1051, 190, 50], k: 0.6, feather: 20 },
+      {
+        poly: [
+          [2000, 40],
+          [2085, 40],
+          [2068, 190],
+          [2000, 190],
+        ],
+        k: 0.85,
+        feather: 16,
+      },
+      {
+        poly: [
+          [1995, 170],
+          [2070, 170],
+          [2055, 300],
+          [1990, 300],
+        ],
+        k: 0.5,
+        feather: 22,
+      },
+    ],
     // The crown at the top right, edged by the moon like the one left of it.
     moonEdge: { box: [1700, 0, 2532, 520], k: 2.2 },
   },
