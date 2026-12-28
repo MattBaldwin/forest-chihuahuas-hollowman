@@ -20,21 +20,11 @@ export const ghostRimUniforms = {
 
 /**
  * Someone faded only because they stand in the way of the view (#310) is the opposite of a downed
- * body: nothing to look at. No rim, and hardly any light left on them, so what remains is a dim,
- * even shadow. The same program, with these numbers.
+ * body: no rim, and less light than they stand in, so nothing bright lies over the player. Enough of
+ * it that jacket, trousers and hands keep their colours: with next to none they were a shadow, and
+ * with a line round them a figure of glass (#372). The same program, with these numbers.
  */
-const IN_THE_WAY = new Vector4(0, 4, 0, 0.12);
-/**
- * ... and while they strike: a thin line round the same dim body, so that nobody is hit by something
- * they could not see (#372). The line alone: lit as well, the whole body turned from dark to pale as
- * each blow began.
- */
-const STRIKING = new Vector4(0.45, 4, 0.6, 0.12);
-
-/** The look of one who is in the way; `edge` (0..1): how much of that line shows. */
-export function inTheWayLook(edge: number, out: Vector4): Vector4 {
-  return out.lerpVectors(IN_THE_WAY, STRIKING, edge);
-}
+export const IN_THE_WAY: Vector4 = new Vector4(0, 2, 0, 0.45);
 
 export interface GhostRimSettings {
   /** sRGB hex. */

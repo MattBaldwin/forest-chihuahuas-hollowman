@@ -62,7 +62,7 @@ export function teammateOpacity(feet: Point, eye: Point, player: Point, fight = 
  * How much of an enemy in the way is left. At half, a tall one that stayed there was a pale figure
  * over the player for two seconds, ribs, hands and all (#372).
  */
-export const ENEMY_FLOOR = 0.15;
+export const ENEMY_FLOOR = 0.35;
 /** Nearer to the camera than the first an enemy is as faint as they get (m), beyond the second not. */
 const ENEMY_CLOSE = [1, 1.5] as const;
 /** Half as wide as they are drawn: a body, its legs alone, a head; and the player's own two (m). */
@@ -116,7 +116,16 @@ export function enemyOpacity(
   // (No higher than its back: it is that which is over them.)
   const bent =
     chest === feet ? 1 : covering(chest, feet.y + height, BODY * wide, eye, player, down);
-  const over = head && face ? headClear(head, wide, eye, face) : 1;
+  let over = head && face ? headClear(head, wide, eye, face) : 1;
+  if (down && face) {
+    // Lying down they are as long as they were tall: the head is to be seen, not the hips alone.
+    over = Math.min(over, covering(feet, feet.y + height, legs, eye, face, down, player.y));
+    if (chest !== feet)
+      over = Math.min(
+        over,
+        covering(chest, feet.y + height, BODY * wide, eye, face, down, player.y),
+      );
+  }
   return ENEMY_FLOOR + (1 - ENEMY_FLOOR) * Math.min(own, bent, over);
 }
 
@@ -147,6 +156,7 @@ function covering(
   eye: Point,
   player: Point,
   down: boolean,
+  ground = player.y,
 ): number {
   const x = at.x - eye.x;
   const z = at.z - eye.z;
@@ -158,7 +168,7 @@ function covering(
   const length = px * px + pz * pz;
   const along = length > 1e-6 ? (x * px + z * pz) / length : 1;
   if (along > 0 && along < 1) {
-    const line = eye.y + (player.y + (down ? LYING : HIPS) - eye.y) * along;
+    const line = eye.y + (ground + (down ? LYING : HIPS) - eye.y) * along;
     const off = Math.hypot(x - px * along, z - pz * along);
     const beside = leftInSight(PLAYER_BODY, half, off, along);
     const below = smooth(OVER[0], OVER[1], line - top);
@@ -170,8 +180,8 @@ function covering(
   return clear;
 }
 
-/** They go this fast (1/s), and a striker's outline comes and goes so: in about five frames. */
-export const GOES = 20;
+/** They go this fast (1/s): in about five frames. */
+const GOES = 20;
 /** Once in the way they stay faint until they have been clear of it this long (s). */
 const HOLDS = 0.33;
 /**
@@ -187,11 +197,14 @@ export class EnemyFade {
   private faint = false;
   private clearFor = 0;
 
-  /** `seen`: their `enemyOpacity` now. */
-  update(seen: number, dt: number): number {
+  /**
+   * `seen`: their `enemyOpacity` now. `strikes`: they are in the middle of a blow, and whoever began
+   * one faint ends it so: solid again as it landed, they hid the player it hit.
+   */
+  update(seen: number, dt: number, strikes = false): number {
     const clear = (seen - ENEMY_FLOOR) / (1 - ENEMY_FLOOR);
     if (clear < IN_THE_WAY[0]) this.faint = true;
-    this.clearFor = clear > IN_THE_WAY[1] ? this.clearFor + dt : 0;
+    this.clearFor = clear > IN_THE_WAY[1] && !strikes ? this.clearFor + dt : 0;
     if (this.clearFor > HOLDS) this.faint = false;
     this.opacity = this.faint
       ? easeOpacity(this.opacity, ENEMY_FLOOR, dt, GOES)

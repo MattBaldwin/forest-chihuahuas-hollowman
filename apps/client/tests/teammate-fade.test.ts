@@ -46,7 +46,7 @@ describe('enemies in the way of the view (#310)', () => {
 
   it('all but go between the camera and the player, never further', () => {
     expect(foe(0.15, 1.4)).toBeCloseTo(ENEMY_FLOOR, 2);
-    expect(ENEMY_FLOOR).toBeCloseTo(0.15);
+    expect(ENEMY_FLOOR).toBeCloseTo(0.35);
     for (let x = -3; x <= 3; x += 0.25)
       for (let z = -3; z <= 5; z += 0.25)
         expect(foe(x, z)).toBeGreaterThanOrEqual(ENEMY_FLOOR - 1e-9);
@@ -97,18 +97,39 @@ describe('enemies in the way of the view (#310)', () => {
   it('go within 6 frames, and come back once they have been clear for 10', () => {
     const fade = new EnemyFade();
     for (let f = 0; f < 6; f++) fade.update(ENEMY_FLOOR, 1 / 30);
-    expect(fade.opacity).toBeLessThan(0.2);
-    for (let f = 0; f < 9; f++) expect(fade.update(1, 1 / 30)).toBeLessThan(0.2);
+    expect(fade.opacity).toBeLessThan(ENEMY_FLOOR + 0.05);
+    for (let f = 0; f < 9; f++) expect(fade.update(1, 1 / 30)).toBeLessThan(ENEMY_FLOOR + 0.05);
     for (let f = 0; f < 30; f++) fade.update(1, 1 / 30);
     expect(fade.opacity).toBe(1);
+  });
+  it('do not come back in the middle of their own blow', () => {
+    const fade = new EnemyFade();
+    for (let f = 0; f < 6; f++) fade.update(ENEMY_FLOOR, 1 / 30);
+    for (let f = 0; f < 60; f++) expect(fade.update(1, 1 / 30, true)).toBe(ENEMY_FLOOR);
+    for (let f = 0; f < 9; f++) expect(fade.update(1, 1 / 30)).toBe(ENEMY_FLOOR);
+    for (let f = 0; f < 30; f++) fade.update(1, 1 / 30);
+    expect(fade.opacity).toBe(1);
+    // One who strikes from beside the player is solid, and stays so.
+    for (let f = 0; f < 30; f++) expect(fade.update(1, 1 / 30, true)).toBe(1);
+  });
+  it('fade over the head of a player who lies there, not only over the hips', () => {
+    const head = { x: 0.9, y: 0.2, z: 0.1 };
+    const over = { x: 0.8, y: 0, z: 1 };
+    const seen = (face?: typeof head) =>
+      enemyOpacity(over, 2.6, up, player, true, { ...over, y: 1.6 }, { ...over, y: 2.3 }, face);
+    expect(seen()).toBe(1);
+    expect(seen(head)).toBeLessThan(ENEMY_FLOOR + 0.1);
+    // A step to the side of it, nothing is hidden.
+    expect(seen({ ...head, x: -0.9 })).toBe(1);
   });
   it('do not pulse as they sway in and out of the line', () => {
     const fade = new EnemyFade();
     for (let f = 0; f < 6; f++) fade.update(ENEMY_FLOOR, 1 / 30);
     // Eight frames clear, two in the way, over and over; and half in the way.
     for (let f = 0; f < 90; f++)
-      expect(fade.update(f % 10 < 8 ? 1 : 0.4, 1 / 30), `${f}`).toBeLessThan(0.2);
-    for (let f = 0; f < 90; f++) expect(fade.update(0.65, 1 / 30)).toBeLessThan(0.2);
+      expect(fade.update(f % 10 < 8 ? 1 : 0.4, 1 / 30), `${f}`).toBeLessThan(ENEMY_FLOOR + 0.05);
+    const half = ENEMY_FLOOR + 0.59 * (1 - ENEMY_FLOOR);
+    for (let f = 0; f < 90; f++) expect(fade.update(half, 1 / 30)).toBeLessThan(ENEMY_FLOOR + 0.05);
   });
   it('stay solid while they stand close and hide nothing', () => {
     // As measured in a fight (a Bark Skin, 2.6 m): its back and head beside the player's, in reach.
@@ -128,7 +149,7 @@ describe('enemies in the way of the view (#310)', () => {
     expect(drawn(seen(0.67, 0.86, 0.44, 0.77))).toBe(1);
     expect(drawn(seen(0.71, 0.91, 0.5, 0.91))).toBe(1);
     // Its head over the player's, or its back over the player's: gone.
-    expect(drawn(seen(0.54, 0.87, 0.06, 0.84))).toBeLessThan(0.2);
-    expect(drawn(seen(0.27, 0.83, 0.5, 0.84))).toBeLessThan(0.2);
+    expect(drawn(seen(0.54, 0.87, 0.06, 0.84))).toBeLessThan(ENEMY_FLOOR + 0.05);
+    expect(drawn(seen(0.27, 0.83, 0.5, 0.84))).toBeLessThan(ENEMY_FLOOR + 0.05);
   });
 });
