@@ -17,7 +17,7 @@ import {
 import { GIRTH, type Tree } from './grove';
 import { FIXED, fillViews, type Lure } from './lures';
 import { slab } from './rocks';
-import { CLOTH_UV, PANE_UV, PEG_UV } from './material';
+import { CLOTH_UV, PANE_UV, PEG_UV, WALLED } from './material';
 import { CANVAS, chair, tent } from './set';
 import { pastEdge, WOOD as OVAL } from './steer';
 import { binding, branch, scrap } from './sticks';
@@ -444,6 +444,15 @@ function effigy(plain = false): Trace {
 }
 
 /**
+ * Marks all there is so far as logs laid across one another. Each has an edge the moon could light,
+ * and where they cross all of them would show as white lines (`WALLED`). The grain runs on: whole
+ * turns of the picture.
+ */
+function laid(b: Builder): void {
+  for (let i = 1; i < b.uv.length; i += 2) b.uv[i]! += WALLED;
+}
+
+/**
  * One end of a cabin, the rest gone: a log wall up to its gable, a piece of roof still on it, a
  * doorway into nothing. (Logs that got shorter course by course read as a flight of steps.)
  */
@@ -467,6 +476,7 @@ function cabin(): Trace {
     const end = -D - rng.float(0.14, 0.24);
     rod(b, [V(0, y + 0.115, 0.18), V(0, y + 0.115, end)], 0.125, tone(WOOD), 8, 0.95);
   }
+  laid(b);
   // The gable, board by board.
   for (let i = 0; i < 9; i++) {
     const y = wall + 0.09 + ((ridge - wall) * i) / 9;
@@ -1410,6 +1420,7 @@ function lodge(): Trace {
     for (const x of [0, W])
       rod(b, [V(x, y + course / 2, 0.2), V(x, y + course / 2, -D - 0.2)], 0.125, tone(WOOD), 7, 1);
   }
+  laid(b);
   // Gables, board by board.
   for (const x of [0, W])
     for (let i = 0; i < 6; i++) {

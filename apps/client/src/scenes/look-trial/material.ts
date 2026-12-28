@@ -605,11 +605,14 @@ const NIGHT_LEAVES = /* glsl */ `
   outgoingLight += ( 1.0 - ltDay ) * ( 1.0 - ltDk ) * ( diffuseColor.rgb * 0.5 + 0.02 ) * vec3( 0.24, 0.42, 0.52 ) * pow( max( dot( ltN, ltSunDir ), 0.0 ), 3.0 );
   // Right before the eye it is a dark edge to the picture, not the brightest thing in it.
   outgoingLight *= mix( 1.0, mix( 0.55, 1.0, smoothstep( 2.0, 8.0, length( vViewPosition ) ) ), 1.0 - ltDay );`;
+/** Added to the texture's height on logs laid across one another: whole turns at 0.8 a metre. */
+export const WALLED = 250;
+
 /**
  * The same for trunks, and a pale moonlit edge that sets them apart from the dark behind. What
  * people left takes more of it (`edge`) than bark does: it has to stand out from the trees.
  */
-const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
+const nightWood = (edge: number, lift = 1, rooms = false, walls = false) => /* glsl */ `
   // Inside a tent there is no sky to catch.
   float ltRoom = ${rooms ? 'step( vLtUv.x, - 40.0 )' : '0.0'};
   float ltIn = ltRoom * ( 1.0 - ltDay );
@@ -617,6 +620,7 @@ const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
   // By day the wall the sun is on glows; at night a little of the fire's light finds its way in.
   outgoingLight += ltRoom * diffuseColor.rgb * mix( vec3( 0.06, 0.032, 0.018 ), vec3( 0.62, 0.34, 0.16 ) * smoothstep( 0.05, 0.7, dot( - ltN, ltSunDir ) ), ltDay );
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
+  ${walls ? `ltE *= vLtUv.y > ${(WALLED * 0.8).toFixed(1)} ? 0.15 : 1.0;` : ''}
   outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) ) * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
@@ -964,6 +968,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
                     o.melts ? 4 : o.mossEdge ? 2.2 : 2.8,
                     o.cloth === 'marked' ? 2.6 : 1,
                     !!o.melts && o.lay === 'uv',
+                    o.cloth === 'marked',
                   )) +
           FINISH.replace(
             'LEANS',

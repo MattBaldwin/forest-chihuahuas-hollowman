@@ -1431,7 +1431,7 @@ export class LookTrial {
     const outerBushes: Placed[] = [];
     for (const t of this.trunks) {
       const past = pastEdge(t.x, t.z);
-      if (past < 9 || past > 34 || t.kind === 7) continue;
+      if (past < 9 || t.kind === 7) continue;
       const n = feetOf.int(2, 3);
       const from = feetOf.float(0, 6.28);
       for (let i = 0; i < n; i++) {
