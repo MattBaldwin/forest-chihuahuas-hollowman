@@ -53,7 +53,7 @@ export {
   type MoveModifiers,
   type ResolvedAttack,
 } from './combat/combat';
-export { takesRoom, type Body } from './combat/bodies';
+export { passableKind, takesRoom, type Body } from './combat/bodies';
 export { rebasePush, stepInWanted } from './combat/step-in';
 export { mitigate, resolveHit, strikeHeight, sweepStrike, type HitOutcome } from './combat/hits';
 export {

@@ -2,7 +2,7 @@
  * Living bodies feel solid (#331): a soft push apart instead of a wall. Pure functions, run by the
  * `soft-bodies` system on the authority and in a client's prediction alike.
  */
-import { QUANTA } from '@fch/protocol';
+import { type EntityKind, QUANTA } from '@fch/protocol';
 import { forwardFromYaw } from '../movement';
 import { DEFAULT_CHARACTER } from '../physics/physics-world';
 import { strikingDistance } from './step-in';
@@ -71,6 +71,14 @@ function level(ay: number, aHeight: number, b: Body): boolean {
 /** Whether a fighter takes up room now: not while down, nor in a dodge, which slips through. */
 export function takesRoom(c: Pick<CombatMotion, 'action'> | null | undefined): boolean {
   return c?.action !== 'DEFEATED' && c?.action !== 'DODGE';
+}
+
+/**
+ * Whether players walk through this kind of entity for good: a chihuahua is nobody's obstacle. One
+ * that ran ahead in its trial stopped its player and turned them off its own track (#310).
+ */
+export function passableKind(kind: EntityKind): boolean {
+  return kind === 'CHIHUAHUA';
 }
 
 const order = (a: { d: number; b: Body }, b: { d: number; b: Body }) =>
