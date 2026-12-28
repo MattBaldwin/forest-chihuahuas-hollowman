@@ -110,6 +110,19 @@ def folded(base, high, wide, cloth, gap=0.005, lean=0.12, roll=0.0036, ahead=0.5
     far = np.cumsum(np.r_[0, np.linalg.norm(np.diff(P, axis=1), axis=2).mean(0)])
     t = far / far[-1]
     P = np.stack([CubicSpline(t, row)(np.linspace(0, 1, across)) for row in P])
+    # Towards its two ends the leaf turns with the cloth: what is left under it there comes out.
+    out_of = np.zeros(P.shape[:2])
+    for i in np.flatnonzero(np.abs(s) > 0.55):
+        for j in range(across // 2, across):
+            at, face = cloth.on(P[i, j])
+            under = gap - (P[i, j] - at) @ face
+            out_of[i, j] = under if 0 < under < 0.03 else 0
+    out_of = np.maximum.accumulate(out_of, 1) * smooth(0.55, 0.7, np.abs(s))[:, None]
+    for _ in range(6):
+        out_of[1:-1] = np.maximum(out_of[1:-1], out_of[1:-1] / 2 + (out_of[:-2] + out_of[2:]) / 4)
+        out_of[:, 1:-1] = out_of[:, 1:-1] / 2 + (out_of[:, :-2] + out_of[:, 2:]) / 4
+    print("collar: ends lifted by", (out_of.max() * 1000).round(1), "mm")
+    P = P + flat[:, None] * out_of[:, :, None]
     along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(base, axis=0), axis=1))]
     lie = np.stack(np.meshgrid(along - along[-1] / 2, np.linspace(0, far[-1], across), indexing="ij"), 2)
     print("collar: comes down", np.degrees(down[:: n // 8]).round(0), "round", along[-1].round(3))

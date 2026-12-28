@@ -290,10 +290,10 @@ class Hollowed:
         bpy.data.objects.remove(o)
         o = make("skin", np.concatenate([q, inner]), FF)
         ids = np.unique(np.concatenate([np.asarray(f) for f in FF]))
-        # The back wall must read as a room, not as black: dry, streaked, darker the deeper it goes.
+        # Dark, in a flashlight's beam as well (the owner's decision): only its edge is dry skin.
         dry = fbm(og * np.array([90, 14, 90]), 97, 3)
-        dark = blend(np.tile(rgb("#6b6457"), (N, 1)), rgb("#3f3a33"), smooth(0.05, 0.6, cr))
-        dark = blend(dark, rgb("#26221e"), 0.6 * smooth(0.50, 0.62, dry))
+        dark = blend(np.tile(rgb("#4a4238"), (N, 1)), rgb("#0b0807"), smooth(0.03, 0.22, cr))
+        dark = blend(dark, rgb("#050403"), 0.6 * smooth(0.50, 0.62, dry))
         dark = blend(dark, rgb("#c9b796"), 0.9 * smooth(0.10, 0.02, cr))
         paint(o, np.concatenate([c, dark])[ids])
         keep_ = np.maximum(smooth(0.5, 0.1, cr), smooth(0.03, 0.09, og[:, 2]) * (og[:, 1] > 1.42))
@@ -320,9 +320,9 @@ class Hollowed:
         P = P + (np.array([0.012, 1.525, 0.012]) - P) * (0.075 + 0.595 * smooth(0.05, 0.95, deep))[:, None]
         P = P + (0.0030 * (fbm(at * np.array([60, 30, 60]), 77, 3) - 0.5) * 2 * deep)[:, None] * np.array([-1, 0, 0])
         set_points(b, P)
-        c = blend(np.tile(rgb("#64533f"), (len(P), 1)), rgb("#1d1613"), smooth(0.16, 0.66, deep))
-        c = blend(c, rgb("#15100e"), 0.8 * smooth(0.52, 0.66, fbm(at * np.array([30, 95, 30]), 78, 3)) * smooth(0.2, 0.6, deep))
-        c = blend(c, rgb("#9a866a"), 0.45 * smooth(0.60, 0.74, noise(at * np.array([260, 30, 260]), 79)))
+        c = blend(np.tile(rgb("#4c3b2b"), (len(P), 1)), rgb("#0d0908"), smooth(0.12, 0.50, deep))
+        c = blend(c, rgb("#070504"), 0.8 * smooth(0.52, 0.66, fbm(at * np.array([30, 95, 30]), 78, 3)) * smooth(0.2, 0.6, deep))
+        c = blend(c, rgb("#6a5842"), 0.35 * smooth(0.60, 0.74, noise(at * np.array([260, 30, 260]), 79)))
         paint(b, c)
         self.add(b, self.only("head", len(P)), "bowl")
         T, rng_ = [], np.random.default_rng(12)
@@ -381,9 +381,9 @@ class Hollowed:
         ox, oy, oz = og.T
         ax = np.abs(ox)
         cav = cavity(o, 8)
-        c = np.tile(rgb("#a9a291"), (len(q), 1))
-        c = blend(c, rgb("#d0c9b5"), 0.6 * smooth(0.1, 0.9, n[:, 1]))
-        c = blend(c, rgb("#716c5e"), 0.65 * smooth(0.4, 0.75, fbm(q * 45, 1)))
+        c = np.tile(rgb("#a39a86"), (len(q), 1))
+        c = blend(c, rgb("#cdc5b0"), 0.6 * smooth(0.1, 0.9, n[:, 1]))
+        c = blend(c, rgb("#645a4c"), 0.8 * smooth(0.4, 0.75, fbm(q * 45, 1)))
         c = blend(c, rgb("#5b4a45"), np.clip(cav * 320, 0, 0.88))
         c = blend(c, rgb("#e2d8bd"), np.clip(-cav * 280, 0, 0.55))
         gr = noise(q * np.array([420, 26, 420]), 12)
@@ -460,8 +460,8 @@ class Hollowed:
         hull, near = tree(make("hull", self.p, self.g["body"])), points(low)
         for j, v in enumerate(near):
             loc, n, _, _ = hull.find_nearest(Vector(v))
-            if (v - np.array(loc)) @ np.array(n) > -0.0035:
-                near[j] = np.array(loc) - np.array(n) * 0.0035
+            if (v - np.array(loc)) @ np.array(n) > -0.008:  # (deeper than the fine ones: its few sides cut corners)
+                near[j] = np.array(loc) - np.array(n) * 0.008
         bpy.data.objects.remove(bpy.data.objects["hull"])
         set_points(low, near)
         self.lights["roots"] = low
@@ -845,7 +845,7 @@ class Hollowed:
         back[used] = np.arange(len(used))
         FF = [tuple(int(back[i]) for i in f) for f in FF]
         # Dark inside; but at a loose trouser hem the light mesh shows some of the lining, and there it read as burnt.
-        lining = np.where((kind == "trousers") & (self.tag == "sitting") & (oy < 0.6), 0.6, 0.45 if kind == "collar" else 0.14)[:, None]
+        lining = np.where((kind == "trousers") & (self.tag == "sitting") & (oy < 0.6), 0.6, 0.9 if kind == "collar" else 0.14)[:, None]
         P, both = P[used], np.concatenate([c, c * lining])[used]
         old = o.data
         m = bpy.data.meshes.new(kind)
@@ -1100,7 +1100,7 @@ if __name__ == "__main__":
         scales = {k + "-low": v for k, v in TEXELS.items()}
         face = points(eye).mean(0) - np.array([0, 0.02, 0.06])
         scales["skin-low"] = lambda c: 2.0 if np.linalg.norm(c - face) < 0.15 else TEXELS["skin"]
-        bake.bake(pairs, folder, f"hollowed-{tag}", 1024, scales=scales, ao=0.62, clear=("roots-low",), extra=dict(eye=glint), strips=strips, rows=ROWS)
+        bake.bake(pairs, folder, f"hollowed-{tag}", 1024, scales=scales, ao=0.62, clear=("roots-low",), extra=dict(eye=glint), strips=strips, rows=ROWS, airy=("collar-low",))
         lows += strips
         for o in list(bpy.context.scene.objects):
             o.hide_render = o not in lows

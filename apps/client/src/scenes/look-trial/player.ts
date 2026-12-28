@@ -55,6 +55,8 @@ const AT_EASE: StanceSpec = {
   shoulderDrop: 0.09,
   armSpread: -0.02,
   elbow: 0.52,
+  // Outward, or what the hand holds points across the leg.
+  forearmIn: -0.8,
   fingerCurl: 0.85,
 };
 

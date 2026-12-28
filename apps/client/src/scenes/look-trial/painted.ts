@@ -29,9 +29,9 @@ function textures(): KTX2Loader {
   return shared;
 }
 
-/** By night, how bright a person may get untouched, and how much brighter than that at most (linear). */
-const KNEE = '0.25';
-const ROOM = '0.55';
+/** By night, how much light falls on a person untouched, and how much more than that at most (linear). */
+const KNEE = '0.45';
+const ROOM = '0.75';
 
 /** Who is painted alike shares one copy, until it is thrown away. */
 const loaded = new Map<string, Promise<Paint>>();
@@ -73,12 +73,13 @@ async function load(color: string, relief: string): Promise<Paint> {
  */
 const CALM: readonly (readonly [string, string])[] = [
   // A flashlight up close is brighter than the picture can show, and pale skin and cloth came out
-  // white alike. What is too bright comes down as one colour, not each part of it by itself.
+  // white alike. The light on them is held back, not their colours: what is painted dark stays dark.
   [
     '#include <opaque_fragment>',
-    `float ltTop = max( outgoingLight.r, max( outgoingLight.g, outgoingLight.b ) );
-  float ltOver = max( ltTop - ${KNEE}, 0.0 );
-  outgoingLight *= mix( ( ltTop - ltOver + ltOver / ( 1.0 + ltOver / ${ROOM} ) ) / max( ltTop, 0.001 ), 1.0, ltFine > 1.5 ? 1.0 : ltDay );
+    `float ltPaintTop = max( max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ), 0.004 );
+  float ltFalls = max( outgoingLight.r, max( outgoingLight.g, outgoingLight.b ) ) / ltPaintTop;
+  float ltOver = max( ltFalls - ${KNEE}, 0.0 );
+  outgoingLight *= mix( ( ltFalls - ltOver + ltOver / ( 1.0 + ltOver / ${ROOM} ) ) / max( ltFalls, 0.001 ), 1.0, ltFine > 1.5 ? 1.0 : ltDay );
   #include <opaque_fragment>`,
   ],
   // (Not a number in the text: with it, everyone painted is one program, however bright their edge.)
@@ -136,6 +137,8 @@ const CALM: readonly (readonly [string, string])[] = [
       ltAround *= smoothstep( 0.35, - 0.5, dot( ltWay / ltOff, normalize( vViewPosition ) ) );
       // (A small round back shows less of an edge: its edge is the brighter.)
       outgoingLight += pointLights[ i ].color * getDistanceAttenuation( ltOff, pointLights[ i ].distance, pointLights[ i ].decay ) * ltAround * ( ltFine > 1.5 ? 0.9 : 0.16 ) * ltTakes * ( 1.0 - ltDay );
+      // The lit ground round a fire gives some of it back: without it a leg on the far side is moon blue.
+      outgoingLight += diffuseColor.rgb * pointLights[ i ].color * vec3( 1.0, 0.8, 0.55 ) * getDistanceAttenuation( ltOff, pointLights[ i ].distance, pointLights[ i ].decay ) * ( ltFine > 1.5 ? 0.14 : 0.08 ) * ( 0.65 - 0.35 * normalize( vLtNormal ).y ) * ( 1.0 - ltDay );
     }
   #endif`,
   ],

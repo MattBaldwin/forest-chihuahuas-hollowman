@@ -209,7 +209,9 @@ def plaid(og, col, sleeve_of):
     a, b = bars(u, 0, 0.0125), bars(v, 0, 0.0125)
     c = blend(np.tile(rgb("#a92a22"), (len(og), 1)), rgb("#4a1216"), 0.62 * np.maximum(a * (0.65 + 0.35 * twill), b * (0.65 + 0.35 * (1 - twill))))
     c = blend(c, rgb("#1d0a10"), 0.72 * a * b)
-    c = blend(c, rgb("#d9a765"), 0.78 * np.maximum(bars(u, 0.5, 0.0013), bars(v, 0.5, 0.0013)))
+    # (No line down the front edges: it would come and go with the cut, a pale dot beside the tee.)
+    down = bars(u, 0.5, 0.0013) * (arm | (np.abs(u) > 0.048))
+    c = blend(c, rgb("#d9a765"), 0.78 * np.maximum(down, bars(v, 0.5, 0.0013)))
     c = blend(c, rgb("#33141a"), 0.5 * np.maximum(bars(u, 0.38, 0.0012), bars(v, 0.38, 0.0012)))
     c *= (0.90 + 0.2 * noise(og * 900, 72))[:, None]
     lum = col @ np.array([0.2126, 0.7152, 0.0722])  # the paint underneath holds the wear and the folds
@@ -964,6 +966,11 @@ class Player(Hollowed):
     def pack(self):
         """A small canvas rucksack, a rolled blanket under it, and leather straps."""
         shirt = Scalp(self.shell)
+        collar_ = next(o for o, _, k in self.parts if k == "collar")
+        a, b = points(self.shell), points(collar_)
+        over = make("over", np.concatenate([a, b]), [tuple(f.vertices) for f in self.shell.data.polygons] + [tuple(len(a) + i for i in f.vertices) for f in collar_.data.polygons])
+        dressed = Scalp(over)  # the straps go over the collar's edge as well
+        bpy.data.objects.remove(over)
         back = points(self.shell)
         back = back[(np.abs(back[:, 0]) < 0.09) & (back[:, 1] > 1.12) & (back[:, 1] < 1.42), 2].min()
         bpy.data.objects.remove(self.shell)
@@ -1063,8 +1070,17 @@ class Player(Hollowed):
         def strap(path, w, t, up=None, lies=None):
             path = np.array(path)
             P, Q, _ = ribbon(path, np.tile([0, 0, -1.0], (len(path), 1)) if up is None else up, np.full(len(path), w), np.full(len(path), t), 0.4)
+            # A strap is cut from a hide: as thick at its edges as in the middle.
+            P = P.reshape(-1, 6, 3)
+            mid = (P[:, 0] + P[:, 4]) / 2
+            side, thick = P[:, 4] - mid, (P[:, 2] - mid)
+            thick = thick - side * ((thick * side).sum(1) / (side * side).sum(1))[:, None]
+            P = np.stack([mid + side * a + thick * b for a, b in ((-1, 0.85), (0, 1), (1, 0.85), (1, 0), (0, -0.1), (-1, 0))], 1)
             if lies:  # flat on the cloth to both its edges, wherever the shoulder is rounder than it
-                P = P + np.repeat(up, 6, 0) * lift(lies, P.reshape(-1, 6, 3), up, 0.0045).reshape(-1, 1)
+                need = np.maximum(lift(lies[0], P, up, 0.0025), np.clip(lift(lies[1], P, up, 0.0015), 0, 0.014))
+                need = np.maximum(need, need[:, [5, 4, 3, 2, 1, 0]])  # its two faces together, or it is pressed thin
+                P = P + up[:, None] * need[:, :, None]
+            P = P.reshape(-1, 3)
             # Its light mesh is the same band with fewer rows: collapsed at random, its edges tore.
             keep = np.unique(np.r_[np.arange(0, len(path), 2), len(path) - 1])
             m = len(keep)
@@ -1087,7 +1103,7 @@ class Player(Hollowed):
             th = np.linspace(0, 2 * np.pi, 15)
             strap([[s * 0.082, 1.030 + 0.050 * np.sin(k), zb - 0.055 + 0.050 * np.cos(k)] for k in th], 0.009, 0.004, up=np.stack([0 * th, np.sin(th), np.cos(th)], 1))
             # over the shoulder, down the chest, back under the arm
-            way = np.array([[0.056, 1.315, -0.125], [0.064, 1.375, -0.125], [0.092, 1.440, -0.060], [0.110, 1.470, 0.020], [0.112, 1.440, 0.090], [0.106, 1.370, 0.150], [0.103, 1.280, 0.175], [0.112, 1.190, 0.170], [0.135, 1.120, 0.120], [0.150, 1.085, 0.040], [0.140, 1.075, -0.050], [0.112, 1.090, -0.130]])
+            way = np.array([[0.056, 1.315, -0.125], [0.064, 1.375, -0.125], [0.103, 1.440, -0.060], [0.125, 1.470, 0.020], [0.127, 1.440, 0.090], [0.114, 1.370, 0.150], [0.103, 1.280, 0.175], [0.112, 1.190, 0.170], [0.135, 1.120, 0.120], [0.150, 1.085, 0.040], [0.140, 1.075, -0.050], [0.112, 1.090, -0.130]])
             fine = np.stack([np.interp(np.linspace(0, 11, 45), range(12), way[:, i]) for i in range(3)], 1)
             fine[:, 0] *= s
             ends = smooth(-0.06, -0.125, fine[:, 2])
@@ -1106,7 +1122,7 @@ class Player(Hollowed):
                     out[2:42] = [shirt.outside(v, 0.0065) for v in out[2:42]]
                 out[1:-1] = out[1:-1] * 0.5 + (out[:-2] + out[2:]) / 4
                 up[1:-1] = up[1:-1] * 0.5 + (up[:-2] + up[2:]) / 4
-            strap(out + up * 0.002, 0.0215, 0.0060, up=up, lies=shirt)
+            strap(out + up * 0.002, 0.0215, 0.0060, up=up, lies=(shirt, dressed))
         straps = join(L, "straps")
         self.lights["straps"] = join(LL, "straps-low")
         self.parts.append([straps, "done", "straps"])
