@@ -44,6 +44,9 @@ stick out of a struck man's back. Both were aimed at a round trunk; the drawn bo
 - **A stick stops on trunk, head and legs** (`stick-stop.ts`): the wrist gives, then the arm. Arms are swept along:
   stopping behind a hanging one left the stick 26 degrees short of whom it hit. Hanging down, it goes round its
   owner's own legs.
+- **A burst is on the body that is hit** (`combat-presenter.ts`): going through several, the stick is already over one's
+  head as its hit is shown, and flash and blood were at the stick, up to 55 cm from anybody. They are now brought onto
+  the drawn skin nearest to it (`tests/through-many.test.ts`: within 9 cm).
 - `tests/claws-on-skin.test.ts`: hand and forearm at most 1.1 cm in, no gap over 2 cm, every clawed kind that brawls,
   both bodies. `tests/lunge-balance.test.ts`: the stick.
 - **Known gaps.** A Rattler clawing at a leg that walks away leaves more than 2 cm in 15 of 42 blows (9 at most),

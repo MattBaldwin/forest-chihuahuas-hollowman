@@ -268,6 +268,43 @@ const guardFrom = new Vector3();
 const guardTo = new Vector3();
 const travel = new Vector3();
 const push = new Vector3();
+const boneFrom = new Vector3();
+const boneTo = new Vector3();
+const core = new Vector3();
+/** A body is no thicker than this round its bones (m). */
+const THICKEST = 0.4;
+
+/**
+ * `at`, brought onto the body as it is drawn: a weapon on its way through several is already over
+ * one's head as it is hit, and one who reels or bends is not above their feet.
+ */
+function ontoSkin(target: PresentedFighter, at: Vector3): Vector3 {
+  const trunk = target.character?.trunk;
+  if (!trunk?.skin) return at;
+  trunk.skin.pose();
+  let least = Number.POSITIVE_INFINITY;
+  const { legs } = trunk;
+  for (let i = -1; i < (legs ? legs.length * 2 : 0); i++) {
+    const leg = i < 0 ? null : legs![i >> 1]!;
+    boneFrom.setFromMatrixPosition((leg ? leg[i & 1]! : trunk.hips).matrixWorld);
+    boneTo.setFromMatrixPosition((leg ? leg[(i & 1) + 1]! : trunk.head).matrixWorld).sub(boneFrom);
+    const along = push.subVectors(at, boneFrom).dot(boneTo) / (boneTo.lengthSq() || 1);
+    boneFrom.addScaledVector(boneTo, Math.min(1, Math.max(0, along)));
+    const d = boneFrom.distanceToSquared(at);
+    if (d >= least) continue;
+    least = d;
+    core.copy(boneFrom);
+  }
+  const away = Math.sqrt(least);
+  if (away < 1e-3) return at;
+  push.subVectors(at, core).divideScalar(away);
+  trunk.skin.noArms = true;
+  const out = trunk.skin.toSkin(at, push, away + THICKEST);
+  trunk.skin.noArms = false;
+  if (Number.isNaN(out)) at.copy(core);
+  else at.addScaledVector(push, out);
+  return at;
+}
 
 export class CombatPresenter {
   /** Blows landed by the authority whose drawn weapon is still on its way (#310). */
@@ -874,7 +911,7 @@ export class CombatPresenter {
           at.x = x + ((at.x - x) * skin) / least;
           at.z = z + ((at.z - z) * skin) / least;
         }
-        return at;
+        return ontoSkin(target, at);
       }
     }
     // On the skin facing the blow; a guarded blow meets the forearms, in front of the body.
@@ -894,7 +931,7 @@ export class CombatPresenter {
       }
     }
     at.addScaledVector(dir, guard ? -0.32 : -depth);
-    return at;
+    return !guard && from?.swinging ? ontoSkin(target, at) : at;
   }
 
   /** The direction a blow travels (attacker → target, level), into `out`. */

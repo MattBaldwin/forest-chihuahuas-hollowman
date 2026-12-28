@@ -114,6 +114,19 @@ function toTriangle(p: Vector3): number {
     .length();
 }
 
+/** How far a point (world) is from the nearest triangle of a body as posed now (m), inside or out. */
+export function fromSkin(at: Vector3, body: Object3D): number {
+  const { points: P, triangles: T } = skinOf(body);
+  let least = Infinity;
+  for (let t = 0; t < T.length; t += 3) {
+    va.fromArray(P, T[t]! * 3);
+    vb.fromArray(P, T[t + 1]! * 3);
+    vc.fromArray(P, T[t + 2]! * 3);
+    least = Math.min(least, toTriangle(at));
+  }
+  return least;
+}
+
 /**
  * How far the deepest point of each part of `one` is in `other` (m, 0 where none is), and the least
  * gap between `one`'s hands and `other` (m, up to `NEAR`). Only `parts` are looked at: a whole body
