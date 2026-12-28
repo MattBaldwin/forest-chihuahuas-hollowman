@@ -1,6 +1,7 @@
 /**
  * A severed part in the air and on the ground (#40, #310). It flies, turning, and touches down
- * with whatever point of it is lowest; then a limb tips over on to its long side and lies there.
+ * with whatever point of it is lowest. A limb then tips over on to its long side and lies there;
+ * only a round part springs back.
  * (It stopped as it came down before, on its cut end: an arm stood up out of the grass like a
  * stake until it was cleared away.)
  *
@@ -140,6 +141,13 @@ export class FlyingPiece {
     at.y = ground - low;
     // On its way up again, an end that turns down only pushes it off.
     if (v.y >= 0) return false;
+    // A limb that springs up hangs there upright, and looks as if it stood (#372).
+    if (this.length) {
+      this.down = true;
+      v.x *= DRAGS;
+      v.z *= DRAGS;
+      return true;
+    }
     if (-v.y < STAYS) {
       this.down = true;
       return false;

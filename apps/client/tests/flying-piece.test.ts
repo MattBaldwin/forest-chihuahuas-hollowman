@@ -63,7 +63,10 @@ describe('a severed part', () => {
         }
         const [low, high] = heights(group);
         expect(rests, `${bone} ${k}: comes to rest`).toBeGreaterThan(0);
-        expect(rests - landed, `${bone} ${k}: frames till it lies`).toBeLessThan(FPS);
+        // (A round one springs back first.)
+        expect(rests - landed, `${bone} ${k}: frames till it lies`).toBeLessThan(
+          bone === 'Head' ? FPS : 12,
+        );
         expect(Math.abs(low), `${bone} ${k}: over the ground`).toBeLessThan(0.02);
         if (bone !== 'Head') expect(high, `${bone} ${k}: stands up`).toBeLessThan(0.25);
       }
