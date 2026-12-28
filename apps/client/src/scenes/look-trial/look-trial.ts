@@ -903,8 +903,9 @@ export class LookTrial {
   private growing = false;
   private undergrowth(leaves: Material, stones: Material, hearth: Material, bark: Material): void {
     this.growing = true;
-    // The way out of this wood is overgrown; the tower's foot closes the rest.
-    const rim = edgeOf(WOOD, (x, z) => Math.hypot(x - TOWER.x, z - TOWER.z) < 7, 'look-trial');
+    // The way out of this wood is overgrown; the tower's foot closes the rest, and nothing lies
+    // before it: the way leads up to its stairs, and to what was left there.
+    const rim = edgeOf(WOOD, (x, z) => Math.hypot(x - TOWER.x, z - TOWER.z) < 8.6, 'look-trial');
     this.slabs.push(...rim.walls);
     this.scatter(
       bark,

@@ -1021,7 +1021,7 @@ export const OWNERS: readonly Owner[] = [
   { size: 1, shaft: 1, laced: true, candle: true },
   { size: 0.6, shaft: 0.92, dye: '#d9a63c', laced: false, candle: true },
   { size: 1.14, shaft: 1.4, dye: '#4d4a48', laced: true, fallen: true },
-  { size: 0.86, shaft: 0.22, dye: '#8fa3b5', laced: true },
+  { size: 0.86, shaft: 0.22, dye: '#5b6f86', laced: true },
   { size: 0.92, shaft: 0.75, dye: '#8a4a3c', laced: true, candle: true },
 ];
 
