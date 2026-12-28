@@ -1,6 +1,6 @@
 # People and creatures of the look trial (#326): what each picture shows
 
-Every picture and film shows the figures of `23af9fdb`, joined with the forest's `6e94db7d`, the playable build `5643c4bb`, #413 (the light follows the body) and the combat lane's animations. All were taken on 28 December 2026 from that one build. Nothing is retouched. Sheets are only cut together, scaled and, where useful, labelled.
+Every picture and film shows the figures of `0abdd5bd`, joined with the forest's `6e94db7d`, the playable build `5643c4bb`, #413 (the light follows the body) and the combat lane's animations. All were taken on 28 December 2026 from that one build. Nothing is retouched. Sheets are only cut together, scaled and, where useful, labelled.
 
 - **Settings:** Medium graphics, software Chromium, with the lights a phone gets, by night as well.
 - **Placed cameras:** the portraits, the dog and the hand sheets use a camera set by hand and no HUD. The films and both `in-play` sheets are the game's own camera and touch controls.
@@ -38,7 +38,7 @@ Every picture and film shows the figures of `23af9fdb`, joined with the forest's
 
 - **A smear in the plaid** on the back of the player's left upper sleeve, about 3 cm long. It is an old fault of the baked texture and shows from behind. Not mended yet.
 - **The swing's last pose stands still** for about ten frames. That is the recorded animation of the combat lane, not changed here.
-- **The stick crosses the leg's outline** in `blocked-upright`, where the camera looks down most steeply. Whether it touches the leg is being measured.
+- **The stick crosses the leg's outline** in `blocked-upright`, where the camera looks down most steeply. Measured, it never comes nearer to the trousers than 3 cm there.
 - **The Hollowed's chest is black inside** in the beam, on purpose: the hollow should not light up. Little can be made out behind the ribs.
 - **The dog's muzzle and white feet at night** turn grey-blue on the side away from the fire.
 
