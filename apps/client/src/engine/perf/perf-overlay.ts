@@ -11,6 +11,12 @@ import type { QualityLevel } from '../quality';
  */
 export const COUNTER_LIFT = 1;
 export const COUNTER_HEIGHT = 14;
+/**
+ * The bottom counter's stacking order: over the game, under the markers' layer (z-index 5). A
+ * bottom-edge marker's arrow reaches lower than its clear space, into the counter's box, and the
+ * arrow is the part that says which way (#393 review): it is drawn over the counter, not under.
+ */
+export const COUNTER_Z = 4;
 
 const COLORS: Record<BudgetState, string> = { ok: '#9fd39a', warn: '#ffd27a', over: '#ff7b6b' };
 const MB = 1024 * 1024;
@@ -149,6 +155,7 @@ export class PerfOverlay {
         padding: '0 6px',
         font: `11px/${COUNTER_HEIGHT}px ui-monospace,monospace`,
         background: 'rgba(0,0,0,.45)',
+        zIndex: String(COUNTER_Z),
       });
       // Markers on the bottom edge keep clear of it while it shows (#393 review: it hid the
       // arrow of a bottom-edge marker), as they do of the HUD's cards. It is low and short

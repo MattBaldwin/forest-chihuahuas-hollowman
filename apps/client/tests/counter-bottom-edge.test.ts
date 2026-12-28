@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BOTTOM_EDGE_CLEAR, slideAlongEdge } from '../src/comms/ping-markers';
-import { COUNTER_HEIGHT, COUNTER_LIFT } from '../src/engine/perf/perf-overlay';
+import { COUNTER_HEIGHT, COUNTER_LIFT, COUNTER_Z } from '../src/engine/perf/perf-overlay';
 
 /**
  * #393 review, (b): the preview's frame counter at the bottom centre must not change where the
@@ -42,5 +43,16 @@ describe('the bottom counter and a marker on the bottom edge', () => {
 
   it('the counter is lower than a bottom-edge marker reaches', () => {
     expect(COUNTER_LIFT + COUNTER_HEIGHT).toBeLessThan(BOTTOM_EDGE_CLEAR);
+  });
+
+  it('a bottom marker’s arrow is drawn over the counter: the counter is under the markers', () => {
+    const css = readFileSync(
+      new URL('../src/comms/ping-markers.module.css', import.meta.url),
+      'utf8',
+    );
+    const layer = /\.layer\s*\{[^}]*z-index:\s*(\d+)/.exec(css);
+    expect(layer, 'the markers’ layer has a z-index').not.toBeNull();
+    expect(COUNTER_Z).toBeLessThan(Number(layer[1]));
+    expect(COUNTER_Z).toBeGreaterThan(0);
   });
 });
