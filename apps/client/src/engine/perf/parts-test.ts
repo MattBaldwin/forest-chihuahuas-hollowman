@@ -72,6 +72,14 @@ export const PART_LABEL: Record<PartCase, string> = {
   messages: 'No simulation messages',
   halfResolution: 'Half resolution',
   heat: 'Everything on, after 3 s full load',
+  // The clock test's (not run here).
+  lowScale: 'Scale 0.6',
+  plantsHalf: 'Trees and cover at half',
+  tinyScale: 'Scale 0.15',
+  coverQuarter: 'Cover at a quarter',
+  treesHalf: 'Trees at half',
+  coverPlain: 'Cover lit plainly, no shadows',
+  alphaCut: 'Leaves cut at their alpha test',
 };
 
 /** Standing in the game before the first block: its first half minute is not like the rest. */
