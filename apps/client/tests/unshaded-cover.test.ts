@@ -8,13 +8,14 @@ import {
   InstancedMesh,
   ShaderChunk,
   Texture,
-  type MeshLambertMaterial,
+  MeshLambertMaterial,
+  type Material,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { unshadedCover } from '../src/scenes/look-trial/flag';
 import { trialMaterial } from '../src/scenes/look-trial/material';
-import { farShade, sceneParts } from '../src/scenes/scene-parts';
+import { farShade, isLeafCard, sceneParts } from '../src/scenes/scene-parts';
 
 const compiled = (unshaded: boolean) => {
   const m = trialMaterial({ leaves: new Texture(), through: 0.7, wind: true, unshaded });
@@ -132,7 +133,38 @@ describe('unshaded ground cover (#412)', () => {
     expect(twin.customProgramCacheKey()).toBe(`${leaves.customProgramCacheKey()}|far-shade`);
     parts.set('coverFarShade', true);
     expect(cover.material).toBe(leaves);
-    // If the forest's filter changes, the row says so instead of measuring nothing.
-    expect(() => farShade('void main() {}')).toThrow('shadow filter');
+    // If the forest's filter changes, the row says so (and draws the cover as it is).
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(farShade('void main() {}')).toBe('void main() {}');
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('shadow filter'));
+    error.mockRestore();
+  });
+
+  it('changes only the leaf cards among the low meshes, as `&cover=unshaded` does', () => {
+    const leaves = compiled(false).m;
+    const stones = trialMaterial({ color: '#777' });
+    const oldWorld = new MeshLambertMaterial({ map: new Texture(), alphaTest: 0.5 });
+    expect([leaves, stones, oldWorld].map(isLeafCard)).toEqual([true, false, false]);
+    const low = (m: Material) => new InstancedMesh(new BoxGeometry(1, 0.5, 1), m, 4);
+    const [cover, stone, old] = [low(leaves), low(stones), low(oldWorld)];
+    const plants = new Group().add(cover, stone, old);
+    const parts = sceneParts({
+      three: { shadowMap: {} } as never,
+      scene: new Group().add(plants),
+      plants: () => [plants],
+      people: () => [],
+      scale: () => 1,
+      setScale: () => undefined,
+      setPost: () => undefined,
+      setSimulation: () => undefined,
+      setMessages: () => undefined,
+    });
+    for (const part of ['coverShaded', 'coverFarShade'] as const) {
+      parts.set(part, false);
+      expect(cover.material, part).not.toBe(leaves);
+      expect([stone.material, old.material], part).toEqual([stones, oldWorld]);
+      parts.set(part, true);
+      expect(cover.material, part).toBe(leaves);
+    }
   });
 });

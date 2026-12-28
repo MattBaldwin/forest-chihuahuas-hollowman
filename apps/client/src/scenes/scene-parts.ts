@@ -66,6 +66,18 @@ export function unshadedTwin(from: Material): Material {
   return twin;
 }
 
+/**
+ * The forest's leaf cards (cut out of a leaf atlas: `&cover=unshaded` changes only these). Stones,
+ * wood and the old world's plants among the low meshes keep their own materials.
+ */
+export function isLeafCard(m: Material): boolean {
+  return (
+    m.customProgramCacheKey().startsWith('look-trial|') &&
+    (m as Material & { map?: unknown }).map != null &&
+    m.alphaTest > 0
+  );
+}
+
 /** Within this distance (m) cover keeps the forest's nine-tap shadow filter (`coverFarShade`). */
 export const NEAR_SHADE_M = 15;
 const NINE_TAPS = `    shadow = 0.0;
@@ -76,7 +88,11 @@ const NINE_TAPS = `    shadow = 0.0;
 
 /** The forest's shadow filter with one hardware sample instead of nine beyond `NEAR_SHADE_M`. */
 export function farShade(fragmentShader: string): string {
-  if (!fragmentShader.includes(NINE_TAPS)) throw new Error('the forest changed its shadow filter');
+  if (!fragmentShader.includes(NINE_TAPS)) {
+    // Not thrown: this runs inside a frame. The row then measures the cover as it is.
+    console.error('coverFarShade: the forest changed its shadow filter; the cover is drawn as is');
+    return fragmentShader;
+  }
   return fragmentShader.replace(
     NINE_TAPS,
     `    if ( length( vViewPosition ) > ${NEAR_SHADE_M.toFixed(1)} ) shadow = texture( shadowMap, shadowCoord.xyz );
@@ -374,6 +390,7 @@ export function sceneParts(deps: ScenePartsDeps): SceneParts {
               const mesh = o as Mesh;
               if (from.has(mesh) || Array.isArray(mesh.material)) continue;
               const own = mesh.material as Material;
+              if (!isLeafCard(own)) continue;
               let twin = twinsOf[part].get(own);
               if (!twin) {
                 twin = part === 'coverShaded' ? unshadedTwin(own) : farShadeTwin(own);
