@@ -116,3 +116,30 @@ test('a stalled page stops the world after about a second, and the backlog is on
     `ticks ${result.ticks}; held after ~${Math.round(result.holdAfter)} ms; writes right after: ${result.burst}; at ${JSON.stringify(result.after)}`,
   );
 });
+
+test('the open menu holds single player still; closing it lets the world go on (#406)', async ({
+  page,
+}) => {
+  await startSinglePlayer(page);
+  await page.getByTestId('menu').click();
+  await expect(page.getByTestId('game-menu')).toBeVisible();
+  await expect.poll(async () => (await game(page)).paused).toBe(true);
+  const openAt = (await game(page)).tick;
+  await page.waitForTimeout(1500);
+  expect((await game(page)).tick - openAt).toBeLessThanOrEqual(1);
+  note('held still with the menu open');
+
+  // Away and back with the menu still open: coming back does not lift the menu's pause.
+  await setVisibility(page, 'hidden');
+  await setVisibility(page, 'visible');
+  await page.waitForTimeout(1500);
+  expect((await game(page)).paused).toBe(true);
+  expect((await game(page)).tick - openAt).toBeLessThanOrEqual(1);
+  note('still held after the page came back');
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('game-menu')).toBeHidden();
+  await expect.poll(async () => (await game(page)).paused, { timeout: 3000 }).toBe(false);
+  await expect.poll(async () => (await game(page)).tick).toBeGreaterThan(openAt + 5);
+  note('going on once the menu is closed');
+});
