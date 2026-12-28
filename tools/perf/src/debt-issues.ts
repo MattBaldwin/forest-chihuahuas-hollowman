@@ -13,6 +13,8 @@ export function issueFor(id: string): { issue: string; note: string } {
       issue: '#161',
       note: 'Rapier wasm shipped twice (main bundle and sim worker); asset trims.',
     };
+  if (id.startsWith('path.uploads.'))
+    return { issue: '#412', note: 'Texture and buffer uploads on the benchmark path grew.' };
   if (id.startsWith('sim.')) return { issue: '#157', note: 'Sim tick over the CI margin.' };
   if (id.endsWith('.textureBytes'))
     return {

@@ -25,6 +25,11 @@ export type ToWorker =
   | { type: 'PROFILE'; gameId: number; on: boolean }
   /** Pause or resume the game's ticks (single player: the inventory is open, #36). */
   | { type: 'PAUSE'; gameId: number; paused: boolean }
+  /**
+   * The page is alive (#406), every `ALIVE_EVERY_MS`. Without one for a while the worker holds
+   * its messages, and then stops the world, until the page answers again.
+   */
+  | { type: 'ALIVE'; gameId: number }
   | { type: 'CLIENT'; gameId: number; message: ClientMessage };
 
 export type FromWorker =
@@ -34,13 +39,16 @@ export type FromWorker =
   | { type: 'FATAL'; gameId: number; message: string }
   | { type: 'SERVER'; gameId: number; message: ServerMessage }
   /** The sim's tick timings over the last second (#156; shown in the stats overlay). */
-  | { type: 'PERF'; gameId: number; timings: TickTimingSummary };
+  | { type: 'PERF'; gameId: number; timings: TickTimingSummary }
+  /** Messages held while the page was silent, in order, to be published at once (#406). */
+  | { type: 'BATCH'; gameId: number; messages: FromWorker[] };
 
 /**
  * What to transfer rather than copy when posting `message`: a snapshot's bytes (ADR 0027), so
  * no structured clone of the world crosses `postMessage` each tick.
  */
 export function transferables(message: FromWorker): Transferable[] {
+  if (message.type === 'BATCH') return message.messages.flatMap(transferables);
   if (message.type === 'SERVER' && message.message.type === 'SNAPSHOT') {
     return [message.message.bytes.buffer as ArrayBuffer];
   }

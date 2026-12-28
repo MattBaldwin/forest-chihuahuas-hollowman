@@ -45,6 +45,30 @@ describe('enemy navigation (#44)', () => {
     expect(g.walkableAt(6.5, 5, 0)).toBe(true);
   });
 
+  it('keeps a box’s corners, whichever way it is turned (#315)', () => {
+    const [hx, hz] = [1.1, 0.9];
+    for (const turn of [0, 0.6, Math.PI / 4, 2.5]) {
+      const g = grid([
+        {
+          shape: { type: 'BOX', halfExtents: { x: hx, y: 0.5, z: hz } },
+          position: { x: 7.9, y: 0.5, z: 5 },
+          rotation: axisAngle(0, 1, 0, turn),
+        },
+      ]);
+      for (let cx = 8; cx < 24; cx++) {
+        for (let cz = 2; cz < 18; cz++) {
+          const p = g.centre(cx, cz);
+          const [dx, dz] = [p.x - 7.9, p.z - 5];
+          // Into the box's own frame.
+          const u = Math.abs(dx * Math.cos(turn) - dz * Math.sin(turn)) - hx;
+          const v = Math.abs(dx * Math.sin(turn) + dz * Math.cos(turn)) - hz;
+          const gap = Math.hypot(Math.max(0, u), Math.max(0, v));
+          expect(g.walkable(cx, cz, 0), `turn ${turn}, cell ${cx},${cz}`).toBe(gap >= 0.3);
+        }
+      }
+    }
+  });
+
   it('builds only the chunks it is asked about', () => {
     const g = grid([]);
     expect(g.builtChunks).toBe(0);

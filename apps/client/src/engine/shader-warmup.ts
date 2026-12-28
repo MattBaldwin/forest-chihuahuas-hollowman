@@ -108,6 +108,8 @@ export interface ShaderWarmUpResult {
  * switch on and off (flashlights) keep a fixed pool, so the light setup the warm-up sees is the
  * one every later frame uses.
  *
+ * A mesh on no layer can never be drawn, so its materials are left out (their textures too).
+ *
  * Run it behind the loading screen, after the scene is built and its lights are in place.
  */
 export async function warmShaders(
@@ -123,7 +125,13 @@ export async function warmShaders(
   for (const o of extras) scene.add(o);
   const unculled: Object3D[] = [];
   const instanced: { mesh: InstancedMesh; count: number }[] = [];
+  const undrawn: { mesh: Mesh; material: Material | Material[] }[] = [];
   scene.traverse((o) => {
+    if (o.layers.mask === 0 && (o as Mesh).isMesh) {
+      const mesh = o as Mesh;
+      undrawn.push({ mesh, material: mesh.material });
+      mesh.material = [];
+    }
     if (o.frustumCulled) {
       o.frustumCulled = false;
       unculled.push(o);
@@ -134,6 +142,7 @@ export async function warmShaders(
       mesh.count = 1;
     }
   });
+  const textures = sceneTextures(scene);
   try {
     const previous = renderer.getRenderTarget();
     if (options.target !== undefined) renderer.setRenderTarget(options.target);
@@ -145,8 +154,8 @@ export async function warmShaders(
   } finally {
     for (const o of unculled) o.frustumCulled = true;
     for (const { mesh, count } of instanced) mesh.count = count;
+    for (const { mesh, material } of undrawn) mesh.material = material;
   }
-  const textures = sceneTextures(scene);
   try {
     await pause();
     for (const texture of textures) {

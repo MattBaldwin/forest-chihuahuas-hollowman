@@ -11,6 +11,12 @@ import { Group, type Object3D, type PerspectiveCamera } from 'three';
 import { mergeStatic } from '../look/merge-static';
 import { createChihuahua, createHollowman } from '../../lookdev/stand-ins';
 import type { QualityLevel } from '../quality';
+import {
+  countUploads,
+  summariseUploads,
+  type UploadCounter,
+  type UploadTally,
+} from './upload-count';
 import { BENCH_DURATION_S, BENCH_VIEWS, BenchPath, type CameraPose } from './bench-path';
 import { showResultsCard } from './bench-card';
 import { summarise, type BenchResult, type ViewCounters } from './bench-results';
@@ -97,6 +103,9 @@ export class Benchmark {
   private viewFrame = 0;
   private readonly views: Record<string, ViewCounters> = {};
   private loadTasks: ReturnType<typeof watchLoadTasks> | null = null;
+  /** The path's uploads, frame by frame after the warm-up (#412). */
+  private uploads: UploadCounter | null = null;
+  private readonly uploadFrames: UploadTally[] = [];
 
   constructor(opts: {
     mode: BenchMode;
@@ -168,6 +177,7 @@ export class Benchmark {
     if (this.startedAt < 0) {
       this.startedAt = performance.now();
       this.status.state = 'running';
+      if (this.mode === 'path') this.uploads = countUploads(this.monitor.renderer.getContext());
     }
     // Wall-clock time, so the path takes 60 s even when frames are slow (CI's software GPU).
     if (this.pinnedAt !== null) this.elapsed = this.pinnedAt;
@@ -194,7 +204,12 @@ export class Benchmark {
       this.recordView(sample);
       return;
     }
-    if (this.elapsed >= WARMUP_S) this.samples.push(sample);
+    // Each frame's uploads; those of the warm-up are taken and left out, like its samples.
+    const uploaded = this.uploads?.take();
+    if (this.elapsed >= WARMUP_S) {
+      this.samples.push(sample);
+      if (uploaded) this.uploadFrames.push(uploaded);
+    }
     if (this.elapsed >= BENCH_DURATION_S) this.finish(BENCH_DURATION_S - WARMUP_S);
   }
 
@@ -259,6 +274,9 @@ export class Benchmark {
     });
     result.load = this.loadTasks?.read() ?? null;
     result.streaming = this.ctx?.streaming?.() ?? null;
+    result.uploads = this.uploads ? summariseUploads(this.uploadFrames) : null;
+    this.uploads?.stop();
+    this.uploads = null;
     this.loadTasks?.stop();
     this.status.result = result;
     this.status.state = 'done';
