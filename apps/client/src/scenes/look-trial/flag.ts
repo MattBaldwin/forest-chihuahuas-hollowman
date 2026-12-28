@@ -27,6 +27,10 @@ export const plainNear = (search = globalThis.location?.search ?? ''): boolean =
 export const opaqueGrass = (search = globalThis.location?.search ?? ''): boolean =>
   new URLSearchParams(search).get('grass') === 'opaque';
 
+/** `&thin=1`: grass and ferns stand thinner with distance (`thinning.ts`). For timing. */
+export const thinCover = (search = globalThis.location?.search ?? ''): boolean =>
+  new URLSearchParams(search).get('thin') === '1';
+
 export function lookTrial(
   search: string,
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',

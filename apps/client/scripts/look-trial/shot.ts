@@ -346,7 +346,8 @@ for (const [name, camera] of Object.entries(
     w.__FCH_HOLD__ = true;
   }, camera);
   await page.addStyleTag({
-    content: '[data-testid=game-hud],[class*=touch],[class*=Touch]{visibility:hidden!important}',
+    content:
+      '[data-testid=game-hud],[class*=touch],[class*=Touch],[data-testid=gl-debug-overlay]{visibility:hidden!important}',
   });
   await page.waitForTimeout(700);
   const { top, ...cost } = await page.evaluate(() => (window as unknown as Handles).__cost!);
