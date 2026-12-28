@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ENEMY_FLOOR,
+  EnemyFade,
   TEAMMATE_FLOOR,
   easeOpacity,
   enemyOpacity,
@@ -43,9 +44,9 @@ describe('enemies in the way of the view (#310)', () => {
   const foe = (x: number, z: number, { height = 1.8, down = false, eye: from = up } = {}) =>
     enemyOpacity({ x, y: 0, z }, height, from, player, down);
 
-  it('fade to about a third between the camera and the player, never further', () => {
+  it('all but go between the camera and the player, never further', () => {
     expect(foe(0.15, 1.4)).toBeCloseTo(ENEMY_FLOOR, 2);
-    expect(ENEMY_FLOOR).toBeGreaterThanOrEqual(0.3);
+    expect(ENEMY_FLOOR).toBeCloseTo(0.15);
     for (let x = -3; x <= 3; x += 0.25)
       for (let z = -3; z <= 5; z += 0.25)
         expect(foe(x, z)).toBeGreaterThanOrEqual(ENEMY_FLOOR - 1e-9);
@@ -92,5 +93,21 @@ describe('enemies in the way of the view (#310)', () => {
     const low = { x: 0, y: 1.6, z: 3 };
     expect(foe(0.9, 3.2, { eye: low })).toBeCloseTo(ENEMY_FLOOR, 2);
     expect(foe(1.7, 3.2, { eye: low })).toBe(1);
+  });
+  it('go within 6 frames, and come back once they have been clear for 10', () => {
+    const fade = new EnemyFade();
+    for (let f = 0; f < 6; f++) fade.update(ENEMY_FLOOR, 1 / 30);
+    expect(fade.opacity).toBeLessThan(0.2);
+    for (let f = 0; f < 9; f++) expect(fade.update(1, 1 / 30)).toBeLessThan(0.2);
+    for (let f = 0; f < 30; f++) fade.update(1, 1 / 30);
+    expect(fade.opacity).toBe(1);
+  });
+  it('do not pulse as they sway in and out of the line', () => {
+    const fade = new EnemyFade();
+    for (let f = 0; f < 6; f++) fade.update(ENEMY_FLOOR, 1 / 30);
+    // Eight frames clear, two in the way, over and over; and half in the way.
+    for (let f = 0; f < 90; f++)
+      expect(fade.update(f % 10 < 8 ? 1 : 0.4, 1 / 30), `${f}`).toBeLessThan(0.2);
+    for (let f = 0; f < 90; f++) expect(fade.update(0.8, 1 / 30)).toBeLessThan(0.2);
   });
 });

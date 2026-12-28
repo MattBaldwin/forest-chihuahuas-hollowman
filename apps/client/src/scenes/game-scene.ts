@@ -28,7 +28,7 @@ import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import type { Trunk } from '../characters/arm-stop';
-import { easeOpacity, enemyOpacity, teammateOpacity } from '../camera/teammate-fade';
+import { easeOpacity, EnemyFade, enemyOpacity, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
@@ -264,6 +264,8 @@ export function createGameScene({
   const simFire = new SimFireFollower();
   let stopFireEvents = () => {};
   const fighters = new Map<EntityId, DrawnFighter>();
+  /** How far each enemy has faded out of the view. */
+  const enemyFades = new WeakMap<object, EnemyFade>();
   let gores: GoreLookup | null = null;
   const reducedMotion =
     typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -1300,7 +1302,6 @@ export function createGameScene({
         const entity = session?.mirror.get(f.id);
         if (!entity) continue;
         let to = 1;
-        let edge = 0;
         if (entity.kind === 'PLAYER') {
           if (local && !shot && !directed)
             to = teammateOpacity(f.root.position, eye, local, meleeFor > 0);
@@ -1309,15 +1310,14 @@ export function createGameScene({
           const chest = f.character.chestAt(chestScratch) ? chestScratch : undefined;
           const head = f.character.headAt(headScratch) ? headScratch : undefined;
           to = enemyOpacity(f.root.position, tall, eye, local, downed, chest, head, face);
-          const action = entity.combat?.action;
-          // Until the arm is back: who has just hurt the player must not melt away as they do.
-          if (action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK' || f.character.swinging)
-            edge = 1;
         }
-        f.character.setInTheWay(
-          easeOpacity(f.character.inTheWay, to, dt),
-          easeOpacity(f.character.edge, edge, dt),
-        );
+        if (entity.kind === 'PLAYER') {
+          f.character.setInTheWay(easeOpacity(f.character.inTheWay, to, dt));
+          continue;
+        }
+        let fade = enemyFades.get(f.character);
+        if (!fade) enemyFades.set(f.character, (fade = new EnemyFade()));
+        f.character.setInTheWay(fade.update(to, dt));
       }
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();

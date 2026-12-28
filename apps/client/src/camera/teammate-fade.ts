@@ -2,7 +2,7 @@
  * Teammates in the way of the view fade (#310): one standing close to the camera, or between it
  * and the player, filled a corner of a phone's screen for a whole fight. Like the scenery in front
  * of the player, but whole: a body with a window cut in it reads as a wound. Enemies in front of the
- * player do too, less far: they are still what the player has to watch.
+ * player do too: an enemy who hides the player hides the fight.
  */
 interface Point {
   readonly x: number;
@@ -58,8 +58,11 @@ export function teammateOpacity(feet: Point, eye: Point, player: Point, fight = 
   return TEAMMATE_FLOOR + (1 - TEAMMATE_FLOOR) * clear;
 }
 
-/** How much of an enemy in the way is left. */
-export const ENEMY_FLOOR = 0.5;
+/**
+ * How much of an enemy in the way is left. At half, a tall one that stayed there was a pale figure
+ * over the player for two seconds, ribs, hands and all (#372).
+ */
+export const ENEMY_FLOOR = 0.15;
 /** Nearer to the camera than the first an enemy is as faint as they get (m), beyond the second not. */
 const ENEMY_CLOSE = [1, 1.5] as const;
 /** How far beside the line from the camera to the player their bodies stop covering each other (m). */
@@ -157,8 +160,35 @@ function covering(
   return clear;
 }
 
+/** They go this fast (1/s): a hit lands within a few frames. */
+const GOES = 20;
+/** Once in the way they stay faint until they have been clear of it this long (s). */
+const HOLDS = 0.33;
+/** In the way below the first share of clear view, out of it above the second. */
+const IN_THE_WAY = [0.5, 0.9] as const;
+
+/** One enemy's fade: in the way or not, and nothing in between that comes and goes as they sway. */
+export class EnemyFade {
+  /** How solid they are drawn. */
+  opacity = 1;
+  private faint = false;
+  private clearFor = 0;
+
+  /** `seen`: their `enemyOpacity` now. */
+  update(seen: number, dt: number): number {
+    const clear = (seen - ENEMY_FLOOR) / (1 - ENEMY_FLOOR);
+    if (clear < IN_THE_WAY[0]) this.faint = true;
+    this.clearFor = clear > IN_THE_WAY[1] ? this.clearFor + dt : 0;
+    if (this.clearFor > HOLDS) this.faint = false;
+    this.opacity = this.faint
+      ? easeOpacity(this.opacity, ENEMY_FLOOR, dt, GOES)
+      : easeOpacity(this.opacity, 1, dt);
+    return this.opacity;
+  }
+}
+
 /** `now` on its way to `to`, `dt` later; it ends exactly there, so a solid body is solid. */
-export function easeOpacity(now: number, to: number, dt: number): number {
-  const next = now + (to - now) * (1 - Math.exp(-RATE * dt));
+export function easeOpacity(now: number, to: number, dt: number, rate = RATE): number {
+  const next = now + (to - now) * (1 - Math.exp(-rate * dt));
   return Math.abs(next - to) < 0.01 ? to : next;
 }

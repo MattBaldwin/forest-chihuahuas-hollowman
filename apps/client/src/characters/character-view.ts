@@ -1,4 +1,4 @@
-import { Vector3, Vector4 } from 'three';
+import { Vector3 } from 'three';
 import {
   type AnimationAction,
   AnimationMixer,
@@ -58,7 +58,7 @@ import { type GripFrame, gripFrame } from './grip';
 import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } from './swing-layer';
 import { applyAppearance } from './appearance';
 import { BodySphere } from './body-sphere';
-import { inTheWayLook, setGhost } from './ghost-rim';
+import { IN_THE_WAY, setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { findSoles, GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
@@ -318,9 +318,6 @@ export class CharacterView {
   /** What the fades ask for: a treatment's, and the view's. */
   private treated = 1;
   inTheWay = 1;
-  /** How bright its edge is while it is in the way (0..1), and the look all its parts read. */
-  edge = 0;
-  private readonly wayLook = inTheWayLook(0, new Vector4());
   private readonly sphere: BodySphere | null;
   private opacityNow = 1;
   /** Keeps the soles on the ground (null for a rig without feet). */
@@ -799,12 +796,8 @@ export class CharacterView {
     this.fadeTo(this.treated * this.inTheWay);
   }
 
-  /**
-   * Fade it on top of that because it stands in the way of the view (1: it does not); `edge` (0..1):
-   * how much of its outline shows, for one who strikes.
-   */
-  setInTheWay(opacity: number, edge = 0): void {
-    if (edge !== this.edge) inTheWayLook((this.edge = edge), this.wayLook);
+  /** Fade it on top of that because it stands in the way of the view (1: it does not). */
+  setInTheWay(opacity: number): void {
     if (opacity === this.inTheWay) return;
     this.inTheWay = opacity;
     this.fadeTo(this.treated * opacity);
@@ -833,8 +826,8 @@ export class CharacterView {
           m.needsUpdate = true;
         }
         // A downed body's rim keeps its faded silhouette readable (#251); someone merely in the way
-        // is a dim shadow, but for the edge of one who strikes (#310).
-        setGhost(m, o < 1, this.treated >= 1 ? this.wayLook : undefined);
+        // is a dim shadow (#310).
+        setGhost(m, o < 1, this.treated >= 1 ? IN_THE_WAY : undefined);
         m.opacity = o * ((m.userData.fchOpacity as number | undefined) ?? 1);
       }
     });
