@@ -1,7 +1,7 @@
 import { DataTexture, FloatType, NearestFilter, RGBAFormat, Vector4 } from 'three';
 
 /** A lantern's light ends here (m), and is brightest at its glass. */
-export const LAMP_REACH = Math.sqrt(40);
+export const LAMP_REACH = Math.sqrt(30);
 /** Side of a square of the map (m). */
 const SQUARE = 1;
 /** How many lanterns may light one place. */
@@ -58,7 +58,7 @@ float ltLampLight( vec3 at, vec3 n ) {
     float lit = 0.35 + 0.65 * max( dot( n, to ) * far, 0.0 );
     // The ground under a lamp is dark earth and moss: it gets more, or the pool would be a hole.
     lit *= 1.0 + 2.0 * max( n.y, 0.0 ) * max( to.y * far, 0.0 );
-    sum += lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );
+    sum += lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 5.0, 30.0, d2 ) );
   }
   return 1.9 * ( 1.0 - ltDay ) * sum;
 }`;

@@ -785,7 +785,7 @@ ${o.opens || o.melts || o.leaves ? melt(!!o.opens || !!o.leaves, o.cloth === 'ma
  */
 const LURKING = /* glsl */ `
   float ltRound = 1.0 - abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) );
-  outgoingLight = mix( vec3( 0.022, 0.062, 0.088 ) * ( 0.22 + 1.5 * ltRound * ltRound ) * ( 0.45 + 0.9 * max( dot( ltN, ltSunDir ), 0.0 ) ), vec3( 0.008, 0.026, 0.02 ), ltDay );
+  outgoingLight = mix( vec3( 0.026, 0.066, 0.09 ) * ( 0.4 + 2.6 * ltRound * ltRound * ltRound ) * ( 0.7 + 1.6 * max( dot( ltN, ltSunDir ), 0.0 ) ), vec3( 0.008, 0.026, 0.02 ), ltDay );
 `;
 const FINISH = /* glsl */ `
   // Lanterns someone keeps lit, without shadows. Their glass is the light itself.
@@ -802,9 +802,11 @@ const FINISH = /* glsl */ `
   // Nor where it hardly arrives: by its share alone, half the ground round a lamp nobody sees went
   // brown, for in the shade the last of a flame is still more than the moon. So shade counts for as
   // much as thin moonlight, or its edge would part green grass from rust.
-  ltVeil = mix( ltVeil, vec3( 1.75, 0.86, 0.3 ), ltFlame / ( ltFlame + max( ltL, 0.025 ) ) * smoothstep( 0.004, 0.05, ltFlame ) );
-  // What is well lit keeps its own colour, and leaves keep some of it by the moon alone.
-  outgoingLight = mix( outgoingLight, ltL * ltVeil, VEIL * ( 1.0 - 0.4 * smoothstep( 0.12, 0.4, ltL ) ) * ( 1.0 - ltDay ) * ltCool );
+  float ltOurs = ltFlame / ( ltFlame + max( ltL, 0.025 ) ) * smoothstep( 0.004, 0.05, ltFlame );
+  ltVeil = mix( ltVeil, vec3( 1.5, 0.92, 0.36 ), ltOurs );
+  // What is well lit keeps its own colour, by a lamp too, or a green leaf under one is paper; and
+  // leaves keep some of it by the moon alone.
+  outgoingLight = mix( outgoingLight, ltL * ltVeil, VEIL * ( 1.0 - 0.4 * smoothstep( 0.12, 0.4, ltL ) ) * ( 1.0 - 0.6 * ltOurs ) * ( 1.0 - ltDay ) * ltCool );
   outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.48, 0.62, ltDay ) + ltDark, ltDk );
   outgoingLight += ltFire;
   outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk );
