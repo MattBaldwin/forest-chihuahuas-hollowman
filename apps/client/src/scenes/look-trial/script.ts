@@ -52,7 +52,7 @@ export const SCRIPT: Readonly<Record<'day' | 'night', Script>> = {
     bounce: '#2b4c52',
     skyPower: 1.15,
     hazeNear: '#071722',
-    hazeFar: '#28566a',
+    hazeFar: '#284e61',
     hazeDistance: 72,
     hazeMax: 0.68,
     glow: '#9fd0ff',

@@ -31,17 +31,17 @@ const GOLDEN_DUSK: readonly Stop[] = [
   // prettier-ignore
   { at: 0.75, day: 0.19, up: 0.26, sun: '#a08478', sunPower: 0, sky: '#6684a4', bounce: '#304650', skyPower: 5, hazeNear: '#10202c', hazeFar: '#3c5464', glowPower: 0, zenith: '#10263e', horizon: '#46606e', cloudLit: '#3e5060', cloudShade: '#1a2c3e' },
   // prettier-ignore
-  { at: 0.77, day: 0.165, moon: 0, sunPower: 0, sky: '#6282a6', skyPower: 4.5, hazeFar: '#385264', glowPower: 0, zenith: '#0e243c', horizon: '#3e5c6c', cloudLit: '#384c5e', cloudShade: '#182a3c' },
+  { at: 0.772, day: 0.165, moon: 0, sunPower: 0, sky: '#6282a6', skyPower: 4.53, hazeNear: '#0e1d29', hazeFar: '#385264', glowPower: 0, zenith: '#0e243c', horizon: '#3e5c6c', cloudLit: '#384c5e', cloudShade: '#182a3c' },
   // The moon takes over at once, and evenly: its shadows are there well before the night is.
   // prettier-ignore
-  { at: 0.88, day: 0.06, moon: 0.7, sunPower: 1.95, skyPower: 2.1, glowPower: 0.12 },
+  { at: 0.88, day: 0.06, moon: 0.7, sunPower: 1.95, skyPower: 2.1, hazeNear: '#0a1a25', hazeFar: '#2f5063', glowPower: 0.12, zenith: '#0a1a2d', horizon: '#355a69', cloudLit: '#2f4a5f', cloudShade: '#122537' },
 ];
 
 /** Dawns to choose from: the owner has not named one, and the pale gold one is the working choice. */
 export const DAWNS = {
   gold: [
     // prettier-ignore
-    { at: 0.15, day: 0.14, moon: 0, sunPower: 0, sky: '#7290bc', skyPower: 4.55, hazeNear: '#11283a', hazeFar: '#5e8096', glowPower: 0, zenith: '#183c70', horizon: '#94949e', cloudLit: '#7c8098', cloudShade: '#2a4464' },
+    { at: 0.15, day: 0.14, moon: 0, sunPower: 0, sky: '#7290bc', skyPower: 4.45, hazeNear: '#11283a', hazeFar: '#5e8096', glowPower: 0, zenith: '#183c70', horizon: '#94949e', cloudLit: '#7c8098', cloudShade: '#2a4464' },
     // prettier-ignore
     { at: 0.27, day: 0.26, up: 0.2, sun: '#ff9a60', sunPower: 0, sky: '#86a0c4', skyPower: 3.76, hazeNear: '#203a4a', hazeFar: '#8c94a0', glow: '#ffb080', glowPower: 0, zenith: '#285690', horizon: '#d0ac9c', cloudLit: '#b8989c', cloudShade: '#465c7a' },
     // prettier-ignore

@@ -85,7 +85,7 @@ it('lets the one who waits go with the dark, and never at once', () => {
   /** What is drawn of it (`aSwap`). */
   const left = () => {
     const swap = skin.geometry.getAttribute('aSwap').array[0]!;
-    return body.visible ? (swap ? swap - 2 : 1) : 0;
+    return body.visible ? (swap ? swap - 3 : 1) : 0;
   };
   one.update(0, { x: 0, z: 0 }, north);
   expect(left()).toBe(1);
