@@ -68,7 +68,20 @@ async function measure(page: Page) {
         return o.left < r.right && r.left < o.right && o.top < r.bottom && r.top < o.bottom;
       })
       .map((b) => b.dataset.touchButton);
+    // Room left inside the box beyond its widest line of words (#393: a box a third empty).
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const lines = new Map<number, [number, number]>();
+    for (const q of Array.from(range.getClientRects())) {
+      const k = Math.round(q.top);
+      const l = lines.get(k);
+      lines.set(k, l ? [Math.min(l[0], q.left), Math.max(l[1], q.right)] : [q.left, q.right]);
+    }
+    const widest = Math.max(0, ...Array.from(lines.values(), ([a, b]) => b - a));
+    const pad =
+      parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
     return {
+      spare: r.width - widest - pad,
       box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
       player,
       place: el.dataset.place ?? null,
@@ -132,6 +145,7 @@ test('upright, the longest names beside Use keep off the player (#393)', async (
         expect(seen.clippedX, 'nothing cut across').toBeLessThanOrEqual(1);
         expect(seen.clippedY, 'nothing cut down').toBeLessThanOrEqual(1);
         expect(seen.under, 'under no other button').toEqual([]);
+        expect(seen.spare, 'the box hugs its words').toBeLessThanOrEqual(6);
         expect(b.left, 'on screen').toBeGreaterThanOrEqual(0);
         expect(b.right, 'on screen').toBeLessThanOrEqual(seen.width);
         if (stand && seen.place === 'beside' && b.right - b.left < 150) narrowed = true;

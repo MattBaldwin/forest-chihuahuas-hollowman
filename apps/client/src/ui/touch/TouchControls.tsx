@@ -1,3 +1,4 @@
+import { fitUseName, USE_NAME_PAD, widestLine } from './use-name-fit';
 import {
   useEffect,
   useLayoutEffect,
@@ -542,6 +543,22 @@ function useLeavingName(name: string | null, promptGone: boolean): string | null
  * in a fight a long name lay across the player). Narrowed to the room between Use and the player,
  * so it wraps onto more lines, or put above Use when that room is too small (`nameClearOfPlayer`).
  */
+/**
+ * Fits the name in `room` px (#393 review: a wrapped name sat in a box a third empty): one line,
+ * else one line with tighter padding, else wrapped in a box as wide as its widest line.
+ */
+function hug(el: HTMLElement, natural: number, room: number): void {
+  const fit = fitUseName(natural, room);
+  el.style.maxWidth = `${room}px`;
+  if (fit === 'ONE_LINE') return;
+  el.dataset.fit = fit.toLowerCase();
+  if (fit === 'TIGHT') return;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const widest = widestLine(Array.from(range.getClientRects()));
+  if (widest > 0) el.style.width = `${Math.ceil(widest) + 2 * USE_NAME_PAD + 2}px`;
+}
+
 function UseName({
   children,
   leaving,
@@ -567,6 +584,9 @@ function UseName({
     };
     if (!beside) {
       el.style.maxWidth = `${max}px`;
+      el.style.width = '';
+      delete el.dataset.fit;
+      hug(el, el.offsetWidth, max);
       delete el.dataset.place;
       keep(true);
       return;
@@ -578,6 +598,8 @@ function UseName({
       if (button && use) {
         // Its size laid out at its widest, then the other buttons it must keep off.
         el.style.maxWidth = `${max}px`;
+        el.style.width = '';
+        delete el.dataset.fit;
         const natural = { width: el.offsetWidth, height: el.offsetHeight };
         const blocked = Array.from(
           document.querySelectorAll<HTMLElement>('[data-touch-button][data-visible="true"]'),
@@ -588,7 +610,7 @@ function UseName({
           width: innerWidth,
           height: innerHeight,
         });
-        el.style.maxWidth = `${at.width}px`;
+        hug(el, natural.width, at.width);
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
         keep(at.place !== 'NONE');

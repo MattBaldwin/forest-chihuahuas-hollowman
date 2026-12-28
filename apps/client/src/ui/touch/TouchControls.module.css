@@ -623,3 +623,9 @@
     }
   }
 }
+
+/* #393 review: a name that fits on one line with tighter padding keeps to one line. */
+.useName[data-fit='tight'] {
+  padding-inline: 6px;
+  white-space: nowrap;
+}

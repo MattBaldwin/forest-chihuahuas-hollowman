@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type RefObject,
 } from 'react';
 import { gameContent } from '../../content';
 import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
@@ -33,6 +34,7 @@ import {
   withState,
   type GuideProgress,
 } from './guide-model';
+import { widestLine } from '../touch/use-name-fit';
 import styles from './GuideLine.module.css';
 
 /** How long a finished step stays, ticked, before the next one shows, ms (unless it says). */
@@ -136,6 +138,7 @@ export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean })
   // The words name what the marker points at (#393), kept as long as the marker keeps it.
   const nameNow = useCallback(() => guideTargetName(step.point), [step.point]);
   const target = useSyncExternalStore(subscribeGuideTarget, nameNow, nameNow);
+  useHugWords(ref, `${step.id}:${done ? 1 : 0}:${target ?? ''}`);
   return (
     <div
       ref={ref}
@@ -156,3 +159,33 @@ export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean })
     </div>
   );
 }
+
+/**
+ * Upright, a card whose words wrap ends at its widest line (#393 review: two-line cards left
+ * their right third empty). Its left edge and top stay where they are, so the words do not move
+ * from one step to the next; only the card's right edge follows them. Sideways the card is
+ * centred between the top cards (`useFitBetween`) and is left as it is.
+ */
+function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.width = '';
+      if (matchMedia(SIDEWAYS).matches) return;
+      const text = el.querySelector<HTMLElement>(`.${styles.text}`);
+      if (!text) return;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const widest = widestLine(Array.from(range.getClientRects()));
+      const spare = text.getBoundingClientRect().width - widest;
+      if (widest > 0 && spare > 1) el.style.width = `${Math.ceil(el.offsetWidth - spare)}px`;
+    };
+    fit();
+    addEventListener('resize', fit);
+    return () => removeEventListener('resize', fit);
+  }, [ref, words]);
+}
+
+/** Where the card sits between the top cards instead (GuideLine.module.css). */
+const SIDEWAYS = '(max-height: 430px)';
