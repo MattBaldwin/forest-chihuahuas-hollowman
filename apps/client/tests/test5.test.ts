@@ -183,7 +183,11 @@ describe('speed test 5 (#412)', () => {
       hold: false,
       budget: TEST5_FAR_BUDGET_S,
     });
-    test5Done(second, show)(two, { preset: 'MEDIUM' }, doc);
+    test5Done(second, show)(
+      two,
+      { preset: 'MEDIUM', opening: 'tap › first-frame 9.1 › can-move 2.0' },
+      doc,
+    );
     expect(show).toHaveBeenCalledTimes(1);
     const [, shown, env, more] = show.mock.calls[0]! as [
       Document,
@@ -195,6 +199,10 @@ describe('speed test 5 (#412)', () => {
     expect(env).toEqual({ preset: 'MEDIUM' });
     expect(more.far).toBe(two);
     expect(more.title).toBe('Speed test 5');
+    // Both openings: part 1's in its env, part 2's (trees=far) in the note.
+    expect((more as { note?: string }).note).toBe(
+      `opening, ${FAR}: tap › first-frame 9.1 › can-move 2.0`,
+    );
     // Taken once: running it again starts from the first half, without trees=far.
     expect(second.kept).toBeNull();
     more.again();

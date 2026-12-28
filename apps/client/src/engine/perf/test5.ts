@@ -15,6 +15,7 @@ import { pageSearch, startWith } from '../../page-search';
 import { farTrees, opaqueGrass } from '../../scenes/look-trial/flag';
 import {
   ClocksTest,
+  FAR,
   type ClocksResult,
   type SlowCase,
   clocksPlan,
@@ -139,7 +140,9 @@ export function test5Done(
       );
       return;
     }
-    show(doc, first.result, first.env, { title: TEST5, far: result, again });
+    // Part 2's own opening (first frame and can-move with trees=far), beside part 1's.
+    const note = env.opening ? `opening, ${FAR}: ${env.opening}` : undefined;
+    show(doc, first.result, first.env, { title: TEST5, far: result, again, note });
   };
 }
 
