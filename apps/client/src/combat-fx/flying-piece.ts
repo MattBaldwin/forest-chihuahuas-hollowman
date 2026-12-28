@@ -35,7 +35,8 @@ const p = new Vector3();
 const axis = new Vector3();
 const long = new Vector3();
 const q = new Quaternion();
-const UP = new Vector3(0, 1, 0);
+/** The lie of the ground is taken this far to either side (m). */
+const ASIDE = 0.15;
 
 export class FlyingPiece {
   readonly group: Group;
@@ -48,6 +49,8 @@ export class FlyingPiece {
   /** Of a long part, the ways it is longest and next longest: both lie over the ground. */
   private readonly length: Vector3 | null = null;
   private readonly width = new Vector3();
+  /** Straight out of the ground under it. */
+  private readonly out = new Vector3(0, 1, 0);
   private down = false;
   private topples = 0;
 
@@ -86,12 +89,21 @@ export class FlyingPiece {
     }
   }
 
-  /** How far its lowest point is over its origin (m; negative: below it). */
+  /** How the ground under it slopes. */
+  private feel(groundAt: (x: number, z: number) => number): void {
+    const { x, z } = this.group.position;
+    const dx = groundAt(x - ASIDE, z) - groundAt(x + ASIDE, z);
+    const dz = groundAt(x, z - ASIDE) - groundAt(x, z + ASIDE);
+    if (Number.isFinite(dx) && Number.isFinite(dz)) this.out.set(dx, 2 * ASIDE, dz).normalize();
+  }
+
+  /** How far its lowest point over the slope is above its origin (m; negative: below it). */
   private lowest(): number {
-    const { group, hull } = this;
+    const { group, hull, out } = this;
     let low = hull.length > 0 ? Infinity : 0;
     for (const h of hull) {
-      low = Math.min(low, p.copy(h).multiply(group.scale).applyQuaternion(group.quaternion).y);
+      p.copy(h).multiply(group.scale).applyQuaternion(group.quaternion);
+      low = Math.min(low, p.dot(out) / out.y);
     }
     return low;
   }
@@ -108,6 +120,7 @@ export class FlyingPiece {
       v.z *= slows;
       at.x += v.x * dt;
       at.z += v.z * dt;
+      this.feel(groundAt);
       const lies = this.topple(dt);
       const ground = groundAt(at.x, at.z);
       if (Number.isFinite(ground)) at.y = ground - this.lowest();
@@ -121,6 +134,7 @@ export class FlyingPiece {
     group.rotation.z += spin.z * dt;
     const ground = groundAt(at.x, at.z);
     if (!Number.isFinite(ground)) return false;
+    this.feel(groundAt);
     const low = this.lowest();
     if (at.y + low >= ground) return false;
     at.y = ground - low;
@@ -140,14 +154,15 @@ export class FlyingPiece {
   /** Turn it down on to its long, flat side, faster as it goes. True once it lies. */
   private topple(dt: number): boolean {
     if (!this.length) return true;
+    const { out } = this;
     const { quaternion } = this.group;
     this.topples = Math.min(TOPPLES_AT_MOST, this.topples + TOPPLES * dt);
     const most = this.topples * dt;
     long.copy(this.length).applyQuaternion(quaternion);
-    if (long.y < 0) long.negate();
-    const falls = Math.asin(Math.min(1, long.y));
+    if (long.dot(out) < 0) long.negate();
+    const falls = Math.asin(Math.min(1, long.dot(out)));
     if (falls > 1e-3) {
-      axis.crossVectors(UP, long);
+      axis.crossVectors(out, long);
       // Bolt upright, it may fall any way.
       if (axis.lengthSq() < 1e-6) axis.set(1, 0, 0);
       quaternion.premultiply(q.setFromAxisAngle(axis.normalize(), Math.min(falls, most)));
@@ -155,10 +170,10 @@ export class FlyingPiece {
     }
     // ... and rolls about its length, off its edge: a leg on its heel turns on its side.
     axis.copy(this.width).applyQuaternion(quaternion);
-    if (axis.y < 0) axis.negate();
-    const rolls = Math.asin(Math.min(1, axis.y));
+    if (axis.dot(out) < 0) axis.negate();
+    const rolls = Math.asin(Math.min(1, axis.dot(out)));
     if (rolls > 1e-3) {
-      if (axis.crossVectors(UP, axis).dot(long) < 0) long.negate();
+      if (axis.crossVectors(out, axis).dot(long) < 0) long.negate();
       quaternion.premultiply(q.setFromAxisAngle(long.normalize(), Math.min(rolls, most)));
     }
     return falls <= 1e-3 && rolls <= 2e-2;
