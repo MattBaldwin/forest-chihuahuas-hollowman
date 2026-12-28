@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { carvedRoundRect, PANEL_CHISEL } from './carved-edge';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { carvedRoundRectKept, PANEL_CHISEL } from './carved-edge';
 
 interface Box {
   readonly x: number;
@@ -76,15 +76,103 @@ export function CarvedEdge({
       }
     >
       {box && box.w > 0 && (
-        <path
-          transform={`translate(${2 + sw / 2} ${2 + sw / 2})`}
-          d={carvedRoundRect(box.w - sw, box.h - sw, Math.max(0, box.r - sw / 2), {
+        <CarvedPaths
+          at={2 + sw / 2}
+          d={carvedRoundRectKept(box.w - sw, box.h - sw, Math.max(0, box.r - sw / 2), {
             seed,
             chisel,
           })}
-          style={{ strokeWidth: `var(--carve-width, ${box.bw || 1}px)` }}
+          bw={box.bw}
+          w={box.w - sw}
+          h={box.h - sw}
         />
       )}
     </svg>
+  );
+}
+
+/**
+ * The soft shadow under a carved shape, 2 px down: one copy of the same path, blurred by an SVG
+ * filter of its own, so it follows the carved outline and fades with its panel. Not a CSS filter:
+ * on the owner's iPhone (WebKit) a drop-shadow filter on the panel's SVG showed a square halo round
+ * the rough edge and left a pale square where a card had faded (a CSS filter gets a layer of its
+ * own there; an SVG filter on one path inside is painted with the rest of the SVG). Put it before
+ * the shape's own path. Its colour is `.carved-shadow` (global.css).
+ *
+ * `box`: the path's size, for the blur's room in its own units; without it (a path anywhere on a
+ * full-screen SVG, the prompt's tag) the room is a share of the path's own box.
+ */
+/** The blur's standard deviation, px (the CSS drop shadow it replaces blurred 5 px). */
+export const SHADOW_BLUR = 2.5;
+
+export function CarvedShadow({
+  d,
+  x = 0,
+  y = 0,
+  box,
+  blur = SHADOW_BLUR,
+}: {
+  d: string;
+  x?: number;
+  y?: number;
+  box?: { w: number; h: number };
+  blur?: number;
+}) {
+  const id = `carved-shadow-${useId().replace(/:/g, '')}`;
+  // The blur's reach: three standard deviations, and the 2 px drop.
+  const room = 3 * blur + 3;
+  return (
+    <>
+      <defs>
+        {box ? (
+          <filter
+            id={id}
+            filterUnits="userSpaceOnUse"
+            x={-room}
+            y={-room}
+            width={box.w + 2 * room}
+            height={box.h + 2 * room}
+          >
+            <feGaussianBlur stdDeviation={blur} />
+          </filter>
+        ) : (
+          <filter id={id} x="-30%" y="-60%" width="160%" height="220%">
+            <feGaussianBlur stdDeviation={blur} />
+          </filter>
+        )}
+      </defs>
+      <path
+        className="carved-shadow"
+        data-testid="carved-shadow"
+        filter={`url(#${id})`}
+        transform={`translate(${x} ${y + 2})`}
+        d={d}
+      />
+    </>
+  );
+}
+
+function CarvedPaths({
+  at,
+  d,
+  bw,
+  w,
+  h,
+}: {
+  at: number;
+  d: string;
+  bw: number;
+  w: number;
+  h: number;
+}) {
+  return (
+    <>
+      <CarvedShadow d={d} x={at} y={at} box={{ w, h }} />
+      <path
+        transform={`translate(${at} ${at})`}
+        d={d}
+        style={{ strokeWidth: `var(--carve-width, ${bw || 1}px)` }}
+      />
+    </>
   );
 }

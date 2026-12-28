@@ -349,7 +349,9 @@ for (const [name, viewport, touch] of [
               .map(Number)
               .slice(0, 4);
           // The sheet's fill is its carved shape's (#296 round 6), drawn beside it.
-          const shape = document.querySelector('[data-testid="menu-scrim"] > .carved-edge path');
+          const shape = document.querySelector(
+            '[data-testid="menu-scrim"] > .carved-edge path:not(.carved-shadow)',
+          );
           const panel = rgb(
             shape
               ? getComputedStyle(shape).fill

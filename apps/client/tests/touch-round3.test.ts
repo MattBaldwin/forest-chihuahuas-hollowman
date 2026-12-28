@@ -30,6 +30,7 @@ import {
   closingOn,
   receiveThreatEvents,
   resetThreatMemory,
+  threatNow,
   selectThreat,
 } from '../src/ui/touch/touch-context';
 
@@ -529,5 +530,37 @@ describe('BLOCK shows near a foe or one coming for the player (#296 round 3)', (
     resetThreatMemory();
     receiveThreatEvents([{ ...call, targetId: 7 } as SimEvent], ME, 1000);
     expect(selectThreat(s, 1500)).toBe(false);
+  });
+
+  it('reads pack calls at a time that moves only when one starts or runs out (#393)', () => {
+    // A store selector must answer the same for the same state: with the clock read inside it,
+    // two reads of one state could disagree. React reads at `threatNow()` instead.
+    vi.useFakeTimers();
+    try {
+      resetThreatMemory();
+      const call = {
+        type: 'ENEMY_ALERTED',
+        tick: 1,
+        entityId: 2,
+        targetId: ME,
+        alerted: [],
+      } as unknown as SimEvent;
+      const s = state({ 2: enemy(0, 20) });
+      const start = performance.now();
+      receiveThreatEvents([call], ME, start);
+      expect(threatNow()).toBe(start);
+      expect(selectThreat(s, threatNow())).toBe(true);
+      // Time passes, past the call's end: until the timer says so, every read agrees.
+      vi.setSystemTime(Date.now() + CALLED_MS + 500);
+      expect(selectThreat(s, threatNow())).toBe(true);
+      expect(selectThreat(s, threatNow())).toBe(true);
+      // The call runs out: the time moves once, past its end, and the threat goes.
+      vi.advanceTimersByTime(CALLED_MS + 1);
+      expect(threatNow()).toBeGreaterThan(start + CALLED_MS);
+      expect(selectThreat(s, threatNow())).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      resetThreatMemory();
+    }
   });
 });

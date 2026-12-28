@@ -615,3 +615,88 @@ export function nameBesideUseWidth(
     : use.x - use.size / 2 - USE_NAME_GAP - (home.x + ring + USE_NAME_RING_GAP);
   return Math.floor(Math.min(USE_NAME_MAX, room));
 }
+
+/** A box on screen, px. */
+export interface NameBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Space kept between the name beside Use and the player's drawn body, px. */
+export const USE_NAME_PLAYER_GAP = 8;
+/** The narrowest the name beside Use is made to keep off the player, px; narrower goes above. */
+export const USE_NAME_MIN = 64;
+/** The tallest the name beside Use is taken to be (three balanced lines), px. */
+export const USE_NAME_TALL = 56;
+
+/** Where the name beside Use is drawn: beside it, above it, or not at all. */
+export type UseNamePlace = { place: 'BESIDE' | 'ABOVE' | 'NONE'; width: number };
+
+const crosses = (a: NameBox, b: NameBox): boolean =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+/**
+ * Where the name beside Use goes (#393). It keeps off the player's drawn body (the supervisor:
+ * upright in a fight, "Camp fire · 12 min left" lay across the player) and off every other button
+ * (the re-shoot: in a fight, with Feed in the arc, the name went above Use and under LIGHT).
+ * In order:
+ * - beside Use, as wide as `max` allows, narrowed to the room left of the player (a long name
+ *   then wraps onto more lines), while that is at least `USE_NAME_MIN`;
+ * - above Use, at its own width;
+ * - nowhere: the in-world tag still names the thing, and the button its verb.
+ * A place is taken only when its box is on screen and crosses neither the player (with a gap)
+ * nor any box in `blocked` (the other buttons). `natural`: the name's size laid out at `max`.
+ * `player`: the local player's box on screen this frame (null: not drawn). Only for the name
+ * beside Use (upright, or sideways unarmed).
+ */
+export function placeUseName(
+  use: NameBox,
+  max: number,
+  natural: { width: number; height: number },
+  player: NameBox | null,
+  blocked: readonly NameBox[],
+  mirror: boolean,
+  view: { width: number; height: number },
+): UseNamePlace {
+  const body = player && {
+    left: player.left - USE_NAME_PLAYER_GAP,
+    top: player.top - USE_NAME_PLAYER_GAP,
+    right: player.right + USE_NAME_PLAYER_GAP,
+    bottom: player.bottom + USE_NAME_PLAYER_GAP,
+  };
+  const clear = (box: NameBox) =>
+    box.left >= 0 &&
+    box.top >= 0 &&
+    box.right <= view.width &&
+    box.bottom <= view.height &&
+    !(body && crosses(box, body)) &&
+    !blocked.some((b) => crosses(box, b));
+  const mid = (use.top + use.bottom) / 2;
+  // Beside: the room to the player, when the player is level with it.
+  let width = max;
+  const level = body && body.bottom > mid - USE_NAME_TALL / 2 && body.top < mid + USE_NAME_TALL / 2;
+  if (body && level) {
+    const room = mirror
+      ? body.left - (use.right + USE_NAME_GAP)
+      : use.left - USE_NAME_GAP - body.right;
+    width = Math.min(max, Math.floor(room));
+  }
+  if (width >= USE_NAME_MIN) {
+    const w = Math.min(width, natural.width);
+    // Narrower than its natural width it wraps: taken at its tallest.
+    const h = width >= natural.width ? natural.height : Math.max(natural.height, USE_NAME_TALL);
+    const left = mirror ? use.right + USE_NAME_GAP : use.left - USE_NAME_GAP - w;
+    const beside = { left, top: mid - h / 2, right: left + w, bottom: mid + h / 2 };
+    if (clear(beside)) return { place: 'BESIDE', width };
+  }
+  const w = Math.min(natural.width, USE_NAME_MAX);
+  const h = natural.width > USE_NAME_MAX ? Math.max(natural.height, USE_NAME_TALL) : natural.height;
+  const bottom = use.top - USE_NAME_GAP;
+  const left = mirror ? use.left : use.right - w;
+  if (clear({ left, top: bottom - h, right: left + w, bottom })) {
+    return { place: 'ABOVE', width: USE_NAME_MAX };
+  }
+  return { place: 'NONE', width: max };
+}

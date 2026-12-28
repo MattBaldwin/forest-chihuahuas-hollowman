@@ -1,5 +1,6 @@
 import { MAX_PLAYERS } from '@fch/protocol';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { setPauseReason } from '../../state/game-store';
 import { useApp } from '../app-context';
 import { CarvedEdge } from '../carved/CarvedEdge';
 import { CarvedIcon } from '../icons/CarvedIcon';
@@ -30,6 +31,14 @@ export function GameMenu({
 }) {
   const goTo = useApp((s) => s.goTo);
   const [view, setView] = useState<'MAIN' | 'LEAVE' | 'SETTINGS'>('MAIN');
+  // Open, the menu pauses single player (#406's `MENU` reason), as the bag does; multiplayer
+  // never pauses. Its own reason: closing it never lifts another pause (the bag, the background).
+  useEffect(() => {
+    setPauseReason('MENU', true);
+    return () => {
+      setPauseReason('MENU', false);
+    };
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Escape') return;

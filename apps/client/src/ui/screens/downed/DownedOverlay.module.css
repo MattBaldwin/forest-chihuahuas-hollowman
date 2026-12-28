@@ -62,6 +62,19 @@
   pointer-events: none;
 }
 
+/*
+ * #397 review: "You're down" low in the picture, off the fight. Upright, edge to edge like the
+ * stack, at the bottom (`useLowClear` lifts it above the stick); sideways see the short-phone rule.
+ */
+.low {
+  position: absolute;
+  bottom: max(var(--space-4), calc(env(safe-area-inset-bottom) + var(--space-2)));
+  left: max(var(--space-5), calc(env(safe-area-inset-left) + var(--hud-safe-gap)));
+  right: max(var(--space-5), calc(env(safe-area-inset-right) + var(--hud-safe-gap)));
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
 /* One row per downed teammate: always the same height, never wrapping. */
 .rows {
   display: flex;
@@ -246,6 +259,39 @@
   --carve-stroke: rgb(233 139 139 / 45%);
 }
 
+/* #397: the down card waits for the fall, then eases in; under reduced motion it fades only. */
+.arriving {
+  animation: card-arrive 280ms ease-out var(--downed-card-delay, 0ms) both;
+}
+
+@keyframes card-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes card-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arriving {
+    animation-name: card-fade;
+  }
+}
+
 .card[data-tone='camp'] {
   --carve-stroke: rgb(255 196 92 / 40%);
 }
@@ -293,6 +339,13 @@
  * card and the clock (`useFitBetween` keeps it clear of them), tighter so the controls stay free.
  */
 @media (max-height: 430px) {
+  .low {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(420px, calc(100vw - 2 * var(--space-6)));
+  }
+
   .stack {
     top: max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
     right: auto;

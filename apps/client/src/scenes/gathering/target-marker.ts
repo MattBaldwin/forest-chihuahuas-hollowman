@@ -21,6 +21,17 @@ import {
  * dark edge each side (so it reads on sand and snow as well as on dark soil), and a faint copy is
  * drawn without the depth test, so ferns and grass over the ring can't hide it. Both use the same
  * unlit material type, so no new shader program.
+ *
+ * #397 review (12:47Z frames): round a large target (the camp fire) that copy, drawn over
+ * everything, became a pale band laid across the fire and the people at it. Only a small target
+ * hides in ferns, and only its ring needs the copy, so it is drawn for targets up to
+ * `THROUGH_MAX_RADIUS` and not past it: by size, never by what the target is.
+ *
+ * Its amber read as cream, and its dark edges as mid brown, day and night: the frame is tone
+ * mapped (AgX, in the post stack) after an exposure of about 2 by day, which bleaches a bright
+ * amber toward white. Its colours are now chosen for exposure 1 (deep amber, near-black edges, as
+ * AgX draws them) and divided by the exposure in force each frame, so the ring comes out the same
+ * amber at any time of day, through the same tone mapping as the rest of the frame.
  */
 export interface TargetMarker {
   readonly mesh: Mesh;
@@ -43,8 +54,9 @@ const EDGE_WIDTH = 0.035;
  * Across the band, inner to outer: offset from its middle line (m) and colour (amber or dark
  * edge) with its alpha. Each pair of neighbouring loops is a strip.
  */
-const AMBER: readonly [number, number, number] = [1, 0.706, 0.361];
-const DARK: readonly [number, number, number] = [0.07, 0.05, 0.03];
+/** Linear, for exposure 1: AgX draws them as about rgb(218 146 93) and rgb(22 15 8). */
+const AMBER: readonly [number, number, number] = [1.145, 0.2228, 0.005];
+const DARK: readonly [number, number, number] = [0.012, 0.009, 0.006];
 const LOOPS: readonly { at: number; rgb: readonly [number, number, number]; a: number }[] = [
   { at: -HALF_WIDTH - 2 * EDGE_WIDTH, rgb: DARK, a: 0 },
   { at: -HALF_WIDTH - EDGE_WIDTH, rgb: DARK, a: 0.75 },
@@ -63,6 +75,11 @@ const OPACITY = 0.95;
 /** The copy drawn over whatever stands on the ring (ferns, grass), as a share of `OPACITY`. */
 export const THROUGH_SHARE = 0.4;
 /**
+ * The largest target (its drawn body's radius, m) whose ring gets the copy over ferns and grass.
+ * Sticks, reeds, stones and crates are under it; the camp fire and the stash are over.
+ */
+export const THROUGH_MAX_RADIUS = 0.5;
+/**
  * When its object stops being the target, the ring fades out over this long, ms, together with
  * the tag and the name on Use (#296 round 6 review: they vanished in one frame).
  */
@@ -71,6 +88,8 @@ export const MARKER_FADE_MS = 120;
 export function createTargetMarker(
   groundAt: (x: number, z: number) => number,
   color: ColorRepresentation = 0xffffff,
+  /** The exposure the frame is tone mapped with now (the renderer's), read each frame. */
+  exposure: () => number = () => 1,
 ): TargetMarker {
   // `K` loops across the band (`LOOPS`), each `SEGMENTS` round, coloured per vertex.
   const count = SEGMENTS * K;
@@ -108,6 +127,7 @@ export function createTargetMarker(
     polygonOffsetUnits: -2,
     fog: false,
   });
+  const base = material.color.clone();
   // The faint copy over ferns and grass: the same geometry, no depth test, drawn after the world.
   const through = material.clone();
   through.depthTest = false;
@@ -122,6 +142,12 @@ export function createTargetMarker(
   over.frustumCulled = false;
   over.renderOrder = 2;
   mesh.add(over);
+  // Divided by the exposure, so the tone mapping gets the colours as chosen (see above).
+  const unexpose = () => {
+    const k = 1 / Math.max(0.05, exposure());
+    material.color.copy(base).multiplyScalar(k);
+    through.color.copy(base).multiplyScalar(k);
+  };
   const setOpacity = (o: number) => {
     material.opacity = o;
     through.opacity = o * THROUGH_SHARE;
@@ -148,7 +174,9 @@ export function createTargetMarker(
       }
       fadeFrom = null;
       setOpacity(OPACITY);
+      unexpose();
       mesh.visible = true;
+      over.visible = target.radius <= THROUGH_MAX_RADIUS;
       if (
         last &&
         Math.abs(last.x - target.x) < STILL &&

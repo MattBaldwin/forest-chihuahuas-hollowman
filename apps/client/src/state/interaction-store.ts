@@ -44,6 +44,11 @@ export interface PromptTarget {
   verb: string;
   /** "Deadfall Pile". */
   name: string;
+  /**
+   * A short state after the name ("13 min left" at the camp fire, #393). Kept whole: on a phone
+   * the tag gives it a line of its own rather than breaking it mid-phrase.
+   */
+  detail?: string;
   /** A tool kind the target needs in the main hand that the player is not holding. */
   missingTool?: string;
 }

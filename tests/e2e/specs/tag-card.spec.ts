@@ -108,7 +108,7 @@ async function watch(page: Page, n: number) {
         });
         const step = () => {
           const path = document.querySelector<SVGPathElement>(
-            '[data-testid="interact-tag-shape"] path',
+            '[data-testid="interact-tag-shape"] path:not(.carved-shadow)',
           );
           const tag = document.querySelector<HTMLElement>('[data-testid="interact-prompt"]');
           let text: Rect | null = null;

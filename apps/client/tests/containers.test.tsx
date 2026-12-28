@@ -200,7 +200,7 @@ describe('searching containers', () => {
         { itemId: 'item.marshmallow', count: 3 },
         { itemId: 'item.hiking-boots', count: 1 },
       ]),
-    ).toBe('3 Marshmallow, Hiking Boots');
+    ).toBe('3 Marshmallow, Hiking boots');
     publishEvents([
       ev({
         type: 'CONTAINER_SEARCHED',

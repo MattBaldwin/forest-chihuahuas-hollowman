@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 /**
  * What the touch buttons' visibility depends on (#219): from the interaction prompt (#34) and
  * the authority's equipment and snapshot. Display only; nothing here decides an outcome.
@@ -86,16 +87,59 @@ export function receiveThreatEvents(
     calledOnMe.clear();
     localForCalls = localEntityId;
   }
+  let called = false;
   for (const ev of events) {
     if (ev.type !== 'ENEMY_ALERTED' || ev.targetId !== localEntityId) continue;
     for (const id of [ev.entityId, ...ev.alerted]) calledOnMe.set(id, at);
+    called = true;
   }
+  if (called) callsChanged(at);
 }
 
 /** Forget every pack call (tests, leaving a game). */
 export function resetThreatMemory(): void {
   calledOnMe.clear();
   localForCalls = null;
+  callsChanged(clock());
+}
+
+/**
+ * The time the pack calls are read at in React (#393): it moves only when a call arrives or one
+ * runs out, so a store selector given it answers the same for the same state. Reading the clock
+ * inside a selector made two reads of one state disagree.
+ */
+let callsAt = clock();
+const callsListeners = new Set<() => void>();
+let callsExpiry: ReturnType<typeof setTimeout> | null = null;
+
+function callsChanged(at: number): void {
+  callsAt = at;
+  if (callsExpiry !== null) clearTimeout(callsExpiry);
+  callsExpiry = null;
+  // Wake when the earliest call still counting runs out.
+  let next = Number.POSITIVE_INFINITY;
+  for (const t of calledOnMe.values()) {
+    const ends = t + CALLED_MS;
+    if (ends >= at && ends < next) next = ends;
+  }
+  if (Number.isFinite(next)) {
+    callsExpiry = setTimeout(() => callsChanged(Math.max(clock(), next + 1)), next + 1 - at);
+  }
+  for (const listener of callsListeners) listener();
+}
+
+/** `callsAt` now (tests). */
+export const threatNow = (): number => callsAt;
+
+function subscribeCalls(listener: () => void): () => void {
+  callsListeners.add(listener);
+  return () => callsListeners.delete(listener);
+}
+
+/** `selectThreat` for React: the store and the pack calls, without a clock in the selector. */
+export function useThreat(): boolean {
+  const at = useSyncExternalStore(subscribeCalls, threatNow, threatNow);
+  return useGameState((s) => selectThreat(s, at));
 }
 
 /**
@@ -135,7 +179,7 @@ export function useTouchContext(): TouchContext {
   const prompt = useInteractionState((s) => s.prompt !== null);
   const channel = useInteractionState((s) => s.channel !== null);
   const armed = useGameState(selectArmed);
-  const threat = useGameState((s) => selectThreat(s));
+  const threat = useThreat();
   const down = useGameState(selectDowned);
   const reviving = useInteractionState((s) => s.prompt?.target.kind === 'DOWNED_PLAYER');
   const foeClose = useGameState((s) => {

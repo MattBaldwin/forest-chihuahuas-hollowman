@@ -3,7 +3,7 @@ import ResourceNodeType from '../../types/resource-node';
 /** A whole oak trunk down across the leaves: real firewood, if you brought something to cut it. */
 export default ResourceNodeType.define({
   id: 'resource-node.fallen-hardwood',
-  name: 'Fallen Hardwood',
+  name: 'Fallen hardwood',
   verb: 'Chop',
   form: 'LOG',
   size: [3, 4.5],

@@ -20,7 +20,7 @@ import {
   sameRef,
 } from '../../state/interaction-store';
 import { playerBox, setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
-import { CarvedEdge } from '../carved/CarvedEdge';
+import { CarvedEdge, CarvedShadow } from '../carved/CarvedEdge';
 import { TAG_CHISEL } from '../carved/carved-edge';
 import { safeInsets } from '../../camera/safe-insets';
 import { placeLearnt, type Box } from './learnt-place';
@@ -212,7 +212,7 @@ export function InteractPromptView({
         data-touch={touch ? 'true' : 'false'}
         onClick={ghost ? undefined : () => pressInteract()}
         aria-keyshortcuts="E"
-        aria-label={`${prompt.verb} ${prompt.name}`}
+        aria-label={`${prompt.verb} ${prompt.name}${prompt.detail ? `, ${prompt.detail}` : ''}`}
         data-testid={ghost ? undefined : 'interact-prompt'}
         tabIndex={ghost ? -1 : undefined}
       >
@@ -220,6 +220,7 @@ export function InteractPromptView({
         <span className={styles.label}>
           {!touch && <span className={styles.verb}>{prompt.verb} </span>}
           {prompt.name}
+          {prompt.detail && <Detail detail={prompt.detail} />}
         </span>
         {prompt.missingTool && <span className={styles.need}>Needs a tool</span>}
       </button>
@@ -252,6 +253,7 @@ export function InteractPromptView({
           aria-hidden="true"
           data-testid={ghost ? undefined : 'interact-tag-shape'}
         >
+          <CarvedShadow d={tagPath(spot, 6, TAG_CUT)} blur={3} />
           <path
             d={tagPath(spot, 6, TAG_CUT)}
             data-pointer={spot.pointer}
@@ -283,7 +285,10 @@ export function InteractPromptView({
           <div className={styles.unseen} aria-hidden="true">
             <MeasuredTag kind="UNSEEN">
               <button type="button" className={styles.prompt} data-touch="true" tabIndex={-1}>
-                <span className={styles.label}>{prompt.name}</span>
+                <span className={styles.label}>
+                  {prompt.name}
+                  {prompt.detail && <Detail detail={prompt.detail} />}
+                </span>
               </button>
             </MeasuredTag>
           </div>
@@ -479,3 +484,16 @@ export function keepOnScreen(el: HTMLElement | null): void {
 
 /** Room kept between a notice and the screen's edge, px. */
 export const NOTICE_EDGE = 8;
+
+/**
+ * The state after a name (#393: "Camp fire · 13 min left"): after a dot on one line, or on a
+ * phone, where the tag wraps, on a line of its own, whole (it once broke as "13 min / left").
+ */
+function Detail({ detail }: { detail: string }) {
+  return (
+    <span className={styles.detail}>
+      <span className={styles.detailDot}> · </span>
+      {detail}
+    </span>
+  );
+}

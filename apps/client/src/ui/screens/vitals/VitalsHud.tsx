@@ -8,7 +8,8 @@ import { audioEngine } from '../../../audio/audio-system';
 import { playHeartbeat } from '../../../audio/heartbeat';
 import { playerOnScreen } from '../../../camera/player-screen';
 import { useGameState, type ClientGameState } from '../../../state/game-store';
-import { selectThreat } from '../../touch/touch-context';
+import { useThreat } from '../../touch/touch-context';
+import { hudCards } from '../../aim/hud-cards';
 import { CarvedEdge } from '../../carved/CarvedEdge';
 import { CarvedIcon } from '../../icons/CarvedIcon';
 import { TAG_CHISEL } from '../../carved/carved-edge';
@@ -21,6 +22,7 @@ import {
   hitRingPath,
   hitSide,
   LOST_MS,
+  ringAbove,
   ringBelow,
   vitalsView,
   type VitalsView,
@@ -57,7 +59,7 @@ export function useVitals(): VitalsView | null {
   const staminaMax = useGameState(selectStaminaMax);
   const exhausted = useGameState((s) => s.exhausted);
   const lastHit = useGameState((s) => s.lastHit);
-  const inFight = useGameState((s) => selectThreat(s));
+  const inFight = useThreat();
   // Tick while something times out: the amount lost, the hit mark, the fade after a hit.
   const [recent, setRecent] = useState(false);
   useEffect(() => {
@@ -294,9 +296,13 @@ export function HitMark() {
   const cy = crosshairY();
   const player = playerOnScreen();
   const below = ringBelow(cy, player, window.innerHeight - safeBottom() - RING_FLOOR_GAP);
-  const slash = hitSlashPath(deg, window.innerWidth / 2, cy, below, player);
-  // The slash may have turned round the ring, clear of the player: the arc follows it.
-  const ring = slash ? hitRingPath(deg, window.innerWidth / 2, cy, below, player) : '';
+  const cx = window.innerWidth / 2;
+  // #397 review: clear of the cards at the top, as of the player below.
+  const cards = hudCards();
+  const above = ringAbove(cx, cy, cards);
+  const slash = hitSlashPath(deg, cx, cy, below, player, above, cards);
+  // The slash may have turned round the ring, clear of the player and the cards: the arc follows.
+  const ring = slash ? hitRingPath(deg, cx, cy, below, player, above, cards) : '';
   return (
     <div
       key={hit.seq}
@@ -304,6 +310,8 @@ export function HitMark() {
       data-testid="hit-mark"
       data-side={hitSide(deg)}
       data-angle={Math.round(deg)}
+      data-centre={`${Math.round(cx)},${Math.round(cy)}`}
+      data-above={Math.round(above)}
       data-blocked={hit.blocked ? 'true' : 'false'}
       style={{ animationDuration: `${HIT_MS}ms` }}
       aria-hidden="true"

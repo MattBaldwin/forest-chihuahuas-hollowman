@@ -25,6 +25,10 @@ interface Seen {
   lost: string | null;
   health: number;
   max: number;
+  /** Points along the ring and the slash, and every HUD card, as drawn when the mark came (#397). */
+  mark: number[][];
+  ring: Record<string, string | undefined>;
+  cards: number[][];
 }
 
 test('a real hit shows on the health bar, with its amount and its direction (#337)', async ({
@@ -52,6 +56,20 @@ test('a real hit shows on the health bar, with its amount and its direction (#33
         lost: document.querySelector('[data-testid="health-lost"]')?.textContent ?? null,
         health: Number(bar.getAttribute('aria-valuenow')),
         max: Number(bar.getAttribute('aria-valuemax')),
+        ring: { centre: mark.dataset.centre, above: mark.dataset.above, angle: mark.dataset.angle },
+        // Points along the ring and the slash as drawn (the svg fills the screen from its corner).
+        mark: ['hit-ring', 'hit-slash'].flatMap((id) => {
+          const path = document.querySelector<SVGPathElement>(`[data-testid="${id}"]`)!;
+          const length = path.getTotalLength();
+          return Array.from({ length: 61 }, (_, i) => {
+            const p = path.getPointAtLength((length * i) / 60);
+            return [p.x, p.y];
+          });
+        }),
+        cards: Array.from(document.querySelectorAll('[data-keep-clear]'), (el) => {
+          const b = el.getBoundingClientRect();
+          return [b.left, b.top, b.right, b.bottom];
+        }).filter(([l, t, r, b]) => r! > l! && b! > t!),
       };
     };
     new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
@@ -64,6 +82,15 @@ test('a real hit shows on the health bar, with its amount and its direction (#33
   expect(['FRONT', 'RIGHT']).toContain(seen.side);
   expect(seen.angle).toBeGreaterThan(10);
   expect(seen.angle).toBeLessThan(80);
+  // #397 review of the fight films: the mark is clear of every panel (it seemed hidden behind them).
+  expect(seen.cards.length).toBeGreaterThan(0);
+  note(`ring: ${JSON.stringify(seen.ring)} cards ${JSON.stringify(seen.cards)}`);
+  for (const [x, y] of seen.mark)
+    for (const [cl, ct, cr, cb] of seen.cards)
+      expect(
+        x! > cl! - 2 && x! < cr! + 2 && y! > ct! - 2 && y! < cb! + 2,
+        `mark at ${[x, y]} on card ${[cl, ct, cr, cb]}`,
+      ).toBe(false);
   // The amount it took is shown, and the bar fell by it.
   expect(seen.lost).toMatch(/^−\d+$/);
   // (the duelist may already have landed one before the page started watching).

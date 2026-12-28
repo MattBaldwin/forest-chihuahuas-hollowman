@@ -4,7 +4,7 @@ import GuideStepType from '../../types/guide-step';
 export default GuideStepType.define({
   id: 'guide-step.gather',
   order: 30,
-  text: 'Gather sticks at deadfall, fiber at reeds: press Use',
+  text: 'Gather sticks at the {target|deadfall}, fiber at reeds: press Use',
   done: { kind: 'DEED', deed: 'RESOURCES_GATHERED', times: 3 },
   during: ['DAY', 'DAWN'],
   point: { kind: 'NODE', item: 'item.stick' },

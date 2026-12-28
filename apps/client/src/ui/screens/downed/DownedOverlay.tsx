@@ -1,14 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { DownedState } from '@fch/protocol';
 import { glyphSvg } from '../../../comms/ping-glyphs';
 import { CarvedEdge } from '../../carved/CarvedEdge';
 import { TAG_CHISEL } from '../../carved/carved-edge';
 import { gameStore, onGameEvents, useGameState } from '../../../state/game-store';
 import { clockText, secondsLeft } from '../../../scenes/downed/status-markers';
-import { downedRows, downedTeammates, URGENT_SECONDS, type DownedRow } from './downed-rows';
+import {
+  downedRows,
+  downedTeammates,
+  selectDownedEntities,
+  selectDownedTick,
+  URGENT_SECONDS,
+  type DownedRow,
+} from './downed-rows';
 import { downedText, respawnText, type DownedText } from './downed-text';
 import styles from './DownedOverlay.module.css';
-import { useFitBetween } from './fit-between';
+import { useFitBetween, useLowClear } from './fit-between';
 import { setWokeShown } from './woke-shown';
 
 /**
@@ -17,6 +24,12 @@ import { setWokeShown } from './woke-shown';
  */
 const WOKE_WALK_M = 2;
 const WOKE_MS = 20_000;
+/**
+ * The down card waits this long, then eases in (#397: sideways it came up at health 0 and covered
+ * the player's upper body while they were still falling). About the fall's length. The count in it
+ * runs from the moment the player went down all the same.
+ */
+export const DOWNED_CARD_DELAY_MS = 800;
 
 /**
  * The downed screen (#42). While the local player is down: the stakes and the seconds they have
@@ -27,7 +40,8 @@ export function DownedOverlay() {
   const down = useGameState((s) =>
     s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.player?.downed,
   );
-  const tick = useGameState((s) => s.tick);
+  // Only while someone is down: not a re-render per snapshot otherwise (#393, React #185).
+  const tick = useGameState(selectDownedTick);
   const everyoneDown = useGameState((s) => {
     if (s.mode !== 'MULTIPLAYER') return false;
     const players = Object.values(s.entities).filter((e) => e.player?.connected);
@@ -69,7 +83,7 @@ export function DownedOverlay() {
     return () => setWokeShown(false);
   }, [woke]);
 
-  const entities = useGameState((s) => s.entities);
+  const entities = useGameState(selectDownedEntities);
   const rows = useMemo(
     () => downedRows(entities, localEntityId, tick),
     [entities, localEntityId, tick],
@@ -79,15 +93,18 @@ export function DownedOverlay() {
     [entities, localEntityId],
   );
 
-  const card = down ? (
-    <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />
-  ) : woke ? (
-    <WokeCard text={woke} />
-  ) : null;
-  if (!card && rows.length === 0) return null;
+  // #397 review: while down, the card goes low in the picture (`LowCard`), off the fight; the
+  // teammates' rows stay at the top. The card after waking stays at the top, under them.
+  const card = !down && woke ? <WokeCard text={woke} /> : null;
+  if (!down && !card && rows.length === 0) return null;
   return (
     <>
       {down && <div className={styles.vignette} />}
+      {down && (
+        <LowCard>
+          <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />
+        </LowCard>
+      )}
       <TopStack tight={!!down && rows.length > 0}>
         {rows.length > 0 &&
           (down ? (
@@ -118,6 +135,21 @@ function TopStack({ children, tight }: { children: ReactNode; tight: boolean }) 
       data-testid="downed-stack"
       data-tight={tight ? 'true' : 'false'}
     >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * "You're down", low in the picture (#397 review: at the top it covered the fight; the action
+ * buttons are gone by the time it shows). Upright above the stick, sideways between the stick and
+ * Light, kept clear of both (`useLowClear`).
+ */
+function LowCard({ children }: { children: ReactNode }) {
+  const low = useRef<HTMLDivElement>(null);
+  useLowClear(low);
+  return (
+    <div ref={low} className={styles.low} data-testid="downed-low">
       {children}
     </div>
   );
@@ -198,6 +230,7 @@ function WokeCard({ text }: { text: DownedText }) {
       className={`carved ${styles.card}`}
       data-tone="camp"
       data-testid="woke-at-camp"
+      data-keep-clear
       role="status"
     >
       <h2 className={styles.title}>{text.title}</h2>
@@ -222,7 +255,8 @@ export function DownedCard({
   return (
     <>
       <div
-        className={`carved ${styles.card}`}
+        className={`carved ${styles.card} ${styles.arriving}`}
+        style={{ '--downed-card-delay': `${DOWNED_CARD_DELAY_MS}ms` } as CSSProperties}
         data-testid="downed-screen"
         data-keep-clear
         role="status"

@@ -3,7 +3,7 @@ import ResourceNodeType from '../../types/resource-node';
 /** A heap of rusted junk dumped in the woods: cans, a bed frame, a car door. Worth digging through. */
 export default ResourceNodeType.define({
   id: 'resource-node.rusted-scrap',
-  name: 'Rusted Scrap',
+  name: 'Rusted scrap',
   verb: 'Search',
   form: 'SCRAP_HEAP',
   size: [1.4, 2.2],

@@ -138,7 +138,57 @@ for (const [name, device] of [
       await page.keyboard.press('e');
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('inventory')).toHaveCount(0);
+      // #397: every frame from the moment the card is there, its opacity and its count.
+      await page.evaluate(() => {
+        const seen: { t: number; opacity: number; count: string }[] = [];
+        (window as unknown as { __cardFrames: typeof seen }).__cardFrames = seen;
+        // The clock starts as the card is put in the page, as its animation does: a frame can come
+        // hundreds of ms after that under load, so the first frame that sees it is too late.
+        let first = 0;
+        const inserted = new MutationObserver(() => {
+          if (!first && document.querySelector('[data-testid="downed-screen"]')) {
+            first = performance.now();
+            inserted.disconnect();
+          }
+        });
+        inserted.observe(document.body, { childList: true, subtree: true });
+        const step = (now: number) => {
+          const card = document.querySelector<HTMLElement>('[data-testid="downed-screen"]');
+          if (card) {
+            first ||= now;
+            seen.push({
+              t: now - first,
+              opacity: Number(getComputedStyle(card).opacity),
+              count:
+                card.querySelector('[data-testid="downed-countdown"]')?.textContent?.trim() ?? '',
+            });
+          }
+          if (!card || now - first < 1600) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
       await expect(page.getByTestId('downed-screen')).toBeVisible({ timeout: 150_000 });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (window as unknown as { __cardFrames: { t: number }[] }).__cardFrames.at(-1)?.t ?? 0,
+          ),
+        )
+        .toBeGreaterThanOrEqual(1500);
+      const arrival = await page.evaluate(
+        () =>
+          (window as unknown as { __cardFrames: { t: number; opacity: number; count: string }[] })
+            .__cardFrames,
+      );
+      // The fall first: the card is not seen for about its length (0.8 s)...
+      for (const f of arrival.filter((f) => f.t < 650))
+        expect(f.opacity, `at ${Math.round(f.t)} ms the card waits for the fall`).toBeLessThan(
+          0.05,
+        );
+      // ...while its count runs from the start, then it is all there.
+      expect(arrival[0]?.count, 'the count is there from the first frame').toMatch(/\d:\d\d/);
+      expect(arrival.at(-1)!.opacity, 'whole once the fall is done').toBe(1);
       await expect(
         page.locator('[data-testid="status-markers"] [data-layout="ring"]').first(),
       ).toBeAttached({ timeout: 90_000 });
@@ -159,6 +209,10 @@ for (const [name, device] of [
         expect(f.more, `frame ${i}: nobody else down, no "+N"`).toBe('');
         const limit = (vp.height > vp.width ? 0.4 : 0.45) * vp.height;
         expect(f.stack!.bottom, `frame ${i}: the stack ends above ${limit}`).toBeLessThan(limit);
+        // #397 review: low in the picture, off the fight (at the top it cut enemies at the legs).
+        expect(f.card!.top, `frame ${i}: the card low, under 60% of the height`).toBeGreaterThan(
+          0.6 * vp.height,
+        );
         for (const o of f.others)
           expect(
             overlap(f.card!, o.box),

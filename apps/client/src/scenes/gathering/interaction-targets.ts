@@ -82,7 +82,7 @@ export interface PackLook {
   /** Ground height, m (#296: the ring sits on it). Default 0. */
   y?: number;
   z: number;
-  /** "your pack", "Ana's pack". */
+  /** "Your pack", "Ana's pack". */
   name: string;
 }
 

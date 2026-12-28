@@ -46,6 +46,24 @@ export const GuideDone = z.discriminatedUnion('kind', [
 ]);
 export type GuideDone = z.infer<typeof GuideDone>;
 
+/**
+ * A state of the game a step can be about (#393): such a step shows, ahead of the sequence,
+ * whenever the state holds, and steps aside when it ends; it is never done.
+ * - `FIRE_OUT`: the camp fire is out (it no longer keeps them off).
+ * - `FIRE_EMBERS`: its embers still glow, so fuel alone lights it again (#394).
+ * - `FIRE_HEALS`: its light heals in this game (an option): only then may a step say so.
+ * - `FIRE_LOW`: the camp fire is lit with `FIRE_LOW_SECONDS` of fuel or less left.
+ */
+export const GUIDE_STATES = ['FIRE_OUT', 'FIRE_EMBERS', 'FIRE_HEALS', 'FIRE_LOW'] as const;
+export type GuideState = (typeof GUIDE_STATES)[number];
+
+/**
+ * When the fire counts as low (`FIRE_LOW`): this many seconds of fuel left or fewer (#393, the
+ * supervisor: a dying fire is the most important thing on the screen). Agent's choice: two
+ * minutes, time to fetch wood from the camp's edge.
+ */
+export const FIRE_LOW_SECONDS = 120;
+
 /** A step is skipped when the game has none of the thing it asks for (no containers). */
 export const GUIDE_SKIPS = ['NO_CONTAINERS'] as const;
 export type GuideSkip = (typeof GUIDE_SKIPS)[number];
@@ -65,7 +83,19 @@ export type GuidePoint = z.infer<typeof GuidePoint>;
 /** Longest line a step may show, characters: one short line on an upright phone. */
 export const MAX_GUIDE_TEXT = 64;
 
-type GuideStepFields = { id: string; order: number; text: LocalizableText };
+type GuideStepFields = {
+  id: string;
+  order: number;
+  text: LocalizableText;
+  done?: unknown;
+  while?: string | readonly string[];
+  point?: unknown;
+};
+
+/** In a step's words, what it points at: `{target|word}`, with `word` until one is chosen. */
+const TARGET = /\{target(?:\|([^}]*))?\}/g;
+/** Room a target's name may take in the line, characters (a name such as "Deadfall Pile"). */
+const TARGET_ROOM = 14;
 
 /** No two steps in one place, and every line short enough for an upright phone. */
 export function checkGuideSteps(defs: readonly GuideStepFields[]): RuleViolation[] {
@@ -77,9 +107,15 @@ export function checkGuideSteps(defs: readonly GuideStepFields[]): RuleViolation
       out.push({ id: d.id, path: ['order'], message: `Same order as ${other}` });
     }
     seen.set(d.order, d.id);
+    if ((d.done === undefined) === (d.while === undefined)) {
+      out.push({ id: d.id, path: ['done'], message: 'Needs exactly one of done or while' });
+    }
     const texts = typeof d.text === 'string' ? [d.text] : Object.values(d.text);
     for (const t of texts) {
-      if (t.length > MAX_GUIDE_TEXT) {
+      if (t.search(TARGET) >= 0 && d.point === undefined) {
+        out.push({ id: d.id, path: ['text'], message: 'Names {target} but points at nothing' });
+      }
+      if (t.replace(TARGET, 'x'.repeat(TARGET_ROOM)).length > MAX_GUIDE_TEXT) {
         out.push({ id: d.id, path: ['text'], message: `Longer than ${MAX_GUIDE_TEXT} characters` });
       }
     }
@@ -97,9 +133,19 @@ const GuideStepType = defineContentType(
   z.object({
     /** Position in the sequence, lowest first. */
     order: z.number().int().min(0),
-    /** The line, in the game's own voice: short, and saying how (which button). */
+    /**
+     * The line, in the game's own voice: short, and saying how (which button). `{target|word}`
+     * names what the step points at, as its marker does ("the supply crate"), with `word` until
+     * one is chosen (#393).
+     */
     text: LocalizableText,
-    done: GuideDone,
+    /** When the step is done: every step in the sequence has one; a `while` step has none. */
+    done: GuideDone.optional(),
+    /**
+     * Show the step whenever this state holds (or every state of a list), ahead of the sequence
+     * (see `GUIDE_STATES`). Where several such steps hold, the lowest order shows.
+     */
+    while: z.union([z.enum(GUIDE_STATES), z.array(z.enum(GUIDE_STATES)).min(1)]).optional(),
     /** Skip the step in a game that has none of what it asks for. */
     skip: z.enum(GUIDE_SKIPS).optional(),
     /** Where a marker points while the step shows. */
@@ -114,6 +160,11 @@ const GuideStepType = defineContentType(
      * the ground when the sticks' line came). A moment when absent.
      */
     linger: z.number().min(0).max(30).optional(),
+    /**
+     * Shows even in a fight, where every other step steps aside (#393, the supervisor: the fire is
+     * what ends the siege, so "fire low" and "fire out" must show then). Not by default.
+     */
+    urgent: z.boolean().optional(),
   }),
   { check: checkGuideSteps },
 );

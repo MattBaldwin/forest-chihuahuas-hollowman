@@ -329,10 +329,12 @@ export function placeTag(
   };
 
   const order: TagKind[] = ['ABOVE', 'SHIFTED', 'BESIDE_RIGHT', 'BESIDE_LEFT', 'BELOW'];
+  // Its place is kept while it is clear: it moves only when it would cover something (the
+  // supervisor, the 16 states: running past, "Cooler" went right of the ring, left of it, then
+  // beside the button in half a second, as it went back above whenever that cleared).
   if (previous) {
     const kept = tryKind(previous);
-    // Hold a fallback only while the spot right above is still taken.
-    if (kept && (previous === 'ABOVE' || !tryKind('ABOVE'))) return kept;
+    if (kept) return kept;
   }
   for (const kind of order) {
     const s = tryKind(kind);

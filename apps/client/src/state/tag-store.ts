@@ -77,9 +77,26 @@ export function tagSize(): { width: number; height: number } {
  */
 let player: { left: number; top: number; right: number; bottom: number } | null = null;
 
+/** Set by `pinPlayerBox`: the scene's player box is ignored while a check holds one. */
+let playerPinned = false;
+
+/**
+ * Debug handle only (`__FCH__.tag.pinPlayer`): hold the player's box on screen at `box`, so a
+ * check can stand the player where a fight camera puts them (#393: level with Use); `null` hands
+ * it back to the scene.
+ */
+export function pinPlayerBox(
+  box: { left: number; top: number; right: number; bottom: number } | null,
+): void {
+  playerPinned = false;
+  setPlayerBox(box);
+  playerPinned = box !== null;
+}
+
 export function setPlayerBox(
   box: { left: number; top: number; right: number; bottom: number } | null,
 ): void {
+  if (playerPinned) return;
   player = box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom } : null;
 }
 

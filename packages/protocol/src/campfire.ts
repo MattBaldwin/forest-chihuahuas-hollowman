@@ -59,6 +59,8 @@ export interface CampfireState {
   embersLeft?: number;
   /** Seconds embers glow from burning out to cold. Absent: no embers rule. */
   embersFor?: number;
+  /** Health a player in its light regains each second (absent or 0: it does not heal). */
+  healPerSecond?: number;
 }
 
 declare module './messages' {

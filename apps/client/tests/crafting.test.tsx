@@ -119,7 +119,7 @@ describe('the crafting list', () => {
     expect(gloves.status).toBe('READY');
     expect(gloves.needs.map((n) => n.have)).toEqual([2, 3]);
     expect(statusLine(gloves)).toBe('Ready');
-    expect(makeLabel(gloves)).toBe('Make Work Gloves');
+    expect(makeLabel(gloves)).toBe('Make Work gloves');
     // The torch is made by hand: the stash's fiber doesn't count.
     const torch = list.known.find((r) => r.id === 'recipe.torch')!;
     expect(torch.atCampfire).toBe(false);
@@ -400,7 +400,7 @@ describe('the crafting tab', () => {
     expect(html).toContain('Missing 2 Fiber');
     expect(html).toMatch(/data-testid="craft-make"[^>]*disabled/);
     expect(html).toContain('data-testid="recipe-hint"');
-    expect(html).not.toContain('Work Gloves');
+    expect(html).not.toContain('Work gloves');
     expect(html).toContain('>New<'); // learnt since the tab last showed it
     expect(sent).toEqual([]);
     expect(gameStore.getState().lastRefusal).toBeNull();

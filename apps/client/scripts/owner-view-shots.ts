@@ -60,37 +60,15 @@ const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 
+/**
+ * Hold the game at `phase` (day 3, 2:41 left) for the shots. Through the debug handle, which
+ * applies it where the store is published: never by writing back from inside a store
+ * subscription, which fought the real clock once it turned (dusk in a slow capture) and set off
+ * React's update limit, error #185 (#393).
+ */
 async function holdPhase(page: Page, phase: string): Promise<void> {
   await page.evaluate((p) => {
-    const game = (
-      window as unknown as {
-        __FCH__: {
-          game: {
-            setState(s: object): void;
-            getState(): { phase: string; tick: number; phaseClock: { phase: string } | null };
-            subscribe(f: () => void): void;
-          };
-        };
-      }
-    ).__FCH__.game;
-    const hold = () => {
-      // With a real clock (#296 round 4: the card always reads "Night 3 / 2:41 until dawn"),
-      // held at day 3 with 2:41 left whenever the server's own clock disagrees.
-      const st = game.getState();
-      if (st.phase !== p || st.phaseClock?.phase !== p) {
-        const now = st.tick * 50;
-        const clock = {
-          phase: p,
-          day: 3,
-          startedAtMs: now - 60_000,
-          endsAtMs: now + 161_000,
-          days: 10,
-        };
-        game.setState({ phase: p, phaseClock: clock });
-      }
-    };
-    game.subscribe(hold);
-    hold();
+    (window as unknown as { __FCH__: { holdPhase(phase: string): void } }).__FCH__.holdPhase(p);
   }, phase);
 }
 
@@ -100,7 +78,12 @@ async function holdPhase(page: Page, phase: string): Promise<void> {
  * forward). Holding until release keeps the motion going through a slow full-resolution capture.
  */
 async function stick(page: Page, dx: number, dy: number): Promise<() => Promise<void>> {
-  const box = await page.getByTestId('touch-stick').boundingBox();
+  // A bounded wait: unbounded, a lost touch HUD left the run waiting here for ever instead of
+  // saying why.
+  const box = await page
+    .getByTestId('touch-stick')
+    .boundingBox({ timeout: 30_000 })
+    .catch(() => null);
   if (!box) throw new Error('no touch stick: the touch HUD is not showing');
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
@@ -123,7 +106,10 @@ async function stick(page: Page, dx: number, dy: number): Promise<() => Promise<
 
 /** Tap an on-screen button by its label, as a finger would. */
 async function tap(page: Page, label: string): Promise<void> {
-  const box = await page.getByRole('button', { name: label, exact: true }).boundingBox();
+  const box = await page
+    .getByRole('button', { name: label, exact: true })
+    .boundingBox({ timeout: 30_000 })
+    .catch(() => null);
   if (!box) throw new Error(`no touch button "${label}"`);
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }

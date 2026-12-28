@@ -113,7 +113,7 @@ function packsLook(out: PackLook[]): void {
       x: pack.x,
       y: pack.y,
       z: pack.z,
-      name: mine ? 'your pack' : `${pack.ownerName}’s pack`,
+      name: mine ? 'Your pack' : `${pack.ownerName}’s pack`,
     });
   }
 }

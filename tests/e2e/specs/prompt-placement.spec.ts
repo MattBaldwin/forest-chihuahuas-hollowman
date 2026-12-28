@@ -79,7 +79,7 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
   // Tied to it (#296 rounds 3 and 4): 12 to 20 px above its drawn top, or, moved aside to stay
   // clear of the crosshair, the player or the controls, right beside or below it; always with
   // the short tail, never a long pointer.
-  const path = page.getByTestId('interact-tag-shape').locator('path');
+  const path = page.getByTestId('interact-tag-shape').locator('path:not(.carved-shadow)');
   expect(await path.getAttribute('data-pointer')).toBe('TAIL');
   const kind = await path.getAttribute('data-kind');
   const ring = await page.evaluate(

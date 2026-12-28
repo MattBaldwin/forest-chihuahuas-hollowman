@@ -47,6 +47,81 @@ export function fitBetween(
 }
 
 /**
+ * Where the card low in the picture goes (#397 review: "You're down" at the top covered the fight,
+ * enemies cut off at the legs, and sideways it touched the player's head), so it covers none of
+ * `others` (the stick and Light, still drawn while down). Upright, where the screen is narrow, it
+ * keeps its width and rises until its bottom is `FIT_GAP` above the highest control it would
+ * cover below it. Sideways it stays at the bottom, between them (`fitBetween`). Null when it covers
+ * none as it is.
+ */
+export function lowSpot(
+  card: Box,
+  others: readonly Box[],
+  viewportWidth: number,
+  viewportHeight: number,
+): { left: number; width: number } | { bottom: number } | null {
+  if (viewportHeight > viewportWidth) {
+    const under = others.filter(
+      (o) =>
+        o.left < card.right && o.right > card.left && o.bottom > card.top && o.top < card.bottom,
+    );
+    if (under.length === 0) return null;
+    return { bottom: viewportHeight - Math.min(...under.map((o) => o.top)) + FIT_GAP };
+  }
+  return fitBetween(card, others, viewportWidth);
+}
+
+/** What a card keeps clear of: other cards, every touch button drawn (dim or not), the stick. */
+function obstacles(el: HTMLElement): DOMRect[] {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[data-keep-clear], [data-touch-button], [data-testid="touch-stick"]',
+    ),
+    (o) => o,
+  )
+    .filter(
+      (o) =>
+        o !== el &&
+        !el.contains(o) &&
+        (o.dataset.touchButton === undefined || Number(getComputedStyle(o).opacity) > 0),
+    )
+    .map((o) => o.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0);
+}
+
+/** Keeps the low card in `ref` clear of the stick and the buttons (`lowSpot`), as `useFitBetween`. */
+export function useLowClear(ref: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      for (const p of ['left', 'width', 'transform', 'bottom']) el.style.removeProperty(p);
+      const spot = lowSpot(
+        el.getBoundingClientRect(),
+        obstacles(el),
+        window.innerWidth,
+        window.innerHeight,
+      );
+      if (!spot) return;
+      if ('bottom' in spot) {
+        el.style.bottom = `${spot.bottom.toFixed(1)}px`;
+        return;
+      }
+      el.style.left = `${spot.left.toFixed(1)}px`;
+      el.style.width = `${spot.width.toFixed(1)}px`;
+      el.style.transform = 'none';
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    const timer = setInterval(fit, 500);
+    return () => {
+      window.removeEventListener('resize', fit);
+      clearInterval(timer);
+    };
+  }, [ref]);
+}
+
+/**
  * Keeps the card in `ref` clear of the cards marked `data-keep-clear` and the touch buttons beside
  * it: checked after
  * layout, on resize, and twice a second (the cards beside it change with the clock and the

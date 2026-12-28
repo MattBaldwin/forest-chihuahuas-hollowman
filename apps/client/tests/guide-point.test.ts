@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { GuidePoint } from '@fch/content';
+import { GuideStepType, checkGuideSteps, type GuidePoint } from '@fch/content';
+import { gameContent } from '../src/content';
 import type { ResourceNodeSite } from '@fch/worldgen';
 import { gameStore } from '../src/state/game-store';
 import { interactionStore } from '../src/state/interaction-store';
 import {
   GUIDE_AT_HAND,
   guideMarker,
+  guideTargetName,
+  stickyPick,
   nearestYielding,
   setGuidePoint,
   setGuideSites,
 } from '../src/ui/guide/guide-point';
+import { stepText, withTarget } from '../src/ui/guide/guide-model';
 
 /*
  * The guide points the way (#393, the supervisor): while the sticks step shows, a marker with the
@@ -96,5 +100,135 @@ describe('the guide points at the nearest cooler not yet searched (#393)', () =>
     expect(nearestUnsearched(all, new Set(), 0, 0)?.id).toBe(1);
     expect(nearestUnsearched(all, new Set([1]), 0, 0)?.id).toBe(2);
     expect(nearestUnsearched(all, new Set([1, 2, 3]), 0, 0)).toBe(null);
+  });
+});
+
+describe('the line names what the marker points at, and the marker keeps its target (#393)', () => {
+  // The supervisor's play (229333eb, f8f2c746): the line said "Search the cooler by camp" while
+  // the marker read "SUPPLY CRATE 9 m" or "BACKPACK 12 m", and it changed every few steps.
+  const box = (id: number, container: string, x: number, z: number) => ({
+    id,
+    container,
+    x,
+    y: 0,
+    z,
+  });
+  const boxes = [
+    box(11, 'container.cooler', 6, 0),
+    box(12, 'container.supply-crate', -9, 2),
+    box(13, 'container.backpack', 0, 12),
+    box(14, 'container.supply-crate', 60, 40),
+  ];
+  const SEARCH = { kind: 'CONTAINER' } as GuidePoint;
+  const searchStep = () =>
+    [...gameContent().all(GuideStepType)].find((s) => s.point?.kind === 'CONTAINER')!;
+  const line = () => withTarget(stepText(searchStep()), guideTargetName(SEARCH));
+
+  it('at every standing point the words and the marker name the same thing', () => {
+    setGuideSites([], boxes);
+    interactionStore.setState({ searched: new Set() });
+    setGuidePoint(SEARCH);
+    const spots: [number, number][] = [
+      [0, 0],
+      [-4, 1],
+      [-8, 6],
+      [3, 9],
+      [-12, -3],
+      [10, 6],
+      [25, 20],
+      [0, -10],
+    ];
+    for (const [x, z] of spots) {
+      at(x, z);
+      const m = guideMarker();
+      const name = guideTargetName(SEARCH);
+      expect(name, `(${x}, ${z})`).not.toBeNull();
+      expect(line()).toContain(name!.toLowerCase());
+      if (m) expect(m.look?.name, `(${x}, ${z})`).toBe(name);
+    }
+    expect(line()).not.toMatch(/\{|\}|cooler by camp/);
+  });
+
+  it('keeps its target walking about, until it is searched or another is much nearer', () => {
+    setGuideSites([], boxes);
+    interactionStore.setState({ searched: new Set() });
+    setGuidePoint(SEARCH);
+    at(0, 0);
+    // Forget the last test's choice: with every box searched there is none.
+    interactionStore.setState({ searched: new Set(boxes.map((b) => b.id)) });
+    guideMarker();
+    expect(guideTargetName(SEARCH)).toBeNull();
+    interactionStore.setState({ searched: new Set() });
+    guideMarker();
+    expect(guideTargetName(SEARCH)).toBe('Cooler');
+    // Walking towards the crate: past the half-way point (x = -1.5) the crate is the nearer one,
+    // but not much (at x = -4: 5.1 m against 10.0 m).
+    const seen: string[] = [];
+    for (let x = 0; x >= -4; x -= 0.5) {
+      at(x, 1);
+      guideMarker();
+      seen.push(guideTargetName(SEARCH)!);
+    }
+    expect(new Set(seen)).toEqual(new Set(['Cooler']));
+    // Right by the crate it is much nearer: the marker moves to it, once.
+    at(-8.5, 2);
+    guideMarker();
+    expect(guideTargetName(SEARCH)).toBe('Supply crate');
+    at(-7, 1.5);
+    guideMarker();
+    expect(guideTargetName(SEARCH)).toBe('Supply crate');
+    // Searched: the next nearest (from here the backpack, 12.6 m, just before the cooler, 13.1 m).
+    interactionStore.setState({ searched: new Set([12]) });
+    guideMarker();
+    expect(guideTargetName(SEARCH)).toBe('Backpack');
+    interactionStore.setState({ searched: new Set([12, 13]) });
+    guideMarker();
+    expect(guideTargetName(SEARCH)).toBe('Cooler');
+    expect(line()).toBe('Search the cooler, pick up what falls out');
+    setGuidePoint(null);
+  });
+
+  it('a new step names its target at once, before any frame is drawn', () => {
+    setGuideSites([], boxes);
+    interactionStore.setState({ searched: new Set() });
+    setGuidePoint(null);
+    at(0, 0);
+    // Forget earlier choices: with every box searched there is none.
+    interactionStore.setState({ searched: new Set(boxes.map((b) => b.id)) });
+    setGuidePoint(SEARCH);
+    expect(guideTargetName(SEARCH)).toBeNull();
+    setGuidePoint(null);
+    interactionStore.setState({ searched: new Set() });
+    // No guideMarker() call (the drawn frame) in between: the step alone chooses.
+    setGuidePoint(SEARCH);
+    expect(guideTargetName(SEARCH)).toBe('Cooler');
+    setGuidePoint(null);
+  });
+
+  it('stickyPick switches only for a much nearer one', () => {
+    const a = { x: 10, z: 0 };
+    const b = { x: -6, z: 0 };
+    expect(stickyPick(a, b, 0, 0)).toBe(a); // 6 m vs 10 m: nearer, not much
+    expect(stickyPick(a, { x: 1, z: 0 }, 0, 0)).toEqual({ x: 1, z: 0 }); // 1 m vs 10 m
+    expect(stickyPick(null, b, 0, 0)).toBe(b);
+    expect(stickyPick(a, null, 0, 0)).toBe(a);
+  });
+
+  it('the words fall back until a target is chosen, and a step that names one must point', () => {
+    expect(withTarget('Search the {target|container}, then', null)).toBe(
+      'Search the container, then',
+    );
+    expect(withTarget('Search the {target|container}, then', 'Supply crate')).toBe(
+      'Search the supply crate, then',
+    );
+    const done = { kind: 'DEED', deed: 'CONTAINER_SEARCHED' };
+    expect(
+      checkGuideSteps([{ id: 'guide-step.t', order: 0, text: 'Search the {target|box}', done }]),
+    ).toHaveLength(1);
+    expect(
+      checkGuideSteps([
+        { id: 'guide-step.t', order: 0, text: 'Search the {target|box}', done, point: SEARCH },
+      ]),
+    ).toEqual([]);
   });
 });

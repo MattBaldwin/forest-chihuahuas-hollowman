@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { fitUseName, USE_NAME_PAD, widestLine } from './use-name-fit';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useComms } from '../../comms/comms-store';
 import { installTouchGuards } from '../../input/touch/browser-guards';
 import { useInputMode, watchInputMode, type InputMode } from '../../input/touch/input-mode';
@@ -20,6 +29,7 @@ import {
   STICK_SIDE_COMMIT_MS,
   stickHome,
   nameBesideUseWidth,
+  placeUseName,
   TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
   useIcon,
@@ -32,7 +42,7 @@ import {
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
 import { lightShown } from '../../state/light-shown';
-import { useNameOnUse } from '../../state/tag-store';
+import { playerBox, useNameOnUse } from '../../state/tag-store';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { useAttackWaiting } from '../../state/attack-cue';
@@ -505,24 +515,15 @@ export function TouchOverlay() {
               </span>
             )}
             {use && (useNameNow ?? leavingName) && (
-              <span
+              <UseName
                 key={useNameNow ? 'name' : 'leaving'}
-                className={styles.useName}
-                data-leaving={useNameNow ? undefined : 'true'}
-                data-testid={useNameNow ? 'touch-use-name' : undefined}
-                style={{
-                  maxWidth: nameBesideUseWidth(
-                    layout,
-                    vp,
-                    mirror,
-                    { x, size },
-                    stickScale,
-                    orientation,
-                  ),
-                }}
+                leaving={!useNameNow}
+                mirror={mirror}
+                beside={orientation === 'PORTRAIT' || corner}
+                max={nameBesideUseWidth(layout, vp, mirror, { x, size }, stickScale, orientation)}
               >
                 {useNameNow ?? leavingName}
-              </span>
+              </UseName>
             )}
           </div>
         );
@@ -551,4 +552,107 @@ function useLeavingName(name: string | null, promptGone: boolean): string | null
     return () => clearTimeout(t);
   }, [name, promptGone]);
   return leaving;
+}
+
+/**
+ * The name beside Use (#296 round 4), kept off the player's drawn body each frame (#393: upright
+ * in a fight a long name lay across the player). Narrowed to the room between Use and the player,
+ * so it wraps onto more lines, or put above Use when that room is too small (`nameClearOfPlayer`).
+ */
+/**
+ * Fits the name in `room` px (#393 review: a wrapped name sat in a box a third empty): one line,
+ * else one line with tighter padding, else wrapped in a box as wide as its widest line.
+ */
+function hug(el: HTMLElement, room: number): void {
+  el.style.maxWidth = `${room}px`;
+  // Its width on one line, padding and all, whatever the room (its words measured unwrapped:
+  // `scrollWidth` leaves out the padding on the far side of words that overflow).
+  el.style.whiteSpace = 'nowrap';
+  const words = document.createRange();
+  words.selectNodeContents(el);
+  const border = el.offsetWidth - el.clientWidth;
+  const oneLine = Math.ceil(words.getBoundingClientRect().width) + 2 * USE_NAME_PAD + border;
+  el.style.whiteSpace = '';
+  const fit = fitUseName(oneLine, room);
+  if (fit === 'ONE_LINE') return;
+  el.dataset.fit = fit.toLowerCase();
+  if (fit === 'TIGHT') return;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const widest = widestLine(Array.from(range.getClientRects()));
+  if (widest > 0) el.style.width = `${Math.ceil(widest) + 2 * USE_NAME_PAD + border}px`;
+}
+
+function UseName({
+  children,
+  leaving,
+  mirror,
+  beside,
+  max,
+}: {
+  children: ReactNode;
+  leaving: boolean;
+  mirror: boolean;
+  beside: boolean;
+  max: number;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Drawn, the edge markers and tags keep clear of it like a HUD card (#393, the re-shoot: a
+    // marker's label slid under it on the bottom edge); leaving, or not drawn, they need not.
+    const keep = (on: boolean) => {
+      if (on && !leaving) el.dataset.keepClear = '';
+      else delete el.dataset.keepClear;
+    };
+    if (!beside) {
+      el.style.maxWidth = `${max}px`;
+      el.style.width = '';
+      delete el.dataset.fit;
+      hug(el, max);
+      delete el.dataset.place;
+      keep(true);
+      return;
+    }
+    let raf = 0;
+    const place = () => {
+      const button = el.parentElement;
+      const use = button?.getBoundingClientRect();
+      if (button && use) {
+        // Its size laid out at its widest, then the other buttons it must keep off.
+        el.style.maxWidth = `${max}px`;
+        el.style.width = '';
+        delete el.dataset.fit;
+        const natural = { width: el.offsetWidth, height: el.offsetHeight };
+        const blocked = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-touch-button][data-visible="true"]'),
+        )
+          .filter((b) => b !== button)
+          .map((b) => b.getBoundingClientRect());
+        const at = placeUseName(use, max, natural, playerBox(), blocked, mirror, {
+          width: innerWidth,
+          height: innerHeight,
+        });
+        hug(el, at.width);
+        const where = at.place.toLowerCase();
+        if (el.dataset.place !== where) el.dataset.place = where;
+        keep(at.place !== 'NONE');
+      }
+      raf = requestAnimationFrame(place);
+    };
+    place();
+    return () => cancelAnimationFrame(raf);
+  }, [beside, max, mirror, leaving]);
+  return (
+    <span
+      ref={ref}
+      className={styles.useName}
+      data-leaving={leaving ? 'true' : undefined}
+      data-testid={leaving ? undefined : 'touch-use-name'}
+      style={{ maxWidth: max }}
+    >
+      {children}
+    </span>
+  );
 }

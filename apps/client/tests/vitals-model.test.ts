@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { gameStore, publishEvents, resetGameState, type HitView } from '../src/state/game-store';
 import {
   FADE_AFTER_MS,
+  HIT_MS,
   shownHealth,
   hitSlashPath,
   hitRingPath,
@@ -13,7 +14,9 @@ import {
   hitSide,
   LOST_MS,
   LOW_FRACTION,
+  ringAbove,
   ringBelow,
+  RING_CARD_GAP,
   vitalsView,
   type VitalsInput,
 } from '../src/ui/screens/vitals/vitals-model';
@@ -291,5 +294,74 @@ describe('the shown health number (#296 round 12 final review)', () => {
     expect(at(99.4, 0.6).shown).toBe(true);
     // 100 to 98.6: the number drops by 2, and so does "−N".
     expect(at(98.6, 1.4).lost?.amount).toBe(2);
+  });
+});
+
+describe('the hit mark lasts long enough to see (#397 review of the fight films)', () => {
+  it('stays whole for at least 12 frames at 30 a second, read from the stylesheet', () => {
+    const css = readFileSync(
+      new URL('../src/ui/screens/vitals/VitalsHud.module.css', import.meta.url),
+      'utf8',
+    );
+    const fade = /@keyframes hit-fade \{\s*0%,\s*(\d+)%\s*\{\s*opacity: 1;/.exec(css);
+    expect(fade, 'hit-fade holds opacity 1 up to a stop').not.toBeNull();
+    const whole = (HIT_MS * Number(fade![1])) / 100;
+    expect(whole).toBeGreaterThanOrEqual((12 * 1000) / 30);
+  });
+});
+
+describe('the hit ring under the cards at the top (#397 review of the fight films)', () => {
+  // Desktop 1100 × 650: the menu and pack buttons under the clock, the aim point under them.
+  const buttons = { left: 369, top: 96, right: 616, bottom: 145 };
+
+  it('stops the slash a gap under the lowest card over it', () => {
+    const above = ringAbove(550, 260, [buttons]);
+    expect(above).toBe(260 - 145 - HIT_SLASH_LENGTH / 2 - RING_CARD_GAP);
+    // Straight up, the slash's point is that gap under the card.
+    const top = Math.min(
+      ...hitSlashPath(0, 550, 260, HIT_RING, null, above)
+        .match(/-?\d+\.\d/g)!
+        .filter((_, i) => i % 2 === 1)
+        .map(Number),
+    );
+    expect(top).toBeGreaterThanOrEqual(buttons.bottom + RING_CARD_GAP - 0.1);
+  });
+
+  it('is whole with no card over it, and never under half its size', () => {
+    expect(ringAbove(550, 300, [])).toBe(HIT_RING);
+    // A card beside the ring, not over it.
+    expect(ringAbove(550, 300, [{ left: 900, top: 0, right: 1000, bottom: 280 }])).toBe(HIT_RING);
+    // A card below the aim point does not count.
+    expect(ringAbove(550, 300, [{ left: 500, top: 320, right: 600, bottom: 400 }])).toBe(HIT_RING);
+    expect(ringAbove(550, 160, [buttons])).toBe(HIT_RING / 2);
+  });
+
+  it('keeps the ring arc under the card too', () => {
+    const above = ringAbove(550, 260, [buttons]);
+    const ys = hitRingPath(0, 550, 260, HIT_RING, null, above)
+      .match(/-?\d+\.\d/g)!
+      .filter((_, i) => i % 2 === 1)
+      .map(Number);
+    expect(Math.min(...ys)).toBeGreaterThan(buttons.bottom);
+  });
+
+  it('turns the slash and breaks the arc off a card the ring cannot shrink under', () => {
+    // A small desktop window: the aim point 35 px under the buttons (seen in the spar e2e).
+    const cards = [buttons];
+    const above = ringAbove(320, 180, cards);
+    expect(above).toBe(HIT_RING / 2);
+    const points = (d: string) => {
+      const n = d.match(/-?\d+\.\d/g)!.map(Number);
+      return n.flatMap((v, i) => (i % 2 === 0 ? [[v, n[i + 1]!] as const] : []));
+    };
+    const on = ([x, y]: readonly [number, number]) =>
+      x > buttons.left - 2 &&
+      x < buttons.right + 2 &&
+      y > buttons.top - 2 &&
+      y < buttons.bottom + 2;
+    const slash = hitSlashPath(45, 320, 180, HIT_RING, null, above, cards);
+    expect(slash).not.toBe('');
+    expect(points(slash).some(on)).toBe(false);
+    expect(points(hitRingPath(45, 320, 180, HIT_RING, null, above, cards)).some(on)).toBe(false);
   });
 });

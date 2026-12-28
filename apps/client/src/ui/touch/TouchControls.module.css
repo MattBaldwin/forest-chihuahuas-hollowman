@@ -339,6 +339,26 @@
   left: calc(100% + 8px);
 }
 
+/* #393: no room beside Use clear of the player: above Use, its right edge on Use's (mirrored:
+   its left on Use's left), so it never runs off the screen. Last, so it beats the rules above. */
+/* No clear place beside or above Use (#393): the in-world tag names it, the button its verb. */
+.button .useName[data-place='none'] {
+  visibility: hidden;
+}
+
+.button .useName[data-place='above'] {
+  top: auto;
+  bottom: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  translate: none;
+}
+
+[data-mirror='true'] .button .useName[data-place='above'] {
+  right: auto;
+  left: 0;
+}
+
 .button[data-primary='true'] .caption {
   color: rgb(255 196 92 / 95%);
 }
@@ -642,4 +662,10 @@
   .button[data-waiting='true']::after {
     animation: none;
   }
+}
+
+/* #393 review: a name that fits on one line with tighter padding keeps to one line. */
+.useName[data-fit='tight'] {
+  padding-inline: 6px;
+  white-space: nowrap;
 }

@@ -1042,12 +1042,15 @@ export function createGameScene({
       });
       // A marker off screen sits on the edge inside the safe area, clear of the touch controls;
       // and (#296 round 10 review) clear of the downed rows and card at the top, which would
-      // otherwise hide another teammate's disc.
+      // otherwise hide another teammate's disc; and (#393) of the HUD's cards, or a marker on
+      // the top edge slid its label under the clock.
       pings.setEdge(safeInsets, () => {
         const boxes = inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : [];
         const stack = document.querySelector('[data-testid="downed-stack"]');
-        return stack ? [...boxes, stack.getBoundingClientRect()] : boxes;
+        const cards = hudCardBoxes();
+        return stack ? [...boxes, ...cards, stack.getBoundingClientRect()] : [...boxes, ...cards];
       });
+      pings.setCards(hudCardBoxes);
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
@@ -1123,7 +1126,7 @@ export function createGameScene({
       // shader programs (the fade is part of a program's key).
       for (const root of gathering.roots) occluders.applyTo(root);
       scene.add(...gathering.roots);
-      marker = createTargetMarker(groundAt);
+      marker = createTargetMarker(groundAt, 0xffffff, () => renderer.three.toneMappingExposure);
       scene.add(marker.mesh);
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).

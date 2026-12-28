@@ -33,15 +33,22 @@ export function firePrompt(
   fireUse: FireUse,
 ): PromptTarget {
   const target = { kind: 'CAMPFIRE', id: fire.entityId } as const;
-  const name = `${FIRE_NAME} · ${fireLeft(fire)}`;
+  const name = FIRE_NAME;
+  const detail = fireLeft(fire);
   if (!fire.lit && fire.fuel > 0) {
     const starter = slotsOf(inventory).find((id) => fireUse(id)?.starter === true);
     return starter
-      ? { target, verb: 'Light', name, act: { intent: { type: 'RELIGHT_FIRE', itemId: starter } } }
-      : { target, verb: 'Light', name, act: { refuse: FIRE_REFUSALS.NOTHING_TO_LIGHT } };
+      ? {
+          target,
+          verb: 'Light',
+          name,
+          detail,
+          act: { intent: { type: 'RELIGHT_FIRE', itemId: starter } },
+        }
+      : { target, verb: 'Light', name, detail, act: { refuse: FIRE_REFUSALS.NOTHING_TO_LIGHT } };
   }
   const room = fire.fuelMax - fire.fuel;
-  if (room <= 0) return { target, verb: 'Feed', name, act: { refuse: FIRE_REFUSALS.FULL } };
+  if (room <= 0) return { target, verb: 'Feed', name, detail, act: { refuse: FIRE_REFUSALS.FULL } };
   let best: string | undefined;
   let bestSeconds = 0;
   let anyFuel = false;
@@ -55,11 +62,18 @@ export function firePrompt(
     }
   }
   if (best)
-    return { target, verb: 'Feed', name, act: { intent: { type: 'ADD_FUEL', itemId: best } } };
+    return {
+      target,
+      verb: 'Feed',
+      name,
+      detail,
+      act: { intent: { type: 'ADD_FUEL', itemId: best } },
+    };
   return {
     target,
     verb: 'Feed',
     name,
+    detail,
     act: { refuse: anyFuel ? FIRE_REFUSALS.FULL : FIRE_REFUSALS.NOTHING_TO_BURN },
   };
 }
@@ -85,7 +99,7 @@ export function fireKey(p: PromptTarget): string {
     : 'refuse' in act
       ? act.refuse
       : `${act.intent.type}:${'itemId' in act.intent ? String(act.intent.itemId) : ''}`;
-  return `${p.target.id}:${p.verb}:${p.name}:${what}`;
+  return `${p.target.id}:${p.verb}:${p.name}:${p.detail ?? ''}:${what}`;
 }
 
 function slotsOf(inventory: InventoryState | null): string[] {

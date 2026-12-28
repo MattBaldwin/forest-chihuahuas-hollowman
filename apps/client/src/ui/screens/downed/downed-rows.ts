@@ -1,4 +1,5 @@
 import type { EntityId, EntityState } from '@fch/protocol';
+import type { ClientGameState } from '../../../state/game-store';
 import { groundDistance } from '../../../comms/ping-aim';
 import { secondsLeft, timeLeft } from '../../../scenes/downed/status-markers';
 
@@ -62,3 +63,20 @@ export function downedTeammates(
   }
   return n;
 }
+
+/** Whether anyone, the local player included, is down. */
+export function anyoneDown(s: ClientGameState): boolean {
+  for (const id in s.entities) if (s.entities[id]!.player?.downed) return true;
+  return false;
+}
+
+const NOBODY: Readonly<Record<EntityId, EntityState>> = Object.freeze({});
+
+/**
+ * The tick and the entities, for the downed rows and card, only while someone is down; a
+ * constant otherwise, so the overlay does not re-render on every snapshot (#393, React #185).
+ */
+export const selectDownedTick = (s: ClientGameState): number => (anyoneDown(s) ? s.tick : 0);
+export const selectDownedEntities = (
+  s: ClientGameState,
+): Readonly<Record<EntityId, EntityState>> => (anyoneDown(s) ? s.entities : NOBODY);
