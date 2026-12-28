@@ -1361,6 +1361,7 @@ export function createGameScene({
           inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
         cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
         cameraInput.fighting = fighting(local, dt);
+        framing.lean(input.takeLean());
         if (input.takeDragged()) framing.yield();
         if (inputModeStore.getState().mode === 'TOUCH' && !aiming && session.prediction) {
           camera.framing(local, drawnYaw, framingView);

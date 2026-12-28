@@ -24,7 +24,7 @@ const BEFORE = 1.6;
 const NEARER = [0.15, 0.7] as const;
 /** What a turn costs (1/rad), and by how much another way has to be better than this one. */
 const TURN = 0.35;
-const BETTER = 0.35;
+const BETTER = 0.55;
 /** One who struck counts as striking for a while (s): two who take turns are both to be seen. */
 const REMEMBERS = 1.5;
 /** One who strikes goes before the nearest when they do by this much more; and as if so much nearer (m). */
@@ -37,7 +37,7 @@ const FORGOTTEN = 0.1;
 const HALF = 0.25;
 const MAN = 1.75;
 /** Having turned one way, it does not turn back for so long (s). */
-export const NO_RETURN = 1.2;
+export const NO_RETURN = 2.2;
 /** There (rad). */
 const THERE = 0.02;
 

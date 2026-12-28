@@ -406,8 +406,12 @@ describe('melee aim assist (#219)', () => {
     c.up(5);
     const cmd = input.sample(1);
     expect(cmd.yaw).toBeCloseTo(0.4);
-    expect(input.state.look.yaw).toBeGreaterThan(0);
-    expect(input.state.look.yaw).toBeLessThan(0.4);
+    // Not at once, which was a jump (#372): the scene's framing is told how far.
+    expect(input.state.look.yaw).toBe(0);
+    const lean = input.takeLean();
+    expect(lean).toBeGreaterThan(0);
+    expect(lean).toBeLessThan(0.4);
+    expect(input.takeLean()).toBe(0);
     // The next command is back on the view.
     expect(input.sample(2).yaw).toBeCloseTo(input.state.look.yaw);
   });
