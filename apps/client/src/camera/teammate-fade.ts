@@ -187,6 +187,9 @@ const HOLDS = 0.33;
 /** They open when less than the first share of the player is left in sight, and close above the second. */
 const IN_THE_WAY = [0.5, 0.67] as const;
 
+/** How much is left of a whole enemy before one who lies on the ground. */
+const FAINT = 0.3;
+
 /**
  * How far the opening in one enemy is open (`Opening`), for what the camera cannot step round
  * (`ClearSide`). The enemy stays solid: faint, they were a man of glass, and struck unseen (#372).
@@ -194,13 +197,23 @@ const IN_THE_WAY = [0.5, 0.67] as const;
 export class EnemyOpening {
   /** 0: closed, 1: open. */
   share = 0;
+  /**
+   * How solid all of it is (1: whole). Before one who lies on the ground it goes faint from head to
+   * foot, and at once: through a hole in a jacket, a head on the grass read as a fault (#372).
+   */
+  solid = 1;
+  private gone = 0;
   private opens = false;
   private hidesFor = 0;
   private clearFor = 0;
   private way = 0;
 
-  /** `seen`: how much of the player they leave in sight. `strikes`: winding up or striking they are whole. */
-  update(seen: number, dt: number, strikes = false): number {
+  /** `inSight`: how much of the player they leave in sight. `strikes`: winding up or striking they are whole. `down`: the player lies there. */
+  update(inSight: number, dt: number, strikes = false, down = false): number {
+    const hides = down && inSight < IN_THE_WAY[this.gone > 0 ? 1 : 0];
+    this.gone = Math.min(1, Math.max(0, this.gone + (hides ? dt : -dt) / OPENS));
+    this.solid = 1 - (1 - FAINT) * smooth(0, 1, this.gone);
+    const seen = down ? 1 : inSight;
     this.hidesFor = seen < IN_THE_WAY[0] && !strikes ? this.hidesFor + dt : 0;
     if (this.hidesFor > CROSSES) this.opens = true;
     this.clearFor = seen > IN_THE_WAY[1] ? this.clearFor + dt : 0;

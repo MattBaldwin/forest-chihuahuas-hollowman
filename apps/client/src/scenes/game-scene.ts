@@ -1357,7 +1357,8 @@ export function createGameScene({
         if (!fade) openings.set(f.character, (fade = new EnemyOpening()));
         const action = entity.combat?.action;
         const strikes = action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK';
-        const share = fade.update(to, dt, strikes);
+        const share = fade.update(to, dt, strikes, downed);
+        f.character.setInTheWay(fade.solid);
         if (share > 0 && face && own?.hipsAt(hipsScratch) && f.character.headAt(headScratch)) {
           f.character.hipsAt(chestScratch);
           const tall = entity.combat?.body?.height ?? PLAYER_HEIGHT;

@@ -15,6 +15,8 @@ import { aimBone } from './ik';
 const HEAD = 0.13;
 const CHEST = 0.16;
 const AIR = 0.28;
+/** What they carry on their back takes this much more, from behind (m). */
+const PACK = 0.22;
 /** From a person's hips to their head (m). */
 const PERSON = 0.66;
 /** It straightens no further back over its hips than this (m, at a person's size). */
@@ -32,6 +34,16 @@ const theirHead = new Vector3();
 const out = new Vector3();
 const from = new Vector3();
 const to = new Vector3();
+const left = new Vector3();
+const right = new Vector3();
+
+/** How far `out` leads to their back (0..1): square to the line between their thighs. */
+function behind({ legs }: Trunk): number {
+  if (!legs || legs.length < 2) return 0;
+  left.setFromMatrixPosition(legs[0]![0].matrixWorld);
+  left.sub(right.setFromMatrixPosition(legs[1]![0].matrixWorld)).setY(0).normalize();
+  return Math.max(0, out.x * left.z - out.z * left.x);
+}
 
 export class StandsOff {
   private readonly own: Trunk;
@@ -89,11 +101,13 @@ export class StandsOff {
     const size = Math.max(1, hips.distanceTo(head) / PERSON);
     // (Low down it bends over nobody: one knee-high claws at a leg.)
     if (head.y < theirHips.y) return 0;
-    let short = this.lacks(head, theirHead, HEAD * (size + 1) + AIR);
+    const pack = PACK * behind(whom);
+    // (It ends under the neck: a head may come nearer over it.)
+    let short = this.lacks(head, theirHead, HEAD * (size + 1) + AIR + pack / 2);
     from.copy(hips).lerp(head, 0.5);
     to.copy(theirHips).lerp(theirHead, 0.5);
     // (The chest goes back half as far as the head does.)
-    short = Math.max(short, 2 * this.lacks(from, to, CHEST * (size + 1) + AIR));
+    short = Math.max(short, 2 * this.lacks(from, to, CHEST * (size + 1) + AIR + pack));
     const stoops = (hips.x - head.x) * out.x + (hips.z - head.z) * out.z;
     return Math.min(short, Math.max(0, stoops + UPRIGHT * size));
   }

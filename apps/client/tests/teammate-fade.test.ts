@@ -115,6 +115,22 @@ describe('enemies in the way of the view (#310)', () => {
       for (const share of seen) expect(o.update(share, 1 / 30)).toBe(0);
     }
   });
+  it('go faint whole, at once and evenly, before one who lies on the ground', () => {
+    const o = new EnemyOpening();
+    let last = 1;
+    for (let f = 0; f < 9; f++) {
+      expect(o.update(0, 1 / 30, true, true)).toBe(0);
+      expect(o.solid).toBeLessThan(last);
+      expect(last - o.solid).toBeLessThan(0.13);
+      last = o.solid;
+    }
+    expect(last).toBeCloseTo(0.3);
+    // Not flipping at the edge, and solid again once the player shows, or is up.
+    o.update(0.6, 1 / 30, false, true);
+    expect(o.solid).toBeCloseTo(0.3);
+    for (let f = 0; f < 10; f++) o.update(1, 1 / 30, false, false);
+    expect(o.solid).toBe(1);
+  });
   it('are never open while they wind up or strike', () => {
     const o = new EnemyOpening();
     expect(run(o, 0, 60, true)).toBe(0);
