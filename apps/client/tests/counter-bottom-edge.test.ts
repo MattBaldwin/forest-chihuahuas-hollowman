@@ -52,7 +52,7 @@ describe('the bottom counter and a marker on the bottom edge', () => {
     );
     const layer = /\.layer\s*\{[^}]*z-index:\s*(\d+)/.exec(css);
     expect(layer, 'the markers’ layer has a z-index').not.toBeNull();
-    expect(COUNTER_Z).toBeLessThan(Number(layer[1]));
+    expect(COUNTER_Z).toBeLessThan(Number(layer![1]));
     expect(COUNTER_Z).toBeGreaterThan(0);
   });
 });
