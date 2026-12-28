@@ -40,11 +40,13 @@ export function lampMap(lamps: readonly Lamp[]): { map: DataTexture; area: Vecto
 /** The nearest lanterns whose light gets to the square metre round a point. */
 export function lampsAt<L extends Lamp>(lamps: readonly L[], x: number, z: number): L[] {
   const off = (l: Lamp) => Math.hypot(l.x - x, l.z - z);
-  return lamps
-    .filter((l) => off(l) < reachOf(l) + SQUARE * Math.SQRT1_2)
-    // Whichever is nearest for its reach.
-    .sort((a, b) => off(a) / reachOf(a) - off(b) / reachOf(b))
-    .slice(0, LAMPS);
+  return (
+    lamps
+      .filter((l) => off(l) < reachOf(l) + SQUARE * Math.SQRT1_2)
+      // Whichever is nearest for its reach.
+      .sort((a, b) => off(a) / reachOf(a) - off(b) / reachOf(b))
+      .slice(0, LAMPS)
+  );
 }
 
 export const LAMP_PARS = /* glsl */ `
