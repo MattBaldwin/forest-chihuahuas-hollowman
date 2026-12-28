@@ -47,6 +47,9 @@ describe('the fall of one struck down (#310)', () => {
           if (now[k] < DOWN) landed[k] ??= f / FPS;
         // On the knees, not on the toes with the knees in the air, and there until the hip is down.
         if (f / FPS > 0.4) expect(now.knee, `the knee at ${f / FPS} s`).toBeLessThan(0.2);
+        // (Its boots held them 5 to 16 cm up at first, and it hung in the air.)
+        if (f / FPS > 0.38 && f / FPS < 0.55)
+          expect(now.knee, `the knee at ${f / FPS} s`).toBeLessThan(0.13);
         if (f / FPS > 0.8)
           for (const foot of ['footL', 'footR'] as const) {
             expect(now[foot], `${foot} at ${f / FPS} s`).toBeLessThan(DOWN);
@@ -88,7 +91,17 @@ describe('the fall of one struck down (#310)', () => {
       view.root.updateMatrixWorld(true);
     };
     for (let f = 0; f < 15; f++) update('NONE');
-    for (let f = 0; f < 60; f++) update('DEFEATED');
+    const knees = new Vector3();
+    for (let f = 0; f < 60; f++) {
+      update('DEFEATED');
+      if (f < 12 || f > 16) continue;
+      // On its knees, its shade is under it and not between the feet behind it.
+      const under = view.footprint({ x: 0, z: 0, ground: 0, radius: 0, height: 0 });
+      view.body.getObjectByName('Hips')!.getWorldPosition(knees);
+      expect(Math.hypot(under.x - knees.x, under.z - knees.z), `shade, frame ${f}`).toBeLessThan(
+        0.1,
+      );
+    }
     const v = new Vector3();
     const bones = [
       'Head',

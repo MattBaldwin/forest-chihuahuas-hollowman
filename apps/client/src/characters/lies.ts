@@ -5,12 +5,16 @@ import type { GroundAt } from './ground-contact';
 /**
  * The contact shadow of a body that lies (#372). It is drawn between the feet; under one struck
  * down that left it beside the body, which looked as if it hovered. As the body goes over, the
- * shadow moves under the hips and grows as long as it lies.
+ * shadow moves under the hips and grows as long as it lies. On its knees too: between the feet it lay
+ * behind the body, and one who knelt hung in the air.
  */
 
 /** The head this far above the hips (m, a grown body): upright, and lying. */
 const UPRIGHT = 0.6;
 const FLAT = 0.12;
+/** The hips this high over the ground (m, a grown body): as it stands, and on its knees. */
+const STANDS = 0.85;
+const KNEELS = 0.6;
 /** How fast it follows the pose (1/s). */
 const RATE = 14;
 /** A lying body's shade: how much longer than wide. */
@@ -38,6 +42,8 @@ const lift = (rise: number, long: number) => Math.asin(Math.min(1, Math.max(-1, 
 export class Lies {
   /** How far it lies: 0 upright .. 1. */
   share = 0;
+  /** How far it is on its knees or lower: 0 standing .. 1. */
+  private kneels = 0;
   private readonly hips: Object3D;
   private readonly head: Object3D;
 
@@ -47,27 +53,32 @@ export class Lies {
   }
 
   /** `down`: it falls or lies; `size`: how tall it is drawn, a person being 1. */
-  update(down: boolean, size: number, dt: number): void {
-    if (!down && this.share === 0) return;
+  update(down: boolean, size: number, groundAt: GroundAt, dt: number): void {
+    if (!down && this.share === 0 && this.kneels === 0) return;
     hips.setFromMatrixPosition(this.hips.matrixWorld);
     head.setFromMatrixPosition(this.head.matrixWorld);
     const u = Math.min(1, Math.max(0, ((head.y - hips.y) / size - FLAT) / (UPRIGHT - FLAT)));
     const to = down ? 1 - u * u * (3 - 2 * u) : 0;
     this.share += (to - this.share) * (1 - Math.exp(-RATE * dt));
-    if (!down && this.share < 0.002) this.share = 0;
+    const under = groundAt?.(hips.x, hips.z) ?? 0;
+    const ground = Number.isFinite(under) ? under : hips.y - STANDS * size;
+    const low = Math.min(1, Math.max(0, (STANDS - (hips.y - ground) / size) / (STANDS - KNEELS)));
+    this.kneels += ((down ? low : 0) - this.kneels) * (1 - Math.exp(-RATE * dt));
+    if (!down && this.share < 0.002 && this.kneels < 0.002) this.share = this.kneels = 0;
   }
 
   /** The shade under it, from the one between its feet. */
   footprint(groundAt: GroundAt, out: Footprint): void {
     const w = this.share;
-    if (w === 0) return;
+    const under = Math.max(w, this.kneels);
+    if (under === 0) return;
     hips.setFromMatrixPosition(this.hips.matrixWorld);
     head.setFromMatrixPosition(this.head.matrixWorld);
     out.alongX = head.x - hips.x;
     out.alongZ = head.z - hips.z;
     out.long = 1 + (LONG - 1) * w;
-    out.x += (hips.x - out.x) * w;
-    out.z += (hips.z - out.z) * w;
+    out.x += (hips.x - out.x) * under;
+    out.z += (hips.z - out.z) * under;
     if (groundAt) out.ground = groundAt(out.x, out.z);
     out.height *= 1 - w;
   }

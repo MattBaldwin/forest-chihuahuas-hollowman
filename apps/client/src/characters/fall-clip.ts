@@ -99,7 +99,8 @@ const KEYS: readonly Key[] = [
     ],
     feet: [66, 60],
   },
-  // On the right knee, a moment later on both: the shins flat on the ground behind them.
+  // On the right knee, a moment later on both: the shins on the ground behind them. (The ankles are higher
+  // than the knees: a boot is thicker than a knee, and its toe held the knees up off the ground.)
   {
     t: 0.3,
     over: [8, 30, 52],
@@ -107,11 +108,11 @@ const KEYS: readonly Key[] = [
     legs: [
       [
         [0.5, -0.7, 0.52],
-        [-0.68, -0.34, -0.64],
+        [-0.7, -0.12, -0.66],
       ],
       [
         [0.36, -0.86, 0.36],
-        [-0.7, -0.06, -0.7],
+        [-0.7, 0.12, -0.7],
       ],
     ],
     arms: [
@@ -128,16 +129,16 @@ const KEYS: readonly Key[] = [
   },
   {
     t: 0.4,
-    over: [14, 36, 56],
+    over: [7, 34, 56],
     turned: [0, -3, 0],
     legs: [
       [
-        [0.26, -0.92, 0.3],
-        [-0.7, -0.05, -0.7],
+        [0.12, -1, 0.14],
+        [-0.7, 0.12, -0.7],
       ],
       [
         [0.2, -0.94, 0.26],
-        [-0.7, -0.04, -0.7],
+        [-0.7, 0.14, -0.7],
       ],
     ],
     arms: [
@@ -161,11 +162,11 @@ const KEYS: readonly Key[] = [
     legs: [
       [
         [-0.42, -0.62, 0.66],
-        [-0.76, -0.05, -0.64],
+        [-0.76, 0.11, -0.64],
       ],
       [
         [-0.5, -0.56, 0.66],
-        [-0.76, -0.03, -0.64],
+        [-0.76, 0.12, -0.64],
       ],
     ],
     arms: [
@@ -188,11 +189,11 @@ const KEYS: readonly Key[] = [
     legs: [
       [
         [-0.62, -0.3, 0.74],
-        [-0.9, -0.12, -0.4],
+        [-0.9, -0.02, -0.4],
       ],
       [
         [-0.7, -0.1, 0.7],
-        [-0.86, -0.03, -0.5],
+        [-0.86, 0.06, -0.5],
       ],
     ],
     arms: [

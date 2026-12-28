@@ -1223,7 +1223,12 @@ export class CharacterView {
       this.bodyContact[this.combatIndex] === true &&
       this.combatWeight > 0.5;
     this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt, authored);
-    this.lies?.update(input.action === 'DEFEATED' && !airborne, this.root.scale.y, dt);
+    this.lies?.update(
+      input.action === 'DEFEATED' && !airborne,
+      this.root.scale.y,
+      this.groundAt,
+      dt,
+    );
     if (!airborne) {
       let planted = 0;
       for (let i = 0; i < STATE_COUNT; i++) planted += this.plants[i]! * this.weights[i]!;
