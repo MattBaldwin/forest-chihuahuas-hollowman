@@ -41,6 +41,29 @@ def _image(name, size, colour):
     return im
 
 
+def woven(rest, on, col, draw):
+    """A cloth's pattern drawn from where each texel lies in it. The rays from a light mesh fan out at its
+    edges, and a line drawn from where they land zigzags: so the places are evened out first, in each piece
+    of the texture by itself. And a thread is thinner than a texel: nine samples, or it breaks into steps."""
+    out = col.copy()
+    pieces, _ = ndimage.label(on)
+    for k, box in enumerate(ndimage.find_objects(pieces), 1):
+        box = tuple(slice(max(0, b.start - 1), b.stop + 1) for b in box)
+        m = pieces[box] == k
+        if m.sum() < 4:
+            continue
+        q = np.where(m[..., None], rest[box], 0)
+        w = ndimage.gaussian_filter(m.astype(float), 2.5, truncate=3) + 1e-9
+        soft = np.stack([ndimage.gaussian_filter(q[..., i].astype(float), 2.5, truncate=3) / w for i in range(3)], -1)
+        ij = ndimage.distance_transform_edt(~m, return_indices=True)[1]
+        q = np.where(np.abs(q - soft).max(-1, keepdims=True) > 0.02, q, soft)  # but not across a real gap
+        q = q[ij[0], ij[1]]
+        dy, dx = (np.clip(d, -0.004, 0.004) for d in np.gradient(q, axis=(0, 1))) if min(m.shape) > 2 else (0 * q, 0 * q)
+        c = col[box]
+        out[box][m] = np.mean([draw((q + dy * a + dx * b)[m], c[m]) for a in (-1 / 3, 0, 1 / 3) for b in (-1 / 3, 0, 1 / 3)], 0)
+    return out
+
+
 def _pixels(im):
     a = np.empty(im.size[0] * im.size[1] * 4, np.float32)
     im.pixels.foreach_get(a)
@@ -219,7 +242,7 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
             run("EMIT", "rest", h, l, 1)
             rest = _pixels(im["rest"])[..., :3]
             on = rest[..., 1] > -5
-            redo.append((on, rest[on], texels[l.name]))
+            redo.append((on, rest, texels[l.name]))
     # shade: the light models shade each other
     for o in everything:
         o.hide_render = o not in lows and o not in strips
@@ -242,7 +265,10 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
     col, nor, occ = (_pixels(im[k]) for k in ("color", "normal", "ao"))
     mask = nor[..., 2] > 0.01
     for on, rest, draw in redo:
-        col[on, :3] = draw(rest, col[on, :3])
+        if getattr(draw, "woven", False):
+            col[..., :3] = woven(rest, on, col[..., :3], draw)
+        else:
+            col[on, :3] = draw(rest[on], col[on, :3])
     shade = 1 - ao * (1 - ndimage.gaussian_filter(spread(occ[..., 0], mask), 0.7))
     c = spread(col[..., :3], mask)
     c = np.stack([c[..., 0] * shade, c[..., 1] * shade**1.12, c[..., 2] * shade**1.18], -1)

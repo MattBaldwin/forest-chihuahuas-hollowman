@@ -29,6 +29,10 @@ function textures(): KTX2Loader {
   return shared;
 }
 
+/** By night, how bright a person may get untouched, and how much brighter than that at most (linear). */
+const KNEE = '0.25';
+const ROOM = '0.55';
+
 /** Who is painted alike shares one copy, until it is thrown away. */
 const loaded = new Map<string, Promise<Paint>>();
 export function loadPaint(color: string, relief: string): Promise<Paint> {
@@ -68,6 +72,15 @@ async function load(color: string, relief: string): Promise<Paint> {
  * where the picture's own light and dark have to carry the shape. `ltNear` is 1 up close.
  */
 const CALM: readonly (readonly [string, string])[] = [
+  // A flashlight up close is brighter than the picture can show, and pale skin and cloth came out
+  // white alike. What is too bright comes down as one colour, not each part of it by itself.
+  [
+    '#include <opaque_fragment>',
+    `float ltTop = max( outgoingLight.r, max( outgoingLight.g, outgoingLight.b ) );
+  float ltOver = max( ltTop - ${KNEE}, 0.0 );
+  outgoingLight *= mix( ( ltTop - ltOver + ltOver / ( 1.0 + ltOver / ${ROOM} ) ) / max( ltTop, 0.001 ), 1.0, ltFine > 1.5 ? 1.0 : ltDay );
+  #include <opaque_fragment>`,
+  ],
   // (Not a number in the text: with it, everyone painted is one program, however bright their edge.)
   ['* 1.000 * ltBroad', '* ltEdge * ltBroad'],
   // On something small and dark the moon's edge would cover a whole shoulder: there it is a thin line.
