@@ -498,6 +498,7 @@ export class LookTrial {
       flat?: boolean;
       /** It covers the ground: the last few metres before the camera are never squeezed. */
       cover?: boolean;
+      second?: number;
     } = {},
   ): void {
     const { flat = false } = o;
@@ -1179,6 +1180,8 @@ export class LookTrial {
           cover: true,
           casters: [this.low(fern(`fern${i}`, 0.95, FERN, 2), leaves)],
           castWithin: 13,
+          // Plainer yet, its leaves are single blades: a star.
+          second: this.feet === FEET.low ? 6 : 14,
         },
       ),
     );
