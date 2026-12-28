@@ -294,6 +294,19 @@ for (let i = -settle; i < total; i++) {
     );
   }
   await step(1000 / FPS);
+  // The page's own animations and transitions run by the wall clock, and a frame takes many times its
+  // length to draw here: they are held, and go on by the film's time.
+  await page.evaluate((ms) => {
+    const held = ((window as unknown as { __HELD__?: Map<Animation, number> }).__HELD__ ??=
+      new Map());
+    for (const a of document.getAnimations()) {
+      const t = held.has(a) ? held.get(a)! + ms : 0;
+      held.set(a, t);
+      a.pause();
+      a.currentTime = t;
+      if (t >= Number(a.effect?.getComputedTiming().endTime)) a.finish();
+    }
+  }, 1000 / FPS);
   if (i < 0) continue;
   await page.screenshot({
     path: join(out, `${String(i).padStart(4, '0')}.jpg`),
