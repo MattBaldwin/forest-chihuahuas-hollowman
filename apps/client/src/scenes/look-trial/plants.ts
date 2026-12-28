@@ -210,18 +210,17 @@ function crown(
   for (const b of balls) b.dispose();
 }
 
-/** The masses alone, a little fuller: what a crown's shadow is cast from. */
+/**
+ * The masses alone, a little fuller: what a crown's shadow is cast from. Plain solids of the same
+ * bulk: a shadow's edge is softer than their corners.
+ */
 function masses(puffs: readonly Puff[], size: number): BufferGeometry {
   const b = new Builder();
-  const balls = [
-    new IcosahedronGeometry(size, 1),
-    new IcosahedronGeometry(size * 1.14, 0),
-  ] as const;
-  const largest = Math.max(...puffs.map((p) => p.r));
+  const ball = new IcosahedronGeometry(size * 1.14, 0);
+  const pos = ball.attributes.position!;
   const white = c('#fff');
   const dir = V();
-  for (const p of puffs) {
-    const pos = balls[p.r < largest * 0.5 ? 1 : 0].attributes.position!;
+  for (const p of puffs)
     for (let i = 0; i < pos.count; i++) {
       dir.fromBufferAttribute(pos, i);
       const at = V(dir.x, dir.y * p.flat, dir.z)
@@ -229,8 +228,7 @@ function masses(puffs: readonly Puff[], size: number): BufferGeometry {
         .add(p.at);
       b.index.push(b.vertex(at, dir, white, SOLID.u, SOLID.v));
     }
-  }
-  for (const b of balls) b.dispose();
+  ball.dispose();
   return b.geometry();
 }
 
@@ -416,6 +414,8 @@ function spray(
   wide: number,
   color: Color,
   wind: number,
+  /** Where it starts, if not the same: one long spray for a whole bough is dark at the trunk. */
+  foot = color,
 ): void {
   const [u0, v0] = LEAF_CELL.bough;
   const flip = Math.sin(at.x * 91 + at.y * 57 + at.z * 73) < 0 ? -1 : 1;
@@ -430,7 +430,7 @@ function spray(
     const v = b.vertex(
       at,
       axis,
-      color,
+      f ? color : foot,
       u0 + 0.004 + f * 0.488,
       v0 + 0.25 + j * flip * 0.2,
       wind * (0.4 + 0.6 * f),
@@ -535,7 +535,8 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       // One spray to a bough, and low down every fifth left to its neighbours.
       if (i % 5 === 4 && q.t < 0.5) return;
       axis.copy(out).setY(slope(0.45)).normalize();
-      spray(leaves, point(0, at), axis, q.len * 1.05, q.len * 0.2 + 0.12, hue(0.6), 0.4);
+      const foot = hue(0.12).clone();
+      spray(leaves, point(0, at), axis, q.len * 1.05, q.len * 0.2 + 0.12, hue(0.95), 0.4, foot);
       return;
     }
     if (detail === 0) {
@@ -624,6 +625,8 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       }
     axis.copy(out).setY(slope(0.8)).normalize();
     const from = detail ? 0.28 : 0.56;
+    // The long one starts as dark as those it stands for, or the tree pales with the distance.
+    const base = hue(detail ? 0.42 : 0.95).clone();
     spray(
       leaves,
       point(from, at),
@@ -632,11 +635,15 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       (q.len * (1.04 - from) + 0.12) * (detail ? 0.24 : 0.3),
       hue(0.95),
       0.8,
+      base,
     );
   });
   // Short growth against the trunk, crossing in front of it: no bare pole from any side.
-  const inner = [46, 34, 24][detail]!;
+  // The same at every distance, or needles jump from beside the trunk to across it.
+  const inner = 46;
   for (let k = 0; k < inner; k++) {
+    if (detail && k % 4 === 3) continue;
+    if (detail === 2 && k % 4 === 1) continue;
     const t = 0.08 + (0.88 * (k + 0.5)) / inner;
     const turn = phase + k * 2.4;
     const own = Math.sin(k * 7.3 + phase);
@@ -645,7 +652,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     const y = s.clear + (s.height - s.clear) * t;
     // Level with the eye a sprig across the trunk looks pasted on.
     if (s.height > 6 && y < 5) continue;
-    const long = (0.4 + 0.34 * s.spread * (1 - t)) * (1 + 0.25 * own) * [1, 1.2, 1.5][detail]!;
+    const long = (0.4 + 0.34 * s.spread * (1 - t)) * (1 + 0.25 * own) * [1, 1, 1.35][detail]!;
     axis
       .copy(out)
       .multiplyScalar(0.6)
@@ -803,6 +810,73 @@ export function shrub(
   return b.geometry();
 }
 
+/**
+ * A frond near the eye: every leaflet a shape of its own where the picture of one (`frond`) has it.
+ * From there a picture's edge is stairs or, sharpened, a saw; these are as smooth as a blade.
+ */
+function leaflets(
+  b: Builder,
+  rng: Rng,
+  tint: (t: number, into: Color) => Color,
+  f: { rib: (t: number) => Vector3; out: Vector3; side: Vector3; len: number },
+): void {
+  const color = new Color();
+  const pairs = 12;
+  // Along the rib and to its side, both in shares of the frond's length, and how far it hangs.
+  const spot = (t: number, w: number, hang = 0) => {
+    const p = f.rib(Math.min(1, t)).addScaledVector(f.side, w * f.len);
+    if (t > 1) p.addScaledVector(f.out, (t - 1) * f.len * 0.7);
+    p.y -= (Math.abs(w) * 0.26 + hang) * f.len;
+    return p;
+  };
+  const vertex = (t: number, w: number, tone: number, up = 0, hang = 0) => {
+    const n = V(0, 1, 0)
+      .addScaledVector(f.out, 0.45 + up)
+      .addScaledVector(f.side, Math.sign(w) * 0.35)
+      .normalize();
+    tint(0.1 + 0.8 * Math.min(1, t), color).multiplyScalar(tone);
+    return b.vertex(spot(t, w, hang), n, color, SOLID.u, SOLID.v, 0.6 * Math.min(1, t));
+  };
+  const at = (k: number) => 0.09 + (0.88 * k) / (pairs - 1);
+  for (let k = 0; k < pairs; k++) {
+    const t = at(k);
+    const reach =
+      0.235 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.3 * t) + 0.012;
+    for (const j of [-1, 1]) {
+      const long = reach * rng.float(0.9, 1.08);
+      const lean = 0.32 + 0.5 * t + rng.float(-0.05, 0.05);
+      const wide = Math.min(0.036, 0.2 * long + 0.012);
+      const tone = 1 + 0.2 * t + (j < 0 ? 0.08 : 0) + rng.float(-0.09, 0.09);
+      const turn = rng.float(-0.25, 0.25);
+      // Narrow at the rib, broad before the middle, round to a tip that curves on along the frond.
+      const point = (u: number, w: number, shade: number) =>
+        vertex(
+          t + long * u * (lean + 0.35 * u * u) + w * wide,
+          j * (0.004 + long * u * (1 - 0.1 * u)),
+          tone * shade,
+          turn + w * 0.3,
+          0.12 * long * u * u,
+        );
+      const foot = point(0, 0, 0.66);
+      const [a, c] = [point(0.34, -1, 0.95), point(0.3, 1, 0.9)];
+      const tip = point(1, 0, 1.26);
+      // Out at the frond's end they are a few centimetres long.
+      if (k > 7) {
+        b.index.push(foot, a, c, a, tip, c);
+        continue;
+      }
+      const [d, e] = [point(0.74, -0.72, 1.14), point(0.7, 0.72, 1.08)];
+      b.index.push(foot, a, c, a, d, e, a, e, c, d, tip, e);
+    }
+  }
+  // The rib, a little proud of them and paler.
+  const rib = [0, 0.25, 0.5, 0.75, 1].map((t) =>
+    [-1, 1].map((j) => vertex(t, j * 0.0075 * (1.05 - t), 1.35, 0, -0.004)),
+  );
+  for (let k = 1; k < rib.length; k++)
+    b.quad(rib[k - 1]![0]!, rib[k - 1]![1]!, rib[k]![1]!, rib[k]![0]!);
+}
+
 /** A fern: fronds arching out of one crown, the young ones upright in the middle. */
 export function fern(
   seed: string,
@@ -811,6 +885,8 @@ export function fern(
   detail: Detail = 0,
 ): BufferGeometry {
   const rng = createRng(seed);
+  // Their own numbers, so that the fronds stand alike in every model.
+  const own = createRng(`${seed}/leaflets`);
   const b = new Builder();
   const tint = ramp(colors);
   const color = new Color();
@@ -823,13 +899,19 @@ export function fern(
     const out = V(Math.cos(a), 0, Math.sin(a));
     const side = V(-Math.sin(a), 0, Math.cos(a));
     const base = b.count;
-    const steps = [5, 3, 2][detail]!;
-    for (let k = 0; k < steps; k++) {
-      const t = k / (steps - 1);
-      const mid = V(0, len * (rise * t - 0.82 * rise * t * t), 0).addScaledVector(
+    const rib = (t: number) =>
+      V(0, len * (rise * t - 0.82 * rise * t * t), 0).addScaledVector(
         out,
         len * t * (0.95 - 0.22 * rise * (1 - t)),
       );
+    if (!detail) {
+      leaflets(b, own, tint, { rib, out, side, len });
+      continue;
+    }
+    const steps = [0, 3, 2][detail]!;
+    for (let k = 0; k < steps; k++) {
+      const t = k / (steps - 1);
+      const mid = rib(t);
       for (const j of [-1, 0, 1]) {
         const p = mid.clone().addScaledVector(side, j * len * 0.27);
         p.y -= Math.abs(j) * len * 0.07;
@@ -912,14 +994,23 @@ export function grass(
   return b.geometry();
 }
 
-/** A low rosette of broad leaves: each on its stalk, widest below the middle, drawn out to a point. */
-export function rosette(seed: string, size: number, colors: LeafColors, steps = 9): BufferGeometry {
+/**
+ * A low rosette of broad leaves: each on its stalk, widest below the middle, drawn out to a point.
+ * `flat` leaves have no rib: for their shadow, and from so far off that a rib is under a pixel.
+ */
+export function rosette(
+  seed: string,
+  size: number,
+  colors: LeafColors,
+  steps = 9,
+  flat = false,
+): BufferGeometry {
   const rng = createRng(seed);
   const b = new Builder();
   const tint = ramp(colors);
   const color = new Color();
   const near = steps > 4;
-  const across = near ? [-1, -0.5, 0, 0.5, 1] : [-1, 0, 1];
+  const across = near ? [-1, -0.5, 0, 0.5, 1] : flat ? [-1, 1] : [-1, 0, 1];
   const last = across.length;
   const count = 12;
   for (let i = 0; i < count; i++) {
@@ -949,7 +1040,8 @@ export function rosette(seed: string, size: number, colors: LeafColors, steps = 
           .addScaledVector(side, -j * 0.42)
           .addScaledVector(out, 0.55 * t)
           .normalize();
-        tint(0.16 + 0.4 * t + (j ? 0.1 * Math.abs(j) : 0.26 * (1 - t)) + tone, color);
+        // Dark down in its heart, where the stalks are, and its young leaves the lightest.
+        tint(0.04 + 0.5 * t + 0.2 * young + (j ? 0.1 * Math.abs(j) : 0.2 * t) + tone, color);
         b.vertex(p, n, color, SOLID.u + VEINED * j, SOLID.v + VEINED * (0.05 + 0.9 * t), 0.25 * t);
       }
     }
@@ -1157,7 +1249,7 @@ export function fallen(
     const steps = detail ? [0, 0.45, 1] : [0, 0.12, 0.3, 0.5, 0.7, 0.87, 1];
     const rows = steps.map((t) => {
       const w = Math.sin(Math.PI * t ** 0.8) ** 0.8;
-      return [-1, 0, 1].map((k) =>
+      return (detail ? [-1, 1] : [-1, 0, 1]).map((k) =>
         b.vertex(
           spot(t, k * w),
           n
@@ -1172,7 +1264,7 @@ export function fallen(
       );
     });
     for (let k = 1; k < rows.length; k++)
-      for (const q of [0, 1]) {
+      for (let q = 0; q < rows[k]!.length - 1; q++) {
         const [u, v] = [rows[k - 1]!, rows[k]!];
         b.index.push(u[q]!, u[q + 1]!, v[q + 1]!, u[q]!, v[q + 1]!, v[q]!);
       }

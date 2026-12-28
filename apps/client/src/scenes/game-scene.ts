@@ -589,6 +589,7 @@ export function createGameScene({
         assets,
         session,
         shadows: quality.shadows,
+        stout: lookTrial(location.search),
       });
       // Gatherables fade like the plants they stand among, which also keeps them on the same
       // shader programs (the fade is part of a program's key).

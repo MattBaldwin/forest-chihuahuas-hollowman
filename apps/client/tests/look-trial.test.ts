@@ -8,6 +8,7 @@ import {
   MeshBasicMaterial,
   PerspectiveCamera,
   Raycaster,
+  Sphere,
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -27,6 +28,7 @@ import { drawn, HALF_VIEW, views } from '../src/scenes/look-trial/lures';
 import {
   hanging,
   leaveTraces,
+  OWNERS,
   lures,
   rag,
   stickman,
@@ -152,6 +154,100 @@ describe('look trial (#315)', () => {
     camera.rotation.y = Math.PI;
     scatter.update(camera);
     expect(near!.count + far!.count).toBeLessThan(26);
+  });
+
+  it('changes models evenly to the end at any frame rate, so nothing shows for one picture', () => {
+    for (const rate of [20, 24, 30, 47, 60, 120]) {
+      const crop = { ...line(), from: 13, takes: 0.7, levels: [line().levels[1]!], casters: [] };
+      const scatter = new Scatter(1, 0);
+      scatter.add(crop);
+      const [mesh] = scatter.root.children as InstancedMesh[];
+      const camera = new PerspectiveCamera(50, 1, 0.1, 200);
+      /** How much of a thing is there, by what the shader is told (`lurks`). */
+      const whole = (k: number) => {
+        const swap = mesh!.geometry.getAttribute('aSwap').array[k]!;
+        // As the graphics card has it, in single precision.
+        expect(Math.abs(swap)).toBeLessThan(Math.fround(1.9995));
+        const t = Math.abs(swap) > 1 ? Math.abs(swap) - 1 : Math.abs(swap);
+        return swap === 0 ? 1 : swap > 0 ? t : 1 - t;
+      };
+      const seen = new Map<number, number[]>();
+      for (let i = 0; i < 4 * rate; i++) {
+        // To where it leaves, and back to where it comes again.
+        camera.position.z = i < 2 * rate ? (-2 * i) / rate : -4 + (2 * (i - 2 * rate)) / rate;
+        scatter.update(camera, 1 + i / rate);
+        const there = new Set<number>();
+        for (let k = 0; k < mesh!.count; k++) {
+          const z = mesh!.instanceMatrix.array[k * 16 + 14]!;
+          there.add(z);
+          if (!seen.has(z))
+            seen.set(
+              z,
+              Array.from({ length: i }, () => 0),
+            );
+          seen.get(z)!.push(whole(k));
+        }
+        for (const [z, shares] of seen) if (!there.has(z)) shares.push(0);
+      }
+      const step = 1 / rate / 0.7 + 0.02;
+      const near = [...seen].filter(([z]) => z < -9 && z > -22);
+      expect(near.length).toBeGreaterThan(5);
+      for (const [z, shares] of near)
+        shares.forEach((s, i) => {
+          if (i > 1)
+            expect(Math.abs(s - shares[i - 1]!), `${rate}/s, ${z}, ${i}`).toBeLessThan(step);
+        });
+    }
+  });
+
+  it('gives way to others who come while the player stands still, the ground at the feet last', () => {
+    const camera = new PerspectiveCamera(50, 1, 0.1, 200);
+    const scatter = new Scatter(1, 0, 100_000);
+    const at = (z: number) => {
+      const m = line();
+      m.matrices.forEach((_, i) => i % 16 === 14 && (m.matrices[i] = z - (i >> 4) * 0.01));
+      return m.matrices;
+    };
+    const [fine, plain] = [20, 10].map((n) => new BoxGeometry(1, 1, 1, n, n, n)) as [
+      BoxGeometry,
+      BoxGeometry,
+    ];
+    const bare = (over: object, z: number) => ({
+      ...line(),
+      casters: [],
+      levels: [
+        { geometry: fine, until: 12 },
+        { geometry: plain, until: 60 },
+      ],
+      matrices: at(z).slice(0, 80),
+      colors: new Float32Array(15).fill(1),
+      ...over,
+    });
+    scatter.add(bare({ floor: 4 }, -3)); // at the feet
+    scatter.add(bare({ keep: 6 }, -5)); // what people made
+    scatter.add(bare({}, -8));
+    const fines = () =>
+      scatter.root.children.filter((_, i) => i % 2 === 0).map((m) => (m as InstancedMesh).count);
+    let now = 0;
+    const after = (others: number) => {
+      scatter.others = others;
+      for (let i = 0; i < 100; i++) scatter.update(camera, (now += 0.1));
+      return fines();
+    };
+    expect(after(0)).toEqual([5, 5, 5]);
+    // 15 things: 4800 triangles fine, 1200 plain.
+    expect(after(40_000)).toEqual([5, 5, 0]);
+    expect(after(50_000)).toEqual([0, 5, 0]);
+    expect(after(70_000)).toEqual([0, 5, 0]);
+    // What stands behind the camera costs nothing; what is ahead does.
+    const body = (z: number) => [{ sphere: new Sphere(new Vector3(0, 0, z), 1), cost: 40_000 }];
+    scatter.apart = body(30);
+    const behind = after(0);
+    scatter.apart = body(-30);
+    expect([behind, after(0)]).toEqual([
+      [5, 5, 5],
+      [5, 5, 0],
+    ]);
   });
 
   it('casts by where a shadow falls, not by where the thing stands', () => {
@@ -496,6 +592,22 @@ describe('look trial: the menu choice and the walk', () => {
       for (const b of left.slice(i + 1))
         expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(5.4);
     });
+  });
+
+  it('never lines the way with one thing over and over', () => {
+    const left = leaveTraces(grove(), TRAIL_LINE);
+    // Beside the trail, the next of a kind is far out of sight; lanterns are lights to walk by.
+    const by = left.filter((o) => trailDistance(o.x, o.z) < 5 && o.kind !== 'lanternPost');
+    for (const a of by)
+      for (const b of by)
+        if (a !== b && a.kind === b.kind)
+          expect(Math.hypot(a.x - b.x, a.z - b.z), a.kind).toBeGreaterThan(30);
+    const lamps = left.filter((o) => o.kind === 'lanternPost' && trailDistance(o.x, o.z) < 5);
+    expect(lamps.length).toBeLessThan(2);
+    // At the tower's foot, a few people's boots, and no two the same.
+    expect(OWNERS.length).toBeGreaterThan(3);
+    expect(OWNERS.length).toBeLessThan(7);
+    expect(new Set(OWNERS.map(({ size, dye }) => `${size} ${dye}`)).size).toBe(OWNERS.length);
   });
 
   it('shows something to walk towards from anywhere, whichever way you look', () => {

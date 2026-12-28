@@ -30,6 +30,8 @@ export interface ResourceNodeViewOptions {
   shadows?: boolean;
   /** How much higher than the simulation's ground the drawn one lies at a point (#315). */
   lift?: (x: number, z: number) => number;
+  /** Thin things drawn thick enough to hold from a distance (#315). */
+  stout?: boolean;
 }
 
 export interface ResourceNodeView {
@@ -88,7 +90,7 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
   const geometries: BufferGeometry[] = [];
   const counts = kinds.map((d) => opts.nodes.filter((n) => n.node === d.id).length);
   const meshes = kinds.map((def, k) => {
-    const geometry = buildNodeGeometry(def);
+    const geometry = buildNodeGeometry(def, opts.stout);
     geometries.push(geometry);
     const mesh = new InstancedMesh(geometry, pairs[nodeSurface(def.form)]!, counts[k]!);
     mesh.name = `resource-node:${def.id}`;

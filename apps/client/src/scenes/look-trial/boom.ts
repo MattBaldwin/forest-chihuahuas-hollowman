@@ -8,6 +8,8 @@ export interface Block {
   r: number;
   /** How high it reaches; a trunk has no end. */
   top?: number;
+  /** Where the camera may come nearer than `NEAREST`, how near (m). */
+  nearest?: number;
 }
 
 /** The camera stops this far in front of a block (m), but never nearer to the player than this. */
@@ -29,8 +31,6 @@ const smooth = (from: number, to: number, x: number) => {
  */
 const PASSING = 0.33;
 const ASIDE = 1;
-/** The camera is as far in as it goes while the bark is from the first to the second behind (m). */
-const WORST = [NEAREST, NEAREST + CLEAR] as const;
 /** Blocks this close behind one another count as one, and hardly at all from the second on (m). */
 const PAIR = [3.3, 4.6] as const;
 
@@ -50,12 +50,14 @@ export function boomPast(
 ): number {
   const flat = Math.hypot(dx, dz);
   if (flat < 0.05) return want;
-  const full = Math.log(want / NEAREST);
-  if (full <= 0) return want;
-  const far = full / PASSING + WORST[1];
-  const near: { along: number; peak: number }[] = [];
-  let press = 0;
+  const near: { along: number; peak: number; least: number }[] = [];
+  let [press, most] = [0, 0];
   for (const t of blocks) {
+    // The camera is as far in as it goes while the bark is from `least` to `CLEAR` more behind.
+    const least = t.nearest ?? NEAREST;
+    const full = Math.log(want / least);
+    if (full <= 0) continue;
+    const far = full / PASSING + least + CLEAR;
     const [x, z] = [t.x - ox, t.z - oz];
     if (Math.abs(x) > far + t.r || Math.abs(z) > far + t.r) continue;
     // How far behind the player its bark is, and how far beside the way back to the camera.
@@ -70,41 +72,60 @@ export function boomPast(
     const slope = ASIDE / Math.max(1, Math.hypot(x, z) / 3.6);
     const peak = full - slope * (Math.max(0, beside) + front) - 2 * over;
     if (peak <= 0) continue;
-    const off = Math.max(0, WORST[0] - along, along - WORST[1]);
+    const off = Math.max(0, least - along, along - least - CLEAR);
     // As it falls behind, the camera goes out no faster than it came in, and never past it.
-    const stop = Math.log(want / Math.max(NEAREST, (along - CLEAR) / flat));
-    const need = along > WORST[0] ? Math.max(full - PASSING * off, stop) : full - PASSING * off;
+    const stop = Math.log(want / Math.max(least, (along - CLEAR) / flat));
+    const need = along > least ? Math.max(full - PASSING * off, stop) : full - PASSING * off;
     press = Math.max(press, need - (full - peak));
-    near.push({ along, peak });
+    most = Math.max(most, full);
+    near.push({ along, peak, least });
   }
   // One past, the next not yet behind: in between it would go out only to come in again.
   for (const a of near)
     for (const b of near)
-      if (a.along > WORST[1] && b.along < WORST[0])
+      if (a.along > a.least + CLEAR && b.along < b.least)
         press = Math.max(
           press,
           Math.min(a.peak, b.peak) * (1 - smooth(...PAIR, a.along - b.along)),
         );
-  return want * Math.exp(-Math.min(full, press));
+  return want * Math.exp(-Math.min(most, press));
 }
 
-/** A long, low thing as a row of round ones: `hold` is half its width, its height, half its depth. */
+/** Higher than this (m) the camera, near the player, cannot look over it. */
+export const HEAD_HIGH = 1.6;
+/** Before what is that high it may come this near to the player (m), instead of behind it. */
+const CLOSE = 0.7;
+/** And there nobody walks up closer than this (m), or there would be no room in between. */
+export const STAND_OFF = 0.45;
+
+/**
+ * A big thing as round ones: `hold` is half its width, its height, half its depth. A low one is a
+ * row; a tall one has them along all its sides, so that the camera is kept from its corners too.
+ */
 export function rowOf(
   at: { x: number; z: number; yaw: number; size: number },
   y: number,
   hold: readonly [number, number, number],
 ): Block[] {
   const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
-  const r = Math.min(w, d);
-  const long = Math.max(w, d) - r;
-  const n = Math.ceil(long / (r * 0.8));
-  // Along its x or its z, turned about the upright axis the way the scene turns it.
-  const [ux, uz] =
-    w > d ? [Math.cos(at.yaw), -Math.sin(at.yaw)] : [Math.sin(at.yaw), Math.cos(at.yaw)];
-  return Array.from({ length: 2 * n + 1 }, (_, i) => {
-    const s = n ? (long * (i - n)) / n : 0;
-    return { x: at.x + ux * s, z: at.z + uz * s, r, top: y + h };
-  });
+  const tall = h > HEAD_HIGH;
+  const r = Math.min(w, d) * (tall ? 0.5 : 1);
+  const line = (half: number) => {
+    const n = Math.ceil((half - r) / (r * 0.8));
+    return Array.from({ length: 2 * n + 1 }, (_, i) => (n ? ((half - r) * (i - n)) / n : 0));
+  };
+  const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
+  const more = tall ? { nearest: CLOSE } : {};
+  // Along its x and its z, turned about the upright axis the way the scene turns it.
+  return line(w).flatMap((a) =>
+    line(d).map((b) => ({
+      x: at.x + a * cos + b * sin,
+      z: at.z - a * sin + b * cos,
+      r,
+      top: y + h,
+      ...more,
+    })),
+  );
 }
 
 /** How far above the drawn ground the camera stays (m), and how much of that the camera adds. */
@@ -136,8 +157,8 @@ export function boomOver(
   return Math.max(Math.min(want, SLIDES), boom);
 }
 
-/** How quickly the camera follows where it should be (1/s): a third of a second for a whole move. */
-const FOLLOWS = 20;
+/** How quickly the camera follows where it should be (1/s): half a second for a whole move. */
+const FOLLOWS = 13;
 /** But never quicker than this (logarithm of the distance, 1/s): a tenth nearer in a thirtieth. */
 const QUICKEST = 3.2;
 /** Longer than this between two pictures (s), or a clock set back, and it is simply there. */
