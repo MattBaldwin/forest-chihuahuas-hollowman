@@ -89,6 +89,7 @@ export const PART_LABEL: Record<PartCase, string> = {
   coverFarShade: 'Cover: one shadow sample from 15 m',
   // Its block of everything on is "grass: opaque, as now" (the page has `&grass=opaque`).
   grassOpaque: 'Grass: before',
+  drawOrder: 'order=near',
 };
 
 /** Standing in the game before the first block: its first half minute is not like the rest. */

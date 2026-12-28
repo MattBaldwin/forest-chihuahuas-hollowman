@@ -127,6 +127,12 @@ async function boot(): Promise<void> {
             monitor,
             preset: preset.level,
           });
+        // Speed test 5 (#412): the forest's cures, a reload between its halves.
+        if (mode === 'test5')
+          return (await import('./engine/perf/test5')).speedTest5({
+            monitor,
+            preset: preset.level,
+          });
         return mode
           ? new Benchmark({ mode, preset: preset.level, monitor, seed: SINGLE_PLAYER_SEED })
           : null;

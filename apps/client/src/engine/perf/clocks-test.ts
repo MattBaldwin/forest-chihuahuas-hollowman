@@ -69,10 +69,13 @@ export const SLOW_CASES: readonly SlowCase[] = [
 ];
 export const AS_IS = 'As is';
 /** The rows in order: "as is" before each case and after the last. */
-export const SLOW_ROWS: readonly SlowCase[] = [
-  ...SLOW_CASES.flatMap((c) => [{ label: AS_IS, parts: [] }, c]),
+export const rowsOf = (cases: readonly SlowCase[]): readonly SlowCase[] => [
+  ...cases.flatMap((c) => [{ label: AS_IS, parts: [] }, c]),
   { label: AS_IS, parts: [] },
 ];
+export const SLOW_ROWS: readonly SlowCase[] = rowsOf(SLOW_CASES);
+/** Why a test without step 3 has none. */
+export const NO_HOLD = 'not in this test';
 export const ROW_SETTLE_S = 1;
 export const ROW_S = 1;
 
@@ -191,10 +194,24 @@ export interface ClocksIO {
 /** The test's order, from the first game frame. */
 export async function clocksPlan(
   io: ClocksIO,
-  opts: { fastMs?: number; budget?: number } = {},
+  opts: {
+    fastMs?: number;
+    budget?: number;
+    /** The slow state's cases (test 4's by default). */
+    cases?: readonly SlowCase[];
+    /** Step 3, 0.15 held (test 4's; on by default). */
+    hold?: boolean;
+    /** The name on the banner. */
+    name?: string;
+  } = {},
 ): Promise<ClocksResult> {
   const fastMs = opts.fastMs ?? FAST_MS;
   const budget = opts.budget ?? CLOCKS_BUDGET_S;
+  const cases = opts.cases ?? SLOW_CASES;
+  const slowRows = opts.cases ? rowsOf(opts.cases) : SLOW_ROWS;
+  const holds = opts.hold ?? true;
+  const name = opts.name ?? 'Speed test 4';
+  const steps = holds ? 3 : 2;
   const fast = (b: Bin) => b.frameMs < fastMs;
   const left = () => budget - io.elapsed();
   /** The next slow second, waiting at most until `reserve` seconds are left: whether it came. */
@@ -204,9 +221,9 @@ export async function clocksPlan(
   };
 
   // 0. Every switch used once, so that nothing compiles in the slow state.
-  io.say('Speed test 4: getting ready');
+  io.say(`${name}: getting ready`);
   const warmFrom = io.elapsed();
-  for (const c of SLOW_CASES) {
+  for (const c of cases) {
     for (const part of c.parts) io.setPart(part, false);
     await io.frames(WARM_FRAMES);
     for (const part of [...c.parts].reverse()) io.setPart(part, true);
@@ -215,7 +232,7 @@ export async function clocksPlan(
   const warmS = io.elapsed() - warmFrom;
 
   // 1. From the start until it drops, and 3 s more.
-  io.say('Speed test 4 (1/3): from the start, hands off');
+  io.say(`${name} (1/${steps}): from the start, hands off`);
   const startBins: Bin[] = [];
   let drop = -1;
   let dropAt: number | null = null;
@@ -234,11 +251,11 @@ export async function clocksPlan(
     backBySelf: drop >= 0 && startBins.slice(drop + 1).some(fast),
   };
   const fastScriptMs = fastScript(startBins, fastMs);
-  const HOLD = HOLD_S + AFTER_HOLD_S + 1;
+  const HOLD = holds ? HOLD_S + AFTER_HOLD_S + 1 : 0;
 
   // 2. At once, in the slow state: each row; one caught in the fast state again after a drop.
   const ROW = ROW_SETTLE_S + ROW_S;
-  const measure = async (row: (typeof SLOW_ROWS)[number]): Promise<Bin> => {
+  const measure = async (row: SlowCase): Promise<Bin> => {
     for (const part of row.parts) io.setPart(part, false);
     try {
       for (let i = 0; i < ROW_SETTLE_S; i++) await io.nextBin();
@@ -254,8 +271,8 @@ export async function clocksPlan(
   const caught = (row: SlowCase, bin: Bin, asIs: Bin | null | undefined) =>
     (row.stateFromAsIs ? !asIs || backFast(asIs, fastScriptMs) : backFast(bin, fastScriptMs)) ||
     undefined;
-  for (const row of SLOW_ROWS) {
-    io.say(`Speed test 4 (2/3): ${row.label}`);
+  for (const row of slowRows) {
+    io.say(`${name} (2/${steps}): ${row.label}`);
     if (left() < ROW + HOLD + 1) {
       rows.push({ label: row.label, bin: null, skipped: 'no time' });
       continue;
@@ -265,20 +282,26 @@ export async function clocksPlan(
   }
   for (const [i, row] of rows.entries()) {
     if (!row.fast) continue;
-    const of = SLOW_ROWS[i]!;
-    io.say(`Speed test 4 (2/3): ${row.label}, again after the drop`);
+    const of = slowRows[i]!;
+    io.say(`${name} (2/${steps}): ${row.label}, again after the drop`);
     const asIsToo = of.stateFromAsIs ? ROW : 0;
     if (!(await untilSlow(ROW + asIsToo + HOLD))) continue;
     // Its own "as is" measured again with it, to tell its state.
-    const asIs = of.stateFromAsIs ? await measure(SLOW_ROWS[i - 1]!) : null;
+    const asIs = of.stateFromAsIs ? await measure(slowRows[i - 1]!) : null;
     const bin = await measure(of);
     rows[i] = { label: row.label, bin, again: true, fast: caught(of, bin, asIs) };
   }
 
   // 3. 0.15 held from the slow state, then as is: does a light frame bring the fast state back?
-  let hold: Hold = { bins: [], backAt: null, after: [], afterFast: 0, skipped: 'no time' };
-  io.say('Speed test 4 (3/3): 0.15 held for 20 s');
-  if (await untilSlow(HOLD - 1)) {
+  let hold: Hold = {
+    bins: [],
+    backAt: null,
+    after: [],
+    afterFast: 0,
+    skipped: holds ? 'no time' : NO_HOLD,
+  };
+  if (holds) io.say(`${name} (3/3): 0.15 held for 20 s`);
+  if (holds && (await untilSlow(HOLD - 1))) {
     // By the clock, not by seconds of frames: a frame can take longer than a second.
     const forS = async (seconds: number) => {
       const until = io.elapsed() + seconds - 0.5;
@@ -294,7 +317,7 @@ export async function clocksPlan(
     } finally {
       io.setPart('tinyScale', true);
     }
-    io.say('Speed test 4 (3/3): as is again, 5 s');
+    io.say(`${name} (3/3): as is again, 5 s`);
     const after = await forS(AFTER_HOLD_S);
     const back = bins.findIndex((b) => backFast(b, fastScriptMs));
     hold = {
@@ -383,11 +406,23 @@ export class ClocksTest {
   private waiters: ((bin: Bin) => void)[] = [];
   private frameWaiters: { left: number; done: () => void }[] = [];
   private banner: HTMLElement | null = null;
+  private readonly plan: (io: ClocksIO, fastMs: number) => Promise<ClocksResult>;
+  private readonly done: (result: ClocksResult, env: Record<string, string>, doc: Document) => void;
 
-  constructor(opts: { monitor: PerfMonitor; preset: string; doc?: Document }) {
+  constructor(opts: {
+    monitor: PerfMonitor;
+    preset: string;
+    doc?: Document;
+    /** The test's order (test 4's by default). */
+    plan?: (io: ClocksIO, fastMs: number) => Promise<ClocksResult>;
+    /** What follows the result (test 4's card by default). */
+    done?: (result: ClocksResult, env: Record<string, string>, doc: Document) => void;
+  }) {
     this.monitor = opts.monitor;
     this.preset = opts.preset;
     this.doc = opts.doc ?? document;
+    this.plan = opts.plan ?? ((io, fastMs) => clocksPlan(io, { fastMs }));
+    this.done = opts.done ?? ((result, env, doc) => showClocksCard(doc, result, env));
     const fast = Number(new URLSearchParams(pageSearch()).get('fast'));
     this.fastMs = fast > 0 ? fast : FAST_MS;
     Object.assign(globalThis, { __FCH_BENCH__: this.status });
@@ -441,7 +476,7 @@ export class ClocksTest {
       });
       this.status.state = 'running';
       this.showBanner();
-      void clocksPlan(this.io, { fastMs: this.fastMs })
+      void this.plan(this.io, this.fastMs)
         .then((result) => this.finish(result))
         .catch((error: unknown) => this.fail(error));
     }
@@ -506,7 +541,7 @@ export class ClocksTest {
       opening: openingText(gameLoadStages()),
     };
     console.info('[clocks]', JSON.stringify({ env, result }));
-    showClocksCard(this.doc, result, env);
+    this.done(result, env, this.doc);
   }
 
   fail(error: unknown): void {
@@ -555,21 +590,55 @@ const rowNote = (row: Row) =>
 const slowScript = (r: ClocksResult) => (b: Bin) => backFast(b, r.fastScript);
 
 /** The whole result as plain text, for "Copy results". */
-export function clocksText(r: ClocksResult, env: Record<string, string>): string {
+export function clocksText(
+  r: ClocksResult,
+  env: Record<string, string>,
+  more: CardMore = {},
+): string {
   const fast = (b: Bin) => b.frameMs < r.fastMs;
   const bin = (b: Bin | null) =>
     b
       ? `${b.frameMs.toFixed(1)} ms, script ${b.scriptMs.toFixed(1)}, ${b.draws} draws, ${(b.tris / 1e6).toFixed(2)} M tris`
       : 'skipped';
+  const { far } = more;
+  const rows = (x: ClocksResult, prefix = '') =>
+    x.rows.map(
+      (y) => `  ${prefix}${y.label}: ${bin(y.bin)}${rowNote(y) ? ` (${rowNote(y)})` : ''}`,
+    );
   return [
-    'Clock test (#412, speed test 4)',
+    more.title ? `${more.title} (#412)` : 'Clock test (#412, speed test 4)',
     ...Object.entries(env).map(([k, v]) => `${k}: ${v}`),
+    ...(more.note ? [more.note] : []),
     `${r.seconds} s (${hiddenText(r)}); switches used first, ${r.warmS.toFixed(1)} s; fast: a second's median frame under ${r.fastMs} ms; fast script ${r.fastScript.toFixed(1)} ms`,
     `1 start: ${startText(r)}: ${runs(r.start.bins, fast, 8)}`,
+    ...(far
+      ? [
+          `1 start, ${FAR}: ${startText(far)}: ${runs(far.start.bins, fast, 8)} (${far.seconds} s, ${hiddenText(far)})`,
+        ]
+      : []),
     '2 slow state:',
-    ...r.rows.map((x) => `  ${x.label}: ${bin(x.bin)}${rowNote(x) ? ` (${rowNote(x)})` : ''}`),
-    `3 0.15 held: ${holdText(r.hold)}: ${runs(r.hold.bins, slowScript(r), 8)} | ${runs(r.hold.after, slowScript(r), 8)}`,
+    ...rows(r),
+    ...(far ? rows(far, `${FAR}: `) : []),
+    ...(r.hold.skipped === NO_HOLD
+      ? []
+      : [
+          `3 0.15 held: ${holdText(r.hold)}: ${runs(r.hold.bins, slowScript(r), 8)} | ${runs(r.hold.after, slowScript(r), 8)}`,
+        ]),
   ].join('\n');
+}
+
+/** The second half's rows on the card (speed test 5: after a reload with `&trees=far`). */
+export const FAR = 'trees=far';
+
+/** What a card can show beyond test 4's. */
+export interface CardMore {
+  title?: string;
+  /** A second half, run after a reload. */
+  far?: ClocksResult;
+  /** A line under the title. */
+  note?: string;
+  /** "Run again" (by default the page loaded again as it is). */
+  again?: () => void;
 }
 
 /** One phone screen (440×840 at most): a small row a case. */
@@ -577,7 +646,9 @@ export function showClocksCard(
   doc: Document,
   r: ClocksResult,
   env: Record<string, string>,
+  more: CardMore = {},
 ): HTMLElement {
+  const { far } = more;
   const fast = (b: Bin) => b.frameMs < r.fastMs;
   const card = doc.createElement('section');
   card.dataset.testid = 'clocks-results';
@@ -598,22 +669,36 @@ export function showClocksCard(
   };
   const rows = [
     row('1 Start', `${strong(startText(r))} ${grey(runs(r.start.bins, fast))}`),
+    ...(far
+      ? [
+          row(
+            `1 Start, ${FAR}`,
+            `${strong(startText(far))} ${grey(`${runs(far.start.bins, fast)} · ${far.seconds} s`)}`,
+          ),
+        ]
+      : []),
     ...r.rows.map((x) => row(`2 ${x.label}`, bin(x))),
-    row(
-      '3 0.15 held 20 s',
-      r.hold.skipped
-        ? grey(holdText(r.hold))
-        : `${strong(holdText(r.hold))} ${grey(`${runs(r.hold.bins, slowScript(r))} | ${runs(r.hold.after, slowScript(r))}`)}`,
-    ),
+    ...(far ? far.rows.map((x) => row(`2 ${FAR}: ${x.label}`, bin(x))) : []),
+    ...(r.hold.skipped === NO_HOLD
+      ? []
+      : [
+          row(
+            '3 0.15 held 20 s',
+            r.hold.skipped
+              ? grey(holdText(r.hold))
+              : `${strong(holdText(r.hold))} ${grey(`${runs(r.hold.bins, slowScript(r))} | ${runs(r.hold.after, slowScript(r))}`)}`,
+          ),
+        ]),
   ].join('');
   card.innerHTML = `
-    <h1 style="margin:0 0 2px;font:700 15px system-ui,sans-serif">Speed test 4</h1>
+    <h1 style="margin:0 0 2px;font:700 15px system-ui,sans-serif">${esc(more.title ?? 'Speed test 4')}</h1>
     <p style="margin:0 0 4px;color:#b8b2a6">${esc(
       [
         ...Object.entries(env).map(([k, v]) => `${k} ${v}`),
         `${r.seconds} s`,
         hiddenText(r),
         `switches used first (${r.warmS.toFixed(1)} s)`,
+        ...(more.note ? [more.note] : []),
       ].join(' · '),
     )}</p>
     <table style="width:100%;border-collapse:collapse">${rows}</table>
@@ -631,9 +716,9 @@ export function showClocksCard(
     actions.append(b);
   };
   button('Copy results', 'clocks-copy', () => {
-    void navigator.clipboard?.writeText(clocksText(r, env)).catch(() => undefined);
+    void navigator.clipboard?.writeText(clocksText(r, env, more)).catch(() => undefined);
   });
-  button('Run again', 'clocks-again', () => location.reload());
+  button('Run again', 'clocks-again', more.again ?? (() => location.reload()));
   button('Menu', 'clocks-menu', () => startWith(null));
   card.append(actions);
   doc.body.append(card);

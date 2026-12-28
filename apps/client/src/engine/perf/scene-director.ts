@@ -71,7 +71,12 @@ export type ScenePart =
    * The clock test: with `&grass=opaque` (#419), the solid plants drawn as before while off: the
    * leaf cards' material, cut at its alpha test, instead of the solid one that cuts nothing.
    */
-  | 'grassOpaque';
+  | 'grassOpaque'
+  /**
+   * The clock test: what is close drawn first while off (`&order=near`'s order, #419, switched at
+   * run time); on, the order the page loaded with.
+   */
+  | 'drawOrder';
 
 export interface SceneParts {
   set(part: ScenePart, on: boolean): void;

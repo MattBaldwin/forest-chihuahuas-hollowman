@@ -1,6 +1,6 @@
 import type { QualityLevel } from '../quality';
 
-export type BenchMode = 'path' | 'views' | 'parts' | 'clocks';
+export type BenchMode = 'path' | 'views' | 'parts' | 'clocks' | 'test5';
 
 /**
  * `?bench=` value → mode, or null when not benchmarking. Here, apart from the benchmark itself, so
@@ -14,6 +14,8 @@ export function benchModeFromSearch(search: string): BenchMode | null {
   if (v === 'parts') return 'parts';
   // The clock test (#412, speed test 3): the phone's fast and slow states.
   if (v === 'clocks') return 'clocks';
+  // Speed test 5 (#412): the forest's cures for the slow state, in two halves.
+  if (v === 'test5') return 'test5';
   return null;
 }
 

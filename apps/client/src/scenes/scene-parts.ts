@@ -3,6 +3,7 @@
  * while the game runs. Nothing is disposed or rebuilt: what is switched off is taken off every
  * layer (so neither the picture nor the shadow pass draws it) and given its layers back after.
  */
+import { nearFirst } from './look-trial/flag';
 import {
   Box3,
   type BufferGeometry,
@@ -36,6 +37,8 @@ export interface ScenePartsDeps {
   setSimulation(on: boolean): void;
   /** Take in the simulation's messages (snapshots, motion, events), or drop them unread. */
   setMessages(on: boolean): void;
+  /** The forest drawn nearest first, or in its own order (#419); absent without the forest. */
+  setNearFirst?(on: boolean): void;
 }
 
 /** The render scales of the clock test's `lowScale` and `tinyScale` (#412). */
@@ -428,6 +431,10 @@ export function sceneParts(deps: ScenePartsDeps): SceneParts {
           }
           return;
         }
+        case 'drawOrder':
+          // Off: nearest first. On: the order the page asked for (`&order=near` or not).
+          deps.setNearFirst?.(!on || nearFirst());
+          return;
         case 'grassOpaque':
           if (!on) {
             const solids = solidLeaves(plantMaterials());

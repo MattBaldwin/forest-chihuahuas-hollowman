@@ -1546,6 +1546,7 @@ export function createGameScene({
           setScale: (scale) => renderer.setDynamicScale(scale),
           setPost: (on) => (postOff = !on),
           setMessages: (on) => (simMessages.drop = !on),
+          setNearFirst: (on) => trial?.drawNearFirst(on),
           setSimulation: (on) => {
             simulationOff = !on;
             session?.setPaused(!on);
