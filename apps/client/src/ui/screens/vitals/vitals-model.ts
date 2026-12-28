@@ -162,12 +162,37 @@ export function ringBelow(crossY: number, player: Box | null, floorY: number): n
 }
 
 /**
+ * How far above the aim point the ring reaches (#397 review of the fight films: it ran under the
+ * cards at the top). The slash's point stands `HIT_SLASH_LENGTH / 2` out past the ring, so the
+ * ring stops that far, and a gap more, under the lowest card over it (any card across the ring's
+ * width that ends above the aim point), but never under half its size, where it would no longer
+ * read as a ring.
+ */
+export function ringAbove(
+  crossX: number,
+  crossY: number,
+  cards: readonly { left: number; top: number; right: number; bottom: number }[],
+): number {
+  const over = cards.filter(
+    (c) => c.right > crossX - HIT_RING && c.left < crossX + HIT_RING && c.bottom <= crossY,
+  );
+  if (over.length === 0) return HIT_RING;
+  const room =
+    crossY - Math.max(...over.map((c) => c.bottom)) - HIT_SLASH_LENGTH / 2 - RING_CARD_GAP;
+  return Math.max(HIT_RING / 2, Math.min(HIT_RING, room));
+}
+
+/** Room kept between the slash's point and a card over it, px. */
+export const RING_CARD_GAP = 6;
+
+/**
  * The hit mark (#337 review; #296 round 6: a cut wedge): one short tapered slash on the ring round (`cx`, `cy`), at `deg`
  * clockwise from up, its point out towards where the blow came from and its wide end towards the
  * aim point, as an SVG path in screen px. The ring is `HIT_RING` wide and above the aim point and
  * `below` deep under it, blending at the sides. Where the slash would cross `avoid` (the player,
- * when there is no room round them) it turns round the ring to the nearest clear place, 40
- * degrees at most; with none, no mark is drawn rather than one over the body.
+ * when there is no room round them) or a HUD card in `cards` (#397 review) it turns round the
+ * ring to the nearest clear place, 40 degrees at most; with none, no mark is drawn rather than one
+ * over the body or under a card.
  */
 export function hitSlashPath(
   deg: number,
@@ -175,20 +200,21 @@ export function hitSlashPath(
   cy: number,
   below: number,
   avoid: { left: number; top: number; right: number; bottom: number } | null = null,
+  above: number = HIT_RING,
+  cards: readonly { left: number; top: number; right: number; bottom: number }[] = [],
 ): string {
   const PAD = 6;
+  const keepOff = avoid === null ? cards : [avoid, ...cards];
   const inside = ([x, y]: readonly [number, number]) =>
-    avoid !== null &&
-    x > avoid.left - PAD &&
-    x < avoid.right + PAD &&
-    y > avoid.top - PAD &&
-    y < avoid.bottom + PAD;
+    keepOff.some(
+      (o) => x > o.left - PAD && x < o.right + PAD && y > o.top - PAD && y < o.bottom + PAD,
+    );
   const f = (p: readonly [number, number]) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
   const w = HIT_SLASH_WIDTH / 2;
   for (const turn of [0, -10, 10, -20, 20, -30, 30, -40, 40]) {
     const a = ((deg + turn) * Math.PI) / 180;
     const c = Math.cos(a);
-    const ry = c >= 0 ? HIT_RING : HIT_RING + (below - HIT_RING) * -c;
+    const ry = c >= 0 ? HIT_RING + (above - HIT_RING) * c : HIT_RING + (below - HIT_RING) * -c;
     const ox = Math.sin(a) * HIT_RING;
     const oy = -c * ry;
     const len = Math.hypot(ox, oy) || 1;
@@ -223,18 +249,24 @@ export function hitSlashPath(
   return '';
 }
 
-/** A point on the ring at `deg` clockwise from up: `HIT_RING` above, `below` under, blended. */
-function ringPoint(deg: number, cx: number, cy: number, below: number): [number, number] {
+/** A point on the ring at `deg` clockwise from up: `above` over, `below` under, blended. */
+function ringPoint(
+  deg: number,
+  cx: number,
+  cy: number,
+  below: number,
+  above: number = HIT_RING,
+): [number, number] {
   const a = (deg * Math.PI) / 180;
   const c = Math.cos(a);
-  const ry = c >= 0 ? HIT_RING : HIT_RING + (below - HIT_RING) * -c;
+  const ry = c >= 0 ? HIT_RING + (above - HIT_RING) * c : HIT_RING + (below - HIT_RING) * -c;
   return [cx + Math.sin(a) * HIT_RING, cy - c * ry];
 }
 
 /**
  * The ring the slash sits on (#296 round 8), drawn as a thin arc `HIT_ARC` degrees each way round
- * from it, as an SVG path in screen px. Where the arc would cross `avoid` (the player) it breaks,
- * so it never runs over the body.
+ * from it, as an SVG path in screen px. Where the arc would cross `avoid` (the player) or a card in
+ * `cards` (#397 review) it breaks, so it never runs over the body or under a card.
  */
 export function hitRingPath(
   deg: number,
@@ -242,19 +274,20 @@ export function hitRingPath(
   cy: number,
   below: number,
   avoid: { left: number; top: number; right: number; bottom: number } | null = null,
+  above: number = HIT_RING,
+  cards: readonly { left: number; top: number; right: number; bottom: number }[] = [],
 ): string {
   const PAD = 6;
   const f = (p: readonly [number, number]) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+  const keepOff = avoid === null ? cards : [avoid, ...cards];
   let d = '';
   let pen = false;
   for (let t = deg - HIT_ARC; t <= deg + HIT_ARC + 0.01; t += 2.5) {
-    const p = ringPoint(t, cx, cy, below);
-    const blocked =
-      avoid !== null &&
-      p[0] > avoid.left - PAD &&
-      p[0] < avoid.right + PAD &&
-      p[1] > avoid.top - PAD &&
-      p[1] < avoid.bottom + PAD;
+    const p = ringPoint(t, cx, cy, below, above);
+    const blocked = keepOff.some(
+      (o) =>
+        p[0] > o.left - PAD && p[0] < o.right + PAD && p[1] > o.top - PAD && p[1] < o.bottom + PAD,
+    );
     if (blocked) {
       pen = false;
       continue;
