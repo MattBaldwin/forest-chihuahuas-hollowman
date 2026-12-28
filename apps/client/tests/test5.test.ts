@@ -21,6 +21,9 @@ import {
   TEST5_CASES,
   TEST5_FAR_BUDGET_S,
   TEST5_FAR_CASES,
+  PART_2,
+  PART_2_NOTICE_MS,
+  PART_2_RUNNING,
   type Test5Tab,
   speedTest5,
   test5Done,
@@ -80,6 +83,25 @@ const tab = (search: string, kept: unknown = null, keeps = true) => {
   return t as typeof t & Test5Tab;
 };
 
+/** Enough of a document for the notice: what is appended to its body. */
+const fakeDoc = () => {
+  const body: { textContent: string; dataset: Record<string, string>; remove(): void }[] = [];
+  const doc = {
+    body: { append: (el: (typeof body)[number]) => void body.push(el) },
+    createElement: () => {
+      const el = {
+        textContent: '',
+        dataset: {},
+        style: {},
+        setAttribute: () => undefined,
+        remove: () => void body.splice(body.indexOf(el), 1),
+      };
+      return el;
+    },
+  };
+  return { doc: doc as unknown as Document, body };
+};
+
 describe('speed test 5 (#412)', () => {
   it('starts from the menu with opaque grass as its base, with no bots', () => {
     const search = test5Search();
@@ -134,9 +156,18 @@ describe('speed test 5 (#412)', () => {
   it('keeps the first half, starts again with trees=far, then shows one card of both', async () => {
     const show = vi.fn();
     const first = tab(test5Search());
-    const doc = {} as Document;
+    const { doc, body } = fakeDoc();
     const one = await clocksPlan(phone(10).io, { cases: TEST5_CASES, hold: false });
-    test5Done(first, show)(one, { preset: 'MEDIUM' }, doc);
+    vi.useFakeTimers();
+    try {
+      test5Done(first, show)(one, { preset: 'MEDIUM' }, doc);
+      // Said first, so that the restart is not taken for a crash; then the page starts again.
+      expect(body.map((el) => el.textContent)).toEqual([PART_2]);
+      expect(first.restarts).toEqual([]);
+      vi.advanceTimersByTime(PART_2_NOTICE_MS);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(show).not.toHaveBeenCalled();
     expect(first.restarts).toHaveLength(1);
     const next = new URLSearchParams(first.restarts[0]);
@@ -198,6 +229,14 @@ describe('speed test 5 (#412)', () => {
     const ok = tab(test5Search());
     speedTest5({ monitor: {} as never, preset: 'MEDIUM', doc: {} as Document }, ok);
     expect(ok.restarts).toEqual([]);
+  });
+
+  it('says part 2 of 2 from the first moment of the second page, through its loading', () => {
+    const { doc, body } = fakeDoc();
+    speedTest5({ monitor: {} as never, preset: 'MEDIUM', doc }, tab(`${test5Search()}&trees=far`));
+    expect(body.map((el) => el.textContent)).toEqual([
+      `${PART_2_RUNNING}: loading. Keep the phone open`,
+    ]);
   });
 
   it('draws near first while off, and in the order the page asked for while on', () => {

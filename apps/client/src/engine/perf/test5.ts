@@ -87,6 +87,24 @@ export const browserTab: Test5Tab = {
   restart: (search) => startWith(search),
 };
 
+/** What the phone says between the halves, so that the restart is not taken for a crash. */
+export const PART_2 = 'Speed test 5: part 2 of 2 next. Keep the phone open';
+export const PART_2_RUNNING = 'Speed test 5, part 2 of 2 (trees=far)';
+/** How long the notice is read before the page starts again (ms). */
+export const PART_2_NOTICE_MS = 2500;
+
+/** A notice over everything until the test's own banner comes (the loading screen included). */
+export function part2Notice(doc: Document): HTMLElement {
+  const p = doc.createElement('p');
+  p.dataset.testid = 'test5-part2';
+  p.setAttribute('role', 'status');
+  p.textContent = PART_2;
+  p.style.cssText =
+    'position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 24px);transform:translateX(-50%);z-index:2001;margin:0;padding:10px 14px;background:rgba(8,10,9,.9);color:#f1e9dc;font:600 16px system-ui,sans-serif;border-radius:8px;pointer-events:none;text-align:center;max-width:90vw';
+  doc.body.append(p);
+  return p;
+}
+
 /** What follows each half: the reload after the first, the one card after the second. */
 export function test5Done(
   tab: Test5Tab,
@@ -100,7 +118,8 @@ export function test5Done(
   return (result, env, doc) => {
     if (!farTrees(tab.search())) {
       if (tab.keep({ result, env })) {
-        tab.restart(withParam(tab.search(), 'trees', 'far'));
+        part2Notice(doc);
+        setTimeout(() => tab.restart(withParam(tab.search(), 'trees', 'far')), PART_2_NOTICE_MS);
         return;
       }
       show(doc, result, env, {
@@ -131,6 +150,9 @@ export function speedTest5(
 ): ClocksTest {
   if (!opaqueGrass(tab.search())) tab.restart(withParam(tab.search(), 'grass', 'opaque'));
   const far = farTrees(tab.search());
+  // Part 2: said from the first moment of the page, through the loading, until the banner.
+  const notice = far ? part2Notice(opts.doc ?? document) : null;
+  if (notice) notice.textContent = `${PART_2_RUNNING}: loading. Keep the phone open`;
   return new ClocksTest({
     ...opts,
     plan: (io, fastMs) =>
@@ -139,8 +161,9 @@ export function speedTest5(
         cases: far ? TEST5_FAR_CASES : TEST5_CASES,
         hold: false,
         budget: far ? TEST5_FAR_BUDGET_S : TEST5_BUDGET_S,
-        name: far ? `${TEST5}, trees=far` : TEST5,
+        name: far ? PART_2_RUNNING : TEST5,
       }),
+    started: () => notice?.remove(),
     done: test5Done(tab),
   });
 }

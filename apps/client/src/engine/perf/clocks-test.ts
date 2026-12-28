@@ -408,6 +408,7 @@ export class ClocksTest {
   private banner: HTMLElement | null = null;
   private readonly plan: (io: ClocksIO, fastMs: number) => Promise<ClocksResult>;
   private readonly done: (result: ClocksResult, env: Record<string, string>, doc: Document) => void;
+  private readonly started: () => void;
 
   constructor(opts: {
     monitor: PerfMonitor;
@@ -417,7 +418,10 @@ export class ClocksTest {
     plan?: (io: ClocksIO, fastMs: number) => Promise<ClocksResult>;
     /** What follows the result (test 4's card by default). */
     done?: (result: ClocksResult, env: Record<string, string>, doc: Document) => void;
+    /** Called when the test's banner first shows. */
+    started?: () => void;
   }) {
+    this.started = opts.started ?? (() => undefined);
     this.monitor = opts.monitor;
     this.preset = opts.preset;
     this.doc = opts.doc ?? document;
@@ -476,6 +480,7 @@ export class ClocksTest {
       });
       this.status.state = 'running';
       this.showBanner();
+      this.started();
       void this.plan(this.io, this.fastMs)
         .then((result) => this.finish(result))
         .catch((error: unknown) => this.fail(error));
