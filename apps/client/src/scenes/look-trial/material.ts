@@ -243,7 +243,7 @@ ${
 // stays solid: this follows where the camera is, so a branch half see-through could last. Only the
 // thread that is left in the end melts, a few millimetres of it.
 if ( aWind > 0.0 ) {
-  float thick = smoothstep( 0.45, 0.95, ltBough( ( ltModel * vec4( transformed, 1.0 ) ).xyz ) );
+  float thick = smoothstep( 0.45, 0.95, ltHeld( ( ltModel * vec4( transformed, 1.0 ) ).xyz, ltModel[ 3 ].xyz ) );
   thick *= ltTurn( 0.5 );
   transformed -= normal * aWind * ( 1.0 - thick );
   vLtKeep *= smoothstep( 0.02, 0.3, thick );
@@ -267,7 +267,7 @@ if ( aCard.y > 50.0 ) {
   // Seen end-on it would shrink to nothing: it leans a little towards the picture.
   vec3 lean = normalize( along - to * dot( along, to ) * 0.5 );
   vec3 across = normalize( cross( lean, to ) + vec3( 0.0, 1e-4, 0.0 ) );
-  float keep = ltBough( vLtWorld + along * 0.4 * size ) * ltTurn( ltOwn( position ) );
+  float keep = ltHeld( vLtWorld + along * 0.4 * size, ltModel[ 3 ].xyz ) * ltTurn( ltOwn( position ) );
   float wide = aCard.y - 100.0;
   vec3 spread = ( lean * aCard.x + across * wide ) * size * keep;
   vLtWorld += spread;
@@ -365,6 +365,15 @@ float ltBough( vec3 p ) {
   float aside = distance( p, cameraPosition + line * clamp( along, 0.0, 1.0 ) );
   float open = max( smoothstep( 0.7, 1.35, aside ), smoothstep( 0.95, 1.15, along ) );
   return smoothstep( 1.3, 2.5, distance( p, cameraPosition ) ) * open;
+}
+// The same for what grows at 'p' on the tree at 'foot': where its bough is gone nearer the trunk, all
+// further out goes too, or its last sprays would hang in the air.
+float ltHeld( vec3 p, vec3 foot ) {
+  float least = ltBough( p );
+  if ( distance( p, cameraPosition ) > 10.0 ) return least;
+  vec3 root = vec3( foot.x, p.y, foot.z );
+  for ( int i = 1; i < 5; i ++ ) least = min( least, ltBough( mix( root, p, 0.2 * float( i ) ) ) );
+  return least;
 }`;
 /** How much is left of what stands at `foot`, and of what is rooted against it (`Openings`). */
 const KEEP = /* glsl */ `
