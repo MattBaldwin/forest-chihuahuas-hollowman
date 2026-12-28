@@ -20,6 +20,14 @@ export function chooseLookTrial(on: boolean): void {
 export const plainNear = (search = globalThis.location?.search ?? ''): boolean =>
   new URLSearchParams(search).get('fade') === 'off';
 
+/**
+ * `&grass=opaque`: plants that are solid shapes, not pictures of leaves, get a material that can
+ * throw no pixel away. A phone's graphics chip may then skip those that end up hidden, which it
+ * cannot where a shader might discard. For timing on a phone; the picture is the same.
+ */
+export const opaqueGrass = (search = globalThis.location?.search ?? ''): boolean =>
+  new URLSearchParams(search).get('grass') === 'opaque';
+
 export function lookTrial(
   search: string,
   allowed: boolean = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on' || PLAYABLE_BUILD,
