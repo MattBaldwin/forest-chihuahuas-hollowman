@@ -43,6 +43,7 @@ import { UseProgress } from './UseProgress';
 import { useGameState } from '../../state/game-store';
 import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
 import { carvedDiscMask, DISC_CHISEL } from '../carved/carved-edge';
+import { drawTouch } from './dom-writes';
 
 /**
  * Touch controls (#219, ADR 0050): the floating stick, drag-to-look and the context buttons.
@@ -334,22 +335,29 @@ export function TouchOverlay() {
     const by = s.active ? s.originY : h.y;
     const kx = s.active ? s.knobX : h.x;
     const ky = s.active ? s.knobY : h.y;
-    base.style.transform = `translate3d(${bx}px, ${by}px, 0)`;
-    knob.style.transform = `translate3d(${kx}px, ${ky}px, 0)`;
-    base.dataset.active = s.active ? 'true' : 'false';
-    base.dataset.sprint = s.sprint ? 'true' : 'false';
-    for (const [id, el] of buttonRefs.current) {
-      const on = controller.pressed.has(id);
-      // A press that began on a button the player can't afford: "Too tired", once a spell.
-      if (on && el.dataset.pressed !== 'true' && tired.current.press(el.dataset.afford === 'false'))
-        sayTired(el);
-      el.dataset.pressed = on ? 'true' : 'false';
-    }
-    const crouch = buttonRefs.current.get('crouch');
-    const down = live.current.crouchHeld || touchSink()?.isHeld('crouch');
-    if (crouch) crouch.dataset.on = down ? 'true' : 'false';
-    const light = buttonRefs.current.get('flashlight');
-    if (light) light.dataset.on = lightShown() ? 'true' : 'false';
+    // Written only where something changed (#412): standing still, nothing is.
+    drawTouch(
+      { base, knob, buttons: buttonRefs.current },
+      {
+        base: { x: bx, y: by },
+        knob: { x: kx, y: ky },
+        active: s.active,
+        sprint: s.sprint,
+        pressed: controller.pressed,
+        crouchDown: Boolean(live.current.crouchHeld || touchSink()?.isHeld('crouch')),
+        lightOn: lightShown(),
+      },
+      (_id, el, on) => {
+        const button = el as HTMLElement;
+        // A press that began on a button the player can't afford: "Too tired", once a spell.
+        if (
+          on &&
+          button.dataset.pressed !== 'true' &&
+          tired.current.press(button.dataset.afford === 'false')
+        )
+          sayTired(button);
+      },
+    );
   }
 
   useLayoutEffect(() => {

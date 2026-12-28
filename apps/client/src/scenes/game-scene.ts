@@ -124,6 +124,7 @@ import {
   sameRef,
   type PromptRef,
 } from '../state/interaction-store';
+import { pageSearch } from '../page-search';
 import {
   createVegetationViewInSteps,
   treeWithered,
@@ -647,7 +648,7 @@ export function createGameScene({
   let simulationOff = false;
   // Native resolution, dropping only while frames miss the budget. `?dynres=0` pins it at native,
   // for captures; `?dynres=0.6` pins that render scale, to measure its cost.
-  const pinned = Number(new URLSearchParams(location.search).get('dynres') ?? Number.NaN);
+  const pinned = Number(new URLSearchParams(pageSearch()).get('dynres') ?? Number.NaN);
   const dynres = Number.isFinite(pinned)
     ? null
     : new DynamicResolution(quality.minRenderScale, touchPrimary() ? TOUCH_TARGET_FPS : 60);
@@ -897,7 +898,7 @@ export function createGameScene({
         launch?.mode === 'SINGLE_PLAYER'
           ? {
               seed: SINGLE_PLAYER_SEED,
-              world: loadClientWorld(SINGLE_PLAYER_SEED, undefined, trialStamp(location.search)),
+              world: loadClientWorld(SINGLE_PLAYER_SEED, undefined, trialStamp(pageSearch())),
             }
           : null;
       early?.world.catch(() => undefined); // awaited below; a failed connect drops it
@@ -928,7 +929,7 @@ export function createGameScene({
       } = await (early?.seed === seed ? early.world : loadClientWorld(seed));
       provideTexturePixels(textures);
       // A test launch may ask for a trunk to crawl under (#333); the authority adds the same one.
-      const spawn = launch && wantsTestSpawn(window.location.search);
+      const spawn = launch && wantsTestSpawn(pageSearch());
       const worldData =
         spawn === 'low'
           ? withLowLog(seedWorld)
@@ -1111,7 +1112,7 @@ export function createGameScene({
       // a software rasterizer keep the preset's pool: the benchmark and the stats overlay
       // (`?bench`, `?stats=1`: #156's gate and the captures), and the end-to-end shader test
       // (`__FCH_FORCE_WARMUP__`).
-      const search = new URLSearchParams(location.search);
+      const search = new URLSearchParams(pageSearch());
       const gpuPath =
         search.has('bench') ||
         search.get('stats') === '1' ||
@@ -1187,8 +1188,8 @@ export function createGameScene({
         overlayParent: renderer.domElement.parentElement,
         feedback: combatFeedbackFor(gameContent()),
         swingFor: (move, step) =>
-          swingFor(sparFlat(location.search) ? sparContent() : gameContent(), move, step),
-        strikeFor: (e) => strikeFor(sparFlat(location.search) ? sparContent() : gameContent(), e),
+          swingFor(sparFlat(pageSearch()) ? sparContent() : gameContent(), move, step),
+        strikeFor: (e) => strikeFor(sparFlat(pageSearch()) ? sparContent() : gameContent(), e),
       });
       scene.add(combat.root);
       // Downed teammates close by: a ring on the ground round the chest, in the HUD's pink.
@@ -1229,7 +1230,7 @@ export function createGameScene({
           import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
           import.meta.env.VITE_TEST_KIT === 'on' ||
           PLAYABLE_BUILD) &&
-        lookTrial(location.search)
+        lookTrial(pageSearch())
       ) {
         const { LookTrial } = await import('./look-trial/look-trial');
         const { ToneMappingMode } = await import('postprocessing');
@@ -1266,7 +1267,7 @@ export function createGameScene({
         PLAYABLE_BUILD
       ) {
         const { NewPeople, newPeople } = await import('./look-trial/people');
-        const asked = trial ? 'new' : newPeople(location.search);
+        const asked = trial ? 'new' : newPeople(pageSearch());
         if (asked) {
           people = await NewPeople.load(
             loadedRigs,

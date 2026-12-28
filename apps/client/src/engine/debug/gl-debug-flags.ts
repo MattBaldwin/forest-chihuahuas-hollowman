@@ -1,3 +1,5 @@
+import { pageSearch } from '../../page-search';
+
 /**
  * `?debug=gl` (#191): a graphics diagnostics overlay for devices we cannot attach a debugger to
  * (the owner's iPhone), plus kill flags to bisect a broken frame. Everything here is inert unless
@@ -50,8 +52,7 @@ let current: GlDebugFlags | null = null;
 
 /** The flags for this page (read once from `location.search`; all off without a `location`). */
 export function glDebugFlags(): GlDebugFlags {
-  current ??=
-    typeof location === 'undefined' ? GL_DEBUG_OFF : glDebugFromSearch(location.search ?? '');
+  current ??= typeof location === 'undefined' ? GL_DEBUG_OFF : glDebugFromSearch(pageSearch());
   return current;
 }
 
