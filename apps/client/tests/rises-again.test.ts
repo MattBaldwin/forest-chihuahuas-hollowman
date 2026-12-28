@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 
 /*
@@ -31,6 +31,13 @@ const CHAINS = [
 ];
 
 describe('the last blow of a chain', () => {
+  // The models load here, not on the first case's time.
+  beforeAll(async () =>
+    (
+      await fightStage({ foe: 'enemy.hollowed', foes: [{ ahead: 2, right: 0 }], fps: 30 })
+    ).dispose(),
+  );
+
   it.each(CHAINS)('$last after $taps: rises at once', async ({ last, taps, stands }) => {
     const stage = await fightStage(stands);
     const presses = taps.map((t) => Math.round(t * FPS));

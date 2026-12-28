@@ -1,6 +1,6 @@
 import { DEFAULT_APPEARANCE, type SimEvent } from '@fch/protocol';
 import { Vector3 } from 'three';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 
 const FPS = 30;
@@ -18,6 +18,13 @@ const TIP_STEP = 0.42;
  * (#310). The arms once hung as before, the club behind the back, and nothing noticed.
  */
 describe('holding block', () => {
+  // The models load here, not on the first case's time.
+  beforeAll(async () =>
+    (
+      await fightStage({ foe: 'enemy.hollowed', foes: [{ ahead: 2, right: 0 }], fps: 30 })
+    ).dispose(),
+  );
+
   afterEach(() => vi.restoreAllMocks());
 
   it.each([

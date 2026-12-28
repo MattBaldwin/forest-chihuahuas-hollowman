@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 
 const FPS = 30;
@@ -23,6 +23,13 @@ const LIMBS = [
  * jolts and joins on top.
  */
 describe('one struck down', () => {
+  // The models load here, not on the first case's time.
+  beforeAll(async () =>
+    (
+      await fightStage({ foe: 'enemy.hollowed', foes: [{ ahead: 2, right: 0 }], fps: 30 })
+    ).dispose(),
+  );
+
   it.each([
     ['enemy.hollowed', 0],
     ['enemy.hollowed', 2.1],
