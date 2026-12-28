@@ -9,7 +9,7 @@ import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multipl
 import { TEST_KIT } from '../../net/starter-kit';
 import { PLAYABLE_BUILD } from '../../net/playable-build';
 import { clocksTestSearch, speedTestSearch } from '../../engine/perf/bench-url';
-import { test5QueueOffSearch, test5Search } from '../../engine/perf/test5';
+import { test5Search } from '../../engine/perf/test5';
 import { startWith } from '../../page-search';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
@@ -177,25 +177,19 @@ export function MainMenu() {
                   Speed test
                 </button>
                 <button
-                  className="btn"
+                  // Beside Speed test 5 where they share a row (short landscape), so the menu fits.
+                  className={`btn ${styles.pair}`}
                   data-testid="menu-clock-test"
                   onClick={() => startWith(clocksTestSearch())}
                 >
                   Clock test
                 </button>
                 <button
-                  className="btn"
+                  className={`btn ${styles.pair}`}
                   data-testid="menu-speed-test-5"
                   onClick={() => startWith(test5Search())}
                 >
                   Speed test 5
-                </button>
-                <button
-                  className="btn"
-                  data-testid="menu-speed-test-5-queue-off"
-                  onClick={() => startWith(test5QueueOffSearch())}
-                >
-                  Speed test 5, queue off
                 </button>
               </>
             )

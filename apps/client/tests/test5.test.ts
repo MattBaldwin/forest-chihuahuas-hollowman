@@ -28,7 +28,6 @@ import {
   speedTest5,
   FIRST_5_S,
   test5Done,
-  test5QueueOffSearch,
   test5Search,
 } from '../src/engine/perf/test5';
 import { soloBots } from '../src/net/solo-bots';
@@ -157,7 +156,7 @@ describe('speed test 5 (#412)', () => {
 
   it("puts each half's first 5 s on the card, and keeps the queue switch through the restart (#353)", async () => {
     const show = vi.fn();
-    const first = tab(test5QueueOffSearch());
+    const first = tab(`${test5Search()}&warmqueue=off`);
     expect(new URLSearchParams(first.now).get('warmqueue')).toBe('off');
     const { doc } = fakeDoc();
     const one = await clocksPlan(phone(10).io, { cases: TEST5_CASES, hold: false });
@@ -188,7 +187,7 @@ describe('speed test 5 (#412)', () => {
       unknown,
       unknown,
       Record<string, string>,
-      { note: string },
+      { note: string; againOther: { label: string; run(): void } },
     ];
     expect(env[FIRST_5_S]).toBe('longest 120 ms, 1 of 300 over 100 ms, warm queue off');
     expect(more.note).toBe(
@@ -196,6 +195,28 @@ describe('speed test 5 (#412)', () => {
     );
     // One line each in the card's text.
     expect(clocksText(one, env, more)).toContain(`${FIRST_5_S}: longest 120 ms`);
+    // The card's second "Run again" switches the queue back on, from the first half.
+    expect(more.againOther.label).toBe('Run again, queue on');
+    more.againOther.run();
+    const on = new URLSearchParams(second.restarts.at(-1));
+    expect([on.get('bench'), on.get('trees'), on.get('warmqueue')]).toEqual(['test5', null, null]);
+  });
+
+  it('offers a run with the warm-up queue off on the card of a run with it on (#353)', async () => {
+    const show = vi.fn();
+    const t = tab(`${test5Search()}&trees=far`, null);
+    const one = await clocksPlan(phone(10).io, { cases: TEST5_CASES, hold: false });
+    test5Done(t, show)(one, {}, fakeDoc().doc);
+    const more = show.mock.calls[0]![3] as { againOther: { label: string; run(): void } };
+    expect(more.againOther.label).toBe('Run again, queue off');
+    more.againOther.run();
+    const off = new URLSearchParams(t.restarts.at(-1));
+    expect([off.get('bench'), off.get('grass'), off.get('trees'), off.get('warmqueue')]).toEqual([
+      'test5',
+      'opaque',
+      null,
+      'off',
+    ]);
   });
 
   it('keeps the first half, starts again with trees=far, then shows one card of both', async () => {

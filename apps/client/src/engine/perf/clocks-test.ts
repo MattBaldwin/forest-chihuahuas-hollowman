@@ -644,6 +644,8 @@ export interface CardMore {
   note?: string;
   /** "Run again" (by default the page loaded again as it is). */
   again?: () => void;
+  /** A second way to run again, beside the first: its label and what it starts. */
+  againOther?: { label: string; run: () => void };
 }
 
 /** One phone screen (440×840 at most): a small row a case. */
@@ -724,6 +726,7 @@ export function showClocksCard(
     void navigator.clipboard?.writeText(clocksText(r, env, more)).catch(() => undefined);
   });
   button('Run again', 'clocks-again', more.again ?? (() => location.reload()));
+  if (more.againOther) button(more.againOther.label, 'clocks-again-other', more.againOther.run);
   button('Menu', 'clocks-menu', () => startWith(null));
   card.append(actions);
   doc.body.append(card);

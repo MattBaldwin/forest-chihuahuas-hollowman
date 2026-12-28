@@ -49,9 +49,6 @@ export const TEST5_KEY = 'fch.test5.first';
 /** The test's options, for `startWith` (the menu's button), as the other speed tests'. */
 export const test5Search = (scale = 0.8): string => `?bench=test5&dynres=${scale}&grass=opaque`;
 
-/** The same with the warm-up queue off (#353), to compare a phone's first seconds once. */
-export const test5QueueOffSearch = (): string => `${test5Search()}&warmqueue=off`;
-
 /** The card's name for the first seconds after the loading screen (#353). */
 export const FIRST_5_S = 'first 5 s';
 
@@ -125,6 +122,19 @@ export function test5Done(
     p.delete('trees');
     tab.restart(`?${p.toString()}`);
   };
+  // The same test with the warm-up queue switched the other way (#353): on the card, as the menu
+  // has no room for another row on a phone held sideways.
+  const queueOn = warmQueueWanted(tab.search());
+  const againOther = {
+    label: queueOn ? 'Run again, queue off' : 'Run again, queue on',
+    run: () => {
+      const p = new URLSearchParams(tab.search());
+      p.delete('trees');
+      if (queueOn) p.set('warmqueue', 'off');
+      else p.delete('warmqueue');
+      tab.restart(`?${p.toString()}`);
+    },
+  };
   return (result, env, doc) => {
     // This half's first seconds after the loading screen (#353): one line on the card.
     const seconds = firstSeconds();
@@ -139,6 +149,7 @@ export function test5Done(
         title: TEST5,
         note: 'trees=far not run: this tab could not keep the first half',
         again,
+        againOther,
       });
       return;
     }
@@ -148,6 +159,7 @@ export function test5Done(
         title: TEST5,
         note: 'trees=far half only: the first half was lost',
         again,
+        againOther,
       });
       return;
     }
@@ -157,7 +169,7 @@ export function test5Done(
         ...(env.opening ? [`opening, ${FAR}: ${env.opening}`] : []),
         ...(seconds ? [`${FIRST_5_S}, ${FAR}: ${seconds}`] : []),
       ].join('; ') || undefined;
-    show(doc, first.result, first.env, { title: TEST5, far: result, again, note });
+    show(doc, first.result, first.env, { title: TEST5, far: result, again, againOther, note });
   };
 }
 
