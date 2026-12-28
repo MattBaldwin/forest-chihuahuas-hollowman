@@ -1,11 +1,22 @@
 import { readFileSync } from 'node:fs';
-import { type InstancedMesh, Matrix4, Mesh, ShaderLib, Texture, Vector3 } from 'three';
+import {
+  type Color,
+  type InstancedMesh,
+  Matrix4,
+  Mesh,
+  type MeshBasicMaterial,
+  ShaderLib,
+  type SphereGeometry,
+  Texture,
+  Vector3,
+} from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { readBody } from '../src/scenes/look-trial/body';
 import { FigureSet } from '../src/scenes/look-trial/figures';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { paintedMaterial } from '../src/scenes/look-trial/painted';
 import { Stride } from '../src/scenes/look-trial/stride';
+import { rises } from './fixtures/eyes-at-dusk';
 
 const DT = 1 / 30;
 const ease = (t: number, a: number, b: number) => {
@@ -143,4 +154,29 @@ it('finds every line of the shared surface that a painted one changes', () => {
   const material = paintedMaterial({ color: new Texture(), relief: new Texture() });
   const shader = { ...ShaderLib.standard, uniforms: {} };
   expect(() => material.onBeforeCompile(shader as never, null as never)).not.toThrow();
+});
+
+it('lights the eyes of the prop figures and the dog through dusk, never in one step', () => {
+  const figure = (name: string) => {
+    const file = readFileSync(new URL(`../src/scenes/look-trial/${name}.bin`, import.meta.url));
+    const { geometry } = readBody(new Uint8Array(file).buffer);
+    return { shape: geometry, paint: { color: new Texture(), relief: new Texture() } };
+  };
+  vi.stubGlobal('window', {});
+  const set = new FigureSet({
+    standing: figure('hollowed-standing'),
+    sitting: figure('hollowed-sitting'),
+    guardian: figure('guardian'),
+  });
+  set.place('standing', -1.75, 0, -19.4, 0.24, 1.1);
+  const eye = set.root.children.at(-1)!.children[1] as Mesh<SphereGeometry, MeshBasicMaterial>;
+  rises((daylight) => {
+    set.light(daylight);
+    return eye.visible ? eye.material.color.r : 0;
+  });
+  const dog = (set as unknown as { shine: { color: Color } }).shine;
+  rises((daylight) => {
+    set.light(daylight);
+    return dog.color.r;
+  });
 });

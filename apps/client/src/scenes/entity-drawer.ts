@@ -3,6 +3,7 @@ import type { Object3D } from 'three';
 import { headingOf, type LocomotionInput } from '../characters/locomotion';
 import { framePhases } from '../engine/perf/frame-phases';
 import type { LocalRenderState } from '../net/local-prediction';
+import { CoveredGround } from './covered-ground';
 
 /** A drawn entity: its root follows the entity's transform; `update` animates it. */
 export interface DrawnView {
@@ -27,6 +28,8 @@ export interface DrawSource {
 export class EntityDrawer<V extends DrawnView> {
   private readonly ids: EntityId[] = [];
   private readonly views: V[] = [];
+  /** Whether each view gets on as fast as it wants to: blocked, its legs must not run on. */
+  private readonly covered: CoveredGround[] = [];
   private readonly index = new Map<EntityId, number>();
   /** Scratch for a remote entity's interpolated transform and motion. */
   private readonly remote: TransformState = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -60,6 +63,7 @@ export class EntityDrawer<V extends DrawnView> {
     this.index.set(id, this.views.length);
     this.ids.push(id);
     this.views.push(view);
+    this.covered.push(new CoveredGround());
   }
 
   /** Remove and return an entity's view (the caller disposes it). */
@@ -72,10 +76,12 @@ export class EntityDrawer<V extends DrawnView> {
     if (i !== last) {
       this.views[i] = this.views[last]!;
       this.ids[i] = this.ids[last]!;
+      this.covered[i] = this.covered[last]!;
       this.index.set(this.ids[i]!, i);
     }
     this.views.pop();
     this.ids.pop();
+    this.covered.pop();
     this.index.delete(id);
     return view;
   }
@@ -85,6 +91,7 @@ export class EntityDrawer<V extends DrawnView> {
     for (const view of this.views) dispose(view);
     this.views.length = 0;
     this.ids.length = 0;
+    this.covered.length = 0;
     this.index.clear();
   }
 
@@ -127,6 +134,7 @@ export class EntityDrawer<V extends DrawnView> {
       const y = this.lift ? t.y + this.lift(t.x, t.z) : t.y;
       view.root.position.set(t.x, y, t.z);
       view.root.rotation.y = t.yaw;
+      motion.speed = this.covered[i]!.speed(motion.speed, t.x, t.z, dt);
       view.update(motion, dt);
       if (id === localId) {
         local = this.local;

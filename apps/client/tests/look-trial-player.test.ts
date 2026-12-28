@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
 import { DEFAULT_MOVEMENT, turnTowards } from '@fch/sim';
-import { MathUtils, MeshBasicMaterial, Vector3 } from 'three';
+import { MathUtils, MeshBasicMaterial, type Object3D, Vector3 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
@@ -51,6 +51,8 @@ interface Seen {
   trails: number;
   /** Where the light leaves it, from the character's own place and the way that faces. */
   lens: Vector3;
+  /** How high the hand with the flashlight is over the ground. */
+  fist: number;
   knee: number;
   hips: number;
   top: number;
@@ -116,23 +118,33 @@ function clearance(mesh: BodyMesh, light: FlashlightHold): () => number {
     });
     let least = 1;
     for (const [[x, y, z], thick] of points as [[number, number, number], number][]) {
-      let [near, side] = [Infinity, 1];
+      const nearest: { d: number; faces: number }[] = [];
       for (let i = 0; i < skin!.length; i += 3) {
         const [a, b, c] = [x - skin![i]!, y - skin![i + 1]!, z - skin![i + 2]!];
         const d = a * a + b * b + c * c;
-        if (d >= near) continue;
-        near = d;
-        // Behind the nearest skin is inside the body. (Not beside it: the skin at the edge of a hem
-        // faces across, and a point well clear of it may lie a hair behind that.)
-        const faces = a * out![i]! + b * out![i + 1]! + c * out![i + 2]!;
-        side = faces < -0.1 * Math.sqrt(d) ? -1 : 1;
+        if (nearest.length === 5 && d >= nearest[4]!.d) continue;
+        const faces = (a * out![i]! + b * out![i + 1]! + c * out![i + 2]!) / Math.sqrt(d);
+        nearest.push({ d, faces });
+        nearest.sort((p, q) => p.d - q.d).splice(5);
       }
+      // Behind the skin nearest to it is inside the body: the nearest five points of it, together.
+      // (By one alone, a hand beside the corner of a hem is inside: the skin there faces across.)
+      const near = nearest[0]!.d;
+      let side =
+        nearest.reduce((sum, { faces }) => sum + faces, 0) / nearest.length < -0.1 ? -1 : 1;
       // (Nor is anything inside so far from all skin: the body is some 25 cm through.)
       if (near > 0.14 ** 2) side = 1;
       least = Math.min(least, side * Math.sqrt(near) - thick);
     }
     return least;
   };
+}
+
+/** The game's own rig and the trial's clips: the same for every run, and a quarter of each one's time. */
+let made: ReturnType<typeof make> | undefined;
+async function make() {
+  const rig = await loadRealRig('FEMININE');
+  return { rig, clips: trialClips(rig) };
 }
 
 /** The trial's player, led about as the rules would: `lead` says how fast and which way at a time. */
@@ -146,7 +158,7 @@ async function led(
   look: ((t: number) => number) | null = null,
   lit: (t: number) => boolean = () => true,
 ): Promise<Seen[]> {
-  const rig = await loadRealRig('FEMININE');
+  const { rig, clips } = await (made ??= make());
   const source = clone(rig.source);
   source.updateMatrixWorld(true);
   looseEnds(source);
@@ -168,15 +180,21 @@ async function led(
   source.add(skinOn(source, body, new MeshBasicMaterial()));
   source.children.unshift(carriage);
   carriage.parent = source;
-  const view = new CharacterView(PLAYER_RIGS.FEMININE, source, trialClips(rig));
+  const view = new CharacterView(PLAYER_RIGS.FEMININE, source, clips);
   view.groundAt = drawnHeight;
   view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'FEMININE' });
-  const bone = (name: string) => view.root.getObjectByName(name)!;
+  const bones = new Map<string, Object3D>();
+  const bone = (name: string) => {
+    const own = bones.get(name) ?? view.root.getObjectByName(name)!;
+    bones.set(name, own);
+    return own;
+  };
   const v = new Vector3();
   const lens = new Vector3();
   const light = new FlashlightHold(createFlashlightModel(8));
   const clear = clearance(view.root.getObjectByName('TrialPlayer') as BodyMesh, light);
   const worn = bone('Chest').worldToLocal(bone('Pack').getWorldPosition(new Vector3()));
+  const carried = bone('Carriage') as Carriage;
   const seen: Seen[] = [];
   let [x, z] = [0, -3];
   let yaw = lead(0).yaw;
@@ -193,7 +211,7 @@ async function led(
     view.root.rotation.y = yaw;
     const does = typeof mode === 'function' ? mode(now) : mode;
     view.update({ mode: does === 'WALK' && speed < 0.2 ? 'IDLE' : does, speed, vy: 0 }, DT);
-    view.root.updateMatrixWorld(true);
+    // (No pass over the matrices here: the game makes none, and the hold has to do without.)
     light.bind(view.root.children[0]!);
     light.model.setGlow(lit(now) ? 1 : 0); // as the game's own does
     // As the game aims it: the way the body faces, as low as what is on the camera's line of sight.
@@ -211,29 +229,30 @@ async function led(
       new Vector3(),
     );
     view.root.updateMatrixWorld(true); // the scene's own pass, after the flashlight's
+    const at = (name: string, out = new Vector3()) =>
+      out.setFromMatrixPosition(bone(name).matrixWorld);
     const sole = (end: 0 | 1) =>
       SIDES.map((side, i) => {
         v.copy(soles[i]![end]).applyMatrix4(bone(`Foot${side}`).matrixWorld);
         return { x: v.x, z: v.z, y: v.y - drawnHeight(v.x, v.z) };
       });
     const [left, right] = SIDES.map((side) => {
-      const knee = bone(`LowerLeg${side}`).getWorldPosition(new Vector3());
-      const ankle = bone(`Foot${side}`).getWorldPosition(new Vector3());
+      const knee = at(`LowerLeg${side}`);
+      const ankle = at(`Foot${side}`);
       return Array.from({ length: 13 }, (_, k) => knee.clone().lerp(ankle, k / 12));
     });
-    const place = (name: string) => bone(name).getWorldPosition(new Vector3());
-    const [from, across] = [place('UpperArmL'), place('UpperArmR')];
+    const [from, across] = [at('UpperArmL'), at('UpperArmR')];
     const chest = from.clone().add(across).multiplyScalar(0.5);
     across.sub(from).setY(0).normalize();
     const front = new Vector3(across.z, 0, -across.x);
     const inBody = (name: string) => {
-      const off = place(name).sub(chest);
+      const off = at(name).sub(chest);
       return { ahead: off.dot(front), right: off.dot(across) };
     };
     const sight = chest.clone().sub(eye).setY(0).normalize();
-    const past = place('HandR').sub(chest).setY(0);
+    const past = at('HandR').sub(chest).setY(0);
     const aside = Math.abs(past.x * sight.z - past.z * sight.x);
-    const height = (name: string) => bone(name).getWorldPosition(v).y - own;
+    const height = (name: string) => at(name, v).y - own;
     seen.push({
       at: now,
       feet: sole(1),
@@ -243,15 +262,15 @@ async function led(
         ...SIDES.map((side, i) =>
           Math.min(sole(0)[i]!.y, sole(1)[i]!.y) > 0.03
             ? 0
-            : place(`Foot${side}`)
-                .sub(place(`UpperLeg${side}`))
+            : at(`Foot${side}`)
+                .sub(at(`UpperLeg${side}`))
                 .setY(0)
                 .length(),
         ),
       ),
       lean: MathUtils.radToDeg(
-        place('Neck')
-          .sub(place('Hips'))
+        at('Neck')
+          .sub(at('Hips'))
           .angleTo(new Vector3(0, 1, 0)),
       ),
       shins: Math.min(...left!.flatMap((a) => right!.map((b) => a.distanceTo(b)))),
@@ -265,11 +284,12 @@ async function led(
         .clone()
         .sub(view.root.position)
         .applyAxisAngle(new Vector3(0, 1, 0), -yaw),
+      fist: height('HandR'),
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
       top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
-      scurries: (view.root.getObjectByName('Carriage') as Carriage).scurries,
-      pack: bone('Pack').getWorldPosition(v).distanceTo(bone('Chest').localToWorld(worn.clone())),
+      scurries: carried.scurries,
+      pack: at('Pack', v).distanceTo(bone('Chest').localToWorld(worn.clone())),
     });
   }
   return seen;
@@ -548,5 +568,22 @@ describe("the look trial's player in motion", () => {
     const off = (await led(3, 'SPRINT', () => ({ speed: 6, yaw: 0 }))).map((s) => s.pack);
     expect(Math.max(...off)).toBeLessThan(0.03);
     expect(Math.max(...off)).toBeGreaterThan(0.003);
+  });
+
+  it('lets the arm sink with the light off to where that hangs, and stays there', async () => {
+    const seen = await led(
+      2,
+      'IDLE',
+      () => ({ speed: 0, yaw: 0 }),
+      Infinity,
+      () => 0,
+      (t) => t < 0.5,
+    );
+    // It once took the arm it had posed for the one the clip had, and went up with it, over the head.
+    const down = seen.filter(({ at }) => at > 0.5).map(({ fist }) => fist);
+    expect(Math.max(...down)).toBeLessThan(1.02);
+    const hangs = down.at(-1)!;
+    for (const [i, high] of down.entries())
+      if (i * DT > 0.6) expect(Math.abs(high - hangs)).toBeLessThan(0.02);
   });
 });

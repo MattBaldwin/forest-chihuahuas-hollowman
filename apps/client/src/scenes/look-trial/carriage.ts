@@ -9,6 +9,7 @@ import {
   Vector3,
 } from 'three';
 import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
+import { Aside } from './aside';
 import { Carry } from './carry';
 import { fights, felled } from './fighting';
 import { Lying } from './lying';
@@ -98,6 +99,12 @@ const TURNING = [0.24, 0.16] as const;
 const OPENS = [0.55, 0.75] as const;
 /** No two are quite alike: by so much, of either. */
 const VARIES = 0.14;
+/**
+ * How much of a thigh's way back, and of its way forward, the shirt's back goes along with; and how
+ * far back a thigh goes before it touches the shirt (radians).
+ */
+const TAIL = { back: 0.9, fore: 0.3, slack: 0.16 };
+
 /** The hips swing with each, and the shoulders against them (radians). */
 const SWAYS = 0.09;
 /** Two calves in their trousers touch at about this, from middle to middle (metres). */
@@ -182,6 +189,17 @@ export class Carriage extends Bone {
 
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
+    this.poses();
+  }
+
+  /** The flashlight's hold asks for this before it lays the arm over the body. */
+  poseBody(): void {
+    if (this.position.x !== 0) return;
+    this.parent?.updateWorldMatrix(true, false);
+    this.poses();
+  }
+
+  private poses(): void {
     if (this.position.x !== 0 || !this.parent?.parent) return;
     this.position.x = 1;
     this.give(this.parent);
@@ -274,7 +292,16 @@ export class Carriage extends Bone {
       hand: get('Hand.R'),
     });
     get('Hand.R').add(this.carry);
-    const ends = ['Pack', 'Hem.L', 'Hem.R'].map((name) =>
+    get('Hand.L').add(
+      new Aside({
+        hips: this.bones.hips,
+        shoulders: [this.bones.arm, get('UpperArm.R')],
+        upper: this.bones.arm,
+        fore: this.bones.forearm,
+        hand: this.bones.hand,
+      }),
+    );
+    const ends = ['Pack', 'Tail', 'Hem.L', 'Hem.R'].map((name) =>
       model.getObjectByName(PropertyBinding.sanitizeNodeName(name)),
     );
     if (ends.every((bone) => bone))
@@ -789,7 +816,7 @@ export class Carriage extends Bone {
     dt: number,
     fresh: boolean,
   ): void {
-    const [pack, ...hems] = this.loose;
+    const [pack, tail, ...hems] = this.loose;
     if (!pack) return;
     const behind = (bone: Object3D, rise: Spring, yaw: Spring) => {
       const { elements: m } = bone.matrixWorld;
@@ -819,6 +846,24 @@ export class Carriage extends Bone {
       hem.bone.quaternion.copy(hem.turn).multiply(was);
       hem.bone.scale.set(flare, 1, flare);
     }
+    // The shirt's back hangs from the hips: a thigh that goes back lifts it, and under thighs folded
+    // forward it lies on the seat.
+    if (!tail) return;
+    // (Its rest turns the hips' own axes to the model's.)
+    hips.matrixWorld.decompose(shift, was, sized);
+    was.multiply(tail.turn).invert();
+    const [back, fore] = this.feet
+      .map((f) => {
+        const { elements: m } = f.thigh.matrixWorld;
+        shift.set(m[4]!, m[5]!, m[6]!).normalize().applyQuaternion(was);
+        return Math.atan2(shift.z, -shift.y);
+      })
+      .sort((a, b) => a - b) as [number, number];
+    const turns = Math.min(0, back + TAIL.slack) * TAIL.back + Math.max(0, fore) * TAIL.fore;
+    tail.bone.quaternion
+      .copy(tail.turn)
+      .multiply(was.setFromEuler(bend.set(-turns, 0.8 * sway, 0)));
+    tail.bone.scale.set(flare, 1, flare);
   }
 
   /** How high an end of a sole is over the ground as drawn, in its clip. */
@@ -1078,6 +1123,7 @@ const UP = new Vector3(0, 1, 0);
 const up = new Vector3();
 const lean = new Vector3();
 const shift = new Vector3();
+const sized = new Vector3();
 const pivot = new Vector3();
 const hip = new Vector3();
 const knee = new Vector3();

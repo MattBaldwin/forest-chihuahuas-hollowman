@@ -29,6 +29,10 @@ function textures(): KTX2Loader {
   return shared;
 }
 
+/** By night, how much light falls on a person untouched, and how much more than that at most (linear). */
+const KNEE = '0.45';
+const ROOM = '0.75';
+
 /** Who is painted alike shares one copy, until it is thrown away. */
 const loaded = new Map<string, Promise<Paint>>();
 export function loadPaint(color: string, relief: string): Promise<Paint> {
@@ -71,6 +75,16 @@ const GIVES_BACK = '0.0035';
  * where the picture's own light and dark have to carry the shape. `ltNear` is 1 up close.
  */
 const CALM: readonly (readonly [string, string])[] = [
+  // A flashlight up close is brighter than the picture can show, and pale skin and cloth came out
+  // white alike. The light on them is held back, not their colours: what is painted dark stays dark.
+  [
+    '#include <opaque_fragment>',
+    `float ltPaintTop = max( max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ), 0.004 );
+  float ltFalls = max( outgoingLight.r, max( outgoingLight.g, outgoingLight.b ) ) / ltPaintTop;
+  float ltOver = max( ltFalls - ${KNEE}, 0.0 );
+  outgoingLight *= mix( ( ltFalls - ltOver + ltOver / ( 1.0 + ltOver / ${ROOM} ) ) / max( ltFalls, 0.001 ), 1.0, ltFine > 1.5 ? 1.0 : ltDay );
+  #include <opaque_fragment>`,
+  ],
   // (Not a number in the text: with it, everyone painted is one program, however bright their edge.)
   ['* 1.000 * ltBroad', '* ltEdge * ltBroad'],
   // On something small and dark the moon's edge would cover a whole shoulder: there it is a thin line.
@@ -111,7 +125,25 @@ const CALM: readonly (readonly [string, string])[] = [
   [
     '* vec3( 1.0, 0.5, 0.17 ) * ltLit;',
     `* vec3( 1.0, 0.5, 0.17 ) * ltLit;
-  outgoingLight += vec3( 1.0, 0.46, 0.15 ) * 3.04 * ( 1.0 - ltDay ) * ltGlance;
+  // (On something small the edge is wide enough to cover an eye or a nose: what is black stays black.)
+  float ltTakes = ltFine > 1.5 ? smoothstep( 0.01, 0.09, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) ) * smoothstep( 0.95, 1.25, length( ltEye ) / ltShineSize ) : 1.0;
+  // (Nor does it reach where a body covers itself: under a chin it drew a yellow line.)
+  ltTakes *= smoothstep( - 0.8, - 0.35, normalize( vLtNormal ).y );
+  outgoingLight += vec3( 1.0, 0.46, 0.15 ) * 3.04 * ( 1.0 - ltDay ) * ltGlance * ltTakes;
+  // The camp fire is a light of the scene, and does the same.
+  #if NUM_POINT_LIGHTS > 0
+    for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+      vec3 ltWay = pointLights[ i ].position + vViewPosition;
+      float ltOff = length( ltWay );
+      float ltAround = smoothstep( - 0.6, 0.3, dot( normal, ltWay / ltOff ) ) * pow( 1.0 - abs( dot( normal, normalize( vViewPosition ) ) ), 1.7 );
+      // Only from behind: what the fire shines on from this side is lit already.
+      ltAround *= smoothstep( 0.35, - 0.5, dot( ltWay / ltOff, normalize( vViewPosition ) ) );
+      // (A small round back shows less of an edge: its edge is the brighter.)
+      outgoingLight += pointLights[ i ].color * getDistanceAttenuation( ltOff, pointLights[ i ].distance, pointLights[ i ].decay ) * ltAround * ( ltFine > 1.5 ? 0.9 : 0.16 ) * ltTakes * ( 1.0 - ltDay );
+      // The lit ground round a fire gives some of it back: without it a leg on the far side is moon blue.
+      outgoingLight += diffuseColor.rgb * pointLights[ i ].color * vec3( 1.0, 0.8, 0.55 ) * getDistanceAttenuation( ltOff, pointLights[ i ].distance, pointLights[ i ].decay ) * ( ltFine > 1.5 ? 0.14 : 0.08 ) * ( 0.65 - 0.35 * normalize( vLtNormal ).y ) * ( 1.0 - ltDay );
+    }
+  #endif
   // A flashlight turned down at the ground close by (towards the camera, #413) lights whoever stands
   // there from below, as the lit earth gives some of it back. Held ahead it is far too level for that.
   #if NUM_SPOT_LIGHTS > 0
@@ -128,6 +160,10 @@ const CALM: readonly (readonly [string, string])[] = [
   ],
   ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
 ];
+
+/** How much of the light in a figure's eyes is on (0 to 1): none by day, coming up evenly to the eye through dusk. */
+export const eyesLit = (daylight: number): number =>
+  Math.min(1, Math.max(0, (0.6 - daylight) / 0.2)) ** 1.7;
 
 /** A figure's eyes: the front of each in the world, their light (black for none), how wide the iris is, and how far shut. */
 export interface EyeShine {
@@ -167,8 +203,8 @@ export function paintedMaterial(
   // Locks of red hair are thinner than a pixel at their edges: lit there, they sparkle by day.
   float ltHue = diffuseColor.g / max( diffuseColor.r, 0.001 );
   ltLocks = ltHair * ltDay * smoothstep( 0.05, 0.11, ltHue ) * ( 1.0 - smoothstep( 0.28, 0.4, ltHue ) );
-  // Something small and red goes grey under the moon: only a lamp brings its colour back.
-  if ( ltFine > 1.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) * vec3( 1.02, 1.0, 0.7 ), 0.34 * ( 1.0 - ltDay ) );
+  // Something small and red goes a little grey under the moon: only a lamp brings all its colour back.
+  if ( ltFine > 1.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) * vec3( 1.16, 0.98, 0.6 ), 0.2 * ( 1.0 - ltDay ) );
   // A blink: the upper lid comes down over the ball, the fur's own colour and warmer towards its
   // edge. It closes on a dark line that hangs a little in the middle, as a lash line does.
   ltEye = vLtWorld - ( distance( vLtWorld, ltEyeA ) < distance( vLtWorld, ltEyeB ) ? ltEyeA : ltEyeB );

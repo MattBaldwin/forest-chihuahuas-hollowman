@@ -276,6 +276,7 @@ export class GroundContact {
       : 0;
     out.ground = groundAt ? groundAt(out.x, out.z) : this.base.y;
     out.height = airborne ? low : Math.min(0, low);
+    out.apart = 0; // whoever draws shades of its own under its feet says so itself
     return out;
   }
 

@@ -41,6 +41,29 @@ def _image(name, size, colour):
     return im
 
 
+def woven(rest, on, col, draw):
+    """A cloth's pattern drawn from where each texel lies in it. The rays from a light mesh fan out at its
+    edges, and a line drawn from where they land zigzags: so the places are evened out first, in each piece
+    of the texture by itself. And a thread is thinner than a texel: nine samples, or it breaks into steps."""
+    out = col.copy()
+    pieces, _ = ndimage.label(on)
+    for k, box in enumerate(ndimage.find_objects(pieces), 1):
+        box = tuple(slice(max(0, b.start - 1), b.stop + 1) for b in box)
+        m = pieces[box] == k
+        if m.sum() < 4:
+            continue
+        q = np.where(m[..., None], rest[box], 0)
+        w = ndimage.gaussian_filter(m.astype(float), 2.5, truncate=3) + 1e-9
+        soft = np.stack([ndimage.gaussian_filter(q[..., i].astype(float), 2.5, truncate=3) / w for i in range(3)], -1)
+        ij = ndimage.distance_transform_edt(~m, return_indices=True)[1]
+        q = np.where(np.abs(q - soft).max(-1, keepdims=True) > 0.02, q, soft)  # but not across a real gap
+        q = q[ij[0], ij[1]]
+        dy, dx = (np.clip(d, -0.004, 0.004) for d in np.gradient(q, axis=(0, 1))) if min(m.shape) > 2 else (0 * q, 0 * q)
+        c = col[box]
+        out[box][m] = np.mean([draw((q + dy * a + dx * b)[m], c[m]) for a in (-1 / 3, 0, 1 / 3) for b in (-1 / 3, 0, 1 / 3)], 0)
+    return out
+
+
 def _pixels(im):
     a = np.empty(im.size[0] * im.size[1] * 4, np.float32)
     im.pixels.foreach_get(a)
@@ -118,9 +141,10 @@ def in_one_piece(l, pick):
         o.select_set(False)
 
 
-def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra=None, strips=(), rows=(), relief=None, texels=None, keep=None, near=0.14, clear=(), whole=None, swings=None):
+def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra=None, strips=(), rows=(), relief=None, texels=None, keep=None, near=0.14, clear=(), whole=None, swings=None, airy=()):
     """`reach` is how far the light model may lie from the dense one: a number, or one per part.
     `whole` picks faces of a part that must lie in one piece in the texture: a seam across a face shows.
+    `airy` parts stand off what is under them: the shade painted on them stays light.
     `strips` already have their texture coordinates in the band that `rows` paint."""
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
@@ -218,7 +242,7 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
             run("EMIT", "rest", h, l, 1)
             rest = _pixels(im["rest"])[..., :3]
             on = rest[..., 1] > -5
-            redo.append((on, rest[on], texels[l.name]))
+            redo.append((on, rest, texels[l.name]))
     # shade: the light models shade each other
     for o in everything:
         o.hide_render = o not in lows and o not in strips
@@ -228,14 +252,23 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
         if l.name not in clear:
             for o in lows:  # what swings about over a part must not leave its shade painted there
                 o.hide_render = o.name in (swings or {}).get(l.name, ())
+            before = _pixels(im["ao"]) if l.name in airy else None
             run("AO", "ao", l, l, 24)
+            if before is not None:
+                now = _pixels(im["ao"])
+                new = now[..., 0] != before[..., 0]
+                now[new, :3] = 0.5 + 0.5 * now[new, :3]
+                im["ao"].pixels.foreach_set(now.ravel())
     for o in everything:
         o.hide_render = False
 
     col, nor, occ = (_pixels(im[k]) for k in ("color", "normal", "ao"))
     mask = nor[..., 2] > 0.01
     for on, rest, draw in redo:
-        col[on, :3] = draw(rest, col[on, :3])
+        if getattr(draw, "woven", False):
+            col[..., :3] = woven(rest, on, col[..., :3], draw)
+        else:
+            col[on, :3] = draw(rest[on], col[on, :3])
     shade = 1 - ao * (1 - ndimage.gaussian_filter(spread(occ[..., 0], mask), 0.7))
     c = spread(col[..., :3], mask)
     c = np.stack([c[..., 0] * shade, c[..., 1] * shade**1.12, c[..., 2] * shade**1.18], -1)

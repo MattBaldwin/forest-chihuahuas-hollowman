@@ -260,7 +260,7 @@ def coat(q, n):
     ax = np.abs(x)
     body, legs = ragged(q, (0.010, 0.010, 0.034), 51), ragged(q, (0.007, 0.030, 0.007), 52)
     wide = ragged(q, (0.030, 0.026, 0.060), 53)
-    red, cream, sable = rgb("#a4562a"), rgb("#e9d3aa"), rgb("#3d2217")
+    red, cream, sable = rgb("#a4562a"), rgb("#e9d3aa"), rgb("#5a2d14")
     c = np.tile(red, (len(q), 1))
     c = blend(c, rgb("#c27a42"), 0.7 * smooth(0.185, 0.135, y + 0.012 * body) * (z < 0.09))  # flanks and thighs are lighter
     c = blend(c, rgb("#8a4522"), 0.6 * smooth(0.10, 0.05, y + 0.012 * legs) * (z < 0.12))
@@ -472,7 +472,12 @@ if __name__ == "__main__":
     bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=40, radius=1)
     stone = bpy.context.object
     q = points(stone)
-    set_points(stone, q * V(0.0088, 0.0112, 0.0040) + front + V(0, -0.012, 0.006))
+    rest, out = sc.on(front + V(0, -0.0112, 0.002))  # it lies on the chest, its top behind the cord
+    lean = np.arctan2(-out[1], out[2])
+    q = q * V(0.0088, 0.0112, 0.0040)
+    flat = np.stack([q[:, 0], q[:, 1] * np.cos(lean) - q[:, 2] * np.sin(lean), q[:, 1] * np.sin(lean) + q[:, 2] * np.cos(lean)], 1)
+    set_points(stone, flat + rest + out * 0.0028)
+    q = q / V(0.0088, 0.0112, 0.0040)
     c = blend(np.tile(rgb("#5f7f86"), (len(q), 1)), rgb("#2e4046"), 0.6 * smooth(0.4, 0.7, fbm(q * 3, 5)))
     r, th = np.hypot(q[:, 0], q[:, 1]), np.arctan2(q[:, 1], q[:, 0])
     c = blend(c, rgb("#ffc163"), smooth(0.2, 0.6, np.cos(r * 13 - th)) * (q[:, 2] > 0) * (r < 0.75))

@@ -52,6 +52,7 @@ export class WildChihuahuaView implements DrawnView {
     out.slopeX = 0;
     out.slopeZ = 0;
     out.radius = WILD_CHIHUAHUA_FOOTPRINT;
+    out.apart = 0;
     out.height = y + this.body.position.y - out.ground;
     return out;
   }

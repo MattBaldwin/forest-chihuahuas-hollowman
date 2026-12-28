@@ -9,6 +9,7 @@ from collections import Counter
 
 from scipy.spatial import cKDTree
 
+import collar
 from figure import *
 from hands import detail_hands, shape_hands
 from strips import lite, rope, strands, strip_object
@@ -74,6 +75,13 @@ def smooth_rim(q, faces, where, steps=7):
     return q
 
 
+def relax_row(v, times):
+    v = np.array(v, float)
+    for _ in range(times):
+        v[1:-1] = v[1:-1] / 2 + (v[:-2] + v[2:]) / 4
+    return v
+
+
 class Hollowed:
     tag = "standing"
 
@@ -92,6 +100,7 @@ class Hollowed:
         self.p = self.shape(self.p0)
         self.near = cKDTree(self.p[self.used])
         self.parts = []  # (object, rough part name)
+        self.lights = {}  # light meshes made from a part's own grid, instead of collapsed at random
         self.ribs = self.cage()
 
     def cage(self):
@@ -222,7 +231,7 @@ class Hollowed:
         subdivide(o, 2)
         q, og = points(o), painted(o, "orig")
         ox, oy, oz = og.T
-        self.carve(o, 380, 0.5)
+        self.carve(o, 380, 0.16)  # a hint of planes: more, and up close the skull is a cut stone
         q = points(o)
         x, y, z = q.T
         ns = fbm(q * np.array([70, 34, 70]), 4, 3) - 0.5
@@ -281,14 +290,20 @@ class Hollowed:
         bpy.data.objects.remove(o)
         o = make("skin", np.concatenate([q, inner]), FF)
         ids = np.unique(np.concatenate([np.asarray(f) for f in FF]))
-        # The back wall must read as a room, not as black: dry, streaked, darker the deeper it goes.
+        # Dark, in a flashlight's beam as well (the owner's decision): only its edge is dry skin.
         dry = fbm(og * np.array([90, 14, 90]), 97, 3)
-        dark = blend(np.tile(rgb("#6b6457"), (N, 1)), rgb("#3f3a33"), smooth(0.05, 0.6, cr))
-        dark = blend(dark, rgb("#26221e"), 0.6 * smooth(0.50, 0.62, dry))
+        dark = blend(np.tile(rgb("#4a4238"), (N, 1)), rgb("#0b0807"), smooth(0.03, 0.22, cr))
+        dark = blend(dark, rgb("#050403"), 0.6 * smooth(0.50, 0.62, dry))
         dark = blend(dark, rgb("#c9b796"), 0.9 * smooth(0.10, 0.02, cr))
         paint(o, np.concatenate([c, dark])[ids])
         keep_ = np.maximum(smooth(0.5, 0.1, cr), smooth(0.03, 0.09, og[:, 2]) * (og[:, 1] > 1.42))
-        self.spare = 1 - 0.7 * np.concatenate([keep_, 0.25 * keep_])[ids]
+        keep_ = np.maximum(keep_, smooth(0.16, 0.10, og[:, 1]))  # and the bare foot, which stands in the light
+        head = smooth(1.40, 1.44, og[:, 1])
+        keep_ = np.maximum(keep_ * np.where(og[:, 1] > 0.75, np.maximum(head, 0.6), 1), 0.86 * head)  # its outline is all round
+        keep_ = np.maximum(keep_, 1.25 * head * smooth(0.040, 0.024, np.hypot(og[:, 0] - EYE[0], og[:, 1] - EYE[1])) * (og[:, 2] > 0.06))
+        covered = smooth(1.30, 1.24, og[:, 1]) * smooth(0.02, -0.02, og[:, 2]) * (og[:, 1] > 0.75)
+        keep_ = np.clip(keep_ * (1 - covered), 0, 1.3)
+        self.spare = np.clip(1 - 0.72 * np.concatenate([keep_, 0.12 * keep_])[ids], 0.05, 1)
         self.outer = N
         self.scalp, self.broken = og, cr
         self.add(o, self.weights(points(o)), "skin")
@@ -305,9 +320,9 @@ class Hollowed:
         P = P + (np.array([0.012, 1.525, 0.012]) - P) * (0.075 + 0.595 * smooth(0.05, 0.95, deep))[:, None]
         P = P + (0.0030 * (fbm(at * np.array([60, 30, 60]), 77, 3) - 0.5) * 2 * deep)[:, None] * np.array([-1, 0, 0])
         set_points(b, P)
-        c = blend(np.tile(rgb("#64533f"), (len(P), 1)), rgb("#1d1613"), smooth(0.16, 0.66, deep))
-        c = blend(c, rgb("#15100e"), 0.8 * smooth(0.52, 0.66, fbm(at * np.array([30, 95, 30]), 78, 3)) * smooth(0.2, 0.6, deep))
-        c = blend(c, rgb("#9a866a"), 0.45 * smooth(0.60, 0.74, noise(at * np.array([260, 30, 260]), 79)))
+        c = blend(np.tile(rgb("#4c3b2b"), (len(P), 1)), rgb("#0d0908"), smooth(0.12, 0.50, deep))
+        c = blend(c, rgb("#070504"), 0.8 * smooth(0.52, 0.66, fbm(at * np.array([30, 95, 30]), 78, 3)) * smooth(0.2, 0.6, deep))
+        c = blend(c, rgb("#6a5842"), 0.35 * smooth(0.60, 0.74, noise(at * np.array([260, 30, 260]), 79)))
         paint(b, c)
         self.add(b, self.only("head", len(P)), "bowl")
         T, rng_ = [], np.random.default_rng(12)
@@ -366,9 +381,9 @@ class Hollowed:
         ox, oy, oz = og.T
         ax = np.abs(ox)
         cav = cavity(o, 8)
-        c = np.tile(rgb("#a9a291"), (len(q), 1))
-        c = blend(c, rgb("#d0c9b5"), 0.6 * smooth(0.1, 0.9, n[:, 1]))
-        c = blend(c, rgb("#716c5e"), 0.65 * smooth(0.4, 0.75, fbm(q * 45, 1)))
+        c = np.tile(rgb("#a39a86"), (len(q), 1))
+        c = blend(c, rgb("#cdc5b0"), 0.6 * smooth(0.1, 0.9, n[:, 1]))
+        c = blend(c, rgb("#645a4c"), 0.8 * smooth(0.4, 0.75, fbm(q * 45, 1)))
         c = blend(c, rgb("#5b4a45"), np.clip(cav * 320, 0, 0.88))
         c = blend(c, rgb("#e2d8bd"), np.clip(-cav * 280, 0, 0.55))
         gr = noise(q * np.array([420, 26, 420]), 12)
@@ -429,6 +444,28 @@ class Hollowed:
         bpy.data.objects.remove(bpy.data.objects["hull"])
         o = make("roots", P, F)
         paint(o, np.concatenate(C))
+        # Its light mesh is the same tubes with fewer rings and sides: collapsed at random, bones turn to chips.
+        L, G, at = [], [], 0
+        for path, r in T:
+            n = len(path)
+            back = len(L) == 0
+            keep = np.linspace(0, n - 1, 10 if back else 8) if back else (n - 1) * np.linspace(0, 1, 8) ** 0.8
+            keep = np.unique(np.round(keep).astype(int))
+            r = np.broadcast_to(r, n)
+            p, f, _ = tube(path[keep], r[keep], 5, 1.0)
+            L.append(p)
+            G += [tuple(a + at for a in q) for q in f]
+            at += len(p)
+        low = make("roots-low", np.concatenate(L), G)
+        hull, near = tree(make("hull", self.p, self.g["body"])), points(low)
+        for j, v in enumerate(near):
+            loc, n, _, _ = hull.find_nearest(Vector(v))
+            if (v - np.array(loc)) @ np.array(n) > -0.008:  # (deeper than the fine ones: its few sides cut corners)
+                near[j] = np.array(loc) - np.array(n) * 0.008
+        bpy.data.objects.remove(bpy.data.objects["hull"])
+        set_points(low, near)
+        self.lights["roots"] = low
+        self.lows = [(low, self.weights(near))]
         self.add(o, self.weights(P), "roots")
 
     def mouth(self):
@@ -500,19 +537,31 @@ class Hollowed:
         round_ = np.arctan2(v[:, 0], v[:, 2])
         comb_ = noise(np.stack([round_ * 5.5, q[:, 1] * 9, 0 * round_], 1), 82)
         fine = noise(np.stack([round_ * 24, q[:, 1] * 16, 0 * round_], 1), 83)
-        set_points(cap, relax(q + n * (-0.0012 + smooth(0, 0.010, rim) * (0.0030 + 0.0042 * comb_ + 0.0018 * fine))[:, None], edges(cap), 1))
+        set_points(cap, relax(q + n * (-0.0012 + smooth(0, 0.010, rim) * (0.0016 + 0.0036 * comb_ + 0.0016 * fine))[:, None], edges(cap), 1))
         q = points(cap)
         c = blend(np.tile(rgb("#2c231c"), (len(q), 1)), rgb("#6d5d4a"), 0.75 * smooth(0.45, 0.8, 0.6 * comb_ + 0.4 * fine))
         c = blend(c, rgb("#0e0a08"), 0.85 * smooth(0.46, 0.26, 0.5 * comb_ + 0.5 * fine))
         paint(cap, c)
         self.add(cap, self.only("head", len(q)), "cap")
         sc = Scalp(cap)
-        for ph, th, L in ((66, 0.80, 0.15), (84, 1.02, 0.10), (104, 0.95, 0.15), (128, 1.10, 0.11), (150, 0.90, 0.17), (176, 1.10, 0.12), (200, 1.0, 0.15), (36, 0.42, 0.13), (12, 0.50, 0.09)):
+        for ph, th, L in ((66, 0.80, 0.15), (84, 1.02, 0.10), (104, 0.95, 0.15), (128, 1.10, 0.11), (150, 0.90, 0.17), (176, 1.10, 0.12), (200, 1.0, 0.15), (36, 0.42, 0.13), (12, 0.50, 0.09), (94, 0.86, 0.12), (138, 0.98, 0.15), (164, 1.02, 0.13), (188, 0.92, 0.11)):
             ph = math.radians(ph)
             d = np.array([math.sin(ph) * math.sin(th), math.cos(th), math.cos(ph) * math.sin(th)])
             hit = sc.t.ray_cast(Vector(np.array([0, 1.565, 0.02]) + d * 0.4), Vector(-d))[0]
             if hit is not None:
-                locks.append(comb(sc, np.array(hit), fall, L, lambda t: 0.0018 - 0.0060 * (1 - t) ** 4, 0.0115 * rng.uniform(0.75, 1.25), 0.0040, steps=7, curl=rng.normal(0, 0.10), tip=0.18, shape=lite, cling=1.0))
+                locks.append(comb(sc, np.array(hit), fall, L, lambda t: 0.0018 - 0.0060 * (1 - t) ** 4, 0.0084 * rng.uniform(0.7, 1.25), 0.0034, steps=7, curl=rng.normal(0, 0.16), tip=0.05, shape=lite, cling=1.0))
+        # And short ones over the cap's edge: a clean rim all round reads as a shell set on the skull.
+        rim = np.unique(rim_edges([tuple(f.vertices) for f in cap.data.polygons]))
+        q, n, left = points(cap), normals(cap), []
+        for i in rng.permutation(rim):
+            if q[i][1] > 1.50 and all(np.linalg.norm(q[i] - q[k]) > 0.021 for k in left):
+                left.append(i)
+        middle = q.mean(0)
+        for i in left[:17]:
+            away = q[i] - middle
+            away = away / np.linalg.norm(away) + np.array([0, -0.8, 0])
+            start = q[i] - 0.010 * away / np.linalg.norm(away)
+            locks.append(comb(sc, start, lambda v, m, t, way=away: way + np.array([0, -1.2 * t, 0]), 0.030 * rng.uniform(0.7, 1.5), lambda t: 0.0016 - 0.0030 * (1 - t) ** 4, 0.0075 * rng.uniform(0.7, 1.2), 0.0026, steps=5, curl=rng.normal(0, 0.12), tip=0.05, shape=lite, cling=1.0))
         h = strip_object("hair-low", locks, lambda i: ROW["hair"] + i % 3, len(ROWS))
         self.add(h, self.only("head", len(points(h))), "hair")
 
@@ -595,9 +644,7 @@ class Hollowed:
         def trousers(q):
             x, y, z = q.T
             end = np.where(x > 0, 0.13 if tag == "standing" else 0.205 + 0.3 * rag(q, 9), 0.25 + 0.9 * rag(q, 9))
-            tear = 0.62 if tag == "standing" else -9  # bent, the hole showed no more than a pale plate
-            knee = (np.hypot((x - 0.15) / 0.05, (y - 0.47) / 0.055) + 0.5 * ns(q, 30, 12) < tear) & (z > 0.0)
-            return (y < 0.985) & (y > end) & ~knee & (np.abs(x) < 0.30)
+            return (y < 0.985) & (y > end) & (np.abs(x) < 0.30)
 
         garments = {
             "trousers": (trousers, lambda q: 0.013 + 0.005 * smooth(0.93, 0.96, q[:, 1]) + (tag == "sitting") * 0.012 * smooth(0.36, 0.22, q[:, 1]) * (q[:, 0] > 0), (), 0.011, 3, -0.10, 0.004),
@@ -649,10 +696,12 @@ class Hollowed:
         for name in garments:
             d = np.load(os.path.join(folder, f"{tag}-{name}.npz"))
             o = make(name, d["q"], [[i for i in f if i >= 0] for f in d["F"].tolist()])
+            if name == "jacket":
+                self.cut_edge = points(o), d["rest"], [tuple(f.vertices) for f in o.data.polygons]
             paint(o, d["rest"], "orig")
             self.finish(o, name)
             self.parts.append([o, None, name])
-        self.collar("jacket", lambda q: skin(q, (self.coat if tag == "sitting" else self.weights)(q), M), "collar", torn=0.022, size=1.12)
+        self.collar("jacket", lambda q: skin(q, (self.coat if tag == "sitting" else self.weights)(q), M), "collar", torn=0.016)
         # one boot; the other foot is bare
         b = self.cut("boot", lambda q: (q[:, 0] > 0.05) & (q[:, 1] < (0.20 if tag == "standing" else 0.25) + 0.02 * ns(q, 30, 2)), lambda q: 0.010 + 0.004 * smooth(0.09, 0.03, q[:, 1]) + 0.007 * smooth(0.024, 0.018, q[:, 1]), 0.006)
         q = points(b)
@@ -679,41 +728,32 @@ class Hollowed:
             o, w, _ = part
             if w is not None and not isinstance(w, str):
                 set_points(o, skin(points(o), w, M))
+        for o, w in self.lows:
+            set_points(o, skin(points(o), w, M))
         return M
 
-    def collar(self, on, dress, kind, torn=0.0, size=1.0):
-        """A stand round the neck, folded over and spread at the front."""
-        U, V = 97, 15
+    def collar(self, on, dress, kind, torn=0.0):
+        """The jacket's collar: it stands round the neck and lies folded on the jacket, torn along its edge."""
+        U, V = 97, 17
         shirt = next(o for o, _, k in self.parts if k == on)
-        P = []
-        for i in range(U):
-            a = np.linspace(-1, 1, U)[i]
-            th = a * np.radians(128)  # 0 is the back of the neck
-            d = np.array([np.sin(th), 0, -np.cos(th)])
-            front = smooth(0.55, 1.0, abs(a))
-            r = 0.058 * size + 0.010 * abs(np.sin(th)) + 0.006 * front
-            y = 1.392 + 0.026 * smooth(0.0, 0.9, 1 - abs(a)) - 0.022 * front
-            c = np.array([0, 0, 0.012 + 0.010 * front])
-            fall = 0.036 + 0.018 * front**2 - torn * (0.5 + 0.5 * noise(np.array([[a * 9, 0, 0]]), 5)[0])
-            for j in range(V):
-                v = j / (V - 1)
-                if v < 0.4:
-                    k = v / 0.4
-                    off, h = r + 0.004 * k, y - 0.006 + 0.031 * k
-                else:
-                    k = (v - 0.4) / 0.6
-                    off, h = r + 0.004 + 0.008 * np.sin(min(1, k * 2.5) * np.pi / 2) + 0.030 * k**1.3, y + 0.025 + 0.004 * np.sin(np.pi * min(1, k * 2)) - fall * k**1.25
-                P.append(c + d * off + np.array([0, h + 0.002 * np.sin(7 * a + 2), 0]))
-        F = [(i * V + j, (i + 1) * V + j, (i + 1) * V + j + 1, i * V + j + 1) for i in range(U - 1) for j in range(V - 1)]
-        o = make(kind, np.array(P), F)
-        q = points(o)
-        paint(o, q, "orig")
-        q = dress(q)
-        under = Scalp(shirt)
-        lead = np.tile(np.arange(V) > V * 0.55, U)
-        q = np.array([under.outside(v, 0.004) if f else v for v, f in zip(q, lead)])
-        set_points(o, relax(q, edges(o), 5))
+        a = np.linspace(-1, 1, U)
+        q, rest, F = self.cut_edge
+        ids = collar.neck_edge(rest, F, 0.225)
+        base, rest = collar.drawn(q[ids], rest[ids], U)
+        up = (dress(rest + np.array([0, 0.03, 0])) - dress(rest)).mean(0)
+        wide = 0.042 + 0.024 * smooth(0.55, 1.0, np.abs(a)) - torn * relax_row(0.5 + 0.5 * noise(np.stack([a * 9, 0 * a, 0 * a], 1), 5), 2)
+        P, _, out = collar.folded(base, 0.026 - 0.012 * smooth(0.5, 1.0, np.abs(a)), wide, Scalp(shirt), gap=0.007, ahead=0.8, across=V, UP=up / np.linalg.norm(up))
+        P = P.reshape(-1, 3)
+        F = collar.quads(U, V)
+        o = make(kind, P, F)
+        turned = (normals(o).reshape(U, V, 3)[:, -3] * out).sum() < 0
+        if turned:
+            bpy.data.objects.remove(o)
+            F = [f[::-1] for f in F]
+            o = make(kind, P, F)
+        paint(o, np.repeat(rest, V, 0) + P - np.repeat(base, V, 0), "orig")
         self.finish(o, kind)
+        self.lights[kind], _ = collar.light(o, P.reshape(U, V, 3), np.arange(0, U, 6), np.array([0, 4, 7, 9, 12, V - 1]), turned)
         self.parts.append([o, "done", kind])
 
     def finish(self, o, kind):
@@ -752,7 +792,8 @@ class Hollowed:
         c = c * (0.94 + 0.12 * weave)[:, None]
         if kind == "shirt":  # a faint stripe, so it was once somebody's
             c = blend(c, rgb("#7d4a3c"), 0.45 * smooth(0.6, 0.85, np.cos(ox * 2 * np.pi / 0.021)))
-        for x, y, w, h, tone in PATCHES.get(kind, ()):  # mended, more than once
+        knee = ((0.150, 0.475, 0.034, 0.042, "#7d6a4a"),) if kind == "trousers" and self.tag == "standing" else ()
+        for x, y, w, h, tone in PATCHES.get(kind, ()) + knee:  # mended, more than once
             u, v = np.abs(ox - x) / w, np.abs(oy - y) / h
             m = np.maximum(u, v) * (oz < 0 if kind == "jacket" else oz > 0) + 9 * (oz >= 0 if kind == "jacket" else oz <= 0)
             c = blend(c, rgb(tone), smooth(1.02, 0.98, m))
@@ -765,7 +806,8 @@ class Hollowed:
         c = blend(c, rgb(deep), 0.55 * gauss(d - 0.011, 0.004))
         for line in self.seams(kind, og):
             c = blend(c, rgb(deep), 0.75 * gauss(line, 0.0017))
-            c = blend(c, rgb(light), 0.6 * gauss(np.abs(line) - 0.0052, 0.0013) * (np.sin((oy + ox * 0.7) * 900) > -0.3))
+            pit = (np.abs(np.abs(ox) - 0.172) < 0.02) & (oy < 1.36) & (kind == "jacket")  # crushed under the arm, its thread is no more than specks
+            c = blend(c, rgb(light), 0.6 * gauss(np.abs(line) - 0.0052, 0.0013) * (np.sin((oy + ox * 0.7) * 900) > -0.3) * ~pit)
         lowest = {"collar": 0.72, "jacket": 0.72, "shirt": 0.85, "trousers": 0.13, "boot": 0.0}[kind]
         up = smooth(lowest + 0.42, lowest, oy)
         mud = 0.95 * up * (0.25 + 1.1 * fbm(og * 14, 52)) + 0.55 * smooth(0.5, 0.72, fbm(og * 9, 53))
@@ -785,10 +827,11 @@ class Hollowed:
             c = blend(c, rgb("#8d6644"), 0.6 * smooth(0.06, 0.03, oy) * smooth(0.12, 0.17, oz))
         if kind == "trousers" and self.tag == "sitting":  # frayed: bare threads along the hem, not a black line
             c = blend(c, rgb(light), 0.75 * smooth(0.016, 0.004, d) * (oy < 0.6))
-        thick = {"collar": 0.004, "jacket": 0.007, "shirt": 0.005, "trousers": 0.007, "boot": 0.004}[kind]
+        thick = {"collar": 0.002, "jacket": 0.007, "shirt": 0.005, "trousers": 0.007, "boot": 0.004}[kind]
         N = len(q)
         # The lining is smoother and well inside, or it shows through once both are made light.
-        inner = relax(q, edges(o), 4) - normals(o) * thick
+        # (Not a collar's: smoothed, the inside of its narrow fold comes out through the outside.)
+        inner = relax(q, edges(o), 0 if kind == "collar" else 4) - normals(o) * thick
         reach = 0.09 if kind == "collar" else 0.05
         FF = F + [tuple(N + i for i in reversed(f)) for f in F if d[list(f)].min() < reach]
         have = {(f[i], f[(i + 1) % len(f)]) for f in F for i in range(len(f))}
@@ -802,7 +845,7 @@ class Hollowed:
         back[used] = np.arange(len(used))
         FF = [tuple(int(back[i]) for i in f) for f in FF]
         # Dark inside; but at a loose trouser hem the light mesh shows some of the lining, and there it read as burnt.
-        lining = np.where((kind == "trousers") & (self.tag == "sitting") & (oy < 0.6), 0.6, 0.14)[:, None]
+        lining = np.where((kind == "trousers") & (self.tag == "sitting") & (oy < 0.6), 0.6, 0.9 if kind == "collar" else 0.14)[:, None]
         P, both = P[used], np.concatenate([c, c * lining])[used]
         old = o.data
         m = bpy.data.meshes.new(kind)
@@ -954,10 +997,11 @@ def build(folder, tag, only=None):
     if only:
         return None
     low = min(points(o)[:, 1].min() for o, _, _ in H.parts)
+    every = H.parts + [[o, None, None] for o in H.lights.values()]  # what moves, moves with its light mesh
     if tag == "standing":  # the bare foot takes weight too: its shin and cuff come down to meet the ground
         skin_ = next(points(o) for o, _, k in H.parts if k == "skin")
         bare = low - skin_[(skin_[:, 0] < 0) & (skin_[:, 1] < 0.3), 1].min()
-        for o, _, _ in H.parts:
+        for o, _, _ in every:
             q = points(o)
             q[:, 1] += bare * smooth(0.62, 0.22, q[:, 1]) * smooth(0.02, -0.02, q[:, 0])
             set_points(o, q)
@@ -966,12 +1010,12 @@ def build(folder, tag, only=None):
     if tag == "sitting":  # each foot flat on the ground, which falls away in front of its chair
         ground = lambda q: 0.0015 - 0.143 * q[:, 2] + 0.020 * q[:, 0]  # measured where the scene sets it
         legs = lambda q: smooth(0.42, 0.12, q[:, 1]) * smooth(0.10, 0.20, q[:, 2])
-        for o, _, _ in H.parts:
+        for o, _, _ in every:
             q = points(o)
             q[:, 2] += 0.0 * legs(q) * (q[:, 0] < 0)  # clear of the front bar
             set_points(o, q)
         for side, sole in ((1, "boot"), (-1, "skin")):
-            for o, _, _ in H.parts:
+            for o, _, _ in every:
                 q = points(o)
                 on = legs(q) * (q[:, 0] * side > 0)
                 q[:, 1] += (ground(q) - 0.003) * on
@@ -979,11 +1023,11 @@ def build(folder, tag, only=None):
             q = next(points(o) for o, _, k in H.parts if k == sole)
             q = q[(q[:, 0] * side > 0) & (q[:, 1] < 0.2) & (q[:, 2] > 0.1)]
             left = np.sort(q[:, 1] - ground(q))[len(q) // 200]
-            for o, _, _ in H.parts:
+            for o, _, _ in every:
                 q = points(o)
                 q[:, 1] -= (left + 0.002) * smooth(0.42, 0.12, q[:, 1]) * smooth(0.05, 0.16, q[:, 2]) * (q[:, 0] * side > 0)
                 set_points(o, q)
-        for o, _, _ in H.parts:  # its weight is against the canvas, not through it (`chair` in set.ts)
+        for o, _, _ in every:  # its weight is against the canvas, not through it (`chair` in set.ts)
             q = points(o)
             x, y, z = q.T
             col = np.clip(x / 0.55 + 0.5, 0, 1) * 6  # the canvas as the scene cuts it: 7 points across, 4 up
@@ -1004,7 +1048,7 @@ def build(folder, tag, only=None):
         for z in np.arange(-0.24, 0.32, 0.06):  # what the canvas has to clear
             row = [under[(np.abs(under[:, 2] - z) < 0.03) & (np.abs(under[:, 0] - x) < 0.03), 1].min(initial=9) for x in np.arange(-0.24, 0.27, 0.06)]
             print("under", round(z, 2), " ".join(f"{v:.3f}" for v in row))
-    for o, _, _ in H.parts if tag == "standing" else ():  # stand on the ground
+    for o, _, _ in every if tag == "standing" else ():  # stand on the ground
         set_points(o, points(o) - np.array([0, low, 0]))
     return H
 
@@ -1022,13 +1066,13 @@ ROWS = (
     strands("#1f1613", "#3d2c23", "#6a5444", 11, root=0.9, coarse=0.5),
 )
 ROW = dict(hair=0, bark=3, spine=5, lace=6, bone=7, sinew=8)
-TRIANGLES = dict(hands=1350, skin=1670, roots=1050, throat=90, eye=80, maw=50, upper=150, lower=110, trousers=560, bowl=200, cap=380, shirt=200, boot=280, jacket=1060, collar=280)
+TRIANGLES = dict(hands=980, skin=1980, throat=60, eye=150, maw=40, upper=130, lower=90, trousers=480, bowl=130, cap=220, shirt=180, boot=225, jacket=890)
 # where, half size, colour
 PATCHES = {
     "jacket": ((-0.075, 1.12, 0.034, 0.042, "#8a6a3c"), (0.085, 0.93, 0.040, 0.036, "#6f4a3a")),
     "trousers": ((-0.115, 0.52, 0.036, 0.045, "#6d7050"),),
 }
-TEXELS = dict(roots=0.9, throat=0.4, hands=1.5, skin=1.35, eye=1.6, maw=0.3, upper=1.6, lower=1.4, trousers=0.7, bowl=1.1, cap=1.1, shirt=0.8, boot=0.8, jacket=0.85, collar=0.9)
+TEXELS = dict(roots=0.9, throat=0.4, hands=1.4, skin=0.85, eye=1.6, maw=0.3, upper=1.6, lower=1.4, trousers=0.7, bowl=1.1, cap=1.1, shirt=0.8, boot=0.8, jacket=0.85, collar=0.9)
 
 if __name__ == "__main__":
     folder, tag, *rest = sys.argv[1:]
@@ -1040,8 +1084,8 @@ if __name__ == "__main__":
         glint = points(eye)[H.glint].tolist()
         strips = [o for o, _, _ in H.parts if o.get("strip")]
         # the face and the edges of the breaks keep their triangles; the back of the head gives them up
-        spare = lambda o, kind: H.spare if kind == "skin" else None
-        pairs = [(o, bake.lighten(o, TRIANGLES[kind], kind + "-low", spare(o, kind))) for o, _, kind in H.parts if o not in strips]
+        spare = lambda kind: H.spare if kind == "skin" else None
+        pairs = [(o, H.lights.get(kind) or bake.lighten(o, TRIANGLES[kind], kind + "-low", spare(kind))) for o, _, kind in H.parts if o not in strips]
         if tag == "sitting":  # bent, a thigh made light cuts through cloth made light: under the trousers it goes in
             low, cloth = (next(o for pair in pairs for o in pair if o.name == n) for n in ("skin-low", "trousers"))
             p, n = points(low), normals(low)
@@ -1053,7 +1097,10 @@ if __name__ == "__main__":
             print(f"skin drawn in under the trousers: {(hidden > 0).sum()} points")
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(folder, f"{tag}.blend"))
         lows = [l for _, l in pairs]
-        bake.bake(pairs, folder, f"hollowed-{tag}", 1024, scales={k + "-low": v for k, v in TEXELS.items()}, ao=0.62, clear=("roots-low",), extra=dict(eye=glint), strips=strips, rows=ROWS)
+        scales = {k + "-low": v for k, v in TEXELS.items()}
+        face = points(eye).mean(0) - np.array([0, 0.02, 0.06])
+        scales["skin-low"] = lambda c: 2.0 if np.linalg.norm(c - face) < 0.15 else TEXELS["skin"]
+        bake.bake(pairs, folder, f"hollowed-{tag}", 1024, scales=scales, ao=0.62, clear=("roots-low",), extra=dict(eye=glint), strips=strips, rows=ROWS, airy=("collar-low",))
         lows += strips
         for o in list(bpy.context.scene.objects):
             o.hide_render = o not in lows
