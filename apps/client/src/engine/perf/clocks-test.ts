@@ -1,30 +1,27 @@
 /**
  * The clock test (#412, speed test 3): `?bench=clocks`. The owner's phone drew the same frame in
  * 17 ms in one state and 52 in another, the main thread and the simulation's worker slowing by
- * two to three times together; a burst of full load brought the fast state back. A hypothesis, not
- * known: the phone's power management lowers its processor's clocks under a steady, moderate load
- * and raises them on a burst of work, or a touch. This test asks, most telling first, within two
- * minutes of the game's first frame:
- * 1. how long after the start it drops, and whether it comes back by itself;
- * 2. from the slow state, the shortest burst that brings the fast one back (0.1, 0.3, 1 s), and how
- *    long that lasts (up to 40 s once);
- * 3. from the fast state, whether a steady little extra work keeps it (0, 2, 4 ms a frame, on the
- *    main thread and on a worker);
- * 4. whether a cap of 30 frames a second keeps it;
- * 5. whether dragging a finger brings it back;
- * 6. in the slow state, what each of these saves, roughly, before anyone builds it: a tiny render
- *    size with the same draws (what does not depend on pixels), and that without the shadow pass,
- *    without post, with half the plants; scale 0.6, alone and with half the plants; ground cover at
- *    a quarter; trees at half; ground cover lit plainly with no shadow lookups; leaves cut at their
- *    alpha test (no blending by coverage).
- * The long watch after the 1 s burst runs last, in whatever time is left, so it cannot crowd out
- * the rest. Every row has script ms beside frame ms: script ms shows the state even when frames
- * are capped.
+ * two to three times together; a burst of full load brought the fast state back for 15 s or more.
+ * A hypothesis, not known: the phone's power management lowers its clocks under a steady, moderate
+ * load and raises them on a burst of work, or a touch. Within 170 s of the game's first frame, most
+ * telling first:
+ * 1. from the start until it drops (60 s at most), then 3 s more: does it come back by itself;
+ * 2. at once, in the slow state, what each of a dozen switches saves, roughly, before anyone builds
+ *    it: a tiny render size with the same draws (what does not depend on pixels), and that without
+ *    the shadow pass, without post, with half the plants; scale 0.6, alone and with half the
+ *    plants; ground cover at a quarter; trees at half; ground cover lit plainly with no shadow
+ *    lookups; leaves cut at their alpha test; "as is" first and last to show drift. A row measured
+ *    with the clocks back up (its script ms near the fast state's) is run again once after the
+ *    next drop, else marked not comparable;
+ * 3. from the slow state, bursts of 0.1, 0.3 and 1 s: no reaction within 3 s, it goes on; if the
+ *    fast state comes back, it is watched until it drops again (40 s at most);
+ * 4. if time is left, 8 s of the owner dragging a finger, from the slow state.
+ * Every figure has script ms beside frame ms: script ms shows the state whatever is drawn.
  *
- * Lazy-loaded with the benchmark; an ordinary build has no way to start it.
+ * The order is `clocksPlan`, over a small interface, so a simulated phone runs it in the unit
+ * tests. Lazy-loaded with the benchmark; an ordinary build has no way to start it.
  */
 import type { PerspectiveCamera } from 'three';
-import { frameCap } from '../loop';
 import { pageSearch, startWith } from '../../page-search';
 import { quantile } from './quantile';
 import type { FrameSample, PerfMonitor } from './perf-monitor';
@@ -37,37 +34,21 @@ import {
 } from './scene-director';
 
 /** The whole test, from the game's first frame, seconds: a step that would not fit is skipped. */
-export const CLOCKS_BUDGET_S = 120;
+export const CLOCKS_BUDGET_S = 170;
 /** A second whose median frame is quicker than this (ms) is in the fast state (`?fast=` sets it). */
 export const FAST_MS = 30;
 /** How long the start is watched for the drop at most, and after it, seconds. */
-export const START_WATCH_S = 20;
-export const AFTER_DROP_S = 5;
-/**
- * The bursts tried from the slow state, seconds, and how long each is watched at most. The last
- * runs at the end of the test, watched for whatever time is left up to its most.
- */
-export const LOADS: readonly { seconds: number; watch: number }[] = [
-  { seconds: 0.1, watch: 6 },
-  { seconds: 0.3, watch: 6 },
-  { seconds: 1, watch: 40 },
-];
-/** The steady extra work tried from the fast state, ms a frame, and how long each runs. */
-export const STEADY: readonly { label: string; mainMs: number; workerMs: number }[] = [
-  { label: 'none', mainMs: 0, workerMs: 0 },
-  { label: 'main 2 ms', mainMs: 2, workerMs: 0 },
-  { label: 'main 4 ms', mainMs: 4, workerMs: 0 },
-  { label: 'worker 4 ms', mainMs: 0, workerMs: 4 },
-];
-export const STEADY_S = 4;
-/** The burst that puts the phone in its fast state before a step that starts from it, seconds. */
-export const KICK_S = 1;
-export const CAP_S = 6;
+export const START_WATCH_S = 60;
+export const AFTER_DROP_S = 3;
+/** The bursts tried from the slow state, seconds. */
+export const BURSTS: readonly number[] = [0.1, 0.3, 1];
+/** A burst with no fast second within this many has had no effect. */
+export const REACT_S = 3;
+/** The longest a fast state after a burst is watched. */
+export const BURST_WATCH_S = 40;
 export const FINGER_S = 8;
-/** Waiting for the slow state before a step that starts from it, seconds at most. */
-export const WAIT_SLOW_S = 6;
 
-/** The slow state's rows (6): the parts switched off for each, one second to settle, one measured. */
+/** The slow state's rows: the parts switched off for each, one second to settle, one measured. */
 export const SLOW_ROWS: readonly { label: string; parts: readonly ScenePart[] }[] = [
   { label: 'As is', parts: [] },
   { label: 'Scale 0.15, same draws', parts: ['tinyScale'] },
@@ -85,15 +66,6 @@ export const SLOW_ROWS: readonly { label: string; parts: readonly ScenePart[] }[
 export const ROW_SETTLE_S = 1;
 export const ROW_S = 1;
 
-/** The steps asked for: `?steps=1,6` runs only those; all six by default. */
-export function stepsFromSearch(search: string): ReadonlySet<number> {
-  const asked = (new URLSearchParams(search).get('steps') ?? '')
-    .split(',')
-    .map(Number)
-    .filter((n) => Number.isInteger(n) && n >= 1 && n <= 6);
-  return new Set(asked.length ? asked : [1, 2, 3, 4, 5, 6]);
-}
-
 /** One second of frames: the medians. */
 export interface Bin {
   frameMs: number;
@@ -104,25 +76,38 @@ export interface Bin {
   tris: number;
 }
 
-export interface Watched {
-  /** Seconds in the fast state from the step's start until the first slow one (all, if none). */
+export interface Row {
+  label: string;
+  bin: Bin | null;
+  /** Measured again after the next drop, the first time having caught the fast state. */
+  again?: boolean;
+  /** Still in the fast state: not comparable. */
+  fast?: boolean;
+  skipped?: string;
+}
+
+export interface Burst {
+  seconds: number;
+  /** Whether the fast state came back within REACT_S. */
+  back: boolean;
+  /** Fast seconds until it dropped again (or the watch ended). */
   fastFor: number;
-  of: number;
+  /** Whether it was still fast when the watch ended. */
+  stillFast: boolean;
   bins: Bin[];
   skipped?: string;
 }
 
 export interface ClocksResult {
   start: { bins: Bin[]; dropAt: number | null; backBySelf: boolean };
-  loads: (Watched & { seconds: number })[];
-  steady: (Watched & { label: string })[];
-  cap: Watched;
-  finger: Watched & { moves: number };
-  slow: { rows: { label: string; bin: Bin | null }[]; skipped?: string };
+  rows: Row[];
+  bursts: Burst[];
+  finger: { fast: number; of: number; moves: number; bins: Bin[]; skipped?: string };
   fastMs: number;
-  scriptCut: number;
-  /** The fast state's script ms (median of its seconds; 3.5 if none was seen). */
+  /** The fast state's script ms (median of its seconds at the start; 3.5 if none). */
   fastScript: number;
+  /** Seconds the whole test took. */
+  seconds: number;
 }
 
 const median = (xs: readonly number[]) => quantile([...xs], 0.5);
@@ -137,12 +122,6 @@ export function pool(bins: readonly Bin[]): Bin | null {
     draws: median(bins.map((b) => b.draws)),
     tris: median(bins.map((b) => b.tris)),
   };
-}
-
-/** Seconds in the fast state from the first, until the first slow one. */
-export function fastRun(bins: readonly Bin[], fast: (b: Bin) => boolean): number {
-  const i = bins.findIndex((b) => !fast(b));
-  return i < 0 ? bins.length : i;
 }
 
 /**
@@ -165,8 +144,7 @@ export function runs(bins: readonly Bin[], fast: (b: Bin) => boolean, most = 4):
   return text.join(' › ') || '–';
 }
 
-/** The script ms between the fast and the slow state, from seconds known to be each (else 6). */
-/** A slow-state row whose script ms is this close to the fast state's is not comparable. */
+/** A row measured with the clocks back up has script ms this close to the fast state's. */
 export const NEAR_FAST_MS = 1;
 
 /** The fast state's script ms: the median of the seconds seen in it, or 3.5 if none. */
@@ -175,16 +153,140 @@ export function fastScript(bins: readonly Bin[], fastMs: number): number {
   return fast.length ? median(fast) : 3.5;
 }
 
-/** A slow-state row measured with the clocks back up: its script ms is near the fast state's. */
+/**
+ * A row measured with the clocks back up: its script ms near the fast state's. (Its frame ms can't
+ * tell: a row at a tiny scale is quick in either state.)
+ */
 export function backFast(b: Bin, fastScriptMs: number): boolean {
   return b.scriptMs <= fastScriptMs + NEAR_FAST_MS;
 }
 
-export function scriptCut(bins: readonly Bin[], fastMs: number): number {
-  const fast = bins.filter((b) => b.frameMs < fastMs).map((b) => b.scriptMs);
-  const slow = bins.filter((b) => b.frameMs >= fastMs).map((b) => b.scriptMs);
-  if (!fast.length || !slow.length) return 6;
-  return (median(fast) + median(slow)) / 2;
+/** What the test needs from the page, or from a simulated phone in the unit tests. */
+export interface ClocksIO {
+  /** The next whole second of frames. */
+  nextBin(): Promise<Bin>;
+  /** Seconds since the test began. */
+  elapsed(): number;
+  /** Full load on the main thread for `seconds`, in one piece. The second under way starts again. */
+  burst(seconds: number): void;
+  setPart(part: ScenePart, on: boolean): void;
+  say(text: string): void;
+  /** Start counting finger moves; the count since. */
+  fingerStart(): void;
+  fingerStop(): number;
+}
+
+/** The test's order, from the first game frame. */
+export async function clocksPlan(
+  io: ClocksIO,
+  opts: { fastMs?: number; budget?: number } = {},
+): Promise<ClocksResult> {
+  const fastMs = opts.fastMs ?? FAST_MS;
+  const budget = opts.budget ?? CLOCKS_BUDGET_S;
+  const fast = (b: Bin) => b.frameMs < fastMs;
+  const left = () => budget - io.elapsed();
+  /** The next slow second, waiting at most until `reserve` seconds are left: whether it came. */
+  const untilSlow = async (reserve: number): Promise<boolean> => {
+    while (left() >= reserve + 1) if (!fast(await io.nextBin())) return true;
+    return false;
+  };
+
+  // 1. From the start until it drops, and 3 s more.
+  io.say('Clock test 1/4: from the start, hands off');
+  const startBins: Bin[] = [];
+  let drop = -1;
+  while (startBins.length < START_WATCH_S) {
+    const b = await io.nextBin();
+    startBins.push(b);
+    if (drop < 0 && !fast(b)) drop = startBins.length - 1;
+    if (drop >= 0 && startBins.length - drop > AFTER_DROP_S) break;
+  }
+  const start = {
+    bins: startBins,
+    dropAt: drop < 0 ? null : drop,
+    backBySelf: drop >= 0 && startBins.slice(drop + 1).some(fast),
+  };
+  const fastScriptMs = fastScript(startBins, fastMs);
+
+  // 2. At once, in the slow state: each row; one caught in the fast state again after a drop.
+  const ROW = ROW_SETTLE_S + ROW_S;
+  const measure = async (row: (typeof SLOW_ROWS)[number]): Promise<Bin> => {
+    for (const part of row.parts) io.setPart(part, false);
+    try {
+      for (let i = 0; i < ROW_SETTLE_S; i++) await io.nextBin();
+      const bins: Bin[] = [];
+      for (let i = 0; i < ROW_S; i++) bins.push(await io.nextBin());
+      return pool(bins)!;
+    } finally {
+      for (const part of [...row.parts].reverse()) io.setPart(part, true);
+    }
+  };
+  const rows: Row[] = [];
+  for (const row of SLOW_ROWS) {
+    io.say(`Clock test 2/4: ${row.label}`);
+    if (left() < ROW + 1) {
+      rows.push({ label: row.label, bin: null, skipped: 'no time' });
+      continue;
+    }
+    const bin = await measure(row);
+    rows.push({ label: row.label, bin, fast: backFast(bin, fastScriptMs) || undefined });
+  }
+  for (const [i, row] of rows.entries()) {
+    if (!row.fast) continue;
+    io.say(`Clock test 2/4: ${row.label}, again after the drop`);
+    if (!(await untilSlow(ROW))) continue;
+    const bin = await measure(SLOW_ROWS[i]!);
+    rows[i] = {
+      label: row.label,
+      bin,
+      again: true,
+      fast: backFast(bin, fastScriptMs) || undefined,
+    };
+  }
+
+  // 3. From the slow state: bursts, each watched until the drop if the fast state comes back.
+  const bursts: Burst[] = [];
+  for (const seconds of BURSTS) {
+    io.say(`Clock test 3/4: a ${seconds} s burst, from the slow state`);
+    const none = { seconds, back: false, fastFor: 0, stillFast: false, bins: [] };
+    if (!(await untilSlow(REACT_S + seconds))) {
+      bursts.push({ ...none, skipped: 'no time' });
+      continue;
+    }
+    io.burst(seconds);
+    const bins: Bin[] = [];
+    let back = false;
+    while (left() >= 1 && bins.length < BURST_WATCH_S) {
+      const b = await io.nextBin();
+      bins.push(b);
+      if (fast(b)) back = true;
+      if (!back && bins.length >= REACT_S) break;
+      // Dropped again: two slow seconds in a row after the fast ones.
+      if (back && bins.length >= 2 && !fast(b) && !fast(bins.at(-2)!)) break;
+    }
+    const fastFor = bins.filter(fast).length;
+    const last = bins.at(-1);
+    bursts.push({ seconds, back, fastFor, stillFast: back && !!last && fast(last), bins });
+  }
+
+  // 4. If time is left: a finger on the screen, from the slow state.
+  let finger: ClocksResult['finger'] = { fast: 0, of: 0, moves: 0, bins: [], skipped: 'no time' };
+  if (left() >= FINGER_S + 1 && (await untilSlow(FINGER_S))) {
+    io.fingerStart();
+    io.say('Clock test 4/4: DRAG A FINGER on the screen now, 8 s');
+    const bins: Bin[] = [];
+    for (let i = 0; i < FINGER_S; i++) bins.push(await io.nextBin());
+    finger = { fast: bins.filter(fast).length, of: bins.length, moves: io.fingerStop(), bins };
+  }
+  return {
+    start,
+    rows,
+    bursts,
+    finger,
+    fastMs,
+    fastScript: fastScriptMs,
+    seconds: Math.round(io.elapsed()),
+  };
 }
 
 /** Busy the main thread for `ms`. */
@@ -193,17 +295,6 @@ function spin(ms: number): void {
   let x = 0;
   while (performance.now() < until) x = (x + Math.sqrt(x + 1)) % 1e6;
   if (x < 0) throw new Error('unreachable');
-}
-
-/** A worker that busies itself for the ms it is sent. */
-function busyWorker(): Worker | null {
-  try {
-    const src =
-      'onmessage=(e)=>{const u=performance.now()+e.data;let x=0;while(performance.now()<u)x=(x+Math.sqrt(x+1))%1e6;}';
-    return new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-  } catch {
-    return null;
-  }
 }
 
 export interface ClocksState {
@@ -220,8 +311,6 @@ export class ClocksTest {
   private readonly doc: Document;
   private readonly preset: string;
   private readonly fastMs: number;
-  /** The steps asked for (`?steps=1,6`; all by default). */
-  private readonly steps: ReadonlySet<number>;
   private ctx: DirectorContext | null = null;
   private held: { position: number[]; quaternion: number[] } | null = null;
   private startedAt = -1;
@@ -235,10 +324,9 @@ export class ClocksTest {
   /** The next frame's sample is dropped (it holds a burst the test made). */
   private dropNext = false;
   private waiters: ((bin: Bin) => void)[] = [];
-  private readonly all: Bin[] = [];
-  private perFrame = { mainMs: 0, workerMs: 0 };
-  private worker: Worker | null = null;
   private banner: HTMLElement | null = null;
+  private moves = 0;
+  private readonly countMove = () => void this.moves++;
 
   constructor(opts: { monitor: PerfMonitor; preset: string; doc?: Document }) {
     this.monitor = opts.monitor;
@@ -246,7 +334,6 @@ export class ClocksTest {
     this.doc = opts.doc ?? document;
     const fast = Number(new URLSearchParams(pageSearch()).get('fast'));
     this.fastMs = fast > 0 ? fast : FAST_MS;
-    this.steps = stepsFromSearch(pageSearch());
     Object.assign(globalThis, { __FCH_BENCH__: this.status });
   }
 
@@ -265,6 +352,31 @@ export class ClocksTest {
     this.monitor.setActive('bench', true);
   }
 
+  private readonly io: ClocksIO = {
+    nextBin: () => new Promise((resolve) => this.waiters.push(resolve)),
+    elapsed: () => (performance.now() - this.startedAt) / 1000,
+    burst: (seconds) => {
+      spin(seconds * 1000);
+      this.bin = null;
+      this.dropNext = true;
+    },
+    setPart: (part, on) => this.ctx?.parts?.set(part, on),
+    say: (text) => {
+      this.status.step = text;
+      if (this.banner && this.banner.textContent !== text) this.banner.textContent = text;
+    },
+    fingerStart: () => {
+      this.moves = 0;
+      this.doc.addEventListener('pointermove', this.countMove, { passive: true });
+      this.doc.addEventListener('touchmove', this.countMove, { passive: true });
+    },
+    fingerStop: () => {
+      this.doc.removeEventListener('pointermove', this.countMove);
+      this.doc.removeEventListener('touchmove', this.countMove);
+      return this.moves;
+    },
+  };
+
   private frame(camera: PerspectiveCamera): null {
     if (this.status.state !== 'loading' && this.status.state !== 'running') return null;
     const now = performance.now();
@@ -272,7 +384,9 @@ export class ClocksTest {
       this.startedAt = now;
       this.status.state = 'running';
       this.showBanner();
-      void this.run().catch((error: unknown) => this.fail(error));
+      void clocksPlan(this.io, { fastMs: this.fastMs })
+        .then((result) => this.finish(result))
+        .catch((error: unknown) => this.fail(error));
     }
     // The same view throughout: the camera stays where the game first put it.
     if (this.held) {
@@ -282,8 +396,6 @@ export class ClocksTest {
     } else if (now - this.startedAt > 1000) {
       this.held = { position: camera.position.toArray(), quaternion: camera.quaternion.toArray() };
     }
-    if (this.perFrame.mainMs > 0) spin(this.perFrame.mainMs);
-    if (this.perFrame.workerMs > 0) this.worker?.postMessage(this.perFrame.workerMs);
     return null;
   }
 
@@ -309,184 +421,9 @@ export class ClocksTest {
       tris: median(this.bin.tris),
     };
     this.bin = null;
-    this.all.push(bin);
     const waiting = this.waiters;
     this.waiters = [];
     for (const w of waiting) w(bin);
-  }
-
-  private readonly fast = (b: Bin) => b.frameMs < this.fastMs;
-
-  private elapsed(): number {
-    return (performance.now() - this.startedAt) / 1000;
-  }
-
-  private left(): number {
-    return CLOCKS_BUDGET_S - this.elapsed();
-  }
-
-  private nextBin(): Promise<Bin> {
-    return new Promise((resolve) => this.waiters.push(resolve));
-  }
-
-  private async seconds(n: number): Promise<Bin[]> {
-    const out: Bin[] = [];
-    while (out.length < n) out.push(await this.nextBin());
-    return out;
-  }
-
-  /** Wait for a slow second, at most `max`: whether one came. */
-  private async untilSlow(max = WAIT_SLOW_S): Promise<boolean> {
-    for (let i = 0; i < max; i++) if (!this.fast(await this.nextBin())) return true;
-    return false;
-  }
-
-  /** Full load on the main thread for `seconds`, in one piece; the second under way starts again. */
-  private burst(seconds: number): void {
-    spin(seconds * 1000);
-    this.bin = null;
-    this.dropNext = true;
-  }
-
-  /** Seconds until two slow ones in a row, at most `max`. */
-  private async watch(max: number): Promise<Bin[]> {
-    const out: Bin[] = [];
-    while (out.length < max) {
-      const b = await this.nextBin();
-      out.push(b);
-      if (out.length >= 2 && !this.fast(b) && !this.fast(out.at(-2)!)) break;
-    }
-    return out;
-  }
-
-  private say(text: string): void {
-    this.status.step = text;
-    if (this.banner && this.banner.textContent !== text) this.banner.textContent = text;
-  }
-
-  private skip(reason: string): Watched {
-    return { fastFor: 0, of: 0, bins: [], skipped: reason };
-  }
-
-  private async run(): Promise<void> {
-    const fast = this.fast;
-    // 1. From the start: when it drops, and whether it comes back by itself.
-    this.say('Clock test 1/6: from the start, hands off');
-    const startBins: Bin[] = [];
-    let drop = -1;
-    while (this.steps.has(1) && startBins.length < START_WATCH_S) {
-      const b = await this.nextBin();
-      startBins.push(b);
-      if (drop < 0 && !fast(b)) drop = startBins.length - 1;
-      if (drop >= 0 && startBins.length - drop > AFTER_DROP_S) break;
-    }
-    const start = {
-      bins: startBins,
-      dropAt: drop < 0 ? null : drop,
-      backBySelf: drop >= 0 && startBins.slice(drop).some(fast),
-    };
-    // 2. From the slow state: the shortest burst that brings the fast one back, and for how long.
-    // The last, long one comes at the end.
-    const loads: ClocksResult['loads'] = [];
-    const burstStep = async ({ seconds, watch }: (typeof LOADS)[number]) => {
-      this.say(`Clock test 2/6: a ${seconds} s burst, from the slow state`);
-      if (this.left() < WAIT_SLOW_S + 2) return { seconds, ...this.skip('no time') };
-      if (!(await this.untilSlow())) return { seconds, ...this.skip('never slow') };
-      this.burst(seconds);
-      const bins = await this.watch(Math.max(1, Math.min(watch, Math.floor(this.left()))));
-      return { seconds, fastFor: fastRun(bins, fast), of: bins.length, bins };
-    };
-    if (!this.steps.has(2))
-      for (const l of LOADS) loads.push({ seconds: l.seconds, ...this.skip('not asked') });
-    else for (const l of LOADS.slice(0, -1)) loads.push(await burstStep(l));
-    // 3. From the fast state: does steady extra work keep it?
-    this.worker = busyWorker();
-    const steady: ClocksResult['steady'] = [];
-    for (const s of STEADY) {
-      this.say(`Clock test 3/6: steady work, ${s.label}`);
-      if (!this.steps.has(3)) {
-        steady.push({ label: s.label, ...this.skip('not asked') });
-        continue;
-      }
-      if (this.left() < STEADY_S + KICK_S + 1) {
-        steady.push({ label: s.label, ...this.skip('no time') });
-        continue;
-      }
-      if (s.workerMs > 0 && !this.worker) {
-        steady.push({ label: s.label, ...this.skip('no worker') });
-        continue;
-      }
-      this.burst(KICK_S);
-      this.perFrame = { mainMs: s.mainMs, workerMs: s.workerMs };
-      const bins = await this.seconds(STEADY_S);
-      this.perFrame = { mainMs: 0, workerMs: 0 };
-      steady.push({ label: s.label, fastFor: fastRun(bins, fast), of: bins.length, bins });
-    }
-    this.worker?.terminate();
-    this.worker = null;
-    // 4. From the fast state: 30 frames a second. Frames are 33 ms then, so script ms tells.
-    const cut = scriptCut(this.all, this.fastMs);
-    const byScript = (b: Bin) => b.scriptMs < cut;
-    let cap: Watched;
-    this.say('Clock test 4/6: 30 frames a second');
-    if (!this.steps.has(4)) cap = this.skip('not asked');
-    else if (this.left() < CAP_S + KICK_S + 1) cap = this.skip('no time');
-    else {
-      this.burst(KICK_S);
-      frameCap.minMs = 1000 / 30;
-      const bins = await this.seconds(CAP_S);
-      frameCap.minMs = 0;
-      cap = { fastFor: fastRun(bins, byScript), of: bins.length, bins };
-    }
-    // 5. From the slow state: a finger on the screen.
-    let finger: ClocksResult['finger'];
-    if (!this.steps.has(5)) finger = { ...this.skip('not asked'), moves: 0 };
-    else if (this.left() < FINGER_S + WAIT_SLOW_S) finger = { ...this.skip('no time'), moves: 0 };
-    else {
-      this.say('Clock test 5/6: waiting for the slow state');
-      const slow = await this.untilSlow();
-      let moves = 0;
-      const count = () => void moves++;
-      this.doc.addEventListener('pointermove', count, { passive: true });
-      this.doc.addEventListener('touchmove', count, { passive: true });
-      this.say('Clock test 5/6: DRAG A FINGER on the screen now, 8 s');
-      const bins = await this.seconds(FINGER_S);
-      this.doc.removeEventListener('pointermove', count);
-      this.doc.removeEventListener('touchmove', count);
-      this.say('Clock test 5/6: done, hands off');
-      const of = { fastFor: bins.filter(fast).length, of: bins.length, bins, moves };
-      finger = slow ? of : { ...of, skipped: 'never slow' };
-    }
-    // 6. In the slow state: what each switch saves, roughly.
-    const slowCase: ClocksResult['slow'] = { rows: [] };
-    this.say('Clock test 6/6: the slow state, part by part');
-    if (!this.steps.has(6)) slowCase.skipped = 'not asked';
-    else if (this.left() < ROW_SETTLE_S + ROW_S + WAIT_SLOW_S) slowCase.skipped = 'no time';
-    else if (!(await this.untilSlow())) slowCase.skipped = 'never slow';
-    for (const row of SLOW_ROWS) {
-      if (slowCase.skipped || this.left() < ROW_SETTLE_S + ROW_S + 1) {
-        slowCase.rows.push({ label: row.label, bin: null });
-        continue;
-      }
-      this.say(`Clock test 6/6: ${row.label}`);
-      for (const part of row.parts) this.ctx?.parts?.set(part, false);
-      await this.seconds(ROW_SETTLE_S);
-      slowCase.rows.push({ label: row.label, bin: pool(await this.seconds(ROW_S)) });
-      for (const part of [...row.parts].reverse()) this.ctx?.parts?.set(part, true);
-    }
-    // 2, last: the longest burst, watched for what time is left.
-    if (this.steps.has(2)) loads.push(await burstStep(LOADS.at(-1)!));
-    this.finish({
-      start,
-      loads,
-      steady,
-      cap,
-      finger,
-      slow: slowCase,
-      fastMs: this.fastMs,
-      scriptCut: cut,
-      fastScript: fastScript(this.all, this.fastMs),
-    });
   }
 
   private finish(result: ClocksResult): void {
@@ -511,11 +448,9 @@ export class ClocksTest {
   fail(error: unknown): void {
     this.status.state = 'failed';
     this.status.error = String(error);
-    frameCap.minMs = 0;
-    this.perFrame = { mainMs: 0, workerMs: 0 };
-    this.worker?.terminate();
+    this.io.fingerStop();
     this.monitor.setActive('bench', false);
-    this.say(`Clock test failed: ${String(error)}`);
+    this.io.say(`Clock test failed: ${String(error)}`);
   }
 
   private showBanner(): void {
@@ -528,29 +463,37 @@ export class ClocksTest {
   }
 }
 
+const startText = (r: ClocksResult) =>
+  r.start.dropAt === null
+    ? `no drop in ${r.start.bins.length} s`
+    : `drops at ${r.start.dropAt} s, back by itself within ${AFTER_DROP_S} s: ${r.start.backBySelf ? 'yes' : 'no'}`;
+
+const burstText = (b: Burst) =>
+  b.skipped
+    ? `skipped (${b.skipped})`
+    : !b.back
+      ? `no effect in ${REACT_S} s`
+      : `fast for ${b.fastFor} s${b.stillFast ? '+ (still fast at the end)' : ', then dropped'}`;
+
+const rowNote = (row: Row) =>
+  row.fast ? 'fast state, not comparable' : row.again ? 'again, after a drop' : '';
+
 /** The whole result as plain text, for "Copy results". */
 export function clocksText(r: ClocksResult, env: Record<string, string>): string {
   const fast = (b: Bin) => b.frameMs < r.fastMs;
-  const byScript = (b: Bin) => b.scriptMs < r.scriptCut;
-  const w = (x: Watched, f = fast) =>
-    x.skipped ? `skipped (${x.skipped})` : `fast ${x.fastFor}/${x.of} s: ${runs(x.bins, f, 8)}`;
   const bin = (b: Bin | null) =>
     b
-      ? `${b.frameMs.toFixed(1)} ms, script ${b.scriptMs.toFixed(1)}, ${b.draws} draws, ${(b.tris / 1e6).toFixed(2)} M tris${backFast(b, r.fastScript) ? ' (fast state, not comparable)' : ''}`
+      ? `${b.frameMs.toFixed(1)} ms, script ${b.scriptMs.toFixed(1)}, ${b.draws} draws, ${(b.tris / 1e6).toFixed(2)} M tris`
       : 'skipped';
   return [
     'Clock test (#412, speed test 3)',
     ...Object.entries(env).map(([k, v]) => `${k}: ${v}`),
-    `fast: a second's median frame under ${r.fastMs} ms; at 30 fps, script under ${r.scriptCut.toFixed(1)} ms`,
-    r.start.bins.length
-      ? `1 start: drops at ${r.start.dropAt === null ? 'never' : `${r.start.dropAt} s`}, back by itself ${r.start.backBySelf ? 'yes' : 'no'}: ${runs(r.start.bins, fast, 8)}`
-      : '1 start: skipped (not asked)',
-    ...r.loads.map((l) => `2 burst ${l.seconds} s: ${w(l)}`),
-    ...r.steady.map((s) => `3 steady ${s.label}: ${w(s)}`),
-    `4 cap 30 fps: ${w(r.cap, byScript)}`,
-    `5 finger (${r.finger.moves} moves): ${w(r.finger)}`,
-    `6 slow state${r.slow.skipped ? ` (skipped: ${r.slow.skipped})` : ''}:`,
-    ...r.slow.rows.map((x) => `  ${x.label}: ${bin(x.bin)}`),
+    `${r.seconds} s; fast: a second's median frame under ${r.fastMs} ms; fast script ${r.fastScript.toFixed(1)} ms`,
+    `1 start: ${startText(r)}: ${runs(r.start.bins, fast, 8)}`,
+    '2 slow state:',
+    ...r.rows.map((x) => `  ${x.label}: ${bin(x.bin)}${rowNote(x) ? ` (${rowNote(x)})` : ''}`),
+    ...r.bursts.map((b) => `3 burst ${b.seconds} s: ${burstText(b)}: ${runs(b.bins, fast, 8)}`),
+    `4 finger: ${r.finger.skipped ? `skipped (${r.finger.skipped})` : `fast ${r.finger.fast}/${r.finger.of} s, ${r.finger.moves} moves: ${runs(r.finger.bins, fast, 8)}`}`,
   ].join('\n');
 }
 
@@ -561,7 +504,6 @@ export function showClocksCard(
   env: Record<string, string>,
 ): HTMLElement {
   const fast = (b: Bin) => b.frameMs < r.fastMs;
-  const byScript = (b: Bin) => b.scriptMs < r.scriptCut;
   const card = doc.createElement('section');
   card.dataset.testid = 'clocks-results';
   card.setAttribute('role', 'dialog');
@@ -569,43 +511,39 @@ export function showClocksCard(
   card.style.cssText =
     'position:fixed;inset:0;z-index:2000;overflow:auto;padding:calc(env(safe-area-inset-top) + 6px) 6px 6px;box-sizing:border-box;background:#0a0c0b;color:#e8e2d6;font:11px/1.25 system-ui,sans-serif;-webkit-text-size-adjust:100%';
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const row = (label: string, value: string, note = '') =>
-    `<tr style="border-top:1px solid #24241f"><td style="padding:2px 3px;white-space:nowrap;vertical-align:top">${esc(label)}</td><td style="padding:2px 3px;font-variant-numeric:tabular-nums">${value}${note ? ` <span style="color:#9a958a">${esc(note)}</span>` : ''}</td></tr>`;
+  const grey = (s: string) => `<span style="color:#9a958a">${esc(s)}</span>`;
   const strong = (s: string) => `<b style="color:#ffd9a8">${esc(s)}</b>`;
-  const watched = (x: Watched, f = fast) =>
-    x.skipped
-      ? `<span style="color:#9a958a">skipped (${esc(x.skipped)})</span>`
-      : `${strong(`fast ${x.fastFor}/${x.of} s`)} ${esc(runs(x.bins, f))}`;
-  const bin = (b: Bin | null) =>
-    b
-      ? `${backFast(b, r.fastScript) ? `<span style="color:#9a958a">*${b.frameMs.toFixed(1)}·${b.scriptMs.toFixed(1)}</span>` : strong(`${b.frameMs.toFixed(1)}·${b.scriptMs.toFixed(1)}`)} <span style="color:#9a958a">${b.draws} dr ${(b.tris / 1e6).toFixed(2)}M</span>`
-      : '<span style="color:#9a958a">skipped</span>';
-  const s = r.start;
+  const row = (label: string, value: string) =>
+    `<tr style="border-top:1px solid #24241f"><td style="padding:2px 3px;white-space:nowrap;vertical-align:top">${esc(label)}</td><td style="padding:2px 3px;font-variant-numeric:tabular-nums">${value}</td></tr>`;
+  const bin = (x: Row) => {
+    if (!x.bin) return grey(`skipped (${x.skipped ?? 'no time'})`);
+    const figure = `${x.bin.frameMs.toFixed(1)}·${x.bin.scriptMs.toFixed(1)}`;
+    const mark = x.fast ? '*' : x.again ? '²' : '';
+    return `${x.fast ? grey(`*${figure}`) : strong(`${figure}${mark}`)} ${grey(`${x.bin.draws} dr ${(x.bin.tris / 1e6).toFixed(2)}M`)}`;
+  };
   const rows = [
-    row(
-      '1 Start',
-      s.bins.length
-        ? `${strong(s.dropAt === null ? `no drop in ${s.bins.length} s` : `drops at ${s.dropAt} s`)}, back by itself: ${s.backBySelf ? 'yes' : 'no'}`
-        : '<span style="color:#9a958a">skipped (not asked)</span>',
-      runs(s.bins, fast),
+    row('1 Start', `${strong(startText(r))} ${grey(runs(r.start.bins, fast))}`),
+    ...r.rows.map((x) => row(`2 ${x.label}`, bin(x))),
+    ...r.bursts.map((b) =>
+      row(
+        `3 Burst ${b.seconds} s`,
+        b.skipped ? grey(burstText(b)) : `${strong(burstText(b))} ${grey(runs(b.bins, fast))}`,
+      ),
     ),
-    ...r.loads.map((l) => row(`2 Burst ${l.seconds} s`, watched(l))),
-    ...r.steady.map((x) => row(`3 Steady ${x.label}`, watched(x))),
-    row('4 Cap 30 fps', watched(r.cap, byScript), 'by script'),
-    row(`5 Finger`, watched(r.finger), `${r.finger.moves} moves`),
-    ...(r.slow.skipped
-      ? [row('6 Slow state', `<span style="color:#9a958a">skipped (${esc(r.slow.skipped)})</span>`)]
-      : r.slow.rows.map((x) => row(`6 ${x.label}`, bin(x.bin)))),
+    row(
+      '4 Finger',
+      r.finger.skipped
+        ? grey(`skipped (${r.finger.skipped})`)
+        : `${strong(`fast ${r.finger.fast}/${r.finger.of} s`)} ${grey(`${r.finger.moves} moves ${runs(r.finger.bins, fast)}`)}`,
+    ),
   ].join('');
   card.innerHTML = `
     <h1 style="margin:0 0 2px;font:700 15px system-ui,sans-serif">Clock test</h1>
     <p style="margin:0 0 4px;color:#b8b2a6">${esc(
-      Object.entries(env)
-        .map(([k, v]) => `${k} ${v}`)
-        .join(' · '),
+      [...Object.entries(env).map(([k, v]) => `${k} ${v}`), `${r.seconds} s`].join(' · '),
     )}</p>
     <table style="width:100%;border-collapse:collapse">${rows}</table>
-    <p style="margin:4px 0;color:#9a958a">Each figure: frame ms · script ms ×seconds; in 6, draws and triangles a frame; * script back near the fast state's (${r.fastScript.toFixed(1)} ms): fast state, not comparable. Fast: a second's median frame under ${r.fastMs} ms (at 30 fps: script under ${r.scriptCut.toFixed(1)} ms). Take one screenshot.</p>`;
+    <p style="margin:4px 0;color:#9a958a">Each figure: frame ms · script ms, ×seconds; in 2, draws and triangles a frame. Fast: a second's median frame under ${r.fastMs} ms. * script near the fast state's (${r.fastScript.toFixed(1)} ms) even after a drop: fast state, not comparable. ² measured again after a drop. Take one screenshot.</p>`;
   const actions = doc.createElement('div');
   actions.style.cssText = 'display:flex;gap:6px';
   const button = (label: string, testId: string, onClick: () => void) => {
