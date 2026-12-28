@@ -1,0 +1,33 @@
+{
+  "dpr": 9,
+  "css": [844, 390],
+  "canvas": [7596, 3510],
+  "drawingBuffer": [7596, 3510],
+  "allocated": {
+    "renderbufferMS4 7596x3510": 6,
+    "texImage2D 7596x3510": 4,
+    "renderbuffer 7596x3510": 3,
+    "texStorage2D 16x16": 2,
+    "renderbufferMS4 128x256": 32,
+    "texImage2D 128x256": 16,
+    "renderbuffer 128x256": 16,
+    "texStorage2D 1024x1024": 6,
+    "texImage2D 2048x2048": 1,
+    "texStorage2D 2048x2048": 1,
+    "texStorage2D 630x630": 1,
+    "texStorage2D 512x512": 8,
+    "texStorage2D 97x366": 1,
+    "texStorage2D 128x128": 2,
+    "texStorage2D 64x64": 3,
+    "texStorage2D 256x256": 3,
+    "texStorage2D 32x32": 2,
+    "texImage2D 3798x1755": 2,
+    "texImage2D 1899x878": 2,
+    "texImage2D 950x439": 2,
+    "texImage2D 475x220": 2,
+    "texImage2D 238x110": 2,
+    "texImage2D 119x55": 2,
+    "texImage2D 60x28": 2,
+    "texImage2D 30x14": 1
+  }
+}

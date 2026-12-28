@@ -12,7 +12,7 @@
  *   pnpm --filter @fch/client exec vite preview --outDir dist-e2e --port 5373
  * then `pnpm --filter @fch/client exec tsx scripts/scene-loading-shots.ts <out dir> [base URL]`.
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { link, mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium, type BrowserContextOptions } from 'playwright';
 
@@ -36,7 +36,8 @@ const DEVICES: Record<
   portrait: { ...PHONE, viewport: { width: 390, height: 844 } },
   landscape: { ...PHONE, viewport: { width: 844, height: 390 } },
 };
-const SLOWDOWN = 4;
+// SLOWDOWN=1 for a film of the fades at their own pace.
+const SLOWDOWN = Number(process.env.SLOWDOWN ?? 4);
 const AFTER_TAP_MS = [0, 150, 300, 400, 500, 1500];
 
 const browser = await chromium.launch({
@@ -69,6 +70,27 @@ for (const [device, options] of Object.entries(DEVICES)) {
       else requestAnimationFrame(watch);
     }
     requestAnimationFrame(watch);
+    // When the melt starts (the game's first frame is done) and when the loading screen is gone.
+    new MutationObserver(() => {
+      const el = document.querySelector('[data-testid="scene-loading"]');
+      if (el && el.getAttribute('data-melting') === 'true' && window.__marks.melt === undefined) {
+        window.__marks.melt = Date.now();
+        // The melt's class is set in a frame that may still run the game's first (long) frame
+        // before it is painted: the melt is seen from the first frame after a long one, or from
+        // the next frame if none comes within 3 s.
+        let last = performance.now();
+        const begun = last;
+        requestAnimationFrame(function resume(now) {
+          if (now - last > 150 || now - begun > 3000) window.__marks.resumed = Date.now();
+          else {
+            last = now;
+            requestAnimationFrame(resume);
+          }
+        });
+      }
+      if (!el && window.__marks.melt !== undefined && window.__marks.gone === undefined)
+        window.__marks.gone = Date.now();
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
   })()`);
   const cdp = await context.newCDPSession(page);
   const painted: Painted[] = [];
@@ -97,8 +119,16 @@ for (const [device, options] of Object.entries(DEVICES)) {
   await page.getByTestId('scene-loading').waitFor({ state: 'detached', timeout: 120_000 });
   await page.waitForTimeout(1000);
   await cdp.send('Page.stopScreencast');
+  // In the order they were painted: the screencast sometimes sends a frame after a later one, and
+  // a film in the order they came then steps back and holds (#388: a fade that seemed to pop in).
+  painted.sort((a, b) => a.at - b.at);
   const marks = await page.evaluate(
-    () => (window as unknown as { __marks: { tap: number; hud: number } }).__marks,
+    () =>
+      (
+        window as unknown as {
+          __marks: { tap: number; hud: number; melt: number; resumed: number; gone: number };
+        }
+      ).__marks,
   );
   const save = async (name: string, frame: Painted | undefined) => {
     if (!frame) return console.log(`${device} ${name}: no frame`);
@@ -116,27 +146,67 @@ for (const [device, options] of Object.entries(DEVICES)) {
     await save(`0${i + 1}-tap-${ms}ms`, firstFrom(marks.tap + ms));
   }
   // The game is ready when its HUD mounts, but the browser paints it only once the game's first
-  // frame (a long task on a slow CPU) is done; nothing is painted in between. So the last loading
-  // frame is the last one painted before the HUD mounted, and the first game frame the next one:
-  // the first of the loading screen's melt (the menu's bare backdrop before #353).
-  const lastLoading = painted.filter((f) => f.at < marks.hud).at(-1);
-  const handover = painted.find((f) => f.at >= marks.hud);
+  // frame (a long task on a slow CPU) is done. The loading screen starts its melt on the first frame
+  // after that, so the last loading frame is the last one painted before the melt starts, and the
+  // first game frame the next one. (Not the frame after the HUD mounts: the pulsing mark keeps the
+  // compositor painting through the long task, so frames keep coming that still show the loading
+  // screen as it was.)
+  const lastLoading = painted.filter((f) => f.at < marks.resumed).at(-1);
+  const handover = painted.find((f) => f.at >= marks.resumed);
   const handedAt = handover?.at ?? Number.NaN;
   await save('07-last-loading', lastLoading);
   await save('08-first-game', handover);
-  // The melt: a slow CPU paints only a few frames of it, so three of those painted between the
-  // first game frame and the game alone (into a game: the lit marks held 120 ms, the words out
-  // over 100 ms, then the night and the picture over 150 ms), spread evenly.
-  const after = painted.filter((f) => f.at >= handedAt);
-  const stall = after.findIndex((f, i) => i > 0 && f.at - after[i - 1]!.at > 200);
-  const resumed = (stall > 0 ? after[stall] : after[1])?.at ?? handedAt;
-  const game = firstFrom(resumed + 600);
-  const melt = after.filter((f) => f.at > handedAt && (!game || f.at < game.at));
+  // The melt: three frames painted between the first game frame and the loading screen gone,
+  // spread evenly; then the game alone, 100 ms after.
+  const game = firstFrom(marks.gone + 100);
+  const melt = painted.filter((f) => f.at > handedAt && f.at < marks.gone);
   const pick = [1, 2, 3].map((k) => melt[Math.round((k * (melt.length + 1)) / 4) - 1]);
   for (const [k, frame] of [...new Set(pick)].entries()) await save(`09${'abc'[k]}-melting`, frame);
   await save('10-game', game);
+  // Each load mark the screen shows, and the first frame painted after it (#388): a mark whose
+  // frame is the next mark's was never seen lit on its own.
+  const loadMarks = await page.evaluate(() =>
+    performance
+      .getEntriesByType('mark')
+      .filter((m) => m.name.startsWith('fch:game:'))
+      .map((m) => ({ name: m.name.slice(9), at: performance.timeOrigin + m.startTime })),
+  );
+  for (const m of loadMarks) {
+    const seen = firstFrom(m.at);
+    if (seen)
+      await writeFile(join(out, `${device}-mark-${m.name}.png`), Buffer.from(seen.data, 'base64'));
+    console.log(
+      `${device} mark ${m.name}: +${Math.round(m.at - marks.tap)} ms, painted ${seen ? `${Math.round(seen.at - m.at)} ms later` : 'never'}`,
+    );
+  }
+  // FILM=1: every frame painted from the tap to the game alone, as the screen showed it 60 times a
+  // second: `<device>-film/00000.png` on, each painted frame repeated for as long as it was up.
+  // Make the film with `ffmpeg -framerate 60 -i <device>-film/%05d.png`. (Not an ffmpeg concat
+  // list with each frame's duration: ffmpeg rounds a picture's duration to 1/25 s, and the film
+  // then holds and skips frames the screen never did, #388.) `<device>-film.json`: each painted
+  // frame's time from the tap (ms) and its mean brightness is measured from these.
+  if (process.env.FILM && game) {
+    const film = painted.filter((f) => f.at >= marks.tap - 200 && f.at <= game.at + 500);
+    const dir = join(out, `${device}-film`);
+    await mkdir(dir, { recursive: true });
+    const start = film[0]!.at;
+    let slot = 0;
+    for (const [i, f] of film.entries()) {
+      const first = join(dir, `${String(slot).padStart(5, '0')}.png`);
+      await writeFile(first, Buffer.from(f.data, 'base64'));
+      slot += 1;
+      // Up until the next frame was painted (the last, half a second).
+      const until = Math.round(((film[i + 1]?.at ?? f.at + 500) - start) / (1000 / 60));
+      for (; slot < until; slot++)
+        await link(first, join(dir, `${String(slot).padStart(5, '0')}.png`));
+    }
+    await writeFile(
+      join(out, `${device}-film.json`),
+      JSON.stringify(film.map((f) => Math.round(f.at - marks.tap))),
+    );
+  }
   console.log(
-    `${device}: ${painted.length} frames painted, tap → HUD ${Math.round(marks.hud - marks.tap)} ms, → first game frame ${Math.round(handedAt - marks.tap)} ms`,
+    `${device}: ${painted.length} frames painted, tap → HUD ${Math.round(marks.hud - marks.tap)} ms, → melt set ${Math.round(marks.melt - marks.tap)} ms, → painted ${Math.round(marks.resumed - marks.tap)} ms, → loading gone ${Math.round(marks.gone - marks.tap)} ms`,
   );
   await context.close();
 }

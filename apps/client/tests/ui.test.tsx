@@ -88,14 +88,16 @@ describe('UI', () => {
     expect(shown).toContain('data-testid="scene-loading-line"');
     expect(shown).toContain('Into the forest…');
     expect(shown).toContain('role="status"');
-    // In: the tapped screen's words go first, then the picture and the words; out: the words
-    // first, then the picture. 250 ms each way.
+    // In: the tapped screen's words go first, then the night and the words, then the picture: a
+    // short dip. Out: the words, then the picture to the night, then the night to the game, so
+    // the picture and the game are never seen at once (#388).
     expect(shown).toContain('--held-fade:90ms');
-    expect(shown).toContain('--fade-in:160ms');
-    expect(shown).toContain('--words-in:100ms');
-    expect(shown).toContain('--picture-in:200ms');
-    expect(shown).toContain('--words-out:100ms');
-    expect(shown).toContain('--fade-out:150ms');
+    expect(shown).toContain('--fade-in:100ms');
+    expect(shown).toContain('--words-in:80ms');
+    expect(shown).toContain('--picture-in:240ms');
+    expect(shown).toContain('--words-out:80ms');
+    expect(shown).toContain('--picture-out:140ms');
+    expect(shown).toContain('--fade-out:450ms');
     // Into a game, the marks are seen all lit for a moment before the words go; not elsewhere.
     expect(shown).toContain('--hold:120ms');
     expect(renderToStaticMarkup(<SceneLoading to="LOBBY" shown />)).toContain('--hold:0ms');
@@ -104,11 +106,16 @@ describe('UI', () => {
     expect(shown).toContain('data-testid="scene-loading-picture"');
     expect(shown).toContain('data-orientation="portrait"');
     expect(shown).toContain('data-ready="false"');
+    // Not coming in before it is decoded and painted once (#388).
+    expect(shown).not.toContain('data-in');
     expect(shown).not.toContain('background-image');
     // A mark for each real load step, none lit before the load has done any.
-    expect(SCENE_LOADING_STEPS).toEqual(['worldgen', 'scenery', 'assets', 'loaded']);
-    expect(shown.match(/data-step=/g)).toHaveLength(4);
+    expect(SCENE_LOADING_STEPS).toEqual(['worldgen', 'scenery', 'loaded']);
+    expect(shown.match(/data-step=/g)).toHaveLength(3);
     expect(shown).not.toContain('data-done="true"');
+    // The first step is under way: its mark alone pulses.
+    expect(shown.match(/data-current="true"/g)).toHaveLength(1);
+    expect(shown).toMatch(/data-step="worldgen" data-done="false" data-current="true"/);
     // Other scenes have no steps to show.
     expect(renderToStaticMarkup(<SceneLoading to="LOBBY" shown />)).not.toContain('data-step=');
     // Melting out over the next scene: still the line, no longer busy.

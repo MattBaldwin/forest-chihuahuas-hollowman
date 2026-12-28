@@ -4,19 +4,24 @@
  * step, lit when the step is done. Under the picture, a plain dark night, which is all there is
  * when the picture hasn't arrived (it is never waited for); the picture fades in if it comes.
  *
- * In, 450 ms: the tapped screen's text and buttons go first (`--held-fade`; its backdrop stays,
+ * In, 310 ms: the tapped screen's text and buttons go first (`--held-fade`; its backdrop stays,
  * so no frame is bare). Then a plain dark night comes up over that backdrop with the words on it
  * (`--fade-in`; the words sooner, `--words-in`), and only once the night is opaque does the
  * picture come in under the words (`--picture-in`). So the words are on every frame from then
  * on, and no frame mixes the tapped screen's backdrop with the picture. Out over the game: into a
- * game the marks are first seen all lit for `--hold`, then the words go (`--words-out`), and
- * halfway through them the night and the picture start to go (`--fade-out`). So no frame is cut, blank or black, and two
- * screens' words never cross.
+ * game the marks are first seen all lit for `--hold`, then the picture goes to the night under
+ * the words (`--picture-out`), and then the night to the game (`--fade-out`): a short dip, never
+ * the picture and the game at once (#388). The words stay on the night until it is half gone, and
+ * only then go (`--words-out`): a dip of bare night read as a blank frame, and after the game's
+ * first long frame those were the only frames of the dip painted. So no frame is cut, blank or
+ * black, and two screens' words never cross.
  *
- * Nothing moves endlessly: any endless animation here (a breathing glow, a sweeping line) made
- * the load itself about 0.5 s slower at a 4× CPU slowdown with software rendering, as the
- * compositor redrew the screen 60 times a second for the CPU the load needs. The marks only
- * change when a step is done.
+ * Little moves endlessly: an endless animation that repaints (a breathing glow, a sweeping line)
+ * made the load itself about 0.5 s slower at a 4× CPU slowdown with software rendering, as the
+ * screen was redrawn 60 times a second for the CPU the load needs. The one exception is the mark
+ * of the step under way, whose ember pulses slowly (#388: a three-second step looked frozen). It
+ * is opacity alone, on its own small layer, so nothing is repainted; see the README for its
+ * measured cost.
  */
 .root {
   position: absolute;
@@ -69,25 +74,38 @@
  * button the player can't see. The night and the picture start to go halfway through the words.
  */
 .melting {
-  animation: melt-out var(--fade-out) ease-in calc(var(--hold) + var(--words-out) / 2) both;
+  animation: melt-out var(--fade-out) ease-in-out calc(var(--hold) + var(--picture-out)) both;
   pointer-events: none;
+}
+/* First the picture goes to the night, so the picture and the game are never seen together. */
+.melting .pictureIn {
+  animation: melt-out var(--picture-out) ease-in-out var(--hold) both;
 }
 .pictureIn {
   position: absolute;
   inset: 0;
   z-index: -1;
-  animation: melt-in var(--picture-in) ease-out calc(var(--held-fade) + var(--fade-in)) both;
 }
+/*
+ * The picture comes in only once it is decoded and has been painted once, all but invisible
+ * (`data-ready`), and the night under it is opaque (`data-in`, set by the screen): so its decode
+ * and upload never land inside the fade, which would then jump (#388).
+ */
 .picture {
   position: absolute;
   inset: 0;
   z-index: -1;
   background: center / cover no-repeat;
   opacity: 0;
-  transition: opacity 400ms ease-out;
+  will-change: opacity;
 }
 .picture[data-ready='true'] {
+  opacity: 0.004;
+}
+.picture[data-in='true'] {
   opacity: 1;
+  /* Even all the way: eased, its middle third rose by a third of the whole in one 33 ms frame. */
+  transition: opacity var(--picture-in) linear;
 }
 .words {
   grid-row: 2;
@@ -105,7 +123,8 @@
   will-change: opacity;
 }
 .melting .words {
-  animation: melt-out var(--words-out) ease-in var(--hold) both;
+  animation: melt-out var(--words-out) ease-in
+    calc(var(--hold) + var(--picture-out) + var(--fade-out) / 2) both;
 }
 .line {
   margin: 0;
@@ -142,6 +161,34 @@
   background: var(--color-ember);
   box-shadow: 0 0 7px rgb(255 122 47 / 65%);
 }
+/*
+ * The step under way: its ember comes and goes, slowly, on its own layer (opacity only). Never
+ * near the unlit grey at its low (#388: at 0 it seemed to switch off), and at its peak still
+ * plainly short of a mark that is done (#388: at 95% it looked finished): no glow round it, and
+ * at most two thirds lit.
+ */
+.step {
+  position: relative;
+}
+.step[data-current='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-ember);
+  box-shadow: none;
+  opacity: 0.45;
+  will-change: opacity;
+  animation: warming 1.4s ease-in-out infinite alternate;
+}
+@keyframes warming {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 0.66;
+  }
+}
 @keyframes melt-in {
   from {
     opacity: 0;
@@ -158,7 +205,11 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .picture {
+  .picture[data-in='true'] {
     transition: none;
+  }
+  .step[data-current='true']::after {
+    animation: none;
+    opacity: 0.7;
   }
 }

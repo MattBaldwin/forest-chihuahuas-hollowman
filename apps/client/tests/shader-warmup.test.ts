@@ -1,9 +1,18 @@
 import {
+  Bone,
   BoxGeometry,
+  BufferAttribute,
   BufferGeometry,
+  Color,
   Float32BufferAttribute,
   PointLight,
   DataTexture,
+  Group,
+  Points,
+  PointsMaterial,
+  Skeleton,
+  SkinnedMesh,
+  SphereGeometry,
   MeshStandardMaterial,
   ShaderMaterial,
   WebGLRenderTarget,
@@ -15,7 +24,13 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { isSoftwareRenderer, sceneTextures, warmShaders } from '../src/engine/shader-warmup';
+import {
+  firstOfEach,
+  isSoftwareRenderer,
+  sceneTextures,
+  warmOrder,
+  warmShaders,
+} from '../src/engine/shader-warmup';
 
 /** A renderer stand-in: the warm-up only needs `compileAsync` and the program list. */
 function fakeRenderer(onCompile: (texture?: unknown) => void): WebGLRenderer {
@@ -111,6 +126,112 @@ describe('warmShaders and what is never drawn (#315)', () => {
     expect(never.material).toBe(old);
     await expect(run(true)).rejects.toThrow('context lost');
     expect(never.material).toBe(old);
+  });
+});
+
+describe('the kinds the warm-up frame leaves undrawn (#353)', () => {
+  it('finds one object of each kind, whatever its state, and returns those the frame did not draw, in warm order', async () => {
+    const scene = new Scene();
+    const box = new BoxGeometry();
+    const ball = new SphereGeometry();
+    const stone = new MeshStandardMaterial();
+    const bark = new MeshStandardMaterial();
+    // Behind the player at the start: not in the warm-up's view.
+    const campfire = [new Mesh(box, stone), new Mesh(box, stone), new Mesh(box, bark)];
+    const coloured = new BufferGeometry();
+    coloured.setAttribute('position', new BufferAttribute(new Float32Array(9), 3));
+    coloured.setAttribute('color', new BufferAttribute(new Float32Array(9), 3));
+    const tinted = new Mesh(coloured, stone);
+    const round = new Mesh(ball, stone); // box and sphere: both indexed, the same layout
+    // A pool of blood drops before any fight: empty.
+    const drops = new InstancedMesh(box, stone, 8);
+    drops.count = 0;
+    // The same, with a colour per instance: another vertex layout.
+    const painted = new InstancedMesh(box, stone, 8);
+    painted.setColorAt(0, new Color(1, 0, 0));
+    const repainted = new InstancedMesh(box, stone, 8);
+    repainted.setColorAt(0, new Color(0, 1, 0));
+    const bone = new Bone();
+    const body = new SkinnedMesh(box, stone);
+    body.add(bone);
+    body.bind(new Skeleton([bone]));
+    const sparks = new Points(coloured, new PointsMaterial());
+    // A lantern's flame, off by day.
+    const flameLight = new MeshBasicMaterial();
+    flameLight.visible = false;
+    const flame = new Mesh(box, flameLight);
+    // A cell of scatter out of reach, which culls itself: hidden, never frustum-culled.
+    const cells = new Group();
+    const cell = new Mesh(box, new MeshBasicMaterial());
+    cell.visible = false;
+    cell.frustumCulled = false;
+    const nearCell = new Mesh(box, new MeshBasicMaterial());
+    cells.add(cell, nearCell);
+    // A whole hidden group.
+    const beams = new Group();
+    beams.visible = false;
+    const beam = new Mesh(box, new MeshBasicMaterial());
+    beams.add(beam);
+    const nowhere = new Mesh(box, new MeshBasicMaterial());
+    nowhere.layers.disableAll();
+    scene.add(...campfire, tinted, round, drops, painted, repainted, body, sparks, flame);
+    scene.add(cells, beams, nowhere);
+
+    const kinds = firstOfEach(scene);
+    expect(kinds).toEqual([
+      campfire[0],
+      campfire[2],
+      tinted,
+      drops,
+      painted,
+      body,
+      sparks,
+      flame,
+      cell,
+      nearCell,
+      beam,
+    ]);
+
+    // The frame draws what is in view: here the stone campfire, the sparks and the near cell.
+    const inView = [campfire[0]!, campfire[1]!, sparks, nearCell];
+    const hooks = kinds.map((o) => o.onBeforeRender);
+    const result = await warmShaders(
+      fakeRenderer(() => undefined),
+      scene,
+      new PerspectiveCamera(),
+      {
+        renderFrame: () => {
+          for (const o of inView)
+            o.onBeforeRender(
+              null as never,
+              scene,
+              null as never,
+              o.geometry as never,
+              null as never,
+              null as never,
+            );
+        },
+      },
+    );
+    // Drawable now first (a turn shows them), then empty pools, then hidden or switched off.
+    expect(result.undrawn).toEqual([campfire[2], tinted, painted, body, drops, flame, cell, beam]);
+    // Nothing left of the watching.
+    expect(kinds.map((o) => o.onBeforeRender)).toEqual(hooks);
+    expect(kinds.every((o) => !Object.prototype.hasOwnProperty.call(o, 'onBeforeRender'))).toBe(
+      true,
+    );
+    expect(warmOrder([beam, drops, tinted])).toEqual([tinted, drops, beam]);
+  });
+
+  it('returns nothing undrawn without a frame', async () => {
+    const scene = new Scene();
+    scene.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial()));
+    const result = await warmShaders(
+      fakeRenderer(() => undefined),
+      scene,
+      new PerspectiveCamera(),
+    );
+    expect(result.undrawn).toEqual([]);
   });
 });
 

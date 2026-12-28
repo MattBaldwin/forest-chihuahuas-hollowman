@@ -80,11 +80,12 @@ import {
 import { Atmosphere } from '../engine/look/atmosphere';
 import { gameStore } from '../state/game-store';
 import { framePhases } from '../engine/perf/frame-phases';
-import { gameLoadMark } from '../engine/perf/load-marks';
-import { openingMark } from '../engine/perf/load-marks';
+import { gameLoadMark, hasGameLoadMark, openingMark } from '../engine/perf/load-marks';
+import { PipelineWarmQueue, warmQueueWanted } from '../engine/pipeline-warm';
 import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director';
 import { sceneParts } from './scene-parts';
 import { simMessages } from '../net/sim-messages';
+import { GpuCaughtUp } from '../engine/gpu-caught-up';
 import { isSoftwareRenderer, programCount, warmShaders } from '../engine/shader-warmup';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
@@ -191,6 +192,24 @@ interface CaptureCamera {
  * step joins the next into one long task (#161).
  */
 const yieldToMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/**
+ * Until the browser has painted a frame, so the step just marked shows on the loading screen
+ * before the next long step starts (#388): yielding alone lets the load run on without a paint.
+ * Two animation frames, as the first runs before the paint and the second after it. A hidden tab
+ * runs no frames, so it waits at most `most` ms.
+ */
+const painted = (most = 60) =>
+  new Promise<void>((resolve) => {
+    if (typeof requestAnimationFrame !== 'function') return resolve();
+    const timer = setTimeout(resolve, most);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        clearTimeout(timer);
+        resolve();
+      }),
+    );
+  });
 
 /**
  * A review capture's cue to hold the game (`__FCH_HOLD_ON__`, debug builds only): when a combat
@@ -658,6 +677,14 @@ export function createGameScene({
   let firstFrameDrawn = false;
   /** The first frame the player could move: input read, the loading screen gone (#412's card). */
   let canMove = false;
+  // Asked each frame after the first whether the GPU has caught up with it (#353).
+  let caughtUp: GpuCaughtUp | null = null;
+  // The kinds the warm-up frame did not draw, drawn one a frame from the melt on (#353).
+  let warmQueue: PipelineWarmQueue | null = null;
+  let lastFrameAt = 0;
+  let lastFrameMs = 0;
+  let queueRecord: PipelineWarmQueue['done'] | null = null;
+  let inputOpen = false;
 
   // A soft shadow under every figure's feet, in any light (#198): one pooled draw.
   let shadows: ContactShadows | null = null;
@@ -940,6 +967,7 @@ export function createGameScene({
             ? withHideLog(seedWorld)
             : seedWorld;
       gameLoadMark('worldgen');
+      await painted();
       const staticWorld = worldColliders(worldData);
       // The camera collides with its own world, built here behind the loading screen: the same
       // static data without the tree trunks, which it passes through (#277, ADR 0060).
@@ -1140,6 +1168,7 @@ export function createGameScene({
       fire = lighting.addFire({ x: 0, y: groundY + 1.0, z: 0 }, atmosphere.look.fire.radius);
       atmosphere.setFire({ x: 0, y: groundY, z: 0 }, fire.radius, 1);
       gameLoadMark('scenery');
+      await painted();
       await step();
 
       holdsAssets = true;
@@ -1398,6 +1427,14 @@ export function createGameScene({
               shapes: !!trial,
             });
             warm = await (guard ? guard.race(warming) : warming);
+            if (warm?.undrawn.length && warmQueueWanted(location.search))
+              warmQueue = new PipelineWarmQueue(
+                renderer.three,
+                scene,
+                camera.camera,
+                look.post.sceneTarget,
+                warm.undrawn,
+              );
           } finally {
             hideBeams();
             hideRing();
@@ -1419,7 +1456,12 @@ export function createGameScene({
             dark: (reach?: number, below?: number) =>
               nearBlackObjects(renderer.three, scene, camera.camera, isCharacter, reach, below),
           },
-          __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
+          __FCH_SHADERS__: {
+            warmUp: warm,
+            programs: () => programCount(renderer.three),
+            // The queue after the melt (#353): kinds drawn, frames skipped, frames taken.
+            queue: () => queueRecord,
+          },
           // Frames the scene has drawn (#354): it stops counting while a paused game holds still.
           __FCH_FRAMES__: () => still.framesDrawn,
           // An item's ground model loaded from scratch, off the view (#352, `scripts/find-hitch.ts`):
@@ -1593,6 +1635,14 @@ export function createGameScene({
       openingMark('controls');
     },
     frame({ dt: frameDt }) {
+      const now = performance.now();
+      lastFrameMs = lastFrameAt ? now - lastFrameAt : 0;
+      lastFrameAt = now;
+      // Before anything that may skip the frame: the loading screen waits on this.
+      if (caughtUp?.poll()) {
+        caughtUp = null;
+        gameLoadMark('gpu-caught-up');
+      }
       if (!input || !session) return;
       // End-to-end builds can hold the moment still (`__FCH_HOLD__`, #40): no time passes for
       // inputs, animation or effects, so a slow full-resolution review capture shows one instant.
@@ -1917,12 +1967,25 @@ export function createGameScene({
       if (!firstFrameDrawn) {
         firstFrameDrawn = true;
         gameLoadMark('first-frame');
+        // After the first frame's draws: the loading screen melts once the GPU has done them.
+        caughtUp = new GpuCaughtUp(renderer.three.getContext() as WebGL2RenderingContext);
+        caughtUp.start();
+      }
+      // From the melt on: the player sees little and can't act yet (#353).
+      if (warmQueue && (inputOpen ||= hasGameLoadMark('input-open'))) {
+        queueRecord = warmQueue.done;
+        if (warmQueue.frame(lastFrameMs)) {
+          warmQueue = null;
+          gameLoadMark('pipelines-warm');
+        }
       }
     },
     exit() {
       stopRedraws();
       stopRedraws = () => {};
       document.removeEventListener('visibilitychange', onVisible);
+      warmQueue?.dispose();
+      warmQueue = null;
       input?.dispose();
       setAttackWaiting(false);
       setCrouchHeld(false);

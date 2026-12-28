@@ -1,89 +1,94 @@
 /**
- * Finds the renderer's stars in a still (#353), so the grade can draw them smaller: every star is
- * the same round dot, about 10 px across at 3×.
+ * Stars for a loading still (#353, #388), drawn by the grade rather than the renderer: the still
+ * is rendered without its sky's stars (`?nostars`), and these are placed only where the sky is
+ * clear all round them.
  *
- * A dot is taken for a star only when all of this holds; if in doubt it is left alone:
- * - it is pale and not warm (blue at least red), so no lamp or lit window;
- * - it is small and round;
- * - every sample of a ring just outside it is sky: blue over red, dark, and all close to each
- *   other, so no dot on a trunk's edge, a branch or the ground.
+ * The grade used to find the renderer's stars and draw them again smaller, leaving alone any dot
+ * it was unsure of. But the dots it was unsure of were exactly the bad ones (cut by the top edge,
+ * between a tower's braces, against a branch), and left alone they stayed, at full size. Placing
+ * every star itself, the grade can keep each one clear of all of that.
  *
- * Self-contained (no imports, nothing from outside the function): the grade runs it in the
- * browser from its source.
+ * No imports: the grade runs it in the browser from its source, with `STAR_CLEARANCE` and
+ * `SKY_EVEN` set beside it.
  */
-export interface Star {
+export interface PlacedStar {
   x: number;
   y: number;
-  /** Radius that covers the dot and its soft edge. */
-  radius: number;
-  /** The sky round it, the colour to paint the dot over with. */
-  sky: [number, number, number];
+  /** Radius of its glow (px). */
+  r: number;
+  /** Its brightness at the middle, 0 to 1. */
+  alpha: number;
 }
 
-export function findStars(px: ArrayLike<number>, width: number, height: number): Star[] {
-  const at = (i: number) => [px[i * 4]!, px[i * 4 + 1]!, px[i * 4 + 2]!] as const;
-  const pale = (i: number) => {
-    const [r, g, b] = at(i);
-    return Math.min(r, g, b) > 120 && b >= r && Math.max(r, g, b) - Math.min(r, g, b) < 40;
+export interface StarField {
+  /** Glow radius, times the usual (about 1.3 to 3.5 px). */
+  size: number;
+  /** One candidate place in each square of this side (px). */
+  cell: number;
+  /** The share of candidates that become stars, where the sky lets them. */
+  density: number;
+  /** No star inside these boxes: fractions of the picture, [x0, y0, x1, y1]. */
+  out: readonly (readonly [number, number, number, number])[];
+  /**
+   * The darkest the sky is in this picture (red + green + blue): dark leaves, where they are even
+   * enough to pass for sky, are darker still.
+   */
+  skyFloor?: number;
+}
+
+/** Clear of anything this far beyond its glow (px): a branch, a brace, a cloud's edge, the frame. */
+export const STAR_CLEARANCE = 4;
+/** The most any colour may change across a star's place and still be clear sky (levels of 255). */
+export const SKY_EVEN = 7;
+
+export function placeStars(
+  px: ArrayLike<number>,
+  width: number,
+  height: number,
+  { size, cell, density, out, skyFloor = 0 }: StarField,
+): PlacedStar[] {
+  const at = (x: number, y: number) => {
+    const i = (Math.round(y) * width + Math.round(x)) * 4;
+    return [px[i]!, px[i + 1]!, px[i + 2]!] as const;
   };
-  const seen = new Uint8Array(width * height);
-  const stars: Star[] = [];
-  for (let i = 0; i < width * height; i++) {
-    if (seen[i] || !pale(i)) continue;
-    const blob: number[] = [];
-    const stack = [i];
-    seen[i] = 1;
-    while (stack.length) {
-      const k = stack.pop()!;
-      blob.push(k);
-      const x = k % width;
-      const y = (k - x) / width;
-      const near = [
-        [x + 1, y],
-        [x - 1, y],
-        [x, y + 1],
-        [x, y - 1],
-      ];
-      for (const [nx, ny] of near) {
-        if (nx! < 0 || ny! < 0 || nx! >= width || ny! >= height) continue;
-        const n = ny! * width + nx!;
-        if (!seen[n] && pale(n)) {
-          seen[n] = 1;
-          stack.push(n);
+  // Clear night sky: blue over red, not pale, so no cloud lit by the moon, no trunk, no leaf.
+  const sky = ([r, g, b]: readonly [number, number, number]) =>
+    b > r + 8 && b >= g - 4 && r + g + b < 360 && r + g + b >= skyFloor;
+  const hash = (x: number, y: number, k: number) =>
+    Math.abs(Math.sin(x * (12.9898 + k) + y * (78.233 - k)) * 43758.5453) % 1;
+  const stars: PlacedStar[] = [];
+  for (let cy = 0; cy < height; cy += cell)
+    for (let cx = 0; cx < width; cx += cell) {
+      if (hash(cx, cy, 0) >= density) continue;
+      const x = cx + hash(cx, cy, 1) * cell;
+      const y = cy + hash(cx, cy, 2) * cell;
+      // Most small, a few larger: sizes from the square of a hash.
+      const h = hash(cx, cy, 3);
+      const r = size * (1.3 + h * h * 2.2);
+      const clear = r + STAR_CLEARANCE;
+      if (Math.min(x, y, width - 1 - x, height - 1 - y) < clear + 1) continue;
+      if (
+        out.some(
+          ([x0, y0, x1, y1]) =>
+            x > x0 * width && x < x1 * width && y > y0 * height && y < y1 * height,
+        )
+      )
+        continue;
+      // Every sample of the disc it covers, and of a ring round it, is clear sky, and that sky
+      // is even: night sky changes by a level or two across a star, while dark leaves, which
+      // can be as blue, change by tens (no crown, no cloud's edge, no glow of a lamp).
+      const samples: (readonly [number, number, number])[] = [at(x, y)];
+      for (const k of [0.33, 0.66, 1])
+        for (let a = 0; a < 24; a++) {
+          const t = (a / 24) * 2 * Math.PI;
+          samples.push(at(x + Math.cos(t) * clear * k, y + Math.sin(t) * clear * k));
         }
-      }
+      if (!samples.every(sky)) continue;
+      const spread = [0, 1, 2].map(
+        (c) => Math.max(...samples.map((s) => s[c]!)) - Math.min(...samples.map((s) => s[c]!)),
+      );
+      if (Math.max(...spread) > SKY_EVEN) continue;
+      stars.push({ x, y, r, alpha: 0.3 + hash(cx, cy, 4) * 0.6 });
     }
-    if (blob.length < 12 || blob.length > 160) continue;
-    let [x0, x1, y0, y1] = [width, 0, height, 0];
-    for (const k of blob) {
-      const x = k % width;
-      const y = (k - x) / width;
-      [x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x), Math.min(y0, y), Math.max(y1, y)];
-    }
-    const [w, h] = [x1 - x0 + 1, y1 - y0 + 1];
-    // Round: no longer one way than the other, and filling most of its box.
-    if (w > 16 || h > 16 || Math.max(w, h) > 1.6 * Math.min(w, h)) continue;
-    if (blob.length < 0.55 * w * h) continue;
-    const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
-    const radius = Math.max(w, h) / 2 + 3;
-    const ring: (readonly [number, number, number])[] = [];
-    for (const rad of [radius + 1, radius + 3]) {
-      for (let a = 0; a < 24; a++) {
-        const rx = Math.round(cx + Math.cos((a / 24) * 2 * Math.PI) * rad);
-        const ry = Math.round(cy + Math.sin((a / 24) * 2 * Math.PI) * rad);
-        if (rx < 0 || ry < 0 || rx >= width || ry >= height) break;
-        ring.push(at(ry * width + rx));
-      }
-    }
-    if (ring.length < 48) continue;
-    const sky = ring.every(([r, g, b]) => b > r + 8 && b >= g - 4 && r + g + b < 360);
-    if (!sky) continue;
-    const spread = [0, 1, 2].map(
-      (c) => Math.max(...ring.map((s) => s[c]!)) - Math.min(...ring.map((s) => s[c]!)),
-    );
-    if (Math.max(...spread) > 24) continue;
-    const mean = [0, 1, 2].map((c) => ring.reduce((sum, s) => sum + s[c]!, 0) / ring.length);
-    stars.push({ x: cx, y: cy, radius, sky: mean as [number, number, number] });
-  }
   return stars;
 }
