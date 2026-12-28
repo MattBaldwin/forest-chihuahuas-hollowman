@@ -15,7 +15,7 @@ const wood = (nearFirst: boolean) => {
   const matrices = new Float32Array(spots.length * 16);
   spots.forEach(([x, z], i) => new Matrix4().makeTranslation(x, 0, z).toArray(matrices, i * 16));
   const scatter = new Scatter(1, 0);
-  scatter.nearFirst = nearFirst;
+  scatter.drawNearFirst(nearFirst);
   const box = () => new BoxGeometry(0.4, 3, 0.4);
   // Three crops more than are put in order in one picture.
   for (let i = 0; i < 6; i++)
@@ -42,7 +42,7 @@ const wood = (nearFirst: boolean) => {
       const a = m.instanceMatrix.array;
       return [a[i * 16 + 12]!, a[i * 16 + 14]!] as const;
     });
-  return { look, meshes, spotsOf };
+  return { look, meshes, spotsOf, scatter };
 };
 /** How far each next one may be nearer than the one before: they are in order cell by cell. */
 const CELL = 2 * Math.hypot(3, 3);
@@ -77,4 +77,20 @@ it('draws the models used close by before those used far off, and both before th
   const plain = wood(false);
   plain.look(0, 1);
   expect(plain.meshes.every((m) => m.renderOrder === 0)).toBe(true);
+});
+
+it('can be switched while standing still', () => {
+  const [plain, near] = [wood(false), wood(true)];
+  const lists = (w: typeof plain) => w.meshes.map((m) => w.spotsOf(m).map(String));
+  plain.look(0, 1);
+  near.look(0, 1);
+  const [was, sorted] = [lists(plain), lists(near)];
+  expect(was).not.toEqual(sorted);
+  plain.scatter.drawNearFirst(true);
+  near.scatter.drawNearFirst(false);
+  plain.look(0, 1.1);
+  near.look(0, 1.1);
+  expect(lists(plain)).toEqual(sorted);
+  expect(lists(near)).toEqual(was);
+  expect(near.meshes.every((m) => m.renderOrder === 0)).toBe(true);
 });

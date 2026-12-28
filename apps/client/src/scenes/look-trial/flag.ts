@@ -39,6 +39,11 @@ export const thinCover = (search = globalThis.location?.search ?? ''): boolean =
 export const nearFirst = (search = globalThis.location?.search ?? ''): boolean =>
   new URLSearchParams(search).get('order') === 'near';
 
+/** `&trees=far`: a simpler model for trees more than 40 m away. For timing. */
+export const farTrees = (search = globalThis.location?.search ?? ''): boolean =>
+  new URLSearchParams(search).get('trees') === 'far';
+
+/**
 /**
  * `&cover=unshaded`: ground cover with no shadows falling on it, its shadow code compiled out
  * (#412, for the slow phone: a picture pair and the speed test decide whether it stays).

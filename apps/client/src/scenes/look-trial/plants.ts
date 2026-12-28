@@ -1,5 +1,11 @@
 import { createRng, type Rng } from '@fch/shared';
-import { type BufferGeometry, Color, IcosahedronGeometry, Vector3 } from 'three';
+import {
+  type BufferGeometry,
+  Color,
+  IcosahedronGeometry,
+  OctahedronGeometry,
+  Vector3,
+} from 'three';
 import { Builder, tube, type TubeStop } from './builder';
 import type { Perch } from './hang';
 import { LEAF_CELL, type LeafCell } from './textures';
@@ -28,8 +34,12 @@ export interface TreeModel {
   /** Where something could be tied: out on its branches, or up inside its masses. */
   perches: Perch[];
 }
-/** 0 up close, 1 in the middle distance, 2 far off: the same plant from fewer, larger pieces. */
+/**
+ * 0 up close, 1 in the middle distance, 2 far off: the same plant from fewer, larger pieces. Trees
+ * have one more for the far side of the forest.
+ */
 export type Detail = 0 | 1 | 2;
+export type TreeDetail = Detail | 3;
 
 function ramp(k: LeafColors): (t: number, out: Color) => Color {
   const [a, b, d] = [c(k.dark), c(k.mid), c(k.light)];
@@ -126,7 +136,7 @@ function crown(
   puffs: readonly Puff[],
   colors: LeafColors,
   o: { cell: LeafCell; size: number; density: number; wind: number; core?: number },
-  detail: Detail = 0,
+  detail: TreeDetail = 0,
 ): void {
   const tint = ramp(colors);
   let lo = Infinity;
@@ -143,16 +153,20 @@ function crown(
   const n = V();
   const face = V();
   // Coarser balls have the same bulk, so the leaves in front still hide them.
-  const balls = [new IcosahedronGeometry(1, 1), new IcosahedronGeometry(1.14, 0)] as const;
+  const balls = [
+    new IcosahedronGeometry(1, 1),
+    new IcosahedronGeometry(1.14, 0),
+    new OctahedronGeometry(1.4, 0),
+  ] as const;
   const largest = Math.max(...puffs.map((p) => p.r));
   for (const p of puffs) {
     const small = p.r < largest * 0.5;
-    const ball = balls[detail === 0 && !small ? 0 : 1];
+    const ball = balls[detail === 3 ? 2 : detail === 0 && !small ? 0 : 1];
     // The dark heart of each mass: nothing shows through but the leaves in front of it.
     const pos = ball.attributes.position!;
     const base = b.count;
     // Smaller where the leaves in front are set back (below), or it would come out between them.
-    const k = (o.core ?? 0.74) * [1, 0.78, 0.66][detail]!;
+    const k = (o.core ?? 0.74) * [1, 0.78, 0.66, 0.78][detail]!;
     for (let i = 0; i < pos.count; i++) {
       dir.fromBufferAttribute(pos, i);
       const lump = 1 + 0.12 * Math.sin(dir.x * 5 + p.at.x) * Math.sin(dir.y * 6 + p.at.y);
@@ -165,14 +179,14 @@ function crown(
     }
     if (detail < 2 || !small) for (let i = 0; i < pos.count; i++) b.index.push(base + i);
     // Even the smallest mass keeps enough leaves to hide its heart.
-    const many = (d: Detail) =>
-      Math.max([14, 9, 5][d]!, Math.round(p.r * p.r * o.density * [0.72, 0.42, 0.16][d]!));
+    const many = (d: TreeDetail) =>
+      Math.max([14, 9, 5, 4][d]!, Math.round(p.r * p.r * o.density * [0.72, 0.42, 0.16, 0.08][d]!));
     const count = many(0);
     // The simpler models keep some of the finest one's own leaves, each where it was and as it was,
     // only larger: one can turn into the other without the crown changing shape. Of those that
     // show, spread out: a mass at the rim shows few, and must not lose them all.
     const kept = many(detail) / count;
-    const grown = [1.12, 1.4, 2.2][detail]!;
+    const grown = [1.12, 1.4, 2.2, 2.7][detail]!;
     const shown: {
       at: Vector3;
       dir: Vector3;
@@ -211,7 +225,11 @@ function crown(
       const leaf = { at: at.clone(), dir: dir.clone(), n: n.clone(), color: color.clone() };
       shown.push({ ...leaf, roll, size });
     }
-    for (const leaf of spread(shown, mid, Math.max(3, Math.round(shown.length * kept)))) {
+    for (const leaf of spread(
+      shown,
+      mid,
+      Math.max(detail === 3 ? 2 : 3, Math.round(shown.length * kept)),
+    )) {
       // Set back by what it has grown, or the outline would swell with it.
       const g = Math.min(grown, 1.12 + (1.5 * p.r * p.flat) / leaf.size);
       const back = (g - 1.12) * leaf.size * 0.43;
@@ -264,7 +282,7 @@ export interface BroadleafSpec {
 }
 
 /** A trunk on flared roots, dividing into limbs that each carry a mass of leaves. */
-export function broadleaf(s: BroadleafSpec, detail: Detail = 0): TreeModel {
+export function broadleaf(s: BroadleafSpec, detail: TreeDetail = 0): TreeModel {
   const rng = createRng(s.seed);
   const wood = new Builder();
   const leaves = new Builder();
@@ -293,6 +311,7 @@ export function broadleaf(s: BroadleafSpec, detail: Detail = 0): TreeModel {
   // On up through the crown to a point: a trunk that stops at the fork shows as a snapped pipe.
   const tip = fork + (s.height - fork) * 0.62;
   heights.push(fork + (tip - fork) * 0.5, tip);
+  if (detail === 3) heights.splice(0, heights.length, -1, 0.5, 2.2, fork, tip);
   for (const y of heights) {
     const t = Math.max(0, y) / s.height;
     const thin = y > fork ? 1 - (0.97 * (y - fork)) / (tip - fork) : 1;
@@ -310,7 +329,7 @@ export function broadleaf(s: BroadleafSpec, detail: Detail = 0): TreeModel {
   tube(
     wood,
     stops,
-    [28, 12, 6][detail]!,
+    [28, 12, 6, 4][detail]!,
     (a, k) => {
       const y = heights[k]!;
       const root = Math.max(0, Math.cos(a * roots + phase + Math.sin(a * 2 + phase) * 0.7));
@@ -364,7 +383,7 @@ export function broadleaf(s: BroadleafSpec, detail: Detail = 0): TreeModel {
       color: top.clone().lerp(within, Math.max(0.6, inCrown(from.y + (to.y - from.y) * t))),
       wind: r0 * (1 - 0.75 * t),
     }));
-    tube(wood, detail < 2 ? limb : [limb[0]!, limb[3]!], [7, 4, 3][detail]!, undefined, 1);
+    tube(wood, detail < 2 ? limb : [limb[0]!, limb[3]!], [7, 4, 3, 3][detail]!, undefined, 1);
   }
   crown(
     leaves,
@@ -461,7 +480,7 @@ function spray(
  * A conifer: a bare foot, then boughs at uneven heights and lengths, each a branch out of the trunk
  * carrying small sprays. Every distance model is made from the same boughs, so the outline holds.
  */
-export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
+export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
   const rng = createRng(s.seed);
   const wood = new Builder();
   const leaves = new Builder();
@@ -486,7 +505,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       radius: radius(y),
       color: bark(y),
     })),
-    [12, 7, 4][detail]!,
+    [12, 7, 4, 4][detail]!,
     (a, k) => {
       const root = Math.max(0, Math.cos(a * 5 + phase));
       return 1 + Math.exp(-Math.max(0, heights[k]!) * 3) * (0.25 + 0.9 * root * root);
@@ -544,13 +563,25 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     const slope = (f: number) => q.rise - 2 * q.droop * f;
     const hue = (f: number, more = 0) =>
       tint(0.1 + 0.42 * f + 0.22 * q.t + 0.16 * (q.own - 0.5) + more, color);
-    if (detail === 2) {
+    if (detail >= 2) {
       if (q.bare) return;
       // One spray to a bough, and low down every fifth left to its neighbours.
       if (i % 5 === 4 && q.t < 0.5) return;
+      // The far side of the forest: every other one, twice as broad.
+      if (detail === 3 && i % 2 && q.t < 0.85) return;
+      const broad = detail === 3 && q.t < 0.85 ? 1.7 : 1;
       axis.copy(out).setY(slope(0.45)).normalize();
       const foot = hue(0.12).clone();
-      spray(leaves, point(0, at), axis, q.len * 1.05, q.len * 0.2 + 0.12, hue(0.95), 0.4, foot);
+      spray(
+        leaves,
+        point(0, at),
+        axis,
+        q.len * 1.05,
+        (q.len * 0.2 + 0.12) * broad,
+        hue(0.95),
+        0.4,
+        foot,
+      );
       return;
     }
     if (detail === 0) {

@@ -73,10 +73,11 @@ import {
   shrub,
   spike,
   stone,
+  type TreeDetail,
   type TreeModel,
   twigs,
 } from './plants';
-import { nearFirst, opaqueGrass, plainNear, thinCover, unshadedCover } from './flag';
+import { farTrees, nearFirst, opaqueGrass, plainNear, thinCover, unshadedCover } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree, GIRTH } from './grove';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
@@ -179,6 +180,7 @@ export class LookTrial {
   /** How far off a lantern shows (m). */
   private readonly sight: number;
   /** With `&grass=opaque`: which material solid plants trade for which. */
+  private readonly ground: Object3D;
   private readonly opaque: { from: Material; to: Material } | null = null;
 
   constructor(quality: QualityPreset, player: TrialPlayer, figures: Figures) {
@@ -210,7 +212,8 @@ export class LookTrial {
     setScript(1);
     const ground = createGround();
     this.textures.push(...ground.textures);
-    if ((this.plants.nearFirst = nearFirst())) ground.mesh.renderOrder = LAST;
+    this.ground = ground.mesh;
+    this.drawNearFirst(nearFirst());
     this.root.add(ground.mesh, createSky(drawDistance * 0.9));
     const atlas = leafAtlas();
     const [bark, birch, rock] = [barkDetail(), birchDetail(), rockDetail()];
@@ -575,11 +578,17 @@ export class LookTrial {
     this.plants.add({ material, thins, levels, matrices, colors, cell, reach, floor, ...rest });
   }
 
+  /** Draws what is close first and the ground last. May change at any time, for speed tests. */
+  drawNearFirst(on: boolean): void {
+    this.plants.drawNearFirst(on);
+    this.ground.renderOrder = on ? LAST : 0;
+  }
+
   private forest(leaves: Material, wood: Material, pale: Material, pine: Material): void {
     const oakBark = ['#4b3a34', '#8a6a52', '#a98a68'] as const;
     const birchBark = ['#4d5138', '#aaa594', '#9d9988'] as const;
     const oaks = [0, 1, 2].map(
-      (i) => (detail: Detail) =>
+      (i) => (detail: TreeDetail) =>
         broadleaf(
           {
             seed: `oak${i}`,
@@ -597,7 +606,7 @@ export class LookTrial {
         ),
     );
     const birches = [0, 1].map(
-      (i) => (detail: Detail) =>
+      (i) => (detail: TreeDetail) =>
         broadleaf(
           {
             seed: `birch${i}`,
@@ -625,10 +634,10 @@ export class LookTrial {
         { height: 3.1, girth: GIRTH[7], clear: 0.25, spread: 1.05, tiers: 11 },
       ] as const
     ).map(
-      (shape, i) => (detail: Detail) =>
+      (shape, i) => (detail: TreeDetail) =>
         conifer({ seed: `pine${i}`, ...shape, bark: ['#4c3d38', '#86654f'], colors: PINE }, detail),
     );
-    type Grow = (detail: Detail) => TreeModel;
+    type Grow = (detail: TreeDetail) => TreeModel;
     const kinds: { model: Grow; wood: Material; at: Placed[] }[] = [
       ...oaks.map((model) => ({ model, wood, at: [] as Placed[] })),
       ...birches.map((model) => ({ model, wood: pale, at: [] as Placed[] })),
@@ -640,10 +649,16 @@ export class LookTrial {
       this.openings.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
     }
     for (const k of kinds) {
-      const models = ([0, 1, 2] as const).map(k.model);
+      const models = (farTrees() ? ([0, 1, 2, 3] as const) : ([0, 1, 2] as const)).map(k.model);
       this.perches.push(models[0]!.perches);
       const levels = (part: 'wood' | 'leaves') =>
-        models.map((m, i) => ({ geometry: m[part], until: [13, 20, this.farthest][i]! }));
+        models.map((m, i) => ({
+          geometry: m[part],
+          until: i === models.length - 1 ? this.farthest : [13, 20, 40][i]!,
+          firm: i === 2 && models.length > 3,
+          // What it saves is saved, and not spent on finer ground elsewhere.
+          counts: i === 3 ? models[2]![part] : undefined,
+        }));
       // A tree is its own cell: each changes model by itself.
       const o = { cell: 1, reach: 20 };
       const shade = models[0]!.shade();
