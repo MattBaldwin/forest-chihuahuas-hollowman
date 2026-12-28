@@ -1048,6 +1048,9 @@ export function createGameScene({
         const mirrored =
           inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
         cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
+        if (trial && !aiming)
+          cameraInput.side = trial.shoulder(local, look.yaw, cameraInput.side, camera.rig) as
+            1 | -1;
         camera.update(cameraInput, dt);
         // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
         // line meets the ground far ahead (#273). The local beam and the aim sent to the authority

@@ -38,6 +38,10 @@ export const nearFirst = (search = pageSearch()): boolean =>
 export const farTrees = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('trees') === 'far';
 
+/** `&shoulder=over`: the camera goes over to the other shoulder for a trunk that comes too near. */
+export const overShoulder = (search = pageSearch()): boolean =>
+  new URLSearchParams(search).get('shoulder') === 'over';
+
 export function lookTrial(
   search: string,
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',

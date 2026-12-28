@@ -55,7 +55,7 @@ import {
 import { dappledDepth, glowMaterial, trialMaterial } from './material';
 import { TrialPlayer } from './player';
 import type { CameraCollider } from '../../camera/camera-collider';
-import { type Block, BlockCollider, HEAD_HIGH, rowOf, STAND_OFF } from './boom';
+import { type Block, BlockCollider, HEAD_HIGH, rowOf, Shoulder, STAND_OFF } from './boom';
 import { type Hold, Openings } from './openings';
 import {
   broadleaf,
@@ -77,7 +77,7 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { farTrees, nearFirst, opaqueGrass, plainNear } from './flag';
+import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree, GIRTH } from './grove';
 import { Spots } from './near';
@@ -1531,15 +1531,30 @@ export class LookTrial {
   boom(world: CameraCollider): CameraCollider {
     return new BlockCollider(
       this.stamped ? null : world,
-      [
-        // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
-        ...this.trunks
-          .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
-          .filter((t) => t.r > 0.12),
-        ...this.blocks,
-      ],
+      [...this.stems(), ...this.blocks],
       drawnHeight,
     );
+  }
+
+  /** The trunks the camera keeps clear of. */
+  private stems(): Block[] {
+    // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
+    return this.trunks
+      .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
+      .filter((t) => t.r > 0.12);
+  }
+
+  private over: Shoulder | null = null;
+  /** The shoulder the camera looks over, `own` unless a trunk is in the way: 1 right, -1 left. */
+  shoulder(
+    who: { x: number; z: number },
+    yaw: number,
+    own: 1 | -1,
+    rig: { shoulder: number; distance: number },
+  ): number {
+    if (!overShoulder()) return own;
+    this.over ??= new Shoulder(this.stems());
+    return this.over.side(who, yaw, own, T.ltTime.value, rig);
   }
 
   private readonly bare: (color: Color) => Material;

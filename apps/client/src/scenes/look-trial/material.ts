@@ -409,6 +409,8 @@ const PANE = /* glsl */ `
 #endif`;
 /** An even spread of thresholds over the screen's pixels. */
 const DOTS = `fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) )`;
+/** Four thresholds, the same in every two by two pixels: finer than any spread that looks random. */
+const FINE = `( ( mod( dot( mod( floor( gl_FragCoord.xy ), 2.0 ), vec2( 2.0, 3.0 ) ), 4.0 ) + 0.5 ) / 4.0 )`;
 /**
  * What people left goes whole, never cut open, when the camera comes up to the box round it
  * (`Openings`). Without `aHold` it melts by the metre (`melt`).
@@ -420,7 +422,7 @@ const HOLD = /* glsl */ `vLtKeep = aHold > 0.0 ? ltKeep( ltModel[ 3 ].xyz ) : - 
  * On smooth wood the parts would show, as holes in it: there each pixel is a little ahead or behind,
  * by less than one of those shades, and a fine grain for a moment is all there is to see.
  */
-const GRAIN = `  if ( ltMelt < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ${DOTS} - 0.5 ), 0.0, 1.0 );
+const GRAIN = `  if ( ltMelt < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ${FINE} - 0.5 ), 0.0, 1.0 );
 `;
 const SPREAD = /* glsl */ `  if ( vLtKeep > 0.0 && vLtKeep < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ltPatch( vLtWorld * 5.0 ) - 0.5 ), 0.0, 1.0 );
 `;

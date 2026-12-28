@@ -1,5 +1,5 @@
 import { Object3D } from 'three';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   ABOVE,
   type Block,
@@ -9,6 +9,7 @@ import {
   CLEAR,
   NEAREST,
   rowOf,
+  Shoulder,
   SLIDES,
 } from '../src/scenes/look-trial/boom';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
@@ -262,4 +263,42 @@ it('takes a third of a second for what blocks it at once, and brings the player 
   expect(last).toBeLessThan(NEAREST * 1.1);
   expect(most).toBeLessThan(0.3);
   expect(step()).toBeLessThan(beside * 0.45);
+});
+
+describe('look trial: the shoulder the camera looks over', () => {
+  const rig = { shoulder: 0.6, distance: 3.4 };
+  /** Walks along -z at 3.2 m/s for `seconds`; which side the camera is on, every 30th of a second. */
+  const walk = (trunks: { x: number; z: number; r: number }[], seconds = 5, own: 1 | -1 = 1) => {
+    const shoulder = new Shoulder(trunks);
+    return Array.from({ length: seconds * 30 }, (_, i) =>
+      shoulder.side({ x: 0, z: 6 - (3.2 * i) / 30 }, 0, own, i / 30, rig),
+    );
+  };
+
+  it('goes over for a trunk on its side, in good time and gently, and comes back', () => {
+    const sides = walk([{ x: 0.9, z: 0, r: 0.35 }]);
+    // The player is beside the trunk after 56 pictures, the camera another 32 later.
+    expect(Math.max(...sides.slice(56, 88))).toBeLessThan(-0.95);
+    expect(sides[0]).toBe(1);
+    expect(sides.at(-1)).toBeGreaterThan(0.95);
+    const steps = sides.slice(1).map((s, i) => Math.abs(s - sides[i]!));
+    expect(Math.max(...steps)).toBeLessThan(0.25);
+  });
+
+  it('stays where the player put it if the trunk is on the other side, or none is near', () => {
+    expect(new Set(walk([{ x: -1, z: 0, r: 0.35 }]))).toEqual(new Set([1]));
+    expect(new Set(walk([{ x: 1, z: 0, r: 0.35 }], 5, -1))).toEqual(new Set([-1]));
+    expect(new Set(walk([]))).toEqual(new Set([1]));
+  });
+
+  it('does not go to and fro between two trunks', () => {
+    for (const gap of [0, 1, 2, 3]) {
+      const sides = walk([
+        { x: 0.9, z: 0, r: 0.35 },
+        { x: -0.9, z: -gap, r: 0.35 },
+      ]);
+      const over = sides.filter((s, i) => i && s < 0 !== sides[i - 1]! < 0).length;
+      expect(over, `${gap} m apart`).toBeLessThanOrEqual(2);
+    }
+  });
 });

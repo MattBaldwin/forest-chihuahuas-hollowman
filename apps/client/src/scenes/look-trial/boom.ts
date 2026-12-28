@@ -256,3 +256,92 @@ export class BlockCollider implements CameraCollider {
     return down <= reach ? Math.max(0, down) : null;
   }
 }
+
+/** A trunk's bark this near the line from the camera past the player is in the way (m). */
+const ROOM = 0.9;
+/** So far ahead of the player it begins to count, and how far on it counts in full (m). */
+const AHEAD = 4.5;
+const FULL = 1.5;
+/** The other shoulder must be this much better, for this long (s), before the camera goes over. */
+const BETTER = 0.18;
+const WAITS = 0.12;
+/** Once over, it stays there at least this long (s). */
+const STAYS = 1.2;
+/** How quickly it goes over (1/s): about half a second, gently at both ends. */
+const OVER = 9;
+
+/**
+ * Over which shoulder the camera looks, so that a trunk the player passes closely goes by beside
+ * the camera and not between it and the player. Only the side changes, never where one looks.
+ */
+export class Shoulder {
+  private readonly blocks: readonly Block[];
+  private want = 1;
+  private at = 1;
+  private speed = 0;
+  private last = Number.NEGATIVE_INFINITY;
+  private changed = Number.NEGATIVE_INFINITY;
+  private better = 0;
+
+  constructor(blocks: readonly Block[]) {
+    this.blocks = blocks.filter((b) => b.top === undefined);
+  }
+
+  /**
+   * `own`: the shoulder the player chose, 1 right or -1 left; `wide`, `boom`: how far the camera
+   * stands out to the side and behind (m). Returns where it is between the two, 1 to -1.
+   */
+  side(
+    who: { x: number; z: number },
+    yaw: number,
+    own: 1 | -1,
+    now: number,
+    { shoulder, distance }: { shoulder: number; distance: number },
+  ): number {
+    const passed = now - this.last;
+    this.last = now;
+    const jumped = !(passed >= 0 && passed < GAP);
+    const [bad, other] = [
+      this.trouble(who, yaw, this.want * shoulder, distance),
+      this.trouble(who, yaw, -this.want * shoulder, distance),
+    ];
+    // The player's own side wins if nothing speaks against it.
+    const gain = bad - other + (this.want === own ? 0 : other < 0.02 ? 2 * BETTER : 0);
+    this.better = gain > BETTER ? this.better + (jumped ? 0 : passed) : 0;
+    if (jumped) this.want = this.at = own;
+    else if (this.better >= WAITS && now - this.changed >= STAYS) {
+      this.want = -this.want;
+      this.changed = now;
+      this.better = 0;
+    }
+    if (jumped) this.speed = 0;
+    else {
+      const off = this.at - this.want;
+      const push = this.speed + OVER * off;
+      const left = Math.exp(-OVER * passed);
+      this.at = this.want + (off + push * passed) * left;
+      this.speed = (this.speed - OVER * push * passed) * left;
+      if (Math.abs(this.at - this.want) < 1e-3 && Math.abs(this.speed) < 1e-2) this.at = this.want;
+    }
+    return this.at;
+  }
+
+  /** How much the worst trunk would be in the way with the camera `aside` of the player (m). */
+  private trouble(who: { x: number; z: number }, yaw: number, aside: number, boom: number): number {
+    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    let most = 0;
+    for (const t of this.blocks) {
+      const [x, z] = [t.x - who.x, t.z - who.z];
+      if (Math.abs(x) > 8 || Math.abs(z) > 8) continue;
+      const ahead = -x * sin - z * cos;
+      if (ahead > AHEAD || ahead < -boom) continue;
+      const line = x * cos - z * sin;
+      // The line of sight runs from the camera's shoulder to the player, and on beside them.
+      const back = Math.min(1, Math.max(0, -ahead / boom));
+      const near = Math.max(0, Math.abs(line - aside * (0.5 + 0.5 * back)) - t.r);
+      const counts = Math.min(1, (AHEAD - ahead) / (AHEAD - FULL));
+      most = Math.max(most, counts * Math.max(0, 1 - near / ROOM));
+    }
+    return most;
+  }
+}
