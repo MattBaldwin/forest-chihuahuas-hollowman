@@ -121,7 +121,12 @@ import { setPlayerBox, setTagSpot, tagSize } from '../state/tag-store';
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { quietInFight } from '../camera/fight-quiet';
-import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/target-marker';
+import {
+  createTargetMarker,
+  RING_OUT,
+  ringMeetsPlayer,
+  type TargetMarker,
+} from './gathering/target-marker';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
@@ -333,6 +338,7 @@ export function createGameScene({
       safe: safeInsets(),
       ring: rect && bounds ? projectRing(bounds, width, height) : null,
     };
+    const ringOverPlayer = ringMeetsPlayer(layout.ring, player);
     const spot = placeTag(rect, layout, tagSize(), tagKind);
     tagKind = spot?.kind ?? null;
     // Held steady (#296 round 4 review): no flicker between the tag and the name on Use.
@@ -347,7 +353,7 @@ export function createGameScene({
     setPlayerBox(player);
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
-    marker?.update(rect && bounds ? bounds : null);
+    marker?.update(rect && bounds ? bounds : null, performance.now(), ringOverPlayer);
     if (DEBUG_HANDLES) {
       promptTargetOnScreen = rect ? { ...rect } : null;
       tagInput = { rect: rect && { ...rect }, layout, size: tagSize(), spot };
