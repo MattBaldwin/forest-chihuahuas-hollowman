@@ -33,6 +33,8 @@ export interface AuthoritativeMotion {
   combat?: MotionCombat;
   exhausted?: boolean;
   sinceDrain?: number;
+  /** Whether the player's light shines: standing still, the body then turns to the look (ADR 0092). */
+  lit?: boolean;
   /** The combat action a snapshot shows (rounded path): a stagger or defeat is adopted at once. */
   combatAction?: CombatAction;
 }
@@ -206,6 +208,7 @@ export class Predictor {
     pending: readonly InputCommand[],
     exact = false,
   ): PlayerMotionState {
+    if (server.lit !== undefined) this.sim.mirrorLight(Predictor.ID, server.lit);
     for (const seq of this.history.keys()) if (seq < ack) this.history.delete(seq);
     const known = this.history.get(ack);
     let start: AuthoritativeMotion = server;
@@ -259,6 +262,7 @@ export class Predictor {
       y: server.y,
       z: server.z,
       yaw: server.yaw,
+      viewHeld: known?.viewHeld,
       pitch: server.pitch,
       vx: server.vx,
       vy: server.vy,

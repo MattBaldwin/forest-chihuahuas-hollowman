@@ -18,6 +18,10 @@ export interface MovementConfig {
   backpedalFactor: number;
   /** How fast the body turns towards the direction of travel (rad/s; turn-to-move, ADR 0053). */
   turnRate: number;
+  /** How fast someone who stands with a light on comes round to where they look (rad/s, ADR 0092). */
+  lookTurnRate: number;
+  /** How far the view has to turn before they do (radians). */
+  lookSlack: number;
   /** How fast the body turns to the camera's aim in strafe mode (rad/s): block, attack wind-up. */
   aimTurnRate: number;
   /**
@@ -49,6 +53,9 @@ export const DEFAULT_MOVEMENT: MovementConfig = {
   backpedalFactor: 0.7,
   // 720°/s: a quarter turn in 2.5 ticks, a reversal in 5 (agent's choice, ADR 0053).
   turnRate: (720 * Math.PI) / 180,
+  // 300°/s: half way round in 0.6 s, as fast as feet can step it.
+  lookTurnRate: (300 * Math.PI) / 180,
+  lookSlack: (2 * Math.PI) / 180,
   // 1440°/s: the body squares up to the aim inside the fastest wind-up (150 ms).
   aimTurnRate: (1440 * Math.PI) / 180,
   turnMinSpeedFactor: 0.35,
@@ -77,6 +84,13 @@ export interface MoverState {
    * always-face-the-camera rule; for callers that track no facing).
    */
   yaw?: number;
+  /** Carries a light that is on: standing still, the body comes round to where they look (ADR 0092). */
+  lit?: boolean;
+  /**
+   * Where they looked as they last walked. Until the view turns from there the body keeps facing the
+   * way it went; undefined once it has, and from then on the body follows the view.
+   */
+  viewHeld?: number | undefined;
   vx: number;
   vy: number;
   vz: number;
@@ -193,13 +207,20 @@ export function stepMover(
   const wishZ = fwd.z * moveY + right.z * moveX;
 
   // Facing. Turn-to-move turns towards the push, strafe towards the aim; standing still (or
-  // holding) keeps the last facing, so the camera can orbit freely.
+  // holding) keeps the last facing, so the camera can orbit freely. With a light on, though, someone
+  // who stands and looks round turns after the view: the light goes where the body faces.
   const before = state.yaw ?? yaw;
   let bodyYaw = before;
+  let viewHeld = state.viewHeld;
+  if (moving) viewHeld = yaw;
+  else if (viewHeld !== undefined && Math.abs(angleDelta(viewHeld, yaw)) > config.lookSlack)
+    viewHeld = undefined;
   if (facing === 'STRAFE') {
     bodyYaw = turnTowards(before, yaw, config.aimTurnRate * dt);
   } else if (facing === 'TURN_TO_MOVE' && moving) {
     bodyYaw = turnTowards(before, yawFromDirection(wishX, wishZ), config.turnRate * dt);
+  } else if (facing === 'TURN_TO_MOVE' && state.lit && cmd && viewHeld === undefined) {
+    bodyYaw = turnTowards(before, yaw, config.lookTurnRate * dt);
   }
 
   // Stamina and sprint.
@@ -287,6 +308,7 @@ export function stepMover(
 
   return {
     yaw: bodyYaw,
+    viewHeld,
     vx,
     vy,
     vz,

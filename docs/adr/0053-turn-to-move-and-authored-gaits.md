@@ -1,6 +1,6 @@
 # ADR 0053: Turn to move, strafe in combat, and gaits authored on the body's own skeleton
 
-- Status: accepted
+- Status: accepted; decisions 2 and 8 changed by ADR 0092 (the light goes where the body faces)
 - Date: 2026-12-23
 - Issue: #231
 - Related: ADR 0031 (combat prediction), ADR 0035 (Rapier character controller), #39 (combat
