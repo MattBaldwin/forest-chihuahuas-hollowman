@@ -61,7 +61,10 @@ export class Carry extends Bone {
 
   /** The hold is about to pose the arm: it touches the hand once for each of the three bones. */
   posing(): void {
-    this.due = 3;
+    // With a weapon in this hand the flashlight is in the other, and that arm comes up by itself.
+    const lamp = this.arm.hand.children.some((own) => own.name === 'flashlight');
+    if (!lamp) this.lifted = 0;
+    this.due = lamp ? 3 : 0;
   }
 
   /** In a fight the arm is not this one's to pose. */

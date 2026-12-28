@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
 import {
+  BoxGeometry,
   type BufferGeometry,
   Matrix4,
   type InstancedMesh,
   type Material,
-  type Mesh,
-  type MeshBasicMaterial,
+  Mesh,
+  MeshBasicMaterial,
   Object3D,
   PerspectiveCamera,
   Quaternion,
@@ -18,6 +19,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import { FlashlightHold, HOLD_TUNING } from '../src/characters/flashlight-hold';
+import { HeldItem, type HeldModels } from '../src/characters/held-item';
 import type { LoadedRig } from '../src/characters/rig-loader';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import { createFlashlightModel } from '../src/engine/lighting/flashlight-model';
@@ -367,6 +369,95 @@ describe('the new people in play (#326)', () => {
       shineCold(light, daylight);
       view.root.updateMatrixWorld(true);
       return eye.visible ? eye.material.color.r : 0;
+    });
+  });
+
+  describe('the arm with the flashlight', () => {
+    const models = {
+      get: (id: string | undefined) =>
+        id && {
+          object: new Mesh(new BoxGeometry(0.03, 0.6, 0.03), new MeshBasicMaterial()),
+          hold: { along: [0, 1, 0], at: [0, -0.2, 0] },
+          length: 0.5,
+        },
+    } as unknown as HeldModels;
+
+    /** The player with the flashlight on, and another one dressed after them who stands arms out. */
+    function play(drawnFirst = true) {
+      const own = stand(rigs.player);
+      // (The game draws a body, or warms its shaders up, before the first time it moves.)
+      if (drawnFirst) own.view.root.parent!.updateMatrixWorld(true);
+      const hand = new HeldItem(models);
+      const hold = new FlashlightHold(createFlashlightModel(8));
+      const other = stand(rigs.player, 5);
+      other.view.body.getObjectByName('UpperArmR')!.rotateZ(1.5);
+      other.view.body.updateMatrixWorld(true);
+      const { view } = own;
+      const at = (name: string) => view.body.getObjectByName(name)!.getWorldPosition(new Vector3());
+      return {
+        go(seconds: number, item?: string, input: Parameters<typeof own.live>[1] = {}, on = true) {
+          for (let t = 0; t < seconds; t += DT) {
+            own.live(DT, input);
+            hand.show(view.body, item);
+            hand.update();
+            hold.bind(view.root.children[0]!, hand.shown ? 'L' : 'R');
+            hold.model.setGlow(on ? 1 : 0);
+            hold.update(
+              new Vector3(0, -0.1, -1).normalize(),
+              0,
+              on,
+              DT,
+              new Vector3(),
+              new Vector3(),
+            );
+          }
+        },
+        /** Which way each half of an arm goes. */
+        arm: (side: 'L' | 'R') => [
+          at(`LowerArm${side}`)
+            .sub(at(`UpperArm${side}`))
+            .normalize(),
+          at(`Hand${side}`)
+            .sub(at(`LowerArm${side}`))
+            .normalize(),
+        ],
+      };
+    }
+    /** (It breathes: that moves an arm by a degree or two.) */
+    const same = (a: Vector3[], b: Vector3[]) =>
+      a.forEach((way, i) => expect(way.angleTo(b[i]!)).toBeLessThan(0.1));
+
+    it('is the same whether or not the body was drawn before it first moved', () => {
+      const [early, late] = [play(), play(false)];
+      for (const who of [early, late]) who.go(1.5, undefined, { speed: 1.4 });
+      same(early.arm('R'), late.arm('R'));
+      same(early.arm('L'), late.arm('L'));
+    });
+
+    it('is held as at the start after waking at camp with empty hands', () => {
+      const [bare, woken] = [play(), play()];
+      bare.go(1.5);
+      expect(bare.arm('R')[0]!.y).toBeLessThan(-0.8);
+      woken.go(1, 'stick');
+      woken.go(2, 'stick', { action: 'DEFEATED' });
+      woken.go(4);
+      same(woken.arm('R'), bare.arm('R'));
+      // And walked, and with the light switched off and on.
+      for (const who of [bare, woken]) {
+        who.go(1.5, undefined, { speed: 1.4 });
+        who.go(1, undefined, {}, false);
+        who.go(1);
+      }
+      same(woken.arm('R'), bare.arm('R'));
+    });
+
+    it('is held as at the start once the weapon is put away', () => {
+      const [bare, freed] = [play(), play()];
+      bare.go(1.5);
+      freed.go(1.5, 'stick');
+      expect(freed.arm('L')[0]!.y).toBeLessThan(-0.8);
+      freed.go(1.5);
+      same(freed.arm('R'), bare.arm('R'));
     });
   });
 });

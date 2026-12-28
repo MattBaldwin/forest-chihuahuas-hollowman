@@ -345,7 +345,6 @@ export class CharacterView {
    */
   private readonly bones: Object3D[] = [];
   private readonly animated: Float64Array;
-  private posed = false;
   /** The terrain height under a point; null treats the ground as flat at the root's height. */
   groundAt: GroundAt = null;
 
@@ -366,10 +365,14 @@ export class CharacterView {
     model.scale.setScalar(rig.scale);
     model.rotation.y = rig.facing;
     this.root.add(model);
-    this.sphere = BodySphere.of(model, source);
     model.traverse((o) => {
       if ((o as Bone).isBone) this.bones.push(o);
     });
+    // Before anything draws it: a layer that poses the body as it is drawn (the look trial's) would
+    // else be saved as having done so at the first update, and put back like that ever after (#326).
+    this.animated = new Float64Array(this.bones.length * 7);
+    this.saveAnimatedPose();
+    this.sphere = BodySphere.of(model, source);
     this.joins = new Inertializer(
       this.bones,
       (b) => /^(Hips|UpperLeg|LowerLeg|Foot)/.test(b.name),
@@ -428,7 +431,6 @@ export class CharacterView {
           )
         : null;
     this.drawAfterGround(true);
-    this.animated = new Float64Array(this.bones.length * 7);
     this.directional = OPTIONAL_STATES.some((s) => rig.clips[s] !== undefined);
     this.mixer = new AnimationMixer(model);
     this.actions = {} as Record<LocomotionState, AnimationAction>;
@@ -1078,7 +1080,7 @@ export class CharacterView {
       }
       if (action.timeScale !== rate) action.setEffectiveTimeScale(rate);
     }
-    if (this.posed) this.restoreAnimatedPose();
+    this.restoreAnimatedPose();
     this.mixer.update(dt);
     this.footPlanted = this.plantedNow(gait);
     this.saveAnimatedPose();
@@ -1218,7 +1220,6 @@ export class CharacterView {
       a[k + 5] = q.z;
       a[k + 6] = q.w;
     }
-    this.posed = true;
   }
 
   private restoreAnimatedPose(): void {

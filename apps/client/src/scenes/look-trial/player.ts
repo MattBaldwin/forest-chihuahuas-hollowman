@@ -148,12 +148,12 @@ export const GRIP = {
     ...HOLD_TUNING.forearm,
     // It leans out from the elbow, or from behind the player's own ribs hide the hand and the light.
     get inward(): number {
-      return -0.6 * (1 - (holder?.running() ?? 0));
+      return -0.6 * (1 - (holder()?.running() ?? 0));
     },
     get slack(): number {
       // (Read as the hold begins to pose the arm, and only then.)
-      holder?.carriage()?.carry?.posing();
-      return 0.45 + 0.45 * (holder?.running() ?? 0);
+      holder()?.carriage()?.carry?.posing();
+      return 0.45 + 0.45 * (holder()?.running() ?? 0);
     },
   },
   // The hold keeps the arm still. Here it gives with the arm swing of the clip it covers, damped.
@@ -161,26 +161,43 @@ export const GRIP = {
     ...HOLD_TUNING.upper,
     // Wider as it goes back, past the hip, and round it when a turn to the left leaves the chest behind.
     get out(): number {
-      const back = MathUtils.smoothstep(-(holder?.swing() ?? 0), -0.18, 0.35);
-      const run = holder?.running() ?? 0;
+      const back = MathUtils.smoothstep(-(holder()?.swing() ?? 0), -0.18, 0.35);
+      const run = holder()?.running() ?? 0;
       return (
         0.4 +
         0.1 * run +
         0.42 * back * (1 - run) +
-        2.2 * MathUtils.smoothstep(holder?.trails() ?? 0, 0.14, 0.7)
+        2.2 * MathUtils.smoothstep(holder()?.trails() ?? 0, 0.14, 0.7)
       );
     },
     get forward(): number {
-      const run = holder?.running() ?? 0;
+      const run = holder()?.running() ?? 0;
       const least = -0.45 + 0.2 * run;
-      return 0.2 + 0.3 * run + PUMP * Math.max(least, holder?.swing() ?? 0);
+      return 0.2 + 0.3 * run + PUMP * Math.max(least, holder()?.swing() ?? 0);
     },
   },
 };
 /** How far the flashlight arm goes with the clip's swing, whose own arms stay low at a run. */
 const PUMP = 1.35;
-/** Whose arm that is: the trial's one player (the last to be dressed). */
-let holder: FistSkeleton | null = null;
+/**
+ * Whose arm that is: the body the hold is posing now. (Once it was the last player dressed. Another
+ * of them, lying where they fell or standing in the warm-up, then steered this one's arm: after
+ * waking at camp it stood out level, for good.)
+ */
+const holder = (): FistSkeleton | null => {
+  const carriage = Carriage.asked;
+  if (!carriage) return null;
+  let own = skeletons.get(carriage);
+  if (!own) {
+    carriage.parent?.traverse((o) => {
+      const { skeleton } = o as SkinnedMesh;
+      if (skeleton instanceof FistSkeleton) own = skeleton;
+    });
+    if (own) skeletons.set(carriage, own);
+  }
+  return own ?? null;
+};
+const skeletons = new WeakMap<Carriage, FistSkeleton>();
 
 /**
  * The right hand closed on that barrel: a pose fitted to this hand and this prop, so that all of each
@@ -323,14 +340,20 @@ class FistSkeleton extends Skeleton {
     return this.bones.findIndex((b) => b.name.replace('.', '') === name);
   }
 
-  /** How far forward of hanging the right upper arm is in the clip (a tangent), before the hold. */
+  /** The hand the flashlight is in: the left one while the right holds a weapon (#310). */
+  private lit(): 'L' | 'R' {
+    return holds(this.bones[this.find('HandL')]!, 'flashlight') ? 'L' : 'R';
+  }
+
+  /** How far forward of hanging that upper arm is in the clip (a tangent), before the hold. */
   swing(): number {
     const at = (name: string, out: Vector3) =>
       out.setFromMatrixPosition(this.bones[this.find(name)]!.matrixWorld);
     const shoulder = at('UpperArmR', arm.from);
     const forward = at('UpperArmL', arm.across).sub(shoulder).setY(0).normalize();
     forward.set(-forward.z, 0, forward.x);
-    const down = at('LowerArmR', arm.to).sub(shoulder);
+    const side = this.lit();
+    const down = at(`LowerArm${side}`, arm.to).sub(at(`UpperArm${side}`, arm.from));
     return Math.max(-0.7, Math.min(0.7, down.dot(forward) / Math.max(0.05, -down.y)));
   }
 
@@ -342,16 +365,15 @@ class FistSkeleton extends Skeleton {
   }
   private carrier: Carriage | undefined;
 
-  /** How far the shoulders are still to the right of where the character faces (radians). */
+  /** How far that shoulder is still behind where the character faces, after a turn (radians). */
   trails(): number {
     const at = (name: string, out: Vector3) =>
       out.setFromMatrixPosition(this.bones[this.find(name)]!.matrixWorld);
     const line = at('UpperArmL', arm.across).sub(at('UpperArmR', arm.from));
     const e = this.carriage()!.parent!.matrixWorld.elements;
     // The line from the right shoulder to the left, against the model's own.
-    return this.carriage()!.widens(
-      Math.atan2(line.x * e[8]! + line.z * e[10]!, line.x * e[0]! + line.z * e[2]!),
-    );
+    const right = Math.atan2(line.x * e[8]! + line.z * e[10]!, line.x * e[0]! + line.z * e[2]!);
+    return this.carriage()!.widens(this.lit() === 'R' ? right : -right);
   }
 
   /** 0 with the arms hanging, 1 with the free elbow bent as it is at a run. */
@@ -369,7 +391,7 @@ class FistSkeleton extends Skeleton {
 
   override clone(): this {
     // Cloned for a character; the copy is then given that character's own bones.
-    return (holder = new FistSkeleton(this.bones, this.boneInverses)) as this;
+    return new FistSkeleton(this.bones, this.boneInverses) as this;
   }
 
   override update(): void {
@@ -736,7 +758,7 @@ export class TrialPlayer {
 
   dispose(): void {
     Object.assign(HOLD_TUNING, this.grip);
-    holder = null;
+    Carriage.asked = null;
     this.body.geometry.dispose();
     this.paint.color.dispose();
     this.paint.relief.dispose();
