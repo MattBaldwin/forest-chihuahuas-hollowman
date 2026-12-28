@@ -128,7 +128,7 @@ const HOME = { l: 0, r: 0.055 };
 
 /** Feet and hips home again, one short step each (`steps`). */
 const back = (l: number, r: number): GroundKey[] => [
-  { t: 2.9, l, r, away: 1, hip: 0, deep: 1 },
+  { t: 2.9, l, r, away: 1, hip: 0, deep: 0.12 },
   { t: 3.5, ...HOME, away: 0 },
   { t: 3.95, straight: 0, deep: 0, hip: 0 },
 ];
@@ -222,9 +222,9 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       [0.8, COMBO, 20],
       [1.5, COMBO, 22.4],
       [2, COMBO, 23.8],
-      [2.33, COMBO, 27],
-      [2.5, 'Sword_Regular_B_Rec', 8],
-      [3, 'Sword_Regular_B_Rec', 17],
+      [2.25, COMBO, 27],
+      [2.4, 'Sword_Regular_B_Rec', 8],
+      [3, 'Sword_Regular_B_Rec', 18],
       [4, 'Sword_Regular_B_Rec', 30],
     ],
     contact: [COMBO, 21.25],
@@ -274,7 +274,8 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       { t: 0.96, l: -0.4, lGo: 1 },
       // (The recording leaps: its hips are far ahead of its feet.)
       { t: 1, hipGo: 1, hip: -0.09, straight: 27, deep: 0.45 },
-      { t: 2.33, hip: -0.09, deep: 0.55, straight: 22, l: -0.4, r: 0.32 },
+      { t: 2.05, deep: 0.45 },
+      { t: 2.33, hip: -0.09, deep: 0.2, straight: 24, l: -0.4, r: 0.32 },
       ...back(-0.1, 0.32),
     ],
   },

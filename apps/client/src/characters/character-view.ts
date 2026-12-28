@@ -66,6 +66,7 @@ import { roomAhead } from './room-ahead';
 import { FootPlant } from './foot-plant';
 import { BodySkin } from './body-skin';
 import { type Arm, ArmStop, type Leg, type Trunk } from './arm-stop';
+import { ClawRaise } from './claw-raise';
 import { ClawReach } from './claw-reach';
 import { CutThrough } from './cut-through';
 import { StickReach } from './stick-reach';
@@ -330,6 +331,7 @@ export class CharacterView {
   private readonly strikingArm: Arm | null;
   /** Brings its claws onto the skin they hurt; null: it strikes with a weapon, or its fists. */
   private clawReach: ClawReach | null = null;
+  private clawRaise: ClawRaise | null = null;
   private readonly stickStop: StickStop | null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
@@ -599,8 +601,10 @@ export class CharacterView {
   /** It strikes with its claws: they reach a little past the fist. */
   useClaws(): void {
     this.swings?.setWeapon(CLAWS);
-    if (this.strikingArm && this.weaponGrip)
-      this.clawReach ??= new ClawReach(this.root, this.strikingArm, this.weaponGrip.point);
+    if (!this.strikingArm || !this.weaponGrip) return;
+    this.clawReach ??= new ClawReach(this.root, this.strikingArm, this.weaponGrip.point);
+    const other = this.root.getObjectByName('UpperArmL') ?? null;
+    this.clawRaise ??= new ClawRaise(this.root, this.strikingArm, other);
   }
 
   /** Where on a body its claws land, in the world, while such a blow does; else false. */
@@ -1110,6 +1114,8 @@ export class CharacterView {
     this.due = null;
     const held = this.swings?.aimed === true && this.weaponLength > 0 ? this.stickReach : null;
     held?.mark();
+    if (this.clawRaise && this.swings?.playing)
+      this.clawRaise.update(this.swings.drawnPhase, this.swings.stepsIn);
     if (this.armStop && this.bodiesNear && (strikes || reels || this.armStop.active))
       this.armStop.update(real, strikes || reels, this.bodiesNear());
     held?.straighten(held.share);
