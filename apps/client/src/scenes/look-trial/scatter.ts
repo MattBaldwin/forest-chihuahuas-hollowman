@@ -42,6 +42,8 @@ export interface Crop {
    * takes in more of the forest, as on a tall one. What is far off gives way for it.
    */
   floor?: number;
+  /** Few and big, so it holds on to `floor` until all other cover has given way. */
+  stays?: boolean;
   /** Out to here (m) it is never plainer than its second model: the next would show for what it is. */
   second?: number;
   /** How long one model takes to give way to the next (s), if not as long as the rest. */
@@ -335,12 +337,16 @@ export class Scatter {
 
   /** Which model a thing `d` metres away gets, or -1 for none. */
   private level(
-    { levels, keep = 0, floor = 0, second = 0 }: Crop,
+    { levels, keep = 0, floor = 0, stays, second = 0 }: Crop,
     d: number,
     near: number,
   ): number {
     const last = levels.length - 1;
-    if (d < keep * holds(near, LEAST - 0.05) || d < floor * holds(near, LEAST)) return 0;
+    if (
+      d < keep * holds(near, LEAST - 0.05) ||
+      d < floor * holds(near, stays ? LEAST - 0.05 : LEAST)
+    )
+      return 0;
     for (let i = 0; i <= last; i++)
       if (
         d < Math.max(levels[i]!.until * this.detail * (i < last ? near : 1), i === 1 ? second : 0)

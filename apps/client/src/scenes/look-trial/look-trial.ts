@@ -499,6 +499,7 @@ export class LookTrial {
       /** It covers the ground: the last few metres before the camera are never squeezed. */
       cover?: boolean;
       second?: number;
+      stays?: boolean;
     } = {},
   ): void {
     const { flat = false } = o;
@@ -1182,6 +1183,7 @@ export class LookTrial {
           castWithin: 13,
           // Plainer yet, its leaves are single blades: a star.
           second: this.feet === FEET.low ? 6 : 14,
+          stays: true,
         },
       ),
     );
@@ -1197,6 +1199,7 @@ export class LookTrial {
       {
         tilt: 0.7,
         cover: true,
+        stays: true,
         casters: [this.low(rosette('hosta', 0.52, HOSTA, 3, true), leaves)],
         castWithin: 12,
       },
