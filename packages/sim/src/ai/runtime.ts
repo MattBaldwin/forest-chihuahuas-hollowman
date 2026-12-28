@@ -208,6 +208,8 @@ const ATTACKS = new Set(['LIGHT_ATTACK', 'HEAVY_ATTACK']);
 const DEG = Math.PI / 180;
 /** How fast a flier struck down drops to the ground, m/s (#47). */
 const FALL_SPEED = 9;
+/** A person's height (m): enemies up to this keep `separationGap`, taller ones more. */
+const PERSON = 1.8;
 /** A goal the fire keeps it from is moved this far outside the fire's keep-out, metres (#52). */
 const FIRE_EDGE = 0.25;
 /** Struck by someone the fire keeps it from, it keeps further out for this long, seconds (#394). */
@@ -436,7 +438,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     mayStrike(b, target) {
       let n = 0;
       for (const o of brains.values()) if (o !== b && striking(o, target)) n++;
-      return n < b.def.ai.attackersAtOnce;
+      return n < Math.min(b.def.ai.attackersAtOnce, b.def.ai.blowsAtOnce);
     },
     crowdedFrom(b, target, angle) {
       const there = at(target);
@@ -1088,14 +1090,18 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
   /**
    * The push away from enemies closer than the gap, as a velocity. One in the middle of a blow is
-   * not moved off its target for the last quarter of it: the others make the room.
+   * not moved off its target for the last quarter of it: the others make the room. `fights`: it has
+   * a place at its target (#372), where they all come together, and is held off more firmly. Along the
+   * fire's edge that would stop one who walks.
    */
   function separation(
     eid: number,
     p: { x: number; z: number },
     striking: boolean,
+    fights: boolean,
   ): { x: number; z: number } {
-    const gap = striking ? config.separationGap * 0.75 : config.separationGap;
+    const tall = Math.max(1, (Hitbox.height[eid] ?? 0) / PERSON);
+    const gap = config.separationGap * tall * (striking ? 0.75 : 1);
     let px = 0;
     let pz = 0;
     const r = Hitbox.radius[eid] ?? 0;
@@ -1116,7 +1122,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           // Exactly on top of each other: part by entity id, the same on every run.
           const ux = d > 1e-4 ? dx / d : eid < other ? 1 : -1;
           const uz = d > 1e-4 ? dz / d : 0;
-          const share = (want - d) / want;
+          const share = fights ? Math.min(1, (2 * (want - d)) / gap) : (want - d) / want;
           px += ux * share;
           pz += uz * share;
         }
@@ -1448,7 +1454,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         (mods?.speedFactor ?? 1) === 0;
       if (!held) {
         const striking = combat?.action === 'LIGHT_ATTACK' || combat?.action === 'HEAVY_ATTACK';
-        const push = separation(eid, p, striking);
+        const push = separation(eid, p, striking, b.turn !== null);
         if (push.x !== 0 || push.z !== 0) {
           const nx = vx + push.x;
           const nz = vz + push.z;

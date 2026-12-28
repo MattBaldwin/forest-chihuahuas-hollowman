@@ -132,6 +132,11 @@ export const EnemyAi = z.object({
    * and take turns. A swarm or a boss's phase may set its own.
    */
   attackersAtOnce: z.number().int().min(1).max(20).default(2),
+  /**
+   * …and begins a blow only while fewer than this many of those wind up or strike: two at once bend
+   * into one another, and neither can be read. The next may begin as the last one recovers.
+   */
+  blowsAtOnce: z.number().int().min(1).max(20).default(1),
   /** Pause between attacks, ms, after one ends. */
   attackCooldownMs: z.number().int().min(0).max(10_000).default(600),
   /** How fast its body turns when not attacking, degrees per second. */

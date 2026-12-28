@@ -43,9 +43,10 @@ export interface AiConfig {
   /**
    * Enemies pass through each other in the character controller (a crowd of touching capsules
    * costs it several times as much); they keep this gap between bodies by steering instead, metres.
+   * For bodies of a person's height: taller ones bend further forward, and keep more.
    */
   separationGap: number;
-  /** How fast two enemies inside that gap move apart at most, m/s. */
+  /** How fast two enemies move apart at most, m/s. */
   separationSpeed: number;
   /** An attacker given a place at its target strikes within this long, or gives it up, seconds (#372). */
   turnPatienceSeconds: number;

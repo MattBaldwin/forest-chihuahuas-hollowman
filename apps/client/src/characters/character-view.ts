@@ -59,6 +59,8 @@ import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } fr
 import { applyAppearance } from './appearance';
 import { BodySphere } from './body-sphere';
 import { IN_THE_WAY, setGhost } from './ghost-rim';
+import { Opening } from './opening';
+import { StandsOff } from './stands-off';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { findSoles, GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
@@ -318,6 +320,9 @@ export class CharacterView {
   /** What the fades ask for: a treatment's, and the view's. */
   private treated = 1;
   inTheWay = 1;
+  /** Where it lets the player show through, and how far it does (0..1). */
+  readonly opening = new Opening();
+  private opens = false;
   private readonly sphere: BodySphere | null;
   private opacityNow = 1;
   /** Keeps the soles on the ground (null for a rig without feet). */
@@ -329,6 +334,7 @@ export class CharacterView {
   /** Brings its claws onto the skin they hurt; null: it strikes with a weapon, or its fists. */
   private clawReach: ClawReach | null = null;
   private clawRaise: ClawRaise | null = null;
+  private standsOff: StandsOff | null = null;
   private readonly stickStop: StickStop | null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
@@ -600,6 +606,7 @@ export class CharacterView {
     this.swings?.setWeapon(CLAWS);
     if (!this.strikingArm || !this.weaponGrip) return;
     this.clawReach ??= new ClawReach(this.root, this.strikingArm, this.weaponGrip.point);
+    if (this.trunk) this.standsOff ??= new StandsOff(this.trunk);
     const other = this.root.getObjectByName('UpperArmL') ?? null;
     this.clawRaise ??= new ClawRaise(this.root, this.strikingArm, other);
   }
@@ -615,6 +622,13 @@ export class CharacterView {
   palmAt(out: Vector3): Vector3 {
     this.weaponHand!.updateWorldMatrix(true, false);
     return out.copy(this.weaponGrip!.point).applyMatrix4(this.weaponHand!.matrixWorld);
+  }
+
+  /** Its hips as last drawn, in the world; false without a skeleton. */
+  hipsAt(out: Vector3): boolean {
+    if (!this.trunk) return false;
+    out.setFromMatrixPosition(this.trunk.hips.matrixWorld);
+    return true;
   }
 
   /** The middle of its trunk as last drawn, in the world; false without one. */
@@ -803,14 +817,25 @@ export class CharacterView {
     this.fadeTo(this.treated * opacity);
   }
 
+  /** Whether its `opening` is open at all: the body stays solid round it. */
+  setOpens(opens: boolean): void {
+    if (opens === this.opens) return;
+    this.redraw(this.opacityNow, opens);
+  }
+
   private fadeTo(o: number): void {
-    if (o === this.opacityNow) return;
-    const crossed = o < 1 !== this.opacityNow < 1;
+    if (o !== this.opacityNow) this.redraw(o, this.opens);
+  }
+
+  private redraw(o: number, opens: boolean): void {
+    const through = o < 1 || opens;
+    const crossed = through !== (this.opacityNow < 1 || this.opens);
     this.opacityNow = o;
+    this.opens = opens;
     this.model.visible = o > 0.001;
     if (crossed) {
-      this.showDepthTwins(o < 1);
-      this.drawAfterGround(o >= 1);
+      this.showDepthTwins(through);
+      this.drawAfterGround(!through);
     }
     this.model.traverse((node) => {
       if (!(node instanceof Mesh) || node.userData.fchDepthTwin === true) return;
@@ -822,12 +847,12 @@ export class CharacterView {
           m.userData.fchTransparent = m.transparent;
         }
         if (crossed) {
-          m.transparent = o < 1 || m.userData.fchTransparent === true;
+          m.transparent = through || m.userData.fchTransparent === true;
           m.needsUpdate = true;
         }
-        // A downed body's rim keeps its faded silhouette readable (#251); someone merely in the way
-        // is a dim shadow, with a thin outline while they strike (#310, #372).
-        setGhost(m, o < 1, this.treated >= 1 ? IN_THE_WAY : undefined);
+        // A downed body's rim keeps its faded silhouette readable (#251); a teammate merely in the way
+        // is dim (#310), and an enemy who is stays solid but for an opening (#372).
+        setGhost(m, through, this.treated >= 1 ? IN_THE_WAY : undefined, this.opening);
         m.opacity = o * ((m.userData.fchOpacity as number | undefined) ?? 1);
       }
     });
@@ -1110,6 +1135,8 @@ export class CharacterView {
     this.due = null;
     const held = this.swings?.aimed === true && this.weaponLength > 0 ? this.stickReach : null;
     held?.mark();
+    if (this.standsOff && this.bodiesNear)
+      this.standsOff.update(real, input.action !== 'DEFEATED' && !airborne, this.bodiesNear());
     if (this.clawRaise && this.swings?.playing)
       this.clawRaise.update(this.swings.drawnPhase, this.swings.stepsIn);
     if (this.armStop && this.bodiesNear && (strikes || reels || this.armStop.active))

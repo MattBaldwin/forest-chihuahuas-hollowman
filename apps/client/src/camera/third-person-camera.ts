@@ -5,6 +5,7 @@ import { setActiveCamera } from './active-camera';
 import { type CameraCollider, MeshCameraCollider } from './camera-collider';
 import { smoothDistance, type Vec3 } from './camera-rig';
 import type { FramingView } from './fight-framing';
+import { ClearSide } from './clear-side';
 import { FightRoom, type Standing, type Thumbs } from './fight-room';
 
 /**
@@ -322,6 +323,8 @@ export class ThirdPersonCamera {
   private aspectKnown = false;
   private collider: CameraCollider | null = null;
   private currentDistance: number;
+  /** How far it stands aside, so that nobody hides the player (told by the scene, #372). */
+  readonly clear = new ClearSide();
   /**
    * [0]: `thinEntry`'s out-parameter. [1]: the eased limit thin scenery puts on the boom (#277;
    * the rig's distance when none). [2]: the boom's length this frame (the solid-scenery distance,
@@ -580,7 +583,10 @@ export class ThirdPersonCamera {
     }
     const centre = this.centre[0]!;
     const over =
-      fight * (c.fightShoulder * (1 - centre) + PAST_BACK * centre * (1 - this.room.beside[0]!));
+      fight *
+      (c.fightShoulder * (1 - centre) +
+        PAST_BACK * centre * (1 - this.room.beside[0]!) -
+        this.clear.by[0]!);
     const shoulderMag = c.shoulder + (c.aimShoulder - c.shoulder) * this.aimBlend + over;
     const fov = c.fov + (c.aimFov - c.fov) * this.aimBlend;
     if (Math.abs(this.camera.fov - fov) > 0.01) {

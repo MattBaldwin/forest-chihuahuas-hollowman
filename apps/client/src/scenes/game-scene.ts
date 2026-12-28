@@ -28,7 +28,7 @@ import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import type { Trunk } from '../characters/arm-stop';
-import { easeOpacity, EnemyFade, enemyOpacity, teammateOpacity } from '../camera/teammate-fade';
+import { easeOpacity, EnemyOpening, playerInSight, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
@@ -115,6 +115,9 @@ import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
+/** From a head's bone to its top, and half a trunk's breadth at a person's size (m). */
+const HEAD_OVER = 0.2;
+const HALF_TRUNK = 0.25;
 /** Someone this near a swinging player (m) is being fought; the view lingers this long (s). */
 const MELEE_RANGE = 3;
 const MELEE_LINGER = 1.6;
@@ -250,6 +253,7 @@ export function createGameScene({
   const chestScratch = new Vector3();
   const ownScratch = new Vector3();
   const headScratch = new Vector3();
+  const hipsScratch = new Vector3();
   const faceScratch = new Vector3();
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
   let lighting: SceneLighting | null = null;
@@ -266,7 +270,7 @@ export function createGameScene({
   let stopFireEvents = () => {};
   const fighters = new Map<EntityId, DrawnFighter>();
   /** How far each enemy has faded out of the view. */
-  const enemyFades = new WeakMap<object, EnemyFade>();
+  const openings = new WeakMap<object, EnemyOpening>();
   let gores: GoreLookup | null = null;
   const reducedMotion =
     typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -384,6 +388,16 @@ export function createGameScene({
   /** How tall someone is (m), if their kind says so. */
   const tallness = (id: EntityId | null): number | undefined =>
     id === null ? undefined : session?.mirror.get(id)?.combat?.body?.height;
+  /** The camera steps aside for this one, where they are drawn (`ClearSide`). */
+  function stepRound(f: DrawnFighter, tall: number): void {
+    const { character } = f;
+    if (!character?.chestAt(chestScratch) || !character.headAt(headScratch)) return;
+    camera.clear.add(
+      chestScratch,
+      headScratch.y + HEAD_OVER,
+      (HALF_TRUNK * Math.max(PLAYER_HEIGHT, tall)) / PLAYER_HEIGHT,
+    );
+  }
   /**
    * Whether the camera takes its fighting view. Notes who the player trades blows with: swinging or
    * dodging with someone near, and for a moment after.
@@ -1306,6 +1320,13 @@ export function createGameScene({
       // Where their body is drawn: in a lunge it is well away from where they stand.
       const body = local && own?.chestAt(ownScratch) ? ownScratch : local;
       if (local) ownScratch.y = local.y;
+      const looks = local && !shot && !directed;
+      camera.camera.updateMatrixWorld();
+      if (looks) camera.clear.from(body ?? local, camera.camera.rotation.y, cameraInput.side);
+      // (Whom the player strikes goes first: the camera would keep them in sight too.)
+      if (looks && !downed && cameraInput.foe)
+        for (const f of fighters.values())
+          if (f.root.position === cameraInput.foe) stepRound(f, cameraInput.foeTall ?? 0);
       for (const f of fighters.values()) {
         if (f.id === self || !f.character) continue;
         const entity = session?.mirror.get(f.id);
@@ -1318,18 +1339,35 @@ export function createGameScene({
           const tall = entity.combat?.body?.height ?? PLAYER_HEIGHT;
           const chest = f.character.chestAt(chestScratch) ? chestScratch : undefined;
           const head = f.character.headAt(headScratch) ? headScratch : undefined;
-          to = enemyOpacity(f.root.position, tall, eye, body ?? local, downed, chest, head, face);
+          to = playerInSight(f.root.position, tall, eye, body ?? local, downed, chest, head, face);
+          const near = Math.hypot(f.root.position.x - local.x, f.root.position.z - local.z) < 4;
+          if (near && !downed && f.root.position !== cameraInput.foe) stepRound(f, tall);
         }
         if (entity.kind === 'PLAYER') {
           f.character.setInTheWay(easeOpacity(f.character.inTheWay, to, dt));
           continue;
         }
-        let fade = enemyFades.get(f.character);
-        if (!fade) enemyFades.set(f.character, (fade = new EnemyFade()));
+        let fade = openings.get(f.character);
+        if (!fade) openings.set(f.character, (fade = new EnemyOpening()));
         const action = entity.combat?.action;
         const strikes = action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK';
-        f.character.setInTheWay(fade.update(to, dt, strikes));
+        const share = fade.update(to, dt, strikes);
+        if (share > 0 && face && own?.hipsAt(hipsScratch) && f.character.headAt(headScratch)) {
+          f.character.hipsAt(chestScratch);
+          const tall = entity.combat?.body?.height ?? PLAYER_HEIGHT;
+          f.character.opening.set(
+            share,
+            camera.camera.matrixWorldInverse,
+            face,
+            hipsScratch,
+            headScratch,
+            chestScratch,
+            tall,
+          );
+        }
+        f.character.setOpens(share > 0);
       }
+      if (looks && local) camera.clear.settle(eye, local.y, !!fought && !downed, dt);
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();
       if (local) for (const w of wholes) w.update(eye, local, fought, dt);

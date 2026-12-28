@@ -5,7 +5,7 @@ import { takeTurns, type TurnRules, type TurnTaker } from '../src/ai/turns';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim } from '../src/sim';
 
-/* At most two attackers strike one target at once; the rest press and take turns (#372). */
+/* Two attackers have a place at one target, and strike one after the other; the rest press and take turns (#372). */
 
 const BASE = loadGameContent();
 const HOLLOWED = BASE.require(EnemyType, 'enemy.hollowed') as EnemyDef;
@@ -13,7 +13,7 @@ const CONTENT = loadGameContent().register([
   EnemyType.define({
     ...HOLLOWED,
     id: 'enemy.test-mob',
-    ai: { ...HOLLOWED.ai, attackersAtOnce: 4 },
+    ai: { ...HOLLOWED.ai, attackersAtOnce: 4, blowsAtOnce: 4 },
   }),
 ]);
 const EAST = -Math.PI / 2;
@@ -116,10 +116,10 @@ function fight({
 const count = (f: Fight, by: number) => f.hits.filter((h) => h.by === by).length;
 
 describe('attackers take turns (#372)', () => {
-  it.each([3, 5])('%i at once: never more than two strike, and all get their turn', (enemies) => {
+  it.each([3, 5])('%i at once: one strikes at a time, and all get their turn', (enemies) => {
     const one = fight({ enemies: 1 });
     const all = fight({ enemies });
-    expect(all.most).toBe(2);
+    expect(all.most).toBe(1);
     expect(all.hits.length).toBeLessThan(one.hits.length * 2.3);
     const each = all.ids.map((id) => count(all, id));
     expect(Math.min(...each)).toBeGreaterThan(0);
@@ -146,9 +146,10 @@ describe('attackers take turns (#372)', () => {
     }
   });
 
-  it('one or two are as they were', () => {
+  it('one is as it was, and two land nearly twice as much', () => {
     expect(fight({ enemies: 1 }).hits.length).toBe(12);
-    expect(fight({ enemies: 2 }).hits.length).toBe(24);
+    // (24 while both could strike at once.)
+    expect(fight({ enemies: 2 }).hits.length).toBeGreaterThanOrEqual(21);
   });
 
   it('those waiting never stand idle', () => {
@@ -168,7 +169,7 @@ describe('attackers take turns (#372)', () => {
     const alone = fight({}).hits.length;
     for (const p of both.players)
       expect(both.hits.filter((h) => h.on === p).length).toBeGreaterThan(alone * 0.75);
-    expect(both.most).toBe(2);
+    expect(both.most).toBe(1);
   });
 
   it('is the same on every run of a seed', () => {
