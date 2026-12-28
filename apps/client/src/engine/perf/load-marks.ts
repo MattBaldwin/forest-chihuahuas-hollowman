@@ -42,18 +42,61 @@ export function onGameLoadMark(listener: (phase: GameLoadPhase) => void): () => 
 }
 
 /**
- * The latest game's opening as it was marked: each phase's time from `load-start` (ms, rounded),
- * in order, those not marked left out. Reads the marks only (#412: the speed test's card).
+ * Marks of the opening outside the load proper (#412), for the speed test's card: the tap that
+ * asked for a game, the look trial built, and the controls given. Not load phases: the loading
+ * screen and the load summary don't see them. A tap clears the previous game's.
+ */
+export const OPENING_MARKS = ['tap', 'trial-built', 'controls'] as const;
+export type OpeningMark = (typeof OPENING_MARKS)[number];
+
+export function openingMark(name: OpeningMark): void {
+  if (typeof performance === 'undefined' || typeof performance.mark !== 'function') return;
+  if (name === 'tap') for (const m of OPENING_MARKS) performance.clearMarks(PREFIX + m);
+  performance.mark(PREFIX + name);
+}
+
+/** The stages the card shows, in this order of naming. */
+const STAGE_NAMES: Partial<Record<GameLoadPhase | OpeningMark, string>> = {
+  connected: 'connected',
+  worldgen: 'world',
+  scenery: 'scenery',
+  assets: 'files',
+  'trial-built': 'trial built',
+  'first-frame': 'first frame',
+  controls: 'controls',
+};
+
+export interface OpeningStage {
+  name: string;
+  /** ms since the stage before it (the tap, or load-start without one). */
+  stepMs: number;
+}
+
+/**
+ * The latest game's opening as it was marked, as steps in time order from the tap (or from
+ * `load-start` when no tap was marked), stages not marked left out, and the total to the last
+ * one. Reads the marks only (#412: the speed test's card).
  */
 export function gameLoadStages(
   entries: (name: string) => readonly { startTime: number }[] = (name) =>
     typeof performance === 'undefined' ? [] : performance.getEntriesByName(name, 'mark'),
-): { phase: GameLoadPhase; ms: number }[] {
-  const at = (p: GameLoadPhase) => entries(PREFIX + p).at(-1)?.startTime;
-  const start = at('load-start');
-  if (start === undefined) return [];
-  return GAME_LOAD_PHASES.flatMap((phase) => {
-    const t = at(phase);
-    return t === undefined ? [] : [{ phase, ms: Math.round(t - start) }];
+): { stages: OpeningStage[]; totalMs: number; fromTap: boolean } | null {
+  const at = (p: string) => entries(PREFIX + p).at(-1)?.startTime;
+  const loadStart = at('load-start');
+  if (loadStart === undefined) return null;
+  const tap = at('tap');
+  const fromTap = tap !== undefined && tap <= loadStart;
+  const start = fromTap ? tap : loadStart;
+  const marked = Object.entries(STAGE_NAMES)
+    .map(([p, name]) => ({ name: name!, t: at(p) }))
+    // A trial or controls mark from an earlier game is older than this load.
+    .filter((m): m is { name: string; t: number } => m.t !== undefined && m.t >= loadStart)
+    .sort((a, b) => a.t - b.t);
+  let before = start;
+  const stages = marked.map((m) => {
+    const stage = { name: m.name, stepMs: Math.round(m.t - before) };
+    before = m.t;
+    return stage;
   });
+  return { stages, totalMs: Math.round(before - start), fromTap };
 }

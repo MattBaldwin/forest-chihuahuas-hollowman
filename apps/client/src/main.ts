@@ -36,6 +36,7 @@ import { mountUi } from './ui/mount';
 import { DEBUG_HANDLES } from './debug';
 import { glDebugFlags } from './engine/debug/gl-debug-flags';
 import { pageSearch } from './page-search';
+import { openingMark } from './engine/perf/load-marks';
 
 async function boot(): Promise<void> {
   const root = document.getElementById('app') as HTMLElement;
@@ -179,6 +180,7 @@ async function boot(): Promise<void> {
         toMenu(MULTIPLAYER_UNAVAILABLE);
         return;
       }
+      if (scene === 'GAME') openingMark('tap');
       store.setState({ loading: true, loadingTo: scene });
       // The lobby owns /join/{CODE} (#20), also while its player is in the character builder;
       // every other scene lives at /.

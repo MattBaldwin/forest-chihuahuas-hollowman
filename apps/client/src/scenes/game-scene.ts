@@ -81,6 +81,7 @@ import { Atmosphere } from '../engine/look/atmosphere';
 import { gameStore } from '../state/game-store';
 import { framePhases } from '../engine/perf/frame-phases';
 import { gameLoadMark } from '../engine/perf/load-marks';
+import { openingMark } from '../engine/perf/load-marks';
 import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director';
 import { sceneParts } from './scene-parts';
 import { simMessages } from '../net/sim-messages';
@@ -1235,6 +1236,7 @@ export function createGameScene({
         const { LookTrial } = await import('./look-trial/look-trial');
         const { ToneMappingMode } = await import('postprocessing');
         trial = new LookTrial(quality, await LookTrial.loadPlayer(), await LookTrial.loadFigures());
+        openingMark('trial-built');
         // Its ground is sculpted: a level shadow would be cut by the banks.
         shadows.slopeOf = trial.heightAt.bind(trial);
         scene.add(trial.root);
@@ -1579,6 +1581,7 @@ export function createGameScene({
           swingAhead: () => session?.prediction?.swingAhead ?? false,
         },
       );
+      openingMark('controls');
     },
     frame({ dt: frameDt }) {
       if (!input || !session) return;
