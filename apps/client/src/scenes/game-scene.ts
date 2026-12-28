@@ -6,7 +6,6 @@ import {
   MAX_PITCH,
   type Phase,
   SERVER_TICK_HZ,
-  TICK_MS,
 } from '@fch/protocol';
 import { createCarpet, RingMap, worldColliders } from '@fch/worldgen';
 import { safeInsets } from '../camera/safe-insets';
@@ -81,6 +80,7 @@ import {
   seeHolders,
 } from '../engine/lighting/scene-lighting';
 import { Atmosphere } from '../engine/look/atmosphere';
+import { SkyFollow } from '../engine/look/sky-follow';
 import { gameStore } from '../state/game-store';
 import { framePhases } from '../engine/perf/frame-phases';
 import { gameLoadMark, hasGameLoadMark, openingMark } from '../engine/perf/load-marks';
@@ -563,6 +563,8 @@ export function createGameScene({
     await gpu?.live();
   };
   let atmosphere: Atmosphere | null = null;
+  /** The sky's day/night phase from the authority (#29). */
+  let skyFollow: SkyFollow | null = null;
   // Scenery between the camera and the local player is cut away so they always show (#254).
   const occluders = new OccluderFade();
   /** The small props that fade as one piece. */
@@ -1152,8 +1154,10 @@ export function createGameScene({
         shafts = new SunShafts(canopyShade, (x, z) => terrain.heightAt(x, z));
         scene.add(shafts.mesh);
       }
-      // The sky shows the authoritative day/night phase (#29): as it is now, without easing.
-      atmosphere.setPhase(gameStore.getState().phase, true);
+      // The sky shows the authoritative day/night phase (#29): as it is now, without easing; the
+      // first phase the authority sends, should it come after this, too.
+      skyFollow = new SkyFollow(atmosphere);
+      skyFollow.start(gameStore.getState());
       // The camp's fire sits at the centre of the rings. Its light radius is the look's tier 1
       // value until the sim models fuel and light (#32), which will drive `radius`/`strength`.
       const fx = new Group();
@@ -2000,16 +2004,11 @@ export function createGameScene({
       stash?.update(gameStore.getState().stash);
       if (atmosphere) {
         // A phase change from the authority eases the sky, fog, light and ambience across.
-        const { phase: authoritative, phaseClock, tick } = gameStore.getState();
         // Review captures (#34) can hold the look on one phase (`__FCH_PHASE__`, debug builds).
         const held = DEBUG_HANDLES
           ? (window as { __FCH_PHASE__?: Phase }).__FCH_PHASE__
           : undefined;
-        const phase = held ?? authoritative;
-        atmosphere.setPhase(phase, held !== undefined);
-        if (!held && phaseClock?.phase === phase) {
-          atmosphere.catchUp((tick * TICK_MS - phaseClock.startedAtMs) / 1000);
-        }
+        skyFollow?.frame(gameStore.getState(), held);
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
         trial?.light(atmosphere.moon.key, atmosphere.moon.sky, atmosphere.look.sky.daylight, dt);
         trial?.cull(camera.camera, walkedTo);
@@ -2151,6 +2150,7 @@ export function createGameScene({
       forestMapsHeld = false;
       atmosphere?.dispose();
       atmosphere = null;
+      skyFollow = null;
       renderer.setDynamicScale(1);
       scene.clear();
     },
