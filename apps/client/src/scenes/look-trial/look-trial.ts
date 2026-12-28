@@ -130,6 +130,8 @@ interface Placed {
 const LOW_DETAIL = 0.42;
 /** What people made keeps its finest model out to here (m), on Low and otherwise. */
 const KEEP = { low: 6, high: 12 } as const;
+/** Ground with nothing growing within this of it is bare (m). */
+const BARE = 0.24;
 /** And what covers the ground, out to here (m): the player's feet are 4 m from the camera. */
 const FEET = { low: 4, high: 8 } as const;
 
@@ -490,12 +492,17 @@ export class LookTrial {
       from?: number;
       takes?: number;
       keep?: number;
+      /** Too low to hide anything: it grows closer round what can be gathered. */
+      flat?: boolean;
       /** It covers the ground: the last few metres before the camera are never squeezed. */
       cover?: boolean;
     } = {},
   ): void {
+    const { flat = false } = o;
     if (this.growing)
-      at = at.filter((p) => FOUND.every((f) => Math.hypot(f.x - p.x, f.z - p.z) > f.r));
+      at = at.filter((p) =>
+        FOUND.every((f) => Math.hypot(f.x - p.x, f.z - p.z) > f.r * (flat ? 0.5 : 1)),
+      );
     const matrices = new Float32Array(at.length * 16);
     const colors = new Float32Array(at.length * 3);
     const m = new Matrix4();
@@ -520,7 +527,7 @@ export class LookTrial {
       const k = p.tint ?? 0;
       colors.set(p.trunk ?? [1 + k * 0.7, 1 + k * 0.25, 1 - k * 0.35], i * 3);
     });
-    const { sink: _sink, tilt: _tilt, cover, cell = 3, reach = 1.2, ...rest } = o;
+    const { sink: _sink, tilt: _tilt, flat: _flat, cover, cell = 3, reach = 1.2, ...rest } = o;
     const floor = cover ? Math.min(this.feet, levels[0]!.until) : undefined;
     this.plants.add({ material, levels, matrices, colors, cell, reach, floor, ...rest });
   }
@@ -1043,11 +1050,11 @@ export class LookTrial {
       const key = `${Math.round(p.x)},${Math.round(p.z)}`;
       byCell.set(key, [...(byCell.get(key) ?? []), p]);
     }
-    const fromHosta = (x: number, z: number) => {
+    const fromHosta = (x: number, z: number, r = 0.62) => {
       for (let a = -1; a <= 1; a++)
         for (let b = -1; b <= 1; b++)
           for (const p of byCell.get(`${Math.round(x) + a},${Math.round(z) + b}`) ?? [])
-            if (Math.hypot(p.x - x, p.z - z) < 0.62 * p.size) return 0;
+            if (Math.hypot(p.x - x, p.z - z) < r * p.size) return 0;
       return 1;
     };
 
@@ -1105,8 +1112,13 @@ export class LookTrial {
         turf.push({ ...p, yaw: a, size: feet.float(0.7, 1.2) });
       }
     }
+    // Trodden down where so many stopped, or what they left there would be lost in it. Only now, or
+    // every plant laid out after the grass would come to stand elsewhere.
+    const steps = createRng('look-trial/steps');
+    const stands = (p: Placed) =>
+      steps.next() >= 0.9 * clearing(p.x, p.z, { ...STAIRS, r: 2.6 }, 1.2);
     split(turf, 3).forEach((at, i) =>
-      this.scatter(leaves, tufts[i]!, at, { tilt: 0.6, cover: true }),
+      this.scatter(leaves, tufts[i]!, at.filter(stands), { tilt: 0.6, cover: true }),
     );
     const farTurf = grow(19000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
       x > near[0] && x < near[1] && z > near[2] && z < near[3]
@@ -1314,11 +1326,47 @@ export class LookTrial {
       const drifts = smooth(-0.05, 0.3, rough(x + 70, z - 20, 2.3));
       return off(x, z, d) * (0.34 + 0.6 * drifts) * (1 - 0.3 * darkness(x, z)) * fromHosta(x, z);
     });
-    split(outside(patches, 0.2), 2).forEach((at, i) =>
+    // And wherever no tuft or clover came up within reach, right up to broad leaves and to things to
+    // pick up: seen from close by, the ground between was bare green paint.
+    const grown = new Map<string, { x: number; z: number }[]>();
+    const square = (v: number) => Math.floor(v / BARE);
+    for (const p of [...turf, ...patches]) {
+      const key = `${square(p.x)},${square(p.z)}`;
+      grown.set(key, [...(grown.get(key) ?? []), p]);
+    }
+    const bare = (x: number, z: number) => {
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++)
+          for (const p of grown.get(`${square(x) + a},${square(z) + b}`) ?? [])
+            if (Math.hypot(p.x - x, p.z - z) < BARE) return false;
+      return true;
+    };
+    const between = outside(
+      grow(
+        70000,
+        near,
+        0.4,
+        [0.9, 1.5],
+        (x, z, d) => (bare(x, z) && fromHosta(x, z, 0.3) ? off(x, z, d) : 0),
+        createRng('look-trial/between'),
+      ),
+      0.2,
+    );
+    // Only close by, and in the simple models: further off the grass in front hides the ground.
+    this.scatter(
+      leaves,
+      [
+        { geometry: clover('clover0', 1), until: 4.5 },
+        { geometry: clover('clover0', 2), until: 9 },
+      ],
+      between,
+      { tilt: 0.9, cover: true, flat: true },
+    );
+    split(outside(patches, 0.2), 2).forEach((some, i) =>
       this.scatter(
         leaves,
-        this.levels((d) => clover(`clover${i}`, d), [4, 8, 16]),
-        at,
+        this.levels((d) => clover(`clover${i}`, d), [4, 8, 12]),
+        some,
         {
           tilt: 0.9,
           cover: true,
