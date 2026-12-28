@@ -93,6 +93,19 @@ describe('ContactShadows pool', () => {
     pool.dispose();
   });
 
+  it('gives way where the feet stand wide apart, as in a lunge (#326)', () => {
+    const pool = new ContactShadows(3);
+    pool.begin(new Vector3());
+    for (const apart of [0, 0.7, 1.1]) pool.add(foot({ apart }));
+    pool.end();
+    const dark = (i: number) =>
+      pool.mesh.geometry.getAttribute('instanceColor')?.getX(i) ?? pool.mesh.instanceColor!.getX(i);
+    expect(dark(1)).toBeCloseTo(dark(0), 5); // a stride keeps all of it
+    expect(dark(2)).toBeLessThan(dark(0) * 0.4);
+    expect(dark(2)).toBeGreaterThan(0);
+    pool.dispose();
+  });
+
   it('lies on a slope, close enough to the ground to stay under a shoe sole (#262)', () => {
     const pool = new ContactShadows(1);
     pool.begin(new Vector3());

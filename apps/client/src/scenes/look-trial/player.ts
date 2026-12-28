@@ -454,21 +454,31 @@ export class Soles extends InstancedMesh {
         (name) => this.parent?.getObjectByName(PropertyBinding.sanitizeNodeName(name)) ?? [],
       );
     this.matrixWorld.identity();
+    let down = 1;
     this.feet.forEach((foot, i) => {
       ankle.setFromMatrixPosition(foot.matrixWorld);
-      toes.set(0, 1, 0).transformDirection(foot.matrixWorld).setY(0).normalize();
-      const x = ankle.x + toes.x * 0.055;
-      const z = ankle.z + toes.z * 0.055;
+      toes.set(0, 1, 0).transformDirection(foot.matrixWorld);
       const high = ankle.y - underfoot(ankle.x, ankle.z);
-      const near = 1 - MathUtils.smoothstep(high, 0.15, 0.3);
+      // With the heel up they stand on the ball of the foot: the shade goes there, and is shorter.
+      const heel = MathUtils.smoothstep(high, 0.13, 0.25);
+      const ball = ankle.y + toes.y * 0.13 - underfoot(ankle.x, ankle.z);
+      const near = 1 - MathUtils.smoothstep(Math.min(high - 0.1, ball - 0.03), 0.05, 0.2);
+      toes.setY(0).normalize();
+      const on = MathUtils.lerp(0.055, 0.12, heel);
+      const x = ankle.x + toes.x * on;
+      const z = ankle.z + toes.z * on;
       const slope = (dx: number, dz: number) =>
         (underfoot(x - dx, z - dz) - underfoot(x + dx, z + dz)) / 0.3;
       up.set(slope(0.15, 0), 1, slope(0, 0.15)).normalize();
       tilt.setFromUnitVectors(Object3D.DEFAULT_UP, up);
       tilt.multiply(yaw.setFromAxisAngle(Object3D.DEFAULT_UP, Math.atan2(toes.x, toes.z)));
       ankle.set(x, underfoot(x, z) + 0.016, z);
-      this.setMatrixAt(i, sole.compose(ankle, tilt, up.set(0.24, 1, 0.44)));
+      this.setMatrixAt(
+        i,
+        sole.compose(ankle, tilt, up.set(0.24, 1, MathUtils.lerp(0.44, 0.3, heel))),
+      );
       this.setColorAt(i, shade.setScalar(0.62 * near));
+      down = Math.min(down, near);
       this.casts[i]!.set(x, high, z);
       if (i) middle.set((middle.x + x) / 2, 0, (middle.z + z) / 2);
       else middle.set(x, 0, z);
@@ -477,6 +487,8 @@ export class Soles extends InstancedMesh {
     // after step, they are no darker than one.
     const sun = T.ltSunDir.value;
     const [a, b] = this.casts;
+    // The soft shadow under the whole body gives way when both stand far apart (`CharacterView.footprint`).
+    if (this.parent) this.parent.userData.stance = Math.hypot(a.x - b.x, a.z - b.z) * down;
     const apart = Math.abs((a.x - b.x) * sun.z - (a.z - b.z) * sun.x) / Math.hypot(sun.x, sun.z);
     const alone = MathUtils.lerp(0.6, 1, MathUtils.smoothstep(apart, 0, STREAKS.leg.wide * 0.8));
     this.casts.forEach(({ x, y, z }, i) => {

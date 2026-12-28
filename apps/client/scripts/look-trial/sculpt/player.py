@@ -316,7 +316,7 @@ class Player(Hollowed):
         self.p = shape_hands(grown(self.p0, eye), self.w, self.names, self.bones, finger=0.9, knob=0.10, palm=0.95)
         self.near = cKDTree(self.p[self.used])
         self.eyes = [eye_fit(self.p, self.g, s) for s in "lr"]
-        self.parts = []
+        self.parts, self.lights = [], {}
         self.F, self.game = fit(self.bones)
         self.E, _ = pose(self.game, EASE)
 
@@ -845,20 +845,37 @@ class Player(Hollowed):
         t = np.array([0, 0.22, 0.38, 0.48, 0.74, 1.0])
         P = np.stack([CubicSpline(t, row)(np.linspace(0, 1, V)) for row in P]).reshape(-1, 3)
         F = [(i * V + j, (i + 1) * V + j, (i + 1) * V + j + 1, i * V + j + 1) for i in range(U - 1) for j in range(V - 1)]
+        turned = False
         o = make("collar", P, F)
         paint(o, np.repeat(home, V, 0) + P - np.repeat(edge, V, 0), "orig")
         if (normals(o).reshape(U, V, 3)[:, -3] * n).sum() < 0:  # its outside faces out where it lies
             bpy.data.objects.remove(o)
+            turned = True
             o = make("collar", P, [f[::-1] for f in F])
             paint(o, np.repeat(home, V, 0) + P - np.repeat(edge, V, 0), "orig")
         print("neckband: from", edge[0].round(3), "to", edge[-1].round(3), "round", round(float(far[-1]), 3))
         self.finish(o, "collar")
+        # Its light mesh takes every fourth row of the same grid: collapsed at random, its points tore.
+        fine, home = points(o), painted(o, "orig")
+        ii, jj = np.arange(0, U, 4), np.array([0, 3, 5, 7, 8, 10, 13, V - 1])
+        ids = (ii[:, None] * V + jj).ravel()
+        N = len(fine) // 2  # finished, it is finer: its outside first, then its inside in the same order
+        ids = cKDTree(fine[:N]).query(P[ids])[1]
+        ids = np.r_[ids, N + ids]
+        u, v = len(ii), len(jj)
+        G = [(i * v + j, (i + 1) * v + j, (i + 1) * v + j + 1, i * v + j + 1) for i in range(u - 1) for j in range(v - 1)]
+        G = [f[::-1] for f in G] if turned else G
+        have = {(f[k], f[(k + 1) % 4]) for f in G for k in range(4)}
+        G += [tuple(u * v + k for k in reversed(f)) for f in G] + [(b, a, a + u * v, b + u * v) for a, b in have if (b, a) not in have]
+        self.lights["collar"] = make("collar-low", fine[ids], G)
+        paint(self.lights["collar"], home[ids], "orig")
         self.parts.append([o, "done", "collar"])
 
     def under_shirt(self, o):
-        """Cuts away the waist where the shirt hides it: bent double, the belt would come through."""
+        """Cuts away the waist where the shirt hides it: bent double, the belt would come through.
+        (Not lower: in a lunge the hem rides up, and one saw in between the two.)"""
         og = painted(o, "orig")
-        gone = (og[:, 1] > 0.885) & ~((og[:, 2] > 0.02) & (np.abs(og[:, 0]) < 0.135))
+        gone = (og[:, 1] > 0.93) & ~((og[:, 2] > 0.02) & (np.abs(og[:, 0]) < 0.135))
         F = [tuple(f.vertices) for f in o.data.polygons if not gone[list(f.vertices)].all()]
         used = np.unique(np.concatenate(F))
         o2 = make("trousers", points(o), F)
@@ -1087,20 +1104,32 @@ class Player(Hollowed):
         roll.data.shade_smooth()
         self.parts.append([roll, "done", "roll"])
         # leather
-        L = []
+        L, LL = [], []
+
+        def tidy(o):
+            bm = bmesh.new()
+            bm.from_mesh(o.data)
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            bm.to_mesh(o.data)
+            bm.free()
+
 
         def strap(path, w, t, up=None, lies=None):
             path = np.array(path)
             P, Q, _ = ribbon(path, np.tile([0, 0, -1.0], (len(path), 1)) if up is None else up, np.full(len(path), w), np.full(len(path), t), 0.4)
             if lies:  # flat on the cloth to both its edges, wherever the shoulder is rounder than it
                 P = P + np.repeat(up, 6, 0) * lift(lies, P.reshape(-1, 6, 3), up, 0.0045).reshape(-1, 1)
+            # Its light mesh is the same band with fewer rows: collapsed at random, its edges tore.
+            keep = np.unique(np.r_[np.arange(0, len(path), 2), len(path) - 1])
+            m = len(keep)
+            band = [(i * 6 + j, (i + 1) * 6 + j, (i + 1) * 6 + (j + 1) % 6, i * 6 + (j + 1) % 6) for i in range(m - 1) for j in range(6)]
+            low = make("strap-low", P.reshape(-1, 6, 3)[keep].reshape(-1, 3), band + [tuple(range(6)), tuple(reversed(range((m - 1) * 6, m * 6)))])
+            tidy(low)
+            paint(low, home(points(low)), "orig")
+            LL.append(low)
             o = make("strap", P, Q)
             bpy.context.view_layer.objects.active = o
-            bm = bmesh.new()
-            bm.from_mesh(o.data)
-            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-            bm.to_mesh(o.data)
-            bm.free()
+            tidy(o)
             subdivide(o, 1)
             wear(o, "strap", *hide, sag=0.0008, f=60)
             L.append(o)
@@ -1133,6 +1162,7 @@ class Player(Hollowed):
                 up[1:-1] = up[1:-1] * 0.5 + (up[:-2] + up[2:]) / 4
             strap(out + up * 0.002, 0.0215, 0.0060, up=up, lies=shirt)
         straps = join(L, "straps")
+        self.lights["straps"] = join(LL, "straps-low")
         self.parts.append([straps, "done", "straps"])
 
     LOOK = {
@@ -1202,7 +1232,15 @@ class Player(Hollowed):
                 c = blend(c, rgb("#c9a566"), 0.95 * smooth(0.0046, 0.0038, far))
                 c = blend(c, rgb("#1c0f08"), smooth(0.0024, 0.0017, far))
             sole = 0.022 + 0.011 * smooth(0.002, -0.004, oz)
-            c = blend(c, rgb("#17110d"), smooth(sole + 0.002, sole - 0.001, oy))
+            # Dark brown rubber, cut into blocks at its lower edge and lighter where the ground has worn it.
+            c = blend(c, rgb("#38241a"), smooth(sole + 0.002, sole - 0.001, oy))
+            cut = smooth(0.15, 0.55, np.sin(oz * 2 * np.pi / 0.021)) * smooth(0.013, 0.008, oy)
+            c = blend(c, rgb("#1f130d"), 0.8 * cut)
+            # Its underside sees no light but the ground's: seen from behind it was a black hole.
+            under = smooth(-0.3, -0.8, n[:, 1]) * smooth(0.012, 0.004, oy)
+            tread = smooth(-0.2, 0.3, np.sin(oz * 2 * np.pi / 0.021))
+            c = blend(c, blend(rgb("#3a251a")[None], rgb("#8a6248")[None], tread), under)
+            c = blend(c, rgb("#54392a"), 0.6 * gauss(oy - sole + 0.005, 0.0022))
             c = blend(c, rgb("#c39a62"), 0.75 * gauss(oy - sole - 0.0048, 0.0014))
         c *= (0.88 + 0.24 * noise(og * 640, 51))[:, None]
         thick = {"tee": 0.0022, "shirt": 0.003, "cuffs": 0.006, "collar": 0.0014, "trousers": 0.0035, "boots": 0.005}[kind]
@@ -1321,6 +1359,8 @@ if __name__ == "__main__":
         return np.clip(1.15 - 0.75 * smooth(1.8, 2.3, H.arm_at(painted(o, "orig"))[0]), 0, 1)
 
     def light(o, k):
+        if k in H.lights:
+            return H.lights[k]
         fine = points(o)
         if k == "hands":
             set_points(o, H.dress(painted(o, "plain"), H.weights(painted(o, "orig"))))

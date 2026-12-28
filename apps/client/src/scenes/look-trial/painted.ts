@@ -110,6 +110,8 @@ const CALM: readonly (readonly [string, string])[] = [
     `* vec3( 1.0, 0.5, 0.17 ) * ltLit;
   // (On something small the edge is wide enough to cover an eye or a nose: what is black stays black.)
   float ltTakes = ltFine > 1.5 ? smoothstep( 0.01, 0.09, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) ) * smoothstep( 0.95, 1.25, length( ltEye ) / ltShineSize ) : 1.0;
+  // (Nor does it reach where a body covers itself: under a chin it drew a yellow line.)
+  ltTakes *= smoothstep( - 0.8, - 0.35, normalize( vLtNormal ).y );
   outgoingLight += vec3( 1.0, 0.46, 0.15 ) * 3.04 * ( 1.0 - ltDay ) * ltGlance * ltTakes;
   // The camp fire is a light of the scene, and does the same.
   #if NUM_POINT_LIGHTS > 0
