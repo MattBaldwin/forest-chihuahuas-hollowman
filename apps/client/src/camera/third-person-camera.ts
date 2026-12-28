@@ -109,8 +109,6 @@ const TIP_BACK = (9 * Math.PI) / 180;
 const LESS_ROOM = 0.04;
 /** Who is not said to be of another height (m). */
 const PLAYER_TALL = 1.8;
-/** Room made for a head is given back this gently: they stoop and rise with every blow (1/s). */
-const HEADS_BACK = 1.5;
 const BACK_IN = 10;
 /** …sooner still while they do not strike. */
 const BACK_LEFT = 30;
@@ -348,8 +346,6 @@ export class ThirdPersonCamera {
   /** How far the picture has slid to the right and up (NDC), and how fast (1/s). */
   private readonly slid = new Float64Array(2);
   private readonly lifted = new Float64Array(1);
-  /** How far it has come down for a tall one's head, and how fast. */
-  private readonly lowered = new Float64Array(2);
   /** The room above has been made once for this dodge, and is coming back. */
   private spent = false;
   private wasPast = false;
@@ -566,7 +562,7 @@ export class ThirdPersonCamera {
     const back = past === 0 ? MAKE_ROOM : input.striking ? BACK_IN : BACK_LEFT;
     this.make(this.slid, want[0]!, quick, back, dt);
     this.raise(want[1]!, past !== 0, half, dt);
-    this.make(this.lowered, want[4]!, MAKE_ROOM, HEADS_BACK, dt);
+    this.room.down[2] = dt;
     this.room.up[0] = this.lifted[0]!;
     this.room.tall[0] = input.foeTall ?? PLAYER_TALL;
     this.room.tall[1] = input.otherTall ?? PLAYER_TALL;
@@ -598,7 +594,7 @@ export class ThirdPersonCamera {
     const up = Math.tan(c.aimTilt - c.viewPitch - c.fightPitch * fight) / half;
     this.lensSide = across + this.slid[0]! * fight;
     this.tip(
-      up + (this.lifted[0]! - this.lowered[0]!) * fight,
+      up + (this.lifted[0]! - this.room.down[0]!) * fight,
       half,
       input.aiming || this.aimBlend > 0.01,
       dt,
