@@ -16,6 +16,10 @@ export const GAME_LOAD_PHASES = [
   'assets',
   'loaded',
   'first-frame',
+  // The GPU has done the first frame (and what was queued before it), or the wait gave up (#353).
+  'gpu-caught-up',
+  // The loading screen lets taps through to the game: its melt has started (#353).
+  'input-open',
 ] as const;
 
 export type GameLoadPhase = (typeof GAME_LOAD_PHASES)[number];
@@ -30,6 +34,13 @@ export function gameLoadMark(phase: GameLoadPhase): void {
     for (const p of GAME_LOAD_PHASES) performance.clearMarks(PREFIX + p);
   }
   performance.mark(PREFIX + phase);
+}
+
+/** Whether this load has reached `phase` (marks are cleared when a load starts). */
+export function hasGameLoadMark(phase: GameLoadPhase): boolean {
+  if (typeof performance === 'undefined' || typeof performance.getEntriesByName !== 'function')
+    return false;
+  return performance.getEntriesByName(PREFIX + phase, 'mark').length > 0;
 }
 
 /**

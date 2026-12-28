@@ -59,6 +59,7 @@ import { gameStore } from '../state/game-store';
 import { framePhases } from '../engine/perf/frame-phases';
 import { gameLoadMark } from '../engine/perf/load-marks';
 import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director';
+import { GpuCaughtUp } from '../engine/gpu-caught-up';
 import { isSoftwareRenderer, programCount, warmShaders } from '../engine/shader-warmup';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
@@ -327,6 +328,8 @@ export function createGameScene({
   if (pinned > 0) renderer.setDynamicScale(Math.min(1, pinned));
   const clock = new TickClock(SERVER_TICK_HZ);
   let firstFrameDrawn = false;
+  // Asked each frame after the first whether the GPU has caught up with it (#353).
+  let caughtUp: GpuCaughtUp | null = null;
 
   // A soft shadow under every figure's feet, in any light (#198): one pooled draw.
   let shadows: ContactShadows | null = null;
@@ -881,6 +884,11 @@ export function createGameScene({
       );
     },
     frame({ dt: frameDt }) {
+      // Before anything that may skip the frame: the loading screen waits on this.
+      if (caughtUp?.poll()) {
+        caughtUp = null;
+        gameLoadMark('gpu-caught-up');
+      }
       if (!input || !session) return;
       // End-to-end builds can hold the moment still (`__FCH_HOLD__`, #40): no time passes for
       // inputs, animation or effects, so a slow full-resolution review capture shows one instant.
@@ -1080,6 +1088,9 @@ export function createGameScene({
       if (!firstFrameDrawn) {
         firstFrameDrawn = true;
         gameLoadMark('first-frame');
+        // After the first frame's draws: the loading screen melts once the GPU has done them.
+        caughtUp = new GpuCaughtUp(renderer.three.getContext() as WebGL2RenderingContext);
+        caughtUp.start();
       }
     },
     exit() {
