@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { onGameLoadMark, type GameLoadPhase } from '../../engine/perf/load-marks';
 import type { SceneId } from '../../scenes/types';
-import { useLoadingPicture } from './scene-loading/picture';
+import { LOADING_LIFE, lightBeat } from './scene-loading/life';
+import { useLoadingPicture, type Orientation } from './scene-loading/picture';
 import styles from './SceneLoading.module.css';
 
 /** How long a scene change may take before it says so (#353): quicker ones show nothing. */
@@ -30,8 +31,11 @@ export const SCENE_PICTURE_IN_MS = 240;
 export const SCENE_WORDS_OUT_MS = 80;
 /** Eased at both ends: over 80 ms a film at 30 frames a second saw it fall in two steps (#388). */
 export const SCENE_PICTURE_OUT_MS = 140;
-/** The night to the game, eased over about 200 ms (#388): 110 ms read as a cut. */
-export const SCENE_FADE_OUT_MS = 200;
+/**
+ * The night to the game, eased at both ends (#388): 110 ms read as a cut, and at 200 ms the game
+ * still came up to six times the night's brightness in a blink.
+ */
+export const SCENE_FADE_OUT_MS = 450;
 /**
  * Going into a game, the last step's mark lights as the game comes up: all three lit are held this
  * long before the words fade, so the marks are seen complete, not cut short.
@@ -156,7 +160,9 @@ export function SceneLoading({
                 data-in={pictureIn ? 'true' : undefined}
                 style={picture.ready ? { backgroundImage: `url(${picture.url})` } : undefined}
                 aria-hidden="true"
-              />
+              >
+                <Life orientation={picture.orientation} />
+              </div>
             </div>
             <div className={styles.words}>
               <p className={styles.line} data-testid="scene-loading-line">
@@ -182,6 +188,58 @@ export function SceneLoading({
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * The picture's slow life (#388): a thin mist drifting over its low ground, and its lights' glows
+ * flickering a little, out of step. All of it moves by opacity and transform alone, each piece on
+ * its own layer, so the compositor runs it without the main thread, through the load's long
+ * tasks; nothing is repainted. Drawn in the picture's own frame (as `cover` places it), so each
+ * glow sits on its light whatever the screen's shape. Still with reduced motion.
+ */
+function Life({ orientation }: { orientation: Orientation }) {
+  const life = LOADING_LIFE[orientation];
+  return (
+    <div className={styles.frame} style={{ '--aspect': life.aspect } as CSSProperties}>
+      <div
+        className={styles.mistBand}
+        style={
+          {
+            top: `${life.mist.top * 100}%`,
+            height: `${life.mist.height * 100}%`,
+          } as CSSProperties
+        }
+      >
+        <div className={styles.mist} data-testid="scene-loading-mist" />
+        <div className={`${styles.mist} ${styles.mistFar}`} />
+      </div>
+      {life.lights.map((light, i) => {
+        const beat = lightBeat(i);
+        return (
+          <div
+            key={i}
+            className={styles.light}
+            data-testid="scene-loading-light"
+            style={
+              {
+                left: `${light.x * 100}%`,
+                top: `${light.y * 100}%`,
+                width: `${light.r * 200}%`,
+                '--glow': light.glow,
+                '--beat-a': `${beat.a}s`,
+                '--beat-b': `${beat.b}s`,
+                '--beat-delay': `${beat.delay}s`,
+              } as CSSProperties
+            }
+          >
+            <div className={styles.flicker}>
+              <div className={styles.glow} />
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

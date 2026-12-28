@@ -97,7 +97,7 @@ describe('UI', () => {
     expect(shown).toContain('--picture-in:240ms');
     expect(shown).toContain('--words-out:80ms');
     expect(shown).toContain('--picture-out:140ms');
-    expect(shown).toContain('--fade-out:200ms');
+    expect(shown).toContain('--fade-out:450ms');
     // Into a game, the marks are seen all lit for a moment before the words go; not elsewhere.
     expect(shown).toContain('--hold:120ms');
     expect(renderToStaticMarkup(<SceneLoading to="LOBBY" shown />)).toContain('--hold:0ms');
