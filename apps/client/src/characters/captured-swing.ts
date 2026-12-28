@@ -285,8 +285,9 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       [0, COMBO, 45.3],
       [0.5, COMBO, 45.7],
       [2, COMBO, 50],
-      [2.57, COMBO, 56],
-      [3, COMBO, 65],
+      [2.2, COMBO, 57],
+      [2.5, COMBO, 63.5],
+      [3, COMBO, 70],
       [4, COMBO, 80],
     ],
     contact: [COMBO, 47.2],
@@ -339,9 +340,12 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       { t: 0.5, coil: 16 },
       { t: 0.84, r: 0.7, rGo: 1, straight: 20, deep: 0.55, rFlat: 1, lHeel: 22 },
       { t: 1, l: -0.18, coil: 0, hip: 0.02, hipGo: 1, straight: 22, deep: 0.5 },
-      // The chest and hips drop through after it onto the front leg, and stay down there.
+      // The chest and hips drop through after it onto the front leg, and come up again at once:
+      // held down there until he may act again, he stood frozen while others walked up.
       { t: 1.55, hip: 0.2, straight: 3, deep: 0.42, lHeel: 42 },
-      { t: 2.55, hip: 0.2, straight: 14, deep: 0.36, l: -0.18, lGo: 0, r: 0.7, away: 1, lHeel: 42 },
+      { t: 1.95, hip: 0.2, straight: 5, deep: 0.4 },
+      { t: 2.35, straight: 12, deep: 0.3 },
+      { t: 2.55, hip: 0.17, straight: 20, deep: 0.17, l: -0.18, lGo: 0, r: 0.7, away: 1, lHeel: 42 },
       { t: 3.4, lHeel: 0 },
       { t: 3.28, l: HOME.l, lGo: 1, hip: 0.12, straight: 20, deep: 0.03, r: 0.7 },
       { t: 3.3, away: 0.6 },

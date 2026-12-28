@@ -177,7 +177,10 @@ export class ClawReach {
       this.bring(smooth(0, 1, on[0]), dt);
     } else if (trunk) {
       trunk.hips.getWorldPosition(low);
-      this.out.copy(shoulder).sub(low).setY(0).normalize();
+      by.copy(shoulder).sub(low).setY(0).normalize();
+      // (A back that still leans goes round with it: at once, it threw the head to the other side.)
+      if (this.lean[0] !== 0) this.turnTo(by, dt);
+      this.out.copy(by);
     }
     this.firm =
       smooth(COMES_ON[0], COMES_ON[1], phase) * (1 - smooth(DRAWS_OFF[0], DRAWS_OFF[1], phase));
@@ -235,16 +238,19 @@ export class ClawReach {
       by.set(p.x * ROUND + p.z * side, 0, p.z * ROUND - p.x * side);
     }
     // A palm by the middle of a leg is on one side, then the other: the blow does not go to and fro.
-    if (this.aimed) {
-      const was = Math.atan2(this.out.z, this.out.x);
-      const turn = Math.atan2(by.z, by.x) - was;
-      const most = TURNS * dt;
-      const go = was + Math.max(-most, Math.min(most, Math.atan2(Math.sin(turn), Math.cos(turn))));
-      by.set(Math.cos(go), 0, Math.sin(go));
-    }
+    if (this.aimed) this.turnTo(by, dt);
     this.aimed = true;
     this.out.copy(by);
     to.addScaledVector(this.out, out);
+  }
+
+  /** From the way out it has to this one (level, unit; in place), no faster than it may turn. */
+  private turnTo(way: Vector3, dt: number): void {
+    const was = Math.atan2(this.out.z, this.out.x);
+    const turn = Math.atan2(way.z, way.x) - was;
+    const most = TURNS * dt;
+    const go = was + Math.max(-most, Math.min(most, Math.atan2(Math.sin(turn), Math.cos(turn))));
+    way.set(Math.cos(go), 0, Math.sin(go));
   }
 
   /** The place on the nearer of `legs` that is nearest to its shoulder's own, `height` up (to `to`). */

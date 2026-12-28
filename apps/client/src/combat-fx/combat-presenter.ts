@@ -243,7 +243,7 @@ const CAUGHT = 0.55;
 /** A weapon this near somebody's bones is on them (m); and one going away from here has passed them. */
 const ON_THEM = 0.19;
 const PASSES = 0.7;
-const BRUSHES = 0.32;
+const BRUSHES = 0.4;
 /** Stopped at whom it is aimed at, it is brought the last of the way: this near (m), or so long (s). */
 const NEARLY = 0.25;
 const SETTLES = 0.05;
@@ -273,6 +273,8 @@ const core = new Vector3();
 const THICKEST = 0.36;
 /** The burst is no further from the skin than this (m). */
 const OFF_SKIN = 0.05;
+/** A flash clears the body it is on by this much, towards the camera (m). */
+const FLASH_NEARER = 0.35;
 
 /**
  * `at` on the body as it is drawn, where the stick from `fist` to `tip` is nearest: one who reels or
@@ -391,13 +393,12 @@ export class CombatPresenter {
       blending: AdditiveBlending,
       toneMapped: false,
     });
-    // The block's flash: a soft glow, bright enough for the bloom, over the fighters (it is a
-    // light, not a surface; it lasts a fraction of a second). The sparks' program, another map.
+    // The block's flash: a soft glow, bright enough for the bloom, on whoever is hit and
+    // behind whoever stands before them; it lasts a fraction of a second. The sparks' program, another map.
     const flashMaterial = new MeshBasicMaterial({
       map: mistTexture(),
       transparent: true,
       depthWrite: false,
-      depthTest: false,
       blending: AdditiveBlending,
       toneMapped: false,
     });
@@ -465,6 +466,7 @@ export class CombatPresenter {
       gravity: 0,
       drag: 1,
       fade: 'FLASH',
+      nearer: FLASH_NEARER,
     });
     this.flash.mesh.renderOrder = 10;
     const fb = options.feedback;

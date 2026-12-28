@@ -97,7 +97,6 @@ function read(source: Object3D): readonly Shape[] {
   source.traverse((o) => {
     const mesh = o as SkinnedMesh;
     if (!mesh.isSkinnedMesh) return;
-    mesh.skeleton.update();
     const { skinIndex, skinWeight, position } = mesh.geometry.attributes;
     const index = mesh.geometry.index;
     if (!skinIndex || !skinWeight || !position) return;
@@ -400,8 +399,9 @@ export class BodySkin {
   bring(at: Vector3, most: number): void {
     const { p, q } = this;
     // (Three brings bones and skin up to date only as it draws: until then this is the last frame's.)
-    this.model.updateWorldMatrix(true, true);
-    for (const mesh of this.meshes.values()) mesh.skeleton.update();
+    // (`updateWorldMatrix` alone leaves a skinned mesh's own inverse as it was.)
+    this.model.updateWorldMatrix(true, false);
+    this.model.updateMatrixWorld(true);
     let least = Infinity;
     for (let i = 0; i < this.shapes.length; i++) {
       const s = this.shapes[i]!;
