@@ -40,7 +40,9 @@ export function wantsStarterKit(
  * gathering); `?spawn=deadfall` beside a sloped deadfall log (#247: review captures);
  * `?spawn=stash` in front of the camp stash (#38); `?spawn=container.supply-crate` before the
  * nearest container of that kind (#37); `?spawn=chihuahua.standard` with a wild chihuahua of that
- * type a few steps ahead, facing the player (#64: review captures of the stand-in). Honoured
+ * type a few steps ahead, facing the player (#64: review captures of the stand-in);
+ * `?spawn=enemy.practice-hollowed` with that enemy there instead (#353: a first fight with no
+ * other player's body in the game). Honoured
  * only where `?kit=1` is; null otherwise.
  */
 export function wantsTestSpawn(
@@ -49,7 +51,7 @@ export function wantsTestSpawn(
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
   return spawn &&
-    /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash|campfire)$/.test(spawn)
+    /^((resource-node|container|chihuahua|enemy)\.[a-z0-9-]+|deadfall|stash|campfire)$/.test(spawn)
     ? spawn
     : null;
 }
