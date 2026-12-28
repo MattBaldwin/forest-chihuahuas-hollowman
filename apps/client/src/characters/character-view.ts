@@ -624,6 +624,13 @@ export class CharacterView {
     return true;
   }
 
+  /** Its head as last drawn, in the world; false without one. */
+  headAt(out: Vector3): boolean {
+    if (!this.trunk) return false;
+    out.setFromMatrixPosition(this.trunk.head.matrixWorld);
+    return true;
+  }
+
   /** The held weapon, `along` from the fist (0) to its tip (1), in the world; false without one. */
   weaponAt(along: number, out: Vector3): boolean {
     const { weaponGrip: grip, weaponHand: hand } = this;

@@ -66,6 +66,19 @@ describe('enemies in the way of the view (#310)', () => {
     const chest = { x: 0.25, y: 1.3, z: 1.4 };
     expect(enemyOpacity(feet, 2.2, up, player, false, chest)).toBeCloseTo(ENEMY_FLOOR, 2);
   });
+  it('fade when their head is over the head of the player, seen from above', () => {
+    // A tall one beside the player, bent towards them: feet and back are clear of the line.
+    const feet = { x: 1.2, y: 0, z: 0.6 };
+    const chest = { x: 1, y: 1.6, z: 0.5 };
+    const face = { x: 0, y: 1.35, z: -0.3 };
+    const seen = (head: { x: number; y: number; z: number }) =>
+      enemyOpacity(feet, 2.4, up, player, false, chest, head, face);
+    expect(enemyOpacity(feet, 2.4, up, player, false, chest)).toBe(1);
+    expect(seen({ x: 0.1, y: 1.75, z: 0.45 })).toBeCloseTo(ENEMY_FLOOR, 1);
+    // Beside it in the picture, or level with it: nothing is hidden.
+    expect(seen({ x: 0.85, y: 1.75, z: 0.45 })).toBe(1);
+    expect(seen({ x: 0.25, y: 1.35, z: -0.35 })).toBe(1);
+  });
   it('stay solid when they are too low to hide the player', () => {
     expect(foe(0.15, 1.4, { height: 0.7 })).toBe(1);
   });
