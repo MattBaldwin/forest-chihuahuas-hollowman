@@ -1343,7 +1343,8 @@ export class LookTrial {
     };
     const between = outside(
       grow(
-        70000,
+        // Low has no triangles to spare for it.
+        this.feet === FEET.low ? 0 : 70000,
         near,
         0.4,
         [0.9, 1.5],

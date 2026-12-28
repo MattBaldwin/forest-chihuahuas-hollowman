@@ -61,9 +61,18 @@ const EASE = 0.3;
 const HOLD = 10;
 /** The cost is worked out again whenever the camera has moved this far (m). */
 const STRIDE = 0.5;
+/** Or whenever everything else takes this many triangles more or fewer than it did. */
+const NOTABLE = 1500;
 /** The headings the cost is worked out for, and the shares of the distance that are tried. */
 const HEADINGS = 36;
-const SHARES = Array.from({ length: 17 }, (_, i) => 1 - 0.05 * i);
+const SHARES = Array.from({ length: 19 }, (_, i) => 1 - 0.05 * i);
+/**
+ * Where even this share is too much, what was to stay fine gives way as well: over the next step
+ * the ground at the player's feet (`floor`), and over the last what people made (`keep`).
+ */
+const LEAST = 0.2;
+/** How much of a promise still holds at a share: all of it, or none one step (0.05) below `from`. */
+const holds = (near: number, from: number) => Math.min(1, Math.max(0, 1 + (near - from) / 0.05));
 /** A camera that moves this far between two updates (m) was put there, not carried. */
 const JUMP = 4;
 
@@ -262,7 +271,9 @@ export class Scatter {
     this.now = now;
     camera.updateMatrixWorld();
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    const still = this.view.equals(this.last) && this.sun.equals(this.lit);
+    // Someone who stands still sees others come, too, and what those take the plants must give up.
+    const joined = Math.abs(this.others - this.counted) > NOTABLE;
+    const still = this.view.equals(this.last) && this.sun.equals(this.lit) && !joined;
     if (still && this.near === this.goal && !this.swapping && !this.waiting) return;
     this.last.copy(this.view);
     this.lit.copy(this.sun);
@@ -270,8 +281,9 @@ export class Scatter {
     const moved = this.eye.distanceTo(this.to.setFromMatrixPosition(camera.matrixWorld));
     this.eye.copy(this.to);
     const put = moved >= JUMP;
-    if (put || this.eye.distanceTo(this.asked) > STRIDE) {
+    if (put || joined || this.eye.distanceTo(this.asked) > STRIDE) {
       this.asked.copy(this.eye);
+      this.counted = this.others;
       const share = this.share(camera as PerspectiveCamera);
       if (put || share <= this.goal || this.eye.distanceTo(this.held) > HOLD) {
         if (share < 1 || put) this.held.copy(this.eye);
@@ -295,12 +307,14 @@ export class Scatter {
   /** Where the cost was last worked out, and where models were last held back. */
   private readonly asked = new Vector3(Infinity, 0, 0);
   private readonly held = new Vector3(Infinity, 0, 0);
+  /** `others` as it was then. */
+  private counted = 0;
   private readonly to = new Vector3();
 
   /** Which model a thing `d` metres away gets, or -1 for none. */
   private level({ levels, keep = 0, floor = 0 }: Crop, d: number, near: number): number {
     const last = levels.length - 1;
-    if (d < keep || d < floor) return 0;
+    if (d < keep * holds(near, LEAST - 0.05) || d < floor * holds(near, LEAST)) return 0;
     for (let i = 0; i <= last; i++)
       if (d < levels[i]!.until * this.detail * (i < last ? near : 1)) return i;
     return -1;
@@ -416,7 +430,12 @@ export class Scatter {
       for (let h = 0; h < HEADINGS; h++) most = Math.max(most, (sum += t[h]! + always[h]!));
       return most;
     };
-    const fits = SHARES.findIndex((_, i) => fixed + dearest(turns[i]!) <= this.limit);
+    // What was to stay fine only gives way where nothing else is left and the picture would go over.
+    const fits = SHARES.findIndex(
+      (share, i) =>
+        fixed + dearest(turns[i]!) <=
+        (share > LEAST - 0.01 && share < LEAST + 0.01 ? this.most : this.limit),
+    );
     return fits < 0 ? SHARES.at(-1)! : SHARES[fits]!;
   }
 

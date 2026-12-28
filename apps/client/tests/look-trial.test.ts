@@ -186,6 +186,47 @@ describe('look trial (#315)', () => {
     }
   });
 
+  it('gives way to others who come while the player stands still, the ground at the feet last', () => {
+    const camera = new PerspectiveCamera(50, 1, 0.1, 200);
+    const scatter = new Scatter(1, 0, 100_000);
+    const at = (z: number) => {
+      const m = line();
+      m.matrices.forEach((_, i) => i % 16 === 14 && (m.matrices[i] = z - (i >> 4) * 0.01));
+      return m.matrices;
+    };
+    const [fine, plain] = [20, 10].map((n) => new BoxGeometry(1, 1, 1, n, n, n)) as [
+      BoxGeometry,
+      BoxGeometry,
+    ];
+    const bare = (over: object, z: number) => ({
+      ...line(),
+      casters: [],
+      levels: [
+        { geometry: fine, until: 12 },
+        { geometry: plain, until: 60 },
+      ],
+      matrices: at(z).slice(0, 80),
+      colors: new Float32Array(15).fill(1),
+      ...over,
+    });
+    scatter.add(bare({ floor: 4 }, -3)); // at the feet
+    scatter.add(bare({ keep: 6 }, -5)); // what people made
+    scatter.add(bare({}, -8));
+    const fines = () =>
+      scatter.root.children.filter((_, i) => i % 2 === 0).map((m) => (m as InstancedMesh).count);
+    let now = 0;
+    const after = (others: number) => {
+      scatter.others = others;
+      for (let i = 0; i < 100; i++) scatter.update(camera, (now += 0.1));
+      return fines();
+    };
+    expect(after(0)).toEqual([5, 5, 5]);
+    // 15 things: 4800 triangles fine, 1200 plain.
+    expect(after(40_000)).toEqual([5, 5, 0]);
+    expect(after(50_000)).toEqual([0, 5, 0]);
+    expect(after(70_000)).toEqual([0, 0, 0]);
+  });
+
   it('casts by where a shadow falls, not by where the thing stands', () => {
     const casting = (sun: Vector3) => {
       const scatter = new Scatter(1, 30, Infinity, 0, sun.normalize());
