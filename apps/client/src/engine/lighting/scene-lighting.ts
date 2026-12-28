@@ -30,7 +30,7 @@ import { LIGHT_BUDGETS, type LightBudget, LightPlanner, type LightRequest } from
  * The layer point-light (fire, torch, lantern) shadows draw. A cube shadow renders six times, and the
  * forest's instanced vegetation is never frustum-culled, so drawing everything would cost the whole
  * forest six times per point light. Only objects opted in with `castPointShadows` (people, camp
- * props) cast them; the flashlight's single spot shadow still draws everything.
+ * props) cast them; the flashlight's single spot shadow draws everything but its holder.
  */
 export const POINT_SHADOW_LAYER = 4;
 
@@ -42,6 +42,30 @@ export function castPointShadows(root: Object3D): void {
   root.traverse((o) => {
     if (o.castShadow && o.layers.mask !== 0) o.layers.enable(POINT_SHADOW_LAYER);
   });
+}
+
+/**
+ * Whoever holds the shadowed flashlight, and all they hold, are on this layer in place of the usual
+ * one (`keepFromOwnBeam`): their arm, back or stick stood right before the lamp in a blow, and cut
+ * the beam along a straight edge (#413). The scene's camera must see it too (`seeHolders`); every
+ * other light still throws their shadow.
+ */
+const HOLDER_LAYER = 5;
+/** On nothing: a shadow camera with none but the usual layer borrows the viewer's, by three's rule. */
+const NO_LAYER = 6;
+
+/** Keep `root` and all it holds by now out of the flashlight's shadow. Cheap: once a frame. */
+export function keepFromOwnBeam(root: Object3D): void {
+  if (root.layers.isEnabled(0)) {
+    root.layers.disable(0);
+    root.layers.enable(HOLDER_LAYER);
+  }
+  for (const child of root.children) keepFromOwnBeam(child);
+}
+
+/** Let `camera` see those who hold a flashlight. */
+export function seeHolders(camera: Object3D): void {
+  camera.layers.enable(HOLDER_LAYER);
 }
 
 /** Local light sources a scene can have. Fire values come from the look; the rest from here. */
@@ -270,6 +294,7 @@ export class SceneLighting {
         s.shadow.bias = -0.0005;
         s.shadow.normalBias = 0.02;
         s.shadow.camera.near = 0.1;
+        s.shadow.camera.layers.enable(NO_LAYER);
       }
       parent.add(s, s.target);
       this.spots.push(s);
