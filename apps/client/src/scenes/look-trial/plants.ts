@@ -302,9 +302,9 @@ export function broadleaf(s: BroadleafSpec, detail: TreeDetail = 0): TreeModel {
   const fork = s.clear + (s.height - s.clear) * 0.3;
   const stops: TubeStop[] = [];
   // Wood takes the crown's shade as it goes in: lit bark among dark leaves looks cut off.
-  const within = c(s.colors.dark).lerp(c(s.colors.mid), 0.35).multiplyScalar(0.8);
+  const within = c(s.colors.dark).lerp(c(s.colors.mid), 0.5).multiplyScalar(1.1);
   const inCrown = (y: number) =>
-    0.94 * Math.min(1, Math.max(0, (y - s.clear * 0.72) / (s.clear * 0.34)));
+    0.78 * Math.min(1, Math.max(0, (y - s.clear * 0.72) / (s.clear * 0.34)));
   const heights = [-1, 0, 0.12, 0.28, 0.5, 0.85, 1.4, 2.2, 3.2];
   for (let y = 4.4; y < fork; y += 1.3) heights.push(y);
   heights.push(fork);
@@ -793,26 +793,29 @@ export function hollow(seed: string, bark: readonly [lip: string, foot: string])
   const [lip, foot] = bark.map(c) as [Color, Color];
   const sides = 18;
   const wobble = Array.from({ length: sides }, () => rng.float(0.9, 1.1));
-  // Each ring: how wide, how far out of the trunk, how dark. The last two are the empty inside.
+  // Each ring: how wide, how far out of the trunk, how dark. The last five are the inside: dim wood, then nothing.
   const rings = [
     [1.62, -0.14, 0.8],
     [1.32, 0.09, 1.05],
     [1.08, 0.18, 0.9],
-    [0.95, 0.165, 0.12],
-    [0.86, 0.14, 0],
+    [0.98, 0.165, 0.95],
+    [0.84, 0.155, 0.66],
+    [0.66, 0.147, 0.34],
+    [0.44, 0.14, 0.05],
     [0, 0.135, 0],
   ] as const;
   rings.forEach(([w, out, tone], k) => {
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * Math.PI * 2;
-      const r = w * (k < 5 ? wobble[i % sides]! : 1);
+      const r = w * (k < 7 ? wobble[i % sides]! : 1);
       // Narrow at the top and the foot, like a split that has been pulled open.
       const x = Math.sin(a) * 0.2 * r * (1 - 0.25 * Math.cos(a));
       const y = Math.cos(a) * 0.56 * r;
       const color = foot
         .clone()
-        .lerp(lip, 0.5 + 0.5 * Math.cos(a))
-        .multiplyScalar(tone);
+        .lerp(lip, k > 2 ? 0.9 : 0.5 + 0.5 * Math.cos(a))
+        // One side of the inside catches the light, the other lies in its own shade.
+        .multiplyScalar(k > 2 ? tone * (1 + 0.7 * Math.sin(a)) : tone);
       b.vertex(V(x, y, out - x * x * 1.6), V(0, 0, 1), color, i / 6, k * 0.12);
     }
   });
