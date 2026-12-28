@@ -9,6 +9,7 @@ import {
   Matrix4,
   type PerspectiveCamera,
   Sphere,
+  Vector2,
   Vector3,
 } from 'three';
 
@@ -63,6 +64,8 @@ const HOLD = 10;
 const STRIDE = 0.5;
 /** Or whenever everything else takes this many triangles more or fewer than it did. */
 const NOTABLE = 1500;
+/** Or that many have moved this far (m). */
+const WALKED = 15;
 /** The headings the cost is worked out for, and the shares of the distance that are tried. */
 const HEADINGS = 36;
 const SHARES = Array.from({ length: 19 }, (_, i) => 1 - 0.05 * i);
@@ -275,7 +278,12 @@ export class Scatter {
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     // Someone who stands still sees others come, too, and what those take the plants must give up.
     const all = this.apart.reduce((sum, o) => sum + o.cost, this.others);
-    const joined = Math.abs(all - this.counted) > NOTABLE;
+    // Nor do they stay where they are: one may come round from behind the camera.
+    const [x, z] = [0, 2].map((k) =>
+      this.apart.reduce((sum, o) => sum + o.cost * o.sphere.center.getComponent(k), 0),
+    ) as [number, number];
+    const about = Math.abs(x - this.about.x) + Math.abs(z - this.about.y) > NOTABLE * WALKED;
+    const joined = about || Math.abs(all - this.counted) > NOTABLE;
     const still = this.view.equals(this.last) && this.sun.equals(this.lit) && !joined;
     if (still && this.near === this.goal && !this.swapping && !this.waiting) return;
     this.last.copy(this.view);
@@ -288,6 +296,7 @@ export class Scatter {
       this.asked.copy(this.eye);
       const left = all < this.counted - NOTABLE;
       this.counted = all;
+      this.about.set(x, z);
       const share = this.share(camera as PerspectiveCamera);
       if (put || left || share <= this.goal || this.eye.distanceTo(this.held) > HOLD) {
         if (share < 1 || put) this.held.copy(this.eye);
@@ -313,6 +322,8 @@ export class Scatter {
   private readonly held = new Vector3(Infinity, 0, 0);
   /** All that is drawn besides, as it was then. */
   private counted = 0;
+  /** Where, all together: triangles times metres. */
+  private readonly about = new Vector2();
   private readonly to = new Vector3();
 
   /** Which model a thing `d` metres away gets, or -1 for none. */
