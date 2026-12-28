@@ -81,9 +81,11 @@ that seemed to bow. Drawing only; the sim's times and reaches are unchanged.
   the line and hid nothing.
 - **Half hidden: down to 15 % within 6 frames. Back only after a third of a second with less than a third hidden**, so it
   does not pulse. At 50 % a tall one that stayed there was a pale figure over the player for two seconds.
-- **One look for all of them, dim and without an edge.** A bright edge for one who strikes turned the whole body from
-  dark to pale as each blow began. The price: an enemy who hides the player and strikes is hard to see. One who strikes
-  from beside the player stays solid.
+- **It looks at where the player is drawn**, not at where they stand: in a lunge the body is up to half a metre off.
+- **One dim body, whatever they do.** The look for one who strikes used to light the whole body, so it turned from dark
+  to pale as each blow began. Now only a thin outline comes in over about five frames while they strike, and goes
+  again, so that nobody is hit by something they could not see. It is one uniform, not another shader program. An
+  outline on the striking arm alone would need one, and Low has none left.
 - **A severed limb stays down once it touches the ground.** Springing up, it hung there upright for ten frames.
 
 ## Consequences

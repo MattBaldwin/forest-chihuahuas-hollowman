@@ -28,7 +28,13 @@ import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import type { Trunk } from '../characters/arm-stop';
-import { easeOpacity, EnemyFade, enemyOpacity, teammateOpacity } from '../camera/teammate-fade';
+import {
+  easeOpacity,
+  EnemyFade,
+  enemyOpacity,
+  GOES,
+  teammateOpacity,
+} from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
@@ -248,6 +254,7 @@ export function createGameScene({
   /** The camera's look direction for the fade's crosshair window, reused every frame. */
   const lookScratch = new Vector3();
   const chestScratch = new Vector3();
+  const ownScratch = new Vector3();
   const headScratch = new Vector3();
   const faceScratch = new Vector3();
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
@@ -1297,6 +1304,9 @@ export function createGameScene({
       const downed = self !== undefined && session?.mirror.get(self)?.combat?.action === 'DEFEATED';
       const own = self === undefined ? undefined : fighters.get(self)?.character;
       const face = own?.headAt(faceScratch) ? faceScratch : undefined;
+      // Where their body is drawn: in a lunge it is well away from where they stand.
+      const body = local && own?.chestAt(ownScratch) ? ownScratch : local;
+      if (local) ownScratch.y = local.y;
       for (const f of fighters.values()) {
         if (f.id === self || !f.character) continue;
         const entity = session?.mirror.get(f.id);
@@ -1309,7 +1319,7 @@ export function createGameScene({
           const tall = entity.combat?.body?.height ?? PLAYER_HEIGHT;
           const chest = f.character.chestAt(chestScratch) ? chestScratch : undefined;
           const head = f.character.headAt(headScratch) ? headScratch : undefined;
-          to = enemyOpacity(f.root.position, tall, eye, local, downed, chest, head, face);
+          to = enemyOpacity(f.root.position, tall, eye, body ?? local, downed, chest, head, face);
         }
         if (entity.kind === 'PLAYER') {
           f.character.setInTheWay(easeOpacity(f.character.inTheWay, to, dt));
@@ -1317,7 +1327,10 @@ export function createGameScene({
         }
         let fade = enemyFades.get(f.character);
         if (!fade) enemyFades.set(f.character, (fade = new EnemyFade()));
-        f.character.setInTheWay(fade.update(to, dt));
+        const action = entity.combat?.action;
+        const strikes = action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK' ? 1 : 0;
+        const edge = easeOpacity(f.character.edge, strikes, dt, GOES);
+        f.character.setInTheWay(fade.update(to, dt), edge);
       }
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();
