@@ -329,6 +329,7 @@ it('covers the ground at a player’s feet as finely on its side as upright', as
         rows: { crop: Crop; cells: { sphere: Sphere; shown: number }[] }[];
       };
     };
+    // Less than the game itself brings (about 175 k, on Low 131 k), or most views would say nothing.
     plants.others = 119_100;
     const cover = plants.rows.filter((r) => r.crop.floor);
     expect(cover.length).toBeGreaterThan(8);
