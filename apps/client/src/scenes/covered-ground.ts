@@ -21,7 +21,9 @@ export class CoveredGround {
 
   /** The speed to stride at: `wanted` (m/s), or less if the figure at `x`, `z` does not get on. */
   speed(wanted: number, x: number, z: number, dt: number): number {
-    const far = Math.hypot(x - this.x, z - this.z); // (not a number the first time)
+    // Not a number the first time. (Not `Math.hypot`: that makes new objects of its numbers, here
+    // for everybody drawn, every frame.)
+    const far = Math.sqrt((x - this.x) ** 2 + (z - this.z) ** 2);
     this.x = x;
     this.z = z;
     if (!(wanted > WALKS)) {
