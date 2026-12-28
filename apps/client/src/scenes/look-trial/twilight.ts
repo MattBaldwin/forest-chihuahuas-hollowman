@@ -14,22 +14,27 @@ export type Course = 'DUSK' | 'DAWN';
 const DAY: Stop = { at: 0, day: 1, up: SUN_DIRECTION.y };
 const NIGHT: Stop = { at: 0, day: 0, moon: 1 };
 
-/** A low golden sun through the trunks, then rose and violet, then blue. */
+/** A low golden sun through the trunks, then burnt orange and dull red, then slate blue. */
 const GOLDEN_DUSK: readonly Stop[] = [
   // prettier-ignore
   { at: 0.2, day: 0.86, up: 0.38, sun: '#ffb25c', sunPower: 5, sky: '#b9b6a4', bounce: '#8a7a4c', skyPower: 1.95, hazeNear: '#5c6a58', hazeFar: '#d8ad7c', glow: '#ffb565', glowPower: 0.85, zenith: '#4778ab', horizon: '#f0c890', cloudLit: '#ffd6a4', cloudShade: '#98899a' },
   // prettier-ignore
   { at: 0.42, day: 0.62, up: 0.31, sun: '#ff9a50', sunPower: 4.4, sky: '#a09a9e', bounce: '#6a5c44', skyPower: 2.3, hazeNear: '#3c4450', hazeFar: '#c0835f', glow: '#ff8c48', glowPower: 0.95, dark: '#071a1e', zenith: '#2f558c', horizon: '#ee9a62', cloudLit: '#ff9f70', cloudShade: '#5f5c80', mist: '#e0b48e', mistPower: 0.2 },
+  // From here the colour leaves the sky: burnt orange, dull red low down, slate blue. No violet.
   // prettier-ignore
-  { at: 0.59, day: 0.36, up: 0.25, sun: '#e08a5c', sunPower: 3.1, sky: '#7a88ac', bounce: '#3e4a54', skyPower: 3.35, hazeNear: '#1c2a40', hazeFar: '#7a6e8c', glow: '#e07478', glowPower: 0.5, zenith: '#1d3a70', horizon: '#b8808c', cloudLit: '#a8748c', cloudShade: '#34426c', mist: '#a09cb4', mistPower: 0.35 },
+  { at: 0.45, day: 0.5741, up: 0.2994, sun: '#fa9752', sunPower: 4.1706, sky: '#9a97a1', bounce: '#645947', skyPower: 2.4853, hazeNear: '#38404d', hazeFar: '#b68069', glow: '#fa8853', glowPower: 0.8706, zenith: '#2c5188', horizon: '#e6966b', cloudLit: '#f39976', cloudShade: '#59587d', mist: '#d6b096', mistPower: 0.2265 },
+  // prettier-ignore
+  { at: 0.56, day: 0.44, up: 0.28, sun: '#ec8448', sunPower: 3.5, sky: '#8e9298', bounce: '#544a42', skyPower: 2.6, hazeNear: '#28333a', hazeFar: '#8a6450', glow: '#d8683c', glowPower: 0.6, zenith: '#25466c', horizon: '#b8704e', cloudLit: '#a86a50', cloudShade: '#424a5a', mist: '#a8968a', mistPower: 0.28 },
+  // prettier-ignore
+  { at: 0.67, day: 0.3, up: 0.27, sun: '#c87850', sunPower: 2.3, sky: '#74889e', bounce: '#3c4448', skyPower: 3.65, hazeNear: '#1a2933', hazeFar: '#565a5e', glow: '#a04c34', glowPower: 0.3, zenith: '#183450', horizon: '#785c50', cloudLit: '#66585a', cloudShade: '#293a4c', mist: '#8c949a', mistPower: 0.38 },
   // The sun is gone, and the moon is not up: nothing throws a shadow while the light changes place.
   // prettier-ignore
-  { at: 0.69, day: 0.22, up: 0.24, sun: '#8fa0d0', sunPower: 0, sky: '#6482b8', bounce: '#324a58', skyPower: 4.96, hazeNear: '#13213a', hazeFar: '#5e7094', glowPower: 0, zenith: '#152f60', horizon: '#908aa2', cloudLit: '#70668c', cloudShade: '#263660' },
+  { at: 0.75, day: 0.19, up: 0.26, sun: '#a08478', sunPower: 0, sky: '#6684a4', bounce: '#304650', skyPower: 5, hazeNear: '#10202c', hazeFar: '#3c5464', glowPower: 0, zenith: '#10263e', horizon: '#46606e', cloudLit: '#3e5060', cloudShade: '#1a2c3e' },
   // prettier-ignore
-  { at: 0.73, day: 0.15, moon: 0, sunPower: 0, sky: '#5e86bc', skyPower: 4.33, hazeFar: '#467290', glowPower: 0, zenith: '#0e2650', horizon: '#668aa2', cloudLit: '#56688c', cloudShade: '#1c3456' },
+  { at: 0.77, day: 0.165, moon: 0, sunPower: 0, sky: '#6282a6', skyPower: 4.5, hazeFar: '#385264', glowPower: 0, zenith: '#0e243c', horizon: '#3e5c6c', cloudLit: '#384c5e', cloudShade: '#182a3c' },
   // The moon takes over at once, and evenly: its shadows are there well before the night is.
   // prettier-ignore
-  { at: 0.86, day: 0.06, moon: 0.65, sunPower: 1.95, skyPower: 2.26, glowPower: 0.12 },
+  { at: 0.88, day: 0.06, moon: 0.7, sunPower: 1.95, skyPower: 2.1, glowPower: 0.12 },
 ];
 
 /** Dawns to choose from: the owner has not named one, and the pale gold one is the working choice. */

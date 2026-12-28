@@ -241,6 +241,7 @@ export class LookTrial {
     const pale = trialMaterial({
       detail: birch,
       lay: 'uv',
+      nightly: 0.55,
       scale: 0.62,
       tone: 1,
       bump: 0.8,

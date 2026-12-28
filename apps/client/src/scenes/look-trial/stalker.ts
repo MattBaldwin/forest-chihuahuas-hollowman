@@ -9,7 +9,7 @@ const SHY = 11;
 /** Further round than this from the middle of the view (the cosine), nobody sees it go. */
 const UNSEEN = 0.1;
 /** Added to how much is left: it goes in grains (`TURN` in the material). */
-const ASH = 2;
+const ASH = 3;
 /** Daylight at which the night's figure begins to go with the dark, and by which it is gone. */
 const PALES = { from: 0.18, gone: 0.42 } as const;
 
@@ -34,7 +34,7 @@ export class Stalker {
     this.day = day;
     body.traverse((o) => {
       if (!(o as Mesh).isMesh) return;
-      // Its eyes are lights, not skin: they go out first.
+      // Its eyes are lights, not skin: they go out as the face, the last of it, begins to go.
       if (!(o as Mesh).castShadow) return void this.rest.push(o);
       (o as Mesh).geometry.setAttribute('aSwap', this.left);
       this.skin.push(o as Mesh);
@@ -47,7 +47,7 @@ export class Stalker {
     this.left.array[0] = swap;
     this.left.needsUpdate = true;
     for (const o of this.skin) o.castShadow = left > 0.5;
-    for (const o of this.rest) o.visible = left > 0.8;
+    for (const o of this.rest) o.visible = left > 0.36;
   }
 
   /** Once a frame: from `eye`, looking along the level `ahead` (any length). */

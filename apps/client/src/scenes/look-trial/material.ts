@@ -65,6 +65,8 @@ export interface SurfaceOptions {
   /** By day barely there: a soft-edged shade that comes and goes. Whole and black at night. */
   lurks?: boolean;
   color?: ColorRepresentation;
+  /** How much of its light it keeps at night: pale bark would glow. A uniform, no program. */
+  nightly?: number;
   /** For leaf cards whose texture does not keep its cover when it shrinks: over 1 fills them out. */
   thin?: number;
 }
@@ -95,7 +97,7 @@ float ltDarkness( vec3 p ) {
   return k * ( 1.0 - smoothstep( 5.0, 12.0, p.y ) );
 }
 /* Clear up close; further off, things cool and pale in steps, and warm towards the light. */
-vec3 ltThroughAir( vec3 color, vec3 world, float dark ) {
+vec3 ltThroughAir( vec3 color, vec3 world, float dark, float misty ) {
   vec3 ray = world - cameraPosition;
   float d = length( ray );
   float away = max( d - 9.0, 0.0 ) / ltAir.x;
@@ -110,6 +112,8 @@ vec3 ltThroughAir( vec3 color, vec3 world, float dark ) {
   // In hollows between the trees it gathers, knee-deep: pale floors that set off what stands there.
   float pool = smoothstep( 0.1, 1.0, sin( world.x * 0.23 + 1.4 * sin( world.z * 0.13 + 0.6 ) + ltTime * 0.02 ) * sin( world.z * 0.27 + 1.1 * sin( world.x * 0.11 ) ) );
   low = max( low, 1.05 * pool * ( 1.0 - ltDay ) * exp( - max( world.y - 0.25, 0.0 ) * 1.8 ) * smoothstep( 7.0, 18.0, d ) );
+  // Mist is round what stands in it: close by it stays behind a tent or a person, not on them.
+  low *= mix( misty, 1.0, smoothstep( 16.0, 40.0, d ) );
   return mix( color, ltMist, low * ltAir.w * ( 1.0 - 0.6 * dark ) );
 }
 `;
@@ -233,6 +237,14 @@ ${
   transformed.xz += aWind * ( vec2( 0.07, 0.05 ) * sway * ( 0.35 + 0.65 * gust ) + 0.018 * flutter );
 }`
     : ''
+}
+if ( aSwap > 2.5 ) {
+  // From the feet up, the face last; and what goes is carried off a little by the air.
+  float up = smoothstep( 0.0, 1.0, ( transformed.y * length( ltModel[ 1 ].xyz ) ) / 1.75 );
+  float left = clamp( ( aSwap - 3.0 - 0.6 * ( 1.0 - up ) ) / 0.4, 0.0, 1.0 );
+  vLtSwap = 3.0 + left;
+  float off = ( 1.0 - left ) * ( 1.0 - left );
+  transformed.y += 0.16 * off * ( 0.3 + 0.7 * ltOwn( floor( transformed * 14.0 ) ) );
 }
 vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
 vLtNormal = normalize( mat3( ltModel ) * objectNormal );
@@ -441,10 +453,13 @@ float ltPatch( vec3 p ) {
 }`;
 const TURN = /* glsl */ `
   if ( vLtSwap != 0.0 ) {
-    // Past 2 it is no model giving way to another but a body going for good: fine, like ash.
-    bool ash = vLtSwap > 2.0;
-    float t = ash ? vLtSwap - 2.0 : abs( vLtSwap ) > 1.0 ? abs( vLtSwap ) - 1.0 : abs( vLtSwap );
-    float n = ltPatch( vLtWorld * ( ash ? 48.0 : 6.0 ) );
+    // Past 3 it is no model giving way to another but a body going for good: fine, like ash.
+    bool ash = vLtSwap > 2.5;
+    float t = ash ? vLtSwap - 3.0 : abs( vLtSwap ) > 1.0 ? abs( vLtSwap ) - 1.0 : abs( vLtSwap );
+    vec3 grain = vLtWorld - vec3( 0.05, 0.12, 0.02 ) * ltTime;
+    float n = ash ? 0.4 * ltPatch( grain * 24.0 ) + 0.6 * ltPatch( grain * 150.0 ) : ltPatch( vLtWorld * 6.0 );
+    // Between the grains' darkest and brightest, or its last crumbs would hang there for long.
+    if ( ash ) n = 0.02 + 0.98 * smoothstep( 0.2, 0.8, n );
     if ( vLtSwap > 0.0 ? n >= t : n < t ) discard;
   }`;
 /** How much of a leaf there is while its crown changes; `h` (0..1) is the leaf's own number. */
@@ -805,26 +820,32 @@ const LURKING = /* glsl */ `
 const FINISH = /* glsl */ `
   // Lanterns someone keeps lit, without shadows. Their glass is the light itself.
   float ltLit = ltLampLight( vLtWorld, LEANS );
+  // The eye takes the brightest of a pool as given: right under a lamp plants keep their shading.
+  ltLit /= 1.0 + 0.3 * ltLit;
   // By moonlight the eye loses colour before it loses shape; firelight keeps its warmth. Near a
   // lantern what little colour is left is the flame's: uncovered, grass would be plain green there.
   float ltL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
   float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
   // Shadows go to ink blue, and what the moon strikes to silver.
   vec3 ltVeil = mix( vec3( 0.42, 0.86, 1.62 ), vec3( 0.86, 1.02, 1.16 ), smoothstep( 0.03, 0.22, ltL ) );
+  // But only once the sun is gone: while its light is still warm, shade is dusty, not blue, or pale
+  // bark would be striped in two colours by the leaves' shadows.
+  ltVeil = mix( ltVeil, vec3( 1.06, 0.99, 0.94 ), smoothstep( 0.1, 0.4, ltDay ) );
   // It takes over by its share of the light and no sooner, or a lamp would leave the grass darker.
-  vec3 ltFire = LIT * vec3( 1.0, 0.5, 0.17 ) * ltLit;
+  vec3 ltFire = LIT * vec3( 1.0, 0.54, 0.24 ) * ltLit;
   float ltFlame = dot( ltFire, vec3( 0.2126, 0.7152, 0.0722 ) );
   // Nor where it hardly arrives: by its share alone, half the ground round a lamp nobody sees went
   // brown, for in the shade the last of a flame is still more than the moon. So shade counts for as
   // much as thin moonlight, or its edge would part green grass from rust.
-  float ltOurs = ltFlame / ( ltFlame + max( ltL, 0.025 ) ) * smoothstep( 0.004, 0.05, ltFlame );
-  ltVeil = mix( ltVeil, vec3( 1.5, 0.92, 0.36 ), ltOurs );
+  float ltOurs = ltFlame / ( ltFlame + max( ltL, 0.025 ) ) * smoothstep( 0.004, 0.11, ltFlame );
+  ltVeil = mix( ltVeil, vec3( 1.38, 0.94, 0.5 ), ltOurs );
   // What is well lit keeps its own colour, by a lamp too, or a green leaf under one is paper; and
   // leaves keep some of it by the moon alone.
   outgoingLight = mix( outgoingLight, ltL * ltVeil, VEIL * ( 1.0 - 0.4 * smoothstep( 0.12, 0.4, ltL ) ) * ( 1.0 - 0.6 * ltOurs ) * ( 1.0 - ltDay ) * ltCool );
   outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.48, 0.62, ltDay ) + ltDark, ltDk );
+  outgoingLight *= mix( ltPale, 1.0, smoothstep( 0.05, 0.6, ltDay ) );
   outgoingLight += ltFire;
-  outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk );
+  outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk, MISTY );
 `;
 /** All of a prop goes at one pace: a pale candle or a moonlit rim would outlast the rest. */
 const GOING = /* glsl */ `if ( vLtKeep >= 0.0 ) outgoingLight *= 0.2 + 0.8 * vLtKeep;
@@ -867,6 +888,7 @@ export function trialMaterial(
       ltDetail: { value: o.detail ?? null },
       ltMoss: { value: new Color(o.moss ?? '#000') },
       ltThin: { value: o.thin ?? 1 },
+      ltPale: { value: o.nightly ?? 1 },
     });
     const [vp, vm] = vertex(o);
     shader.vertexShader = shader.vertexShader
@@ -894,7 +916,7 @@ ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf; varying float vLtKee
 ${o.leaves ? CLEAR : ''}
 ${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${PATCHES}
-uniform sampler2D ltDetail; uniform vec3 ltMoss;${o.leaves ? ' uniform float ltThin;' : ''}
+uniform sampler2D ltDetail; uniform vec3 ltMoss; uniform float ltPale;${o.leaves ? ' uniform float ltThin;' : ''}
 ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
       )
       .replace(parsAt, `${parsAt}\n${fragmentPars(o, struct!, direct!)}`)
@@ -920,10 +942,11 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
             // A leaf lets the light through: seen from behind it glows too.
             o.leaves ? 'normalize( ltN * 0.4 + vec3( 0.0, 1.0, 0.0 ) )' : 'ltN',
           )
+            .replace('MISTY', o.cloth || o.melts || o.rim ? '0.25' : '1.0')
             .replace('VEIL', o.leaves ? '0.56' : '0.66')
             .replace(
               'LIT *',
-              `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.45' : '1.0'} ) *`,
+              `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.05, 0.05, 0.014 ) )' : o.melts ? 'max( diffuseColor.rgb, vec3( 0.085, 0.06, 0.04 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.25' : '1.0'} ) *`,
             ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
           '#include <opaque_fragment>',

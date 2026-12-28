@@ -47,21 +47,21 @@ export const SCRIPT: Readonly<Record<'day' | 'night', Script>> = {
   },
   night: {
     sun: '#8fc0ff',
-    sunPower: 3.1,
+    sunPower: 2.8,
     sky: '#5486b8',
     bounce: '#2b4c52',
-    skyPower: 1.25,
+    skyPower: 1.15,
     hazeNear: '#071722',
-    hazeFar: '#38728a',
+    hazeFar: '#28566a',
     hazeDistance: 72,
     hazeMax: 0.68,
     glow: '#9fd0ff',
     glowPower: 0.12,
     dark: '#020a10',
-    zenith: '#071a33',
-    horizon: '#4d8a9c',
-    cloudLit: '#3d6f8e',
-    cloudShade: '#123048',
+    zenith: '#05121f',
+    horizon: '#2c5868',
+    cloudLit: '#274a60',
+    cloudShade: '#0c2030',
     mist: '#86b4bf',
     mistPower: 0.6,
   },
@@ -71,7 +71,7 @@ export const SCRIPT: Readonly<Record<'day' | 'night', Script>> = {
 export const SUN_DIRECTION = new Vector3(-0.5, 0.43, -0.72).normalize();
 
 /** Daylight at which what burns begins to show, and at which it is at its full strength. */
-export const EVE = { none: 0.9, all: 0.34 } as const;
+export const EVE = { none: 0.9, all: 0.1 } as const;
 /** A torch in the hand adds nothing to a sky that is still bright: it comes after the lamps. */
 const TORCH = { none: 0.2, all: 0 } as const;
 const comes = (daylight: number, o: { none: number; all: number }) => {

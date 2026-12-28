@@ -120,7 +120,7 @@ void main() {
     float mag = h2( id + 17.3 );
     mag = 0.25 + 0.75 * mag * mag * mag;
     float star = step( 0.965, h2( id ) ) * smoothstep( 0.13 + 0.2 * mag, 0.0, length( fract( s ) - 0.5 ) ) * ( 0.35 + 1.1 * mag );
-    c += vec3( 0.75, 0.88, 1.0 ) * star * ( 1.0 - cover ) * night * 0.9 * smoothstep( 0.05, 0.4, up );
+    c += vec3( 0.75, 0.88, 1.0 ) * star * ( 1.0 - cover ) * ( 1.0 - smoothstep( 0.12, 0.34, ltDay ) ) * 0.9 * smoothstep( 0.05, 0.4, up );
     float disc = smoothstep( 0.99875, 0.99905, toward );
     float face = 0.8 + 0.3 * n2( d.xy * 90.0 );
     c = mix( c, vec3( 0.93, 0.97, 0.88 ) * 1.15 * face, disc * ltMoon );

@@ -81,6 +81,30 @@ describe('dusk and dawn (#344)', () => {
     for (const d of dawns) falls(run('DAWN', d).reverse());
   });
 
+  it('ends with the darkest sky: no part of it rises again on the way to night', () => {
+    const bright = (c: Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    const parts = ['zenith', 'horizon', 'hazeFar', 'hazeNear', 'cloudLit', 'cloudShade'] as const;
+    const sky = new Twilight();
+    // From where the owner's golden stretch is over.
+    let last = keep(sky.at('DUSK', 0.45, LATE));
+    for (let i = 46; i <= 100; i++) {
+      const now = sky.at('DUSK', i / 100, LATE);
+      for (const k of parts)
+        expect(bright(now[k]), `${k} at ${i} %`).toBeLessThanOrEqual(bright(last[k]) + 1e-4);
+      last = keep(now);
+    }
+  });
+
+  it('turns from orange to blue without going through violet', () => {
+    for (let i = 45; i <= 100; i++) {
+      const { zenith, horizon, hazeFar } = new Twilight().at('DUSK', i / 100, LATE);
+      for (const c of [zenith, horizon, hazeFar]) {
+        // Violet is less green than the red and the blue together.
+        expect(c.g, `${i} %`).toBeGreaterThan(0.8 * Math.min(c.r, c.b));
+      }
+    }
+  });
+
   it('only lets the light change from sun to moon while neither shines', () => {
     for (const dawn of dawns) {
       const sky = new Twilight(dawn);
