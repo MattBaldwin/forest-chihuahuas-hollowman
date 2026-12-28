@@ -697,7 +697,7 @@ export class LookTrial {
   private readonly standing = new Footprints();
   private bedded: readonly Placed[] = [];
   private left: { x: number; z: number; clear: number }[] = [];
-  private readonly lanterns: Vector3[] = [];
+  private readonly lanterns: { x: number; y: number; z: number; power?: number }[] = [];
 
   /** What people left behind, and who stands far back in the dark places. */
   private leave(props: Material): void {
@@ -877,8 +877,13 @@ export class LookTrial {
       here,
       { cell: 4, reach: 3.4 },
     );
-    const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
-    this.lanterns.push(new Vector3(lit.x, drawnHeight(lit.x, lit.z) + 0.5, lit.z));
+    // Each candle lights the ground round itself, and the boots beside it.
+    OWNERS.forEach((who, i) => {
+      if (!who.candle) return;
+      const { x, z, yaw } = at[i]!;
+      const [cx, cz] = [x + 0.3 * Math.cos(yaw), z - 0.3 * Math.sin(yaw)];
+      this.lanterns.push({ x: cx, y: drawnHeight(cx, cz) + 0.34, z: cz, power: CANDLE });
+    });
     const { map, area } = lampMap(this.lanterns);
     this.textures.push(map);
     T.ltLampMap.value = map;
@@ -1553,6 +1558,8 @@ export class LookTrial {
     this.root.removeFromParent();
   }
 }
+/** A candle's light, against a lantern's. */
+const CANDLE = 0.3;
 const scratch = new Color();
 const scratchAhead = new Vector3();
 /** So far off (m), the light's view holds every tree whose shadow comes near, to its top. */

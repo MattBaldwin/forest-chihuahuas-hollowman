@@ -79,7 +79,8 @@ it('lets nothing people left be cut open near the camera but what has to be', ()
 });
 
 it('lights the ground round every lantern, however far off the camera is', () => {
-  const lanterns = (trial as unknown as { lanterns: Vector3[] }).lanterns;
+  const lanterns = (trial as unknown as { lanterns: Parameters<typeof lampMap>[0][number][] })
+    .lanterns;
   expect(lanterns.length).toBeGreaterThan(3);
   const { map, area } = lampMap(lanterns);
   const data = map.image.data as Float32Array;
