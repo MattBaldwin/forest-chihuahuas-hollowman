@@ -18,6 +18,8 @@ const LOW = 0.045;
 const CREEPS = 0.6;
 /** This far from where the pose has it, a held foot steps (m), unless the other is off the ground. */
 const NEAR = 0.1;
+/** ... or this far, whatever the other does: a lunge has its rear heel up all the way (m). */
+const LEFT_BEHIND = 0.2;
 /** ... and at the latest after this long (s). */
 const WAITS = 0.12;
 /** How long a step takes (s; longer for a far one, s per metre), and how high it goes (m). */
@@ -121,6 +123,7 @@ export class FootPlant {
         const short = rig.beyond(rig.legs[i]!, by) > deepest;
         if (
           was.y > low ||
+          gap > LEFT_BEHIND * size ||
           (!other && (short || gap > NEAR * size || time[i]! > WAITS || goal.y > low))
         ) {
           does[i] = STEPS;

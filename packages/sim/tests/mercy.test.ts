@@ -1,6 +1,6 @@
 import { DeathRulesType, loadGameContent } from '@fch/content';
 import { INPUT_BUTTON, SERVER_TICK_HZ as TPS, type SimEvent } from '@fch/protocol';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim } from '../src/sim';
 
@@ -73,6 +73,9 @@ function game(
 }
 
 describe('a beaten player is let be (#394)', () => {
+  // The physics loads once: not on the first case's time.
+  beforeAll(() => game().run(1));
+
   // Compared seed by seed, not against a count: how often a Hollowed strikes is balance (the
   // playable build's 900 ms between blows, 66ddea61, made it 3 downs without the rules, not 4+).
   // One test a seed: each is two nights of 90 s.

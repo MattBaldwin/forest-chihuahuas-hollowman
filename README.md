@@ -126,7 +126,8 @@ deadfall. The server sends only the seed; every client generates the same terrai
 Each ring has its own night air (fog colour and density, cloud and moonlight, defined with the
 zone in `packages/content`), blended as you walk between rings. The graphics presets and what
 each one turns on are documented in [`docs/quality-presets.md`](docs/quality-presets.md).
-The camp has a flickering campfire with embers. Every player holds a flashlight in their right
+The camp has a flickering campfire with embers; for 30 seconds after it burns out its coals glow,
+and as long as they do wood alone lights it again. Every player holds a flashlight in their right
 hand, raised to aim the beam (F switches yours). Its battery lasts about 18 minutes switched on;
 for its last minute it dims and falters, never more than 3 times a second (with reduced motion it
 only dims; other players' beams only dim), and its holder hears it click as it starts to go and as

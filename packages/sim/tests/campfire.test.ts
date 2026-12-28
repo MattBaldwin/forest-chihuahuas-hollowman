@@ -462,6 +462,29 @@ describe('relighting the fire (#52)', () => {
     expect(fire.state().lit).toBe(false);
   });
 
+  it('tells clients about its embers every second, and on the tick they are cold (#394)', () => {
+    const s = scene({ players: { a: { x: 1.5, z: 0 } } });
+    const fire = s.sim.campfire!;
+    fire.setFuel(1);
+    s.until(() => !fire.state().lit, TPS * 5);
+    let since = 0;
+    let told = Infinity;
+    for (let t = 0; t < TPS * (FIRE.embersSeconds + 5); t++) {
+      const events = ofType(s.run(1), 'CAMPFIRE');
+      since++;
+      for (const e of events) {
+        expect(e.embersFor).toBe(FIRE.embersSeconds);
+        expect(e.embersLeft).toBeLessThan(told);
+        told = e.embersLeft!;
+        since = 0;
+      }
+      if (told > 0) expect(since).toBeLessThanOrEqual(TPS * FIRE.syncEverySeconds);
+      // Cold is told on the very tick wood alone stops working.
+      expect(told === 0).toBe(fire.state().embersLeft === 0);
+    }
+    expect(told).toBe(0);
+  });
+
   it('without a starter: refused, and the pack is untouched', () => {
     const s = scene({ players: { a: { x: 1.5, z: 0 } } });
     const fire = s.sim.campfire!;

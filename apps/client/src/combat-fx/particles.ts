@@ -61,6 +61,11 @@ export interface ParticlePoolOptions {
   groundAt?: (x: number, z: number) => number;
   bounce?: number;
   onLand?: (x: number, y: number, z: number) => void;
+  /**
+   * Drawn this much nearer to the camera (m), as large as where it is: clear of the skin it is on,
+   * and still behind whoever stands in front of that.
+   */
+  nearer?: number;
 }
 
 const FIELDS = 16;
@@ -153,6 +158,7 @@ export class ParticlePool {
   update(dt: number, camera: Camera, screenHeight = 0): void {
     const { gravity, drag, fade, groundAt, onLand } = this.options;
     const bounce = this.options.bounce ?? 0;
+    const nearer = this.options.nearer ?? 0;
     const d = this.data;
     const keep = Math.pow(drag, dt);
     let i = 0;
@@ -254,7 +260,8 @@ export class ParticlePool {
             : fade === 'FLASH'
               ? 0.7 + 0.3 * Math.sqrt(t)
               : 1;
-      const w = Math.max(d[o + SIZE]!, d[o + MIN_PX]! * perPx * nl) * shrink;
+      const by = Math.min(nearer, nl / 2);
+      const w = Math.max(d[o + SIZE]!, d[o + MIN_PX]! * perPx * nl) * shrink * (1 - by / nl);
       const len = Math.max(w * d[o + ASPECT]!, w + speed * d[o + STRETCH]! * shrink);
       const e = k * 16;
       m[e] = sx * w;
@@ -269,9 +276,9 @@ export class ParticlePool {
       m[e + 9] = ny * w;
       m[e + 10] = nz * w;
       m[e + 11] = 0;
-      m[e + 12] = px;
-      m[e + 13] = py;
-      m[e + 14] = pz;
+      m[e + 12] = px + nx * by;
+      m[e + 13] = py + ny * by;
+      m[e + 14] = pz + nz * by;
       m[e + 15] = 1;
       const dim = fade === 'DIM' || fade === 'FLASH' ? (1 - t) * (1 - t) : 1;
       c[k * 3] = d[o + R]! * dim;

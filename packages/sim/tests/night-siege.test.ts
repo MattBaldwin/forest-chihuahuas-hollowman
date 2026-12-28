@@ -141,26 +141,10 @@ function siege(
   return { sim, members: list, worst, trespass, mostStriking, struck, near, trail };
 }
 
-/** The fire's safe ground at `share` of its fuel: its edge, metres from the fire, once grown. */
-function edgeAt(share: number): number {
-  const sim = createSim({
-    seed: 'edge',
-    mode: 'MULTIPLAYER',
-    content: CONTENT,
-    staticWorld: FLAT_GROUND,
-    campfireOn: true,
-  });
-  for (let t = 0; t < 10 * TPS; t++) {
-    sim.campfire!.setFuel(share * sim.campfire!.state().fuelMax);
-    sim.tickOnce();
-  }
-  const radius = sim.campfire!.zone()!.radius;
-  sim.dispose();
-  return radius;
-}
-
 const FULL = () => 1;
 const OUT = () => 0;
+/** The sweep over the fuel goes in steps of this much. */
+const STEP = 25;
 const BY_THE_FIRE = () => ({ x: 0, z: 2 });
 
 /** What every one of these nights has to hold. */
@@ -203,9 +187,7 @@ describe('the night’s wave and the camp fire (#394)', () => {
   it.each(HUNTERS.flatMap((e) => [1, 0.25, 0.07].map((share) => [e.id, share] as const)))(
     '%s, %f of the fuel: nobody inside the safe ground is struck, up to its very edge',
     (kind, share) => {
-      // They gather while the player waits just inside the light, wherever its edge is at this
-      // fuel (a spot outside it would be fair game, #394).
-      let edge = edgeAt(share) - 0.05;
+      let edge = 8;
       const r = siege(
         kind,
         45,
@@ -239,46 +221,76 @@ describe('the night’s wave and the camp fire (#394)', () => {
     },
   );
 
-  it('a blow begun while the player stood outside may land as they step in; none begins once they are in', () => {
-    const share = 0.25;
-    const inside = edgeAt(share) - 0.05;
-    let landedAfter = 0;
-    for (const kind of HUNTERS.map((e) => e.id)) {
-      // They gather on a player waiting just outside the light, and strike.
-      const r = siege(
+  // Both ways into it: standing there all along, and stepping in from under a blow already begun.
+  it.each(WALKERS.map((e) => [e.id, e.ai.movesOnlyWhenUnseen] as const))(
+    '%s: nobody in the safe ground is struck at any fuel level, by a blow already begun either',
+    (kind, shy) => {
+      const { sim } = siege(
         kind,
         45,
-        () => share,
-        () => ({ x: 0, z: inside + 0.7 }),
+        () => FIRE.fullAtShare,
+        BY_THE_FIRE,
         undefined,
         'edge',
+        shy ? 0 : Math.PI,
       );
-      const { sim } = r;
       const ann = sim.playerEntity('ann')!;
-      const attacking = (eid: number) => {
-        const action = sim.snapshot().entities[eid]?.combat?.action ?? 'NONE';
-        return action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK';
-      };
-      const was = new Map(sim.waves!.members().map((eid) => [eid, attacking(eid)]));
-      sim.events.drain();
+      const camp = { x: sim.campfire!.state().x, z: sim.campfire!.state().z };
+      const members = () => sim.waves!.members();
+      const struckAt = new Set<number>();
       let begun = 0;
-      for (let t = 0; t < 10 * TPS; t++) {
-        sim.campfire!.setFuel(share * sim.campfire!.state().fuelMax);
+      /** One tick with the player `out` metres outside the safe ground's edge; how often she is struck. */
+      const tick = (fuel: number, out: number) => {
+        sim.campfire!.setFuel(fuel);
         const m = sim.getPlayerMotion('ann')!;
-        sim.setPlayerMotion('ann', { ...m, x: 0, z: inside, vx: 0, vz: 0 });
+        const z = camp.z + sim.campfire!.zone()!.radius + out;
+        sim.setPlayerMotion('ann', { ...m, x: camp.x, z, vx: 0, vz: 0 });
         sim.tickOnce();
-        for (const e of sim.events.drain())
-          if (e.type === 'ENTITY_DAMAGED' && e.entityId === ann) landedAfter++;
-        for (const eid of sim.waves!.members()) {
-          const now = attacking(eid);
-          if (now && !was.get(eid)) begun++;
-          was.set(eid, now);
-        }
+        return sim.events.drain().filter((e) => e.type === 'ENTITY_DAMAGED' && e.entityId === ann)
+          .length;
+      };
+      const winding = () =>
+        members().some((e) => /ATTACK/.test(sim.snapshot().entities[e]!.combat?.action ?? ''));
+      const most = FIRE.fullAtShare * sim.campfire!.state().fuelMax;
+      for (let fuel = most + STEP; fuel > 0; fuel -= STEP) {
+        // Out in the dark until somebody swings, then in.
+        for (let t = 0; t < 6 * TPS && !winding(); t++) tick(fuel, 0.8);
+        if (winding()) begun++;
+        for (let t = 0; t < 2 * TPS; t++) if (tick(fuel, -0.05) > 0) struckAt.add(fuel);
       }
-      expect(begun, kind).toBe(0);
+      expect([...struckAt], 'fuel levels').toEqual([]);
+      // (One that moves only unseen seldom gets to swing at somebody so near the light.)
+      if (!shy) expect(begun, 'blows begun').toBeGreaterThan(5);
+    },
+  );
+
+  it('a blow at somebody outside the safe ground spares whoever stands beside them in it', () => {
+    const { sim } = siege('enemy.hollowed', 45, FULL, BY_THE_FIRE, undefined, 'edge');
+    const ann = sim.playerEntity('ann')!;
+    sim.addPlayer('bob', { displayName: 'Bob' });
+    const bob = sim.playerEntity('bob')!;
+    const { x, z } = sim.campfire!.state();
+    const struck = new Map([
+      [ann, 0],
+      [bob, 0],
+    ]);
+    sim.events.drain();
+    for (let t = 0; t < 30 * TPS; t++) {
+      sim.campfire!.setFuel(sim.campfire!.state().fuelMax);
+      const edge = z + sim.campfire!.zone()!.radius;
+      for (const [who, dx, out] of [
+        ['ann', 0, 0.4],
+        ['bob', 0.5, -0.05],
+      ] as const) {
+        const m = sim.getPlayerMotion(who)!;
+        sim.setPlayerMotion(who, { ...m, x: x + dx, z: edge + out, vx: 0, vz: 0 });
+      }
+      sim.tickOnce();
+      for (const e of sim.events.drain())
+        if (e.type === 'ENTITY_DAMAGED') struck.set(e.entityId, (struck.get(e.entityId) ?? 0) + 1);
     }
-    // The exception is there to be seen: some blow under way at the step in still lands.
-    expect(landedAfter).toBeGreaterThan(0);
+    expect(struck.get(ann)).toBeGreaterThan(5);
+    expect(struck.get(bob)).toBe(0);
   });
 
   it.each(

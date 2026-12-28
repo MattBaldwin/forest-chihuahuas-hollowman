@@ -339,6 +339,16 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
 
 `ATTACK_STARTED` also carries the blow's reach (optional), so the drawn claws meet the body as the damage shows.
 
+### The second blow stands over its feet
+
+The recorded backhand is a leap: at the hit both feet were behind the hips, 28 cm off the middle between them, and the
+one who struck looked to be falling on their face. Now it is a lunge like the first. The front foot steps in as the
+chain takes the blow up and is down before the hit, the back one leaves soon after, and the hips are 9 cm further back. A foot
+that stands keeps its toe's place in the world, whatever else moves the pose (`lunge-feet.ts`): it slid 3 to 10 cm a
+frame. Its heel lifts over the foot's own length: rolled to the front, a foot that points aside brought the leg no
+nearer, and the hips dropped 13 cm in a frame. `tests/lunge-balance.test.ts`: at the hit the hips are within 20 cm of between the feet, and a standing sole
+moves less than 5 cm a frame, the hips up or down less than 8.5.
+
 ## Consequences
 
 - `tests/swing-turns.test.ts` holds the largest turn of the weapon, hand and hips in one 60 Hz frame,
@@ -400,8 +410,15 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
   the step is measured to.
 - **A knee-high attacker stops at the shin,** not at the middle: it bites from beside the leg, not from inside the body.
   Someone walking off is not stopped at. Once the blow has landed, an attacker carries its extra step no further.
+- **Nobody who steps in pulls a blow about.** A swing is blended between a close one and a long lunge by how far off the
+  target is. An enemy 30 cm nearer in two frames drew the player's hips back 30 cm in one; the blend has a top speed now.
+  An attacker whose room goes after its blow has landed leans back slowly, a blow that starts out of a reeling body takes
+  up to half a second to join, and a body struck in a swing at nobody gives way at half the pace. With these the pose
+  tests hold the limits they had before enemies stepped through their swings.
+- **A weapon drawn short of a body, or past it, leaves its puff on the side it is nearest to**, not on the side that
+  faces the attacker.
 - **Known gap:** an enemy that walks past during the swing ends up beside the player, further round than the body twists.
-  The weapon passes them a frame or two before the hit is known, and the puff comes up to 40 degrees behind it.
+  The weapon passes them a frame or two before the hit is known, and the puff comes up behind it.
 - **No foot slides out of a blow** (`foot-plant.ts`). The shove, the interrupted swing, the step to catch itself and the
   run it sets off on all move a struck body's legs, and dragged a standing foot up to 43 cm in a frame. Last of all, over
   where the ground has put the body, a foot that would slide stays and then takes a real, lifted step, never both at
@@ -411,3 +428,17 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
   the buttons, and the picture to no jump as one is lost from the fight. `tests/dodge-strike.test.ts` does so in play.
 - `packages/sim/tests/enemy-blows.test.ts` dodges each clawed creature's blows a quarter of a second after they
   start, four ways, unhurt. `tests/enemy-claws.test.ts` holds claws and flash to the body on the damage's frame.
+
+## Amendment (2026-12-28): the player clear of every button, and the attackers' heads in the picture
+
+- **The player comes first** (`camera/fight-room.ts`). The picture slides so that the nearest attacker stays clear of the
+  thumbs; it also pushed the player under the buttons. Now it never slides them there: `Thumbs` says where the column of
+  buttons begins and how high it reaches, and where the lower ones do. Then the camera goes back, within its usual limit,
+  until both fit; what still does not fit is the attacker's loss.
+- **Except in a leap, a dodge and the blow after it.** With the strict rule the attacker left the picture in mid-dodge.
+- **Down for a tall one's head.** Held sideways, the top edge cut a 2.6 m attacker off at the shoulders, where the wind-up
+  is. The picture goes down as far as the taller of the nearest two needs, by the height in content, but never so far that
+  the player's shoes leave it. It comes back slowly (1.5 1/s), as they stoop and rise with every blow.
+- **Held by** `tests/fight-room.test.ts`: the real buttons of `TOUCH_LAYOUTS`, upright, upright in a browser and sideways,
+  and the tallest kind in content. A new layout needs new numbers in `THUMBS`, and the test says so.
+- **Known gap:** a second attacker behind the player and near the lens can still lose their head sideways.

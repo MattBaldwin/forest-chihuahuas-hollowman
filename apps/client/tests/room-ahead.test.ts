@@ -1,5 +1,5 @@
 import { Object3D, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { Trunk } from '../src/characters/arm-stop';
 import { roomAhead } from '../src/characters/room-ahead';
 import { fightStage } from './fixtures/fight-stage';
@@ -14,6 +14,13 @@ function body(ahead: number, aside = 0, lean = 0, low = 0.8): Trunk {
 
 /** How far a body that lunges can go before its chest is in another's (#310). */
 describe('roomAhead', () => {
+  // The models load here, not on the first case's time.
+  beforeAll(async () =>
+    (
+      await fightStage({ foe: 'enemy.hollowed', foes: [{ ahead: 2, right: 0 }], fps: 30 })
+    ).dispose(),
+  );
+
   const root = new Object3D();
   const me = body(0);
   const room = (...others: Trunk[]) =>
@@ -72,5 +79,5 @@ it('keeps knee-high attackers out of the legs they strike at', async () => {
   }
   stage.dispose();
   expect(blows).toBeGreaterThan(20);
-  expect(least).toBeGreaterThan(0.2);
+  expect(least).toBeGreaterThan(0.24);
 }, 20_000);

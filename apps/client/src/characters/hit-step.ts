@@ -64,6 +64,8 @@ const PUSHED = 0.4;
  * Hollowed that ran on with its feet still held went down to the ground and up again in a frame.)
  */
 const SINK_MOST = 0.24;
+/** ... and get there and back no faster than this (m/s): struck in a lunge, it dropped by a third. */
+const SINKS = 1.2;
 /** How fast it lets go when the body has something else to do (1/s). */
 const LET_GO = 14;
 
@@ -94,6 +96,8 @@ export class HitStep {
   private readonly moved = new Vector3();
   private readonly left = new Vector3();
   private readonly turned = new Float64Array(2);
+  /** How far the hips are down for the feet (m). */
+  private sunk = 0;
   private strength = 0;
   private heavy = 0;
   /** The foot that steps first. */
@@ -129,6 +133,7 @@ export class HitStep {
     } else {
       this.left.set(0, 0, 0);
       this.turned[1] = 0;
+      this.sunk = 0;
     }
     this.push.set(x / n, 0, z / n);
     this.twist = twist;
@@ -242,7 +247,9 @@ export class HitStep {
       sink = Math.max(sink, rig.beyond(rig.legs[i]!, to));
     }
     // Feet this far apart need the hips lower, or a leg would hang short of the ground.
-    if (sink > 0) rig.moveHips(want.set(0, -Math.min(SINK_MOST, sink), 0), 0);
+    const faster = SINKS * dt;
+    this.sunk = Math.max(0, this.sunk - faster, Math.min(SINK_MOST, sink, this.sunk + faster));
+    if (this.sunk > 0) rig.moveHips(want.set(0, -this.sunk, 0), 0);
     for (let i = 0; i < 2; i++) rig.reach(rig.legs[i]!, rig.goal(i));
   }
 }

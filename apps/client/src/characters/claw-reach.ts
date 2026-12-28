@@ -1,12 +1,16 @@
 /**
  * Claws that land are on the skin they hurt (#310). A swing is drawn for a weapon and for a body that
  * stands still: a bare hand passed a third of a metre from the wound, and further from one who ran.
- * Here the striking arm goes the rest of the way in time for the hit, and lets go with the blow.
+ * Here the striking arm goes the rest of the way in time for the hit, and lets go with the blow. The
+ * hand stops where its first finger touches the skin as it is drawn (`body-skin.ts`), and neither it
+ * nor the forearm goes on into the body (#378).
  *
  * On the skeleton, over all that poses it. Allocates nothing per frame.
  */
-import { type Object3D, Vector3 } from 'three';
+import { type Object3D, Quaternion, Vector3 } from 'three';
 import { type Arm, bringWrist, type Trunk } from './arm-stop';
+import { aimBone } from './ik';
+import type { BodySkin } from './body-skin';
 
 /** From the middle of a person's trunk to a palm on its skin (m), and hips to head. */
 const SKIN = 0.17;
@@ -20,13 +24,61 @@ const COMES = [0.5, 0.98] as const;
 const GOES = 1.2;
 /** How fast it comes, at most, and goes (1/s). */
 const RATE = 14;
-const LETS_GO = 5;
+const LETS_GO = 3.5;
+/** From here to here it comes near enough to touch; and draws off. */
+const COMES_ON = [0.3, 0.6] as const;
+const DRAWS_OFF = [1.3, 2.2] as const;
 /** With it on, the palm goes no faster than in the fastest blow (m/s, at a person's size). */
 const FASTEST = 18;
+/** It lands no further round the body from the side of its shoulder than this (cosine). */
+const ROUND = 0.75;
+/** It changes to the other leg only for one nearer by this (m), and the side it lands on this fast (rad/s). */
+const OTHER_LEG = 0.12;
+/** A palm comes no nearer to its shoulder than this many upper arms. */
+const FOLDS = 1.7;
+const TURNS = 5;
+/**
+ * What a straight arm is short of, the back leans: at most so far at the shoulder (m), and so fast
+ * (m/s), at a person's size.
+ */
+const LEANS = 0.24;
+const LEANS_BACK = 0.1;
+/** (The shoulder brings the hand less than its own way nearer.) */
+const GAIN = 1.6;
+const LEAN_RATE = 1.6;
+const STANDS_RATE = 0.8;
+/** …and once the blow has landed it goes back up: the phase it does at. */
+const STANDS_UP = 1.02;
+/** How hard the elbow swings clear of a body its forearm is in (m, at a person's size). */
+const ELBOW_OUT = 1;
 /** An arm is never stretched further than this (m). */
 const MOST = 0.7;
 /** Someone's hips further off than this are not what it strikes (m). */
 const NEAR = 2.2;
+/** Half a finger's thickness (m, at a person's size), and how far past its last joint it goes. */
+const FINGER = 0.008;
+const TIP = 0.9;
+/** Half a knuckle's thickness (m). */
+const KNUCKLE = 0.018;
+/** The same of the back of the hand, half-way to the wrist. */
+const BACK = 0.036;
+/** The points down the forearm that stay out of the body, from the elbow; and half its thickness there. */
+const FOREARM = [0.35, 0.5, 0.65, 0.8, 0.95] as const;
+const THICK = [0.05, 0.048, 0.042, 0.036, 0.034] as const;
+/** The same of the upper arm, from the shoulder; how fast the back gives way (m/s), and comes back. */
+const UPPER_ARM = [0.55, 0.8, 1] as const;
+const UPPER_THICK = 0.055;
+/** The middle of the head from its bone, and half its width (m). */
+const HEAD_AT = new Vector3(0, 0.1, 0.02);
+const HEAD_THICK = 0.135;
+const GIVES_WAY = 1.2;
+const COMES_BACK = 0.4;
+/** The hand is no further from the skin it is to touch than this (m). */
+const OFF = 0.6;
+/** The hand turns with the forearm: it is put on the skin in so many looks. */
+const LOOKS = 6;
+/** From shoulder to elbow (m): a person's. */
+const UPPER = 0.31;
 
 const palm = new Vector3();
 const low = new Vector3();
@@ -35,6 +87,9 @@ const shoulder = new Vector3();
 const by = new Vector3();
 const to = new Vector3();
 const p = new Vector3();
+const q = new Vector3();
+const upper = new Quaternion();
+const fore = new Quaternion();
 
 const smooth = (a: number, b: number, v: number): number => {
   const u = Math.min(1, Math.max(0, (v - a) / (b - a)));
@@ -53,18 +108,47 @@ export class ClawReach {
   private readonly palm: Vector3;
 
   private readonly root: Object3D;
+  private readonly start = new Vector3();
   /** Where the palm was drawn last, in the root's frame. */
   private readonly was = new Vector3();
+  /** How strictly it is kept out of the body (0..1): drawing off, its own way is out. */
+  private firm = 1;
+  /** Which of their legs (-1: none yet), and whether `out` is this blow's already. */
+  private leg = -1;
+  private aimed = false;
+  /** Whom this blow is at. */
+  private struck: Trunk | null = null;
+  /** The way out of the body it strikes at, level (world, unit). */
+  private readonly out = new Vector3();
+  /** Each finger's last joint and the one before; and its knuckle. */
+  private readonly fingers: readonly (readonly [Object3D, Object3D])[];
+  private readonly knuckles: readonly Object3D[];
+  /** The lowest bone of its back over the hips. */
+  private readonly back: Object3D | null;
+  private readonly head: Object3D | null;
+  /** How far its shoulder leans towards whom it strikes (m), and how far it should. */
+  private readonly lean = new Float64Array(2);
 
   /** `root`: the whole body, as the sim places it. */
   constructor(root: Object3D, arm: Arm, palmOfHand: Vector3) {
     this.root = root;
     this.arm = arm;
     this.palm = palmOfHand;
+    const fingers: (readonly [Object3D, Object3D])[] = [];
+    arm[2].traverse((o) => {
+      const last = 'isBone' in o && !o.children.some((c) => 'isBone' in c);
+      if (last && o !== arm[2] && o.parent) fingers.push([o, o.parent]);
+    });
+    this.fingers = fingers;
+    let back: Object3D | null = arm[0];
+    while (back?.parent && !back.parent.name.startsWith('Hips')) back = back.parent;
+    this.back = back?.parent ? back : null;
+    this.head = root.getObjectByName('Head') ?? null;
+    this.knuckles = arm[2].children.filter((o) => 'isBone' in o);
   }
 
   get active(): boolean {
-    return this.on[0]! > 0;
+    return this.on[0]! > 0 || this.lean[0]! !== 0;
   }
 
   /** `lands`: its blow is about to land, or has; `phase`: how far the swing is. */
@@ -78,14 +162,52 @@ export class ClawReach {
     const holds = lands && phase < GOES;
     const want = holds ? smooth(COMES[0], COMES[1], phase) : 0;
     on[0] = Math.max(on[0]! - LETS_GO * dt, Math.min(on[0]! + RATE * dt, want));
-    if (on[0] < 1e-3) {
-      this.seen();
-      return;
+    // (Whoever its blow puts down is nobody's target any more, but is still there.)
+    if (phase < COMES[0]) {
+      this.struck = null;
+      this.leg = -1;
+      this.aimed = false;
     }
-    const trunk = holds ? this.nearest(bodies) : null;
-    if (trunk) this.look(trunk);
-    this.bring(smooth(0, 1, on[0]), dt);
+    const trunk = this.nearest(bodies) ?? this.struck;
+    this.struck = trunk;
+    trunk?.skin?.pose();
+    this.leanIn(dt, holds && phase < STANDS_UP && trunk !== null);
+    if (on[0] >= 1e-3) {
+      if (trunk && holds) this.look(trunk, dt);
+      this.bring(smooth(0, 1, on[0]), dt);
+    } else if (trunk) {
+      trunk.hips.getWorldPosition(low);
+      by.copy(shoulder).sub(low).setY(0).normalize();
+      // (A back that still leans goes round with it: at once, it threw the head to the other side.)
+      if (this.lean[0] !== 0) this.turnTo(by, dt);
+      this.out.copy(by);
+    }
+    this.firm =
+      smooth(COMES_ON[0], COMES_ON[1], phase) * (1 - smooth(DRAWS_OFF[0], DRAWS_OFF[1], phase));
+    if (trunk?.skin && this.firm > 0) {
+      this.keepBack(trunk.skin, dt);
+      this.stayOut(trunk.skin);
+      if (this.keepBack(trunk.skin, dt)) this.stayOut(trunk.skin);
+    }
     this.seen();
+  }
+
+  /** Towards the body its arm was too short for on the last frame, and back up. */
+  private leanIn(dt: number, holds: boolean): void {
+    const { lean } = this;
+    // (Held back from a body in its way, it comes forward again slowly.)
+    if (!holds) lean[1] = Math.min(0, lean[1]! + COMES_BACK * this.size() * dt);
+    const step = (holds ? LEAN_RATE : STANDS_RATE) * Math.max(1, this.size()) * dt;
+    lean[0] = Math.max(lean[0]! - step, Math.min(lean[0]! + step, lean[1]!));
+    this.tip(lean[0]);
+  }
+
+  /** Tip the back so that the shoulder goes `by` (m) towards whom it strikes. */
+  private tip(by: number): void {
+    if (by === 0 || !this.back) return;
+    this.arm[0].getWorldPosition(shoulder);
+    this.back.getWorldPosition(p);
+    aimBone(this.back, p, shoulder, q.copy(shoulder).addScaledVector(this.out, -by));
   }
 
   private seen(): void {
@@ -94,46 +216,214 @@ export class ClawReach {
   }
 
   /** Where on that body the claws land (world), from where the palm is now. */
-  private aimAt(trunk: Trunk): void {
+  private aimAt(trunk: Trunk, dt: number): void {
     trunk.hips.getWorldPosition(low);
     trunk.head.getWorldPosition(high);
     let out = SKIN * Math.min(1.2, low.distanceTo(high) / PERSON);
     const u = (palm.y - low.y) / Math.max(1e-3, high.y - low.y);
     if (u < 0 && trunk.legs) {
-      let least = Infinity;
-      for (let i = 0; i < trunk.legs.length; i++) {
-        const leg = trunk.legs[i]!;
-        for (let k = 0; k < 2; k++) {
-          leg[k]!.getWorldPosition(high);
-          leg[k + 1]!.getWorldPosition(low);
-          by.copy(low).sub(high);
-          const along = by.dot(p.copy(shoulder).setY(palm.y).sub(high)) / (by.lengthSq() || 1);
-          p.copy(high).addScaledVector(by, Math.min(1, Math.max(0, along)));
-          const d = p.distanceToSquared(shoulder);
-          if (d >= least) continue;
-          least = d;
-          to.copy(p);
-        }
-      }
+      this.onLeg(trunk.legs, palm.y);
+      // An arm does not fold up to a place right by its shoulder: that near, it lands lower down.
+      const flat = Math.max(0, Math.hypot(to.x - shoulder.x, to.z - shoulder.z) - LEG);
+      const fold = FOLDS * UPPER * this.size();
+      const down = Math.sqrt(Math.max(0, fold * fold - flat * flat));
+      if (shoulder.y - down < palm.y) this.onLeg(trunk.legs, shoulder.y - down);
       out = LEG;
     } else to.copy(low).lerp(high, Math.min(HIGHEST, Math.max(0, u)));
-    // On the side it is on already, but never round the back of the body.
-    by.set(palm.x - to.x, 0, palm.z - to.z);
-    const far = by.length();
-    const x = shoulder.x - to.x;
-    const z = shoulder.z - to.z;
-    if (far < 1e-3 || by.x * x + by.z * z < 0.3 * far * Math.hypot(x, z)) by.set(x, 0, z);
-    to.addScaledVector(by, out / (by.length() || 1));
+    // On the side it is on already, but no further round than its arm goes.
+    by.set(palm.x - to.x, 0, palm.z - to.z).normalize();
+    p.set(shoulder.x - to.x, 0, shoulder.z - to.z).normalize();
+    if (by.dot(p) < ROUND) {
+      const side = Math.sqrt(1 - ROUND * ROUND) * (p.z * by.x - p.x * by.z < 0 ? -1 : 1);
+      by.set(p.x * ROUND + p.z * side, 0, p.z * ROUND - p.x * side);
+    }
+    // A palm by the middle of a leg is on one side, then the other: the blow does not go to and fro.
+    if (this.aimed) this.turnTo(by, dt);
+    this.aimed = true;
+    this.out.copy(by);
+    to.addScaledVector(this.out, out);
+  }
+
+  /** From the way out it has to this one (level, unit; in place), no faster than it may turn. */
+  private turnTo(way: Vector3, dt: number): void {
+    const was = Math.atan2(this.out.z, this.out.x);
+    const turn = Math.atan2(way.z, way.x) - was;
+    const most = TURNS * dt;
+    const go = was + Math.max(-most, Math.min(most, Math.atan2(Math.sin(turn), Math.cos(turn))));
+    way.set(Math.cos(go), 0, Math.sin(go));
+  }
+
+  /** The place on the nearer of `legs` that is nearest to its shoulder's own, `height` up (to `to`). */
+  private onLeg(legs: NonNullable<Trunk['legs']>, height: number): void {
+    let least = Infinity;
+    let nearer = this.leg;
+    for (let i = 0; i < legs.length; i++) {
+      // (The other one only if it is nearer by more than a leg's width.)
+      const kept = this.leg < 0 || i === this.leg ? 0 : OTHER_LEG;
+      const leg = legs[i]!;
+      for (let k = 0; k < 2; k++) {
+        leg[k]!.getWorldPosition(high);
+        leg[k + 1]!.getWorldPosition(low);
+        by.copy(low).sub(high);
+        const along = by.dot(p.copy(shoulder).setY(height).sub(high)) / (by.lengthSq() || 1);
+        p.copy(high).addScaledVector(by, Math.min(1, Math.max(0, along)));
+        const d = p.distanceTo(shoulder) + kept;
+        if (d >= least) continue;
+        least = d;
+        nearer = i;
+        to.copy(p);
+      }
+    }
+    this.leg = nearer;
+  }
+
+  /**
+   * How far the hand (and `whole`: the forearm) has to go out for its first point to be on the skin
+   * (m; less than 0: in). That point goes to `q`. NaN: it does not meet the body.
+   */
+  private toSkin(skin: BodySkin, whole: boolean): number {
+    const [, elbow, hand] = this.arm;
+    const size = this.size();
+    // (Read from the bones as they are now, all brought up to date at once.)
+    elbow.updateWorldMatrix(true, true);
+    let most = Number.NaN;
+    for (let i = 0; i < this.fingers.length; i++) {
+      const [last, before] = this.fingers[i]!;
+      p.setFromMatrixPosition(last.matrixWorld);
+      by.setFromMatrixPosition(before.matrixWorld);
+      by.sub(p).multiplyScalar(-TIP);
+      p.add(by);
+      most = this.further(most, skin, FINGER * size, 1);
+    }
+    for (let i = 0; i < this.knuckles.length; i++) {
+      p.setFromMatrixPosition(this.knuckles[i]!.matrixWorld);
+      most = this.further(most, skin, KNUCKLE * size, 1);
+    }
+    p.copy(this.palm).applyMatrix4(hand.matrixWorld);
+    most = this.further(most, skin, FINGER * size, 1);
+    // The back of the hand, half-way to the wrist.
+    p.copy(this.palm).applyMatrix4(hand.matrixWorld);
+    p.lerp(by.setFromMatrixPosition(hand.matrixWorld), 0.5);
+    most = this.further(most, skin, BACK * size, 1);
+    if (!whole) return most;
+    for (let i = 0; i < FOREARM.length; i++) {
+      const u = FOREARM[i]!;
+      by.setFromMatrixPosition(elbow.matrixWorld);
+      p.setFromMatrixPosition(hand.matrixWorld);
+      p.sub(by).multiplyScalar(u).add(by);
+      // (It turns about the elbow: the wrist goes further than the point does.)
+      most = this.further(most, skin, THICK[i]! * size, Math.min(2, 1 / u));
+    }
+    return most;
+  }
+
+  private further(most: number, skin: BodySkin, thick: number, times: number): number {
+    const d = skin.toSkin(p, this.out, OFF, thick) * times;
+    if (Number.isNaN(d) || d <= most) return most;
+    q.copy(p).addScaledVector(this.out, d / times - thick);
+    return d;
+  }
+
+  private size(): number {
+    this.arm[0].getWorldPosition(shoulder);
+    return this.arm[1].getWorldPosition(p).distanceTo(shoulder) / UPPER;
+  }
+
+  /** Bring the palm to `to`. The hand turns with the forearm, so it needs a second look. */
+  private bringPalm(): void {
+    const hand = this.arm[2];
+    for (let i = 0; i < 2; i++) {
+      palm.copy(this.palm).applyMatrix4(hand.matrixWorld);
+      by.copy(to).sub(palm);
+      hand.getWorldPosition(palm);
+      bringWrist(this.arm, palm.add(by));
+    }
+  }
+
+  /** Its upper arm or its head in the body: the back gives way. */
+  private keepBack(skin: BodySkin, dt: number): boolean {
+    const { lean } = this;
+    const [upperArm, elbow] = this.arm;
+    const size = this.size();
+    let most = 0;
+    for (let i = 0; i < UPPER_ARM.length; i++) {
+      upperArm.getWorldPosition(by);
+      elbow.getWorldPosition(p);
+      p.sub(by).multiplyScalar(UPPER_ARM[i]!).add(by);
+      const d = skin.toSkin(p, this.out, 0.2, UPPER_THICK * size);
+      if (d > most) most = d;
+    }
+    if (this.head) {
+      p.copy(HEAD_AT).multiplyScalar(size);
+      this.head.localToWorld(p.divideScalar(by.setFromMatrixScale(this.head.matrixWorld).y));
+      const d = skin.toSkin(p, this.out, 0.2, HEAD_THICK * size);
+      if (d > most) most = d;
+    }
+    most = Math.min(most * this.firm, GIVES_WAY * size * dt, lean[0]! + LEANS * size);
+    if (!(most > 1e-3)) return false;
+    lean[0] = lean[0]! - most;
+    lean[1] = Math.min(lean[1]!, lean[0]);
+    this.tip(-most);
+    return true;
+  }
+
+  /** No part of the hand or the forearm is left in the body. */
+  private stayOut(skin: BodySkin): void {
+    // Only its forearm: the elbow swings clear first, and the hand may stay where it is.
+    const hand = this.toSkin(skin, false);
+    const whole = this.toSkin(skin, true);
+    if (whole > 1e-3 && !(hand > 1e-3)) {
+      this.arm[2].getWorldPosition(palm);
+      by.copy(this.out).multiplyScalar(ELBOW_OUT * this.firm * this.size());
+      bringWrist(this.arm, palm, by);
+    }
+    for (let i = 0; i < LOOKS; i++) {
+      const by = this.toSkin(skin, true) * this.firm;
+      if (!(by > 1e-3)) return;
+      this.arm[2].getWorldPosition(palm);
+      bringWrist(this.arm, palm.addScaledVector(this.out, by));
+    }
   }
 
   /** How far the palm has to go to land there. */
-  private look(trunk: Trunk): void {
+  private look(trunk: Trunk, dt: number): void {
     this.arm[0].getWorldPosition(shoulder);
     palm.copy(this.palm).applyMatrix4(this.arm[2].matrixWorld);
-    this.aimAt(trunk);
+    this.aimAt(trunk, dt);
     this.at.copy(to);
+    if (trunk.skin) {
+      // Put there and taken back: from where the hand is then, its fingers say how far it goes.
+      const from = this.start.copy(palm);
+      let short = 0;
+      upper.copy(this.arm[0].quaternion);
+      fore.copy(this.arm[1].quaternion);
+      for (let i = 0; i < LOOKS; i++) {
+        this.bringPalm();
+        const missed = palm.copy(this.palm).applyMatrix4(this.arm[2].matrixWorld).distanceTo(to);
+        const by = this.toSkin(trunk.skin, false);
+        // (A straight arm may point past the body: then it is short of where it was to go.)
+        short = Number.isNaN(by) ? missed : -by;
+        if (Number.isNaN(by)) break;
+        this.at.copy(q);
+        // From where it got to: a straight arm's palm is not there yet.
+        to.copy(palm).addScaledVector(this.out, by);
+        if (Math.abs(by) < 1e-3) break;
+      }
+      if (short > 0.004)
+        this.lean[1] = Math.min(LEANS * Math.max(1, this.size()), this.lean[0]! + GAIN * short);
+      // Whoever it leant towards may walk up to it: it straightens as they come.
+      const room = this.at.distanceTo(shoulder) - FOLDS * UPPER * this.size();
+      if (room < 0)
+        this.lean[1] = Math.max(-LEANS_BACK, Math.min(this.lean[1]!, this.lean[0]! + room));
+      this.arm[0].quaternion.copy(upper);
+      this.arm[1].quaternion.copy(fore);
+      this.arm[0].updateWorldMatrix(false, true);
+      palm.copy(from);
+    }
     this.moved.copy(to).sub(palm);
-    this.moved.multiplyScalar(Math.min(1, MOST / Math.max(1e-6, this.moved.length())));
+    this.moved.multiplyScalar(
+      Math.min(1, (MOST * Math.max(1, this.size())) / Math.max(1e-6, this.moved.length())),
+    );
   }
 
   private bring(share: number, dt: number): void {
@@ -143,13 +433,7 @@ export class ClawReach {
     const far = by.length();
     if (far > FASTEST * dt) to.copy(this.was).addScaledVector(by, (FASTEST * dt) / far);
     this.root.localToWorld(to);
-    // The hand turns with the forearm, so the palm needs a second look.
-    for (let i = 0; i < 2; i++) {
-      palm.copy(this.palm).applyMatrix4(hand.matrixWorld);
-      by.copy(to).sub(palm);
-      hand.getWorldPosition(palm);
-      bringWrist(this.arm, palm.add(by));
-    }
+    this.bringPalm();
   }
 
   private nearest(bodies: readonly { readonly trunk?: Trunk | null }[]): Trunk | null {

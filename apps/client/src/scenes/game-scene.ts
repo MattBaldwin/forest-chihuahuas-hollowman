@@ -31,7 +31,7 @@ import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import type { Trunk } from '../characters/arm-stop';
-import { easeOpacity, enemyOpacity, teammateOpacity } from '../camera/teammate-fade';
+import { easeOpacity, EnemyFade, enemyOpacity, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
 import { isCharacter, lampCeilingGaps } from '../engine/look/lamp-ceiling';
 import { nearBlackObjects } from '../engine/look/shade-walk';
@@ -570,6 +570,10 @@ export function createGameScene({
   };
   /** The camera's look direction for the fade's crosshair window, reused every frame. */
   const lookScratch = new Vector3();
+  const chestScratch = new Vector3();
+  const ownScratch = new Vector3();
+  const headScratch = new Vector3();
+  const faceScratch = new Vector3();
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
   let lighting: SceneLighting | null = null;
   let campfire: CampfireView | null = null;
@@ -584,6 +588,8 @@ export function createGameScene({
   const simFire = new SimFireFollower();
   let stopFireEvents = () => {};
   const fighters = new Map<EntityId, DrawnFighter>();
+  /** How far each enemy has faded out of the view. */
+  const enemyFades = new WeakMap<object, EnemyFade>();
   let gores: GoreLookup | null = null;
   const reducedMotion =
     typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -714,6 +720,9 @@ export function createGameScene({
   /** Whom the picture makes room for: the nearest, whoever they strike at, and the next. */
   const nearest = new Trading<EntityId>();
   const next = new Trading<EntityId>();
+  /** How tall someone is (m), if their kind says so. */
+  const tallness = (id: EntityId | null): number | undefined =>
+    id === null ? undefined : session?.mirror.get(id)?.combat?.body?.height;
   /**
    * Whether the camera takes its fighting view. Notes who the player trades blows with: swinging or
    * dodging with someone near, and for a moment after.
@@ -770,6 +779,8 @@ export function createGameScene({
       }
     cameraInput.foe = facing === null ? null : fighters.get(facing)?.root.position;
     cameraInput.other = next.with === null ? null : fighters.get(next.with)?.root.position;
+    cameraInput.foeTall = tallness(facing);
+    cameraInput.otherTall = tallness(next.with);
     const leaving =
       framing.leaving(framingView.buttons) && !swinging && !dodging && near > CHASED * CHASED;
     fightView.update(
@@ -876,7 +887,7 @@ export function createGameScene({
       followPeople?.(view);
       view.groundAt = groundAt;
       view.bodiesNear = () => foesOf(id);
-      view.swingAim = (strike, closing) =>
+      view.swingAim = (strike, closing, keep) =>
         aimStrike(
           strike,
           view.root.position,
@@ -884,6 +895,7 @@ export function createGameScene({
           foesOf(id),
           session?.mirror.get(id)?.combat?.body?.height,
           closing,
+          keep,
         );
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
@@ -1883,27 +1895,34 @@ export function createGameScene({
       const eye = camera.camera.position;
       const self = session?.welcome?.entityId;
       const downed = self !== undefined && session?.mirror.get(self)?.combat?.action === 'DEFEATED';
+      const own = self === undefined ? undefined : fighters.get(self)?.character;
+      const face = own?.headAt(faceScratch) ? faceScratch : undefined;
+      // Where their body is drawn: in a lunge it is well away from where they stand.
+      const body = local && own?.chestAt(ownScratch) ? ownScratch : local;
+      if (local) ownScratch.y = local.y;
       for (const f of fighters.values()) {
         if (f.id === self || !f.character) continue;
         const entity = session?.mirror.get(f.id);
         if (!entity) continue;
         let to = 1;
-        let edge = 0;
         if (entity.kind === 'PLAYER') {
           if (local && !shot && !directed)
             to = teammateOpacity(f.root.position, eye, local, meleeFor > 0);
         } else if (local && !shot && !directed) {
           const tall = entity.combat?.body?.height ?? PLAYER_HEIGHT;
-          to = enemyOpacity(f.root.position, tall, eye, local, downed);
-          const action = entity.combat?.action;
-          // Until the arm is back: who has just hurt the player must not melt away as they do.
-          if (action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK' || f.character.swinging)
-            edge = 1;
+          const chest = f.character.chestAt(chestScratch) ? chestScratch : undefined;
+          const head = f.character.headAt(headScratch) ? headScratch : undefined;
+          to = enemyOpacity(f.root.position, tall, eye, body ?? local, downed, chest, head, face);
         }
-        f.character.setInTheWay(
-          easeOpacity(f.character.inTheWay, to, dt),
-          easeOpacity(f.character.edge, edge, dt),
-        );
+        if (entity.kind === 'PLAYER') {
+          f.character.setInTheWay(easeOpacity(f.character.inTheWay, to, dt));
+          continue;
+        }
+        let fade = enemyFades.get(f.character);
+        if (!fade) enemyFades.set(f.character, (fade = new EnemyFade()));
+        const action = entity.combat?.action;
+        const strikes = action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK';
+        f.character.setInTheWay(fade.update(to, dt, strikes));
       }
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();
@@ -1930,10 +1949,11 @@ export function createGameScene({
         const sim = simFire.look(time, atmosphere.look.fire.radius);
         fire.radius = sim ? sim.radius : atmosphere.look.fire.radius;
         if (sim) fire.strength = sim.strength;
+        fire.embers = simFire.glow(time);
         const lightTime = steady ? 0 : time;
         lighting.upright = camera.portraitAmount;
         lighting.update(atmosphere.look, lightTime, camera.camera.position);
-        campfire.update(lightTime, fire.level, renderer.three.getPixelRatio());
+        campfire.update(lightTime, fire.level, renderer.three.getPixelRatio(), fire.embers);
         atmosphere.setFire(fire.position, fire.radius, fire.level);
       }
       // Last, so nothing aimed from the camera (the local beam) shakes with it.

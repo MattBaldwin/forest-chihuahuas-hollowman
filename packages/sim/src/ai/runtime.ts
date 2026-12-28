@@ -165,6 +165,8 @@ export interface AiRuntime {
   enemyIds(): { entity: number; enemyId: string }[];
   /** Why blows on an AI enemy do nothing now, if they do (`UNLIT`: hurt only in light). */
   immunity(eid: number): DamageImmunity | undefined;
+  /** Whether it strikes nobody who stands at (x, z): the safe ground of a fire it fears (#394). */
+  spares(eid: number, x: number, z: number): boolean;
   /** How fast an AI enemy may turn during an attack's wind-up, radians per second (#310). */
   attackTurnRate(eid: number): number | undefined;
   /** Every AI enemy, in id order. */
@@ -352,9 +354,14 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
   /** Whether `b`'s target stands in the safe ground of a burning fire `b` fears. */
   const sheltered = (b: Brain): boolean => {
-    const zone = b.def.fearsFire && b.target !== null ? (deps.fireZone?.() ?? null) : null;
-    const at = zone && view.position(b.target as number);
-    return !!at && Math.hypot(at.x - zone.x, at.z - zone.z) <= zone.radius;
+    const at = b.def.fearsFire && b.target !== null ? view.position(b.target) : null;
+    return !!at && spares(b, at.x, at.z);
+  };
+
+  /** Whether (x, z) is in the safe ground of a burning fire `b` fears: it strikes nobody there (#394). */
+  const spares = (b: Brain, x: number, z: number): boolean => {
+    const zone = b.def.fearsFire ? (deps.fireZone?.() ?? null) : null;
+    return !!zone && Math.hypot(x - zone.x, z - zone.z) <= zone.radius;
   };
 
   const turns: TurnRules<Brain> = {
@@ -368,7 +375,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     able(b) {
       if (b.def.flight || (b.state !== 'CHASE' && b.state !== 'ATTACK')) return false;
       if (b.watched && !b.def.ai.strikesWhileHeld) return false;
-      // Nobody in the light is struck, except by a blow already on its way (#394).
+      // Nobody in the light is struck (#394).
       if (!b.attacking && sheltered(b)) return false;
       const action = Combat.state[b.eid]?.action;
       return action !== 'STAGGER' && action !== 'DEFEATED';
@@ -1178,7 +1185,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
   /**
    * Pull a swing `eid` has under way, wind-up or strike, before it lands (#52: nothing strikes
-   * from inside the fire's keep-out). Its recovery, if any, is skipped too; nothing else changes.
+   * from inside the fire's keep-out, nor at anyone in the safe ground). Its recovery, if any, is skipped too; nothing else changes.
    */
   function pullBlow(eid: number): void {
     const c = Combat.state[eid];
@@ -1325,7 +1332,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const out = keepOut(b);
       const inside = out !== null && insideKeepOut(out, p.x, p.z);
       // Nor lands one it had started: the swing is pulled before any blow is dealt this tick.
-      if (inside) pullBlow(eid);
+      // Nor one at somebody who has got to the safe ground meanwhile (#394).
+      if (inside || (attacking && sheltered(b))) pullBlow(eid);
       // Held (watched, or pinned by a status) it stays frozen where it is, fire or not; the moment
       // it is free it walks out (the stalker rule wins: it never entered, the fire grew over it).
       const leaving = inside && !b.watched;
@@ -1673,6 +1681,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const b = brains.get(eid);
       if (!b || b.def.light.kind !== 'VULNERABLE_ONLY_IN') return undefined;
       return b.lit >= b.def.light.threshold ? undefined : 'UNLIT';
+    },
+    spares(eid, x, z) {
+      const b = brains.get(eid);
+      return b !== undefined && spares(b, x, z);
     },
     attackTurnRate(eid) {
       const b = brains.get(eid);

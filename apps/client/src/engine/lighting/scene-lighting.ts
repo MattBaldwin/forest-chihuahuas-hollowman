@@ -1,6 +1,7 @@
 import {
   type Camera,
   Color,
+  MathUtils,
   type Object3D,
   PointLight,
   type Scene,
@@ -79,6 +80,14 @@ const REACH = 2.2;
 const FIRE_DECAY = 0.35;
 /** …and it ends a little past there, so that what looks lit is safe. */
 const FIRE_REACH = 1.2;
+/**
+ * A fire that burnt out, while its embers glow (#394): the fire's own light, low over the coals. It
+ * shows them, the stones round them and a step of ground, and nothing that could look safe.
+ */
+const EMBERS = { kelvin: 1350, intensity: 4.5, reach: 1.45, down: 0.55 } as const;
+/** How much of a fire's light is its embers' (0..1): as the flame dies it goes over into theirs. */
+const embersShare = (s: { readonly embers: number; readonly strength: number }): number =>
+  s.embers > 0 ? s.embers / (s.embers + s.strength) : 0;
 const FLASHLIGHT_KELVIN = 5200;
 const PENUMBRA = 0.5;
 /** How the flashlight's spot falls off with distance (`LookSettings.flashlight.upright`). */
@@ -147,6 +156,8 @@ export class PointSource {
   radius: number;
   /** Output 0..1 (fuel); 0 is out. */
   strength = 1;
+  /** A fire that is out: how brightly its embers glow (0..1). */
+  embers = 0;
   /** Flicker × strength this frame, for flames and embers that pulse with the light. */
   level = 1;
   /** @internal */
@@ -473,17 +484,19 @@ export class SceneLighting {
       if (slot < 0) continue;
       const p = this.points[slot]!;
       p.position.set(src.request.x, src.request.y, src.request.z);
+      p.distance = src.radius * (src.kind === 'FIRE' ? FIRE_REACH : REACH);
       if (src.kind === 'FIRE') {
-        kelvinColor(look.fire.kelvin, p.color);
-        p.intensity = look.fire.intensity * src.level;
-        p.decay = FIRE_DECAY;
+        const w = embersShare(src);
+        kelvinColor(MathUtils.lerp(look.fire.kelvin, EMBERS.kelvin, w), p.color);
+        p.intensity = look.fire.intensity * src.level + EMBERS.intensity * src.embers * w;
+        p.decay = MathUtils.lerp(FIRE_DECAY, 2, w);
+        p.distance = MathUtils.lerp(p.distance, EMBERS.reach, w);
       } else {
         const style = POINT_STYLES[src.kind];
         kelvinColor(style.kelvin, p.color);
         p.intensity = style.intensity * src.level;
         p.decay = 2;
       }
-      p.distance = src.radius * (src.kind === 'FIRE' ? FIRE_REACH : REACH);
       if (p.castShadow) p.shadow.camera.far = p.distance;
     }
     // A shadowed slot nobody holds keeps its (unused) map instead of re-rendering it.
@@ -506,12 +519,16 @@ export class SceneLighting {
     const depth = s.kind === 'FIRE' ? look.fire.flicker : POINT_STYLES[s.kind].flicker;
     s.level = Math.max(0, s.strength * (1 + (s.flicker(time) - 1) * depth));
     const r = s.request;
-    r.on = s.strength > 0;
+    const w = s.kind === 'FIRE' ? embersShare(s) : 0;
+    r.on = s.strength > 0 || w > 0;
     r.x = s.position.x;
-    r.y = s.position.y;
+    r.y = s.position.y - EMBERS.down * w;
     r.z = s.position.z;
     // A low fire counts as a full one: its light shows the safe ground, so no lamp takes its place.
-    r.radius = s.kind === 'FIRE' ? Math.max(s.radius, look.fire.radius) : s.radius;
+    r.radius =
+      s.kind === 'FIRE'
+        ? MathUtils.lerp(Math.max(s.radius, look.fire.radius), EMBERS.reach, w)
+        : s.radius;
   }
 
   dispose(): void {
