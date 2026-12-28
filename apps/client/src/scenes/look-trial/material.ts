@@ -243,7 +243,7 @@ ${
 // stays solid: this follows where the camera is, so a branch half see-through could last. Only the
 // thread that is left in the end melts, a few millimetres of it.
 if ( aWind > 0.0 ) {
-  float thick = smoothstep( 0.45, 0.95, ltHeld( ( ltModel * vec4( transformed, 1.0 ) ).xyz, ltModel[ 3 ].xyz ) );
+  float thick = ltHeld( ( ltModel * vec4( transformed, 1.0 ) ).xyz, ltModel[ 3 ].xyz );
   thick *= ltTurn( 0.5 );
   transformed -= normal * aWind * ( 1.0 - thick );
   vLtKeep *= smoothstep( 0.02, 0.3, thick );
@@ -370,10 +370,11 @@ float ltBough( vec3 p ) {
 // further out goes too, or its last sprays would hang in the air.
 float ltHeld( vec3 p, vec3 foot ) {
   float least = ltBough( p );
-  if ( distance( p, cameraPosition ) > 10.0 ) return least;
+  if ( distance( p, cameraPosition ) > 10.0 ) return 1.0;
   vec3 root = vec3( foot.x, p.y, foot.z );
   for ( int i = 1; i < 5; i ++ ) least = min( least, ltBough( mix( root, p, 0.2 * float( i ) ) ) );
-  return least;
+  // Needles and wood by one measure, so neither outlasts the other.
+  return smoothstep( 0.45, 0.95, least );
 }`;
 /** How much is left of what stands at `foot`, and of what is rooted against it (`Openings`). */
 const KEEP = /* glsl */ `
