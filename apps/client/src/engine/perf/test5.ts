@@ -21,6 +21,8 @@ import {
   clocksPlan,
   showClocksCard,
 } from './clocks-test';
+import { warmQueueWanted } from '../pipeline-warm';
+import { firstSecondsText, inputOpenAt, recordFirstSeconds } from './first-seconds';
 import type { PerfMonitor } from './perf-monitor';
 
 export const TEST5 = 'Speed test 5';
@@ -46,6 +48,12 @@ export const TEST5_KEY = 'fch.test5.first';
 
 /** The test's options, for `startWith` (the menu's button), as the other speed tests'. */
 export const test5Search = (scale = 0.8): string => `?bench=test5&dynres=${scale}&grass=opaque`;
+
+/** The same with the warm-up queue off (#353), to compare a phone's first seconds once. */
+export const test5QueueOffSearch = (): string => `${test5Search()}&warmqueue=off`;
+
+/** The card's name for the first seconds after the loading screen (#353). */
+export const FIRST_5_S = 'first 5 s';
 
 const withParam = (search: string, key: string, value: string): string => {
   const p = new URLSearchParams(search);
@@ -110,6 +118,7 @@ export function part2Notice(doc: Document): HTMLElement {
 export function test5Done(
   tab: Test5Tab,
   show: typeof showClocksCard = showClocksCard,
+  firstSeconds: () => string | null = () => null,
 ): (result: ClocksResult, env: Record<string, string>, doc: Document) => void {
   const again = () => {
     const p = new URLSearchParams(tab.search());
@@ -117,7 +126,10 @@ export function test5Done(
     tab.restart(`?${p.toString()}`);
   };
   return (result, env, doc) => {
+    // This half's first seconds after the loading screen (#353): one line on the card.
+    const seconds = firstSeconds();
     if (!farTrees(tab.search())) {
+      if (seconds) env = { ...env, [FIRST_5_S]: seconds };
       if (tab.keep({ result, env })) {
         part2Notice(doc);
         setTimeout(() => tab.restart(withParam(tab.search(), 'trees', 'far')), PART_2_NOTICE_MS);
@@ -132,16 +144,19 @@ export function test5Done(
     }
     const first = tab.take();
     if (!first) {
-      show(
-        doc,
-        result,
-        { ...env },
-        { title: TEST5, note: 'trees=far half only: the first half was lost', again },
-      );
+      show(doc, result, seconds ? { ...env, [FIRST_5_S]: seconds } : { ...env }, {
+        title: TEST5,
+        note: 'trees=far half only: the first half was lost',
+        again,
+      });
       return;
     }
     // Part 2's own opening (first frame and can-move with trees=far), beside part 1's.
-    const note = env.opening ? `opening, ${FAR}: ${env.opening}` : undefined;
+    const note =
+      [
+        ...(env.opening ? [`opening, ${FAR}: ${env.opening}`] : []),
+        ...(seconds ? [`${FIRST_5_S}, ${FAR}: ${seconds}`] : []),
+      ].join('; ') || undefined;
     show(doc, first.result, first.env, { title: TEST5, far: result, again, note });
   };
 }
@@ -156,6 +171,10 @@ export function speedTest5(
   // Part 2: said from the first moment of the page, through the loading, until the banner.
   const notice = far ? part2Notice(opts.doc ?? document) : null;
   if (notice) notice.textContent = `${PART_2_RUNNING}: loading. Keep the phone open`;
+  // Every frame from now until 5 s after the loading screen lets taps through (#353).
+  const frames = recordFirstSeconds();
+  const firstSeconds = () =>
+    firstSecondsText(frames.frames, inputOpenAt(), warmQueueWanted(tab.search()));
   return new ClocksTest({
     ...opts,
     plan: (io, fastMs) =>
@@ -167,6 +186,6 @@ export function speedTest5(
         name: far ? PART_2_RUNNING : TEST5,
       }),
     started: () => notice?.remove(),
-    done: test5Done(tab),
+    done: test5Done(tab, showClocksCard, firstSeconds),
   });
 }

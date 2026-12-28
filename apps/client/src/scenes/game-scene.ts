@@ -1427,7 +1427,7 @@ export function createGameScene({
               shapes: !!trial,
             });
             warm = await (guard ? guard.race(warming) : warming);
-            if (warm?.undrawn.length && warmQueueWanted(location.search))
+            if (warm?.undrawn.length && warmQueueWanted(pageSearch()))
               warmQueue = new PipelineWarmQueue(
                 renderer.three,
                 scene,

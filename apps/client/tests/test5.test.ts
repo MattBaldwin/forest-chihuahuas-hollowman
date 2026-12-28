@@ -26,7 +26,9 @@ import {
   PART_2_RUNNING,
   type Test5Tab,
   speedTest5,
+  FIRST_5_S,
   test5Done,
+  test5QueueOffSearch,
   test5Search,
 } from '../src/engine/perf/test5';
 import { soloBots } from '../src/net/solo-bots';
@@ -151,6 +153,49 @@ describe('speed test 5 (#412)', () => {
     expect(off.size).toBe(0);
     expect(said.some((s) => s.startsWith('Speed test 5 (2/2): order=near'))).toBe(true);
     expect(said.some((s) => s.includes('(3/'))).toBe(false);
+  });
+
+  it("puts each half's first 5 s on the card, and keeps the queue switch through the restart (#353)", async () => {
+    const show = vi.fn();
+    const first = tab(test5QueueOffSearch());
+    expect(new URLSearchParams(first.now).get('warmqueue')).toBe('off');
+    const { doc } = fakeDoc();
+    const one = await clocksPlan(phone(10).io, { cases: TEST5_CASES, hold: false });
+    vi.useFakeTimers();
+    try {
+      test5Done(first, show, () => 'longest 120 ms, 1 of 300 over 100 ms, warm queue off')(
+        one,
+        { preset: 'MEDIUM' },
+        doc,
+      );
+      vi.advanceTimersByTime(PART_2_NOTICE_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(new URLSearchParams(first.restarts[0]).get('warmqueue')).toBe('off');
+    const second = tab(first.restarts[0]!, first.kept);
+    const two = await clocksPlan(phone(10).io, {
+      cases: TEST5_FAR_CASES,
+      hold: false,
+      budget: TEST5_FAR_BUDGET_S,
+    });
+    test5Done(second, show, () => 'longest 90 ms, 0 of 300 over 100 ms, warm queue off')(
+      two,
+      { preset: 'MEDIUM', opening: 'tap › can-move 2.0' },
+      doc,
+    );
+    const [, , env, more] = show.mock.calls[0]! as [
+      unknown,
+      unknown,
+      Record<string, string>,
+      { note: string },
+    ];
+    expect(env[FIRST_5_S]).toBe('longest 120 ms, 1 of 300 over 100 ms, warm queue off');
+    expect(more.note).toBe(
+      `opening, ${FAR}: tap › can-move 2.0; ${FIRST_5_S}, ${FAR}: longest 90 ms, 0 of 300 over 100 ms, warm queue off`,
+    );
+    // One line each in the card's text.
+    expect(clocksText(one, env, more)).toContain(`${FIRST_5_S}: longest 120 ms`);
   });
 
   it('keeps the first half, starts again with trees=far, then shows one card of both', async () => {
