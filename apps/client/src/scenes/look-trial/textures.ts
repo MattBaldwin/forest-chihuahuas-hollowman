@@ -8,6 +8,7 @@ import {
   RGBAFormat,
   type Texture,
 } from 'three';
+import type { Parts } from './parts';
 
 /** The trial's textures, all painted here in code (#315): no files to download. */
 
@@ -363,36 +364,32 @@ function value(u: number, v: number, nx: number, ny: number, s: number): number 
   const fy = y - yi;
   const sx = fx * fx * (3 - 2 * fx);
   const sy = fy * fy * (3 - 2 * fy);
-  const at = (i: number, j: number) => hash2(wrap(xi + i, nx), wrap(yi + j, ny), s);
+  const x0 = wrap(xi, nx);
+  const y0 = wrap(yi, ny);
+  const x1 = x0 + 1 === nx ? 0 : x0 + 1;
+  const y1 = y0 + 1 === ny ? 0 : y0 + 1;
   return (
-    (at(0, 0) * (1 - sx) + at(1, 0) * sx) * (1 - sy) + (at(0, 1) * (1 - sx) + at(1, 1) * sx) * sy
+    (hash2(x0, y0, s) * (1 - sx) + hash2(x1, y0, s) * sx) * (1 - sy) +
+    (hash2(x0, y1, s) * (1 - sx) + hash2(x1, y1, s) * sx) * sy
   );
 }
 
-/** Tiling cells: distance to the nearest point, to the second, and the nearest one's own number. */
-function cell(u: number, v: number, nx: number, ny: number, s: number): [number, number, number] {
+/** Tiling cells: distance to the nearest point. */
+function cell(u: number, v: number, nx: number, ny: number, s: number): number {
   const x = u * nx;
   const y = v * ny;
   const xi = Math.floor(x);
   const yi = Math.floor(y);
-  let d1 = 9;
-  let d2 = 9;
-  let id = 0;
+  let best = 81;
   for (let j = -1; j <= 1; j++)
     for (let i = -1; i <= 1; i++) {
       const cx = wrap(xi + i, nx);
       const cy = wrap(yi + j, ny);
-      const d = Math.hypot(
-        xi + i + 0.15 + 0.7 * hash2(cx, cy, s) - x,
-        yi + j + 0.15 + 0.7 * hash2(cx, cy, s + 1) - y,
-      );
-      if (d < d1) {
-        d2 = d1;
-        d1 = d;
-        id = hash2(cx, cy, s + 2);
-      } else if (d < d2) d2 = d;
+      const dx = xi + i + 0.15 + 0.7 * hash2(cx, cy, s) - x;
+      const dy = yi + j + 0.15 + 0.7 * hash2(cx, cy, s + 1) - y;
+      best = Math.min(best, dx * dx + dy * dy);
     }
-  return [d1, d2, id];
+  return Math.sqrt(best);
 }
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const step = (a: number, b: number, v: number) => {
@@ -400,16 +397,26 @@ const step = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 
-function detail(size: number, slope: number, height: Field, tone: Field): Texture {
+/** A field that also knows what `base` is there. */
+type On = (u: number, v: number, base: number) => number;
+
+/** `base` is worked out once a texel, for both the height and the tone. */
+function detail(size: number, slope: number, base: Field, tone: On, height?: On): Texture {
   const h = new Float32Array(size * size);
+  const under = new Float64Array(size * size);
   for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) h[y * size + x] = height((x + 0.5) / size, (y + 0.5) / size);
+    for (let x = 0; x < size; x++) {
+      const [u, v] = [(x + 0.5) / size, (y + 0.5) / size];
+      const b = (under[y * size + x] = base(u, v));
+      h[y * size + x] = height ? height(u, v, b) : b;
+    }
   const d = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
-      const at = (i: number, j: number) => h[wrap(y + j, size) * size + wrap(x + i, size)]!;
+      const at = (i: number, j: number) =>
+        h[((y + j + size) % size) * size + ((x + i + size) % size)]!;
       const k = (y * size + x) * 4;
-      d[k] = clamp01(tone((x + 0.5) / size, (y + 0.5) / size)) * 255;
+      d[k] = clamp01(tone((x + 0.5) / size, (y + 0.5) / size, under[y * size + x]!)) * 255;
       d[k + 1] = clamp01(at(0, 0)) * 255;
       d[k + 2] = clamp01(0.5 + (at(-1, 0) - at(1, 0)) * slope) * 255;
       d[k + 3] = clamp01(0.5 + (at(0, -1) - at(0, 1)) * slope) * 255;
@@ -450,10 +457,7 @@ export function barkDetail(): Texture {
     const furrow = Math.max(furrows(u, v, 11, 0.12, 3), 0.55 * furrows(u + 0.03, v, 19, 0.16, 13));
     return (1 - furrow) * (0.66 + 0.34 * value(u, v, 34, 9, 7));
   };
-  return detail(512, 2.6, h, (u, v) => {
-    const t = h(u, v);
-    return 0.2 + 0.62 * t + 0.16 * (value(u, v, 5, 3, 21) - 0.5);
-  });
+  return detail(512, 2.6, h, (u, v, t) => 0.2 + 0.62 * t + 0.16 * (value(u, v, 5, 3, 21) - 0.5));
 }
 
 /** Birch: smooth, pale, with dark sideways scars. */
@@ -470,7 +474,7 @@ export function plateDetail(): Texture {
     );
     return (1 - furrow) * (0.7 + 0.3 * value(u, v, 48, 9, 45));
   };
-  return detail(512, 2, h, (u, v) => 0.33 + 0.26 * h(u, v) + 0.12 * (value(u, v, 9, 5, 51) - 0.5));
+  return detail(512, 2, h, (u, v, t) => 0.33 + 0.26 * t + 0.12 * (value(u, v, 9, 5, 51) - 0.5));
 }
 
 export function birchDetail(): Texture {
@@ -480,17 +484,17 @@ export function birchDetail(): Texture {
       [3, 26, 5, 0.16],
       [6, 48, 9, 0.12],
     ] as const) {
-      const [d] = cell(u, v, nx, ny, s);
-      const on = hash2(Math.floor(v * ny), 7, s) > 0.45 ? 1 : 0;
-      m = Math.max(m, on * (1 - step(w, w * 2.1, d)));
+      if (hash2(Math.floor(v * ny), 7, s) > 0.45)
+        m = Math.max(m, 1 - step(w, w * 2.1, cell(u, v, nx, ny, s)));
     }
     return m;
   };
   return detail(
     512,
     1.1,
-    (u, v) => 0.8 - 0.4 * scar(u, v) + 0.1 * value(u, v, 6, 24, 3),
-    (u, v) => 0.58 - 0.4 * scar(u, v) + 0.2 * (value(u, v, 5, 14, 8) - 0.5),
+    scar,
+    (u, v, m) => 0.58 - 0.4 * m + 0.2 * (value(u, v, 5, 14, 8) - 0.5),
+    (u, v, m) => 0.8 - 0.4 * m + 0.1 * value(u, v, 6, 24, 3),
   );
 }
 
@@ -513,10 +517,14 @@ export function rockDetail(): Texture {
   const crack: Field = (u, v) => {
     let deep = 0;
     for (const [x, y, x1, y1, w] of cracks) {
-      const [dx, dy] = [x1 - x, y1 - y];
+      const dx = x1 - x;
+      const dy = y1 - y;
       for (const a of [-1, 0, 1])
         for (const b of [-1, 0, 1]) {
-          const [px, py] = [u + a - x, v + b - y];
+          const px = u + a - x;
+          const py = v + b - y;
+          if (px < Math.min(0, dx) - w || px > Math.max(0, dx) + w) continue;
+          if (py < Math.min(0, dy) - w || py > Math.max(0, dy) + w) continue;
           const t = clamp01((px * dx + py * dy) / (dx * dx + dy * dy));
           deep = Math.max(deep, 1 - Math.hypot(px - dx * t, py - dy * t) / w);
         }
@@ -531,12 +539,7 @@ export function rockDetail(): Texture {
       (0.3 + 0.45 * value(u, v, 4, 4, 5) + 0.45 * grain - 0.12 * pit) * (1 - 0.85 * crack(u, v))
     );
   };
-  return detail(
-    512,
-    1.9,
-    h,
-    (u, v) => 0.18 + 0.62 * h(u, v) + 0.12 * (value(u, v, 40, 40, 6) - 0.5),
-  );
+  return detail(512, 1.9, h, (u, v, t) => 0.18 + 0.62 * t + 0.12 * (value(u, v, 40, 40, 6) - 0.5));
 }
 
 /** Stamp shapes on a wrapping canvas, then read tone and height from it. */
@@ -547,7 +550,7 @@ function stamped(size: number, slope: number, paint: (g: Ctx, size: number) => v
   const read = (u: number, v: number) =>
     src[(Math.min(size - 1, (v * size) | 0) * size + Math.min(size - 1, (u * size) | 0)) * 4]! /
     255;
-  return detail(size, slope, read, read);
+  return detail(size, slope, read, (_u, _v, t) => t);
 }
 const wrapped = (
   size: number,
@@ -665,4 +668,26 @@ export function dirtDetail(): Texture {
     }
     g.globalAlpha = 1;
   });
+}
+
+const PAINTS = {
+  dirt: dirtDetail,
+  litter: litterDetail,
+  turf: turfDetail,
+  leaves: leafAtlas,
+  bark: barkDetail,
+  birch: birchDetail,
+  rock: rockDetail,
+  plates: plateDetail,
+} satisfies Record<string, () => Texture>;
+export type Painted = Record<keyof typeof PAINTS, Texture>;
+
+/** Paints all that the forest needs, one picture at a time. */
+export function* painting(): Parts<Painted> {
+  const out: Partial<Painted> = {};
+  for (const [name, paint] of Object.entries(PAINTS)) {
+    out[name as keyof Painted] = paint();
+    yield;
+  }
+  return out as Painted;
 }

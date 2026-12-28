@@ -39,11 +39,39 @@ export class Builder {
 
   /** Smooth normals from the faces, for shapes that have no formula for theirs. */
   smoothNormals(from = 0): void {
-    const g = this.geometry();
-    g.computeVertexNormals();
-    const n = g.attributes.normal!.array;
-    for (let i = from * 3; i < n.length; i++) this.normal[i] = n[i]!;
-    g.dispose();
+    const { index, position, normal } = this;
+    // Rounded as the mesh will hold them, or the same shape would get slightly other normals.
+    const p = Float32Array.from({ length: position.length - from * 3 }, (_, i) =>
+      Number(position[from * 3 + i]),
+    );
+    const sum = new Float32Array(p.length);
+    // Only what was added since `from`: a shape is made of many parts, and each one asks for this.
+    let first = index.length;
+    while (first > 0 && Math.max(index[first - 1]!, index[first - 2]!, index[first - 3]!) >= from)
+      first -= 3;
+    for (let i = first; i < index.length; i += 3) {
+      const a = (index[i]! - from) * 3;
+      const b = (index[i + 1]! - from) * 3;
+      const c = (index[i + 2]! - from) * 3;
+      const [ax, ay, az] = [p[c]! - p[b]!, p[c + 1]! - p[b + 1]!, p[c + 2]! - p[b + 2]!];
+      const [bx, by, bz] = [p[a]! - p[b]!, p[a + 1]! - p[b + 1]!, p[a + 2]! - p[b + 2]!];
+      const x = ay * bz - az * by;
+      const y = az * bx - ax * bz;
+      const z = ax * by - ay * bx;
+      for (let k = 0; k < 3; k++) {
+        const o = k === 0 ? a : k === 1 ? b : c;
+        sum[o]! += x;
+        sum[o + 1]! += y;
+        sum[o + 2]! += z;
+      }
+    }
+    for (let i = 0; i < sum.length; i += 3) {
+      const [x, y, z] = [sum[i]!, sum[i + 1]!, sum[i + 2]!];
+      const k = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+      normal[from * 3 + i] = Math.fround(x * k);
+      normal[from * 3 + i + 1] = Math.fround(y * k);
+      normal[from * 3 + i + 2] = Math.fround(z * k);
+    }
   }
 
   geometry(): BufferGeometry {
