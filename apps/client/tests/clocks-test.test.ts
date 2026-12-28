@@ -8,6 +8,7 @@ import {
   Scene,
 } from 'three';
 import { overlayQuery } from '../src/engine/perf/overlay-query';
+import { gameLoadStages } from '../src/engine/perf/load-marks';
 import { describe, expect, it } from 'vitest';
 import {
   AFTER_HOLD_S,
@@ -20,6 +21,7 @@ import {
   backFast,
   clocksPlan,
   fastScript,
+  openingText,
   pool,
   runs,
   type Bin,
@@ -406,5 +408,25 @@ describe('the clock test (#412, speed test 4)', () => {
     expect(geometry.drawRange).toEqual({ start: 0, count: 18 });
     parts.set('plantTrisHalf', true);
     expect(geometry.drawRange).toEqual({ start: 0, count: Infinity });
+  });
+
+  it('writes the opening by the marks the game made, from load-start', () => {
+    const marks: Record<string, number> = {
+      'fch:game:load-start': 1000,
+      'fch:game:connected': 1400,
+      'fch:game:worldgen': 3100,
+      'fch:game:first-frame': 10_800,
+    };
+    const stages = gameLoadStages((name) =>
+      marks[name] === undefined ? [] : [{ startTime: marks[name]! }],
+    );
+    expect(stages).toEqual([
+      { phase: 'load-start', ms: 0 },
+      { phase: 'connected', ms: 400 },
+      { phase: 'worldgen', ms: 2100 },
+      { phase: 'first-frame', ms: 9800 },
+    ]);
+    expect(openingText(stages)).toBe('connected 0.4 s · worldgen 2.1 s · first-frame 9.8 s');
+    expect(openingText(gameLoadStages(() => []))).toBe('not marked');
   });
 });

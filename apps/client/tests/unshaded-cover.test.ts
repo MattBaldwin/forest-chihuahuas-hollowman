@@ -14,7 +14,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { unshadedCover } from '../src/scenes/look-trial/flag';
 import { trialMaterial } from '../src/scenes/look-trial/material';
-import { sceneParts } from '../src/scenes/scene-parts';
+import { farShade, sceneParts } from '../src/scenes/scene-parts';
 
 const compiled = (unshaded: boolean) => {
   const m = trialMaterial({ leaves: new Texture(), through: 0.7, wind: true, unshaded });
@@ -94,5 +94,45 @@ describe('unshaded ground cover (#412)', () => {
     parts.set('coverShaded', false);
     expect(cover.material).toBe(twin);
     parts.set('coverShaded', true);
+  });
+
+  it('keeps nine shadow samples near and takes one from 15 m on, on its own program', () => {
+    const leaves = compiled(false).m;
+    const cover = new InstancedMesh(new BoxGeometry(1, 0.5, 1), leaves, 10);
+    const crown = new InstancedMesh(new BoxGeometry(1, 12, 1), leaves, 10);
+    const plants = new Group().add(cover, crown);
+    const parts = sceneParts({
+      three: { shadowMap: {} } as never,
+      scene: new Group().add(plants),
+      plants: () => [plants],
+      people: () => [],
+      scale: () => 1,
+      setScale: () => undefined,
+      setPost: () => undefined,
+      setSimulation: () => undefined,
+      setMessages: () => undefined,
+    });
+    parts.set('coverFarShade', false);
+    const twin = cover.material as MeshLambertMaterial;
+    expect(crown.material).toBe(leaves);
+    const shader = {
+      vertexShader: ShaderChunk.meshlambert_vert,
+      fragmentShader: ShaderChunk.meshlambert_frag,
+      uniforms: {},
+    } as unknown as WebGLProgramParametersWithUniforms;
+    twin.onBeforeCompile(shader, null as never);
+    const lit = compiled(false).shader;
+    // The forest's own filter, as it is, within 15 m; one sample beyond; nothing else changed.
+    expect(farShade(lit.fragmentShader)).toBe(shader.fragmentShader);
+    expect(shader.fragmentShader).toContain(
+      'if ( length( vViewPosition ) > 15.0 ) shadow = texture( shadowMap, shadowCoord.xyz );',
+    );
+    expect(shader.fragmentShader.match(/shadow \+= wu\[ i \]/g)).toHaveLength(1);
+    expect(shader.vertexShader).toBe(lit.vertexShader);
+    expect(twin.customProgramCacheKey()).toBe(`${leaves.customProgramCacheKey()}|far-shade`);
+    parts.set('coverFarShade', true);
+    expect(cover.material).toBe(leaves);
+    // If the forest's filter changes, the row says so instead of measuring nothing.
+    expect(() => farShade('void main() {}')).toThrow('shadow filter');
   });
 });

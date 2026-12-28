@@ -86,6 +86,7 @@ export const PART_LABEL: Record<PartCase, string> = {
   plantsStill: 'Plants without wind',
   plantTrisHalf: 'Plants at half their triangles, same draws',
   coverShaded: 'Cover without shadow lookups',
+  coverFarShade: 'Cover: one shadow sample from 15 m',
 };
 
 /** Standing in the game before the first block: its first half minute is not like the rest. */

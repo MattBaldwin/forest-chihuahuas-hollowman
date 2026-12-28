@@ -25,6 +25,7 @@ import { pageSearch, startWith } from '../../page-search';
 import { quantile } from './quantile';
 import type { FrameSample, PerfMonitor } from './perf-monitor';
 import { gpuName } from './device-info';
+import { gameLoadStages } from './load-marks';
 import {
   sceneDirector,
   type DirectorContext,
@@ -501,6 +502,8 @@ export class ClocksTest {
       gpu: gpuName(gl)
         .replace(/^ANGLE \((.*)\)$/, '$1')
         .slice(0, 40),
+      // The opening, from load-start, by the game's own marks (made before the test began).
+      opening: openingText(gameLoadStages()),
     };
     console.info('[clocks]', JSON.stringify({ env, result }));
     showClocksCard(this.doc, result, env);
@@ -532,6 +535,15 @@ const holdText = (h: Hold) =>
   h.skipped
     ? `skipped (${h.skipped})`
     : `${h.backAt === null ? `not back in ${h.bins.length} s` : `back after ${h.backAt + 1} s`}; as is after: fast ${h.afterFast}/${h.after.length} s`;
+
+/** The opening's stages, from the marks the game made: "connected 0.4 s · … · first-frame 9.8 s". */
+export const openingText = (stages: readonly { phase: string; ms: number }[]): string =>
+  stages.length
+    ? stages
+        .filter((s) => s.phase !== 'load-start')
+        .map((s) => `${s.phase} ${(s.ms / 1000).toFixed(1)} s`)
+        .join(' · ')
+    : 'not marked';
 
 const hiddenText = (r: ClocksResult) =>
   r.hiddenS > 0 ? `page hidden ${r.hiddenS} s, not counted` : 'page never hidden';

@@ -61,7 +61,12 @@ export type ScenePart =
    * The clock test: ground cover without shadow lookups while off, as `&cover=unshaded` draws it
    * (its own material, the shadow code compiled out); the crowns keep theirs.
    */
-  | 'coverShaded';
+  | 'coverShaded'
+  /**
+   * The clock test: ground cover with its nine-tap shadow filter only within `NEAR_SHADE_M`, one
+   * hardware sample beyond, while off (the forest lane measured under 0.1 % of pixels changed).
+   */
+  | 'coverFarShade';
 
 export interface SceneParts {
   set(part: ScenePart, on: boolean): void;

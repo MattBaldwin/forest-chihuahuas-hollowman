@@ -40,3 +40,20 @@ export function onGameLoadMark(listener: (phase: GameLoadPhase) => void): () => 
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
+
+/**
+ * The latest game's opening as it was marked: each phase's time from `load-start` (ms, rounded),
+ * in order, those not marked left out. Reads the marks only (#412: the speed test's card).
+ */
+export function gameLoadStages(
+  entries: (name: string) => readonly { startTime: number }[] = (name) =>
+    typeof performance === 'undefined' ? [] : performance.getEntriesByName(name, 'mark'),
+): { phase: GameLoadPhase; ms: number }[] {
+  const at = (p: GameLoadPhase) => entries(PREFIX + p).at(-1)?.startTime;
+  const start = at('load-start');
+  if (start === undefined) return [];
+  return GAME_LOAD_PHASES.flatMap((phase) => {
+    const t = at(phase);
+    return t === undefined ? [] : [{ phase, ms: Math.round(t - start) }];
+  });
+}

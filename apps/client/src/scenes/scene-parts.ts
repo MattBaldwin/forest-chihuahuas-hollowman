@@ -66,6 +66,37 @@ export function unshadedTwin(from: Material): Material {
   return twin;
 }
 
+/** Within this distance (m) cover keeps the forest's nine-tap shadow filter (`coverFarShade`). */
+export const NEAR_SHADE_M = 15;
+const NINE_TAPS = `    shadow = 0.0;
+    for ( int j = 0; j < 3; j ++ )
+      for ( int i = 0; i < 3; i ++ )
+        shadow += wu[ i ] * wv[ j ] * texture( shadowMap, vec3( base + vec2( du[ i ], dv[ j ] ), shadowCoord.z ) );
+    shadow /= 144.0;`;
+
+/** The forest's shadow filter with one hardware sample instead of nine beyond `NEAR_SHADE_M`. */
+export function farShade(fragmentShader: string): string {
+  if (!fragmentShader.includes(NINE_TAPS)) throw new Error('the forest changed its shadow filter');
+  return fragmentShader.replace(
+    NINE_TAPS,
+    `    if ( length( vViewPosition ) > ${NEAR_SHADE_M.toFixed(1)} ) shadow = texture( shadowMap, shadowCoord.xyz );
+    else {
+${NINE_TAPS}
+    }`,
+  );
+}
+
+/** The same material with its shadow filter cheap from `NEAR_SHADE_M` on: its own program. */
+export function farShadeTwin(from: Material): Material {
+  const twin = new (from.constructor as new () => Material)().copy(from);
+  twin.onBeforeCompile = (shader, renderer) => {
+    from.onBeforeCompile(shader, renderer);
+    shader.fragmentShader = farShade(shader.fragmentShader);
+  };
+  twin.customProgramCacheKey = () => `${from.customProgramCacheKey()}|far-shade`;
+  return twin;
+}
+
 /**
  * A plant's vertex shader without its wind: the wind's sway is multiplied by nothing, so the
  * compiler drops the work that makes it (the speed test's `plantsStill`).
@@ -132,8 +163,14 @@ export function sceneParts(deps: ScenePartsDeps): SceneParts {
   /** Each stilled material's own compile hooks, given back. */
   const stilled = new Map<Material, Pick<Material, 'onBeforeCompile' | 'customProgramCacheKey'>>();
   /** Each unshaded cover mesh's own material, and the unshaded twin of each material. */
-  const unshadedFrom = new Map<Mesh, Mesh['material']>();
-  const unshadedOf = new Map<Material, Material>();
+  const twinned = {
+    coverShaded: new Map<Mesh, Material>(),
+    coverFarShade: new Map<Mesh, Material>(),
+  };
+  const twinsOf = {
+    coverShaded: new Map<Material, Material>(),
+    coverFarShade: new Map<Material, Material>(),
+  };
   /** Each halved geometry's own draw range, given back. */
   const halved = new Map<BufferGeometry, { start: number; count: number }>();
   const plantMaterials = () => {
@@ -329,26 +366,29 @@ export function sceneParts(deps: ScenePartsDeps): SceneParts {
           }
           return;
         case 'coverShaded':
+        case 'coverFarShade': {
+          const from = twinned[part];
           if (!on) {
             const box = new Box3();
             for (const o of meshesUnder(deps.plants(), (x) => isGroundCover(x, box))) {
               const mesh = o as Mesh;
-              if (unshadedFrom.has(mesh) || Array.isArray(mesh.material)) continue;
-              const from = mesh.material as Material;
-              let twin = unshadedOf.get(from);
+              if (from.has(mesh) || Array.isArray(mesh.material)) continue;
+              const own = mesh.material as Material;
+              let twin = twinsOf[part].get(own);
               if (!twin) {
-                twin = unshadedTwin(from);
-                unshadedOf.set(from, twin);
+                twin = part === 'coverShaded' ? unshadedTwin(own) : farShadeTwin(own);
+                twinsOf[part].set(own, twin);
               }
-              unshadedFrom.set(mesh, from);
+              from.set(mesh, own);
               mesh.material = twin;
             }
           } else {
-            for (const [mesh, from] of unshadedFrom) mesh.material = from;
-            unshadedFrom.clear();
+            for (const [mesh, own] of from) mesh.material = own;
+            from.clear();
             // The twins are kept: switched on again, they need no compiling.
           }
           return;
+        }
         case 'gpuQuery':
           overlayQuery.cached = on;
           return;
