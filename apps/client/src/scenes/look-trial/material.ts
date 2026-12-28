@@ -588,7 +588,9 @@ const EDGE = /* glsl */ `
 const NIGHT_LEAVES = /* glsl */ `
   outgoingLight += diffuseColor.rgb * mix( vec3( 0.1, 0.17, 0.23 ), vec3( 0.2, 0.26, 0.12 ), ltDay ) * ( 0.65 - 0.35 * ltN.y );
   // What faces the moon goes silver: every crown and bush has a bright side.
-  outgoingLight += ( 1.0 - ltDay ) * ( 1.0 - ltDk ) * ( diffuseColor.rgb * 0.5 + 0.02 ) * vec3( 0.24, 0.42, 0.52 ) * pow( max( dot( ltN, ltSunDir ), 0.0 ), 3.0 );`;
+  outgoingLight += ( 1.0 - ltDay ) * ( 1.0 - ltDk ) * ( diffuseColor.rgb * 0.5 + 0.02 ) * vec3( 0.24, 0.42, 0.52 ) * pow( max( dot( ltN, ltSunDir ), 0.0 ), 3.0 );
+  // Right before the eye it is a dark edge to the picture, not the brightest thing in it.
+  outgoingLight *= mix( 1.0, mix( 0.55, 1.0, smoothstep( 2.0, 8.0, length( vViewPosition ) ) ), 1.0 - ltDay );`;
 /**
  * The same for trunks, and a pale moonlit edge that sets them apart from the dark behind. What
  * people left takes more of it (`edge`) than bark does: it has to stand out from the trees.
@@ -865,6 +867,8 @@ export interface Extra {
   tint?: string;
   /** Replaces the plain detail sampling. */
   surface?: string;
+  /** What happens to the finished colour, light and air and all. */
+  after?: string;
   uniforms?: Record<string, { value: unknown }>;
 }
 
@@ -952,6 +956,8 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
               'LIT *',
               `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.45' : '1.0'} ) *`,
             ) +
+          (extra?.after ?? '') +
+          '\n' +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
           '#include <opaque_fragment>',
       );

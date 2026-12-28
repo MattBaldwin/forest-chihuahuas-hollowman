@@ -9,6 +9,7 @@ import {
   TOWER,
   trailDistance,
 } from './layout';
+import { pastEdge } from './steer';
 
 /** A tree by its kind: 0–2 broad, 3–4 birch, then conifers: 5 full, 6 old, 7 young. */
 export interface Tree {
@@ -24,6 +25,9 @@ export interface Tree {
 
 /** A trunk's radius at size 1, by kind (m). */
 export const GIRTH = [0.42, 0.47, 0.52, 0.17, 0.17, 0.36, 0.46, 0.08] as const;
+
+/** How near one another two young firs at the edge look like copies (m). */
+const TWINS = 7;
 
 /** Where every tree of the look trial (#315) stands: the same each time for the same `rng`. */
 export function grove(rng: Rng = createRng('look-trial/forest')): Tree[] {
@@ -89,4 +93,18 @@ export function grove(rng: Rng = createRng('look-trial/forest')): Tree[] {
     plant(kind, x, z, rng.float(0.82, 1.18));
   }
   return all;
+}
+
+/**
+ * Up against the closed edge two young firs side by side before a hedge are the same fir twice:
+ * only the first stands. Taken out last: whatever is laid out by the trees goes by the whole
+ * `grove`, or one fir less would put everything people left somewhere else.
+ */
+export function thinned(trees: readonly Tree[]): Tree[] {
+  const outmost = trees.filter((t) => t.kind === 7 && Math.abs(pastEdge(t.x, t.z)) < TWINS);
+  const twins = new Set<Tree>();
+  for (const [i, t] of outmost.entries())
+    if (outmost.slice(0, i).some((o) => !twins.has(o) && Math.hypot(o.x - t.x, o.z - t.z) < TWINS))
+      twins.add(t);
+  return trees.filter((t) => !twins.has(t));
 }

@@ -66,8 +66,9 @@ export function edgeOf(oval: Oval, closed: (x: number, z: number) => boolean, se
     out.trunks.push({
       x: m.x,
       z: m.z,
-      yaw: yaw + rng.float(-0.09, 0.09),
-      size: rng.float(0.95, 1.12),
+      // Every other one lies the other way: a flare never meets a flare.
+      yaw: yaw + rng.float(-0.09, 0.09) + (i % 2) * Math.PI,
+      size: rng.float(0.95, 1.12) * (i % 2 ? 0.94 : 1.04),
       tint: rng.float(-0.2, 0.1),
     });
     out.stones.push({

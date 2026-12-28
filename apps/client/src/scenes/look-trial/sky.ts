@@ -1,6 +1,12 @@
 import { BackSide, Mesh, ShaderMaterial, SphereGeometry } from 'three';
 import { T } from './uniforms';
 
+/**
+ * What the far woods fade to at their foot, in shares of the far haze: the ground beyond the wood
+ * ends in the same tone. By night it lies darker than the haze, or every gap between the trunks glows.
+ */
+export const FOOT = { night: '0.42', day: '0.68' } as const;
+
 /** The painted sky: a clean gradient, soft built-up clouds lit from the sun's side; stars and the moon by night. */
 export function createSky(radius: number): Mesh {
   const m = new ShaderMaterial({
@@ -92,9 +98,9 @@ vec3 ltTrees( vec3 c, vec3 d, float az ) {
     // As pale as the last real trees before it, and lost in the haze at its foot: darker, it stood
     // behind them as a flat shape cut off along the ground.
     vec3 wood = mix( vec3( 0.006, 0.022, 0.03 ), vec3( 0.045, 0.12, 0.085 ), ltDay );
-    wood = mix( wood, ltHazeFar, mix( 0.72 - 0.16 * row, 0.3 - 0.1 * row, ltDay ) );
-    wood = mix( ltHazeFar * mix( 1.12, 0.8, ltDay ), wood, smoothstep( 0.0, 0.075, el ) );
-    c = mix( c, mix( c, wood, mix( 0.5, 0.78, row ) ), smoothstep( 0.0025, - 0.0025, el - line ) );
+    wood = mix( wood, ltHazeFar, mix( 0.5 - 0.12 * row, 0.3 - 0.1 * row, ltDay ) );
+    wood = mix( ltHazeFar * mix( ${FOOT.night}, ${FOOT.day}, ltDay ), wood, smoothstep( 0.0, 0.075, el ) );
+    c = mix( c, mix( c, wood, mix( mix( 0.8, 0.5, ltDay ), mix( 0.92, 0.78, ltDay ), row ) ), smoothstep( 0.0025, - 0.0025, el - line ) );
   }
   return c;
 }

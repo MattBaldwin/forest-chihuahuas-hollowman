@@ -88,7 +88,7 @@ import {
 } from './plants';
 import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
-import { grove, type Tree, GIRTH } from './grove';
+import { grove, thinned, type Tree, GIRTH } from './grove';
 import { Spots } from './near';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
@@ -97,7 +97,7 @@ import { edgeOf, TRUNK } from './edge';
 import { stampOf } from './stamp';
 import place from './stamp.json';
 import { pastEdge, type Post, type Slab, steer, WOOD } from './steer';
-import { CANVAS, chair, log, type SetPiece, tent, tower } from './set';
+import { CANVAS, chair, log, type SetPiece, tent, tower, windfall } from './set';
 import { createSky } from './sky';
 import { type Painted, painting } from './textures';
 import { atOnce, inParts, type Parts } from './parts';
@@ -694,7 +694,8 @@ export class LookTrial {
       ...birches.map((model) => ({ model, wood: pale, at: [] as Placed[] })),
       ...pines.map((model) => ({ model, wood: pine, at: [] as Placed[] })),
     ];
-    const all = grove();
+    this.grown = grove();
+    const all = thinned(this.grown);
     for (const t of all) {
       kinds[t.kind]!.at.push(t);
       this.openings.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
@@ -782,6 +783,8 @@ export class LookTrial {
     this.trunks = all;
   }
 
+  /** Every tree the grove was laid out with; `trunks` are those that stand (`thinned`). */
+  private grown: Tree[] = [];
   private readonly openings = new Openings();
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
@@ -824,7 +827,7 @@ export class LookTrial {
     const outlines = Object.fromEntries(
       Object.entries(shapes).map(([k, t]) => [k, footprint([t.shape], TALL)]),
     ) as Record<TraceKind, Footprint>;
-    const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines);
+    const all = leaveTraces(this.grown, TRAIL_LINE, undefined, this.standing, outlines);
     for (const [kind, t] of Object.entries(shapes)) {
       yield;
       const hold = whole([t.shape, t.far, t.glass, t.flame, t.spark], t.body ?? t.shape);
@@ -888,7 +891,7 @@ export class LookTrial {
     yield;
     this.vigil(props);
     yield;
-    const waiting = watchers(TRAIL_LINE, this.trunks).map((o) => ({ ...o, size: 1 }));
+    const waiting = watchers(TRAIL_LINE, this.grown).map((o) => ({ ...o, size: 1 }));
     const far = { cell: 1, reach: 3, from: GONE, takes: 0.7 };
     this.scatter(this.lurker, [{ geometry: watcher(), until: 80 }], waiting, far);
   }
@@ -903,7 +906,7 @@ export class LookTrial {
 
   /** What hangs from the trees, once everything stands: each tied to a branch (`hangings`). */
   private hang(props: Material): void {
-    const at = hangings(this.trunks, this.perches, (x, z) => this.standing.gap(x, z));
+    const at = hangings(this.grown, this.perches, (x, z) => this.standing.gap(x, z));
     const strung = solid(hanging());
     const strungFar = solid(hanging(undefined, undefined, true));
     const tree = (o: Placed) => {
@@ -1044,7 +1047,7 @@ export class LookTrial {
     yield;
     this.scatter(
       bark,
-      this.levels((d) => log(TRUNK.length, TRUNK.radius, 'trunk', d ? 6 : 16), [12, 80]),
+      this.levels((d) => windfall(TRUNK.length, TRUNK.radius, 'trunk', d > 0), [12, 80]),
       rim.trunks,
       { tilt: 1, sink: 0.06, reach: 3.2, cell: 4 },
     );
@@ -1052,7 +1055,7 @@ export class LookTrial {
     const rng = main;
     const nearTrunk = (x: number, z: number) => {
       let d = 99;
-      for (const t of this.trunks)
+      for (const t of this.grown)
         if (Math.abs(t.x - x) < d && Math.abs(t.z - z) < d)
           d = Math.min(d, Math.hypot(t.x - x, t.z - z));
       return d;
@@ -1166,7 +1169,8 @@ export class LookTrial {
         createRng(`look-trial/outskirts/${name}`),
         (x, z) => {
           const had = x > wide[0] && x < wide[1] && z > wide[2] && z < wide[3];
-          return !had && pastEdge(x, z) < OUTSKIRTS;
+          // The way itself goes on a little out there.
+          return !had && pastEdge(x, z) < OUTSKIRTS && worn(x, z) < 0.5;
         },
       );
     };
@@ -1306,7 +1310,7 @@ export class LookTrial {
     yield;
     const thick = split(turf, 3).map((at) => at.filter(stands));
     yield;
-    const farTurf = yield* grow(19000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
+    const strewn = yield* grow(19000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
       x > near[0] && x < near[1] && z > near[2] && z < near[3]
         ? 0
         : off(x, z, d) *
@@ -1314,6 +1318,8 @@ export class LookTrial {
           (1 - darkness(x, z)) *
           (open(x, z) < 0.15 ? 0 : 1),
     );
+    // Where the way leaves the wood it closes, but as long as it shows as earth none stands on it.
+    const farTurf = strewn.filter((p) => worn(p.x, p.z) < 0.6);
     yield;
     // The flanks have the far grass already: the near kind comes up between it.
     const tufted = new Spots(0.3, farTurf);
