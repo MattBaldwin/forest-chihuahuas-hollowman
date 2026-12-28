@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { WALK_FRAMES, WALK_LIMITS, prepareWalk, walkAndCount } from '../support/forest-walk';
 import { acceptContentWarning } from '../support/players';
 
 /**
@@ -55,6 +56,7 @@ for (const [quality, limit] of [
     test.setTimeout(240_000);
     await page.setViewportSize(SIDEWAYS);
     await page.addInitScript(COUNT);
+    if (quality === 'medium') await prepareWalk(page);
     await page.addInitScript((c) => {
       (window as unknown as Handles).__FCH_CAPTURE_CAMERA__ = c;
     }, PLACES[0]);
@@ -81,4 +83,19 @@ for (const [quality, limit] of [
         expect(triangles).toBeGreaterThan(limit * 0.4);
         expect(triangles).toBeLessThan(limit);
       }
+
+    // #412: then a short walk with a turn on the same load, upright, counting uploads (Medium:
+    // the phone's preset). Its limits are in `support/forest-walk.ts`, with their reasons.
+    if (quality === 'medium') {
+      // Half the upright size, the same shape: uploads don't depend on pixels (the counts are the
+      // same at full size), and software rendering draws twice as many frames a second.
+      await page.setViewportSize({ width: UPRIGHT.width / 2, height: UPRIGHT.height / 2 });
+      const started = Date.now();
+      const walked = await walkAndCount(page);
+      console.log(`walk, ${(Date.now() - started) / 1000} s: ${JSON.stringify(walked)}`);
+      expect(walked.frames).toBe(WALK_FRAMES);
+      expect(walked.calls).toBeLessThanOrEqual(WALK_LIMITS.calls);
+      expect(walked.bytes).toBeLessThanOrEqual(WALK_LIMITS.bytes);
+      expect(walked.worstFrameBytes).toBeLessThanOrEqual(WALK_LIMITS.worstFrameBytes);
+    }
   });
