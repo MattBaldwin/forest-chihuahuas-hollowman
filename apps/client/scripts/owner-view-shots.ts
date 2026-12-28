@@ -65,7 +65,12 @@ async function holdPhase(page: Page, phase: string): Promise<void> {
  * forward). Holding until release keeps the motion going through a slow full-resolution capture.
  */
 async function stick(page: Page, dx: number, dy: number): Promise<() => Promise<void>> {
-  const box = await page.getByTestId('touch-stick').boundingBox();
+  // A bounded wait: unbounded, a lost touch HUD left the run waiting here for ever instead of
+  // saying why.
+  const box = await page
+    .getByTestId('touch-stick')
+    .boundingBox({ timeout: 30_000 })
+    .catch(() => null);
   if (!box) throw new Error('no touch stick: the touch HUD is not showing');
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
@@ -88,7 +93,10 @@ async function stick(page: Page, dx: number, dy: number): Promise<() => Promise<
 
 /** Tap an on-screen button by its label, as a finger would. */
 async function tap(page: Page, label: string): Promise<void> {
-  const box = await page.getByRole('button', { name: label, exact: true }).boundingBox();
+  const box = await page
+    .getByRole('button', { name: label, exact: true })
+    .boundingBox({ timeout: 30_000 })
+    .catch(() => null);
   if (!box) throw new Error(`no touch button "${label}"`);
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
