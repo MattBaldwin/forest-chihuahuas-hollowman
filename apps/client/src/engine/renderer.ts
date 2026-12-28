@@ -1,7 +1,20 @@
 import { PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type Scene } from 'three';
 import { keepContextAttributes } from './context-loss';
-import { glDebugFlags } from './debug/gl-debug-flags';
+import { chosenFormats, glDebugFlags } from './debug/gl-debug-flags';
 import { effectivePixelRatio, type QualityPreset } from './quality';
+
+export interface Picture {
+  readonly width: number;
+  readonly height: number;
+  /** Drawn pixels per pixel of the screen, across. */
+  readonly screen: number;
+  /** What dynamic resolution has left of the preset's own size (1 = all). */
+  readonly scale: number;
+  /** The scene target's texel type and samples. */
+  readonly formats: string;
+  /** The most samples the context gives that type (0 when unknown). */
+  readonly mostSamples: number;
+}
 
 /**
  * Owns the WebGL2 renderer and keeps it sized to its container, respecting the
@@ -41,6 +54,23 @@ export class Renderer {
 
   get size(): { width: number; height: number } {
     return { width: this.container.clientWidth, height: this.container.clientHeight };
+  }
+
+  /** How the picture is drawn: its size against the screen's own pixels, and its edge smoothing. */
+  get picture(): Picture {
+    const { width, height } = this.three.domElement;
+    const across = this.size.width * window.devicePixelRatio;
+    const gl = this.three.getContext() as WebGL2RenderingContext;
+    // What the context can smooth in the format in use, not what was asked of it.
+    const most = gl.getInternalformatParameter?.(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
+    return {
+      width,
+      height,
+      screen: across > 0 ? width / across : 1,
+      scale: this.dynamicScale,
+      formats: chosenFormats.get('post.target') ?? chosenFormats.get('aa.target') ?? 'canvas',
+      mostSamples: Number((most as Int32Array | null | undefined)?.[0] ?? 0),
+    };
   }
 
   applyPreset(preset: QualityPreset): void {

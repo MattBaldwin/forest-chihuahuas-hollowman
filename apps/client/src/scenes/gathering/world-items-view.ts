@@ -193,6 +193,7 @@ export function createWorldItemsView(
   source: WorldItemSource,
   materials: FloraMaterials,
   modelSource?: WorldItemModelSource,
+  lift: (x: number, z: number) => number = () => 0,
 ): WorldItemsView {
   const root = new Group();
   root.name = 'world-items';
@@ -234,7 +235,8 @@ export function createWorldItemsView(
       object = mesh;
     }
     object.name = `world-item:${id}`;
-    object.position.set(e.transform.x, e.transform.y, e.transform.z);
+    const { x, y, z } = e.transform;
+    object.position.set(x, y + lift(x, z), z);
     object.rotation.y = e.transform.yaw;
     drawn.set(id, {
       object,
@@ -249,7 +251,8 @@ export function createWorldItemsView(
     if (e?.kind === 'PACK' && e.transform && !packs.has(id)) {
       const mesh = new Mesh(packShape, material);
       mesh.name = `pack:${id}`;
-      mesh.position.set(e.transform.x, e.transform.y, e.transform.z);
+      const { x, y, z } = e.transform;
+      mesh.position.set(x, y + lift(x, z), z);
       // Slumped back a little, as a pack dropped on its base falls against its straps.
       mesh.rotation.set(-0.14, e.transform.yaw, 0, 'YXZ');
       mesh.castShadow = true;

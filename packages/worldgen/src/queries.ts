@@ -215,6 +215,8 @@ export class TerrainQueries {
 
   /** Inside the playable radius (beyond it the ground rises into the rim). */
   isInBounds(x: number, z: number): boolean {
+    const b = this.world.bounds;
+    if (b && len2((x - b.x) / b.rx, (z - b.z) / b.rz) > 1) return false;
     return len2(x, z) <= this.world.radius;
   }
 

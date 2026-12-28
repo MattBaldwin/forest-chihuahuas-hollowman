@@ -435,6 +435,7 @@ export class CampfireView {
 
     const rock: PbrMaps = maps?.rock ?? stoneMaps();
     const stone = new MeshStandardMaterial({
+      name: 'campfire-stone',
       color: rock.roughnessMap ? '#7c7873' : '#6b6a68',
       roughness: rock.roughnessMap ? 1 : 0.9,
       map: rock.map,

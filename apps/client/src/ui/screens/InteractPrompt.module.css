@@ -37,6 +37,18 @@
     background var(--transition-fast);
 }
 
+/* Something to search, seen but not yet in reach: its name alone, nothing to press. */
+.ahead {
+  padding: var(--space-1) var(--space-3);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+  color: var(--color-ink);
+  white-space: nowrap;
+  background: rgb(9 12 16 / 55%);
+  border-radius: 999px;
+  animation: rise 160ms ease-out;
+}
+
 .prompt:hover,
 .prompt:focus-visible {
   border-color: rgb(255 196 92 / 55%);

@@ -152,6 +152,11 @@ export class PostPipeline {
     this.composer.setSize(width, height, false);
   }
 
+  /** Tone mapping other than the game's AgX (the look trial, #315). */
+  set toneMapping(mode: ToneMappingMode) {
+    this.tone.mode = mode;
+  }
+
   /** Start a chromatic-aberration burst (jump-scare preview). It decays over ~0.6 s. */
   triggerScare(): void {
     this.scare = 1;

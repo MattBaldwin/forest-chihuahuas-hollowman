@@ -87,8 +87,81 @@ export const ZoneVegetation = z.object({
   leafLitter: z.number().min(0).max(1),
   /** Colour of the fallen leaves. */
   litterColor: HexColor,
+  /**
+   * How alive the ring is (bible → Forest composition: the forest decays with distance from
+   * camp): 1 = lush late summer, 0 = grey and dead. Withered rings lose their leaves, their
+   * undergrowth's green and their moss. Must not rise outwards.
+   */
+  vitality: z.number().min(0).max(1).default(0.7),
+  /**
+   * The carpet of small undergrowth (ferns, grass, herbs, saplings, mushrooms): scenery only, too
+   * dense to store in the world, so clients grow it cell by cell from the seed around the camera.
+   */
+  carpet: z
+    .object({
+      /** Plants per m² where it grows thickest. */
+      density: z.number().nonnegative().max(3),
+      /** 0 = an even cover, 1 = dense drifts with bare floor between. */
+      patchiness: z.number().min(0).max(1),
+      plants: z.array(z.object({ cover: ref('ground-cover'), weight: Weight })).min(1),
+    })
+    .optional(),
+  /**
+   * Dark places (bible → Forest composition): thickets of close-grown evergreens that daylight
+   * never reaches. They crowd the trails, so every walk passes one.
+   */
+  thickets: z
+    .object({
+      /** Thickets per km² (at least one in the ring). */
+      perKm2: z.number().positive(),
+      radius: Range,
+      /** Metres between trunks. */
+      spacing: z.number().min(2),
+      trees: z.array(z.object({ species: ref('tree-species'), weight: Weight })).min(1),
+    })
+    .optional(),
 });
 export type ZoneVegetation = z.infer<typeof ZoneVegetation>;
+
+/**
+ * How a zone looks by day (bible → Forest composition, art direction → Daylight): clear air, with
+ * distance fading into haze by depth rather than a fog wall. Presentation only.
+ */
+export const ZoneDaylight = z.object({
+  /** What the distance fades into: the far forest seen through a lot of air. */
+  hazeColor: HexColor,
+  /** Metres of air at which about two thirds of a thing's own colour is lost to haze. */
+  hazeDistance: z.number().min(40).max(1000),
+  /** Share of the night's ground fog left by day (fog is a local effect: near 0). */
+  fog: z.number().min(0).max(1),
+  /** Colour of direct sunlight. */
+  sunColor: HexColor,
+  /** Direct sun and sky light, relative to the camp's. */
+  sun: z.number().min(0).max(2),
+  sky: z.number().min(0).max(2),
+  cloudCover: z.number().min(0).max(1),
+  /** How dark closed canopy makes the ground under it (0 = none .. 1 = black). */
+  shade: z.number().min(0).max(1),
+  /** Colour saturation of the grade (1 = as lit). */
+  saturation: z.number().min(0).max(1.5),
+  /** Strength of the sun shafts through the canopy. */
+  shafts: z.number().min(0).max(1),
+});
+export type ZoneDaylight = z.infer<typeof ZoneDaylight>;
+
+/** Rings that do not set their own day yet (#259 Phase 2): between camp and the Bone Orchard. */
+export const DEFAULT_DAYLIGHT: ZoneDaylight = {
+  hazeColor: '#8d9c94',
+  hazeDistance: 190,
+  fog: 0.04,
+  sunColor: '#ffe9c4',
+  sun: 0.8,
+  sky: 0.85,
+  cloudCover: 0.5,
+  shade: 0.85,
+  saturation: 0.95,
+  shafts: 0.5,
+};
 
 /**
  * How a zone's air looks at night (art direction → Zone rings and Lighting): each ring has its
@@ -108,6 +181,8 @@ export const ZoneAtmosphere = z.object({
   cloudCover: z.number().min(0).max(1),
   /** Moonlight strength relative to the look-dev default (1 = camp). */
   moonlight: z.number().min(0).max(1.5),
+  /** The same place by day. */
+  day: ZoneDaylight.default(DEFAULT_DAYLIGHT),
 });
 export type ZoneAtmosphere = z.infer<typeof ZoneAtmosphere>;
 
@@ -121,6 +196,7 @@ type ZoneFields = {
   chihuahuaRarityWeights: Partial<Record<Rarity, number>>;
   terrain: ZoneTerrain;
   atmosphere: ZoneAtmosphere;
+  vegetation?: { vitality: number } | undefined;
 };
 
 /**
@@ -195,6 +271,13 @@ export function checkZones(defs: readonly ZoneFields[]): RuleViolation[] {
         message:
           'Chihuahua rarity must not drop outwards (neither its commonest nor its rarest ' +
           `rarity may be below ring ${prev.ring}'s)`,
+      });
+    }
+    if ((zone.vegetation?.vitality ?? 0) > (prev.vegetation?.vitality ?? 1)) {
+      out.push({
+        id: zone.id,
+        path: ['vegetation', 'vitality'],
+        message: 'The forest decays with distance from camp: vitality must not rise outwards',
       });
     }
     if (zone.atmosphere.fogDensity < prev.atmosphere.fogDensity) {
