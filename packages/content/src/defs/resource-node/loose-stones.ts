@@ -3,7 +3,7 @@ import ResourceNodeType from '../../types/resource-node';
 /** Frost-heaved stones lying loose in the litter, easy to pry free. */
 export default ResourceNodeType.define({
   id: 'resource-node.loose-stones',
-  name: 'Loose Stones',
+  name: 'Loose stones',
   verb: 'Gather',
   form: 'STONE_PILE',
   size: [1, 1.6],

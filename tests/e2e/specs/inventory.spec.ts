@@ -124,7 +124,7 @@ test('single player: opening pauses; drag and keyboard equip through the sim', a
   // Hover the maul: its tooltip compares it with the empty main hand.
   await page.getByTestId(`inv-${await slotOf(page, 'item.splitting-maul')}`).hover();
   const tooltip = page.getByTestId('item-tooltip');
-  await expect(tooltip).toContainText('Splitting Maul');
+  await expect(tooltip).toContainText('Splitting maul');
   await expect(tooltip.getByTestId('stat-comparison')).toContainText('Damage');
 
   // Closed, the game runs again and every frame is drawn (#354).

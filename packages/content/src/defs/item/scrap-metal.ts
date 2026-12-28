@@ -2,7 +2,7 @@ import ItemType from '../../types/item';
 
 export default ItemType.define({
   id: 'item.scrap-metal',
-  name: 'Scrap Metal',
+  name: 'Scrap metal',
   description: 'Bent nails, can lids and a rusted hinge or two.',
   rarity: 'NORMAL',
   category: 'RESOURCE',
