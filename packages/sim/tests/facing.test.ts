@@ -143,8 +143,9 @@ describe('turn to move (default)', () => {
     expect(end.vz).toBeCloseTo(DEFAULT_MOVEMENT.walkSpeed, 6); // yaw PI faces +Z
   });
 
-  it('keeps its last facing when the stick is released, while the camera orbits', () => {
-    const { drive } = setup();
+  it('keeps its last facing when the stick is released, while the camera orbits (light off)', () => {
+    const { sim, drive } = setup();
+    sim.handleIntent('p', { type: 'TOGGLE_FLASHLIGHT', on: false });
     drive(10, { moveX: 1 });
     const trail = drive(10, { yaw: 2 });
     for (const m of trail) expect(m.yaw).toBeCloseTo(RIGHT, 9);

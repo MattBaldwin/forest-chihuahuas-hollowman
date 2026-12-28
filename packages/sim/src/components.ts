@@ -85,6 +85,8 @@ const statuses = () => ({
 
 /** Movement bookkeeping for player-controlled movers. */
 const mover = () => ({
+  /** Where they looked as they last walked, until they look elsewhere (`MoverState.viewHeld`). */
+  viewHeld: [] as (number | undefined)[],
   mode: [] as MovementMode[],
   prevButtons: [] as number[],
   /** How far down in a crouch (#333), ticks: 0 standing. Undefined: as far as the roof makes it. */

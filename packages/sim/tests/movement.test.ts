@@ -144,8 +144,9 @@ describe('player movement in the sim', () => {
     expect(drive(1, { buttons: ['JUMP'] }).player!.grounded).toBe(false);
   });
 
-  it('records look pitch, and keeps the body facing while standing still', () => {
+  it('records look pitch, and keeps the body facing while standing still without a light', () => {
     const { drive, sim } = setup();
+    sim.handleIntent('p', { type: 'TOGGLE_FLASHLIGHT', on: false });
     const s = drive(1, { yaw: 1, pitch: -0.4 });
     expect(s.player!.pitch).toBe(-0.4);
     // The camera orbits; the body does not follow it.

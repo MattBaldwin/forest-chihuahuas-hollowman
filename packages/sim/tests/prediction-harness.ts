@@ -106,6 +106,7 @@ function authoritative(e: EntityState): AuthoritativeMotion {
     vz: v.z,
     grounded: e.player!.grounded,
     stamina: e.player!.stamina ?? 0,
+    ...(e.player!.light ? { lit: e.player!.light.on } : {}),
   };
 }
 

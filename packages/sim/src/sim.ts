@@ -352,6 +352,8 @@ export interface PlayerMotionState {
   y: number;
   z: number;
   yaw: number;
+  /** Where the player looked as they last walked, until they look elsewhere (`MoverState.viewHeld`). */
+  viewHeld?: number | undefined;
   pitch: number;
   vx: number;
   vy: number;
@@ -591,6 +593,11 @@ export interface Sim {
    * event) replace the recomputed ones, so modifier sources the predictor lacks still count.
    */
   mirrorEquipment(playerId: string, equipment: EquipmentState, stats?: CharacterStatsState): void;
+  /**
+   * Make the player's light shine or not (no charge spent, no event). Only for client-side
+   * prediction, as `mirrorEquipment`: a light that is on changes how its holder turns (ADR 0092).
+   */
+  mirrorLight(playerId: string, on: boolean): void;
   /** Spawn a non-player fighter (server side: enemies, tests). Returns its entity id. */
   spawnCombatant(options: CombatantOptions): EntityId;
   /** Remove a fighter spawned with `spawnCombatant`. */
@@ -1431,6 +1438,7 @@ export function createSim(options: SimOptions): Sim {
       CharacterBody.grounded[eid] = false;
       Look.yaw[eid] = syaw;
       Look.pitch[eid] = 0;
+      Mover.viewHeld[eid] = undefined;
       Mover.mode[eid] = 'IDLE';
       Mover.prevButtons[eid] = 0;
       Mover.low[eid] = 0;
@@ -1487,6 +1495,8 @@ export function createSim(options: SimOptions): Sim {
       // Either way, nothing queued from the old connection applies any more.
       inputQueues.delete(eid);
       PlayerInput.current[eid] = undefined;
+      // A client that joins again knows nothing of where it looked before.
+      Mover.viewHeld[eid] = undefined;
       if (connected) PlayerInput.lastSeq[eid] = 0;
       const type = connected ? 'PLAYER_RECONNECTED' : 'PLAYER_DISCONNECTED';
       events.emit({ type, tick, playerId, entityId: eid });
@@ -1512,6 +1522,7 @@ export function createSim(options: SimOptions): Sim {
         y: Transform.y[eid] as number,
         z: Transform.z[eid] as number,
         yaw: Transform.yaw[eid] as number,
+        viewHeld: Mover.viewHeld[eid],
         pitch: Look.pitch[eid] as number,
         vx: Velocity.x[eid] as number,
         vy: Velocity.y[eid] as number,
@@ -1565,6 +1576,7 @@ export function createSim(options: SimOptions): Sim {
       if (eid === undefined) return;
       setVec3(Transform, eid, m.x, m.y, m.z);
       Transform.yaw[eid] = m.yaw;
+      Mover.viewHeld[eid] = m.viewHeld;
       Look.yaw[eid] = m.yaw;
       Look.pitch[eid] = m.pitch;
       setVec3(Velocity, eid, m.vx, m.vy, m.vz);
@@ -1662,6 +1674,11 @@ export function createSim(options: SimOptions): Sim {
       const eid = players.get(playerId);
       if (eid === undefined) return;
       equipment.mirror(eid, state, stats);
+    },
+
+    mirrorLight(playerId, on) {
+      const eid = players.get(playerId);
+      if (eid !== undefined && c.LightSource.on[eid] !== undefined) c.LightSource.on[eid] = on;
     },
 
     spawnCombatant(o) {

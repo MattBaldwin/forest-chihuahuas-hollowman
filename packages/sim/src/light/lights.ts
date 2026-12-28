@@ -157,9 +157,12 @@ export function drainLight(c: Components, eid: number, dt: number): boolean {
   return true;
 }
 
-/** Unit vector a light points along: where its entity looks, or level along its facing. */
+/**
+ * Unit vector a light points along: the way the body that holds it faces (ADR 0092), and as far up
+ * or down as its holder looks (level without a look).
+ */
 function aimOf(c: Components, eid: number): { x: number; y: number; z: number } {
-  const yaw = c.Look.yaw[eid] ?? c.Transform.yaw[eid] ?? 0;
+  const yaw = c.Transform.yaw[eid] ?? 0;
   const pitch = c.Look.pitch[eid] ?? 0;
   const cp = Math.cos(pitch);
   return { x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp };
