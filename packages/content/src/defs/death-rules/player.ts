@@ -5,6 +5,8 @@ import DeathRulesType from '../../types/death-rules';
  * bled out, you respawn at camp and your gear stays where you fell, in one pack you can go back
  * for. The numbers are the agent's choice, tunable in the balance pass: 40 s is long enough to
  * fight through to a friend, 8 s alone is a beat to read the screen before waking at camp.
+ * Someone who does nothing must not be put down again and again (#394): whoever did it leaves, and
+ * 45 s is time to find a weapon.
  */
 export default DeathRulesType.define({
   id: 'death-rules.player',
@@ -15,6 +17,8 @@ export default DeathRulesType.define({
   reviveSeconds: 3,
   reviveHealthShare: 0.35,
   respawnHealthShare: 1,
+  peaceSeconds: 45,
+  winnersLeave: true,
   loss: 'DROPPED',
   shareAtDawn: true,
   // A new game starts with no items, only the flashlight; a respawn gets the same: the sim gives

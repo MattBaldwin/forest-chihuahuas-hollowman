@@ -133,3 +133,20 @@ export function budgetState(value: number, budget: number): BudgetState {
   if (value > budget * WARN_FRACTION) return 'warn';
   return 'ok';
 }
+
+/**
+ * The frame rate's state for the one-line counter (#393 review: a steady 60 fps read red). A
+ * 60 Hz screen's frames jitter just over 16.7 ms, so the rate is judged, not the frame time: in
+ * budget at 95% of the target rate or more, amber down to 80%, red below that.
+ */
+export function fpsState(fps: number, frameBudgetMs: number): BudgetState {
+  if (!(frameBudgetMs > 0) || !Number.isFinite(fps)) return 'ok';
+  const target = 1000 / frameBudgetMs;
+  if (fps >= target * FPS_OK_FRACTION) return 'ok';
+  if (fps >= target * FPS_WARN_FRACTION) return 'warn';
+  return 'over';
+}
+/** At or above this share of the target rate, the counter is in budget. */
+export const FPS_OK_FRACTION = 0.95;
+/** Below this share, it is red. */
+export const FPS_WARN_FRACTION = 0.8;

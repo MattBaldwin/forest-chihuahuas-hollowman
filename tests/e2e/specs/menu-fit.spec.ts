@@ -162,3 +162,62 @@ for (const [width, height, insets] of ANY) {
     await page.context().close();
   });
 }
+
+/**
+ * #421: the speed tests sit behind one button beside Settings, and their panel lies over the menu.
+ * On the smallest phones it fits without scrolling: every button inside the safe area, none over
+ * another, each at least 44 px tall (a thumb), and Back (or Escape) closes it, back on the button.
+ */
+const PANEL_SIZES: [string, number, number, Insets][] = [
+  ['iPhone SE sideways, Chrome toolbar showing', 667, 323, NONE],
+  ['iPhone 13 sideways, Chrome toolbar showing', 844, 342, NOTCH_LANDSCAPE],
+  ['iPhone 13 upright, short', 390, 664, NOTCH_PORTRAIT],
+];
+
+for (const [label, width, height, insets] of PANEL_SIZES) {
+  test(`the speed tests panel fits: ${label} (${width}×${height})`, async ({ browser }) => {
+    const page = await openMenu(browser, width, height, insets);
+    await page.getByTestId('menu-speed-tests').click();
+    const panel = page.getByTestId('speed-tests-panel');
+    await expect(panel).toBeVisible();
+    const list = await panel.evaluate((root) =>
+      Array.from(root.querySelectorAll<HTMLElement>('button')).map((e) => {
+        const r = e.getBoundingClientRect();
+        return { name: e.dataset.testid ?? '', x: r.x, y: r.y, w: r.width, h: r.height };
+      }),
+    );
+    expect(list.map((b) => b.name)).toEqual(
+      expect.arrayContaining([
+        'menu-speed-test',
+        'menu-speed-test-5',
+        'menu-clock-test',
+        'speed-tests-back',
+      ]),
+    );
+    const outside = list.filter(
+      (b) =>
+        b.x < insets.left - 0.5 ||
+        b.y < insets.top - 0.5 ||
+        b.x + b.w > width - insets.right + 0.5 ||
+        b.y + b.h > height - insets.bottom + 0.5,
+    );
+    expect(
+      outside.map((b) => b.name),
+      'panel buttons outside the safe area',
+    ).toEqual([]);
+    expect(overlaps(list)).toEqual([]);
+    expect(
+      list.filter((b) => b.h < 44).map((b) => b.name),
+      'shorter than 44 px',
+    ).toEqual([]);
+
+    await page.getByTestId('speed-tests-back').click();
+    await expect(panel).toBeHidden();
+    await expect(page.getByTestId('menu-speed-tests')).toBeFocused();
+    await page.getByTestId('menu-speed-tests').click();
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await page.context().close();
+  });
+}

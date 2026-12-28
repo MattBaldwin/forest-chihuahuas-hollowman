@@ -1,6 +1,7 @@
 import type { EnemyDef } from '@fch/content';
 import type { Rng } from '@fch/shared';
 import type { AiConfig } from './config';
+import { heldOff } from './firelight';
 import type { PathPoint } from './nav/path';
 
 /** The states an enemy can be in (#44). */
@@ -103,6 +104,22 @@ export interface Brain {
   attackReadyAt: number;
   /** Whether it was in an attack last tick (its end starts the cooldown). */
   attacking: boolean;
+  /** Whom it has a place at to strike, until when unless it does, and when it last had one (#372). */
+  turn: number | null;
+  turnUntil: number;
+  turnAt: number;
+  /** It was struck while it waited its turn. */
+  answers: boolean;
+  /** Sent away for good (#394): it heeds no one on its way, unless it is struck. */
+  leaving: boolean;
+  /** Struck from inside the camp fire's light, it keeps further out of it until this tick (#394). */
+  waryUntil: number;
+  /** How far it has gone forward in the current attack, metres (#369). */
+  lunged: number;
+  /** The tick that attack began: another one starts from nothing, however the last one ended. */
+  lungeOf: number;
+  /** Where its target stood last tick while it attacks (how fast that moves), or null. */
+  targetWas: PathPoint | null;
   /** Earliest tick light may stun it again. */
   stunReadyAt: number;
   /** Light from sources at it, 0–1 (last perception). */
@@ -120,6 +137,22 @@ export interface Brain {
   swarmSlot: number | null;
   /** The tick a swarmer gives its place up and goes straight in, reached or not (#49). */
   swarmUntil: number;
+  /**
+   * It was called to its home by the night (#51): it hurries there from afar, and heeds whoever it
+   * meets once inside its leash, not only when it has arrived.
+   */
+  summoned: boolean;
+  /** Laying siege to a burning camp fire: where it last got to and when, and its next look. */
+  besieging: boolean;
+  siegeFrom: PathPoint | null;
+  siegeSince: number;
+  siegeLook: number;
+  /** Kept off someone by the fire: when it last had to turn back, and when it next thinks again. */
+  turnedAt: number;
+  prowlAgain: number;
+  /** Its place in the row before the fire, as a bearing from it, and when it looks for it again. */
+  prowlAt: number;
+  placeAgain: number;
   /** Which way it prowls round the camp fire's edge when its target is inside (#52): 1 or −1. */
   prowlDir: number;
   /** A flier (#47): the perch it sits on or makes for, or null. */
@@ -165,6 +198,8 @@ export interface AiView {
   ticks(seconds: number): number;
   /** Where an entity stands (feet), or null if it is gone. */
   position(eid: number): { x: number; y: number; z: number } | null;
+  /** Which way a player looks (yaw, radians), or null for anyone else. */
+  looks(eid: number): number | null;
   /** Whether it may still be chased (#42's downed rules decide, through `isTargetable`). */
   targetable(eid: number): boolean;
   /** Its health as a share of its maximum. */
@@ -186,11 +221,31 @@ export interface AiView {
   perchFor(b: Brain, avoid?: FlyPoint | null): FlyPoint;
   /** Whether `point` is in light it shuns (an `AVOID` creature, at or past its threshold). */
   shuns(b: Brain, point: FlyPoint): boolean;
+  /** Whether light from sources at chest height over `point` is more than `b` puts up with. */
+  tooBright(b: Brain, point: PathPoint): boolean;
+  /** Whether another enemy stands in `b`'s way from `from` towards `to`, a step or two ahead. */
+  taken(b: Brain, from: PathPoint, to: PathPoint): boolean;
+  /**
+   * `b`'s place in the row of those kept off `target` by the camp fire at `out` (#52), by their
+   * angle round it from `towards`: its number from one end, and how many there are.
+   */
+  inRow(
+    b: Brain,
+    target: number,
+    out: { x: number; z: number; r: number },
+    towards: number,
+  ): { at: number; of: number };
+  /** Whether it may begin a strike at `target` now: fewer are at it than it allows (#372). */
+  mayStrike(b: Brain, target: number): boolean;
+  /** Which way round `target` leads away from the attacker nearest beside `b`, at `angle` (1 or -1). */
+  crowdedFrom(b: Brain, target: number, angle: number): 1 | -1;
   /**
    * The camp fire's keep-out for `b` (#52): its safe zone grown by `b`'s body, or null (the fire
    * is out, there is none, or `b` does not fear fire). Nothing that fears fire stands inside it.
    */
   keepOut(b: Brain): { x: number; z: number; r: number } | null;
+  /** Whether `b`'s target stands in the safe ground of a burning fire `b` fears (#394). */
+  sheltered(b: Brain): boolean;
   /** A flier drops at `target` (#47): tells everyone (`ENEMY_DIVED`, scare-eligible). */
   announceDive(b: Brain, target: number): void;
   /** Caches a thief could take something from now (not empty), in id order (#50). */
@@ -252,6 +307,9 @@ export function goTo(b: Brain, goal: PathPoint | null, pace: Pace): void {
   }
 }
 
+/** One called to camp by the night that could not get to what drew it lets it be this long, seconds. */
+const LETS_BE_SECONDS = 4;
+
 /** Whether it stands within the arrive distance of its goal (or has none). */
 export function arrived(b: Brain, v: AiView): boolean {
   const p = v.position(b.eid);
@@ -310,6 +368,7 @@ export function provoked(b: Brain, v: AiView): boolean {
  * for it; a hunter alert to someone gives chase; anything it is suspicious of, it goes to look at.
  */
 export function noticed(b: Brain, v: AiView): AiStateName | undefined {
+  if (b.leaving) return undefined;
   // A thief (#50) carrying something gets away with it, whatever turned it aside on the way
   // (light, a fright, a stun) and whatever is left in the cache.
   if (b.carrying !== null && b.def.ai.thief) return 'ESCAPE';
@@ -323,13 +382,21 @@ export function noticed(b: Brain, v: AiView): AiStateName | undefined {
     b.target = top.eid;
     return 'CHASE';
   }
-  if (top && top.awareness >= v.config.suspiciousAwareness) {
+  // Something by a burning camp fire is looked at from the edge, not again and again from here (#52).
+  const seen = top ? v.position(top.eid) : null;
+  if (
+    top &&
+    top.awareness >= v.config.suspiciousAwareness &&
+    !(seen !== null && heldOff(b, v, seen)) &&
+    !(b.summoned && v.tick - b.turnedAt < v.ticks(LETS_BE_SECONDS))
+  ) {
     b.target = top.eid;
     return 'INVESTIGATE';
   }
   if (
     b.lastKnown &&
     withinLeash(b, b.lastKnown) &&
+    !heldOff(b, v, b.lastKnown) &&
     v.tick - b.lastKnownAt <= v.ticks(b.def.perception.memorySeconds)
   ) {
     // A noise with no maker (a lure) is worth a look too.

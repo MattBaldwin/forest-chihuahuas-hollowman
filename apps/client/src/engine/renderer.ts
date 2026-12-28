@@ -2,6 +2,7 @@ import { PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type Scene } 
 import { keepContextAttributes } from './context-loss';
 import { chosenFormats, glDebugFlags } from './debug/gl-debug-flags';
 import { effectivePixelRatio, type QualityPreset } from './quality';
+import { overlayQuery } from './perf/overlay-query';
 
 export interface Picture {
   readonly width: number;
@@ -60,18 +61,28 @@ export class Renderer {
   get picture(): Picture {
     const { width, height } = this.three.domElement;
     const across = this.size.width * window.devicePixelRatio;
-    const gl = this.three.getContext() as WebGL2RenderingContext;
-    // What the context can smooth in the format in use, not what was asked of it.
-    const most = gl.getInternalformatParameter?.(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
     return {
       width,
       height,
       screen: across > 0 ? width / across : 1,
       scale: this.dynamicScale,
       formats: chosenFormats.get('post.target') ?? chosenFormats.get('aa.target') ?? 'canvas',
-      mostSamples: Number((most as Int32Array | null | undefined)?.[0] ?? 0),
+      mostSamples: this.mostSamples(),
     };
   }
+
+  /**
+   * What the context can smooth in the format in use, not what was asked of it. Asked of the GPU
+   * once (#412: a query that waits for the GPU's answer, four times a second for the overlay).
+   */
+  private mostSamples(): number {
+    if (overlayQuery.cached && this.samplesKnown !== null) return this.samplesKnown;
+    const gl = this.three.getContext() as WebGL2RenderingContext;
+    const most = gl.getInternalformatParameter?.(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
+    this.samplesKnown = Number((most as Int32Array | null | undefined)?.[0] ?? 0);
+    return this.samplesKnown;
+  }
+  private samplesKnown: number | null = null;
 
   applyPreset(preset: QualityPreset): void {
     this.preset = preset;

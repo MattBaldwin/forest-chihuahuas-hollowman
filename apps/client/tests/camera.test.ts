@@ -137,6 +137,69 @@ describe('ThirdPersonCamera', () => {
     expect(cam.aimAmount).toBeCloseTo(1, 3);
   });
 
+  it('moves the player aside in a fight so the one struck shows past them, both ways up (#310)', () => {
+    for (const aspect of [844 / 390, 390 / 844]) {
+      const cam = new ThirdPersonCamera();
+      cam.setAspect(aspect);
+      // On screen (NDC): the player's chest, and a target's 1.4 m ahead of it.
+      const gap = () => {
+        cam.camera.updateMatrixWorld();
+        const chest = 1.3;
+        const player = new Vector3(0, chest, 0).project(cam.camera);
+        const foe = new Vector3(0, chest, -1.4).project(cam.camera);
+        return { apart: Math.hypot((foe.x - player.x) * aspect, foe.y - player.y), foe };
+      };
+      const walking = (settle(cam, base), gap());
+      const fighting = (settle(cam, { ...base, fighting: true }), gap());
+      expect(fighting.apart).toBeGreaterThan(walking.apart * 1.3);
+      expect(Math.abs(fighting.foe.x)).toBeLessThan(0.5);
+      const after = (settle(cam, base), gap());
+      expect(after.apart).toBeCloseTo(walking.apart, 3);
+    }
+  });
+
+  it('takes about a second to move aside, and never hurries (#310)', () => {
+    for (const aspect of [844 / 390, 390 / 844]) {
+      const cam = new ThirdPersonCamera();
+      cam.setAspect(aspect);
+      const from = { ...settle(cam, base) };
+      const at = (seconds: number) => {
+        for (let t = 0; t < seconds; t += 1 / 60) cam.update({ ...base, fighting: true }, 1 / 60);
+        return cam.camera.position.clone();
+      };
+      const first = at(0.4);
+      const second = at(0.6);
+      const end = at(3);
+      const whole = Math.hypot(end.x - from.x, end.y - from.y, end.z - from.z);
+      expect(first.distanceTo(end)).toBeGreaterThan(whole * 0.15);
+      expect(second.distanceTo(end)).toBeLessThan(whole * 0.05);
+    }
+  });
+
+  it('starts and stops moving aside gently, at any frame rate (#310)', () => {
+    for (const fps of [30, 60, 120]) {
+      const cam = new ThirdPersonCamera();
+      cam.setAspect(390 / 844);
+      settle(cam, base);
+      const steps: number[] = [];
+      let last = cam.camera.position.clone();
+      for (let i = 0; i < fps * 2; i++) {
+        cam.update({ ...base, fighting: true }, 1 / fps);
+        steps.push(cam.camera.position.distanceTo(last) * fps);
+        last = cam.camera.position.clone();
+      }
+      const top = Math.max(...steps);
+      // From rest: the first 60th of a second goes at well under the pace it reaches.
+      if (fps >= 60) expect(steps[0]!).toBeLessThan(top * 0.6);
+      expect(steps.at(-1)!).toBeLessThan(top * 0.01);
+      // Spread out: at most this share of the way a second, and there in a second, at any rate.
+      const whole = steps.reduce((a, b) => a + b, 0);
+      const before = steps.slice(0, Math.round(fps)).reduce((a, b) => a + b, 0);
+      expect(before / whole).toBeGreaterThan(0.95);
+      expect(top).toBeLessThan((whole / fps) * 2.4);
+    }
+  });
+
   it('swaps shoulders smoothly', () => {
     const cam = new ThirdPersonCamera();
     settle(cam, base);

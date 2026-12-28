@@ -133,3 +133,56 @@ and despawn as soon as no one sees them.
 - Mark set directly (`sim.mark.set`, tools) has no kind or zone, so it brings no wave. Real Mark
   always has a source.
 - #51 stays open until the HUD shows Mark.
+
+## Before a burning fire (#394)
+
+The wave's home is camp, and a burning fire's keep-out (ADR 0083) covers all of it. Every spot a
+patrol could pick there was refused, the patrol counted as blocked, and the wave idled where it had
+spawned. `AiRuntime.summon` now calls an enemy to a place, and an enemy whose home lies in the
+keep-out lays siege to it (`ai/firelight.ts`):
+
+- It comes in to the nearest spot it can stand on outside the safe zone and outside light it avoids,
+  running while it is more than 20 m from there (a wave starts up to 80 m out), and then walks.
+- At the edge it goes round at a walk, looking in. The edge is looked for again twice a second, so
+  it moves in as the fire burns down. With the fire out it walks into camp.
+- Someone by the fire whom it is alert to is kept in view: those after the same target stand in a
+  row along the edge, 4 m apart, each pacing. Places in light from elsewhere, water or a wall are
+  left out. Someone who steps out is chased, and at most two strike at once (ADR 0087).
+- Nothing waits. One that gets nowhere for a second, or meets light it avoids, turns round, and if that
+  way is shut too it draws back 4 m into the dark. Exceptions are the rules that hold it still:
+  being watched, a stun, its own attack.
+- A summoned enemy heeds whoever it meets once inside its leash, where `setHome` heeds no one until
+  it is home.
+
+- The row's middle is where that someone looks, not where they stand, and it drifts 9 m to and fro in
+  60 s: they come and go. Otherwise the wave could stand behind the camera all night: a player who looked along the
+  trail for four minutes saw nobody. They walk there round the edge; nobody is moved.
+- `waves.atLeast` (0 in the content, `SimOptions.nightWaveAtLeast` for one game) come even without any
+  Mark, from the tables of the zone camp is in. Who beat every visitor by day had an empty night.
+- A Hollowed on the move is heard: an emitter with `onTheMove`, slowed steps through the leaves.
+- Nobody standing in the safe ground is struck: from outside it no one gets a turn at them, and it is prowled
+  round instead. Up to 0.9 m inside the edge they used to be, though the light said otherwise. A blow already on
+  its way is broken off as they step in, and hits nobody there: before, it still landed, at any fuel level. An arm's
+  length outside the safe ground they still strike.
+- What looks lit is safe, and the other way round. The fire's light hardly falls off until it ends, 1.2 times as
+  far out as its radius (`scene-lighting.ts`), so earth and grass are warm up to the edge of the safe ground at
+  every fuel level. Before, that edge was dark at 8.9 m with a full fire, lit to about 5 m. Among the few lamps
+  that are really lit, a low fire counts as a full one, or a nearer lantern would take its light away.
+- `CampfireState.embersLeft`, of `embersFor`, tells clients how long fuel alone still lights it again: every
+  second, and on the tick it is over. The coals of a dead fire glow by it (`emberGlow`), deep orange-red with a
+  slow uneven pulse, down to grey ash exactly then. The fire's own light, low over them, shows the stones and a
+  step of ground, 1.4 m at most, so it does not look safe. No light, draw call or shader is added. The flame's last light goes over into theirs in
+  half a second (`DIES_DOWN`), drawing only: the ground is safe no more on the sim's tick.
+- Struck by someone standing inside the light, where it may not follow, it backs 1.8 m further out for
+  6 s, and then comes to the edge again.
+- The fire burns out: they come in and circle, but nobody strikes for `breathSeconds` (13), and for
+  `aloneSeconds` (25) after that one at a time, even if struck. Without it whoever let it go out was
+  down 7 to 12 s later, before knowing why. For `embersSeconds` (30) fuel alone lights it again, no
+  starter needed, and coming back it gives the same breath while its light grows. All three are the
+  camp fire's content, and 0 by default. They hold for anyone within twice its light's radius.
+- At dawn each is sent to a spot it can stand on, as near straight out as there is one, nearer than
+  `leaveDistance` if need be. Sent into water or off the map it had no way to go, and stood by the
+  fire all the next day.
+
+Nothing here names a kind of enemy: it follows from `fearsFire`, `light` and `ai` in its content.
+Fliers keep to their perches.

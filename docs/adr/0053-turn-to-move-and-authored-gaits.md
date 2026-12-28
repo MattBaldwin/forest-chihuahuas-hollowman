@@ -1,6 +1,6 @@
 # ADR 0053: Turn to move, strafe in combat, and gaits authored on the body's own skeleton
 
-- Status: accepted
+- Status: accepted; decisions 2 and 8 changed by ADR 0092 (the light goes where the body faces)
 - Date: 2026-12-23
 - Issue: #231
 - Related: ADR 0031 (combat prediction), ADR 0035 (Rapier character controller), #39 (combat
@@ -145,3 +145,8 @@ phase of a jog or run instead of pinning a foot to the ground.
 - Your own flashlight, held while running across or toward the camera, points where you look, so
   the arm reaches sideways or back. That is the honest picture of what the sim lights. Other
   players' beams point where their bodies face until #240.
+
+## Amendment (2026-12-25, #310)
+
+A dodge holds the facing only until it is halfway. From there the body turns to the aim (`GUARD`) and stays on
+guard for `dodgeGuardMs` after it. See ADR 0073.

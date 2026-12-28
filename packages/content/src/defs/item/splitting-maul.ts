@@ -2,7 +2,7 @@ import ItemType from '../../types/item';
 
 export default ItemType.define({
   id: 'item.splitting-maul',
-  name: 'Splitting Maul',
+  name: 'Splitting maul',
   description: 'Meant for firewood. Slow, heavy, and it needs both hands.',
   rarity: 'UNCOMMON',
   category: 'WEAPON',

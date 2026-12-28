@@ -1,0 +1,552 @@
+import { readFileSync } from 'node:fs';
+import { DEFAULT_APPEARANCE } from '@fch/protocol';
+import { DEFAULT_MOVEMENT, turnTowards } from '@fch/sim';
+import { MathUtils, MeshBasicMaterial, Vector3 } from 'three';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CharacterView } from '../src/characters/character-view';
+import { aimLight } from '../src/characters/flashlight-aim';
+import { FlashlightHold, HOLD_TUNING } from '../src/characters/flashlight-hold';
+import type { LocomotionInput } from '../src/characters/locomotion';
+import { PLAYER_RIGS } from '../src/characters/rigs';
+import { createFlashlightModel, FLASHLIGHT_LENGTH } from '../src/engine/lighting/flashlight-model';
+import { readBody } from '../src/scenes/look-trial/body';
+import { Carriage } from '../src/scenes/look-trial/carriage';
+import { drawnHeight } from '../src/scenes/look-trial/ground';
+import {
+  type BodyMesh,
+  GRIP,
+  looseEnds,
+  skinOn,
+  solesOf,
+  trialClips,
+} from '../src/scenes/look-trial/player';
+import { LookTrial } from '../src/scenes/look-trial/look-trial';
+import { loadRealRig } from './fixtures/real-rig';
+
+const DT = 1 / 60;
+const SIDES = ['L', 'R'] as const;
+
+interface Seen {
+  at: number;
+  /** Per foot: where its ball is, and how high over the drawn ground. */
+  feet: { x: number; z: number; y: number }[];
+  /** Per foot: its heel, likewise. */
+  heels: { x: number; z: number; y: number }[];
+  /** How far a foot on the ground is from under its own hip, at most; and the back's lean (degrees). */
+  reach: number;
+  lean: number;
+  /** How near the lines down the middle of the two shins come to each other. */
+  shins: number;
+  /** How far the flashlight and the hand that holds it are clear of the hips and thighs. */
+  torch: number;
+  /** The hand with the flashlight and its elbow: ahead of the middle of the chest, and out to its right. */
+  hand: { ahead: number; right: number };
+  elbow: { ahead: number; right: number };
+  /** How far out that arm's shoulder is. */
+  shoulder: number;
+  /** Whether the chest faces the camera, and has that hand behind it from there. */
+  hidden: boolean;
+  /** How far the chest is turned from where the player looks (degrees). */
+  trails: number;
+  /** Where the light leaves it, from the character's own place and the way that faces. */
+  lens: Vector3;
+  knee: number;
+  hips: number;
+  top: number;
+  /** How far the pack has come off the back. */
+  pack: number;
+  /** Whether its feet have left their clips for the quick steps of a hard turn. */
+  scurries: boolean;
+}
+
+/** Measures, on the sculpt as it is drawn, from the flashlight and its hand to the hips and thighs. */
+function clearance(mesh: BodyMesh, light: FlashlightHold): () => number {
+  const { geometry, skeleton } = mesh;
+  const names = skeleton.bones.map((bone) => bone.name.replace('.', ''));
+  const [position, normal, joint, weight] = ['position', 'normal', 'skinIndex', 'skinWeight'].map(
+    (name) => geometry.getAttribute(name),
+  );
+  const most = (i: number) => {
+    const w = [0, 1, 2, 3].map((k) => weight!.getComponent(i, k));
+    return names[joint!.getComponent(i, w.indexOf(Math.max(...w)))]!;
+  };
+  // The lighter model's points are near enough to each other, and of the cloth only its outside.
+  const { full, far } = geometry.userData as { full: number; far: number };
+  const all = [...new Set(geometry.index!.array.slice(full, full + far))];
+  const legs = all.filter((i) => {
+    if (!/^(Hips|UpperLeg|Hem|Abdomen|Torso|Chest|Pack)/.test(most(i))) return false;
+    const [x, z] = [position!.getX(i), position!.getZ(i)];
+    const middle = position!.getY(i) < 0.88 ? Math.sign(x) * 0.1 : 0;
+    return (x - middle) * normal!.getX(i) + z * normal!.getZ(i) > 0.2 * Math.hypot(x - middle, z);
+  });
+  const hand = all.filter((i) => /^(Hand|Index|Middle|Ring|Pinky|Thumb)\d?R$/.test(most(i)));
+  const drawn = (i: number, of: 0 | 1, out: number[]) => {
+    const p = of ? normal! : position!;
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const at = [0, 0, 0];
+    for (let k = 0; k < 4; k++) {
+      const w = weight!.getComponent(i, k);
+      const m = joint!.getComponent(i, k) * 16;
+      const e = skeleton.boneMatrices!;
+      if (w)
+        for (const c of [0, 1, 2])
+          at[c]! +=
+            w * (e[m + c]! * x + e[m + 4 + c]! * y + e[m + 8 + c]! * z + (of ? 0 : e[m + 12 + c]!));
+    }
+    out.push(...at);
+  };
+  return () => {
+    skeleton.update();
+    const [skin, out, of] = [[], [], []] as number[][];
+    for (const i of legs) {
+      drawn(i, 0, skin!);
+      drawn(i, 1, out!);
+    }
+    // The barrel is 14 mm thick to its middle, the head 21.
+    const points: [number[], number][] = [0, 0.2, 0.4, 0.6, 0.8, 1].map((k) => [
+      light.model.root.localToWorld(new Vector3(0, FLASHLIGHT_LENGTH * k, 0)).toArray(),
+      k > 0.7 ? 0.021 : 0.014,
+    ]);
+    hand.forEach((i, k) => {
+      if (k % 5) return;
+      of!.length = 0;
+      drawn(i, 0, of!);
+      points.push([[...of!], 0]);
+    });
+    let least = 1;
+    for (const [[x, y, z], thick] of points as [[number, number, number], number][]) {
+      let [near, side] = [Infinity, 1];
+      for (let i = 0; i < skin!.length; i += 3) {
+        const [a, b, c] = [x - skin![i]!, y - skin![i + 1]!, z - skin![i + 2]!];
+        const d = a * a + b * b + c * c;
+        if (d >= near) continue;
+        near = d;
+        // Behind the nearest skin is inside the body. (Not beside it: the skin at the edge of a hem
+        // faces across, and a point well clear of it may lie a hair behind that.)
+        const faces = a * out![i]! + b * out![i + 1]! + c * out![i + 2]!;
+        side = faces < -0.1 * Math.sqrt(d) ? -1 : 1;
+      }
+      // (Nor is anything inside so far from all skin: the body is some 25 cm through.)
+      if (near > 0.14 ** 2) side = 1;
+      least = Math.min(least, side * Math.sqrt(near) - thick);
+    }
+    return least;
+  };
+}
+
+/** The trial's player, led about as the rules would: `lead` says how fast and which way at a time. */
+async function led(
+  seconds: number,
+  mode: LocomotionInput['mode'] | ((t: number) => LocomotionInput['mode']),
+  lead: (t: number) => { speed: number; yaw: number },
+  /** From when on to measure `torch`, which takes its time. */
+  torchFrom = Infinity,
+  /** Which way the player looks: with the light on, a standing body comes round to that (ADR 0092). */
+  look: ((t: number) => number) | null = null,
+  lit: (t: number) => boolean = () => true,
+): Promise<Seen[]> {
+  const rig = await loadRealRig('FEMININE');
+  const source = clone(rig.source);
+  source.updateMatrixWorld(true);
+  looseEnds(source);
+  // The top of the sculpt's hair, on the head bone.
+  const file = readFileSync(new URL('../src/scenes/look-trial/body.bin', import.meta.url));
+  const body = readBody(new Uint8Array(file).buffer);
+  const position = body.geometry.getAttribute('position');
+  const crown: Vector3[] = [];
+  for (let i = 0; i < position.count; i++)
+    if (position.getY(i) > 1.62)
+      crown.push(
+        source
+          .getObjectByName('Head')!
+          .worldToLocal(new Vector3().fromBufferAttribute(position, i)),
+      );
+  const soles = solesOf(source);
+  let now = 0;
+  const carriage = new Carriage(soles, () => now);
+  source.add(skinOn(source, body, new MeshBasicMaterial()));
+  source.children.unshift(carriage);
+  carriage.parent = source;
+  const view = new CharacterView(PLAYER_RIGS.FEMININE, source, trialClips(rig));
+  view.groundAt = drawnHeight;
+  view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'FEMININE' });
+  const bone = (name: string) => view.root.getObjectByName(name)!;
+  const v = new Vector3();
+  const lens = new Vector3();
+  const light = new FlashlightHold(createFlashlightModel(8));
+  const clear = clearance(view.root.getObjectByName('TrialPlayer') as BodyMesh, light);
+  const worn = bone('Chest').worldToLocal(bone('Pack').getWorldPosition(new Vector3()));
+  const seen: Seen[] = [];
+  let [x, z] = [0, -3];
+  let yaw = lead(0).yaw;
+  for (now = 0; now < seconds; now += DT) {
+    const { speed, yaw: goes } = lead(now);
+    // The rules' own turn: to the way it walks, or slower to where the player looks.
+    if (speed || !look) yaw = turnTowards(yaw, goes, DEFAULT_MOVEMENT.turnRate * DT);
+    else if (lit(now)) yaw = turnTowards(yaw, look(now), DEFAULT_MOVEMENT.lookTurnRate * DT);
+    const looks = look ? look(now) : yaw;
+    x -= Math.sin(yaw) * speed * DT;
+    z -= Math.cos(yaw) * speed * DT;
+    const own = drawnHeight(x, z);
+    view.root.position.set(x, own, z);
+    view.root.rotation.y = yaw;
+    const does = typeof mode === 'function' ? mode(now) : mode;
+    view.update({ mode: does === 'WALK' && speed < 0.2 ? 'IDLE' : does, speed, vy: 0 }, DT);
+    view.root.updateMatrixWorld(true);
+    light.bind(view.root.children[0]!);
+    light.model.setGlow(lit(now) ? 1 : 0); // as the game's own does
+    // As the game aims it: the way the body faces, as low as what is on the camera's line of sight.
+    const toward = new Vector3(-Math.sin(looks), -0.1, -Math.cos(looks));
+    const eye = new Vector3(x, own + 2, z).addScaledVector(toward, -3.4);
+    const point = eye.clone().addScaledVector(toward, 20);
+    LookTrial.prototype.aimBeam.call(null as never, eye, { x, y: own, z }, point, 1);
+    if (!now) lens.set(x, own + 1, z);
+    light.update(
+      aimLight(point, lens, { x, y: own, z }, yaw, false, new Vector3()),
+      yaw,
+      lit(now),
+      DT,
+      lens,
+      new Vector3(),
+    );
+    view.root.updateMatrixWorld(true); // the scene's own pass, after the flashlight's
+    const sole = (end: 0 | 1) =>
+      SIDES.map((side, i) => {
+        v.copy(soles[i]![end]).applyMatrix4(bone(`Foot${side}`).matrixWorld);
+        return { x: v.x, z: v.z, y: v.y - drawnHeight(v.x, v.z) };
+      });
+    const [left, right] = SIDES.map((side) => {
+      const knee = bone(`LowerLeg${side}`).getWorldPosition(new Vector3());
+      const ankle = bone(`Foot${side}`).getWorldPosition(new Vector3());
+      return Array.from({ length: 13 }, (_, k) => knee.clone().lerp(ankle, k / 12));
+    });
+    const place = (name: string) => bone(name).getWorldPosition(new Vector3());
+    const [from, across] = [place('UpperArmL'), place('UpperArmR')];
+    const chest = from.clone().add(across).multiplyScalar(0.5);
+    across.sub(from).setY(0).normalize();
+    const front = new Vector3(across.z, 0, -across.x);
+    const inBody = (name: string) => {
+      const off = place(name).sub(chest);
+      return { ahead: off.dot(front), right: off.dot(across) };
+    };
+    const sight = chest.clone().sub(eye).setY(0).normalize();
+    const past = place('HandR').sub(chest).setY(0);
+    const aside = Math.abs(past.x * sight.z - past.z * sight.x);
+    const height = (name: string) => bone(name).getWorldPosition(v).y - own;
+    seen.push({
+      at: now,
+      feet: sole(1),
+      heels: sole(0),
+      reach: Math.max(
+        0,
+        ...SIDES.map((side, i) =>
+          Math.min(sole(0)[i]!.y, sole(1)[i]!.y) > 0.03
+            ? 0
+            : place(`Foot${side}`)
+                .sub(place(`UpperLeg${side}`))
+                .setY(0)
+                .length(),
+        ),
+      ),
+      lean: MathUtils.radToDeg(
+        place('Neck')
+          .sub(place('Hips'))
+          .angleTo(new Vector3(0, 1, 0)),
+      ),
+      shins: Math.min(...left!.flatMap((a) => right!.map((b) => a.distanceTo(b)))),
+      torch: now < torchFrom || seen.length % 2 ? 1 : clear(),
+      hand: inBody('HandR'),
+      elbow: inBody('LowerArmR'),
+      shoulder: inBody('UpperArmR').right,
+      hidden: front.dot(sight) < 0 && past.dot(sight) > 0 && aside < 0.2,
+      trails: MathUtils.radToDeg(front.angleTo(toward.clone().setY(0))),
+      lens: lens
+        .clone()
+        .sub(view.root.position)
+        .applyAxisAngle(new Vector3(0, 1, 0), -yaw),
+      knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
+      hips: height('Hips'),
+      top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
+      scurries: (view.root.getObjectByName('Carriage') as Carriage).scurries,
+      pack: bone('Pack').getWorldPosition(v).distanceTo(bone('Chest').localToWorld(worn.clone())),
+    });
+  }
+  return seen;
+}
+
+/**
+ * The limits the owner's side set for a hard turn on the move (#326), over what was seen from `from`
+ * on: how many frames on end both feet are over 3 cm up, how far a foot on the ground is from under
+ * its hip, how near the shins get (two calves in their trousers touch at 10 to 11 cm, from middle to
+ * middle), and how much further over the body leans than in its steady gait (`usual`, degrees).
+ */
+function turned(seen: readonly Seen[], from: number, crouched: boolean, usual: number): string[] {
+  const after = seen.filter((s) => s.at > from);
+  let up = 0;
+  let most = 0;
+  for (const s of after) {
+    up = s.feet.every((foot, i) => Math.min(foot.y, s.heels[i]!.y) > 0.03) ? up + 1 : 0;
+    most = Math.max(most, up);
+  }
+  const reach = Math.max(...after.map((s) => s.reach));
+  const split = Math.max(
+    ...after.map(({ feet: [a, b], heels: [c, d] }) =>
+      Math.hypot(a!.x + c!.x - b!.x - d!.x, a!.z + c!.z - b!.z - d!.z),
+    ),
+  );
+  const shins = Math.min(...after.map((s) => s.shins));
+  const lean = Math.max(...after.map((s) => s.lean)) - usual;
+  return [
+    most > 2 && `both feet up for ${most} frames`,
+    reach > (crouched ? 0.5 : 0.6) && `a foot ${reach.toFixed(3)} m from under its hip`,
+    // (The plain sneak's own is 0.7.)
+    split / 2 > (crouched ? 0.85 : 1) && `legs split ${(split / 2).toFixed(2)} m`,
+    shins < 0.1 && `shins ${shins.toFixed(3)} m apart`,
+    lean > 25 && `leans ${lean.toFixed(0)} degrees further`,
+  ].filter((fault) => fault !== false);
+}
+
+describe("the look trial's player in motion", () => {
+  const hold = { ...HOLD_TUNING };
+  beforeAll(() => void Object.assign(HOLD_TUNING, GRIP));
+  afterAll(() => void Object.assign(HOLD_TUNING, hold));
+
+  it('sets a foot down and leaves it there through a start, a turn and a stop', async () => {
+    const yaw = (t: number) => Math.min(1.25, Math.max(0, t - 1.9) * 12.5);
+    const speed = (t: number) => (t > 0.6 && t < 3.1 ? 1.5 : 0);
+    const lead = (t: number) => ({ speed: speed(t), yaw: yaw(t) });
+    const seen = await led(4.5, 'WALK', lead);
+    // The ball of a foot on the ground may turn, not travel (metres in a sixtieth of a second): the
+    // most is the one frame in which a leg at full stretch draws its foot off the ground.
+    let worst = 0;
+    let planted = 0;
+    for (let i = 2; i < seen.length; i++)
+      seen[i]!.feet.forEach((foot, k) => {
+        const before = seen[i - 1]!.feet[k]!;
+        // Down for a frame already: the one it touches down in is still part of its step.
+        if ([foot, before, seen[i - 2]!.feet[k]!].some((f) => f.y > 0.02)) return;
+        planted++;
+        worst = Math.max(worst, Math.hypot(foot.x - before.x, foot.z - before.z));
+      });
+    expect(planted).toBeGreaterThan(200);
+    expect(worst).toBeLessThan(0.01);
+    const hips = seen.map((s) => s.hips);
+    // (An eighth of a metre: it goes down over the leg a turn leaves behind.)
+    expect(Math.max(...hips) - Math.min(...hips)).toBeLessThan(0.125);
+    // Stopped, it steps in under itself and is still, but for its breath.
+    const [a, b] = [seen.at(-20)!, seen.at(-1)!];
+    a.feet.forEach((foot, k) =>
+      expect(Math.hypot(foot.x - b.feet[k]!.x, foot.z - b.feet[k]!.z)).toBeLessThan(0.002),
+    );
+  });
+
+  it.each(
+    (['WALK', 'CROUCH'] as const).flatMap((mode) =>
+      [-Math.PI, -1.6, 1.6, Math.PI].flatMap((by) =>
+        // Stopped with one foot ahead or with the other; then the view dragged round, or the light
+        // switched on with it round there already, or walking off that way at once; or, once turned,
+        // walking off the way it came from.
+        [1.65, 1.7, 1.85, 2.05].flatMap((stop) =>
+          ['drags', 'lights', 'goes', 'leaves'].map((then) => ({
+            mode,
+            by,
+            stop,
+            then,
+            deg: Math.round(by * 57.3),
+          })),
+        ),
+      ),
+    ),
+  )(
+    'keeps shins, torch and hip apart: $mode, stopped at $stop s, turns $deg° and $then',
+    async (is) => {
+      const begins = is.stop + 0.6;
+      const leaves = begins + 1.4;
+      const round = (t: number, from = begins) =>
+        Math.sign(is.by) * Math.min(Math.abs(is.by), Math.max(0, t - from) * 12.5);
+      const seen = await led(
+        is.stop + (is.then === 'leaves' ? 3.6 : 2.6),
+        is.mode,
+        (t) => ({
+          speed:
+            t < is.stop ||
+            (is.then === 'goes' && t > begins) ||
+            (is.then === 'leaves' && t > leaves)
+              ? 1.5
+              : 0,
+          yaw: is.then === 'goes' ? round(t) : 0,
+        }),
+        begins - 0.1,
+        (t) =>
+          is.then === 'drags' || is.then === 'leaves' ? round(t) : is.then === 'lights' ? is.by : 0,
+        (t) => is.then !== 'lights' || t > begins,
+      );
+      const near = Math.min(...seen.filter((s) => s.at > begins).map((s) => s.shins));
+      if (is.then === 'goes' || is.then === 'leaves') {
+        const from = is.then === 'goes' ? begins : leaves;
+        expect(turned(seen, from, is.mode === 'CROUCH', is.mode === 'CROUCH' ? 45 : 4)).toEqual([]);
+      }
+      // Two calves in their trousers touch at 10 to 11 cm, from middle to middle.
+      expect(near).toBeGreaterThan(0.1);
+      // Nor do the flashlight and its hand go into the hip or a thigh on the way round.
+      expect(Math.min(...seen.map((s) => s.torch))).toBeGreaterThan(0);
+      if (is.then === 'goes' || is.then === 'leaves') return;
+      // Either end of a sole that touches the ground has not moved since it came down there.
+      let slid = 0;
+      for (const end of ['feet', 'heels'] as const)
+        for (const k of [0, 1]) {
+          let down: { x: number; z: number } | null = null;
+          for (const s of seen) {
+            const foot = s[end][k]!;
+            if (foot.y >= 0.008) down = null;
+            else if (s.at > is.stop + 0.1) {
+              down ??= foot;
+              slid = Math.max(slid, Math.hypot(foot.x - down.x, foot.z - down.z));
+            }
+          }
+        }
+      expect(slid).toBeLessThan(0.01);
+    },
+  );
+
+  it.each(
+    (['WALK', 'CROUCH'] as const).flatMap((mode) =>
+      [0, 1.5].flatMap((speed) =>
+        // Once round in 4 s, or as fast as a thumb flicks the view about.
+        [-4, 4, -0.7, 0.7].map((round) => ({ mode, speed, round })),
+      ),
+    ),
+  )(
+    'keeps the flashlight clear of the body wherever the player looks: $mode at $speed m/s, once round in $round s',
+    async ({ mode, speed, round }) => {
+      const view = (t: number) =>
+        MathUtils.clamp((t - 1.2) / Math.abs(round), 0, 1) * 2 * Math.PI * Math.sign(round);
+      const seen = await led(
+        1.2 + Math.abs(round) + 0.6,
+        mode,
+        // (Walking, the body goes round with it: in a circle.)
+        (t) => ({ speed, yaw: speed ? view(t) : 0 }),
+        0.9,
+        view,
+      );
+      const worst = seen.reduce((a, b) => (b.torch < a.torch ? b : a));
+      // Out to the side and back again it is carried, not thrown (metres in a sixtieth of a second).
+      // Walking, the heading turns in a blink and the chest comes after: there it goes with the chest.
+      const leaps = seen.slice(40).map((s, i) => {
+        const { lens, hand } = seen[i + 39]!;
+        if (!speed) return s.lens.distanceTo(lens);
+        return Math.hypot(s.hand.ahead - hand.ahead, s.hand.right - hand.right, s.lens.y - lens.y);
+      });
+      const leap = Math.max(...leaps);
+      expect(worst.torch).toBeGreaterThan(0);
+      // Standing, the chest comes round with the view: never more than 45 degrees off for long.
+      const trails = seen.filter((s) => s.trails > 45).length * DT;
+      if (!speed && Math.abs(round) > 1) expect(trails).toBeLessThan(0.25);
+      expect(leap).toBeLessThan(Math.abs(round) > 1 ? 0.06 : 0.1);
+    },
+  );
+
+  it.each((['WALK', 'CROUCH'] as const).flatMap((mode) => [-1, 1].map((way) => ({ mode, way }))))(
+    'steps round to the light and never has it behind the back: $mode, looking round by $way',
+    async ({ mode, way }) => {
+      // The light on from the start, half round: as the owner found it. Then on, 5 degrees at a time.
+      const seen = await led(
+        1.5 + 72 / 10 + 1,
+        mode,
+        () => ({ speed: 0, yaw: 0 }),
+        Infinity,
+        (t) =>
+          Math.PI + way * MathUtils.degToRad(5 * MathUtils.clamp(Math.ceil((t - 1.5) * 10), 0, 72)),
+        (t) => t > 0.5,
+      );
+      let hidden = 0;
+      let longest = 0;
+      for (const s of seen.slice(30)) {
+        hidden = s.hidden ? hidden + DT : 0;
+        longest = Math.max(longest, hidden);
+        // An elbow goes back past the ribs, not behind them: further out than its shoulder.
+        if (s.elbow.ahead < -0.05) expect(s.elbow.right).toBeGreaterThan(s.shoulder);
+      }
+      expect(longest).toBeLessThan(0.3);
+      // Once it has turned, what it holds is before it.
+      const last = seen.at(-1)!;
+      expect(last.hand.ahead).toBeGreaterThan(0.1);
+    },
+  );
+
+  it.each(
+    (['WALK', 'CROUCH'] as const).flatMap((mode) =>
+      [-180, -109, -69, 69, 109, 180].map((deg) => ({ mode, deg })),
+    ),
+  )(
+    'makes a hard turn on the move in short quick steps: $mode, $deg°',
+    async ({ mode, deg }) => {
+      const by = MathUtils.degToRad(deg);
+      const round = (t: number) => Math.sign(by) * Math.min(Math.abs(by), Math.max(0, t) * 12.5);
+      const gait = (await led(4, mode, () => ({ speed: 1.5, yaw: 0 }))).filter((s) => s.at > 1.5);
+      const usual = Math.max(...gait.map((s) => s.lean));
+      // Wherever in its stride the turn catches it: 20 moments, 50 ms apart.
+      const faults: string[] = [];
+      for (let k = 0; k < 20; k++) {
+        const at = 1.5 + k / 20;
+        const seen = await led(at + 2, mode, (t) => ({ speed: 1.5, yaw: round(t - at) }));
+        const what = turned(seen, at, mode === 'CROUCH', usual);
+        if (what.length) faults.push(`${at.toFixed(2)}: ${what.join(', ')}`);
+      }
+      expect(faults).toEqual([]);
+    },
+    60_000,
+  );
+
+  it.each([
+    { mode: 'CROUCH', speed: 0.9 },
+    { mode: 'CROUCH', speed: 1.7 },
+    { mode: 'WALK', speed: 1.5 },
+    { mode: 'WALK', speed: 2.6 },
+  ] as const)('keeps to its clip straight on: $mode at $speed m/s', async ({ mode, speed }) => {
+    const seen = await led(5, mode, () => ({ speed, yaw: 0 }));
+    expect(seen.filter((s) => s.scurries)).toHaveLength(0);
+  });
+
+  it('sneaks with both knees off the ground and its head level, below 1.35 m', async () => {
+    const seen = (await led(3, 'CROUCH', () => ({ speed: 1.7, yaw: 0 }))).filter((s) => s.at > 1);
+    expect(Math.min(...seen.map((s) => s.knee))).toBeGreaterThan(0.2);
+    const tops = seen.map((s) => s.top);
+    expect(Math.max(...tops)).toBeLessThan(1.35);
+    // (6 cm, and a little for legs that keep further apart.)
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(0.061);
+  });
+
+  it('holds the lit flashlight out past its own ribs, where it shows from behind', async () => {
+    // Standing, facing where the camera looks: the hand is well out from its own shoulder.
+    const still = (await led(3, 'WALK', () => ({ speed: 0, yaw: 0 }))).filter((s) => s.at > 1);
+    expect(Math.min(...still.map((s) => s.hand.right - s.shoulder))).toBeGreaterThan(0.17);
+    // And so it stays at a walk.
+    const walks = (await led(4, 'WALK', () => ({ speed: 1.5, yaw: 0 }))).filter((s) => s.at > 1);
+    expect(Math.min(...walks.map((s) => s.hand.right - s.shoulder))).toBeGreaterThan(0.17);
+  });
+
+  it('crouches still at about 1.1 m', async () => {
+    const top = (await led(2, 'CROUCH', () => ({ speed: 0, yaw: 0 }))).at(-1)!.top;
+    expect(top).toBeGreaterThan(1.05);
+    expect(top).toBeLessThan(1.2);
+  });
+
+  it('goes down into a crouch and up again with its feet on the ground', async () => {
+    const seen = await led(
+      3,
+      (t) => (t > 0.8 && t < 2 ? 'CROUCH' : 'IDLE'),
+      () => ({ speed: 0, yaw: 0 }),
+    );
+    const lowest = seen.slice(1).map((s) => Math.min(...s.feet.map((f) => f.y)));
+    expect(Math.max(...lowest)).toBeLessThan(0.015);
+    expect(Math.min(...lowest)).toBeGreaterThan(-0.015);
+  });
+
+  it('keeps the pack on the back at a sprint, but not nailed to it', async () => {
+    const off = (await led(3, 'SPRINT', () => ({ speed: 6, yaw: 0 }))).map((s) => s.pack);
+    expect(Math.max(...off)).toBeLessThan(0.03);
+    expect(Math.max(...off)).toBeGreaterThan(0.003);
+  });
+});

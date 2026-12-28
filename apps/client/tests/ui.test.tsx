@@ -7,6 +7,12 @@ import { LobbyView } from '../src/ui/screens/LobbyScreen';
 import { joinLink } from '../src/ui/screens/lobby-labels';
 import { DEFAULT_SETTINGS, createAppStore, type Settings } from '../src/state/app-store';
 import { App } from '../src/ui/App';
+import {
+  SCENE_LOADING_DELAY_MS,
+  SCENE_LOADING_STEPS,
+  SceneLoading,
+  sceneLoadingLine,
+} from '../src/ui/screens/SceneLoading';
 import { AppStoreContext } from '../src/ui/app-context';
 
 function render(store = createAppStore()) {
@@ -52,7 +58,7 @@ describe('UI', () => {
     expect(html).toContain('value="ABCDEF"');
   });
 
-  it('renders a screen per scene and nothing while loading', () => {
+  it('renders a screen per scene', () => {
     expect(render(createAppStore({ scene: 'GAME' }))).toContain('game-hud');
   });
 
@@ -62,7 +68,66 @@ describe('UI', () => {
     expect(game()).toContain('data-aiming="false"');
     expect(render(createAppStore({ scene: 'BUILDER' }))).toContain('Character');
     expect(render(createAppStore({ scene: 'ENDING' }))).toContain('Dawn');
-    expect(render(createAppStore({ loading: true }))).toBe('');
+  });
+
+  it('keeps the screen that started a change up, guarded, then says it is loading (#353)', () => {
+    // The first frame of a change from the menu: the menu stays (no flash for a quick change),
+    // under a guard that takes no taps through and says nothing yet.
+    const fromMenu = render(createAppStore({ loading: true, loadingTo: 'GAME' }));
+    expect(fromMenu).toContain('data-testid="menu-single-player"');
+    expect(fromMenu).toContain('data-testid="scene-loading"');
+    expect(fromMenu).toContain('data-shown="false"');
+    expect(fromMenu).toContain('aria-busy="true"');
+    expect(fromMenu).not.toContain('scene-loading-line');
+    // Leaving a game, its HUD goes at once: only the guard.
+    const fromGame = render(createAppStore({ scene: 'GAME', loading: true, loadingTo: 'MENU' }));
+    expect(fromGame).not.toContain('game-hud');
+    expect(fromGame).toContain('data-testid="scene-loading"');
+    // Once shown, the line in place of the screen.
+    const shown = renderToStaticMarkup(<SceneLoading to="GAME" shown />);
+    expect(shown).toContain('data-testid="scene-loading-line"');
+    expect(shown).toContain('Into the forest…');
+    expect(shown).toContain('role="status"');
+    // In: the tapped screen's words go first, then the night and the words, then the picture: a
+    // short dip. Out: the words, then the picture to the night, then the night to the game, so
+    // the picture and the game are never seen at once (#388).
+    expect(shown).toContain('--held-fade:90ms');
+    expect(shown).toContain('--fade-in:100ms');
+    expect(shown).toContain('--words-in:80ms');
+    expect(shown).toContain('--picture-in:240ms');
+    expect(shown).toContain('--words-out:80ms');
+    expect(shown).toContain('--picture-out:140ms');
+    expect(shown).toContain('--fade-out:450ms');
+    // Into a game, the marks are seen all lit for a moment before the words go; not elsewhere.
+    expect(shown).toContain('--hold:120ms');
+    expect(renderToStaticMarkup(<SceneLoading to="LOBBY" shown />)).toContain('--hold:0ms');
+    expect(shown).not.toContain('data-leaving');
+    // The picture for the way the phone is held; before it has arrived, the plain night only.
+    expect(shown).toContain('data-testid="scene-loading-picture"');
+    expect(shown).toContain('data-orientation="portrait"');
+    expect(shown).toContain('data-ready="false"');
+    // Not coming in before it is decoded and painted once (#388).
+    expect(shown).not.toContain('data-in');
+    expect(shown).not.toContain('background-image');
+    // A mark for each real load step, none lit before the load has done any.
+    expect(SCENE_LOADING_STEPS).toEqual(['worldgen', 'scenery', 'loaded']);
+    expect(shown.match(/data-step=/g)).toHaveLength(3);
+    expect(shown).not.toContain('data-done="true"');
+    // The first step is under way: its mark alone pulses.
+    expect(shown.match(/data-current="true"/g)).toHaveLength(1);
+    expect(shown).toMatch(/data-step="worldgen" data-done="false" data-current="true"/);
+    // Other scenes have no steps to show.
+    expect(renderToStaticMarkup(<SceneLoading to="LOBBY" shown />)).not.toContain('data-step=');
+    // Melting out over the next scene: still the line, no longer busy.
+    const leaving = renderToStaticMarkup(<SceneLoading to="GAME" shown leaving />);
+    expect(leaving).toContain('data-leaving="true"');
+    expect(leaving).toContain('aria-busy="false"');
+    expect(leaving).toContain('Into the forest…');
+    expect(sceneLoadingLine('LOBBY')).toBe('Loading…');
+    expect(sceneLoadingLine(null)).toBe('Loading…');
+    expect(SCENE_LOADING_DELAY_MS).toBe(300);
+    // Not loading: no guard.
+    expect(render()).not.toContain('scene-loading');
   });
 
   it('shows no mouse and keyboard hint on a touch screen (#198)', () => {

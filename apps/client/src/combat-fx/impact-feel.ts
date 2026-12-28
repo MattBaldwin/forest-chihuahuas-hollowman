@@ -106,3 +106,15 @@ export function shakeOffset(
   out.roll = a * Math.sin(t * 37 + 2.1) * 0.5;
   return out;
 }
+
+/**
+ * How far the camera is carried along the blow (m) `t` seconds after it (#310): a push the way the
+ * weapon travels, then back. It stops with the shake, and so with the same comfort settings.
+ */
+const NUDGE_METRES = 0.11;
+
+export function nudgeAt(t: number, strength: number): number {
+  if (!(strength > 0) || t < 0 || t >= SHAKE_SECONDS) return 0;
+  const u = t / SHAKE_SECONDS;
+  return NUDGE_METRES * strength * 6.75 * u * (1 - u) ** 2;
+}

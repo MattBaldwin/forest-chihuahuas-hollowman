@@ -3,7 +3,12 @@ import { gameStore } from '../state/game-store';
 import { rayToGround, withinRange, type Vec3 } from './ping-aim';
 import { setPingAimer } from './ping-bridge';
 import { statusMarkers } from '../scenes/downed/status-markers';
-import { PingMarkerLayer } from './ping-markers';
+import {
+  PingMarkerLayer,
+  type EdgeInsets,
+  type GroundRingSpec,
+  type ScreenBox,
+} from './ping-markers';
 import { SpeechBubbleLayer } from './speech-bubbles';
 
 /** What the game scene gives the pings (#87): where to draw, its camera and the ground. */
@@ -53,6 +58,32 @@ export class ScenePings {
         return withinRange(player, hit, range, heightAt);
       },
     });
+  }
+
+  /**
+   * The edge a marker off screen goes to: inside the safe area, and along it clear of the touch
+   * controls (#296 round 10). For pings and status markers alike.
+   */
+  setEdge(insets: () => EdgeInsets, clear: () => readonly ScreenBox[]): void {
+    for (const layer of [this.layer, this.status]) {
+      layer.insets = insets;
+      layer.edgeClear = clear;
+    }
+  }
+
+  /** The HUD's cards: markers on screen keep out from under them (#393). */
+  setCards(cards: () => readonly ScreenBox[]): void {
+    for (const layer of [this.layer, this.status]) layer.cardClear = cards;
+  }
+
+  /** Where a downed teammate's ground ring is centred (under their drawn chest). */
+  setAnchor(anchor: (entityId: number) => Vec3 | null): void {
+    this.status.anchor = anchor;
+  }
+
+  /** This frame's downed teammates close by: ground rings to draw, and outlines to light. */
+  get downed(): { grounds: readonly GroundRingSpec[]; outlines: readonly number[] } {
+    return { grounds: this.status.grounds, outlines: this.status.outlines };
   }
 
   update(player: Vec3 | null): void {

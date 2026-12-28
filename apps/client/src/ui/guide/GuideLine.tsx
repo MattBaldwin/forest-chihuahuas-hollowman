@@ -1,0 +1,208 @@
+import { GuideStepType, type GuideStepDef } from '@fch/content';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
+import { gameContent } from '../../content';
+import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
+import { useInteractionState } from '../../state/interaction-store';
+import { CarvedEdge } from '../carved/CarvedEdge';
+import { useFitBetween } from '../screens/downed/fit-between';
+import { useWokeShown } from '../screens/downed/woke-shown';
+import { useThreat } from '../touch/touch-context';
+import { guideTargetName, setGuidePoint, subscribeGuideTarget } from './guide-point';
+import { shownAfter, type Shown } from './guide-model';
+import {
+  NO_PROGRESS,
+  currentStep,
+  stepText,
+  withTarget,
+  withEvents,
+  withPhase,
+  trackWalk,
+  walkTarget,
+  withWalk,
+  fireStates,
+  lineShows,
+  withFire,
+  withState,
+  type GuideProgress,
+} from './guide-model';
+import { widestLine } from '../touch/use-name-fit';
+import styles from './GuideLine.module.css';
+
+/** How long a finished step stays, ticked, before the next one shows, ms (unless it says). */
+
+let ordered: GuideStepDef[] | null = null;
+function guideSteps(): readonly GuideStepDef[] {
+  ordered ??= [...gameContent().all(GuideStepType)].sort((a, b) => a.order - b.order);
+  return ordered;
+}
+
+/**
+ * The first minutes' guide (#296, the owner's playable build): one short line at a time, at the
+ * top under the bar, saying what to do next and how. Each goes once the sim says it is done. It
+ * steps aside while anyone is down (their rows take that place) and while the card after waking
+ * at camp shows (#393: one card in that place) and in a fight, and is hidden (still counting:
+ * crafting and equipping happen in the pack) while a menu or the pack is open. Presentation only.
+ */
+export function GuideLine({ hidden = false }: { hidden?: boolean }) {
+  const [progress, setProgress] = useState<GuideProgress>(NO_PROGRESS);
+  const localEntityId = useGameState((s) => s.localEntityId);
+  const clock = useGameState((s) => s.phaseClock);
+  const anyoneDown = useGameState((s) => Object.values(s.entities).some((e) => e.player?.downed));
+  const woke = useWokeShown();
+  // In a fight no hint but the fire's warnings (#393): the rest come back when it is over.
+  const fight = useThreat();
+
+  useEffect(
+    () => onGameEvents((events) => setProgress((p) => withEvents(p, events, localEntityId))),
+    [localEntityId],
+  );
+  useEffect(() => {
+    const at = (s: ReturnType<typeof gameStore.getState>) =>
+      s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform;
+    // Not a state set per snapshot: only when the walk the guide counts changes (#393, React #185).
+    const track = trackWalk(walkTarget(guideSteps()), (walk) =>
+      setProgress((p) => withWalk(p, walk)),
+    );
+    const first = at(gameStore.getState());
+    if (first) track(first);
+    return gameStore.subscribe((s) => {
+      const t = at(s);
+      if (t) track(t);
+    });
+  }, []);
+  useEffect(() => {
+    if (clock) setProgress((p) => withPhase(p, clock.phase, clock.day));
+  }, [clock]);
+  // The fire out (#393): it no longer keeps them off (nor heals, where it heals); the guide says so,
+  // and how to relight: wood alone while its embers glow (#394), a torch once they are cold.
+  const fire = useInteractionState((s) => s.campfire);
+  // The fire low (#393): it burns down between the authority's messages, so the moment it is
+  // low is timed from the last one, as the embers' cooling is.
+  useEffect(() => {
+    const f = fireStates(fire);
+    setProgress((p) => withFire(p, f));
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    if (f.embersMs > 0)
+      timers.push(
+        setTimeout(() => setProgress((p) => withState(p, 'FIRE_EMBERS', false)), f.embersMs),
+      );
+    if (f.lowInMs > 0)
+      timers.push(setTimeout(() => setProgress((p) => withState(p, 'FIRE_LOW', true)), f.lowInMs));
+    return () => timers.forEach(clearTimeout);
+  }, [fire]);
+
+  const step = useMemo(() => currentStep(guideSteps(), progress), [progress]);
+  const shown = useShownStep(step);
+  // In a fight only the fire's warnings (`urgent`); the marker points while the line shows and its
+  // step is not yet done (#393).
+  const showing = shown ? lineShows(shown.step, { down: anyoneDown, woke, hidden, fight }) : false;
+  const pointing = shown && showing && !shown.done ? (shown.step.point ?? null) : null;
+  // Before paint: the target's name is in the first frame of the step's words.
+  useLayoutEffect(() => {
+    setGuidePoint(pointing);
+    return () => setGuidePoint(null);
+  }, [pointing]);
+  if (!shown || !showing) return null;
+  return <GuideCard step={shown.step} done={shown.done} />;
+}
+
+/** The step on screen (`shownAfter`): a finished one stays, ticked, before the next; a fire warning at once. */
+function useShownStep(step: GuideStepDef | null): Shown {
+  const [shown, setShown] = useState<Shown>(step ? { step, done: false } : null);
+  useEffect(() => {
+    const next = shownAfter(shown, step);
+    if (next.now !== shown) {
+      setShown(next.now);
+      return;
+    }
+    const then = next.then;
+    if (!then) return undefined;
+    const timer = setTimeout(() => setShown(then.shown), then.ms);
+    return () => clearTimeout(timer);
+  }, [step, shown]);
+  return shown;
+}
+
+export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFitBetween(ref);
+  // The words name what the marker points at (#393), kept as long as the marker keeps it.
+  const nameNow = useCallback(() => guideTargetName(step.point), [step.point]);
+  const target = useSyncExternalStore(subscribeGuideTarget, nameNow, nameNow);
+  useHugWords(ref, `${step.id}:${done ? 1 : 0}:${target ?? ''}`);
+  return (
+    <div
+      ref={ref}
+      key={step.id}
+      className={`hud-legible carved ${styles.guide}`}
+      role="status"
+      aria-live="polite"
+      data-testid="guide-line"
+      data-step={step.id}
+      data-done={done ? 'true' : 'false'}
+      data-keep-clear
+    >
+      <span className={styles.mark} aria-hidden="true">
+        {done ? '✓' : '›'}
+      </span>
+      <span className={styles.text}>{withTarget(stepText(step), target)}</span>
+      <CarvedEdge seed={7} />
+    </div>
+  );
+}
+
+/**
+ * Upright, a card whose words wrap ends at its widest line (#393 review: two-line cards left
+ * their right third empty). It is centred (GuideLine.module.css), so it stays centred as it
+ * narrows. Sideways the card is centred between the top cards (`useFitBetween`) and is left as
+ * it is.
+ */
+function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    /** Narrows the card to its widest line, from its width now; nothing while it is not laid out. */
+    const narrow = () => {
+      if (typeof matchMedia !== 'function' || matchMedia(SIDEWAYS).matches) {
+        if (el.style.maxWidth) el.style.maxWidth = '';
+        return;
+      }
+      const text = el.querySelector<HTMLElement>(`.${styles.text}`);
+      if (!text) return;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const widest = widestLine(Array.from(range.getClientRects()));
+      const spare = text.getBoundingClientRect().width - widest;
+      // Its max-width, under its max-content width (GuideLine.module.css): `useFitBetween` clears
+      // the width twice a second, never this.
+      if (widest > 0 && spare > 1) el.style.maxWidth = `${Math.ceil(el.offsetWidth - spare)}px`;
+    };
+    /** From its full width again: new words, or a new screen size. */
+    const fit = () => {
+      el.style.maxWidth = '';
+      narrow();
+    };
+    fit();
+    // Laid out later (shown, its font come): narrowed then. Narrowing never widens it, so this
+    // settles at once.
+    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(narrow);
+    seen?.observe(el);
+    addEventListener('resize', fit);
+    return () => {
+      seen?.disconnect();
+      removeEventListener('resize', fit);
+    };
+  }, [ref, words]);
+}
+
+/** Where the card sits between the top cards instead (GuideLine.module.css). */
+const SIDEWAYS = '(max-height: 430px)';

@@ -3,7 +3,7 @@ import ResourceNodeType from '../../types/resource-node';
 /** Bones half sunk in the leaves, too many and too long to be a deer's. */
 export default ResourceNodeType.define({
   id: 'resource-node.bone-pile',
-  name: 'Bone Pile',
+  name: 'Bone pile',
   verb: 'Search',
   form: 'BONE_PILE',
   size: [1.2, 1.8],

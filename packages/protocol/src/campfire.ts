@@ -1,7 +1,7 @@
 /**
  * The camp fire (#52). The sim decides its fuel, its light and every feeding or relighting; this is
  * what clients are told, and what they may ask. The state goes out as a public `CAMPFIRE` event on
- * every change and every second or so while it burns (and on join, from `campfireSync`), not in the
+ * every change and every second or so while it burns or its embers glow (and on join, from `campfireSync`), not in the
  * snapshot (no wire change): between two of them the client carries the radius on by
  * `radiusPerSecond`. In-process readers ask the sim (`sim.campfire()`).
  *
@@ -9,7 +9,7 @@
  */
 import type { EntityId } from './snapshot';
 
-/** Why a `CAMPFIRE` went out: a change, the steady refresh while it burns, or a sync on join. */
+/** Why a `CAMPFIRE` went out: a change, the steady refresh while it burns or glows, or a sync on join. */
 export const CAMPFIRE_REASONS = ['FED', 'RELIT', 'WENT_OUT', 'TICK', 'SYNC'] as const;
 export type CampfireReason = (typeof CAMPFIRE_REASONS)[number];
 
@@ -55,6 +55,12 @@ export interface CampfireState {
   fullRadius: number;
   /** The safe zone's radius now: no creature that fears fire comes nearer, metres (0 when out). */
   safeRadius: number;
+  /** While it is out: seconds its embers still glow, when fuel alone lights it again (0: cold, or lit). Absent: no embers rule. */
+  embersLeft?: number;
+  /** Seconds embers glow from burning out to cold. Absent: no embers rule. */
+  embersFor?: number;
+  /** Health a player in its light regains each second (absent or 0: it does not heal). */
+  healPerSecond?: number;
 }
 
 declare module './messages' {

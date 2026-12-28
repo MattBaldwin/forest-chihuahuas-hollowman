@@ -126,8 +126,10 @@ deadfall. The server sends only the seed; every client generates the same terrai
 Each ring has its own night air (fog colour and density, cloud and moonlight, defined with the
 zone in `packages/content`), blended as you walk between rings. The graphics presets and what
 each one turns on are documented in [`docs/quality-presets.md`](docs/quality-presets.md).
-The camp has a flickering campfire with embers. Every player holds a flashlight in their right
-hand, raised to aim the beam (F switches yours). Its battery lasts about 18 minutes switched on;
+The camp has a flickering campfire with embers; for 30 seconds after it burns out its coals glow,
+and as long as they do wood alone lights it again. Every player holds a flashlight in their right
+hand (F switches yours). The beam points the way its holder faces, and up or down with their look;
+standing still with the light on, you turn after your view (#413, ADR 0092). Its battery lasts about 18 minutes switched on;
 for its last minute it dims and falters, never more than 3 times a second (with reduced motion it
 only dims; other players' beams only dim), and its holder hears it click as it starts to go and as
 it dies (#380; Test starts → **Failing
@@ -192,7 +194,8 @@ jump, dodge, block, crouch and flashlight. Using a mouse hides them at once. Sti
 opacity, look sensitivity and a left-handed mirror are in Settings → Touch controls. The full
 layout is in [`docs/controls.md`](docs/controls.md). On a phone held upright the camera frames
 the ground ahead from a raised boom, the horizon at about the upper third and you near the centre
-above the controls, while the crosshair and your flashlight still reach about 18 m ahead; turning
+above the controls, while the crosshair, and your flashlight when you face that way, still reach
+about 18 m ahead; turning
 the phone eases between that and the landscape view (#254, #273, ADR 0054 and 0058).
 
 The flashlight runs on batteries: switched on, one battery lasts about 400 seconds, and an empty
@@ -357,6 +360,15 @@ longer days (`packages/content/src/defs/session-preset/`, ADR 0036):
 
 With the dev server running, `pnpm --filter @fch/client phase:shots` captures every phase into
 `docs/screenshots/day-night/` (the game part waits for single player's real clock, about 18 min).
+
+### Health, stamina and hits
+
+The HUD's top-left card shows your health as a bar and a number, with the amount a hit just took
+beside it. A cracked heart, a hatched bar and a dim red rim at the screen's edges, with a quiet
+heartbeat, mark low health. Stamina shows under the bar only while it is being spent or refilled,
+and says "Too tired" when you have run dry. An arc round the aim point shows which way each hit came
+from, behind included. At full health, rested and out of a fight, the card fades away. Every value
+comes from the authority (ADR 0076).
 
 ### XP and levels
 

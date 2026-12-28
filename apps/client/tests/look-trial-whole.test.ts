@@ -1,16 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { createRng } from '@fch/shared';
 import {
-  BoxGeometry,
   type InstancedMesh,
   type Material,
   type Mesh,
   PerspectiveCamera,
   ShaderLib,
   type Sphere,
+  Texture,
   Vector3,
 } from 'three';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
+import { readBody } from '../src/scenes/look-trial/body';
 import type { Crop } from '../src/scenes/look-trial/scatter';
 import { CAMPSITE, CHAIRS, STAIRS, TOWER } from '../src/scenes/look-trial/layout';
 import type { LookTrial } from '../src/scenes/look-trial/look-trial';
@@ -23,9 +25,11 @@ import { type Lamp, lampMap, reachOf } from '../src/scenes/look-trial/lamp-map';
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
   const { Texture } = await import('three');
   const real = Object.entries(await original<object>());
-  return Object.fromEntries(
+  const none = Object.fromEntries(
     real.map(([name, v]) => [name, typeof v === 'function' ? () => new Texture() : (v as unknown)]),
   );
+  const all = new Proxy({}, { get: () => new Texture() });
+  return { ...none, painting: () => ({ next: () => ({ done: true, value: all }) }) };
 });
 
 /** Whether a material's shader looks for the mark (`aHold`) that makes a shape go as a whole. */
@@ -37,11 +41,17 @@ const reads = (m: Material) => {
 
 const build = async (level: 'MEDIUM' | 'LOW') => {
   const trialModule = await import('../src/scenes/look-trial/look-trial');
-  const still = () => new BoxGeometry();
+  const still = (name: string) => ({
+    shape: readBody(
+      new Uint8Array(readFileSync(new URL(`../src/scenes/look-trial/${name}.bin`, import.meta.url)))
+        .buffer,
+    ).geometry,
+    paint: { color: new Texture(), relief: new Texture() },
+  });
   return new trialModule.LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
-    standing: still(),
-    sitting: still(),
-    guardian: still(),
+    standing: still('hollowed-standing'),
+    sitting: still('hollowed-sitting'),
+    guardian: still('guardian'),
   });
 };
 let trial: LookTrial;
@@ -223,22 +233,23 @@ it('keeps the ropes and ties on what people made, however little room there is',
   expect(close).toBeGreaterThan(200);
 });
 
-it('has them back before a player walking up can miss them', () => {
-  const { plants } = trial as unknown as {
-    plants: {
-      others: number;
-      update(camera: PerspectiveCamera, now: number): void;
-      rows: { crop: Crop; cells: { sphere: Sphere; shown: number; done: number }[] }[];
+it.each([0, 45, 90, 135, 180, 225, 270, 315])(
+  'has them back before a player running up from %d° can miss them',
+  (deg) => {
+    const { plants } = trial as unknown as {
+      plants: {
+        others: number;
+        update(camera: PerspectiveCamera, now: number): void;
+        rows: { crop: Crop; cells: { sphere: Sphere; shown: number; done: number }[] }[];
+      };
     };
-  };
-  plants.others = 119_100;
-  const made = plants.rows.filter((r) => r.crop.keep && r.crop.levels.length > 1);
-  const camera = new PerspectiveCamera(50, 844 / 390, 0.1, 300);
-  const tent = { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4 };
-  let now = 1000;
-  for (let a = 0; a < 8; a++) {
+    plants.others = 119_100;
+    const made = plants.rows.filter((r) => r.crop.keep && r.crop.levels.length > 1);
+    const camera = new PerspectiveCamera(50, 844 / 390, 0.1, 300);
+    const tent = { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4 };
+    let now = 1000 * (1 + deg); // later than the direction before
     // Running in from 24 m, 30 frames a second.
-    const [dx, dz] = [Math.sin((a * Math.PI) / 4), Math.cos((a * Math.PI) / 4)];
+    const [dx, dz] = [Math.sin((deg * Math.PI) / 180), Math.cos((deg * Math.PI) / 180)];
     for (let d = 24; d > 4; d -= 5.5 / 30) {
       const [x, z] = [tent.x + dx * d, tent.z + dz * d];
       camera.position.set(x, 2.6 + trial.heightAt(x, z), z);
@@ -249,9 +260,8 @@ it('has them back before a player walking up can miss them', () => {
           if (shown >= 0 && Math.hypot(sphere.center.x - x, sphere.center.z - z) < 9)
             expect(shown).toBe(0);
     }
-    now += 10;
-  }
-});
+  },
+);
 
 it('shows on Low what people made from as far as on Medium, and stays inside the limit', async () => {
   const low = await build('LOW');

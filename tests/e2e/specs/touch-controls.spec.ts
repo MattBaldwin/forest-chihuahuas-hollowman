@@ -143,24 +143,43 @@ test('touch: gather, move and look at once, and attack (#219)', async ({ page })
   await expect(page.getByTestId('lock-hint')).toHaveCount(0);
   note('in game, touch controls up');
 
-  // Gather: the Use button shows beside the deadfall pile; a tap starts the channel.
+  // Gather: unarmed, Use holds the corner (#296 round 3), amber with its verb beside the pile;
+  // a tap starts the channel.
   const use = page.getByTestId('touch-interact');
   await expect(use).toHaveAttribute('data-visible', 'true');
-  // Upright, its prompt sits in the sky above the horizon (#273): above the reticle, clear of the
-  // path ahead and the player, and below the pack and menu buttons.
+  await expect(use).toHaveAttribute('data-primary', 'true');
+  await expect(use).toHaveAttribute('data-ready', 'true');
+  await expect(use).toContainText('Gather');
+  // The tag names the pile, tied to it, clear of the crosshair and below the pack and menu row.
   const prompt = await page.getByTestId('interact-prompt').boundingBox();
   const reticle = await page.getByTestId('reticle').boundingBox();
   const pack = await page.getByTestId('open-inventory').boundingBox();
   expect(prompt && reticle && pack).toBeTruthy();
-  expect(prompt!.y + prompt!.height).toBeLessThan(reticle!.y - 20);
-  // The Menu button shares the pack button's row.
+  const cy = reticle!.y + reticle!.height / 2;
+  expect(prompt!.y + prompt!.height <= cy - 12 || prompt!.y >= cy + 12).toBe(true);
   expect(prompt!.y).toBeGreaterThan(pack!.y + pack!.height);
   const before = await gathered(page);
   const u = await centre(page, 'touch-interact');
   // The ring can come and go while the tap itself is still being delivered (#234).
   const ringShown = await watchAppearance(page, 'interact-progress');
+  // Round 12 blind review: Use itself shows the channel filling (where the name is beside Use,
+  // no tag is drawn on the object, so this is the only progress a phone shows).
+  const useRingShown = await watchAppearance(page, 'use-progress');
   await fingers.tap(1, u.x, u.y);
   await ringShown();
+  await useRingShown();
+  // The ring runs on its own clock from where the channel was when it appeared: re-renders while
+  // the channel runs must not move its start (doing so counted the elapsed time twice).
+  const ringStart = () =>
+    page.evaluate(
+      () =>
+        document.querySelector<SVGElement>('[data-testid="use-progress"] circle:last-child')?.style
+          .animationDelay ?? null,
+    );
+  const firstStart = await ringStart();
+  await page.waitForTimeout(300);
+  const laterStart = await ringStart();
+  if (laterStart !== null) expect(laterStart).toBe(firstStart);
   await expect.poll(() => gathered(page)).toBeGreaterThan(before);
   note('gathered by touch');
 
@@ -201,6 +220,11 @@ test('touch: gather, move and look at once, and attack (#219)', async ({ page })
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('inventory')).toHaveCount(0);
   await expect(attack).toHaveAttribute('data-visible', 'true');
+  // Armed, Attack takes the corner and Use moves to the ring (#296 round 3); a press in the first
+  // 150 ms after the swap is ignored, so wait it out.
+  await expect(attack).toHaveAttribute('data-primary', 'true');
+  await expect(use).toHaveAttribute('data-primary', 'false');
+  await page.waitForTimeout(250);
   const a = await centre(page, 'touch-attack');
   await fingers.tap(4, a.x, a.y);
   await expect.poll(() => attacked(page)).toBe(true);

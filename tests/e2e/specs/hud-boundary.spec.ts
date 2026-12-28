@@ -182,6 +182,8 @@ test('a broken inventory closes and the menu stays reachable (#404)', async ({ p
   await expect(page.getByTestId('inventory')).toHaveCount(0);
   await expect(page.getByTestId('touch-controls')).toBeVisible();
   await page.getByRole('button', { name: 'Menu', exact: true }).tap();
-  await expect(page.getByTestId('game-hud')).toHaveCount(0);
+  // The game's menu opens over the HUD (it holds the game code and Leave, #296), where on main
+  // the button leaves the game: either way the menu is reached.
+  await expect(page.getByTestId('game-menu')).toBeVisible();
   note('menu reached with the inventory broken');
 });

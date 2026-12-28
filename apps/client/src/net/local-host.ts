@@ -1,3 +1,5 @@
+import { type HideSpot, hideSpot, lowSpot, withHideLog, withLowLog } from './low-log';
+import { SPAR_FLAT, sparContent } from './spar-content';
 import {
   MAX_PLAYERS,
   NO_INTEREST,
@@ -21,6 +23,7 @@ import type {
   defaultContent as DefaultContent,
   startStateForScenario as StartStateForScenario,
   Sim,
+  SimOptions,
   StaticWorldData,
   TickProfiler as TickProfilerClass,
   TickTimingSummary,
@@ -29,6 +32,7 @@ import type { DeathRulesDef } from '@fch/content';
 import { containerSites } from '@fch/sim/loot-sites';
 import { sampleHeightmap, type WorldData, type WorldStamp } from '@fch/worldgen';
 import { gameContent } from '../content';
+import { MOON_TOWARDS } from '../engine/look/moon-towards';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
 import { STALL_AFTER_MS } from './worker/outbox';
@@ -39,6 +43,7 @@ import {
   SPAR_TEEN_ID,
   sparButtons,
   sparSpawns,
+  type DuelistOptions,
   type SparRole,
   type SparSpawn,
 } from './sparring';
@@ -100,7 +105,25 @@ export interface LocalGameOptions {
    * The sparring ground (`?spar=1`, dev and test builds only; see `sparring.ts`): scripted
    * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
    */
-  sparring?: { teenAppearance?: Appearance; deathRules?: DeathRulesDef; downYou?: boolean };
+  sparring?: {
+    teenAppearance?: Appearance;
+    targetHealth?: number;
+    targetAhead?: number;
+    targetHeight?: number | undefined;
+    targetFights?: boolean;
+    /** The target swings flat at head height (`spar-content.ts`). */
+    flat?: boolean;
+    others?: { ahead: number; right: number }[];
+    /**
+     * An `enemy` ID: they are real ones, not scripted. They come at the player's first press of any
+     * button: loading takes as long as it takes, and they would have won by the end of it.
+     */
+    foe?: string | undefined;
+    deathRules?: DeathRulesDef;
+    downYou?: boolean;
+    /** How the duelist fights, for captures of a hurt player (#337). */
+    duelist?: DuelistOptions;
+  };
   /**
    * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
@@ -117,6 +140,10 @@ export interface LocalGameOptions {
    * test-kit builds only). Absent: the session preset decides, and every shipped preset has it off.
    */
   enemySpawns?: boolean;
+  /** Spawn clearance and quiet start for this game (#393's playable build). */
+  enemySpawnTuning?: SimOptions['enemySpawnTuning'];
+  /** Enemies wanted near the player by day (#393's playable build). Absent: the AI default. */
+  enemiesPerPlayer?: number;
   /**
    * Turn wild chihuahua encounters on for this game (#64: Test starts → Chihuahuas,
    * `?chihuahuas=on`; test-kit builds only). Absent: the session preset decides (off in all).
@@ -132,6 +159,8 @@ export interface LocalGameOptions {
    * only). Absent: the session preset decides (off in all).
    */
   nightWavesOn?: boolean;
+  /** At least this many come to camp every night (`SimOptions.nightWaveAtLeast`). */
+  nightWaveAtLeast?: number;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -179,6 +208,8 @@ export class LocalGameHost {
   private entityId: number | undefined;
   /** While paused no tick runs, so nothing in the world moves (#36). Intents are still answered. */
   private paused = false;
+  /** Real enemies of the sparring ground, until the player's first press (`sparring.foe`). */
+  private foes: { id: string; at: SparSpawn['position']; yaw: number }[] = [];
   /** The page's last sign of life (#406); null until the first, so tests and benches tick freely. */
   private lastAlive: number | null = null;
   /** Sparring fighters (`?spar=1`) and how each is scripted. */
@@ -188,6 +219,9 @@ export class LocalGameHost {
    * walked away from it, then null), and whether it has downed them (it then stands down, so
    * they bleed out and wake at camp once).
    */
+  /** Where `?spawn=hide`'s enemy will come, until it has; and how long the player has been down. */
+  private seeker: HideSpot['enemy'] | null = null;
+  private lowFor = 0;
   private downYouFrom: { x: number; z: number } | null = null;
   private executionerDone = false;
 
@@ -215,20 +249,30 @@ export class LocalGameHost {
       this.profiler = new simModule.TickProfiler(this.now, TIMING_REPORT_TICKS);
       this.profiler.enabled = this.profiling;
     }
-    const world =
+    let world =
       typeof this.options.world === 'function' ? this.options.world() : this.options.world;
+    if (world && this.options.spawnNear === 'low') world = withLowLog(world);
+    if (world && this.options.spawnNear === 'hide') world = withHideLog(world);
     const scenario = this.options.scenario;
     const start =
       scenario && simModule.startStateForScenario && simModule.defaultContent
         ? simModule.startStateForScenario(simModule.defaultContent(), scenario, LOCAL_PLAYER_ID)
         : null;
     const sim = simModule.createSim({
+      ...(this.options.sparring?.flat ? { content: sparContent() } : {}),
       ...(this.profiler ? { profiler: this.profiler } : {}),
       ...(start ? { start } : {}),
       ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
+      ...(this.options.enemySpawnTuning ? { enemySpawnTuning: this.options.enemySpawnTuning } : {}),
+      ...(this.options.enemiesPerPlayer !== undefined
+        ? { config: { ai: { population: { perPlayer: this.options.enemiesPerPlayer } } } }
+        : {}),
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
       ...(this.options.campfireOn ? { campfireOn: true } : {}),
       ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),
+      ...(this.options.nightWaveAtLeast === undefined
+        ? {}
+        : { nightWaveAtLeast: this.options.nightWaveAtLeast }),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),
@@ -251,6 +295,7 @@ export class LocalGameHost {
       ...(appearance ? { appearance } : {}),
     });
     if (this.options.spawnNear && world) spawnNear(sim, world, this.options.spawnNear);
+    if (world && this.options.spawnNear === 'hide') this.seeker = seekerAt(world);
     for (const { itemId, count } of this.options.starterKit ?? []) {
       sim.giveItem(LOCAL_PLAYER_ID, itemId, count);
     }
@@ -298,7 +343,16 @@ export class LocalGameHost {
   }
 
   private spawnSparring(sim: Sim, entityId: number): void {
-    const { teenAppearance, downYou = false } = this.options.sparring ?? {};
+    const {
+      teenAppearance,
+      targetHealth,
+      targetAhead,
+      targetHeight,
+      targetFights,
+      others,
+      foe,
+      downYou = false,
+    } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
     const local = entities[entityId]?.transform;
     if (!local) return;
@@ -312,7 +366,21 @@ export class LocalGameHost {
       teen = sim.snapshot().entities[id]?.transform ?? null;
     }
     // `?spar=down` has only the executioner, which comes later: nothing stands in the way.
-    if (!downYou) for (const spawn of sparSpawns(local, teen)) this.spawnSparFighter(sim, spawn);
+    if (downYou) return void sim.events.drain();
+    for (const spawn of sparSpawns(
+      local,
+      teen,
+      targetHealth,
+      targetAhead,
+      targetHealth !== undefined,
+      targetHeight,
+      targetFights,
+      others,
+      this.options.sparring?.duelist,
+    )) {
+      if (foe) this.foes.push({ id: foe, at: spawn.position, yaw: spawn.yaw });
+      else this.spawnSparFighter(sim, spawn);
+    }
     sim.events.drain();
   }
 
@@ -323,8 +391,19 @@ export class LocalGameHost {
       yaw: spawn.yaw,
       healthMax: spawn.healthMax,
       ...(spawn.stats ? { stats: spawn.stats } : {}),
+      ...(spawn.hitbox ? { hitbox: spawn.hitbox } : {}),
+      ...(this.options.sparring?.flat ? { moveset: SPAR_FLAT } : {}),
     });
     this.sparring.push({ eid, role: spawn.role, yaw: spawn.yaw });
+  }
+
+  /** `?spawn=hide`: the enemy comes once the player is down behind the trunk, having seen nobody. */
+  private stepSeeker(sim: Sim): void {
+    const at = this.seeker;
+    if (!at || !(sim.getPlayerMotion(LOCAL_PLAYER_ID)?.mode === 'CROUCH')) return;
+    if (++this.lowFor < SEEKER_AFTER) return;
+    this.seeker = null;
+    sim.spawnEnemy('enemy.practice-hollowed', at, at.yaw);
   }
 
   /** `?spar=down`: bring the executioner once the player has walked away, stand it down after. */
@@ -409,6 +488,7 @@ export class LocalGameHost {
         });
       }
       sim.tickOnce();
+      if (this.seeker) this.stepSeeker(sim);
       if (this.options.sparring?.downYou) this.stepDownYou(sim);
     }
     if (ticks > 0) this.publish();
@@ -439,7 +519,11 @@ export class LocalGameHost {
       this.resync = true;
     } else if (message.type === 'INPUT') {
       if (message.ackTick !== undefined) this.stream.ack(message.ackTick);
-      for (const cmd of sanitizeInputBatch(message.commands)) sim.applyInput(LOCAL_PLAYER_ID, cmd);
+      for (const cmd of sanitizeInputBatch(message.commands)) {
+        sim.applyInput(LOCAL_PLAYER_ID, cmd);
+        if (cmd.buttons === 0) continue;
+        for (const f of this.foes.splice(0)) sim.spawnEnemy(f.id, f.at, f.yaw);
+      }
     } else if (message.type === 'INTENT' && Number.isSafeInteger(message.requestId)) {
       // In-game intents go to the sim; always answer, so the client never waits (as the room does).
       const intent = message.intent as { type?: unknown } | null | undefined;
@@ -522,6 +606,9 @@ const SPAWN_MAX_RANGE = 130;
 function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
   if (kind === 'stash') return spawnAtStash(sim);
+  if (kind === 'clear') return spawnInTheClear(sim, world);
+  if (kind === 'low') return spawnBeforeLowLog(sim, world);
+  if (kind === 'hide') return spawnToHide(sim, world);
   if (kind === 'campfire') return spawnAtCampfire(sim);
   if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
   if (kind.startsWith('enemy.')) return spawnEnemyAhead(sim, kind);
@@ -654,6 +741,103 @@ function spawnBesideLog(sim: Sim, world: WorldData): void {
     });
     return;
   }
+}
+
+/** Ticks the player has been down before `?spawn=hide`'s enemy comes. */
+const SEEKER_AFTER = 8;
+
+function seekerAt(world: WorldData): HideSpot['enemy'] | null {
+  return hideSpot({ ...world, logs: world.logs.slice(0, -1) })?.enemy ?? null;
+}
+
+/** `?spawn=hide` (#333): behind the trunk that `withHideLog` laid in the open. */
+function spawnToHide(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  const spot = hideSpot({ ...world, logs: world.logs.slice(0, -1) });
+  if (!motion || !spot) return;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, ...spot.start, vx: 0, vy: 0, vz: 0 });
+}
+
+/** `?spawn=low` (#333): before the trunk that `withLowLog` leaned against a tree, facing it. */
+function spawnBeforeLowLog(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  // It is in the world already: find the same spot in the world without it.
+  const spot = lowSpot({ ...world, logs: world.logs.slice(0, -1) });
+  if (motion && spot)
+    sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, ...spot.start, vx: 0, vy: 0, vz: 0 });
+}
+
+/** A recording's ground is looked for this far out (m), and wants this much of it lit and free. */
+const CLEAR_RANGE = 150;
+const CLEAR_RADIUS = 10;
+
+/** Square metres of ground within `range` that a tree's crown or trunk throws its shadow on. */
+function treeShade(world: WorldData, range: number): (x: number, z: number) => boolean {
+  const n = 2 * range + 1;
+  const shaded = new Uint8Array(n * n);
+  const [lx, ly, lz] = MOON_TOWARDS;
+  const { x: tx, z: tz, height } = world.trees;
+  for (let i = 0; i < tx.length; i++)
+    for (let up = 0.15; up <= 1; up += 0.05) {
+      const y = height[i]! * up;
+      const x = tx[i]! - (lx / ly) * y;
+      const z = tz[i]! - (lz / ly) * y;
+      const r = up < 0.3 ? 0.6 : 2.6;
+      for (let a = Math.max(-range, Math.floor(x - r)); a <= Math.min(range, x + r); a++)
+        for (let b = Math.max(-range, Math.floor(z - r)); b <= Math.min(range, z + r); b++)
+          shaded[(a + range) * n + b + range] = 1;
+    }
+  return (x, z) => shaded[(Math.round(x) + range) * n + Math.round(z) + range] === 1;
+}
+
+/**
+ * `?spawn=clear` (#310, recordings of a fight): level ground outside the camp, out of the trees'
+ * shadows and away from any trunk, boulder, log or site.
+ */
+function spawnInTheClear(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const solids: { x: number; z: number; r: number }[] = [
+    ...world.blockers.map((b) => ({ x: b.x, z: b.z, r: b.radius })),
+    ...world.logs.map((l) => ({ x: l.x, z: l.z, r: l.length / 2 })),
+    ...[...world.pois, ...world.landmarks].map((s) => ({ x: s.x, z: s.z, r: s.radius })),
+  ];
+  for (let i = 0; i < world.trees.x.length; i++)
+    solids.push({ x: world.trees.x[i]!, z: world.trees.z[i]!, r: world.trees.radius[i]! });
+  const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
+  const shaded = treeShade(world, CLEAR_RANGE + CLEAR_RADIUS);
+  /** 0..1: how much of the ground around is lit. */
+  const lit = (x: number, z: number) => {
+    let all = 0;
+    let light = 0;
+    for (let a = -CLEAR_RADIUS; a <= CLEAR_RADIUS; a += 2)
+      for (let b = -CLEAR_RADIUS; b <= CLEAR_RADIUS; b += 2) {
+        if (Math.hypot(a, b) >= CLEAR_RADIUS) continue;
+        all++;
+        if (!shaded(x + a, z + b)) light++;
+      }
+    return light / all;
+  };
+  let best = { x: motion.x, z: motion.z, score: 0 };
+  for (let x = -CLEAR_RANGE; x <= CLEAR_RANGE; x += 2)
+    for (let z = -CLEAR_RANGE; z <= CLEAR_RANGE; z += 2) {
+      if (Math.hypot(x, z) < SPAWN_CAMP_CLEARANCE) continue;
+      const h = ground(x, z);
+      const level = [0, 1, 2, 3].every((k) => {
+        const a = (k * Math.PI) / 2;
+        return Math.abs(ground(x + Math.sin(a) * 4, z + Math.cos(a) * 4) - h) < 0.35;
+      });
+      if (h < -0.15 || !level) continue;
+      const light = lit(x, z);
+      if (light <= best.score - 1) continue;
+      let room = CLEAR_RADIUS;
+      for (const s of solids) room = Math.min(room, Math.hypot(s.x - x, s.z - z) - s.r);
+      const score = light + room / CLEAR_RADIUS;
+      if (score > best.score) best = { x, z, score };
+    }
+  const { x, z } = best;
+  const y = ground(x, z) + 0.05;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, x, y, z, yaw: 0, vx: 0, vy: 0, vz: 0 });
 }
 
 /** How far from the campfire's edge a test spawn stands (m), in its reach (#307). */

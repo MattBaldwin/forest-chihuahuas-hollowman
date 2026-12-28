@@ -82,7 +82,9 @@ export function bakeSkinnedPart(mesh: SkinnedMesh, bone: Bone): BufferGeometry |
     }
     const index = source.getIndex();
     const tri: number[] = [];
-    const n = index ? index.count : position.count;
+    // A sculpt keeps lighter copies of itself behind its full model (#326): only that one is cut.
+    const full = source.userData.full as number | undefined;
+    const n = full ?? (index ? index.count : position.count);
     for (let t = 0; t + 2 < n; t += 3) {
       const a = index ? index.getX(t) : t;
       const b = index ? index.getX(t + 1) : t + 1;
@@ -182,6 +184,10 @@ export function buildSeveredPiece(model: Object3D, bone: Bone): Group | null {
   model.traverse((o) => {
     const mesh = o as SkinnedMesh;
     if (!mesh.isMesh || !mesh.visible) return;
+    // A body's helper copies (`CharacterView`: a faded body's depth twins, the outline's hulls)
+    // are not part of it: a piece cut from a faded or outlined body must not copy them (their
+    // own unskinned programs would compile mid-fight, and the hull would draw a pink slab).
+    if (mesh.userData.fchDepthTwin === true) return;
     if (mesh.isSkinnedMesh) {
       const geometry = bakeSkinnedPart(mesh, bone);
       if (!geometry) return;

@@ -311,6 +311,26 @@ for (const [look, search] of [
     await expect.poll(async () => (await handle(target.id)).treating).toBe('COLLAPSE');
     expect((await handle(target.id)).opacity).toBe(1);
 
+    // A dodge, held until the sim has taken it: the last of what a fight draws (#310). Counted from
+    // the sim's events: a dodge lasts 0.4 s, and one slow frame can span all of it.
+    await page.evaluate((id) => {
+      const w = window as unknown as SparWindow & { __FCH_DODGED__?: boolean };
+      w.__FCH_SESSION__.onEvents((events) => {
+        if (events.some((e) => e.type === 'DODGE_STARTED' && e.entityId === id)) {
+          w.__FCH_DODGED__ = true;
+        }
+      });
+    }, me.id);
+    await expect(async () => {
+      await page.keyboard.down('KeyX');
+      try {
+        await page.waitForFunction(() => '__FCH_DODGED__' in window, null, { timeout: 4_000 });
+      } finally {
+        await page.keyboard.up('KeyX');
+      }
+    }).toPass({ timeout: 40_000 });
+    note('dodged');
+
     // The sparring teen goes down: a fade, no gore.
     const teen = (await fighters(page)).find((f) => f.teen && !f.local)!;
     expect(teen).toBeDefined();
@@ -321,7 +341,10 @@ for (const [look, search] of [
       .toBe('DEFEATED');
     note('the teen is down');
     await expect.poll(async () => (await handle(teen.id)).treating).toBe('FADE');
-    await expect.poll(async () => (await handle(teen.id)).opacity ?? 1).toBeLessThan(0.5);
+    // Revivable, the teen fades only to 0.88 and stays a person (#296 round 12 reviews: a
+    // teammate who can still be saved never fades to the dead body's 0.22).
+    await expect.poll(async () => (await handle(teen.id)).opacity ?? 1).toBeLessThan(0.89);
+    expect((await handle(teen.id)).opacity).toBeGreaterThanOrEqual(0.879);
     // Only the target lost a part: the teen's body was never cut.
     expect((await stats(page))?.pieces).toBe(1);
 

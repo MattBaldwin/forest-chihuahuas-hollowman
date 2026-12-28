@@ -1,0 +1,165 @@
+/**
+ * No foot slides out of a blow (#310). Several things move a struck body's legs at once: the swing
+ * it was in, the walk the shove looks like, the step it takes to catch itself, and the run it sets
+ * off on. Between them a foot on the ground was dragged along, up to 40 cm in a frame. Here, last of
+ * all, a foot that would slide stays where it is and then takes a real step to where the pose has
+ * it, one foot at a time. A foot that is lifted anyway, or stands still, is left alone.
+ *
+ * On the skeleton, over all that poses it. Allocates nothing per frame.
+ */
+import { Vector3 } from 'three';
+import type { LegRig } from './leg-rig';
+
+/** After a blow it watches the feet for this long (s), then until neither is held. */
+const WATCHES = 0.7;
+/** An ankle no higher than this over the ground carries weight (m, a person's size). */
+const LOW = 0.045;
+/** On the ground a foot may still turn or creep this fast (m/s). */
+const CREEPS = 0.6;
+/** This far from where the pose has it, a held foot steps (m), unless the other is off the ground. */
+const NEAR = 0.1;
+/** ... or this far, whatever the other does: a lunge has its rear heel up all the way (m). */
+const LEFT_BEHIND = 0.2;
+/** ... and at the latest after this long (s). */
+const WAITS = 0.12;
+/** How long a step takes (s; longer for a far one, s per metre), and how high it goes (m). */
+const STEP = 0.15;
+const STEP_PER_METRE = 0.45;
+const LIFT = 0.08;
+/** ... which it keeps for as long as it still goes this far in a frame (m). */
+const LANDS = 0.1;
+/** A stepping foot goes no faster than this (m/s). */
+const FASTEST = 5.4;
+/** The hips sink no further than this for a foot left behind (m): then it has to step. */
+const SINK = 0.12;
+/** ... less the faster it goes, and not at all at a walk (m/s) ... */
+const WALKING = 1.2;
+/** ... and go down and up again no faster than this (m/s). */
+const SINKS = 0.9;
+
+/** What a foot does: goes with the pose, stands, or steps. */
+const WITH = 0;
+const STANDS = 1;
+const STEPS = 2;
+
+const by = new Vector3();
+const flat = (a: Vector3, b: Vector3): number => Math.hypot(a.x - b.x, a.z - b.z);
+const ease = (u: number): number => u * u * (3 - 2 * u);
+
+export class FootPlant {
+  private readonly rig: LegRig;
+  /** Where each foot was drawn last, and where its step began (world). */
+  private readonly at = [new Vector3(), new Vector3()] as const;
+  private readonly from = [new Vector3(), new Vector3()] as const;
+  private readonly does = [WITH, WITH];
+  /**
+   * [0..1]: how long each foot has stood or stepped (s). [2]: how long since the blow. [3..4]: how
+   * long its step takes. [5]: how far the hips are down for it (m).
+   */
+  private readonly time = new Float64Array([0, 0, Number.POSITIVE_INFINITY, STEP, STEP, 0]);
+
+  constructor(rig: LegRig) {
+    this.rig = rig;
+  }
+
+  get active(): boolean {
+    return (
+      this.time[2]! < WATCHES || this.does[0] !== WITH || this.does[1] !== WITH || this.time[5]! > 0
+    );
+  }
+
+  /** A blow lands on the pose now shown. */
+  hit(): void {
+    if (!this.active) {
+      this.rig.hips.updateWorldMatrix(true, true);
+      for (let i = 0; i < 2; i++) this.rig.legs[i]![2].getWorldPosition(this.at[i]!);
+    }
+    this.time[2] = 0;
+  }
+
+  /** It is off the ground, or falling: nothing to stand on. */
+  drop(): void {
+    this.time[2] = Number.POSITIVE_INFINITY;
+    this.does[0] = WITH;
+    this.does[1] = WITH;
+    this.time[5] = 0;
+  }
+
+  /** Over the pose, once a frame. `ground`: its height under the body; `size`: against a person; `speed`: at which it walks
+   * or runs (m/s), for then the next stride frees a foot left behind, and the hips stay up. */
+  update(dt: number, ground: number, size: number, speed: number): void {
+    if (!this.active || dt <= 0) return;
+    const { rig, at, from, does, time } = this;
+    time[2] = time[2]! + dt;
+    rig.hips.updateWorldMatrix(true, true);
+    const low = ground + LOW * size;
+    const deepest = SINK * size * Math.max(0, 1 - speed / WALKING);
+    let sink = 0;
+    let holds = false;
+    for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
+    for (let i = 0; i < 2; i++) {
+      const goal = rig.goal(i);
+      const was = at[i]!;
+      const gap = flat(goal, was);
+      if (does[i] === WITH) {
+        // (The other one is on its way: this one may not leave the ground now.)
+        const lifts = goal.y > low;
+        if (
+          time[2]! > WATCHES ||
+          was.y > low ||
+          (lifts ? does[1 - i] !== STEPS : gap <= CREEPS * size * dt)
+        ) {
+          was.copy(goal);
+          continue;
+        }
+        does[i] = STANDS;
+        time[i] = 0;
+      }
+      time[i] = time[i]! + dt;
+      if (does[i] === STANDS) {
+        // Never both off the ground at once.
+        const other = does[1 - i] === STEPS || at[1 - i]!.y > low;
+        by.copy(was);
+        const short = rig.beyond(rig.legs[i]!, by) > deepest;
+        if (
+          was.y > low ||
+          gap > LEFT_BEHIND * size ||
+          (!other && (short || gap > NEAR * size || time[i]! > WAITS || goal.y > low))
+        ) {
+          does[i] = STEPS;
+          time[i] = dt;
+          time[3 + i] = Math.max(STEP, (was.distanceTo(goal) / size) * STEP_PER_METRE);
+          from[i]!.copy(was);
+        } else goal.copy(was);
+      }
+      if (does[i] === STEPS) {
+        const u = Math.min(1, time[i]! / time[3 + i]!);
+        const y = goal.y;
+        by.copy(from[i]!).lerp(goal, ease(u));
+        // The pose may run on meanwhile: it is caught up with, not leapt after.
+        const goes = flat(by, was);
+        const over = goes > FASTEST * size * dt ? (FASTEST * size * dt) / goes : 1;
+        by.x = was.x + (by.x - was.x) * over;
+        by.z = was.z + (by.z - was.z) * over;
+        by.y += LIFT * size * Math.max(Math.sin(Math.PI * u), Math.min(1, goes / (LANDS * size)));
+        const up = (FASTEST * size * dt) / 1.4;
+        by.y = Math.max(was.y - up, Math.min(was.y + up, by.y));
+        if (u >= 1 && over === 1 && (goes <= CREEPS * size * dt || y > low)) does[i] = WITH;
+        goal.copy(by);
+      }
+      was.copy(goal);
+      holds = true;
+      sink = Math.max(sink, rig.beyond(rig.legs[i]!, goal));
+    }
+    const down = time[5]!;
+    const most = SINKS * dt;
+    time[5] = down + Math.max(-most, Math.min(most, Math.min(deepest, sink) - down));
+    if (!holds && time[5]! <= 0) return;
+    if (time[5]! > 0) rig.moveHips(by.set(0, -time[5]!, 0), 0);
+    for (let i = 0; i < 2; i++) {
+      rig.reach(rig.legs[i]!, rig.goal(i));
+      // Out of the leg's reach it hangs: from there it steps on.
+      if (does[i] !== WITH) rig.legs[i]![2].getWorldPosition(at[i]!);
+    }
+  }
+}

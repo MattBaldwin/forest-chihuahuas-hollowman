@@ -38,7 +38,7 @@ describe('enemies (#44)', () => {
     registry.register([enemy()]);
     const def = registry.get(EnemyType, 'enemy.test-shambler')!;
     expect(def.faction).toBe('HOLLOW');
-    expect(def.body).toEqual({ radius: 0.35, height: 1.8 });
+    expect(def.body).toEqual({ radius: 0.35, height: 1.8, weight: 1 });
     expect(def.ai.temperament).toBe('HUNTER');
     expect(def.ai.leashRadius).toBeGreaterThan(def.ai.patrolRadius);
     expect(def.perception.sightRange).toBe(25);
@@ -83,12 +83,13 @@ describe('enemies (#44)', () => {
     expect(issuesFor([enemy({ loot: 'Not An Id' })]).join()).toMatch(/loot-table/);
   });
 
-  it('loads with the game content: the plain test enemy, the Hollowed (#46), Needle Crows (#47), Bark Skins (#48), Rattlers (#49), Snot Meat (#50), the wild chihuahua body (#64)', () => {
+  it('loads with the game content: the plain test enemy, the Hollowed (#46), Needle Crows (#47), Bark Skins (#48), Rattlers (#49), Snot Meat (#50), the wild chihuahua body (#64), the straggler of the playable build (#393)', () => {
     const content = loadGameContent();
     const enemies = content.all(EnemyType);
     expect(enemies.map((e) => e.id).sort()).toEqual([
       'enemy.bark-skin',
       'enemy.hollowed',
+      'enemy.hollowed-straggler',
       'enemy.needle-crow',
       'enemy.practice-hollowed',
       'enemy.rattler',

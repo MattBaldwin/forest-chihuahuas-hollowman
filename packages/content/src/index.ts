@@ -67,7 +67,13 @@ export {
   type UsableBy,
   type UseEffect,
 } from './types/item';
-export { default as MovesetType, AttackMove, DamageType, type MovesetDef } from './types/moveset';
+export {
+  default as MovesetType,
+  AttackMove,
+  DamageType,
+  movesetMove,
+  type MovesetDef,
+} from './types/moveset';
 export {
   default as ChihuahuaType,
   CHIHUAHUA_ROLES,
@@ -261,3 +267,18 @@ export {
   type MarkSourceKind,
 } from './types/mark-source';
 export { default as MarkRulesType, type MarkRulesDef } from './types/mark-rules';
+export {
+  default as GuideStepType,
+  GUIDE_DEEDS,
+  GUIDE_SKIPS,
+  GUIDE_STATES,
+  FIRE_LOW_SECONDS,
+  GuideDone,
+  GuidePoint,
+  MAX_GUIDE_TEXT,
+  checkGuideSteps,
+  type GuideDeed,
+  type GuideSkip,
+  type GuideState,
+  type GuideStepDef,
+} from './types/guide-step';

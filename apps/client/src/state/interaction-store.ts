@@ -8,6 +8,9 @@
 import { ItemType, resolveText } from '@fch/content';
 import {
   sameTarget,
+  type CampfireRefusal,
+  type CampfireState,
+  type Intent,
   type InteractionRefusal,
   type InteractionTarget,
   type ItemCount,
@@ -19,12 +22,33 @@ import { gameContent } from '../content';
 import { dispatchIntent, gameStore, onGameEvents } from './game-store';
 
 /** Something the local player can interact with right now. */
+/**
+ * What a prompt names: an interaction target the authority knows, or the camp fire (fed and lit
+ * by intents of their own, not a channel: #52, the playable build).
+ */
+export type PromptRef = InteractionTarget | { kind: 'CAMPFIRE'; id: number };
+
+/** Whether two prompt targets are the same one. */
+export function sameRef(a: PromptRef, b: PromptRef): boolean {
+  return a.kind === b.kind && a.id === b.id;
+}
+
 export interface PromptTarget {
-  target: InteractionTarget;
+  target: PromptRef;
+  /**
+   * Pressing Use sends this intent rather than starting a channel (the camp fire's `ADD_FUEL`
+   * and `RELIGHT_FIRE`); or, with `refuse`, says why it can't (no fuel carried) and sends nothing.
+   */
+  act?: { intent: Intent } | { refuse: string };
   /** "Gather", "Chop", "Pick up". */
   verb: string;
   /** "Deadfall Pile". */
   name: string;
+  /**
+   * A short state after the name ("13 min left" at the camp fire, #393). Kept whole: on a phone
+   * the tag gives it a line of its own rather than breaking it mid-phrase.
+   */
+  detail?: string;
   /** A tool kind the target needs in the main hand that the player is not holding. */
   missingTool?: string;
 }
@@ -57,6 +81,8 @@ export interface Learnt {
 }
 
 export interface InteractionState {
+  /** The camp fire as the authority last sent it (#52; null: this game has none). */
+  campfire: CampfireState | null;
   prompt: PromptTarget | null;
   /** What lies ahead to be searched, still out of reach: its name (#315). */
   ahead: string | null;
@@ -86,6 +112,7 @@ export const INITIAL_INTERACTION_STATE: InteractionState = {
   notice: null,
   learnt: null,
   madeCount: 0,
+  campfire: null,
 };
 
 export const interactionStore = createStore<InteractionState>()(() => INITIAL_INTERACTION_STATE);
@@ -96,6 +123,8 @@ export function useInteractionState<T>(selector: (s: InteractionState) => T): T 
 
 /** The request id of the newest `BEGIN_INTERACTION`, to explain its refusal. */
 let pending: number | null = null;
+/** The camp fire intent last sent from Use, to say why if it is refused. */
+let fireRequest: number | null = null;
 let noticeId = 0;
 const now = () => (typeof performance === 'undefined' ? Date.now() : performance.now());
 
@@ -112,8 +141,9 @@ export function setPromptTarget(prompt: PromptTarget | null): void {
     current === prompt ||
     (current &&
       prompt &&
-      sameTarget(current.target, prompt.target) &&
+      sameRef(current.target, prompt.target) &&
       current.missingTool === prompt.missingTool &&
+      current.act === prompt.act &&
       current.verb === prompt.verb &&
       current.name === prompt.name)
   ) {
@@ -134,13 +164,33 @@ export function setAhead(ahead: string | null): void {
 export function pressInteract(): boolean {
   const { channel, prompt } = interactionStore.getState();
   if (channel) return dispatchIntent({ type: 'CANCEL_INTERACTION' }) !== null;
-  if (!prompt) return false;
+  if (!prompt) {
+    // Something to search is named ahead, still out of reach (#315's `ahead`): say so, rather
+    // than nothing (#393, the supervisor: at 2 to 3 m from the cooler Use did nothing).
+    const { ahead } = interactionStore.getState() as { ahead?: string | null };
+    if (ahead) notify(closerText(ahead), 'REFUSED');
+    return false;
+  }
   if (prompt.missingTool) {
     notify(refusalText('TOOL_REQUIRED', prompt), 'REFUSED');
     return false;
   }
+  if (prompt.act) {
+    if ('refuse' in prompt.act) {
+      notify(prompt.act.refuse, 'REFUSED');
+      return false;
+    }
+    fireRequest = dispatchIntent(prompt.act.intent);
+    return fireRequest !== null;
+  }
+  if (prompt.target.kind === 'CAMPFIRE') return false;
   pending = dispatchIntent({ type: 'BEGIN_INTERACTION', target: { ...prompt.target } });
   return pending !== null;
+}
+
+/** Use pressed with something named ahead but out of reach. */
+export function closerText(name: string): string {
+  return `Walk closer to the ${name}`;
 }
 
 /** What the next channel of a kind is called, when it has no prompt (a craft, #307). */
@@ -220,7 +270,16 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
   let { depleted, searched, channel, containerCount, learnt, madeCount } =
     interactionStore.getState();
   let changed = false;
+  let campfire = interactionStore.getState().campfire;
   for (const e of events) {
+    if (e.type === 'CAMPFIRE') {
+      campfire = e;
+      if (e.by === me && e.reason === 'FED' && e.itemId) {
+        notify(`Fed the fire: ${itemName(e.itemId)}`, 'GAIN');
+      }
+      if (e.by === me && e.reason === 'RELIT') notify('The fire catches', 'GAIN');
+      continue;
+    }
     if (e.type === 'RESOURCE_NODES_CHANGED') {
       const next = new Set(e.full ? [] : depleted);
       for (const id of e.depleted) next.add(id);
@@ -241,7 +300,7 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
     if (e.type === 'INTERACTION_STARTED') {
       const prompt = interactionStore.getState().prompt;
       const label =
-        prompt && sameTarget(prompt.target, e.target)
+        prompt && sameRef(prompt.target, e.target)
           ? `${progressive(prompt.verb)} ${prompt.name}`
           : expected?.kind === e.target.kind
             ? expected.label
@@ -282,8 +341,21 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
     }
   }
   const state = interactionStore.getState();
-  if (changed || learnt !== state.learnt || madeCount !== state.madeCount) {
-    interactionStore.setState({ depleted, searched, channel, containerCount, learnt, madeCount });
+  if (
+    changed ||
+    learnt !== state.learnt ||
+    madeCount !== state.madeCount ||
+    campfire !== state.campfire
+  ) {
+    interactionStore.setState({
+      depleted,
+      searched,
+      channel,
+      containerCount,
+      learnt,
+      madeCount,
+      campfire,
+    });
   }
 }
 
@@ -301,6 +373,7 @@ export function progressive(verb: string): string {
 /** Forget everything (leaving a game). */
 export function resetInteractionState(): void {
   pending = null;
+  fireRequest = null;
   expected = null;
   interactionStore.setState(INITIAL_INTERACTION_STATE, true);
 }
@@ -308,7 +381,33 @@ export function resetInteractionState(): void {
 onGameEvents(receiveInteractionEvents);
 gameStore.subscribe((s, prev) => {
   const refusal = s.lastRefusal;
-  if (!refusal || refusal === prev.lastRefusal || refusal.requestId !== pending) return;
+  if (!refusal || refusal === prev.lastRefusal) return;
+  if (refusal.requestId === fireRequest) {
+    fireRequest = null;
+    notify(fireRefusalText(refusal.reason ?? ''), 'REFUSED');
+    return;
+  }
+  if (refusal.requestId !== pending) return;
   pending = null;
   notify(refusalText(refusal.reason ?? '', interactionStore.getState().prompt), 'REFUSED');
 });
+
+/** A player-facing line for a refused `ADD_FUEL` or `RELIGHT_FIRE` (#52). */
+export function fireRefusalText(reason: string): string {
+  switch (reason as CampfireRefusal) {
+    case 'OUT_OF_REACH':
+      return 'Get closer to the fire';
+    case 'FULL':
+      return 'The fire can take no more';
+    case 'NO_ITEM':
+      return 'You don’t have that any more';
+    case 'NO_FUEL':
+      return 'Feed it first: it has nothing to burn';
+    case 'ALREADY_LIT':
+      return 'It’s already burning';
+    case 'NO_FIRE':
+      return 'There is no fire to tend';
+    default:
+      return 'Can’t do that now';
+  }
+}

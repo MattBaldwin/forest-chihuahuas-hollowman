@@ -62,14 +62,19 @@ describe('?spawn=enemy.<id> (#353: a first fight with nobody else in the game)',
 
   it('is never reachable on a server: only the local host reads it', () => {
     const root = join(__dirname, '../../..');
-    const readers = [
-      ...sources(join(root, 'apps/server/src')),
-      ...sources(join(root, 'apps/client/src')),
-    ].filter((f) => /spawnNear|wantsTestSpawn/.test(readFileSync(f, 'utf8')));
-    expect(readers.map((f) => f.slice(root.length + 1)).sort()).toEqual([
+    const reading = (dir: string, pattern: RegExp) =>
+      sources(join(root, dir))
+        .filter((f) => pattern.test(readFileSync(f, 'utf8')))
+        .map((f) => f.slice(root.length + 1))
+        .sort();
+    // No server reads the switch at all.
+    expect(reading('apps/server/src', /spawnNear|wantsTestSpawn/)).toEqual([]);
+    // What is spawned goes only to the local host. (The scene reads the switch too, on the
+    // playable branch, to mirror a test trunk into its own copy of the world, #333: it spawns
+    // nothing.)
+    expect(reading('apps/client/src', /spawnNear/)).toEqual([
       'apps/client/src/net/create-transport.ts',
       'apps/client/src/net/local-host.ts',
-      'apps/client/src/net/starter-kit.ts',
     ]);
     // And the transport hands it only to the local host's options.
     const transport = readFileSync(join(root, 'apps/client/src/net/create-transport.ts'), 'utf8');

@@ -2,7 +2,7 @@ import ItemType from '../../types/item';
 
 export default ItemType.define({
   id: 'item.hiking-boots',
-  name: 'Hiking Boots',
+  name: 'Hiking boots',
   description: 'Broken in by someone else. Quiet on the leaf litter.',
   rarity: 'UNCOMMON',
   category: 'ARMOR',

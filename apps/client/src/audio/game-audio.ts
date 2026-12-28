@@ -8,6 +8,7 @@ import {
   MusicCueType,
   SoundEmitterType,
   SoundscapeType,
+  CombatFeedbackType,
   SoundType,
   type ContentRegistry,
   type MusicCueDef,
@@ -16,7 +17,13 @@ import {
   type SoundEmitterDef,
   type ZoneDef,
 } from '@fch/content';
-import { PHASES, type EntityId, type EntityState, type SimEvent } from '@fch/protocol';
+import {
+  PHASES,
+  TICK_SECONDS,
+  type EntityId,
+  type EntityState,
+  type SimEvent,
+} from '@fch/protocol';
 import type { Camera } from 'three';
 import type { StoreApi } from 'zustand/vanilla';
 import { enemyIdOf, enemyStoreVersion } from '../state/enemy-store';
@@ -32,6 +39,7 @@ import {
   type Occlusion,
 } from './mix';
 import { isLocalCombat, MusicDirector, musicStateFor } from './music';
+import { type CuePlayer, setCuePlayer } from './cues';
 import { LoopVoice, playOneShot } from './voices';
 
 /** A wild chihuahua's bark and growl (#64), and how high its mouth is, metres. */
@@ -98,7 +106,16 @@ interface EntityVoice {
   /** This frame: whether it may sound, and its distance from the listener (m). */
   active: boolean;
   distance: number;
+  /** Where it was last, and for how long yet it counts as on the move (s). */
+  x: number;
+  z: number;
+  moving: number;
 }
+
+/** It goes at least this fast to be on the move, m/s... */
+const ON_THE_MOVE = 0.25;
+/** ...and still is this long after, seconds: the store moves it only once a tick. */
+const MOVED_LATELY = 0.3;
 
 /** What the bridge is doing, for tests and the e2e checks. */
 export interface GameAudioDebug {
@@ -160,6 +177,8 @@ export class GameAudio {
   private readonly entityVoices: EntityVoice[] = [];
   private readonly sounds: Map<string, SoundDef>;
 
+  /** Sounds of `playCue` still to be loaded. */
+  private readonly cueSounds: string[];
   private clock = 0;
   private lastCombatAt = -Infinity;
   private nearestEnemy = Infinity;
@@ -176,6 +195,7 @@ export class GameAudio {
     this.random = options.random ?? Math.random;
     const content = options.content;
     this.sounds = new Map(content.all(SoundType).map((s) => [s.id as string, s]));
+    this.cueSounds = Object.values(content.all(CombatFeedbackType)[0]?.sounds ?? {});
 
     // Ambience: one voice per bed sound, shared by every ring that uses it, so a bed common to
     // neighbouring rings carries straight across the boundary.
@@ -241,8 +261,23 @@ export class GameAudio {
       if (s.entities !== prev.entities) this.syncEntities(s);
       if (s.recentEvents !== prev.recentEvents) this.readEvents(s);
     });
+    setCuePlayer(this.cue);
     this.syncEntities(this.store.getState());
     this.lastEvent = this.store.getState().recentEvents.at(-1) ?? null;
+  }
+
+  /** Cues must sound on the frame they are asked for: loaded once, and kept. */
+  private readonly cue: CuePlayer = (id, x, y, z, gain) => {
+    const def = this.sounds.get(id);
+    if (!def || !this.engine.running) return;
+    this.oneShots++;
+    void playOneShot(this.engine, def, { x, y, z, gain, random: this.random });
+  };
+
+  private warmCues(): void {
+    for (const id of this.cueSounds)
+      for (const v of this.sound(id).variations) void this.engine.acquire(v.asset).catch(() => {});
+    this.cueSounds.length = 0;
   }
 
   private sound(id: string): SoundDef {
@@ -297,6 +332,9 @@ export class GameAudio {
           layers: emitter.layers.map((l) => this.layerVoice(l)),
           active: false,
           distance: Infinity,
+          x: entity.transform?.x ?? 0,
+          z: entity.transform?.z ?? 0,
+          moving: 0,
         });
       }
     }
@@ -371,6 +409,7 @@ export class GameAudio {
   update(dt: number): void {
     this.clock += dt;
     if (!this.engine.running) return;
+    if (this.cueSounds.length > 0) this.warmCues();
     const state = this.store.getState();
     // Learnt which enemy some are since (#49): give them their own sounds.
     if (this.enemiesSeen !== enemyStoreVersion()) this.syncEntities(state);
@@ -478,9 +517,18 @@ export class GameAudio {
       const entity: EntityState | undefined = state.entities[ev.entityId];
       const t = entity?.transform;
       const anchor = ev.emitter.anchor;
+      ev.moving = Math.max(0, ev.moving - dt);
+      if (t && (t.x !== ev.x || t.z !== ev.z)) {
+        // A step of the store is a tick, however many frames are drawn in it.
+        if (Math.hypot(t.x - ev.x, t.z - ev.z) > ON_THE_MOVE * TICK_SECONDS)
+          ev.moving = MOVED_LATELY;
+        ev.x = t.x;
+        ev.z = t.z;
+      }
       ev.active =
         !!t &&
         anchor.type === 'ENTITY' &&
+        (!anchor.onTheMove || ev.moving > 0) &&
         (!anchor.movement || (!!entity.player && anchor.movement.includes(entity.player.movement)));
       ev.distance = t ? Math.hypot(t.x - lx, t.y + ev.emitter.height - ly, t.z - lz) : Infinity;
     }
@@ -537,6 +585,7 @@ export class GameAudio {
   }
 
   dispose(): void {
+    setCuePlayer(null);
     this.unsubscribe();
     for (const v of this.bedVoices) v.dispose();
     for (const t of this.music) for (const s of t.stems) s.voice.dispose();

@@ -138,10 +138,16 @@
   text-underline-offset: 0.2em;
   cursor: pointer;
 }
-.inlineLink:hover,
 .inlineLink:focus-visible {
   color: var(--color-ember);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .inlineLink:hover {
+    color: var(--color-ember);
+    outline: none;
+  }
 }
 .inlineLink:focus-visible,
 .dismiss:focus-visible {
@@ -162,9 +168,12 @@
   color: var(--color-ink-soft);
   cursor: pointer;
 }
-.dismiss:hover {
-  border-color: var(--color-line-strong);
-  color: var(--color-ink);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .dismiss:hover {
+    border-color: var(--color-line-strong);
+    color: var(--color-ink);
+  }
 }
 
 .name {
@@ -230,7 +239,8 @@
   .nav > .trial + button {
     grid-column: auto; /* the look trial's button (#315) shares a line with Settings */
   }
-  .nav > .trial {
+  .nav > .trial,
+  .nav > .compact {
     padding-inline: var(--space-3);
     white-space: nowrap; /* on two lines it pushes the menu off the smallest phone */
   }
@@ -263,4 +273,47 @@
   font-weight: 400;
   color: var(--color-ink-soft);
   line-height: 1.35;
+}
+
+/*
+ * The Speed tests panel (#421): over the whole menu, so it fits on any phone without scrolling.
+ * Its buttons are at least 44 pt tall (a thumb), Back across the bottom. Held sideways, two to a
+ * row.
+ */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: max(var(--space-4), env(safe-area-inset-top))
+    max(var(--space-4), env(safe-area-inset-right)) max(var(--space-4), env(safe-area-inset-bottom))
+    max(var(--space-4), env(safe-area-inset-left));
+  background: rgb(9 12 16 / 80%);
+}
+.sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  width: min(360px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--space-4);
+  background: var(--color-band);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+}
+.sheetButton {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.back {
+  grid-column: 1 / -1;
+  margin-top: var(--space-2);
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .sheet {
+    grid-template-columns: 1fr 1fr;
+    width: min(480px, 100%);
+  }
 }

@@ -52,7 +52,7 @@ function motor(seed: string, rest: boolean) {
     if (i >= BODIES) addComponent(world, eid, c.PlayerInput);
     const feet = { x: rng.float(-HALF, HALF), y: 1.6, z: rng.float(-HALF, HALF) };
     const radius = i % 3 === 0 ? 0.25 : 0.35;
-    physics.addCharacter(eid, feet, { radius, halfHeight: 0.5 }, { enemy: i < BODIES });
+    physics.addCharacter(eid, feet, { radius, halfHeight: 0.5 });
     c.Transform.x[eid] = feet.x;
     c.Transform.y[eid] = feet.y;
     c.Transform.z[eid] = feet.z;

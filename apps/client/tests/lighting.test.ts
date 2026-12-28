@@ -1,17 +1,22 @@
+import { loadGameContent } from '@fch/content';
+import { createSim, FLAT_GROUND, initSim } from '@fch/sim';
 import {
   Bone,
   Box3,
   Group,
-  type Mesh,
+  Mesh,
   type MeshStandardMaterial,
   Object3D,
+  PerspectiveCamera,
+  type PointLight,
   Scene,
   type ShaderMaterial,
+  type SpotLight,
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FlashlightHold, HOLD_TUNING, solveTwoBone } from '../src/characters/flashlight-hold';
-import { aimFromYawPitch } from '../src/characters/player-flashlight';
+import { aimFromYawPitch, PlayerFlashlight } from '../src/characters/player-flashlight';
 import { CampfireView } from '../src/engine/lighting/campfire-view';
 import { beamGroundHit, cookieProfile } from '../src/engine/lighting/flashlight-beam';
 import {
@@ -31,6 +36,7 @@ import {
   castPointShadows,
   POINT_SHADOW_LAYER,
   SceneLighting,
+  seeHolders,
 } from '../src/engine/lighting/scene-lighting';
 import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
 import { FRAME_BUDGETS } from '../src/engine/perf/budgets';
@@ -349,6 +355,93 @@ describe('SceneLighting', () => {
     lighting.dispose();
   });
 
+  it('the fire warms the ground as far as it keeps enemies out, and not much further (#394)', async () => {
+    await initSim();
+    const content = loadGameContent();
+    const sim = createSim({
+      seed: 'light',
+      mode: 'SINGLE_PLAYER',
+      content,
+      staticWorld: FLAT_GROUND,
+      campfireOn: true,
+    });
+    const lighting = new SceneLighting(new Scene(), { quality: QUALITY_PRESETS.MEDIUM });
+    const fire = lighting.addFire({ x: 0, y: 1, z: 0 }, DEFAULT_LOOK.fire.radius);
+    const { fuelMax } = sim.campfire!.state();
+    for (const share of [1, 0.5, 0.25, 0.125, 0.06, 0.03]) {
+      // (Growing eases in: a few seconds for the light to be as large as its fuel.)
+      for (let t = 0; t < 200; t++) {
+        sim.campfire!.setFuel(share * fuelMax);
+        sim.tickOnce();
+      }
+      const { radius, fullRadius, safeRadius } = sim.campfire!.state();
+      fire.radius = DEFAULT_LOOK.fire.radius * (radius / fullRadius);
+      lighting.update(DEFAULT_LOOK, 0, new Vector3(0, 1, 3));
+      const p = lighting.points.find((q) => q.intensity > 0)!;
+      /** Light on flat ground `r` metres out, as three.js draws a point light, without the flicker. */
+      const onGround = (r: number) => {
+        const d = Math.hypot(r, p.position.y);
+        const end = Math.max(0, 1 - (d / p.distance) ** 4) ** 2;
+        return ((p.intensity / fire.level) * end * (p.position.y / d)) / d ** p.decay;
+      };
+      expect(onGround(safeRadius), `${share}: at the edge`).toBeGreaterThan(0.12);
+      expect(onGround(safeRadius * 1.4), `${share}: past it`).toBeLessThan(0.01);
+    }
+    lighting.dispose();
+  });
+
+  it('a fire burning low keeps its light when a lamp is nearer (#394)', () => {
+    const lighting = new SceneLighting(new Scene(), {
+      quality: QUALITY_PRESETS.LOW,
+      budget: { ...LIGHT_BUDGETS.LOW, point: 1 },
+    });
+    const fire = lighting.addFire({ x: 0, y: 1, z: 0 }, DEFAULT_LOOK.fire.radius);
+    const lamp = new Object3D();
+    lamp.position.set(1.5, 2, -1);
+    lighting.attach(lamp, 'LANTERN');
+    for (const share of [1, 0.65, 0.33, 0.3]) {
+      fire.radius = DEFAULT_LOOK.fire.radius * share;
+      fire.strength = share;
+      for (const [x, z] of [
+        [4, 0],
+        [4, -4],
+        [-4, 4],
+      ] as const) {
+        lighting.update(DEFAULT_LOOK, 0, new Vector3(x, 4, z));
+        expect(fire.request.slot, `${share} from ${x}, ${z}`).toBe(0);
+      }
+    }
+    lighting.dispose();
+  });
+
+  it('the embers of a dead fire light a step of ground and no more, by the fire’s own light (#394)', () => {
+    const lighting = new SceneLighting(new Scene(), { quality: QUALITY_PRESETS.LOW });
+    const fire = lighting.addFire({ x: 0, y: 1, z: 0 }, 9);
+    const pool = lighting.points.length;
+    fire.radius = 0;
+    fire.strength = 0;
+    const lit = () => lighting.points.filter((p) => p.intensity > 0);
+    lighting.update(DEFAULT_LOOK, 0, new Vector3(0, 1, 8));
+    expect(lit()).toHaveLength(0);
+    let before = Infinity;
+    for (const glow of [1, 0.6, 0.2]) {
+      fire.embers = glow;
+      lighting.update(DEFAULT_LOOK, 0, new Vector3(0, 1, 8));
+      expect(lit()).toHaveLength(1);
+      const p = lit()[0]!;
+      // Nothing beyond a metre and a bit of ground, far from what a burning fire keeps safe.
+      expect(Math.sqrt(p.distance ** 2 - p.position.y ** 2)).toBeLessThan(1.4);
+      expect(p.color.r).toBeGreaterThan(p.color.g * 3);
+      expect(p.intensity).toBeLessThan(before);
+      before = p.intensity;
+    }
+    expect(lighting.points).toHaveLength(pool);
+    fire.embers = 0;
+    lighting.update(DEFAULT_LOOK, 0, new Vector3(0, 1, 8));
+    expect(lit()).toHaveLength(0);
+    lighting.dispose();
+  });
+
   it('flickers the fire around its signed-off intensity', () => {
     const lighting = new SceneLighting(new Scene(), { quality: QUALITY_PRESETS.LOW });
     const fire = lighting.addFire({ x: 0, y: 1, z: 0 }, 9);
@@ -541,6 +634,65 @@ describe('FlashlightHold', () => {
     expect(colours(full)).toBe(count(full));
     full.dispose();
     lite.dispose();
+  });
+});
+
+describe('the shadow in the viewer’s own beam (#413)', () => {
+  it('leaves out whoever holds it and all they hold, whenever they took it up; nobody else', () => {
+    const scene = new Scene();
+    const lighting = new SceneLighting(scene, { quality: QUALITY_PRESETS.HIGH });
+    const camera = new PerspectiveCamera();
+    seeHolders(camera);
+    const [mine, theirs] = [true, false].map((local) => {
+      const root = new Group();
+      const body = new Mesh();
+      body.castShadow = true;
+      root.add(new Group().add(body));
+      castPointShadows(root);
+      scene.add(root);
+      const light = new PlayerFlashlight(lighting, local);
+      const frame = () => light.update(root, new Vector3(0, 0, -1), 0, 1 / 60);
+      frame();
+      const club = new Mesh(); // taken in the hand later on
+      body.add(club);
+      frame();
+      const never = new Mesh(); // a part that is not drawn at all stays so
+      never.layers.disableAll();
+      body.add(never);
+      frame();
+      return { body, club, never };
+    });
+    const spot = scene.getObjectByName('pool-spot-0') as SpotLight;
+    expect(spot.castShadow).toBe(true);
+    // As three picks what goes into a shadow map: the shadow camera's own layers, if it has any but
+    // the usual one, or else the viewer's (which are the sun's).
+    const own = spot.shadow.camera.layers;
+    expect(own.mask & ~1).not.toBe(0);
+    for (const part of [mine!.body, mine!.club]) {
+      expect(part.layers.test(own)).toBe(false);
+      expect(part.layers.test(camera.layers)).toBe(true);
+    }
+    for (const part of [theirs!.body, theirs!.club, new Mesh()]) {
+      expect(part.layers.test(own)).toBe(true);
+      expect(part.layers.test(camera.layers)).toBe(true);
+    }
+    expect(mine!.never.layers.mask).toBe(0);
+    // The other side of it: an enemy in the beam still throws a shadow there; and by a fire that
+    // throws shadows (High and Ultra) everybody does, the holder too.
+    const enemy = new Mesh();
+    enemy.castShadow = true;
+    castPointShadows(enemy);
+    expect(enemy.layers.test(own)).toBe(true);
+    const fires: PointLight[] = [];
+    scene.traverse((o) => {
+      const light = o as PointLight;
+      if (light.isPointLight && light.castShadow) fires.push(light);
+    });
+    expect(fires.length).toBeGreaterThan(0);
+    for (const fire of fires)
+      for (const part of [mine!.body, theirs!.body, enemy])
+        expect(part.layers.test(fire.shadow.camera.layers)).toBe(true);
+    lighting.dispose();
   });
 });
 

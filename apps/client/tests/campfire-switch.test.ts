@@ -2,7 +2,7 @@ import type { SimEvent } from '@fch/protocol';
 import * as simModule from '@fch/sim';
 import { testStaticWorld } from '@fch/sim/test-arena';
 import { describe, expect, it, vi } from 'vitest';
-import { SimFireFollower } from '../src/engine/lighting/sim-fire';
+import { DIES_DOWN, emberGlow, SimFireFollower } from '../src/engine/lighting/sim-fire';
 import { parseGameLaunch } from '../src/net/create-transport';
 import { LocalGameHost } from '../src/net/local-host';
 import { wantsCampfire } from '../src/net/starter-kit';
@@ -89,6 +89,58 @@ describe('the drawn fire follows the sim fire (#52)', () => {
     // Never further than two seconds on a guess.
     expect(f.look(100, 10)!.radius).toBeCloseTo((5 / 12) * 10, 5);
     f.handle([event({ lit: false, radius: 0, reason: 'WENT_OUT' })], 12);
-    expect(f.look(12, 10)).toEqual({ radius: 0, strength: 0 });
+    // The ground is safe no more; its light goes over into the embers' in half a second, not at once.
+    expect(f.safe).toBeNull();
+    let before = f.look(12, 10)!.strength;
+    expect(before).toBeCloseTo(5 / 12, 5);
+    for (let i = 1; i < DIES_DOWN * 60; i++) {
+      const { strength, radius } = f.look(12 + i / 60, 10)!;
+      expect(strength).toBeLessThan(before);
+      expect(before - strength).toBeLessThan(0.05);
+      expect(radius).toBeCloseTo((5 / 12) * 10, 5);
+      before = strength;
+    }
+    expect(f.look(12 + DIES_DOWN, 10)).toEqual({ radius: 0, strength: 0 });
+    // Fed again before it is all gone, it burns; told that it is out from the start, it never fades.
+    f.handle([event({})], 12.2);
+    expect(f.look(12.2, 10)!.strength).toBe(1);
+    const late = new SimFireFollower();
+    late.handle([event({ lit: false, radius: 0 })], 5);
+    expect(late.look(5, 10)).toEqual({ radius: 0, strength: 0 });
+  });
+
+  it('its embers glow as long as fuel alone lights it: falling all the way, then nothing (#394)', () => {
+    const f = new SimFireFollower();
+    const glow = (now: number) => f.glow(now);
+    f.handle([event({ embersLeft: 0, embersFor: 30 })], 0);
+    expect(glow(0)).toBe(0);
+    const out = { lit: false, radius: 0, safeRadius: 0, embersFor: 30 } as const;
+    let before = Infinity;
+    // Sixty frames a second, told once a second how long is left.
+    for (let i = 0; i < 30 * 60; i++) {
+      if (i % 60 === 0) f.handle([event({ ...out, embersLeft: 30 - i / 60 })], i / 60);
+      const now = glow(i / 60);
+      // (Over the first half second they come out as the flame goes.)
+      const dies = i / 60 < DIES_DOWN;
+      if (i > 0) expect(now).toBeGreaterThan(0);
+      if (dies) expect(f.look(i / 60, 10)!.strength).toBeGreaterThan(0);
+      else {
+        expect(f.look(i / 60, 10)!.strength).toBe(0);
+        if (i > DIES_DOWN * 60) expect(now).toBeLessThan(before);
+      }
+      before = now;
+    }
+    // Two seconds before the end it is still easy to see.
+    expect(emberGlow(2 / 30)).toBeGreaterThan(0.12);
+    f.handle([event({ ...out, embersLeft: 0 })], 30);
+    expect(glow(30)).toBe(0);
+    f.handle([event({ embersLeft: 0, embersFor: 30 })], 31);
+    expect(glow(31)).toBe(0);
+  });
+
+  it('untold, embers do not go on fading for long by the client’s own clock', () => {
+    const f = new SimFireFollower();
+    f.handle([event({ lit: false, embersLeft: 20, embersFor: 30 })], 0);
+    expect(f.embers(100)).toBeCloseTo(18 / 30, 5);
   });
 });

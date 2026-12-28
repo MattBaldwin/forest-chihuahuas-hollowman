@@ -1,8 +1,22 @@
 import { FpsCounter, STATS_TOGGLE_KEY } from '../stats';
-import { FRAME_BUDGETS, GLOBAL_BUDGETS, budgetState, type BudgetState } from './budgets';
+import { FRAME_BUDGETS, GLOBAL_BUDGETS, budgetState, fpsState, type BudgetState } from './budgets';
 import type { Picture } from '../renderer';
 import type { FrameSample, PerfMonitor } from './perf-monitor';
 import type { QualityLevel } from '../quality';
+
+/**
+ * The bottom counter's box, CSS px: its lift above the safe area (the iPhone's home bar) and its
+ * height. Lower than a bottom-edge marker's clear space reaches (`BOTTOM_EDGE_CLEAR`), so markers
+ * keep their bottom edge with the counter on (#393 review).
+ */
+export const COUNTER_LIFT = 1;
+export const COUNTER_HEIGHT = 14;
+/**
+ * The bottom counter's stacking order: over the game, under the markers' layer (z-index 5). A
+ * bottom-edge marker's arrow reaches lower than its clear space, into the counter's box, and the
+ * arrow is the part that says which way (#393 review): it is drawn over the counter, not under.
+ */
+export const COUNTER_Z = 4;
 
 const COLORS: Record<BudgetState, string> = { ok: '#9fd39a', warn: '#ffd27a', over: '#ff7b6b' };
 const MB = 1024 * 1024;
@@ -24,6 +38,11 @@ function fmtCount(n: number): string {
   if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
   if (n >= 1e4) return `${Math.round(n / 1e3)}k`;
   return String(Math.round(n));
+}
+
+/** Text in a state's colour, as HTML (numbers only, so nothing to escape). */
+function coloured(text: string, state: BudgetState): string {
+  return `<span style="color:${COLORS[state]}">${text}</span>`;
 }
 
 /** One value coloured against its budget, as HTML (numbers only, so nothing to escape). */
@@ -110,14 +129,40 @@ export class PerfOverlay {
 
   private readonly monitor: PerfMonitor;
 
-  constructor(parent: HTMLElement, monitor: PerfMonitor, visible = false) {
+  constructor(
+    parent: HTMLElement,
+    monitor: PerfMonitor,
+    visible = false,
+    small?: boolean,
+    /** Playable build 1 (#393): the one line sits at the bottom centre, clear of the vitals. */
+    bottom = false,
+  ) {
     this.monitor = monitor;
     this.el = parent.ownerDocument.createElement('div');
     this.el.setAttribute('data-testid', 'stats-overlay');
     this.el.style.cssText =
       'position:fixed;top:8px;left:8px;z-index:1000;padding:4px 8px;font:12px/1.45 ui-monospace,monospace;color:#cfe3c4;background:rgba(0,0,0,.66);border-radius:4px;pointer-events:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none;white-space:pre;max-width:calc(100vw - 16px);overflow:hidden';
     this.small =
-      parent.ownerDocument.defaultView?.matchMedia?.('(pointer: coarse)').matches ?? false;
+      small ?? parent.ownerDocument.defaultView?.matchMedia?.('(pointer: coarse)').matches ?? false;
+    if (bottom) {
+      Object.assign(this.el.style, {
+        top: 'auto',
+        left: '50%',
+        bottom: `calc(env(safe-area-inset-bottom, 0px) + ${COUNTER_LIFT}px)`,
+        transform: 'translateX(-50%)',
+        boxSizing: 'border-box',
+        height: `${COUNTER_HEIGHT}px`,
+        padding: '0 6px',
+        font: `11px/${COUNTER_HEIGHT}px ui-monospace,monospace`,
+        background: 'rgba(0,0,0,.45)',
+        zIndex: String(COUNTER_Z),
+      });
+      // Markers on the bottom edge keep clear of it while it shows (#393 review: it hid the
+      // arrow of a bottom-edge marker), as they do of the HUD's cards. It is low and short
+      // enough (`COUNTER_LIFT`, `COUNTER_HEIGHT`) that it never takes their place: a preview
+      // aid, it must not change where the game's markers go (#393 review, (b)).
+      this.el.dataset.keepClear = '';
+    }
     this.el.addEventListener('pointerdown', this.onTap);
     parent.append(this.el);
     this.toggle(visible);
@@ -176,7 +221,7 @@ export class PerfOverlay {
     const drawn = picture?.();
     const share = drawn ? ` · scale ${drawn.scale.toFixed(2)}` : '';
     this.el.innerHTML = this.small
-      ? `${judged(`${fps.toFixed(0)} fps`, smooth.frameMs, FRAME_BUDGETS[level].frameMs)} ${level}${share}`
+      ? `${coloured(`${fps.toFixed(0)} fps`, fpsState(fps, FRAME_BUDGETS[level].frameMs))} ${level}${share}`
       : overlayLines(sample, level, smooth, label, drawn).join('\n');
   }
 

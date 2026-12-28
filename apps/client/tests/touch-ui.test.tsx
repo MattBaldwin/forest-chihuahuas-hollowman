@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { TOUCH_BUTTONS } from '../src/input/touch/touch-layout';
-import { TouchControls, TouchOverlay } from '../src/ui/touch/TouchControls';
+import { TOUCH_BUTTONS, TOUCH_LAYOUTS } from '../src/input/touch/touch-layout';
+import { stickReach, TouchControls, TouchOverlay } from '../src/ui/touch/TouchControls';
+import { crouchCue, setCrouchHeld } from '../src/state/crouch-cue';
 import { TouchSettings, TouchSettingsPanel } from '../src/ui/touch/TouchSettings';
 
 describe('touch UI (#219)', () => {
@@ -16,9 +17,24 @@ describe('touch UI (#219)', () => {
     expect(html).toContain('data-testid="touch-controls"');
     expect(html).toContain('data-testid="touch-stick"');
     for (const b of TOUCH_BUTTONS) expect(html).toContain(`data-testid="touch-${b.id}"`);
-    // Out of a game: nothing to use, no weapon, no hostile.
-    expect(html).toMatch(/data-testid="touch-interact"[^>]*data-visible="false"/);
+    // Out of a game: nothing to use, no weapon, no hostile. Use keeps its place, quiet, and
+    // has the corner (unarmed); Attack is hidden in Use's slot.
+    expect(html).toMatch(
+      /data-testid="touch-interact"[^>]*data-visible="true"[^>]*data-primary="true"[^>]*data-quiet="true"/,
+    );
+    expect(html).toMatch(/data-testid="touch-attack"[^>]*data-visible="false"/);
+    expect(html).toMatch(
+      /data-testid="touch-block"[^>]*data-visible="false"[^>]*data-press-hidden="true"/,
+    );
     expect(html).toMatch(/data-testid="touch-flashlight"[^>]*data-visible="true"/);
+  });
+
+  it('is told when a low roof holds the player crouched, once a change (#333)', () => {
+    const seen: boolean[] = [];
+    const stop = crouchCue.subscribe((s) => seen.push(s.held));
+    for (const held of [false, true, true, false, false]) setCrouchHeld(held);
+    stop();
+    expect(seen).toEqual([true, false]);
   });
 
   it('offers the touch settings on a touch screen', () => {
@@ -31,5 +47,15 @@ describe('touch UI (#219)', () => {
     ]) {
       expect(html).toContain(`data-testid="${id}"`);
     }
+  });
+});
+
+describe('the chat keeps clear of the idle stick (#296)', () => {
+  it('reaches past the idle ring, scaled with the stick, only when the stick is on the left', () => {
+    const l = TOUCH_LAYOUTS.LANDSCAPE;
+    const ring = (scale: number) => l.stickHome.left + l.stickRadius * scale;
+    expect(stickReach(l, true, 1)).toBeGreaterThan(ring(1));
+    expect(stickReach(l, true, 1.4)).toBeGreaterThan(ring(1.4));
+    expect(stickReach(l, false, 1)).toBe(0);
   });
 });

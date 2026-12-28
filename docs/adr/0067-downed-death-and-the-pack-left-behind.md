@@ -74,6 +74,16 @@ interaction runtime refuses actors in it.
   - the Revive and Take prompts;
   - the pack's mesh.
 
+- **A beaten player is let be** (#394, `ai/mercy.ts`, numbers in `death-rules`). Someone who did nothing
+  was put down again and again until dawn, by those waiting where they woke.
+  - `winnersLeave`: those after a player who goes down turn and leave, by day and by night, if nobody
+    else is standing for them to go for. Out of sight and 25 m from every player, they are gone. Only
+    those that came for the players leave (the night's wave, the forest's own spawns); one that keeps a
+    place goes back to it.
+  - `peaceSeconds` (45): after a respawn enemies neither see nor hear the player, and whoever comes
+    within 8 m of them turns off. It ends when the player strikes one.
+  - One struck on its way out turns and fights.
+
 ## Consequences
 
 - Every protocol and content change is additive:

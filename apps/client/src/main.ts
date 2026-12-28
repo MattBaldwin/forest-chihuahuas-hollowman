@@ -1,3 +1,4 @@
+import { PLAYABLE_BUILD } from './net/playable-build';
 import { ERROR_MESSAGES } from '@fch/protocol';
 import { createThreeAssetManager } from './assets/three-loaders';
 import { startAudio } from './audio/audio-system';
@@ -34,6 +35,8 @@ import { LoadingScreen } from './ui/loading-screen';
 import { mountUi } from './ui/mount';
 import { DEBUG_HANDLES } from './debug';
 import { glDebugFlags } from './engine/debug/gl-debug-flags';
+import { pageSearch } from './page-search';
+import { openingMark } from './engine/perf/load-marks';
 
 async function boot(): Promise<void> {
   const root = document.getElementById('app') as HTMLElement;
@@ -73,7 +76,7 @@ async function boot(): Promise<void> {
     await startGroundBakePage(root);
     return;
   }
-  const params = new URLSearchParams(location.search);
+  const params = new URLSearchParams(pageSearch());
   const settings = loadSettings();
   // Off (and free) until the overlay or the benchmark turns it on (#156). GPU memory is counted
   // only on a page opened to measure: the tracker must be in place before the first upload.
@@ -82,7 +85,7 @@ async function boot(): Promise<void> {
   // creates the canvas alike (`antialias: false`), so it is applied once the context exists.
   const renderer = new Renderer(root, QUALITY_PRESETS[DEFAULT_QUALITY]);
   const start = startupQuality({
-    requested: params.has('quality') ? qualityFromSearch(location.search) : null,
+    requested: params.has('quality') ? qualityFromSearch(pageSearch()) : null,
     saved: settings.qualityChosen ? settings.quality : null,
     measuring,
     software: isSoftwareRenderer(renderer.three),
@@ -99,12 +102,37 @@ async function boot(): Promise<void> {
     );
   }
   const monitor = new PerfMonitor(renderer.three, preset.level, { trackMemory: measuring });
-  const stats = new PerfOverlay(document.body, monitor, params.get('stats') === '1');
+  // Playable build 1 (#393): a small frame-rate number, always.
+  const stats = new PerfOverlay(
+    document.body,
+    monitor,
+    params.get('stats') === '1' || PLAYABLE_BUILD,
+    PLAYABLE_BUILD && params.get('stats') !== '1',
+    PLAYABLE_BUILD && params.get('stats') !== '1',
+  );
   // `?bench=1`: the hands-free benchmark (#156). Lazy, so the menu bundle does not carry it.
   const benchMode = params.get('bench');
   const bench = benchMode
-    ? await import('./engine/perf/bench').then(({ Benchmark, benchModeFromSearch }) => {
-        const mode = benchModeFromSearch(location.search);
+    ? await import('./engine/perf/bench').then(async ({ Benchmark, benchModeFromSearch }) => {
+        const mode = benchModeFromSearch(pageSearch());
+        // The speed test (#412): each part of the frame switched off in turn.
+        if (mode === 'parts')
+          return new (await import('./engine/perf/parts-test')).PartsTest({
+            monitor,
+            preset: preset.level,
+          });
+        // The clock test (#412, speed test 3): the phone's fast and slow states.
+        if (mode === 'clocks')
+          return new (await import('./engine/perf/clocks-test')).ClocksTest({
+            monitor,
+            preset: preset.level,
+          });
+        // Speed test 5 (#412): the forest's cures, a reload between its halves.
+        if (mode === 'test5')
+          return (await import('./engine/perf/test5')).speedTest5({
+            monitor,
+            preset: preset.level,
+          });
         return mode
           ? new Benchmark({ mode, preset: preset.level, monitor, seed: SINGLE_PLAYER_SEED })
           : null;
@@ -150,7 +178,7 @@ async function boot(): Promise<void> {
     SCENE_FACTORIES,
   );
   scenes.onChange(({ id, pointer, params }) =>
-    store.setState({ scene: id, pointer, sceneParams: params, loading: false }),
+    store.setState({ scene: id, pointer, sceneParams: params, loading: false, loadingTo: null }),
   );
   store.setState({
     goTo: (scene, sceneParams) => {
@@ -158,7 +186,8 @@ async function boot(): Promise<void> {
         toMenu(MULTIPLAYER_UNAVAILABLE);
         return;
       }
-      store.setState({ loading: true });
+      if (scene === 'GAME') openingMark('tap');
+      store.setState({ loading: true, loadingTo: scene });
       // The lobby owns /join/{CODE} (#20), also while its player is in the character builder;
       // every other scene lives at /.
       const inLobby =
@@ -183,15 +212,36 @@ async function boot(): Promise<void> {
   mountUi(uiRoot, store);
   if (DEBUG_HANDLES) {
     // Debugging handle (end-to-end checks read app and game state through it).
-    const { gameStore } = await import('./state/game-store');
+    const { gameStore, holdPhaseForCaptures } = await import('./state/game-store');
+    const { commsStore } = await import('./comms/comms-store');
+    const { pinTagSpot, pinPlayerBox, playerBox, tagSize } = await import('./state/tag-store');
+    const { interactionStore } = await import('./state/interaction-store');
     const { breakHudPart } = await import('./ui/hud-break');
-    Object.assign(window, { __FCH__: { app: store, game: gameStore, breakHudPart } });
+    const { hudRenders } = await import('./ui/screens/hud-renders');
+    Object.assign(window, {
+      __FCH__: {
+        app: store,
+        game: gameStore,
+        // Review captures hold the phase here, never by writing from a store subscription (#393).
+        holdPhase: holdPhaseForCaptures,
+        comms: commsStore,
+        tag: { pin: pinTagSpot, size: tagSize, player: playerBox, pinPlayer: pinPlayerBox },
+        interaction: interactionStore,
+        breakHudPart,
+        hudRenders,
+      },
+    });
+    // The #336 glyphs drawn into a given element, for the check that compares their silhouettes.
+    Object.assign(window, {
+      __FCH_GLYPHS__: async (el: HTMLElement) =>
+        (await import('./ui/touch/glyph-sheet')).mountGlyphSheet(el),
+    });
   }
   if (bench) {
     // Starts the moment the gate is passed: at once if this browser confirmed 18+ before.
     void ageGatePassed.then(() => {
       bench.start();
-      store.setState({ loading: true });
+      store.setState({ loading: true, loadingTo: 'GAME' });
       scenes
         .goTo('GAME', { mode: 'SINGLE_PLAYER', displayName: 'Bench' })
         .catch((error: unknown) => bench.fail(error));

@@ -7,14 +7,16 @@ import {
 import { useState, type FormEvent } from 'react';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
 import { TEST_KIT } from '../../net/starter-kit';
+import { PLAYABLE_BUILD } from '../../net/playable-build';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { NewLook } from './NewLook';
 import { presetOptions, profileParams } from './profile';
 import { SettingsPanel } from './settings/SettingsPanel';
+import { SpeedTestsMenu } from './SpeedTests';
 import { TestStartsMenu } from './TestStarts';
 
-type Panel = 'NONE' | 'JOIN' | 'SETTINGS' | 'TEST_STARTS';
+type Panel = 'NONE' | 'JOIN' | 'SETTINGS' | 'TEST_STARTS' | 'SPEED_TESTS';
 
 export function MainMenu() {
   const goTo = useApp((s) => s.goTo);
@@ -152,13 +154,36 @@ export function MainMenu() {
           </button>
           {panel === 'JOIN' && <JoinPanel />}
           {
-            // Spelled out, like the trial itself, so an ordinary build leaves it out (#315).
+            // The speed tests (#412) behind one button beside Settings (#421): the playable build
+            // and test builds only, never an ordinary one. Spelled out, like the look trial
+            // inside, so the minifier drops what a build leaves out (#315).
             (import.meta.env.DEV ||
               import.meta.env.VITE_TEST_KIT === 'on' ||
-              import.meta.env.VITE_DEBUG_HANDLES === 'true') && <NewLook />
+              import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
+              PLAYABLE_BUILD) && (
+              <SpeedTestsMenu
+                open={panel === 'SPEED_TESTS'}
+                onToggle={() => setPanel(panel === 'SPEED_TESTS' ? 'NONE' : 'SPEED_TESTS')}
+                extra={
+                  (import.meta.env.DEV ||
+                    import.meta.env.VITE_TEST_KIT === 'on' ||
+                    import.meta.env.VITE_DEBUG_HANDLES === 'true') && (
+                    <NewLook className={styles.sheetButton} />
+                  )
+                }
+              />
+            )
           }
           <button
-            className="btn"
+            // Beside Speed tests where the build has them, so the menu keeps to five rows.
+            className={
+              import.meta.env.DEV ||
+              import.meta.env.VITE_TEST_KIT === 'on' ||
+              import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
+              PLAYABLE_BUILD
+                ? `btn ${styles.pair}`
+                : 'btn'
+            }
             data-testid="menu-settings"
             aria-expanded={panel === 'SETTINGS'}
             onClick={() => setPanel(panel === 'SETTINGS' ? 'NONE' : 'SETTINGS')}

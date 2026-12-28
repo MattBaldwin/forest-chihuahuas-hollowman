@@ -1,0 +1,88 @@
+/*
+ * The first minutes' guide (#296): one line in the HUD's panel look, where the downed rows go
+ * (they take the place while anyone is down, and the line steps aside). Upright: under the top
+ * bar, centred, as wide as its words and at most edge to edge with it. Sideways: level with the
+ * top cards, between the health card and the clock (`useFitBetween` keeps it clear of them and of the touch buttons). It takes no touch.
+ */
+.guide {
+  position: absolute;
+  top: calc(max(var(--space-4), env(safe-area-inset-top)) + 132px);
+  /* Upright: centred, as wide as its words (one line where they fit), at most edge to edge with
+   * the top bar; on two lines `useHugWords` ends it at the widest (#421 review). */
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(
+    100% - max(var(--space-5), calc(env(safe-area-inset-left) + var(--hud-safe-gap))) -
+      max(var(--space-5), calc(env(safe-area-inset-right) + var(--hud-safe-gap)))
+  );
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 6px 12px 6px 10px;
+  border-radius: var(--hud-panel-radius);
+  --carve-fill: var(--hud-panel-bg);
+  color: var(--color-ink);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 1.25;
+  pointer-events: none;
+  animation: guide-in 260ms ease-out both;
+}
+
+.mark {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-flame);
+  color: var(--color-night, #10161c);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.text {
+  position: relative;
+  min-width: 0;
+  /* Two lines of even length, never one word left alone on the second ("…light it with a /
+   * torch", #393 fire-out capture). */
+  text-wrap: balance;
+}
+
+/* Done: the tick, and the line fades as the next comes. */
+.guide[data-done='true'] .text {
+  opacity: 0.7;
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+
+@keyframes guide-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+@media (max-height: 430px) {
+  .guide {
+    top: max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    width: auto;
+    max-width: 52vw;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide {
+    animation: none;
+  }
+}

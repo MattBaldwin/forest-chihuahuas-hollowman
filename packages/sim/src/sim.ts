@@ -66,10 +66,20 @@ import { addComponent, addEntity, createWorld, hasComponent, query, removeEntity
 import { DEFAULT_AI, type AiConfig } from './ai/config';
 import { createAiRuntime, type AiCounters, type AiStateView } from './ai/runtime';
 import { createSpawner } from './ai/spawner';
+import { wayOut } from './ai/way-out';
+import { createMercy } from './ai/mercy';
 import { isTargetable } from './ai/targets';
-import { combatPhase, idleCombat, neutralModifiers, type CombatMotion } from './combat/combat';
+import {
+  combatPhase,
+  idleCombat,
+  neutralModifiers,
+  stepCombat,
+  type CombatMotion,
+  type ResolvedAttack,
+} from './combat/combat';
+import type { Body } from './combat/bodies';
 import { DEFAULT_COMBAT, type CombatConfig } from './combat/config';
-import { createWeaponLookup } from './combat/weapons';
+import { createWeaponLookup, resolveAttack } from './combat/weapons';
 import { createComponents, setVec3 } from './components';
 import { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
 import { createDownedRules } from './downed/downed';
@@ -101,7 +111,7 @@ import { PhaseClock, type PhaseClockState } from './phase/clock';
 import { createProgressionActions, type LightQuery } from './progression/actions';
 import type { ProgressionRules } from './progression/rules';
 import { createResourcePools } from './inventory/resources';
-import { DEFAULT_MOVEMENT, type MovementConfig } from './movement';
+import { crouchedHeight, DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { DEFAULT_CHARACTER, PhysicsWorld } from './physics/physics-world';
 import { initPhysics, type InitPhysicsOptions } from './physics/rapier';
 import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
@@ -115,6 +125,7 @@ import type { SimProfiler } from './profiling';
 import { startSpot } from './start/start-spot';
 import type { GameStartState, PlayerStartState } from './start/start-state';
 import { SYSTEMS } from './systems';
+import { fighterStats } from './systems/combat-control';
 import {
   sortSystems,
   type SimConfig,
@@ -135,6 +146,13 @@ export interface SimOptions {
   mode: GameMode;
   /** Override the system list (tests). Defaults to every registered system. */
   systems?: readonly SystemDef[];
+  /** Prediction only (#331): the living bodies near the player, which it has no entities for. */
+  othersAround?: () => readonly Body[];
+  /**
+   * Where water is too deep to wade (#310). Defaults to `world`'s; prediction, which has no world, is
+   * told.
+   */
+  deepWaterAt?: (x: number, z: number) => boolean;
   /**
    * The generated world (`generateWorld()` from `@fch/worldgen`). Its terrain heightfield and
    * deadfall logs become the static colliders, and `sim.terrain` answers zone, water, flow and
@@ -214,6 +232,11 @@ export interface SimOptions {
    */
   nightWavesOn?: boolean;
   /**
+   * This many come to camp on every night of this game, however little Mark there is, in place of
+   * the content's `mark-rules` `waves.atLeast` (#394: a first game's night is never empty).
+   */
+  nightWaveAtLeast?: number;
+  /**
    * Whether this game has crafting (#307). Defaults to the session preset it starts with
    * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
    */
@@ -247,6 +270,33 @@ export interface SimOptions {
    * builds turn it on, Test starts → Creatures). Absent: the preset's `enemySpawns.enabled`.
    */
   enemySpawns?: boolean;
+  /**
+   * This game's spawn clearance and quiet start, in place of the session preset's (#393: the
+   * playable build's walkable ground reaches only ~70 m from camp). Absent: the preset's.
+   */
+  enemySpawnTuning?: {
+    campClearRadius?: number;
+    graceSeconds?: number;
+    visitPlayer?: boolean;
+    /**
+     * #393: outside NIGHT, a zone enemy that has waited this many seconds at the edge of a burning
+     * fire's light near a player inside it loses interest and walks off; and a visitor is sent only
+     * to a player outside the fire's light. Absent: they wait.
+     */
+    dayHoldSeconds?: number;
+    /**
+     * #393, the first days' pace (outside NIGHT only): at most `perDay` zone enemies set out each
+     * day; the next sets out no sooner than `gapSeconds` after the last one is beaten or leaves; and
+     * while a player is down every day visitor walks off and none sets out until `downedQuietSeconds`
+     * after the last player got up. Absent: no pace beyond the population's.
+     */
+    dayPace?: { perDay: number; gapSeconds: number; downedQuietSeconds: number };
+    /**
+     * #393: a player up and inside a burning fire's light gets this much health back a second, up to
+     * their maximum: the playable build's one way back from a fight. Absent: none.
+     */
+    fireHealPerSecond?: number;
+  };
   /**
    * Turn wild chihuahua encounters on or off for this game, whatever the session preset says (#64:
    * test builds turn them on, Test starts → Chihuahuas). Absent: the preset's
@@ -302,6 +352,8 @@ export interface PlayerMotionState {
   y: number;
   z: number;
   yaw: number;
+  /** Where the player looked as they last walked, until they look elsewhere (`MoverState.viewHeld`). */
+  viewHeld?: number | undefined;
   pitch: number;
   vx: number;
   vy: number;
@@ -313,6 +365,10 @@ export interface PlayerMotionState {
   exhausted: boolean;
   /** Buttons of the last applied command (jump edge detection). */
   prevButtons: number;
+  /** How far down in a crouch (#333), ticks. Left out: as far as the roof above makes it. */
+  low?: number | undefined;
+  /** Something low overhead holds them crouched. Only read out: worked out anew every tick. */
+  cramped?: boolean;
   /** Seq of the last applied input. */
   lastSeq: number;
   /** The command currently in effect (repeated while no newer one arrives). */
@@ -347,6 +403,10 @@ export interface CombatantOptions {
   areaWeakness?: { minArcDegrees: number; multiplier: number };
   /** The hit capsule; a player-sized one if omitted. */
   hitbox?: { radius: number; height: number };
+  /** How hard it is to shove aside (#331); 1, a grown person, if omitted. */
+  weight?: number;
+  /** Players pass through it, and it through them (default false; #331). */
+  passable?: boolean;
   /** Tier for kill XP (#43; 1 = easiest). Omit for fighters that give no XP (training targets). */
   xpTier?: number;
   /** The `loot-table` rolled where it falls (#37); omit for fighters that drop nothing. */
@@ -437,6 +497,11 @@ export interface Sim {
   lastProcessedInput(playerId: string): number;
   /** The player's full motion state, or undefined if not in the sim. */
   getPlayerMotion(playerId: string): PlayerMotionState | undefined;
+  /**
+   * The attack the player would start this tick with `buttons` down, or null (#310). Changes
+   * nothing: the client draws the first moments of a swing from it before the tick that starts it.
+   */
+  previewAttack(playerId: string, buttons: number, afterDodge?: boolean): ResolvedAttack | null;
   /** Overwrite the player's motion state (teleports the capsule, drops queued inputs). */
   setPlayerMotion(playerId: string, state: PlayerMotionState): void;
   snapshot(): WorldSnapshot;
@@ -528,6 +593,11 @@ export interface Sim {
    * event) replace the recomputed ones, so modifier sources the predictor lacks still count.
    */
   mirrorEquipment(playerId: string, equipment: EquipmentState, stats?: CharacterStatsState): void;
+  /**
+   * Make the player's light shine or not (no charge spent, no event). Only for client-side
+   * prediction, as `mirrorEquipment`: a light that is on changes how its holder turns (ADR 0092).
+   */
+  mirrorLight(playerId: string, on: boolean): void;
   /** Spawn a non-player fighter (server side: enemies, tests). Returns its entity id. */
   spawnCombatant(options: CombatantOptions): EntityId;
   /** Remove a fighter spawned with `spawnCombatant`. */
@@ -772,6 +842,8 @@ export function createSim(options: SimOptions): Sim {
     config.equipment.statRules.ATTACK_SPEED.base,
   );
   const terrain = prebuilt?.terrain ?? (options.world ? new TerrainQueries(options.world) : null);
+  const deepWaterAt =
+    options.deepWaterAt ?? ((x: number, z: number) => terrain?.waterAt(x, z)?.deep ?? false);
   const staticData = options.world
     ? worldColliders(options.world)
     : (options.staticWorld ?? FLAT_GROUND);
@@ -827,6 +899,12 @@ export function createSim(options: SimOptions): Sim {
     ground: terrain,
     ...(terrain ? { perches: (x, z, r, tag) => terrain.perchesNear(x, z, r, tag) } : {}),
     fireZone: () => campfire?.zone() ?? null,
+    fireStrikers: (x, z) => {
+      if (!campfire) return null;
+      const f = campfire.state();
+      // By it, or on the run from it.
+      return Math.hypot(x - f.x, z - f.z) < 2 * f.fullRadius ? campfire.strikers() : null;
+    },
     primitives: staticData.primitives ?? [],
     rng: rootRng.fork('ai'),
     config: {
@@ -956,6 +1034,31 @@ export function createSim(options: SimOptions): Sim {
   };
   const deathRules = options.deathRules ?? content.all(DeathRulesType)[0];
   if (!deathRules) throw new Error('createSim: the content has no death-rules');
+  /**
+   * Where a player stands up at camp, by join order (#393): the first free spot 2 to 3.5 m from
+   * the camp's centre (the fire), starting at their own angle, clear of anything static and out of water, whatever
+   * this world puts in its camp. In an open camp that is the old 2 m ring. Nothing free: the ring.
+   */
+  const campSpot = (slot: number): { x: number; y: number; z: number } => {
+    const start = (slot / MAX_PLAYERS) * Math.PI * 2;
+    // The camp's centre, where the fire stands in every shipped world.
+    const fire = { x: 0, z: 0 };
+    for (const r of [2, 2.5, 3, 3.5]) {
+      for (let k = 0; k < 16; k++) {
+        const a = start + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8);
+        const x = fire.x + Math.cos(a) * r;
+        const z = fire.z + Math.sin(a) * r;
+        const ground = physics.groundHeightAt(x, z);
+        if (ground === null) continue;
+        if (terrain && terrain.waterDepthAt(x, z) > 0) continue;
+        const feet = { x, y: ground + 0.05, z };
+        if (!physics.cramped(feet, 0.3)) return feet;
+      }
+    }
+    const x = fire.x + Math.cos(start) * 2;
+    const z = fire.z + Math.sin(start) * 2;
+    return { x, y: (physics.groundHeightAt(x, z) ?? 0) + 0.05, z };
+  };
   const downed = downedRulesOn
     ? createDownedRules({
         world,
@@ -971,14 +1074,7 @@ export function createSim(options: SimOptions): Sim {
         packSeconds: config.interaction.pickupSeconds,
         startOut,
         players: () => players.values(),
-        respawnPoint: (eid) => {
-          // The camp ring players first spawn on, at their place in join order.
-          const slot = Math.max(0, [...players.values()].indexOf(eid));
-          const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
-          const x = Math.cos(angle) * 2;
-          const z = Math.sin(angle) * 2;
-          return { x, y: (physics.groundHeightAt(x, z) ?? 0) + 0.05, z };
-        },
+        respawnPoint: (eid) => campSpot(Math.max(0, [...players.values()].indexOf(eid))),
         place: (eid, feet) => {
           setVec3(Transform, eid, feet.x, feet.y, feet.z);
           physics.setCharacterPosition(eid, feet);
@@ -1143,6 +1239,8 @@ export function createSim(options: SimOptions): Sim {
       ...(mark ? { mark } : {}),
       ai,
       observation,
+      ...(options.othersAround ? { othersAround: options.othersAround } : {}),
+      deepWaterAt,
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
@@ -1204,6 +1302,10 @@ export function createSim(options: SimOptions): Sim {
         action: fight.action,
         phase: combatPhase(fight),
       };
+      const radius = Hitbox.radius[eid] as number;
+      const height = Hitbox.height[eid] as number;
+      if (radius !== PLAYER_HITBOX.radius || height !== PLAYER_HITBOX.height)
+        state.combat.body = { radius, height };
     }
     if (hasComponent(world, eid, WorldItem)) {
       state.item = {
@@ -1231,6 +1333,7 @@ export function createSim(options: SimOptions): Sim {
     Combat.state[eid] = idleCombat();
     Combat.faction[eid] = faction;
     Combat.struck[eid] = [];
+    Combat.push[eid] = null;
     Combat.moves[eid] = neutralModifiers(config.movement.staminaMax);
     Hitbox.radius[eid] = box.radius;
     Hitbox.height[eid] = box.height;
@@ -1320,23 +1423,26 @@ export function createSim(options: SimOptions): Sim {
       // Spawn around the camp centre in join order, so players do not overlap, unless the start
       // puts this player out in the forest (#306).
       const slot = players.size;
-      const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
       const start = options.start?.players?.[playerId];
       const spot =
         start?.place && options.world && terrain
           ? startSpot(options.world, terrain, physics, start.place, slot)
           : null;
-      const sx = spot ? spot.x : Math.cos(angle) * 2;
-      const sz = spot ? spot.z : Math.sin(angle) * 2;
+      const at = spot ? null : campSpot(slot);
+      const sx = spot ? spot.x : at!.x;
+      const sz = spot ? spot.z : at!.z;
       const syaw = spot?.yaw ?? 0;
-      const sy = (physics.groundHeightAt(sx, sz) ?? 0) + 0.05;
+      const sy = at ? at.y : (physics.groundHeightAt(sx, sz) ?? 0) + 0.05;
       setVec3(Transform, eid, sx, sy, sz);
       physics.addCharacter(eid, { x: sx, y: sy, z: sz });
       CharacterBody.grounded[eid] = false;
       Look.yaw[eid] = syaw;
       Look.pitch[eid] = 0;
+      Mover.viewHeld[eid] = undefined;
       Mover.mode[eid] = 'IDLE';
       Mover.prevButtons[eid] = 0;
+      Mover.low[eid] = 0;
+      Mover.cramped[eid] = false;
       Stamina.max[eid] = config.movement.staminaMax;
       Stamina.current[eid] = config.movement.staminaMax;
       Stamina.sinceDrain[eid] = 0;
@@ -1389,6 +1495,8 @@ export function createSim(options: SimOptions): Sim {
       // Either way, nothing queued from the old connection applies any more.
       inputQueues.delete(eid);
       PlayerInput.current[eid] = undefined;
+      // A client that joins again knows nothing of where it looked before.
+      Mover.viewHeld[eid] = undefined;
       if (connected) PlayerInput.lastSeq[eid] = 0;
       const type = connected ? 'PLAYER_RECONNECTED' : 'PLAYER_DISCONNECTED';
       events.emit({ type, tick, playerId, entityId: eid });
@@ -1414,6 +1522,7 @@ export function createSim(options: SimOptions): Sim {
         y: Transform.y[eid] as number,
         z: Transform.z[eid] as number,
         yaw: Transform.yaw[eid] as number,
+        viewHeld: Mover.viewHeld[eid],
         pitch: Look.pitch[eid] as number,
         vx: Velocity.x[eid] as number,
         vy: Velocity.y[eid] as number,
@@ -1424,10 +1533,42 @@ export function createSim(options: SimOptions): Sim {
         sinceDrain: Stamina.sinceDrain[eid] as number,
         exhausted: Stamina.exhausted[eid] as boolean,
         prevButtons: Mover.prevButtons[eid] as number,
+        low: Mover.low[eid],
+        cramped: Mover.cramped[eid] ?? false,
         lastSeq: PlayerInput.lastSeq[eid] as number,
         current: PlayerInput.current[eid],
         combat: copyCombat(Combat.state[eid] as CombatMotion),
       };
+    },
+
+    previewAttack(playerId, buttons, afterDodge = false) {
+      const eid = players.get(playerId);
+      const state = eid === undefined ? undefined : Combat.state[eid];
+      if (eid === undefined || !state) return null;
+      const combat = copyCombat(state);
+      if (afterDodge && combat.action === 'DODGE') combat.elapsed = combat.duration;
+      const stats = fighterStats({ c }, eid);
+      const weapon = weapons.forItem(Equipment.state[eid]?.MAIN_HAND?.itemId);
+      const yaw = Transform.yaw[eid] as number;
+      const { started } = stepCombat(
+        combat,
+        {
+          buttons,
+          moveX: 0,
+          moveY: 0,
+          yaw,
+          grounded: CharacterBody.grounded[eid] ?? true,
+          cramped: Mover.cramped[eid] ?? false,
+        },
+        {
+          current: Stamina.current[eid] as number,
+          exhausted: Stamina.exhausted[eid] as boolean,
+          sinceDrain: Stamina.sinceDrain[eid] as number,
+        },
+        (kind, step) => resolveAttack(kind, weapon, stats, step),
+        config.combat,
+      );
+      return started === null ? null : combat.attack;
     },
 
     setPlayerMotion(playerId, m) {
@@ -1435,6 +1576,7 @@ export function createSim(options: SimOptions): Sim {
       if (eid === undefined) return;
       setVec3(Transform, eid, m.x, m.y, m.z);
       Transform.yaw[eid] = m.yaw;
+      Mover.viewHeld[eid] = m.viewHeld;
       Look.yaw[eid] = m.yaw;
       Look.pitch[eid] = m.pitch;
       setVec3(Velocity, eid, m.vx, m.vy, m.vz);
@@ -1444,10 +1586,16 @@ export function createSim(options: SimOptions): Sim {
       Stamina.sinceDrain[eid] = m.sinceDrain;
       Stamina.exhausted[eid] = m.exhausted;
       Mover.prevButtons[eid] = m.prevButtons;
+      Mover.low[eid] = m.low;
+      Mover.cramped[eid] = false;
+      const height = crouchedHeight(PLAYER_HITBOX.height, m.low ?? 0, config.movement);
+      Hitbox.height[eid] = height;
+      physics.setCharacterHeight(eid, height);
       PlayerInput.lastSeq[eid] = m.lastSeq;
       PlayerInput.current[eid] = m.current;
       Combat.state[eid] = copyCombat(m.combat);
       Combat.struck[eid] = [];
+      Combat.push[eid] = null;
       inputQueues.delete(eid);
       physics.setCharacterPosition(eid, { x: m.x, y: m.y, z: m.z });
     },
@@ -1528,6 +1676,11 @@ export function createSim(options: SimOptions): Sim {
       equipment.mirror(eid, state, stats);
     },
 
+    mirrorLight(playerId, on) {
+      const eid = players.get(playerId);
+      if (eid !== undefined && c.LightSource.on[eid] !== undefined) c.LightSource.on[eid] = on;
+    },
+
     spawnCombatant(o) {
       const eid = addEntity(world);
       for (const comp of [Kind, Transform, Velocity, CombatProfile, CombatControl]) {
@@ -1550,6 +1703,8 @@ export function createSim(options: SimOptions): Sim {
       CombatProfile.stats[eid] = stats;
       CombatProfile.moveset[eid] = o.moveset ?? config.combat.unarmedMoveset;
       CombatProfile.attackSpeed[eid] = stats.ATTACK_SPEED;
+      CombatProfile.weight[eid] = o.weight ?? 1;
+      CombatProfile.passable[eid] = o.passable ?? false;
       CombatProfile.xpTier[eid] = o.xpTier;
       CombatProfile.lootTable[eid] = o.lootTable;
       CombatControl.buttons[eid] = 0;
@@ -1772,6 +1927,8 @@ export function createSim(options: SimOptions): Sim {
       resist: def.resist,
       areaWeakness: def.areaWeakness,
       hitbox: { radius, height },
+      weight: def.body.weight,
+      passable: def.flight !== undefined,
       xpTier: def.xpTier,
     });
     // A body the character controller moves: every static collider stops it. A flier (#47) has
@@ -1779,12 +1936,10 @@ export function createSim(options: SimOptions): Sim {
     if (!def.flight) {
       addComponent(world, eid, CharacterBody);
       CharacterBody.grounded[eid] = false;
-      physics.addCharacter(
-        eid,
-        feet,
-        { radius, halfHeight: Math.max(0.05, height / 2 - radius) },
-        { enemy: true },
-      );
+      physics.addCharacter(eid, feet, {
+        radius,
+        halfHeight: Math.max(0.05, height / 2 - radius),
+      });
     }
     ai.adopt(eid, def, { x: at.x, z: at.z });
     events.emit({
@@ -1797,6 +1952,30 @@ export function createSim(options: SimOptions): Sim {
   }
 
   const spawnedByZone = new Set<number>();
+  const inFireLight = (x: number, z: number): boolean =>
+    options.enemySpawnTuning?.dayHoldSeconds !== undefined &&
+    fireBars(campfire?.zone() ?? null, true, x, z, 0.5);
+  // Sends a zone enemy off, out by a spot it can stand on, heeding nobody unless struck (#393).
+  const gone = new Set<number>();
+  const sendOff = (eid: number): void => {
+    gone.add(eid);
+    const camp = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
+    const ex = Transform.x[eid] as number;
+    const ez = Transform.z[eid] as number;
+    const wade = content.get(EnemyType, ai.view(eid)?.enemyId ?? '')?.ai.maxWadeDepth ?? 0;
+    const far = Math.hypot(ex - camp.x, ez - camp.z) + 60;
+    const to = wayOut(camp, { x: ex, z: ez }, far, (x, z) => ai.grid.walkableAt(x, z, wade));
+    ai.sendAway(eid, to.x, to.z);
+  };
+  // The first days' pace (#393): day spawns counted by day, and when the next may set out (s).
+  const pace = options.enemySpawnTuning?.dayPace;
+  const paced = { day: -1, count: 0, nextAt: 0 };
+  const seconds = (): number => (tick * TICK_MS) / 1000;
+  const paceAllows = (): boolean => {
+    if (!pace || clock.state.phase === 'NIGHT') return true;
+    if (paced.day !== clock.state.day) return seconds() >= paced.nextAt;
+    return paced.count < pace.perDay && seconds() >= paced.nextAt;
+  };
   const zones = new Map<string, ZoneDef>(content.all(ZoneType).map((z) => [z.id, z]));
   ai.useSpawner(
     createSpawner({
@@ -1834,6 +2013,28 @@ export function createSim(options: SimOptions): Sim {
       spawn: (enemyId, x, z, yaw) => {
         const eid = sim.spawnEnemy(enemyId, { x, z }, yaw);
         spawnedByZone.add(eid);
+        if (pace && clock.state.phase !== 'NIGHT') {
+          if (paced.day !== clock.state.day) paced.count = 0;
+          paced.day = clock.state.day;
+          paced.count++;
+        }
+        // A visitor (#393): outside NIGHT a new spawn makes for where the nearest player stands,
+        // so one who lingers by camp is found; a burning fire still holds it at its edge (#52).
+        if (options.enemySpawnTuning?.visitPlayer && clock.state.phase !== 'NIGHT') {
+          let best: { x: number; z: number } | null = null;
+          let bestD = Infinity;
+          for (const p of players.values()) {
+            if (Player.connected[p] !== true) continue;
+            const px = Transform.x[p] as number;
+            const pz = Transform.z[p] as number;
+            const d = Math.hypot(px - x, pz - z);
+            if (d < bestD) {
+              bestD = d;
+              best = { x: px, z: pz };
+            }
+          }
+          if (best && !inFireLight(best.x, best.z)) ai.summon(eid, best.x, best.z);
+        }
         return eid;
       },
       despawn: (eid) => {
@@ -1844,14 +2045,125 @@ export function createSim(options: SimOptions): Sim {
       // game started later on (a test start, a save) is already under way.
       enabled: () =>
         (options.enemySpawns ?? preset.enemySpawns.enabled) &&
-        (startDay > 1 || (tick * TICK_MS) / 1000 >= preset.enemySpawns.graceSeconds),
+        paceAllows() &&
+        (startDay > 1 ||
+          (tick * TICK_MS) / 1000 >=
+            (options.enemySpawnTuning?.graceSeconds ?? preset.enemySpawns.graceSeconds)),
       // Outside NIGHT, the camp's surroundings stay clear (#46).
       blockedAt: (x, z) =>
         clock.state.phase !== 'NIGHT' &&
         (terrain ? terrain.distanceFromCamp(x, z) : Math.hypot(x, z)) <
-          preset.enemySpawns.campClearRadius,
+          (options.enemySpawnTuning?.campClearRadius ?? preset.enemySpawns.campClearRadius),
     }),
   );
+
+  const holdSeconds = options.enemySpawnTuning?.dayHoldSeconds;
+  if (holdSeconds !== undefined) {
+    // eid → seconds it has waited at the fire's edge (those already walking off are in `gone`).
+    const held = new Map<number, number>();
+    // eid → where it was last sent: a visitor follows a player who moved on (outside its sight).
+    const sentTo = new Map<number, { x: number; z: number }>();
+    ai.useSpawner((t) => {
+      if (t % SERVER_TICK_HZ !== 0) return;
+      for (const eid of held.keys()) if (!spawnedByZone.has(eid)) held.delete(eid);
+      for (const eid of gone) if (!spawnedByZone.has(eid)) gone.delete(eid);
+      for (const eid of sentTo.keys()) if (!spawnedByZone.has(eid)) sentTo.delete(eid);
+      if (clock.state.phase === 'NIGHT') {
+        held.clear();
+        return;
+      }
+      for (const eid of spawnedByZone) {
+        if (gone.has(eid)) continue;
+        const ex = Transform.x[eid] as number;
+        const ez = Transform.z[eid] as number;
+        let best: { x: number; z: number } | null = null;
+        let bestD = Infinity;
+        for (const p of players.values()) {
+          if (Player.connected[p] !== true) continue;
+          const px = Transform.x[p] as number;
+          const pz = Transform.z[p] as number;
+          const d = Math.hypot(px - ex, pz - ez);
+          if (d < bestD) {
+            bestD = d;
+            best = { x: px, z: pz };
+          }
+        }
+        if (!best) continue;
+        if (!inFireLight(best.x, best.z)) {
+          held.delete(eid);
+          const was = sentTo.get(eid);
+          if (
+            options.enemySpawnTuning?.visitPlayer &&
+            bestD > 25 &&
+            (!was || Math.hypot(was.x - best.x, was.z - best.z) > 10)
+          ) {
+            sentTo.set(eid, best);
+            ai.summon(eid, best.x, best.z);
+          }
+          continue;
+        }
+        if (bestD > 30) {
+          held.delete(eid);
+          continue;
+        }
+        const waited = (held.get(eid) ?? 0) + 1;
+        held.set(eid, waited);
+        if (waited < holdSeconds) continue;
+        held.delete(eid);
+        // Out by a spot it can stand on, heeding nobody unless struck (combat lane's way out).
+        sendOff(eid);
+      }
+    });
+  }
+
+  const fireHeal = options.enemySpawnTuning?.fireHealPerSecond;
+  if (fireHeal !== undefined && fireHeal > 0) {
+    ai.useSpawner((t) => {
+      if (t % SERVER_TICK_HZ !== 0) return;
+      for (const p of players.values()) {
+        if (Player.connected[p] !== true || !isTargetable(c, p)) continue;
+        const max = Health.max[p] as number;
+        const now = Health.current[p] as number;
+        if (!(now < max)) continue;
+        const px = Transform.x[p] as number;
+        const pz = Transform.z[p] as number;
+        if (!fireBars(campfire?.zone() ?? null, true, px, pz, 0.5)) continue;
+        Health.current[p] = Math.min(max, now + fireHeal);
+      }
+    });
+  }
+
+  if (pace) {
+    ai.useSpawner((t) => {
+      if (t % SERVER_TICK_HZ !== 0) return;
+      for (const eid of gone) if (!spawnedByZone.has(eid)) gone.delete(eid);
+      if (clock.state.phase === 'NIGHT') return;
+      // One sent off and still on his way (#400) is gone for good once nobody can see him, at any
+      // distance: the walkable ground ends before the spawner's own despawn range, so he would
+      // otherwise keep the day's one place. Struck, he is no longer leaving and stays.
+      for (const eid of [...spawnedByZone]) {
+        if (!ai.has(eid) || !ai.leaving(eid)) continue;
+        const ex = Transform.x[eid] as number;
+        const ez = Transform.z[eid] as number;
+        if (ai.watched({ x: ex, y: (physics.groundHeightAt(ex, ez) ?? 0) + 1, z: ez })) continue;
+        gone.delete(eid);
+        spawnedByZone.delete(eid);
+        sim.despawnCombatant(eid);
+      }
+      const now = seconds();
+      let down = false;
+      for (const p of players.values())
+        if (Player.connected[p] === true && !isTargetable(c, p)) down = true;
+      for (const eid of spawnedByZone) {
+        if (!ai.has(eid) || ai.leaving(eid) || Combat.state[eid]?.action === 'DEFEATED') continue;
+        // A player is down: whoever is about walks off and stays gone.
+        if (down) sendOff(eid);
+        // One still about: the next waits until the gap after it is beaten or leaves.
+        else paced.nextAt = Math.max(paced.nextAt, now + pace.gapSeconds);
+      }
+      if (down) paced.nextAt = Math.max(paced.nextAt, now + pace.downedQuietSeconds);
+    });
+  }
 
   // Mark and the night's wave (#51).
   const nightWavesOn =
@@ -1863,6 +2175,10 @@ export function createSim(options: SimOptions): Sim {
     const camp = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
     const markRules = content.all(MarkRulesType)[0];
     if (!markRules) throw new Error('createSim: the content has no mark-rules (#51)');
+    const waveRules = {
+      ...markRules.waves,
+      ...(options.nightWaveAtLeast === undefined ? {} : { atLeast: options.nightWaveAtLeast }),
+    };
     const upPlayers = () => {
       const out: { eid: number; x: number; z: number; up: boolean }[] = [];
       for (const eid of players.values()) {
@@ -1902,13 +2218,13 @@ export function createSim(options: SimOptions): Sim {
       players: upPlayers,
       zoneAt,
       pois: options.world?.pois ?? [],
-      waveSize: (total, n) => waveSize(markRules.waves, total, n),
+      waveSize: (total, n) => waveSize(waveRules, total, n),
       waveOff: () => (spawnsOn() ? null : 'ENEMY_SPAWNS_OFF'),
       phase: () => clock.state.phase,
     });
     const markRef = mark;
     waves = createWaves({
-      rules: markRules.waves,
+      rules: waveRules,
       rng: rootRng.fork('night-waves'),
       dt: DT,
       phase: () => clock.state.phase,
@@ -1917,6 +2233,7 @@ export function createSim(options: SimOptions): Sim {
       players: () => upPlayers().filter((p) => p.up),
       tonight: () => markRef.tonight(),
       tablesFor,
+      home: () => zoneAt(camp.x, camp.z),
       enemy: (enemyId) => content.get(EnemyType, enemyId),
       walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
       watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
@@ -1925,6 +2242,7 @@ export function createSim(options: SimOptions): Sim {
       insideFire: (x, z, bodyRadius) => fireBars(campfire?.zone() ?? null, true, x, z, bodyRadius),
       spawn: (enemyId, x, z, yaw) => sim.spawnEnemy(enemyId, { x, z }, yaw),
       despawn: (eid) => sim.despawnCombatant(eid),
+      summon: (eid, x, z) => ai.summon(eid, x, z),
       sendTo: (eid, x, z) => ai.setHome(eid, x, z),
       alive: (eid) => ai.has(eid) && Combat.state[eid]?.action !== 'DEFEATED',
       exists: (eid) => ai.has(eid),
@@ -1932,6 +2250,42 @@ export function createSim(options: SimOptions): Sim {
         ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
     });
     ai.useSpawner(waves.spawner);
+  }
+
+  // A beaten player is let be for a while (#394).
+  if (downed && (deathRules.winnersLeave || deathRules.peaceSeconds > 0)) {
+    ai.useSpawner(
+      createMercy({
+        rules: deathRules,
+        events,
+        dt: DT,
+        ai,
+        camp: { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire },
+        roams: (eid) => spawnedByZone.has(eid) || waves?.members().includes(eid) === true,
+        enemy: (eid) => {
+          const enemyId = ai.view(eid)?.enemyId;
+          return enemyId === undefined ? undefined : content.get(EnemyType, enemyId);
+        },
+        players: () => {
+          const out: { x: number; z: number }[] = [];
+          for (const eid of players.values()) {
+            if (Player.connected[eid] !== true) continue;
+            out.push({ x: Transform.x[eid] as number, z: Transform.z[eid] as number });
+          }
+          return out;
+        },
+        position: (eid) =>
+          ai.has(eid) && Combat.state[eid]?.action !== 'DEFEATED'
+            ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number }
+            : null,
+        walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
+        watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
+        despawn: (eid) => {
+          spawnedByZone.delete(eid);
+          sim.despawnCombatant(eid);
+        },
+      }),
+    );
   }
 
   // Wild chihuahua encounters (#64).

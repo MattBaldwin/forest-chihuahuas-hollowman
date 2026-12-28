@@ -58,11 +58,18 @@ button {
     color var(--transition-fast),
     background var(--transition-fast);
 }
-.btn:hover,
 .btn:focus-visible {
   border-color: var(--color-ember);
   color: var(--color-flame);
   outline: none;
+}
+/* Only where there is a real pointer to hover: a phone keeps :hover where the last tap was, which
+   lit a button that took its place (#296 round 6: Settings, under the main menu's Single player). */
+@media (hover: hover) {
+  .btn:hover {
+    border-color: var(--color-ember);
+    color: var(--color-flame);
+  }
 }
 .btn:disabled {
   opacity: 0.5;
@@ -85,4 +92,63 @@ button {
 .input:focus {
   outline: none;
   border-color: var(--color-ember);
+}
+
+/*
+ * HUD text over the world (#296 round 3): the day and countdown, the game code, the XP bar. One
+ * real panel (the tokens' `--hud-panel-*`), dark enough for 4.5:1 against the letters whatever the
+ * sky behind it, measured by `hud-contrast.spec.ts`.
+ */
+.hud-legible {
+  padding: var(--hud-panel-pad-y) var(--hud-panel-pad-x);
+  background: var(--hud-panel-bg);
+  border: 1px solid var(--hud-panel-border);
+  border-radius: var(--hud-panel-radius);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 35%);
+}
+
+/*
+ * Carved panels (#296 round 6, `CarvedEdge`): the panel keeps its box, padding and radius; its
+ * fill, border and shadow are drawn by the carved shape behind its content instead
+ * (`--carve-fill`, `--carve-stroke`, `--carve-width`). The panel must be positioned (all HUD
+ * panels are); `isolation` keeps the shape above whatever is behind the panel.
+ */
+.carved {
+  isolation: isolate;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/*
+ * The shadow is drawn in the shape itself (`CarvedShadow`: a blurred copy of the carved path,
+ * under it), not with a CSS filter. On the owner's iPhone (WebKit) the filter showed a faint square halo
+ * round the rough edge, and a pale square with a shadow stayed where a card had faded: a filter
+ * on the SVG paints a square region on a layer of its own.
+ */
+.carved-edge {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.carved-shadow {
+  fill: rgb(0 0 0 / 35%);
+  stroke: none;
+}
+
+.carved > .carved-edge {
+  position: absolute;
+  z-index: -1;
+}
+
+/* For a panel that scrolls: over it, out of the flow (`CarvedEdge`'s `sibling`). */
+.carved-edge[data-sibling='true'] {
+  position: absolute;
+}
+
+.carved-edge path:not(.carved-shadow) {
+  fill: var(--carve-fill, var(--hud-panel-bg));
+  stroke: var(--carve-stroke, var(--hud-panel-border));
+  stroke-linejoin: round;
+  transition: stroke 300ms ease;
 }

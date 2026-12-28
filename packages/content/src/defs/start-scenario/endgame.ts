@@ -16,7 +16,9 @@ export default StartScenarioType.define({
   start: { type: 'LANDMARK', landmark: 'landmark.hollowmans-lair' },
   player: { level: 20 },
   equipped: [
-    'item.splitting-maul',
+    // The stick until a hand can hold the maul (a two-handed hold, the combat lane's): undo with
+    // the maul's line in loot-table.gear (#421).
+    'item.stick',
     'item.camp-jacket',
     'item.work-gloves',
     'item.hiking-boots',

@@ -3,6 +3,7 @@ import type { MarkTonight } from './mark';
 import type { Phase } from '@fch/protocol';
 import type { Rng } from '@fch/shared';
 import { pickEnemy } from '../ai/spawner';
+import { wayOut } from '../ai/way-out';
 
 /**
  * The night's wave (#51): what the day's Mark brings to camp. At nightfall the room's total Mark
@@ -15,12 +16,12 @@ import { pickEnemy } from '../ai/spawner';
 /**
  * How many come for a room total of `total` Mark among `players` players: `perMark × total`,
  * scaled by `players^(exponent − 1)` so a bigger room's wave grows less than its total, and
- * never past `maxTotal`.
+ * never past `maxTotal`. `atLeast` come whatever the Mark.
  */
 export function waveSize(rules: MarkRulesDef['waves'], total: number, players: number): number {
-  if (!(total > 0) || players <= 0) return 0;
-  const n = rules.perMark * total * players ** (rules.playerExponent - 1);
-  return Math.min(rules.maxTotal, Math.round(n));
+  if (players <= 0) return 0;
+  const n = total > 0 ? rules.perMark * total * players ** (rules.playerExponent - 1) : 0;
+  return Math.min(rules.maxTotal, Math.max(rules.atLeast, Math.round(n)));
 }
 
 /** A weighted pick from `weights`, in key order, or null when all are 0. */
@@ -77,6 +78,8 @@ export interface WaveDeps {
   /** Tonight's Mark as announced at nightfall: the wave is planned from it. */
   readonly tonight: () => MarkTonight;
   readonly tablesFor: (zoneId: string) => readonly EnemyTableDef[];
+  /** The zone camp is in: who comes from there when nobody was angered (`atLeast`). */
+  readonly home?: () => string | null;
   readonly enemy: (enemyId: string) => EnemyDef | undefined;
   readonly walkable: (x: number, z: number, maxDepth: number) => boolean;
   readonly watched: (x: number, z: number) => boolean;
@@ -84,7 +87,9 @@ export interface WaveDeps {
   readonly insideFire: (x: number, z: number, bodyRadius: number) => boolean;
   readonly spawn: (enemyId: string, x: number, z: number, yaw: number) => number;
   readonly despawn: (eid: number) => void;
-  /** Send it walking to (x, z): camp at night, away at dawn. */
+  /** Call it to camp, at (x, z), from the dark. */
+  readonly summon: (eid: number, x: number, z: number) => void;
+  /** Send it walking to (x, z): away, at dawn. */
   readonly sendTo: (eid: number, x: number, z: number) => void;
   readonly alive: (eid: number) => boolean;
   readonly exists: (eid: number) => boolean;
@@ -107,6 +112,8 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
   const { rules, rng, camp } = deps;
   let queue: string[] = [];
   const members = new Set<number>();
+  /** How deep each wades. */
+  const wades = new Map<number, number>();
   const leaving = new Set<number>();
   let lastPhase: Phase | null = null;
   const every = Math.max(1, Math.round(rules.spawnEverySeconds / deps.dt));
@@ -116,7 +123,9 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     if (!deps.enabled()) return;
     const t = deps.tonight();
     const size = waveSize(rules, t.total, t.players.length);
-    queue = planWave(rules, size, t.angered, t.zones, deps.tablesFor, rng);
+    const home = t.angered.size === 0 && t.zones.size === 0 ? (deps.home?.() ?? null) : null;
+    const zones = home === null ? t.zones : new Map([[home, 1]]);
+    queue = planWave(rules, size, t.angered, zones, deps.tablesFor, rng);
   };
 
   /** A point it may appear at: out of sight, beyond every light, away from anyone out there. */
@@ -154,11 +163,9 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
           leaving.add(eid);
           const p = deps.position(eid);
           if (!p || !deps.alive(eid)) continue;
-          const dx = p.x - camp.x;
-          const dz = p.z - camp.z;
-          const d = Math.hypot(dx, dz) || 1;
-          const far = rules.leaveDistance;
-          deps.sendTo(eid, camp.x + (dx / d) * far, camp.z + (dz / d) * far);
+          const wade = wades.get(eid) ?? 0;
+          const to = wayOut(camp, p, rules.leaveDistance, (x, z) => deps.walkable(x, z, wade));
+          deps.sendTo(eid, to.x, to.z);
         }
       }
       lastPhase = phase;
@@ -166,6 +173,7 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     for (const eid of members) {
       if (!deps.exists(eid)) {
         members.delete(eid);
+        wades.delete(eid);
         leaving.delete(eid);
       }
     }
@@ -175,6 +183,7 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
         const p = deps.position(eid);
         if (p && deps.watched(p.x, p.z)) continue;
         members.delete(eid);
+        wades.delete(eid);
         leaving.delete(eid);
         deps.despawn(eid);
       }
@@ -195,7 +204,8 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     queue.shift();
     const eid = deps.spawn(enemyId, at.x, at.z, Math.atan2(-(camp.x - at.x), -(camp.z - at.z)));
     members.add(eid);
-    deps.sendTo(eid, camp.x, camp.z);
+    wades.set(eid, def.ai.maxWadeDepth);
+    deps.summon(eid, camp.x, camp.z);
   };
 
   return {

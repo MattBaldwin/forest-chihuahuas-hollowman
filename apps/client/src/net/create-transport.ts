@@ -5,6 +5,7 @@ import {
   type Appearance,
   type Phase,
 } from '@fch/protocol';
+import { PLAYABLE_BUILD, PLAYABLE_CHIHUAHUAS } from './playable-build';
 import { appearancePresets, DeathRulesType } from '@fch/content';
 import { gameContent } from '../content';
 import { DEBUG_HANDLES } from '../debug';
@@ -27,7 +28,20 @@ import {
   wantsTestStart,
 } from './starter-kit';
 import { soloBots } from './solo-bots';
-import { sparDeathRules, sparDownRules, sparDownsYou, wantsSparring } from './sparring';
+import {
+  duelistOptions,
+  sparDeathRules,
+  sparDistance,
+  sparDownRules,
+  sparDownsYou,
+  sparFights,
+  sparFlat,
+  sparFoe,
+  sparOthers,
+  sparHeight,
+  sparTargetHealth,
+  wantsSparring,
+} from './sparring';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -60,13 +74,13 @@ export function parseGameLaunch(
     // A test start (#306): test-kit builds only, and single player only.
     const scenario = wantsTestStart(params, search, testKit);
     // Creatures on (#46): test-kit builds only, like a test start.
-    const creatures = wantsCreatures(params, search, testKit);
+    const creatures = PLAYABLE_BUILD || wantsCreatures(params, search, testKit);
     // Wild chihuahua encounters on (#64): the same.
-    const chihuahuas = wantsChihuahuas(params, search, testKit);
+    const chihuahuas = PLAYABLE_CHIHUAHUAS || wantsChihuahuas(params, search, testKit);
     // The simulated camp fire (#52): the same.
-    const campfire = wantsCampfire(search, testKit);
+    const campfire = PLAYABLE_BUILD || wantsCampfire(search, testKit);
     // Mark and the night's wave (#51): the same.
-    const nightWaves = wantsNightWaves(search, testKit);
+    const nightWaves = PLAYABLE_BUILD || wantsNightWaves(search, testKit);
     return {
       mode: 'SINGLE_PLAYER',
       ...(scenario ? { scenario } : {}),
@@ -172,6 +186,7 @@ export async function createTransport(
     // The sparring ground (`?spar=1`) has scripted fighters and a sparring teen, wearing the
     // first `TEEN` preset (#40), and no roaming bots.
     const spar = wantsSparring(search);
+    const targetHealth = sparTargetHealth(search);
     const downYou = spar && sparDownsYou(search);
     const presets = appearancePresets(gameContent());
     const teen = presets.find((p) => p.appearance.ageBand === 'TEEN')?.appearance;
@@ -182,7 +197,19 @@ export async function createTransport(
       ? { downYou: true, ...(deathRules ? { deathRules: sparDownRules(deathRules) } : {}) }
       : {
           ...(teen ? { teenAppearance: teen } : {}),
-          ...(deathRules ? { deathRules: sparDeathRules(deathRules) } : {}),
+          ...(deathRules ? { deathRules: sparDeathRules(deathRules, search) } : {}),
+          duelist: duelistOptions(search),
+          ...(targetHealth === undefined
+            ? {}
+            : {
+                targetHealth,
+                targetAhead: sparDistance(search),
+                targetHeight: sparHeight(search),
+                targetFights: sparFights(search) || sparFlat(search),
+                flat: sparFlat(search),
+                others: sparOthers(search),
+                foe: sparFoe(search),
+              }),
         };
     const stamp = await trialStamp(search);
     const options = {
@@ -195,16 +222,37 @@ export async function createTransport(
       botAppearances: presets.map((p) => p.appearance),
       ...(wantsStarterKit(search) ? { starterKit: starterKit(gameContent()) } : {}),
       // Containers are off in every preset until their art passes review (#37); on here.
-      ...(TEST_KIT ? { containersOn: true } : {}),
+      ...(TEST_KIT || PLAYABLE_BUILD ? { containersOn: true } : {}),
       // So are the downed rules (#42): on here, for the e2e, previews and review captures.
-      ...(TEST_KIT ? { downedRulesOn: true } : {}),
+      ...(TEST_KIT || PLAYABLE_BUILD ? { downedRulesOn: true } : {}),
       // And crafting (#307), until its screens and items pass review.
-      ...(TEST_KIT ? { craftingOn: true } : {}),
+      ...(TEST_KIT || PLAYABLE_BUILD ? { craftingOn: true } : {}),
       ...(wantsTestSpawn(search) ? { spawnNear: wantsTestSpawn(search) as string } : {}),
       ...(wantsTestLootSeed(search) ? { lootSeed: wantsTestLootSeed(search) as string } : {}),
       ...(wantsTestPhase(search) ? { startPhase: wantsTestPhase(search) as Phase } : {}),
       ...(launch.scenario ? { scenario: launch.scenario } : {}),
       ...(launch.creatures ? { enemySpawns: true } : {}),
+      // One Hollowed at a time by day, the first two to three minutes in, after the stones, wood
+      // and reeds by the camp: the new look's walkable ground reaches only ~70 m from camp, so the
+      // day's clear radius is the camp's own clearing (#393).
+      ...(PLAYABLE_BUILD
+        ? {
+            enemySpawnTuning: {
+              campClearRadius: 30,
+              graceSeconds: 150,
+              visitPlayer: true,
+              dayHoldSeconds: 20,
+              // The first days' pace (the supervisor): three by day at most, 2:30 apart, and 2 min
+              // of quiet after going down.
+              dayPace: { perDay: 3, gapSeconds: 150, downedQuietSeconds: 120 },
+              // Sitting in the fire's light heals, slowly (the supervisor: one way back on Day 1).
+              fireHealPerSecond: 1,
+            },
+            enemiesPerPlayer: 1,
+            // At least three come to camp every night (combat lane, #396).
+            nightWaveAtLeast: 3,
+          }
+        : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
       ...(launch.campfire ? { campfireOn: true } : {}),
       ...(launch.nightWaves ? { nightWavesOn: true } : {}),

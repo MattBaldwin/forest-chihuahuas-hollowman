@@ -1,0 +1,305 @@
+import { FIRE_LOW_SECONDS, type GuideDeed, type GuideState, type GuideStepDef } from '@fch/content';
+import type { CampfireState } from '@fch/protocol';
+import { PHASES, type EntityId, type Phase, type SimEvent } from '@fch/protocol';
+
+/**
+ * The first minutes' guide (#296, the owner's playable build): what the local player has done so
+ * far, counted from the sim's own events to that player, and which step to show. Presentation
+ * only: it reads what the authority already said and decides nothing in the game.
+ */
+export interface GuideProgress {
+  /** Where the player first stood, once known. */
+  readonly start: { x: number; z: number } | null;
+  /** Farthest the player has been from `start`, metres. */
+  readonly walked: number;
+  readonly deeds: Readonly<Partial<Record<GuideDeed, number>>>;
+  /** The game's phase and day, from the phase clock. */
+  readonly phase: Phase | null;
+  readonly day: number;
+  /** Containers in this game, once a full sync said (`null` until then). */
+  readonly containers: number | null;
+  /** States of the game that hold now (`while` steps): the fire out, its embers, its healing. */
+  readonly states?: Readonly<Partial<Record<GuideState, boolean>>>;
+}
+
+export const NO_PROGRESS: GuideProgress = {
+  start: null,
+  walked: 0,
+  deeds: {},
+  phase: null,
+  day: 0,
+  containers: null,
+};
+
+/** The deed an event counts as for player entity `me`, if any. */
+export function deedOf(event: SimEvent, me: EntityId): GuideDeed | null {
+  switch (event.type) {
+    case 'CONTAINER_SEARCHED':
+      return event.entityId === me ? 'CONTAINER_SEARCHED' : null;
+    case 'RESOURCES_GATHERED':
+      return event.entityId === me ? 'RESOURCES_GATHERED' : null;
+    case 'CRAFTED':
+      return event.entityId === me ? 'CRAFTED' : null;
+    case 'EQUIPMENT_CHANGED':
+      return event.entityId === me && event.reason === 'EQUIPPED' && event.equipment.MAIN_HAND
+        ? 'EQUIPPED'
+        : null;
+    case 'CAMPFIRE':
+      return event.by === me && (event.reason === 'FED' || event.reason === 'RELIT')
+        ? 'FIRE_FED'
+        : null;
+    case 'ENTITY_DEFEATED':
+      return event.sourceId === me && event.entityId !== me ? 'FOE_DEFEATED' : null;
+    default:
+      return null;
+  }
+}
+
+/** Progress after `events` reached player entity `me`. */
+export function withEvents(
+  progress: GuideProgress,
+  events: readonly SimEvent[],
+  me: EntityId | null,
+): GuideProgress {
+  let next = progress;
+  for (const e of events) {
+    if (e.type === 'CONTAINERS_CHANGED' && e.full && e.count !== undefined) {
+      next = { ...next, containers: e.count };
+      continue;
+    }
+    if (me === null) continue;
+    const deed = deedOf(e, me);
+    if (deed) next = { ...next, deeds: { ...next.deeds, [deed]: (next.deeds[deed] ?? 0) + 1 } };
+  }
+  return next;
+}
+
+/** Progress with the player now at `at`. */
+export function withPosition(
+  progress: GuideProgress,
+  at: { x: number; z: number },
+  upTo = Number.POSITIVE_INFINITY,
+): GuideProgress {
+  if (!progress.start) return { ...progress, start: { x: at.x, z: at.z } };
+  const d = Math.hypot(at.x - progress.start.x, at.z - progress.start.z);
+  // In whole steps, and no further than any step asks: running on changes nothing the guide shows,
+  // so it must not change the progress either (#393: see `trackWalk`).
+  const walked = Math.min(upTo, Math.floor(d / WALK_STEP) * WALK_STEP);
+  return walked > progress.walked ? { ...progress, walked } : progress;
+}
+
+/** How finely the distance walked is kept, metres. */
+export const WALK_STEP = 0.5;
+
+/** The farthest any step asks the player to walk, metres (0: none asks). */
+export function walkTarget(steps: readonly GuideStepDef[]): number {
+  let most = 0;
+  for (const s of steps) if (s.done?.kind === 'WALKED') most = Math.max(most, s.done.meters);
+  return most;
+}
+
+/**
+ * Follows the player's position, snapshot by snapshot, and calls `changed` only when the walk the
+ * guide counts changes: a few times in a game, not 20 times a second while they run (#393: a
+ * React state set on every snapshot, on a slow or stalled main thread, reached React's limit of
+ * 50 nested updates and the whole HUD went, error #185).
+ */
+export function trackWalk(
+  upTo: number,
+  changed: (walk: Pick<GuideProgress, 'start' | 'walked'>) => void,
+): (at: { x: number; z: number }) => void {
+  let mine: GuideProgress = NO_PROGRESS;
+  return (at) => {
+    const next = withPosition(mine, at, upTo);
+    if (next === mine) return;
+    mine = next;
+    changed({ start: next.start, walked: next.walked });
+  };
+}
+
+/** `progress` with the walk from `trackWalk`. */
+export function withWalk(
+  progress: GuideProgress,
+  walk: Pick<GuideProgress, 'start' | 'walked'>,
+): GuideProgress {
+  if (progress.start === walk.start && progress.walked >= walk.walked) return progress;
+  return { ...progress, start: walk.start, walked: Math.max(progress.walked, walk.walked) };
+}
+
+/** Progress with the phase clock at `phase` on `day`. */
+export function withPhase(progress: GuideProgress, phase: Phase, day: number): GuideProgress {
+  return progress.phase === phase && progress.day === day ? progress : { ...progress, phase, day };
+}
+
+/** Progress with `state` now holding or not. */
+export function withState(progress: GuideProgress, state: GuideState, on: boolean): GuideProgress {
+  if ((progress.states?.[state] ?? false) === on) return progress;
+  return { ...progress, states: { ...progress.states, [state]: on } };
+}
+
+/** Whether `step` is a `while` step whose every state holds now. */
+export function holds(step: GuideStepDef, p: GuideProgress): boolean {
+  if (step.while === undefined) return false;
+  const all: readonly GuideState[] = typeof step.while === 'string' ? [step.while] : step.while;
+  return all.every((s) => p.states?.[s] === true);
+}
+
+/** Whether `step` is done (a `while` step never is). */
+export function isDone(step: GuideStepDef, p: GuideProgress): boolean {
+  const done = step.done;
+  if (!done) return false;
+  switch (done.kind) {
+    case 'WALKED':
+      return p.walked >= done.meters;
+    case 'DEED':
+      return (p.deeds[done.deed] ?? 0) >= done.times;
+    case 'PHASE':
+      if (p.phase === null) return false;
+      return (
+        p.day > done.day ||
+        (p.day === done.day && PHASES.indexOf(p.phase) >= PHASES.indexOf(done.phase))
+      );
+  }
+}
+
+/** Whether `step` does not apply to this game. */
+export function isSkipped(step: GuideStepDef, p: GuideProgress): boolean {
+  return step.skip === 'NO_CONTAINERS' && p.containers === 0;
+}
+
+/** Whether `step` shows at this time of day (its `during`; every part before the clock is known). */
+export function isInSeason(step: GuideStepDef, p: GuideProgress): boolean {
+  return !step.during || p.phase === null || step.during.includes(p.phase);
+}
+
+/**
+ * The step to show: the first, in order, after the last step done, that is not done or skipped
+ * and shows at this time of day.
+ * `null` once all are.
+ */
+export function currentStep(steps: readonly GuideStepDef[], p: GuideProgress): GuideStepDef | null {
+  // A step the player went past (never searched the crate, but has made a torch) no longer holds
+  // the line: only steps after the last one done are shown (the playable build's walk, #393).
+  // A step done by the clock (the first night) passes nothing over: the day's steps come back.
+  // A state that holds (the fire out) comes first, whatever the sequence says.
+  const now = steps.find((s) => holds(s, p));
+  if (now) return now;
+  const sequence = steps.filter((s) => s.while === undefined);
+  let from = 0;
+  sequence.forEach((s, i) => {
+    if (s.done?.kind !== 'PHASE' && isDone(s, p)) from = i + 1;
+  });
+  return (
+    sequence.slice(from).find((s) => !isDone(s, p) && !isSkipped(s, p) && isInSeason(s, p)) ?? null
+  );
+}
+
+/** The line a step shows, in English (the game's only language so far). */
+export function stepText(step: GuideStepDef): string {
+  return typeof step.text === 'string' ? step.text : step.text.en;
+}
+
+/**
+ * A step's words with what it points at (#393: the line said cooler while the marker named a
+ * supply crate): `{target|word}` becomes the target's name, in lower case mid-sentence ("the
+ * supply crate"), or `word` until one is chosen.
+ */
+export function withTarget(text: string, name: string | null): string {
+  return text.replace(/\{target(?:\|([^}]*))?\}/g, (_, fallback: string | undefined) =>
+    name ? name.toLowerCase() : (fallback ?? ''),
+  );
+}
+
+/** The fire's `while` states as the authority last sent them (#393, #394). */
+export interface FireStates {
+  /** It is out. */
+  readonly out: boolean;
+  /** Its light heals in this game. */
+  readonly heals: boolean;
+  /** How long its embers still glow from when this was sent, ms (0: cold, or lit). */
+  readonly embersMs: number;
+  /** It is lit with `FIRE_LOW_SECONDS` of fuel or less left. */
+  readonly low: boolean;
+  /** While lit and not yet low: how long until it is, from when this was sent, ms (else 0). */
+  readonly lowInMs: number;
+}
+
+/** The fire's states from its last sent state (none: no fire, nothing holds). */
+export function fireStates(
+  fire:
+    | (Pick<CampfireState, 'lit' | 'embersLeft' | 'healPerSecond'> &
+        Partial<Pick<CampfireState, 'fuel' | 'burnPerSecond'>>)
+    | null,
+): FireStates {
+  if (!fire) return { out: false, heals: false, embersMs: 0, low: false, lowInMs: 0 };
+  // Seconds of fuel left at the rate it burns (none while out, or a fire that does not burn).
+  const burn = fire.burnPerSecond ?? 0;
+  const left = fire.lit && burn > 0 ? (fire.fuel ?? 0) / burn : Infinity;
+  const low = fire.lit && left <= FIRE_LOW_SECONDS;
+  return {
+    out: !fire.lit,
+    heals: (fire.healPerSecond ?? 0) > 0,
+    // Optional (#396 sends it; without it the plain "fire out" line shows).
+    embersMs: fire.lit ? 0 : Math.max(0, (fire.embersLeft ?? 0) * 1000),
+    low,
+    lowInMs: fire.lit && !low && Number.isFinite(left) ? (left - FIRE_LOW_SECONDS) * 1000 : 0,
+  };
+}
+
+/** `progress` with the fire's states set from `f` (embers as glowing now). */
+export function withFire(progress: GuideProgress, f: FireStates): GuideProgress {
+  const p = withState(withState(progress, 'FIRE_OUT', f.out), 'FIRE_HEALS', f.heals);
+  return withState(withState(p, 'FIRE_EMBERS', f.embersMs > 0), 'FIRE_LOW', f.low);
+}
+
+/** Why the line may step aside now. */
+export interface LineAside {
+  /** Someone is down. */
+  readonly down: boolean;
+  /** The waking card shows (one card in that place). */
+  readonly woke: boolean;
+  /** The HUD hides it (a screen over the game). */
+  readonly hidden: boolean;
+  /** A fight is on. */
+  readonly fight: boolean;
+}
+
+/**
+ * Whether `step` shows now (#393): never while someone is down, the waking card shows or the HUD
+ * hides it; in a fight only an `urgent` step (the fire low or out: the fire is what ends the
+ * siege), every other hint comes back when the fight is over.
+ */
+export function lineShows(step: GuideStepDef, aside: LineAside): boolean {
+  if (aside.down || aside.woke || aside.hidden) return false;
+  return !aside.fight || step.urgent === true;
+}
+
+/** How long a finished step stays on screen, ticked, before the next (ms). */
+export const GUIDE_DONE_MS = 1200;
+
+/** The step on screen, and whether it is shown as done (ticked). */
+export type Shown = { step: GuideStepDef; done: boolean } | null;
+
+/**
+ * What the line shows next, given what it shows and the current step: a finished step stays,
+ * ticked, for `GUIDE_DONE_MS` (or its `linger`) before the next (`then`). An urgent step (the
+ * fire's warnings, #393) takes the line at once, with no tick before it: otherwise a warning that
+ * came while the pack or the card after waking was open, or in a fight (where the ticked step is
+ * not shown at all), waited behind a step nobody saw finish.
+ */
+export function shownAfter(
+  shown: Shown,
+  step: GuideStepDef | null,
+): { now: Shown; then?: { ms: number; shown: Shown } } {
+  const fresh: Shown = step ? { step, done: false } : null;
+  if (step?.urgent === true && shown?.step.id !== step.id) return { now: fresh };
+  if (shown && !shown.done && shown.step.id !== step?.id) {
+    return { now: { step: shown.step, done: true } };
+  }
+  if (shown?.done) {
+    const ms = shown.step.linger === undefined ? GUIDE_DONE_MS : shown.step.linger * 1000;
+    return { now: shown, then: { ms, shown: fresh } };
+  }
+  if (!shown && step) return { now: fresh };
+  return { now: shown };
+}

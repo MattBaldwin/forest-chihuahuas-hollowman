@@ -1,6 +1,7 @@
 import {
   type Camera,
   Color,
+  MathUtils,
   type Object3D,
   PointLight,
   type Scene,
@@ -29,7 +30,7 @@ import { LIGHT_BUDGETS, type LightBudget, LightPlanner, type LightRequest } from
  * The layer point-light (fire, torch, lantern) shadows draw. A cube shadow renders six times, and the
  * forest's instanced vegetation is never frustum-culled, so drawing everything would cost the whole
  * forest six times per point light. Only objects opted in with `castPointShadows` (people, camp
- * props) cast them; the flashlight's single spot shadow still draws everything.
+ * props) cast them; the flashlight's single spot shadow draws everything but its holder.
  */
 export const POINT_SHADOW_LAYER = 4;
 
@@ -41,6 +42,30 @@ export function castPointShadows(root: Object3D): void {
   root.traverse((o) => {
     if (o.castShadow && o.layers.mask !== 0) o.layers.enable(POINT_SHADOW_LAYER);
   });
+}
+
+/**
+ * Whoever holds the shadowed flashlight, and all they hold, are on this layer in place of the usual
+ * one (`keepFromOwnBeam`): their arm, back or stick stood right before the lamp in a blow, and cut
+ * the beam along a straight edge (#413). The scene's camera must see it too (`seeHolders`); every
+ * other light still throws their shadow.
+ */
+const HOLDER_LAYER = 5;
+/** On nothing: a shadow camera with none but the usual layer borrows the viewer's, by three's rule. */
+const NO_LAYER = 6;
+
+/** Keep `root` and all it holds by now out of the flashlight's shadow. Cheap: once a frame. */
+export function keepFromOwnBeam(root: Object3D): void {
+  if (root.layers.isEnabled(0)) {
+    root.layers.disable(0);
+    root.layers.enable(HOLDER_LAYER);
+  }
+  for (const child of root.children) keepFromOwnBeam(child);
+}
+
+/** Let `camera` see those who hold a flashlight. */
+export function seeHolders(camera: Object3D): void {
+  camera.layers.enable(HOLDER_LAYER);
 }
 
 /** Local light sources a scene can have. Fire values come from the look; the rest from here. */
@@ -71,6 +96,22 @@ export const POINT_STYLES: Readonly<Record<Exclude<PointKind, 'FIRE'>, PointStyl
 
 /** How far a point light's cut-off sits beyond its radius (the fire's signed-off 2.2). */
 const REACH = 2.2;
+/**
+ * How the fire's light falls off with distance. From a metre up, light that falls off with the square
+ * all but misses flat ground a few metres out; this one still warms it where the safe ground ends,
+ * grass as well as bare earth.
+ */
+const FIRE_DECAY = 0.35;
+/** …and it ends a little past there, so that what looks lit is safe. */
+const FIRE_REACH = 1.2;
+/**
+ * A fire that burnt out, while its embers glow (#394): the fire's own light, low over the coals. It
+ * shows them, the stones round them and a step of ground, and nothing that could look safe.
+ */
+const EMBERS = { kelvin: 1350, intensity: 4.5, reach: 1.45, down: 0.55 } as const;
+/** How much of a fire's light is its embers' (0..1): as the flame dies it goes over into theirs. */
+const embersShare = (s: { readonly embers: number; readonly strength: number }): number =>
+  s.embers > 0 ? s.embers / (s.embers + s.strength) : 0;
 const FLASHLIGHT_KELVIN = 5200;
 const PENUMBRA = 0.5;
 /** How the flashlight's spot falls off with distance (`LookSettings.flashlight.upright`). */
@@ -139,6 +180,8 @@ export class PointSource {
   radius: number;
   /** Output 0..1 (fuel); 0 is out. */
   strength = 1;
+  /** A fire that is out: how brightly its embers glow (0..1). */
+  embers = 0;
   /** Flicker × strength this frame, for flames and embers that pulse with the light. */
   level = 1;
   /** @internal */
@@ -251,6 +294,7 @@ export class SceneLighting {
         s.shadow.bias = -0.0005;
         s.shadow.normalBias = 0.02;
         s.shadow.camera.near = 0.1;
+        s.shadow.camera.layers.enable(NO_LAYER);
       }
       parent.add(s, s.target);
       this.spots.push(s);
@@ -465,16 +509,20 @@ export class SceneLighting {
       if (slot < 0) continue;
       const p = this.points[slot]!;
       p.position.set(src.request.x, src.request.y, src.request.z);
+      p.distance = src.radius * (src.kind === 'FIRE' ? FIRE_REACH : REACH);
       if (src.kind === 'FIRE') {
-        kelvinColor(look.fire.kelvin, p.color);
-        p.intensity = look.fire.intensity * src.level;
+        const w = embersShare(src);
+        kelvinColor(MathUtils.lerp(look.fire.kelvin, EMBERS.kelvin, w), p.color);
+        p.intensity = look.fire.intensity * src.level + EMBERS.intensity * src.embers * w;
+        p.decay = MathUtils.lerp(FIRE_DECAY, 2, w);
+        p.distance = MathUtils.lerp(p.distance, EMBERS.reach, w);
       } else {
         const style = POINT_STYLES[src.kind];
         kelvinColor(style.kelvin, p.color);
         p.intensity = style.intensity * src.level;
+        p.decay = 2;
       }
-      p.distance = src.radius * REACH;
-      if (p.castShadow) p.shadow.camera.far = src.radius * REACH;
+      if (p.castShadow) p.shadow.camera.far = p.distance;
     }
     // A shadowed slot nobody holds keeps its (unused) map instead of re-rendering it.
     for (let i = 0; i < this.spots.length; i++) {
@@ -496,11 +544,16 @@ export class SceneLighting {
     const depth = s.kind === 'FIRE' ? look.fire.flicker : POINT_STYLES[s.kind].flicker;
     s.level = Math.max(0, s.strength * (1 + (s.flicker(time) - 1) * depth));
     const r = s.request;
-    r.on = s.strength > 0;
+    const w = s.kind === 'FIRE' ? embersShare(s) : 0;
+    r.on = s.strength > 0 || w > 0;
     r.x = s.position.x;
-    r.y = s.position.y;
+    r.y = s.position.y - EMBERS.down * w;
     r.z = s.position.z;
-    r.radius = s.radius;
+    // A low fire counts as a full one: its light shows the safe ground, so no lamp takes its place.
+    r.radius =
+      s.kind === 'FIRE'
+        ? MathUtils.lerp(Math.max(s.radius, look.fire.radius), EMBERS.reach, w)
+        : s.radius;
   }
 
   dispose(): void {

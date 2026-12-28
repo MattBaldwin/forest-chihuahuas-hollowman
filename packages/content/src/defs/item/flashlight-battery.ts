@@ -2,7 +2,7 @@ import ItemType from '../../types/item';
 
 export default ItemType.define({
   id: 'item.flashlight-battery',
-  name: 'Flashlight Battery',
+  name: 'Flashlight battery',
   description: 'A D cell. Hopefully not a dead one.',
   rarity: 'NORMAL',
   category: 'CONSUMABLE',

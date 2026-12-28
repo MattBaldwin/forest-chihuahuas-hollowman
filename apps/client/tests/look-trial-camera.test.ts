@@ -1,16 +1,17 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import {
-  BoxGeometry,
   type BufferGeometry,
   DoubleSide,
   Mesh,
   MeshBasicMaterial,
   Raycaster,
+  Texture,
   Vector3,
 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { QUALITY_PRESETS } from '../src/engine/quality';
+import { readBody } from '../src/scenes/look-trial/body';
 import { type Block, BlockCollider } from '../src/scenes/look-trial/boom';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { WOOD } from '../src/scenes/look-trial/steer';
@@ -23,12 +24,14 @@ import { WOOD } from '../src/scenes/look-trial/steer';
  */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
   const { Texture } = await import('three');
-  return Object.fromEntries(
+  const none = Object.fromEntries(
     Object.entries(await original<object>()).map(([name, value]) => [
       name,
       typeof value === 'function' ? () => new Texture() : value,
     ]),
   );
+  const all = new Proxy({}, { get: () => new Texture() });
+  return { ...none, painting: () => ({ next: () => ({ done: true, value: all }) }) };
 });
 const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
 
@@ -56,11 +59,23 @@ interface Insides {
   plants: { rows: { crop: { matrices: Float32Array; levels: { geometry: BufferGeometry }[] } }[] };
 }
 
-const box = () => new BoxGeometry();
+// The figures as this branch's LookTrial takes them: a body read from its file, and its paint
+// (#326), as in look-trial-whole.test.ts.
+const box = (name: string) => ({
+  shape: readBody(
+    new Uint8Array(readFileSync(new URL(`../src/scenes/look-trial/${name}.bin`, import.meta.url)))
+      .buffer,
+  ).geometry,
+  paint: { color: new Texture(), relief: new Texture() },
+});
 const trial = new LookTrial(
   QUALITY_PRESETS.MEDIUM,
   { dispose() {} } as never,
-  { standing: box(), sitting: box(), guardian: box() } as never,
+  {
+    standing: box('hollowed-standing'),
+    sitting: box('hollowed-sitting'),
+    guardian: box('guardian'),
+  } as never,
 ) as unknown as Insides;
 trial.stamped = true;
 
