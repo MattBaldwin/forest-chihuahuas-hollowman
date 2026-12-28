@@ -110,6 +110,15 @@ and the player lost most of their health to somebody barely visible. The bodies 
   fast as a body can be; two or three on one frame threw the head up to 0.37 m. It now goes no further in a 30th of a
   second than in the recorded blows, whatever they add up to. Feet have the same limit while drawing back (`body-pace.ts`).
   Before that, longer and evener joins were tried: they cured the one fight in the test and did nothing over 96 varied ones.
+- **Fist and stick likewise** (`stick-pace.ts`), but for the strike itself: what the last blow was still doing with the stick
+  met the next one's drawing back and whirled its end two metres between two pictures.
+- **A claw is on the skin on the frame of the damage** (`claw-reach.ts`). It was there three frames early in 281 of 297
+  blows and waited: brought to the skin by 85 % of its way, and then held out of the body. It now keeps as far off as it
+  covers in the time left; 286 of 297 are within a frame.
+- **A stagger starts the predicted chain again** (`packages/sim/src/prediction.ts`), as the authority's own does. The client
+  drew the overhead while the backhand counted, for the rest of the chain, after every stagger in one.
+- **Two who strike on one tick both land** (ADR 0031), so whoever is struck finishes a blow that is known to land, for
+  0.2 s at most, before it reels: the hit used to show with the stick elsewhere.
 - **The wrist has a speed too** (`stick-reach.ts`, 6 rad/s). What brings a stick to its target was limited where it
   touches: close to the fist, that turned the end 0.7 m in a frame.
 - **Out of a run into a step back the legs take two frames longer** (`locomotion.ts`): the foot in front was behind at once.

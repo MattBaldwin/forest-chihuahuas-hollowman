@@ -107,6 +107,11 @@ const COMING_BACK = 2.5;
 const RETURN = 2.2;
 const RETURN_RATE = 0.65;
 const BACK_RATE = 0.6;
+/**
+ * Two who strike each other on one tick both land (ADR 0031): a blow that is known to is finished,
+ * for at most this long (s), before the one who struck it reels (#372).
+ */
+const FINISHES = 0.2;
 /** A remote swing plays on this long (s) with no sign of it in the snapshots yet. */
 const UNSEEN_GRACE = 0.15;
 /**
@@ -327,6 +332,8 @@ export class SwingLayer {
   /** A remote attack announced by its event, not yet taken up. */
   private announced: SwingDrive | null = null;
   private unseen = 0;
+  /** So long its attack has been over for the sim, and it still finishes (s). */
+  private over = 0;
   /** What it is aimed at; null: nothing in reach. */
   private target: SwingTarget | null = null;
   private strike: Strike | undefined;
@@ -484,6 +491,10 @@ export class SwingLayer {
   get untilContact(): number {
     return this.contact;
   }
+  /** How long until its weapon is there (s; 0: it is, or nothing is on its way). */
+  get secondsToGo(): number {
+    return this.clip && !this.landed ? Math.max(0, this.contact - this.time) : 0;
+  }
 
   /** Which way the blow playing sweeps: 1 to its right, -1 to its left, 0 straight down or none. */
   get across(): number {
@@ -513,7 +524,7 @@ export class SwingLayer {
 
   /**
    * Take this frame's attack (null: none; undefined: a remote fighter, whose attacks are
-   * announced). `dt` is the body's time (0 in a hit pause), `real` the world's. Returns how long
+   * announced). `dt` is the body's time (0 in a hit pause), `real` the world's; `reels`: a blow has it. Returns how long
    * the join to the new animation should take, or 0 when nothing changed.
    */
   update(
@@ -523,8 +534,10 @@ export class SwingLayer {
     speed: number,
     dt: number,
     real: number,
+    reels = false,
   ): number {
     let join = 0;
+    const finishes = reels && this.finishes;
     const standing = this.legWeight > 0.5;
     this.remote = drive === undefined;
     this.pace = speed;
@@ -536,7 +549,8 @@ export class SwingLayer {
       } else if (this.clip && !this.settling) {
         this.sim += real;
         this.unseen = attacking ? 0 : this.unseen + real;
-        if (this.unseen > UNSEEN_GRACE && this.sim < this.length) this.settling = true;
+        if (finishes) this.over += real;
+        if (!finishes && this.unseen > UNSEEN_GRACE && this.sim < this.length) this.settling = true;
       }
     } else if (drive && drive.id === this.left && !this.clip) {
       return 0;
@@ -556,7 +570,8 @@ export class SwingLayer {
       // The sim's attack is over: let what is drawn run out, then settle.
       this.sim += real;
       this.unseen += real;
-      if (!this.early && this.sim < this.length - 0.05) this.settling = true;
+      if (finishes) this.over += real;
+      else if (!this.early && this.sim < this.length - 0.05) this.settling = true;
       else if (this.early && (attacking || this.unseen > EARLY_GRACE)) {
         this.clip = null;
         return attacking ? JOIN.action : JOIN.locomotion;
@@ -597,7 +612,7 @@ export class SwingLayer {
       if (!this.early) this.left = this.id;
       return otherAction ? JOIN.action : JOIN.locomotion;
     }
-    if (otherAction && !attacking && !this.early) {
+    if (otherAction && !attacking && !this.early && !finishes) {
       this.clip = null;
       return JOIN.action;
     }
@@ -606,6 +621,18 @@ export class SwingLayer {
       return JOIN.locomotion;
     }
     return join;
+  }
+
+  /** Its blow is known to land and has yet to, on the first of them or on the others. */
+  private get finishes(): boolean {
+    return (
+      this.clip !== null &&
+      this.known &&
+      !this.settling &&
+      this.over < FINISHES &&
+      this.time < this.windup + this.active &&
+      (!this.landed || this.goesThrough)
+    );
   }
 
   /** How long the body takes into the swing that just began (s): longer when it has the time. */
@@ -667,6 +694,7 @@ export class SwingLayer {
     this.landed = false;
     this.known = false;
     this.held = 0;
+    this.over = 0;
   }
 
   /** Reach and turn for the target, while the strike can still be shaped. */

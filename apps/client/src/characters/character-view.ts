@@ -45,6 +45,7 @@ import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
 import { BodyPace } from './body-pace';
 import { HeadPace } from './head-pace';
+import { StickPace } from './stick-pace';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
 import { LungeFeet } from './lunge-feet';
@@ -305,6 +306,7 @@ export class CharacterView {
   private due: Trunk | null = null;
   private readonly stickReach: StickReach | null;
   private readonly cutThrough: CutThrough | null;
+  private readonly stickPace: StickPace | null;
   /** Its feet as a blow steps in from a stand. */
   private readonly lunge: LungeFeet | null;
   /** Its legs' part in a hit; null for a rig without the bones. */
@@ -484,6 +486,10 @@ export class CharacterView {
     this.cutThrough =
       this.strikingArm && this.weaponGrip
         ? new CutThrough(this.root, this.strikingArm, (share, out) => this.weaponAt(share, out))
+        : null;
+    this.stickPace =
+      this.strikingArm && this.weaponGrip
+        ? new StickPace(this.root, this.strikingArm, (share, out) => this.weaponAt(share, out))
         : null;
     this.stickReach =
       this.strikingArm && this.weaponGrip
@@ -1160,6 +1166,7 @@ export class CharacterView {
         this.swings?.aimed === true,
         this.swings?.drawnPhase ?? 4,
         this.bodiesNear(),
+        this.swings?.secondsToGo ?? 0,
       );
     if (this.stickStop && this.weaponLength > 0 && this.swings?.aimed && this.bodiesNear)
       this.stickStop.update(this.swings.drawnPhase, this.swings.across, this.bodiesNear());
@@ -1179,6 +1186,8 @@ export class CharacterView {
         input.action !== 'DEFEATED' && (!swing?.playing || swing.drawnPhase > 2.2),
       );
     }
+    if (this.weaponLength > 0)
+      this.stickPace?.update(real, !airborne && input.action !== 'DEFEATED', phase);
     let authored = 0;
     for (let i = 0; i < STATE_COUNT; i++) if (this.authoredGait[i]) authored += this.weights[i]!;
     // A swing's legs are authored on flat ground too, heels and steps included.
@@ -1304,7 +1313,15 @@ export class CharacterView {
       const legs = this.swings.legWeight;
       const was = this.swings.current;
       const through = !standing && this.swings.drawnPhase < THROUGH;
-      const join = this.swings.update(input.swing, attacking, other, input.speed, dt, real);
+      const join = this.swings.update(
+        input.swing,
+        attacking,
+        other,
+        input.speed,
+        dt,
+        real,
+        action === 'STAGGER',
+      );
       const began = this.swings.playing && this.swings.current !== was;
       if (began) this.ranIn = this.lastPace > RUNS_IN;
       this.lastPace = Math.max(input.speed, this.lastPace - STOPS * real);
