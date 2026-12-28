@@ -1,7 +1,12 @@
 import { type BufferGeometry, BoxGeometry, MeshBasicMaterial, PerspectiveCamera } from 'three';
 import { expect, it } from 'vitest';
 import { farTrees } from '../src/scenes/look-trial/flag';
-import { broadleaf, conifer, type TreeDetail } from '../src/scenes/look-trial/plants';
+import {
+  broadleaf,
+  conifer,
+  type ConiferSpec,
+  type TreeDetail,
+} from '../src/scenes/look-trial/plants';
 import { Scatter, triangles } from '../src/scenes/look-trial/scatter';
 
 const oak = (detail: TreeDetail) =>
@@ -18,7 +23,7 @@ const oak = (detail: TreeDetail) =>
     },
     detail,
   );
-const pine = (detail: TreeDetail) =>
+const pine = (detail: TreeDetail, shape: Partial<ConiferSpec> = {}) =>
   conifer(
     {
       seed: 'far-pine',
@@ -29,6 +34,7 @@ const pine = (detail: TreeDetail) =>
       tiers: 24,
       bark: ['#4c3d38', '#86654f'],
       colors: { dark: '#123', mid: '#364', light: '#8a5' },
+      ...shape,
     },
     detail,
   );
@@ -96,4 +102,27 @@ it('takes over at 40 m on every preset, however little room there is, and is not
       // As the limiter sees it the far one still costs as much as a near one.
       if (limit === 200) expect(scatter.near).toBeLessThan(1);
     }
+});
+
+it.each([
+  ['an oak', oak],
+  ['a pine', pine],
+  [
+    'a low pine',
+    (detail: TreeDetail) => pine(detail, { height: 3.1, clear: 0.25, spread: 1.05, tiers: 11 }),
+  ],
+  ['a gappy pine', (detail: TreeDetail) => pine(detail, { height: 20, clear: 3.2, gaps: 0.5 })],
+])('makes %s of whole numbers at every distance', (_, tree) => {
+  for (const detail of [0, 1, 2, 3] as const) {
+    const { wood, leaves } = tree(detail);
+    for (const g of [wood, leaves]) {
+      for (const [name, a] of Object.entries(g.attributes)) {
+        expect(a.count, name).toBeGreaterThan(0);
+        expect([...a.array].every(Number.isFinite), `${name} at ${detail}`).toBe(true);
+      }
+      g.computeBoundingSphere();
+      expect(g.boundingSphere!.radius).toBeGreaterThan(0.5);
+      expect(g.boundingSphere!.radius).toBeLessThan(40);
+    }
+  }
 });

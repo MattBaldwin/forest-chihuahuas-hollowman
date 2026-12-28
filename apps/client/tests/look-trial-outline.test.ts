@@ -1,5 +1,6 @@
 import type { BufferGeometry } from 'three';
 import { expect, it } from 'vitest';
+import { BOUGH_STEPS } from '../src/scenes/look-trial/builder';
 import { broadleaf, conifer, type TreeDetail } from '../src/scenes/look-trial/plants';
 import { LEAF_CELL } from '../src/scenes/look-trial/textures';
 
@@ -25,8 +26,8 @@ function outline(leaves: BufferGeometry, turn: number): Uint8Array {
     const [cx, cy] = [aCard!.array[i * 2]!, aCard!.array[i * 2 + 1]!];
     let [h, v] = [x * c + z * s, y];
     if (cy > 50) {
-      // A spray, along its length and across it; the hundreds are its bough's.
-      const wide = cy - 100 * Math.floor(cy / 100 + 0.5);
+      // A spray, along its length and across it.
+      const wide = cy - 100;
       const [ah, av] = [nx * c + nz * s, ny];
       const l = Math.hypot(ah, av) || 1;
       h += ah * cx - (av / l) * wide;
@@ -225,4 +226,26 @@ it.each([0, 1, 2])('no mass comes out of nowhere at the rim of oak %i', (i) => {
     ] as const)
       expect(sprouts(a, b)).toBeLessThan(0.7);
   }
+});
+
+it('has one number for all of a bough, wood and needles, that says where it is', () => {
+  const { wood, leaves } = pine(0);
+  const array = (g: BufferGeometry, name: string) => g.getAttribute(name).array;
+  const carried = new Map<number, number>();
+  const wind = array(leaves, 'aWind');
+  const foot = array(leaves, 'position');
+  for (let i = 0; i < wind.length; i++) {
+    const code = Math.floor(wind[i]!);
+    expect(code).toBeGreaterThan(0);
+    // What is left is how far it sways: never a whole one.
+    expect(wind[i]! - code).toBeGreaterThan(0.05);
+    // The bough's height, to the step it is written in, and no needles far from it.
+    const high = ((code - 1) % 64) * BOUGH_STEPS.high;
+    if (high < 15) expect(Math.abs(foot[i * 3 + 1]! - high)).toBeLessThan(2.2);
+    carried.set(code, (carried.get(code) ?? 0) + 1);
+  }
+  const boughs = new Set([...array(wood, 'aCard')].filter((v, i) => i % 2 === 1 && v > 0));
+  expect(boughs.size).toBeGreaterThan(60);
+  const bearing = [...boughs].filter((code) => carried.has(code));
+  expect(bearing.length).toBe(boughs.size);
 });

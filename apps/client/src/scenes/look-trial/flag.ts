@@ -1,5 +1,6 @@
 import type { WorldStamp } from '@fch/worldgen';
 import { DEBUG_HANDLES } from '../../debug';
+import { pageSearch } from '../../page-search';
 
 /**
  * The stylized look trial (#315): `?look=trial`, honoured only where the other test switches are
@@ -16,7 +17,7 @@ export function chooseLookTrial(on: boolean): void {
  * `&fade=off`: what the camera comes up to no longer melts away. For timing the fade on a phone,
  * with `&stats=1`: load the page with and without it.
  */
-export const plainNear = (search = globalThis.location?.search ?? ''): boolean =>
+export const plainNear = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('fade') === 'off';
 
 /**
@@ -24,17 +25,17 @@ export const plainNear = (search = globalThis.location?.search ?? ''): boolean =
  * throw no pixel away. A phone's graphics chip may then skip those that end up hidden, which it
  * cannot where a shader might discard. For timing on a phone; the picture is the same.
  */
-export const opaqueGrass = (search = globalThis.location?.search ?? ''): boolean =>
+export const opaqueGrass = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('grass') === 'opaque';
 
 /**
  * `&order=near`: what is close is drawn first, so that what it hides is never painted. For timing.
  */
-export const nearFirst = (search = globalThis.location?.search ?? ''): boolean =>
+export const nearFirst = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('order') === 'near';
 
 /** `&trees=far`: a simpler model for trees more than 40 m away. For timing. */
-export const farTrees = (search = globalThis.location?.search ?? ''): boolean =>
+export const farTrees = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('trees') === 'far';
 
 export function lookTrial(

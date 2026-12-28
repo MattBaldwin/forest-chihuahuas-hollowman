@@ -13,6 +13,7 @@ import {
   type Texture,
 } from 'three';
 import { plainNear } from './flag';
+import { BOUGH_STEPS } from './builder';
 import { DARK_PLACES } from './layout';
 import { LEAF_CELL } from './textures';
 import { OPENINGS, TRUNK_REACH } from './openings';
@@ -229,7 +230,9 @@ ${
   float gust = sin( ltTime * 0.7 + at.x * 0.11 + at.z * 0.09 ) * 0.5 + 0.5;
   float sway = sin( ltTime * 1.9 + at.x * 0.8 + at.z * 0.6 + at.y * 0.35 );
   float flutter = sin( ltTime * 5.3 + at.x * 3.1 + at.y * 2.3 + at.z * 2.7 );
-  transformed.xz += aWind * ( vec2( 0.07, 0.05 ) * sway * ( 0.35 + 0.65 * gust ) + 0.018 * flutter );
+  // What grows on a bough has the bough in front of the point.
+  float bend = ${o.leaves ? 'aCard.y > 50.0 ? fract( aWind ) : aWind' : 'aWind'};
+  transformed.xz += bend * ( vec2( 0.07, 0.05 ) * sway * ( 0.35 + 0.65 * gust ) + 0.018 * flutter );
 }`
     : ''
 }
@@ -245,7 +248,7 @@ ${
 // stays solid: this follows where the camera is, so a branch half see-through could last. Only the
 // thread that is left in the end melts, a few millimetres of it.
 if ( aWind > 0.0 ) {
-  float thick = ltHeld( ( ltModel * vec4( transformed, 1.0 ) ).xyz, ( ltModel * vec4( 0.0, aCard.y, 0.0, 1.0 ) ).xyz );
+  float thick = ltHeld( ltModel, aCard.y );
   thick *= ltTurn( 0.5 );
   transformed -= normal * aWind * ( 1.0 - thick );
   vLtKeep *= smoothstep( 0.02, 0.3, thick );
@@ -269,9 +272,8 @@ if ( aCard.y > 50.0 ) {
   // Seen end-on it would shrink to nothing: it leans a little towards the picture.
   vec3 lean = normalize( along - to * dot( along, to ) * 0.5 );
   vec3 across = normalize( cross( lean, to ) + vec3( 0.0, 1e-4, 0.0 ) );
-  float hundreds = floor( aCard.y / 100.0 + 0.5 );
-  float keep = ltHeld( vLtWorld + along * 0.4 * size, ( ltModel * vec4( 0.0, ( hundreds - 1.0 ) * 0.1, 0.0, 1.0 ) ).xyz ) * ltTurn( ltOwn( position ) );
-  float wide = aCard.y - 100.0 * hundreds;
+  float keep = ltHeld( ltModel, aWind ) * ltTurn( ltOwn( position ) );
+  float wide = aCard.y - 100.0;
   vec3 spread = ( lean * aCard.x + across * wide ) * size * keep;
   vLtWorld += spread;
   vLtNormal = normalize( vec3( along.x * 0.62, 0.72, along.z * 0.62 ) + across * sign( wide ) * 0.3 );
@@ -369,13 +371,21 @@ float ltBough( vec3 p ) {
   float open = max( smoothstep( 0.7, 1.35, aside ), smoothstep( 0.95, 1.15, along ) );
   return smoothstep( 1.3, 2.5, distance( p, cameraPosition ) ) * open;
 }
-// The same for what grows at 'p' on the bough that leaves its trunk at 'root': where that is gone
-// nearer the trunk, all further out goes too, or its last sprays would hang in the air.
-float ltHeld( vec3 p, vec3 root ) {
-  float least = ltBough( p );
-  if ( distance( p, cameraPosition ) > 10.0 ) return 1.0;
-  for ( int i = 1; i < 5; i ++ ) least = min( least, ltBough( mix( root, p, 0.2 * float( i ) ) ) );
-  // Needles and wood by one measure, so neither outlasts the other.
+// How much is left of a bough ('boughOf'), from its foot to its tip: one share for all of it, wood
+// and needles, or its last sprays would hang in the air.
+float ltHeld( mat4 tree, float bough ) {
+  float code = floor( bough ) - 1.0;
+  float high = mod( code, 64.0 );
+  code = floor( code / 64.0 );
+  float way = mod( code, 32.0 ) * ${((2 * Math.PI) / BOUGH_STEPS.ways).toFixed(6)};
+  code = floor( code / 32.0 );
+  float len = ( mod( code, 8.0 ) + 1.0 ) * ${BOUGH_STEPS.long.toFixed(3)};
+  float rise = floor( code / 8.0 ) * ${BOUGH_STEPS.slope.toFixed(3)} + ${BOUGH_STEPS.down.toFixed(3)};
+  vec3 foot = ( tree * vec4( 0.0, high * ${BOUGH_STEPS.high.toFixed(3)}, 0.0, 1.0 ) ).xyz;
+  vec3 along = mat3( tree ) * ( vec3( cos( way ), rise, sin( way ) ) * len );
+  if ( distance( foot, cameraPosition ) > 12.0 ) return 1.0;
+  float least = 1.0;
+  for ( int i = 1; i < 6; i ++ ) least = min( least, ltBough( foot + along * 0.2 * float( i ) ) );
   return smoothstep( 0.45, 0.95, least );
 }`;
 /** How much is left of what stands at `foot`, and of what is rooted against it (`Openings`). */

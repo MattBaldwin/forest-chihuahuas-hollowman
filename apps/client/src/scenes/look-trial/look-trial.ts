@@ -5,6 +5,7 @@ import {
   BufferAttribute,
   type BufferGeometry,
   type Camera,
+  type PerspectiveCamera,
   Color,
   type DirectionalLight,
   Group,
@@ -1622,6 +1623,7 @@ export class LookTrial {
         T.ltTime.value,
         T.ltOpen.value,
         follows ? T.ltWho.value : undefined,
+        halfAcross(camera),
       );
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
@@ -1748,6 +1750,11 @@ export class LookTrial {
 const CANDLE = 0.22;
 const scratch = new Color();
 const scratchAhead = new Vector3();
+/** Half of what the picture shows across (rad); as if held sideways if it is no such camera. */
+function halfAcross(camera: Camera): number | undefined {
+  const { fov, aspect } = camera as Partial<PerspectiveCamera>;
+  return fov && aspect ? Math.atan(aspect * Math.tan((fov * Math.PI) / 360)) : undefined;
+}
 /** So far off (m), the light's view holds every tree whose shadow comes near, to its top. */
 const SUN_AWAY = 110;
 

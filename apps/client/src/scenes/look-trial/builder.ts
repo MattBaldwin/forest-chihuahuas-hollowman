@@ -8,7 +8,7 @@ export class Builder {
   readonly color: number[] = [];
   readonly uv: number[] = [];
   readonly wind: number[] = [];
-  /** A leaf card's corner, metres from its middle; for wood that sways, (0, `TubeStop.root`). */
+  /** A leaf card's corner, metres from its middle; for wood that sways, (0, `TubeStop.bough`). */
   readonly card: number[] = [];
   readonly index: number[] = [];
 
@@ -101,13 +101,29 @@ export function frame(dir: Vector3, x = X, y = Y): [Vector3, Vector3] {
   return [x, y];
 }
 
+/** Steps in which a bough is written down: heights and lengths (m), ways it may point, and slopes. */
+export const BOUGH_STEPS = { high: 0.25, long: 0.6, ways: 32, slope: 0.35, down: -0.45 } as const;
+
+/**
+ * One whole number for a bough that leaves the trunk at height `y` and ends at `tip` (in the tree's
+ * own space). All that is part of it carries the same, so near the camera it goes as one (`ltHeld`).
+ */
+export function boughOf(y: number, tip: Vector3): number {
+  const { high, long, ways, slope, down } = BOUGH_STEPS;
+  const to = (v: number, most: number) => Math.min(most, Math.max(0, Math.round(v)));
+  const len = Math.hypot(tip.x, tip.z) || 1e-3;
+  const way = Math.round((Math.atan2(tip.z, tip.x) / (2 * Math.PI) + 1) * ways) % ways;
+  const rise = to(((tip.y - y) / len - down) / slope, 3);
+  return 1 + to(y / high, 63) + 64 * (way + 32 * (to(len / long - 1, 7) + 8 * rise));
+}
+
 export interface TubeStop {
   at: Vector3;
   radius: number;
   color: Color;
   wind?: number;
-  /** How high the bough this is part of leaves its trunk (m): it goes with all it carries. */
-  root?: number;
+  /** The bough this is part of (`boughOf`): it goes with all it carries. */
+  bough?: number;
 }
 
 /**
@@ -144,7 +160,7 @@ export function tube(
       n.copy(x).multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a));
       p.copy(s.at).addScaledVector(n, s.radius * lobes(a, k));
       const id = b.vertex(p, n, s.color, (i / sides) * uRepeat, v, s.wind ?? 0);
-      b.card[id * 2 + 1] = s.root ?? 0;
+      b.card[id * 2 + 1] = s.bough ?? 0;
     }
   });
   const w = sides + 1;
