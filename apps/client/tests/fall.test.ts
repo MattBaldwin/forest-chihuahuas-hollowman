@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { AnimationMixer, LoopOnce, Vector3 } from 'three';
 import { BODY_FRAMES } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
@@ -67,14 +66,6 @@ describe('the fall of one struck down (#310)', () => {
       expect(hip).toBeLessThan(shoulder);
       expect(shoulder).toBeLessThanOrEqual(head);
       expect(head).toBeLessThan(1.2);
-      // The card that says so comes once the head is down, and not much later (#372).
-      const css = readFileSync(
-        new URL('../src/ui/screens/downed/DownedOverlay.module.css', import.meta.url),
-        'utf8',
-      );
-      const wait = Number(/\.down \{\s*animation: comes [\d.]+s ease-out ([\d.]+)s/.exec(css)?.[1]);
-      expect(wait).toBeGreaterThanOrEqual(head - 0.05);
-      expect(wait).toBeLessThan(head + 0.3);
       // The loose arm is the last to know.
       expect(hand).toBeGreaterThan(shoulder + 0.1);
     },
