@@ -186,8 +186,11 @@ const SEVERED_SCALE = 1e-4;
 
 /** No second hit-stop within this long of the first one's start (s). */
 const PAUSE_AGAIN = 0.16;
-/** How fast a struck body gives way during a hit pause (of its normal speed). */
-const PAUSED_JOLT = 0.4;
+/**
+ * How fast a struck body gives way during a hit pause (of its normal speed). (At 0.4 one who swung in the
+ * very picture of the blow was on the way round before anyone saw them give.)
+ */
+const PAUSED_JOLT = 0.7;
 /** ... and in the middle of a blow of its own that meets nobody, at this share. */
 const FLAILING_JOLT = 0.5;
 /** From a stand the legs join a swing this many times faster than the rest: a foot must lift before it travels. */
