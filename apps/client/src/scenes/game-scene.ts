@@ -28,7 +28,13 @@ import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import type { Trunk } from '../characters/arm-stop';
-import { easeOpacity, EnemyFade, enemyOpacity, teammateOpacity } from '../camera/teammate-fade';
+import {
+  easeOpacity,
+  EnemyFade,
+  enemyOpacity,
+  GOES,
+  teammateOpacity,
+} from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
@@ -1317,7 +1323,10 @@ export function createGameScene({
         }
         let fade = enemyFades.get(f.character);
         if (!fade) enemyFades.set(f.character, (fade = new EnemyFade()));
-        f.character.setInTheWay(fade.update(to, dt));
+        const action = entity.combat?.action;
+        const strikes = action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK' ? 1 : 0;
+        const edge = easeOpacity(f.character.edge, strikes, dt, GOES);
+        f.character.setInTheWay(fade.update(to, dt), edge);
       }
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();

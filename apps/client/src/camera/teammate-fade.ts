@@ -170,8 +170,8 @@ function covering(
   return clear;
 }
 
-/** They go this fast (1/s): a hit lands within a few frames. */
-const GOES = 20;
+/** They go this fast (1/s), and a striker's outline comes and goes so: in about five frames. */
+export const GOES = 20;
 /** Once in the way they stay faint until they have been clear of it this long (s). */
 const HOLDS = 0.33;
 /**
