@@ -3,7 +3,7 @@
  * itself (who takes up room, how bodies push) is the sim's `soft-bodies`.
  */
 import type { EntityId, EntityState } from '@fch/protocol';
-import { DEFAULT_CHARACTER, takesRoom, type Body } from '@fch/sim';
+import { DEFAULT_CHARACTER, passableKind, takesRoom, type Body } from '@fch/sim';
 
 /** Nobody further off than this (m) is reached before the next few snapshots. */
 const NEAR = 8;
@@ -32,7 +32,8 @@ export class BodiesNear {
     this.list.length = 0;
     for (const [id, e] of entities) {
       const t = e.transform;
-      if (!t || !e.combat || e.kind === 'PLAYER' || !takesRoom(e.combat)) continue;
+      if (!t || !e.combat || e.kind === 'PLAYER' || passableKind(e.kind)) continue;
+      if (!takesRoom(e.combat)) continue;
       if (Math.abs(t.x - at.x) > NEAR || Math.abs(t.z - at.z) > NEAR) continue;
       if (this.passable(id)) continue;
       const b = (this.pool[this.list.length] ??= {
