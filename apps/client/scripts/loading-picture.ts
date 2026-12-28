@@ -73,6 +73,13 @@ const PICTURES: {
    * moon's cool colour, and the brown cast taken out, softly from the box's edge in.
    */
   moonEdge?: { box: [number, number, number, number]; k: number };
+  /**
+   * Places whose edges the averaging left soft (#388 review: the hollow's rim), in pixels of the
+   * finished picture: an ellipse (x, y, rx, ry) in which each pixel moves away from the mean of
+   * the `r` px round it by `k` times their difference (an unsharp mask), fading out over the
+   * ellipse's outer third.
+   */
+  sharpen?: { ellipse: [number, number, number, number]; k: number; r: number }[];
 }[] = [
   // Up the trail to the tower, its one lit window far off; crowns close the top, grass the foot.
   // From the trail's own edge: fallen leaves are scattered off the trail, and pale ones close to
@@ -90,8 +97,9 @@ const PICTURES: {
     // No stars from the renderer (`nostars`): the grade places them. And the thin far trunk
     // behind the figure's head, which tangled with it (`cut`: x, z, radius, the shape's vertex
     // count).
+    // The candles too, as sideways (#388 review: upright they were white dots).
     query:
-      'nostars&still=window,nogame&drop=6.9,-34.5;6.6,-42.4&clear=4,-22.2,-1.1,-46.7,2.5&cut=-9.39,-83.21,2,170',
+      'nostars&still=window,candles,nogame&drop=6.9,-34.5;6.6,-42.4&clear=4,-22.2,-1.1,-46.7,2.5&cut=-9.39,-83.21,2,170',
     floor: 0.6,
     edge: 0.62,
     // Not quite black at the foot: the grass there still reads (#388).
@@ -103,6 +111,8 @@ const PICTURES: {
       density: 0.45,
       out: [
         [0.35, 0.31, 0.56, 0.53],
+        // The clouds left of the tower's roof (#388 review: about six stars stood in front of them).
+        [0.14, 0.235, 0.36, 0.36],
         [0, 0.45, 1, 1],
       ],
       skyFloor: 120,
@@ -168,9 +178,13 @@ const PICTURES: {
         k: 0.5,
         feather: 22,
       },
+      // Pale blue scraps of leaf right of the trunk's fork (#388 review), into the crown's dark.
+      { ellipse: [2046, 352, 34, 20], k: 0.75, feather: 10 },
     ],
     // The crown at the top right, edged by the moon like the one left of it.
     moonEdge: { box: [1700, 0, 2532, 520], k: 2.2 },
+    // The hollow's rim, left soft by the averaging (#388 review: "fuzzy").
+    sharpen: [{ ellipse: [2028, 650, 88, 165], k: 0.75, r: 4 }],
   },
 ];
 
@@ -248,6 +262,7 @@ for (const p of PICTURES) {
     stars: p.stars ?? null,
     shade: p.shade ?? [],
     moonEdge: p.moonEdge ?? null,
+    sharpen: p.sharpen ?? [],
   });
   const [q, url] = quality;
   const file = join(outDir, `forest-${p.name}.webp`);
@@ -268,6 +283,7 @@ async function GRADE({
   stars,
   shade,
   moonEdge,
+  sharpen,
   scale,
 }: {
   png: string;
@@ -279,6 +295,7 @@ async function GRADE({
   stars: StarField | null;
   shade: NonNullable<(typeof PICTURES)[number]['shade']>;
   moonEdge: { box: [number, number, number, number]; k: number } | null;
+  sharpen: NonNullable<(typeof PICTURES)[number]['sharpen']>;
   scale: number;
 }) {
   const image = new Image();
@@ -312,6 +329,7 @@ async function GRADE({
   g.filter = 'brightness(0.85) saturate(0.85)';
   g.drawImage(still, 0, 0);
   g.filter = 'none';
+  for (const place of sharpen) sharper(place);
   if (crown) lighterCrown(crown);
   if (moonEdge) moonlit(moonEdge);
   for (const place of shade) darker(place);
@@ -396,6 +414,45 @@ async function GRADE({
       g.arc(x, y, r, 0, 2 * Math.PI);
       g.fill();
     }
+  }
+
+  /** A place's edges made crisper: an unsharp mask, fading out toward the ellipse's rim. */
+  function sharper({ ellipse: [cx, cy, rx, ry], k, r }: (typeof sharpen)[number]): void {
+    const [x0, y0] = [Math.max(0, Math.floor(cx - rx)), Math.max(0, Math.floor(cy - ry))];
+    const [x1, y1] = [Math.min(w, Math.ceil(cx + rx)), Math.min(h, Math.ceil(cy + ry))];
+    const [bw, bh] = [x1 - x0, y1 - y0];
+    const box = g.getImageData(x0, y0, bw, bh);
+    const d = box.data;
+    const out = new Uint8ClampedArray(d);
+    const sums = new Float64Array((bw + 1) * (bh + 1));
+    for (let c = 0; c < 3; c++) {
+      for (let y = 0; y < bh; y++)
+        for (let x = 0; x < bw; x++)
+          sums[(y + 1) * (bw + 1) + x + 1] =
+            d[(y * bw + x) * 4 + c]! +
+            sums[y * (bw + 1) + x + 1]! +
+            sums[(y + 1) * (bw + 1) + x]! -
+            sums[y * (bw + 1) + x]!;
+      for (let y = 0; y < bh; y++)
+        for (let x = 0; x < bw; x++) {
+          const [ex, ey] = [(x0 + x - cx) / rx, (y0 + y - cy) / ry];
+          const along = Math.hypot(ex, ey);
+          if (along >= 1) continue;
+          const weight = along < 2 / 3 ? 1 : (1 - along) * 3;
+          const [a, b] = [Math.max(0, x - r), Math.max(0, y - r)];
+          const [e, f] = [Math.min(bw, x + r + 1), Math.min(bh, y + r + 1)];
+          const mean =
+            (sums[f * (bw + 1) + e]! -
+              sums[b * (bw + 1) + e]! -
+              sums[f * (bw + 1) + a]! +
+              sums[b * (bw + 1) + a]!) /
+            ((e - a) * (f - b));
+          const v = d[(y * bw + x) * 4 + c]!;
+          out[(y * bw + x) * 4 + c] = v + k * weight * (v - mean);
+        }
+    }
+    box.data.set(out);
+    g.putImageData(box, x0, y0);
   }
 
   /** A place darkened, with a soft edge. */
