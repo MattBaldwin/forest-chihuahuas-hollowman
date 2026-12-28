@@ -1,5 +1,5 @@
 import { worldContent } from '@fch/content';
-import { generateWorld, type WorldData } from '@fch/worldgen';
+import { generateWorld, stampWorld, type WorldData, type WorldStamp } from '@fch/worldgen';
 import { gameContent } from '../content';
 import { buildTerrainMeshData, type TerrainMeshData } from '../scenes/terrain-data';
 import { zones } from '../world';
@@ -14,7 +14,8 @@ export interface ClientWorld {
   terrain: TerrainMeshData;
 }
 
-export function buildClientWorld(seed: string): ClientWorld {
-  const world = generateWorld({ seed, ...worldContent(gameContent()) });
+export function buildClientWorld(seed: string, stamp?: WorldStamp): ClientWorld {
+  const made = generateWorld({ seed, ...worldContent(gameContent()) });
+  const world = stamp ? stampWorld(made, stamp) : made;
   return { world, terrain: buildTerrainMeshData(world, zones()) };
 }

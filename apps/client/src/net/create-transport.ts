@@ -11,6 +11,7 @@ import { DEBUG_HANDLES } from '../debug';
 import { INITIAL_SEARCH } from '../router';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
+import { trialStamp } from '../scenes/look-trial/flag';
 import { SINGLE_PLAYER_SEED } from './single-player-seed';
 import {
   TEST_KIT,
@@ -205,8 +206,10 @@ export async function createTransport(
                 foe: sparFoe(search),
               }),
         };
+    const stamp = await trialStamp(search);
     const options = {
       seed,
+      ...(stamp ? { stamp } : {}),
       ...player,
       bots: spar ? 0 : soloBots(search),
       ...(spar ? { sparring } : {}),

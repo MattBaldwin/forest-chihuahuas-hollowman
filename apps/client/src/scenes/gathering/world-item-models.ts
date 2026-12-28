@@ -92,9 +92,16 @@ export function createWorldItemModels(
   const held: string[] = [];
   const owned: { textures: Texture[]; materials: Material[] } = { textures: [], materials: [] };
   let disposed = false;
+  /** Thrown into a load the game left before it finished (not a fault: nothing is logged). */
+  const LEFT = new Error('left before the model loaded');
 
   const take = async <T>(ref: string): Promise<T> => {
     const value = await assets.acquire<T>(ref);
+    // Left while the file was on its way: given back at once, and the load goes no further.
+    if (disposed) {
+      assets.release(ref);
+      throw LEFT;
+    }
     held.push(ref);
     return value;
   };
@@ -111,6 +118,7 @@ export function createWorldItemModels(
     else if ('scan' in source) {
       const scan = await take<GLTF>(source.scan);
       shared = (await scan.parser.getDependency('texture', source.texture)) as Texture;
+      if (disposed) throw LEFT;
     } else shared = painted;
     if (!shared) throw new Error('a texture the bake named is missing');
     const t = shared.clone();
@@ -180,6 +188,7 @@ export function createWorldItemModels(
       const asset = content.get(ItemType, itemId)?.asset;
       if (asset !== undefined) {
         load(itemId, asset).catch((error: unknown) => {
+          if (error === LEFT) return;
           // The sack stays: a drop is never invisible because its model failed.
           console.warn(`world item ${itemId}: no model (${String(error)})`);
         });

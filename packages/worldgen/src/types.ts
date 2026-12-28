@@ -14,7 +14,7 @@ import type {
 } from '@fch/content';
 
 /** Bump when generation changes, so saves and caches can tell worlds apart. */
-export const WORLDGEN_VERSION = 4;
+export const WORLDGEN_VERSION = 5;
 
 /**
  * The zone fields worldgen reads (a `ZoneDef` from `@fch/content` satisfies this). Without
@@ -157,7 +157,8 @@ export interface Heightmap {
 export interface WorldPrimitive {
   shape:
     | { type: 'CAPSULE'; halfHeight: number; radius: number }
-    | { type: 'CYLINDER'; halfHeight: number; radius: number };
+    | { type: 'CYLINDER'; halfHeight: number; radius: number }
+    | { type: 'BOX'; halfExtents: { x: number; y: number; z: number } };
   position: { x: number; y: number; z: number };
   rotation: { x: number; y: number; z: number; w: number };
 }
@@ -207,6 +208,8 @@ export interface WorldData {
   trees: TreeSet;
   /** Rocks and undergrowth, as columns. */
   cover: CoverSet;
+  /** Dark places: thickets of close-grown evergreens (their trees are in `trees`). */
+  thickets: Thicket[];
   /** Upright cylinder obstacles other than trees: big rocks and the solid parts of sites. */
   blockers: Blocker[];
   /**
@@ -214,6 +217,18 @@ export interface WorldData {
    * client share (they all build this same world from the seed).
    */
   resourceNodes: ResourceNodeSite[];
+  /** Solid things of any other shape. The generator makes none; a stamped place may (#315). */
+  solids?: WorldPrimitive[];
+  /** Ground outside this oval is out of bounds (#315): no one is put there and no path leads there. */
+  bounds?: { x: number; z: number; rx: number; rz: number };
+}
+
+/** A thicket: `radius` around (x, z) that daylight never reaches (#259). */
+export interface Thicket {
+  ring: number;
+  x: number;
+  z: number;
+  radius: number;
 }
 
 /** A placed resource node: `node` content at (x, y, z), turned by `yaw`, `size` across. */

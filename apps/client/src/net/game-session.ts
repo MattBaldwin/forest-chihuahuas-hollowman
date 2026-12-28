@@ -13,7 +13,7 @@ import {
   bindIntentSink,
   bindSessionControls,
   changedSlices,
-  gameStore,
+  gameStateNow,
   publishEvents,
   publishGameState,
   publishIntentResult,
@@ -315,7 +315,9 @@ export class GameSession {
     // Only the slices whose values changed: unchanged entities keep their objects (the mirror
     // shares structure), so selectors over them see nothing new and React does not re-render.
     publishGameState(
-      changedSlices(gameStore.getState(), {
+      // Against the state as it is now, a running batch's writes included (#406): the store
+      // alone is behind until the batch ends.
+      changedSlices(gameStateNow(), {
         tick: message.tick,
         phase: message.phase,
         entities: this.mirror.toRecord(),

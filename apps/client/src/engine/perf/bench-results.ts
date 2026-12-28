@@ -1,4 +1,5 @@
 import type { LoadTasks } from './load-tasks';
+import type { UploadSummary } from './upload-count';
 import { quantile } from './quantile';
 import type { QualityLevel } from '../quality';
 import { FRAME_BUDGETS, budgetState, type BudgetState } from './budgets';
@@ -67,6 +68,8 @@ export interface BenchResult {
   verdict: Record<string, BudgetState>;
   /** The game load before the run: phase times and the longest main-thread task (#161). */
   load?: LoadTasks | null;
+  /** Texture and buffer uploads over the path after its warm-up (#412), counted per frame. */
+  uploads?: UploadSummary | null;
 }
 
 /** What zone streaming did during a run (#31). */

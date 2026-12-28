@@ -718,8 +718,9 @@ function buildStones(b: MeshBuilder, rng: Rng, c: Palette): void {
  * Dry reeds and cattails: a dense clump of straw-coloured blades, some bent over, with brown
  * seed heads on stiff stalks above them.
  */
-function buildReeds(b: MeshBuilder, rng: Rng, c: Palette): void {
-  const blades = 26;
+function buildReeds(b: MeshBuilder, rng: Rng, c: Palette, stout: boolean): void {
+  const blades = stout ? 0 : 26;
+  if (stout) reedBlades(b, rng, c);
   for (let i = 0; i < blades; i++) {
     const th = rng.float(0, Math.PI * 2);
     const at = new Vector3(
@@ -755,8 +756,9 @@ function buildReeds(b: MeshBuilder, rng: Rng, c: Palette): void {
           Math.sin(th) * rng.float(0.04, 0.14),
         ),
       );
-    const stalk = c.base.clone().lerp(c.alt, 0.4);
-    tube(b, [foot, foot.clone().lerp(top, 0.5), top], [0.007, 0.006, 0.005], {
+    const stalk = stout ? c.base.clone().lerp(GROWING, 0.6) : c.base.clone().lerp(c.alt, 0.4);
+    const thick = stout ? [0.017, 0.015, 0.013] : [0.007, 0.006, 0.005];
+    tube(b, [foot, foot.clone().lerp(top, 0.5), top], thick, {
       sides: 5,
       paint: () => stalk,
     });
@@ -768,18 +770,56 @@ function buildReeds(b: MeshBuilder, rng: Rng, c: Palette): void {
       head,
       head.clone().addScaledVector(axis, 0.06),
     ];
-    const hr = rng.float(0.02, 0.026);
+    const hr = rng.float(0.02, 0.026) * (stout ? 1.35 : 1);
     tube(b, headPath, [0.006, hr, hr * 0.95, 0.006], {
       sides: 8,
       paint: (p) => shade(c.accent, (fbm(p, 60, 90 + i) - 0.5) * 2.2),
     });
-    tube(b, [headPath[3]!, headPath[3]!.clone().addScaledVector(axis, 0.07)], [0.004, 0.002], {
-      sides: 4,
-      paint: () => stalk,
+    tube(
+      b,
+      [headPath[3]!, headPath[3]!.clone().addScaledVector(axis, 0.07)],
+      stout ? [0.009, 0.004] : [0.004, 0.002],
+      {
+        sides: 4,
+        paint: () => stalk,
+        tip: true,
+      },
+    );
+  }
+  litter(b, rng, 10, 0.1, 0.38);
+}
+
+/** Green still at the foot: how the look trial (#315) has them, in late summer. */
+const GROWING = new Color('#5d6b31');
+/**
+ * Their blades as shapes, not pictures on cards, whose thin strokes come and go with the distance:
+ * the seed heads then hang in the air.
+ */
+function reedBlades(b: MeshBuilder, rng: Rng, c: Palette): void {
+  for (let i = 0; i < 22; i++) {
+    const th = i * 2.39996 + rng.float(-0.3, 0.3);
+    const out = new Vector3(Math.cos(th), 0, Math.sin(th));
+    const foot = out.clone().multiplyScalar(rng.float(0.01, 0.13)).setY(-0.02);
+    const h = rng.float(0.5, 1.02);
+    const lean = h * rng.float(0.08, 0.34);
+    // Every sixth has snapped, and its end hangs.
+    const bent = i % 6 === 0;
+    const point = (t: number, y: number) =>
+      foot
+        .clone()
+        .addScaledVector(out, lean * t)
+        .setY(h * y);
+    const path = bent
+      ? [foot, point(0.5, 0.42), point(1, 0.62), point(2.1, 0.4)]
+      : [foot, point(0.25, 0.4), point(0.6, 0.76), point(1.15, 1)];
+    const dry = shade(c.base, rng.float(-1.2, 0.3));
+    const green = GROWING.clone().lerp(dry, rng.float(0, 0.35));
+    tube(b, path, [0.013, 0.014, 0.01, 0.002], {
+      sides: 3,
+      paint: (p) => green.clone().lerp(dry, Math.min(1, Math.max(0, p.y / h)) ** 1.5),
       tip: true,
     });
   }
-  litter(b, rng, 10, 0.1, 0.38);
 }
 
 /**
@@ -1097,8 +1137,9 @@ function buildBones(b: MeshBuilder, rng: Rng, c: Palette): void {
  * in code from its form and colours (art direction: stylized, low-to-mid poly, strong readable
  * shapes, painted-feel PBR over the vegetation's own bark, stone and card textures). Group 0 is
  * solid, group 1 alpha-tested cards (leaves, twigs, reed blades).
+ * `stout` draws thin things thick enough to hold from a distance (`look=trial`, #315).
  */
-export function buildNodeGeometry(def: Node): BufferGeometry {
+export function buildNodeGeometry(def: Node, stout = false): BufferGeometry {
   const b = new MeshBuilder();
   const rng = createRng(`node-model/${def.id}`);
   const base = new Color(def.color);
@@ -1116,7 +1157,7 @@ export function buildNodeGeometry(def: Node): BufferGeometry {
       buildStones(b, rng, palette);
       break;
     case 'FIBER_PATCH':
-      buildReeds(b, rng, palette);
+      buildReeds(b, rng, palette, stout);
       break;
     case 'SCRAP_HEAP':
       buildScrap(b, rng, palette);
