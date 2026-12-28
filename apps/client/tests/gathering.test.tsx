@@ -94,7 +94,7 @@ describe('what the player is looking at', () => {
     expect(targets.pick(look())).toMatchObject({
       target: { kind: 'RESOURCE_NODE', id: 0 },
       verb: 'Gather',
-      name: 'Deadfall Pile',
+      name: 'Deadfall pile',
     });
     expect(targets.pick(look())).toBe(targets.pick(look())); // cached, no per-frame objects
     const log = targets.pick(look({ depleted: new Set([0]) }));
