@@ -1,24 +1,28 @@
-# Three hardest fights, upright (second checkpoint)
+# Three hardest fights, one of them sideways too (third checkpoint)
 
-Shot 2026-12-28 for the frame-by-frame review of the poses (#310, #369, #372). Phone size upright (390 x 844 at 2x), 30
+Shot 2026-12-28 for the frame-by-frame review of the poses (#310, #369, #372). Phone size (390 x 844 at 2x), 30
 frames a second, medium quality, by day in an open spot, real touch controls. Frame numbers count from 0.
 
-**Built from** playable build 2 (`3d2b39c5`: new look, camera of a downed player) merged with #396 at `1afe06de`.
-Conflicts: the HUD files as in the playable build, `swing-layer.ts` and the imports of `combat-presenter.ts` with both
-sides. Tuned as the owner plays it: the Hollowed has 35 health and waits 0.9 s after a blow.
+**Built from** playable build 2 (`3d2b39c5`: new look, camera of a downed player) merged with #396: film b at `1afe06de`,
+films a and c (both) at `258ac47c`, with the new fade. Conflicts: the HUD files as in the playable build,
+`swing-layer.ts` and the imports of `combat-presenter.ts` and `character-view.ts` with both sides. Tuned as the owner
+plays it: the Hollowed has 35 health and waits 0.9 s after a blow.
 
-| Film                                 | What it shows                                                    | Look at                                                                       |
-| ------------------------------------ | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `a-two-hollowed.mp4`, 210 frames     | two Hollowed, three chains of three, a dodge, one of them dies   | 0-9: the wind-up; 126-145: rising after the last blow; 150-209: the dead man  |
-| `b-three-hollowed.mp4`, 240 frames   | three Hollowed, twelve blows, a dodge: one stick, several bodies | 40-56 and 119-147: flashes on several; 147-160: rising; 222-239: the dead man |
-| `c-three-bark-skins.mp4`, 222 frames | three Bark Skins, a chain between them; the player goes down     | 0-30: a tall one bent beside them; 62-129: see below; 130-221: the fall       |
+| Film                                  | What it shows                                                    | Look at                                                                       |
+| ------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `a-two-hollowed.mp4`, 210             | two Hollowed, three chains of three, a dodge, one of them dies   | 126-150: the cut arm falls and stays down; 148-209: the dead man              |
+| `b-three-hollowed.mp4`, 240           | three Hollowed, twelve blows, a dodge: one stick, several bodies | 40-56 and 119-147: flashes on several; 147-160: rising; 222-239: the dead man |
+| `c-three-bark-skins.mp4`, 222         | three Bark Skins, a chain between them; the player goes down     | 62-127: the one in front goes and comes back; 132-221: the fall               |
+| `c-three-bark-skins-sideways.mp4`,222 | the same fight, the phone held sideways                          | 0-62 and 82-130: close, but hiding nothing: solid; 63-81: head over head      |
 
 ## Doubts
 
-- **Film c, 62 to 129: a Bark Skin stands between the camera and the player for two seconds.** It fades to half, the
-  agreed floor, and the player shows through it. From 64 to 82 it covers their whole body, from 84 on only an edge of it.
-  Three other takes of the same fight had it for about 0, 8 and 20 frames. The camera does not go round it.
-- Film a: an arm that is cut off touches down at about 149, hops upright for some ten frames and lies flat by 161.
+- **Film c, 65 to 122: the Bark Skin in front is as good as gone for two seconds.** The fight behind it is plain to see,
+  but only its dark shadow on the ground says that it is there. It is back before its next blow lands.
+- The same film, 128 to 143: solid again, it hides up to half of the player for some frames before it goes again.
+- The same film, from 165: it stands over the head of the player who lies there and stays solid, as only the hips of
+  one who lies there count.
+- Sideways, 63: an enemy goes in the middle of its blow, because its head passes over the player's.
 - Film a, from 150: an enemy stands on the fallen man. Living ones do not step round the dead yet.
 - The stick sweeps through arms, by choice: stopping behind a hanging arm left it far short of whom it hit.
 - A flash on somebody right behind the player is now partly hidden by the player, instead of drawn over their back.
