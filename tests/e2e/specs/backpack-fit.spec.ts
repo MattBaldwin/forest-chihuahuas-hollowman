@@ -127,6 +127,30 @@ for (const size of SIZES) {
     expect(overflow.panel, 'nothing in the panel scrolls sideways').toBeLessThanOrEqual(1);
     expect(overflow.page, 'the page does not scroll sideways').toBeLessThanOrEqual(1);
 
+    // #397 (the supervisor, 390 x 844): the panel ran 18 px past the foot of the screen and cut
+    // its own help line. The panel, its footer and the help line end inside the safe area; only
+    // the board scrolls.
+    const ends = await panel.evaluate((p) => {
+      const box = (e: Element | null) => {
+        if (!e) return null;
+        const r = e.getBoundingClientRect();
+        return { x: r.x, y: r.y, w: r.width, h: r.height };
+      };
+      const help = p.querySelector('footer p');
+      return {
+        panel: box(p),
+        footer: box(p.querySelector('footer')),
+        help: help && getComputedStyle(help).display !== 'none' ? box(help) : null,
+        backdrop: p.parentElement!.scrollHeight - p.parentElement!.clientHeight,
+      };
+    });
+    for (const [part, r] of Object.entries(ends))
+      if (r !== null && typeof r === 'object')
+        expect(inside(r, safe), `the ${part} ends inside the safe area: ${JSON.stringify(r)}`).toBe(
+          true,
+        );
+    expect(ends.backdrop, 'the backdrop does not scroll').toBeLessThanOrEqual(1);
+
     const ids = await page.evaluate(() =>
       Array.from(document.querySelectorAll<HTMLElement>('[data-testid]'))
         .map((e) => e.dataset.testid!)
