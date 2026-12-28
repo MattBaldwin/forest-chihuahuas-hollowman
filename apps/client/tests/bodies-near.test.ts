@@ -17,6 +17,8 @@ describe('who the local player can bump into (#331)', () => {
       [3, enemy(2)],
       [4, enemy(3, 'DEFEATED')],
       [5, enemy(30)],
+      // No obstacle to anyone, in the sim either (`passableKind`).
+      [6, { ...enemy(4), kind: 'CHIHUAHUA' }],
     ];
     expect(near.read(all, { x: 0, z: 0 }).map((b) => b.x)).toEqual([1]);
   });

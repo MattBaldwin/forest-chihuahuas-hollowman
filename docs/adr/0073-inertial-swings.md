@@ -240,6 +240,8 @@ A second blind review failed the set on the walk and the run: the attacker went 
   picture and clear of the buttons; it used to go on until they were hidden behind the player's head.
 - **A body struck on the move keeps its stride** (`hit-step.ts`): only one that stands has its feet held.
 - **Fliers take no room** and are never pushed aside (`CombatProfile.passable`).
+- **Nor do chihuahuas** (`passableKind`). With room taken, the dog of a `FOLLOW` trial stopped its
+  player at 0.57 m and turned them off its track, and they lost sight of it and so the trial.
 - **An attack out of such a dodge goes to the enemy, and so does the stick until the blow lands** (`HeldPush.strike`,
   touch only), so the ordinary step in applies. From the hit on the stick is plain input again, read on the view as it
   is. With the stick held on, the view turns only until all of the enemy is in the picture and clear of the buttons,
@@ -432,3 +434,12 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
 - **Held by** `tests/fight-room.test.ts`: the real buttons of `TOUCH_LAYOUTS`, upright, upright in a browser and sideways,
   and the tallest kind in content. A new layout needs new numbers in `THUMBS`, and the test says so.
 - **Known gap:** a second attacker behind the player and near the lens can still lose their head sideways.
+
+## Amendment: the view follows a blow softly
+
+The touch aim assist (#219) turned the view 35 % of the way to its target in the one picture of the
+press. In reviewed films that was a jump of up to 13.5 degrees, at every blow of a chain. The assist
+now only says how far (`PlayerInput.takeLean`), and `FightFraming.lean` turns the view that far over
+0.35 s, at the first blow of a chain only, and not while it comes round after a dodge. The blow still
+goes to its target at once. `view-never-jumps.test.ts` plays varied fights and limits how far, and how
+much faster than in the last picture, the view turns.
