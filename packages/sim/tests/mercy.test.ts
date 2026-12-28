@@ -13,10 +13,12 @@ const CONTENT = loadGameContent();
 const RULES = CONTENT.require(DeathRulesType, 'death-rules.player');
 const HOLLOWED = 'enemy.hollowed';
 
-function game(o: { rules?: Partial<typeof RULES>; players?: string[]; health?: number } = {}) {
+function game(
+  o: { rules?: Partial<typeof RULES>; players?: string[]; health?: number; seed?: string } = {},
+) {
   const ids = o.players ?? ['ann'];
   const sim = createSim({
-    seed: 'mercy',
+    seed: o.seed ?? 'mercy',
     mode: ids.length > 1 ? 'MULTIPLAYER' : 'SINGLE_PLAYER',
     content: CONTENT,
     staticWorld: FLAT_GROUND,
@@ -71,20 +73,24 @@ function game(o: { rules?: Partial<typeof RULES>; players?: string[]; health?: n
 }
 
 describe('a beaten player is let be (#394)', () => {
-  it.each([
-    ['is put down again and again without these rules', { winnersLeave: false, peaceSeconds: 0 }],
-    ['is put down once or twice with them', {}],
-  ])('one who does nothing for a minute and a half of the night %s', (_name, rules) => {
-    const g = game({ rules });
-    g.night();
-    g.run(90);
-    const downs = g.count('PLAYER_DOWNED', 'DOWNED');
-    if ('winnersLeave' in rules) expect(downs).toBeGreaterThan(3);
-    else {
-      expect(downs).toBeGreaterThan(0);
-      expect(downs).toBeLessThanOrEqual(2);
-    }
-  });
+  // Compared seed by seed, not against a count: how often a Hollowed strikes is balance (the
+  // playable build's 900 ms between blows, 66ddea61, made it 3 downs without the rules, not 4+).
+  // One test a seed: each is two nights of 90 s.
+  it.each(['mercy', 'a', 'b', 'c'])(
+    'one who does nothing for a minute and a half of the night is put down once or twice with these rules, and more often without them (seed %s)',
+    (seed) => {
+      const downs = (rules: Partial<typeof RULES>) => {
+        const g = game({ rules, seed });
+        g.night();
+        g.run(90);
+        return g.count('PLAYER_DOWNED', 'DOWNED');
+      };
+      const withThem = downs({});
+      expect(withThem).toBeGreaterThan(0);
+      expect(withThem).toBeLessThanOrEqual(2);
+      expect(downs({ winnersLeave: false, peaceSeconds: 0 })).toBeGreaterThan(withThem);
+    },
+  );
 
   it('those who put them down turn away at once, and are only taken away far off and unseen', () => {
     const g = game();
