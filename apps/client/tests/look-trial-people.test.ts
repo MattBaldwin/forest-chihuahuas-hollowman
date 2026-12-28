@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
 import {
+  type BufferGeometry,
   Matrix4,
+  type InstancedMesh,
   type Material,
   type Mesh,
+  type MeshBasicMaterial,
   Object3D,
   PerspectiveCamera,
   Quaternion,
@@ -14,15 +17,18 @@ import {
 } from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
+import { FlashlightHold, HOLD_TUNING } from '../src/characters/flashlight-hold';
 import type { LoadedRig } from '../src/characters/rig-loader';
 import { PLAYER_RIGS } from '../src/characters/rigs';
+import { createFlashlightModel } from '../src/engine/lighting/flashlight-model';
 import { readBody } from '../src/scenes/look-trial/body';
 import { followFights } from '../src/scenes/look-trial/fighting';
 import { standOn } from '../src/scenes/look-trial/footing';
 import { coldLight, hollowedRig, shineCold } from '../src/scenes/look-trial/hollowed-rig';
 import { newPeople } from '../src/scenes/look-trial/people';
 import { paintedMaterial } from '../src/scenes/look-trial/painted';
-import { TrialPlayer } from '../src/scenes/look-trial/player';
+import { GRIP, TrialPlayer } from '../src/scenes/look-trial/player';
+import { rises } from './fixtures/eyes-at-dusk';
 import { loadRealRig } from './fixtures/real-rig';
 
 const bin = (name: string) =>
@@ -85,7 +91,9 @@ function lowest(root: Object3D): Record<string, number> {
 }
 
 describe('the new people in play (#326)', () => {
+  const tuning = { ...HOLD_TUNING };
   beforeAll(async () => {
+    Object.assign(HOLD_TUNING, GRIP);
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     standOn(bank);
     theirs = await loadRealRig('FEMININE');
@@ -96,6 +104,7 @@ describe('the new people in play (#326)', () => {
     rigs.player = player.dress({ FEMININE: theirs, MASCULINE: theirs }).FEMININE;
   });
   afterAll(() => {
+    Object.assign(HOLD_TUNING, tuning);
     standOn(null);
     vi.restoreAllMocks();
   });
@@ -128,7 +137,8 @@ describe('the new people in play (#326)', () => {
     for (const [part, high] of Object.entries(low)) {
       if (part === 'Neck' || part === 'Pack') continue;
       expect(high, part).toBeGreaterThan(-0.09);
-      expect(high, part).toBeLessThan(0.12);
+      // (The shirt's back lies on top of the hips.)
+      expect(high, part).toBeLessThan(part === 'Tail' ? 0.24 : 0.12);
     }
     // And up again on its feet.
     live(1.5, {});
@@ -179,6 +189,26 @@ describe('the new people in play (#326)', () => {
     expect(b.transparent).toBe(false);
     near.setOpacity(1);
     expect(a.customProgramCacheKey()).toBe(b.customProgramCacheKey());
+  });
+
+  it.each(['player', 'hollowed'] as const)('a %s that fades takes its shade along', (who) => {
+    const { view, live } = stand(rigs[who]);
+    const dark = () => {
+      live(DT, {});
+      let sum = 0;
+      view.body.traverse((o) => {
+        const m = o as InstancedMesh;
+        if (m.isInstancedMesh && m.instanceColor) sum += (m.instanceColor.array[0] ?? 0) as number;
+      });
+      return sum;
+    };
+    live(0.5, {});
+    const whole = dark();
+    expect(whole).toBeGreaterThan(0.3);
+    view.setOpacity(0.3);
+    expect(dark() / whole).toBeCloseTo(0.3, 1);
+    view.setOpacity(1);
+    expect(dark() / whole).toBeCloseTo(1, 1);
   });
 
   it('the player and the Hollowed are drawn by one program', () => {
@@ -243,6 +273,45 @@ describe('the new people in play (#326)', () => {
     for (const f of fingers) expect(bent(`${f}L`), f).toBeLessThan(0.7 * bent(`${f}R`));
   });
 
+  // The game's own order: the clips, then the hold, and only then the pass over the whole scene.
+  it.each([
+    ['standing', {}, {}],
+    ['walking', { mode: 'WALK', speed: 1.5 }, {}],
+    ['crouched', { mode: 'CROUCH' }, {}],
+    ['sneaking', { mode: 'CROUCH', speed: 1 }, {}],
+    ['struck', {}, { action: 'STAGGER' }],
+    ['blocking', {}, { action: 'BLOCK' }],
+    ['down', {}, { action: 'DEFEATED' }],
+    ['struck in a crouch', { mode: 'CROUCH' }, { action: 'STAGGER' }],
+  ])('%s, the light switched off leaves the arm to the clips', (_, input, then) => {
+    const own = stand(rigs.player);
+    const mine = stand(rigs.player); // (last: the trial's grip asks the newest about its arm)
+    const hold = new FlashlightHold(createFlashlightModel(8));
+    const at = (v: CharacterView, bone: string) =>
+      new Vector3().setFromMatrixPosition(v.body.getObjectByName(bone)!.matrixWorld);
+    const apart: number[] = [];
+    let [highest, highestLit] = [0, 0];
+    for (let t = 0; t < 3; t += DT) {
+      now += DT * 1000;
+      const lit = t < 1;
+      const does = { mode: 'IDLE', speed: 0, vy: 0, action: 'NONE', ...input };
+      if (t >= 1) Object.assign(does, then);
+      for (const { view } of [mine, own]) view.update(does as never, DT);
+      hold.bind(mine.view.root.children[0]!);
+      hold.model.setGlow(lit ? 1 : 0);
+      hold.update(new Vector3(0, -0.1, -1).normalize(), 0, lit, DT, new Vector3(), new Vector3());
+      for (const { view } of [mine, own]) view.root.parent!.updateMatrixWorld(true);
+      const [hand, free] = [at(mine.view, 'HandR'), at(own.view, 'HandR')];
+      if (lit) highestLit = Math.max(highestLit, hand.y);
+      else highest = Math.max(highest, hand.y - Math.max(free.y, highestLit));
+      if (t > 2)
+        apart.push(hand.distanceTo(free), at(mine.view, 'Head').distanceTo(at(own.view, 'Head')));
+    }
+    // On its way it is never higher than both where it was and where it goes, and it gets there.
+    expect(highest).toBeLessThan(0.03);
+    expect(Math.max(...apart)).toBeLessThan(0.01);
+  });
+
   it('blocks with the weapon hand up before its chest, and the other behind it', () => {
     const { view, live } = stand(rigs.player);
     live(1, { action: 'BLOCK' });
@@ -288,5 +357,16 @@ describe('the new people in play (#326)', () => {
     shineCold(light, 1);
     live(0.1, {});
     expect(eyes()).toEqual([false]);
+  });
+
+  it('the light in its eyes comes up through dusk, never from one frame to the next', () => {
+    const { view, live } = stand(rigs.hollowed);
+    live(0.1, {});
+    const eye = view.body.getObjectByName('cold-eye') as Mesh<BufferGeometry, MeshBasicMaterial>;
+    rises((daylight) => {
+      shineCold(light, daylight);
+      view.root.updateMatrixWorld(true);
+      return eye.visible ? eye.material.color.r : 0;
+    });
   });
 });

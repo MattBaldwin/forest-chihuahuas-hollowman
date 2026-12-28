@@ -30,11 +30,12 @@ if (!folder) throw new Error('Which folder did the sculpts go to?');
  * Triangles in the copies for a distance and for shadows, and the parts a distance leaves out:
  * thinner than a pixel there, they only glitter. The paint under them already says hair.
  */
-const COPIES: Record<string, { far: number; shadow: number; drop: RegExp }> = {
+const COPIES: Record<string, { far: number; shadow: number; least?: number; drop: RegExp }> = {
   'hollowed-standing': { far: 2900, shadow: 1200, drop: /^(hair|laces|sinew)/ },
   'hollowed-sitting': { far: 2900, shadow: 1200, drop: /^(hair|laces|sinew)/ },
   guardian: { far: 3800, shadow: 700, drop: /^laces/ },
-  player: { far: 11500, shadow: 3500, drop: /^laces/ },
+  // (Ten of them stand round a fire, and Low has 300,000 triangles for all there is.)
+  player: { far: 11500, least: 5000, shadow: 3500, drop: /^laces/ },
 };
 for (const [name, triangles] of Object.entries(COPIES)) {
   const file = join(folder, `${name}.json`);

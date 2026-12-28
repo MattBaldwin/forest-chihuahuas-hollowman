@@ -26,8 +26,9 @@ import standingRelief from './hollowed-standing-normal.ktx2?url';
 import standing from './hollowed-standing.bin?url';
 import { drawnHeight } from './ground';
 import { groundHeight } from './layout';
-import { type EyeShine, loadPaint, type Paint, paintedMaterial } from './painted';
+import { type EyeShine, eyesLit, loadPaint, type Paint, paintedMaterial } from './painted';
 import { type Ground, idle, Stride } from './stride';
+import { T } from './uniforms';
 
 interface Figure {
   shape: BufferGeometry;
@@ -106,6 +107,8 @@ function touching(shape: BufferGeometry, patch: number): Vector3[] {
   return spots;
 }
 const MAX_SPOTS = 96;
+/** A guardian's shadow by day: how far off its middle lies, its size, and how dark it is (metres). */
+const STREAK = { off: 0.4, wide: 0.3, long: 1.15, dark: 0.55 };
 const spot = new Object3D();
 const slope = new Vector3();
 const now = new Vector3();
@@ -210,6 +213,9 @@ export class FigureSet {
     for (const p of spots) this.darken(p, SOLES[kind].patch * size * 1.15, 0.5);
     const stood = { x, z, seen: true, at: [middle, ...spots] };
     this.placed[kind] = { group: g, body, spots: [first, this.shade.count], stood, reach, size };
+    if (kind !== 'guardian' || this.shade.count >= MAX_SPOTS) return;
+    this.streak = this.shade.count;
+    this.darken(middle, 0, 0);
   }
 
   /**
@@ -279,6 +285,25 @@ export class FigureSet {
     this.shade.instanceMatrix.needsUpdate = true;
   }
 
+  /**
+   * By day a guardian's shadow falls away from the sun. On Low there is none, and in the sun's map
+   * legs this thin blur away: this patch joins the paws to it, or stands in for it.
+   */
+  private falls(daylight: number): void {
+    const own = this.placed.guardian;
+    if (this.streak < 0 || !own) return;
+    const sun = T.ltSunDir.value;
+    const flat = Math.hypot(sun.x, sun.z);
+    const { x, z } = own.group.position;
+    const { off, wide, long, dark } = STREAK;
+    const [dx, dz] = [-sun.x / flat, -sun.z / flat];
+    const much = own.group.visible ? daylight : 0;
+    this.lay(this.streak, x + dx * off, z + dz * off, Math.atan2(dx, dz), wide, long, dark * much);
+    this.shade.instanceColor!.needsUpdate = true;
+    this.shade.instanceMatrix.needsUpdate = true;
+  }
+  private streak = -1;
+
   /** Its eyes shine from where they are now. */
   private look(group: Group): void {
     for (const i of [0, 1] as const)
@@ -345,6 +370,7 @@ export class FigureSet {
   }
 
   light(daylight: number): void {
+    this.falls(daylight);
     this.stir();
     this.follow('standing');
     // A recording's cue (debug builds only): [x, z, yaw, strides] for each walker.
@@ -355,9 +381,10 @@ export class FigureSet {
       this.walking = !!cue?.guardian;
       if (cue?.guardian) this.walk('guardian', ...cue.guardian);
     }
-    for (const eye of this.night) eye.visible = daylight < 0.4;
-    this.cold.color.copy(COLD).multiplyScalar(3.3 * (1 - daylight));
-    this.shine.color.copy(WARM).multiplyScalar(daylight < 0.4 ? 1.15 * (1 - daylight) : 0);
+    const lit = eyesLit(daylight) * (1 - daylight);
+    for (const eye of this.night) eye.visible = lit > 0;
+    this.cold.color.copy(COLD).multiplyScalar(3.3 * lit);
+    this.shine.color.copy(WARM).multiplyScalar(1.15 * lit);
   }
 }
 const COLD = new Color('#c4d48a');

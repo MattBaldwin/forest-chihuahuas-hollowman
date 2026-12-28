@@ -20,6 +20,20 @@ def save(path, data, names, parents, heads, W):
     print(os.path.basename(path), "has", len(names), "joints")
 
 
+def shared(q, index, W, rounds, free):
+    """The weights W, evened out between neighbours; `free` (of the points) says how much of the way."""
+    _, own, same = np.unique(q.round(5), axis=0, return_index=True, return_inverse=True)
+    same = same.ravel()
+    f = same[np.array(index).reshape(-1, 3)]
+    a, b = np.concatenate([f, f[:, [1, 2, 0]]]).ravel(), np.concatenate([f[:, [1, 2, 0]], f]).ravel()
+    w, count = W[own], np.maximum(np.bincount(a, minlength=len(own)), 1)[:, None]
+    much = free(q[own])[:, None]
+    for _ in range(rounds):
+        near = np.stack([np.bincount(a, w[b, k], len(own)) for k in range(w.shape[1])], 1) / count
+        w += much * (near - w)
+    return w[same]
+
+
 def pieces(data):
     out, i = {}, 0
     for name, n, _ in data["pieces"]:
@@ -60,6 +74,9 @@ def hollowed(path):
             up_ = smooth(0.07, 0.13, q[ids, 1])[:, None]
             v = up_ * np.array([n == "shin.l" for n in names]) + (1 - up_) * np.array([n == "foot.l" for n in names])
         W[ids] = v + 1e-9 * np.array([n == "hips" for n in names])
+    # Sleeve and side share their pull under the arm, or the cloth between them stretches into a web.
+    W /= W.sum(1)[:, None]
+    W[part["jacket"]] = shared(q, data["index"], W, 10, lambda at: 0.7 * smooth(0.90, 1.00, at[:, 1]))[part["jacket"]]
     up = {n: H.bones[n][2] for n in names}
     parents = [-1 if up[n] is None else names.index(into(up[n])) for n in names]
     save(path, data, names, parents, [J[n][0] - np.array([0, down, 0]) for n in names], W)
@@ -114,16 +131,8 @@ def guardian(path):
     coat = part["coat"]
     # neighbours share their pull, so haunch and shoulder roll over in a curve and don't crease
     W /= W.sum(1)[:, None]
-    _, own, same = np.unique(q.round(5), axis=0, return_index=True, return_inverse=True)
-    same = same.ravel()
-    f = same[np.array(data["index"]).reshape(-1, 3)]
-    a, b = np.concatenate([f, f[:, [1, 2, 0]]]).ravel(), np.concatenate([f[:, [1, 2, 0]], f]).ravel()
-    w, count = W[own], np.maximum(np.bincount(a, minlength=len(own)), 1)[:, None]
-    free = 0.6 * smooth(0.060, 0.090, q[own, 1]) * smooth(0.240, 0.215, q[own, 1])
-    for _ in range(8):
-        near = np.stack([np.bincount(a, w[b, k], len(own)) for k in range(w.shape[1])], 1) / count
-        w += free[:, None] * (near - w)
-    W[coat] = w[same][coat]
+    free = lambda at: 0.6 * smooth(0.060, 0.090, at[:, 1]) * smooth(0.240, 0.215, at[:, 1])
+    W[coat] = shared(q, data["index"], W, 8, free)[coat]
     for kind in ("stone", "fur"):  # the cord goes with the fur under it
         W[part[kind]] = W[coat][cKDTree(q[coat]).query(q[part[kind]])[1]]
     for kind in ("eye0", "eye1"):

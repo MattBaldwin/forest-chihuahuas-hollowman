@@ -9,6 +9,7 @@ import {
   Vector3,
 } from 'three';
 import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
+import { Aside } from './aside';
 import { Carry } from './carry';
 import { fights, felled } from './fighting';
 import { Lying } from './lying';
@@ -38,6 +39,8 @@ interface Foot {
   shin: Object3D;
   foot: Object3D;
   sole: Sole;
+  /** Its clip's place in the model's own space, on the ground. */
+  own: Vector2;
   /** Its clip's place this frame, and the way it points. */
   ankle: Vector3;
   turn: Quaternion;
@@ -58,6 +61,8 @@ interface Foot {
   goal: number;
   lasts: number;
   from: { x: number; z: number; yaw: number };
+  /** How far ahead of its clip's place a step of its own comes down (metres). */
+  aim: Vector2;
   drawn: Vector3;
   /** Where its ankle was as it left the ground. */
   left: Vector3;
@@ -98,14 +103,27 @@ const TURNING = [0.24, 0.16] as const;
 const OPENS = [0.55, 0.75] as const;
 /** No two are quite alike: by so much, of either. */
 const VARIES = 0.14;
+/**
+ * How much of a thigh's way back, and of its way forward, the shirt's back goes along with; and how
+ * far back a thigh goes before it touches the shirt (radians).
+ */
+const TAIL = { back: 0.9, fore: 0.3, slack: 0.16 };
+
 /** The hips swing with each, and the shoulders against them (radians). */
 const SWAYS = 0.09;
 /** Two calves in their trousers touch at about this, from middle to middle (metres). */
-const BRUSH = 0.135;
+const BRUSH = 0.145;
 /** From here on one gives way to the other. */
 const NEARS = 0.2;
 /** How far the chest may trail in a turn to the left (radians). */
 const LEFT = 0.8;
+/** For so long after a hard turn at a jog (seconds) its steps are shorter, by so much of what they are. */
+const TIGHT = 0.3;
+const SHORTER = 0.4;
+/** And how much of what the hips are behind they still are when one of those lands. */
+const SOON = 0.5;
+/** Drawn along sideways, a foot stands until it is so far behind, and comes down so far ahead (metres). */
+const SIDLES = 0.11;
 /** The least one foot passes beside the other (metres). */
 const APART = 0.13;
 
@@ -147,6 +165,10 @@ export class Carriage extends Bone {
   private still = 0;
   /** Seconds since it last turned hard on the move. */
   private since = 9;
+  /** How fast it has just been going (metres a second). */
+  private pace = 0;
+  /** How much shorter its steps are, for a hard turn at a jog (0 to 1). */
+  private short = 0;
   /** How far the body is held to the ground by its lower foot: all the way at rest, not at all in a stride. */
   private held = 1;
   private sink = 0;
@@ -182,6 +204,17 @@ export class Carriage extends Bone {
 
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
+    this.poses();
+  }
+
+  /** The flashlight's hold asks for this before it lays the arm over the body. */
+  poseBody(): void {
+    if (this.position.x !== 0) return;
+    this.parent?.updateWorldMatrix(true, false);
+    this.poses();
+  }
+
+  private poses(): void {
     if (this.position.x !== 0 || !this.parent?.parent) return;
     this.position.x = 1;
     this.give(this.parent);
@@ -274,7 +307,16 @@ export class Carriage extends Bone {
       hand: get('Hand.R'),
     });
     get('Hand.R').add(this.carry);
-    const ends = ['Pack', 'Hem.L', 'Hem.R'].map((name) =>
+    get('Hand.L').add(
+      new Aside({
+        hips: this.bones.hips,
+        shoulders: [this.bones.arm, get('UpperArm.R')],
+        upper: this.bones.arm,
+        fore: this.bones.forearm,
+        hand: this.bones.hand,
+      }),
+    );
+    const ends = ['Pack', 'Tail', 'Hem.L', 'Hem.R'].map((name) =>
       model.getObjectByName(PropertyBinding.sanitizeNodeName(name)),
     );
     if (ends.every((bone) => bone))
@@ -288,6 +330,7 @@ export class Carriage extends Bone {
       shin: get(`LowerLeg.${side}`),
       foot: get(`Foot.${side}`),
       sole: this.soles[i]!,
+      own: new Vector2(),
       ankle: new Vector3(),
       turn: new Quaternion(),
       heading: 0,
@@ -302,6 +345,7 @@ export class Carriage extends Bone {
       goal: 0,
       lasts: STEP,
       from: { x: 0, z: 0, yaw: 0 },
+      aim: new Vector2(),
       drawn: new Vector3(),
       left: new Vector3(),
       peel: 0,
@@ -355,8 +399,15 @@ export class Carriage extends Bone {
         Object.assign(f, { x: 0, z: 0, yaw: 0, on: -1, step: -1, peel: 0, short: 0 });
     } else this.heading += turned;
     this.spins = fresh ? 0 : MathUtils.damp(this.spins, turned / dt, 20, dt);
+    // (It brakes in a corner: that does not make a jog a walk.)
+    this.pace = Math.max(speed, fresh ? 0 : this.pace - 4 * dt);
     this.since = !fresh && speed > 0.5 && Math.abs(turned) > 3 * dt ? 0 : this.since + dt;
-    this.still = speed < 0.12 ? this.still + (fresh ? 1 : dt) : 0;
+    const jogs = MathUtils.smoothstep(this.pace, 2.6, 3.4);
+    this.short = fresh ? 0 : MathUtils.damp(this.short, this.since < TIGHT ? jogs : 0, 14, dt);
+    // Pressed along a woodpile a body still goes sideways a little, but its clip has stopped walking.
+    const strode = this.strode(model, fresh ? 0 : dt);
+    const slides = speed < 1.2 && strode < 0.5 * speed;
+    this.still = speed < 0.12 || slides ? this.still + (fresh ? 1 : dt) : 0;
 
     // Bent double (a roll, a fall), the body is not this one's to carry.
     up.set(0, 1, 0).transformDirection(hips.matrixWorld);
@@ -424,7 +475,7 @@ export class Carriage extends Bone {
     this.wide *= fresh ? 0 : Math.exp(-9 * span);
     const headLag = within(lag(this.headYaw, 0.45), chestLag, 0.75);
 
-    const runs = !fresh && share > 0.99 && aloft < 0.5 && speed > 0.5 && speed < 3;
+    const runs = !fresh && share > 0.99 && aloft < 0.5 && speed > 0.5 && this.pace < 3;
     if (this.scurry.on && !runs) this.yields();
     // A foot that points well off the new way, or, just after a turn in a crouch, that its
     // clip has left far behind. (Never in a plain gait: the feet are its clip's there.)
@@ -526,7 +577,7 @@ export class Carriage extends Bone {
             this.scurry.on ? 0.4 : 0,
             MathUtils.smoothstep(Math.max(...feet.map((f) => Math.abs(f.yaw))), 0.4, 1),
           );
-    const deepest = 0.05 + 0.065 * hard;
+    const deepest = 0.05 + 0.065 * hard * (1 - jogs);
     const sinks = Math.min(
       need,
       deepest,
@@ -624,6 +675,19 @@ export class Carriage extends Bone {
   get scurries(): boolean {
     return this.scurry.on;
   }
+
+  /** How fast its clip moves the feet to and fro under the body (metres a second), evened out. */
+  private strode(model: Object3D, dt: number): number {
+    let far = 0;
+    for (const f of this.feet) {
+      model.worldToLocal(ankle.setFromMatrixPosition(f.foot.matrixWorld));
+      far += Math.hypot(ankle.x - f.own.x, ankle.z - f.own.y) / 2;
+      f.own.set(ankle.x, ankle.z);
+    }
+    const now = dt > 0 ? (far * sized.setFromMatrixScale(model.matrixWorld).x) / dt : 0;
+    return (this.goes = dt > 0 ? MathUtils.damp(this.goes, now, 14, dt) : 0);
+  }
+  private goes = 0;
 
   /** How far a foot is from under its hip, along the ground. */
   private gone(f: Foot): number {
@@ -736,11 +800,12 @@ export class Carriage extends Bone {
   /** Where the leg in the air would brush the other, it goes further out, knee and foot. */
   private part(share: number): void {
     const [a, b] = this.feet as [Foot, Foot];
-    const f = a.on < 0 ? a : b;
+    const late = this.short > 0.5 && a.on < 0 && b.on < 0 && a.step < 0 && b.step >= 0;
+    const f = a.on < 0 && !late ? a : b;
     if (f.on >= 0 || share < 1) return;
     const other = f === a ? b : a;
     // (A little each frame: a foot that jumps is worse than two calves that touch.)
-    let left = 0.14;
+    let left = 0.2;
     for (let tries = 0; tries < 4; tries++) {
       const from = this.still > 0 ? BRUSH : NEARS;
       let least = from;
@@ -789,7 +854,7 @@ export class Carriage extends Bone {
     dt: number,
     fresh: boolean,
   ): void {
-    const [pack, ...hems] = this.loose;
+    const [pack, tail, ...hems] = this.loose;
     if (!pack) return;
     const behind = (bone: Object3D, rise: Spring, yaw: Spring) => {
       const { elements: m } = bone.matrixWorld;
@@ -819,6 +884,24 @@ export class Carriage extends Bone {
       hem.bone.quaternion.copy(hem.turn).multiply(was);
       hem.bone.scale.set(flare, 1, flare);
     }
+    // The shirt's back hangs from the hips: a thigh that goes back lifts it, and under thighs folded
+    // forward it lies on the seat.
+    if (!tail) return;
+    // (Its rest turns the hips' own axes to the model's.)
+    hips.matrixWorld.decompose(shift, was, sized);
+    was.multiply(tail.turn).invert();
+    const [back, fore] = this.feet
+      .map((f) => {
+        const { elements: m } = f.thigh.matrixWorld;
+        shift.set(m[4]!, m[5]!, m[6]!).normalize().applyQuaternion(was);
+        return Math.atan2(shift.z, -shift.y);
+      })
+      .sort((a, b) => a - b) as [number, number];
+    const turns = Math.min(0, back + TAIL.slack) * TAIL.back + Math.max(0, fore) * TAIL.fore;
+    tail.bone.quaternion
+      .copy(tail.turn)
+      .multiply(was.setFromEuler(bend.set(-turns, 0.8 * sway, 0)));
+    tail.bone.scale.set(flare, 1, flare);
   }
 
   /** How high an end of a sole is over the ground as drawn, in its clip. */
@@ -886,7 +969,9 @@ export class Carriage extends Bone {
       if (f.on >= 0) this.lift(f, false);
       // In the air it goes round with the hips, not with the heading, which turns in a blink; a step
       // of its own goes to the heading it was given.
-      const to = f.step >= 0 && f.extra ? f.goal - this.heading : lag;
+      // (Where they will be, once a hard turn at a jog has it down.)
+      const to =
+        f.step >= 0 && f.extra ? f.goal - this.heading : lag * (1 - (1 - SOON) * this.short);
       let from = 0;
       let aside = 0;
       if (f.step >= 0) {
@@ -908,12 +993,18 @@ export class Carriage extends Bone {
         }
       }
       const [px, pz] = [f.ankle.x - rootX, f.ankle.z - rootZ];
-      const [c, n] = [Math.cos(to) - 1, Math.sin(to)];
+      const reach = 1 - SHORTER * this.short;
+      const [c, n] = [Math.cos(to) * reach - 1, Math.sin(to) * reach];
       // A step of its own leaves from where the foot stood, however the clip is turned meanwhile.
-      const own = f.step >= 0 && f.extra;
+      const own = lands || (f.step >= 0 && f.extra);
       const [fx, fz] = own ? [f.left.x - f.ankle.x, f.left.z - f.ankle.z] : [f.from.x, f.from.z];
       f.x = fx * from + (px * c + pz * n) * (1 - from);
       f.z = fz * from + (pz * c - px * n) * (1 - from);
+      if (own) {
+        if (speed < 0.12) f.aim.multiplyScalar(Math.exp(-15 * dt));
+        f.x += f.aim.x * (1 - from);
+        f.z += f.aim.y * (1 - from);
+      }
       f.yaw = f.from.yaw * from + to * (1 - from);
       if (aside) {
         // Round the foot that stands, not over it.
@@ -946,7 +1037,9 @@ export class Carriage extends Bone {
         own;
       // (Not all at once: it may just have been let go anywhere.)
       const eased = f.step < 0 ? 1 : MathUtils.smoothstep(f.step, 0, 0.18);
-      const much = MathUtils.clamp(APART - across, 0, 0.3) * eased * own * share;
+      // With both in the air, at a jog, the one that has just left the ground gives way.
+      const first = f.step < 0 && other.on < 0 && other.step >= 0 ? 1 - this.short : 1;
+      const much = MathUtils.clamp(APART - across, 0, 0.3) * eased * first * own * share;
       f.x += Math.cos(way) * much;
       f.z -= Math.sin(way) * much;
     }
@@ -1041,6 +1134,7 @@ export class Carriage extends Bone {
       f = o - i < 0.3 && i > 0.1 ? inner : outer;
       goal = lead - way * Math.max(0, f === inner ? o - opens : i);
     }
+    if (!turns && waits && this.sidles(vx, vz)) return;
     // (One set down ahead is short for a moment only: the body comes over it.)
     hip.setFromMatrixPosition(f.thigh.matrixWorld);
     const ahead = (f.drawn.x - hip.x) * vx + (f.drawn.z - hip.z) * vz > 0;
@@ -1048,10 +1142,35 @@ export class Carriage extends Bone {
     // Walking off again, the other must stand, and its clip not be about to lift it.
     const other = f === a ? b : a;
     if (!waits && (other.on < 0 || other.high > 0.035) && !(strained && f.short > 0.12)) return;
-    if (f.on < 0 || (off(f) < (waits ? 0.045 : 0.45) && !strained && !(turns && waits))) return;
+    if (f.on < 0 || (off(f) < (waits ? 0.065 : 0.45) && !strained && !(turns && waits))) return;
     this.lift(f, true);
     f.goal = this.heading + goal;
     f.lasts = lasts;
+  }
+
+  /**
+   * Drawn along sideways without walking: the foot on that side goes first and the other closes up
+   * to it, and then both stand until the body is over them again. Says whether that is what it does.
+   */
+  private sidles(vx: number, vz: number): boolean {
+    const speed = Math.hypot(vx, vz);
+    if (speed < 0.12) return false;
+    const along = (at: { x: number; z: number }) => (at.x * vx + at.z * vz) / speed;
+    const [a, b] = this.feet as [Foot, Foot];
+    const lead = along(a.drawn) > along(b.drawn) ? a : b;
+    const other = lead === a ? b : a;
+    const [first, last] = [along(lead), along(other)];
+    const closes = last < first - 0.05;
+    if (!closes && first > -SIDLES) return true;
+    const f = closes ? other : lead;
+    if (f.on < 0) return true;
+    this.lift(f, true);
+    f.goal = this.heading;
+    // (The faster it is drawn, the quicker: else the body would be gone before the other came.)
+    f.lasts = MathUtils.clamp(0.13 / speed, 0.15, STEP);
+    const to = closes ? first - speed * f.lasts : SIDLES;
+    f.aim.set((vx / speed) * to, (vz / speed) * to);
+    return true;
   }
 
   private lift(f: Foot, extra: boolean): void {
@@ -1061,6 +1180,7 @@ export class Carriage extends Bone {
     f.extra = extra;
     f.lasts = STEP;
     f.clear.set(0, 0, 0);
+    f.aim.set(0, 0);
     f.left.set(f.ankle.x + f.x, 0, f.ankle.z + f.z);
     f.from.x = f.x;
     f.from.z = f.z;
@@ -1078,6 +1198,7 @@ const UP = new Vector3(0, 1, 0);
 const up = new Vector3();
 const lean = new Vector3();
 const shift = new Vector3();
+const sized = new Vector3();
 const pivot = new Vector3();
 const hip = new Vector3();
 const knee = new Vector3();

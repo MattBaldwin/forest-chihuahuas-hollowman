@@ -23,6 +23,7 @@ import {
   InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
+  MathUtils,
   Matrix4,
   MeshBasicMaterial,
   OneFactor,
@@ -46,6 +47,8 @@ export interface Footprint {
   slopeZ?: number;
   /** Half the footprint's width (metres), before the blob's soft edge. */
   radius: number;
+  /** How far apart the feet stand, if both are down and have shades of their own (metres). */
+  apart?: number;
   /** How far the caster's lowest point is above the ground (metres; ≤ 0 standing on it). */
   height: number;
 }
@@ -60,6 +63,13 @@ export const CONTACT_SHADOW = {
   fadeHeight: 1.2,
   /** How much wider it grows per metre of height (a higher caster's shadow is softer). */
   growPerMetre: 0.5,
+  /**
+   * Both feet down and set wide apart, as in a lunge: from this far to that (metres), the blob gives
+   * way to this share. Its dark middle would lie between them, where nobody stands (#326).
+   */
+  wideFrom: 0.7,
+  wideTo: 0.95,
+  wideShare: 0.25,
   /** Lift off the terrain as drawn (metres). */
   lift: 0.004,
   /**
@@ -218,9 +228,12 @@ export class ContactShadows {
   add(f: Footprint): void {
     if (this.count >= this.capacity) return;
     if (!Number.isFinite(f.ground) || !Number.isFinite(f.x) || !Number.isFinite(f.z)) return;
-    const k = contactShadowStrength(f.height, Math.hypot(f.x - this.eye.x, f.z - this.eye.z));
-    if (k <= 0) return;
     const T = CONTACT_SHADOW;
+    const wide = MathUtils.smoothstep(f.apart ?? 0, T.wideFrom, T.wideTo);
+    const k =
+      contactShadowStrength(f.height, Math.hypot(f.x - this.eye.x, f.z - this.eye.z)) *
+      MathUtils.lerp(1, T.wideShare, wide);
+    if (k <= 0) return;
     const lift = Math.max(0, f.height);
     const size = 2 * f.radius * T.spread * (1 + T.growPerMetre * lift);
     const i = this.count++;

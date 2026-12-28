@@ -30,6 +30,7 @@ import type { Body } from './body';
 import { fitFalls, type Lies } from './falls';
 import { Lying } from './lying';
 import { felled } from './fighting';
+import { eyesLit } from './painted';
 import { BodyMesh, putAway, Soles } from './player';
 
 /** Whose bone each joint of the sculpted Hollowed goes with. */
@@ -296,7 +297,7 @@ export const coldLight = (): MeshBasicMaterial => new MeshBasicMaterial({ color:
 const COLD = new Color('#c4d48a');
 /** Only at night: by day the painted eyes show. */
 export function shineCold(light: MeshBasicMaterial, daylight: number): void {
-  light.color.copy(COLD).multiplyScalar(daylight < 0.4 ? 3.3 * (1 - daylight) : 0);
+  light.color.copy(COLD).multiplyScalar(3.3 * (1 - daylight) * eyesLit(daylight));
 }
 
 /** The Hollowed on the game's skeleton (#326): every clip a player has, blows and falls among them. */

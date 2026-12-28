@@ -811,6 +811,7 @@ export class CharacterView {
     const crossed = o < 1 !== this.opacityNow < 1;
     this.opacityNow = o;
     this.model.visible = o > 0.001;
+    this.model.userData.opacity = o; // for the shades of its own under its feet
     if (crossed) {
       this.showDepthTwins(o < 1);
       this.drawAfterGround(o >= 1);
@@ -1235,7 +1236,9 @@ export class CharacterView {
       out.height = Number.POSITIVE_INFINITY;
       return out;
     }
-    return this.contact.footprint(this.model, this.groundAt, this.drawnMode === 'AIRBORNE', out);
+    this.contact.footprint(this.model, this.groundAt, this.drawnMode === 'AIRBORNE', out);
+    out.apart = (this.model.userData.stance as number | undefined) ?? 0;
+    return out;
   }
 
   /** The model's ground-contact offset this frame (metres; for tests and debugging). */
