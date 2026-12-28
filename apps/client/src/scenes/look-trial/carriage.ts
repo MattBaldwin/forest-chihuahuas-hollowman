@@ -16,7 +16,6 @@ import { underfoot } from './footing';
 import { level, type Runner, Scurry } from './scurry';
 import type { Rising } from './rising';
 import { Spring } from './spring';
-import { Stance } from './stance';
 
 /** Heel and ball of a foot, in its bone's own space: what it stands on. */
 export type Sole = readonly [heel: Vector3, ball: Vector3];
@@ -152,12 +151,10 @@ export class Carriage extends Bone {
   private held = 1;
   private sink = 0;
   private breath = 0;
-  /** Standing, it steps round to face the light. */
-  private readonly stance = new Stance();
+  /** How fast the heading turns (radians a second), evened out over a few frames. */
+  private spins = 0;
   private chance = 326;
-  /** Where the head looks, from the heading: at what the light is on. */
-  private readonly gaze = new Spring(16, 1);
-  /** How it holds the flashlight away from where it faces. */
+  /** How the flashlight comes up when it is switched on. */
   carry: Carry | null = null;
   private winded = 0;
   /** The pack rides the back and the hem the hips: both late, up and down as well as round. */
@@ -186,7 +183,7 @@ export class Carriage extends Bone {
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
     if (this.position.x !== 0 || !this.parent?.parent) return;
-    this.position.x = 1; // (first: the stance updates the matrices from the root down)
+    this.position.x = 1;
     this.give(this.parent);
   }
 
@@ -208,7 +205,6 @@ export class Carriage extends Bone {
       if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
       return;
     }
-    this.stance.off *= Math.exp(-30 * dt);
     if (!this.bones) this.find(model);
     if (this.fight === 1) {
       this.last.t = -1; // it begins afresh from wherever that leaves it
@@ -273,8 +269,6 @@ export class Carriage extends Bone {
       hand: get(BONES.hand),
     };
     this.carry = new Carry({
-      hips: this.bones.hips,
-      other: this.bones.arm,
       upper: get('UpperArm.R'),
       fore: get('LowerArm.R'),
       hand: get('Hand.R'),
@@ -347,8 +341,6 @@ export class Carriage extends Bone {
     const vx = fresh ? 0 : (x - last.x) / dt;
     const vz = fresh ? 0 : (z - last.z) / dt;
     const speed = Math.hypot(vx, vz);
-    const travels = speed < 0.12 ? null : Math.atan2(vx, vz);
-    this.stance.turn(model, fresh ? 0 : dt, travels, this.carry!.light);
     const facing = Math.atan2(e[8]!, e[10]!);
     const turned = wrap(facing - last.yaw);
     Object.assign(last, { x, z, yaw: facing, t });
@@ -362,6 +354,7 @@ export class Carriage extends Bone {
       for (const f of feet)
         Object.assign(f, { x: 0, z: 0, yaw: 0, on: -1, step: -1, peel: 0, short: 0 });
     } else this.heading += turned;
+    this.spins = fresh ? 0 : MathUtils.damp(this.spins, turned / dt, 20, dt);
     this.since = !fresh && speed > 0.5 && Math.abs(turned) > 3 * dt ? 0 : this.since + dt;
     this.still = speed < 0.12 ? this.still + (fresh ? 1 : dt) : 0;
 
@@ -408,7 +401,6 @@ export class Carriage extends Bone {
       0.2,
       0.34,
     );
-    this.stance.low = low;
     // Its limit is a soft one there: a hard stop drags it round as fast as the rules turn.
     const lag = (s: Spring, most: number, soft = 2.3) => {
       const behind = s.to(this.heading, span * (1 - 0.45 * low)) - this.heading;
@@ -426,20 +418,11 @@ export class Carriage extends Bone {
     let chestLag = within(lag(this.chestYaw, 0.7, 1.25), hipLag, 0.75);
     // It is in the right hand, so a turn to the left takes it across: there, for a moment, the back
     // gives more than that.
-    chestLag = Math.max(chestLag, -LEFT - 3 * low);
+    chestLag = Math.max(chestLag, -LEFT - 3 * low * (1 - this.held));
     hipLag = Math.max(hipLag, chestLag - 1 - 3 * low);
-    this.carry!.begin(facing, this.stance.off, span, share, fresh);
-    const chestTo = chestLag + this.carry!.turn * share;
-    chestLag = MathUtils.clamp(
-      chestTo,
-      Math.min(chestLag, hipLag - 0.9),
-      Math.max(chestLag, hipLag + 0.9),
-    );
-    const lit = this.carry!.light;
-    const at = lit === null ? 0 : MathUtils.clamp(wrap(lit - facing), -1.3, 1.3);
-    if (fresh) this.gaze.set(0);
-    const looks = this.gaze.to(at, span) * 0.8 * this.held * share;
-    const headLag = within(lag(this.headYaw, 0.45) + looks, chestLag, 0.75);
+    this.carry!.begin(facing, span, share, fresh);
+    this.wide *= fresh ? 0 : Math.exp(-9 * span);
+    const headLag = within(lag(this.headYaw, 0.45), chestLag, 0.75);
 
     const runs = !fresh && share > 0.99 && aloft < 0.5 && speed > 0.5 && speed < 3;
     if (this.scurry.on && !runs) this.yields();
@@ -609,7 +592,7 @@ export class Carriage extends Bone {
     spin(torso, chest, tilt * 0.3, -0.062 * air - 3.2 * sag, side);
     ahead.set(Math.sin(facing), 0, Math.cos(facing));
     spin(left, 0, 0, 0.1 * air + 5 * sag, ahead);
-    spin(right, 0.4 * this.carry!.reach * share, 0, -0.1 * air - 5 * sag, ahead);
+    spin(right, 0, 0, -0.1 * air - 5 * sag, ahead);
     // The free arm is left behind, and swings on.
     spin(arm, 0, -tilt * 1.1, 0);
     // The clips leave its palm half up, as if it begged. Turned in along the whole forearm, the hand
@@ -627,6 +610,15 @@ export class Carriage extends Bone {
     spin(head, gaze, -tilt * 0.35, 0.024 * air + 2 * sag + idle * 0.03 * Math.sin(t * 0.47), side);
     this.carry!.hung();
     this.swing(torso, hips, facing, tilt, span, fresh);
+  }
+
+  private wide = 0;
+  /**
+   * How far behind the shoulders are, for the arm that goes out round them: out at once, but back in
+   * no faster than an arm, though a turn on the move ends between two frames.
+   */
+  widens(trails: number): number {
+    return (this.wide = Math.max(this.wide, trails));
   }
 
   get scurries(): boolean {
@@ -1029,7 +1021,7 @@ export class Carriage extends Bone {
     if (this.feet.some((f) => f.step >= 0 && f.extra)) return;
     const waits = this.still > 0.07;
     // It goes to where the body will face once it is down.
-    const lead = waits ? this.stance.comes(TURNING[0]) : 0;
+    const lead = waits ? this.spins * TURNING[0] : 0;
     const off = (f: Foot) => Math.hypot(f.x, f.z) + (waits ? 0.16 : 0.34) * Math.abs(f.yaw);
     const [a, b] = this.feet as [Foot, Foot];
     let f = off(a) > off(b) ? a : b;

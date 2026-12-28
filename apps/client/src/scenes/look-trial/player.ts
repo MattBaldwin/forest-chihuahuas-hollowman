@@ -143,8 +143,7 @@ export const GRIP = {
     ...HOLD_TUNING.forearm,
     // It leans out from the elbow, or from behind the player's own ribs hide the hand and the light.
     get inward(): number {
-      const out = 0.6 * (1 - (holder?.running() ?? 0));
-      return -out * (holder?.carriage()?.carry?.squarely ?? 1);
+      return -0.6 * (1 - (holder?.running() ?? 0));
     },
     get slack(): number {
       // (Read as the hold begins to pose the arm, and only then.)
@@ -159,16 +158,16 @@ export const GRIP = {
     get out(): number {
       const back = MathUtils.smoothstep(-(holder?.swing() ?? 0), -0.18, 0.35);
       const run = holder?.running() ?? 0;
-      const out =
+      return (
         0.4 +
         0.1 * run +
         0.42 * back * (1 - run) +
-        2.2 * MathUtils.smoothstep(holder?.trails() ?? 0, 0.14, 0.7);
-      return holder?.carriage()?.carry?.goesOut(out) ?? out;
+        2.2 * MathUtils.smoothstep(holder?.trails() ?? 0, 0.14, 0.7)
+      );
     },
     get forward(): number {
       const run = holder?.running() ?? 0;
-      const least = -0.45 + 0.2 * run + 0.4 * (holder?.carriage()?.carry?.leftward ?? 0);
+      const least = -0.45 + 0.2 * run;
       return 0.2 + 0.3 * run + PUMP * Math.max(least, holder?.swing() ?? 0);
     },
   },
@@ -290,7 +289,9 @@ class FistSkeleton extends Skeleton {
     const line = at('UpperArmL', arm.across).sub(at('UpperArmR', arm.from));
     const e = this.carriage()!.parent!.matrixWorld.elements;
     // The line from the right shoulder to the left, against the model's own.
-    return Math.atan2(line.x * e[8]! + line.z * e[10]!, line.x * e[0]! + line.z * e[2]!);
+    return this.carriage()!.widens(
+      Math.atan2(line.x * e[8]! + line.z * e[10]!, line.x * e[0]! + line.z * e[2]!),
+    );
   }
 
   /** 0 with the arms hanging, 1 with the free elbow bent as it is at a run. */

@@ -1834,7 +1834,8 @@ export function createGameScene({
         h.hand.update();
         const yaw = view.root.rotation.y;
         if (h.id === session.welcome?.entityId) {
-          // The local beam points at what the crosshair is on (#273: 20 m out along the view on
+          // The local beam goes the way the body faces (ADR 0092), as far up or down as what the
+          // crosshair is on (#273: 20 m out along the view on
           // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlight.shown(simLightOn(h.id), time);
           setLightShown(h.flashlight.on);

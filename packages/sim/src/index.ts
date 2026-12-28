@@ -160,6 +160,7 @@ export {
   forwardFromYaw,
   rightFromYaw,
   stepMover,
+  turnTowards,
   type MovementConfig,
   type MoverResult,
   type MoverState,
