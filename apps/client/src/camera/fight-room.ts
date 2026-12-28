@@ -64,6 +64,9 @@ const HEAD_TOP = 0.93;
 /** The picture goes down no further than this for a head, nor the player's shoes below that. */
 const MOST_DOWN = 0.5;
 const SHOES_LOW = -0.86;
+/** How fast that comes, and goes again: they stoop and rise with every blow (1/s). */
+const HEADS_COME = 5.5;
+const HEADS_BACK = 1.5;
 /** How soft the controls' upper edge is, so that nothing jumps as someone crosses it. */
 const SOFT = 0.25;
 
@@ -78,6 +81,14 @@ export class FightRoom {
   readonly want = new Float64Array(5);
   /** How tall the nearest and the second one are (m). */
   readonly tall = new Float64Array(2).fill(HAIR);
+  /**
+   * How far the picture has come down for a tall one's head, and how fast; [2]: seconds since the
+   * last frame. Eased here, not in the camera: V8 fits only so much into its update, and one more
+   * small call there put the numbers of another on the heap (`frame-allocations.test.ts`).
+   */
+  readonly down = new Float64Array(3);
+  /** Whether it has, or is about to. */
+  private lowers = false;
   /** [0]: how far up the picture is by now, whatever is asked of it. */
   readonly up = new Float64Array(1);
   /** [0]: how far to a side of the player the nearest stands, off the view's line, or before them (0..1). */
@@ -112,7 +123,21 @@ export class FightRoom {
     other: Standing | null,
     thumbs: Readonly<Thumbs>,
   ): void {
-    const { want, at, from } = this;
+    const { want, at, from, down } = this;
+    // Towards what the last frame asked for: a critically damped spring's exact answer.
+    if (this.lowers) {
+      const goal = want[4]!;
+      const rate = goal > down[0]! ? HEADS_COME : HEADS_BACK;
+      const off = down[0]! - goal;
+      const pull = down[1]! + rate * off;
+      const fade = Math.exp(-rate * down[2]!);
+      down[0] = goal + (off + pull * down[2]!) * fade;
+      down[1] = (down[1]! - rate * pull * down[2]!) * fade;
+      if (goal === 0 && Math.abs(down[0]) < 1e-3) {
+        down[0] = down[1] = 0;
+        this.lowers = false;
+      }
+    }
     want.fill(0);
     want[3] = MOST_UP;
     this.beside[0] = 1;
@@ -165,16 +190,17 @@ export class FightRoom {
     }
     want[1] = lift;
     // Down again, as far as it takes for the tallest head: a blow is seen coming up there.
-    let down = 0;
+    let lower = 0;
     for (let k = 0; k < 2; k++) {
       const who = k === 0 ? other : foe;
       if (!who) continue;
       this.place(side, who);
       const counts = at[4]! * (k === 0 ? this.share(who, player) : 1);
-      down = Math.max(down, (this.head(who, 1 - k) + lift - HEAD_TOP) * counts);
+      lower = Math.max(lower, (this.head(who, 1 - k) + lift - HEAD_TOP) * counts);
     }
-    down = Math.min(down, MOST_DOWN, Math.max(0, mineShoes + lift - SHOES_LOW));
-    want[4] = down;
+    lower = Math.min(lower, MOST_DOWN, Math.max(0, mineShoes + lift - SHOES_LOW));
+    want[4] = lower;
+    if (lower > 0) this.lowers = true;
     let slide = 0;
     for (let k = 0; k < 2; k++) {
       const who = k === 0 ? other : foe;
@@ -182,11 +208,11 @@ export class FightRoom {
       this.place(side, who);
       const x = at[0]!;
       const breadth = at[1]!;
-      const waist = (at[2]! + at[3]!) / 2 + lift - down;
+      const waist = (at[2]! + at[3]!) / 2 + lift - lower;
       const counts = at[4]! * (k === 0 ? this.share(who, player) : 1);
       if (counts <= 0) continue;
       // Whatever is still beside the controls keeps clear of them, the buttons before the stick.
-      const shoes = at[5]! + lift - down;
+      const shoes = at[5]! + lift - lower;
       const byButtons = 1 - between(thumbs.buttonsTop - SOFT / 2, thumbs.buttonsTop, shoes);
       const byStick = 1 - between(thumbs.stickTop, thumbs.stickTop + SOFT, waist);
       const high = EDGE - (EDGE - thumbs.buttons) * byButtons - breadth;
@@ -197,14 +223,14 @@ export class FightRoom {
     // The picture comes up slowly. In a sprint it would be two seconds before the player was over the
     // buttons, and they ran on under them: there the player stays clear beside them.
     const over =
-      between(thumbs.buttonsTop - SOFT, thumbs.buttonsTop, mineLow + lift - down) *
+      between(thumbs.buttonsTop - SOFT, thumbs.buttonsTop, mineLow + lift - lower) *
       (1 - this.sprint[0]!);
     const inner = Math.max(mine, thumbs.buttons - mineWide);
     const room = inner + (Math.max(inner, aside) - inner) * over;
     // Whatever the others ask, the player comes clear of the column, unless they stand above it, or
     // for the moment of a leap or a dodge: there the one they strike at has to stay in the picture.
     // (By where the picture is, not by where it is asked to go: it may not get there.)
-    const now = Math.min(lift, this.up[0]!) - down;
+    const now = Math.min(lift, this.up[0]!) - lower;
     const low = between(thumbs.lowTop - SOFT / 4, thumbs.lowTop, mineShoes + now);
     const column = thumbs.low + (thumbs.column - thumbs.low) * low - mineWide;
     const above = Math.max(
@@ -225,7 +251,7 @@ export class FightRoom {
     const shows = 1 - this.gone[0]! * this.given[0]!;
     slide *= shows;
     want[1] = lift * shows;
-    want[4] = down * shows;
+    want[4] = lower * shows;
     want[0] = Math.min(MOST_ASIDE, Math.max(-MOST_ASIDE, slide));
     // How much further back it takes for the nearest to be seen from the knees up, and to stand at
     // one side of the picture with the player at the other.
