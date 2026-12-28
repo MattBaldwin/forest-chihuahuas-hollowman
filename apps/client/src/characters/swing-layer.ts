@@ -99,6 +99,8 @@ const SLOWEST = 2;
  * On the move, the last part of the way back (from this phase) goes at this rate: as the swing ends
  * the body turns to where it runs as well, and the two together whipped the weapon round.
  */
+/** …and a blow at nothing goes through the moment of contact no slower than this. */
+const AT_NOTHING_PASSES = 0.7;
 const COMING_BACK = 2.5;
 /**
  * Off the follow-through (from this phase) the arm swings back round to guard no faster than this:
@@ -835,6 +837,9 @@ export class SwingLayer {
         const steady = (contact - this.time) / Math.max(1e-3, left + (expecting ? FIRST_LAG : 0));
         rate += (Math.min(this.known ? STRIKE_UP : CATCH_UP, steady) - rate) * k;
       }
+      // At nothing it does not wait for the sim's tick there: it would stand still for a frame, mid-blow.
+      if (this.target === null && contact - this.time < dt)
+        rate = Math.max(AT_NOTHING_PASSES, rate);
     } else if (gap > 1e-3) {
       // After a hit it drags through what it struck, and only then makes the time up.
       rate =
@@ -871,7 +876,8 @@ export class SwingLayer {
     if (before < contact && this.time > contact && rate > 1)
       this.time = contact + (this.time - contact) / rate;
     // Early, it arrives with the sim and not a hair before.
-    if (gap < 0 && before < contact && meant < contact) this.time = Math.min(this.time, contact);
+    if (gap < 0 && before < contact && meant < contact && this.target !== null)
+      this.time = Math.min(this.time, contact);
     // A hair short of the target looks like touching it, one frame before the hit shows.
     if (this.target && before < contact && contact - this.time < real * NEAR_ENOUGH)
       this.time = Math.max(this.time, contact);

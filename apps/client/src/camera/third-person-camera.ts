@@ -294,6 +294,8 @@ export interface CameraInput {
   /** How tall those two are (m); as the player, if not told. */
   foeTall?: number;
   otherTall?: number;
+  /** Where the player's body is drawn, on the ground: in a lunge well away from `focus`. */
+  body?: Standing | null;
   /**
    * They dodged past someone, by their right (1) or left (-1), who is now behind them, nearer the
    * camera: it stands behind the player and not over the shoulder.
@@ -759,7 +761,13 @@ export class ThirdPersonCamera {
       from[9] = across;
       from[10] = up;
     }
-    this.room.look(buttons, input.focus, foe && this.ahead, input.other ?? null, this.thumbs);
+    this.room.look(
+      buttons,
+      input.body ?? input.focus,
+      foe && this.ahead,
+      input.other ?? null,
+      this.thumbs,
+    );
     if (foe) {
       want[0]! *= buttons;
       // From how far too near they are, to how far along its way out the camera should be.

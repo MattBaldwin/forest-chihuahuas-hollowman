@@ -1240,6 +1240,12 @@ export function createGameScene({
           cameraInput.yaw = look.yaw;
         }
         drawnYaw = look.yaw;
+        const me = session.welcome && fighters.get(session.welcome.entityId)?.character;
+        cameraInput.body = null;
+        if (me?.chestAt(ownScratch)) {
+          ownScratch.y = local.y;
+          cameraInput.body = ownScratch;
+        }
         camera.update(cameraInput, dt);
         // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
         // line meets the ground far ahead (#273). The local beam and the aim sent to the authority
