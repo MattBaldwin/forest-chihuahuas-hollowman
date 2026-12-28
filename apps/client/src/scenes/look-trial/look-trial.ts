@@ -334,6 +334,8 @@ export class LookTrial {
       mossAmount: 0.92,
       mossEdge: true,
     });
+    // Named so the daylight check (#259) can ask of the stones what it asked of the old look's.
+    stones.name = 'trial-stones';
     const timber = trialMaterial({
       detail: bark,
       lay: 'uv',
