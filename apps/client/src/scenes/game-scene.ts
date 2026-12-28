@@ -1322,7 +1322,13 @@ export function createGameScene({
       if (local) ownScratch.y = local.y;
       const looks = local && !shot && !directed;
       camera.camera.updateMatrixWorld();
-      if (looks) camera.clear.from(body ?? local, camera.camera.rotation.y, cameraInput.side);
+      if (looks)
+        camera.clear.from(
+          (downed ? null : body) ?? local,
+          cameraInput.yaw,
+          cameraInput.side,
+          downed,
+        );
       // (Whom the player strikes goes first: the camera would keep them in sight too.)
       if (looks && !downed && cameraInput.foe)
         for (const f of fighters.values())
@@ -1341,7 +1347,7 @@ export function createGameScene({
           const head = f.character.headAt(headScratch) ? headScratch : undefined;
           to = playerInSight(f.root.position, tall, eye, body ?? local, downed, chest, head, face);
           const near = Math.hypot(f.root.position.x - local.x, f.root.position.z - local.z) < 4;
-          if (near && !downed && f.root.position !== cameraInput.foe) stepRound(f, tall);
+          if (near && (downed || f.root.position !== cameraInput.foe)) stepRound(f, tall);
         }
         if (entity.kind === 'PLAYER') {
           f.character.setInTheWay(easeOpacity(f.character.inTheWay, to, dt));
@@ -1367,7 +1373,7 @@ export function createGameScene({
         }
         f.character.setOpens(share > 0);
       }
-      if (looks && local) camera.clear.settle(eye, local.y, !!fought && !downed, dt);
+      if (looks && local) camera.clear.settle(eye, local.y, !!fought || downed, dt);
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();
       if (local) for (const w of wholes) w.update(eye, local, fought, dt);

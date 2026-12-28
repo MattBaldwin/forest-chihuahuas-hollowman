@@ -191,4 +191,26 @@ describe.each([
         expect.soft(Math.abs(head.x), `${where}: head`).toBeLessThan(1);
       }
   });
+
+  it('for one who lies on the ground, and whoever stands over them', () => {
+    const cam = new ThirdPersonCamera();
+    cam.setAspect(aspect);
+    const input: CameraInput = {
+      focus: { x: 0, y: 0, z: 0 },
+      yaw: 0,
+      pitch: -0.3,
+      aiming: false,
+      side: 1,
+    };
+    const foe = { x: 0.3, y: 1.4, z: 1.1 };
+    let eye = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < 180; i++) {
+      eye = cam.update(input, 1 / 60);
+      cam.clear.from(input.focus, 0, 1, true);
+      cam.clear.add(foe, TALL, HALF);
+      cam.clear.settle(eye, 0, true, 1 / 60);
+    }
+    const line = eye.x * (foe.z / eye.z);
+    expect(Math.abs(foe.x - line)).toBeGreaterThan(HALF + 0.3);
+  });
 });

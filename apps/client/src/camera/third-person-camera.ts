@@ -583,10 +583,9 @@ export class ThirdPersonCamera {
     }
     const centre = this.centre[0]!;
     const over =
-      fight *
-      (c.fightShoulder * (1 - centre) +
-        PAST_BACK * centre * (1 - this.room.beside[0]!) -
-        this.clear.by[0]!);
+      fight * (c.fightShoulder * (1 - centre) + PAST_BACK * centre * (1 - this.room.beside[0]!)) -
+      // (Also for a player who is down, when the fight is over.)
+      this.clear.by[0]! * (1 - this.aimBlend);
     const shoulderMag = c.shoulder + (c.aimShoulder - c.shoulder) * this.aimBlend + over;
     const fov = c.fov + (c.aimFov - c.fov) * this.aimBlend;
     if (Math.abs(this.camera.fov - fov) > 0.01) {

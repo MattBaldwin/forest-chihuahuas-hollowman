@@ -19,6 +19,9 @@ const MOST = 8;
 const PLAYER = 0.22;
 const SHOWS = 1.15;
 const AIR = 0.14;
+/** …and of one who lies on the ground, whichever way: half as far as is to be seen, and how high. */
+const LYING = 0.5;
+const LIES = 0.25;
 /** It looks for a place every so many metres, and no further past the player's back than this. */
 const EVERY = 0.15;
 const ACROSS = 1.3;
@@ -48,19 +51,23 @@ export class ClearSide {
   /** Of each: how far to the buttons' side of the player, how far towards the camera; top; half its breadth. */
   private readonly who = new Float64Array(MOST * 4);
   private count = 0;
+  private wide = PLAYER;
+  private high = SHOWS;
   /** How much was hidden from each place lately, dying away: two who strike in turns are both there. */
   private readonly taken = new Float64Array(PLACES);
   /** [0], [1]: the player; [2], [3]: sine and cosine of the way it looks; [4]: which side is over the shoulder. */
   private readonly at = new Float64Array(5);
 
-  /** Begin a frame: the player's middle as drawn, the way the camera looks (yaw) and its shoulder (1: right). */
-  from(player: Point, yaw: number, side: 1 | -1): void {
+  /** Begin a frame: the player's middle as drawn, the way they look (yaw), its shoulder (1: right), and whether they lie on the ground. */
+  from(player: Point, yaw: number, side: 1 | -1, lies = false): void {
     const { at } = this;
     at[0] = player.x;
     at[1] = player.z;
     at[2] = Math.sin(yaw);
     at[3] = Math.cos(yaw);
     at[4] = side;
+    this.wide = lies ? LYING : PLAYER;
+    this.high = lies ? LIES : SHOWS;
     this.count = 0;
   }
 
@@ -133,8 +140,8 @@ export class ClearSide {
         const lens = Math.sqrt((side - x) * (side - x) + (near - back) * (near - back));
         cost += 1 - smooth(LENS[0] + half, LENS[1] + half, lens);
         if (along >= 1) continue;
-        const line = ground + SHOWS + (up - SHOWS) * along;
-        const need = half + (PLAYER + AIR) * (1 - along);
+        const line = ground + this.high + (up - this.high) * along;
+        const need = half + (this.wide + AIR) * (1 - along);
         const beside = 1 - smooth(need * 0.6, need + AIR, Math.abs(side - x * along));
         cost += 2 * beside * (1 - smooth(-0.1, 0.2, line - who[k + 2]!));
       } else if (i === 0) {
