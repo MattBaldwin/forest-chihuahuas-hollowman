@@ -26,21 +26,21 @@ export const plainNear = (search = pageSearch()): boolean =>
  * throw no pixel away. A phone's graphics chip may then skip those that end up hidden, which it
  * cannot where a shader might discard. For timing on a phone; the picture is the same.
  */
-export const opaqueGrass = (search = globalThis.location?.search ?? ''): boolean =>
+export const opaqueGrass = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('grass') === 'opaque';
 
 /** `&thin=1`: grass and ferns stand thinner with distance (`thinning.ts`). For timing. */
-export const thinCover = (search = globalThis.location?.search ?? ''): boolean =>
+export const thinCover = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('thin') === '1';
 
 /**
  * `&order=near`: what is close is drawn first, so that what it hides is never painted. For timing.
  */
-export const nearFirst = (search = globalThis.location?.search ?? ''): boolean =>
+export const nearFirst = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('order') === 'near';
 
 /** `&trees=far`: a simpler model for trees more than 40 m away. For timing. */
-export const farTrees = (search = globalThis.location?.search ?? ''): boolean =>
+export const farTrees = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('trees') === 'far';
 
 /**
