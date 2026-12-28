@@ -53,6 +53,27 @@ stick out of a struck man's back. Both were aimed at a round trunk; the drawn bo
   though flash and palm stay within 12 cm. It may brush the leg with its head or upper arm (1.2 cm). The stick still
   crosses its owner's right thigh for a moment as the arm comes home.
 
+## Amendment (2026-12-28): the hit shows where and when it lands, and nobody freezes
+
+A review of three films, frame by frame, found flashes in the air, dead limbs standing up, a frozen player and a creature
+that seemed to bow. Drawing only; the sim's times and reaches are unchanged.
+
+- **The flash is on the drawn skin, within three frames of the touch** (`tests/flash-on-skin.test.ts`). It was measured
+  against bones a frame old: three.js refreshes a skinned mesh's inverse bind matrix only in `updateMatrixWorld`, not in
+  `updateWorldMatrix`. It is now also hidden by whatever stands before it (0.35 m of grace), so it no longer shines through
+  the player's back.
+- **The stick gets to everybody the sim has it hit.** `cut-through.ts` carries it round from one to the next, and
+  `stick-reach.ts` stretches the arm, then turns the wrist, for what the swing is short of. A target stays the target a
+  little past the arc, so the aim does not change its mind in mid-swing.
+- **He rises at once from the last blow of a chain**, whichever it is (`tests/rises-again.test.ts`): the clip kept the lunge
+  until the rules let him act again, a dozen frames.
+- **Claws are drawn back beside the head** (`claw-raise.ts`, `tests/claws-seen-coming.test.ts`), with the back up. The
+  recorded swing folds over to draw back a stick. Not for the knee-high Rattler, which claws at a leg from low down.
+- **The dead lie down** (`body-ground.ts`, `tests/lies-down.test.ts`), and a severed part tips on to its side, along the
+  slope it lies on (`flying-piece.ts`). It stood on its cut end like a stake.
+- **A tall one's head over the player's fades it** (`teammate-fade.ts`). Beside the player its feet and back are clear of
+  the view, while from above its head is right over theirs.
+
 ## Consequences
 
 - One and two attackers are exactly as before. Three, four or five land about what two do: more of them cost the player
