@@ -29,11 +29,12 @@ import type {
 } from '@fch/sim';
 import type { DeathRulesDef } from '@fch/content';
 import { containerSites } from '@fch/sim/loot-sites';
-import { sampleHeightmap, type WorldData } from '@fch/worldgen';
+import { sampleHeightmap, type WorldData, type WorldStamp } from '@fch/worldgen';
 import { gameContent } from '../content';
 import { MOON_TOWARDS } from '../engine/look/moon-towards';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
+import { STALL_AFTER_MS } from './worker/outbox';
 import {
   DOWN_YOU_AFTER,
   executionerOver,
@@ -66,6 +67,8 @@ export interface LocalGameOptions {
    * `staticWorld`.
    */
   world?: WorldData | (() => WorldData);
+  /** A place to lay into the world generated from `seed` (#315). Plain data. */
+  stamp?: WorldStamp;
   /** Collision geometry without a generated world (tests). */
   staticWorld?: StaticWorldData;
   /** Scripted test bots: none in play; the benchmark and `?bots=N` ask for them (#261). */
@@ -197,6 +200,8 @@ export class LocalGameHost {
   private paused = false;
   /** Real enemies of the sparring ground, until the player's first press (`sparring.foe`). */
   private foes: { id: string; at: SparSpawn['position']; yaw: number }[] = [];
+  /** The page's last sign of life (#406); null until the first, so tests and benches tick freely. */
+  private lastAlive: number | null = null;
   /** Sparring fighters (`?spar=1`) and how each is scripted. */
   private readonly sparring: { eid: number; role: SparRole; yaw: number }[] = [];
   /**
@@ -424,11 +429,32 @@ export class LocalGameHost {
     return this.paused;
   }
 
+  /**
+   * The page is alive (#406). Without a sign of life for `STALL_AFTER_MS` (its main thread
+   * stalled or frozen) the world stops: the player would otherwise come back to a fight already
+   * lost. It goes on from where it stood once the page answers; the silent time is never caught
+   * up.
+   */
+  alive(): void {
+    const now = this.now();
+    if (this.stalled(now)) this.last = now;
+    this.lastAlive = now;
+  }
+
+  /** Whether the page has been silent too long for the world to go on. */
+  stalled(now = this.now()): boolean {
+    return this.lastAlive !== null && now - this.lastAlive > STALL_AFTER_MS;
+  }
+
   /** Advance by the time elapsed since the last update (called by the timer, or by tests). */
   update(): void {
     const sim = this.sim;
     if (!sim || this.paused) return;
     const now = this.now();
+    if (this.stalled(now)) {
+      this.last = now;
+      return;
+    }
     const dt = (now - this.last) / 1000;
     this.last = now;
     const ticks = Math.min(this.clock.advance(dt), MAX_TICKS_PER_UPDATE);
@@ -567,6 +593,7 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'hide') return spawnToHide(sim, world);
   if (kind === 'campfire') return spawnAtCampfire(sim);
   if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
+  if (kind.startsWith('enemy.')) return spawnEnemyAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
   // The world's own heightmap: far from camp the physics ground may not be loaded yet.
@@ -607,7 +634,12 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
         .filter((c) => c.container === kind)
         .map((c) => ({ x: c.x, y: c.y, z: c.z, size: 0.7 }))
     : world.resourceNodes.filter((n) => n.node === kind);
-  const nodes = targets.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  // Only what can be walked to, where the world ends sooner than its ground (#315).
+  const b = world.bounds;
+  const near = b
+    ? targets.filter((t) => Math.hypot((t.x - b.x) / b.rx, (t.z - b.z) / b.rz) < 1)
+    : targets;
+  const nodes = near.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
   // The player looks down −Z at yaw 0, as the camera starts. Stand on the node's +Z side, a little
   // to its left, so the node is ahead and to the right (inside the facing cone) and the camera
   // over the shoulder sees it beside the player rather than behind them.
@@ -843,6 +875,23 @@ function spawnWildAhead(sim: Sim, chihuahuaId: string): void {
     sim.spawnWildChihuahua(chihuahuaId, { x, z }, yaw + Math.PI);
   } catch {
     // Not a chihuahua type: nothing to place.
+  }
+}
+
+/**
+ * Put an enemy of `enemyId` straight ahead of the player, as far as `spawnWildAhead` puts a
+ * chihuahua, facing them (#353): a blow thrown without turning reaches it.
+ */
+function spawnEnemyAhead(sim: Sim, enemyId: string): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const yaw = motion.yaw;
+  const x = motion.x - Math.sin(yaw) * WILD_AHEAD_DISTANCE;
+  const z = motion.z - Math.cos(yaw) * WILD_AHEAD_DISTANCE;
+  try {
+    sim.spawnEnemy(enemyId, { x, z }, yaw + Math.PI);
+  } catch {
+    // Not an enemy type: nothing to place.
   }
 }
 

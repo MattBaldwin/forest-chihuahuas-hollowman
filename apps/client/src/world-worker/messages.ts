@@ -1,5 +1,8 @@
+import type { WorldStamp } from '@fch/worldgen';
+
 /** Messages between the main thread and the world and texture workers (#161). */
-export type ToWorldWorker = { type: 'BUILD'; id: number; seed: string };
+/** `stamp`: a place to lay into the generated world (#315); the authority's world has it too. */
+export type ToWorldWorker = { type: 'BUILD'; id: number; seed: string; stamp?: WorldStamp };
 export type ToTextureWorker = { type: 'TEXTURES'; id: number };
 
 /**

@@ -112,6 +112,8 @@ const TIP = (16.5 * Math.PI) / 180;
 const TIP_BACK = (9 * Math.PI) / 180;
 /** Less room than it has by this much (NDC), and it starts to come back. */
 const LESS_ROOM = 0.04;
+/** Who is not said to be of another height (m). */
+const PLAYER_TALL = 1.8;
 const BACK_IN = 10;
 /** …sooner still while they do not strike. */
 const BACK_LEFT = 30;
@@ -131,8 +133,26 @@ const CENTRE = 12;
 export const BUTTONS_AT = { upright: 0.27, sideways: 0.48 } as const;
 /** The rest of the touch controls (`Thumbs`), pinned the same way. */
 export const THUMBS: Readonly<Record<'upright' | 'sideways', Readonly<Thumbs>>> = {
-  upright: { buttons: BUTTONS_AT.upright, buttonsTop: -0.12, stick: 0.28, stickTop: -0.6 },
-  sideways: { buttons: BUTTONS_AT.sideways, buttonsTop: 0.2, stick: 0.49, stickTop: -0.05 },
+  upright: {
+    buttons: BUTTONS_AT.upright,
+    buttonsTop: -0.12,
+    column: 0.25,
+    columnTop: -0.02,
+    low: 0.24,
+    lowTop: -0.3,
+    stick: 0.28,
+    stickTop: -0.6,
+  },
+  sideways: {
+    buttons: BUTTONS_AT.sideways,
+    buttonsTop: 0.2,
+    column: 0.42,
+    columnTop: 0.22,
+    low: 0.37,
+    lowTop: -0.32,
+    stick: 0.49,
+    stickTop: -0.05,
+  },
 };
 
 /** Move `s` ([0] value, [1] speed) towards `goal`: a critically damped spring's exact answer. */
@@ -288,6 +308,9 @@ export interface CameraInput {
   /** The nearest of those they fight, and the next (drawn feet): the picture makes room for them. */
   foe?: Standing | null;
   other?: Standing | null;
+  /** How tall those two are (m); as the player, if not told. */
+  foeTall?: number;
+  otherTall?: number;
   /**
    * They dodged past someone, by their right (1) or left (-1), who is now behind them, nearer the
    * camera: it stands behind the player and not over the shoulder.
@@ -501,7 +524,16 @@ export class ThirdPersonCamera {
     for (const key of BLENDED_KEYS) {
       this.active[key] = this.config[key] + (this.portrait[key] - this.config[key]) * t;
     }
-    for (const key of ['buttons', 'buttonsTop', 'stick', 'stickTop'] as const)
+    for (const key of [
+      'buttons',
+      'buttonsTop',
+      'column',
+      'columnTop',
+      'low',
+      'lowTop',
+      'stick',
+      'stickTop',
+    ] as const)
       this.thumbs[key] = THUMBS.sideways[key] + (THUMBS.upright[key] - THUMBS.sideways[key]) * t;
   }
 
@@ -544,6 +576,7 @@ export class ThirdPersonCamera {
     const vz = this.going[3]!;
     const leap = clamp((Math.sqrt(vx * vx + vz * vz) - LEAP_FROM) / LEAP_FROM, 0, 1);
     this.room.leap[0] = leap;
+    this.room.dodge[0] = clamp(this.centre[0]!, 0, 1);
     const { sprint } = this.room;
     sprint[0] = damp(sprint[0]!, input.sprinting === true ? 1 : 0, SPRINT_RATE, dt);
     // Someone who has been out of the picture for a while, and not for a dodge or a blow, is given up.
@@ -557,6 +590,10 @@ export class ThirdPersonCamera {
     const back = past === 0 ? MAKE_ROOM : input.striking ? BACK_IN : BACK_LEFT;
     this.make(this.slid, want[0]!, quick, back, dt);
     this.raise(want[1]!, past !== 0, half, dt);
+    this.room.down[2] = dt;
+    this.room.up[0] = this.lifted[0]!;
+    this.room.tall[0] = input.foeTall ?? PLAYER_TALL;
+    this.room.tall[1] = input.otherTall ?? PLAYER_TALL;
     this.make(this.out, want[2]!, quick, MAKE_ROOM, dt);
     const fight = this.fight[0]! * (1 - this.aimBlend);
     const share = c.fightDistance + (c.roomDistance - c.fightDistance) * this.out[0]!;
@@ -584,7 +621,12 @@ export class ThirdPersonCamera {
     const across = (over * this.shoulderBlend) / (restDistance * half * this.aspect);
     const up = Math.tan(c.aimTilt - c.viewPitch - c.fightPitch * fight) / half;
     this.lensSide = across + this.slid[0]! * fight;
-    this.tip(up + this.lifted[0]! * fight, half, input.aiming || this.aimBlend > 0.01, dt);
+    this.tip(
+      up + (this.lifted[0]! - this.room.down[0]!) * fight,
+      half,
+      input.aiming || this.aimBlend > 0.01,
+      dt,
+    );
     this.applyLensShift();
 
     // Pivot above the feet; right vector and look direction (see camera-rig.ts).

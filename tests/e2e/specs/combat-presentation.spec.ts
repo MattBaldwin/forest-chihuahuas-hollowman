@@ -227,118 +227,125 @@ interface SessionHandle {
   };
 }
 
-test('sparks on a block, blood and a severed part on the target, a fading teen; no compiles', async ({
-  browser,
-}) => {
-  test.setTimeout(150_000);
-  const page = await openPlayer(browser, 'Spar', '/?spar=1');
-  opened.push(page);
-  // CI renders on SwiftShader, where the game skips the warm-up; this test checks it covers
-  // every combat effect.
-  await page.evaluate(() => Object.assign(window, { __FCH_FORCE_WARMUP__: true }));
-  await page.getByTestId('menu-single-player').click();
-  await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
-  await page.waitForFunction(() => '__FCH_COMBAT__' in window, null, { timeout: 60_000 });
-  await page.evaluate(
-    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
-  );
-  const start = await programs(page);
-  note(`programs after loading: ${start}`);
-  await lockPointer(page, { x: 0.5, y: 0.5 });
-
-  // Block the duelist's blows: sparks, no blood.
-  const sparked = await watchSparks(page);
-  await page.keyboard.down('KeyQ');
-  await sparked();
-  await page.keyboard.up('KeyQ');
-
-  // Beat the target (just ahead) down with heavy blows. Each swing is paced by the sim, not the
-  // clock (#241): the sim starts an attack on a fresh press while the fighter is free (a press
-  // during the last swing's recovery is dropped once its input buffer runs out), and on a software
-  // renderer one frame can take seconds, so fixed sleeps between taps waste most of them.
-  const fightersNow = await fighters(page);
-  const target = fightersNow.find((f) => f.kind === 'ENEMY' && f.healthMax <= 20)!;
-  const me = fightersNow.find((f) => f.local)!;
-  expect(target).toBeDefined();
-  await trackFighter(page, me.id);
-  // At most this many swings: three heavy blows kill the target; the rest is slack for a press
-  // the duelist's blows swallow with a stagger.
-  for (let swing = 0; swing < 8; swing++) {
-    // Free (by sim time), the counts so far, and whether the target is down: one round trip.
-    const before = (await (
-      await page.waitForFunction(
-        (targetId) => {
-          const w = window as unknown as SparWindow;
-          const t = w.__FCH_SPAR_TRACK__;
-          const s = w.__FCH_SESSION__;
-          const down = s.mirror.toRecord()[targetId]?.combat?.action === 'DEFEATED';
-          return s.mirror.tick >= t.busyUntil && { ...t, down };
-        },
-        target.id,
-        { timeout: 20_000 },
-      )
-    ).jsonValue()) as SparTracker & { down: boolean };
-    if (before.down) break;
-    await page.keyboard.down('KeyR');
-    // Held until the sim has taken the press: an attack, or a stagger that swallowed it.
-    await page.waitForFunction(
-      (b) => {
-        const t = (window as unknown as SparWindow).__FCH_SPAR_TRACK__;
-        return t.started > b.started || t.staggered > b.staggered;
-      },
-      before,
-      { timeout: 20_000 },
+// Also with the look trial (#353): in single player it skips the stand-in bodies, and the warm-up
+// once skipped the wound cap and the hit particles with them.
+for (const [look, search] of [
+  ['', '/?spar=1'],
+  [', with the look trial', '/?spar=1&look=trial'],
+] as const) {
+  test(`sparks on a block, blood and a severed part on the target, a fading teen; no compiles${look}`, async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    const page = await openPlayer(browser, 'Spar', search);
+    opened.push(page);
+    // CI renders on SwiftShader, where the game skips the warm-up; this test checks it covers
+    // every combat effect.
+    await page.evaluate(() => Object.assign(window, { __FCH_FORCE_WARMUP__: true }));
+    await page.getByTestId('menu-single-player').click();
+    await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
+    await page.waitForFunction(() => '__FCH_COMBAT__' in window, null, { timeout: 60_000 });
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
     );
-    await page.keyboard.up('KeyR');
-  }
-  // The last blow lands after its wind-up; DEFEATED stays, so a frame cannot miss it.
-  await expect.poll(() => actionOf(page, target.id)).toBe('DEFEATED');
-  note('the target is down');
-  expect((await stats(page))?.sprays, 'blood sprays from a hit').toBeGreaterThan(0);
-  await expect.poll(async () => (await stats(page))?.pieces ?? 0).toBeGreaterThan(0);
-  const handle = (id: number) =>
-    page.evaluate((id) => {
-      const c = (window as unknown as { __FCH_COMBAT__: CombatHandle }).__FCH_COMBAT__;
-      return { treating: c.treating(id), opacity: c.opacity(id) };
-    }, id);
-  // A creature's graphic death: shown in full, never faded.
-  await expect.poll(async () => (await handle(target.id)).treating).toBe('COLLAPSE');
-  expect((await handle(target.id)).opacity).toBe(1);
+    const start = await programs(page);
+    note(`programs after loading: ${start}`);
+    await lockPointer(page, { x: 0.5, y: 0.5 });
 
-  // A dodge, held until the sim has taken it: the last of what a fight draws (#310). Counted from
-  // the sim's events: a dodge lasts 0.4 s, and one slow frame can span all of it.
-  await page.evaluate((id) => {
-    const w = window as unknown as SparWindow & { __FCH_DODGED__?: boolean };
-    w.__FCH_SESSION__.onEvents((events) => {
-      if (events.some((e) => e.type === 'DODGE_STARTED' && e.entityId === id)) {
-        w.__FCH_DODGED__ = true;
-      }
-    });
-  }, me.id);
-  await expect(async () => {
-    await page.keyboard.down('KeyX');
-    try {
-      await page.waitForFunction(() => '__FCH_DODGED__' in window, null, { timeout: 4_000 });
-    } finally {
-      await page.keyboard.up('KeyX');
+    // Block the duelist's blows: sparks, no blood.
+    const sparked = await watchSparks(page);
+    await page.keyboard.down('KeyQ');
+    await sparked();
+    await page.keyboard.up('KeyQ');
+
+    // Beat the target (just ahead) down with heavy blows. Each swing is paced by the sim, not the
+    // clock (#241): the sim starts an attack on a fresh press while the fighter is free (a press
+    // during the last swing's recovery is dropped once its input buffer runs out), and on a software
+    // renderer one frame can take seconds, so fixed sleeps between taps waste most of them.
+    const fightersNow = await fighters(page);
+    const target = fightersNow.find((f) => f.kind === 'ENEMY' && f.healthMax <= 20)!;
+    const me = fightersNow.find((f) => f.local)!;
+    expect(target).toBeDefined();
+    await trackFighter(page, me.id);
+    // At most this many swings: three heavy blows kill the target; the rest is slack for a press
+    // the duelist's blows swallow with a stagger.
+    for (let swing = 0; swing < 8; swing++) {
+      // Free (by sim time), the counts so far, and whether the target is down: one round trip.
+      const before = (await (
+        await page.waitForFunction(
+          (targetId) => {
+            const w = window as unknown as SparWindow;
+            const t = w.__FCH_SPAR_TRACK__;
+            const s = w.__FCH_SESSION__;
+            const down = s.mirror.toRecord()[targetId]?.combat?.action === 'DEFEATED';
+            return s.mirror.tick >= t.busyUntil && { ...t, down };
+          },
+          target.id,
+          { timeout: 20_000 },
+        )
+      ).jsonValue()) as SparTracker & { down: boolean };
+      if (before.down) break;
+      await page.keyboard.down('KeyR');
+      // Held until the sim has taken the press: an attack, or a stagger that swallowed it.
+      await page.waitForFunction(
+        (b) => {
+          const t = (window as unknown as SparWindow).__FCH_SPAR_TRACK__;
+          return t.started > b.started || t.staggered > b.staggered;
+        },
+        before,
+        { timeout: 20_000 },
+      );
+      await page.keyboard.up('KeyR');
     }
-  }).toPass({ timeout: 40_000 });
-  note('dodged');
+    // The last blow lands after its wind-up; DEFEATED stays, so a frame cannot miss it.
+    await expect.poll(() => actionOf(page, target.id)).toBe('DEFEATED');
+    note('the target is down');
+    expect((await stats(page))?.sprays, 'blood sprays from a hit').toBeGreaterThan(0);
+    await expect.poll(async () => (await stats(page))?.pieces ?? 0).toBeGreaterThan(0);
+    const handle = (id: number) =>
+      page.evaluate((id) => {
+        const c = (window as unknown as { __FCH_COMBAT__: CombatHandle }).__FCH_COMBAT__;
+        return { treating: c.treating(id), opacity: c.opacity(id) };
+      }, id);
+    // A creature's graphic death: shown in full, never faded.
+    await expect.poll(async () => (await handle(target.id)).treating).toBe('COLLAPSE');
+    expect((await handle(target.id)).opacity).toBe(1);
 
-  // The sparring teen goes down: a fade, no gore.
-  const teen = (await fighters(page)).find((f) => f.teen && !f.local)!;
-  expect(teen).toBeDefined();
-  await expect
-    .poll(async () => (await fighters(page)).find((f) => f.id === teen.id)?.action, {
-      timeout: 40_000,
-    })
-    .toBe('DEFEATED');
-  note('the teen is down');
-  await expect.poll(async () => (await handle(teen.id)).treating).toBe('FADE');
-  await expect.poll(async () => (await handle(teen.id)).opacity ?? 1).toBeLessThan(0.5);
-  // Only the target lost a part: the teen's body was never cut.
-  expect((await stats(page))?.pieces).toBe(1);
+    // A dodge, held until the sim has taken it: the last of what a fight draws (#310). Counted from
+    // the sim's events: a dodge lasts 0.4 s, and one slow frame can span all of it.
+    await page.evaluate((id) => {
+      const w = window as unknown as SparWindow & { __FCH_DODGED__?: boolean };
+      w.__FCH_SESSION__.onEvents((events) => {
+        if (events.some((e) => e.type === 'DODGE_STARTED' && e.entityId === id)) {
+          w.__FCH_DODGED__ = true;
+        }
+      });
+    }, me.id);
+    await expect(async () => {
+      await page.keyboard.down('KeyX');
+      try {
+        await page.waitForFunction(() => '__FCH_DODGED__' in window, null, { timeout: 4_000 });
+      } finally {
+        await page.keyboard.up('KeyX');
+      }
+    }).toPass({ timeout: 40_000 });
+    note('dodged');
 
-  note(`programs after the fight: ${await programs(page)}`);
-  expect(await programs(page)).toBe(start);
-});
+    // The sparring teen goes down: a fade, no gore.
+    const teen = (await fighters(page)).find((f) => f.teen && !f.local)!;
+    expect(teen).toBeDefined();
+    await expect
+      .poll(async () => (await fighters(page)).find((f) => f.id === teen.id)?.action, {
+        timeout: 40_000,
+      })
+      .toBe('DEFEATED');
+    note('the teen is down');
+    await expect.poll(async () => (await handle(teen.id)).treating).toBe('FADE');
+    await expect.poll(async () => (await handle(teen.id)).opacity ?? 1).toBeLessThan(0.5);
+    // Only the target lost a part: the teen's body was never cut.
+    expect((await stats(page))?.pieces).toBe(1);
+
+    note(`programs after the fight: ${await programs(page)}`);
+    expect(await programs(page)).toBe(start);
+  });
+}

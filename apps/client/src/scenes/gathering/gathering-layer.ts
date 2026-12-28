@@ -6,7 +6,7 @@ import type { ResourceNodeSite } from '@fch/worldgen';
 import type { Group } from 'three';
 import { DEBUG_HANDLES } from '../../debug';
 import { gameStore, type StashView } from '../../state/game-store';
-import { interactionStore, setPromptTarget } from '../../state/interaction-store';
+import { interactionStore, setAhead, setPromptTarget } from '../../state/interaction-store';
 import { viewStore } from '../../state/view-store';
 import type { FloraMaterials } from '../flora/materials';
 import { createContainerView, type ContainerView } from './container-view';
@@ -34,6 +34,8 @@ export interface GatheringLayerOptions {
   session: WorldItemSource;
   drawDistance?: number;
   shadows?: boolean;
+  /** Thin things drawn thick enough to hold from a distance (#315). */
+  stout?: boolean;
 }
 
 /**
@@ -47,6 +49,13 @@ export interface GatheringLayer {
   readonly containers: ContainerView;
   /** Add every view to the scene through this group. */
   readonly roots: readonly Group[];
+  /** Set where the drawn ground is finer than the simulation's (#315): how much higher it lies. */
+  lift: (x: number, z: number) => number;
+  /**
+   * On where the drawn ground is soft underfoot (#315): containers stand a little into it, and one
+   * ahead of the player is named before it is in reach.
+   */
+  settled: boolean;
   /** Entities appeared or went away (world items). */
   sync(changes: { added: Iterable<EntityId>; removed: Iterable<EntityId> }): void;
   /** Per frame: refresh what is drawn near the camera, and the prompt for the local player. */
@@ -60,6 +69,9 @@ export interface GatheringLayer {
 
 /** Past this gap from the stash's edge its view closes: the authority's reach plus its slack. */
 const STASH_CLOSE_GAP = INTERACTION_REACH + 0.6;
+
+/** How deep a container sits in soft ground, metres. */
+const SETTLED = 0.05;
 
 /** Downed teammates for the picker (#42), into `out` (reused each frame). */
 function downedLook(source: WorldItemSource, local: EntityId | null, out: DownedLook[]): void {
@@ -101,7 +113,11 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
   // Review captures (#34) record a gather's channel here and show it again held halfway.
   if (DEBUG_HANDLES && typeof window !== 'undefined')
     Object.assign(window, { __FCH_INTERACTION__: interactionStore });
+  const on = { lift: (_x: number, _z: number) => 0, settled: false };
+  const lift = (x: number, z: number) => on.lift(x, z);
   const nodes = createResourceNodeView({
+    lift,
+    stout: opts.stout ?? false,
     nodes: opts.nodes,
     defs,
     materials: opts.materials,
@@ -112,10 +128,12 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     opts.session,
     opts.materials,
     opts.assets ? { assets: opts.assets, content: opts.content } : undefined,
+    lift,
   );
   const containerSites = opts.containers ?? [];
   const containerDefs = opts.content.all(ContainerType);
   const containers = createContainerView({
+    lift: (x, z) => on.lift(x, z) - (on.settled ? SETTLED : 0),
     sites: containerSites,
     defs: containerDefs,
     materials: opts.materials,
@@ -148,6 +166,18 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     items,
     containers,
     roots: [nodes.root, items.root, containers.root],
+    get lift() {
+      return on.lift;
+    },
+    set lift(by) {
+      on.lift = by;
+    },
+    get settled() {
+      return on.settled;
+    },
+    set settled(yes) {
+      on.settled = yes;
+    },
     sync: (changes) => items.sync(changes),
     update(camera, player, yaw) {
       const { depleted, searched, containerCount } = interactionStore.getState();
@@ -159,6 +189,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
       const down = localEntityId !== null && entities[localEntityId]?.player?.downed;
       if (!player || down) {
         setPromptTarget(null);
+        setAhead(null);
         return;
       }
       look.x = player.x;
@@ -173,6 +204,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
       downedLook(opts.session, gameStore.getState().localEntityId, look.downed);
       packsLook(look.packs);
       setPromptTarget(targets.pick(look));
+      if (on.settled) setAhead(targets.notice(look));
       // Walking away from the camp stash closes it (the authority would refuse anyway, #38).
       if (look.stash && viewStore.getState().stashOpen) {
         const gap =
@@ -182,6 +214,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     },
     dispose() {
       setPromptTarget(null);
+      setAhead(null);
       nodes.dispose();
       items.dispose();
       containers.dispose();

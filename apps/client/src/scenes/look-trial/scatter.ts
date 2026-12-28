@@ -1,0 +1,696 @@
+import {
+  BufferGeometry,
+  type Camera,
+  Frustum,
+  Group,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  type Material,
+  Matrix4,
+  type PerspectiveCamera,
+  Sphere,
+  Vector2,
+  Vector3,
+} from 'three';
+
+/** One model of a plant or stone, drawn up to `until` metres from the camera. */
+export interface Level {
+  geometry: BufferGeometry;
+  until: number;
+}
+/** A simple stand-in that only casts the shadow. */
+export interface Caster {
+  geometry: BufferGeometry;
+  material: Material;
+  depth?: Material;
+}
+export interface Crop {
+  material: Material;
+  levels: readonly Level[];
+  casters?: readonly Caster[];
+  /** Casts only this near the camera (m), for what is ankle-high; otherwise wherever it shows. */
+  castWithin?: number;
+  /** Not drawn nearer than this (m): what must never be seen up close. */
+  from?: number;
+  /**
+   * The finest model stays at least this far out (m), however little room there is: for what people
+   * made, whose far model has lost its ropes and ties. Plants give way first.
+   */
+  keep?: number;
+  /**
+   * The same for what covers the ground: at a player's feet it is as fine on a wide screen, which
+   * takes in more of the forest, as on a tall one. What is far off gives way for it.
+   */
+  floor?: number;
+  /** Few and big, so it holds on to `floor` until all other cover has given way. */
+  stays?: boolean;
+  /** Out to here (m) it is never plainer than its second model: the next would show for what it is. */
+  second?: number;
+  /** How long one model takes to give way to the next (s), if not as long as the rest. */
+  takes?: number;
+  /** Instances, 16 floats each, and their tints, 3 floats each. */
+  matrices: Float32Array;
+  colors: Float32Array;
+  /** Instances this close together (m) are kept, dropped and simplified as one. */
+  cell: number;
+  /** How far an instance's shape reaches from its foot (m). */
+  reach: number;
+}
+
+/** The most that share changes in a second: at once, a whole bank of plants would switch. */
+const EASE = 0.3;
+/**
+ * Finer models only come back this far (m) from where they were last held back. The follow camera
+ * circles the player, so without it models would switch to and fro as someone turns on the spot.
+ */
+const HOLD = 10;
+/** The cost is worked out again whenever the camera has moved this far (m). */
+const STRIDE = 0.5;
+/** Or whenever everything else takes this many triangles more or fewer than it did. */
+const NOTABLE = 1500;
+/** Or that many have moved this far (m). */
+const WALKED = 15;
+/** The headings the cost is worked out for, and the shares of the distance that are tried. */
+const HEADINGS = 36;
+const SHARES = Array.from({ length: 27 }, (_, i) => (i < 16 ? 1 - 0.05 * i : 0.36 - 0.01 * i));
+/**
+ * Where even this share is too much, the ground at the player's feet (`floor`) gives way as well,
+ * bit by bit and no further than it must. What people made never does (`keep`): a tent that turns
+ * into its plain model beside the player is seen by everyone.
+ */
+const LEAST = 0.2;
+/** How much of a promise still holds at a share: all of it at `from`, down to nothing 0.05 below. */
+const holds = (near: number, from: number) => Math.min(1, Math.max(0, 1 + (near - from) / 0.05));
+/** A camera that moves this far between two updates (m) was put there, not carried. */
+const JUMP = 4;
+
+/** How long one model takes to dissolve into the next (s). */
+const SWAP = 0.5;
+/** A finer model comes back this much nearer than it went, so nobody can stand on the line. */
+const BACK = 0.95;
+/** Longer than this (s) no model waits for room to dissolve: it changes at once. */
+const PATIENCE = 0.8;
+/** A cell that is out of the picture: whatever it changes to, nobody sees it change. */
+const UNSEEN = -2;
+/** What no cell ever is: its lists have still to be filled. */
+const NEVER = -9;
+/** How far the camera moves (m) before fading shadows are given their strength again. */
+const NUDGE = 0.1;
+
+/** How many metres the shadow of something low, or a lamp's, takes to come in (m). */
+const THIN = 5;
+/** The ground may lie this much lower where a shadow falls than where it starts (m). */
+const DIP = 3;
+/** Straight up casts nothing sideways: the light when nobody says where it is. */
+const OVERHEAD = new Vector3(0, 1, 0);
+
+/** Flashlights and fires throw shadows of what stands within this of the camera (m). */
+export const LAMP_REACH = 14;
+
+interface Cell {
+  sphere: Sphere;
+  /** What casts here: how high and how wide it stands (m). */
+  high: number;
+  wide: number;
+  start: number;
+  count: number;
+  /** The model it has (-1 none), the one it comes from, how far along that is and how long it waits. */
+  shown: number;
+  old: number;
+  done: number;
+  waits: number;
+  /** 2 where a lamp throws its shadow as well as the sun or moon, 1 for those alone, or 0. */
+  cast: number;
+}
+interface Row {
+  crop: Crop;
+  cells: Cell[];
+  meshes: InstancedMesh[];
+  casters: InstancedMesh[];
+  /** Triangles of one instance: by level, and of its shadow. */
+  cost: number[];
+  shadow: number;
+  /** What its lists were last filled with, cell by cell: the model, and whether and how it casts. */
+  drawn: Int8Array;
+  cast: Int8Array;
+}
+/** Orders a crop's instances by cell, so a cell is one run of the arrays. */
+export function cells(crop: Crop): Cell[] {
+  const n = crop.colors.length / 3;
+  const m = crop.matrices;
+  const key = (i: number) =>
+    Math.floor(m[i * 16 + 12]! / crop.cell) * 4096 + Math.floor(m[i * 16 + 14]! / crop.cell);
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => key(a) - key(b) || a - b);
+  const matrices = new Float32Array(n * 16);
+  const colors = new Float32Array(n * 3);
+  const out: Cell[] = [];
+  const at = new Vector3();
+  let last = Number.NaN;
+  order.forEach((i, k) => {
+    matrices.set(m.subarray(i * 16, i * 16 + 16), k * 16);
+    colors.set(crop.colors.subarray(i * 3, i * 3 + 3), k * 3);
+    if (key(i) !== last)
+      out.push({
+        sphere: new Sphere(),
+        high: 0,
+        wide: 0,
+        start: k,
+        count: 0,
+        shown: UNSEEN,
+        old: -1,
+        done: 1,
+        waits: 0,
+        cast: 0,
+      });
+    last = key(i);
+    out.at(-1)!.count++;
+  });
+  crop.matrices = matrices;
+  crop.colors = colors;
+  for (const c of out) {
+    const { center } = c.sphere;
+    center.set(0, 0, 0);
+    for (let k = c.start; k < c.start + c.count; k++)
+      center.add(at.fromArray(matrices, k * 16 + 12).multiplyScalar(1 / c.count));
+    for (let k = c.start; k < c.start + c.count; k++) {
+      const size = Math.hypot(matrices[k * 16]!, matrices[k * 16 + 1]!, matrices[k * 16 + 2]!);
+      const far = at.fromArray(matrices, k * 16 + 12).distanceTo(center) + crop.reach * size;
+      c.sphere.radius = Math.max(c.sphere.radius, far);
+    }
+  }
+  return out;
+}
+
+/**
+ * Everything the trial (#315) scatters: draws only what the camera can see, each cell with the
+ * model for its distance, and casts shadows from simple stand-ins near the camera. It works on
+ * positions alone, so a generated forest goes through it as well as this one.
+ */
+export class Scatter {
+  readonly root = new Group();
+  private readonly detail: number;
+  private readonly shadowReach: number;
+  private readonly sun: Vector3;
+  private readonly lit = new Vector3();
+  private readonly rows: Row[] = [];
+  private readonly frustum = new Frustum();
+  private readonly view = new Matrix4();
+  private readonly eye = new Vector3(Infinity, 0, 0);
+  private readonly last = new Matrix4();
+  private readonly limit: number;
+  /** Nothing goes over this, whatever is dissolving: `limit`, and room for some to dissolve in. */
+  private readonly most: number;
+  /** Triangles of the last picture, shadows and `others` included, and cells that were dissolving. */
+  drawn = 0;
+  swapping = 0;
+  /** Cells that had to change at once since the start, for want of room. */
+  jumped = 0;
+  others = 0;
+  /** And what else is only drawn when it is in view: where, and how many triangles. */
+  apart: { sphere: Sphere; cost: number }[] = [];
+  /** Whether a flashlight or fire throws shadows now: what is near is then drawn once more. */
+  lamp = true;
+  /** The share of their usual distance at which the finer models end. */
+  near = 1;
+
+  /**
+   * `detail` scales the distances at which models change. Shadows show up to `shadowReach` from the
+   * camera, away from `sun` (towards the light, kept up to date by whoever owns it).
+   * Where a view in any direction would take more than `limit` triangles, shadows included, simpler
+   * models take over sooner, so a thicket costs no more than a clearing. How far things are drawn
+   * stays. `others` is what else is drawn, and counts towards the limit. While one model dissolves
+   * into the next both are drawn, in `room` triangles more: where that is full, the others wait.
+   */
+  constructor(detail: number, shadowReach: number, limit = Infinity, room = 0, sun = OVERHEAD) {
+    this.detail = detail;
+    this.shadowReach = shadowReach;
+    this.sun = sun;
+    this.limit = limit;
+    this.most = limit + room;
+    this.root.name = 'look-trial-scatter';
+  }
+
+  add(crop: Crop): void {
+    const n = crop.colors.length / 3;
+    if (!n) return;
+    const list = cells(crop);
+    const mesh = (geometry: BufferGeometry, material: Material) => {
+      const m = new InstancedMesh(geometry, material, n);
+      m.instanceColor = new InstancedBufferAttribute(new Float32Array(n * 3), 3);
+      m.count = 0;
+      // Culled here, by cell; three would only ever see one ball round the whole forest.
+      m.frustumCulled = false;
+      this.root.add(m);
+      return m;
+    };
+    const meshes = crop.levels.map((l) => {
+      // Its own list of how far each instance has dissolved, over buffers it shares.
+      const m = mesh(shared(l.geometry), crop.material);
+      m.geometry.setAttribute('aSwap', new InstancedBufferAttribute(new Float32Array(n), 1));
+      m.receiveShadow = true;
+      return m;
+    });
+    const casters = (this.shadowReach > 0 ? (crop.casters ?? []) : []).map((c) => {
+      const m = mesh(c.geometry, c.material);
+      m.castShadow = true;
+      if (c.depth) m.customDepthMaterial = c.depth;
+      // Empty except while a shadow map is drawn, so the picture never shows the stand-in.
+      m.onBeforeShadow = (_r, _o, _camera, light) => {
+        // The sun's view is square-on; a flashlight or fire only throws the nearest shadows.
+        const all = (light as { isOrthographicCamera?: boolean }).isOrthographicCamera;
+        m.count = (all ? m.userData.casting : m.userData.near) as number;
+      };
+      m.onAfterShadow = () => void (m.count = 0);
+      m.userData.casting = m.userData.near = 0;
+      return m;
+    });
+    stand(list, crop, casters);
+    this.rows.push({
+      crop,
+      cells: list,
+      meshes,
+      casters,
+      cost: crop.levels.map((l) => triangles(l.geometry)),
+      shadow: casters.reduce((sum, m) => sum + triangles(m.geometry), 0),
+      drawn: new Int8Array(list.length).fill(NEVER),
+      cast: new Int8Array(list.length).fill(NEVER),
+    });
+  }
+
+  /** `now` in seconds, for the pace at which models change. */
+  update(camera: Camera, now = 0): void {
+    const passed = Math.min(0.1, Math.max(0, now - this.now));
+    this.now = now;
+    camera.updateMatrixWorld();
+    this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    // Someone who stands still sees others come, too, and what those take the plants must give up.
+    const all = this.apart.reduce((sum, o) => sum + o.cost, this.others);
+    // Nor do they stay where they are: one may come round from behind the camera.
+    const [x, z] = [0, 2].map((k) =>
+      this.apart.reduce((sum, o) => sum + o.cost * o.sphere.center.getComponent(k), 0),
+    ) as [number, number];
+    const about = Math.abs(x - this.about.x) + Math.abs(z - this.about.y) > NOTABLE * WALKED;
+    const joined = about || this.lamp !== this.lampThen || Math.abs(all - this.counted) > NOTABLE;
+    const still = this.view.equals(this.last) && this.sun.equals(this.lit) && !joined;
+    if (still && this.near === this.goal && !this.swapping && !this.waiting) return;
+    this.last.copy(this.view);
+    this.lit.copy(this.sun);
+    this.frustum.setFromProjectionMatrix(this.view);
+    const moved = this.eye.distanceTo(this.to.setFromMatrixPosition(camera.matrixWorld));
+    this.eye.copy(this.to);
+    const put = moved >= JUMP;
+    if (put || joined || this.eye.distanceTo(this.asked) > STRIDE) {
+      this.asked.copy(this.eye);
+      const left = all < this.counted - NOTABLE;
+      this.counted = all;
+      this.lampThen = this.lamp;
+      this.about.set(x, z);
+      const share = this.share(camera as PerspectiveCamera);
+      if (put || left || share <= this.goal || this.eye.distanceTo(this.held) > HOLD) {
+        if (share < 1 || put) this.held.copy(this.eye);
+        this.goal = share;
+      }
+    }
+    const step = put ? 1 : EASE * passed;
+    this.near += Math.min(step, Math.max(-step, this.goal - this.near));
+    this.choose(put ? Infinity : passed);
+    const nudged = this.eye.distanceTo(this.shaded) > NUDGE;
+    if (nudged) this.shaded.copy(this.eye);
+    for (const row of this.rows) {
+      this.fill(row);
+      if (row.casters.length) this.shade(row, nudged);
+    }
+  }
+  private readonly shaded = new Vector3(Infinity, 0, 0);
+  private goal = 1;
+  private waiting = 0;
+  private now = 0;
+  /** Where the cost was last worked out, and where models were last held back. */
+  private readonly asked = new Vector3(Infinity, 0, 0);
+  private readonly held = new Vector3(Infinity, 0, 0);
+  /** All that is drawn besides, as it was then. */
+  private counted = 0;
+  private lampThen = true;
+  /** Where, all together: triangles times metres. */
+  private readonly about = new Vector2();
+  private readonly to = new Vector3();
+
+  /** Which model a thing `d` metres away gets, or -1 for none. */
+  private level(
+    { levels, keep = 0, floor = 0, stays, second = 0 }: Crop,
+    d: number,
+    near: number,
+  ): number {
+    const last = levels.length - 1;
+    if (d < keep || d < floor * holds(near, stays ? LEAST - 0.05 : LEAST)) return 0;
+    for (let i = 0; i <= last; i++)
+      if (
+        d < Math.max(levels[i]!.until * this.detail * (i < last ? near : 1), i === 1 ? second : 0)
+      )
+        return i;
+    return -1;
+  }
+
+  /** The model a cell should have. Coming back to a finer one takes a little more than going. */
+  private wanted(crop: Crop, d: number, shown: number): number {
+    if (d < (crop.from ?? 0)) return -1;
+    const level = this.level(crop, d, this.near);
+    if (shown === UNSEEN || level < 0 || (shown >= 0 && level >= shown)) return level;
+    const back = this.level(crop, d / BACK, this.near);
+    return back < 0 || (shown >= 0 && back > shown) ? shown : back;
+  }
+
+  /** Gives every cell in view its model, and lets as many dissolve at once as there is room for. */
+  private choose(passed: number): void {
+    const queue: { c: Cell; want: number; cost: number[]; gain: number }[] = [];
+    let sum = this.others;
+    for (const o of this.apart) if (this.inView(o.sphere)) sum += o.cost;
+    this.swapping = 0;
+    for (const { crop, cells: list, cost, shadow } of this.rows) {
+      const of = (level: number) => cost[level] ?? 0;
+      for (const c of list) {
+        const d = this.away(c.sphere.center);
+        // Once for the sun or moon, and near the camera again for the flashlight.
+        if (shadow) {
+          const lamp = d - Math.min(c.sphere.radius, crop.cell) < LAMP_REACH;
+          c.cast = lamp ? 2 : +this.casts(crop, c, true);
+          sum += shadow * c.count * (this.lamp ? c.cast : Math.min(1, c.cast));
+        }
+        if (!this.inView(c.sphere)) {
+          c.shown = UNSEEN;
+          c.done = 1;
+          c.waits = 0;
+          continue;
+        }
+        // Steps of a third of a tenth never add up to quite one: near enough is done.
+        if (c.done < 1) {
+          c.done += passed / (crop.takes ?? SWAP);
+          if (c.done > 0.999) c.done = 1;
+        }
+        const want = this.wanted(crop, d, c.shown);
+        if (c.shown === UNSEEN || passed === Infinity) {
+          c.shown = want;
+          c.done = 1;
+        }
+        sum += of(c.shown) * c.count;
+        if (c.done < 1) {
+          sum += of(c.old) * c.count;
+          this.swapping++;
+        } else if (want === c.shown) c.waits = 0;
+        else queue.push({ c, want, cost, gain: (of(c.shown) - of(want)) * c.count });
+      }
+    }
+    // Whoever has waited longest first, and what makes the picture cheaper before what adds to it.
+    queue.sort((a, b) => b.c.waits - a.c.waits || b.gain - a.gain);
+    this.waiting = 0;
+    for (const { c, want, cost, gain } of queue) {
+      const more = (cost[want] ?? 0) * c.count;
+      const fits = sum + more <= this.most;
+      if (!fits && (gain <= 0 || (c.waits < PATIENCE && sum <= this.most))) {
+        c.waits += passed;
+        this.waiting++;
+        continue;
+      }
+      c.old = c.shown;
+      c.shown = want;
+      c.waits = 0;
+      c.done = fits ? 0 : 1;
+      sum += fits ? more : -gain;
+      if (fits) this.swapping++;
+      else this.jumped++;
+    }
+    this.drawn = sum;
+  }
+
+  private inView({ center, radius }: Sphere): boolean {
+    for (const p of this.frustum.planes) if (p.distanceToPoint(center) < -radius) return false;
+    return true;
+  }
+
+  /** The largest share of the usual distances that keeps every heading from here within the limit. */
+  private share({ fov, aspect }: PerspectiveCamera): number {
+    if (this.limit === Infinity) return 1;
+    const half = Math.atan(Math.tan((fov * Math.PI) / 360) * aspect);
+    let fixed = this.others;
+    /** For each share, how much what it costs beyond the last one changes between headings. */
+    const turns = SHARES.map(() => new Float64Array(HEADINGS + 1));
+    // And what it all costs at the first.
+    const always = new Float64Array(HEADINGS + 1);
+    /** The headings a thing is in view for: the middle one, and how far either way. */
+    const span = ({ center, radius }: Sphere, d: number): [number, number] => [
+      Math.atan2(center.x - this.eye.x, center.z - this.eye.z),
+      half + (d > radius ? Math.asin(radius / d) : Math.PI),
+    ];
+    for (const { sphere, cost } of this.apart) {
+      const [at, wide] = span(sphere, this.away(sphere.center));
+      arc(always, at - wide, at + wide, cost);
+    }
+    for (const { crop, cells: list, cost, shadow } of this.rows) {
+      for (const c of list) {
+        const { sphere, count } = c;
+        const d = this.away(sphere.center);
+        if (shadow && this.close(crop, c) < LAMP_REACH)
+          fixed += (this.lamp ? 2 : 1) * shadow * count;
+        else if (shadow && this.casts(crop, c, false)) {
+          const [from, to] = this.fan(c);
+          arc(always, from - half, to + half, shadow * count);
+        }
+        const finest = this.level(crop, d, 1);
+        if (d < (crop.from ?? 0) || finest < 0) continue;
+        const [at, wide] = span(sphere, d);
+        arc(always, at - wide, at + wide, cost[finest]! * count);
+        // From one share to the next hardly any cell changes its model: only where it does counts.
+        const split = (i: number, level: number, j: number, last: number): void => {
+          if (level === last) return;
+          if (j - i === 1)
+            return arc(turns[j]!, at - wide, at + wide, (cost[last]! - cost[level]!) * count);
+          const k = (i + j) >> 1;
+          const middle = this.level(crop, d, SHARES[k]!);
+          split(i, level, k, middle);
+          split(k, middle, j, last);
+        };
+        split(0, finest, SHARES.length - 1, this.level(crop, d, SHARES.at(-1)!));
+      }
+    }
+    const dearest = turns.map((t) => {
+      let [sum, most] = [0, 0];
+      for (let h = 0; h < HEADINGS; h++) most = Math.max(most, (sum += always[h]! += t[h]!));
+      return most;
+    });
+    // What was to stay fine only gives way where nothing else is left and the picture would go over.
+    const fits = SHARES.findIndex(
+      (share, i) => fixed + dearest[i]! <= (share > LEAST + 0.001 ? this.limit : this.most),
+    );
+    return fits < 0 ? SHARES.at(-1)! : SHARES[fits]!;
+  }
+
+  private away(p: Vector3): number {
+    const [x, z] = [p.x - this.eye.x, p.z - this.eye.z];
+    // Not `hypot`: it is many times slower, and this runs for every cell in every picture.
+    return Math.sqrt(x * x + z * z);
+  }
+
+  /** From the camera to the nearest thing of a cell (m), about. */
+  private close({ cell }: Crop, { sphere }: Cell): number {
+    return this.away(sphere.center) - Math.min(sphere.radius, cell);
+  }
+
+  /** Where a cell's shadow ends, level with its foot or a little below. */
+  private tip({ sphere: { center }, high }: Cell, out: Vector3): Vector3 {
+    return out
+      .copy(center)
+      .addScaledVector(this.sun, -(high + DIP) / this.sun.y)
+      .setY(center.y - DIP);
+  }
+
+  /**
+   * Whether the sun or moon throws a cell's shadow where it could show. It goes by where the shadow
+   * falls, never by where the thing stands: under a low light a pine forty metres off still lays its
+   * shadow at your feet. `seen` leaves out what falls outside the picture.
+   */
+  private casts(crop: Crop, c: Cell, seen: boolean): boolean {
+    if (!(this.shadowReach > 0) || this.close(crop, c) >= (crop.castWithin ?? Infinity))
+      return false;
+    const { center } = c.sphere;
+    const tip = this.tip(c, this.end);
+    // The nearest spot of the strip from its foot to its shadow's end.
+    const [dx, dz] = [tip.x - center.x, tip.z - center.z];
+    const along = (this.eye.x - center.x) * dx + (this.eye.z - center.z) * dz;
+    const t = Math.min(1, Math.max(0, along / (dx * dx + dz * dz || 1)));
+    const [ox, oz] = [center.x + dx * t - this.eye.x, center.z + dz * t - this.eye.z];
+    const reach = this.shadowReach + c.wide;
+    if (ox * ox + oz * oz >= reach * reach) return false;
+    if (!seen) return true;
+    // Foot, top and shadow's end: nothing between them shows if one side of the view is past all.
+    const top = this.top.copy(center).setY(center.y + c.high);
+    for (const p of this.frustum.planes)
+      if (
+        p.distanceToPoint(center) < -c.wide &&
+        p.distanceToPoint(top) < -c.wide &&
+        p.distanceToPoint(tip) < -c.wide
+      )
+        return false;
+    return true;
+  }
+  private readonly end = new Vector3();
+  private readonly top = new Vector3();
+
+  /** The headings between which a cell and its shadow lie. */
+  private fan(c: Cell): [number, number] {
+    const { center } = c.sphere;
+    const tip = this.tip(c, this.end);
+    const spot = ({ x, z }: Vector3): [number, number] => {
+      const d = Math.hypot(x - this.eye.x, z - this.eye.z);
+      return [
+        Math.atan2(x - this.eye.x, z - this.eye.z),
+        d > c.wide ? Math.asin(c.wide / d) : Math.PI,
+      ];
+    };
+    const [a, wa] = spot(center);
+    const [b, wb] = spot(tip);
+    const turn = b - a - 2 * Math.PI * Math.round((b - a) / (2 * Math.PI));
+    return [a + Math.min(-wa, turn - wb), a + Math.max(wa, turn + wb)];
+  }
+
+  /**
+   * Hands the graphics card who casts. Only when that has changed: on a phone, copying and sending
+   * thousands of places in every picture costs more than drawing them.
+   */
+  private shade({ crop, cells: list, casters, cast }: Row, nudged: boolean): void {
+    let casting = 0;
+    let changed = false;
+    let fades = false;
+    list.forEach((c, i) => {
+      changed ||= c.cast !== cast[i];
+      cast[i] = c.cast;
+      if (!c.cast) return;
+      casting += c.count;
+      fades ||=
+        nudged && this.close(crop, c) > Math.min(LAMP_REACH, crop.castWithin ?? Infinity) - THIN;
+    });
+    if (!changed && !fades) return;
+    let at = 0;
+    let near = 0;
+    // First what a lamp reaches, so that a lamp's share is the front of the list.
+    for (const lamp of [2, 1]) {
+      list.forEach((c, i) => {
+        if (cast[i] !== lamp) return;
+        const d = this.close(crop, c);
+        for (const m of casters) {
+          copy(crop, c, m, at);
+          // A stand-in has no colour to show: its place says how much of the shadow is there.
+          for (let k = at; k < at + c.count; k++)
+            m.instanceColor!.setXYZ(k, there(d, crop.castWithin), there(d, LAMP_REACH), 0);
+        }
+        at += c.count;
+      });
+      if (lamp === 2) near = at;
+    }
+    for (const m of casters) {
+      m.userData.casting = casting;
+      m.userData.near = near;
+      m.visible = casting > 0;
+      upload(m, casting);
+    }
+  }
+
+  /** The same for the models themselves: a list is sent again only if a cell in it has changed. */
+  private fill({ crop, cells: list, meshes, drawn }: Row): void {
+    let changed = false;
+    list.forEach((c, i) => {
+      // One that is dissolving is different in every picture.
+      const now = c.shown === UNSEEN ? UNSEEN : c.done < 1 ? NEVER : c.shown;
+      changed ||= now !== drawn[i] || now === NEVER;
+      drawn[i] = now;
+    });
+    if (!changed) return;
+    for (const m of meshes) m.count = 0;
+    const put = (c: Cell, level: number, swap: number) => {
+      const m = meshes[level];
+      if (!m) return;
+      copy(crop, c, m, m.count);
+      m.geometry.getAttribute('aSwap').array.fill(swap, m.count, m.count + c.count);
+      m.count += c.count;
+    };
+    for (const c of list) {
+      if (c.shown === UNSEEN) continue;
+      // How far a change has come: 0 is whole, below it is on its way out, and one more stands for
+      // what comes from nothing, or goes to it, with no other model to take its place.
+      const share = Math.max(0.01, c.done);
+      put(c, c.shown, c.done < 1 ? share + (c.old < 0 ? 1 : 0) : 0);
+      if (c.done < 1) put(c, c.old, -share - (c.shown < 0 ? 1 : 0));
+    }
+    for (const m of meshes) {
+      m.visible = m.count > 0;
+      upload(m, m.count, m.geometry.getAttribute('aSwap') as InstancedBufferAttribute);
+    }
+  }
+}
+
+/** How much is left of a shadow that is only cast within `reach`, at `d` metres. */
+function there(d: number, reach = Infinity): number {
+  return reach === Infinity ? 1 : Math.min(1, Math.max(0, (reach - d) / THIN));
+}
+
+/** Notes how high and wide what casts in each cell stands. */
+function stand(list: readonly Cell[], crop: Crop, casters: readonly InstancedMesh[]): void {
+  let [high, wide] = [0, 0];
+  for (const { geometry } of casters) {
+    geometry.computeBoundingBox();
+    const { min, max } = geometry.boundingBox!;
+    high = Math.max(high, max.y);
+    wide = Math.max(wide, Math.hypot(Math.max(-min.x, max.x), Math.max(-min.z, max.z)));
+  }
+  const m = crop.matrices;
+  for (const c of list)
+    for (let k = c.start * 16; k < (c.start + c.count) * 16; k += 16) {
+      const size = Math.hypot(m[k]!, m[k + 1]!, m[k + 2]!);
+      const off = Math.hypot(m[k + 12]! - c.sphere.center.x, m[k + 14]! - c.sphere.center.z);
+      c.high = Math.max(c.high, high * size + m[k + 13]! - c.sphere.center.y);
+      c.wide = Math.max(c.wide, off + wide * size);
+    }
+}
+
+/** Adds `cost` to the headings from `a` to `b`, in a list of how it changes between them. */
+function arc(turns: Float64Array, a: number, b: number, cost: number): void {
+  const first = Math.ceil((a / (2 * Math.PI)) * HEADINGS);
+  const n = Math.floor((b / (2 * Math.PI)) * HEADINGS) - first + 1;
+  if (n <= 0) return;
+  if (n >= HEADINGS) return void (turns[0]! += cost);
+  const from = ((first % HEADINGS) + HEADINGS) % HEADINGS;
+  const to = from + n;
+  turns[from]! += cost;
+  if (to < HEADINGS) turns[to]! -= cost;
+  else if (to > HEADINGS) {
+    turns[0]! += cost;
+    turns[to - HEADINGS]! -= cost;
+  }
+}
+
+/** A geometry of its own over the same buffers. */
+function shared(g: BufferGeometry): BufferGeometry {
+  const out = new BufferGeometry();
+  out.setIndex(g.getIndex());
+  for (const [name, a] of Object.entries(g.attributes)) out.setAttribute(name, a);
+  return out;
+}
+
+/** One model's triangles. */
+export function triangles(g: BufferGeometry): number {
+  return (g.getIndex()?.count ?? g.getAttribute('position').count) / 3;
+}
+
+function copy(crop: Crop, c: Cell, m: InstancedMesh, at: number): void {
+  const end = c.start + c.count;
+  m.instanceMatrix.array.set(crop.matrices.subarray(c.start * 16, end * 16), at * 16);
+  m.instanceColor!.array.set(crop.colors.subarray(c.start * 3, end * 3), at * 3);
+}
+
+function upload(m: InstancedMesh, n: number, swap?: InstancedBufferAttribute): void {
+  if (!n) return;
+  for (const a of [m.instanceMatrix, m.instanceColor!, ...(swap ? [swap] : [])]) {
+    a.clearUpdateRanges();
+    a.addUpdateRange(0, n * a.itemSize);
+    a.needsUpdate = true;
+  }
+}
