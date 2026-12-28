@@ -46,6 +46,14 @@ const REELS_OUT = 0.6;
  */
 const STRIKE_TURN = (19.5 * Math.PI) / 180;
 const STRIKE_RATE = (57 * Math.PI) / 180;
+/**
+ * It follows the blow at whom the player strikes at over so long (s), setting off and stopping softly; longer
+ * for a wide turn, which goes this fast at most (rad/s: 2 degrees in a 30 fps frame).
+ */
+const LEANS_FOR = 0.35;
+const LEAN_RATE = (60 * Math.PI) / 180;
+/** …and only the first blow of a chain: one asked for no later than this after it began (s). */
+const FIRST_BLOW = 0.25;
 /** Struck at, all of them is this far inside the picture's half width (NDC). */
 const WHOLE = 0.95;
 
@@ -223,6 +231,9 @@ export class FightFraming {
   /** Looking the way they struck, and leaving it at that while they push on. */
   private quiet = false;
 
+  /** How far it follows a blow (rad), how far along that is (0..1), how long they have been striking (s). */
+  private readonly leans = new Float64Array(3);
+
   /** The player asked their device for less motion: it comes round slowly. */
   gentle = false;
 
@@ -230,6 +241,7 @@ export class FightFraming {
   yield(): void {
     this.yielded = true;
     this.rate[0] = 0;
+    this.leans[0] = 0;
   }
 
   /**
@@ -258,6 +270,18 @@ export class FightFraming {
     this.swinging = swinging;
     if (begins && (dodging || !this.past)) this.take(dodging ? round : 0);
     return begins;
+  }
+
+  /**
+   * The player strikes at someone `by` (rad, to the left positive) from here: the view follows that far, at
+   * its ease. Not from blow to blow of a chain, and not while it comes round to someone out of a
+   * dodge: that turns it already, and it would go to and fro.
+   */
+  lean(by: number): void {
+    if (by === 0 || this.past) return;
+    if (this.swinging && this.leans[2]! > FIRST_BLOW) return;
+    this.leans[0] = by;
+    this.leans[1] = 0;
   }
 
   /** The player has dodged round someone, and the view has not come round to them since. */
@@ -354,7 +378,10 @@ export class FightFraming {
     foe: FramingAt | null,
     dt: number,
   ): number {
-    if (dt <= 0 || this.yielded) return 0;
+    if (dt <= 0) return 0;
+    this.leans[2] = this.swinging ? this.leans[2]! + dt : 0;
+    if (this.yielded) return 0;
+    if (this.round !== 0) this.leans[0] = 0;
     if (this.quiet) foe = null;
     let left = 0;
     // As fast as it may go now: at ease, unless they are on their way off the screen.
@@ -389,12 +416,30 @@ export class FightFraming {
         most += (FASTEST - EASY) * clamp((out - LEAVING[0]) / (LEAVING[1] - LEAVING[0]), 0, 1);
       }
     }
+    let along = this.leans[0] === 0 ? 0 : this.leanOn(this.gentle ? dt / 2 : dt);
+    if (left !== 0 && along !== 0) {
+      // Someone who has to be brought into the picture comes first: from there at the pace it has.
+      this.leans[0] = 0;
+      this.rate[0] = this.rate[0]! + along / dt;
+      along = 0;
+    }
     const push = most / RAMP;
     // No faster than it can still stop from, so it eases out as it eased in.
     const want = Math.sign(left) * Math.min(most, Math.sqrt(2 * push * Math.abs(left)) * 0.9);
     this.rate[0] = this.rate[0]! + clamp(want - this.rate[0]!, -push * dt, push * dt);
     if (left === 0 && Math.abs(this.rate[0]) < 1e-3) this.rate[0] = 0;
     this.turned[0] = this.turned[0]! + this.rate[0] * dt;
-    return this.rate[0] * dt;
+    return this.rate[0] * dt + along;
+  }
+
+  /** The next bit of following a blow (rad). */
+  private leanOn(dt: number): number {
+    const { leans } = this;
+    const by = leans[0]!;
+    const from = leans[1]!;
+    const to = Math.min(1, from + dt / Math.max(LEANS_FOR, (1.5 * Math.abs(by)) / LEAN_RATE));
+    leans[1] = to;
+    if (to === 1) leans[0] = 0;
+    return by * (to * to * (3 - 2 * to) - from * from * (3 - 2 * from));
   }
 }

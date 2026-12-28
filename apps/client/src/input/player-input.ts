@@ -74,8 +74,9 @@ const ACTION_BY_CODE = new Map<string, Action>(
 
 /**
  * How much of the gap to a melee aim-assist target the camera itself turns on a touch attack
- * (#219). The swing always faces the target; the camera follows part of the way so the lock is
- * felt without the view snapping.
+ * (#219). The swing always faces the target; the camera follows part of the way, so the lock is
+ * felt. Only asked for here (`takeLean`): the fight's framing eases it in. All of it in the one frame
+ * of the press was a jump of up to 17 degrees, at every blow of a chain (#372).
  */
 export const ASSIST_CAMERA_FOLLOW = 0.35;
 /** …but only to a target this near the middle of the view (rad). */
@@ -124,6 +125,8 @@ export class PlayerInput implements TouchSink {
   private assistYaw = Number.NaN;
   /** The camera already followed it. */
   private assisted = false;
+  /** How far the view should follow that attack (rad), until it is asked. */
+  private lean = 0;
   private readonly swingAhead: () => boolean;
   private readonly dodgedYaw: () => number;
   /** The stick keeps its way in the world through a dodge (#310). */
@@ -243,6 +246,13 @@ export class PlayerInput implements TouchSink {
     this.touchX = x;
     this.touchY = y;
     this.touchSprint = sprint;
+  }
+
+  /** How far the view is to follow the attack just pressed (rad, positive left); 0: none since asked. */
+  takeLean(): number {
+    const { lean } = this;
+    this.lean = 0;
+    return lean;
   }
 
   /** The view turned by the game, not the player (rad, positive left): a fight's framing (#310). */
@@ -431,7 +441,7 @@ export class PlayerInput implements TouchSink {
         const off = wrapAngle(yaw - look.yaw);
         // Someone to the side or behind: a third of that at once is a jolt, and the fight's framing
         // brings the view round to them smoothly (`FightFraming`).
-        if (Math.abs(off) <= FOLLOWS_WITHIN) this.turnView(off * ASSIST_CAMERA_FOLLOW);
+        if (Math.abs(off) <= FOLLOWS_WITHIN) this.lean = off * ASSIST_CAMERA_FOLLOW;
       }
       this.assisted = true;
       // The stick was pushed on the screen: it still means the same way in the world.
