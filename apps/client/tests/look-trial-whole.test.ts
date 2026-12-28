@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createRng } from '@fch/shared';
 import {
   type InstancedMesh,
   type Material,
@@ -18,7 +19,7 @@ import type { LookTrial } from '../src/scenes/look-trial/look-trial';
 import { glowSeen, landBeam, lowestLook } from '../src/scenes/look-trial/beam';
 import { crosshairPoint, pitchTo } from '../src/camera/crosshair';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
-import { LAMP_REACH, lampMap } from '../src/scenes/look-trial/lamp-map';
+import { type Lamp, lampMap, reachOf } from '../src/scenes/look-trial/lamp-map';
 
 /** What the textures show is no matter here, and painting them takes most of the time. */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
@@ -86,7 +87,7 @@ it('lets nothing people left be cut open near the camera but what has to be', ()
 });
 
 it('lights the ground round every lantern, however far off the camera is', () => {
-  const lanterns = (trial as unknown as { lanterns: Vector3[] }).lanterns;
+  const lanterns = (trial as unknown as { lanterns: Lamp[] }).lanterns;
   expect(lanterns.length).toBeGreaterThan(3);
   const { map, area } = lampMap(lanterns);
   const data = map.image.data as Float32Array;
@@ -100,7 +101,7 @@ it('lights the ground round every lantern, however far off the camera is', () =>
     for (let a = 0; a < 6.28; a += 0.4)
       for (const r of [0, 2, 4, 6]) {
         const [x, z] = [l.x + r * Math.cos(a), l.z + r * Math.sin(a)];
-        const near = lanterns.filter((o) => Math.hypot(o.x - x, o.z - z) < LAMP_REACH);
+        const near = lanterns.filter((o) => Math.hypot(o.x - x, o.z - z) < reachOf(o));
         // More than three at one place would show a seam where the next is left out.
         expect(near.length).toBeLessThanOrEqual(3);
         for (const o of near) expect(lit(x, z)).toContain(`${o.x.toFixed(2)} ${o.z.toFixed(2)}`);
@@ -302,16 +303,72 @@ it('never shows a light without the post that carries it', async () => {
       Array.from({ length: c.matrices.length / 16 }, (_, i) =>
         [12, 14].map((k) => c.matrices[i * 16 + k]!.toFixed(2)).join(),
       );
+    const low = ({ levels: [near] }: Crop) => {
+      near!.geometry.computeBoundingBox();
+      return near!.geometry.boundingBox!.max.y < 0.5;
+    };
     const carried = new Map<string, number>();
     for (const { crop } of plants.rows)
       if (crop.keep) for (const at of spots(crop)) carried.set(at, crop.levels.at(-1)!.until);
     let lights = 0;
     for (const { crop } of plants.rows)
-      if (crop.material === flames && crop.levels.length > 1)
+      // A candle stands on the ground: no post carries it.
+      if (crop.material === flames && crop.levels.length > 1 && !low(crop))
         for (const at of spots(crop)) {
           lights++;
           expect(carried.get(at)).toBeGreaterThanOrEqual(crop.levels.at(-1)!.until);
         }
     expect(lights).toBeGreaterThan(20);
+  }
+}, 60_000);
+
+it('covers the ground at a player’s feet as finely on its side as upright', async () => {
+  const rng = createRng('look-trial/feet-test');
+  const spots = Array.from({ length: 24 }, () => [rng.float(-14, 16), rng.float(-60, 14)] as const);
+  for (const [t, within] of [
+    [trial, 7.5],
+    [await build('LOW'), 3],
+  ] as const) {
+    const { plants } = t as unknown as {
+      plants: {
+        others: number;
+        near: number;
+        update(camera: PerspectiveCamera, now: number): void;
+        rows: { crop: Crop; cells: { sphere: Sphere; shown: number }[] }[];
+      };
+    };
+    // Less than the game itself brings (about 175 k, on Low 131 k), or most views would say nothing.
+    plants.others = 119_100;
+    const cover = plants.rows.filter((r) => r.crop.floor);
+    expect(cover.length).toBeGreaterThan(8);
+    let [seen, gave, now] = [0, 0, 0];
+    for (const [x, z] of spots)
+      for (const aspect of [390 / 844, 844 / 390]) {
+        const { camera } = new ThirdPersonCamera();
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
+        camera.position.set(x, 2.6 + t.heightAt(x, z), z);
+        // Put there afresh: carried a little way, models would still be changing.
+        camera.position.x += 90;
+        plants.update(camera, (now += 5));
+        camera.position.x -= 90;
+        plants.update(camera, (now += 5));
+        // Where all else has given way and some heading is still over the limit, this does too.
+        if (plants.near < 0.195) {
+          gave++;
+          continue;
+        }
+        for (const { crop, cells } of cover)
+          for (const { sphere, shown } of cells)
+            if (
+              shown >= 0 &&
+              Math.hypot(sphere.center.x - x, sphere.center.z - z) < Math.min(within, crop.floor!)
+            ) {
+              seen++;
+              expect(shown).toBe(0);
+            }
+      }
+    expect(gave, 'views of 48').toBeLessThan(t === trial ? 4 : 16);
+    expect(seen).toBeGreaterThan(300);
   }
 }, 60_000);

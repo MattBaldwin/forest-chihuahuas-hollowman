@@ -43,6 +43,8 @@ export interface GatheringLayerOptions {
   session: WorldItemSource;
   drawDistance?: number;
   shadows?: boolean;
+  /** Thin things drawn thick enough to hold from a distance (#315). */
+  stout?: boolean;
 }
 
 /**
@@ -160,6 +162,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
   const lift = (x: number, z: number) => on.lift(x, z);
   const nodes = createResourceNodeView({
     lift,
+    stout: opts.stout ?? false,
     nodes: opts.nodes,
     defs,
     materials: opts.materials,

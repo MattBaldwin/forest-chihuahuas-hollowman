@@ -14,7 +14,6 @@ import {
   Mesh,
   MeshBasicMaterial,
   Quaternion,
-  SphereGeometry,
   SRGBColorSpace,
   InstancedBufferAttribute,
   type Texture,
@@ -22,6 +21,8 @@ import {
   type MeshStandardMaterial,
   type InstancedMesh,
   type Object3D,
+  type PointLight,
+  type SpotLight,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
@@ -54,7 +55,7 @@ import {
 import { dappledDepth, glowMaterial, trialMaterial } from './material';
 import { TrialPlayer } from './player';
 import type { CameraCollider } from '../../camera/camera-collider';
-import { type Block, BlockCollider, rowOf } from './boom';
+import { type Block, BlockCollider, HEAD_HIGH, rowOf, STAND_OFF } from './boom';
 import { type Hold, Openings } from './openings';
 import {
   broadleaf,
@@ -95,6 +96,7 @@ import {
   stickman,
   leaveTraces,
   leftBoots,
+  OWNERS,
   type Trace,
   type TraceKind,
   TRACES,
@@ -122,12 +124,20 @@ interface Placed {
   yaw: number;
   size: number;
   tint?: number;
+  /** Drawn out by this much one way and in the other, so that a bank of plants is not one of them. */
+  wide?: number;
+  /** From its foot to that of the trunk it steps behind (m); in the middle how thick that is. */
+  trunk?: [number, number, number];
 }
 
 /** How far detail reaches on the Low preset, against 1 on the others. */
 const LOW_DETAIL = 0.42;
 /** What people made keeps its finest model out to here (m), on Low and otherwise. */
 const KEEP = { low: 6, high: 12 } as const;
+/** Ground with nothing growing within this of it is bare (m). */
+const BARE = 0.24;
+/** And what covers the ground, out to here (m): the player's feet are 4 m from the camera. */
+const FEET = { low: 4, high: 8 } as const;
 
 /** What can be gathered or searched here, which plants keep clear of: metres. */
 const FOUND = [
@@ -150,8 +160,6 @@ export class LookTrial {
   /** Candles behind glass, at night only. */
   private readonly flames: MeshBasicMaterial;
   private readonly gaps: Material;
-  /** The watchers' eyes, at night only. */
-  private readonly eyes: MeshBasicMaterial;
   /** Where trees end, before the preset's scale (m). */
   private readonly farthest: number;
   private readonly air: LitAir | null = null;
@@ -165,6 +173,7 @@ export class LookTrial {
   private readonly stalker: Stalker;
   private readonly shadows: boolean;
   private readonly keep: number;
+  private readonly feet: number;
   private readonly detail: number;
   /** How far off a lantern shows (m). */
   private readonly sight: number;
@@ -177,6 +186,7 @@ export class LookTrial {
     this.farthest = quality.level === 'LOW' ? 63 / LOW_DETAIL : 400;
     this.shadows = shadows;
     this.keep = quality.level === 'LOW' ? KEEP.low : KEEP.high;
+    this.feet = quality.level === 'LOW' ? FEET.low : FEET.high;
     this.plants = new Scatter(
       this.detail,
       shadows ? moonShadowExtent + 10 : 0,
@@ -268,8 +278,7 @@ export class LookTrial {
     // The tower's window never goes: plain, the same colour, and one shader program less.
     const pane = new MeshBasicMaterial({ fog: false });
     pane.color = this.glass.color;
-    this.eyes = glowMaterial();
-    for (const m of [this.glass, this.flames, this.eyes])
+    for (const m of [this.glass, this.flames])
       m.alphaToCoverage = quality.msaaSamples > 0 && !plainNear();
     this.gaps = dappledDepth(atlas);
     this.materials.push(
@@ -299,7 +308,7 @@ export class LookTrial {
     this.bare = (color) =>
       trialMaterial({ detail: rock, lay: 'bind', scale: 0.55, tone: 0.85, bump: 1.1, color });
     this.cards = (map) => {
-      const m = trialMaterial({ leaves: map, through: 0.7, wind: true, color: tone });
+      const m = trialMaterial({ leaves: map, through: 0.7, wind: true, color: tone, thin: 2.4 });
       m.alphaToCoverage = leaves.alphaToCoverage;
       return m;
     };
@@ -320,7 +329,7 @@ export class LookTrial {
     props.alphaToCoverage = quality.msaaSamples > 0 && !plainNear();
     this.lurker = trialMaterial({ lurks: true });
     this.lurker.alphaToCoverage = quality.msaaSamples > 0;
-    this.materials.push(props, this.eyes, this.lurker);
+    this.materials.push(props, this.lurker);
     const put = (
       s: SetPiece,
       x: number,
@@ -433,6 +442,14 @@ export class LookTrial {
       mesh.position.set(x, drawnHeight(x, z) - 0.03, z);
       mesh.rotation.y = yaw;
       mesh.castShadow = mesh.receiveShadow = true;
+      // Its end is cut square: in a flashlight's beam the shadow was a black box beside the fire.
+      const { count } = mesh.geometry.getIndex()!;
+      mesh.onBeforeShadow = (_r, _o, _camera, from) =>
+        mesh.geometry.setDrawRange(
+          0,
+          (from as { isPerspectiveCamera?: boolean }).isPerspectiveCamera ? 0 : count,
+        );
+      mesh.onAfterShadow = () => mesh.geometry.setDrawRange(0, count);
       this.root.add(mesh);
       this.stand([mesh.geometry], { x, z, yaw, size: 1 });
       this.slabs.push({ x, z, yaw, w: len / 2, d: r, h: 2 * r });
@@ -482,11 +499,21 @@ export class LookTrial {
       casters?: Caster[];
       castWithin?: number;
       from?: number;
+      takes?: number;
       keep?: number;
+      /** Too low to hide anything: it grows closer round what can be gathered. */
+      flat?: boolean;
+      /** It covers the ground: the last few metres before the camera are never squeezed. */
+      cover?: boolean;
+      second?: number;
+      stays?: boolean;
     } = {},
   ): void {
+    const { flat = false } = o;
     if (this.growing)
-      at = at.filter((p) => FOUND.every((f) => Math.hypot(f.x - p.x, f.z - p.z) > f.r));
+      at = at.filter((p) =>
+        FOUND.every((f) => Math.hypot(f.x - p.x, f.z - p.z) > f.r * (flat ? 0.5 : 1)),
+      );
     const matrices = new Float32Array(at.length * 16);
     const colors = new Float32Array(at.length * 3);
     const m = new Matrix4();
@@ -506,13 +533,14 @@ export class LookTrial {
       m.compose(
         new Vector3(p.x, y - (o.sink ?? 0) * p.size, p.z),
         q,
-        new Vector3(p.size, p.size, p.size),
+        new Vector3(p.size * (p.wide ?? 1), p.size, p.size / (p.wide ?? 1)),
       ).toArray(matrices, i * 16);
       const k = p.tint ?? 0;
-      colors.set([1 + k * 0.7, 1 + k * 0.25, 1 - k * 0.35], i * 3);
+      colors.set(p.trunk ?? [1 + k * 0.7, 1 + k * 0.25, 1 - k * 0.35], i * 3);
     });
-    const { sink: _sink, tilt: _tilt, cell = 3, reach = 1.2, ...rest } = o;
-    this.plants.add({ material, levels, matrices, colors, cell, reach, ...rest });
+    const { sink: _sink, tilt: _tilt, flat: _flat, cover, cell = 3, reach = 1.2, ...rest } = o;
+    const floor = cover ? Math.min(this.feet, levels[0]!.until) : undefined;
+    this.plants.add({ material, levels, matrices, colors, cell, reach, floor, ...rest });
   }
 
   private forest(leaves: Material, wood: Material, pale: Material, pine: Material): void {
@@ -577,7 +605,7 @@ export class LookTrial {
     const all = grove();
     for (const t of all) {
       kinds[t.kind]!.at.push(t);
-      this.openings.tree(t.x, t.z);
+      this.openings.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
     }
     for (const k of kinds) {
       const models = ([0, 1, 2] as const).map(k.model);
@@ -635,7 +663,7 @@ export class LookTrial {
         const yaw = Math.atan2(to.x - t.x, to.z - t.z);
         const out = GIRTH[i]! * 1.02 * t.size;
         // Now and then, not every one: two in one view and neither is a find.
-        if (holes.some((h) => Math.hypot(h.x - t.x, h.z - t.z) < 19)) continue;
+        if (holes.some((h) => Math.hypot(h.x - t.x, h.z - t.z) < 27)) continue;
         holes.push({
           x: t.x + Math.sin(yaw) * out,
           z: t.z + Math.cos(yaw) * out,
@@ -656,14 +684,25 @@ export class LookTrial {
   }
 
   private readonly openings = new Openings();
+  private isBig({ size }: Placed, hold: Hold): boolean {
+    return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
+  }
   private hold(at: Placed, hold: Hold): void {
     const y = drawnHeight(at.x, at.z);
-    this.openings.prop(at, y, hold);
-    // Tents and huts: what would hide a player from the waist up. No rock is that high.
-    if (hold[1] * at.size > 1.15 && Math.min(hold[0], hold[2]) * at.size > 0.6)
+    // Tents and huts: what would hide a player from the waist up. No rock is that high. They never
+    // go see-through: the camera stays in front of them, or over them.
+    if (this.isBig(at, hold)) {
       this.blocks.push(...rowOf(at, y, hold));
-    if (hold[1] * at.size > 0.8 && Math.min(hold[0], hold[2]) * at.size > 0.5)
-      this.slabs.push({ ...at, w: hold[0] * at.size, d: hold[2] * at.size, h: hold[1] * at.size });
+    } else this.openings.prop(at, y, hold);
+    if (hold[1] * at.size > 0.8 && Math.min(hold[0], hold[2]) * at.size > 0.5) {
+      const off = this.isBig(at, hold) && hold[1] * at.size > HEAD_HIGH ? STAND_OFF : 0;
+      this.slabs.push({
+        ...at,
+        w: hold[0] * at.size + off,
+        d: hold[2] * at.size + off,
+        h: hold[1] * at.size,
+      });
+    }
   }
   private readonly blocks: Block[] = [];
   /** What nobody walks through, besides `posts`: tents, huts and logs. */
@@ -676,7 +715,7 @@ export class LookTrial {
   private readonly standing = new Footprints();
   private bedded: readonly Placed[] = [];
   private left: { x: number; z: number; clear: number }[] = [];
-  private readonly lanterns: Vector3[] = [];
+  private readonly lanterns: { x: number; y: number; z: number; power?: number }[] = [];
 
   /** What people left behind, and who stands far back in the dark places. */
   private leave(props: Material): void {
@@ -748,15 +787,10 @@ export class LookTrial {
     }
     this.vigil(props);
     const waiting = watchers(TRAIL_LINE, this.trunks).map((o) => ({ ...o, size: 1 }));
-    const pair = mergeGeometries(
-      [-1, 1].map((s) => new SphereGeometry(0.02, 8, 6).translate(0.05 + s * 0.045, 2.77, 0.115)),
-    );
-    const far = { cell: 1, reach: 3, from: GONE };
+    const far = { cell: 1, reach: 3, from: GONE, takes: 0.7 };
     // Not in the playable build (#393): there the live Hollowed are what waits in the dark.
-    if (!PLAYABLE_BUILD) {
+    if (!PLAYABLE_BUILD)
       this.scatter(this.lurker, [{ geometry: watcher(), until: 80 }], waiting, far);
-      this.scatter(this.eyes, [{ geometry: pair, until: 80 }], waiting, far);
-    }
   }
 
   /**
@@ -772,8 +806,13 @@ export class LookTrial {
     const at = hangings(this.trunks, this.perches, (x, z) => this.standing.gap(x, z));
     const strung = solid(hanging());
     const strungFar = solid(hanging(undefined, undefined, true));
-    for (const o of at.over) this.openings.hung(o, o.tree, 1.9);
-    for (const o of [...at.low, ...at.high, ...at.rag]) this.openings.hung(o, o.tree, 2.6);
+    const tree = (o: Placed) => {
+      const off = (t: Tree) => Math.hypot(t.x - o.x, t.z - o.z);
+      const t = this.trunks.reduce((a, b) => (off(b) < off(a) ? b : a));
+      return { x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size };
+    };
+    for (const o of at.over) this.openings.hung(o, 1.9, tree(o));
+    for (const o of [...at.low, ...at.high, ...at.rag]) this.openings.hung(o, 2.6, tree(o));
     this.scatter(
       props,
       [
@@ -807,61 +846,64 @@ export class LookTrial {
   }
 
   /**
-   * At the foot of the tower's stairs, everyone who went up took off their boots first. Rows of
-   * pairs, toes to the steps, a candle by each that somebody still lights; one place is free.
+   * At the foot of the tower's stairs, everyone who went up took off their boots first: a pair for
+   * each owner, all different, toes to the steps, and a few candles that somebody still lights.
+   * They are one shape, so all of them cost no more draws than one pair.
    */
   private vigil(props: Material): void {
     const rng = createRng('look-trial/vigil');
-    const at: Placed[] = [];
-    for (const [row, r] of [2.1, 2.9, 3.75, 4.65].entries()) {
-      const n = 5 + row * 2;
-      for (let i = 0; i < n; i++) {
-        // An arc open to the trail, and the place in its middle left empty.
-        const a = ((i - (n - 1) / 2) / n) * 2.75 - 0.25;
-        if (row === 0 && i === 2) continue;
-        const [x, z] = [STAIRS.x + Math.sin(a) * r, STAIRS.z + Math.cos(a) * r];
-        if (row > 0 && trailDistance(x, z) < 0.38) continue;
-        const [dx, dz] = [rng.float(-0.05, 0.05), rng.float(-0.05, 0.05)];
-        const yaw = Math.atan2(STAIRS.x - x, STAIRS.z - z) + rng.float(-0.06, 0.06);
-        at.push({ x: x + dx, z: z + dz, yaw, size: rng.float(0.92, 1.12) });
-      }
-    }
-    // And before them, one after another up the last of the way, those still on their way there.
-    let walked = 0;
-    TRAIL_LINE.forEach((p, i) => {
-      const from = TRAIL_LINE[i - 1];
-      if (!from || Math.hypot(p.x - TOWER.x, p.z - TOWER.z) > 22) return;
-      const [dx, dz] = [p.x - from.x, p.z - from.z];
-      const step = Math.hypot(dx, dz);
-      walked += step;
-      if (walked < 1.25 || Math.hypot(p.x - STAIRS.x, p.z - STAIRS.z) < 5.4) return;
-      walked = 0;
-      const out = rng.float(0.78, 0.95);
-      const [x, z] = [p.x - (dz / step) * out, p.z + (dx / step) * out];
-      at.push({
-        x,
-        z,
-        yaw: Math.atan2(dx, dz) + rng.float(-0.12, 0.12),
-        size: rng.float(0.92, 1.12),
-      });
+    const n = OWNERS.length;
+    // Loosely round the steps, clear of the way up them, as people leave them: never in a row.
+    const at = OWNERS.map((_, i) => {
+      const a = ((i + 0.5) / n - 0.5) * 2.6 - 0.25 + rng.float(-0.1, 0.1);
+      const r = (i % 2 ? 2.75 : 1.95) + rng.float(-0.2, 0.2);
+      const [x, z] = [STAIRS.x + Math.sin(a) * r, STAIRS.z + Math.cos(a) * r];
+      return { x, z, yaw: Math.atan2(STAIRS.x - x, STAIRS.z - z) + rng.float(-0.45, 0.45) };
     });
-    const { shape, flame } = leftBoots();
-    const far = leftBoots(true).shape;
-    const f = footprint([shape]);
-    for (const p of at)
-      for (const all of [this.footprints, this.standing]) all.add(f, p.x, p.z, p.yaw, p.size);
-    const levels = [
-      { geometry: shape, until: 8 },
-      { geometry: far, until: this.gone(36) },
-    ];
-    this.scatter(props, levels, at, {
-      cell: 1,
-      reach: 0.6,
-      casters: [this.plain(far.clone(), props)],
+    const foot = drawnHeight(STAIRS.x, STAIRS.z);
+    /** Every owner's part, each on the ground where it stands. */
+    const all = (of: (who: (typeof OWNERS)[number]) => BufferGeometry | undefined) =>
+      mergeGeometries(
+        OWNERS.flatMap((who, i) => {
+          const { x, z, yaw } = at[i]!;
+          const g = of(who);
+          const y = drawnHeight(x, z) - foot;
+          return g ? [g.rotateY(yaw).translate(x - STAIRS.x, y, z - STAIRS.z)] : [];
+        }),
+      )!;
+    OWNERS.forEach((who, i) => {
+      const f = footprint([leftBoots(who).shape]);
+      const { x, z, yaw } = at[i]!;
+      for (const taken of [this.footprints, this.standing]) taken.add(f, x, z, yaw, 1);
     });
-    this.scatter(this.flames, [{ geometry: flame, until: 120 }], at, { cell: 4, reach: 0.6 });
-    const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
-    this.lanterns.push(new Vector3(lit.x, drawnHeight(lit.x, lit.z) + 0.5, lit.z));
+    const here = [{ ...STAIRS, yaw: 0, size: 1 }];
+    const far = all((who) => leftBoots(who, true).shape);
+    this.scatter(
+      props,
+      [
+        { geometry: all((who) => leftBoots(who).shape), until: 9 },
+        { geometry: far, until: this.gone(36) },
+      ],
+      here,
+      { cell: 1, reach: 3.4, casters: [this.plain(far.clone(), props)] },
+    );
+    // From the trail a flame is a pixel wide: from there it is a small round glow.
+    this.scatter(
+      this.flames,
+      [
+        { geometry: all((who) => leftBoots(who).flame), until: 9 },
+        { geometry: all((who) => leftBoots(who).glow), until: 120 },
+      ],
+      here,
+      { cell: 4, reach: 3.4 },
+    );
+    // Each candle lights the ground round itself, and the boots beside it.
+    OWNERS.forEach((who, i) => {
+      if (!who.candle) return;
+      const { x, z, yaw } = at[i]!;
+      const [cx, cz] = [x + 0.3 * Math.cos(yaw), z - 0.3 * Math.sin(yaw)];
+      this.lanterns.push({ x: cx, y: drawnHeight(cx, cz) + 0.34, z: cz, power: CANDLE });
+    });
     const { map, area } = lampMap(this.lanterns);
     this.textures.push(map);
     T.ltLampMap.value = map;
@@ -886,8 +928,9 @@ export class LookTrial {
   private growing = false;
   private undergrowth(leaves: Material, stones: Material, hearth: Material, bark: Material): void {
     this.growing = true;
-    // The way out of this wood is overgrown; the tower's foot closes the rest.
-    const rim = edgeOf(WOOD, (x, z) => Math.hypot(x - TOWER.x, z - TOWER.z) < 7, 'look-trial');
+    // The way out of this wood is overgrown; the tower's foot closes the rest, and nothing lies
+    // before it: the way leads up to its stairs, and to what was left there.
+    const rim = edgeOf(WOOD, (x, z) => Math.hypot(x - TOWER.x, z - TOWER.z) < 8.6, 'look-trial');
     this.slabs.push(...rim.walls);
     this.scatter(
       bark,
@@ -1020,11 +1063,11 @@ export class LookTrial {
       const key = `${Math.round(p.x)},${Math.round(p.z)}`;
       byCell.set(key, [...(byCell.get(key) ?? []), p]);
     }
-    const fromHosta = (x: number, z: number) => {
+    const fromHosta = (x: number, z: number, r = 0.62) => {
       for (let a = -1; a <= 1; a++)
         for (let b = -1; b <= 1; b++)
           for (const p of byCell.get(`${Math.round(x) + a},${Math.round(z) + b}`) ?? [])
-            if (Math.hypot(p.x - x, p.z - z) < 0.62 * p.size) return 0;
+            if (Math.hypot(p.x - x, p.z - z) < r * p.size) return 0;
       return 1;
     };
 
@@ -1035,8 +1078,8 @@ export class LookTrial {
       const camp = clearing(x, z, CAMP, 4);
       return (
         off(x, z, d) *
-        (0.4 +
-          0.7 * drift(x, z, 3.1, 0) +
+        (0.58 +
+          0.52 * drift(x, z, 3.1, 0) +
           0.7 * lip +
           // Nobody has walked round these in weeks.
           0.5 * smooth(1.9, 0.4, this.footprints.gap(x, z))) *
@@ -1068,7 +1111,28 @@ export class LookTrial {
         until,
       })),
     );
-    split(turf, 3).forEach((at, i) => this.scatter(leaves, tufts[i]!, at, { tilt: 0.6 }));
+    // Round the foot of every trunk it stands thick: nothing grows out of the ground with a cut edge.
+    const feet = createRng('look-trial/feet');
+    for (const t of this.trunks) {
+      const r = GIRTH[t.kind]! * t.size;
+      if (r < 0.12) continue;
+      const n = Math.round(5 + 14 * r);
+      for (let i = 0; i < n; i++) {
+        const a = ((i + feet.float(0, 0.8)) / n) * 2 * Math.PI;
+        const out = r * feet.float(1.45, 2.4) + 0.05;
+        const p = { x: t.x + Math.cos(a) * out, z: t.z + Math.sin(a) * out };
+        if (trailDistance(p.x, p.z) < 1.5 || this.footprints.gap(p.x, p.z) < 0.05) continue;
+        turf.push({ ...p, yaw: a, size: feet.float(0.7, 1.2) });
+      }
+    }
+    // Trodden down where so many stopped, or what they left there would be lost in it. Only now, or
+    // every plant laid out after the grass would come to stand elsewhere.
+    const steps = createRng('look-trial/steps');
+    const stands = (p: Placed) =>
+      steps.next() >= 0.9 * clearing(p.x, p.z, { ...STAIRS, r: 2.6 }, 1.2);
+    split(turf, 3).forEach((at, i) =>
+      this.scatter(leaves, tufts[i]!, at.filter(stands), { tilt: 0.6, cover: true }),
+    );
     const farTurf = grow(19000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
       x > near[0] && x < near[1] && z > near[2] && z < near[3]
         ? 0
@@ -1094,7 +1158,7 @@ export class LookTrial {
         { geometry: farGrass(4, 0.105, 1), until: 46 },
       ],
       farTurf,
-      { tilt: 0.6, cell: 5 },
+      { tilt: 0.6, cell: 5, cover: true },
     );
 
     // Ferns in banks of their own, under the trees and along the trail's shoulders.
@@ -1123,19 +1187,29 @@ export class LookTrial {
         at,
         {
           tilt: 0.5,
+          cover: true,
           casters: [this.low(fern(`fern${i}`, 0.95, FERN, 2), leaves)],
           castWithin: 13,
+          // Plainer yet, its leaves are single blades: a star.
+          second: this.feet === FEET.low ? 6 : 14,
+          stays: true,
         },
       ),
     );
 
     this.scatter(
       leaves,
-      this.levels((d) => rosette('hosta', 0.52, HOSTA, [9, 4, 3][d]), [8, 16, 40]),
-      hostas,
+      this.levels((d) => rosette('hosta', 0.52, HOSTA, [9, 4, 2][d], d === 2), [8, 16, 40]),
+      hostas.map((p) => ({
+        ...p,
+        tint: 0.34 * Math.sin(p.x * 5.3 + p.z * 8.9),
+        wide: 1 + 0.2 * Math.sin(p.x * 9.7 - p.z * 4.1),
+      })),
       {
         tilt: 0.7,
-        casters: [this.low(rosette('hosta', 0.52, HOSTA, 3), leaves)],
+        cover: true,
+        stays: true,
+        casters: [this.low(rosette('hosta', 0.52, HOSTA, 3, true), leaves)],
         castWithin: 12,
       },
     );
@@ -1178,6 +1252,7 @@ export class LookTrial {
           [8, 30],
         ),
         at,
+        { cover: true },
       ),
     );
 
@@ -1210,7 +1285,7 @@ export class LookTrial {
       hearth,
       this.levels((d) => stone('grit', 7, 0.7, '#b3a08c', 0.7, [2, 1][d]), [7, 20]),
       grit,
-      { sink: 0.15 },
+      { sink: 0.15, cover: true },
     );
     const FALLEN = ['#8f9a42', '#a8a04a', '#7b6a3a', '#6f7f3c', '#b98a3c'];
     const down = grow(3900, [-12, 14, -80, 16], 0.34, [0.85, 1.25], (x, z, d) => {
@@ -1227,7 +1302,7 @@ export class LookTrial {
         leaves,
         this.levels((d) => fallen(`fallen${i}`, 7 + i * 4, 0.36, FALLEN, d), [7, 26]),
         at,
-        { tilt: 1 },
+        { tilt: 1, cover: true },
       ),
     );
     // A few fist-sized stones, half in the earth of the way.
@@ -1256,11 +1331,11 @@ export class LookTrial {
     }
     this.scatter(
       stones,
-      this.levels((d) => pebble('cobble', d), [3, 20]),
+      this.levels((d) => pebble('cobble', d), [4, 9, 20]),
       // Clear of what people put down, over its whole height: under the belly of a log a stone
       // looks like a patch on its side.
       this.standing.clear([...cobbles, ...scree], 0.2),
-      { sink: ROCK_SINK },
+      { sink: ROCK_SINK, cover: true },
     );
 
     // What covers the floor between the tufts: clover in drifts, and dead twigs under the trees.
@@ -1268,13 +1343,51 @@ export class LookTrial {
       const drifts = smooth(-0.05, 0.3, rough(x + 70, z - 20, 2.3));
       return off(x, z, d) * (0.34 + 0.6 * drifts) * (1 - 0.3 * darkness(x, z)) * fromHosta(x, z);
     });
-    split(outside(patches, 0.2), 2).forEach((at, i) =>
+    // And wherever no tuft or clover came up within reach, right up to broad leaves and to things to
+    // pick up: seen from close by, the ground between was bare green paint.
+    const grown = new Map<string, { x: number; z: number }[]>();
+    const square = (v: number) => Math.floor(v / BARE);
+    for (const p of [...turf, ...patches]) {
+      const key = `${square(p.x)},${square(p.z)}`;
+      grown.set(key, [...(grown.get(key) ?? []), p]);
+    }
+    const bare = (x: number, z: number) => {
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++)
+          for (const p of grown.get(`${square(x) + a},${square(z) + b}`) ?? [])
+            if (Math.hypot(p.x - x, p.z - z) < BARE) return false;
+      return true;
+    };
+    const between = outside(
+      grow(
+        // Low has no triangles to spare for it.
+        this.feet === FEET.low ? 0 : 70000,
+        near,
+        0.4,
+        [0.9, 1.5],
+        (x, z, d) => (bare(x, z) && fromHosta(x, z, 0.3) ? off(x, z, d) : 0),
+        createRng('look-trial/between'),
+      ),
+      0.2,
+    );
+    // Only close by, and in the simple models: further off the grass in front hides the ground.
+    this.scatter(
+      leaves,
+      [
+        { geometry: clover('clover0', 1), until: 4.5 },
+        { geometry: clover('clover0', 2), until: 9 },
+      ],
+      between,
+      { tilt: 0.9, cover: true, flat: true },
+    );
+    split(outside(patches, 0.2), 2).forEach((some, i) =>
       this.scatter(
         leaves,
-        this.levels((d) => clover(`clover${i}`, d), [4, 8, 16]),
-        at,
+        this.levels((d) => clover(`clover${i}`, d), [4, 8, 12]),
+        some,
         {
           tilt: 0.9,
+          cover: true,
         },
       ),
     );
@@ -1287,13 +1400,13 @@ export class LookTrial {
         hearth,
         this.levels((d) => twigs(`twigs${i}`, d), [4, 9, 16]),
         at,
-        { tilt: 1 },
+        { tilt: 1, cover: true },
       ),
     );
     split([...this.bedded], 4).forEach((at, i) =>
       this.scatter(
         stones,
-        this.levels((d) => boulder(`rock${i}`, d), [9, 22, 80]),
+        this.levels((d) => boulder(`rock${i}`, d), [15, 28, 80]),
         [...at, ...rim.stones.filter((_, k) => k % 4 === i)],
         // Set to the slope, or the side downhill hangs out of the bank.
         {
@@ -1309,10 +1422,13 @@ export class LookTrial {
     return until.map((m, d) => ({ geometry: make(d as Detail), until: m }));
   }
 
-  /** The camera's collider, which then keeps out from behind the trial's trunks and tents and above its ground. */
+  /**
+   * The camera's collider, which then keeps out from behind the trial's trunks and tents and above
+   * its ground. Ask once `stamped` is known.
+   */
   boom(world: CameraCollider): CameraCollider {
     return new BlockCollider(
-      world,
+      this.stamped ? null : world,
       [
         // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
         ...this.trunks
@@ -1401,27 +1517,51 @@ export class LookTrial {
     if (follows) T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
     else T.ltWho.value.set(x, -1e6, z);
     if (!plainNear())
-      this.openings.update(camera.position, T.ltTime.value, T.ltOpen.value, follows);
+      this.openings.update(
+        camera.position,
+        T.ltTime.value,
+        T.ltOpen.value,
+        follows ? T.ltWho.value : undefined,
+      );
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
-      this.plants.others = this.others();
+      this.plants.others = this.others(camera.position);
     }
     this.plants.update(camera, T.ltTime.value);
   }
   private counted = Infinity;
 
-  /** What the ground, the props too big to scatter, and all bodies take, wherever one looks. */
-  private others(): number {
+  /**
+   * What the ground, the props too big to scatter, and all bodies take: the plants get the rest.
+   * Returns what is drawn wherever one looks, and hands `plants` what is only drawn when in view.
+   */
+  private others(eye: Vector3): number {
     let scene: Object3D = this.root;
     while (scene.parent) scene = scene.parent;
+    this.plants.apart = [];
+    this.plants.lamp = false;
     let sum = 0;
     const visit = (o: Object3D) => {
       if (!o.visible || o === this.plants.root) return;
       const { geometry, isInstancedMesh, count } = o as InstancedMesh;
+      const { isSpotLight, isPointLight } = o as SpotLight & PointLight;
+      if ((isSpotLight || isPointLight) && o.castShadow) this.plants.lamp = this.shadows;
       if ((o as Mesh).isMesh && geometry && o.layers.mask) {
-        // A body carries its shadow's shape in its own index.
-        const twice = o.castShadow && this.shadows && !geometry.userData.full ? 2 : 1;
-        sum += triangles(geometry) * twice * (isInstancedMesh ? count : 1);
+        const n = isInstancedMesh ? count : 1;
+        const all = triangles(geometry);
+        // A body carries its shadow's shape in its own index, past what the picture draws.
+        const own = Math.min(all, geometry.drawRange.count / 3);
+        const cost = own * n;
+        const shadow = (geometry.userData.full ? all - own : own) * n;
+        if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+        // Limbs reach out of the shape a body was made in.
+        const sphere = geometry.boundingSphere!.clone().applyMatrix4(o.matrixWorld);
+        sphere.radius *= 1.3;
+        const culled = o.frustumCulled && !isInstancedMesh;
+        if (culled) this.plants.apart.push({ sphere, cost });
+        else sum += cost;
+        const reached = !culled || sphere.distanceToPoint(eye) < T.ltShade.value;
+        if (o.castShadow && this.shadows && reached) sum += shadow;
       }
       for (const child of o.children) visit(child);
     };
@@ -1446,14 +1586,14 @@ export class LookTrial {
     // By day the camp fire is a flame, not a lamp.
     look.fire.intensity = 14 - 10 * d;
     look.fire.kelvin = 2550;
-    // The trial's trail is pale: the game's beam burns it white. By day a torch does not show, and
-    // any more than this puts a white disc on canvas at arm's length.
+    // The trial's trail is pale: the game's beam burns it white. By day a torch gives
+    // nothing: however little, it is a white disc on canvas at arm's length.
     const f = look.flashlight;
-    f.intensity = BEAM.intensity * (0.55 - 0.545 * d);
+    f.intensity = BEAM.intensity * 0.55 * (1 - d);
     // Upright the target fills the picture's height: a wider beam lights the ground before and
     // behind it, where its shadow falls, instead of a patch that stops at its feet.
-    f.upright.intensity = BEAM.upright * (0.8 - 0.795 * d);
-    f.upright.angleDeg = 25;
+    f.upright.intensity = BEAM.upright * 0.8 * (1 - d);
+    f.upright.angleDeg = f.angleDeg = 32;
     // The beam shows in the damp air at night.
     f.beam = this.air ? 0 : 2.5 - 2.4 * d;
     const g = look.post.grade;
@@ -1488,8 +1628,7 @@ export class LookTrial {
     mix(day.bounce, night.bounce, sky.groundColor);
     sky.intensity = n(day.skyPower, night.skyPower);
     // By day the watchers are shades without eyes.
-    this.eyes.visible = daylight < 0.5;
-    this.eyes.color.set('#c4d48a').multiplyScalar(0.55 + 2 * (1 - daylight));
+    T.ltEyes.value.set('#c4d48a').multiplyScalar(4 * Math.max(0, 0.5 - daylight));
     this.flames.visible = daylight < 0.6;
     this.flames.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
     // One window at the top of the tower is lit, at night only.
@@ -1505,6 +1644,8 @@ export class LookTrial {
     this.root.removeFromParent();
   }
 }
+/** A candle's light, against a lantern's. */
+const CANDLE = 0.22;
 const scratch = new Color();
 const scratchAhead = new Vector3();
 /** So far off (m), the light's view holds every tree whose shadow comes near, to its top. */

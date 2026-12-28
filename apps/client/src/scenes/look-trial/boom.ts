@@ -1,4 +1,5 @@
 import type { CameraCollider } from '../../camera/camera-collider';
+import { T } from './uniforms';
 
 /** Something the camera keeps out from behind of: metres. */
 export interface Block {
@@ -7,11 +8,13 @@ export interface Block {
   r: number;
   /** How high it reaches; a trunk has no end. */
   top?: number;
+  /** Where the camera may come nearer than `NEAREST`, how near (m). */
+  nearest?: number;
 }
 
 /** The camera stops this far in front of a block (m), but never nearer to the player than this. */
 export const CLEAR = 0.35;
-export const NEAREST = 0.9;
+export const NEAREST = 1.2;
 /** What hides the player from the waist up is in the way: so far below the boom's start (m). */
 const WAIST = 1;
 /** Shorter sweeps than this are not the boom: the step out to the shoulder. */
@@ -28,8 +31,6 @@ const smooth = (from: number, to: number, x: number) => {
  */
 const PASSING = 0.33;
 const ASIDE = 1;
-/** The camera is as far in as it goes while the bark is from the first to the second behind (m). */
-const WORST = [0.9, 1.25] as const;
 /** Blocks this close behind one another count as one, and hardly at all from the second on (m). */
 const PAIR = [3.3, 4.6] as const;
 
@@ -49,12 +50,14 @@ export function boomPast(
 ): number {
   const flat = Math.hypot(dx, dz);
   if (flat < 0.05) return want;
-  const full = Math.log(want / NEAREST);
-  if (full <= 0) return want;
-  const far = full / PASSING + WORST[1];
-  const near: { along: number; peak: number }[] = [];
-  let press = 0;
+  const near: { along: number; peak: number; least: number }[] = [];
+  let [press, most] = [0, 0];
   for (const t of blocks) {
+    // The camera is as far in as it goes while the bark is from `least` to `CLEAR` more behind.
+    const least = t.nearest ?? NEAREST;
+    const full = Math.log(want / least);
+    if (full <= 0) continue;
+    const far = full / PASSING + least + CLEAR;
     const [x, z] = [t.x - ox, t.z - oz];
     if (Math.abs(x) > far + t.r || Math.abs(z) > far + t.r) continue;
     // How far behind the player its bark is, and how far beside the way back to the camera.
@@ -69,45 +72,67 @@ export function boomPast(
     const slope = ASIDE / Math.max(1, Math.hypot(x, z) / 3.6);
     const peak = full - slope * (Math.max(0, beside) + front) - 2 * over;
     if (peak <= 0) continue;
-    const off = Math.max(0, WORST[0] - along, along - WORST[1]);
+    const off = Math.max(0, least - along, along - least - CLEAR);
     // As it falls behind, the camera goes out no faster than it came in, and never past it.
-    const stop = Math.log(want / Math.max(NEAREST, (along - CLEAR) / flat));
-    const need = along > WORST[0] ? Math.max(full - PASSING * off, stop) : full - PASSING * off;
+    const stop = Math.log(want / Math.max(least, (along - CLEAR) / flat));
+    const need = along > least ? Math.max(full - PASSING * off, stop) : full - PASSING * off;
     press = Math.max(press, need - (full - peak));
-    near.push({ along, peak });
+    most = Math.max(most, full);
+    near.push({ along, peak, least });
   }
   // One past, the next not yet behind: in between it would go out only to come in again.
   for (const a of near)
     for (const b of near)
-      if (a.along > WORST[1] && b.along < WORST[0])
+      if (a.along > a.least + CLEAR && b.along < b.least)
         press = Math.max(
           press,
           Math.min(a.peak, b.peak) * (1 - smooth(...PAIR, a.along - b.along)),
         );
-  return want * Math.exp(-Math.min(full, press));
+  return want * Math.exp(-Math.min(most, press));
 }
 
-/** A long, low thing as a row of round ones: `hold` is half its width, its height, half its depth. */
+/** Higher than this (m) the camera, near the player, cannot look over it. */
+export const HEAD_HIGH = 1.6;
+/** Before what is that high it may come this near to the player (m), instead of behind it. */
+const CLOSE = 0.7;
+/** And there nobody walks up closer than this (m), or there would be no room in between. */
+export const STAND_OFF = 0.45;
+
+/**
+ * A big thing as round ones: `hold` is half its width, its height, half its depth. A low one is a
+ * row; a tall one has them along all its sides, so that the camera is kept from its corners too.
+ */
 export function rowOf(
   at: { x: number; z: number; yaw: number; size: number },
   y: number,
   hold: readonly [number, number, number],
 ): Block[] {
   const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
-  const r = Math.min(w, d);
-  const long = Math.max(w, d) - r;
-  const n = Math.ceil(long / (r * 0.8));
-  // Along its x or its z, turned about the upright axis the way the scene turns it.
-  const [ux, uz] =
-    w > d ? [Math.cos(at.yaw), -Math.sin(at.yaw)] : [Math.sin(at.yaw), Math.cos(at.yaw)];
-  return Array.from({ length: 2 * n + 1 }, (_, i) => {
-    const s = n ? (long * (i - n)) / n : 0;
-    return { x: at.x + ux * s, z: at.z + uz * s, r, top: y + h };
-  });
+  const tall = h > HEAD_HIGH;
+  const r = Math.min(w, d) * (tall ? 0.5 : 1);
+  const line = (half: number) => {
+    const n = Math.ceil((half - r) / (r * 0.8));
+    return Array.from({ length: 2 * n + 1 }, (_, i) => (n ? ((half - r) * (i - n)) / n : 0));
+  };
+  const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
+  const more = tall ? { nearest: CLOSE } : {};
+  // Along its x and its z, turned about the upright axis the way the scene turns it.
+  return line(w).flatMap((a) =>
+    line(d).map((b) => ({
+      x: at.x + a * cos + b * sin,
+      z: at.z - a * sin + b * cos,
+      r,
+      top: y + h,
+      ...more,
+    })),
+  );
 }
 
-/** How far above the drawn ground the camera stays (m). */
+/** How far above the drawn ground the camera stays (m), and how much of that the camera adds. */
 export const ABOVE = 0.4;
+const ADDS = 0.2;
+/** The ground never brings the camera nearer than this (m): from there it slides along it. */
+export const SLIDES = 2.6;
 
 /** It starts to come in when it is this much higher still, or a rise would stop it at once (m). */
 const EASE = 0.6;
@@ -129,22 +154,42 @@ export function boomOver(
     const over = oy + dy * s - ground(ox + dx * s, oz + dz * s) - ABOVE;
     if (over < EASE) boom = Math.min(boom, s + (want - s) * Math.max(0, over / EASE));
   }
-  return Math.max(Math.min(want, NEAREST), boom);
+  return Math.max(Math.min(want, SLIDES), boom);
 }
 
-/** The game's own collider, and the trial's trunks, big props and drawn ground, which the ordinary world knows nothing of. */
+/** How quickly the camera follows where it should be (1/s): half a second for a whole move. */
+const FOLLOWS = 13;
+/** But never quicker than this (logarithm of the distance, 1/s): a tenth nearer in a thirtieth. */
+const QUICKEST = 3.2;
+/** Longer than this between two pictures (s), or a clock set back, and it is simply there. */
+const GAP = 0.5;
+/** How far out to the side it still is when it is as near as it goes: the player in the middle. */
+const ASIDE_NEAR = 0.3;
+
+/**
+ * The trial's trunks, big props and drawn ground, and `world`: the game's own collider where the
+ * ordinary world lies underneath, or null where that world is this very place. Its tents and ground
+ * would then be there twice, and the second time with hard edges: the camera would jump at them.
+ */
 export class BlockCollider implements CameraCollider {
-  private readonly world: CameraCollider;
+  private readonly world: CameraCollider | null;
   private readonly blocks: readonly Block[];
 
   private readonly ground: (x: number, z: number) => number;
+  private readonly clock: () => number;
+  /** How far in the camera is, as the logarithm of what it wants over what it has, and how fast. */
+  private inward = 0;
+  private speed = 0;
+  private last = Number.NEGATIVE_INFINITY;
 
   constructor(
-    world: CameraCollider,
+    world: CameraCollider | null,
     blocks: readonly Block[],
     ground: (x: number, z: number) => number,
+    clock: () => number = () => T.ltTime.value,
   ) {
     this.ground = ground;
+    this.clock = clock;
     this.world = world;
     this.blocks = blocks;
   }
@@ -159,16 +204,55 @@ export class BlockCollider implements CameraCollider {
     maxDist: number,
     radius: number,
   ): number | null {
-    const hit = this.world.sweepSphere(ox, oy, oz, dx, dy, dz, maxDist, radius);
-    if (maxDist < BOOM) return hit;
-    const boom = Math.min(
-      boomPast(this.blocks, [ox, oy, oz], [dx, dy, dz], maxDist),
-      boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist),
+    const hit = this.world?.sweepSphere(ox, oy, oz, dx, dy, dz, maxDist, radius) ?? null;
+    if (maxDist < BOOM) {
+      const near = Math.min(1, this.inward / 1.2);
+      const side = maxDist * (1 - (1 - ASIDE_NEAR) * near);
+      return near > 0 ? Math.min(side, hit ?? side) : hit;
+    }
+    const boom = this.eased(
+      maxDist,
+      Math.min(
+        boomPast(this.blocks, [ox, oy, oz], [dx, dy, dz], maxDist),
+        boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist),
+      ),
     );
     return boom < maxDist ? Math.min(boom, hit ?? boom) : hit;
   }
 
+  /** `to`, but never from one picture to the next: a spring that does not swing past. */
+  private eased(want: number, to: number): number {
+    const now = this.clock();
+    const passed = now - this.last;
+    this.last = now;
+    const goal = Math.log(want / to);
+    if (!(passed >= 0 && passed < GAP)) {
+      this.inward = goal;
+      this.speed = 0;
+    } else if (passed > 0) {
+      const off = this.inward - goal;
+      const push = this.speed + FOLLOWS * off;
+      const left = Math.exp(-FOLLOWS * passed);
+      const next = goal + (off + push * passed) * left;
+      const most = QUICKEST * passed;
+      const step = Math.min(most, Math.max(-most, next - this.inward));
+      const held = Math.abs(next - this.inward) > most;
+      this.speed = held ? step / passed : (this.speed - FOLLOWS * push * passed) * left;
+      this.inward += step;
+      if (Math.abs(this.inward - goal) < 1e-4 && Math.abs(this.speed) < 1e-3) this.inward = goal;
+    }
+    return want * Math.exp(-Math.max(0, this.inward));
+  }
+
+  /**
+   * Straight down, for the height it must keep, the camera asks for the ground and gets the drawn
+   * one. The world would answer with the top of whatever solid thing is there, a tent's box say,
+   * and the camera would hop up onto it and down again from one frame to the next.
+   */
   castRay(...ray: Parameters<CameraCollider['castRay']>): number | null {
-    return this.world.castRay(...ray);
+    const [ox, oy, oz, , dy, , reach] = ray;
+    if (dy > -0.999) return this.world?.castRay(...ray) ?? null;
+    const down = oy - this.ground(ox, oz) - (ABOVE - ADDS);
+    return down <= reach ? Math.max(0, down) : null;
   }
 }

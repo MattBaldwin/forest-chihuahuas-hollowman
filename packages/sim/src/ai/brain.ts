@@ -83,6 +83,8 @@ export interface Brain {
   /** Stuck check: where it was, and when. */
   stuckAt: PathPoint;
   stuckSince: number;
+  /** How many times in a row it was found stuck there, a new path each time and none of them out. */
+  stuckTimes: number;
 
   /** Where to face when it is not walking (a target, a noise); null: face the way it walks. */
   face: PathPoint | null;

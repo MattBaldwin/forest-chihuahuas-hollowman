@@ -77,14 +77,28 @@ function apart(a: BufferGeometry, b: BufferGeometry): [grows: number, shrinks: n
   }
   return [grows / all, shrinks / all];
 }
+/** Side of the squares round one of the outline that count as next to it. */
+const NEXT = 3;
+/** Crown (m2) that `b` has further than a leaf or two from anything `a` has: a mass out of nowhere. */
+function sprouts(a: Uint8Array, b: Uint8Array): number {
+  let n = 0;
+  b.forEach((v, i) => {
+    if (!v || a[i]) return;
+    for (let y = -NEXT; y <= NEXT; y++)
+      for (let x = -NEXT; x <= NEXT; x++)
+        if (x * x + y * y <= NEXT * NEXT && a[i + y * SIZE + x]) return;
+    n++;
+  });
+  return n * STEP * STEP;
+}
 const LEAF = { dark: '#1d3a1c', mid: '#2f5a26', light: '#6b9a3a' };
-const oak = (detail: Detail) =>
+const oak = (detail: Detail, i = 1) =>
   broadleaf(
     {
-      seed: 'oak1',
-      height: 12.9,
+      seed: `oak${i}`,
+      height: 11.5 + i * 1.4,
       girth: 0.47,
-      clear: 4.6,
+      clear: 4.2 + i * 0.4,
       spread: 4.4,
       puffs: 11,
       bark: ['#4b3a34', '#8a6a52', '#a98a68'],
@@ -189,5 +203,21 @@ it('wears a branch down to a thread, and never the trunk', () => {
     // The trunk's foot is whole.
     for (let i = 0; i < position!.count; i++)
       if (position!.array[i * 3 + 1]! < 0.5) expect(aWind!.array[i]).toBe(0);
+  }
+});
+
+it.each([0, 1, 2])('no mass comes out of nowhere at the rim of oak %i', (i) => {
+  const models = ([0, 1, 2] as const).map((d) => oak(d, i).leaves);
+  for (let turn = 0; turn < Math.PI; turn += Math.PI / 4) {
+    const [near, mid, far] = models.map((m) => outline(m, turn)) as [
+      Uint8Array,
+      Uint8Array,
+      Uint8Array,
+    ];
+    for (const [a, b] of [
+      [mid, near],
+      [far, mid],
+    ] as const)
+      expect(sprouts(a, b)).toBeLessThan(0.7);
   }
 });

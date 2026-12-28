@@ -1065,6 +1065,7 @@ export function createGameScene({
         assets,
         session,
         shadows: quality.shadows,
+        stout: lookTrial(location.search),
       });
       // Gatherables fade like the plants they stand among, which also keeps them on the same
       // shader programs (the fade is part of a program's key).
@@ -1231,10 +1232,10 @@ export function createGameScene({
         // Its ground is sculpted: a level shadow would be cut by the banks.
         shadows.slopeOf = trial.heightAt.bind(trial);
         scene.add(trial.root);
-        camera.setCollider(trial.boom(cameraCollider));
         const drawn = trial;
         // Single player's world has this place in it (`trialStamp`); a server's has not.
         drawn.stamped = (worldData.solids?.length ?? 0) > 0;
+        camera.setCollider(drawn.boom(cameraCollider));
         rigs = trial.player.dress(loadedRigs);
         views.lift = wilds.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
         gathering.lift = (x, z) => drawn.heightAt(x, z) - queries.heightAt(x, z);
