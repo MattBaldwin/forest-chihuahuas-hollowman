@@ -42,7 +42,14 @@ export const characterMotorSystem = defineSystem({
     /** Where each resting body was left, and the static world it rested in. */
     const resting = new Map<number, { x: number; y: number; z: number; epoch: number }>();
     const players: { x: number; z: number; r: number }[] = [];
+    /** The static world at this system's last run: a collider added since is in no query yet. */
+    let seen = -1;
     return (ctx) => {
+      const epoch = ctx.physics.staticEpoch;
+      // Queries meet a new collider only from the next physics step on. A body moved before that
+      // has not been tried against it, so nothing comes to rest on the tick of a change.
+      const settled = epoch === seen;
+      seen = epoch;
       const { Transform, Velocity, CharacterBody, PlayerInput } = ctx.c;
       const bodies = query(ctx.world, [CharacterBody, Transform, Velocity]);
       players.length = 0;
@@ -72,7 +79,7 @@ export const characterMotorSystem = defineSystem({
           rest.x === x &&
           rest.y === y &&
           rest.z === z &&
-          rest.epoch === ctx.physics.staticEpoch &&
+          rest.epoch === epoch &&
           (ctx.tick + eid) % REST.recheckTicks !== 0 &&
           !nearPlayer(x, z, ctx.physics.characterRadius(eid) ?? 0, players)
         ) {
@@ -94,6 +101,7 @@ export const characterMotorSystem = defineSystem({
         Velocity.y[eid] = result.grounded && vy < 0 ? 0 : vy;
         if (
           !player &&
+          settled &&
           wantsNone &&
           grounded &&
           result.grounded &&
@@ -103,7 +111,7 @@ export const characterMotorSystem = defineSystem({
         ) {
           // Its move left it exactly where it was: the controller, asked again with nothing
           // changed, gives the same answer, so skipping it changes nothing at all.
-          resting.set(eid, { x, y, z, epoch: ctx.physics.staticEpoch });
+          resting.set(eid, { x, y, z, epoch });
         }
       }
       // A body gone (or no longer a character) leaves no rest behind for a reused id.
