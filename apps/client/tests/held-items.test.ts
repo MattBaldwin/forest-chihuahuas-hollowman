@@ -11,10 +11,7 @@ import { ITEM_MODELS } from '../src/items/registry';
  * (`items/models`) and a hold (`items/holds`); without the hold it is swung invisibly.
  */
 
-/** Content kinds a player meets only through the test kit (Test starts), never in a build. */
-const TEST_KIT_ONLY = new Set(['item', 'start-scenario']);
-
-/** Every item id that content outside the test kit names: loot, recipes, nodes, drops. */
+/** Every item id that content names (loot, recipes, nodes, drops, and the test kit's starts). */
 function reachableItems(): Set<string> {
   const content = gameContent();
   const items = new Set<string>(content.all(ItemType).map((i) => i.id));
@@ -26,7 +23,7 @@ function reachableItems(): Set<string> {
     else if (v && typeof v === 'object') Object.values(v).forEach(walk);
   };
   for (const type of content.typeNames()) {
-    if (TEST_KIT_ONLY.has(type)) continue;
+    if (type === 'item') continue;
     for (const def of content.all(type)) walk(def);
   }
   return found;
@@ -60,7 +57,8 @@ describe('what a player can hold (#421)', () => {
       .filter((item) => !ITEM_MODELS.has(item.asset) || !ITEM_HOLDS.has(item.asset))
       .map((item) => item.id);
     expect(missing).toEqual([]);
-    // The walk finds them at all: the stick and the rock are found in the forest.
+    // The walk finds them at all: the stick and the rock are found in the forest, and the starts
+    // equip what they hold.
     expect([...reachable]).toEqual(expect.arrayContaining(['item.stick', 'item.rock']));
   });
 
