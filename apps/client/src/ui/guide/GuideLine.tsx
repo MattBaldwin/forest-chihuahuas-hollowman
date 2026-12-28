@@ -173,7 +173,7 @@ function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void
     /** Narrows the card to its widest line, from its width now; nothing while it is not laid out. */
     const narrow = () => {
       if (typeof matchMedia !== 'function' || matchMedia(SIDEWAYS).matches) {
-        if (el.style.width) el.style.width = '';
+        if (el.style.maxWidth) el.style.maxWidth = '';
         return;
       }
       const text = el.querySelector<HTMLElement>(`.${styles.text}`);
@@ -182,11 +182,13 @@ function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void
       range.selectNodeContents(text);
       const widest = widestLine(Array.from(range.getClientRects()));
       const spare = text.getBoundingClientRect().width - widest;
-      if (widest > 0 && spare > 1) el.style.width = `${Math.ceil(el.offsetWidth - spare)}px`;
+      // Its max-width, under its max-content width (GuideLine.module.css): `useFitBetween` clears
+      // the width twice a second, never this.
+      if (widest > 0 && spare > 1) el.style.maxWidth = `${Math.ceil(el.offsetWidth - spare)}px`;
     };
     /** From its full width again: new words, or a new screen size. */
     const fit = () => {
-      el.style.width = '';
+      el.style.maxWidth = '';
       narrow();
     };
     fit();
