@@ -20,6 +20,8 @@ export const GAME_LOAD_PHASES = [
   'gpu-caught-up',
   // The loading screen lets taps through to the game: its melt has started (#353).
   'input-open',
+  // Each kind the warm-up frame did not draw has now been drawn once, off screen (#353).
+  'pipelines-warm',
 ] as const;
 
 export type GameLoadPhase = (typeof GAME_LOAD_PHASES)[number];

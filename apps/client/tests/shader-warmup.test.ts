@@ -6,7 +6,6 @@ import {
   Color,
   DataTexture,
   Group,
-  type Object3D,
   Points,
   PointsMaterial,
   Skeleton,
@@ -27,6 +26,7 @@ import {
   firstOfEach,
   isSoftwareRenderer,
   sceneTextures,
+  warmOrder,
   warmShaders,
 } from '../src/engine/shader-warmup';
 
@@ -61,9 +61,7 @@ describe('warmShaders (#157)', () => {
     const empty = new InstancedMesh(geometry, material, 64);
     empty.count = 0;
     const log = new Mesh(geometry, material);
-    // The same kind as the log: drawn culled in the frame, as before (#353).
-    const twin = new Mesh(geometry, material);
-    scene.add(forest, empty, log, twin);
+    scene.add(forest, empty, log);
     const extra = new Mesh(geometry, material);
 
     const seen: unknown[] = [];
@@ -80,7 +78,6 @@ describe('warmShaders (#157)', () => {
         seen.push({
           forest: forest.count,
           culled: log.frustumCulled,
-          twinCulled: twin.frustumCulled,
           extraIn: extra.parent === scene,
         });
       },
@@ -88,29 +85,27 @@ describe('warmShaders (#157)', () => {
 
     expect(seen).toEqual([
       { forest: 1, empty: 1, culled: false },
-      // One of each kind unculled in the frame (#353): the log, not its twin.
-      { forest: 20_000, culled: false, twinCulled: true, extraIn: true },
+      { forest: 20_000, culled: true, extraIn: true },
     ]); // no textures in this scene
     expect([forest.count, empty.count]).toEqual([20_000, 0]);
-    expect([
-      forest.frustumCulled,
-      empty.frustumCulled,
-      log.frustumCulled,
-      twin.frustumCulled,
-    ]).toEqual([true, true, true, true]);
+    expect([forest.frustumCulled, empty.frustumCulled, log.frustumCulled]).toEqual([
+      true,
+      true,
+      true,
+    ]);
     expect(extra.parent).toBeNull();
     expect(result.compiled).toBe(2);
   });
 });
 
-describe('one of each kind in the warm-up frame (#353)', () => {
-  it('draws each material on each vertex layout once, whatever its state, and puts it all back', async () => {
+describe('the kinds the warm-up frame leaves undrawn (#353)', () => {
+  it('finds one object of each kind, whatever its state, and returns those the frame did not draw, in warm order', async () => {
     const scene = new Scene();
     const box = new BoxGeometry();
     const ball = new SphereGeometry();
     const stone = new MeshStandardMaterial();
     const bark = new MeshStandardMaterial();
-    // Behind the player at the start: in no frame of the warm-up's view, but drawn once in it.
+    // Behind the player at the start: not in the warm-up's view.
     const campfire = [new Mesh(box, stone), new Mesh(box, stone), new Mesh(box, bark)];
     const coloured = new BufferGeometry();
     coloured.setAttribute('position', new BufferAttribute(new Float32Array(9), 3));
@@ -136,13 +131,12 @@ describe('one of each kind in the warm-up frame (#353)', () => {
     const flame = new Mesh(box, flameLight);
     // A cell of scatter out of reach, which culls itself: hidden, never frustum-culled.
     const cells = new Group();
-    const cellLeaf = new MeshBasicMaterial();
-    const cell = new Mesh(box, cellLeaf);
+    const cell = new Mesh(box, new MeshBasicMaterial());
     cell.visible = false;
     cell.frustumCulled = false;
     const nearCell = new Mesh(box, new MeshBasicMaterial());
     cells.add(cell, nearCell);
-    // A whole hidden group: shown with its one of a kind.
+    // A whole hidden group.
     const beams = new Group();
     beams.visible = false;
     const beam = new Mesh(box, new MeshBasicMaterial());
@@ -167,46 +161,48 @@ describe('one of each kind in the warm-up frame (#353)', () => {
       beam,
     ]);
 
-    let during: unknown = null;
-    const all = [...kinds, round, repainted, nowhere];
-    const state = () =>
-      all.map((o) => [
-        o.frustumCulled,
-        o.visible,
-        o.parent!.visible,
-        (o as InstancedMesh).count ?? null,
-        ((o as Mesh).material as MeshBasicMaterial).visible,
-      ]);
-    const before = state();
-    await warmShaders(
+    // The frame draws what is in view: here the stone campfire, the sparks and the near cell.
+    const inView = [campfire[0]!, campfire[1]!, sparks, nearCell];
+    const hooks = kinds.map((o) => o.onBeforeRender);
+    const result = await warmShaders(
       fakeRenderer(() => undefined),
       scene,
       new PerspectiveCamera(),
       {
         renderFrame: () => {
-          during = {
-            drawn: kinds.every(
-              (o) => !o.frustumCulled && o.visible && o.parent!.visible && materialsOn(o),
-            ),
-            drops: drops.count,
-            // Not one of a kind: as it was.
-            others: [round.frustumCulled, repainted.frustumCulled, nowhere.visible],
-          };
+          for (const o of inView)
+            o.onBeforeRender(
+              null as never,
+              scene,
+              null as never,
+              o.geometry as never,
+              null as never,
+              null as never,
+            );
         },
       },
     );
-    expect(during).toEqual({ drawn: true, drops: 1, others: [true, true, true] });
-    expect(state()).toEqual(before);
-    expect([cell.visible, beams.visible, flameLight.visible, drops.count]).toEqual([
-      false,
-      false,
-      false,
-      0,
-    ]);
+    // Drawable now first (a turn shows them), then empty pools, then hidden or switched off.
+    expect(result.undrawn).toEqual([campfire[2], tinted, painted, body, drops, flame, cell, beam]);
+    // Nothing left of the watching.
+    expect(kinds.map((o) => o.onBeforeRender)).toEqual(hooks);
+    expect(kinds.every((o) => !Object.prototype.hasOwnProperty.call(o, 'onBeforeRender'))).toBe(
+      true,
+    );
+    expect(warmOrder([beam, drops, tinted])).toEqual([tinted, drops, beam]);
+  });
+
+  it('returns nothing undrawn without a frame', async () => {
+    const scene = new Scene();
+    scene.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial()));
+    const result = await warmShaders(
+      fakeRenderer(() => undefined),
+      scene,
+      new PerspectiveCamera(),
+    );
+    expect(result.undrawn).toEqual([]);
   });
 });
-
-const materialsOn = (o: Object3D) => ((o as Mesh).material as MeshBasicMaterial).visible;
 
 describe('warmShaders texture uploads (#161)', () => {
   it('uploads each texture in its own step, between the compile and the frame', async () => {
