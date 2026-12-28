@@ -106,6 +106,13 @@ and the player lost most of their health to somebody barely visible. The bodies 
 - **What a blow breaks off lets go over several frames** (`tests/broken-off.test.ts`). The raised claw fell 0.73 m in one
   frame when its owner was struck in the wind-up. After a hit pause that began with a new move, the body set off at the speed
   it had been stopped at. Hips and feet caught up in one frame out of a backward step.
+- **No head is thrown between two pictures** (`characters/head-pace.ts`). Wind-up, join, reeling step and jolt are each as
+  fast as a body can be; two or three on one frame threw the head up to 0.37 m. It now goes no further in a 30th of a
+  second than in the recorded blows, whatever they add up to. Feet have the same limit while drawing back (`body-pace.ts`).
+  Before that, longer and evener joins were tried: they cured the one fight in the test and did nothing over 96 varied ones.
+- **The wrist has a speed too** (`stick-reach.ts`, 6 rad/s). What brings a stick to its target was limited where it
+  touches: close to the fist, that turned the end 0.7 m in a frame.
+- **Out of a run into a step back the legs take two frames longer** (`locomotion.ts`): the foot in front was behind at once.
 - **Over a player who lies there, whoever hides the head or the chest opens too**, not only over the hips.
 - **A severed limb stays down once it touches the ground.** Springing up, it hung there upright for ten frames.
 

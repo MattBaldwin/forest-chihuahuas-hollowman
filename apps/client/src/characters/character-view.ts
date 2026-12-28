@@ -44,6 +44,7 @@ import { Inertializer } from './inertia';
 import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
 import { BodyPace } from './body-pace';
+import { HeadPace } from './head-pace';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
 import { LungeFeet } from './lunge-feet';
@@ -215,6 +216,8 @@ const GONE_THROUGH = 2.05;
 const THROUGH = 2;
 /** Out of there into a new chain it takes this long (s): the body has come furthest forward. */
 const JOIN_THROUGH = 0.2;
+/** Fully drawn back (a phase of a swing). */
+const LOADED = 0.45;
 /** How far a creature's claws reach past the fist (m). */
 const CLAWS = 0.12;
 
@@ -291,6 +294,7 @@ export class CharacterView {
   private lastPace = 0;
   private ranIn = false;
   private readonly pace: BodyPace | null;
+  private readonly headPace: HeadPace | null;
   /** After a blow: no foot slides, it steps. */
   private readonly plant: FootPlant | null;
   private readonly dodge: DodgeStep | null;
@@ -415,6 +419,8 @@ export class CharacterView {
     this.pace = this.step
       ? new BodyPace(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
       : null;
+    const [waist, top] = [named('Abdomen'), named('Head')];
+    this.headPace = this.step && waist && top ? new HeadPace(this.root, waist, top) : null;
     const forearm = named('LowerArm.R');
     this.tuck =
       forearm && this.weaponHand ? new WeaponTuck(this.root, forearm, this.weaponHand) : null;
@@ -1115,7 +1121,9 @@ export class CharacterView {
         (this.step?.active === true || this.swings?.playing === true || this.joins.active),
       phase < GONE_THROUGH && (phase >= DRAWN_BACK || (this.step?.active !== true && !this.ranIn)),
       !this.swings?.playing && this.dodge?.active !== true,
+      phase < LOADED,
     );
+    this.headPace?.update(real, !airborne && input.action !== 'DEFEATED', phase);
     this.clearance?.update(real);
     const strikes = this.swings?.playing === true;
     // (Reeling into somebody, its arms stop at them too.)

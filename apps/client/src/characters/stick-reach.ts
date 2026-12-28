@@ -25,6 +25,8 @@ const PASSING = [0.75, 0.3] as const;
 const MOST = 0.45;
 const WRIST = 0.45;
 const FROM_HAND = 0.2;
+/** The wrist turns no faster than this (rad/s): near the fist a hand's breadth is most of a metre at the end. */
+const WRIST_RATE = 6;
 const LEANS = 0.24;
 /** ... which goes and comes back no faster than this (m/s). */
 const LEAN_RATE = 1.4;
@@ -98,8 +100,8 @@ export class StickReach {
   private readonly weapon: WeaponAt;
   /** The lowest bone of its back over the hips. */
   private readonly back: Object3D | null;
-  /** [0]: how much of it is on (0..1); [1]: how far it was brought last (m); [2]: the back's share (m). */
-  private readonly state = new Float64Array(3);
+  /** [0]: how much of it is on (0..1); [1]: how far it was brought last (m); [2]: the back's share (m); [3]: the wrist's (rad). */
+  private readonly state = new Float64Array(4);
   private target: Trunk | null = null;
   private readonly tip = new Vector3();
   /** The back may give this much on this frame (m). */
@@ -142,6 +144,7 @@ export class StickReach {
       : Math.min(want, state[0]! + RATE * dt);
     if (state[0] <= 0 || !this.target) {
       state[1] = 0;
+      state[3] = 0;
       return;
     }
     // (Letting go, it follows nobody: it is brought no further than it was.)
@@ -151,7 +154,8 @@ export class StickReach {
     const leant = state[2]!;
     state[2] = 0;
     this.most = Math.min(LEANS, leant + LEAN_RATE * dt);
-    let wrist = WRIST;
+    const most = Math.min(WRIST, state[3]! + WRIST_RATE * dt);
+    let wrist = most;
     let brought = 0;
     for (let i = 0; i < LOOKS && left > 1e-3; i++) {
       if (!this.weapon(0, from) || !this.weapon(1, end)) return;
@@ -180,6 +184,7 @@ export class StickReach {
       left -= by;
       brought += by;
     }
+    state[3] = most - wrist;
     if (!lets || brought > state[1]!) state[1] = brought;
   }
 
