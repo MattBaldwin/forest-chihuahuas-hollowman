@@ -74,6 +74,18 @@ that seemed to bow. Drawing only; the sim's times and reaches are unchanged.
 - **A tall one's head over the player's fades it** (`teammate-fade.ts`). Beside the player its feet and back are clear of
   the view, while from above its head is right over theirs.
 
+## Amendment (2026-12-28, second): who hides the player goes, who only stands close stays
+
+- **Hiding is measured as the camera sees it** (`teammate-fade.ts`): the share of the player's width, or of the head,
+  that the enemy's back, legs or head cover. Before, a tall enemy counted as in the way while it stood 0.8 m beside
+  the line and hid nothing.
+- **Half hidden: down to 15 % within 6 frames. Back only after a third of a second with less than a third hidden**, so it
+  does not pulse. At 50 % a tall one that stayed there was a pale figure over the player for two seconds.
+- **One look for all of them, dim and without an edge.** A bright edge for one who strikes turned the whole body from
+  dark to pale as each blow began. The price: an enemy who hides the player and strikes is hard to see. One who strikes
+  from beside the player stays solid.
+- **A severed limb stays down once it touches the ground.** Springing up, it hung there upright for ten frames.
+
 ## Consequences
 
 - One and two attackers are exactly as before. Three, four or five land about what two do: more of them cost the player

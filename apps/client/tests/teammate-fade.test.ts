@@ -108,6 +108,27 @@ describe('enemies in the way of the view (#310)', () => {
     // Eight frames clear, two in the way, over and over; and half in the way.
     for (let f = 0; f < 90; f++)
       expect(fade.update(f % 10 < 8 ? 1 : 0.4, 1 / 30), `${f}`).toBeLessThan(0.2);
-    for (let f = 0; f < 90; f++) expect(fade.update(0.8, 1 / 30)).toBeLessThan(0.2);
+    for (let f = 0; f < 90; f++) expect(fade.update(0.65, 1 / 30)).toBeLessThan(0.2);
+  });
+  it('stay solid while they stand close and hide nothing', () => {
+    // As measured in a fight (a Bark Skin, 2.6 m): its back and head beside the player's, in reach.
+    const eye = { x: 0, y: 2.9, z: 4 };
+    const seen = (off: number, along: number, head: number, headAlong: number) => {
+      const at = (x: number, y: number, a: number) => ({ x, y, z: eye.z * (1 - a) });
+      const face = { x: 0, y: 1.5, z: 0 };
+      const h = { ...at(head, 0, headAlong), y: eye.y + (face.y - eye.y) * headAlong };
+      return enemyOpacity(at(1.37, 0, 0.75), 2.6, eye, player, false, at(off, 1.6, along), h, face);
+    };
+    const drawn = (opacity: number) => {
+      const fade = new EnemyFade();
+      for (let f = 0; f < 30; f++) fade.update(opacity, 1 / 30);
+      return fade.opacity;
+    };
+    expect(drawn(seen(0.61, 0.87, 0.21, 0.78))).toBe(1);
+    expect(drawn(seen(0.67, 0.86, 0.44, 0.77))).toBe(1);
+    expect(drawn(seen(0.71, 0.91, 0.5, 0.91))).toBe(1);
+    // Its head over the player's, or its back over the player's: gone.
+    expect(drawn(seen(0.54, 0.87, 0.06, 0.84))).toBeLessThan(0.2);
+    expect(drawn(seen(0.27, 0.83, 0.5, 0.84))).toBeLessThan(0.2);
   });
 });

@@ -65,8 +65,12 @@ export function teammateOpacity(feet: Point, eye: Point, player: Point, fight = 
 export const ENEMY_FLOOR = 0.15;
 /** Nearer to the camera than the first an enemy is as faint as they get (m), beyond the second not. */
 const ENEMY_CLOSE = [1, 1.5] as const;
-/** How far beside the line from the camera to the player their bodies stop covering each other (m). */
-const COVERS = [0.35, 0.65] as const;
+/** Half as wide as they are drawn: a body, its legs alone, a head; and the player's own two (m). */
+const BODY = 0.25;
+const LEGS = 0.16;
+const HEAD = 0.144;
+const PLAYER_BODY = 0.22;
+const PLAYER_HEAD = 0.11;
 /** …at this height (m); a taller one is wider by as much. */
 const PERSON = 1.8;
 /** …and how far below that line the top of a low one has to be. */
@@ -74,15 +78,19 @@ const OVER = [-0.1, 0.15] as const;
 /** Where the player's body has to be seen: the hips, and what is left of that lying down (m). */
 const HIPS = 0.9;
 const LYING = 0.25;
-/**
- * Someone's head is over the player's head when it is so near the line there from the camera (m, at
- * a person's height); from the second on it is beside it.
- */
-const OVER_HEAD = [0.2, 0.4] as const;
-/** ... and nearer to the camera than theirs, by this share of the way (cheek by cheek hides nothing). */
+/** Whose head hides the player's is nearer to the camera than theirs, by this share of the way (cheek by cheek hides nothing). */
 const BEFORE_HEAD = [0.95, 0.99] as const;
 /** Who bends over one who lies there stands right beside them: up to this share of the way. */
 const OVER_ONE_LYING = 0.95;
+
+/**
+ * The share of something `own` wide (its half, m) that one `half` as wide leaves in sight, `off`
+ * beside the line to it and `along` that line (share of the way): the nearer to the camera, the more
+ * it hides, and the further beside it is seen.
+ */
+function leftInSight(own: number, half: number, off: number, along: number): number {
+  return Math.min(1, Math.max(0, 1 - (own + (half - off) / along) / (2 * own)));
+}
 
 /**
  * How solid an enemy of `height` metres standing at `feet` is drawn, for a camera at `eye` and the
@@ -103,9 +111,11 @@ export function enemyOpacity(
   face?: Point,
 ): number {
   const wide = Math.max(1, height / PERSON);
-  const own = covering(feet, feet.y + height, wide, eye, player, down);
+  const legs = (chest === feet ? BODY : LEGS) * wide;
+  const own = covering(feet, feet.y + height, legs, eye, player, down);
   // (No higher than its back: it is that which is over them.)
-  const bent = chest === feet ? 1 : covering(chest, feet.y + height, wide, eye, player, down);
+  const bent =
+    chest === feet ? 1 : covering(chest, feet.y + height, BODY * wide, eye, player, down);
   const over = head && face ? headClear(head, wide, eye, face) : 1;
   return ENEMY_FLOOR + (1 - ENEMY_FLOOR) * Math.min(own, bent, over);
 }
@@ -122,9 +132,9 @@ function headClear(head: Point, wide: number, eye: Point, face: Point): number {
   if (length < 1e-6) return 1;
   const along = (x * px + y * py + z * pz) / length;
   if (along <= 0) return 1;
-  const off = Math.hypot(x - px * along, y - py * along, z - pz * along) / wide;
+  const off = Math.hypot(x - px * along, y - py * along, z - pz * along);
   return Math.max(
-    smooth(OVER_HEAD[0], OVER_HEAD[1], off),
+    leftInSight(PLAYER_HEAD, HEAD * wide, off, along),
     smooth(BEFORE_HEAD[0], BEFORE_HEAD[1], along),
   );
 }
@@ -133,7 +143,7 @@ function headClear(head: Point, wide: number, eye: Point, face: Point): number {
 function covering(
   at: Point,
   top: number,
-  wide: number,
+  half: number,
   eye: Point,
   player: Point,
   down: boolean,
@@ -149,8 +159,8 @@ function covering(
   const along = length > 1e-6 ? (x * px + z * pz) / length : 1;
   if (along > 0 && along < 1) {
     const line = eye.y + (player.y + (down ? LYING : HIPS) - eye.y) * along;
-    const off = Math.hypot(x - px * along, z - pz * along) / wide;
-    const beside = smooth(COVERS[0], COVERS[1], off);
+    const off = Math.hypot(x - px * along, z - pz * along);
+    const beside = leftInSight(PLAYER_BODY, half, off, along);
     const below = smooth(OVER[0], OVER[1], line - top);
     clear = Math.min(
       clear,
@@ -164,8 +174,11 @@ function covering(
 const GOES = 20;
 /** Once in the way they stay faint until they have been clear of it this long (s). */
 const HOLDS = 0.33;
-/** In the way below the first share of clear view, out of it above the second. */
-const IN_THE_WAY = [0.5, 0.9] as const;
+/**
+ * They go when less than the first share of the player is left in sight, and come back above the
+ * second. Whoever merely stands close stays solid: an enemy about to hit must not vanish.
+ */
+const IN_THE_WAY = [0.5, 0.67] as const;
 
 /** One enemy's fade: in the way or not, and nothing in between that comes and goes as they sway. */
 export class EnemyFade {
