@@ -12,6 +12,7 @@ import {
   worn,
 } from './layout';
 import { type Extra, trialMaterial } from './material';
+import { pastEdge } from './steer';
 import type { Painted } from './textures';
 
 /** Grid lines: fine where the player walks, coarse at the far edge. */
@@ -143,7 +144,9 @@ export function groundMesh(): BufferGeometry {
         0.08 +
         0.42 * rough(x + 40, z, 3.4) +
         0.4 * smooth(2.4, 6, d) * smooth(-0.2, 0.7, patch) -
-        camp * 0.25;
+        camp * 0.25 +
+        // Outside nobody treads the leaves in, and plants are few: a lawn under the trees looks mown.
+        smooth(0, 8, pastEdge(x, z)) * (0.3 + 0.45 * rough(x - 25, z + 60, 9));
       // Broad painted variation, and darker ground tucked under the banks.
       const near = closing(x, z);
       // Where feet have hollowed the middle of the way, here and there along it.
