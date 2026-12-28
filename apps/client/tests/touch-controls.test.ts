@@ -424,16 +424,17 @@ describe('melee aim assist (#219)', () => {
     expect(meleeAssistYaw(0, 0, 0, ents, null, 1.6)).toBeNaN();
   });
 
-  it('a touch attack carries the assist yaw, and the camera follows part of the way', () => {
+  it('a touch attack carries the assist yaw; the view does not move on the press (#393)', () => {
     input.dispose();
     input = gameInput({ assist: () => 0.4 });
     const { c } = controller();
     c.down(5, 330, 700, spec('attack'), 'attack');
     c.up(5);
     const cmd = input.sample(1);
+    // The blow goes to its target…
     expect(cmd.yaw).toBeCloseTo(0.4);
-    expect(input.state.look.yaw).toBeGreaterThan(0);
-    expect(input.state.look.yaw).toBeLessThan(0.4);
+    // …and the view takes no step: the fight's framing turns it smoothly ("fluid, not choppy").
+    expect(input.state.look.yaw).toBe(0);
     // The next command is back on the view.
     expect(input.sample(2).yaw).toBeCloseTo(input.state.look.yaw);
   });

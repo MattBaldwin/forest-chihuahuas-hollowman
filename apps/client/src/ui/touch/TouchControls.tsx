@@ -41,7 +41,7 @@ import {
 } from '../../input/touch/touch-layout';
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
-import { lightShown } from '../../state/light-shown';
+import { lightShown, onLightShown } from '../../state/light-shown';
 import { playerBox, useNameOnUse } from '../../state/tag-store';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
@@ -382,6 +382,11 @@ export function TouchOverlay() {
   }, []);
 
   useLayoutEffect(() => drawStick());
+  // The Light button shows the light as it is (#421 review): a tap is often over before the light
+  // has switched, so its switch redraws the button, not only the next render or touch.
+  const drawLatest = useRef(drawStick);
+  drawLatest.current = drawStick;
+  useEffect(() => onLightShown(() => drawLatest.current()), []);
 
   useEffect(() => {
     const root = rootRef.current;
