@@ -20,19 +20,25 @@ Every picture and film shows the figures of `0abdd5bd`, joined with the forest's
 | `in-play`          | As played, phone held upright: standing, walk, run, sneak, a fight at night, walking at night with the light on                                                                                                                                                                                                          |
 | `in-play-sideways` | The same six moments with the phone held sideways                                                                                                                                                                                                                                                                        |
 | `light-hand`       | The hand round the flashlight. Rows 1 to 3 the left hand (a stick in the right), rows 4 to 6 the right hand (no stick); standing, walking, crouched. Each from the front, side, back and below                                                                                                                           |
-| `light-hand-swing` | The left hand during a swing with the right, every frame at 30 a second (the number is the frame). Rows 1 to 4 from the front, 5 to 8 from the side. In frames 11 to 15 the body hides the hand in front; the side rows show it                                                                                          |
+| `light-hand-swing` | The left hand during a swing with the right, every frame at 30 a second (the number is the frame). Rows 1 to 4 from the front, 5 to 8 from the side. In frames 9 to 11 the turned arm or the stick, and in 14 to 18 the body, hides the hand in front; the side rows show it                                             |
 | `light-switch`     | The light switched off and on again, every third frame at 30 a second. Rows 1 and 2 the left hand, 3 and 4 the right                                                                                                                                                                                                     |
 
 ## Films (30 frames a second, the game's own camera)
 
-| File                              | Shows                                                      |
-| --------------------------------- | ---------------------------------------------------------- |
-| `walk-upright`, `walk-sideways`   | From standing into a walk                                  |
-| `run-upright`, `run-sideways`     | From standing into a run                                   |
-| `sneak-upright`, `sneak-sideways` | Crouching down and sneaking off                            |
-| `turn-upright`, `turn-sideways`   | Walking, a hard turn, stopping at the woodpile             |
-| `blocked-upright`                 | Walking into the woodpile and pressing on: the legs stop   |
-| `swing-upright`, `swing-sideways` | Three swings at night with the flashlight in the left hand |
+| File                              | Shows                                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `walk-upright`, `walk-sideways`   | From standing into a walk                                                                                |
+| `run-upright`, `run-sideways`     | From standing into a run                                                                                 |
+| `sneak-upright`, `sneak-sideways` | Crouching down and sneaking off                                                                          |
+| `turn-upright`, `turn-sideways`   | Walking, a hard turn, stopping at the woodpile                                                           |
+| `blocked-upright`                 | Walking into the woodpile and pressing on: the legs stop                                                 |
+| `swing-upright`, `swing-sideways` | Three swings at night with the flashlight in the left hand                                               |
+| `light-stand-empty-*`             | Standing at night, the light switched off, then on again; right hand empty, so the light is in the right |
+| `light-walk-empty-*`              | The same while walking off into the dark                                                                 |
+| `light-stand-club-*`              | Standing, the stick in the right hand, the light in the left                                             |
+| `light-walk-club-*`               | The same while walking                                                                                   |
+
+(`-*`: `-upright` and `-sideways`. Hollowed enemies come up in the walking films; they are the game's own, by night.)
 
 ## Known faults and doubts
 
