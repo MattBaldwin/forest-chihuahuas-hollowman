@@ -21,6 +21,8 @@ import {
   type MeshStandardMaterial,
   type InstancedMesh,
   type Object3D,
+  type PointLight,
+  type SpotLight,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
@@ -1521,10 +1523,13 @@ export class LookTrial {
     let scene: Object3D = this.root;
     while (scene.parent) scene = scene.parent;
     this.plants.apart = [];
+    this.plants.lamp = false;
     let sum = 0;
     const visit = (o: Object3D) => {
       if (!o.visible || o === this.plants.root) return;
       const { geometry, isInstancedMesh, count } = o as InstancedMesh;
+      const { isSpotLight, isPointLight } = o as SpotLight & PointLight;
+      if ((isSpotLight || isPointLight) && o.castShadow) this.plants.lamp = this.shadows;
       if ((o as Mesh).isMesh && geometry && o.layers.mask) {
         const n = isInstancedMesh ? count : 1;
         const all = triangles(geometry);

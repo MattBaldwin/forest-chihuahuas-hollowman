@@ -68,13 +68,14 @@ const NOTABLE = 1500;
 const WALKED = 15;
 /** The headings the cost is worked out for, and the shares of the distance that are tried. */
 const HEADINGS = 36;
-const SHARES = Array.from({ length: 19 }, (_, i) => 1 - 0.05 * i);
+const SHARES = Array.from({ length: 27 }, (_, i) => (i < 16 ? 1 - 0.05 * i : 0.36 - 0.01 * i));
 /**
- * Where even this share is too much, what was to stay fine gives way as well: over the next step
- * the ground at the player's feet (`floor`), and over the last what people made (`keep`).
+ * Where even this share is too much, what was to stay fine gives way as well, bit by bit and no
+ * further than it must: first the ground at the player's feet (`floor`), then what people made
+ * (`keep`).
  */
 const LEAST = 0.2;
-/** How much of a promise still holds at a share: all of it, or none one step (0.05) below `from`. */
+/** How much of a promise still holds at a share: all of it at `from`, down to nothing 0.05 below. */
 const holds = (near: number, from: number) => Math.min(1, Math.max(0, 1 + (near - from) / 0.05));
 /** A camera that moves this far between two updates (m) was put there, not carried. */
 const JUMP = 4;
@@ -203,6 +204,8 @@ export class Scatter {
   others = 0;
   /** And what else is only drawn when it is in view: where, and how many triangles. */
   apart: { sphere: Sphere; cost: number }[] = [];
+  /** Whether a flashlight or fire throws shadows now: what is near is then drawn once more. */
+  lamp = true;
   /** The share of their usual distance at which the finer models end. */
   near = 1;
 
@@ -283,7 +286,7 @@ export class Scatter {
       this.apart.reduce((sum, o) => sum + o.cost * o.sphere.center.getComponent(k), 0),
     ) as [number, number];
     const about = Math.abs(x - this.about.x) + Math.abs(z - this.about.y) > NOTABLE * WALKED;
-    const joined = about || Math.abs(all - this.counted) > NOTABLE;
+    const joined = about || this.lamp !== this.lampThen || Math.abs(all - this.counted) > NOTABLE;
     const still = this.view.equals(this.last) && this.sun.equals(this.lit) && !joined;
     if (still && this.near === this.goal && !this.swapping && !this.waiting) return;
     this.last.copy(this.view);
@@ -296,6 +299,7 @@ export class Scatter {
       this.asked.copy(this.eye);
       const left = all < this.counted - NOTABLE;
       this.counted = all;
+      this.lampThen = this.lamp;
       this.about.set(x, z);
       const share = this.share(camera as PerspectiveCamera);
       if (put || left || share <= this.goal || this.eye.distanceTo(this.held) > HOLD) {
@@ -322,6 +326,7 @@ export class Scatter {
   private readonly held = new Vector3(Infinity, 0, 0);
   /** All that is drawn besides, as it was then. */
   private counted = 0;
+  private lampThen = true;
   /** Where, all together: triangles times metres. */
   private readonly about = new Vector2();
   private readonly to = new Vector3();
@@ -358,7 +363,7 @@ export class Scatter {
         if (shadow) {
           const lamp = d - Math.min(c.sphere.radius, crop.cell) < LAMP_REACH;
           c.cast = lamp ? 2 : +this.casts(crop, c, true);
-          sum += shadow * c.count * c.cast;
+          sum += shadow * c.count * (this.lamp ? c.cast : Math.min(1, c.cast));
         }
         if (!this.inView(c.sphere)) {
           c.shown = UNSEEN;
@@ -433,7 +438,8 @@ export class Scatter {
       for (const c of list) {
         const { sphere, count } = c;
         const d = this.away(sphere.center);
-        if (shadow && this.close(crop, c) < LAMP_REACH) fixed += 2 * shadow * count;
+        if (shadow && this.close(crop, c) < LAMP_REACH)
+          fixed += (this.lamp ? 2 : 1) * shadow * count;
         else if (shadow && this.casts(crop, c, false)) {
           const [from, to] = this.fan(c);
           arc(always, from - half, to + half, shadow * count);
@@ -456,9 +462,7 @@ export class Scatter {
     };
     // What was to stay fine only gives way where nothing else is left and the picture would go over.
     const fits = SHARES.findIndex(
-      (share, i) =>
-        fixed + dearest(turns[i]!) <=
-        (share > LEAST - 0.01 && share < LEAST + 0.01 ? this.most : this.limit),
+      (share, i) => fixed + dearest(turns[i]!) <= (share > LEAST + 0.001 ? this.limit : this.most),
     );
     return fits < 0 ? SHARES.at(-1)! : SHARES[fits]!;
   }

@@ -345,7 +345,7 @@ it('covers the ground at a player’s feet as finely on its side as upright', as
         camera.position.x -= 90;
         plants.update(camera, (now += 5));
         // Where all else has given way and some heading is still over the limit, this does too.
-        if (plants.near < 0.19) {
+        if (plants.near < 0.195) {
           gave++;
           continue;
         }
