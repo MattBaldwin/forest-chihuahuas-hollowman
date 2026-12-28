@@ -43,9 +43,12 @@ const DRAWS_FROM = 1.1;
 /** (Still, as the next blow of a chain draws back.) */
 const DRAWS_UNTIL = 0.45;
 /** ... no faster than this (m/s), and it gets going, and slows down, by this much (m/s², 1/s). */
-const DRAWS = 1.4;
-const DRAWS_ON = 9;
-const DRAWS_OUT = 9;
+const DRAWS = 3;
+const DRAWS_ON = 25;
+const DRAWS_OUT = 12;
+/** ... a low step, not a slide: this far off the ground (m), at this speed (m/s) and above. */
+const STEPS_OVER = 0.021;
+const LIFTED_AT = 0.6;
 /** From the ankle to the ball of the foot: ahead and down (m). */
 const BALL = 0.15;
 const ANKLE = 0.08;
@@ -83,6 +86,8 @@ export class LungeFeet {
   private drawn = false;
   /** How fast the back foot is being drawn in (m/s). */
   private draws = 0;
+  /** Which foot that is (-1: neither). */
+  private back = -1;
   /** How far the hips are down for the feet (m). */
   private sunk = 0;
   /** How far they are brought back over the feet (m). */
@@ -110,7 +115,7 @@ export class LungeFeet {
     this.seen = true;
     const steps = swings.lunge;
     if (swings.playing) rig.hips.updateWorldMatrix(true, true);
-    const back = this.drawIn(swings.drawnPhase, steps !== null, dt);
+    this.back = this.drawIn(swings.drawnPhase, steps !== null, dt);
     let most = 0;
     for (let i = 0; i < 2; i++) {
       const o = off[i]!;
@@ -145,7 +150,7 @@ export class LungeFeet {
           toe.copy(this.soles[i]!);
           rig.legs[i]![2].localToWorld(toe);
           o.copy(this.toes[i]!).sub(toe).setY(0);
-          if (i === back)
+          if (i === this.back)
             o.addScaledVector(
               inward
                 .copy(this.toes[1 - i]!)
@@ -214,6 +219,7 @@ export class LungeFeet {
     for (let i = 0; i < 2; i++) {
       const foot = rig.legs[i]![2];
       const to = foot.getWorldPosition(rig.goal(i)).addScaledVector(off[i]!, share);
+      if (i === this.back) to.y += STEPS_OVER * share * Math.min(1, this.draws / LIFTED_AT);
       const behind = by.copy(hips).sub(to).dot(ahead);
       const held = Math.min(1, off[i]!.length() / 0.15) * share;
       const heel = Math.min(HEEL_MOST, Math.max(0, behind - HEEL_FROM) * HEEL_PER_METRE) * held;

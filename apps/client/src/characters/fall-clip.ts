@@ -75,7 +75,7 @@ const KEYS: readonly Key[] = [
   // The knees give, and the head drops before anything else does.
   {
     t: 0.17,
-    over: [6, 14, 34],
+    over: [12, 28, 44],
     turned: [0, 0, 0],
     legs: [
       [
@@ -102,7 +102,7 @@ const KEYS: readonly Key[] = [
   // On the right knee, a moment later on the left.
   {
     t: 0.34,
-    over: [16, 26, 48],
+    over: [26, 42, 56],
     turned: [0, -4, 0],
     legs: [
       [
@@ -129,7 +129,7 @@ const KEYS: readonly Key[] = [
   // Off the knees and down on the hip; the hand on that side goes out for the ground.
   {
     t: 0.56,
-    over: [58, 44, 40],
+    over: [58, 58, 54],
     turned: [16, 4, 0],
     legs: [
       [
