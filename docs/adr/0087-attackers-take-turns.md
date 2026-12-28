@@ -79,13 +79,15 @@ that seemed to bow. Drawing only; the sim's times and reaches are unchanged.
 - **Hiding is measured as the camera sees it** (`teammate-fade.ts`): the share of the player's width, or of the head,
   that the enemy's back, legs or head cover. Before, a tall enemy counted as in the way while it stood 0.8 m beside
   the line and hid nothing.
-- **Half hidden: down to 15 % within 6 frames. Back only after a third of a second with less than a third hidden**, so it
+- **Half hidden: down to 35 % within 6 frames. Back only after a third of a second with less than a third hidden**, so it
   does not pulse. At 50 % a tall one that stayed there was a pale figure over the player for two seconds.
 - **It looks at where the player is drawn**, not at where they stand: in a lunge the body is up to half a metre off.
-- **One dim body, whatever they do.** The look for one who strikes used to light the whole body, so it turned from dark
-  to pale as each blow began. Now only a thin outline comes in over about five frames while they strike, and goes
-  again, so that nobody is hit by something they could not see. It is one uniform, not another shader program. An
-  outline on the striking arm alone would need one, and Low has none left.
+- **One look, whatever they do: 35 %, with 45 % of its light, no line round it.** The look for one who strikes used to
+  light the whole body, so it turned from dark to pale as each blow began. Of seven looks at the same moment this is
+  the faintest at which one still sees a body: jacket, trousers, the striking hand. At 15 % one who only waited was as
+  good as gone; with a line it was a figure of glass; darker, a shadow; at 45 % it hides the player again.
+- **Nobody comes back to solid in the middle of their own blow**: solid again as it landed, they hid whom it hit.
+- **Over a player who lies there, whoever hides the head or the chest goes too**, not only over the hips.
 - **A severed limb stays down once it touches the ground.** Springing up, it hung there upright for ten frames.
 
 ## Consequences

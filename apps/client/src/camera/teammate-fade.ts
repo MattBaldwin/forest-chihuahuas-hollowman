@@ -62,7 +62,7 @@ export function teammateOpacity(feet: Point, eye: Point, player: Point, fight = 
  * How much of an enemy in the way is left. At half, a tall one that stayed there was a pale figure
  * over the player for two seconds, ribs, hands and all (#372).
  */
-export const ENEMY_FLOOR = 0.15;
+export const ENEMY_FLOOR = 0.35;
 /** Nearer to the camera than the first an enemy is as faint as they get (m), beyond the second not. */
 const ENEMY_CLOSE = [1, 1.5] as const;
 /** Half as wide as they are drawn: a body, its legs alone, a head; and the player's own two (m). */
@@ -180,8 +180,8 @@ function covering(
   return clear;
 }
 
-/** They go this fast (1/s), and a striker's outline comes and goes so: in about five frames. */
-export const GOES = 20;
+/** They go this fast (1/s): in about five frames. */
+const GOES = 20;
 /** Once in the way they stay faint until they have been clear of it this long (s). */
 const HOLDS = 0.33;
 /**
