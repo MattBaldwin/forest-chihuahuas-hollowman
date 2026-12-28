@@ -31,6 +31,16 @@ export function onACard(mark: Box, cards: readonly Box[], gap = AIM_CARD_GAP): b
 }
 
 /**
+ * Whether a foe in reach hides the aiming ring. Unarmed, only while the diamond is drawn on it.
+ * With a melee weapon in hand, whenever a foe is marked at all (#397 review of the fight films:
+ * the ring lay on the health number upright, where the diamond had stepped off a card and the
+ * ring had not, and on the diamond sideways): a swing lands on the marked foe, not at the ring.
+ */
+export function foeHidesRing(foeInReach: boolean, diamondShown: boolean, armed: boolean): boolean {
+  return foeInReach && (armed || diamondShown);
+}
+
+/**
  * Whether the aiming ring is drawn: not while a foe is marked by the diamond (it adds nothing
  * then), and not where it would lie on a card.
  */

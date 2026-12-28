@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AIM_CARD_GAP,
   FOE_MARK_DROP,
+  foeHidesRing,
   foeMarkDrawn,
   foeMarkDrop,
   onACard,
@@ -117,5 +118,23 @@ describe('the aim dot keeps off the world markers (#393 review: on YOUR PACK, fr
   it('the dot on the pack marker’s disc (sideways) is not drawn', () => {
     const disc = { left: 403, top: 160, right: 441, bottom: 198 };
     expect(reticleDrawn(at(422, 186, 3), [], false, [disc])).toBe(false);
+  });
+});
+
+describe('a marked foe and the aiming ring (#397 review of the fight films)', () => {
+  it('unarmed, hides the ring only while the diamond is drawn', () => {
+    expect(foeHidesRing(true, true, false)).toBe(true);
+    expect(foeHidesRing(true, false, false)).toBe(false);
+  });
+
+  it('with a melee weapon in hand, hides it whenever a foe is marked, drawn or not', () => {
+    expect(foeHidesRing(true, true, true)).toBe(true);
+    // The diamond stepped off a card (the health number): the ring stays hidden too.
+    expect(foeHidesRing(true, false, true)).toBe(true);
+  });
+
+  it('with no foe in reach, never', () => {
+    for (const shown of [false, true])
+      for (const armed of [false, true]) expect(foeHidesRing(false, shown, armed)).toBe(false);
   });
 });

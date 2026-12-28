@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { foeMark } from '../../state/foe-mark';
-import { reticleDrawn } from '../aim/aim-clear';
+import { foeHidesRing, reticleDrawn } from '../aim/aim-clear';
 import { hudCards, markerParts } from '../aim/hud-cards';
 import styles from './GameHud.module.css';
 
 /**
  * The aim dot or ring at the crosshair. Not drawn where it would lie on a HUD card or a world
- * marker, nor while the diamond marks a foe (#393 review): checked each frame, without a React render, since the
+ * marker, nor while the diamond marks a foe (#393 review), nor with a weapon in hand while any foe is
+ * marked (#397 review, `foeHidesRing`): checked each frame, without a React render, since the
  * crosshair's height moves with the camera.
  */
 export function Reticle({
@@ -21,6 +22,9 @@ export function Reticle({
   target: 'use' | 'none';
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Read each frame by the check below, which runs outside React.
+  const armedNow = useRef(armed);
+  armedNow.current = armed;
   useEffect(() => {
     let frame = 0;
     const check = () => {
@@ -28,7 +32,11 @@ export function Reticle({
       const el = ref.current;
       if (!el) return;
       const marked = document.querySelector<HTMLElement>('[data-testid="foe-mark"]');
-      const foeMarked = foeMark() !== null && marked?.dataset.shown === 'true';
+      const foeMarked = foeHidesRing(
+        foeMark() !== null,
+        marked?.dataset.shown === 'true',
+        armedNow.current,
+      );
       const r = el.getBoundingClientRect();
       const clear = reticleDrawn(
         { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
