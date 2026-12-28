@@ -42,7 +42,8 @@ export function lampsAt<L extends Lamp>(lamps: readonly L[], x: number, z: numbe
   const off = (l: Lamp) => Math.hypot(l.x - x, l.z - z);
   return lamps
     .filter((l) => off(l) < reachOf(l) + SQUARE * Math.SQRT1_2)
-    .sort((a, b) => off(a) - off(b))
+    // Whichever is nearest for its reach.
+    .sort((a, b) => off(a) / reachOf(a) - off(b) / reachOf(b))
     .slice(0, LAMPS);
 }
 
