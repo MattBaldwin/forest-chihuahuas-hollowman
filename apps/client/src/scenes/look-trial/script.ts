@@ -69,3 +69,16 @@ export const SCRIPT: Readonly<Record<'day' | 'night', Script>> = {
 
 /** Where the light comes from: a low, late sun by day, the game's own moon at night. */
 export const SUN_DIRECTION = new Vector3(-0.5, 0.43, -0.72).normalize();
+
+/** Daylight at which what burns begins to show, and at which it is at its full strength. */
+export const EVE = { none: 0.9, all: 0.34 } as const;
+/** A torch in the hand adds nothing to a sky that is still bright: it comes after the lamps. */
+const TORCH = { none: 0.2, all: 0 } as const;
+const comes = (daylight: number, o: { none: number; all: number }) => {
+  const t = Math.min(1, Math.max(0, (daylight - o.all) / (o.none - o.all)));
+  return 1 - t * t * (3 - 2 * t);
+};
+/** How strong fires and lamps are (0 by day .. 1). The shaders have the same (`ltEve`). */
+export const evening = (daylight: number): number => comes(daylight, EVE);
+/** How strong the players' torches are (0 by day .. 1). */
+export const torchlight = (daylight: number): number => comes(daylight, TORCH) ** 2;

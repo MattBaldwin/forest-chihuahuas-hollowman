@@ -105,6 +105,7 @@ import {
   GONE,
 } from './traces';
 import { copyMoment, moment } from './moment';
+import { evening, torchlight } from './script';
 import { dims, plain, Twilight } from './twilight';
 import { setMoment, T } from './uniforms';
 
@@ -1512,7 +1513,7 @@ export class LookTrial {
 
   /** The viewer's own flashlight, once aimed: from its lens along `aim` to `point`. */
   shine(lens: Vector3, aim: Vector3, point: Vector3, level: number): void {
-    this.air?.update(lens, aim, lens.distanceTo(point), level * AIR * (1 - T.ltDay.value));
+    this.air?.update(lens, aim, lens.distanceTo(point), level * AIR * torchlight(T.ltDay.value));
   }
 
   /** Once a frame, after the camera has moved: draws only what it sees. */
@@ -1601,18 +1602,20 @@ export class LookTrial {
     look.moon.cloudShade = 0;
     look.day.shafts = 0;
     // By day the camp fire is a flame, not a lamp.
-    look.fire.intensity = 14 - 10 * d;
+    const lit = evening(d);
+    look.fire.intensity = 4 + 6 * lit;
     look.fire.kelvin = 2550;
     // The trial's trail is pale: the game's beam burns it white. By day a torch gives
     // nothing: however little, it is a white disc on canvas at arm's length.
     const f = look.flashlight;
-    f.intensity = BEAM.intensity * 0.55 * (1 - d);
+    const torch = torchlight(d);
+    f.intensity = BEAM.intensity * 0.55 * torch;
     // Upright the target fills the picture's height: a wider beam lights the ground before and
     // behind it, where its shadow falls, instead of a patch that stops at its feet.
-    f.upright.intensity = BEAM.upright * 0.8 * (1 - d);
+    f.upright.intensity = BEAM.upright * 0.8 * torch;
     f.upright.angleDeg = f.angleDeg = 32;
     // The beam shows in the damp air at night.
-    f.beam = this.air ? 0 : 2.5 - 2.4 * d;
+    f.beam = this.air ? 0 : 0.1 + 2.4 * torch;
     const g = look.post.grade;
     // In steps too small to see: each new grade bakes a table.
     const s = Math.round(d * 32) / 32;
@@ -1648,9 +1651,10 @@ export class LookTrial {
     const seen = dims(daylight, 0.65, 0.45);
     T.ltEyes.value.set('#c4d48a').multiplyScalar((0.55 + 2 * (1 - daylight)) * seen);
     this.flames.visible = daylight < 0.95;
-    this.flames.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
+    const lit = evening(daylight);
+    this.flames.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(lit);
     // One window at the top of the tower is lit, at night only.
-    this.glass.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
+    this.glass.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(lit);
     // Nobody home: dull glass, the last of the day to go.
     this.glass.color.lerp(scratch.set('#48575a'), 1 - dims(daylight, 1, 0.94));
   }

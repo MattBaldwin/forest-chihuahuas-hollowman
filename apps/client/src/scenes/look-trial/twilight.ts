@@ -21,25 +21,28 @@ const GOLDEN_DUSK: readonly Stop[] = [
   // prettier-ignore
   { at: 0.42, day: 0.62, up: 0.31, sun: '#ff9a50', sunPower: 4.4, sky: '#a09a9e', bounce: '#6a5c44', skyPower: 2.3, hazeNear: '#3c4450', hazeFar: '#c0835f', glow: '#ff8c48', glowPower: 0.95, dark: '#071a1e', zenith: '#2f558c', horizon: '#ee9a62', cloudLit: '#ff9f70', cloudShade: '#5f5c80', mist: '#e0b48e', mistPower: 0.2 },
   // prettier-ignore
-  { at: 0.62, day: 0.34, up: 0.25, sun: '#e08a5c', sunPower: 0.9, sky: '#7a88ac', bounce: '#3e4a54', skyPower: 4.95, hazeNear: '#1c2a40', hazeFar: '#7a6e8c', glow: '#e07478', glowPower: 0.5, zenith: '#1d3a70', horizon: '#b8808c', cloudLit: '#a8748c', cloudShade: '#34426c', mist: '#a09cb4', mistPower: 0.35 },
+  { at: 0.59, day: 0.36, up: 0.25, sun: '#e08a5c', sunPower: 3.1, sky: '#7a88ac', bounce: '#3e4a54', skyPower: 3.35, hazeNear: '#1c2a40', hazeFar: '#7a6e8c', glow: '#e07478', glowPower: 0.5, zenith: '#1d3a70', horizon: '#b8808c', cloudLit: '#a8748c', cloudShade: '#34426c', mist: '#a09cb4', mistPower: 0.35 },
   // The sun is gone, and the moon is not up: nothing throws a shadow while the light changes place.
   // prettier-ignore
-  { at: 0.7, day: 0.22, up: 0.24, sun: '#8fa0d0', sunPower: 0, sky: '#6482b8', bounce: '#324a58', skyPower: 5.65, hazeNear: '#13213a', hazeFar: '#5e7094', glowPower: 0, zenith: '#152f60', horizon: '#908aa2', cloudLit: '#70668c', cloudShade: '#263660' },
+  { at: 0.69, day: 0.22, up: 0.24, sun: '#8fa0d0', sunPower: 0, sky: '#6482b8', bounce: '#324a58', skyPower: 5.65, hazeNear: '#13213a', hazeFar: '#5e7094', glowPower: 0, zenith: '#152f60', horizon: '#908aa2', cloudLit: '#70668c', cloudShade: '#263660' },
   // prettier-ignore
-  { at: 0.77, day: 0.12, moon: 0, sunPower: 0, sky: '#5e86bc', skyPower: 4.98, hazeFar: '#467290', glowPower: 0, zenith: '#0e2650', horizon: '#668aa2', cloudLit: '#56688c', cloudShade: '#1c3456' },
+  { at: 0.73, day: 0.15, moon: 0, sunPower: 0, sky: '#5e86bc', skyPower: 5, hazeFar: '#467290', glowPower: 0, zenith: '#0e2650', horizon: '#668aa2', cloudLit: '#56688c', cloudShade: '#1c3456' },
+  // The moon takes over at once, and evenly: its shadows are there well before the night is.
+  // prettier-ignore
+  { at: 0.86, day: 0.06, moon: 0.65, sunPower: 2, skyPower: 2.6, glowPower: 0.12 },
 ];
 
 /** Dawns to choose from: the owner has not named one, and the pale gold one is the working choice. */
 export const DAWNS = {
   gold: [
     // prettier-ignore
-    { at: 0.2, day: 0.14, moon: 0, sunPower: 0, sky: '#7290bc', skyPower: 4.55, hazeNear: '#11283a', hazeFar: '#5e8096', glowPower: 0, zenith: '#183c70', horizon: '#94949e', cloudLit: '#7c8098', cloudShade: '#2a4464' },
+    { at: 0.15, day: 0.14, moon: 0, sunPower: 0, sky: '#7290bc', skyPower: 4.55, hazeNear: '#11283a', hazeFar: '#5e8096', glowPower: 0, zenith: '#183c70', horizon: '#94949e', cloudLit: '#7c8098', cloudShade: '#2a4464' },
     // prettier-ignore
-    { at: 0.36, day: 0.26, up: 0.2, sun: '#ff9a60', sunPower: 0, sky: '#86a0c4', skyPower: 3.76, hazeNear: '#203a4a', hazeFar: '#8c94a0', glow: '#ffb080', glowPower: 0, zenith: '#285690', horizon: '#d0ac9c', cloudLit: '#b8989c', cloudShade: '#465c7a' },
+    { at: 0.27, day: 0.26, up: 0.2, sun: '#ff9a60', sunPower: 0, sky: '#86a0c4', skyPower: 3.76, hazeNear: '#203a4a', hazeFar: '#8c94a0', glow: '#ffb080', glowPower: 0, zenith: '#285690', horizon: '#d0ac9c', cloudLit: '#b8989c', cloudShade: '#465c7a' },
     // prettier-ignore
-    { at: 0.6, day: 0.55, up: 0.3, sun: '#ffa862', sunPower: 3.6, sky: '#a4aebc', skyPower: 1.8, hazeNear: '#48606a', hazeFar: '#d0aa88', glow: '#ffc07c', glowPower: 0.9, zenith: '#3a72ac', horizon: '#f0c498', cloudLit: '#ffd0a4', cloudShade: '#7c8298', mist: '#f0d4b0', mistPower: 0.35 },
+    { at: 0.62, day: 0.55, up: 0.3, sun: '#ffa862', sunPower: 2.9, sky: '#a4aebc', skyPower: 2.1, hazeNear: '#48606a', hazeFar: '#d0aa88', glow: '#ffc07c', glowPower: 0.9, zenith: '#3a72ac', horizon: '#f0c498', cloudLit: '#ffd0a4', cloudShade: '#7c8298', mist: '#f0d4b0', mistPower: 0.35 },
     // prettier-ignore
-    { at: 0.82, day: 0.85, up: 0.37, sun: '#ffc078', sunPower: 4.8, skyPower: 2.05, glowPower: 0.7, horizon: '#dcd0b4', mistPower: 0.2 },
+    { at: 0.84, day: 0.85, up: 0.37, sun: '#ffc078', sunPower: 4.4, skyPower: 2.05, glowPower: 0.7, horizon: '#dcd0b4', mistPower: 0.2 },
   ],
   rose: [
     // prettier-ignore

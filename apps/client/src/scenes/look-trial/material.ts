@@ -14,6 +14,7 @@ import {
 } from 'three';
 import { plainNear } from './flag';
 import { DARK_PLACES } from './layout';
+import { EVE } from './script';
 import { LEAF_CELL } from './textures';
 import { OPENINGS, TRUNK_REACH } from './openings';
 import { T } from './uniforms';
@@ -74,6 +75,8 @@ const TORCH = { most: 17, half: 16, narrow: 5 } as const;
 export const AIR_PARS = /* glsl */ `
 uniform float ltTime;
 uniform float ltDay;
+// Everything that burns is lit before the light goes: from then on only the sky gets darker.
+#define ltEve ( 1.0 - smoothstep( ${EVE.all.toFixed(2)}, ${EVE.none.toFixed(2)}, ltDay ) )
 uniform vec3 ltSunDir;
 uniform vec3 ltHazeNear;
 uniform vec3 ltHazeFar;
@@ -438,8 +441,10 @@ float ltPatch( vec3 p ) {
 }`;
 const TURN = /* glsl */ `
   if ( vLtSwap != 0.0 ) {
-    float t = abs( vLtSwap ) > 1.0 ? abs( vLtSwap ) - 1.0 : abs( vLtSwap );
-    float n = ltPatch( vLtWorld * 6.0 );
+    // Past 2 it is no model giving way to another but a body going for good: fine, like ash.
+    bool ash = vLtSwap > 2.0;
+    float t = ash ? vLtSwap - 2.0 : abs( vLtSwap ) > 1.0 ? abs( vLtSwap ) - 1.0 : abs( vLtSwap );
+    float n = ltPatch( vLtWorld * ( ash ? 48.0 : 6.0 ) );
     if ( vLtSwap > 0.0 ? n >= t : n < t ) discard;
   }`;
 /** How much of a leaf there is while its crown changes; `h` (0..1) is the leaf's own number. */
@@ -464,7 +469,7 @@ function fragmentPars(o: SurfaceOptions, struct: string, direct: string): string
 // Lamps and fires are warm, and what grows has almost no red to give back: lit by them it would
 // turn acid. The eye takes the light's own colour for granted there: part of the green goes amber.
 vec3 ltAmber( vec3 c, float warm ) {
-  float green = max( 0.0, c.g - c.r ) * warm * ( 1.0 - ltDay );
+  float green = max( 0.0, c.g - c.r ) * warm * ltEve;
   return c + green * vec3( 1.05, - 0.42, 0.0 );
 }
 float ltFireside = 0.0; // how much of a fire's or lamp's light arrives
@@ -505,7 +510,7 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
   vec3 leaf = material.diffuseColor * vec3( 1.12, 1.12, 0.62 );
   // In a warm beam the dark feet of the grass catch what the blades round them scatter, as the
   // soil does: without it every blade is cut in two, lit above and moonlit blue below.
-  vec3 fill = max( mix( vec3( 0.12, 0.112, 0.028 ), vec3( 0.09, 0.092, 0.05 ), ltTorch ) - material.diffuseColor, 0.0 ) * ( 1.0 - ltDay )${o.leaves ? ' * step( abs( vLtCrown ), 0.1 )' : ''}
+  vec3 fill = max( mix( vec3( 0.12, 0.112, 0.028 ), vec3( 0.09, 0.092, 0.05 ), ltTorch ) - material.diffuseColor, 0.0 ) * ltEve${o.leaves ? ' * step( abs( vLtCrown ), 0.1 )' : ''}
     * smoothstep( 0.1, 0.4, ( light.color.r - light.color.b ) / max( most, 1e-3 ) );
   reflected.directDiffuse += lamp.color * RECIPROCAL_PI * fill * max( 0.0, ( nl + 0.45 ) / 1.45 );
   reflected.directDiffuse += lamp.color * RECIPROCAL_PI * ( material.diffuseColor * wrapped * 0.55
@@ -517,7 +522,7 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
       ? /* glsl */ `
   // A low lamp only grazes the ground, and blades lit on black soil look like cut paper. What the
   // grass scatters down between its blades lights the soil too.
-  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * material.diffuseColor * ${o.soft.toFixed(3)} * ( 1.0 - ltDay ) * ( max( 0.0, ( nl + 0.45 ) / 1.45 ) - max( 0.0, nl ) );`
+  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * material.diffuseColor * ${o.soft.toFixed(3)} * ltEve * ( max( 0.0, ( nl + 0.45 ) / 1.45 ) - max( 0.0, nl ) );`
       : ''
   }
   ${
@@ -535,7 +540,7 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
       : /* glsl */ `
   // The lit ground throws a fire's light up at the side that is turned away from it: without that a
   // log lies on glowing sand with a back as blue as the forest.
-  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * material.diffuseColor * vec3( 0.42, 0.33, 0.22 ) * ${o.lay === 'bind' ? '0.4' : '1.0'} * ( 1.0 - ltDay ) * ( 1.0 - ltTorch ) * ( 1.0 - max( 0.0, nl ) );
+  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * material.diffuseColor * vec3( 0.42, 0.33, 0.22 ) * ${o.lay === 'bind' ? '0.4' : '1.0'} * ltEve * ( 1.0 - ltTorch ) * ( 1.0 - max( 0.0, nl ) );
   ltFireside += ${o.lay === 'bind' ? '0.0' : '1.0'} * max( 0.0, lamp.color.r - lamp.color.b ) * ( 1.0 - ltTorch );`
   }
   ltTorch = 0.0;

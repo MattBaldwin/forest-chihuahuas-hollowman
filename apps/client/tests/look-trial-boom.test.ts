@@ -1,4 +1,4 @@
-import { Object3D } from 'three';
+import { BufferGeometry, Mesh, Object3D } from 'three';
 import { expect, it } from 'vitest';
 import {
   ABOVE,
@@ -73,6 +73,34 @@ it('moves the one who waits only while nobody looks', () => {
   expect(body.visible).toBe(true);
   one.update(1, { x: 0, z: -22 }, south);
   expect(body.visible).toBe(false);
+});
+
+it('lets the one who waits go with the dark, and never at once', () => {
+  const body = new Object3D();
+  const skin = new Mesh(new BufferGeometry());
+  skin.castShadow = true;
+  body.add(skin);
+  const one = new Stalker(body, { x: 0, z: -10 }, { x: 2, z: -30 });
+  const north = { x: 0, z: -1 };
+  /** What is drawn of it (`aSwap`). */
+  const left = () => {
+    const swap = skin.geometry.getAttribute('aSwap').array[0]!;
+    return body.visible ? (swap ? swap - 2 : 1) : 0;
+  };
+  one.update(0, { x: 0, z: 0 }, north);
+  expect(left()).toBe(1);
+  let last = 1;
+  for (let d = 0; d <= 1; d += 0.005) {
+    one.update(d, { x: 0, z: 0 }, north);
+    expect(left()).toBeLessThanOrEqual(last);
+    expect(last - left()).toBeLessThan(0.05);
+    last = left();
+  }
+  // Watched all the while, it is not further off now either.
+  expect(last).toBe(0);
+  one.update(1, { x: 0, z: 0 }, { x: 0, z: 1 });
+  expect(left()).toBe(1);
+  expect(body.position.z).toBe(-30);
 });
 
 it('looking up, keeps the camera above the drawn ground, and moves it evenly', () => {
