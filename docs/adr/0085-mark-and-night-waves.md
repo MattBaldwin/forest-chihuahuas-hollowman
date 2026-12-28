@@ -171,7 +171,8 @@ keep-out lays siege to it (`ai/firelight.ts`):
 - `CampfireState.embersLeft`, of `embersFor`, tells clients how long fuel alone still lights it again: every
   second, and on the tick it is over. The coals of a dead fire glow by it (`emberGlow`), deep orange-red with a
   slow uneven pulse, down to grey ash exactly then. The fire's own light, low over them, shows the stones and a
-  step of ground, 1.4 m at most, so it does not look safe. No light, draw call or shader is added.
+  step of ground, 1.4 m at most, so it does not look safe. No light, draw call or shader is added. The flame's last light goes over into theirs in
+  half a second (`DIES_DOWN`), drawing only: the ground is safe no more on the sim's tick.
 - Struck by someone standing inside the light, where it may not follow, it backs 1.8 m further out for
   6 s, and then comes to the edge again.
 - The fire burns out: they come in and circle, but nobody strikes for `breathSeconds` (13), and for
