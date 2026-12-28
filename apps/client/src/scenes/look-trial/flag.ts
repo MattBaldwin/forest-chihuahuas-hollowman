@@ -34,6 +34,12 @@ export const thinCover = (search = globalThis.location?.search ?? ''): boolean =
   new URLSearchParams(search).get('thin') === '1';
 
 /**
+ * `&order=near`: what is close is drawn first, so that what it hides is never painted. For timing.
+ */
+export const nearFirst = (search = globalThis.location?.search ?? ''): boolean =>
+  new URLSearchParams(search).get('order') === 'near';
+
+/**
  * `&cover=unshaded`: ground cover with no shadows falling on it, its shadow code compiled out
  * (#412, for the slow phone: a picture pair and the speed test decide whether it stays).
  */
