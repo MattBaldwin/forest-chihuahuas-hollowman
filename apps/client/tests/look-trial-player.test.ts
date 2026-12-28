@@ -12,6 +12,7 @@ import { PLAYER_RIGS } from '../src/characters/rigs';
 import { createFlashlightModel, FLASHLIGHT_LENGTH } from '../src/engine/lighting/flashlight-model';
 import { readBody } from '../src/scenes/look-trial/body';
 import { Carriage } from '../src/scenes/look-trial/carriage';
+import { standOn } from '../src/scenes/look-trial/footing';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import {
   type BodyMesh,
@@ -24,11 +25,15 @@ import {
 import { LookTrial } from '../src/scenes/look-trial/look-trial';
 import { loadRealRig } from './fixtures/real-rig';
 
+/** What it walks on: the trial's own ground, or a test's. */
+let ground: (x: number, z: number) => number = drawnHeight;
 const DT = 1 / 60;
 const SIDES = ['L', 'R'] as const;
 
 interface Seen {
   at: number;
+  /** Where the rules have it. */
+  root: { x: number; z: number };
   /** Per foot: where its ball is, and how high over the drawn ground. */
   feet: { x: number; z: number; y: number }[];
   /** Per foot: its heel, likewise. */
@@ -151,7 +156,7 @@ async function make() {
 async function led(
   seconds: number,
   mode: LocomotionInput['mode'] | ((t: number) => LocomotionInput['mode']),
-  lead: (t: number) => { speed: number; yaw: number },
+  lead: (t: number) => { speed: number; yaw: number; way?: number; gait?: number },
   /** From when on to measure `torch`, which takes its time. */
   torchFrom = Infinity,
   /** Which way the player looks: with the light on, a standing body comes round to that (ADR 0092). */
@@ -181,7 +186,7 @@ async function led(
   source.children.unshift(carriage);
   carriage.parent = source;
   const view = new CharacterView(PLAYER_RIGS.FEMININE, source, clips);
-  view.groundAt = drawnHeight;
+  view.groundAt = ground;
   view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'FEMININE' });
   const bones = new Map<string, Object3D>();
   const bone = (name: string) => {
@@ -199,18 +204,18 @@ async function led(
   let [x, z] = [0, -3];
   let yaw = lead(0).yaw;
   for (now = 0; now < seconds; now += DT) {
-    const { speed, yaw: goes } = lead(now);
+    const { speed, yaw: goes, way, gait = speed } = lead(now);
     // The rules' own turn: to the way it walks, or slower to where the player looks.
     if (speed || !look) yaw = turnTowards(yaw, goes, DEFAULT_MOVEMENT.turnRate * DT);
     else if (lit(now)) yaw = turnTowards(yaw, look(now), DEFAULT_MOVEMENT.lookTurnRate * DT);
     const looks = look ? look(now) : yaw;
-    x -= Math.sin(yaw) * speed * DT;
-    z -= Math.cos(yaw) * speed * DT;
-    const own = drawnHeight(x, z);
+    x -= Math.sin(way ?? yaw) * speed * DT;
+    z -= Math.cos(way ?? yaw) * speed * DT;
+    const own = ground(x, z);
     view.root.position.set(x, own, z);
     view.root.rotation.y = yaw;
     const does = typeof mode === 'function' ? mode(now) : mode;
-    view.update({ mode: does === 'WALK' && speed < 0.2 ? 'IDLE' : does, speed, vy: 0 }, DT);
+    view.update({ mode: does === 'WALK' && gait < 0.2 ? 'IDLE' : does, speed: gait, vy: 0 }, DT);
     // (No pass over the matrices here: the game makes none, and the hold has to do without.)
     light.bind(view.root.children[0]!);
     light.model.setGlow(lit(now) ? 1 : 0); // as the game's own does
@@ -234,7 +239,7 @@ async function led(
     const sole = (end: 0 | 1) =>
       SIDES.map((side, i) => {
         v.copy(soles[i]![end]).applyMatrix4(bone(`Foot${side}`).matrixWorld);
-        return { x: v.x, z: v.z, y: v.y - drawnHeight(v.x, v.z) };
+        return { x: v.x, z: v.z, y: v.y - ground(v.x, v.z) };
       });
     const [left, right] = SIDES.map((side) => {
       const knee = at(`LowerLeg${side}`);
@@ -255,6 +260,7 @@ async function led(
     const height = (name: string) => at(name, v).y - own;
     seen.push({
       at: now,
+      root: { x, z },
       feet: sole(1),
       heels: sole(0),
       reach: Math.max(
@@ -325,6 +331,29 @@ function turned(seen: readonly Seen[], from: number, crouched: boolean, usual: n
     shins < 0.1 && `shins ${shins.toFixed(3)} m apart`,
     lean > 25 && `leans ${lean.toFixed(0)} degrees further`,
   ].filter((fault) => fault !== false);
+}
+
+/** The rules' own walk: the speed goes to where the stick points at 50 m/s², the body at 720°/s. */
+function cornering(at: number, by: number, most: number) {
+  let [vx, vz, last] = [0, 0, 0];
+  return (t: number) => {
+    const to = t < at ? 0 : by;
+    const [ax, az] = [Math.sin(to) * most - vx, Math.cos(to) * most - vz];
+    const much = Math.min(1, (50 * (t - last)) / Math.max(1e-6, Math.hypot(ax, az)));
+    [vx, vz, last] = [vx + ax * much, vz + az * much, t];
+    const yaw = Math.sign(by) * Math.min(Math.abs(by), Math.max(0, t - at) * 12.5);
+    return { speed: Math.hypot(vx, vz), yaw, way: Math.atan2(vx, vz) };
+  };
+}
+
+/** How many frames on end both feet are over 3 cm up, at most. */
+function aloft(seen: readonly Seen[]): number {
+  let [up, most] = [0, 0];
+  for (const s of seen) {
+    up = s.feet.every((foot, i) => Math.min(foot.y, s.heels[i]!.y) > 0.03) ? up + 1 : 0;
+    most = Math.max(most, up);
+  }
+  return most;
 }
 
 describe("the look trial's player in motion", () => {
@@ -517,6 +546,78 @@ describe("the look trial's player in motion", () => {
       expect(faults).toEqual([]);
     },
     60_000,
+  );
+
+  it.each([-180, -120, -60, 60, 120, 180])(
+    'turns %s° at the full walk without a lunge',
+    async (deg) => {
+      // On level ground, so that a bank beside the way tells nothing here.
+      ground = () => 0;
+      standOn(ground);
+      try {
+        const low = (seen: Seen[]) => Math.min(...seen.map((s) => s.hips));
+        const gait = (await led(4, 'WALK', cornering(9, 0, 3.6))).filter((s) => s.at > 1.5);
+        const faults: string[] = [];
+        // Wherever in its stride the turn catches it: 8 moments, 83 ms apart.
+        for (let k = 0; k < 8; k++) {
+          const at = 1.5 + k / 12;
+          const by = MathUtils.degToRad(deg);
+          const seen = (await led(at + 1.2, 'WALK', cornering(at, by, 3.6))).filter(
+            (s) => s.at > at,
+          );
+          // (The plain jog has both feet up for 8 frames, and they come down a metre apart.)
+          const [drop, up] = [low(gait) - low(seen), aloft(seen)];
+          const split = Math.max(
+            ...seen.map(({ feet: [a, b] }) => Math.hypot(a!.x - b!.x, a!.z - b!.z)),
+          );
+          const shins = Math.min(...seen.map((s) => s.shins));
+          if (drop > 0.06 || up > 12 || split > 1.12 || shins < 0.1)
+            faults.push(
+              `${at.toFixed(2)}: drops ${drop.toFixed(3)}, ${up} frames up, split ${split.toFixed(2)}, shins ${shins.toFixed(3)}`,
+            );
+        }
+        expect(faults).toEqual([]);
+      } finally {
+        ground = drawnHeight;
+        standOn(null);
+      }
+    },
+    30_000,
+  );
+
+  it.each(
+    (['WALK', 'CROUCH'] as const).flatMap((mode) =>
+      [-90, 0, 90].flatMap((way) => [0.42, 0.8].map((speed) => ({ mode, way, speed }))),
+    ),
+  )(
+    'keeps its feet under it, drawn along an obstacle, and stands when that ends: $mode, $way° at $speed m/s',
+    async ({ mode, way, speed }) => {
+      // Into a woodpile at a walk, along it for a second and a half with legs that stand, and still.
+      const [hits, ends] = [1.6, 3.1];
+      const seen = await led(4.1, mode, (t) =>
+        t < hits
+          ? { speed: mode === 'WALK' ? 3.6 : 1.7, yaw: 0 }
+          : { speed: t < ends ? speed : 0, yaw: 0, way: MathUtils.degToRad(way), gait: 0 },
+      );
+      const middle = (s: Seen) => {
+        const all = [...s.feet, ...s.heels];
+        const mean = (axis: 'x' | 'z') =>
+          all.reduce((sum, p) => sum + p[axis], 0) / 4 - s.root[axis];
+        return new Vector3(mean('x'), 0, mean('z'));
+      };
+      const rests = middle(seen.at(-1)!);
+      const off = seen.filter((s) => s.at > hits + 0.6).map((s) => middle(s).distanceTo(rests));
+      expect(Math.max(...off)).toBeLessThan(0.3);
+      expect(Math.min(...seen.map((s) => s.shins))).toBeGreaterThan(0.1);
+      // The one foot steps in, then the other; from then on both are down, and stay where they are.
+      const after = seen.filter((s) => s.at > ends + 0.65);
+      for (const s of after)
+        s.feet.forEach((foot, k) => {
+          const last = after.at(-1)!.feet[k]!;
+          expect(foot.y - last.y).toBeLessThan(0.005);
+          expect(Math.hypot(foot.x - last.x, foot.z - last.z)).toBeLessThan(0.005);
+        });
+    },
   );
 
   it.each([
