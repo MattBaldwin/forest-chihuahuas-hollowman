@@ -1293,8 +1293,8 @@ export function createGameScene({
       const eye = camera.camera.position;
       const self = session?.welcome?.entityId;
       const downed = self !== undefined && session?.mirror.get(self)?.combat?.action === 'DEFEATED';
-      const mine = self === undefined ? undefined : fighters.get(self)?.character;
-      const face = mine?.headAt(faceScratch) ? faceScratch : undefined;
+      const own = self === undefined ? undefined : fighters.get(self)?.character;
+      const face = own?.headAt(faceScratch) ? faceScratch : undefined;
       for (const f of fighters.values()) {
         if (f.id === self || !f.character) continue;
         const entity = session?.mirror.get(f.id);
