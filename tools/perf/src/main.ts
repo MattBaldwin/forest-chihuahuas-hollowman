@@ -133,6 +133,43 @@ export function renderMeasurements(render: RenderBenchResult): Measurement[] {
       }
     }
   }
+  // Uploads on the path (#412), per frame: most of them recur every frame, so totals would grow
+  // with the frame rate.
+  const uploads = render.path?.uploads;
+  if (uploads) {
+    const limit = GLOBAL_BUDGETS.pathUploads;
+    const over = `over ${uploads.frames} frames after the warm-up`;
+    out.push(
+      {
+        id: 'path.uploads.callsMean',
+        label: `Path uploads: calls per frame, mean ${over}`,
+        value: uploads.calls.mean,
+        budget: limit.callsMean,
+        unit: 'count',
+      },
+      {
+        id: 'path.uploads.callsWorst',
+        label: 'Path uploads: calls in the worst frame',
+        value: uploads.calls.worst,
+        budget: limit.callsWorst,
+        unit: 'count',
+      },
+      {
+        id: 'path.uploads.bytesMean',
+        label: `Path uploads: bytes per frame, mean ${over}`,
+        value: uploads.bytes.mean,
+        budget: limit.bytesMean,
+        unit: 'bytes',
+      },
+      {
+        id: 'path.uploads.bytesWorst',
+        label: 'Path uploads: bytes in the worst frame',
+        value: uploads.bytes.worst,
+        budget: limit.bytesWorst,
+        unit: 'bytes',
+      },
+    );
+  }
   out.push({
     id: 'load.firstPlayableBytes',
     label: 'First-playable bytes (gzipped JS + assets)',

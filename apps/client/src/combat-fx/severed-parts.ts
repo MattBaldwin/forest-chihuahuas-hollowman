@@ -6,12 +6,14 @@
  * (`CharacterView.sever`), and the piece flies off and lands.
  *
  * The baked skinned geometry is cached per source geometry and bone, so cutting the same part off
- * a second character of the same rig costs no extraction.
+ * a second character of the same rig costs no extraction. Pieces of skinned meshes stay skinned
+ * (to one still bone), so a cut needs no shader program the body does not have already (#353).
  */
 import {
-  type Bone,
+  Bone,
   BufferAttribute,
   BufferGeometry,
+  DetachedBindMode,
   Group,
   type Material,
   Matrix3,
@@ -19,11 +21,28 @@ import {
   Mesh,
   type Object3D,
   PropertyBinding,
-  type SkinnedMesh,
+  Skeleton,
+  SkinnedMesh,
   Vector3,
 } from 'three';
 
 const cache = new WeakMap<BufferGeometry, Map<string, BufferGeometry | null>>();
+
+/**
+ * One bone that never moves (never in a scene, so its world matrix stays the identity), shared by
+ * every piece. A piece cut from skinned meshes is drawn skinned to it, detached, so it is placed
+ * by its own matrix alone, yet drawn by the very programs its body is drawn by: a cut links no
+ * program of its own in play (#353). Shared, it needs one bone texture in all, never freed.
+ */
+const STILL = new Skeleton([new Bone()], [new Matrix4()]);
+
+/** A baked piece of a skinned mesh, drawn skinned to `STILL` with the body's own material. */
+function stillSkinned(geometry: BufferGeometry, material: Material | Material[]): SkinnedMesh {
+  const mesh = new SkinnedMesh(geometry, material);
+  mesh.bindMode = DetachedBindMode;
+  mesh.bind(STILL, new Matrix4());
+  return mesh;
+}
 
 function boneSubtree(root: Bone): Set<Object3D> {
   const set = new Set<Object3D>();
@@ -110,6 +129,11 @@ export function bakeSkinnedPart(mesh: SkinnedMesh, bone: Bone): BufferGeometry |
         });
         geometry.setAttribute(name, new BufferAttribute(out, size, attr.normalized));
       }
+      // Every vertex on the one still bone, fully: drawn skinned, it stays where it was baked.
+      const weights = new Float32Array(order.length * 4);
+      for (let i = 0; i < order.length; i++) weights[i * 4] = 1;
+      geometry.setAttribute('skinIndex', new BufferAttribute(new Uint16Array(order.length * 4), 4));
+      geometry.setAttribute('skinWeight', new BufferAttribute(weights, 4));
       geometry.setIndex(indices);
       // The source's material groups, as they apply to the kept triangles.
       for (const group of source.groups) {
@@ -163,7 +187,7 @@ export function buildSeveredPiece(model: Object3D, bone: Bone): Group | null {
       if (!geometry) return;
       // The skinned bind space is scaled by the bone's world scale at bind; the piece is placed
       // by the bone's current world matrix, which carries the character's scale.
-      piece.add(new Mesh(geometry, mesh.material as Material | Material[]));
+      piece.add(stillSkinned(geometry, mesh.material as Material | Material[]));
       return;
     }
     // Rigid meshes hanging from a bone of the part (hair, facial hair).

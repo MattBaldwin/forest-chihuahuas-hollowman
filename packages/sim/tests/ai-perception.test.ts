@@ -47,6 +47,7 @@ function brain(d: EnemyDef): Brain {
     blocked: false,
     stuckAt: { x: 0, z: 0 },
     stuckSince: 0,
+    stuckTimes: 0,
     face: null,
     buttons: 0,
     attackReadyAt: 0,

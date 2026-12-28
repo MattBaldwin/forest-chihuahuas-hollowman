@@ -1,0 +1,64 @@
+import { Color, type Material, Scene, ShaderLib, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
+import { HeightFog } from '../src/engine/look/height-fog';
+import {
+  createForestMaterials,
+  LAMP_LIMIT,
+  LAMP_RICHNESS,
+} from '../src/scenes/forest/forest-materials';
+
+/** The fragment shader a material compiles, includes of this patch expanded. */
+function fragmentOf(material: Material): string {
+  const { vertexShader, fragmentShader } = ShaderLib.lambert;
+  const shader = { vertexShader, fragmentShader, uniforms: {} };
+  material.onBeforeCompile(shader as never, null as never);
+  return shader.fragmentShader;
+}
+
+describe('leaves under a lamp (#259)', () => {
+  const leaf = createForestMaterials(null).leaves.undergrowth;
+  const glsl = fragmentOf(leaf);
+
+  it('greys leaves only for the moon and the sky, never for a flashlight or the fire', () => {
+    expect(glsl).toContain('indirectDiffuse += irradiance * BRDF_Lambert( fchMoonlit )');
+    expect(glsl).toContain('directDiffuse += irradiance * BRDF_Lambert( fchLeaf )');
+    expect(glsl).not.toMatch(/BRDF_Lambert\( material\.diffuseColor \)/);
+    // The one way a direct light gets the moonlit colour.
+    expect(glsl.match(/fchLeaf = fchMoonlit/g)).toHaveLength(1);
+    expect(glsl).toContain('directLight.direction == directionalLights[ 0 ].direction');
+    // Declared before the leaf's colour is worked out.
+    expect(glsl.indexOf('vec3 fchMoonlit = ')).toBeLessThan(glsl.indexOf('fchMoonlit = mix('));
+  });
+
+  it.each([1.5, 4, 8])('keeps a green hue and does not burn out in the beam at %s m', (d) => {
+    // The shader's own sums, with the upright flashlight's strength and falloff.
+    const { intensity, decay } = DEFAULT_LOOK.flashlight.upright;
+    const beam = intensity / Math.pow(d, decay);
+    const day = new Color('#5f8a35');
+    const luma = 0.3 * day.r + 0.6 * day.g + 0.1 * day.b;
+    const lit = (c: number) =>
+      (Math.max(0, luma + (c - luma) * LAMP_RICHNESS) / (1 + beam / LAMP_LIMIT)) * beam;
+    const hsl = { h: 0, s: 0, l: 0 };
+    const [r, g, b] = [lit(day.r), lit(day.g), lit(day.b)];
+    const peak = Math.max(r, g, b);
+    new Color(r / peak, g / peak, b / peak).getHSL(hsl);
+    const want = { h: 0, s: 0, l: 0 };
+    day.getHSL(want);
+    expect(Math.abs(hsl.h - want.h) * 360).toBeLessThan(15);
+    // Within a stop of the same leaf at 8 m, however close.
+    expect(peak).toBeLessThan(LAMP_LIMIT * day.g * 2);
+  });
+});
+
+describe('the painted treeline (#259)', () => {
+  it('takes the fire’s amber as real fogged trees do when the viewer stands by the fire', () => {
+    const fog = new HeightFog(new Scene());
+    fog.update(DEFAULT_LOOK, new Vector3(), 12, 1);
+    const far = fog.farColor(new Vector3(200, 2, 0), new Color());
+    const near = fog.farColor(new Vector3(2, 2, 0), new Color());
+    expect(far.equals(fog.fog.color)).toBe(true);
+    // Warmer: more red for its blue.
+    expect(near.r / near.b).toBeGreaterThan(far.r / far.b);
+  });
+});

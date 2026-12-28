@@ -31,6 +31,7 @@ import {
   Vector3,
 } from 'three';
 import type { CharacterView } from '../characters/character-view';
+import { setLampCeiling } from '../engine/look/lamp-ceiling';
 import { setGhostRim } from '../characters/ghost-rim';
 import type { CharacterRig } from '../characters/rigs';
 import type { Strike } from '../characters/swing-layer';
@@ -387,6 +388,8 @@ export class CombatPresenter {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
+    // As much lamp light as the ground it lies on, so a pool stays readable in the beam.
+    setLampCeiling(decalMaterial, { knee: 0, max: 30 });
     this.ownMaterials.push(
       bloodMaterial,
       dropsMaterial,

@@ -5,8 +5,9 @@ import { HexColor } from '../schema/appearance';
 import { HookTag, Range, Vec3 } from '../schema/scenery';
 
 /**
- * The forest is a mixed North American forest in late autumn (bible → Zone rings, "Forest
- * composition"): evergreen conifers, mostly bare hardwoods and dead snags.
+ * The forest is a mixed North American forest in lush late summer (bible → Zone rings, "Forest
+ * composition"): conifers, hardwoods in full leaf and dead snags. In withered rings
+ * (`zone.vegetation.vitality`) the same species stand bare.
  */
 export const TREE_KINDS = ['CONIFER', 'HARDWOOD', 'SNAG'] as const;
 export const TreeKind = z.enum(TREE_KINDS);
@@ -38,7 +39,11 @@ const FORMS_BY_KIND: Readonly<Record<TreeKind, readonly CrownForm[]>> = {
   SNAG: ['BROKEN'],
 };
 
-/** Late autumn: hardwoods keep at most this share of twigs with a few dead leaves. */
+/** Leaf outlines of the hardwoods. `OVATE` is a toothed oval (beech, birch). */
+export const LEAF_SHAPES = ['MAPLE', 'OAK', 'OVATE'] as const;
+export type LeafShape = (typeof LEAF_SHAPES)[number];
+
+/** A withered hardwood keeps at most this share of twigs with a few dead leaves. */
 export const MAX_HARDWOOD_LEAF_RETENTION = 0.35;
 
 /**
@@ -60,10 +65,11 @@ type TreeFields = {
   crown: { form: CrownForm; base: number; width: number };
   leafRetention: number;
   colors: { foliage?: string | undefined };
+  leafShape?: LeafShape | undefined;
   perches: readonly { at: readonly [number, number, number] }[];
 };
 
-/** Kinds match their crown forms; hardwoods are mostly bare; perches sit inside the crown. */
+/** Kinds match their crown forms; living trees have foliage and snags none; perches sit inside the crown. */
 function checkSpecies(def: TreeFields): RuleViolation[] {
   const out: RuleViolation[] = [];
   if (!FORMS_BY_KIND[def.kind].includes(def.crown.form)) {
@@ -73,14 +79,25 @@ function checkSpecies(def: TreeFields): RuleViolation[] {
       message: `A ${def.kind} needs one of ${FORMS_BY_KIND[def.kind].join(', ')}`,
     });
   }
-  if (def.kind === 'CONIFER' && !def.colors.foliage) {
-    out.push({ id: def.id, path: ['colors', 'foliage'], message: 'Conifers stay green' });
-  }
-  if (def.kind !== 'CONIFER' && def.colors.foliage) {
+  if (def.kind !== 'SNAG' && !def.colors.foliage) {
     out.push({
       id: def.id,
       path: ['colors', 'foliage'],
-      message: 'Late autumn: only conifers have foliage (hardwoods use leafRetention)',
+      message: 'Late summer: living trees have foliage',
+    });
+  }
+  if ((def.kind === 'HARDWOOD') !== (def.leafShape !== undefined)) {
+    out.push({
+      id: def.id,
+      path: ['leafShape'],
+      message: 'Hardwoods, and only hardwoods, have a leaf shape',
+    });
+  }
+  if (def.kind === 'SNAG' && def.colors.foliage) {
+    out.push({
+      id: def.id,
+      path: ['colors', 'foliage'],
+      message: 'Snags are dead: they have no foliage',
     });
   }
   const maxRetention = def.kind === 'HARDWOOD' ? MAX_HARDWOOD_LEAF_RETENTION : 0;
@@ -88,7 +105,7 @@ function checkSpecies(def: TreeFields): RuleViolation[] {
     out.push({
       id: def.id,
       path: ['leafRetention'],
-      message: `Late autumn: at most ${maxRetention} for a ${def.kind}`,
+      message: `Dead leaves left when withered: at most ${maxRetention} for a ${def.kind}`,
     });
   }
   def.perches.forEach((p, i) => {
@@ -147,12 +164,13 @@ const TreeSpeciesType = defineContentType(
     }),
     colors: z.object({
       bark: HexColor,
-      /** Needles. Conifers only. */
+      /** Average colour of the living crown: needles, or a hardwood's summer leaves. */
       foliage: HexColor.optional(),
       /** The dead leaves still clinging to a hardwood. */
       leaves: HexColor.optional(),
     }),
-    /** Share of a hardwood's twigs that still hold a few dead leaves (late autumn: low). */
+    leafShape: z.enum(LEAF_SHAPES).optional(),
+    /** Share of a hardwood's twigs that still hold a few dead leaves when it is withered. */
     leafRetention: z.number().min(0).max(1).default(0),
     /** Weight multiplier near water (streams, bogs); 1 = indifferent, >1 = likes wet ground. */
     wetland: z.number().nonnegative().default(1),

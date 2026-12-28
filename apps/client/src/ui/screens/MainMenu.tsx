@@ -9,6 +9,7 @@ import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multipl
 import { TEST_KIT } from '../../net/starter-kit';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
+import { NewLook } from './NewLook';
 import { presetOptions, profileParams } from './profile';
 import { SettingsPanel } from './settings/SettingsPanel';
 import { TestStartsMenu } from './TestStarts';
@@ -150,6 +151,12 @@ export function MainMenu() {
             Join Game
           </button>
           {panel === 'JOIN' && <JoinPanel />}
+          {
+            // Spelled out, like the trial itself, so an ordinary build leaves it out (#315).
+            (import.meta.env.DEV ||
+              import.meta.env.VITE_TEST_KIT === 'on' ||
+              import.meta.env.VITE_DEBUG_HANDLES === 'true') && <NewLook />
+          }
           <button
             className="btn"
             data-testid="menu-settings"

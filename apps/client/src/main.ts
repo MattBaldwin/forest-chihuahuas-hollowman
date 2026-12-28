@@ -184,7 +184,8 @@ async function boot(): Promise<void> {
   if (DEBUG_HANDLES) {
     // Debugging handle (end-to-end checks read app and game state through it).
     const { gameStore } = await import('./state/game-store');
-    Object.assign(window, { __FCH__: { app: store, game: gameStore } });
+    const { breakHudPart } = await import('./ui/hud-break');
+    Object.assign(window, { __FCH__: { app: store, game: gameStore, breakHudPart } });
   }
   if (bench) {
     // Starts the moment the gate is passed: at once if this browser confirmed 18+ before.
@@ -241,7 +242,7 @@ async function boot(): Promise<void> {
     monitor.beginFrame(now);
     scenes.frame({ dt, now });
     monitor.sceneDone();
-    stats.update(monitor.sample, preset.level, store.getState().scene);
+    stats.update(monitor.sample, preset.level, store.getState().scene, () => renderer.picture);
     const sample = monitor.endFrame();
     if (sample) bench?.record(sample);
   });
