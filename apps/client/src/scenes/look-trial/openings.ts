@@ -66,6 +66,8 @@ interface Thing {
   /** Since when the camera is clear of it, and when it last began to come back (s). */
   clear: number;
   back: number;
+  /** How far beside the player it was in the picture (rad). */
+  beside: number;
   /** Whether it is a trunk: those stay away until nobody sees them come back. */
   tree: boolean;
   /** How far the camera is outside the line where it goes (m). */
@@ -141,6 +143,7 @@ export class Openings {
       going: false,
       clear: Infinity,
       back: -Infinity,
+      beside: Infinity,
       tree,
       outside,
     };
@@ -174,7 +177,11 @@ export class Openings {
       const unseen = across === 0;
       const edge = t.tree && across < 1;
       let least = off;
-      const ahead = unseen ? AHEAD : edge ? EDGE : t.tree ? MID : 0;
+      // On its way out of the picture it is let go: it would only melt on the way.
+      const beside = who ? besideOf(t, eye, who) : 0;
+      const leaves = t.tree && beside > t.beside;
+      t.beside = beside;
+      const ahead = unseen ? AHEAD : leaves && off > 0.25 ? 0 : edge ? EDGE : t.tree ? MID : 0;
       if (who)
         for (let s = 1; s <= 4 && ahead; s++) {
           const by = (ahead * s) / 4;
@@ -225,10 +232,16 @@ function moved(to: Eye, from: Eye, by: Flat, seconds: number): void {
   to.z = from.z + by.z * seconds;
 }
 
+/** How far it is beside the player in the picture (rad). */
+function besideOf(t: Flat, eye: Eye, who: Eye): number {
+  const [ax, az, bx, bz] = [t.x - eye.x, t.z - eye.z, who.x - eye.x, who.z - eye.z];
+  return Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz));
+}
+
 /** 0 outside the picture, 1 wholly in it, 0.5 where its edge cuts through the thing. */
 function inView(t: Thing, eye: Eye, who: Eye, view: number): 0 | 0.5 | 1 {
-  const [ax, az, bx, bz] = [t.x - eye.x, t.z - eye.z, who.x - eye.x, who.z - eye.z];
-  const off = Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz));
+  const [ax, az] = [t.x - eye.x, t.z - eye.z];
+  const off = besideOf(t, eye, who);
   // The player stands a little beside the middle of the picture.
   const wide = Math.atan2(t.r, Math.hypot(ax, az));
   return off > view + 0.12 + wide ? 0 : off + wide > view - 0.12 ? 0.5 : 1;
