@@ -217,7 +217,7 @@ It must work for a generated forest, so no fixing the look by placing things by 
 - **No step.** Lamps, the lit window and the watchers' eyes come up by degrees. The guardian's eyes still switch on at once; the change for `figures.ts` is with #326. The standing Hollowed takes its night place only while nobody is looking.
 - **No new shader program:** only colours, strengths and one direction change. Low stays at 38 of 40 through a dusk, a night and a dawn; Medium was counted to 42% of dusk only (47 of 60).
 
-Pictures are in `docs/screenshots/golden-dusk-344/`: steps at 0, 20, 42, 62, 70, 80 and 100% (`dusk-hollowed`: 0, 60, 70, 80, 90, 100%; `dawn-*`: 0, 20, 36, 60, 82, 100%), with the phase held at each. `dusk.mp4` shows the whole 150 s in 10 s, 15 times as fast, drawn frame by frame, so it says nothing about a phone's frame rate.
+Pictures are in `docs/screenshots/golden-dusk-344/`: steps at 0, 20, 42, 52, 62, 70, 80 and 100% of dusk and every 20% of dawn, with the phase held at each, and 12 random frames. `dusk.mp4` and `dusk-hollowed.mp4` show the whole 150 s in 10 s, 15 times as fast; the two walks have their real pace. All are drawn frame by frame, so they say nothing about a phone's frame rate.
 
 `tests/look-trial-twilight.test.ts` holds the first and last light, the step size through a whole day, the change from sun to moon, joining late and sleeping.
 
