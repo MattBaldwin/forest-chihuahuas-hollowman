@@ -75,12 +75,12 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { opaqueGrass, plainNear, thinCover } from './flag';
+import { nearFirst, opaqueGrass, plainNear, thinCover } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree, GIRTH } from './grove';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
-import { type Caster, type Level, Scatter, triangles } from './scatter';
+import { LAST, type Caster, type Level, Scatter, triangles } from './scatter';
 import { edgeOf, TRUNK } from './edge';
 import { stampOf } from './stamp';
 import place from './stamp.json';
@@ -208,6 +208,7 @@ export class LookTrial {
     setScript(1);
     const ground = createGround();
     this.textures.push(...ground.textures);
+    if ((this.plants.nearFirst = nearFirst())) ground.mesh.renderOrder = LAST;
     this.root.add(ground.mesh, createSky(drawDistance * 0.9));
     const atlas = leafAtlas();
     const [bark, birch, rock] = [barkDetail(), birchDetail(), rockDetail()];

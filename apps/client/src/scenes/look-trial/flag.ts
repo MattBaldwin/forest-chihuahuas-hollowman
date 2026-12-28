@@ -31,6 +31,12 @@ export const opaqueGrass = (search = globalThis.location?.search ?? ''): boolean
 export const thinCover = (search = globalThis.location?.search ?? ''): boolean =>
   new URLSearchParams(search).get('thin') === '1';
 
+/**
+ * `&order=near`: what is close is drawn first, so that what it hides is never painted. For timing.
+ */
+export const nearFirst = (search = globalThis.location?.search ?? ''): boolean =>
+  new URLSearchParams(search).get('order') === 'near';
+
 export function lookTrial(
   search: string,
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',

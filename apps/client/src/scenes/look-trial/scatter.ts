@@ -142,8 +142,22 @@ interface Row {
   /** What its lists were last filled with, cell by cell: the model, and whether and how it casts. */
   drawn: Int8Array;
   few: Int16Array;
+  /** Its cells, nearest first as seen from `from`. Without `nearFirst` they stay as they are. */
+  order: Cell[];
+  from: Vector3;
   cast: Int8Array;
 }
+/**
+ * How far out (m) each batch of the drawing order begins. Within one, models that share a material
+ * stay together: changing it costs time of its own.
+ */
+const BATCHES = [0, 6, 12, 20, 32, 50] as const;
+/** What hardly hides anything comes after all of them, but before the sky (10). */
+export const LAST = BATCHES.length;
+/** The order holds until the camera has gone this far (m)... */
+const RESORT = 3;
+/** ...and is then made anew for this many crops in one picture, so it never costs a lot at once. */
+const RESORTS = 3;
 /** Orders a crop's instances by cell, so a cell is one run of the arrays. */
 export function cells(crop: Crop): Cell[] {
   const n = crop.colors.length / 3;
@@ -238,6 +252,9 @@ export class Scatter {
    * stays. `others` is what else is drawn, and counts towards the limit. While one model dissolves
    * into the next both are drawn, in `room` triangles more: where that is full, the others wait.
    */
+  /** Draws what is close first, so that what it hides is never painted. */
+  nearFirst = false;
+
   constructor(detail: number, shadowReach: number, limit = Infinity, room = 0, sun = OVERHEAD) {
     this.detail = detail;
     this.shadowReach = shadowReach;
@@ -293,6 +310,8 @@ export class Scatter {
       shadow: casters.reduce((sum, m) => sum + triangles(m.geometry), 0),
       drawn: new Int8Array(list.length).fill(NEVER),
       few: new Int16Array(list.length),
+      order: [...list],
+      from: new Vector3(Infinity),
       cast: new Int8Array(list.length).fill(NEVER),
     });
   }
@@ -336,8 +355,11 @@ export class Scatter {
     this.choose(put ? Infinity : passed);
     const nudged = this.eye.distanceTo(this.shaded) > NUDGE;
     if (nudged) this.shaded.copy(this.eye);
+    let sorts = put ? Infinity : RESORTS;
     for (const row of this.rows) {
-      this.fill(row);
+      const stale = this.nearFirst && !(row.from.distanceTo(this.eye) < RESORT) && sorts-- > 0;
+      if (stale) this.sort(row);
+      this.fill(row, stale);
       if (row.casters.length) this.shade(row, nudged);
     }
   }
@@ -625,9 +647,15 @@ export class Scatter {
     }
   }
 
+  /** Puts a crop's cells in order of distance, and with them what `fill` lists. */
+  private sort(row: Row): void {
+    row.from.copy(this.eye);
+    const far = new Map(row.cells.map((c) => [c, this.away(c.sphere.center)]));
+    row.order.sort((a, b) => far.get(a)! - far.get(b)!);
+  }
+
   /** The same for the models themselves: a list is sent again only if a cell in it has changed. */
-  private fill({ crop, cells: list, meshes, drawn, few }: Row): void {
-    let changed = false;
+  private fill({ crop, cells: list, meshes, drawn, few, order }: Row, changed: boolean): void {
     list.forEach((c, i) => {
       // One that is dissolving is different in every picture.
       const now = c.shown === UNSEEN ? UNSEEN : c.done < 1 ? NEVER : c.shown;
@@ -637,6 +665,7 @@ export class Scatter {
     });
     if (!changed) return;
     for (const m of meshes) m.count = 0;
+    const cellsOf = meshes.map((): Cell[] => []);
     const put = (c: Cell, level: number, swap: number) => {
       const m = meshes[level];
       if (!m) return;
@@ -648,8 +677,9 @@ export class Scatter {
           m.count,
         );
       m.count += c.few;
+      cellsOf[level]!.push(c);
     };
-    for (const c of list) {
+    for (const c of order) {
       if (c.shown === UNSEEN) continue;
       // How far a change has come: 0 is whole, below it is on its way out, and one more stands for
       // what comes from nothing, or goes to it, with no other model to take its place.
@@ -657,11 +687,16 @@ export class Scatter {
       put(c, c.shown, c.done < 1 ? share + (c.old < 0 ? 1 : 0) : 0);
       if (c.done < 1) put(c, c.old, -share - (c.shown < 0 ? 1 : 0));
     }
-    for (const m of meshes) {
+    meshes.forEach((m, i) => {
       m.visible = m.count > 0;
+      if (this.nearFirst && m.visible) {
+        // Where the middle one stands: a list may reach from the feet to the far trees.
+        const d = this.away(cellsOf[i]![cellsOf[i]!.length >> 1]!.sphere.center);
+        m.renderOrder = BATCHES.filter((from) => d >= from).length - 1;
+      }
       const own = ['aSwap', 'aRank'].map((name) => m.geometry.getAttribute(name));
       upload(m, m.count, own.filter(Boolean) as InstancedBufferAttribute[]);
-    }
+    });
   }
 }
 
