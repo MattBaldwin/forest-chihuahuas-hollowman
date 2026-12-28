@@ -534,14 +534,16 @@ export class PingMarkerLayer {
         m.root.dataset.labelUp = up ? 'true' : 'false';
       }
       const label = this.edgeLabelBox(m, up, width);
-      // Along the edge, clear of the controls and of markers already there, the label too; it
-      // still points the same way.
+      // Along the edge, clear of the controls, of markers already there and (#393, the 16
+      // states: the label across the player's pack on the left edge) of the local player, the
+      // label too; it still points the same way.
+      const me = player ? this.playerBox(camera, player, width, height) : null;
       const slid = slideAlongEdge(
         spot.x,
         spot.y,
         BADGE_HALF + EDGE_CLEAR_GAP,
         edge,
-        [...this.edgeClear(), ...placed],
+        [...this.edgeClear(), ...(me ? [me] : []), ...placed],
         label,
       );
       bx = slid.x;
