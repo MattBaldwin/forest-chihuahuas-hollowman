@@ -238,7 +238,7 @@ export class Benchmark {
   private finish(durationS: number): void {
     const gl = this.monitor.renderer.getContext();
     const result = summarise(this.samples, {
-      kind: this.mode,
+      kind: this.mode === 'views' ? 'views' : 'path',
       preset: this.preset,
       seed: this.seed,
       durationS,

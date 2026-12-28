@@ -20,7 +20,9 @@ export function soloBots(
   search: string,
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
 ): number {
-  if (benchModeFromSearch(search)) return ALL_BOTS;
+  // Not the speed test (#412): it measures single player as it is.
+  const bench = benchModeFromSearch(search);
+  if (bench === 'path' || bench === 'views') return ALL_BOTS;
   if (!allowed) return 0;
   const value = new URLSearchParams(search).get('bots');
   if (value === null || !/^\d+$/.test(value)) return 0;

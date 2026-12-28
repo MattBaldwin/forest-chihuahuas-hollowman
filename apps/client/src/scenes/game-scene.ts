@@ -82,6 +82,8 @@ import { gameStore } from '../state/game-store';
 import { framePhases } from '../engine/perf/frame-phases';
 import { gameLoadMark } from '../engine/perf/load-marks';
 import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director';
+import { sceneParts } from './scene-parts';
+import { simMessages } from '../net/sim-messages';
 import { isSoftwareRenderer, programCount, warmShaders } from '../engine/shader-warmup';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
@@ -640,6 +642,9 @@ export function createGameScene({
   };
   // The benchmark's camera and extra load (#156); null in normal play.
   let director: SceneDirector | null = null;
+  // The speed test (#412) draws without the post stack, or with the simulation paused.
+  let postOff = false;
+  let simulationOff = false;
   // Native resolution, dropping only while frames miss the budget. `?dynres=0` pins it at native,
   // for captures; `?dynres=0.6` pins that render scale, to measure its cost.
   const pinned = Number(new URLSearchParams(location.search).get('dynres') ?? Number.NaN);
@@ -1520,6 +1525,27 @@ export function createGameScene({
       }
       director = sceneDirector.get();
       director?.load({
+        // The speed test's switches (#412).
+        parts: sceneParts({
+          three: renderer.three,
+          scene,
+          plants: () => {
+            const found: Object3D[] = [];
+            trial?.root.traverse((o) => {
+              if (o.name === 'look-trial-scatter') found.push(o);
+            });
+            return vegetation ? [...found, vegetation.root] : found;
+          },
+          people: () => [...views.values(), ...wilds.values()].map((v) => v.root),
+          scale: () => renderer.picture.scale,
+          setScale: (scale) => renderer.setDynamicScale(scale),
+          setPost: (on) => (postOff = !on),
+          setMessages: (on) => (simMessages.drop = !on),
+          setSimulation: (on) => {
+            simulationOff = !on;
+            session?.setPaused(!on);
+          },
+        }),
         scene,
         world: worldData,
         heightAt: (x, z) => terrain.heightAt(x, z),
@@ -1566,7 +1592,8 @@ export function createGameScene({
         (holding ||
           (window as { __FCH_CAPTURE_CAMERA__?: unknown }).__FCH_CAPTURE_CAMERA__ != null ||
           (window as { __FCH_PHASE__?: unknown }).__FCH_PHASE__ !== undefined);
-      const holdPicture = session.paused && !capturing;
+      // The speed test pauses the simulation and keeps drawing (#412).
+      const holdPicture = session.paused && !capturing && !simulationOff;
       if (holdPicture && (settingsChanged(getSettings()) || gameChanged(gameStore.getState()))) {
         still.invalidate();
       }
@@ -1862,7 +1889,7 @@ export function createGameScene({
         people?.shine(atmosphere.look.sky.daylight);
         shafts?.update(atmosphere.look, camera.camera.position);
         // `?debug=gl&nopost` skips the post stack to bisect a broken frame (#191).
-        if (glDebugFlags().nopost) renderer.render(scene, camera.camera);
+        if (glDebugFlags().nopost || postOff) renderer.render(scene, camera.camera);
         else atmosphere.render(dt);
       } else {
         renderer.render(scene, camera.camera);
