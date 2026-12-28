@@ -1226,7 +1226,7 @@ export class LookTrial {
       );
     };
     const hostas = outside(yield* grow(8900, near, 0.42, [0.55, 1.15], wantHosta), 0.45);
-    const sideHostas = outside(yield* beyond('hostas', 1.8, 0.42, [0.55, 1.15], wantHosta), 0.45);
+    const sideHostas = outside(yield* beyond('hostas', 1.2, 0.42, [0.55, 1.15], wantHosta), 0.45);
     const broad = new Spots(1, hostas);
     const sideBroad = new Spots(1, sideHostas);
     const fromHosta = (x: number, z: number, r = 0.62) => {
@@ -1378,7 +1378,7 @@ export class LookTrial {
     };
     const ferns = yield* grow(7950, wide, 0.5, [0.6, 1.25], wantFern);
     yield;
-    const outerFerns = yield* outskirts('ferns', 0.8, 0.7, [0.8, 1.4], wantFern);
+    const outerFerns = yield* outskirts('ferns', 0.3, 0.7, [0.8, 1.4], wantFern);
     yield;
     split(outside(ferns, 0.8), 2).forEach((at, i) =>
       this.scatter(
@@ -1427,7 +1427,7 @@ export class LookTrial {
     // One shrub in fifteen has turned.
     for (const p of bushes) if (rng.next() < 1 / 15) p.tint = rng.float(0.8, 1.05);
     yield;
-    const outerBushes = yield* outskirts('bushes', 0.5, 2.2, [0.9, 1.7], wantBush);
+    const outerBushes = yield* outskirts('bushes', 0.2, 2.2, [0.9, 1.7], wantBush);
     yield;
     split(outside(bushes, 1.05), 2).forEach((some, i) => {
       const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i), ...deal(outerBushes, 2, i)];
