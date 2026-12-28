@@ -995,6 +995,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     b.pathGoal = null;
     b.stuckAt = { x: p.x, z: p.z };
     b.stuckSince = tickNow;
+    b.stuckTimes = 0;
     if (vx !== 0 || vz !== 0) Transform.yaw[eid] = Math.atan2(-vx, -vz);
     CombatControl.moveX[eid] = 0;
     CombatControl.moveY[eid] = vx !== 0 || vz !== 0 ? 1 : 0;
@@ -1166,8 +1167,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           if (Math.hypot(p.x - b.stuckAt.x, p.z - b.stuckAt.z) >= config.stuckDistance) {
             b.stuckAt = { x: p.x, z: p.z };
             b.stuckSince = tick;
+            b.stuckTimes = 0;
           } else if (speed > 0 && tick - b.stuckSince >= ticksIn(config.stuckSeconds)) {
             b.stuckSince = tick;
+            b.stuckTimes++;
             b.path = [];
             b.pathGoal = null;
             requestPath(b);
@@ -1176,6 +1179,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       } else {
         b.stuckAt = { x: p.x, z: p.z };
         b.stuckSince = tick;
+        b.stuckTimes = 0;
       }
       // Make room for each other, unless held (stunned, watched, staggered, down).
       const held =
@@ -1294,6 +1298,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         blocked: false,
         stuckAt: { x: p.x, z: p.z },
         stuckSince: tickNow,
+        stuckTimes: 0,
         face: null,
         returning: false,
         called: false,
