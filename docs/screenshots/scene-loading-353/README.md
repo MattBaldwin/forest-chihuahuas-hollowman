@@ -17,7 +17,7 @@ Rendered from the look lane's issue-315-look-trial at b0f76dc6, with the local s
 - `sizes/` also has the old shot's log (`before-2x-cap.json`: 780×1688).
 - `sharpness/` shows the three spots the review named (needles, round crowns, the window's top edge), before and after, at 1:1 enlarged with nearest-neighbour so each pixel shows.
 
-WebP at quality 0.78: 124 KB upright, 142 KB sideways, under the 150 KB limit. The finer picture takes more bytes at the same quality.
+WebP at quality 0.78: 124 KB upright, 141 KB sideways, under the 150 KB limit. The finer picture takes more bytes at the same quality.
 
 - **`landscape.jpg`** (2532×1170, sideways): from the trail at eye height (1.9 m), turned 16° right of the tower, 56° lens.
   - In the foreground: the lamp-lit grass, the whole hollow trunk and the path up to the tower.
@@ -33,6 +33,12 @@ WebP at quality 0.78: 124 KB upright, 142 KB sideways, under the 150 KB limit. T
   - The great crown over the hollow trunk is lifted a little in the grade. Any lone pale speck in it (a gap, a leaf turned to the moon) is filled from the leaves round it.
   - Round 3, the crown at the top right: its leaves get the same cool moonlit edge as the crown left of it, and its brown cast is gone. The split limb above the hollow trunk, which stood out as if pasted on, is darkened into the crown from its top, and left as it is at its base.
   - Smaller stars than upright, thinner right of the tower, and none in front of the clouds (see **Stars** below).
+  - **The hollow trunk (#388).** The review found its bark streaked, its edge smudged into the sky, and its hole a flat black. In the grade now:
+    - the moonlit edge (`moonEdge`) no longer reaches the trunk's own outline, so the sky beside it stays clean (`out`);
+    - the bark is sharpened a little (`sharpen`), which takes out the smear;
+    - the hole is darker towards its back and gets a faint warm inner wall on the side away from the lantern (`hollow`), so it reads as a hollow, not a hole cut in the picture;
+    - the shade over the grass at its foot is lighter (0.45 and 0.3, were 0.85 and 0.5).
+    - The right edge of the hole stays a little soft: that comes from the render itself, not the grade.
 - **`portrait.jpg`** (1170×2532, upright): up the trail to the tower, 1.6 m right of where it stood in round 1, so that a broadleaf crown no longer hangs on a fir trunk at the top left.
   - The foot of the grade is lighter (0.75, was 0.9), so the grass in the bottom quarter reads.
   - Left out of this still: the row of boots in the grass at the right, which read as three chair seats without legs; the notice board, which stood in front of the hollow trunk; the game's pickups; the flower spikes in line with the figure of sticks; and (round 3) the thin far trunk that stood up behind the figure's head and tangled with it.
@@ -70,34 +76,45 @@ At 1:1, round 2 on the left:
 - `stars-upright.jpg`;
 - `sapling-upright.jpg`: the figure of sticks without the trunk behind its head.
 
-## `life/`: the slow life, as film and at 1:1 (#388)
+## `life/`: the slow life and the melt, as film and at 1:1 (#388, #422)
 
 **`film-upright.mp4`, `film-sideways.mp4`:** the last 10 s from tapping Single Player into the game, at 30 frames a second, ending with the melt.
 
-- The CPU is not slowed and nothing is held. The load lasted about 11.5 s on this machine at its own pace.
+- Made on the branch merged with #422's `issue-353-loading-timing`, the way they will ship together. The CPU is not slowed and nothing is held: the load took about 14 s on this machine.
 - Chrome painted 46 frames a second. Each film frame is the last painted frame at its time, at the screen's CSS size (1×, which is how Chrome's paint stream comes).
-- Built from the merged head.
 
-**`strip-upright.png`, `strip-sideways.png`:** the tower's window and the lamp nearest to it, 1:1 in device pixels (3×).
+**The melt.** The words and marks go first (200 ms, eased in), then the picture dissolves straight into the game over 850 ms, at an even rate. There is no night between them any more. It starts only once the game has drawn two frames on time (each within 120 ms of the last, `MELT_ON_TIME_MS`), so the dissolve is not spent inside the game's first long frames. Measured on the films, frame by frame on the 30 fps grid:
 
-- 12 frames over 3 s (one every 250 ms, taken within 2 ms of their times), life on above and off below.
+|          | loading mean | game mean | largest change in one frame | lowest frame |
+| -------- | ------------ | --------- | --------------------------- | ------------ |
+| upright  | 35.8         | 77.9      | 2.4 (0.06 of the step)      | 35.3         |
+| sideways | 31.7         | 84.7      | 3.0 (0.06 of the step)      | 31.2         |
+
+The lowest frame is the loading screen itself, as the words leave: nothing darker comes between it and the game. On this machine the game's first frames come slowly, so each counts as at most a twentieth of the dissolve (see `fades/`) and the melt took about 2.3 s; on a phone drawing 30 frames a second or more it takes its 1050 ms.
+
+**`strip-upright.png`, `strip-sideways.png`:** the whole screen, 1:1 in device pixels (3×), 12 frames over 3 s (one every 250 ms, taken within 2 ms of their times), life on above and off below.
+
 - For these the load was held: the game's code was never sent, so the screenshots, which wait for the main thread, came on time. The life runs on the compositor, so a held load and a running one look the same.
 
-**Checked on six phone shapes**, upright 375×667, 390×844 and 430×932, sideways 667×375, 844×390 and 932×430, each with the life on and then off in the same load:
+**What moves**, measured over 14 s at 200 ms, 844×390 and 390×844, as how far each light's own spot swings from its mean:
 
-- **Each glow sits on its light on every shape.** The distance from a glow's centre to its light's centre scales with the screen, so it is the same in proportion on each shape: cropping does not move a glow off its light. Sideways at 667×375 the lamp at the far left is cropped out of the picture, and its glow goes with it.
-- **The mist has no edge or band.** It lifts the low ground by at most 6 grey levels upright and 9 sideways. Its largest step between neighbouring rows is about 1 level, and it lifts no row or column at the screen's edges.
-- **No pumping.** The whole picture's mean brightness stays within 0.1 of a grey level for the 6.8 s of loading in each film.
-- **Fixed while checking:** at 375×667 the life's frame runs 72 px past the top and bottom, and with the life on the top row of pixels came out 8 levels darker. The picture now clips it (`overflow: hidden`; `scene-loading-life.test.ts`). With that fix the top row is the same with the life on and off on every shape.
-- **In the upright film**, the melt shows 2 frames of night with the words between the picture and the game. This is the planned short dip (see `fades/`). Most of it falls in the game's first long frame (267 ms unpainted), so only its end is seen. Sideways all of it falls there.
+- **Lights:** the tower's window 7 % (both ways up), the lamps and the lantern 7–9 %, the candles along the path 4–10 %. Each light keeps its own beat: the median correlation between two lights is 0.17 upright and 0.04 sideways.
+- **Pools of light** on the ground under the near lamps: 6–9 %.
+- **Stars:** four each way up, twinkling 21–40 % at their own pace.
+- **Mist:** upright, two banks drift across the low ground at twice their old reach. Sideways, a band of mist lies across the tree line, through the tower's legs and the lantern, and drifts sideways; it fades out softly at its top and bottom, and stays clear of the words.
+- **No pumping:** the whole picture's mean stays within 0.12 of a grey level upright and 0.4 sideways.
+- Everything that moves is a transform or an opacity, so the compositor runs it alone. With reduced motion it all holds still. `tests/scene-loading-life.test.ts` checks both.
+
+**Fixed earlier, still holds:** at 375×667 the life's frame runs 72 px past the top and bottom. The picture clips it (`overflow: hidden`), so the top row of pixels is the same with the life on and off.
 
 ## `fades/`: the way in and out, as film
 
-`landscape.mp4`, `portrait.mp4`: every frame painted from the tap to the game alone, made from the current code at the phone's own pace (CPU not slowed), 60 frames a second, each painted frame held as long as it was on the screen. Made with `FILM=1 SLOWDOWN=1` (see below). `brightness.txt` gives each frame's mean brightness, and the in and out as tables.
+`landscape.mp4`, `portrait.mp4`: every frame painted from the tap to the game alone, made at the phone's own pace (CPU not slowed) on #388 merged with #422, 60 frames a second, each painted frame held as long as it was on the screen. Made with `FILM=1 SLOWDOWN=1` (see below). `brightness.txt` gives each frame's mean brightness, and the melt as a table.
 
 - In: the menu's words go (90 ms), the night comes up with the words (100 ms), then the picture (240 ms, at an even rate).
-- Out: the words go (80 ms), the picture goes to the night (140 ms, eased at both ends), then the night eases into the game over 200 ms.
-- No frame shows the picture and the game at once, or the picture and the menu.
+- Out (#388 review): the words and marks go (200 ms), then the picture dissolves straight into the game (850 ms, at an even rate). No night comes between them.
+- No frame shows the picture and the menu at once.
+- **The melt as painted here:** the largest change in one frame is 0.053 of the whole step upright and 0.059 sideways, and no frame is darker than the loading screen. This software renderer drew the game's first frames at about 7 a second and painted only every other one, so each frame counts as at most a twentieth of the dissolve (42 ms, `frameCapMs` in #422's `useMelt`). That cap is what keeps each painted step this small: with a twelfth, a step came out at 0.105. Here the melt took 2.4 s; on a phone drawing 30 or more frames a second the cap never binds and it takes its 1050 ms.
 
 **Round 3: the picture seemed to pop in.** The round-2 film showed two nearly black frames, then a nearly full one. Two causes, and neither was the picture's decode or upload:
 
@@ -124,11 +141,11 @@ The menu stays unchanged up to about 400 ms after the tap, upright and sideways 
 
 ## `marks/`: each mark as first painted
 
-The first frame painted after each step's mark, sideways and upright, at 4× CPU. Times from the tap, sideways (upright):
+The first frame painted after each step's mark, sideways and upright, at 4× CPU, on #388 merged with #422. Times from the tap, sideways (upright):
 
-- `worldgen` +2.8 s (+3.0 s), painted within 21 ms;
-- `scenery` +4.1 s (+4.2 s), painted within 15 ms;
-- `loaded` +6.6 s (+6.9 s), painted within 16 ms.
+- `worldgen` +3.4 s (+3.9 s), painted within 4 ms;
+- `scenery` +6.2 s (+7.0 s), painted within 12 ms;
+- `loaded` +9.4 s (+10.3 s), painted within 10 ms.
 
 The marks are then held lit until the game's first frame is done.
 
