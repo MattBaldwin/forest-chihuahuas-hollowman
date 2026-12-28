@@ -802,8 +802,9 @@ export function createGameScene({
         return view;
       });
       // Severed pieces (cut from the stand-ins: their materials without skinning), a wound cap
-      // and the pools' particles.
-      const fxWarm = others
+      // and the pools' particles. The cap and the particles even with no stand-ins: in single
+      // player an enemy is still cut (#310), and its first cap linked a program in play (#353).
+      const fxWarm = warmUp
         ? combat.warmUpExtras(
             standIns
               .slice(0, BODY_FRAMES.length)
