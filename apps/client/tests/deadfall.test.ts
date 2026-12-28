@@ -138,6 +138,10 @@ describe('?spawn=deadfall (#247 review captures)', () => {
     expect(wantsTestSpawn('?kit=1&spawn=deadfall', true)).toBe('deadfall');
     expect(wantsTestSpawn('?kit=1&spawn=deadfall', false)).toBeNull();
     expect(wantsTestSpawn('?kit=1&spawn=deadfall-x', true)).toBeNull();
+    expect(wantsTestSpawn('?kit=1&spawn=enemy.practice-hollowed', true)).toBe(
+      'enemy.practice-hollowed',
+    );
+    expect(wantsTestSpawn('?kit=1&spawn=enemy.', true)).toBeNull();
   });
 
   it('stands the player just +Z of a sloped log, which the opening camera (yaw 0) faces', async () => {
