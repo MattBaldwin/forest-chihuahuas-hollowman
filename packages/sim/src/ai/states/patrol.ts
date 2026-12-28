@@ -51,6 +51,9 @@ function wayRound(b: Brain, v: AiView) {
   return null;
 }
 
+/** Stuck on one spot this many times in a row, a patroller gives up the walk it was on. */
+const GIVES_UP = 2;
+
 /**
  * Walks to a random spot within its patrol radius of home, then idles there. Returning from its
  * leash, it notices nothing until it is back near home. When a burning camp fire keeps it from its
@@ -111,6 +114,8 @@ export const patrol: AiState = {
         return undefined;
       }
     }
+    // What holds it is not on its map, so a new path only leads back into it: somewhere else instead.
+    if (b.stuckTimes >= GIVES_UP) return 'IDLE';
     if (!b.goal || b.blocked || arrived(b, v)) return 'IDLE';
     return undefined;
   },
