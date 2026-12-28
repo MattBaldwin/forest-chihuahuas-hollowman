@@ -17,32 +17,19 @@ export const CLEAR = 0.35;
 export const NEAREST = 1.2;
 /** What hides the player from the waist up is in the way: so far below the boom's start (m). */
 const WAIST = 1;
+/** For a trunk, which goes by itself when it is in the way (`Openings`): not to a head and shoulders. */
+export const NEAREST_TRUNK = 2;
 /** Shorter sweeps than this are not the boom: the step out to the shoulder. */
 const BOOM = 1;
 
-const smooth = (from: number, to: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - from) / (to - from)));
-  return t * t * (3 - 2 * t);
-};
-/**
- * How much the player may grow or shrink on the screen, as a share of their height: for a metre
- * walked towards a block or away from it, and for a metre that it is further out to the side. In a
- * thirtieth of a second that is 4 % at a walk and 7 % at a run; turning, under 5 % a degree.
- */
-const PASSING = 0.33;
-const ASIDE = 1;
-/** Blocks this close behind one another count as one, and hardly at all from the second on (m). */
-const PAIR = [3.3, 4.6] as const;
+/** What comes this near the way back to the camera (m) is in it. */
+const GRAZES = 0.2;
 
 /**
- * How long the camera's boom may be so that nothing big comes between it and the player (m).
- * `ox, oy, oz` is where it starts, `dx, dy, dz` how far it goes for each metre of its length. A
- * function of where everything is, not of time: the camera comes in long before a trunk is behind
- * the player and goes out again after it, however fast or slow they turn or walk. The player's
- * size on the screen goes with one over the distance, so it is the logarithm that has set slopes:
- * of several blocks the most pressing counts, and between two close together it stays in.
+ * How far back the camera can go before something solid is between it and the player (m). Only what
+ * is behind the player counts, and only if it is in the way: not what they walk up to or pass by.
  */
-export function boomPast(
+export function boomTo(
   blocks: readonly Block[],
   [ox, oy, oz]: readonly [number, number, number],
   [dx, dy, dz]: readonly [number, number, number],
@@ -50,45 +37,21 @@ export function boomPast(
 ): number {
   const flat = Math.hypot(dx, dz);
   if (flat < 0.05) return want;
-  const near: { along: number; peak: number; least: number }[] = [];
-  let [press, most] = [0, 0];
+  let boom = want;
   for (const t of blocks) {
-    // The camera is as far in as it goes while the bark is from `least` to `CLEAR` more behind.
-    const least = t.nearest ?? NEAREST;
-    const full = Math.log(want / least);
-    if (full <= 0) continue;
-    const far = full / PASSING + least + CLEAR;
     const [x, z] = [t.x - ox, t.z - oz];
-    if (Math.abs(x) > far + t.r || Math.abs(z) > far + t.r) continue;
-    // How far behind the player its bark is, and how far beside the way back to the camera.
-    const along = (x * dx + z * dz) / flat - t.r;
-    const beside = Math.abs(x * dz - z * dx) / flat - t.r - CLEAR;
-    // The line of sight clears a low one: the more so, the further back it stands.
-    const sight = oy - WAIST + (Math.max(0, along) * (dy * want + WAIST)) / (want * flat);
-    const over = t.top === undefined ? 0 : Math.max(0, sight - t.top);
-    // Straight ahead of the player it is in nobody's way, and nobody walks through it.
-    const front = Math.min(1, Math.max(0, -along)) * Math.max(0, -beside);
-    // Far back, by the angle: a turn sweeps what is far across faster.
-    const slope = ASIDE / Math.max(1, Math.hypot(x, z) / 3.6);
-    const peak = full - slope * (Math.max(0, beside) + front) - 2 * over;
-    if (peak <= 0) continue;
-    const off = Math.max(0, least - along, along - least - CLEAR);
-    // As it falls behind, the camera goes out no faster than it came in, and never past it.
-    const stop = Math.log(want / Math.max(least, (along - CLEAR) / flat));
-    const need = along > least ? Math.max(full - PASSING * off, stop) : full - PASSING * off;
-    press = Math.max(press, need - (full - peak));
-    most = Math.max(most, full);
-    near.push({ along, peak, least });
+    const wide = t.r + GRAZES;
+    const along = (x * dx + z * dz) / flat;
+    if (along <= 0 || along - wide > want * flat) continue;
+    const beside = Math.abs(x * dz - z * dx) / flat;
+    if (beside >= wide) continue;
+    const bark = along - Math.sqrt(wide * wide - beside * beside) + GRAZES - CLEAR;
+    // The line of sight to the player's waist clears a low one.
+    const sight = oy - WAIST + (Math.max(0, bark) * (dy * want + WAIST)) / (want * flat);
+    if (t.top !== undefined && sight > t.top) continue;
+    boom = Math.min(boom, Math.max(t.nearest ?? NEAREST, bark / flat));
   }
-  // One past, the next not yet behind: in between it would go out only to come in again.
-  for (const a of near)
-    for (const b of near)
-      if (a.along > a.least + CLEAR && b.along < b.least)
-        press = Math.max(
-          press,
-          Math.min(a.peak, b.peak) * (1 - smooth(...PAIR, a.along - b.along)),
-        );
-  return want * Math.exp(-Math.min(most, press));
+  return boom;
 }
 
 /** Higher than this (m) the camera, near the player, cannot look over it. */
@@ -161,6 +124,16 @@ export function boomOver(
 const FOLLOWS = 13;
 /** But never quicker than this (logarithm of the distance, 1/s): a tenth nearer in a thirtieth. */
 const QUICKEST = 3.2;
+/** Out it goes this much slower (the same measure), once nothing was in the way for so long (s). */
+const OUT = 0.5;
+const HOLDS = 0.8;
+/** What would let it out by less than this is left alone (logarithm of the distance). */
+const DEAD = 0.12;
+/** Turning faster than this (rad/s) sweeps things past that nobody walks up to. */
+const TURNS = 0.5;
+/** It looks this far ahead (s), at the pace of about so long (s). */
+const SOON = [0, 0.15, 0.3] as const;
+const LATELY = 0.12;
 /** Longer than this between two pictures (s), or a clock set back, and it is simply there. */
 const GAP = 0.5;
 /** How far out to the side it still is when it is as near as it goes: the player in the middle. */
@@ -181,6 +154,15 @@ export class BlockCollider implements CameraCollider {
   private inward = 0;
   private speed = 0;
   private last = Number.NEGATIVE_INFINITY;
+  /** When something was last in the way (s). */
+  private needed = Number.NEGATIVE_INFINITY;
+  /** Where the boom started last, and how it moves of late (m/s, rad/s). */
+  private x = 0;
+  private z = 0;
+  private yaw = 0;
+  private vx = 0;
+  private vz = 0;
+  private spin = 0;
 
   constructor(
     world: CameraCollider | null,
@@ -213,19 +195,60 @@ export class BlockCollider implements CameraCollider {
     const boom = this.eased(
       maxDist,
       Math.min(
-        boomPast(this.blocks, [ox, oy, oz], [dx, dy, dz], maxDist),
+        this.clearOf([ox, oy, oz], [dx, dy, dz], maxDist),
         boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist),
       ),
     );
     return boom < maxDist ? Math.min(boom, hit ?? boom) : hit;
   }
 
-  /** `to`, but never from one picture to the next: a spring that does not swing past. */
+  /** The same a moment ahead, as the player and the camera are going, so that it is in in time. */
+  private clearOf(
+    from: readonly [number, number, number],
+    way: readonly [number, number, number],
+    want: number,
+  ): number {
+    const passed = this.clock() - this.last;
+    const yaw = Math.atan2(way[0], way[2]);
+    if (passed > 0) {
+      const part = passed < GAP ? 1 - Math.exp(-passed / LATELY) : 0;
+      const turn = Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw));
+      this.vx = part && this.vx + ((from[0] - this.x) / passed - this.vx) * part;
+      this.vz = part && this.vz + ((from[2] - this.z) / passed - this.vz) * part;
+      this.spin = part && this.spin + (turn / passed - this.spin) * part;
+      [this.x, this.z, this.yaw] = [from[0], from[2], yaw];
+    }
+    const flat = Math.hypot(way[0], way[2]);
+    let boom = want;
+    for (const t of SOON) {
+      const a = yaw + this.spin * t;
+      boom = Math.min(
+        boom,
+        boomTo(
+          this.blocks,
+          [from[0] + this.vx * t, from[1], from[2] + this.vz * t],
+          [Math.sin(a) * flat, way[1], Math.cos(a) * flat],
+          want,
+        ),
+      );
+    }
+    return boom;
+  }
+
+  /**
+   * `to`, but never from one picture to the next: in with a spring that does not swing past, and
+   * out only once nothing has been in the way for a while, and slowly.
+   */
   private eased(want: number, to: number): number {
     const now = this.clock();
     const passed = now - this.last;
     this.last = now;
-    const goal = Math.log(want / to);
+    let goal = Math.log(want / to);
+    const turning = Math.abs(this.spin) > TURNS && Math.hypot(this.vx, this.vz) < 0.5;
+    if ((goal >= this.inward - DEAD && goal > 0) || turning) this.needed = now;
+    // Between two things, or round in a circle, it would go out only to come in again.
+    if (goal < this.inward && now - this.needed < HOLDS) goal = this.inward;
+    const out = goal < this.inward;
     if (!(passed >= 0 && passed < GAP)) {
       this.inward = goal;
       this.speed = 0;
@@ -234,7 +257,7 @@ export class BlockCollider implements CameraCollider {
       const push = this.speed + FOLLOWS * off;
       const left = Math.exp(-FOLLOWS * passed);
       const next = goal + (off + push * passed) * left;
-      const most = QUICKEST * passed;
+      const most = (out ? OUT : QUICKEST) * passed;
       const step = Math.min(most, Math.max(-most, next - this.inward));
       const held = Math.abs(next - this.inward) > most;
       this.speed = held ? step / passed : (this.speed - FOLLOWS * push * passed) * left;
@@ -269,8 +292,6 @@ const WAITS = 0.12;
 const STAYS = 1.2;
 /** How quickly it goes over (1/s): about half a second, gently at both ends. */
 const OVER = 9;
-/** Turning faster than this (rad/s) sweeps trunks past that nobody walks up to. */
-const TURNS = 0.5;
 /** And this long after a turn (s) it is still one: a thumb on the glass goes in jerks. */
 const SETTLES = 0.2;
 

@@ -60,6 +60,7 @@ import {
   BlockCollider,
   type Going,
   HEAD_HIGH,
+  NEAREST_TRUNK,
   rowOf,
   Shoulder,
   STAND_OFF,
@@ -1556,7 +1557,7 @@ export class LookTrial {
   private stems(): Block[] {
     // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
     return this.trunks
-      .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
+      .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size, nearest: NEAREST_TRUNK }))
       .filter((t) => t.r > 0.12);
   }
 

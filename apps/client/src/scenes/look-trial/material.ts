@@ -254,14 +254,14 @@ ${
   // Whole, since a trunk cut open shows its shell. A hollow in its side goes with it.
   o.opens
     ? /* glsl */ `vLtKeep = ltKeep( ltModel[ 3 ].xyz );
-// A branch goes with the needles on it, or it would lie bare across the picture. It wears thin and
-// stays solid: this follows where the camera is, so a branch half see-through could last. Only the
-// thread that is left in the end melts, a few millimetres of it.
+// A branch goes with the needles on it, drawn back into its trunk. It stays solid: this follows
+// where the camera is, so a branch half see-through could last.
 if ( aWind > 0.0 ) {
-  float thick = ltHeld( ltModel, aCard.y );
-  thick *= ltTurn( 0.5 );
+  transformed = mix( ltFoot( aCard.y ), transformed, ltHeld( ltModel, aCard.y ) );
+  float thick = ltTurn( 0.5 );
   transformed -= normal * aWind * ( 1.0 - thick );
   vLtKeep *= smoothstep( 0.02, 0.3, thick );
+  vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
 }
 if ( aWind == 0.0 ) transformed *= ${ONCE};`
     : o.melts
@@ -274,15 +274,18 @@ ${
 vLtCrown = 0.0;
 if ( aCard.y > 50.0 ) {
   // A conifer's spray turns about its own length, which its normal holds. Each folds away by itself
-  // near the camera, so nothing is cut and nothing solid is left behind.
+  // near the camera, so nothing is cut and nothing solid is left behind; it goes with its branch.
   vLtCrown = 0.6;
+  float held = ltHeld( ltModel, aWind );
+  transformed = mix( ltFoot( aWind ), transformed, held );
+  vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
   float size = length( ltModel[ 0 ].xyz );
   vec3 along = vLtNormal;
   vec3 to = normalize( cameraPosition - vLtWorld );
   // Seen end-on it would shrink to nothing: it leans a little towards the picture.
   vec3 lean = normalize( along - to * dot( along, to ) * 0.5 );
   vec3 across = normalize( cross( lean, to ) + vec3( 0.0, 1e-4, 0.0 ) );
-  float keep = ltHeld( ltModel, aWind ) * ltTurn( ltOwn( position ) );
+  float keep = held * ltTurn( ltOwn( position ) );
   float wide = aCard.y - 100.0;
   vec3 spread = ( lean * aCard.x + across * wide ) * size * keep;
   vLtWorld += spread;
@@ -381,17 +384,21 @@ float ltBough( vec3 p ) {
   float open = max( smoothstep( 0.7, 1.35, aside ), smoothstep( 0.95, 1.15, along ) );
   return smoothstep( 1.3, 2.5, distance( p, cameraPosition ) ) * open;
 }
+/** Where a bough ('boughOf') comes out of its trunk, in the tree's own measure. */
+vec3 ltFoot( float bough ) {
+  return vec3( 0.0, mod( floor( bough ) - 1.0, 64.0 ) * ${BOUGH_STEPS.high.toFixed(3)}, 0.0 );
+}
 // How much is left of a bough ('boughOf'), from its foot to its tip: one share for all of it, wood
 // and needles, or its last sprays would hang in the air.
 float ltHeld( mat4 tree, float bough ) {
+  if ( bough < 1.0 ) return 1.0;
   float code = floor( bough ) - 1.0;
-  float high = mod( code, 64.0 );
   code = floor( code / 64.0 );
   float way = mod( code, 32.0 ) * ${((2 * Math.PI) / BOUGH_STEPS.ways).toFixed(6)};
   code = floor( code / 32.0 );
   float len = ( mod( code, 8.0 ) + 1.0 ) * ${BOUGH_STEPS.long.toFixed(3)};
   float rise = floor( code / 8.0 ) * ${BOUGH_STEPS.slope.toFixed(3)} + ${BOUGH_STEPS.down.toFixed(3)};
-  vec3 foot = ( tree * vec4( 0.0, high * ${BOUGH_STEPS.high.toFixed(3)}, 0.0, 1.0 ) ).xyz;
+  vec3 foot = ( tree * vec4( ltFoot( bough ), 1.0 ) ).xyz;
   vec3 along = mat3( tree ) * ( vec3( cos( way ), rise, sin( way ) ) * len );
   if ( distance( foot, cameraPosition ) > 12.0 ) return 1.0;
   float least = 1.0;
@@ -419,8 +426,6 @@ const PANE = /* glsl */ `
 #endif`;
 /** An even spread of thresholds over the screen's pixels. */
 const DOTS = `fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) )`;
-/** Four thresholds, the same in every two by two pixels: finer than any spread that looks random. */
-const FINE = `( ( mod( dot( mod( floor( gl_FragCoord.xy ), 2.0 ), vec2( 2.0, 3.0 ) ), 4.0 ) + 0.5 ) / 4.0 )`;
 /**
  * What people left goes whole, never cut open, when the camera comes up to the box round it
  * (`Openings`). Without `aHold` it melts by the metre (`melt`).
@@ -429,11 +434,9 @@ const HOLD = /* glsl */ `vLtKeep = aHold > 0.0 ? ltKeep( ltModel[ 3 ].xyz ) : - 
 /**
  * Four samples a pixel only make five shades, and a whole crown going through them together steps.
  * So each part of it crosses from one to the next in its own time: each pixel would show as dots.
- * On smooth wood the parts would show, as holes in it: there each pixel is a little ahead or behind,
- * by less than one of those shades, and a fine grain for a moment is all there is to see.
+ * On smooth wood the parts would show, as holes in it, and any spread by pixels as dots: there it
+ * takes the five shades, two pictures each.
  */
-const GRAIN = `  if ( ltMelt < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ${FINE} - 0.5 ), 0.0, 1.0 );
-`;
 const SPREAD = /* glsl */ `  if ( vLtKeep > 0.0 && vLtKeep < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ltPatch( vLtWorld * 5.0 ) - 0.5 ), 0.0, 1.0 );
 `;
 const melt = (tree: boolean, panes = false, leaves = false) => /* glsl */ `float ltMelt = ${
@@ -446,7 +449,7 @@ ${panes ? PANE : ''}
 #ifdef ALPHA_TO_COVERAGE
   if ( ltMelt < 0.02 ) discard;
   diffuseColor.a *= ltMelt;
-${leaves ? SPREAD : GRAIN}#else
+${leaves ? SPREAD : ''}#else
   if ( ltMelt < 0.999 && ltMelt <= ltPatch( vLtWorld * 7.0 ) ) discard;
 #endif`;
 /**
