@@ -1,4 +1,5 @@
 import { query } from 'bitecs';
+import { isLit } from '../light/lights';
 import { neutralModifiers } from '../combat/combat';
 import { facingFor, stepMover } from '../movement';
 import { defineSystem } from './types';
@@ -10,7 +11,8 @@ import { defineSystem } from './types';
  * character motor then moves the capsule by the resulting velocity.
  *
  * `Look.yaw` is the camera's yaw, straight from the command. `Transform.yaw` is the body's
- * facing: it turns towards the direction of travel, or to the aim during combat (ADR 0053).
+ * facing: it turns towards the direction of travel, or to the aim during combat (ADR 0053). Standing
+ * with a light on it turns to the look (ADR 0092).
  */
 export const playerMovementSystem = defineSystem({
   name: 'player-movement',
@@ -35,6 +37,8 @@ export const playerMovementSystem = defineSystem({
       const result = stepMover(
         {
           yaw: Transform.yaw[eid] as number,
+          lit: isLit(ctx.c, eid),
+          viewHeld: Mover.viewHeld[eid],
           vx: Velocity.x[eid] as number,
           vy: Velocity.y[eid] as number,
           vz: Velocity.z[eid] as number,
@@ -52,6 +56,7 @@ export const playerMovementSystem = defineSystem({
         facingFor(Combat.state[eid]),
       );
       Transform.yaw[eid] = result.yaw;
+      Mover.viewHeld[eid] = result.viewHeld;
       Velocity.x[eid] = result.vx;
       Velocity.y[eid] = result.vy;
       Velocity.z[eid] = result.vz;

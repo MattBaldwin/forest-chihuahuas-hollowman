@@ -85,6 +85,8 @@ const statuses = () => ({
 
 /** Movement bookkeeping for player-controlled movers. */
 const mover = () => ({
+  /** Where they looked as they last walked, until they look elsewhere (`MoverState.viewHeld`). */
+  viewHeld: [] as (number | undefined)[],
   mode: [] as MovementMode[],
   prevButtons: [] as number[],
 });

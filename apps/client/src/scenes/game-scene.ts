@@ -57,6 +57,7 @@ import {
   castPointShadows,
   type PointSource,
   SceneLighting,
+  seeHolders,
 } from '../engine/lighting/scene-lighting';
 import { Atmosphere } from '../engine/look/atmosphere';
 import { gameStore } from '../state/game-store';
@@ -165,6 +166,7 @@ export function createGameScene({
 }: SceneServices): ClientScene {
   const scene = new Scene();
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
+  seeHolders(camera.camera);
   const views = new EntityDrawer<PlayerView>();
   // Wild chihuahuas (#64), drawn as the look-dev stand-in until they have models.
   const wilds = new EntityDrawer<WildChihuahuaView>();
@@ -1108,7 +1110,8 @@ export function createGameScene({
         if (!h) continue;
         const yaw = view.root.rotation.y;
         if (h.id === session.welcome?.entityId) {
-          // The local beam points at what the crosshair is on (#273: 20 m out along the view on
+          // The local beam goes the way the body faces (ADR 0092), as far up or down as what the
+          // crosshair is on (#273: 20 m out along the view on
           // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlight.shown(simLightOn(h.id), time);
           aimPoint.copy(crosshairAt);
@@ -1117,7 +1120,15 @@ export function createGameScene({
             lightAhead(aimPoint, camera.camera.position, local, input.state.look.pitch);
           }
           const lies = session.mirror.get(h.id)?.combat?.action === 'DEFEATED';
-          aimLight(aimPoint, h.flashlight.lensPosition, view.root.position, yaw, lies, aim);
+          aimLight(
+            aimPoint,
+            h.flashlight.lensPosition,
+            view.root.position,
+            yaw,
+            lies,
+            aim,
+            camera.camera.position,
+          );
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
             aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);
         } else {

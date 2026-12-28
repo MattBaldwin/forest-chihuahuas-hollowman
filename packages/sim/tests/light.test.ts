@@ -237,10 +237,10 @@ describe('light queries', () => {
     expect(sim.getLight(eid)!.on).toBe(true);
   });
 
-  it('follows where the player looks', () => {
+  it('follows the body round to where a standing player looks', () => {
     const { sim, act, step } = dark();
     act({ type: 'TOGGLE_FLASHLIGHT', on: true });
-    step(0, Math.PI / 2); // look along −x
+    for (let i = 0; i < 20; i++) step(0, Math.PI / 2); // look along −x
     const p = sim.getPlayerMotion('p')!;
     const y = p.y + 1.3;
     expect(sim.lightLevelAt({ x: p.x - 5, y, z: p.z })).toBeGreaterThan(0.3);

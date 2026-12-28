@@ -42,6 +42,8 @@ export function motionFromEntity(e: EntityState): AuthoritativeMotion | null {
     vz: e.velocity.z,
     grounded: e.player.grounded,
     stamina: e.player.stamina ?? 0,
+    // A light that is on changes how its holder turns, standing still (ADR 0092).
+    ...(e.player.light ? { lit: e.player.light.on } : {}),
     // A stagger or defeat the predictor could not foresee (ADR 0031).
     ...(e.combat ? { combatAction: e.combat.action } : {}),
   };
