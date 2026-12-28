@@ -151,3 +151,6 @@ and the player lost most of their health to somebody barely visible. The bodies 
   room, not blows.
 - All numbers are agent's choice, for the balance pass (#99).
 - Waiting is part of `CHASE`, so nothing that reads an enemy's state needs to know about it.
+
+With several round the player the view turns at 32 degrees a second at most (it was 57), and not back within
+2.2 s: at the old pace the whole forest swept by on an upright phone.
