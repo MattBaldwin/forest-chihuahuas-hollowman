@@ -60,10 +60,11 @@ function stand(who: LoadedRig, x = 0, z = 0) {
   root.position.set(x, bank(x, z) + 0.15, z);
   return {
     view,
-    live(seconds: number, input: { speed?: number; action?: string; heading?: number }) {
-      for (let t = 0; t < seconds; t += DT) {
-        now += DT * 1000;
-        view.update({ mode: 'GROUND', speed: 0, action: 'NONE', ...input } as never, DT);
+    live(seconds: number, input: { speed?: number; action?: string; heading?: number }, dt = DT) {
+      for (let t = 0; t < seconds - 1e-6; t += dt) {
+        now += dt * 1000;
+        if (input.speed) root.position.z -= input.speed * dt;
+        view.update({ mode: 'GROUND', speed: 0, action: 'NONE', ...input } as never, dt);
         root.updateMatrixWorld(true);
       }
     },
@@ -173,6 +174,24 @@ describe('the new people in play (#326)', () => {
     live(0.5, { action: 'DEFEATED' });
     live(0.4, {});
     expect(head()).toBeGreaterThan(1.3);
+  });
+
+  it.each([
+    ['60', 1 / 60],
+    ['4', 0.25],
+  ])('it is up in the same time at %s pictures a second, and in half that if it walks', (_, dt) => {
+    const up = (input: object) => {
+      const { view, live } = stand(rigs.player);
+      live(3, { action: 'DEFEATED' });
+      let t = 0;
+      while (t < 4 && lowest(view.root)['Head']! < 1.45) {
+        live(dt, input, dt);
+        t += dt;
+      }
+      return t;
+    };
+    expect(up({})).toBeLessThan(1.8);
+    expect(up({ speed: 1.5 })).toBeLessThan(0.9);
   });
 
   it.each(['player', 'hollowed'] as const)('one %s fades, and no other does with it', (who) => {
