@@ -7,7 +7,8 @@ const SQUARE = 1;
 /** How many lanterns may light one place. */
 export const LAMPS = 3;
 
-type Lamp = { x: number; y: number; z: number };
+/** `power`: how bright, against a lantern; a candle has little. */
+type Lamp = { x: number; y: number; z: number; power?: number };
 
 /**
  * Which lanterns light which square metre: a picture of their places, and the ground it covers (its
@@ -26,7 +27,7 @@ export function lampMap(lamps: readonly Lamp[]): { map: DataTexture; area: Vecto
   for (let k = 0; k < d; k++)
     for (let i = 0; i < w; i++)
       lampsAt(lamps, x0 + (i + 0.5) * SQUARE, z0 + (k + 0.5) * SQUARE).forEach((l, n) =>
-        data.set([l.x, l.y, l.z, 1], ((k + n * d) * w + i) * 4),
+        data.set([l.x, l.y, l.z, l.power ?? 1], ((k + n * d) * w + i) * 4),
       );
   const map = new DataTexture(data, w, d * LAMPS, RGBAFormat, FloatType);
   map.minFilter = map.magFilter = NearestFilter;
@@ -51,14 +52,14 @@ float ltLampLight( vec3 at, vec3 n ) {
   float sum = 0.0;
   for ( int i = 0; i < ${LAMPS}; i ++ ) {
     vec4 lamp = texelFetch( ltLampMap, c + ivec2( 0, i * int( ltLampArea.w ) ), 0 );
-    if ( lamp.w < 0.5 ) break;
+    if ( lamp.w <= 0.0 ) break;
     vec3 to = lamp.xyz - at;
     float d2 = dot( to, to );
     float far = inversesqrt( d2 + 1e-4 );
     float lit = 0.35 + 0.65 * max( dot( n, to ) * far, 0.0 );
     // The ground under a lamp is dark earth and moss: it gets more, or the pool would be a hole.
     lit *= 1.0 + 2.0 * max( n.y, 0.0 ) * max( to.y * far, 0.0 );
-    sum += lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 5.0, 30.0, d2 ) );
+    sum += lamp.w * lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 5.0, 30.0, d2 ) );
   }
   return 1.9 * ( 1.0 - ltDay ) * sum;
 }`;
