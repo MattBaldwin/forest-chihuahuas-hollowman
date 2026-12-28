@@ -12,7 +12,9 @@ import {
   START_WATCH_S,
   STEADY,
   STEADY_S,
+  backFast,
   fastRun,
+  fastScript,
   stepsFromSearch,
   pool,
   runs,
@@ -69,6 +71,14 @@ describe('the clock test (#412, speed test 3)', () => {
     // The slow state starts and ends as is, so a drift shows.
     expect(SLOW_ROWS[0]!.parts).toEqual([]);
     expect(SLOW_ROWS.at(-1)!.parts).toEqual([]);
+  });
+
+  it('marks a slow-state row whose script time is back near that of the fast state', () => {
+    const seen = [bin(17, 3.2), bin(17, 3.6), bin(17, 3.4), bin(52, 10)];
+    expect(fastScript(seen, 30)).toBe(3.4);
+    expect(fastScript([bin(52, 10)], 30)).toBe(3.5);
+    expect(backFast(bin(40, 4.2), 3.4)).toBe(true);
+    expect(backFast(bin(40, 6.1), 3.4)).toBe(false);
   });
 
   it('runs the steps asked for, all by default', () => {
