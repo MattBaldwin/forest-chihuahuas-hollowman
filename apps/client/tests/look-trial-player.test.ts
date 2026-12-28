@@ -114,17 +114,20 @@ function clearance(mesh: BodyMesh, light: FlashlightHold): () => number {
     });
     let least = 1;
     for (const [[x, y, z], thick] of points as [[number, number, number], number][]) {
-      let [near, side] = [Infinity, 1];
+      const nearest: { d: number; faces: number }[] = [];
       for (let i = 0; i < skin!.length; i += 3) {
         const [a, b, c] = [x - skin![i]!, y - skin![i + 1]!, z - skin![i + 2]!];
         const d = a * a + b * b + c * c;
-        if (d >= near) continue;
-        near = d;
-        // Behind the nearest skin is inside the body. (Not beside it: the skin at the edge of a hem
-        // faces across, and a point well clear of it may lie a hair behind that.)
-        const faces = a * out![i]! + b * out![i + 1]! + c * out![i + 2]!;
-        side = faces < -0.1 * Math.sqrt(d) ? -1 : 1;
+        if (nearest.length === 5 && d >= nearest[4]!.d) continue;
+        const faces = (a * out![i]! + b * out![i + 1]! + c * out![i + 2]!) / Math.sqrt(d);
+        nearest.push({ d, faces });
+        nearest.sort((p, q) => p.d - q.d).splice(5);
       }
+      // Behind the skin nearest to it is inside the body: the nearest five points of it, together.
+      // (By one alone, a hand beside the corner of a hem is inside: the skin there faces across.)
+      const near = nearest[0]!.d;
+      let side =
+        nearest.reduce((sum, { faces }) => sum + faces, 0) / nearest.length < -0.1 ? -1 : 1;
       // (Nor is anything inside so far from all skin: the body is some 25 cm through.)
       if (near > 0.14 ** 2) side = 1;
       least = Math.min(least, side * Math.sqrt(near) - thick);

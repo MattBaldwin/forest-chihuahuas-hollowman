@@ -1077,7 +1077,7 @@ class Player(Hollowed):
             thick = thick - side * ((thick * side).sum(1) / (side * side).sum(1))[:, None]
             P = np.stack([mid + side * a + thick * b for a, b in ((-1, 0.85), (0, 1), (1, 0.85), (1, 0), (0, -0.1), (-1, 0))], 1)
             if lies:  # flat on the cloth to both its edges, wherever the shoulder is rounder than it
-                need = np.maximum(lift(lies[0], P, up, 0.0025), np.clip(lift(lies[1], P, up, 0.0015), 0, 0.014))
+                need = np.maximum(lift(lies[0], P, up, 0.0060), np.clip(lift(lies[1], P, up, 0.0075), 0, 0.018))
                 need = np.maximum(need, need[:, [5, 4, 3, 2, 1, 0]])  # its two faces together, or it is pressed thin
                 P = P + up[:, None] * need[:, :, None]
             P = P.reshape(-1, 3)
@@ -1275,7 +1275,7 @@ def bind(H, data):
     shirt = np.flatnonzero(own == "shirt")
     cloth, was = cKDTree(q[shirt]), W[shirt].copy()
 
-    def field(at, wide=0.030, many=200):
+    def field(at, wide=0.030, many=300):
         far, near = cloth.query(at, k=many)
         k = np.exp(-((far / wide) ** 2))[:, :, None] + 1e-9
         return (was[near] * k).sum(1) / k.sum(1), far[:, 0]
@@ -1284,11 +1284,7 @@ def bind(H, data):
     off = cKDTree(q[laid]).query(q[shirt])[0]
     under = smooth(0.065, 0.030, off)[:, None]
     W[shirt] = was * (1 - under) + field(q[shirt])[0] * under
-    for kind in ("straps", "collar"):
-        ids = np.flatnonzero(own == kind)
-        on, far = field(q[ids])
-        lies = (smooth(0.040, 0.020, far) if kind == "collar" else np.ones(len(ids)))[:, None]
-        W[ids] = W[ids] * (1 - lies) + on * lies
+    W[laid] = field(q[laid])[0]
     pack = np.where(np.isin(own, ("bag", "roll")), 1.0, np.where(own == "straps", smooth(0.02, -0.11, t[:, 2]), 0))
     legs = [names.index("UpperLeg.L"), names.index("UpperLeg.R")]
     hem = np.where(own == "shirt", smooth(1.06, 0.86, t[:, 1]), 0)[:, None] * W[:, legs]
