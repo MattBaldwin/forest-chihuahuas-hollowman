@@ -275,6 +275,11 @@ const THICKEST = 0.36;
 const OFF_SKIN = 0.05;
 /** A flash clears the body it is on by this much, towards the camera (m). */
 const FLASH_NEARER = 0.35;
+/**
+ * A wound on the far side of the body it is on is drawn over that body, or only the drops that fly
+ * past it would show, on whoever stands behind: from the middle, this much is the body and its pack (m).
+ */
+const OVER_OWN = 0.5;
 
 /**
  * `at` on the body as it is drawn, where the stick from `fist` to `tip` is nearest: one who reels or
@@ -315,6 +320,9 @@ export class CombatPresenter {
   /** Who was hit when, and how many blows in a row that made (0: the first). */
   private readonly reeling = new Map<EntityId, { at: number; nth: number }>();
   private clock = 0;
+  /** Where the last frame was seen from, and how much nearer to there the hit being shown is drawn (m). */
+  private readonly eye = new Vector3();
+  private over = 0;
   private readonly trailMaterial: MeshBasicMaterial;
   private readonly trailColor = new Color('#cfd6d8');
   readonly root = new Group();
@@ -685,6 +693,7 @@ export class CombatPresenter {
     };
     const t = resolveGoreTreatment(target.gore.rules, settings, event);
     const at = this.hitPoint(target, event.hitLocation, attacker);
+    this.over = this.overOwn(target, at);
     this.blowDirection(target, attacker, dir);
     const severity = hitSeverity(e.amount, target.healthMax);
     const fb = this.options.feedback;
@@ -726,6 +735,7 @@ export class CombatPresenter {
       }
       this.bled.set(e.entityId, (this.bled.get(e.entityId) ?? 0) + 1);
     }
+    this.over = 0;
     if (t.sever) this.sever(e.entityId, target, t.sever, attacker);
     if (!event.blocked && t.sever === null && e.health !== undefined && e.health > 0) {
       target.character?.flinch();
@@ -797,6 +807,15 @@ export class CombatPresenter {
     );
   }
 
+  /** How much nearer to the camera a wound at `at` is drawn, for its own body not to hide it (m). */
+  private overOwn(target: PresentedFighter, at: Vector3): number {
+    const { x, z } = target.root.position;
+    const ex = this.eye.x - x;
+    const ez = this.eye.z - z;
+    const behind = -((at.x - x) * ex + (at.z - z) * ez) / (Math.hypot(ex, ez) || 1);
+    return behind > 0 ? behind + OVER_OWN * Math.abs(target.root.scale.x) : 0;
+  }
+
   /** A brief flash at `at`, sized on the screen: a block's or parry's, or a landed hit's. */
   private flashAt(
     at: Vector3,
@@ -816,6 +835,7 @@ export class CombatPresenter {
       stretch: 0,
       color,
       minPx: flash.px,
+      nearer: this.over,
     });
   }
 
@@ -1057,6 +1077,7 @@ export class CombatPresenter {
         stretch: 0.08,
         color: air,
         minPx,
+        nearer: this.over,
       });
       // Where this droplet would come down (ballistic, drag ignored but for a shortened reach).
       if (left > 0 && i % every === 0) {
@@ -1154,6 +1175,7 @@ export class CombatPresenter {
         // Its own floor: fine for most, the level's for the biggest few (not confetti).
         minPx: !look || big ? minPx : look.smallMinPx + (look.smallMaxPx - look.smallMinPx) * k,
         aspect: streak ? (look?.streakAspect ?? 1) : 1,
+        nearer: this.over,
         delay: VIVID_DELAY[0] + (VIVID_DELAY[1] - VIVID_DELAY[0]) * r(),
       });
       if (left > 0 && i % every === 0) {
@@ -1218,6 +1240,7 @@ export class CombatPresenter {
         stretch: 0,
         color,
         minPx: mistPx,
+        nearer: this.over,
       });
     }
   }
@@ -1369,6 +1392,7 @@ export class CombatPresenter {
   /** Advance every effect; call once a frame, after the fighters are drawn. */
   update(dt: number, camera: Camera): void {
     this.clock += dt;
+    camera.getWorldPosition(this.eye);
     this.showWaiting(dt);
     this.updateTrails(dt);
     this.blood.update(dt, camera, this.screenHeight);

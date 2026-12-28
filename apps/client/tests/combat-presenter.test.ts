@@ -111,6 +111,25 @@ describe('CombatPresenter', () => {
     expect(sounds).toEqual([feedback.sounds!.blow]);
   });
 
+  it.each([
+    ['on the far side is drawn over the body it is on', 3, 0],
+    ['on the near side stays where it is', -3, -1],
+  ])('a wound %s (#372)', async (_, from, nearest) => {
+    const { presenter, camera } = await setup(fleshGore, {}, feedback);
+    camera.position.set(from, 1.2, 0);
+    camera.updateMatrixWorld();
+    presenter.update(1 / 60, camera);
+    presenter.handle([hit(20, 80)]); // struck from x = -1, standing at 0
+    presenter.update(1 / 60, camera);
+    const flash = presenter.root.getObjectByName('block-flash') as InstancedMesh;
+    expect(flash.count).toBe(1);
+    const x = flash.instanceMatrix.array[12]!;
+    // Past the body's own front, or (seen from there) between the skin and the one who struck.
+    if (from > 0) expect(x).toBeGreaterThan(0.3);
+    else expect(x).toBeLessThan(0);
+    expect(x).toBeGreaterThan(nearest);
+  });
+
   it('never holds a blow back for long, and thuds only when one lands', async () => {
     const { presenter, attacker, run, sounds } = await setup(fleshGore, {}, feedback);
     Object.defineProperty(attacker.character!, 'striking', { get: () => true });
