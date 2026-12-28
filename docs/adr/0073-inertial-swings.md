@@ -428,3 +428,17 @@ moves less than 5 cm a frame, the hips up or down less than 8.5.
   the buttons, and the picture to no jump as one is lost from the fight. `tests/dodge-strike.test.ts` does so in play.
 - `packages/sim/tests/enemy-blows.test.ts` dodges each clawed creature's blows a quarter of a second after they
   start, four ways, unhurt. `tests/enemy-claws.test.ts` holds claws and flash to the body on the damage's frame.
+
+## Amendment (2026-12-28): the player clear of every button, and the attackers' heads in the picture
+
+- **The player comes first** (`camera/fight-room.ts`). The picture slides so that the nearest attacker stays clear of the
+  thumbs; it also pushed the player under the buttons. Now it never slides them there: `Thumbs` says where the column of
+  buttons begins and how high it reaches, and where the lower ones do. Then the camera goes back, within its usual limit,
+  until both fit; what still does not fit is the attacker's loss.
+- **Except in a leap, a dodge and the blow after it.** With the strict rule the attacker left the picture in mid-dodge.
+- **Down for a tall one's head.** Held sideways, the top edge cut a 2.6 m attacker off at the shoulders, where the wind-up
+  is. The picture goes down as far as the taller of the nearest two needs, by the height in content, but never so far that
+  the player's shoes leave it. It comes back slowly (1.5 1/s), as they stoop and rise with every blow.
+- **Held by** `tests/fight-room.test.ts`: the real buttons of `TOUCH_LAYOUTS`, upright, upright in a browser and sideways,
+  and the tallest kind in content. A new layout needs new numbers in `THUMBS`, and the test says so.
+- **Known gap:** a second attacker behind the player and near the lens can still lose their head sideways.

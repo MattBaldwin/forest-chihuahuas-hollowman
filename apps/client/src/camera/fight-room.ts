@@ -18,6 +18,12 @@ export interface Standing {
 export interface Thumbs {
   buttons: number;
   buttonsTop: number;
+  /** The column of buttons at the screen's edge: where it begins, and how high the highest reaches. */
+  column: number;
+  columnTop: number;
+  /** The lower ones further in: where they begin, and how high they reach. */
+  low: number;
+  lowTop: number;
   stick: number;
   stickTop: number;
 }
@@ -34,6 +40,8 @@ const PLAYER_ASIDE = 0.48;
 /** …and in a leap, for as long as that lasts. */
 const PLAYER_LEAPS = 0.6;
 const PLAYER_TOP = 0.86;
+/** …and their whole body to the stick's side, where a button stands by the stick. */
+const STICK_SIDE = 0.64;
 /** The picture never slides further than this. */
 /** The middle of their body goes no higher than this, whoever else that would show. */
 const PLAYER_MIDDLE = 0.38;
@@ -50,6 +58,12 @@ const SEEN_FROM = 2.9;
 const SECOND = [2.2, 3.4] as const;
 /** Room is made whole for one of whom this much stays beyond the edge all the same, and none from there. */
 const HOPELESS = [0.6, 1.2] as const;
+/** Room above a head for what the hands do there (m), and how near the picture's top it may come. */
+const OVER_HEAD = 0.1;
+const HEAD_TOP = 0.93;
+/** The picture goes down no further than this for a head, nor the player's shoes below that. */
+const MOST_DOWN = 0.5;
+const SHOES_LOW = -0.86;
 /** How soft the controls' upper edge is, so that nothing jumps as someone crosses it. */
 const SOFT = 0.25;
 
@@ -60,8 +74,12 @@ const between = (a: number, b: number, v: number): number => {
 
 export class FightRoom {
   /** What to slide by: [0] towards the buttons' side, [1] up. [2]: how far the camera wants to be (m).
-   * [3]: how far up at most, for the player's own head. */
-  readonly want = new Float64Array(4);
+   * [3]: how far up at most, for the player's own head. [4]: how far down, for a taller one's. */
+  readonly want = new Float64Array(5);
+  /** How tall the nearest and the second one are (m). */
+  readonly tall = new Float64Array(2).fill(HAIR);
+  /** [0]: how far up the picture is by now, whatever is asked of it. */
+  readonly up = new Float64Array(1);
   /** [0]: how far to a side of the player the nearest stands, off the view's line, or before them (0..1). */
   readonly beside = new Float64Array(1);
   /** [0] to [4]: someone's place on the screen: across, half their breadth, knees, hair; how much they
@@ -81,6 +99,8 @@ export class FightRoom {
   readonly given = new Float64Array(1);
   /** [0]: how much of a leap this is (0..1). */
   readonly leap = new Float64Array(1);
+  /** [0]: how much of a dodge past someone, and the blow after it, this is (0..1). */
+  readonly dodge = new Float64Array(1);
   /** [0]: how much of a sprint the player is in (0..1). */
   readonly sprint = new Float64Array(1);
 
@@ -117,6 +137,7 @@ export class FightRoom {
     const mine = at[0]!;
     const mineWide = at[1]!;
     const mineLow = at[2]!;
+    const mineShoes = at[5]!;
     // Someone at the picture's far edge pushes the player towards the buttons, and so over them.
     this.place(side, foe);
     const pushed = between(EDGE - 2 * SOFT, EDGE, at[1]! - at[0]!) * at[4]!;
@@ -143,6 +164,17 @@ export class FightRoom {
       lift = Math.max(lift, Math.min(most, Math.max(0, clear)) * counts);
     }
     want[1] = lift;
+    // Down again, as far as it takes for the tallest head: a blow is seen coming up there.
+    let down = 0;
+    for (let k = 0; k < 2; k++) {
+      const who = k === 0 ? other : foe;
+      if (!who) continue;
+      this.place(side, who);
+      const counts = at[4]! * (k === 0 ? this.share(who, player) : 1);
+      down = Math.max(down, (this.head(who, 1 - k) + lift - HEAD_TOP) * counts);
+    }
+    down = Math.min(down, MOST_DOWN, Math.max(0, mineShoes + lift - SHOES_LOW));
+    want[4] = down;
     let slide = 0;
     for (let k = 0; k < 2; k++) {
       const who = k === 0 ? other : foe;
@@ -150,11 +182,11 @@ export class FightRoom {
       this.place(side, who);
       const x = at[0]!;
       const breadth = at[1]!;
-      const waist = (at[2]! + at[3]!) / 2 + lift;
+      const waist = (at[2]! + at[3]!) / 2 + lift - down;
       const counts = at[4]! * (k === 0 ? this.share(who, player) : 1);
       if (counts <= 0) continue;
       // Whatever is still beside the controls keeps clear of them, the buttons before the stick.
-      const shoes = at[5]! + lift;
+      const shoes = at[5]! + lift - down;
       const byButtons = 1 - between(thumbs.buttonsTop - SOFT / 2, thumbs.buttonsTop, shoes);
       const byStick = 1 - between(thumbs.stickTop, thumbs.stickTop + SOFT, waist);
       const high = EDGE - (EDGE - thumbs.buttons) * byButtons - breadth;
@@ -165,10 +197,26 @@ export class FightRoom {
     // The picture comes up slowly. In a sprint it would be two seconds before the player was over the
     // buttons, and they ran on under them: there the player stays clear beside them.
     const over =
-      between(thumbs.buttonsTop - SOFT, thumbs.buttonsTop, mineLow + lift) * (1 - this.sprint[0]!);
+      between(thumbs.buttonsTop - SOFT, thumbs.buttonsTop, mineLow + lift - down) *
+      (1 - this.sprint[0]!);
     const inner = Math.max(mine, thumbs.buttons - mineWide);
     const room = inner + (Math.max(inner, aside) - inner) * over;
-    slide = Math.min(room - mine, Math.max(-aside - mine, slide));
+    // Whatever the others ask, the player comes clear of the column, unless they stand above it, or
+    // for the moment of a leap or a dodge: there the one they strike at has to stay in the picture.
+    // (By where the picture is, not by where it is asked to go: it may not get there.)
+    const now = Math.min(lift, this.up[0]!) - down;
+    const low = between(thumbs.lowTop - SOFT / 4, thumbs.lowTop, mineShoes + now);
+    const column = thumbs.low + (thumbs.column - thumbs.low) * low - mineWide;
+    const above = Math.max(
+      between(thumbs.columnTop, thumbs.columnTop + SOFT, mineLow + now),
+      this.leap[0]!,
+      this.dodge[0]!,
+    );
+    const beside = Math.min(room, column + Math.max(0, room - column) * above);
+    // …and of the button beside the stick, on the other side.
+    const crouch = Math.min(aside, STICK_SIDE - mineWide);
+    const least = -crouch - (aside - crouch) * Math.max(this.leap[0]!, this.dodge[0]!);
+    slide = Math.min(beside - mine, Math.max(least - mine, slide));
     // Room that still would not show them is none: the player runs on in the middle, not under the
     // buttons, with someone out of the picture on their heels.
     this.place(side, foe);
@@ -177,15 +225,20 @@ export class FightRoom {
     const shows = 1 - this.gone[0]! * this.given[0]!;
     slide *= shows;
     want[1] = lift * shows;
+    want[4] = down * shows;
     want[0] = Math.min(MOST_ASIDE, Math.max(-MOST_ASIDE, slide));
     // How much further back it takes for the nearest to be seen from the knees up, and to stand at
     // one side of the picture with the player at the other.
     const dx = foe.x - from[0]!;
     const dz = foe.z - from[2]!;
-    const apart = Math.abs(cos * (foe.x - player.x) - sin * (foe.z - player.z));
+    const across = (cos * (foe.x - player.x) - sin * (foe.z - player.z)) * side;
+    const apart = Math.abs(across);
     const behind = sin * (foe.x - player.x) + cos * (foe.z - player.z);
     this.beside[0] = 1 - (1 - between(0.3, 1, apart)) * between(0, 0.8, behind);
-    const wide = (apart + BREADTH) / (from[8]! * (EDGE + PLAYER_ASIDE));
+    // (One on the stick's side: from the picture's edge to the buttons there is room for both, whole.)
+    const open = (apart + BREADTH) / (from[8]! * (EDGE + PLAYER_ASIDE));
+    const both = (apart + 2 * BREADTH) / (from[8]! * (EDGE + thumbs.column));
+    const wide = across < 0 ? open + Math.max(0, both - open) * (1 - this.sprint[0]!) : open;
     want[2] = Math.max(SEEN_FROM, wide) + sin * dx + cos * dz;
   }
 
@@ -203,6 +256,15 @@ export class FightRoom {
     const dz = player.z - from[2]!;
     const ahead = GROUND_AHEAD - (from[3]! * dx + from[4]! * dz);
     const h = player.y - from[1]!;
+    const depth = Math.max(0.3, ahead * from[6]! + h * from[5]!);
+    return (h * from[6]! - ahead * from[5]!) / (depth * from[7]!) + from[10]!;
+  }
+
+  /** How high on the screen the top of the nearest's (0) or the second one's (1) head is. */
+  private head(who: Standing, i: number): number {
+    const { from } = this;
+    const ahead = -(from[3]! * (who.x - from[0]!) + from[4]! * (who.z - from[2]!));
+    const h = who.y - from[1]! + this.tall[i]! + OVER_HEAD;
     const depth = Math.max(0.3, ahead * from[6]! + h * from[5]!);
     return (h * from[6]! - ahead * from[5]!) / (depth * from[7]!) + from[10]!;
   }
