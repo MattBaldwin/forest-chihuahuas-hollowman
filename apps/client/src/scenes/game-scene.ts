@@ -785,7 +785,7 @@ export function createGameScene({
         shadows: quality.shadows,
       });
       scene.add(...gathering.roots);
-      marker = createTargetMarker(groundAt);
+      marker = createTargetMarker(groundAt, 0xffffff, () => renderer.three.toneMappingExposure);
       scene.add(marker.mesh);
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).

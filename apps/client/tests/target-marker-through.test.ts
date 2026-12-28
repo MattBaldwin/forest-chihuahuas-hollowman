@@ -30,10 +30,22 @@ describe('the target ring over ferns (#397 review: the pale band round the fire)
     marker.dispose();
   });
 
-  it('keeps its amber out of tone mapping, so it stays amber by day', () => {
-    const marker = createTargetMarker(() => 0);
-    expect((marker.mesh.material as MeshBasicMaterial).toneMapped).toBe(false);
-    expect((through(marker.mesh).material as MeshBasicMaterial).toneMapped).toBe(false);
+  it('divides its colour by the exposure, so the tone mapping draws the same amber at any hour', () => {
+    let exposure = 2.2;
+    const marker = createTargetMarker(
+      () => 0,
+      0xffffff,
+      () => exposure,
+    );
+    marker.update({ x: 0, z: 0, radius: 0.3 }, 0);
+    const material = marker.mesh.material as MeshBasicMaterial;
+    expect(material.color.r).toBeCloseTo(1 / 2.2, 5);
+    expect((through(marker.mesh).material as MeshBasicMaterial).color.g).toBeCloseTo(1 / 2.2, 5);
+    exposure = 1.4;
+    marker.update({ x: 0, z: 0, radius: 0.3 }, 16);
+    expect(material.color.b).toBeCloseTo(1 / 1.4, 5);
+    // Tone mapped like the rest of the frame (the renderer's, where there is no post stack).
+    expect(material.toneMapped).toBe(true);
     marker.dispose();
   });
 });
