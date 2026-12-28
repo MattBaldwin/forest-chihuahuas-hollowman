@@ -6,6 +6,8 @@ import {
   type InstancedMesh,
   type Material,
   Quaternion,
+  ShaderLib,
+  Texture,
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -24,6 +26,7 @@ import {
   buildLogModel,
   modelLength,
 } from '../src/scenes/deadfall/log-model';
+import { createLogMaterial } from '../src/scenes/deadfall/log-material';
 import { LOCAL_PLAYER_ID, LocalGameHost } from '../src/net/local-host';
 import { wantsTestSpawn } from '../src/net/starter-kit';
 import { worldForSeed } from '../src/world';
@@ -226,5 +229,37 @@ describe('deadfall underside rests on the ground (#247 review)', () => {
     }
     expect(world.logs.length).toBeGreaterThan(500);
     expect(worst).toBeLessThan(0.01);
+  });
+});
+
+describe('the look of a fallen log (#259)', () => {
+  const compile = (moss: Texture | null) => {
+    const { material } = createLogMaterial(moss);
+    const { vertexShader, fragmentShader } = ShaderLib.standard;
+    const shader = { vertexShader, fragmentShader, uniforms: {} as Record<string, unknown> };
+    material.onBeforeCompile(shader as never, null as never);
+    return shader;
+  };
+
+  it('wears the forest floor’s moss scan when it has one, and compiles without', () => {
+    const moss = new Texture();
+    const with_ = compile(moss);
+    expect((with_.uniforms.uMossMap as { value: Texture }).value).toBe(moss);
+    expect(with_.fragmentShader).toContain('texture2D(uMossMap');
+    const without = compile(null);
+    expect(without.uniforms.uMossMap).toBeUndefined();
+    expect(without.fragmentShader).not.toContain('uMossMap');
+  });
+
+  it('gets light from above in deep shade by day, so it is never a flat black shape', () => {
+    const glsl = compile(null).fragmentShader;
+    const at = glsl.indexOf('float logSky');
+    expect(at).toBeGreaterThan(glsl.indexOf('#include <lights_fragment_end>'));
+    const floor = glsl.slice(at, glsl.indexOf('#endif', at));
+    expect(floor).toContain('indirectDiffuse += diffuseColor.rgb * hfDay');
+    expect(floor).toContain('clamp(vHfShade, 0.0, 1.0)');
+    // A cut end faces sideways and may be turned from all light: it gets as much as the top.
+    expect(floor).toMatch(/logSky = mix\(logSky, max\(logSky, 0\.85\), vWood\)/);
+    expect(floor).toMatch(/0\.6 \* vWood/);
   });
 });

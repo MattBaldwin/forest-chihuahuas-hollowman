@@ -34,6 +34,9 @@ export class EntityDrawer<V extends DrawnView> {
   /** The local player's transform this frame (valid until the next `draw`). */
   private readonly local: TransformState = { x: 0, y: 0, z: 0, yaw: 0 };
 
+  /** Metres to draw a figure above its authoritative height (the look trial's sculpted ground). */
+  lift: ((x: number, z: number) => number) | null = null;
+
   get size(): number {
     return this.views.length;
   }
@@ -121,13 +124,14 @@ export class EntityDrawer<V extends DrawnView> {
         motion.heading = v ? headingOf(v.x, v.z, t.yaw) : 0;
         motion.action = state.combat?.action ?? 'NONE';
       }
-      view.root.position.set(t.x, t.y, t.z);
+      const y = this.lift ? t.y + this.lift(t.x, t.z) : t.y;
+      view.root.position.set(t.x, y, t.z);
       view.root.rotation.y = t.yaw;
       view.update(motion, dt);
       if (id === localId) {
         local = this.local;
         local.x = t.x;
-        local.y = t.y;
+        local.y = y;
         local.z = t.z;
         local.yaw = t.yaw;
       }

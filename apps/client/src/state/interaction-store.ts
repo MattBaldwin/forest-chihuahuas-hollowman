@@ -58,6 +58,8 @@ export interface Learnt {
 
 export interface InteractionState {
   prompt: PromptTarget | null;
+  /** What lies ahead to be searched, still out of reach: its name (#315). */
+  ahead: string | null;
   channel: ActiveChannel | null;
   /** Ids of resource nodes that are spent (drawn as gone; never prompted). */
   depleted: ReadonlySet<number>;
@@ -76,6 +78,7 @@ export interface InteractionState {
 
 export const INITIAL_INTERACTION_STATE: InteractionState = {
   prompt: null,
+  ahead: null,
   channel: null,
   depleted: new Set(),
   searched: new Set(),
@@ -117,6 +120,11 @@ export function setPromptTarget(prompt: PromptTarget | null): void {
     return;
   }
   interactionStore.setState({ prompt });
+}
+
+/** Scene: the name of what lies ahead to be searched, out of reach, or null. */
+export function setAhead(ahead: string | null): void {
+  if (interactionStore.getState().ahead !== ahead) interactionStore.setState({ ahead });
 }
 
 /**

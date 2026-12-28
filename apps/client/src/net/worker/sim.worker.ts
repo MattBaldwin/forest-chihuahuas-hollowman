@@ -46,7 +46,7 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
     const options = message.options;
     const game = new LocalGameHost(
       // The world comes from the seed, generated here when the game starts.
-      { ...options, world: options.world ?? (() => worldForSeed(options.seed)) },
+      { ...options, world: options.world ?? (() => worldForSeed(options.seed, options.stamp)) },
       (m) => post({ type: 'SERVER', gameId: id, message: m }),
       undefined,
       (timings) => post({ type: 'PERF', gameId: id, timings }),
