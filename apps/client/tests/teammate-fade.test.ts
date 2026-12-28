@@ -60,6 +60,12 @@ describe('enemies in the way of the view (#310)', () => {
     ] as const)
       expect(foe(x, z)).toBe(1);
   });
+  it('fade when their back is over the player and their feet are not', () => {
+    const feet = { x: 1, y: 0, z: 1.6 };
+    expect(enemyOpacity(feet, 2.2, up, player, false)).toBe(1);
+    const chest = { x: 0.25, y: 1.3, z: 1.4 };
+    expect(enemyOpacity(feet, 2.2, up, player, false, chest)).toBeCloseTo(ENEMY_FLOOR, 2);
+  });
   it('stay solid when they are too low to hide the player', () => {
     expect(foe(0.15, 1.4, { height: 0.7 })).toBe(1);
   });
