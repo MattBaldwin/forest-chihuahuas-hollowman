@@ -78,6 +78,24 @@ export function isLeafCard(m: Material): boolean {
   );
 }
 
+/**
+ * The forest's solid plants under `&grass=opaque` (#419), each with the leaf card it stands in for.
+ * A solid material is drawn from the leaf atlas but cuts nothing away (alpha test 0), so it is told
+ * by sharing a leaf card's atlas; stones and wood have no leaf card with their map.
+ */
+export function solidLeaves(materials: Iterable<Material>): Map<Material, Material> {
+  const all = [...materials];
+  const card = new Map<unknown, Material>();
+  for (const m of all) if (isLeafCard(m)) card.set((m as Material & { map?: unknown }).map, m);
+  const out = new Map<Material, Material>();
+  for (const m of all) {
+    const leaf = card.get((m as Material & { map?: unknown }).map);
+    if (leaf && m.alphaTest === 0 && m.customProgramCacheKey().startsWith('look-trial|'))
+      out.set(m, leaf);
+  }
+  return out;
+}
+
 /** Within this distance (m) cover keeps the forest's nine-tap shadow filter (`coverFarShade`). */
 export const NEAR_SHADE_M = 15;
 const NINE_TAPS = `    shadow = 0.0;
@@ -187,6 +205,8 @@ export function sceneParts(deps: ScenePartsDeps): SceneParts {
     coverShaded: new Map<Material, Material>(),
     coverFarShade: new Map<Material, Material>(),
   };
+  /** Each solid plant mesh's own material while `grassOpaque` is off. */
+  const unsolid = new Map<Mesh, Material>();
   /** Each halved geometry's own draw range, given back. */
   const halved = new Map<BufferGeometry, { start: number; count: number }>();
   const plantMaterials = () => {
@@ -386,11 +406,13 @@ export function sceneParts(deps: ScenePartsDeps): SceneParts {
           const from = twinned[part];
           if (!on) {
             const box = new Box3();
+            // The solid plants of `&grass=opaque` are cover too (#419).
+            const solids = solidLeaves(plantMaterials());
             for (const o of meshesUnder(deps.plants(), (x) => isGroundCover(x, box))) {
               const mesh = o as Mesh;
               if (from.has(mesh) || Array.isArray(mesh.material)) continue;
               const own = mesh.material as Material;
-              if (!isLeafCard(own)) continue;
+              if (!isLeafCard(own) && !solids.has(own)) continue;
               let twin = twinsOf[part].get(own);
               if (!twin) {
                 twin = part === 'coverShaded' ? unshadedTwin(own) : farShadeTwin(own);
@@ -406,6 +428,27 @@ export function sceneParts(deps: ScenePartsDeps): SceneParts {
           }
           return;
         }
+        case 'grassOpaque':
+          if (!on) {
+            const solids = solidLeaves(plantMaterials());
+            if (solids.size === 0) {
+              // Not thrown: the row then measures nothing, and says why.
+              console.error('grassOpaque: no solid plants on this page (it needs &grass=opaque)');
+              return;
+            }
+            for (const o of meshesUnder(deps.plants(), () => true)) {
+              const mesh = o as Mesh;
+              if (unsolid.has(mesh) || Array.isArray(mesh.material)) continue;
+              const leaf = solids.get(mesh.material as Material);
+              if (!leaf) continue;
+              unsolid.set(mesh, mesh.material as Material);
+              mesh.material = leaf;
+            }
+          } else {
+            for (const [mesh, own] of unsolid) mesh.material = own;
+            unsolid.clear();
+          }
+          return;
         case 'gpuQuery':
           overlayQuery.cached = on;
           return;

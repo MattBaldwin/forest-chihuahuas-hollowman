@@ -66,7 +66,12 @@ export type ScenePart =
    * The clock test: ground cover with its nine-tap shadow filter only within `NEAR_SHADE_M`, one
    * hardware sample beyond, while off (the forest lane measured under 0.1 % of pixels changed).
    */
-  | 'coverFarShade';
+  | 'coverFarShade'
+  /**
+   * The clock test: with `&grass=opaque` (#419), the solid plants drawn as before while off: the
+   * leaf cards' material, cut at its alpha test, instead of the solid one that cuts nothing.
+   */
+  | 'grassOpaque';
 
 export interface SceneParts {
   set(part: ScenePart, on: boolean): void;
