@@ -348,7 +348,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       { t: 2.35, straight: 12, deep: 0.3 },
       {
         t: 2.55,
-        hip: 0.17,
+        hip: 0.21,
         straight: 20,
         deep: 0.17,
         l: -0.18,
@@ -357,6 +357,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
         away: 1,
         lHeel: 42,
       },
+      { t: 2.9, hip: 0.23 },
       { t: 3.4, lHeel: 0 },
       { t: 3.28, l: HOME.l, lGo: 1, hip: 0.12, straight: 20, deep: 0.03, r: 0.7 },
       { t: 3.3, away: 0.6 },

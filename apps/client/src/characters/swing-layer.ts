@@ -836,8 +836,9 @@ export class SwingLayer {
         rate *= Math.min(1, RELEASE + (1 - RELEASE) * (this.since / RELEASE_SECONDS));
     }
     this.time += dt * rate;
-    if (before < contact && this.follows)
-      this.noFaster(before, dt, gap < IN_STEP && this.target !== null);
+    // (At nothing, there is nothing to wait: it stays with the sim.)
+    if (before < contact && this.follows && this.target !== null)
+      this.noFaster(before, dt, gap < IN_STEP);
     // What it hurried for is the blow: past it, no more of that.
     if (before < contact && this.time > contact && rate > 1)
       this.time = contact + (this.time - contact) / rate;
