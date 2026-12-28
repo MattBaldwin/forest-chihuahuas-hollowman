@@ -183,8 +183,15 @@ export class WorkerTransport implements GameTransport {
     if (data.type === 'BATCH') {
       // Held while the page was silent (#406): every message is handled, in order, and the UI
       // hears the result as one store write.
+      // One message that throws is reported and skipped: the rest are still handled.
       batchGameState(() => {
-        for (const m of data.messages) this.receive(m);
+        for (const m of data.messages) {
+          try {
+            this.receive(m);
+          } catch (error) {
+            reportBatchError(error);
+          }
+        }
       });
       return;
     }
@@ -227,4 +234,10 @@ export class WorkerTransport implements GameTransport {
       this.disconnects.emit(error);
     }
   }
+}
+
+/** A message in a held batch threw (#406): said once, in the console, and the batch goes on. */
+function reportBatchError(error: unknown): void {
+  const e = error instanceof Error ? error : new Error(String(error));
+  console.error(`[transport] a held message threw: ${e.message}`, e.stack ?? '');
 }

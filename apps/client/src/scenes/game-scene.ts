@@ -55,6 +55,7 @@ import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
 import { strikeFor, swingFor } from '../combat-fx/swing-for';
+import { warmUpStandIns } from './warm-up-bodies';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
@@ -1370,9 +1371,14 @@ export function createGameScene({
       const warmUp = forced || !isSoftwareRenderer(renderer.three);
       // Each body frame twice: as drawn, and faded (a downed body's fade draws it see-through:
       // another program, #40).
-      // The look trial alone (#315): in single player no other body exists to join, fall or be cut
-      // (#261), so it skips the stand-ins. Left in, they are a third of its programs.
-      const others = warmUp && !(trial && launch?.mode === 'SINGLE_PLAYER');
+      // The look trial alone (#315): in single player with nobody else in it, it skips the
+      // stand-ins (a third of its programs); bots and the sparring ground bring them back (#353).
+      const others = warmUpStandIns(
+        warmUp,
+        trial !== null,
+        launch?.mode === 'SINGLE_PLAYER',
+        location.search,
+      );
       const standIns = (others ? [...BODY_FRAMES, ...BODY_FRAMES] : []).map((bodyFrame, i) => {
         const view = new PlayerView(loadedRigs);
         view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
