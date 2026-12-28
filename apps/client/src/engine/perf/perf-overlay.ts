@@ -4,6 +4,14 @@ import type { Picture } from '../renderer';
 import type { FrameSample, PerfMonitor } from './perf-monitor';
 import type { QualityLevel } from '../quality';
 
+/**
+ * The bottom counter's box, CSS px: its lift above the safe area (the iPhone's home bar) and its
+ * height. Lower than a bottom-edge marker's clear space reaches (`BOTTOM_EDGE_CLEAR`), so markers
+ * keep their bottom edge with the counter on (#393 review).
+ */
+export const COUNTER_LIFT = 1;
+export const COUNTER_HEIGHT = 14;
+
 const COLORS: Record<BudgetState, string> = { ok: '#9fd39a', warn: '#ffd27a', over: '#ff7b6b' };
 const MB = 1024 * 1024;
 
@@ -134,14 +142,18 @@ export class PerfOverlay {
       Object.assign(this.el.style, {
         top: 'auto',
         left: '50%',
-        bottom: 'calc(env(safe-area-inset-bottom, 0px) + 2px)',
+        bottom: `calc(env(safe-area-inset-bottom, 0px) + ${COUNTER_LIFT}px)`,
         transform: 'translateX(-50%)',
-        padding: '1px 6px',
-        font: '11px/1.3 ui-monospace,monospace',
+        boxSizing: 'border-box',
+        height: `${COUNTER_HEIGHT}px`,
+        padding: '0 6px',
+        font: `11px/${COUNTER_HEIGHT}px ui-monospace,monospace`,
         background: 'rgba(0,0,0,.45)',
       });
       // Markers on the bottom edge keep clear of it while it shows (#393 review: it hid the
-      // arrow of a bottom-edge marker), as they do of the HUD's cards.
+      // arrow of a bottom-edge marker), as they do of the HUD's cards. It is low and short
+      // enough (`COUNTER_LIFT`, `COUNTER_HEIGHT`) that it never takes their place: a preview
+      // aid, it must not change where the game's markers go (#393 review, (b)).
       this.el.dataset.keepClear = '';
     }
     this.el.addEventListener('pointerdown', this.onTap);

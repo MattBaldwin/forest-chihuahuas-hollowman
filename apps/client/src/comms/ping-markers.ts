@@ -78,6 +78,11 @@ export const RING_STEM_MAX = 40;
 /** Room kept round a marker on the screen's edge, besides its disc, from the controls, CSS px. */
 const EDGE_CLEAR_GAP = 8;
 /**
+ * How far above the safe area's bottom a marker on the bottom edge, its disc and the gap kept
+ * round it, reaches, CSS px: anything lower never moves it (the preview's counter, #393).
+ */
+export const BOTTOM_EDGE_CLEAR = EDGE - BADGE_HALF - EDGE_CLEAR_GAP;
+/**
  * #296 round 10 review: a ring marker's disc rises straight up off the body, its stem growing,
  * when it would cover the local player or a touch control; never longer than this, CSS px (past
  * it, the edge form).
