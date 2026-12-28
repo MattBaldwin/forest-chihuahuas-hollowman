@@ -248,6 +248,8 @@ export function createGameScene({
   /** The camera's look direction for the fade's crosshair window, reused every frame. */
   const lookScratch = new Vector3();
   const chestScratch = new Vector3();
+  const headScratch = new Vector3();
+  const faceScratch = new Vector3();
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
   let lighting: SceneLighting | null = null;
   let campfire: CampfireView | null = null;
@@ -537,7 +539,7 @@ export function createGameScene({
       const view = new PlayerView(rigs);
       view.groundAt = groundAt;
       view.bodiesNear = () => foesOf(id);
-      view.swingAim = (strike, closing) =>
+      view.swingAim = (strike, closing, keep) =>
         aimStrike(
           strike,
           view.root.position,
@@ -545,6 +547,7 @@ export function createGameScene({
           foesOf(id),
           session?.mirror.get(id)?.combat?.body?.height,
           closing,
+          keep,
         );
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
@@ -1290,6 +1293,8 @@ export function createGameScene({
       const eye = camera.camera.position;
       const self = session?.welcome?.entityId;
       const downed = self !== undefined && session?.mirror.get(self)?.combat?.action === 'DEFEATED';
+      const mine = self === undefined ? undefined : fighters.get(self)?.character;
+      const face = mine?.headAt(faceScratch) ? faceScratch : undefined;
       for (const f of fighters.values()) {
         if (f.id === self || !f.character) continue;
         const entity = session?.mirror.get(f.id);
@@ -1302,7 +1307,8 @@ export function createGameScene({
         } else if (local && !shot && !directed) {
           const tall = entity.combat?.body?.height ?? PLAYER_HEIGHT;
           const chest = f.character.chestAt(chestScratch) ? chestScratch : undefined;
-          to = enemyOpacity(f.root.position, tall, eye, local, downed, chest);
+          const head = f.character.headAt(headScratch) ? headScratch : undefined;
+          to = enemyOpacity(f.root.position, tall, eye, local, downed, chest, head, face);
           const action = entity.combat?.action;
           // Until the arm is back: who has just hurt the player must not melt away as they do.
           if (action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK' || f.character.swinging)

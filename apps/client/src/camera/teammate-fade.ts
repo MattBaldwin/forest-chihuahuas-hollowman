@@ -71,6 +71,13 @@ const OVER = [-0.1, 0.15] as const;
 /** Where the player's body has to be seen: the hips, and what is left of that lying down (m). */
 const HIPS = 0.9;
 const LYING = 0.25;
+/**
+ * Someone's head is over the player's head when it is so near the line there from the camera (m, at
+ * a person's height); from the second on it is beside it.
+ */
+const OVER_HEAD = [0.2, 0.4] as const;
+/** ... and nearer to the camera than theirs, by this share of the way (cheek by cheek hides nothing). */
+const BEFORE_HEAD = [0.95, 0.99] as const;
 /** Who bends over one who lies there stands right beside them: up to this share of the way. */
 const OVER_ONE_LYING = 0.95;
 
@@ -78,7 +85,9 @@ const OVER_ONE_LYING = 0.95;
  * How solid an enemy of `height` metres standing at `feet` is drawn, for a camera at `eye` and the
  * local `player`'s feet; `down`: the player lies there. Only who stands between the two, or right
  * at the camera, fades: anyone else is in the fight. `chest`: where that is drawn. One who bends far
- * over covers the player with their back while their feet are well beside the line.
+ * over covers the player with their back while their feet are well beside the line. `head` and
+ * `face`: where their head is drawn, and the player's: seen from above, a tall one beside the player
+ * has it right over that, with back and feet well clear.
  */
 export function enemyOpacity(
   feet: Point,
@@ -87,12 +96,34 @@ export function enemyOpacity(
   player: Point,
   down: boolean,
   chest: Point = feet,
+  head?: Point,
+  face?: Point,
 ): number {
   const wide = Math.max(1, height / PERSON);
   const own = covering(feet, feet.y + height, wide, eye, player, down);
   // (No higher than its back: it is that which is over them.)
   const bent = chest === feet ? 1 : covering(chest, feet.y + height, wide, eye, player, down);
-  return ENEMY_FLOOR + (1 - ENEMY_FLOOR) * Math.min(own, bent);
+  const over = head && face ? headClear(head, wide, eye, face) : 1;
+  return ENEMY_FLOOR + (1 - ENEMY_FLOOR) * Math.min(own, bent, over);
+}
+
+/** 0: a head at `head` hides the one at `face` from `eye`; 1: it does not. */
+function headClear(head: Point, wide: number, eye: Point, face: Point): number {
+  const x = head.x - eye.x;
+  const y = head.y - eye.y;
+  const z = head.z - eye.z;
+  const px = face.x - eye.x;
+  const py = face.y - eye.y;
+  const pz = face.z - eye.z;
+  const length = px * px + py * py + pz * pz;
+  if (length < 1e-6) return 1;
+  const along = (x * px + y * py + z * pz) / length;
+  if (along <= 0) return 1;
+  const off = Math.hypot(x - px * along, y - py * along, z - pz * along) / wide;
+  return Math.max(
+    smooth(OVER_HEAD[0], OVER_HEAD[1], off),
+    smooth(BEFORE_HEAD[0], BEFORE_HEAD[1], along),
+  );
 }
 
 /** 0: a body at `at` with its top at `top` hides the player, or is right at the camera; 1: clear. */

@@ -47,6 +47,15 @@ const ROUND = 17;
 const ROUND_LEAVES = 0.035;
 /** The steps a gap that may still close is tried in. */
 const CLOSING_STEPS = 4;
+/** Whoever the sim hits a tick later comes after all it hits in this one (rad). */
+const PAST_ANYONE = 2 * Math.PI;
+/** A blow this wide goes across (rad); a narrower one comes down. */
+const SWEEPS = 1.2;
+
+/** So much further round to each side whoever it is on its way to may stand (rad). */
+const HOLDS_ON = 0.35;
+
+const wider = { arc: 0 };
 
 const found: SwingTarget = {
   distance: 0,
@@ -56,6 +65,7 @@ const found: SwingTarget = {
   radius: undefined,
   id: undefined,
   late: 0,
+  onward: undefined,
 };
 
 /**
@@ -64,6 +74,9 @@ const found: SwingTarget = {
  *
  * `closing`: the attacker may still come this much nearer before the blow lands (m); one that needs
  * some of it to hit gets the distance it will have then.
+ *
+ * `keep`: whom the swing is on its way to already. One who walks to the edge of it stays its target a
+ * little past that: the sim may still hit them, and a swing that let go would have passed them by.
  */
 export function aimStrike(
   strike: Strike,
@@ -72,11 +85,17 @@ export function aimStrike(
   targets: Iterable<AimTarget>,
   height = HEIGHT,
   closing = 0,
+  keep?: number,
 ): SwingTarget | null {
   let best: SwingTarget | null = null;
+  let least = Infinity;
+  /** How far round stands the last it goes through, and how many it does. */
+  let last = Infinity;
+  let struck = 0;
   /** How far round to the side it comes from another stands whom it goes through first (rad). */
   let first = -Infinity;
   const side = strike.sweep ?? 1;
+  const across = strike.sweep !== undefined && strike.arc >= SWEEPS;
   const shoulderY = from.y + height * DEFAULT_COMBAT.strikeHeightFraction;
   const origin = { x: from.x, y: shoulderY, z: from.z };
   const { reach, hitRadius } = strike as ResolvedAttack;
@@ -106,11 +125,22 @@ export function aimStrike(
         if (sweepStrike(origin, strike as ResolvedAttack, simYaw, i, box, DEFAULT_COMBAT))
           after = i;
     }
+    if (after < 0 && across && t.id !== undefined && t.id === keep) {
+      Object.assign(wider, strike).arc = strike.arc + 2 * HOLDS_ON;
+      box.x = x;
+      box.z = z;
+      if (sweepStrike(origin, wider as ResolvedAttack, simYaw, 0, box, DEFAULT_COMBAT)) after = 0;
+    }
     if (after < 0) continue;
     const bearing = Math.atan2(-dx, -dz) - simYaw;
     const round = Math.atan2(Math.sin(bearing), Math.cos(bearing));
     if (after === 0 && nearer === 0) first = Math.max(first, round * side);
-    if (best && distance >= found.distance) continue;
+    // Of several it is drawn at the first in its way: the others come after, and it goes on to them.
+    struck++;
+    last = Math.min(last, round * side);
+    const way = after * PAST_ANYONE - round * side;
+    if (best && (across ? way >= least : distance >= found.distance)) continue;
+    least = way;
     found.distance = Math.max(0, distance - nearer);
     found.bearing = round;
     found.after = after * TICK_S;
@@ -123,6 +153,7 @@ export function aimStrike(
   // The sim is through the first of them as it lands; the weapon drawn is only there a moment before
   // it gets to the nearest. It gets there that much later, and each is hit as it is touched.
   if (best) {
+    found.onward = across && struck > 1 ? last * side : undefined;
     const before = (first - best.bearing * side) / ROUND;
     // (Within the strike: a blow drawn after it would skip its own follow-through.)
     const latest = strike.active * TICK_S - ROUND_LEAVES;

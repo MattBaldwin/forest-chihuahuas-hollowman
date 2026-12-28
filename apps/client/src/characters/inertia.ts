@@ -18,6 +18,8 @@ const PER_RADIAN = 0.12;
 const LONGEST = 0.32;
 /** The most a switch carries of a bone's speed (rad, as if it ran on for the whole join). */
 const MAX_CARRY = 5;
+/** How evenly an `even` join goes (0: from rest to rest .. 1: at one speed). */
+const EVEN = 1;
 
 const q = new Quaternion();
 const p = new Quaternion();
@@ -68,6 +70,8 @@ export class Inertializer {
   private onward = false;
   private requestedOnward = false;
   private requestedFixed = false;
+  private even = false;
+  private requestedEven = false;
   private longest = LONGEST;
 
   constructor(
@@ -98,6 +102,7 @@ export class Inertializer {
    * the speed of a body standing in a hit pause, it had to make its whole way up in two frames.
    * `longest`: the most a far way may stretch it to (s); back to standing there is no hurry.
    * `fixed`: it takes `seconds` however far it has to go (a blow is due); else the further, the longer.
+   * `even`: at much the same speed all the way: over a few frames, or the middle one has most of it.
    */
   request(
     seconds: number,
@@ -106,7 +111,9 @@ export class Inertializer {
     onward = false,
     fixed = false,
     longest = LONGEST,
+    even = false,
   ): void {
+    this.requestedEven = even;
     this.longest = longest;
     this.requestedFixed = fixed || onward;
     this.requestedOnward = onward;
@@ -160,6 +167,7 @@ export class Inertializer {
     this.seconds = this.requested;
     this.broken = this.requestedBroken;
     this.onward = this.requestedOnward;
+    this.even = this.requestedEven;
     let furthest = 0;
     // The difference is measured where the old motion would be this frame.
     // (With no motion to run on with, it sets off at once.)
@@ -250,7 +258,9 @@ export class Inertializer {
       const u = Math.min(1, Math.max(0, this.t / seconds));
       if (u >= 1) continue;
       const u3 = u * u * u;
-      const a = 1 - u3 * (10 - 15 * u + 6 * u * u);
+      const a = this.even
+        ? 1 - u * (EVEN + (1 - EVEN) * u * (3 - 2 * u))
+        : 1 - u3 * (10 - 15 * u + 6 * u * u);
       const c = seconds * (u - u3 * (6 - 8 * u + 3 * u * u));
       const b = bones[i]!;
       const f = i * STRIDE;

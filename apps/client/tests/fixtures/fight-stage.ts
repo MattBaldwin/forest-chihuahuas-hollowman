@@ -169,7 +169,7 @@ export async function fightStage(stage: Stage) {
       const view = new PlayerView(rigs);
       view.groundAt = () => 0;
       view.bodiesNear = () => foesOf(id);
-      view.swingAim = (strike, closing) =>
+      view.swingAim = (strike, closing, keep) =>
         aimStrike(
           strike,
           view.root.position,
@@ -177,6 +177,7 @@ export async function fightStage(stage: Stage) {
           foesOf(id),
           session.mirror.get(id)?.combat?.body?.height,
           closing,
+          keep,
         );
       view.setAppearance(e.kind === 'PLAYER' ? appearance : HOLLOWED_STAND_IN);
       if (e.kind !== 'PLAYER' && e.combat?.body)
