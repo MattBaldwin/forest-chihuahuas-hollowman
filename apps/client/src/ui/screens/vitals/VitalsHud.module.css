@@ -29,8 +29,10 @@
   border-radius: var(--hud-panel-radius);
   pointer-events: none;
   opacity: 1;
+  visibility: visible;
   transition:
     opacity 600ms ease,
+    visibility 0s linear 0s,
     border-color 300ms ease;
 }
 
@@ -46,9 +48,16 @@ section.vitals {
   width: 188px;
 }
 
-/* Full health, rested, nothing near: fade out, as #91's HUD does. */
+/* Full health, rested, nothing near: fade out, as #91's HUD does, then hidden, never a ghost (as
+   the XP bar). The owner's iPhone (WebKit) kept a pale square with a shadow on the sky where
+   the card had faded: a hidden card is not painted or composited at all. */
 .vitals[data-shown='false'] {
   opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 600ms ease,
+    visibility 0s linear 600ms,
+    border-color 300ms ease;
 }
 
 .vitals[data-low='true'] {

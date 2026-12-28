@@ -314,8 +314,9 @@ describe('the prompt', () => {
     expect(html).not.toMatch(/>Gather/); // shown on Use; the accessible name keeps it
     expect(html).not.toContain('<kbd');
     expect(html).toContain('left:100px;top:200px');
-    // The box and its pointer are one path.
-    expect(html.match(/<path /g)).toHaveLength(1);
+    // The box and its pointer are one path (under it, its shadow: copies of that same outline).
+    const shadows = html.match(/<path class="carved-shadow"/g) ?? [];
+    expect((html.match(/<path /g) ?? []).length - shadows.length).toBe(1);
     expect(html).toContain('data-pointer="TAIL"');
     // No tag on the object: on touch, Use alone says it; the tag is only laid out, unseen and
     // out of reach, to be measured (#296 round 4).

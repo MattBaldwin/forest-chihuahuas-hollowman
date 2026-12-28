@@ -20,7 +20,7 @@ import {
   sameRef,
 } from '../../state/interaction-store';
 import { playerBox, setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
-import { CarvedEdge } from '../carved/CarvedEdge';
+import { CarvedEdge, CarvedShadow } from '../carved/CarvedEdge';
 import { TAG_CHISEL } from '../carved/carved-edge';
 import { safeInsets } from '../../camera/safe-insets';
 import { placeLearnt, type Box } from './learnt-place';
@@ -248,6 +248,7 @@ export function InteractPromptView({
           aria-hidden="true"
           data-testid={ghost ? undefined : 'interact-tag-shape'}
         >
+          <CarvedShadow d={tagPath(spot, 6, TAG_CUT)} blur={3} />
           <path
             d={tagPath(spot, 6, TAG_CUT)}
             data-pointer={spot.pointer}

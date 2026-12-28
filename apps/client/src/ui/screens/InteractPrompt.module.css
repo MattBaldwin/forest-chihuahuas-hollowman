@@ -109,17 +109,23 @@
   pointer-events: none;
 }
 
-.shape path {
+.shape path:not(:global(.carved-shadow)) {
   fill: var(--hud-panel-bg, rgb(17 23 29 / 92%));
   /* #296 round 4: the same amber as the ring on the object and the Use button, so the three read
      as one; grey when the player can't do it (a tool is missing). */
   stroke: rgb(255 196 92 / 75%);
   stroke-width: 1.25;
   stroke-linejoin: round;
-  filter: drop-shadow(0 2px 6px rgb(0 0 0 / 45%));
 }
 
-.shape path[data-blocked='true'] {
+/* Its shadow is `CarvedShadow` (no CSS filter: see `.carved-edge` in global.css); a little
+   deeper than a panel's, as the old filter was. */
+.shape :global(.carved-shadow) {
+  fill: rgb(0 0 0 / 45%);
+  stroke: none;
+}
+
+.shape path[data-blocked='true']:not(:global(.carved-shadow)) {
   stroke: rgb(201 216 230 / 28%);
 }
 

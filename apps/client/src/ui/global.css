@@ -120,10 +120,20 @@ button {
   box-shadow: none !important;
 }
 
+/*
+ * The shadow is drawn in the shape itself (`CarvedShadow`: a blurred copy of the carved path,
+ * under it), not with a CSS filter. On the owner's iPhone (WebKit) the filter showed a faint square halo
+ * round the rough edge, and a pale square with a shadow stayed where a card had faded: a filter
+ * on the SVG paints a square region on a layer of its own.
+ */
 .carved-edge {
   overflow: visible;
   pointer-events: none;
-  filter: drop-shadow(0 2px 5px rgb(0 0 0 / 35%));
+}
+
+.carved-shadow {
+  fill: rgb(0 0 0 / 35%);
+  stroke: none;
 }
 
 .carved > .carved-edge {
@@ -136,7 +146,7 @@ button {
   position: absolute;
 }
 
-.carved-edge path {
+.carved-edge path:not(.carved-shadow) {
   fill: var(--carve-fill, var(--hud-panel-bg));
   stroke: var(--carve-stroke, var(--hud-panel-border));
   stroke-linejoin: round;

@@ -200,7 +200,7 @@ for (const [orientation, viewport] of [
         const alpha = (c: string) => (c.startsWith('rgba') ? parseFloat(c.split(',')[3]!) : 1);
         // A carved button (#336 round 7) draws its fill in its carved shape, not its background.
         const fill = (id: string) => {
-          const path = q(id).querySelector(':scope > .carved-edge path');
+          const path = q(id).querySelector(':scope > .carved-edge path:not(.carved-shadow)');
           return path ? getComputedStyle(path).fill : bg(id);
         };
         const centred = (id: string) => {
@@ -214,7 +214,9 @@ for (const [orientation, viewport] of [
           // The sheet is drawn by its carved shape (#296 round 6): that is the panel.
           panel: alpha(
             getComputedStyle(
-              document.querySelector('[data-testid="menu-scrim"] > .carved-edge path')!,
+              document.querySelector(
+                '[data-testid="menu-scrim"] > .carved-edge path:not(.carved-shadow)',
+              )!,
             ).fill,
           ),
           scrim: alpha(bg('menu-scrim')),

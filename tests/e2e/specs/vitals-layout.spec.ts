@@ -277,7 +277,7 @@ for (const [orientation, width, height, insets] of [
     expect(tired.x - (bar.x + bar.w), '"Too tired" after the track').toBeGreaterThanOrEqual(4);
     // Its one ring is its carved shape's edge (#296 round 6).
     const pill = await page.getByTestId('health-lost').evaluate((el) => {
-      const path = el.querySelector('.carved-edge path');
+      const path = el.querySelector('.carved-edge path:not(.carved-shadow)');
       return {
         border: parseFloat(getComputedStyle(el).borderTopWidth),
         ring: path ? parseFloat(getComputedStyle(path).strokeWidth) : 0,
