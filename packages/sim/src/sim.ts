@@ -76,7 +76,7 @@ import {
   type CombatMotion,
   type ResolvedAttack,
 } from './combat/combat';
-import type { Body } from './combat/bodies';
+import { passableKind, type Body } from './combat/bodies';
 import { DEFAULT_COMBAT, type CombatConfig } from './combat/config';
 import { createWeaponLookup, resolveAttack } from './combat/weapons';
 import { createComponents, setVec3 } from './components';
@@ -1845,7 +1845,7 @@ export function createSim(options: SimOptions): Sim {
       areaWeakness: def.areaWeakness,
       hitbox: { radius, height },
       weight: def.body.weight,
-      passable: def.flight !== undefined,
+      passable: def.flight !== undefined || passableKind(kind),
       xpTier: def.xpTier,
     });
     // A body the character controller moves: every static collider stops it. A flier (#47) has

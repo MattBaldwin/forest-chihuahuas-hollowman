@@ -1046,8 +1046,14 @@ export function createGameScene({
         launch?.mode === 'SINGLE_PLAYER',
         location.search,
       );
-      const standIns = (others ? [...BODY_FRAMES, ...BODY_FRAMES] : []).map((bodyFrame, i) => {
-        const view = new PlayerView(loadedRigs);
+      // The trial's own body faded besides (#310): a teammate in the way of the view fades from the
+      // first frame on, and that see-through program is not one of the old bodies'.
+      const dressed = trial && rigs && rigs !== loadedRigs ? rigs : null;
+      const bodies = [...BODY_FRAMES, ...BODY_FRAMES, ...(dressed ? BODY_FRAMES : [])];
+      const standIns = (others ? bodies : []).map((bodyFrame, i) => {
+        const view = new PlayerView(
+          i < 2 * BODY_FRAMES.length ? loadedRigs : (dressed ?? loadedRigs),
+        );
         view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
         view.root.traverse((o) => {
           o.castShadow = true;
