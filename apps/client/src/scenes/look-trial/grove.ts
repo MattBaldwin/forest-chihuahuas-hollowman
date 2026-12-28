@@ -1,5 +1,14 @@
 import { createRng, type Rng } from '@fch/shared';
-import { CAMP, CAMPSITE, clearing, darkness, rough, TOWER, trailDistance } from './layout';
+import {
+  CAMP,
+  CAMPSITE,
+  clearing,
+  darkness,
+  rough,
+  STANDING,
+  TOWER,
+  trailDistance,
+} from './layout';
 
 /** A tree by its kind: 0–2 broad, 3–4 birch, then conifers: 5 full, 6 old, 7 young. */
 export interface Tree {
@@ -37,7 +46,8 @@ export function grove(rng: Rng = createRng('look-trial/forest')): Tree[] {
   // The trees that make the picture, by hand: a gateway, pale trunks for rhythm, dark flanks.
   plant(1, -5.4, -9.5, 1.05, 0.4);
   plant(3, -3.5, -15.6, 1, 2);
-  plant(4, -4.7, -17.2, 0.95, 4);
+  // Whoever waits at the bend looks past this one, half hidden from the fire.
+  plant(4, STANDING.x - 0.12, STANDING.z + 0.85, 1.08, 4);
   plant(0, 8.6, -9.4, 1, 1.1);
   plant(3, 9.9, -13.4, 0.92, 5);
   plant(2, 12.6, -15.5, 1.05, 2.2);

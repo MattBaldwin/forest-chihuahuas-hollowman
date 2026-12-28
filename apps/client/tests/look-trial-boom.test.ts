@@ -149,7 +149,7 @@ it('stays in between two pines three metres apart', () => {
 
 it('keeps out from behind a tent, and looks over what is low', () => {
   const at = { x: 0, z: 0, yaw: 0.5, size: 1 };
-  const row = rowOf(at, 0, [1.1, 1.7, 1.6]);
+  const row = rowOf(at, 0, [1.1, 1.5, 1.6]);
   // Along its ridge, which runs the way it is turned.
   const end = row.at(-1)!;
   expect(Math.atan2(end.x, end.z)).toBeCloseTo(0.5, 5);

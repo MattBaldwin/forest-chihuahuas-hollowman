@@ -18,6 +18,30 @@ export interface SetPiece {
   glass?: BufferGeometry;
 }
 
+/** What the deck shows to someone right below it: its boards, the joists they lie on, two beams. */
+function underside(
+  b: Builder,
+  top: (x: number, y: number, z: number) => Vector3,
+  dark: Color,
+  pale: Color,
+): void {
+  const rng = createRng('look-trial/tower/under');
+  const tone = (k: Color, m: number) => k.clone().multiplyScalar(m * rng.float(0.75, 1.2));
+  for (let i = 0; i < 15; i++) {
+    const x = -3.64 + i * 0.52;
+    // Only their lower faces show.
+    const [k, up] = [tone(pale, 0.62), V(0, -1, 0)];
+    const at = (dx: number, z: number) => b.vertex(top(x + dx, 0.05, z), up, k, dx * 2, z * 0.6);
+    b.quad(at(-0.235, -3.86), at(0.235, -3.86), at(0.235, 3.86), at(-0.235, 3.86));
+  }
+  for (let i = 0; i < 9; i++) {
+    const z = -3.7 + i * 0.925;
+    plank(b, top(-3.9, -0.12, z), top(3.9, -0.12, z), 0.15, 0.28, tone(pale, 0.95));
+  }
+  for (const x of [-2.15, 2.15])
+    plank(b, top(x, -0.42, -4), top(x, -0.42, 4), 0.32, 0.34, tone(dark, 1.15));
+}
+
 /** A fire lookout, `H` metres to its deck, its legs spread, one side sagging. */
 export function tower(H = 18.2): SetPiece {
   const rng = createRng('look-trial/tower');
@@ -67,16 +91,17 @@ export function tower(H = 18.2): SetPiece {
       tone(pale),
     );
   }
-  for (const z of [-2.2, 0, 2.2])
-    plank(wood, top(-3.8, -0.02, z), top(3.8, -0.02, z), 0.3, 0.34, tone(dark));
-  // Boards laid under the joists.
+  // The rest of the tower keeps the tones it had when there were three more beams here.
+  for (let i = 0; i < 3; i++) rng.next();
+  underside(wood, top, dark, pale);
+  // Black behind them, or the sky shows through every gap.
   const shut = [
     [-3.88, -3.88],
     [3.88, -3.88],
     [3.88, 3.88],
     [-3.88, 3.88],
   ].map(([x, z]) =>
-    wood.vertex(top(x!, -0.2, z!), V(0, -1, 0), dark.clone().multiplyScalar(0.16), x!, z!),
+    wood.vertex(top(x!, 0.1, z!), V(0, -1, 0), dark.clone().multiplyScalar(0.16), x!, z!),
   );
   wood.quad(shut[0]!, shut[1]!, shut[2]!, shut[3]!);
   wood.quad(shut[3]!, shut[2]!, shut[1]!, shut[0]!);
