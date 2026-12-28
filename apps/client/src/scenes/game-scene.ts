@@ -375,6 +375,9 @@ export function createGameScene({
   /** Whom the picture makes room for: the nearest, whoever they strike at, and the next. */
   const nearest = new Trading<EntityId>();
   const next = new Trading<EntityId>();
+  /** How tall someone is (m), if their kind says so. */
+  const tallness = (id: EntityId | null): number | undefined =>
+    id === null ? undefined : session?.mirror.get(id)?.combat?.body?.height;
   /**
    * Whether the camera takes its fighting view. Notes who the player trades blows with: swinging or
    * dodging with someone near, and for a moment after.
@@ -431,6 +434,8 @@ export function createGameScene({
       }
     cameraInput.foe = facing === null ? null : fighters.get(facing)?.root.position;
     cameraInput.other = next.with === null ? null : fighters.get(next.with)?.root.position;
+    cameraInput.foeTall = tallness(facing);
+    cameraInput.otherTall = tallness(next.with);
     const leaving =
       framing.leaving(framingView.buttons) && !swinging && !dodging && near > CHASED * CHASED;
     fightView.update(
