@@ -38,6 +38,8 @@ const REMEMBERS = 2.5;
 const LENS = [0.9, 1.5] as const;
 /** How fast it goes, and comes back (1/s). */
 const GOES = 4.5;
+/** Upright the view is narrow, and a metre aside is a third of the picture: gently. */
+const GOES_UPRIGHT = 2.2;
 const COMES_BACK = 1.6;
 
 const smooth = (a: number, b: number, v: number): number => {
@@ -51,6 +53,8 @@ export class ClearSide {
   /** Of each: how far to the buttons' side of the player, how far towards the camera; top; half its breadth. */
   private readonly who = new Float64Array(MOST * 4);
   private count = 0;
+  /** The phone is held upright. */
+  upright = false;
   private wide = PLAYER;
   private high = SHOWS;
   /** How much was hidden from each place lately, dying away: two who strike in turns are both there. */
@@ -116,7 +120,8 @@ export class ClearSide {
         by[2] = best * EVERY;
       }
     }
-    const rate = by[2]! > by[0]! ? GOES : COMES_BACK;
+    const goes = this.upright ? GOES_UPRIGHT : GOES;
+    const rate = by[2]! > by[0]! ? goes : COMES_BACK;
     const off = by[0]! - by[2]!;
     const pull = by[1]! + rate * off;
     const fade = Math.exp(-rate * dt);

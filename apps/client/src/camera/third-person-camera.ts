@@ -96,6 +96,12 @@ const FIGHT_OUT = 4;
 /** How fast the picture makes room, and out of a dodge, with the leap and not after it (1/s). */
 const MAKE_ROOM = 5.5;
 const MAKE_ROOM_FAST = 30;
+/**
+ * With two or more to make room for, whom it is made for changes with every blow: then the picture goes
+ * slower (1/s), and not at all for less than this (NDC). It slid half a screen over and back in a second (#372).
+ */
+const ROOM_FOR_SEVERAL = 3;
+const NOT_FOR_LESS = 0.12;
 /** How soon a sprint counts as one (1/s). */
 const SPRINT_RATE = 12;
 /** One out of the picture this long gets no more room (s). */
@@ -350,6 +356,8 @@ export class ThirdPersonCamera {
   private readonly thumbs: Thumbs = { ...THUMBS.sideways };
   /** How far the picture has slid to the right and up (NDC), and how fast (1/s). */
   private readonly slid = new Float64Array(2);
+  /** Where it slides to (NDC). */
+  private readonly slides = new Float64Array(1);
   private readonly lifted = new Float64Array(1);
   /** The room above has been made once for this dodge, and is coming back. */
   private spent = false;
@@ -406,6 +414,7 @@ export class ThirdPersonCamera {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.portraitTarget = portraitAmount(aspect);
+    this.clear.upright = this.portraitTarget > 0.5;
     if (!this.aspectKnown) {
       this.aspectKnown = true;
       this.blendTo(this.portraitTarget);
@@ -565,7 +574,16 @@ export class ThirdPersonCamera {
     const quick = MAKE_ROOM + (MAKE_ROOM_FAST - MAKE_ROOM) * hurry;
     // Out of the way for a leap, the player is soon back in the middle.
     const back = past === 0 ? MAKE_ROOM : input.striking ? BACK_IN : BACK_LEFT;
-    this.make(this.slid, want[0]!, quick, back, dt);
+    const { slides } = this;
+    const several = input.other ? 1 - hurry : 0;
+    if (Math.abs(want[0]! - slides[0]!) > NOT_FOR_LESS * several) slides[0] = want[0]!;
+    this.make(
+      this.slid,
+      slides[0]!,
+      quick + (ROOM_FOR_SEVERAL - quick) * several,
+      back + (ROOM_FOR_SEVERAL - back) * several,
+      dt,
+    );
     this.raise(want[1]!, past !== 0, half, dt);
     this.room.down[2] = dt;
     this.room.up[0] = this.lifted[0]!;

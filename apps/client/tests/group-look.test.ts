@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FightFraming, type FramingView } from '../src/camera/fight-framing';
 import { GroupLook, NO_RETURN } from '../src/camera/group-look';
@@ -122,5 +123,37 @@ describe('the view with several round the player, upright', () => {
     // Nobody strikes any more: the nearest.
     for (let i = 0; i < 600; i++) now = tell(false, false);
     expect(now).toBe(false);
+  });
+});
+
+describe('the picture with several to make room for, upright', () => {
+  it('does not swing over and back as the second one to be seen changes', () => {
+    const cam = new ThirdPersonCamera();
+    cam.setAspect(390 / 844);
+    const foe = { x: 0.8, y: 0, z: -0.9 };
+    // One comes in at the buttons' side, the other stands at the player's left.
+    const others = [
+      { x: 0.9, y: 0, z: 0.5 },
+      { x: -1.2, y: 0, z: 0.2 },
+    ];
+    const focus = { x: 0, y: 0, z: 0 };
+    const input: CameraInput = { focus, yaw: 0, pitch: 0, aiming: false, side: 1, fighting: true };
+    input.foe = foe;
+    const at = new Vector3();
+    let last = 0;
+    let gone = 0;
+    for (let i = 0; i < 6 * 60; i++) {
+      input.other = others[Math.floor(i / 30) % 2]!;
+      cam.update(input, 1 / 60);
+      cam.camera.updateMatrixWorld(true);
+      const x = at.set(0, 1, 0).project(cam.camera).x;
+      if (i > 120) {
+        // (In half widths of the picture, a second.)
+        expect(Math.abs(x - last) * 60, `picture ${i}`).toBeLessThan(0.4);
+        gone += Math.abs(x - last);
+      }
+      last = x;
+    }
+    expect(gone, 'to and fro in four seconds').toBeLessThan(0.9);
   });
 });

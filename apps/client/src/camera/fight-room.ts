@@ -37,6 +37,8 @@ const HAIR = 1.8;
 const EDGE = 0.95;
 /** The player: how far to a side of the middle, and how high their hair may go. */
 const PLAYER_ASIDE = 0.48;
+/** …with a second one to be seen: room for the one is taken from the other. */
+const PLAYER_AMONG = 0.3;
 /** …and in a leap, for as long as that lasts. */
 const PLAYER_LEAPS = 0.6;
 const PLAYER_TOP = 0.86;
@@ -145,7 +147,8 @@ export class FightRoom {
     if (!foe) return;
     const sin = from[3]!;
     const cos = from[4]!;
-    const aside = PLAYER_ASIDE + (PLAYER_LEAPS - PLAYER_ASIDE) * this.leap[0]!;
+    const calm = other ? PLAYER_AMONG : PLAYER_ASIDE;
+    const aside = calm + (PLAYER_LEAPS - calm) * this.leap[0]!;
     // The player's own room first: it bounds the others'.
     this.place(side, player);
     // (0.9 m up is a third of the way from knees to hair.)
