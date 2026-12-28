@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 
 /*
@@ -14,6 +14,9 @@ const KINDS = [
   { foe: 'enemy.hollowed', foes: [{ ahead: 2.4, right: 0 }] },
   { foe: 'enemy.bark-skin', foes: [{ ahead: 1.35, right: 0 }] },
 ];
+
+// The models load here, not on the first case's time.
+beforeAll(async () => (await fightStage(KINDS[0]!)).dispose());
 
 describe.each(KINDS)('$foe winds up', ({ foe, foes }) => {
   it('with its head up and its hand over its shoulder', async () => {
