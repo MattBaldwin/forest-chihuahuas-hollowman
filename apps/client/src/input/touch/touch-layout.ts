@@ -615,3 +615,45 @@ export function nameBesideUseWidth(
     : use.x - use.size / 2 - USE_NAME_GAP - (home.x + ring + USE_NAME_RING_GAP);
   return Math.floor(Math.min(USE_NAME_MAX, room));
 }
+
+/** A box on screen, px. */
+export interface NameBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Space kept between the name beside Use and the player's drawn body, px. */
+export const USE_NAME_PLAYER_GAP = 8;
+/** The narrowest the name beside Use is made to keep off the player, px; narrower goes above. */
+export const USE_NAME_MIN = 64;
+/** The tallest the name beside Use is taken to be (three balanced lines), px. */
+export const USE_NAME_TALL = 56;
+
+/**
+ * Where the name beside Use goes, kept off the player's drawn body (#393, the supervisor: upright
+ * in a fight, "Camp fire · 12 min left" lay across the player; the room to the stick's ring was
+ * kept, the player was not). Beside Use while the room between Use and the player (less a gap) is
+ * at least `USE_NAME_MIN`, narrowed to it so a long name wraps onto more lines; otherwise above
+ * Use. `player`: the local player's box on screen this frame (null: not drawn). Only for the name
+ * beside Use (upright, or sideways unarmed); `max` is its usual widest (`nameBesideUseWidth`).
+ */
+export function nameClearOfPlayer(
+  use: NameBox,
+  max: number,
+  player: NameBox | null,
+  mirror: boolean,
+): { place: 'BESIDE' | 'ABOVE'; width: number } {
+  if (!player) return { place: 'BESIDE', width: max };
+  const mid = (use.top + use.bottom) / 2;
+  const top = mid - USE_NAME_TALL / 2;
+  const bottom = mid + USE_NAME_TALL / 2;
+  if (player.bottom <= top || player.top >= bottom) return { place: 'BESIDE', width: max };
+  const room = mirror
+    ? player.left - USE_NAME_PLAYER_GAP - (use.right + USE_NAME_GAP)
+    : use.left - USE_NAME_GAP - (player.right + USE_NAME_PLAYER_GAP);
+  if (room >= max) return { place: 'BESIDE', width: max };
+  if (room >= USE_NAME_MIN) return { place: 'BESIDE', width: Math.floor(room) };
+  return { place: 'ABOVE', width: Math.min(max, USE_NAME_MAX) };
+}

@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useComms } from '../../comms/comms-store';
 import { installTouchGuards } from '../../input/touch/browser-guards';
 import { useInputMode, watchInputMode, type InputMode } from '../../input/touch/input-mode';
@@ -20,6 +28,7 @@ import {
   STICK_SIDE_COMMIT_MS,
   stickHome,
   nameBesideUseWidth,
+  nameClearOfPlayer,
   TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
   useIcon,
@@ -32,7 +41,7 @@ import {
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
 import { lightShown } from '../../state/light-shown';
-import { useNameOnUse } from '../../state/tag-store';
+import { playerBox, useNameOnUse } from '../../state/tag-store';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { CANT, selectUnaffordable, useTouchContext } from './touch-context';
@@ -489,24 +498,15 @@ export function TouchOverlay() {
               </span>
             )}
             {use && (useNameNow ?? leavingName) && (
-              <span
+              <UseName
                 key={useNameNow ? 'name' : 'leaving'}
-                className={styles.useName}
-                data-leaving={useNameNow ? undefined : 'true'}
-                data-testid={useNameNow ? 'touch-use-name' : undefined}
-                style={{
-                  maxWidth: nameBesideUseWidth(
-                    layout,
-                    vp,
-                    mirror,
-                    { x, size },
-                    stickScale,
-                    orientation,
-                  ),
-                }}
+                leaving={!useNameNow}
+                mirror={mirror}
+                beside={orientation === 'PORTRAIT' || corner}
+                max={nameBesideUseWidth(layout, vp, mirror, { x, size }, stickScale, orientation)}
               >
                 {useNameNow ?? leavingName}
-              </span>
+              </UseName>
             )}
           </div>
         );
@@ -535,4 +535,59 @@ function useLeavingName(name: string | null, promptGone: boolean): string | null
     return () => clearTimeout(t);
   }, [name, promptGone]);
   return leaving;
+}
+
+/**
+ * The name beside Use (#296 round 4), kept off the player's drawn body each frame (#393: upright
+ * in a fight a long name lay across the player). Narrowed to the room between Use and the player,
+ * so it wraps onto more lines, or put above Use when that room is too small (`nameClearOfPlayer`).
+ */
+function UseName({
+  children,
+  leaving,
+  mirror,
+  beside,
+  max,
+}: {
+  children: ReactNode;
+  leaving: boolean;
+  mirror: boolean;
+  beside: boolean;
+  max: number;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (!beside) {
+      el.style.maxWidth = `${max}px`;
+      delete el.dataset.place;
+      return;
+    }
+    let raf = 0;
+    const place = () => {
+      const use = el.parentElement?.getBoundingClientRect();
+      if (use) {
+        const at = nameClearOfPlayer(use, max, playerBox(), mirror);
+        const width = `${at.width}px`;
+        if (el.style.maxWidth !== width) el.style.maxWidth = width;
+        const where = at.place === 'ABOVE' ? 'above' : 'beside';
+        if (el.dataset.place !== where) el.dataset.place = where;
+      }
+      raf = requestAnimationFrame(place);
+    };
+    place();
+    return () => cancelAnimationFrame(raf);
+  }, [beside, max, mirror]);
+  return (
+    <span
+      ref={ref}
+      className={styles.useName}
+      data-leaving={leaving ? 'true' : undefined}
+      data-testid={leaving ? undefined : 'touch-use-name'}
+      style={{ maxWidth: max }}
+    >
+      {children}
+    </span>
+  );
 }
