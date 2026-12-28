@@ -45,6 +45,8 @@ describe('the fall of one struck down (#310)', () => {
         const now = at(f / FPS);
         for (const k of Object.keys(names) as (keyof typeof names)[])
           if (now[k] < DOWN) landed[k] ??= f / FPS;
+        // On the knees, not on the toes with the knees in the air, and there until the hip is down.
+        if (f / FPS > 0.4) expect(now.knee, `the knee at ${f / FPS} s`).toBeLessThan(0.2);
         if (f / FPS > 0.8)
           for (const foot of ['footL', 'footR'] as const) {
             expect(now[foot], `${foot} at ${f / FPS} s`).toBeLessThan(DOWN);
@@ -54,6 +56,10 @@ describe('the fall of one struck down (#310)', () => {
         expect((before.head - now.head) * FPS, `the head at ${f / FPS} s`).toBeLessThan(6);
         before = now;
       }
+      // It ends stretched out, not curled up.
+      const place = (name: string) =>
+        rig.source.getObjectByName(name)!.getWorldPosition(new Vector3()).setY(0);
+      expect(place('Head').distanceTo(place('FootR'))).toBeGreaterThan(1.4);
       mixer.stopAllAction();
       const { knee, hip, shoulder, head, hand } = landed as Record<keyof typeof names, number>;
       expect(knee).toBeLessThan(hip);
