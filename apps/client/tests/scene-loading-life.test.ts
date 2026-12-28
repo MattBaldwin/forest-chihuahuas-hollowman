@@ -12,18 +12,19 @@ const keyframes = (name: string) =>
   new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`).exec(css)?.[1] ?? '';
 
 describe("the loading picture's slow life (#388)", () => {
-  const moving = ['.mist', '.mistFar', '.flicker', '.glow'];
+  const moving = ['.mist', '.mistFar', '.flicker', '.glow', '.poolGlow', '.star'];
   const animations = moving.flatMap((selector) =>
-    [...rule(selector).matchAll(/([a-z][a-z-]*) (?:[\d.]+s|var\(--beat-[ab]\)) ease-in-out/g)].map(
+    [...rule(selector).matchAll(/([a-z][a-z-]*) (?:[\d.]+s|var\(--[a-z-]+\)) ease-in-out/g)].map(
       (m) => m[1]!,
     ),
   );
 
   it('moves by opacity and transform alone, which the compositor runs without the main thread', () => {
     expect(new Set(animations)).toEqual(
-      new Set(['drift', 'drift-back', 'breathe', 'flicker-a', 'flicker-b']),
+      new Set(['drift', 'drift-back', 'breathe', 'flicker-a', 'flicker-b', 'twinkle']),
     );
-    for (const name of animations) {
+    // Sideways the mist drifts by its own keyframes, set by name.
+    for (const name of [...animations, 'drift-side', 'drift-side-back']) {
       const properties = [...keyframes(name).matchAll(/^\s+([a-z-]+):/gm)].map((m) => m[1]);
       expect(properties.length, name).toBeGreaterThan(0);
       for (const property of properties) expect(['opacity', 'transform']).toContain(property);
@@ -49,7 +50,9 @@ describe("the loading picture's slow life (#388)", () => {
   it('holds still with reduced motion', () => {
     const reduced =
       /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
-    expect(reduced).toMatch(/\.mist,\s*\.flicker,\s*\.glow \{\s*animation: none;/);
+    expect(reduced).toMatch(
+      /\.mist,\s*\.flicker,\s*\.glow,\s*\.poolGlow,\s*\.star \{\s*animation: none;/,
+    );
   });
 
   it('drifts the mist to and fro, never round, so it has no seam', () => {

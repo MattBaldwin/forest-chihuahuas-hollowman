@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { onGameLoadMark, type GameLoadPhase } from '../../engine/perf/load-marks';
 import type { SceneId } from '../../scenes/types';
-import { LOADING_LIFE, lightBeat } from './scene-loading/life';
+import { LOADING_LIFE, lightBeat, starBeat } from './scene-loading/life';
 import { useLoadingPicture, type Orientation } from './scene-loading/picture';
 import styles from './SceneLoading.module.css';
 
@@ -24,19 +24,18 @@ export const SCENE_WORDS_IN_MS = 80;
  */
 export const SCENE_PICTURE_IN_MS = 240;
 /**
- * Melting out over the game: the picture goes to the night under the words, then the night to the
- * game, the words going once it is half gone. So no frame mixes the picture with the game (two
- * forests at once, #388), and the dark between them is never bare: a dip of night alone read as a
- * blank frame (#388, the loading spec's painted frames).
+ * Melting out over the game (#388 review): the words and marks go first, then the picture
+ * dissolves straight into the game. The dip through the night between them read as a cut: upright
+ * the picture went in one frame, sideways it cut to the dimmed game.
  */
-export const SCENE_WORDS_OUT_MS = 80;
-/** Eased at both ends: over 80 ms a film at 30 frames a second saw it fall in two steps (#388). */
-export const SCENE_PICTURE_OUT_MS = 140;
+export const SCENE_WORDS_OUT_MS = 200;
 /**
- * The night to the game, eased at both ends (#388): 110 ms read as a cut, and at 200 ms the game
- * still came up to six times the night's brightness in a blink.
+ * The dissolve, even all the way: 850 ms is about 25 frames at 30 a second, so no frame changes
+ * the screen by more than a twenty-fifth of the whole step (the review's bound: a tenth).
  */
-export const SCENE_FADE_OUT_MS = 450;
+export const SCENE_PICTURE_OUT_MS = 850;
+/** Then the screen itself, empty by then, in about a frame. */
+export const SCENE_FADE_OUT_MS = 34;
 /**
  * Going into a game, the last step's mark lights as the game comes up: all three lit are held this
  * long before the screen starts to go, so the marks are seen complete, not cut short.
@@ -98,7 +97,7 @@ export function SceneLoading({
     // have ended.
     const timer = setTimeout(
       () => onGone?.(),
-      hold + SCENE_PICTURE_OUT_MS + SCENE_FADE_OUT_MS + 100,
+      hold + SCENE_WORDS_OUT_MS + SCENE_PICTURE_OUT_MS + SCENE_FADE_OUT_MS + 100,
     );
     return () => clearTimeout(timer);
   }, [melting, onGone, hold]);
@@ -203,7 +202,29 @@ export function SceneLoading({
 function Life({ orientation }: { orientation: Orientation }) {
   const life = LOADING_LIFE[orientation];
   return (
-    <div className={styles.frame} style={{ '--aspect': life.aspect } as CSSProperties}>
+    <div
+      className={styles.frame}
+      data-orientation={orientation}
+      style={{ '--aspect': life.aspect, '--mist-k': life.mistStrength } as CSSProperties}
+    >
+      {life.stars.map((star, i) => {
+        const beat = starBeat(i);
+        return (
+          <div
+            key={`star-${i}`}
+            className={styles.star}
+            data-testid="scene-loading-star"
+            style={
+              {
+                left: `${star.x * 100}%`,
+                top: `${star.y * 100}%`,
+                '--twinkle': `${beat.period}s`,
+                '--twinkle-delay': `${beat.delay}s`,
+              } as CSSProperties
+            }
+          />
+        );
+      })}
       <div
         className={styles.mistBand}
         style={
@@ -218,28 +239,54 @@ function Life({ orientation }: { orientation: Orientation }) {
       </div>
       {life.lights.map((light, i) => {
         const beat = lightBeat(i);
-        return (
+        // The light and its pool share one beat, so the ground flickers with its lamp.
+        const timing = {
+          '--glow': light.glow,
+          '--beat-a': `${beat.a}s`,
+          '--beat-b': `${beat.b}s`,
+          '--beat-delay': `${beat.delay}s`,
+        };
+        return [
+          light.pool && (
+            <div
+              key={`pool-${i}`}
+              className={styles.pool}
+              data-testid="scene-loading-pool"
+              style={
+                {
+                  left: `${light.pool.x * 100}%`,
+                  top: `${light.pool.y * 100}%`,
+                  width: `${light.pool.rx * 200}%`,
+                  '--pool-aspect': light.pool.rx / light.pool.ry,
+                  ...timing,
+                  '--glow': light.pool.glow,
+                } as CSSProperties
+              }
+            >
+              <div className={styles.flicker}>
+                <div className={styles.poolGlow} />
+              </div>
+            </div>
+          ),
           <div
             key={i}
             className={styles.light}
+            data-hot={light.hot ? 'true' : undefined}
             data-testid="scene-loading-light"
             style={
               {
                 left: `${light.x * 100}%`,
                 top: `${light.y * 100}%`,
                 width: `${light.r * 200}%`,
-                '--glow': light.glow,
-                '--beat-a': `${beat.a}s`,
-                '--beat-b': `${beat.b}s`,
-                '--beat-delay': `${beat.delay}s`,
+                ...timing,
               } as CSSProperties
             }
           >
             <div className={styles.flicker}>
               <div className={styles.glow} />
             </div>
-          </div>
-        );
+          </div>,
+        ];
       })}
     </div>
   );

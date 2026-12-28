@@ -9,12 +9,10 @@
  * (`--fade-in`; the words sooner, `--words-in`), and only once the night is opaque does the
  * picture come in under the words (`--picture-in`). So the words are on every frame from then
  * on, and no frame mixes the tapped screen's backdrop with the picture. Out over the game: into a
- * game the marks are first seen all lit for `--hold`, then the picture goes to the night under
- * the words (`--picture-out`), and then the night to the game (`--fade-out`): a short dip, never
- * the picture and the game at once (#388). The words stay on the night until it is half gone, and
- * only then go (`--words-out`): a dip of bare night read as a blank frame, and after the game's
- * first long frame those were the only frames of the dip painted. So no frame is cut, blank or
- * black, and two screens' words never cross.
+ * game the marks are first seen all lit for `--hold`; then the words and marks go (`--words-out`),
+ * and then the picture dissolves straight into the game (`--picture-out`, 850 ms, even), with no
+ * dark between (#388 review: the dip through the night read as a cut). So no frame is cut, blank
+ * or black, and two screens' words never cross.
  *
  * Little moves endlessly: an endless animation that repaints (a breathing glow, a sweeping line)
  * made the load itself about 0.5 s slower at a 4× CPU slowdown with software rendering, as the
@@ -69,17 +67,28 @@
   animation: held-out 90ms ease-in both;
 }
 /*
- * Leaving: the game is ready and drawing under it. It melts once the game's frames run again
- * (`useFramesRunning`), so the melt is seen; until then it still takes taps, so none lands on a
- * button the player can't see. The night and the picture start to go halfway through the words.
+ * Leaving: the game is ready and drawing under it (#388 review): after the hold, the words and
+ * marks go first (`--words-out`), then the picture dissolves straight into the game
+ * (`--picture-out`), evenly, with no dark between. The night under the picture can't be seen
+ * while the picture is in, so it goes at once; with no picture, the night dissolves instead. Last,
+ * the screen itself, empty by then, goes (`--fade-out`). Until it starts it takes taps, so none
+ * lands on a button the player can't see.
  */
 .melting {
-  animation: melt-out var(--fade-out) ease-in-out calc(var(--hold) + var(--picture-out)) both;
+  animation: melt-out var(--fade-out) linear
+    calc(var(--hold) + var(--words-out) + var(--picture-out)) both;
   pointer-events: none;
 }
-/* First the picture goes to the night, so the picture and the game are never seen together. */
-.melting .pictureIn {
-  animation: melt-out var(--picture-out) ease-in-out var(--hold) both;
+.melting .words {
+  animation: melt-out var(--words-out) ease-in var(--hold) both;
+}
+.melting .pictureIn,
+.melting .night {
+  animation: melt-out var(--picture-out) linear calc(var(--hold) + var(--words-out)) both;
+}
+.melting:has(.picture[data-in='true']) .night {
+  animation: none;
+  opacity: 0;
 }
 .pictureIn {
   position: absolute;
@@ -131,38 +140,99 @@
 .mist {
   position: absolute;
   inset: 0;
+  /*
+   * Each bank fades to nothing before the band's top and bottom (#388 review: with its banks
+   * running the band's whole height, the sideways band showed hard edges), softly from its middle.
+   */
   background:
-    radial-gradient(ellipse 34% 46% at 28% 56%, rgb(176 204 214 / 9%), transparent 72%),
-    radial-gradient(ellipse 30% 40% at 66% 48%, rgb(176 204 214 / 7%), transparent 72%),
-    radial-gradient(ellipse 22% 34% at 90% 60%, rgb(176 204 214 / 6%), transparent 72%);
+    radial-gradient(
+      ellipse 34% 46% at 28% 50%,
+      rgb(176 204 214 / calc(9% * var(--mist-k))),
+      rgb(176 204 214 / calc(4% * var(--mist-k))) 50%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 30% 40% at 66% 48%,
+      rgb(176 204 214 / calc(7% * var(--mist-k))),
+      rgb(176 204 214 / calc(3% * var(--mist-k))) 50%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 22% 36% at 90% 54%,
+      rgb(176 204 214 / calc(6% * var(--mist-k))),
+      rgb(176 204 214 / calc(3% * var(--mist-k))) 50%,
+      transparent
+    );
   will-change: transform;
   animation: drift 23s ease-in-out -7s infinite alternate;
 }
 .mistFar {
   background:
-    radial-gradient(ellipse 30% 42% at 12% 40%, rgb(150 182 196 / 7%), transparent 72%),
-    radial-gradient(ellipse 36% 46% at 50% 62%, rgb(150 182 196 / 8%), transparent 72%),
-    radial-gradient(ellipse 26% 38% at 80% 36%, rgb(150 182 196 / 6%), transparent 72%);
+    radial-gradient(
+      ellipse 30% 42% at 12% 46%,
+      rgb(150 182 196 / calc(7% * var(--mist-k))),
+      rgb(150 182 196 / calc(3% * var(--mist-k))) 50%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 36% 46% at 50% 52%,
+      rgb(150 182 196 / calc(8% * var(--mist-k))),
+      rgb(150 182 196 / calc(4% * var(--mist-k))) 50%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 26% 38% at 80% 46%,
+      rgb(150 182 196 / calc(6% * var(--mist-k))),
+      rgb(150 182 196 / calc(3% * var(--mist-k))) 50%,
+      transparent
+    );
   will-change: transform, opacity;
   animation:
     drift-back 31s ease-in-out -11s infinite alternate,
     breathe 13s ease-in-out -4s infinite alternate;
 }
+/*
+ * Upright twice as far as at first (#388 review: 2.2 % read as still); sideways its own, wider
+ * band drifts 3 %. Plain numbers in the keyframes: a custom property there may keep the animation
+ * off the compositor.
+ */
 @keyframes drift {
   from {
-    transform: translateX(-2.2%);
+    transform: translateX(-4.4%);
   }
   to {
-    transform: translateX(2.2%);
+    transform: translateX(4.4%);
   }
 }
 @keyframes drift-back {
   from {
-    transform: translateX(1.8%);
+    transform: translateX(3.6%);
   }
   to {
-    transform: translateX(-1.8%);
+    transform: translateX(-3.6%);
   }
+}
+@keyframes drift-side {
+  from {
+    transform: translateX(-3%);
+  }
+  to {
+    transform: translateX(3%);
+  }
+}
+@keyframes drift-side-back {
+  from {
+    transform: translateX(2.4%);
+  }
+  to {
+    transform: translateX(-2.4%);
+  }
+}
+.frame[data-orientation='landscape'] .mist {
+  animation-name: drift-side;
+}
+.frame[data-orientation='landscape'] .mistFar {
+  animation-name: drift-side-back, breathe;
 }
 @keyframes breathe {
   from {
@@ -192,32 +262,114 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
+  /*
+   * Strong at the light itself, so the flicker is seen there (#388 review: 6 to 10 % at the
+   * light; at 42 % it moved the window by under 1 %).
+   */
   background: radial-gradient(
     closest-side,
-    rgb(255 184 108 / 42%),
-    rgb(255 150 70 / 16%) 46%,
-    rgb(255 140 60 / 5%) 72%,
+    rgb(255 194 124 / 78%),
+    rgb(255 166 86 / 36%) 34%,
+    rgb(255 150 70 / 12%) 66%,
     transparent
   );
   will-change: opacity;
   animation: flicker-b var(--beat-b) ease-in-out var(--beat-delay) infinite;
 }
+.light[data-hot='true'] .glow {
+  background: radial-gradient(
+    closest-side,
+    rgb(255 240 210 / 85%),
+    rgb(255 196 130 / 36%) 34%,
+    rgb(255 160 80 / 12%) 66%,
+    transparent
+  );
+}
+/* A lamp's light on the ground: a flat warm ellipse, flickering on its lamp's beat. */
+.pool {
+  position: absolute;
+  aspect-ratio: var(--pool-aspect);
+  transform: translate(-50%, -50%);
+  opacity: var(--glow);
+}
+.poolGlow {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgb(255 170 90 / 34%),
+    rgb(255 150 70 / 14%) 55%,
+    transparent
+  );
+  will-change: opacity;
+  animation: flicker-b var(--beat-b) ease-in-out var(--beat-delay) infinite;
+}
+/*
+ * A star twinkling (#388 review: the sky was flat): a small cool point over one of the picture's
+ * own stars, coming and going slowly. Opacity alone, on its own layer.
+ */
+.star {
+  position: absolute;
+  /* About 3.5 px on a phone either way up: the frame is twice as wide sideways. */
+  width: 0.9%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgb(236 244 255 / 95%),
+    rgb(200 220 255 / 35%) 40%,
+    transparent
+  );
+  will-change: opacity;
+  animation: twinkle var(--twinkle) ease-in-out var(--twinkle-delay) infinite;
+}
+.frame[data-orientation='landscape'] .star {
+  width: 0.42%;
+  /* Dimmer: sideways the sky behind them is darker, and at full strength they blinked. */
+  background: radial-gradient(
+    closest-side,
+    rgb(236 244 255 / 60%),
+    rgb(200 220 255 / 22%) 40%,
+    transparent
+  );
+}
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  30% {
+    opacity: 0.9;
+  }
+  45% {
+    opacity: 0.4;
+  }
+  62% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.25;
+  }
+}
+/* Deep enough to be seen at the light (#388 review), slow and uneven. */
 @keyframes flicker-a {
   0%,
   100% {
     opacity: 1;
   }
   17% {
-    opacity: 0.86;
+    opacity: 0.74;
   }
   38% {
-    opacity: 0.97;
+    opacity: 0.93;
   }
   55% {
-    opacity: 0.8;
+    opacity: 0.66;
   }
   79% {
-    opacity: 0.93;
+    opacity: 0.88;
   }
 }
 @keyframes flicker-b {
@@ -226,16 +378,16 @@
     opacity: 1;
   }
   23% {
-    opacity: 0.84;
+    opacity: 0.72;
   }
   47% {
-    opacity: 0.96;
+    opacity: 0.94;
   }
   68% {
-    opacity: 0.78;
+    opacity: 0.62;
   }
   86% {
-    opacity: 0.92;
+    opacity: 0.86;
   }
 }
 .picture[data-ready='true'] {
@@ -260,10 +412,6 @@
    * first game frame.
    */
   will-change: opacity;
-}
-.melting .words {
-  animation: melt-out var(--words-out) ease-in
-    calc(var(--hold) + var(--picture-out) + var(--fade-out) / 2) both;
 }
 .line {
   margin: 0;
@@ -354,7 +502,9 @@
   /* The picture holds still. */
   .mist,
   .flicker,
-  .glow {
+  .glow,
+  .poolGlow,
+  .star {
     animation: none;
   }
 }

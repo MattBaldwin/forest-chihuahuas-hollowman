@@ -212,7 +212,7 @@ test('says the game is loading on every frame from the tap until the game is up'
   // Nor do two pictures: the menu's backdrop is under the opaque night before the picture comes.
   const blended = span.filter((f) => f.backdropSeen > 0.02 && f.pictureSeen > 0.02);
   expect(blended, JSON.stringify(blended.slice(0, 2))).toEqual([]);
-  // (Melting out, the words go last, once the night is half gone.)
+  // (Melting out, the words go first; the frames before then hold them fully up.)
   const steady = lined.filter((f) => !f.leaving);
   expect(Math.min(...steady.map((f) => f.lineOpacity))).toBeGreaterThanOrEqual(0.5);
   // Fetched while the menu was up, the picture is there from the first frame the screen shows.
@@ -225,10 +225,10 @@ test('says the game is loading on every frame from the tap until the game is up'
   expect(leaving.marks).toBe(3);
   expect(leaving.lit).toBe(leaving.marks);
   // Going, the lit marks are held, words and all, for 120 ms, so the last thing seen is not two of
-  // three; then the picture goes to the night under the words over 140 ms, and then the night to
-  // the game over 450 ms (#388: a short dip, never the picture and the game at once; at 200 ms the
-  // game came up in a blink), the words going over 80 ms once it is half gone (a dip of bare night
-  // is a blank frame, below). The melt starts only once the game's frames run again, not on the handover frame: a
+  // three; then the words and marks go first (200 ms), and then the picture dissolves straight into
+  // the game over 850 ms (#388 review: text first, a 700-1000 ms dissolve, no night between them),
+  // the cover's own last 34 ms taking whatever is left. A dip of bare night would be a blank frame,
+  // below. The melt starts only once the game's frames run again, not on the handover frame: a
   // melt over the game's first long frame would run out unseen. (At this slowdown, with software
   // rendering, the game then paints a few frames a second, too few to sample the melt itself;
   // `scripts/scene-loading-shots.ts` shoots it at the normal pace.)
@@ -238,8 +238,8 @@ test('says the game is loading on every frame from the tap until the game is up'
   expect(melting[0]!.lit).toBe(melting[0]!.marks);
   expect(melting[0]!.lineSeen).toBeGreaterThanOrEqual(0.95);
   note(`melt ${melting[0]!.melt}`);
-  // all (the night): from 120 + 140 = 260, over 450; words: from 260 + 450 / 2 = 485, over 80.
-  expect(melting[0]!.melt).toBe('words 485+80 all 260+450');
+  // words: from 120, over 200; all (the cover): from 120 + 200 + 850 = 1170, over 34.
+  expect(melting[0]!.melt).toBe('words 120+200 all 1170+34');
   note(`marks lit: ${[...new Set(lit)].join(' → ')}`);
   // The line never comes up before the change has taken 300 ms.
   const first = span.find((f) => f.line)!;

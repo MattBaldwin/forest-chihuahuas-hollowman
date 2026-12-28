@@ -72,7 +72,18 @@ const PICTURES: {
    * A crown the moon should edge (#388), in pixels: the leaves' lit sides lifted toward the
    * moon's cool colour, and the brown cast taken out, softly from the box's edge in.
    */
-  moonEdge?: { box: [number, number, number, number]; k: number };
+  moonEdge?: {
+    box: [number, number, number, number];
+    k: number;
+    /** Boxes inside it left alone (soft-edged): bark the lift turned to pale streaks (#388). */
+    out?: [number, number, number, number][];
+  };
+  /**
+   * A hollow left flat black (#388 review), in pixels: inside the ellipse (x, y, rx, ry), a faint
+   * warm inner wall added, brightest on the side facing `toward` (a light's x), so it reads as
+   * a hole with depth, not a patch.
+   */
+  hollow?: { ellipse: [number, number, number, number]; toward: number; k: number };
   /**
    * Places whose edges the averaging left soft (#388 review: the hollow's rim), in pixels of the
    * finished picture: an ellipse (x, y, rx, ry) in which each pixel moves away from the mean of
@@ -165,8 +176,9 @@ const PICTURES: {
           [2068, 190],
           [2000, 190],
         ],
-        k: 0.85,
-        feather: 16,
+        // Lighter than at first (0.85): it left the trunk's top as a black smudge (#388 review).
+        k: 0.45,
+        feather: 28,
       },
       {
         poly: [
@@ -175,16 +187,19 @@ const PICTURES: {
           [2055, 300],
           [1990, 300],
         ],
-        k: 0.5,
-        feather: 22,
+        k: 0.3,
+        feather: 28,
       },
       // Pale blue scraps of leaf right of the trunk's fork (#388 review), into the crown's dark.
       { ellipse: [2046, 352, 34, 20], k: 0.75, feather: 10 },
     ],
     // The crown at the top right, edged by the moon like the one left of it.
-    moonEdge: { box: [1700, 0, 2532, 520], k: 2.2 },
-    // The hollow's rim, left soft by the averaging (#388 review: "fuzzy").
-    sharpen: [{ ellipse: [2028, 650, 88, 165], k: 0.75, r: 4 }],
+    // Not on the trunk's upper bark: it lifted its grooves into pale streaks (#388 review).
+    moonEdge: { box: [1700, 0, 2532, 520], k: 2.2, out: [[1850, 0, 2140, 380]] },
+    // The hollow's rim, left soft by the averaging (#388 review: "fuzzy"), and its inside, left a
+    // flat black patch: a faint inner wall, lit from the lantern's side.
+    sharpen: [{ ellipse: [2028, 650, 88, 165], k: 1.2, r: 4 }],
+    hollow: { ellipse: [2054, 656, 46, 98], toward: 1665, k: 1.8 },
   },
 ];
 
@@ -263,6 +278,7 @@ for (const p of PICTURES) {
     shade: p.shade ?? [],
     moonEdge: p.moonEdge ?? null,
     sharpen: p.sharpen ?? [],
+    hollow: p.hollow ?? null,
   });
   const [q, url] = quality;
   const file = join(outDir, `forest-${p.name}.webp`);
@@ -284,6 +300,7 @@ async function GRADE({
   shade,
   moonEdge,
   sharpen,
+  hollow,
   scale,
 }: {
   png: string;
@@ -294,8 +311,9 @@ async function GRADE({
   max: number;
   stars: StarField | null;
   shade: NonNullable<(typeof PICTURES)[number]['shade']>;
-  moonEdge: { box: [number, number, number, number]; k: number } | null;
+  moonEdge: NonNullable<(typeof PICTURES)[number]['moonEdge']> | null;
   sharpen: NonNullable<(typeof PICTURES)[number]['sharpen']>;
+  hollow: NonNullable<(typeof PICTURES)[number]['hollow']> | null;
   scale: number;
 }) {
   const image = new Image();
@@ -333,6 +351,7 @@ async function GRADE({
   if (crown) lighterCrown(crown);
   if (moonEdge) moonlit(moonEdge);
   for (const place of shade) darker(place);
+  if (hollow) deeper(hollow);
   if (stars) drawStars(stars);
   // Darker only towards the edges: an ellipse the shape of the picture, clear across the middle
   // band (tower, mist, trunks), so the picture still reads on a phone in daylight.
@@ -473,13 +492,36 @@ async function GRADE({
   }
 
   /** Leaves edged by the moon: their lit sides lifted toward its cool colour, the brown cast out. */
-  function moonlit({
-    box: [x0, y0, x1, y1],
-    k,
-  }: {
-    box: [number, number, number, number];
-    k: number;
-  }) {
+  /**
+   * A hollow given a faint warm inner wall, brightest on the far side from its light, which
+   * catches it. Only on the hollow's own dark pixels, by how dark they are, so it follows the
+   * hole's outline and leaves the rim alone.
+   */
+  function deeper({ ellipse: [cx, cy, rx, ry], toward, k }: NonNullable<typeof hollow>): void {
+    const [x0, y0] = [Math.floor(cx - rx), Math.floor(cy - ry)];
+    const [bw, bh] = [Math.ceil(rx * 2), Math.ceil(ry * 2)];
+    const box = g.getImageData(x0, y0, bw, bh);
+    const d = box.data;
+    const side = toward < cx ? 1 : -1;
+    const [gx, gy] = [cx + side * rx * 0.4, cy + ry * 0.2];
+    for (let y = 0; y < bh; y++)
+      for (let x = 0; x < bw; x++) {
+        const [px, py] = [x0 + x, y0 + y];
+        const inside = 1 - Math.hypot((px - cx) / rx, (py - cy) / ry);
+        if (inside <= 0) continue;
+        const i = (y * bw + x) * 4;
+        const luma = 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
+        const dark = Math.max(0, 1 - luma / 28);
+        const t = Math.max(0, 1 - Math.hypot((px - gx) / (rx * 1.1), (py - gy) / (ry * 0.9)));
+        const add = k * dark * Math.min(1, inside * 4) * t * t;
+        d[i] = d[i]! + 30 * add;
+        d[i + 1] = d[i + 1]! + 18 * add;
+        d[i + 2] = d[i + 2]! + 11 * add;
+      }
+    g.putImageData(box, x0, y0);
+  }
+
+  function moonlit({ box: [x0, y0, x1, y1], k, out = [] }: NonNullable<typeof moonEdge>) {
     const [bw, bh] = [x1 - x0, y1 - y0];
     const box = g.getImageData(x0, y0, bw, bh);
     const d = box.data;
@@ -516,7 +558,15 @@ async function GRADE({
           x1 < w ? bw - 1 - x : fade,
           y1 < h ? bh - 1 - y : fade,
         );
-        const wgt = Math.min(1, edge / fade);
+        // Left alone in each `out` box, softly over 30 px round it.
+        let keep = 1;
+        for (const [a0, b0, a1, b1] of out) {
+          const [px, py] = [x0 + x, y0 + y];
+          const dx = Math.max(a0 - px, 0, px - a1);
+          const dy = Math.max(b0 - py, 0, py - b1);
+          keep = Math.min(keep, Math.min(1, Math.hypot(dx, dy) / 30));
+        }
+        const wgt = Math.min(1, edge / fade) * keep;
         const i = (y * bw + x) * 4;
         const lit = Math.max(0, luma[y * bw + x]! - mean(x, y)) * k * wgt;
         d[i] = d[i]! * (1 - 0.18 * wgt) + lit * 0.55;

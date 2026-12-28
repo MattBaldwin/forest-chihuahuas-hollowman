@@ -12,8 +12,28 @@ export interface LoadingLight {
   y: number;
   /** The glow's radius, as a fraction of the picture's width. */
   r: number;
-  /** How strong the glow is at its brightest (0 to 1). */
+  /**
+   * How strong the glow is at its brightest (0 to 1). Set so the light itself swings by about 8 %
+   * as it flickers (#388 review: 6 to 10 %), measured on the held loading screen (`life/`).
+   */
   glow: number;
+  /**
+   * The light it throws on the ground (#388 review: "their pool on the ground with them"): an
+   * ellipse, centre as fractions of the picture, radii as fractions of its width. It flickers in
+   * step with its light.
+   */
+  pool?: { x: number; y: number; rx: number; ry: number; glow: number };
+  /**
+   * A light already near white in the picture (the upright window): its glow is whiter, or its
+   * flicker has nothing to add over it (at full strength it moved the window by 4 %).
+   */
+  hot?: boolean;
+}
+
+/** A star that twinkles, on one the picture already has: as fractions of the picture. */
+export interface LoadingStar {
+  x: number;
+  y: number;
 }
 
 export interface LoadingLife {
@@ -22,6 +42,14 @@ export interface LoadingLife {
   lights: readonly LoadingLight[];
   /** The band of low ground the mist drifts over: its top and its height, fractions of the height. */
   mist: { top: number; height: number };
+  /** How thick the mist is (its opacity: 1 is as drawn). */
+  mistStrength: number;
+  /**
+   * Three to five stars that twinkle (#388 review: the sky was flat), on bright ones the grade
+   * placed, inside what `cover` keeps of the picture on any phone (it crops up to about 9 % off
+   * the ends: upright top and bottom, sideways the sides).
+   */
+  stars: readonly LoadingStar[];
 }
 
 export const LOADING_LIFE: Record<Orientation, LoadingLife> = {
@@ -31,43 +59,77 @@ export const LOADING_LIFE: Record<Orientation, LoadingLife> = {
     // own halo there.
     lights: [
       // The tower's window.
-      { x: 0.4615, y: 0.2855, r: 0.047, glow: 0.35 },
-      // The lamp post by the trail.
-      { x: 0.6701, y: 0.5024, r: 0.0513, glow: 0.5 },
-      // The lamp at the left.
-      { x: 0.0726, y: 0.4799, r: 0.047, glow: 0.45 },
+      { x: 0.4615, y: 0.2855, r: 0.047, glow: 0.8, hot: true },
+      // The lamp post by the trail, and its light on the grass round its foot.
+      {
+        x: 0.6701,
+        y: 0.5024,
+        r: 0.0513,
+        glow: 0.29,
+        pool: { x: 0.688, y: 0.551, rx: 0.075, ry: 0.02, glow: 1 },
+      },
+      // The lamp at the left, and the grass under it.
+      {
+        x: 0.0726,
+        y: 0.4799,
+        r: 0.047,
+        glow: 0.3,
+        pool: { x: 0.077, y: 0.567, rx: 0.07, ry: 0.02, glow: 0.55 },
+      },
       // The lantern on the stump.
       { x: 0.6342, y: 0.5103, r: 0.0256, glow: 0.4 },
       // The candles on the trail, near to far.
-      { x: 0.3744, y: 0.5498, r: 0.0171, glow: 0.45 },
-      { x: 0.3906, y: 0.5438, r: 0.0171, glow: 0.45 },
-      { x: 0.4068, y: 0.5411, r: 0.0171, glow: 0.45 },
-      { x: 0.4274, y: 0.5383, r: 0.0171, glow: 0.45 },
-      { x: 0.4504, y: 0.5328, r: 0.0171, glow: 0.45 },
-      { x: 0.4735, y: 0.5344, r: 0.0171, glow: 0.45 },
-      { x: 0.4863, y: 0.534, r: 0.0171, glow: 0.45 },
+      { x: 0.3744, y: 0.5498, r: 0.0171, glow: 0.27 },
+      { x: 0.3906, y: 0.5438, r: 0.0171, glow: 0.27 },
+      { x: 0.4068, y: 0.5411, r: 0.0171, glow: 0.27 },
+      { x: 0.4274, y: 0.5383, r: 0.0171, glow: 0.27 },
+      { x: 0.4504, y: 0.5328, r: 0.0171, glow: 0.27 },
+      { x: 0.4735, y: 0.5344, r: 0.0171, glow: 0.27 },
+      { x: 0.4863, y: 0.534, r: 0.0171, glow: 0.27 },
     ],
     mist: { top: 0.5, height: 0.12 },
+    mistStrength: 1.2,
+    stars: [
+      { x: 0.6214, y: 0.1663 },
+      { x: 0.3897, y: 0.1991 },
+      { x: 0.4556, y: 0.1339 },
+      { x: 0.5308, y: 0.2626 },
+    ],
   },
   landscape: {
     aspect: 2532 / 1170,
     lights: [
       // The tower's window.
-      { x: 0.4009, y: 0.1368, r: 0.0178, glow: 0.35 },
-      // The lantern by the hollow trunk.
-      { x: 0.6576, y: 0.5684, r: 0.0276, glow: 0.5 },
+      { x: 0.4009, y: 0.1368, r: 0.0178, glow: 0.75 },
+      // The lantern by the hollow trunk, and the lit grass round its post.
+      {
+        x: 0.6576,
+        y: 0.5684,
+        r: 0.0276,
+        glow: 0.6,
+        pool: { x: 0.659, y: 0.822, rx: 0.08, ry: 0.022, glow: 0.5 },
+      },
       // The far lamp.
-      { x: 0.4874, y: 0.6556, r: 0.0103, glow: 0.4 },
+      { x: 0.4874, y: 0.6556, r: 0.0103, glow: 0.3 },
       // The lamp at the left.
-      { x: 0.0237, y: 0.6051, r: 0.0103, glow: 0.4 },
+      { x: 0.0237, y: 0.6051, r: 0.0103, glow: 0.18 },
       // The candles on the trail, near to far.
-      { x: 0.3116, y: 0.8077, r: 0.0103, glow: 0.45 },
-      { x: 0.3337, y: 0.7675, r: 0.0103, glow: 0.45 },
-      { x: 0.3495, y: 0.7521, r: 0.0103, glow: 0.45 },
-      { x: 0.3661, y: 0.7419, r: 0.0103, glow: 0.45 },
-      { x: 0.3799, y: 0.7197, r: 0.0103, glow: 0.45 },
+      { x: 0.3116, y: 0.8077, r: 0.0103, glow: 0.17 },
+      { x: 0.3337, y: 0.7675, r: 0.0103, glow: 0.17 },
+      { x: 0.3495, y: 0.7521, r: 0.0103, glow: 0.17 },
+      { x: 0.3661, y: 0.7419, r: 0.0103, glow: 0.17 },
+      { x: 0.3799, y: 0.7197, r: 0.0103, glow: 0.17 },
     ],
-    mist: { top: 0.74, height: 0.22 },
+    // In the middle distance, at the tower's feet and the far trees, clear of the words (#388
+    // review: low down it lay under them, and too thin to see).
+    mist: { top: 0.4, height: 0.34 },
+    mistStrength: 1.1,
+    stars: [
+      { x: 0.4862, y: 0.0949 },
+      { x: 0.31, y: 0.2214 },
+      { x: 0.3807, y: 0.059 },
+      { x: 0.2429, y: 0.2299 },
+    ],
   },
 };
 
@@ -84,4 +146,10 @@ export function lightBeat(index: number): { a: number; b: number; delay: number 
     b: B[(index * 3) % B.length]!,
     delay: -((index * 1.37) % 5),
   };
+}
+
+/** Each star's twinkle: its period and where in it it starts, none in step with another. */
+export function starBeat(index: number): { period: number; delay: number } {
+  const P = [3.7, 5.3, 4.4, 6.1, 4.9];
+  return { period: P[index % P.length]!, delay: -((index * 2.3) % 6) };
 }

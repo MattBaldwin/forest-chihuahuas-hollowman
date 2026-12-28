@@ -89,15 +89,15 @@ describe('UI', () => {
     expect(shown).toContain('Into the forest…');
     expect(shown).toContain('role="status"');
     // In: the tapped screen's words go first, then the night and the words, then the picture: a
-    // short dip. Out: the words, then the picture to the night, then the night to the game, so
-    // the picture and the game are never seen at once (#388).
+    // short dip. Out (#388 review): the words and marks first, then the picture dissolves straight
+    // into the game over 850 ms, no night between; the cover's own last 34 ms takes what is left.
     expect(shown).toContain('--held-fade:90ms');
     expect(shown).toContain('--fade-in:100ms');
     expect(shown).toContain('--words-in:80ms');
     expect(shown).toContain('--picture-in:240ms');
-    expect(shown).toContain('--words-out:80ms');
-    expect(shown).toContain('--picture-out:140ms');
-    expect(shown).toContain('--fade-out:450ms');
+    expect(shown).toContain('--words-out:200ms');
+    expect(shown).toContain('--picture-out:850ms');
+    expect(shown).toContain('--fade-out:34ms');
     // Into a game, the marks are seen all lit for a moment before the words go; not elsewhere.
     expect(shown).toContain('--hold:120ms');
     expect(renderToStaticMarkup(<SceneLoading to="LOBBY" shown />)).toContain('--hold:0ms');
