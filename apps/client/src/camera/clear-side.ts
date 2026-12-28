@@ -28,6 +28,9 @@ const CHANGE = 0.1;
 const FOE_HIDDEN = 0.35;
 /** A new place has to be better by this. */
 const BETTER = 0.1;
+/** So many places at most; and how long somebody who was in the way of one counts there (s). */
+const PLACES = 40;
+const REMEMBERS = 2.5;
 /** Nobody nearer to the lens than this (m). */
 const LENS = [0.9, 1.5] as const;
 /** How fast it goes, and comes back (1/s). */
@@ -45,6 +48,8 @@ export class ClearSide {
   /** Of each: how far to the buttons' side of the player, how far towards the camera; top; half its breadth. */
   private readonly who = new Float64Array(MOST * 4);
   private count = 0;
+  /** How much was hidden from each place lately, dying away: two who strike in turns are both there. */
+  private readonly taken = new Float64Array(PLACES);
   /** [0], [1]: the player; [2], [3]: sine and cosine of the way it looks; [4]: which side is over the shoulder. */
   private readonly at = new Float64Array(5);
 
@@ -75,23 +80,33 @@ export class ClearSide {
   /** Move on by `dt`, with the camera at `eye` now and the player's feet at `ground`; `on`: in a fight. */
   settle(eye: Point, ground: number, on: boolean, dt: number): void {
     const { at, by } = this;
-    if (!on) by[2] = 0;
-    else {
+    if (!on) {
+      by[2] = 0;
+      this.taken.fill(0);
+    } else {
       const dx = eye.x - at[0]!;
       const dz = eye.z - at[1]!;
       const own = (at[3]! * dx - at[2]! * dz) * at[4]! + by[0]!;
       const back = at[2]! * dx + at[3]! * dz;
       if (back > 0.5) {
         const up = eye.y - ground;
-        let best = by[2]!;
-        let least = this.cost(own, best, back, up, ground) - BETTER;
-        for (let d = 0; d <= own + ACROSS; d += EVERY) {
-          const cost = this.cost(own, d, back, up, ground);
+        const { taken } = this;
+        const last = Math.min(PLACES - 1, Math.floor((own + ACROSS) / EVERY));
+        const forgets = Math.exp(-dt / REMEMBERS);
+        const now = Math.min(last, Math.round(by[2]! / EVERY));
+        let best = now;
+        let least = Infinity;
+        for (let i = 0; i <= last; i++)
+          taken[i] = Math.max(taken[i]! * forgets, this.hides(own - i * EVERY, back, up, ground));
+        for (let i = -1; i <= last; i++) {
+          // (Where it is, first: another place has to be better than that.)
+          const at = i < 0 ? now : i;
+          const cost = taken[at]! + EVERY * (AWAY * at + CHANGE * Math.abs(at - now));
           if (cost >= least) continue;
-          least = cost;
-          best = d;
+          least = i < 0 ? cost - BETTER : cost;
+          best = at;
         }
-        by[2] = best;
+        by[2] = best * EVERY;
       }
     }
     const rate = by[2]! > by[0]! ? GOES : COMES_BACK;
@@ -103,11 +118,10 @@ export class ClearSide {
     if (by[2] === 0 && Math.abs(by[0]) < 1e-3 && Math.abs(by[1]) < 1e-3) by[0] = by[1] = 0;
   }
 
-  /** What it costs to stand `d` from its own place `own`, `back` behind the player and `up` over them. */
-  private cost(own: number, d: number, back: number, up: number, ground: number): number {
-    const { who, by } = this;
-    const x = own - d;
-    let cost = AWAY * d + CHANGE * Math.abs(d - by[2]!);
+  /** How much is hidden from `x` across the view, `back` behind the player and `up` over them. */
+  private hides(x: number, back: number, up: number, ground: number): number {
+    const { who } = this;
+    let cost = 0;
     for (let i = 0; i < this.count; i++) {
       const k = 4 * i;
       const side = who[k]!;

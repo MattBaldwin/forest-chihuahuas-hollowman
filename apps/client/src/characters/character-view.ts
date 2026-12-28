@@ -1137,8 +1137,12 @@ export class CharacterView {
     held?.mark();
     if (this.standsOff && this.bodiesNear)
       this.standsOff.update(real, input.action !== 'DEFEATED' && !airborne, this.bodiesNear());
-    if (this.clawRaise && this.swings?.playing)
-      this.clawRaise.update(this.swings.drawnPhase, this.swings.stepsIn);
+    if (this.clawRaise && (this.swings?.playing || this.clawRaise.active))
+      this.clawRaise.update(
+        real,
+        this.swings?.playing ? this.swings.drawnPhase : null,
+        this.swings?.stepsIn === true,
+      );
     if (this.armStop && this.bodiesNear && (strikes || reels || this.armStop.active))
       this.armStop.update(real, strikes || reels, this.bodiesNear());
     held?.straighten(held.share);

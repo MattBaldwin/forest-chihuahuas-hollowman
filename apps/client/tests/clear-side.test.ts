@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { type CameraInput, ThirdPersonCamera } from '../src/camera/third-person-camera';
+import { Vector3 } from 'three';
+import { type CameraInput, THUMBS, ThirdPersonCamera } from '../src/camera/third-person-camera';
 
 /* The camera steps aside before somebody hides the player, and never turns for it (#372). */
 
@@ -92,5 +93,102 @@ describe.each([
       [0.2, 2],
     ] as Spot[])
       expect(film(aspect, [[0, 1.4], spot]).at(-1)!.x).toBeCloseTo(alone, 1);
+  });
+
+  it('not to and fro while two at its shoulders strike in turns', () => {
+    const cam = new ThirdPersonCamera();
+    cam.setAspect(aspect);
+    const input: CameraInput = {
+      focus: { x: 0, y: 0, z: 0 },
+      yaw: 0,
+      pitch: 0,
+      aiming: false,
+      side: 1,
+      fighting: true,
+      foe: null,
+    };
+    for (let i = 0; i < 120; i++) cam.update(input, 1 / 60);
+    const xs: number[] = [];
+    // Each bends over the player for as long as a blow takes, 0.8 s, and stands back for the other's.
+    for (let i = 0; i < 12 * 60; i++) {
+      const eye = cam.update(input, 1 / 60);
+      cam.clear.from(input.focus, cam.camera.rotation.y, 1);
+      const bends = Math.sin((Math.PI * i) / 48);
+      const spot = (right: number, by: number) => ({
+        x: right * (1 - 0.45 * by),
+        y: 1.4,
+        z: 0.7 * (1 - 0.3 * by),
+      });
+      cam.clear.add({ x: 0, y: 1.4, z: -1.4 }, TALL, HALF);
+      cam.clear.add(spot(1.4, Math.max(0, bends)), TALL, HALF);
+      cam.clear.add(spot(-1.4, Math.max(0, -bends)), TALL, HALF);
+      cam.clear.settle(eye, 0, true, 1 / 60);
+      xs.push(eye.x);
+      // The view does not turn: the stick, and whom a blow goes to, are as they were.
+      expect(cam.camera.rotation.y).toBe(0);
+    }
+    // How often it turns back by more than a hand's breadth.
+    let turns = 0;
+    let way = 0;
+    let from = xs[0]!;
+    for (const x of xs) {
+      if (Math.abs(x - from) > 0.1 && Math.sign(x - from) !== way) {
+        if (way !== 0) turns++;
+        way = Math.sign(x - from);
+      }
+      if (Math.sign(x - from) === way) from = x;
+    }
+    expect(turns).toBeLessThanOrEqual(1);
+  });
+
+  it('with the player clear of the buttons, and the head of whom they strike in the picture', () => {
+    const phone = aspect < 1 ? 'upright' : 'sideways';
+    const { buttons, buttonsTop } = THUMBS[phone];
+    const p = new Vector3();
+    for (const foe of [
+      [0, 1.4],
+      [0.8, 1.1],
+      [-0.8, 1.1],
+      [1.3, 0.3],
+      [-1.3, 0.3],
+    ] as Spot[])
+      for (const other of [
+        [1.2, -0.7],
+        [0.7, -1],
+        [-1.2, -0.7],
+      ] as Spot[]) {
+        const cam = new ThirdPersonCamera();
+        cam.setAspect(aspect);
+        const at = ([x, a]: Spot) => ({ x, y: 0, z: -a });
+        const input: CameraInput = {
+          focus: { x: 0, y: 0, z: 0 },
+          yaw: 0,
+          pitch: 0,
+          aiming: false,
+          side: 1,
+          fighting: true,
+          foe: at(foe),
+          other: at(other),
+          foeTall: TALL,
+          otherTall: TALL,
+        };
+        for (let i = 0; i < 300; i++) {
+          const eye = cam.update(input, 1 / 60);
+          cam.clear.from(input.focus, 0, 1);
+          for (const o of [foe, other]) cam.clear.add({ ...at(o), y: 1.4 }, TALL, HALF);
+          cam.clear.settle(eye, 0, true, 1 / 60);
+        }
+        cam.camera.updateMatrixWorld(true);
+        const on = (x: number, y: number, a: number) => p.set(x, y, -a).project(cam.camera).clone();
+        const where = `foe ${foe}, other ${other}`;
+        const right = on(0.28, 1, 0).x;
+        const low = on(0, 0.45, 0).y;
+        expect
+          .soft(right < buttons + 0.03 || low > buttonsTop - 0.01, `${where}: buttons`)
+          .toBe(true);
+        const head = on(foe[0], TALL, foe[1]);
+        expect.soft(head.y, `${where}: head`).toBeLessThan(1);
+        expect.soft(Math.abs(head.x), `${where}: head`).toBeLessThan(1);
+      }
   });
 });

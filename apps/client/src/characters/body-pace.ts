@@ -18,6 +18,14 @@ const SIDE = 1.8;
 const CATCHES = 20;
 /** ... but even then no body drops or springs up faster than this (m/s). */
 const IN_BLOW = 2.4;
+/**
+ * Still behind as its blow begins, it catches up no faster than this to a side (m/s): who struck back
+ * out of the step a blow had cost them stood a foot further on in one frame, as that step let go.
+ * Until it is this near (m): how far a blow lunges is its own to say.
+ */
+const ASIDE_IN_BLOW = 4;
+const CAUGHT_UP = 0.02;
+const LAGS = 0.08;
 /** A small body is slower than a big one, but not by as much as it is smaller. */
 const QUICKER = 0.435;
 /** How fast a foot goes, over the ground or under the body, whichever is less (m/s). */
@@ -42,6 +50,9 @@ export class BodyPace {
   private readonly root: Object3D;
   private readonly rig: LegRig;
   private known = false;
+  private inBlow = false;
+  /** It came into this blow behind where it should be, and has yet to catch up. */
+  private lags = false;
   /** [0]: how long it still keeps watch (s). */
   private readonly watch = new Float64Array(1);
   /** Where the hips were drawn: in the world, and from the body. */
@@ -85,6 +96,24 @@ export class BodyPace {
     if (known) {
       if (blow) {
         hips.addScaledVector(this.behind, Math.exp(-CATCHES * dt));
+        const lag = Math.hypot(this.behind.x, this.behind.z);
+        if (!this.inBlow) this.lags = lag > LAGS;
+        else if (lag < CAUGHT_UP) this.lags = false;
+        const most = this.lags ? ASIDE_IN_BLOW * size : Infinity;
+        const world = Math.hypot(hips.x - hung.x, hips.z - hung.z);
+        local.copy(hips).sub(here).applyQuaternion(back);
+        const body = Math.hypot(local.x - hangs.x, local.z - hangs.z);
+        if (Math.min(world, body) > most) {
+          if (world < body) hips.lerp(hung, 1 - most / world);
+          else {
+            const { y } = hips;
+            hips
+              .copy(local.lerp(hangs, 1 - most / body))
+              .applyQuaternion(facing)
+              .add(here);
+            hips.y = y;
+          }
+        }
         const high = hips.y - here.y;
         hips.y =
           here.y + Math.min(hangs.y + IN_BLOW * size, Math.max(hangs.y - IN_BLOW * size, high));
@@ -113,7 +142,7 @@ export class BodyPace {
       const to = rig.legs[i]![2].getWorldPosition(rig.goal(i));
       local.copy(to).sub(here).applyQuaternion(back);
       if (known) {
-        const most = blow ? Infinity : (reels && !thrown ? FOOT_REELS : FOOT) * dt;
+        const most = blow && !this.lags ? Infinity : (reels && !thrown ? FOOT_REELS : FOOT) * dt;
         const world = to.distanceTo(this.stood[i]!);
         const body = local.distanceTo(this.under[i]!);
         if (Math.min(world, body) > most) {
@@ -131,6 +160,7 @@ export class BodyPace {
       this.under[i]!.copy(local);
     }
     this.was.copy(here);
+    this.inBlow = blow;
     // Once nobody asks for anything, it lets go only when there is nothing left to make up.
     this.known = watch[0]! > 0 || changed;
     if (!changed) return;

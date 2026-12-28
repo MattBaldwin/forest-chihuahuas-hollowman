@@ -33,7 +33,7 @@ const ALL = 0.98;
 /** As a blow goes through, the hips are no further than this from over the feet (m). */
 const OVER_FEET = 0.17;
 /** ... and come back over them no faster than this (m/s). */
-const COMES_BACK = 0.8;
+const COMES_BACK = 0.9;
 /** From the ankle to the ball of the foot: ahead and down (m). */
 const BALL = 0.15;
 const ANKLE = 0.08;
