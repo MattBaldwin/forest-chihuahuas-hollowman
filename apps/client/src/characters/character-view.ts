@@ -188,9 +188,10 @@ const SEVERED_SCALE = 1e-4;
 const PAUSE_AGAIN = 0.16;
 /**
  * How fast a struck body gives way during a hit pause (of its normal speed). (At 0.4 one who swung in the
- * very picture of the blow was on the way round before anyone saw them give.)
+ * very picture of the blow was on the way round before anyone saw them give; from 0.6 the body leaves the
+ * hand that struck it.)
  */
-const PAUSED_JOLT = 0.7;
+const PAUSED_JOLT = 0.5;
 /** ... and in the middle of a blow of its own that meets nobody, at this share. */
 const FLAILING_JOLT = 0.5;
 /** From a stand the legs join a swing this many times faster than the rest: a foot must lift before it travels. */
