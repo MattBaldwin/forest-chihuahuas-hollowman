@@ -1,5 +1,6 @@
 import { createRng } from '@fch/shared';
-import { BoxGeometry } from 'three';
+import { readFileSync } from 'node:fs';
+import { Texture } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import { CAMP, STAIRS, TOWER, trailDistance, worn } from '../src/scenes/look-trial/layout';
@@ -28,11 +29,20 @@ let posts: Post[];
 let slabs: Slab[];
 beforeAll(async () => {
   const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
-  const still = () => new BoxGeometry();
+  // The figures as this branch takes them: a body read from its file, and its paint (#326),
+  // as in look-trial-camera.test.ts.
+  const { readBody } = await import('../src/scenes/look-trial/body');
+  const still = (name: string) => ({
+    shape: readBody(
+      new Uint8Array(readFileSync(new URL(`../src/scenes/look-trial/${name}.bin`, import.meta.url)))
+        .buffer,
+    ).geometry,
+    paint: { color: new Texture(), relief: new Texture() },
+  });
   const trial = new LookTrial(QUALITY_PRESETS.MEDIUM, { dispose: () => undefined } as never, {
-    standing: still(),
-    sitting: still(),
-    guardian: still(),
+    standing: still('hollowed-standing'),
+    sitting: still('hollowed-sitting'),
+    guardian: still('guardian'),
   }) as unknown as { plants: { rows: { crop: Crop }[] }; posts: Post[]; slabs: Slab[] };
   ({ posts, slabs } = trial);
   cover = trial.plants.rows
