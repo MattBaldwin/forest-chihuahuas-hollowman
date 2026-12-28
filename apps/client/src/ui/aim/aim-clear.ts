@@ -12,6 +12,13 @@ export interface Box {
 /** Room kept between a mark and a card, px: "touching" counts as on it. */
 export const AIM_CARD_GAP = 4;
 
+/**
+ * The gap kept from a world marker's parts, px: wider than from a card, since both are drawn past
+ * their boxes (the stem's 6px shadow, the dot's ring). Frame 08: 8px apart by their boxes, they
+ * touched on screen.
+ */
+export const AIM_MARKER_GAP = 12;
+
 /** Whether `mark`, grown by the gap, meets any of `cards`. */
 export function onACard(mark: Box, cards: readonly Box[], gap = AIM_CARD_GAP): boolean {
   return cards.some(
@@ -27,8 +34,13 @@ export function onACard(mark: Box, cards: readonly Box[], gap = AIM_CARD_GAP): b
  * Whether the aiming ring is drawn: not while a foe is marked by the diamond (it adds nothing
  * then), and not where it would lie on a card.
  */
-export function reticleDrawn(ring: Box, cards: readonly Box[], foeMarked: boolean): boolean {
-  return !foeMarked && !onACard(ring, cards);
+export function reticleDrawn(
+  ring: Box,
+  cards: readonly Box[],
+  foeMarked: boolean,
+  markers: readonly Box[] = [],
+): boolean {
+  return !foeMarked && !onACard(ring, cards) && !onACard(ring, markers, AIM_MARKER_GAP);
 }
 
 /**

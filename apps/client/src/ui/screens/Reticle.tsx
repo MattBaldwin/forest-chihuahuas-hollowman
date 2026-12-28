@@ -32,8 +32,9 @@ export function Reticle({
       const r = el.getBoundingClientRect();
       const clear = reticleDrawn(
         { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
-        [...hudCards(), ...markerParts()],
+        hudCards(),
         foeMarked,
+        markerParts(),
       );
       const value = clear ? 'false' : 'true';
       if (el.dataset.covered !== value) el.dataset.covered = value;

@@ -103,13 +103,19 @@ describe('the aim dot keeps off the world markers (#393 review: on YOUR PACK, fr
     }
   });
 
-  it('the dot against the pack marker’s stem (upright) is not drawn', () => {
-    const stem = { left: 198, top: 318, right: 200, bottom: 352 };
-    expect(reticleDrawn(at(194, 335, 3), [stem], false)).toBe(false);
+  it('the dot beside the pack marker’s stem (upright, the re-shoot’s own boxes) is not drawn', () => {
+    // 8px apart by their boxes, touching on screen: the stem's shadow and the dot's ring.
+    const stem = { left: 182, top: 341, right: 184, bottom: 400 };
+    const dot = { left: 192, top: 361, right: 198, bottom: 366 };
+    expect(reticleDrawn(dot, [], false, [stem])).toBe(false);
+    // Kept to the cards' gap alone it would have been drawn.
+    expect(reticleDrawn(dot, [stem], false)).toBe(true);
+    // Well clear of the marker, it is drawn.
+    expect(reticleDrawn(at(240, 361, 3), [], false, [stem])).toBe(true);
   });
 
   it('the dot on the pack marker’s disc (sideways) is not drawn', () => {
     const disc = { left: 403, top: 160, right: 441, bottom: 198 };
-    expect(reticleDrawn(at(422, 186, 3), [disc], false)).toBe(false);
+    expect(reticleDrawn(at(422, 186, 3), [], false, [disc])).toBe(false);
   });
 });
