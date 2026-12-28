@@ -9,7 +9,7 @@
  *
  * The melt then runs on time shown, not on the clock: each frame adds the time since the last one,
  * at most `frameCapMs`. A frame the browser spends blocked (seconds, on a slow GPU) shows nothing
- * new, so it adds one frame's worth: the melt is seen whole instead of running out unseen.
+ * new, so it adds no more than that: the melt is seen instead of running out unseen.
  */
 export interface MeltOptions {
   /** Into a game: wait for the GPU. Other scenes melt from the next frame. */
@@ -24,8 +24,12 @@ export interface MeltOptions {
 
 /** Twice the fence's own cap (`CAUGHT_UP_CAP_MS`): only for a first frame that never comes. */
 export const MELT_WAIT_CAP_MS = 3000;
-/** A frame up to this long was on screen for all of it (10 frames a second still animate). */
-export const MELT_FRAME_CAP_MS = 100;
+/**
+ * A frame up to this long counts in full, as on the clock: a slow GPU's steady frames (a quarter
+ * of a second each on a software renderer) melt it in no more time than before. A longer one is
+ * a frame spent blocked, and counts as this much.
+ */
+export const MELT_FRAME_CAP_MS = 250;
 
 export type MeltPhase = 'waiting' | 'melting' | 'gone';
 
