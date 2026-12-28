@@ -45,6 +45,12 @@ export const farTrees = (search = pageSearch()): boolean =>
  */
 export const unshadedCover = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('cover') === 'unshaded';
+/**
+ * The camera goes over to the other shoulder for a trunk that comes too near (#412). On by default
+ * in the playable build (#421); `&shoulder=off` keeps it on the player's own side, to compare.
+ */
+export const overShoulder = (search = pageSearch()): boolean =>
+  new URLSearchParams(search).get('shoulder') !== 'off';
 
 export function lookTrial(
   search: string,

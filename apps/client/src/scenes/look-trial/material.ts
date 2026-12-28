@@ -60,6 +60,11 @@ export interface SurfaceOptions {
   /** Melts where the camera comes right up to it (what people left behind). */
   melts?: boolean;
   /**
+   * With `bind`: what is taller than a knee ducks before the camera, which would else look at a
+   * cattail's head from a hand away. A uniform, not a program of its own.
+   */
+  ducks?: boolean;
+  /**
    * Cloth (weave, wrinkles, damp) instead of the detail: `true` for all of it, or `marked` where the
    * uv is `CLOTH_UV`, so timber and canvas can share one material.
    */
@@ -207,7 +212,7 @@ function vertex(o: SurfaceOptions): [string, string] {
   const pars = /* glsl */ `#include <common>
 varying vec3 vLtWorld;
 varying vec3 vLtNormal;
-${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
+${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN; uniform float ltDucks;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.opens && !o.leaves ? ' attribute vec2 aCard;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; varying float vLtKeep; attribute vec2 aCard;' : ''}
@@ -239,6 +244,11 @@ ${
   float bend = ${o.leaves ? 'aCard.y > 50.0 ? fract( aWind ) : aWind' : 'aWind'};
   transformed.xz += bend * ( vec2( 0.07, 0.05 ) * sway * ( 0.35 + 0.65 * gust ) + 0.018 * flutter );
 }`
+    : ''
+}
+${
+  o.lay === 'bind'
+    ? 'if ( ltDucks > 0.0 && transformed.y > ltDucks ) transformed.y = ltDucks + ( transformed.y - ltDucks ) * smoothstep( 0.8, 2.0, distance( ltModel[ 3 ].xz, cameraPosition.xz ) );'
     : ''
 }
 vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
@@ -415,6 +425,8 @@ const PANE = /* glsl */ `
 #endif`;
 /** An even spread of thresholds over the screen's pixels. */
 const DOTS = `fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) )`;
+/** Four thresholds, the same in every two by two pixels: finer than any spread that looks random. */
+const FINE = `( ( mod( dot( mod( floor( gl_FragCoord.xy ), 2.0 ), vec2( 2.0, 3.0 ) ), 4.0 ) + 0.5 ) / 4.0 )`;
 /**
  * What people left goes whole, never cut open, when the camera comes up to the box round it
  * (`Openings`). Without `aHold` it melts by the metre (`melt`).
@@ -426,7 +438,7 @@ const HOLD = /* glsl */ `vLtKeep = aHold > 0.0 ? ltKeep( ltModel[ 3 ].xyz ) : - 
  * On smooth wood the parts would show, as holes in it: there each pixel is a little ahead or behind,
  * by less than one of those shades, and a fine grain for a moment is all there is to see.
  */
-const GRAIN = `  if ( ltMelt < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ${DOTS} - 0.5 ), 0.0, 1.0 );
+const GRAIN = `  if ( ltMelt < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ${FINE} - 0.5 ), 0.0, 1.0 );
 `;
 const SPREAD = /* glsl */ `  if ( vLtKeep > 0.0 && vLtKeep < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ltPatch( vLtWorld * 5.0 ) - 0.5 ), 0.0, 1.0 );
 `;
@@ -884,6 +896,7 @@ export function trialMaterial(
       ltDetail: { value: o.detail ?? null },
       ltMoss: { value: new Color(o.moss ?? '#000') },
       ltThin: { value: o.thin ?? 1 },
+      ltDucks: { value: o.ducks && !plainNear() ? 0.4 : 0 },
     });
     const [vp, vm] = vertex(o);
     if (o.unshaded) {
