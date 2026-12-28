@@ -1847,7 +1847,15 @@ export function createGameScene({
             lightAhead(aimPoint, camera.camera.position, local, input.state.look.pitch);
           }
           const lies = session.mirror.get(h.id)?.combat?.action === 'DEFEATED';
-          aimLight(aimPoint, h.flashlight.lensPosition, view.root.position, yaw, lies, aim);
+          aimLight(
+            aimPoint,
+            h.flashlight.lensPosition,
+            view.root.position,
+            yaw,
+            lies,
+            aim,
+            camera.camera.position,
+          );
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
             aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);
         } else {

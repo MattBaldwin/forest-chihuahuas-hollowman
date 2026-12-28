@@ -62,6 +62,9 @@ async function load(color: string, relief: string): Promise<Paint> {
   return { color: a, relief: b };
 }
 
+/** The share of a flashlight's strength that the ground it lights gives back to who stands there. */
+const GIVES_BACK = '0.0035';
+
 /**
  * A figure across the clearing is some forty pixels wide. There an edge light, a highlight or the
  * relief is narrower than a pixel and breaks into bright dashes, so all three fade out by 10 m,
@@ -108,7 +111,20 @@ const CALM: readonly (readonly [string, string])[] = [
   [
     '* vec3( 1.0, 0.5, 0.17 ) * ltLit;',
     `* vec3( 1.0, 0.5, 0.17 ) * ltLit;
-  outgoingLight += vec3( 1.0, 0.46, 0.15 ) * 3.04 * ( 1.0 - ltDay ) * ltGlance;`,
+  outgoingLight += vec3( 1.0, 0.46, 0.15 ) * 3.04 * ( 1.0 - ltDay ) * ltGlance;
+  // A flashlight turned down at the ground close by (towards the camera, #413) lights whoever stands
+  // there from below, as the lit earth gives some of it back. Held ahead it is far too level for that.
+  #if NUM_SPOT_LIGHTS > 0
+    vec3 ltUp = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz;
+    for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
+      float ltDown = dot( spotLights[ i ].direction, ltUp );
+      if ( ltDown < 0.3 ) continue;
+      vec3 ltPool = spotLights[ i ].position - spotLights[ i ].direction * min( 0.95 / ltDown, 3.0 ) + vViewPosition;
+      float ltOff2 = dot( ltPool, ltPool );
+      float ltBack = 0.3 + 0.7 * max( dot( normal, ltPool * inversesqrt( ltOff2 + 1e-4 ) ), 0.0 );
+      outgoingLight += diffuseColor.rgb * spotLights[ i ].color * vec3( 1.0, 0.8, 0.55 ) * ${GIVES_BACK} * ltBack * smoothstep( 0.3, 0.6, ltDown ) / ( 0.6 + ltOff2 * ltOff2 ) * ( 1.0 - ltDay );
+    }
+  #endif`,
   ],
   ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
 ];

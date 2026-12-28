@@ -233,22 +233,23 @@ it('keeps the ropes and ties on what people made, however little room there is',
   expect(close).toBeGreaterThan(200);
 });
 
-it('has them back before a player walking up can miss them', () => {
-  const { plants } = trial as unknown as {
-    plants: {
-      others: number;
-      update(camera: PerspectiveCamera, now: number): void;
-      rows: { crop: Crop; cells: { sphere: Sphere; shown: number; done: number }[] }[];
+it.each([0, 45, 90, 135, 180, 225, 270, 315])(
+  'has them back before a player running up from %d° can miss them',
+  (deg) => {
+    const { plants } = trial as unknown as {
+      plants: {
+        others: number;
+        update(camera: PerspectiveCamera, now: number): void;
+        rows: { crop: Crop; cells: { sphere: Sphere; shown: number; done: number }[] }[];
+      };
     };
-  };
-  plants.others = 119_100;
-  const made = plants.rows.filter((r) => r.crop.keep && r.crop.levels.length > 1);
-  const camera = new PerspectiveCamera(50, 844 / 390, 0.1, 300);
-  const tent = { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4 };
-  let now = 1000;
-  for (let a = 0; a < 8; a++) {
+    plants.others = 119_100;
+    const made = plants.rows.filter((r) => r.crop.keep && r.crop.levels.length > 1);
+    const camera = new PerspectiveCamera(50, 844 / 390, 0.1, 300);
+    const tent = { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4 };
+    let now = 1000 * (1 + deg); // later than the direction before
     // Running in from 24 m, 30 frames a second.
-    const [dx, dz] = [Math.sin((a * Math.PI) / 4), Math.cos((a * Math.PI) / 4)];
+    const [dx, dz] = [Math.sin((deg * Math.PI) / 180), Math.cos((deg * Math.PI) / 180)];
     for (let d = 24; d > 4; d -= 5.5 / 30) {
       const [x, z] = [tent.x + dx * d, tent.z + dz * d];
       camera.position.set(x, 2.6 + trial.heightAt(x, z), z);
@@ -259,9 +260,8 @@ it('has them back before a player walking up can miss them', () => {
           if (shown >= 0 && Math.hypot(sphere.center.x - x, sphere.center.z - z) < 9)
             expect(shown).toBe(0);
     }
-    now += 10;
-  }
-});
+  },
+);
 
 it('shows on Low what people made from as far as on Medium, and stays inside the limit', async () => {
   const low = await build('LOW');
