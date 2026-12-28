@@ -432,3 +432,8 @@
   width: 24px;
   height: 24px;
 }
+
+/* #393 review: never on a HUD card, and not while the diamond marks a foe (`Reticle`). */
+.reticle[data-covered='true'] {
+  visibility: hidden;
+}

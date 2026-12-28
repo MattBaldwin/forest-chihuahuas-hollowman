@@ -16,6 +16,7 @@ import { InteractPrompt } from './InteractPrompt';
 import { TouchControls } from '../touch/TouchControls';
 import { selectArmed, selectDowned } from '../touch/touch-context';
 import { FoeMark } from './FoeMark';
+import { Reticle } from './Reticle';
 import { useInputMode } from '../../input/touch/input-mode';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
@@ -97,15 +98,12 @@ export function GameHud() {
       )}
       {!down && !menuOpen && <FoeMark armed={armed} />}
       {!down && (
-        <div
-          data-testid="reticle"
-          className={styles.reticle}
-          data-aiming={aiming ? 'true' : 'false'}
-          data-touch={touch ? 'true' : 'false'}
-          data-armed={armed ? 'true' : 'false'}
+        <Reticle
+          aiming={aiming}
+          touch={touch}
+          armed={armed}
           // #296 round 12: a foe in reach is marked on the foe itself (`FoeMark`), not here.
-          data-target={usable ? 'use' : 'none'}
-          aria-hidden="true"
+          target={usable ? 'use' : 'none'}
         />
       )}
       {codeShown && (
