@@ -48,6 +48,24 @@ const THIN: Partial<Record<ScenePart, number>> = {
   coverQuarter: 0.25,
   treesHalf: 0.5,
 };
+/** The shadow code compiled out of a shader (as `&cover=unshaded`'s material does it). */
+export const UNSHADED = '#undef USE_SHADOWMAP\n';
+
+/**
+ * The same material with no shadow lookups: its own program, the shadow code compiled out of both
+ * shaders. The original is left as it is (the crowns share it with the cover).
+ */
+export function unshadedTwin(from: Material): Material {
+  const twin = new (from.constructor as new () => Material)().copy(from);
+  twin.onBeforeCompile = (shader, renderer) => {
+    from.onBeforeCompile(shader, renderer);
+    shader.vertexShader = UNSHADED + shader.vertexShader;
+    shader.fragmentShader = UNSHADED + shader.fragmentShader;
+  };
+  twin.customProgramCacheKey = () => `${from.customProgramCacheKey()}|unshaded`;
+  return twin;
+}
+
 /**
  * A plant's vertex shader without its wind: the wind's sway is multiplied by nothing, so the
  * compiler drops the work that makes it (the speed test's `plantsStill`).
@@ -113,6 +131,9 @@ export function sceneParts(deps: ScenePartsDeps): SceneParts {
   let plainAll: MeshBasicMaterial | null = null;
   /** Each stilled material's own compile hooks, given back. */
   const stilled = new Map<Material, Pick<Material, 'onBeforeCompile' | 'customProgramCacheKey'>>();
+  /** Each unshaded cover mesh's own material, and the unshaded twin of each material. */
+  const unshadedFrom = new Map<Mesh, Mesh['material']>();
+  const unshadedOf = new Map<Material, Material>();
   /** Each halved geometry's own draw range, given back. */
   const halved = new Map<BufferGeometry, { start: number; count: number }>();
   const plantMaterials = () => {
@@ -305,6 +326,27 @@ export function sceneParts(deps: ScenePartsDeps): SceneParts {
           } else {
             for (const [g, { start, count }] of halved) g.setDrawRange(start, count);
             halved.clear();
+          }
+          return;
+        case 'coverShaded':
+          if (!on) {
+            const box = new Box3();
+            for (const o of meshesUnder(deps.plants(), (x) => isGroundCover(x, box))) {
+              const mesh = o as Mesh;
+              if (unshadedFrom.has(mesh) || Array.isArray(mesh.material)) continue;
+              const from = mesh.material as Material;
+              let twin = unshadedOf.get(from);
+              if (!twin) {
+                twin = unshadedTwin(from);
+                unshadedOf.set(from, twin);
+              }
+              unshadedFrom.set(mesh, from);
+              mesh.material = twin;
+            }
+          } else {
+            for (const [mesh, from] of unshadedFrom) mesh.material = from;
+            unshadedFrom.clear();
+            // The twins are kept: switched on again, they need no compiling.
           }
           return;
         case 'gpuQuery':

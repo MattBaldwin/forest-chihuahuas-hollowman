@@ -56,7 +56,12 @@ export type ScenePart =
   /** The clock test: the plants' wind (their vertex animation) left out of their shaders while off. */
   | 'plantsStill'
   /** The clock test: half of each plant's triangles drawn while off, in the same number of draws. */
-  | 'plantTrisHalf';
+  | 'plantTrisHalf'
+  /**
+   * The clock test: ground cover without shadow lookups while off, as `&cover=unshaded` draws it
+   * (its own material, the shadow code compiled out); the crowns keep theirs.
+   */
+  | 'coverShaded';
 
 export interface SceneParts {
   set(part: ScenePart, on: boolean): void;

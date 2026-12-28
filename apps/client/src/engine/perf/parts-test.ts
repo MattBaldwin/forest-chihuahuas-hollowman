@@ -85,6 +85,7 @@ export const PART_LABEL: Record<PartCase, string> = {
   gpuQuery: 'Overlay asks the GPU each time (as before)',
   plantsStill: 'Plants without wind',
   plantTrisHalf: 'Plants at half their triangles, same draws',
+  coverShaded: 'Cover without shadow lookups',
 };
 
 /** Standing in the game before the first block: its first half minute is not like the rest. */

@@ -2,10 +2,19 @@
  * Ground cover without shadow lookups (#412, behind `&cover=unshaded`): the same leaves material
  * with its shadow code compiled out, vertex and fragment, and a program of its own.
  */
-import { ShaderChunk, Texture, type WebGLProgramParametersWithUniforms } from 'three';
+import {
+  BoxGeometry,
+  Group,
+  InstancedMesh,
+  ShaderChunk,
+  Texture,
+  type MeshLambertMaterial,
+  type WebGLProgramParametersWithUniforms,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import { unshadedCover } from '../src/scenes/look-trial/flag';
 import { trialMaterial } from '../src/scenes/look-trial/material';
+import { sceneParts } from '../src/scenes/scene-parts';
 
 const compiled = (unshaded: boolean) => {
   const m = trialMaterial({ leaves: new Texture(), through: 0.7, wind: true, unshaded });
@@ -37,5 +46,53 @@ describe('unshaded ground cover (#412)', () => {
     expect(flat.m.customProgramCacheKey()).not.toBe(lit.m.customProgramCacheKey());
     // The crowns' key as it was, so their program is not compiled anew.
     expect(lit.m.customProgramCacheKey()).not.toContain('unshaded');
+  });
+
+  it('is switched at run time by the speed test, the same shaders, the crowns left as they are', () => {
+    const leaves = compiled(false).m;
+    const cover = new InstancedMesh(new BoxGeometry(1, 0.5, 1), leaves, 10);
+    const crown = new InstancedMesh(new BoxGeometry(1, 12, 1), leaves, 10);
+    const plants = new Group().add(cover, crown);
+    const parts = sceneParts({
+      three: { shadowMap: {} } as never,
+      scene: new Group().add(plants),
+      plants: () => [plants],
+      people: () => [],
+      scale: () => 1,
+      setScale: () => undefined,
+      setPost: () => undefined,
+      setSimulation: () => undefined,
+      setMessages: () => undefined,
+    });
+    parts.set('coverShaded', false);
+    const twin = cover.material as MeshLambertMaterial;
+    expect(twin).not.toBe(leaves);
+    expect(crown.material).toBe(leaves);
+    expect([twin.map, twin.alphaTest, twin.alphaToCoverage, twin.side, twin.vertexColors]).toEqual([
+      leaves.map,
+      leaves.alphaTest,
+      leaves.alphaToCoverage,
+      leaves.side,
+      leaves.vertexColors,
+    ]);
+    // What it compiles is what `&cover=unshaded` compiles.
+    const shader = {
+      vertexShader: ShaderChunk.meshlambert_vert,
+      fragmentShader: ShaderChunk.meshlambert_frag,
+      uniforms: {},
+    } as unknown as WebGLProgramParametersWithUniforms;
+    twin.onBeforeCompile(shader, null as never);
+    const asked = compiled(true).shader;
+    expect([shader.vertexShader, shader.fragmentShader]).toEqual([
+      asked.vertexShader,
+      asked.fragmentShader,
+    ]);
+    expect(twin.customProgramCacheKey()).not.toBe(leaves.customProgramCacheKey());
+    parts.set('coverShaded', true);
+    expect(cover.material).toBe(leaves);
+    // Again: the same twin, no new program to compile.
+    parts.set('coverShaded', false);
+    expect(cover.material).toBe(twin);
+    parts.set('coverShaded', true);
   });
 });
