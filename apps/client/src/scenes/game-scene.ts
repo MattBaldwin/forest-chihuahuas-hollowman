@@ -1330,7 +1330,7 @@ export function createGameScene({
         const action = entity.combat?.action;
         const strikes = action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK' ? 1 : 0;
         const edge = easeOpacity(f.character.edge, strikes, dt, GOES);
-        f.character.setInTheWay(fade.update(to, dt), edge);
+        f.character.setInTheWay(fade.update(to, dt, strikes > 0), edge);
       }
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();

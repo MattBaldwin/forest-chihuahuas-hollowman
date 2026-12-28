@@ -116,7 +116,16 @@ export function enemyOpacity(
   // (No higher than its back: it is that which is over them.)
   const bent =
     chest === feet ? 1 : covering(chest, feet.y + height, BODY * wide, eye, player, down);
-  const over = head && face ? headClear(head, wide, eye, face) : 1;
+  let over = head && face ? headClear(head, wide, eye, face) : 1;
+  if (down && face) {
+    // Lying down they are as long as they were tall: the head is to be seen, not the hips alone.
+    over = Math.min(over, covering(feet, feet.y + height, legs, eye, face, down, player.y));
+    if (chest !== feet)
+      over = Math.min(
+        over,
+        covering(chest, feet.y + height, BODY * wide, eye, face, down, player.y),
+      );
+  }
   return ENEMY_FLOOR + (1 - ENEMY_FLOOR) * Math.min(own, bent, over);
 }
 
@@ -147,6 +156,7 @@ function covering(
   eye: Point,
   player: Point,
   down: boolean,
+  ground = player.y,
 ): number {
   const x = at.x - eye.x;
   const z = at.z - eye.z;
@@ -158,7 +168,7 @@ function covering(
   const length = px * px + pz * pz;
   const along = length > 1e-6 ? (x * px + z * pz) / length : 1;
   if (along > 0 && along < 1) {
-    const line = eye.y + (player.y + (down ? LYING : HIPS) - eye.y) * along;
+    const line = eye.y + (ground + (down ? LYING : HIPS) - eye.y) * along;
     const off = Math.hypot(x - px * along, z - pz * along);
     const beside = leftInSight(PLAYER_BODY, half, off, along);
     const below = smooth(OVER[0], OVER[1], line - top);
@@ -187,11 +197,14 @@ export class EnemyFade {
   private faint = false;
   private clearFor = 0;
 
-  /** `seen`: their `enemyOpacity` now. */
-  update(seen: number, dt: number): number {
+  /**
+   * `seen`: their `enemyOpacity` now. `strikes`: they are in the middle of a blow, and whoever began
+   * one faint ends it so: solid again as it landed, they hid the player it hit.
+   */
+  update(seen: number, dt: number, strikes = false): number {
     const clear = (seen - ENEMY_FLOOR) / (1 - ENEMY_FLOOR);
     if (clear < IN_THE_WAY[0]) this.faint = true;
-    this.clearFor = clear > IN_THE_WAY[1] ? this.clearFor + dt : 0;
+    this.clearFor = clear > IN_THE_WAY[1] && !strikes ? this.clearFor + dt : 0;
     if (this.clearFor > HOLDS) this.faint = false;
     this.opacity = this.faint
       ? easeOpacity(this.opacity, ENEMY_FLOOR, dt, GOES)

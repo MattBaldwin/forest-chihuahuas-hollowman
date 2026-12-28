@@ -102,6 +102,26 @@ describe('enemies in the way of the view (#310)', () => {
     for (let f = 0; f < 30; f++) fade.update(1, 1 / 30);
     expect(fade.opacity).toBe(1);
   });
+  it('do not come back in the middle of their own blow', () => {
+    const fade = new EnemyFade();
+    for (let f = 0; f < 6; f++) fade.update(ENEMY_FLOOR, 1 / 30);
+    for (let f = 0; f < 60; f++) expect(fade.update(1, 1 / 30, true)).toBe(ENEMY_FLOOR);
+    for (let f = 0; f < 9; f++) expect(fade.update(1, 1 / 30)).toBe(ENEMY_FLOOR);
+    for (let f = 0; f < 30; f++) fade.update(1, 1 / 30);
+    expect(fade.opacity).toBe(1);
+    // One who strikes from beside the player is solid, and stays so.
+    for (let f = 0; f < 30; f++) expect(fade.update(1, 1 / 30, true)).toBe(1);
+  });
+  it('fade over the head of a player who lies there, not only over the hips', () => {
+    const head = { x: 0.9, y: 0.2, z: 0.1 };
+    const over = { x: 0.8, y: 0, z: 1 };
+    const seen = (face?: typeof head) =>
+      enemyOpacity(over, 2.6, up, player, true, { ...over, y: 1.6 }, { ...over, y: 2.3 }, face);
+    expect(seen()).toBe(1);
+    expect(seen(head)).toBeLessThan(0.3);
+    // A step to the side of it, nothing is hidden.
+    expect(seen({ ...head, x: -0.9 })).toBe(1);
+  });
   it('do not pulse as they sway in and out of the line', () => {
     const fade = new EnemyFade();
     for (let f = 0; f < 6; f++) fade.update(ENEMY_FLOOR, 1 / 30);
