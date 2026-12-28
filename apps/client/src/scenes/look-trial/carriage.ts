@@ -210,8 +210,12 @@ export class Carriage extends Bone {
     this.poses();
   }
 
+  /** Whose body a flashlight's hold last asked for: the one whose arm it poses next. */
+  static asked: Carriage | null = null;
+
   /** The flashlight's hold asks for this before it lays the arm over the body. */
   poseBody(): void {
+    Carriage.asked = this;
     if (this.position.x !== 0) return;
     this.parent?.updateWorldMatrix(true, false);
     this.poses();

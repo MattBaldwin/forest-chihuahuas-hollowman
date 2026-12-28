@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
+import type {
+  Mesh,
+  MeshBasicMaterial} from 'three';
 import {
   type BufferGeometry,
   Matrix4,
   type InstancedMesh,
   type Material,
-  type Mesh,
-  type MeshBasicMaterial,
   Object3D,
   PerspectiveCamera,
   Quaternion,
@@ -386,6 +387,74 @@ describe('the new people in play (#326)', () => {
       shineCold(light, daylight);
       view.root.updateMatrixWorld(true);
       return eye.visible ? eye.material.color.r : 0;
+    });
+  });
+
+  describe('the arm with the flashlight', () => {
+    /** The player with the flashlight on, and another one dressed after them who stands arms out. */
+    function play(drawnFirst = true) {
+      const own = stand(rigs.player);
+      // (The game draws a body, or warms its shaders up, before the first time it moves.)
+      if (drawnFirst) own.view.root.parent!.updateMatrixWorld(true);
+      const hold = new FlashlightHold(createFlashlightModel(8));
+      const other = stand(rigs.player, 5);
+      other.view.body.getObjectByName('UpperArmR')!.rotateZ(1.5);
+      other.view.body.updateMatrixWorld(true);
+      const { view } = own;
+      const at = (name: string) => view.body.getObjectByName(name)!.getWorldPosition(new Vector3());
+      return {
+        go(seconds: number, input: Parameters<typeof own.live>[1] = {}, on = true) {
+          for (let t = 0; t < seconds; t += DT) {
+            own.live(DT, input);
+            hold.bind(view.root.children[0]!);
+            hold.model.setGlow(on ? 1 : 0);
+            hold.update(
+              new Vector3(0, -0.1, -1).normalize(),
+              0,
+              on,
+              DT,
+              new Vector3(),
+              new Vector3(),
+            );
+          }
+        },
+        /** Which way each half of an arm goes. */
+        arm: (side: 'L' | 'R') => [
+          at(`LowerArm${side}`)
+            .sub(at(`UpperArm${side}`))
+            .normalize(),
+          at(`Hand${side}`)
+            .sub(at(`LowerArm${side}`))
+            .normalize(),
+        ],
+      };
+    }
+    /** (It breathes: that moves an arm by a degree or two.) */
+    const same = (a: Vector3[], b: Vector3[]) =>
+      a.forEach((way, i) => expect(way.angleTo(b[i]!)).toBeLessThan(0.1));
+
+    it('is the same whether or not the body was drawn before it first moved', () => {
+      const [early, late] = [play(), play(false)];
+      for (const who of [early, late]) who.go(1.5, { speed: 1.4 });
+      same(early.arm('R'), late.arm('R'));
+      same(early.arm('L'), late.arm('L'));
+    });
+
+    it('is held as at the start after waking at camp with empty hands', () => {
+      const [bare, woken] = [play(), play()];
+      bare.go(1.5);
+      expect(bare.arm('R')[0]!.y).toBeLessThan(-0.8);
+      woken.go(1);
+      woken.go(2, { action: 'DEFEATED' });
+      woken.go(4);
+      same(woken.arm('R'), bare.arm('R'));
+      // And walked, and with the light switched off and on.
+      for (const who of [bare, woken]) {
+        who.go(1.5, { speed: 1.4 });
+        who.go(1, {}, false);
+        who.go(1);
+      }
+      same(woken.arm('R'), bare.arm('R'));
     });
   });
 });
