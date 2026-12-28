@@ -235,6 +235,26 @@ export function publishGameState(patch: Partial<ClientGameState>): void {
 
 /** While a batch runs: the writes so far, merged, not yet in the store (#406). */
 let batch: Partial<ClientGameState> | null = null;
+/** Bumped by each write into the running batch, so `gameStateNow` knows its merge is stale. */
+let batchVersion = 0;
+/** Event listener calls held until the running batch is in the store. */
+let heldCalls: (() => void)[] = [];
+/** `gameStateNow`'s last merge, kept while neither the store nor the batch has changed. */
+let merged: { base: ClientGameState; version: number; state: ClientGameState } | null = null;
+
+/**
+ * The game state as it is now, the running batch's writes included (#406). Outside a batch it is
+ * the store's own state. In one, the same object comes back until the store or the batch
+ * changes, so a selector or `changedSlices` over it sees nothing new between writes.
+ */
+export function gameStateNow(): ClientGameState {
+  const base = gameStore.getState();
+  if (batch === null) return base;
+  if (merged?.base !== base || merged.version !== batchVersion) {
+    merged = { base, version: batchVersion, state: { ...base, ...batch } };
+  }
+  return merged.state;
+}
 
 /** Write to the store, or into the running batch. */
 function write(
@@ -244,16 +264,17 @@ function write(
     gameStore.setState(update);
     return;
   }
-  const patch =
-    typeof update === 'function' ? update({ ...gameStore.getState(), ...batch }) : update;
+  const patch = typeof update === 'function' ? update(gameStateNow()) : update;
   Object.assign(batch, patch);
+  batchVersion++;
 }
 
 /**
  * Transport layer: publish everything `run` publishes as one store write (#406). For a backlog
  * of messages arriving at once (after the page stalled): React hears one change, not one per
- * old snapshot. Event listeners (`onGameEvents`) still hear each batch of events, in order. A
- * batch inside a batch joins the outer one.
+ * old snapshot. Event listeners (`onGameEvents`) still hear each batch of events, in order, once
+ * the batch is in the store: what they read there includes what the batch added (an entity that
+ * appears and acts in the same backlog). A batch inside a batch joins the outer one.
  */
 export function batchGameState(run: () => void): void {
   if (batch !== null) {
@@ -265,8 +286,12 @@ export function batchGameState(run: () => void): void {
     run();
   } finally {
     const patch = batch;
+    const calls = heldCalls;
     batch = null;
+    heldCalls = [];
+    merged = null;
     if (Object.keys(patch).length > 0) gameStore.setState(patch);
+    for (const call of calls) call();
   }
 }
 
@@ -302,7 +327,9 @@ export function onGameEvents(listener: (events: readonly SimEvent[]) => void): (
 export function publishEvents(events: readonly SimEvent[]): void {
   if (events.length === 0) return;
   publishToStore(events);
-  callEach('game events', eventListeners, events);
+  const call = () => callEach('game events', eventListeners, events);
+  if (batch === null) call();
+  else heldCalls.push(call);
 }
 
 function publishToStore(events: readonly SimEvent[]): void {
