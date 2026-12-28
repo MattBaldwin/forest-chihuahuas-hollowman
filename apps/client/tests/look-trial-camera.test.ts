@@ -24,12 +24,14 @@ import { WOOD } from '../src/scenes/look-trial/steer';
  */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
   const { Texture } = await import('three');
-  return Object.fromEntries(
+  const none = Object.fromEntries(
     Object.entries(await original<object>()).map(([name, value]) => [
       name,
       typeof value === 'function' ? () => new Texture() : value,
     ]),
   );
+  const all = new Proxy({}, { get: () => new Texture() });
+  return { ...none, painting: () => ({ next: () => ({ done: true, value: all }) }) };
 });
 const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
 

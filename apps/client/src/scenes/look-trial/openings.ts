@@ -14,6 +14,22 @@ const BROAD = 0.5;
 const SLACK = 0.25;
 /** How long anything takes to go or to come back (s): no blink, and too short to be a ghost. */
 const TAKES = 0.27;
+/**
+ * It only comes back once it has been out of the way for this long (s), and then stays for as long
+ * (from when it began to): a trunk the camera swings past would show for a picture or two, half
+ * there, and go again.
+ */
+const CLEAR = 0.4;
+const STAYS = 0.55;
+/**
+ * What is about to be in the way while it is still outside the picture goes at once, this long (s)
+ * ahead: swung into view whole, it would fade right across the picture.
+ */
+const AHEAD = 0.35;
+/** Half the width a thing takes up in the picture, if it is no trunk (m). */
+const WIDE = 1.5;
+/** Half of what a picture held sideways shows across (rad). */
+const VIEW = 0.83;
 /** A camera that moves this far between two updates (m) was put there, not carried. */
 const JUMP = 4;
 /** Side of a square of the lookup (m); no less than anything's reach. */
@@ -30,8 +46,15 @@ export type Hold = readonly [number, number, number];
 interface Thing {
   x: number;
   z: number;
+  /** Half its width in the picture (m). */
+  r: number;
   keep: number;
   going: boolean;
+  /** Since when the camera is clear of it, and when it last began to come back (s). */
+  clear: number;
+  back: number;
+  /** What `outside` was the last time (m). */
+  was: number;
   /** How far the camera is outside the line where it goes (m). */
   outside: (eye: Eye, who?: Eye) => number;
 }
@@ -50,7 +73,7 @@ export class Openings {
 
   /** `r`: how thick its trunk is, from the middle to the bark (m). */
   tree(x: number, z: number, r: number): void {
-    this.add(x, z, this.bark(x, z, r));
+    this.add(x, z, this.bark(x, z, r), r + BARK);
   }
   private bark(x: number, z: number, r: number): Thing['outside'] {
     return (eye, who) => {
@@ -88,9 +111,19 @@ export class Openings {
     });
   }
 
-  private add(x: number, z: number, outside: Thing['outside']): void {
+  private add(x: number, z: number, outside: Thing['outside'], r = WIDE): void {
     const key = `${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`;
-    const thing = { x, z, keep: 1, going: false, outside };
+    const thing = {
+      x,
+      z,
+      r,
+      keep: 1,
+      going: false,
+      clear: Infinity,
+      back: -Infinity,
+      was: NaN,
+      outside,
+    };
     const square = this.squares.get(key);
     if (square) square.push(thing);
     else this.squares.set(key, [thing]);
@@ -98,9 +131,9 @@ export class Openings {
 
   /**
    * Writes x, z and how much is left of each thing that is not whole to `out`. `who`: the player
-   * the camera follows on its boom.
+   * the camera follows on its boom. `view`: half of what the picture shows across (rad).
    */
-  update(eye: Eye, time: number, out: readonly Vector3[], who?: Eye): void {
+  update(eye: Eye, time: number, out: readonly Vector3[], who?: Eye, view = VIEW): void {
     const jumped = !(Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) < JUMP);
     const passed = jumped ? Infinity : Math.max(0, time - this.time);
     this.eye.x = eye.x;
@@ -111,10 +144,23 @@ export class Openings {
       for (let b = k - 1; b <= k + 1; b++)
         for (const t of this.squares.get(`${a},${b}`) ?? []) this.near.add(t);
     for (const t of this.near) {
-      t.going = t.outside(eye, who) < (t.going && !jumped ? SLACK : 0);
-      const step = Math.min(1, passed / TAKES);
+      if (jumped) [t.clear, t.back] = [-Infinity, -Infinity];
+      const off = t.outside(eye, who);
+      const unseen = !jumped && !!who && outOfView(t, eye, who, view);
+      const coming = unseen && passed > 0 ? Math.min(0, (off - t.was) / passed) * AHEAD : 0;
+      t.was = off;
+      const hides = off + (coming || 0) < (t.going && !jumped ? SLACK : 0);
+      if (hides) t.clear = Infinity;
+      else t.clear = Math.min(t.clear, time);
+      if (t.going && time - t.clear >= CLEAR) [t.going, t.back] = [false, time];
+      else if (!t.going && hides && (unseen || time - t.back >= STAYS)) t.going = true;
+      const step = unseen ? 1 : Math.min(1, passed / TAKES);
       t.keep = Math.min(1, Math.max(0, t.keep + (t.going ? -step : step)));
-      if (!t.going && t.keep === 1) this.near.delete(t);
+      if (!t.going && t.keep === 1 && time - t.back >= STAYS) {
+        this.near.delete(t);
+        // Only what is still close by is seen again with the next picture.
+        if (off > SQUARE) t.was = NaN;
+      }
     }
     const open = [...this.near]
       .filter((t) => t.keep < 1)
@@ -125,4 +171,11 @@ export class Openings {
       else v.set(1e6, 1e6, 1);
     });
   }
+}
+
+function outOfView(t: Thing, eye: Eye, who: Eye, view: number): boolean {
+  const [ax, az, bx, bz] = [t.x - eye.x, t.z - eye.z, who.x - eye.x, who.z - eye.z];
+  const off = Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz));
+  // The player stands a little beside the middle of the picture.
+  return off > view + 0.12 + Math.atan2(t.r, Math.hypot(ax, az));
 }

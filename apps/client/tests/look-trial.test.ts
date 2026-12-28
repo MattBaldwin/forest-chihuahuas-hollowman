@@ -443,6 +443,61 @@ describe('look trial: trees the camera comes up to', () => {
     }
   });
 
+  it('never come up and go down again within half a second, however the camera swings', () => {
+    const rng = createRng('swings');
+    for (let run = 0; run < 60; run++) {
+      const o = new Openings();
+      o.tree(0, 0, 0.45);
+      const out = slots();
+      const [pace, wide, lag] = [rng.float(1, 9), rng.float(0.3, 2.5), rng.float(0, 6)];
+      let was = 1;
+      let rose = -Infinity;
+      for (let i = 0; i < 600; i++) {
+        const now = i / 30;
+        const x = 2.9 + wide * Math.sin(now * pace + lag) * Math.sin(now * 0.7);
+        o.update({ x, y: 2.4, z: 0.5 }, now, out);
+        const left = out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1;
+        if (left > was && rose < 0) rose = now;
+        if (left < was) {
+          expect(now - rose).toBeGreaterThan(0.5);
+          // And it had come back whole.
+          if (rose > 0) expect(was).toBe(1);
+          rose = -Infinity;
+        }
+        was = left;
+      }
+    }
+  });
+
+  it('are gone before the camera has swung round to where they would hide the player', () => {
+    const who = { x: 0, y: 1, z: 0 };
+    let went = 0;
+    for (const pace of [3.5, 5, 7])
+      for (const [boom, from] of [
+        [3, 3.4],
+        [3.7, 3.9],
+        [4.2, 4.4],
+      ] as const) {
+        const o = new Openings();
+        o.tree(0, from, 0.4);
+        const out = slots();
+        for (let i = 0; i < 90; i++) {
+          // Round the player to right behind them, where the trunk is, and no further.
+          const a = Math.min(Math.PI, 0.4 + (i / 30) * pace);
+          const eye = { x: boom * Math.sin(a), y: 2.4, z: -boom * Math.cos(a) };
+          o.update(eye, i / 30, out, who);
+          const left = out.find((v) => Math.abs(v.x) < 0.1 && Math.abs(v.y - from) < 0.1)?.z ?? 1;
+          const [bx, bz] = [-eye.x, from - eye.z];
+          const ahead = (bx * -eye.x + bz * -eye.z) / (boom * Math.hypot(bx, bz));
+          // Inside a picture held sideways it is whole or gone.
+          if (ahead > Math.cos(0.83))
+            expect([0, 1], `${pace} ${boom} ${from} ${i}`).toContain(left);
+          if (left === 0) went++;
+        }
+      }
+    expect(went).toBeGreaterThan(100);
+  });
+
   it('go only if they hide the player the camera follows', () => {
     const left = (who: { x: number; y: number; z: number }) => {
       const o = new Openings();

@@ -29,10 +29,6 @@ export const plainNear = (search = pageSearch()): boolean =>
 export const opaqueGrass = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('grass') === 'opaque';
 
-/** `&thin=1`: grass and ferns stand thinner with distance (`thinning.ts`). For timing. */
-export const thinCover = (search = pageSearch()): boolean =>
-  new URLSearchParams(search).get('thin') === '1';
-
 /**
  * `&order=near`: what is close is drawn first, so that what it hides is never painted. For timing.
  */
@@ -43,7 +39,6 @@ export const nearFirst = (search = pageSearch()): boolean =>
 export const farTrees = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('trees') === 'far';
 
-/**
 /**
  * `&cover=unshaded`: ground cover with no shadows falling on it, its shadow code compiled out
  * (#412, for the slow phone: a picture pair and the speed test decide whether it stays).

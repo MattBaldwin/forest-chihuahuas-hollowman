@@ -139,7 +139,11 @@ export function farShadeTwin(from: Material): Material {
  * compiler drops the work that makes it (the speed test's `plantsStill`).
  */
 export function still(vertexShader: string): string {
-  return vertexShader.replace(/transformed\.xz \+= aWind \*/g, 'transformed.xz += 0.0 * aWind *');
+  // The sway is `aWind`, or `bend` where a leaf takes its bough's (#419).
+  return vertexShader.replace(
+    /transformed\.xz \+= (aWind|bend) \*/g,
+    'transformed.xz += 0.0 * $1 *',
+  );
 }
 
 /** The WebGL 2 calls that draw (`draws` off drops them). */

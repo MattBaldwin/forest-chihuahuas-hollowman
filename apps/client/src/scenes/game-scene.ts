@@ -1237,7 +1237,12 @@ export function createGameScene({
       ) {
         const { LookTrial } = await import('./look-trial/look-trial');
         const { ToneMappingMode } = await import('postprocessing');
-        trial = new LookTrial(quality, await LookTrial.loadPlayer(), await LookTrial.loadFigures());
+        trial = await LookTrial.build(
+          quality,
+          await LookTrial.loadPlayer(),
+          await LookTrial.loadFigures(),
+          step,
+        );
         openingMark('trial-built');
         // Its ground is sculpted: a level shadow would be cut by the banks.
         shadows.slopeOf = trial.heightAt.bind(trial);
@@ -1390,6 +1395,7 @@ export function createGameScene({
               },
               target: look.post.sceneTarget,
               pause: step,
+              shapes: !!trial,
             });
             warm = await (guard ? guard.race(warming) : warming);
           } finally {

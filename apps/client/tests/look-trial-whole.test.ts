@@ -25,9 +25,11 @@ import { type Lamp, lampMap, reachOf } from '../src/scenes/look-trial/lamp-map';
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
   const { Texture } = await import('three');
   const real = Object.entries(await original<object>());
-  return Object.fromEntries(
+  const none = Object.fromEntries(
     real.map(([name, v]) => [name, typeof v === 'function' ? () => new Texture() : (v as unknown)]),
   );
+  const all = new Proxy({}, { get: () => new Texture() });
+  return { ...none, painting: () => ({ next: () => ({ done: true, value: all }) }) };
 });
 
 /** Whether a material's shader looks for the mark (`aHold`) that makes a shape go as a whole. */

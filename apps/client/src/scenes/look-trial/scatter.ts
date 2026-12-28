@@ -1,4 +1,5 @@
 import {
+  type BufferAttribute,
   BufferGeometry,
   type Camera,
   Frustum,
@@ -12,7 +13,6 @@ import {
   Vector2,
   Vector3,
 } from 'three';
-import { kept, rankAt } from './thinning';
 
 /** One model of a plant or stone, drawn up to `until` metres from the camera. */
 export interface Level {
@@ -49,8 +49,6 @@ export interface Crop {
    * takes in more of the forest, as on a tall one. What is far off gives way for it.
    */
   floor?: number;
-  /** Stands thinner with distance (`thinning.ts`); its material has to know `aRank`. */
-  thins?: boolean;
   /** Few and big, so it holds on to `floor` until all other cover has given way. */
   stays?: boolean;
   /** Out to here (m) it is never plainer than its second model: the next would show for what it is. */
@@ -60,8 +58,6 @@ export interface Crop {
   /** Instances, 16 floats each, and their tints, 3 floats each. */
   matrices: Float32Array;
   colors: Float32Array;
-  /** One more than each one's rank, if it `thins`: worked out by `cells`. */
-  ranks?: Float32Array;
   /** Instances this close together (m) are kept, dropped and simplified as one. */
   cell: number;
   /** How far an instance's shape reaches from its foot (m). */
@@ -125,8 +121,6 @@ interface Cell {
   wide: number;
   start: number;
   count: number;
-  /** How many of them are drawn now: fewer than all only far off, on what `thins`. */
-  few: number;
   /** The model it has (-1 none), the one it comes from, how far along that is and how long it waits. */
   shown: number;
   old: number;
@@ -147,10 +141,11 @@ interface Row {
   shadow: number;
   /** What its lists were last filled with, cell by cell: the model, and whether and how it casts. */
   drawn: Int8Array;
-  few: Int16Array;
   /** Its cells, nearest first as seen from `from`. Without `nearFirst` they stay as they are. */
   order: Cell[];
   from: Vector3;
+  /** What each of `meshes` lists now, cell by cell. */
+  listed: Cell[][];
   cast: Int8Array;
 }
 /**
@@ -170,12 +165,7 @@ export function cells(crop: Crop): Cell[] {
   const m = crop.matrices;
   const key = (i: number) =>
     Math.floor(m[i * 16 + 12]! / crop.cell) * 4096 + Math.floor(m[i * 16 + 14]! / crop.cell);
-  // What goes first with distance stands last, so that what is left is the front of the cell.
-  const rank = (i: number) => (crop.thins ? rankAt(m[i * 16 + 12]!, m[i * 16 + 14]!) : 0);
-  const ranks = Array.from({ length: n }, (_, i) => rank(i));
-  const order = Array.from({ length: n }, (_, i) => i).sort(
-    (a, b) => key(a) - key(b) || ranks[a]! - ranks[b]! || a - b,
-  );
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => key(a) - key(b) || a - b);
   const matrices = new Float32Array(n * 16);
   const colors = new Float32Array(n * 3);
   const out: Cell[] = [];
@@ -191,7 +181,6 @@ export function cells(crop: Crop): Cell[] {
         wide: 0,
         start: k,
         count: 0,
-        few: 0,
         shown: UNSEEN,
         old: -1,
         done: 1,
@@ -203,7 +192,6 @@ export function cells(crop: Crop): Cell[] {
   });
   crop.matrices = matrices;
   crop.colors = colors;
-  if (crop.thins) crop.ranks = Float32Array.from(order, (i) => 1 + ranks[i]!);
   for (const c of out) {
     const { center } = c.sphere;
     center.set(0, 0, 0);
@@ -258,8 +246,6 @@ export class Scatter {
    * stays. `others` is what else is drawn, and counts towards the limit. While one model dissolves
    * into the next both are drawn, in `room` triangles more: where that is full, the others wait.
    */
-  private nearFirst = false;
-
   constructor(detail: number, shadowReach: number, limit = Infinity, room = 0, sun = OVERHEAD) {
     this.detail = detail;
     this.shadowReach = shadowReach;
@@ -269,6 +255,7 @@ export class Scatter {
     this.root.name = 'look-trial-scatter';
   }
 
+  private nearFirst = false;
   /** Draws what is close first, so that what it hides is never painted. May change at any time. */
   drawNearFirst(on: boolean): void {
     if (this.nearFirst === on) return;
@@ -301,8 +288,6 @@ export class Scatter {
       // Its own list of how far each instance has dissolved, over buffers it shares.
       const m = mesh(shared(l.geometry), l.material ?? crop.material);
       m.geometry.setAttribute('aSwap', new InstancedBufferAttribute(new Float32Array(n), 1));
-      if (crop.ranks)
-        m.geometry.setAttribute('aRank', new InstancedBufferAttribute(new Float32Array(n), 1));
       m.receiveShadow = true;
       return m;
     });
@@ -330,9 +315,9 @@ export class Scatter {
       counts: crop.levels.map((l) => triangles(l.counts ?? l.geometry)),
       shadow: casters.reduce((sum, m) => sum + triangles(m.geometry), 0),
       drawn: new Int8Array(list.length).fill(NEVER),
-      few: new Int16Array(list.length),
       order: [...list],
       from: new Vector3(Infinity),
+      listed: [],
       cast: new Int8Array(list.length).fill(NEVER),
     });
   }
@@ -455,20 +440,19 @@ export class Scatter {
           c.shown = want;
           c.done = 1;
         }
-        c.few = this.few(crop, c, d);
-        sum += of(c.shown) * c.few;
+        sum += of(c.shown) * c.count;
         if (c.done < 1) {
-          sum += of(c.old) * c.few;
+          sum += of(c.old) * c.count;
           this.swapping++;
         } else if (want === c.shown) c.waits = 0;
-        else queue.push({ c, want, cost, gain: (of(c.shown) - of(want)) * c.few });
+        else queue.push({ c, want, cost, gain: (of(c.shown) - of(want)) * c.count });
       }
     }
     // Whoever has waited longest first, and what makes the picture cheaper before what adds to it.
     queue.sort((a, b) => b.c.waits - a.c.waits || b.gain - a.gain);
     this.waiting = 0;
     for (const { c, want, cost, gain } of queue) {
-      const more = (cost[want] ?? 0) * c.few;
+      const more = (cost[want] ?? 0) * c.count;
       const fits = sum + more <= this.most;
       if (!fits && (gain <= 0 || (c.waits < PATIENCE && sum <= this.most))) {
         c.waits += passed;
@@ -522,7 +506,6 @@ export class Scatter {
         const finest = this.level(crop, d, 1);
         if (d < (crop.from ?? 0) || finest < 0) continue;
         const [at, wide] = span(sphere, d);
-        // Nor is what stands thinner far off counted as saved.
         arc(always, at - wide, at + wide, cost[finest]! * count);
         // From one share to the next hardly any cell changes its model: only where it does counts.
         const split = (i: number, level: number, j: number, last: number): void => {
@@ -547,15 +530,6 @@ export class Scatter {
       (share, i) => fixed + dearest[i]! <= (share > LEAST + 0.001 ? this.limit : this.most),
     );
     return fits < 0 ? SHARES.at(-1)! : SHARES[fits]!;
-  }
-
-  /** How many of a cell are drawn at `d` metres, in steps of an eighth so its list seldom changes. */
-  private few(crop: Crop, c: Cell, d: number): number {
-    if (!crop.ranks) return c.count;
-    const share = Math.min(1, Math.ceil(kept(d - c.sphere.radius) * 8) / 8);
-    let n = c.count;
-    while (n > 0 && crop.ranks[c.start + n - 1]! - 1 >= share) n--;
-    return share < 1 ? n : c.count;
   }
 
   private away(p: Vector3): number {
@@ -650,11 +624,11 @@ export class Scatter {
       list.forEach((c, i) => {
         if (cast[i] !== lamp) return;
         const d = this.close(crop, c);
+        const shade = [there(d, crop.castWithin), there(d, LAMP_REACH), 0].map(Math.fround);
         for (const m of casters) {
-          copy(crop, c, m, at);
+          copy(crop, c, m, at, false);
           // A stand-in has no colour to show: its place says how much of the shadow is there.
-          for (let k = at; k < at + c.count; k++)
-            m.instanceColor!.setXYZ(k, there(d, crop.castWithin), there(d, LAMP_REACH), 0);
+          for (let k = at; k < at + c.count; k++) write(m.instanceColor!, shade, k);
         }
         at += c.count;
       });
@@ -664,7 +638,7 @@ export class Scatter {
       m.userData.casting = casting;
       m.userData.near = near;
       m.visible = casting > 0;
-      upload(m, casting);
+      upload(m);
     }
   }
 
@@ -676,29 +650,28 @@ export class Scatter {
   }
 
   /** The same for the models themselves: a list is sent again only if a cell in it has changed. */
-  private fill({ crop, cells: list, meshes, drawn, few, order }: Row, changed: boolean): void {
+  private fill(row: Row, changed: boolean): void {
+    const { crop, cells: list, meshes, drawn, order } = row;
     list.forEach((c, i) => {
       // One that is dissolving is different in every picture.
       const now = c.shown === UNSEEN ? UNSEEN : c.done < 1 ? NEVER : c.shown;
-      changed ||= now !== drawn[i] || now === NEVER || (now >= 0 && c.few !== few[i]);
+      changed ||= now !== drawn[i] || now === NEVER;
       drawn[i] = now;
-      few[i] = c.few;
     });
     if (!changed) return;
     for (const m of meshes) m.count = 0;
-    const cellsOf = meshes.map((): Cell[] => []);
+    // What stands where it stood in the last list is there already: only what follows is written.
+    const before = row.listed;
+    const listed = (row.listed = meshes.map((): Cell[] => []));
+    const same = meshes.map(() => true);
     const put = (c: Cell, level: number, swap: number) => {
       const m = meshes[level];
       if (!m) return;
-      copy(crop, c, m, m.count, c.few);
-      m.geometry.getAttribute('aSwap').array.fill(swap, m.count, m.count + c.few);
-      if (crop.ranks)
-        (m.geometry.getAttribute('aRank').array as Float32Array).set(
-          crop.ranks.subarray(c.start, c.start + c.few),
-          m.count,
-        );
-      m.count += c.few;
-      cellsOf[level]!.push(c);
+      same[level] &&= before[level]?.[listed[level]!.length] === c;
+      if (!same[level]) copy(crop, c, m, m.count);
+      write(m.geometry.getAttribute('aSwap') as BufferAttribute, swap, m.count, c.count);
+      m.count += c.count;
+      listed[level]!.push(c);
     };
     for (const c of order) {
       if (c.shown === UNSEEN) continue;
@@ -712,11 +685,10 @@ export class Scatter {
       m.visible = m.count > 0;
       if (this.nearFirst && m.visible) {
         // Where the middle one stands: a list may reach from the feet to the far trees.
-        const d = this.away(cellsOf[i]![cellsOf[i]!.length >> 1]!.sphere.center);
+        const d = this.away(listed[i]![listed[i]!.length >> 1]!.sphere.center);
         m.renderOrder = BATCHES.filter((from) => d >= from).length;
       }
-      const own = ['aSwap', 'aRank'].map((name) => m.geometry.getAttribute(name));
-      upload(m, m.count, own.filter(Boolean) as InstancedBufferAttribute[]);
+      upload(m);
     });
   }
 }
@@ -774,17 +746,56 @@ export function triangles(g: BufferGeometry): number {
   return (g.getIndex()?.count ?? g.getAttribute('position').count) / 3;
 }
 
-function copy(crop: Crop, c: Cell, m: InstancedMesh, at: number, n = c.count): void {
-  const end = c.start + n;
-  m.instanceMatrix.array.set(crop.matrices.subarray(c.start * 16, end * 16), at * 16);
-  m.instanceColor!.array.set(crop.colors.subarray(c.start * 3, end * 3), at * 3);
+/** The instances (from, to) of each list that differ from what the graphics card has. */
+const changes = new WeakMap<BufferAttribute, [from: number, to: number]>();
+/** Writes `from` (numbers, or one number `many` times) at instance `at`, and notes what is new. */
+function write(a: BufferAttribute, from: ArrayLike<number> | number, at: number, many = 1): void {
+  const { array, itemSize } = a;
+  const one = typeof from === 'number';
+  const n = one ? many * itemSize : from.length;
+  const start = at * itemSize;
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < n; i++) {
+    const v = one ? from : from[i]!;
+    if (array[start + i] === v) continue;
+    array[start + i] = v;
+    if (first < 0) first = i;
+    last = i;
+  }
+  if (first < 0) return;
+  note(a, at + Math.floor(first / itemSize), at + Math.floor(last / itemSize) + 1);
 }
 
-function upload(m: InstancedMesh, n: number, own: InstancedBufferAttribute[] = []): void {
-  if (!n) return;
-  for (const a of [m.instanceMatrix, m.instanceColor!, ...own]) {
-    a.clearUpdateRanges();
-    a.addUpdateRange(0, n * a.itemSize);
-    a.needsUpdate = true;
+/** Notes that the instances from `lo` to `hi` of a list are new. */
+function note(a: BufferAttribute, lo: number, hi: number): void {
+  const was = changes.get(a);
+  if (was) [was[0], was[1]] = [Math.min(was[0], lo), Math.max(was[1], hi)];
+  else changes.set(a, [lo, hi]);
+}
+
+/** Lists a cell's plants from instance `at` on. */
+function copy(crop: Crop, c: Cell, m: InstancedMesh, at: number, colored = true): void {
+  const end = c.start + c.count;
+  m.instanceMatrix.array.set(crop.matrices.subarray(c.start * 16, end * 16), at * 16);
+  note(m.instanceMatrix, at, at + c.count);
+  if (!colored) return;
+  m.instanceColor!.array.set(crop.colors.subarray(c.start * 3, end * 3), at * 3);
+  note(m.instanceColor!, at, at + c.count);
+}
+
+/** Hands on what was written since. What the renderer has not fetched yet stays asked for. */
+function upload(m: InstancedMesh): void {
+  for (const a of [m.instanceMatrix, m.instanceColor!, m.geometry.getAttribute('aSwap')]) {
+    const change = a && changes.get(a as BufferAttribute);
+    if (!change) continue;
+    const b = a as BufferAttribute;
+    changes.delete(b);
+    let [from, to] = [change[0] * b.itemSize, change[1] * b.itemSize];
+    for (const { start, count } of b.updateRanges)
+      [from, to] = [Math.min(from, start), Math.max(to, start + count)];
+    b.clearUpdateRanges();
+    b.addUpdateRange(from, to - from);
+    b.needsUpdate = true;
   }
 }

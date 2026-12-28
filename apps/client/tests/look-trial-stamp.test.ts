@@ -24,13 +24,15 @@ import { worldForSeed } from '../src/world';
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
   const { Texture } = await import('three');
   const real = Object.entries(await original<object>());
-  return Object.fromEntries(
+  const none = Object.fromEntries(
     real.map(([name, v]) => [name, typeof v === 'function' ? () => new Texture() : (v as unknown)]),
   );
+  const all = new Proxy({}, { get: () => new Texture() });
+  return { ...none, painting: () => ({ next: () => ({ done: true, value: all }) }) };
 });
 
 const place = written as unknown as WorldStamp;
-const made = async (level: 'MEDIUM' | 'LOW'): Promise<WorldStamp> => {
+const made = async (level: 'MEDIUM' | 'LOW', pause?: () => Promise<void>): Promise<WorldStamp> => {
   const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
   const still = (name: string) => ({
     shape: readBody(
@@ -39,11 +41,14 @@ const made = async (level: 'MEDIUM' | 'LOW'): Promise<WorldStamp> => {
     ).geometry,
     paint: { color: new Texture(), relief: new Texture() },
   });
-  return new LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
+  const figures = {
     standing: still('hollowed-standing'),
     sitting: still('hollowed-sitting'),
     guardian: still('guardian'),
-  }).stamp();
+  };
+  const player = { dispose: () => undefined } as never;
+  if (!pause) return new LookTrial(QUALITY_PRESETS[level], player, figures).stamp();
+  return (await LookTrial.build(QUALITY_PRESETS[level], player, figures, pause)).stamp();
 };
 const inWood = (x: number, z: number) =>
   Math.hypot((x - WOOD.x) / WOOD.rx, (z - WOOD.z) / WOOD.rz) < 1;
@@ -64,8 +69,14 @@ describe('the trial’s place in the world the simulation runs in', () => {
     expect(place).toEqual(drawn);
   });
 
-  it('is the same place on Low', async () => {
-    expect(JSON.parse(JSON.stringify(await made('LOW')))).toEqual(drawn);
+  it('is the same place on Low, and put up a part at a time', async () => {
+    let pauses = 0;
+    const pause = () => {
+      pauses++;
+      return Promise.resolve();
+    };
+    expect(JSON.parse(JSON.stringify(await made('LOW', pause)))).toEqual(drawn);
+    expect(pauses).toBeGreaterThan(8);
   }, 90_000);
 
   describe.skipIf(process.env['WRITE_STAMP'])('laid into single player’s world', () => {

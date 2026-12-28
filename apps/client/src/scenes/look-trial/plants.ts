@@ -6,7 +6,7 @@ import {
   OctahedronGeometry,
   Vector3,
 } from 'three';
-import { Builder, tube, type TubeStop } from './builder';
+import { boughOf, Builder, tube, type TubeStop } from './builder';
 import type { Perch } from './hang';
 import { LEAF_CELL, type LeafCell } from './textures';
 
@@ -373,6 +373,7 @@ export function broadleaf(s: BroadleafSpec, detail: TreeDetail = 0): TreeModel {
     const mid = from.clone().lerp(to, 0.5);
     mid.y -= from.distanceTo(to) * 0.1;
     const r0 = s.girth * 0.42;
+    const bough = boughOf(from.y, to);
     const limb = [0, 0.33, 0.66, 1].map((t) => ({
       at: from
         .clone()
@@ -382,6 +383,7 @@ export function broadleaf(s: BroadleafSpec, detail: TreeDetail = 0): TreeModel {
       radius: r0 * (1 - 0.75 * t),
       color: top.clone().lerp(within, Math.max(0.6, inCrown(from.y + (to.y - from.y) * t))),
       wind: r0 * (1 - 0.75 * t),
+      bough,
     }));
     tube(wood, detail < 2 ? limb : [limb[0]!, limb[3]!], [7, 4, 3, 3][detail]!, undefined, 1);
   }
@@ -447,6 +449,8 @@ function spray(
   wide: number,
   color: Color,
   wind: number,
+  /** What it grows on (`boughOf`). */
+  bough: number,
   /** Where it starts, if not the same: one long spray for a whole bough is dark at the trunk. */
   foot = color,
 ): void {
@@ -466,7 +470,7 @@ function spray(
       f ? color : foot,
       u0 + 0.004 + f * 0.488,
       v0 + 0.25 + j * flip * 0.2,
-      wind * (0.4 + 0.6 * f),
+      bough + wind * (0.4 + 0.6 * f),
     );
     b.card[v * 2] = f * len;
     // Past 50 marks a card of this sort: no other is anywhere near that wide.
@@ -561,6 +565,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
         .multiplyScalar(radius(q.y) * 0.6 + q.len * f)
         .setY(q.y + q.len * (q.rise * f - q.droop * f * f));
     const slope = (f: number) => q.rise - 2 * q.droop * f;
+    const bough = boughOf(q.y, point(1, V()));
     const hue = (f: number, more = 0) =>
       tint(0.1 + 0.42 * f + 0.22 * q.t + 0.16 * (q.own - 0.5) + more, color);
     if (detail >= 2) {
@@ -569,7 +574,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
       if (i % 5 === 4 && q.t < 0.5) return;
       // The far side of the forest: every other one, twice as broad.
       if (detail === 3 && i % 2 && q.t < 0.85) return;
-      const broad = detail === 3 && q.t < 0.85 ? 1.7 : 1;
+      const broad = detail === 3 && q.t < 0.85 ? 1.9 : 1;
       axis.copy(out).setY(slope(0.45)).normalize();
       const foot = hue(0.12).clone();
       spray(
@@ -580,6 +585,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
         (q.len * 0.2 + 0.12) * broad,
         hue(0.95),
         0.4,
+        bough,
         foot,
       );
       return;
@@ -612,6 +618,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
           at: point(f, V()),
           radius: thick * wide,
           wind: thick * wide,
+          bough,
           color: k ? bark(q.y).lerp(dead, low && k === 1 ? 0.4 : 1) : bark(q.y),
         })),
         low ? 5 : 3,
@@ -626,6 +633,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
             at: point(f, V()),
             radius: (0.012 + q.len * 0.011) * (1.1 - f),
             wind: (0.012 + q.len * 0.011) * (1.1 - f),
+            bough,
             color: f ? dead : bark(q.y),
           })),
           3,
@@ -638,7 +646,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
           .setY(slope(f) - 0.2)
           .normalize();
         const long = 0.3 + q.len * 0.2;
-        spray(leaves, point(f, at), axis, long, long * 0.3, hue(0.3), 0.6);
+        spray(leaves, point(f, at), axis, long, long * 0.3, hue(0.3), 0.6, bough);
       }
       return;
     }
@@ -666,6 +674,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
           long * 0.34,
           hue(f, 0.05 * own),
           0.4 + 0.4 * f,
+          bough,
         );
       }
     axis.copy(out).setY(slope(0.8)).normalize();
@@ -680,6 +689,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
       (q.len * (1.04 - from) + 0.12) * (detail ? 0.24 : 0.3),
       hue(0.95),
       0.8,
+      bough,
       base,
     );
   });
@@ -688,7 +698,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
   const inner = 46;
   for (let k = 0; k < inner; k++) {
     if (detail && k % 4 === 3) continue;
-    if (detail === 2 && k % 4 === 1) continue;
+    if (detail >= 2 && k % 4 === 1) continue;
     const t = 0.08 + (0.88 * (k + 0.5)) / inner;
     const turn = phase + k * 2.4;
     const own = Math.sin(k * 7.3 + phase);
@@ -697,7 +707,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
     const y = s.clear + (s.height - s.clear) * t;
     // Level with the eye a sprig across the trunk looks pasted on.
     if (s.height > 6 && y < 5) continue;
-    const long = (0.4 + 0.34 * s.spread * (1 - t)) * (1 + 0.25 * own) * [1, 1, 1.35][detail]!;
+    const long = (0.4 + 0.34 * s.spread * (1 - t)) * (1 + 0.25 * own) * (detail < 2 ? 1 : 1.35);
     axis
       .copy(out)
       .multiplyScalar(0.6)
@@ -709,7 +719,8 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
       .addScaledVector(axis, -long * 0.45)
       .addScaledVector(out, long * 0.2)
       .setY(y);
-    spray(leaves, at, axis, long, long * 0.36, tint(0.08 + 0.3 * t + 0.08 * own, color), 0.2);
+    const tip = boughOf(y, at.clone().addScaledVector(axis, long));
+    spray(leaves, at, axis, long, long * 0.36, tint(0.08 + 0.3 * t + 0.08 * own, color), 0.2, tip);
   }
   // The leader.
   spray(
@@ -720,6 +731,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
     0.3,
     tint(0.7, color),
     0.6,
+    boughOf(s.height * 0.93, V(0, s.height, 0)),
   );
   // A metre from the trunk along each whole bough: there its branch still bears something, and the
   // sprays on it hide the knot.

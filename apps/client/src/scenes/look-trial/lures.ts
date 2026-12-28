@@ -30,7 +30,8 @@ export const FIXED: readonly Lure[] = [
 ];
 
 /** Half the width a tree hides at eye level: a conifer's boughs hang low, others are a trunk. */
-const hides = (t: Tree) => [0.55, 0.55, 0.55, 0.25, 0.25, 1.5, 0.9, 1.1][t.kind]! * t.size;
+const HIDES = [0.55, 0.55, 0.55, 0.25, 0.25, 1.5, 0.9, 1.1] as const;
+const hides = (t: Tree) => HIDES[t.kind]! * t.size;
 
 /** Whether `lure` can be seen from `eye`, past the trees. */
 export function visible(eye: Sight, lure: Lure, trees: readonly Tree[]): boolean {
@@ -38,7 +39,8 @@ export function visible(eye: Sight, lure: Lure, trees: readonly Tree[]): boolean
   const far = Math.hypot(dx, dz);
   if (far < (lure.from ?? 3) || far > lure.reach) return false;
   for (const t of trees) {
-    const [tx, tz] = [t.x - eye.x, t.z - eye.z];
+    const tx = t.x - eye.x;
+    const tz = t.z - eye.z;
     const along = (tx * dx + tz * dz) / far;
     // A tree at the camera melts; one behind the lure hides nothing.
     if (along < 2 || along > far - 0.5) continue;
