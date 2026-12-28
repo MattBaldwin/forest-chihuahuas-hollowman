@@ -30,7 +30,8 @@ the rules lit the way they looked. What was drawn as lit and what counted as lit
 5. **Nobody stands in their own beam.** The holder of the shadowed flashlight and all they hold are
    on a render layer of their own (`keepFromOwnBeam`), which that lamp's shadow camera leaves out.
    In a blow the arm, back or club came between lamp and ground and cut the beam along a straight
-   edge. Everybody else still throws a shadow in it, and the holder still does by fire and sun.
+   edge. Everybody else still throws a shadow in it, and the holder still does in every other light
+   that throws them.
 6. **Contracts.** `Look` still means where the camera looks, and `Transform.yaw` where the body
    faces. Nothing is added to the protocol. `AuthoritativeMotion.lit` (optional) takes the light's
    state from the snapshot into the client's prediction, which runs the same rule; `viewHeld` comes
