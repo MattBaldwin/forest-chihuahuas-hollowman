@@ -37,6 +37,10 @@ export const thinCover = (search = globalThis.location?.search ?? ''): boolean =
 export const nearFirst = (search = globalThis.location?.search ?? ''): boolean =>
   new URLSearchParams(search).get('order') === 'near';
 
+/** `&trees=far`: a simpler model for trees more than 40 m away. For timing. */
+export const farTrees = (search = globalThis.location?.search ?? ''): boolean =>
+  new URLSearchParams(search).get('trees') === 'far';
+
 export function lookTrial(
   search: string,
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',

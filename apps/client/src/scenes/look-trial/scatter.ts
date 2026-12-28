@@ -18,8 +18,12 @@ import { kept, rankAt } from './thinning';
 export interface Level {
   geometry: BufferGeometry;
   until: number;
+  /** Reaches that far on every preset and however little room there is. */
+  firm?: boolean;
   /** If not the crop's own. */
   material?: Material;
+  /** The limiter reckons with this one instead: what the simpler model saves stays saved. */
+  counts?: BufferGeometry | undefined;
 }
 /** A simple stand-in that only casts the shadow. */
 export interface Caster {
@@ -138,6 +142,8 @@ interface Row {
   casters: InstancedMesh[];
   /** Triangles of one instance: by level, and of its shadow. */
   cost: number[];
+  /** The same as the limiter reckons it (`Level.counts`). */
+  counts: number[];
   shadow: number;
   /** What its lists were last filled with, cell by cell: the model, and whether and how it casts. */
   drawn: Int8Array;
@@ -153,7 +159,7 @@ interface Row {
  */
 const BATCHES = [0, 6, 12, 20, 32, 50] as const;
 /** What hardly hides anything comes after all of them, but before the sky (10). */
-export const LAST = BATCHES.length;
+export const LAST = BATCHES.length + 1;
 /** The order holds until the camera has gone this far (m)... */
 const RESORT = 3;
 /** ...and is then made anew for this many crops in one picture, so it never costs a lot at once. */
@@ -252,8 +258,7 @@ export class Scatter {
    * stays. `others` is what else is drawn, and counts towards the limit. While one model dissolves
    * into the next both are drawn, in `room` triangles more: where that is full, the others wait.
    */
-  /** Draws what is close first, so that what it hides is never painted. */
-  nearFirst = false;
+  private nearFirst = false;
 
   constructor(detail: number, shadowReach: number, limit = Infinity, room = 0, sun = OVERHEAD) {
     this.detail = detail;
@@ -262,6 +267,21 @@ export class Scatter {
     this.limit = limit;
     this.most = limit + room;
     this.root.name = 'look-trial-scatter';
+  }
+
+  /** Draws what is close first, so that what it hides is never painted. May change at any time. */
+  drawNearFirst(on: boolean): void {
+    if (this.nearFirst === on) return;
+    this.nearFirst = on;
+    // Every list is made anew with the next picture, even if nobody moves.
+    this.last.makeScale(0, 0, 0);
+    for (const row of this.rows) {
+      row.from.setScalar(Infinity);
+      row.drawn.fill(NEVER);
+      if (on) this.sort(row);
+      else row.order = [...row.cells];
+      for (const m of row.meshes) m.renderOrder = 0;
+    }
   }
 
   add(crop: Crop): void {
@@ -307,6 +327,7 @@ export class Scatter {
       meshes,
       casters,
       cost: crop.levels.map((l) => triangles(l.geometry)),
+      counts: crop.levels.map((l) => triangles(l.counts ?? l.geometry)),
       shadow: casters.reduce((sum, m) => sum + triangles(m.geometry), 0),
       drawn: new Int8Array(list.length).fill(NEVER),
       few: new Int16Array(list.length),
@@ -385,11 +406,11 @@ export class Scatter {
   ): number {
     const last = levels.length - 1;
     if (d < keep || d < floor * holds(near, stays ? LEAST - 0.05 : LEAST)) return 0;
-    for (let i = 0; i <= last; i++)
-      if (
-        d < Math.max(levels[i]!.until * this.detail * (i < last ? near : 1), i === 1 ? second : 0)
-      )
-        return i;
+    for (let i = 0; i <= last; i++) {
+      const { until, firm } = levels[i]!;
+      const reach = firm ? until : until * this.detail * (i < last ? near : 1);
+      if (d < Math.max(reach, i === 1 ? second : 0)) return i;
+    }
     return -1;
   }
 
@@ -488,7 +509,7 @@ export class Scatter {
       const [at, wide] = span(sphere, this.away(sphere.center));
       arc(always, at - wide, at + wide, cost);
     }
-    for (const { crop, cells: list, cost, shadow } of this.rows) {
+    for (const { crop, cells: list, counts: cost, shadow } of this.rows) {
       for (const c of list) {
         const { sphere, count } = c;
         const d = this.away(sphere.center);
@@ -501,13 +522,13 @@ export class Scatter {
         const finest = this.level(crop, d, 1);
         if (d < (crop.from ?? 0) || finest < 0) continue;
         const [at, wide] = span(sphere, d);
-        const few = this.few(crop, c, d);
-        arc(always, at - wide, at + wide, cost[finest]! * few);
+        // Nor is what stands thinner far off counted as saved.
+        arc(always, at - wide, at + wide, cost[finest]! * count);
         // From one share to the next hardly any cell changes its model: only where it does counts.
         const split = (i: number, level: number, j: number, last: number): void => {
           if (level === last) return;
           if (j - i === 1)
-            return arc(turns[j]!, at - wide, at + wide, (cost[last]! - cost[level]!) * few);
+            return arc(turns[j]!, at - wide, at + wide, (cost[last]! - cost[level]!) * count);
           const k = (i + j) >> 1;
           const middle = this.level(crop, d, SHARES[k]!);
           split(i, level, k, middle);
@@ -692,7 +713,7 @@ export class Scatter {
       if (this.nearFirst && m.visible) {
         // Where the middle one stands: a list may reach from the feet to the far trees.
         const d = this.away(cellsOf[i]![cellsOf[i]!.length >> 1]!.sphere.center);
-        m.renderOrder = BATCHES.filter((from) => d >= from).length - 1;
+        m.renderOrder = BATCHES.filter((from) => d >= from).length;
       }
       const own = ['aSwap', 'aRank'].map((name) => m.geometry.getAttribute(name));
       upload(m, m.count, own.filter(Boolean) as InstancedBufferAttribute[]);
