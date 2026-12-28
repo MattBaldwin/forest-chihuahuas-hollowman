@@ -19,6 +19,12 @@ const IOS_WEBGL = new URL('../../../tests/e2e/support/ios-webgl.ts', import.meta
 const { IOS_FLOAT_FILTERING_SCRIPT } = (await import(IOS_WEBGL)) as {
   IOS_FLOAT_FILTERING_SCRIPT: string;
 };
+/** Hides the frame-rate counter from the first frame on (a style rule, before the page runs). */
+const HIDE_COUNTER_SCRIPT = `document.addEventListener('DOMContentLoaded', () => {
+  const s = document.createElement('style');
+  s.textContent = '[data-testid="stats-overlay"] { display: none !important; }';
+  document.head.append(s);
+});`;
 // `pnpm … owner-view:shots -- <out>` passes the `--` separator through: skip it.
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const out = resolve(args[0] ?? 'owner-view-shots');
@@ -114,6 +120,9 @@ for (const [device, options] of Object.entries(DEVICES)) {
     const context = await browser.newContext(options);
     await context.addInitScript('window.__name = (f) => f; window.__FCH_FORCE_WARMUP__ = true;');
     await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
+    // The frame-rate counter (on by default in playable builds) is not what a review judges, and
+    // under software GL it reads "0 fps" in red (#397): hidden in every still.
+    await context.addInitScript(HIDE_COUNTER_SCRIPT);
     const page = await context.newPage();
     page.on('pageerror', (e) => console.error(`${device}-${phase}: ${e.message}`));
     const tag = `${device}-${phase.toLowerCase()}`;
