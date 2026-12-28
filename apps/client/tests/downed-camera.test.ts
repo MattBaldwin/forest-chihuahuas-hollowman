@@ -165,10 +165,10 @@ describe('the camera while down', () => {
             const p = cam.update({ ...fight, striking: true, past: 1, downed: true }, 1 / 60);
             expect(p.y).toBeGreaterThan(terrain.heightAt(p.x, p.z));
             inPicture(focus.x, focus.y + BODY_Y, focus.z, i, 'body');
-            // All of it from the third frame: sideways on a steep slope a standing view does not
-            // show the ground downhill, and bringing it in on the first frame was a jump of up to
+            // All of it from the tenth frame, a sixth of a second into the fall, before anybody lies
+            // there: sideways on a steep slope a standing view does not show the ground downhill, and bringing it in on the first frame was a jump of up to
             // 16 % of the screen (no frame jumps, below).
-            if (i >= 3)
+            if (i >= 9)
               for (let k = 0; k < 8; k++) {
                 const bx = focus.x + Math.sin((k * Math.PI) / 4) * 0.8;
                 const bz = focus.z + Math.cos((k * Math.PI) / 4) * 0.8;
@@ -290,6 +290,45 @@ describe('the camera while down', () => {
       }
       expect(worst).toBeGreaterThan(0.005);
       predictor.dispose();
+    });
+  }
+
+  /* A leap in size (the supervisor, on the combat lane's film c): at 30 frames a second the player
+   * changes size by at most 5 % from one frame to the next, going down and waking. */
+  for (const [orientation, aspect] of [
+    ['upright', 390 / 844],
+    ['sideways', 844 / 390],
+  ] as const) {
+    it(`${orientation}: the player's size changes by at most 5 % a frame`, () => {
+      const cam = new ThirdPersonCamera();
+      cam.setAspect(aspect);
+      const at = new Vector3();
+      const fight: CameraInput = {
+        focus: { x: 0, y: 0, z: 0 },
+        yaw: 0,
+        pitch: 0,
+        aiming: false,
+        side: 1,
+        fighting: true,
+        foe: { x: 0.9, y: 0, z: 0.9 },
+        other: { x: -1.2, y: 0, z: 0 },
+      };
+      const size = (downed: boolean) => {
+        cam.update({ ...fight, downed }, 1 / 30);
+        cam.camera.updateMatrixWorld();
+        at.set(0, 0.8, 0).applyMatrix4(cam.camera.matrixWorldInverse);
+        return -1 / at.z;
+      };
+      for (let i = 0; i < 240; i++) size(false);
+      let last = size(false);
+      let most = 0;
+      for (let i = 0; i < 180; i++) {
+        const now = size(i < 90);
+        most = Math.max(most, Math.abs(now / last - 1));
+        last = now;
+      }
+      expect(most).toBeGreaterThan(0.005);
+      expect(most).toBeLessThanOrEqual(0.05);
     });
   }
 });

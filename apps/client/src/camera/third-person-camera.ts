@@ -336,10 +336,11 @@ export interface CameraInput {
  * allocates nothing.
  */
 /**
- * How long the view takes to go over to a downed player's, and back on waking, s (#393): 10 frames
- * at 60 a second (the supervisor: 8 to 10), the body in the picture all the way.
+ * How long the view takes to go over to a downed player's, and back on waking, s (#393). In a
+ * sixth of a second the player shrank by a quarter within four frames of a film (the supervisor:
+ * 0.4 to 0.6 s). The body is in the picture all the way.
  */
-export const DOWN_EASE_S = 1 / 6;
+export const DOWN_EASE_S = 0.5;
 
 /**
  * Going down, the body's middle is kept at least this far inside the picture's edges (NDC, 1 the
