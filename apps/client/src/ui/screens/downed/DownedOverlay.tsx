@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { DownedState } from '@fch/protocol';
 import { glyphSvg } from '../../../comms/ping-glyphs';
 import { CarvedEdge } from '../../carved/CarvedEdge';
@@ -22,7 +15,7 @@ import {
 } from './downed-rows';
 import { downedText, respawnText, type DownedText } from './downed-text';
 import styles from './DownedOverlay.module.css';
-import { useFitBetween } from './fit-between';
+import { useFitBetween, useLowClear } from './fit-between';
 import { setWokeShown } from './woke-shown';
 
 /**
@@ -100,15 +93,18 @@ export function DownedOverlay() {
     [entities, localEntityId],
   );
 
-  const card = down ? (
-    <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />
-  ) : woke ? (
-    <WokeCard text={woke} />
-  ) : null;
-  if (!card && rows.length === 0) return null;
+  // #397 review: while down, the card goes low in the picture (`LowCard`), off the fight; the
+  // teammates' rows stay at the top. The card after waking stays at the top, under them.
+  const card = !down && woke ? <WokeCard text={woke} /> : null;
+  if (!down && !card && rows.length === 0) return null;
   return (
     <>
       {down && <div className={styles.vignette} />}
+      {down && (
+        <LowCard>
+          <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />
+        </LowCard>
+      )}
       <TopStack tight={!!down && rows.length > 0}>
         {rows.length > 0 &&
           (down ? (
@@ -139,6 +135,21 @@ function TopStack({ children, tight }: { children: ReactNode; tight: boolean }) 
       data-testid="downed-stack"
       data-tight={tight ? 'true' : 'false'}
     >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * "You're down", low in the picture (#397 review: at the top it covered the fight; the action
+ * buttons are gone by the time it shows). Upright above the stick, sideways between the stick and
+ * Light, kept clear of both (`useLowClear`).
+ */
+function LowCard({ children }: { children: ReactNode }) {
+  const low = useRef<HTMLDivElement>(null);
+  useLowClear(low);
+  return (
+    <div ref={low} className={styles.low} data-testid="downed-low">
       {children}
     </div>
   );

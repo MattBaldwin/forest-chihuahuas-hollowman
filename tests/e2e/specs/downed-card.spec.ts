@@ -142,7 +142,16 @@ for (const [name, device] of [
       await page.evaluate(() => {
         const seen: { t: number; opacity: number; count: string }[] = [];
         (window as unknown as { __cardFrames: typeof seen }).__cardFrames = seen;
+        // The clock starts as the card is put in the page, as its animation does: a frame can come
+        // hundreds of ms after that under load, so the first frame that sees it is too late.
         let first = 0;
+        const inserted = new MutationObserver(() => {
+          if (!first && document.querySelector('[data-testid="downed-screen"]')) {
+            first = performance.now();
+            inserted.disconnect();
+          }
+        });
+        inserted.observe(document.body, { childList: true, subtree: true });
         const step = (now: number) => {
           const card = document.querySelector<HTMLElement>('[data-testid="downed-screen"]');
           if (card) {
@@ -200,6 +209,10 @@ for (const [name, device] of [
         expect(f.more, `frame ${i}: nobody else down, no "+N"`).toBe('');
         const limit = (vp.height > vp.width ? 0.4 : 0.45) * vp.height;
         expect(f.stack!.bottom, `frame ${i}: the stack ends above ${limit}`).toBeLessThan(limit);
+        // #397 review: low in the picture, off the fight (at the top it cut enemies at the legs).
+        expect(f.card!.top, `frame ${i}: the card low, under 60% of the height`).toBeGreaterThan(
+          0.6 * vp.height,
+        );
         for (const o of f.others)
           expect(
             overlap(f.card!, o.box),
