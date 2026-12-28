@@ -547,6 +547,21 @@ describe('FOLLOW (#64)', () => {
     return f.tickWith({ p: { face: d } });
   }
 
+  it('one who runs over it is not turned off its track (#310)', () => {
+    const f = field();
+    const d = f.dog('chihuahua.puddle', { x: 0, z: -3 });
+    let least = Infinity;
+    // Straight ahead (yaw 0), over where it stands.
+    for (let t = 0; t < 40; t++) {
+      f.tickWith({ p: { moveY: 1 } });
+      const at = f.pos(d)!;
+      const me = f.pos(f.sim.playerEntity('p')!)!;
+      least = Math.min(least, Math.hypot(me.x - at.x, me.z - at.z));
+      expect(Math.abs(me.x)).toBeLessThan(0.01);
+    }
+    expect(least).toBeLessThan(0.35);
+  });
+
   it('it leads, waiting for a player who keeps up; following it all the way wins it, by night too', () => {
     for (const phase of ['DAY', 'NIGHT'] as const) {
       const f = field({ start: { phase } });
