@@ -60,6 +60,11 @@ export interface SurfaceOptions {
   /** Melts where the camera comes right up to it (what people left behind). */
   melts?: boolean;
   /**
+   * With `bind`: what is taller than a knee ducks before the camera, which would else look at a
+   * cattail's head from a hand away. A uniform, not a program of its own.
+   */
+  ducks?: boolean;
+  /**
    * Cloth (weave, wrinkles, damp) instead of the detail: `true` for all of it, or `marked` where the
    * uv is `CLOTH_UV`, so timber and canvas can share one material.
    */
@@ -202,7 +207,7 @@ function vertex(o: SurfaceOptions): [string, string] {
   const pars = /* glsl */ `#include <common>
 varying vec3 vLtWorld;
 varying vec3 vLtNormal;
-${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
+${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN; uniform float ltDucks;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.opens && !o.leaves ? ' attribute vec2 aCard;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; varying float vLtKeep; attribute vec2 aCard;' : ''}
@@ -234,6 +239,11 @@ ${
   float bend = ${o.leaves ? 'aCard.y > 50.0 ? fract( aWind ) : aWind' : 'aWind'};
   transformed.xz += bend * ( vec2( 0.07, 0.05 ) * sway * ( 0.35 + 0.65 * gust ) + 0.018 * flutter );
 }`
+    : ''
+}
+${
+  o.lay === 'bind'
+    ? 'if ( ltDucks > 0.0 && transformed.y > ltDucks ) transformed.y = ltDucks + ( transformed.y - ltDucks ) * smoothstep( 0.8, 2.0, distance( ltModel[ 3 ].xz, cameraPosition.xz ) );'
     : ''
 }
 vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
@@ -880,6 +890,7 @@ export function trialMaterial(
       ltDetail: { value: o.detail ?? null },
       ltMoss: { value: new Color(o.moss ?? '#000') },
       ltThin: { value: o.thin ?? 1 },
+      ltDucks: { value: o.ducks && !plainNear() ? 0.4 : 0 },
     });
     const [vp, vm] = vertex(o);
     shader.vertexShader = shader.vertexShader

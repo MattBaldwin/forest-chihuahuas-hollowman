@@ -360,7 +360,15 @@ export class LookTrial {
     this.materials.push(hearth);
     // The same surfaces for what can be gathered and searched, so it needs no shader of its own.
     this.bare = (color) =>
-      trialMaterial({ detail: rock, lay: 'bind', scale: 0.55, tone: 0.85, bump: 1.1, color });
+      trialMaterial({
+        detail: rock,
+        lay: 'bind',
+        scale: 0.55,
+        tone: 0.85,
+        bump: 1.1,
+        color,
+        ducks: true,
+      });
     this.cards = (map) => {
       const m = trialMaterial({ leaves: map, through: 0.7, wind: true, color: tone, thin: 2.4 });
       m.alphaToCoverage = leaves.alphaToCoverage;

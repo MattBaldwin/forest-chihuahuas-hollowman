@@ -184,6 +184,8 @@ Measured on a random walk of 60,000 frames at 30 a second: the distance never ch
 
 **Over the other shoulder** (`&shoulder=over`, off by default, for comparison). `Shoulder` looks at the trunks up to 4.5 m ahead and beside the player and takes the camera over to the other side, over about half a second, if the one on its own side would come closer than 0.9 m. It stays there for at least 1.2 s, so it doesn't go to and fro between two trunks. It never turns the view, and does nothing while the player aims.
 
+What the game itself lets people gather is no trunk and does not melt: cattails, taller than a knee, duck when the camera is within 2 m of them (`ducks`, a uniform, so no new shader program).
+
 On 115 simulated walks of 10 s each, through the trial's own forest, with the game's camera, frames in which a trunk covers a quarter of the player or more: upright 231 before, 85 after, 82 with the shoulder; sideways 270, 94 and 90.
 
 **The camera meets this place once.** In single player the camera's own physics world (`CameraWorld`) is built from the same stamp, so the trial's ground, tents and huts were in it a second time, with hard edges. The camera hopped onto a tent's box and off again between two frames, and looking up it snapped in on the ground and drifted out, over and over. Where the stamp is the world, `boom` leaves that collider out, and the ray the camera casts down to stay clear of the ground is answered with the drawn ground. Comparing whole pictures did not show these jumps, for only the player moved; following the player's shirt from frame to frame does.
