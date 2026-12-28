@@ -212,8 +212,8 @@ const AFTER = /* glsl */ `
     vec3 foot = ltHazeFar * mix( ${FOOT.night}, ${FOOT.day}, ltDay );
     // First into green shade, which swallows the lie of the land, and only then into the air.
     vec3 shade = foot * mix( vec3( 0.7 ), vec3( 0.36, 0.56, 0.38 ), ltDay );
-    outgoingLight = mix( outgoingLight, shade, ltOut * 0.75 * smoothstep( 8.0, 34.0, d ) );
-    outgoingLight = mix( outgoingLight, foot, ltOut * smoothstep( 36.0, 66.0, d ) );
+    outgoingLight = mix( outgoingLight, shade, ltOut * 0.75 * smoothstep( 6.0, 22.0, d ) );
+    outgoingLight = mix( outgoingLight, foot, ltOut * smoothstep( 24.0, 52.0, d ) );
   }`;
 
 export interface Ground {

@@ -28,6 +28,8 @@ export const GIRTH = [0.42, 0.47, 0.52, 0.17, 0.17, 0.36, 0.46, 0.08] as const;
 
 /** How near one another two young firs at the edge look like copies (m). */
 const TWINS = 7;
+/** And as far behind the edge (m) every other tree is hidden by those before it. */
+const BEHIND = 22;
 
 /** Where every tree of the look trial (#315) stands: the same each time for the same `rng`. */
 export function grove(rng: Rng = createRng('look-trial/forest')): Tree[] {
@@ -106,5 +108,6 @@ export function thinned(trees: readonly Tree[]): Tree[] {
   for (const [i, t] of outmost.entries())
     if (outmost.slice(0, i).some((o) => !twins.has(o) && Math.hypot(o.x - t.x, o.z - t.z) < TWINS))
       twins.add(t);
-  return trees.filter((t) => !twins.has(t));
+  // Behind the hedge that closes the wood only crowns show, and every other one is enough of them.
+  return trees.filter((t, i) => !twins.has(t) && (i % 2 === 0 || pastEdge(t.x, t.z) < BEHIND));
 }

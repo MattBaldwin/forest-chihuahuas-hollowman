@@ -792,8 +792,11 @@ ${o.opens || o.melts || (o.leaves && !o.solid) ? melt(!!o.opens || !!o.leaves, o
   vec3 ltN = normalize( vLtNormal );
   // An edge light is a sliver of the surface's width: on anything narrow it breaks into bright
   // steps. How fast the normal turns gives the radius in pixels, whatever the size or distance:
-  // whole from 28 pixels up, none under 9.
-  ltBroad = 1.0 - smoothstep( 0.036, 0.11, length( fwidth( ltN ) ) * abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) ) );
+  // whole from 28 pixels up, none under 9. Not by the angle alone: seen quite from the side, which
+  // is where the light is, that says nothing. And a log looked at along its length is only an edge:
+  // its end would be drawn as a bright ring.
+  float ltFacing = abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) );
+  ltBroad = ( 1.0 - smoothstep( 0.036, 0.11, length( fwidth( ltN ) ) * max( 0.35, ltFacing ) ) ) * smoothstep( 0.02, 0.15, ltFacing );
   ${
     // Leaf cards carry their mass's normal, whichever side of the card is showing.
     o.twoSided && !o.leaves && !o.through ? 'if ( ! gl_FrontFacing ) ltN = - ltN;' : ''
@@ -954,7 +957,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
             .replace('VEIL', o.leaves ? '0.56' : '0.66')
             .replace(
               'LIT *',
-              `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.45' : '1.0'} ) *`,
+              `${o.leaves ? 'vec3( 0.8, 0.84, 1.0 ) * ' : ''}ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.38' : '1.0'} ) *`,
             ) +
           (extra?.after ?? '') +
           '\n' +

@@ -49,6 +49,8 @@ export interface Trace {
   solid: number;
   /** How far it lies along the ground (m), if it is set to the slope and not upright. */
   lies?: number;
+  /** Where its posts stand, if they are slight: grass comes up round each (m). */
+  feet?: readonly (readonly [number, number])[];
   /** Where its lantern hangs, if it has one. */
   lamp?: readonly [number, number, number];
   /** A window: lit at night. */
@@ -319,7 +321,15 @@ function washing(): Trace {
   shirt(-1.12, c('#d9cfb4'), true, 0.12);
   trousers(-0.28, c('#54697a'));
   shirt(0.92, c('#b2563f'), false, -0.1);
-  return { shape: b.geometry(), clear: 2.3, solid: 1.1 };
+  return {
+    shape: b.geometry(),
+    clear: 2.3,
+    solid: 1.1,
+    feet: [
+      [-1.75, 0],
+      [1.75, 0],
+    ],
+  };
 }
 
 /** A figure of branches and twine, taller than a person, with a ring where its chest should be. */

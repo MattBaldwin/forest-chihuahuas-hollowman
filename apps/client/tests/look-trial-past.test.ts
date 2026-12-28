@@ -2,6 +2,7 @@ import { createRng } from '@fch/shared';
 import { BoxGeometry } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
+import { edgeOf } from '../src/scenes/look-trial/edge';
 import { CAMP, STAIRS, TOWER, trailDistance, worn } from '../src/scenes/look-trial/layout';
 import { Spots } from '../src/scenes/look-trial/near';
 import type { Crop } from '../src/scenes/look-trial/scatter';
@@ -51,6 +52,8 @@ const clear = (x: number, z: number, by: number) =>
   posts.every((p) => Math.hypot(p.x - x, p.z - z) > p.r + by) &&
   slabs.every((p) => Math.hypot(p.x - x, p.z - z) > Math.hypot(p.w, p.d) + by);
 
+const atTower = (x: number, z: number) => Math.hypot(x - TOWER.x, z - TOWER.z) < 8.6;
+
 describe('the forest floor (#393)', () => {
   it('has no bare green on the flanks, where a player can walk as well', () => {
     const rng = createRng('look-trial/past-test');
@@ -71,25 +74,33 @@ describe('the forest floor (#393)', () => {
     expect(share(25, WOOD.rx)).toBeLessThan(0.02);
   });
 
-  it('goes on behind the fallen trunks, thinner the further off', () => {
-    const tiles = (from: number, to: number) => {
-      let [all, full] = [0, 0];
-      const near = new Spots(3, cover);
-      const rng = createRng('look-trial/outside-test');
-      while (all < 2000) {
-        const [x, z] = [rng.float(-66, 66), rng.float(-104, 60)];
-        const k = out(x, z);
-        const past = Math.hypot(x - WOOD.x, z - WOOD.z) * (1 - 1 / k);
-        if (past < from || past > to || trailDistance(x, z) < 4 || !clear(x, z, 0.8)) continue;
-        all++;
-        if (near.within(x, z, 1.5)) full++;
+  it('is closed by a hedge: over the fallen trunks nobody sees a bare floor behind', () => {
+    const { hedge, bushes } = edgeOf(WOOD, atTower, 'look-trial');
+    // A shrub as a ball: `shrub` is about as high as it is wide.
+    const balls = [...hedge, ...bushes].map((b) => ({ ...b, r: 0.8 * b.size }));
+    let [asked, open] = [0, 0];
+    for (let a = 0; a < 360; a += 2) {
+      const [c, s] = [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
+      const eye = { x: WOOD.x + (WOOD.rx - 4) * c, z: WOOD.z + (WOOD.rz - 4) * s };
+      if (atTower(eye.x + 4 * c, eye.z + 4 * s)) continue;
+      for (const turn of [-0.7, -0.35, 0, 0.35, 0.7]) {
+        const [dx, dz] = [
+          Math.cos((a * Math.PI) / 180 + turn),
+          Math.sin((a * Math.PI) / 180 + turn),
+        ];
+        asked++;
+        // From the camera, over a player's head, down to the ground 14 m past the trunks.
+        const shut = balls.some((b) => {
+          const along = (b.x - eye.x) * dx + (b.z - eye.z) * dz;
+          if (along < 0 || along > 20) return false;
+          const aside = Math.hypot(b.x - eye.x - dx * along, b.z - eye.z - dz * along);
+          return Math.hypot(aside, Math.max(0, 2 * (1 - along / 20) - b.r)) < b.r;
+        });
+        if (!shut) open++;
       }
-      return full / all;
-    };
-    // It was 0.6 and 0.3 when nothing grew there but round the trunks.
-    expect(tiles(2, 8)).toBeGreaterThan(0.9);
-    expect(tiles(24, 30)).toBeGreaterThan(0.6);
-    expect(tiles(24, 30)).toBeLessThan(tiles(2, 8));
+    }
+    expect(asked).toBeGreaterThan(700);
+    expect(open / asked).toBeLessThan(0.03);
   });
 
   it('keeps the way, the camp and the foot of the tower clear on the flanks and outside', () => {

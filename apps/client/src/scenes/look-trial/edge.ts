@@ -23,6 +23,9 @@ export interface Edge {
   trunks: Placed[];
   stones: Placed[];
   bushes: Placed[];
+  /** The hedge behind them, and the young firs in it. */
+  hedge: Placed[];
+  firs: Placed[];
   /** The bodies under them, without a gap between one and the next. */
   walls: Slab[];
 }
@@ -30,6 +33,14 @@ export interface Edge {
 export const TRUNK = { length: 5.4, radius: 0.42 };
 /** Too high to jump, and to see over at the height of the eyes. */
 const HEIGHT = 2.6;
+
+/** The rows of the hedge: how far behind the trunks (m), how far apart, how big. */
+const HEDGE = [
+  { back: 3.6, gap: 2, size: [1.7, 2.3], to: 'hedge' },
+  { back: 5.8, gap: 2.4, size: [2, 2.7], to: 'hedge' },
+  { back: 4.8, gap: 6.5, size: [0.9, 1.35], to: 'firs' },
+  { back: 7.6, gap: 9, size: [1.2, 1.7], to: 'firs' },
+] as const;
 
 /** Closes `oval` all round, but where `closed` says that something already does. */
 export function edgeOf(oval: Oval, closed: (x: number, z: number) => boolean, seed: string): Edge {
@@ -53,7 +64,7 @@ export function edgeOf(oval: Oval, closed: (x: number, z: number) => boolean, se
     const t = (want - long[i - 1]!) / (long[i]! - long[i - 1]!);
     return at(i - 1 + t);
   };
-  const out: Edge = { trunks: [], stones: [], bushes: [], walls: [] };
+  const out: Edge = { trunks: [], stones: [], bushes: [], hedge: [], firs: [], walls: [] };
   const n = Math.round(all / (TRUNK.length * 0.88));
   const step = all / n;
   for (let i = 0; i < n; i++) {
@@ -97,6 +108,19 @@ export function edgeOf(oval: Oval, closed: (x: number, z: number) => boolean, se
         size: rng.float(1.25, 1.9),
         tint: rng.float(-0.25, 0.1),
       });
+    }
+  // And behind it a hedge from a seed of its own, higher than the eye of the camera: nobody can go
+  // there, and what nobody sees need not be there. Its firs stand up out of it, never evenly.
+  const own = createRng(`${seed}/hedge`);
+  for (const { back, gap, size, to } of HEDGE)
+    for (let d = own.float(0, gap); d < all; d += gap * own.float(0.75, 1.25)) {
+      const p = spot(d);
+      const [nx, nz] = [(p.x - oval.x) / oval.rx ** 2, (p.z - oval.z) / oval.rz ** 2];
+      const k = (back + own.float(-0.6, 0.6)) / Math.hypot(nx, nz);
+      const [x, z] = [p.x + nx * k, p.z + nz * k];
+      if (closed(x, z)) continue;
+      const tint = own.float(-0.3, 0);
+      out[to].push({ x, z, yaw: own.float(0, 6.283), size: own.float(size[0], size[1]), tint });
     }
   return out;
 }
