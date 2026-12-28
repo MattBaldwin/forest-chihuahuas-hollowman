@@ -143,7 +143,7 @@ describe.each([
 
   it('with the player clear of the buttons, and the head of whom they strike in the picture', () => {
     const phone = aspect < 1 ? 'upright' : 'sideways';
-    const { buttons, buttonsTop } = THUMBS[phone];
+    const { column, columnTop, low: inner, lowTop } = THUMBS[phone];
     const p = new Vector3();
     for (const foe of [
       [0, 1.4],
@@ -184,7 +184,10 @@ describe.each([
         const right = on(0.28, 1, 0).x;
         const low = on(0, 0.45, 0).y;
         expect
-          .soft(right < buttons + 0.03 || low > buttonsTop - 0.01, `${where}: buttons`)
+          .soft(right < column + 0.03 || low > columnTop - 0.01, `${where}: the column of buttons`)
+          .toBe(true);
+        expect
+          .soft(right < inner + 0.03 || low > lowTop - 0.01, `${where}: the lower buttons`)
           .toBe(true);
         const head = on(foe[0], TALL, foe[1]);
         expect.soft(head.y, `${where}: head`).toBeLessThan(1);
