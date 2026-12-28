@@ -162,9 +162,9 @@ export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean })
 
 /**
  * Upright, a card whose words wrap ends at its widest line (#393 review: two-line cards left
- * their right third empty). Its left edge and top stay where they are, so the words do not move
- * from one step to the next; only the card's right edge follows them. Sideways the card is
- * centred between the top cards (`useFitBetween`) and is left as it is.
+ * their right third empty). It is centred (GuideLine.module.css), so it stays centred as it
+ * narrows. Sideways the card is centred between the top cards (`useFitBetween`) and is left as
+ * it is.
  */
 function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void {
   useLayoutEffect(() => {

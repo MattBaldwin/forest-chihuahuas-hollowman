@@ -19,6 +19,12 @@ export interface Slab {
 
 /** Where the forest is deep enough to walk in: an oval round the trail, ending before the tower. */
 export const WOOD = { x: 0, z: -22, rx: 34, rz: 50 };
+/** How far past its closed edge a point is (m), under 0 inside. */
+export function pastEdge(x: number, z: number): number {
+  const [dx, dz] = [x - WOOD.x, z - WOOD.z];
+  const k = Math.hypot(dx / WOOD.rx, dz / WOOD.rz);
+  return k < 1e-3 ? -WOOD.rx : Math.hypot(dx, dz) * (1 - 1 / k);
+}
 /** The player's own width, and how early they start to turn. */
 const BODY = 0.38;
 
