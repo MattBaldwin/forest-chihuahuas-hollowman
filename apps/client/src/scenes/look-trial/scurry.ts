@@ -23,6 +23,8 @@ const ASIDE = 0.115;
 const AHEAD = 0.13;
 /** Feet pass no nearer to each other than this (metres). */
 const PASS = 0.2;
+/** Not even at full stretch: nearer, the calves touch. */
+const NARROW = 0.13;
 /** Nor does one come down nearer than this to the other's side. */
 const BESIDE = 0.19;
 /** Nor so far from it that the legs split. */
@@ -306,7 +308,15 @@ export class Scurry {
       at.x += ox * (pass - near);
       at.z += oz * (pass - near);
     }
-    if (!s.home) within(at, hx, hz, AT_MOST + 0.04 + (1 - k));
+    if (!s.home) {
+      within(at, hx, hz, AT_MOST + 0.04 + (1 - k));
+      const [gx, gz] = [at.x - other.drawn.x, at.z - other.drawn.z];
+      const gap = Math.max(0.02, Math.hypot(gx, gz));
+      if (gap < NARROW) {
+        at.x = other.drawn.x + (gx / gap) * NARROW;
+        at.z = other.drawn.z + (gz / gap) * NARROW;
+      }
+    }
     f.drawn.x = at.x;
     f.drawn.z = at.z;
     f.way = s.way + wrap((s.home ? f.heading : way) - s.way) * go;
