@@ -41,6 +41,20 @@ function ramp(k: LeafColors): (t: number, out: Color) => Color {
 export const SOLID = { u: 0.25, v: 0.75 } as const;
 /** A broad leaf's veins: where on it a point is, hidden inside the solid spot (`VEINS`). */
 export const VEINED = 0.003;
+/**
+ * Whether a plant is all solid shapes and low: nothing in it is a picture with holes, turns to the
+ * camera, or grows high enough to be cleared from the view (`ltClear`).
+ */
+export function isSolid(g: BufferGeometry): boolean {
+  const [uv, card, at] = ['uv', 'aCard', 'position'].map((name) => g.getAttribute(name));
+  if (!uv || !card || !at) return false;
+  for (let i = 0; i < uv.count; i++) {
+    const [u, v] = [uv.getX(i) - SOLID.u, uv.getY(i) - SOLID.v];
+    if (Math.abs(u) > 2 * VEINED || Math.abs(v) > 2 * VEINED) return false;
+    if (card.getX(i) || card.getY(i) || at.getY(i) > 1.4) return false;
+  }
+  return true;
+}
 
 interface Puff {
   at: Vector3;

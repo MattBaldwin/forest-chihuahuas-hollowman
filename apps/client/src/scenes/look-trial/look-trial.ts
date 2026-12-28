@@ -65,6 +65,7 @@ import {
   fern,
   grass,
   hollow,
+  isSolid,
   type LeafColors,
   roots,
   rosette,
@@ -74,7 +75,7 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { plainNear } from './flag';
+import { opaqueGrass, plainNear } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree, GIRTH } from './grove';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
@@ -175,6 +176,8 @@ export class LookTrial {
   private readonly detail: number;
   /** How far off a lantern shows (m). */
   private readonly sight: number;
+  /** With `&grass=opaque`: which material solid plants trade for which. */
+  private readonly opaque: { from: Material; to: Material } | null = null;
 
   constructor(quality: QualityPreset, player: TrialPlayer, figures: Figures) {
     const { drawDistance, shadows, moonShadowExtent } = quality;
@@ -211,6 +214,17 @@ export class LookTrial {
     this.textures.push(atlas, bark, birch, rock);
     const tone = new Color(1.5, 1.5, 1.5);
     const leaves = trialMaterial({ leaves: atlas, through: 0.7, wind: true, color: tone });
+    if (opaqueGrass()) {
+      const solid = trialMaterial({
+        leaves: atlas,
+        solid: true,
+        through: 0.7,
+        wind: true,
+        color: tone,
+      });
+      this.materials.push(solid);
+      this.opaque = { from: leaves, to: solid };
+    }
     const wood = trialMaterial({
       detail: bark,
       lay: 'uv',
@@ -533,6 +547,9 @@ export class LookTrial {
     });
     const { sink: _sink, tilt: _tilt, flat: _flat, cover, cell = 3, reach = 1.2, ...rest } = o;
     const floor = cover ? Math.min(this.feet, levels[0]!.until) : undefined;
+    const { opaque } = this;
+    if (opaque && material === opaque.from)
+      levels = levels.map((l) => (isSolid(l.geometry) ? { ...l, material: opaque.to } : l));
     this.plants.add({ material, levels, matrices, colors, cell, reach, floor, ...rest });
   }
 

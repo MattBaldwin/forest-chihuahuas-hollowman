@@ -28,6 +28,8 @@ import { LAMP_PARS } from './lamp-map';
 export interface SurfaceOptions {
   /** Alpha-tested leaf card texture (`leafAtlas`): tone in RGB, shape in A. */
   leaves?: Texture;
+  /** With `leaves`: only for solid shapes low on the ground (`isSolid`), so no pixel is discarded. */
+  solid?: boolean;
   /** Light coming through from behind (leaves, grass): 0 none. */
   through?: number;
   /** How much a lamp's light spreads round what lies flat at night (0 not at all). */
@@ -752,9 +754,9 @@ function surface(o: SurfaceOptions, tint?: string): string {
   ltN = normalize( ltN + ltG * ${n(o.bump, 1)}${tint ? ' * ltWeave' : ''} );`;
         })();
   return /* glsl */ `
-  ${o.leaves ? OPEN_VIEW : ''}
+  ${o.leaves && !o.solid ? OPEN_VIEW : ''}
 ${o.leaves || o.opens || o.lurks ? '' : TURN}
-${o.opens || o.melts || o.leaves ? melt(!!o.opens || !!o.leaves, o.cloth === 'marked', !!o.leaves) : ''}
+${o.opens || o.melts || (o.leaves && !o.solid) ? melt(!!o.opens || !!o.leaves, o.cloth === 'marked', !!o.leaves) : ''}
   ${o.lurks ? 'diffuseColor.rgb = vec3( 0.0 );' : ''}
   float ltDk = ltDarkness( vLtWorld );
   vec3 ltN = normalize( vLtNormal );
@@ -766,7 +768,7 @@ ${o.opens || o.melts || o.leaves ? melt(!!o.opens || !!o.leaves, o.cloth === 'ma
     // Leaf cards carry their mass's normal, whichever side of the card is showing.
     o.twoSided && !o.leaves && !o.through ? 'if ( ! gl_FrontFacing ) ltN = - ltN;' : ''
   }
-  ${o.leaves ? HEART + VEINS : ''}
+  ${o.leaves ? (o.solid ? '' : HEART) + VEINS : ''}
   ${tint ?? ''}
   ${o.cloth ? `${o.cloth === true ? '' : 'if ( vLtUv.x > 50.0 && vLtUv.x < 150.0 ) '}{ ${CLOTH} }${o.cloth === true ? '' : ' else'}` : ''}
   ${
@@ -848,7 +850,8 @@ export function trialMaterial(
     vertexColors: true,
     fog: false,
     side: o.twoSided || o.leaves ? DoubleSide : FrontSide,
-    ...(o.leaves ? { map: o.leaves, alphaTest: 0.5, alphaToCoverage: true } : {}),
+    ...(o.leaves ? { map: o.leaves } : {}),
+    ...(o.leaves && !o.solid ? { alphaTest: 0.5, alphaToCoverage: true } : {}),
   };
   const pbr = o.roughness !== undefined;
   const m = pbr
@@ -927,6 +930,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
   const key = JSON.stringify([
     pbr,
     !!o.leaves,
+    !!o.solid,
     o.through,
     o.soft,
     !!o.detail,

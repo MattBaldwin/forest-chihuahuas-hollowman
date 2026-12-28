@@ -17,6 +17,8 @@ import {
 export interface Level {
   geometry: BufferGeometry;
   until: number;
+  /** If not the crop's own. */
+  material?: Material;
 }
 /** A simple stand-in that only casts the shadow. */
 export interface Caster {
@@ -245,7 +247,7 @@ export class Scatter {
     };
     const meshes = crop.levels.map((l) => {
       // Its own list of how far each instance has dissolved, over buffers it shares.
-      const m = mesh(shared(l.geometry), crop.material);
+      const m = mesh(shared(l.geometry), l.material ?? crop.material);
       m.geometry.setAttribute('aSwap', new InstancedBufferAttribute(new Float32Array(n), 1));
       m.receiveShadow = true;
       return m;

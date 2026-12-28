@@ -127,6 +127,7 @@ npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
 
 - `shot.ts` also prints draws and triangles for the frame. Pixel ratio 1.2 is enough while iterating; use 3 for finals.
 - Run at most two captures at once on four cores.
+- `&grass=opaque` gives plants that are solid shapes (`isSolid`: grass, clover, broad leaves, the finest ferns) a material without alpha test or any other discard, so a phone's graphics chip may skip pixels that end up hidden. The picture is the same: frozen frames differ no more than two runs without it. It costs one shader program (Low 39 of 40, Medium 48). What it gains on a phone is not measured.
 - **Stop the preview server before `perf:check` or `e2e`.** Its lock stops both from starting.
 - The software renderer uses one point light and no real flashlight beam unless `&stats=1` or `WARM=1`. Check both ways: the beam burned the pale trail white, and only the full pool showed it.
 - `TOUCH` walks and looks with real touches. `UNTIL_Z=-14` draws nothing until the player is that far up the trail, then holds the game still, because at a few frames a second they overshoot (the steering too: check the forest's edge with `UNTIL_Z=-999`). `CAMS` takes free cameras; `TOP=1` lists the dearest draws.
