@@ -21,6 +21,8 @@ import {
   type MeshStandardMaterial,
   type InstancedMesh,
   type Object3D,
+  type PointLight,
+  type SpotLight,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
@@ -499,6 +501,8 @@ export class LookTrial {
       flat?: boolean;
       /** It covers the ground: the last few metres before the camera are never squeezed. */
       cover?: boolean;
+      second?: number;
+      stays?: boolean;
     } = {},
   ): void {
     const { flat = false } = o;
@@ -1195,6 +1199,9 @@ export class LookTrial {
           cover: true,
           casters: [this.low(fern(`fern${i}`, 0.95, FERN, 2), leaves)],
           castWithin: 13,
+          // Plainer yet, its leaves are single blades: a star.
+          second: this.feet === FEET.low ? 6 : 14,
+          stays: true,
         },
       ),
     );
@@ -1210,6 +1217,7 @@ export class LookTrial {
       {
         tilt: 0.7,
         cover: true,
+        stays: true,
         casters: [this.low(rosette('hosta', 0.52, HOSTA, 3, true), leaves)],
         castWithin: 12,
       },
@@ -1361,7 +1369,8 @@ export class LookTrial {
     };
     const between = outside(
       grow(
-        70000,
+        // Low has no triangles to spare for it.
+        this.feet === FEET.low ? 0 : 70000,
         near,
         0.4,
         [0.9, 1.5],
@@ -1524,24 +1533,43 @@ export class LookTrial {
       );
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
-      this.plants.others = this.others();
+      this.plants.others = this.others(camera.position);
     }
     this.plants.update(camera, T.ltTime.value);
   }
   private counted = Infinity;
 
-  /** What the ground, the props too big to scatter, and all bodies take, wherever one looks. */
-  private others(): number {
+  /**
+   * What the ground, the props too big to scatter, and all bodies take: the plants get the rest.
+   * Returns what is drawn wherever one looks, and hands `plants` what is only drawn when in view.
+   */
+  private others(eye: Vector3): number {
     let scene: Object3D = this.root;
     while (scene.parent) scene = scene.parent;
+    this.plants.apart = [];
+    this.plants.lamp = false;
     let sum = 0;
     const visit = (o: Object3D) => {
       if (!o.visible || o === this.plants.root) return;
       const { geometry, isInstancedMesh, count } = o as InstancedMesh;
+      const { isSpotLight, isPointLight } = o as SpotLight & PointLight;
+      if ((isSpotLight || isPointLight) && o.castShadow) this.plants.lamp = this.shadows;
       if ((o as Mesh).isMesh && geometry && o.layers.mask) {
-        // A body carries its shadow's shape in its own index.
-        const twice = o.castShadow && this.shadows && !geometry.userData.full ? 2 : 1;
-        sum += triangles(geometry) * twice * (isInstancedMesh ? count : 1);
+        const n = isInstancedMesh ? count : 1;
+        const all = triangles(geometry);
+        // A body carries its shadow's shape in its own index, past what the picture draws.
+        const own = Math.min(all, geometry.drawRange.count / 3);
+        const cost = own * n;
+        const shadow = (geometry.userData.full ? all - own : own) * n;
+        if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+        // Limbs reach out of the shape a body was made in.
+        const sphere = geometry.boundingSphere!.clone().applyMatrix4(o.matrixWorld);
+        sphere.radius *= 1.3;
+        const culled = o.frustumCulled && !isInstancedMesh;
+        if (culled) this.plants.apart.push({ sphere, cost });
+        else sum += cost;
+        const reached = !culled || sphere.distanceToPoint(eye) < T.ltShade.value;
+        if (o.castShadow && this.shadows && reached) sum += shadow;
       }
       for (const child of o.children) visit(child);
     };

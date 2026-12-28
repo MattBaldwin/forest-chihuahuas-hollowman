@@ -232,6 +232,56 @@ describe('items on the ground as their own models (#37)', () => {
     expect(assets.held()).toEqual({});
   });
 
+  it('gives back everything a load took when the game is left before it finishes', async () => {
+    for (const leaveAfter of ['models/ground/bone', 'textures/props/item-bone-diff']) {
+      const inner = fakeAssets();
+      // Each file arrives only when let through: the game is left while one is on its way.
+      const waiting: (() => void)[] = [];
+      const assets = Object.assign(Object.create(inner) as typeof inner, {
+        acquire: (ref: string) =>
+          new Promise((resolve, reject) =>
+            waiting.push(() => inner.acquire(ref).then(resolve, reject)),
+          ),
+      });
+      const made: Texture[] = [];
+      const disposed = new Set<Texture>();
+      const clone = vi.spyOn(Texture.prototype, 'clone').mockImplementation(function (
+        this: Texture,
+      ) {
+        const t = new Texture();
+        t.source = this.source;
+        made.push(t);
+        t.addEventListener('dispose', () => disposed.add(t));
+        return t;
+      });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const ready: string[] = [];
+      const models = createWorldItemModels(assets, gameContent(), (id) => ready.push(id));
+      expect(models.get('item.bone')).toBeNull();
+      for (;;) {
+        await settle();
+        const next = waiting.shift();
+        if (!next) break;
+        const ref = Object.keys(inner.held()).length
+          ? 'textures/props/item-bone-diff'
+          : 'models/ground/bone';
+        if (ref === leaveAfter) models.dispose();
+        next();
+      }
+      await settle();
+      clone.mockRestore();
+      // No reference kept, nothing made left undisposed, never "ready", and no warning: it isn't a fault.
+      expect(inner.held(), leaveAfter).toEqual({});
+      expect(
+        made.filter((t) => !disposed.has(t)),
+        leaveAfter,
+      ).toEqual([]);
+      expect(ready, leaveAfter).toEqual([]);
+      expect(warn, leaveAfter).not.toHaveBeenCalled();
+      warn.mockRestore();
+    }
+  });
+
   it('refuses a file baked in another format: the sack stays', async () => {
     const assets = fakeAssets(GROUND_BAKE_VERSION + 1);
     const ready: string[] = [];

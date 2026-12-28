@@ -324,14 +324,16 @@ it('covers the ground at a player’s feet as finely on its side as upright', as
     const { plants } = t as unknown as {
       plants: {
         others: number;
+        near: number;
         update(camera: PerspectiveCamera, now: number): void;
         rows: { crop: Crop; cells: { sphere: Sphere; shown: number }[] }[];
       };
     };
+    // Less than the game itself brings (about 175 k, on Low 131 k), or most views would say nothing.
     plants.others = 119_100;
     const cover = plants.rows.filter((r) => r.crop.floor);
     expect(cover.length).toBeGreaterThan(8);
-    let [seen, now] = [0, 0];
+    let [seen, gave, now] = [0, 0, 0];
     for (const [x, z] of spots)
       for (const aspect of [390 / 844, 844 / 390]) {
         const { camera } = new ThirdPersonCamera();
@@ -343,6 +345,11 @@ it('covers the ground at a player’s feet as finely on its side as upright', as
         plants.update(camera, (now += 5));
         camera.position.x -= 90;
         plants.update(camera, (now += 5));
+        // Where all else has given way and some heading is still over the limit, this does too.
+        if (plants.near < 0.195) {
+          gave++;
+          continue;
+        }
         for (const { crop, cells } of cover)
           for (const { sphere, shown } of cells)
             if (
@@ -353,6 +360,7 @@ it('covers the ground at a player’s feet as finely on its side as upright', as
               expect(shown).toBe(0);
             }
       }
+    expect(gave, 'views of 48').toBeLessThan(t === trial ? 4 : 16);
     expect(seen).toBeGreaterThan(300);
   }
 }, 60_000);
