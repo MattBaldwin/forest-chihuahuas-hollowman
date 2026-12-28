@@ -104,7 +104,11 @@ export interface ShaderWarmUpResult {
  * does not: the shadow depth variants (one per kind of caster: plain, instanced, skinned) and
  * the post-processing passes. It is not drawn unculled: on a software renderer (SwiftShader in
  * CI) a frame of the whole forest queues pipeline builds for every object and pass, and the
- * browser stays busy long after. Light-count variants are the light budget's job: lights that
+ * browser stays busy long after. But one object of each kind (`firstOfEach`) is drawn in it
+ * whatever its state (#353): a program compiled and never drawn still has its pipeline built at
+ * its first draw (Metal builds one per program, target and vertex layout), so whatever the
+ * start's view leaves out (the campfire behind the player, the lantern flames by day, the first
+ * blood) would build its pipeline mid-play. Light-count variants are the light budget's job: lights that
  * switch on and off (flashlights) keep a fixed pool, so the light setup the warm-up sees is the
  * one every later frame uses.
  *
@@ -153,7 +157,12 @@ export async function warmShaders(
       renderer.initTexture(texture);
       await pause();
     }
-    options.renderFrame?.();
+    const putBack = showOnce(scene, firstOfEach(scene));
+    try {
+      options.renderFrame?.();
+    } finally {
+      putBack();
+    }
   } finally {
     for (const o of extras) scene.remove(o);
   }
@@ -164,6 +173,86 @@ export async function warmShaders(
     textures: textures.length,
     ms: performance.now() - start,
   };
+}
+
+/**
+ * One drawable of each kind the scene holds: a kind is what a draw's pipeline depends on beyond
+ * the target, which the frame shares, so the same material(s) on the same vertex layout (an
+ * instanced mesh's instance colour included), drawn the same way (plain, instanced, skinned, as
+ * points or lines). Whatever its state now: hidden (a cell of scatter out of reach), empty (a pool
+ * of blood drops before any fight) or with its material switched off (lantern flames by day), it
+ * will be drawn in play. Only what is on no layer is left out: it can never be drawn.
+ */
+export function firstOfEach(scene: Object3D): Object3D[] {
+  const kinds = new Map<string, Object3D>();
+  scene.traverse((o) => {
+    const drawn = o as Mesh;
+    if (o.layers.mask === 0 || !drawn.geometry) return;
+    const materials = materialsOf(o);
+    if (materials.length === 0) return;
+    const geometry = drawn.geometry;
+    const layout = Object.entries(geometry.attributes)
+      .map(([name, a]) => {
+        const array = (a as { array?: { constructor: { name: string } } }).array;
+        return `${name}:${a.itemSize}:${array?.constructor.name ?? ''}:${a.normalized ? 'n' : ''}`;
+      })
+      .sort()
+      .join(',');
+    const morphs = Object.keys(geometry.morphAttributes).sort().join(',');
+    const flags = o as {
+      isInstancedMesh?: boolean;
+      isSkinnedMesh?: boolean;
+      isBatchedMesh?: boolean;
+      instanceColor?: unknown;
+    };
+    const key = [
+      o.type,
+      materials.map((m) => m.id).join('+'),
+      layout,
+      geometry.index ? geometry.index.array.constructor.name : 'none',
+      morphs,
+      // An instance colour is an attribute of the mesh, not of its geometry.
+      flags.isInstancedMesh ? (flags.instanceColor ? 'ic' : 'i') : '',
+      flags.isSkinnedMesh ? 's' : '',
+      flags.isBatchedMesh ? 'b' : '',
+    ].join('|');
+    if (!kinds.has(key)) kinds.set(key, o);
+  });
+  return [...kinds.values()];
+}
+
+/**
+ * Makes each of `kinds` drawn in the next frame wherever it is: not culled, shown (with the
+ * groups it is in), one instance at least, its material on. Returns what puts it all back.
+ */
+export function showOnce(root: Object3D, kinds: readonly Object3D[]): () => void {
+  const undo: (() => void)[] = [];
+  const set = <T extends object, K extends keyof T>(o: T, key: K, value: T[K]) => {
+    const was = o[key];
+    if (was === value) return;
+    o[key] = value;
+    undo.push(() => {
+      o[key] = was;
+    });
+  };
+  for (const o of kinds) {
+    set(o, 'frustumCulled', false);
+    for (let x: Object3D | null = o; x && x !== root.parent; x = x.parent) set(x, 'visible', true);
+    const mesh = o as InstancedMesh;
+    if (mesh.isInstancedMesh && mesh.count === 0 && mesh.instanceMatrix.count > 0) {
+      set(mesh, 'count', 1);
+    }
+    for (const m of materialsOf(o)) set(m, 'visible', true);
+  }
+  return () => {
+    for (const u of undo.reverse()) u();
+  };
+}
+
+function materialsOf(o: Object3D): Material[] {
+  const material = (o as Mesh).material as Material | Material[] | undefined;
+  if (!material) return [];
+  return Array.isArray(material) ? material : [material];
 }
 
 /** Shader programs the renderer currently holds. */
