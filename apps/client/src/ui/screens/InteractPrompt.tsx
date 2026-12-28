@@ -243,23 +243,10 @@ export function InteractPromptView({
     return (
       <>
         {learntEl}
-        <svg
-          className={styles.shape}
-          aria-hidden="true"
-          data-testid={ghost ? undefined : 'interact-tag-shape'}
-        >
-          <CarvedShadow d={tagPath(spot, 6, TAG_CUT)} blur={3} />
-          <path
-            d={tagPath(spot, 6, TAG_CUT)}
-            data-pointer={spot.pointer}
-            data-kind={spot.kind}
-            data-blocked={prompt?.missingTool ? 'true' : 'false'}
-          />
-        </svg>
-        <MeasuredTag style={{ left: spot.left, top: spot.top }} kind={spot.kind} measure={!ghost}>
+        <PlacedTag spot={spot} ghost={ghost} blocked={Boolean(prompt?.missingTool)}>
           {noticeEl}
           {tag}
-        </MeasuredTag>
+        </PlacedTag>
       </>
     );
   }
@@ -290,6 +277,62 @@ export function InteractPromptView({
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * A tag placed on its object, its card drawn round it as one shape. The scene places it at the
+ * size it measured last; when the text changes (a short name to a long one), the card is drawn at
+ * the new size in the same frame (#397: for one frame the long name stood 22 px outside the short
+ * name's card). A size set in a layout effect renders again before the frame is painted, so the
+ * card and the text change together; the scene moves it, at its new size, on its next frame.
+ */
+function PlacedTag({
+  spot,
+  ghost,
+  blocked,
+  children,
+}: {
+  spot: TagSpot;
+  ghost: boolean;
+  blocked: boolean;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current?.querySelector('[data-kind] button');
+    if (!(el instanceof HTMLElement)) return;
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    const same = (a: number, b: number) => Math.abs(a - b) < 0.5;
+    const next = same(width, spot.width) && same(height, spot.height) ? null : { width, height };
+    setSize((was) =>
+      was === next || (was && next && same(was.width, next.width) && same(was.height, next.height))
+        ? was
+        : next,
+    );
+  });
+  const drawn = size ? { ...spot, ...size } : spot;
+  return (
+    <div ref={ref} className={styles.placedTag}>
+      <svg
+        className={styles.shape}
+        aria-hidden="true"
+        data-testid={ghost ? undefined : 'interact-tag-shape'}
+      >
+        <CarvedShadow d={tagPath(drawn, 6, TAG_CUT)} blur={3} />
+        <path
+          d={tagPath(drawn, 6, TAG_CUT)}
+          data-pointer={drawn.pointer}
+          data-kind={drawn.kind}
+          data-blocked={blocked ? 'true' : 'false'}
+        />
+      </svg>
+      <MeasuredTag style={{ left: spot.left, top: spot.top }} kind={spot.kind} measure={!ghost}>
+        {children}
+      </MeasuredTag>
+    </div>
   );
 }
 

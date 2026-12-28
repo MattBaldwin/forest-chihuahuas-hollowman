@@ -97,6 +97,11 @@
   margin-bottom: 4px;
 }
 
+/* The card and its tag, kept together; lays nothing out of its own. */
+.placedTag {
+  display: contents;
+}
+
 .shape {
   /* Fades in with the text (#296 round 4 review: the outline drew at once and the text rose
      160 ms later, so a fresh tag showed as an empty box for a frame or two). */
