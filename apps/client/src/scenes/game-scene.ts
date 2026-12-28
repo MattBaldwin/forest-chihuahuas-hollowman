@@ -537,7 +537,7 @@ export function createGameScene({
       const view = new PlayerView(rigs);
       view.groundAt = groundAt;
       view.bodiesNear = () => foesOf(id);
-      view.swingAim = (strike, closing) =>
+      view.swingAim = (strike, closing, keep) =>
         aimStrike(
           strike,
           view.root.position,
@@ -545,6 +545,7 @@ export function createGameScene({
           foesOf(id),
           session?.mirror.get(id)?.combat?.body?.height,
           closing,
+          keep,
         );
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,

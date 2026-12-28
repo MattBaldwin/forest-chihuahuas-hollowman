@@ -217,10 +217,13 @@ export class BodySkin {
   /** …or all but its arms: they are swept aside. */
   noArms = false;
 
+  private readonly model: Object3D;
+
   private constructor(model: Object3D, shapes: readonly Shape[], bones: readonly Object3D[]) {
     model.traverse((o) => {
       if ((o as SkinnedMesh).isSkinnedMesh) this.meshes.set(o.name, o as SkinnedMesh);
     });
+    this.model = model;
     this.shapes = shapes;
     this.bones = bones;
     this.into = bones.map(() => new Matrix4());
@@ -391,5 +394,35 @@ export class BodySkin {
     mesh.getVertexPosition(s.vertex[bin]!, p).applyMatrix4(mesh.matrixWorld);
     q.fromArray(s.place, bin * 3).applyMatrix4(this.bones[this.part]!.matrixWorld);
     return p.sub(q).dot(out);
+  }
+
+  /** Bring a point that is further than `most` (m) from the skin, as drawn, to the nearest of it. */
+  bring(at: Vector3, most: number): void {
+    const { p, q } = this;
+    // (Three brings bones and skin up to date only as it draws: until then this is the last frame's.)
+    this.model.updateWorldMatrix(true, true);
+    for (const mesh of this.meshes.values()) mesh.skeleton.update();
+    let least = Infinity;
+    for (let i = 0; i < this.shapes.length; i++) {
+      const s = this.shapes[i]!;
+      const bone = this.bones[i]!.matrixWorld;
+      for (let bin = 0; bin < s.radius.length; bin++) {
+        if (s.radius[bin]! <= 0) continue;
+        const d = q
+          .fromArray(s.place, bin * 3)
+          .applyMatrix4(bone)
+          .distanceToSquared(at);
+        // (Near a joint the skin goes along with two bones: only the vertex itself will tell.)
+        if (d >= (Math.sqrt(least) + BAND) ** 2) continue;
+        const mesh = this.meshes.get(s.mesh[bin]!);
+        if (!mesh) continue;
+        mesh.getVertexPosition(s.vertex[bin]!, q).applyMatrix4(mesh.matrixWorld);
+        const real = q.distanceToSquared(at);
+        if (real >= least) continue;
+        least = real;
+        p.copy(q);
+      }
+    }
+    if (least < Infinity && least > most * most) at.copy(p);
   }
 }

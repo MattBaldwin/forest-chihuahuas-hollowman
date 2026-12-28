@@ -9,6 +9,8 @@ import type { Trunk } from './arm-stop';
 export interface NearBody {
   readonly x: number;
   readonly z: number;
+  /** An entity id, if it is known. */
+  readonly id?: number;
   /** Its trunk as drawn, for arms to stop at (`arm-stop.ts`). */
   readonly trunk?: Trunk | null | undefined;
 }

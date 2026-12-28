@@ -67,6 +67,8 @@ import { FootPlant } from './foot-plant';
 import { BodySkin } from './body-skin';
 import { type Arm, ArmStop, type Leg, type Trunk } from './arm-stop';
 import { ClawReach } from './claw-reach';
+import { CutThrough } from './cut-through';
+import { StickReach } from './stick-reach';
 import { StickStop } from './stick-stop';
 import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
 
@@ -206,6 +208,10 @@ const NO_HURRY = 0.45;
 /** Fully drawn back, and the blow has gone through (phases of a swing). */
 const DRAWN_BACK = 0.45;
 const GONE_THROUGH = 2.05;
+/** Until this phase a strike still has its weight going forward. */
+const THROUGH = 2;
+/** Out of there into a new chain it takes this long (s): the body has come furthest forward. */
+const JOIN_THROUGH = 0.2;
 /** How far a creature's claws reach past the fist (m). */
 const CLAWS = 0.12;
 
@@ -289,6 +295,9 @@ export class CharacterView {
   private readonly steady: SteadyWeapon | null;
   /** Who a held weapon could be standing in; null: nobody is asked about. */
   bodiesNear: (() => readonly NearBody[]) | null = null;
+  private due: Trunk | null = null;
+  private readonly stickReach: StickReach | null;
+  private readonly cutThrough: CutThrough | null;
   /** Its feet as a blow steps in from a stand. */
   private readonly lunge: LungeFeet | null;
   /** Its legs' part in a hit; null for a rig without the bones. */
@@ -461,6 +470,14 @@ export class CharacterView {
       this.strikingArm && this.weaponGrip
         ? new StickStop(this.strikingArm, (share, out) => this.weaponAt(share, out))
         : null;
+    this.cutThrough =
+      this.strikingArm && this.weaponGrip
+        ? new CutThrough(this.root, this.strikingArm, (share, out) => this.weaponAt(share, out))
+        : null;
+    this.stickReach =
+      this.strikingArm && this.weaponGrip
+        ? new StickReach(this.strikingArm, (share, out) => this.weaponAt(share, out))
+        : null;
     const head = named('Head');
     const limbs = ['.L', '.R'].map((s) =>
       ['UpperLeg', 'LowerLeg', 'Foot'].map((b) => named(b + s)),
@@ -553,8 +570,8 @@ export class CharacterView {
     if (!this.swings) return;
     this.swings.aim =
       aim &&
-      ((strike, closing) => {
-        const target = aim(strike, closing);
+      ((strike, closing, keep) => {
+        const target = aim(strike, closing, keep);
         if (!target) return null;
         // In the body's own size: a taller one reaches further, a creature's stand-in as far as it is
         // drawn.
@@ -562,6 +579,7 @@ export class CharacterView {
         this.aimed.metre = own;
         this.aimed.id = target.id;
         this.aimed.late = target.late ?? 0;
+        this.aimed.onward = target.onward;
         this.aimed.distance = target.distance * own;
         this.aimed.bearing = target.bearing;
         this.aimed.after = target.after;
@@ -627,6 +645,18 @@ export class CharacterView {
     this.swings?.expectHit();
   }
 
+  /** Its weapon still has a blow to land on whom it is not aimed at: asked for frame by frame. */
+  goesOnTo(trunk: Trunk): void {
+    this.due ??= trunk;
+  }
+
+  private trunkOf(id: number | undefined): Trunk | null {
+    if (id === undefined || !this.bodiesNear) return null;
+    const near = this.bodiesNear();
+    for (let i = 0; i < near.length; i++) if (near[i]!.id === id) return near[i]!.trunk ?? null;
+    return null;
+  }
+
   /** The hit its weapon was on the way to is being shown. */
   landSwing(): void {
     this.swings?.land();
@@ -650,6 +680,18 @@ export class CharacterView {
   /** Whom its swing is aimed at (an entity id). */
   get aimedAt(): number | undefined {
     return this.swings?.at;
+  }
+
+  /** Its blow goes on through whom it hits, to others in its way. */
+  get goesThrough(): boolean {
+    return this.swings?.goesThrough ?? false;
+  }
+
+  /** Its weapon is still on the way round to the others its blow hits. */
+  get goesRound(): boolean {
+    const { swings, cutThrough } = this;
+    if (!swings || !cutThrough) return false;
+    return cutThrough.goesOn(swings.current) ? swings.goesThrough || cutThrough.active : false;
   }
 
   /** Counts the authored swings begun, to tell one from the next. */
@@ -1046,8 +1088,24 @@ export class CharacterView {
     const strikes = this.swings?.playing === true;
     // (Reeling into somebody, its arms stop at them too.)
     const reels = this.step?.active === true;
+    if (this.cutThrough && this.weaponLength > 0 && this.swings) {
+      const { onward, current } = this.swings;
+      const due = this.swings.landedOn ? this.due : null;
+      if (onward !== undefined || due || this.cutThrough.active)
+        this.cutThrough.update(real, onward, current, due, this.swings.across);
+    }
+    if (this.stickReach && this.weaponLength > 0 && this.bodiesNear) {
+      const aims = this.swings?.playing && this.swings.aimed && !this.cutThrough?.active;
+      const at = aims ? this.swings!.at : undefined;
+      if (at !== undefined || this.due || this.stickReach.active)
+        this.stickReach.update(real, this.trunkOf(at), this.swings?.drawnPhase ?? 4, this.due);
+    }
+    this.due = null;
+    const held = this.swings?.aimed === true && this.weaponLength > 0 ? this.stickReach : null;
+    held?.mark();
     if (this.armStop && this.bodiesNear && (strikes || reels || this.armStop.active))
       this.armStop.update(real, strikes || reels, this.bodiesNear());
+    held?.straighten(held.share);
     if (this.clawReach && this.bodiesNear && (strikes || this.clawReach.active))
       this.clawReach.update(
         real,
@@ -1057,6 +1115,7 @@ export class CharacterView {
       );
     if (this.stickStop && this.weaponLength > 0 && this.swings?.aimed && this.bodiesNear)
       this.stickStop.update(this.swings.drawnPhase, this.swings.across, this.bodiesNear());
+    if (this.swings?.playing) this.cutThrough?.seen();
     const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;
     if (this.steady && this.weaponGrip && this.weaponLength > 0)
       this.steady.update(dt, resting && !airborne, this.weaponGrip.axis);
@@ -1196,6 +1255,7 @@ export class CharacterView {
       const standing = !this.swings.playing;
       const legs = this.swings.legWeight;
       const was = this.swings.current;
+      const through = !standing && this.swings.drawnPhase < THROUGH;
       const join = this.swings.update(input.swing, attacking, other, input.speed, dt, real);
       const began = this.swings.playing && this.swings.current !== was;
       if (began) this.ranIn = this.lastPace > RUNS_IN;
@@ -1208,12 +1268,14 @@ export class CharacterView {
           this.joins.request(JOIN.dodge, 1, true, false, false, NO_HURRY);
         else
           this.joins.request(
-            join,
+            began && through && !this.swings.chained ? Math.max(join, JOIN_THROUGH) : join,
             walking ? Infinity : standing ? LEGS_FIRST : 1,
             action === 'STAGGER',
-            began && this.swings.chained,
+            // (A new chain begun in the last blow of the old one goes on from it just the same.)
+            began && (this.swings.chained || through),
             began,
             action === 'STAGGER' ? NO_HURRY : undefined,
+            began && through && !this.swings.chained,
           );
       }
       // The sim's attack may outlast the drawn one by a frame or a snapshot: it is still that one.

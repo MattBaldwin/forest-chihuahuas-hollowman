@@ -20,12 +20,20 @@ const GOES_ON = 0.12;
 const LET_GO = 12;
 /** The hips sink no further than this for the feet to reach (m). */
 const DEEPEST = 0.12;
+/** ... and go down and up no faster than this (m/s): a foot out of reach is dragged along instead. */
+const SINKS = 1.5;
+/** ... up again a little quicker. */
+const RISES = 1;
 /** A foot this far behind the hips (m) starts to lift its heel: by this much per metre, at most. */
 const HEEL_FROM = 0.3;
 const HEEL_PER_METRE = 2;
 const HEEL_MOST = 0.6;
 /** The legs are the swing's alone from this share of them on. */
 const ALL = 0.98;
+/** As a blow goes through, the hips are no further than this from over the feet (m). */
+const OVER_FEET = 0.17;
+/** ... and come back over them no faster than this (m/s). */
+const COMES_BACK = 0.8;
 /** From the ankle to the ball of the foot: ahead and down (m). */
 const BALL = 0.15;
 const ANKLE = 0.08;
@@ -39,6 +47,11 @@ const ball = new Vector3();
 const toe = new Vector3();
 const turn = new Quaternion();
 const sole = new Quaternion();
+
+const between = (a: number, b: number, v: number): number => {
+  const u = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return u * u * (3 - 2 * u);
+};
 
 const ease = (u: number): number => {
   const v = Math.min(1, Math.max(0, (u - 0.12) / 0.76));
@@ -55,6 +68,10 @@ export class LungeFeet {
   /** Where each toe was drawn last (world), and since when a blow has been drawn without a break. */
   private readonly toes = [new Vector3(), new Vector3()] as const;
   private drawn = false;
+  /** How far the hips are down for the feet (m). */
+  private sunk = 0;
+  /** How far they are brought back over the feet (m). */
+  private readonly brought = new Vector3();
 
   private readonly root: Object3D;
   private readonly rig: LegRig;
@@ -118,7 +135,10 @@ export class LungeFeet {
       most = Math.max(most, o.lengthSq());
     }
     const share = swings.legWeight || (steps ? 0 : 1);
-    if (most >= 1e-6 && share >= 1e-3) this.move(share);
+    if (most >= 1e-6 && share >= 1e-3) this.move(share, SINKS * dt);
+    else this.sunk = 0;
+    if (swings.playing) this.balance(dt, swings.drawnPhase, swings.legWeight, steps !== null);
+    else this.brought.set(0, 0, 0);
     this.drawn = swings.playing;
     if (!this.drawn || !this.soles) return;
     for (let i = 0; i < 2; i++) {
@@ -128,8 +148,26 @@ export class LungeFeet {
     }
   }
 
+  /** A body out in front of both its feet falls: the hips come back over them. */
+  private balance(dt: number, phase: number, share: number, lunges: boolean): void {
+    const { rig } = this;
+    const on = (lunges ? share : 0) * between(1, 1.33, phase) * (1 - between(2, 2.6, phase));
+    const { brought } = this;
+    if (on < 1e-3 && brought.lengthSq() === 0) return;
+    rig.hips.updateWorldMatrix(true, true);
+    const l = rig.legs[0]![2].getWorldPosition(rig.goal(0));
+    const r = rig.legs[1]![2].getWorldPosition(rig.goal(1));
+    by.addVectors(l, r).multiplyScalar(0.5).sub(rig.hips.getWorldPosition(hips)).setY(0);
+    const off = by.length();
+    by.multiplyScalar((on * Math.max(0, off - OVER_FEET)) / Math.max(off, 1e-4)).sub(brought);
+    brought.addScaledVector(by, Math.min(1, (COMES_BACK * dt) / Math.max(by.length(), 1e-6)));
+    if (brought.lengthSq() < 1e-8) return;
+    rig.moveHips(by.copy(brought), 0);
+    for (let i = 0; i < 2; i++) rig.reach(rig.legs[i]!, rig.goal(i));
+  }
+
   /** Put the feet where they are to be, `share` of the way. */
-  private move(share: number): void {
+  private move(share: number, faster: number): void {
     const { rig, off } = this;
 
     ahead.set(0, 0, -1).applyQuaternion(this.root.getWorldQuaternion(turn));
@@ -157,10 +195,12 @@ export class LungeFeet {
       }
       sink = Math.max(sink, rig.beyond(rig.legs[i]!, to));
     }
-    if (sink > 0) rig.moveHips(by.set(0, -Math.min(DEEPEST, sink), 0), 0);
+    const deepest = Math.min(DEEPEST, this.sunk + faster);
+    this.sunk = Math.max(0, this.sunk - faster * RISES, Math.min(deepest, sink));
+    if (this.sunk > 0) rig.moveHips(by.set(0, -this.sunk, 0), 0);
     for (let i = 0; i < 2; i++) {
       const to = rig.goal(i);
-      if (sink > DEEPEST) this.drag(i, to, share);
+      if (sink > deepest) this.drag(i, to, share);
       rig.reach(rig.legs[i]!, to);
     }
   }

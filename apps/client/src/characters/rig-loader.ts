@@ -5,7 +5,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { resolveCombatClips, resolveRigClips } from './character-view';
 import { COMBAT_CLIPS, type CombatClip } from './combat-pose';
 import type { LocomotionState } from './locomotion';
-import { groundToBody } from './body-ground';
+import { groundToBody, layLegs } from './body-ground';
 import { hipAtStart, retargetClip } from './retarget';
 import { buildGaitClips } from './gait';
 import { buildCapturedSwings } from './captured-swing';
@@ -46,6 +46,9 @@ const surfaced = new WeakSet<Object3D>();
 
 /** A rig's resolved clips: locomotion, and combat when the rig has it. */
 export type RigClips = Pick<LoadedRig, 'clips' | 'combatClips' | 'neutral' | 'swings'>;
+
+/** Thigh, shin and foot of each leg, on every body with a death fall. */
+const LEGS = ['L', 'R'].map((s) => [`UpperLeg.${s}`, `LowerLeg.${s}`, `Foot.${s}`]);
 
 /** Clips per loaded model: retargeting runs once, however many scenes load the rig. */
 const resolved = new WeakMap<Object3D, RigClips>();
@@ -115,7 +118,12 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
   if (combatClips && rig.combatClips) {
     for (const clip of COMBAT_CLIPS) {
       if (bodyContact.includes(rig.combatClips[clip].clip))
-        combatClips[clip] = groundToBody(model.scene, combatClips[clip]);
+        combatClips[clip] = groundToBody(
+          model.scene,
+          clip === 'defeated'
+            ? layLegs(model.scene, combatClips[clip], 'Chest', LEGS)
+            : combatClips[clip],
+        );
     }
   }
   const out: RigClips = {
