@@ -1559,7 +1559,7 @@ export class LookTrial {
   }
 }
 /** A candle's light, against a lantern's. */
-const CANDLE = 0.3;
+const CANDLE = 0.22;
 const scratch = new Color();
 const scratchAhead = new Vector3();
 /** So far off (m), the light's view holds every tree whose shadow comes near, to its top. */
