@@ -15,6 +15,7 @@ import type { LocalGameOptions } from './local-host';
 import { SnapshotReceiver } from './snapshot-receiver';
 import { TransportError, type GameTransport } from './transport';
 import type { FromWorker, ToWorker } from './worker/messages';
+import { simMessages } from './sim-messages';
 
 /** The part of a `Worker` the transport uses (a fake in tests). */
 export interface WorkerPort {
@@ -155,6 +156,12 @@ export class WorkerTransport implements GameTransport {
   }
 
   private receive(data: FromWorker): void {
+    const from = performance.now();
+    this.take(data);
+    simMessages.busyMs += performance.now() - from;
+  }
+
+  private take(data: FromWorker): void {
     if (this.closed || data.type === 'READY' || data.gameId !== this.gameId) return;
     if (data.type === 'FATAL') {
       this.fail(data.message);
@@ -165,6 +172,7 @@ export class WorkerTransport implements GameTransport {
       return;
     }
     const message = data.message;
+    if (simMessages.drop && message.type !== 'WELCOME' && message.type !== 'INTENT_RESULT') return;
     switch (message.type) {
       case 'WELCOME':
         this.welcome?.(message);

@@ -111,8 +111,14 @@ async function boot(): Promise<void> {
   // `?bench=1`: the hands-free benchmark (#156). Lazy, so the menu bundle does not carry it.
   const benchMode = params.get('bench');
   const bench = benchMode
-    ? await import('./engine/perf/bench').then(({ Benchmark, benchModeFromSearch }) => {
+    ? await import('./engine/perf/bench').then(async ({ Benchmark, benchModeFromSearch }) => {
         const mode = benchModeFromSearch(location.search);
+        // The speed test (#412): each part of the frame switched off in turn.
+        if (mode === 'parts')
+          return new (await import('./engine/perf/parts-test')).PartsTest({
+            monitor,
+            preset: preset.level,
+          });
         return mode
           ? new Benchmark({ mode, preset: preset.level, monitor, seed: SINGLE_PLAYER_SEED })
           : null;

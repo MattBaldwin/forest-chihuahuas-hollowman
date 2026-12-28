@@ -13,6 +13,23 @@ export interface DirectorContext {
   players(): Iterable<Object3D>;
   /** What zone streaming has done so far (#31), for the results. */
   streaming?(): StreamingStats;
+  /** Parts of the frame a director may switch off and on again (the speed test, #412). */
+  parts?: SceneParts;
+}
+
+/** A part of the game's frame the speed test switches off in turn (#412). */
+export type ScenePart =
+  | 'shadows'
+  | 'groundCover'
+  | 'trees'
+  | 'people'
+  | 'post'
+  | 'simulation'
+  | 'messages'
+  | 'halfResolution';
+
+export interface SceneParts {
+  set(part: ScenePart, on: boolean): void;
 }
 
 /**
