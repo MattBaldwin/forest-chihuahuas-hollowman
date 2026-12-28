@@ -65,6 +65,11 @@ export interface SurfaceOptions {
   cloth?: true | 'marked';
   /** By day barely there: a soft-edged shade that comes and goes. Whole and black at night. */
   lurks?: boolean;
+  /**
+   * No shadow falls on it: the shadow code is compiled out, vertex and fragment (#412: ground
+   * cover is most of the forest's pixels, and its nine-tap shadow filter the dearest part of them).
+   */
+  unshaded?: boolean;
   color?: ColorRepresentation;
   /** For leaf cards whose texture does not keep its cover when it shrinks: over 1 fills them out. */
   thin?: number;
@@ -867,6 +872,10 @@ export function trialMaterial(
       ltThin: { value: o.thin ?? 1 },
     });
     const [vp, vm] = vertex(o);
+    if (o.unshaded) {
+      shader.vertexShader = `#undef USE_SHADOWMAP\n${shader.vertexShader}`;
+      shader.fragmentShader = `#undef USE_SHADOWMAP\n${shader.fragmentShader}`;
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', vp + (extra?.vertexPars ?? ''))
       .replace('#include <project_vertex>', (extra?.vertexMain ?? '') + vm);
@@ -949,6 +958,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
     o.cloth,
     o.lurks,
     extra?.key,
+    ...(o.unshaded ? ['unshaded'] : []),
   ]);
   // Characters clone their materials to tint them; the trial's keep their own colours.
   m.clone = (() => m) as typeof m.clone;
