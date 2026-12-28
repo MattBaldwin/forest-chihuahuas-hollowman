@@ -64,6 +64,8 @@ export const ENEMY_FLOOR = 0.5;
 const ENEMY_CLOSE = [1, 1.5] as const;
 /** How far beside the line from the camera to the player their bodies stop covering each other (m). */
 const COVERS = [0.35, 0.65] as const;
+/** …at this height (m); a taller one is wider by as much. */
+const PERSON = 1.8;
 /** …and how far below that line the top of a low one has to be. */
 const OVER = [-0.1, 0.15] as const;
 /** Where the player's body has to be seen: the hips, and what is left of that lying down (m). */
@@ -86,14 +88,22 @@ export function enemyOpacity(
   down: boolean,
   chest: Point = feet,
 ): number {
-  const own = covering(feet, feet.y + height, eye, player, down);
+  const wide = Math.max(1, height / PERSON);
+  const own = covering(feet, feet.y + height, wide, eye, player, down);
   // (No higher than its back: it is that which is over them.)
-  const bent = chest === feet ? 1 : covering(chest, feet.y + height, eye, player, down);
+  const bent = chest === feet ? 1 : covering(chest, feet.y + height, wide, eye, player, down);
   return ENEMY_FLOOR + (1 - ENEMY_FLOOR) * Math.min(own, bent);
 }
 
 /** 0: a body at `at` with its top at `top` hides the player, or is right at the camera; 1: clear. */
-function covering(at: Point, top: number, eye: Point, player: Point, down: boolean): number {
+function covering(
+  at: Point,
+  top: number,
+  wide: number,
+  eye: Point,
+  player: Point,
+  down: boolean,
+): number {
   const x = at.x - eye.x;
   const z = at.z - eye.z;
   const px = player.x - eye.x;
@@ -105,7 +115,8 @@ function covering(at: Point, top: number, eye: Point, player: Point, down: boole
   const along = length > 1e-6 ? (x * px + z * pz) / length : 1;
   if (along > 0 && along < 1) {
     const line = eye.y + (player.y + (down ? LYING : HIPS) - eye.y) * along;
-    const beside = smooth(COVERS[0], COVERS[1], Math.hypot(x - px * along, z - pz * along));
+    const off = Math.hypot(x - px * along, z - pz * along) / wide;
+    const beside = smooth(COVERS[0], COVERS[1], off);
     const below = smooth(OVER[0], OVER[1], line - top);
     clear = Math.min(
       clear,
