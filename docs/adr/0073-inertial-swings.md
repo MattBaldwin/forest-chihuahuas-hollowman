@@ -432,3 +432,12 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
 - **Held by** `tests/fight-room.test.ts`: the real buttons of `TOUCH_LAYOUTS`, upright, upright in a browser and sideways,
   and the tallest kind in content. A new layout needs new numbers in `THUMBS`, and the test says so.
 - **Known gap:** a second attacker behind the player and near the lens can still lose their head sideways.
+
+## Amendment: the view follows a blow softly
+
+The touch aim assist (#219) turned the view 35 % of the way to its target in the one picture of the
+press. In reviewed films that was a jump of up to 13.5 degrees, at every blow of a chain. The assist
+now only says how far (`PlayerInput.takeLean`), and `FightFraming.lean` turns the view that far over
+0.35 s, at the first blow of a chain only, and not while it comes round after a dodge. The blow still
+goes to its target at once. `view-never-jumps.test.ts` plays varied fights and limits how far, and how
+much faster than in the last picture, the view turns.
