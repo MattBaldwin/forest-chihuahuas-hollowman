@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { tagPath, TAIL_HALF, TAIL_MAX } from '../src/camera/tag-place';
 import {
   carvedRoundRect,
+  carvedRoundRectKept,
   CARVE_STEP,
   PANEL_CHISEL,
   TAG_CHISEL,
@@ -62,5 +63,27 @@ describe('carved panel edges (#296 round 6)', () => {
     for (const [, y] of carved.filter(([x]) => x > 112 && x < 208)) {
       if (y < 115) expect(Math.abs(y - 100)).toBeLessThanOrEqual(TAG_CHISEL + 0.06);
     }
+  });
+
+  it('keeps each outline it carved: the same outline, not carved again (#412)', () => {
+    const cuts = [
+      { seed: 3, chisel: PANEL_CHISEL },
+      { seed: 4, chisel: PANEL_CHISEL },
+      { seed: 3, chisel: TAG_CHISEL },
+      { seed: 3, chisel: PANEL_CHISEL, step: 9 },
+    ];
+    for (const [w, h, r] of [
+      [120, 40, 8],
+      [121, 40, 8],
+      [120, 40, 7.5],
+    ] as const)
+      for (const cut of cuts) {
+        const first = carvedRoundRectKept(w, h, r, cut);
+        expect(first).toBe(carvedRoundRect(w, h, r, cut));
+        expect(carvedRoundRectKept(w, h, r, { ...cut })).toBe(first);
+      }
+    // Every size a card took while it grew: kept within bounds, each still right.
+    for (let w = 0; w < 600; w++)
+      expect(carvedRoundRectKept(w, 30, 6, cuts[0]!)).toBe(carvedRoundRect(w, 30, 6, cuts[0]!));
   });
 });

@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { carvedRoundRect, PANEL_CHISEL } from './carved-edge';
+import { carvedRoundRectKept, PANEL_CHISEL } from './carved-edge';
 
 interface Box {
   readonly x: number;
@@ -78,7 +78,7 @@ export function CarvedEdge({
       {box && box.w > 0 && (
         <CarvedPaths
           at={2 + sw / 2}
-          d={carvedRoundRect(box.w - sw, box.h - sw, Math.max(0, box.r - sw / 2), {
+          d={carvedRoundRectKept(box.w - sw, box.h - sw, Math.max(0, box.r - sw / 2), {
             seed,
             chisel,
           })}

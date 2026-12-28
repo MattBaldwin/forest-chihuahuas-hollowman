@@ -107,3 +107,22 @@ export function carvedDiscMask(d: number, cut: CarveCut): string {
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${f(d)}' height='${f(d)}' viewBox='0 0 ${f(d)} ${f(d)}'><path d='${carvedDisc(d, cut)}'/></svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
+
+/**
+ * `carvedRoundRect`, remembered (#412): the HUD re-renders with each snapshot from the game, and
+ * each of its carved cards drew its same outline again every time, about half of the HUD's work
+ * (profiled on a production build). A size, a seed and a cut always carve the same outline; the
+ * few sizes a HUD shows are kept.
+ */
+export function carvedRoundRectKept(w: number, h: number, r: number, cut: CarveCut): string {
+  const key = `${w},${h},${r},${cut.seed},${cut.chisel},${cut.step ?? ''}`;
+  let path = kept.get(key);
+  if (path === undefined) {
+    if (kept.size >= KEPT) kept.clear();
+    path = carvedRoundRect(w, h, r, cut);
+    kept.set(key, path);
+  }
+  return path;
+}
+const KEPT = 256;
+const kept = new Map<string, string>();
