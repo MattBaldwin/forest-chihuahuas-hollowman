@@ -336,7 +336,11 @@ export class Scatter {
           c.waits = 0;
           continue;
         }
-        if (c.done < 1) c.done = Math.min(1, c.done + passed / (crop.takes ?? SWAP));
+        // Steps of a third of a tenth never add up to quite one: near enough is done.
+        if (c.done < 1) {
+          c.done += passed / (crop.takes ?? SWAP);
+          if (c.done > 0.999) c.done = 1;
+        }
         const want = this.wanted(crop, d, c.shown);
         if (c.shown === UNSEEN || passed === Infinity) {
           c.shown = want;

@@ -313,7 +313,12 @@ vLtEye = aWind;
 float come = smoothstep( 0.3, 0.6, sin( ltTime * 0.11 + ltModel[ 3 ].x * 1.7 + ltModel[ 3 ].z * 2.3 ) );
 // By night they stay.
 come = max( come, 1.0 - smoothstep( 0.3, 0.6, ltDay ) );
-if ( aSwap != 0.0 ) come *= smoothstep( 0.0, 0.9, aSwap > 0.0 ? mod( aSwap, 1.0 ) : 1.0 - mod( - aSwap, 1.0 ) );
+// Not by the remainder: at the very end of a change that is 0 again, and it stood there whole for
+// one picture.
+if ( aSwap != 0.0 ) {
+  float gone = abs( aSwap ) > 1.0 ? abs( aSwap ) - 1.0 : abs( aSwap );
+  come *= smoothstep( 0.0, 0.9, aSwap > 0.0 ? gone : 1.0 - gone );
+}
 float hidden = 1.0 - come;
 {
   // However anyone looks, the trunk (its radius is the middle of 'instanceColor') is in front of
