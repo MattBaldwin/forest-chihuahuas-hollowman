@@ -32,7 +32,7 @@ function findNode(root: Object3D, name: string): Object3D | undefined {
 }
 
 /** How far down a thigh, a shin and the toes of one lying down point (their direction's share). */
-const LYING_DOWN = [0.16, 0.02, 0.2] as const;
+const LYING_DOWN = [0.2, 0.06, 0.2] as const;
 
 /**
  * A copy of `clip` in which the legs lie down with the body. The death fall ends face down with
