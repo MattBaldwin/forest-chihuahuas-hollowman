@@ -432,9 +432,9 @@ export class Scatter {
     if (this.limit === Infinity) return 1;
     const half = Math.atan(Math.tan((fov * Math.PI) / 360) * aspect);
     let fixed = this.others;
-    /** For each share, how much the cost changes from one heading to the next. */
+    /** For each share, how much what it costs beyond the last one changes between headings. */
     const turns = SHARES.map(() => new Float64Array(HEADINGS + 1));
-    // And what costs the same whatever the share, which is most of it.
+    // And what it all costs at the first.
     const always = new Float64Array(HEADINGS + 1);
     /** The headings a thing is in view for: the middle one, and how far either way. */
     const span = ({ center, radius }: Sphere, d: number): [number, number] => [
@@ -458,22 +458,28 @@ export class Scatter {
         const finest = this.level(crop, d, 1);
         if (d < (crop.from ?? 0) || finest < 0) continue;
         const [at, wide] = span(sphere, d);
-        if (this.level(crop, d, SHARES.at(-1)!) === finest) {
-          arc(always, at - wide, at + wide, cost[finest]! * count);
-          continue;
-        }
-        for (let i = 0; i < SHARES.length; i++)
-          arc(turns[i]!, at - wide, at + wide, cost[this.level(crop, d, SHARES[i]!)]! * count);
+        arc(always, at - wide, at + wide, cost[finest]! * count);
+        // From one share to the next hardly any cell changes its model: only where it does counts.
+        const split = (i: number, level: number, j: number, last: number): void => {
+          if (level === last) return;
+          if (j - i === 1)
+            return arc(turns[j]!, at - wide, at + wide, (cost[last]! - cost[level]!) * count);
+          const k = (i + j) >> 1;
+          const middle = this.level(crop, d, SHARES[k]!);
+          split(i, level, k, middle);
+          split(k, middle, j, last);
+        };
+        split(0, finest, SHARES.length - 1, this.level(crop, d, SHARES.at(-1)!));
       }
     }
-    const dearest = (t: Float64Array) => {
+    const dearest = turns.map((t) => {
       let [sum, most] = [0, 0];
-      for (let h = 0; h < HEADINGS; h++) most = Math.max(most, (sum += t[h]! + always[h]!));
+      for (let h = 0; h < HEADINGS; h++) most = Math.max(most, (sum += always[h]! += t[h]!));
       return most;
-    };
+    });
     // What was to stay fine only gives way where nothing else is left and the picture would go over.
     const fits = SHARES.findIndex(
-      (share, i) => fixed + dearest(turns[i]!) <= (share > LEAST + 0.001 ? this.limit : this.most),
+      (share, i) => fixed + dearest[i]! <= (share > LEAST + 0.001 ? this.limit : this.most),
     );
     return fits < 0 ? SHARES.at(-1)! : SHARES[fits]!;
   }
