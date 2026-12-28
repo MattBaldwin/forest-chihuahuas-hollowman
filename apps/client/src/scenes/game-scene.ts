@@ -1382,35 +1382,44 @@ export function createGameScene({
         launch?.mode === 'SINGLE_PLAYER',
         location.search,
       );
-      const standIns = (others ? [...BODY_FRAMES, ...BODY_FRAMES] : []).map((bodyFrame, i) => {
-        const view = new PlayerView(loadedRigs);
-        view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
-        view.root.traverse((o) => {
-          o.castShadow = true;
-          o.receiveShadow = true;
-        });
-        const faded = i >= BODY_FRAMES.length;
-        if (faded && lighting) {
-          // A downed player fades with the flashlight in their hand: its see-through programs too.
-          const hold = new FlashlightHold(createFlashlightModel(lighting.modelSegments));
-          const body = view.root.children[0];
-          if (body) hold.bind(body);
-          heldWarm.push(hold);
-        }
-        // Everything a hand can hold, solid and faded.
-        for (const itemId of heldModels?.items() ?? []) {
-          const hand = new HeldItem(loadedHeld);
-          hand.show(view.character?.body, itemId);
-          handsWarm.push(hand);
-        }
-        look.applyTo(view.root);
-        if (faded) {
-          view.character?.setOpacity(0.5);
-          // A downed teammate's outline (#296 round 12): its one hull program compiles here.
-          view.character?.setOutline(WARM_OUTLINE);
-        }
-        return view;
-      });
+      // Each body frame twice (drawn, faded), then one more standing in the way of the view.
+      const standIns = (others ? [...BODY_FRAMES, ...BODY_FRAMES, BODY_FRAMES[0]!] : []).map(
+        (bodyFrame, i) => {
+          // The one in the way wears what players wear (the look trial dresses them, #315).
+          const view = new PlayerView(
+            i === 2 * BODY_FRAMES.length ? (rigs ?? loadedRigs) : loadedRigs,
+          );
+          view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
+          view.root.traverse((o) => {
+            o.castShadow = true;
+            o.receiveShadow = true;
+          });
+          const faded = i >= BODY_FRAMES.length && i < 2 * BODY_FRAMES.length;
+          if (faded && lighting) {
+            // A downed player fades with the flashlight in their hand: its see-through programs too.
+            const hold = new FlashlightHold(createFlashlightModel(lighting.modelSegments));
+            const body = view.root.children[0];
+            if (body) hold.bind(body);
+            heldWarm.push(hold);
+          }
+          // Everything a hand can hold, solid and faded.
+          for (const itemId of heldModels?.items() ?? []) {
+            const hand = new HeldItem(loadedHeld);
+            hand.show(view.character?.body, itemId);
+            handsWarm.push(hand);
+          }
+          look.applyTo(view.root);
+          if (faded) {
+            view.character?.setOpacity(0.5);
+            // A downed teammate's outline (#296 round 12): its one hull program compiles here.
+            view.character?.setOutline(WARM_OUTLINE);
+          }
+          // Someone between the camera and the player is a dim shadow (#396): programs of its own,
+          // linked in play once a crowd stood in the way (#421).
+          if (i === 2 * BODY_FRAMES.length) view.character?.setInTheWay(0.45);
+          return view;
+        },
+      );
       // Severed pieces (cut from the stand-ins: their materials without skinning), a wound cap
       // and the pools' particles. The cap and the particles even with no stand-ins: in single
       // player an enemy is still cut (#310), and its first cap linked a program in play (#353).
