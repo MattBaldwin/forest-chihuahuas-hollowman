@@ -131,9 +131,11 @@ for (const size of SIZES) {
     // its own help line. The panel, its footer and the help line end inside the safe area; only
     // the board scrolls.
     const ends = await panel.evaluate((p) => {
+      // A part not drawn (the footer, sideways) has no box to check.
       const box = (e: Element | null) => {
         if (!e) return null;
         const r = e.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) return null;
         return { x: r.x, y: r.y, w: r.width, h: r.height };
       };
       const help = p.querySelector('footer p');
