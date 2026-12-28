@@ -1,6 +1,10 @@
 import { type Object3D, Vector3 } from 'three';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
-import type { FlashlightSource, SceneLighting } from '../engine/lighting/scene-lighting';
+import {
+  type FlashlightSource,
+  keepFromOwnBeam,
+  type SceneLighting,
+} from '../engine/lighting/scene-lighting';
 import { FlashlightHold } from './flashlight-hold';
 
 /** The unit direction for a yaw and pitch (yaw 0 faces -Z, positive pitch looks up). */
@@ -61,6 +65,7 @@ export class PlayerFlashlight {
    */
   update(root: Object3D, aim: Vector3, yaw: number, dt: number): void {
     this.attach(root);
+    if (this.source.local) keepFromOwnBeam(root);
     this.hold.update(aim, yaw, this.source.on, dt, this.lens, this.dir);
     if (!this.hold.bound) {
       // A body without the hold bones: shine from chest height so the light still works.

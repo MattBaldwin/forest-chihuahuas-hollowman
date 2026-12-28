@@ -2,16 +2,18 @@ import {
   Bone,
   Box3,
   Group,
-  type Mesh,
+  Mesh,
   type MeshStandardMaterial,
   Object3D,
+  PerspectiveCamera,
   Scene,
   type ShaderMaterial,
+  type SpotLight,
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FlashlightHold, HOLD_TUNING, solveTwoBone } from '../src/characters/flashlight-hold';
-import { aimFromYawPitch } from '../src/characters/player-flashlight';
+import { aimFromYawPitch, PlayerFlashlight } from '../src/characters/player-flashlight';
 import { CampfireView } from '../src/engine/lighting/campfire-view';
 import { beamGroundHit, cookieProfile } from '../src/engine/lighting/flashlight-beam';
 import {
@@ -31,6 +33,7 @@ import {
   castPointShadows,
   POINT_SHADOW_LAYER,
   SceneLighting,
+  seeHolders,
 } from '../src/engine/lighting/scene-lighting';
 import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
 import { FRAME_BUDGETS } from '../src/engine/perf/budgets';
@@ -541,6 +544,49 @@ describe('FlashlightHold', () => {
     expect(colours(full)).toBe(count(full));
     full.dispose();
     lite.dispose();
+  });
+});
+
+describe('the shadow in the viewer’s own beam (#413)', () => {
+  it('leaves out whoever holds it and all they hold, whenever they took it up; nobody else', () => {
+    const scene = new Scene();
+    const lighting = new SceneLighting(scene, { quality: QUALITY_PRESETS.MEDIUM });
+    const camera = new PerspectiveCamera();
+    seeHolders(camera);
+    const [mine, theirs] = [true, false].map((local) => {
+      const root = new Group();
+      const body = new Mesh();
+      root.add(new Group().add(body));
+      castPointShadows(root);
+      scene.add(root);
+      const light = new PlayerFlashlight(lighting, local);
+      const frame = () => light.update(root, new Vector3(0, 0, -1), 0, 1 / 60);
+      frame();
+      const club = new Mesh(); // taken in the hand later on
+      body.add(club);
+      frame();
+      const never = new Mesh(); // a part that is not drawn at all stays so
+      never.layers.disableAll();
+      body.add(never);
+      frame();
+      return { body, club, never };
+    });
+    const spot = scene.getObjectByName('pool-spot-0') as SpotLight;
+    expect(spot.castShadow).toBe(true);
+    // As three picks what goes into a shadow map: the shadow camera's own layers, if it has any but
+    // the usual one, or else the viewer's (which are the sun's).
+    const own = spot.shadow.camera.layers;
+    expect(own.mask & ~1).not.toBe(0);
+    for (const part of [mine!.body, mine!.club]) {
+      expect(part.layers.test(own)).toBe(false);
+      expect(part.layers.test(camera.layers)).toBe(true);
+    }
+    for (const part of [theirs!.body, theirs!.club, new Mesh()]) {
+      expect(part.layers.test(own)).toBe(true);
+      expect(part.layers.test(camera.layers)).toBe(true);
+    }
+    expect(mine!.never.layers.mask).toBe(0);
+    lighting.dispose();
   });
 });
 
