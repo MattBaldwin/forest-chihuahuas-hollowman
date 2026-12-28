@@ -4,7 +4,7 @@ import { aimFromYawPitch } from './player-flashlight';
 /** A downed player's light points this far up (rad): over the ground it lies on, not along it. */
 const LYING_PITCH = 0.3;
 /** What the light is aimed at is at least this far beyond the hand that holds it (m). */
-const BEYOND = 0.4;
+const BEYOND = 0.6;
 /** How high over where the player stands the light is aimed (m): it then starts a step before the feet. */
 const HIGH = 0.45;
 /** Looking up, it goes up by this share of it. */
