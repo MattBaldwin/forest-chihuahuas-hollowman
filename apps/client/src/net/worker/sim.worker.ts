@@ -10,10 +10,15 @@ import * as simModule from '@fch/sim';
 import { worldForSeed } from '../../world';
 import { LocalGameHost } from '../local-host';
 import { transferables, type FromWorker, type ToWorker } from './messages';
+import { HeldOutbox } from './outbox';
 
 declare const self: DedicatedWorkerGlobalScope;
 
-const post = (message: FromWorker) => self.postMessage(message, transferables(message));
+const postNow = (message: FromWorker) => self.postMessage(message, transferables(message));
+/** Game traffic waits while the page is silent, then goes as one batch (#406). */
+const outbox = new HeldOutbox(postNow, () => performance.now());
+const post = (message: FromWorker) =>
+  message.type === 'READY' || message.type === 'FATAL' ? postNow(message) : outbox.send(message);
 let host: LocalGameHost | null = null;
 let gameId = -1;
 
@@ -35,12 +40,13 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
   }
   if (message.type === 'START') {
     host?.stop();
+    outbox.reset();
     const id = message.gameId;
     gameId = id;
     const options = message.options;
     const game = new LocalGameHost(
       // The world comes from the seed, generated here when the game starts.
-      { ...options, world: options.world ?? (() => worldForSeed(options.seed)) },
+      { ...options, world: options.world ?? (() => worldForSeed(options.seed, options.stamp)) },
       (m) => post({ type: 'SERVER', gameId: id, message: m }),
       undefined,
       (timings) => post({ type: 'PERF', gameId: id, timings }),
@@ -59,6 +65,9 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
     host?.setProfiling(message.on);
   } else if (message.type === 'PAUSE') {
     host?.setPaused(message.paused);
+  } else if (message.type === 'ALIVE') {
+    host?.alive();
+    outbox.alive();
   } else {
     host?.receive(message.message);
   }

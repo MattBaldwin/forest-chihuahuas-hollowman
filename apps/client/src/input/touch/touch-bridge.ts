@@ -40,3 +40,25 @@ export function attachTouchSink(s: TouchSink): () => void {
 export function touchSink(): TouchSink | null {
   return sink;
 }
+
+/** Every touch action a finger can hold down. Crouch is a toggle, not held, so it is left as is. */
+const HELD: readonly TouchAction[] = [
+  'attackLight',
+  'attackHeavy',
+  'block',
+  'dodge',
+  'jump',
+  'interact',
+  'flashlight',
+];
+
+/**
+ * Let go of everything the touch controls hold (#404): the stick back to rest and every held
+ * button up. For when the controls fail and their fingers can no longer be lifted: no stuck
+ * walking or blocking.
+ */
+export function releaseTouchInput(): void {
+  if (!sink) return;
+  sink.setTouchMove(0, 0, false);
+  for (const action of HELD) sink.touchAction(action, false);
+}

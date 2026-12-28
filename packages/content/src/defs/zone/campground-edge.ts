@@ -1,6 +1,9 @@
 import ZoneType from '../../types/zone';
 
-/** Ring 1. Blue-grey fog and mossy ground: rotted picnic tables, trail markers and shallow streams. */
+/**
+ * Ring 1, the most alive: deep green canopy, ferns and moss, sun in shafts. Rotted picnic tables,
+ * trail markers and shallow streams; the dread is in the hemlock thickets and what people left.
+ */
 export default ZoneType.define({
   id: 'zone.campground-edge',
   name: 'Campground Edge',
@@ -12,7 +15,7 @@ export default ZoneType.define({
   chihuahuaRarityWeights: { NORMAL: 1 },
   enemyTables: ['enemy-table.campground-edge'],
   ambience: ['audio/ambience/campground-edge'],
-  palette: { ground: '#2a3324', groundAlt: '#353d2b', rock: '#4a4c48', water: '#1a2a30' },
+  palette: { ground: '#2c4018', groundAlt: '#3c5220', rock: '#4d5046', water: '#1a2a30' },
   atmosphere: {
     fogColor: '#2b3a45',
     fogDensity: 0.04,
@@ -20,6 +23,18 @@ export default ZoneType.define({
     fogBrightness: 1,
     cloudCover: 0.45,
     moonlight: 1,
+    day: {
+      hazeColor: '#86a585',
+      hazeDistance: 230,
+      fog: 0.015,
+      sunColor: '#fff0cf',
+      sun: 1,
+      sky: 1,
+      cloudCover: 0.32,
+      shade: 0.8,
+      saturation: 1.35,
+      shafts: 1,
+    },
   },
   terrain: {
     relief: 4,
@@ -37,29 +52,50 @@ export default ZoneType.define({
     outcropHeight: [2, 4],
   },
   vegetation: {
-    treeDensity: 45,
+    treeDensity: 105,
     trees: [
       { species: 'tree-species.red-oak', weight: 3 },
       { species: 'tree-species.sugar-maple', weight: 3 },
       { species: 'tree-species.american-beech', weight: 2 },
       { species: 'tree-species.paper-birch', weight: 2 },
       { species: 'tree-species.white-pine', weight: 3 },
-      { species: 'tree-species.eastern-hemlock', weight: 1 },
-      { species: 'tree-species.red-spruce', weight: 1 },
-      { species: 'tree-species.grey-snag', weight: 1 },
+      { species: 'tree-species.eastern-hemlock', weight: 2 },
+      { species: 'tree-species.red-spruce', weight: 1.5 },
+      { species: 'tree-species.grey-snag', weight: 0.4 },
     ],
     rockDensity: 4,
     foliageDensity: 60,
     groundCover: [
       { cover: 'ground-cover.granite-stone', weight: 3 },
       { cover: 'ground-cover.mossy-boulder', weight: 1 },
-      { cover: 'ground-cover.dead-bracken', weight: 3 },
-      { cover: 'ground-cover.bare-shrub', weight: 2 },
-      { cover: 'ground-cover.leaf-drift', weight: 4 },
+      { cover: 'ground-cover.maple-sapling', weight: 5 },
+      { cover: 'ground-cover.leaf-drift', weight: 1 },
       { cover: 'ground-cover.fallen-branch', weight: 2 },
     ],
     leafLitter: 0.8,
     litterColor: '#4a3322',
+    vitality: 1,
+    carpet: {
+      density: 2.2,
+      patchiness: 0.6,
+      plants: [
+        { cover: 'ground-cover.lush-fern', weight: 6 },
+        { cover: 'ground-cover.forest-grass', weight: 9 },
+        { cover: 'ground-cover.wood-nettle', weight: 2 },
+        { cover: 'ground-cover.broadleaf-herb', weight: 4 },
+        { cover: 'ground-cover.maple-sapling', weight: 0.35 },
+        { cover: 'ground-cover.honey-mushrooms', weight: 0.4 },
+      ],
+    },
+    thickets: {
+      perKm2: 60,
+      radius: [13, 20],
+      spacing: 3.6,
+      trees: [
+        { species: 'tree-species.eastern-hemlock', weight: 4 },
+        { species: 'tree-species.red-spruce', weight: 2 },
+      ],
+    },
   },
   poiDensity: 26,
 });

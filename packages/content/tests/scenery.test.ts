@@ -21,10 +21,12 @@ describe('tree species (bible → Forest composition)', () => {
     expect(count('SNAG')).toBeGreaterThanOrEqual(1);
   });
 
-  it('is late autumn: conifers stay green, hardwoods are mostly bare, every tree has perches', () => {
+  it('is late summer: every living tree has green foliage, snags none, and every tree has perches', () => {
     for (const s of species) {
-      if (s.kind === 'CONIFER') expect(s.colors.foliage, s.id).toBeDefined();
+      if (s.kind === 'SNAG') expect(s.colors.foliage, s.id).toBeUndefined();
+      else expect(s.colors.foliage, s.id).toBeDefined();
       if (s.kind === 'HARDWOOD') {
+        expect(s.leafShape, s.id).toBeDefined();
         expect(s.leafRetention, s.id).toBeGreaterThan(0);
         expect(s.leafRetention, s.id).toBeLessThanOrEqual(0.35);
         expect(s.colors.leaves, s.id).toBeDefined();
@@ -46,14 +48,25 @@ describe('tree species (bible → Forest composition)', () => {
     expect(widest('HARDWOOD')).toBeGreaterThan(widest('CONIFER'));
   });
 
-  it('rejects a forest without enough of each kind, or green leaves on a hardwood', () => {
+  it('rejects a forest without enough of each kind, or green leaves on a snag', () => {
     const oak = species.find((s) => s.kind === 'HARDWOOD') as TreeSpeciesDef;
     const v = checkTreeSpecies([
       { ...oak, leafRetention: 0.9, colors: { ...oak.colors, foliage: '#00ff00' } },
     ]);
+    const snag = species.find((s) => s.kind === 'SNAG') as TreeSpeciesDef;
+    const bare = { ...oak.colors, foliage: undefined };
+    v.push(
+      ...checkTreeSpecies([
+        { ...snag, colors: { ...snag.colors, foliage: '#00ff00' } },
+        { ...oak, colors: bare },
+        { ...oak, leafShape: undefined },
+      ]),
+    );
     const messages = v.map((x) => x.message).join('\n');
     expect(messages).toMatch(/at least 3 CONIFER/);
-    expect(messages).toMatch(/only conifers have foliage/);
+    expect(messages).toMatch(/Snags are dead/);
+    expect(messages).toMatch(/living trees have foliage/);
+    expect(messages).toMatch(/only hardwoods, have a leaf shape/);
     expect(messages).toMatch(/at most 0.35/);
   });
 
@@ -76,6 +89,13 @@ describe('tree species (bible → Forest composition)', () => {
 });
 
 describe('zone vegetation', () => {
+  it('is lush at the camp and dead by the Bone Orchard, decaying outwards (#259)', () => {
+    const alive = [...zones].sort((a, b) => a.ring - b.ring).map((z) => z.vegetation!.vitality);
+    expect(alive[0]).toBe(1);
+    expect(zones.find((z) => String(z.id) === 'zone.bone-orchard')!.vegetation!.vitality).toBe(0);
+    for (let i = 1; i < alive.length; i++) expect(alive[i]).toBeLessThanOrEqual(alive[i - 1]!);
+  });
+
   it('mixes conifers and hardwoods in every zone; Whispering Pines leans conifer', () => {
     for (const zone of zones) {
       const weight = (k: string) =>

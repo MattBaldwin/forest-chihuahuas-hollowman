@@ -1,10 +1,21 @@
 /** Contact shadows (#198): one pooled blob per character, sized from its feet, fading as it rises. */
-import { type Material, Matrix4, type Mesh, type MeshBasicMaterial, Vector3 } from 'three';
+import {
+  type Material,
+  Matrix4,
+  type Mesh,
+  type MeshBasicMaterial,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  ShaderLib,
+  Vector3,
+  ZeroFactor,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import {
   CONTACT_SHADOW,
+  contactBlobMaterial,
   CONTACT_SHADOW_ORDER,
   GROUND_ORDER,
   ContactShadows,
@@ -39,6 +50,28 @@ describe('contact shadow strength', () => {
 });
 
 describe('ContactShadows pool', () => {
+  it('lies on sloping ground when told the slope, and level otherwise', () => {
+    const slope = (x: number, z: number) => 0.3 * x - 0.2 * z;
+    const m = new Matrix4();
+    const off = (slopeOf: ContactShadows['slopeOf']) => {
+      const pool = new ContactShadows(1);
+      pool.slopeOf = slopeOf;
+      pool.begin(new Vector3());
+      pool.add(foot({ x: 1, z: 2, ground: slope(1, 2) }));
+      pool.end();
+      pool.mesh.getMatrixAt(0, m);
+      return [-0.5, 0.5].flatMap((x) =>
+        [-0.5, 0.5].map((y) => {
+          const v = new Vector3(x, y, 0).applyMatrix4(m);
+          return v.y - slope(v.x, v.z);
+        }),
+      );
+    };
+    // Every corner sits just above the slope; a level blob goes through it.
+    for (const h of off(slope)) expect(h).toBeCloseTo(CONTACT_SHADOW.lift, 5);
+    expect(Math.min(...off(null))).toBeLessThan(0);
+  });
+
   it('draws one instance per caster in one mesh, and skips bad or vanished ones', () => {
     const pool = new ContactShadows(3);
     pool.begin(new Vector3());
@@ -159,5 +192,27 @@ describe('character footprint', () => {
     view.root.scale.setScalar(0.4);
     expect(view.footprint(foot()).radius).toBeCloseTo(wide[0]! * 0.4);
     view.dispose();
+  });
+});
+
+describe('the blob in fog (#259)', () => {
+  it('darkens the ground, not the fog in front of it', () => {
+    const m = contactBlobMaterial();
+    // The fog must reach it, or the shade under a far tree is a black dash in the mist.
+    expect(m.fog).toBe(true);
+    // dst × (1 − k) + k × fog: three premultiplies the fogged black by k after the fog.
+    expect(m.premultipliedAlpha).toBe(true);
+    expect([m.blendSrc, m.blendDst]).toEqual([OneFactor, OneMinusSrcAlphaFactor]);
+    const { fragmentShader } = ShaderLib.basic;
+    expect(fragmentShader.indexOf('<fog_fragment>')).toBeLessThan(
+      fragmentShader.indexOf('<premultiplied_alpha_fragment>'),
+    );
+    const shader = { fragmentShader, vertexShader: '', uniforms: {} };
+    m.onBeforeCompile(shader as never, null as never);
+    expect(shader.fragmentShader).toContain('diffuseColor = vec4( vec3( 0.0 ), diffuseColor.r );');
+    // The scene target's alpha is its coverage: left alone.
+    expect([m.blendSrcAlpha, m.blendDstAlpha]).toEqual([ZeroFactor, OneFactor]);
+    m.map?.dispose();
+    m.dispose();
   });
 });

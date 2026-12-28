@@ -13,7 +13,7 @@ import {
   bindIntentSink,
   bindSessionControls,
   changedSlices,
-  gameStore,
+  gameStateNow,
   publishEvents,
   publishGameState,
   publishIntentResult,
@@ -27,6 +27,7 @@ import { LocalPrediction, motionFromEntity, type PredictorLike } from './local-p
 import { meterTransport } from './metered-transport';
 import { ServerClock } from './server-clock';
 import type { ConnectionChange, GameTransport, TransportError } from './transport';
+import { pauseInBackground } from './background-pause';
 
 export interface GameSessionOptions {
   /** How far behind the estimated server time remote entities are drawn. */
@@ -108,6 +109,10 @@ export class GameSession {
     this.welcomeMessage = welcome;
     bindIntentSink(this.transport);
     bindSessionControls({ setPaused: (paused) => this.setPaused(paused) });
+    // Single player stops while the page is in the background (#406).
+    if (welcome.mode === 'SINGLE_PLAYER' && typeof document !== 'undefined') {
+      this.unsubscribe.push(pauseInBackground());
+    }
     publishGameState({
       mode: welcome.mode,
       connected: true,
@@ -310,7 +315,9 @@ export class GameSession {
     // Only the slices whose values changed: unchanged entities keep their objects (the mirror
     // shares structure), so selectors over them see nothing new and React does not re-render.
     publishGameState(
-      changedSlices(gameStore.getState(), {
+      // Against the state as it is now, a running batch's writes included (#406): the store
+      // alone is behind until the batch ends.
+      changedSlices(gameStateNow(), {
         tick: message.tick,
         phase: message.phase,
         entities: this.mirror.toRecord(),

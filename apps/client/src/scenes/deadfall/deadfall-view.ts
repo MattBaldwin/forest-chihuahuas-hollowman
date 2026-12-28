@@ -7,6 +7,7 @@ import {
   InstancedMesh,
   Matrix4,
   Quaternion,
+  type Texture,
   Vector3,
 } from 'three';
 import type { PbrMaps } from '../../engine/lighting/campfire-maps';
@@ -121,10 +122,13 @@ export function logMatrix(log: Log, aspect: number, flip: boolean, roll: number)
  * further out, each log scaled and turned from its worldgen values. Presentation only; the sim
  * collides with the log's capsule, which the model stays inside (within one radius).
  */
-export function createDeadfallView(logs: readonly Log[]): DeadfallView {
+export function createDeadfallView(
+  logs: readonly Log[],
+  moss: Texture | null = null,
+): DeadfallView {
   const root = new Group();
   root.name = 'deadfall';
-  const mat = createLogMaterial();
+  const mat = createLogMaterial(moss);
   const variants = LOG_ASPECTS.length * LOG_SHAPES;
   const geometries: BufferGeometry[] = [];
   const meshes: InstancedMesh[] = [];
