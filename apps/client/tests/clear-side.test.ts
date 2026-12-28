@@ -211,6 +211,7 @@ describe.each([
       cam.clear.settle(eye, 0, true, 1 / 60);
     }
     const line = eye.x * (foe.z / eye.z);
-    expect(Math.abs(foe.x - line)).toBeGreaterThan(HALF + 0.3);
+    // Their middle shows, and a trunk's half breadth beside it.
+    expect(Math.abs(foe.x - line)).toBeGreaterThan(HALF + 0.22);
   });
 });

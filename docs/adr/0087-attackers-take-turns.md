@@ -15,7 +15,8 @@ At 100 health that is over in about 5 s, and three wind-ups at once cannot be re
 - **A place lasts until just before the pause after the attack is over** (`turnHandoverSeconds`, 0.2 s), not only
   through the strike. A light attack's wind-up and strike take a quarter of a second in every 1.25: a limit on those
   alone would hardly ever bind, and three would still land three times the blows.
-- **Never more than that many in wind-up or strike**, whoever has a place: checked again as a strike begins. A flier
+- **Never more than `blowsAtOnce` of them in wind-up or strike** (see the second amendment), whoever has a place: checked again
+  as a strike begins. A flier
   that dives counts and waits for it too, but takes no place.
 - **Whoever has gone longest without a place is next,** ties by entity id: they rotate, the same on every run.
 - **One struck by its target while it waits goes next,** one place over the limit if need be; its strike still
@@ -71,30 +72,46 @@ that seemed to bow. Drawing only; the sim's times and reaches are unchanged.
   recorded swing folds over to draw back a stick. Not for the knee-high Rattler, which claws at a leg from low down.
 - **The dead lie down** (`body-ground.ts`, `tests/lies-down.test.ts`), and a severed part tips on to its side, along the
   slope it lies on (`flying-piece.ts`). It stood on its cut end like a stake.
-- **A tall one's head over the player's fades it** (`teammate-fade.ts`). Beside the player its feet and back are clear of
-  the view, while from above its head is right over theirs.
 
-## Amendment (2026-12-28, second): who hides the player goes, who only stands close stays
+## Amendment (2026-12-28, second): enemies stay solid, and one strikes at a time
 
-- **Hiding is measured as the camera sees it** (`teammate-fade.ts`): the share of the player's width, or of the head,
-  that the enemy's back, legs or head cover. Before, a tall enemy counted as in the way while it stood 0.8 m beside
-  the line and hid nothing.
-- **Half hidden: down to 35 % within 6 frames. Back only after a third of a second with less than a third hidden**, so it
-  does not pulse. At 50 % a tall one that stayed there was a pale figure over the player for two seconds.
-- **It looks at where the player is drawn**, not at where they stand: in a lunge the body is up to half a metre off.
-- **One look, whatever they do: 35 %, with 45 % of its light, no line round it.** The look for one who strikes used to
-  light the whole body, so it turned from dark to pale as each blow began. Of seven looks at the same moment this is
-  the faintest at which one still sees a body: jacket, trousers, the striking hand. At 15 % one who only waited was as
-  good as gone; with a line it was a figure of glass; darker, a shadow; at 45 % it hides the player again.
-- **Only once the player has been half hidden for more than a tenth of a second**, then quicker, so still within 6 frames.
-  A head crossing the player's for a frame or two set it off, and by the next rule it lasted a second.
-- **Nobody comes back to solid in the middle of their own blow**: solid again as it landed, they hid whom it hit.
-- **Over a player who lies there, whoever hides the head or the chest goes too**, not only over the hips.
+An enemy before the player used to fade as a whole. Three rounds of looks were reviewed; none held: "a green glass man",
+and the player lost most of their health to somebody barely visible. The bodies also ran into one another.
+
+- **The camera steps aside** (`camera/clear-side.ts`). In a fight it stands two metres over the player's shoulder, which
+  is behind whoever attacks from that side. It now goes to the nearest place across the view from which nobody hides the
+  player, also for one who is down. It never turns the view, so the stick and whom a blow goes to are untouched. It is the
+  camera and not a rule for enemies, because each player in a co-op fight looks from somewhere else.
+- **It remembers for 2.5 s who was in the way.** Without that it swung to the other side and back with every blow of two who
+  stood left and right: 14 turns in 12 s, now at most one (`tests/clear-side.test.ts`).
+- **What is still covered shows through a soft opening** (`characters/opening.ts`, in `ghost-rim.ts`): only over the
+  middle of the enemy's own trunk, where it covers the player. Head, arms and outline stay solid. 9 frames to open and
+  close, after a tenth of a second, held for a third of one, and **never on one who winds up or strikes**. It is in a shader
+  program that was compiled already.
+- **One blow at a time at one target** (`EnemyAi.blowsAtOnce`, 1 unless a kind says otherwise). Two still have places; the
+  second begins as the first recovers. Of 60 s against a player of 100 health who stands still, before and now:
+
+  | Attackers        | Hits a minute | Down after (s) | Two striking at once |
+  | ---------------- | ------------- | -------------- | -------------------- |
+  | two Hollowed     | 84 → 82       | 7.4 → 8.5      | 25 % → 0             |
+  | three Hollowed   | 102 → 86      | 7.4 → 8.5      | 32 % → 0             |
+  | two Bark Skins   | 60 → 56       | 4.3 → 5.2      | 20 % → 0             |
+  | three Bark Skins | 66 → 62       | 4.7 → 5.3      | 23 % → 0             |
+
+- **More room.** The gap grows with a body's height, and those with a place at a target are pushed apart harder. Not along the
+  fire's edge: there the harder push stopped one who walked for 4.4 s.
+- **An attacker keeps head and chest off the player** (`characters/stands-off.ts`): its back straightens by what is
+  lacking. Drawing only, so it also holds for a Bark Skin, which does not move while it is watched.
+- **One held where it stands strikes only what it reaches** (10 % of slack, not 25): it cannot take the step.
+- **What a blow breaks off lets go over several frames** (`tests/broken-off.test.ts`). The raised claw fell 0.73 m in one
+  frame when its owner was struck in the wind-up. After a hit pause that began with a new move, the body set off at the speed
+  it had been stopped at. Hips and feet caught up in one frame out of a backward step.
+- **Over a player who lies there, whoever hides the head or the chest opens too**, not only over the hips.
 - **A severed limb stays down once it touches the ground.** Springing up, it hung there upright for ten frames.
 
 ## Consequences
 
-- One and two attackers are exactly as before. Three, four or five land about what two do: more of them cost the player
+- One attacker is exactly as before. Three, four or five land about what two do: more of them cost the player
   room, not blows.
 - All numbers are agent's choice, for the balance pass (#99).
 - Waiting is part of `CHASE`, so nothing that reads an enemy's state needs to know about it.
