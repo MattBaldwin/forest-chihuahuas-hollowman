@@ -99,6 +99,26 @@ export const GLOBAL_BUDGETS = {
   networkUpBytesPerSecond: 2 * 1024,
   /** Bible Non-Negotiable 11: under 20 MB (gzipped JS + required assets) before first play. */
   firstPlayableBytes: 20 * 1000 * 1000,
+  /**
+   * Texture and buffer uploads per frame on the 60 s benchmark path, after its warm-up (#412,
+   * `perf:check`): a ceiling so they can't grow back unseen, not a target, until the phone's
+   * numbers set the real ones. Per frame, because most of it recurs every frame (dynamic
+   * buffers): totals over the path grow with the frame rate.
+   *
+   * Set from 8 runs on SwiftShader (Medium, about 53 frames each), the highest of them plus 25 %:
+   * the spread between runs was under 10 %, and a slower machine moves further along the path
+   * each frame, so what streams in is shared by fewer frames.
+   */
+  pathUploads: {
+    /** Calls per frame, mean (8 runs: 82.4 to 84). */
+    callsMean: 105,
+    /** Calls in the worst frame (8 runs: 260 to 270). */
+    callsWorst: 340,
+    /** Bytes per frame, mean (8 runs: 480 to 502 kB). */
+    bytesMean: 630_000,
+    /** Bytes in the worst frame (8 runs: 2.26 to 2.50 MB). */
+    bytesWorst: 3_150_000,
+  },
 } as const;
 
 export type BudgetState = 'ok' | 'warn' | 'over';
