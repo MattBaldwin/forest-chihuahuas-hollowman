@@ -186,7 +186,8 @@ describe('the new people in play (#326)', () => {
       const { view, live } = stand(rigs.player);
       live(3, { action: 'DEFEATED' });
       let t = 0;
-      while (t < 4 && lowest(view.root)['Head']! < 1.45) {
+      // (Its head goes up and down between 1.41 and 1.46 m as it walks.)
+      while (t < 4 && lowest(view.root)['Head']! < 1.4) {
         live(dt, input, dt);
         t += dt;
       }
