@@ -1,7 +1,8 @@
 # People and creatures of the look trial (#326): what each picture shows
 
-The figures' code is `dfa4157a`, joined with the forest's `6e94db7d` and the playable build `5643c4bb`. All pictures and films are from that one build. Nothing is retouched. Sheets are only cut together, scaled and, where useful, labelled.
+The figures' code is `dfa4157a`, joined with the forest's `6e94db7d` and the playable build `5643c4bb`. All pictures and films are from that one build, except the newer ones named next. Nothing is retouched. Sheets are only cut together, scaled and, where useful, labelled.
 
+- **Newer:** `player-day`, `player-night`, `dog`, both `swing` films and `blocked-upright` show the figures of `ed4e4330` in the same forest and playable build, with #413 (the light follows the body) and the combat lane's animations.
 - **Settings:** Medium graphics, software Chromium, with the lights a phone gets, by night as well.
 - **Placed cameras:** the portraits, the dog and the hand sheets use a camera set by hand and no HUD. The films and both `in-play` sheets are the game's own camera and touch controls.
 - **The "8 fps" in some pictures** is the recorder's stepped clock, not the game's speed.
@@ -31,12 +32,13 @@ The figures' code is `dfa4157a`, joined with the forest's `6e94db7d` and the pla
 | `run-upright`, `run-sideways`     | From standing into a run                                   |
 | `sneak-upright`, `sneak-sideways` | Crouching down and sneaking off                            |
 | `turn-upright`, `turn-sideways`   | Walking, a hard turn, stopping                             |
+| `blocked-upright`                 | Walking into the woodpile and pressing on: the legs stop   |
 | `swing-upright`, `swing-sideways` | Three swings at night with the flashlight in the left hand |
 
 ## What I still doubt
 
-- **The light follows the camera, not the player.** After a turn the player faces one way and the beam another. The owner saw this too: it is #413, the next piece of work, and not in this set.
-- **The collar seen from behind and above:** a thin dark line of its lining shows along the fold in places. The shirt's edge is a little jagged close up.
+- **The swing's last pose stands still** for about ten frames. That is the recorded animation of the combat lane, not changed here.
+- **The plaid's lines on the collar** bend in small steps close up.
 - **The player's left trouser leg by night** looks blue where only the moon reaches it, beside a warm right leg.
 - **The dog's muzzle at night, seen from the side,** goes blue-grey when the fire is behind it.
 - **The Hollowed's trousers and the ground** are still the brightest things in the beam, though the face and the jacket now read clearly.
