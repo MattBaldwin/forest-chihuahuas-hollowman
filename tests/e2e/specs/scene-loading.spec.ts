@@ -41,8 +41,9 @@ interface Frame {
   /** The picture's orientation, and whether it is showing (fetched and decoded). */
   orientation: string;
   picture: boolean;
-  /** How many of the step marks are lit. */
+  /** How many of the step marks are lit, and how many there are. */
   lit: number;
+  marks: number;
   /** How visible the menu's Single Player button and the line really are, fades included. */
   menuSeen: number;
   lineSeen: number;
@@ -136,6 +137,8 @@ async function recordFrames(page: Page, until: string, unless = ''): Promise<voi
           lineSeen: seen(line),
           lit: document.querySelectorAll('[data-testid="scene-loading-steps"] [data-done="true"]')
             .length,
+          marks: document.querySelectorAll('[data-testid="scene-loading-steps"] [data-step]')
+            .length,
         });
         const done = document.querySelector(stop) && !(but && document.querySelector(but));
         if (done) unsubscribe();
@@ -209,37 +212,40 @@ test('says the game is loading on every frame from the tap until the game is up'
   // Nor do two pictures: the menu's backdrop is under the opaque night before the picture comes.
   const blended = span.filter((f) => f.backdropSeen > 0.02 && f.pictureSeen > 0.02);
   expect(blended, JSON.stringify(blended.slice(0, 2))).toEqual([]);
-  // (Melting out, the words go first, on purpose.)
+  // (Melting out, the words go last, once the night is half gone.)
   const steady = lined.filter((f) => !f.leaving);
   expect(Math.min(...steady.map((f) => f.lineOpacity))).toBeGreaterThanOrEqual(0.5);
   // Fetched while the menu was up, the picture is there from the first frame the screen shows.
   expect(span.filter((f) => f.line && !f.picture)).toEqual([]);
-  // The marks only ever light, one step at a time, and all four have lit once the game is up.
+  // The marks only ever light, one step at a time, and all of them have lit once the game is up:
+  // three since #388 (worldgen, scenery, loaded; the assets mark was never painted before loaded).
   const lit = span.filter((f) => f.line).map((f) => f.lit);
   expect(lit.every((n, i) => i === 0 || n >= lit[i - 1]!)).toBe(true);
-  expect(span.find((f) => f.leaving)?.lit).toBe(4);
-  // Going, the four lit marks are held, words and all, for 120 ms before the words fade over
-  // 100 ms, so the last thing seen is not two of four; halfway through them the night and the
-  // picture start to go, over 150 ms. The melt starts only once the game's frames run again, not on the handover frame: a
+  const leaving = span.find((f) => f.leaving)!;
+  expect(leaving.marks).toBe(3);
+  expect(leaving.lit).toBe(leaving.marks);
+  // Going, the lit marks are held, words and all, for 120 ms, so the last thing seen is not two of
+  // three; then the picture goes to the night under the words over 140 ms, and then the night to
+  // the game over 450 ms (#388: a short dip, never the picture and the game at once; at 200 ms the
+  // game came up in a blink), the words going over 80 ms once it is half gone (a dip of bare night
+  // is a blank frame, below). The melt starts only once the game's frames run again, not on the handover frame: a
   // melt over the game's first long frame would run out unseen. (At this slowdown, with software
   // rendering, the game then paints a few frames a second, too few to sample the melt itself;
   // `scripts/scene-loading-shots.ts` shoots it at the normal pace.)
   const melting = span.filter((f) => f.melting);
   expect(melting.length).toBeGreaterThan(0);
   expect(span.findIndex((f) => f.melting)).toBeGreaterThan(span.findIndex((f) => f.leaving));
-  expect(melting[0]!.lit).toBe(4);
+  expect(melting[0]!.lit).toBe(melting[0]!.marks);
   expect(melting[0]!.lineSeen).toBeGreaterThanOrEqual(0.95);
   note(`melt ${melting[0]!.melt}`);
-  expect(melting[0]!.melt).toBe('words 120+100 all 170+150');
+  // all (the night): from 120 + 140 = 260, over 450; words: from 260 + 450 / 2 = 485, over 80.
+  expect(melting[0]!.melt).toBe('words 485+80 all 260+450');
   note(`marks lit: ${[...new Set(lit)].join(' → ')}`);
   // The line never comes up before the change has taken 300 ms.
   const first = span.find((f) => f.line)!;
   expect(first.sinceLoad).toBeGreaterThanOrEqual(300);
   // What was actually painted, from the tap to the end: no blank or black frame anywhere.
   const painted = shots.filter((s) => s.at >= tappedAt);
-  note(
-    `DBG ${shots.length} shots, ${painted.length} painted, ${Math.round(painted.reduce((a, s) => a + s.data.length, 0) / 1024)} KiB`,
-  );
   expect(painted.length).toBeGreaterThan(30);
   const light = painted.map((shot) => pngLuminance(Buffer.from(shot.data, 'base64')));
   const blank = light

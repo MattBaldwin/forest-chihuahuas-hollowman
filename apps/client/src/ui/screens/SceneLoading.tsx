@@ -24,9 +24,10 @@ export const SCENE_WORDS_IN_MS = 80;
  */
 export const SCENE_PICTURE_IN_MS = 240;
 /**
- * Melting out over the game: the words go first, then the picture goes to the night, then the
- * night to the game. So no frame mixes the picture with the game (two forests at once, #388); the
- * dark between them is as short as the night's dip coming in.
+ * Melting out over the game: the picture goes to the night under the words, then the night to the
+ * game, the words going once it is half gone. So no frame mixes the picture with the game (two
+ * forests at once, #388), and the dark between them is never bare: a dip of night alone read as a
+ * blank frame (#388, the loading spec's painted frames).
  */
 export const SCENE_WORDS_OUT_MS = 80;
 /** Eased at both ends: over 80 ms a film at 30 frames a second saw it fall in two steps (#388). */
@@ -38,7 +39,7 @@ export const SCENE_PICTURE_OUT_MS = 140;
 export const SCENE_FADE_OUT_MS = 450;
 /**
  * Going into a game, the last step's mark lights as the game comes up: all three lit are held this
- * long before the words fade, so the marks are seen complete, not cut short.
+ * long before the screen starts to go, so the marks are seen complete, not cut short.
  */
 export const SCENE_MARKS_HOLD_MS = 120;
 
@@ -97,7 +98,7 @@ export function SceneLoading({
     // have ended.
     const timer = setTimeout(
       () => onGone?.(),
-      hold + SCENE_WORDS_OUT_MS / 2 + SCENE_PICTURE_OUT_MS + SCENE_FADE_OUT_MS + 100,
+      hold + SCENE_PICTURE_OUT_MS + SCENE_FADE_OUT_MS + 100,
     );
     return () => clearTimeout(timer);
   }, [melting, onGone, hold]);

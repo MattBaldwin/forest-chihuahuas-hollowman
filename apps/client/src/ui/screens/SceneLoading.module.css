@@ -9,10 +9,12 @@
  * (`--fade-in`; the words sooner, `--words-in`), and only once the night is opaque does the
  * picture come in under the words (`--picture-in`). So the words are on every frame from then
  * on, and no frame mixes the tapped screen's backdrop with the picture. Out over the game: into a
- * game the marks are first seen all lit for `--hold`, then the words go (`--words-out`); halfway
- * through them the picture goes to the night (`--picture-out`), and then the night to the game
- * (`--fade-out`): a short dip, never the picture and the game at once (#388). So no frame is cut, blank or black, and two
- * screens' words never cross.
+ * game the marks are first seen all lit for `--hold`, then the picture goes to the night under
+ * the words (`--picture-out`), and then the night to the game (`--fade-out`): a short dip, never
+ * the picture and the game at once (#388). The words stay on the night until it is half gone, and
+ * only then go (`--words-out`): a dip of bare night read as a blank frame, and after the game's
+ * first long frame those were the only frames of the dip painted. So no frame is cut, blank or
+ * black, and two screens' words never cross.
  *
  * Little moves endlessly: an endless animation that repaints (a breathing glow, a sweeping line)
  * made the load itself about 0.5 s slower at a 4× CPU slowdown with software rendering, as the
@@ -72,13 +74,12 @@
  * button the player can't see. The night and the picture start to go halfway through the words.
  */
 .melting {
-  animation: melt-out var(--fade-out) ease-in-out
-    calc(var(--hold) + var(--words-out) / 2 + var(--picture-out)) both;
+  animation: melt-out var(--fade-out) ease-in-out calc(var(--hold) + var(--picture-out)) both;
   pointer-events: none;
 }
 /* First the picture goes to the night, so the picture and the game are never seen together. */
 .melting .pictureIn {
-  animation: melt-out var(--picture-out) ease-in-out calc(var(--hold) + var(--words-out) / 2) both;
+  animation: melt-out var(--picture-out) ease-in-out var(--hold) both;
 }
 .pictureIn {
   position: absolute;
@@ -258,7 +259,8 @@
   will-change: opacity;
 }
 .melting .words {
-  animation: melt-out var(--words-out) ease-in var(--hold) both;
+  animation: melt-out var(--words-out) ease-in
+    calc(var(--hold) + var(--picture-out) + var(--fade-out) / 2) both;
 }
 .line {
   margin: 0;
