@@ -8,17 +8,15 @@ import { useState, type FormEvent } from 'react';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
 import { TEST_KIT } from '../../net/starter-kit';
 import { PLAYABLE_BUILD } from '../../net/playable-build';
-import { clocksTestSearch, speedTestSearch } from '../../engine/perf/bench-url';
-import { test5Search } from '../../engine/perf/test5';
-import { startWith } from '../../page-search';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { NewLook } from './NewLook';
 import { presetOptions, profileParams } from './profile';
 import { SettingsPanel } from './settings/SettingsPanel';
+import { SpeedTestsMenu } from './SpeedTests';
 import { TestStartsMenu } from './TestStarts';
 
-type Panel = 'NONE' | 'JOIN' | 'SETTINGS' | 'TEST_STARTS';
+type Panel = 'NONE' | 'JOIN' | 'SETTINGS' | 'TEST_STARTS' | 'SPEED_TESTS';
 
 export function MainMenu() {
   const goTo = useApp((s) => s.goTo);
@@ -156,46 +154,36 @@ export function MainMenu() {
           </button>
           {panel === 'JOIN' && <JoinPanel />}
           {
-            // Spelled out, like the trial itself, so an ordinary build leaves it out (#315).
-            (import.meta.env.DEV ||
-              import.meta.env.VITE_TEST_KIT === 'on' ||
-              import.meta.env.VITE_DEBUG_HANDLES === 'true') && <NewLook />
-          }
-          {
-            // The speed test (#412): the playable build and test builds only, never an ordinary
-            // one (spelled out so the minifier drops it there).
+            // The speed tests (#412) behind one button beside Settings (#421): the playable build
+            // and test builds only, never an ordinary one. Spelled out, like the look trial
+            // inside, so the minifier drops what a build leaves out (#315).
             (import.meta.env.DEV ||
               import.meta.env.VITE_TEST_KIT === 'on' ||
               import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
               PLAYABLE_BUILD) && (
-              <>
-                <button
-                  className="btn"
-                  data-testid="menu-speed-test"
-                  onClick={() => startWith(speedTestSearch())}
-                >
-                  Speed test
-                </button>
-                <button
-                  // Beside Speed test 5 where they share a row (short landscape), so the menu fits.
-                  className={`btn ${styles.pair}`}
-                  data-testid="menu-clock-test"
-                  onClick={() => startWith(clocksTestSearch())}
-                >
-                  Clock test
-                </button>
-                <button
-                  className={`btn ${styles.pair}`}
-                  data-testid="menu-speed-test-5"
-                  onClick={() => startWith(test5Search())}
-                >
-                  Speed test 5
-                </button>
-              </>
+              <SpeedTestsMenu
+                open={panel === 'SPEED_TESTS'}
+                onToggle={() => setPanel(panel === 'SPEED_TESTS' ? 'NONE' : 'SPEED_TESTS')}
+                extra={
+                  (import.meta.env.DEV ||
+                    import.meta.env.VITE_TEST_KIT === 'on' ||
+                    import.meta.env.VITE_DEBUG_HANDLES === 'true') && (
+                    <NewLook className={styles.sheetButton} />
+                  )
+                }
+              />
             )
           }
           <button
-            className="btn"
+            // Beside Speed tests where the build has them, so the menu keeps to five rows.
+            className={
+              import.meta.env.DEV ||
+              import.meta.env.VITE_TEST_KIT === 'on' ||
+              import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
+              PLAYABLE_BUILD
+                ? `btn ${styles.pair}`
+                : 'btn'
+            }
             data-testid="menu-settings"
             aria-expanded={panel === 'SETTINGS'}
             onClick={() => setPanel(panel === 'SETTINGS' ? 'NONE' : 'SETTINGS')}
