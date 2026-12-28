@@ -70,6 +70,27 @@ At 1:1, round 2 on the left:
 - `stars-upright.jpg`;
 - `sapling-upright.jpg`: the figure of sticks without the trunk behind its head.
 
+## `life/`: the slow life, as film and at 1:1 (#388)
+
+**`film-upright.mp4`, `film-sideways.mp4`:** the last 10 s from tapping Single Player into the game, at 30 frames a second, ending with the melt.
+
+- The CPU is not slowed and nothing is held. The load lasted about 11.5 s on this machine at its own pace.
+- Chrome painted 46 frames a second. Each film frame is the last painted frame at its time, at the screen's CSS size (1×, which is how Chrome's paint stream comes).
+- Built from the merged head.
+
+**`strip-upright.png`, `strip-sideways.png`:** the tower's window and the lamp nearest to it, 1:1 in device pixels (3×).
+
+- 12 frames over 3 s (one every 250 ms, taken within 2 ms of their times), life on above and off below.
+- For these the load was held: the game's code was never sent, so the screenshots, which wait for the main thread, came on time. The life runs on the compositor, so a held load and a running one look the same.
+
+**Checked on six phone shapes**, upright 375×667, 390×844 and 430×932, sideways 667×375, 844×390 and 932×430, each with the life on and then off in the same load:
+
+- **Each glow sits on its light on every shape.** The distance from a glow's centre to its light's centre scales with the screen, so it is the same in proportion on each shape: cropping does not move a glow off its light. Sideways at 667×375 the lamp at the far left is cropped out of the picture, and its glow goes with it.
+- **The mist has no edge or band.** It lifts the low ground by at most 6 grey levels upright and 9 sideways. Its largest step between neighbouring rows is about 1 level, and it lifts no row or column at the screen's edges.
+- **No pumping.** The whole picture's mean brightness stays within 0.1 of a grey level for the 6.8 s of loading in each film.
+- **Fixed while checking:** at 375×667 the life's frame runs 72 px past the top and bottom, and with the life on the top row of pixels came out 8 levels darker. The picture now clips it (`overflow: hidden`; `scene-loading-life.test.ts`). With that fix the top row is the same with the life on and off on every shape.
+- **In the upright film**, the melt shows 2 frames of night with the words between the picture and the game. This is the planned short dip (see `fades/`). Most of it falls in the game's first long frame (267 ms unpainted), so only its end is seen. Sideways all of it falls there.
+
 ## `fades/`: the way in and out, as film
 
 `landscape.mp4`, `portrait.mp4`: every frame painted from the tap to the game alone, made from the current code at the phone's own pace (CPU not slowed), 60 frames a second, each painted frame held as long as it was on the screen. Made with `FILM=1 SLOWDOWN=1` (see below). `brightness.txt` gives each frame's mean brightness, and the in and out as tables.

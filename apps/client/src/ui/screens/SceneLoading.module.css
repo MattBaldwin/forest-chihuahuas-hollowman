@@ -101,10 +101,13 @@
 }
 /*
  * The slow life over the picture (#388): in the picture's own frame, as `cover` places it (as
- * wide as the screen or as tall, whichever covers it), so each glow sits on its light.
+ * wide as the screen or as tall, whichever covers it), so each glow sits on its light. Clipped
+ * to the screen: where the frame runs past it (375 x 667, the picture cropped top and bottom), the
+ * overflowing layer left the top row of pixels 8 levels darker.
  */
 .picture {
   container-type: size;
+  overflow: hidden;
 }
 .frame {
   position: absolute;

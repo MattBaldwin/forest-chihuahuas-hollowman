@@ -34,6 +34,13 @@ describe("the loading picture's slow life (#388)", () => {
       expect(rule(selector), selector).toMatch(/will-change: (transform|opacity)/);
   });
 
+  it('is clipped to the screen: where the picture is cropped, its frame overflows', () => {
+    // At 375 x 667 the frame runs 72 px past the top and bottom; unclipped, the top row of
+    // pixels came out 8 levels darker with the life on.
+    const pictures = [...css.matchAll(/\n\.picture \{([^}]*)\}/g)].map((m) => m[1]).join('');
+    expect(pictures).toMatch(/overflow: hidden/);
+  });
+
   it('downloads nothing: gradients only', () => {
     for (const selector of [...moving, '.light', '.frame', '.mistBand'])
       expect(rule(selector), selector).not.toMatch(/url\(/);
