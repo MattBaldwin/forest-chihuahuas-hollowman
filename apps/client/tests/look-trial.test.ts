@@ -27,6 +27,7 @@ import { drawn, HALF_VIEW, views } from '../src/scenes/look-trial/lures';
 import {
   hanging,
   leaveTraces,
+  OWNERS,
   lures,
   rag,
   stickman,
@@ -483,6 +484,22 @@ describe('look trial: the menu choice and the walk', () => {
       for (const b of left.slice(i + 1))
         expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(5.4);
     });
+  });
+
+  it('never lines the way with one thing over and over', () => {
+    const left = leaveTraces(grove(), TRAIL_LINE);
+    // Beside the trail, the next of a kind is far out of sight; lanterns are lights to walk by.
+    const by = left.filter((o) => trailDistance(o.x, o.z) < 5 && o.kind !== 'lanternPost');
+    for (const a of by)
+      for (const b of by)
+        if (a !== b && a.kind === b.kind)
+          expect(Math.hypot(a.x - b.x, a.z - b.z), a.kind).toBeGreaterThan(30);
+    const lamps = left.filter((o) => o.kind === 'lanternPost' && trailDistance(o.x, o.z) < 5);
+    expect(lamps.length).toBeLessThan(2);
+    // At the tower's foot, a few people's boots, and no two the same.
+    expect(OWNERS.length).toBeGreaterThan(3);
+    expect(OWNERS.length).toBeLessThan(7);
+    expect(new Set(OWNERS.map(({ size, dye }) => `${size} ${dye}`)).size).toBe(OWNERS.length);
   });
 
   it('shows something to walk towards from anywhere, whichever way you look', () => {
