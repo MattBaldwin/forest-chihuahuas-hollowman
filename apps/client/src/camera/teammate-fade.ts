@@ -180,8 +180,14 @@ function covering(
   return clear;
 }
 
-/** They go this fast (1/s): in about five frames. */
-const GOES = 20;
+/**
+ * They go once they have been in the way for longer than this (s). A head that crosses the player's
+ * in a lunge hides it for a frame or two: gone for that, they stayed faint for a second, beside the
+ * player and hiding nothing, as they do not come back before their blow is over.
+ */
+const CROSSES = 0.11;
+/** ... and then this fast (1/s): all of it within six frames. */
+const GOES = 30;
 /** Once in the way they stay faint until they have been clear of it this long (s). */
 const HOLDS = 0.33;
 /**
@@ -195,6 +201,7 @@ export class EnemyFade {
   /** How solid they are drawn. */
   opacity = 1;
   private faint = false;
+  private hidesFor = 0;
   private clearFor = 0;
 
   /**
@@ -203,7 +210,8 @@ export class EnemyFade {
    */
   update(seen: number, dt: number, strikes = false): number {
     const clear = (seen - ENEMY_FLOOR) / (1 - ENEMY_FLOOR);
-    if (clear < IN_THE_WAY[0]) this.faint = true;
+    this.hidesFor = clear < IN_THE_WAY[0] ? this.hidesFor + dt : 0;
+    if (this.hidesFor > CROSSES) this.faint = true;
     this.clearFor = clear > IN_THE_WAY[1] && !strikes ? this.clearFor + dt : 0;
     if (this.clearFor > HOLDS) this.faint = false;
     this.opacity = this.faint
