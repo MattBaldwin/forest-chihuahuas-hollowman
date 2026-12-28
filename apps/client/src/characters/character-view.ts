@@ -887,6 +887,9 @@ export class CharacterView {
         twin.castShadow = false;
         twin.receiveShadow = false;
         twin.renderOrder = DEPTH_TWIN_ORDER;
+        // A body may pick its level of detail just before it is drawn, in the geometry both share.
+        // Without that the twin has whatever the last body left, and tears holes in this one (#372).
+        twin.onBeforeRender = mesh.onBeforeRender.bind(mesh);
         mesh.parent?.add(twin);
         return twin;
       });
