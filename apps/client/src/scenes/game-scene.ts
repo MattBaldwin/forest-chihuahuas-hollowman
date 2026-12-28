@@ -43,10 +43,9 @@ import { bakeFigure } from '../characters/still-figure';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { playCue } from '../audio/cues';
 import { attackStep } from '../net/attack-step';
-import { withHideLog, withLowLog } from '../net/low-log';
 import { sparFlat } from '../net/sparring';
 import { sparContent } from '../net/spar-content';
-import { wantsTestSpawn } from '../net/starter-kit';
+import { testWorld } from '../net/starter-kit';
 import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
@@ -668,13 +667,8 @@ export function createGameScene({
       } = await (early?.seed === seed ? early.world : loadClientWorld(seed));
       provideTexturePixels(textures);
       // A test launch may ask for a trunk to crawl under (#333); the authority adds the same one.
-      const spawn = launch && wantsTestSpawn(window.location.search);
       const worldData =
-        spawn === 'low'
-          ? withLowLog(seedWorld)
-          : spawn === 'hide'
-            ? withHideLog(seedWorld)
-            : seedWorld;
+        launch?.mode === 'SINGLE_PLAYER' ? testWorld(seedWorld, window.location.search) : seedWorld;
       gameLoadMark('worldgen');
       const staticWorld = worldColliders(worldData);
       // The camera collides with its own world, built here behind the loading screen: the same

@@ -1,6 +1,8 @@
 import { ItemType, type ContentRegistry } from '@fch/content';
 import { PHASES, type Phase } from '@fch/protocol';
+import type { WorldData } from '@fch/worldgen';
 import { DEBUG_HANDLES } from '../debug';
+import { withHideLog, withLowLog } from './low-log';
 
 /** One stack in a starter kit. */
 export interface KitStack {
@@ -58,6 +60,16 @@ export function wantsTestSpawn(
     )
     ? spawn
     : null;
+}
+
+/**
+ * The world as a test launch has it (#333): with the trunk to crawl under, or to hide behind. The
+ * local host lays the same one into its own. Only for single player: a server has no such trunk.
+ */
+export function testWorld(world: WorldData, search: string): WorldData {
+  const spawn = wantsTestSpawn(search);
+  if (spawn === 'low') return withLowLog(world);
+  return spawn === 'hide' ? withHideLog(world) : world;
 }
 
 /**
