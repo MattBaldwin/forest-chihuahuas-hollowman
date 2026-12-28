@@ -8,6 +8,7 @@ import {
   MeshBasicMaterial,
   PerspectiveCamera,
   Raycaster,
+  Sphere,
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -225,6 +226,15 @@ describe('look trial (#315)', () => {
     expect(after(40_000)).toEqual([5, 5, 0]);
     expect(after(50_000)).toEqual([0, 5, 0]);
     expect(after(70_000)).toEqual([0, 0, 0]);
+    // What stands behind the camera costs nothing; what is ahead does.
+    const body = (z: number) => [{ sphere: new Sphere(new Vector3(0, 0, z), 1), cost: 40_000 }];
+    scatter.apart = body(30);
+    const behind = after(0);
+    scatter.apart = body(-30);
+    expect([behind, after(0)]).toEqual([
+      [5, 5, 5],
+      [5, 5, 0],
+    ]);
   });
 
   it('casts by where a shadow falls, not by where the thing stands', () => {

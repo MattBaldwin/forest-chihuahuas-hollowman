@@ -198,6 +198,8 @@ export class Scatter {
   /** Cells that had to change at once since the start, for want of room. */
   jumped = 0;
   others = 0;
+  /** And what else is only drawn when it is in view: where, and how many triangles. */
+  apart: { sphere: Sphere; cost: number }[] = [];
   /** The share of their usual distance at which the finer models end. */
   near = 1;
 
@@ -272,7 +274,8 @@ export class Scatter {
     camera.updateMatrixWorld();
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     // Someone who stands still sees others come, too, and what those take the plants must give up.
-    const joined = Math.abs(this.others - this.counted) > NOTABLE;
+    const all = this.apart.reduce((sum, o) => sum + o.cost, this.others);
+    const joined = Math.abs(all - this.counted) > NOTABLE;
     const still = this.view.equals(this.last) && this.sun.equals(this.lit) && !joined;
     if (still && this.near === this.goal && !this.swapping && !this.waiting) return;
     this.last.copy(this.view);
@@ -283,9 +286,10 @@ export class Scatter {
     const put = moved >= JUMP;
     if (put || joined || this.eye.distanceTo(this.asked) > STRIDE) {
       this.asked.copy(this.eye);
-      this.counted = this.others;
+      const left = all < this.counted - NOTABLE;
+      this.counted = all;
       const share = this.share(camera as PerspectiveCamera);
-      if (put || share <= this.goal || this.eye.distanceTo(this.held) > HOLD) {
+      if (put || left || share <= this.goal || this.eye.distanceTo(this.held) > HOLD) {
         if (share < 1 || put) this.held.copy(this.eye);
         this.goal = share;
       }
@@ -307,7 +311,7 @@ export class Scatter {
   /** Where the cost was last worked out, and where models were last held back. */
   private readonly asked = new Vector3(Infinity, 0, 0);
   private readonly held = new Vector3(Infinity, 0, 0);
-  /** `others` as it was then. */
+  /** All that is drawn besides, as it was then. */
   private counted = 0;
   private readonly to = new Vector3();
 
@@ -333,6 +337,7 @@ export class Scatter {
   private choose(passed: number): void {
     const queue: { c: Cell; want: number; cost: number[]; gain: number }[] = [];
     let sum = this.others;
+    for (const o of this.apart) if (this.inView(o.sphere)) sum += o.cost;
     this.swapping = 0;
     for (const { crop, cells: list, cost, shadow } of this.rows) {
       const of = (level: number) => cost[level] ?? 0;
@@ -404,6 +409,15 @@ export class Scatter {
     const turns = SHARES.map(() => new Float64Array(HEADINGS + 1));
     // And what costs the same whatever the share, which is most of it.
     const always = new Float64Array(HEADINGS + 1);
+    /** The headings a thing is in view for: the middle one, and how far either way. */
+    const span = ({ center, radius }: Sphere, d: number): [number, number] => [
+      Math.atan2(center.x - this.eye.x, center.z - this.eye.z),
+      half + (d > radius ? Math.asin(radius / d) : Math.PI),
+    ];
+    for (const { sphere, cost } of this.apart) {
+      const [at, wide] = span(sphere, this.away(sphere.center));
+      arc(always, at - wide, at + wide, cost);
+    }
     for (const { crop, cells: list, cost, shadow } of this.rows) {
       for (const c of list) {
         const { sphere, count } = c;
@@ -415,8 +429,7 @@ export class Scatter {
         }
         const finest = this.level(crop, d, 1);
         if (d < (crop.from ?? 0) || finest < 0) continue;
-        const wide = half + (d > sphere.radius ? Math.asin(sphere.radius / d) : Math.PI);
-        const at = Math.atan2(sphere.center.x - this.eye.x, sphere.center.z - this.eye.z);
+        const [at, wide] = span(sphere, d);
         if (this.level(crop, d, SHARES.at(-1)!) === finest) {
           arc(always, at - wide, at + wide, cost[finest]! * count);
           continue;
