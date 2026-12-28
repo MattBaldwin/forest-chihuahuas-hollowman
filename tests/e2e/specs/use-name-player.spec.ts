@@ -85,6 +85,8 @@ async function measure(page: Page) {
       box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
       player,
       place: el.dataset.place ?? null,
+      fit: el.dataset.fit ?? null,
+      set: { width: el.style.width, maxWidth: el.style.maxWidth },
       clippedX: el.scrollWidth - el.clientWidth,
       clippedY: el.scrollHeight - el.clientHeight,
       under,
@@ -118,7 +120,8 @@ test('upright, the longest names beside Use keep off the player (#393)', async (
     let hidden = false;
     for (const stand of stands) {
       await page.evaluate((b) => (window as unknown as Handles).__FCH__.tag.pinPlayer(b), stand);
-      for (const name of [LONGEST_CONTENT_NAME, LONGEST_PLAYER_NAME]) {
+      // The longest names, and two short ones that once broke in two in a box a third empty.
+      for (const name of [LONGEST_CONTENT_NAME, LONGEST_PLAYER_NAME, 'Loose stones', 'Camp fire']) {
         await holdName(page, name);
         await expect(beside).toHaveText(name, { timeout: 10_000 });
         await page.waitForTimeout(300);

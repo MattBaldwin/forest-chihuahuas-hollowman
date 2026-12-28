@@ -549,20 +549,22 @@ function useLeavingName(name: string | null, promptGone: boolean): string | null
  */
 function hug(el: HTMLElement, room: number): void {
   el.style.maxWidth = `${room}px`;
-  // Its width on one line, padding and all, whatever the room.
+  // Its width on one line, padding and all, whatever the room (its words measured unwrapped:
+  // `scrollWidth` leaves out the padding on the far side of words that overflow).
   el.style.whiteSpace = 'nowrap';
-  const oneLine = el.scrollWidth;
+  const words = document.createRange();
+  words.selectNodeContents(el);
+  const border = el.offsetWidth - el.clientWidth;
+  const oneLine = Math.ceil(words.getBoundingClientRect().width) + 2 * USE_NAME_PAD + border;
   el.style.whiteSpace = '';
   const fit = fitUseName(oneLine, room);
   if (fit === 'ONE_LINE') return;
   el.dataset.fit = fit.toLowerCase();
-  // Tighter, on one line: only if nothing is cut; else it wraps.
-  if (fit === 'TIGHT' && el.scrollWidth <= el.clientWidth + 1) return;
-  el.dataset.fit = 'wrap';
+  if (fit === 'TIGHT') return;
   const range = document.createRange();
   range.selectNodeContents(el);
   const widest = widestLine(Array.from(range.getClientRects()));
-  if (widest > 0) el.style.width = `${Math.ceil(widest) + 2 * USE_NAME_PAD + 2}px`;
+  if (widest > 0) el.style.width = `${Math.ceil(widest) + 2 * USE_NAME_PAD + border}px`;
 }
 
 function UseName({
