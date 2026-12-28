@@ -120,6 +120,12 @@ async function boot(): Promise<void> {
             monitor,
             preset: preset.level,
           });
+        // The clock test (#412, speed test 3): the phone's fast and slow states.
+        if (mode === 'clocks')
+          return new (await import('./engine/perf/clocks-test')).ClocksTest({
+            monitor,
+            preset: preset.level,
+          });
         return mode
           ? new Benchmark({ mode, preset: preset.level, monitor, seed: SINGLE_PLAYER_SEED })
           : null;

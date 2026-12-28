@@ -26,7 +26,21 @@ export type ScenePart =
   | 'post'
   | 'simulation'
   | 'messages'
-  | 'halfResolution';
+  | 'halfResolution'
+  /** The clock test (#412): the render scale at 0.6 while off. */
+  | 'lowScale'
+  /** The clock test: every other tree and plant of the forest's scatter not drawn while off. */
+  | 'plantsHalf'
+  /** The clock test: the render scale at 0.15 while off, so what is left costs little by pixel. */
+  | 'tinyScale'
+  /** The clock test: three of four ground-cover plants not drawn while off. */
+  | 'coverQuarter'
+  /** The clock test: every other tree not drawn while off. */
+  | 'treesHalf'
+  /** The clock test: ground cover lit plainly while off, with no shadow lookups (a rough look). */
+  | 'coverPlain'
+  /** The clock test: the forest's leaves cut at their alpha test while off, not blended by coverage. */
+  | 'alphaCut';
 
 export interface SceneParts {
   set(part: ScenePart, on: boolean): void;
