@@ -114,7 +114,7 @@ and the player lost most of their health to somebody barely visible. The bodies 
   met the next one's drawing back and whirled its end two metres between two pictures.
 - **A claw is on the skin on the frame of the damage** (`claw-reach.ts`). It was there three frames early in 281 of 297
   blows and waited: brought to the skin by 85 % of its way, and then held out of the body. It now keeps as far off as it
-  covers in the time left; 286 of 297 are within a frame.
+  covers in the time left; 287 of 297 are within a frame.
 - **A stagger starts the predicted chain again** (`packages/sim/src/prediction.ts`), as the authority's own does. The client
   drew the overhead while the backhand counted, for the rest of the chain, after every stagger in one.
 - **Two who strike on one tick both land** (ADR 0031), so whoever is struck finishes a blow that is known to land, for
@@ -122,8 +122,26 @@ and the player lost most of their health to somebody barely visible. The bodies 
 - **The wrist has a speed too** (`stick-reach.ts`, 6 rad/s). What brings a stick to its target was limited where it
   touches: close to the fist, that turned the end 0.7 m in a frame.
 - **Out of a run into a step back the legs take two frames longer** (`locomotion.ts`): the foot in front was behind at once.
-- **Over a player who lies there, whoever hides the head or the chest opens too**, not only over the hips.
+- **Whoever stands before a player who lies there goes faint whole** (`in-the-way`), and so does its shade on the ground. A
+  head seen through a hole in a jacket read as a fault of the rendering.
 - **A severed limb stays down once it touches the ground.** Springing up, it hung there upright for ten frames.
+
+## Amendment (2026-12-28, third): the fall, and the picture held upright
+
+- **One struck down comes down in pieces** (`characters/fall-clip.ts`): knees, hip, shoulder, head, one small bounce, and
+  an arm that arrives last. It used to tip over like a board, and a lower leg kicked up once it lay there.
+- **The body lies on the ground and its shade under it** (`characters/lies.ts`, `Footprint.long`): the shade is as long as the
+  body and turned with it. A round one beside the hips made the body hover.
+- **After a blow the back foot is drawn in and the arm comes home by its own hip**, not over the player it has just hit.
+- **A blow at nothing goes through** (`swing-layer.ts`). At a target the drawing waits at the point of contact for the
+  tick that decides. With nobody there it waited too, and the stick stood still for a frame in the middle of the sweep.
+- **Upright, the view weighs everyone round the player** (`camera/group-look.ts`), not the nearest alone. The picture is
+  so narrow that two attackers fit in it only from some directions; it turns towards one of those, at most every 1.2 s and
+  never straight back. In the replayed fight with three Bark Skins one stood large before the player in 77 frames of
+  121 and now in none; whoever struck was cut off by an edge in 43, now in 13.
+- **Whom the player's own blow is for has room before anyone else**, while it lasts. That turns no view: when it did, the
+  view swung 48 degrees further round for a single blow.
+- **The picture is laid round the drawn body**, not round the place the rules know: in a lunge they are 0.4 m apart.
 
 ## Consequences
 

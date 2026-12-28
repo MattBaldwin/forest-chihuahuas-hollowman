@@ -95,12 +95,12 @@ const EASY = 1.3;
  * strike; it does not strike in slow motion.)
  */
 const SLOWEST = 2;
+/** A blow at nothing goes through the moment of contact no slower than this. */
+const AT_NOTHING_PASSES = 0.7;
 /**
  * On the move, the last part of the way back (from this phase) goes at this rate: as the swing ends
  * the body turns to where it runs as well, and the two together whipped the weapon round.
  */
-/** …and a blow at nothing goes through the moment of contact no slower than this. */
-const AT_NOTHING_PASSES = 0.7;
 const COMING_BACK = 2.5;
 /**
  * Off the follow-through (from this phase) the arm swings back round to guard no faster than this:
