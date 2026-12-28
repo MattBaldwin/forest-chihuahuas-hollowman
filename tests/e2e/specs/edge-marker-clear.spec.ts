@@ -122,10 +122,21 @@ async function sweep(page: Page, cdp: CDPSession, what: string, down = 0) {
                 : 'right';
         edges.add(edge);
       }
-      for (const p of m.parts)
+      for (const p of m.parts) {
         for (const b of view.buttons)
           if (overlaps(p.box, b.box))
             found.push({ heading, marker: m.text, part: p.part, button: b.id });
+        // Whole on screen (the 16 states: a marker slid round the corner onto the bottom edge
+        // kept its label below the disc, off the screen).
+        const r = p.box;
+        if (
+          r.left < -0.5 ||
+          r.top < -0.5 ||
+          r.right > size.width + 0.5 ||
+          r.bottom > size.height + 0.5
+        )
+          found.push({ heading, marker: m.text, part: p.part, button: 'off-screen' });
+      }
     }
   }
   note(

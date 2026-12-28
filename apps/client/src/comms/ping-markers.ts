@@ -527,13 +527,11 @@ export class PingMarkerLayer {
     if (!onScreen) {
       const spot = toEdge(gx, gy, behind, edge);
       angle = spot.angle;
-      // On the bottom edge the label goes above the disc, or it would be cut off (#393).
-      const up = spot.y >= edge.bottom - 0.5;
-      if (m.labelUp !== up) {
-        m.labelUp = up;
-        m.root.dataset.labelUp = up ? 'true' : 'false';
-      }
-      const label = this.edgeLabelBox(m, up, width);
+      // On the bottom edge the label goes above the disc, or it would be cut off (#393). Where
+      // it ends up, not where it started: a marker that slides round a corner onto the bottom
+      // edge turns its label up too (the 16 states: it hung below the screen).
+      const onBottom = (cy: number): boolean => cy >= edge.bottom - 0.5;
+      const label = this.edgeLabelBox(m, onBottom, width);
       // Along the edge, clear of the controls, of markers already there and (#393, the 16
       // states: the label across the player's pack on the left edge) of the local player, the
       // label too; it still points the same way.
@@ -548,6 +546,11 @@ export class PingMarkerLayer {
       );
       bx = slid.x;
       by = slid.y;
+      const up = onBottom(by);
+      if (m.labelUp !== up) {
+        m.labelUp = up;
+        m.root.dataset.labelUp = up ? 'true' : 'false';
+      }
       placed.push(disc(bx, by, BADGE_HALF), label(bx, by));
     }
     if (onScreen && player) by = this.clearOfPlayer(camera, player, bx, by, width, height);
@@ -578,7 +581,7 @@ export class PingMarkerLayer {
   /** Where an edge marker's label sits for a disc at (cx, cy): under it, or above (`up`). */
   private edgeLabelBox(
     m: Marker,
-    up: boolean,
+    up: (cy: number) => boolean,
     width: number,
   ): (cx: number, cy: number) => ScreenBox {
     if (m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
@@ -590,7 +593,7 @@ export class PingMarkerLayer {
     const hi = width - inset.right - LABEL_MARGIN;
     return (cx, cy) => {
       const left = Math.max(lo, Math.min(cx - half, hi - 2 * half));
-      const top = up
+      const top = up(cy)
         ? cy - LABEL_OFFSET * LABEL_SCALE_MAX - h
         : cy + LABEL_OFFSET * LABEL_SCALE_MAX;
       return { left, right: left + 2 * half, top, bottom: top + h };
