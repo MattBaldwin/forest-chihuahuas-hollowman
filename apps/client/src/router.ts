@@ -1,4 +1,5 @@
 import { JOIN_PATH_PREFIX, normalizeGameCode } from '@fch/protocol';
+import { pageSearch } from './page-search';
 
 export type Route =
   { name: 'MENU' } | { name: 'JOIN'; code: string } | { name: 'NOT_FOUND'; path: string };
@@ -61,7 +62,7 @@ export function routePath(route: Route): string {
  * The page's query string when it loaded. Navigating between routes drops the query string, so
  * options read when a game starts (the network simulator's `?lag=`) come from here.
  */
-export const INITIAL_SEARCH: string = globalThis.location?.search ?? '';
+export const INITIAL_SEARCH: string = pageSearch();
 
 /** Push a route onto browser history without reloading. */
 export function navigate(route: Route, replace = false): void {

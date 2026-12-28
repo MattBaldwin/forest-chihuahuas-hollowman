@@ -28,6 +28,9 @@ export function speedTestUrl(scale = 0.8, base: string = import.meta.env.BASE_UR
   return `${root}?bench=parts&dynres=${scale}`;
 }
 
+/** The speed test's options, for `startWith` (the menu's button: no new address needed). */
+export const speedTestSearch = (scale = 0.8): string => `?bench=parts&dynres=${scale}`;
+
 export function benchUrl(quality: QualityLevel, base: string = import.meta.env.BASE_URL): string {
   const root = base.endsWith('/') ? base : `${base}/`;
   return `${root}?bench=1&quality=${quality.toLowerCase()}`;

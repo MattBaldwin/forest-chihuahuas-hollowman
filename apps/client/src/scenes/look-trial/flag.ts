@@ -1,6 +1,7 @@
 import type { WorldStamp } from '@fch/worldgen';
 import { DEBUG_HANDLES } from '../../debug';
 import { PLAYABLE_BUILD, PLAYABLE_LOOK } from '../../net/playable-build';
+import { pageSearch } from '../../page-search';
 
 /**
  * The stylized look trial (#315): `?look=trial`, honoured only where the other test switches are
@@ -17,7 +18,7 @@ export function chooseLookTrial(on: boolean): void {
  * `&fade=off`: what the camera comes up to no longer melts away. For timing the fade on a phone,
  * with `&stats=1`: load the page with and without it.
  */
-export const plainNear = (search = globalThis.location?.search ?? ''): boolean =>
+export const plainNear = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('fade') === 'off';
 
 export function lookTrial(

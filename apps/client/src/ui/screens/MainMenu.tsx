@@ -8,7 +8,8 @@ import { useState, type FormEvent } from 'react';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
 import { TEST_KIT } from '../../net/starter-kit';
 import { PLAYABLE_BUILD } from '../../net/playable-build';
-import { speedTestUrl } from '../../engine/perf/bench-url';
+import { speedTestSearch } from '../../engine/perf/bench-url';
+import { startWith } from '../../page-search';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { NewLook } from './NewLook';
@@ -169,7 +170,7 @@ export function MainMenu() {
               <button
                 className="btn"
                 data-testid="menu-speed-test"
-                onClick={() => location.assign(speedTestUrl())}
+                onClick={() => startWith(speedTestSearch())}
               >
                 Speed test
               </button>
