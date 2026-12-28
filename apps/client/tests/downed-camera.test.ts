@@ -78,7 +78,9 @@ describe('the camera while down', () => {
           for (let i = 0; i < 180; i++) {
             const p = cam.update({ ...fight, downed: true }, 1 / 60);
             expect(p.y).toBeGreaterThan(terrain.heightAt(p.x, p.z));
-            expect(p.y).toBeGreaterThan(focus.y + BODY_Y);
+            // Above the body once the view has gone over (`DOWN_EASE_S`, the supervisor: 8 to 10
+            // frames, no jump); in view from the first frame.
+            if (i >= 10) expect(p.y).toBeGreaterThan(focus.y + BODY_Y);
             cam.camera.updateMatrixWorld();
             ndc.set(focus.x, focus.y + BODY_Y, focus.z).project(cam.camera);
             if (Math.abs(ndc.x) >= 1 || Math.abs(ndc.y) >= 1)
@@ -163,11 +165,15 @@ describe('the camera while down', () => {
             const p = cam.update({ ...fight, striking: true, past: 1, downed: true }, 1 / 60);
             expect(p.y).toBeGreaterThan(terrain.heightAt(p.x, p.z));
             inPicture(focus.x, focus.y + BODY_Y, focus.z, i, 'body');
-            for (let k = 0; k < 8; k++) {
-              const bx = focus.x + Math.sin((k * Math.PI) / 4) * 0.8;
-              const bz = focus.z + Math.cos((k * Math.PI) / 4) * 0.8;
-              inPicture(bx, y(bx, bz) + 0.15, bz, i, `body edge ${k}`);
-            }
+            // All of it from the third frame: sideways on a steep slope a standing view does not
+            // show the ground downhill, and bringing it in on the first frame was a jump of up to
+            // 16 % of the screen (no frame jumps, below).
+            if (i >= 3)
+              for (let k = 0; k < 8; k++) {
+                const bx = focus.x + Math.sin((k * Math.PI) / 4) * 0.8;
+                const bz = focus.z + Math.cos((k * Math.PI) / 4) * 0.8;
+                inPicture(bx, y(bx, bz) + 0.15, bz, i, `body edge ${k}`);
+              }
             // A foe standing between the camera and the body, its line passing through them below
             // their head (a Bark Skin, 2.4 m), is asked to fade.
             for (const f of foes) {
@@ -188,6 +194,101 @@ describe('the camera while down', () => {
         }
       }
       expect(worst.x).toBeLessThan(1);
+      predictor.dispose();
+    });
+  }
+
+  /*
+   * No jump going down or waking (the supervisor, on 8fdc7259): the view goes over to the downed
+   * one in 10 frames, the lens shift going as the aim comes onto the body, and back the same way.
+   * At once, the picture moved 30 % to several screens' height in the one frame (the aim, the
+   * capped tilt and the lens all at once). Measured: from 10 frames before the fall to 60 after,
+   * and the same for waking, how much the body's middle and a point on the ground before it change
+   * their speed across the screen from one frame to the next (in screen heights per frame), where
+   * they are in the picture. The ease's own change of speed is about 4 · travel / 10², 2.4 to 3 %
+   * of a screen sideways in a crowd. Upright at most 3.0 % here; sideways 4.9 % (a crowd, the
+   * fight's own easing on top), and 7.1 % waking on the steepest slope, where the boom meets the
+   * ground as the look tilts back up (3.1 % with no ground), as it does when the player tilts it.
+   */
+  for (const [orientation, aspect, most] of [
+    ['upright', 390 / 844, 0.035],
+    ['sideways', 844 / 390, 0.08],
+  ] as const) {
+    it(`${orientation}: going down and waking, the picture eases over, no frame jumps`, () => {
+      const predictor = new Predictor({ staticWorld }, { ...SPAWN, stamina: 1 });
+      const collider = new PhysicsCameraCollider();
+      collider.attach(predictor.physics);
+      const ndc = new Vector3();
+      let worst = 0;
+      for (const spot of [spots[0]!, spots.at(-1)!, spots.at(-3)!]) {
+        for (const yaw of [0, 2.2, 4.4]) {
+          for (const crowd of [false, true]) {
+            const cam = new ThirdPersonCamera();
+            cam.setCollider(collider);
+            cam.setAspect(aspect);
+            const y = (x: number, z: number) => terrain.heightAt(x, z);
+            const focus = { x: spot.x, y: y(spot.x, spot.z), z: spot.z };
+            const at = (a: number, r: number) => {
+              const x = focus.x + Math.sin(yaw + a) * r;
+              const z = focus.z - Math.cos(yaw + a) * r;
+              return { x, y: y(x, z), z };
+            };
+            const ground = at(0, 1.2);
+            const body = { x: focus.x, y: focus.y + BODY_Y, z: focus.z };
+            const fight: CameraInput = {
+              focus,
+              yaw,
+              pitch: 0.2,
+              aiming: false,
+              side: 1,
+              fighting: crowd,
+              foe: crowd ? at(0.6, 1.1) : null,
+              other: crowd ? at(-1.4, 1.3) : null,
+            };
+            // Where each point is on the screen, in screen heights (NaN outside the picture).
+            const track: number[][] = [];
+            const step = (input: CameraInput) => {
+              cam.update(input, 1 / 60);
+              cam.camera.updateMatrixWorld();
+              const row: number[] = [];
+              for (const p of [body, ground]) {
+                ndc.set(p.x, p.y, p.z).project(cam.camera);
+                const inside = Math.abs(ndc.x) < 1 && Math.abs(ndc.y) < 1 && ndc.z < 1;
+                row.push(inside ? (ndc.x * aspect) / 2 : Number.NaN, ndc.y / 2);
+              }
+              track.push(row);
+            };
+            for (let i = 0; i < 90; i++)
+              step({
+                ...fight,
+                striking: crowd && i % 20 < 8,
+                past: crowd && i % 30 < 10 ? 1 : 0,
+              });
+            const fell = track.length;
+            for (let i = 0; i < 180; i++) step({ ...fight, downed: true });
+            const woke = track.length;
+            for (let i = 0; i < 90; i++)
+              step({ ...fight, fighting: false, foe: null, other: null });
+            for (const from of [fell, woke]) {
+              for (let i = from - 10; i < from + 60; i++) {
+                for (const k of [0, 2]) {
+                  const [a, b, c] = [track[i - 2]!, track[i - 1]!, track[i]!];
+                  const change = Math.hypot(
+                    c[k]! - 2 * b[k]! + a[k]!,
+                    c[k + 1]! - 2 * b[k + 1]! + a[k + 1]!,
+                  );
+                  if (!Number.isNaN(change)) worst = Math.max(worst, change);
+                  if (change > most)
+                    throw new Error(
+                      `${orientation} spot ${spot.x},${spot.z} yaw ${yaw} crowd ${crowd} ${from === fell ? 'down' : 'waking'} frame ${i - from} ${k ? 'ground' : 'body'}: ${(change * 100).toFixed(1)} %`,
+                    );
+                }
+              }
+            }
+          }
+        }
+      }
+      expect(worst).toBeGreaterThan(0.005);
       predictor.dispose();
     });
   }
