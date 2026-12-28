@@ -2,7 +2,8 @@
 
 The figures' code is `dfa4157a`, joined with the forest's `6e94db7d` and the playable build `5643c4bb`. All pictures and films are from that one build, except the newer ones named next. Nothing is retouched. Sheets are only cut together, scaled and, where useful, labelled.
 
-- **Newer:** `player-day`, `player-night`, `dog`, both `swing` films and `blocked-upright` show the figures of `ed4e4330` in the same forest and playable build, with #413 (the light follows the body) and the combat lane's animations.
+- **Newest:** `player-day`, `player-night`, `hollowed-day` and `hollowed-night` show the figures of `5f34f3ff`: new collars, a new Hollowed head, and colours that hold in the beam.
+- **Newer:** `dog`, both `swing` films and `blocked-upright` show the figures of `ed4e4330` in the same forest and playable build, with #413 (the light follows the body) and the combat lane's animations.
 - **Settings:** Medium graphics, software Chromium, with the lights a phone gets, by night as well.
 - **Placed cameras:** the portraits, the dog and the hand sheets use a camera set by hand and no HUD. The films and both `in-play` sheets are the game's own camera and touch controls.
 - **The "8 fps" in some pictures** is the recorder's stepped clock, not the game's speed.
@@ -38,10 +39,10 @@ The figures' code is `dfa4157a`, joined with the forest's `6e94db7d` and the pla
 ## What I still doubt
 
 - **The swing's last pose stands still** for about ten frames. That is the recorded animation of the combat lane, not changed here.
-- **The plaid's lines on the collar** bend in small steps close up.
+- **The Hollowed in the beam** keeps its colours now, but skin and ribs look a little flat there.
+- **A pale dot on the shirt's edge** beside the tee, close up in the face picture.
 - **The player's left trouser leg by night** looks blue where only the moon reaches it, beside a warm right leg.
 - **The dog's muzzle at night, seen from the side,** goes blue-grey when the fire is behind it.
-- **The Hollowed's trousers and the ground** are still the brightest things in the beam, though the face and the jacket now read clearly.
 
 ## Not in the pictures
 
