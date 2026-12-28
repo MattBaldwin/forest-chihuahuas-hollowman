@@ -97,12 +97,19 @@ const Y = new Vector3(0, 1, 0);
 const UP = Y;
 const ZERO = new Vector3();
 
+/** A part of a body that poses the rest of it over its clips (the look trial's, #326). */
+export interface PosesBody {
+  /** Does so now, unless it has already since the clips last posed it. */
+  poseBody(): void;
+}
+
 /** The flashlight hold for one character. Re-binds itself when the body (frame) changes. */
 export class FlashlightHold {
   readonly model: FlashlightModel;
   /** 0 = arm swinging free, 1 = fully raised and aiming. */
   weight = 0;
   private body: Object3D | null = null;
+  private poses: PosesBody | null = null;
   private upper: Object3D | null = null;
   private fore: Object3D | null = null;
   private hand: Object3D | null = null;
@@ -162,6 +169,10 @@ export class FlashlightHold {
   bind(body: Object3D): void {
     if (body === this.body) return;
     this.body = body;
+    this.poses = null;
+    body.traverse((o) => {
+      if ('poseBody' in o) this.poses = o as Object3D & PosesBody;
+    });
     // GLTFLoader sanitises node names ('Hand.R' → 'HandR'), so look for either spelling.
     const find = (name: string) =>
       body.getObjectByName(name) ??
@@ -319,6 +330,8 @@ export class FlashlightHold {
     if (!upper || !fore || !hand || !body) return;
     // The hand's place in the world, through its own chain (#412: the whole body and every bone
     // of it was worked out here each frame, and again by the renderer).
+    // (What poses the body over its clips goes first: after the arm, it would move that too.)
+    this.poses?.poseBody();
     hand.updateWorldMatrix(true, false);
     // Keep the flashlight life-size whatever the bone's world scale (rig units and appearance).
     const handScale = this.v1.setFromMatrixScale(hand.matrixWorld);

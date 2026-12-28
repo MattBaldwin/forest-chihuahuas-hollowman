@@ -192,6 +192,17 @@ export class Carriage extends Bone {
 
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
+    this.poses();
+  }
+
+  /** The flashlight's hold asks for this before it lays the arm over the body. */
+  poseBody(): void {
+    if (this.position.x !== 0) return;
+    this.parent?.updateWorldMatrix(true, false);
+    this.poses();
+  }
+
+  private poses(): void {
     if (this.position.x !== 0 || !this.parent?.parent) return;
     this.position.x = 1; // (first: the stance updates the matrices from the root down)
     this.give(this.parent);

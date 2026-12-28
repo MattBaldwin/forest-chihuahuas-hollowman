@@ -49,6 +49,8 @@ interface Seen {
   trails: number;
   /** Where the light leaves it, seen from the character's own place. */
   lens: Vector3;
+  /** How high the hand with the flashlight is over the ground. */
+  fist: number;
   knee: number;
   hips: number;
   top: number;
@@ -202,7 +204,7 @@ async function led(
     view.root.rotation.y = yaw;
     const does = typeof mode === 'function' ? mode(now) : mode;
     view.update({ mode: does === 'WALK' && speed < 0.2 ? 'IDLE' : does, speed, vy: 0 }, DT);
-    view.root.updateMatrixWorld(true);
+    // (No pass over the matrices here: the game makes none, and the hold has to do without.)
     light.bind(view.root.children[0]!);
     light.model.setGlow(lit(now) ? 1 : 0); // as the game's own does
     // As the game aims it: from the lens to a point on the camera's line of sight.
@@ -272,6 +274,7 @@ async function led(
       hidden: front.dot(sight) < 0 && past.dot(sight) > 0 && aside < 0.2,
       trails: MathUtils.radToDeg(front.angleTo(toward.clone().setY(0))),
       lens: lens.clone().sub(view.root.position),
+      fist: height('HandR'),
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
       top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
@@ -548,5 +551,24 @@ describe("the look trial's player in motion", () => {
     const off = (await led(3, 'SPRINT', () => ({ speed: 6, yaw: 0 }))).map((s) => s.pack);
     expect(Math.max(...off)).toBeLessThan(0.03);
     expect(Math.max(...off)).toBeGreaterThan(0.003);
+  });
+});
+
+describe('the flashlight switched off', () => {
+  it('sinks with its arm to where that hangs, and stays there', async () => {
+    const seen = await led(
+      2,
+      'IDLE',
+      () => ({ speed: 0, yaw: 0 }),
+      Infinity,
+      () => 0,
+      (t) => t < 0.5,
+    );
+    // It once took the arm it had posed for the one the clip had, and went up with it, over the head.
+    const down = seen.filter(({ at }) => at > 0.5).map(({ fist }) => fist);
+    expect(Math.max(...down)).toBeLessThan(1.02);
+    const hangs = down.at(-1)!;
+    for (const [i, high] of down.entries())
+      if (i * DT > 0.6) expect(Math.abs(high - hangs)).toBeLessThan(0.02);
   });
 });
