@@ -102,6 +102,18 @@ describe('enemies in the way of the view (#310)', () => {
     for (let f = 0; f < 30; f++) fade.update(1, 1 / 30);
     expect(fade.opacity).toBe(1);
   });
+  it('stay solid when their head only crosses the head of the player', () => {
+    // As measured in a fight, frame by frame at 30 a second: what is left of the player in sight.
+    for (const seen of [
+      [1, 1, 0.71, 0.4, 0.81, 0.87, 1, 1],
+      [1, 0.82, 0.53, 0.42, 0.41, 0.44, 0.53, 0.59, 0.62, 0.65, 0.83, 0.9],
+      [1, 0.84, 0.56, 0.34, 0.48, 0.54, 0.67, 0.73, 0.75, 0.78, 0.91],
+    ]) {
+      const fade = new EnemyFade();
+      for (const share of seen)
+        expect(fade.update(ENEMY_FLOOR + (1 - ENEMY_FLOOR) * share, 1 / 30, true)).toBe(1);
+    }
+  });
   it('do not come back in the middle of their own blow', () => {
     const fade = new EnemyFade();
     for (let f = 0; f < 6; f++) fade.update(ENEMY_FLOOR, 1 / 30);

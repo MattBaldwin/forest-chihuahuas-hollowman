@@ -86,6 +86,8 @@ that seemed to bow. Drawing only; the sim's times and reaches are unchanged.
   light the whole body, so it turned from dark to pale as each blow began. Of seven looks at the same moment this is
   the faintest at which one still sees a body: jacket, trousers, the striking hand. At 15 % one who only waited was as
   good as gone; with a line it was a figure of glass; darker, a shadow; at 45 % it hides the player again.
+- **Only once the player has been half hidden for more than a tenth of a second**, then quicker, so still within 6 frames.
+  A head crossing the player's for a frame or two set it off, and by the next rule it lasted a second.
 - **Nobody comes back to solid in the middle of their own blow**: solid again as it landed, they hid whom it hit.
 - **Over a player who lies there, whoever hides the head or the chest goes too**, not only over the hips.
 - **A severed limb stays down once it touches the ground.** Springing up, it hung there upright for ten frames.
