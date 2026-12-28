@@ -220,7 +220,6 @@ export function GameHud() {
   );
 }
 
-/** The day or night and the time left in it. */
 /**
  * The clock card (its own boundary, #404). It reads the card's text, not the tick: that changes
  * once a second (#393, React #185).
