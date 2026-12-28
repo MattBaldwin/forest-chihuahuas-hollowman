@@ -11,7 +11,7 @@ import type { Trunk } from './arm-stop';
 const APART = 0.36;
 const PERSON = 0.66;
 /** Half a shin's thickness (m). */
-const SHIN = 0.06;
+const SHIN = 0.072;
 /** Faster than this it walks (m/s). */
 const WALKS = 0.5;
 
