@@ -317,7 +317,9 @@ export class FlashlightHold {
     this.aim.lerp(want, 1 - Math.exp(-HOLD_TUNING.aimRate * dt)).normalize();
     const { upper, fore, hand, body } = this;
     if (!upper || !fore || !hand || !body) return;
-    body.updateMatrixWorld(true);
+    // The hand's place in the world, through its own chain (#412: the whole body and every bone
+    // of it was worked out here each frame, and again by the renderer).
+    hand.updateWorldMatrix(true, false);
     // Keep the flashlight life-size whatever the bone's world scale (rig units and appearance).
     const handScale = this.v1.setFromMatrixScale(hand.matrixWorld);
     const inv = 3 / (handScale.x + handScale.y + handScale.z);
