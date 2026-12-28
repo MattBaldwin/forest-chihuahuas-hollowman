@@ -552,10 +552,8 @@ describe("the look trial's player in motion", () => {
     expect(Math.max(...off)).toBeLessThan(0.03);
     expect(Math.max(...off)).toBeGreaterThan(0.003);
   });
-});
 
-describe('the flashlight switched off', () => {
-  it('sinks with its arm to where that hangs, and stays there', async () => {
+  it('lets the arm sink with the light off to where that hangs, and stays there', async () => {
     const seen = await led(
       2,
       'IDLE',
