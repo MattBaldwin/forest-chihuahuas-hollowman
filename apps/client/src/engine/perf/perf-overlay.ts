@@ -1,5 +1,5 @@
 import { FpsCounter, STATS_TOGGLE_KEY } from '../stats';
-import { FRAME_BUDGETS, GLOBAL_BUDGETS, budgetState, type BudgetState } from './budgets';
+import { FRAME_BUDGETS, GLOBAL_BUDGETS, budgetState, fpsState, type BudgetState } from './budgets';
 import type { Picture } from '../renderer';
 import type { FrameSample, PerfMonitor } from './perf-monitor';
 import type { QualityLevel } from '../quality';
@@ -24,6 +24,11 @@ function fmtCount(n: number): string {
   if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
   if (n >= 1e4) return `${Math.round(n / 1e3)}k`;
   return String(Math.round(n));
+}
+
+/** Text in a state's colour, as HTML (numbers only, so nothing to escape). */
+function coloured(text: string, state: BudgetState): string {
+  return `<span style="color:${COLORS[state]}">${text}</span>`;
 }
 
 /** One value coloured against its budget, as HTML (numbers only, so nothing to escape). */
@@ -135,6 +140,9 @@ export class PerfOverlay {
         font: '11px/1.3 ui-monospace,monospace',
         background: 'rgba(0,0,0,.45)',
       });
+      // Markers on the bottom edge keep clear of it while it shows (#393 review: it hid the
+      // arrow of a bottom-edge marker), as they do of the HUD's cards.
+      this.el.dataset.keepClear = '';
     }
     this.el.addEventListener('pointerdown', this.onTap);
     parent.append(this.el);
@@ -194,7 +202,7 @@ export class PerfOverlay {
     const drawn = picture?.();
     const share = drawn ? ` · scale ${drawn.scale.toFixed(2)}` : '';
     this.el.innerHTML = this.small
-      ? `${judged(`${fps.toFixed(0)} fps`, smooth.frameMs, FRAME_BUDGETS[level].frameMs)} ${level}${share}`
+      ? `${coloured(`${fps.toFixed(0)} fps`, fpsState(fps, FRAME_BUDGETS[level].frameMs))} ${level}${share}`
       : overlayLines(sample, level, smooth, label, drawn).join('\n');
   }
 

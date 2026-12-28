@@ -14,6 +14,8 @@ import type { Group } from 'three';
 import { DEBUG_HANDLES } from '../../debug';
 import { gameStore, type StashView } from '../../state/game-store';
 import { interactionStore, setAhead, setPromptTarget } from '../../state/interaction-store';
+import { guideMarker } from '../../ui/guide/guide-point';
+import { aheadBesideGuide } from './ahead';
 import { viewStore } from '../../state/view-store';
 import type { FloraMaterials } from '../flora/materials';
 import { createContainerView, type ContainerView } from './container-view';
@@ -254,7 +256,8 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
       downedLook(opts.session, gameStore.getState().localEntityId, look.downed);
       packsLook(look.packs);
       setPromptTarget(targets.pick(look));
-      if (on.settled) setAhead(targets.notice(look));
+      if (on.settled)
+        setAhead(aheadBesideGuide(targets.notice(look), guideMarker()?.look?.name ?? null));
       // Walking away from the camp stash closes it (the authority would refuse anyway, #38).
       if (look.stash && viewStore.getState().stashOpen) {
         const gap =
