@@ -8,7 +8,7 @@
  * all of the game world, so new content gets it without asking. The sun and the moon are directional
  * lights and are never touched. The limits are a uniform: no material needs a shader of its own.
  */
-import { type Material, type Object3D, ShaderChunk, Vector2 } from 'three';
+import { type Material, type Object3D, ShaderChunk, Vector2, type WebGLRenderer } from 'three';
 
 export interface LampCeiling {
   /** Light up to here is left alone (the fire from a few steps away). */
@@ -137,11 +137,30 @@ const isLit = (m: Material) => {
 };
 
 /**
+ * A surface of its own that levels lamps itself (the new look, `look-trial/material.ts`, #393): its
+ * direct light goes through `LtDirect`, which bends a lamp's light past a knee towards a cap, as
+ * `lampLevelled` does. Recognised by that bend in the finished shader, never by a material's name:
+ * one of its materials without it is still a fault.
+ */
+export const OWN_LEVELLING =
+  /#define RE_Direct LtDirect\b[\s\S]*min\( most, \d+(?:\.\d+)? \) \+ over \* \d+(?:\.\d+)? \/ \( \d+(?:\.\d+)? \+ over \)/;
+
+/** Whether a finished fragment shader levels lamps itself (`OWN_LEVELLING`). */
+export function levelsLampsItself(fragmentShader: string): boolean {
+  return OWN_LEVELLING.test(fragmentShader);
+}
+
+/**
  * The lit materials under `root` that a lamp could burn out: neither levelled nor exempt. Empty when
  * all is well. A shader can only be judged once it has compiled, so call it on a scene that has been
- * drawn; `uncompiled` names patched materials that were not.
+ * drawn; `uncompiled` names patched materials that were not. `finished` gives a material's finished
+ * fragment shader (null before it compiles): with it, a material that levels lamps itself
+ * (`levelsLampsItself`) is no gap.
  */
-export function lampCeilingGaps(root: Object3D): { gaps: string[]; uncompiled: string[] } {
+export function lampCeilingGaps(
+  root: Object3D,
+  finished?: (material: Material) => string | null,
+): { gaps: string[]; uncompiled: string[] } {
   const gaps = new Set<string>();
   const uncompiled = new Set<string>();
   root.traverse((o) => {
@@ -149,7 +168,13 @@ export function lampCeilingGaps(root: Object3D): { gaps: string[]; uncompiled: s
     if (!own) return;
     for (const m of Array.isArray(own) ? own : [own]) {
       if (!isLit(m) || exempt(m)) continue;
-      const done = compiled.get(m);
+      let done = compiled.get(m);
+      // Not patched here: it may level lamps in its own shader (the new look, #393), which only
+      // the finished shader shows.
+      if (done === undefined && finished) {
+        const source = finished(m);
+        done = source === null ? null : levelsLampsItself(source) ? true : undefined;
+      }
       if (done) continue;
       const path = [];
       for (let p: Object3D | null = o; p && path.length < 4; p = p.parent) {
@@ -161,4 +186,16 @@ export function lampCeilingGaps(root: Object3D): { gaps: string[]; uncompiled: s
     }
   });
   return { gaps: [...gaps], uncompiled: [...uncompiled] };
+}
+
+/**
+ * A material's finished fragment shader as the renderer compiled it, or null before it has (for
+ * `lampCeilingGaps`; the end-to-end tests only).
+ */
+export function finishedFragment(renderer: WebGLRenderer, material: Material): string | null {
+  const program = (
+    renderer.properties.get(material) as { currentProgram?: { fragmentShader?: WebGLShader } }
+  ).currentProgram;
+  const shader = program?.fragmentShader;
+  return shader ? renderer.getContext().getShaderSource(shader) : null;
 }

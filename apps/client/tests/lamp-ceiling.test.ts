@@ -205,3 +205,29 @@ describe('the lamp ceiling (#259)', () => {
     expect(lampCeilingOf(new MeshStandardMaterial())).toEqual(DEFAULT_LAMP_CEILING);
   });
 });
+
+describe('a surface that levels lamps itself (the new look, #393)', () => {
+  it('is no gap once its finished shader shows the bend; one without it still is', async () => {
+    const { trialMaterial } = await import('../src/scenes/look-trial/material');
+    const { levelsLampsItself } = await import('../src/engine/look/lamp-ceiling');
+    const stones = trialMaterial({ soft: 0.6 });
+    stones.name = 'stones';
+    // The same kind of surface, its direct light left as three has it.
+    const bare = new MeshStandardMaterial({ name: 'bare' });
+    // The new look's switch without the bend: still a fault.
+    const switched = new MeshStandardMaterial({ name: 'switched-only' });
+    const notYet = new MeshStandardMaterial({ name: 'not-yet' });
+    const scene = new Scene();
+    scene.add(...[stones, bare, switched, notYet].map((m) => mesh(m, m.name)));
+    const sources = new Map<Material, string | null>([
+      [stones, compile(stones).fragmentShader],
+      [bare, compile(bare).fragmentShader],
+      [switched, '#undef RE_Direct\n#define RE_Direct LtDirect\nvoid LtDirect() {}'],
+      [notYet, null],
+    ]);
+    expect(levelsLampsItself(sources.get(stones)!)).toBe(true);
+    const { gaps, uncompiled } = lampCeilingGaps(scene, (m) => sources.get(m) ?? null);
+    expect(gaps.map((g) => /"(.*)"/.exec(g)![1])).toEqual(['bare', 'switched-only']);
+    expect(uncompiled.map((g) => /"(.*)"/.exec(g)![1])).toEqual(['not-yet']);
+  });
+});

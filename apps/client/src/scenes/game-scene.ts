@@ -32,7 +32,7 @@ import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-came
 import type { Trunk } from '../characters/arm-stop';
 import { easeOpacity, EnemyFade, enemyOpacity, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
-import { isCharacter, lampCeilingGaps } from '../engine/look/lamp-ceiling';
+import { finishedFragment, isCharacter, lampCeilingGaps } from '../engine/look/lamp-ceiling';
 import { nearBlackObjects } from '../engine/look/shade-walk';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { aimLight, lightAhead } from '../characters/flashlight-aim';
@@ -1489,7 +1489,9 @@ export function createGameScene({
       if (DEBUG_HANDLES) {
         Object.assign(window, {
           // Lit materials a flashlight could burn out (#259): none.
-          __FCH_LAMPS__: { gaps: () => lampCeilingGaps(scene) },
+          __FCH_LAMPS__: {
+            gaps: () => lampCeilingGaps(scene, (m) => finishedFragment(renderer.three, m)),
+          },
           // Things drawn near black by day (#259): none. Characters are #281's.
           __FCH_SHADE__: {
             dark: (reach?: number, below?: number) =>
