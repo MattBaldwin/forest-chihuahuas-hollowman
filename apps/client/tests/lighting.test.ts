@@ -6,6 +6,7 @@ import {
   type MeshStandardMaterial,
   Object3D,
   PerspectiveCamera,
+  type PointLight,
   Scene,
   type ShaderMaterial,
   type SpotLight,
@@ -550,12 +551,13 @@ describe('FlashlightHold', () => {
 describe('the shadow in the viewer’s own beam (#413)', () => {
   it('leaves out whoever holds it and all they hold, whenever they took it up; nobody else', () => {
     const scene = new Scene();
-    const lighting = new SceneLighting(scene, { quality: QUALITY_PRESETS.MEDIUM });
+    const lighting = new SceneLighting(scene, { quality: QUALITY_PRESETS.HIGH });
     const camera = new PerspectiveCamera();
     seeHolders(camera);
     const [mine, theirs] = [true, false].map((local) => {
       const root = new Group();
       const body = new Mesh();
+      body.castShadow = true;
       root.add(new Group().add(body));
       castPointShadows(root);
       scene.add(root);
@@ -586,6 +588,21 @@ describe('the shadow in the viewer’s own beam (#413)', () => {
       expect(part.layers.test(camera.layers)).toBe(true);
     }
     expect(mine!.never.layers.mask).toBe(0);
+    // The other side of it: an enemy in the beam still throws a shadow there; and by a fire that
+    // throws shadows (High and Ultra) everybody does, the holder too.
+    const enemy = new Mesh();
+    enemy.castShadow = true;
+    castPointShadows(enemy);
+    expect(enemy.layers.test(own)).toBe(true);
+    const fires: PointLight[] = [];
+    scene.traverse((o) => {
+      const light = o as PointLight;
+      if (light.isPointLight && light.castShadow) fires.push(light);
+    });
+    expect(fires.length).toBeGreaterThan(0);
+    for (const fire of fires)
+      for (const part of [mine!.body, theirs!.body, enemy])
+        expect(part.layers.test(fire.shadow.camera.layers)).toBe(true);
     lighting.dispose();
   });
 });

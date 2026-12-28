@@ -12,10 +12,12 @@ The look trial, Medium, night, with the phone's own lights (`GPU=1`), upright, r
   come after it.
 - `run-back.mp4`: running towards the camera.
 - `fight.mp4`: three swings at a Hollowed. The dark stripes beyond the Hollowed are their shadow.
-- `swing-upright.mp4`, `swing-sideways.mp4`: the three blows with nobody near.
+- `swing-upright.mp4`, `swing-sideways.mp4`: the three blows with nobody near, every frame.
+- `swing-bare-hands.mp4`: the same without a club, the lamp in the right hand.
 - `swing-before-after.jpg`: the same four moments of the blows. Above, before: the player's own arm,
   back and club stood in the lamp's shadow map and cut the beam along a straight edge. Below, after:
-  the holder and what they hold are left out of that one shadow. The fire and the sun still throw it.
+  the holder and what they hold are left out of that one shadow. The sun and moon still throw it, and so
+  do fires on High and Ultra (on Medium no fire throws shadows, before or after).
 - `towards-the-camera.jpg`: one full-size frame of a run towards the camera at a dark place, away
   from the fire: the darkest this gets.
 
