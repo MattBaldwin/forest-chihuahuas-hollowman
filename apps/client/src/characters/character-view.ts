@@ -63,6 +63,7 @@ import { applyAppearance } from './appearance';
 import { BodySphere } from './body-sphere';
 import { IN_THE_WAY, setGhost } from './ghost-rim';
 import { Opening } from './opening';
+import { Sway } from './sway';
 import { StandsOff } from './stands-off';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { findSoles, GroundContact, type GroundAt } from './ground-contact';
@@ -345,6 +346,8 @@ export class CharacterView {
   private readonly stickStop: StickStop | null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
+  /** It sways while it waits (`swayAs`). */
+  private sway: Sway | null = null;
   /** Struck down, its shade lies under it. */
   private readonly lies: Lies | null;
   /**
@@ -549,6 +552,15 @@ export class CharacterView {
     }
     const action = this.combatActions[i]!;
     action.setEffectiveTimeScale(fitRate(action.getClip().duration, ms));
+  }
+
+  /** From now on it sways from side to side while it stands and waits; `seed`: not in step with others. */
+  swayAs(seed: number): void {
+    const { trunk } = this;
+    if (!trunk || this.sway) return;
+    let back: Object3D | null = trunk.head;
+    while (back?.parent && !back.parent.name.startsWith('Hips')) back = back.parent;
+    if (back?.parent) this.sway = new Sway(this.root, back, trunk.head, seed);
   }
 
   /** A blow landed without a stagger: a short flinch over whatever is playing. */
@@ -1090,6 +1102,10 @@ export class CharacterView {
     this.swings?.carry();
     this.swings?.apply();
     this.joins.update(dt);
+    this.sway?.update(
+      input.speed < 0.2 && (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing,
+      dt,
+    );
     // (After the joins: they would hold it back at first, and then hurry.)
     if (this.trunk) this.trunk.speed = input.speed;
     if (this.swings?.goesFurther)

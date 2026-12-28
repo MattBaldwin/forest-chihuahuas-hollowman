@@ -625,6 +625,7 @@ export function createGameScene({
       const view = new PlayerView(rigs);
       view.groundAt = groundAt;
       view.bodiesNear = () => foesOf(id);
+      if (!isPlayer) view.waits = id;
       view.swingAim = (strike, closing, keep) =>
         aimStrike(
           strike,
@@ -1558,6 +1559,7 @@ export function createGameScene({
         }
         const dogs = wilds.values();
         for (let i = 0; i < dogs.length; i++) shadows.add(dogs[i]!.footprint(footprint, groundAt));
+        combat?.addShades(shadows, footprint);
         shadows.end();
       }
       world?.update(eye);

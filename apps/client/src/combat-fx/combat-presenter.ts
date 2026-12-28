@@ -54,6 +54,7 @@ import {
   shakeOffset,
 } from './impact-feel';
 import { ParticlePool } from './particles';
+import type { Footprint } from '../engine/contact-shadows';
 import { FlyingPiece } from './flying-piece';
 import { buildSeveredPiece, findBone } from './severed-parts';
 import type { Announced } from './swing-for';
@@ -1392,6 +1393,11 @@ export class CombatPresenter {
     p?.group.removeFromParent();
   }
 
+  /** The shade under each severed part. */
+  addShades(shades: { add(f: Footprint): void }, out: Footprint): void {
+    for (const piece of this.pieces) shades.add(piece.footprint(out, this.options.groundAt));
+  }
+
   /** Advance every effect; call once a frame, after the fighters are drawn. */
   update(dt: number, camera: Camera): void {
     this.clock += dt;
@@ -1459,7 +1465,7 @@ export class CombatPresenter {
         this.removePiece(i);
         continue;
       }
-      if (p.update(dt, this.options.groundAt)) {
+      if (p.update(dt, this.options.groundAt, this.eye)) {
         const at = p.group.position;
         this.decals.add(at.x, at.z, 0.12, this.groundBlood, p.age * 7, 0.08);
       }

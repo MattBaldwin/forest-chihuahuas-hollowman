@@ -13,7 +13,24 @@
     rgb(60 6 6 / 55%) 85%,
     rgb(30 2 2 / 80%) 100%
   );
-  animation: pulse 2.4s ease-in-out infinite;
+  animation:
+    comes 1s ease-in backwards,
+    pulse 2.4s ease-in-out 1s infinite;
+}
+
+/*
+ * The blow and the fall are seen first (#372): the edge darkens while the body goes down, and the card
+ * comes once it lies. With the card in the picture of the blow, the player read "down" over someone who
+ * still stood.
+ */
+.down {
+  animation: comes 0.3s ease-out 0.9s backwards;
+}
+
+@keyframes comes {
+  from {
+    opacity: 0;
+  }
 }
 
 @keyframes pulse {
@@ -25,6 +42,11 @@
 @media (prefers-reduced-motion: reduce) {
   .vignette {
     animation: none;
+  }
+
+  /* It still waits, and then is simply there. */
+  .down {
+    animation-duration: 1ms;
   }
 }
 

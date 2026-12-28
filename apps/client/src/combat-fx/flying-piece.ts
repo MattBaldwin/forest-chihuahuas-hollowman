@@ -5,10 +5,14 @@
  * (It stopped as it came down before, on its cut end: an arm stood up out of the grass like a
  * stake until it was cleared away.)
  *
+ * It comes to lie across the view: an arm that pointed away from the camera was drawn so short that it
+ * seemed to stand on its blood, though it lay flat. And it has a shade of its own underneath.
+ *
  * A few outermost points stand for its shape, found once as it comes off. Allocates nothing
  * while it moves.
  */
 import { type Group, type Mesh, Quaternion, Vector3 } from 'three';
+import type { Footprint } from '../engine/contact-shadows';
 
 const GRAVITY = 9.8;
 /** Slower than this (m/s, down) it stays down; else it springs back by these shares. */
@@ -23,6 +27,9 @@ const TOPPLES = 90;
 const TOPPLES_AT_MOST = 12;
 /** One that slides on as it lies down loses this share of its pace a second (1/s). */
 const GRIPS = 14;
+/** It may lie this far off square to the look (rad), and swings there this fast as it topples (rad/s). */
+const OFF_SQUARE = 0.6;
+const SWINGS = 9;
 
 /** The directions its outermost points are taken in: evenly over the faces of a cube. */
 const STEPS = [-2, -1, 0, 1, 2];
@@ -52,6 +59,8 @@ export class FlyingPiece {
   private readonly width = new Vector3();
   /** Straight out of the ground under it. */
   private readonly out = new Vector3(0, 1, 0);
+  /** Half its length and half its width as it lies (m). */
+  private readonly half = [0.1, 0.1];
   private down = false;
   private topples = 0;
 
@@ -83,6 +92,10 @@ export class FlyingPiece {
     const [a, b, c] = [size.x, size.y, size.z];
     const longest = Math.max(a, b, c);
     const next = a + b + c - longest - Math.min(a, b, c);
+    if (Number.isFinite(longest)) {
+      this.half[0] = longest / 2;
+      this.half[1] = next / 2;
+    }
     if (this.hull.length > 0 && longest > next * LONG) {
       const only = (n: number) => new Vector3(+(a === n), +(b === n), +(c === n));
       this.length = only(longest);
@@ -109,8 +122,32 @@ export class FlyingPiece {
     return low;
   }
 
-  /** One frame on. True as it strikes the ground and springs back. */
-  update(dt: number, groundAt: (x: number, z: number) => number): boolean {
+  /** Where its shade lies on the ground under it. */
+  footprint(out: Footprint, groundAt: (x: number, z: number) => number): Footprint {
+    const { group, half } = this;
+    // (Its origin is the joint it came off at: the middle of it is what has a shade.)
+    p.set(0, 0, 0);
+    for (const h of this.hull) p.add(h);
+    p.multiplyScalar(1 / Math.max(1, this.hull.length)).multiply(group.scale);
+    p.applyQuaternion(group.quaternion).add(group.position);
+    const ground = groundAt(p.x, p.z);
+    long.copy(this.length ?? this.width).applyQuaternion(group.quaternion);
+    const flat = Math.hypot(long.x, long.z);
+    const size = Math.abs(group.scale.x);
+    out.x = p.x;
+    out.z = p.z;
+    out.ground = ground;
+    out.radius = Math.max(0.05, half[1]! * size);
+    out.long = this.length ? 1 + (half[0]! / half[1]! - 1) * flat : 1;
+    out.alongX = flat > 1e-3 ? long.x / flat : 0;
+    out.alongZ = flat > 1e-3 ? long.z / flat : 1;
+    out.height = Math.max(0, group.position.y + this.lowest() - ground);
+    out.shown = 1;
+    return out;
+  }
+
+  /** One frame on, seen from `eye`. True as it strikes the ground and springs back. */
+  update(dt: number, groundAt: (x: number, z: number) => number, eye?: Vector3): boolean {
     this.age += dt;
     if (this.resting) return false;
     const { group, v, spin } = this;
@@ -122,7 +159,8 @@ export class FlyingPiece {
       at.x += v.x * dt;
       at.z += v.z * dt;
       this.feel(groundAt);
-      const lies = this.topple(dt);
+      const square = !eye || this.square(eye, dt);
+      const lies = this.topple(dt) && square;
       const ground = groundAt(at.x, at.z);
       if (Number.isFinite(ground)) at.y = ground - this.lowest();
       this.resting = lies && Math.hypot(v.x, v.z) < 0.05;
@@ -157,6 +195,24 @@ export class FlyingPiece {
     v.z *= DRAGS;
     spin.multiplyScalar(SPINS_ON);
     return true;
+  }
+
+  /** Swing it round towards square to the look from `eye`. True once it is near enough. */
+  private square(eye: Vector3, dt: number): boolean {
+    if (!this.length) return true;
+    const { position, quaternion } = this.group;
+    const lx = position.x - eye.x;
+    const lz = position.z - eye.z;
+    long.copy(this.length).applyQuaternion(quaternion);
+    // The angle between its length and the look on the ground, either end first: a quarter turn is square.
+    let along = Math.atan2(long.x * lz - long.z * lx, long.x * lx + long.z * lz);
+    if (along > Math.PI / 2) along -= Math.PI;
+    if (along < -Math.PI / 2) along += Math.PI;
+    const short = Math.PI / 2 - OFF_SQUARE - Math.abs(along);
+    if (short <= 1e-3) return true;
+    const by = Math.min(short, SWINGS * dt);
+    quaternion.premultiply(q.setFromAxisAngle(this.out, along < 0 ? -by : by));
+    return short <= by;
   }
 
   /** Turn it down on to its long, flat side, faster as it goes. True once it lies. */
