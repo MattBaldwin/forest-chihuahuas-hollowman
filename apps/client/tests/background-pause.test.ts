@@ -14,6 +14,8 @@ import {
 import {
   batchGameState,
   bindSessionControls,
+  changedSlices,
+  gameStateNow,
   gameStore,
   onGameEvents,
   pauseReasonsNow,
@@ -251,5 +253,64 @@ describe('one publish for a backlog (#406)', () => {
     expect(gameStore.getState().tick).toBe(20);
     expect(gameStore.getState().recentEvents.length).toBeGreaterThanOrEqual(1);
     expect(heard).toHaveLength(20);
+  });
+
+  it('the state now includes the open batch, the same object between writes', () => {
+    resetGameState();
+    expect(gameStateNow()).toBe(gameStore.getState());
+    batchGameState(() => {
+      publishGameState({ tick: 7 });
+      const a = gameStateNow();
+      expect(a.tick).toBe(7);
+      expect(gameStore.getState().tick).not.toBe(7);
+      // Nothing written since: React would see the same object.
+      expect(gameStateNow()).toBe(a);
+      publishGameState({ tick: 8 });
+      expect(gameStateNow()).not.toBe(a);
+      expect(gameStateNow().tick).toBe(8);
+    });
+    expect(gameStateNow()).toBe(gameStore.getState());
+    expect(gameStore.getState().tick).toBe(8);
+  });
+
+  it('changed slices are found against the open batch: a value put back is put back', () => {
+    resetGameState();
+    const before = gameStore.getState().entities;
+    const other = { ...before };
+    // Snapshot one changes the entities; snapshot two, in the same backlog, has the old ones
+    // again. Against the store alone, the second looked unchanged and was dropped.
+    batchGameState(() => {
+      publishGameState(changedSlices(gameStateNow(), { entities: other }));
+      publishGameState(changedSlices(gameStateNow(), { entities: before }));
+    });
+    expect(gameStore.getState().entities).toBe(before);
+  });
+
+  it('an entity added and acting in one batch: its listener finds it in the store', () => {
+    resetGameState();
+    const found: boolean[] = [];
+    let writesBefore = 0;
+    const offStore = gameStore.subscribe(() => writesBefore++);
+    const off = onGameEvents(() => {
+      found.push(gameStore.getState().entities[42] !== undefined);
+    });
+    batchGameState(() => {
+      publishGameState({ entities: { 42: { id: 42 } as never } });
+      publishEvents([{ type: 'PHASE_SYNC', tick: 1, phase: 'DAY', entityId: 42 } as never]);
+      // Not yet: the listener hears it once the batch is in the store.
+      expect(found).toEqual([]);
+    });
+    off();
+    offStore();
+    expect(found).toEqual([true]);
+    expect(writesBefore).toBe(1);
+  });
+
+  it('outside a batch, event listeners hear at once, as before', () => {
+    const heard: number[] = [];
+    const off = onGameEvents((e) => heard.push(e.length));
+    publishEvents([{ type: 'PHASE_SYNC', tick: 1, phase: 'DAY' } as never]);
+    off();
+    expect(heard).toEqual([1]);
   });
 });
