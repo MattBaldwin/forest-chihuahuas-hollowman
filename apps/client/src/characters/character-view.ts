@@ -45,6 +45,7 @@ import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
 import { BodyPace } from './body-pace';
 import { HeadPace } from './head-pace';
+import { Lies } from './lies';
 import { StickPace } from './stick-pace';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
@@ -344,6 +345,8 @@ export class CharacterView {
   private readonly stickStop: StickStop | null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
+  /** Struck down, it lies on the ground as it is. */
+  private readonly lies: Lies | null;
   /**
    * Every bone, and its animated pose (position xyz, quaternion xyzw) as the mixer left it last
    * frame. three's mixer only writes a bone whose animated value changed since the frame before,
@@ -508,6 +511,7 @@ export class CharacterView {
             ...(limbs.every((l) => l.every(Boolean)) ? { legs: limbs as unknown as Leg[] } : {}),
           }
         : null;
+    this.lies = this.trunk && new Lies(model, this.trunk.hips, this.trunk.head);
     this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
     this.weights[LOCOMOTION_STATES.indexOf('idle')] = 1;
     this.actions.idle.setEffectiveWeight(1);
@@ -1200,6 +1204,7 @@ export class CharacterView {
       this.bodyContact[this.combatIndex] === true &&
       this.combatWeight > 0.5;
     this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt, authored);
+    this.lies?.update(input.action === 'DEFEATED' && !airborne, this.groundAt, dt);
     if (!airborne) {
       let planted = 0;
       for (let i = 0; i < STATE_COUNT; i++) planted += this.plants[i]! * this.weights[i]!;
@@ -1248,7 +1253,9 @@ export class CharacterView {
       out.height = Number.POSITIVE_INFINITY;
       return out;
     }
-    return this.contact.footprint(this.model, this.groundAt, this.drawnMode === 'AIRBORNE', out);
+    this.contact.footprint(this.model, this.groundAt, this.drawnMode === 'AIRBORNE', out);
+    this.lies?.footprint(this.groundAt, out);
+    return out;
   }
 
   /** The model's ground-contact offset this frame (metres; for tests and debugging). */

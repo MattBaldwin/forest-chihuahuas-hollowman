@@ -42,6 +42,10 @@ export interface Footprint {
   /** The ground's rise per metre along x and z there (level when omitted): the blob lies on it. */
   slopeX?: number;
   slopeZ?: number;
+  /** How much longer than wide it is (1 when omitted), and which way that is (world). */
+  long?: number;
+  alongX?: number;
+  alongZ?: number;
   /** Half the footprint's width (metres), before the blob's soft edge. */
   radius: number;
   /** How far the caster's lowest point is above the ground (metres; ≤ 0 standing on it). */
@@ -110,6 +114,8 @@ function blobTexture(): DataTexture {
 }
 
 const UP = new Vector3(0, 1, 0);
+const FACE = new Vector3(0, 0, 1);
+const ROUND = new Quaternion();
 const FLAT = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
 
 /** The pool of every character's contact shadow. */
@@ -195,6 +201,12 @@ export class ContactShadows {
     // `||`: no slope is known at the edge of the loaded ground (NaN).
     this.up.set(-(f.slopeX || 0), 1, -(f.slopeZ || 0)).normalize();
     this.turn.setFromUnitVectors(UP, this.up).multiply(FLAT);
+    const long = f.long ?? 1;
+    if (long > 1) {
+      // The plane's own x runs along the body (it lies on its back, so round it turns by z).
+      this.turn.multiply(ROUND.setFromAxisAngle(FACE, Math.atan2(-(f.alongZ ?? 0), f.alongX ?? 0)));
+      this.s.x *= long;
+    }
     this.m.compose(this.p, this.turn, this.s);
     this.mesh.setMatrixAt(i, this.m);
     this.color.setXYZ(i, k, k, k);

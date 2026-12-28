@@ -1,0 +1,457 @@
+/**
+ * The fall of one struck down (#310), authored on each body at load. The pack's own fall knelt
+ * bolt upright for a second, tipped over like a board in a tenth of one, and kicked its shins up
+ * once it lay there. A body that gives way comes down in pieces instead, each where the one before
+ * it landed: the knees, a hip, a shoulder, the head, with a small bounce, and an arm that knows
+ * nothing of it and arrives last.
+ *
+ * It goes over to the right and forward. Limbs are given as the way each points, so where they lie
+ * is where they were put on every body; `groundToBody` then keeps the lowest point on the ground.
+ */
+import {
+  AnimationClip,
+  type Bone,
+  Matrix4,
+  type Object3D,
+  Quaternion,
+  QuaternionKeyframeTrack,
+  Vector3,
+  VectorKeyframeTrack,
+} from 'three';
+import { bone, GaitBuilder, QUATERNIUS_GAIT_BONES, setWorldQuaternion } from './gait';
+import { smoothKeys } from './swing';
+
+export const FALL_CLIP = 'fall down';
+
+/** Which way it goes over, right of straight ahead (radians). */
+const GOES_OVER = Math.PI / 4;
+const FPS = 30;
+
+/** The way a bone points: along the way the body goes over, up, and to the side the belly faces. */
+type Way = readonly [over: number, up: number, side: number];
+
+/** One moment of the fall. */
+interface Key {
+  /** Seconds in. */
+  t: number;
+  /** Over from upright (degrees): the pelvis, the chest and the head. */
+  over: readonly [pelvis: number, chest: number, head: number];
+  /** Turned about the body's own length, belly up (+) or down (degrees): the same three. */
+  turned: readonly [pelvis: number, chest: number, head: number];
+  /** Thigh and shin, upper arm and forearm of each side, left (which ends on top) then right. */
+  legs: readonly [readonly [Way, Way], readonly [Way, Way]];
+  arms: readonly [readonly [Way, Way], readonly [Way, Way]];
+  /** How far the feet point away from the shins (degrees; 90: standing flat). */
+  feet: readonly [left: number, right: number];
+}
+
+const KEYS: readonly Key[] = [
+  {
+    t: 0,
+    over: [2, 4, 4],
+    turned: [0, 0, 0],
+    legs: [
+      [
+        [0.12, -1, 0.1],
+        [-0.16, -1, -0.14],
+      ],
+      [
+        [0.1, -1, 0.1],
+        [-0.14, -1, -0.14],
+      ],
+    ],
+    arms: [
+      [
+        [-0.2, -1, 0.05],
+        [0.05, -1, 0.35],
+      ],
+      [
+        [0.05, -1, -0.2],
+        [0.35, -1, 0.05],
+      ],
+    ],
+    feet: [80, 80],
+  },
+  // The knees give, and the head drops before anything else does.
+  {
+    t: 0.17,
+    over: [6, 14, 34],
+    turned: [0, 0, 0],
+    legs: [
+      [
+        [0.42, -0.8, 0.44],
+        [-0.5, -0.78, -0.4],
+      ],
+      [
+        [0.48, -0.78, 0.4],
+        [-0.5, -0.72, -0.5],
+      ],
+    ],
+    arms: [
+      [
+        [-0.3, -1, 0.1],
+        [-0.1, -1, 0.3],
+      ],
+      [
+        [-0.1, -1, -0.25],
+        [0.15, -1, 0],
+      ],
+    ],
+    feet: [70, 66],
+  },
+  // On the right knee, a moment later on the left.
+  {
+    t: 0.34,
+    over: [16, 26, 48],
+    turned: [0, -4, 0],
+    legs: [
+      [
+        [0.44, -0.72, 0.56],
+        [-0.7, -0.44, -0.58],
+      ],
+      [
+        [0.42, -0.78, 0.46],
+        [-0.72, -0.26, -0.64],
+      ],
+    ],
+    arms: [
+      [
+        [-0.42, -0.85, 0.3],
+        [-0.3, -0.95, 0.35],
+      ],
+      [
+        [-0.1, -0.98, -0.2],
+        [0.1, -0.98, 0.1],
+      ],
+    ],
+    feet: [40, 30],
+  },
+  // Off the knees and down on the hip; the hand on that side goes out for the ground.
+  {
+    t: 0.56,
+    over: [58, 44, 40],
+    turned: [16, 4, 0],
+    legs: [
+      [
+        [0.16, -0.52, 0.84],
+        [-0.8, -0.4, -0.5],
+      ],
+      [
+        [-0.02, -0.52, 0.85],
+        [-0.8, -0.14, -0.58],
+      ],
+    ],
+    arms: [
+      [
+        [-0.45, -0.35, 0.82],
+        [-0.25, -0.5, 0.85],
+      ],
+      [
+        [0.4, -0.86, 0.1],
+        [0.66, -0.66, 0.36],
+      ],
+    ],
+    feet: [30, 24],
+  },
+  // The shoulder: the arm under it gives way at once.
+  {
+    t: 0.76,
+    over: [84, 82, 64],
+    turned: [18, -4, -6],
+    legs: [
+      [
+        [0.06, -0.26, 0.96],
+        [-0.86, -0.34, -0.4],
+      ],
+      [
+        [-0.3, -0.12, 0.95],
+        [-0.86, -0.05, -0.5],
+      ],
+    ],
+    arms: [
+      [
+        [-0.18, 0.1, 0.98],
+        [0, 0.3, 0.95],
+      ],
+      [
+        [0.62, -0.24, 0.74],
+        [0.9, -0.14, 0.4],
+      ],
+    ],
+    feet: [34, 24],
+  },
+  // The head, as the chest comes up off the ground again by a hand's breadth.
+  {
+    t: 0.86,
+    over: [88, 79, 88],
+    turned: [16, -8, -14],
+    legs: [
+      [
+        [0.02, -0.3, 0.95],
+        [-0.88, -0.27, -0.38],
+      ],
+      [
+        [-0.4, -0.08, 0.91],
+        [-0.9, -0.03, -0.42],
+      ],
+    ],
+    arms: [
+      [
+        [-0.1, -0.12, 0.98],
+        [0.2, 0.22, 0.95],
+      ],
+      [
+        [0.6, -0.12, 0.78],
+        [0.92, -0.08, 0.38],
+      ],
+    ],
+    feet: [38, 26],
+  },
+  // Down for good, and the loose arm drops over in front.
+  {
+    t: 1,
+    over: [89, 88, 92],
+    turned: [12, -14, -22],
+    legs: [
+      [
+        [-0.03, -0.33, 0.94],
+        [-0.93, -0.15, -0.34],
+      ],
+      [
+        [-0.5, -0.06, 0.86],
+        [-0.94, -0.03, -0.34],
+      ],
+    ],
+    arms: [
+      [
+        [0, -0.28, 0.96],
+        [0.32, 0.12, 0.94],
+      ],
+      [
+        [0.58, -0.1, 0.8],
+        [0.93, -0.06, 0.36],
+      ],
+    ],
+    feet: [44, 30],
+  },
+  {
+    t: 1.13,
+    over: [90, 88, 93],
+    turned: [10, -16, -24],
+    legs: [
+      [
+        [-0.06, -0.33, 0.94],
+        [-0.95, -0.1, -0.3],
+      ],
+      [
+        [-0.55, -0.06, 0.83],
+        [-0.96, -0.03, -0.28],
+      ],
+    ],
+    arms: [
+      [
+        [0.03, -0.57, 0.82],
+        [0.42, -0.1, 0.9],
+      ],
+      [
+        [0.57, -0.1, 0.81],
+        [0.94, -0.05, 0.34],
+      ],
+    ],
+    feet: [48, 34],
+  },
+  // It settles.
+  {
+    t: 1.35,
+    over: [90, 89, 93],
+    turned: [8, -18, -26],
+    legs: [
+      [
+        [-0.06, -0.33, 0.94],
+        [-0.95, -0.1, -0.3],
+      ],
+      [
+        [-0.55, -0.06, 0.83],
+        [-0.96, -0.03, -0.28],
+      ],
+    ],
+    arms: [
+      [
+        [0.04, -0.56, 0.82],
+        [0.46, -0.1, 0.88],
+      ],
+      [
+        [0.57, -0.1, 0.81],
+        [0.94, -0.05, 0.34],
+      ],
+    ],
+    feet: [48, 34],
+  },
+];
+
+/** A joint bears no weight once it is this much above the lowest (model units, to 1/e). */
+const RESTS = 0.03;
+/**
+ * How much of what rests on the ground stays put as the body goes over it; the rest slides back,
+ * or the body would lie 0.65 m from where the game has it.
+ */
+const STAYS = 0.6;
+const RAD = Math.PI / 180;
+const Y = new Vector3(0, 1, 0);
+
+class FallBuilder extends GaitBuilder {
+  fall(name: string): AnimationClip {
+    const times = KEYS.map((k) => k.t);
+    const curve = (of: (k: Key) => number) => smoothKeys(times, KEYS.map(of));
+    const three = (of: (k: Key) => readonly number[]) =>
+      [0, 1, 2].map((i) => curve((k) => of(k)[i]!));
+    const over = three((k) => k.over);
+    const turned = three((k) => k.turned);
+    const limb = (of: (k: Key) => readonly [Way, Way]) =>
+      [0, 1].map((part) => three((k) => of(k)[part]!));
+    const legs = [0, 1].map((i) => limb((k) => k.legs[i]!));
+    const arms = [0, 1].map((i) => limb((k) => k.arms[i]!));
+    const feet = [0, 1].map((i) => curve((k) => k.feet[i]!));
+
+    const ahead = new Vector3(-Math.sin(GOES_OVER), 0, Math.cos(GOES_OVER));
+    const side = new Vector3(Math.cos(GOES_OVER), 0, Math.sin(GOES_OVER));
+    const axis = Y.clone().cross(ahead);
+    const wayAt = (way: ((t: number) => number)[], t: number) =>
+      new Vector3()
+        .addScaledVector(ahead, way[0]!(t))
+        .addScaledVector(Y, way[1]!(t))
+        .addScaledVector(side, way[2]!(t))
+        .normalize();
+
+    const n = Math.round(times[times.length - 1]! * FPS);
+    const at = [...Array(n + 1).keys()].map((f) => f / FPS);
+    const quats = this.all.map(() => [] as number[]);
+    const moving: Bone[] = [this.hips, ...this.riders];
+    const places = moving.map(() => [] as number[]);
+    // What the body rests on, and how far it has gone since because that stays where it is.
+    const rests = [...this.bones.legs.flat(), ...this.bones.arms.map((names) => names[0])].map(
+      (name) => bone(this.model, name),
+    );
+    let before: Vector3[] | null = null;
+    const gone = new Vector3();
+    for (const t of at) {
+      this.reset();
+      const turn = (o: number, w: number) =>
+        new Quaternion()
+          .setFromAxisAngle(axis, o * RAD)
+          .multiply(new Quaternion().setFromAxisAngle(Y, w * RAD));
+      const trunk = [0, 1, 2].map((i) => turn(over[i]!(t), turned[i]!(t)));
+      const put = (b: Bone, q: Quaternion) => {
+        setWorldQuaternion(b, q.clone().multiply(this.neutralWorld.get(b)!));
+        b.updateMatrixWorld(true);
+      };
+      put(this.hips, trunk[0]!);
+      this.placeHips(this.restHip);
+      const spine = this.bones.spine.map((name) => bone(this.model, name));
+      spine.forEach((b, i) => {
+        put(b, trunk[0]!.clone().slerp(trunk[1]!, (i + 1) / spine.length));
+      });
+      put(bone(this.model, this.bones.neck), trunk[1]!.clone().slerp(trunk[2]!, 0.5));
+      put(bone(this.model, this.bones.head), trunk[2]!);
+      this.bones.legs.forEach((names, i) => {
+        const [thigh, shin, foot] = names.map((name) => bone(this.model, name));
+        const [upper, lower] = legs[i]!.map((way) => wayAt(way, t));
+        this.point(thigh!, shin!, foot!, upper!, lower!, 1);
+        // The foot goes on from the shin, more or less bent.
+        const bend = new Quaternion().setFromAxisAngle(
+          new Vector3().crossVectors(upper!, lower!).normalize(),
+          (90 - feet[i]!(t)) * RAD,
+        );
+        const shinTurn = shin!
+          .getWorldQuaternion(new Quaternion())
+          .multiply(this.neutralWorld.get(shin!)!.clone().invert());
+        put(foot!, bend.multiply(shinTurn));
+      });
+      this.bones.arms.forEach((names, i) => {
+        const [upperArm, foreArm, hand] = names.map((name) => bone(this.model, name));
+        const [upper, lower] = arms[i]!.map((way) => wayAt(way, t));
+        this.point(upperArm!, foreArm!, hand!, upper!, lower!, -1);
+        this.curlFingers(i, 0.5);
+      });
+      const now = rests.map((b) => b.getWorldPosition(new Vector3()));
+      const low = Math.min(...now.map((p) => p.y));
+      let sum = 0;
+      const slid = new Vector3();
+      now.forEach((p, i) => {
+        const w = Math.exp((low - p.y) / RESTS);
+        sum += w;
+        if (before) slid.addScaledVector(p.clone().sub(before[i]!), w);
+      });
+      gone.sub(slid.multiplyScalar(STAYS / sum).setY(0));
+      before = now;
+      this.placeHips(this.restHip.clone().add(gone));
+      this.all.forEach((b, i) => quats[i]!.push(...b.quaternion.toArray()));
+      moving.forEach((b, i) => places[i]!.push(...b.position.toArray()));
+    }
+    this.reset();
+    return new AnimationClip(name, at[n]!, [
+      ...this.all.map((b, i) => new QuaternionKeyframeTrack(`${b.name}.quaternion`, at, quats[i]!)),
+      ...moving.map((b, i) => new VectorKeyframeTrack(`${b.name}.position`, at, places[i]!)),
+    ]);
+  }
+
+  /**
+   * Point a limb's two bones their ways, the joint between them bending the only way it can.
+   * `bends`: 1 for a knee (the shin goes back), -1 for an elbow (the forearm comes forward).
+   */
+  private point(
+    first: Bone,
+    second: Bone,
+    end: Bone,
+    upper: Vector3,
+    lower: Vector3,
+    bends: 1 | -1,
+  ): void {
+    const hinge = new Vector3().crossVectors(upper, lower).multiplyScalar(bends).normalize();
+    const places = this.neutralPlaces(first, second, end);
+    const aim = (b: Bone, from: Vector3, to: Vector3, way: Vector3) => {
+      const was = frame(to.clone().sub(from).normalize(), new Vector3(1, 0, 0));
+      const turn = frame(way, hinge).multiply(was.invert());
+      setWorldQuaternion(b, turn.multiply(this.neutralWorld.get(b)!));
+      b.updateMatrixWorld(true);
+    };
+    aim(first, places[0]!, places[1]!, upper);
+    aim(second, places[1]!, places[2]!, lower);
+  }
+
+  private readonly stood = new Map<Bone, Vector3>();
+  /** Where bones are in the pose the body stands in. */
+  private neutralPlaces(...bones: Bone[]): Vector3[] {
+    if (bones.some((b) => !this.stood.has(b))) {
+      const now = this.all.map((b) => [b.position.clone(), b.quaternion.clone()] as const);
+      this.reset();
+      this.model.updateMatrixWorld(true);
+      for (const b of this.all) this.stood.set(b, b.getWorldPosition(new Vector3()));
+      this.all.forEach((b, i) => {
+        b.position.copy(now[i]![0]);
+        b.quaternion.copy(now[i]![1]);
+      });
+      this.model.updateMatrixWorld(true);
+    }
+    return bones.map((b) => this.stood.get(b)!.clone());
+  }
+}
+
+/** The turn to a frame whose first axis points `way` and whose second is `hinge`, squared to it. */
+function frame(way: Vector3, hinge: Vector3): Quaternion {
+  const h = hinge.clone().addScaledVector(way, -hinge.dot(way)).normalize();
+  return new Quaternion().setFromRotationMatrix(
+    new Matrix4().makeBasis(way, h, new Vector3().crossVectors(way, h)),
+  );
+}
+
+/** The fall for a model (its pose is put back). */
+export function buildFall(
+  model: Object3D,
+  options: ConstructorParameters<typeof GaitBuilder>[2],
+): AnimationClip {
+  const builder = new FallBuilder(model, QUATERNIUS_GAIT_BONES, options);
+  const clip = builder.fall(FALL_CLIP);
+  builder.dispose();
+  return clip;
+}
