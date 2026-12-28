@@ -835,6 +835,7 @@ export function createGameScene({
               },
               target: look.post.sceneTarget,
               pause: step,
+              shapes: !!trial,
             });
             warm = await (guard ? guard.race(warming) : warming);
           } finally {

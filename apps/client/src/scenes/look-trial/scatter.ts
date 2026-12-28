@@ -1,4 +1,5 @@
 import {
+  type BufferAttribute,
   BufferGeometry,
   type Camera,
   Frustum,
@@ -143,6 +144,8 @@ interface Row {
   /** Its cells, nearest first as seen from `from`. Without `nearFirst` they stay as they are. */
   order: Cell[];
   from: Vector3;
+  /** What each of `meshes` lists now, cell by cell. */
+  listed: Cell[][];
   cast: Int8Array;
 }
 /**
@@ -314,6 +317,7 @@ export class Scatter {
       drawn: new Int8Array(list.length).fill(NEVER),
       order: [...list],
       from: new Vector3(Infinity),
+      listed: [],
       cast: new Int8Array(list.length).fill(NEVER),
     });
   }
@@ -620,11 +624,11 @@ export class Scatter {
       list.forEach((c, i) => {
         if (cast[i] !== lamp) return;
         const d = this.close(crop, c);
+        const shade = [there(d, crop.castWithin), there(d, LAMP_REACH), 0].map(Math.fround);
         for (const m of casters) {
-          copy(crop, c, m, at);
+          copy(crop, c, m, at, false);
           // A stand-in has no colour to show: its place says how much of the shadow is there.
-          for (let k = at; k < at + c.count; k++)
-            m.instanceColor!.setXYZ(k, there(d, crop.castWithin), there(d, LAMP_REACH), 0);
+          for (let k = at; k < at + c.count; k++) write(m.instanceColor!, shade, k);
         }
         at += c.count;
       });
@@ -634,7 +638,7 @@ export class Scatter {
       m.userData.casting = casting;
       m.userData.near = near;
       m.visible = casting > 0;
-      upload(m, casting);
+      upload(m);
     }
   }
 
@@ -646,7 +650,8 @@ export class Scatter {
   }
 
   /** The same for the models themselves: a list is sent again only if a cell in it has changed. */
-  private fill({ crop, cells: list, meshes, drawn, order }: Row, changed: boolean): void {
+  private fill(row: Row, changed: boolean): void {
+    const { crop, cells: list, meshes, drawn, order } = row;
     list.forEach((c, i) => {
       // One that is dissolving is different in every picture.
       const now = c.shown === UNSEEN ? UNSEEN : c.done < 1 ? NEVER : c.shown;
@@ -655,14 +660,18 @@ export class Scatter {
     });
     if (!changed) return;
     for (const m of meshes) m.count = 0;
-    const cellsOf = meshes.map((): Cell[] => []);
+    // What stands where it stood in the last list is there already: only what follows is written.
+    const before = row.listed;
+    const listed = (row.listed = meshes.map((): Cell[] => []));
+    const same = meshes.map(() => true);
     const put = (c: Cell, level: number, swap: number) => {
       const m = meshes[level];
       if (!m) return;
-      copy(crop, c, m, m.count);
-      m.geometry.getAttribute('aSwap').array.fill(swap, m.count, m.count + c.count);
+      same[level] &&= before[level]?.[listed[level]!.length] === c;
+      if (!same[level]) copy(crop, c, m, m.count);
+      write(m.geometry.getAttribute('aSwap') as BufferAttribute, swap, m.count, c.count);
       m.count += c.count;
-      cellsOf[level]!.push(c);
+      listed[level]!.push(c);
     };
     for (const c of order) {
       if (c.shown === UNSEEN) continue;
@@ -676,10 +685,10 @@ export class Scatter {
       m.visible = m.count > 0;
       if (this.nearFirst && m.visible) {
         // Where the middle one stands: a list may reach from the feet to the far trees.
-        const d = this.away(cellsOf[i]![cellsOf[i]!.length >> 1]!.sphere.center);
+        const d = this.away(listed[i]![listed[i]!.length >> 1]!.sphere.center);
         m.renderOrder = BATCHES.filter((from) => d >= from).length;
       }
-      upload(m, m.count, m.geometry.getAttribute('aSwap') as InstancedBufferAttribute);
+      upload(m);
     });
   }
 }
@@ -737,17 +746,56 @@ export function triangles(g: BufferGeometry): number {
   return (g.getIndex()?.count ?? g.getAttribute('position').count) / 3;
 }
 
-function copy(crop: Crop, c: Cell, m: InstancedMesh, at: number): void {
-  const end = c.start + c.count;
-  m.instanceMatrix.array.set(crop.matrices.subarray(c.start * 16, end * 16), at * 16);
-  m.instanceColor!.array.set(crop.colors.subarray(c.start * 3, end * 3), at * 3);
+/** The instances (from, to) of each list that differ from what the graphics card has. */
+const changes = new WeakMap<BufferAttribute, [from: number, to: number]>();
+/** Writes `from` (numbers, or one number `many` times) at instance `at`, and notes what is new. */
+function write(a: BufferAttribute, from: ArrayLike<number> | number, at: number, many = 1): void {
+  const { array, itemSize } = a;
+  const one = typeof from === 'number';
+  const n = one ? many * itemSize : from.length;
+  const start = at * itemSize;
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < n; i++) {
+    const v = one ? from : from[i]!;
+    if (array[start + i] === v) continue;
+    array[start + i] = v;
+    if (first < 0) first = i;
+    last = i;
+  }
+  if (first < 0) return;
+  note(a, at + Math.floor(first / itemSize), at + Math.floor(last / itemSize) + 1);
 }
 
-function upload(m: InstancedMesh, n: number, swap?: InstancedBufferAttribute): void {
-  if (!n) return;
-  for (const a of [m.instanceMatrix, m.instanceColor!, ...(swap ? [swap] : [])]) {
-    a.clearUpdateRanges();
-    a.addUpdateRange(0, n * a.itemSize);
-    a.needsUpdate = true;
+/** Notes that the instances from `lo` to `hi` of a list are new. */
+function note(a: BufferAttribute, lo: number, hi: number): void {
+  const was = changes.get(a);
+  if (was) [was[0], was[1]] = [Math.min(was[0], lo), Math.max(was[1], hi)];
+  else changes.set(a, [lo, hi]);
+}
+
+/** Lists a cell's plants from instance `at` on. */
+function copy(crop: Crop, c: Cell, m: InstancedMesh, at: number, colored = true): void {
+  const end = c.start + c.count;
+  m.instanceMatrix.array.set(crop.matrices.subarray(c.start * 16, end * 16), at * 16);
+  note(m.instanceMatrix, at, at + c.count);
+  if (!colored) return;
+  m.instanceColor!.array.set(crop.colors.subarray(c.start * 3, end * 3), at * 3);
+  note(m.instanceColor!, at, at + c.count);
+}
+
+/** Hands on what was written since. What the renderer has not fetched yet stays asked for. */
+function upload(m: InstancedMesh): void {
+  for (const a of [m.instanceMatrix, m.instanceColor!, m.geometry.getAttribute('aSwap')]) {
+    const change = a && changes.get(a as BufferAttribute);
+    if (!change) continue;
+    const b = a as BufferAttribute;
+    changes.delete(b);
+    let [from, to] = [change[0] * b.itemSize, change[1] * b.itemSize];
+    for (const { start, count } of b.updateRanges)
+      [from, to] = [Math.min(from, start), Math.max(to, start + count)];
+    b.clearUpdateRanges();
+    b.addUpdateRange(from, to - from);
+    b.needsUpdate = true;
   }
 }

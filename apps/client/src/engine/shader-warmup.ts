@@ -34,6 +34,110 @@ export interface ShaderWarmUpOptions {
    * texture upload, before the frame. Without it the steps run back to back.
    */
   pause?: () => Promise<void>;
+  /**
+   * Also send every mesh's shape to the graphics card (#412), a megabyte or so a step: otherwise
+   * each goes up in the middle of play, when it first comes into view.
+   */
+  shapes?: boolean;
+}
+
+/** What one step of `shapes` sends at most, unless a single mesh is larger (bytes). */
+const STEP_BYTES = 1_000_000;
+/** The layer they are drawn on by themselves: nothing in the game uses it. */
+const SHAPES_LAYER = 31;
+
+function bytesOf(mesh: Mesh, seen: Set<object>): number {
+  const { geometry } = mesh;
+  const { instanceMatrix, instanceColor } = mesh as Partial<InstancedMesh>;
+  const parts = [...Object.values(geometry.attributes), geometry.index];
+  let sum = 0;
+  for (const a of [...parts, instanceMatrix, instanceColor]) {
+    const array = (a as { array?: ArrayLike<number> & { byteLength: number } } | null)?.array;
+    if (!array || seen.has(array)) continue;
+    seen.add(array);
+    sum += array.byteLength;
+  }
+  return sum;
+}
+
+/**
+ * Draws every mesh once into a single pixel, instanced ones with no instance at all: three sends a
+ * mesh's shape when it is first drawn, and only then. The lights come along, so the programs are
+ * the ones already compiled. Shadow maps are left alone. Resolves to the bytes that were sent.
+ */
+async function sendShapes(
+  renderer: WebGLRenderer,
+  scene: Scene,
+  camera: Camera,
+  target: WebGLRenderTarget | null,
+  pause: () => Promise<void>,
+): Promise<number> {
+  const seen = new Set<object>();
+  const steps: Mesh[][] = [];
+  let [all, step] = [0, Infinity];
+  const list = (o: Object3D): void => {
+    const mesh = o as Mesh;
+    const skinned = (o as { isSkinnedMesh?: true }).isSkinnedMesh;
+    const bytes = mesh.isMesh && o.layers.mask !== 0 && !skinned ? bytesOf(mesh, seen) : 0;
+    if (bytes) {
+      if (step + bytes > STEP_BYTES) {
+        steps.push([]);
+        step = 0;
+      }
+      steps.at(-1)!.push(mesh);
+      step += bytes;
+      all += bytes;
+    }
+    // A hidden mesh counts too: that is how an empty list waits for its first plant.
+    if (o.visible) o.children.forEach(list);
+  };
+  list(scene);
+  for (const meshes of steps) {
+    const lights: Object3D[] = [];
+    scene.traverse((o) => void ((o as { isLight?: true }).isLight && lights.push(o)));
+    const undo = [...meshes, ...lights].map((o) => {
+      const { visible, frustumCulled } = o;
+      const { mask } = o.layers;
+      const instanced = (o as InstancedMesh).isInstancedMesh ? (o as InstancedMesh) : null;
+      const count = instanced?.count;
+      if (!(o as { isLight?: true }).isLight) {
+        o.visible = true;
+        o.frustumCulled = false;
+        if (instanced) instanced.count = 0;
+      }
+      o.layers.enable(SHAPES_LAYER);
+      return () => {
+        o.visible = visible;
+        o.frustumCulled = frustumCulled;
+        o.layers.mask = mask;
+        if (instanced) instanced.count = count!;
+      };
+    });
+    const { mask } = camera.layers;
+    const { shadowMap, autoClear } = renderer;
+    const { autoUpdate, needsUpdate } = shadowMap;
+    const { background } = scene;
+    const previous = renderer.getRenderTarget();
+    try {
+      camera.layers.set(SHAPES_LAYER);
+      shadowMap.autoUpdate = shadowMap.needsUpdate = false;
+      scene.background = null;
+      renderer.autoClear = false;
+      target?.viewport.set(0, 0, 1, 1);
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+    } finally {
+      target?.viewport.set(0, 0, target.width, target.height);
+      renderer.setRenderTarget(previous);
+      renderer.autoClear = autoClear;
+      scene.background = background;
+      Object.assign(shadowMap, { autoUpdate, needsUpdate });
+      camera.layers.mask = mask;
+      for (const f of undo) f();
+    }
+    await pause();
+  }
+  return all;
 }
 
 /**
@@ -82,6 +186,8 @@ export interface ShaderWarmUpResult {
   compiled: number;
   /** Textures uploaded before the frame. */
   textures: number;
+  /** Bytes of the shapes sent after it (`shapes`). */
+  shapes: number;
   ms: number;
 }
 
@@ -143,6 +249,7 @@ export async function warmShaders(
     }
   });
   const textures = sceneTextures(scene);
+  let shapes = 0;
   try {
     const previous = renderer.getRenderTarget();
     if (options.target !== undefined) renderer.setRenderTarget(options.target);
@@ -163,6 +270,10 @@ export async function warmShaders(
       await pause();
     }
     options.renderFrame?.();
+    if (options.shapes) {
+      await pause();
+      shapes = await sendShapes(renderer, scene, camera, options.target ?? null, pause);
+    }
   } finally {
     for (const o of extras) scene.remove(o);
   }
@@ -171,6 +282,7 @@ export async function warmShaders(
     programs,
     compiled: programs - before,
     textures: textures.length,
+    shapes,
     ms: performance.now() - start,
   };
 }
