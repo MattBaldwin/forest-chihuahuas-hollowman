@@ -266,6 +266,14 @@ export class FightRoom {
     const both = (apart + 2 * BREADTH) / (from[8]! * (EDGE + thumbs.column));
     const wide = across < 0 ? open + Math.max(0, both - open) * (1 - this.sprint[0]!) : open;
     want[2] = Math.max(SEEN_FROM, wide) + sin * dx + cos * dz;
+    if (!other) return;
+    // …and for the second one to fit in beside them: where two strike in turns, one at each side, a
+    // picture that shows only one of them would slide to and fro (#372).
+    const second = (cos * (other.x - player.x) - sin * (other.z - player.z)) * side;
+    const span = Math.max(0, across, second) - Math.min(0, across, second) + 2 * BREADTH;
+    const here = sin * (player.x - from[0]!) + cos * (player.z - from[2]!);
+    const all = (span / (2 * EDGE * from[8]!) + here) * this.share(other, player);
+    want[2] = Math.max(want[2]!, all);
   }
 
   /** How much the second one counts (0..1). */

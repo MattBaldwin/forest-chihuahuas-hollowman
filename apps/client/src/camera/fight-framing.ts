@@ -5,6 +5,7 @@
  * to the player: dragging the view hands it over until the next dodge or swing.
  */
 import { clamp, wrapAngle } from '@fch/shared';
+import { GroupLook } from './group-look';
 
 /** The target is kept this far inside the picture's half width (NDC): the body is wide itself. */
 export const KEEP_WITHIN = 0.69;
@@ -223,6 +224,9 @@ export class FightFraming {
   /** Looking the way they struck, and leaving it at that while they push on. */
   private quiet = false;
 
+  /** With several round the player it is not only the one they strike that has to be seen. */
+  readonly group = new GroupLook();
+
   /** The player asked their device for less motion: it comes round slowly. */
   gentle = false;
 
@@ -343,7 +347,7 @@ export class FightFraming {
 
   /**
    * How far to turn the look this frame (rad, positive to the left). `at` and (vx, vz): where the
-   * player is and is going; `foe`: null when they fight nobody.
+   * player is and is going; `foe`: null when they fight nobody; `group` knows everyone close by.
    */
   turn(
     view: Readonly<FramingView>,
@@ -355,11 +359,16 @@ export class FightFraming {
     dt: number,
   ): number {
     if (dt <= 0 || this.yielded) return 0;
-    if (this.quiet) foe = null;
+    const several = this.group.several && foe !== null && this.round === 0;
+    if (!several) this.group.forget();
+    if (this.quiet && !several) foe = null;
     let left = 0;
     // As fast as it may go now: at ease, unless they are on their way off the screen.
     let most = EASY;
-    if (foe) {
+    if (several) {
+      left = this.group.turn(view, yaw, at, dt);
+      most = this.gentle ? STRIKE_RATE / 2 : STRIKE_RATE;
+    } else if (foe) {
       const dx = foe.x - at.x - vx * AHEAD;
       const dz = foe.z - at.z - vz * AHEAD;
       const right = Math.cos(yaw) * dx - Math.sin(yaw) * dz;

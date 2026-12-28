@@ -26,6 +26,7 @@ import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
+import { ROUND } from '../camera/group-look';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import type { Trunk } from '../characters/arm-stop';
 import { easeOpacity, EnemyOpening, playerInSight, teammateOpacity } from '../camera/teammate-fade';
@@ -423,16 +424,28 @@ export function createGameScene({
     const [first, second] = [nearest.with, next.with];
     nearest.begin();
     let near = Infinity;
+    const { group } = framing;
+    group.begin(dt);
     if (me !== undefined && fighters.has(me))
       for (const f of fighters.values()) {
         if (f.id === me || f.defeated) continue;
-        const kind = session?.mirror.get(f.id)?.kind;
+        const entity = session?.mirror.get(f.id);
+        const kind = entity?.kind;
         if (kind === 'PLAYER') continue;
         const p = f.root.position;
         const off = (p.x - at.x) ** 2 + (p.z - at.z) ** 2;
         if (kind === 'ENEMY') {
           near = Math.min(near, off);
           nearest.see(f.id, Math.sqrt(off), FIGHT_NEAR, first);
+          const action = entity?.combat?.action;
+          if (off < ROUND * ROUND)
+            group.see(
+              f.id,
+              p,
+              tallness(f.id) ?? 0,
+              f.id === foughtId,
+              action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK',
+            );
         }
         if (looking) trading.see(f.id, Math.sqrt(off), MELEE_RANGE, foughtId);
       }
@@ -450,12 +463,20 @@ export function createGameScene({
       for (const f of fighters.values()) {
         if (f.id === facing || f.defeated || session?.mirror.get(f.id)?.kind !== 'ENEMY') continue;
         const p = f.root.position;
-        next.see(f.id, Math.hypot(p.x - at.x, p.z - at.z), FIGHT_NEAR, second);
+        const off = Math.hypot(p.x - at.x, p.z - at.z) - group.pull(f.id);
+        next.see(f.id, off, FIGHT_NEAR, second);
       }
-    cameraInput.foe = facing === null ? null : fighters.get(facing)?.root.position;
-    cameraInput.other = next.with === null ? null : fighters.get(next.with)?.root.position;
-    cameraInput.foeTall = tallness(facing);
-    cameraInput.otherTall = tallness(next.with);
+    // Whoever strikes is to be seen before whoever is nearest.
+    let front = facing;
+    let behind = next.with;
+    if (!framing.past && facing !== null && behind !== null && group.goesBefore(behind, facing)) {
+      front = behind;
+      behind = facing;
+    }
+    cameraInput.foe = front === null ? null : fighters.get(front)?.root.position;
+    cameraInput.other = behind === null ? null : fighters.get(behind)?.root.position;
+    cameraInput.foeTall = tallness(front);
+    cameraInput.otherTall = tallness(behind);
     const leaving =
       framing.leaving(framingView.buttons) && !swinging && !dodging && near > CHASED * CHASED;
     fightView.update(
