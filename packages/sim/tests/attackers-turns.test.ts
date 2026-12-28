@@ -147,8 +147,16 @@ describe('attackers take turns (#372)', () => {
   });
 
   it('one or two are as they were', () => {
-    expect(fight({ enemies: 1 }).hits.length).toBe(12);
-    expect(fight({ enemies: 2 }).hits.length).toBe(24);
+    // As many blows as the same enemy with no turns to take (four at once), seed by seed: a count
+    // would follow balance (12 and 24 at 200 ms between blows; 66ddea61 made it 900 ms).
+    for (const seed of ['turns', 'a', 'b', 'c'])
+      for (const enemies of [1, 2]) {
+        const hits = fight({ enemies, seed }).hits.length;
+        expect(hits, `${seed} ${enemies}`).toBeGreaterThan(0);
+        expect(hits, `${seed} ${enemies}`).toBe(
+          fight({ enemies, seed, kind: 'enemy.test-mob' }).hits.length,
+        );
+      }
   });
 
   it('those waiting never stand idle', () => {

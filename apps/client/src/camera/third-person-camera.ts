@@ -1,5 +1,5 @@
-import { type Object3D, PerspectiveCamera } from 'three';
-import { DOWNED_BODY_HEIGHT, downedView } from './downed-view';
+import { type Object3D, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { DOWNED_BODY_HEIGHT, DOWNED_MAX_PITCH, downedView } from './downed-view';
 import { MAX_PITCH } from '@fch/protocol';
 import { clamp, damp } from '@fch/shared';
 import { setActiveCamera } from './active-camera';
@@ -311,6 +311,21 @@ export interface CameraInput {
  * (`PhysicsCameraCollider`). The math follows `camera-rig.ts` but works on scalars, so a frame
  * allocates nothing.
  */
+/**
+ * How long the view takes to go over to a downed player's, and back on waking, s (#393): 10 frames
+ * at 60 a second (the supervisor: 8 to 10), the body in the picture all the way.
+ */
+export const DOWN_EASE_S = 1 / 6;
+
+/**
+ * Going down, the body's middle is kept at least this far inside the picture's edges (NDC, 1 the
+ * edge), whatever the look was (tilted up at the sky, a fight's framing far to the side). Only
+ * the middle: holding the ground round it too made the first frame turn up to 16 % of the
+ * screen's height sideways on steep slopes, where a standing view does not show the ground
+ * downhill; that edge now comes into the picture within 3 frames.
+ */
+const BODY_IN_VIEW = 0.9;
+
 export class ThirdPersonCamera {
   readonly camera: PerspectiveCamera;
   /** The landscape rig (desktop, a phone turned sideways). */
@@ -368,6 +383,16 @@ export class ThirdPersonCamera {
   private lensSide = 0;
   /** The optical centre's NDC height (see `crosshairNdcY`). */
   private lensShift = 0;
+  /**
+   * How far the view has gone over to the one of a downed player (0..1, linear in time over
+   * `DOWN_EASE_S`; eased at both ends where used), and the two aims blended between.
+   */
+  private down = 0;
+  private readonly upright = new Quaternion();
+  private readonly onBody = new Quaternion();
+  /** Going down, how far the aim has had to turn ahead of the ease to keep the body in view. */
+  private aimAhead = 0;
+  private readonly bodyNdc = new Vector3();
   /** The view's real aspect ratio (width / height), as `setAspect` last gave it. */
   private aspect = 1;
   private shoulderBlend = 1;
@@ -430,7 +455,30 @@ export class ThirdPersonCamera {
    * the way down, just under the horizon at a third).
    */
   get crosshairNdcY(): number {
-    return this.lensShift;
+    return this.lensShift * (1 - this.downEase());
+  }
+
+  /**
+   * `down` eased at both ends, at an even pace up and an even pace down (two parabolas): of the
+   * curves that do, the one that changes the picture's speed least in any one frame (smoothstep's
+   * peak is 1.5 times it).
+   */
+  private downEase(): number {
+    const d = this.down;
+    return d < 0.5 ? 2 * d * d : 1 - 2 * (1 - d) * (1 - d);
+  }
+
+  /**
+   * Whether the body's middle is well inside the picture with the aim turned `turn` of the way
+   * onto it, and the lens shift that much gone.
+   */
+  private bodyInView(focus: Vec3, turn: number): boolean {
+    const { camera } = this;
+    this.applyLensShift(1 - turn);
+    camera.quaternion.slerpQuaternions(this.upright, this.onBody, turn);
+    camera.updateMatrixWorld();
+    const p = this.bodyNdc.set(focus.x, focus.y + DOWNED_BODY_HEIGHT, focus.z).project(camera);
+    return p.z < 1 && Math.abs(p.x) <= BODY_IN_VIEW && Math.abs(p.y) <= BODY_IN_VIEW;
   }
 
   /**
@@ -526,7 +574,18 @@ export class ThirdPersonCamera {
    */
   update(input: CameraInput, dt: number): Readonly<Vec3> {
     setActiveCamera(this.camera);
+    // Down (#393): the view goes over to the downed one, and back on waking, over `DOWN_EASE_S`
+    // (at once the first time): the look's tilt capped, the lens centred, the aim on the body. At
+    // once, the picture jumped up to most of the screen's height in a frame.
+    const looked = input.pitch;
     if (input.downed) downedView(input);
+    const goal = input.downed ? 1 : 0;
+    this.down = !this.set
+      ? goal
+      : clamp(this.down + Math.sign(goal - this.down) * (dt / DOWN_EASE_S), 0, 1);
+    if (Math.abs(this.down - goal) < 1e-9) this.down = goal;
+    const downed = this.downEase();
+    input.pitch = looked + (Math.min(looked, DOWNED_MAX_PITCH) - looked) * downed;
     if (this.portraitT !== this.portraitTarget) {
       const t = damp(this.portraitT, this.portraitTarget, PORTRAIT_BLEND_RATE, dt);
       this.blendTo(Math.abs(t - this.portraitTarget) < 1e-4 ? this.portraitTarget : t);
@@ -596,7 +655,10 @@ export class ThirdPersonCamera {
     const up = Math.tan(c.aimTilt - c.viewPitch - c.fightPitch * fight) / half;
     this.lensSide = across + this.slid[0]! * fight;
     this.tip(up + this.lifted[0]! * fight, half, input.aiming || this.aimBlend > 0.01, dt);
-    this.applyLensShift();
+    // Down (#393), the camera looks straight at the body (the aim below), so the lens shift goes
+    // as the aim comes onto it: left in place, it carried the body off the screen's edge for the
+    // first frames down (the fight's shift easing out; the combat lane's film c, 18 frames).
+    this.applyLensShift(1 - downed);
 
     // Pivot above the feet; right vector and look direction (see camera-rig.ts).
     const px = input.focus.x;
@@ -789,9 +851,32 @@ export class ThirdPersonCamera {
       want[2] = clamp(this.out[0]! + want[2]! / (way * cosPitch), 0, 1);
     }
     // Down (#393): wherever the boom put it (above the ground, clear of trunks, pulled in or
-    // not), the camera looks at the body, so it is always in view, seen from above.
-    if (input.downed)
+    // not), the camera looks at the body, so it is always in view, seen from above; going down
+    // and waking, the aim turns between the look and the body as the lens shift goes.
+    if (downed > 0) {
+      this.upright.copy(this.camera.quaternion);
       this.camera.lookAt(input.focus.x, input.focus.y + DOWNED_BODY_HEIGHT, input.focus.z);
+      if (downed < 1) {
+        this.onBody.copy(this.camera.quaternion);
+        // Going down, the aim turns at least as far as keeps the body well inside the picture (a
+        // look tilted up at the sky, a fight's framing far to the side), and never back.
+        let turn = input.downed ? Math.max(downed, this.aimAhead) : downed;
+        if (input.downed && !this.bodyInView(input.focus, turn)) {
+          let lo = turn;
+          let hi = 1;
+          for (let i = 0; i < 8; i++) {
+            const mid = (lo + hi) / 2;
+            if (this.bodyInView(input.focus, mid)) hi = mid;
+            else lo = mid;
+          }
+          turn = hi;
+        }
+        this.aimAhead = input.downed ? turn : 0;
+        this.applyLensShift(1 - turn);
+        this.camera.quaternion.slerpQuaternions(this.upright, this.onBody, turn);
+      }
+    }
+    if (downed === 0 || downed === 1) this.aimAhead = 0;
     return pos;
   }
 
@@ -804,9 +889,9 @@ export class ThirdPersonCamera {
    * picture sideways on a phone held upright (the supervisor's review of #276). A new aspect
    * (`setAspect`) re-applies it.
    */
-  private applyLensShift(): void {
-    const s = this.lensShift;
-    const side = -this.lensSide * this.aspect;
+  private applyLensShift(share = 1 - this.downEase()): void {
+    const s = this.lensShift * share;
+    const side = -this.lensSide * this.aspect * share;
     const view = this.camera.view;
     if (Math.abs(s) < 1e-6 && Math.abs(side) < 1e-6) {
       if (view?.enabled) this.camera.clearViewOffset();
