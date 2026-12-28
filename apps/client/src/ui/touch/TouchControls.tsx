@@ -28,7 +28,7 @@ import {
   STICK_SIDE_COMMIT_MS,
   stickHome,
   nameBesideUseWidth,
-  nameClearOfPlayer,
+  placeUseName,
   TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
   useIcon,
@@ -566,12 +566,23 @@ function UseName({
     }
     let raf = 0;
     const place = () => {
-      const use = el.parentElement?.getBoundingClientRect();
-      if (use) {
-        const at = nameClearOfPlayer(use, max, playerBox(), mirror);
-        const width = `${at.width}px`;
-        if (el.style.maxWidth !== width) el.style.maxWidth = width;
-        const where = at.place === 'ABOVE' ? 'above' : 'beside';
+      const button = el.parentElement;
+      const use = button?.getBoundingClientRect();
+      if (button && use) {
+        // Its size laid out at its widest, then the other buttons it must keep off.
+        el.style.maxWidth = `${max}px`;
+        const natural = { width: el.offsetWidth, height: el.offsetHeight };
+        const blocked = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-touch-button][data-visible="true"]'),
+        )
+          .filter((b) => b !== button)
+          .map((b) => b.getBoundingClientRect());
+        const at = placeUseName(use, max, natural, playerBox(), blocked, mirror, {
+          width: innerWidth,
+          height: innerHeight,
+        });
+        el.style.maxWidth = `${at.width}px`;
+        const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
       }
       raf = requestAnimationFrame(place);

@@ -102,16 +102,22 @@ test('upright, the longest names beside Use keep off the player (#393)', async (
       { left: 150, top: use.y - 260, right: 240, bottom: use.y + use.height + 20 },
     ];
     let narrowed = false;
-    let above = false;
+    let hidden = false;
     for (const stand of stands) {
       await page.evaluate((b) => (window as unknown as Handles).__FCH__.tag.pinPlayer(b), stand);
       for (const name of [LONGEST_CONTENT_NAME, LONGEST_PLAYER_NAME]) {
         await holdName(page, name);
-        await expect(beside).toBeVisible({ timeout: 10_000 });
-        await expect(beside).toHaveText(name);
+        await expect(beside).toHaveText(name, { timeout: 10_000 });
         await page.waitForTimeout(300);
         const seen = await measure(page);
         note(`${stand ? JSON.stringify(stand) : 'scene'} "${name}": ${JSON.stringify(seen)}`);
+        if (seen.place === 'none') {
+          // No clear place beside or above Use: not drawn at all (the in-world tag names it).
+          await expect(beside).toBeHidden();
+          hidden = true;
+          continue;
+        }
+        await expect(beside).toBeVisible();
         expect(seen.player, 'the player is drawn').not.toBeNull();
         const p = seen.player!;
         const b = seen.box;
@@ -125,11 +131,10 @@ test('upright, the longest names beside Use keep off the player (#393)', async (
         expect(b.left, 'on screen').toBeGreaterThanOrEqual(0);
         expect(b.right, 'on screen').toBeLessThanOrEqual(seen.width);
         if (stand && seen.place === 'beside' && b.right - b.left < 150) narrowed = true;
-        if (seen.place === 'above') above = true;
       }
     }
     expect(narrowed, 'a near player narrows the name (it wraps)').toBe(true);
-    expect(above, 'a player right by Use sends it above').toBe(true);
+    expect(hidden, 'a player right by Use, with no clear place left: no name drawn').toBe(true);
   } finally {
     await page
       .evaluate(() => (window as unknown as Handles).__FCH__.tag.pinPlayer(null))
