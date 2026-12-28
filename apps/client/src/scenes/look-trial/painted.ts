@@ -108,7 +108,9 @@ const CALM: readonly (readonly [string, string])[] = [
   [
     '* vec3( 1.0, 0.5, 0.17 ) * ltLit;',
     `* vec3( 1.0, 0.5, 0.17 ) * ltLit;
-  outgoingLight += vec3( 1.0, 0.46, 0.15 ) * 3.04 * ( 1.0 - ltDay ) * ltGlance;
+  // (On something small the edge is wide enough to cover an eye or a nose: what is black stays black.)
+  float ltTakes = ltFine > 1.5 ? smoothstep( 0.01, 0.09, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) ) * smoothstep( 0.95, 1.25, length( ltEye ) / ltShineSize ) : 1.0;
+  outgoingLight += vec3( 1.0, 0.46, 0.15 ) * 3.04 * ( 1.0 - ltDay ) * ltGlance * ltTakes;
   // The camp fire is a light of the scene, and does the same.
   #if NUM_POINT_LIGHTS > 0
     for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
@@ -118,7 +120,7 @@ const CALM: readonly (readonly [string, string])[] = [
       // Only from behind: what the fire shines on from this side is lit already.
       ltAround *= smoothstep( 0.35, - 0.5, dot( ltWay / ltOff, normalize( vViewPosition ) ) );
       // (A small round back shows less of an edge: its edge is the brighter.)
-      outgoingLight += pointLights[ i ].color * getDistanceAttenuation( ltOff, pointLights[ i ].distance, pointLights[ i ].decay ) * ltAround * ( ltFine > 1.5 ? 0.9 : 0.16 ) * ( 1.0 - ltDay );
+      outgoingLight += pointLights[ i ].color * getDistanceAttenuation( ltOff, pointLights[ i ].distance, pointLights[ i ].decay ) * ltAround * ( ltFine > 1.5 ? 0.9 : 0.16 ) * ltTakes * ( 1.0 - ltDay );
     }
   #endif`,
   ],
