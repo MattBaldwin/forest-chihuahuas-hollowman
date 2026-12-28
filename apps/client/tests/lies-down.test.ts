@@ -6,6 +6,8 @@ const FPS = 30;
 /** The death fall kneels first; the trunk is down after this many frames, and then settles. */
 const TRUNK_DOWN = 41;
 const SETTLES = 15;
+/** Each is watched this long as it lies; once nobody is still going down, that is it. */
+const WATCHED = 30;
 const LIMBS = [
   'HandL',
   'HandR',
@@ -48,8 +50,10 @@ describe('one struck down', () => {
     });
     const fell = new Map<number, number>();
     const lay = new Set<number>();
+    const enough = (f: number) =>
+      fell.size > 0 && [...fell.values()].every((at) => f - at > TRUNK_DOWN + SETTLES + WATCHED);
     const v = new Vector3();
-    for (let f = -30; f < 16 * FPS; f++) {
+    for (let f = -30; f < 16 * FPS && !enough(f); f++) {
       stage.input.touchAction('jump', f === -30 || f === -29);
       stage.input.touchAction('attackLight', f > 5 && f % 11 < 2);
       stage.step();
