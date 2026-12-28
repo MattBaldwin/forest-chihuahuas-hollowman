@@ -240,6 +240,8 @@ A second blind review failed the set on the walk and the run: the attacker went 
   picture and clear of the buttons; it used to go on until they were hidden behind the player's head.
 - **A body struck on the move keeps its stride** (`hit-step.ts`): only one that stands has its feet held.
 - **Fliers take no room** and are never pushed aside (`CombatProfile.passable`).
+- **Nor do chihuahuas** (`passableKind`). With room taken, the dog of a `FOLLOW` trial stopped its
+  player at 0.57 m and turned them off its track, and they lost sight of it and so the trial.
 - **An attack out of such a dodge goes to the enemy, and so does the stick until the blow lands** (`HeldPush.strike`,
   touch only), so the ordinary step in applies. From the hit on the stick is plain input again, read on the view as it
   is. With the stick held on, the view turns only until all of the enemy is in the picture and clear of the buttons,
