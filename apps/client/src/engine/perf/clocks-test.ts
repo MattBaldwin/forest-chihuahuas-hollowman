@@ -46,9 +46,18 @@ export const AFTER_HOLD_S = 5;
 export const WARM_FRAMES = 3;
 
 /** The slow state's cases: the parts switched off for each, one second to settle, one measured. */
-export const SLOW_CASES: readonly { label: string; parts: readonly ScenePart[] }[] = [
+export interface SlowCase {
+  label: string;
+  parts: readonly ScenePart[];
+  /**
+   * The row lowers script ms itself (the draw calls are main-thread work too): its state is that
+   * of the "as is" measured just before it, not its own script ms.
+   */
+  stateFromAsIs?: boolean;
+}
+export const SLOW_CASES: readonly SlowCase[] = [
   { label: '0.15, same draws', parts: ['tinyScale'] },
-  { label: '0.15, draws skipped', parts: ['tinyScale', 'draws'] },
+  { label: '0.15, draws skipped', parts: ['tinyScale', 'draws'], stateFromAsIs: true },
   { label: '0.15, one plain material', parts: ['tinyScale', 'shading'] },
   { label: '0.15, plants without wind', parts: ['tinyScale', 'plantsStill'] },
   { label: '0.15, no shadow pass', parts: ['tinyScale', 'shadows'] },
@@ -59,7 +68,7 @@ export const SLOW_CASES: readonly { label: string; parts: readonly ScenePart[] }
 ];
 export const AS_IS = 'As is';
 /** The rows in order: "as is" before each case and after the last. */
-export const SLOW_ROWS: readonly { label: string; parts: readonly ScenePart[] }[] = [
+export const SLOW_ROWS: readonly SlowCase[] = [
   ...SLOW_CASES.flatMap((c) => [{ label: AS_IS, parts: [] }, c]),
   { label: AS_IS, parts: [] },
 ];
@@ -240,6 +249,10 @@ export async function clocksPlan(
     }
   };
   const rows: Row[] = [];
+  /** Whether a row was measured in the fast state: by its own script ms, or its "as is". */
+  const caught = (row: SlowCase, bin: Bin, asIs: Bin | null | undefined) =>
+    (row.stateFromAsIs ? !asIs || backFast(asIs, fastScriptMs) : backFast(bin, fastScriptMs)) ||
+    undefined;
   for (const row of SLOW_ROWS) {
     io.say(`Speed test 4 (2/3): ${row.label}`);
     if (left() < ROW + HOLD + 1) {
@@ -247,35 +260,41 @@ export async function clocksPlan(
       continue;
     }
     const bin = await measure(row);
-    rows.push({ label: row.label, bin, fast: backFast(bin, fastScriptMs) || undefined });
+    rows.push({ label: row.label, bin, fast: caught(row, bin, rows.at(-1)?.bin) });
   }
   for (const [i, row] of rows.entries()) {
     if (!row.fast) continue;
+    const of = SLOW_ROWS[i]!;
     io.say(`Speed test 4 (2/3): ${row.label}, again after the drop`);
-    if (!(await untilSlow(ROW + HOLD))) continue;
-    const bin = await measure(SLOW_ROWS[i]!);
-    rows[i] = {
-      label: row.label,
-      bin,
-      again: true,
-      fast: backFast(bin, fastScriptMs) || undefined,
-    };
+    const asIsToo = of.stateFromAsIs ? ROW : 0;
+    if (!(await untilSlow(ROW + asIsToo + HOLD))) continue;
+    // Its own "as is" measured again with it, to tell its state.
+    const asIs = of.stateFromAsIs ? await measure(SLOW_ROWS[i - 1]!) : null;
+    const bin = await measure(of);
+    rows[i] = { label: row.label, bin, again: true, fast: caught(of, bin, asIs) };
   }
 
   // 3. 0.15 held from the slow state, then as is: does a light frame bring the fast state back?
   let hold: Hold = { bins: [], backAt: null, after: [], afterFast: 0, skipped: 'no time' };
   io.say('Speed test 4 (3/3): 0.15 held for 20 s');
   if (await untilSlow(HOLD - 1)) {
-    const bins: Bin[] = [];
+    // By the clock, not by seconds of frames: a frame can take longer than a second.
+    const forS = async (seconds: number) => {
+      const until = io.elapsed() + seconds - 0.5;
+      const out: Bin[] = [];
+      do out.push(await io.nextBin());
+      while (io.elapsed() < until);
+      return out;
+    };
+    let bins: Bin[];
     io.setPart('tinyScale', false);
     try {
-      for (let i = 0; i < HOLD_S; i++) bins.push(await io.nextBin());
+      bins = await forS(HOLD_S);
     } finally {
       io.setPart('tinyScale', true);
     }
     io.say('Speed test 4 (3/3): as is again, 5 s');
-    const after: Bin[] = [];
-    for (let i = 0; i < AFTER_HOLD_S; i++) after.push(await io.nextBin());
+    const after = await forS(AFTER_HOLD_S);
     const back = bins.findIndex((b) => backFast(b, fastScriptMs));
     hold = {
       bins,

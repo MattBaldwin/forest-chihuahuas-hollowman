@@ -84,7 +84,11 @@ function phone(p: Phone) {
       const tiny = off.has('tinyScale');
       light = tiny && !quick ? light + 1 : 0;
       if (p.lightBack && light >= p.lightBack) load(p.minLoad);
-      const script = (quick ? 3.4 : 10) - (off.has('shadows') ? (quick ? 0.6 : 2) : 0);
+      // Skipping the draws takes the draw calls' own script time away too, in either state.
+      const script =
+        (quick ? 3.4 : 10) -
+        (off.has('shadows') ? (quick ? 0.6 : 2) : 0) -
+        (off.has('draws') ? (quick ? 0.5 : 6) : 0);
       return bin(quick ? (tiny ? 8 : 17) : tiny ? 22 : 52, script);
     },
     elapsed: () => t,
@@ -145,7 +149,8 @@ describe('the clock test (#412, speed test 4)', () => {
         expect(row.bin, row.label).not.toBeNull();
         expect(row.fast, row.label).toBeUndefined();
         expect(row.again, row.label).toBeUndefined();
-        expect(row.bin!.scriptMs, row.label).toBeGreaterThan(5);
+        if (row.label !== '0.15, draws skipped')
+          expect(row.bin!.scriptMs, row.label).toBeGreaterThan(5);
       }
       expect(parts.size).toBe(0);
       // The hold: no light frame brings this phone back.
