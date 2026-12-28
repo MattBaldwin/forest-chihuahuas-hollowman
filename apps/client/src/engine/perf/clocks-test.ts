@@ -121,6 +121,8 @@ export interface ClocksResult {
   slow: { rows: { label: string; bin: Bin | null }[]; skipped?: string };
   fastMs: number;
   scriptCut: number;
+  /** The fast state's script ms (median of its seconds; 3.5 if none was seen). */
+  fastScript: number;
 }
 
 const median = (xs: readonly number[]) => quantile([...xs], 0.5);
@@ -164,6 +166,20 @@ export function runs(bins: readonly Bin[], fast: (b: Bin) => boolean, most = 4):
 }
 
 /** The script ms between the fast and the slow state, from seconds known to be each (else 6). */
+/** A slow-state row whose script ms is this close to the fast state's is not comparable. */
+export const NEAR_FAST_MS = 1;
+
+/** The fast state's script ms: the median of the seconds seen in it, or 3.5 if none. */
+export function fastScript(bins: readonly Bin[], fastMs: number): number {
+  const fast = bins.filter((b) => b.frameMs < fastMs).map((b) => b.scriptMs);
+  return fast.length ? median(fast) : 3.5;
+}
+
+/** A slow-state row measured with the clocks back up: its script ms is near the fast state's. */
+export function backFast(b: Bin, fastScriptMs: number): boolean {
+  return b.scriptMs <= fastScriptMs + NEAR_FAST_MS;
+}
+
 export function scriptCut(bins: readonly Bin[], fastMs: number): number {
   const fast = bins.filter((b) => b.frameMs < fastMs).map((b) => b.scriptMs);
   const slow = bins.filter((b) => b.frameMs >= fastMs).map((b) => b.scriptMs);
@@ -469,6 +485,7 @@ export class ClocksTest {
       slow: slowCase,
       fastMs: this.fastMs,
       scriptCut: cut,
+      fastScript: fastScript(this.all, this.fastMs),
     });
   }
 
@@ -519,7 +536,7 @@ export function clocksText(r: ClocksResult, env: Record<string, string>): string
     x.skipped ? `skipped (${x.skipped})` : `fast ${x.fastFor}/${x.of} s: ${runs(x.bins, f, 8)}`;
   const bin = (b: Bin | null) =>
     b
-      ? `${b.frameMs.toFixed(1)} ms, script ${b.scriptMs.toFixed(1)}, ${b.draws} draws, ${(b.tris / 1e6).toFixed(2)} M tris`
+      ? `${b.frameMs.toFixed(1)} ms, script ${b.scriptMs.toFixed(1)}, ${b.draws} draws, ${(b.tris / 1e6).toFixed(2)} M tris${backFast(b, r.fastScript) ? ' (fast state, not comparable)' : ''}`
       : 'skipped';
   return [
     'Clock test (#412, speed test 3)',
@@ -561,7 +578,7 @@ export function showClocksCard(
       : `${strong(`fast ${x.fastFor}/${x.of} s`)} ${esc(runs(x.bins, f))}`;
   const bin = (b: Bin | null) =>
     b
-      ? `${strong(`${b.frameMs.toFixed(1)}·${b.scriptMs.toFixed(1)}`)} <span style="color:#9a958a">${b.draws} dr ${(b.tris / 1e6).toFixed(2)}M</span>`
+      ? `${backFast(b, r.fastScript) ? `<span style="color:#9a958a">*${b.frameMs.toFixed(1)}·${b.scriptMs.toFixed(1)}</span>` : strong(`${b.frameMs.toFixed(1)}·${b.scriptMs.toFixed(1)}`)} <span style="color:#9a958a">${b.draws} dr ${(b.tris / 1e6).toFixed(2)}M</span>`
       : '<span style="color:#9a958a">skipped</span>';
   const s = r.start;
   const rows = [
@@ -588,7 +605,7 @@ export function showClocksCard(
         .join(' · '),
     )}</p>
     <table style="width:100%;border-collapse:collapse">${rows}</table>
-    <p style="margin:4px 0;color:#9a958a">Each figure: frame ms · script ms ×seconds; in 6, draws and triangles a frame. Fast: a second's median frame under ${r.fastMs} ms (at 30 fps: script under ${r.scriptCut.toFixed(1)} ms). Take one screenshot.</p>`;
+    <p style="margin:4px 0;color:#9a958a">Each figure: frame ms · script ms ×seconds; in 6, draws and triangles a frame; * script back near the fast state's (${r.fastScript.toFixed(1)} ms): fast state, not comparable. Fast: a second's median frame under ${r.fastMs} ms (at 30 fps: script under ${r.scriptCut.toFixed(1)} ms). Take one screenshot.</p>`;
   const actions = doc.createElement('div');
   actions.style.cssText = 'display:flex;gap:6px';
   const button = (label: string, testId: string, onClick: () => void) => {
