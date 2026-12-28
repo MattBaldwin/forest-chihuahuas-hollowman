@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SceneId } from '../scenes/types';
 import { useApp } from './app-context';
+import { HudBoundary } from './hud-boundary';
 import { BuilderScreen } from './screens/BuilderScreen';
 import { ContentWarning } from './screens/ContentWarning';
 import { GameHud } from './screens/GameHud';
@@ -17,7 +18,10 @@ export function App() {
   if (contentWarning === 'GATE' || contentWarning === 'DECLINED') return <ContentWarning />;
   return (
     <>
-      <Screen />
+      {/* A screen that throws is tried again rather than leaving a blank page (#404). */}
+      <HudBoundary name="screen" always>
+        <Screen />
+      </HudBoundary>
       {contentWarning === 'REVIEW' && <ContentWarning />}
       <PrivacyNotice />
     </>
