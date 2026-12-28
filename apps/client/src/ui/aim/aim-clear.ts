@@ -32,9 +32,31 @@ export function reticleDrawn(ring: Box, cards: readonly Box[], foeMarked: boolea
 }
 
 /**
- * Whether the diamond is drawn at its foe: not where it would lie on a card. It is not moved off
- * the foe, which would mark nothing.
+ * How far the diamond may drop below its point, px, and stay on its foe: the point is just over
+ * the head, and a head at arm's length is about this tall on a phone.
  */
+export const FOE_MARK_DROP = 36;
+
+/**
+ * How far down the diamond is drawn from its point, px, or null for not drawn (#393 review: a foe
+ * at arm's length, its head just under the downed row, went unmarked). Clear of every card, it
+ * stays on the point; touching one, it drops below it onto the foe's head, as far as
+ * `FOE_MARK_DROP`; further than that it would mark nothing, and is not drawn.
+ */
+export function foeMarkDrop(diamond: Box, cards: readonly Box[]): number | null {
+  let drop = 0;
+  // Below each card it touches, until it touches none (a card it drops onto counts too).
+  for (let i = 0; i <= cards.length; i++) {
+    const at = { ...diamond, top: diamond.top + drop, bottom: diamond.bottom + drop };
+    const hit = cards.find((c) => onACard(at, [c]));
+    if (!hit) return drop;
+    drop = hit.bottom + AIM_CARD_GAP - diamond.top;
+    if (drop > FOE_MARK_DROP) return null;
+  }
+  return null;
+}
+
+/** Whether the diamond is drawn for its foe at all (`foeMarkDrop`). */
 export function foeMarkDrawn(diamond: Box, cards: readonly Box[]): boolean {
-  return !onACard(diamond, cards);
+  return foeMarkDrop(diamond, cards) !== null;
 }

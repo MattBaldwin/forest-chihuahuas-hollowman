@@ -1,13 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { onFoeMark } from '../../state/foe-mark';
-import { foeMarkDrawn } from '../aim/aim-clear';
+import { foeMarkDrop } from '../aim/aim-clear';
 import { hudCards } from '../aim/hud-cards';
 import styles from './GameHud.module.css';
 
 /**
  * The target look on the foe a swing would land on (#296 round 12 review): an ember diamond on
  * that enemy, moved each frame by the game scene's point (`state/foe-mark`) without a render.
- * Hidden when no blow would land, and where it would lie on a HUD card (#393).
+ * Hidden when no blow would land. Under a HUD card it drops below the card onto the foe's head,
+ * or, too far below its point to be on the foe, is not drawn (#393).
  */
 export function FoeMark({ armed }: { armed: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -16,9 +17,9 @@ export function FoeMark({ armed }: { armed: boolean }) {
       onFoeMark((p) => {
         const el = ref.current;
         if (!el) return;
-        const drawn = p !== null && foeMarkDrawn(diamondAt(p.x, p.y), hudCards());
-        el.dataset.shown = drawn ? 'true' : 'false';
-        if (p) el.style.translate = `${p.x.toFixed(1)}px ${p.y.toFixed(1)}px`;
+        const drop = p === null ? null : foeMarkDrop(diamondAt(p.x, p.y), hudCards());
+        el.dataset.shown = drop !== null ? 'true' : 'false';
+        if (p) el.style.translate = `${p.x.toFixed(1)}px ${(p.y + (drop ?? 0)).toFixed(1)}px`;
       }),
     [],
   );

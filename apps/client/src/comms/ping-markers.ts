@@ -955,6 +955,7 @@ export class PingMarkerLayer {
     // For tests and captures to find the parts (#393: labels clear of the touch buttons).
     badge.dataset.part = 'badge';
     label.dataset.part = 'label';
+    stem.dataset.part = 'stem';
     root.append(stem, arrow, badge, label, who);
     root.style.display = 'none';
     this.root.append(root);

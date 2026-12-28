@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { AIM_CARD_GAP, foeMarkDrawn, onACard, reticleDrawn } from '../src/ui/aim/aim-clear';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  AIM_CARD_GAP,
+  FOE_MARK_DROP,
+  foeMarkDrawn,
+  foeMarkDrop,
+  onACard,
+  reticleDrawn,
+} from '../src/ui/aim/aim-clear';
 
 // The frames the review named, in CSS px of a 390 × 844 phone.
 const health = { left: 16, top: 16, right: 140, bottom: 46 };
@@ -28,9 +35,27 @@ describe('aim marks keep off the HUD cards (#393)', () => {
     expect(reticleDrawn(at(195, 280), [health, downedRow], true)).toBe(false);
   });
 
-  it('the diamond touching the downed row is not drawn (still 15); in the open it is', () => {
-    expect(foeMarkDrawn(at(113, 132, 9), [downedRow])).toBe(false);
-    expect(foeMarkDrawn(at(113, 200, 9), [downedRow])).toBe(true);
+  it('the diamond in the open stays on its point', () => {
+    expect(foeMarkDrop(at(113, 200, 9), [downedRow])).toBe(0);
+  });
+
+  it('a foe at arm’s length under the downed row is still marked, just below the row (frame 15)', () => {
+    // The re-shoot's own numbers: the point at (167, 199), the downed row down to 188.
+    const row15 = { left: 24, top: 148, right: 366, bottom: 188 };
+    const drop = foeMarkDrop(at(167, 199, 13), [row15]);
+    expect(drop).toBe(188 + AIM_CARD_GAP - (199 - 13));
+    expect(onACard(at(167, 199 + drop!, 13), [row15])).toBe(false);
+  });
+
+  it('a diamond that would have to drop off its foe is not drawn', () => {
+    expect(foeMarkDrop(at(113, 100, 9), [downedRow])).toBeNull();
+    expect(foeMarkDrawn(at(113, 100, 9), [downedRow])).toBe(false);
+    expect(FOE_MARK_DROP).toBeLessThan(40);
+  });
+
+  it('dropping below one card onto another, it drops below that one too', () => {
+    const lower = { left: 16, top: 130, right: 244, bottom: 140 };
+    expect(foeMarkDrop(at(113, 120, 9), [downedRow, lower])).toBe(140 + AIM_CARD_GAP - 111);
   });
 
   it('touching counts: within the gap is on the card, just past it is not', () => {
@@ -41,5 +66,50 @@ describe('aim marks keep off the HUD cards (#393)', () => {
     expect(onACard({ left: 0, top: 50 + AIM_CARD_GAP + 1, right: 10, bottom: 70 }, [card])).toBe(
       false,
     );
+  });
+});
+
+describe('the aim dot keeps off the world markers (#393 review: on YOUR PACK, frame 08)', () => {
+  it('reads each drawn part of a marker, and leaves out a hidden one', async () => {
+    const { markerParts } = await import('../src/ui/aim/hud-cards');
+    const rect = (left: number, top: number, right: number, bottom: number) => ({
+      getBoundingClientRect: () => ({
+        left,
+        top,
+        right,
+        bottom,
+        width: right - left,
+        height: bottom - top,
+      }),
+    });
+    const parts = [
+      rect(180, 280, 218, 318),
+      rect(198, 318, 200, 352),
+      rect(150, 250, 250, 272),
+      rect(0, 0, 0, 0),
+    ];
+    let asked = '';
+    vi.stubGlobal('document', {
+      querySelectorAll: (q: string) => {
+        asked = q;
+        return parts;
+      },
+    });
+    try {
+      expect(markerParts()).toHaveLength(3);
+      for (const p of ['badge', 'label', 'stem']) expect(asked).toContain(`[data-part="${p}"]`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('the dot against the pack marker’s stem (upright) is not drawn', () => {
+    const stem = { left: 198, top: 318, right: 200, bottom: 352 };
+    expect(reticleDrawn(at(194, 335, 3), [stem], false)).toBe(false);
+  });
+
+  it('the dot on the pack marker’s disc (sideways) is not drawn', () => {
+    const disc = { left: 403, top: 160, right: 441, bottom: 198 };
+    expect(reticleDrawn(at(422, 186, 3), [disc], false)).toBe(false);
   });
 });
