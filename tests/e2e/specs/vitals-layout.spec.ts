@@ -130,7 +130,8 @@ for (const [orientation, width, height, insets] of [
         const endAtOnce = endCol.getBoundingClientRect();
         const atOnce = {
           widening,
-          inside: pillAtOnce.left >= endAtOnce.left - 0.5,
+          // #393: a tab above the number, its right edge on the column's (3 px past it).
+          inside: Math.abs(pillAtOnce.right - (endAtOnce.right + 3)) <= 1.5,
         };
         // #337 review: never over the red left, from the first frame; measured there, then where
         // it rests (its rise done).
@@ -219,35 +220,34 @@ for (const [orientation, width, height, insets] of [
       for (const o of found.others) if (hit(m, o)) clashes.push(`${m.id} × ${o.id}`);
     }
     expect(clashes).toEqual([]);
-    // #296 round 8 review: "−N" in line, on the health row after the bar: never over the bar
-    // (first frame or resting), inside the card. Round 12 review: beside the number, which
-    // always shows at full strength (never swapped or faded).
+    // #393 (the supervisor): "−N" is a tab right above the number, so the bar keeps one length
+    // and a full bar reaches the number. Never over the bar (first frame or resting); the number
+    // always shows at full strength (#296 round 12 review: never swapped or faded).
     expect(found.valueOpacity, 'the number shows while "−N" does').toBe(1);
-    expect(found.atOnce.widening, 'the end column widens at once, not by a transition').toBe(0);
-    expect(found.atOnce.inside, '"−N" inside its column from its first frame').toBe(true);
+    expect(found.atOnce.widening, 'the end column never widens').toBe(0);
+    expect(found.atOnce.inside, '"−N" on the number\'s column from its first frame').toBe(true);
     const lost = found.mine.find((m) => m.id === 'health-lost')!;
     for (const [what, r] of [
       ['first frame', found.first],
       ['resting', lost],
     ] as const) {
-      expect(
-        Math.abs(r.y + r.h / 2 - (found.bar.y + found.bar.h / 2)),
-        `"−N" on the health row (${what})`,
-      ).toBeLessThanOrEqual(2);
-      expect(
-        r.x - (found.bar.x + found.bar.w),
-        `"−N" after the bar (${what})`,
-      ).toBeGreaterThanOrEqual(2);
-      // Beside the number once it rests (its first frame pops in from 0.6 size), never on it.
-      if (what === 'resting') {
-        expect(r.x + r.w, `"−N" ends before the number`).toBeLessThanOrEqual(found.value.x);
-        expect(found.value.x - (r.x + r.w), `"−N" just beside the number`).toBeLessThanOrEqual(6);
-      }
       expect(hit(r, found.bar), `"−N" never over the bar (${what})`).toBe(false);
-      expect(r.x + r.w, `"−N" inside the card (${what})`).toBeLessThanOrEqual(
-        found.card.x + found.card.w,
-      );
+      expect(hit(r, found.value), `"−N" never over the number (${what})`).toBe(false);
+      if (what === 'resting') {
+        expect(r.y + r.h, '"−N" above the number').toBeLessThanOrEqual(found.value.y);
+        expect(found.value.y - (r.y + r.h), '"−N" just above it').toBeLessThanOrEqual(6);
+        expect(
+          Math.abs(r.x + r.w - (found.value.x + found.value.w)),
+          '"−N" over the number, right edges together',
+        ).toBeLessThanOrEqual(4);
+      }
     }
+    // The bar at full length ends close to the number (it kept 30 px for "−N" before, and a full
+    // bar read as wounded).
+    expect(
+      found.value.x - (found.bar.x + found.bar.w),
+      'the bar runs up to the number',
+    ).toBeLessThanOrEqual(10);
     // The rows centred in the card: as much room above the first as below the last.
     const above = found.healthRow.y - found.card.y;
     const below = found.card.y + found.card.h - (found.lastRow.y + found.lastRow.h);
@@ -292,7 +292,7 @@ for (const [orientation, width, height, insets] of [
     // has gone and the end column narrowed back.
     await expect(page.getByTestId('health-lost')).toHaveCount(0, { timeout: 10_000 });
     // Round 12 checkpoint review: a small hit at near-full health ("−1" at 92), where the fill
-    // reaches the bar's end. Every frame "−N" is drawn, it starts after the bar's right end.
+    // reaches the bar's end. Every frame "−N" is drawn, it is clear of the bar (#393: above it).
     const frames = await page.evaluate(
       () =>
         new Promise<{ gap: number; bar: number }[]>((resolve) => {
@@ -315,7 +315,7 @@ for (const [orientation, width, height, insets] of [
             if (pill) {
               const bar = document.querySelector('[data-testid="health-bar"]')!;
               const b = bar.getBoundingClientRect();
-              gaps.push({ gap: pill.getBoundingClientRect().left - b.right, bar: b.width });
+              gaps.push({ gap: b.top - pill.getBoundingClientRect().bottom, bar: b.width });
             }
             if (performance.now() - t0 < 2400) requestAnimationFrame(step);
             else resolve(gaps);
@@ -328,7 +328,7 @@ for (const [orientation, width, height, insets] of [
     );
     expect(frames.length, 'the small hit drew "−1"').toBeGreaterThan(0);
     for (const f of frames) {
-      expect(f.gap, '"−1" after the bar\'s end on every frame').toBeGreaterThanOrEqual(2);
+      expect(f.gap, '"−1" above the bar on every frame').toBeGreaterThanOrEqual(2);
     }
     const rest = await page.evaluate(() => {
       for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
@@ -388,3 +388,101 @@ for (const [orientation, width, height, insets] of [
     expect(Math.abs(folded.above - folded.below), 'no empty lower half').toBeLessThanOrEqual(2);
   });
 }
+
+// #393 (the supervisor): at 100 the bar read as wounded (it ended well short of the number, with
+// no track to show it was full). At 100, 50 and 10: the fill is that share of the track, the
+// track runs up to the number, and its empty part is drawn lighter than the card.
+test('the health bar at 100, 50 and 10: its share of a track that reaches the number (#393)', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const page = await open(browser, 390, 844, { top: 47, bottom: 34, left: 0, right: 0 });
+  const seen: {
+    health: number;
+    share: number;
+    gap: number;
+    length: number;
+    track: string;
+    card: string;
+  }[] = [];
+  for (const health of [100, 50, 10]) {
+    await page.evaluate((hp) => {
+      interface Combat {
+        health: number;
+      }
+      const h = (
+        window as unknown as {
+          __FCH__: {
+            game: {
+              getState(): {
+                localEntityId: number;
+                entities: Record<number, { combat?: Combat }>;
+              };
+              setState(p: object): void;
+              subscribe(f: () => void): () => void;
+            };
+          };
+          __heldHealth?: () => void;
+        }
+      ).__FCH__.game;
+      // Held: the game's own snapshots put the real health back each tick.
+      const w = window as unknown as { __heldHealth?: () => void };
+      w.__heldHealth?.();
+      const hold = () => {
+        const s = h.getState();
+        const me = s.entities[s.localEntityId];
+        if (!me?.combat || me.combat.health === hp) return;
+        h.setState({
+          entities: {
+            ...s.entities,
+            [s.localEntityId]: { ...me, combat: { ...me.combat, health: hp } },
+          },
+        });
+      };
+      hold();
+      w.__heldHealth = h.subscribe(hold);
+    }, health);
+    await expect(page.getByTestId('health-value')).toHaveText(String(health));
+    // The card shows at full health only while something is near; held shown for the check.
+    await page.getByTestId('vitals').evaluate((el) => (el.dataset.shown = 'true'));
+    await page.waitForTimeout(400);
+    seen.push(
+      await page.evaluate(() => {
+        for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
+        const track = document.querySelector('[data-testid="health-bar"]')!;
+        const fill = track.firstElementChild!;
+        const value = document.querySelector('[data-testid="health-value"]')!;
+        const t = track.getBoundingClientRect();
+        return {
+          health: Number(value.textContent),
+          share: fill.getBoundingClientRect().width / t.width,
+          // To the number's column (the number is right-aligned in it, so "50" starts later).
+          gap: value.parentElement!.getBoundingClientRect().left - t.right,
+          length: t.width,
+          track: getComputedStyle(track).backgroundColor,
+          card: getComputedStyle(document.querySelector('[data-testid="vitals"]')!).backgroundColor,
+        };
+      }),
+    );
+  }
+  note(JSON.stringify(seen));
+  for (const s of seen) {
+    expect(s.share, `the fill at ${s.health}`).toBeCloseTo(s.health / 100, 2);
+    expect(s.gap, `the track runs up to the number's column at ${s.health}`).toBeLessThanOrEqual(6);
+    expect(s.gap, `and stops before it at ${s.health}`).toBeGreaterThanOrEqual(2);
+    expect(s.length, `one track length at ${s.health}`).toBeCloseTo(seen[0]!.length, 1);
+  }
+  // The empty track is a light groove (its alpha over the dark card), not the card's own colour.
+  const alpha = (c: string) =>
+    Number(/rgba?\([^)]*?([\d.]+)\)$/.exec(c.replace(/ \/ /, ', '))?.[1] ?? 1);
+  expect(seen[0]!.track, 'the track is not the card').not.toBe(seen[0]!.card);
+  expect(
+    /rgba\((\d+), (\d+), (\d+)/
+      .exec(seen[0]!.track)
+      ?.slice(1)
+      .map(Number)
+      .every((v) => v > 150),
+    'a light groove',
+  ).toBe(true);
+  expect(alpha(seen[0]!.track)).toBeGreaterThan(0.1);
+});

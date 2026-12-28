@@ -16,12 +16,11 @@
   flex-direction: column;
   /* #296 round 8: both rows end in one column (`--vitals-end`: "−N" and the number, or "Too
      tired"), so the bars are one length, and the two marks share one column at the left. */
-  /* The room "−N" takes beside the number while it shows (#296 round 12). */
-  --vitals-lost: 30px;
-  /* #296 round 12 blind review: the number and the room for "−N" always, so the bars keep one
-     length. The column widened only while "−N" showed, so the same health was drawn at two
-     lengths and the bar grew back after a hit. */
-  --vitals-end: calc(28px + 3px + var(--vitals-lost));
+  /* #393 (the supervisor): the end column is the number's own width, so a full bar reaches it.
+     It used to keep 30 px for "−N" always (#296 round 12, so the bar kept one length), which
+     left a full bar ending well short of "100", read as wounded. "−N" now stands above the
+     number (`.lostValue`), so the bar keeps one length and still runs up to the number. */
+  --vitals-end: 30px;
   gap: 0;
   padding: 7px 10px 10px;
   background: var(--hud-panel-bg);
@@ -126,9 +125,10 @@ section.vitals {
   height: 10px;
   overflow: hidden;
   border-radius: 5px;
-  background: rgb(9 12 16 / 70%);
+  /* #393: the empty part reads as empty track (lighter than the card), not as the card. */
+  background: rgb(201 216 230 / 16%);
   box-shadow:
-    inset 0 0 0 1px rgb(255 196 92 / 28%),
+    inset 0 0 0 1px rgb(255 196 92 / 40%),
     inset 0 1px 2px rgb(0 0 0 / 60%);
 }
 
@@ -159,8 +159,9 @@ section.vitals {
 }
 
 /* The row's end column: the number, right-aligned (#296 round 12 review: always shown, never
-   swapped or faded), with "−N" beside it while it shows, in room kept for it always. */
+   swapped or faded), with "−N" above it while it shows. */
 .healthEnd {
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
@@ -191,15 +192,18 @@ section.vitals {
   align-items: center;
 }
 
-/* "−N" (#337; #296 round 8 review): in line, between the bar and the number, never over the
-   bar. It pops in and fades as the chip drains. Round 12: beside the number, compact. */
+/* "−N" (#337): never over the bar, the number always beside it. It pops in and fades as the
+   chip drains. #393: a small tab on the card's top edge, right above the number (it stood in
+   line before the number, in room the bar never had). */
 .lostValue {
-  /* In the flow now: its carved edge (absolute) is drawn round it, not round the row. */
-  position: relative;
+  position: absolute;
+  right: -3px;
+  bottom: calc(100% + 1px);
+  transform-origin: 100% 100%;
   flex: none;
   box-sizing: border-box;
   min-width: 20px;
-  max-width: var(--vitals-lost);
+  max-width: 40px;
   text-align: center;
   padding: 2px 3px;
   font-size: 11px;
@@ -310,8 +314,8 @@ section.vitals {
   height: 6px;
   overflow: hidden;
   border-radius: 3px;
-  background: rgb(9 12 16 / 70%);
-  box-shadow: inset 0 0 0 1px rgb(201 216 230 / 22%);
+  background: rgb(201 216 230 / 16%);
+  box-shadow: inset 0 0 0 1px rgb(201 216 230 / 30%);
 }
 
 .staminaFill {
@@ -334,7 +338,7 @@ section.vitals {
 .staminaRow[data-tired='true'] .staminaTrack {
   background:
     repeating-linear-gradient(-45deg, rgb(201 216 230 / 22%) 0 1.5px, transparent 1.5px 4.5px),
-    rgb(9 12 16 / 70%);
+    rgb(201 216 230 / 16%);
 }
 
 /* #296 round 7: inside the card, at the end of the stamina row (no tab hanging under the card),
