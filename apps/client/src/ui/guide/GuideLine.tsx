@@ -170,9 +170,12 @@ function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const fit = () => {
-      el.style.width = '';
-      if (matchMedia(SIDEWAYS).matches) return;
+    /** Narrows the card to its widest line, from its width now; nothing while it is not laid out. */
+    const narrow = () => {
+      if (typeof matchMedia !== 'function' || matchMedia(SIDEWAYS).matches) {
+        if (el.style.width) el.style.width = '';
+        return;
+      }
       const text = el.querySelector<HTMLElement>(`.${styles.text}`);
       if (!text) return;
       const range = document.createRange();
@@ -181,9 +184,21 @@ function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void
       const spare = text.getBoundingClientRect().width - widest;
       if (widest > 0 && spare > 1) el.style.width = `${Math.ceil(el.offsetWidth - spare)}px`;
     };
+    /** From its full width again: new words, or a new screen size. */
+    const fit = () => {
+      el.style.width = '';
+      narrow();
+    };
     fit();
+    // Laid out later (shown, its font come): narrowed then. Narrowing never widens it, so this
+    // settles at once.
+    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(narrow);
+    seen?.observe(el);
     addEventListener('resize', fit);
-    return () => removeEventListener('resize', fit);
+    return () => {
+      seen?.disconnect();
+      removeEventListener('resize', fit);
+    };
   }, [ref, words]);
 }
 
