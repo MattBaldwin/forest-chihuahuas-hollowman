@@ -1109,6 +1109,72 @@ export class LookTrial {
     const near: [number, number, number, number] = [-22, 24, -80, 28];
     const wide: [number, number, number, number] = [-34, 34, -96, 34];
 
+    // Beside and behind that (#393). All of it from its own rolls, so nothing above stands elsewhere
+    // for it, and into the same lists, so it takes no draws of its own.
+    /** The flanks of the wood that can be walked in: the same cover as along the way. */
+    const flanks = (['west', 'east'] as const).map((side) => ({
+      side,
+      area: (side === 'west'
+        ? [-WOOD.rx - 1.5, near[0], WOOD.z - WOOD.rz, near[3]]
+        : [near[1], WOOD.rx + 1.5, WOOD.z - WOOD.rz, near[3]]) as typeof near,
+    }));
+    /** How far past the closed edge of the wood (m), under 0 inside. */
+    const past = (x: number, z: number) => {
+      const [dx, dz] = [x - WOOD.x, z - WOOD.z];
+      const k = Math.hypot(dx / WOOD.rx, dz / WOOD.rz);
+      return k < 1e-3 ? -WOOD.rx : Math.hypot(dx, dz) * (1 - 1 / k);
+    };
+    type Want = (x: number, z: number, d: number) => number;
+    const beyond = function* (
+      name: string,
+      perSquareMetre: number,
+      gap: number,
+      size: readonly [number, number],
+      want: Want,
+    ): Parts<Placed[]> {
+      const out: Placed[] = [];
+      for (const { side, area } of flanks) {
+        const count = perSquareMetre * (area[1] - area[0]) * (area[3] - area[2]);
+        const rng = createRng(`look-trial/${side}/${name}`);
+        out.push(
+          ...(yield* grow(
+            count,
+            area,
+            gap,
+            size,
+            (x, z, d) => (past(x, z) < 1.2 ? want(x, z, d) : 0),
+            rng,
+          )),
+        );
+        yield;
+      }
+      return out;
+    };
+    /** Outside, where nobody comes: only what shows over the fallen trunks, thinner the further off. */
+    const outer: typeof near = [-62, 62, -112, 62];
+    const outskirts = function* (
+      name: string,
+      perSquareMetre: number,
+      gap: number,
+      size: readonly [number, number],
+      want: Want,
+    ): Parts<Placed[]> {
+      const count = perSquareMetre * (outer[1] - outer[0]) * (outer[3] - outer[2]);
+      return yield* grow(
+        count,
+        outer,
+        gap,
+        size,
+        (x, z, d) =>
+          x > wide[0] && x < wide[1] && z > wide[2] && z < wide[3]
+            ? 0
+            : want(x, z, d) * (1 - 0.75 * smooth(6, 28, past(x, z))),
+        createRng(`look-trial/outskirts/${name}`),
+      );
+    };
+    /** Every `n`th of them to each model. */
+    const deal = (list: Placed[], n: number, i: number) => list.filter((_, k) => k % n === i);
+
     // Boulders bedded in the banks, small ones along the trail, a few big ones by hand.
     const stony = createRng('look-trial/boulders');
     const rocks: Placed[] = [
@@ -1148,30 +1214,34 @@ export class LookTrial {
 
     yield;
     // First, so that no grass comes up through a leaf.
-    const hostas = outside(
-      yield* grow(8900, near, 0.42, [0.55, 1.15], (x, z, d) => {
-        const open = Math.max(
-          clearing(x, z, { ...CAMP, r: CAMP.r - 1.5 }, 2),
-          clearing(x, z, { ...CHAIRS, r: 2.6 }, 1),
-        );
-        return (
-          off(x, z, d) *
-          (1 - open) *
-          smooth(1.5, 2.1, d) *
-          drift(x, z, 2.7, 140) *
-          0.55 *
-          beside(x, z, 0.6)
-        );
-      }),
-      0.45,
-    );
+    const wantHosta: Want = (x, z, d) => {
+      const open = Math.max(
+        clearing(x, z, { ...CAMP, r: CAMP.r - 1.5 }, 2),
+        clearing(x, z, { ...CHAIRS, r: 2.6 }, 1),
+      );
+      return (
+        off(x, z, d) *
+        (1 - open) *
+        smooth(1.5, 2.1, d) *
+        drift(x, z, 2.7, 140) *
+        0.55 *
+        beside(x, z, 0.6)
+      );
+    };
+    const hostas = outside(yield* grow(8900, near, 0.42, [0.55, 1.15], wantHosta), 0.45);
+    const sideHostas = outside(yield* beyond('hostas', 1.8, 0.42, [0.55, 1.15], wantHosta), 0.45);
     const broad = new Spots(1, hostas);
-    const fromHosta = (x: number, z: number, r = 0.62) => (broad.within(x, z, r, true) ? 0 : 1);
+    const sideBroad = new Spots(1, sideHostas);
+    const fromHosta = (x: number, z: number, r = 0.62) => {
+      // Asked by what grows on the flanks alone, or a leaf there would move what stands beside it.
+      const flank = x < near[0] || x > near[1];
+      return broad.within(x, z, r, true) || (flank && sideBroad.within(x, z, r, true)) ? 0 : 1;
+    };
 
     const edge = (gap: number) => (gap < 0.05 ? 0 : 1 + 1.6 * smooth(0.5, 0.15, gap));
     yield;
     // Grass: thick on the banks and in drifts, thinning to nothing at the trail's lip.
-    const blades = yield* grow(83000, near, 0.13, [0.7, 1.25], (x, z, d) => {
+    const wantGrass: Want = (x, z, d) => {
       const grows = off(x, z, d);
       if (!grows) return 0;
       const lip = Math.exp(-(((d - 1.75) / 0.7) ** 2));
@@ -1190,7 +1260,8 @@ export class LookTrial {
         // Longer and thicker where no foot or blade gets at it: round stones and along walls.
         edge(open(x, z))
       );
-    });
+    };
+    const blades = yield* grow(83000, near, 0.13, [0.7, 1.25], wantGrass);
     const turf = blades.map((p) => ({
       ...p,
       size: p.size * (this.footprints.gap(p.x, p.z) < 0.45 ? 0.72 : 1),
@@ -1235,9 +1306,7 @@ export class LookTrial {
     const stands = (p: Placed) =>
       steps.next() >= 0.9 * clearing(p.x, p.z, { ...STAIRS, r: 2.6 }, 1.2);
     yield;
-    split(turf, 3).forEach((at, i) =>
-      this.scatter(leaves, tufts[i]!, at.filter(stands), { tilt: 0.6, cover: true }),
-    );
+    const thick = split(turf, 3).map((at) => at.filter(stands));
     yield;
     const farTurf = yield* grow(19000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
       x > near[0] && x < near[1] && z > near[2] && z < near[3]
@@ -1246,6 +1315,28 @@ export class LookTrial {
           (0.35 + 0.65 * drift(x, z, 4, 0)) *
           (1 - darkness(x, z)) *
           (open(x, z) < 0.15 ? 0 : 1),
+    );
+    yield;
+    // The flanks have the far grass already: the near kind comes up between it.
+    const tufted = new Spots(0.3, farTurf);
+    const sideTurf = yield* beyond('grass', 13, 0.14, [0.7, 1.25], (x, z, d) =>
+      tufted.within(x, z, 0.12) ? 0 : wantGrass(x, z, d),
+    );
+    thick.forEach((at, i) =>
+      this.scatter(leaves, tufts[i]!, [...at, ...deal(sideTurf, 3, i)], {
+        tilt: 0.6,
+        cover: true,
+      }),
+    );
+    yield;
+    farTurf.push(
+      ...(yield* outskirts(
+        'grass',
+        1.7,
+        0.4,
+        [0.85, 1.35],
+        (x, z, d) => off(x, z, d) * (0.35 + 0.65 * drift(x, z, 4, 0)) * (1 - 0.7 * darkness(x, z)),
+      )),
     );
     const farGrass = (blades: number, width: number, segments: number) =>
       grass('far', {
@@ -1270,7 +1361,7 @@ export class LookTrial {
 
     yield;
     // Ferns in banks of their own, under the trees and along the trail's shoulders.
-    const ferns = yield* grow(7950, wide, 0.5, [0.6, 1.25], (x, z, d) => {
+    const wantFern: Want = (x, z, d) => {
       const shoulder = Math.exp(-(((d - 3) / 1.3) ** 2));
       const trunk = Math.exp(-((nearTrunk(x, z) / 1.7) ** 2));
       const open = Math.max(
@@ -1287,13 +1378,16 @@ export class LookTrial {
         // Where it is dark they are the floor.
         (drift(x, z, 4.6, 60) * (0.35 + 0.6 * shoulder) + 0.6 * trunk + 0.16 * darkness(x, z))
       );
-    });
+    };
+    const ferns = yield* grow(7950, wide, 0.5, [0.6, 1.25], wantFern);
+    yield;
+    const outerFerns = yield* outskirts('ferns', 0.55, 0.7, [0.8, 1.4], wantFern);
     yield;
     split(outside(ferns, 0.8), 2).forEach((at, i) =>
       this.scatter(
         leaves,
         this.levels((d) => fern(`fern${i}`, 0.95, FERN, d), [9, 16, 60]),
-        at,
+        [...at, ...deal(outerFerns, 2, i)],
         {
           tilt: 0.5,
           cover: true,
@@ -1310,7 +1404,7 @@ export class LookTrial {
     this.scatter(
       leaves,
       this.levels((d) => rosette('hosta', 0.52, HOSTA, [9, 4, 2][d], d === 2), [8, 16, 40]),
-      hostas.map((p) => ({
+      [...hostas, ...sideHostas].map((p) => ({
         ...p,
         tint: 0.34 * Math.sin(p.x * 5.3 + p.z * 8.9),
         wide: 1 + 0.2 * Math.sin(p.x * 9.7 - p.z * 4.1),
@@ -1325,18 +1419,21 @@ export class LookTrial {
     );
 
     yield;
-    const bushes = yield* grow(2300, wide, 1.7, [0.75, 1.5], (x, z, d) => {
+    const wantBush: Want = (x, z, d) => {
       const open = Math.max(
         clearing(x, z, { ...CAMP, r: CAMP.r + 1.6 }, 2),
         clearing(x, z, { ...CAMPSITE, r: 5.4 }, 2),
       );
       return (1 - open) * smooth(3.1, 4.4, d) * drift(x, z, 6, 220) * 0.7 * beside(x, z, 0.8);
-    });
+    };
+    const bushes = yield* grow(2300, wide, 1.7, [0.75, 1.5], wantBush);
     // One shrub in fifteen has turned.
     for (const p of bushes) if (rng.next() < 1 / 15) p.tint = rng.float(0.8, 1.05);
     yield;
+    const outerBushes = yield* outskirts('bushes', 0.16, 2.2, [0.9, 1.7], wantBush);
+    yield;
     split(outside(bushes, 1.05), 2).forEach((some, i) => {
-      const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i)];
+      const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i), ...deal(outerBushes, 2, i)];
       const bush = (d: Detail) =>
         shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
       this.scatter(leaves, this.levels(bush, [9, 15, 80]), at, {
@@ -1462,10 +1559,12 @@ export class LookTrial {
 
     yield;
     // What covers the floor between the tufts: clover in drifts, and dead twigs under the trees.
-    const patches = yield* grow(17800, near, 0.32, [0.75, 1.4], (x, z, d) => {
+    const wantClover: Want = (x, z, d) => {
       const drifts = smooth(-0.05, 0.3, rough(x + 70, z - 20, 2.3));
       return off(x, z, d) * (0.34 + 0.6 * drifts) * (1 - 0.3 * darkness(x, z)) * fromHosta(x, z);
-    });
+    };
+    const patches = yield* grow(17800, near, 0.32, [0.75, 1.4], wantClover);
+    const sidePatches = yield* beyond('clover', 3.3, 0.32, [0.75, 1.4], wantClover);
     // And wherever no tuft or clover came up within reach, right up to broad leaves and to things to
     // pick up: seen from close by, the ground between was bare green paint.
     const grown = new Spots(BARE, [...turf, ...patches]);
@@ -1485,6 +1584,18 @@ export class LookTrial {
     );
     yield;
     // Only close by, and in the simple models: further off the grass in front hides the ground.
+    if (this.feet !== FEET.low) {
+      const there = new Spots(BARE, [...farTurf, ...sideTurf, ...sidePatches]);
+      between.push(
+        ...outside(
+          yield* beyond('between', 13, 0.4, [0.9, 1.5], (x, z, d) =>
+            !there.within(x, z, BARE) && fromHosta(x, z, 0.3) ? off(x, z, d) : 0,
+          ),
+          0.2,
+        ),
+      );
+      yield;
+    }
     this.scatter(
       leaves,
       [
@@ -1499,7 +1610,7 @@ export class LookTrial {
       this.scatter(
         leaves,
         this.levels((d) => clover(`clover${i}`, d), [4, 8, 12]),
-        some,
+        [...some, ...deal(outside(sidePatches, 0.2), 2, i)],
         {
           tilt: 0.9,
           cover: true,
@@ -1507,16 +1618,18 @@ export class LookTrial {
       ),
     );
     yield;
-    const dropped = yield* grow(4700, near, 0.5, [0.7, 1.4], (x, z, d) => {
+    const wantTwigs: Want = (x, z, d) => {
       const trunk = Math.exp(-((nearTrunk(x, z) / 2.6) ** 2));
       return (0.1 + 0.8 * trunk + 0.3 * darkness(x, z)) * (0.25 + 0.75 * smooth(0.4, 1.5, d));
-    });
+    };
+    const dropped = yield* grow(4700, near, 0.5, [0.7, 1.4], wantTwigs);
+    const sideTwigs = yield* beyond('twigs', 0.95, 0.5, [0.7, 1.4], wantTwigs);
     yield;
     split(outside(dropped, 0.3), 2).forEach((at, i) =>
       this.scatter(
         hearth,
         this.levels((d) => twigs(`twigs${i}`, d), [4, 9, 16]),
-        at,
+        [...at, ...deal(outside(sideTwigs, 0.3), 2, i)],
         { tilt: 1, cover: true },
       ),
     );
