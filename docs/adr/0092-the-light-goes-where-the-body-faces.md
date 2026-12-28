@@ -32,14 +32,20 @@ the rules lit the way they looked. What was drawn as lit and what counted as lit
    In a blow the arm, back or club came between lamp and ground and cut the beam along a straight
    edge. Everybody else still throws a shadow in it, and the holder still does in every other light
    that throws them.
-6. **Contracts.** `Look` still means where the camera looks, and `Transform.yaw` where the body
+6. **Towards the camera the drawn light lands near.** Aimed as far off as the crosshair, it lit the
+   ground behind the camera, and the lamp looked switched off. The more the body faces the camera,
+   the nearer it lands, down to a metre beyond the hand, or less with the camera close in. Only the
+   picture does this. The rules' light reaches on, so the picture may promise less than the rule,
+   never more.
+7. **Contracts.** `Look` still means where the camera looks, and `Transform.yaw` where the body
    faces. Nothing is added to the protocol. `AuthoritativeMotion.lit` (optional) takes the light's
    state from the snapshot into the client's prediction, which runs the same rule; `viewHeld` comes
    from its own history. Someone who joins again starts without one, on both sides.
 
 ## Consequences
 
-- What is drawn as lit is what the rules count as lit, for every player.
+- What is drawn as lit is what the rules count as lit, for every player. The one exception is the
+  viewer's own light towards the camera, which is drawn shorter (6).
 - A player can't light one way while walking another. To see what is behind, they stop or turn.
 - Someone standing and looking round with a light on now changes `Transform.yaw`, which is sent.
   The night case of `net-budget.test.ts` (ten lights on, every camera sweeping) goes from 31.3 to

@@ -52,7 +52,7 @@ function play(
       root.updateMatrixWorld(true);
       bind.call(hold, view.root, side);
       const to = point.clone(); // (it moves that to where the light lands)
-      aimLight(to, lens, { x: 0, z: 0 }, yaw, input.action === 'DEFEATED', aim);
+      aimLight(to, lens, { x: 0, y: 0, z: 0 }, yaw, input.action === 'DEFEATED', aim);
       hold.update(aim, yaw, true, DT, lens, beam);
       held.push(lens.clone());
       return beam.clone();
@@ -128,8 +128,44 @@ describe('where the local flashlight points', () => {
 
   it('is aimed at the point itself when that is out of reach', () => {
     const lens = new Vector3(0.3, 1, -0.5);
-    const aim = aimLight(new Vector3(0, 0, -7), lens, { x: 0, z: 0 }, 0, false, new Vector3());
+    const aim = aimLight(
+      new Vector3(0, 0, -7),
+      lens,
+      { x: 0, y: 0, z: 0 },
+      0,
+      false,
+      new Vector3(),
+    );
     expect(degrees(aim, new Vector3(0, -1, -6.5))).toBeLessThan(0.01);
+  });
+
+  it('lands between the player and the camera when the body faces it, and nowhere further (#413)', () => {
+    const [at, eye] = [
+      { x: 2, y: 1, z: 3 },
+      { x: 2, y: 4, z: 7.5 },
+    ]; // the camera looks along -z
+    let before: Vector3 | null = null;
+    for (let deg = 0; deg <= 360; deg += 2) {
+      const yaw = (deg * Math.PI) / 180;
+      const way = forwardFromYaw(yaw);
+      const lens = new Vector3(at.x + way.x * 0.4, 2, at.z + way.z * 0.4);
+      const [plain, seen] = [new Vector3(2, 1.45, -9), new Vector3(2, 1.45, -9)];
+      aimLight(plain, lens, at, yaw, false, new Vector3());
+      const aim = aimLight(seen, lens, at, yaw, false, new Vector3(), eye);
+      const far = (p: Vector3) => Math.hypot(p.x - at.x, p.z - at.z);
+      expect(far(seen), `${deg}°`).toBeLessThanOrEqual(far(plain) + 1e-9); // promises no reach
+      expect(degrees(new Vector3(aim.x, 0, aim.z), new Vector3(way.x, 0, way.z))).toBeLessThan(
+        0.01,
+      );
+      if (Math.cos(yaw) >= 0) expect(seen.distanceTo(plain), `${deg}°`).toBeLessThan(1e-9);
+      if (before) expect(degrees(before, aim), `${deg}°`).toBeLessThan(4); // as he turns, no jump
+      before = aim.clone();
+      if (deg === 180) {
+        expect(seen.y).toBeCloseTo(at.y);
+        expect(far(seen)).toBeGreaterThan(1); // before the feet, not on them
+        expect(far(seen)).toBeLessThan(eye.z - at.z - 1);
+      }
+    }
   });
 
   it.each([0, 1, 2, 3, 4, 5, 6, 7].map((i) => i * 45))(

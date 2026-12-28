@@ -216,7 +216,7 @@ async function led(
     LookTrial.prototype.aimBeam.call(null as never, eye, { x, y: own, z }, point, 1);
     if (!now) lens.set(x, own + 1, z);
     light.update(
-      aimLight(point, lens, { x, z }, yaw, false, new Vector3()),
+      aimLight(point, lens, { x, y: own, z }, yaw, false, new Vector3()),
       yaw,
       lit(now),
       DT,
