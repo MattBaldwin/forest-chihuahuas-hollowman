@@ -18,6 +18,8 @@ const OFF_BALANCE = 0.2;
 /** A sole on the ground goes no further than this in a frame of a lunge (m). It was 0.1. */
 const SLIDES = 0.05;
 const ON_GROUND = 0.015;
+/** In a lunge the hips go up or down no faster than this (m in a frame): rising with an overhead. It was 0.13. */
+const DIPS = 0.085;
 
 interface Skin {
   legsOnly: boolean;
@@ -43,6 +45,7 @@ describe('a chain of three blows', () => {
     });
     const at = (f: number, t: number) => Math.round(t * FPS) === f;
     let was: Vector3[][] | null = null;
+    let hipsWere: number | null = null;
     let landed = 0;
     let inOwnLegs = 0;
     for (let f = -FPS; f < 8 * FPS; f++) {
@@ -81,6 +84,10 @@ describe('a chain of three blows', () => {
           expect.soft(goes, `${frame}: ${i ? 'right' : 'left'} sole slides`).toBeLessThan(SLIDES);
         });
       was = now;
+      const high = place('Hips').y - me.view.root.position.y;
+      if (lunges && hipsWere !== null)
+        expect.soft(Math.abs(high - hipsWere), `${frame}: hips dip`).toBeLessThan(DIPS);
+      hipsWere = high;
 
       const [a, b, p] = [new Vector3(), new Vector3(), new Vector3()];
       me.view.character!.weaponAt(0, a);

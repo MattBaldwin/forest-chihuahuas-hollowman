@@ -244,7 +244,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
     steps: {
       l: [
         // The back foot comes up behind the blow; left where it was, it would pull the hips down.
-        [0.54, 0.98],
+        [0.38, 0.98],
         [2.45, 3],
         [3.5, 3.95],
       ],
@@ -270,7 +270,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       },
       { t: 0.26, rGo: 0 },
       { t: 0.54, rGo: 1 },
-      { t: 0.54, l: -0.18, lGo: 0 },
+      { t: 0.38, l: -0.18, lGo: 0 },
       { t: 0.96, l: -0.4, lGo: 1 },
       // (The recording leaps: its hips are far ahead of its feet.)
       { t: 1, hipGo: 1, hip: -0.09, straight: 27, deep: 0.45 },
