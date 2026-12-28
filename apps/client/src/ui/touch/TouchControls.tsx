@@ -547,12 +547,18 @@ function useLeavingName(name: string | null, promptGone: boolean): string | null
  * Fits the name in `room` px (#393 review: a wrapped name sat in a box a third empty): one line,
  * else one line with tighter padding, else wrapped in a box as wide as its widest line.
  */
-function hug(el: HTMLElement, natural: number, room: number): void {
-  const fit = fitUseName(natural, room);
+function hug(el: HTMLElement, room: number): void {
   el.style.maxWidth = `${room}px`;
+  // Its width on one line, padding and all, whatever the room.
+  el.style.whiteSpace = 'nowrap';
+  const oneLine = el.scrollWidth;
+  el.style.whiteSpace = '';
+  const fit = fitUseName(oneLine, room);
   if (fit === 'ONE_LINE') return;
   el.dataset.fit = fit.toLowerCase();
-  if (fit === 'TIGHT') return;
+  // Tighter, on one line: only if nothing is cut; else it wraps.
+  if (fit === 'TIGHT' && el.scrollWidth <= el.clientWidth + 1) return;
+  el.dataset.fit = 'wrap';
   const range = document.createRange();
   range.selectNodeContents(el);
   const widest = widestLine(Array.from(range.getClientRects()));
@@ -586,7 +592,7 @@ function UseName({
       el.style.maxWidth = `${max}px`;
       el.style.width = '';
       delete el.dataset.fit;
-      hug(el, el.offsetWidth, max);
+      hug(el, max);
       delete el.dataset.place;
       keep(true);
       return;
@@ -610,7 +616,7 @@ function UseName({
           width: innerWidth,
           height: innerHeight,
         });
-        hug(el, natural.width, at.width);
+        hug(el, at.width);
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
         keep(at.place !== 'NONE');
