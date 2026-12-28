@@ -4,7 +4,7 @@ Shot 2026-12-28 for the frame-by-frame review of the poses (#310, #369, #372). P
 frames a second, medium quality, by day in an open spot, real touch controls. Frame numbers count from 0.
 
 **Built from** playable build 2 (`3d2b39c5`: new look, camera of a downed player) merged with #396: film b at `1afe06de`,
-film a at `a24dd2d6`, films c (both) at `3b248195`. Only films c show the present camera and look of who is in the way; the full set comes next. Conflicts: the HUD files as in the playable build,
+film a at `a24dd2d6`, films c (both) at `3b248195`. (After films c the picture's way down for a head was moved to another place in the code, against memory use per frame; it now follows one frame later.) Only films c show the present camera and look of who is in the way; the full set comes next. Conflicts: the HUD files as in the playable build,
 `swing-layer.ts` and the imports of `combat-presenter.ts` and `character-view.ts` with both sides. Tuned as the owner
 plays it: the Hollowed has 35 health and waits 0.9 s after a blow.
 
