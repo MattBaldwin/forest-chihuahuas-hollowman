@@ -71,7 +71,7 @@ describe('dusk and dawn (#344)', () => {
     const bright = (c: Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
     /** What grass and leaves show, by pictures of four views: they stand up, and half are in shade. */
     const ground = (m: Moment) =>
-      0.4 * bright(m.sun) * m.sunPower +
+      0.36 * bright(m.sun) * m.sunPower +
       (0.6 * bright(m.sky) + 0.4 * bright(m.bounce)) * m.skyPower;
     const run = (phase: Phase, dawn?: Dawn) =>
       Array.from({ length: 101 }, (_, i) => ground(new Twilight(dawn).at(phase, i / 100, LATE)));
