@@ -74,10 +74,11 @@ const ACTION_BY_CODE = new Map<string, Action>(
 
 /**
  * How much of the gap to a melee aim-assist target the camera itself turns on a touch attack
- * (#219). The swing always faces the target; the camera follows part of the way so the lock is
- * felt without the view snapping.
+ * (#219). The swing always faces the target. None at once (#393, the owner: "fluid and not
+ * choppy"): a share turned on the press stepped the view 28 to 74 px sideways in one picture, and
+ * the fight's framing (`FightFraming`) brings the view round to the target smoothly.
  */
-export const ASSIST_CAMERA_FOLLOW = 0.35;
+export const ASSIST_CAMERA_FOLLOW = 0;
 /** …but only to a target this near the middle of the view (rad). */
 const FOLLOWS_WITHIN = (50 * Math.PI) / 180;
 
@@ -431,7 +432,8 @@ export class PlayerInput implements TouchSink {
         const off = wrapAngle(yaw - look.yaw);
         // Someone to the side or behind: a third of that at once is a jolt, and the fight's framing
         // brings the view round to them smoothly (`FightFraming`).
-        if (Math.abs(off) <= FOLLOWS_WITHIN) this.turnView(off * ASSIST_CAMERA_FOLLOW);
+        if (ASSIST_CAMERA_FOLLOW > 0 && Math.abs(off) <= FOLLOWS_WITHIN)
+          this.turnView(off * ASSIST_CAMERA_FOLLOW);
       }
       this.assisted = true;
       // The stick was pushed on the screen: it still means the same way in the world.
