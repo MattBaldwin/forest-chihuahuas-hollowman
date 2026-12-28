@@ -617,6 +617,7 @@ export class GaitBuilder {
   private readonly neutral = new Map<Bone, Neutral>();
   private readonly neutralWorld = new Map<Bone, Quaternion>();
   private readonly hips: Bone;
+  private readonly byName = new Map<string, Object3D | undefined>();
   /** Per leg: thigh, shin and foot length; heel and ball offsets from the ankle, flat. */
   private readonly legs: {
     bones: [Bone, Bone, Bone];
@@ -721,6 +722,23 @@ export class GaitBuilder {
     this.reset();
   }
 
+  /** A part of the model by its name, looked for once: a pose asks for the same ones each frame. */
+  private found(name: string): Object3D | undefined {
+    if (!this.byName.has(name))
+      this.byName.set(
+        name,
+        this.model.getObjectByName(name) ??
+          this.model.getObjectByName(PropertyBinding.sanitizeNodeName(name)),
+      );
+    return this.byName.get(name);
+  }
+
+  private named(name: string): Bone {
+    const b = this.found(name);
+    if (!b) throw new Error(`Gait: no bone "${name}"`);
+    return b as Bone;
+  }
+
   /** Put the bones back as they were before the builder (the model is shared by clones). */
   dispose(): void {
     for (const b of this.all) {
@@ -822,7 +840,7 @@ export class GaitBuilder {
     this.placeHips(this.restHip.clone().add(new Vector3(shift, ankle.y + up - joint.y, dz)));
 
     // The spine: the tilt handed from the pelvis to the chest, and the breath opening it.
-    const spine = this.bones.spine.map((n) => bone(this.model, n));
+    const spine = this.bones.spine.map((n) => this.named(n));
     spine.forEach((b, i) => {
       const t = (i + 1) / spine.length;
       const tilt = lerp(roll, -sideOf(on) * spec.counter, t);
@@ -832,33 +850,28 @@ export class GaitBuilder {
           this.neutralWorld.get(b)!.clone(),
         ),
       );
-      b.updateMatrixWorld(true);
     });
     // The head stays level.
     for (const name of [this.bones.neck, this.bones.head]) {
-      const b = bone(this.model, name);
+      const b = this.named(name);
       setWorldQuaternion(b, this.neutralWorld.get(b)!);
-      b.updateMatrixWorld(true);
     }
     const lift = spec.shoulderBreath * breath - spec.shoulderDrop;
     this.bones.shoulders?.forEach((name, i) => {
-      const b = bone(this.model, name);
+      const b = this.named(name);
       rotateWorld(b, Z, sideOf(i) * lift);
-      b.updateMatrixWorld(true);
     });
     this.bones.arms.forEach(([upper, lower, hand], i) => {
-      const b = bone(this.model, upper);
+      const b = this.named(upper);
       // The arms hang: they keep their own angle to the ground as the shoulders rise and fall.
       setWorldQuaternion(b, this.neutralWorld.get(b)!);
       rotateWorld(b, Z, sideOf(i) * (spec.armSpread + this.armSpread));
       if (spec.armCarry) rotateWorld(b, X, -spec.armCarry);
-      b.updateMatrixWorld(true);
       if (spec.elbow) {
-        rotateWorld(bone(this.model, lower), X, -spec.elbow);
-        if (spec.forearmIn) rotateWorld(bone(this.model, lower), Y, -sideOf(i) * spec.forearmIn);
-        bone(this.model, lower).updateMatrixWorld(true);
+        rotateWorld(this.named(lower), X, -spec.elbow);
+        if (spec.forearmIn) rotateWorld(this.named(lower), Y, -sideOf(i) * spec.forearmIn);
       }
-      this.leadThumb(i, bone(this.model, lower), bone(this.model, hand));
+      this.leadThumb(i, this.named(lower), this.named(hand));
       this.curlFingers(i, spec.fingerCurl);
     });
     this.legs.forEach((leg, i) => {
@@ -869,10 +882,9 @@ export class GaitBuilder {
   /** Put the hips at `at` (model space), and the thighs that ride on them. */
   private placeHips(at: Vector3): void {
     setWorldPosition(this.hips, at);
-    this.hips.updateMatrixWorld(true);
+    this.hips.updateWorldMatrix(true, false);
     for (const r of this.riders) {
       setWorldPosition(r, this.riderInHips.get(r)!.clone().applyMatrix4(this.hips.matrixWorld));
-      r.updateMatrixWorld(true);
     }
   }
 
@@ -1275,30 +1287,27 @@ export class GaitBuilder {
     this.placeHips(hipPos);
 
     // Spine: lean spread up the back, the turn handed from the pelvis to the chest.
-    const spine = this.bones.spine.map((n) => bone(this.model, n));
+    const spine = this.bones.spine.map((n) => this.named(n));
     spine.forEach((b, i) => {
       const k = (i + 1) / spine.length;
       const yaw = lerp(pelvisYaw, chestYaw, k);
       const roll = pelvisRoll * (1 - k) * -0.6;
       const lean = leanHips + (spec.lean - leanHips) * k;
       setWorldQuaternion(b, worldTurn(yaw, roll, lean).multiply(this.neutralWorld.get(b)!.clone()));
-      b.updateMatrixWorld(true);
     });
     // Neck and head stay level and look ahead.
-    const neck = bone(this.model, this.bones.neck);
-    const head = bone(this.model, this.bones.head);
+    const neck = this.named(this.bones.neck);
+    const head = this.named(this.bones.head);
     setWorldQuaternion(
       neck,
       worldTurn(chestYaw * 0.4, 0, spec.lean * 0.4).multiply(this.neutralWorld.get(neck)!.clone()),
     );
-    neck.updateMatrixWorld(true);
     setWorldQuaternion(
       head,
       worldTurn(0, 0, spec.lean * (spec.headLean ?? 0.15) - 0.03).multiply(
         this.neutralWorld.get(head)!.clone(),
       ),
     );
-    head.updateMatrixWorld(true);
 
     this.poseArms(spec, phase, chestYaw);
     if (!legs) return;
@@ -1322,9 +1331,9 @@ export class GaitBuilder {
       // The right arm comes forward with the left leg (phase 0), and the left with the right.
       const swing = spec.armSwing * Math.cos(tau * armPhase) * (i === 0 ? -1 : 1) + spec.armCarry;
       const forward = Math.max(0, swing / Math.max(1e-6, spec.armSwing + spec.armCarry));
-      const upper = bone(this.model, upperName);
-      const lower = bone(this.model, lowerName);
-      const hand = bone(this.model, handName);
+      const upper = this.named(upperName);
+      const lower = this.named(lowerName);
+      const hand = this.named(handName);
       // Out from the body, then swung about the chest's lateral axis (negative: forward), and
       // across the body a little as it comes forward.
       rotateWorld(
@@ -1334,14 +1343,12 @@ export class GaitBuilder {
       );
       rotateWorld(upper, lateral, -swing);
       rotateWorld(upper, Y, -side * spec.armCross * forward);
-      upper.updateMatrixWorld(true);
       // The elbow bends about the upper arm's own hinge (its lateral axis after the swing).
       const hinge = lateral
         .clone()
         .applyQuaternion(new Quaternion().setFromAxisAngle(lateral, -swing));
       rotateWorld(lower, hinge, -(spec.elbow + spec.elbowSwing * forward));
       if (spec.forearmIn) rotateWorld(lower, Y, -side * spec.forearmIn);
-      lower.updateMatrixWorld(true);
       // Thumb leading: forwards on a hanging arm, up on a bent one (palm towards the body).
       this.leadThumb(i, lower, hand);
       this.curlFingers(i, spec.fingerCurl);
@@ -1352,7 +1359,7 @@ export class GaitBuilder {
   private handFrame(side: number): { palm: Vector3; thumbward: Vector3; along: Vector3 } | null {
     const chains = this.bones.fingers[side] ?? [];
     const at = (n: string | undefined) => {
-      const b = n ? this.model.getObjectByName(PropertyBinding.sanitizeNodeName(n)) : undefined;
+      const b = n ? this.found(n) : undefined;
       return b ? b.getWorldPosition(new Vector3()) : null;
     };
     const hand = at(this.bones.arms[side]![2]);
@@ -1372,7 +1379,6 @@ export class GaitBuilder {
 
   /** Twist the forearm about its length so the thumb side faces forward and up. */
   private leadThumb(side: number, lower: Bone, hand: Bone): void {
-    lower.updateMatrixWorld(true);
     const frame = this.handFrame(side);
     if (!frame) return;
     const elbow = lower.getWorldPosition(new Vector3());
@@ -1388,9 +1394,7 @@ export class GaitBuilder {
     const angle = Math.atan2(new Vector3().crossVectors(have, want).dot(axis), have.dot(want));
     // Half in the forearm, half at the wrist, as the radius rolls over the ulna.
     rotateWorld(lower, axis, angle * 0.6);
-    lower.updateMatrixWorld(true);
     rotateWorld(hand, axis, angle * 0.4);
-    hand.updateMatrixWorld(true);
   }
 
   private curlFingers(side: number, amount: number): void {
@@ -1400,7 +1404,7 @@ export class GaitBuilder {
     const chains = this.bones.fingers[side] ?? [];
     chains.forEach((chain, finger) => {
       const bones = chain
-        .map((n) => this.model.getObjectByName(PropertyBinding.sanitizeNodeName(n)))
+        .map((n) => this.found(n))
         .filter((b): b is Bone => !!b && (b as Bone).isBone);
       // Every knuckle bends about the same axis, across the hand: towards the palm. A relaxed
       // hand bends most at the knuckles and less at the middle joints (more at the middle
@@ -1410,7 +1414,6 @@ export class GaitBuilder {
       bones.forEach((b, j) => {
         if (j === bones.length - 1) return;
         rotateWorld(b, axis, amount * cascade * (j === 0 ? 0.75 : 0.4));
-        b.updateMatrixWorld(true);
       });
     });
   }
@@ -1440,7 +1443,6 @@ export class GaitBuilder {
     // The foot: its flat orientation, pitched and turned out.
     const flat = this.neutralWorld.get(ankleBone)!.clone();
     setWorldQuaternion(ankleBone, footRotation(foot.pitch, side * toeOut).multiply(flat));
-    ankleBone.updateMatrixWorld(true);
   }
 }
 
@@ -1487,11 +1489,13 @@ function isDescendant(b: Object3D, ancestor: Object3D): boolean {
   return false;
 }
 
+// The two below, like three's own `getWorld…`, bring up to date only the bones between `b` and the
+// root. Nothing that poses the body here updates what hangs from a bone: whoever reads a bone next
+// does it for that one (#326: every small turn worked out the whole body below it, twice).
 const scratchQ = new Quaternion();
 
 function setWorldQuaternion(b: Object3D, world: Quaternion): void {
   if (b.parent) {
-    b.parent.updateMatrixWorld(true);
     b.parent.getWorldQuaternion(scratchQ).invert();
     b.quaternion.copy(scratchQ.multiply(world));
   } else {
@@ -1501,7 +1505,6 @@ function setWorldQuaternion(b: Object3D, world: Quaternion): void {
 
 function setWorldPosition(b: Object3D, world: Vector3): void {
   if (b.parent) {
-    b.parent.updateMatrixWorld(true);
     b.position.copy(b.parent.worldToLocal(world.clone()));
   } else {
     b.position.copy(world);
