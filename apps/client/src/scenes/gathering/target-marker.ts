@@ -21,6 +21,12 @@ import {
  * dark edge each side (so it reads on sand and snow as well as on dark soil), and a faint copy is
  * drawn without the depth test, so ferns and grass over the ring can't hide it. Both use the same
  * unlit material type, so no new shader program.
+ *
+ * #397 review (12:47Z frames): round a large target (the camp fire) that copy, drawn over
+ * everything, became a pale band laid across the fire and the people at it. Only a small target
+ * hides in ferns, and only its ring needs the copy, so it is drawn for targets up to
+ * `THROUGH_MAX_RADIUS` and not past it: by size, never by what the target is. And the ring is not
+ * tone mapped, so its amber stays amber in daylight instead of washing toward cream.
  */
 export interface TargetMarker {
   readonly mesh: Mesh;
@@ -62,6 +68,11 @@ const STILL = 0.01;
 const OPACITY = 0.95;
 /** The copy drawn over whatever stands on the ring (ferns, grass), as a share of `OPACITY`. */
 export const THROUGH_SHARE = 0.4;
+/**
+ * The largest target (its drawn body's radius, m) whose ring gets the copy over ferns and grass.
+ * Sticks, reeds, stones and crates are under it; the camp fire and the stash are over.
+ */
+export const THROUGH_MAX_RADIUS = 0.5;
 /**
  * When its object stops being the target, the ring fades out over this long, ms, together with
  * the tag and the name on Use (#296 round 6 review: they vanished in one frame).
@@ -107,6 +118,7 @@ export function createTargetMarker(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
     fog: false,
+    toneMapped: false,
   });
   // The faint copy over ferns and grass: the same geometry, no depth test, drawn after the world.
   const through = material.clone();
@@ -149,6 +161,7 @@ export function createTargetMarker(
       fadeFrom = null;
       setOpacity(OPACITY);
       mesh.visible = true;
+      over.visible = target.radius <= THROUGH_MAX_RADIUS;
       if (
         last &&
         Math.abs(last.x - target.x) < STILL &&
