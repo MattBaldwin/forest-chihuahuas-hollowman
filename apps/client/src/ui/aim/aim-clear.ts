@@ -31,6 +31,16 @@ export function onACard(mark: Box, cards: readonly Box[], gap = AIM_CARD_GAP): b
 }
 
 /**
+ * Whether the touch aim dot is drawn at all (#397, the supervisor's play sideways: the dot beside a
+ * marker's yellow dot read as one double dot). Only while it shows something: an item in the hand
+ * (it aims the swing, the throw or the light), something in reach to use (it turns amber), or
+ * while aiming. With empty hands and nothing to use it marks nothing, and is not drawn.
+ */
+export function aimDotWanted(holding: boolean, usable: boolean, aiming: boolean): boolean {
+  return holding || usable || aiming;
+}
+
+/**
  * Whether a foe in reach hides the aiming ring. Unarmed, only while the diamond is drawn on it.
  * With a melee weapon in hand, whenever a foe is marked at all (#397 review of the fight films:
  * the ring lay on the health number upright, where the diamond had stepped off a card and the

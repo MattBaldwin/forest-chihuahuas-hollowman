@@ -71,6 +71,8 @@ export function GameHud() {
   const aiming = useViewState((s) => s.aiming);
   // The aim dot's shape and reaction (#296 round 4).
   const armed = useGameState(selectArmed);
+  // Anything in the hand: with empty hands and nothing to use, the touch aim dot is not drawn.
+  const holding = useGameState((s) => s.equipment?.MAIN_HAND != null);
   // Down, nothing can be aimed (#296 round 11 review: the crosshair showed cut by the card).
   const down = useGameState(selectDowned);
   const usable = useInteractionState((s) => s.prompt !== null);
@@ -133,6 +135,7 @@ export function GameHud() {
           aiming={aiming}
           touch={touch}
           armed={armed}
+          holding={holding}
           // #296 round 12: a foe in reach is marked on the foe itself (`FoeMark`), not here.
           target={usable ? 'use' : 'none'}
         />

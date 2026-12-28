@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AIM_CARD_GAP,
   FOE_MARK_DROP,
+  aimDotWanted,
   foeHidesRing,
   foeMarkDrawn,
   foeMarkDrop,
@@ -136,5 +137,13 @@ describe('a marked foe and the aiming ring (#397 review of the fight films)', ()
   it('with no foe in reach, never', () => {
     for (const shown of [false, true])
       for (const armed of [false, true]) expect(foeHidesRing(false, shown, armed)).toBe(false);
+  });
+
+  it('draws the touch aim dot only while it shows something (#397: a double dot by a marker)', () => {
+    // Empty hands, nothing to use, not aiming: nothing to show.
+    expect(aimDotWanted(false, false, false)).toBe(false);
+    expect(aimDotWanted(true, false, false)).toBe(true);
+    expect(aimDotWanted(false, true, false)).toBe(true);
+    expect(aimDotWanted(false, false, true)).toBe(true);
   });
 });

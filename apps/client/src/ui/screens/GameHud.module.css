@@ -433,7 +433,11 @@
   height: 24px;
 }
 
-/* #393 review: never on a HUD card, and not while the diamond marks a foe (`Reticle`). */
-.reticle[data-covered='true'] {
+/*
+ * #393 review: never on a HUD card, and not while the diamond marks a foe (`Reticle`). #397: on
+ * touch, not with empty hands and nothing to use (`aimDotWanted`).
+ */
+.reticle[data-covered='true'],
+.reticle[data-idle='true'] {
   visibility: hidden;
 }
