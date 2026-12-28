@@ -6,6 +6,8 @@ Sculpted and cut in the base's pose, moved onto the game's joints, dressed with 
 then taken back to the game's rest pose for skinning. The joints are the game's; nothing here moves them."""
 import json
 
+from scipy.interpolate import CubicSpline
+
 from hollowed import *
 from hands import detail_hands, shape_hands
 
@@ -21,6 +23,22 @@ G = {  # the game's rest pose (left side), from player-female.glb
 FINGER = {"f1": "Thumb", "f2": "Index", "f3": "Middle", "f4": "Ring", "f5": "Pinky"}
 SIZE, SHIFT = 1.09, np.array([0, -0.02, 0.032])
 HEAD = 1.05  # a little larger than life, to read on a phone
+
+
+def lift(cloth, rows, up, gap, sink=False, even=3):
+    """How far each point of a band (length, width, 3) has to go along `up` to lie `gap` above the cloth.
+    Evened out lengthways, so that the band stays a band; with `sink` it also comes down to the cloth."""
+    need = np.zeros(rows.shape[:2])
+    for i, row in enumerate(rows):
+        for j, v in enumerate(row):
+            loc, n = cloth.on(v)
+            need[i, j] = gap - (v - loc) @ n
+    if not sink:
+        need = np.maximum(need, 0)
+        need = np.maximum(need, np.maximum(np.roll(need, 1, 0), np.roll(need, -1, 0)))
+    for _ in range(even):
+        need[1:-1] = need[1:-1] / 2 + (need[:-2] + need[2:]) / 4
+    return need
 
 
 def frame(d, a):
@@ -750,10 +768,92 @@ class Player(Hollowed):
                 self.under_shirt(o)
             if name == "shirt":  # one clean layer, for what lies on it
                 self.shell = make("shell", d["q"], [[i for i in f if i >= 0] for f in d["F"].tolist()])
+                self.cut = d["q"], d["rest"], [[i for i in f if i >= 0] for f in d["F"].tolist()]
         self.cuffs()
-        self.collar("shirt", self.dress, "collar", over=0.008)
+        self.neckband()
         self.pack()
         bpy.data.objects.remove(body)
+
+    def neckband(self):
+        """The shirt's collar: it stands on the edge the shirt has round the neck, folds over and lies
+        down on the cloth. Row by row along that edge, so that it can't crumple."""
+        q, rest, F = self.cut
+        near = {}
+        for a, b in rim_edges(F):
+            near.setdefault(a, []).append(b)
+            near.setdefault(b, []).append(a)
+        start = min((i for i in near if q[i][1] > 1.45 and abs(q[i][0]) < 0.02), key=lambda i: q[i][2])
+        sides = []
+        for first in near[start]:  # both ways round, until the edge turns down the front
+            way = [start, first]
+            while len(way) < 60:
+                way.append(next(i for i in near[way[-1]] if i != way[-2]))
+            sides.append(way)
+        sides.sort(key=lambda way: q[way[8]][0])
+        ends = []
+        for way in sides:
+            run = np.array([q[i] for i in way])
+            for _ in range(6):
+                run[1:-1] = run[1:-1] / 2 + (run[:-2] + run[2:]) / 4
+            step = np.gradient(run, axis=0)
+            step /= np.linalg.norm(step, axis=1)[:, None]
+            ends.append(next((k for k in range(12, len(way)) if step[k][1] < -0.62), len(way) - 1))
+        run = [np.cumsum(np.linalg.norm(np.diff(q[way], axis=0), axis=1)) + k * q[start][0] for way, k in zip(sides, (-1, 1))]
+        both = min(r[k - 1] for r, k in zip(run, ends))
+        ends = [int(np.argmin(np.abs(r - both))) + 1 for r in run]
+        ids = sides[0][ends[0]:0:-1] + sides[1][: ends[1] + 1]
+        edge, home = q[ids], rest[ids]
+        U, V = 97, 17
+        far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(edge, axis=0), axis=1))]
+        for _ in range(14):
+            edge[1:-1] = edge[1:-1] / 2 + (edge[:-2] + edge[2:]) / 4
+            home[1:-1] = home[1:-1] / 2 + (home[:-2] + home[2:]) / 4
+        even = lambda v: np.stack([np.interp(np.linspace(0, far[-1], U), far, v[:, i]) for i in range(3)], 1)
+        edge, home = even(edge), even(home)
+        cloth = Scalp(self.shell)
+        middle = edge.mean(0)
+        away = (edge - middle) * [1, 0, 0.6]
+        away /= np.linalg.norm(away, axis=1)[:, None]
+        n = np.array([cloth.on(v)[1] for v in edge + away * 0.015])  # a little way in: the very edge is rolled
+        good = np.flatnonzero(n[:, 1] > 0.5)
+        n = np.stack([np.interp(np.arange(U), good, n[good, i]) for i in range(3)], 1)
+        along = np.gradient(edge, axis=0)
+        along /= np.linalg.norm(along, axis=1)[:, None]
+        out = np.cross(along, n)
+        out *= np.sign(((edge - middle) * out * [1, 0, 1]).sum())
+        for _ in range(30):
+            for v in (n, out):
+                v[1:-1] = v[1:-1] / 2 + (v[:-2] + v[2:]) / 4
+        a = np.abs(np.linspace(-1, 1, U))
+        tip = smooth(0.80, 1.0, a)[:, None]
+        ahead = along * np.sign(np.linspace(-1, 1, U))[:, None]
+        out = out + ahead * 0.55 * tip
+        for v in (n, out):
+            v /= np.linalg.norm(v, axis=1)[:, None]
+        up = np.array([0, 1.0, 0]) * 0.8 + n * 0.2 - out * 0.15
+        up /= np.linalg.norm(up, axis=1)[:, None]
+        high = (0.030 - 0.018 * smooth(0.45, 1.0, a))[:, None]
+        wide = (0.030 - 0.013 * smooth(0.25, 0.45, a) + 0.023 * smooth(0.68, 1.0, a))[:, None]
+
+        def lying(share, high):
+            at = edge + out * wide * share
+            for _ in range(3):  # down onto the cloth, all of the row together
+                at = at + n * lift(cloth, at[:, None], n, high, True, 8)
+            return at
+        rows = [edge - up * 0.006 - out * 0.005, edge + up * high * 0.55 - out * 0.003, edge + up * high * 0.95 + out * 0.001, edge + up * high + out * 0.007, lying(0.55, 0.0085) + n * 0.35 * high, lying(1.0, 0.0065)]
+        P = np.stack(rows, 1)
+        t = np.array([0, 0.22, 0.38, 0.48, 0.74, 1.0])
+        P = np.stack([CubicSpline(t, row)(np.linspace(0, 1, V)) for row in P]).reshape(-1, 3)
+        F = [(i * V + j, (i + 1) * V + j, (i + 1) * V + j + 1, i * V + j + 1) for i in range(U - 1) for j in range(V - 1)]
+        o = make("collar", P, F)
+        paint(o, np.repeat(home, V, 0) + P - np.repeat(edge, V, 0), "orig")
+        if (normals(o).reshape(U, V, 3)[:, -3] * n).sum() < 0:  # its outside faces out where it lies
+            bpy.data.objects.remove(o)
+            o = make("collar", P, [f[::-1] for f in F])
+            paint(o, np.repeat(home, V, 0) + P - np.repeat(edge, V, 0), "orig")
+        print("neckband: from", edge[0].round(3), "to", edge[-1].round(3), "round", round(float(far[-1]), 3))
+        self.finish(o, "collar")
+        self.parts.append([o, "done", "collar"])
 
     def under_shirt(self, o):
         """Cuts away the waist where the shirt hides it: bent double, the belt would come through."""
@@ -989,9 +1089,11 @@ class Player(Hollowed):
         # leather
         L = []
 
-        def strap(path, w, t, up=None, rest=None):
+        def strap(path, w, t, up=None, lies=None):
             path = np.array(path)
             P, Q, _ = ribbon(path, np.tile([0, 0, -1.0], (len(path), 1)) if up is None else up, np.full(len(path), w), np.full(len(path), t), 0.4)
+            if lies:  # flat on the cloth to both its edges, wherever the shoulder is rounder than it
+                P = P + np.repeat(up, 6, 0) * lift(lies, P.reshape(-1, 6, 3), up, 0.0045).reshape(-1, 1)
             o = make("strap", P, Q)
             bpy.context.view_layer.objects.active = o
             bm = bmesh.new()
@@ -1010,8 +1112,8 @@ class Player(Hollowed):
             th = np.linspace(0, 2 * np.pi, 15)
             strap([[s * 0.082, 1.030 + 0.050 * np.sin(k), zb - 0.055 + 0.050 * np.cos(k)] for k in th], 0.009, 0.004, up=np.stack([0 * th, np.sin(th), np.cos(th)], 1))
             # over the shoulder, down the chest, back under the arm
-            way = np.array([[0.060, 1.375, -0.125], [0.078, 1.440, -0.060], [0.092, 1.470, 0.020], [0.096, 1.440, 0.090], [0.098, 1.370, 0.150], [0.103, 1.280, 0.175], [0.112, 1.190, 0.170], [0.135, 1.120, 0.120], [0.150, 1.085, 0.040], [0.140, 1.075, -0.050], [0.112, 1.090, -0.130]])
-            fine = np.stack([np.interp(np.linspace(0, 10, 41), range(11), way[:, i]) for i in range(3)], 1)
+            way = np.array([[0.056, 1.315, -0.125], [0.064, 1.375, -0.125], [0.092, 1.440, -0.060], [0.110, 1.470, 0.020], [0.112, 1.440, 0.090], [0.106, 1.370, 0.150], [0.103, 1.280, 0.175], [0.112, 1.190, 0.170], [0.135, 1.120, 0.120], [0.150, 1.085, 0.040], [0.140, 1.075, -0.050], [0.112, 1.090, -0.130]])
+            fine = np.stack([np.interp(np.linspace(0, 11, 45), range(12), way[:, i]) for i in range(3)], 1)
             fine[:, 0] *= s
             ends = smooth(-0.06, -0.125, fine[:, 2])
             fine[:, 2] = fine[:, 2] * (1 - ends) + (zb - 0.002) * ends
@@ -1020,16 +1122,16 @@ class Player(Hollowed):
             out, up = [], []
             for i, v in enumerate(fine):
                 loc, n = shirt.on(v)
-                inside = 2 < i < 38
+                inside = 6 < i < 42
                 out.append(loc + n * 0.0075 if inside else v)
                 up.append(n)
             out, up = np.array(out), np.array(up)
             for i in range(24):
                 if i % 3 == 0:  # taut, but never through the shirt
-                    out[3:38] = [shirt.outside(v, 0.0065) for v in out[3:38]]
+                    out[2:42] = [shirt.outside(v, 0.0065) for v in out[2:42]]
                 out[1:-1] = out[1:-1] * 0.5 + (out[:-2] + out[2:]) / 4
                 up[1:-1] = up[1:-1] * 0.5 + (up[:-2] + up[2:]) / 4
-            strap(out + up * 0.002, 0.0215, 0.0060, up=up)
+            strap(out + up * 0.002, 0.0215, 0.0060, up=up, lies=shirt)
         straps = join(L, "straps")
         self.parts.append([straps, "done", "straps"])
 
@@ -1103,7 +1205,7 @@ class Player(Hollowed):
             c = blend(c, rgb("#17110d"), smooth(sole + 0.002, sole - 0.001, oy))
             c = blend(c, rgb("#c39a62"), 0.75 * gauss(oy - sole - 0.0048, 0.0014))
         c *= (0.88 + 0.24 * noise(og * 640, 51))[:, None]
-        thick = {"tee": 0.0022, "shirt": 0.003, "cuffs": 0.006, "collar": 0.003, "trousers": 0.0035, "boots": 0.005}[kind]
+        thick = {"tee": 0.0022, "shirt": 0.003, "cuffs": 0.006, "collar": 0.0014, "trousers": 0.0035, "boots": 0.005}[kind]
         N = len(q)
         inner = q - normals(o) * thick
         reach = {"collar": 9, "shirt": 0.05, "cuffs": 0.02}.get(kind, 0.03)
@@ -1116,7 +1218,7 @@ class Player(Hollowed):
         o2 = make(kind, np.concatenate([q, inner]), FF)
         used = np.unique(np.concatenate([np.asarray(f) for f in FF]))
         paint(o2, np.concatenate([og, og])[used], "orig")
-        paint(o2, np.concatenate([c, c * 0.4])[used])
+        paint(o2, np.concatenate([c, c * (0.85 if kind == "collar" else 0.4)])[used])
         old = o.data
         o.data = o2.data
         bpy.data.objects.remove(o2)
@@ -1138,7 +1240,7 @@ class Player(Hollowed):
             yield y - 0.172
 
 
-TRIS = dict(hands=3500, skin=3350, eye0=150, eye1=150, mouth=60, ink=340, hair=4850, tee=500, shirt=2700, cuffs=900, collar=600, trousers=1850, buckle=230, boots=1500, bag=1400, roll=450, straps=700)
+TRIS = dict(hands=3500, skin=3350, eye0=150, eye1=150, mouth=60, ink=340, hair=4850, tee=500, shirt=2600, cuffs=900, collar=760, trousers=1850, buckle=230, boots=1500, bag=1400, roll=450, straps=1000)
 JOINT = {"hips": "Hips", "belly": "Abdomen", "neck": "Neck", "head": "Head", "clav": "Shoulder", "arm": "UpperArm", "fore": "LowerArm", "hand": "Hand", "thigh": "UpperLeg", "shin": "LowerLeg", "foot": "Foot"}
 
 
@@ -1232,7 +1334,7 @@ if __name__ == "__main__":
     face = lambda c: 1.9 if c[1] > 1.5 and c[2] > 0.06 else 1.0 if c[1] > 1.4 else 1.15
     scales = {"skin-low": face, "hands-low": 1.5, "eye0-low": 1.8, "eye1-low": 1.8, "mouth-low": 0.4, "ink-low": 0.4, "buckle-low": 1.6, "hair-low": 0.8, "roll-low": 0.8, "bag-low": 0.9}
     flannel = lambda og, c: plaid(og, c, H.arm_at)
-    data = bake.bake(pairs, folder, "player", 2048, scales=scales, strips=strips, rows=LACES, reach={None: 0.012, "skin-low": 0.009, "hands-low": 0.005, "cuffs-low": 0.0035, "shirt-low": 0.009}, relief=1024, texels={**{k + "-low": flannel for k in ("shirt", "cuffs", "collar")}, "skin-low": lips, "trousers-low": canvas}, keep="orig", clear=("eye0-low", "eye1-low"), swings={"trousers-low": ("shirt-low",), "shirt-low": ("bag-low", "roll-low")}, whole={"skin-low": lambda c: c[2] > 0.055 and c[1] > 1.535 and abs(c[0]) < 0.09})
+    data = bake.bake(pairs, folder, "player", 2048, scales=scales, strips=strips, rows=LACES, reach={None: 0.012, "skin-low": 0.009, "hands-low": 0.005, "cuffs-low": 0.0035, "shirt-low": 0.009}, relief=1024, texels={**{k + "-low": flannel for k in ("shirt", "cuffs", "collar")}, "skin-low": lips, "trousers-low": canvas}, keep="orig", clear=("eye0-low", "eye1-low"), airy=("collar-low", "straps-low"), swings={"trousers-low": ("shirt-low",), "shirt-low": ("bag-low", "roll-low")}, whole={"skin-low": lambda c: c[2] > 0.055 and c[1] > 1.535 and abs(c[0]) < 0.09})
     with open(os.path.join(folder, "player.json"), "w") as f:
         json.dump(bind(H, data), f)
     lows += strips

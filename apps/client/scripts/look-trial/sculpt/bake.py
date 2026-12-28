@@ -118,9 +118,10 @@ def in_one_piece(l, pick):
         o.select_set(False)
 
 
-def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra=None, strips=(), rows=(), relief=None, texels=None, keep=None, near=0.14, clear=(), whole=None, swings=None):
+def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra=None, strips=(), rows=(), relief=None, texels=None, keep=None, near=0.14, clear=(), whole=None, swings=None, airy=()):
     """`reach` is how far the light model may lie from the dense one: a number, or one per part.
     `whole` picks faces of a part that must lie in one piece in the texture: a seam across a face shows.
+    `airy` parts stand off what is under them: the shade painted on them stays light.
     `strips` already have their texture coordinates in the band that `rows` paint."""
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
@@ -228,7 +229,13 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
         if l.name not in clear:
             for o in lows:  # what swings about over a part must not leave its shade painted there
                 o.hide_render = o.name in (swings or {}).get(l.name, ())
+            before = _pixels(im["ao"]) if l.name in airy else None
             run("AO", "ao", l, l, 24)
+            if before is not None:
+                now = _pixels(im["ao"])
+                new = now[..., 0] != before[..., 0]
+                now[new, :3] = 0.5 + 0.5 * now[new, :3]
+                im["ao"].pixels.foreach_set(now.ravel())
     for o in everything:
         o.hide_render = False
 
