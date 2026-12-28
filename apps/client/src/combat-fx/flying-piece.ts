@@ -16,8 +16,8 @@ const STAYS = 1.2;
 const SPRINGS = 0.25;
 const DRAGS = 0.45;
 const SPINS_ON = 0.3;
-/** A part this much longer than it is wide has a side to lie on. */
-const LONG = 1.5;
+/** A part this much longer than it is wide has a side to lie on (a booted leg: 1.39; a head: 1.29). */
+const LONG = 1.35;
 /** How fast one on its end topples (rad/s²), and how fast at most (rad/s). */
 const TOPPLES = 90;
 const TOPPLES_AT_MOST = 12;
