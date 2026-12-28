@@ -57,11 +57,12 @@ import { TrialPlayer } from './player';
 import type { CameraCollider } from '../../camera/camera-collider';
 import {
   type Block,
-  BlockCollider,
+  GroundCollider,
   type Going,
   HEAD_HIGH,
-  NEAREST_TRUNK,
-  rowOf,
+  LOOKS_OVER,
+  type Mound,
+  moundOf,
   Shoulder,
   STAND_OFF,
 } from './boom';
@@ -792,17 +793,21 @@ export class LookTrial {
   /** Every tree the grove was laid out with; `trunks` are those that stand (`thinned`). */
   private grown: Tree[] = [];
   private rim!: Edge;
+  private readonly mounds: Mound[] = [];
   private readonly openings = new Openings();
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
   }
   private hold(at: Placed, hold: Hold): void {
     const y = drawnHeight(at.x, at.z);
-    // Tents and huts: what would hide a player from the waist up. No rock is that high. They never
-    // go see-through: the camera stays in front of them, or over them.
-    if (this.isBig(at, hold)) {
-      this.blocks.push(...rowOf(at, y, hold));
-    } else this.openings.prop(at, y, hold);
+    // Tents and huts: what would hide a player from the waist up. No rock is that high.
+    // Over a tent the camera rises, and it only goes if it hides them even so.
+    if (!this.isBig(at, hold)) this.openings.prop(at, y, hold);
+    else {
+      const over = hold[1] * at.size < LOOKS_OVER;
+      if (over) this.mounds.push(moundOf(at, y, hold));
+      this.openings.big(at, y, hold, over);
+    }
     if (hold[1] * at.size > 0.8 && Math.min(hold[0], hold[2]) * at.size > 0.5) {
       const off = this.isBig(at, hold) && hold[1] * at.size > HEAD_HIGH ? STAND_OFF : 0;
       this.slabs.push({
@@ -813,7 +818,6 @@ export class LookTrial {
       });
     }
   }
-  private readonly blocks: Block[] = [];
   /** What nobody walks through, besides `posts`: tents, huts and logs. */
   private readonly slabs: Slab[] = [];
   private trunks: readonly Tree[] = [];
@@ -1256,7 +1260,8 @@ export class LookTrial {
         [
           [15, 1, 3, 7],
           [8, 1.7, 2, 12],
-          [5, 2.3, 1, 24],
+          // Low has no room for more than four, so there they are broader.
+          this.feet === FEET.low ? [4, 3.1, 1, 24] : [5, 2.3, 1, 24],
         ] as const
       ).map(([blades, wide, segments, until]) => ({
         geometry: grass(`turf${i}`, {
@@ -1276,7 +1281,12 @@ export class LookTrial {
     for (const t of [
       ...this.trunks.map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size, least: 0.05 })),
       ...this.slight.map((f) => ({ ...f, least: 0 })),
-      ...this.bedded.map((k) => ({ x: k.x, z: k.z, r: 0.5 * k.size, least: 0 })),
+      ...(this.feet === FEET.low ? [] : this.bedded).map((k) => ({
+        x: k.x,
+        z: k.z,
+        r: 0.5 * k.size,
+        least: 0,
+      })),
     ]) {
       const { r, least } = t;
       if (least && (r < 0.12 || pastEdge(t.x, t.z) > 6)) continue;
@@ -1336,8 +1346,12 @@ export class LookTrial {
       [
         { geometry: farGrass(9, 0.036, 2), until: 14 },
         // Curved still, or each blade would stand there by itself as a wedge.
-        { geometry: farGrass(6, 0.05, 2), until: 26 },
-        { geometry: farGrass(5, 0.075, 1), until: 46 },
+        ...(this.feet === FEET.low
+          ? [{ geometry: farGrass(4, 0.105, 1), until: 46 }]
+          : [
+              { geometry: farGrass(6, 0.05, 2), until: 26 },
+              { geometry: farGrass(5, 0.075, 1), until: 46 },
+            ]),
       ],
       farTurf,
       { tilt: 0.6, cell: 5, cover: true },
@@ -1668,22 +1682,18 @@ export class LookTrial {
   }
 
   /**
-   * The camera's collider, which then keeps out from behind the trial's trunks and tents and above
-   * its ground. Ask once `stamped` is known.
+   * The camera's collider, which then keeps above the trial's ground and tents. Ask once `stamped`
+   * is known.
    */
   boom(world: CameraCollider): CameraCollider {
-    return new BlockCollider(
-      this.stamped ? null : world,
-      [...this.stems(), ...this.blocks],
-      drawnHeight,
-    );
+    return new GroundCollider(this.stamped ? null : world, drawnHeight, undefined, this.mounds);
   }
 
-  /** The trunks the camera keeps clear of. */
+  /** The trunks that count for the shoulder. */
   private stems(): Block[] {
     // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
     return this.trunks
-      .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size, nearest: NEAREST_TRUNK }))
+      .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
       .filter((t) => t.r > 0.12);
   }
 

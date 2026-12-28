@@ -417,7 +417,7 @@ describe('look trial: trees the camera comes up to', () => {
     return left;
   };
 
-  it('go in about a third of a second, never between two pictures, and always finish going', () => {
+  it('go within eight pictures, never between two pictures, and always finish going', () => {
     for (const speed of [1.5, 3.2, 5.5]) {
       const o = new Openings();
       o.tree(0, 0, 0.45);
@@ -425,8 +425,8 @@ describe('look trial: trees the camera comes up to', () => {
       expect(left[0]).toBe(1);
       expect(left.at(-1)).toBe(0);
       const half = left.filter((k) => k > 0.01 && k < 0.99).length;
-      expect(half).toBeGreaterThanOrEqual(9);
-      expect(half).toBeLessThanOrEqual(11);
+      expect(half).toBeGreaterThanOrEqual(6);
+      expect(half).toBeLessThanOrEqual(9);
     }
   });
 
@@ -559,6 +559,40 @@ describe('look trial: trees the camera comes up to', () => {
     // Turned a quarter, its long side lies along x; as broad as a tent, it goes when almost touched.
     expect([left(2.6, 0), left(3.2, 0), left(0, 0.7), left(0, 1.4)]).toEqual([0, 1, 0, 1]);
     expect(left(0, 0, 2.6)).toBe(1);
+  });
+
+  it('are gone as far as a tent or hut goes if it stands between, and only then', () => {
+    const left = (eye: [number, number], who: [number, number]) => {
+      const o = new Openings();
+      o.big({ x: 0, z: 0, yaw: 0, size: 1 }, 0, [1.7, 1.8, 1.2]);
+      const out = slots();
+      const at = { x: who[0], y: 1.1, z: who[1] };
+      o.update({ x: eye[0], y: 2, z: eye[1] }, 0, out, at);
+      return Math.min(...out.map((v) => v.z));
+    };
+    // Behind it, in it, before it with the player's back to it, beside it, both before it.
+    expect(left([0, 2.6], [0, -1.6])).toBe(0);
+    expect(left([0, 0.5], [0, -3])).toBe(0);
+    expect(left([0, 5.4], [0, 1.7])).toBe(1);
+    expect(left([2.4, 2.6], [2.4, -1.6])).toBe(1);
+    expect(left([0, -5], [0, -1.6])).toBe(1);
+  });
+
+  it('are gone before a turn beside a tent brings it between', () => {
+    const o = new Openings();
+    o.big({ x: 0, z: 0, yaw: 0, size: 1 }, 0, [1.7, 1.8, 1.2]);
+    const out = slots();
+    const who = { x: 0, y: 1.1, z: -1.9 };
+    let last = 1;
+    for (let i = 0; i <= 90; i++) {
+      const a = Math.PI * Math.min(1, Math.max(0, (i - 15) / 50));
+      o.update({ x: 3.8 * Math.sin(a), y: 2, z: who.z - 3.8 * Math.cos(a) }, i / 30, out, who);
+      const left = Math.min(...out.map((v) => v.z));
+      // Never at once, unless nobody sees it.
+      expect(last - left).toBeLessThan(0.13);
+      last = left;
+    }
+    expect(last).toBe(0);
   });
 
   it('are never left half gone, nor flicker, wherever someone stops', () => {

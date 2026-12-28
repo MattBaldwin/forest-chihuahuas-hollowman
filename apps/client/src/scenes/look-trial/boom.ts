@@ -1,94 +1,46 @@
 import type { CameraCollider } from '../../camera/camera-collider';
 import { T } from './uniforms';
 
-/** Something the camera keeps out from behind of: metres. */
+/** A trunk the camera would rather have beside it than between it and the player: metres. */
 export interface Block {
   x: number;
   z: number;
   r: number;
-  /** How high it reaches; a trunk has no end. */
-  top?: number;
-  /** Where the camera may come nearer than `NEAREST`, how near (m). */
-  nearest?: number;
 }
 
-/** The camera stops this far in front of a block (m), but never nearer to the player than this. */
-export const CLEAR = 0.35;
-export const NEAREST = 1.2;
-/** What hides the player from the waist up is in the way: so far below the boom's start (m). */
-const WAIST = 1;
-/** For a trunk, which goes by itself when it is in the way (`Openings`): not to a head and shoulders. */
-export const NEAREST_TRUNK = 2;
-/** Shorter sweeps than this are not the boom: the step out to the shoulder. */
+/** Shorter sweeps than this are not the boom: the step out to the shoulder (m). */
 const BOOM = 1;
 
-/** What comes this near the way back to the camera (m) is in it. */
-const GRAZES = 0.2;
-
-/**
- * How far back the camera can go before something solid is between it and the player (m). Only what
- * is behind the player counts, and only if it is in the way: not what they walk up to or pass by.
- */
-export function boomTo(
-  blocks: readonly Block[],
-  [ox, oy, oz]: readonly [number, number, number],
-  [dx, dy, dz]: readonly [number, number, number],
-  want: number,
-): number {
-  const flat = Math.hypot(dx, dz);
-  if (flat < 0.05) return want;
-  let boom = want;
-  for (const t of blocks) {
-    const [x, z] = [t.x - ox, t.z - oz];
-    const wide = t.r + GRAZES;
-    const along = (x * dx + z * dz) / flat;
-    if (along <= 0 || along - wide > want * flat) continue;
-    const beside = Math.abs(x * dz - z * dx) / flat;
-    if (beside >= wide) continue;
-    const bark = along - Math.sqrt(wide * wide - beside * beside) + GRAZES - CLEAR;
-    // The line of sight to the player's waist clears a low one.
-    const sight = oy - WAIST + (Math.max(0, bark) * (dy * want + WAIST)) / (want * flat);
-    if (t.top !== undefined && sight > t.top) continue;
-    boom = Math.min(boom, Math.max(t.nearest ?? NEAREST, bark / flat));
-  }
-  return boom;
-}
-
-/** Higher than this (m) the camera, near the player, cannot look over it. */
+/** What is higher than this (m) and as big as a tent or a hut nobody walks up to closer than */
 export const HEAD_HIGH = 1.6;
-/** Before what is that high it may come this near to the player (m), instead of behind it. */
-const CLOSE = 0.7;
-/** And there nobody walks up closer than this (m), or there would be no room in between. */
+/** this (m): the camera could not look over it. */
 export const STAND_OFF = 0.45;
 
-/**
- * A big thing as round ones: `hold` is half its width, its height, half its depth. A low one is a
- * row; a tall one has them along all its sides, so that the camera is kept from its corners too.
- */
-export function rowOf(
+/** As high as a tent (m): the camera rises over it instead of coming in, and it never has to go. */
+export const LOOKS_OVER = 2.3;
+/** It clears its top by this much (m), and is up there gently from this far beside it on (m). */
+const CLEARS = 0.15;
+const SLOPE = 2.6;
+/** What the camera rises over: how high the ground is for it at a spot that is `low` by itself. */
+export type Mound = (x: number, z: number, low: number) => number;
+/** `at` stands at height `y`; `hold` is half its width, its height, half its depth. */
+export function moundOf(
   at: { x: number; z: number; yaw: number; size: number },
   y: number,
   hold: readonly [number, number, number],
-): Block[] {
+): Mound {
   const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
-  const tall = h > HEAD_HIGH;
-  const r = Math.min(w, d) * (tall ? 0.5 : 1);
-  const line = (half: number) => {
-    const n = Math.ceil((half - r) / (r * 0.8));
-    return Array.from({ length: 2 * n + 1 }, (_, i) => (n ? ((half - r) * (i - n)) / n : 0));
-  };
   const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
-  const more = tall ? { nearest: CLOSE } : {};
-  // Along its x and its z, turned about the upright axis the way the scene turns it.
-  return line(w).flatMap((a) =>
-    line(d).map((b) => ({
-      x: at.x + a * cos + b * sin,
-      z: at.z - a * sin + b * cos,
-      r,
-      top: y + h,
-      ...more,
-    })),
-  );
+  return (px, pz, low) => {
+    const [x, z] = [px - at.x, pz - at.z];
+    const off = Math.hypot(
+      Math.max(0, Math.abs(x * cos - z * sin) - w),
+      Math.max(0, Math.abs(x * sin + z * cos) - d),
+    );
+    if (off >= SLOPE) return low;
+    const t = 1 - off / SLOPE;
+    return low + Math.max(0, y + h + CLEARS - low) * t * t * (3 - 2 * t);
+  };
 }
 
 /** How far above the drawn ground the camera stays (m), and how much of that the camera adds. */
@@ -129,51 +81,42 @@ const OUT = 0.5;
 const HOLDS = 0.8;
 /** What would let it out by less than this is left alone (logarithm of the distance). */
 const DEAD = 0.12;
-/** Turning faster than this (rad/s) sweeps things past that nobody walks up to. */
-const TURNS = 0.5;
-/** It looks this far ahead (s), at the pace of about so long (s). */
-const SOON = [0, 0.15, 0.3] as const;
-const LATELY = 0.12;
 /** Longer than this between two pictures (s), or a clock set back, and it is simply there. */
 const GAP = 0.5;
 /** How far out to the side it still is when it is as near as it goes: the player in the middle. */
 const ASIDE_NEAR = 0.3;
+/** As near as it goes, as the logarithm of what it wants over what it has. */
+const CLOSEST = 0.75;
 
 /**
- * The trial's trunks, big props and drawn ground, and `world`: the game's own collider where the
- * ordinary world lies underneath, or null where that world is this very place. Its tents and ground
- * would then be there twice, and the second time with hard edges: the camera would jump at them.
+ * The trial's drawn ground, and `world`: the game's own collider where the ordinary world lies
+ * underneath, or null where that world is this very place. Its tents and ground would then be there
+ * twice, and the second time with hard edges: the camera would jump at them.
+ *
+ * Nothing that stands in the way brings the camera nearer: trees and huts go (`Openings`), and over
+ * tents it rises. Only a slope behind the player does, down to `SLIDES`.
  */
-export class BlockCollider implements CameraCollider {
+export class GroundCollider implements CameraCollider {
   private readonly world: CameraCollider | null;
-  private readonly blocks: readonly Block[];
-
   private readonly ground: (x: number, z: number) => number;
   private readonly clock: () => number;
+  private readonly mounds: readonly Mound[];
   /** How far in the camera is, as the logarithm of what it wants over what it has, and how fast. */
   private inward = 0;
   private speed = 0;
   private last = Number.NEGATIVE_INFINITY;
   /** When something was last in the way (s). */
   private needed = Number.NEGATIVE_INFINITY;
-  /** Where the boom started last, and how it moves of late (m/s, rad/s). */
-  private x = 0;
-  private z = 0;
-  private yaw = 0;
-  private vx = 0;
-  private vz = 0;
-  private spin = 0;
-
   constructor(
     world: CameraCollider | null,
-    blocks: readonly Block[],
     ground: (x: number, z: number) => number,
     clock: () => number = () => T.ltTime.value,
+    mounds: readonly Mound[] = [],
   ) {
+    this.mounds = mounds;
     this.ground = ground;
     this.clock = clock;
     this.world = world;
-    this.blocks = blocks;
   }
 
   sweepSphere(
@@ -188,51 +131,12 @@ export class BlockCollider implements CameraCollider {
   ): number | null {
     const hit = this.world?.sweepSphere(ox, oy, oz, dx, dy, dz, maxDist, radius) ?? null;
     if (maxDist < BOOM) {
-      const near = Math.min(1, this.inward / 1.2);
+      const near = Math.min(1, this.inward / CLOSEST);
       const side = maxDist * (1 - (1 - ASIDE_NEAR) * near);
       return near > 0 ? Math.min(side, hit ?? side) : hit;
     }
-    const boom = this.eased(
-      maxDist,
-      Math.min(
-        this.clearOf([ox, oy, oz], [dx, dy, dz], maxDist),
-        boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist),
-      ),
-    );
+    const boom = this.eased(maxDist, boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist));
     return boom < maxDist ? Math.min(boom, hit ?? boom) : hit;
-  }
-
-  /** The same a moment ahead, as the player and the camera are going, so that it is in in time. */
-  private clearOf(
-    from: readonly [number, number, number],
-    way: readonly [number, number, number],
-    want: number,
-  ): number {
-    const passed = this.clock() - this.last;
-    const yaw = Math.atan2(way[0], way[2]);
-    if (passed > 0) {
-      const part = passed < GAP ? 1 - Math.exp(-passed / LATELY) : 0;
-      const turn = Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw));
-      this.vx = part && this.vx + ((from[0] - this.x) / passed - this.vx) * part;
-      this.vz = part && this.vz + ((from[2] - this.z) / passed - this.vz) * part;
-      this.spin = part && this.spin + (turn / passed - this.spin) * part;
-      [this.x, this.z, this.yaw] = [from[0], from[2], yaw];
-    }
-    const flat = Math.hypot(way[0], way[2]);
-    let boom = want;
-    for (const t of SOON) {
-      const a = yaw + this.spin * t;
-      boom = Math.min(
-        boom,
-        boomTo(
-          this.blocks,
-          [from[0] + this.vx * t, from[1], from[2] + this.vz * t],
-          [Math.sin(a) * flat, way[1], Math.cos(a) * flat],
-          want,
-        ),
-      );
-    }
-    return boom;
   }
 
   /**
@@ -244,8 +148,7 @@ export class BlockCollider implements CameraCollider {
     const passed = now - this.last;
     this.last = now;
     let goal = Math.log(want / to);
-    const turning = Math.abs(this.spin) > TURNS && Math.hypot(this.vx, this.vz) < 0.5;
-    if ((goal >= this.inward - DEAD && goal > 0) || turning) this.needed = now;
+    if (goal >= this.inward - DEAD && goal > 0) this.needed = now;
     // Between two things, or round in a circle, it would go out only to come in again.
     if (goal < this.inward && now - this.needed < HOLDS) goal = this.inward;
     const out = goal < this.inward;
@@ -269,13 +172,15 @@ export class BlockCollider implements CameraCollider {
 
   /**
    * Straight down, for the height it must keep, the camera asks for the ground and gets the drawn
-   * one. The world would answer with the top of whatever solid thing is there, a tent's box say,
+   * one, or what it looks over. The world would answer with the top of whatever solid thing is there, a tent's box say,
    * and the camera would hop up onto it and down again from one frame to the next.
    */
   castRay(...ray: Parameters<CameraCollider['castRay']>): number | null {
     const [ox, oy, oz, , dy, , reach] = ray;
     if (dy > -0.999) return this.world?.castRay(...ray) ?? null;
-    const down = oy - this.ground(ox, oz) - (ABOVE - ADDS);
+    const low = this.ground(ox, oz);
+    const up = this.mounds.reduce((most, m) => Math.max(most, m(ox, oz, low)), low);
+    const down = oy - up - (ABOVE - ADDS);
     return down <= reach ? Math.max(0, down) : null;
   }
 }
@@ -292,7 +197,9 @@ const WAITS = 0.12;
 const STAYS = 1.2;
 /** How quickly it goes over (1/s): about half a second, gently at both ends. */
 const OVER = 9;
-/** And this long after a turn (s) it is still one: a thumb on the glass goes in jerks. */
+/** Turning faster than this (rad/s) sweeps things past that nobody walks up to, */
+const TURNS = 0.5;
+/** and this long after a turn (s) it is still one: a thumb on the glass goes in jerks. */
 const SETTLES = 0.2;
 
 /** What the player is doing, as far as the shoulder goes. */
@@ -321,7 +228,7 @@ export class Shoulder {
   private turned = Number.NEGATIVE_INFINITY;
 
   constructor(blocks: readonly Block[]) {
-    this.blocks = blocks.filter((b) => b.top === undefined);
+    this.blocks = blocks;
   }
 
   /**

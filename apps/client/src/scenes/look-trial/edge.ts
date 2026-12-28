@@ -37,9 +37,9 @@ const HEIGHT = 2.6;
 /** The rows of the hedge: how far behind the trunks (m), how far apart, how big. */
 const HEDGE = [
   { back: 3.6, gap: 2, size: [1.7, 2.3], to: 'hedge' },
-  { back: 5.8, gap: 2.4, size: [2, 2.7], to: 'hedge' },
+  { back: 5.8, gap: 3, size: [2.2, 2.9], to: 'hedge' },
   { back: 4.8, gap: 6.5, size: [0.9, 1.35], to: 'firs' },
-  { back: 7.6, gap: 9, size: [1.2, 1.7], to: 'firs' },
+  { back: 7.6, gap: 11, size: [1.2, 1.7], to: 'firs' },
 ] as const;
 
 /** Closes `oval` all round, but where `closed` says that something already does. */

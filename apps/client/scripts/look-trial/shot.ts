@@ -267,7 +267,9 @@ async function play(rate: number): Promise<void> {
   const start = Number(process.env.FIRST ?? 0); // the way there is not drawn
   for (let i = -20; i <= Number(process.env.LAST ?? 300); i++) {
     for (const [id, [first, last, x0, y0, x1, y1, over]] of fingers.entries()) {
-      const t = Math.min(1, (i - first!) / over!);
+      // A long drag starts and stops gently, as a thumb does: at once it looks like the game's fault.
+      const [part, soft] = [Math.min(1, (i - first!) / over!), over! >= 30];
+      const t = soft && part > 0 ? part * part * (3 - 2 * part) : part;
       const at = { x: x0! + (x1! - x0!) * t, y: y0! + (y1! - y0!) * t, id };
       if (i === first) {
         down.set(id, at);
@@ -297,7 +299,7 @@ async function play(rate: number): Promise<void> {
       if (i % 10 === 0) console.log(i, note);
       continue;
     }
-    if (i % 10 === 0) console.log(i, note);
+    if (i % 10 === 0 || process.env.NOTE) console.log(i, note);
     const name = `-${String(i).padStart(4, '0')}.jpg`;
     writeFileSync(out!.replace('.png', name), Buffer.from(url!.split(',')[1]!, 'base64'));
   }
