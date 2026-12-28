@@ -4,31 +4,36 @@ Shot 2026-12-28 for the frame-by-frame review of the poses (#310, #369, #372). P
 frames a second, medium quality, by day in an open spot, real touch controls. Frame numbers count from 0.
 
 **Built from** playable build 2 (`3d2b39c5`: new look, camera of a downed player) merged with #396: film b at `1afe06de`,
-films a and c (both) at `a24dd2d6`, with the new fade. Conflicts: the HUD files as in the playable build,
+film a at `a24dd2d6`, films c (both) at `3b248195`. Only films c show the present camera and look of who is in the way; the full set comes next. Conflicts: the HUD files as in the playable build,
 `swing-layer.ts` and the imports of `combat-presenter.ts` and `character-view.ts` with both sides. Tuned as the owner
 plays it: the Hollowed has 35 health and waits 0.9 s after a blow.
 
-| Film                                  | What it shows                                                    | Look at                                                                       |
-| ------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `a-two-hollowed.mp4`, 210             | two Hollowed, three chains of three, a dodge, one of them dies   | 126-150: the cut arm falls and stays down; 148-209: the dead man              |
-| `b-three-hollowed.mp4`, 240           | three Hollowed, twelve blows, a dodge: one stick, several bodies | 40-56 and 119-147: flashes on several; 147-160: rising; 222-239: the dead man |
-| `c-three-bark-skins.mp4`, 222         | three Bark Skins, a chain between them; the player goes down     | 62-127: the one in front goes and comes back; 132-221: the fall               |
-| `c-three-bark-skins-sideways.mp4`,222 | the same fight, the phone held sideways                          | 0-62 and 82-131: close, but hiding nothing: solid; 63-81: head over head      |
+| Film                                   | What it shows                                                    | Look at                                                                                  |
+| -------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `a-two-hollowed.mp4`, 210              | two Hollowed, three chains of three, a dodge, one of them dies   | 126-150: the cut arm falls and stays down; 148-209: the dead man                         |
+| `b-three-hollowed.mp4`, 240            | three Hollowed, twelve blows, a dodge: one stick, several bodies | 40-56 and 119-147: flashes on several; 147-160: rising; 222-239: the dead man            |
+| `c-three-bark-skins.mp4`, 222          | three Bark Skins, a chain between them; the player goes down     | 63-104: the one in front is a faint body, then solid before its blow; 132-221: the fall  |
+| `c-three-bark-skins-sideways.mp4`, 222 | the same fight, the phone held sideways                          | 0-80: every head stays in the picture through every wind-up; 27-40: one hides the player |
 
-## Who hides the player: waiting, and striking
+## The attackers' heads, sideways
 
-![Left, frame 98 of film c: it waits, a dim shape. Right, frame 114: it strikes, with a thin outline](waits-and-strikes.jpg)
+![Above: before, the top edge cuts two of three off. Below: now](heads-sideways-before-and-now.jpg)
 
-Left it waits, right it strikes. The outline runs round the whole body. One on the striking arm alone was not tried: the
-body is one mesh, so it would take another shader program, and Low has none left.
+## Who hides the player: seven looks at the same two moments
+
+![Seven looks, waiting above and striking below](seven-looks.jpg)
+
+Taken with the clock held, only the look changed. 25, 35 and 45 % each with 12 % ("dark") and 45 % ("lit") of their light,
+and a faint line while striking; the last has none. **The last one is in the game:** the faintest that is still a body, with
+jacket, trousers and hand. The dark ones are shadows; at 45 % it hides the player again; the line adds nothing.
 
 ## Doubts
 
-- **Film c, 63 to 121: the Bark Skin in front is as good as gone for two seconds.** The fight behind it is plain to see.
-  While it waits (81 to 104) only its dark shadow on the ground says that it is there.
-- The same film, 126 to 143: solid again, it hides up to half of the player for some frames before it goes again.
-- The same film, from 163: it stands over the head of the player who lies there and stays solid.
-- Sideways, 63: an enemy goes in the middle of its blow, because its head passes over the player's.
+- Film c, 128 to 134: the one in front is solid as its blow lands. It turned solid before it wound up, and it stands beside
+  the player, but its arm crosses their legs.
+- Sideways the player stands lower and is drawn smaller while a tall one is near, and the health panel can cover the head
+  of one at the far left.
+- A second attacker behind the player, near the lens, can still lose their head sideways.
 - Film a, from 150: an enemy stands on the fallen man. Living ones do not step round the dead yet.
 - The stick sweeps through arms, by choice: stopping behind a hanging arm left it far short of whom it hit.
 - A flash on somebody right behind the player is now partly hidden by the player, instead of drawn over their back.
