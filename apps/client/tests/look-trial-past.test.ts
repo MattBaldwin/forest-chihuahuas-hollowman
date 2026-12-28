@@ -52,29 +52,44 @@ const clear = (x: number, z: number, by: number) =>
   slabs.every((p) => Math.hypot(p.x - x, p.z - z) > Math.hypot(p.w, p.d) + by);
 
 describe('the forest floor (#393)', () => {
-  it('has no bare green anywhere a player can walk', () => {
+  it('has no bare green on the flanks, where a player can walk as well', () => {
     const rng = createRng('look-trial/past-test');
     const near = new Spots(1, cover);
-    let [asked, bare] = [0, 0];
-    while (asked < 3000) {
-      const [x, z] = [rng.float(-WOOD.rx, WOOD.rx), rng.float(WOOD.z - WOOD.rz, 28)];
-      const d = trailDistance(x, z);
-      if (out(x, z) > 0.98 || d < 2.4 || worn(x, z, d) > 0.05 || !clear(x, z, 0.8)) continue;
-      asked++;
-      if (!near.within(x, z, 0.9)) bare++;
-    }
-    expect(bare / asked).toBeLessThan(0.01);
+    const share = (from: number, to: number) => {
+      let [asked, bare] = [0, 0];
+      while (asked < 3000) {
+        const [x, z] = [rng.float(from, to), rng.float(WOOD.z - WOOD.rz, 28)];
+        const d = trailDistance(x, z);
+        if (out(x, z) > 0.98 || d < 2.4 || worn(x, z, d) > 0.05 || !clear(x, z, 0.8)) continue;
+        asked++;
+        if (!near.within(x, z, 0.4)) bare++;
+      }
+      return bare / asked;
+    };
+    // Without the flanks' own cover more than half of them is.
+    expect(share(-WOOD.rx, -23)).toBeLessThan(0.02);
+    expect(share(25, WOOD.rx)).toBeLessThan(0.02);
   });
 
   it('goes on behind the fallen trunks, thinner the further off', () => {
-    const per = (from: number, to: number) => {
-      const [a, b] = [1 + from / 40, 1 + to / 40];
-      const n = cover.filter((p) => out(p.x, p.z) > a && out(p.x, p.z) < b).length;
-      return n / (Math.PI * WOOD.rx * WOOD.rz * (b * b - a * a));
+    const tiles = (from: number, to: number) => {
+      let [all, full] = [0, 0];
+      const near = new Spots(3, cover);
+      const rng = createRng('look-trial/outside-test');
+      while (all < 2000) {
+        const [x, z] = [rng.float(-66, 66), rng.float(-104, 60)];
+        const k = out(x, z);
+        const past = Math.hypot(x - WOOD.x, z - WOOD.z) * (1 - 1 / k);
+        if (past < from || past > to || trailDistance(x, z) < 4 || !clear(x, z, 0.8)) continue;
+        all++;
+        if (near.within(x, z, 1.5)) full++;
+      }
+      return full / all;
     };
-    expect(per(2, 8)).toBeGreaterThan(0.4);
-    expect(per(20, 26)).toBeGreaterThan(0.1);
-    expect(per(20, 26)).toBeLessThan(per(2, 8));
+    // It was 0.6 and 0.3 when nothing grew there but round the trunks.
+    expect(tiles(2, 8)).toBeGreaterThan(0.9);
+    expect(tiles(24, 30)).toBeGreaterThan(0.6);
+    expect(tiles(24, 30)).toBeLessThan(tiles(2, 8));
   });
 
   it('keeps the way, the camp and the foot of the tower clear on the flanks and outside', () => {

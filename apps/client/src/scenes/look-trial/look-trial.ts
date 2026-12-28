@@ -95,7 +95,7 @@ import { LAST, type Caster, type Level, Scatter, triangles } from './scatter';
 import { edgeOf, TRUNK } from './edge';
 import { stampOf } from './stamp';
 import place from './stamp.json';
-import { type Post, type Slab, steer, WOOD } from './steer';
+import { pastEdge, type Post, type Slab, steer, WOOD } from './steer';
 import { CANVAS, chair, log, type SetPiece, tent, tower } from './set';
 import { createSky } from './sky';
 import { type Painted, painting } from './textures';
@@ -1074,6 +1074,8 @@ export class LookTrial {
       size: readonly [number, number],
       want: (x: number, z: number, d: number, r: Rng) => number,
       rng = main,
+      /** Asked first, for it is cheap: how far off the way is takes longest. */
+      here: (x: number, z: number) => boolean = () => true,
     ): Parts<Placed[]> {
       const out: Placed[] = [];
       const taken = new Spots(Math.max(gap, 0.2));
@@ -1081,6 +1083,7 @@ export class LookTrial {
         if (i % 4096 === 4095) yield;
         const x = rng.float(area[0], area[1]);
         const z = rng.float(area[2], area[3]);
+        if (!here(x, z)) continue;
         // Everything that keeps off the way comes in where it has closed.
         const d = trailDistance(x, z) + closing(x, z);
         if (rng.next() >= Math.min(1, Math.max(0, want(x, z, d, rng)))) continue;
@@ -1118,12 +1121,6 @@ export class LookTrial {
         ? [-WOOD.rx - 1.5, near[0], WOOD.z - WOOD.rz, near[3]]
         : [near[1], WOOD.rx + 1.5, WOOD.z - WOOD.rz, near[3]]) as typeof near,
     }));
-    /** How far past the closed edge of the wood (m), under 0 inside. */
-    const past = (x: number, z: number) => {
-      const [dx, dz] = [x - WOOD.x, z - WOOD.z];
-      const k = Math.hypot(dx / WOOD.rx, dz / WOOD.rz);
-      return k < 1e-3 ? -WOOD.rx : Math.hypot(dx, dz) * (1 - 1 / k);
-    };
     type Want = (x: number, z: number, d: number) => number;
     const beyond = function* (
       name: string,
@@ -1137,21 +1134,20 @@ export class LookTrial {
         const count = perSquareMetre * (area[1] - area[0]) * (area[3] - area[2]);
         const rng = createRng(`look-trial/${side}/${name}`);
         out.push(
-          ...(yield* grow(
-            count,
-            area,
-            gap,
-            size,
-            (x, z, d) => (past(x, z) < 1.2 ? want(x, z, d) : 0),
-            rng,
-          )),
+          ...(yield* grow(count, area, gap, size, want, rng, (x, z) => pastEdge(x, z) < 1.2)),
         );
         yield;
       }
       return out;
     };
     /** Outside, where nobody comes: only what shows over the fallen trunks, thinner the further off. */
-    const outer: typeof near = [-62, 62, -112, 62];
+    const OUTSKIRTS = 32;
+    const outer: typeof near = [
+      WOOD.x - WOOD.rx - OUTSKIRTS + 4,
+      WOOD.x + WOOD.rx + OUTSKIRTS - 4,
+      WOOD.z - WOOD.rz - OUTSKIRTS,
+      WOOD.z + WOOD.rz + OUTSKIRTS,
+    ];
     const outskirts = function* (
       name: string,
       perSquareMetre: number,
@@ -1165,11 +1161,12 @@ export class LookTrial {
         outer,
         gap,
         size,
-        (x, z, d) =>
-          x > wide[0] && x < wide[1] && z > wide[2] && z < wide[3]
-            ? 0
-            : want(x, z, d) * (1 - 0.75 * smooth(6, 28, past(x, z))),
+        (x, z, d) => want(x, z, d) * (1 - 0.75 * smooth(6, 28, pastEdge(x, z))),
         createRng(`look-trial/outskirts/${name}`),
+        (x, z) => {
+          const had = x > wide[0] && x < wide[1] && z > wide[2] && z < wide[3];
+          return !had && pastEdge(x, z) < OUTSKIRTS;
+        },
       );
     };
     /** Every `n`th of them to each model. */
@@ -1381,7 +1378,7 @@ export class LookTrial {
     };
     const ferns = yield* grow(7950, wide, 0.5, [0.6, 1.25], wantFern);
     yield;
-    const outerFerns = yield* outskirts('ferns', 0.55, 0.7, [0.8, 1.4], wantFern);
+    const outerFerns = yield* outskirts('ferns', 0.8, 0.7, [0.8, 1.4], wantFern);
     yield;
     split(outside(ferns, 0.8), 2).forEach((at, i) =>
       this.scatter(
@@ -1430,7 +1427,7 @@ export class LookTrial {
     // One shrub in fifteen has turned.
     for (const p of bushes) if (rng.next() < 1 / 15) p.tint = rng.float(0.8, 1.05);
     yield;
-    const outerBushes = yield* outskirts('bushes', 0.16, 2.2, [0.9, 1.7], wantBush);
+    const outerBushes = yield* outskirts('bushes', 0.5, 2.2, [0.9, 1.7], wantBush);
     yield;
     split(outside(bushes, 1.05), 2).forEach((some, i) => {
       const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i), ...deal(outerBushes, 2, i)];
