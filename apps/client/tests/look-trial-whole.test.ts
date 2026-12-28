@@ -1,3 +1,4 @@
+import { createRng } from '@fch/shared';
 import {
   BoxGeometry,
   type InstancedMesh,
@@ -310,5 +311,48 @@ it('never shows a light without the post that carries it', async () => {
           expect(carried.get(at)).toBeGreaterThanOrEqual(crop.levels.at(-1)!.until);
         }
     expect(lights).toBeGreaterThan(20);
+  }
+}, 60_000);
+
+it('covers the ground at a player’s feet as finely on its side as upright', async () => {
+  const rng = createRng('look-trial/feet-test');
+  const spots = Array.from({ length: 24 }, () => [rng.float(-14, 16), rng.float(-60, 14)] as const);
+  for (const [t, within] of [
+    [trial, 7.5],
+    [await build('LOW'), 3],
+  ] as const) {
+    const { plants } = t as unknown as {
+      plants: {
+        others: number;
+        update(camera: PerspectiveCamera, now: number): void;
+        rows: { crop: Crop; cells: { sphere: Sphere; shown: number }[] }[];
+      };
+    };
+    plants.others = 119_100;
+    const cover = plants.rows.filter((r) => r.crop.floor);
+    expect(cover.length).toBeGreaterThan(8);
+    let [seen, now] = [0, 0];
+    for (const [x, z] of spots)
+      for (const aspect of [390 / 844, 844 / 390]) {
+        const { camera } = new ThirdPersonCamera();
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
+        camera.position.set(x, 2.6 + t.heightAt(x, z), z);
+        // Put there afresh: carried a little way, models would still be changing.
+        camera.position.x += 90;
+        plants.update(camera, (now += 5));
+        camera.position.x -= 90;
+        plants.update(camera, (now += 5));
+        for (const { crop, cells } of cover)
+          for (const { sphere, shown } of cells)
+            if (
+              shown >= 0 &&
+              Math.hypot(sphere.center.x - x, sphere.center.z - z) < Math.min(within, crop.floor!)
+            ) {
+              seen++;
+              expect(shown).toBe(0);
+            }
+      }
+    expect(seen).toBeGreaterThan(300);
   }
 }, 60_000);

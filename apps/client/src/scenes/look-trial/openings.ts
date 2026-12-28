@@ -7,7 +7,7 @@ import type { Vector3 } from 'three';
  */
 const BARK = 0.15;
 const ALONE = 2.9;
-/** A post or a chair goes this near the box round it (m), a tent only when almost touched. */
+/** What is smaller than a tent goes this near the box round it (m), a broad one nearer. */
 const SMALL = 1.9;
 const BROAD = 0.5;
 /** Coming back takes this much more distance than going (m). */
@@ -50,18 +50,28 @@ export class Openings {
 
   /** `r`: how thick its trunk is, from the middle to the bark (m). */
   tree(x: number, z: number, r: number): void {
-    this.add(x, z, (eye, who) => {
+    this.add(x, z, this.bark(x, z, r));
+  }
+  private bark(x: number, z: number, r: number): Thing['outside'] {
+    return (eye, who) => {
       const [ax, az] = [x - eye.x, z - eye.z];
       if (!who) return Math.hypot(ax, az) - ALONE;
       const [bx, bz] = [who.x - eye.x, who.z - eye.z];
       const t = Math.min(1, Math.max(0, (ax * bx + az * bz) / (bx * bx + bz * bz || 1)));
       return Math.hypot(ax - bx * t, az - bz * t) - r - BARK;
-    });
+    };
   }
 
-  /** What hangs in a tree goes when the camera is `near` it (m). Its tree stays, up there. */
-  hung(at: { x: number; z: number }, near: number): void {
-    this.add(at.x, at.z, (eye) => Math.hypot(at.x - eye.x, at.z - eye.z) - near);
+  /** What hangs in a tree goes when the camera is `near` it (m), or with its tree. */
+  hung(
+    at: { x: number; z: number },
+    near: number,
+    tree?: { x: number; z: number; r: number },
+  ): void {
+    const gone = tree && this.bark(tree.x, tree.z, tree.r);
+    this.add(at.x, at.z, (eye, who) =>
+      Math.min(Math.hypot(at.x - eye.x, at.z - eye.z) - near, gone?.(eye, who) ?? Infinity),
+    );
   }
 
   /** What people left, standing at height `y`. */

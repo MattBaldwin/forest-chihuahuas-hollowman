@@ -36,6 +36,11 @@ export interface Crop {
    * made, whose far model has lost its ropes and ties. Plants give way first.
    */
   keep?: number;
+  /**
+   * The same for what covers the ground: at a player's feet it is as fine on a wide screen, which
+   * takes in more of the forest, as on a tall one. What is far off gives way for it.
+   */
+  floor?: number;
   /** How long one model takes to give way to the next (s), if not as long as the rest. */
   takes?: number;
   /** Instances, 16 floats each, and their tints, 3 floats each. */
@@ -70,6 +75,10 @@ const BACK = 0.95;
 const PATIENCE = 0.8;
 /** A cell that is out of the picture: whatever it changes to, nobody sees it change. */
 const UNSEEN = -2;
+/** What no cell ever is: its lists have still to be filled. */
+const NEVER = -9;
+/** How far the camera moves (m) before fading shadows are given their strength again. */
+const NUDGE = 0.1;
 
 /** How many metres the shadow of something low, or a lamp's, takes to come in (m). */
 const THIN = 5;
@@ -93,6 +102,8 @@ interface Cell {
   old: number;
   done: number;
   waits: number;
+  /** 2 where a lamp throws its shadow as well as the sun or moon, 1 for those alone, or 0. */
+  cast: number;
 }
 interface Row {
   crop: Crop;
@@ -102,6 +113,9 @@ interface Row {
   /** Triangles of one instance: by level, and of its shadow. */
   cost: number[];
   shadow: number;
+  /** What its lists were last filled with, cell by cell: the model, and whether and how it casts. */
+  drawn: Int8Array;
+  cast: Int8Array;
 }
 /** Orders a crop's instances by cell, so a cell is one run of the arrays. */
 export function cells(crop: Crop): Cell[] {
@@ -129,6 +143,7 @@ export function cells(crop: Crop): Cell[] {
         old: -1,
         done: 1,
         waits: 0,
+        cast: 0,
       });
     last = key(i);
     out.at(-1)!.count++;
@@ -165,7 +180,6 @@ export class Scatter {
   private readonly view = new Matrix4();
   private readonly eye = new Vector3(Infinity, 0, 0);
   private readonly last = new Matrix4();
-  private readonly sphere = new Sphere();
   private readonly limit: number;
   /** Nothing goes over this, whatever is dissolving: `limit`, and room for some to dissolve in. */
   private readonly most: number;
@@ -237,6 +251,8 @@ export class Scatter {
       casters,
       cost: crop.levels.map((l) => triangles(l.geometry)),
       shadow: casters.reduce((sum, m) => sum + triangles(m.geometry), 0),
+      drawn: new Int8Array(list.length).fill(NEVER),
+      cast: new Int8Array(list.length).fill(NEVER),
     });
   }
 
@@ -265,8 +281,14 @@ export class Scatter {
     const step = put ? 1 : EASE * passed;
     this.near += Math.min(step, Math.max(-step, this.goal - this.near));
     this.choose(put ? Infinity : passed);
-    for (const row of this.rows) this.fill(row);
+    const nudged = this.eye.distanceTo(this.shaded) > NUDGE;
+    if (nudged) this.shaded.copy(this.eye);
+    for (const row of this.rows) {
+      this.fill(row);
+      if (row.casters.length) this.shade(row, nudged);
+    }
   }
+  private readonly shaded = new Vector3(Infinity, 0, 0);
   private goal = 1;
   private waiting = 0;
   private now = 0;
@@ -276,11 +298,12 @@ export class Scatter {
   private readonly to = new Vector3();
 
   /** Which model a thing `d` metres away gets, or -1 for none. */
-  private level({ levels, keep = 0 }: Crop, d: number, near: number): number {
+  private level({ levels, keep = 0, floor = 0 }: Crop, d: number, near: number): number {
     const last = levels.length - 1;
-    return levels.findIndex(
-      (l, i) => d < Math.max(l.until * this.detail * (i < last ? near : 1), i ? 0 : keep),
-    );
+    if (d < keep || d < floor) return 0;
+    for (let i = 0; i <= last; i++)
+      if (d < levels[i]!.until * this.detail * (i < last ? near : 1)) return i;
+    return -1;
   }
 
   /** The model a cell should have. Coming back to a finer one takes a little more than going. */
@@ -303,8 +326,9 @@ export class Scatter {
         const d = this.away(c.sphere.center);
         // Once for the sun or moon, and near the camera again for the flashlight.
         if (shadow) {
-          const lamp = this.close(crop, c) < LAMP_REACH;
-          sum += shadow * c.count * (lamp ? 2 : +this.casts(crop, c, true));
+          const lamp = d - Math.min(c.sphere.radius, crop.cell) < LAMP_REACH;
+          c.cast = lamp ? 2 : +this.casts(crop, c, true);
+          sum += shadow * c.count * c.cast;
         }
         if (!this.inView(c.sphere)) {
           c.shown = UNSEEN;
@@ -349,9 +373,8 @@ export class Scatter {
   }
 
   private inView({ center, radius }: Sphere): boolean {
-    this.sphere.center.copy(center);
-    this.sphere.radius = radius;
-    return this.frustum.intersectsSphere(this.sphere);
+    for (const p of this.frustum.planes) if (p.distanceToPoint(center) < -radius) return false;
+    return true;
   }
 
   /** The largest share of the usual distances that keeps every heading from here within the limit. */
@@ -361,6 +384,8 @@ export class Scatter {
     let fixed = this.others;
     /** For each share, how much the cost changes from one heading to the next. */
     const turns = SHARES.map(() => new Float64Array(HEADINGS + 1));
+    // And what costs the same whatever the share, which is most of it.
+    const always = new Float64Array(HEADINGS + 1);
     for (const { crop, cells: list, cost, shadow } of this.rows) {
       for (const c of list) {
         const { sphere, count } = c;
@@ -368,19 +393,23 @@ export class Scatter {
         if (shadow && this.close(crop, c) < LAMP_REACH) fixed += 2 * shadow * count;
         else if (shadow && this.casts(crop, c, false)) {
           const [from, to] = this.fan(c);
-          SHARES.forEach((_, i) => arc(turns[i]!, from - half, to + half, shadow * count));
+          arc(always, from - half, to + half, shadow * count);
         }
-        if (d < (crop.from ?? 0) || this.level(crop, d, 1) < 0) continue;
+        const finest = this.level(crop, d, 1);
+        if (d < (crop.from ?? 0) || finest < 0) continue;
         const wide = half + (d > sphere.radius ? Math.asin(sphere.radius / d) : Math.PI);
         const at = Math.atan2(sphere.center.x - this.eye.x, sphere.center.z - this.eye.z);
-        SHARES.forEach((share, i) =>
-          arc(turns[i]!, at - wide, at + wide, cost[this.level(crop, d, share)]! * count),
-        );
+        if (this.level(crop, d, SHARES.at(-1)!) === finest) {
+          arc(always, at - wide, at + wide, cost[finest]! * count);
+          continue;
+        }
+        for (let i = 0; i < SHARES.length; i++)
+          arc(turns[i]!, at - wide, at + wide, cost[this.level(crop, d, SHARES[i]!)]! * count);
       }
     }
     const dearest = (t: Float64Array) => {
       let [sum, most] = [0, 0];
-      for (let h = 0; h < HEADINGS; h++) most = Math.max(most, (sum += t[h]!));
+      for (let h = 0; h < HEADINGS; h++) most = Math.max(most, (sum += t[h]! + always[h]!));
       return most;
     };
     const fits = SHARES.findIndex((_, i) => fixed + dearest(turns[i]!) <= this.limit);
@@ -388,7 +417,9 @@ export class Scatter {
   }
 
   private away(p: Vector3): number {
-    return Math.hypot(p.x - this.eye.x, p.z - this.eye.z);
+    const [x, z] = [p.x - this.eye.x, p.z - this.eye.z];
+    // Not `hypot`: it is many times slower, and this runs for every cell in every picture.
+    return Math.sqrt(x * x + z * z);
   }
 
   /** From the camera to the nearest thing of a cell (m), about. */
@@ -418,16 +449,20 @@ export class Scatter {
     const [dx, dz] = [tip.x - center.x, tip.z - center.z];
     const along = (this.eye.x - center.x) * dx + (this.eye.z - center.z) * dz;
     const t = Math.min(1, Math.max(0, along / (dx * dx + dz * dz || 1)));
-    const off = Math.hypot(center.x + dx * t - this.eye.x, center.z + dz * t - this.eye.z);
-    if (off - c.wide >= this.shadowReach) return false;
+    const [ox, oz] = [center.x + dx * t - this.eye.x, center.z + dz * t - this.eye.z];
+    const reach = this.shadowReach + c.wide;
+    if (ox * ox + oz * oz >= reach * reach) return false;
+    if (!seen) return true;
     // Foot, top and shadow's end: nothing between them shows if one side of the view is past all.
-    return (
-      !seen ||
-      this.frustum.planes.every((p) => {
-        const top = p.distanceToPoint(this.top.copy(center).setY(center.y + c.high));
-        return Math.max(p.distanceToPoint(center), top, p.distanceToPoint(tip)) >= -c.wide;
-      })
-    );
+    const top = this.top.copy(center).setY(center.y + c.high);
+    for (const p of this.frustum.planes)
+      if (
+        p.distanceToPoint(center) < -c.wide &&
+        p.distanceToPoint(top) < -c.wide &&
+        p.distanceToPoint(tip) < -c.wide
+      )
+        return false;
+    return true;
   }
   private readonly end = new Vector3();
   private readonly top = new Vector3();
@@ -449,26 +484,59 @@ export class Scatter {
     return [a + Math.min(-wa, turn - wb), a + Math.max(wa, turn + wb)];
   }
 
-  private fill({ crop, cells: list, meshes, casters }: Row): void {
-    for (const m of meshes) m.count = 0;
-    // First what a lamp reaches, so that a lamp's share is the front of the list.
+  /**
+   * Hands the graphics card who casts. Only when that has changed: on a phone, copying and sending
+   * thousands of places in every picture costs more than drawing them.
+   */
+  private shade({ crop, cells: list, casters, cast }: Row, nudged: boolean): void {
     let casting = 0;
+    let changed = false;
+    let fades = false;
+    list.forEach((c, i) => {
+      changed ||= c.cast !== cast[i];
+      cast[i] = c.cast;
+      if (!c.cast) return;
+      casting += c.count;
+      fades ||=
+        nudged && this.close(crop, c) > Math.min(LAMP_REACH, crop.castWithin ?? Infinity) - THIN;
+    });
+    if (!changed && !fades) return;
+    let at = 0;
     let near = 0;
-    if (casters.length)
-      for (const lamp of [true, false]) {
-        for (const c of list) {
-          const d = this.close(crop, c);
-          if (d < LAMP_REACH !== lamp || !(lamp || this.casts(crop, c, true))) continue;
-          for (const m of casters) {
-            copy(crop, c, m, casting);
-            // A stand-in has no colour to show: its place says how much of the shadow is there.
-            for (let k = casting; k < casting + c.count; k++)
-              m.instanceColor!.setXYZ(k, there(d, crop.castWithin), there(d, LAMP_REACH), 0);
-          }
-          casting += c.count;
+    // First what a lamp reaches, so that a lamp's share is the front of the list.
+    for (const lamp of [2, 1]) {
+      list.forEach((c, i) => {
+        if (cast[i] !== lamp) return;
+        const d = this.close(crop, c);
+        for (const m of casters) {
+          copy(crop, c, m, at);
+          // A stand-in has no colour to show: its place says how much of the shadow is there.
+          for (let k = at; k < at + c.count; k++)
+            m.instanceColor!.setXYZ(k, there(d, crop.castWithin), there(d, LAMP_REACH), 0);
         }
-        if (lamp) near = casting;
-      }
+        at += c.count;
+      });
+      if (lamp === 2) near = at;
+    }
+    for (const m of casters) {
+      m.userData.casting = casting;
+      m.userData.near = near;
+      m.visible = casting > 0;
+      upload(m, casting);
+    }
+  }
+
+  /** The same for the models themselves: a list is sent again only if a cell in it has changed. */
+  private fill({ crop, cells: list, meshes, drawn }: Row): void {
+    let changed = false;
+    list.forEach((c, i) => {
+      // One that is dissolving is different in every picture.
+      const now = c.shown === UNSEEN ? UNSEEN : c.done < 1 ? NEVER : c.shown;
+      changed ||= now !== drawn[i] || now === NEVER;
+      drawn[i] = now;
+    });
+    if (!changed) return;
+    for (const m of meshes) m.count = 0;
     const put = (c: Cell, level: number, swap: number) => {
       const m = meshes[level];
       if (!m) return;
@@ -487,12 +555,6 @@ export class Scatter {
     for (const m of meshes) {
       m.visible = m.count > 0;
       upload(m, m.count, m.geometry.getAttribute('aSwap') as InstancedBufferAttribute);
-    }
-    for (const m of casters) {
-      m.userData.casting = casting;
-      m.userData.near = near;
-      m.visible = casting > 0;
-      upload(m, casting);
     }
   }
 }
