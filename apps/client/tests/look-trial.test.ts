@@ -402,8 +402,12 @@ describe('look trial (#315)', () => {
   });
 });
 
+type Flat = { x: number; z: number };
 describe('look trial: trees the camera comes up to', () => {
   const slots = () => Array.from({ length: OPENINGS }, () => new Vector3());
+  /** How much is left of the tree at `x`, `z`: the forest leaves it out, and it fades by itself. */
+  const leftOf = (o: Openings, x = 0, z = 0) =>
+    o.seen.find((t) => Math.abs(t.x - x) < 0.1 && Math.abs(t.z - z) < 0.1)?.keep ?? 1;
   /** Walks along x at `speed` (m/s), 30 frames a second, and lists what is left of the tree at 0. */
   const walk = (from: number, to: number, speed: number, o: Openings, start = 0) => {
     const out = slots();
@@ -412,7 +416,7 @@ describe('look trial: trees the camera comes up to', () => {
     const n = Math.ceil((Math.abs(to - from) / speed) * 30);
     for (let i = 0; i <= n; i++) {
       o.update({ x: from + (way * i * speed) / 30, y: 2.4, z: 0.5 }, start + i / 30, out);
-      left.push(out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1);
+      left.push(leftOf(o));
     }
     return left;
   };
@@ -443,7 +447,7 @@ describe('look trial: trees the camera comes up to', () => {
         const now = i / 30;
         const x = 2.9 + wide * Math.sin(now * pace + lag) * Math.sin(now * 0.7);
         o.update({ x, y: 2.4, z: 0.5 }, now, out);
-        const left = out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1;
+        const left = leftOf(o);
         if (left > was && rose < 0) rose = now;
         if (left < was) {
           expect(now - rose).toBeGreaterThan(0.5);
@@ -456,33 +460,72 @@ describe('look trial: trees the camera comes up to', () => {
     }
   });
 
-  it('are gone before the camera has swung round to where they would hide the player', () => {
-    const who = { x: 0, y: 1, z: 0 };
-    let went = 0;
-    for (const pace of [3.5, 5, 7])
+  /** How much of a player's width a trunk of radius `r` at `t` covers, seen from `eye`. */
+  const share = (eye: Flat, who: Flat, t: Flat, r: number) => {
+    const [bx, bz] = [who.x - eye.x, who.z - eye.z];
+    const far = Math.hypot(bx, bz);
+    const [ax, az] = [t.x - eye.x, t.z - eye.z];
+    const along = (ax * bx + az * bz) / far / far;
+    if (along <= 0.02 || along >= 1) return 0;
+    const [at, wide] = [(ax * bz - az * bx) / far / along, r / along];
+    return Math.max(0, Math.min(0.27, at + wide) - Math.max(-0.27, at - wide)) / 0.54;
+  };
+
+  it('stay whole beside the player, and give way soon after the camera swings them before them', () => {
+    const who = { x: 0, y: 1.1, z: 0 };
+    for (const pace of [1.5, 3.5, 5, 7])
       for (const [boom, from] of [
-        [3, 3.4],
-        [3.7, 3.9],
-        [4.2, 4.4],
+        [3, 2.2],
+        [3.7, 2.2],
+        [4.2, 3],
       ] as const) {
         const o = new Openings();
         o.tree(0, from, 0.4);
         const out = slots();
-        for (let i = 0; i < 90; i++) {
+        let since = Infinity;
+        for (let i = 0; i < 120; i++) {
           // Round the player to right behind them, where the trunk is, and no further.
           const a = Math.min(Math.PI, 0.4 + (i / 30) * pace);
           const eye = { x: boom * Math.sin(a), y: 2.4, z: -boom * Math.cos(a) };
           o.update(eye, i / 30, out, who);
-          const left = out.find((v) => Math.abs(v.x) < 0.1 && Math.abs(v.y - from) < 0.1)?.z ?? 1;
-          const [bx, bz] = [-eye.x, from - eye.z];
-          const ahead = (bx * -eye.x + bz * -eye.z) / (boom * Math.hypot(bx, bz));
-          // Inside a picture held sideways it is whole or gone.
-          if (ahead > Math.cos(0.83))
-            expect([0, 1], `${pace} ${boom} ${from} ${i}`).toContain(left);
-          if (left === 0) went++;
+          const covers = share(eye, who, { x: 0, z: from }, 0.4);
+          const at = `${pace} ${boom} ${from} ${i}`;
+          if (covers > 0.6) since = Math.min(since, i);
+          if (covers < 0.35) expect(leftOf(o, 0, from), at).toBe(1);
+          // A seventh of a second before it begins, and a fifth to open.
+          if (i > since + 12) expect(leftOf(o, 0, from), at).toBe(0);
         }
+        expect(leftOf(o, 0, from)).toBe(0);
       }
-    expect(went).toBeGreaterThan(100);
+  });
+
+  it('stay whole when a turn only sweeps them past the player', () => {
+    const who = { x: 0, y: 1.1, z: 0 };
+    const o = new Openings();
+    o.tree(0, 2.6, 0.17);
+    const out = slots();
+    let most = 0;
+    for (let i = 0; i < 60; i++) {
+      const a = -2 + (i / 30) * 6;
+      const eye = { x: 4.4 * Math.sin(a), y: 2.4, z: 4.4 * Math.cos(a) };
+      o.update(eye, i / 30, out, who);
+      most = Math.max(most, share(eye, who, { x: 0, z: 2.6 }, 0.17));
+      expect(leftOf(o, 0, 2.6)).toBe(1);
+    }
+    expect(most).toBeGreaterThan(0.8);
+  });
+
+  it('of a young tree only what is before the player counts: over a low one one sees them', () => {
+    const left = (z: number, ground = 0) => {
+      const o = new Openings();
+      o.tree(0, z, 1.2, 3.4, ground);
+      const out = slots();
+      const who = { x: 0, y: 1.1, z: 0 };
+      for (let i = 0; i < 20; i++) o.update({ x: 0, y: 2.6, z: 4.6 }, i / 30, out, who);
+      return leftOf(o, 0, z);
+    };
+    // Between them, behind the player, and down in a hollow.
+    expect([left(2), left(-1.5), left(2, -3)]).toEqual([0, 1, 1]);
   });
 
   /** Walks the player past a trunk, the camera `boom` behind and looking along -z. */
@@ -500,34 +543,56 @@ describe('look trial: trees the camera comes up to', () => {
       const who = { x: start.x + (vx * i) / 30, y: 1, z: start.z + (vz * i) / 30 };
       const eye = { x: who.x + 0.3, y: 2.4, z: who.z + boom };
       o.update(eye, i / 30, out, who, view);
-      const left = out.find((v) => Math.abs(v.x) < 0.1 && Math.abs(v.y) < 0.1)?.z ?? 1;
-      const [a, b] = [who.x - eye.x, who.z - eye.z];
-      const t = (-eye.x * a - eye.z * b) / (a * a + b * b);
-      const beside = Math.abs(-eye.x * b + eye.z * a) / Math.hypot(a, b) - 0.35;
-      return { left, across: t > 0 && t < 1 ? beside : Infinity, off: Math.atan2(-eye.x, eye.z) };
+      const left = leftOf(o);
+      return { left, covers: share(eye, who, { x: 0, z: 0 }, 0.35) };
     });
   };
 
-  it('are gone when they would reach a player who walks sideways past them', () => {
-    for (const speed of [1.5, 3.2, 5.5])
-      for (const behind of [0.8, 1.5, 3]) {
-        const run = past(speed, 0, { x: -5, z: -behind }, 0.32);
-        const met = run.filter((f) => f.across < 0.1);
-        expect(met.length).toBeGreaterThan(0);
-        for (const f of met) expect(f.left, `${speed} ${behind}`).toBeLessThan(0.1);
+  it('give way while they hide a player who walks sideways past them, and come back after', () => {
+    let gone = 0;
+    for (const speed of [0.6, 1.5, 3.2, 5.5])
+      for (const behind of [1.5, 2.5, 3.2]) {
+        const run = past(speed, 0, { x: speed < 1 ? -1.5 : -5, z: -behind }, 0.32);
+        const at = `${speed} ${behind}`;
+        const first = run.findIndex((f) => f.covers > 0.6);
+        const last = run.length - 1 - [...run].reverse().findIndex((f) => f.covers > 0.35);
+        expect(first).toBeGreaterThan(0);
+        for (const f of run.slice(0, first)) if (f.covers < 0.35) expect(f.left, at).toBe(1);
+        for (const f of run.slice(first + 13, last + 1)) {
+          expect(f.left, at).toBe(0);
+          gone++;
+        }
+        for (const f of run.slice(last + 32)) expect(f.left, at).toBe(1);
       }
+    expect(gone).toBeGreaterThan(40);
   });
 
-  it('come back only where nobody sees it, or well out of the way', () => {
-    for (const speed of [1.5, 3.2]) {
-      const run = past(speed, 0, { x: -4, z: -1.5 }, 0.32);
-      run.forEach((f, i) => {
-        const was = run[i - 1]?.left ?? 1;
-        // In the picture, and still beside the player.
-        if (Math.abs(f.off) < 0.3 && f.across < 1) expect(f.left).toBeLessThanOrEqual(was);
-      });
-      expect(run.at(-1)!.left).toBe(1);
+  it('do not flicker before a player the camera swings round, however it does', () => {
+    const rng = createRng('swings round');
+    const who = { x: 0, y: 1, z: 0 };
+    let turns = 0;
+    for (let run = 0; run < 80; run++) {
+      const o = new Openings();
+      o.tree(0, rng.float(1, 3.4), 0.4);
+      const [pace, wide, lag] = [rng.float(0.5, 6), rng.float(0.1, 1.5), rng.float(0, 6)];
+      const out = slots();
+      let [was, way, since] = [1, 0, -Infinity];
+      for (let i = 0; i < 600; i++) {
+        const now = i / 30;
+        const a = 0.2 + wide * Math.sin(now * pace + lag) * Math.sin(now * 0.7);
+        o.update({ x: 4 * Math.sin(a), y: 2.4, z: 4 * Math.cos(a) }, now, out, who);
+        const left = o.seen[0]?.keep ?? 1;
+        const next = Math.sign(left - was);
+        if (next && next !== way) {
+          // (The camera was put there at first, and what was in the way was gone at once.)
+          if (since > 0) expect(now - since, `${run} ${i}`).toBeGreaterThan(0.29);
+          [way, since] = [next, now];
+          turns++;
+        }
+        was = left;
+      }
     }
+    expect(turns).toBeGreaterThan(100);
   });
 
   it('stay whole while a player walks up to them, or by at arm’s length', () => {
@@ -542,7 +607,7 @@ describe('look trial: trees the camera comes up to', () => {
       o.tree(0, 0, 0.45);
       const out = slots();
       o.update({ x: 0, y: 2, z: 1.2 }, 0, out, who);
-      return Math.min(...out.map((v) => v.z));
+      return leftOf(o);
     };
     expect(left({ x: 0, y: 1, z: -3 })).toBe(0);
     expect(left({ x: 3, y: 1, z: 1.2 })).toBe(1);
@@ -631,7 +696,7 @@ describe('look trial: trees the camera comes up to', () => {
       // Standing still, breathing a few centimetres to and fro.
       for (let i = 0; i < 90; i++) {
         o.update({ x: at + 0.06 * Math.sin(i * 0.7), y: 2.4, z: 0.5 }, 10 + i / 30, out);
-        if (i > 20) seen.add(out.find((v) => Math.abs(v.x) < 0.1)?.z ?? 1);
+        if (i > 20) seen.add(leftOf(o));
       }
       expect(seen.size).toBe(1);
       expect([0, 1]).toContain([...seen][0]);

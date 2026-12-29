@@ -11,6 +11,7 @@ import {
   RGBADepthPacking,
   ShaderChunk,
   type Texture,
+  Vector3,
 } from 'three';
 import { plainNear } from './flag';
 import { BOUGH_STEPS } from './builder';
@@ -895,6 +896,28 @@ const EDGEWISE = /* glsl */ `
 vec2 ltTight = vec2( length( vec2( dFdx( vLtLeaf.x ), dFdy( vLtLeaf.x ) ) ), length( vec2( dFdx( vLtLeaf.y ), dFdy( vLtLeaf.y ) ) ) );
 if ( vLtLeaf.x > 0.5 && vLtLeaf.y < 0.5 ) diffuseColor.a *= 1.0 - smoothstep( 3.2, 5.2, ltTight.y / max( ltTight.x, 1e-6 ) );`;
 
+/**
+ * How `aSwap` marks a tree with a window in it (`Through`), plus how far that is open (0..1): once
+ * for its depth, which has a hole there, and once for its colour, which grows clear towards it.
+ */
+export const HOLE_SWAP = 5;
+export const CLEAR_SWAP = 7;
+/** Half as wide and as high as the window is, at the player (m), and where its soft edge begins. */
+const OVAL = [0.85, 1.3, 0.55] as const;
+/** A soft oval round the player, wherever they are in the picture: no more of the tree is touched. */
+const WINDOW = /* glsl */ `
+if ( vLtSwap > 4.0 ) {
+  vec3 ltTo = ltWho - vec3( 0.0, 0.15, 0.0 ) - cameraPosition;
+  vec3 ltRay = vLtWorld - cameraPosition;
+  vec3 ltOff = ltRay * ( dot( ltTo, ltTo ) / max( dot( ltRay, ltTo ), 1e-4 ) ) - ltTo;
+  vec3 ltSide = normalize( vec3( - ltTo.z, 0.0, ltTo.x ) );
+  vec2 ltAt = vec2( dot( ltOff, ltSide ), length( ltOff - ltSide * dot( ltOff, ltSide ) ) );
+  float ltOpenBy = vLtSwap > 6.5 ? vLtSwap - ${CLEAR_SWAP.toFixed(1)} : vLtSwap - ${HOLE_SWAP.toFixed(1)};
+  float ltLeft = 1.0 - ltOpenBy * ( 1.0 - smoothstep( ${OVAL[2].toFixed(2)}, 1.0, length( ltAt / vec2( ${OVAL[0].toFixed(2)}, ${OVAL[1].toFixed(2)} ) ) ) );
+  if ( ltLeft < 0.02 ) discard;
+  if ( vLtSwap > 6.5 ) gl_FragColor.a = ltLeft;
+}`;
+
 /** Extra patches one surface needs (the ground's painted blend). */
 export interface Extra {
   key: string;
@@ -957,7 +980,7 @@ varying vec3 vLtWorld; varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 varying float vLtSwap;
-${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
+${o.opens || (o.leaves && !o.solid) ? 'uniform vec3 ltWho;' : ''}${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
 ${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${PATCHES}
@@ -993,7 +1016,8 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
               `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.45' : '1.0'} ) *`,
             ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
-          '#include <opaque_fragment>',
+          '#include <opaque_fragment>' +
+          (o.opens || (o.leaves && !o.solid) ? WINDOW : ''),
       );
   };
   const key = JSON.stringify([
@@ -1022,6 +1046,17 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
   // Characters clone their materials to tint them; the trial's keep their own colours.
   m.clone = (() => m) as typeof m.clone;
   m.customProgramCacheKey = () => `look-trial|${key}`;
+  // For a copy of what the forest leaves out (`Through`): the same, but nothing is ever gone.
+  if (o.opens || o.leaves)
+    m.userData.whole = () => {
+      const copy = trialMaterial(options, extra);
+      const compile = copy.onBeforeCompile;
+      copy.onBeforeCompile = (shader, renderer) => {
+        compile.call(copy, shader, renderer);
+        shader.uniforms.ltOpen = { value: T.ltOpen.value.map(() => new Vector3(1e6, 1e6, 1)) };
+      };
+      return copy;
+    };
   return m;
 }
 
@@ -1085,7 +1120,7 @@ export function dappledDepth(leaves: Texture): MeshDepthMaterial {
   Object.defineProperty(m, 'map', { get: () => leaves, set: () => {} });
   Object.defineProperty(m, 'alphaTest', { get: () => 0.5, set: () => {} });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltOpen });
+    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltShadeless });
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',

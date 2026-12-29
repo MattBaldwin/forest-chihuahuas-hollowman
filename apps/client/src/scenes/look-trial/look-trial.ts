@@ -67,6 +67,7 @@ import {
   STAND_OFF,
 } from './boom';
 import { type Hold, Openings, UPRIGHT } from './openings';
+import { Through } from './through';
 import {
   broadleaf,
   clover,
@@ -87,9 +88,9 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear } from './flag';
+import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear, wholeTrees } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
-import { grove, type Tree, GIRTH } from './grove';
+import { grove, type Tree, GIRTH, HIDES, YOUNG } from './grove';
 import { Spots } from './near';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
@@ -252,7 +253,8 @@ export class LookTrial {
     T.ltShade.value = moonShadowExtent + 10;
     this.player = player;
     this.root.name = 'look-trial';
-    this.root.add(this.plants.root);
+    this.through = new Through(this.plants, !wholeTrees());
+    this.root.add(this.plants.root, this.through.root);
     // Low has no shader program to spare: it keeps the game's own cone.
     if (quality.level !== 'LOW') {
       this.air = new LitAir();
@@ -700,7 +702,13 @@ export class LookTrial {
     const all = grove();
     for (const t of all) {
       kinds[t.kind]!.at.push(t);
-      this.openings.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
+      this.openings.tree(
+        t.x,
+        t.z,
+        HIDES[t.kind]! * t.size,
+        YOUNG[t.kind]! * t.size,
+        drawnHeight(t.x, t.z),
+      );
     }
     for (const k of kinds) {
       yield;
@@ -785,9 +793,10 @@ export class LookTrial {
     this.trunks = all;
   }
 
+  private readonly through: Through;
   private readonly mounds: Mound[] = [];
   private readonly poles: Block[] = [];
-  private readonly openings = new Openings();
+  private readonly openings = new Openings(wholeTrees());
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
   }
@@ -1564,7 +1573,7 @@ export class LookTrial {
 
   /** The trunks that count for the shoulder. */
   private stems(): Block[] {
-    // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
+    // The camera doesn't swing round a young tree: it fades with its needles (`Openings`).
     const trunks = this.trunks
       .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
       .filter((t) => t.r > 0.12);
@@ -1722,12 +1731,14 @@ export class LookTrial {
         follows ? T.ltWho.value : undefined,
         halfAcross(camera),
         foe && follows ? scratchFoe.set(foe.x, drawnHeight(foe.x, foe.z) + 1.1, foe.z) : null,
+        T.ltShadeless.value,
       );
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
       this.plants.others = this.others(camera.position);
     }
     this.plants.update(camera, T.ltTime.value);
+    this.through.update(this.openings.seen, camera.position);
   }
   private counted = Infinity;
 
