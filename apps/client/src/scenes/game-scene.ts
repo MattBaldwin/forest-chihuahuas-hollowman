@@ -813,7 +813,7 @@ export function createGameScene({
         location.search,
       );
       const standIns = (others ? [...BODY_FRAMES, ...BODY_FRAMES] : []).map((bodyFrame, i) => {
-        const view = new PlayerView(loadedRigs);
+        const view = new PlayerView(rigs ?? loadedRigs);
         view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
         view.root.traverse((o) => {
           o.castShadow = true;
