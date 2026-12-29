@@ -522,6 +522,15 @@ export class BlowBody {
   /** It stood over its feet as this blow took it over, not thrown back or bent by one it took. */
   wasUpright = true;
 
+  /** It moves away from whom it strikes at, whichever way it still faces. */
+  private makesOff(clock: BlowClock, real: number): boolean {
+    const them = clock.trunk ?? clock.passes ?? clock.nearest;
+    const far = this.went.length();
+    if (!them || real <= 0 || far < STANDS_AT * real) return false;
+    v.setFromMatrixPosition(them.hips.matrixWorld).sub(here).setY(0).normalize();
+    return this.went.dot(v) < -0.5 * far;
+  }
+
   /** The share of the legs it has. */
   get legWeight(): number {
     return this.on ? this.legs : 0;
@@ -547,15 +556,17 @@ export class BlowBody {
     const faced = Math.atan2(-way.x, -way.z);
     const turns = Math.atan2(Math.sin(faced - this.faced), Math.cos(faced - this.faced));
     this.faced = faced;
-    this.root.getWorldPosition(v);
-    const on = v.sub(this.wasAt).dot(way);
+    this.root.getWorldPosition(here);
+    const on = this.went.subVectors(here, this.wasAt).dot(way);
     if (real > 0) this.backs = on < -STANDS_AT * real;
     this.gone = this.backs ? this.gone - on : 0;
-    this.root.getWorldPosition(this.wasAt);
+    this.wasAt.copy(here);
     if (clock && clock.left > 0) this.heads = clock.turns;
     if (clock && clock.id !== this.id) {
       this.id = clock.id;
       this.row = ROWS.get(clock.motion) ?? null;
+      // (Whoever makes off from them has a jab over the shoulder for them, whatever it would be.)
+      if (this.row?.plan.bare && this.makesOff(clock, real)) this.row = ROWS.get('jab')!;
       if (this.row) this.holds(this.row.plan.bare === true);
       // (Straight out of the hit pause: it has stood still, and sets off again as out of any.)
       if (this.on && this.since === 0)
@@ -827,6 +838,7 @@ export class BlowBody {
   private stayed = 0;
   /** Where it was a frame ago. */
   private readonly wasAt = new Vector3();
+  private readonly went = new Vector3();
   /** Which way whom it strikes stands (rad): the feet step round to it. */
   private faces = 0;
   /** How much further round than that they have to go, for the body has yet to turn to it (rad). */
