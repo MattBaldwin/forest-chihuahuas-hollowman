@@ -48,6 +48,8 @@ const AGAINST = 0.55;
 const TOUCH = 0.15;
 /** Over how long (s) its pace is taken: one uneven step is no pace. */
 const LATELY = 0.1;
+/** A turn is taken over no more than this (s): once it stops, that has to be known at once. */
+const TURNED = 0.06;
 /** Where on the player it looks, to either side and up from their feet (m); `who` is their chest. */
 const ACROSS = [-0.27, -0.16, -0.05, 0.05, 0.16, 0.27] as const;
 const UP = [0.15, 0.5, 0.85, 1.2, 1.55] as const;
@@ -79,6 +81,8 @@ const FIGHT = 1;
 const CLOSE = 5;
 /** How long it takes to go and to come back (s). */
 const GOES = 0.2;
+/** The same if it already hides them as it starts: a turn that stopped dead behind it. */
+const LATE = 0.1;
 const COMES = 0.3;
 /** Half the width a thing takes up in the picture, if it is no trunk (m). */
 const WIDE = 1.5;
@@ -121,6 +125,7 @@ interface Thing {
   little: number;
   went: number;
   joined: boolean;
+  late: boolean;
   /** In the picture it only comes back this far out of the way (m). */
   well: number;
   /** How far the camera is outside the line where it goes (m). */
@@ -147,6 +152,8 @@ export class Openings {
   /** And how fast the camera goes round the player (rad/s). */
   private turns = 0;
   private bearing = 0;
+  /** By how much it turned (rad) in how long (s), the latest first. */
+  private readonly turned: [number, number][] = [];
   /** Where they will be soon if they go on like that. */
   private readonly soon = { x: 0, y: 0, z: 0 };
   private readonly then = { x: 0, y: 0, z: 0 };
@@ -300,7 +307,7 @@ export class Openings {
       const [now, soon, still] = [0, SOON, STILL].map((s) => this.later(t, eye, who, s));
       const hides = Math.max(now!, soon!) >= HALF && still! >= HALF;
       if (!t.going && hides && (now! >= HALF || this.time - t.back >= AGAIN)) {
-        [t.going, t.joined, t.went] = [true, false, this.time];
+        [t.going, t.joined, t.went, t.late] = [true, false, this.time, now! >= HALF];
         starts = true;
       } else if (t.going && t.keep > BEGUN && this.time - t.went >= TURNS) {
         const most = Math.max(now!, soon!, still!, ...(t.joined ? this.joining(t, eye, who) : []));
@@ -315,7 +322,7 @@ export class Openings {
         this.time - t.back >= AGAIN &&
         Math.max(...this.joining(t, eye, who)) >= HALF
       )
-        [t.going, t.joined, t.went] = [true, true, this.time];
+        [t.going, t.joined, t.went, t.late] = [true, true, this.time, false];
       if (t.going && t.keep === 0) {
         const clear = [0, SOON, STILL].every((s) => this.later(t, eye, who, s, ASIDE) === 0);
         // One that was in line only: it has yet to come before them.
@@ -327,7 +334,7 @@ export class Openings {
         if (rested) [t.going, t.joined, t.back] = [false, false, this.time];
       } else t.little = 0;
       const unseen = inView(t, eye, who, view) === 0;
-      const step = unseen ? 1 : Math.min(1, passed / (t.going ? GOES : COMES));
+      const step = unseen ? 1 : Math.min(1, passed / (!t.going ? COMES : t.late ? LATE : GOES));
       // Fifths and sixths never add up to quite nothing: left at that, it is drawn once more.
       const left = Math.round((t.keep + (t.going ? -step : step)) * 1e4) / 1e4;
       t.keep = Math.min(1, Math.max(0, left));
@@ -371,6 +378,7 @@ export class Openings {
       little: 0,
       went: -Infinity,
       joined: false,
+      late: false,
       outside,
     };
     const square = this.squares.get(key);
@@ -401,8 +409,17 @@ export class Openings {
       pace(this.goes, this.who, who, passed);
       const bearing = Math.atan2(eye.z - who.z, eye.x - who.x);
       const by = Math.atan2(Math.sin(bearing - this.bearing), Math.cos(bearing - this.bearing));
-      if (jumped) this.turns = 0;
-      else if (passed > 0) this.turns += (by / passed - this.turns) * Math.min(1, passed / LATELY);
+      if (jumped) this.turned.length = this.turns = 0;
+      else if (passed > 0) {
+        this.turned.unshift([by, passed]);
+        let [all, took, n] = [0, 0, 0];
+        for (; n < this.turned.length && took < TURNED - 1e-3; n++) {
+          all += this.turned[n]![0];
+          took += this.turned[n]![1];
+        }
+        this.turned.length = n;
+        this.turns = all / took;
+      }
       this.bearing = bearing;
     }
     this.eye.x = eye.x;

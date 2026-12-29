@@ -564,6 +564,26 @@ describe('look trial: trees the camera comes up to', () => {
     expect(late).toBe(0);
   });
 
+  it('hide the player for hardly longer than a quarter of a second when a quick turn stops dead behind them', () => {
+    const who = { x: 0, y: 1.1, z: 0 };
+    for (const r of [0.33, 0.49])
+      for (const way of [1, -1])
+        for (let over = 4; over <= 11; over++) {
+          const o = new Openings();
+          o.tree(0, 1.6, r);
+          const out = slots();
+          let hidden = 0;
+          for (let i = 0; i < 90; i++) {
+            const a = way * 1.2 * (1 - Math.min(1, Math.max(0, (i - 40) / over)));
+            const eye = { x: 4 * Math.sin(a), y: 2.4, z: 4 * Math.cos(a) };
+            o.update(eye, i / 30, out, who);
+            if (share(eye, who, { x: 0, z: 1.6 }, r) > 0.9 && leftOf(o, 0, 1.6) > 0.3) hidden++;
+          }
+          expect(hidden, `${r} ${way} ${over}`).toBeLessThanOrEqual(8);
+          expect(leftOf(o, 0, 1.6)).toBe(0);
+        }
+  });
+
   it('stay whole when a turn only sweeps them past the player', () => {
     const who = { x: 0, y: 1.1, z: 0 };
     const o = new Openings();
