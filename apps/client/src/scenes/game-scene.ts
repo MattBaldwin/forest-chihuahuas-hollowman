@@ -129,11 +129,12 @@ import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, type TagKind } from '../camera/tag-place';
-import { setPlayerBox, setTagSpot, tagSize } from '../state/tag-store';
+import { setPlayerBox, setTagSpot, setUseOutOfView, tagSize } from '../state/tag-store';
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { quietInFight } from '../camera/fight-quiet';
-import { foeCovered, type SightShapes } from './foe-sight';
+import { inFreeView } from '../camera/use-in-view';
+import { foeCovered, sightBlocked, type SightShapes } from './foe-sight';
 import {
   createTargetMarker,
   RING_OUT,
@@ -316,6 +317,8 @@ export function createGameScene({
   const FOE_MARK_ABOVE_HEAD = 0.42;
   const FOE_MARK_ABOVE_HIPS = 1.25;
   const sightFrom = new Vector3();
+  /** Just over the thing Use acts on, for the sight test in a fight (rule 1). */
+  const useSight = new Vector3();
   const sightHead = new Vector3();
   const sightMiddle = new Vector3();
   const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
@@ -374,10 +377,8 @@ export function createGameScene({
       interactionStore.getState().prompt?.target ?? null,
       selectThreat(gameStore.getState()),
     );
-    const bounds = quiet ? null : (gathering?.targetBounds() ?? null);
     const width = window.innerWidth;
     const height = window.innerHeight;
-    const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);
     let player: ScreenRect | null = null;
     if (local) {
       playerBounds.x = local.x;
@@ -386,6 +387,39 @@ export function createGameScene({
       player = projectBounds(playerBounds, camera.camera, width, height, playerRect);
     }
     setPlayerOnScreen(player);
+    // In a fight (#397 blind review, rule 1): Use only while its thing is in the free part of
+    // the picture, and then a quiet ring on it and no name; otherwise no button and no ring.
+    if (quiet) {
+      const fightBounds = gathering?.targetBounds() ?? null;
+      const fightRect =
+        fightBounds && projectBounds(fightBounds, camera.camera, width, height, promptRect);
+      let inView = inFreeView(
+        fightRect,
+        [...touchButtonBoxes(), ...hudCardBoxes()],
+        safeInsets(),
+        width,
+        height,
+      );
+      if (inView && fightBounds) {
+        camera.camera.getWorldPosition(sightFrom);
+        // Just over its top: a line to its middle would end inside the thing itself.
+        useSight.set(fightBounds.x, fightBounds.y + fightBounds.height + 0.1, fightBounds.z);
+        inView = !sightBlocked(cameraWorld, sightProps, sightFrom, useSight, sightShapes);
+      }
+      setUseOutOfView(!inView);
+      setTagSpot(null, false);
+      setPlayerBox(player);
+      marker?.update(inView ? fightBounds : null, performance.now(), false, true);
+      if (DEBUG_HANDLES) {
+        promptTargetOnScreen = fightRect ? { ...fightRect } : null;
+        tagInput = null;
+      }
+      heldTarget = interactionStore.getState().prompt?.target ?? null;
+      return;
+    }
+    setUseOutOfView(false);
+    const bounds = gathering?.targetBounds() ?? null;
+    const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);
     const layout = {
       width,
       height,

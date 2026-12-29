@@ -41,11 +41,13 @@ export interface TargetMarker {
    * Ring `target` (its drawn body's radius), or hide with null. Per frame. With no target the
    * ring fades out where it was (`MARKER_FADE_MS`). `overPlayer`: the ring's drawn box meets the
    * player's (`ringMeetsPlayer`), so the copy drawn through everything is left out (#397).
+   * `quiet`: in a fight, a fainter ring and no copy drawn through (#397 blind review, rule 1).
    */
   update(
     target: { x: number; z: number; radius: number } | null,
     now?: number,
     overPlayer?: boolean,
+    quiet?: boolean,
   ): void;
   dispose(): void;
 }
@@ -103,6 +105,8 @@ const STILL = 0.01;
 const OPACITY = 0.95;
 /** The copy drawn over whatever stands on the ring (ferns, grass), as a share of `OPACITY`. */
 export const THROUGH_SHARE = 0.4;
+/** A quiet ring's opacity, as a share of the ring's (a fight, #397 blind review). */
+export const QUIET_SHARE = 0.45;
 /**
  * The largest target (its drawn body's radius, m) whose ring gets the copy over ferns and grass.
  * Sticks, reeds, stones and crates are under it; the camp fire and the stash are over.
@@ -186,7 +190,7 @@ export function createTargetMarker(
 
   return {
     mesh,
-    update(target, now = performance.now(), overPlayer = false) {
+    update(target, now = performance.now(), overPlayer = false, quiet = false) {
       if (!target) {
         if (!last || !mesh.visible) return;
         fadeFrom ??= now;
@@ -202,10 +206,10 @@ export function createTargetMarker(
         return;
       }
       fadeFrom = null;
-      setOpacity(OPACITY);
+      setOpacity(quiet ? OPACITY * QUIET_SHARE : OPACITY);
       unexpose();
       mesh.visible = true;
-      over.visible = target.radius <= THROUGH_MAX_RADIUS && !overPlayer;
+      over.visible = target.radius <= THROUGH_MAX_RADIUS && !overPlayer && !quiet;
       if (
         last &&
         Math.abs(last.x - target.x) < STILL &&
