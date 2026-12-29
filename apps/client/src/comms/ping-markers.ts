@@ -563,25 +563,65 @@ export class PingMarkerLayer {
     let by = (1 - top.y) * 0.5 * height;
     const edge = this.edgeLine(width, height);
     const inside = bx >= edge.left && bx <= edge.right && by >= edge.top && by <= edge.bottom;
-    let onScreen = !behind && inside;
+    // The thing itself in view (#397 blind review: YOUR PACK on the path ahead, its marker on
+    // the edge pointing away): its ground point in front of the camera and inside the edge's
+    // line. Then its marker is pinned on it with its stem, never on the edge, even when the
+    // point it floats at is above the frame or nothing near is clear.
+    // A thing under a touch control or a card is not in plain view: its marker may take the
+    // edge form, clear of them (the supervisor's rule: "unobstructed by the margin").
+    const thingInView =
+      !behind &&
+      gx >= edge.left &&
+      gx <= edge.right &&
+      gy >= edge.top &&
+      gy <= edge.bottom &&
+      !this.edgeClear().some(
+        (b) =>
+          gx > b.left - CARD_GAP &&
+          gx < b.right + CARD_GAP &&
+          gy > b.top - CARD_GAP &&
+          gy < b.bottom + CARD_GAP,
+      );
+    let onScreen = !behind && (inside || thingInView);
     const me = player ? this.playerBox(camera, player, width, height) : null;
     if (onScreen) {
+      if (!inside) {
+        // Floating above the frame (or beside it): brought into it, over the thing.
+        bx = Math.min(edge.right, Math.max(edge.left, bx));
+        by = Math.min(edge.bottom, Math.max(edge.top, by));
+      }
       if (player) by = this.clearOfPlayer(camera, player, bx, by, width, height);
       by = this.clearOfCards(m, bx, by, height);
       // #397 (the supervisor's play): nor under a touch button, the stick, a card or the counter.
-      // The nearest clear height, up to `ON_SCREEN_SHIFT_MAX` away; with none, the edge form,
-      // clear of them all, its arrow on the thing.
-      const free = clearHeight(
-        by,
-        (y) => this.onScreenParts(m, bx, y, width),
-        [...this.edgeClear(), ...(me ? [me] : [])],
-        CARD_GAP,
-        this.insets().top + MARK_ABOVE * LABEL_SCALE_MAX,
-        height - this.insets().bottom - BADGE_HALF * LABEL_SCALE_MAX,
-        ON_SCREEN_SHIFT_MAX,
-      );
+      // The nearest clear height, up to `ON_SCREEN_SHIFT_MAX` away.
+      const parts = (y: number) => this.onScreenParts(m, bx, y, width);
+      const boxes = [...this.edgeClear(), ...(me ? [me] : [])];
+      const lo = this.insets().top + MARK_ABOVE * LABEL_SCALE_MAX;
+      const hi = height - this.insets().bottom - BADGE_HALF * LABEL_SCALE_MAX;
+      let free = clearHeight(by, parts, boxes, CARD_GAP, lo, hi, ON_SCREEN_SHIFT_MAX);
+      if (free === null && thingInView) {
+        // Anywhere from the top down to the thing itself (never below it, or the stem would
+        // point up). With nothing clear, it stays on the thing, below the cards, if what it
+        // then lies over is only a card (up for a few seconds, like the woke card); never over
+        // a touch control, where the edge form keeps it clear.
+        const cards = this.cardClear();
+        const isCard = (b: ScreenBox) =>
+          cards.some(
+            (c) =>
+              c.left === b.left && c.top === b.top && c.right === b.right && c.bottom === b.bottom,
+          );
+        const controls = this.edgeClear().filter((b) => !isCard(b));
+        free =
+          clearHeight(by, parts, boxes, CARD_GAP, lo, Math.min(hi, gy), height) ??
+          clearHeight(by, parts, controls, CARD_GAP, -Infinity, Infinity, 0);
+      }
+      // With the thing out of view and nothing clear, the edge form, its arrow on the thing.
       if (free === null) onScreen = false;
       else by = free;
+      // A thing in view keeps its disc on it: never more than the disc's own half below it
+      // (near the top of the frame, or just under a card: there the label may lie over the
+      // card for the few seconds it is up, rather than the disc leave the thing).
+      if (onScreen && thingInView) by = Math.min(by, gy + BADGE_HALF);
     }
     let angle = 0;
     if (!onScreen) {
