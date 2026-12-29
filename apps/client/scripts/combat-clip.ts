@@ -12,6 +12,7 @@
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
  * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
  * BLOCK="0.5,2" (s: hold block from, until, from, ...), LIGHT=1 (switch the flashlight first),
+ * HEAVY=1 (each press held: heavy blows),
  * HOLD (item ID in the hand, or none; the stick if left out), SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
@@ -221,6 +222,8 @@ const settle = Math.round(Number(env.START ?? 1) * FPS);
 const total = Math.round(SECONDS * FPS);
 const log: unknown[] = [];
 const down = new Set<number>();
+// (Held on past the button's own 0.32 s it is a heavy blow.)
+const PRESSED = env.HEAVY ? 0.4 : 0.07;
 for (let i = -settle; i < total; i++) {
   const t = i / FPS;
   for (const [k, tap] of TAPS.entries()) {
@@ -228,7 +231,7 @@ for (let i = -settle; i < total; i++) {
       down.add(k);
       // (Found as it is pressed: with nothing in the hand it takes the corner only once there is an enemy.)
       await touch(cdp, 2, await centre(page, 'attack'));
-    } else if (down.has(k) && t >= tap + 0.07 && t < tap + 0.07 + 1 / FPS)
+    } else if (down.has(k) && t >= tap + PRESSED && t < tap + PRESSED + 1 / FPS)
       await touch(cdp, 2, null);
   }
   // The first press brings the real enemies: a jump, over by the first frame (START: 1.1 or more).

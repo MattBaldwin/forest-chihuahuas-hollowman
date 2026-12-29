@@ -98,7 +98,7 @@ const LETS_GO = 0.14;
 /** It comes off what it hit at this share of its speed, and is up to all of it so long after (s). */
 const COMES_OFF = 0.35;
 /** ... a fist at this one: it snaps back. */
-const SNAPS_OFF = 0.8;
+const SNAPS_OFF = 1;
 const GETS_GOING = 0.06;
 /** It is back on guard so long after it has gone through (s), and stays there so long. */
 const COMES_BACK = 0.36;
@@ -1636,7 +1636,7 @@ export class BlowBody {
 
   /** On guard it never stands still: the weight goes from foot to foot, and arm and stick with it. */
   private live(dt: number): void {
-    const ready = this.since - this.through - COMES_BACK * 0.6;
+    const ready = this.since - this.through - COMES_BACK * (this.isBare ? 0.3 : 0.6);
     const want = this.since >= 0 && ready > 0 ? 1 : 0;
     this.alive += Math.max(-6 * dt, Math.min(2.5 * dt, want - this.alive));
     this.beat = (this.beat + dt) % (2 * SHIFTS);
