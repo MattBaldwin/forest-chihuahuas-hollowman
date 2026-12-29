@@ -17,8 +17,9 @@ import {
 import { GIRTH, type Tree } from './grove';
 import { FIXED, fillViews, type Lure } from './lures';
 import { slab } from './rocks';
-import { CLOTH_UV, PANE_UV, PEG_UV } from './material';
+import { CLOTH_UV, PANE_UV, PEG_UV, WALLED } from './material';
 import { CANVAS, chair, tent } from './set';
+import { pastEdge, WOOD as OVAL } from './steer';
 import { binding, branch, scrap } from './sticks';
 
 /**
@@ -48,6 +49,8 @@ export interface Trace {
   solid: number;
   /** How far it lies along the ground (m), if it is set to the slope and not upright. */
   lies?: number;
+  /** Where its posts stand, if they are slight: grass comes up round each (m). */
+  feet?: readonly (readonly [number, number])[];
   /** Where its lantern hangs, if it has one. */
   lamp?: readonly [number, number, number];
   /** A window: lit at night. */
@@ -318,7 +321,15 @@ function washing(): Trace {
   shirt(-1.12, c('#d9cfb4'), true, 0.12);
   trousers(-0.28, c('#54697a'));
   shirt(0.92, c('#b2563f'), false, -0.1);
-  return { shape: b.geometry(), clear: 2.3, solid: 1.1 };
+  return {
+    shape: b.geometry(),
+    clear: 2.3,
+    solid: 1.1,
+    feet: [
+      [-1.75, 0],
+      [1.75, 0],
+    ],
+  };
 }
 
 /** A figure of branches and twine, taller than a person, with a ring where its chest should be. */
@@ -433,6 +444,15 @@ function effigy(plain = false): Trace {
 }
 
 /**
+ * Marks all there is so far as logs laid across one another. Each has an edge the moon could light,
+ * and where they cross all of them would show as white lines (`WALLED`). The grain runs on: whole
+ * turns of the picture.
+ */
+function laid(b: Builder): void {
+  for (let i = 1; i < b.uv.length; i += 2) b.uv[i]! += WALLED;
+}
+
+/**
  * One end of a cabin, the rest gone: a log wall up to its gable, a piece of roof still on it, a
  * doorway into nothing. (Logs that got shorter course by course read as a flight of steps.)
  */
@@ -456,6 +476,7 @@ function cabin(): Trace {
     const end = -D - rng.float(0.14, 0.24);
     rod(b, [V(0, y + 0.115, 0.18), V(0, y + 0.115, end)], 0.125, tone(WOOD), 8, 0.95);
   }
+  laid(b);
   // The gable, board by board.
   for (let i = 0; i < 9; i++) {
     const y = wall + 0.09 + ((ridge - wall) * i) / 9;
@@ -642,7 +663,14 @@ function bedroll(b: Builder, at: Vector3): void {
   const mat = c('#5c6656');
   const lining = c('#a8957a');
   const L = 1;
-  const flat = (w: number, y: number, x0: number, x1: number, k: (u: number, v: number) => Color) =>
+  const flat = (
+    w: number,
+    y: number,
+    x0: number,
+    x1: number,
+    k: (u: number, v: number) => Color,
+    lay?: (u: number, v: number) => readonly [number, number],
+  ) =>
     cloth(
       b,
       22,
@@ -656,9 +684,28 @@ function bedroll(b: Builder, at: Vector3): void {
         return at.clone().add(V(x0 + (x1 - x0) * u, 0.012 + (y + wave) * side, (v - 0.5) * w));
       },
       k,
+      undefined,
+      undefined,
+      lay,
     );
-  // A sheet under it all keeps the damp off, and the grass down.
-  flat(1, 0.006, -L * 1.06, L, (_, v) => c('#6a6350').multiplyScalar(0.8 + 0.2 * Math.sin(v * 3)));
+  // A sheet under it all keeps the damp off, and the grass down. It has lain there for weeks:
+  // creased, the damp drawn in from its edges, earth and shreds of leaf in the middle.
+  flat(
+    1,
+    0.006,
+    -L * 1.06,
+    L,
+    (u, v) => {
+      const rim = Math.min(1, 5 * Math.min(u, 1 - u, v, 1 - v));
+      const crease =
+        Math.sin(u * 31 + 4 * Math.sin(v * 5)) * Math.sin(v * 17 + 3 * Math.sin(u * 7));
+      const soiled = 0.5 + 0.5 * Math.sin(u * 13 + 2) * Math.sin(v * 9 + 1);
+      return c('#857b60')
+        .multiplyScalar(0.62 + 0.38 * rim + 0.16 * crease)
+        .lerp(c('#4b3a24'), 0.45 * soiled * rim);
+    },
+    (u, v) => [PEG_UV + 3 * u, Math.abs(2 * v - 1)],
+  );
   flat(0.66, 0.055, -L, L * 0.8, (u) => mat.clone().multiplyScalar(0.85 + 0.12 * Math.sin(u * 60)));
   flat(0.6, 0.125, -L * 0.45, L * 0.8, (u, v) =>
     wool.clone().multiplyScalar((Math.abs(v - 0.5) > 0.36 ? 0.6 : 0.95) - 0.12 * (1 - u)),
@@ -1373,6 +1420,7 @@ function lodge(): Trace {
     for (const x of [0, W])
       rod(b, [V(x, y + course / 2, 0.2), V(x, y + course / 2, -D - 0.2)], 0.125, tone(WOOD), 7, 1);
   }
+  laid(b);
   // Gables, board by board.
   for (const x of [0, W])
     for (let i = 0; i < 6; i++) {
@@ -1492,6 +1540,9 @@ const DARK: Partial<Record<TraceKind, number>> = { effigy: 1.2, loneChair: 1.3 }
 /** Beside the trail is within this of it, and there a thing comes again after no less than (m). */
 const BESIDE = 5;
 const AGAIN = 30;
+
+/** How far before the closed edge a line of washing hangs (m). */
+const BACK = 2.4;
 
 /** Two of these in one view, and neither is a find (m). */
 const APART: Partial<Record<TraceKind, number>> = { pack: 28, sign: 32, notices: 58, effigy: 30 };
@@ -1652,6 +1703,23 @@ export function leaveTraces(
   for (let i = 0; i < 700; i++) {
     const [x, z] = [rng.float(-30, 30), rng.float(-72, 27)];
     add(x, z, 5.5, darkness(x, z) > 0.4 ? DARK : FOUND);
+  }
+  // By the closed edge of the wood a line of washing hangs right before the thicket: whoever comes
+  // up to it has something to look at there, and it is not stood in the middle of.
+  for (const o of out) {
+    const outline = outlines[o.kind];
+    const past = pastEdge(o.x, o.z);
+    if (o.kind !== 'washing' || past < -9 || past > -BACK - 1) continue;
+    const [nx, nz] = [(o.x - OVAL.x) / OVAL.rx ** 2, (o.z - OVAL.z) / OVAL.rz ** 2];
+    const k = (-past - BACK) / Math.hypot(nx, nz);
+    const [x, z] = [o.x + nx * k, o.z + nz * k];
+    const yaw = Math.atan2(-nx, -nz) + (o.yaw - Math.atan2(-nx, -nz)) * 0.3;
+    if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < LURES.washing[1])) continue;
+    if (outline) {
+      if (taken.meets(outline, x, z, yaw)) continue;
+      taken.add(outline, x, z, yaw);
+    }
+    Object.assign(o, { x, z, yaw });
   }
   return out;
 }

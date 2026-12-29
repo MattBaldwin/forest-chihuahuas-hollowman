@@ -602,12 +602,17 @@ const EDGE = /* glsl */ `
 const NIGHT_LEAVES = /* glsl */ `
   outgoingLight += diffuseColor.rgb * mix( vec3( 0.1, 0.17, 0.23 ), vec3( 0.2, 0.26, 0.12 ), ltDay ) * ( 0.65 - 0.35 * ltN.y );
   // What faces the moon goes silver: every crown and bush has a bright side.
-  outgoingLight += ( 1.0 - ltDay ) * ( 1.0 - ltDk ) * ( diffuseColor.rgb * 0.5 + 0.02 ) * vec3( 0.24, 0.42, 0.52 ) * pow( max( dot( ltN, ltSunDir ), 0.0 ), 3.0 );`;
+  outgoingLight += ( 1.0 - ltDay ) * ( 1.0 - ltDk ) * ( diffuseColor.rgb * 0.5 + 0.02 ) * vec3( 0.24, 0.42, 0.52 ) * pow( max( dot( ltN, ltSunDir ), 0.0 ), 3.0 );
+  // Right before the eye it is a dark edge to the picture, not the brightest thing in it.
+  outgoingLight *= mix( 1.0, mix( 0.55, 1.0, smoothstep( 2.0, 8.0, length( vViewPosition ) ) ), 1.0 - ltDay );`;
+/** Added to the texture's height on logs laid across one another: whole turns at 0.8 a metre. */
+export const WALLED = 250;
+
 /**
  * The same for trunks, and a pale moonlit edge that sets them apart from the dark behind. What
  * people left takes more of it (`edge`) than bark does: it has to stand out from the trees.
  */
-const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
+const nightWood = (edge: number, lift = 1, rooms = false, walls = false) => /* glsl */ `
   // Inside a tent there is no sky to catch.
   float ltRoom = ${rooms ? 'step( vLtUv.x, - 40.0 )' : '0.0'};
   float ltIn = ltRoom * ( 1.0 - ltDay );
@@ -615,6 +620,7 @@ const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
   // By day the wall the sun is on glows; at night a little of the fire's light finds its way in.
   outgoingLight += ltRoom * diffuseColor.rgb * mix( vec3( 0.06, 0.032, 0.018 ), vec3( 0.62, 0.34, 0.16 ) * smoothstep( 0.05, 0.7, dot( - ltN, ltSunDir ) ), ltDay );
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
+  ${walls ? `ltE *= vLtUv.y > ${(WALLED * 0.8).toFixed(1)} ? 0.15 : 1.0;` : ''}
   outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) ) * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
@@ -654,6 +660,12 @@ const HEART = ((): string => {
     vec4 b = ${leaf('( vLtWorld.yx + 0.5 )')} * ( w.z + w.x ) + ${leaf('( vLtWorld.zx + 0.5 )')} * w.y;
     // Close to the eye it goes before the leaves in front of it do, leaf by leaf.
     if ( ${plainNear() ? 'false && ' : ''}smoothstep( 2.4, 4.9, distance( vLtWorld, cameraPosition ) ) < 0.75 - 0.5 * max( a.a, b.a ) ) discard;
+    // Nor may its bare ball ever show an edge: seen flat, and wherever the leaves before it have
+    // folded away, only what has leaves painted on it is there; of its inside nothing is, close by:
+    // that was a pale sheet with a round rim among the leaves.
+    float off = distance( vLtWorld, cameraPosition );
+    float edgeOn = abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) );
+    if ( ${plainNear() ? 'false && ' : ''}( ( ! gl_FrontFacing && off < 9.0 ) || ( max( a.a, b.a ) < 0.5 && ( edgeOn < 0.14 + 0.5 * ltPatch( vLtWorld * 5.0 ) || off < 7.0 ) ) ) ) discard;
     // Seen from inside, the light comes through it.
     if ( ! gl_FrontFacing ) diffuseColor.rgb *= 1.6;
     diffuseColor.rgb *= 0.5 + 0.9 * max( a.r * smoothstep( 0.3, 0.6, a.a ), 0.75 * b.r * smoothstep( 0.3, 0.6, b.a ) );
@@ -806,8 +818,11 @@ ${o.melts && !o.opens ? melt(o.cloth === 'marked') : ''}
   vec3 ltN = normalize( vLtNormal );
   // An edge light is a sliver of the surface's width: on anything narrow it breaks into bright
   // steps. How fast the normal turns gives the radius in pixels, whatever the size or distance:
-  // whole from 28 pixels up, none under 9.
-  ltBroad = 1.0 - smoothstep( 0.036, 0.11, length( fwidth( ltN ) ) * abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) ) );
+  // whole from 28 pixels up, none under 9. Not by the angle alone: seen quite from the side, which
+  // is where the light is, that says nothing. And a log looked at along its length is only an edge:
+  // its end would be drawn as a bright ring.
+  float ltFacing = abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) );
+  ltBroad = ( 1.0 - smoothstep( 0.036, 0.11, length( fwidth( ltN ) ) * max( 0.35, ltFacing ) ) ) * smoothstep( 0.02, 0.15, ltFacing );
   ${
     // Leaf cards carry their mass's normal, whichever side of the card is showing.
     o.twoSided && !o.leaves && !o.through ? 'if ( ! gl_FrontFacing ) ltN = - ltN;' : ''
@@ -881,6 +896,8 @@ export interface Extra {
   tint?: string;
   /** Replaces the plain detail sampling. */
   surface?: string;
+  /** What happens to the finished colour, light and air and all. */
+  after?: string;
   uniforms?: Record<string, { value: unknown }>;
 }
 
@@ -957,6 +974,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
                     o.melts ? 4 : o.mossEdge ? 2.2 : 2.8,
                     o.cloth === 'marked' ? 2.6 : 1,
                     !!o.melts && o.lay === 'uv',
+                    o.cloth === 'marked',
                   )) +
           FINISH.replace(
             'LEANS',
@@ -966,8 +984,10 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
             .replace('VEIL', o.leaves ? '0.56' : '0.66')
             .replace(
               'LIT *',
-              `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.45' : '1.0'} ) *`,
+              `${o.leaves ? 'vec3( 0.8, 0.84, 1.0 ) * ' : ''}ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.38' : '1.0'} ) *`,
             ) +
+          (extra?.after ?? '') +
+          '\n' +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
           '#include <opaque_fragment>',
       );

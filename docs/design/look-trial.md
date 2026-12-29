@@ -91,6 +91,8 @@ Two far lines of trees are painted in the sky shader, for no triangles. On Low t
 - `ltClear` in `material.ts` folds leaves right in front of the camera, and a trunk the camera is up against disappears whole (`opens`), so nothing hides the player. `ltClear` only touches what stands more than about a metre above the plant's foot; an earlier rule by camera height removed the grass from close-ups.
 - The ambience of the campground's edge suits the scene. The game's only footstep recording is leaf litter, so bare dirt sounds leafy.
 
+**The forest floor goes on to the closed edge and past it** (#393). The cover was laid out along the way, from x −22 to 24, but the wood can be walked to x ±33: more than half the ground out there was over 40 cm from any plant, against under 1 % beside the way. Both flanks now have the same cover (`beyond` in `look-trial.ts`). Behind the fallen trunks, where nobody comes, a hedge closes the view (`HEDGE` in `edge.ts`): two rows of bushes and two of young firs, in plain models and without shadows of their own. It rises and falls along its way, and every 13 to 27 m it opens for 3 to 8.5 m (`OPENS`). Through those gaps and over the hedge the wood goes on (`ROWS`): three rows of trees in their plainest model, with thickets between them and a thick one at 32 m that ends the view, each row paler in the mist. In some gaps stands one thing out of reach: a lamp, a tent, a chair (`SEEN` in `look-trial.ts`). The first hedge was closed, of one height, and behind it single trees and bushes stood in a bare slab of mist, like islands in a lake. The rows cost nothing extra: the grove's own trees more than 22 m past the edge are gone for them (`BEHIND` in `grove.ts`), and each remaining far trunk has one shrub at its foot instead of three. Ground cover grows only in the gaps, as ferns. Growing the whole floor on was tried twice, and the far trunks still stood on a bare lawn. Slight posts, single trunks and stones have tufts round their feet. The ground there lies in green shade that goes over into the haze (`AFTER` in `ground.ts`), so neither hills nor a horizon line show between the far trunks. The fallen trunks themselves are `windfall` in `set.ts`: whole bark tiles, a flared root, a torn end, moss on top, and every other one turned round. Of two young firs within 7 m at the edge only the first stands (`thinned` in `grove.ts`); it is taken out last, after everything laid out by the trees, or what people left would move. The cover has seeds of its own, so it moved nothing that was there, and it goes into the lists that were there, so it takes no draws of its own where the same kinds are in view already. It costs about 1 MB of positions and a third of a second of loading.
+
 ## The player
 
 `scripts/look-trial/build-body.ts` sculpts the figure from distance functions (`sdf.ts`), simplifies it, bakes shading into vertex colours, and copies skin weights from `player-female.glb`. It writes `body.bin`, and the same input gives the same file. `player.ts` binds it to the game's own skeleton; the old body stays in the model undrawn, because foot contact and arm clearance read it.
@@ -240,6 +242,22 @@ Today the trial has two lights, day and night. `DUSK` lasts 90 to 150 s, dependi
 - **Cost:** colours and one sun direction, so no new shader programs. Longer shadows from a low sun need a look at the shadow map's reach.
 - **Dawn** would be the same script backwards, colder; it lasts 30 to 45 s.
 - **To settle:** whether the sun may move at all during a phase (shadows crawl), and how dark the last third may get before a flashlight is needed.
+
+## What #344 still needs
+
+Besides the dusk (#411), as of 2026-12-29. In the order it has to happen:
+
+1. **The open pull requests**, each on top of the one before: #419, #425, #429. Next to them #411 and #327, which touch the same material code.
+2. **The place as input.** Ten modules here read this one clearing straight from `layout.ts` (camp, trail, tower) and from `WOOD` in `steer.ts`. The generated world has to hand them its own: paths, clearings, dark places, edge. This is the largest piece.
+3. **Colours, species and moods per zone as data.** Today the colours are constants in `look-trial.ts` and `ground.ts`.
+4. **One ground height.** The drawn ground lies higher than the simulation's, so name tags and markers sit wrong.
+5. **Everything else that is drawn** in the old look: camp and its upgrades, menus, the character builder, crates and gatherables, look-dev pages.
+6. **Budgets with the shader warm-up forced, on real phones.** Low is at 39 of 40 programs, and the first frame uploads more than it may (376 of 340). `GLOBAL_BUDGETS.pathUploads` has to be measured again when the default changes.
+7. **`inventory.spec.ts:106` 8 of 8** with the forest on.
+8. **`art-direction.html`** rewritten, and an ADR.
+9. **A blind review of the generated world**, not of this clearing.
+
+#345 needs only 1 to 4. The rest could go on beside it if the owner agrees to split the issue.
 
 ## Known problems outside the trial
 

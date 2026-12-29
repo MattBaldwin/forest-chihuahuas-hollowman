@@ -937,6 +937,46 @@ function leaflets(
     b.quad(rib[k - 1]![0]!, rib[k - 1]![1]!, rib[k]![1]!, rib[k]![0]!);
 }
 
+/**
+ * A frond a few steps off: each leaflet one tapering triangle, two and two along the rib. Half as
+ * wide on the screen as near by, a picture of them is all stairs.
+ */
+function feather(
+  b: Builder,
+  tint: (t: number, into: Color) => Color,
+  f: { rib: (t: number) => Vector3; out: Vector3; side: Vector3; len: number },
+): void {
+  const color = new Color();
+  const pairs = 8;
+  const step = 0.9 / pairs;
+  const vertex = (t: number, w: number, tone: number) => {
+    const p = f.rib(Math.min(1, t)).addScaledVector(f.side, w * f.len);
+    if (t > 1) p.addScaledVector(f.out, (t - 1) * f.len * 0.7);
+    p.y -= Math.abs(w) * 0.3 * f.len;
+    const n = V(0, 1, 0)
+      .addScaledVector(f.out, 0.45)
+      .addScaledVector(f.side, Math.sign(w) * 0.35)
+      .normalize();
+    tint(0.1 + 0.8 * Math.min(1, t), color).multiplyScalar(tone);
+    return b.vertex(p, n, color, SOLID.u, SOLID.v, 0.6 * Math.min(1, t));
+  };
+  for (let k = 0; k < pairs; k++) {
+    const t = 0.07 + step * k;
+    const reach =
+      0.24 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.3 * t) + 0.02;
+    for (const j of [-1, 1]) {
+      const tone = 0.95 + 0.2 * t + (j < 0 ? 0.1 : 0) + (k % 2 ? 0.07 : -0.05);
+      const from = vertex(t - 0.012, j * 0.002, tone * 0.7);
+      const to = vertex(t + step * 0.8, j * 0.002, tone * 0.92);
+      b.index.push(
+        from,
+        vertex(t + step * 0.5 + reach * (0.35 + 0.5 * t), j * reach, tone * 1.2),
+        to,
+      );
+    }
+  }
+}
+
 /** A fern: fronds arching out of one crown, the young ones upright in the middle. */
 export function fern(
   seed: string,
@@ -968,7 +1008,11 @@ export function fern(
       leaflets(b, own, tint, { rib, out, side, len });
       continue;
     }
-    const steps = [0, 3, 2][detail]!;
+    if (detail === 1) {
+      feather(b, tint, { rib, out, side, len });
+      continue;
+    }
+    const steps = 2;
     for (let k = 0; k < steps; k++) {
       const t = k / (steps - 1);
       const mid = rib(t);
