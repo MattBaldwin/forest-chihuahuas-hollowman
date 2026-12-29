@@ -1,3 +1,4 @@
+import type { Phase } from '@fch/protocol';
 import { createRng, type Rng } from '@fch/shared';
 import type { WorldStamp } from '@fch/worldgen';
 import {
@@ -15,7 +16,6 @@ import {
   Mesh,
   MeshBasicMaterial,
   Quaternion,
-  SRGBColorSpace,
   InstancedBufferAttribute,
   type Texture,
   Vector3,
@@ -89,7 +89,15 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear, unshadedCover } from './flag';
+import {
+  farTrees,
+  goldenDusk,
+  nearFirst,
+  opaqueGrass,
+  overShoulder,
+  plainNear,
+  unshadedCover,
+} from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, thinned, type Tree, GIRTH } from './grove';
 import { Spots } from './near';
@@ -107,6 +115,7 @@ import { atOnce, inParts, type Parts } from './parts';
 import {
   boot,
   campLeavings,
+  clearOfHoles,
   hanging,
   rag,
   stickman,
@@ -120,7 +129,10 @@ import {
   watchers,
   GONE,
 } from './traces';
-import { SCRIPT, setScript, T } from './uniforms';
+import { copyMoment, moment } from './moment';
+import { evening, torchlight } from './script';
+import { dims, plain, Twilight } from './twilight';
+import { setMoment, T } from './uniforms';
 import { PLAYABLE_BUILD } from '../../net/playable-build';
 import type { SightShapes } from '../foe-sight';
 
@@ -275,10 +287,11 @@ export class LookTrial {
       this.root.add(this.air.mesh);
       this.materials.push(this.air.mesh.material);
     }
-    setScript(1);
+    setMoment(plain(1, this.moment));
     this.textures.push(...Object.values(painted));
     const ground = createGround(painted);
     this.ground = ground.mesh;
+    T.ltHearth.value.set(0, drawnHeight(0, 0) + 0.8, 0);
     this.drawNearFirst(nearFirst());
     this.root.add(ground.mesh, createSky(drawDistance * 0.9));
     const { leaves: atlas, bark, birch, rock, plates } = painted;
@@ -329,6 +342,7 @@ export class LookTrial {
     const pale = trialMaterial({
       detail: birch,
       lay: 'uv',
+      nightly: 0.55,
       scale: 0.62,
       tone: 1,
       bump: 0.8,
@@ -456,11 +470,11 @@ export class LookTrial {
       size = 1,
       span = 0,
       taken = false,
-      /** The same piece in few triangles, for its shadow and from further than 14 m. */
-      far?: SetPiece,
+      /** The same piece in fewer triangles from 14 m on, and in few for its shadow and from 20 m. */
+      far?: readonly [SetPiece, SetPiece],
     ) => {
       const g = new Group();
-      const fitted = [s.wood, s.cloth, far?.wood, far?.cloth];
+      const fitted = [s, ...(far ?? [])].flatMap((k) => [k.wood, k.cloth]);
       if (span) for (const k of fitted) if (k) settle(k, { x, z, yaw, size }, span);
       // The tower is too big to vanish: it melts where the camera touches it.
       // Nor does a chair with someone in it: they would be left sitting on air.
@@ -469,14 +483,14 @@ export class LookTrial {
       // All of it goes through the scatter, single pieces too: drawn both ways, timber and canvas
       // would each need two shader programs.
       for (const [geometry, plain, m] of [
-        [s.wood, far?.wood, timber],
-        [s.cloth, far?.cloth, canvas],
+        [s.wood, far?.map((k) => k.wood!), timber],
+        [s.cloth, far?.map((k) => k.cloth!), canvas],
       ] as const) {
         if (!geometry) continue;
         geometry.computeBoundingSphere();
         const ball = geometry.boundingSphere!;
         const reach = ball.radius + ball.center.length();
-        const last = plain ?? geometry;
+        const last = plain?.[1] ?? geometry;
         // What does not go as a whole (see below) still throws a shadow without the gaps of leaves.
         const shade = s.glass || taken ? solid(last.clone()) : last;
         this.scatter(
@@ -484,6 +498,7 @@ export class LookTrial {
           plain
             ? [
                 { geometry, until: 14 },
+                { geometry: plain[0]!, until: 20 },
                 { geometry: last, until: 400 },
               ]
             : [{ geometry, until: 400 }],
@@ -492,6 +507,8 @@ export class LookTrial {
             cell: reach,
             reach,
             keep: this.keep,
+            // Where room is short, the plainest would else follow on the finest at once.
+            second: plain ? this.keep * 1.6 : 0,
             casters: [{ geometry: shade, material: m, depth: this.gaps }],
           },
         );
@@ -511,8 +528,8 @@ export class LookTrial {
     put(tower(), TOWER.x, TOWER.z, 0.12);
     yield;
     // The hollowed campsite: everything neat, every chair turned to face the dark.
-    const plainTent = tent(undefined, undefined, undefined, true);
-    put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12, 2, false, plainTent);
+    const less = ([1, 2] as const).map((k) => tent(undefined, undefined, undefined, k));
+    put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12, 2, false, [less[0]!, less[1]!]);
     // Four pale chairs in a perfect row, close by the trail, with their backs to it. One is taken.
     this.root.add(this.figures.root);
     const gap = DARK_PLACES[1]!;
@@ -806,7 +823,7 @@ export class LookTrial {
       reach: 2.2,
     });
     // Here and there a broad trunk near the way has opened, and all of those face it.
-    const holes: Placed[] = [];
+    const holes = this.holes;
     for (const [i, k] of kinds.slice(0, 3).entries())
       for (const t of k.at) {
         if (trailDistance(t.x, t.z) > 13 && Math.hypot(t.x, t.z) > 16) continue;
@@ -853,11 +870,11 @@ export class LookTrial {
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
   }
-  private hold(at: Placed, hold: Hold): void {
+  private hold(at: Placed, hold: Hold, head?: readonly [number, number, number]): void {
     const y = drawnHeight(at.x, at.z);
     // Tents and huts: what would hide a player from the waist up. No rock is that high.
     // Over a tent the camera looks, and it never goes.
-    if (!this.isBig(at, hold)) this.openings.prop(at, y, hold);
+    if (!this.isBig(at, hold)) this.openings.prop(at, y, hold, head);
     else {
       if (hold[1] * at.size < LOOKS_OVER) this.mounds.push(moundOf(at, y, hold));
       else this.openings.big(at, y, hold);
@@ -884,6 +901,8 @@ export class LookTrial {
   /** Slight posts, which stand in the grass and not on a trodden spot. */
   private readonly slight: { x: number; z: number; r: number }[] = [];
   private left: { x: number; z: number; clear: number }[] = [];
+  /** Where trunks have opened. */
+  private readonly holes: Placed[] = [];
   private readonly lanterns: { x: number; y: number; z: number; power?: number }[] = [];
 
   /** What people left behind, and who stands far back in the dark places. */
@@ -906,8 +925,13 @@ export class LookTrial {
       const hold = whole([t.shape, t.far, t.glass, t.flame, t.spark], t.body ?? t.shape);
       const at = all
         .filter((o) => o.kind === kind)
-        .map((o) => ({ ...o, size: 1, tint: 0.32 * Math.sin(o.x * 7.1 + o.z * 3.7) }));
-      for (const o of at) this.hold(o, hold);
+        .map((o) => ({
+          ...o,
+          yaw: t.lamp && t.swings ? clearOfHoles(o, t.lamp, this.holes, TRAIL_LINE) : o.yaw,
+          size: 1,
+          tint: 0.32 * Math.sin(o.x * 7.1 + o.z * 3.7),
+        }));
+      for (const o of at) this.hold(o, hold, t.lamp);
       // What lies along the ground is fitted to it, spot by spot.
       const fit = (g: BufferGeometry, o: Placed) => (t.lies ? settle(g.clone(), o, t.lies) : g);
       const sets = t.lies ? at.map((o) => [o]) : [at];
@@ -1081,13 +1105,21 @@ export class LookTrial {
       here,
       { cell: 4, reach: 3.4 },
     );
-    // Each candle lights the ground round itself, and the boots beside it.
+    // Each candle lights the ground round itself, and the boots beside it; two close together give
+    // one light, for the ground takes no more than three at any place.
+    const lit: { x: number; z: number; n: number }[] = [];
     OWNERS.forEach((who, i) => {
       if (!who.candle) return;
       const { x, z, yaw } = at[i]!;
       const [cx, cz] = [x + 0.3 * Math.cos(yaw), z - 0.3 * Math.sin(yaw)];
-      this.lanterns.push({ x: cx, y: drawnHeight(cx, cz) + 0.34, z: cz, power: CANDLE });
+      const by = lit.find((l) => Math.hypot(l.x / l.n - cx, l.z / l.n - cz) < 1.8);
+      if (by) Object.assign(by, { x: by.x + cx, z: by.z + cz, n: by.n + 1 });
+      else lit.push({ x: cx, z: cz, n: 1 });
     });
+    for (const { x, z, n } of lit) {
+      const [cx, cz] = [x / n, z / n];
+      this.lanterns.push({ x: cx, y: drawnHeight(cx, cz) + 0.34, z: cz, power: CANDLE * n ** 0.5 });
+    }
     const { map, area } = lampMap(this.lanterns);
     this.textures.push(map);
     T.ltLampMap.value = map;
@@ -1901,14 +1933,20 @@ export class LookTrial {
 
   /** The viewer's own flashlight, once aimed: from its lens along `aim` to `point`. */
   shine(lens: Vector3, aim: Vector3, point: Vector3, level: number): void {
-    this.air?.update(lens, aim, lens.distanceTo(point), level * AIR * (1 - T.ltDay.value));
+    this.air?.update(lens, aim, lens.distanceTo(point), level * AIR * torchlight(T.ltDay.value));
   }
 
-  /** Once a frame, after the camera has moved: draws only what it sees. */
-  cull(camera: Camera, player: { x: number; z: number } | null = null): void {
+  /**
+   * Once a frame, after the camera has moved: draws only what it sees. `foe`: whom the player fights;
+   * no lamp, sign or washing stands before them either.
+   */
+  cull(
+    camera: Camera,
+    player: { x: number; z: number } | null = null,
+    foe: { x: number; z: number } | null = null,
+  ): void {
     this.air?.seen(camera.position);
-    if (!PLAYABLE_BUILD)
-      this.stalker.update(T.ltDay.value, camera.position, camera.getWorldDirection(scratchAhead));
+    if (!PLAYABLE_BUILD) this.stalker.update(T.ltDay.value, camera, T.ltSunDir.value);
     const { x, z } = camera.position;
     // A camera placed elsewhere, for a picture, looks past nobody: its line goes straight down.
     const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;
@@ -1921,6 +1959,7 @@ export class LookTrial {
         T.ltOpen.value,
         follows ? T.ltWho.value : undefined,
         halfAcross(camera),
+        foe && follows ? scratchFoe.set(foe.x, drawnHeight(foe.x, foe.z) + 1.1, foe.z) : null,
       );
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
@@ -1975,8 +2014,17 @@ export class LookTrial {
     return drawnHeight(x, z);
   }
 
+  /** The light being drawn, and what makes it pass through dusk and dawn, where that is on. */
+  private readonly moment = moment({ at: 0, day: 1 });
+  private readonly twilight = goldenDusk() ? new Twilight() : null;
+  /** Before the atmosphere's update: `share` (0..1) of `phase` is over, `seconds` after it began. */
+  clock(phase: Phase, share: number, seconds: number): void {
+    if (this.twilight) copyMoment(this.twilight.at(phase, share, seconds), this.moment);
+  }
+
   /** Grade and exposure for this frame's daylight, over the game's own look (`Atmosphere.tune`). */
   tune = (look: LookSettings): void => {
+    if (this.twilight) look.sky.daylight = this.moment.day;
     const d = look.sky.daylight;
     look.post.exposure = 1;
     look.post.vignette = 0.32 - 0.06 * d;
@@ -1986,35 +2034,37 @@ export class LookTrial {
     look.moon.cloudShade = 0;
     look.day.shafts = 0;
     // By day the camp fire is a flame, not a lamp.
-    look.fire.intensity = 14 - 10 * d;
+    const lit = evening(d);
+    look.fire.intensity = 4 + 6 * lit;
     look.fire.kelvin = 2550;
     // The trial's trail is pale: the game's beam burns it white. By day a torch gives
     // nothing: however little, it is a white disc on canvas at arm's length.
     const f = look.flashlight;
-    f.intensity = BEAM.intensity * 0.55 * (1 - d);
+    const torch = torchlight(d);
+    f.intensity = BEAM.intensity * 0.55 * torch;
     // Upright the target fills the picture's height: a wider beam lights the ground before and
     // behind it, where its shadow falls, instead of a patch that stops at its feet.
-    f.upright.intensity = BEAM.upright * 0.8 * (1 - d);
+    f.upright.intensity = BEAM.upright * 0.8 * torch;
     f.upright.angleDeg = f.angleDeg = 32;
     // The beam shows in the damp air at night.
-    f.beam = this.air ? 0 : 2.5 - 2.4 * d;
+    f.beam = this.air ? 0 : 0.1 + 2.4 * torch;
     const g = look.post.grade;
-    g.saturation = 1 - 0.14 * d;
-    g.contrast = 1.05 + 0.03 * d;
-    g.shadowTint = { r: -0.004 * d, g: 0.004, b: 0.012 };
+    // In steps too small to see: each new grade bakes a table.
+    const s = Math.round(d * 32) / 32;
+    g.saturation = 1 - 0.14 * s;
+    g.contrast = 1.05 + 0.03 * s;
+    g.shadowTint = { r: -0.004 * s, g: 0.004, b: 0.012 };
     g.highlightTint = { r: 1.02, g: 1, b: 0.97 };
   };
 
   /** The sun or moon, and the light of the sky and the ground. After the atmosphere's own update. */
   light(key: DirectionalLight, sky: HemisphereLight, daylight: number, dt: number): void {
-    setScript(daylight);
+    const m = this.moment;
+    if (!this.twilight) plain(daylight, m);
+    setMoment(m);
     this.figures.light(daylight);
     T.ltTime.value += dt;
-    const mix = (a: string, b: string, out: Color) =>
-      out.setStyle(b, SRGBColorSpace).lerp(scratch.setStyle(a, SRGBColorSpace), daylight);
-    const { day, night } = SCRIPT;
-    const n = (a: number, b: number) => b + (a - b) * daylight;
-    mix(day.sun, night.sun, key.color);
+    key.color.copy(m.sun);
     key.position.copy(key.target.position).addScaledVector(T.ltSunDir.value, SUN_AWAY);
     const view = key.shadow.camera;
     if (view.far !== SUN_AWAY + 60) {
@@ -2023,19 +2073,22 @@ export class LookTrial {
       view.far = SUN_AWAY + 60;
       view.updateProjectionMatrix();
     }
-    key.intensity = n(day.sunPower, night.sunPower);
+    key.intensity = m.sunPower;
     // By the fire, hard moon shadows would show as rust-red stains.
-    key.shadow.intensity = n(1, 0.62);
-    mix(day.sky, night.sky, sky.color);
-    mix(day.bounce, night.bounce, sky.groundColor);
-    sky.intensity = n(day.skyPower, night.skyPower);
+    key.shadow.intensity = 0.62 + 0.38 * daylight;
+    sky.color.copy(m.sky);
+    sky.groundColor.copy(m.bounce);
+    sky.intensity = m.skyPower;
     // By day the watchers are shades without eyes.
-    T.ltEyes.value.set('#c4d48a').multiplyScalar(4 * Math.max(0, 0.5 - daylight));
-    this.flames.visible = daylight < 0.6;
-    this.flames.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
+    const seen = dims(daylight, 0.65, 0.45);
+    T.ltEyes.value.set('#c4d48a').multiplyScalar((0.55 + 2 * (1 - daylight)) * seen);
+    this.flames.visible = daylight < 0.95;
+    const lit = evening(daylight);
+    this.flames.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(lit);
     // One window at the top of the tower is lit, at night only.
-    this.glass.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
-    if (daylight > 0.99) this.glass.color.set('#48575a'); // nobody home
+    this.glass.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(lit);
+    // Nobody home: dull glass, the last of the day to go.
+    this.glass.color.lerp(scratch.set('#48575a'), 1 - dims(daylight, 1, 0.94));
   }
 
   dispose(): void {
@@ -2052,7 +2105,7 @@ const LANTERN_HEAD = 0.3;
 /** A candle's light, against a lantern's. */
 const CANDLE = 0.22;
 const scratch = new Color();
-const scratchAhead = new Vector3();
+const scratchFoe = new Vector3();
 /** Half of what the picture shows across (rad); as if held sideways if it is no such camera. */
 function halfAcross(camera: Camera): number | undefined {
   const { fov, aspect } = camera as Partial<PerspectiveCamera>;

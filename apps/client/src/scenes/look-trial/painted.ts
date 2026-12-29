@@ -125,8 +125,8 @@ const CALM: readonly (readonly [string, string])[] = [
   ['lit *= 1.0 + 2.0 * max( n.y, 0.0 ) * max( to.y * far, 0.0 );', ''],
   ['float ltLampLight(', 'float ltGlance = 0.0;\nfloat ltLampLight('],
   [
-    '* vec3( 1.0, 0.5, 0.17 ) * ltLit;',
-    `* vec3( 1.0, 0.5, 0.17 ) * ltLit;
+    '* vec3( 1.0, 0.54, 0.24 ) * ltLit;',
+    `* vec3( 1.0, 0.54, 0.24 ) * ltLit;
   // (On something small the edge is wide enough to cover an eye or a nose: what is black stays black.)
   float ltTakes = ltFine > 1.5 ? smoothstep( 0.01, 0.09, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) ) * smoothstep( 0.95, 1.25, length( ltEye ) / ltShineSize ) : 1.0;
   // (Nor does it reach where a body covers itself: under a chin it drew a yellow line.)

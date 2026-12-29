@@ -68,6 +68,15 @@ export function lookTrial(
 }
 
 /**
+ * `&dusk=1`: the trial's light passes through a real dusk and dawn (#344), until it is approved. On
+ * by default in the playable build; `&dusk=off` goes back to the old change, to compare.
+ */
+export const goldenDusk = (search = pageSearch()): boolean => {
+  const asked = new URLSearchParams(search).get('dusk');
+  return PLAYABLE_BUILD ? asked !== 'off' : asked === '1';
+};
+
+/**
  * The trial's place as data (`stamp.json`, written by `tests/look-trial-stamp.test.ts`), for the
  * workers to lay into single player's world: then its ground and everything solid on it are part
  * of the world the simulation runs in. Nothing without the trial, and an ordinary build drops it.

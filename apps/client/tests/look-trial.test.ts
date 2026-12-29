@@ -26,6 +26,7 @@ import { Openings, OPENINGS, TRUNK_REACH } from '../src/scenes/look-trial/openin
 import { conifer } from '../src/scenes/look-trial/plants';
 import { drawn, HALF_VIEW, views } from '../src/scenes/look-trial/lures';
 import {
+  clearOfHoles,
   hanging,
   leaveTraces,
   OWNERS,
@@ -415,6 +416,26 @@ describe('look trial (#315)', () => {
   });
 });
 
+describe('look trial: lantern posts', () => {
+  const trail = Array.from({ length: 30 }, (_, i) => ({ x: 0, z: -i }));
+  const lamp = [0.68, 2.38, 0.03] as const;
+  it('keeps its light out of an opened trunk, seen from the trail', () => {
+    const post = { kind: 'lanternPost', x: -4, z: -12, yaw: 0 } as const;
+    // Without a hole nearby it stays as it was placed.
+    expect(clearOfHoles(post, lamp, [], trail)).toBe(0);
+    // One right behind the lamp, as seen from eight metres before it.
+    const at = { x: -4 + 0.68, z: -12 };
+    const hole = { x: at.x * 1.8, z: -4 + (at.z + 4) * 1.8 };
+    const yaw = clearOfHoles(post, lamp, [hole], trail);
+    expect(yaw).not.toBe(0);
+    const apart = (a: number) => {
+      const [x, z] = [post.x + 0.68 * Math.cos(a), post.z - 0.68 * Math.sin(a) + 4];
+      return Math.abs(Math.atan2(x, z) - Math.atan2(hole.x, hole.z + 4));
+    };
+    expect(apart(yaw)).toBeGreaterThan(apart(0) + 0.03);
+  });
+});
+
 describe('look trial: trees the camera comes up to', () => {
   const slots = () => Array.from({ length: OPENINGS }, () => new Vector3());
   /** Walks along x at `speed` (m/s), 30 frames a second, and lists what is left of the tree at 0. */
@@ -572,6 +593,32 @@ describe('look trial: trees the camera comes up to', () => {
     // Turned a quarter, its long side lies along x; as broad as a tent, it goes when almost touched.
     expect([left(2.6, 0), left(3.2, 0), left(0, 0.7), left(0, 1.4)]).toEqual([0, 1, 0, 1]);
     expect(left(0, 0, 2.6)).toBe(1);
+  });
+
+  it('go if they stand on a post between the camera and the player, and only then', () => {
+    const left = (z: number, height: number) => {
+      const o = new Openings();
+      o.prop({ x: 0.2, z, yaw: 0, size: 1 }, 0, [0.3, height, 0.1]);
+      const out = slots();
+      o.update({ x: 0, y: 1.8, z: 4 }, 0, out, { x: 0, y: 1.1, z: 0 });
+      return Math.min(...out.map((v) => v.z));
+    };
+    // Half way, behind the player, and a stump half way.
+    expect([left(1.2, 2.4), left(-1, 2.4), left(1.2, 0.5)]).toEqual([0, 1, 1]);
+  });
+
+  it('go when the lantern on their arm hides the player, or whoever the player fights', () => {
+    const left = (post: number, foe: number | null) => {
+      const o = new Openings();
+      // Its arm reaches 0.68 m along x, at the height the line of sight has there.
+      o.prop({ x: post, z: 2.8, yaw: 0, size: 1 }, 0, [0.15, 2.5, 0.08], [0.68, 1.6, 0]);
+      const out = slots();
+      const at = foe === null ? null : { x: foe, y: 1.1, z: -1 };
+      o.update({ x: 0, y: 1.8, z: 4.8 }, 0, out, { x: 0, y: 1.1, z: 0 }, undefined, at);
+      return Math.min(...out.map((v) => v.z));
+    };
+    // The lantern before the player, before nobody, and before the foe beside them.
+    expect([left(-0.68, null), left(0.5, null), left(0.5, 3.2)]).toEqual([0, 1, 0]);
   });
 
   it('are gone as far as a tent or hut goes if it stands between, and only then', () => {

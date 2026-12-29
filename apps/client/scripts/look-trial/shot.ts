@@ -14,6 +14,7 @@
  * QUALITY=low|medium|high picks the preset. OVERDRAW=1 paints how often each pixel is drawn instead
  * of the picture (after the depth test, before post) (5/255 a layer); use it
  * with the query "look=trial&debug=gl&nopost".
+ * SHARE=0.45,0.55 with the phase DUSK or DAWN is how far through it the first and the last frame are.
  * Stop the preview afterwards: its lock makes `perf:check` and `e2e` fail to start.
  */
 import { writeFileSync } from 'node:fs';
@@ -39,6 +40,7 @@ interface Handles {
     };
   };
   __FCH_PHASE__?: string;
+  __FCH_PHASE_SHARE__?: number;
   __FCH_CAPTURE_CAMERA__?: unknown;
   __FCH_HOLD__?: boolean;
   __cost?: Cost;
@@ -187,6 +189,14 @@ await page.evaluate((wanted) => {
   game.subscribe(hold);
   hold();
 }, phase);
+const shares = process.env.SHARE?.split(',').map(Number);
+const share = (t: number) =>
+  shares &&
+  page.evaluate(
+    (s) => void ((window as unknown as Handles).__FCH_PHASE_SHARE__ = s),
+    shares[0]! + ((shares[1] ?? shares[0]!) - shares[0]!) * Math.min(1, Math.max(0, t)),
+  );
+await share(0);
 await page.waitForTimeout(4500);
 // TOUCH='[[x0,y0,x1,y1,ms],...]' drags a finger and holds it there, one gesture after another (the
 // stick, a swipe to look round, a tap); UNTIL_Z=-9 lets go once the player is that far up the trail. FRAMES=1 saves a picture about every half second meanwhile.
@@ -283,6 +293,7 @@ async function play(rate: number): Promise<void> {
       }
     }
     if (start) await blind(i < start - 40);
+    await share(i / Number(process.env.LAST ?? 300));
     const [url, note] = await page.evaluate((ms) => {
       const w = window as unknown as Handles & { __step(ms: number): number; __note?: unknown };
       if (!w.__step(ms)) throw new Error('No frame was waiting');
@@ -319,6 +330,7 @@ async function film(rate: number): Promise<void> {
     const k = Math.min(points.length - 2, Math.floor(t));
     const [a, b] = [points[k]!, points[k + 1]!];
     const camera = { from: between(a.from, b.from, t - k), at: between(a.at, b.at, t - k) };
+    await share(i / last);
     const url = await page.evaluate(
       ([c, ms]) => {
         const w = window as unknown as Handles & { __step(ms: number): number };
