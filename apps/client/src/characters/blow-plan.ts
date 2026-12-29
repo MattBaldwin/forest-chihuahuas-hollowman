@@ -94,7 +94,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
       leftUp: -22,
       leftOut: 0.74,
     },
-    strike: 0.1,
+    strike: 0.122,
     lands: {
       ...READY,
       hips: 6,
@@ -111,7 +111,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
       leftUp: -40,
       leftOut: 0.55,
     },
-    speed: { hips: 260, chest: 380, armRound: 420, stickRound: 620, stickUp: -120, ahead: 0.5 },
+    speed: { hips: 280, chest: 440, armRound: 500, stickRound: 800, stickUp: -140, ahead: 0.5 },
     past: {
       ...READY,
       hips: 26,

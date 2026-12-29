@@ -61,8 +61,8 @@ const ROWS = new Map<string, Row>(
 
 /** Of the time to a blow, at most this share is the strike itself. */
 const STRIKES = 0.62;
-/** The stick is drawn back no faster than this (rad/s), and no less than this share of the way. */
-const DRAWS_AT = 11.5;
+/** The stick's end is drawn back no faster than this (m/s), and no less than this share of the way. */
+const DRAWS_AT = 12;
 const LEAST_DRAWN = 0.2;
 /** A blow keeps this much of its speed as it comes off what it hit. */
 const KEEPS = 0.3;
@@ -88,7 +88,7 @@ const WIDE = 0.13;
 const FRONT_TOE = 6 * D;
 const BACK_TOE = 38 * D;
 /** The chest turns this far against them (rad). */
-const TWIST = 52 * D;
+const TWIST = 47 * D;
 /** ... turned this share of the way to whom it strikes. */
 const STEPS_ROUND = 0.6;
 /** A step takes so long (s), and lifts the foot so high (m). */
@@ -326,13 +326,26 @@ export class BlowBody {
 
   /** How far back there is time to draw it, in `t` s from here (a share). */
   private drawnBack(load: Float64Array, t: number): number {
-    const { x, lands } = this;
+    const { x, lands, to } = this;
+    this.tipOf(x, end);
     let k = 1;
     for (; k > LEAST_DRAWN; k -= 0.05) {
-      const to = (i: number) => lands[i]! + (load[i]! - lands[i]!) * k - x[i]!;
-      if (Math.hypot(to(STICK) + to(CHEST) + 0.5 * to(ARM), to(STICK_UP)) < DRAWS_AT * t) break;
+      for (let i = 0; i < N; i++) to[i] = lands[i]! + (load[i]! - lands[i]!) * k;
+      this.tipOf(to, hand);
+      // (Round, not straight there.)
+      for (let i = 0; i < N; i++) to[i] = (to[i]! + x[i]!) / 2;
+      this.tipOf(to, wrist);
+      if (wrist.distanceTo(end) + wrist.distanceTo(hand) < DRAWS_AT * t) break;
     }
     return k;
+  }
+
+  /** Where the stick's end is by these numbers, near enough: from between the shoulders (m). */
+  private tipOf(row: Float64Array, out: Vector3): Vector3 {
+    q.setFromAxisAngle(UP, row[CHEST]!);
+    points(row[ARM]!, row[ARM_UP]!, q, out).multiplyScalar(row[ARM_OUT]! * this.reach);
+    out.addScaledVector(points(row[STICK]!, row[STICK_UP]!, q, way), this.length);
+    return out.add(way.set(0.19, 0, -row[AHEAD]!).applyQuaternion(q));
   }
 
   /** Through what it hit, and back on guard. */
@@ -493,6 +506,11 @@ export class BlowBody {
     v.copy(this.grip.axis).transformDirection(bones.right[2].matrixWorld).applyQuaternion(p);
     x[STICK] = Math.atan2(-v.x, -v.z);
     x[STICK_UP] = Math.asin(Math.max(-1, Math.min(1, v.y)));
+    // Straight down or up, round says little: the way it is about to be drawn says it better.
+    if (Math.abs(x[STICK_UP]!) > 1) {
+      const sure = Math.max(0, (Math.PI / 2 - Math.abs(x[STICK_UP]!)) / 0.57);
+      x[STICK] = -1.6 + (x[STICK]! + 1.6) * sure;
+    }
     // (Behind it, the short way round is over the right shoulder.)
     if (x[STICK]! > 2) x[STICK]! -= 2 * Math.PI;
     if (x[ARM]! > 2) x[ARM]! -= 2 * Math.PI;
