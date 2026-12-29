@@ -9,6 +9,7 @@ lights; the day films with those of a machine without a graphics chip, which lea
 - **heavy**: ATTACK held (from 0.4 s), at night.
 - **two**: two Hollowed, six taps.
 - **walk**: walking ahead from 0.3 s to the end, two taps as they meet (0.8, 1.2 s).
+- **away**: pushing away from them from 0.3 s on, three taps.
 - **air**: three taps with nobody near.
 - **haste**: a tap every 0.3 s, as an impatient player does.
 
@@ -20,9 +21,13 @@ lights; the day films with those of a machine without a graphics chip, which lea
 | heavy | [cobalt](cobalt-heavy-upright.mp4), [maple](maple-heavy-upright.mp4) | [cobalt](cobalt-heavy-sideways.mp4), [maple](maple-heavy-sideways.mp4) |
 | two   | [cobalt](cobalt-two-upright.mp4), [maple](maple-two-upright.mp4)     | [cobalt](cobalt-two-sideways.mp4), [maple](maple-two-sideways.mp4)     |
 | walk  | [cobalt](cobalt-walk-upright.mp4), [maple](maple-walk-upright.mp4)   | [cobalt](cobalt-walk-sideways.mp4), [maple](maple-walk-sideways.mp4)   |
+| away  | [cobalt](cobalt-away-upright.mp4), [maple](maple-away-upright.mp4)   | [cobalt](cobalt-away-sideways.mp4), [maple](maple-away-sideways.mp4)   |
 | air   | [cobalt](cobalt-air-upright.mp4), [maple](maple-air-upright.mp4)     | [cobalt](cobalt-air-sideways.mp4), [maple](maple-air-sideways.mp4)     |
 | haste | [cobalt](cobalt-haste-upright.mp4), [maple](maple-haste-upright.mp4) | [cobalt](cobalt-haste-sideways.mp4), [maple](maple-haste-sideways.mp4) |
 
 Strips, both versions in one image: [chain and night, upright](chain-upright.jpg), [one and chain, sideways](chain-sideways.jpg),
 [heavy and two, upright](heavy-two-upright.jpg), [walk and haste, upright](walk-haste-upright.jpg),
+[away, upright](away-upright.jpg),
 [air and walk, sideways](air-walk-sideways.jpg).
+
+Nothing was cut out. Seen while filming: moving away, `maple` sinks low on one knee before the third blow (44-48).
