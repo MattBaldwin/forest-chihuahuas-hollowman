@@ -22,6 +22,9 @@ import type { CampfireMaps, PbrMaps } from './campfire-maps';
 import { mergeStatic } from '../look/merge-static';
 import { PALETTE } from '../palette';
 
+/** The coals of a fire that burnt out: their colour and brightness, and the charred logs' glow. */
+const EMBERS = { coal: '#ff5a10', coalLevel: 2.8, logs: 0.9 } as const;
+
 const EMBER_VERT = /* glsl */ `
   uniform float uTime;
   uniform float uHeight;
@@ -341,8 +344,16 @@ function logMaterial(
   return m;
 }
 
-/** Coals: dark chunks whose glow breathes, each at its own pace (vColor: brightness, phase). */
-function coalMaterial(time: { value: number }, level: { value: number }): MeshStandardMaterial {
+/**
+ * Coals: dark chunks whose glow breathes, each at its own pace (vColor: brightness, phase). In a fire
+ * that burnt out they still glow (`embers`), deep red and slower, going grey as they cool.
+ */
+function coalMaterial(
+  time: { value: number },
+  level: { value: number },
+  embers: { value: number },
+): MeshStandardMaterial {
+  const red = { value: new Color(EMBERS.coal).multiplyScalar(EMBERS.coalLevel) };
   const m = new MeshStandardMaterial({
     color: '#050302',
     roughness: 1,
@@ -353,18 +364,29 @@ function coalMaterial(time: { value: number }, level: { value: number }): MeshSt
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time;
     shader.uniforms.uLevel = level;
+    shader.uniforms.uEmbers = embers;
+    shader.uniforms.uRed = red;
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uTime;\nuniform float uLevel;',
+        '#include <common>\nuniform float uTime;\nuniform float uLevel;\nuniform float uEmbers;\nuniform vec3 uRed;',
       )
-      .replace('#include <color_fragment>', '')
+      // Out: a crust of ash, over all of it once cold.
+      .replace(
+        '#include <color_fragment>',
+        `float ash = (1.0 - smoothstep(0.0, 0.1, uLevel)) * (1.0 - 0.8 * uEmbers);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.072, 0.07), ash);`,
+      )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         float breath = 0.55 + 0.45 * sin(uTime * (0.9 + vColor.g) + vColor.g * 40.0);
         // vColor.r varies per vertex: hot patches fade into a black crust across each chunk.
-        totalEmissiveRadiance *= smoothstep(0.25, 1.0, vColor.r) * breath * uLevel;`,
+        totalEmissiveRadiance *= smoothstep(0.25, 1.0, vColor.r) * breath * uLevel;
+        // Two slow waves out of step, so no coal pulses evenly and no two together.
+        float t = uTime * (0.45 + 0.4 * vColor.g) + vColor.g * 40.0;
+        float slow = 0.72 + 0.18 * sin(t) + 0.1 * sin(t * 1.73 + 2.0);
+        totalEmissiveRadiance += uRed * smoothstep(0.1, 0.9, vColor.r) * slow * uEmbers;`,
       );
   };
   m.customProgramCacheKey = () => 'campfire-coals';
@@ -386,6 +408,7 @@ export class CampfireView {
   private readonly time = { value: 0 };
   private readonly level = { value: 1 };
   private readonly glow = { value: 1 };
+  private readonly embersLeft = { value: 0 };
   private readonly disposables: { dispose(): void }[] = [];
 
   /**
@@ -488,7 +511,7 @@ export class CampfireView {
     ashBed.position.y = 0.012;
     ashBed.receiveShadow = true;
     parts.add(ashBed);
-    const coals = coalMaterial(this.time, this.level);
+    const coals = coalMaterial(this.time, this.level, this.embersLeft);
     const coalGeo = new IcosahedronGeometry(1, spec.coalDetail);
     for (let i = 0; i < 44; i++) {
       const a = rng.float(0, Math.PI * 2);
@@ -610,11 +633,12 @@ export class CampfireView {
     );
   }
 
-  /** `level` = flicker × strength (0 = out). */
-  update(time: number, level: number, pixelRatio: number): void {
+  /** `level` = flicker × strength (0 = out); `embers`: how brightly those of a dead fire glow. */
+  update(time: number, level: number, pixelRatio: number, embers = 0): void {
     this.time.value = time;
     this.level.value = level;
-    this.glow.value = level;
+    this.glow.value = Math.max(level, EMBERS.logs * embers);
+    this.embersLeft.value = embers;
     this.embers.update(time, level, pixelRatio);
   }
 

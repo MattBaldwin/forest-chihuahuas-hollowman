@@ -66,6 +66,7 @@ import { addComponent, addEntity, createWorld, hasComponent, query, removeEntity
 import { DEFAULT_AI, type AiConfig } from './ai/config';
 import { createAiRuntime, type AiCounters, type AiStateView } from './ai/runtime';
 import { createSpawner } from './ai/spawner';
+import { createMercy } from './ai/mercy';
 import { isTargetable } from './ai/targets';
 import {
   combatPhase,
@@ -229,6 +230,11 @@ export interface SimOptions {
    * Mark, no wave, as before #51.
    */
   nightWavesOn?: boolean;
+  /**
+   * This many come to camp on every night of this game, however little Mark there is, in place of
+   * the content's `mark-rules` `waves.atLeast` (#394: a first game's night is never empty).
+   */
+  nightWaveAtLeast?: number;
   /**
    * Whether this game has crafting (#307). Defaults to the session preset it starts with
    * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
@@ -854,6 +860,12 @@ export function createSim(options: SimOptions): Sim {
     ground: terrain,
     ...(terrain ? { perches: (x, z, r, tag) => terrain.perchesNear(x, z, r, tag) } : {}),
     fireZone: () => campfire?.zone() ?? null,
+    fireStrikers: (x, z) => {
+      if (!campfire) return null;
+      const f = campfire.state();
+      // By it, or on the run from it.
+      return Math.hypot(x - f.x, z - f.z) < 2 * f.fullRadius ? campfire.strikers() : null;
+    },
     primitives: staticData.primitives ?? [],
     rng: rootRng.fork('ai'),
     config: {
@@ -1923,6 +1935,10 @@ export function createSim(options: SimOptions): Sim {
     const camp = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
     const markRules = content.all(MarkRulesType)[0];
     if (!markRules) throw new Error('createSim: the content has no mark-rules (#51)');
+    const waveRules = {
+      ...markRules.waves,
+      ...(options.nightWaveAtLeast === undefined ? {} : { atLeast: options.nightWaveAtLeast }),
+    };
     const upPlayers = () => {
       const out: { eid: number; x: number; z: number; up: boolean }[] = [];
       for (const eid of players.values()) {
@@ -1962,13 +1978,13 @@ export function createSim(options: SimOptions): Sim {
       players: upPlayers,
       zoneAt,
       pois: options.world?.pois ?? [],
-      waveSize: (total, n) => waveSize(markRules.waves, total, n),
+      waveSize: (total, n) => waveSize(waveRules, total, n),
       waveOff: () => (spawnsOn() ? null : 'ENEMY_SPAWNS_OFF'),
       phase: () => clock.state.phase,
     });
     const markRef = mark;
     waves = createWaves({
-      rules: markRules.waves,
+      rules: waveRules,
       rng: rootRng.fork('night-waves'),
       dt: DT,
       phase: () => clock.state.phase,
@@ -1977,6 +1993,7 @@ export function createSim(options: SimOptions): Sim {
       players: () => upPlayers().filter((p) => p.up),
       tonight: () => markRef.tonight(),
       tablesFor,
+      home: () => zoneAt(camp.x, camp.z),
       enemy: (enemyId) => content.get(EnemyType, enemyId),
       walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
       watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
@@ -1985,6 +2002,7 @@ export function createSim(options: SimOptions): Sim {
       insideFire: (x, z, bodyRadius) => fireBars(campfire?.zone() ?? null, true, x, z, bodyRadius),
       spawn: (enemyId, x, z, yaw) => sim.spawnEnemy(enemyId, { x, z }, yaw),
       despawn: (eid) => sim.despawnCombatant(eid),
+      summon: (eid, x, z) => ai.summon(eid, x, z),
       sendTo: (eid, x, z) => ai.setHome(eid, x, z),
       alive: (eid) => ai.has(eid) && Combat.state[eid]?.action !== 'DEFEATED',
       exists: (eid) => ai.has(eid),
@@ -1992,6 +2010,42 @@ export function createSim(options: SimOptions): Sim {
         ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
     });
     ai.useSpawner(waves.spawner);
+  }
+
+  // A beaten player is let be for a while (#394).
+  if (downed && (deathRules.winnersLeave || deathRules.peaceSeconds > 0)) {
+    ai.useSpawner(
+      createMercy({
+        rules: deathRules,
+        events,
+        dt: DT,
+        ai,
+        camp: { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire },
+        roams: (eid) => spawnedByZone.has(eid) || waves?.members().includes(eid) === true,
+        enemy: (eid) => {
+          const enemyId = ai.view(eid)?.enemyId;
+          return enemyId === undefined ? undefined : content.get(EnemyType, enemyId);
+        },
+        players: () => {
+          const out: { x: number; z: number }[] = [];
+          for (const eid of players.values()) {
+            if (Player.connected[eid] !== true) continue;
+            out.push({ x: Transform.x[eid] as number, z: Transform.z[eid] as number });
+          }
+          return out;
+        },
+        position: (eid) =>
+          ai.has(eid) && Combat.state[eid]?.action !== 'DEFEATED'
+            ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number }
+            : null,
+        walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
+        watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
+        despawn: (eid) => {
+          spawnedByZone.delete(eid);
+          sim.despawnCombatant(eid);
+        },
+      }),
+    );
   }
 
   // Wild chihuahua encounters (#64).

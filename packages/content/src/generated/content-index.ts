@@ -269,30 +269,31 @@ import def230 from '../defs/sound-emitter/camp-fire';
 import def231 from '../defs/sound-emitter/footsteps-crouch';
 import def232 from '../defs/sound-emitter/footsteps-sprint';
 import def233 from '../defs/sound-emitter/footsteps-walk';
-import def234 from '../defs/sound-emitter/rattler';
-import def235 from '../defs/soundscape/bone-orchard';
-import def236 from '../defs/soundscape/campground-edge';
-import def237 from '../defs/soundscape/drowned-hollow';
-import def238 from '../defs/soundscape/hollowheart';
-import def239 from '../defs/soundscape/whispering-pines';
-import def240 from '../defs/start-scenario/endgame';
-import def241 from '../defs/start-scenario/failing-flashlight';
-import def242 from '../defs/start-scenario/midway';
-import def243 from '../defs/start-scenario/scratch';
-import def244 from '../defs/tree-species/american-beech';
-import def245 from '../defs/tree-species/charred-snag';
-import def246 from '../defs/tree-species/eastern-hemlock';
-import def247 from '../defs/tree-species/grey-snag';
-import def248 from '../defs/tree-species/paper-birch';
-import def249 from '../defs/tree-species/red-oak';
-import def250 from '../defs/tree-species/red-spruce';
-import def251 from '../defs/tree-species/sugar-maple';
-import def252 from '../defs/tree-species/white-pine';
-import def253 from '../defs/zone/bone-orchard';
-import def254 from '../defs/zone/campground-edge';
-import def255 from '../defs/zone/drowned-hollow';
-import def256 from '../defs/zone/hollowheart';
-import def257 from '../defs/zone/whispering-pines';
+import def234 from '../defs/sound-emitter/hollowed-steps';
+import def235 from '../defs/sound-emitter/rattler';
+import def236 from '../defs/soundscape/bone-orchard';
+import def237 from '../defs/soundscape/campground-edge';
+import def238 from '../defs/soundscape/drowned-hollow';
+import def239 from '../defs/soundscape/hollowheart';
+import def240 from '../defs/soundscape/whispering-pines';
+import def241 from '../defs/start-scenario/endgame';
+import def242 from '../defs/start-scenario/failing-flashlight';
+import def243 from '../defs/start-scenario/midway';
+import def244 from '../defs/start-scenario/scratch';
+import def245 from '../defs/tree-species/american-beech';
+import def246 from '../defs/tree-species/charred-snag';
+import def247 from '../defs/tree-species/eastern-hemlock';
+import def248 from '../defs/tree-species/grey-snag';
+import def249 from '../defs/tree-species/paper-birch';
+import def250 from '../defs/tree-species/red-oak';
+import def251 from '../defs/tree-species/red-spruce';
+import def252 from '../defs/tree-species/sugar-maple';
+import def253 from '../defs/tree-species/white-pine';
+import def254 from '../defs/zone/bone-orchard';
+import def255 from '../defs/zone/campground-edge';
+import def256 from '../defs/zone/drowned-hollow';
+import def257 from '../defs/zone/hollowheart';
+import def258 from '../defs/zone/whispering-pines';
 
 export const CONTENT_TYPES: readonly ContentType[] = [
   type0,
@@ -592,4 +593,5 @@ export const CONTENT_DEFS: readonly unknown[] = [
   def255,
   def256,
   def257,
+  def258,
 ].flat();

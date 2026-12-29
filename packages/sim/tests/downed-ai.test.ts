@@ -21,7 +21,8 @@ function world() {
     mode: 'MULTIPLAYER',
     staticWorld: FLAT_GROUND,
     // A short bleed-out (still longer than a revive), so the respawn case does not wait 40 s.
-    deathRules: { ...RULES, bleedOutSeconds: BLEED_OUT },
+    // No peace after waking (#394; mercy.test.ts): here it is about who may be gone for at all.
+    deathRules: { ...RULES, bleedOutSeconds: BLEED_OUT, peaceSeconds: 0 },
     downedRulesOn: true,
   });
   const ids = ['a', 'b', 'c'];

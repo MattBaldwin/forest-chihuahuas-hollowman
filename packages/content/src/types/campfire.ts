@@ -40,6 +40,15 @@ const CampfireType = defineContentType(
      * it ends inside the light's edge, where the firelight is still plain to see.
      */
     safeLevel: z.number().positive().max(1).default(0.3),
+    /**
+     * Once it goes out, those it kept away close in and circle, but nobody strikes for this long,
+     * seconds: time to snatch up wood or run (#394)...
+     */
+    breathSeconds: z.number().min(0).max(120).default(0),
+    /** ...and for this long after that only one at a time does. */
+    aloneSeconds: z.number().min(0).max(300).default(0),
+    /** While its embers glow, this long after it burnt out, fuel alone lights it again, seconds. */
+    embersSeconds: z.number().min(0).max(600).default(0),
     /** How near the fire's edge (its stones) a player must be to feed or light it, metres. */
     reach: z.number().positive().max(10).default(2),
     /** Radius of the fire itself (its stone ring), metres: reach is measured from here. */

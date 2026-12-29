@@ -17,6 +17,7 @@ import type { SimWorld } from '../systems/types';
 import {
   FLIER_STATES,
   goTo,
+  mostAware,
   provoked,
   withinLeash,
   type AiCache,
@@ -85,6 +86,8 @@ export interface AiDeps {
    * creature that `fearsFire` never paths into it, and leaves it by the shortest way out.
    */
   readonly fireZone?: () => FireZone | null;
+  /** How many who fear the camp fire may strike at once at someone at (x, z) by it, or null (#394). */
+  readonly fireStrikers?: (x: number, z: number) => number | null;
   /** The static colliders' primitives: trunks, logs, blockers, camp props (#280). */
   readonly primitives: readonly StaticPrimitive[];
   readonly rng: Rng;
@@ -144,6 +147,12 @@ export interface AiRuntime {
    */
   setHome(eid: number, x: number, z: number): void;
   /**
+   * Call an enemy to (x, z), its home from now on (#51: the night's wave comes to camp). Unlike
+   * `setHome` it heeds whoever it meets on the way once inside its leash. If the camp fire keeps it
+   * from there, it lays siege: to the edge of the light, and round it (`firelight.ts`).
+   */
+  summon(eid: number, x: number, z: number): void;
+  /**
    * Let other enemies go after `eid` even though its type is `ignoredByEnemies`, or stop (#64:
    * the Hollowed come for a wild chihuahua a player is defending).
    */
@@ -156,10 +165,25 @@ export interface AiRuntime {
   enemyIds(): { entity: number; enemyId: string }[];
   /** Why blows on an AI enemy do nothing now, if they do (`UNLIT`: hurt only in light). */
   immunity(eid: number): DamageImmunity | undefined;
+  /** Whether it strikes nobody who stands at (x, z): the safe ground of a fire it fears (#394). */
+  spares(eid: number, x: number, z: number): boolean;
   /** How fast an AI enemy may turn during an attack's wind-up, radians per second (#310). */
   attackTurnRate(eid: number): number | undefined;
   /** Every AI enemy, in id order. */
   enemies(): number[];
+  /** Send it off to (x, z) for good (#394): it heeds no one, unless it is struck on the way. */
+  sendAway(eid: number, x: number, z: number): void;
+  /** Whether it is on its way out (`sendAway`). */
+  leaving(eid: number): boolean;
+  /**
+   * The hunters who have nobody but player `eid` to go for (#394): those after them, or with
+   * `within`, all that near to them (m), whether they know of them or not.
+   */
+  after(eid: number, within?: number): number[];
+  /** Whether enemies let player `eid` be now (`letBe`). */
+  atPeace(eid: number): boolean;
+  /** Enemies neither see nor hear player `eid` until `untilTick`, or until they strike (#394). */
+  letBe(eid: number, untilTick: number): void;
   /** A noise enemies can hear (#44): lures (#41) and anything else that makes one. */
   emitNoise(x: number, y: number, z: number, radius: number, source: number | null): void;
   /**
@@ -186,6 +210,8 @@ const DEG = Math.PI / 180;
 const FALL_SPEED = 9;
 /** A goal the fire keeps it from is moved this far outside the fire's keep-out, metres (#52). */
 const FIRE_EDGE = 0.25;
+/** Struck by someone the fire keeps it from, it keeps further out for this long, seconds (#394). */
+const WARY_SECONDS = 6;
 /** A goal that moved this far since a failed search is a new goal: no backoff, metres. */
 const RETRY_MOVED = 2;
 
@@ -226,6 +252,9 @@ export function combatMotion(
 /** Attackers within this of their target count as round it (m), and ones this far off the ring get a turn (#372). */
 const PRESSED_ROUND = 5;
 const TURN_NEAR = 1;
+/** Another this near ahead is in its way (m), and one this far out from the fire is not in the row (#51). */
+const IN_THE_WAY = 2.2;
+const IN_ROW = 6;
 
 export function createAiRuntime(deps: AiDeps): AiRuntime {
   const { world, c, physics, config, rng } = deps;
@@ -245,6 +274,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   const pathQueue: number[] = [];
   const counters: AiCounters = { perceptions: 0, rays: 0, pathSearches: 0, pathNodes: 0 };
   const ticksIn = (seconds: number) => Math.round(seconds / deps.dt);
+  /** Players enemies let be, and until when (#394). */
+  const peace = new Map<number, number>();
+  const letBe = (eid: number) => {
+    const until = peace.get(eid);
+    return until !== undefined && tickNow < until;
+  };
+  const loud = (noise: Parameters<typeof noises.emit>[0]) => {
+    if (noise.source === null || !letBe(noise.source)) noises.emit(noise);
+  };
   let tickNow = 0;
   const spawners: ((tick: number) => void)[] = [];
 
@@ -259,9 +297,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         };
   deps.events.on('ATTACK_STARTED', (e) => {
     const p = at(e.entityId);
-    if (p) noises.emit({ ...p, radius: config.noise.attack, source: e.entityId, tick: e.tick });
+    if (p) loud({ ...p, radius: config.noise.attack, source: e.entityId, tick: e.tick });
   });
   deps.events.on('ENTITY_DAMAGED', (e) => {
+    // Whoever strikes first has no more peace.
+    if (e.sourceId !== null && e.sourceId !== e.entityId) peace.delete(e.sourceId);
     const p = at(e.entityId);
     const from = e.sourceId === null ? null : at(e.sourceId);
     const struck =
@@ -274,8 +314,19 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     }
     // A blow provokes a `GUARDED` one at once (#64): no warning for a hit.
     const b = brains.get(e.entityId);
+    // On its way out it turns on whoever strikes it (#394).
+    if (b?.leaving && struck && p) {
+      b.leaving = false;
+      b.returning = false;
+      b.home = { x: p.x, z: p.z };
+    }
     // Struck while it waits its turn, it answers; an attack that was blocked is over (#372).
     if (b && b.turn === null && e.sourceId === b.target) b.answers = true;
+    // Struck by someone the fire keeps it from, it gives ground (#394).
+    if (b && from && insideKeepOut(keepOut(b), from.x, from.z)) {
+      b.waryUntil = e.tick + ticksIn(WARY_SECONDS);
+      b.prowlAgain = e.tick;
+    }
     const by = e.sourceId === null ? undefined : brains.get(e.sourceId);
     if (by && e.blocked) {
       by.turn = null;
@@ -295,15 +346,37 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return combat.elapsed < combat.attack.windup + combat.attack.active;
   }
 
+  /** How many may strike `b`'s target at once by the camp fire it fears (#394), or null. */
+  const byTheFire = (b: Brain): number | null => {
+    const at = b.def.fearsFire && b.target !== null ? view.position(b.target) : null;
+    return at ? (deps.fireStrikers?.(at.x, at.z) ?? null) : null;
+  };
+
+  /** Whether `b`'s target stands in the safe ground of a burning fire `b` fears. */
+  const sheltered = (b: Brain): boolean => {
+    const at = b.def.fearsFire && b.target !== null ? view.position(b.target) : null;
+    return !!at && spares(b, at.x, at.z);
+  };
+
+  /** Whether (x, z) is in the safe ground of a burning fire `b` fears: it strikes nobody there (#394). */
+  const spares = (b: Brain, x: number, z: number): boolean => {
+    const zone = b.def.fearsFire ? (deps.fireZone?.() ?? null) : null;
+    return !!zone && Math.hypot(x - zone.x, z - zone.z) <= zone.radius;
+  };
+
   const turns: TurnRules<Brain> = {
     get tick() {
       return tickNow;
     },
     patience: ticksIn(config.turnPatienceSeconds),
-    places: (b) => b.def.ai.attackersAtOnce,
+    places: (b) => Math.min(b.def.ai.attackersAtOnce, byTheFire(b) ?? Infinity),
+    // By a fire just gone out, one at a time, even if struck.
+    most: (b) => (byTheFire(b) === null ? Infinity : 1),
     able(b) {
       if (b.def.flight || (b.state !== 'CHASE' && b.state !== 'ATTACK')) return false;
       if (b.watched && !b.def.ai.strikesWhileHeld) return false;
+      // Nobody in the light is struck (#394).
+      if (!b.attacking && sheltered(b)) return false;
       const action = Combat.state[b.eid]?.action;
       return action !== 'STAGGER' && action !== 'DEFEATED';
     },
@@ -345,7 +418,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     rng,
     ticks: ticksIn,
     position: at,
-    targetable: (eid) => isTargetable(c, eid),
+    looks: (eid) =>
+      c.Player.playerId[eid] === undefined ? null : (c.Look.yaw[eid] ?? Transform.yaw[eid] ?? null),
+    targetable: (eid) => isTargetable(c, eid) && !letBe(eid),
     healthShare: (eid) => (Health.current[eid] ?? 0) / Math.max(1e-6, Health.max[eid] ?? 1),
     toBody(a, b) {
       const pa = at(a);
@@ -436,7 +511,43 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (b.def.light.kind !== 'AVOID') return false;
       return light.sourceLevelAt(point, b.eid) >= b.def.light.threshold;
     },
+    tooBright: (b, p) =>
+      view.shuns(b, { x: p.x, y: groundY(p.x, p.z) + b.def.body.height * CHEST_HEIGHT, z: p.z }),
+    taken(b, from, to) {
+      const dx = to.x - from.x;
+      const dz = to.z - from.z;
+      const d = Math.hypot(dx, dz) || 1;
+      for (const o of brains.values()) {
+        const p = o === b || o.def.flight ? null : at(o.eid);
+        if (!p || Combat.state[o.eid]?.action === 'DEFEATED') continue;
+        const ahead = ((p.x - from.x) * dx + (p.z - from.z) * dz) / d;
+        const aside = Math.abs((p.x - from.x) * dz - (p.z - from.z) * dx) / d;
+        if (ahead > 0 && ahead < IN_THE_WAY && aside < IN_THE_WAY / 2) return true;
+      }
+      return false;
+    },
+    inRow(b, target, out, towards) {
+      const angleOf = (p: { x: number; z: number }) => {
+        const off = Math.atan2(p.z - out.z, p.x - out.x) - towards;
+        return Math.atan2(Math.sin(off), Math.cos(off));
+      };
+      const me = at(b.eid);
+      const mine = me ? angleOf(me) : 0;
+      let before = 0;
+      let of = 1;
+      for (const o of brains.values()) {
+        if (o === b || o.target !== target || o.def.flight || o.state !== 'CHASE') continue;
+        const p = at(o.eid);
+        if (!p || Combat.state[o.eid]?.action === 'DEFEATED' || !keepOut(o)) continue;
+        if (Math.hypot(p.x - out.x, p.z - out.z) > out.r + IN_ROW) continue;
+        const theirs = angleOf(p);
+        of++;
+        if (theirs < mine || (theirs === mine && o.eid < b.eid)) before++;
+      }
+      return { at: before, of };
+    },
     keepOut: (b) => keepOut(b),
+    sheltered,
     announceDive(b, target) {
       const p = at(b.eid);
       if (!p) return;
@@ -453,12 +564,14 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     walkablePointNear(b, around, radius) {
       const avoid = b.def.light.kind === 'AVOID' ? b.def.light.threshold : null;
+      const fire = keepOut(b);
       for (let i = 0; i < 8; i++) {
         const angle = rng.next() * 2 * Math.PI;
         const r = radius * Math.sqrt(rng.next());
         const x = around.x + Math.cos(angle) * r;
         const z = around.z + Math.sin(angle) * r;
         if (!grid.walkableAt(x, z, b.def.ai.maxWadeDepth)) continue;
+        if (insideKeepOut(fire, x, z)) continue;
         if (avoid !== null && light.sourceLevelAt({ x, y: groundY(x, z) + 1, z }) >= avoid)
           continue;
         return { x, z };
@@ -678,7 +791,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     if (!me || !there) return [];
     const alerted: number[] = [];
     for (const o of brains.values()) {
-      if (o === b || Combat.faction[o.eid] !== Combat.faction[b.eid]) continue;
+      if (o === b || o.leaving || Combat.faction[o.eid] !== Combat.faction[b.eid]) continue;
       if (o.state === 'CHASE' || o.state === 'ATTACK' || o.state === 'STUNNED') continue;
       if (o.state === 'FLEE' || Combat.state[o.eid]?.action === 'DEFEATED') continue;
       const p = at(o.eid);
@@ -717,7 +830,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   function gatherFighters(): Candidate[] {
     const out: Candidate[] = [];
     for (const eid of query(world, [Combat, Health, Transform, Hitbox])) {
-      if (!isTargetable(c, eid)) continue;
+      if (!isTargetable(c, eid) || letBe(eid)) continue;
       out.push({
         eid,
         x: Transform.x[eid] as number,
@@ -734,7 +847,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     for (const eid of query(world, [c.Player, c.Mover, Transform])) {
       if (c.Mover.mode[eid] !== 'SPRINT' || c.Player.connected[eid] !== true) continue;
       const p = at(eid) as { x: number; y: number; z: number };
-      noises.emit({ ...p, radius: config.noise.sprint, source: eid, tick });
+      loud({ ...p, radius: config.noise.sprint, source: eid, tick });
     }
   }
 
@@ -766,6 +879,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     );
     switch (response.kind) {
       case 'STUNNED_BY':
+        // One sent away is not held where it is (#394).
+        if (b.leaving) return undefined;
         if (b.lit >= response.threshold && tickNow >= b.stunReadyAt && b.state !== 'STUNNED') {
           b.until = tickNow + ticksIn(response.stunMs / 1000);
           b.stunReadyAt = b.until + ticksIn(response.cooldownMs / 1000);
@@ -1070,7 +1185,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
   /**
    * Pull a swing `eid` has under way, wind-up or strike, before it lands (#52: nothing strikes
-   * from inside the fire's keep-out). Its recovery, if any, is skipped too; nothing else changes.
+   * from inside the fire's keep-out, nor at anyone in the safe ground). Its recovery, if any, is skipped too; nothing else changes.
    */
   function pullBlow(eid: number): void {
     const c = Combat.state[eid];
@@ -1217,7 +1332,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const out = keepOut(b);
       const inside = out !== null && insideKeepOut(out, p.x, p.z);
       // Nor lands one it had started: the swing is pulled before any blow is dealt this tick.
-      if (inside) pullBlow(eid);
+      // Nor one at somebody who has got to the safe ground meanwhile (#394).
+      if (inside || (attacking && sheltered(b))) pullBlow(eid);
       // Held (watched, or pinned by a status) it stays frozen where it is, fire or not; the moment
       // it is free it walks out (the stalker rule wins: it never entered, the fire grew over it).
       const leaving = inside && !b.watched;
@@ -1408,8 +1524,50 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const b = brains.get(eid);
       if (!b) return;
       b.home = { x, z };
+      b.summoned = false;
       b.returning = true;
       enter(b, 'PATROL');
+    },
+    summon(eid, x, z) {
+      const b = brains.get(eid);
+      // One sent away for good is not called back.
+      if (!b || b.leaving) return;
+      b.home = { x, z };
+      b.summoned = true;
+      b.returning = true;
+      enter(b, 'PATROL');
+    },
+    sendAway(eid, x, z) {
+      const b = brains.get(eid);
+      if (!b) return;
+      b.target = null;
+      b.lastKnown = null;
+      b.awareness.clear();
+      b.leaving = true;
+      runtime.setHome(eid, x, z);
+    },
+    leaving: (eid) => brains.get(eid)?.leaving === true,
+    after(eid, within) {
+      const out: number[] = [];
+      const there = at(eid);
+      for (const b of brains.values()) {
+        if (b.def.ai.temperament !== 'HUNTER' || b.leaving) continue;
+        if (within === undefined) {
+          if (b.target !== eid && (b.awareness.get(eid) ?? 0) < config.alertAwareness) continue;
+        } else {
+          const p = at(b.eid);
+          if (!p || !there || Math.hypot(p.x - there.x, p.z - there.z) > within) continue;
+        }
+        const other = mostAware(b, view);
+        if (other && other.eid !== eid && other.awareness >= config.alertAwareness) continue;
+        out.push(b.eid);
+      }
+      return out;
+    },
+    atPeace: (eid) => letBe(eid),
+    letBe(eid, untilTick) {
+      if (untilTick > tickNow) peace.set(eid, untilTick);
+      else peace.delete(eid);
     },
     expose(eid, on) {
       if (on) exposed.add(eid);
@@ -1453,6 +1611,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         turnUntil: -1,
         turnAt: -1,
         answers: false,
+        waryUntil: 0,
+        leaving: false,
         lunged: 0,
         lungeOf: -1,
         targetWas: null,
@@ -1472,6 +1632,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         shriekReadyAt: tickNow,
         swarmSlot: null,
         swarmUntil: 0,
+        summoned: false,
+        besieging: false,
+        siegeFrom: null,
+        siegeSince: tickNow,
+        siegeLook: tickNow,
+        turnedAt: -1000,
+        prowlAgain: tickNow,
+        prowlAt: 0,
+        placeAgain: tickNow,
         prowlDir: eid % 2 === 0 ? 1 : -1,
         perch: null,
         flyTo: null,
@@ -1512,6 +1681,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const b = brains.get(eid);
       if (!b || b.def.light.kind !== 'VULNERABLE_ONLY_IN') return undefined;
       return b.lit >= b.def.light.threshold ? undefined : 'UNLIT';
+    },
+    spares(eid, x, z) {
+      const b = brains.get(eid);
+      return b !== undefined && spares(b, x, z);
     },
     attackTurnRate(eid) {
       const b = brains.get(eid);

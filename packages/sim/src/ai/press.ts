@@ -46,7 +46,8 @@ export function press(b: Brain, v: AiView, target: number): boolean {
     }
   }
   const to = spot(0);
-  if (barred(to)) return false;
+  // The fire, or light it avoids beside it, leaves no room.
+  if (barred(to) || (out !== null && v.tooBright(b, to))) return false;
   goTo(b, v.walkable(b, to) ? to : null, v.walkable(b, to) ? pace : 'STOP');
   return true;
 }

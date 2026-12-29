@@ -9,6 +9,17 @@ export interface FireLook {
 }
 
 /**
+ * How brightly embers glow with `share` of their time left (0..1): falling all the way, to nothing
+ * exactly when they are cold, but still easy to see a few seconds before.
+ */
+export function emberGlow(share: number): number {
+  return share > 0 ? Math.min(1, share) ** 0.7 : 0;
+}
+
+/** The last of its light goes over into the glow of its embers in this long (s), not in one frame. */
+export const DIES_DOWN = 0.5;
+
+/**
  * Follows the sim's camp fire (#52) when the game simulates one (`?campfire=on`): the drawn
  * fire's light radius and strength track its burn-down, its growth when fed, and going out.
  * Between the sim's updates (about once a second) it carries on at the rate the sim gave, so the
@@ -17,11 +28,20 @@ export interface FireLook {
 export class SimFireFollower {
   private last: Extract<SimEvent, { type: 'CAMPFIRE' }> | null = null;
   private at = 0;
+  /** When its flame died, and how it looked then: the light goes after the ground is safe no more. */
+  private diedAt = -Infinity;
+  private shareThen = 0;
 
   /** Take the latest `CAMPFIRE` among `events` (seconds `now`). */
   handle(events: readonly SimEvent[], now: number): void {
     for (const e of events) {
       if (e.type !== 'CAMPFIRE') continue;
+      const was = this.last;
+      if (e.lit) this.diedAt = -Infinity;
+      else if (was?.lit && was.fullRadius > 0) {
+        this.shareThen = this.radiusAt(now) / was.fullRadius;
+        this.diedAt = now;
+      }
       this.last = e;
       this.at = now;
     }
@@ -32,14 +52,45 @@ export class SimFireFollower {
     return this.last?.lit ? this.last : null;
   }
 
+  /**
+   * How much of their time the embers of a fire that burnt out still have at `now`: 1 as it goes
+   * out, 0 once they are cold and fuel alone lights it no more (and while it burns). By the sim's
+   * clock, carried on between its updates.
+   */
+  embers(now: number): number {
+    const e = this.last;
+    if (!e || e.lit || !e.embersFor || !e.embersLeft) return 0;
+    const since = Math.max(0, Math.min(2, now - this.at));
+    return Math.min(1, Math.max(0, e.embersLeft - since) / e.embersFor);
+  }
+
+  /** How brightly its embers glow at `now` (0..1): they show as the light of the flame goes. */
+  glow(now: number): number {
+    return emberGlow(this.embers(now)) * (1 - this.dying(now));
+  }
+
+  /** How much of a dead flame's light is left: 1 as it dies, 0 once it is gone, or while it burns. */
+  private dying(now: number): number {
+    const u = Math.min(1, Math.max(0, (now - this.diedAt) / DIES_DOWN));
+    return 1 - u * u * (3 - 2 * u);
+  }
+
+  private radiusAt(now: number): number {
+    const e = this.last!;
+    const since = Math.max(0, Math.min(2, now - this.at));
+    return Math.max(0, Math.min(e.fullRadius, e.radius + e.radiusPerSecond * since));
+  }
+
   /** The fire's look at `now` for a look whose full-size fire is `fullRadius`; null: unchanged. */
   look(now: number, fullRadius: number): FireLook | null {
     const e = this.last;
     if (!e) return null;
-    if (!e.lit || e.fullRadius <= 0) return { radius: 0, strength: 0 };
-    const since = Math.max(0, Math.min(2, now - this.at));
-    const radius = Math.max(0, Math.min(e.fullRadius, e.radius + e.radiusPerSecond * since));
-    const share = radius / e.fullRadius;
+    if (!e.lit) {
+      const left = this.shareThen * this.dying(now);
+      return { radius: left > 0 ? fullRadius * this.shareThen : 0, strength: left };
+    }
+    if (e.fullRadius <= 0) return { radius: 0, strength: 0 };
+    const share = this.radiusAt(now) / e.fullRadius;
     return { radius: fullRadius * share, strength: share };
   }
 }
