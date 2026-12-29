@@ -111,6 +111,8 @@ const WRIST = 30 * D;
 const NEAREST = 0.64;
 /** The hips come after a target only once an arm this far out (a share of it) does not reach. */
 const AT_EASE = 0.95;
+/** ... and go in with a blow no nearer than for an arm bent to this. */
+const BENT = 0.72;
 const FURTHEST = 0.975;
 /** The hips go this far ahead of the place the sim has the body at, for a far target (m). */
 const HIPS_MOST = 0.42;
@@ -119,7 +121,7 @@ const HIPS_LEAST = -0.2;
 const FRONT = 0.27;
 const BACK = -0.27;
 const WIDE = 0.13;
-const STRIDES = 0;
+const STRIDES = 0.08;
 /** Through several it goes round this fast (rad/s), so far past the last of them (rad), and keeps this much of its speed. */
 const ROUND = 11;
 const PAST = 0.3;
@@ -144,7 +146,10 @@ const LIFT = 0.075;
 const DOWN_BY = 0.03;
 /** With this long to go (s) the foot in front goes back under the body, for the other to come through. */
 const GATHERS = 0.12;
-/** The quickest step into a blow (s). */
+/** The foot that carries the weight stays where it is, unless it would stand this far ahead of its place (m). */
+const IN_THE_WAY = 0.42;
+/** The step into a blow takes so long at most (s), and no less than so long. */
+const STRIDE = 0.2;
 const QUICK = 0.08;
 /** A foot further than this from where it should stand steps there (m). */
 const OFF = 0.13;
@@ -152,7 +157,7 @@ const OFF = 0.13;
 const TRAILS = 0.62;
 
 /** Sent elsewhere in mid-step, it takes the time this speed needs; and comes up and down at this (m/s). */
-const STEPS_AT = 4;
+const STEPS_AT = 7;
 const LIFTS_AT = 2.4;
 /** The hips are thrown into a blow no faster than this from where they are (m/s, on the whole). */
 const THROWN_AT = 2.2;
@@ -656,13 +661,14 @@ export class BlowBody {
     if (comes === 0 && height === undefined) aim.y = Math.min(this.hipsAt.y + 0.62, aim.y + ABOVE);
     // The hips take up what an arm at ease does not reach.
     let s = this.length - SHORT_OF_END;
-    const ease = Math.sqrt(
-      (AT_EASE * this.reach) ** 2 + s * s + 2 * AT_EASE * this.reach * s * Math.cos(WRIST),
-    );
+    const ease = this.reaches(AT_EASE, s);
     const { hipsFrom, hipsGo } = this;
     let near = d - (comes === 0 ? 0.13 : NEARER);
     let flank = comes === 0 ? BESIDE : comes * (FLESH + this.wide);
-    const ahead = Math.max(HIPS_LEAST, Math.min(HIPS_MOST, near - 0.16 - ease));
+    // They go in with the blow as recorded as well, as long as the arm is not cramped by it.
+    const goes = Math.min(lands[AHEAD]!, near - 0.16 - this.reaches(BENT, s));
+    const needs = Math.max(goes, near - 0.16 - ease);
+    const ahead = Math.max(HIPS_LEAST, Math.min(HIPS_MOST, needs));
     lands[AHEAD] = Math.max(hipsFrom - hipsGo, Math.min(hipsFrom + hipsGo, ahead));
     // Too far for that: it is the end of the stick that catches them, on the near side.
     const lacks = near - 0.16 - ease - lands[AHEAD]! - EASES;
@@ -708,6 +714,12 @@ export class BlowBody {
     }
     if (comes !== 0 && clock.left < FEELS && trunk?.skin)
       this.feel(trunk.skin, near, flank - comes * this.wide, comes, round, s);
+  }
+
+  /** How far from the shoulder the stick lands `s` m along it, the arm out to this share (m). */
+  private reaches(share: number, s: number): number {
+    const arm = share * this.reach;
+    return Math.sqrt(arm * arm + s * s + 2 * arm * s * Math.cos(WRIST));
   }
 
   /** How much further out than a trunk's side the stick meets them: an arm hangs there, or a coat (m). */
@@ -885,21 +897,21 @@ export class BlowBody {
       const lags = -this.aheadOf(feet[i]!);
       // One foot stands through every blow.
       if (other >= 0 && (going || lags <= TRAILS || other >= 0.5 * takes[1 - i]!)) continue;
-      this.spot(i, going ? pace * Math.min(left, STEP) : 0, v);
+      this.spot(i, going ? pace * left : 0, v);
       const off = Math.hypot(v.x - feet[i]!.x, v.z - feet[i]!.z);
-      if (off < OFF && Math.abs(this.toe(i) - yaw[i]!) < 0.6) continue;
+      if (off < (going && k === 1 ? IN_THE_WAY : OFF) && Math.abs(this.toe(i) - yaw[i]!) < 0.6)
+        continue;
       // The back foot stands until the blow is through, unless the body has left it behind.
       if (going && k === 1 && lags < TRAILS && left < GATHERS) continue;
       if (going && k === 0) {
         // The other one takes its place under the body first, if there is time.
-        if (left > STEP + DOWN_BY) continue;
-        if (left > GATHERS && this.away((1 - i) as 0 | 1, pace * Math.min(left, STEP)) >= OFF)
-          continue;
+        if (left > STRIDE + DOWN_BY) continue;
+        if (left > GATHERS && this.away((1 - i) as 0 | 1, pace * left) >= IN_THE_WAY) continue;
       }
       takes[i] = !going
         ? STEP
         : k === 0
-          ? Math.max(QUICK, Math.min(STEP, left - DOWN_BY))
+          ? Math.max(QUICK, Math.min(STRIDE, left - DOWN_BY))
           : Math.max(QUICK, Math.min(STEP, left - GATHERS));
       stepping[i] = takes[i]!;
       goes[i]!.set(0, 0, 0);
