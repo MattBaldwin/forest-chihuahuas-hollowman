@@ -159,6 +159,8 @@ The game's flashlight hold replaces the clip's right arm with constants, so the 
 
 The old body stays in the model undrawn, because foot contact and arm clearance read it. Only the feminine body is replaced, and appearance choices do nothing; to support them, each garment needs its own mesh and texture.
 
+An empty hand closes to a fist of its own in a fight (`EMPTY` in `player.ts`). It used to close as if round the flashlight, which left a hole through the fist. The way there is taken joint by joint in eight steps: a straight blend over 240 degrees would shrink the fingers.
+
 ### What the player wears (#155)
 
 Worn gear is a skin of its own over the body, not another body. `gloves.py` cuts the bare hands out of the player's sculpt, smooths nails and tendons away, lets the surface out by 3 mm (13 mm at the cuff), sews and paints it, and hands on the same joints and weights. So every grip, fist and wave of the bare hand is the glove's too.

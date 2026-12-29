@@ -12,4 +12,6 @@ Recorded from this branch's code over playable build 6, on Medium, with software
 | `walk-day`, `walk-night`       | Three seconds of walking, upright                                                             |
 | `punches-day`, `punches-night` | Three punches, sideways                                                                       |
 
-The punch and the guard are those of build 6. The combat lane's new ones (#440) are not in it.
+`fists-close-440`: straight, hook, uppercut and guard of the combat lane's #440 (418c0e3c), joined with this branch on the author's machine only, from close by; also the flashlight in the left hand and the stick in the right. The fist there is the new one (`EMPTY` in `player.ts`); one tile shows the guard before it.
+
+In all other pictures the punch and the guard are those of build 6, with the old, half-open fist.

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { type Material, Object3D, type SkinnedMesh, Texture, Vector3 } from 'three';
+import { type Material, Matrix4, Object3D, type SkinnedMesh, Texture, Vector3 } from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ItemType } from '@fch/content';
 import { CharacterView } from '../src/characters/character-view';
@@ -180,5 +180,46 @@ describe('what the sculpted player wears (#155)', () => {
       worn()!.getVertexPosition(i, at).applyMatrix4(worn()!.matrixWorld);
       expect(Math.min(...hands.map((h) => h.distanceTo(at)))).toBeLessThan(0.24);
     }
+  });
+
+  it('closes an empty hand to a fist in a fight, in the glove and without', async () => {
+    const wardrobe = new Wardrobe();
+    const { view, root, skin } = stand();
+    await wear(wardrobe, view.body, [GLOVES]);
+    const { skeleton } = skin;
+    // As the graphics card has it: the fist is only in the matrices, not in the bones.
+    const at = (name: string, from: string) => {
+      const bones = skeleton.bones.map((b) => b.name.replace('.', ''));
+      const rest = new Matrix4().copy(skeleton.boneInverses[bones.indexOf(from)]!).invert();
+      return new Vector3()
+        .setFromMatrixPosition(rest)
+        .applyMatrix4(
+          new Matrix4().fromArray(skeleton.boneMatrices as Float32Array, bones.indexOf(name) * 16),
+        );
+    };
+    // From each finger's tip to where its knuckle is.
+    const tips = () => {
+      skeleton.update();
+      return ['Index', 'Middle', 'Ring', 'Pinky'].flatMap((finger) =>
+        ['L', 'R'].map((side) => {
+          const [knuckle, last, before] = [2, 4, 3].map((n) => `${finger}${n}${side}`);
+          const tip = at(last!, last!).multiplyScalar(2).sub(at(last!, before!));
+          return tip.distanceTo(at(`Hand${side}`, knuckle!));
+        }),
+      );
+    };
+    const open = tips();
+    followFights(root, () => ({ combatLayer: { weight: 1 } }) as never);
+    // (It goes into a fight by the clock.)
+    const now = performance.now();
+    const clock = vi.spyOn(performance, 'now');
+    for (let i = 1; i <= 10; i++) {
+      clock.mockReturnValue(now + (i * 1000) / 30);
+      view.update({ mode: 'GROUND', speed: 0, action: 'NONE' } as never, 1 / 30);
+      root.updateMatrixWorld(true);
+    }
+    clock.mockRestore();
+    // Closed round a flashlight that isn't there, as it was, they stay 48 to 64 mm off.
+    tips().forEach((d, i) => expect(d).toBeLessThan(Math.min(0.045, open[i]!)));
   });
 });
