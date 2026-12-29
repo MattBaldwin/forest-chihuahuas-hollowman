@@ -140,6 +140,37 @@ function nearestWalkable(
 }
 
 /**
+ * The cell a path starts from: the body's own, or, when that is solid (pressed against a trunk,
+ * inside its clearance), the walkable cell nearest where the body stands (#393). The first one
+ * found round the ring could lie the far side of the trunk, and every path then began by walking
+ * into it.
+ */
+function startCell(
+  grid: NavGrid,
+  from: PathPoint,
+  cx: number,
+  cz: number,
+  maxDepth: number,
+  reach: number,
+): { cx: number; cz: number } | null {
+  if (grid.walkable(cx, cz, maxDepth)) return { cx, cz };
+  let best: { cx: number; cz: number } | null = null;
+  let bestD = Infinity;
+  for (let x = cx - reach; x <= cx + reach; x++) {
+    for (let z = cz - reach; z <= cz + reach; z++) {
+      if (!grid.walkable(x, z, maxDepth)) continue;
+      const c = grid.centre(x, z);
+      const d = Math.hypot(c.x - from.x, c.z - from.z);
+      if (d < bestD) {
+        best = { cx: x, cz: z };
+        bestD = d;
+      }
+    }
+  }
+  return best;
+}
+
+/**
  * A* over the nav grid from `from` to `to` (#44), for an enemy wading at most `maxDepth`.
  * Expands at most `maxNodes` cells; past that it returns the way to the cell that got closest,
  * so a long or impossible trip still moves the enemy the right way. Diagonal steps may not cut
@@ -156,7 +187,7 @@ export function findPath(
   avoid?: KeepOut | null,
 ): PathResult | null {
   const s0 = grid.cellOf(from.x, from.z);
-  const start = nearestWalkable(grid, s0.cx, s0.cz, maxDepth, 3);
+  const start = startCell(grid, from, s0.cx, s0.cz, maxDepth, 3);
   if (!start) return null;
   const g0 = grid.cellOf(to.x, to.z);
   const goal = nearestWalkable(grid, g0.cx, g0.cz, maxDepth, 4) ?? g0;

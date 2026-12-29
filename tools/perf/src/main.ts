@@ -138,7 +138,7 @@ export function renderMeasurements(render: RenderBenchResult): Measurement[] {
   const uploads = render.path?.uploads;
   if (uploads) {
     const limit = GLOBAL_BUDGETS.pathUploads;
-    const over = `over ${uploads.frames} frames after the warm-up`;
+    const over = `over ${uploads.frames} frames of the flight`;
     out.push(
       {
         id: 'path.uploads.callsMean',
@@ -165,6 +165,28 @@ export function renderMeasurements(render: RenderBenchResult): Measurement[] {
         id: 'path.uploads.bytesWorst',
         label: 'Path uploads: bytes in the worst frame',
         value: uploads.bytes.worst,
+        budget: limit.bytesWorst,
+        unit: 'bytes',
+      },
+    );
+  }
+  // The circle round the camp: every step comes on much that is new, so its mean says little beside
+  // the flight's, but a frame there may upload no more than any other.
+  const atCamp = render.path?.uploadsAtCamp;
+  if (atCamp) {
+    const limit = GLOBAL_BUDGETS.pathUploads;
+    out.push(
+      {
+        id: 'path.uploadsAtCamp.callsWorst',
+        label: `Uploads round the camp: calls in the worst of ${atCamp.frames} frames`,
+        value: atCamp.calls.worst,
+        budget: limit.callsWorst,
+        unit: 'count',
+      },
+      {
+        id: 'path.uploadsAtCamp.bytesWorst',
+        label: `Uploads round the camp: bytes in the worst of ${atCamp.frames} frames`,
+        value: atCamp.bytes.worst,
         budget: limit.bytesWorst,
         unit: 'bytes',
       },
