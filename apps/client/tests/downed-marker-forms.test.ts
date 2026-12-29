@@ -8,6 +8,7 @@ import {
   GROUND_RING_M,
   GROUND_RING_RADIUS,
   RING_CLEAR_MIN,
+  RING_EDGE_CLEAR,
   PingMarkerLayer,
   RING_PULSE_RADIUS,
   RING_RADIUS,
@@ -287,6 +288,14 @@ describe('a downed teammate marker (#296 round 12)', () => {
             bottom: d.y + RING_PULSE_RADIUS,
           };
           for (const c of phone.controls) expect(overlap(pulse, c), `${where} pulse`).toBe(false);
+          // A button's width from every control (#397 blind review: among the action buttons).
+          const room = {
+            left: pulse.left - RING_EDGE_CLEAR + 0.5,
+            top: pulse.top - RING_EDGE_CLEAR + 0.5,
+            right: pulse.right + RING_EDGE_CLEAR - 0.5,
+            bottom: pulse.bottom + RING_EDGE_CLEAR - 0.5,
+          };
+          for (const c of phone.controls) expect(overlap(room, c), `${where} room`).toBe(false);
           const angle = arrowAngle(m);
           const centre = screen(camera, phone.w, phone.h, mate.x, BODY_HEIGHT / 2, mate.z);
           if (centre.front) {

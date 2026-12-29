@@ -67,8 +67,13 @@ function setup() {
     const k = Number(/scale\(([\d.]+)\)/.exec(m.style.transform!)?.[1] ?? 1);
     const stem = m.children.find((c) => c.dataset.part === 'stem');
     const edge = m.dataset.edge === 'true';
+    const turn = m.children
+      .flatMap((c) => [c, ...c.children])
+      .map((c) => /rotate\(([\d.-]+)rad\)/.exec(c.style.transform ?? '')?.[1])
+      .find((v) => v !== undefined);
+    const labelUp = m.dataset.labelUp === 'true';
     const foot = Number(ys) + 19 * k + Number.parseFloat(stem?.style.height || '0') * k;
-    return { edge, x: Number(xs), foot };
+    return { edge, x: Number(xs), y: Number(ys), foot, turn: Number(turn), labelUp };
   };
   return { draw, at };
 }
@@ -107,5 +112,24 @@ describe('a thing under a control: the edge form beside it, never a stem ending 
         ).toBe(false);
       }
     expect(shown).toBeGreaterThan(100);
+  });
+});
+
+describe('behind you: one form (#397 blind review, dry reeds at night)', () => {
+  it('on the bottom edge, its tail straight down, its label above, at every bearing behind', () => {
+    const { draw } = setup();
+    let n = 0;
+    for (let a = -80; a <= 80; a += 5)
+      for (const d of [6, 20, 41]) {
+        const t = (a * Math.PI) / 180;
+        // Behind the camera, which looks along −z from behind the player.
+        const r = draw(Math.sin(t) * d, 6 + Math.cos(t) * d);
+        const where = `${a}° ${d} m`;
+        expect(r.edge, where).toBe(true);
+        expect(r.turn, where).toBeCloseTo(Math.PI / 2, 3);
+        expect(r.labelUp, where).toBe(true);
+        n++;
+      }
+    expect(n).toBeGreaterThan(90);
   });
 });

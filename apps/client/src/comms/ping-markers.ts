@@ -95,6 +95,12 @@ export const RING_STEM_MAX = 40;
  * (#397 blind review: a label wedged between JUMP and USE; gaps of 7 and 14 px on the bottom).
  */
 const EDGE_CLEAR_GAP = 24;
+
+/**
+ * Room kept round a teammate's edge disc from the controls, CSS px: a small button's width
+ * (#397 blind review: a downed teammate's disc among the action buttons read as one of them).
+ */
+export const RING_EDGE_CLEAR = 52;
 /**
  * Room kept round an edge marker, disc and label, from the cards (health, the clock, the guide):
  * the review's 24 px is from the controls. Upright, 24 px from the cards too left no room on the
@@ -734,12 +740,17 @@ export class PingMarkerLayer {
     }
     let angle = 0;
     if (!onScreen) {
-      const spot = toEdge(gx, gy, behind, edge);
+      // Behind the camera, one form (#397 blind review, dry reeds at night: the fire 41 m behind,
+      // its tail aimed down-right into its own label on the side edge): on the bottom edge, the
+      // tail straight down, the label above the disc, wherever the slide takes it.
+      const spot = behind
+        ? { x: Math.min(edge.right, Math.max(edge.left, gx)), y: edge.bottom, angle: Math.PI / 2 }
+        : toEdge(gx, gy, behind, edge);
       angle = spot.angle;
       // On the bottom edge the label goes above the disc, or it would be cut off (#393). Where
       // it ends up, not where it started: a marker that slides round a corner onto the bottom
       // edge turns its label up too (the 16 states: it hung below the screen).
-      const onBottom = (cy: number): boolean => cy >= edge.bottom - 0.5;
+      const onBottom = (cy: number): boolean => behind || cy >= edge.bottom - 0.5;
       const label = this.edgeLabelBox(m, onBottom, width);
       // Along the edge, clear of the controls, of markers already there and (#393, the 16
       // states: the label across the player's pack on the left edge) of the local player, the
@@ -1123,7 +1134,11 @@ export class PingMarkerLayer {
       middleOut && seenPart && seenPart.right > seenPart.left && seenPart.bottom > seenPart.top;
     const aim = aimPoint(camera, ping, inFrame ? seenPart : body, width, height);
     const spot = toEdge(aim.x, aim.y, aim.behind, edge);
-    const keepOff = [...controls, ...placed.map((p) => grow(p, DISC_SPACING / 2 - RING_RADIUS))];
+    const cards = this.cardClear();
+    const keepOff = [
+      ...controls.map((b) => (cards.some((c) => sameBox(c, b)) ? b : grow(b, RING_EDGE_CLEAR))),
+      ...placed.map((p) => grow(p, DISC_SPACING / 2 - RING_RADIUS)),
+    ];
     const slid = slideAlongEdge(spot.x, spot.y, RING_PULSE_RADIUS, edge, keepOff);
     placed.push(disc(slid.x, slid.y, RING_RADIUS));
     const angle = Math.atan2(aim.y - slid.y, aim.x - slid.x);
