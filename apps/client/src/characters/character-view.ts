@@ -1089,7 +1089,9 @@ export class CharacterView {
     const b =
       this.blows && !this.blows.active && CharacterView.fromTheFeet ? this.swings?.blow : null;
     if (b && this.weaponLength > 0 && this.posed && this.blows!.isNew(b)) {
-      // It sets off from the body as it was drawn, whatever drew it.
+      // It sets off from the body as it was drawn, whatever drew it; what a hit bends it by is still
+      // to come on top.
+      this.jolt?.without();
       this.blows!.take();
       this.joins.look();
     }
@@ -1268,7 +1270,7 @@ export class CharacterView {
           !this.swings?.playing,
       );
     if (this.swings) this.lunge?.update(this.swings, real);
-    this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
+    this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne, real);
     // Struck in a strike of its own at nobody: the two together would throw the head.
     const flails =
       this.swings?.playing === true && !this.swings.aimed && this.swings.drawnPhase < 1;
