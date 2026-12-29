@@ -28,6 +28,9 @@ export interface Thumbs {
   stickTop: number;
 }
 
+/** Between a body and the buttons it stands beside (NDC). */
+const AIR = 0.01;
+
 /** Half a body's breadth, arms and all; what must show of it, from the knees to the hair (m). */
 const BREADTH = 0.32;
 const KNEES = 0.45;
@@ -228,14 +231,14 @@ export class FightRoom {
     const over =
       between(thumbs.buttonsTop - SOFT, thumbs.buttonsTop, mineLow + lift - lower) *
       (1 - this.sprint[0]!);
-    const inner = Math.max(mine, thumbs.buttons - mineWide);
+    const inner = Math.max(mine, thumbs.buttons - mineWide - AIR);
     const room = inner + (Math.max(inner, aside) - inner) * over;
     // Whatever the others ask, the player comes clear of the column, unless they stand above it, or
     // for the moment of a leap or a dodge: there the one they strike at has to stay in the picture.
     // (By where the picture is, not by where it is asked to go: it may not get there.)
     const now = Math.min(lift, this.up[0]!) - lower;
     const low = between(thumbs.lowTop - SOFT / 4, thumbs.lowTop, mineShoes + now);
-    const column = thumbs.low + (thumbs.column - thumbs.low) * low - mineWide;
+    const column = thumbs.low + (thumbs.column - thumbs.low) * low - mineWide - AIR;
     const above = Math.max(
       between(thumbs.columnTop, thumbs.columnTop + SOFT, mineLow + now),
       this.leap[0]!,
