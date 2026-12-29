@@ -349,7 +349,7 @@ export interface CameraInput {
  * sixth of a second the player shrank by a quarter within four frames of a film (the supervisor:
  * 0.4 to 0.6 s). The body is in the picture all the way.
  */
-export const DOWN_EASE_S = 0.5;
+export const DOWN_EASE_S = 0.6;
 
 /**
  * Going down, the body's middle is kept at least this far inside the picture's edges (NDC, 1 the
