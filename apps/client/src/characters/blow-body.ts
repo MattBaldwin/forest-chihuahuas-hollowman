@@ -64,6 +64,8 @@ const STRIKES = 0.62;
 /** The stick's end is drawn back no faster than this (m/s), and no less than this share of the way. */
 const DRAWS_AT = 12;
 const LEAST_DRAWN = 0.2;
+/** From less far back the strike is shorter, down to this share of it. */
+const QUICKEST = 0.55;
 /** A blow keeps this much of its speed as it comes off what it hit. */
 const KEEPS = 0.3;
 /** It is back on guard so long after it has gone through (s), and stays there so long. */
@@ -72,6 +74,8 @@ const STAYS = 2.4;
 /** Where along the stick it lands (m short of its end), and from a person's bones to their skin (m). */
 const SHORT_OF_END = 0.12;
 const FLESH = 0.13;
+/** A blow from above lands this much higher (m). */
+const ABOVE = 0.14;
 /** The wrist's angle between arm and stick as a blow lands (rad). */
 const WRIST = 30 * D;
 /** The arm reaches between these shares of its length as it lands. */
@@ -79,7 +83,7 @@ const NEAREST = 0.55;
 const FURTHEST = 0.96;
 /** The hips go this far ahead of the place the sim has the body at, for a far target (m). */
 const HIPS_MOST = 0.42;
-const HIPS_LEAST = -0.1;
+const HIPS_LEAST = -0.05;
 /** From the hips to the front foot and the back one, and to their sides (m). */
 const FRONT = 0.27;
 const BACK = -0.27;
@@ -288,8 +292,9 @@ export class BlowBody {
     let left = clock.left + dt;
     let step = clock.left > 0 ? dt : left;
     if (this.strikes < 0) {
-      this.strikes = Math.min(plan.strike, left * STRIKES);
-      this.draws = this.drawnBack(load, left - this.strikes);
+      const longest = Math.min(plan.strike, left * STRIKES);
+      this.draws = this.drawnBack(load, left, longest);
+      this.strikes = longest * (QUICKEST + (1 - QUICKEST) * this.draws);
     }
     const strike = this.strikes;
     if (left - strike > 1e-3 && !this.loaded) {
@@ -324,12 +329,13 @@ export class BlowBody {
   /** Which way whom it strikes stands (rad): the feet step round to it. */
   private faces = 0;
 
-  /** How far back there is time to draw it, in `t` s from here (a share). */
-  private drawnBack(load: Float64Array, t: number): number {
+  /** How far back there is time to draw it (a share), `left` s before it lands. */
+  private drawnBack(load: Float64Array, left: number, longest: number): number {
     const { x, lands, to } = this;
     this.tipOf(x, end);
     let k = 1;
     for (; k > LEAST_DRAWN; k -= 0.05) {
+      const t = left - longest * (QUICKEST + (1 - QUICKEST) * k);
       for (let i = 0; i < N; i++) to[i] = lands[i]! + (load[i]! - lands[i]!) * k;
       this.tipOf(to, hand);
       // (Round, not straight there.)
@@ -419,7 +425,11 @@ export class BlowBody {
     this.faces = round;
     lands[CHEST]! += round * 0.75;
     lands[HIPS]! += round * 0.5;
-    const near = d - FLESH;
+    // Across, the stick's side meets their flank; from above, it comes down on the shoulder.
+    const comes = Math.sign(row!.speed[STICK]!);
+    if (comes === 0) aim.y = Math.min(this.hipsAt.y + 0.62, aim.y + ABOVE);
+    const near = d - (comes === 0 ? FLESH * 0.5 : 0);
+    const flank = comes * FLESH;
     // The hips take up what an arm at ease does not reach.
     const s = this.length - SHORT_OF_END;
     const ease = Math.sqrt(
@@ -433,8 +443,8 @@ export class BlowBody {
     const sz = Math.sin(c) * 0.19 + Math.cos(c) * bent + lands[AHEAD]!;
     const sy = this.hipsAt.y + 0.5 - lands[DOWN]!;
     // From the shoulder to where it lands: right, up, ahead.
-    const px = -Math.sin(round) * near - sx;
-    const pz = Math.cos(round) * near - sz;
+    const px = -Math.sin(round) * near + Math.cos(round) * flank - sx;
+    const pz = Math.cos(round) * near + Math.sin(round) * flank - sz;
     const py = aim.y - sy;
     const far = Math.hypot(px, py, pz);
     // Arm, stick and that way make a triangle, the wrist bent back against the blow.
@@ -443,16 +453,14 @@ export class BlowBody {
     const bend = Math.acos(Math.max(-1, Math.min(1, cos)));
     const cosIn = (s * s + far * far - long * long) / (2 * s * far || 1);
     const back = Math.acos(Math.max(-1, Math.min(1, cosIn)));
-    const across = this.row!.speed;
     const line = Math.atan2(-px, pz) - c;
     const up = Math.asin(Math.max(-1, Math.min(1, py / (far || 1))));
     lands[ARM_OUT] = long / this.reach;
-    if (Math.abs(across[STICK]!) > 1) {
+    if (comes !== 0) {
       // The arm leads and the stick comes after: from the right the arm is further left.
-      const side = Math.sign(across[STICK]!);
-      lands[ARM] = line + bend * side;
+      lands[ARM] = line + bend * comes;
       lands[ARM_UP] = up;
-      lands[STICK] = line - back * side;
+      lands[STICK] = line - back * comes;
       lands[STICK_UP] = up;
     } else {
       lands[ARM] = line;
