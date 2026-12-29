@@ -5,8 +5,14 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { optimizeTexture, setMaxTextureSize } from '../../../../tools/optimize-assets/src/optimize';
+import { encodePng } from '../../../../tools/optimize-assets/src/item-sources';
+import {
+  decodeRaw,
+  optimizeTexture,
+  setMaxTextureSize,
+} from '../../../../tools/optimize-assets/src/optimize';
 import { withoutCovered } from './covered';
+import { withPlainGaps } from './gaps';
 import { type Raw, writeBody } from './pack';
 
 export interface Baked {
@@ -34,6 +40,7 @@ if (!folder) throw new Error('Which folder did the sculpts go to?');
 const COPIES: Record<string, { far: number; shadow: number; least?: number; drop: RegExp }> = {
   'hollowed-standing': { far: 2900, shadow: 1200, drop: /^(hair|laces|sinew)/ },
   'hollowed-sitting': { far: 2900, shadow: 1200, drop: /^(hair|laces|sinew)/ },
+  gloves: { far: 1700, least: 700, shadow: 300, drop: /^laces/ },
   guardian: { far: 3800, shadow: 700, drop: /^laces/ },
   // (Ten of them stand round a fire, and Low has 300,000 triangles for all there is.)
   player: { far: 11500, least: 5000, shadow: 3500, drop: /^laces/ },
@@ -50,7 +57,7 @@ for (const [name, triangles] of Object.entries(COPIES)) {
   };
   const parts = baked.pieces.flatMap(([part, vertices]) => Array<string>(vertices).fill(part));
   const eyes = (baked.eye ?? []) as number[] | number[][];
-  writeBody(
+  const drawn = writeBody(
     raw,
     baked.joints ?? [],
     out,
@@ -63,12 +70,15 @@ for (const [name, triangles] of Object.entries(COPIES)) {
   );
   for (const kind of ['color', 'normal']) {
     // The Hollowed's relief is wrinkles, and the guardian is 32 cm tall: half the size draws the same.
-    const half = kind === 'normal' ? /^hollowed/ : /^guardian/;
-    setMaxTextureSize(half.test(name) ? 512 : 2048);
+    // The gloves get as many texels to the centimetre as the hands they cover.
+    const half = kind === 'normal' ? /^hollowed/ : /^(guardian|gloves)/;
+    const size = half.test(name) ? 512 : name === 'gloves' ? 256 : 2048;
+    const picture = await decodeRaw(readFileSync(join(folder, `${name}-${kind}.png`)));
+    setMaxTextureSize(size);
     writeFileSync(
       new URL(`../../src/scenes/look-trial/${out}-${kind}.ktx2`, import.meta.url),
       // Both as the fine kind of block (the name says so): the coarse kind smears painted edges.
-      await optimizeTexture(readFileSync(join(folder, `${name}-${kind}.png`)), 'paint-normal.png'),
+      await optimizeTexture(encodePng(withPlainGaps(picture, baked.uv, drawn)), 'paint-normal.png'),
     );
   }
 }

@@ -32,6 +32,30 @@ def lighten(o, triangles, name, spare=None):
     return low
 
 
+def unfold(o):
+    """Takes out every triangle that faces away from those round it, by its shortest edge. Collapsed at
+    random, a sliver sometimes ends up folded in among its neighbours: its shade is a dark line on bare skin."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    before = len(bm.faces)
+    while True:
+        bm.normal_update()
+        worst, least = None, 0.2
+        for f in bm.faces:
+            beside = [g for e in f.edges for g in e.link_faces if g is not f]
+            if len(beside) == 3:
+                round_it = sum((g.normal * g.calc_area() for g in beside), Vector()).normalized()
+                if round_it.dot(f.normal) < least:
+                    worst, least = f, round_it.dot(f.normal)
+        if worst is None or before - len(bm.faces) > 60:
+            break
+        bmesh.ops.collapse(bm, edges=[min(worst.edges, key=lambda e: e.calc_length())])
+    print(f"{o.name}: {before - len(bm.faces)} triangles went with its folds")
+    bm.to_mesh(o.data)
+    bm.free()
+    o.data.shade_smooth()
+
+
 def _image(name, size, colour):
     im = bpy.data.images.new(name, size, size, alpha=True, float_buffer=True)
     im.colorspace_settings.name = "Non-Color"
@@ -141,8 +165,20 @@ def in_one_piece(l, pick):
         o.select_set(False)
 
 
+def _glow(l, layer):
+    """For what is baked from itself: its material keeps the picture it is baked into, and shines in this layer's colour."""
+    t = l.data.materials[0].node_tree
+    e, a = t.nodes.new("ShaderNodeEmission"), t.nodes.new("ShaderNodeVertexColor")
+    a.layer_name = layer
+    out = next(n for n in t.nodes if n.type == "OUTPUT_MATERIAL")
+    t.links.new(a.outputs["Color"], e.inputs["Color"])
+    t.links.new(e.outputs["Emission"], out.inputs["Surface"])
+
+
 def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra=None, strips=(), rows=(), relief=None, texels=None, keep=None, near=0.14, clear=(), whole=None, swings=None, airy=()):
-    """`reach` is how far the light model may lie from the dense one: a number, or one per part.
+    """`texels` draw a part's colour on its texture itself, from where each spot lies ("orig"; on a part baked from
+    itself, "cut").
+    `reach` is how far the light model may lie from the dense one: a number, or one per part.
     `whole` picks faces of a part that must lie in one piece in the texture: a seam across a face shows.
     `airy` parts stand off what is under them: the shade painted on them stays light.
     `strips` already have their texture coordinates in the band that `rows` paint."""
@@ -228,17 +264,12 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
             o.hide_render = o not in (h, l)
         run("NORMAL", "normal", h, l, 1)
         if h is l:
-            t = l.data.materials[0].node_tree
-            e, a = t.nodes.new("ShaderNodeEmission"), t.nodes.new("ShaderNodeVertexColor")
-            a.layer_name = "paint"
-            o_ = next(n for n in t.nodes if n.type == "OUTPUT_MATERIAL")
-            t.links.new(a.outputs["Color"], e.inputs["Color"])
-            t.links.new(e.outputs["Emission"], o_.inputs["Surface"])
+            _glow(l, "paint")
         run("EMIT", "color", h, l, 1)
         if texels and l.name in texels:
             im["rest"] = _image(f"{name}-rest-{l.name}", size, -9)
             act[l.name] = _target(l, im)
-            _emit(h, "orig")
+            _glow(l, "cut") if h is l else _emit(h, "orig")
             run("EMIT", "rest", h, l, 1)
             rest = _pixels(im["rest"])[..., :3]
             on = rest[..., 1] > -5
