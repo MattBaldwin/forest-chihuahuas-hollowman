@@ -209,13 +209,18 @@ export class StickReach {
     hand.updateMatrixWorld(true);
   }
 
-  /** Bring the hand `by` (m) along `way`. */
+  /**
+   * Bring the hand `by` (m) along `way`, the stick as it is held: turned along with the forearm, its
+   * end went three times as far as the hand.
+   */
   private carry(way: Vector3, by: number): void {
     if (by < 1e-3) return;
     const [shoulder, , hand] = this.arm;
     hand.getWorldPosition(q);
     end.copy(q).addScaledVector(way, by);
+    hand.getWorldQuaternion(now);
     bringWrist(this.arm, low.copy(end));
+    this.holds(hand);
     const short = hand.getWorldPosition(q).distanceTo(end);
     const leans = Math.min(this.most - this.state[2]!, short * GAIN);
     if (leans < 5e-3 || !this.back) return;
@@ -224,5 +229,12 @@ export class StickReach {
     this.back.getWorldPosition(p);
     aimBone(this.back, p, from, q.copy(from).addScaledVector(way, leans));
     bringWrist(this.arm, low.copy(end));
+    this.holds(hand);
+  }
+
+  /** The hand is held as it was (`now`). */
+  private holds(hand: Object3D): void {
+    setWorldRotation(hand, now);
+    hand.updateMatrixWorld(true);
   }
 }
