@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { FIT_GAP, fitBetween, type Box, underCards } from '../src/ui/screens/downed/fit-between';
+import {
+  FIT_GAP,
+  fitBetween,
+  settleTop,
+  type Box,
+  underCards,
+  UNDER_CARDS_UP_MS,
+} from '../src/ui/screens/downed/fit-between';
 
 describe('"You\'re down" keeps clear of the cards beside it (#296 round 9)', () => {
   // Safari's iPhone 13 sideways, 750 x 342: the card centred at 420 wide reached the clock.
@@ -79,5 +86,30 @@ describe('fitBetween: even gaps beside a card that nearly touches (#397 blind re
     const rightGap = clock.left - (spot.left + spot.width);
     expect(leftGap).toBeGreaterThanOrEqual(FIT_GAP);
     expect(Math.abs(leftGap - rightGap)).toBeLessThan(1);
+  });
+});
+
+describe('settleTop: down at once, up only once the spot stays free (#397, guide × chat line)', () => {
+  it('steps down at once, waits before going up, and restarts the wait if the spot changes', () => {
+    let s = settleTop({ top: null, up: null }, 148, 148, 0);
+    expect(s.top).toBe(148);
+    // The chat line comes in under it: down at once.
+    s = settleTop(s, 148, 257, 100);
+    expect(s.top).toBe(257);
+    // The XP card sleeps: the spot above is free, but it waits.
+    s = settleTop(s, 148, 148, 200);
+    expect(s.top).toBe(257);
+    s = settleTop(s, 148, 148, 200 + UNDER_CARDS_UP_MS - 1);
+    expect(s.top).toBe(257);
+    // The chat line moves up into part of it: a different spot, the wait starts again.
+    s = settleTop(s, 148, 197, 700);
+    expect(s.top).toBe(257);
+    s = settleTop(s, 148, 197, 700 + UNDER_CARDS_UP_MS);
+    expect(s.top).toBe(197);
+    // The chat line fades: free again, and after the wait, back to its own place.
+    s = settleTop(s, 148, 148, 1400);
+    expect(s.top).toBe(197);
+    s = settleTop(s, 148, 148, 1400 + UNDER_CARDS_UP_MS);
+    expect(s.top).toBe(148);
   });
 });
