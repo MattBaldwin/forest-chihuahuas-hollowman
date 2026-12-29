@@ -667,6 +667,18 @@ export function createGameScene({
     }
   }
 
+  /** Build the programs `model` needs as it is, for the target the scene is drawn into. */
+  const buildPrograms = (model: Object3D) => {
+    if (!atmosphere) return;
+    const previous = renderer.three.getRenderTarget();
+    renderer.three.setRenderTarget(atmosphere.post.sceneTarget);
+    try {
+      renderer.three.compile(model, camera.camera, scene);
+    } finally {
+      renderer.three.setRenderTarget(previous);
+    }
+  };
+
   const game: ClientScene = {
     id: 'GAME',
     pointer: 'WORLD',
@@ -1153,6 +1165,8 @@ export function createGameScene({
             bled: (id: EntityId) => combat?.bledCount(id) ?? 0,
             treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
             opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
+            // Fade a fighter by hand: whether its see-through programs were ready (#372).
+            fade: (id: EntityId, to: number) => views.get(id)?.character?.setOpacity(to),
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
             // The authored swing playing: its motion, drawn phase and the sim's phase (#310).
             swing: (id: EntityId) => views.get(id)?.character?.swing ?? null,
@@ -1533,7 +1547,11 @@ export function createGameScene({
           continue;
         }
         let fade = openings.get(f.character);
-        if (!fade) openings.set(f.character, (fade = new EnemyOpening()));
+        if (!fade) {
+          openings.set(f.character, (fade = new EnemyOpening()));
+          // In single player no other body was in the warm-up: ready it now, not as the player falls.
+          f.character.readyToFade(buildPrograms);
+        }
         const action = entity.combat?.action;
         const strikes = action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK';
         const share = fade.update(to, dt, strikes, downed);

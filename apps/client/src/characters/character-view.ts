@@ -859,6 +859,22 @@ export class CharacterView {
     if (o !== this.opacityNow) this.redraw(o, this.opens);
   }
 
+  /**
+   * Have its see-through look built before it first fades, which would link its programs in that very
+   * picture (#372). `build` compiles what the model shows. The solid look goes first: three.js keeps
+   * the uniforms of the look it built last, and only those of the faded one have both.
+   */
+  readyToFade(build: (model: Object3D) => void): void {
+    if (this.opacityNow < 1 || this.opens) return;
+    build(this.model);
+    this.redraw(0.5, false);
+    try {
+      build(this.model);
+    } finally {
+      this.redraw(1, false);
+    }
+  }
+
   private redraw(o: number, opens: boolean): void {
     const through = o < 1 || opens;
     const crossed = through !== (this.opacityNow < 1 || this.opens);
