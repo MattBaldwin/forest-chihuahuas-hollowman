@@ -88,7 +88,8 @@ const PICTURES: {
    * Places whose edges the averaging left soft (#388 review: the hollow's rim), in pixels of the
    * finished picture: an ellipse (x, y, rx, ry) in which each pixel moves away from the mean of
    * the `r` px round it by `k` times their difference (an unsharp mask), fading out over the
-   * ellipse's outer third.
+   * ellipse's outer third. A negative `k` softens instead: -1 is the mean itself (#388 round 2: a
+   * light's edge left as a ruled line).
    */
   sharpen?: { ellipse: [number, number, number, number]; k: number; r: number }[];
 }[] = [
@@ -110,7 +111,7 @@ const PICTURES: {
     // count).
     // The candles too, as sideways (#388 review: upright they were white dots).
     query:
-      'nostars&still=window,candles,nogame&drop=6.9,-34.5;6.6,-42.4&clear=4,-22.2,-1.1,-46.7,2.5&cut=-9.39,-83.21,2,170',
+      'nostars&still=window,candles,nogame,sunk&drop=6.9,-34.5;6.6,-42.4&clear=4,-22.2,-1.1,-46.7,2.5&cut=-9.39,-83.21,2,170&turn=-1.42,-37.2,-0.3',
     floor: 0.6,
     edge: 0.62,
     // Not quite black at the foot: the grass there still reads (#388).
@@ -128,6 +129,15 @@ const PICTURES: {
       ],
       skyFloor: 120,
     },
+    // A candle's light on its board ended at the board's edge in a ruled line, and the lamp-lit
+    // ground in front of the hollow trunk in a flat band (#388 round 2): both edges softened.
+    sharpen: [
+      { ellipse: [722, 1353, 30, 8], k: -0.8, r: 4 },
+      { ellipse: [835, 1395, 200, 9], k: -0.8, r: 4 },
+    ],
+    // The hollow, a flat black oval at the trunk's edge (#388 round 2): its far wall, lit from
+    // the lamp at the right.
+    hollow: { ellipse: [884, 1276, 15, 40], toward: 1100, k: 1.8 },
   },
   // From the trail at eye height: the lamp-lit grass, the whole hollow trunk, the path up to the
   // tower, and the tower whole with sky above its roof, the figure in its lit window. A lens wide
@@ -161,6 +171,9 @@ const PICTURES: {
       out: [
         [0.335, 0.2, 0.44, 0.68],
         [0.28, 0.25, 0.37, 0.36],
+        // The dark leaves of the crown over the hollow trunk, which read as sky (#388 round 2:
+        // pale specks in the leaves).
+        [0.8, 0, 0.93, 0.34],
         [0, 0.5, 1, 1],
       ],
     },
@@ -168,7 +181,8 @@ const PICTURES: {
     // and the split limb over the hollow trunk, which stood out of the crown as if pasted on:
     // into the crown's dark, most at its top, nothing at its base.
     shade: [
-      { ellipse: [1266, 1051, 190, 50], k: 0.6, feather: 20 },
+      // Deeper and lower than at first: the fronds' cut edges read as a comb (#388 round 2).
+      { ellipse: [1290, 1068, 230, 68], k: 0.8, feather: 34 },
       {
         poly: [
           [2000, 40],
@@ -195,7 +209,7 @@ const PICTURES: {
     ],
     // The crown at the top right, edged by the moon like the one left of it.
     // Not on the trunk's upper bark: it lifted its grooves into pale streaks (#388 review).
-    moonEdge: { box: [1700, 0, 2532, 520], k: 2.2, out: [[1850, 0, 2140, 380]] },
+    moonEdge: { box: [1700, 0, 2532, 520], k: 2.2, out: [[1850, 0, 2215, 380]] },
     // The hollow's rim, left soft by the averaging (#388 review: "fuzzy"), and its inside, left a
     // flat black patch: a faint inner wall, lit from the lantern's side.
     sharpen: [{ ellipse: [2028, 650, 88, 165], k: 1.2, r: 4 }],
@@ -498,25 +512,51 @@ async function GRADE({
    * hole's outline and leaves the rim alone.
    */
   function deeper({ ellipse: [cx, cy, rx, ry], toward, k }: NonNullable<typeof hollow>): void {
-    const [x0, y0] = [Math.floor(cx - rx), Math.floor(cy - ry)];
-    const [bw, bh] = [Math.ceil(rx * 2), Math.ceil(ry * 2)];
+    // A hole in a trunk shows the inside of its far wall: the band just inside the rim, on the
+    // side away from the light, catches some of that light in the bark's own colour; under the
+    // top lip it is darkest. Round 1's warm glow in the middle read as a smudge with no source,
+    // and none at all as a flat black sticker (#388 round 2).
+    const pad = 1.4;
+    const [x0, y0] = [Math.floor(cx - rx * pad), Math.floor(cy - ry * pad)];
+    const [bw, bh] = [Math.ceil(rx * pad * 2), Math.ceil(ry * pad * 2)];
     const box = g.getImageData(x0, y0, bw, bh);
     const d = box.data;
+    const at = (px: number, py: number) => Math.hypot((px - cx) / rx, (py - cy) / ry);
+    // The bark round the hole: its lit pixels' mean.
+    let [sr, sg, sb] = [0, 0, 0];
+    let n = 0;
+    for (let y = 0; y < bh; y++)
+      for (let x = 0; x < bw; x++) {
+        const r = at(x0 + x, y0 + y);
+        const i = (y * bw + x) * 4;
+        const luma = 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
+        if (r < 1.1 || r > pad || luma < 30) continue;
+        sr += d[i]!;
+        sg += d[i + 1]!;
+        sb += d[i + 2]!;
+        n++;
+      }
+    if (!n) return;
+    const [br, bg2, bb] = [sr / n, sg / n, sb / n];
+    // Light from one side falls on the inner wall facing it: the wall on the other side.
     const side = toward < cx ? 1 : -1;
-    const [gx, gy] = [cx + side * rx * 0.4, cy + ry * 0.2];
     for (let y = 0; y < bh; y++)
       for (let x = 0; x < bw; x++) {
         const [px, py] = [x0 + x, y0 + y];
-        const inside = 1 - Math.hypot((px - cx) / rx, (py - cy) / ry);
-        if (inside <= 0) continue;
+        const r = at(px, py);
+        if (r >= 1) continue;
+        // 1 at the rim, 0 two fifths of the way in, and on the far side from the light only.
+        const wall = Math.max(0, 1 - (1 - r) / 0.4) * Math.max(0, ((px - cx) / rx) * side + 0.15);
+        // The top lip overhangs: nothing lit under it.
+        const lip = Math.min(1, Math.max(0, (py - (cy - ry * 0.55)) / (ry * 0.5)));
+        const t = Math.min(1, k * 0.42 * wall * lip);
+        // And in the middle, not flat: a little lighter low down, where the floor of the hole is.
+        const floor = Math.max(0, (py - cy) / ry) * (1 - r) * 0.12 * k;
         const i = (y * bw + x) * 4;
-        const luma = 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
-        const dark = Math.max(0, 1 - luma / 28);
-        const t = Math.max(0, 1 - Math.hypot((px - gx) / (rx * 1.1), (py - gy) / (ry * 0.9)));
-        const add = k * dark * Math.min(1, inside * 4) * t * t;
-        d[i] = d[i]! + 30 * add;
-        d[i + 1] = d[i + 1]! + 18 * add;
-        d[i + 2] = d[i + 2]! + 11 * add;
+        const mix = Math.min(1, t + floor * 0.5);
+        d[i] = d[i]! + (br * 0.75 - d[i]!) * mix;
+        d[i + 1] = d[i + 1]! + (bg2 * 0.75 - d[i + 1]!) * mix;
+        d[i + 2] = d[i + 2]! + (bb * 0.75 - d[i + 2]!) * mix;
       }
     g.putImageData(box, x0, y0);
   }

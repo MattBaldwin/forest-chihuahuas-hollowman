@@ -138,7 +138,7 @@ index 8d6cbdde..75b35db0 100644
        const eye = camera.camera.position;
        if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
 diff --git a/apps/client/src/scenes/look-trial/look-trial.ts b/apps/client/src/scenes/look-trial/look-trial.ts
-index d3666f33..e701650a 100644
+index d3666f33..0d062529 100644
 --- a/apps/client/src/scenes/look-trial/look-trial.ts
 +++ b/apps/client/src/scenes/look-trial/look-trial.ts
 @@ -12,6 +12,8 @@ import {
@@ -187,7 +187,7 @@ index d3666f33..e701650a 100644
      const matrices = new Float32Array(at.length * 16);
      const colors = new Float32Array(at.length * 3);
      const m = new Matrix4();
-@@ -679,7 +697,15 @@ export class LookTrial {
+@@ -679,7 +697,25 @@ export class LookTrial {
      const outlines = Object.fromEntries(
        Object.entries(shapes).map(([k, t]) => [k, footprint([t.shape], TALL)]),
      ) as Record<TraceKind, Footprint>;
@@ -198,13 +198,23 @@ index d3666f33..e701650a 100644
 +      .split(';')
 +      .filter(Boolean)
 +      .map((p) => p.split(',').map(Number));
-+    const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines).filter(
-+      (o) => !drop.some(([x, z]) => Math.hypot(o.x - x!, o.z - z!) < 1.5),
-+    );
++    // Scratch (#388 round 2): `?turn=x,z,yaw;...` turns what stands within 1.5 m of (x, z) to
++    // face `yaw` (rad), for the loading still alone: a lantern whose arm pointed away from the
++    // camera hung against its post.
++    const turn = (new URLSearchParams(location.search).get('turn') ?? '')
++      .split(';')
++      .filter(Boolean)
++      .map((p) => p.split(',').map(Number));
++    const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines)
++      .filter((o) => !drop.some(([x, z]) => Math.hypot(o.x - x!, o.z - z!) < 1.5))
++      .map((o) => {
++        const t = turn.find(([x, z]) => Math.hypot(o.x - x!, o.z - z!) < 1.5);
++        return t ? { ...o, yaw: t[2]! } : o;
++      });
      for (const [kind, t] of Object.entries(shapes)) {
        const hold = whole([t.shape, t.far, t.glass, t.flame, t.spark], t.body ?? t.shape);
        const at = all
-@@ -817,6 +843,7 @@ export class LookTrial {
+@@ -817,6 +853,7 @@ export class LookTrial {
        }
      }
      // And before them, one after another up the last of the way, those still on their way there.
@@ -212,7 +222,7 @@ index d3666f33..e701650a 100644
      let walked = 0;
      TRAIL_LINE.forEach((p, i) => {
        const from = TRAIL_LINE[i - 1];
-@@ -838,18 +865,59 @@ export class LookTrial {
+@@ -838,18 +875,59 @@ export class LookTrial {
      const { shape, flame } = leftBoots();
      const far = leftBoots(true).shape;
      const f = footprint([shape]);
@@ -275,7 +285,19 @@ index d3666f33..e701650a 100644
      const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
      this.lanterns.push(new Vector3(lit.x, drawnHeight(lit.x, lit.z) + 0.5, lit.z));
      const { map, area } = lampMap(this.lanterns);
-@@ -1160,7 +1228,21 @@ export class LookTrial {
+@@ -1058,7 +1136,10 @@ export class LookTrial {
+         until,
+       })),
+     );
+-    split(turf, 3).forEach((at, i) => this.scatter(leaves, tufts[i]!, at, { tilt: 0.6 }));
++    // Scratch (#388 round 2): `still=sunk` sets the tufts' feet a little into the ground, for the
++    // loading still alone: on the trail's slope their flat-cut roots showed.
++    const sink = stillFix('sunk') ? 0.06 : 0;
++    split(turf, 3).forEach((at, i) => this.scatter(leaves, tufts[i]!, at, { tilt: 0.6, sink }));
+     const farTurf = grow(19000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
+       x > near[0] && x < near[1] && z > near[2] && z < near[3]
+         ? 0
+@@ -1160,7 +1241,21 @@ export class LookTrial {
          0.5
        );
      });
