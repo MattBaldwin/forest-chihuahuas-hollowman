@@ -36,7 +36,6 @@ import { nearBlackObjects } from '../engine/look/shade-walk';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { HeldItem, HeldModels } from '../characters/held-item';
-import { BeamOnFoe } from '../characters/beam-on-foe';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import { WildChihuahuaView } from '../characters/wild-chihuahua-view';
@@ -363,9 +362,6 @@ export function createGameScene({
   let time = 0;
   const aim = new Vector3();
   const aimPoint = new Vector3();
-  const beamOnFoe = new BeamOnFoe();
-  const lightEye = new Vector3();
-  const lightRule = new Vector3();
   // The point the crosshair is on (#273), where the local beam and the aim sent to the authority
   // are pointed; and how far the sent pitch is from the look pitch to reach it (0 on a landscape
   // screen, where the aim is the look as before).
@@ -376,16 +372,15 @@ export function createGameScene({
   let drawnYaw = 0;
   // The height the authority casts the local player's light from (the light's content
   // definition, by the id the roster gives), cached by id.
-  let lightHeightFor: { sourceId: string; height: number; half: number } | null = null;
+  let lightHeightFor: { sourceId: string; height: number } | null = null;
   const localLightHeight = (): number => {
     const id = session?.welcome?.entityId;
     const sourceId =
       id === undefined ? undefined : session?.mirror.get(id)?.player?.light?.sourceId;
     if (!sourceId) return FALLBACK_LIGHT_HEIGHT;
     if (lightHeightFor?.sourceId !== sourceId) {
-      const def = gameContent().get(LightType, sourceId);
-      const half = ((def?.coneDegrees ?? 0) / 2) * (Math.PI / 180);
-      lightHeightFor = { sourceId, height: def?.height ?? FALLBACK_LIGHT_HEIGHT, half };
+      const height = gameContent().get(LightType, sourceId)?.height ?? FALLBACK_LIGHT_HEIGHT;
+      lightHeightFor = { sourceId, height };
     }
     return lightHeightFor.height;
   };
@@ -1473,20 +1468,6 @@ export function createGameScene({
         } else {
           h.flashlight.on = !steady && simLightOn(h.id) === true;
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
-        }
-        if (h.id === session.welcome?.entityId && local) {
-          // In a fight it is on whom they fight, as far as the rules light them too.
-          lightEye.set(local.x, local.y + localLightHeight(), local.z);
-          aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, lightRule);
-          beamOnFoe.update(
-            aim,
-            h.flashlight.lensPosition,
-            view.character?.fromItsFeet ? foesOf(h.id) : null,
-            lightEye,
-            lightRule,
-            lightHeightFor?.half ?? 0,
-            dt,
-          );
         }
         const light = session.mirror.get(h.id)?.player?.light;
         // Review captures can set the falter clock (`__FCH_FALTER_CLOCK__`, sim seconds) to show
