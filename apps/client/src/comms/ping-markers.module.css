@@ -191,9 +191,10 @@
 /*
  * #397, the owner: the guide's marker on the screen edge (the deadfall out of view) read as
  * marking the wooden figure it happened to stand over: its map pin says "here". On the edge the
- * guide's disc says "this way" instead: no pin, a chevron in the disc and the point of a drop
- * joined to it, both turned toward the thing, and no glow on the world. The point reaches 30 px
- * from the disc's middle, as before, so the label keeps its room. Pings and the pack keep their
+ * guide's disc says "this way" instead: no pin, one arrow, its shaft across the disc and its
+ * point past the rim, turned toward the thing (a chevron alone read as a clock hand on a
+ * slant), and no glow on the world. The point reaches 30 px from the disc's middle, as before,
+ * so the label keeps its room. Pings and the pack keep their
  * glyphs (they name what they mark; the guide's line already says what to find).
  */
 .marker[data-edge='true'][data-ping-type='status.guide'] .badge {
@@ -223,14 +224,13 @@
 .marker[data-edge='true'][data-ping-type='status.guide'] .arrow::after {
   content: '';
   position: absolute;
-  left: 17px;
+  left: 19px;
   top: 50%;
-  width: 11px;
-  height: 11px;
-  margin-top: -7.5px;
-  border-top: 4px solid var(--ping-color);
-  border-right: 4px solid var(--ping-color);
-  transform: rotate(45deg);
+  width: 26px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 2px 0 0 2px;
+  background: var(--ping-color);
   filter: drop-shadow(0 0 2px rgb(0 0 0 / 70%));
 }
 
