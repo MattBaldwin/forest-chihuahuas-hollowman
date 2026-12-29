@@ -2,24 +2,31 @@ import {
   type BufferAttribute,
   BoxGeometry,
   type InstancedMesh,
+  type InterleavedBuffer,
+  type InterleavedBufferAttribute,
   Matrix4,
   MeshBasicMaterial,
   PerspectiveCamera,
 } from 'three';
 import { createRng } from '@fch/shared';
 import { expect, it } from 'vitest';
-import { Scatter } from '../src/scenes/look-trial/scatter';
+import { Scatter, SENDS } from '../src/scenes/look-trial/scatter';
+
+type List = BufferAttribute | InterleavedBuffer;
+/** What a mesh's lists are, whether it keeps places and tints together or apart. */
+const listsOf = (m: InstancedMesh): List[] => {
+  const { data } = m.instanceMatrix as unknown as Partial<InterleavedBufferAttribute>;
+  const swap = m.geometry.getAttribute('aSwap') as BufferAttribute | undefined;
+  return [...(data ? [data] : [m.instanceMatrix, m.instanceColor!]), ...(swap ? [swap] : [])];
+};
 
 /** The graphics card: it has only what was sent, and takes it whenever a list is drawn. */
 class Card {
-  private readonly has = new Map<BufferAttribute, { data: Float32Array; version: number }>();
+  private readonly has = new Map<List, { data: Float32Array; version: number }>();
   sent = 0;
+  calls = 0;
   draw(m: InstancedMesh): void {
-    for (const a of [
-      m.instanceMatrix,
-      m.instanceColor!,
-      m.geometry.getAttribute('aSwap') as BufferAttribute,
-    ]) {
+    for (const a of listsOf(m)) {
       const array = a.array as Float32Array;
       const mine = this.has.get(a);
       if (!mine) this.has.set(a, { data: array.slice(), version: a.version });
@@ -28,11 +35,12 @@ class Card {
         for (const { start, count } of a.updateRanges) {
           mine.data.set(array.subarray(start, start + count), start);
           this.sent += count * 4;
+          this.calls++;
         }
         a.clearUpdateRanges();
         mine.version = a.version;
       }
-      const n = m.count * a.itemSize;
+      const n = m.count * ('stride' in a ? a.stride : a.itemSize);
       expect(this.has.get(a)!.data.subarray(0, n)).toEqual(array.subarray(0, n));
     }
   }
@@ -74,4 +82,68 @@ it.each([false, true])('sends only what changed, and never too little (near firs
     }
   }
   expect(card.sent).toBeGreaterThan(0);
+});
+
+it('put somewhere else, sends it over a few pictures and not all at once', () => {
+  const n = 4000;
+  const box = new BoxGeometry(0.2, 1, 0.2);
+  /** Twelve kinds of plant in a wood, and what `z` metres along it is listed and sent. */
+  const wood = () => {
+    const rng = createRng('sends/far');
+    const scatter = new Scatter(1, 30);
+    for (let kind = 0; kind < 12; kind++) {
+      const matrices = new Float32Array(n * 16);
+      for (let i = 0; i < n; i++)
+        new Matrix4()
+          .makeTranslation(rng.float(-40, 40), 0, rng.float(-160, 20))
+          .toArray(matrices, i * 16);
+      scatter.add({
+        material: new MeshBasicMaterial(),
+        levels: [{ geometry: box, until: 8 + 5 * kind }],
+        casters: [{ geometry: box, material: new MeshBasicMaterial() }],
+        matrices,
+        colors: new Float32Array(n * 3).fill(1),
+        cell: 3,
+        reach: 1,
+      });
+    }
+    const meshes = scatter.root.children as InstancedMesh[];
+    const camera = new PerspectiveCamera(60, 1, 0.1, 200);
+    const card = new Card();
+    const frame = (z: number, now: number) => {
+      camera.position.set(0, 1.6, z);
+      camera.updateMatrixWorld();
+      scatter.update(camera, now);
+      const [sent, calls] = [card.sent, card.calls];
+      for (const m of meshes) card.draw(m);
+      return { sent: card.sent - sent, calls: card.calls - calls };
+    };
+    const listed = () =>
+      meshes.map((m) => {
+        const all = (m.userData.casting as number | undefined) ?? m.count;
+        return Array.from({ length: all }, (_, k) => m.instanceMatrix.getComponent(k, 14));
+      });
+    return { scatter, frame, listed };
+  };
+  const walker = wood();
+  // Behind the loading screen everything goes at once.
+  walker.frame(10, 0);
+  expect(walker.scatter.owed).toBe(0);
+  let now = 0;
+  for (const z of [-60, 8, -100]) {
+    let pictures = 0;
+    do {
+      const { sent, calls } = walker.frame(z, ++now / 30);
+      pictures++;
+      // The last list of a picture may go over.
+      expect(sent).toBeLessThan(SENDS.bytes + n * 19 * 4);
+      expect(calls).toBeLessThanOrEqual(SENDS.lists + 2);
+    } while (walker.scatter.owed && pictures < 30);
+    expect(pictures).toBeGreaterThan(1);
+    expect(pictures).toBeLessThan(15);
+    // And then nothing is missing: all is as for someone who has only just come.
+    const guest = wood();
+    guest.frame(z, 0);
+    expect(walker.listed()).toEqual(guest.listed());
+  }
 });
