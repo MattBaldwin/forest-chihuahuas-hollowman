@@ -192,6 +192,10 @@ const FIRE_HEIGHT = 0.6;
 
 const STASH_PROMPT = { verb: 'Open', name: 'Camp stash' } as const;
 
+/** From how far, and how far off the look, something to search is named before it is in reach. */
+const NOTICE_RANGE = 5;
+const NOTICE_COS = Math.cos((50 * Math.PI) / 180);
+
 /**
  * Decides what the local player is looking at (#34): the resource node, container, item or camp stash in reach whose
  * direction is closest to their look. Only decides what the prompt offers; the authority checks
@@ -381,6 +385,25 @@ export class InteractionTargets {
     this.picked.yaw = yaw;
     this.picked.scale = scale;
     this.hasPicked = true;
+  }
+
+  /**
+   * The name of the nearest unsearched container ahead of the player but out of reach, or null
+   * (#315): walking past, it says there is something to search before the prompt can.
+   */
+  notice(look: LookState): string | null {
+    let best = NOTICE_RANGE;
+    let name: string | null = null;
+    for (const k of this.containers) {
+      const dx = k.x - look.x;
+      const dz = k.z - look.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= best || k.id >= (look.containerCount ?? 0) || look.searched?.has(k.id)) continue;
+      if (-Math.sin(look.yaw) * dx - Math.cos(look.yaw) * dz < NOTICE_COS * d) continue;
+      best = d;
+      name = this.containerPrompt(k.id)?.name ?? null;
+    }
+    return name;
   }
 
   private nodePrompt(id: number, mainHand: string | undefined): PromptTarget | null {

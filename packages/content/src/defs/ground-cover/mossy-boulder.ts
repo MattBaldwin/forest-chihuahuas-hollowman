@@ -7,8 +7,8 @@ export default GroundCoverType.define({
   class: 'ROCK',
   form: 'BOULDER',
   size: [1.6, 3.4],
-  color: '#383a36',
-  colorAlt: '#2f3a2c',
+  color: '#8d8f86',
+  colorAlt: '#5f7038',
   blocker: {
     radius: 1.3,
     height: 2.4,

@@ -111,6 +111,7 @@ function towardUse(spot: TagSpot): { dx: number; dy: number } {
  */
 export function InteractPrompt() {
   const prompt = useInteractionState((s) => s.prompt);
+  const ahead = useInteractionState((s) => s.ahead);
   const channel = useInteractionState((s) => s.channel);
   const notice = useInteractionState((s) => s.notice);
   const learnt = useInteractionState((s) => s.learnt);
@@ -126,6 +127,7 @@ export function InteractPrompt() {
     <>
       <InteractPromptView
         prompt={prompt}
+        ahead={ahead}
         channel={channel}
         notice={notice && noticeShown ? notice : null}
         learnt={learnt && learntShown ? learnt : null}
@@ -169,6 +171,8 @@ const itemDef = (itemId: string | undefined) =>
 
 export interface InteractPromptViewProps {
   prompt: PromptTarget | null;
+  /** The name of something to search ahead, still out of reach (#315). */
+  ahead?: string | null;
   channel: ActiveChannel | null;
   /** The notice to show now (null once it has faded). */
   notice: Notice | null;
@@ -185,6 +189,7 @@ export interface InteractPromptViewProps {
 /** The prompt as a pure view of its state (tests render it directly). */
 export function InteractPromptView({
   prompt,
+  ahead = null,
   channel,
   notice,
   spot = null,
@@ -274,6 +279,11 @@ export function InteractPromptView({
               </button>
             </MeasuredTag>
           </div>
+        )}
+        {ahead && !prompt && !channel && (
+          <span className={styles.ahead} data-testid="interact-ahead">
+            {ahead}
+          </span>
         )}
       </div>
     </>

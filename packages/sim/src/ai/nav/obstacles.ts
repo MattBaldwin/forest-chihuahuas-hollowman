@@ -4,6 +4,8 @@ import type { StaticPrimitive } from '../../physics/static-world';
  * A static obstacle's footprint on the ground: a capsule in XZ (a segment `a`–`b` swept by
  * `radius`; a circle when `a` = `b`). Built from any static collider primitive, so trunks, logs,
  * blockers and camp props (#280) all count, whatever adds them to the world's colliders.
+ * A box keeps its corners (`square`): cut round, a path led along a nearly square one through
+ * them, and whoever took it was held there (#315).
  */
 export interface Footprint {
   ax: number;
@@ -11,6 +13,8 @@ export interface Footprint {
   bx: number;
   bz: number;
   radius: number;
+  /** A box: the way it lies (a unit vector); its ends are square, `radius` past `a` and `b`. */
+  square?: { x: number; z: number };
 }
 
 /** Rotate (x, y, z) by a unit quaternion. */
@@ -51,6 +55,7 @@ export function footprintOf(p: StaticPrimitive): Footprint {
       bx: x + (axis.x / h) * len,
       bz: z + (axis.z / h) * len,
       radius,
+      square: { x: axis.x / h, z: axis.z / h },
     };
   }
   // Capsules and cylinders lie along their local Y.
@@ -70,6 +75,21 @@ export function distanceSq(f: Footprint, px: number, pz: number): number {
   return ex * ex + ez * ez;
 }
 
+/** Whether (px, pz) is within `clearance` of the footprint. */
+export function covers(f: Footprint, px: number, pz: number, clearance: number): boolean {
+  const reach = f.radius + clearance;
+  if (!f.square) return distanceSq(f, px, pz) < reach * reach;
+  const x = px - (f.ax + f.bx) / 2;
+  const z = pz - (f.az + f.bz) / 2;
+  const len = Math.hypot(f.bx - f.ax, f.bz - f.az);
+  // The way the box lies.
+  const ux = f.square.x;
+  const uz = f.square.z;
+  const along = Math.max(0, Math.abs(x * ux + z * uz) - len / 2 - f.radius);
+  const across = Math.max(0, Math.abs(x * uz - z * ux) - f.radius);
+  return along * along + across * across < clearance * clearance;
+}
+
 /**
  * Footprints bucketed on a coarse grid, so a cell asks only about obstacles near it. Built once
  * per sim from the static colliders (a forest's worth takes a few milliseconds).
@@ -85,7 +105,8 @@ export class FootprintIndex {
   }
 
   add(f: Footprint): void {
-    const r = f.radius;
+    // A box's corner lies further off than its radius.
+    const r = f.square ? f.radius * Math.SQRT2 : f.radius;
     const x0 = Math.floor((Math.min(f.ax, f.bx) - r) / this.size);
     const x1 = Math.floor((Math.max(f.ax, f.bx) + r) / this.size);
     const z0 = Math.floor((Math.min(f.az, f.bz) - r) / this.size);
@@ -104,11 +125,7 @@ export class FootprintIndex {
   blocked(x: number, z: number, clearance: number): boolean {
     const list = this.buckets.get(bucketKey(Math.floor(x / this.size), Math.floor(z / this.size)));
     if (!list) return false;
-    for (const f of list) {
-      const r = f.radius + clearance;
-      if (distanceSq(f, x, z) < r * r) return true;
-    }
-    return false;
+    return list.some((f) => covers(f, x, z, clearance));
   }
 }
 

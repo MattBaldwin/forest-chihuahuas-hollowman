@@ -1,0 +1,43 @@
+import type { WorldStamp } from '@fch/worldgen';
+import { DEBUG_HANDLES } from '../../debug';
+
+/**
+ * The stylized look trial (#315): `?look=trial`, honoured only where the other test switches are
+ * (dev and end-to-end builds, and `VITE_TEST_KIT=on` review builds). Everything it draws is behind
+ * this one check; without it the game is unchanged.
+ */
+let chosen = false;
+/** Turns the trial on or off from the menu, where the page's address can't (#315). */
+export function chooseLookTrial(on: boolean): void {
+  chosen = on;
+}
+
+/**
+ * `&fade=off`: what the camera comes up to no longer melts away. For timing the fade on a phone,
+ * with `&stats=1`: load the page with and without it.
+ */
+export const plainNear = (search = globalThis.location?.search ?? ''): boolean =>
+  new URLSearchParams(search).get('fade') === 'off';
+
+export function lookTrial(
+  search: string,
+  allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
+): boolean {
+  return allowed && (chosen || new URLSearchParams(search).get('look') === 'trial');
+}
+
+/**
+ * The trial's place as data (`stamp.json`, written by `tests/look-trial-stamp.test.ts`), for the
+ * workers to lay into single player's world: then its ground and everything solid on it are part
+ * of the world the simulation runs in. Nothing without the trial, and an ordinary build drops it.
+ */
+export async function trialStamp(search: string): Promise<WorldStamp | undefined> {
+  if (
+    (import.meta.env.DEV ||
+      import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
+      import.meta.env.VITE_TEST_KIT === 'on') &&
+    lookTrial(search)
+  )
+    return (await import('./stamp.json')).default as unknown as WorldStamp;
+  return undefined;
+}

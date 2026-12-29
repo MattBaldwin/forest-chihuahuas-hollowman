@@ -30,6 +30,8 @@ export interface ContainerViewOptions {
   materials: FloraMaterials;
   drawDistance?: number;
   shadows?: boolean;
+  /** How much higher than the simulation's ground the drawn one lies at a point (#315). */
+  lift?: (x: number, z: number) => number;
 }
 
 export interface ContainerView {
@@ -137,7 +139,7 @@ export function createContainerView(opts: ContainerViewOptions): ContainerView {
         const mesh = meshes.get(`${formOf.get(s.container)}:${searched.has(s.id)}`);
         if (!mesh) continue;
         q.setFromAxisAngle(Y, s.yaw);
-        m4.compose(p.set(s.x, s.y, s.z), q, ONE);
+        m4.compose(p.set(s.x, s.y + (opts.lift?.(s.x, s.z) ?? 0), s.z), q, ONE);
         mesh.setMatrixAt(mesh.count++, m4);
       }
       drawn = 0;

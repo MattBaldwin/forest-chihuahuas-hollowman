@@ -29,6 +29,10 @@ export interface ResourceNodeViewOptions {
   materials: FloraMaterials;
   drawDistance?: number;
   shadows?: boolean;
+  /** How much higher than the simulation's ground the drawn one lies at a point (#315). */
+  lift?: (x: number, z: number) => number;
+  /** Thin things drawn thick enough to hold from a distance (#315). */
+  stout?: boolean;
 }
 
 export interface ResourceNodeView {
@@ -90,7 +94,7 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
   const shapes = new Map<string, DrawnShape>();
   const counts = kinds.map((d) => opts.nodes.filter((n) => n.node === d.id).length);
   const meshes = kinds.map((def, k) => {
-    const geometry = buildNodeGeometry(def);
+    const geometry = buildNodeGeometry(def, opts.stout);
     geometries.push(geometry);
     shapes.set(def.id, drawnShape(geometry));
     const mesh = new InstancedMesh(geometry, pairs[nodeSurface(def.form)]!, counts[k]!);
@@ -135,7 +139,7 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
         if (k === undefined) continue;
         const mesh = meshes[k]!;
         q.setFromAxisAngle(Y, n.yaw);
-        m4.compose(p.set(n.x, n.y, n.z), q, s.setScalar(n.size));
+        m4.compose(p.set(n.x, n.y + (opts.lift?.(n.x, n.z) ?? 0), n.z), q, s.setScalar(n.size));
         mesh.setMatrixAt(mesh.count++, m4);
       }
       drawn = 0;
