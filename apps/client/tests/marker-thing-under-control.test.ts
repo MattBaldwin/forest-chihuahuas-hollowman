@@ -1,0 +1,111 @@
+import { Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { ThirdPersonCamera } from '../src/camera/third-person-camera';
+import { PingMarkerLayer, type MarkerEntry, type ScreenBox } from '../src/comms/ping-markers';
+import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
+
+/*
+ * #397 blind review, 02 upright: the supply crate lay under LIGHT, its ground point just clear of
+ * the button, and the marker's stem ended in the button. A thing under a control is not in plain
+ * view: its marker takes the edge form beside the button, never a stem ending in it.
+ */
+const W = 390;
+const H = 844;
+const SAFE = { top: 47, right: 0, bottom: 34, left: 0 };
+/** LIGHT, upright, as the HUD lays it out (CSS px). */
+const LIGHT: ScreenBox = { left: 300, top: 465, right: 362, bottom: 527 };
+const CRATE_TOP = 0.6;
+
+function setup() {
+  const cam = new ThirdPersonCamera();
+  cam.setAspect(W / H);
+  const player = { x: 0, y: 0, z: 0 };
+  for (let i = 0; i < 90; i++)
+    cam.update({ focus: player, yaw: 0, pitch: 0, aiming: false, side: 1 }, 1 / 60);
+  cam.camera.updateMatrixWorld();
+  let entry: MarkerEntry | null = null;
+  const layer = new PingMarkerLayer(
+    new FakeElement(new FakeDocument()) as unknown as HTMLElement,
+    () => undefined,
+    () => (entry ? [entry] : []),
+    'status-markers',
+  );
+  layer.reducedMotion = () => true;
+  layer.insets = () => SAFE;
+  layer.edgeClear = () => [LIGHT];
+  const root = layer.root as unknown as FakeElement;
+  const at = (x: number, y: number, z: number) => {
+    const p = new Vector3(x, y, z).project(cam.camera);
+    return { x: (p.x + 1) * 0.5 * W, y: (1 - p.y) * 0.5 * H };
+  };
+  const draw = (x: number, z: number) => {
+    entry = {
+      pingId: 1_000_002,
+      playerId: '',
+      entityId: null,
+      pingType: 'status.guide',
+      x,
+      y: 0,
+      z,
+      remainingMs: 0,
+      expiresAt: Number.POSITIVE_INFINITY,
+      receivedAt: 0,
+      look: {
+        icon: 'WAYPOINT',
+        name: 'Supply crate',
+        color: '#ffc45c',
+        who: '',
+        rise: 1.6,
+        top: CRATE_TOP,
+      },
+    };
+    layer.update(cam.camera, player, 0, W, H);
+    const m = root.children.find(
+      (c) => c.style.display !== 'none' && /translate3d/.test(c.style.transform ?? ''),
+    )!;
+    const [, xs, ys] = /translate3d\(([\d.-]+)px, ([\d.-]+)px, 0\)/.exec(m.style.transform!)!;
+    const k = Number(/scale\(([\d.]+)\)/.exec(m.style.transform!)?.[1] ?? 1);
+    const stem = m.children.find((c) => c.dataset.part === 'stem');
+    const edge = m.dataset.edge === 'true';
+    const foot = Number(ys) + 19 * k + Number.parseFloat(stem?.style.height || '0') * k;
+    return { edge, x: Number(xs), foot };
+  };
+  return { draw, at };
+}
+
+const inside = (b: ScreenBox, x: number, y: number) =>
+  x > b.left && x < b.right && y > b.top && y < b.bottom;
+
+describe('a thing under a control: the edge form beside it, never a stem ending in it (#397)', () => {
+  it('the crate under LIGHT: the edge form', () => {
+    const { draw, at } = setup();
+    let found = 0;
+    for (let x = -4; x <= 6; x += 0.05)
+      for (let z = -0.5; z >= -14; z -= 0.1) {
+        const g = at(x, 0, z);
+        const t = at(x, CRATE_TOP, z);
+        // Its top under the button: the crate is under it, wherever its ground point is.
+        const crateUnder = inside(LIGHT, t.x, t.y) && g.x > LIGHT.left && g.x < LIGHT.right;
+        if (!crateUnder) continue;
+        found++;
+        expect(draw(x, z).edge, `${x.toFixed(2)}, ${z.toFixed(1)}`).toBe(true);
+        if (found > 12) return;
+      }
+    expect(found).toBeGreaterThan(0);
+  });
+  it('anywhere on screen: the stem never ends inside a control', () => {
+    const { draw, at } = setup();
+    let shown = 0;
+    for (let x = -6; x <= 8; x += 0.5)
+      for (let z = -2; z >= -24; z -= 0.5) {
+        const r = draw(x, z);
+        if (r.edge) continue;
+        shown++;
+        expect(
+          inside(LIGHT, r.x, r.foot),
+          `${x}, ${z}: ${JSON.stringify(r)} ${JSON.stringify(at(x, 0, z))} ${JSON.stringify(at(x, CRATE_TOP, z))}`,
+        ).toBe(false);
+      }
+    expect(shown).toBeGreaterThan(100);
+  });
+});

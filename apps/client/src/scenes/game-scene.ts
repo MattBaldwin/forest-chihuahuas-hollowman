@@ -152,6 +152,8 @@ const WARM_OUTLINE = new Color(1, 0.5, 0.6);
 
 /** A downed teammate's pink outline: a thin line, CSS px (#296 round 12 final review). */
 const OUTLINE_CSS_PX = 2;
+/** A downed body drawn at less than this opacity gets neither ground ring nor outline (#397). */
+const SEEN_OPACITY = 0.5;
 
 /** A player light's height when the roster has not said which light they carry yet, metres. */
 const FALLBACK_LIGHT_HEIGHT = 1.3;
@@ -1063,6 +1065,9 @@ export function createGameScene({
         const y = groundAt(chestAt.x, chestAt.z);
         return { x: chestAt.x, y: Number.isFinite(y) ? y : chestAt.y, z: chestAt.z };
       });
+      // A body faded below half (a revivable one rests at 0.88) is not ringed or outlined
+      // (#397 blind review): a glass outline alone, or a ring round empty ground, reads as a bug.
+      pings?.setSeen((id) => (views.get(id)?.character?.opacity ?? 1) >= SEEN_OPACITY);
       const presenter = combat;
       stopCombatEvents = session.onEvents((events) => {
         presenter.handle(events);

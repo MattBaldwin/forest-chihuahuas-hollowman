@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BODY_HALF,
   BODY_HEIGHT,
+  bodyBox,
   DISC_SPACING,
   GROUND_RING_M,
   GROUND_RING_RADIUS,
@@ -294,8 +295,24 @@ describe('a downed teammate marker (#296 round 12)', () => {
             const l = screen(camera, phone.w, phone.h, mate.x - BODY_HALF, BODY_HEIGHT / 2, mate.z);
             const r = screen(camera, phone.w, phone.h, mate.x + BODY_HALF, BODY_HEIGHT / 2, mate.z);
             const halfWidth = Math.max(4, Math.abs(r.x - l.x) / 2);
-            const vx = centre.x - d.x;
-            const vy = centre.y - d.y;
+            // Cut off at the frame's side with part of it in the frame, it is aimed at that part
+            // (#397 blind review, 15 by the fire): the middle of what is in the frame.
+            const box = bodyBox(camera, { x: mate.x, y: 0, z: mate.z }, phone.w, phone.h);
+            let [tx, ty] = [centre.x, centre.y];
+            if (box) {
+              const [mx, my] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+              const part = {
+                left: Math.max(box.left, 0),
+                right: Math.min(box.right, phone.w),
+                top: Math.max(box.top, 0),
+                bottom: Math.min(box.bottom, phone.h),
+              };
+              const out = mx < 0 || mx > phone.w || my < 0 || my > phone.h;
+              if (out && part.right > part.left && part.bottom > part.top)
+                [tx, ty] = [(part.left + part.right) / 2, (part.top + part.bottom) / 2];
+            }
+            const vx = tx - d.x;
+            const vy = ty - d.y;
             const along = vx * Math.cos(angle) + vy * Math.sin(angle);
             const across = Math.abs(-vx * Math.sin(angle) + vy * Math.cos(angle));
             expect(along, `${where} the arrow points toward the body`).toBeGreaterThan(0);
@@ -427,5 +444,30 @@ describe('a teammate down close by but cut off at the frame’s side (#397 blind
         }
       expect(cut).toBeGreaterThan(0);
       expect(whole).toBeGreaterThan(0);
+    });
+});
+
+describe('a teammate faded for the camera: no ring, no outline (#397 blind review)', () => {
+  for (const [name, phone] of Object.entries(PHONES))
+    it(`${name}: close by and in view but not seen, the disc on its stem; seen again, the ring`, () => {
+      const player = { x: 0, y: 0, z: 0 };
+      const mate = { id: 9, x: 0.6, z: -1.6, ring: 1 };
+      const { layer, camera, marker } = setup(phone, [mate]);
+      aim(camera, player, 0);
+      let seen = true;
+      layer.seen = () => seen;
+      layer.update(camera, player, 0, phone.w, phone.h);
+      expect(marker(9).dataset.mode).toBe('ground');
+      expect(layer.grounds.length + layer.outlines.length).toBe(1);
+      seen = false;
+      layer.update(camera, player, 1000, phone.w, phone.h);
+      // The glass outline and the ring round empty ground both read as a bug.
+      expect(marker(9).dataset.mode).not.toBe('ground');
+      expect(layer.grounds).toEqual([]);
+      expect(layer.outlines).toEqual([]);
+      expect(marker(9).style.display).not.toBe('none');
+      seen = true;
+      layer.update(camera, player, 2000, phone.w, phone.h);
+      expect(marker(9).dataset.mode).toBe('ground');
     });
 });

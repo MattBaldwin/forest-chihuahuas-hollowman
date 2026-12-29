@@ -86,6 +86,11 @@ export class ScenePings {
     this.status.anchor = anchor;
   }
 
+  /** Whether a downed teammate's body is drawn plainly (not faded for the camera, #397). */
+  setSeen(seen: (entityId: number) => boolean): void {
+    this.status.seen = seen;
+  }
+
   /** This frame's downed teammates close by: ground rings to draw, and outlines to light. */
   get downed(): { grounds: readonly GroundRingSpec[]; outlines: readonly number[] } {
     return { grounds: this.status.grounds, outlines: this.status.outlines };
