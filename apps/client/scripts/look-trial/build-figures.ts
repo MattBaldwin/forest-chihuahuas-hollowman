@@ -6,9 +6,10 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { optimizeTexture, setMaxTextureSize } from '../../../../tools/optimize-assets/src/optimize';
+import { withoutCovered } from './covered';
 import { type Raw, writeBody } from './pack';
 
-interface Baked {
+export interface Baked {
   position: number[];
   normal: number[];
   uv: number[];
@@ -40,7 +41,7 @@ const COPIES: Record<string, { far: number; shadow: number; least?: number; drop
 for (const [name, triangles] of Object.entries(COPIES)) {
   const file = join(folder, `${name}.json`);
   if ((only.length && !only.includes(name)) || !existsSync(file)) continue;
-  const baked = JSON.parse(readFileSync(file, 'utf8')) as Baked;
+  const baked = withoutCovered(JSON.parse(readFileSync(file, 'utf8')) as Baked);
   const out = name === 'player' ? 'body' : name;
   const raw: Raw = {
     ...baked,
@@ -58,6 +59,7 @@ for (const [name, triangles] of Object.entries(COPIES)) {
     (i) => triangles.drop.test(parts[i]!),
     typeof eyes[0] === 'number' ? [eyes as number[]] : (eyes as number[][]),
     baked.rest,
+    baked.pieces.map(([part, vertices]) => [part.replace(/-low$/, ''), vertices] as const),
   );
   for (const kind of ['color', 'normal']) {
     // The Hollowed's relief is wrinkles, and the guardian is 32 cm tall: half the size draws the same.
