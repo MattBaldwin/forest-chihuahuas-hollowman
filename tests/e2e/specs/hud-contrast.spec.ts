@@ -243,6 +243,11 @@ for (const [name, viewport, touch] of [
           #app { position: fixed !important; width: 2px !important; height: 2px !important;
                  overflow: hidden !important; }`,
       });
+      // The XP bar sleeps after a few seconds and stops keeping the guide card off it (#397); it
+      // is held awake here, so it is marked to keep the guide card clear for the whole check.
+      await page.evaluate(() =>
+        document.querySelector('[data-testid="xp-bar"]')!.setAttribute('data-keep-clear', ''),
+      );
       await page.evaluate(() => {
         const cover = document.createElement('div');
         cover.style.cssText =
