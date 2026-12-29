@@ -1,8 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
-import type {
-  Mesh,
-  MeshBasicMaterial} from 'three';
+import type { Mesh, MeshBasicMaterial } from 'three';
 import {
   type BufferGeometry,
   Matrix4,

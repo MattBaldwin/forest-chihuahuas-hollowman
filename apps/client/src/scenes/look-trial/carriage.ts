@@ -113,7 +113,7 @@ const TAIL = { back: 0.9, fore: 0.3, slack: 0.16 };
 /** The hips swing with each, and the shoulders against them (radians). */
 const SWAYS = 0.09;
 /** Two calves in their trousers touch at about this, from middle to middle (metres). */
-const BRUSH = 0.135;
+const BRUSH = 0.145;
 /** From here on one gives way to the other. */
 const NEARS = 0.2;
 /** How far the chest may trail in a turn to the left (radians). */
@@ -820,7 +820,7 @@ export class Carriage extends Bone {
     if (f.on >= 0 || share < 1) return;
     const other = f === a ? b : a;
     // (A little each frame: a foot that jumps is worse than two calves that touch.)
-    let left = 0.14;
+    let left = 0.2;
     for (let tries = 0; tries < 4; tries++) {
       const from = this.still > 0 ? BRUSH : NEARS;
       let least = from;
