@@ -445,10 +445,10 @@ float ltPatch( vec3 p ) {
     mix( mix( ltP3( i + vec3( 0, 0, 1 ) ), ltP3( i + vec3( 1, 0, 1 ) ), f.x ), mix( ltP3( i + vec3( 0, 1, 1 ) ), ltP3( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
   return clamp( ( n - 0.2 ) / 0.6, 0.0, 0.999 );
 }`;
-const TURN = /* glsl */ `
+const turn = (once: boolean) => /* glsl */ `
   if ( vLtSwap != 0.0 ) {
     float t = abs( vLtSwap ) > 1.0 ? abs( vLtSwap ) - 1.0 : abs( vLtSwap );
-    float n = ltPatch( vLtWorld * 6.0 );
+    float n = ${once ? '0.5' : 'ltPatch( vLtWorld * 6.0 )'};
     if ( vLtSwap > 0.0 ? n >= t : n < t ) discard;
   }`;
 /** How much of a leaf there is while its crown changes; `h` (0..1) is the leaf's own number. */
@@ -762,7 +762,7 @@ function surface(o: SurfaceOptions, tint?: string): string {
         })();
   return /* glsl */ `
   ${o.leaves ? OPEN_VIEW : ''}
-${o.leaves || o.opens || o.lurks ? '' : TURN}
+${o.leaves || o.opens || o.lurks ? '' : turn(!!o.melts && o.cloth !== 'marked')}
 ${o.opens || o.melts || o.leaves ? melt(!!o.opens || !!o.leaves, o.cloth === 'marked', !!o.leaves) : ''}
   ${o.lurks ? 'diffuseColor.rgb = vec3( 0.0 );' : ''}
   float ltDk = ltDarkness( vLtWorld );

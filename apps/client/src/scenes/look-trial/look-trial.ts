@@ -342,11 +342,11 @@ export class LookTrial {
       size = 1,
       span = 0,
       taken = false,
-      /** The same piece in few triangles, for its shadow and from further than 14 m. */
-      far?: SetPiece,
+      /** The same piece in fewer triangles from 14 m on, and in few for its shadow and from 20 m. */
+      far?: readonly [SetPiece, SetPiece],
     ) => {
       const g = new Group();
-      const fitted = [s.wood, s.cloth, far?.wood, far?.cloth];
+      const fitted = [s, ...(far ?? [])].flatMap((k) => [k.wood, k.cloth]);
       if (span) for (const k of fitted) if (k) settle(k, { x, z, yaw, size }, span);
       // The tower is too big to vanish: it melts where the camera touches it.
       // Nor does a chair with someone in it: they would be left sitting on air.
@@ -355,14 +355,14 @@ export class LookTrial {
       // All of it goes through the scatter, single pieces too: drawn both ways, timber and canvas
       // would each need two shader programs.
       for (const [geometry, plain, m] of [
-        [s.wood, far?.wood, timber],
-        [s.cloth, far?.cloth, canvas],
+        [s.wood, far?.map((k) => k.wood!), timber],
+        [s.cloth, far?.map((k) => k.cloth!), canvas],
       ] as const) {
         if (!geometry) continue;
         geometry.computeBoundingSphere();
         const ball = geometry.boundingSphere!;
         const reach = ball.radius + ball.center.length();
-        const last = plain ?? geometry;
+        const last = plain?.[1] ?? geometry;
         // What does not go as a whole (see below) still throws a shadow without the gaps of leaves.
         const shade = s.glass || taken ? solid(last.clone()) : last;
         this.scatter(
@@ -370,6 +370,7 @@ export class LookTrial {
           plain
             ? [
                 { geometry, until: 14 },
+                { geometry: plain[0]!, until: 20 },
                 { geometry: last, until: 400 },
               ]
             : [{ geometry, until: 400 }],
@@ -395,8 +396,8 @@ export class LookTrial {
     };
     put(tower(), TOWER.x, TOWER.z, 0.12);
     // The hollowed campsite: everything neat, every chair turned to face the dark.
-    const plainTent = tent(undefined, undefined, undefined, true);
-    put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12, 2, false, plainTent);
+    const less = ([1, 2] as const).map((k) => tent(undefined, undefined, undefined, k));
+    put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12, 2, false, [less[0]!, less[1]!]);
     // Four pale chairs in a perfect row, close by the trail, with their backs to it. One is taken.
     this.figures = new FigureSet(figures);
     this.materials.push(...this.figures.materials);

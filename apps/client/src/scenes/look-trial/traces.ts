@@ -1341,7 +1341,7 @@ function cairn(plain = false): Trace {
 /** The same tent in other colours, long pitched. */
 const pitched = (deep: string, lit: string, liner: string) => (): Trace => {
   const { wood, cloth: sheet } = tent(deep, lit, liner);
-  const plain = tent(deep, lit, liner, true);
+  const plain = tent(deep, lit, liner, 2);
   return {
     shape: mergeGeometries([wood, sheet!])!,
     far: mergeGeometries([plain.wood, plain.cloth!])!,
