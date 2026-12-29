@@ -71,11 +71,15 @@ const KEEPS = 0.3;
 /** It is back on guard so long after it has gone through (s), and stays there so long. */
 const COMES_BACK = 0.42;
 const STAYS = 2.4;
+/** Standing ready, the weight goes over from one foot to the other in so long (s). */
+const SHIFTS = 0.62;
 /** Where along the stick it lands (m short of its end), and from a person's bones to their skin (m). */
 const SHORT_OF_END = 0.12;
 const FLESH = 0.13;
 /** A blow from above lands this much higher (m). */
 const ABOVE = 0.14;
+/** ... and this far to the right of the neck (m). */
+const BESIDE = 0.1;
 /** The wrist's angle between arm and stick as a blow lands (rad). */
 const WRIST = 30 * D;
 /** The arm reaches between these shares of its length as it lands. */
@@ -279,6 +283,7 @@ export class BlowBody {
       return false;
     }
     this.walkFeet(real, clock?.left ?? 0, pace);
+    this.live(dt);
     this.write();
     return began;
   }
@@ -429,7 +434,7 @@ export class BlowBody {
     const comes = Math.sign(row!.speed[STICK]!);
     if (comes === 0) aim.y = Math.min(this.hipsAt.y + 0.62, aim.y + ABOVE);
     const near = d - (comes === 0 ? FLESH * 0.5 : 0);
-    const flank = comes * FLESH;
+    const flank = comes === 0 ? BESIDE : comes * FLESH;
     // The hips take up what an arm at ease does not reach.
     const s = this.length - SHORT_OF_END;
     const ease = Math.sqrt(
@@ -607,9 +612,36 @@ export class BlowBody {
     return Math.atan2(Math.sin(by), Math.cos(by));
   }
 
+  /** On guard it never stands still: the weight goes from foot to foot, and arm and stick with it. */
+  private live(dt: number): void {
+    const ready = this.since - (this.row?.plan.through ?? 0) - COMES_BACK * 0.6;
+    const want = this.since >= 0 && ready > 0 ? 1 : 0;
+    this.alive += Math.max(-6 * dt, Math.min(2.5 * dt, want - this.alive));
+    this.beat = (this.beat + dt) % (2 * SHIFTS);
+    const { x, shown, alive } = this;
+    shown.set(x);
+    if (alive <= 0) return;
+    const w = alive * alive * (3 - 2 * alive);
+    const side = Math.sin((this.beat * Math.PI) / SHIFTS);
+    const bob = Math.sin((this.beat * 2 * Math.PI) / SHIFTS + 0.6);
+    shown[ASIDE]! += 0.035 * side * w;
+    shown[AHEAD]! += 0.02 * bob * w;
+    shown[DOWN]! += 0.012 * (1 + bob) * w;
+    shown[HIPS]! += 4 * D * side * w;
+    shown[CHEST]! -= 3.5 * D * side * w;
+    shown[LEAN]! += 1.5 * D * bob * w;
+    shown[ARM_UP]! += 3 * D * bob * w;
+    shown[STICK]! += 5 * D * side * w;
+    shown[STICK_UP]! -= 5 * D * bob * w;
+    shown[LEFT_UP]! += 3 * D * side * w;
+  }
+  private readonly shown = new Float64Array(N);
+  private alive = 0;
+  private beat = 0;
+
   /** The skeleton from the numbers: hips, legs, spine, head, arms, stick. */
   private write(): void {
-    const { bones, x, rig, legs } = this;
+    const { bones, shown: x, rig, legs } = this;
     const spine = bones.spine;
     hipsTurn.setFromAxisAngle(UP, x[HIPS]!);
     hipsTurn.multiply(q.setFromAxisAngle(LEFTWARD, x[LEAN]! * 0.25));
