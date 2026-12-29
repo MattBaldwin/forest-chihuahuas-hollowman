@@ -1994,8 +1994,7 @@ export class LookTrial {
         const cost = own * n;
         const shadow = (geometry.userData.full ? all - own : own) * n;
         if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-        // Props come in groups by place, each with a sphere round all of it (#433); without one of
-        // its own a group counts as seen wherever one looks.
+        // Many of a kind in one mesh are left out together, if anything has said how far they reach.
         const group = isInstancedMesh ? (o as InstancedMesh).boundingSphere : null;
         const sphere = (group ?? geometry.boundingSphere!).clone().applyMatrix4(o.matrixWorld);
         // Limbs reach out of the shape a body was made in.
