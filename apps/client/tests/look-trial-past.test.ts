@@ -75,7 +75,7 @@ describe('the forest floor (#393)', () => {
   });
 
   it('is closed by a hedge with gaps in it, and the wood goes on behind them', () => {
-    const { hedge, bushes, thickets, gaps, beyond } = edgeOf(WOOD, atTower, 'look-trial');
+    const { hedge, bushes, thickets } = edgeOf(WOOD, atTower, 'look-trial');
     // A shrub as a ball: `shrub` is about as high as it is wide.
     const ball = (b: { x: number; z: number; size: number }) => ({ ...b, r: 0.8 * b.size });
     const front = [...hedge, ...bushes].map(ball);
