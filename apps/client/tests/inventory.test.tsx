@@ -277,6 +277,15 @@ function fakeTransport(mode: WelcomeMessage['mode'], pausable: boolean) {
   return { t, pauses, inputs, handlers };
 }
 
+/**
+ * A single-player game in play: shown, so its world no longer waits (#353). The hold before it was
+ * shown and its release are left out of what the test records.
+ */
+function inPlay(session: GameSession, pauses: boolean[]): void {
+  session.worldShown();
+  pauses.length = 0;
+}
+
 describe('pausing: single player only (#36)', () => {
   afterEach(() => {
     resetGameState();
@@ -287,6 +296,7 @@ describe('pausing: single player only (#36)', () => {
     const { t, pauses, inputs } = fakeTransport('SINGLE_PLAYER', true);
     const session = new GameSession(t, { interpolationDelayMs: 50, now: () => 0 });
     await session.start();
+    inPlay(session, pauses);
     expect(gameStore.getState().mode).toBe('SINGLE_PLAYER');
     expect(requestPause(true)).toBe(true);
     expect(gameStore.getState().paused).toBe(true);
@@ -313,6 +323,7 @@ describe('pausing: single player only (#36)', () => {
     const { t, pauses } = fakeTransport('SINGLE_PLAYER', true);
     const session = new GameSession(t, { interpolationDelayMs: 50, now: () => 0 });
     await session.start();
+    inPlay(session, pauses);
     const doc = { pointerLockElement: {}, exitPointerLock: vi.fn() } as unknown as Document;
     setInventoryOpen(true, doc);
     expect(doc.exitPointerLock).toHaveBeenCalledOnce();

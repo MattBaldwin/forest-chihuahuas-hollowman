@@ -55,6 +55,7 @@ import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
 import { strikeFor, swingFor } from '../combat-fx/swing-for';
 import { warmUpStandIns } from './warm-up-bodies';
+import { gameShown } from './world-shown';
 import { shoulderCalm } from './look-trial/shoulder-calm';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
@@ -1701,6 +1702,8 @@ export function createGameScene({
       if (holdPicture && (settingsChanged(getSettings()) || gameChanged(gameStore.getState()))) {
         still.invalidate();
       }
+      // The world starts once the game is shown (#353), checked before a held picture returns.
+      if (session.worldWaitsForShown && gameShown()) session.worldShown();
       if (!still.shouldDraw(holdPicture)) return;
       // Sample one input per client tick and send it with any unacknowledged ones.
       framePhases.begin('sim');

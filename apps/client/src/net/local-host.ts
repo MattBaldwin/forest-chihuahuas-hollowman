@@ -125,6 +125,11 @@ export interface LocalGameOptions {
     duelist?: DuelistOptions;
   };
   /**
+   * The world waits at tick 0 until the client lets it go (`setPaused(false)`, #353): nothing
+   * moves, strikes, burns down or counts behind the loading screen. Single player only.
+   */
+  startHeld?: boolean;
+  /**
    * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
    */
@@ -235,6 +240,7 @@ export class LocalGameHost {
     this.options = options;
     this.send = send;
     this.now = now;
+    this.paused = options.startHeld === true;
     this.reportTimings = reportTimings ?? null;
   }
 
