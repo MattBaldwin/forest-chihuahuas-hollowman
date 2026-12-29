@@ -555,6 +555,9 @@ export class CharacterView {
       spine.length === JOLT_BONES.length
     ) {
       this.mixer.update(0);
+      // (What the clips have just written they do not write again while it stays the same: put back to
+      // the pose it was built in, those bones would keep that one, and its blows start crooked.)
+      this.saveAnimatedPose();
       this.blows = new BlowBody(
         this.root,
         new LegRig(hips!, legs as unknown as LegRig['legs']),
