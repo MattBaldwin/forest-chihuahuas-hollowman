@@ -1,5 +1,6 @@
 import {
   Bone,
+  type Camera,
   Color,
   MathUtils,
   type Material,
@@ -10,9 +11,11 @@ import {
   PropertyBinding,
   Quaternion,
   Skeleton,
+  type Scene,
   type SkinnedMesh,
   SphereGeometry,
   Vector3,
+  type WebGLRenderer,
 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import {
@@ -30,7 +33,7 @@ import type { Body } from './body';
 import { fitFalls, type Lies } from './falls';
 import { Lying } from './lying';
 import { felled } from './fighting';
-import { eyesLit } from './painted';
+import { type EyeShine, eyesLit } from './painted';
 import { BodyMesh, putAway, Soles } from './player';
 
 /** Whose bone each joint of the sculpted Hollowed goes with. */
@@ -204,6 +207,40 @@ export function fitHollowed(source: Object3D, body: Body): SkinnedMesh['skeleton
   );
 }
 
+/**
+ * The light in their eyes as their own surface draws it (`painted.ts`). One for all of them: whoever is
+ * drawn next puts their own eyes in, and each has a material of its own, which is sent for each.
+ */
+export const coldShine = (): EyeShine => ({
+  eyes: [new Vector3(), new Vector3()],
+  color: new Color(0),
+  size: 0.0062,
+  blink: { value: 0 },
+});
+export const COLD_SHINE = coldShine();
+
+/** From so near the surface's own light is all of it, and from so far the point of light is (metres). */
+const NEAR = 2.5;
+const FAR = 5;
+/** How much of its size the point of light has, seen from `far` off. */
+export const pointOf = (far: number): number => MathUtils.smoothstep(far, NEAR, FAR);
+
+/** Puts the light of a surface where this eye is. (It has only the one: the other socket is empty.) */
+export function shineFrom(shine: EyeShine, eye: Mesh<SphereGeometry, MeshBasicMaterial>): void {
+  for (const at of shine.eyes) at.setFromMatrixPosition(eye.matrixWorld);
+  shine.color.copy(eye.material.color).multiplyScalar(eye.visible ? 0.55 : 0);
+}
+
+/** Its body, which brings its own eye along. */
+class HollowedMesh extends BodyMesh {
+  private eye?: ColdEye;
+  override onBeforeRender(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
+    super.onBeforeRender(renderer, scene, camera);
+    this.eye ??= this.parent?.getObjectByName('cold-eye') as ColdEye | undefined;
+    if (this.eye) shineFrom(COLD_SHINE, this.eye);
+  }
+}
+
 /** How big the cold light in its eyes is (metres), and how little of the picture it may ever fill. */
 const EYE = 0.007;
 const FAINTEST = 0.0026;
@@ -243,7 +280,7 @@ class ColdEye extends Mesh<SphereGeometry, MeshBasicMaterial> {
   override onBeforeRender: Mesh['onBeforeRender'] = (_renderer, _scene, camera) => {
     const at = here.setFromMatrixPosition(this.matrixWorld);
     const far = at.distanceTo(eyeAt.setFromMatrixPosition(camera.matrixWorld));
-    const size = Math.max(EYE, FAINTEST * Math.min(far, 25));
+    const size = Math.max(EYE, FAINTEST * Math.min(far, 25)) * Math.max(pointOf(far), 1e-3);
     this.matrixWorld.makeScale(size, size, size).setPosition(at);
   };
 }
@@ -311,7 +348,7 @@ export function hollowedRig(
   const source = clone(from.source);
   putAway(source);
   const skeleton = fitHollowed(source, body);
-  const mesh = new BodyMesh(body.geometry, material);
+  const mesh = new HollowedMesh(body.geometry, material);
   mesh.name = 'NewHollowed';
   mesh.frustumCulled = false;
   mesh.bind(skeleton, new Matrix4());

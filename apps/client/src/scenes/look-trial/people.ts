@@ -8,7 +8,7 @@ import { standOn } from './footing';
 import color from './hollowed-standing-color.ktx2?url';
 import relief from './hollowed-standing-normal.ktx2?url';
 import url from './hollowed-standing.bin?url';
-import { coldLight, hollowedRig, shineCold } from './hollowed-rig';
+import { COLD_SHINE, coldLight, hollowedRig, shineCold } from './hollowed-rig';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
 import { TrialPlayer } from './player';
 import { openAir } from './uniforms-open';
@@ -47,7 +47,7 @@ export class NewPeople {
     this.players = dressed;
     this.body = body;
     this.open = open;
-    const material = paintedMaterial(paint);
+    const material = paintedMaterial(paint, {}, 1, COLD_SHINE);
     material.name = 'new-hollowed';
     this.own = { player, material, paint };
     const rig = hollowedRig(rigs.FEMININE, body, material, this.light);

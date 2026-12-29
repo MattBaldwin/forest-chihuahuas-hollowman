@@ -700,6 +700,28 @@ describe("the look trial's player in motion", () => {
     }
   });
 
+  it.each([
+    [60, 3],
+    [60, 7],
+    [120, 7],
+  ])(
+    'kicks no leg out behind when a turn of %i° ends at a woodpile (step %i of 8)',
+    async (deg, k) => {
+      const at = 1.5 + k / 12;
+      ground = () => 0;
+      standOn(ground);
+      const turns = cornering(at, MathUtils.degToRad(deg), 3.6);
+      const seen = await led(at + 1.2, 'WALK', (t) =>
+        t > at + 0.35 ? { ...turns(t), speed: 0, gait: 0 } : turns(t),
+      );
+      // A jog's own heels come up to 26 cm; on a body that had just come round and stood it was 45.
+      const high = seen
+        .filter((s) => s.at > at)
+        .map((s) => Math.max(...s.feet.map((f, i) => Math.min(f.y, s.heels[i]!.y))));
+      expect(Math.max(...high)).toBeLessThan(0.27);
+    },
+  );
+
   it('keeps the pack on the back at a sprint, but not nailed to it', async () => {
     const off = (await led(3, 'SPRINT', () => ({ speed: 6, yaw: 0 }))).map((s) => s.pack);
     expect(Math.max(...off)).toBeLessThan(0.03);

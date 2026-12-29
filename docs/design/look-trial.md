@@ -128,6 +128,7 @@ What went wrong, so it doesn't again:
 - **To smooth skin between two fixed edges, repeat small steps weighted by a mask.** Smoothing the whole head and blending that in only moved the bags under the eyes.
 - **Cloth that swings must not leave its shade behind.** `bake(swings=…)` leaves the shirt out while the trousers' shade is baked. With it in, the thighs were black wherever the hem lifted.
 - **Lay colour in few large areas with ragged edges.** A straight cut between two coats reads as a costume, and small patches break a small animal up against the ground.
+- **A point's four weights must add up to exactly 255 of 255** (`inBytes` in `pack.ts`). Rounded each for itself, they were off by one in many points, which scales the point about the figure's origin: up to 4 mm at a hand, another way than its neighbour. That was the serrated outline of hands, straps and collars, not the sculpt.
 - **A finger folds as well as its weights do.** Weights taken from the nearest bone change from one point to the next, and a closed fist showed torn edges on every joint, however many triangles it got. `bent` in `player.py` passes each finger's weight on evenly over its joints.
 - **Pin cloth at every torn edge.** A shirt with a hole in it slides down out of the hole.
 - **Paint folds and dirt in steps with an edge.** Smooth noise reads as blur beside the forest's cut-out shapes.

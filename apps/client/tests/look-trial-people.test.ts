@@ -25,7 +25,12 @@ import { createFlashlightModel } from '../src/engine/lighting/flashlight-model';
 import { readBody } from '../src/scenes/look-trial/body';
 import { followFights } from '../src/scenes/look-trial/fighting';
 import { standOn } from '../src/scenes/look-trial/footing';
-import { coldLight, hollowedRig, shineCold } from '../src/scenes/look-trial/hollowed-rig';
+import {
+  COLD_SHINE,
+  coldLight,
+  hollowedRig,
+  shineCold,
+} from '../src/scenes/look-trial/hollowed-rig';
 import { newPeople } from '../src/scenes/look-trial/people';
 import { paintedMaterial } from '../src/scenes/look-trial/painted';
 import { GRIP, TrialPlayer } from '../src/scenes/look-trial/player';
@@ -175,6 +180,58 @@ describe('the new people in play (#326)', () => {
     live(0.5, { action: 'DEFEATED' });
     live(0.4, {});
     expect(head()).toBeGreaterThan(1.3);
+  });
+
+  it('lies and sits on the ground with a shade under all of it, and breathes', () => {
+    const { view, live } = stand(rigs.player);
+    let shades!: InstancedMesh;
+    view.root.traverse((o) => {
+      if ((o as InstancedMesh).isInstancedMesh) shades = o as InstancedMesh;
+    });
+    const under = () => {
+      const m = new Matrix4();
+      shades.getMatrixAt(5, m);
+      const hips = view.body.getObjectByName('Hips')!.getWorldPosition(new Vector3());
+      const at = new Vector3().setFromMatrixPosition(m);
+      return { dark: shades.instanceColor!.getX(5), off: Math.hypot(at.x - hips.x, at.z - hips.z) };
+    };
+    live(1, {});
+    expect(under().dark).toBe(0);
+    live(3, { action: 'DEFEATED' });
+    expect(under().dark).toBeGreaterThan(0.5);
+    expect(under().off).toBeLessThan(0.5);
+    // Its back rises and sinks, by a few centimetres, and it comes back to where it was.
+    const chest = () => view.body.getObjectByName('Neck')!.getWorldPosition(new Vector3());
+    const seen: Vector3[] = [];
+    for (let i = 0; i < 28; i++) {
+      live(0.1, { action: 'DEFEATED' });
+      seen.push(chest());
+    }
+    const moves = Math.max(...seen.map((v) => v.distanceTo(seen[0]!)));
+    expect(moves).toBeGreaterThan(0.012);
+    expect(moves).toBeLessThan(0.06);
+    expect(seen.at(-1)!.distanceTo(seen[0]!)).toBeLessThan(0.01);
+    // The finger that stirs comes back too, after many breaths, and doesn't curl a bit more each time.
+    const finger = () => {
+      let found!: Object3D;
+      view.body.traverse((o) => {
+        if (/^Index2R$/.test(o.name)) found = o;
+      });
+      return found.quaternion.clone();
+    };
+    const [before, turns] = [finger(), [] as number[]];
+    for (let i = 0; i < 224; i++) {
+      live(0.1, { action: 'DEFEATED' });
+      turns.push(finger().angleTo(before));
+    }
+    expect(Math.max(...turns)).toBeGreaterThan(0.1);
+    expect(Math.max(...turns)).toBeLessThan(0.45);
+    expect(Math.min(...turns.slice(-30))).toBeLessThan(0.02);
+    view.root.position.add(new Vector3(12, 3, 0));
+    live(0.3, {});
+    expect(under().dark).toBeGreaterThan(0.5);
+    live(2.5, {});
+    expect(under().dark).toBe(0);
   });
 
   it('at camp it wakes sitting, looks up, and stands; at once if it must', () => {
@@ -426,8 +483,21 @@ describe('the new people in play (#326)', () => {
     expect(at().distanceTo(was)).toBeLessThan(1e-6);
     const head = view.body.getObjectByName('Head')!.getWorldPosition(new Vector3());
     expect(was.distanceTo(head)).toBeLessThan(0.3);
+    // Near by, its own surface shines there, and the point of light is out of the way.
+    const body = view.body.getObjectByName('NewHollowed') as Mesh;
+    const draw = (o: Mesh) =>
+      o.onBeforeRender(...([null, null, camera] as unknown as Parameters<Mesh['onBeforeRender']>));
+    camera.position.copy(was).add(new Vector3(0, 0, -1.5));
+    camera.updateMatrixWorld();
+    draw(body);
+    draw(eye);
+    expect(COLD_SHINE.eyes[0].distanceTo(was)).toBeLessThan(1e-6);
+    expect(COLD_SHINE.color.g).toBeGreaterThan(0.5);
+    expect(new Vector3().setFromMatrixScale(eye.matrixWorld).x).toBeLessThan(1e-4);
     live(1, { action: 'DEFEATED' });
     expect(eyes()).toEqual([false]);
+    draw(body);
+    expect(COLD_SHINE.color.g).toBe(0);
     live(1, {});
     shineCold(light, 1);
     live(0.1, {});

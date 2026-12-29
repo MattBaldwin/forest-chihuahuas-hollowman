@@ -104,7 +104,11 @@ const CALM: readonly (readonly [string, string])[] = [
   float ltOut = length( ltEye ) / ltWide;
   float ltRing = smoothstep( 0.46, 0.70, ltOut ) * mix( 0.12, 1.0, smoothstep( 0.4, - 0.75, ltEye.y / ltWide ) );
   ltRing = mix( ltRing, 0.7, smoothstep( 5.0, 11.0, length( vViewPosition ) ) );
-  outgoingLight += ltShine * ltRing * smoothstep( 1.08, 0.86, ltOut ) * ( 1.0 - ltShut );`,
+  ltRing *= smoothstep( 1.08, 0.86, ltOut );
+  // The Hollowed's is no eyeshine but a light in the ball itself: brightest in the middle, and
+  // going out softly over the lids.
+  if ( ltFine < 1.5 ) ltRing = exp( - 1.3 * ltOut * ltOut ) + 0.16 * exp( - 0.16 * ltOut * ltOut );
+  outgoingLight += ltShine * ltRing * ( 1.0 - ltShut );`,
   ],
   // A lantern lights the side of a body that is turned to it and leaves the other to the moon; one
   // that stands behind somebody draws their outline on its side.
@@ -192,6 +196,9 @@ export function paintedMaterial(
   // A blink: the upper lid comes down over the ball, the fur's own colour and warmer towards its
   // edge. It closes on a dark line that hangs a little in the middle, as a lash line does.
   ltEye = vLtWorld - ( distance( vLtWorld, ltEyeA ) < distance( vLtWorld, ltEyeB ) ? ltEyeA : ltEyeB );
+  // The Hollowed's burns through the paint, pupil and all.
+  float ltBurns = min( 1.0, ltShine.g ) * exp( - 1.3 * dot( ltEye, ltEye ) / ( ltShineSize * ltShineSize ) );
+  if ( ltFine < 1.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, ltShine / max( ltShine.g, 0.001 ), ltBurns );
   if ( ltBlink > 0.0 ) {
     float ltAway = length( ltEye.xz ) / ltShineSize;
     float ltLid = ltEye.y / ltShineSize - mix( 1.02, - 0.78, ltBlink ) - 0.42 * ltBlink * ltAway * ltAway;

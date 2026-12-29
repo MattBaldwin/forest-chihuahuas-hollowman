@@ -445,16 +445,18 @@ export class BodyMesh extends SkinnedMesh {
  * under the whole body, and the feet seem to float on it. It goes as the boot lifts.
  *
  * By day two more join the boots to the body's shadow: in the sun's map a leg is two or three points
- * wide and blurs away. Without that map (Low) a last one stands in for the body's.
+ * wide and blurs away. Without that map (Low) another stands in for the body's. The last lies under
+ * whoever lies or sits on the ground: the game's own is under the feet, and the rest seemed to float.
  */
 export class Soles extends InstancedMesh {
   private feet: Object3D[] = [];
+  private trunk: Object3D[] = [];
   /** Where each boot stands, and how high its ankle is over the ground there. */
   private readonly casts = [new Vector3(), new Vector3()] as const;
 
   constructor() {
     const dark = contactShade();
-    super(new PlaneGeometry().rotateX(-Math.PI / 2), dark, 5);
+    super(new PlaneGeometry().rotateX(-Math.PI / 2), dark, 6);
     // Each character is given copies of its materials, but a copy loses its shader and would be a
     // program of its own. So this one stays, and shares the contact shadows' program.
     Object.defineProperty(this, 'material', { get: () => dark, set: () => {} });
@@ -480,10 +482,12 @@ export class Soles extends InstancedMesh {
   /** The bones are posed and placed by now: this comes after them among the model's children. */
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
-    if (!this.feet.length)
-      this.feet = ['Foot.L', 'Foot.R'].flatMap(
-        (name) => this.parent?.getObjectByName(PropertyBinding.sanitizeNodeName(name)) ?? [],
-      );
+    if (!this.feet.length) {
+      const find = (name: string) =>
+        this.parent?.getObjectByName(PropertyBinding.sanitizeNodeName(name)) ?? [];
+      this.feet = ['Foot.L', 'Foot.R'].flatMap(find);
+      this.trunk = ['Hips', 'Neck'].flatMap(find);
+    }
     this.matrixWorld.identity();
     // Someone who fades takes the dark under the feet along (`CharacterView.setOpacity`).
     this.there = (this.parent?.userData.opacity as number | undefined) ?? 1;
@@ -520,8 +524,10 @@ export class Soles extends InstancedMesh {
     // after step, they are no darker than one.
     const sun = T.ltSunDir.value;
     const [a, b] = this.casts;
-    // The soft shadow under the whole body gives way when both stand far apart (`CharacterView.footprint`).
-    if (this.parent) this.parent.userData.stance = Math.hypot(a.x - b.x, a.z - b.z) * down;
+    // The soft shadow under the whole body gives way when both stand far apart, and sooner with one of
+    // them in the air: its middle is halfway to that one, where nobody stands (`CharacterView.footprint`).
+    if (this.parent)
+      this.parent.userData.stance = Math.hypot(a.x - b.x, a.z - b.z) * (1.5 - 0.5 * down);
     const apart = Math.abs((a.x - b.x) * sun.z - (a.z - b.z) * sun.x) / Math.hypot(sun.x, sun.z);
     const alone = MathUtils.lerp(0.6, 1, MathUtils.smoothstep(apart, 0, STREAKS.leg.wide * 0.8));
     this.casts.forEach(({ x, y, z }, i) => {
@@ -531,8 +537,36 @@ export class Soles extends InstancedMesh {
       this.streak(i + 2, x + toes.x, z + toes.z, STREAKS.leg, alone * down);
     });
     this.streak(4, middle.x, middle.z, STREAKS.body, this.mapped ? 0 : 1);
+    if (this.trunk.length === 2) this.under(5, this.trunk[0]!, this.trunk[1]!);
     this.instanceMatrix.needsUpdate = true;
     this.instanceColor!.needsUpdate = true;
+  }
+
+  /** A patch from the seat to the shoulders, as far as they are down on the ground. */
+  private under(i: number, hips: Object3D, neck: Object3D): void {
+    ankle.setFromMatrixPosition(hips.matrixWorld);
+    toes.setFromMatrixPosition(neck.matrixWorld);
+    const down = 1 - MathUtils.smoothstep(ankle.y - underfoot(ankle.x, ankle.z), 0.2, 0.45);
+    this.setColorAt(i, shade.setScalar(0.75 * down * this.there));
+    if (!down) return;
+    const [dx, dz] = [toes.x - ankle.x, toes.z - ankle.z];
+    const long = Math.hypot(dx, dz) + 1.1;
+    const [x, z] = [ankle.x + dx / 2, ankle.z + dz / 2];
+    const yawed = Math.atan2(dx, dz);
+    const [cos, sin] = [Math.cos(yawed), Math.sin(yawed)];
+    const at = (across: number, along: number) =>
+      underfoot(x + cos * across + sin * along, z - sin * across + cos * along);
+    const slope = (at(0, long * 0.4) - at(0, -long * 0.4)) / (long * 0.8);
+    // Raised until the ground, sculpted finer than it, no longer stands through.
+    const level = at(0, 0);
+    let over = 0;
+    for (const across of [-0.6, -0.3, 0, 0.3, 0.6])
+      for (const along of [-0.4, -0.2, 0, 0.2, 0.4])
+        over = Math.max(over, at(across, along * long) - level - along * long * slope);
+    ankle.set(x, level + Math.min(over, 0.08) + 0.014, z);
+    tilt.setFromAxisAngle(Object3D.DEFAULT_UP, yawed);
+    tilt.multiply(yaw.setFromAxisAngle(ACROSS, -Math.atan(slope)));
+    this.setMatrixAt(i, sole.compose(ankle, tilt, up.set(1.5, 1, long)));
   }
 
   /** A long patch on the ground, away from the sun: from `from` to `to` metres off. */

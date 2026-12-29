@@ -84,6 +84,9 @@ interface Foot {
   over: number;
   /** Left standing by a hard turn that ended in a stop: there until it steps in under the body. */
   kept: boolean;
+  /** The first step out of a hard turn or into a sudden stop goes low (0 to 1), until it is down. */
+  low: number;
+  lowers: boolean;
 }
 
 /** Up from `a` to `b` and down again to `c`. */
@@ -129,6 +132,14 @@ const SHORTER = 0.4;
 const SOON = 0.5;
 /** Drawn along sideways, a foot stands until it is so far behind, and comes down so far ahead (metres). */
 const SIDLES = 0.11;
+/**
+ * The first step out of a hard turn, or as the body runs into something, goes no higher than about
+ * this (metres): at a jog a heel swings up behind, but on a body that has only just
+ * come round, or stands, that is a leg kicked out into the air.
+ */
+const SKIMS = 0.09;
+/** One breath of someone out cold (seconds). */
+const BREATH = 2.8;
 /** The least one foot passes beside the other (metres). */
 const APART = 0.13;
 
@@ -149,7 +160,17 @@ export class Carriage extends Bone {
   private readonly rising: Rising | null;
   private feet: Foot[] = [];
   private bones: Record<
-    'hips' | 'abdomen' | 'torso' | 'neck' | 'head' | 'left' | 'right' | 'arm' | 'forearm' | 'hand',
+    | 'hips'
+    | 'abdomen'
+    | 'torso'
+    | 'neck'
+    | 'head'
+    | 'left'
+    | 'right'
+    | 'arm'
+    | 'forearm'
+    | 'hand'
+    | 'other',
     Object3D
   > | null = null;
   private last = { x: 0, z: 0, yaw: 0, t: -1 };
@@ -264,6 +285,7 @@ export class Carriage extends Bone {
       this.carry!.hung();
       this.rest.lay(model, this.bones!.hips, dt);
       if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
+      else if (felled(model)) this.breathes(t);
       return;
     }
     const { hips } = this.bones!;
@@ -280,6 +302,18 @@ export class Carriage extends Bone {
     hips.parent!.updateMatrixWorld(true);
     this.rest.lay(model, this.bones!.hips, dt);
     if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
+  }
+
+  /** Down on the ground it is only out cold: its back rises and sinks, and a finger stirs now and then. */
+  private breathes(t: number): void {
+    const { torso, neck, other } = this.bones!;
+    const full = 0.5 - 0.5 * Math.cos((t * 2 * Math.PI) / BREATH);
+    torso.rotateX(-0.085 * full);
+    neck.rotateX(0.07 * full);
+    const stirs = Math.max(0, Math.sin((t * 2 * Math.PI) / (BREATH * 0.8))) ** 6;
+    for (const finger of other.children)
+      if (/^(Index|Middle)/.test(finger.name)) finger.rotateX(0.4 * stirs);
+    torso.updateMatrixWorld(true);
   }
 
   /** Whether it is getting up from the ground now; quicker if it is moving off or fights. */
@@ -324,6 +358,7 @@ export class Carriage extends Bone {
       arm: get(BONES.arm),
       forearm: get(BONES.forearm),
       hand: get(BONES.hand),
+      other: get('Hand.R'),
     };
     this.carry = new Carry({
       hips: this.bones.hips,
@@ -393,6 +428,8 @@ export class Carriage extends Bone {
       flat: 0,
       over: 0,
       kept: false,
+      low: 0,
+      lowers: false,
     }));
     this.runners = this.feet.map((f) => ({
       ankle: f.ankle,
@@ -544,7 +581,12 @@ export class Carriage extends Bone {
       )
     )
       this.sets();
+    // (It ran, and all at once it hardly moves.)
+    const stops = !fresh && this.pace > 2 && speed < 0.45 * this.pace;
     for (const f of feet) {
+      if (fresh) f.lowers = false;
+      else if (this.since < TIGHT || (stops && f.on < 0)) f.lowers = true;
+      f.low = fresh ? 0 : MathUtils.damp(f.low, Number(f.lowers || this.scurry.on), 22, dt);
       f.flat = MathUtils.clamp(f.flat + (this.scurry.on ? 12 : -8) * span, 0, 1);
       f.over *= Math.exp(-16 * span);
       if (!f.flat) continue;
@@ -842,6 +884,7 @@ export class Carriage extends Bone {
       const due = f.ankle.y + underfoot(f.drawn.x, f.drawn.z) - underfoot(f.ankle.x, f.ankle.z);
       f.over = f.drawn.y - due;
       f.kept = f.on >= 0;
+      f.lowers = true;
     }
     this.scurry.end();
   }
@@ -1027,6 +1070,7 @@ export class Carriage extends Bone {
       for (const p of points) p.sub(f.ankle).applyAxisAngle(UP, f.yaw).add(f.ankle);
       const p = points[low];
       if (f.on < 0) {
+        f.lowers = false;
         f.at.set(p.x + f.x, 0, p.z + f.z);
       } else {
         // Rolled from heel to ball, it stands where that end was drawn, not where its clip is by now.
@@ -1096,6 +1140,7 @@ export class Carriage extends Bone {
           f.ends[i]!.set(p.x + f.x, 0, p.z + f.z);
         }
         f.on = low;
+        f.lowers = false;
         f.at.copy(f.ends[low]);
       }
     }
@@ -1134,6 +1179,12 @@ export class Carriage extends Bone {
       knee.copy(end).applyMatrix4(f.foot.matrixWorld).sub(f.ankle).applyAxisAngle(UP, f.yaw);
       knee.add(f.drawn);
       lowest = Math.min(lowest, knee.y - underfoot(knee.x, knee.z));
+    }
+    if (f.on < 0 && lowest > SKIMS) {
+      const over = lowest - SKIMS;
+      const skims = (0.05 * Math.tanh(over / 0.05) - over) * f.low * share;
+      f.drawn.y += skims;
+      lowest += skims;
     }
     // Nor is one that stands far off the ground.
     const upright = this.held * (1 - this.crouched);

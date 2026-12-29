@@ -539,6 +539,9 @@ class Hollowed:
         a = np.degrees(np.arctan2(np.abs(og[:, 0]), og[:, 2] - 0.02))
         up = og[:, 1] - hairline(a) + 0.016 * (noise(og * np.array([38, 14, 38]), 81) - 0.5)
         bald = 0.75 * fbm(og * np.array([26, 15, 26]), 88, 2) + 0.25 * smooth(1.60, 1.70, og[:, 1])  # it has come out in handfuls, most from the crown
+        if self.tag == "sitting":  # above the chair's back only his crown and nape show: there it is whole
+            behind = smooth(0.02, -0.03, og[:, 2])
+            up, bald = up + 0.030 * behind, bald - 0.30 * behind
         F = [f for f in (tuple(p.vertices) for p in skin.data.polygons) if max(f) < self.outer and up[list(f)].min() > 0.004 and self.broken[list(f)].min() > 0.05 and bald[list(f)].max() < 0.53]
         cap = make("cap", q, F)
         ids = np.unique(np.concatenate([np.asarray(f) for f in F]))
@@ -730,10 +733,18 @@ class Hollowed:
         set_points(b, q)
         front = Scalp(b)
         T = []
-        for i in range(5):  # laces, straight across from hook to hook: crossed ones read as letters
-            t = i / 4
-            a, e = (front.on([0.218 + s * (0.021 if tag == "standing" else 0.029), 0.092 + 0.092 * t + 0.003 * s * (-1) ** i, 0.097 - 0.055 * t])[0] for s in (1, -1))
-            T.append(rope([front.outside(a + (e - a) * u + np.array([0, 0, 0.012 * u * (1 - u) * 4]), 0.0020 if tag == "standing" else 0.0034) for u in ((0, 0.5, 1) if tag == "standing" else (0, 0.3, 0.7, 1))], 0.0030, 3))
+        if tag == "standing":
+            for i in range(5):  # laces, straight across from hook to hook: crossed ones read as letters
+                t = i / 4
+                a, e = (front.on([0.218 + s * (0.021 if tag == "standing" else 0.029), 0.092 + 0.092 * t + 0.003 * s * (-1) ** i, 0.097 - 0.055 * t])[0] for s in (1, -1))
+                T.append(rope([front.outside(a + (e - a) * u + np.array([0, 0, 0.012 * u * (1 - u) * 4]), 0.0020 if tag == "standing" else 0.0034) for u in ((0, 0.5, 1) if tag == "standing" else (0, 0.3, 0.7, 1))], 0.0030, 3))
+        else:  # laced crosswise and close, up to a knot: far apart, the crosses read as letters
+            hook = lambda i, s: np.array([0.218 + s * 0.024, 0.086 + 0.0185 * i, 0.099 - 0.0110 * i])
+            on = lambda q, lift: (lambda at, n: at + n * lift)(*front.on(q))
+            wind = lambda a, b, lift: rope([on(a + (b - a) * u, lift) for u in (0, 0.5, 1)], 0.0028, 3)
+            for i in range(6):
+                T += [wind(hook(i, -1), hook(i + 1, 1), 0.0018), wind(hook(i, 1), hook(i + 1, -1), 0.0036)]
+            T += [wind(hook(0, -1), hook(0, 1), 0.0010), wind(hook(6, -1), hook(6, 1), 0.0028)]
         if tag == "standing":  # a loose end; sitting, it hung straight and split the boot in two
             T.append(tube([np.array([0.232, 0.17, 0.078]) + np.array([0.012 * u, -0.12 * u, 0.05 * np.sin(2.2 * u)]) for u in np.linspace(0, 1, 6)], 0.0026, 3))
         l = strip_object("laces-low", T, lambda i: ROW["lace"], len(ROWS))
@@ -803,7 +814,8 @@ class Hollowed:
             "jacket": ("#5b7f8c", "#a9c0ba", "#22333d", "#4a3a2c"),
             "shirt": ("#bfb294", "#ded3b4", "#6d5d46", "#5d4a36"),
             "trousers": ("#6a5a48", "#9c8a70", "#2a211a", "#3a2d22"),
-            "boot": ("#3f2d21", "#6b4c33", "#17100c", "#2b2018"),
+            # (In the shade under a chair the darker leather was a black tube.)
+            "boot": ("#5f4431", "#916a48", "#281b13", "#43301f") if self.tag == "sitting" else ("#3f2d21", "#6b4c33", "#17100c", "#2b2018"),
         }["jacket" if kind == "collar" else kind]
         c = np.tile(rgb(base), (len(q), 1))
         c = blend(c, rgb(light), 0.22 * smooth(0.35, 0.8, fbm(og * 13, 50)))
@@ -965,7 +977,7 @@ SITTING = {
 }
 # limb: (upper bone, lower bone, end bone, where the joint and the end go, where the end points, twist)
 SEATED = (
-    ("arm.l", "fore.l", "hand.l", (0.292, 0.706, -0.105), (0.286, 0.684, 0.158), (0.0, -0.20, 1), 80),
+    ("arm.l", "fore.l", "hand.l", (0.292, 0.700, -0.105), (0.284, 0.670, 0.158), (0.0, -0.34, 1), 80),
     ("arm.r", "fore.r", "hand.r", (-0.335, 0.725, -0.115), (-0.395, 0.480, 0.020), (-0.02, -1, 0.16), -30),
     ("thigh.l", "shin.l", "foot.l", (0.165, 0.450, 0.335), (0.185, 0.085, 0.375), 8, 0),
     ("thigh.r", "shin.r", "foot.r", (-0.150, 0.450, 0.340), (-0.165, 0.080, 0.315), -16, 0),

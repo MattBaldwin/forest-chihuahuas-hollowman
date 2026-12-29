@@ -2,6 +2,7 @@ import {
   type AnimationClip,
   AnimationMixer,
   MathUtils,
+  Matrix4,
   type Object3D,
   PropertyBinding,
   Quaternion,
@@ -18,6 +19,8 @@ type At = readonly [x: number, y: number, z: number];
 /** A pose on the way up, in the model's own space (metres; it faces +z, its left is +x). */
 interface Way {
   readonly hips: readonly [y: number, z: number];
+  /** How far all of it is turned to its left, about the hips (radians). */
+  readonly turned?: number;
   /** How far each bends forward from standing, on top of those under it (radians). */
   readonly leans: Readonly<Record<'Hips' | 'Abdomen' | 'Torso' | 'Neck' | 'Head', number>>;
   /** Where ankles and wrists are, where knees and elbows point, and feet and hands. */
@@ -105,27 +108,32 @@ const STEP: Way = {
     R: CRAWL.arms.R,
   },
 };
-/** Sat on the ground with its knees up, a hand beside it and the chin down: how it wakes at camp. */
+/**
+ * Sat on the ground, a hand beside it and the chin down: how it wakes at camp. The camera is behind it,
+ * so it sits half turned, one knee up and the other leg lying: from straight behind it was a bundle
+ * without legs.
+ */
 const SAT: Way = {
   hips: [0.16, -0.2],
+  turned: 0.7,
   leans: { Hips: -0.22, Abdomen: 0.3, Torso: 0.24, Neck: 0.16, Head: 0.16 },
   legs: {
     L: [
-      [0.17, 0.1, 0.34],
-      [0.25, 1, 0.3],
-      [0.2, -0.35, 1],
+      [0.2, 0.09, 0.36],
+      [1, 0.45, 0.3],
+      [0.7, -0.3, 0.7],
     ],
     R: [
-      [-0.16, 0.1, 0.42],
-      [-0.25, 1, 0.3],
-      [-0.2, -0.35, 1],
+      [-0.13, 0.1, 0.4],
+      [-0.1, 1, 0.3],
+      [-0.1, -0.35, 1],
     ],
   },
   arms: {
     L: [
-      [0.2, 0.5, 0.2],
-      [0.9, -0.3, -0.3],
-      [-0.1, -0.5, 1],
+      [0.34, 0.34, 0.24],
+      [0.9, -0.1, -0.5],
+      [0, -0.5, 1],
     ],
     R: [
       [-0.4, 0.1, -0.3],
@@ -142,27 +150,28 @@ const LOOKS: Way = {
 /** Its weight comes forward over a foot drawn in under it, off the hand on the ground. */
 const PUSHES: Way = {
   hips: [0.34, -0.12],
+  turned: 0.4,
   leans: { Hips: 0.45, Abdomen: 0.24, Torso: 0.16, Neck: -0.1, Head: -0.2 },
   legs: {
     L: [
-      [0.16, 0.1, 0.26],
-      [0.25, 0.6, 1],
-      [0.2, -0.35, 1],
+      [0.12, 0.1, 0.26],
+      [0.12, 0.6, 1],
+      [0.12, -0.35, 1],
     ],
     R: [
-      [-0.14, 0.12, 0],
-      [-0.3, 0.3, 1],
-      [-0.15, -0.6, 0.8],
+      [-0.11, 0.12, 0],
+      [-0.1, 0.3, 1],
+      [-0.08, -0.6, 0.8],
     ],
   },
   arms: {
     L: [
-      [0.2, 0.56, 0.36],
+      [0.17, 0.56, 0.36],
       [0.9, -0.1, -0.4],
       [-0.1, -0.6, 0.8],
     ],
     R: [
-      [-0.4, 0.1, -0.02],
+      [-0.38, 0.1, -0.02],
       [-0.5, 0.3, -0.8],
       [-0.4, -0.4, 0.6],
     ],
@@ -171,27 +180,28 @@ const PUSHES: Way = {
 /** Half up, a hand on that knee. */
 const HALF: Way = {
   hips: [0.62, -0.06],
+  turned: 0.15,
   leans: { Hips: 0.5, Abdomen: 0.2, Torso: 0.12, Neck: -0.12, Head: -0.22 },
   legs: {
     L: [
-      [0.14, 0.1, 0.22],
-      [0.15, 0.4, 1],
-      [0.18, -0.35, 1],
+      [0.11, 0.1, 0.22],
+      [0.06, 0.4, 1],
+      [0.1, -0.35, 1],
     ],
     R: [
-      [-0.13, 0.1, 0.02],
-      [-0.15, 0.4, 1],
-      [-0.15, -0.35, 1],
+      [-0.1, 0.1, 0.02],
+      [-0.06, 0.4, 1],
+      [-0.08, -0.35, 1],
     ],
   },
   arms: {
     L: [
-      [0.2, 0.62, 0.36],
+      [0.17, 0.62, 0.36],
       [0.9, 0, -0.5],
       [-0.1, -0.7, 0.7],
     ],
     R: [
-      [-0.36, 0.5, 0.12],
+      [-0.34, 0.5, 0.12],
       [-0.6, 0, -0.8],
       [0, -0.9, 0.4],
     ],
@@ -245,11 +255,18 @@ export function waysUp(source: Object3D, fall: AnimationClip): readonly [WayUp, 
   mixer.uncacheRoot(source);
 
   const place = (o: Object3D) => new Vector3().setFromMatrixPosition(o.matrixWorld);
-  const model = source.matrixWorld;
-  const solve = ({ hips, leans, legs, arms }: Way): Pose => {
+  const solve = ({ hips, turned: left = 0, leans, legs, arms }: Way): Pose => {
     put(stands);
+    const about = new Matrix4().makeRotationY(left);
+    about.setPosition(
+      new Vector3(0, 0, hips[1]).sub(new Vector3(0, 0, hips[1]).applyMatrix4(about)),
+    );
+    const model = about.premultiply(source.matrixWorld);
+    const facing = new Quaternion().setFromAxisAngle(UP, left);
+    const across = ACROSS.clone().applyQuaternion(facing);
     const lean = (b: Object3D, by: number) => {
-      const turn = new Quaternion().setFromAxisAngle(ACROSS, by);
+      const turn = new Quaternion().setFromAxisAngle(across, by);
+      if (b === bone('Hips')) turn.multiply(facing);
       const own = b.getWorldQuaternion(new Quaternion()).premultiply(turn);
       b.quaternion.copy(b.parent!.getWorldQuaternion(new Quaternion()).invert().multiply(own));
       b.updateMatrixWorld(true);
@@ -410,3 +427,4 @@ const ankle = new Vector3();
 const turned = new Quaternion();
 
 const ACROSS = new Vector3(1, 0, 0);
+const UP = new Vector3(0, 1, 0);

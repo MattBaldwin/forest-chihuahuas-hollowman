@@ -1378,6 +1378,8 @@ if __name__ == "__main__":
         if k == "hands":
             set_points(o, H.dress(painted(o, "plain"), H.weights(painted(o, "orig"))))
         low = bake.lighten(o, TRIS[k], k + "-low", spare(o, k))
+        if k == "hands":
+            bake.unfold(low)
         set_points(o, fine)
         return low
 

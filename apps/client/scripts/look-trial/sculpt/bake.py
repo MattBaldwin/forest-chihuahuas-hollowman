@@ -32,6 +32,30 @@ def lighten(o, triangles, name, spare=None):
     return low
 
 
+def unfold(o):
+    """Takes out every triangle that faces away from those round it, by its shortest edge. Collapsed at
+    random, a sliver sometimes ends up folded in among its neighbours: its shade is a dark line on bare skin."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    before = len(bm.faces)
+    while True:
+        bm.normal_update()
+        worst, least = None, 0.2
+        for f in bm.faces:
+            beside = [g for e in f.edges for g in e.link_faces if g is not f]
+            if len(beside) == 3:
+                round_it = sum((g.normal * g.calc_area() for g in beside), Vector()).normalized()
+                if round_it.dot(f.normal) < least:
+                    worst, least = f, round_it.dot(f.normal)
+        if worst is None or before - len(bm.faces) > 60:
+            break
+        bmesh.ops.collapse(bm, edges=[min(worst.edges, key=lambda e: e.calc_length())])
+    print(f"{o.name}: {before - len(bm.faces)} triangles went with its folds")
+    bm.to_mesh(o.data)
+    bm.free()
+    o.data.shade_smooth()
+
+
 def _image(name, size, colour):
     im = bpy.data.images.new(name, size, size, alpha=True, float_buffer=True)
     im.colorspace_settings.name = "Non-Color"

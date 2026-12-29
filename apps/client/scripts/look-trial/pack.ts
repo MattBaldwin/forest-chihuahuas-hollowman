@@ -88,6 +88,21 @@ export function onOnePiece(
 }
 
 /**
+ * A point's weights as bytes that add up to 255 again. Rounded each for itself they are off by one or
+ * two, and that much too large or too small the point is drawn about the figure's origin: 4 mm at a
+ * hand, another way than its neighbours, which makes teeth of every smooth outline.
+ */
+export function inBytes(weights: readonly number[]): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0) || 1;
+  const exact = weights.map((v) => (v / sum) * 255);
+  const out = exact.map(Math.floor);
+  const rest = exact.map((v, i) => [v - out[i]!, i] as const).sort((a, b) => b[0] - a[0]);
+  for (let left = 255 - out.reduce((a, b) => a + b, 0), i = 0; left > 0; left--, i++)
+    out[rest[i]![1]]!++;
+  return out;
+}
+
+/**
  * Writes `src/scenes/look-trial/<name>.bin`, read by `body.ts`: quantized blocks, the full index,
  * a lighter one to draw from a distance, for some a third one for a small picture, and a coarse one
  * for shadow maps, where only the outline shows. All use the same vertices. Returns every triangle
@@ -179,7 +194,8 @@ export function writeBody(
     o += 2;
   }
   for (const v of out.joints) view.setUint8(o++, v);
-  for (const v of out.weights) view.setUint8(o++, Math.round(v * 255));
+  for (let i = 0; i < out.weights.length; i += 4)
+    for (const v of inBytes(out.weights.slice(i, i + 4))) view.setUint8(o++, v);
   for (const v of [...index, ...under]) {
     view.setUint16(o, v, true);
     o += 2;
