@@ -1,4 +1,6 @@
-import { BoxGeometry, PerspectiveCamera, Sphere, Vector3 } from 'three';
+import { readFileSync } from 'node:fs';
+import { PerspectiveCamera, Sphere, Texture, Vector3 } from 'three';
+import { readBody } from '../src/scenes/look-trial/body';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import type { LookTrial } from '../src/scenes/look-trial/look-trial';
@@ -28,11 +30,22 @@ interface Plants extends Omit<Scatter, 'rows' | 'near' | 'sun' | 'goal'> {
 let plants: Plants;
 beforeAll(async () => {
   const { LookTrial: Trial } = await import('../src/scenes/look-trial/look-trial');
-  const still = () => new BoxGeometry();
+  // The real figures (#327), as look-trial-whole.test.ts builds them.
+  const still = (name: string) => ({
+    shape: readBody(
+      new Uint8Array(readFileSync(new URL(`../src/scenes/look-trial/${name}.bin`, import.meta.url)))
+        .buffer,
+    ).geometry,
+    paint: { color: new Texture(), relief: new Texture() },
+  });
   const trial: LookTrial = new Trial(
     QUALITY_PRESETS.MEDIUM,
     { dispose: () => undefined } as never,
-    { standing: still(), sitting: still(), guardian: still() },
+    {
+      standing: still('hollowed-standing'),
+      sitting: still('hollowed-sitting'),
+      guardian: still('guardian'),
+    },
   );
   ({ plants } = trial as unknown as { plants: Plants });
 }, 60_000);
