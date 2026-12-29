@@ -188,6 +188,28 @@
   display: block;
 }
 
+/*
+ * #397, the owner: an edge marker (the deadfall out of view) read as marking the wooden figure
+ * it happened to stand over. On the edge the disc and its arrow are one pointer, the point of a
+ * drop aimed out of the frame (its base under the disc, in full colour), and the disc has no glow
+ * on the world: a way to go, not a thing here. The point reaches 32 px from the disc's middle, as
+ * the arrow did, so the label keeps its room.
+ */
+.marker[data-edge='true'] .badge {
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 55%),
+    0 4px 14px rgb(0 0 0 / 60%);
+}
+
+.marker[data-edge='true'] .arrow::before {
+  right: 0;
+  margin-top: -10px;
+  border-left-width: 17px;
+  border-top-width: 10px;
+  border-bottom-width: 10px;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 85%));
+}
+
 /* 10 px clear of the disc and its arrow (`EDGE_LABEL_OFFSET`; #397 blind review, rule 6). */
 .marker[data-edge='true'] .label {
   top: 29px;
