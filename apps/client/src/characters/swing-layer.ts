@@ -769,9 +769,19 @@ export class SwingLayer {
       // As far drawn back as it was, though the blow now lands sooner or later (the body turned): by
       // the time alone it stood still, and then leapt into the coil.
       if (!now && !this.follows) this.time *= this.loaded / loaded;
-    } else if (open && !this.known && t && t.after + this.late > this.after)
+      this.waitsFor = 0;
+    } else if (open && !this.known && t && t.after + this.late > this.after) {
       // (Walked past, they come into it later than it looked: it takes that long, and does not wait.)
+      this.waitsFor += t.after + this.late - this.after;
       this.after = t.after + this.late;
+    } else if (this.known && this.waitsFor > 0) {
+      // The word of it is there already: it lands now.
+      if (this.time < this.contact) {
+        this.after -= this.waitsFor;
+        this.time = Math.min(this.time, this.contact);
+      }
+      this.waitsFor = 0;
+    }
     if (open || now) {
       const rate = t && this.time >= this.loaded ? REACH_RATE : COIL_REACH_RATE;
       const reach = t ? reachFor(this.touchesFor(t), t.distance) : FREE_REACH;
@@ -796,6 +806,9 @@ export class SwingLayer {
         dt,
       );
   }
+
+  /** So much longer it takes than it set out to, as they come into it later (s). */
+  private waitsFor = 0;
 
   /** What is left to go round to the last of those in its way (rad). */
   private get toOthers(): number {
