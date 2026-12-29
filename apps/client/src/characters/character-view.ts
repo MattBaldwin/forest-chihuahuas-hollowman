@@ -750,6 +750,11 @@ export class CharacterView {
     this.swings?.expectHit();
   }
 
+  /** It stands in the pause of a hit, and will go on round from there. */
+  get staysOnHit(): boolean {
+    return this.blows?.staysOnHit === true;
+  }
+
   /** Its weapon still has a blow to land on whom it is not aimed at: asked for frame by frame. */
   goesOnTo(trunk: Trunk): void {
     this.due ??= trunk;

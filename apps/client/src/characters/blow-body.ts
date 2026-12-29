@@ -166,7 +166,7 @@ const SWEEPS = 0.45;
 const STRETCHED = 0.95;
 /** ... and that far so long after it has touched the first (s). */
 const STRETCHES_IN = 0.07;
-const DRIVES = 0.16;
+const DRIVES = 0.24;
 /** The arm goes round no further than this from the chest: to its own side, and across it (rad). */
 const ARM_BACK = -100 * D;
 const ARM_ACROSS = 68 * D;
@@ -452,6 +452,11 @@ export class BlowBody {
   /** It is on its way round from the first it hit to others in its way. */
   get goesOnRound(): boolean {
     return this.on && this.round !== 0 && this.since >= 0 && this.since < this.through;
+  }
+
+  /** It stands still on the first it hit, and has others to go on to. */
+  get staysOnHit(): boolean {
+    return this.on && this.round !== 0 && this.since === 0;
   }
 
   /** It has landed, and is on its way through whom it hit or on from there. */
