@@ -1,6 +1,6 @@
 /**
- * The held flashlight (#28, owner feedback on #132 and #211): a flashlight in a hand (the right, unless it holds a weapon) and
- * an arm that raises and aims it, layered over whatever locomotion clip is playing.
+ * The held flashlight (#28, owner feedback on #132 and #211): a flashlight in a hand (the player's
+ * left: the right one strikes) and an arm that raises and aims it, layered over whatever locomotion clip is playing.
  *
  * It works on any rig with the shared skeleton's bone names (both body frames from #136), and on
  * local and remote players alike: it only needs the aim direction. Each frame, after the mixer has
@@ -31,7 +31,7 @@ import {
 import type { FlashlightModel } from '../engine/lighting/flashlight-model';
 import { solveTwoBone } from './ik';
 
-/** Which hand holds it: the right, unless that holds a weapon (#310). */
+/** Which hand holds it (`PlayerFlashlight.side`). */
 export type HoldSide = 'L' | 'R';
 
 /** Bone names on the shared player skeleton (Quaternius naming, both bodies). */

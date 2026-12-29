@@ -31,6 +31,7 @@ const CASES = BODY_FRAMES.flatMap((frame) =>
 async function play(c: (typeof CASES)[number], fps: number) {
   const stage = await fightStage({
     weapon: c.weapon,
+    health: 35,
     fps,
     foes: [{ ahead: c.ahead, right: 0 }],
     appearance: { ...DEFAULT_APPEARANCE, bodyFrame: c.frame },

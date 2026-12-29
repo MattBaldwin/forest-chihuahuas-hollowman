@@ -42,6 +42,8 @@ export interface Stage {
   /** Where the enemies stand (m ahead of the player, and to the right). */
   foes: { ahead: number; right: number }[];
   foe?: string;
+  /** The target's: how hard a hit reads, and how long its pause is, goes by it. */
+  health?: number;
   appearance?: Appearance;
   weapon?: string | null;
   fps?: number;
@@ -71,6 +73,7 @@ export async function fightStage(stage: Stage) {
     fps = 30,
     assist = false,
     simContent,
+    health = 1000,
   } = stage;
   const rigs = {
     MASCULINE: await loadRealRig('MASCULINE'),
@@ -92,7 +95,7 @@ export async function fightStage(stage: Stage) {
       staticWorld: FLAT_GROUND,
       ...(weapon ? { starterKit: [{ itemId: weapon, count: 1 }] } : {}),
       sparring: {
-        targetHealth: 1000,
+        targetHealth: health,
         targetAhead: foes[0]!.ahead,
         others: foes.slice(1),
         ...(foe ? { foe } : {}),
