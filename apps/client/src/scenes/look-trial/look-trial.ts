@@ -22,7 +22,6 @@ import {
   type MeshStandardMaterial,
   type InstancedMesh,
   type Object3D,
-  type PointLight,
   type SpotLight,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -1982,8 +1981,11 @@ export class LookTrial {
     const visit = (o: Object3D) => {
       if (!o.visible || o === this.plants.root) return;
       const { geometry, isInstancedMesh, count } = o as InstancedMesh;
-      const { isSpotLight, isPointLight } = o as SpotLight & PointLight;
-      if ((isSpotLight || isPointLight) && o.castShadow) this.plants.lamp = this.shadows;
+      const light = o as SpotLight;
+      // A lamp that is out draws no shadows (`scene-lighting`): nothing then counts for it. A fire's
+      // shadows, six pictures of them, are of people only: no plant is in them.
+      if (light.isSpotLight && light.castShadow && light.shadow.autoUpdate)
+        this.plants.lamp = this.shadows;
       if ((o as Mesh).isMesh && geometry && o.layers.mask) {
         const n = isInstancedMesh ? count : 1;
         const all = triangles(geometry);
