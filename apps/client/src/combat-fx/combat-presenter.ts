@@ -154,7 +154,14 @@ const PIECE_LIFE = 40;
 const THROWN = 3.2;
 const THROWN_UP = 0.9;
 const DROP_SPEED = 3.2;
-const GROUND_DARKEN = 0.32;
+/**
+ * Blood on the ground against its colour: little darker, as moonlight and firelight each take
+ * some of it. A third of it was black in either (#310).
+ */
+const GROUND_SHADE = 0.8;
+/** A pool comes out from under a body once it has fallen, and goes on spreading (s). */
+const POOL_AFTER = 0.9;
+const POOL_SPREADS = 9;
 /**
  * A wound's spray: a short cone (half-angle, rad) glancing off the struck surface, droplets that live
  * at most `DROP_LIFE` s (a quick, readable impact, not a shower), and a mist puff at the wound.
@@ -447,7 +454,7 @@ export class CombatPresenter {
       normalScale: new Vector2(0.35, 0.35),
       transparent: true,
       depthWrite: false,
-      roughness: 0.8,
+      roughness: 0.85,
       metalness: 0,
       // A flat pool at a grazing angle otherwise mirrors the pale fog and sky and reads as milk.
       envMapIntensity: 0.2,
@@ -944,7 +951,9 @@ export class CombatPresenter {
     if (t.pool > 0) {
       const p = fighter.root.position;
       // The pool spreads from under the body once it has fallen.
-      this.decals.add(p.x, p.z, t.pool, this.groundColor(fighter.gore.bloodColor), 0, 2.4, 0.9);
+      const color = this.groundColor(fighter.gore.bloodColor);
+      const yaw = this.random() * Math.PI * 2;
+      this.decals.add(p.x, p.z, t.pool, color, yaw, POOL_SPREADS, POOL_AFTER);
     }
     if (t.body === 'CUT_AWAY' && id === this.options.localId() && this.overlay) this.overlayT = 0;
   }
@@ -1252,7 +1261,7 @@ export class CombatPresenter {
     this.decals.add(
       x + dir.x * reach,
       z + dir.z * reach,
-      splat * (0.16 + 0.12 * r()),
+      splat * (0.11 + 0.09 * r()),
       this.groundColor(bloodHex),
       r() * Math.PI * 2,
       0.08,
@@ -1318,7 +1327,7 @@ export class CombatPresenter {
   }
 
   private lastBlood = new Color('#6e0d0d');
-  private groundBlood = new Color('#6e0d0d').multiplyScalar(GROUND_DARKEN);
+  private groundBlood = new Color('#6e0d0d').multiplyScalar(GROUND_SHADE);
 
   private color(hex: string): Color {
     let c = this.colors.get(hex);
@@ -1330,12 +1339,12 @@ export class CombatPresenter {
     return c;
   }
 
-  /** Blood on the ground: darker than in the air, soaking into the earth and leaf litter. */
+  /** Blood on the ground: dark red, never black. */
   private groundColor(hex: string): Color {
     const key = `ground:${hex}`;
     let c = this.colors.get(key);
     if (!c) {
-      c = new Color(hex).multiplyScalar(GROUND_DARKEN);
+      c = new Color(hex).multiplyScalar(GROUND_SHADE);
       this.colors.set(key, c);
     }
     return c;

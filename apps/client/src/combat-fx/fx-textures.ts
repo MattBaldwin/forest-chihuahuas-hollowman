@@ -12,7 +12,6 @@ import {
   RGBAFormat,
   RepeatWrapping,
   SRGBColorSpace,
-  type Texture,
   UnsignedByteType,
 } from 'three';
 
@@ -100,56 +99,35 @@ export function mistTexture(size = 32): DataTexture {
 }
 
 export interface SplatTextures {
-  /** Albedo (near white, darker where the blood is thick) with the splat's shape in alpha. */
-  readonly map: Texture;
-  /** Tangent-space normals of the splat's wet relief (a raised, rounded edge). */
-  readonly normalMap: Texture;
+  /** Albedo (white where thin, darker where the blood is thick) with the splat's shape in alpha. */
+  readonly map: DataTexture;
+  /** Tangent-space normals of the splat's wet relief (it slopes down to a thin edge). */
+  readonly normalMap: DataTexture;
 }
 
+/** How far out (of the tile's side) the splat's edge lies on average, and how far it wanders. */
+const SPLAT_EDGE = 0.27;
+const SPLAT_WANDERS = 0.13;
+
 /**
- * A blood splat seen from above: a ragged central pool, satellite drops thrown outwards and a
- * slight meniscus at the rim, so moonlight and the flashlight catch it as wet.
+ * Blood on the ground seen from above: one uneven pool, thick in the middle, running out thin and
+ * soft into the earth. In one piece: a drop thrown out of it, drawn into the texture, is as long as
+ * an arm under a body (#310). Drops leave marks of their own.
  */
 export function splatTextures(size = 256, seed = 40): SplatTextures {
   const rand = lcg(seed);
-  const edge = valueNoise(size, 9, rand);
-  const fine = valueNoise(size, 31, rand);
-  // Satellite drops thrown outwards: streaks stretched along their flight, not round beads.
-  const drops: { x: number; y: number; r: number; cx: number; cy: number; len: number }[] = [];
-  for (let k = 0; k < 5; k++) {
-    const angle = rand() * Math.PI * 2;
-    const dist = 0.24 + rand() * 0.16;
-    drops.push({
-      x: 0.5 + Math.cos(angle) * dist,
-      y: 0.5 + Math.sin(angle) * dist,
-      r: 0.008 + rand() * 0.016,
-      cx: Math.cos(angle),
-      cy: Math.sin(angle),
-      len: 1.4 + rand() * 1.2,
-    });
-  }
+  const wide = valueNoise(size, 5, rand);
+  const edge = valueNoise(size, 13, rand);
+  const fine = valueNoise(size, 41, rand);
   const height = new Float32Array(size * size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const u = (x + 0.5) / size;
-      const v = (y + 0.5) / size;
-      const dx = u - 0.5;
-      const dy = v - 0.5;
+      const dx = (x + 0.5) / size - 0.5;
+      const dy = (y + 0.5) / size - 0.5;
       const r = Math.sqrt(dx * dx + dy * dy);
-      // A pool whose edge wanders with the noise, lobed rather than round.
-      const lobes = 0.035 * Math.sin(Math.atan2(dy, dx) * 5 + edge(x, y) * 4);
-      const rim = 0.19 + 0.1 * (edge(x, y) - 0.5) * 2 + lobes + 0.02 * (fine(x, y) - 0.5);
-      let h = 1 - smooth(rim - 0.05, rim, r);
-      for (const d of drops) {
-        // Distance in the drop's own frame: along its flight (stretched) and across it.
-        const ox = u - d.x;
-        const oy = v - d.y;
-        const along = (ox * d.cx + oy * d.cy) / d.len;
-        const across = -ox * d.cy + oy * d.cx;
-        h = Math.max(h, 0.8 * (1 - smooth(d.r * 0.4, d.r, Math.hypot(along, across))));
-      }
-      // Thicker in the middle, with fine ripples; fades to nothing at the outer edge of the tile.
-      height[y * size + x] = h * (0.55 + 0.45 * (1 - smooth(0, rim, r))) * smooth(0.5, 0.44, r);
+      const uneven = 0.58 * wide(x, y) + 0.36 * edge(x, y) + 0.06 * fine(x, y) - 0.5;
+      const rim = SPLAT_EDGE + SPLAT_WANDERS * 2 * uneven;
+      height[y * size + x] = (1 - smooth(rim * 0.25, rim * 1.35, r)) * smooth(0.5, 0.44, r);
     }
   }
   const albedo = new Uint8Array(size * size * 4);
@@ -160,10 +138,9 @@ export function splatTextures(size = 256, seed = 40): SplatTextures {
     for (let x = 0; x < size; x++) {
       const h = at(x, y);
       const i = (y * size + x) * 4;
-      const shade = Math.round((0.6 + 0.25 * (1 - h)) * 255);
+      const shade = Math.round((1 - 0.25 * h) * 255);
       albedo[i] = albedo[i + 1] = albedo[i + 2] = shade;
-      albedo[i + 3] = Math.round(smooth(0.02, 0.2, h) * 255);
-      // Normals from the height's slope: a meniscus at the rim, flat on top.
+      albedo[i + 3] = Math.round(smooth(0, 0.7, h) * 0.94 * 255);
       const sx = (at(x + 1, y) - at(x - 1, y)) * 1.4;
       const sy = (at(x, y + 1) - at(x, y - 1)) * 1.4;
       const len = Math.sqrt(sx * sx + sy * sy + 1);
