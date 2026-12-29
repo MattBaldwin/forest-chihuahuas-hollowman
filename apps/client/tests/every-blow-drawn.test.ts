@@ -21,8 +21,7 @@ const obtainable = (from: ContentRegistry): Set<string> => {
       if (items.has(v)) found.add(v);
     } else if (v && typeof v === 'object') Object.values(v).forEach(walk);
   };
-  for (const type of from.typeNames())
-    if (type !== 'item') from.all(type).forEach(walk);
+  for (const type of from.typeNames()) if (type !== 'item') from.all(type).forEach(walk);
   return found;
 };
 const weapons = content

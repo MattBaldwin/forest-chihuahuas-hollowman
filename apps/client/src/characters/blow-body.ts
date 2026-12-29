@@ -105,6 +105,7 @@ const GETS_GOING = 0.06;
 /** It is back on guard so long after it has gone through (s), and stays there so long. */
 const COMES_BACK = 0.36;
 const STAYS = 2.4;
+const WALKS_ON = 0.3;
 /** Standing ready, the weight goes over from one foot to the other in so long (s). */
 const SHIFTS = 0.62;
 /** Where along the stick it lands (m short of its end), and from a person's bones to their skin (m). */
@@ -606,7 +607,8 @@ export class BlowBody {
       if (clock) this.goesRound(clock.due);
       this.comeBack(dt);
     }
-    if (this.since > COMES_BACK + STAYS) {
+    // (Fists come down again as soon as the legs walk on.)
+    if (this.since > COMES_BACK + (this.isBare && this.legs < 0.5 ? WALKS_ON : STAYS)) {
       this.drop();
       return false;
     }
