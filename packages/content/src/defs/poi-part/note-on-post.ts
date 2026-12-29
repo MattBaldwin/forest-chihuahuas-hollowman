@@ -4,7 +4,7 @@ import PoiPartType from '../../types/poi-part';
 export default PoiPartType.define({
   id: 'poi-part.note-on-post',
   name: 'Note Nailed to a Post',
-  groups: ['hollowed-campsite', 'trail-shelter', 'deer-stand', 'abandoned-car'],
+  groups: ['hollowed-campsite', 'trail-shelter', 'deer-stand', 'abandoned-car', 'trail-sign'],
   slot: 'LORE',
   text: 'KEEP THE FIRE LIT. The light holds them back. Do not let it go out. DO NOT LET IT GO OUT.',
   placeholder: [

@@ -11,6 +11,7 @@ import { scatterResourceNodes, type Circle } from './scenery/resource-nodes';
 import { SegmentGrid } from './scenery/segments';
 import { placeLandmarks, placePois, type SiteContext } from './scenery/sites';
 import { TRAIL_HALF_WIDTH, planTrails } from './scenery/trails';
+import { LANE_HALF_WIDTH, placeTrailside, sightLanes } from './scenery/trailside';
 import { placeThickets } from './scenery/thickets';
 import { TRAIL_MARGIN, scatterCover, scatterTrees } from './scenery/vegetation';
 import {
@@ -131,6 +132,20 @@ function placeScenery(
   const ctx: SiteContext = { q, trails, occupied: [], blockers: [] };
   world.landmarks = placeLandmarks(ctx, byId(options.landmarks), rng.fork('landmarks'));
   world.pois = placePois(ctx, zones, byId(options.pois), byId(options.poiParts), rng.fork('pois'));
+  // Small finds beside the trails, then sight lanes from the trails to every site near one
+  // (#442): no trunk, big rock or big shrub stands in a lane.
+  world.pois.push(
+    ...placeTrailside(
+      ctx,
+      zones,
+      world.trails,
+      byId(options.pois),
+      byId(options.poiParts),
+      world.pois.length,
+      rng.fork('trailside'),
+    ),
+  );
+  const lanes = new SegmentGrid(sightLanes(world.trails, [...world.landmarks, ...world.pois]), 8);
   const blockers: Blocker[] = ctx.blockers;
   if (options.vegetation !== false) {
     const scatter = {
@@ -141,6 +156,8 @@ function placeScenery(
       trailHalfWidth: TRAIL_HALF_WIDTH,
       sites: ctx.occupied,
       extent: world.radius + RIM_WIDTH * 0.5,
+      lanes,
+      laneHalfWidth: LANE_HALF_WIDTH,
     };
     world.thickets = placeThickets(scatter, rng.fork('thickets'));
     world.trees = scatterTrees(
