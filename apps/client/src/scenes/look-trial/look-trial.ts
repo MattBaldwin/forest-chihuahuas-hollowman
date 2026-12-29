@@ -181,6 +181,16 @@ type Surface =
  * `?look=trial` is on. Presentation only: the authority still walks its own (nearly flat) ground,
  * and `lift` says how much higher the sculpted ground is where a figure stands.
  */
+/** What one sees through one gap of the closed edge after the other: mostly just trees. */
+const SEEN: readonly (TraceKind | null)[] = [
+  'lanternPost',
+  null,
+  'greenTent',
+  'lanternPost',
+  null,
+  'loneChair',
+];
+
 export class LookTrial {
   readonly root = new Group();
   readonly player: TrialPlayer;
@@ -765,6 +775,19 @@ export class LookTrial {
         casters: [{ geometry: shade, material: leaves, depth: this.gaps }],
       });
     }
+    // The wood goes on behind its closed edge, where nobody comes: plain models without shadows.
+    for (const [i, k] of kinds.entries()) {
+      const at = this.beyondHedge(this.rim.beyond).filter(
+        (t) => t.kind === i && all.every((o) => Math.hypot(o.x - t.x, o.z - t.z) > 3),
+      );
+      if (!at.length) continue;
+      const plain = k.model(3);
+      for (const [m, geometry] of [
+        [k.wood, plain.wood],
+        [leaves, plain.leaves],
+      ] as const)
+        this.scatter(m, [{ geometry, until: this.farthest }], at, { cell: 4, reach: 20 });
+    }
     // Where a tree stands close to the way, its roots cross it.
     const over: Placed[] = [];
     const root = createRng('look-trial/roots');
@@ -814,6 +837,11 @@ export class LookTrial {
     // The whole foot of the tower: among its beams the camera sees nothing else.
     this.posts.push({ ...TOWER, r: 7.5, h: 14 });
     this.trunks = all;
+  }
+
+  /** Low has no room for all of it: every other one, and the thicket still closes the view. */
+  private beyondHedge<T>(all: readonly T[]): readonly T[] {
+    return this.feet === FEET.low ? all.filter((_, i) => i % 2 === 0) : all;
   }
 
   /** Every tree the grove was laid out with; `trunks` are those that stand (`thinned`). */
@@ -866,6 +894,12 @@ export class LookTrial {
       Object.entries(shapes).map(([k, t]) => [k, footprint([t.shape], TALL)]),
     ) as Record<TraceKind, Footprint>;
     const all = leaveTraces(this.grown, TRAIL_LINE, undefined, this.standing, outlines);
+    // In some of the gaps of the closed edge there is one thing to look at, out of reach.
+    this.rim.gaps.forEach(({ x, z, nx, nz }, i) => {
+      const kind = SEEN[i % SEEN.length];
+      if (!kind || this.trunks.some((t) => Math.hypot(t.x - x, t.z - z) < 2.4)) return;
+      all.push({ kind, x, z, yaw: Math.atan2(-nx, -nz) + 0.5 * Math.sin(i * 2.3) });
+    });
     for (const [kind, t] of Object.entries(shapes)) {
       yield;
       const hold = whole([t.shape, t.far, t.glass, t.flame, t.spark], t.body ?? t.shape);
@@ -1453,26 +1487,17 @@ export class LookTrial {
     // One shrub in fifteen has turned.
     for (const p of bushes) if (rng.next() < 1 / 15) p.tint = rng.float(0.8, 1.05);
     yield;
-    // Over the hedge the far trunks show: each stands in shrubs, and none grows by itself.
+    // Over the hedge the far trunks show: each has a shrub at its foot, and none grows by itself.
     const feetOf = createRng('look-trial/far-feet');
     const outerBushes: Placed[] = [];
     for (const t of this.trunks) {
       const past = pastEdge(t.x, t.z);
       if (past < 9 || t.kind === 7) continue;
-      const n = feetOf.int(2, 3);
-      const from = feetOf.float(0, 6.28);
-      for (let i = 0; i < n; i++) {
-        const a = from + (i * 6.28) / n + feetOf.float(-0.5, 0.5);
-        const away = GIRTH[t.kind]! * t.size + feetOf.float(0.5, 1.1);
-        const at = { x: t.x + Math.cos(a) * away, z: t.z + Math.sin(a) * away };
-        if (worn(at.x, at.z) > 0.4) continue;
-        outerBushes.push({
-          ...at,
-          yaw: a,
-          size: feetOf.float(1, 1.7),
-          tint: feetOf.float(-0.3, 0),
-        });
-      }
+      const yaw = feetOf.float(0, 6.28);
+      const away = GIRTH[t.kind]! * t.size + feetOf.float(0.5, 1.1);
+      const at = { x: t.x + Math.cos(yaw) * away, z: t.z + Math.sin(yaw) * away };
+      const [size, tint] = [feetOf.float(1, 1.7), feetOf.float(-0.3, 0)];
+      if (worn(at.x, at.z) <= 0.4) outerBushes.push({ ...at, yaw, size, tint });
     }
     split(outside(bushes, 1.05), 2).forEach((some, i) => {
       const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i), ...deal(outerBushes, 2, i)];
@@ -1495,6 +1520,16 @@ export class LookTrial {
       ];
       this.scatter(leaves, levels, at, { reach: 2.4 });
     });
+    const thicket = shrub('bush0', 0.95, BUSH, 'broad', 2);
+    this.scatter(leaves, [{ geometry: thicket, until: 80 }], this.beyondHedge(rim.thickets), {
+      reach: 3.2,
+    });
+    const low = (d: Detail) => fern('fern0', 0.95, FERN, d);
+    const plain = [
+      { geometry: low(1), until: 14 },
+      { geometry: low(2), until: 60 },
+    ];
+    this.scatter(leaves, plain, rim.ferns, { tilt: 0.5, reach: 1.6 });
 
     yield;
     const flowers = yield* grow(7700, near, 0.24, [0.75, 1.25], (x, z, d) => {
@@ -1898,10 +1933,13 @@ export class LookTrial {
         const cost = own * n;
         const shadow = (geometry.userData.full ? all - own : own) * n;
         if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+        // Props come in groups by place, each with a sphere round all of it (#433); without one of
+        // its own a group counts as seen wherever one looks.
+        const group = isInstancedMesh ? (o as InstancedMesh).boundingSphere : null;
+        const sphere = (group ?? geometry.boundingSphere!).clone().applyMatrix4(o.matrixWorld);
         // Limbs reach out of the shape a body was made in.
-        const sphere = geometry.boundingSphere!.clone().applyMatrix4(o.matrixWorld);
-        sphere.radius *= 1.3;
-        const culled = o.frustumCulled && !isInstancedMesh;
+        if (!group) sphere.radius *= 1.3;
+        const culled = o.frustumCulled && (!isInstancedMesh || !!group);
         if (culled) this.plants.apart.push({ sphere, cost });
         else sum += cost;
         const reached = !culled || sphere.distanceToPoint(eye) < T.ltShade.value;

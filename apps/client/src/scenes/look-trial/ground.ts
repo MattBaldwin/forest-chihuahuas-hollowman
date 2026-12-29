@@ -212,8 +212,10 @@ const AFTER = /* glsl */ `
     vec3 foot = ltHazeFar * mix( ${FOOT.night}, ${FOOT.day}, ltDay );
     // First into green shade, which swallows the lie of the land, and only then into the air.
     vec3 shade = foot * mix( vec3( 0.7 ), vec3( 0.36, 0.56, 0.38 ), ltDay );
-    outgoingLight = mix( outgoingLight, shade, ltOut * 0.75 * smoothstep( 6.0, 22.0, d ) );
-    outgoingLight = mix( outgoingLight, foot, ltOut * smoothstep( 24.0, 52.0, d ) );
+    // In patches, as moss and leaves lie: one even tone would be a lawn.
+    shade *= 0.45 + 1.1 * smoothstep( 0.25, 0.75, texture2D( ltDetail, vLtWorld.xz * 0.07 ).g * 0.6 + texture2D( ltDetail, vLtWorld.zx * 0.23 ).g * 0.4 );
+    outgoingLight = mix( outgoingLight, shade, ltOut * 0.65 * smoothstep( 6.0, 22.0, d ) );
+    outgoingLight = mix( outgoingLight, foot, ltOut * smoothstep( 34.0, 70.0, d ) );
   }`;
 
 export interface Ground {
