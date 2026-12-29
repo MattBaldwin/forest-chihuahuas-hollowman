@@ -1308,6 +1308,7 @@ export function createGameScene({
         drawn.stamped = (worldData.solids?.length ?? 0) > 0;
         camera.setCollider(drawn.boom(cameraCollider));
         rigs = trial.player.dress(loadedRigs);
+        (await import('./look-trial/weapons')).dressHeld(loadedHeld);
         views.lift = wilds.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
         gathering.lift = (x, z) => drawn.heightAt(x, z) - queries.heightAt(x, z);
         gathering.settled = drawn.stamped;

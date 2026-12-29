@@ -6,6 +6,11 @@ export interface ItemHold {
   readonly at: readonly [number, number, number];
   /** The way it points out of the fist, past the thumb. */
   readonly along: readonly [number, number, number];
+  /**
+   * Its own colour times this (linear red, green, blue) in the look trial's light: photographed
+   * things are greyer than what is painted there. Left out: a little darker, no other hue.
+   */
+  readonly painted?: readonly [number, number, number];
 }
 
 /*
