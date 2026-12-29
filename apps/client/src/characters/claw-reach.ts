@@ -22,6 +22,8 @@ const HIGHEST = 0.85;
 /** The phases of the swing it comes in over, and the one it lets go at. */
 const COMES = [0.5, 0.98] as const;
 const GOES = 1.2;
+/** From this phase it knows how far its arm will be short. */
+const SEES = 0.15;
 /** How fast it comes, at most, and goes (1/s). */
 const RATE = 14;
 const LETS_GO = 3.5;
@@ -49,10 +51,14 @@ const TURNS = 5;
  */
 const LEANS = 0.24;
 const LEANS_BACK = 0.1;
+const LEANS_EARLY = 0.11;
 /** (The shoulder brings the hand less than its own way nearer.) */
 const GAIN = 1.6;
 const LEAN_RATE = 1.6;
 const STANDS_RATE = 0.8;
+/** With it the head goes no faster than in the fastest blow (m/s, at a person's size); and what of that the shoulder has. */
+const HEAD_FASTEST = 10;
+const HEAD_SHARE = 0.8;
 /** …and once the blow has landed it goes back up: the phase it does at. */
 const STANDS_UP = 1.02;
 /** How hard the elbow swings clear of a body its forearm is in (m, at a person's size). */
@@ -117,6 +123,8 @@ export class ClawReach {
   private readonly start = new Vector3();
   /** Where the palm was drawn last, in the root's frame. */
   private readonly was = new Vector3();
+  /** And the head. */
+  private readonly headWas = new Vector3();
   /** How far off the skin the hand still is on purpose (m). */
   private shy = 0;
   /** How strictly it is kept out of the body (0..1): drawing off, its own way is out. */
@@ -173,7 +181,7 @@ export class ClawReach {
     const want = holds ? smooth(COMES[0], COMES[1], phase) : 0;
     on[0] = Math.max(on[0]! - LETS_GO * dt, Math.min(on[0]! + RATE * dt, want));
     // (Whoever its blow puts down is nobody's target any more, but is still there.)
-    if (phase < COMES[0]) {
+    if (phase < SEES) {
       this.struck = null;
       this.leg = -1;
       this.aimed = false;
@@ -185,6 +193,10 @@ export class ClawReach {
     if (on[0] >= 1e-3) {
       if (trunk && holds) this.look(trunk, dt);
       this.bring(smooth(0, 1, on[0]), dt);
+    } else if (trunk && holds && phase >= SEES) {
+      // The back leans in from here: later, it had to come all at once, with the blow's own throw.
+      this.look(trunk, dt);
+      this.lean[1] = Math.min(this.lean[1]!, LEANS_EARLY * Math.max(1, this.size()));
     } else if (trunk) {
       trunk.hips.getWorldPosition(low);
       by.copy(shoulder).sub(low).setY(0).normalize();
@@ -207,9 +219,17 @@ export class ClawReach {
     const { lean } = this;
     // (Held back from a body in its way, it comes forward again slowly.)
     if (!holds) lean[1] = Math.min(0, lean[1]! + COMES_BACK * this.size() * dt);
-    const step = (holds ? LEAN_RATE : STANDS_RATE) * Math.max(1, this.size()) * dt;
-    lean[0] = Math.max(lean[0]! - step, Math.min(lean[0]! + step, lean[1]!));
-    this.tip(lean[0]);
+    const size = Math.max(1, this.size());
+    const step = (holds ? LEAN_RATE : STANDS_RATE) * size * dt;
+    const was = lean[0]!;
+    lean[0] = Math.max(was - step, Math.min(was + step, lean[1]!));
+    this.tip(was);
+    if (lean[0] === was) return;
+    // The blow itself throws the head forward: the back leans on only as far as that leaves room.
+    const room = this.head && dt > 0 ? HEAD_FASTEST * this.size() * dt - this.headGoes() : Infinity;
+    const most = Math.max(0, room) * HEAD_SHARE;
+    lean[0] = Math.max(was - most, Math.min(was + most, lean[0]));
+    this.tip(lean[0] - was);
   }
 
   /** Tip the back so that the shoulder goes `by` (m) towards whom it strikes. */
@@ -220,7 +240,14 @@ export class ClawReach {
     aimBone(this.back, p, shoulder, q.copy(shoulder).addScaledVector(this.out, -by));
   }
 
+  /** How far the head is from where it was drawn last, over its own ground (m). */
+  private headGoes(): number {
+    this.head!.getWorldPosition(p);
+    return p.distanceTo(this.root.localToWorld(q.copy(this.headWas)));
+  }
+
   private seen(): void {
+    if (this.head) this.root.worldToLocal(this.head.getWorldPosition(this.headWas));
     this.was.copy(this.palm).applyMatrix4(this.arm[2].matrixWorld);
     this.root.worldToLocal(this.was);
   }

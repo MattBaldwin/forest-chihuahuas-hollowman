@@ -230,7 +230,7 @@ export class HitStep {
     const end = heavy ? HEAVY_SECONDS : LIGHT_SECONDS;
     rig.hips.updateWorldMatrix(true, true);
     // Out fast, back slowly, at rest at both ends.
-    const give = ease(t / 0.1) * (1 - ease((t - 0.12) / (end - 0.12))) * this.strength * weight;
+    const give = ease(t / 0.11) * (1 - ease((t - 0.12) / (end - 0.12))) * this.strength * weight;
     for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
 
     want.copy(push).multiplyScalar(give * SHIFT[heavy]!);

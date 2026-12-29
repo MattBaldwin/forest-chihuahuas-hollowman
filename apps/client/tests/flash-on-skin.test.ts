@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { stickToBones } from '../src/characters/stick-reach';
 import { fightStage } from './fixtures/fight-stage';
+import { atPause } from './fixtures/paced';
 import { fromSkin } from './fixtures/skin-depth';
 
 /*
@@ -21,6 +22,13 @@ const TOUCHES = 0.16;
  */
 const NEAR = 0.35;
 const BRUSHED = 0.1;
+/**
+ * ... and never so far off as this (m). It was 0.96 to 1.03: struck itself, or tapped on, the drawing
+ * gave up the blow with the stick on its way round to the second one it had hit.
+ */
+const FAR = 0.55;
+/** What the enemies wait between two attacks (ms): as made, and what builds have been tuned to. */
+const PAUSES = [undefined, 200, 500, 900];
 
 const FIGHTS = [
   {
@@ -57,8 +65,15 @@ interface Hit {
 beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dispose());
 
 describe('the flash of a hit', () => {
-  it.each(FIGHTS)('is on the skin as the stick gets there: $name', async (fight) => {
-    const stage = await fightStage({ foe: 'enemy.hollowed', foes: fight.foes, fps: FPS });
+  it.each(
+    PAUSES.flatMap((pause) => FIGHTS.map((f) => ({ ...f, pause, paced: pause ?? 'as made' }))),
+  )('is on the skin as the stick gets there: $name, pause $paced', async (fight) => {
+    const stage = await fightStage({
+      foe: 'enemy.hollowed',
+      foes: fight.foes,
+      fps: FPS,
+      simContent: atPause(fight.pause),
+    });
     const presenter = stage.presenter as unknown as {
       damaged(e: object): void;
       flashAt(at: Vector3, ...rest: unknown[]): void;
@@ -130,6 +145,7 @@ describe('the flash of a hit', () => {
       expect.soft(h.skin, `${what}: metres from the skin`).toBeLessThan(OFF_SKIN + 0.01);
       if (h.touched !== null)
         expect.soft(h.shown! - h.touched, `${what}: frames late`).toBeLessThanOrEqual(LATE);
+      expect.soft(h.stick, `${what}: metres from the stick`).toBeLessThan(FAR);
       if (h.stick > NEAR) off++;
     }
     expect(off, 'hits with the stick elsewhere').toBeLessThanOrEqual(

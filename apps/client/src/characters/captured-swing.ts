@@ -16,6 +16,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { PLANS } from './blow-plan';
 import motion from './captured-motion.json';
 import { touchDistance, type BendPoints, type WeaponPose } from './contact';
 import { bone, GaitBuilder, poseAtStart, QUATERNIUS_GAIT_BONES, setWorldQuaternion } from './gait';
@@ -1152,6 +1153,8 @@ export function buildCapturedSwings(
     out[name] = built.clip;
     stood = built.stood;
   }
+  // The rest have no recording, they are the body's own (`blow-body.ts`): of this one they have the clock.
+  for (const name of Object.keys(PLANS)) out[name] ??= { ...out['forehand']!, name };
   builder.dispose();
   return out;
 }

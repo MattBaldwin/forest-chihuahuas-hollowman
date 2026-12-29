@@ -66,5 +66,7 @@ export default MovesetType.define({
     staminaCost: 22,
     arcDegrees: 100,
     hitStaggerMs: 300,
+    sweep: 'RIGHT_TO_LEFT',
+    motion: 'roundhouse',
   },
 });

@@ -42,6 +42,8 @@ export interface Stage {
   /** Where the enemies stand (m ahead of the player, and to the right). */
   foes: { ahead: number; right: number }[];
   foe?: string;
+  /** The target's: how hard a hit reads, and how long its pause is, goes by it. */
+  health?: number;
   appearance?: Appearance;
   weapon?: string | null;
   fps?: number;
@@ -59,6 +61,8 @@ export interface Seen {
 }
 
 const LATENCY_MS = 8;
+/** How far what is held reaches past the fist, where that is not a stick's (m). */
+const LENGTHS: Readonly<Record<string, number>> = { 'item.rock': 0.1 };
 
 export async function fightStage(stage: Stage) {
   const {
@@ -69,6 +73,7 @@ export async function fightStage(stage: Stage) {
     fps = 30,
     assist = false,
     simContent,
+    health = 1000,
   } = stage;
   const rigs = {
     MASCULINE: await loadRealRig('MASCULINE'),
@@ -90,7 +95,7 @@ export async function fightStage(stage: Stage) {
       staticWorld: FLAT_GROUND,
       ...(weapon ? { starterKit: [{ itemId: weapon, count: 1 }] } : {}),
       sparring: {
-        targetHealth: 1000,
+        targetHealth: health,
         targetAhead: foes[0]!.ahead,
         others: foes.slice(1),
         ...(foe ? { foe } : {}),
@@ -199,7 +204,7 @@ export async function fightStage(stage: Stage) {
       if (e.kind !== 'PLAYER' && e.combat?.body)
         view.root.scale.setScalar(e.combat.body.height / PLAYER_HEIGHT);
       if (e.kind !== 'PLAYER') view.character?.useClaws();
-      if (e.kind === 'PLAYER' && weapon) view.character?.setWeaponLength(0.61);
+      if (e.kind === 'PLAYER' && weapon) view.character?.setWeaponLength(LENGTHS[weapon] ?? 0.61);
       drawer.add(id, view);
       fighters.set(id, new DrawnFighter(id, view, (i) => session.mirror.get(i), gores));
     }

@@ -702,13 +702,12 @@ export function createGameScene({
   // What players hold in the main hand (#310), and the models for it.
   let heldModels: HeldModels | null = null;
   const handsWarm: HeldItem[] = [];
-  /** Show what an entity has equipped; the flashlight goes in whichever hand is left. */
+  /** Show what an entity has equipped, in the hand that strikes; the flashlight is always in the left. */
   const showHeld = (view: PlayerView) => {
     const h = held.get(view);
     if (!h) return;
     h.hand.show(view.character?.body, session?.mirror.get(h.id)?.player?.equipment?.MAIN_HAND);
     view.character?.setWeaponLength(h.hand.length);
-    h.flashlight.side = h.hand.shown ? 'L' : 'R';
   };
   // Every flashlight is drawn as the sim has it (#375); the local one shows a press at once.
   const localFlashlight = new FlashlightSwitch();
@@ -2136,8 +2135,7 @@ export function createGameScene({
           trial?.shine(lensPosition, aim, aimPoint, on ? level : 0);
         }
         // The light arm goes with the body while the other one swings.
-        const loose = h.hand.shown && view.character?.swinging ? 1 : 0;
-        h.flashlight.update(view.root, aim, yaw, dt, loose);
+        h.flashlight.update(view.root, aim, yaw, dt, view.character?.freesLightArm ?? 0);
       }
       const directed = director?.frame(dt, camera.camera);
       if (directed) focus = directed;

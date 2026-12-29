@@ -215,6 +215,27 @@ describe('a blow is one motion from the feet', () => {
       expect(worst.twist, 'chest against feet').toBeLessThan(TWIST);
     });
 
+  // However fast somebody taps, a hit they take falls into another moment of a blow: struck in one, the
+  // hand hopped 0.7 m as it was let go (0.45). (The upper arm in the picture a blow lands in is over its
+  // limit in some of these, 46 degrees at the most: known, and not asked here.)
+  for (const [who, foes] of [
+    ['one', [at(2)]],
+    ['one close by', [at(1.6)]],
+    ['two', [at(2), at(1.5, 1.7)]],
+  ] as const)
+    it.each([0.28, 0.32, 0.36, 0.44, 0.48, 0.52, 0.56])(
+      `at ${who}, a tap every %f s`,
+      async (every) => {
+        const taps = [0, 1, 2, 3, 4].map((i) => 0.8 + i * every);
+        const seconds = 1.2 + 5 * every;
+        const { worst } = await play({ foe: 'enemy.hollowed', foes: [...foes], taps, seconds }, 60);
+        expect(worst.tip, 'in a blow').toBeLessThan(TIP_IN_A_BLOW);
+        expect(worst.between, 'between blows').toBeLessThan(TIP_BETWEEN);
+        expect(worst.jerk, 'change of speed in a blow').toBeLessThan(JERK_IN_A_BLOW);
+        expect(worst.jerkBetween, 'change of speed between').toBeLessThan(JERK_BETWEEN);
+      },
+    );
+
   for (const fps of [20, 24, 30, 60])
     it(`is on the skin in a picture of its own at ${fps} a second`, async () => {
       const { landed } = await play(SCENES['a chain of three']!, fps);

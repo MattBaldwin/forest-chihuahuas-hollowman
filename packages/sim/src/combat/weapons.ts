@@ -116,9 +116,12 @@ export function createWeaponLookup(
   content: ContentRegistry,
   unarmedMoveset: string,
   baseAttackSpeed: number,
+  /** What an empty hand strikes with, if it is not the `unarmedMoveset` (#310). */
+  bareHandsMoveset = unarmedMoveset,
 ): WeaponLookup {
   const unarmed = content.require(MovesetType, unarmedMoveset);
-  const empty: Weapon = { moveset: unarmed, attackSpeed: baseAttackSpeed };
+  const fists = content.require(MovesetType, bareHandsMoveset);
+  const empty: Weapon = { moveset: fists, attackSpeed: baseAttackSpeed };
   const items = new Map<string, Weapon>();
   return {
     forItem(itemId) {

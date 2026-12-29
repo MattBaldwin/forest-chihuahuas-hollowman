@@ -208,9 +208,16 @@ const STOPS = 20;
 /** From this speed on the legs walk under a blow or a guard (m/s); a body is taken over in so long (s). */
 const WALKS = 0.25;
 const dueAt = new Vector3();
+const way = new Vector3();
+/** Out of a blow's reach, somebody within this still counts as whom it was meant for (m). */
+const AHEAD_WITHIN = 2.6;
 const TAKES_OVER = 0.12;
+/** With no more than this until the next one lands (s) it is drawn back, whoever is still to be reached. */
+const DRAWS_BACK_IN = 0.15;
 /** ... or as long as there is until it lands, up to this. */
 const TAKES_OVER_MOST = 0.2;
+/** A fist that has met nobody yet stays out until this phase of its blow. */
+const STAYS_OUT = 1.7;
 const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
 
 /** What the legs play under a dodge's own steps. */
@@ -682,7 +689,7 @@ export class CharacterView {
     if (metres === this.weaponLength) return;
     this.weaponLength = metres;
     if (metres > 0) this.swings?.setWeapon(metres);
-    if (this.blows && metres > 0) this.blows.length = metres;
+    if (this.blows && metres > 0) this.blows.stick = metres;
   }
 
   /** It strikes with its claws: they reach a little past the fist. */
@@ -732,14 +739,17 @@ export class CharacterView {
     return true;
   }
 
-  /** The held weapon, `along` from the fist (0) to its tip (1), in the world; false without one. */
+  /** The held weapon, or the fist it strikes with, from the palm (0) to its end (1), in the world; false without one. */
   weaponAt(along: number, out: Vector3): boolean {
     const { weaponGrip: grip, weaponHand: hand } = this;
-    if (!grip || !hand || this.weaponLength <= 0) return false;
+    // (With something in the fist that it strikes with as a fist, it is that.)
+    const punches = this.blows?.active === true && this.blows.bare;
+    const bare = punches || this.weaponLength <= 0;
+    if (!grip || !hand || (bare && !punches)) return false;
     hand.updateWorldMatrix(true, false);
     out.copy(grip.point).applyMatrix4(hand.matrixWorld);
-    weaponAxis.copy(grip.axis).transformDirection(hand.matrixWorld);
-    out.addScaledVector(weaponAxis, along * this.weaponLength);
+    weaponAxis.copy(bare ? grip.along : grip.axis).transformDirection(hand.matrixWorld);
+    out.addScaledVector(weaponAxis, along * (bare ? this.blows!.length : this.weaponLength));
     return true;
   }
 
@@ -758,6 +768,11 @@ export class CharacterView {
     this.swings?.expectHit();
   }
 
+  /** It stands in the pause of a hit, and will go on round from there. */
+  get staysOnHit(): boolean {
+    return this.blows?.staysOnHit === true;
+  }
+
   /** Its weapon still has a blow to land on whom it is not aimed at: asked for frame by frame. */
   goesOnTo(trunk: Trunk): void {
     this.due ??= trunk;
@@ -768,6 +783,24 @@ export class CharacterView {
     const near = this.bodiesNear();
     for (let i = 0; i < near.length; i++) if (near[i]!.id === id) return near[i]!.trunk ?? null;
     return null;
+  }
+
+  /** The nearest about it, in reach or not; `ahead` is the least cosine to where it faces. */
+  private trunkNear(ahead: number): Trunk | null {
+    if (!this.bodiesNear) return null;
+    const { x, z } = this.root.getWorldPosition(dueAt);
+    way.set(0, 0, -1).transformDirection(this.root.matrixWorld);
+    let least = AHEAD_WITHIN;
+    let best: Trunk | null = null;
+    const near = this.bodiesNear();
+    for (let i = 0; i < near.length; i++) {
+      const b = near[i]!;
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (!b.trunk || d >= least || (b.x - x) * way.x + (b.z - z) * way.z < ahead * d) continue;
+      least = d;
+      best = b.trunk;
+    }
+    return best;
   }
 
   /** The hit its weapon was on the way to is being shown. */
@@ -788,6 +821,16 @@ export class CharacterView {
   /** An authored swing is playing (its settle included). */
   get swinging(): boolean {
     return this.swings?.playing ?? false;
+  }
+
+  /** How far the arm with the light goes along with a blow of the other, armed or not (0..1). */
+  get freesLightArm(): number {
+    return this.swinging ? 1 : 0;
+  }
+
+  /** Its blow is posed whole, from the feet up, and not a stock clip's. */
+  get fromItsFeet(): boolean {
+    return this.blows?.active ?? false;
   }
 
   /** Whom its swing is aimed at (an entity id). */
@@ -852,7 +895,9 @@ export class CharacterView {
     // Its own blow is due by the sim's clock, which does not stop: held now, it would have to
     // make the time up and be there in two frames. The body still gives (`struck`).
     if (this.swings?.due(DUE)) return;
-    this.frozen = Math.max(this.frozen, ms / 1000);
+    // (What a fist has waited on them already is part of the pause: any longer, and it pushes.)
+    const lain = this.blows?.bare ? this.blows.lain : 0;
+    this.frozen = Math.max(this.frozen, ms / 1000 - lain);
     this.sincePause = 0;
   }
 
@@ -1085,22 +1130,22 @@ export class CharacterView {
     this.sincePause += dt;
     if (this.frozen > 0) {
       this.frozen -= dt;
-      dt = 0;
+      // (A fist is off them in the very picture the pause ends in.)
+      dt = this.blows?.bare === true ? Math.max(0, -this.frozen) : 0;
     }
     this.dodge?.watch(input, this.swings?.playing);
     const layer = this.updateCombatLayer(input, dt, real);
     const b =
       this.blows && !this.blows.active && CharacterView.fromTheFeet ? this.swings?.blow : null;
-    if (b && this.weaponLength > 0 && this.posed && this.blows!.isNew(b)) {
+    if (b && this.strikesWhole(b.motion) && this.posed && this.blows!.isNew(b)) {
       // It sets off from the body as it was drawn, whatever drew it; what a hit bends it by is still
       // to come on top.
       this.jolt?.without();
-      this.blows!.take();
+      this.blows!.take(b.motion);
       this.joins.look();
     }
     const blow = this.swings?.blow;
-    const fromTheFeet =
-      CharacterView.fromTheFeet && this.weaponLength > 0 && !!blow && BlowBody.knows(blow.motion);
+    const fromTheFeet = CharacterView.fromTheFeet && !!blow && this.strikesWhole(blow.motion);
     const surge = this.swings?.lead(dt, !fromTheFeet) ?? 0;
     // On the move, the pause is the upper body's: the sim keeps carrying the body, and legs that
     // stopped would be dragged along (#310).
@@ -1357,18 +1402,27 @@ export class CharacterView {
     this.settleOnGround(input, dt, real, layer, airborne);
   }
 
-  /** Its blows with a stick, posed whole; false while something else has the body. */
+  /** The whole body has a way of its own for this blow, with what it holds. */
+  private strikesWhole(motion: string): boolean {
+    return BlowBody.knows(motion) && (this.weaponLength > 0 || BlowBody.isBare(motion));
+  }
+
+  /** Its blows with a stick or its fists, posed whole; false while something else has the body. */
   private strikeFromTheFeet(input: LocomotionInput, dt: number, real: number): boolean {
     const { blows, swings } = this;
     if (!blows || !swings) return false;
     const action = input.action ?? 'NONE';
+    // Somebody it hit is still ahead of the stick: neither a blow it takes nor its own next one takes
+    // it away before it is there. (They bled with the stick a metre off.)
+    const owes = this.due !== null && blows.goesOnRound;
     const free =
       CharacterView.fromTheFeet &&
-      this.weaponLength > 0 &&
+      (this.weaponLength > 0 || blows.bare || BlowBody.isBare(swings.blow?.motion)) &&
       input.mode !== 'AIRBORNE' &&
       (action === 'NONE' ||
         action === 'LIGHT_ATTACK' ||
-        (action === 'STAGGER' && swings.playing && blows.landsNext));
+        (action === 'HEAVY_ATTACK' && !!swings.blow && this.strikesWhole(swings.blow.motion)) ||
+        (action === 'STAGGER' && ((swings.playing && blows.landsNext) || owes)));
     const was = blows.active;
     if (!free) {
       // Whatever has it now takes it over from the blow or the guard as it was drawn, legs and all.
@@ -1382,11 +1436,25 @@ export class CharacterView {
     }
     const b = swings.blow;
     // (A heavy blow on its way back, or one it was knocked out of, is not taken up again.)
-    const known = b && BlowBody.knows(b.motion) && (blows.active || b.left > 0);
+    const next = owes && b !== null && blows.isNew(b);
+    const waits = next && b.left > DRAWS_BACK_IN;
+    const known = b && !waits && BlowBody.knows(b.motion) && (blows.active || b.left > 0);
     const clock = known ? (b as BlowClock) : null;
     if (clock) {
-      const c = clock as { trunk: Trunk | null; due: number | undefined };
+      const c = clock as {
+        trunk: Trunk | null;
+        due: number | undefined;
+        passes: Trunk | null | undefined;
+        nearest: Trunk | null | undefined;
+        holds: boolean;
+      };
       c.trunk = this.trunkOf(swings.at);
+      c.passes = clock.at ? null : this.trunkNear(0.6);
+      // (A fist before somebody stays out for as long as the sim may still say that it hits.)
+      if (c.passes && BlowBody.isBare(b!.motion) && b!.left === 0)
+        c.holds = swings.drawnPhase < STAYS_OUT;
+      // (With somebody before it, it will be at them.)
+      c.nearest = clock.at || c.passes ? null : this.trunkNear(-1);
       c.due = undefined;
       if (this.due && swings.landedOn) {
         const at = this.root.worldToLocal(this.due.hips.getWorldPosition(dueAt));
@@ -1395,8 +1463,10 @@ export class CharacterView {
     }
     this.due = null;
     // The legs are a walk's, unless a blow steps in from a stand.
-    const walks = clock ? 1 - swings.legWeight : input.speed > WALKS ? 1 : 0;
-    const began = blows.update(clock, dt, real, walks, input.speed);
+    const walks = clock || waits ? 1 - swings.legWeight : input.speed > WALKS ? 1 : 0;
+    // (Struck itself meanwhile it does not hang in the pause: there is no time left for that.)
+    const goes = owes && action === 'STAGGER' ? real : dt;
+    const began = blows.update(clock, goes, real, walks, input.speed);
     if (blows.active) {
       this.joins.cancel();
       if (began) {

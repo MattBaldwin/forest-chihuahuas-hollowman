@@ -12,7 +12,20 @@ export default MovesetType.define({
     damageMultiplier: 1,
     staminaCost: 10,
     arcDegrees: 30,
+    motion: 'slam',
   },
+  // The same blow by its numbers, from the side.
+  chain: [
+    {
+      windupMs: 200,
+      activeMs: 100,
+      recoveryMs: 300,
+      damageMultiplier: 1,
+      staminaCost: 10,
+      arcDegrees: 30,
+      motion: 'hook',
+    },
+  ],
   heavy: {
     windupMs: 500,
     activeMs: 100,
@@ -21,5 +34,6 @@ export default MovesetType.define({
     staminaCost: 22,
     arcDegrees: 10,
     hitStaggerMs: 350,
+    motion: 'overhand',
   },
 });

@@ -655,7 +655,8 @@ export class CombatPresenter {
     // (Before the blow comes down it may go by the one it is aimed at, on its way up and back: it has
     // yet to come. A face flashed three frames ahead of the stick.)
     const coming = striking && w.on === by.aimedAt;
-    const passed = nearest < BETWEEN && gap < near && !coming;
+    // (Nor has it passed the next one while it stands on the first: it only gives there a little.)
+    const passed = nearest < BETWEEN && gap < near && !coming && !by.staysOnHit;
     if (
       (gap < ON_THEM && (!coming || by.comesDown)) ||
       (at && (gap < NEARLY || w.age > SETTLES)) ||

@@ -15,7 +15,8 @@
  * before a trunk to crawl under; hide: behind one, an enemy beyond it), CROUCH="0.2,2" (s: tap crouch then), ALONE (no sparring partner), FLAT (the target swings level at head height).
  * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
  * BLOCK="0.5,2" (s: hold block from, until, from, ...), LIGHT=1 (switch the flashlight first),
- * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
+ * HEAVY=1 (each press held: heavy blows), LITE=1 (the lights of a machine without a graphics chip),
+ * HOLD (item ID in the hand, or none; the stick if left out), SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
 import { execFileSync } from 'node:child_process';
@@ -129,6 +130,8 @@ const context = await browser.newContext({
   hasTouch: true,
 });
 await context.addInitScript(PAGE_CLOCK);
+// Without a graphics chip the game leaves out the real lights: a night film had no flashlight in it.
+if (!env.LITE) await context.addInitScript('window.__FCH_FORCE_WARMUP__ = true;');
 const page = await context.newPage();
 page.on('pageerror', (e) => console.error(e.message));
 const hp = Number(env.HP ?? 60);
@@ -157,7 +160,8 @@ await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
 console.log('in game');
 
 await page.waitForTimeout(1500);
-const equipped = await page.evaluate(() => {
+const HOLD = env.HOLD ?? 'item.stick';
+const equipped = await page.evaluate((hold) => {
   const w = window as unknown as {
     __FCH__: {
       game: {
@@ -167,15 +171,16 @@ const equipped = await page.evaluate(() => {
     __FCH_SESSION__: { transport: { sendIntent(i: object): void } };
   };
   const { slots } = w.__FCH__.game.getState().inventory;
-  const stick = slots.find((s) => s?.itemId === 'item.stick');
+  const stick = slots.find((s) => s?.itemId === hold);
+  if (!stick) return null;
   w.__FCH_SESSION__.transport.sendIntent({
     type: 'EQUIP',
-    itemInstanceId: stick?.instanceId,
+    itemInstanceId: stick.instanceId,
     slot: 'MAIN_HAND',
   });
-  return stick?.instanceId;
-});
-if (!equipped) throw new Error('no stick in the kit');
+  return stick.instanceId;
+}, HOLD);
+if (!equipped && HOLD !== 'none') throw new Error(`no ${HOLD} in the kit`);
 await page.waitForTimeout(1000);
 
 const cdp = await context.newCDPSession(page);
@@ -211,7 +216,6 @@ async function centre(page: Page, id: string) {
   if (!box) throw new Error(`no touch button "${id}"`);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
-const attack = await centre(page, 'attack');
 const dodge = await centre(page, 'dodge');
 const crouch = await centre(page, 'crouch');
 const CROUCH = (env.CROUCH ?? '').split(',').filter(Boolean).map(Number);
@@ -226,13 +230,16 @@ const settle = Math.round(Number(env.START ?? 1) * FPS);
 const total = Math.round(SECONDS * FPS);
 const log: unknown[] = [];
 const down = new Set<number>();
+// (Held on past the button's own 0.32 s it is a heavy blow.)
+const PRESSED = env.HEAVY ? 0.4 : 0.07;
 for (let i = -settle; i < total; i++) {
   const t = i / FPS;
   for (const [k, tap] of TAPS.entries()) {
     if (!down.has(k) && t >= tap) {
       down.add(k);
-      await touch(cdp, 2, attack);
-    } else if (down.has(k) && t >= tap + 0.07 && t < tap + 0.07 + 1 / FPS)
+      // (Found as it is pressed: with nothing in the hand it takes the corner only once there is an enemy.)
+      await touch(cdp, 2, await centre(page, 'attack'));
+    } else if (down.has(k) && t >= tap + PRESSED && t < tap + PRESSED + 1 / FPS)
       await touch(cdp, 2, null);
   }
   // The first press brings the real enemies: a jump, over by the first frame (START: 1.1 or more).
