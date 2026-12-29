@@ -210,6 +210,8 @@ const way = new Vector3();
 /** Out of a blow's reach, somebody within this still counts as whom it was meant for (m). */
 const AHEAD_WITHIN = 2.6;
 const TAKES_OVER = 0.12;
+/** With no more than this until the next one lands (s) it is drawn back, whoever is still to be reached. */
+const DRAWS_BACK_IN = 0.15;
 /** ... or as long as there is until it lands, up to this. */
 const TAKES_OVER_MOST = 0.2;
 const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
@@ -1336,13 +1338,16 @@ export class CharacterView {
     const { blows, swings } = this;
     if (!blows || !swings) return false;
     const action = input.action ?? 'NONE';
+    // Somebody it hit is still ahead of the stick: neither a blow it takes nor its own next one takes
+    // it away before it is there. (They bled with the stick a metre off.)
+    const owes = this.due !== null && blows.goesOnRound;
     const free =
       CharacterView.fromTheFeet &&
       this.weaponLength > 0 &&
       input.mode !== 'AIRBORNE' &&
       (action === 'NONE' ||
         action === 'LIGHT_ATTACK' ||
-        (action === 'STAGGER' && swings.playing && blows.landsNext));
+        (action === 'STAGGER' && ((swings.playing && blows.landsNext) || owes)));
     const was = blows.active;
     if (!free) {
       // Whatever has it now takes it over from the blow or the guard as it was drawn, legs and all.
@@ -1356,7 +1361,9 @@ export class CharacterView {
     }
     const b = swings.blow;
     // (A heavy blow on its way back, or one it was knocked out of, is not taken up again.)
-    const known = b && BlowBody.knows(b.motion) && (blows.active || b.left > 0);
+    const next = owes && b !== null && blows.isNew(b);
+    const waits = next && b.left > DRAWS_BACK_IN;
+    const known = b && !waits && BlowBody.knows(b.motion) && (blows.active || b.left > 0);
     const clock = known ? (b as BlowClock) : null;
     if (clock) {
       const c = clock as {
@@ -1377,8 +1384,10 @@ export class CharacterView {
     }
     this.due = null;
     // The legs are a walk's, unless a blow steps in from a stand.
-    const walks = clock ? 1 - swings.legWeight : input.speed > WALKS ? 1 : 0;
-    const began = blows.update(clock, dt, real, walks, input.speed);
+    const walks = clock || waits ? 1 - swings.legWeight : input.speed > WALKS ? 1 : 0;
+    // (Struck itself meanwhile it does not hang in the pause: there is no time left for that.)
+    const goes = owes && action === 'STAGGER' ? real : dt;
+    const began = blows.update(clock, goes, real, walks, input.speed);
     if (blows.active) {
       this.joins.cancel();
       if (began) {

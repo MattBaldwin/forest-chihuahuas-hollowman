@@ -162,6 +162,8 @@ const PAST = 0.3;
 const SWEEPS = 0.45;
 /** The arm is out this far then (a share of its length). */
 const STRETCHED = 0.95;
+/** ... and that far so long after it has touched the first (s). */
+const STRETCHES_IN = 0.07;
 const DRIVES = 0.16;
 /** The arm goes round no further than this from the chest: to its own side, and across it (rad). */
 const ARM_BACK = -100 * D;
@@ -441,6 +443,11 @@ export class BlowBody {
   /** The next picture is the one it lands in, or it lies on them and waits for the word that it has. */
   get landsNext(): boolean {
     return this.on && (this.waits || (this.since < 0 && this.left < LANDS_NEXT));
+  }
+
+  /** It is on its way round from the first it hit to others in its way. */
+  get goesOnRound(): boolean {
+    return this.on && this.round !== 0 && this.since >= 0 && this.since < this.through;
   }
 
   /** It has landed, and is on its way through whom it hit or on from there. */
@@ -876,7 +883,12 @@ export class BlowBody {
         to.set(past);
         this.speed.fill(0);
         const go = Math.min(step, t);
+        const out = [this.x[ARM_OUT]!, this.dx[ARM_OUT]!] as const;
         this.along(go, t);
+        // The arm is out before it gets to them, and not only at the end of its way.
+        const soon = Math.max(go, Math.min(t, STRETCHES_IN - this.since));
+        this.x[ARM_OUT] = onward(out[0], out[1], past[ARM_OUT]!, soon, go / soon);
+        this.dx[ARM_OUT] = onwardSpeed(out[0], out[1], past[ARM_OUT]!, soon, go / soon);
         this.since += go;
         step -= go;
       } else {
