@@ -103,9 +103,11 @@ const EDGE_CLEAR_GAP = 24;
 const EDGE_CARD_GAP = 8;
 /**
  * How far above the safe area's bottom a marker on the bottom edge, its disc and the gap kept
- * round it, reaches, CSS px: anything lower never moves it (the preview's counter, #393).
+ * round it, reaches, CSS px: anything lower never moves it (the preview's counter, #393). The
+ * counter is a preview readout under the markers' layer, not a control, so the gap is the cards'
+ * (8 px), not the 24 px kept from the controls (#397 blind review): 44 − 19 − 8 = 17.
  */
-export const BOTTOM_EDGE_CLEAR = EDGE - BADGE_HALF - EDGE_CLEAR_GAP;
+export const BOTTOM_EDGE_CLEAR = EDGE - BADGE_HALF - EDGE_CARD_GAP;
 /**
  * #296 round 10 review: a ring marker's disc rises straight up off the body, its stem growing,
  * when it would cover the local player or a touch control; never longer than this, CSS px (past
