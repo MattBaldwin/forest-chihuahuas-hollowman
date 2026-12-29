@@ -19,6 +19,8 @@ export interface Raw {
   joints: number[];
   weights: number[];
   index: number[];
+  /** Triangles that only a severed part shows. */
+  under?: number[];
 }
 
 /** Normals, with those a fold cancelled out taken from a face beside them: a zero one shades as NaN. */
@@ -59,6 +61,8 @@ export function writeBody(
   eyes: readonly number[][],
   /** Joints that move without the game's skeleton: the parent of each (-1: none) and where it sits. */
   rest: readonly number[][] = [],
+  /** The sculpt's parts, in the order of their vertices, and how many each has. */
+  parts: readonly (readonly [string, number])[] = [],
 ): void {
   const count = out.position.length / 3;
   if (count > 65535) throw new Error('too many vertices for 16-bit indices');
@@ -98,6 +102,7 @@ export function writeBody(
   const least = triangles.least ? light(triangles.least) : [];
   const full = out.index.length;
   const index = [...out.index, ...far, ...least, ...coarse];
+  const under = out.under ?? [];
   const json = JSON.stringify({
     vertices: count,
     indices: index.length,
@@ -107,9 +112,11 @@ export function writeBody(
     joints: names,
     eyes,
     rest,
+    parts,
+    ...(under.length && { under: under.length }),
   });
   const head = new TextEncoder().encode(json.padEnd(Math.ceil(json.length / 4) * 4, ' '));
-  const buf = new ArrayBuffer(4 + head.length + count * 24 + index.length * 2 + 8);
+  const buf = new ArrayBuffer(4 + head.length + count * 24 + (index.length + under.length) * 2 + 8);
   const view = new DataView(buf);
   view.setUint32(0, head.length, true);
   new Uint8Array(buf, 4).set(head);
@@ -126,7 +133,7 @@ export function writeBody(
   }
   for (const v of out.joints) view.setUint8(o++, v);
   for (const v of out.weights) view.setUint8(o++, Math.round(v * 255));
-  for (const v of index) {
+  for (const v of [...index, ...under]) {
     view.setUint16(o, v, true);
     o += 2;
   }
