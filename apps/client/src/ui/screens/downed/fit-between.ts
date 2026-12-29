@@ -113,13 +113,15 @@ export function useUnderCards(ref: RefObject<HTMLElement | null>): void {
 }
 
 /**
- * What a card keeps clear of: other cards, every touch button drawn (dim or not), the stick. Not
- * one faded out (#397: the health card, gone at full health, held the guide card under it).
+ * What a card keeps clear of: other cards, every touch button drawn (dim or not), the stick, and
+ * what else the HUD shows in the cards' column (`data-guide-clear`: the XP card, chat lines, the
+ * party; #397: in multiplayer upright the guide card lay on the XP card). Not one faded out
+ * (#397: the health card, gone at full health, held the guide card under it).
  */
 function obstacles(el: HTMLElement): DOMRect[] {
   return Array.from(
     document.querySelectorAll<HTMLElement>(
-      '[data-keep-clear], [data-touch-button], [data-testid="touch-stick"]',
+      '[data-keep-clear], [data-guide-clear], [data-touch-button], [data-testid="touch-stick"]',
     ),
     (o) => o,
   )

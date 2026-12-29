@@ -277,6 +277,7 @@ export function ChatLog({
               data-name-effect={m.style?.name}
               data-text-effect={m.style?.text}
               data-testid="chat-line"
+              data-guide-clear
             >
               <span className={styles.author}>{m.displayName}</span>
               <span className={styles.text}>{m.text}</span>
