@@ -1165,6 +1165,8 @@ export class BlowBody {
     const s = this.length;
     this.lies = s;
     if (this.pressing) {
+      // (The hips stay where they were found to have to be.)
+      lands[AHEAD] = this.x[AHEAD]!;
       lands[CHEST]! += PRESS_FIST;
       lands[HIPS]! += PRESS_FIST;
     }
