@@ -16,7 +16,7 @@ import type { BodySkin } from './body-skin';
 import type { GripFrame } from './grip';
 import { aimBone, setWorldRotation, solveTwoBone } from './ik';
 import type { LegRig } from './leg-rig';
-import type { Arm, Trunk } from './arm-stop';
+import { type Arm, bringWrist, type Trunk } from './arm-stop';
 
 const N = CHANNELS.length;
 const D = Math.PI / 180;
@@ -107,6 +107,18 @@ const FRONT = 0.27;
 const BACK = -0.27;
 const WIDE = 0.13;
 const STRIDES = 0;
+/** Through several it goes round this fast (rad/s), so far past the last of them (rad), and keeps this much of its speed. */
+const ROUND = 11;
+const PAST = 0.3;
+const SWEEPS = 0.45;
+/** The arm is out this far then (a share of its length). */
+const STRETCHED = 0.95;
+/** The arm goes round no further than this from the chest: to its own side, and across it (rad). */
+const ARM_BACK = -100 * D;
+const ARM_ACROSS = 68 * D;
+/** It is already on its way back to guard as it has gone through: this much of the mean speed there. */
+const FLOWS = 1.1;
+
 /** How the soles stand (rad outward): the front one, the back one. */
 const FRONT_TOE = 6 * D;
 const BACK_TOE = 38 * D;
@@ -171,6 +183,14 @@ const UPRIGHT = 0.15;
 const KNEELS = 0.26;
 const STOOPS = 42 * D;
 
+/** With so long to go (s) nothing takes a blow away any more: the picture it lands in is shown. */
+const LANDS_NEXT = 0.045;
+
+/** This near to landing it has landed (s), at nobody. */
+const AS_GOOD_AS = 0.004;
+/** Struck in a blow of its own, the body gives under it, and hand and stick are back on their way in so long (s). */
+const STEADIES = 0.07;
+
 /** The hand rolls about the stick no faster than this (rad/s). */
 const ROLLS_AT = 14;
 
@@ -184,7 +204,9 @@ export interface BlowClock {
   /** It is on the target, and waits there for the word that it has hit. */
   readonly holds: boolean;
   /** Whom it is at, and how far off that is drawn (m); null: nothing. */
-  readonly at: { distance: number; bearing: number; height?: number } | null;
+  readonly at: { distance: number; bearing: number; height?: number; onward?: number } | null;
+  /** Somebody else it hits stands this far round to the left (rad), and has yet to be touched. */
+  readonly due?: number | undefined;
   readonly trunk: Trunk | null;
 }
 
@@ -288,6 +310,11 @@ export class BlowBody {
     return this.on;
   }
 
+  /** The next picture is the one it lands in. */
+  get landsNext(): boolean {
+    return this.on && this.since < 0 && this.left < LANDS_NEXT;
+  }
+
   /** It stood over its feet as this blow took it over, not thrown back or bent by one it took. */
   wasUpright = true;
 
@@ -319,6 +346,12 @@ export class BlowBody {
       this.felt = false;
       this.wide = 0;
       this.hipsFrom = this.x[AHEAD]!;
+      this.left = Infinity;
+      this.round = 0;
+      if (this.row) {
+        this.through = this.row.plan.through;
+        this.past.set(this.row.past);
+      }
       this.leaves = Math.max(0.02, clock.left + dt);
       this.hipsGo = THROWN_AT * this.leaves;
       if (!this.on) {
@@ -333,10 +366,13 @@ export class BlowBody {
     this.root.getWorldPosition(here);
     const coming = this.since < 0;
     if (clock && this.row) this.goTo(clock, dt, pace);
-    else if (this.since < 0) this.since = this.row!.plan.through;
+    else if (this.since < 0) this.since = this.through = this.row!.plan.through;
     const landsNow = coming && this.since >= 0;
     // (On the frame it lands it stays there: that is the one that shows it.)
-    if (this.since >= 0 && !landsNow && !clock?.holds) this.comeBack(dt);
+    if (this.since >= 0 && !landsNow && !clock?.holds) {
+      if (clock) this.goesRound(clock.due);
+      this.comeBack(dt);
+    }
     if (this.since > COMES_BACK + STAYS) {
       this.drop();
       return false;
@@ -357,6 +393,7 @@ export class BlowBody {
         this.time = 0;
         this.write();
       }
+      this.goesRound(clock.at.onward);
     }
     return began;
   }
@@ -367,8 +404,14 @@ export class BlowBody {
     if (this.since >= 0) return;
     const { load, plan } = row!;
     this.meets(clock, pace);
-    let left = clock.left + dt;
-    let step = clock.left > 0 ? dt : left;
+    // At nobody there is nothing to wait for: a late word from the authority does not hold it up.
+    const soon = Math.min(clock.left, this.left - dt);
+    const lands = clock.at ? clock.left : soon < AS_GOOD_AS ? 0 : soon;
+    // (It lands between two pictures, and is already through in this one.)
+    const over = clock.at || lands > 0 ? 0 : Math.max(0, Math.min(dt, dt - this.left));
+    this.left = lands;
+    let left = lands + dt - over;
+    let step = lands > 0 ? dt : left;
     if (this.strikes < 0) {
       const longest = Math.min(plan.strike, left * STRIKES);
       this.draws = this.drawnBack(load, left, longest);
@@ -395,13 +438,48 @@ export class BlowBody {
       speed.set(row!.speed);
       this.along(Math.min(step, left), left);
     }
-    if (clock.left <= 0) {
+    if (lands <= 0) {
       this.loaded = false;
       this.since = 0;
       if (clock.at) for (let i = 0; i < N; i++) this.dx[i]! *= KEEPS;
+      else if (over > 0) this.comeBack(over);
     }
   }
   private loaded = false;
+  /** Until it lands (s), as it was reckoned last. */
+  private left = Infinity;
+  /** Where it goes through to, and how long after it lands (s). */
+  private readonly past = new Float64Array(N);
+  private through = 0;
+  /** How far round it goes from the first it hit (rad). */
+  private round = 0;
+
+  /** It goes on round to somebody `at` (rad to the left) who stands further on in its way. */
+  private goesRound(at: number | undefined): void {
+    if (at === undefined || this.since < 0) return;
+    const { past, lands } = this;
+    const comes = Math.sign(this.row!.speed[STICK]!);
+    const by = Math.atan2(Math.sin(at - this.faces), Math.cos(at - this.faces)) + comes * PAST;
+    if (comes === 0 || by * comes <= PAST || by * comes <= this.round * comes) return;
+    const before = this.round;
+    this.round = by;
+    if (before === 0) for (let i = 0; i < N; i++) this.dx[i]! *= SWEEPS / KEEPS;
+    // As it touched the first, turned about the upright: the chest as far as the feet let it, the
+    // arm the rest; and the stick straight out from it, no longer after it.
+    past.set(lands);
+    const feet = this.turnedFeet();
+    const chest = Math.max(feet - TWIST, Math.min(feet + TWIST, lands[CHEST]! + by));
+    past[CHEST] = chest;
+    past[HIPS]! += (chest - lands[CHEST]!) * 0.6;
+    const arm = lands[ARM]! + by - (chest - lands[CHEST]!);
+    past[ARM] = Math.max(ARM_BACK, Math.min(ARM_ACROSS, arm));
+    past[STICK] = arm + comes * 0.2;
+    past[ARM_OUT] = Math.max(lands[ARM_OUT]!, STRETCHED);
+    this.through = Math.max(
+      before === 0 ? 0 : this.through,
+      this.since + Math.abs(by - before) / ROUND,
+    );
+  }
   /** How long the strike itself takes (s; below 0: not settled yet). */
   private strikes = -1;
   /** Where the hips were as the blow began, and how far from there they get by the time it lands (m). */
@@ -441,12 +519,12 @@ export class BlowBody {
 
   /** Through what it hit, and back on guard. */
   private comeBack(dt: number): void {
-    const { plan, past } = this.row!;
+    const { past, through, speed, to } = this;
     let step = dt;
-    if (this.since < plan.through) {
-      this.to.set(past);
-      this.speed.fill(0);
-      const t = plan.through - this.since;
+    if (this.since < through) {
+      to.set(past);
+      for (let i = 0; i < N; i++) speed[i] = ((READY_ROW[i]! - past[i]!) * FLOWS) / COMES_BACK;
+      const t = through - this.since;
       const go = Math.min(step, t);
       this.along(go, t);
       this.since += go;
@@ -454,9 +532,9 @@ export class BlowBody {
     }
     if (step <= 0) return;
     this.faces *= Math.exp(-6 * dt);
-    this.to.set(READY_ROW);
-    this.speed.fill(0);
-    const t = plan.through + COMES_BACK - this.since;
+    to.set(READY_ROW);
+    speed.fill(0);
+    const t = through + COMES_BACK - this.since;
     if (t > 1e-3) this.along(Math.min(step, t), t);
     this.since += step;
   }
@@ -704,7 +782,7 @@ export class BlowBody {
     }
     const going = this.since < 0;
     if (going) this.front = this.row!.plan.foot;
-    else if (this.since > this.row!.plan.through + 0.1) this.front = 0;
+    else if (this.since > this.through + 0.1) this.front = 0;
     for (let k = 0; k < 2; k++) {
       // The one that comes through goes first.
       const i = (k === 0 ? this.front : 1 - this.front) as 0 | 1;
@@ -797,7 +875,7 @@ export class BlowBody {
 
   /** On guard it never stands still: the weight goes from foot to foot, and arm and stick with it. */
   private live(dt: number): void {
-    const ready = this.since - (this.row?.plan.through ?? 0) - COMES_BACK * 0.6;
+    const ready = this.since - this.through - COMES_BACK * 0.6;
     const want = this.since >= 0 && ready > 0 ? 1 : 0;
     this.alive += Math.max(-6 * dt, Math.min(2.5 * dt, want - this.alive));
     this.beat = (this.beat + dt) % (2 * SHIFTS);
@@ -875,8 +953,32 @@ export class BlowBody {
     fist.getWorldQuaternion(p).premultiply(q);
     this.rolls(p);
     setWorldRotation(fist, p);
+    fist.getWorldPosition(this.held).sub(here).applyQuaternion(q.copy(rootTurn).invert());
     fist.updateMatrixWorld(true);
   }
+
+  /**
+   * After a hit it took has bent the body: the blow goes on, hand and stick where they were on their
+   * way. On guard they give with the rest.
+   */
+  steady(dt: number, bent: boolean): void {
+    const strikes = this.row !== null && this.since < this.through;
+    this.sure += Math.max(-dt / STEADIES, Math.min(dt / STEADIES, (strikes ? 1 : 0) - this.sure));
+    if (!bent || !this.on || this.sure <= 0) return;
+    const { right } = this.bones;
+    const k = this.sure * this.sure * (3 - 2 * this.sure);
+    right[0].updateMatrixWorld(true);
+    this.root.getWorldPosition(here);
+    this.root.getWorldQuaternion(rootTurn);
+    right[2].getWorldPosition(palm);
+    v.copy(this.held).applyQuaternion(rootTurn).add(here);
+    for (let i = 0; i < 2; i++) bringWrist(right, right[2].getWorldPosition(palm).lerp(v, k));
+    setWorldRotation(right[2], q.copy(rootTurn).multiply(this.fist), k);
+    right[2].updateMatrixWorld(true);
+  }
+  private sure = 0;
+  /** The wrist as this blow has it, in the root's frame. */
+  private readonly held = new Vector3();
 
   /**
    * The hand's turn about the stick goes over to the arm's own from what it was, no faster than a

@@ -205,6 +205,7 @@ const STOPS = 20;
 /** What gives way to a blow, from the waist up (`HitJolt`). */
 /** From this speed on the legs walk under a blow or a guard (m/s); a body is taken over in so long (s). */
 const WALKS = 0.25;
+const dueAt = new Vector3();
 const TAKES_OVER = 0.12;
 /** ... or as long as there is until it lands, up to this. */
 const TAKES_OVER_MOST = 0.2;
@@ -1177,6 +1178,7 @@ export class CharacterView {
     this.joins.update(dt);
     if (blows) {
       this.jolt?.update(dt > 0 ? dt : real * PAUSED_JOLT);
+      this.blows!.steady(dt, this.jolt?.active === true);
       this.settleOnGround(input, dt, real, layer, airborne);
       // What holds the other moves to a pace goes on from here once they are back.
       this.pace?.see();
@@ -1308,7 +1310,9 @@ export class CharacterView {
       CharacterView.fromTheFeet &&
       this.weaponLength > 0 &&
       input.mode !== 'AIRBORNE' &&
-      (action === 'NONE' || action === 'LIGHT_ATTACK');
+      (action === 'NONE' ||
+        action === 'LIGHT_ATTACK' ||
+        (action === 'STAGGER' && swings.playing && blows.landsNext));
     const was = blows.active;
     if (!free) {
       // Whatever has it now takes it over from the blow or the guard as it was drawn, legs and all.
@@ -1322,7 +1326,16 @@ export class CharacterView {
     }
     const b = swings.blow;
     const clock = b && BlowBody.knows(b.motion) ? (b as BlowClock) : null;
-    if (clock) (clock as { trunk: Trunk | null }).trunk = this.trunkOf(swings.at);
+    if (clock) {
+      const c = clock as { trunk: Trunk | null; due: number | undefined };
+      c.trunk = this.trunkOf(swings.at);
+      c.due = undefined;
+      if (this.due && swings.landedOn) {
+        const at = this.root.worldToLocal(this.due.hips.getWorldPosition(dueAt));
+        c.due = Math.atan2(-at.x, -at.z);
+      }
+    }
+    this.due = null;
     // The legs are a walk's, unless a blow steps in from a stand.
     const walks = clock ? 1 - swings.legWeight : input.speed > WALKS ? 1 : 0;
     const began = blows.update(clock, dt, real, walks, input.speed);
