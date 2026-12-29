@@ -524,6 +524,7 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'stash') return spawnAtStash(sim);
   if (kind === 'campfire') return spawnAtCampfire(sim);
   if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
+  if (kind.startsWith('enemy.')) return spawnEnemyAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
   // The world's own heightmap: far from camp the physics ground may not be loaded yet.
@@ -708,6 +709,23 @@ function spawnWildAhead(sim: Sim, chihuahuaId: string): void {
     sim.spawnWildChihuahua(chihuahuaId, { x, z }, yaw + Math.PI);
   } catch {
     // Not a chihuahua type: nothing to place.
+  }
+}
+
+/**
+ * Put an enemy of `enemyId` straight ahead of the player, as far as `spawnWildAhead` puts a
+ * chihuahua, facing them (#353): a blow thrown without turning reaches it.
+ */
+function spawnEnemyAhead(sim: Sim, enemyId: string): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const yaw = motion.yaw;
+  const x = motion.x - Math.sin(yaw) * WILD_AHEAD_DISTANCE;
+  const z = motion.z - Math.cos(yaw) * WILD_AHEAD_DISTANCE;
+  try {
+    sim.spawnEnemy(enemyId, { x, z }, yaw + Math.PI);
+  } catch {
+    // Not an enemy type: nothing to place.
   }
 }
 
