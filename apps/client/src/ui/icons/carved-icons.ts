@@ -14,6 +14,7 @@ type Poly = readonly Pt[];
 
 export type CarvedName =
   | 'attack'
+  | 'fist'
   | 'interact'
   | 'jump'
   | 'dodge'
@@ -407,6 +408,33 @@ function build(): Record<CarvedName, Carving> {
     cuts: xfAll([slit(11.6, 11, 21.8, 9.6, 0.9), slit(3.6, 12, 8, 12, 0.7)], attackOpts),
   };
 
+  // Fist (#397, the supervisor: Attack with nothing in the main hand): a clenched hand seen from
+  // the front, knuckles up, the fingers cut apart, the thumb across them, on a short wrist.
+  const fistOpts = { r: -12, s: 0.98, ty: -0.2 };
+  const fist: Carving = {
+    body: xfAll(
+      [
+        [
+          ...ell(7.6, 7.4, 2.8, 2.6, 180, 270, 4),
+          ...ell(16.6, 6.8, 2.8, 2.6, 270, 360, 4),
+          ...ell(17.2, 14.2, 2.6, 2.8, 0, 90, 4),
+          ...ell(8, 14.8, 2.8, 2.4, 90, 180, 4),
+        ],
+        P(9, 16.4, 15.6, 16.2, 15.6, 21.6, 9.2, 21.8),
+      ],
+      fistOpts,
+    ),
+    cuts: xfAll(
+      [
+        slit(9.8, 5.4, 9.9, 10.6, 0.9),
+        slit(12.9, 5, 13, 10.4, 0.9),
+        slit(16, 4.9, 16.2, 10.4, 0.9),
+        slit(5.6, 12.6, 16.4, 12.2, 1),
+      ],
+      fistOpts,
+    ),
+  };
+
   const BLOCK_AT = { r: -7, s: 0.96, tx: 0.8, ty: 0.2 };
   // Block: a shield hewn from planks, raised a little, an iron boss in its middle.
   // prettier-ignore
@@ -526,6 +554,7 @@ function build(): Record<CarvedName, Carving> {
     stamina,
     share,
     attack,
+    fist,
     interact,
     jump,
     dodge,
@@ -605,6 +634,8 @@ const NAMES: readonly CarvedName[] = [
   'chat',
   'map',
   'pack',
+  // Last, so the glyphs before it keep their facets.
+  'fist',
 ];
 
 function compile(): Record<CarvedName, string> {
