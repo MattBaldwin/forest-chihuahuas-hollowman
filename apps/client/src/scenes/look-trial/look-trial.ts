@@ -67,7 +67,7 @@ import {
   Round,
   STAND_OFF,
 } from './boom';
-import { type Hold, Openings } from './openings';
+import { type Hold, Openings, UPRIGHT } from './openings';
 import {
   broadleaf,
   clover,
@@ -785,6 +785,7 @@ export class LookTrial {
   }
 
   private readonly mounds: Mound[] = [];
+  private readonly poles: Block[] = [];
   private readonly openings = new Openings();
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
@@ -793,8 +794,13 @@ export class LookTrial {
     const y = drawnHeight(at.x, at.z);
     // Tents and huts: what would hide a player from the waist up. No rock is that high.
     // Over a tent the camera looks, and it never goes.
-    if (!this.isBig(at, hold)) this.openings.prop(at, y, hold);
-    else {
+    if (!this.isBig(at, hold)) {
+      this.openings.prop(at, y, hold);
+      // A lamp or a sign on its post: as slim as a trunk, so the camera can go round it.
+      const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
+      if (h > UPRIGHT && Math.max(w, d) < 0.75)
+        this.poles.push({ x: at.x, z: at.z, r: 0.7 * Math.max(w, d) });
+    } else {
       if (hold[1] * at.size < LOOKS_OVER) this.mounds.push(moundOf(at, y, hold));
       else this.openings.big(at, y, hold);
     }
@@ -1556,9 +1562,10 @@ export class LookTrial {
   /** The trunks that count for the shoulder. */
   private stems(): Block[] {
     // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
-    return this.trunks
+    const trunks = this.trunks
       .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
       .filter((t) => t.r > 0.12);
+    return [...trunks, ...this.poles];
   }
 
   private rounder: Round | null = null;

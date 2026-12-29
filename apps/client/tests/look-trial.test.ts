@@ -561,6 +561,18 @@ describe('look trial: trees the camera comes up to', () => {
     expect(left(0, 0, 2.6)).toBe(1);
   });
 
+  it('go if they stand on a post between the camera and the player, and only then', () => {
+    const left = (z: number, height: number) => {
+      const o = new Openings();
+      o.prop({ x: 0.2, z, yaw: 0, size: 1 }, 0, [0.3, height, 0.1]);
+      const out = slots();
+      o.update({ x: 0, y: 1.8, z: 4 }, 0, out, { x: 0, y: 1.1, z: 0 });
+      return Math.min(...out.map((v) => v.z));
+    };
+    // Half way, behind the player, and a stump half way.
+    expect([left(1.2, 2.4), left(-1, 2.4), left(1.2, 0.5)]).toEqual([0, 1, 1]);
+  });
+
   it('are gone as far as a tent or hut goes if it stands between, and only then', () => {
     const left = (eye: [number, number], who: [number, number]) => {
       const o = new Openings();

@@ -10,6 +10,9 @@ const ALONE = 2.9;
 /** What is smaller than a tent goes this near the box round it (m), a broad one nearer. */
 const SMALL = 1.9;
 const BROAD = 0.5;
+/** What stands higher than this (m) goes when it is this near the line to the player (m). */
+export const UPRIGHT = 1.2;
+const HIDES = 0.15;
 /** Coming back takes this much more distance than going (m). */
 const SLACK = 0.25;
 /** How long anything takes to go or to come back (s): no blink, and too short to be a ghost. */
@@ -145,11 +148,16 @@ export class Openings {
     const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
     const broad = Math.min(1, Math.max(0, (hold[0] + hold[2] - 0.9) / 1.3));
     const line = SMALL + (BROAD - SMALL) * broad;
-    this.add(at.x, at.z, (eye) => {
-      const [x, z] = [eye.x - at.x, eye.z - at.z];
+    const off = (px: number, py: number, pz: number) => {
+      const [x, z] = [px - at.x, pz - at.z];
       const across = Math.max(0, Math.abs(x * cos - z * sin) - w);
       const along = Math.max(0, Math.abs(x * sin + z * cos) - d);
-      return Math.hypot(across, Math.max(0, eye.y - y - h), along) - line;
+      return Math.hypot(across, Math.max(0, py - y - h), along);
+    };
+    this.add(at.x, at.z, (eye, who) => {
+      const near = off(eye.x, eye.y, eye.z) - line;
+      // A lamp on its post, a sign or a line of washing hides them from further off as well.
+      return who && h > UPRIGHT ? Math.min(near, between(off, eye, who) - HIDES) : near;
     });
   }
 
@@ -167,14 +175,7 @@ export class Openings {
     };
     const outside = (eye: Eye, who?: Eye) => {
       if (!who) return off(eye.x, eye.y, eye.z) - BROAD;
-      const [bx, by, bz] = [who.x - eye.x, who.y - eye.y, who.z - eye.z];
-      const far = Math.max(0, 1 - AGAINST / Math.max(Math.hypot(bx, bz), AGAINST));
-      let least = Infinity;
-      for (let i = 0; i <= 10; i++) {
-        const t = (far * i) / 10;
-        least = Math.min(least, off(eye.x + bx * t, eye.y + by * t, eye.z + bz * t));
-      }
-      return least - CANVAS;
+      return between(off, eye, who) - CANVAS;
     };
     // It only hides what is behind it, so it may be back as soon as it does not.
     const stops = (who: Eye) => off(who.x, y, who.z) < TOUCH;
@@ -287,6 +288,18 @@ export class Openings {
       else v.set(1e6, 1e6, 1);
     });
   }
+}
+
+/** How near the line from the camera to the player comes to what `off` measures from (m). */
+function between(off: (x: number, y: number, z: number) => number, eye: Eye, who: Eye): number {
+  const [bx, by, bz] = [who.x - eye.x, who.y - eye.y, who.z - eye.z];
+  const far = Math.max(0, 1 - AGAINST / Math.max(Math.hypot(bx, bz), AGAINST));
+  let least = Infinity;
+  for (let i = 0; i <= 10; i++) {
+    const t = (far * i) / 10;
+    least = Math.min(least, off(eye.x + bx * t, eye.y + by * t, eye.z + bz * t));
+  }
+  return least;
 }
 
 type Flat = { x: number; z: number };
