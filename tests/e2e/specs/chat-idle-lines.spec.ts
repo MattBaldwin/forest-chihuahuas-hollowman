@@ -88,15 +88,6 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
     await expect(page.getByTestId('touch-controls')).toBeVisible();
     note('in game on a short phone, sideways');
 
-    // Long lines, as in the owner's frame of #292: they wrap to several rows each.
-    for (const n of [1, 2, 3, 4])
-      intent({
-        type: 'CHAT',
-        text: `line ${n}: the fire is low and the trees lean close, bring wood before dark`,
-      });
-    await expect(page.getByTestId('chat-line').last()).toContainText('line 4:');
-    await expect(page.getByTestId('chat-input')).toHaveCount(0);
-
     type Rect = { x: number; y: number; width: number; height: number };
     const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
     const apart = (a: Rect, b: Rect) =>
@@ -111,6 +102,17 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
     const crouch = await box('touch-crouch');
     const chatButton = await box('open-chat');
     const pack = await box('open-inventory');
+
+    // The controls are measured first: on touch an idle line lasts `TOUCH_LINE_MS` (6 s), and on
+    // a slow page the steps above can take longer than that.
+    // Long lines, as in the owner's frame of #292: they wrap to several rows each.
+    for (const n of [1, 2, 3, 4])
+      intent({
+        type: 'CHAT',
+        text: `line ${n}: the fire is low and the trees lean close, bring wood before dark`,
+      });
+    await expect(page.getByTestId('chat-line').last()).toContainText('line 4:');
+    await expect(page.getByTestId('chat-input')).toHaveCount(0);
     const { lines, heights, crosshairY } = await page.evaluate(() => {
       const rect = (el: Element) => {
         const r = el.getBoundingClientRect();

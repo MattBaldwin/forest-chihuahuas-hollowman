@@ -5,9 +5,15 @@ interface ShadeHandle {
   dark(reach?: number, below?: number): { name: string; light: number; away: number }[];
 }
 
-/** Boulders of the single-player world, seen from their shaded side (away from the sun). */
-const BOULDERS = [{ x: 37.5, y: 2.9, z: 103 }];
-const AWAY_FROM_SUN = { x: 0.504, z: 0.864 };
+/**
+ * Stones of the single-player world, seen from their shaded side (away from the sun): with the new
+ * look (#393), two bedded by the camp (`look-trial.ts`), its sun from (-0.5, -0.72) by day.
+ */
+const BOULDERS = [
+  { x: -1.7, y: 0, z: -7.4 },
+  { x: 5.9, y: 0, z: -9.6 },
+];
+const AWAY_FROM_SUN = { x: 0.57, z: 0.82 };
 
 /**
  * #259: the shaded side of every boulder was solid black by day. Nothing near the player may be
@@ -34,8 +40,8 @@ test('nothing in the forest is a black shape by day', async ({ browser }) => {
         const walk = (window as unknown as { __FCH_SHADE__: ShadeHandle }).__FCH_SHADE__;
         return { all: walk.dark(16, Infinity), dark: walk.dark(16) };
       });
-      // It really is looking at a boulder.
-      expect(all.map((o) => o.name).join()).toContain('flora-stone');
+      // It really is looking at a stone (the new look's, `trial-stones`).
+      expect(all.map((o) => o.name).join()).toContain('trial-stones');
       expect(dark).toEqual([]);
     }
   }

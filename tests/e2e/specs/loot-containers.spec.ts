@@ -29,8 +29,10 @@ interface GameHandles {
 /**
  * The pinned loot seed (`?loot=`). This seed's backpack holds a camp jacket among its finds: one
  * of the two dearest ground models (#341), so a slow build of a find can't hide behind light loot.
+ * `finds-1` gave one until the maul left the loot table (#393); `finds-2` gives cloth and the
+ * jacket now.
  */
-const LOOT_SEED = 'finds-1';
+const LOOT_SEED = 'finds-2';
 
 /** Shader programs compiled so far (the Low preset's budget is 40). */
 const programs = (page: Page) =>

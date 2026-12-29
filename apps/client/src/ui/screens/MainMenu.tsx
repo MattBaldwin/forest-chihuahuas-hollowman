@@ -7,16 +7,17 @@ import {
 import { useState, type FormEvent } from 'react';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
 import { TEST_KIT } from '../../net/starter-kit';
-import { PLAYABLE_BUILD } from '../../net/playable-build';
+import { PLAYABLE_BUILD, previewsPlayableMenu } from '../../net/playable-build';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { NewLook } from './NewLook';
+import { PlayableStartsMenu } from './PlayableStarts';
 import { presetOptions, profileParams } from './profile';
 import { SettingsPanel } from './settings/SettingsPanel';
 import { SpeedTestsMenu } from './SpeedTests';
 import { TestStartsMenu } from './TestStarts';
 
-type Panel = 'NONE' | 'JOIN' | 'SETTINGS' | 'TEST_STARTS' | 'SPEED_TESTS';
+type Panel = 'NONE' | 'JOIN' | 'SETTINGS' | 'TEST_STARTS' | 'STARTS' | 'SPEED_TESTS';
 
 export function MainMenu() {
   const goTo = useApp((s) => s.goTo);
@@ -111,7 +112,7 @@ export function MainMenu() {
           </button>
           <button
             // Beside Test starts where they share a row (short landscape), so the menu still fits.
-            className={TEST_KIT ? `btn ${styles.pair}` : 'btn'}
+            className={TEST_KIT || PLAYABLE_BUILD ? `btn ${styles.pair}` : 'btn'}
             data-testid="menu-single-player"
             onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER', ...profileParams(settings) })}
           >
@@ -123,13 +124,31 @@ export function MainMenu() {
             // and the panel with it (`scripts/check-bundle.mjs` checks).
             (import.meta.env.DEV ||
               import.meta.env.VITE_TEST_KIT === 'on' ||
-              import.meta.env.VITE_DEBUG_HANDLES === 'true') && (
-              <TestStartsMenu
-                className={styles.pair}
-                open={panel === 'TEST_STARTS'}
-                onToggle={() => setPanel(panel === 'TEST_STARTS' ? 'NONE' : 'TEST_STARTS')}
-              />
-            )
+              import.meta.env.VITE_DEBUG_HANDLES === 'true') &&
+              !previewsPlayableMenu() && (
+                <TestStartsMenu
+                  className={styles.pair}
+                  open={panel === 'TEST_STARTS'}
+                  onToggle={() => setPanel(panel === 'TEST_STARTS' ? 'NONE' : 'TEST_STARTS')}
+                />
+              )
+          }
+          {
+            // The playable build's own starts (#393, owner order #308), without the kit's
+            // switches; a kit build shows them in place of its own with `?menu=playable`.
+            PLAYABLE_BUILD &&
+              (!(
+                import.meta.env.DEV ||
+                import.meta.env.VITE_TEST_KIT === 'on' ||
+                import.meta.env.VITE_DEBUG_HANDLES === 'true'
+              ) ||
+                previewsPlayableMenu()) && (
+                <PlayableStartsMenu
+                  className={styles.pair}
+                  open={panel === 'STARTS'}
+                  onToggle={() => setPanel(panel === 'STARTS' ? 'NONE' : 'STARTS')}
+                />
+              )
           }
           <button
             className={`btn ${styles.pair}`}
