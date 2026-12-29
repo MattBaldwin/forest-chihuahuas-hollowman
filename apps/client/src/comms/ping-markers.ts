@@ -136,6 +136,8 @@ const CLEAR_SAMPLES = 32;
 export const RING_CLEAR_MIN = 0.75;
 /** And below this share once the local player's own box is counted too (round 12 review). */
 export const RING_CLEAR_ANY = 0.5;
+/** A ground ring with less than this share in the frame gives way to the edge form (rule 5). */
+export const RING_IN_FRAME_MIN = 0.5;
 /** Back to the ring only this much above either (so it doesn't flicker between the two). */
 const RING_CLEAR_HYSTERESIS = 0.1;
 /**
@@ -879,6 +881,15 @@ export class PingMarkerLayer {
     const controls = this.edgeClear();
     const body = bodyBox(camera, ping, width, height);
     let mode = ringMode(metres, body, view, controls, m.mode === 'ground');
+    // Close by but cut off at the frame's side (#397 blind review, rule 5: a teammate 1 m away,
+    // their chest past the edge, had no marker at all): with less than `RING_IN_FRAME_MIN` of
+    // their ground ring in the frame, the edge form, aimed at them.
+    if (mode === 'ground') {
+      const c = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? ping;
+      const inFrame = ringClearShare(camera, c, view, [], width, height);
+      const back = m.mode === 'edge' ? RING_CLEAR_HYSTERESIS : 0;
+      if (inFrame < RING_IN_FRAME_MIN + back) mode = 'edge';
+    }
     const me = player ? this.playerBox(camera, player, width, height) : null;
     const opacity = nearFade(ping.pingType, metres < 0 ? -1 : metres, true).toFixed(3);
     m.root.style.opacity = opacity;
