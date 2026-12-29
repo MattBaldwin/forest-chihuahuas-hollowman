@@ -255,6 +255,7 @@ export class BlowBody {
   /** Standing in the idle, in the root's frame: hips, spine, neck and head; the soles. */
   private readonly stands: Quaternion[] = [];
   private readonly soles: Quaternion[] = [];
+  private readonly links: Vector3[] = [];
   private readonly hipsAt = new Vector3();
   private readonly ankle = [0, 0];
   /** The arms' own rotations stretched out ahead: what they are turned from. */
@@ -290,6 +291,10 @@ export class BlowBody {
     this.soles = rig.legs.map((l) => own(l[2]));
     root.getWorldPosition(here);
     bones.hips.getWorldPosition(this.hipsAt).sub(here).applyQuaternion(rootTurn);
+    // From each bone to the next, up to the shoulder of the arm that strikes.
+    const chain = [bones.hips, ...bones.spine, bones.right[0]];
+    const spots = chain.map((b) => b.getWorldPosition(new Vector3()).applyQuaternion(rootTurn));
+    this.links = spots.slice(1).map((s, i) => s.clone().sub(spots[i]!));
     rig.legs.forEach((l, i) => (this.ankle[i] = l[2].getWorldPosition(v).y - here.y));
     const kept = [bones.right, bones.left].flat().map((b) => b.quaternion.clone());
     const [s, e, h] = bones.right;
@@ -356,7 +361,6 @@ export class BlowBody {
       this.id = clock.id;
       this.row = ROWS.get(clock.motion) ?? null;
       this.since = -1;
-      this.felt = false;
       this.wide = 0;
       this.left = Infinity;
       this.round = 0;
@@ -394,7 +398,6 @@ export class BlowBody {
     if (this.since < 0) this.reckon();
     else if (landsNow && clock?.at) {
       // The picture that shows it is exact: what is left between reckoned and drawn goes in here.
-      this.felt = false;
       for (let i = 0; i < LOOKS; i++) {
         this.reckon();
         this.meets(clock, pace);
@@ -670,14 +673,14 @@ export class BlowBody {
       flank *= Math.sqrt(1 - k * k);
     }
     this.lies = s;
-    // The shoulder then, near enough: over the hips, turned with the chest, bent forward.
+    // The shoulder then.
     const c = lands[CHEST]!;
-    const bent = Math.sin(lands[LEAN]!) * 0.45;
-    const sx = Math.cos(c) * 0.19 - Math.sin(c) * bent;
-    const sz = Math.sin(c) * 0.19 + Math.cos(c) * bent + lands[AHEAD]!;
-    const sy = this.hipsAt.y + 0.5 - lands[DOWN]!;
+    this.shoulderOf(lands, shoulder);
+    const { x: sx, y: sy } = shoulder;
+    const sz = -shoulder.z;
     // From the shoulder to where it lands: right, up, ahead.
-    const { off } = this;
+    // (The palm sits beside the wrist: which side of it goes with the way the stick points.)
+    const off = end.copy(this.off).applyQuaternion(this.stickTurn(lands));
     const px = -Math.sin(round) * near + Math.cos(round) * flank - sx - off.x;
     const pz = Math.cos(round) * near + Math.sin(round) * flank - sz + off.z;
     const py = aim.y - sy - off.y;
@@ -703,15 +706,12 @@ export class BlowBody {
       lands[STICK] = line;
       lands[STICK_UP] = up + back;
     }
-    if (!this.felt && clock.left < FEELS && trunk?.skin) {
-      this.felt = true;
-      if (comes !== 0) this.feel(trunk.skin, near, flank, comes, round, s);
-    }
+    if (comes !== 0 && clock.left < FEELS && trunk?.skin)
+      this.feel(trunk.skin, near, flank - comes * this.wide, comes, round, s);
   }
 
   /** How much further out than a trunk's side the stick meets them: an arm hangs there, or a coat (m). */
   private wide = 0;
-  private felt = false;
   /** Lays the stick along their skin as it is to land, and out from it until it is on it, not in it. */
   private feel(
     skin: BodySkin,
@@ -725,7 +725,7 @@ export class BlowBody {
     // (Much as it lay last: the way it points hardly turns with where it lies.)
     q.setFromAxisAngle(UP, this.lands[CHEST]!).premultiply(rootTurn);
     points(this.lands[STICK]!, this.lands[STICK_UP]!, q, way);
-    for (; this.wide < WIDEST; this.wide += 0.02) {
+    for (this.wide = 0; this.wide < WIDEST; this.wide += 0.02) {
       const f = flank + comes * this.wide;
       v.set(
         -Math.sin(round) * near + Math.cos(round) * f,
@@ -742,25 +742,51 @@ export class BlowBody {
     }
   }
 
-  /** How far the stick is drawn from where these numbers reckon it (m, in the root's frame). */
+  /** Where these numbers have the shoulder that strikes, in the root's frame (x right, z back). */
+  private shoulderOf(x: Float64Array, out: Vector3): Vector3 {
+    const n = this.links.length;
+    this.trunkTurns(x);
+    out.set(x[ASIDE]!, -x[DOWN]!, -x[AHEAD]!).add(this.hipsAt);
+    for (let i = 0; i < n; i++) {
+      turned.copy(hipsTurn).slerp(chestTurn, i / (n - 1));
+      out.add(pole.copy(this.links[i]!).applyQuaternion(turned));
+    }
+    return out;
+  }
+
+  /** The hips' turn and the chest's by these numbers, in the root's frame. */
+  private trunkTurns(x: Float64Array): void {
+    hipsTurn.setFromAxisAngle(UP, x[HIPS]!);
+    hipsTurn.multiply(q.setFromAxisAngle(LEFTWARD, x[HIP_LEAN]!));
+    hipsTurn.multiply(q.setFromAxisAngle(AHEADWARD, x[HIP_TILT]!));
+    chestTurn.setFromAxisAngle(UP, x[CHEST]!);
+    chestTurn.multiply(q.setFromAxisAngle(LEFTWARD, x[LEAN]!));
+    chestTurn.multiply(q.setFromAxisAngle(AHEADWARD, x[TILT]!));
+  }
+
+  /** How far the stick is drawn from where these numbers reckon it (m, as the stick points). */
   private readonly off = new Vector3();
   /** Where along the stick it lands (m from the fist). */
   private lies = 0.5;
   private reckon(): void {
     const { shown: x, off, bones } = this;
     const c = x[CHEST]!;
-    const bent = Math.sin(x[LEAN]!) * 0.45;
     const s = this.lies;
     q.setFromAxisAngle(UP, c);
     points(x[ARM]!, x[ARM_UP]!, q, v).multiplyScalar(x[ARM_OUT]! * this.reach);
     v.addScaledVector(points(x[STICK]!, x[STICK_UP]!, q, way), s);
-    v.x += Math.cos(c) * 0.19 - Math.sin(c) * bent;
-    v.y += this.hipsAt.y + 0.5 - x[DOWN]!;
-    v.z -= Math.sin(c) * 0.19 + Math.cos(c) * bent + x[AHEAD]!;
+    v.add(this.shoulderOf(x, shoulder));
     const hand = bones.right[2];
     off.copy(this.grip.point).applyMatrix4(hand.matrixWorld);
     way.copy(this.grip.axis).transformDirection(hand.matrixWorld);
     off.addScaledVector(way, s).sub(here).applyQuaternion(p.copy(rootTurn).invert()).sub(v);
+    off.applyQuaternion(this.stickTurn(x).invert());
+  }
+
+  /** The way the stick points by these numbers, as a turn. */
+  private stickTurn(x: Float64Array): Quaternion {
+    turned.setFromAxisAngle(UP, x[CHEST]! + x[STICK]!);
+    return turned.multiply(q.setFromAxisAngle(LEFTWARD, -x[STICK_UP]!));
   }
 
   /** How long the arm is for the wrist at its angle and the stick on a target `far` away (m). */
@@ -987,12 +1013,7 @@ export class BlowBody {
   private write(): void {
     const { bones, shown: x, rig, legs } = this;
     const spine = bones.spine;
-    hipsTurn.setFromAxisAngle(UP, x[HIPS]!);
-    hipsTurn.multiply(q.setFromAxisAngle(LEFTWARD, x[HIP_LEAN]!));
-    hipsTurn.multiply(q.setFromAxisAngle(AHEADWARD, x[HIP_TILT]!));
-    chestTurn.setFromAxisAngle(UP, x[CHEST]!);
-    chestTurn.multiply(q.setFromAxisAngle(LEFTWARD, x[LEAN]!));
-    chestTurn.multiply(q.setFromAxisAngle(AHEADWARD, x[TILT]!));
+    this.trunkTurns(x);
     // The hips, and the feet under them.
     if (legs > 1e-3) {
       rig.hips.updateWorldMatrix(true, true);
