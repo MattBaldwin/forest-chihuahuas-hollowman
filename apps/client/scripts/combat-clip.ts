@@ -12,7 +12,7 @@
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
  * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
  * BLOCK="0.5,2" (s: hold block from, until, from, ...), LIGHT=1 (switch the flashlight first),
- * HEAVY=1 (each press held: heavy blows),
+ * HEAVY=1 (each press held: heavy blows), LITE=1 (the lights of a machine without a graphics chip),
  * HOLD (item ID in the hand, or none; the stick if left out), SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
@@ -127,6 +127,8 @@ const context = await browser.newContext({
   hasTouch: true,
 });
 await context.addInitScript(PAGE_CLOCK);
+// Without a graphics chip the game leaves out the real lights: a night film had no flashlight in it.
+if (!env.LITE) await context.addInitScript('window.__FCH_FORCE_WARMUP__ = true;');
 const page = await context.newPage();
 page.on('pageerror', (e) => console.error(e.message));
 const hp = Number(env.HP ?? 60);
