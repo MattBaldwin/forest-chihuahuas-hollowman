@@ -87,6 +87,33 @@ describe('where the guide points', () => {
     const m = guideMarker()!;
     expect([m.x, m.z]).toEqual([0, 0]);
     expect(m.look?.name).toBe('Camp fire');
+    // Once Use names the fire, the button says it: the marker goes (#397 blind review).
+    interactionStore.setState({
+      prompt: { target: { kind: 'CAMPFIRE', id: 50 }, verb: 'Feed', name: 'Camp fire' },
+    });
+    expect(guideMarker()).toBeNull();
+    interactionStore.setState({ prompt: null });
+    expect(guideMarker()).not.toBeNull();
+    setGuidePoint(null);
+  });
+});
+
+describe('the guide rests while your own pack waits (#397 blind review)', () => {
+  it('no guide marker among the status markers while the pack is there; back once taken', async () => {
+    const { statusMarkers } = await import('../src/scenes/downed/status-markers');
+    at(20, 0);
+    gameStore.setState({ localPlayerId: 'me', packs: {} });
+    interactionStore.setState({ campfire: { entityId: 50, x: 0, z: 0 } as never });
+    setGuidePoint({ kind: 'CAMPFIRE' });
+    const names = () => statusMarkers().map((m) => m.look?.name);
+    expect(names()).toEqual(['Camp fire']);
+    const pack = { packId: 40, ownerId: 'me', ownerName: 'Me', x: 25, y: 0, z: 0, shared: false };
+    gameStore.setState({ packs: { 40: pack } as never });
+    expect(names()).toEqual(['Your pack']);
+    // Someone else's pack does not hold it back.
+    gameStore.setState({ packs: { 41: { ...pack, packId: 41, ownerId: 'other' } } as never });
+    expect(names()).toEqual(['Camp fire']);
+    gameStore.setState({ packs: {} });
     setGuidePoint(null);
   });
 });

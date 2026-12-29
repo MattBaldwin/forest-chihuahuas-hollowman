@@ -231,6 +231,10 @@ export function guideMarker(): MarkerEntry | null {
   choose(at);
   if (me.player?.downed) return null;
   if (!at || Math.hypot(at.x - x, at.z - z) < GUIDE_AT_HAND) return null;
+  // Once Use names it, the button says it: no floating marker over it too (#397 blind review).
+  const named = interactionStore.getState().prompt?.target;
+  const kind = { NODE: 'RESOURCE_NODE', CONTAINER: 'CONTAINER', CAMPFIRE: 'CAMPFIRE' }[point.kind];
+  if (named && named.kind === kind && named.id === at.id) return null;
   return {
     pingId: GUIDE_MARKER_ID,
     playerId: '',

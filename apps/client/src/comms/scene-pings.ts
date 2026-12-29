@@ -95,8 +95,11 @@ export class ScenePings {
     this.player = player ? { x: player.x, y: player.y, z: player.z } : null;
     // Project with this frame's camera, not the one the last render left (no lag when turning).
     this.camera.updateMatrixWorld();
-    this.layer.update(this.camera, this.player);
-    this.status.update(this.camera, this.player);
+    // One list of what is placed for both layers, so no two markers lie over each other
+    // (#397 blind review). Teammates, packs and the guide first: they keep their places.
+    const placed: ScreenBox[] = [];
+    this.status.update(this.camera, this.player, undefined, undefined, undefined, placed);
+    this.layer.update(this.camera, this.player, undefined, undefined, undefined, placed);
     this.speech.update(this.camera);
   }
 

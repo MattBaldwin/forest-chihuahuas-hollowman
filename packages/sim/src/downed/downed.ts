@@ -297,6 +297,9 @@ export function createDownedRules(deps: DownedDeps): DownedRules {
         y: Transform.y[id] as number,
         z: Transform.z[id] as number,
         radius: DOWNED_RADIUS,
+        // Lying at one's feet or behind: within reach a teammate is helped whatever the look
+        // (#397 blind review).
+        anyFacing: true,
       };
     },
     begin(eid, id) {
@@ -313,7 +316,10 @@ export function createDownedRules(deps: DownedDeps): DownedRules {
     kind: 'PACK',
     locate(id) {
       const pack = packs.get(id);
-      return pack ? { x: pack.x, y: pack.y, z: pack.z, radius: PACK_RADIUS } : null;
+      // Taken whatever the look, within reach (#397 blind review): it lies on the ground.
+      return pack
+        ? { x: pack.x, y: pack.y, z: pack.z, radius: PACK_RADIUS, anyFacing: true }
+        : null;
     },
     begin(eid, id) {
       const pack = packs.get(id);

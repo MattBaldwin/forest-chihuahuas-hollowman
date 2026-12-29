@@ -6,6 +6,7 @@ import {
 } from '@fch/content';
 import {
   INPUT_BUTTON,
+  INTERACTION_REACH,
   SERVER_TICK_HZ,
   type InputCommand,
   type Phase,
@@ -310,6 +311,46 @@ describe('revive (#42)', () => {
     p.place('b', 30, 30);
     p.step();
     expect(begin()).toMatchObject({ ok: false });
+  });
+});
+
+describe('reach whatever the look (#397 blind review)', () => {
+  // Looking along yaw 0 is looking toward -z; a target at +z is behind.
+  it('revives a teammate lying behind, within reach; not one out of reach', () => {
+    const p = party(['a', 'b']);
+    p.knockDown('a');
+    const at = p.sim.getPlayerMotion('a')!;
+    const begin = () =>
+      p.sim.handleIntent('b', {
+        type: 'BEGIN_INTERACTION',
+        target: { kind: 'DOWNED_PLAYER', id: p.eid.a! },
+      });
+    // The reach is the same as before: too far behind is still too far.
+    p.place('b', at.x, at.z - (INTERACTION_REACH + 1));
+    p.step();
+    expect(begin()).toEqual({ ok: false, reason: 'OUT_OF_RANGE' });
+    // Behind, past the old free distance (1 m) and still within reach.
+    p.place('b', at.x, at.z - 1.5);
+    p.step();
+    expect(begin()).toEqual({ ok: true });
+    p.run(ticks(RULES.reviveSeconds) + 2);
+    expect(ofType(p.events, 'PLAYER_REVIVED')).toHaveLength(1);
+  });
+
+  it('takes your own pack lying behind you, within reach', () => {
+    const p = party(['a', 'b']);
+    p.sim.giveItem('a', 'item.wood', 3);
+    p.knockDown('a');
+    p.run(ticks(RULES.bleedOutSeconds) + 1);
+    const pack = p.sim.getPacks()[0]!;
+    p.place('a', pack.x, pack.z - 1.5);
+    p.step();
+    expect(
+      p.sim.handleIntent('a', {
+        type: 'BEGIN_INTERACTION',
+        target: { kind: 'PACK', id: pack.packId },
+      }),
+    ).toEqual({ ok: true });
   });
 });
 

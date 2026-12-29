@@ -158,6 +158,13 @@ export const DISC_SPACING = 2 * 22 + 8;
 /** The three forms of a ring marker (see the file's comment). */
 export type RingMode = 'ground' | 'stem' | 'edge';
 
+/** Whether any of `parts` lies over any of `boxes`. */
+function overlapsAny(parts: readonly ScreenBox[], boxes: readonly ScreenBox[]): boolean {
+  return parts.some((a) =>
+    boxes.some((b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom),
+  );
+}
+
 /**
  * Which form a downed teammate's marker takes: `body` is their body's box on screen (null when
  * it is behind the camera), `view` the screen, `controls` the touch controls' boxes. `wasGround`
@@ -528,6 +535,7 @@ export class PingMarkerLayer {
     now: number = performance.now(),
     width: number = this.doc.defaultView?.innerWidth ?? 0,
     height: number = this.doc.defaultView?.innerHeight ?? 0,
+    placed: ScreenBox[] = [],
   ): void {
     const pings = this.source(now);
     this.grounds.length = 0;
@@ -536,8 +544,9 @@ export class PingMarkerLayer {
     for (const [id, marker] of this.active) {
       if (!pings.some((p) => p.pingId === id)) this.release(id, marker);
     }
-    // The discs placed this frame: each next one keeps off them (two never share a disc).
-    const placed: ScreenBox[] = [];
+    // The markers placed this frame, in this layer and (passed in) the ones before it: each next
+    // one keeps off them (#397 blind review: two markers never lie over each other; the first
+    // placed keeps its place, so the source lists the most important first).
     for (const ping of pings) {
       const look = ping.look ?? typeLook(ping.pingType);
       if (!look) continue;
@@ -649,7 +658,7 @@ export class PingMarkerLayer {
       // #397 (the supervisor's play): nor under a touch button, the stick, a card or the counter.
       // The nearest clear height, up to `ON_SCREEN_SHIFT_MAX` away.
       const parts = (y: number) => this.onScreenParts(m, bx, y, width);
-      const boxes = [...this.edgeClear(), ...(me ? [me] : [])];
+      const boxes = [...this.edgeClear(), ...(me ? [me] : []), ...placed];
       const lo = this.insets().top + MARK_ABOVE * LABEL_SCALE_MAX;
       const hi = height - this.insets().bottom - BADGE_HALF * LABEL_SCALE_MAX;
       let free = clearHeight(by, parts, boxes, CARD_GAP, lo, hi, ON_SCREEN_SHIFT_MAX);
@@ -674,6 +683,9 @@ export class PingMarkerLayer {
       // (near the top of the frame, or just under a card: there the label may lie over the
       // card for the few seconds it is up, rather than the disc leave the thing).
       if (onScreen && thingInView) by = Math.min(by, gy + BADGE_HALF);
+      // Never over a marker placed before it (#397 blind review: "COOLER 4 m" printed over
+      // "YOUR PACK 1 m"): with no clear height left, the edge form, which slides clear of them.
+      if (onScreen && overlapsAny(parts(by), placed)) onScreen = false;
       // Its label never lies on a card or a control (the supervisor: two texts on top of each
       // other look broken; the woke card says "your pack" itself): while one is in the way, the
       // disc and stem without the label.
@@ -682,6 +694,9 @@ export class PingMarkerLayer {
         hideLabel = this.edgeClear().some(
           (b) => lb.right > b.left && lb.left < b.right && lb.bottom > b.top && lb.top < b.bottom,
         );
+        // What it takes, for the markers after it.
+        const taken = parts(by);
+        placed.push(...(hideLabel ? taken.filter((_, k) => k !== 1) : taken));
       }
     }
     if (hideLabel !== m.labelHidden) {
