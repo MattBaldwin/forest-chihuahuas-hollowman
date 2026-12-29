@@ -404,6 +404,9 @@ export class LookTrial {
     this.materials.push(props, this.lurker);
     const seat = trialMaterial({ detail: bark, lay: 'uv', scale: 0.7, tone: 0.9, bump: 1.2 });
     this.materials.push(seat);
+    // For whoever asks what a mesh is made of.
+    const named = { leaves, wood, pale, pine, stones, hearth, timber, canvas, black, props, seat };
+    for (const [name, m] of Object.entries(named)) m.name = `trial-${name}`;
     this.figures = new FigureSet(figures);
     this.materials.push(...this.figures.materials);
     this.rest = this.raise(
