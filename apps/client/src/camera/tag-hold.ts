@@ -65,3 +65,14 @@ export function holdTag(
  */
 export const nameOnUseWithRing = (held: HeldTag, ringDrawn: boolean): boolean =>
   held.nameOnUse && ringDrawn;
+
+/**
+ * The tag and the name on Use, for a thing the camera has faded (`faded`: a teammate between the
+ * camera and the player, drawn see-through so the player can be seen). #397, the supervisor: its
+ * marker is then a disc on its stem with no ring, "the button must still name them". No tag over
+ * a see-through body; the Use button carries the name, whatever the ring.
+ */
+export function tagForSeen(held: HeldTag, ringDrawn: boolean, faded: boolean): HeldTag {
+  if (faded) return { spot: null, nameOnUse: true };
+  return { spot: held.spot, nameOnUse: nameOnUseWithRing(held, ringDrawn) };
+}

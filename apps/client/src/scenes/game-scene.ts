@@ -10,7 +10,7 @@ import {
 } from '@fch/protocol';
 import { createCarpet, RingMap, worldColliders } from '@fch/worldgen';
 import { safeInsets } from '../camera/safe-insets';
-import { createTagHold, holdTag, nameOnUseWithRing } from '../camera/tag-hold';
+import { createTagHold, holdTag, tagForSeen } from '../camera/tag-hold';
 import {
   Box3,
   Color,
@@ -458,7 +458,11 @@ export function createGameScene({
     heldTarget = target;
     const held = holdTag(tagHold, spot, newTarget, performance.now());
     const ringDrawn = Boolean(rect && bounds);
-    setTagSpot(held.spot, nameOnUseWithRing(held, ringDrawn));
+    // A character the camera has faded (#397): Use names them, no tag over the see-through body.
+    // A craft's id names its job, not an entity.
+    const body = target && target.kind !== 'CRAFT' ? views.get(target.id)?.character : undefined;
+    const shown = tagForSeen(held, ringDrawn, (body?.opacity ?? 1) < SEEN_OPACITY);
+    setTagSpot(shown.spot, shown.nameOnUse);
     setPlayerBox(player);
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
