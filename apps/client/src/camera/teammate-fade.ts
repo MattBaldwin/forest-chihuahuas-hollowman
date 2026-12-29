@@ -1,8 +1,8 @@
 /**
  * Teammates in the way of the view fade (#310): one standing close to the camera, or between it
  * and the player, filled a corner of a phone's screen for a whole fight. Like the scenery in front
- * of the player, but whole: a body with a window cut in it reads as a wound. Enemies in front of the
- * player do too: an enemy who hides the player hides the fight.
+ * of the player, but whole: a body with a window cut in it reads as a wound. Enemies stay solid: the
+ * camera steps round them (`ClearSide`), and for the rest they open where they cover the player.
  */
 interface Point {
   readonly x: number;
@@ -58,12 +58,7 @@ export function teammateOpacity(feet: Point, eye: Point, player: Point, fight = 
   return TEAMMATE_FLOOR + (1 - TEAMMATE_FLOOR) * clear;
 }
 
-/**
- * How much of an enemy in the way is left. At half, a tall one that stayed there was a pale figure
- * over the player for two seconds, ribs, hands and all (#372).
- */
-export const ENEMY_FLOOR = 0.35;
-/** Nearer to the camera than the first an enemy is as faint as they get (m), beyond the second not. */
+/** Nearer to the camera than the first an enemy hides everything (m), beyond the second not. */
 const ENEMY_CLOSE = [1, 1.5] as const;
 /** Half as wide as they are drawn: a body, its legs alone, a head; and the player's own two (m). */
 const BODY = 0.25;
@@ -93,14 +88,14 @@ function leftInSight(own: number, half: number, off: number, along: number): num
 }
 
 /**
- * How solid an enemy of `height` metres standing at `feet` is drawn, for a camera at `eye` and the
- * local `player`'s feet; `down`: the player lies there. Only who stands between the two, or right
- * at the camera, fades: anyone else is in the fight. `chest`: where that is drawn. One who bends far
+ * How much of the player an enemy of `height` metres standing at `feet` leaves in sight (0..1), for a
+ * camera at `eye` and the local `player`'s feet; `down`: the player lies there. Only who stands between the two, or right
+ * at the camera, hides them: anyone else is in the fight. `chest`: where that is drawn. One who bends far
  * over covers the player with their back while their feet are well beside the line. `head` and
  * `face`: where their head is drawn, and the player's: seen from above, a tall one beside the player
  * has it right over that, with back and feet well clear.
  */
-export function enemyOpacity(
+export function playerInSight(
   feet: Point,
   height: number,
   eye: Point,
@@ -126,7 +121,7 @@ export function enemyOpacity(
         covering(chest, feet.y + height, BODY * wide, eye, face, down, player.y),
       );
   }
-  return ENEMY_FLOOR + (1 - ENEMY_FLOOR) * Math.min(own, bent, over);
+  return Math.min(own, bent, over);
 }
 
 /** 0: a head at `head` hides the one at `face` from `eye`; 1: it does not. */
@@ -180,36 +175,52 @@ function covering(
   return clear;
 }
 
-/** They go this fast (1/s): in about five frames. */
-const GOES = 20;
-/** Once in the way they stay faint until they have been clear of it this long (s). */
-const HOLDS = 0.33;
 /**
- * They go when less than the first share of the player is left in sight, and come back above the
- * second. Whoever merely stands close stays solid: an enemy about to hit must not vanish.
+ * They open once they have hidden the player for longer than this (s): a head that crosses the
+ * player's in a lunge hides it for a frame or two.
  */
+const CROSSES = 0.11;
+/** It opens, and closes, over this long: nine frames of a film (s). */
+const OPENS = 0.3;
+/** Once open it stays so until the player has been in sight for this long (s). */
+const HOLDS = 0.33;
+/** They open when less than the first share of the player is left in sight, and close above the second. */
 const IN_THE_WAY = [0.5, 0.67] as const;
 
-/** One enemy's fade: in the way or not, and nothing in between that comes and goes as they sway. */
-export class EnemyFade {
-  /** How solid they are drawn. */
-  opacity = 1;
-  private faint = false;
-  private clearFor = 0;
+/** How much is left of a whole enemy before one who lies on the ground. */
+const FAINT = 0.3;
 
+/**
+ * How far the opening in one enemy is open (`Opening`), for what the camera cannot step round
+ * (`ClearSide`). The enemy stays solid: faint, they were a man of glass, and struck unseen (#372).
+ */
+export class EnemyOpening {
+  /** 0: closed, 1: open. */
+  share = 0;
   /**
-   * `seen`: their `enemyOpacity` now. `strikes`: they are in the middle of a blow, and whoever began
-   * one faint ends it so: solid again as it landed, they hid the player it hit.
+   * How solid all of it is (1: whole). Before one who lies on the ground it goes faint from head to
+   * foot, and at once: through a hole in a jacket, a head on the grass read as a fault (#372).
    */
-  update(seen: number, dt: number, strikes = false): number {
-    const clear = (seen - ENEMY_FLOOR) / (1 - ENEMY_FLOOR);
-    if (clear < IN_THE_WAY[0]) this.faint = true;
-    this.clearFor = clear > IN_THE_WAY[1] && !strikes ? this.clearFor + dt : 0;
-    if (this.clearFor > HOLDS) this.faint = false;
-    this.opacity = this.faint
-      ? easeOpacity(this.opacity, ENEMY_FLOOR, dt, GOES)
-      : easeOpacity(this.opacity, 1, dt);
-    return this.opacity;
+  solid = 1;
+  private gone = 0;
+  private opens = false;
+  private hidesFor = 0;
+  private clearFor = 0;
+  private way = 0;
+
+  /** `inSight`: how much of the player they leave in sight. `strikes`: winding up or striking they are whole. `down`: the player lies there. */
+  update(inSight: number, dt: number, strikes = false, down = false): number {
+    const hides = down && inSight < IN_THE_WAY[this.gone > 0 ? 1 : 0];
+    this.gone = Math.min(1, Math.max(0, this.gone + (hides ? dt : -dt) / OPENS));
+    this.solid = 1 - (1 - FAINT) * smooth(0, 1, this.gone);
+    const seen = down ? 1 : inSight;
+    this.hidesFor = seen < IN_THE_WAY[0] && !strikes ? this.hidesFor + dt : 0;
+    if (this.hidesFor > CROSSES) this.opens = true;
+    this.clearFor = seen > IN_THE_WAY[1] ? this.clearFor + dt : 0;
+    if (strikes || this.clearFor > HOLDS) this.opens = false;
+    this.way = Math.min(1, Math.max(0, this.way + (this.opens ? dt : -dt) / OPENS));
+    this.share = smooth(0, 1, this.way);
+    return this.share;
   }
 }
 

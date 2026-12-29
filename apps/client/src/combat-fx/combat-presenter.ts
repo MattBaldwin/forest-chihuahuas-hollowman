@@ -33,8 +33,8 @@ import {
   Vector3,
 } from 'three';
 import type { CharacterView } from '../characters/character-view';
-import { setLampCeiling } from '../engine/look/lamp-ceiling';
 import { stickToBones } from '../characters/stick-reach';
+import { setLampCeiling } from '../engine/look/lamp-ceiling';
 import { setGhostRim } from '../characters/ghost-rim';
 import type { CharacterRig } from '../characters/rigs';
 import type { Strike } from '../characters/swing-layer';
@@ -56,6 +56,7 @@ import {
   shakeOffset,
 } from './impact-feel';
 import { ParticlePool } from './particles';
+import type { Footprint } from '../engine/contact-shadows';
 import { FlyingPiece } from './flying-piece';
 import { buildSeveredPiece, findBone } from './severed-parts';
 import type { Announced } from './swing-for';
@@ -146,6 +147,12 @@ const CUT_AWAY_HOLD = 1.4;
 const SPURT_SECONDS = 1.3;
 const MAX_PIECES = 8;
 const PIECE_LIFE = 40;
+/**
+ * A severed part goes off flat, the way of the blow (m/s), and hardly up: thrown up it rose over the
+ * head and hung there for the better part of a second like a balloon (#372).
+ */
+const THROWN = 3.2;
+const THROWN_UP = 0.9;
 const DROP_SPEED = 3.2;
 const GROUND_DARKEN = 0.32;
 /**
@@ -261,12 +268,14 @@ const CAUGHT = 0.55;
 /** A weapon this near somebody's bones is on them (m); and one going away from here has passed them. */
 const ON_THEM = 0.19;
 const PASSES = 0.7;
-const BRUSHES = 0.4;
+const BRUSHES = 0.55;
 /** Stopped at whom it is aimed at, it is brought the last of the way: this near (m), or so long (s). */
 const NEARLY = 0.25;
 const SETTLES = 0.05;
 /** The places between two frames it is looked for at: it goes the better part of a metre in one. */
 const BETWEEN = 4;
+/** The one that fells them throws the back this much further than the heaviest they stand. */
+const FELLS = 1.4;
 /** A blow this soon after another finds the body still reeling (s). */
 const REELS = 1;
 /**
@@ -293,6 +302,11 @@ const THICKEST = 0.36;
 const OFF_SKIN = 0.05;
 /** A flash clears the body it is on by this much, towards the camera (m). */
 const FLASH_NEARER = 0.35;
+/**
+ * A wound on the far side of the body it is on is drawn over that body, or only the drops that fly
+ * past it would show, on whoever stands behind: from the middle, this much is the body and its pack (m).
+ */
+const OVER_OWN = 0.5;
 
 /**
  * `at` on the body as it is drawn, where the stick from `fist` to `tip` is nearest: one who reels or
@@ -333,6 +347,9 @@ export class CombatPresenter {
   /** Who was hit when, and how many blows in a row that made (0: the first). */
   private readonly reeling = new Map<EntityId, { at: number; nth: number }>();
   private clock = 0;
+  /** Where the last frame was seen from, and how much nearer to there the hit being shown is drawn (m). */
+  private readonly eye = new Vector3();
+  private over = 0;
   private readonly trailMaterial: MeshBasicMaterial;
   private readonly trailColor = new Color('#cfd6d8');
   readonly root = new Group();
@@ -633,9 +650,18 @@ export class CombatPresenter {
     // On them; or the nearest it came lies within this frame: on the next it is well past.
     // (The one it is aimed at: as it stops at them. While it goes round, it may still come.)
     const at = !striking && w.on === by.aimedAt && w.swing === by.swingsBegun;
-    const near = by.goesRound ? BRUSHES : striking ? PASSES : Infinity;
-    const passed = nearest < BETWEEN && gap < near;
-    if (gap < ON_THEM || (at && (gap < NEARLY || w.age > SETTLES)) || passed) return false;
+    const near =
+      w.swing !== by.swingsBegun ? Infinity : by.goesRound ? BRUSHES : striking ? PASSES : Infinity;
+    // (Before the blow comes down it may go by the one it is aimed at, on its way up and back: it has
+    // yet to come. A face flashed three frames ahead of the stick.)
+    const coming = striking && w.on === by.aimedAt;
+    const passed = nearest < BETWEEN && gap < near && !coming;
+    if (
+      (gap < ON_THEM && (!coming || by.comesDown)) ||
+      (at && (gap < NEARLY || w.age > SETTLES)) ||
+      passed
+    )
+      return false;
     if (!by.swinging || w.age >= (striking ? MAX_WAIT : PASSES_WITHIN)) return false;
     if (w.on !== by.aimedAt || !striking) by.goesOnTo(trunk);
     return true;
@@ -706,6 +732,7 @@ export class CombatPresenter {
     };
     const t = resolveGoreTreatment(target.gore.rules, settings, event);
     const at = this.hitPoint(target, event.hitLocation, attacker);
+    this.over = this.overOwn(target, at);
     this.blowDirection(target, attacker, dir);
     const severity = hitSeverity(e.amount, target.healthMax);
     const fb = this.options.feedback;
@@ -747,13 +774,19 @@ export class CombatPresenter {
       }
       this.bled.set(e.entityId, (this.bled.get(e.entityId) ?? 0) + 1);
     }
+    this.over = 0;
     if (t.sever) this.sever(e.entityId, target, t.sever, attacker);
     if (!event.blocked && t.sever === null && e.health !== undefined && e.health > 0) {
       target.character?.flinch();
     }
     // The body gives way along the blow; a guard only rocks (#310).
     if (e.amount > 0 || event.blocked)
-      this.giveWay(e.entityId, target, e.sourceId, event.blocked ? 0.25 : 0.6 + 0.4 * severity);
+      this.giveWay(
+        e.entityId,
+        target,
+        e.sourceId,
+        event.blocked ? 0.25 : event.lethal && t.sever === null ? FELLS : 0.6 + 0.4 * severity,
+      );
     const local = this.options.localId();
     const feel = impactFeel(
       {
@@ -818,6 +851,15 @@ export class CombatPresenter {
     );
   }
 
+  /** How much nearer to the camera a wound at `at` is drawn, for its own body not to hide it (m). */
+  private overOwn(target: PresentedFighter, at: Vector3): number {
+    const { x, z } = target.root.position;
+    const ex = this.eye.x - x;
+    const ez = this.eye.z - z;
+    const behind = -((at.x - x) * ex + (at.z - z) * ez) / (Math.hypot(ex, ez) || 1);
+    return behind > 0 ? behind + OVER_OWN * Math.abs(target.root.scale.x) : 0;
+  }
+
   /** A brief flash at `at`, sized on the screen: a block's or parry's, or a landed hit's. */
   private flashAt(
     at: Vector3,
@@ -837,6 +879,7 @@ export class CombatPresenter {
       stretch: 0,
       color,
       minPx: flash.px,
+      nearer: this.over,
     });
   }
 
@@ -1078,6 +1121,7 @@ export class CombatPresenter {
         stretch: 0.08,
         color: air,
         minPx,
+        nearer: this.over,
       });
       // Where this droplet would come down (ballistic, drag ignored but for a shortened reach).
       if (left > 0 && i % every === 0) {
@@ -1175,6 +1219,7 @@ export class CombatPresenter {
         // Its own floor: fine for most, the level's for the biggest few (not confetti).
         minPx: !look || big ? minPx : look.smallMinPx + (look.smallMaxPx - look.smallMinPx) * k,
         aspect: streak ? (look?.streakAspect ?? 1) : 1,
+        nearer: this.over,
         delay: VIVID_DELAY[0] + (VIVID_DELAY[1] - VIVID_DELAY[0]) * r(),
       });
       if (left > 0 && i % every === 0) {
@@ -1239,6 +1284,7 @@ export class CombatPresenter {
         stretch: 0,
         color,
         minPx: mistPx,
+        nearer: this.over,
       });
     }
   }
@@ -1348,7 +1394,11 @@ export class CombatPresenter {
       const r = this.random;
       this.addPiece(
         piece,
-        new Vector3(dir.x * 2.2 + (r() - 0.5), 2.4 + r(), dir.z * 2.2 + (r() - 0.5)),
+        new Vector3(
+          dir.x * THROWN + (r() - 0.5),
+          THROWN_UP * (0.6 + 0.4 * r()),
+          dir.z * THROWN + (r() - 0.5),
+        ),
         new Vector3((r() - 0.5) * 14, (r() - 0.5) * 10, (r() - 0.5) * 14),
       );
     }
@@ -1387,9 +1437,15 @@ export class CombatPresenter {
     p?.group.removeFromParent();
   }
 
+  /** The shade under each severed part. */
+  addShades(shades: { add(f: Footprint): void }, out: Footprint): void {
+    for (const piece of this.pieces) shades.add(piece.footprint(out, this.options.groundAt));
+  }
+
   /** Advance every effect; call once a frame, after the fighters are drawn. */
   update(dt: number, camera: Camera): void {
     this.clock += dt;
+    camera.getWorldPosition(this.eye);
     this.showWaiting(dt);
     this.updateTrails(dt);
     this.blood.update(dt, camera, this.screenHeight);
@@ -1453,7 +1509,7 @@ export class CombatPresenter {
         this.removePiece(i);
         continue;
       }
-      if (p.update(dt, this.options.groundAt)) {
+      if (p.update(dt, this.options.groundAt, this.eye)) {
         const at = p.group.position;
         this.decals.add(at.x, at.z, 0.12, this.groundBlood, p.age * 7, 0.08);
       }

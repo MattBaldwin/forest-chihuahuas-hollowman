@@ -267,6 +267,7 @@ export class GroundContact {
     out.x = cx / n;
     out.z = cz / n;
     out.radius = FOOTPRINT_RADIUS * this.scale.y;
+    out.long = 1;
     const reach = out.radius;
     out.slopeX = groundAt
       ? (groundAt(out.x + reach, out.z) - groundAt(out.x - reach, out.z)) / (2 * reach)

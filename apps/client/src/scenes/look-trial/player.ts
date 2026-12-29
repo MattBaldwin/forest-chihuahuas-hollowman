@@ -731,6 +731,14 @@ export class TrialPlayer {
     Object.assign(HOLD_TUNING, GRIP);
     const material = paintedMaterial(this.paint, { rim: 1, roughness: 0.92 }, 1, undefined, 1);
     material.name = 'trial-player';
+    // A real copy for each character, to fade by itself: with one for all, a friend who faded near
+    // the camera took the player with them (#310). The same key, so the same program.
+    material.clone = (() => {
+      const copy = Object.getPrototypeOf(material).clone.call(material) as typeof material;
+      copy.onBeforeCompile = material.onBeforeCompile;
+      copy.customProgramCacheKey = material.customProgramCacheKey;
+      return copy;
+    }) as typeof material.clone;
     this.materials.push(material);
     const source = clone(rigs.FEMININE.source);
     putAway(source);

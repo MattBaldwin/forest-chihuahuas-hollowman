@@ -97,6 +97,8 @@ const EASY = 1.3;
  * strike; it does not strike in slow motion.)
  */
 const SLOWEST = 2;
+/** A blow at nothing goes through the moment of contact no slower than this. */
+const AT_NOTHING_PASSES = 0.7;
 /**
  * On the move, the last part of the way back (from this phase) goes at this rate: as the swing ends
  * the body turns to where it runs as well, and the two together whipped the weapon round.
@@ -109,6 +111,11 @@ const COMING_BACK = 2.5;
 const RETURN = 2.2;
 const RETURN_RATE = 0.65;
 const BACK_RATE = 0.6;
+/**
+ * Two who strike each other on one tick both land (ADR 0031): a blow that is known to is finished,
+ * for at most this long (s), before the one who struck it reels (#372).
+ */
+const FINISHES = 0.2;
 /** A remote swing plays on this long (s) with no sign of it in the snapshots yet. */
 const UNSEEN_GRACE = 0.15;
 /**
@@ -155,6 +162,11 @@ const RELEASE = 0.1;
 const RELEASE_SECONDS = 0.07;
 /** The weapon waits for the target this long (s) for the authority's word, then swings through. */
 const HOLD = 0.12;
+/**
+ * …and once on the target, so long again, however long it waited before it (s): the blow came just as
+ * it let go, and the pause held it a quarter turn past the wound.
+ */
+const HOLDS_ON_IT = 0.07;
 /** It goes through no more of its phases than this in a second, up to the blow. */
 const FASTEST_PHASE = 8;
 /** ... nor through more than this many times as many as it has time for. */
@@ -329,6 +341,8 @@ export class SwingLayer {
   /** A remote attack announced by its event, not yet taken up. */
   private announced: SwingDrive | null = null;
   private unseen = 0;
+  /** So long its attack has been over for the sim, and it still finishes (s). */
+  private over = 0;
   /** What it is aimed at; null: nothing in reach. */
   private target: SwingTarget | null = null;
   private strike: Strike | undefined;
@@ -350,6 +364,7 @@ export class SwingLayer {
   /** ... of which the weapon takes this much to go through others first (s). */
   private late = 0;
   private held = 0;
+  private on = 0;
   /** The phase it was taken up at, out of the swing before it. */
   private entry = 0;
   private follows = false;
@@ -487,6 +502,10 @@ export class SwingLayer {
   get untilContact(): number {
     return this.contact;
   }
+  /** How long until its weapon is there (s; 0: it is, or nothing is on its way). */
+  get secondsToGo(): number {
+    return this.clip && !this.landed ? Math.max(0, this.contact - this.time) : 0;
+  }
 
   /** Which way the blow playing sweeps: 1 to its right, -1 to its left, 0 straight down or none. */
   get across(): number {
@@ -516,7 +535,7 @@ export class SwingLayer {
 
   /**
    * Take this frame's attack (null: none; undefined: a remote fighter, whose attacks are
-   * announced). `dt` is the body's time (0 in a hit pause), `real` the world's. Returns how long
+   * announced). `dt` is the body's time (0 in a hit pause), `real` the world's; `reels`: a blow has it. Returns how long
    * the join to the new animation should take, or 0 when nothing changed.
    */
   update(
@@ -526,8 +545,10 @@ export class SwingLayer {
     speed: number,
     dt: number,
     real: number,
+    reels = false,
   ): number {
     let join = 0;
+    const finishes = reels && this.finishes;
     const standing = this.legWeight > 0.5;
     this.remote = drive === undefined;
     this.pace = speed;
@@ -539,7 +560,8 @@ export class SwingLayer {
       } else if (this.clip && !this.settling) {
         this.sim += real;
         this.unseen = attacking ? 0 : this.unseen + real;
-        if (this.unseen > UNSEEN_GRACE && this.sim < this.length) this.settling = true;
+        if (finishes) this.over += real;
+        if (!finishes && this.unseen > UNSEEN_GRACE && this.sim < this.length) this.settling = true;
       }
     } else if (drive && drive.id === this.left && !this.clip) {
       return 0;
@@ -559,7 +581,8 @@ export class SwingLayer {
       // The sim's attack is over: let what is drawn run out, then settle.
       this.sim += real;
       this.unseen += real;
-      if (!this.early && this.sim < this.length - 0.05) this.settling = true;
+      if (finishes) this.over += real;
+      else if (!this.early && this.sim < this.length - 0.05) this.settling = true;
       else if (this.early && (attacking || this.unseen > EARLY_GRACE)) {
         this.clip = null;
         return attacking ? JOIN.action : JOIN.locomotion;
@@ -600,7 +623,7 @@ export class SwingLayer {
       if (!this.early) this.left = this.id;
       return otherAction ? JOIN.action : JOIN.locomotion;
     }
-    if (otherAction && !attacking && !this.early) {
+    if (otherAction && !attacking && !this.early && !finishes) {
       this.clip = null;
       return JOIN.action;
     }
@@ -609,6 +632,18 @@ export class SwingLayer {
       return JOIN.locomotion;
     }
     return join;
+  }
+
+  /** Its blow is known to land and has yet to, on the first of them or on the others. */
+  private get finishes(): boolean {
+    return (
+      this.clip !== null &&
+      this.known &&
+      !this.settling &&
+      this.over < FINISHES &&
+      this.time < this.windup + this.active &&
+      (!this.landed || this.goesThrough)
+    );
   }
 
   /** How long the body takes into the swing that just began (s): longer when it has the time. */
@@ -671,6 +706,8 @@ export class SwingLayer {
     this.landed = false;
     this.known = false;
     this.held = 0;
+    this.on = 0;
+    this.over = 0;
   }
 
   /** Reach and turn for the target, while the strike can still be shaped. */
@@ -812,6 +849,9 @@ export class SwingLayer {
         const steady = (contact - this.time) / Math.max(1e-3, left + (expecting ? FIRST_LAG : 0));
         rate += (Math.min(this.known ? STRIKE_UP : CATCH_UP, steady) - rate) * k;
       }
+      // At nothing it does not wait for the sim's tick there: it would stand still for a frame, mid-blow.
+      if (this.target === null && contact - this.time < dt)
+        rate = Math.max(AT_NOTHING_PASSES, rate);
     } else if (gap > 1e-3) {
       // After a hit it drags through what it struck, and only then makes the time up.
       rate =
@@ -848,7 +888,8 @@ export class SwingLayer {
     if (before < contact && this.time > contact && rate > 1)
       this.time = contact + (this.time - contact) / rate;
     // Early, it arrives with the sim and not a hair before.
-    if (gap < 0 && before < contact && meant < contact) this.time = Math.min(this.time, contact);
+    if (gap < 0 && before < contact && meant < contact && this.target !== null)
+      this.time = Math.min(this.time, contact);
     // A hair short of the target looks like touching it, one frame before the hit shows.
     if (this.target && before < contact && contact - this.time < real * NEAR_ENOUGH)
       this.time = Math.max(this.time, contact);
@@ -857,14 +898,18 @@ export class SwingLayer {
       if (this.time > short) {
         this.held += real;
         if (this.held <= HOLD) this.time = Math.max(before, short);
-        else this.known = true;
+        else {
+          this.known = true;
+          this.time = Math.min(this.time, contact);
+        }
       }
       return;
     }
     // On the target: stay there until the blow is felt (or it turns out that it was not).
     if (this.target && !this.landed && before <= contact && this.time > contact) {
       this.held += real;
-      if (this.held <= HOLD) this.time = contact;
+      this.on += real;
+      if (this.held <= HOLD || this.on <= HOLDS_ON_IT) this.time = contact;
       else this.landed = true;
     }
   }

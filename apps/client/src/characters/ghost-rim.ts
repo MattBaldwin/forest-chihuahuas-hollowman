@@ -9,6 +9,7 @@
  * stand-ins). One set of uniforms, shared by every ghost, set from content (`combat-feedback`).
  */
 import { Color, type Material, Vector4 } from 'three';
+import { Opening } from './opening';
 
 /**
  * The rim's colour, and its (strength, power, opacity lift, light kept). Shared by every faded body.
@@ -56,6 +57,12 @@ export const GHOST_FRAGMENT = /* glsl */ `
   float fchFacing = clamp( abs( dot( normalize( normal ), normalize( vViewPosition ) ) ), 0.0, 1.0 );
   float fchFade = clamp( ( 1.0 - opacity ) * 1.6, 0.0, 1.0 );
   float fchRim = pow( 1.0 - fchFacing, uFchGhost.y ) * clamp( ( 0.7 - opacity ) * 2.1, 0.0, 1.0 );
+  // Where this body hides the player it opens (\`opening.ts\`).
+  vec2 fchAt = - vViewPosition.xy / vViewPosition.z;
+  float fchOver = 1.0 - smoothstep( 0.4, 1.0, fchLine( fchAt, uFchOpen[ 0 ] ) / uFchOpen[ 1 ].y );
+  float fchTrunk = 1.0 - smoothstep( 0.35, 0.95, fchLine( fchAt, uFchOpen[ 2 ] ) / uFchOpen[ 3 ].x );
+  float fchOpen = fchOver * fchTrunk * uFchOpen[ 1 ].z * step( vViewPosition.z, uFchOpen[ 1 ].x );
+  diffuseColor.a *= mix( 1.0, uFchOpen[ 1 ].w, fchOpen );
   outgoingLight *= mix( 1.0, uFchGhost.w, fchFade );
   outgoingLight += uFchGhostColor * ( fchRim * uFchGhost.x );
   diffuseColor.a = mix( diffuseColor.a, 1.0, fchRim * uFchGhost.z );
@@ -64,7 +71,13 @@ export const GHOST_FRAGMENT = /* glsl */ `
 
 const PARS = /* glsl */ `#include <common>
 uniform vec3 uFchGhostColor;
-uniform vec4 uFchGhost;`;
+uniform vec4 uFchGhost;
+uniform vec4 uFchOpen[ 4 ];
+float fchLine( vec2 at, vec4 ends ) {
+  vec2 along = ends.zw - ends.xy;
+  vec2 from = at - ends.xy;
+  return length( from - along * clamp( dot( from, along ) / max( dot( along, along ), 1e-6 ), 0.0, 1.0 ) );
+}`;
 
 /** Whether a material can take the rim (it is lit, so it has a view-space normal). */
 function rimmable(m: Material): boolean {
@@ -78,6 +91,9 @@ function rimmable(m: Material): boolean {
  * one nothing reads (the trousers alone took the rim of a coming blow, #310).
  */
 const looks = new WeakMap<Material, { value: Vector4 }>();
+const openings = new WeakMap<Material, { value: Vector4[] }>();
+/** A body that has no opening. */
+const SHUT = new Opening();
 
 interface Saved {
   readonly onBeforeCompile: Material['onBeforeCompile'] | undefined;
@@ -96,13 +112,17 @@ const saved = new WeakMap<Material, Saved>();
  * in place would key a standing body to a new program (one that compiles mid-play).
  *
  * `look`: the numbers this body's materials read from now on, live (none: a downed body's).
+ * `opening`: where it lets the player show through (none: nowhere).
  */
-export function setGhost(m: Material, on: boolean, look?: Vector4): void {
+export function setGhost(m: Material, on: boolean, look?: Vector4, opening: Opening = SHUT): void {
   if (!rimmable(m)) return;
   const was = saved.get(m);
   let ghost = looks.get(m);
   if (!ghost) looks.set(m, (ghost = { value: ghostRimUniforms.uFchGhost.value }));
+  let open = openings.get(m);
+  if (!open) openings.set(m, (open = { value: SHUT.value }));
   if (on) ghost.value = look ?? ghostRimUniforms.uFchGhost.value;
+  if (on) open.value = opening.value;
   if (on === (was !== undefined)) return;
   if (!on) {
     restore(m, 'onBeforeCompile', was!.onBeforeCompile);
@@ -120,7 +140,10 @@ export function setGhost(m: Material, on: boolean, look?: Vector4): void {
   const previousKey = m.customProgramCacheKey;
   m.onBeforeCompile = (shader, renderer) => {
     previous.call(m, shader, renderer);
-    Object.assign(shader.uniforms, ghostRimUniforms, { uFchGhost: ghost });
+    Object.assign(shader.uniforms, ghostRimUniforms, {
+      uFchGhost: ghost,
+      uFchOpen: open,
+    });
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', PARS)
       .replace('#include <opaque_fragment>', GHOST_FRAGMENT);

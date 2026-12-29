@@ -4,6 +4,9 @@
  * knee. At a stick's speed nobody sees it; a creature takes half a second, and seemed to bow. With
  * bare claws it keeps its back and its head up, and the hand goes back beside the head.
  *
+ * The blow over, the arm folds in and comes home by its own hip: at full length across the front of
+ * it, at the height of a head, it read as another blow that did nothing.
+ *
  * On the skeleton, over the swing and under what brings the hand onto the skin (`claw-reach.ts`).
  * Allocates nothing per frame.
  */
@@ -20,12 +23,18 @@ const BACK_UP = 0.6;
 const HEAD_UP = 0.75;
 /** The wrist from its shoulder, at a person's size (m): up, out to its own side, and back. */
 const HAND = [0.16, 0.24, 0.1] as const;
+/** Over these phases it folds in, to there (down, out to its own side, ahead); and is let go again. */
+const FOLDS = [2, 2.75] as const;
+const HOME = [0.42, 0.1, 0.2] as const;
+const UNFOLDS = [3.2, 3.9] as const;
 /** The nearer the hand is to that height already (m), the less it is moved. */
 const BELOW = 0.35;
 /** Not for one so much smaller than a person: it claws at a leg, from low down (share of a person's size). */
 const TALL = [0.5, 0.8] as const;
 /** From shoulder to elbow (m): a person's. */
 const UPPER = 0.31;
+/** A blow broken off as it winds up lets go of all this over so long (s), not in one frame. */
+const LETS_GO = 0.3;
 
 const from = new Vector3();
 const at = new Vector3();
@@ -43,6 +52,8 @@ export class ClawRaise {
   private readonly back: Object3D | null;
   private readonly neck: Object3D | null;
   private readonly head: Object3D | null;
+  /** How much of it there is: [0] of the back, [1] of the arm, [3] of its way home; [2]: since it was broken off (s). */
+  private readonly had = new Float64Array(4);
 
   /** `root`: the whole body; `arm`: the one it strikes with; `other`: its other shoulder. */
   constructor(root: Object3D, arm: Arm, other: Object3D | null) {
@@ -53,17 +64,43 @@ export class ClawRaise {
     this.head = root.getObjectByName('Head') ?? null;
   }
 
-  /** `phase`: how far its swing is drawn; `raised`: that has the arm go up already. */
-  update(phase: number, raised: boolean): void {
-    if (phase >= STRIKES[1] || !this.back || !this.neck || !this.head || !this.other) return;
+  get active(): boolean {
+    return this.had[0]! > 0 || this.had[1]! > 0 || this.had[3]! > 0;
+  }
+
+  /**
+   * `phase`: how far its swing is drawn, or null once there is none; `raised`: that has the arm go
+   * up already.
+   */
+  update(dt: number, phase: number | null, raised: boolean): void {
+    const { had } = this;
+    if (!this.back || !this.neck || !this.head || !this.other) return;
     const [upper, elbow, hand] = this.arm;
     const size = elbow.getWorldPosition(at).distanceTo(upper.getWorldPosition(from)) / UPPER;
-    const w = smooth(GOES_UP[0], GOES_UP[1], phase) * smooth(TALL[0], TALL[1], size);
-    if (w < 1e-3) return;
-    const trunk = w * (1 - smooth(STRIKES[0], STRIKES[1], phase));
+    let trunk: number;
+    let lifts: number;
+    let home: number;
+    if (phase === null) {
+      had[2] = had[2]! + dt;
+      const left = 1 - smooth(0, LETS_GO, had[2]!);
+      trunk = had[0]! * left;
+      lifts = had[1]! * left;
+      home = had[3]! * left;
+      if (left === 0) had[0] = had[1] = had[3] = 0;
+    } else {
+      const tall = smooth(TALL[0], TALL[1], size);
+      const w = smooth(GOES_UP[0], GOES_UP[1], phase) * tall;
+      had[0] = trunk = w * (1 - smooth(STRIKES[0], STRIKES[1], phase));
+      had[1] = lifts = raised ? 0 : w * (1 - smooth(REACHES[0], REACHES[1], phase));
+      had[3] = home =
+        smooth(FOLDS[0], FOLDS[1], phase) * (1 - smooth(UNFOLDS[0], UNFOLDS[1], phase)) * tall;
+      had[2] = 0;
+    }
+    if (home > 1e-3) this.fold(home, size);
+    if (trunk < 1e-3 && lifts < 1e-3) return;
     this.lift(this.back, this.neck, BACK_UP * trunk);
     this.lift(this.neck, this.head, HEAD_UP * trunk);
-    if (raised) return;
+    if (lifts < 1e-3) return;
     // Out to its side: from the other shoulder to this one, level. Back: a quarter turn on.
     upper.getWorldPosition(from);
     out.copy(from).sub(this.other.getWorldPosition(at)).setY(0).normalize();
@@ -72,9 +109,20 @@ export class ClawRaise {
     to.x -= out.z * HAND[2] * size;
     to.z += out.x * HAND[2] * size;
     hand.getWorldPosition(at);
-    const arm = w * (1 - smooth(REACHES[0], REACHES[1], phase));
-    const share = arm * smooth(0, BELOW * size, to.y - at.y);
+    const share = lifts * smooth(0, BELOW * size, to.y - at.y);
     if (share > 1e-3) bringWrist(this.arm, at.lerp(to, share));
+  }
+
+  /** The wrist `share` of the way to where it hangs, bent, by its own hip. */
+  private fold(share: number, size: number): void {
+    const [upper, , hand] = this.arm;
+    upper.getWorldPosition(from);
+    out.copy(from).sub(this.other!.getWorldPosition(at)).setY(0).normalize();
+    to.copy(from).addScaledVector(out, HOME[1] * size);
+    to.y -= HOME[0] * size;
+    to.x += out.z * HOME[2] * size;
+    to.z -= out.x * HOME[2] * size;
+    bringWrist(this.arm, hand.getWorldPosition(at).lerp(to, share));
   }
 
   /** Turn `bone` so that `tip` goes `share` of the way to right above it. */

@@ -45,12 +45,18 @@ export interface Footprint {
   /** The ground's rise per metre along x and z there (level when omitted): the blob lies on it. */
   slopeX?: number;
   slopeZ?: number;
+  /** How much longer than wide it is (1 when omitted), and which way that is (world). */
+  long?: number;
+  alongX?: number;
+  alongZ?: number;
   /** Half the footprint's width (metres), before the blob's soft edge. */
   radius: number;
   /** How far apart the feet stand, if both are down and have shades of their own (metres). */
   apart?: number;
   /** How far the caster's lowest point is above the ground (metres; ≤ 0 standing on it). */
   height: number;
+  /** How much of the caster shows (1 when omitted): one drawn see-through has as faint a shade. */
+  shown?: number;
 }
 
 /** Tunables (agent's choice). */
@@ -170,6 +176,8 @@ export function contactBlobMaterial(map: DataTexture = blobTexture(), pull = 0):
 }
 
 const UP = new Vector3(0, 1, 0);
+const FACE = new Vector3(0, 0, 1);
+const ROUND = new Quaternion();
 const FLAT = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
 
 /** The pool of every character's contact shadow. */
@@ -231,6 +239,7 @@ export class ContactShadows {
     const T = CONTACT_SHADOW;
     const wide = MathUtils.smoothstep(f.apart ?? 0, T.wideFrom, T.wideTo);
     const k =
+      (f.shown ?? 1) *
       contactShadowStrength(f.height, Math.hypot(f.x - this.eye.x, f.z - this.eye.z)) *
       MathUtils.lerp(1, T.wideShare, wide);
     if (k <= 0) return;
@@ -242,7 +251,14 @@ export class ContactShadows {
     // `||`: no slope is known at the edge of the loaded ground (NaN).
     this.up.set(-(f.slopeX || 0), 1, -(f.slopeZ || 0)).normalize();
     this.turn.setFromUnitVectors(UP, this.up).multiply(FLAT);
-    this.m.compose(this.p, this.slopeOf ? this.lie(f, size / 2) : this.turn, this.s);
+    const long = f.long ?? 1;
+    const turn = this.slopeOf ? this.lie(f, (size / 2) * long) : this.turn;
+    if (long > 1) {
+      // The plane's own x runs along the body (it lies on its back, so round it turns by z).
+      turn.multiply(ROUND.setFromAxisAngle(FACE, Math.atan2(-(f.alongZ ?? 0), f.alongX ?? 0)));
+      this.s.x *= long;
+    }
+    this.m.compose(this.p, turn, this.s);
     this.mesh.setMatrixAt(i, this.m);
     this.color.setXYZ(i, k, k, k);
   }

@@ -5,8 +5,6 @@ import {
   Matrix4,
   type Object3D,
   PropertyBinding,
-  Quaternion,
-  QuaternionKeyframeTrack,
   type SkinnedMesh,
   Vector3,
   VectorKeyframeTrack,
@@ -29,102 +27,6 @@ const VERTEX_STRIDE = 3;
 
 function findNode(root: Object3D, name: string): Object3D | undefined {
   return root.getObjectByName(name) ?? root.getObjectByName(PropertyBinding.sanitizeNodeName(name));
-}
-
-/** How far down a thigh, a shin and the toes of one lying down point (their direction's share). */
-const LYING_DOWN = [0.2, 0.06, 0.2] as const;
-
-/**
- * A copy of `clip` in which the legs lie down with the body. The death fall ends face down with
- * the toes straight into the ground, and fitted to it the whole body hung on them, hips 0.4 m up
- * and the limbs in the air. As the trunk comes down flat, the legs stretch out and the soles turn
- * back instead. `legs`: thigh, shin and foot of each.
- */
-export function layLegs(
-  model: Object3D,
-  clip: AnimationClip,
-  trunk: string,
-  legs: readonly (readonly string[])[],
-): AnimationClip {
-  const chest = findNode(model, trunk);
-  const tracks = clip.tracks.map((track) => track.clone());
-  const turns = (name: string) => {
-    const node = findNode(model, name);
-    const track = tracks.find(
-      (t): t is QuaternionKeyframeTrack =>
-        t instanceof QuaternionKeyframeTrack &&
-        t.name.endsWith('.quaternion') &&
-        findNode(model, t.name.slice(0, -'.quaternion'.length)) === node,
-    );
-    return node && track ? { node, track } : null;
-  };
-  const found = legs.map((leg) => leg.map(turns));
-  const times = found[0]?.[0]?.track.times;
-  if (!chest || !times) return clip;
-
-  const bones: Object3D[] = [];
-  model.traverse((o) => bones.push(o));
-  const rest = bones.map(
-    (b) => [b.position.clone(), b.quaternion.clone(), b.scale.clone()] as const,
-  );
-  const mixer = new AnimationMixer(model);
-  const sampled = mixer.clipAction(clip);
-  sampled.setLoop(LoopOnce, 1);
-  sampled.clampWhenFinished = true;
-  sampled.play();
-  const along = new Vector3();
-  const flat = new Vector3();
-  const way = new Vector3();
-  const q = new Quaternion();
-  const parent = new Quaternion();
-  const part = new Quaternion();
-  const turn = new Quaternion();
-  const was = legs[0]!.map(() => new Quaternion());
-  for (let k = 0; k < times.length; k++) {
-    mixer.setTime(times[k]!);
-    model.updateMatrixWorld(true);
-    // 0 upright .. 1 lying.
-    const upright = Math.abs(along.setFromMatrixColumn(chest.matrixWorld, 1).normalize().y);
-    const u = Math.min(1, Math.max(0, 1.2 - 1.6 * upright));
-    const lies = u * u * (3 - 2 * u);
-    if (lies === 0) continue;
-    for (const leg of found) {
-      way.set(0, 0, 0);
-      // Each as the clip has it, before the one above it is turned.
-      leg.forEach((bone, i) => bone?.node.getWorldQuaternion(was[i]!));
-      leg.forEach((bone, i) => {
-        if (!bone?.node.parent || bone.track.times.length !== times.length) return;
-        q.copy(was[i]!);
-        bone.node.parent.getWorldQuaternion(parent);
-        along.set(0, 1, 0).applyQuaternion(q);
-        const down = LYING_DOWN[i] ?? 0;
-        // A foot may point anywhere: it goes the way its shin does.
-        if (i === 0 || along.y > -0.6) way.copy(along).setY(0);
-        if (along.y < -down && way.lengthSq() > 0.01) {
-          flat
-            .copy(way)
-            .normalize()
-            .multiplyScalar(Math.sqrt(1 - down * down))
-            .setY(-down);
-          part.identity().slerp(turn.setFromUnitVectors(along, flat), lies);
-          q.premultiply(part);
-        }
-        bone.node.quaternion.copy(parent.invert().multiply(q)).normalize();
-        bone.node.quaternion.toArray(bone.track.values, k * 4);
-        bone.node.updateMatrixWorld(true);
-      });
-    }
-  }
-  mixer.stopAllAction();
-  mixer.uncacheRoot(model);
-  bones.forEach((b, i) => {
-    const [p, r, s] = rest[i]!;
-    b.position.copy(p);
-    b.quaternion.copy(r);
-    b.scale.copy(s);
-  });
-  model.updateMatrixWorld(true);
-  return new AnimationClip(clip.name, clip.duration, tracks);
 }
 
 /** The lowest skinned vertex of `model` as posed now (scene units, model space). */

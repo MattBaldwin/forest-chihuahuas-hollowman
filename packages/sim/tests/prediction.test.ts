@@ -1,5 +1,5 @@
 import { EnemyType, loadGameContent } from '@fch/content';
-import { INPUT_BUTTON, emptyInput } from '@fch/protocol';
+import { INPUT_BUTTON, emptyInput, type EquipmentState } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { Predictor } from '../src/prediction';
 import { createSim, type PlayerMotionState } from '../src/sim';
@@ -268,6 +268,32 @@ describe('previewAttack (#310)', () => {
     // While it runs, a press cannot start another at once.
     expect(sim.previewAttack('p', INPUT_BUTTON.ATTACK_LIGHT)).toBeNull();
     sim.dispose();
+  });
+});
+
+describe('a chain cut short by a blow (#372)', () => {
+  it.each([true, false])('begins again, as on the authority (exact state: %s)', (exact) => {
+    const sim = createSim({ seed: 's', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
+    sim.addPlayer('p', { displayName: 'P' });
+    for (let i = 0; i < 5; i++) sim.tickOnce();
+    const spawn = sim.getPlayerMotion('p') as PlayerMotionState;
+    sim.dispose();
+    const predictor = new Predictor({ staticWorld: FLAT_GROUND }, spawn);
+    const stick = { instanceId: 'i', itemId: 'item.stick', count: 1 };
+    predictor.setEquipment({ MAIN_HAND: stick } as unknown as EquipmentState);
+    const tap = (seq: number) => ({
+      ...emptyInput(seq, seq),
+      buttons: seq === 1 ? INPUT_BUTTON.ATTACK_LIGHT : 0,
+    });
+    for (let seq = 1; seq <= 3; seq++) predictor.predict(tap(seq));
+    expect(predictor.state.combat.chainNext).toBe(1);
+    const { combat: _, ...where } = predictor.state;
+    const struck = exact
+      ? { ...where, combat: { action: 'STAGGER' as const, elapsed: 0, duration: 5 } }
+      : { ...where, combatAction: 'STAGGER' as const };
+    predictor.reconcile(struck, 3, [], exact);
+    expect(predictor.state.combat).toMatchObject({ action: 'STAGGER', chainNext: 0, chainLeft: 0 });
+    predictor.dispose();
   });
 });
 

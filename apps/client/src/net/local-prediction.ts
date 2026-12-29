@@ -15,6 +15,7 @@ import type {
   Predictor,
   ResolvedAttack,
 } from '@fch/sim';
+import { wrapAngle } from '@fch/shared';
 import { lerpAngle } from '../characters/interpolation';
 import { headingOf } from '../characters/locomotion';
 import type { SwingDrive } from '../characters/swing-layer';
@@ -23,6 +24,11 @@ import type { SwingDrive } from '../characters/swing-layer';
 export const SNAP_DISTANCE = 2;
 /** Time constant (seconds) of the exponential decay that hides small corrections. */
 export const SMOOTHING_SECONDS = 0.1;
+/** A body turns to whom it strikes at this many rad/s, and faster the further it has to go (1/e in s). */
+const TURNS = 11;
+const TURN_EASE = 0.075;
+/** After its last blow the turn eases on for so long (s). */
+const TURN_SECONDS = 0.25;
 
 /** What the predictor needs: the sim's `Predictor`, or a stand-in in tests. */
 export type PredictorLike = Pick<Predictor, 'predict' | 'reconcile' | 'dispose' | 'state'> & {
@@ -114,6 +120,9 @@ export class LocalPrediction {
 
   /** Read once a tick: the predictor copies its state to answer. */
   private waiting = false;
+  /** The way the body was last drawn facing (rad), and how long its turn still eases (s). */
+  private facing = 0;
+  private turning = 0;
 
   constructor(predictor: PredictorLike) {
     this.predictor = predictor;
@@ -215,7 +224,7 @@ export class LocalPrediction {
     out.transform.x = a.x + (b.x - a.x) * t + this.offset.x;
     out.transform.y = a.y + (b.y - a.y) * t + this.offset.y;
     out.transform.z = a.z + (b.z - a.z) * t + this.offset.z;
-    out.transform.yaw = lerpAngle(a.yaw, b.yaw, t);
+    out.transform.yaw = this.turned(lerpAngle(a.yaw, b.yaw, t), b.combat?.attack != null, dt);
     out.mode = b.grounded ? b.mode : 'AIRBORNE';
     out.speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
     out.vy = b.vy;
@@ -225,11 +234,32 @@ export class LocalPrediction {
     return out;
   }
 
+  /**
+   * The way the body is drawn facing. The sim turns to whom a blow is aimed at in one tick; drawn so,
+   * they were round in two pictures (#372). It takes about as long as the wind-up instead; the swing's
+   * own turn (`SwingLayer`) makes up for what is left. Away from a blow it is the sim's.
+   */
+  private turned(to: number, strikes: boolean, dt: number): number {
+    if (strikes) this.turning = TURN_SECONDS;
+    else this.turning = Math.max(0, this.turning - dt);
+    const off = wrapAngle(to - this.facing);
+    const size = Math.abs(off);
+    const share = 1 - Math.exp(-Math.max(0, dt) / TURN_EASE);
+    const most = Math.max(TURNS * Math.max(0, dt), size * share);
+    this.facing = this.turning > 0 && size > most ? this.facing + Math.sign(off) * most : to;
+    return this.facing;
+  }
+
   /** An attack is asked for, or still winding up: it follows the aim until it strikes. */
   get swingAhead(): boolean {
     const c = this.current.combat;
     if (c?.attack && c.elapsed + 1 < c.attack.windup) return true;
     return c?.buffered === 'LIGHT' || c?.buffered === 'HEAVY';
+  }
+
+  /** The way the blow being struck goes, for the next in the chain (NaN: none is). */
+  get blowYaw(): number {
+    return this.current.combat?.attack ? this.current.yaw : Number.NaN;
   }
 
   /** How far the next light attack may step in (m), for choosing what to aim it at. */

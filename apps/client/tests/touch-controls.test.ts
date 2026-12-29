@@ -435,6 +435,7 @@ describe('melee aim assist (#219)', () => {
     expect(cmd.yaw).toBeCloseTo(0.4);
     // …and the view takes no step: the fight's framing turns it smoothly ("fluid, not choppy").
     expect(input.state.look.yaw).toBe(0);
+    expect(input.takeLean()).toBe(0);
     // The next command is back on the view.
     expect(input.sample(2).yaw).toBeCloseTo(input.state.look.yaw);
   });

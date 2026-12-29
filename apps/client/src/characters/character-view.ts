@@ -45,6 +45,9 @@ import { Inertializer } from './inertia';
 import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
 import { BodyPace } from './body-pace';
+import { HeadPace } from './head-pace';
+import { Lies } from './lies';
+import { StickPace } from './stick-pace';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
 import { LungeFeet } from './lunge-feet';
@@ -60,7 +63,11 @@ import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } fr
 import { applyAppearance } from './appearance';
 import { BodySphere } from './body-sphere';
 import { IN_THE_WAY, setGhost } from './ghost-rim';
+import { Opening } from './opening';
 import { hullMaterial, hullSource, makeHull } from './outline-hull';
+import { Sway } from './sway';
+import { StandsOff } from './stands-off';
+import { TurnCap } from './turn-cap';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { findSoles, GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
@@ -182,8 +189,12 @@ const SEVERED_SCALE = 1e-4;
 
 /** No second hit-stop within this long of the first one's start (s). */
 const PAUSE_AGAIN = 0.16;
-/** How fast a struck body gives way during a hit pause (of its normal speed). */
-const PAUSED_JOLT = 0.4;
+/**
+ * How fast a struck body gives way during a hit pause (of its normal speed). (At 0.4 one who swung in the
+ * very picture of the blow was on the way round before anyone saw them give; from 0.6 the body leaves the
+ * hand that struck it.)
+ */
+const PAUSED_JOLT = 0.5;
 /** ... and in the middle of a blow of its own that meets nobody, at this share. */
 const FLAILING_JOLT = 0.5;
 /** From a stand the legs join a swing this many times faster than the rest: a foot must lift before it travels. */
@@ -208,13 +219,19 @@ const footing = new Vector3();
 const DUE = 0.35;
 /** Back to standing or walking, a pose that is far off takes up to this long (s): nothing waits. */
 const NO_HURRY = 0.45;
+/** From this phase on a drawn weapon is on its way to its target, whatever way round it comes. */
+const COMES_DOWN = 0.8;
 /** Fully drawn back, and the blow has gone through (phases of a swing). */
 const DRAWN_BACK = 0.45;
+/** From this phase of its blow one who claws stands up out of it again. */
+const STANDS_UP = 2.05;
 const GONE_THROUGH = 2.05;
 /** Until this phase a strike still has its weight going forward. */
 const THROUGH = 2;
 /** Out of there into a new chain it takes this long (s): the body has come furthest forward. */
 const JOIN_THROUGH = 0.2;
+/** Fully drawn back (a phase of a swing). */
+const LOADED = 0.45;
 /** How far a creature's claws reach past the fist (m). */
 const CLAWS = 0.12;
 
@@ -291,6 +308,7 @@ export class CharacterView {
   private lastPace = 0;
   private ranIn = false;
   private readonly pace: BodyPace | null;
+  private readonly headPace: HeadPace | null;
   /** After a blow: no foot slides, it steps. */
   private readonly plant: FootPlant | null;
   private readonly dodge: DodgeStep | null;
@@ -301,6 +319,7 @@ export class CharacterView {
   private due: Trunk | null = null;
   private readonly stickReach: StickReach | null;
   private readonly cutThrough: CutThrough | null;
+  private readonly stickPace: StickPace | null;
   /** Its feet as a blow steps in from a stand. */
   private readonly lunge: LungeFeet | null;
   /** Its legs' part in a hit; null for a rig without the bones. */
@@ -320,6 +339,9 @@ export class CharacterView {
   /** What the fades ask for: a treatment's, and the view's. */
   private treated = 1;
   inTheWay = 1;
+  /** Where it lets the player show through, and how far it does (0..1). */
+  readonly opening = new Opening();
+  private opens = false;
   private readonly sphere: BodySphere | null;
   private opacityNow = 1;
   private outlineNow: Color | null = null;
@@ -332,9 +354,15 @@ export class CharacterView {
   /** Brings its claws onto the skin they hurt; null: it strikes with a weapon, or its fists. */
   private clawReach: ClawReach | null = null;
   private clawRaise: ClawRaise | null = null;
+  private standsOff: StandsOff | null = null;
+  private turnCap: TurnCap | null = null;
   private readonly stickStop: StickStop | null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
+  /** It sways while it waits (`swayAs`). */
+  private sway: Sway | null = null;
+  /** Struck down, its shade lies under it. */
+  private readonly lies: Lies | null;
   /**
    * Every bone, and its animated pose (position xyz, quaternion xyzw) as the mixer left it last
    * frame. three's mixer only writes a bone whose animated value changed since the frame before,
@@ -415,6 +443,8 @@ export class CharacterView {
     this.pace = this.step
       ? new BodyPace(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
       : null;
+    const [waist, top] = [named('Abdomen'), named('Head')];
+    this.headPace = this.step && waist && top ? new HeadPace(this.root, waist, top) : null;
     const forearm = named('LowerArm.R');
     this.tuck =
       forearm && this.weaponHand ? new WeaponTuck(this.root, forearm, this.weaponHand) : null;
@@ -478,6 +508,10 @@ export class CharacterView {
       this.strikingArm && this.weaponGrip
         ? new CutThrough(this.root, this.strikingArm, (share, out) => this.weaponAt(share, out))
         : null;
+    this.stickPace =
+      this.strikingArm && this.weaponGrip
+        ? new StickPace(this.root, this.strikingArm, (share, out) => this.weaponAt(share, out))
+        : null;
     this.stickReach =
       this.strikingArm && this.weaponGrip
         ? new StickReach(this.strikingArm, (share, out) => this.weaponAt(share, out))
@@ -495,6 +529,7 @@ export class CharacterView {
             ...(limbs.every((l) => l.every(Boolean)) ? { legs: limbs as unknown as Leg[] } : {}),
           }
         : null;
+    this.lies = this.trunk && new Lies(this.trunk.hips, this.trunk.head);
     this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
     this.weights[LOCOMOTION_STATES.indexOf('idle')] = 1;
     this.actions.idle.setEffectiveWeight(1);
@@ -532,6 +567,15 @@ export class CharacterView {
     }
     const action = this.combatActions[i]!;
     action.setEffectiveTimeScale(fitRate(action.getClip().duration, ms));
+  }
+
+  /** From now on it sways from side to side while it stands and waits; `seed`: not in step with others. */
+  swayAs(seed: number): void {
+    const { trunk } = this;
+    if (!trunk || this.sway) return;
+    let back: Object3D | null = trunk.head;
+    while (back?.parent && !back.parent.name.startsWith('Hips')) back = back.parent;
+    if (back?.parent) this.sway = new Sway(this.root, back, trunk.head, seed);
   }
 
   /** A blow landed without a stagger: a short flinch over whatever is playing. */
@@ -605,8 +649,11 @@ export class CharacterView {
     this.swings?.setWeapon(CLAWS);
     if (!this.strikingArm || !this.weaponGrip) return;
     this.clawReach ??= new ClawReach(this.root, this.strikingArm, this.weaponGrip.point);
+    if (this.trunk) this.standsOff ??= new StandsOff(this.trunk);
     const other = this.root.getObjectByName('UpperArmL') ?? null;
     this.clawRaise ??= new ClawRaise(this.root, this.strikingArm, other);
+    if (this.trunk && other)
+      this.turnCap ??= new TurnCap(this.root, this.trunk.hips, [other, this.strikingArm[0]]);
   }
 
   /** Where on a body its claws land, in the world, while such a blow does; else false. */
@@ -620,6 +667,13 @@ export class CharacterView {
   palmAt(out: Vector3): Vector3 {
     this.weaponHand!.updateWorldMatrix(true, false);
     return out.copy(this.weaponGrip!.point).applyMatrix4(this.weaponHand!.matrixWorld);
+  }
+
+  /** Its hips as last drawn, in the world; false without a skeleton. */
+  hipsAt(out: Vector3): boolean {
+    if (!this.trunk) return false;
+    out.setFromMatrixPosition(this.trunk.hips.matrixWorld);
+    return true;
   }
 
   /** The middle of its trunk as last drawn, in the world; false without one. */
@@ -651,6 +705,11 @@ export class CharacterView {
   /** Its weapon is on the way to a hit the sim lands: what the hit shows waits for `landSwing`. */
   get striking(): boolean {
     return this.swings?.striking ?? false;
+  }
+
+  /** Its weapon is past the top of its way, and coming at whom it is aimed at. */
+  get comesDown(): boolean {
+    return (this.swings?.drawnPhase ?? 4) >= COMES_DOWN;
   }
 
   /** The authority says the blow its weapon is on the way to lands. */
@@ -808,15 +867,42 @@ export class CharacterView {
     this.fadeTo(this.treated * opacity);
   }
 
+  /** Whether its `opening` is open at all: the body stays solid round it. */
+  setOpens(opens: boolean): void {
+    if (opens === this.opens) return;
+    this.redraw(this.opacityNow, opens);
+  }
+
   private fadeTo(o: number): void {
-    if (o === this.opacityNow) return;
-    const crossed = o < 1 !== this.opacityNow < 1;
+    if (o !== this.opacityNow) this.redraw(o, this.opens);
+  }
+
+  /**
+   * Have its see-through look built before it first fades, which would link its programs in that very
+   * picture (#372). `build` compiles what the model shows. The solid look goes first: three.js keeps
+   * the uniforms of the look it built last, and only those of the faded one have both.
+   */
+  readyToFade(build: (model: Object3D) => void): void {
+    if (this.opacityNow < 1 || this.opens) return;
+    build(this.model);
+    this.redraw(0.5, false);
+    try {
+      build(this.model);
+    } finally {
+      this.redraw(1, false);
+    }
+  }
+
+  private redraw(o: number, opens: boolean): void {
+    const through = o < 1 || opens;
+    const crossed = through !== (this.opacityNow < 1 || this.opens);
     this.opacityNow = o;
+    this.opens = opens;
     this.model.visible = o > 0.001;
     this.model.userData.opacity = o; // for the shades of its own under its feet
     if (crossed) {
-      this.showDepthTwins(o < 1);
-      this.drawAfterGround(o >= 1);
+      this.showDepthTwins(through);
+      this.drawAfterGround(!through);
     }
     this.model.traverse((node) => {
       if (!(node instanceof Mesh) || node.userData.fchDepthTwin === true) return;
@@ -828,12 +914,12 @@ export class CharacterView {
           m.userData.fchTransparent = m.transparent;
         }
         if (crossed) {
-          m.transparent = o < 1 || m.userData.fchTransparent === true;
+          m.transparent = through || m.userData.fchTransparent === true;
           m.needsUpdate = true;
         }
-        // A downed body's rim keeps its faded silhouette readable (#251); someone merely in the way
-        // is a dim shadow, with a thin outline while they strike (#310, #372).
-        setGhost(m, o < 1, this.treated >= 1 ? IN_THE_WAY : undefined);
+        // A downed body's rim keeps its faded silhouette readable (#251); a teammate merely in the way
+        // is dim (#310), and an enemy who is stays solid but for an opening (#372).
+        setGhost(m, through, this.treated >= 1 ? IN_THE_WAY : undefined, this.opening);
         m.opacity = o * ((m.userData.fchOpacity as number | undefined) ?? 1);
       }
     });
@@ -1087,6 +1173,10 @@ export class CharacterView {
     this.swings?.carry();
     this.swings?.apply();
     this.joins.update(dt);
+    this.sway?.update(
+      input.speed < 0.2 && (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing,
+      dt,
+    );
     // (After the joins: they would hold it back at first, and then hurry.)
     if (this.trunk) this.trunk.speed = input.speed;
     if (this.swings?.goesFurther)
@@ -1128,7 +1218,9 @@ export class CharacterView {
         (this.step?.active === true || this.swings?.playing === true || this.joins.active),
       phase < GONE_THROUGH && (phase >= DRAWN_BACK || (this.step?.active !== true && !this.ranIn)),
       !this.swings?.playing && this.dodge?.active !== true,
+      phase < LOADED,
     );
+    this.headPace?.update(real, !airborne && input.action !== 'DEFEATED', phase);
     this.clearance?.update(real);
     const strikes = this.swings?.playing === true;
     // (Reeling into somebody, its arms stop at them too.)
@@ -1148,8 +1240,20 @@ export class CharacterView {
     this.due = null;
     const held = this.swings?.aimed === true && this.weaponLength > 0 ? this.stickReach : null;
     held?.mark();
-    if (this.clawRaise && this.swings?.playing)
-      this.clawRaise.update(this.swings.drawnPhase, this.swings.stepsIn);
+    if (strikes) this.turnCap?.update();
+    if (this.standsOff && this.bodiesNear)
+      this.standsOff.update(
+        real,
+        input.action !== 'DEFEATED' && !airborne,
+        this.bodiesNear(),
+        phase >= STANDS_UP && phase < 4,
+      );
+    if (this.clawRaise && (this.swings?.playing || this.clawRaise.active))
+      this.clawRaise.update(
+        real,
+        this.swings?.playing ? this.swings.drawnPhase : null,
+        this.swings?.stepsIn === true,
+      );
     if (this.armStop && this.bodiesNear && (strikes || reels || this.armStop.active))
       this.armStop.update(real, strikes || reels, this.bodiesNear());
     held?.straighten(held.share);
@@ -1159,6 +1263,7 @@ export class CharacterView {
         this.swings?.aimed === true,
         this.swings?.drawnPhase ?? 4,
         this.bodiesNear(),
+        this.swings?.secondsToGo ?? 0,
       );
     if (this.stickStop && this.weaponLength > 0 && this.swings?.aimed && this.bodiesNear)
       this.stickStop.update(this.swings.drawnPhase, this.swings.across, this.bodiesNear());
@@ -1178,6 +1283,8 @@ export class CharacterView {
         input.action !== 'DEFEATED' && (!swing?.playing || swing.drawnPhase > 2.2),
       );
     }
+    if (this.weaponLength > 0)
+      this.stickPace?.update(real, !airborne && input.action !== 'DEFEATED', phase);
     let authored = 0;
     for (let i = 0; i < STATE_COUNT; i++) if (this.authoredGait[i]) authored += this.weights[i]!;
     // A swing's legs are authored on flat ground too, heels and steps included.
@@ -1190,6 +1297,12 @@ export class CharacterView {
       this.bodyContact[this.combatIndex] === true &&
       this.combatWeight > 0.5;
     this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt, authored);
+    this.lies?.update(
+      input.action === 'DEFEATED' && !airborne,
+      this.root.scale.y,
+      this.groundAt,
+      dt,
+    );
     if (!airborne) {
       let planted = 0;
       for (let i = 0; i < STATE_COUNT; i++) planted += this.plants[i]! * this.weights[i]!;
@@ -1205,6 +1318,7 @@ export class CharacterView {
       }
     }
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
+    if (this.weaponHand) this.lies?.layDown(this.weaponHand, this, this.groundAt);
     this.sphere?.update();
   }
 
@@ -1239,6 +1353,8 @@ export class CharacterView {
     }
     this.contact.footprint(this.model, this.groundAt, this.drawnMode === 'AIRBORNE', out);
     out.apart = (this.model.userData.stance as number | undefined) ?? 0;
+    this.lies?.footprint(this.groundAt, out);
+    out.shown = this.inTheWay;
     return out;
   }
 
@@ -1304,7 +1420,15 @@ export class CharacterView {
       const legs = this.swings.legWeight;
       const was = this.swings.current;
       const through = !standing && this.swings.drawnPhase < THROUGH;
-      const join = this.swings.update(input.swing, attacking, other, input.speed, dt, real);
+      const join = this.swings.update(
+        input.swing,
+        attacking,
+        other,
+        input.speed,
+        dt,
+        real,
+        action === 'STAGGER',
+      );
       const began = this.swings.playing && this.swings.current !== was;
       if (began) this.ranIn = this.lastPace > RUNS_IN;
       this.lastPace = Math.max(input.speed, this.lastPace - STOPS * real);

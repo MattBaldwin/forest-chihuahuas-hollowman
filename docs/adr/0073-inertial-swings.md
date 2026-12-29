@@ -240,6 +240,8 @@ A second blind review failed the set on the walk and the run: the attacker went 
   picture and clear of the buttons; it used to go on until they were hidden behind the player's head.
 - **A body struck on the move keeps its stride** (`hit-step.ts`): only one that stands has its feet held.
 - **Fliers take no room** and are never pushed aside (`CombatProfile.passable`).
+- **Nor do chihuahuas** (`passableKind`). With room taken, the dog of a `FOLLOW` trial stopped its
+  player at 0.57 m and turned them off its track, and they lost sight of it and so the trial.
 - **An attack out of such a dodge goes to the enemy, and so does the stick until the blow lands** (`HeldPush.strike`,
   touch only), so the ordinary step in applies. From the hit on the stick is plain input again, read on the view as it
   is. With the stick held on, the view turns only until all of the enemy is in the picture and clear of the buttons,
@@ -385,7 +387,7 @@ moves less than 5 cm a frame, the hips up or down less than 8.5.
   foot back. The clip is worked out at load from where the hands belong, because the joint angles it had before (#40)
   left the arms hanging once the standing pose under them changed (#279). A caught blow drives the guard down against
   the chest, and its flash is on the weapon. Pinned by `guard.test.ts`.
-- **An enemy between the camera and the player fades to 50%**, with a bright edge on the whole body while its blow is on
+- (Replaced, ADR 0087: enemies stay solid and the camera steps aside.) **An enemy between the camera and the player fades to 50%**, with a bright edge on the whole body while its blow is on
   the way, and none otherwise. (A material faded a second time kept reading the rim it was first given, so the legs
   glowed by themselves. Each material now has one uniform for good.)
 - **Claws land where the flash is** (`claw-reach.ts`): on the frame of the hit the palm is on the skin of the trunk or leg
@@ -442,3 +444,12 @@ moves less than 5 cm a frame, the hips up or down less than 8.5.
 - **Held by** `tests/fight-room.test.ts`: the real buttons of `TOUCH_LAYOUTS`, upright, upright in a browser and sideways,
   and the tallest kind in content. A new layout needs new numbers in `THUMBS`, and the test says so.
 - **Known gap:** a second attacker behind the player and near the lens can still lose their head sideways.
+
+## Amendment: the view follows a blow softly
+
+The touch aim assist (#219) turned the view 35 % of the way to its target in the one picture of the
+press. In reviewed films that was a jump of up to 13.5 degrees, at every blow of a chain. The assist
+now only says how far (`PlayerInput.takeLean`), and `FightFraming.lean` turns the view that far over
+0.35 s, at the first blow of a chain only, and not while it comes round after a dodge. The blow still
+goes to its target at once. `view-never-jumps.test.ts` plays varied fights and limits how far, and how
+much faster than in the last picture, the view turns.

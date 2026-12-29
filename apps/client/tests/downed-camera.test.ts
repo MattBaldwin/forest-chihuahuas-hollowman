@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PhysicsCameraCollider } from '../src/camera/camera-collider';
 import { DOWNED_BODY_HEIGHT as BODY_Y } from '../src/camera/downed-view';
-import { enemyOpacity } from '../src/camera/teammate-fade';
+import { EnemyOpening, playerInSight } from '../src/camera/teammate-fade';
 import {
   DEFAULT_CAMERA,
   ThirdPersonCamera,
@@ -175,15 +175,21 @@ describe('the camera while down', () => {
                 inPicture(bx, y(bx, bz) + 0.15, bz, i, `body edge ${k}`);
               }
             // A foe standing between the camera and the body, its line passing through them below
-            // their head (a Bark Skin, 2.4 m), is asked to fade.
+            // their head (a Bark Skin, 2.4 m), is asked to fade: with the combat stack (#372) enemies
+            // stay solid and one before a fallen player goes faint whole (`EnemyOpening`), within
+            // half a second.
             for (const f of foes) {
               const ex = focus.x - p.x;
               const ez = focus.z - p.z;
               const along = ((f.x - p.x) * ex + (f.z - p.z) * ez) / (ex * ex + ez * ez);
               const off = Math.hypot(f.x - p.x - ex * along, f.z - p.z - ez * along);
               const line = p.y + (focus.y + BODY_Y - p.y) * along;
-              if (along > 0.1 && along < 0.9 && off < 0.3 && line < f.y + 2.4 - 0.1)
-                expect(enemyOpacity(f, 2.4, p, focus, true)).toBeLessThan(0.75);
+              if (along > 0.1 && along < 0.9 && off < 0.3 && line < f.y + 2.4 - 0.1) {
+                const opening = new EnemyOpening();
+                const seen = playerInSight(f, 2.4, p, focus, true);
+                for (let t = 0; t < 30; t++) opening.update(seen, 1 / 60, false, true);
+                expect(opening.solid).toBeLessThan(0.75);
+              }
             }
           }
           // Up again: standing, no longer fighting, in the picture every frame.

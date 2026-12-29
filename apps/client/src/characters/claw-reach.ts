@@ -28,6 +28,12 @@ const LETS_GO = 3.5;
 /** From here to here it comes near enough to touch; and draws off. */
 const COMES_ON = [0.3, 0.6] as const;
 const DRAWS_OFF = [1.3, 2.2] as const;
+/**
+ * It is on the skin as the blow lands, not before: with so long to go (s) it is still as far off as it
+ * covers in that time at this speed (m/s, at a person's size), up to so far (m) (#372).
+ */
+const CLOSES = 9;
+const OFF_MOST = 0.32;
 /** With it on, the palm goes no faster than in the fastest blow (m/s, at a person's size). */
 const FASTEST = 18;
 /** It lands no further round the body from the side of its shoulder than this (cosine). */
@@ -111,6 +117,8 @@ export class ClawReach {
   private readonly start = new Vector3();
   /** Where the palm was drawn last, in the root's frame. */
   private readonly was = new Vector3();
+  /** How far off the skin the hand still is on purpose (m). */
+  private shy = 0;
   /** How strictly it is kept out of the body (0..1): drawing off, its own way is out. */
   private firm = 1;
   /** Which of their legs (-1: none yet), and whether `out` is this blow's already. */
@@ -151,14 +159,16 @@ export class ClawReach {
     return this.on[0]! > 0 || this.lean[0]! !== 0;
   }
 
-  /** `lands`: its blow is about to land, or has; `phase`: how far the swing is. */
+  /** `lands`: its blow is about to land, or has; `phase`: how far the swing is; `left`: how long until it lands (s). */
   update(
     dt: number,
     lands: boolean,
     phase: number,
     bodies: readonly { readonly trunk?: Trunk | null }[],
+    left = 0,
   ): void {
     const { on } = this;
+    this.shy = Math.min(OFF_MOST, CLOSES * left) * Math.max(1, this.size());
     const holds = lands && phase < GOES;
     const want = holds ? smooth(COMES[0], COMES[1], phase) : 0;
     on[0] = Math.max(on[0]! - LETS_GO * dt, Math.min(on[0]! + RATE * dt, want));
@@ -281,7 +291,7 @@ export class ClawReach {
    * How far the hand (and `whole`: the forearm) has to go out for its first point to be on the skin
    * (m; less than 0: in). That point goes to `q`. NaN: it does not meet the body.
    */
-  private toSkin(skin: BodySkin, whole: boolean): number {
+  private toSkin(skin: BodySkin, whole: boolean, shy = 0): number {
     const [, elbow, hand] = this.arm;
     const size = this.size();
     // (Read from the bones as they are now, all brought up to date at once.)
@@ -304,7 +314,7 @@ export class ClawReach {
     // The back of the hand, half-way to the wrist.
     p.copy(this.palm).applyMatrix4(hand.matrixWorld);
     p.lerp(by.setFromMatrixPosition(hand.matrixWorld), 0.5);
-    most = this.further(most, skin, BACK * size, 1);
+    most = this.further(most, skin, BACK * size, 1) + shy;
     if (!whole) return most;
     for (let i = 0; i < FOREARM.length; i++) {
       const u = FOREARM[i]!;
@@ -378,7 +388,7 @@ export class ClawReach {
       bringWrist(this.arm, palm, by);
     }
     for (let i = 0; i < LOOKS; i++) {
-      const by = this.toSkin(skin, true) * this.firm;
+      const by = this.toSkin(skin, true, this.shy) * this.firm;
       if (!(by > 1e-3)) return;
       this.arm[2].getWorldPosition(palm);
       bringWrist(this.arm, palm.addScaledVector(this.out, by));
@@ -420,6 +430,7 @@ export class ClawReach {
       this.arm[0].updateWorldMatrix(false, true);
       palm.copy(from);
     }
+    to.addScaledVector(this.out, this.shy);
     this.moved.copy(to).sub(palm);
     this.moved.multiplyScalar(
       Math.min(1, (MOST * Math.max(1, this.size())) / Math.max(1e-6, this.moved.length())),
