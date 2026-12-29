@@ -1025,19 +1025,19 @@ export class SwingLayer {
    * weapon stops short of what it hits. Rather than the swing's own path, which no walk can follow,
    * the body gets ahead by what the blow needs, in time for it, and falls back afterwards. Returns
    * how much faster the legs step for it (m/s). Call once a frame, after `update`. `drawn` is false
-   * for a blow that something else poses (`blow-body.ts`): held back for where the recorded one
-   * lands from, that one would strike from half a metre behind its own feet.
+   * for a blow that something else poses (`blow-body.ts`): it goes ahead likewise, but is not held
+   * back for where the recorded one lands from, half a metre behind its own feet.
    */
   lead(dt: number, drawn = true): number {
     if (dt <= 0) return 0;
     this.goFurther(dt);
     let want = 0;
     let rate = LEAD_BACK;
-    if (drawn && this.clip && this.legs < 0.5 && !this.settling) {
+    if (this.clip && this.legs < 0.5 && !this.settling) {
       const left = this.contact - this.time;
       if (this.time < this.windup + this.active) {
         want = this.target ? this.contactAhead() - this.walkAhead + LEAD_OVER : this.ahead;
-        want = Math.max(-LEAD_MOST, Math.min(LEAD_MOST, want));
+        want = Math.max(drawn ? -LEAD_MOST : 0, Math.min(LEAD_MOST, want));
         rate = Math.min(
           this.remote ? LEAD_THEIRS : LEAD_FASTEST,
           Math.abs(want - this.ahead) / Math.max(dt, left),

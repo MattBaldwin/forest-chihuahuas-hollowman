@@ -208,6 +208,7 @@ const THROWN_AT = 2.2;
 
 const UP = new Vector3(0, 1, 0);
 const here = new Vector3();
+const outward = new Vector3();
 const v = new Vector3();
 const w = new Vector3();
 const shoulder = new Vector3();
@@ -487,7 +488,7 @@ export class BlowBody {
         this.x.set(this.lands);
         this.shown.set(this.x);
         this.time = 0;
-        this.write();
+        this.write(i === LOOKS - 1);
       }
       this.looking = false;
       this.press(clock, pace);
@@ -943,20 +944,18 @@ export class BlowBody {
     // (Much as it lay last: the way it points hardly turns with where it lies.)
     q.setFromAxisAngle(UP, this.lands[CHEST]!).premultiply(rootTurn);
     points(this.lands[STICK]!, this.lands[STICK_UP]!, q, way);
-    for (this.wide = NARROWEST; this.wide < WIDEST; this.wide += 0.01) {
-      const f = flank + comes * this.wide;
-      v.set(
-        -Math.sin(round) * near + Math.cos(round) * f,
-        aim.y,
-        -Math.cos(round) * near - Math.sin(round) * f,
-      );
-      v.applyQuaternion(rootTurn).add(here);
-      let inside = 0;
-      for (let i = 0; i < FEELERS; i++) {
-        end.copy(v).addScaledVector(way, this.length - s - (i * this.length * 0.75) / FEELERS);
-        if (skin.holds(end, CLOSE)) inside++;
-      }
-      if (inside === 0) return;
+    const across = Math.cos(round);
+    const along = -Math.sin(round);
+    v.set(along * near + across * flank, aim.y, -across * near + along * flank);
+    v.applyQuaternion(rootTurn).add(here);
+    outward.set(across * comes, 0, along * comes).applyQuaternion(rootTurn);
+    // Out from point to point until none of them has to go any further.
+    this.wide = NARROWEST;
+    for (let i = 0, clear = 0; clear < FEELERS && this.wide < WIDEST; i = (i + 1) % FEELERS) {
+      end.copy(v).addScaledVector(way, this.length - s - (i * this.length * 0.75) / FEELERS);
+      const wide = skin.clears(end, outward, this.wide, WIDEST, CLOSE);
+      clear = wide > this.wide ? 1 : clear + 1;
+      this.wide = wide;
     }
   }
 
@@ -1295,22 +1294,27 @@ export class BlowBody {
   private alive = 0;
   private beat = 0;
 
-  /** The skeleton from the numbers: hips, legs, spine, head, arms, stick. */
-  private write(): void {
+  /**
+   * The skeleton from the numbers: hips, legs, spine, head, arms, stick. Only what carries the stick
+   * (`all` false) while it still looks for where that lies: nothing else is asked of that one.
+   */
+  private write(all = true): void {
     const { bones, shown: x, rig, legs } = this;
     const spine = bones.spine;
     this.trunkTurns(x);
     // The hips, and the feet under them.
     if (legs > 1e-3) {
-      rig.hips.updateWorldMatrix(true, true);
+      // (`getWorldPosition` brings a bone and those above it up to date.)
       for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
       v.set(x[ASIDE]!, -x[DOWN]!, -x[AHEAD]!).add(this.hipsAt);
       v.applyQuaternion(rootTurn).add(here).sub(rig.hips.getWorldPosition(w));
       rig.moveHips(v.multiplyScalar(legs), 0);
       p.copy(rootTurn).multiply(hipsTurn).multiply(this.stands[0]!);
       setWorldRotation(bones.hips, p, legs);
-      bones.hips.updateMatrixWorld(true);
-      for (let i = 0; i < 2; i++) this.stand(i, legs);
+      // (Whatever hangs from the hips and the spine is brought along once, by the last of them.)
+      bones.hips.updateWorldMatrix(false, false);
+      if (all) for (const [thigh] of rig.legs) thigh.updateMatrixWorld(true);
+      if (all) for (let i = 0; i < 2; i++) this.stand(i, legs);
     }
     // The spine turns by thirds from the hips to the chest, whoever has the hips.
     bones.hips.getWorldQuaternion(hipsTurn).multiply(q.copy(this.stands[0]!).invert());
@@ -1320,11 +1324,13 @@ export class BlowBody {
       p.copy(rootTurn)
         .multiply(turned)
         .multiply(this.stands[i + 1]!);
+      spine[i]!.updateWorldMatrix(true, false);
       setWorldRotation(spine[i]!, p);
-      spine[i]!.updateMatrixWorld(true);
+      if (i === spine.length - 1) spine[i]!.updateMatrixWorld(true);
     }
     // The eyes stay on whom it strikes.
-    for (const [k, b] of [bones.neck, bones.head].entries()) {
+    for (let k = 0; all && k < 2; k++) {
+      const b = k === 0 ? bones.neck : bones.head;
       turned.setFromAxisAngle(UP, x[CHEST]! * (k === 0 ? 0.55 : 0.18));
       turned.multiply(q.setFromAxisAngle(LEFTWARD, x[LEAN]! * (k === 0 ? 0.6 : 0.35)));
       p.copy(rootTurn)
@@ -1335,7 +1341,7 @@ export class BlowBody {
     }
     // Both arms hang from the chest's own turn about the upright.
     chestTurn.setFromAxisAngle(UP, x[CHEST]!).premultiply(rootTurn);
-    this.bend(bones.left, 3, x[LEFT]!, x[LEFT_UP]!, x[LEFT_OUT]!, -1, x[LEFT_ELBOW]!);
+    if (all) this.bend(bones.left, 3, x[LEFT]!, x[LEFT_UP]!, x[LEFT_OUT]!, -1, x[LEFT_ELBOW]!);
     this.bend(bones.right, 0, x[ARM]!, x[ARM_UP]!, x[ARM_OUT]!, 1, x[ELBOW]!);
     const fist = bones.right[2];
     points(x[STICK]!, x[STICK_UP]!, chestTurn, way);

@@ -357,6 +357,17 @@ export class BodySkin {
   }
 
   /**
+   * How far along `out` (world, unit) from `at` a ball has to be to be clear of the skin (m): from
+   * `least` on in steps of a centimetre, and no further than `most`.
+   */
+  clears(at: Vector3, out: Vector3, least: number, most: number, thick: number): number {
+    this.along(at, out, Math.max(Math.abs(least), Math.abs(most)), thick);
+    let d = least;
+    while (d < most && this.inside(d, thick)) d += STEP;
+    return d;
+  }
+
+  /**
    * How far a ball at `at` has to go along `out` (world, unit) to touch the skin (m): more than 0 from inside,
    * less from outside. NaN: it does not meet the body within `far`.
    */
