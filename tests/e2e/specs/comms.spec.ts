@@ -202,11 +202,10 @@ function touchScreen(cdp: CDPSession) {
 
 /**
  * #238: the chat log on an iPhone held sideways. One player in the browser (a touch screen) and a
- * headless player who only chats, so the test stays well inside the default time.
+ * headless player who only chats. Two tests, each from its own start, so each stays well inside
+ * the default time on a software renderer (#393: the one test took 57 of its 60 s).
  */
-test('chat on a phone: opens at the newest line, above the keyboard, controls hidden', async ({
-  browser,
-}) => {
+async function phoneChat(browser: Browser) {
   const context = await browser.newContext({
     viewport: { width: 844, height: 390 },
     hasTouch: true,
@@ -226,19 +225,29 @@ test('chat on a phone: opens at the newest line, above the keyboard, controls hi
   let requestId = 1;
   const intent = (body: Record<string, unknown>) =>
     bo.send('INTENT', { type: 'INTENT', requestId: requestId++, intent: body });
-  try {
+  const ready = async () => {
     await expect(page.getByTestId('lobby-player')).toHaveCount(2);
     intent({ type: 'SET_READY', ready: true });
     await page.getByTestId('lobby-start').click();
     await expect(page.getByTestId('game-hud')).toBeVisible();
     await expect(page.getByTestId('touch-controls')).toBeVisible();
     note('in game on a phone');
-
     // Bo sends long lines (within the chat burst) so the open log overflows.
-    const long = (n: number) =>
-      `line ${n}: the fire is low and the trees lean close, bring wood before dark, stay together on the path and watch the ferns by the well`;
     for (const n of [1, 2, 3]) intent({ type: 'CHAT', text: long(n) });
     await expect(page.getByTestId('chat-line').last()).toContainText('line 3:');
+  };
+  return { context, page, bots, intent, ready };
+}
+
+const long = (n: number) =>
+  `line ${n}: the fire is low and the trees lean close, bring wood before dark, stay together on the path and watch the ferns by the well`;
+
+test('chat on a phone: opens at the newest line, above the keyboard, controls hidden', async ({
+  browser,
+}) => {
+  const { context, page, bots, ready } = await phoneChat(browser);
+  try {
+    await ready();
 
     // Ana walks with the stick, and the chat opens while her thumb is still on it (by the
     // keyboard here: Chromium makes no click from a second finger's tap while one is held). The
@@ -281,6 +290,29 @@ test('chat on a phone: opens at the newest line, above the keyboard, controls hi
       .toBeLessThanOrEqual(170);
     await expect.poll(async () => (await logScroll(page)).atNewest).toBe(true);
     note('input above the keyboard');
+  } finally {
+    await bots.leave();
+  }
+});
+
+test('chat on a phone: a new line waits behind a button while reading back, and closing brings the controls back', async ({
+  browser,
+}) => {
+  const { page, bots, intent, ready } = await phoneChat(browser);
+  try {
+    await ready();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('chat-input')).toBeVisible();
+    await expect(page.getByTestId('touch-controls')).toHaveCount(0);
+    expect(await logScroll(page)).toMatchObject({ overflows: true, atNewest: true });
+    // With the keyboard up, as in the game (see the test above).
+    await page.evaluate(() =>
+      (
+        window as unknown as { __setVisualViewport(h: number, t: number): void }
+      ).__setVisualViewport(170, 0),
+    );
+    await expect.poll(async () => (await logScroll(page)).atNewest).toBe(true);
+    note('chat open, keyboard up');
 
     // Ana scrolls up to read; a new line doesn't yank her down, a "new messages" button appears
     // and takes her to it, keeping the input focused (the keyboard stays up).
