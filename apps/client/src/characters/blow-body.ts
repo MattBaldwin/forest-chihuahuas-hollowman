@@ -26,6 +26,7 @@ const AHEAD = at('ahead');
 const ASIDE = at('aside');
 const DOWN = at('down');
 const CHEST = at('chest');
+const TURNED = [HIPS, CHEST] as const;
 const LEAN = at('lean');
 const TILT = at('tilt');
 const ARM = at('armRound');
@@ -89,6 +90,19 @@ const STAYS = 2.4;
 const SHIFTS = 0.62;
 /** Where along the stick it lands (m short of its end), and from a person's bones to their skin (m). */
 const LOOKS = 3;
+/**
+ * A hit stops the stick, not the body behind it: in the pause it presses on, so far (m, rad) and in so
+ * long (s), elbow and wrist giving way; and lets go again as the blow goes on (s).
+ */
+const PRESS_AHEAD = 0.05;
+const PRESS_DOWN = [0.025, 0.05] as const;
+const PRESS_LEAN = [3 * D, 7 * D] as const;
+const PRESS_ROUND = 8 * D;
+const PRESSES_IN = 0.08;
+const LETS_UP = 0.16;
+/** Hips and chest stay behind a turn of the whole body by this share of it; less, late in the blow. */
+const LAGS = [0.25, 0.4] as const;
+const LAGS_LATE = 0.35;
 /** This long before it lands (s) it finds out how wide they are, at so many places along the stick, up to so much (m). */
 const FEELS = 0.09;
 const FEELERS = 9;
@@ -409,6 +423,11 @@ export class BlowBody {
    */
   update(clock: BlowClock | null, dt: number, real: number, walks: number, pace: number): boolean {
     let began = false;
+    this.root.getWorldQuaternion(rootTurn);
+    way.copy(AHEADWARD).applyQuaternion(rootTurn);
+    const faced = Math.atan2(-way.x, -way.z);
+    const turns = Math.atan2(Math.sin(faced - this.faced), Math.cos(faced - this.faced));
+    this.faced = faced;
     if (clock && clock.id !== this.id) {
       this.id = clock.id;
       this.row = ROWS.get(clock.motion) ?? null;
@@ -446,6 +465,8 @@ export class BlowBody {
     this.root.getWorldQuaternion(rootTurn);
     this.root.getWorldPosition(here);
     const coming = this.since < 0;
+    if (this.fresh) for (let i = 0; i < 2; i++) this.x[TURNED[i]!]! -= turns * LAGS[i]!;
+    else if (coming) this.staysBehind(turns);
     if (clock && this.row) this.goTo(clock, dt, pace);
     else if (this.since < 0) this.since = this.through;
     const landsNow = coming && this.since >= 0;
@@ -460,6 +481,7 @@ export class BlowBody {
       return false;
     }
     this.walkFeet(dt, clock?.left ?? 0, pace);
+    this.gives(landsNow ? 0 : dt, landsNow ? 0 : real);
     this.live(dt);
     this.time = dt;
     this.write();
@@ -475,9 +497,50 @@ export class BlowBody {
         this.time = 0;
         this.write();
       }
+      this.press(clock, pace);
       this.goesRound(clock.at.onward);
     }
     return began;
+  }
+
+  /** Which way the body as a whole faced on the last frame (rad). */
+  private faced = 0;
+
+  /**
+   * Turned to somebody else as it winds up, it does not go round like a figure on a plate: the feet
+   * step, the hips follow, and the chest, with arm and stick, comes after.
+   */
+  private staysBehind(turns: number): void {
+    if (turns === 0) return;
+    const u = Math.min(1, this.gapAge / this.gapLasts);
+    const left = 1 - u * u * (3 - 2 * u);
+    for (let i = 0; i < 2; i++) {
+      const by = turns * LAGS[i]! * Math.min(1, left / LAGS_LATE);
+      this.x[TURNED[i]!]! -= by;
+      if (left > 0) this.gap[TURNED[i]!]! -= by / Math.max(LAGS_LATE, left);
+    }
+  }
+
+  /** What the pause adds to each channel in the end, and how much of it there is (0..1). */
+  private readonly given = new Float64Array(N);
+  private pressed = 0;
+  /** While the blow is reckoned for a body that has pressed on. */
+  private pressing = false;
+
+  /** Reckon where the body presses on to from here, the stick staying where it is. */
+  private press(clock: BlowClock, pace: number): void {
+    this.pressing = true;
+    this.meets(clock, pace);
+    this.pressing = false;
+    for (let i = 0; i < N; i++) this.given[i] = this.lands[i]! - this.x[i]!;
+    this.pressed = 1e-6;
+  }
+
+  /** On into the hit while the picture stands (`dt` 0), quick at first; then out of it. */
+  private gives(dt: number, real: number): void {
+    if (this.pressed <= 0) return;
+    if (dt > 0) this.pressed = Math.max(0, this.pressed - dt / LETS_UP);
+    else this.pressed += (1 - this.pressed) * (1 - Math.exp((-3 * real) / PRESSES_IN));
   }
 
   /** On the way to the blow: `clock.left` s from now it lands. */
@@ -770,6 +833,14 @@ export class BlowBody {
     lands[AHEAD] = Math.max(hipsFrom - hipsGo, Math.min(hipsFrom + hipsGo, ahead));
     // Too far for that: it is the end of the stick that catches them, on the near side.
     const lacks = near - leads - ease - lands[AHEAD]! - EASES;
+    if (this.pressing) {
+      const over = comes === 0 ? 1 : 0;
+      lands[AHEAD]! += PRESS_AHEAD;
+      lands[DOWN]! += PRESS_DOWN[over];
+      lands[LEAN]! += PRESS_LEAN[over];
+      lands[CHEST]! += comes * PRESS_ROUND;
+      lands[HIPS]! += comes * PRESS_ROUND;
+    }
     if (lacks > 0) {
       const k = Math.min(1, lacks / (SHORT_OF_END + FLESH));
       s += (SHORT_OF_END - 0.02) * k;
@@ -851,7 +922,7 @@ export class BlowBody {
     s: number,
   ): void {
     const skin = clock.trunk?.skin;
-    if (comes !== 0 && clock.left < FEELS && skin)
+    if (comes !== 0 && clock.left < FEELS && skin && !this.pressing)
       this.feel(skin, near, flank - comes * this.wide, comes, round, s);
   }
 
@@ -1215,6 +1286,7 @@ export class BlowBody {
     this.beat = (this.beat + dt) % (2 * SHIFTS);
     const { x, shown, alive } = this;
     shown.set(x);
+    if (this.pressed > 0) for (let i = 0; i < N; i++) shown[i]! += this.given[i]! * this.pressed;
     if (alive <= 0) return;
     const w = alive * alive * (3 - 2 * alive);
     const side = Math.sin((this.beat * Math.PI) / SHIFTS);

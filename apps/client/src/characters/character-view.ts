@@ -1175,7 +1175,8 @@ export class CharacterView {
     this.swings?.carry();
     const blows = this.strikeFromTheFeet(input, dt, real);
     if (!blows) this.swings?.apply();
-    this.joins.update(dt);
+    // (A blow from the feet has the body press on in the hit pause: it does not stand still.)
+    this.joins.update(blows ? real : dt);
     if (blows) {
       this.jolt?.update(dt > 0 ? dt : real * PAUSED_JOLT);
       this.blows!.steady(dt, this.jolt?.active === true);
