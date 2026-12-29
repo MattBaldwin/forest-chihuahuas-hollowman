@@ -115,6 +115,11 @@
   opacity: 1;
 }
 
+/* Its foe hidden behind something (#397 blind review): there, but not drawn as if on it. */
+.foeMark[data-shown='true'][data-covered='true'] {
+  opacity: 0.35;
+}
+
 .hint {
   position: absolute;
   bottom: var(--space-6);

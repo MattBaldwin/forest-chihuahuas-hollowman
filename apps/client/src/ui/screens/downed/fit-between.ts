@@ -17,7 +17,7 @@ export const FIT_GAP = 8;
  * count; those left of the screen's middle bound it on the left, the rest on the right. One
  * across the middle is not beside it, and no move sideways clears it: it does not count (#393:
  * upright, the guide line pushed the woke card half off the left edge). Null when the card covers
- * none of them as it is. Otherwise its left edge and width: as wide as it was if that fits,
+ * none of them as it is, and comes no closer to one than `FIT_GAP`. Otherwise its left edge and width: as wide as it was if that fits,
  * centred in the room between them, never narrower than `minWidth`, and always on screen.
  */
 export function fitBetween(
@@ -30,7 +30,9 @@ export function fitBetween(
   const level = others.filter(
     (o) => o.bottom > card.top && o.top < card.bottom && (o.right <= mid || o.left >= mid),
   );
-  const covers = level.some((o) => o.left < card.right && o.right > card.left);
+  // Closer than the gap counts too (#397 blind review, 10 sideways: the teammate row 1 px from
+  // the health card and 45 px from the clock): it is then centred between them, gaps even.
+  const covers = level.some((o) => o.left < card.right + FIT_GAP && o.right > card.left - FIT_GAP);
   if (!covers) return null;
   let from = 0;
   let to = viewportWidth;

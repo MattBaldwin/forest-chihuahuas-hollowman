@@ -133,6 +133,7 @@ import { setPlayerBox, setTagSpot, tagSize } from '../state/tag-store';
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { quietInFight } from '../camera/fight-quiet';
+import { foeCovered } from './foe-sight';
 import {
   createTargetMarker,
   RING_OUT,
@@ -216,6 +217,8 @@ export function createGameScene({
   let world: TerrainView | null = null;
   /** The follow camera's own collision world (#277): no tree trunks. Built while loading. */
   let cameraWorld: CameraWorld | null = null;
+  /** The loose props that can hide a foe from the camera (not in the camera world). */
+  const sightProps: Object3D[] = [];
   let vegetation: VegetationView | null = null;
   /** The stylized look trial (#315, `?look=trial` in review builds): replaces the world as drawn. */
   let trial: LookTrial | null = null;
@@ -310,6 +313,9 @@ export function createGameScene({
   /** How far over the foe's head bone (or its hips, if it has no head) the mark sits, metres. */
   const FOE_MARK_ABOVE_HEAD = 0.42;
   const FOE_MARK_ABOVE_HIPS = 1.25;
+  const sightFrom = new Vector3();
+  const sightHead = new Vector3();
+  const sightMiddle = new Vector3();
   const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
     const state = gameStore.getState();
     // Down, nothing can be aimed (round 11): no diamond.
@@ -343,7 +349,16 @@ export function createGameScene({
       myFeet.set(local.x, local.y, local.z);
       me = playerShape(myHead, myFeet, camera.camera, width, height);
     }
-    setFoeMark(foeHeadCovered(headSpot, me) ? null : spot);
+    if (foeHeadCovered(headSpot, me)) return setFoeMark(null);
+    // Dimmed while the foe is hidden behind something (#397 blind review: the diamond sat on a
+    // lantern's roof, its enemy behind it): neither its head nor its middle in sight.
+    camera.camera.getWorldPosition(sightFrom);
+    head.getWorldPosition(sightHead);
+    (body?.getObjectByName('Spine') ?? body?.getObjectByName('Hips') ?? head).getWorldPosition(
+      sightMiddle,
+    );
+    const covered = foeCovered(cameraWorld, sightProps, sightFrom, sightHead, sightMiddle);
+    setFoeMark({ ...spot, covered });
   };
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
     const quiet = quietInFight(
@@ -935,12 +950,14 @@ export function createGameScene({
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
       occluders.applyTo(lantern.scene);
       scene.add(lantern.scene);
+      sightProps.push(lantern.scene);
       // The lantern's light hangs from the post's arm (offset in the model's own units).
       lantern.scene.updateMatrixWorld(true);
       lighting.attach(lantern.scene, 'LANTERN', { offset: { x: 0, y: 2.2 / 0.12, z: 0.6 / 0.12 } });
       stash = new CampStashView(crate.scene, (x, z) => terrain.heightAt(x, z));
       occluders.applyTo(crate.scene);
       scene.add(crate.scene);
+      sightProps.push(crate.scene);
       stash.update(gameStore.getState().stash);
 
       // Before the warm-up, so its one program compiles behind the loading screen.

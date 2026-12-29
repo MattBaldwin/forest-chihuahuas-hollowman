@@ -67,3 +67,17 @@ describe('underCards: the guide card at the left, under what it would cover (#39
     expect(underCards(card, [health, chip])).toBe(130 + FIT_GAP);
   });
 });
+
+describe('fitBetween: even gaps beside a card that nearly touches (#397 blind review)', () => {
+  it('centres the teammate row between the health card and the clock (10 sideways)', () => {
+    const row = { left: 212, top: 20, right: 632, bottom: 64 };
+    const health = { left: 25, top: 24, right: 211, bottom: 66 };
+    const clock = { left: 677, top: 24, right: 820, bottom: 86 };
+    const spot = fitBetween(row, [health, clock], 844)!;
+    expect(spot).not.toBeNull();
+    const leftGap = spot.left - health.right;
+    const rightGap = clock.left - (spot.left + spot.width);
+    expect(leftGap).toBeGreaterThanOrEqual(FIT_GAP);
+    expect(Math.abs(leftGap - rightGap)).toBeLessThan(1);
+  });
+});

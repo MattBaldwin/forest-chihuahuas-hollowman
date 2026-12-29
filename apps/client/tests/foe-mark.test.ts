@@ -42,7 +42,23 @@ describe('the foe mark (#296 round 12)', () => {
     setFoeMark(null);
     off();
     setFoeMark({ x: 1, y: 1 });
-    expect(seen).toEqual([null, { x: 100.2, y: 300.4 }, { x: 140, y: 310 }, null]);
-    expect(foeMark()).toEqual({ x: 1, y: 1 });
+    expect(seen).toEqual([
+      null,
+      { x: 100.2, y: 300.4, covered: false },
+      { x: 140, y: 310, covered: false },
+      null,
+    ]);
+    expect(foeMark()).toEqual({ x: 1, y: 1, covered: false });
+  });
+
+  it('publishes it again when its foe goes behind something, on the same pixel (#397)', () => {
+    setFoeMark(null);
+    const seen: (object | null)[] = [];
+    const off = onFoeMark((p) => seen.push(p));
+    setFoeMark({ x: 50, y: 60 });
+    setFoeMark({ x: 50, y: 60, covered: true });
+    setFoeMark({ x: 50.2, y: 60, covered: true }); // same: nothing
+    off();
+    expect(seen).toEqual([null, { x: 50, y: 60, covered: false }, { x: 50, y: 60, covered: true }]);
   });
 });
