@@ -231,9 +231,8 @@ const LANDS_NEXT = 0.055;
 const AS_GOOD_AS = 0.004;
 /** Waiting for the word that it hits, a blow goes on at no less than this share of its speed. */
 const SLOWEST = 0.5;
-/** ... and at no more than this, as long as there is so much of it left (s). */
-const FASTEST = 1.4;
-const CATCHES_UP = 0.06;
+/** ... and when it is behind, this share of it is made good in a second. */
+const CATCHES_UP = 16;
 /** Struck in a blow of its own, the body gives under it, and hand and stick are back on their way in so long (s). */
 const STEADIES = 0.07;
 
@@ -461,9 +460,16 @@ export class BlowBody {
     const waits = Math.max(AS_GOOD_AS, Math.min(clock.left, this.left - SLOWEST * dt));
     const free = soon < AS_GOOD_AS ? 0 : soon;
     let left = !clock.at ? free : clock.left > 0 ? waits : 0;
-    // (Nor does it leap when the word comes early: it catches up over the next pictures.)
-    if (left > CATCHES_UP)
-      left = Math.max(left, this.left < Infinity ? this.left - FASTEST * dt : 0);
+    // (Nor does it leap when the word comes early: it catches up over the next pictures, most of it
+    // while it is still loading, and all of it by the time it lands.)
+    if (left > AS_GOOD_AS && this.left < Infinity) {
+      const behind = Math.max(0, this.left - dt - clock.left);
+      const evenly = (behind * dt) / (clock.left + dt);
+      left = Math.max(
+        left,
+        this.left - dt - Math.max(evenly, behind * (1 - Math.exp(-CATCHES_UP * dt))),
+      );
+    }
     // (It lands between two pictures, and is already through in this one.)
     const over = clock.at || left > 0 ? 0 : Math.max(0, Math.min(dt, dt - this.left));
     this.left = left;

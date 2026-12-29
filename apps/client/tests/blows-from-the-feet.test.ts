@@ -34,6 +34,7 @@ const TWIST = 60;
 const ON_SKIN = 0.05;
 
 interface Scene {
+  foe?: string;
   foes: { ahead: number; right: number }[];
   taps: number[];
   seconds: number;
@@ -55,6 +56,13 @@ const SCENES: Record<string, Scene> = {
     taps: [0.3, 0.6, 0.9, 1.2, 1.6, 2],
     seconds: 2.8,
   },
+  // (The second blow goes to one well to the right, and the word that it hits comes early.)
+  'at two real ones': {
+    foe: 'enemy.hollowed',
+    foes: [at(2), at(1.5, 1.7)],
+    taps: [0.8, 1.2, 1.6, 2, 2.4],
+    seconds: 3,
+  },
   'on the walk': { foes: [at(6)], taps: [1, 1.4, 1.8], seconds: 2.8, walks: [0.2, 3] },
   'out of a dodge': { foes: [at(2.4)], taps: [0.3, 1.5, 1.9], dodges: [0.8], seconds: 2.6 },
 };
@@ -63,7 +71,11 @@ const p = new Vector3();
 const q = new Vector3();
 
 async function play(scene: Scene, fps: number) {
-  const stage = await fightStage({ foes: scene.foes, fps });
+  const stage = await fightStage({
+    foes: scene.foes,
+    fps,
+    ...(scene.foe ? { foe: scene.foe } : {}),
+  });
   const worst = { tip: 0, between: 0, arm: 0, twist: 0, jerk: 0, jerkBetween: 0 };
   const goes: { t: number; tip: number; jerk: number }[] = [];
   let speed: Vector3 | null = null;
