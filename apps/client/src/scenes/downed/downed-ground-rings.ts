@@ -9,6 +9,7 @@ import {
 } from 'three';
 import type { GroundRingSpec } from '../../comms/ping-markers';
 import { GROUND_RING_RADIUS } from '../../comms/ping-markers';
+import { layUnderBodies, ON_GROUND_ORDER } from '../gathering/target-marker';
 
 /**
  * The ring on the ground round a downed teammate close by (#296 round 12 review): the gather
@@ -168,10 +169,12 @@ export class DownedGroundRings {
       polygonOffsetUnits: -2,
       fog: false,
     });
+    // Under whoever stands on it, the one reviving them included (#397).
+    layUnderBodies(material);
     const mesh = new Mesh(geometry, material);
     mesh.name = 'downed-ground-ring';
     mesh.frustumCulled = false;
-    mesh.renderOrder = 1;
+    mesh.renderOrder = ON_GROUND_ORDER;
     mesh.visible = false;
     this.parent.add(mesh);
     return { mesh, geometry, material, position, color, at: null, shown: null };

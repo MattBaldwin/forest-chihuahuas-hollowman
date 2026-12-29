@@ -1,4 +1,4 @@
-import type { Mesh, MeshBasicMaterial } from 'three';
+import { CustomBlending, type Mesh, type MeshBasicMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   createTargetMarker,
@@ -89,5 +89,23 @@ describe('the target ring over ferns (#397 review: the pale band round the fire)
     // Tone mapped like the rest of the frame (the renderer's, where there is no post stack).
     expect(material.toneMapped).toBe(true);
     marker.dispose();
+  });
+});
+
+describe('the ring lies under whoever stands in it (#397 blind review, the cooler)', () => {
+  it('is drawn with the solid things, after the ground and before the characters, blended', async () => {
+    const { CONTACT_SHADOW_ORDER, CHARACTER_ORDER, GROUND_ORDER } =
+      await import('../src/engine/contact-shadows');
+    const marker = createTargetMarker(() => 0);
+    const material = marker.mesh.material as MeshBasicMaterial;
+    // Not the see-through pass, which comes after the characters.
+    expect(material.transparent).toBe(false);
+    expect(material.blending).toBe(CustomBlending);
+    expect(material.depthWrite).toBe(false);
+    expect(marker.mesh.renderOrder).toBeGreaterThan(GROUND_ORDER);
+    expect(marker.mesh.renderOrder).toBeLessThan(CHARACTER_ORDER);
+    expect(marker.mesh.renderOrder).toBe(CONTACT_SHADOW_ORDER);
+    // The copy through everything keeps the see-through pass.
+    expect((through(marker.mesh).material as MeshBasicMaterial).transparent).toBe(true);
   });
 });
