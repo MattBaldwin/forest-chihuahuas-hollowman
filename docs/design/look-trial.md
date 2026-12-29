@@ -243,6 +243,22 @@ Today the trial has two lights, day and night. `DUSK` lasts 90 to 150 s, dependi
 - **Dawn** would be the same script backwards, colder; it lasts 30 to 45 s.
 - **To settle:** whether the sun may move at all during a phase (shadows crawl), and how dark the last third may get before a flashlight is needed.
 
+## What #344 still needs
+
+Besides the dusk (#411), as of 2026-12-29. In the order it has to happen:
+
+1. **The open pull requests**, each on top of the one before: #419, #425, #429. Next to them #411 and #327, which touch the same material code.
+2. **The place as input.** Ten modules here read this one clearing straight from `layout.ts` (camp, trail, tower) and from `WOOD` in `steer.ts`. The generated world has to hand them its own: paths, clearings, dark places, edge. This is the largest piece.
+3. **Colours, species and moods per zone as data.** Today the colours are constants in `look-trial.ts` and `ground.ts`.
+4. **One ground height.** The drawn ground lies higher than the simulation's, so name tags and markers sit wrong.
+5. **Everything else that is drawn** in the old look: camp and its upgrades, menus, the character builder, crates and gatherables, look-dev pages.
+6. **Budgets with the shader warm-up forced, on real phones.** Low is at 39 of 40 programs, and the first frame uploads more than it may (376 of 340). `GLOBAL_BUDGETS.pathUploads` has to be measured again when the default changes.
+7. **`inventory.spec.ts:106` 8 of 8** with the forest on.
+8. **`art-direction.html`** rewritten, and an ADR.
+9. **A blind review of the generated world**, not of this clearing.
+
+#345 needs only 1 to 4. The rest could go on beside it if the owner agrees to split the issue.
+
 ## Known problems outside the trial
 
 - PR #322 conflicts with `main` through #270 (`contact-shadows.ts`, `terrain-view.ts`, their test and the generated content index), to be settled on #270's branch.
