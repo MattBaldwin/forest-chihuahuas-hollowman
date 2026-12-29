@@ -323,7 +323,7 @@ export interface BlowClock {
   /** The body has yet to turn by so much to face it (rad). */
   readonly turns: number;
   readonly trunk: Trunk | null;
-  /** At nobody: who stands before it, just out of its reach; none if left out. */
+  /** At nobody: who stands where it turns to, out of reach as yet; none if left out. */
   readonly passes?: Trunk | null | undefined;
 }
 
@@ -509,7 +509,7 @@ export class BlowBody {
     if (!this.on) return false;
     // (Struck beside the way it walks, the blow has its own step: a walk's legs go on past them.)
     if (this.fresh && clock?.at && this.row && pace > STANDS_AT) {
-      this.farRound = Math.abs(this.wayTo(clock));
+      this.farRound = Math.abs(this.wayTo(clock.at, clock.trunk));
       this.steps = this.row.plan.foot;
     }
     const beside = this.farRound > PLANTS_FROM && this.since < this.through;
@@ -599,10 +599,10 @@ export class BlowBody {
     if (dt > 0 || this.legs > 0.5 || !clock.at || this.since < 0) {
       this.stays *= Math.exp(-dt / COMES_AFTER);
       if (Math.abs(this.stays) < 1e-3) this.stays = 0;
-      if (this.since <= 0 && clock.at) this.struckAt = this.wayTo(clock);
+      if (this.since <= 0 && clock.at) this.struckAt = this.wayTo(clock.at, clock.trunk);
       return;
     }
-    const by = this.wayTo(clock) - this.struckAt;
+    const by = this.wayTo(clock.at, clock.trunk) - this.struckAt;
     const to = Math.max(-HANGS_ON, Math.min(HANGS_ON, Math.atan2(Math.sin(by), Math.cos(by))));
     this.stays += Math.max(-HANGS_ON_AT * real, Math.min(HANGS_ON_AT * real, to - this.stays));
   }
@@ -622,26 +622,28 @@ export class BlowBody {
    */
   private tucks(clock: BlowClock | null, dt: number, pace: number): void {
     const comes = this.row?.plan.comes ?? 0;
+    // (Before the body has turned to them it is at nobody yet, and they stand there all the same.)
+    const turns = clock !== null && !clock.at && Math.abs(clock.turns) > PLANTS_FROM;
+    const trunk = clock?.at ? clock.trunk : turns ? clock.passes : null;
     let to = 0;
-    if (
-      clock?.at &&
-      comes !== 0 &&
-      this.since < 0 &&
-      pace > STANDS_AT &&
-      clock.at.height === undefined
-    ) {
-      // (How far round they were as it began: as the body turns to them the stick goes past them.)
-      const way = this.wayTo(clock);
-      this.farRound = Math.max(this.farRound, Math.abs(way));
-      const beside = Math.max(this.beside, -comes * way);
-      this.beside = beside;
-      const near = Math.min(1, Math.max(0, (TUCKS.within - clock.at.distance) / 0.4));
-      const late = Math.min(
-        1,
-        Math.max(0, (clock.left - TUCKS.lands) / (TUCKS.lets - TUCKS.lands)),
-      );
-      to =
-        Math.min(1, Math.max(0, (beside - TUCKS.from) / (TUCKS.full - TUCKS.from))) * near * late;
+    if (clock && comes !== 0 && this.since < 0 && pace > STANDS_AT) {
+      let distance = Infinity;
+      if (trunk) {
+        v.setFromMatrixPosition(trunk.hips.matrixWorld).sub(this.root.getWorldPosition(here));
+        // (Over one that is low it goes anyway.)
+        const stands = high.setFromMatrixPosition(trunk.head.matrixWorld).y - here.y > LIES_BELOW;
+        if (stands) distance = Math.hypot(v.x, v.z);
+      } else if (clock.at && clock.at.height === undefined) distance = clock.at.distance;
+      const near = Math.min(1, Math.max(0, (TUCKS.within - distance) / 0.4));
+      if (near > 0) {
+        // (How far round they were as it began: as the body turns to them the stick goes past them.)
+        const way = this.wayTo(clock.at, trunk ?? null);
+        if (clock.at) this.farRound = Math.max(this.farRound, Math.abs(way));
+        this.beside = Math.max(this.beside, -comes * way);
+        const late = (clock.left - TUCKS.lands) / (TUCKS.lets - TUCKS.lands);
+        const beside = (this.beside - TUCKS.from) / (TUCKS.full - TUCKS.from);
+        to = Math.min(1, Math.max(0, beside)) * near * Math.min(1, Math.max(0, late));
+      }
     }
     const by = (to - this.tucked) * (1 - Math.exp(-TUCKS.at * dt));
     this.tucked += Math.max(-TUCKS.down * dt, Math.min(TUCKS.up * dt, by));
@@ -736,7 +738,7 @@ export class BlowBody {
   }
 
   /** Which way whom it strikes stands, as they are drawn (rad). */
-  private wayTo({ at, trunk }: BlowClock): number {
+  private wayTo(at: BlowClock['at'], trunk: Trunk | null): number {
     if (!trunk) return this.bearingOf(at!.bearing);
     v.setFromMatrixPosition(trunk.hips.matrixWorld).sub(this.root.getWorldPosition(here));
     v.applyQuaternion(q.copy(rootTurn).invert());
