@@ -6,6 +6,7 @@ import {
   MAX_PITCH,
   type Phase,
   SERVER_TICK_HZ,
+  TICK_MS,
 } from '@fch/protocol';
 import { createCarpet, RingMap, worldColliders } from '@fch/worldgen';
 import { safeInsets } from '../camera/safe-insets';
@@ -2021,6 +2022,23 @@ export function createGameScene({
           ? (window as { __FCH_PHASE__?: Phase }).__FCH_PHASE__
           : undefined;
         skyFollow?.frame(gameStore.getState(), held);
+        if (trial) {
+          const { phase: authoritative, phaseClock, tick } = gameStore.getState();
+          const phase = held ?? authoritative;
+          // By the simulation's clock, so that everyone sees the same light. Held for a picture,
+          // the phase stands still where the picture asks for it.
+          if (held || !phaseClock) {
+            const at = DEBUG_HANDLES
+              ? (window as { __FCH_PHASE_SHARE__?: number }).__FCH_PHASE_SHARE__
+              : undefined;
+            trial.clock(phase, at ?? 0, Infinity);
+          } else {
+            const { startedAtMs, endsAtMs } = phaseClock;
+            const passed = tick * TICK_MS - startedAtMs;
+            const share = passed / Math.max(1, endsAtMs - startedAtMs);
+            trial.clock(phaseClock.phase, share, passed / 1000);
+          }
+        }
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
         trial?.light(atmosphere.moon.key, atmosphere.moon.sky, atmosphere.look.sky.daylight, dt);
         trial?.cull(camera.camera, walkedTo);

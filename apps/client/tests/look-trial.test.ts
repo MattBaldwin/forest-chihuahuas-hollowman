@@ -26,6 +26,7 @@ import { Openings, OPENINGS, TRUNK_REACH } from '../src/scenes/look-trial/openin
 import { conifer } from '../src/scenes/look-trial/plants';
 import { drawn, HALF_VIEW, views } from '../src/scenes/look-trial/lures';
 import {
+  clearOfHoles,
   hanging,
   leaveTraces,
   OWNERS,
@@ -412,6 +413,26 @@ describe('look trial (#315)', () => {
     camera.position.set(200, 2, 0);
     scatter.update(camera, now);
     expect(scatter.near).toBe(1);
+  });
+});
+
+describe('look trial: lantern posts', () => {
+  const trail = Array.from({ length: 30 }, (_, i) => ({ x: 0, z: -i }));
+  const lamp = [0.68, 2.38, 0.03] as const;
+  it('keeps its light out of an opened trunk, seen from the trail', () => {
+    const post = { kind: 'lanternPost', x: -4, z: -12, yaw: 0 } as const;
+    // Without a hole nearby it stays as it was placed.
+    expect(clearOfHoles(post, lamp, [], trail)).toBe(0);
+    // One right behind the lamp, as seen from eight metres before it.
+    const at = { x: -4 + 0.68, z: -12 };
+    const hole = { x: at.x * 1.8, z: -4 + (at.z + 4) * 1.8 };
+    const yaw = clearOfHoles(post, lamp, [hole], trail);
+    expect(yaw).not.toBe(0);
+    const apart = (a: number) => {
+      const [x, z] = [post.x + 0.68 * Math.cos(a), post.z - 0.68 * Math.sin(a) + 4];
+      return Math.abs(Math.atan2(x, z) - Math.atan2(hole.x, hole.z + 4));
+    };
+    expect(apart(yaw)).toBeGreaterThan(apart(0) + 0.03);
   });
 });
 
