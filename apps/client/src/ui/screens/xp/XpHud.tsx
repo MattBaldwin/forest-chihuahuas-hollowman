@@ -66,6 +66,9 @@ export function XpHudView({ progression, gain: award, shown, touch = false }: Xp
         data-testid="xp-bar"
         data-level={progression.level}
         data-shown={shown ? 'true' : 'false'}
+        // The guide card steps down under it while it shows (#397: in multiplayer upright the XP
+        // card sits under the button row, where the guide card went).
+        data-guide-clear={shown ? '' : undefined}
         data-touch={touch ? 'true' : 'false'}
         aria-label={`Level ${progression.level}, ${xpDetail(progression)}`}
         title={xpDetail(progression)}

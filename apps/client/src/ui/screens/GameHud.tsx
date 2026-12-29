@@ -141,7 +141,11 @@ export function GameHud() {
         />
       )}
       {codeShown && (
-        <div className={`hud-legible carved ${styles.code}`} data-testid="game-code">
+        <div
+          className={`hud-legible carved ${styles.code}`}
+          data-testid="game-code"
+          data-guide-clear
+        >
           <span className={styles.codeLabel}>Game code</span>
           <span className={styles.codeValue}>{code}</span>
           <span className={styles.codeLabel} data-testid="player-count">

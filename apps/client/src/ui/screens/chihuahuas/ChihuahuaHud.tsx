@@ -306,7 +306,7 @@ export function PartyList() {
 /** The party as chips; an unnamed member's chip brings its naming prompt back. */
 export function PartyChips({ members }: { members: readonly PartyRecord[] }) {
   return (
-    <div className={styles.party} data-testid="party-list" aria-label="Party">
+    <div className={styles.party} data-testid="party-list" aria-label="Party" data-guide-clear>
       {members.map((m) => (
         <button
           key={m.instanceId}
