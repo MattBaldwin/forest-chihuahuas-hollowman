@@ -769,7 +769,9 @@ export class SwingLayer {
       // As far drawn back as it was, though the blow now lands sooner or later (the body turned): by
       // the time alone it stood still, and then leapt into the coil.
       if (!now && !this.follows) this.time *= this.loaded / loaded;
-    }
+    } else if (open && !this.known && t && t.after + this.late > this.after)
+      // (Walked past, they come into it later than it looked: it takes that long, and does not wait.)
+      this.after = t.after + this.late;
     if (open || now) {
       const rate = t && this.time >= this.loaded ? REACH_RATE : COIL_REACH_RATE;
       const reach = t ? reachFor(this.touchesFor(t), t.distance) : FREE_REACH;
