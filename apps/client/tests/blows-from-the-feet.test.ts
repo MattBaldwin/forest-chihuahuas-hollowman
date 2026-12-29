@@ -6,7 +6,8 @@ import { fightStage } from './fixtures/fight-stage';
  * A blow is one motion from the feet (#310, a review of the films: the stick went from full reach to
  * behind the shoulder in one picture, and the trunk whipped round over glued feet). Whatever a blow
  * follows, no stick, arm or trunk goes further in a 60th of a second than a person's, and the
- * contact is a picture of its own at any frame rate.
+ * contact is a picture of its own at any frame rate. How far it goes is half of it: what the eye
+ * calls choppy is a speed that changes from one picture to the next.
  */
 
 /**
@@ -15,6 +16,12 @@ import { fightStage } from './fixtures/fight-stage';
  */
 const TIP_IN_A_BLOW = 0.7;
 const TIP_BETWEEN = 0.5;
+/**
+ * Its speed changes by no more than this from one 60th to the next (m), but for the contact itself
+ * and the picture that stands for it. The recorded blows, joined as they were: 0.52, and up to 0.71.
+ */
+const JERK_IN_A_BLOW = 0.4;
+const JERK_BETWEEN = 0.27;
 const STRIKES = 0.17;
 const GOES_THROUGH = 0.12;
 /** The picture of contact stands for so long (s). */
@@ -57,8 +64,9 @@ const q = new Vector3();
 
 async function play(scene: Scene, fps: number) {
   const stage = await fightStage({ foes: scene.foes, fps });
-  const worst = { tip: 0, between: 0, arm: 0, twist: 0 };
-  const goes: { t: number; tip: number }[] = [];
+  const worst = { tip: 0, between: 0, arm: 0, twist: 0, jerk: 0, jerkBetween: 0 };
+  const goes: { t: number; tip: number; jerk: number }[] = [];
+  let speed: Vector3 | null = null;
   const contacts: number[] = [];
   const landed: { touches: boolean; pictures: number }[] = [];
   let before: { tip: Vector3; arm: Vector3; phase: number } | null = null;
@@ -93,7 +101,10 @@ async function play(scene: Scene, fps: number) {
     const phase = swing?.phase ?? 9;
     // (A dodge has its own limits.)
     if (before && me.action !== 'DODGE') {
-      goes.push({ t: f / fps, tip: (tip.distanceTo(before.tip) * fps) / 60 });
+      const now = tip.clone().sub(before.tip);
+      const jerk = speed ? (now.distanceTo(speed) * fps) / 60 : 0;
+      goes.push({ t: f / fps, tip: (now.length() * fps) / 60, jerk });
+      speed = now;
       worst.arm = Math.max(worst.arm, (((arm.angleTo(before.arm) * 180) / Math.PI) * fps) / 60);
     }
     if (swing && !scene.walks && me.action === 'LIGHT_ATTACK') {
@@ -125,10 +136,13 @@ async function play(scene: Scene, fps: number) {
     before = { tip, arm, phase };
   }
   stage.dispose();
-  for (const { t, tip } of goes) {
+  for (const { t, tip, jerk } of goes) {
     const strikes = contacts.some((c) => t > c - STRIKES && t < c + HIT_PAUSE + GOES_THROUGH);
     if (strikes) worst.tip = Math.max(worst.tip, tip);
     else worst.between = Math.max(worst.between, tip);
+    if (contacts.some((c) => t > c - 0.02 && t < c + HIT_PAUSE + 0.03)) continue;
+    if (strikes) worst.jerk = Math.max(worst.jerk, jerk);
+    else worst.jerkBetween = Math.max(worst.jerkBetween, jerk);
   }
   return { worst, landed };
 }
@@ -139,6 +153,8 @@ describe('a blow is one motion from the feet', () => {
       const { worst } = await play(scene, 60);
       expect(worst.tip, 'in a blow').toBeLessThan(TIP_IN_A_BLOW);
       expect(worst.between, 'between blows').toBeLessThan(TIP_BETWEEN);
+      expect(worst.jerk, 'change of speed in a blow').toBeLessThan(JERK_IN_A_BLOW);
+      expect(worst.jerkBetween, 'change of speed between').toBeLessThan(JERK_BETWEEN);
       expect(worst.arm, 'arm').toBeLessThan(ARM);
       expect(worst.twist, 'chest against feet').toBeLessThan(TWIST);
     });
