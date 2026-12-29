@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
-import { PingMarkerLayer, type MarkerEntry, type ScreenBox } from '../src/comms/ping-markers';
+import {
+  EDGE_LABEL_OFFSET,
+  PingMarkerLayer,
+  type MarkerEntry,
+  type ScreenBox,
+} from '../src/comms/ping-markers';
 import { placeButtons, stickHome, TOUCH_LAYOUTS } from '../src/input/touch/touch-layout';
 import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
 
@@ -138,7 +143,8 @@ function sweep(p: Setup) {
       const lx = bx + shift * k1;
       const half = (LABEL_W / 2) * k1;
       const below = edge && !up;
-      const lTop = below ? by + LABEL_OFFSET * k1 : by - LABEL_OFFSET * k1 - LABEL_H * k1;
+      const off = edge ? EDGE_LABEL_OFFSET : LABEL_OFFSET;
+      const lTop = below ? by + off * k1 : by - off * k1 - LABEL_H * k1;
       const parts: [string, ScreenBox][] = [
         [
           'disc',

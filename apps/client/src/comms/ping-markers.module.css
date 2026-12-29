@@ -183,15 +183,16 @@
   display: block;
 }
 
+/* 10 px clear of the disc and its arrow (`EDGE_LABEL_OFFSET`; #397 blind review, rule 6). */
 .marker[data-edge='true'] .label {
-  top: 23px;
+  top: 29px;
   bottom: auto;
 }
 
 /* On the bottom edge the label goes above the disc (#393: sideways it was cut off). */
 .marker[data-edge='true'][data-label-up='true'] .label {
   top: auto;
-  bottom: 23px;
+  bottom: 29px;
 }
 
 /*

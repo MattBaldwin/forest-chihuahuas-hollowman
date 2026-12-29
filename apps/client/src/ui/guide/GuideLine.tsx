@@ -34,7 +34,7 @@ import {
   withState,
   type GuideProgress,
 } from './guide-model';
-import { widestLine } from '../touch/use-name-fit';
+import { hugWidth } from './hug-words';
 import styles from './GuideLine.module.css';
 
 /** How long a finished step stays, ticked, before the next one shows, ms (unless it says). */
@@ -175,9 +175,13 @@ function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void
       if (!text) return;
       const range = document.createRange();
       range.selectNodeContents(text);
-      const widest = widestLine(Array.from(range.getClientRects()));
-      const spare = text.getBoundingClientRect().width - widest;
-      if (widest > 0 && spare > 1) el.style.width = `${Math.ceil(el.offsetWidth - spare)}px`;
+      const box = el.getBoundingClientRect();
+      const width = hugWidth(
+        { width: el.offsetWidth, right: box.right },
+        Number.parseFloat(getComputedStyle(el).paddingRight) || 0,
+        Array.from(range.getClientRects()),
+      );
+      if (width !== null) el.style.width = `${width}px`;
     };
     /** From its full width again: new words, or a new screen size. */
     const fit = () => {

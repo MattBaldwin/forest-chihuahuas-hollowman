@@ -8,7 +8,7 @@ import GuideStepType from '../../types/guide-step';
 export default GuideStepType.define({
   id: 'guide-step.fire',
   order: 60,
-  text: 'The fire dies soon after dark: feed it 3 wood, press Feed by it',
+  text: 'Before dark give the fire 3 wood: stand by it and press Feed',
   done: { kind: 'DEED', deed: 'FIRE_FED' },
   during: ['DAY', 'DAWN'],
   point: { kind: 'CAMPFIRE' },

@@ -1,0 +1,18 @@
+/**
+ * The guide card's width when it ends at its words (#393 review, #397 blind review rule 6): its
+ * right padding after the end of its longest line, as on the left. Measured from the card's own
+ * inner edge, not the text's box: with one line, the text's box is only as wide as its words, so
+ * a card measured by it never narrowed (36 against 72-76 image px of side space).
+ * Null when it already fits (to within a pixel) or nothing is laid out.
+ */
+export function hugWidth(
+  card: { width: number; right: number },
+  paddingRight: number,
+  lines: readonly { right: number; width: number }[],
+): number | null {
+  const shown = lines.filter((r) => r.width > 0);
+  if (shown.length === 0 || card.width <= 0) return null;
+  const end = Math.max(...shown.map((r) => r.right));
+  const spare = card.right - paddingRight - end;
+  return spare > 1 ? Math.ceil(card.width - spare) : null;
+}

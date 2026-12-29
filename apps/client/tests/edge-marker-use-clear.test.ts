@@ -13,7 +13,8 @@ import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
 const LABEL_W = 96;
 const LABEL_H = 22;
 const GAP = 24;
-const LABEL_OFFSET = 23;
+/** The edge label's offset from the disc's centre (`EDGE_LABEL_OFFSET`), CSS px. */
+const LABEL_OFFSET = 29;
 
 class SizedDocument extends FakeDocument {
   override createElement() {

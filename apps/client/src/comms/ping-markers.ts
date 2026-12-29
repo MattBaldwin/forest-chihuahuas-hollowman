@@ -42,8 +42,15 @@ export const WARM_POOL = 8;
 const LABEL_MARGIN = 24;
 /** From the badge's centre to the label's near side, CSS px (`.label`'s 23 px in the CSS). */
 const LABEL_OFFSET = 23;
+/**
+ * The same on the screen's edge (`.marker[data-edge='true'] .label`), CSS px: 10 px clear of the
+ * disc, so the label never touches it or its arrow (#397 blind review, rule 6).
+ */
+export const EDGE_LABEL_OFFSET = 29;
 /** The largest a marker is drawn (its distance scale), for room kept round its label. */
 const LABEL_SCALE_MAX = 1.1;
+/** The smallest (a far marker): its label then stands nearer its disc. */
+const LABEL_SCALE_MIN = 0.82;
 /** Screen-edge inset for markers that are off screen, CSS px. */
 const EDGE = 44;
 /** The badge floats this far above the ground point, metres. */
@@ -722,7 +729,8 @@ export class PingMarkerLayer {
       m.labelHalf = -1;
     }
     // Nearer markers a little larger, far ones never smaller than readable.
-    const scale = metres < 0 ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));
+    const scale =
+      metres < 0 ? 1 : Math.min(LABEL_SCALE_MAX, Math.max(LABEL_SCALE_MIN, 1.12 - metres / 180));
     const left = now - ping.expiresAt + FADE_MS;
     const fade = left > 0 ? Math.max(0, 1 - left / FADE_MS) : 1;
     // Faded near the player only on screen; on the edge always whole (#397 blind review: a name
@@ -792,14 +800,17 @@ export class PingMarkerLayer {
     const hi = width - inset.right - LABEL_MARGIN;
     return (cx, cy) => {
       const left = Math.max(lo, Math.min(cx - half, hi - 2 * half));
-      const top = up(cy)
-        ? cy - LABEL_OFFSET * LABEL_SCALE_MAX - h
-        : cy + LABEL_OFFSET * LABEL_SCALE_MAX;
+      // Wherever it is drawn at any scale (a far marker's label stands nearer its disc: #397
+      // blind review, rule 6, its label 5 px under the health card at 35 m).
+      const near = EDGE_LABEL_OFFSET * LABEL_SCALE_MIN;
+      const far = EDGE_LABEL_OFFSET * LABEL_SCALE_MAX;
+      const top = up(cy) ? cy - far - h : cy + near;
+      const bottom = up(cy) ? cy - near : cy + far + h;
       // Room round it (#397, the supervisor's play: "BACKPACK 7 m" ran into Light; the blind
       // review: wedged between JUMP and USE). The 480 placements find a spot on every edge with
       // it (marker-placements-clear.test.ts).
       const g = EDGE_CARD_GAP;
-      return { left: left - g, right: left + 2 * half + g, top: top - g, bottom: top + h + g };
+      return { left: left - g, right: left + 2 * half + g, top: top - g, bottom: bottom + g };
     };
   }
 
