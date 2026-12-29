@@ -2,7 +2,6 @@ import type { ResourceNodeDef } from '@fch/content';
 import type { ResourceNodeSite } from '@fch/worldgen';
 import {
   type BufferGeometry,
-  DynamicDrawUsage,
   Group,
   InstancedMesh,
   type Material,
@@ -12,6 +11,7 @@ import {
   Vector3,
 } from 'three';
 import type { FloraMaterials } from '../flora/materials';
+import { cellOf, createCellInstances } from './cell-instances';
 import { drawnShape, type DrawnShape } from './drawn-shape';
 import { buildNodeGeometry, nodeSurface } from './node-geometry';
 
@@ -54,7 +54,8 @@ const s = new Vector3();
 
 /**
  * Resource nodes (#34), drawn from the same world data the sim gathers from: one instanced
- * mesh per node kind, filled with the nodes near the camera that are not spent. A spent node
+ * mesh per node kind and map cell (#433: culled where unseen), filled with the nodes near the
+ * camera that are not spent. A spent node
  * disappears when the authority says so (`RESOURCE_NODES_CHANGED`) and comes back when it grows
  * back.
  */
@@ -99,14 +100,22 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
     shapes.set(def.id, drawnShape(geometry));
     const mesh = new InstancedMesh(geometry, pairs[nodeSurface(def.form)]!, counts[k]!);
     mesh.name = `resource-node:${def.id}`;
-    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.count = 0;
-    mesh.frustumCulled = false; // instances span the draw distance; the list is culled by range
     mesh.receiveShadow = true;
     mesh.castShadow = (opts.shadows ?? true) && def.form !== 'FIBER_PATCH';
     root.add(mesh);
     return mesh;
   });
+  // Drawn by map cell (#433): each kind's nodes in a cell are one group that three culls against
+  // the view and the shadow camera. The kinds' meshes above stay as templates, never drawn.
+  const perCell = new Map<string, number>();
+  for (const n of opts.nodes) {
+    const k = kindIndex.get(n.node);
+    if (k === undefined) continue;
+    const key = `${k}:${cellOf(n.x, n.z)}`;
+    perCell.set(key, (perCell.get(key) ?? 0) + 1);
+  }
+  const groups = createCellInstances(root, meshes, (k, cell) => perCell.get(`${k}:${cell}`) ?? 0);
 
   let last: { x: number; z: number } | null = null;
   let lastDepleted: ReadonlySet<number> | null = null;
@@ -119,6 +128,7 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
     },
     shapeOf: (nodeId) => shapes.get(nodeId),
     update(camera, depleted) {
+      groups.shade();
       if (
         depleted === lastDepleted &&
         last &&
@@ -128,7 +138,7 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
       }
       last = { x: camera.x, z: camera.z };
       lastDepleted = depleted;
-      for (const m of meshes) m.count = 0;
+      groups.begin();
       const r2 = reach * reach;
       for (const n of opts.nodes) {
         if (depleted.has(n.id)) continue;
@@ -137,20 +147,16 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
         if (dx * dx + dz * dz > r2) continue;
         const k = kindIndex.get(n.node);
         if (k === undefined) continue;
-        const mesh = meshes[k]!;
         q.setFromAxisAngle(Y, n.yaw);
         m4.compose(p.set(n.x, n.y + (opts.lift?.(n.x, n.z) ?? 0), n.z), q, s.setScalar(n.size));
-        mesh.setMatrixAt(mesh.count++, m4);
+        groups.add(k, n.x, n.z, m4);
       }
-      drawn = 0;
-      for (const m of meshes) {
-        m.instanceMatrix.needsUpdate = true;
-        drawn += m.count;
-      }
+      drawn = groups.commit();
     },
     dispose() {
       for (const g of geometries) g.dispose();
       for (const m of owned) m.dispose();
+      groups.dispose();
       for (const m of meshes) m.dispose();
       root.clear();
     },
