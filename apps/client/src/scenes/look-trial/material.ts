@@ -896,9 +896,10 @@ const EDGEWISE = /* glsl */ `
 vec2 ltTight = vec2( length( vec2( dFdx( vLtLeaf.x ), dFdy( vLtLeaf.x ) ) ), length( vec2( dFdx( vLtLeaf.y ), dFdy( vLtLeaf.y ) ) ) );
 if ( vLtLeaf.x > 0.5 && vLtLeaf.y < 0.5 ) diffuseColor.a *= 1.0 - smoothstep( 3.2, 5.2, ltTight.y / max( ltTight.x, 1e-6 ) );`;
 
-/** The foot of a tree that has faded stays, and grows clear upwards (`Through`). */
+/** How `aSwap` marks the foot of a tree that has faded: it stays, and grows clear upwards (`Through`). */
+export const FOOT_SWAP = 9;
 const FOOT = /* glsl */ `
-if ( ltFootOnly > 0.0 ) {
+if ( vLtSwap > 5.0 ) {
   gl_FragColor.a = 1.0 - smoothstep( 0.35, 1.05, vLtRise );
   if ( gl_FragColor.a < 0.02 ) discard;
 }`;
@@ -941,7 +942,6 @@ export function trialMaterial(
       ltDetail: { value: o.detail ?? null },
       ltMoss: { value: new Color(o.moss ?? '#000') },
       ltThin: { value: o.thin ?? 1 },
-      ltFootOnly: { value: 0 },
       ltDucks: { value: o.ducks && !plainNear() ? 0.4 : 0 },
     });
     const [vp, vm] = vertex(o);
@@ -968,7 +968,7 @@ ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 varying float vLtSwap;
 ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
-${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}${o.opens && !o.leaves ? 'varying float vLtRise; uniform float ltFootOnly;' : ''}
+${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}${o.opens && !o.leaves ? 'varying float vLtRise;' : ''}
 ${PATCHES}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;${o.leaves ? ' uniform float ltThin;' : ''}
 ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
@@ -1034,13 +1034,12 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
   m.customProgramCacheKey = () => `look-trial|${key}`;
   // For a copy of what the forest leaves out (`Through`): the same, but nothing is ever gone.
   if (o.opens || o.leaves)
-    m.userData.whole = (foot = false) => {
+    m.userData.whole = () => {
       const copy = trialMaterial(options, extra);
       const compile = copy.onBeforeCompile;
       copy.onBeforeCompile = (shader, renderer) => {
         compile.call(copy, shader, renderer);
         shader.uniforms.ltOpen = { value: T.ltOpen.value.map(() => new Vector3(1e6, 1e6, 1)) };
-        shader.uniforms.ltFootOnly = { value: foot ? 1 : 0 };
       };
       return copy;
     };

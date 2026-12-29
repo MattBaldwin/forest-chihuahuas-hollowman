@@ -16,6 +16,7 @@ import {
   SrcAlphaFactor,
   ZeroFactor,
 } from 'three';
+import { FOOT_SWAP } from './material';
 import type { Scatter } from './scatter';
 
 /** Over everything solid, the sky too (10), and under what is see-through by itself. */
@@ -75,7 +76,10 @@ export class Through {
         g.keep = s.keep;
         for (const { depth, color, foot } of g.parts) {
           if (foot) [foot.visible, foot.renderOrder] = [true, ORDER + 2 * i + 1.5];
-          depth.visible = color.visible = s.keep > 0;
+          color.visible = s.keep > 0;
+          depth.visible = true;
+          // Gone, it writes nothing, but it still goes first: see `part`.
+          depth.geometry.setDrawRange(0, s.keep > 0 ? Infinity : 0);
           depth.renderOrder = ORDER + 2 * i;
           color.renderOrder = ORDER + 2 * i + 1;
           // Light mixes, not what the eye makes of it: bright canvas shows through dark bark early.
@@ -107,12 +111,15 @@ export class Through {
   }
 
   private part(geometry: BufferGeometry, material: Material): Part {
-    const own = geometry.clone();
-    for (const [name, a] of Object.entries(geometry.attributes)) own.setAttribute(name, a);
-    own.setIndex(geometry.getIndex());
-    own.setAttribute('aSwap', new InstancedBufferAttribute(new Float32Array(1), 1));
+    const shape = (swap: number) => {
+      const own = geometry.clone();
+      for (const [name, a] of Object.entries(geometry.attributes)) own.setAttribute(name, a);
+      own.setIndex(geometry.getIndex());
+      own.setAttribute('aSwap', new InstancedBufferAttribute(new Float32Array([swap]), 1));
+      return own;
+    };
     const m = whole(material);
-    const mesh = (m: Material) => {
+    const mesh = (own: BufferGeometry) => {
       const o = new InstancedMesh(own, m, 1);
       o.instanceColor = new InstancedBufferAttribute(new Float32Array(3), 3);
       o.frustumCulled = false;
@@ -120,11 +127,12 @@ export class Through {
       this.root.add(o);
       return o;
     };
-    const [depth, color] = [mesh(m), mesh(m)];
+    const own = shape(0);
+    const [depth, color] = [mesh(own), mesh(own)];
     depth.instanceMatrix = color.instanceMatrix;
     depth.instanceColor = color.instanceColor;
     color.userData.geometry = geometry;
-    // One material for both, set for each right before it draws. Its program is only ever chosen
+    // One material for all, set for each right before it draws. Its program is only ever chosen
     // with the first, which looks like any solid thing: so it is the forest's own.
     depth.onBeforeRender = () => {
       m.blending = NormalBlending;
@@ -133,33 +141,38 @@ export class Through {
     };
     color.onBeforeRender = () => {
       m.blending = CustomBlending;
+      m.blendSrc = ConstantAlphaFactor;
+      m.blendDst = OneMinusConstantAlphaFactor;
       m.blendAlpha = color.userData.keep as number;
       m.colorWrite = true;
       m.depthFunc = EqualDepth;
     };
-    const foot = material.userData.wood ? mesh(whole(material, true)) : null;
-    if (foot)
+    const foot = material.userData.wood ? mesh(shape(FOOT_SWAP)) : null;
+    if (foot) {
       [foot.instanceMatrix, foot.instanceColor] = [depth.instanceMatrix, depth.instanceColor];
+      foot.onBeforeRender = () => {
+        m.blending = CustomBlending;
+        m.blendSrc = SrcAlphaFactor;
+        m.blendDst = OneMinusSrcAlphaFactor;
+        m.colorWrite = true;
+        m.depthFunc = LessEqualDepth;
+      };
+    }
     return { depth, color, foot };
   }
 }
 
 const wholes = new WeakMap<Material, Material>();
-const feet = new WeakMap<Material, Material>();
 /** The same material for what is not left out: it does not look at `ltOpen`. */
-function whole(of: Material, foot = false): Material {
-  const known = foot ? feet : wholes;
-  let m = known.get(of);
+function whole(of: Material): Material {
+  let m = wholes.get(of);
   if (!m) {
-    m = (of.userData as { whole: (foot: boolean) => Material }).whole(foot);
+    m = (of.userData as { whole: () => Material }).whole();
     m.alphaToCoverage = of.alphaToCoverage;
     m.blendEquation = AddEquation;
-    if (foot) m.blending = CustomBlending;
-    m.blendSrc = foot ? SrcAlphaFactor : ConstantAlphaFactor;
-    m.blendDst = foot ? OneMinusSrcAlphaFactor : OneMinusConstantAlphaFactor;
     m.blendSrcAlpha = ZeroFactor;
     m.blendDstAlpha = OneFactor;
-    known.set(of, m);
+    wholes.set(of, m);
   }
   return m;
 }
