@@ -154,7 +154,9 @@ From the blind review of `35b1a87b` (median 6.75): the fighters clumped, and the
   strike. No reach, no damage and no pause changed.
 - **It stands up out of its blow** (`characters/stands-off.ts`) and leaves 0.5 m between the drawn trunks, 0.7 m after a blow.
 - **A lunge is a step.** The backhand meets its target with the stick pointing ahead, not sideways: that took the
-  body 0.4 m nearer than the other two blows. Ankles are 0.52 m apart at contact, and were 0.84.
+  body 0.4 m nearer than the other two blows. Ankles are 0.52 m apart at contact, and were 0.84. The back foot comes in
+  as the hips leave it, not only as the feet part: a body gone on ahead of both kept one leg long and straight.
+- **Sideways the fight camera looks down 18 degrees**, was 12: more of whoever stands past the player shows.
 - **A swing is aimed at where a body is drawn** (`combat-fx/swing-aim.ts`): one who bends towards the player is nearer
   than its feet say.
 - **The camera also steps out over its shoulder** (`camera/clear-side.ts`), for whom the player strikes and whoever
