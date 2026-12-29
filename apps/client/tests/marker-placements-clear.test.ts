@@ -167,7 +167,7 @@ function sweep(p: Setup) {
       if (edge && m.style.opacity !== '1.000') found.push(`${at} faded to ${m.style.opacity}`);
       // Every label inside the cards' margin from the safe area's sides (to the pixel: the
       // label's shift is rounded to whole pixels before it is scaled).
-      const [, lb] = parts[1];
+      const lb = parts[1]![1];
       if (lb.left < p.safe.left + GAP - 1.5 || lb.right > p.width - p.safe.right - GAP + 1.5)
         found.push(
           `${at} label past the cards' margin (${Math.round(lb.left)}-${Math.round(lb.right)})`,

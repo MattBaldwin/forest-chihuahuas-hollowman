@@ -10,7 +10,7 @@ import {
 } from '@fch/protocol';
 import { createCarpet, RingMap, worldColliders } from '@fch/worldgen';
 import { safeInsets } from '../camera/safe-insets';
-import { createTagHold, holdTag } from '../camera/tag-hold';
+import { createTagHold, holdTag, nameOnUseWithRing } from '../camera/tag-hold';
 import {
   Box3,
   Color,
@@ -385,11 +385,12 @@ export function createGameScene({
     );
     heldTarget = target;
     const held = holdTag(tagHold, spot, newTarget, performance.now());
-    setTagSpot(held.spot, held.nameOnUse);
+    const ringDrawn = Boolean(rect && bounds);
+    setTagSpot(held.spot, nameOnUseWithRing(held, ringDrawn));
     setPlayerBox(player);
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
-    marker?.update(rect && bounds ? bounds : null, performance.now(), ringOverPlayer);
+    marker?.update(ringDrawn ? bounds : null, performance.now(), ringOverPlayer);
     if (DEBUG_HANDLES) {
       promptTargetOnScreen = rect ? { ...rect } : null;
       tagInput = { rect: rect && { ...rect }, layout, size: tagSize(), spot };
