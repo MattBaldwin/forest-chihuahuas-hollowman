@@ -12,7 +12,7 @@ import { gameContent } from '../src/content';
 import { fightStage } from './fixtures/fight-stage';
 
 const content = gameContent();
-/** Found, made or dropped: all that names an item but the test kit's starts. */
+/** Found, made, dropped or started with: whatever in content names an item. */
 const obtainable = (from: ContentRegistry): Set<string> => {
   const items = new Set<string>(from.all(ItemType).map((i) => i.id));
   const found = new Set<string>();
@@ -22,7 +22,7 @@ const obtainable = (from: ContentRegistry): Set<string> => {
     } else if (v && typeof v === 'object') Object.values(v).forEach(walk);
   };
   for (const type of from.typeNames())
-    if (type !== 'item' && type !== 'start-scenario') from.all(type).forEach(walk);
+    if (type !== 'item') from.all(type).forEach(walk);
   return found;
 };
 const weapons = content
@@ -78,7 +78,7 @@ describe('every blow a player can strike', () => {
     },
   );
 
-  // The maul needs both hands first. In the starts of the test kit it is swung as ever.
+  // The maul needs both hands first: once it can be had again, the tests above ask for its blows.
   it('leaves none but what no player can get', () => {
     expect(weapons.filter((w) => old(w.moveset).length > 0).map((w) => w.id)).toEqual([
       'item.splitting-maul',

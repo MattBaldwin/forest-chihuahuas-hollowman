@@ -453,3 +453,20 @@ now only says how far (`PlayerInput.takeLean`), and `FightFraming.lean` turns th
 0.35 s, at the first blow of a chain only, and not while it comes round after a dodge. The blow still
 goes to its target at once. `view-never-jumps.test.ts` plays varied fights and limits how far, and how
 much faster than in the last picture, the view turns.
+
+## Amendment: a player's bare fists
+
+Played with nothing in hand, a fight looked like pointing a flashlight at somebody until they died: the
+blows from the feet were drawn for weapons only, and the light was in the hand that strikes.
+
+- **The light is in the left hand, always,** armed or not. The right one strikes.
+- **A player without a weapon has a moveset of its own** (`moveset.fists`, `bareHandsMoveset` in the
+  combat config): a straight, a hook, an uppercut, and an overhand as the heavy. `moveset.unarmed` stays
+  as it was, for creatures. Hits for a Hollowed of 50 health: 13 with the fists, 9 with a stick; of 35: 9
+  and 6. `packages/sim/tests/fists.test.ts` holds those, and that the stamina lasts for them.
+- **The rock and the stick's heavy blow are drawn from the feet too.** The rock's light blow has a second
+  step with the same numbers, so that a chain is not one picture over and over. The stick's heavy sweeps
+  from right to left, as it is drawn: that changes the order in which it reaches several, nothing else.
+- `tests/every-blow-drawn.test.ts` plays every blow of every item in content that a player can get, and
+  fails if one is drawn by the stock clips. `tests/fists.test.ts` holds the knuckles to the skin in the
+  picture of the hit, and has them off it again within a tenth of a second.

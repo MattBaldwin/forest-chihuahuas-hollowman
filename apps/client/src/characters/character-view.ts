@@ -214,6 +214,8 @@ const TAKES_OVER = 0.12;
 const DRAWS_BACK_IN = 0.15;
 /** ... or as long as there is until it lands, up to this. */
 const TAKES_OVER_MOST = 0.2;
+/** A fist that has met nobody yet stays out until this phase of its blow. */
+const STAYS_OUT = 1.7;
 const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
 
 /** What the legs play under a dodge's own steps. */
@@ -1392,9 +1394,13 @@ export class CharacterView {
         due: number | undefined;
         passes: Trunk | null | undefined;
         nearest: Trunk | null | undefined;
+        holds: boolean;
       };
       c.trunk = this.trunkOf(swings.at);
       c.passes = clock.at ? null : this.trunkNear(0.6);
+      // (A fist before somebody stays out for as long as the sim may still say that it hits.)
+      if (c.passes && BlowBody.isBare(b!.motion) && b!.left === 0)
+        c.holds = swings.drawnPhase < STAYS_OUT;
       // (With somebody before it, it will be at them.)
       c.nearest = clock.at || c.passes ? null : this.trunkNear(-1);
       c.due = undefined;

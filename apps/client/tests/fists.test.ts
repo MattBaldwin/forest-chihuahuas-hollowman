@@ -15,6 +15,12 @@ const ON_SKIN = 0.05;
 /** It is this far off the spot again (m) after no longer than this (s): any longer, and it pushes. */
 const OFF_THEM = 0.06;
 const LIES = 0.1;
+/**
+ * Walked past or run into, in all but one hit in ten the knuckles are this near as it shows (m), and
+ * never further off than that. The arm went by itself on the walk, and was up to 0.72 short.
+ */
+const NEAR = 0.1;
+const FAR = 0.2;
 /** The upper arm goes no further round than this in a 60th of a second (degrees). */
 const ARM = 36;
 /** The elbow of the hand with the light is no further than this from the middle of the body (m). */
@@ -94,6 +100,60 @@ async function play(c: (typeof CASES)[number], fps: number) {
   return { hits, top };
 }
 
+/** Walks on `way` (rad from straight at them) and strikes: how far off its hits the knuckles are. */
+async function passes(ahead: number, way: number, taps: readonly number[]) {
+  const fps = 30;
+  const stage = await fightStage({
+    foe: 'enemy.hollowed',
+    foes: [{ ahead, right: 0 }],
+    weapon: null,
+    assist: true,
+    fps,
+  });
+  const presenter = stage.presenter as unknown as {
+    damaged(e: { sourceId?: unknown }): void;
+    flashAt(...rest: unknown[]): void;
+  };
+  const { damaged, flashAt } = presenter;
+  let mine = false;
+  let shows = false;
+  presenter.damaged = (e) => {
+    mine = e.sourceId === stage.me;
+    damaged.call(presenter, e);
+    mine = false;
+  };
+  presenter.flashAt = (...rest) => {
+    shows ||= mine;
+    flashAt.apply(presenter, rest);
+  };
+  const off: number[] = [];
+  const tip = new Vector3();
+  const last = new Vector3();
+  for (let f = -fps; f < 2 * fps; f++) {
+    // (The first press brings the enemy.)
+    if (f === -fps) stage.input.touchAction('jump', true);
+    if (f === 2 - fps) stage.input.touchAction('jump', false);
+    for (const t of taps) {
+      if (Math.round(t * fps) === f) stage.input.touchAction('attackLight', true);
+      if (Math.round(t * fps) + 2 === f) stage.input.touchAction('attackLight', false);
+    }
+    const walks = f >= 0.3 * fps;
+    stage.input.setTouchMove(walks ? Math.sin(way) : 0, walks ? Math.cos(way) : 0, false);
+    stage.step();
+    const seen = stage.seen();
+    seen.find((s) => s.id === stage.me)!.view.character!.weaponAt(1, tip);
+    const them = seen.find((s) => s.id !== stage.me);
+    if (shows && them) {
+      const { body } = them.view.character!;
+      off.push(Math.min(fromSkin(tip, body), fromSkin(last, body)));
+    }
+    shows = false;
+    last.copy(tip);
+  }
+  stage.dispose();
+  return off;
+}
+
 describe('a blow of the fist', () => {
   it.each(CASES)('$button with $weapon at $ahead m, $frame', async (c) => {
     for (const fps of [30, 60]) {
@@ -107,5 +167,23 @@ describe('a blow of the fist', () => {
       expect.soft(top.arm, `${fps}/s, the arm, ${top.where}`).toBeLessThan(ARM);
       expect.soft(top.elbow, `${fps}/s, the other elbow`).toBeLessThan(ELBOW);
     }
+  });
+
+  describe('on the walk', () => {
+    const off: number[] = [];
+    it.each([-0.9, -0.5, 0, 0.5, 0.9])('reaches whom it hits, walking %s round', async (way) => {
+      const here: number[] = [];
+      for (const ahead of [2.6, 1.7, 1.2])
+        for (const first of [0.5, 0.65, 0.8])
+          here.push(...(await passes(ahead, way, [first, first + 0.35, first + 0.75])));
+      expect(here.length).toBeGreaterThan(8);
+      expect(Math.max(...here)).toBeLessThan(FAR);
+      off.push(...here);
+    });
+
+    it('is on them, or all but, in nine hits of ten', () => {
+      expect(off.length).toBeGreaterThan(60);
+      expect(off.filter((d) => d > NEAR).length / off.length).toBeLessThan(0.1);
+    });
   });
 });

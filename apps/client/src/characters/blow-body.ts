@@ -168,6 +168,10 @@ const CLOSE_BY = 0.08;
 const FURTHEST = 0.975;
 /** The hips go this far ahead of the place the sim has the body at, for a far target (m). */
 const HIPS_MOST = 0.42;
+/** A fist on the walk plants the feet, and lunges, for whoever is further off than this (m). */
+const LUNGES_FROM = 0.8;
+/** A fist has no stick to make up for it. */
+const HIPS_AFTER_A_FIST = 0.6;
 const HIPS_LEAST = -0.24;
 /** From the hips to the front foot and the back one, and to their sides (m). */
 const FRONT = 0.27;
@@ -548,6 +552,7 @@ export class BlowBody {
       this.wide = 0;
       this.beside = 0;
       this.farRound = 0;
+      this.farOff = 0;
       this.left = Infinity;
       this.round = 0;
       this.hipsFrom = this.x[AHEAD]!;
@@ -578,7 +583,9 @@ export class BlowBody {
       this.farRound = Math.abs(this.wayTo(clock.at, clock.trunk));
       this.steps = this.row.plan.foot;
     }
-    const beside = this.farRound > PLANTS_FROM && this.since < this.through;
+    // (Nor does an arm alone reach as far as a stick.)
+    const beside =
+      (this.farRound > PLANTS_FROM || this.farOff > LUNGES_FROM) && this.since < this.through;
     const plants = beside ? 1 : 1 - walks;
     const rate = beside ? PLANTS_AT : 12;
     this.legs = began ? plants : this.legs + (plants - this.legs) * Math.min(1, rate * dt);
@@ -789,6 +796,8 @@ export class BlowBody {
   /** Where the hips were as the blow began, and how far from there they get by the time it lands (m). */
   private hipsFrom = 0;
   private hipsGo = 0;
+  /** How far off whom a fist goes for will be (m). */
+  private farOff = 0;
   /** Which way whom it strikes stands (rad): the feet step round to it. */
   private faces = 0;
   /** How much further round than that they have to go, for the body has yet to turn to it (rad). */
@@ -1028,12 +1037,15 @@ export class BlowBody {
   private meets(clock: BlowClock, pace: number): void {
     const { lands, row } = this;
     lands.set(row!.lands);
-    if (!clock.at) {
+    // (A fist goes for whoever is before it, in reach or not: running at one another they meet, and
+    // the sim's word that it hits comes with the fist already there.)
+    const meant = row!.plan.bare && !clock.at ? clock.passes : null;
+    if (!clock.at && !meant) {
       if (clock.passes) this.fallsShort(clock.passes);
       return;
     }
     // The target from the root, in its frame (x right, z back).
-    const { trunk } = clock;
+    const trunk = meant ?? clock.trunk;
     if (trunk) {
       low.setFromMatrixPosition(trunk.hips.matrixWorld);
       high.setFromMatrixPosition(trunk.head.matrixWorld);
@@ -1043,13 +1055,13 @@ export class BlowBody {
         .sub(here);
       aim.applyQuaternion(q.copy(rootTurn).invert());
     } else {
-      const { distance } = clock.at;
-      const bearing = this.bearingOf(clock.at.bearing);
+      const { distance } = clock.at!;
+      const bearing = this.bearingOf(clock.at!.bearing);
       aim.set(-Math.sin(bearing) * distance, 1.25, -Math.cos(bearing) * distance);
     }
     aim.y = Math.min(this.hipsAt.y + 0.62, Math.max(this.hipsAt.y - 0.25, aim.y));
     // A dog, or somebody a step below: knees and back take it down to them.
-    const { height } = clock.at;
+    const height = clock.at?.height;
     if (height !== undefined) {
       aim.y = height;
       const deep = Math.min(1, Math.max(0, this.hipsAt.y + 0.2 - height));
@@ -1065,7 +1077,8 @@ export class BlowBody {
     lands[CHEST]! += round * 0.75;
     lands[HIPS]! += round * 0.5;
     if (row!.plan.bare) {
-      this.punches(clock, d, round);
+      if (!this.pressing) this.farOff = Math.max(this.farOff, d);
+      this.punches(clock, trunk?.skin, d, round);
       return;
     }
     // Across, the stick's side meets their flank; from above, it comes down on the shoulder.
@@ -1169,9 +1182,8 @@ export class BlowBody {
    * The empty fist: the hips go in as far as the arm needs to be out as the blow wants it, and the
    * knuckles stop at the skin, on the side of them it comes from.
    */
-  private punches(clock: BlowClock, d: number, round: number): void {
+  private punches(clock: BlowClock, skin: Trunk['skin'], d: number, round: number): void {
     const { lands, row } = this;
-    const skin = clock.trunk?.skin;
     if (this.wide <= 0) this.wide = FACE;
     const [right, up] = row!.plan.from ?? STRAIGHT_ON;
     const side = right * D - round;
@@ -1203,7 +1215,7 @@ export class BlowBody {
     }
     const { hipsFrom, hipsGo } = this;
     const least = Math.max(HIPS_LEAST, hipsFrom - hipsGo);
-    const most = Math.min(HIPS_MOST, hipsFrom + hipsGo);
+    const most = Math.min(HIPS_AFTER_A_FIST, hipsFrom + hipsGo);
     const whole = (row!.plan.out ?? STRAIGHT) * this.reach + s;
     // (Where the shoulder is goes with the hips: it is found in a few goes.)
     for (let i = 0; i < 3; i++) {
