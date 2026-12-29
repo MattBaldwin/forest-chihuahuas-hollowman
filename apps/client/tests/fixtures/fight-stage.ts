@@ -3,7 +3,7 @@
  * session, prediction and touch input, the real bodies and the combat presenter, joined as the game
  * scene joins them. For tests that ask what a viewer sees, frame by frame.
  */
-import { combatFeedbackFor } from '@fch/content';
+import { combatFeedbackFor, type ContentRegistry } from '@fch/content';
 import {
   type Appearance,
   DEFAULT_APPEARANCE,
@@ -47,6 +47,8 @@ export interface Stage {
   fps?: number;
   /** Blows turn to whoever is at hand, as they do for a thumb in the game (`touchMeleeAssist`). */
   assist?: boolean;
+  /** Content for the sim alone (the game's otherwise), e.g. an enemy at another pace. */
+  simContent?: ContentRegistry;
 }
 
 export interface Seen {
@@ -66,6 +68,7 @@ export async function fightStage(stage: Stage) {
     weapon = 'item.stick',
     fps = 30,
     assist = false,
+    simContent,
   } = stage;
   const rigs = {
     MASCULINE: await loadRealRig('MASCULINE'),
@@ -101,7 +104,10 @@ export async function fightStage(stage: Stage) {
   const never = () => () => {};
   const transport: GameTransport = {
     connect: async () => {
-      await host.start({ initSim, createSim }, false);
+      const create: typeof createSim = simContent
+        ? (options) => createSim({ content: simContent, ...options })
+        : createSim;
+      await host.start({ initSim, createSim: create }, false);
       pump(Infinity);
       return welcome!;
     },
