@@ -12,12 +12,16 @@ import {
   NormalBlending,
   OneFactor,
   OneMinusConstantAlphaFactor,
+  OneMinusSrcAlphaFactor,
+  SrcAlphaFactor,
   ZeroFactor,
 } from 'three';
 import type { Scatter } from './scatter';
 
 /** Over everything solid, the sky too (10), and under what is see-through by itself. */
 const ORDER = 20;
+
+const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** A thing the camera looks through: where it stands, and how much of it is left (0..1). */
 export interface Seen {
@@ -30,6 +34,8 @@ export interface Seen {
 interface Part {
   depth: InstancedMesh;
   color: InstancedMesh;
+  /** Its foot, which stays. */
+  foot: InstancedMesh | null;
 }
 interface Ghost {
   parts: Part[];
@@ -67,18 +73,20 @@ export class Through {
         if (!g) this.ghosts.set(key, (g = { parts: this.copy(s), keep: 1, used: true }));
         g.used = true;
         g.keep = s.keep;
-        for (const { depth, color } of g.parts) {
+        for (const { depth, color, foot } of g.parts) {
+          if (foot) [foot.visible, foot.renderOrder] = [true, ORDER + 2 * i + 1.5];
           depth.visible = color.visible = s.keep > 0;
           depth.renderOrder = ORDER + 2 * i;
           color.renderOrder = ORDER + 2 * i + 1;
           // Light mixes, not what the eye makes of it: bright canvas shows through dark bark early.
-          color.userData.keep = 1 - (1 - s.keep) ** 2;
+          color.userData.keep = 1 - (1 - smooth(s.keep)) ** 1.4;
         }
       });
     for (const [key, g] of this.ghosts) {
       if (g.used) continue;
       for (const p of g.parts) {
         p.depth.visible = p.color.visible = false;
+        if (p.foot) p.foot.visible = false;
         const { geometry } = p.color.userData as { geometry: BufferGeometry };
         this.spare.set(geometry, [...(this.spare.get(geometry) ?? []), p]);
       }
@@ -104,7 +112,7 @@ export class Through {
     own.setIndex(geometry.getIndex());
     own.setAttribute('aSwap', new InstancedBufferAttribute(new Float32Array(1), 1));
     const m = whole(material);
-    const mesh = () => {
+    const mesh = (m: Material) => {
       const o = new InstancedMesh(own, m, 1);
       o.instanceColor = new InstancedBufferAttribute(new Float32Array(3), 3);
       o.frustumCulled = false;
@@ -112,7 +120,7 @@ export class Through {
       this.root.add(o);
       return o;
     };
-    const [depth, color] = [mesh(), mesh()];
+    const [depth, color] = [mesh(m), mesh(m)];
     depth.instanceMatrix = color.instanceMatrix;
     depth.instanceColor = color.instanceColor;
     color.userData.geometry = geometry;
@@ -129,23 +137,29 @@ export class Through {
       m.colorWrite = true;
       m.depthFunc = EqualDepth;
     };
-    return { depth, color };
+    const foot = material.userData.wood ? mesh(whole(material, true)) : null;
+    if (foot)
+      [foot.instanceMatrix, foot.instanceColor] = [depth.instanceMatrix, depth.instanceColor];
+    return { depth, color, foot };
   }
 }
 
 const wholes = new WeakMap<Material, Material>();
+const feet = new WeakMap<Material, Material>();
 /** The same material for what is not left out: it does not look at `ltOpen`. */
-function whole(of: Material): Material {
-  let m = wholes.get(of);
+function whole(of: Material, foot = false): Material {
+  const known = foot ? feet : wholes;
+  let m = known.get(of);
   if (!m) {
-    m = (of.userData as { whole: () => Material }).whole();
+    m = (of.userData as { whole: (foot: boolean) => Material }).whole(foot);
     m.alphaToCoverage = of.alphaToCoverage;
     m.blendEquation = AddEquation;
-    m.blendSrc = ConstantAlphaFactor;
-    m.blendDst = OneMinusConstantAlphaFactor;
+    if (foot) m.blending = CustomBlending;
+    m.blendSrc = foot ? SrcAlphaFactor : ConstantAlphaFactor;
+    m.blendDst = foot ? OneMinusSrcAlphaFactor : OneMinusConstantAlphaFactor;
     m.blendSrcAlpha = ZeroFactor;
     m.blendDstAlpha = OneFactor;
-    wholes.set(of, m);
+    known.set(of, m);
   }
   return m;
 }
