@@ -108,7 +108,8 @@ export const GLOBAL_BUDGETS = {
    * Set from 8 runs on SwiftShader (Medium, about 53 frames each), the highest of them plus 25 %:
    * the spread between runs was under 10 %. Those flew by the clock, where a slower machine moves
    * further along the path each frame, and the first frame outlasted most of the circle round the
-   * camp. Since #439 the check flies in fixed steps of a second and counts from the flight on.
+   * camp. Since #439 the check flies in fixed steps of a second and counts the flight, as then, and the
+   * worst frame of the circle, under the same limits.
    */
   pathUploads: {
     /** Calls per frame, mean (8 runs: 82.4 to 84). */

@@ -170,6 +170,28 @@ export function renderMeasurements(render: RenderBenchResult): Measurement[] {
       },
     );
   }
+  // The circle round the camp: every step comes on much that is new, so its mean says little beside
+  // the flight's, but a frame there may upload no more than any other.
+  const atCamp = render.path?.uploadsAtCamp;
+  if (atCamp) {
+    const limit = GLOBAL_BUDGETS.pathUploads;
+    out.push(
+      {
+        id: 'path.uploadsAtCamp.callsWorst',
+        label: `Uploads round the camp: calls in the worst of ${atCamp.frames} frames`,
+        value: atCamp.calls.worst,
+        budget: limit.callsWorst,
+        unit: 'count',
+      },
+      {
+        id: 'path.uploadsAtCamp.bytesWorst',
+        label: `Uploads round the camp: bytes in the worst of ${atCamp.frames} frames`,
+        value: atCamp.bytes.worst,
+        budget: limit.bytesWorst,
+        unit: 'bytes',
+      },
+    );
+  }
   out.push({
     id: 'load.firstPlayableBytes',
     label: 'First-playable bytes (gzipped JS + assets)',

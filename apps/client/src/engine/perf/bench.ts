@@ -121,9 +121,11 @@ export class Benchmark {
   private viewFrame = 0;
   private readonly views: Record<string, ViewCounters> = {};
   private loadTasks: ReturnType<typeof watchLoadTasks> | null = null;
-  /** The path's uploads, frame by frame from the flight on (#412). */
+  /** The path's uploads, frame by frame in the flight (#412). */
   private uploads: UploadCounter | null = null;
   private readonly uploadFrames: UploadTally[] = [];
+  /** Those of the circle round the camp. */
+  private readonly campUploadFrames: UploadTally[] = [];
 
   constructor(opts: {
     mode: BenchMode;
@@ -222,12 +224,13 @@ export class Benchmark {
       this.recordView(sample);
       return;
     }
-    // Each frame's uploads, from the flight on. By the clock the first frame alone takes the software
-    // renderer about 8 s, so the limits were set without the circle round the camp (#439, #444).
+    // Each frame's uploads, the circle round the camp apart: by the clock the first frame alone takes
+    // the software renderer about 8 s, so the limits were set on the flight (#439).
     const uploaded = this.uploads?.take();
     if (this.elapsed >= WARMUP_S) {
       this.samples.push(sample);
-      if (uploaded && this.elapsed >= ORBIT_END) this.uploadFrames.push(uploaded);
+      if (uploaded)
+        (this.elapsed < ORBIT_END ? this.campUploadFrames : this.uploadFrames).push(uploaded);
     }
     if (this.elapsed >= BENCH_DURATION_S) this.finish(BENCH_DURATION_S - WARMUP_S);
   }
@@ -294,6 +297,7 @@ export class Benchmark {
     result.load = this.loadTasks?.read() ?? null;
     result.streaming = this.ctx?.streaming?.() ?? null;
     result.uploads = this.uploads ? summariseUploads(this.uploadFrames) : null;
+    result.uploadsAtCamp = this.uploads ? summariseUploads(this.campUploadFrames) : null;
     this.uploads?.stop();
     this.uploads = null;
     this.loadTasks?.stop();
