@@ -13,7 +13,7 @@ import {
   Vector3,
 } from 'three';
 import { DEBUG_HANDLES } from '../../debug';
-import { readBody, showDetail } from './body';
+import { fetchBody, readBody, showDetail } from './body';
 import { contactShade } from './contact-shade';
 import guardianColor from './guardian-color.ktx2?url';
 import guardianRelief from './guardian-normal.ktx2?url';
@@ -44,9 +44,8 @@ export interface Figures {
 
 export async function loadFigures(): Promise<Figures> {
   const load = async (url: string, color: string, relief: string): Promise<Figure> => {
-    const [response, paint] = await Promise.all([fetch(url), loadPaint(color, relief)]);
-    if (!response.ok) throw new Error(`Figure: ${response.status}`);
-    return { shape: readBody(await response.arrayBuffer()).geometry, paint };
+    const [packed, paint] = await Promise.all([fetchBody(url, 'Figure'), loadPaint(color, relief)]);
+    return { shape: readBody(packed).geometry, paint };
   };
   const [a, b, c] = await Promise.all([
     load(standing, standingColor, standingRelief),

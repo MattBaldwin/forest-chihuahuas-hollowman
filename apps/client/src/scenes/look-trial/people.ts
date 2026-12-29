@@ -2,7 +2,7 @@ import type { Material, MeshBasicMaterial, Object3D } from 'three';
 import type { LoadedPlayerRigs } from '../../characters/rig-loader';
 import type { PlayerView } from '../../characters/player-view';
 import { DEBUG_HANDLES } from '../../debug';
-import { type Body, readBody } from './body';
+import { type Body, fetchBody, readBody } from './body';
 import { followFights } from './fighting';
 import { standOn } from './footing';
 import color from './hollowed-standing-color.ktx2?url';
@@ -63,13 +63,12 @@ export class NewPeople {
     ground: ((x: number, z: number) => number) | null,
     dressed?: LoadedPlayerRigs,
   ): Promise<NewPeople> {
-    const [response, paint, player] = await Promise.all([
-      fetch(url),
+    const [packed, paint, player] = await Promise.all([
+      fetchBody(url, 'Hollowed body'),
       loadPaint(color, relief),
       dressed ? null : TrialPlayer.load(),
     ]);
-    if (!response.ok) throw new Error(`Hollowed body: ${response.status}`);
-    const body = readBody(await response.arrayBuffer());
+    const body = readBody(packed);
     standOn(ground);
     return new NewPeople(rigs, dressed ?? player!.dress(rigs), player, body, paint, !dressed);
   }

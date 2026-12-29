@@ -34,6 +34,26 @@ export function showDetail(mesh: Object3D, geometry: BufferGeometry, camera: Cam
   }
 }
 
+const fetched = new Map<string, Promise<ArrayBuffer>>();
+
+/**
+ * A packed body from `url`, fetched once however many ask (the trial's figures and its new people
+ * both stand the Hollowed up: it was downloaded twice before play, build 5). `readBody` only
+ * reads it, so all share the one buffer.
+ */
+export function fetchBody(url: string, what: string): Promise<ArrayBuffer> {
+  let packed = fetched.get(url);
+  if (!packed) {
+    packed = fetch(url).then((response) => {
+      if (!response.ok) throw new Error(`${what}: ${response.status}`);
+      return response.arrayBuffer();
+    });
+    fetched.set(url, packed);
+    packed.catch(() => fetched.delete(url));
+  }
+  return packed;
+}
+
 /** Reads a sculpt that `scripts/look-trial/pack.ts` wrote. */
 export function readBody(packed: ArrayBuffer): Body {
   // Packed in the file: a host compresses what it knows for text or code, and this is neither.
