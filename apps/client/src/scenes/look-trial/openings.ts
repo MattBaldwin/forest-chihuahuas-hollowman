@@ -13,6 +13,8 @@ const BROAD = 0.5;
 /** What stands higher than this (m) goes when it is this near the line to the player (m). */
 export const UPRIGHT = 1.2;
 const HIDES = 0.15;
+/** Half as wide as a lantern (m). */
+const HEAD = 0.15;
 /** Coming back takes this much more distance than going (m). */
 const SLACK = 0.25;
 /** How long anything takes to go or to come back (s): no blink, and too short to be a ghost. */
@@ -111,6 +113,8 @@ export class Openings {
   private readonly soon = { x: 0, y: 0, z: 0 };
   private readonly then = { x: 0, y: 0, z: 0 };
   private time = 0;
+  /** Whoever the player fights, if anyone. */
+  private foe: Eye | null = null;
 
   /** `r`: how thick its trunk is, from the middle to the bark (m). */
   tree(x: number, z: number, r: number): void {
@@ -142,8 +146,16 @@ export class Openings {
     );
   }
 
-  /** What people left, standing at height `y`. */
-  prop(at: { x: number; z: number; yaw: number; size: number }, y: number, hold: Hold): void {
+  /**
+   * What people left, standing at height `y`. `head`: what hangs from it, off to a side of the box
+   * (in its own space), as a lantern does from its post's arm.
+   */
+  prop(
+    at: { x: number; z: number; yaw: number; size: number },
+    y: number,
+    hold: Hold,
+    head?: readonly [number, number, number],
+  ): void {
     const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
     const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
     const broad = Math.min(1, Math.max(0, (hold[0] + hold[2] - 0.9) / 1.3));
@@ -154,10 +166,20 @@ export class Openings {
       const along = Math.max(0, Math.abs(x * sin + z * cos) - d);
       return Math.hypot(across, Math.max(0, py - y - h), along);
     };
+    const hung = head?.map((v) => v * at.size) as [number, number, number] | undefined;
+    const covers = (px: number, py: number, pz: number) => {
+      if (!hung) return off(px, py, pz);
+      const [x, z] = [px - at.x, pz - at.z];
+      const [a, b] = [x * cos - z * sin - hung[0], x * sin + z * cos - hung[2]];
+      return Math.min(off(px, py, pz), Math.max(0, Math.hypot(a, py - y - hung[1], b) - HEAD));
+    };
     this.add(at.x, at.z, (eye, who) => {
       const near = off(eye.x, eye.y, eye.z) - line;
-      // A lamp on its post, a sign or a line of washing hides them from further off as well.
-      return who && h > UPRIGHT ? Math.min(near, between(off, eye, who) - HIDES) : near;
+      // A lamp on its post, a sign or a line of washing hides them from further off as well, and
+      // whoever they fight, who stands beside that line.
+      if (!who || h <= UPRIGHT) return near;
+      const least = Math.min(near, between(covers, eye, who) - HIDES);
+      return this.foe ? Math.min(least, between(covers, eye, this.foe) - HIDES) : least;
     });
   }
 
@@ -230,9 +252,18 @@ export class Openings {
 
   /**
    * Writes x, z and how much is left of each thing that is not whole to `out`. `who`: the player
-   * the camera follows on its boom. `view`: half of what the picture shows across (rad).
+   * the camera follows on its boom. `view`: half of what the picture shows across (rad). `foe`:
+   * whom the player fights, at the height of their chest.
    */
-  update(eye: Eye, time: number, out: readonly Vector3[], who?: Eye, view = VIEW): void {
+  update(
+    eye: Eye,
+    time: number,
+    out: readonly Vector3[],
+    who?: Eye,
+    view = VIEW,
+    foe: Eye | null = null,
+  ): void {
+    this.foe = foe;
     const jumped = !(Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) < JUMP);
     const passed = jumped ? Infinity : Math.max(0, time - this.time);
     pace(this.pace, this.eye, eye, passed);

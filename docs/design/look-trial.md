@@ -184,7 +184,7 @@ How it got there, all in `scatter.ts` and `plants.ts`:
 
 **What that costs.** Over 115 simulated walks (34,500 frames) the distance went in and out 381 times upright when trunks still shortened it, and never does now; frames nearer than 2 m went from 7245 to none. A trunk goes away 82 times upright and 87 sideways (130 and 161 before the camera swung round the player), and in the inner picture in 602 and 567 frames (1020 and 1078). In return one covers a quarter of the player or more in 307 and 269 frames (207 and 186): a stem that sweeps past them in under 0.22 s stays solid now (`BRIEF`), because to go and come back would show more.
 
-**Lamps, signs and washing** go when they stand between the camera and the player, from any distance and in a fight as well, not only when the lens is about to touch them.
+**Lamps, signs and washing** go when they stand between the camera and the player, from any distance and in a fight as well, not only when the lens is about to touch them. They also go when they stand between the camera and whoever the player fights (`cull(…, foe)`), and what counts is the lantern on its arm as well as the post.
 
 **Known limit.** A trunk nearer to the player than the camera's distance, which the player's own quick turn sweeps the camera through, still has to go: there is no way round it in the time.
 

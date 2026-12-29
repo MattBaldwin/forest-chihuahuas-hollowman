@@ -204,7 +204,7 @@ const STEEPEST = 0.7;
 /** The canvas this near the lens, before it or behind (m), must be under it. */
 const LENS = 0.3;
 /** How far ahead it looks along the player's way and turn (s), in so many parts. */
-const FORESEES = 0.6;
+const FORESEES = 0.64;
 const LOOKS = 4;
 /** How quickly it goes up, and how much slower down again (1/s). */
 const UP = 6;
