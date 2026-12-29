@@ -1122,8 +1122,6 @@ function moving(t: number[], v: number[]): (s: number) => number {
   return f;
 }
 
-const BARE = Object.keys(PLANS).filter((name) => PLANS[name]!.bare);
-
 export function buildCapturedSwings(
   model: Object3D,
   options: SwingOptions,
@@ -1155,8 +1153,8 @@ export function buildCapturedSwings(
     out[name] = built.clip;
     stood = built.stood;
   }
-  // A fist's blows are the body's own (`blow-body.ts`): of these they have only the clock.
-  for (const name of BARE) out[name] = { ...out['forehand']!, name };
+  // The rest have no recording, they are the body's own (`blow-body.ts`): of this one they have the clock.
+  for (const name of Object.keys(PLANS)) out[name] ??= { ...out['forehand']!, name };
   builder.dispose();
   return out;
 }

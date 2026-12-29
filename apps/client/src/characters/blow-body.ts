@@ -352,6 +352,8 @@ export interface BlowClock {
   readonly left: number;
   /** It is on the target, and waits there for the word that it has hit. */
   readonly holds: boolean;
+  /** Drawn from the press alone: the sim has yet to begin it, and may not (the press may be held). */
+  readonly early?: boolean;
   /** Whom it is at, and how far off that is drawn (m); null: nothing. */
   readonly at: { distance: number; bearing: number; height?: number; onward?: number } | null;
   /** Somebody else it hits stands this far round to the left (rad), and has yet to be touched. */
@@ -589,6 +591,7 @@ export class BlowBody {
     else if (this.since < 0) this.since = this.through;
     const landsNow = coming && this.since >= 0;
     this.waits = clock?.holds === true && this.since === 0;
+    this.lain = this.waits ? this.lain + real : 0;
     // (On the frame it lands it stays there: that is the one that shows it.)
     if (this.since >= 0 && !landsNow && !clock?.holds) {
       if (clock) this.goesRound(clock.due);
@@ -750,6 +753,8 @@ export class BlowBody {
         this.left - dt - Math.max(evenly, behind * (1 - Math.exp(-CATCHES_UP * dt))),
       );
     }
+    // (A press that is held on may be another blow yet: it stays drawn back until this one begins.)
+    if (clock.early) left = Math.max(left, Math.min(this.left, -row!.times[0]!));
     // (It lands between two pictures, and is already through in this one.)
     const over = clock.at || left > 0 ? 0 : Math.max(0, Math.min(dt, dt - this.left));
     this.left = left;
@@ -772,6 +777,8 @@ export class BlowBody {
   /** The foot that comes through with this blow. */
   private steps: 0 | 1 = 0;
   private waits = false;
+  /** So long it has lain on them, waiting for the word that it has hit (s). */
+  lain = 0;
   /** There is somebody it is at. */
   private at = false;
   /** Until it lands (s), as it was reckoned last. */

@@ -727,8 +727,10 @@ export class CharacterView {
   /** The held weapon, or the fist it strikes with, from the palm (0) to its end (1), in the world; false without one. */
   weaponAt(along: number, out: Vector3): boolean {
     const { weaponGrip: grip, weaponHand: hand } = this;
-    const bare = this.weaponLength <= 0;
-    if (!grip || !hand || (bare && !(this.blows?.active && this.blows.bare))) return false;
+    // (With something in the fist that it strikes with as a fist, it is that.)
+    const punches = this.blows?.active === true && this.blows.bare;
+    const bare = punches || this.weaponLength <= 0;
+    if (!grip || !hand || (bare && !punches)) return false;
     hand.updateWorldMatrix(true, false);
     out.copy(grip.point).applyMatrix4(hand.matrixWorld);
     weaponAxis.copy(bare ? grip.along : grip.axis).transformDirection(hand.matrixWorld);
@@ -806,6 +808,11 @@ export class CharacterView {
     return this.swings?.playing ?? false;
   }
 
+  /** Its blow is posed whole, from the feet up, and not a stock clip's. */
+  get fromItsFeet(): boolean {
+    return this.blows?.active ?? false;
+  }
+
   /** Whom its swing is aimed at (an entity id). */
   get aimedAt(): number | undefined {
     return this.swings?.at;
@@ -868,7 +875,9 @@ export class CharacterView {
     // Its own blow is due by the sim's clock, which does not stop: held now, it would have to
     // make the time up and be there in two frames. The body still gives (`struck`).
     if (this.swings?.due(DUE)) return;
-    this.frozen = Math.max(this.frozen, ms / 1000);
+    // (What a fist has waited on them already is part of the pause: any longer, and it pushes.)
+    const lain = this.blows?.bare ? this.blows.lain : 0;
+    this.frozen = Math.max(this.frozen, ms / 1000 - lain);
     this.sincePause = 0;
   }
 

@@ -517,6 +517,7 @@ export class SwingLayer {
     left: number;
     holds: boolean;
     turns: number;
+    early: boolean;
     at: SwingTarget | null;
   } | null {
     if (!this.clip || this.settling) return null;
@@ -533,6 +534,7 @@ export class SwingLayer {
     clock.at = this.target;
     clock.turns = this.turns;
     clock.holds = there && this.target !== null && !this.landed;
+    clock.early = this.early;
     return clock;
   }
   /** The world's time of this frame (s). */
@@ -547,6 +549,7 @@ export class SwingLayer {
     left: 0,
     holds: false,
     turns: 0,
+    early: false,
     at: null as SwingTarget | null,
     trunk: null as null,
   };
