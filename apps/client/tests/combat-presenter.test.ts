@@ -5,7 +5,16 @@
  */
 import { combatFeedbackFor, GoreProfileType, gorePolicyFor, loadGameContent } from '@fch/content';
 import type { AgeBand, EntityId, EntityState, SimEvent } from '@fch/protocol';
-import { Color, type InstancedMesh, type Material, PerspectiveCamera, Vector3 } from 'three';
+import {
+  Color,
+  type DataTexture,
+  type InstancedMesh,
+  type Material,
+  type MeshStandardMaterial,
+  PerspectiveCamera,
+  SRGBColorSpace,
+  Vector3,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import { PLAYER_RIGS } from '../src/characters/rigs';
@@ -191,6 +200,42 @@ describe('CombatPresenter', () => {
     expect(
       target.character!.isSevered('UpperArm.L') || target.character!.isSevered('UpperArm.R'),
     ).toBe(false);
+  });
+
+  it('lets a pool come out from under a body and go on spreading for seconds', async () => {
+    const { presenter, run } = await setup(fleshGore);
+    presenter.handle([defeated]);
+    const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
+    const wide = () => Math.hypot(...Array.from(mesh.instanceMatrix.array).slice(0, 3));
+    run(0.8);
+    expect(wide(), 'not before the body lies').toBe(0);
+    run(1.2);
+    const early = wide();
+    expect(early).toBeGreaterThan(0.2);
+    run(2);
+    const later = wide();
+    expect(later).toBeGreaterThan(early * 1.3);
+    run(5);
+    expect(wide()).toBeGreaterThan(later * 1.1);
+  });
+
+  it('keeps blood on the ground dark red, never black, in the light of the moon or a fire', async () => {
+    const { presenter } = await setup(fleshGore);
+    presenter.handle([defeated]);
+    const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
+    const { map } = mesh.material as MeshStandardMaterial;
+    const texels = (map as DataTexture).image.data as Uint8Array;
+    const shade = new Color();
+    let darkest = 1;
+    for (let i = 0; i < texels.length; i += 4)
+      if (texels[i + 3]! > 128)
+        darkest = Math.min(darkest, shade.setRGB(texels[i]! / 255, 0, 0, SRGBColorSpace).r);
+    const blood = new Color().fromArray(mesh.instanceColor!.array).multiplyScalar(darkest);
+    // (What it gives back of each light. The ground gives back about a tenth.)
+    expect(blood.r).toBeGreaterThan(0.06);
+    expect(blood.r).toBeLessThan(0.2);
+    // Moonlight has three times as much blue as red.
+    expect(blood.r / 3).toBeGreaterThan(blood.b * 2);
   });
 
   describe('phone readability (#251)', () => {
