@@ -176,10 +176,13 @@ function spring(s: Float64Array, goal: number, rate: number, dt: number): void {
 export const THIN_MARGIN = 0.5;
 export const THIN_EASE_RATE = 6;
 
-/** How fast the view goes down and up with a crouch (1/s): there before the body is (0.25 s). */
-const CROUCH_RATE = 14;
+/**
+ * How fast the view goes down with a crouch (1/s): there before the body is (0.25 s). It moves as a
+ * critically damped spring, or it sets off at full speed: over a third of the way in one frame.
+ */
+const CROUCH_RATE = 22;
 /** How fast it comes back up, and tilts back once out from under a roof (1/s). */
-const RISE_RATE = 5;
+const RISE_RATE = 12;
 /** Heights on the way up at which it is checked against what they crawled under. */
 const RISE_STEPS = 4;
 
@@ -306,8 +309,8 @@ export interface CameraInput {
   side: 1 | -1;
   /** An enemy is near, or blows are being traded (`FightView`). */
   fighting?: boolean;
-  /** The player is down in a crouch, or on the way (#333). */
-  crouched?: boolean;
+  /** How far the player is down in a crouch, in any unit: 0 (or nothing) is upright (#333). */
+  low?: number;
   /** Something low is overhead: the boom may not rise behind them (#333). */
   roofed?: boolean;
   /** They strike, or are about to: whom at should be seen. */
@@ -374,9 +377,12 @@ export class ThirdPersonCamera {
   private readonly thin = new Float64Array(3);
   private aimBlend = 0;
   /** How far the view is down with a crouch (0..1). */
-  private crouch = 0;
+  private readonly crouch = new Float64Array(2);
+  /** How low the player was, and whether they were on the way down to it, or stay there. */
+  private wasLow = 0;
+  private stays = false;
   /** How far the boom is held level under a roof (0..1). */
-  private level = 0;
+  private readonly level = new Float64Array(2);
   /** Whether the standing view is still cut short by the roof they came out from under. */
   private beneath = false;
   /** The fighting view: [0] how far it is in (0..1), [1] how fast that changes (1/s). */
@@ -629,9 +635,14 @@ export class ThirdPersonCamera {
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);
     this.shoulderBlend = damp(this.shoulderBlend, input.side, c.shoulderRate, dt);
     const under = input.roofed === true || this.beneath;
-    const low = input.crouched === true || under;
-    this.crouch = damp(this.crouch, low ? 1 : 0, low ? CROUCH_RATE : RISE_RATE, dt);
-    this.level = damp(this.level, under ? 1 : 0, under ? CROUCH_RATE : RISE_RATE, dt);
+    // It sets off up with the body. Waiting until they stood, their head went up the picture first and
+    // then back down past where it had been (#326).
+    const sunk = input.low ?? 0;
+    if (sunk !== this.wasLow) this.stays = sunk > this.wasLow;
+    this.wasLow = sunk;
+    const low = this.stays || under;
+    spring(this.crouch, low ? 1 : 0, low ? CROUCH_RATE : RISE_RATE, dt);
+    spring(this.level, under ? 1 : 0, under ? CROUCH_RATE : RISE_RATE, dt);
     // The spring's exact answer after `dt`, so it looks the same at any frame rate.
     // Who runs off from someone the picture has lost is on the road again, not in a fight: the view
     // from above had a conifer fill it for twice as long.
@@ -706,7 +717,7 @@ export class ThirdPersonCamera {
 
     // Pivot above the feet; right vector and look direction (see camera-rig.ts).
     const px = input.focus.x;
-    const pivotHeight = c.pivotHeight + (c.crouchPivotHeight - c.pivotHeight) * this.crouch;
+    const pivotHeight = c.pivotHeight + (c.crouchPivotHeight - c.pivotHeight) * this.crouch[0]!;
     const py = input.focus.y + pivotHeight;
     const pz = input.focus.z;
     // The boom orbits the pivot at the look plus `viewPitch`; the camera looks along the look
@@ -718,7 +729,7 @@ export class ThirdPersonCamera {
     const look = input.pitch - this.levelled[0]! * Math.max(0, input.pitch - FIGHT_LOOK_UP);
     // Under a roof the whole view tilts up until the boom is level, or its edge would push the
     // camera onto their head.
-    const lift = Math.max(0, -(look + viewPitch)) * this.level;
+    const lift = Math.max(0, -(look + viewPitch)) * this.level[0]!;
     const pitch = clamp(look + viewPitch + lift, -MAX_PITCH, MAX_PITCH);
     // The same number when the two tilts match (the landscape rig): reused rather than computed
     // again, because a second double handed to the camera's rotation was boxed on the heap every
@@ -766,7 +777,7 @@ export class ThirdPersonCamera {
     // Out from under a roof and standing up, the view stays low until it can rise to the standing
     // one without meeting what they crawled under, unless it is itself cut short.
     this.beneath = false;
-    if (collider && this.level > 0.01 && allowed === distance && distance > 1e-6) {
+    if (collider && this.level[0]! > 0.01 && allowed === distance && distance > 1e-6) {
       const high = clamp(look + viewPitch, -MAX_PITCH, MAX_PITCH);
       for (let k = 1; k <= RISE_STEPS && !this.beneath; k++) {
         const t = k / RISE_STEPS;

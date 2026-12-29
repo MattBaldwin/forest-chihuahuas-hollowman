@@ -1767,7 +1767,7 @@ export function createGameScene({
       const mine = session.prediction?.state;
       setCrouchHeld(mine?.cramped ?? false);
       cameraInput.roofed = mine?.cramped ?? false;
-      cameraInput.crouched = (mine?.low ?? 0) > 0;
+      cameraInput.low = mine?.low ?? 0;
       // The local player is drawn from prediction (immediate); everyone else is interpolated.
       const local = views.draw(session, clock.alpha, dt);
       walkedTo = local;
