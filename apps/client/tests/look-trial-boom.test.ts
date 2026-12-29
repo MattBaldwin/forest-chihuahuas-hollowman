@@ -6,7 +6,7 @@ import {
   GroundCollider,
   moundOf,
   Rise,
-  Shoulder,
+  Round,
   SLIDES,
 } from '../src/scenes/look-trial/boom';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
@@ -201,81 +201,80 @@ it('looks up in one smooth move, and comes in gently before ground that is sudde
   expect(camera.boomLength).toBeCloseTo(SLIDES, 1);
 });
 
-describe('look trial: the shoulder the camera looks over', () => {
-  const rig = { shoulder: 0.6, distance: 3.4, shoulderRate: 10 };
-  /** Walks along -z at 3.2 m/s for `seconds`; which side the camera is on, every 30th of a second. */
-  const walk = (trunks: { x: number; z: number; r: number }[], seconds = 5, own: 1 | -1 = 1) => {
-    const shoulder = new Shoulder(trunks);
-    return Array.from({ length: seconds * 30 }, (_, i) =>
-      shoulder.side({ x: 0, z: 6 - (3.2 * i) / 30 }, 0, own, i / 30, rig, { walking: true }),
-    );
-  };
-
-  it('goes over for a trunk on its side, in good time and gently, and comes back', () => {
-    const sides = walk([{ x: 0.9, z: 0, r: 0.35 }]);
-    // The player is beside the trunk after 56 pictures, the camera another 32 later.
-    expect(Math.max(...sides.slice(56, 88))).toBeLessThan(-0.95);
-    expect(sides[0]).toBe(1);
-    expect(sides.at(-1)).toBeGreaterThan(0.95);
-    const steps = sides.slice(1).map((s, i) => Math.abs(s - sides[i]!));
-    expect(Math.max(...steps)).toBeLessThan(0.25);
-  });
-
-  it('stays where the player put it if the trunk is on the other side, or none is near', () => {
-    expect(new Set(walk([{ x: -1, z: 0, r: 0.35 }]))).toEqual(new Set([1]));
-    expect(new Set(walk([{ x: 1, z: 0, r: 0.35 }], 5, -1))).toEqual(new Set([-1]));
-    expect(new Set(walk([]))).toEqual(new Set([1]));
-  });
-
-  /** Up to a trunk and stop short of it with the camera on its way over; then `yaw` and stick. */
-  const stopped = (then: (i: number) => { yaw: number; walking: boolean }, calm?: boolean) => {
-    const shoulder = new Shoulder([{ x: 0.9, z: 0, r: 0.35 }]);
-    let shown = 1;
+describe('look trial: the way round the player', () => {
+  /** Walks along -z at 3.2 m/s; how far round the camera is, every 30th of a second. */
+  const walk = (
+    trunks: { x: number; z: number; r: number }[],
+    going: (i: number) => { yaw?: number; walking?: boolean; calm?: boolean } = () => ({}),
+  ) => {
+    const round = new Round(trunks);
     let z = 6;
-    return Array.from({ length: 150 }, (_, i) => {
-      const { yaw, walking } = i < 32 ? { yaw: 0, walking: true } : then(i);
+    return Array.from({ length: 180 }, (_, i) => {
+      const { yaw = 0, walking = true, calm } = going(i);
       if (walking) z -= 3.2 / 30;
-      const at = shoulder.side({ x: 0, z }, yaw, 1, i / 30, rig, { walking, calm });
-      // What the camera makes of it (`shoulderBlend`).
-      shown = at + (shown - at) * Math.exp(-rig.shoulderRate / 30);
-      return shown;
+      const by = round.by({ x: 0, z }, yaw, i / 30, BOOM, ASIDE, { walking, calm });
+      return { by, z, yaw };
     });
   };
+  const [BOOM, ASIDE] = [3.4, 0.6];
+  const trunk = { x: 0.8, z: 0, r: 0.35 };
+  /** The least room between the trunk's bark and the line from the player to the camera (m). */
+  const room = (at: { by: number; z: number; yaw: number }[]) =>
+    Math.min(
+      ...at.map(({ by, z, yaw }) => {
+        const a = yaw + by;
+        const eye = [
+          BOOM * Math.sin(a) + ASIDE * Math.cos(a),
+          z + BOOM * Math.cos(a) - ASIDE * Math.sin(a),
+        ] as const;
+        let least = Infinity;
+        for (let i = 0; i <= 50; i++)
+          least = Math.min(
+            least,
+            Math.hypot(trunk.x - (eye[0] * i) / 50, trunk.z - z - ((eye[1] - z) * i) / 50),
+          );
+        return least - trunk.r;
+      }),
+    );
 
-  it('never slides while the player stands, nor goes on when they stop', () => {
-    const still = stopped(() => ({ yaw: 0, walking: false }));
-    expect(still[31]).toBeLessThan(0.9);
-    expect(still[31]).toBeGreaterThan(-0.9);
-    for (const s of still.slice(32)) expect(s).toBeCloseTo(still[31]!, 6);
-    const turning = stopped((i) => ({ yaw: (i - 31) * 0.05, walking: false }));
-    for (const s of turning.slice(32)) expect(s).toBeCloseTo(still[31]!, 6);
+  it('swings out of the way of a trunk in good time, gently, and comes back', () => {
+    const at = walk([trunk]);
+    expect(room(at.map((v) => ({ ...v, by: 0 })))).toBeLessThan(0);
+    expect(room(at)).toBeGreaterThan(0.15);
+    expect(Math.max(...at.map((v) => Math.abs(v.by)))).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(at.at(-1)!.by)).toBeLessThan(0.02);
+    const speeds = at.slice(1).map((v, i) => (v.by - at[i]!.by) * 30);
+    expect(Math.max(...speeds.map(Math.abs))).toBeLessThan(1.15);
+    // It neither starts nor stops dead.
+    const jerks = speeds.slice(1).map((v, i) => Math.abs(v - speeds[i]!) * 30);
+    expect(Math.max(...jerks)).toBeLessThan(7.1);
   });
 
-  it('holds where it is while the player turns, and comes back once they are done', () => {
-    const shoulder = new Shoulder([{ x: 0.9, z: 0, r: 0.35 }]);
-    const sides = Array.from({ length: 240 }, (_, i) => {
-      // Round to the left from beside the trunk to well past it, then straight on.
-      const yaw = Math.min(1.5, Math.max(0, (i - 60) * 0.02));
-      const at = { x: 0, z: 6 - (3.2 * i) / 30 };
-      return shoulder.side(at, yaw, 1, i / 30, rig, { walking: true });
-    });
-    for (const s of sides.slice(75, 135)) expect(s).toBeLessThan(-0.95);
-    expect(sides.at(-1)).toBeGreaterThan(0.95);
+  it('stays where it is with nothing in the way', () => {
+    expect(new Set(walk([]).map((v) => v.by))).toEqual(new Set([0]));
+    expect(new Set(walk([{ x: -3, z: 0, r: 0.35 }]).map((v) => v.by))).toEqual(new Set([0]));
   });
 
-  it("is the player's own side in a fight", () => {
-    const fight = stopped(() => ({ yaw: 0, walking: true }), false);
-    for (const s of fight) expect(s).toBeCloseTo(1, 6);
+  it('never moves the picture of someone who stands still, and gives a fighter their view', () => {
+    const at = walk([trunk], (i) => ({ walking: i < 60 }));
+    expect(Math.abs(at[60]!.by)).toBeGreaterThan(0.02);
+    // It runs out gently and then rests.
+    expect(new Set(at.slice(90).map((v) => v.by)).size).toBe(1);
+    const fight = walk([trunk], (i) => ({ walking: i < 60, calm: i < 60 }));
+    expect(Math.abs(fight[80]!.by)).toBeLessThan(0.01);
   });
 
-  it('does not go to and fro between two trunks', () => {
-    for (const gap of [0, 1, 2, 3]) {
-      const sides = walk([
-        { x: 0.9, z: 0, r: 0.35 },
-        { x: -0.9, z: -gap, r: 0.35 },
-      ]);
-      const over = sides.filter((s, i) => i && s < 0 !== sides[i - 1]! < 0).length;
-      expect(over, `${gap} m apart`).toBeLessThanOrEqual(2);
-    }
+  it('leaves the beam and the crosshair where the player looks', () => {
+    const round = new Round([trunk]);
+    let by = 0;
+    for (let i = 0; i < 55; i++)
+      by = round.by({ x: 0, z: 6 - (3.2 * i) / 30 }, 0, i / 30, BOOM, ASIDE, { walking: true });
+    expect(by).not.toBe(0);
+    const dir = { x: -Math.sin(by), z: -Math.cos(by) };
+    const eye = { x: BOOM * Math.sin(by), z: BOOM * Math.cos(by) };
+    round.without(eye, dir, { x: 0, z: 0 });
+    expect([dir.x, dir.z, eye.x, eye.z].map((v) => v + 0)).toEqual(
+      [0, -1, 0, BOOM].map((v) => expect.closeTo(v, 6)),
+    );
   });
 });

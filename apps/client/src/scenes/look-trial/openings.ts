@@ -33,6 +33,12 @@ const AHEAD = 0.7;
 const EDGE = 0.3;
 /** And this long (s) if it is all in the picture, beside the player or in front of them. */
 const MID = 0.3;
+/**
+ * A trunk that crosses the player this quickly (s) stays as it is: to go and come back would show
+ * more than it does. Unless it does so this near the lens (m, from its bark), where it is a wall.
+ */
+const BRIEF = 0.22;
+const WALL = 0.45;
 /** A tree in the picture only grows back where it stands once it is this far out of the way (m). */
 const WELL = 1.6;
 /** A hut goes when it is this near the line to the player (m), */
@@ -76,6 +82,8 @@ interface Thing {
   tree: boolean;
   /** Whether someone at that spot would stand in it: there nobody walks. */
   stops?: (who: Eye) => boolean;
+  /** How thick a trunk is, middle to bark (m); 0 for what is none. */
+  bark: number;
   /** In the picture it only comes back this far out of the way (m). */
   well: number;
   /** How far the camera is outside the line where it goes (m). */
@@ -106,6 +114,7 @@ export class Openings {
     this.add(x, z, this.bark(x, z, r), r + BARK, true, {
       stops: (who) => Math.hypot(who.x - x, who.z - z) < r + BARK + TOUCH,
       well: WELL,
+      bark: r,
     });
   }
   private bark(x: number, z: number, r: number): Thing['outside'] {
@@ -172,13 +181,30 @@ export class Openings {
     this.add(at.x, at.z, outside, Math.hypot(w, d), true, { stops, well: SLACK });
   }
 
+  /** Whether a trunk only sweeps past the player, in the picture, as the camera turns. */
+  private passes(t: Thing, eye: Eye, who: Eye | undefined, ahead: number): boolean {
+    if (!who || !t.tree || t.going || !t.bark || ahead > EDGE) return false;
+    const PARTS = 6;
+    let since = -1;
+    for (let s = 0; s <= 2 * PARTS; s++) {
+      const by = ((EDGE + BRIEF) * s) / (2 * PARTS);
+      moved(this.soon, eye, this.pace, by);
+      moved(this.then, who, this.goes, by);
+      const covers = t.outside(this.soon, this.then) < 0;
+      if (covers && Math.hypot(t.x - this.soon.x, t.z - this.soon.z) < t.bark + WALL) return false;
+      if (covers && since < 0) since = by;
+      if (!covers && since >= 0) return by - since <= BRIEF;
+    }
+    return false;
+  }
+
   private add(
     x: number,
     z: number,
     outside: Thing['outside'],
     r = WIDE,
     tree = false,
-    { stops, well }: Partial<Thing> & Pick<Thing, 'well'> = { well: 0 },
+    { stops, well, bark = 0 }: Partial<Thing> & Pick<Thing, 'well'> = { well: 0 },
   ): void {
     const key = `${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`;
     const thing = {
@@ -193,6 +219,7 @@ export class Openings {
       tree,
       stops,
       well,
+      bark,
       outside,
     };
     const square = this.squares.get(key);
@@ -239,7 +266,7 @@ export class Openings {
           if (t.stops?.(this.then)) break;
           least = Math.min(least, t.outside(this.soon, this.then));
         }
-      const hides = least < (t.going && !jumped ? SLACK : 0);
+      const hides = least < (t.going && !jumped ? SLACK : 0) && !this.passes(t, eye, who, ahead);
       if (hides) t.clear = Infinity;
       else t.clear = Math.min(t.clear, time);
       const may = !t.tree || !who || unseen || jumped || off > t.well;

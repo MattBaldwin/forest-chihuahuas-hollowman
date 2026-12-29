@@ -64,7 +64,7 @@ import {
   LOOKS_OVER,
   type Mound,
   moundOf,
-  Shoulder,
+  Round,
   STAND_OFF,
 } from './boom';
 import { type Hold, Openings } from './openings';
@@ -1561,22 +1561,23 @@ export class LookTrial {
       .filter((t) => t.r > 0.12);
   }
 
-  private over: Shoulder | null = null;
+  private rounder: Round | null = null;
   /**
-   * The shoulder the camera looks over, `own` unless a trunk is in the way: 1 right, -1 left. With
-   * `calm` false (a fight is on, which has its own camera) it goes back to `own` and stays there.
+   * How far round the player the camera swings (rad, to add to the yaw), so that trunks go by beside
+   * the line to them. Nothing while they aim or fight (`calm` false), which has its own camera.
    */
-  shoulder(
+  round(
     who: { x: number; z: number },
     yaw: number,
-    own: 1 | -1,
-    rig: { shoulder: number; distance: number; shoulderRate: number },
+    side: number,
+    rig: { shoulder: number; distance: number },
     going: Going,
   ): number {
     this.calm = going.calm ?? true;
-    if (!overShoulder()) return own;
-    this.over ??= new Shoulder(this.stems());
-    return this.over.side(who, yaw, own, T.ltTime.value, rig, going);
+    if (!overShoulder()) return 0;
+    this.rounder ??= new Round(this.stems());
+    const aside = side * rig.shoulder;
+    return this.rounder.by(who, yaw, T.ltTime.value, rig.distance, aside, going);
   }
 
   private calm = true;
@@ -1609,7 +1610,7 @@ export class LookTrial {
     return this.riser.over(who, yaw, down, T.ltTime.value, boom, aside, this.calm && !aiming);
   }
 
-  /** `eye` and `dir` as they would be without that. */
+  /** `eye` and `dir` as they would be without either, looking along `yaw`. */
   unrisen(
     eye: Vector3,
     dir: Vector3,
@@ -1617,6 +1618,7 @@ export class LookTrial {
     yaw: number,
     rig: { pivotHeight: number },
   ): void {
+    this.rounder?.without(eye, dir, who);
     this.riser?.without(eye, dir, who, yaw, rig);
   }
 

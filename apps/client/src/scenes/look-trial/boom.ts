@@ -373,124 +373,165 @@ export class Rise {
   }
 }
 
-/** A trunk's bark this near the line from the camera past the player is in the way (m). */
-const ROOM = 0.9;
-/** So far ahead of the player it begins to count, and how far on it counts in full (m). */
-const AHEAD = 4.5;
-const FULL = 1.5;
-/** The other shoulder must be this much better, for this long (s), before the camera goes over. */
-const BETTER = 0.18;
-const WAITS = 0.12;
-/** Once over, it stays there at least this long (s). */
-const STAYS = 1.2;
-/** How quickly it goes over (1/s): about half a second, gently at both ends. */
-const OVER = 9;
-/** Turning faster than this (rad/s) sweeps things past that nobody walks up to, */
-const TURNS = 0.5;
-/** and this long after a turn (s) it is still one: a thumb on the glass goes in jerks. */
-const SETTLES = 0.2;
+/** As far round the player as the camera ever goes for a trunk (rad), */
+const ROUND = 0.5;
+/** in steps this wide (rad), */
+const NOTCH = 0.05;
+/** never quicker than this (rad/s), and picking up speed no quicker than this (rad/s²). */
+const AROUND = 1.1;
+const GATHERS = 7;
+/** It plans so many steps of so long (s) along the player's way and turn. */
+const STEPS = 10;
+const STEP = 0.16;
+/** Bark this near the line to the player lets the trunk go (m), and it would rather have this. */
+const TIGHT = 0.25;
+const ROOM = 0.55;
+/** What a trunk in the way costs, against being off by a radian and moving by a radian a second. */
+const COVERS = 1;
+const OFF = 0.08;
+const MOVES = 0.03;
+/** Turning faster than this (rad/s) is the player's own doing: the picture may move with it. */
+const TURNS = 0.1;
 
-/** What the player is doing, as far as the shoulder goes. */
+/** What the player is doing, as far as the camera goes. */
 export interface Going {
   /** The stick is held: the picture never slides by itself while the player stands. */
   walking: boolean;
-  /** Nobody is fighting. A fight has a camera of its own, so then it is the player's own side. */
+  /** Nobody is fighting. A fight has a camera of its own, so then it is the player's own view. */
   calm?: boolean;
 }
 
 /**
- * Over which shoulder the camera looks, so that a trunk the player passes closely goes by beside
- * the camera and not between it and the player. Only the side changes, never where one looks.
+ * How far round the player the camera swings, so that a trunk it passes goes by beside the line to
+ * them and need not go away. It looks a good second ahead and weighs every way round: which side,
+ * how early, and whether it is worth it at all. The player stays where they are in the picture.
  */
-export class Shoulder {
+export class Round {
   private readonly blocks: readonly Block[];
-  private want = 1;
-  private at = 1;
+  private at = 0;
   private speed = 0;
   private last = Number.NEGATIVE_INFINITY;
-  private changed = Number.NEGATIVE_INFINITY;
-  private better = 0;
-  /** Where the camera itself has got to: it follows `at` a little behind. */
-  private shown = 1;
-  private yaw = 0;
-  private turned = Number.NEGATIVE_INFINITY;
+  private readonly was = { x: 0, z: 0, yaw: 0 };
+  private readonly pace = { x: 0, z: 0, yaw: 0 };
 
   constructor(blocks: readonly Block[]) {
     this.blocks = blocks;
   }
 
-  /**
-   * `own`: the shoulder the player chose, 1 right or -1 left; `wide`, `boom`: how far the camera
-   * stands out to the side and behind (m), `shoulderRate` how fast it follows (1/s). Returns where it is between the two, 1 to -1.
-   *
-   * It goes over only while the player walks, and stops where it is when they stop. While they turn
-   * it neither goes over nor back: what is beside them then is not what they walk up to.
-   */
-  side(
+  /** How much to add to the yaw (rad). `aside`: how far the camera stands to the right (m). */
+  by(
     who: { x: number; z: number },
     yaw: number,
-    own: 1 | -1,
     now: number,
-    {
-      shoulder,
-      distance,
-      shoulderRate,
-    }: { shoulder: number; distance: number; shoulderRate: number },
+    distance: number,
+    aside: number,
     { walking, calm = true }: Going,
   ): number {
     const passed = now - this.last;
     this.last = now;
-    const jumped = !(passed >= 0 && passed < GAP);
-    const swung = Math.abs(Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw)));
-    this.yaw = yaw;
-    if (!jumped && swung > TURNS * passed) this.turned = now;
-    const turning = now - this.turned < SETTLES;
-    const [bad, other] = [
-      this.trouble(who, yaw, this.want * shoulder, distance),
-      this.trouble(who, yaw, -this.want * shoulder, distance),
-    ];
-    // The player's own side wins if nothing speaks against it.
-    const gain = bad - other + (this.want === own ? 0 : other < 0.02 ? 2 * BETTER : 0);
-    this.better = gain > BETTER && walking && !turning ? this.better + (jumped ? 0 : passed) : 0;
-    if (jumped) this.want = this.at = this.shown = own;
-    else if (!calm) this.want = own;
-    else if (this.better >= WAITS && now - this.changed >= STAYS) {
-      this.want = -this.want;
-      this.changed = now;
-      this.better = 0;
+    const { was, pace } = this;
+    if (!(passed >= 0 && passed < GAP)) {
+      this.at = this.speed = pace.x = pace.z = pace.yaw = 0;
+    } else if (passed > 0) {
+      const k = Math.min(1, passed / 0.12);
+      const turn = Math.atan2(Math.sin(yaw - was.yaw), Math.cos(yaw - was.yaw));
+      pace.x += ((who.x - was.x) / passed - pace.x) * k;
+      pace.z += ((who.z - was.z) / passed - pace.z) * k;
+      pace.yaw += (turn / passed - pace.yaw) * k;
+      const still = calm && !walking && Math.abs(pace.yaw) < TURNS;
+      const goal = !calm ? -BACK * this.at : still ? 0 : this.plan(who, yaw, distance, aside);
+      const most = (calm ? GATHERS : Infinity) * passed;
+      this.speed += Math.min(most, Math.max(-most, goal - this.speed));
+      const next = this.at + this.speed * passed;
+      this.at = Math.min(ROUND, Math.max(-ROUND, next));
+      if (this.at !== next) this.speed = 0;
+      if (Math.abs(this.at) < 1e-4 && Math.abs(goal) < 1e-3) this.at = this.speed = 0;
     }
-    // Out of a trunk's way it goes on through a turn; back it waits until the turn is over.
-    if (jumped || (calm && (!walking || (turning && this.want === own)))) {
-      this.speed = 0;
-      this.at = this.shown;
-    } else {
-      const off = this.at - this.want;
-      const push = this.speed + OVER * off;
-      const left = Math.exp(-OVER * passed);
-      this.at = this.want + (off + push * passed) * left;
-      this.speed = (this.speed - OVER * push * passed) * left;
-      if (Math.abs(this.at - this.want) < 1e-3 && Math.abs(this.speed) < 1e-2) this.at = this.want;
-      this.shown = this.at + (this.shown - this.at) * Math.exp(-shoulderRate * passed);
-    }
+    [was.x, was.z, was.yaw] = [who.x, who.z, yaw];
     return this.at;
   }
 
-  /** How much the worst trunk would be in the way with the camera `aside` of the player (m). */
-  private trouble(who: { x: number; z: number }, yaw: number, aside: number, boom: number): number {
-    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
-    let most = 0;
-    for (const t of this.blocks) {
-      const [x, z] = [t.x - who.x, t.z - who.z];
-      if (Math.abs(x) > 8 || Math.abs(z) > 8) continue;
-      const ahead = -x * sin - z * cos;
-      if (ahead > AHEAD || ahead < -boom) continue;
-      const line = x * cos - z * sin;
-      // The line of sight runs from the camera's shoulder to the player, and on beside them.
-      const back = Math.min(1, Math.max(0, -ahead / boom));
-      const near = Math.max(0, Math.abs(line - aside * (0.5 + 0.5 * back)) - t.r);
-      const counts = Math.min(1, (AHEAD - ahead) / (AHEAD - FULL));
-      most = Math.max(most, counts * Math.max(0, 1 - near / ROOM));
+  /** The best way through the next steps, worked out from its end; returns how fast to start (rad/s). */
+  private plan(who: { x: number; z: number }, yaw: number, boom: number, aside: number): number {
+    const home = Math.max(-AROUND, Math.min(AROUND, -2.5 * this.at));
+    const reach = boom + 2 + Math.hypot(this.pace.x, this.pace.z) * STEPS * STEP;
+    const near = this.blocks.filter((b) => Math.hypot(b.x - who.x, b.z - who.z) < reach);
+    if (!near.length) return home;
+    const notches = Math.round(ROUND / NOTCH);
+    const offs = Array.from({ length: 2 * notches + 1 }, (_, i) => (i - notches) * NOTCH);
+    const far = Math.floor((AROUND * STEP) / NOTCH + 1e-6);
+    let any = false;
+    let after = offs.map(() => 0);
+    for (let n = STEPS; n >= 1; n--) {
+      const by = n * STEP;
+      const [x, z] = [who.x + this.pace.x * by, who.z + this.pace.z * by];
+      const here = offs.map((a) => {
+        const bad = this.covered(near, x, z, yaw + this.pace.yaw * by + a, boom, aside);
+        any ||= bad > 0;
+        return COVERS * bad + OFF * Math.abs(a);
+      });
+      const best = here.map((cost, i) => {
+        let least = Infinity;
+        for (let k = Math.max(0, i - far); k <= Math.min(offs.length - 1, i + far); k++)
+          least = Math.min(least, after[k]! + MOVES * ((k - i) / far) ** 2);
+        return cost + (n === STEPS ? 0 : least);
+      });
+      after = best;
     }
-    return most;
+    if (!any) return home;
+    // From where it is, between two notches, to the one that is best to be at in a step's time.
+    let [goal, least] = [0, Infinity];
+    for (let v = -6; v <= 6; v++) {
+      const speed = (AROUND * v) / 6;
+      const to = (this.at + speed * STEP) / NOTCH + notches;
+      if (to < 0 || to > offs.length - 1) continue;
+      const i = Math.min(offs.length - 2, Math.floor(to));
+      const then = after[i]! + (after[i + 1]! - after[i]!) * (to - i);
+      const cost = then + MOVES * (v / 6) ** 2;
+      if (cost < least - 1e-9) [goal, least] = [speed, cost];
+    }
+    return goal;
+  }
+
+  /** How much trunks are in the way between the player and a camera that looks along `yaw` (0..). */
+  private covered(
+    near: readonly Block[],
+    x: number,
+    z: number,
+    yaw: number,
+    boom: number,
+    aside: number,
+  ): number {
+    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    const [bx, bz] = [boom * sin + aside * cos, boom * cos - aside * sin];
+    const all = bx * bx + bz * bz;
+    let sum = 0;
+    for (const t of near) {
+      const [ax, az] = [t.x - x, t.z - z];
+      // Someone runs up against it: they will come round it, and nobody knows on which side.
+      if (Math.hypot(ax, az) < t.r + 0.3) continue;
+      const on = Math.min(1, Math.max(0, (ax * bx + az * bz) / all));
+      const gap = Math.hypot(ax - bx * on, az - bz * on) - t.r;
+      if (gap < TIGHT) sum += 1;
+      else if (gap < ROOM) sum += 0.3 * ((ROOM - gap) / (ROOM - TIGHT)) ** 2;
+    }
+    return sum;
+  }
+
+  /** Takes it out of where the camera is and where it looks, as `Rise.without` does. */
+  without(
+    eye: { x: number; z: number },
+    dir: { x: number; z: number },
+    who: { x: number; z: number },
+  ): void {
+    if (this.at === 0) return;
+    const [s, c] = [Math.sin(-this.at), Math.cos(-this.at)];
+    const turn = (v: { x: number; z: number }, x: number, z: number) => {
+      const [a, b] = [v.x - x, v.z - z];
+      v.x = x + a * c + b * s;
+      v.z = z - a * s + b * c;
+    };
+    turn(eye, who.x, who.z);
+    turn(dir, 0, 0);
   }
 }

@@ -1052,19 +1052,22 @@ export function createGameScene({
         const mirrored =
           inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
         cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
-        if (trial && !aiming)
-          cameraInput.side = trial.shoulder(local, look.yaw, cameraInput.side, camera.rig, {
+        if (trial) {
+          // Round the player for a trunk, over them for a tent: they stay where they are in the picture.
+          const { side } = cameraInput;
+          cameraInput.yaw += trial.round(local, look.yaw, side, camera.rig, {
             walking,
-          }) as 1 | -1;
-        if (trial)
+            calm: !aiming,
+          });
           cameraInput.pitch -= trial.rise(
             local,
-            look.yaw,
+            cameraInput.yaw,
             look.pitch,
-            cameraInput.side,
+            side,
             camera.rig,
             aiming,
           );
+        }
         camera.update(cameraInput, dt);
         // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
         // line meets the ground far ahead (#273). The local beam and the aim sent to the authority
