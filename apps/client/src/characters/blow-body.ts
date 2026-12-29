@@ -171,6 +171,8 @@ const FURTHEST = 0.975;
 const HIPS_MOST = 0.42;
 /** A fist on the walk plants the feet, and lunges, for whoever is further off than this (m). */
 const LUNGES_FROM = 0.8;
+/** Stood still for so long it no longer makes off (s). */
+const MAKES_OFF = 0.25;
 /** Walking backwards the hips come along again no faster than this after it (m/s). */
 const COMES_ALONG = 2;
 /** ... the back bends so far further to reach one the hips may not go back to (rad) ... */
@@ -522,13 +524,15 @@ export class BlowBody {
   /** It stood over its feet as this blow took it over, not thrown back or bent by one it took. */
   wasUpright = true;
 
-  /** It moves away from whom it strikes at, whichever way it still faces. */
-  private makesOff(clock: BlowClock, real: number): boolean {
+  /** It moves away from whom it strikes at, whichever way it still faces; a pause does not count. */
+  private walksOff(clock: BlowClock, real: number): boolean {
     const them = clock.trunk ?? clock.passes ?? clock.nearest;
     const far = this.went.length();
-    if (!them || real <= 0 || far < STANDS_AT * real) return false;
+    this.paused = far < STANDS_AT * real ? this.paused + real : 0;
+    if (!them || this.paused > MAKES_OFF) return (this.leaves = false);
+    if (this.paused > 0 || real <= 0) return this.leaves;
     v.setFromMatrixPosition(them.hips.matrixWorld).sub(here).setY(0).normalize();
-    return this.went.dot(v) < -0.5 * far;
+    return (this.leaves = this.went.dot(v) < 0);
   }
 
   /** The share of the legs it has. */
@@ -561,12 +565,13 @@ export class BlowBody {
     if (real > 0) this.backs = on < -STANDS_AT * real;
     this.gone = this.backs ? this.gone - on : 0;
     this.wasAt.copy(here);
+    const leaves = clock ? this.walksOff(clock, real) : false;
     if (clock && clock.left > 0) this.heads = clock.turns;
     if (clock && clock.id !== this.id) {
       this.id = clock.id;
       this.row = ROWS.get(clock.motion) ?? null;
-      // (Whoever makes off from them has a jab over the shoulder for them, whatever it would be.)
-      if (this.row?.plan.bare && this.makesOff(clock, real)) this.row = ROWS.get('jab')!;
+      // (Whoever makes off from them has a jab for them, whatever it would be.)
+      if (this.row?.plan.bare && leaves) this.row = ROWS.get('jab')!;
       if (this.row) this.holds(this.row.plan.bare === true);
       // (Straight out of the hit pause: it has stood still, and sets off again as out of any.)
       if (this.on && this.since === 0)
@@ -839,6 +844,9 @@ export class BlowBody {
   /** Where it was a frame ago. */
   private readonly wasAt = new Vector3();
   private readonly went = new Vector3();
+  /** It makes off from them, and how long it has stood still since (s). */
+  private leaves = false;
+  private paused = 0;
   /** Which way whom it strikes stands (rad): the feet step round to it. */
   private faces = 0;
   /** How much further round than that they have to go, for the body has yet to turn to it (rad). */
