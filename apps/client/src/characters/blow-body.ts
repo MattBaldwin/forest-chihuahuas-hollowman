@@ -90,6 +90,8 @@ const STAYS = 2.4;
 const SHIFTS = 0.62;
 /** Where along the stick it lands (m short of its end), and from a person's bones to their skin (m). */
 const LOOKS = 3;
+/** From so long before it lands (s) it is aimed under the head of one who is bent double. */
+const DUCKS = 0.15;
 /**
  * A hit stops the stick, not the body behind it: in the pause it presses on, so far (m, rad) and in so
  * long (s), elbow and wrist giving way; and lets go again as the blow goes on (s).
@@ -208,7 +210,7 @@ const TUCKS = {
   lands: 0.02,
   /** How fast it goes up there and comes down (a share per second). */
   at: 60,
-  up: 12,
+  up: 10,
   down: 10,
 };
 /** In the hit pause the stick stays on them as the legs walk on, so far round, this fast (rad, rad/s) ... */
@@ -305,6 +307,8 @@ const SLOWEST = 0.5;
 const CATCHES_UP = 16;
 /** Struck in a blow of its own, the body gives under it, and hand and stick are back on their way in so long (s). */
 const STEADIES = 0.07;
+/** ... and give with the bent body again over so long: at once, they hopped 0.7 m to where it had them (s). */
+const LETS_GIVE = 0.2;
 
 /** The hand rolls about the stick no faster than this (rad/s). */
 const ROLLS_AT = 14;
@@ -487,6 +491,8 @@ export class BlowBody {
     if (clock && clock.id !== this.id) {
       this.id = clock.id;
       this.row = ROWS.get(clock.motion) ?? null;
+      // (Straight out of the hit pause: it has stood still, and sets off again as out of any.)
+      if (this.on && this.since === 0) for (let i = 0; i < N; i++) this.dx[i]! *= COMES_OFF;
       this.since = -1;
       this.wide = 0;
       this.beside = 0;
@@ -1004,7 +1010,10 @@ export class BlowBody {
       // (But never over the head of one who is bent lower than that.)
       if (comes !== 0) {
         const chest = this.hipsAt.y + WALKS_HIGH * (1 - this.legs);
-        aim.y = Math.max(aim.y, trunk ? Math.min(chest, high.y - here.y - UNDER_HEAD) : chest);
+        const over = trunk ? Math.max(0, chest - (high.y - here.y - UNDER_HEAD)) : 0;
+        // (One who ducks in a blow of his own may be up again by then: it counts the more the nearer.)
+        const near = Math.max(0, Math.min(1, 1 - clock.left / DUCKS));
+        aim.y = Math.max(aim.y, chest - over * near);
       }
     }
     // The hips take up what an arm at ease does not reach.
@@ -1604,7 +1613,7 @@ export class BlowBody {
    */
   steady(dt: number, bent: boolean): void {
     const strikes = this.row !== null && this.since < this.through;
-    this.sure += Math.max(-dt / STEADIES, Math.min(dt / STEADIES, (strikes ? 1 : 0) - this.sure));
+    this.sure += Math.max(-dt / LETS_GIVE, Math.min(dt / STEADIES, (strikes ? 1 : 0) - this.sure));
     if (!bent || !this.on || this.sure <= 0) return;
     const { right } = this.bones;
     const k = this.sure * this.sure * (3 - 2 * this.sure);
