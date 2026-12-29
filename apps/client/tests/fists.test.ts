@@ -5,7 +5,7 @@
  * the arm is in again right after it, and the hand with the light stays at the body.
  */
 import { BODY_FRAMES, DEFAULT_APPEARANCE } from '@fch/protocol';
-import { PropertyBinding, Vector3 } from 'three';
+import { type Object3D, PropertyBinding, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 import { fromSkin } from './fixtures/skin-depth';
@@ -101,7 +101,12 @@ async function play(c: (typeof CASES)[number], fps: number) {
 }
 
 /** Walks on `way` (rad from straight at them) and strikes: how far off its hits the knuckles are. */
-async function passes(ahead: number, way: number, taps: readonly number[]) {
+async function passes(
+  ahead: number,
+  way: number,
+  taps: readonly number[],
+  look?: (me: Object3D, picture: number) => void,
+) {
   const fps = 30;
   const stage = await fightStage({
     foe: 'enemy.hollowed',
@@ -143,6 +148,7 @@ async function passes(ahead: number, way: number, taps: readonly number[]) {
     const seen = stage.seen();
     seen.find((s) => s.id === stage.me)!.view.character!.weaponAt(1, tip);
     const them = seen.find((s) => s.id !== stage.me);
+    look?.(seen.find((s) => s.id === stage.me)!.view.root, f);
     if (shows && them) {
       const { body } = them.view.character!;
       off.push(Math.min(fromSkin(tip, body), fromSkin(last, body)));
@@ -179,6 +185,22 @@ describe('a blow of the fist', () => {
       expect(here.length).toBeGreaterThan(8);
       expect(Math.max(...here)).toBeLessThan(FAR);
       off.push(...here);
+    });
+
+    // The blow took the way back for the way in, planted the feet and went 46 cm back to them. (It may lean in.)
+    it('does not pull whoever walks away from them back', async () => {
+      const hips = new Vector3();
+      for (const ahead of [0.9, 1.5])
+        for (const first of [0.5, 0.65]) {
+          let furthest = -Infinity;
+          await passes(ahead, Math.PI, [first, first + 0.35, first + 0.75], (me, f) => {
+            if (f < 0.4 * 30) return;
+            me.getObjectByName('Hips')!.getWorldPosition(hips);
+            furthest = Math.max(furthest, hips.z);
+            expect(furthest - hips.z, `picture ${f}, metres back`).toBeLessThan(0.15);
+          });
+          expect(furthest).toBeGreaterThan(2);
+        }
     });
 
     it('is on them, or all but, in nine hits of ten', () => {

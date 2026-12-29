@@ -1,4 +1,4 @@
-import { EnemyType, ItemType } from '@fch/content';
+import { ItemType } from '@fch/content';
 import { INPUT_BUTTON } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { idleCombat, stepCombat, type StaminaState } from '../src/combat/combat';
@@ -61,11 +61,8 @@ describe("a player's bare fists", () => {
     ]);
   });
 
-  it('take a Hollowed down in 13 blows, a stick in 9; at 35 health in 9 and 6', () => {
-    const { healthMax } = content.require(EnemyType, 'enemy.hollowed');
-    expect(
-      [healthMax, 35].map((h) => [fight(undefined, h).hits, fight('item.stick', h).hits]),
-    ).toEqual([
+  it('take 50 health down in 13 blows, a stick in 9; 35 in 9 and 6', () => {
+    expect([50, 35].map((h) => [fight(undefined, h).hits, fight('item.stick', h).hits])).toEqual([
       [13, 9],
       [9, 6],
     ]);

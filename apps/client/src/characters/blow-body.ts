@@ -171,6 +171,10 @@ const FURTHEST = 0.975;
 const HIPS_MOST = 0.42;
 /** A fist on the walk plants the feet, and lunges, for whoever is further off than this (m). */
 const LUNGES_FROM = 0.8;
+/** Walking backwards the hips come along again no faster than this after it (m/s). */
+const COMES_ALONG = 2;
+/** ... and a walk has the legs again at this rate (1/s). */
+const LETS_WALK = 5;
 /** A fist has no stick to make up for it. */
 const HIPS_AFTER_A_FIST = 0.6;
 const HIPS_LEAST = -0.24;
@@ -541,6 +545,11 @@ export class BlowBody {
     const faced = Math.atan2(-way.x, -way.z);
     const turns = Math.atan2(Math.sin(faced - this.faced), Math.cos(faced - this.faced));
     this.faced = faced;
+    this.root.getWorldPosition(v);
+    const on = v.sub(this.wasAt).dot(way);
+    if (real > 0) this.backs = on < -STANDS_AT * real;
+    this.gone = this.backs ? this.gone - on : 0;
+    this.root.getWorldPosition(this.wasAt);
     if (clock && clock.left > 0) this.heads = clock.turns;
     if (clock && clock.id !== this.id) {
       this.id = clock.id;
@@ -554,6 +563,9 @@ export class BlowBody {
       this.beside = 0;
       this.farRound = 0;
       this.farOff = 0;
+      this.gone = 0;
+      // (On a walk's legs they were where those had them.)
+      this.stayed = this.x[AHEAD]! * this.legs;
       this.left = Infinity;
       this.round = 0;
       this.hipsFrom = this.x[AHEAD]!;
@@ -588,7 +600,7 @@ export class BlowBody {
     const beside =
       (this.farRound > PLANTS_FROM || this.farOff > LUNGES_FROM) && this.since < this.through;
     const plants = beside ? 1 : 1 - walks;
-    const rate = beside ? PLANTS_AT : 12;
+    const rate = beside ? PLANTS_AT : this.backs && this.isBare ? LETS_WALK : 12;
     this.legs = began ? plants : this.legs + (plants - this.legs) * Math.min(1, rate * dt);
     if (beside && !this.planted) this.goesOut = true;
     this.planted = beside;
@@ -780,6 +792,12 @@ export class BlowBody {
     this.fresh = false;
     for (let i = 0; i < N; i++) led[i]! += (lands[i]! - row!.lands[i]! - led[i]!) * after;
     this.goOn(-left, dt - over);
+    // (Backing off, they stay behind for it evenly, and only slow down. All at once they went back.)
+    if (this.backs && this.isBare) {
+      const { stayed, gone } = this;
+      const share = gone / (gone + pace * left + 1e-6);
+      this.x[AHEAD] = stayed + (this.lands[AHEAD]! - stayed) * share;
+    }
     if (left > 0) return;
     this.since = 0;
     if (over > 0) this.comeBack(over);
@@ -800,6 +818,13 @@ export class BlowBody {
   private hipsGo = 0;
   /** How far off whom a fist goes for will be (m). */
   private farOff = 0;
+  /** It walks backwards, away from whom it faces: so far since the blow began (m). */
+  private backs = false;
+  private gone = 0;
+  /** How far ahead of the body the hips were drawn as it began (m). */
+  private stayed = 0;
+  /** Where it was a frame ago. */
+  private readonly wasAt = new Vector3();
   /** Which way whom it strikes stands (rad): the feet step round to it. */
   private faces = 0;
   /** How much further round than that they have to go, for the body has yet to turn to it (rad). */
@@ -907,6 +932,7 @@ export class BlowBody {
       const gone = Math.min(1, this.gapAge / lasts);
       const left = gone < 1 ? onward(gap[i]!, gapGoes[i]!, 0, lasts, gone) : 0;
       x[i] = to[i]! + led[i]! * aims + left;
+      if (i === AHEAD && this.backs && this.isBare) x[i] = Math.max(x[i]!, was - COMES_ALONG * dt);
       if (dt > 1e-6) dx[i] = (x[i]! - was) / dt;
     }
     // (Where the feet go is by where the hips will be.)
@@ -1072,7 +1098,8 @@ export class BlowBody {
     }
     // The sim still carries the body on until then.
     const flat = Math.hypot(aim.x, aim.z);
-    const closes = Math.max(0, Math.min(flat - 0.7, pace * clock.left));
+    const walks = pace * clock.left;
+    const closes = this.backs ? -walks : Math.max(0, Math.min(flat - 0.7, walks));
     const d = Math.max(0.35, flat - closes);
     const round = Math.max(-0.9, Math.min(0.9, Math.atan2(-aim.x, -aim.z)));
     this.faces = round;
@@ -1217,7 +1244,11 @@ export class BlowBody {
     }
     const { hipsFrom, hipsGo } = this;
     const least = Math.max(HIPS_LEAST, hipsFrom - hipsGo);
-    const most = Math.min(HIPS_AFTER_A_FIST, hipsFrom + hipsGo);
+    // (Whoever walks away from them stops for it at most: it does not pull them back.)
+    const holds = this.backs
+      ? Math.max(0, hipsFrom) + this.gone + this.carried * clock.left
+      : Infinity;
+    const most = Math.min(HIPS_AFTER_A_FIST, hipsFrom + hipsGo, holds);
     const whole = (row!.plan.out ?? STRAIGHT) * this.reach + s;
     // (Where the shoulder is goes with the hips: it is found in a few goes.)
     for (let i = 0; i < 3; i++) {
