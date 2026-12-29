@@ -58,6 +58,7 @@ import type { CameraCollider } from '../../camera/camera-collider';
 import {
   type Block,
   GroundCollider,
+  Rise,
   type Going,
   HEAD_HIGH,
   LOOKS_OVER,
@@ -801,12 +802,11 @@ export class LookTrial {
   private hold(at: Placed, hold: Hold): void {
     const y = drawnHeight(at.x, at.z);
     // Tents and huts: what would hide a player from the waist up. No rock is that high.
-    // Over a tent the camera rises, and it only goes if it hides them even so.
+    // Over a tent the camera looks, and it never goes.
     if (!this.isBig(at, hold)) this.openings.prop(at, y, hold);
     else {
-      const over = hold[1] * at.size < LOOKS_OVER;
-      if (over) this.mounds.push(moundOf(at, y, hold));
-      this.openings.big(at, y, hold, over);
+      if (hold[1] * at.size < LOOKS_OVER) this.mounds.push(moundOf(at, y, hold));
+      else this.openings.big(at, y, hold);
     }
     if (hold[1] * at.size > 0.8 && Math.min(hold[0], hold[2]) * at.size > 0.5) {
       const off = this.isBig(at, hold) && hold[1] * at.size > HEAD_HIGH ? STAND_OFF : 0;
@@ -1709,9 +1709,51 @@ export class LookTrial {
     rig: { shoulder: number; distance: number; shoulderRate: number },
     going: Going,
   ): number {
+    this.calm = going.calm ?? true;
     if (!overShoulder()) return own;
     this.over ??= new Shoulder(this.stems());
     return this.over.side(who, yaw, own, T.ltTime.value, rig, going);
+  }
+
+  private calm = true;
+  private riser: Rise | null = null;
+  /**
+   * How much steeper than `pitch` the camera looks down (rad), to see the player over a tent behind
+   * them. Not while they aim or fight.
+   */
+  rise(
+    who: { x: number; y: number; z: number },
+    yaw: number,
+    pitch: number,
+    side: number,
+    rig: {
+      shoulder: number;
+      distance: number;
+      aimDistance: number;
+      pivotHeight: number;
+      viewPitch: number;
+    },
+    aiming: boolean,
+  ): number {
+    if (!overShoulder()) return 0;
+    this.riser ??= new Rise(this.mounds, drawnHeight);
+    const [down, aside] = [-(pitch + rig.viewPitch), side * rig.shoulder];
+    const boom = {
+      pivotHeight: rig.pivotHeight,
+      distance: aiming ? rig.aimDistance : rig.distance,
+    };
+    return this.riser.over(who, yaw, down, T.ltTime.value, boom, aside, this.calm && !aiming);
+  }
+
+  /** `eye` and `dir` as they would be without that. */
+  unrisen(
+    eye: Vector3,
+    dir: Vector3,
+    who: { x: number; y: number; z: number },
+    yaw: number,
+    rig: { pivotHeight: number },
+  ): void {
+    this.riser?.without(eye, dir, who, yaw, rig);
   }
 
   private readonly bare: (color: Color) => Material;

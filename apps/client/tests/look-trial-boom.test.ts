@@ -1,10 +1,11 @@
-import { Object3D } from 'three';
+import { Object3D, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   ABOVE,
   boomOver,
   GroundCollider,
   moundOf,
+  Rise,
   Shoulder,
   SLIDES,
 } from '../src/scenes/look-trial/boom';
@@ -63,34 +64,62 @@ it('looking up, keeps the camera above the drawn ground, and moves it evenly', (
   expect(held).toBeGreaterThan(1000);
 });
 
-it('rises gently over a tent that stands behind the player, at its full distance', () => {
+it('looks over a tent behind the player: they stay where they are in the picture', () => {
   let now = 0;
   const mound = moundOf({ x: 0, z: 0, yaw: 0, size: 1 }, 0, [1.7, 1.9, 1.2]);
-  const camera = new ThirdPersonCamera();
-  camera.setAspect(9 / 19.5);
-  camera.setCollider(
-    new GroundCollider(
-      null,
-      () => 0,
-      () => now,
-      [mound],
-    ),
-  );
-  let [last, most, over, near] = [NaN, 0, Infinity, Infinity];
-  for (let i = 0; i < 240; i++) {
-    now += 1 / 30;
-    const yaw = (i / 120) * Math.PI;
-    const at = { focus: { x: 0, y: 0, z: -3.4 }, yaw, pitch: 0, aiming: false, side: 1 as const };
-    const { x, y, z } = camera.update(at, 1 / 30);
-    if (i > 30)
-      [most, near] = [Math.max(most, Math.abs(y - last)), Math.min(near, camera.boomLength)];
-    if (Math.abs(x) < 1.7 && Math.abs(z) < 1.2) over = Math.min(over, y);
-    last = y;
+  for (const aspect of [9 / 19.5, 19.5 / 9]) {
+    const camera = new ThirdPersonCamera();
+    camera.setAspect(aspect);
+    camera.setCollider(
+      new GroundCollider(
+        null,
+        () => 0,
+        () => now,
+        [mound],
+      ),
+    );
+    const rise = new Rise([mound], () => 0);
+    const who = { x: 0, y: 0, z: -2.1 };
+    let [was, tilt, off, near, most] = [0, 0, Infinity, Infinity, 0];
+    const at: number[] = [];
+    now += 9;
+    for (let i = 0; i < 240; i++) {
+      now += 1 / 30;
+      const yaw = (i / 120) * Math.PI;
+      const down = -camera.rig.viewPitch;
+      const up = rise.over(who, yaw, down, now, camera.rig, camera.rig.shoulder);
+      const input = { focus: who, yaw, pitch: -up, aiming: false, side: 1 as const };
+      const { x, y, z } = camera.update(input, 1 / 30);
+      camera.camera.updateMatrixWorld(true);
+      if (i > 30) tilt = Math.max(tilt, Math.abs(up - was) * 30);
+      was = up;
+      if (i < 30) continue;
+      most = Math.max(most, up);
+      off = Math.min(off, y - mound.top(x, z, -9));
+      near = Math.min(near, camera.boomLength);
+      at.push(new Vector3(0, 1.1, who.z).project(camera.camera).y);
+      // Beam and crosshair go where the player looks, as if there were no tent.
+      const [eye, dir] = [new Vector3(x, y, z), camera.camera.getWorldDirection(new Vector3())];
+      rise.without(eye, dir, who, yaw, camera.rig);
+      camera.camera.rotation.x += up;
+      camera.camera.updateMatrixWorld(true);
+      expect(dir.distanceTo(camera.camera.getWorldDirection(new Vector3()))).toBeLessThan(1e-6);
+      expect(eye.y).toBeCloseTo(camera.rig.pivotHeight + camera.boomLength * Math.sin(down), 1);
+    }
+    expect(most).toBeGreaterThan(aspect < 1 ? 0.1 : 0.2);
+    expect(most).toBeLessThan(0.75);
+    expect(tilt).toBeLessThan(1.5);
+    expect(off).toBeGreaterThan(0.2);
+    expect(near).toBeGreaterThan(3);
+    // Of the picture's height, up and down together.
+    expect((Math.max(...at) - Math.min(...at)) / 2).toBeLessThan(0.12);
+    // Whoever takes aim has their own view back at once, but for what keeps the lens off the canvas.
+    for (let i = 0; i < 15; i++) {
+      now += 1 / 30;
+      was = rise.over(who, 0, 0, now, camera.rig, camera.rig.shoulder, false);
+    }
+    expect(was).toBeLessThan(0.2);
   }
-  expect(over).toBeLessThan(Infinity);
-  expect(over).toBeGreaterThan(1.95);
-  expect(most).toBeLessThan(0.1);
-  expect(near).toBeGreaterThan(3);
 });
 
 it('turns past a tent without hopping onto it', () => {

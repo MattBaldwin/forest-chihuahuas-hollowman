@@ -11,14 +11,15 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { QUALITY_PRESETS } from '../src/engine/quality';
-import { GroundCollider, type Mound } from '../src/scenes/look-trial/boom';
+import { GroundCollider, type Mound, Rise } from '../src/scenes/look-trial/boom';
 import { type Openings, OPENINGS } from '../src/scenes/look-trial/openings';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { WOOD } from '../src/scenes/look-trial/steer';
 
 /**
  * What the follow camera does round the things too big to see past (#315): tents, tarps, huts. It
- * rises over them or they go, it never comes nearer for them, and nothing on the screen jumps.
+ * looks over them or, if they are huts, they go; it never comes nearer for them, and nothing on the
+ * screen jumps.
  * The game's own camera is walked and turned round every kind of them, a thirtieth of a second at a
  * time. `TRACE=file.json` keeps its distance, frame by frame, for a drawing of it.
  */
@@ -141,14 +142,18 @@ function follow(route: readonly Frame[], aspect: number, props: Mesh[], at: Slab
   const camera = new ThirdPersonCamera();
   camera.setAspect(aspect);
   camera.setCollider(new GroundCollider(null, drawnHeight, () => now, trial.mounds));
+  const rise = new Rise(trial.mounds, drawnHeight);
   now += 9;
   const out = Array.from({ length: OPENINGS }, () => new Vector3());
   const ray = new Raycaster();
   const step = ([x, z, yaw, pitch]: Frame, i: number) => {
     now += STEP;
     const y = drawnHeight(x, z);
+    const { rig } = camera;
+    const down = -(pitch + rig.viewPitch);
+    const up = rise.over({ x, y, z }, yaw, down, now, rig, rig.shoulder);
     const from = new Vector3().copy(
-      camera.update({ focus: { x, y, z }, yaw, pitch, aiming: false, side: 1 }, STEP),
+      camera.update({ focus: { x, y, z }, yaw, pitch: pitch - up, aiming: false, side: 1 }, STEP),
     );
     const half = Math.atan(aspect * Math.tan((camera.camera.fov * Math.PI) / 360));
     trial.openings.update(from, now, out, { x, y: y + 1.1, z }, half);
@@ -157,7 +162,9 @@ function follow(route: readonly Frame[], aspect: number, props: Mesh[], at: Slab
     const away = to.length();
     ray.set(from, to.normalize());
     ray.far = away;
-    return { away, hidden: i % 3 === 0 && !gone && ray.intersectObjects(props).length > 0 };
+    const hidden = i % 3 === 0 && !gone && ray.intersectObjects(props).length > 0;
+    const roof = trial.mounds.reduce((h, m) => Math.max(h, m.top(from.x, from.z, -99)), -99);
+    return { away, hidden, up, off: from.y - roof };
   };
   // It has stood there for a while.
   for (let i = 0; i < 40; i++) step(route[0]!, 1);
@@ -193,7 +200,7 @@ describe('the camera round what is too big to see past', () => {
     for (const [shape, aspect] of Object.entries(SHAPES))
       it(`keeps the player in sight and never jumps: ${name}, ${shape}`, () => {
         const props = drawnAt(slab);
-        let [frames, hidden, most, trembles, near] = [0, 0, 0, 0, Infinity];
+        let [frames, hidden, most, trembles, near, off, tilt] = [0, 0, 0, 0, Infinity, Infinity, 0];
         let n = 0;
         for (const route of routes(slab)) {
           const run = follow(route, aspect, props, slab);
@@ -204,12 +211,16 @@ describe('the camera round what is too big to see past', () => {
           run.forEach((f, i) => {
             frames++;
             near = Math.min(near, f.away);
+            off = Math.min(off, f.off);
+            if (i) tilt = Math.max(tilt, Math.abs(f.up - run[i - 1]!.up) / STEP);
             if (f.hidden) hidden++;
             if (i) most = Math.max(most, Math.abs(Math.log(f.away / run[i - 1]!.away)));
           });
         }
         expect((3 * hidden) / frames, 'share of frames with the player hidden').toBeLessThan(0.005);
         expect(near, 'how near the camera comes').toBeGreaterThan(1.8);
+        expect(off, 'how near the lens comes to a roof').toBeGreaterThan(0.1);
+        expect(tilt, 'how fast it tilts (rad/s)').toBeLessThan(1.5);
         expect(most, 'most a figure grows or shrinks in one frame').toBeLessThan(0.13);
         // Out, in and out again within a quarter of a second.
         expect(trembles, 'trembles').toBe(0);
