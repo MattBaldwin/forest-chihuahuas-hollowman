@@ -26,8 +26,12 @@ const STRIKES = 0.17;
 const GOES_THROUGH = 0.12;
 /** The picture of contact stands for so long (s). */
 const HIT_PAUSE = 0.1;
-/** The upper arm (degrees), likewise. */
-const ARM = 36;
+/**
+ * The upper arm (degrees), likewise. Inside a blow it was held to 24 too, and that cost the load its
+ * depth: the arm swings on from the chest as the recorded one does (up to 57). The most it takes is 35.
+ */
+const ARM_IN_A_BLOW = 36;
+const ARM_BETWEEN = 24;
 /** As a blow lands the hips are over the line from foot to foot, or no further than this from it (m). */
 const OFF_ITS_FEET = 0.2;
 /** ... and the feet no further from one another (m): a lunge, not the splits. */
@@ -91,8 +95,18 @@ async function play(scene: Scene, fps: number) {
     fps,
     ...(scene.foe ? { foe: scene.foe } : {}),
   });
-  const worst = { tip: 0, between: 0, arm: 0, twist: 0, jerk: 0, jerkBetween: 0, off: 0, apart: 0 };
-  const goes: { t: number; tip: number; jerk: number }[] = [];
+  const worst = {
+    tip: 0,
+    between: 0,
+    arm: 0,
+    armBetween: 0,
+    twist: 0,
+    jerk: 0,
+    jerkBetween: 0,
+    off: 0,
+    apart: 0,
+  };
+  const goes: { t: number; tip: number; jerk: number; arm: number }[] = [];
   let speed: Vector3 | null = null;
   const contacts: number[] = [];
   const landed: { touches: boolean; pictures: number }[] = [];
@@ -131,9 +145,9 @@ async function play(scene: Scene, fps: number) {
     if (before && me.action !== 'DODGE') {
       const now = tip.clone().sub(before.tip);
       const jerk = speed ? (now.distanceTo(speed) * fps) / 60 : 0;
-      goes.push({ t: f / fps, tip: (now.length() * fps) / 60, jerk });
+      const turns = (((arm.angleTo(before.arm) * 180) / Math.PI) * fps) / 60;
+      goes.push({ t: f / fps, tip: (now.length() * fps) / 60, jerk, arm: turns });
       speed = now;
-      worst.arm = Math.max(worst.arm, (((arm.angleTo(before.arm) * 180) / Math.PI) * fps) / 60);
     }
     if (swing && !scene.walks && me.action === 'LIGHT_ATTACK') {
       const across = place('UpperArm.R').sub(place('UpperArm.L', p));
@@ -173,8 +187,10 @@ async function play(scene: Scene, fps: number) {
     before = { tip, arm, phase };
   }
   stage.dispose();
-  for (const { t, tip, jerk } of goes) {
+  for (const { t, tip, jerk, arm } of goes) {
     const strikes = contacts.some((c) => t > c - STRIKES && t < c + HIT_PAUSE + GOES_THROUGH);
+    if (strikes) worst.arm = Math.max(worst.arm, arm);
+    else worst.armBetween = Math.max(worst.armBetween, arm);
     if (strikes) worst.tip = Math.max(worst.tip, tip);
     else worst.between = Math.max(worst.between, tip);
     if (contacts.some((c) => t > c - 0.02 && t < c + HIT_PAUSE + 0.03)) continue;
@@ -194,7 +210,8 @@ describe('a blow is one motion from the feet', () => {
       expect(worst.jerkBetween, 'change of speed between').toBeLessThan(JERK_BETWEEN);
       expect(worst.apart, 'foot from foot').toBeLessThan(APART);
       expect(worst.off, 'hips beyond the feet').toBeLessThan(OFF_ITS_FEET);
-      expect(worst.arm, 'arm').toBeLessThan(ARM);
+      expect(worst.arm, 'arm in a blow').toBeLessThan(ARM_IN_A_BLOW);
+      expect(worst.armBetween, 'arm between blows').toBeLessThan(ARM_BETWEEN);
       expect(worst.twist, 'chest against feet').toBeLessThan(TWIST);
     });
 
