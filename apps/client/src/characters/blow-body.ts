@@ -450,7 +450,8 @@ export class BlowBody {
     const free = soon < AS_GOOD_AS ? 0 : soon;
     let left = !clock.at ? free : clock.left > 0 ? waits : 0;
     // (Nor does it leap when the word comes early: it catches up over the next pictures.)
-    if (left > CATCHES_UP) left = Math.max(left, this.left < Infinity ? this.left - FASTEST * dt : 0);
+    if (left > CATCHES_UP)
+      left = Math.max(left, this.left < Infinity ? this.left - FASTEST * dt : 0);
     // (It lands between two pictures, and is already through in this one.)
     const over = clock.at || left > 0 ? 0 : Math.max(0, Math.min(dt, dt - this.left));
     this.left = left;
