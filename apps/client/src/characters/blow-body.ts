@@ -99,6 +99,8 @@ const LETS_GO = 0.14;
 const COMES_OFF = 0.35;
 /** ... a fist at this one: it snaps back. */
 const SNAPS_OFF = 1;
+/** ... and the arm is in again in no more than this, whatever comes next (s). */
+const PULLS_IN = 0.1;
 const GETS_GOING = 0.06;
 /** It is back on guard so long after it has gone through (s), and stays there so long. */
 const COMES_BACK = 0.36;
@@ -875,12 +877,14 @@ export class BlowBody {
   private goOn(t: number, dt: number): void {
     const { x, dx, gap, gapGoes, to, led } = this;
     this.gapAge += dt;
-    const u = Math.min(1, this.gapAge / this.gapLasts);
+    const inFirst = Math.min(PULLS_IN, this.gapLasts);
     this.recorded(t);
     const aims = this.aims(t);
     for (let i = 0; i < N; i++) {
       const was = x[i]!;
-      const left = u < 1 ? onward(gap[i]!, gapGoes[i]!, 0, this.gapLasts, u) : 0;
+      const lasts = i === ARM_OUT && this.isBare ? inFirst : this.gapLasts;
+      const gone = Math.min(1, this.gapAge / lasts);
+      const left = gone < 1 ? onward(gap[i]!, gapGoes[i]!, 0, lasts, gone) : 0;
       x[i] = to[i]! + led[i]! * aims + left;
       if (dt > 1e-6) dx[i] = (x[i]! - was) / dt;
     }

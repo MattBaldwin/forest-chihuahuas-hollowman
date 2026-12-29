@@ -1068,7 +1068,8 @@ export class CharacterView {
     this.sincePause += dt;
     if (this.frozen > 0) {
       this.frozen -= dt;
-      dt = 0;
+      // (A fist is off them in the very picture the pause ends in.)
+      dt = this.blows?.bare === true ? Math.max(0, -this.frozen) : 0;
     }
     this.dodge?.watch(input, this.swings?.playing);
     const layer = this.updateCombatLayer(input, dt, real);
@@ -1357,6 +1358,7 @@ export class CharacterView {
       input.mode !== 'AIRBORNE' &&
       (action === 'NONE' ||
         action === 'LIGHT_ATTACK' ||
+        (action === 'HEAVY_ATTACK' && !!swings.blow && this.strikesWhole(swings.blow.motion)) ||
         (action === 'STAGGER' && ((swings.playing && blows.landsNext) || owes)));
     const was = blows.active;
     if (!free) {
