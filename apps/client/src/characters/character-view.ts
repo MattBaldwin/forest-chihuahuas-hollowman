@@ -760,18 +760,18 @@ export class CharacterView {
     return null;
   }
 
-  /** The nearest who stands before it once it has turned by `turns`, whether a blow reaches or not. */
-  private trunkAhead(turns: number): Trunk | null {
+  /** The nearest about it, in reach or not; `ahead` is the least cosine to where it faces. */
+  private trunkNear(ahead: number): Trunk | null {
     if (!this.bodiesNear) return null;
     const { x, z } = this.root.getWorldPosition(dueAt);
-    way.set(-Math.sin(turns), 0, -Math.cos(turns)).transformDirection(this.root.matrixWorld);
+    way.set(0, 0, -1).transformDirection(this.root.matrixWorld);
     let least = AHEAD_WITHIN;
     let best: Trunk | null = null;
     const near = this.bodiesNear();
     for (let i = 0; i < near.length; i++) {
       const b = near[i]!;
       const d = Math.hypot(b.x - x, b.z - z);
-      if (!b.trunk || d >= least || (b.x - x) * way.x + (b.z - z) * way.z < 0.6 * d) continue;
+      if (!b.trunk || d >= least || (b.x - x) * way.x + (b.z - z) * way.z < ahead * d) continue;
       least = d;
       best = b.trunk;
     }
@@ -1361,9 +1361,12 @@ export class CharacterView {
         trunk: Trunk | null;
         due: number | undefined;
         passes: Trunk | null | undefined;
+        nearest: Trunk | null | undefined;
       };
       c.trunk = this.trunkOf(swings.at);
-      c.passes = clock.at ? null : this.trunkAhead(clock.turns);
+      c.passes = clock.at ? null : this.trunkNear(0.6);
+      // (With somebody before it, it will be at them.)
+      c.nearest = clock.at || c.passes ? null : this.trunkNear(-1);
       c.due = undefined;
       if (this.due && swings.landedOn) {
         const at = this.root.worldToLocal(this.due.hips.getWorldPosition(dueAt));

@@ -323,8 +323,10 @@ export interface BlowClock {
   /** The body has yet to turn by so much to face it (rad). */
   readonly turns: number;
   readonly trunk: Trunk | null;
-  /** At nobody: who stands where it turns to, out of reach as yet; none if left out. */
+  /** At nobody: who stands before it, just out of its reach; none if left out. */
   readonly passes?: Trunk | null | undefined;
+  /** At nobody as yet, and nobody before it: who stands nearest beside it; none if left out. */
+  readonly nearest?: Trunk | null | undefined;
 }
 
 export interface BlowBones {
@@ -622,23 +624,24 @@ export class BlowBody {
    */
   private tucks(clock: BlowClock | null, dt: number, pace: number): void {
     const comes = this.row?.plan.comes ?? 0;
-    // (Before the body has turned to them it is at nobody yet, and they stand there all the same.)
-    const turns = clock !== null && !clock.at && Math.abs(clock.turns) > PLANTS_FROM;
-    const trunk = clock?.at ? clock.trunk : turns ? clock.passes : null;
     let to = 0;
     if (clock && comes !== 0 && this.since < 0 && pace > STANDS_AT) {
       let distance = Infinity;
-      if (trunk) {
-        v.setFromMatrixPosition(trunk.hips.matrixWorld).sub(this.root.getWorldPosition(here));
-        // (Over one that is low it goes anyway.)
-        const stands = high.setFromMatrixPosition(trunk.head.matrixWorld).y - here.y > LIES_BELOW;
-        if (stands) distance = Math.hypot(v.x, v.z);
-      } else if (clock.at && clock.at.height === undefined) distance = clock.at.distance;
+      this.root.getWorldPosition(here);
+      if (clock.at) {
+        this.farRound = Math.max(this.farRound, Math.abs(this.wayTo(clock.at, clock.trunk)));
+        if (clock.at.height === undefined) distance = clock.at.distance;
+      } else if (clock.nearest) {
+        // (Until the word comes whom it is at, whoever stands there has to be kept clear of.)
+        v.setFromMatrixPosition(clock.nearest.hips.matrixWorld);
+        distance = Math.hypot(v.x - here.x, v.z - here.z);
+        v.setFromMatrixPosition(clock.nearest.head.matrixWorld);
+        if (v.y - here.y < LIES_BELOW) distance = Infinity;
+      }
       const near = Math.min(1, Math.max(0, (TUCKS.within - distance) / 0.4));
       if (near > 0) {
         // (How far round they were as it began: as the body turns to them the stick goes past them.)
-        const way = this.wayTo(clock.at, trunk ?? null);
-        if (clock.at) this.farRound = Math.max(this.farRound, Math.abs(way));
+        const way = this.wayTo(clock.at, clock.at ? clock.trunk : clock.nearest!);
         this.beside = Math.max(this.beside, -comes * way);
         const late = (clock.left - TUCKS.lands) / (TUCKS.lets - TUCKS.lands);
         const beside = (this.beside - TUCKS.from) / (TUCKS.full - TUCKS.from);
