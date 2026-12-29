@@ -64,8 +64,11 @@ describe('one blow at a time (#372)', () => {
     for (const seed of ['a', 'b', 'c']) {
       const all = fight(kind, RING, 20, seed);
       expect(all.most).toBe(1);
-      // Still more than one alone lands (14 in that time): a group stays a threat.
-      expect(all.hits).toBeGreaterThan(20);
+      // Still clearly more than one alone lands: a group stays a threat. As a share of what one
+      // lands, not a count, which follows the pace between blows (more than 20 where one landed
+      // 14 at 200 ms; the playable build's 900 ms gives one 8 or 9, #393).
+      const one = fight(kind, RING.slice(0, 1), 20, seed);
+      expect(all.hits).toBeGreaterThan((one.hits * 20) / 14);
     }
   });
 
