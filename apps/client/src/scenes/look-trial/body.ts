@@ -48,6 +48,8 @@ export function readBody(packed: ArrayBuffer): Body {
     joints: string[];
     eyes: number[][];
     rest: number[][];
+    parts?: [string, number][];
+    under?: number;
   };
   const n = head.vertices;
   let offset = 4 + length;
@@ -73,12 +75,16 @@ export function readBody(packed: ArrayBuffer): Body {
     geometry.setAttribute('skinWeight', new BufferAttribute(bytes(n * 4), 4, true));
   }
   geometry.setIndex(new BufferAttribute(new Uint16Array(buffer, offset, head.indices), 1));
+  // Skin under the clothes, which only a part that is cut off shows (`severed-parts.ts`).
+  if (head.under)
+    geometry.userData.under = new Uint16Array(buffer, offset + head.indices * 2, head.under);
   geometry.userData.full = head.full;
   geometry.userData.far = head.far;
   geometry.userData.least = head.least ?? 0;
   geometry.userData.eyes = head.eyes;
   geometry.userData.rest = head.rest;
   geometry.userData.joints = head.joints;
+  geometry.userData.parts = head.parts ?? [];
   geometry.setDrawRange(0, head.full);
   geometry.computeBoundingSphere();
   return { geometry, joints: head.joints };
