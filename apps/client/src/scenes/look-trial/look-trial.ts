@@ -379,6 +379,8 @@ export class LookTrial {
             cell: reach,
             reach,
             keep: this.keep,
+            // Where room is short, the plainest would else follow on the finest at once.
+            second: plain ? this.keep * 1.6 : 0,
             casters: [{ geometry: shade, material: m, depth: this.gaps }],
           },
         );
