@@ -105,7 +105,7 @@ const FLESH = 0.175;
 /** A blow from above lands this much higher (m). */
 const ABOVE = 0.1;
 /** ... and this far to the right of the neck (m). */
-const BESIDE = 0.12;
+const BESIDE = 0.135;
 /** The wrist's angle between arm and stick as a blow lands (rad). */
 const WRIST = 30 * D;
 /** The arm reaches between these shares of its length as it lands. */
@@ -114,6 +114,8 @@ const NEAREST = 0.64;
 const AT_EASE = 0.95;
 /** ... and go in with a blow no nearer than for an arm bent to this. */
 const BENT = 0.72;
+/** The shoulder is so far ahead of the hips as it lands (m), if the blow does not say. */
+const LEADS = 0.16;
 /** The hips are at least this far ahead for it, as long as it has room (m). */
 const CLOSE_BY = 0.08;
 const FURTHEST = 0.975;
@@ -127,15 +129,18 @@ const WIDE = 0.13;
 const STRIDES = 0.08;
 /** The ball of a foot lies this far ahead of its ankle (m). */
 const BALL = 0.14;
+/** The left foot comes through this far past the right one (m), but no further than this from the hips. */
+const CLEAR_OF = 0.24;
+const LEG_GOES = 0.55;
 /** The feet are no further apart than this (m), or the one behind comes after so fast (m/s). */
 const SPLITS = 1.05;
 const DRAGS_AT = 4;
 /** A foot in the air as a blow begins that needs it on the ground is there in (s). */
-const COMES_DOWN_IN = 0.034;
+const COMES_DOWN_IN = 0.05;
 /** A foot that comes through lands up to this much shorter in a long lunge (m). */
 const CARRIED = 0.24;
 /** The heel of the one behind comes round at (rad/s). */
-const COMES_ROUND_AT = 9;
+const COMES_ROUND_AT = 7;
 /** Slower than this (m/s) one foot is always on the ground. */
 const STANDS_AT = 0.5;
 /** Through several it goes round this fast (rad/s), so far past the last of them (rad), and keeps this much of its speed. */
@@ -160,10 +165,15 @@ const STEPS_ROUND = 0.6;
 const STEP = 0.17;
 const LIFT = 0.075;
 /** Past this far against the feet the chest turns them with it (rad), no faster than this (rad/s). */
-const PIVOTS_PAST = 42 * D;
+const PIVOTS_PAST = 36 * D;
 const PIVOTS_AT = 9;
 /** The foot that steps into a blow stands so long before it lands (s): the body strikes over it. */
 const DOWN_BY = 0.045;
+/** So long after a blow is through (s) the feet go back to guard. */
+const GATHERED = 0.25;
+/** Nearer than this (m) there is no way to go into a blow; and a foot this far past the other is in front. */
+const NO_WAY = 0.2;
+const IS_AHEAD = 0.25;
 /** Until so long after a blow is through (s) no foot moves for less than this (m). */
 const STANDS = 0.14;
 const STAYS_IN = 0.5;
@@ -183,7 +193,7 @@ const TRAILS = 0.72;
 
 /** Sent elsewhere in mid-step, it takes the time this speed needs; and comes up and down at this (m/s). */
 const STEPS_AT = 4;
-const STRIDES_AT = 6;
+const STRIDES_AT = 7;
 const LIFTS_AT = 2.4;
 /** The hips are thrown into a blow no faster than this from where they are (m/s, on the whole). */
 const THROWN_AT = 2.2;
@@ -408,10 +418,20 @@ export class BlowBody {
       this.round = 0;
       this.hipsFrom = this.x[AHEAD]!;
       this.hipsGo = THROWN_AT * Math.max(0.02, clock.left + dt);
-      // The foot that is to stand through it comes down at once, if it is on its way: the other one
-      // waits for it. (It never came, and the body was carried out over both.)
-      const stands = this.row ? 1 - this.row.plan.foot : 0;
-      this.stepping[stands] = Math.min(this.stepping[stands]!, COMES_DOWN_IN);
+      // On the way somewhere, a foot in the air as it begins is the one that comes through with it:
+      // there is no time to put it down and take the other. Else it comes down at once and stands.
+      const plans = this.row?.plan.foot ?? 0;
+      const stands = plans === 0 ? 1 : 0;
+      const flies = pace > STANDS_AT && this.stepping[stands]! > COMES_DOWN_IN;
+      // With no way to go the left one, in front from the guard, stays there and takes the weight: the
+      // other would only come up beside it. (The finisher steps through all the same.)
+      const stays = plans === 1 && !flies && pace * clock.left < NO_WAY && this.leads(stands);
+      this.steps = flies || stays ? stands : plans;
+      if (flies) {
+        this.strode = true;
+        const lands = Math.max(COMES_DOWN_IN, clock.left - DOWN_BY);
+        this.stepping[stands] = Math.min(this.stepping[stands]!, lands);
+      } else if (!stays) this.stepping[stands] = Math.min(this.stepping[stands]!, COMES_DOWN_IN);
       if (this.row) this.through = this.row.times.at(-1)!;
       if (!this.on) {
         began = true;
@@ -500,6 +520,8 @@ export class BlowBody {
   }
   /** Its first frame. */
   private fresh = false;
+  /** The foot that comes through with this blow. */
+  private steps: 0 | 1 = 0;
   private waits = false;
   /** There is somebody it is at. */
   private at = false;
@@ -722,7 +744,10 @@ export class BlowBody {
     lands[HIPS]! += round * 0.5;
     // Across, the stick's side meets their flank; from above, it comes down on the shoulder.
     const comes = row!.plan.comes;
-    if (comes === 0 && height === undefined) aim.y = Math.min(this.hipsAt.y + 0.62, aim.y + ABOVE);
+    if (height === undefined) {
+      const above = comes === 0 ? ABOVE : (row!.plan.above ?? 0);
+      aim.y = Math.min(this.hipsAt.y + 0.62 + (row!.plan.above ?? 0), aim.y + above);
+    }
     // The hips take up what an arm at ease does not reach.
     let s = this.length - SHORT_OF_END;
     const ease = this.reaches(AT_EASE, s);
@@ -731,7 +756,8 @@ export class BlowBody {
     let flank = comes === 0 ? BESIDE : comes * (FLESH + this.wide);
     // They go in with the blow as recorded as well, as long as the arm is not cramped by it.
     // (Close by it bends further before the hips give way for it.)
-    const room = near - 0.16;
+    const leads = height === undefined ? (row!.plan.leads ?? LEADS) : LEADS;
+    const room = near - leads;
     const out = room - this.reaches(row!.plan.bent ?? BENT, s);
     const close = Math.min(CLOSE_BY, room - this.reaches(BENT, s));
     // (The wrist gives before the body leans away, but for somebody chest to chest.)
@@ -739,11 +765,11 @@ export class BlowBody {
     const leans = comes === 0 || height !== undefined;
     const stays = leans ? HIPS_LEAST : Math.min(CLOSE_BY, HIPS_LEAST + (room - 0.5) * 1.4);
     const goes = Math.min(lands[AHEAD]!, Math.max(out, close, stays));
-    const needs = Math.max(goes, near - 0.16 - ease);
+    const needs = Math.max(goes, near - leads - ease);
     const ahead = Math.max(HIPS_LEAST, Math.min(HIPS_MOST, needs));
     lands[AHEAD] = Math.max(hipsFrom - hipsGo, Math.min(hipsFrom + hipsGo, ahead));
     // Too far for that: it is the end of the stick that catches them, on the near side.
-    const lacks = near - 0.16 - ease - lands[AHEAD]! - EASES;
+    const lacks = near - leads - ease - lands[AHEAD]! - EASES;
     if (lacks > 0) {
       const k = Math.min(1, lacks / (SHORT_OF_END + FLESH));
       s += (SHORT_OF_END - 0.02) * k;
@@ -1026,8 +1052,8 @@ export class BlowBody {
     }
     const going = this.since < 0;
     if (!going) this.strode = false;
-    if (going) this.front = this.row!.plan.foot;
-    else if (this.since > this.through + 0.25) this.front = 0;
+    if (going) this.front = this.steps;
+    else if (this.since > this.through + GATHERED) this.front = 0;
     for (let k = 0; k < 2; k++) {
       // The one that comes through goes first.
       const i = (k === 0 ? this.front : 1 - this.front) as 0 | 1;
@@ -1124,13 +1150,18 @@ export class BlowBody {
     // (Carried far by the sim it stretches less: the one behind is left back by so much more.)
     // (Nor is it a long stride to one so near that the hips stay back.)
     const plans = this.row?.lands[AHEAD] ?? 0;
-    const goesIn = plans > 0 ? Math.max(0, Math.min(1, this.to[AHEAD]! / plans)) : 1;
+    const goesIn = plans > 0 ? Math.sqrt(Math.max(0, Math.min(1, this.to[AHEAD]! / plans))) : 1;
     const strides =
       this.since < 0
         ? (this.row?.plan.strides ?? STRIDES) * goesIn -
           Math.min(CARRIED, this.carried * (this.row?.plan.shortens ?? 0))
         : 0;
-    const ahead = (i === this.front ? FRONT + strides : BACK) + this.to[AHEAD]! * 0.8 + further;
+    let ahead = (i === this.front ? FRONT + strides : BACK) + this.to[AHEAD]! * 0.8 + further;
+    if (this.since < 0 && i === this.front && this.steps === 0) {
+      // Coming through past the other one, it stands clear of it, as far as the leg goes.
+      const past = this.aheadOf(this.feet[1]) + this.x[AHEAD]! + CLEAR_OF;
+      ahead = Math.max(ahead, Math.min(past, this.to[AHEAD]! + further + LEG_GOES));
+    }
     out
       .set(i === 0 ? -WIDE : WIDE, 0, -ahead)
       .applyQuaternion(rootTurn)
@@ -1141,6 +1172,13 @@ export class BlowBody {
   private away(i: 0 | 1, further: number): number {
     this.spot(i, further, w);
     return Math.hypot(w.x - this.feet[i].x, w.z - this.feet[i].z);
+  }
+
+  /** Is foot `i` well in front of the other as they stand? */
+  private leads(i: 0 | 1): boolean {
+    if (!this.stood) return false;
+    this.root.getWorldQuaternion(rootTurn);
+    return this.aheadOf(this.feet[i]) - this.aheadOf(this.feet[1 - i]!) > IS_AHEAD;
   }
 
   private aheadOf(foot: Vector3): number {
