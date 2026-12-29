@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FightFraming, type FramingView } from '../src/camera/fight-framing';
 import { type CameraInput, ThirdPersonCamera } from '../src/camera/third-person-camera';
-import { PlayerInput } from '../src/input/player-input';
+import { ASSIST_CAMERA_FOLLOW, PlayerInput } from '../src/input/player-input';
 import { TICK_MS } from '@fch/protocol';
 
 /*
@@ -50,6 +50,7 @@ function fight(seed: number, aspect: number, fps: number) {
   const seen: CameraInput = { focus, yaw: 0, pitch: 0, aiming: false, side: 1, fighting: true };
   const turns: number[] = [];
   const presses: number[] = [];
+  const leans: number[] = [];
   let next = 0.4;
   let swings = -1;
   let ticks = 0;
@@ -69,7 +70,9 @@ function fight(seed: number, aspect: number, fps: number) {
     framing.watch(false, t < swings, 0);
     framing.group.begin(1 / fps);
     foes.forEach((f, k) => framing.group.see(k + 1, f, 1.75, k === at, false));
-    framing.lean(input.takeLean());
+    const lean = input.takeLean();
+    leans.push(lean);
+    framing.lean(lean);
     camera.framing(focus, input.state.look.yaw, view);
     input.turnView(framing.turn(view, input.state.look.yaw, focus, 0, 0, foes[at]!, 1 / fps));
     seen.yaw = input.state.look.yaw;
@@ -78,7 +81,7 @@ function fight(seed: number, aspect: number, fps: number) {
     turns.push(((input.state.look.yaw - before) / DEG) * (fps / 30));
   }
   input.dispose();
-  return { turns, presses, foes: foes.length };
+  return { turns, presses, foes: foes.length, leans };
 }
 
 describe.each([
@@ -87,9 +90,11 @@ describe.each([
 ] as const)('the view in a fight on the spot, the phone %s', (_, aspect) => {
   it('never jumps as a blow begins, whoever it goes to', () => {
     let followed = 0;
+    let leaned = 0;
     for (let seed = 0; seed < 48; seed++)
       for (const fps of [30, 60]) {
-        const { turns } = fight(seed, aspect, fps);
+        const { turns, leans } = fight(seed, aspect, fps);
+        leaned += leans.filter((l) => l !== 0).length;
         let last = 0;
         turns.forEach((by, i) => {
           const where = `fight ${seed}, ${fps} fps, picture ${i}`;
@@ -99,8 +104,14 @@ describe.each([
         });
         if (turns.some((by) => Math.abs(by) > 0.2)) followed++;
       }
-    // It still helps: it stands still in some, not in all.
-    expect(followed).toBeGreaterThan(20);
+    if (ASSIST_CAMERA_FOLLOW > 0) {
+      // It still helps: it stands still in some, not in all.
+      expect(followed).toBeGreaterThan(20);
+    } else {
+      // The playable build (#393, the owner: "fluid and not choppy"): a press turns the view by
+      // nothing at once; only the fight's framing brings it round, within the limits above.
+      expect(leaned).toBe(0);
+    }
   });
 
   it('follows the first blow of a chain, and not from blow to blow', () => {
