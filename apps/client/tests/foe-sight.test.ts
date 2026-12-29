@@ -1,6 +1,11 @@
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { foeCovered, sightBlocked, type SightWorld } from '../src/scenes/foe-sight';
+import {
+  foeCovered,
+  sightBlocked,
+  type SightShapes,
+  type SightWorld,
+} from '../src/scenes/foe-sight';
 
 /*
  * #397 blind review (10 sideways): the enemy diamond sat on a lantern's roof, its enemy behind
@@ -66,5 +71,36 @@ describe('the foe hidden from the camera (#397 blind review)', () => {
     expect(foeCovered(world(8), [], camera, head, middle)).toBe(false);
     const gone = lantern(1.3, false);
     expect(sightBlocked(world(null), [gone], camera, middle)).toBe(false);
+  });
+});
+
+describe("the look trial's own lanterns, trunks and tents (#397 blind review, 10 sideways)", () => {
+  const none: SightShapes = { balls: [], columns: [] };
+  const shapes = (s: Partial<SightShapes>): SightShapes => ({ ...none, ...s });
+  it('a lantern head between hides the head; with the middle in sight the foe still shows', () => {
+    const lantern = shapes({ balls: [{ x: 3, y: 1.65, z: 0, r: 0.3 }] });
+    expect(sightBlocked(world(null), [], camera, head, lantern)).toBe(true);
+    expect(sightBlocked(world(null), [], camera, middle, lantern)).toBe(false);
+    expect(foeCovered(world(null), [], camera, head, middle, lantern)).toBe(false);
+  });
+  it('a lantern head covering both hides the foe; one off to the side does not', () => {
+    const big = shapes({ balls: [{ x: 1.5, y: 1.4, z: 0, r: 0.45 }] });
+    expect(foeCovered(world(null), [], camera, head, middle, big)).toBe(true);
+    const aside = shapes({ balls: [{ x: 3, y: 1.4, z: 1.2, r: 0.3 }] });
+    expect(foeCovered(world(null), [], camera, head, middle, aside)).toBe(false);
+  });
+  it('a trunk hides it; a tent hides it only up to its top', () => {
+    const trunk = shapes({ columns: [{ x: 3, z: 0.1, r: 0.3 }] });
+    expect(foeCovered(world(null), [], camera, head, middle, trunk)).toBe(true);
+    const low = shapes({ columns: [{ x: 3, z: 0, r: 0.6, top: 1.2 }] });
+    expect(foeCovered(world(null), [], camera, head, middle, low)).toBe(false);
+    const tall = shapes({ columns: [{ x: 3, z: 0, r: 0.6, top: 2.5 }] });
+    expect(foeCovered(world(null), [], camera, head, middle, tall)).toBe(true);
+  });
+  it('not a column the camera stands in, nor one beyond the foe', () => {
+    const atCamera = shapes({ columns: [{ x: 0, z: 0, r: 0.4 }] });
+    expect(foeCovered(world(null), [], camera, head, middle, atCamera)).toBe(false);
+    const beyond = shapes({ columns: [{ x: 8, z: 0, r: 0.4 }] });
+    expect(foeCovered(world(null), [], camera, head, middle, beyond)).toBe(false);
   });
 });

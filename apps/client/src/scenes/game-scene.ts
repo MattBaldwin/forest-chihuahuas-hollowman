@@ -133,7 +133,7 @@ import { setPlayerBox, setTagSpot, tagSize } from '../state/tag-store';
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { quietInFight } from '../camera/fight-quiet';
-import { foeCovered } from './foe-sight';
+import { foeCovered, type SightShapes } from './foe-sight';
 import {
   createTargetMarker,
   RING_OUT,
@@ -219,6 +219,8 @@ export function createGameScene({
   let cameraWorld: CameraWorld | null = null;
   /** The loose props that can hide a foe from the camera (not in the camera world). */
   const sightProps: Object3D[] = [];
+  /** The look trial's own lanterns, trunks, tents and huts (it takes the plain scene's out). */
+  let sightShapes: SightShapes | null = null;
   let vegetation: VegetationView | null = null;
   /** The stylized look trial (#315, `?look=trial` in review builds): replaces the world as drawn. */
   let trial: LookTrial | null = null;
@@ -357,7 +359,14 @@ export function createGameScene({
     (body?.getObjectByName('Spine') ?? body?.getObjectByName('Hips') ?? head).getWorldPosition(
       sightMiddle,
     );
-    const covered = foeCovered(cameraWorld, sightProps, sightFrom, sightHead, sightMiddle);
+    const covered = foeCovered(
+      cameraWorld,
+      sightProps,
+      sightFrom,
+      sightHead,
+      sightMiddle,
+      sightShapes,
+    );
     setFoeMark({ ...spot, covered });
   };
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
@@ -1033,6 +1042,7 @@ export function createGameScene({
         // Single player's world has this place in it (`trialStamp`); a server's has not.
         drawn.stamped = (worldData.solids?.length ?? 0) > 0;
         camera.setCollider(drawn.boom(cameraCollider));
+        sightShapes = drawn.sightShapes();
         rigs = trial.player.dress(loadedRigs);
         views.lift = wilds.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
         gathering.lift = (x, z) => drawn.heightAt(x, z) - queries.heightAt(x, z);
@@ -1619,6 +1629,7 @@ export function createGameScene({
       if (cameraWorld) cameraCollider.detach(cameraWorld);
       cameraWorld?.dispose();
       cameraWorld = null;
+      sightShapes = null;
       gathering?.dispose();
       if (marker) {
         marker.mesh.removeFromParent();
