@@ -47,7 +47,8 @@ function sound({ position, normal, index }: Raw): number[] {
 /**
  * Writes `src/scenes/look-trial/<name>.bin`, read by `body.ts`: quantized blocks, the full index,
  * a lighter one to draw from a distance, for some a third one for a small picture, and a coarse one
- * for shadow maps, where only the outline shows. All use the same vertices.
+ * for shadow maps, where only the outline shows. All use the same vertices. Returns every triangle
+ * that is ever drawn with its paint.
  */
 export function writeBody(
   out: Raw,
@@ -63,7 +64,7 @@ export function writeBody(
   rest: readonly number[][] = [],
   /** The sculpt's parts, in the order of their vertices, and how many each has. */
   parts: readonly (readonly [string, number])[] = [],
-): void {
+): number[] {
   const count = out.position.length / 3;
   if (count > 65535) throw new Error('too many vertices for 16-bit indices');
   // Shadows have no seams, so the copy is welded where the textures split it.
@@ -142,4 +143,5 @@ export function writeBody(
   console.log(
     `${name}: ${count} vertices, ${full / 3} triangles (${far.length / 3} from afar, ${least.length / 3} from further, ${coarse.length / 3} in shadows), ${(o / 1024).toFixed(0)} KB`,
   );
+  return [...out.index, ...far, ...least, ...under];
 }

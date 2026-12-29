@@ -5,8 +5,14 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { optimizeTexture, setMaxTextureSize } from '../../../../tools/optimize-assets/src/optimize';
+import { encodePng } from '../../../../tools/optimize-assets/src/item-sources';
+import {
+  decodeRaw,
+  optimizeTexture,
+  setMaxTextureSize,
+} from '../../../../tools/optimize-assets/src/optimize';
 import { withoutCovered } from './covered';
+import { withPlainGaps } from './gaps';
 import { type Raw, writeBody } from './pack';
 
 export interface Baked {
@@ -50,7 +56,7 @@ for (const [name, triangles] of Object.entries(COPIES)) {
   };
   const parts = baked.pieces.flatMap(([part, vertices]) => Array<string>(vertices).fill(part));
   const eyes = (baked.eye ?? []) as number[] | number[][];
-  writeBody(
+  const drawn = writeBody(
     raw,
     baked.joints ?? [],
     out,
@@ -64,11 +70,12 @@ for (const [name, triangles] of Object.entries(COPIES)) {
   for (const kind of ['color', 'normal']) {
     // The Hollowed's relief is wrinkles, and the guardian is 32 cm tall: half the size draws the same.
     const half = kind === 'normal' ? /^hollowed/ : /^guardian/;
+    const picture = await decodeRaw(readFileSync(join(folder, `${name}-${kind}.png`)));
     setMaxTextureSize(half.test(name) ? 512 : 2048);
     writeFileSync(
       new URL(`../../src/scenes/look-trial/${out}-${kind}.ktx2`, import.meta.url),
       // Both as the fine kind of block (the name says so): the coarse kind smears painted edges.
-      await optimizeTexture(readFileSync(join(folder, `${name}-${kind}.png`)), 'paint-normal.png'),
+      await optimizeTexture(encodePng(withPlainGaps(picture, baked.uv, drawn)), 'paint-normal.png'),
     );
   }
 }

@@ -286,11 +286,18 @@ def canvas(og, c):
     return blend(c, belt, smooth(0.0216, 0.0208, b))
 
 
-def hide(og, c):
-    """Worn leather: broad soft patches and a fine grain."""
-    c = blend(c, rgb("#96602f"), 0.45 * smooth(0.45, 0.75, fbm(og * 26, 61)))
-    c = blend(c, rgb("#4f2c17"), 0.40 * smooth(0.52, 0.80, fbm(og * 34, 62)))
-    return c * (0.90 + 0.2 * noise(og * 700, 63))[:, None]
+def hide(cut, c):
+    """Worn leather, darker at its cut edges, a shoulder strap with a seam along each. `cut` is the strap's own
+    measure, in metres: how far along it, how far across from its left edge, and half its width. No fine grain: it
+    costs 90 KB to download and is gone at arm's length."""
+    along, across, half = cut.T
+    c = blend(c, rgb("#96602f"), 0.4 * smooth(0.3, 0.8, noise(cut * 14, 61)))
+    edge = half - np.abs(across - half)
+    c = blend(c, rgb("#2c170c"), 0.75 * smooth(0.0030, 0.0008, edge))
+    groove = gauss(edge - 0.0065, 0.0018) * (half > 0.015)
+    c = blend(c, rgb("#3a2012"), 0.6 * groove)
+    c = blend(c, rgb("#c79a62"), 0.7 * smooth(0.45, 0.80, groove) * ((along % 0.0105) < 0.0065))
+    return c
 
 
 def curve_through(way, n):
@@ -1088,6 +1095,8 @@ class Player(Hollowed):
             low = make("strap-low", P.reshape(-1, 6, 3)[keep].reshape(-1, 3), band + [tuple(range(6)), tuple(reversed(range((m - 1) * 6, m * 6)))])
             tidy(low)
             paint(low, home(points(low)), "orig")
+            run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))][keep]
+            paint(low, np.array([(a, (1 + b) * w, w) for a in run for b in (-1, 0, 1, 1, 0, -1)]), "cut")
             LL.append(low)
             o = make("strap", P, Q)
             bpy.context.view_layer.objects.active = o

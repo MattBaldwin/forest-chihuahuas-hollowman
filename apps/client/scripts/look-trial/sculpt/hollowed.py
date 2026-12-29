@@ -295,6 +295,10 @@ class Hollowed:
         dark = blend(np.tile(rgb("#4a4238"), (N, 1)), rgb("#0b0807"), smooth(0.03, 0.22, cr))
         dark = blend(dark, rgb("#050403"), 0.6 * smooth(0.50, 0.62, dry))
         dark = blend(dark, rgb("#c9b796"), 0.9 * smooth(0.10, 0.02, cr))
+        # The back wall, just short of black, with the ribs' own rows on it: so that the dark has a depth.
+        wall = smooth(0.03, -0.04, og[:, 2]) * smooth(1.00, 1.08, og[:, 1]) * smooth(1.42, 1.34, og[:, 1])
+        rows = 0.5 + 0.5 * np.cos((og[:, 1] + 0.35 * np.abs(og[:, 0])) * 2 * np.pi / 0.040)
+        dark = blend(dark, blend(np.tile(rgb("#1c1410"), (N, 1)), rgb("#5a4634"), rows**2 * smooth(0.012, 0.030, np.abs(og[:, 0]))), 0.8 * wall)
         paint(o, np.concatenate([c, dark])[ids])
         keep_ = np.maximum(smooth(0.5, 0.1, cr), smooth(0.03, 0.09, og[:, 2]) * (og[:, 1] > 1.42))
         keep_ = np.maximum(keep_, smooth(0.16, 0.10, og[:, 1]))  # and the bare foot, which stands in the light
@@ -1099,6 +1103,8 @@ if __name__ == "__main__":
         lows = [l for _, l in pairs]
         scales = {k + "-low": v for k, v in TEXELS.items()}
         face = points(eye).mean(0) - np.array([0, 0.02, 0.06])
+        if tag == "standing":  # the belt's edges; seated, the jacket falls over it
+            scales["trousers-low"] = lambda c: 1.8 if abs(c[1] - 0.95) < 0.05 else TEXELS["trousers"]
         scales["skin-low"] = lambda c: 2.0 if np.linalg.norm(c - face) < 0.15 else TEXELS["skin"]
         bake.bake(pairs, folder, f"hollowed-{tag}", 1024, scales=scales, ao=0.62, clear=("roots-low",), extra=dict(eye=glint), strips=strips, rows=ROWS, airy=("collar-low",))
         lows += strips
