@@ -155,6 +155,7 @@ How it got there, all in `scatter.ts` and `plants.ts`:
 
 - Plants are kept in small cells. Each frame the camera moves, only cells in view are drawn, with one of up to three models by distance. Each tree is its own cell.
 - `Scatter` has a limit for everything drawn (695 k on Medium, 275 k on Low), and counts the ground, the props too big to scatter and all bodies towards it. Where the dearest direction would go over it, simpler models take over sooner. How far things are drawn does not change. Plants and trees give way first: what people made keeps its finest model out to 12 m on Medium and 6 m on Low (`keep`), because its simple model has no ropes, ties or patches. What covers the ground keeps its finest model out to 8 m on Medium and 4 m on Low (`floor`): held sideways a phone shows more of the forest, and the grass at the player's feet used to pay for it. It also stops being drawn at the same distance on every preset (`gone`): shortened like everything else on Low, a tent came out of nothing 20 m off on open grass. A test walks a grid of places with the limit squeezing hard and runs up to the tent from eight sides. The cost is taken for the dearest direction and not the current one, and finer models only come back 10 m further on, because the follow camera circles the player: otherwise models would switch to and fro as someone turns on the spot. A change takes seconds, so a bank of plants does not switch at once. Near things count twice in shadow, for the flashlight has a map of its own. Without the limit a random viewpoint took up to 805 k, although 21 places along the trail never took more than 714 k: measure at random places, not only on the way. The shares of the distance it may try go down to 0.2; when they stopped at 0.45, one place of 64 went over the hard cap.
+- `Scatter` sends a list to the graphics card only where it has changed, and at most 400 kB in 100 lists a picture (`SENDS`), the nearest first. The rest follows with the next pictures. The very first time everything goes at once, behind the loading screen. An instance's place and tint share one buffer, because each call costs a phone time whatever its size. A shadow's place and strength do not: the strength changes with nearly every step, the place hardly ever.
 - **The limiter follows what else is there.** It used to work out the share only when the camera moved: whatever loaded in or walked up while the player stood still was not counted, and one sideways view on Low took 333 k. Now it does so again when the rest of the scene changes (`NOTABLE`, `WALKED`). What is behind the camera costs nothing (`apart`), a shadow out of reach neither, and near shadows count twice only while a lamp throws them.
 - **What gives way, in order:** the distances at which models change, down to a fifth; then, a hundredth at a time, grass and clover at the feet; last ferns and hostas at the feet (`stays`). What people made never does: a tent beside the player was seen turning into its plain model. With as much around as in the game, the finest ground reaches its full 8 m (4 m on Low) in all of 120 random places upright, but sideways only in 44 on Medium (median 6.4 m) and 11 on Low (median 2.4 m). All or nothing, 1.5 k triangles too many took the finest grass off the whole foreground. Ferns never go plainer than their second model within 14 m (`second`): the third is a star.
 - Choosing the models is itself work for the processor: 2.7 ms a frame on average while walking (Node on the build machine, Medium), 8.5 ms in one frame of twenty. A list now goes to the graphics card only when one of its cells changed, and the sum over all cells leaves out what no share changes: 1.4 ms, 3.1 ms, and 202 lists a frame instead of 340. Holding the limit exactly costs about 0.4 ms of that.
@@ -242,6 +243,24 @@ Today the trial has two lights, day and night. `DUSK` lasts 90 to 150 s, dependi
 - **Cost:** colours and one sun direction, so no new shader programs. Longer shadows from a low sun need a look at the shadow map's reach.
 - **Dawn** would be the same script backwards, colder; it lasts 30 to 45 s.
 - **To settle:** whether the sun may move at all during a phase (shadows crawl), and how dark the last third may get before a flashlight is needed.
+
+## What #344 still needs
+
+Besides the dusk (#411), as of 2026-12-29. In the order it has to happen:
+
+1. **The open pull requests**, each on top of the one before: #419, #425, #429. Next to them #411 and #327, which touch the same material code.
+2. **The place as input.** Ten modules here read this one clearing straight from `layout.ts` (camp, trail, tower) and from `WOOD` in `steer.ts`. The generated world has to hand them its own: paths, clearings, dark places, edge. This is the largest piece.
+3. **Colours, species and moods per zone as data.** Today the colours are constants in `look-trial.ts` and `ground.ts`.
+4. **One ground height.** The drawn ground lies higher than the simulation's, so name tags and markers sit wrong.
+5. **Everything else that is drawn** in the old look: camp and its upgrades, menus, the character builder, crates and gatherables, look-dev pages.
+6. **Budgets with the shader warm-up forced, on real phones.** Low is at 39 of 40 programs, and the first frame uploads more than it may (376 of 340). `GLOBAL_BUDGETS.pathUploads` has to be measured again when the default changes.
+7. **`inventory.spec.ts:106` 8 of 8** with the forest on.
+8. **`art-direction.html`** rewritten, and an ADR.
+9. **A blind review of the generated world**, not of this clearing.
+10. **Night away from camp.** It is evenly lit. It needs moonlit patches against real black, darker grass near the player where no lamp stands, and the moon or its glow somewhere in the sky. This one matters to the owner: the dread has to come from the dark places.
+11. **Fire and lanterns** should reach softly onto the edge of the grass and onto trunks, and the lit tower window needs a glow on its frame.
+
+#345 needs only 1 to 4. The rest could go on beside it if the owner agrees to split the issue.
 
 ## Known problems outside the trial
 
