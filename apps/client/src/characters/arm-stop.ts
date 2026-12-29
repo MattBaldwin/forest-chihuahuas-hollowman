@@ -23,7 +23,7 @@ export type Arm = readonly [upper: Object3D, fore: Object3D, hand: Object3D];
 
 /** A person's trunk to its skin, and how much further out the wrist stays: a fist's length (m). */
 const SKIN = 0.15;
-const FIST = 0.05;
+const FIST = 0.06;
 /** Above the head and below the hips, this far on it is out of the way (m). */
 const PAST = 0.14;
 /** From a person's hips to their head (m). */

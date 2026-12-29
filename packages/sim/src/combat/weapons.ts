@@ -73,6 +73,11 @@ export function resolveAttack(
     arc: (move.arcDegrees * Math.PI) / 180,
     staminaCost: move.staminaCost,
     hitStagger: msToTicks(move.hitStaggerMs),
+    ...(move.turnMaxDegrees === undefined
+      ? {}
+      : { turnMax: (move.turnMaxDegrees * Math.PI) / 180 }),
+    ...(move.lungeTo === undefined ? {} : { lungeTo: move.lungeTo }),
+    ...(move.lungeMax ? { lungeMax: move.lungeMax, leadMax: msToTicks(move.leadMaxMs) } : {}),
     ...(move.knockback ? { knockback: move.knockback } : {}),
     ...(move.stepIn ? { stepIn: move.stepIn } : {}),
     ...(move.stepAlone ? { stepAlone: Math.min(move.stepAlone, move.stepIn) } : {}),

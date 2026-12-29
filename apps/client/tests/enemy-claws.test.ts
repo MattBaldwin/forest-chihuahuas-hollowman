@@ -74,9 +74,8 @@ beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dis
 describe('claws', () => {
   it.each([
     ['enemy.hollowed', 0.45, 0.4, 0.12],
-    // Knee-high, with arms to match: the bodies already touch, and it scratches at the shins.
-    // (It does not step in yet, and may fall a hand's breadth short: #369.)
-    ['enemy.rattler', 0.3, 0.8, 0.3],
+    // Knee-high, with arms to match: the bodies all but touch, and it scratches at the shins.
+    ['enemy.rattler', 0.3, 0.55, 0.12],
   ] as const)(
     '%s: on the body as the damage shows, after a warning',
     async (foe, warning, near, short) => {

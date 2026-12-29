@@ -12,6 +12,9 @@ export default MovesetType.define({
     damageMultiplier: 1,
     staminaCost: 8,
     arcDegrees: 30,
+    lungeMax: 0.8,
+    leadMaxMs: 200,
+    turnMaxDegrees: 60,
   },
   heavy: {
     windupMs: 400,
@@ -21,5 +24,8 @@ export default MovesetType.define({
     staminaCost: 18,
     arcDegrees: 20,
     hitStaggerMs: 250,
+    lungeMax: 1.7,
+    leadMaxMs: 300,
+    turnMaxDegrees: 60,
   },
 });

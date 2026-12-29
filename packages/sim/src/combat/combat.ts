@@ -43,6 +43,13 @@ export interface ResolvedAttack {
   readonly staminaCost: number;
   /** Ticks a target hit without blocking cannot act. */
   readonly hitStagger: number;
+  /** How far an AI fighter may go forward in it, metres, and how many ticks ahead it reckons (#369). */
+  readonly lungeMax?: number;
+  readonly leadMax?: number;
+  /** …and how near the target's body it goes, metres; absent: where it would strike from. */
+  readonly lungeTo?: number;
+  /** The fastest an AI fighter turns in its wind-up, radians per second (#369). */
+  readonly turnMax?: number;
   /** How far a target hit gives ground, metres (default 0). */
   readonly knockback?: number;
   /** How far the attacker may step in during the wind-up, metres (default 0). */

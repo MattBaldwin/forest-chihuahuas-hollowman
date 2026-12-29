@@ -433,6 +433,42 @@ describe('the safe zone (#52)', () => {
     expect(dist(s.pos(h))).toBeGreaterThanOrEqual(s.keepOut(def.body.radius) - 0.05);
   });
 
+  it('a lunge after someone stepping back into it stops at the edge (#369)', () => {
+    const body = CONTENT.require(EnemyType, 'enemy.hollowed').body.radius;
+    /** How near the fire it gets in the swing, against the edge it had as that began. */
+    const lunge = (lit: boolean) => {
+      const s = scene({ night: true, players: { a: { x: 0, z: 0 } } });
+      const fire = s.sim.campfire!;
+      const keep = () => fire.setFuel(TIER.fuelMax);
+      keep();
+      s.run(1);
+      const edge = s.keepOut(body);
+      let x = edge - 0.5;
+      s.place('a', { x, z: 0 });
+      const h = s.sim.spawnEnemy('enemy.hollowed', { x: edge + 5, z: 0 });
+      const started = s.until(
+        (e) => ofType(e, 'ATTACK_STARTED').some((v) => v.entityId === h),
+        TPS * 30,
+        keep,
+      );
+      expect(ofType(started, 'ATTACK_STARTED').length).toBeGreaterThan(0);
+      if (!lit) fire.setLit(false);
+      let nearest = Infinity;
+      s.run(8, () => {
+        if (lit) keep();
+        // Back towards the fire at a walk.
+        x -= 3.6 / TPS;
+        s.place('a', { x, z: 0 });
+        nearest = Math.min(nearest, dist(s.pos(h)));
+      });
+      return nearest - edge;
+    };
+    // By a dead fire the same swing carries it past where the edge was...
+    expect(lunge(false)).toBeLessThan(-0.05);
+    // ...by a burning one it stays out.
+    expect(lunge(true)).toBeGreaterThanOrEqual(-0.001);
+  });
+
   it('a swing under way is pulled once the fire grows over the one swinging it', () => {
     // A fire that grows back at once (its content's highest grow rate), so the zone covers a
     // Hollowed in the middle of its wind-up; the real fire's growth never catches a swing.
