@@ -198,7 +198,7 @@ export const DEFAULT_CAMERA: CameraConfig = {
   bodyClearance: 0.6,
   bodyTop: 1.8,
   fightShoulder: 1.5,
-  fightPitch: (-12 * Math.PI) / 180,
+  fightPitch: (-18 * Math.PI) / 180,
   fightDistance: 0.8,
   roomDistance: 1.14,
 };

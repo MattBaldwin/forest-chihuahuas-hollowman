@@ -98,7 +98,7 @@ describe.each(BODY_FRAMES)('a finisher that steps in, %s body (#310)', (frame) =
     // A stance that opens with the way it came, and is a stance: the feet are never in the splits.
     // (Recorded again for a shorter stride, #372: it was `min(0.7, 0.35 + metres)`, with no end to it.)
     const wide = blow.at(-1)!;
-    expect(wide.toes[0]!.z - wide.toes[1]!.z).toBeGreaterThan(Math.min(0.55, 0.25 + metres));
+    expect(wide.toes[0]!.z - wide.toes[1]!.z).toBeGreaterThan(Math.min(0.45, 0.15 + metres));
     expect(wide.toes[0]!.z - wide.toes[1]!.z).toBeLessThan(0.7);
   });
 });

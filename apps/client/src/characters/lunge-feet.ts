@@ -39,15 +39,19 @@ const COMES_BACK = 0.9;
  * left where it pushed off, it held the body in the splits until the clip's next step, a second on.
  */
 const DRAWN_IN = 0.64;
+/** ... and no further behind the hips than this (m), or the leg is one straight line under a body gone on. */
+const BEHIND_HIPS = 0.25;
 const DRAWS_FROM = 0.5;
 /** (Still, as the next blow of a chain draws back.) */
 const DRAWS_UNTIL = 0.45;
 /** ... no faster than this (m/s), and it gets going, and slows down, by this much (m/s², 1/s). */
 const DRAWS = 1.4;
+/** ... and while the blow lands and goes through, a foot that slides is seen: slower (m/s). */
+const DRAWS_IN_BLOW = 0.55;
 const DRAWS_ON = 25;
 const DRAWS_OUT = 12;
 /** ... a low step, not a slide: this far off the ground (m), at this speed (m/s) and above. */
-const STEPS_OVER = 0.021;
+const STEPS_OVER = 0.018;
 const LIFTED_AT = 0.6;
 /** From the ankle to the ball of the foot: ahead and down (m). */
 const BALL = 0.15;
@@ -184,7 +188,13 @@ export class LungeFeet {
     ahead.set(0, 0, -1).applyQuaternion(this.root.getWorldQuaternion(turn));
     const apart = ahead.x * (r.x - l.x) + ahead.z * (r.z - l.z);
     const on = lunges && this.drawn && (phase > DRAWS_FROM || phase < DRAWS_UNTIL);
-    const wants = on ? Math.min(DRAWS, Math.max(0, Math.abs(apart) - DRAWN_IN) * DRAWS_OUT) : 0;
+    const behind = apart > 0 ? l : r;
+    this.rig.hips.getWorldPosition(hips);
+    const trails = ahead.x * (hips.x - behind.x) + ahead.z * (hips.z - behind.z);
+    const over = Math.max(0, Math.abs(apart) - DRAWN_IN, trails - BEHIND_HIPS);
+    const wants = on
+      ? Math.min(phase > 0.9 && phase < 2.6 ? DRAWS_IN_BLOW : DRAWS, over * DRAWS_OUT)
+      : 0;
     this.draws = Math.min(wants, this.draws + DRAWS_ON * dt);
     if (this.draws <= 0) return -1;
     return apart > 0 ? 0 : 1;
