@@ -110,7 +110,7 @@ export function countUploads(target: object): UploadCounter {
   };
 }
 
-/** Uploads over a run, after its warm-up. */
+/** Uploads over a run, after what isn't counted. */
 export interface UploadSummary {
   frames: number;
   calls: { total: number; mean: number; worst: number };
