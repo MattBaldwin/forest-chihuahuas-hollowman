@@ -14,8 +14,8 @@ const TIP = 0.5;
 const ARM = 24;
 /** The chest against the feet it stands on (degrees). */
 const TWIST = 60;
-/** From the stick to the line of the spine as it lands (m): on the skin, not in the air. */
-const SPINE = 0.2;
+/** The stick is no further than this from the skin of whom it hits, in the picture that shows it (m). */
+const ON_SKIN = 0.05;
 
 interface Scene {
   foes: { ahead: number; right: number }[];
@@ -49,7 +49,7 @@ const q = new Vector3();
 async function play(scene: Scene, fps: number) {
   const stage = await fightStage({ foes: scene.foes, fps });
   const worst = { tip: 0, arm: 0, twist: 0 };
-  const landed: { spine: number; pictures: number }[] = [];
+  const landed: { touches: boolean; pictures: number }[] = [];
   let before: { tip: Vector3; arm: Vector3; phase: number } | null = null;
   const now = (t: number, f: number) => Math.round(t * fps) === f;
   const face = new Quaternion();
@@ -100,19 +100,14 @@ async function play(scene: Scene, fps: number) {
     if (phase === 1 && (before?.phase ?? 9) < 1 && seen.length > 1) {
       const fist = new Vector3();
       character!.weaponAt(0, fist);
-      let spine = Infinity;
+      let touches = false;
       for (const foe of seen) {
-        if (foe === me) continue;
-        const low = foe.view.root.getObjectByName('Hips')!.getWorldPosition(new Vector3());
-        const high = foe.view.root.getObjectByName('Head')!.getWorldPosition(new Vector3());
-        for (let i = 0; i <= 20; i++) {
-          p.copy(fist).lerp(spot, i / 20);
-          q.copy(high).sub(low);
-          const u = Math.max(0, Math.min(1, p.clone().sub(low).dot(q) / q.lengthSq()));
-          spine = Math.min(spine, p.distanceTo(q.multiplyScalar(u).add(low)));
-        }
+        const skin = foe === me ? null : foe.view.character!.trunk!.skin;
+        skin?.pose();
+        for (let i = 0; skin && i <= 20; i++)
+          touches ||= skin.holds(p.copy(fist).lerp(spot, i / 20), ON_SKIN);
       }
-      landed.push({ spine, pictures: 1 });
+      landed.push({ touches, pictures: 1 });
     } else if (phase === 1 && landed.length) landed.at(-1)!.pictures++;
     before = { tip, arm, phase };
   }
@@ -134,7 +129,7 @@ describe('a blow is one motion from the feet', () => {
       const { landed } = await play(SCENES['a chain of three']!, fps);
       expect(landed).toHaveLength(3);
       for (const blow of landed) {
-        expect(blow.spine).toBeLessThan(SPINE);
+        expect(blow.touches).toBe(true);
         expect(blow.pictures).toBeGreaterThanOrEqual(2);
       }
     });

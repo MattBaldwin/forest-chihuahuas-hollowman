@@ -42,8 +42,8 @@ export class HeadPace {
     this.head = head;
   }
 
-  /** `on`: it is on its feet, and is to be held to it; `phase`: how far its own blow is (4: none). */
-  update(dt: number, on: boolean, phase: number): void {
+  /** `on`: it is on its feet, and is to be held to it; `phase`: how far its own blow is (4: none); `holds`: else it only looks. */
+  update(dt: number, on: boolean, phase: number, holds = true): void {
     const { root, was } = this;
     this.back.updateWorldMatrix(true, true);
     head.setFromMatrixPosition(this.head.matrixWorld);
@@ -53,7 +53,7 @@ export class HeadPace {
       if (!on || Math.hypot(head.x - stood.x, head.z - stood.z) > JUMP) was.forget();
     }
     was.age(dt);
-    if (!was.empty) {
+    if (!was.empty && holds) {
       const blow = phase >= STRIKES[0] && phase < STRIKES[1];
       const most = (blow ? IN_BLOW : CALM) * was.recall(stood, under);
       // (Its size is on what carries the root.)

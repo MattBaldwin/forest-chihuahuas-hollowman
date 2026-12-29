@@ -122,6 +122,12 @@ export class Inertializer {
     this.requested = Math.max(this.requested, seconds);
   }
 
+  /** The next join shows the new move in its first picture already: somebody has just pressed for it. */
+  atOnce(): void {
+    this.promptly = true;
+  }
+  private promptly = false;
+
   /** Nothing changes after all: what was asked for since the last frame is not joined. */
   cancel(): void {
     this.requested = 0;
@@ -187,7 +193,8 @@ export class Inertializer {
     let furthest = 0;
     // The difference is measured where the old motion would be this frame.
     // (With no motion to run on with, it sets off at once.)
-    this.t = brokenOff ? 0 : -dt;
+    this.t = brokenOff || this.promptly ? 0 : -dt;
+    this.promptly = false;
     for (let i = 0; i < bones.length; i++) {
       const b = bones[i]!;
       const s = i * 7;

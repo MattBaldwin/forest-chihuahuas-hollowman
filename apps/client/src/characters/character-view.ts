@@ -206,6 +206,8 @@ const STOPS = 20;
 /** From this speed on the legs walk under a blow or a guard (m/s); a body is taken over in so long (s). */
 const WALKS = 0.25;
 const TAKES_OVER = 0.12;
+/** ... or as long as there is until it lands, up to this. */
+const TAKES_OVER_MOST = 0.2;
 const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
 
 /** What the legs play under a dodge's own steps. */
@@ -1041,7 +1043,7 @@ export class CharacterView {
     const layer = this.updateCombatLayer(input, dt, real);
     const b =
       this.blows && !this.blows.active && CharacterView.fromTheFeet ? this.swings?.blow : null;
-    if (b && this.weaponLength > 0 && BlowBody.knows(b.motion) && this.posed) {
+    if (b && this.weaponLength > 0 && this.posed && this.blows!.isNew(b)) {
       // It sets off from the body as it was drawn, whatever drew it.
       this.blows!.take();
       this.joins.look();
@@ -1176,6 +1178,10 @@ export class CharacterView {
     if (blows) {
       this.jolt?.update(dt > 0 ? dt : real * PAUSED_JOLT);
       this.settleOnGround(input, dt, real, layer, airborne);
+      // What holds the other moves to a pace goes on from here once they are back.
+      this.pace?.see();
+      this.headPace?.update(real, true, 1, false);
+      this.stickPace?.update(real, true, 1);
       return;
     }
     this.sway?.update(
@@ -1305,6 +1311,12 @@ export class CharacterView {
       (action === 'NONE' || action === 'LIGHT_ATTACK');
     const was = blows.active;
     if (!free) {
+      // Whatever has it now takes it over from the blow or the guard as it was drawn, legs and all.
+      if (was && action !== 'DEFEATED') {
+        const broken = action === 'STAGGER' || action === 'DODGE';
+        const seconds = action === 'DODGE' ? JOIN.dodge : JOIN.action;
+        this.joins.request(seconds, 1, broken, false, false, NO_HURRY);
+      }
       blows.drop();
       return false;
     }
@@ -1316,7 +1328,12 @@ export class CharacterView {
     const began = blows.update(clock, dt, real, walks, input.speed);
     if (blows.active) {
       this.joins.cancel();
-      if (began) this.joins.request(TAKES_OVER, 1, false, false, true);
+      if (began) {
+        const time = Math.max(TAKES_OVER, Math.min(TAKES_OVER_MOST, (clock?.left ?? 0) - 0.01));
+        this.joins.request(time, 1, false, false, true);
+        // (Reeling back, it has a way of its own to go on with.)
+        if (blows.wasUpright) this.joins.atOnce();
+      }
       return true;
     }
     if (was) this.joins.request(JOIN.locomotion, 1, false, false, false, NO_HURRY);

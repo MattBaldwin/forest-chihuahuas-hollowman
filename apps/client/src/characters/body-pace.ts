@@ -72,6 +72,25 @@ export class BodyPace {
     this.rig = rig;
   }
 
+  /** Something else poses the body: only see where it has it, and go on from there after it. */
+  see(): void {
+    const { root, rig } = this;
+    root.getWorldPosition(here);
+    back.copy(root.getWorldQuaternion(facing)).conjugate();
+    rig.hips.getWorldPosition(this.hung);
+    this.hangs.copy(this.hung).sub(here).applyQuaternion(back);
+    for (let i = 0; i < 2; i++) {
+      rig.legs[i]![2].getWorldPosition(this.stood[i]!);
+      this.under[i]!.copy(this.stood[i]!).sub(here).applyQuaternion(back);
+    }
+    this.behind.set(0, 0, 0);
+    this.was.copy(here);
+    this.inBlow = false;
+    this.lags = false;
+    this.known = true;
+    this.watch[0] = AFTER;
+  }
+
   /**
    * `active`: something moves hips or feet over the animation, or has the body in a blow. `blow`: it
    * is on its way through one, with nothing else at its legs. `reels`: nothing

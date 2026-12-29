@@ -130,7 +130,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
       leftUp: -48,
       leftOut: 0.5,
     },
-    through: 0.14,
+    through: 0.15,
     foot: 1,
   },
   // Back from the left, the left foot coming through.
@@ -188,7 +188,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
       leftUp: -30,
       leftOut: 0.72,
     },
-    through: 0.14,
+    through: 0.15,
     foot: 0,
   },
   // From above, the whole weight stepping under it.

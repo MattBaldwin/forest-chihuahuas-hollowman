@@ -12,6 +12,7 @@
  */
 import { type Object3D, Quaternion, Vector3 } from 'three';
 import { type BlowPlan, CHANNELS, type Channel, PLANS, type Pose, READY, TURNS } from './blow-plan';
+import type { BodySkin } from './body-skin';
 import type { GripFrame } from './grip';
 import { aimBone, setWorldRotation, solveTwoBone } from './ik';
 import type { LegRig } from './leg-rig';
@@ -64,6 +65,8 @@ const STRIKES = 0.62;
 /** The stick's end is drawn back no faster than this (m/s), and no less than this share of the way. */
 const DRAWS_AT = 12;
 const LEAST_DRAWN = 0.2;
+/** So near to drawn back (s) it already turns into the strike: whom it is at has moved meanwhile. */
+const TURNS_IN = 0.03;
 /** From less far back the strike is shorter, down to this share of it. */
 const QUICKEST = 0.55;
 /** A blow keeps this much of its speed as it comes off what it hit. */
@@ -74,24 +77,36 @@ const STAYS = 2.4;
 /** Standing ready, the weight goes over from one foot to the other in so long (s). */
 const SHIFTS = 0.62;
 /** Where along the stick it lands (m short of its end), and from a person's bones to their skin (m). */
-const SHORT_OF_END = 0.12;
-const FLESH = 0.13;
+const LOOKS = 3;
+/** This long before it lands (s) it finds out how wide they are, at so many places along the stick, up to so much (m). */
+const FEELS = 0.09;
+const FEELERS = 9;
+const WIDEST = 0.18;
+/** They go on moving in the same picture: this near is on it (m). */
+const CLOSE = 0.03;
+/** Across, it meets their side this much before the middle of it (m). */
+const NEARER = 0.04;
+/** An arm stretched right out gives this much more than one at ease (m). */
+const EASES = 0.06;
+const SHORT_OF_END = 0.05;
+const FLESH = 0.175;
 /** A blow from above lands this much higher (m). */
 const ABOVE = 0.14;
 /** ... and this far to the right of the neck (m). */
-const BESIDE = 0.1;
+const BESIDE = 0.12;
 /** The wrist's angle between arm and stick as a blow lands (rad). */
 const WRIST = 30 * D;
 /** The arm reaches between these shares of its length as it lands. */
-const NEAREST = 0.55;
-const FURTHEST = 0.96;
+const NEAREST = 0.64;
+const FURTHEST = 0.975;
 /** The hips go this far ahead of the place the sim has the body at, for a far target (m). */
 const HIPS_MOST = 0.42;
-const HIPS_LEAST = -0.05;
+const HIPS_LEAST = -0.2;
 /** From the hips to the front foot and the back one, and to their sides (m). */
 const FRONT = 0.27;
 const BACK = -0.27;
 const WIDE = 0.13;
+const STRIDES = 0;
 /** How the soles stand (rad outward): the front one, the back one. */
 const FRONT_TOE = 6 * D;
 const BACK_TOE = 38 * D;
@@ -102,10 +117,18 @@ const STEPS_ROUND = 0.6;
 /** A step takes so long (s), and lifts the foot so high (m). */
 const STEP = 0.17;
 const LIFT = 0.075;
+/** With this long to go (s) the foot in front goes back under the body, for the other to come through. */
+const GATHERS = 0.12;
 /** A foot further than this from where it should stand steps there (m). */
 const OFF = 0.13;
 /** Past this far behind the hips a foot cannot wait for the other one (m). */
 const TRAILS = 0.62;
+
+/** Sent elsewhere in mid-step, it takes the time this speed needs; and comes up and down at this (m/s). */
+const STEPS_AT = 4;
+const LIFTS_AT = 2.4;
+/** The hips are thrown into a blow no faster than this from where they are (m/s, on the whole). */
+const THROWN_AT = 2.2;
 
 const UP = new Vector3(0, 1, 0);
 const here = new Vector3();
@@ -130,6 +153,22 @@ const hipsTurn = new Quaternion();
 const chestTurn = new Quaternion();
 const LEFTWARD = new Vector3(-1, 0, 0);
 const AHEADWARD = new Vector3(0, 0, -1);
+
+/** `u` of the way along the cubic from `a` at speed `m` to rest at `b`, `t` s off; and its speed there. */
+function onward(a: number, m: number, b: number, t: number, u: number): number {
+  const u2 = u * u;
+  const u3 = u2 * u;
+  return a * (2 * u3 - 3 * u2 + 1) + m * t * (u3 - 2 * u2 + u) + b * (3 * u2 - 2 * u3);
+}
+function onwardSpeed(a: number, m: number, b: number, t: number, u: number): number {
+  return ((a - b) * (6 * u * u - 6 * u)) / t + m * (3 * u * u - 4 * u + 1);
+}
+
+/** Hips within this of where they stand (m): upright. */
+const UPRIGHT = 0.15;
+
+/** The hand rolls about the stick no faster than this (rad/s). */
+const ROLLS_AT = 14;
 
 /** What the clock says of the blow drawn (`SwingLayer`). */
 export interface BlowClock {
@@ -189,10 +228,10 @@ export class BlowBody {
   private legs = 0;
   /** Where each foot stands (world), which way it points, and its step. */
   private readonly feet = [new Vector3(), new Vector3()] as const;
-  private readonly from = [new Vector3(), new Vector3()] as const;
+  private readonly goes = [new Vector3(), new Vector3()] as const;
   private readonly yaw = new Float64Array(2);
-  private readonly yawFrom = new Float64Array(2);
-  /** How long each has been stepping (s; below 0: it stands), and how long the step takes. */
+  private readonly turns = new Float64Array(2);
+  /** How long until it stands again (s; below 0: it does), and how long the step takes. */
   private readonly stepping = new Float64Array([-1, -1]);
   private readonly takes = new Float64Array(2);
   private front: 0 | 1 = 0;
@@ -235,10 +274,18 @@ export class BlowBody {
     return ROWS.has(motion);
   }
 
+  /** A blow it can draw, and has not begun. */
+  isNew(clock: { readonly id: number; readonly motion: string }): boolean {
+    return clock.id !== this.id && ROWS.has(clock.motion);
+  }
+
   /** It poses the body. */
   get active(): boolean {
     return this.on;
   }
+
+  /** It stood over its feet as this blow took it over, not thrown back or bent by one it took. */
+  wasUpright = true;
 
   /** The share of the legs it has. */
   get legWeight(): number {
@@ -265,11 +312,19 @@ export class BlowBody {
       this.since = -1;
       this.loaded = false;
       this.strikes = -1;
-      if (!this.on) began = true;
+      this.felt = false;
+      this.wide = 0;
+      this.hipsFrom = this.x[AHEAD]!;
+      this.leaves = Math.max(0.02, clock.left + dt);
+      this.hipsGo = THROWN_AT * this.leaves;
+      if (!this.on) {
+        began = true;
+        this.off.set(0, 0, 0);
+      }
       this.on = this.row !== null;
     }
     if (!this.on) return false;
-    this.legs = began ? 1 - walks : this.legs + (1 - walks - this.legs) * Math.min(1, 12 * real);
+    this.legs = began ? 1 - walks : this.legs + (1 - walks - this.legs) * Math.min(1, 12 * dt);
     this.root.getWorldQuaternion(rootTurn);
     this.root.getWorldPosition(here);
     const coming = this.since < 0;
@@ -282,9 +337,23 @@ export class BlowBody {
       this.drop();
       return false;
     }
-    this.walkFeet(real, clock?.left ?? 0, pace);
+    this.walkFeet(dt, clock?.left ?? 0, pace);
     this.live(dt);
+    this.time = dt;
     this.write();
+    if (this.since < 0) this.reckon();
+    else if (landsNow && clock?.at) {
+      // The picture that shows it is exact: what is left between reckoned and drawn goes in here.
+      this.felt = false;
+      for (let i = 0; i < LOOKS; i++) {
+        this.reckon();
+        this.meets(clock, pace);
+        this.x.set(this.lands);
+        this.shown.set(this.x);
+        this.time = 0;
+        this.write();
+      }
+    }
     return began;
   }
 
@@ -302,18 +371,20 @@ export class BlowBody {
       this.strikes = longest * (QUICKEST + (1 - QUICKEST) * this.draws);
     }
     const strike = this.strikes;
-    if (left - strike > 1e-3 && !this.loaded) {
+    if (left - strike > TURNS_IN && !this.loaded) {
       const t = left - strike;
       for (let i = 0; i < N; i++) {
         // (With little time it is not drawn back as far.)
         to[i] = this.lands[i]! + (load[i]! - this.lands[i]!) * this.draws;
         speed[i] = (0.5 * (this.lands[i]! - to[i]!)) / Math.max(0.05, strike);
       }
+      const most = this.hipsGo * (1 - this.strikes / this.leaves);
+      to[AHEAD] = Math.max(this.hipsFrom - most, Math.min(this.hipsFrom + most, to[AHEAD]!));
       const go = Math.min(step, t);
       this.along(go, t);
       step -= go;
       left -= go;
-      if (go >= t - 1e-4) this.loaded = true;
+      if (go >= t - TURNS_IN) this.loaded = true;
     } else this.loaded = true;
     if (step > 0) {
       to.set(this.lands);
@@ -329,6 +400,11 @@ export class BlowBody {
   private loaded = false;
   /** How long the strike itself takes (s; below 0: not settled yet). */
   private strikes = -1;
+  /** Where the hips were as the blow began, and how far from there they get by the time it lands (m). */
+  private hipsFrom = 0;
+  private hipsGo = 0;
+  /** How long it had to go as it began (s). */
+  private leaves = 1;
   /** How far of the whole way it is drawn back. */
   private draws = 1;
   /** Which way whom it strikes stands (rad): the feet step round to it. */
@@ -433,14 +509,25 @@ export class BlowBody {
     // Across, the stick's side meets their flank; from above, it comes down on the shoulder.
     const comes = Math.sign(row!.speed[STICK]!);
     if (comes === 0) aim.y = Math.min(this.hipsAt.y + 0.62, aim.y + ABOVE);
-    const near = d - (comes === 0 ? FLESH * 0.5 : 0);
-    const flank = comes === 0 ? BESIDE : comes * FLESH;
     // The hips take up what an arm at ease does not reach.
-    const s = this.length - SHORT_OF_END;
+    let s = this.length - SHORT_OF_END;
     const ease = Math.sqrt(
       (0.84 * this.reach) ** 2 + s * s + 2 * 0.84 * this.reach * s * Math.cos(WRIST),
     );
-    lands[AHEAD] = Math.max(HIPS_LEAST, Math.min(HIPS_MOST, near - 0.16 - ease));
+    const { hipsFrom, hipsGo } = this;
+    let near = d - (comes === 0 ? 0.13 : NEARER);
+    let flank = comes === 0 ? BESIDE : comes * (FLESH + this.wide);
+    const ahead = Math.max(HIPS_LEAST, Math.min(HIPS_MOST, near - 0.16 - ease));
+    lands[AHEAD] = Math.max(hipsFrom - hipsGo, Math.min(hipsFrom + hipsGo, ahead));
+    // Too far for that: it is the end of the stick that catches them, on the near side.
+    const lacks = near - 0.16 - ease - lands[AHEAD]! - EASES;
+    if (lacks > 0) {
+      const k = Math.min(1, lacks / (SHORT_OF_END + FLESH));
+      s += (SHORT_OF_END - 0.02) * k;
+      near -= (comes === 0 ? 0.06 : FLESH + 0.03) * k;
+      flank *= Math.sqrt(1 - k * k);
+    }
+    this.lies = s;
     // The shoulder then, near enough: over the hips, turned with the chest, bent forward.
     const c = lands[CHEST]!;
     const bent = Math.sin(lands[LEAN]!) * 0.45;
@@ -448,9 +535,10 @@ export class BlowBody {
     const sz = Math.sin(c) * 0.19 + Math.cos(c) * bent + lands[AHEAD]!;
     const sy = this.hipsAt.y + 0.5 - lands[DOWN]!;
     // From the shoulder to where it lands: right, up, ahead.
-    const px = -Math.sin(round) * near + Math.cos(round) * flank - sx;
-    const pz = Math.cos(round) * near + Math.sin(round) * flank - sz;
-    const py = aim.y - sy;
+    const { off } = this;
+    const px = -Math.sin(round) * near + Math.cos(round) * flank - sx - off.x;
+    const pz = Math.cos(round) * near + Math.sin(round) * flank - sz + off.z;
+    const py = aim.y - sy - off.y;
     const far = Math.hypot(px, py, pz);
     // Arm, stick and that way make a triangle, the wrist bent back against the blow.
     const long = Math.max(NEAREST * this.reach, Math.min(FURTHEST * this.reach, this.arm(far, s)));
@@ -473,6 +561,64 @@ export class BlowBody {
       lands[STICK] = line;
       lands[STICK_UP] = up + back;
     }
+    if (!this.felt && clock.left < FEELS && trunk?.skin) {
+      this.felt = true;
+      if (comes !== 0) this.feel(trunk.skin, near, flank, comes, round, s);
+    }
+  }
+
+  /** How much further out than a trunk's side the stick meets them: an arm hangs there, or a coat (m). */
+  private wide = 0;
+  private felt = false;
+  /** Lays the stick along their skin as it is to land, and out from it until it is on it, not in it. */
+  private feel(
+    skin: BodySkin,
+    near: number,
+    flank: number,
+    comes: number,
+    round: number,
+    s: number,
+  ): void {
+    skin.pose();
+    // (Much as it lay last: the way it points hardly turns with where it lies.)
+    q.setFromAxisAngle(UP, this.lands[CHEST]!).premultiply(rootTurn);
+    points(this.lands[STICK]!, this.lands[STICK_UP]!, q, way);
+    for (; this.wide < WIDEST; this.wide += 0.02) {
+      const f = flank + comes * this.wide;
+      v.set(
+        -Math.sin(round) * near + Math.cos(round) * f,
+        aim.y,
+        -Math.cos(round) * near - Math.sin(round) * f,
+      );
+      v.applyQuaternion(rootTurn).add(here);
+      let inside = 0;
+      for (let i = 0; i < FEELERS; i++) {
+        end.copy(v).addScaledVector(way, this.length - s - (i * this.length * 0.75) / FEELERS);
+        if (skin.holds(end, CLOSE)) inside++;
+      }
+      if (inside === 0) return;
+    }
+  }
+
+  /** How far the stick is drawn from where these numbers reckon it (m, in the root's frame). */
+  private readonly off = new Vector3();
+  /** Where along the stick it lands (m from the fist). */
+  private lies = 0.5;
+  private reckon(): void {
+    const { shown: x, off, bones } = this;
+    const c = x[CHEST]!;
+    const bent = Math.sin(x[LEAN]!) * 0.45;
+    const s = this.lies;
+    q.setFromAxisAngle(UP, c);
+    points(x[ARM]!, x[ARM_UP]!, q, v).multiplyScalar(x[ARM_OUT]! * this.reach);
+    v.addScaledVector(points(x[STICK]!, x[STICK_UP]!, q, way), s);
+    v.x += Math.cos(c) * 0.19 - Math.sin(c) * bent;
+    v.y += this.hipsAt.y + 0.5 - x[DOWN]!;
+    v.z -= Math.sin(c) * 0.19 + Math.cos(c) * bent + x[AHEAD]!;
+    const hand = bones.right[2];
+    off.copy(this.grip.point).applyMatrix4(hand.matrixWorld);
+    way.copy(this.grip.axis).transformDirection(hand.matrixWorld);
+    off.addScaledVector(way, s).sub(here).applyQuaternion(p.copy(rootTurn).invert()).sub(v);
   }
 
   /** How long the arm is for the wrist at its angle and the stick on a target `far` away (m). */
@@ -527,12 +673,14 @@ export class BlowBody {
     // (Behind it, the short way round is over the right shoulder.)
     if (x[STICK]! > 2) x[STICK]! -= 2 * Math.PI;
     if (x[ARM]! > 2) x[ARM]! -= 2 * Math.PI;
+    this.wasUpright = Math.abs(x[AHEAD]!) < UPRIGHT && Math.abs(x[DOWN]!) < UPRIGHT;
+    bones.right[2].getWorldQuaternion(this.fist).premultiply(q.copy(rootTurn).invert());
     this.stood = false;
   }
 
   /** The feet: which steps, and where it is on its way. */
   private walkFeet(dt: number, left: number, pace: number): void {
-    const { feet, stepping, takes, from, yaw, yawFrom } = this;
+    const { feet, goes, stepping, takes, yaw, turns } = this;
     if (!this.stood || this.legs < 0.05) {
       for (let i = 0; i < 2; i++) {
         this.rig.legs[i]![2].getWorldPosition(feet[i]!);
@@ -551,35 +699,58 @@ export class BlowBody {
       if (stepping[i]! >= 0) continue;
       const other = stepping[1 - i]!;
       const lags = -this.aheadOf(feet[i]!);
-      const free = other < 0 || (lags > TRAILS && other > 0.5 * takes[1 - i]!);
+      const free = other < 0 || ((going || lags > TRAILS) && other < 0.5 * takes[1 - i]!);
       if (!free) continue;
       this.spot(i, going ? pace * Math.min(left, STEP) : 0, v);
       const off = Math.hypot(v.x - feet[i]!.x, v.z - feet[i]!.z);
       if (off < OFF && Math.abs(this.toe(i) - yaw[i]!) < 0.6) continue;
       // The back foot stands until the blow is through, unless the body has left it behind.
-      if (going && k === 1 && lags < TRAILS) continue;
+      if (going && k === 1 && lags < TRAILS && left < GATHERS) continue;
       if (going && k === 0 && left > STEP) continue;
-      stepping[i] = 0;
       takes[i] = going && k === 0 ? Math.max(0.1, Math.min(STEP, left + 0.02)) : STEP;
-      from[i]!.copy(feet[i]!);
-      yawFrom[i] = yaw[i]!;
+      stepping[i] = takes[i]!;
+      goes[i]!.set(0, 0, 0);
+      turns[i] = 0;
     }
     for (const i of [0, 1] as const) {
       if (stepping[i]! < 0) continue;
-      stepping[i]! += dt;
-      const u = Math.min(1, stepping[i]! / takes[i]!);
-      const e = u * u * (3 - 2 * u);
-      this.spot(i, pace * Math.max(0, Math.min(left, takes[i]! - stepping[i]!)), v);
-      feet[i]!.copy(from[i]!).lerp(v, e);
-      feet[i]!.y = here.y + LIFT * Math.sin(Math.PI * u);
-      yaw[i] = yawFrom[i]! + (this.toe(i) - yawFrom[i]!) * e;
-      if (u >= 1) stepping[i] = -1;
+      if (dt <= 0) continue;
+      const foot = feet[i]!;
+      const speed = goes[i]!;
+      this.spot(i, pace * Math.max(0, Math.min(left, stepping[i]!)), v);
+      // Told to go elsewhere in the middle of a step, it goes on from where it is at the speed it has.
+      const far = Math.hypot(v.x - foot.x, v.z - foot.z);
+      const t = Math.max(stepping[i]!, far / STEPS_AT);
+      takes[i] = Math.max(takes[i]!, t);
+      // It is where it is to stand a little before its sole is.
+      const over = Math.max(dt, t - 0.15 * takes[i]!);
+      const u = Math.min(1, dt / over);
+      const turn = this.toe(i) - yaw[i]!;
+      const x = foot.x;
+      const z = foot.z;
+      foot.x = onward(x, speed.x, v.x, over, u);
+      foot.z = onward(z, speed.z, v.z, over, u);
+      speed.x = onwardSpeed(x, speed.x, v.x, over, u);
+      speed.z = onwardSpeed(z, speed.z, v.z, over, u);
+      const by = Math.atan2(Math.sin(turn), Math.cos(turn));
+      yaw[i]! += onward(0, turns[i]!, by, over, u);
+      turns[i] = onwardSpeed(0, turns[i]!, by, over, u);
+      stepping[i] = t - dt;
+      const high = LIFT * Math.sqrt(Math.sin((Math.PI * Math.max(0, stepping[i]!)) / takes[i]!));
+      const was = foot.y - here.y;
+      foot.y = here.y + Math.max(was - LIFTS_AT * dt, Math.min(was + LIFTS_AT * dt, high));
+      if (stepping[i]! <= 1e-4) {
+        stepping[i] = -1;
+        foot.y = here.y;
+      }
     }
   }
 
   /** Where foot `i` is to stand, the body having gone on by `further` (m), in the world. */
   private spot(i: 0 | 1, further: number, out: Vector3): void {
-    const ahead = (i === this.front ? FRONT : BACK) + this.to[AHEAD]! * 0.8 + further;
+    // (The hips go into a blow after it: the foot that comes through lands further out.)
+    const strides = this.since < 0 ? STRIDES : 0;
+    const ahead = (i === this.front ? FRONT + strides : BACK) + this.to[AHEAD]! * 0.8 + further;
     out
       .set(i === 0 ? -WIDE : WIDE, 0, -ahead)
       .applyQuaternion(rootTurn)
@@ -689,9 +860,34 @@ export class BlowBody {
     points(x[STICK]!, x[STICK_UP]!, chestTurn, way);
     v.copy(this.grip.axis).transformDirection(fist.matrixWorld);
     q.setFromUnitVectors(v, way);
-    setWorldRotation(fist, fist.getWorldQuaternion(p).premultiply(q));
+    fist.getWorldQuaternion(p).premultiply(q);
+    this.rolls(p);
+    setWorldRotation(fist, p);
     fist.updateMatrixWorld(true);
   }
+
+  /**
+   * The hand's turn about the stick goes over to the arm's own from what it was, no faster than a
+   * wrist: the shortest turn onto the stick may be the other way round from one picture to the next.
+   */
+  private rolls(want: Quaternion): void {
+    const { fist } = this;
+    // As it was, brought along with the stick; then the turn from that to what the arm wants.
+    q.copy(rootTurn).multiply(fist);
+    v.copy(this.grip.axis).applyQuaternion(q);
+    q.premultiply(turned.setFromUnitVectors(v, way));
+    turned.copy(q).invert().premultiply(want);
+    let by = 2 * Math.atan2(turned.x * way.x + turned.y * way.y + turned.z * way.z, turned.w);
+    by = Math.atan2(Math.sin(by), Math.cos(by));
+    const most = ROLLS_AT * this.time;
+    want.copy(q);
+    if (by !== 0)
+      want.premultiply(turned.setFromAxisAngle(way, Math.max(-most, Math.min(most, by))));
+    fist.copy(rootTurn).invert().multiply(want);
+  }
+  /** The hand in the root's frame, as it was drawn; and this frame's time (s). */
+  private readonly fist = new Quaternion();
+  private time = 0;
 
   /** An arm to where its numbers have the hand; the elbow hangs down and out, and up with it. */
   private bend(arm: Arm, own: number, round: number, up: number, out: number, side: number): void {
