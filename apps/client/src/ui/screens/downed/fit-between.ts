@@ -71,6 +71,45 @@ export function lowSpot(
   return fitBetween(card, others, viewportWidth);
 }
 
+/**
+ * How far down a card at the left goes so it covers none of `others` (#397 blind review: the
+ * guide card sat four ways in four pictures, centred, at the left, hugging its words or not). One
+ * rule: it stays at its left edge and its width, and steps down under each card or button it
+ * would cover, until it covers none. Null when it covers none as it is; otherwise its new top.
+ */
+export function underCards(card: Box, others: readonly Box[]): number | null {
+  const h = card.bottom - card.top;
+  let top = card.top;
+  for (let i = 0; i <= others.length; i++) {
+    const hit = others.filter(
+      (o) => o.left < card.right && o.right > card.left && o.bottom > top && o.top < top + h,
+    );
+    if (hit.length === 0) return top === card.top ? null : top;
+    top = Math.max(...hit.map((o) => o.bottom)) + FIT_GAP;
+  }
+  return top;
+}
+
+/** Keeps the card in `ref` at its left edge, stepped down under what it would cover (`underCards`). */
+export function useUnderCards(ref: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.removeProperty('top');
+      const top = underCards(el.getBoundingClientRect(), obstacles(el));
+      if (top !== null) el.style.top = `${top.toFixed(1)}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    const timer = setInterval(fit, 500);
+    return () => {
+      window.removeEventListener('resize', fit);
+      clearInterval(timer);
+    };
+  }, [ref]);
+}
+
 /** What a card keeps clear of: other cards, every touch button drawn (dim or not), the stick. */
 function obstacles(el: HTMLElement): DOMRect[] {
   return Array.from(

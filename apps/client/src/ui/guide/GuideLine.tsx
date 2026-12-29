@@ -13,7 +13,7 @@ import { gameContent } from '../../content';
 import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
-import { useFitBetween } from '../screens/downed/fit-between';
+import { useUnderCards } from '../screens/downed/fit-between';
 import { useWokeShown } from '../screens/downed/woke-shown';
 import { useThreat } from '../touch/touch-context';
 import { guideTargetName, setGuidePoint, subscribeGuideTarget } from './guide-point';
@@ -134,7 +134,7 @@ function useShownStep(step: GuideStepDef | null): Shown {
 
 export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  useFitBetween(ref);
+  useUnderCards(ref);
   // The words name what the marker points at (#393), kept as long as the marker keeps it.
   const nameNow = useCallback(() => guideTargetName(step.point), [step.point]);
   const target = useSyncExternalStore(subscribeGuideTarget, nameNow, nameNow);
@@ -161,10 +161,9 @@ export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean })
 }
 
 /**
- * Upright, a card whose words wrap ends at its widest line (#393 review: two-line cards left
- * their right third empty). Its left edge and top stay where they are, so the words do not move
- * from one step to the next; only the card's right edge follows them. Sideways the card is
- * centred between the top cards (`useFitBetween`) and is left as it is.
+ * A card ends at its widest line (#393 review: two-line cards left their right third empty), both
+ * ways up (#397 blind review: one rule for the guide card). Its left edge and top stay where they
+ * are, so the words do not move from one step to the next; only the card's right edge follows them.
  */
 function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void {
   useLayoutEffect(() => {
@@ -172,10 +171,6 @@ function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void
     if (!el) return;
     /** Narrows the card to its widest line, from its width now; nothing while it is not laid out. */
     const narrow = () => {
-      if (typeof matchMedia !== 'function' || matchMedia(SIDEWAYS).matches) {
-        if (el.style.width) el.style.width = '';
-        return;
-      }
       const text = el.querySelector<HTMLElement>(`.${styles.text}`);
       if (!text) return;
       const range = document.createRange();
@@ -201,6 +196,3 @@ function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void
     };
   }, [ref, words]);
 }
-
-/** Where the card sits between the top cards instead (GuideLine.module.css). */
-const SIDEWAYS = '(max-height: 430px)';

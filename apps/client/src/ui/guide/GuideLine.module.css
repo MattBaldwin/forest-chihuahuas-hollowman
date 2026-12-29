@@ -1,8 +1,10 @@
 /*
  * The first minutes' guide (#296): one line in the HUD's panel look, where the downed rows go
- * (they take the place while anyone is down, and the line steps aside). Upright: under the top
- * bar, edge to edge with it. Sideways: level with the top cards, between the health card and the
- * clock (`useFitBetween` keeps it clear of them and of the touch buttons). It takes no touch.
+ * (they take the place while anyone is down, and the line steps aside). One rule both ways up
+ * (#397 blind review): at the HUD's left margin, as wide as its words (`useHugWords`), under the
+ * top cards: upright under the clock's row; sideways at the top, and under the health card
+ * whenever that shows (`useUnderCards` steps it down under any card or button it would cover).
+ * It takes no touch.
  */
 .guide {
   position: absolute;
@@ -67,8 +69,6 @@
   .guide {
     top: max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
     right: auto;
-    left: 50%;
-    transform: translateX(-50%);
     max-width: 52vw;
   }
 }
