@@ -35,8 +35,11 @@ import styles from './ping-markers.module.css';
 
 /** Elements made up front (each player has at most a few live pings). */
 export const WARM_POOL = 8;
-/** Room kept between a marker's label and the screen's side, CSS px. */
-const LABEL_MARGIN = 6;
+/**
+ * Room kept between a marker's label and the safe area's side, CSS px: the cards' own margin
+ * (#397 blind review: an edge label ran 18 px past the clock card's right side).
+ */
+const LABEL_MARGIN = 24;
 /** From the badge's centre to the label's near side, CSS px (`.label`'s 23 px in the CSS). */
 const LABEL_OFFSET = 23;
 /** The largest a marker is drawn (its distance scale), for room kept round its label. */
@@ -80,10 +83,13 @@ export const RING_RISE = 1.1;
 export const FOOT_CLEAR = 10;
 /** A ring marker's stem is never longer than this, CSS px: close up, the disc stays on the body. */
 export const RING_STEM_MAX = 40;
-/** Room kept round a marker on the screen's edge, besides its disc, from the controls, CSS px. */
-const EDGE_CLEAR_GAP = 8;
-/** Room kept round an edge marker's label (#397). */
-const EDGE_LABEL_GAP = 2;
+/**
+ * Room kept round a marker on the screen's edge, besides its disc, from the controls, CSS px
+ * (#397 blind review: a label wedged between JUMP and USE; gaps of 7 and 14 px on the bottom).
+ */
+const EDGE_CLEAR_GAP = 24;
+/** Room kept round an edge marker's label, from the controls (#397 blind review). */
+const EDGE_LABEL_GAP = 24;
 /**
  * #296 round 10 review: a ring marker's disc rises straight up off the body, its stem growing,
  * when it would cover the local player or a touch control; never longer than this, CSS px (past
@@ -667,7 +673,9 @@ export class PingMarkerLayer {
     const scale = metres < 0 ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));
     const left = now - ping.expiresAt + FADE_MS;
     const fade = left > 0 ? Math.max(0, 1 - left / FADE_MS) : 1;
-    m.root.style.opacity = (fade * nearFade(ping.pingType, metres)).toFixed(3);
+    // Faded near the player only on screen; on the edge always whole (#397 blind review: a name
+    // half faded over sand read as broken).
+    m.root.style.opacity = (fade * (onScreen ? nearFade(ping.pingType, metres) : 1)).toFixed(3);
     m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
     this.keepLabelOn(m, bx, scale, width);
     if (onScreen) {
@@ -729,9 +737,9 @@ export class PingMarkerLayer {
       const top = up(cy)
         ? cy - LABEL_OFFSET * LABEL_SCALE_MAX - h
         : cy + LABEL_OFFSET * LABEL_SCALE_MAX;
-      // A little room round it (#397, the supervisor's play: "BACKPACK 7 m" ran into Light;
-      // with none, the label could stop flush against a button and touch it). Not the disc's
-      // full 8 px: then no spot is left on the crowded edges (sideways the right, upright the top).
+      // Room round it (#397, the supervisor's play: "BACKPACK 7 m" ran into Light; the blind
+      // review: wedged between JUMP and USE). The 480 placements find a spot on every edge with
+      // it (marker-placements-clear.test.ts).
       const g = EDGE_LABEL_GAP;
       return { left: left - g, right: left + 2 * half + g, top: top - g, bottom: top + h + g };
     };

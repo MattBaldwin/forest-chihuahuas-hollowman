@@ -17,6 +17,8 @@ const LABEL_OFFSET = 23;
 /** The longest everyday label, "CAMP FIRE 111 m", measured in the build at scale 1. */
 const LABEL_W = 124;
 const LABEL_H = 22;
+/** The room kept from the controls on the edge, and the cards' margin from the sides. */
+const GAP = 24;
 
 /** Elements that lay out like the label: every one is that wide and tall. */
 class SizedDocument extends FakeDocument {
@@ -147,13 +149,29 @@ function sweep(p: Setup) {
         ],
         ['label', { left: lx - half, right: lx + half, top: lTop, bottom: lTop + LABEL_H * k1 }],
       ];
+      const at = `${d} m ${Math.round((k * 360) / BEARINGS)}°: ${edge ? 'edge' : 'on screen'}`;
+      // On the edge, 24 px from every control (the blind review: wedged between JUMP and USE,
+      // gaps of 7 and 14 px); on screen, clear of them.
+      const room = edge ? GAP - 0.5 : 0;
       for (const [part, box] of parts)
         keep.forEach((b, i) => {
-          if (over(box, b))
-            found.push(
-              `${d} m ${Math.round((k * 360) / BEARINGS)}°: ${edge ? 'edge' : 'on screen'} ${part} over box ${i}`,
-            );
+          const grown = {
+            left: box.left - room,
+            right: box.right + room,
+            top: box.top - room,
+            bottom: box.bottom + room,
+          };
+          if (over(grown, b)) found.push(`${at} ${part} within ${GAP} px of box ${i}`);
         });
+      // On the edge, whole: never faded (the blind review: a name half faded over sand).
+      if (edge && m.style.opacity !== '1.000') found.push(`${at} faded to ${m.style.opacity}`);
+      // Every label inside the cards' margin from the safe area's sides (to the pixel: the
+      // label's shift is rounded to whole pixels before it is scaled).
+      const [, lb] = parts[1];
+      if (lb.left < p.safe.left + GAP - 1.5 || lb.right > p.width - p.safe.right - GAP + 1.5)
+        found.push(
+          `${at} label past the cards' margin (${Math.round(lb.left)}-${Math.round(lb.right)})`,
+        );
     }
   }
   return { found, n };
