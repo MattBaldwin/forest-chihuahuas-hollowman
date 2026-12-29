@@ -650,10 +650,11 @@ export function tent(
       );
     if (!coarse) mound(wood, V(0, 0, z), 0.13, c('#5e4a30'), c('#77603d'), 4);
     if (bare) continue;
-    // Off to the side, out of the way of anyone coming in.
+    // Off to the side, out of the way of anyone coming in, and nowhere further out than people can
+    // walk (`STAND_OFF`): a rope went right through them.
     tube(
       wood,
-      [V(0, H + 0.05, z), V(1.25, 0.02, z + sign * 1.35)].map((at) => ({
+      [V(0, H + 0.05, z), V(1.72, 0.02, z + sign * 0.3)].map((at) => ({
         at,
         radius: 0.0065,
         color: rope,
