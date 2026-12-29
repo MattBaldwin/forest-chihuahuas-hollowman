@@ -144,6 +144,12 @@ export const THROUGH_MAX_RADIUS = 0.5;
  */
 export const MARKER_FADE_MS = 120;
 
+/**
+ * A ring that appears fades in over this long, ms (the supervisor's blind review of #326: from
+ * one picture to the next it popped in at full strength under the player's feet).
+ */
+export const MARKER_FADE_IN_MS = 180;
+
 export function createTargetMarker(
   groundAt: (x: number, z: number) => number,
   color: ColorRepresentation = 0xffffff,
@@ -214,6 +220,9 @@ export function createTargetMarker(
   };
   let last: { x: number; z: number; radius: number } | null = null;
   let fadeFrom: number | null = null;
+  // How far in the ring has faded (0 to 1), and when that was last moved.
+  let shown = 0;
+  let shownAt = 0;
 
   return {
     mesh,
@@ -233,7 +242,13 @@ export function createTargetMarker(
         return;
       }
       fadeFrom = null;
-      setOpacity(quiet ? OPACITY * QUIET_SHARE : OPACITY);
+      if (!mesh.visible) {
+        shown = 0;
+        shownAt = now;
+      }
+      shown = Math.min(1, shown + Math.max(0, now - shownAt) / MARKER_FADE_IN_MS);
+      shownAt = now;
+      setOpacity((quiet ? OPACITY * QUIET_SHARE : OPACITY) * shown);
       unexpose();
       mesh.visible = true;
       over.visible = target.radius <= THROUGH_MAX_RADIUS && !overPlayer && !quiet;

@@ -5,6 +5,7 @@ import {
   ringMeetsPlayer,
   QUIET_SHARE,
   THROUGH_MAX_RADIUS,
+  MARKER_FADE_IN_MS,
 } from '../src/scenes/gathering/target-marker';
 
 const through = (mesh: Mesh) => mesh.getObjectByName('interact-target-marker-through') as Mesh;
@@ -49,15 +50,35 @@ describe('the target ring over ferns (#397 review: the pale band round the fire)
   it('quiet in a fight: fainter, and no copy drawn through (#397 blind review, rule 1)', () => {
     const marker = createTargetMarker(() => 0);
     marker.update({ x: 0, z: 0, radius: 0.2 }, 0);
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 1000);
     const full = (marker.mesh.material as MeshBasicMaterial).opacity;
-    marker.update({ x: 0, z: 0, radius: 0.2 }, 16, false, true);
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 1016, false, true);
     expect(marker.mesh.visible).toBe(true);
     expect((marker.mesh.material as MeshBasicMaterial).opacity).toBeCloseTo(full * QUIET_SHARE);
     expect(through(marker.mesh).visible).toBe(false);
     // Out of the fight, whole again.
-    marker.update({ x: 0, z: 0, radius: 0.2 }, 32);
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 1032);
     expect((marker.mesh.material as MeshBasicMaterial).opacity).toBeCloseTo(full);
     expect(through(marker.mesh).visible).toBe(true);
+    marker.dispose();
+  });
+
+  it('a ring that appears fades in, not at full strength from one frame to the next', () => {
+    const marker = createTargetMarker(() => 1);
+    const opacity = () => (marker.mesh.material as MeshBasicMaterial).opacity;
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 100);
+    expect(opacity()).toBe(0);
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 100 + MARKER_FADE_IN_MS / 2);
+    const half = opacity();
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 100 + MARKER_FADE_IN_MS);
+    expect(half).toBeGreaterThan(0);
+    expect(half).toBeCloseTo(opacity() / 2);
+    // Gone and back: it fades in again.
+    marker.update(null, 400);
+    marker.update(null, 400 + 1000);
+    expect(marker.mesh.visible).toBe(false);
+    marker.update({ x: 1, z: 0, radius: 0.2 }, 2000);
+    expect(opacity()).toBe(0);
     marker.dispose();
   });
 
