@@ -157,7 +157,8 @@ const OFF = 0.13;
 const TRAILS = 0.62;
 
 /** Sent elsewhere in mid-step, it takes the time this speed needs; and comes up and down at this (m/s). */
-const STEPS_AT = 7;
+const STEPS_AT = 4;
+const STRIDES_AT = 6;
 const LIFTS_AT = 2.4;
 /** The hips are thrown into a blow no faster than this from where they are (m/s, on the whole). */
 const THROWN_AT = 2.2;
@@ -925,7 +926,7 @@ export class BlowBody {
       this.spot(i, pace * Math.max(0, Math.min(left, stepping[i]!)), v);
       // Told to go elsewhere in the middle of a step, it goes on from where it is at the speed it has.
       const far = Math.hypot(v.x - foot.x, v.z - foot.z);
-      const t = Math.max(stepping[i]!, far / STEPS_AT);
+      const t = Math.max(stepping[i]!, far / (going ? STRIDES_AT : STEPS_AT));
       takes[i] = Math.max(takes[i]!, t);
       // It is where it is to stand a little before its sole is.
       const over = Math.max(dt, t - 0.15 * takes[i]!);
