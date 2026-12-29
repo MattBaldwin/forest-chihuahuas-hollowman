@@ -1,10 +1,16 @@
 # People and creatures of the look trial (#326): what each picture shows
 
-**New in this round** (29 December 2026, figures and movement of `32111f77`): `player-day`, `player-night`, `hollowed-day`, `hollowed-night`, `light-hand`, the seated one in `hollowed-standing` (bottom row), the first tile of both `in-play` sheets, and the films `stand-*`, `turn-*`, `turn-open-*`, `blocked-*` and `waking-*`.
+**New in this round** (29 December 2026), each with the figures and movement of the commit named:
+
+- `34d4143f`: `player-day`, `player-night`, `turn-upright`, `turn-open-*`, `blocked-upright`, `stand-upright`
+- `449d2567`: `hollowed-day`, `hollowed-night`, `light-hand`, the seated one in `hollowed-standing` (bottom row), the first tile of both `in-play` sheets, `turn-sideways`, `blocked-sideways`, `stand-sideways`, `stand-night-upright`
+- `32111f77`: `waking-*`
+
+Between the first two only the Hollowed's shirt and chest and the black at waking changed; between the last two, only that black.
 
 **From the round before** (`41d09353`): everything else. The walking, running, sneaking, swinging and `light-*` films there still begin with the old standing pose, and their hands are the old ones.
 
-The seated one and the one in the trees come from this branch's own build. All others come from playable build 4 (`90dcea6b`) with these figures, #438 (the camera in a sneak) and #443 (the Hollowed's sleeves). The turning, blocked and upright standing films were taken on `34d4143f`, before the Hollowed's shirt was mended; no Hollowed is seen up close in them. Nothing is retouched. Sheets are only cut together, scaled and, where useful, labelled.
+The seated one and the one in the trees come from this branch's own build. All others come from playable build 4 (`90dcea6b`) with these figures, #438 (the camera in a sneak) and #443 (the Hollowed's sleeves). Nothing is retouched. Sheets are only cut together, scaled and, where useful, labelled.
 
 - **Settings:** Medium graphics, software Chromium, with the lights a phone gets, by night as well.
 - **Placed cameras:** the portraits, the dog and the hand sheets use a camera set by hand and no HUD. The films and both `in-play` sheets are the game's own camera and touch controls.
