@@ -200,7 +200,7 @@ describe('a blow of the fist', () => {
       expect(here.length).toBeGreaterThan(8);
       for (const { skin, edge } of here) {
         expect(skin).toBeLessThan(edge ? FAR_AT_THE_EDGE : FAR);
-        if (edge) atTheEdge++;
+        if (skin > FAR) atTheEdge++;
       }
       off.push(...here.map((h) => h.skin));
     });
