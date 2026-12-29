@@ -569,12 +569,16 @@ export class PingMarkerLayer {
     // point it floats at is above the frame or nothing near is clear.
     // A thing under a touch control or a card is not in plain view: its marker may take the
     // edge form, clear of them (the supervisor's rule: "unobstructed by the margin").
+    // Inside the frame (the safe area), not only inside the edge's margin: a camp fire at the
+    // very side of the picture (ring/supply-crate-upright-night) had its edge marker's name
+    // drawn over the fire itself. Its disc then stands in from the side by the margin.
+    const frame = this.insets();
     const thingInView =
       !behind &&
-      gx >= edge.left &&
-      gx <= edge.right &&
-      gy >= edge.top &&
-      gy <= edge.bottom &&
+      gx >= frame.left &&
+      gx <= width - frame.right &&
+      gy >= frame.top &&
+      gy <= height - frame.bottom &&
       !this.edgeClear().some(
         (b) =>
           gx > b.left - CARD_GAP &&

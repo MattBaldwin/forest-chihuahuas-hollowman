@@ -9,8 +9,9 @@ import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
  * #397 blind review (08-waking-your-pack-sideways): the pack lay in plain view on the path ahead,
  * and its marker sat on the screen's edge at the lower left, its arrow pointing away. While the
  * "You woke at camp" card was up, no height near the pack was clear of the card and the buttons,
- * and the marker took the edge form. The rule: a thing in the drawn picture, inside the edge's
- * margin and not under a touch control, has its marker on it with its stem; never on the edge.
+ * and the marker took the edge form. The rule: a thing in the drawn picture (inside the safe
+ * area; a camp fire at its very side had its edge marker's name drawn over it) and not under a
+ * touch control has its marker on it with its stem; never on the edge.
  * Swept here over camera poses, both ways up on an iPhone 13, with and without the woke card.
  */
 
@@ -133,10 +134,10 @@ function sweep(p: Setup, woke: boolean) {
             const gx = (ground.x + 1) * 0.5 * p.width;
             const gy = (1 - ground.y) * 0.5 * p.height;
             const inFrame =
-              gx >= p.safe.left + EDGE &&
-              gx <= p.width - p.safe.right - EDGE &&
-              gy >= p.safe.top + EDGE &&
-              gy <= p.height - p.safe.bottom - EDGE;
+              gx >= p.safe.left &&
+              gx <= p.width - p.safe.right &&
+              gy >= p.safe.top &&
+              gy <= p.height - p.safe.bottom;
             const underControl = keep.some(
               (b) =>
                 gx > b.left - GAP && gx < b.right + GAP && gy > b.top - GAP && gy < b.bottom + GAP,
@@ -161,9 +162,12 @@ function sweep(p: Setup, woke: boolean) {
               continue;
             }
             // Over the thing: the disc floats above it in the world, so under perspective it can
-            // lean a little to one side on screen (at most 36 px in this sweep).
-            if (Math.abs(bx - gx) > 40)
-              wrong.push(`${where}: ${Math.round(bx - gx)} px beside the thing`);
+            // lean to one side on screen: at most 49 px in this sweep (a pack's 2.4 m float point
+            // 3 m away near the frame's side, camera pitched down).
+            // At the frame's side the disc stands in by the edge's margin (44 px) from the thing.
+            const over = Math.min(p.width - p.safe.right - EDGE, Math.max(p.safe.left + EDGE, gx));
+            if (Math.abs(bx - over) > 52)
+              wrong.push(`${where}: ${Math.round(bx - over)} px beside the thing`);
             // Never more than the disc's half (19 px) below it: the disc still covers the thing.
             if (by > gy + 19.5) wrong.push(`${where}: below the thing by ${Math.round(by - gy)}`);
             const stem = m.children.find((c) => c.dataset.part === 'stem');
