@@ -657,6 +657,8 @@ export function createGameScene({
   // are pointed; and how far the sent pitch is from the look pitch to reach it (0 on a landscape
   // screen, where the aim is the look as before).
   const crosshairDir = new Vector3();
+  /** Where the camera would be if it had not to look over anything (`LookTrial.rise`). */
+  const unlifted = new Vector3();
   const crosshairAt = new Vector3();
   let aimPitchOffset = 0;
   /** The look's yaw the last frame was drawn with. */
@@ -1809,19 +1811,24 @@ export function createGameScene({
             walking,
             calm: shoulderCalm({ fighting: cameraInput.fighting, aiming }),
           }) as 1 | -1;
+        if (trial)
+          cameraInput.pitch -= trial.rise(
+            local,
+            look.yaw,
+            look.pitch,
+            cameraInput.side,
+            camera.rig,
+            aiming,
+          );
         camera.update(cameraInput, dt);
         // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
         // line meets the ground far ahead (#273). The local beam and the aim sent to the authority
         // point at that same spot (the input sampled next frame takes this frame's offset).
         setCrosshairNdcY(camera.crosshairNdcY);
         camera.camera.getWorldDirection(crosshairDir);
-        crosshairPoint(
-          camera.camera.position,
-          crosshairDir,
-          local.y,
-          camera.portraitAmount,
-          crosshairAt,
-        );
+        unlifted.copy(camera.camera.position);
+        trial?.unrisen(unlifted, crosshairDir, local, look.yaw, camera.rig);
+        crosshairPoint(unlifted, crosshairDir, local.y, camera.portraitAmount, crosshairAt);
         aimPitchOffset =
           camera.portraitAmount *
           (pitchTo(local.x, local.y + localLightHeight(), local.z, crosshairAt) - look.pitch);
@@ -1880,7 +1887,7 @@ export function createGameScene({
           setLightShown(h.flashlight.on);
           aimPoint.copy(crosshairAt);
           if (trial && local) {
-            trial.aimBeam(camera.camera.position, local, aimPoint, camera.portraitAmount);
+            trial.aimBeam(unlifted, local, aimPoint, camera.portraitAmount);
             lightAhead(aimPoint, camera.camera.position, local, input.state.look.pitch);
           }
           const lies = session.mirror.get(h.id)?.combat?.action === 'DEFEATED';

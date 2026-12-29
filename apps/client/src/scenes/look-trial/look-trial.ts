@@ -58,11 +58,13 @@ import { TrialPlayer } from './player';
 import type { CameraCollider } from '../../camera/camera-collider';
 import {
   type Block,
-  BlockCollider,
+  GroundCollider,
+  Rise,
   type Going,
   HEAD_HIGH,
-  NEAREST_TRUNK,
-  rowOf,
+  LOOKS_OVER,
+  type Mound,
+  moundOf,
   Shoulder,
   STAND_OFF,
 } from './boom';
@@ -89,16 +91,16 @@ import {
 } from './plants';
 import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear, unshadedCover } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
-import { grove, type Tree, GIRTH } from './grove';
+import { grove, thinned, type Tree, GIRTH } from './grove';
 import { Spots } from './near';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
 import { LAST, type Caster, type Level, Scatter, triangles } from './scatter';
-import { edgeOf, TRUNK } from './edge';
+import { type Edge, edgeOf, TRUNK } from './edge';
 import { stampOf } from './stamp';
 import place from './stamp.json';
 import { pastEdge, type Post, type Slab, steer, WOOD } from './steer';
-import { CANVAS, chair, log, type SetPiece, tent, tower } from './set';
+import { CANVAS, chair, log, type SetPiece, tent, tower, windfall } from './set';
 import { createSky } from './sky';
 import { type Painted, painting } from './textures';
 import { atOnce, inParts, type Parts } from './parts';
@@ -334,8 +336,6 @@ export class LookTrial {
       mossAmount: 0.92,
       mossEdge: true,
     });
-    // Named so the daylight check (#259) can ask of the stones what it asked of the old look's.
-    stones.name = 'trial-stones';
     const timber = trialMaterial({
       detail: bark,
       lay: 'uv',
@@ -420,6 +420,9 @@ export class LookTrial {
     const seat = trialMaterial({ detail: bark, lay: 'uv', scale: 0.7, tone: 0.9, bump: 1.2 });
     this.materials.push(seat);
     setDetailDistance(quality.level === 'LOW' ? 2.5 : 7);
+    // For whoever asks what a mesh is made of.
+    const named = { leaves, wood, pale, pine, stones, hearth, timber, canvas, black, props, seat };
+    for (const [name, m] of Object.entries(named)) m.name = `trial-${name}`;
     this.figures = new FigureSet(figures);
     this.materials.push(...this.figures.materials);
     this.rest = this.raise(
@@ -718,7 +721,14 @@ export class LookTrial {
       ...birches.map((model) => ({ model, wood: pale, at: [] as Placed[] })),
       ...pines.map((model) => ({ model, wood: pine, at: [] as Placed[] })),
     ];
-    const all = grove();
+    this.grown = grove();
+    // The way out of this wood is overgrown; the tower's foot closes the rest, and nothing lies
+    // before it: the way leads up to its stairs, and to what was left there.
+    this.rim = edgeOf(WOOD, (x, z) => Math.hypot(x - TOWER.x, z - TOWER.z) < 8.6, 'look-trial');
+    const all = thinned(this.grown);
+    for (const f of this.rim.firs)
+      if (all.every((t) => Math.hypot(t.x - f.x, t.z - f.z) > 1.6))
+        all.push({ ...f, tint: f.tint ?? 0, kind: 7, r: 1.7 });
     for (const t of all) {
       kinds[t.kind]!.at.push(t);
       this.openings.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
@@ -806,17 +816,23 @@ export class LookTrial {
     this.trunks = all;
   }
 
+  /** Every tree the grove was laid out with; `trunks` are those that stand (`thinned`). */
+  private grown: Tree[] = [];
+  private rim!: Edge;
+  private readonly mounds: Mound[] = [];
   private readonly openings = new Openings();
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
   }
   private hold(at: Placed, hold: Hold): void {
     const y = drawnHeight(at.x, at.z);
-    // Tents and huts: what would hide a player from the waist up. No rock is that high. They never
-    // go see-through: the camera stays in front of them, or over them.
-    if (this.isBig(at, hold)) {
-      this.blocks.push(...rowOf(at, y, hold));
-    } else this.openings.prop(at, y, hold);
+    // Tents and huts: what would hide a player from the waist up. No rock is that high.
+    // Over a tent the camera looks, and it never goes.
+    if (!this.isBig(at, hold)) this.openings.prop(at, y, hold);
+    else {
+      if (hold[1] * at.size < LOOKS_OVER) this.mounds.push(moundOf(at, y, hold));
+      else this.openings.big(at, y, hold);
+    }
     if (hold[1] * at.size > 0.8 && Math.min(hold[0], hold[2]) * at.size > 0.5) {
       const off = this.isBig(at, hold) && hold[1] * at.size > HEAD_HIGH ? STAND_OFF : 0;
       this.slabs.push({
@@ -827,7 +843,6 @@ export class LookTrial {
       });
     }
   }
-  private readonly blocks: Block[] = [];
   /** What nobody walks through, besides `posts`: tents, huts and logs. */
   private readonly slabs: Slab[] = [];
   private trunks: readonly Tree[] = [];
@@ -837,6 +852,8 @@ export class LookTrial {
   private readonly footprints = new Footprints();
   private readonly standing = new Footprints();
   private bedded: readonly Placed[] = [];
+  /** Slight posts, which stand in the grass and not on a trodden spot. */
+  private readonly slight: { x: number; z: number; r: number }[] = [];
   private left: { x: number; z: number; clear: number }[] = [];
   private readonly lanterns: { x: number; y: number; z: number; power?: number }[] = [];
 
@@ -848,7 +865,7 @@ export class LookTrial {
     const outlines = Object.fromEntries(
       Object.entries(shapes).map(([k, t]) => [k, footprint([t.shape], TALL)]),
     ) as Record<TraceKind, Footprint>;
-    const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines);
+    const all = leaveTraces(this.grown, TRAIL_LINE, undefined, this.standing, outlines);
     for (const [kind, t] of Object.entries(shapes)) {
       yield;
       const hold = whole([t.shape, t.far, t.glass, t.flame, t.spark], t.body ?? t.shape);
@@ -897,6 +914,12 @@ export class LookTrial {
       for (const { x, z, yaw } of at) {
         this.footprints.add(f, x, z, yaw);
         this.left.push({ x, z, clear: t.clear });
+        for (const [a, b] of t.feet ?? [])
+          this.slight.push({
+            x: x + a * Math.cos(yaw) + b * Math.sin(yaw),
+            z: z - a * Math.sin(yaw) + b * Math.cos(yaw),
+            r: 0.05,
+          });
         this.posts.push({ x, z, r: t.solid, h: hold[1] });
         if (!t.lamp) continue;
         const [a, y, b] = t.lamp;
@@ -912,7 +935,7 @@ export class LookTrial {
     yield;
     this.vigil(props);
     yield;
-    const waiting = watchers(TRAIL_LINE, this.trunks).map((o) => ({ ...o, size: 1 }));
+    const waiting = watchers(TRAIL_LINE, this.grown).map((o) => ({ ...o, size: 1 }));
     const far = { cell: 1, reach: 3, from: GONE, takes: 0.7 };
     // Not in the playable build (#393): there the live Hollowed are what waits in the dark.
     if (!PLAYABLE_BUILD)
@@ -929,7 +952,7 @@ export class LookTrial {
 
   /** What hangs from the trees, once everything stands: each tied to a branch (`hangings`). */
   private hang(props: Material): void {
-    const at = hangings(this.trunks, this.perches, (x, z) => this.standing.gap(x, z));
+    const at = hangings(this.grown, this.perches, (x, z) => this.standing.gap(x, z));
     const strung = solid(hanging());
     const strungFar = solid(hanging(undefined, undefined, true));
     const tree = (o: Placed) => {
@@ -1063,14 +1086,12 @@ export class LookTrial {
     bark: Material,
   ): Parts {
     this.growing = true;
-    // The way out of this wood is overgrown; the tower's foot closes the rest, and nothing lies
-    // before it: the way leads up to its stairs, and to what was left there.
-    const rim = edgeOf(WOOD, (x, z) => Math.hypot(x - TOWER.x, z - TOWER.z) < 8.6, 'look-trial');
+    const { rim } = this;
     this.slabs.push(...rim.walls);
     yield;
     this.scatter(
       bark,
-      this.levels((d) => log(TRUNK.length, TRUNK.radius, 'trunk', d ? 6 : 16), [12, 80]),
+      this.levels((d) => windfall(TRUNK.length, TRUNK.radius, 'trunk', d > 0), [12, 80]),
       rim.trunks,
       { tilt: 1, sink: 0.06, reach: 3.2, cell: 4 },
     );
@@ -1078,7 +1099,7 @@ export class LookTrial {
     const rng = main;
     const nearTrunk = (x: number, z: number) => {
       let d = 99;
-      for (const t of this.trunks)
+      for (const t of this.grown)
         if (Math.abs(t.x - x) < d && Math.abs(t.z - z) < d)
           d = Math.min(d, Math.hypot(t.x - x, t.z - z));
       return d;
@@ -1166,35 +1187,6 @@ export class LookTrial {
         yield;
       }
       return out;
-    };
-    /** Outside, where nobody comes: only what shows over the fallen trunks, thinner the further off. */
-    const OUTSKIRTS = 32;
-    const outer: typeof near = [
-      WOOD.x - WOOD.rx - OUTSKIRTS + 4,
-      WOOD.x + WOOD.rx + OUTSKIRTS - 4,
-      WOOD.z - WOOD.rz - OUTSKIRTS,
-      WOOD.z + WOOD.rz + OUTSKIRTS,
-    ];
-    const outskirts = function* (
-      name: string,
-      perSquareMetre: number,
-      gap: number,
-      size: readonly [number, number],
-      want: Want,
-    ): Parts<Placed[]> {
-      const count = perSquareMetre * (outer[1] - outer[0]) * (outer[3] - outer[2]);
-      return yield* grow(
-        count,
-        outer,
-        gap,
-        size,
-        (x, z, d) => want(x, z, d) * (1 - 0.75 * smooth(6, 28, pastEdge(x, z))),
-        createRng(`look-trial/outskirts/${name}`),
-        (x, z) => {
-          const had = x > wide[0] && x < wide[1] && z > wide[2] && z < wide[3];
-          return !had && pastEdge(x, z) < OUTSKIRTS;
-        },
-      );
     };
     /** Every `n`th of them to each model. */
     const deal = (list: Placed[], n: number, i: number) => list.filter((_, k) => k % n === i);
@@ -1295,7 +1287,8 @@ export class LookTrial {
         [
           [15, 1, 3, 7],
           [8, 1.7, 2, 12],
-          [4, 3.1, 1, 24],
+          // Low has no room for more than four, so there they are broader.
+          this.feet === FEET.low ? [4, 3.1, 1, 24] : [5, 2.3, 1, 24],
         ] as const
       ).map(([blades, wide, segments, until]) => ({
         geometry: grass(`turf${i}`, {
@@ -1312,15 +1305,24 @@ export class LookTrial {
     );
     // Round the foot of every trunk it stands thick: nothing grows out of the ground with a cut edge.
     const feet = createRng('look-trial/feet');
-    for (const t of this.trunks) {
-      const r = GIRTH[t.kind]! * t.size;
-      if (r < 0.12) continue;
+    for (const t of [
+      ...this.trunks.map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size, least: 0.05 })),
+      ...this.slight.map((f) => ({ ...f, least: 0 })),
+      ...(this.feet === FEET.low ? [] : this.bedded).map((k) => ({
+        x: k.x,
+        z: k.z,
+        r: 0.5 * k.size,
+        least: 0,
+      })),
+    ]) {
+      const { r, least } = t;
+      if (least && (r < 0.12 || pastEdge(t.x, t.z) > 6)) continue;
       const n = Math.round(5 + 14 * r);
       for (let i = 0; i < n; i++) {
         const a = ((i + feet.float(0, 0.8)) / n) * 2 * Math.PI;
         const out = r * feet.float(1.45, 2.4) + 0.05;
         const p = { x: t.x + Math.cos(a) * out, z: t.z + Math.sin(a) * out };
-        if (trailDistance(p.x, p.z) < 1.5 || this.footprints.gap(p.x, p.z) < 0.05) continue;
+        if (trailDistance(p.x, p.z) < 1.5 || this.footprints.gap(p.x, p.z) < least) continue;
         turf.push({ ...p, yaw: a, size: feet.float(0.7, 1.2) });
       }
     }
@@ -1332,7 +1334,7 @@ export class LookTrial {
     yield;
     const thick = split(turf, 3).map((at) => at.filter(stands));
     yield;
-    const farTurf = yield* grow(19000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
+    const strewn = yield* grow(19000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
       x > near[0] && x < near[1] && z > near[2] && z < near[3]
         ? 0
         : off(x, z, d) *
@@ -1340,6 +1342,8 @@ export class LookTrial {
           (1 - darkness(x, z)) *
           (open(x, z) < 0.15 ? 0 : 1),
     );
+    // Where the way leaves the wood it closes, but as long as it shows as earth none stands on it.
+    const farTurf = strewn.filter((p) => worn(p.x, p.z) < 0.6);
     yield;
     // The flanks have the far grass already: the near kind comes up between it.
     const tufted = new Spots(0.3, farTurf);
@@ -1353,15 +1357,6 @@ export class LookTrial {
       }),
     );
     yield;
-    farTurf.push(
-      ...(yield* outskirts(
-        'grass',
-        1.7,
-        0.4,
-        [0.85, 1.35],
-        (x, z, d) => off(x, z, d) * (0.35 + 0.65 * drift(x, z, 4, 0)) * (1 - 0.7 * darkness(x, z)),
-      )),
-    );
     const farGrass = (blades: number, width: number, segments: number) =>
       grass('far', {
         blades,
@@ -1376,8 +1371,14 @@ export class LookTrial {
     this.scatter(
       leaves,
       [
-        { geometry: farGrass(9, 0.036, 2), until: 11 },
-        { geometry: farGrass(4, 0.105, 1), until: 46 },
+        { geometry: farGrass(9, 0.036, 2), until: 14 },
+        // Curved still, or each blade would stand there by itself as a wedge.
+        ...(this.feet === FEET.low
+          ? [{ geometry: farGrass(4, 0.105, 1), until: 46 }]
+          : [
+              { geometry: farGrass(6, 0.05, 2), until: 26 },
+              { geometry: farGrass(5, 0.075, 1), until: 46 },
+            ]),
       ],
       farTurf,
       { tilt: 0.6, cell: 5, cover: true },
@@ -1405,13 +1406,11 @@ export class LookTrial {
     };
     const ferns = yield* grow(7950, wide, 0.5, [0.6, 1.25], wantFern);
     yield;
-    const outerFerns = yield* outskirts('ferns', 0.3, 0.7, [0.8, 1.4], wantFern);
-    yield;
     split(outside(ferns, 0.8), 2).forEach((at, i) =>
       this.scatter(
         leaves,
         this.levels((d) => fern(`fern${i}`, 0.95, FERN, d), [9, 16, 60]),
-        [...at, ...deal(outerFerns, 2, i)],
+        at,
         {
           tilt: 0.5,
           cover: true,
@@ -1454,8 +1453,27 @@ export class LookTrial {
     // One shrub in fifteen has turned.
     for (const p of bushes) if (rng.next() < 1 / 15) p.tint = rng.float(0.8, 1.05);
     yield;
-    const outerBushes = yield* outskirts('bushes', 0.2, 2.2, [0.9, 1.7], wantBush);
-    yield;
+    // Over the hedge the far trunks show: each stands in shrubs, and none grows by itself.
+    const feetOf = createRng('look-trial/far-feet');
+    const outerBushes: Placed[] = [];
+    for (const t of this.trunks) {
+      const past = pastEdge(t.x, t.z);
+      if (past < 9 || t.kind === 7) continue;
+      const n = feetOf.int(2, 3);
+      const from = feetOf.float(0, 6.28);
+      for (let i = 0; i < n; i++) {
+        const a = from + (i * 6.28) / n + feetOf.float(-0.5, 0.5);
+        const away = GIRTH[t.kind]! * t.size + feetOf.float(0.5, 1.1);
+        const at = { x: t.x + Math.cos(a) * away, z: t.z + Math.sin(a) * away };
+        if (worn(at.x, at.z) > 0.4) continue;
+        outerBushes.push({
+          ...at,
+          yaw: a,
+          size: feetOf.float(1, 1.7),
+          tint: feetOf.float(-0.3, 0),
+        });
+      }
+    }
     split(outside(bushes, 1.05), 2).forEach((some, i) => {
       const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i), ...deal(outerBushes, 2, i)];
       const bush = (d: Detail) =>
@@ -1464,6 +1482,18 @@ export class LookTrial {
         reach: 1.6,
         casters: [this.low(bush(2), leaves)],
       });
+    });
+
+    // The hedge is never nearer than its fallen trunks let anyone: plain models, and no shadow, as
+    // it only falls where nobody sees it.
+    split(rim.hedge, 2).forEach((at, i) => {
+      const bush = (d: Detail) =>
+        shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
+      const levels = [
+        { geometry: bush(1), until: 9 },
+        { geometry: bush(2), until: 80 },
+      ];
+      this.scatter(leaves, levels, at, { reach: 2.4 });
     });
 
     yield;
@@ -1578,7 +1608,8 @@ export class LookTrial {
       // Clear of what people put down, over its whole height: under the belly of a log a stone
       // looks like a patch on its side.
       this.standing.clear([...cobbles, ...scree], 0.2),
-      { sink: ROCK_SINK, cover: true },
+      // Deeper than the big ones: with less than half in the ground a small stone just lies there.
+      { sink: 0.4, cover: true },
     );
 
     yield;
@@ -1678,22 +1709,18 @@ export class LookTrial {
   }
 
   /**
-   * The camera's collider, which then keeps out from behind the trial's trunks and tents and above
-   * its ground. Ask once `stamped` is known.
+   * The camera's collider, which then keeps above the trial's ground and tents. Ask once `stamped`
+   * is known.
    */
   boom(world: CameraCollider): CameraCollider {
-    return new BlockCollider(
-      this.stamped ? null : world,
-      [...this.stems(), ...this.blocks],
-      drawnHeight,
-    );
+    return new GroundCollider(this.stamped ? null : world, drawnHeight, undefined, this.mounds);
   }
 
-  /** The trunks the camera keeps clear of. */
+  /** The trunks that count for the shoulder. */
   private stems(): Block[] {
     // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
     return this.trunks
-      .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size, nearest: NEAREST_TRUNK }))
+      .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
       .filter((t) => t.r > 0.12);
   }
 
@@ -1709,9 +1736,51 @@ export class LookTrial {
     rig: { shoulder: number; distance: number; shoulderRate: number },
     going: Going,
   ): number {
+    this.calm = going.calm ?? true;
     if (!overShoulder()) return own;
     this.over ??= new Shoulder(this.stems());
     return this.over.side(who, yaw, own, T.ltTime.value, rig, going);
+  }
+
+  private calm = true;
+  private riser: Rise | null = null;
+  /**
+   * How much steeper than `pitch` the camera looks down (rad), to see the player over a tent behind
+   * them. Not while they aim or fight.
+   */
+  rise(
+    who: { x: number; y: number; z: number },
+    yaw: number,
+    pitch: number,
+    side: number,
+    rig: {
+      shoulder: number;
+      distance: number;
+      aimDistance: number;
+      pivotHeight: number;
+      viewPitch: number;
+    },
+    aiming: boolean,
+  ): number {
+    if (!overShoulder()) return 0;
+    this.riser ??= new Rise(this.mounds, drawnHeight);
+    const [down, aside] = [-(pitch + rig.viewPitch), side * rig.shoulder];
+    const boom = {
+      pivotHeight: rig.pivotHeight,
+      distance: aiming ? rig.aimDistance : rig.distance,
+    };
+    return this.riser.over(who, yaw, down, T.ltTime.value, boom, aside, this.calm && !aiming);
+  }
+
+  /** `eye` and `dir` as they would be without that. */
+  unrisen(
+    eye: Vector3,
+    dir: Vector3,
+    who: { x: number; y: number; z: number },
+    yaw: number,
+    rig: { pivotHeight: number },
+  ): void {
+    this.riser?.without(eye, dir, who, yaw, rig);
   }
 
   private readonly bare: (color: Color) => Material;

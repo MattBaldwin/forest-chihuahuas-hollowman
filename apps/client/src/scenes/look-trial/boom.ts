@@ -1,94 +1,57 @@
 import type { CameraCollider } from '../../camera/camera-collider';
 import { T } from './uniforms';
 
-/** Something the camera keeps out from behind of: metres. */
+/** A trunk the camera would rather have beside it than between it and the player: metres. */
 export interface Block {
   x: number;
   z: number;
   r: number;
-  /** How high it reaches; a trunk has no end. */
-  top?: number;
-  /** Where the camera may come nearer than `NEAREST`, how near (m). */
-  nearest?: number;
 }
 
-/** The camera stops this far in front of a block (m), but never nearer to the player than this. */
-export const CLEAR = 0.35;
-export const NEAREST = 1.2;
-/** What hides the player from the waist up is in the way: so far below the boom's start (m). */
-const WAIST = 1;
-/** For a trunk, which goes by itself when it is in the way (`Openings`): not to a head and shoulders. */
-export const NEAREST_TRUNK = 2;
-/** Shorter sweeps than this are not the boom: the step out to the shoulder. */
+/** Shorter sweeps than this are not the boom: the step out to the shoulder (m). */
 const BOOM = 1;
 
-/** What comes this near the way back to the camera (m) is in it. */
-const GRAZES = 0.2;
-
-/**
- * How far back the camera can go before something solid is between it and the player (m). Only what
- * is behind the player counts, and only if it is in the way: not what they walk up to or pass by.
- */
-export function boomTo(
-  blocks: readonly Block[],
-  [ox, oy, oz]: readonly [number, number, number],
-  [dx, dy, dz]: readonly [number, number, number],
-  want: number,
-): number {
-  const flat = Math.hypot(dx, dz);
-  if (flat < 0.05) return want;
-  let boom = want;
-  for (const t of blocks) {
-    const [x, z] = [t.x - ox, t.z - oz];
-    const wide = t.r + GRAZES;
-    const along = (x * dx + z * dz) / flat;
-    if (along <= 0 || along - wide > want * flat) continue;
-    const beside = Math.abs(x * dz - z * dx) / flat;
-    if (beside >= wide) continue;
-    const bark = along - Math.sqrt(wide * wide - beside * beside) + GRAZES - CLEAR;
-    // The line of sight to the player's waist clears a low one.
-    const sight = oy - WAIST + (Math.max(0, bark) * (dy * want + WAIST)) / (want * flat);
-    if (t.top !== undefined && sight > t.top) continue;
-    boom = Math.min(boom, Math.max(t.nearest ?? NEAREST, bark / flat));
-  }
-  return boom;
-}
-
-/** Higher than this (m) the camera, near the player, cannot look over it. */
+/** What is higher than this (m) and as big as a tent or a hut nobody walks up to closer than */
 export const HEAD_HIGH = 1.6;
-/** Before what is that high it may come this near to the player (m), instead of behind it. */
-const CLOSE = 0.7;
-/** And there nobody walks up closer than this (m), or there would be no room in between. */
+/** this (m): the camera could not look over it. */
 export const STAND_OFF = 0.45;
 
-/**
- * A big thing as round ones: `hold` is half its width, its height, half its depth. A low one is a
- * row; a tall one has them along all its sides, so that the camera is kept from its corners too.
- */
-export function rowOf(
+/** As high as a tent (m): the camera looks over it, and it never goes. */
+export const LOOKS_OVER = 2.3;
+/** The lens stays this far off the canvas (m), */
+const CLEARS = 0.35;
+/** which slopes up to its walls over this much more (m), or the camera would hop up at them. */
+const SKIRT = 1.2;
+/** The sides of a tent are this much of its height, and its poles stand a little higher. */
+const EAVES = 0.55;
+
+export interface Mound {
+  /** How high its roof is over a spot (m, world), `none` where it is not. */
+  top(x: number, z: number, none: number): number;
+  /** Whether any of it is this near a spot (m). */
+  near(x: number, z: number, reach: number): boolean;
+}
+/** `at` stands at height `y`; `hold` is half its width, its height, half its depth. */
+export function moundOf(
   at: { x: number; z: number; yaw: number; size: number },
   y: number,
   hold: readonly [number, number, number],
-): Block[] {
+): Mound {
   const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
-  const tall = h > HEAD_HIGH;
-  const r = Math.min(w, d) * (tall ? 0.5 : 1);
-  const line = (half: number) => {
-    const n = Math.ceil((half - r) / (r * 0.8));
-    return Array.from({ length: 2 * n + 1 }, (_, i) => (n ? ((half - r) * (i - n)) / n : 0));
-  };
   const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
-  const more = tall ? { nearest: CLOSE } : {};
-  // Along its x and its z, turned about the upright axis the way the scene turns it.
-  return line(w).flatMap((a) =>
-    line(d).map((b) => ({
-      x: at.x + a * cos + b * sin,
-      z: at.z - a * sin + b * cos,
-      r,
-      top: y + h,
-      ...more,
-    })),
-  );
+  const top = (px: number, pz: number, none: number) => {
+    const [x, z] = [px - at.x, pz - at.z];
+    const [a, b] = [Math.abs(x * cos - z * sin), Math.abs(x * sin + z * cos)];
+    const off = Math.hypot(Math.max(0, a - w), Math.max(0, b - d));
+    if (off >= SKIRT) return none;
+    // Down from a ridge along its longer side.
+    const down = Math.min(1, w < d ? a / w : b / d);
+    const top = y + h * (1 - (1 - EAVES) * down);
+    const t = 1 - off / SKIRT;
+    return Math.max(none, y + (top - y) * t * t * (3 - 2 * t));
+  };
+  const wide = Math.hypot(w, d) + SKIRT;
+  return { top, near: (x, z, reach) => Math.hypot(x - at.x, z - at.z) < wide + reach };
 }
 
 /** How far above the drawn ground the camera stays (m), and how much of that the camera adds. */
@@ -129,51 +92,42 @@ const OUT = 0.5;
 const HOLDS = 0.8;
 /** What would let it out by less than this is left alone (logarithm of the distance). */
 const DEAD = 0.12;
-/** Turning faster than this (rad/s) sweeps things past that nobody walks up to. */
-const TURNS = 0.5;
-/** It looks this far ahead (s), at the pace of about so long (s). */
-const SOON = [0, 0.15, 0.3] as const;
-const LATELY = 0.12;
 /** Longer than this between two pictures (s), or a clock set back, and it is simply there. */
 const GAP = 0.5;
 /** How far out to the side it still is when it is as near as it goes: the player in the middle. */
 const ASIDE_NEAR = 0.3;
+/** As near as it goes, as the logarithm of what it wants over what it has. */
+const CLOSEST = 0.75;
 
 /**
- * The trial's trunks, big props and drawn ground, and `world`: the game's own collider where the
- * ordinary world lies underneath, or null where that world is this very place. Its tents and ground
- * would then be there twice, and the second time with hard edges: the camera would jump at them.
+ * The trial's drawn ground, and `world`: the game's own collider where the ordinary world lies
+ * underneath, or null where that world is this very place. Its tents and ground would then be there
+ * twice, and the second time with hard edges: the camera would jump at them.
+ *
+ * Nothing that stands in the way brings the camera nearer: trees and huts go (`Openings`), and over
+ * tents it looks (`Rise`). Only a slope behind the player does, down to `SLIDES`.
  */
-export class BlockCollider implements CameraCollider {
+export class GroundCollider implements CameraCollider {
   private readonly world: CameraCollider | null;
-  private readonly blocks: readonly Block[];
-
   private readonly ground: (x: number, z: number) => number;
   private readonly clock: () => number;
+  private readonly mounds: readonly Mound[];
   /** How far in the camera is, as the logarithm of what it wants over what it has, and how fast. */
   private inward = 0;
   private speed = 0;
   private last = Number.NEGATIVE_INFINITY;
   /** When something was last in the way (s). */
   private needed = Number.NEGATIVE_INFINITY;
-  /** Where the boom started last, and how it moves of late (m/s, rad/s). */
-  private x = 0;
-  private z = 0;
-  private yaw = 0;
-  private vx = 0;
-  private vz = 0;
-  private spin = 0;
-
   constructor(
     world: CameraCollider | null,
-    blocks: readonly Block[],
     ground: (x: number, z: number) => number,
     clock: () => number = () => T.ltTime.value,
+    mounds: readonly Mound[] = [],
   ) {
+    this.mounds = mounds;
     this.ground = ground;
     this.clock = clock;
     this.world = world;
-    this.blocks = blocks;
   }
 
   sweepSphere(
@@ -188,51 +142,12 @@ export class BlockCollider implements CameraCollider {
   ): number | null {
     const hit = this.world?.sweepSphere(ox, oy, oz, dx, dy, dz, maxDist, radius) ?? null;
     if (maxDist < BOOM) {
-      const near = Math.min(1, this.inward / 1.2);
+      const near = Math.min(1, this.inward / CLOSEST);
       const side = maxDist * (1 - (1 - ASIDE_NEAR) * near);
       return near > 0 ? Math.min(side, hit ?? side) : hit;
     }
-    const boom = this.eased(
-      maxDist,
-      Math.min(
-        this.clearOf([ox, oy, oz], [dx, dy, dz], maxDist),
-        boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist),
-      ),
-    );
+    const boom = this.eased(maxDist, boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist));
     return boom < maxDist ? Math.min(boom, hit ?? boom) : hit;
-  }
-
-  /** The same a moment ahead, as the player and the camera are going, so that it is in in time. */
-  private clearOf(
-    from: readonly [number, number, number],
-    way: readonly [number, number, number],
-    want: number,
-  ): number {
-    const passed = this.clock() - this.last;
-    const yaw = Math.atan2(way[0], way[2]);
-    if (passed > 0) {
-      const part = passed < GAP ? 1 - Math.exp(-passed / LATELY) : 0;
-      const turn = Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw));
-      this.vx = part && this.vx + ((from[0] - this.x) / passed - this.vx) * part;
-      this.vz = part && this.vz + ((from[2] - this.z) / passed - this.vz) * part;
-      this.spin = part && this.spin + (turn / passed - this.spin) * part;
-      [this.x, this.z, this.yaw] = [from[0], from[2], yaw];
-    }
-    const flat = Math.hypot(way[0], way[2]);
-    let boom = want;
-    for (const t of SOON) {
-      const a = yaw + this.spin * t;
-      boom = Math.min(
-        boom,
-        boomTo(
-          this.blocks,
-          [from[0] + this.vx * t, from[1], from[2] + this.vz * t],
-          [Math.sin(a) * flat, way[1], Math.cos(a) * flat],
-          want,
-        ),
-      );
-    }
-    return boom;
   }
 
   /**
@@ -244,8 +159,7 @@ export class BlockCollider implements CameraCollider {
     const passed = now - this.last;
     this.last = now;
     let goal = Math.log(want / to);
-    const turning = Math.abs(this.spin) > TURNS && Math.hypot(this.vx, this.vz) < 0.5;
-    if ((goal >= this.inward - DEAD && goal > 0) || turning) this.needed = now;
+    if (goal >= this.inward - DEAD && goal > 0) this.needed = now;
     // Between two things, or round in a circle, it would go out only to come in again.
     if (goal < this.inward && now - this.needed < HOLDS) goal = this.inward;
     const out = goal < this.inward;
@@ -269,14 +183,193 @@ export class BlockCollider implements CameraCollider {
 
   /**
    * Straight down, for the height it must keep, the camera asks for the ground and gets the drawn
-   * one. The world would answer with the top of whatever solid thing is there, a tent's box say,
+   * one, or what it looks over. The world would answer with the top of whatever solid thing is there, a tent's box say,
    * and the camera would hop up onto it and down again from one frame to the next.
    */
   castRay(...ray: Parameters<CameraCollider['castRay']>): number | null {
     const [ox, oy, oz, , dy, , reach] = ray;
     if (dy > -0.999) return this.world?.castRay(...ray) ?? null;
-    const down = oy - this.ground(ox, oz) - (ABOVE - ADDS);
+    const low = this.ground(ox, oz);
+    // Over canvas a little higher than over earth: that is `Rise`'s to do, and this is for a fight.
+    const up = this.mounds.reduce((most, m) => Math.max(most, m.top(ox, oz, low)), low);
+    const down = oy - up - (ABOVE - ADDS);
     return down <= reach ? Math.max(0, down) : null;
+  }
+}
+
+/** What must show of the player over a tent, from this high above their feet up (m). */
+const SHOWS = 0.5;
+/** Never steeper than this, looking down on them (rad). */
+const STEEPEST = 0.7;
+/** The canvas this near the lens, before it or behind (m), must be under it. */
+const LENS = 0.3;
+/** How far ahead it looks along the player's way and turn (s), in so many parts. */
+const FORESEES = 0.9;
+const LOOKS = 4;
+/** How quickly it goes up, and how much slower down again (1/s). */
+const UP = 5;
+const DOWN = 3;
+/** Never quicker than this (rad/s), except to keep the lens off the canvas. */
+const SWING = 1.2;
+/** Someone who takes aim or fights gets their own view back this quickly (1/s). */
+const BACK = 12;
+
+/**
+ * How much steeper the camera looks down on the player than they asked for, so that it sees them
+ * over a tent behind them. It goes round them on its boom and keeps looking at them: they stay where
+ * they are in the picture, no nearer and no lower, and no tent has to go.
+ */
+export class Rise {
+  private readonly mounds: readonly Mound[];
+  private readonly ground: (x: number, z: number) => number;
+  private at = 0;
+  private speed = 0;
+  private last = Number.NEGATIVE_INFINITY;
+  private readonly was = { x: 0, z: 0, yaw: 0 };
+  private readonly pace = { x: 0, z: 0, yaw: 0 };
+
+  constructor(mounds: readonly Mound[], ground: (x: number, z: number) => number) {
+    this.mounds = mounds;
+    this.ground = ground;
+  }
+
+  /**
+   * How much to take off the pitch (rad, not negative). `down`: how steeply the boom already leads
+   * up from the player (rad); `aside`: how far the camera stands beside them (m, to the right).
+   */
+  over(
+    who: { x: number; y: number; z: number },
+    yaw: number,
+    down: number,
+    now: number,
+    { pivotHeight, distance }: { pivotHeight: number; distance: number },
+    aside: number,
+    calm = true,
+  ): number {
+    const passed = now - this.last;
+    this.last = now;
+    const jumped = !(passed >= 0 && passed < GAP);
+    const { was, pace } = this;
+    if (jumped) pace.x = pace.z = pace.yaw = 0;
+    else if (passed > 0) {
+      const k = Math.min(1, passed / 0.12);
+      const turn = Math.atan2(Math.sin(yaw - was.yaw), Math.cos(yaw - was.yaw));
+      pace.x += ((who.x - was.x) / passed - pace.x) * k;
+      pace.z += ((who.z - was.z) / passed - pace.z) * k;
+      pace.yaw += (turn / passed - pace.yaw) * k;
+    }
+    [was.x, was.z, was.yaw] = [who.x, who.z, yaw];
+    let want = 0;
+    if (calm)
+      for (let i = 0; i <= LOOKS; i++) {
+        const by = (FORESEES * i) / LOOKS;
+        const [x, z] = [who.x + pace.x * by, who.z + pace.z * by];
+        const y = who.y + (i ? this.ground(x, z) - this.ground(who.x, who.z) : 0);
+        want = Math.max(
+          want,
+          this.needs(x, y, z, yaw + pace.yaw * by, down, pivotHeight, distance, aside),
+        );
+      }
+    if (jumped) [this.at, this.speed] = [want, 0];
+    else {
+      const rate = want > this.at ? UP : calm ? DOWN : BACK;
+      const off = this.at - want;
+      const push = this.speed + rate * off;
+      const left = Math.exp(-rate * passed);
+      const next = want + (off + push * passed) * left;
+      const most = (calm ? SWING : Infinity) * passed;
+      const step = Math.min(most, Math.max(-most, next - this.at));
+      const held = Math.abs(next - this.at) > most;
+      this.speed = held ? step / passed : (this.speed - rate * push * passed) * left;
+      this.at += step;
+      if (Math.abs(this.at) < 1e-4 && want === 0) this.at = this.speed = 0;
+    }
+    // Whatever the player does, the lens never goes into the canvas.
+    const { x, y, z } = who;
+    const least = this.needs(x, y, z, yaw, down, pivotHeight, distance, aside, false);
+    if (least > this.at) {
+      if (passed > 0 && !jumped) this.speed = Math.min(SWING, (least - this.at) / passed);
+      this.at = least;
+    }
+    return Math.max(0, this.at);
+  }
+
+  /**
+   * Takes the last rise out of where the camera is and where it looks: the beam and what the player
+   * points at go by where they look themselves.
+   */
+  without(
+    eye: { x: number; y: number; z: number },
+    dir: { x: number; y: number; z: number },
+    who: { x: number; y: number; z: number },
+    yaw: number,
+    { pivotHeight }: { pivotHeight: number },
+  ): void {
+    if (!(this.at > 0)) return;
+    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    const [s, c] = [Math.sin(this.at), Math.cos(this.at)];
+    // Round the axis across the picture, through the player's pivot.
+    const turn = (v: { x: number; y: number; z: number }, x: number, y: number, z: number) => {
+      const [on, up] = [-(v.x - x) * sin - (v.z - z) * cos, v.y - y];
+      const by = on * c - up * s - on;
+      v.x -= by * sin;
+      v.z -= by * cos;
+      v.y = y + on * s + up * c;
+    };
+    turn(eye, who.x, who.y + pivotHeight, who.z);
+    turn(dir, 0, 0, 0);
+  }
+
+  /**
+   * The least that clears every roof between here and the camera, and under the camera itself; or,
+   * without `sight`, only under the camera.
+   */
+  private needs(
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    down: number,
+    pivot: number,
+    boom: number,
+    aside: number,
+    sight = true,
+  ): number {
+    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    const near = this.mounds.filter((m) => m.near(x, z, boom + 2));
+    if (!near.length) return 0;
+    /** The highest canvas at each of so many places behind the player, as far as the lens reaches. */
+    const PARTS = 16;
+    const part = (boom + LENS + 0.3) / PARTS;
+    const tops: number[] = [];
+    for (let i = 1; i <= PARTS; i++) {
+      let top = -Infinity;
+      // A little to either side of the line of sight: the player is no line.
+      for (const beside of [-0.3, 0, 0.3]) {
+        const q = (aside * i * part) / boom + beside;
+        const [at, on] = [x + sin * i * part + cos * q, z + cos * i * part - sin * q];
+        for (const m of near) top = Math.max(top, m.top(at, on, -Infinity));
+      }
+      tops.push(top - y);
+    }
+    /** Steeper only ever clears more, so half and half again finds the least that does. */
+    const clears = (by: number) => {
+      const [far, high] = [boom * Math.cos(down + by), pivot + boom * Math.sin(down + by)];
+      return tops.every((top, i) => {
+        const s = (i + 1) * part;
+        // Over everything up to the lens and just behind it; what is further off counts less.
+        if (top > high - CLEARS + 2 * Math.max(0, s - far - LENS)) return false;
+        return !sight || s >= far || top <= SHOWS + ((high - SHOWS) * s) / far - 0.05;
+      });
+    };
+    if (clears(0)) return 0;
+    let [low, by] = [0, Math.max(0, STEEPEST - down)];
+    for (let i = 0; i < 9; i++) {
+      const half = (low + by) / 2;
+      if (clears(half)) by = half;
+      else low = half;
+    }
+    return by;
   }
 }
 
@@ -292,7 +385,9 @@ const WAITS = 0.12;
 const STAYS = 1.2;
 /** How quickly it goes over (1/s): about half a second, gently at both ends. */
 const OVER = 9;
-/** And this long after a turn (s) it is still one: a thumb on the glass goes in jerks. */
+/** Turning faster than this (rad/s) sweeps things past that nobody walks up to, */
+const TURNS = 0.5;
+/** and this long after a turn (s) it is still one: a thumb on the glass goes in jerks. */
 const SETTLES = 0.2;
 
 /** What the player is doing, as far as the shoulder goes. */
@@ -321,7 +416,7 @@ export class Shoulder {
   private turned = Number.NEGATIVE_INFINITY;
 
   constructor(blocks: readonly Block[]) {
-    this.blocks = blocks.filter((b) => b.top === undefined);
+    this.blocks = blocks;
   }
 
   /**

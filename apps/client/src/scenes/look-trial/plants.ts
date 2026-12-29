@@ -302,9 +302,9 @@ export function broadleaf(s: BroadleafSpec, detail: TreeDetail = 0): TreeModel {
   const fork = s.clear + (s.height - s.clear) * 0.3;
   const stops: TubeStop[] = [];
   // Wood takes the crown's shade as it goes in: lit bark among dark leaves looks cut off.
-  const within = c(s.colors.dark).lerp(c(s.colors.mid), 0.35).multiplyScalar(0.8);
+  const within = c(s.colors.dark).lerp(c(s.colors.mid), 0.5).multiplyScalar(1.1);
   const inCrown = (y: number) =>
-    0.94 * Math.min(1, Math.max(0, (y - s.clear * 0.72) / (s.clear * 0.34)));
+    0.78 * Math.min(1, Math.max(0, (y - s.clear * 0.72) / (s.clear * 0.34)));
   const heights = [-1, 0, 0.12, 0.28, 0.5, 0.85, 1.4, 2.2, 3.2];
   for (let y = 4.4; y < fork; y += 1.3) heights.push(y);
   heights.push(fork);
@@ -793,26 +793,29 @@ export function hollow(seed: string, bark: readonly [lip: string, foot: string])
   const [lip, foot] = bark.map(c) as [Color, Color];
   const sides = 18;
   const wobble = Array.from({ length: sides }, () => rng.float(0.9, 1.1));
-  // Each ring: how wide, how far out of the trunk, how dark. The last two are the empty inside.
+  // Each ring: how wide, how far out of the trunk, how dark. The last five are the inside: dim wood, then nothing.
   const rings = [
     [1.62, -0.14, 0.8],
     [1.32, 0.09, 1.05],
     [1.08, 0.18, 0.9],
-    [0.95, 0.165, 0.12],
-    [0.86, 0.14, 0],
+    [0.98, 0.165, 0.95],
+    [0.84, 0.155, 0.66],
+    [0.66, 0.147, 0.34],
+    [0.44, 0.14, 0.05],
     [0, 0.135, 0],
   ] as const;
   rings.forEach(([w, out, tone], k) => {
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * Math.PI * 2;
-      const r = w * (k < 5 ? wobble[i % sides]! : 1);
+      const r = w * (k < 7 ? wobble[i % sides]! : 1);
       // Narrow at the top and the foot, like a split that has been pulled open.
       const x = Math.sin(a) * 0.2 * r * (1 - 0.25 * Math.cos(a));
       const y = Math.cos(a) * 0.56 * r;
       const color = foot
         .clone()
-        .lerp(lip, 0.5 + 0.5 * Math.cos(a))
-        .multiplyScalar(tone);
+        .lerp(lip, k > 2 ? 0.9 : 0.5 + 0.5 * Math.cos(a))
+        // One side of the inside catches the light, the other lies in its own shade.
+        .multiplyScalar(k > 2 ? tone * (1 + 0.7 * Math.sin(a)) : tone);
       b.vertex(V(x, y, out - x * x * 1.6), V(0, 0, 1), color, i / 6, k * 0.12);
     }
   });
@@ -934,6 +937,46 @@ function leaflets(
     b.quad(rib[k - 1]![0]!, rib[k - 1]![1]!, rib[k]![1]!, rib[k]![0]!);
 }
 
+/**
+ * A frond a few steps off: each leaflet one tapering triangle, two and two along the rib. Half as
+ * wide on the screen as near by, a picture of them is all stairs.
+ */
+function feather(
+  b: Builder,
+  tint: (t: number, into: Color) => Color,
+  f: { rib: (t: number) => Vector3; out: Vector3; side: Vector3; len: number },
+): void {
+  const color = new Color();
+  const pairs = 8;
+  const step = 0.9 / pairs;
+  const vertex = (t: number, w: number, tone: number) => {
+    const p = f.rib(Math.min(1, t)).addScaledVector(f.side, w * f.len);
+    if (t > 1) p.addScaledVector(f.out, (t - 1) * f.len * 0.7);
+    p.y -= Math.abs(w) * 0.3 * f.len;
+    const n = V(0, 1, 0)
+      .addScaledVector(f.out, 0.45)
+      .addScaledVector(f.side, Math.sign(w) * 0.35)
+      .normalize();
+    tint(0.1 + 0.8 * Math.min(1, t), color).multiplyScalar(tone);
+    return b.vertex(p, n, color, SOLID.u, SOLID.v, 0.6 * Math.min(1, t));
+  };
+  for (let k = 0; k < pairs; k++) {
+    const t = 0.07 + step * k;
+    const reach =
+      0.24 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.3 * t) + 0.02;
+    for (const j of [-1, 1]) {
+      const tone = 0.95 + 0.2 * t + (j < 0 ? 0.1 : 0) + (k % 2 ? 0.07 : -0.05);
+      const from = vertex(t - 0.012, j * 0.002, tone * 0.7);
+      const to = vertex(t + step * 0.8, j * 0.002, tone * 0.92);
+      b.index.push(
+        from,
+        vertex(t + step * 0.5 + reach * (0.35 + 0.5 * t), j * reach, tone * 1.2),
+        to,
+      );
+    }
+  }
+}
+
 /** A fern: fronds arching out of one crown, the young ones upright in the middle. */
 export function fern(
   seed: string,
@@ -965,7 +1008,11 @@ export function fern(
       leaflets(b, own, tint, { rib, out, side, len });
       continue;
     }
-    const steps = [0, 3, 2][detail]!;
+    if (detail === 1) {
+      feather(b, tint, { rib, out, side, len });
+      continue;
+    }
+    const steps = 2;
     for (let k = 0; k < steps; k++) {
       const t = k / (steps - 1);
       const mid = rib(t);

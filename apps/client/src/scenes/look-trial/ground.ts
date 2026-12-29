@@ -8,10 +8,12 @@ import {
   groundHeight,
   rough,
   smooth,
+  TOWER,
   trailDistance,
   worn,
 } from './layout';
 import { type Extra, trialMaterial } from './material';
+import { FOOT } from './sky';
 import { pastEdge } from './steer';
 import type { Painted } from './textures';
 
@@ -41,6 +43,10 @@ const SURFACE = /* glsl */ `
   vec2 gq = mat2( 0.8, 0.6, -0.6, 0.8 ) * gp;
   vec4 earth = texture2D( ltDetail, gp * 0.42 );
   vec4 leaves = texture2D( ltLitter, gq * 0.85 );
+  // Far off its small tiles would show as a grid: there the leaves are painted by the patch.
+  float ltOut = clamp( - vWet, 0.0, 1.0 );
+  float strewn = ltOut * smoothstep( 12.0, 26.0, distance( vLtWorld, cameraPosition ) );
+  leaves.rg = mix( leaves.rg, texture2D( ltDetail, gp * 0.11 ).rg * 0.7 + texture2D( ltDetail, gq * 0.037 ).gr * 0.3, strewn );
   vec4 turf = texture2D( ltTurf, gp * 1.05 );
   float broad = texture2D( ltDetail, gq * 0.045 ).g;
   float edge = ( earth.g - 0.4 ) * 0.5 - ( turf.g - 0.5 ) * 0.55;
@@ -73,8 +79,10 @@ const SURFACE = /* glsl */ `
   // Moss in cushions between the tufts, plain and soft where the turf is all blades.
   float cushion = w2 * smoothstep( 0.5, 0.58, texture2D( ltDetail, gq * 0.19 ).g + 0.25 * ( turf.g - 0.5 ) );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.13, 0.2, 0.035 ) * ( 0.7 + 0.6 * turf.g ) * vSplat.w, 0.8 * cushion * ( 1.0 - 0.7 * ltBlades ) );
+  // Under the trees nobody walks among no sun gets through: dark, cool, lighter only in pools.
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.34, 0.52, 0.4 ) * ( 0.75 + 0.5 * broad ), ltOut );
   // Earth that has not dried since the last rain.
-  float wet = w0 * ( vWet + ( earth.g - 0.4 ) * 0.35 );
+  float wet = w0 * ( max( vWet, 0.0 ) + ( earth.g - 0.4 ) * 0.35 );
   diffuseColor.rgb *= 1.0 - 0.4 * smoothstep( 0.3, 0.6, wet );
   vec2 slope = ( earth.ba - 0.5 ) * 1.1 * w0 + ( leaves.ba - 0.5 ) * 1.3 * w1 + ( turf.ba - 0.5 ) * ( 0.5 - 0.3 * cushion ) * w2;
   float ltFar = 1.0 - smoothstep( 14.0, 40.0, distance( vLtWorld, cameraPosition ) );
@@ -152,11 +160,16 @@ export function groundMesh(): BufferGeometry {
       // Where feet have hollowed the middle of the way, here and there along it.
       wet[k] =
         1.3 *
-        smooth(0.16, 0.6, rough(x - 60, z * 0.6, 1.7)) *
-        // Water lies on the level, not on the climb to the tower.
-        smooth(0.09, 0.04, Math.abs(groundHeight(x, z + 0.7) - groundHeight(x, z - 0.7)) / 1.4) *
-        smooth(0.75, 0.2, d) *
-        smooth(0.15, 0.35, near);
+          smooth(0.16, 0.6, rough(x - 60, z * 0.6, 1.7)) *
+          // Water lies on the level, not on the climb to the tower.
+          smooth(0.09, 0.04, Math.abs(groundHeight(x, z + 0.7) - groundHeight(x, z - 0.7)) / 1.4) *
+          smooth(0.75, 0.2, d) *
+          smooth(0.15, 0.35, near) -
+        // Under 0: past the closed edge of the wood, all of it from 9 m on.
+        // But the way to the tower and its clearing lie open.
+        smooth(-1, 9, pastEdge(x, z)) *
+          smooth(5, 13, d) *
+          (1 - clearing(x, z, { ...TOWER, r: 8 }, 8));
       // Away from the camp the earth is darker, damp and trodden less.
       const damp = 1 - 0.3 * smooth(0.1, 0.5, near) * (0.7 + 0.5 * rough(x + 9, z, 2.4));
       const foot = damp * (1 - 0.3 * Math.exp(-(((d + near - 1.55) / 0.5) ** 2)) * (1 - camp));
@@ -189,6 +202,20 @@ export function groundMesh(): BufferGeometry {
   return g;
 }
 
+/**
+ * Out there the ground sinks into shade between the trunks, and ends in the very tone the sky's far
+ * woods have at their foot (`sky.ts`): no line between the two.
+ */
+const AFTER = /* glsl */ `
+  {
+    float d = distance( vLtWorld, cameraPosition );
+    vec3 foot = ltHazeFar * mix( ${FOOT.night}, ${FOOT.day}, ltDay );
+    // First into green shade, which swallows the lie of the land, and only then into the air.
+    vec3 shade = foot * mix( vec3( 0.7 ), vec3( 0.36, 0.56, 0.38 ), ltDay );
+    outgoingLight = mix( outgoingLight, shade, ltOut * 0.75 * smoothstep( 6.0, 22.0, d ) );
+    outgoingLight = mix( outgoingLight, foot, ltOut * smoothstep( 24.0, 52.0, d ) );
+  }`;
+
 export interface Ground {
   mesh: Mesh;
   /** Darkens the earth where something stands on it: `gap` is metres to the nearest thing. */
@@ -205,6 +232,7 @@ export function createGround({ dirt, litter, turf }: Painted): Ground {
     vertexMain: 'vSplat = aSplat; vDrag = vec2( aDrag, abs( aDrag ) ); vWet = aWet;\n',
     pars: PARS,
     surface: SURFACE,
+    after: AFTER,
     uniforms: {
       ltLitter: { value: litter },
       ltTurf: { value: turf },

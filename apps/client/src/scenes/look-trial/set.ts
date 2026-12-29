@@ -942,6 +942,88 @@ export function chair(canvasColor: string, taken = false): SetPiece {
   return { wood: wood.geometry(), cloth: cloth.geometry() };
 }
 
+/**
+ * A tree that came down by itself, along x: a flare with the stubs of its roots at one end, torn
+ * off and hollow at the other, moss where the rain stays. Its bark closes round it without a seam.
+ */
+export function windfall(length: number, radius: number, seed: string, plain = false) {
+  const rng = createRng(seed);
+  const b = new Builder(plain);
+  const bark = c('#7d6952');
+  const moss = c('#6d8a3c');
+  const rot = c('#3a2a1c');
+  const sides = plain ? 7 : 16;
+  // Where along it, and how thick there: the flare, the even stem, the break.
+  const shape: [number, number][] = plain
+    ? [
+        [-0.5, 1.22],
+        [-0.36, 1.02],
+        [0.5, 0.78],
+      ]
+    : [
+        [-0.5, 1.34],
+        [-0.45, 1.16],
+        [-0.37, 1.04],
+        [-0.22, 1],
+        [-0.05, 1.03],
+        [0.12, 0.96],
+        [0.28, 0.98],
+        [0.41, 0.9],
+        [0.5, 0.8],
+      ];
+  tube(
+    b,
+    shape.map(([t, r]) => ({
+      at: V(t * length, radius * 0.82 + 0.035 * Math.sin(t * 7), 0.06 * Math.sin(t * 5)),
+      radius: radius * r,
+      color: bark,
+    })),
+    sides,
+    (a, k) =>
+      1 +
+      0.045 * Math.sin(a * 3 + 1) +
+      0.025 * Math.sin(a * 7) +
+      (k < 2 ? (0.2 - 0.12 * k) * Math.max(0, Math.sin(a * 4 + 0.6)) : 0),
+    WINDFALL_TILES,
+  );
+  const ring = sides + 1;
+  for (let i = 0; i < b.count; i++) {
+    // The bark's own scale along it, as much finer as it is round it.
+    b.uv[i * 2 + 1]! *= 1.7;
+    const [x, y, z] = [b.position[i * 3]!, b.position[i * 3 + 1]!, b.position[i * 3 + 2]!];
+    // Moss along its back in islands, and a dark, damp underside.
+    const up = (y - radius * 0.82) / radius;
+    const some =
+      0.5 + 0.5 * Math.sin(x * 2.3 + 1.4 * Math.sin(z * 5 + x)) * Math.cos(x * 0.9 + 0.4);
+    const grown = Math.min(1, Math.max(0, (up - 0.15) * 1.5)) * Math.min(1, some * 1.5);
+    const k = bark.clone().multiplyScalar(0.72 + 0.28 * Math.min(1, up + 1));
+    k.lerp(moss, 0.75 * grown);
+    [b.color[i * 3], b.color[i * 3 + 1], b.color[i * 3 + 2]] = [k.r, k.g, k.b];
+  }
+  // Both ends: splinters or root stubs of uneven length round a hollow of rotten wood.
+  for (const end of [0, shape.length - 1]) {
+    const first = end * ring;
+    const way = end ? 1 : -1;
+    const ragged = Array.from({ length: sides }, () => rng.float(-0.06, end ? 0.3 : 0.12));
+    for (let i = 0; i <= sides; i++) b.position[(first + i) * 3]! += way * ragged[i % sides]!;
+    const face = V(way, 0, 0);
+    const heart = V((way * length) / 2 - way * 0.16, radius * 0.82, 0);
+    const middle = b.vertex(heart, face, rot.clone().multiplyScalar(0.5), 0, 0);
+    const lip = b.count;
+    for (let i = 0; i <= sides; i++) {
+      const at = (first + i) * 3;
+      const p = V(b.position[at], b.position[at + 1], b.position[at + 2]);
+      b.vertex(p, face, i % 3 ? rot : c('#a07a4c'), 0, 0);
+    }
+    for (let i = 0; i < sides; i++)
+      if (end) b.index.push(middle, lip + i, lip + i + 1);
+      else b.index.push(middle, lip + i + 1, lip + i);
+  }
+  return b.geometry();
+}
+/** So many of the bark's pictures go round a windfall, in the wood material's scale: all whole. */
+const WINDFALL_TILES = 3 / 0.62;
+
 /** A felled log to sit on: bark round it, pale rings at the sawn ends. */
 export function log(length: number, radius: number, seed: string, sides = 16): BufferGeometry {
   const rng = createRng(seed);
