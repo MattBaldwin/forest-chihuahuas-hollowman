@@ -40,6 +40,8 @@ export interface SwingDrive {
   early: boolean;
   /** The strike as the sim sweeps it, to know what it will hit. Absent: it is aimed at nothing. */
   strike?: Strike;
+  /** The body has yet to turn by so much to face it (rad, + left); absent: not known, or not at all. */
+  turns?: number;
 }
 
 /** What a swing is aimed at (reused by its owner every frame). */
@@ -514,6 +516,7 @@ export class SwingLayer {
     motion: string;
     left: number;
     holds: boolean;
+    turns: number;
     at: SwingTarget | null;
   } | null {
     if (!this.clip || this.settling) return null;
@@ -528,6 +531,7 @@ export class SwingLayer {
       ? 0
       : Math.max(SHORT, this.contact + starts + lag - this.sim - this.framed / 2);
     clock.at = this.target;
+    clock.turns = this.turns;
     clock.holds = there && this.target !== null && !this.landed;
     return clock;
   }
@@ -535,11 +539,14 @@ export class SwingLayer {
   private framed = 0;
   /** How long it has been drawn before the sim began it (s). */
   private waited = 0;
+  /** The body has yet to turn by so much to face it (rad). */
+  private turns = 0;
   private readonly clock = {
     id: 0,
     motion: '',
     left: 0,
     holds: false,
+    turns: 0,
     at: null as SwingTarget | null,
     trunk: null as null,
   };
@@ -610,6 +617,7 @@ export class SwingLayer {
         this.id = drive.id;
         this.early = drive.early;
         this.sim = drive.elapsed;
+        this.turns = drive.turns ?? 0;
         this.unseen = 0;
       } else if (same && this.early) this.unseen = 0;
       else {
@@ -734,6 +742,7 @@ export class SwingLayer {
     this.recovery = d.recovery;
     this.strike = d.strike;
     this.sim = d.elapsed;
+    this.turns = d.turns ?? 0;
     // From its first moment, not from where the sim already is: the start is what sells it.
     this.time = Math.min(Math.max(d.elapsed, 0.017), 0.034) + this.entry * d.windup;
     // Still coming off the last target: it goes on gathering speed.

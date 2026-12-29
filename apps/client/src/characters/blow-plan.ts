@@ -76,6 +76,8 @@ export interface BlowPlan {
   readonly leads?: number;
   /** The foot that comes through stamps: it is lifted so high (m). */
   readonly lifts?: number;
+  /** ... and is drawn in under the body by this share of the way first. */
+  readonly gathers?: number;
   /** It lands so much higher than the middle of the chest (m). */
   readonly above?: number;
 }
@@ -83,7 +85,7 @@ export interface BlowPlan {
 /** Ready: the foot of the hand with the stick in front, the stick up before the right shoulder. */
 export const READY: Pose = {
   hips: -28,
-  ahead: 0,
+  ahead: -0.04,
   aside: 0,
   down: 0.1,
   chest: -26,
@@ -113,8 +115,9 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
   forehand: {
     comes: 1,
     foot: 1,
-    strides: 0.3,
+    strides: 0.26,
     shortens: 0.08,
+    lifts: 0.11,
     keys: [
       {
         t: -0.115,
@@ -376,6 +379,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
     comes: 0,
     foot: 1,
     lifts: 0.2,
+    gathers: 0.35,
     shortens: 0.07,
     strides: 0.1,
     bent: 0.9,

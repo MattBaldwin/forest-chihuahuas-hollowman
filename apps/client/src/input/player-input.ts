@@ -388,6 +388,11 @@ export class PlayerInput implements TouchSink {
     return (buttons & ~again) | this.ready;
   }
 
+  /** Which way the attack pending will face (rad). */
+  get pendingYaw(): number {
+    return Number.isFinite(this.assistYaw) ? this.assistYaw : this.state.look.yaw;
+  }
+
   /** Build the next input command for `tick`. */
   sample(tick: number): InputCommand {
     // A press put off to the next command, or a swing still to land, keeps its target.

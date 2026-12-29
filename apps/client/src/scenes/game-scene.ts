@@ -1369,7 +1369,7 @@ export function createGameScene({
       time += dt;
 
       // A tap not yet sampled into a command already moves the body (#310).
-      session.prediction?.press(input.pending);
+      session.prediction?.press(input.pending, input.pendingYaw);
       setAttackWaiting(session.prediction?.awaitsStamina ?? false);
       // The local player is drawn from prediction (immediate); everyone else is interpolated.
       const local = views.draw(session, clock.alpha, dt);

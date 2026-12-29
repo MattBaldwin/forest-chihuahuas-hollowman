@@ -834,7 +834,8 @@ export class CharacterView {
   /** Hold the pose still for `ms` (hit-stop). */
   hitStop(ms: number): void {
     // One swing through two bodies is one pause, not one after the other (#310).
-    if (this.sincePause < PAUSE_AGAIN) return;
+    // (Nor is a blow stopped a second time on its way through, by one its own fighter takes.)
+    if (this.sincePause < PAUSE_AGAIN || this.blows?.comesThrough) return;
     // Its own blow is due by the sim's clock, which does not stop: held now, it would have to
     // make the time up and be there in two frames. The body still gives (`struck`).
     if (this.swings?.due(DUE)) return;
