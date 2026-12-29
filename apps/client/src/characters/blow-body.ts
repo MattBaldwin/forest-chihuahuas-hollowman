@@ -209,6 +209,8 @@ const LANDS_NEXT = 0.045;
 
 /** This near to landing it has landed (s), at nobody. */
 const AS_GOOD_AS = 0.004;
+/** Waiting for the word that it hits, a blow goes on at no less than this share of its speed. */
+const SLOWEST = 0.5;
 /** Struck in a blow of its own, the body gives under it, and hand and stick are back on their way in so long (s). */
 const STEADIES = 0.07;
 
@@ -425,7 +427,10 @@ export class BlowBody {
     this.meets(clock, pace);
     // At nobody there is nothing to wait for: a late word from the authority does not hold it up.
     const soon = Math.min(clock.left, this.left - dt);
-    const left = clock.at ? clock.left : soon < AS_GOOD_AS ? 0 : soon;
+    // At somebody the clock waits now and then for the authority: the body slows, and does not stop.
+    const waits = Math.max(AS_GOOD_AS, Math.min(clock.left, this.left - SLOWEST * dt));
+    const free = soon < AS_GOOD_AS ? 0 : soon;
+    const left = !clock.at ? free : clock.left > 0 ? waits : 0;
     // (It lands between two pictures, and is already through in this one.)
     const over = clock.at || left > 0 ? 0 : Math.max(0, Math.min(dt, dt - this.left));
     this.left = left;
