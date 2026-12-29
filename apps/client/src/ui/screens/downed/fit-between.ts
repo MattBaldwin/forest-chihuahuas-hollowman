@@ -112,7 +112,10 @@ export function useUnderCards(ref: RefObject<HTMLElement | null>): void {
   }, [ref]);
 }
 
-/** What a card keeps clear of: other cards, every touch button drawn (dim or not), the stick. */
+/**
+ * What a card keeps clear of: other cards, every touch button drawn (dim or not), the stick. Not
+ * one faded out (#397: the health card, gone at full health, held the guide card under it).
+ */
 function obstacles(el: HTMLElement): DOMRect[] {
   return Array.from(
     document.querySelectorAll<HTMLElement>(
@@ -120,12 +123,7 @@ function obstacles(el: HTMLElement): DOMRect[] {
     ),
     (o) => o,
   )
-    .filter(
-      (o) =>
-        o !== el &&
-        !el.contains(o) &&
-        (o.dataset.touchButton === undefined || Number(getComputedStyle(o).opacity) > 0),
-    )
+    .filter((o) => o !== el && !el.contains(o) && Number(getComputedStyle(o).opacity) > 0)
     .map((o) => o.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0);
 }

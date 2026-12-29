@@ -58,6 +58,7 @@ for (const [way, device] of [
           )
           .map((o) => `${Math.round(o.left)},${Math.round(o.top)}`);
         return {
+          top: r.top,
           covered,
           lines: lines.size,
           spare: r.right - right - parseFloat(getComputedStyle(el).paddingRight),
@@ -71,6 +72,8 @@ for (const [way, device] of [
       expect(seen.spare, 'the card ends at its widest line').toBeLessThanOrEqual(4);
       expect(seen.left, "at the HUD's left margin").toBeLessThan(30);
       expect(seen.covered, 'over no card or button').toEqual([]);
+      // Sideways at the top while nothing is above it (#397: the faded health card held it down).
+      if (way === 'sideways') expect(seen.top, 'at the top, sideways').toBeLessThan(40);
     } finally {
       await context.close();
     }
