@@ -896,26 +896,20 @@ const EDGEWISE = /* glsl */ `
 vec2 ltTight = vec2( length( vec2( dFdx( vLtLeaf.x ), dFdy( vLtLeaf.x ) ) ), length( vec2( dFdx( vLtLeaf.y ), dFdy( vLtLeaf.y ) ) ) );
 if ( vLtLeaf.x > 0.5 && vLtLeaf.y < 0.5 ) diffuseColor.a *= 1.0 - smoothstep( 3.2, 5.2, ltTight.y / max( ltTight.x, 1e-6 ) );`;
 
+/** `aSwap` marks a tree that is going (`Through`) with this, plus how far it is gone (0..1). */
+export const GONE_SWAP = 7;
+/** Over how much of the way from a trunk's outline to its middle it thins out. */
+const SOFT = 0.65;
 /**
- * How `aSwap` marks a tree with a window in it (`Through`), plus how far that is open (0..1): once
- * for its depth, which has a hole there, and once for its colour, which grows clear towards it.
+ * A trunk goes from its outline inwards: thinned evenly it would be a strip of glass between two
+ * straight lines. What faces the lens is the last to go.
  */
-export const HOLE_SWAP = 5;
-export const CLEAR_SWAP = 7;
-/** Half as wide and as high as the window is, at the player (m), and where its soft edge begins. */
-const OVAL = [0.85, 1.3, 0.55] as const;
-/** A soft oval round the player, wherever they are in the picture: no more of the tree is touched. */
-const WINDOW = /* glsl */ `
-if ( vLtSwap > 4.0 ) {
-  vec3 ltTo = ltWho - vec3( 0.0, 0.15, 0.0 ) - cameraPosition;
-  vec3 ltRay = vLtWorld - cameraPosition;
-  vec3 ltOff = ltRay * ( dot( ltTo, ltTo ) / max( dot( ltRay, ltTo ), 1e-4 ) ) - ltTo;
-  vec3 ltSide = normalize( vec3( - ltTo.z, 0.0, ltTo.x ) );
-  vec2 ltAt = vec2( dot( ltOff, ltSide ), length( ltOff - ltSide * dot( ltOff, ltSide ) ) );
-  float ltOpenBy = vLtSwap > 6.5 ? vLtSwap - ${CLEAR_SWAP.toFixed(1)} : vLtSwap - ${HOLE_SWAP.toFixed(1)};
-  float ltLeft = 1.0 - ltOpenBy * ( 1.0 - smoothstep( ${OVAL[2].toFixed(2)}, 1.0, length( ltAt / vec2( ${OVAL[0].toFixed(2)}, ${OVAL[1].toFixed(2)} ) ) ) );
-  if ( ltLeft < 0.02 ) discard;
-  if ( vLtSwap > 6.5 ) gl_FragColor.a = ltLeft;
+const GOES = /* glsl */ `
+if ( vLtSwap > 6.5 ) {
+  float ltGone = vLtSwap - ${GONE_SWAP.toFixed(1)};
+  float ltFaces = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+  float ltFrom = ltGone * ${(1 + SOFT).toFixed(2)};
+  gl_FragColor.a = smoothstep( ltFrom - ${SOFT.toFixed(2)}, ltFrom, ltFaces ) * ( 1.0 - ltGone * ltGone );
 }`;
 
 /** Extra patches one surface needs (the ground's painted blend). */
@@ -980,7 +974,7 @@ varying vec3 vLtWorld; varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 varying float vLtSwap;
-${o.opens || (o.leaves && !o.solid) ? 'uniform vec3 ltWho;' : ''}${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
+${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
 ${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${PATCHES}
@@ -1017,7 +1011,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
             ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
           '#include <opaque_fragment>' +
-          (o.opens || (o.leaves && !o.solid) ? WINDOW : ''),
+          (o.opens && !o.leaves ? GOES : ''),
       );
   };
   const key = JSON.stringify([
@@ -1046,6 +1040,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
   // Characters clone their materials to tint them; the trial's keep their own colours.
   m.clone = (() => m) as typeof m.clone;
   m.customProgramCacheKey = () => `look-trial|${key}`;
+  m.userData.outline = !!o.opens && !o.leaves;
   // For a copy of what the forest leaves out (`Through`): the same, but nothing is ever gone.
   if (o.opens || o.leaves)
     m.userData.whole = () => {

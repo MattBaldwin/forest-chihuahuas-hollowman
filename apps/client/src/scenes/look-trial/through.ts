@@ -16,11 +16,14 @@ import {
   SrcAlphaFactor,
   ZeroFactor,
 } from 'three';
-import { CLEAR_SWAP, HOLE_SWAP } from './material';
+import { GONE_SWAP } from './material';
 import type { Scatter } from './scatter';
 
 /** Over everything solid, the sky too (10), and under what is see-through by itself. */
 const ORDER = 20;
+
+/** How much of the wood is left when the last leaf goes. */
+const SOONER = 0.3;
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
@@ -29,8 +32,6 @@ export interface Seen {
   x: number;
   z: number;
   keep: number;
-  /** It stays, and only a window round the player opens in it. */
-  window: boolean;
 }
 
 /** One model drawn twice: only its depth, then its colour where that depth is. */
@@ -45,11 +46,11 @@ interface Ghost {
 }
 
 /**
- * A tree between the camera and the player: it fades as one thing, trunk, boughs and leaves alike,
- * or it stays and has a `window` in it round the player. The forest leaves it out (`ltOpen`), and
- * here it is drawn once more by itself. Its depth goes first, so nothing of it shows through itself;
- * then its colour is mixed with the picture behind it, by one constant of the blend state or by how
- * clear the window is. Both are drawn with the forest's own programs.
+ * A tree between the camera and the player: it fades as one thing, trunk, boughs and leaves alike.
+ * The forest leaves it out (`ltOpen`), and here it is drawn once more by itself. Its depth goes
+ * first, so nothing of it shows through itself; then its colour is mixed with the picture behind
+ * it: leaves by one constant of the blend state, wood from its outline inwards. Both are drawn with
+ * the forest's own programs.
  */
 export class Through {
   readonly root = new Group();
@@ -76,19 +77,19 @@ export class Through {
         g.used = true;
         g.keep = s.keep;
         for (const { depth, color } of g.parts) {
-          const by = smooth(1 - s.keep);
-          opened(depth, s.window ? HOLE_SWAP + by : 0);
-          opened(color, s.window ? CLEAR_SWAP + by : 0);
-          color.userData.window = s.window;
-          const there = s.window || s.keep > 0;
+          if (color.userData.outline) gone(color, GONE_SWAP + 1 - s.keep);
+          const there = s.keep > 0;
           color.visible = there;
           depth.visible = true;
           // Gone, it writes nothing, but it still goes first: see `part`.
           depth.geometry.setDrawRange(0, there ? Infinity : 0);
           depth.renderOrder = ORDER + 2 * i;
           color.renderOrder = ORDER + 2 * i + 1;
-          // Light mixes, not what the eye makes of it: bright canvas shows through dark bark early.
-          color.userData.keep = 1 - (1 - smooth(s.keep)) ** 1.4;
+          // The leaves are gone a little before the wood: where a trunk stood before them, they
+          // would end in a straight line. Light mixes, not what the eye makes of it, so they start
+          // to go gently: bright canvas shows through dark leaves early.
+          color.userData.keep =
+            1 - (1 - smooth(Math.max(0, (s.keep - SOONER) / (1 - SOONER)))) ** 1.4;
         }
       });
     for (const [key, g] of this.ghosts) {
@@ -135,6 +136,8 @@ export class Through {
     depth.instanceMatrix = color.instanceMatrix;
     depth.instanceColor = color.instanceColor;
     color.userData.geometry = geometry;
+    const outline = !!(material.userData as { outline?: boolean }).outline;
+    color.userData.outline = outline;
     // One material for all, set for each right before it draws. Its program is only ever chosen
     // with the first, which looks like any solid thing: so it is the forest's own.
     depth.onBeforeRender = () => {
@@ -145,9 +148,8 @@ export class Through {
     };
     color.onBeforeRender = () => {
       m.blending = CustomBlending;
-      const window = color.userData.window as boolean;
-      m.blendSrc = window ? SrcAlphaFactor : ConstantAlphaFactor;
-      m.blendDst = window ? OneMinusSrcAlphaFactor : OneMinusConstantAlphaFactor;
+      m.blendSrc = outline ? SrcAlphaFactor : ConstantAlphaFactor;
+      m.blendDst = outline ? OneMinusSrcAlphaFactor : OneMinusConstantAlphaFactor;
       m.blendAlpha = color.userData.keep as number;
       m.colorWrite = true;
       // Its depth has the leaves' edges already.
@@ -158,7 +160,7 @@ export class Through {
   }
 }
 
-function opened(mesh: InstancedMesh, swap: number): void {
+function gone(mesh: InstancedMesh, swap: number): void {
   const a = mesh.geometry.getAttribute('aSwap') as InstancedBufferAttribute;
   if (a.getX(0) === Math.fround(swap)) return;
   a.setX(0, swap);

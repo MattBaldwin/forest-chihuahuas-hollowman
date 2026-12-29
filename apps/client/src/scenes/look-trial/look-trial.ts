@@ -88,7 +88,7 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear, firWindows } from './flag';
+import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree, GIRTH, HIDES, YOUNG } from './grove';
 import { Spots } from './near';
@@ -796,7 +796,7 @@ export class LookTrial {
   private readonly through: Through;
   private readonly mounds: Mound[] = [];
   private readonly poles: Block[] = [];
-  private readonly openings = new Openings(firWindows());
+  private readonly openings = new Openings();
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
   }

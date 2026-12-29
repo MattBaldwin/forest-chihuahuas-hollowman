@@ -54,21 +54,32 @@ const UP = [0.15, 0.5, 0.85, 1.2, 1.55] as const;
 const CHEST = 1.1;
 const ALONG = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.95] as const;
 /**
- * A trunk only opens once it has covered this much of the player for this long (s): beside them it
- * is left alone, and so is one that sweeps past as the camera turns.
+ * A tree goes when it covers this much of the player, or is about to, and still will a little later
+ * (s): beside them it is left alone, and so is one that only sweeps past as the camera turns.
  */
 const HALF = 0.5;
-const PATIENT = 0.15;
-/** It closes once it has covered no more than this for so long (s), unless it soon (s) would again. */
-const LITTLE = 0.05;
-const RESTS = 0.3;
-const AGAIN = 0.5;
+const SOON = 0.2;
+const STILL = 0.35;
+/** One tree gone, the next in line goes with it if it would hide them by then (s). */
+const TOGETHER = [0.5, 0.65] as const;
+/** It turns back if it has hardly begun and would now cover no more than this. */
+const SPARED = 0.3;
+const BEGUN = 0.5;
+/** It does neither sooner than this after the other (s), unless it hides them now: no flicker. */
+const TURNS = 0.1;
+const AGAIN = 0.3;
 /**
- * How long it takes to go or to come back (s): two pictures in between. A trunk half there is a strip
- * of glass with hard edges, and longer only shows it longer. A window in a young one has a soft edge.
+ * It only comes back once it is clear of the player by their own width on either side (m), has been
+ * for this long and will be (s); and in a fight not before so long (s) after it went.
  */
-const GOES = 0.1;
-const OPENS = 0.2;
+const ASIDE = [-0.81, -0.54, -0.27, 0, 0.27, 0.54, 0.81] as const;
+const RESTS = 0.2;
+const FIGHT = 1;
+/** Whoever they fight is this near them (m). */
+const CLOSE = 5;
+/** How long it takes to go and to come back (s). */
+const GOES = 0.2;
+const COMES = 0.3;
 /** Half the width a thing takes up in the picture, if it is no trunk (m). */
 const WIDE = 1.5;
 /** Half of what a picture held sideways shows across (rad). */
@@ -106,9 +117,10 @@ interface Thing {
   bark: number;
   tall: number;
   top: number;
-  /** For how long it has covered much of the player now, and little (s). */
-  much: number;
+  /** For how long it has been clear of the player (s), when it went, and whether with another. */
   little: number;
+  went: number;
+  joined: boolean;
   /** In the picture it only comes back this far out of the way (m). */
   well: number;
   /** How far the camera is outside the line where it goes (m). */
@@ -123,9 +135,7 @@ interface Thing {
  */
 export class Openings {
   /** Trees that fade now, each as one thing (`Through`): the forest leaves those out at once. */
-  readonly seen: { x: number; z: number; keep: number; window: boolean }[] = [];
-  /** Whether a young tree that hides the player stays, with a window in it round them. */
-  private readonly windows: boolean;
+  readonly seen: { x: number; z: number; keep: number }[] = [];
   private readonly trees = new Map<string, Thing>();
   private readonly squares = new Map<string, Thing[]>();
   private readonly near = new Set<Thing>();
@@ -134,6 +144,9 @@ export class Openings {
   /** How fast the camera and the player have been moving of late (m/s). */
   private readonly pace = { x: 0, z: 0 };
   private readonly goes = { x: 0, z: 0 };
+  /** And how fast the camera goes round the player (rad/s). */
+  private turns = 0;
+  private bearing = 0;
   /** Where they will be soon if they go on like that. */
   private readonly soon = { x: 0, y: 0, z: 0 };
   private readonly then = { x: 0, y: 0, z: 0 };
@@ -141,17 +154,15 @@ export class Openings {
   /** Whoever the player fights, if anyone. */
   private foe: Eye | null = null;
 
-  constructor(windows = false) {
-    this.windows = windows;
-  }
-
   /**
    * `r`: how thick its trunk is, from the middle to the bark (m); `tall`: how high all of it is,
    * if not as good as without end, and `y`: where it stands (m).
    */
   tree(x: number, z: number, r: number, tall = Infinity, y = 0): void {
+    // Through the needles of a young one they walk; its stem is a tenth as thick.
+    const stem = tall < Infinity ? r / 10 : r;
     const tree = this.add(x, z, this.bark(x, z, r), r + BARK, true, {
-      stops: (who) => Math.hypot(who.x - x, who.z - z) < r + BARK + TOUCH,
+      stops: (who) => Math.hypot(who.x - x, who.z - z) < stem + BARK + TOUCH,
       well: WELL,
       bark: r,
       top: y + tall,
@@ -239,12 +250,12 @@ export class Openings {
    * How much of the player a tree covers (0..1), by lines from the lens to all over their body: a
    * trunk goes straight up, a young tree with its needles (`tall`) to a point.
    */
-  private covers(t: Thing, eye: Eye, who: Eye): number {
+  private covers(t: Thing, eye: Eye, who: Eye, over: readonly number[] = ACROSS): number {
     const [bx, bz] = [who.x - eye.x, who.z - eye.z];
     const far = Math.hypot(bx, bz) || 1;
     const foot = who.y - CHEST;
     let hidden = 0;
-    for (const across of ACROSS) {
+    for (const across of over) {
       const [dx, dz] = [bx + (across * bz) / far, bz - (across * bx) / far];
       const [px, pz] = [t.x - eye.x, t.z - eye.z];
       const along = (px * dx + pz * dz) / (dx * dx + dz * dz);
@@ -262,29 +273,69 @@ export class Openings {
         if (!clear(nearest) || (t.tall < Infinity && ALONG.some((on) => !clear(on)))) hidden++;
       }
     }
-    return hidden / (ACROSS.length * UP.length);
+    return hidden / (over.length * UP.length);
   }
 
-  /** A trunk the camera follows someone past: out of the way only while it really hides them. */
-  private trunk(t: Thing, eye: Eye, who: Eye, passed: number): void {
-    const covers = this.covers(t, eye, who);
-    const [much, little] = [covers >= HALF, covers <= LITTLE];
-    // It counts from when the tree is whole again, or it would close only to open.
-    t.much = much && t.keep === 1 ? t.much + passed : 0;
-    t.little = little ? t.little + passed : 0;
-    // What has begun is finished: half way and back again is a flicker.
-    if (!t.going && t.keep === 1) t.going = t.much >= PATIENT - 1e-6;
-    else if (t.going && t.keep === 0 && t.little >= RESTS) {
-      moved(this.soon, eye, this.pace, AGAIN);
-      moved(this.then, who, this.goes, AGAIN);
-      const [soon, then] = [this.soon, this.then];
-      if (t.stops?.(then) || this.covers(t, soon, then) < HALF) t.going = false;
+  /** How much of the player a tree covers in `s` seconds, if camera and player go on like this. */
+  private later(t: Thing, eye: Eye, who: Eye, s: number, over?: readonly number[]): number {
+    if (s === 0) return this.covers(t, eye, who, over);
+    const { soon, then } = this;
+    moved(then, who, this.goes, s);
+    // Nobody walks through a trunk: whoever heads for one comes round it, and which way is open.
+    if (t.stops?.(then)) return this.covers(t, eye, who, over);
+    // The camera goes with the player and round them, not straight on.
+    const [x, z] = [eye.x - who.x, eye.z - who.z];
+    const [sin, cos] = [Math.sin(this.turns * s), Math.cos(this.turns * s)];
+    soon.x = then.x + x * cos - z * sin;
+    soon.y = eye.y;
+    soon.z = then.z + x * sin + z * cos;
+    return this.covers(t, soon, then, over);
+  }
+
+  /** The trees the camera follows someone past: out of the way only while they really hide them. */
+  private trunks(eye: Eye, who: Eye, passed: number, view: number): void {
+    const near = [...this.near].filter((t) => t.bark > 0);
+    let starts = false;
+    for (const t of near) {
+      const [now, soon, still] = [0, SOON, STILL].map((s) => this.later(t, eye, who, s));
+      const hides = Math.max(now!, soon!) >= HALF && still! >= HALF;
+      if (!t.going && hides && (now! >= HALF || this.time - t.back >= AGAIN)) {
+        [t.going, t.joined, t.went] = [true, false, this.time];
+        starts = true;
+      } else if (t.going && t.keep > BEGUN && this.time - t.went >= TURNS) {
+        const most = Math.max(now!, soon!, still!, ...(t.joined ? this.joining(t, eye, who) : []));
+        if (most < SPARED) [t.going, t.back] = [false, this.time];
+      }
     }
-    const step = Math.min(1, passed / (this.windows && t.tall < Infinity ? OPENS : GOES));
-    // Fifths and sixths never add up to quite nothing: left at that, it is drawn for one more picture.
-    const left = Math.round((t.keep + (t.going ? -step : step)) * 1e4) / 1e4;
-    t.keep = Math.min(1, Math.max(0, left));
-    if (!t.going && t.keep === 1 && !much) this.near.delete(t);
+    const fights = !!this.foe && Math.hypot(this.foe.x - who.x, this.foe.z - who.z) < CLOSE;
+    for (const t of near) {
+      if (
+        starts &&
+        !t.going &&
+        this.time - t.back >= AGAIN &&
+        Math.max(...this.joining(t, eye, who)) >= HALF
+      )
+        [t.going, t.joined, t.went] = [true, true, this.time];
+      if (t.going && t.keep === 0) {
+        const clear = [0, SOON, STILL].every((s) => this.later(t, eye, who, s, ASIDE) === 0);
+        // One that was in line only: it has yet to come before them.
+        const waits = t.joined && Math.max(...this.joining(t, eye, who)) >= HALF;
+        // Nor does it come back before whoever they fight.
+        const foe = fights && this.covers(t, eye, this.foe!) > 0;
+        t.little = clear && !waits && !foe ? t.little + passed : 0;
+        const rested = t.little >= RESTS - 1e-6 && this.time - t.went >= (fights ? FIGHT : 0);
+        if (rested) [t.going, t.joined, t.back] = [false, false, this.time];
+      } else t.little = 0;
+      const unseen = inView(t, eye, who, view) === 0;
+      const step = unseen ? 1 : Math.min(1, passed / (t.going ? GOES : COMES));
+      // Fifths and sixths never add up to quite nothing: left at that, it is drawn once more.
+      const left = Math.round((t.keep + (t.going ? -step : step)) * 1e4) / 1e4;
+      t.keep = Math.min(1, Math.max(0, left));
+      if (!t.going && t.keep === 1) this.near.delete(t);
+    }
+  }
+  private joining(t: Thing, eye: Eye, who: Eye): number[] {
+    return TOGETHER.map((s) => this.later(t, eye, who, s));
   }
 
   private add(
@@ -317,8 +368,9 @@ export class Openings {
       bark,
       tall,
       top,
-      much: 0,
       little: 0,
+      went: -Infinity,
+      joined: false,
       outside,
     };
     const square = this.squares.get(key);
@@ -345,7 +397,14 @@ export class Openings {
     const jumped = !(Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) < JUMP);
     const passed = jumped ? Infinity : Math.max(0, time - this.time);
     pace(this.pace, this.eye, eye, passed);
-    if (who) pace(this.goes, this.who, who, passed);
+    if (who) {
+      pace(this.goes, this.who, who, passed);
+      const bearing = Math.atan2(eye.z - who.z, eye.x - who.x);
+      const by = Math.atan2(Math.sin(bearing - this.bearing), Math.cos(bearing - this.bearing));
+      if (jumped) this.turns = 0;
+      else if (passed > 0) this.turns += (by / passed - this.turns) * Math.min(1, passed / LATELY);
+      this.bearing = bearing;
+    }
     this.eye.x = eye.x;
     this.eye.z = eye.z;
     this.who.x = who?.x ?? Infinity;
@@ -357,10 +416,7 @@ export class Openings {
         for (const t of this.squares.get(`${a},${b}`) ?? []) this.near.add(t);
     for (const t of this.near) {
       if (jumped) [t.clear, t.back] = [-Infinity, -Infinity];
-      if (who && t.bark > 0) {
-        this.trunk(t, eye, who, passed);
-        continue;
-      }
+      if (who && t.bark > 0) continue;
       const off = t.outside(eye, who);
       const across = who && !jumped ? inView(t, eye, who, view) : 1;
       const unseen = across === 0;
@@ -392,6 +448,7 @@ export class Openings {
         this.near.delete(t);
       }
     }
+    if (who) this.trunks(eye, who, passed, view);
     const open = [...this.near]
       .filter((t) => t.keep < 1)
       .sort((a, b) => a.keep - b.keep || a.outside(eye, who) - b.outside(eye, who));
@@ -403,8 +460,7 @@ export class Openings {
       else v.set(1e6, 1e6, 1);
       // Its shadow stays: the tree is still there.
       shade?.[n]?.set(whole ? 1e6 : v.x, whole ? 1e6 : v.y, whole ? 1 : v.z);
-      if (whole)
-        this.seen.push({ x: t.x, z: t.z, keep: t.keep, window: this.windows && t.tall < Infinity });
+      if (whole) this.seen.push({ x: t.x, z: t.z, keep: t.keep });
     });
   }
 }

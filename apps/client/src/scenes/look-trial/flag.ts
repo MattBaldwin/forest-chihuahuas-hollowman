@@ -38,13 +38,6 @@ export const nearFirst = (search = pageSearch()): boolean =>
 export const farTrees = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('trees') === 'far';
 
-/**
- * `&firs=window`: a young fir that hides the player stays, with a window in it round them, instead
- * of going altogether as every other tree does. For a choice between the two (#412).
- */
-export const firWindows = (search = pageSearch()): boolean =>
-  new URLSearchParams(search).get('firs') === 'window';
-
 /** `&shoulder=over`: the camera goes over to the other shoulder for a trunk that comes too near. */
 export const overShoulder = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('shoulder') === 'over';
