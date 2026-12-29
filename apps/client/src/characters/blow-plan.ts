@@ -66,6 +66,8 @@ export interface BlowPlan {
   readonly foot: 0 | 1;
   /** The step goes this much further out than the hips do (m). */
   readonly strides?: number;
+  /** ... and so much less for each m/s the sim carries the body: the legs are to stay under it (s). */
+  readonly shortens?: number;
   /** The hips go in no nearer than for an arm bent to this (a share of its length). */
   readonly bent?: number;
   /** The stick points up by so much as it lands (degrees): seen from behind it stands beside the head. */
@@ -222,6 +224,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
     comes: -1,
     foot: 1,
     strides: 0.2,
+    shortens: 0.05,
     bent: 0.86,
     rises: 26,
     keys: [
@@ -362,6 +365,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
   overhead: {
     comes: 0,
     foot: 1,
+    shortens: 0.07,
     keys: [
       {
         t: -0.2,

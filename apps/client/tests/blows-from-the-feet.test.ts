@@ -28,6 +28,10 @@ const GOES_THROUGH = 0.12;
 const HIT_PAUSE = 0.1;
 /** The upper arm (degrees), likewise. */
 const ARM = 36;
+/** As a blow lands the hips are over the line from foot to foot, or no further than this from it (m). */
+const OFF_ITS_FEET = 0.2;
+/** ... and the feet no further from one another (m): a lunge, not the splits. */
+const APART = 1.1;
 /** The chest against the feet it stands on (degrees). */
 const TWIST = 60;
 /** The stick is no further than this from the skin of whom it hits, in the picture that shows it (m). */
@@ -40,6 +44,8 @@ interface Scene {
   seconds: number;
   /** The stick pushed ahead between these seconds. */
   walks?: [number, number];
+  /** ... or to the right. */
+  aside?: boolean;
   dodges?: number[];
 }
 
@@ -63,6 +69,15 @@ const SCENES: Record<string, Scene> = {
     taps: [0.8, 1.2, 1.6, 2, 2.4],
     seconds: 3,
   },
+  // (A step to the side in the middle of it: the third and the fourth come as it is over.)
+  'at two real ones, stepping aside': {
+    foe: 'enemy.hollowed',
+    foes: [at(2), at(1.5, 1.7)],
+    taps: [0.8, 1.2, 1.6, 2, 2.4, 2.8],
+    seconds: 3.6,
+    walks: [1.05, 2.1],
+    aside: true,
+  },
   'on the walk': { foes: [at(6)], taps: [1, 1.4, 1.8], seconds: 2.8, walks: [0.2, 3] },
   'out of a dodge': { foes: [at(2.4)], taps: [0.3, 1.5, 1.9], dodges: [0.8], seconds: 2.6 },
 };
@@ -76,7 +91,7 @@ async function play(scene: Scene, fps: number) {
     fps,
     ...(scene.foe ? { foe: scene.foe } : {}),
   });
-  const worst = { tip: 0, between: 0, arm: 0, twist: 0, jerk: 0, jerkBetween: 0 };
+  const worst = { tip: 0, between: 0, arm: 0, twist: 0, jerk: 0, jerkBetween: 0, off: 0, apart: 0 };
   const goes: { t: number; tip: number; jerk: number }[] = [];
   let speed: Vector3 | null = null;
   const contacts: number[] = [];
@@ -95,7 +110,8 @@ async function play(scene: Scene, fps: number) {
     if (scene.walks) {
       const [from, to] = scene.walks;
       const walks = f / fps >= from && f / fps < to;
-      stage.input.setTouchMove(0, walks ? 0.6 : 0, false);
+      if (scene.aside) stage.input.setTouchMove(walks ? 0.97 : 0, walks ? 0.26 : 0, false);
+      else stage.input.setTouchMove(0, walks ? 0.6 : 0, false);
     }
     stage.step();
     const seen = stage.seen();
@@ -143,6 +159,15 @@ async function play(scene: Scene, fps: number) {
       }
       landed.push({ touches, pictures: 1 });
     } else if (phase === 1 && landed.length) landed.at(-1)!.pictures++;
+    if (phase === 1 && me.action === 'LIGHT_ATTACK') {
+      // How far the hips are from the line between the feet, over the ground.
+      const left = place('Foot.L', new Vector3()).setY(0);
+      const feet = place('Foot.R', new Vector3()).setY(0).sub(left);
+      worst.apart = Math.max(worst.apart, feet.length());
+      const hips = place('Hips', new Vector3()).setY(0).sub(left);
+      const share = Math.max(0, Math.min(1, hips.dot(feet) / Math.max(1e-6, feet.lengthSq())));
+      worst.off = Math.max(worst.off, hips.distanceTo(feet.multiplyScalar(share)));
+    }
     if (phase >= 1 && phase < 2 && !((before?.phase ?? 9) >= 1 && (before?.phase ?? 9) < 2))
       contacts.push(f / fps);
     before = { tip, arm, phase };
@@ -167,6 +192,8 @@ describe('a blow is one motion from the feet', () => {
       expect(worst.between, 'between blows').toBeLessThan(TIP_BETWEEN);
       expect(worst.jerk, 'change of speed in a blow').toBeLessThan(JERK_IN_A_BLOW);
       expect(worst.jerkBetween, 'change of speed between').toBeLessThan(JERK_BETWEEN);
+      expect(worst.apart, 'foot from foot').toBeLessThan(APART);
+      expect(worst.off, 'hips beyond the feet').toBeLessThan(OFF_ITS_FEET);
       expect(worst.arm, 'arm').toBeLessThan(ARM);
       expect(worst.twist, 'chest against feet').toBeLessThan(TWIST);
     });

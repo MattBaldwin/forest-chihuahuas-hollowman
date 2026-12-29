@@ -127,6 +127,11 @@ const WIDE = 0.13;
 const STRIDES = 0.08;
 /** The ball of a foot lies this far ahead of its ankle (m). */
 const BALL = 0.14;
+/** The feet are no further apart than this (m), or the one behind comes after so fast (m/s). */
+const SPLITS = 1.05;
+const DRAGS_AT = 4;
+/** A foot in the air as a blow begins that needs it on the ground is there in (s). */
+const COMES_DOWN_IN = 0.034;
 /** A foot that comes through lands up to this much shorter in a long lunge (m). */
 const CARRIED = 0.24;
 /** The heel of the one behind comes round at (rad/s). */
@@ -401,6 +406,10 @@ export class BlowBody {
       this.round = 0;
       this.hipsFrom = this.x[AHEAD]!;
       this.hipsGo = THROWN_AT * Math.max(0.02, clock.left + dt);
+      // The foot that is to stand through it comes down at once, if it is on its way: the other one
+      // waits for it. (It never came, and the body was carried out over both.)
+      const stands = this.row ? 1 - this.row.plan.foot : 0;
+      this.stepping[stands] = Math.min(this.stepping[stands]!, COMES_DOWN_IN);
       if (this.row) this.through = this.row.times.at(-1)!;
       if (!this.on) {
         began = true;
@@ -1016,7 +1025,10 @@ export class BlowBody {
       // The one that comes through goes first.
       const i = (k === 0 ? this.front : 1 - this.front) as 0 | 1;
       if (stepping[i]! >= 0) continue;
-      const other = stepping[1 - i]!;
+      // Neither leaves the ground while the blow goes home.
+      if (this.since >= 0 && this.since < 0.3 * this.through) continue;
+      // (One that comes down in this very picture stands.)
+      const other = stepping[1 - i]! <= dt ? -1 : stepping[1 - i]!;
       const lags = -this.aheadOf(feet[i]!);
       // One foot stands through every blow.
       if (
@@ -1060,13 +1072,12 @@ export class BlowBody {
       // Told to go elsewhere in the middle of a step, it goes on from where it is at the speed it has.
       const far = Math.hypot(v.x - foot.x, v.z - foot.z);
       // (Into a blow it comes down in time, if a little short of there: it is flat before the contact.)
-      const strides = going && i === this.front;
       const most = STRIDES_AT * stepping[i]!;
-      if (strides && far > most)
+      if (going && far > most)
         v.sub(foot)
           .multiplyScalar(most / far)
           .add(foot);
-      const t = strides ? stepping[i]! : Math.max(stepping[i]!, far / STEPS_AT);
+      const t = going ? stepping[i]! : Math.max(stepping[i]!, far / STEPS_AT);
       takes[i] = Math.max(takes[i]!, t);
       // It is where it is to stand a little before its sole is.
       const over = Math.max(dt, t - 0.15 * takes[i]!);
@@ -1090,15 +1101,27 @@ export class BlowBody {
         foot.y = here.y;
       }
     }
+    // A long lunge drags the one behind after it, on its toe.
+    const rear = feet[1 - this.front]!;
+    const front = feet[this.front]!;
+    const apart = Math.hypot(rear.x - front.x, rear.z - front.z);
+    if (apart <= SPLITS || stepping[1 - this.front]! >= 0) return;
+    const drag = Math.min(apart - SPLITS, DRAGS_AT * dt) / apart;
+    rear.x += (front.x - rear.x) * drag;
+    rear.z += (front.z - rear.z) * drag;
   }
 
   /** Where foot `i` is to stand, the body having gone on by `further` (m), in the world. */
   private spot(i: 0 | 1, further: number, out: Vector3): void {
     // (The hips go into a blow after it: the foot that comes through lands further out.)
     // (Carried far by the sim it stretches less: the one behind is left back by so much more.)
+    // (Nor is it a long stride to one so near that the hips stay back.)
+    const plans = this.row?.lands[AHEAD] ?? 0;
+    const goesIn = plans > 0 ? Math.max(0, Math.min(1, this.to[AHEAD]! / plans)) : 1;
     const strides =
       this.since < 0
-        ? (this.row?.plan.strides ?? STRIDES) - Math.min(CARRIED, this.carried * 0.07)
+        ? (this.row?.plan.strides ?? STRIDES) * goesIn -
+          Math.min(CARRIED, this.carried * (this.row?.plan.shortens ?? 0))
         : 0;
     const ahead = (i === this.front ? FRONT + strides : BACK) + this.to[AHEAD]! * 0.8 + further;
     out
