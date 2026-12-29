@@ -20,6 +20,8 @@ const LABEL_H = 22;
 /** The edge's margin inside the safe area (`EDGE` in ping-markers.ts), CSS px. */
 const EDGE = 44;
 const GAP = 4;
+/** The label's bottom above the disc's centre (`LABEL_OFFSET` in ping-markers.ts), CSS px. */
+const LABEL_OFFSET = 23;
 
 class SizedDocument extends FakeDocument {
   override createElement() {
@@ -99,6 +101,7 @@ function sweep(p: Setup, woke: boolean) {
   const root = layer.root as unknown as FakeElement;
   const wrong: string[] = [];
   let inView = 0;
+  let bare = 0;
   let n = 0;
   const ground = new Vector3();
   for (let y = 0; y < YAWS; y++)
@@ -170,22 +173,55 @@ function sweep(p: Setup, woke: boolean) {
               wrong.push(`${where}: ${Math.round(bx - over)} px beside the thing`);
             // Never more than the disc's half (19 px) below it: the disc still covers the thing.
             if (by > gy + 19.5) wrong.push(`${where}: below the thing by ${Math.round(by - gy)}`);
+            // Its label never on a card or a control: while one is in the way, the disc and stem
+            // without it (the supervisor: two texts on top of each other look broken).
+            const k1 = Number(/scale\(([\d.]+)\)/.exec(m.style.transform!)?.[1] ?? 1);
+            const hit = (a: ScreenBox, b: ScreenBox) =>
+              a.right > b.left + 0.5 &&
+              a.left < b.right - 0.5 &&
+              a.bottom > b.top + 0.5 &&
+              a.top < b.bottom - 0.5;
+            const disc = {
+              left: bx - 19 * k1,
+              right: bx + 19 * k1,
+              top: by - 19 * k1,
+              bottom: by + 19 * k1,
+            };
+            if (ctl.some((b) => hit(disc, b))) wrong.push(`${where}: the disc on a control`);
+            const label = m.children.find((c) => c.dataset.part === 'label')!;
+            if (label.style.visibility === 'hidden') bare++;
+            else {
+              const shift = Number(/([\d.-]+)px\)\)/.exec(label.style.transform ?? '')?.[1] ?? 0);
+              const lx = bx + shift * k1;
+              const bottom = by - LABEL_OFFSET * k1;
+              const lb = {
+                left: lx - (LABEL_W / 2) * k1,
+                right: lx + (LABEL_W / 2) * k1,
+                top: bottom - LABEL_H * k1,
+                bottom,
+              };
+              if (keep.some((b) => hit(lb, b)))
+                wrong.push(`${where}: its label on a card or control`);
+            }
             const stem = m.children.find((c) => c.dataset.part === 'stem');
             if (gy - by > 19 + 1 && !(Number.parseFloat(stem?.style.height ?? '0') > 0))
               wrong.push(`${where}: no stem`);
           }
     }
-  return { wrong, inView, n };
+  return { wrong, inView, n, bare };
 }
 
 describe('a thing in plain view has its marker on it, never on the edge (#397 blind review)', () => {
   for (const p of PHONES)
     for (const woke of [false, true])
       it(`${p.name}${woke ? ', with the woke card up' : ''}`, () => {
-        const { wrong, inView, n } = sweep(p, woke);
+        const { wrong, inView, n, bare } = sweep(p, woke);
         expect(n).toBe(YAWS * PITCHES.length * DISTANCES.length * BEARINGS * RISES.length);
         // Enough of the sweep is in view to mean something.
         expect(inView).toBeGreaterThan(200);
         expect(wrong).toEqual([]);
+        // With the woke card up, some markers lose their label for its few seconds; never without.
+        if (woke) expect(bare).toBeGreaterThan(0);
+        else expect(bare).toBe(0);
       });
 });

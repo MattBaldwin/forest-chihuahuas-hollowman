@@ -355,6 +355,8 @@ interface Marker {
   labelHeight: number;
   /** The label sits above the disc (an edge marker on the bottom edge, #393). */
   labelUp: boolean;
+  /** The label left out: on screen it would lie on a card or a control (#397). */
+  labelHidden: boolean;
   shownEdge: boolean | null;
   /** What is left of a ring marker's ring, 0 to 1, as drawn (-1 for other markers). */
   shownRing: number;
@@ -600,6 +602,7 @@ export class PingMarkerLayer {
           gy < b.bottom + CARD_GAP,
       );
     let onScreen = !behind && (inside || thingInView);
+    let hideLabel = false;
     const me = player ? this.playerBox(camera, player, width, height) : null;
     if (onScreen) {
       if (!inside) {
@@ -623,9 +626,12 @@ export class PingMarkerLayer {
         // a touch control, where the edge form keeps it clear.
         const cards = this.cardClear();
         const controls = this.edgeClear().filter((b) => !cards.some((c) => sameBox(c, b)));
+        // The disc (and a teammate's name line) without the label: the label is then left out.
+        const bare = (y: number) => parts(y).filter((_, i) => i !== 1);
         free =
           clearHeight(by, parts, boxes, CARD_GAP, lo, Math.min(hi, gy), height) ??
-          clearHeight(by, parts, controls, CARD_GAP, -Infinity, Infinity, 0);
+          clearHeight(by, parts, controls, CARD_GAP, -Infinity, Infinity, 0) ??
+          clearHeight(by, bare, controls, CARD_GAP, -Infinity, Infinity, 0);
       }
       // With the thing out of view and nothing clear, the edge form, its arrow on the thing.
       if (free === null) onScreen = false;
@@ -634,6 +640,19 @@ export class PingMarkerLayer {
       // (near the top of the frame, or just under a card: there the label may lie over the
       // card for the few seconds it is up, rather than the disc leave the thing).
       if (onScreen && thingInView) by = Math.min(by, gy + BADGE_HALF);
+      // Its label never lies on a card or a control (the supervisor: two texts on top of each
+      // other look broken; the woke card says "your pack" itself): while one is in the way, the
+      // disc and stem without the label.
+      if (onScreen) {
+        const lb = parts(by)[1]!;
+        hideLabel = this.edgeClear().some(
+          (b) => lb.right > b.left && lb.left < b.right && lb.bottom > b.top && lb.top < b.bottom,
+        );
+      }
+    }
+    if (hideLabel !== m.labelHidden) {
+      m.labelHidden = hideLabel;
+      m.label.style.visibility = hideLabel ? 'hidden' : '';
     }
     let angle = 0;
     if (!onScreen) {
@@ -1130,6 +1149,7 @@ export class PingMarkerLayer {
       labelShift: 0,
       labelHeight: -1,
       labelUp: false,
+      labelHidden: false,
       shownEdge: null,
       shownRing: -1,
       lift: 0,
