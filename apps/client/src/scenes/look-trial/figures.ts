@@ -107,6 +107,11 @@ function touching(shape: BufferGeometry, patch: number): Vector3[] {
   return spots;
 }
 const MAX_SPOTS = 96;
+/**
+ * From further off (metres) an ear's flick is less than a pixel. Each sent the whole dog to the graphics
+ * chip, 140 KB a picture, though the camera was 45 m down the trail with its back to it (#412).
+ */
+const STIRS = 16;
 /** A guardian's shadow by day: how far off its middle lies, its size, and how dark it is (metres). */
 const STREAK = { off: 0.4, wide: 0.3, long: 1.15, dark: 0.55 };
 const spot = new Object3D();
@@ -141,6 +146,8 @@ export class FigureSet {
   private readonly figures: Figures;
   private stirred = false;
   private walking = false;
+  /** Whether the guardian was in the last picture, near enough to see it stir. */
+  private watched = true;
   /** When a guardian last took a step (seconds), and where it is watched from. */
   private walked = 0;
   private readonly eyes = new Vector3();
@@ -174,6 +181,7 @@ export class FigureSet {
     const body = new Mesh(shape, this.skins[kind]);
     body.onBeforeRender = (_renderer, _scene, camera) => {
       this.eyes.setFromMatrixPosition(camera.matrixWorld);
+      if (kind === 'guardian') this.watched ||= this.eyes.distanceTo(g.position) < STIRS;
       showDetail(body, body.geometry, camera);
     };
     body.onBeforeShadow = () => showDetail(body, body.geometry, null);
@@ -354,7 +362,8 @@ export class FigureSet {
   /** The guardian stands, but is alive: it blinks, flicks an ear, looks aside. */
   private stir(): void {
     const own = this.placed.guardian;
-    if (!own || this.walking) return;
+    if (!own || this.walking || !this.watched) return;
+    this.watched = false;
     const { blink, turns } = idle(performance.now() / 1000);
     this.shine.blink.value = blink;
     // Its skin is only worked out again while something other than an eyelid moves.

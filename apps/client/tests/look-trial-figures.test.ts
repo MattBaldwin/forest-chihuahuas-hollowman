@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import {
+  type BufferAttribute,
   type Color,
   type InstancedMesh,
   Matrix4,
   Mesh,
   type MeshBasicMaterial,
+  PerspectiveCamera,
   ShaderLib,
   type SphereGeometry,
   Texture,
@@ -179,4 +181,42 @@ it('lights the eyes of the prop figures and the dog through dusk, never in one s
     set.light(daylight);
     return dog.color.r;
   });
+});
+
+it('the guardian’s skin is only worked out again for someone near who sees it (#412)', () => {
+  const paint = () => ({ color: new Texture(), relief: new Texture() });
+  const figure = (name: string) => {
+    const file = readFileSync(new URL(`../src/scenes/look-trial/${name}.bin`, import.meta.url));
+    return { shape: readBody(new Uint8Array(file).buffer).geometry, paint: paint() };
+  };
+  const set = new FigureSet({
+    standing: figure('hollowed-standing'),
+    sitting: figure('hollowed-sitting'),
+    guardian: figure('guardian'),
+  });
+  set.place('guardian', 0.62, 0, -2.15, 0.45);
+  const body = set.root.children.at(-1)!.children[0] as Mesh;
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  /** How often it is sent to the graphics chip in twenty seconds, drawn from so far off (null: not drawn). */
+  const sends = (off: number | null) => {
+    const camera = new PerspectiveCamera();
+    camera.position.set(0.62, 1, -2.15 + (off ?? 0));
+    camera.updateMatrixWorld();
+    const { version } = body.geometry.getAttribute('position') as BufferAttribute;
+    for (let t = 0; t < 20; t += DT) {
+      now += DT * 1000;
+      set.light(1);
+      if (off !== null)
+        body.onBeforeRender(
+          ...([null, null, camera] as unknown as Parameters<Mesh['onBeforeRender']>),
+        );
+    }
+    return (body.geometry.getAttribute('position') as BufferAttribute).version - version;
+  };
+  sends(null);
+  expect(sends(null)).toBe(0);
+  expect(sends(45)).toBe(0);
+  expect(sends(4)).toBeGreaterThan(20);
+  clock.mockRestore();
 });
