@@ -154,7 +154,10 @@ export const GRIP = {
     get slack(): number {
       // (Read as the hold begins to pose the arm, and only then.)
       holder()?.carriage()?.carry?.posing();
-      return 0.45 + 0.45 * (holder()?.running() ?? 0);
+      // (All of it at a sprint only. Below that, and in a crouch, whose bent elbows look like a run,
+      // the forearm goes down instead: the hand hung off its end at a sharp angle.)
+      const run = 0.1 * (holder()?.running() ?? 0) + 0.35 * (holder()?.carriage()?.sprints ?? 0);
+      return 0.45 + run * (1 - (holder()?.carriage()?.crouched ?? 0));
     },
   },
   // The hold keeps the arm still. Here it gives with the arm swing of the clip it covers, damped.

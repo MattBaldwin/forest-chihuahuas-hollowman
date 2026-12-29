@@ -56,6 +56,10 @@ interface Seen {
   lens: Vector3;
   /** How high the hand with the flashlight is over the ground. */
   fist: number;
+  /** How far that wrist is bent: the hand's line, to its middle knuckle, against the forearm's (degrees). */
+  wrist: number;
+  /** How far the light goes from where it is aimed (degrees). */
+  strays: number;
   knee: number;
   hips: number;
   top: number;
@@ -218,14 +222,10 @@ async function led(
     const point = eye.clone().addScaledVector(toward, 20);
     LookTrial.prototype.aimBeam.call(null as never, eye, { x, y: own, z }, point, 1);
     if (!now) lens.set(x, own + 1, z);
-    light.update(
-      point.sub(lens).normalize(),
-      yaw, // the rules' heading: the game asks before the drawn body has turned from it
-      lit(now),
-      DT,
-      lens,
-      new Vector3(),
-    );
+    // The rules' heading: the game asks before the drawn body has turned from it.
+    const aim = point.sub(lens).normalize();
+    const beam = new Vector3();
+    light.update(aim, yaw, lit(now), DT, lens, beam);
     view.root.updateMatrixWorld(true); // the scene's own pass, after the flashlight's
     const at = (name: string, out = new Vector3()) =>
       out.setFromMatrixPosition(bone(name).matrixWorld);
@@ -281,6 +281,12 @@ async function led(
       trails: MathUtils.radToDeg(front.angleTo(toward.clone().setY(0))),
       lens: lens.clone().sub(view.root.position),
       fist: height('HandR'),
+      wrist: MathUtils.radToDeg(
+        at('HandR')
+          .sub(at('LowerArmR'))
+          .angleTo(at('Middle2R').sub(at('HandR'))),
+      ),
+      strays: MathUtils.radToDeg(beam.angleTo(aim)),
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
       top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
@@ -629,6 +635,28 @@ describe("the look trial's player in motion", () => {
     // And so it stays at a walk.
     const walks = (await led(4, 'WALK', () => ({ speed: 1.5, yaw: 0 }))).filter((s) => s.at > 1);
     expect(Math.min(...walks.map((s) => s.hand.right - s.shoulder))).toBeGreaterThan(0.17);
+  });
+
+  it.each([
+    { mode: 'WALK', speed: 0 },
+    { mode: 'WALK', speed: 3.6 },
+    { mode: 'CROUCH', speed: 0 },
+    { mode: 'CROUCH', speed: 1.7 },
+  ] as const)(
+    'carries the light on a wrist that is hardly bent: $mode at $speed m/s',
+    async ({ mode, speed }) => {
+      const seen = (await led(2, mode, () => ({ speed, yaw: 0 }))).filter((s) => s.at > 1);
+      // (It was 52 degrees at a jog and in a crouch.)
+      expect(Math.max(...seen.map((s) => s.wrist))).toBeLessThan(36);
+    },
+  );
+
+  it('has the light on its mark from the moment it is switched on', async () => {
+    const lit = (t: number) => t < 0.2 || t > 1;
+    const still = () => ({ speed: 0, yaw: 0 });
+    const seen = await led(1.6, 'IDLE', still, Infinity, () => 0, lit);
+    // (A held light droops 7 degrees. While the arm came up it went 14 further aside.)
+    for (const s of seen) if (lit(s.at)) expect(s.strays).toBeLessThan(7.6);
   });
 
   it('crouches still at about 1.1 m', async () => {

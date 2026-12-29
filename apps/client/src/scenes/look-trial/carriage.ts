@@ -291,6 +291,11 @@ export class Carriage extends Bone {
   private readonly rest = new Lying();
   private readonly posed: { bone: Object3D; at: Vector3; turn: Quaternion }[] = [];
   private asked = 0;
+  /** How far down in a crouch it is (0 to 1). */
+  crouched = 0;
+  /** 0 up to the game's walking pace, which is a jog, and 1 at a sprint. */
+  sprints = 0;
+
   /** How much of its pose is a blow's, a dodge's or a fall's (0 to 1). */
   fight = 0;
 
@@ -416,6 +421,8 @@ export class Carriage extends Bone {
     // (It brakes in a corner: that does not make a jog a walk.)
     this.pace = Math.max(speed, fresh ? 0 : this.pace - 4 * dt);
     this.since = !fresh && speed > 0.5 && Math.abs(turned) > 3 * dt ? 0 : this.since + dt;
+    const sprints = MathUtils.smoothstep(this.pace, 4.2, 5.6);
+    this.sprints = fresh ? sprints : MathUtils.damp(this.sprints, sprints, 8, dt);
     const jogs = MathUtils.smoothstep(this.pace, 2.6, 3.4);
     this.short = fresh ? 0 : MathUtils.damp(this.short, this.since < TIGHT ? jogs : 0, 14, dt);
     // Pressed along a woodpile a body still goes sideways a little, but its clip has stopped walking.
@@ -467,6 +474,7 @@ export class Carriage extends Bone {
       0.34,
     );
     this.stance.low = low;
+    this.crouched = low;
     // Its limit is a soft one there: a hard stop drags it round as fast as the rules turn.
     const lag = (s: Spring, most: number, soft = 2.3) => {
       const behind = s.to(this.heading, span * (1 - 0.45 * low)) - this.heading;

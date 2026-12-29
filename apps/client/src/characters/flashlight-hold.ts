@@ -363,6 +363,9 @@ export class FlashlightHold {
     this.grip(hand);
     this.model.lens.getWorldPosition(lens);
     beam.setFromMatrixColumn(root.matrixWorld, 1).normalize();
+    // Lit, it is on its mark from the first moment, though the arm is still on its way up or gives
+    // with a swing: with the barrel, the light came on beside the way ahead and slid there (#326).
+    if (on) beam.copy(this.aim);
   }
 
   private pose(upper: Object3D, fore: Object3D, hand: Object3D, yaw: number, w: number): void {
