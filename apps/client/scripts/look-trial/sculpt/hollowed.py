@@ -443,6 +443,8 @@ class Hollowed:
             bone = blend(bone, rgb("#4a3b2c"), 0.6 * smooth(0.55, 0.8, fbm(p * np.array([90, 200, 90]), 71, 3)))
             below = (np.repeat(path[:, 1], 14) - p[:, 1]) / np.repeat(np.broadcast_to(r, len(path)), 14)
             bone = blend(bone, rgb("#2c2119"), 0.75 * smooth(0.0, 0.9, below))  # round: dark underneath
+            if i == 0:  # the back's lower end is lost in the dark: lit, it was one more loose chip
+                bone = blend(bone, rgb("#070504"), smooth(1.34, 1.22, p[:, 1]))
             P.append(p)
             F += [tuple(a + at for a in q) for q in f]
             C.append(bone)
@@ -1089,7 +1091,7 @@ DUSTY = (
     strands("#261d16", "#4b3f32", "#7d6d58", 5, sheen=0.12),
 )
 ROW = dict(hair=0, bark=3, spine=5, lace=6, bone=7, sinew=8)
-TRIANGLES = dict(hands=880, skin=2080, throat=60, eye=150, maw=40, upper=130, lower=90, trousers=430, bowl=130, cap=220, shirt=180, boot=225, jacket=820)
+TRIANGLES = dict(hands=880, skin=2080, throat=60, eye=150, maw=40, upper=130, lower=90, trousers=430, bowl=130, cap=220, shirt=600, boot=225, jacket=820)
 # where, half size, colour
 PATCHES = {
     "jacket": ((-0.075, 1.12, 0.034, 0.042, "#8a6a3c"), (0.085, 0.93, 0.040, 0.036, "#6f4a3a")),

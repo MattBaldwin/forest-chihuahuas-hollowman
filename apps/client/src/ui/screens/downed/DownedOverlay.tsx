@@ -61,6 +61,8 @@ export function DownedOverlay() {
 
   return (
     <>
+      {/* (Under the black: as it wakes at camp, that closes over the red edge too.) */}
+      {down && <div className={styles.vignette} />}
       <WakeFade
         localEntityId={localEntityId}
         ticksLeft={down && !everyoneDown ? down.bleedOutEndsTick - tick : undefined}
@@ -93,7 +95,6 @@ export function DownedCard({
   const seconds = secondsLeft(down.bleedOutEndsTick, tick);
   return (
     <>
-      <div className={styles.vignette} />
       <div className={styles.card} data-testid="downed-screen" role="status" aria-live="polite">
         <div className={styles.head}>
           <h2 className={styles.title}>{text.title}</h2>
