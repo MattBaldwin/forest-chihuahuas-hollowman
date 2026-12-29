@@ -69,51 +69,93 @@ test('hidden, single player holds still; back, it waits a breath and goes on (#4
   note('going on after the breath');
 });
 
+/**
+ * Mark which message from the sim worker the page is handling, so each store write can be put
+ * down to the message that made it. Test-only: it wraps the page's message listeners on workers.
+ */
+const markWorkerMessages = () => {
+  const marks = { handling: null as string | null, batches: 0 };
+  (window as unknown as { __workerMarks: typeof marks }).__workerMarks = marks;
+  const add = Worker.prototype.addEventListener;
+  Worker.prototype.addEventListener = function (
+    this: Worker,
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions,
+  ) {
+    if (type !== 'message' || typeof listener !== 'function')
+      return add.call(this, type, listener, options);
+    return add.call(
+      this,
+      type,
+      (event: Event) => {
+        const kind = (event as MessageEvent<{ type?: string }>).data?.type ?? '?';
+        if (kind === 'BATCH') marks.batches += 1;
+        marks.handling = kind === 'BATCH' ? `BATCH ${marks.batches}` : kind;
+        try {
+          listener.call(this, event);
+        } finally {
+          marks.handling = null;
+        }
+      },
+      options,
+    );
+  } as typeof Worker.prototype.addEventListener;
+};
+
 test('a stalled page stops the world after about a second, and the backlog is one write (#406)', async ({
   page,
 }) => {
+  await page.addInitScript(markWorkerMessages);
   await startSinglePlayer(page);
   const result = await page.evaluate(async () => {
     const store = (window as unknown as Handles).__FCH__.game;
-    const writes: number[] = [];
-    // The page's pace first: the worker waits twice its slowest recent gap (at least 100 ms, at
-    // most 500) before it holds, so a slow page is not held frame by frame.
-    const frames: number[] = [];
-    await new Promise<void>((done) => {
-      let prev: number | null = null;
-      const f = (t: number) => {
-        if (prev !== null) frames.push(t - prev);
-        prev = t;
-        if (frames.length < 12) requestAnimationFrame(f);
-        else done();
-      };
-      requestAnimationFrame(f);
+    const marks = (
+      window as unknown as { __workerMarks: { handling: string | null; batches: number } }
+    ).__workerMarks;
+    // Each store write, by the message being handled when it happened (null: none).
+    const writes: (string | null)[] = [];
+    // The world's tick when the last held batch arrives: where it stood when the page came back
+    // (a batch already on its way when the page stalled can come first, with fewer ticks).
+    let batchTick: number | null = null;
+    const off = store.subscribe(() => {
+      writes.push(marks.handling);
+      if (marks.handling?.startsWith('BATCH')) batchTick = store.getState().tick;
     });
-    const off = store.subscribe(() => writes.push(performance.now()));
     const before = store.getState().tick;
+    // A page on a loaded machine can be held now and then before this too: count from here.
+    const batchesBefore = marks.batches;
     // Three seconds with the main thread blocked: no frames, no timers, no messages.
     const until = performance.now() + 3000;
     while (performance.now() < until) {
       /* busy */
     }
-    const end = performance.now();
-    await new Promise((r) => setTimeout(r, 400));
+    // The next sign of life brings the held batch; on a loaded page it can take a while.
+    const back = performance.now();
+    while (marks.batches === batchesBefore && performance.now() - back < 3000)
+      await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 100));
     off();
+    const perBatch: Record<string, number> = {};
+    for (const w of writes) if (w?.startsWith('BATCH')) perBatch[w] = (perBatch[w] ?? 0) + 1;
     return {
-      ticks: store.getState().tick - before,
-      // Store writes in the first 30 ms after the first one: the held backlog arrives as one,
-      // with at most the couple of snapshots sent before the worker began to hold.
-      burst: writes.filter((t) => t - (writes[0] ?? end) < 30).length,
-      after: writes.map((t) => Math.round(t - end)),
-      holdAfter: Math.min(500, Math.max(100, 2 * Math.max(50, ...frames.slice(-8)))),
+      ticks: (batchTick ?? store.getState().tick) - before,
+      writes: writes.length,
+      perBatch,
     };
   });
   // 3 s at 20 ticks a second would be 60; the world stops after about one.
   expect(result.ticks).toBeLessThan(40);
-  // The snapshots sent before the worker began to hold (one each 50 ms), then the one batch.
-  expect(result.burst).toBeLessThanOrEqual(Math.ceil(result.holdAfter / 50) + 1);
+  // What the worker sent while it held arrives as one batch, and the batch is one store write.
+  // (What it sent before it began to hold, and what the busy page had not yet read when it
+  // stalled, arrive as they were sent: how many depends on the machine's pace, so they are not
+  // counted here; measured on a loaded machine, 4 to 13.)
+  // A page that is still slow when it comes back can be held again for a moment, a second batch.
+  const batches = Object.values(result.perBatch);
+  expect(batches.length).toBeGreaterThanOrEqual(1);
+  expect(batches.every((writes) => writes === 1)).toBe(true);
   note(
-    `ticks ${result.ticks}; held after ~${Math.round(result.holdAfter)} ms; writes right after: ${result.burst}; at ${JSON.stringify(result.after)}`,
+    `ticks ${result.ticks}; store writes after the stall ${result.writes}, of which the batch ${JSON.stringify(result.perBatch)}`,
   );
 });
 
