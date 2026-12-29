@@ -2,7 +2,6 @@ import type { ContainerDef, ContainerForm } from '@fch/content';
 import type { ContainerSite } from '@fch/sim/loot-sites';
 import {
   type BufferGeometry,
-  DynamicDrawUsage,
   Group,
   InstancedMesh,
   Matrix4,
@@ -11,6 +10,7 @@ import {
   Vector3,
 } from 'three';
 import type { FloraMaterials } from '../flora/materials';
+import { cellOf, createCellInstances } from './cell-instances';
 import { drawnShape, type DrawnShape } from './drawn-shape';
 import {
   buildContainerGeometry,
@@ -56,7 +56,7 @@ const p = new Vector3();
 
 /**
  * Lootable containers at points of interest (#37), drawn from the same world data the sim
- * derives them from: one instanced mesh per form and state. A container shows searched (lid
+ * derives them from: one instanced mesh per form, state and map cell (#433: culled where unseen). A container shows searched (lid
  * off, flap open) once the authority says so (`CONTAINERS_CHANGED`).
  */
 export function createContainerView(opts: ContainerViewOptions): ContainerView {
@@ -96,15 +96,33 @@ export function createContainerView(opts: ContainerViewOptions): ContainerView {
       const material = materials[containerSurface(form)];
       const mesh = new InstancedMesh(geometry, [material, material], count);
       mesh.name = `container:${form}${searched ? ':searched' : ''}`;
-      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.count = 0;
-      mesh.frustumCulled = false; // instances span the draw distance; the list is culled by range
       mesh.receiveShadow = true;
       mesh.castShadow = opts.shadows ?? true;
       root.add(mesh);
       meshes.set(`${form}:${searched}`, mesh);
     }
   }
+
+  // Drawn by map cell (#433): each form's containers in a cell are one group that three culls
+  // against the view and the shadow camera. The meshes above stay as templates, never drawn.
+  const keys = [...meshes.keys()];
+  const kindOf = new Map(keys.map((k, i) => [k, i]));
+  const perCell = new Map<string, number>();
+  for (const site of opts.sites) {
+    const form = formOf.get(site.container);
+    if (form === undefined) continue;
+    // A site's group holds it closed or searched: room for it in both.
+    for (const searched of [false, true]) {
+      const key = `${kindOf.get(`${form}:${searched}`)}:${cellOf(site.x, site.z)}`;
+      perCell.set(key, (perCell.get(key) ?? 0) + 1);
+    }
+  }
+  const groups = createCellInstances(
+    root,
+    keys.map((k) => meshes.get(k)!),
+    (k, cell) => perCell.get(`${k}:${cell}`) ?? 0,
+  );
 
   let last: { x: number; z: number } | null = null;
   let lastSearched: ReadonlySet<number> | null = null;
@@ -118,6 +136,7 @@ export function createContainerView(opts: ContainerViewOptions): ContainerView {
     },
     shapeOf: (form) => shapes.get(form),
     update(camera, searched, count) {
+      groups.shade();
       if (
         searched === lastSearched &&
         count === lastCount &&
@@ -129,28 +148,25 @@ export function createContainerView(opts: ContainerViewOptions): ContainerView {
       last = { x: camera.x, z: camera.z };
       lastSearched = searched;
       lastCount = count;
-      for (const m of meshes.values()) m.count = 0;
+      groups.begin();
       const r2 = reach * reach;
       for (const s of opts.sites) {
         if (s.id >= count) continue;
         const dx = s.x - camera.x;
         const dz = s.z - camera.z;
         if (dx * dx + dz * dz > r2) continue;
-        const mesh = meshes.get(`${formOf.get(s.container)}:${searched.has(s.id)}`);
-        if (!mesh) continue;
+        const kind = kindOf.get(`${formOf.get(s.container)}:${searched.has(s.id)}`);
+        if (kind === undefined) continue;
         q.setFromAxisAngle(Y, s.yaw);
         m4.compose(p.set(s.x, s.y + (opts.lift?.(s.x, s.z) ?? 0), s.z), q, ONE);
-        mesh.setMatrixAt(mesh.count++, m4);
+        groups.add(kind, s.x, s.z, m4);
       }
-      drawn = 0;
-      for (const m of meshes.values()) {
-        m.instanceMatrix.needsUpdate = true;
-        drawn += m.count;
-      }
+      drawn = groups.commit();
     },
     dispose() {
       for (const g of geometries) g.dispose();
       for (const m of Object.values(materials)) m.dispose();
+      groups.dispose();
       for (const m of meshes.values()) m.dispose();
       root.clear();
     },
