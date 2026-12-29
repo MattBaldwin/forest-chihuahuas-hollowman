@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hugWidth, lineCount } from '../src/ui/guide/hug-words';
+import { FIT_SLACK, hugWidth, lineCount } from '../src/ui/guide/hug-words';
 
 /*
  * #397 blind review, rule 6: the one-line upright guide card had 36 image px of side space on the
@@ -13,16 +13,16 @@ describe('the guide card ends at its words (#397 blind review, rule 6)', () => {
   it('one line: narrowed to it (the text box being only as wide as the words did not)', () => {
     // "Gather 3 wood from deadfall": one line ending at 222.5.
     const w = hugWidth(CARD, PAD, [{ right: 222.5, width: 168 }]);
-    expect(w).toBe(Math.ceil(342 - (366 - 12 - 222.5)));
+    expect(w).toBe(Math.ceil(342 - (366 - 12 - 222.5) + FIT_SLACK));
     // Then its right padding is the padding alone.
-    expect(CARD.right - (CARD.width - w!) - PAD - 222.5).toBeLessThanOrEqual(1);
+    expect(CARD.right - (CARD.width - w!) - PAD - 222.5).toBeLessThanOrEqual(FIT_SLACK + 1);
   });
   it('two lines: to the longer one', () => {
     const w = hugWidth(CARD, PAD, [
       { right: 300, width: 250 },
       { right: 260, width: 210 },
     ]);
-    expect(w).toBe(Math.ceil(342 - (366 - 12 - 300)));
+    expect(w).toBe(Math.ceil(342 - (366 - 12 - 300) + FIT_SLACK));
   });
   it('already fitting, or nothing laid out: left as it is', () => {
     expect(hugWidth(CARD, PAD, [{ right: 353.5, width: 300 }])).toBeNull();

@@ -5,6 +5,9 @@
  * a card measured by it never narrowed (36 against 72-76 image px of side space).
  * Null when it already fits (to within a pixel) or nothing is laid out.
  */
+/** Room left past the longest line so it does not wrap at the exact width, CSS px. */
+export const FIT_SLACK = 2;
+
 export function hugWidth(
   card: { width: number; right: number },
   paddingRight: number,
@@ -14,7 +17,8 @@ export function hugWidth(
   if (shown.length === 0 || card.width <= 0) return null;
   const end = Math.max(...shown.map((r) => r.right));
   const spare = card.right - paddingRight - end;
-  return spare > 1 ? Math.ceil(card.width - spare) : null;
+  // A little slack: at exactly its words' width the browser may wrap the last word.
+  return spare > FIT_SLACK + 1 ? Math.ceil(card.width - spare + FIT_SLACK) : null;
 }
 
 /** How many lines a text's client rects lie on (rects on one line share its top, to a pixel). */
