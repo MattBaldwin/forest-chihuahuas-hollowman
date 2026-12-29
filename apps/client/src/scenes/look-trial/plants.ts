@@ -934,46 +934,6 @@ function leaflets(
     b.quad(rib[k - 1]![0]!, rib[k - 1]![1]!, rib[k]![1]!, rib[k]![0]!);
 }
 
-/**
- * A frond a few steps off: each leaflet one tapering triangle, two and two along the rib. Half as
- * wide on the screen as near by, a picture of them is all stairs.
- */
-function feather(
-  b: Builder,
-  tint: (t: number, into: Color) => Color,
-  f: { rib: (t: number) => Vector3; out: Vector3; side: Vector3; len: number },
-): void {
-  const color = new Color();
-  const pairs = 8;
-  const step = 0.9 / pairs;
-  const vertex = (t: number, w: number, tone: number) => {
-    const p = f.rib(Math.min(1, t)).addScaledVector(f.side, w * f.len);
-    if (t > 1) p.addScaledVector(f.out, (t - 1) * f.len * 0.7);
-    p.y -= Math.abs(w) * 0.3 * f.len;
-    const n = V(0, 1, 0)
-      .addScaledVector(f.out, 0.45)
-      .addScaledVector(f.side, Math.sign(w) * 0.35)
-      .normalize();
-    tint(0.1 + 0.8 * Math.min(1, t), color).multiplyScalar(tone);
-    return b.vertex(p, n, color, SOLID.u, SOLID.v, 0.6 * Math.min(1, t));
-  };
-  for (let k = 0; k < pairs; k++) {
-    const t = 0.07 + step * k;
-    const reach =
-      0.24 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.3 * t) + 0.02;
-    for (const j of [-1, 1]) {
-      const tone = 0.95 + 0.2 * t + (j < 0 ? 0.1 : 0) + (k % 2 ? 0.07 : -0.05);
-      const from = vertex(t - 0.012, j * 0.002, tone * 0.7);
-      const to = vertex(t + step * 0.8, j * 0.002, tone * 0.92);
-      b.index.push(
-        from,
-        vertex(t + step * 0.5 + reach * (0.35 + 0.5 * t), j * reach, tone * 1.2),
-        to,
-      );
-    }
-  }
-}
-
 /** A fern: fronds arching out of one crown, the young ones upright in the middle. */
 export function fern(
   seed: string,
@@ -988,11 +948,12 @@ export function fern(
   const tint = ramp(colors);
   const color = new Color();
   const [u0, v0] = LEAF_CELL.frond;
-  const count = [11, 11, 7][detail]!;
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < 11; i++) {
     const a = i * 2.39996 + rng.float(-0.2, 0.2);
     const rise = i < 4 ? rng.float(1.7, 2.1) : rng.float(1.05, 1.5);
     const len = reach * rng.float(0.8, 1.12) * (i < 4 ? 0.8 : 1);
+    // From far off two young ones and five round them do, spread as evenly as they come.
+    if (detail === 2 && ![0, 1, 5, 6, 7, 8, 9].includes(i)) continue;
     const out = V(Math.cos(a), 0, Math.sin(a));
     const side = V(-Math.sin(a), 0, Math.cos(a));
     const base = b.count;
@@ -1005,29 +966,28 @@ export function fern(
       leaflets(b, own, tint, { rib, out, side, len });
       continue;
     }
-    if (detail === 1) {
-      feather(b, tint, { rib, out, side, len });
-      continue;
-    }
-    const steps = 2;
+    // Both bend over; the plainest is flat across, where the other hangs down on either side.
+    const across = detail === 1 ? [-1, 0, 1] : [-1, 1];
+    const steps = 3;
     for (let k = 0; k < steps; k++) {
       const t = k / (steps - 1);
       const mid = rib(t);
-      for (const j of [-1, 0, 1]) {
+      for (const j of across) {
         const p = mid.clone().addScaledVector(side, j * len * 0.27);
         p.y -= Math.abs(j) * len * 0.07;
         const n = V(0, 1, 0)
           .addScaledVector(out, 0.45)
           .addScaledVector(side, j * 0.35)
           .normalize();
-        tint(0.1 + 0.8 * t + rng.float(-0.06, 0.06), color);
+        tint(0.1 + 0.8 * t + own.float(-0.06, 0.06), color);
         b.vertex(p, n, color, u0 + 0.004 + 0.492 * t, v0 + 0.25 + j * 0.244, 0.6 * t);
       }
     }
+    const row = across.length;
     for (let k = 0; k < steps - 1; k++)
-      for (const j of [0, 1]) {
-        const o = base + k * 3 + j;
-        b.quad(o, o + 1, o + 4, o + 3);
+      for (let j = 0; j < row - 1; j++) {
+        const o = base + k * row + j;
+        b.quad(o, o + 1, o + row + 1, o + row);
       }
   }
   return b.geometry();
@@ -1184,7 +1144,6 @@ export function spike(
   const spot = tone.clone().multiplyScalar(0.28);
   const bells = 14;
   for (let i = 0; i < bells; i++) {
-    if (detail && i % 2) continue;
     const t = 0.4 + 0.58 * (i / bells);
     // Most hang to the side the stem leans to; the topmost are still buds.
     const a = 1.7 * Math.sin(i * 2.39996) + rng.float(-0.3, 0.3);
@@ -1198,9 +1157,9 @@ export function spike(
     // Round at the shoulder, straight down the side, then a lip that turns out.
     const shape: readonly (readonly [along: number, wide: number, light: number])[] = detail
       ? [
-          [0, 0.1, 0.6],
-          [0.34, 0.3, 0.9],
-          [1, 0.42, 1],
+          // Every bell is there, each as plain as can be: with half of them it was another flower.
+          [0, 0.2, 0.7],
+          [1, 0.46, 1.05],
         ]
       : [
           [0, 0.1, 0.5],

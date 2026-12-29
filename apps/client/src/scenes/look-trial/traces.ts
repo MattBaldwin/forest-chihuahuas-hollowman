@@ -2139,5 +2139,13 @@ export function boot(): BufferGeometry {
   );
   laceEnds(b, true);
   b.uv.fill(PLAIN);
-  return mergeGeometries([shoe, b.geometry()])!.translate(0, -0.012, 0);
+  const all = mergeGeometries([shoe, b.geometry()])!;
+  // Alone on pale earth, a black mouth and pale laces made speckles of it: all of it is leather first.
+  const paint = all.getAttribute('color');
+  const [own, leather] = [new Color(), c('#7d4c2c')];
+  for (let i = 0; i < paint.count; i++) {
+    own.fromBufferAttribute(paint, i).lerp(leather, 0.3);
+    paint.setXYZ(i, own.r, own.g, own.b);
+  }
+  return all.translate(0, -0.012, 0);
 }
