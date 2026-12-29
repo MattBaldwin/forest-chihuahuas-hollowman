@@ -204,13 +204,13 @@ const STEEPEST = 0.7;
 /** The canvas this near the lens, before it or behind (m), must be under it. */
 const LENS = 0.3;
 /** How far ahead it looks along the player's way and turn (s), in so many parts. */
-const FORESEES = 0.9;
+const FORESEES = 0.6;
 const LOOKS = 4;
 /** How quickly it goes up, and how much slower down again (1/s). */
-const UP = 5;
-const DOWN = 3;
+const UP = 6;
+const DOWN = 5;
 /** Never quicker than this (rad/s), except to keep the lens off the canvas. */
-const SWING = 1.2;
+const SWING = 1.35;
 /** Someone who takes aim or fights gets their own view back this quickly (1/s). */
 const BACK = 12;
 
