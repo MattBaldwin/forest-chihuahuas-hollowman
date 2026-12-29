@@ -266,14 +266,19 @@ export function placeTag(
           // above it: then level with the ring, just beside it (never over its front edge), its
           // tail at the ring, rather than no tag at all (round 7: the name stays on its tag).
           const level = fullRing.y - h / 2;
-          const left = right
-            ? fullRing.x + fullRing.rx! + RING_CLEAR
-            : fullRing.x - fullRing.rx! - RING_CLEAR - w;
-          for (let d = 0; d <= h / 2 - BESIDE_INSET; d += SLIDE_STEP) {
-            for (const dir of d === 0 ? [0] : [1, -1]) {
-              if (left !== clampX(left)) continue;
-              const b = box(left, level + dir * d);
-              if (clear(b)) return spot(kind, b);
+          // Beside the ring; or, where the thing's drawn box is wider than its ring (#397 blind
+          // review, rule 2: tall reeds, the player just left of them sideways, and the name went
+          // to the Use button 184 pt away), beside the thing's box, still level with the ring.
+          const lefts = right
+            ? [fullRing.x + fullRing.rx! + RING_CLEAR, target.right + BODY_GAP + 0.5]
+            : [fullRing.x - fullRing.rx! - RING_CLEAR - w, target.left - BODY_GAP - 0.5 - w];
+          for (const left of lefts) {
+            if (left !== clampX(left)) continue;
+            for (let d = 0; d <= h / 2 - BESIDE_INSET; d += SLIDE_STEP) {
+              for (const dir of d === 0 ? [0] : [1, -1]) {
+                const b = box(left, level + dir * d);
+                if (clear(b)) return spot(kind, b);
+              }
             }
           }
           return null;
