@@ -167,6 +167,10 @@ function onwardSpeed(a: number, m: number, b: number, t: number, u: number): num
 /** Hips within this of where they stand (m): upright. */
 const UPRIGHT = 0.15;
 
+/** For somebody a metre lower the hips go down this far (m), and the back bends (rad). */
+const KNEELS = 0.26;
+const STOOPS = 42 * D;
+
 /** The hand rolls about the stick no faster than this (rad/s). */
 const ROLLS_AT = 14;
 
@@ -180,7 +184,7 @@ export interface BlowClock {
   /** It is on the target, and waits there for the word that it has hit. */
   readonly holds: boolean;
   /** Whom it is at, and how far off that is drawn (m); null: nothing. */
-  readonly at: { distance: number; bearing: number } | null;
+  readonly at: { distance: number; bearing: number; height?: number } | null;
   readonly trunk: Trunk | null;
 }
 
@@ -498,6 +502,14 @@ export class BlowBody {
       aim.set(-Math.sin(bearing) * distance, 1.25, -Math.cos(bearing) * distance);
     }
     aim.y = Math.min(this.hipsAt.y + 0.62, Math.max(this.hipsAt.y - 0.25, aim.y));
+    // A dog, or somebody a step below: knees and back take it down to them.
+    const { height } = clock.at;
+    if (height !== undefined) {
+      aim.y = height;
+      const deep = Math.min(1, Math.max(0, this.hipsAt.y + 0.2 - height));
+      lands[DOWN]! += KNEELS * deep;
+      lands[LEAN]! += STOOPS * deep;
+    }
     // The sim still carries the body on until then.
     const flat = Math.hypot(aim.x, aim.z);
     const closes = Math.max(0, Math.min(flat - 0.7, pace * clock.left));
@@ -508,7 +520,7 @@ export class BlowBody {
     lands[HIPS]! += round * 0.5;
     // Across, the stick's side meets their flank; from above, it comes down on the shoulder.
     const comes = Math.sign(row!.speed[STICK]!);
-    if (comes === 0) aim.y = Math.min(this.hipsAt.y + 0.62, aim.y + ABOVE);
+    if (comes === 0 && height === undefined) aim.y = Math.min(this.hipsAt.y + 0.62, aim.y + ABOVE);
     // The hips take up what an arm at ease does not reach.
     let s = this.length - SHORT_OF_END;
     const ease = Math.sqrt(
