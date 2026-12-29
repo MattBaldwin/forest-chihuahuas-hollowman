@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { withPlainGaps } from '../scripts/look-trial/gaps';
+import { onOnePiece } from '../scripts/look-trial/pack';
 
 const SIZE = 128;
 /** One triangle in the lower left quarter, on a picture where no two neighbours are alike. */
@@ -38,5 +39,18 @@ describe('the gaps in a figure’s texture (#326)', () => {
 
   it('refuses a picture its cells do not fit', () => {
     expect(() => withPlainGaps({ data, width: 100, height: 100 }, uv, [0, 1, 2])).toThrow();
+  });
+});
+
+describe('a lighter copy at a seam of the texture (#326)', () => {
+  // Corner 3 is corner 2 again, on the piece of the texture where 0 and 1 are; 4 is there too, but faces away.
+  const it3 = {
+    position: [0, 0, 0, 0.1, 0, 0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.1, 0, 0.1, 0.1, 0, 0.2, 0, 0],
+    uv: [0, 0, 0.1, 0, 0.9, 0.9, 0, 0.1, 0, 0.09, 0.1, 0.1, 0.2, 0],
+    normal: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0, 1],
+  };
+  it('takes the twin on its own piece, and leaves the others alone', () => {
+    const sound = [0, 1, 3, 1, 5, 3, 1, 6, 5];
+    expect(onOnePiece(it3, [...sound, 0, 1, 2])).toEqual([...sound, 0, 1, 3]);
   });
 });
