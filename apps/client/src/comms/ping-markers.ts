@@ -406,6 +406,11 @@ export interface MarkerLook {
   /** How far the badge floats above the ground point, metres (`BADGE_RISE` if absent). */
   rise?: number;
   /**
+   * How tall the thing it marks is drawn, metres above the ground point: the stem ends at its
+   * top, not in its middle (#397 blind review, rule 4). Absent: the stem runs to the ground.
+   */
+  top?: number;
+  /**
    * A ring marker (#296 round 10): what is left of the time it marks, 1 (full) to 0. A compact
    * disc on the body with the ring round it; `name` and `who` are not drawn.
    */
@@ -437,6 +442,8 @@ const ground = new Vector3();
 const feet = new Vector3();
 const head = new Vector3();
 const top = new Vector3();
+/** The top of the thing a marker marks, projected (scratch). */
+const stemTop = new Vector3();
 
 export class PingMarkerLayer {
   readonly root: HTMLDivElement;
@@ -553,7 +560,18 @@ export class PingMarkerLayer {
         );
         continue;
       }
-      this.place(marker, ping, camera, player, now, width, height, look.rise ?? BADGE_RISE, placed);
+      this.place(
+        marker,
+        ping,
+        camera,
+        player,
+        now,
+        width,
+        height,
+        look.rise ?? BADGE_RISE,
+        placed,
+        look.top ?? 0,
+      );
     }
   }
 
@@ -573,6 +591,7 @@ export class PingMarkerLayer {
     height: number,
     rise: number,
     placed: ScreenBox[] = [],
+    thingTop = 0,
   ): void {
     ground.set(ping.x, ping.y, ping.z).project(camera);
     top.set(ping.x, ping.y + rise, ping.z).project(camera);
@@ -712,8 +731,14 @@ export class PingMarkerLayer {
     m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
     this.keepLabelOn(m, bx, scale, width);
     if (onScreen) {
-      // The stem joins the badge to the ground point below it.
-      const stem = Math.max(0, Math.min(STEM_MAX, gy - by - BADGE_HALF) / scale);
+      // The stem joins the badge to the thing below it: to its top, not its middle (#397 blind
+      // review, rule 4); to the ground point when its height is not known.
+      let foot = gy;
+      if (thingTop > 0 && !behind) {
+        stemTop.set(ping.x, ping.y + thingTop, ping.z).project(camera);
+        foot = Math.min(gy, (1 - stemTop.y) * 0.5 * height);
+      }
+      const stem = Math.max(0, Math.min(STEM_MAX, foot - by - BADGE_HALF) / scale);
       m.stem.style.height = `${stem.toFixed(1)}px`;
     } else {
       m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;

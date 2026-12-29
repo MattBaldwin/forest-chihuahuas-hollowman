@@ -100,7 +100,7 @@ describe('an edge marker keeps 24 px from the usable thing (#397 blind review, r
           remainingMs: 0,
           expiresAt: Number.POSITIVE_INFINITY,
           receivedAt: 0,
-          look: { icon: 'FIRE', name: 'Camp fire', color: '#ffc45c', who: '', rise: 1.6 },
+          look: { icon: 'WAYPOINT', name: 'Camp fire', color: '#ffc45c', who: '', rise: 1.6 },
         };
         use = [];
         layer.update(cam.camera, player, k * 2000, p.width, p.height);

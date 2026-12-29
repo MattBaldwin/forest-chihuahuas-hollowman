@@ -11,6 +11,8 @@ export const DOWNED_COLOR = '#e98b8b';
 const PACK_COLOR = '#ffc45c';
 /** A pack's marker floats this high, metres: its label clears the pack's bandana (#42). */
 export const PACK_MARKER_RISE = 2.4;
+/** The top of a dropped pack as drawn (its walking stick, world-items-view), metres. */
+export const PACK_DRAWN_TOP = 1.16;
 
 /**
  * Under this many seconds a downed teammate is urgent (#296 round 12, F): the row's time, the
@@ -103,6 +105,7 @@ export function statusMarkers(): MarkerEntry[] {
         who: '',
         // High enough that the label clears the pack and its bandana (1.15 m) from a few metres.
         rise: PACK_MARKER_RISE,
+        top: PACK_DRAWN_TOP,
       },
     });
   }
