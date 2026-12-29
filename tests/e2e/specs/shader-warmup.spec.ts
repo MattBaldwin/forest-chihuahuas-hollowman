@@ -127,7 +127,11 @@ for (const [who, extra] of [
       return others.map(([id]) => w.__FCH_COMBAT__.opacity(id));
     });
     expect(faded.length).toBeGreaterThan(0);
-    for (const o of faded) expect(o).toBeCloseTo(0.4);
+    // (Scripted players walk about: one who comes near the lens is fainter still.)
+    for (const o of faded) {
+      expect(o).toBeGreaterThan(0);
+      expect(o).toBeLessThan(0.405);
+    }
     await frames(10);
     expect(await programs(page), 'after the fade').toBe(start);
   });
