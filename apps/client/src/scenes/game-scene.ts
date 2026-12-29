@@ -121,6 +121,7 @@ import { CampStashView } from './camp/camp-stash-view';
 import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
+import type { ScreenBox } from '../comms/ping-markers';
 import { DownedGroundRings } from './downed/downed-ground-rings';
 import { DOWNED_COLOR } from './downed/status-markers';
 import { setOutlineWidth } from '../characters/outline-hull';
@@ -372,6 +373,8 @@ export function createGameScene({
     );
     setFoeMark({ ...spot, covered });
   };
+  /** The usable thing's ring and name card this frame, for edge markers to keep clear of. */
+  let useBoxes: ScreenBox[] = [];
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
     const quiet = quietInFight(
       interactionStore.getState().prompt?.target ?? null,
@@ -407,6 +410,7 @@ export function createGameScene({
         inView = !sightBlocked(cameraWorld, sightProps, sightFrom, useSight, sightShapes);
       }
       setUseOutOfView(!inView);
+      useBoxes = [];
       setTagSpot(null, false);
       setPlayerBox(player);
       marker?.update(inView ? fightBounds : null, performance.now(), false, true);
@@ -449,6 +453,18 @@ export function createGameScene({
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
     marker?.update(ringDrawn ? bounds : null, performance.now(), ringOverPlayer);
+    // #397 blind review, rule 2: edge markers keep their 24 px from this ring and name card.
+    useBoxes = [];
+    const r = layout.ring;
+    if (ringDrawn && r && r.rx !== undefined && r.ry !== undefined)
+      useBoxes.push({ left: r.x - r.rx, top: r.y - r.ry, right: r.x + r.rx, bottom: r.y + r.ry });
+    if (held.spot)
+      useBoxes.push({
+        left: held.spot.left,
+        top: held.spot.top,
+        right: held.spot.left + held.spot.width,
+        bottom: held.spot.top + held.spot.height,
+      });
     if (DEBUG_HANDLES) {
       promptTargetOnScreen = rect ? { ...rect } : null;
       tagInput = { rect: rect && { ...rect }, layout, size: tagSize(), spot };
@@ -842,6 +858,7 @@ export function createGameScene({
         return stack ? [...boxes, ...cards, stack.getBoundingClientRect()] : [...boxes, ...cards];
       });
       pings.setCards(hudCardBoxes);
+      pings.setUseClear(() => useBoxes);
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();

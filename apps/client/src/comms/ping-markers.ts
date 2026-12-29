@@ -458,6 +458,12 @@ export class PingMarkerLayer {
    */
   cardClear: () => readonly ScreenBox[] = () => [];
   /**
+   * The ring and the name card of the thing Use acts on (#397 blind review, rule 2): a marker on
+   * the edge keeps its 24 px from them, as from a control. Markers on screen do not: one may be
+   * on that very thing.
+   */
+  useClear: () => readonly ScreenBox[] = () => [];
+  /**
    * Where a downed body's ground ring is centred: under its chest (set by the scene, which knows
    * the drawn body). Null, or unset: its ground point.
    */
@@ -669,7 +675,7 @@ export class PingMarkerLayer {
       // The card gap is kept round the disc and the label; the controls are grown by the rest,
       // so both keep their 24 px from them.
       const cards = this.cardClear();
-      const controls = this.edgeClear()
+      const controls = [...this.edgeClear(), ...this.useClear()]
         .filter((b) => !cards.some((c) => sameBox(c, b)))
         .map((b) => grow(b, EDGE_CLEAR_GAP - EDGE_CARD_GAP));
       const slid = slideAlongEdge(
