@@ -31,6 +31,7 @@ import {
   Vector3,
 } from 'three';
 import type { CharacterView } from '../characters/character-view';
+import { stickToBones } from '../characters/stick-reach';
 import { setLampCeiling } from '../engine/look/lamp-ceiling';
 import { setGhostRim } from '../characters/ghost-rim';
 import type { CharacterRig } from '../characters/rigs';
@@ -53,6 +54,7 @@ import {
   shakeOffset,
 } from './impact-feel';
 import { ParticlePool } from './particles';
+import { FlyingPiece } from './flying-piece';
 import { buildSeveredPiece, findBone } from './severed-parts';
 import type { Announced } from './swing-for';
 import { sampleTrail, SwingTrail, trailMaterial } from './swing-trail';
@@ -183,14 +185,6 @@ interface BodyState {
   t: number;
 }
 
-interface Piece {
-  group: Group;
-  v: Vector3;
-  spin: Vector3;
-  age: number;
-  resting: boolean;
-}
-
 interface Spurt {
   id: EntityId;
   bone: Bone;
@@ -234,10 +228,9 @@ interface Waiting {
   age: number;
   /** The swing it belongs to: by now its holder may be drawn in the next one. */
   readonly swing: number;
-  /** Which way the weapon goes round as it lands (1: to its holder's right; 0: straight down). */
-  readonly side: number;
-  /** The least it still had to go round to them (rad). */
-  left: number;
+  /** Where the weapon was on the frame before, fist and tip. */
+  readonly fist: Vector3;
+  readonly tip: Vector3;
 }
 
 /** The longest a landed blow waits for the drawn weapon (s). */
@@ -248,10 +241,15 @@ const PASSES_WITHIN = 0.35;
 const TOUCHING = 0.35;
 /** Even the lightest blow drives a guard this far (share of the heaviest). */
 const CAUGHT = 0.55;
-/** A weapon this near a body on its way round is at it, and one gone back by this will not be (rad). */
-const AT_THEM = 0.12;
-const STOPS_AT = 0.35;
-const GONE_BACK = 0.6;
+/** A weapon this near somebody's bones is on them (m); and one going away from here has passed them. */
+const ON_THEM = 0.19;
+const PASSES = 0.7;
+const BRUSHES = 0.4;
+/** Stopped at whom it is aimed at, it is brought the last of the way: this near (m), or so long (s). */
+const NEARLY = 0.25;
+const SETTLES = 0.05;
+/** The places between two frames it is looked for at: it goes the better part of a metre in one. */
+const BETWEEN = 4;
 /** A blow this soon after another finds the body still reeling (s). */
 const REELS = 1;
 /**
@@ -269,6 +267,42 @@ const guardFrom = new Vector3();
 const guardTo = new Vector3();
 const travel = new Vector3();
 const push = new Vector3();
+const boneFrom = new Vector3();
+const boneTo = new Vector3();
+const core = new Vector3();
+/** A body is no thicker than this round its bones (m, a person's size). */
+const THICKEST = 0.36;
+/** The burst is no further from the skin than this (m). */
+const OFF_SKIN = 0.05;
+/** A flash clears the body it is on by this much, towards the camera (m). */
+const FLASH_NEARER = 0.35;
+
+/**
+ * `at` on the body as it is drawn, where the stick from `fist` to `tip` is nearest: one who reels or
+ * bends is not above their feet. False: there is no such body.
+ */
+function whereItTouches(
+  target: PresentedFighter,
+  fist: Vector3,
+  tip: Vector3,
+  at: Vector3,
+): boolean {
+  const trunk = target.character?.trunk;
+  if (!trunk?.skin) return false;
+  const away = stickToBones(trunk, fist, tip, at, core);
+  if (away < 1e-3) return true;
+  push.subVectors(at, core).divideScalar(away);
+  // From the bones out: from the stick in, an arm or a knee held out would come first.
+  trunk.skin.pose();
+  trunk.skin.noArms = true;
+  const out = trunk.skin.toSkin(core, push, THICKEST);
+  trunk.skin.noArms = false;
+  // (One bent over: the line from hips to head runs through the air, and it is the skin next to the
+  // stick itself.)
+  if (out > 0) at.copy(core).addScaledVector(push, out);
+  trunk.skin.bring(at, out > 0 ? OFF_SKIN : 0);
+  return true;
+}
 
 export class CombatPresenter {
   /** Blows landed by the authority whose drawn weapon is still on its way (#310). */
@@ -311,7 +345,7 @@ export class CombatPresenter {
   private readonly ownMaterials: Material[] = [];
   private readonly bodies = new Map<EntityId, BodyState>();
   private readonly caps = new Map<EntityId, Mesh[]>();
-  private readonly pieces: Piece[] = [];
+  private readonly pieces: FlyingPiece[] = [];
   private readonly spurts: Spurt[] = [];
   private readonly sparkColor = new Color('#ffcf7a');
   private readonly emberColor = new Color('#ff7a2f');
@@ -360,13 +394,12 @@ export class CombatPresenter {
       blending: AdditiveBlending,
       toneMapped: false,
     });
-    // The block's flash: a soft glow, bright enough for the bloom, over the fighters (it is a
-    // light, not a surface; it lasts a fraction of a second). The sparks' program, another map.
+    // The block's flash: a soft glow, bright enough for the bloom, on whoever is hit and
+    // behind whoever stands before them; it lasts a fraction of a second. The sparks' program, another map.
     const flashMaterial = new MeshBasicMaterial({
       map: mistTexture(),
       transparent: true,
       depthWrite: false,
-      depthTest: false,
       blending: AdditiveBlending,
       toneMapped: false,
     });
@@ -436,6 +469,7 @@ export class CombatPresenter {
       gravity: 0,
       drag: 1,
       fade: 'FLASH',
+      nearer: FLASH_NEARER,
     });
     this.flash.mesh.renderOrder = 10;
     const fb = options.feedback;
@@ -529,10 +563,12 @@ export class CombatPresenter {
       event: e,
       on,
       age: 0,
-      side: by?.sweeps ?? 0,
-      left: Infinity,
+      fist: new Vector3(),
+      tip: new Vector3(),
       swing: by?.swingsBegun ?? 0,
     };
+    by?.weaponAt(0, w.fist);
+    by?.weaponAt(1, w.tip);
     this.waiting.push(w);
     return true;
   }
@@ -554,22 +590,38 @@ export class CombatPresenter {
     waiting.length = kept;
   }
 
-  /** Whether the weapon drawn for `w` has yet to get to the one it hurts. */
+  /**
+   * Whether the weapon drawn for `w` has yet to get to the one it hurts: it is shown on the frame
+   * the weapon touches them, or as it draws away from the nearest it comes.
+   */
   private onItsWay(w: Waiting): boolean {
     const by = this.options.fighter(blowFrom(w.event)!)?.character;
     if (!by) return false;
-    const target = w.on === null ? null : this.options.fighter(w.on);
     const striking = by.striking && by.swingsBegun === w.swing;
-    if (target && w.side !== 0) {
-      const left = leftToGo(by, target) * w.side;
-      // The one it is aimed at is hit as the weapon stops at them, a little short of their middle.
-      const at = !striking && w.swing === by.swingsBegun && w.on === by.aimedAt;
-      const back = left > w.left + GONE_BACK;
-      w.left = Math.min(w.left, left);
-      if (left < (at ? STOPS_AT : AT_THEM) || back) return false;
-      if (!striking) return by.swinging && w.age < PASSES_WITHIN;
+    const trunk = w.on === null ? null : this.options.fighter(w.on)?.character?.trunk;
+    if (!trunk || !by.weaponAt(0, guardFrom) || !by.weaponAt(1, guardTo))
+      return striking && w.age < MAX_WAIT;
+    let gap = Infinity;
+    let nearest = 0;
+    for (let i = 0; i <= BETWEEN; i++) {
+      boneFrom.lerpVectors(w.fist, guardFrom, i / BETWEEN);
+      boneTo.lerpVectors(w.tip, guardTo, i / BETWEEN);
+      const d = stickToBones(trunk, boneFrom, boneTo, weaponPoint, core);
+      if (d >= gap) continue;
+      gap = d;
+      nearest = i;
     }
-    return striking && w.age < MAX_WAIT;
+    w.fist.copy(guardFrom);
+    w.tip.copy(guardTo);
+    // On them; or the nearest it came lies within this frame: on the next it is well past.
+    // (The one it is aimed at: as it stops at them. While it goes round, it may still come.)
+    const at = !striking && w.on === by.aimedAt && w.swing === by.swingsBegun;
+    const near = by.goesRound ? BRUSHES : striking ? PASSES : Infinity;
+    const passed = nearest < BETWEEN && gap < near;
+    if (gap < ON_THEM || (at && (gap < NEARLY || w.age > SETTLES)) || passed) return false;
+    if (!by.swinging || w.age >= (striking ? MAX_WAIT : PASSES_WITHIN)) return false;
+    if (w.on !== by.aimedAt || !striking) by.goesOnTo(trunk);
+    return true;
   }
 
   private present(e: SimEvent): void {
@@ -696,7 +748,9 @@ export class CombatPresenter {
       settings,
       this.options.feedback?.blockNudge,
     );
-    this.feel(feel.hitStopMs, feel.shake, target, this.inPassing ? null : attacker);
+    // (On its way through several, the weapon stops at none of them: they do.)
+    const stops = !this.inPassing && attacker?.character?.goesThrough !== true;
+    this.feel(feel.hitStopMs, feel.shake, target, stops ? attacker : null);
   }
 
   /**
@@ -860,6 +914,8 @@ export class CombatPresenter {
     if (!guard && from?.swinging) {
       // Claws go to a place on the body themselves.
       if (from.clawAt(weaponPoint)) return at.copy(weaponPoint);
+      if (from.weaponAt(0, guardFrom) && from.weaponAt(1, guardTo))
+        if (whereItTouches(target, guardFrom, guardTo, at)) return at;
       let least = TOUCHING;
       const { x, z } = target.root.position;
       for (let along = 0.2; along <= 1; along += 0.1) {
@@ -1305,7 +1361,7 @@ export class CombatPresenter {
   private addPiece(group: Group, v: Vector3, spin: Vector3): void {
     if (this.pieces.length >= MAX_PIECES) this.removePiece(0);
     this.root.add(group);
-    this.pieces.push({ group, v, spin, age: 0, resting: false });
+    this.pieces.push(new FlyingPiece(group, v, spin));
   }
 
   private removePiece(i: number): void {
@@ -1375,30 +1431,13 @@ export class CombatPresenter {
   private updatePieces(dt: number): void {
     for (let i = this.pieces.length - 1; i >= 0; i--) {
       const p = this.pieces[i]!;
-      p.age += dt;
       if (p.age > PIECE_LIFE) {
         this.removePiece(i);
         continue;
       }
-      if (p.resting) continue;
-      const g = p.group;
-      p.v.y -= 9.8 * dt;
-      g.position.addScaledVector(p.v, dt);
-      g.rotation.x += p.spin.x * dt;
-      g.rotation.y += p.spin.y * dt;
-      g.rotation.z += p.spin.z * dt;
-      const ground = this.options.groundAt(g.position.x, g.position.z);
-      if (Number.isFinite(ground) && g.position.y < ground + 0.06 && p.v.y < 0) {
-        g.position.y = ground + 0.06;
-        if (Math.abs(p.v.y) < 1.2) {
-          p.resting = true;
-        } else {
-          p.v.y = -p.v.y * 0.3;
-          p.v.x *= 0.45;
-          p.v.z *= 0.45;
-          p.spin.multiplyScalar(0.4);
-          this.decals.add(g.position.x, g.position.z, 0.12, this.groundBlood, p.age * 7, 0.08);
-        }
+      if (p.update(dt, this.options.groundAt)) {
+        const at = p.group.position;
+        this.decals.add(at.x, at.z, 0.12, this.groundBlood, p.age * 7, 0.08);
       }
     }
   }
@@ -1564,13 +1603,4 @@ function setCapScale(cap: Object3D, k: number): void {
 function parentWorldScale(bone: Object3D): number {
   bone.updateWorldMatrix(true, false);
   return scratch.setFromMatrixScale(bone.matrixWorld).x;
-}
-
-/** How far round to its right the weapon in `by`'s hand is from being in line with `target` (rad). */
-function leftToGo(by: CharacterView, target: PresentedFighter): number {
-  if (!by.weaponAt(0.6, weaponPoint)) return 0;
-  const { x, z } = by.root.getWorldPosition(scratch);
-  const to = Math.atan2(target.root.position.x - x, -(target.root.position.z - z));
-  const at = Math.atan2(weaponPoint.x - x, -(weaponPoint.z - z));
-  return Math.atan2(Math.sin(to - at), Math.cos(to - at));
 }

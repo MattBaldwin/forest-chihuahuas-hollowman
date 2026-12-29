@@ -16,6 +16,10 @@ const SINK = 1.9;
 const SIDE = 1.8;
 /** A blow is not held back: what they still lag behind by dies away this fast in it (1/s). */
 const CATCHES = 20;
+/** ... but even then no body drops or springs up faster than this (m/s). */
+const IN_BLOW = 2.4;
+/** A small body is slower than a big one, but not by as much as it is smaller. */
+const QUICKER = 0.435;
 /** How fast a foot goes, over the ground or under the body, whichever is less (m/s). */
 const FOOT = 8.5;
 /** …of one who stands and reels from a blow: over three frames of a film, not in two. */
@@ -73,15 +77,22 @@ export class BodyPace {
     by.copy(hips);
     local.copy(hips).sub(here).applyQuaternion(back);
     let changed = false;
+    // (Its size is on what carries the root.)
+    const e = root.matrixWorld.elements;
+    const size = Math.hypot(e[4], e[5], e[6]) ** QUICKER * dt;
     const thrown = here.distanceToSquared(this.was) > (STANDS_STILL * dt) ** 2;
     const known = this.known && here.distanceToSquared(this.was) < JUMP * JUMP;
     if (known) {
-      if (blow) hips.addScaledVector(this.behind, Math.exp(-CATCHES * dt));
-      else {
-        const most = SIDE * dt;
+      if (blow) {
+        hips.addScaledVector(this.behind, Math.exp(-CATCHES * dt));
+        const high = hips.y - here.y;
+        hips.y =
+          here.y + Math.min(hangs.y + IN_BLOW * size, Math.max(hangs.y - IN_BLOW * size, high));
+      } else {
+        const most = SIDE * size;
         const world = Math.hypot(hips.x - hung.x, hips.z - hung.z);
         const body = Math.hypot(local.x - hangs.x, local.z - hangs.z);
-        const high = Math.min(hangs.y + RISE * dt, Math.max(hangs.y - SINK * dt, local.y));
+        const high = Math.min(hangs.y + RISE * size, Math.max(hangs.y - SINK * size, local.y));
         if (Math.min(world, body) > most) {
           if (world < body) hips.lerp(hung, 1 - most / world);
           else

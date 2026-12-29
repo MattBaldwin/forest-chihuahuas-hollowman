@@ -1,4 +1,4 @@
-import { Vector3, Vector4 } from 'three';
+import { Vector3 } from 'three';
 import {
   type AnimationAction,
   AnimationMixer,
@@ -58,14 +58,19 @@ import { type GripFrame, gripFrame } from './grip';
 import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } from './swing-layer';
 import { applyAppearance } from './appearance';
 import { BodySphere } from './body-sphere';
-import { inTheWayLook, setGhost } from './ghost-rim';
+import { IN_THE_WAY, setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
-import { GroundContact, type GroundAt } from './ground-contact';
+import { findSoles, GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
 import { roomAhead } from './room-ahead';
 import { FootPlant } from './foot-plant';
+import { BodySkin } from './body-skin';
 import { type Arm, ArmStop, type Leg, type Trunk } from './arm-stop';
+import { ClawRaise } from './claw-raise';
 import { ClawReach } from './claw-reach';
+import { CutThrough } from './cut-through';
+import { StickReach } from './stick-reach';
+import { StickStop } from './stick-stop';
 import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
 
 /**
@@ -192,6 +197,9 @@ const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
 const STILL: LocomotionInput = { mode: 'IDLE', speed: 0, vy: 0 };
 
 const weaponAxis = new Vector3();
+const rightward = new Vector3();
+const chest = new Vector3();
+const UPWARD = new Vector3(0, -1, 0);
 const footing = new Vector3();
 
 /** A body whose own blow lands within this long is not held by one it takes (s). */
@@ -201,6 +209,10 @@ const NO_HURRY = 0.45;
 /** Fully drawn back, and the blow has gone through (phases of a swing). */
 const DRAWN_BACK = 0.45;
 const GONE_THROUGH = 2.05;
+/** Until this phase a strike still has its weight going forward. */
+const THROUGH = 2;
+/** Out of there into a new chain it takes this long (s): the body has come furthest forward. */
+const JOIN_THROUGH = 0.2;
 /** How far a creature's claws reach past the fist (m). */
 const CLAWS = 0.12;
 
@@ -284,6 +296,9 @@ export class CharacterView {
   private readonly steady: SteadyWeapon | null;
   /** Who a held weapon could be standing in; null: nobody is asked about. */
   bodiesNear: (() => readonly NearBody[]) | null = null;
+  private due: Trunk | null = null;
+  private readonly stickReach: StickReach | null;
+  private readonly cutThrough: CutThrough | null;
   /** Its feet as a blow steps in from a stand. */
   private readonly lunge: LungeFeet | null;
   /** Its legs' part in a hit; null for a rig without the bones. */
@@ -303,9 +318,6 @@ export class CharacterView {
   /** What the fades ask for: a treatment's, and the view's. */
   private treated = 1;
   inTheWay = 1;
-  /** How bright its edge is while it is in the way (0..1), and the look all its parts read. */
-  edge = 0;
-  private readonly wayLook = inTheWayLook(0, new Vector4());
   private readonly sphere: BodySphere | null;
   private opacityNow = 1;
   /** Keeps the soles on the ground (null for a rig without feet). */
@@ -316,6 +328,8 @@ export class CharacterView {
   private readonly strikingArm: Arm | null;
   /** Brings its claws onto the skin they hurt; null: it strikes with a weapon, or its fists. */
   private clawReach: ClawReach | null = null;
+  private clawRaise: ClawRaise | null = null;
+  private readonly stickStop: StickStop | null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
   /**
@@ -380,7 +394,14 @@ export class CharacterView {
       ? new OnGuard(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
       : null;
     this.lunge = this.step
-      ? new LungeFeet(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
+      ? new LungeFeet(
+          this.root,
+          new LegRig(hips!, legs as unknown as LegRig['legs']),
+          findSoles(
+            source,
+            QUATERNIUS_GAIT_BONES.legs.map((l) => l[2]),
+          )?.points.map((p) => p[1]) ?? null,
+        )
       : null;
     this.plant = this.step
       ? new FootPlant(new LegRig(hips!, legs as unknown as LegRig['legs']))
@@ -444,6 +465,18 @@ export class CharacterView {
       ? new ArmStop(strikers as unknown as Arm[])
       : null;
     this.strikingArm = this.armStop ? (strikers[1] as unknown as Arm) : null;
+    this.stickStop =
+      this.strikingArm && this.weaponGrip
+        ? new StickStop(this.strikingArm, (share, out) => this.weaponAt(share, out))
+        : null;
+    this.cutThrough =
+      this.strikingArm && this.weaponGrip
+        ? new CutThrough(this.root, this.strikingArm, (share, out) => this.weaponAt(share, out))
+        : null;
+    this.stickReach =
+      this.strikingArm && this.weaponGrip
+        ? new StickReach(this.strikingArm, (share, out) => this.weaponAt(share, out))
+        : null;
     const head = named('Head');
     const limbs = ['.L', '.R'].map((s) =>
       ['UpperLeg', 'LowerLeg', 'Foot'].map((b) => named(b + s)),
@@ -453,6 +486,7 @@ export class CharacterView {
         ? {
             hips,
             head,
+            skin: BodySkin.create(source, model),
             ...(limbs.every((l) => l.every(Boolean)) ? { legs: limbs as unknown as Leg[] } : {}),
           }
         : null;
@@ -535,8 +569,8 @@ export class CharacterView {
     if (!this.swings) return;
     this.swings.aim =
       aim &&
-      ((strike, closing) => {
-        const target = aim(strike, closing);
+      ((strike, closing, keep) => {
+        const target = aim(strike, closing, keep);
         if (!target) return null;
         // In the body's own size: a taller one reaches further, a creature's stand-in as far as it is
         // drawn.
@@ -544,6 +578,7 @@ export class CharacterView {
         this.aimed.metre = own;
         this.aimed.id = target.id;
         this.aimed.late = target.late ?? 0;
+        this.aimed.onward = target.onward;
         this.aimed.distance = target.distance * own;
         this.aimed.bearing = target.bearing;
         this.aimed.after = target.after;
@@ -563,8 +598,10 @@ export class CharacterView {
   /** It strikes with its claws: they reach a little past the fist. */
   useClaws(): void {
     this.swings?.setWeapon(CLAWS);
-    if (this.strikingArm && this.weaponGrip)
-      this.clawReach ??= new ClawReach(this.root, this.strikingArm, this.weaponGrip.point);
+    if (!this.strikingArm || !this.weaponGrip) return;
+    this.clawReach ??= new ClawReach(this.root, this.strikingArm, this.weaponGrip.point);
+    const other = this.root.getObjectByName('UpperArmL') ?? null;
+    this.clawRaise ??= new ClawRaise(this.root, this.strikingArm, other);
   }
 
   /** Where on a body its claws land, in the world, while such a blow does; else false. */
@@ -578,6 +615,21 @@ export class CharacterView {
   palmAt(out: Vector3): Vector3 {
     this.weaponHand!.updateWorldMatrix(true, false);
     return out.copy(this.weaponGrip!.point).applyMatrix4(this.weaponHand!.matrixWorld);
+  }
+
+  /** The middle of its trunk as last drawn, in the world; false without one. */
+  chestAt(out: Vector3): boolean {
+    if (!this.trunk) return false;
+    out.setFromMatrixPosition(this.trunk.hips.matrixWorld);
+    out.lerp(chest.setFromMatrixPosition(this.trunk.head.matrixWorld), 0.5);
+    return true;
+  }
+
+  /** Its head as last drawn, in the world; false without one. */
+  headAt(out: Vector3): boolean {
+    if (!this.trunk) return false;
+    out.setFromMatrixPosition(this.trunk.head.matrixWorld);
+    return true;
   }
 
   /** The held weapon, `along` from the fist (0) to its tip (1), in the world; false without one. */
@@ -599,6 +651,18 @@ export class CharacterView {
   /** The authority says the blow its weapon is on the way to lands. */
   expectHit(): void {
     this.swings?.expectHit();
+  }
+
+  /** Its weapon still has a blow to land on whom it is not aimed at: asked for frame by frame. */
+  goesOnTo(trunk: Trunk): void {
+    this.due ??= trunk;
+  }
+
+  private trunkOf(id: number | undefined): Trunk | null {
+    if (id === undefined || !this.bodiesNear) return null;
+    const near = this.bodiesNear();
+    for (let i = 0; i < near.length; i++) if (near[i]!.id === id) return near[i]!.trunk ?? null;
+    return null;
   }
 
   /** The hit its weapon was on the way to is being shown. */
@@ -624,6 +688,18 @@ export class CharacterView {
   /** Whom its swing is aimed at (an entity id). */
   get aimedAt(): number | undefined {
     return this.swings?.at;
+  }
+
+  /** Its blow goes on through whom it hits, to others in its way. */
+  get goesThrough(): boolean {
+    return this.swings?.goesThrough ?? false;
+  }
+
+  /** Its weapon is still on the way round to the others its blow hits. */
+  get goesRound(): boolean {
+    const { swings, cutThrough } = this;
+    if (!swings || !cutThrough) return false;
+    return cutThrough.goesOn(swings.current) ? swings.goesThrough || cutThrough.active : false;
   }
 
   /** Counts the authored swings begun, to tell one from the next. */
@@ -720,12 +796,8 @@ export class CharacterView {
     this.fadeTo(this.treated * this.inTheWay);
   }
 
-  /**
-   * Fade it on top of that because it stands in the way of the view (1: it does not); `edge` (0..1):
-   * how much of its outline shows, for one who strikes.
-   */
-  setInTheWay(opacity: number, edge = 0): void {
-    if (edge !== this.edge) inTheWayLook((this.edge = edge), this.wayLook);
+  /** Fade it on top of that because it stands in the way of the view (1: it does not). */
+  setInTheWay(opacity: number): void {
     if (opacity === this.inTheWay) return;
     this.inTheWay = opacity;
     this.fadeTo(this.treated * opacity);
@@ -754,8 +826,8 @@ export class CharacterView {
           m.needsUpdate = true;
         }
         // A downed body's rim keeps its faded silhouette readable (#251); someone merely in the way
-        // is a dim shadow, but for the edge of one who strikes (#310).
-        setGhost(m, o < 1, this.treated >= 1 ? this.wayLook : undefined);
+        // is a dim shadow, with a thin outline while they strike (#310, #372).
+        setGhost(m, o < 1, this.treated >= 1 ? IN_THE_WAY : undefined);
         m.opacity = o * ((m.userData.fchOpacity as number | undefined) ?? 1);
       }
     });
@@ -808,6 +880,9 @@ export class CharacterView {
         twin.castShadow = false;
         twin.receiveShadow = false;
         twin.renderOrder = DEPTH_TWIN_ORDER;
+        // A body may pick its level of detail just before it is drawn, in the geometry both share.
+        // Without that the twin has whatever the last body left, and tears holes in this one (#372).
+        twin.onBeforeRender = mesh.onBeforeRender.bind(mesh);
         mesh.parent?.add(twin);
         return twin;
       });
@@ -1020,8 +1095,26 @@ export class CharacterView {
     const strikes = this.swings?.playing === true;
     // (Reeling into somebody, its arms stop at them too.)
     const reels = this.step?.active === true;
+    if (this.cutThrough && this.weaponLength > 0 && this.swings) {
+      const { onward, current } = this.swings;
+      const due = this.swings.landedOn ? this.due : null;
+      if (onward !== undefined || due || this.cutThrough.active)
+        this.cutThrough.update(real, onward, current, due, this.swings.across);
+    }
+    if (this.stickReach && this.weaponLength > 0 && this.bodiesNear) {
+      const aims = this.swings?.playing && this.swings.aimed && !this.cutThrough?.active;
+      const at = aims ? this.swings!.at : undefined;
+      if (at !== undefined || this.due || this.stickReach.active)
+        this.stickReach.update(real, this.trunkOf(at), this.swings?.drawnPhase ?? 4, this.due);
+    }
+    this.due = null;
+    const held = this.swings?.aimed === true && this.weaponLength > 0 ? this.stickReach : null;
+    held?.mark();
+    if (this.clawRaise && this.swings?.playing)
+      this.clawRaise.update(this.swings.drawnPhase, this.swings.stepsIn);
     if (this.armStop && this.bodiesNear && (strikes || reels || this.armStop.active))
       this.armStop.update(real, strikes || reels, this.bodiesNear());
+    held?.straighten(held.share);
     if (this.clawReach && this.bodiesNear && (strikes || this.clawReach.active))
       this.clawReach.update(
         real,
@@ -1029,11 +1122,23 @@ export class CharacterView {
         this.swings?.drawnPhase ?? 4,
         this.bodiesNear(),
       );
+    if (this.stickStop && this.weaponLength > 0 && this.swings?.aimed && this.bodiesNear)
+      this.stickStop.update(this.swings.drawnPhase, this.swings.across, this.bodiesNear());
+    if (this.swings?.playing) this.cutThrough?.seen();
     const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;
     if (this.steady && this.weaponGrip && this.weaponLength > 0)
       this.steady.update(dt, resting && !airborne, this.weaponGrip.axis);
     if (this.tuck && this.bodiesNear && this.weaponGrip && this.weaponLength > 0) {
       this.tuck.update(dt, resting, input.speed, this.bodiesNear(), this.weaponGrip.axis);
+    }
+    if (this.stickStop && this.weaponLength > 0 && this.trunk?.skin) {
+      const swing = this.swings;
+      this.stickStop.clearOwn(
+        real,
+        this.trunk.skin,
+        this.root.getWorldDirection(rightward).cross(UPWARD),
+        input.action !== 'DEFEATED' && (!swing?.playing || swing.drawnPhase > 2.2),
+      );
     }
     let authored = 0;
     for (let i = 0; i < STATE_COUNT; i++) if (this.authoredGait[i]) authored += this.weights[i]!;
@@ -1159,6 +1264,7 @@ export class CharacterView {
       const standing = !this.swings.playing;
       const legs = this.swings.legWeight;
       const was = this.swings.current;
+      const through = !standing && this.swings.drawnPhase < THROUGH;
       const join = this.swings.update(input.swing, attacking, other, input.speed, dt, real);
       const began = this.swings.playing && this.swings.current !== was;
       if (began) this.ranIn = this.lastPace > RUNS_IN;
@@ -1171,12 +1277,14 @@ export class CharacterView {
           this.joins.request(JOIN.dodge, 1, true, false, false, NO_HURRY);
         else
           this.joins.request(
-            join,
+            began && through && !this.swings.chained ? Math.max(join, JOIN_THROUGH) : join,
             walking ? Infinity : standing ? LEGS_FIRST : 1,
             action === 'STAGGER',
-            began && this.swings.chained,
+            // (A new chain begun in the last blow of the old one goes on from it just the same.)
+            began && (this.swings.chained || through),
             began,
             action === 'STAGGER' ? NO_HURRY : undefined,
+            began && through && !this.swings.chained,
           );
       }
       // The sim's attack may outlast the drawn one by a frame or a snapshot: it is still that one.

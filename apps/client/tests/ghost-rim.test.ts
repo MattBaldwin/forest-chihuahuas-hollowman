@@ -1,6 +1,6 @@
-import { MeshStandardMaterial, Vector4, type WebGLRenderer } from 'three';
+import { MeshStandardMaterial, type Vector4, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
-import { ghostRimUniforms, inTheWayLook, setGhost } from '../src/characters/ghost-rim';
+import { ghostRimUniforms, IN_THE_WAY, setGhost } from '../src/characters/ghost-rim';
 
 /** The two looks of a faded body share one program (#310): downed glows, in the way goes dim. */
 function look(m: MeshStandardMaterial): { ghost: Vector4; fragment: string } {
@@ -21,27 +21,19 @@ function compiled(m: MeshStandardMaterial): { value: Vector4 } {
 }
 
 describe('a faded body', () => {
-  it('takes on the edge of one who strikes little by little', () => {
-    ghostRimUniforms.uFchGhost.value.set(1.4, 2, 0.8, 1);
-    const at = [0, 0.5, 1].map((edge) => inTheWayLook(edge, new Vector4()));
-    expect(at[0]!.x).toBe(0);
-    expect(at[1]!.x).toBeCloseTo(0.7);
-    expect(at[1]!.w).toBeCloseTo(0.56);
-    expect(at[2]!.toArray()).toEqual([1.4, 2, 0.8, 1]);
-  });
-
-  it('in the way has no rim and hardly any light; downed keeps both', () => {
+  it('in the way has no rim and less light, enough to see a body by; downed keeps both', () => {
     const downed = new MeshStandardMaterial();
     const inTheWay = new MeshStandardMaterial();
     setGhost(downed, true);
-    setGhost(inTheWay, true, inTheWayLook(0, new Vector4()));
+    setGhost(inTheWay, true, IN_THE_WAY);
     const a = look(downed);
     const b = look(inTheWay);
     expect(a.ghost).toBe(ghostRimUniforms.uFchGhost.value);
     expect(a.ghost.w).toBe(1);
     expect(b.ghost.x).toBe(0);
     expect(b.ghost.z).toBe(0);
-    expect(b.ghost.w).toBeLessThan(0.2);
+    expect(b.ghost.w).toBeGreaterThan(0.3);
+    expect(b.ghost.w).toBeLessThan(0.6);
     expect(a.fragment).toBe(b.fragment);
     expect(downed.customProgramCacheKey()).toBe(inTheWay.customProgramCacheKey());
   });
@@ -49,7 +41,7 @@ describe('a faded body', () => {
   it('changes look without a new program, and stands again with its own', () => {
     const m = new MeshStandardMaterial();
     const own = m.customProgramCacheKey();
-    setGhost(m, true, inTheWayLook(0, new Vector4()));
+    setGhost(m, true, IN_THE_WAY);
     const key = m.customProgramCacheKey();
     setGhost(m, true);
     expect(m.customProgramCacheKey()).toBe(key);
@@ -66,7 +58,7 @@ describe('a faded body', () => {
     setGhost(m, true);
     const read = compiled(m);
     setGhost(m, false);
-    setGhost(m, true, inTheWayLook(0, new Vector4()));
+    setGhost(m, true, IN_THE_WAY);
     expect(read.value.x).toBe(0);
     setGhost(m, true);
     expect(read.value).toBe(ghostRimUniforms.uFchGhost.value);

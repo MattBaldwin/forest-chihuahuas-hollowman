@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
+import { fromSkin } from './fixtures/skin-depth';
 
 /*
  * One swing through several bodies hurts each as the weapon gets to it (#310): the sim is through
@@ -14,6 +15,8 @@ const FPS = 30;
  * the body twists. The weapon gets this far round (deg); only what lies beyond it is forgiven.
  */
 const GETS_ROUND = 30;
+/** The puff is on the body that is hit (m from its skin). It was up to 0.55, over its head. */
+const IN_THE_AIR = 0.09;
 
 interface Puff {
   readonly what: string;
@@ -23,6 +26,8 @@ interface Puff {
   readonly aside: number;
   /** ... and how far from the puff itself (m). */
   readonly off: number;
+  /** How far the puff is from the skin of the one hit (m). */
+  readonly air: number;
 }
 
 /** Every hit the player's swings show, on enemies standing at (degrees to the right, metres). */
@@ -60,6 +65,8 @@ async function puffs(at: readonly (readonly [number, number])[]): Promise<Puff[]
     const to = Math.atan2(puff.x - x, -(puff.z - z));
     const faces = to + root.rotation.y;
     const aside = Math.abs(Math.atan2(Math.sin(faces), Math.cos(faces))) / RAD;
+    const hit = stage.seen().find((s) => s.id === on)!.view.character!;
+    const air = fromSkin(puff, hit.body);
     let round = Infinity;
     let off = Infinity;
     for (let u = 0; u <= 1.001; u += 0.05) {
@@ -73,7 +80,13 @@ async function puffs(at: readonly (readonly [number, number])[]): Promise<Puff[]
           round = Math.min(round, Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) / RAD);
       }
     }
-    out.push({ what: `frame ${frame}, ${character!.swing?.motion}, on ${on}`, round, aside, off });
+    out.push({
+      what: `frame ${frame}, ${character!.swing?.motion}, on ${on}`,
+      round,
+      aside,
+      off,
+      air,
+    });
   };
   for (; frame < 5.5 * FPS; frame++) {
     stage.input.touchAction('jump', frame < 3);
@@ -148,6 +161,7 @@ describe('a swing through several bodies', () => {
         .soft(p.round, `${p.what}: degrees round (${p.aside.toFixed(0)} aside)`)
         .toBeLessThan(Math.max(15, p.aside - GETS_ROUND));
       expect.soft(p.off, `${p.what}: metres off`).toBeLessThan(0.85);
+      expect.soft(p.air, `${p.what}: metres from its skin`).toBeLessThan(IN_THE_AIR);
     }
   });
 });

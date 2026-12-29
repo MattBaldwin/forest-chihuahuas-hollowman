@@ -22,7 +22,16 @@ export const attack: AiState = {
     b.face = { x: at.x, z: at.z };
     // Out of reach (with a little slack, so it does not flicker at the edge): close in again.
     if (v.toBody(b.eid, target) > v.attackReach(b) * 1.25 && v.free(b.eid)) return 'CHASE';
-    if (v.tick >= b.attackReadyAt && v.free(b.eid) && !b.attacking) {
+    // The turn has passed to another (#372): back out of its way.
+    if (b.turn !== target && v.free(b.eid) && !b.attacking && !b.watched) return 'CHASE';
+    if (
+      v.tick >= b.attackReadyAt &&
+      v.free(b.eid) &&
+      !b.attacking &&
+      b.turn === target &&
+      v.mayStrike(b, target)
+    ) {
+      b.turnUntil = v.tick;
       b.buttons =
         v.rng.next() < b.def.ai.heavyAttackShare
           ? INPUT_BUTTON.ATTACK_HEAVY

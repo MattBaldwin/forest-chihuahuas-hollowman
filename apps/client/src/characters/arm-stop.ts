@@ -6,6 +6,7 @@
  * On the skeleton, over all that poses it. Allocates nothing per frame.
  */
 import { type Object3D, Vector3 } from 'three';
+import type { BodySkin } from './body-skin';
 import { aimBone, solveTwoBone } from './ik';
 
 export type Leg = readonly [thigh: Object3D, shin: Object3D, foot: Object3D];
@@ -16,6 +17,8 @@ export interface Trunk {
   readonly head: Object3D;
   /** Each leg from the hip to the ankle, for claws that come no higher. */
   readonly legs?: readonly Leg[];
+  /** Its skin as drawn, for a hand that comes to rest on it. */
+  readonly skin?: BodySkin | null;
   /** How fast it walks (m/s), kept by whoever draws it. */
   speed?: number;
 }
@@ -49,8 +52,11 @@ const pole = new Vector3();
 const elbowTo = new Vector3();
 const wristTo = new Vector3();
 
-/** Bend `arm` so its wrist is at `to` (world), or as near as it reaches. Shoulder and body stay. */
-export function bringWrist(arm: Arm, to: Vector3): void {
+/**
+ * Bend `arm` so its wrist is at `to` (world), or as near as it reaches. Shoulder and body stay.
+ * `aside`: the way the elbow is swung out besides (world, m).
+ */
+export function bringWrist(arm: Arm, to: Vector3, aside: Vector3 | null = null): void {
   const [upper, fore, hand] = arm;
   upper.getWorldPosition(shoulder);
   fore.getWorldPosition(elbow);
@@ -58,6 +64,7 @@ export function bringWrist(arm: Arm, to: Vector3): void {
   // The elbow goes on bending the way it does; a straight arm's goes down.
   pole.copy(elbow).multiplyScalar(2).sub(shoulder).sub(p);
   pole.y -= 0.06;
+  if (aside) pole.add(aside);
   solveTwoBone(
     shoulder,
     shoulder.distanceTo(elbow),
