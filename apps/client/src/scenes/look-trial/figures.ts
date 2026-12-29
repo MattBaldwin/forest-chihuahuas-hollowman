@@ -27,6 +27,7 @@ import standing from './hollowed-standing.bin?url';
 import { drawnHeight } from './ground';
 import { groundHeight } from './layout';
 import { type EyeShine, eyesLit, loadPaint, type Paint, paintedMaterial } from './painted';
+import { PlacedBody } from './one-joint';
 import { type Ground, idle, Stride } from './stride';
 import { T } from './uniforms';
 
@@ -178,7 +179,7 @@ export class FigureSet {
     const size = kind === 'guardian' ? scale * GUARDIAN_SIZE : scale;
     const g = new Group();
     const { shape } = this.figures[kind];
-    const body = new Mesh(shape, this.skins[kind]);
+    const body = new PlacedBody(shape, this.skins[kind]);
     body.onBeforeRender = (_renderer, _scene, camera) => {
       this.eyes.setFromMatrixPosition(camera.matrixWorld);
       if (kind === 'guardian') this.watched ||= this.eyes.distanceTo(g.position) < STIRS;
