@@ -18,6 +18,7 @@ import {
   starterKit,
   wantsStarterKit,
   wantsTestPhase,
+  wantsTestFireFuel,
   wantsTestLootSeed,
   wantsTestSpawn,
   wantsCampfire,
@@ -210,6 +211,9 @@ export async function createTransport(
       ...(wantsTestSpawn(search) ? { spawnNear: wantsTestSpawn(search) as string } : {}),
       ...(wantsTestLootSeed(search) ? { lootSeed: wantsTestLootSeed(search) as string } : {}),
       ...(wantsTestPhase(search) ? { startPhase: wantsTestPhase(search) as Phase } : {}),
+      ...(wantsTestFireFuel(search) !== null
+        ? { startFireFuel: wantsTestFireFuel(search) as number }
+        : {}),
       ...(launch.scenario ? { scenario: launch.scenario } : {}),
       ...(launch.creatures ? { enemySpawns: true } : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),

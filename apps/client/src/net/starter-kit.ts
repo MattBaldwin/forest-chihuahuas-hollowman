@@ -71,6 +71,21 @@ export function wantsTestPhase(
 }
 
 /**
+ * The fuel a test launch asked the camp fire to start with, in seconds of burning: `?fire=20`
+ * (#397 blind review: the fire low, out with its embers, and cold, shot without waiting the
+ * fire's whole burn-down). `?fire=0` starts it out. Honoured only where `?kit` is; null
+ * otherwise, and for anything that is not a number of seconds.
+ */
+export function wantsTestFireFuel(
+  search: string,
+  allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
+): number | null {
+  const fire = allowed ? new URLSearchParams(search).get('fire') : null;
+  if (fire === null || !/^\d+(\.\d+)?$/.test(fire)) return null;
+  return Number(fire);
+}
+
+/**
  * The loot seed a test launch pinned: `?loot=<seed>` (letters, digits and dashes), so an
  * end-to-end test rolls the same finds every run (#341). Single player otherwise rolls a fresh
  * seed per game. Honoured only where `?kit` is; null otherwise.
