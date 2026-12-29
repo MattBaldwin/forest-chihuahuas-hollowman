@@ -15,7 +15,6 @@ import {
 import { plainNear } from './flag';
 import { BOUGH_STEPS } from './builder';
 import { DARK_PLACES } from './layout';
-import { EVE, LAG } from './script';
 import { LEAF_CELL } from './textures';
 import { OPENINGS, TRUNK_REACH } from './openings';
 import { T } from './uniforms';
@@ -90,10 +89,10 @@ const TORCH = { most: 17, half: 16, narrow: 5 } as const;
 export const AIR_PARS = /* glsl */ `
 uniform float ltTime;
 uniform float ltDay;
-// Everything that burns is lit before the light goes: from then on only the sky gets darker.
-#define ltEve ( ltDay > ${LAG.at.toFixed(3)} ? 1.0 - smoothstep( ${EVE.all.toFixed(2)}, ${EVE.none.toFixed(2)}, ltDay ) : mix( 1.0, ${LAG.lit.toFixed(4)}, 1.0 - pow( 1.0 - ltDay / ${LAG.at.toFixed(3)}, ${LAG.bend.toFixed(2)} ) ) )
-// How far the night's own cool light has come: none of it while the sun is still warm.
-#define ltCold ( 1.0 - smoothstep( 0.06, 0.5, ltDay ) )
+// How strong what burns is, and how far the night's own cool light has come: the same
+// for every pixel of a picture, so worked out once and not here.
+uniform float ltEve;
+uniform float ltCold;
 uniform vec3 ltSunDir;
 uniform vec3 ltHazeNear;
 uniform vec3 ltHazeFar;

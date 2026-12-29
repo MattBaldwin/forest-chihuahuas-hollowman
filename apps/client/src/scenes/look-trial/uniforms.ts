@@ -3,11 +3,14 @@ import { MOON_DIRECTION } from '../../engine/look/night-sky';
 import { DARK_PLACES } from './layout';
 import type { Moment } from './moment';
 import { OPENINGS } from './openings';
+import { cold, evening } from './script';
 
 /** Shared by every material in the trial: one update retunes the scene. */
 export const T = {
   ltTime: { value: 0 },
   ltDay: { value: 1 },
+  ltEve: { value: 0 },
+  ltCold: { value: 0 },
   /** How much of the moon shows. */
   ltMoon: { value: 0 },
   ltSunDir: { value: MOON_DIRECTION.clone() },
@@ -41,6 +44,8 @@ export const T = {
 /** Puts a moment's light into the uniforms every material shares. */
 export function setMoment(m: Moment): void {
   T.ltDay.value = m.day;
+  T.ltEve.value = evening(m.day);
+  T.ltCold.value = cold(m.day);
   T.ltMoon.value = m.moon;
   T.ltSunDir.value.copy(m.from);
   T.ltHazeNear.value.copy(m.hazeNear);
