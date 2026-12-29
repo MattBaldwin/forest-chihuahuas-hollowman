@@ -66,8 +66,7 @@ it('takes for solid only what has no holes and never turns to the camera', () =>
   expect(isSolid(clover('c'))).toBe(true);
   expect(isSolid(rosette('h', 0.5, green, 9))).toBe(true);
   expect(isSolid(fern('f', 0.95, green, 0))).toBe(true);
-  expect(isSolid(fern('f', 0.95, green, 1))).toBe(true);
-  // The farthest fern is a picture of a frond, a bush is cards.
-  expect(isSolid(fern('f', 0.95, green, 2))).toBe(false);
+  // The simpler ferns are pictures of a frond, a bush is cards.
+  expect(isSolid(fern('f', 0.95, green, 1))).toBe(false);
   expect(isSolid(shrub('b', 0.95, green, 'broad', 0))).toBe(false);
 });
