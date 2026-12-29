@@ -216,8 +216,12 @@ const footing = new Vector3();
 const DUE = 0.35;
 /** Back to standing or walking, a pose that is far off takes up to this long (s): nothing waits. */
 const NO_HURRY = 0.45;
+/** From this phase on a drawn weapon is on its way to its target, whatever way round it comes. */
+const COMES_DOWN = 0.8;
 /** Fully drawn back, and the blow has gone through (phases of a swing). */
 const DRAWN_BACK = 0.45;
+/** From this phase of its blow one who claws stands up out of it again. */
+const STANDS_UP = 2.05;
 const GONE_THROUGH = 2.05;
 /** Until this phase a strike still has its weight going forward. */
 const THROUGH = 2;
@@ -692,6 +696,11 @@ export class CharacterView {
   /** Its weapon is on the way to a hit the sim lands: what the hit shows waits for `landSwing`. */
   get striking(): boolean {
     return this.swings?.striking ?? false;
+  }
+
+  /** Its weapon is past the top of its way, and coming at whom it is aimed at. */
+  get comesDown(): boolean {
+    return (this.swings?.drawnPhase ?? 4) >= COMES_DOWN;
   }
 
   /** The authority says the blow its weapon is on the way to lands. */
@@ -1190,7 +1199,12 @@ export class CharacterView {
     const held = this.swings?.aimed === true && this.weaponLength > 0 ? this.stickReach : null;
     held?.mark();
     if (this.standsOff && this.bodiesNear)
-      this.standsOff.update(real, input.action !== 'DEFEATED' && !airborne, this.bodiesNear());
+      this.standsOff.update(
+        real,
+        input.action !== 'DEFEATED' && !airborne,
+        this.bodiesNear(),
+        phase >= STANDS_UP && phase < 4,
+      );
     if (this.clawRaise && (this.swings?.playing || this.clawRaise.active))
       this.clawRaise.update(
         real,

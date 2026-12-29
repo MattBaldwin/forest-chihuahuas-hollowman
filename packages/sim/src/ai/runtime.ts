@@ -210,6 +210,13 @@ const DEG = Math.PI / 180;
 const FALL_SPEED = 9;
 /** A person's height (m): enemies up to this keep `separationGap`, taller ones more. */
 const PERSON = 1.8;
+/** Whom it fights it lets have this much air between their bodies, metres (#372) ... */
+const FOE_GAP = 0.7;
+/** ... and stands this far inside its own reach at the most: a blow still lands from there. */
+const FOE_REACH = 0.08;
+/** It steps back to that no faster than this, m/s, and takes it up over this much of the way, metres. */
+const FOE_BACK = 0.9;
+const FOE_EASE = 0.15;
 /** A goal the fire keeps it from is moved this far outside the fire's keep-out, metres (#52). */
 const FIRE_EDGE = 0.25;
 /** Struck by someone the fire keeps it from, it keeps further out for this long, seconds (#394). */
@@ -1134,6 +1141,26 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   }
 
   /**
+   * The step back from whom it fights when they stand too near, as a velocity (#372): a body pressed
+   * into the player's hides itself behind them, and every blow either strikes. By where they stand, not
+   * by how hard they push: one who follows it still gets to it.
+   */
+  function givesRoom(b: Brain, p: { x: number; z: number }): { x: number; z: number } | null {
+    const to = b.target === null ? null : at(b.target);
+    if (!to || (b.state !== 'ATTACK' && b.state !== 'CHASE')) return null;
+    const dx = p.x - to.x;
+    const dz = p.z - to.z;
+    const theirs = Hitbox.radius[b.target as number] ?? 0;
+    const want =
+      theirs +
+      Math.min((Hitbox.radius[b.eid] ?? 0) + FOE_GAP, Math.max(0, view.attackReach(b) - FOE_REACH));
+    const d = Math.hypot(dx, dz);
+    if (d >= want || d < 1e-4) return null;
+    const speed = FOE_BACK * Math.min(1, (want - d) / FOE_EASE);
+    return { x: (dx / d) * speed, z: (dz / d) * speed };
+  }
+
+  /**
    * The velocity its attack carries it forward at (#369), or null when it does not: along the way
    * its body faces, never into light it avoids, water it does not wade, or a drop.
    */
@@ -1455,6 +1482,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (!held) {
         const striking = combat?.action === 'LIGHT_ATTACK' || combat?.action === 'HEAVY_ATTACK';
         const push = separation(eid, p, striking, b.turn !== null);
+        // (Not in the blow itself: that is measured from where it stands.)
+        const blow = striking && combatPhase(combat) !== 'RECOVERY';
+        const back = blow ? null : givesRoom(b, p);
+        if (back) {
+          // (On its way in it stops there: the step back is not taken off its run.)
+          const into = Math.min(0, (vx * back.x + vz * back.z) / (back.x ** 2 + back.z ** 2));
+          push.x += back.x * (1 - into);
+          push.z += back.z * (1 - into);
+        }
         if (push.x !== 0 || push.z !== 0) {
           const nx = vx + push.x;
           const nz = vz + push.z;

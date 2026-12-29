@@ -245,7 +245,7 @@ const CAUGHT = 0.55;
 /** A weapon this near somebody's bones is on them (m); and one going away from here has passed them. */
 const ON_THEM = 0.19;
 const PASSES = 0.7;
-const BRUSHES = 0.4;
+const BRUSHES = 0.55;
 /** Stopped at whom it is aimed at, it is brought the last of the way: this near (m), or so long (s). */
 const NEARLY = 0.25;
 const SETTLES = 0.05;
@@ -625,9 +625,12 @@ export class CombatPresenter {
     // On them; or the nearest it came lies within this frame: on the next it is well past.
     // (The one it is aimed at: as it stops at them. While it goes round, it may still come.)
     const at = !striking && w.on === by.aimedAt && w.swing === by.swingsBegun;
-    const near = by.goesRound ? BRUSHES : striking ? PASSES : Infinity;
-    const passed = nearest < BETWEEN && gap < near;
-    if (gap < ON_THEM || (at && (gap < NEARLY || w.age > SETTLES)) || passed) return false;
+    const near = w.swing !== by.swingsBegun ? Infinity : by.goesRound ? BRUSHES : striking ? PASSES : Infinity;
+    // (Before the blow comes down it may go by the one it is aimed at, on its way up and back: it has
+    // yet to come. A face flashed three frames ahead of the stick.)
+    const coming = striking && w.on === by.aimedAt;
+    const passed = nearest < BETWEEN && gap < near && !coming;
+    if ((gap < ON_THEM && (!coming || by.comesDown)) || (at && (gap < NEARLY || w.age > SETTLES)) || passed) return false;
     if (!by.swinging || w.age >= (striking ? MAX_WAIT : PASSES_WITHIN)) return false;
     if (w.on !== by.aimedAt || !striking) by.goesOnTo(trunk);
     return true;

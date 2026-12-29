@@ -14,7 +14,9 @@ import { aimBone } from './ik';
 /** Half a head, half a trunk front to back, and the air between two of either (m, at a person's size). */
 const HEAD = 0.13;
 const CHEST = 0.16;
-const AIR = 0.28;
+const AIR = 0.5;
+/** Once its blow has gone through it stands up out of it, and leaves this much more (m). */
+const AFTER = 0.2;
 /** What they carry on their back takes this much more, from behind (m). */
 const PACK = 0.22;
 /** From a person's hips to their head (m). */
@@ -23,6 +25,7 @@ const PERSON = 0.66;
 const UPRIGHT = 0.12;
 /** How fast it goes, and comes again (1/s). */
 const GOES = 14;
+const GOES_AFTER = 4.5;
 const COMES = 5;
 /** Someone's hips further off than this are nobody it bends over (m). */
 const NEAR = 2.6;
@@ -51,6 +54,7 @@ export class StandsOff {
   private readonly back: Object3D | null;
   /** [0]: how far its head is drawn back (m), [1]: how fast. */
   private readonly by = new Float64Array(2);
+  private air = AIR;
 
   constructor(own: Trunk) {
     this.own = own;
@@ -59,13 +63,19 @@ export class StandsOff {
     this.back = back?.parent ? back : null;
   }
 
-  /** `on`: it stands and fights; else it only comes back to its own pose. */
-  update(dt: number, on: boolean, bodies: readonly { readonly trunk?: Trunk | null }[]): void {
+  /** `on`: it stands and fights; else it only comes back to its own pose. `after`: its blow is through. */
+  update(
+    dt: number,
+    on: boolean,
+    bodies: readonly { readonly trunk?: Trunk | null }[],
+    after = false,
+  ): void {
     const { by, back } = this;
     if (!back) return;
+    this.air = after ? AIR + AFTER : AIR;
     const goal = on ? this.short(bodies) : 0;
     if (goal === 0 && by[0] === 0 && by[1] === 0) return;
-    const rate = goal > by[0]! ? GOES : COMES;
+    const rate = goal > by[0]! ? (after ? GOES_AFTER : GOES) : COMES;
     const off = by[0]! - goal;
     const pull = by[1]! + rate * off;
     const fade = Math.exp(-rate * dt);
@@ -103,11 +113,11 @@ export class StandsOff {
     if (head.y < theirHips.y) return 0;
     const pack = PACK * behind(whom);
     // (It ends under the neck: a head may come nearer over it.)
-    let short = this.lacks(head, theirHead, HEAD * (size + 1) + AIR + pack / 2);
+    let short = this.lacks(head, theirHead, HEAD * (size + 1) + this.air + pack / 2);
     from.copy(hips).lerp(head, 0.5);
     to.copy(theirHips).lerp(theirHead, 0.5);
     // (The chest goes back half as far as the head does.)
-    short = Math.max(short, 2 * this.lacks(from, to, CHEST * (size + 1) + AIR + pack));
+    short = Math.max(short, 2 * this.lacks(from, to, CHEST * (size + 1) + this.air + pack));
     const stoops = (hips.x - head.x) * out.x + (hips.z - head.z) * out.z;
     return Math.min(short, Math.max(0, stoops + UPRIGHT * size));
   }

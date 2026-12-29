@@ -13,7 +13,7 @@ beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dis
 describe('a wind-up broken off', () => {
   it('an enemy struck as it draws back lets its raised hand down', async () => {
     let broken = 0;
-    for (const near of [0, 0.03, 0.06, 0.09]) {
+    for (const near of [0, 0.03, 0.06, 0.09, 0.18, 0.24, 0.3]) {
       const stage = await fightStage({
         foe: 'enemy.hollowed',
         foes: [

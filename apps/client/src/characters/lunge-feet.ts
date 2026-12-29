@@ -38,12 +38,12 @@ const COMES_BACK = 0.9;
  * Once a blow has gone through, the back foot is drawn in until the toes are this far apart, front to back (m):
  * left where it pushed off, it held the body in the splits until the clip's next step, a second on.
  */
-const DRAWN_IN = 0.73;
-const DRAWS_FROM = 1.1;
+const DRAWN_IN = 0.64;
+const DRAWS_FROM = 0.5;
 /** (Still, as the next blow of a chain draws back.) */
 const DRAWS_UNTIL = 0.45;
 /** ... no faster than this (m/s), and it gets going, and slows down, by this much (m/s², 1/s). */
-const DRAWS = 3;
+const DRAWS = 1.4;
 const DRAWS_ON = 25;
 const DRAWS_OUT = 12;
 /** ... a low step, not a slide: this far off the ground (m), at this speed (m/s) and above. */
