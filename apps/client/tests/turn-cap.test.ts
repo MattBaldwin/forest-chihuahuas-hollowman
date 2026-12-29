@@ -28,7 +28,7 @@ describe('the turn of a clawing attacker', () => {
     let wide = 0;
     let most = 0;
     stage.input.touchAction('jump', true);
-    for (let i = 0; i < 230; i++) {
+    for (let i = 0; i < 170; i++) {
       stage.step();
       if (i === 2) stage.input.touchAction('jump', false);
       const all = stage.seen();

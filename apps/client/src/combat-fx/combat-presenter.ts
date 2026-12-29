@@ -257,6 +257,8 @@ const NEARLY = 0.25;
 const SETTLES = 0.05;
 /** The places between two frames it is looked for at: it goes the better part of a metre in one. */
 const BETWEEN = 4;
+/** The one that fells them throws the back this much further than the heaviest they stand. */
+const FELLS = 1.4;
 /** A blow this soon after another finds the body still reeling (s). */
 const REELS = 1;
 /**
@@ -761,7 +763,12 @@ export class CombatPresenter {
     }
     // The body gives way along the blow; a guard only rocks (#310).
     if (e.amount > 0 || event.blocked)
-      this.giveWay(e.entityId, target, e.sourceId, event.blocked ? 0.25 : 0.6 + 0.4 * severity);
+      this.giveWay(
+        e.entityId,
+        target,
+        e.sourceId,
+        event.blocked ? 0.25 : event.lethal && t.sever === null ? FELLS : 0.6 + 0.4 * severity,
+      );
     const local = this.options.localId();
     const feel = impactFeel(
       {

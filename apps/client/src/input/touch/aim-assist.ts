@@ -71,11 +71,15 @@ const AT_HAND = 3;
 const POINTED = (35 * Math.PI) / 180;
 /** Straight behind counts as this much further away than straight ahead (m). */
 const BEHIND = 0.6;
+/** In the middle of a chain, straight behind the blow before counts as this much further away again (m). */
+const TURNS_BACK = 1.1;
 
 /**
  * The yaw of a touch swing at whoever is at hand on any side (#310): no thumb turns the view while
  * the other taps. The one the stick points at (`stickYaw`, NaN at rest), else the nearest, where of
- * two about as near the one in view wins. `NaN`: nobody is.
+ * two about as near the one in view wins. In a chain (`blowYaw`: the way the last blow went, else NaN)
+ * the next goes rather to one on that side (#372): they span round from one to another of two about as
+ * near between two blows. `NaN`: nobody is.
  */
 export function foeAtHandYaw(
   x: number,
@@ -84,6 +88,7 @@ export function foeAtHandYaw(
   stickYaw: number,
   entities: Readonly<Record<EntityId, EntityState>>,
   selfId: EntityId | null,
+  blowYaw = Number.NaN,
 ): number {
   let best = Number.NaN;
   let least = Infinity;
@@ -95,6 +100,8 @@ export function foeAtHandYaw(
     if (dist > AT_HAND || dist < 1e-3) continue;
     const yaw = yawToward(x, z, e.transform.x, e.transform.z);
     let score = dist + (Math.abs(wrapAngle(yaw - lookYaw)) / Math.PI) * BEHIND;
+    if (Number.isFinite(blowYaw))
+      score += (Math.abs(wrapAngle(yaw - blowYaw)) / Math.PI) * TURNS_BACK;
     if (Math.abs(wrapAngle(yaw - stickYaw)) <= POINTED) score -= 2 * AT_HAND;
     if (score < least) {
       least = score;

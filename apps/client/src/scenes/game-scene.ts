@@ -1290,7 +1290,13 @@ export function createGameScene({
         (s) => viewStore.setState({ pointerLocked: s.locked, aiming: s.aiming }),
         {
           dodgedYaw,
-          meleeAssist: (yaw, stick) => touchMeleeAssist(yaw, session?.prediction?.stepReach, stick),
+          meleeAssist: (yaw, stick) =>
+            touchMeleeAssist(
+              yaw,
+              session?.prediction?.stepReach,
+              stick,
+              session?.prediction?.blowYaw,
+            ),
           swingAhead: () => session?.prediction?.swingAhead ?? false,
         },
       );

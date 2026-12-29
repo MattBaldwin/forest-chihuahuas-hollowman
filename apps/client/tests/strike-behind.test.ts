@@ -98,6 +98,18 @@ describe('a tap strikes whoever is at hand, on any side (#310)', () => {
     expect(at(NaN, { 2: enemy(0, 3.2), 3: enemy(0, 1, 'DEFEATED') })).toBeNaN();
   });
 
+  it('in a chain, one on the side of the blow before rather than one a little nearer behind it (#372)', () => {
+    const at = (blow: number, stick: number, foes: Record<number, ReturnType<typeof enemy>>) =>
+      foeAtHandYaw(0, 0, 0, stick, foes, 1, blow);
+    // As filmed: the one before them stepped back by a hand's breadth, and they span round to the left.
+    const two = { 2: enemy(0, -1.8), 3: enemy(-1.6, -0.35) };
+    expect(at(0, NaN, two)).toBeCloseTo(0);
+    expect(at(yawToward(0, 0, -1.6, -0.35), NaN, two)).toBeCloseTo(yawToward(0, 0, -1.6, -0.35));
+    // One right behind them, with nobody else near, is struck all the same; so is whom the stick points at.
+    expect(Math.abs(at(0, NaN, { 2: enemy(0, 1), 3: enemy(0, -2.9) }))).toBeCloseTo(Math.PI);
+    expect(at(0, -RIGHT, { 2: enemy(0, -1.4), 3: enemy(-1.4, 0) })).toBeCloseTo(-RIGHT);
+  });
+
   it('the view is not jolted round to someone behind: the fight’s framing brings it', () => {
     gameStore.setState({
       localEntityId: 1,

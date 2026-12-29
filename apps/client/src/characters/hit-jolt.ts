@@ -42,7 +42,7 @@ export class HitJolt {
   }
 
   /**
-   * A blow travelling along (x, z), of `strength` 0..1; `swing` twists it (−1 left, 1 right). It
+   * A blow travelling along (x, z), of `strength` 0..1 (more: one that fells them); `swing` twists it (−1 left, 1 right). It
    * adds to what the last one left, so blows on top of each other never jump.
    */
   hit(x: number, z: number, strength: number, swing = 0): void {
@@ -54,7 +54,7 @@ export class HitJolt {
     const against = this.speed.dot(axis) / (kick * kick || 1);
     if (against < 0) this.speed.addScaledVector(axis, -against);
     // Two at once throw it no faster than one full blow does.
-    this.speed.add(axis).clampLength(0, BEND * KICK);
+    this.speed.add(axis).clampLength(0, BEND * KICK * Math.max(1, strength));
     this.moving = true;
     this.advance(FIRST);
   }

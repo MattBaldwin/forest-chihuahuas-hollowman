@@ -72,10 +72,11 @@ const KEYS: readonly Key[] = [
     ],
     feet: [80, 80],
   },
-  // The knees give, and the head drops before anything else does.
+  // The knees give first: the back still goes with the blow (`HitJolt`), and folds only after it.
+  // (Folding at once took the blow back: they stood straight, and then knelt down tidily.)
   {
     t: 0.16,
-    over: [8, 24, 42],
+    over: [6, 10, 14],
     turned: [0, 0, 0],
     legs: [
       [
@@ -102,9 +103,9 @@ const KEYS: readonly Key[] = [
   // On the right knee, a moment later on both: the shins on the ground behind them. (The ankles are higher
   // than the knees: a boot is thicker than a knee, and its toe held the knees up off the ground.)
   {
-    t: 0.3,
-    over: [8, 30, 52],
-    turned: [0, -3, 0],
+    t: 0.26,
+    over: [10, 38, 54],
+    turned: [0, 8, 6],
     legs: [
       [
         [0.5, -0.7, 0.52],
@@ -128,9 +129,9 @@ const KEYS: readonly Key[] = [
     feet: [24, 14],
   },
   {
-    t: 0.4,
-    over: [7, 34, 56],
-    turned: [0, -3, 0],
+    t: 0.35,
+    over: [10, 50, 72],
+    turned: [4, 14, 8],
     legs: [
       [
         [0.12, -1, 0.14],
@@ -156,8 +157,8 @@ const KEYS: readonly Key[] = [
   // The knees stay where they are, and the body sinks beside them on the hip; the hand on that side
   // goes out for the ground.
   {
-    t: 0.56,
-    over: [42, 52, 56],
+    t: 0.5,
+    over: [42, 60, 68],
     turned: [10, 2, 0],
     legs: [
       [
@@ -183,7 +184,7 @@ const KEYS: readonly Key[] = [
   },
   // The shoulder: the arm under it gives way at once.
   {
-    t: 0.76,
+    t: 0.68,
     over: [82, 80, 64],
     turned: [16, -4, -6],
     legs: [
@@ -210,7 +211,7 @@ const KEYS: readonly Key[] = [
   },
   // The head, as the chest comes up off the ground again by a hand's breadth; the legs slide out long.
   {
-    t: 0.86,
+    t: 0.78,
     over: [88, 79, 88],
     turned: [14, -10, -14],
     legs: [
@@ -237,7 +238,7 @@ const KEYS: readonly Key[] = [
   },
   // Down for good, and the loose arm drops over in front.
   {
-    t: 1,
+    t: 0.92,
     over: [89, 88, 92],
     turned: [4, -20, -24],
     legs: [
@@ -263,7 +264,7 @@ const KEYS: readonly Key[] = [
     feet: [30, 24],
   },
   {
-    t: 1.13,
+    t: 1.05,
     over: [90, 88, 93],
     turned: [-4, -26, -28],
     legs: [
@@ -290,7 +291,7 @@ const KEYS: readonly Key[] = [
   },
   // It settles.
   {
-    t: 1.35,
+    t: 1.27,
     over: [90, 89, 93],
     turned: [-8, -30, -32],
     legs: [
