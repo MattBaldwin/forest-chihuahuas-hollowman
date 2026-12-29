@@ -43,17 +43,17 @@ uniform vec3 ltWho; uniform vec3 ltHearth;`;
  * the earth round it dims a little as the day goes, or the camp would grow brighter towards night.
  */
 const FIRELIT = /* glsl */ `
-  vec2 ltOut = vLtWorld.xz - ltHearth.xz;
-  float ltFromFire = max( length( ltOut ), 1e-3 );
+  vec2 ltFromHearth = vLtWorld.xz - ltHearth.xz;
+  float ltFromFire = max( length( ltFromHearth ), 1e-3 );
   float ltDusky = ( 1.0 - smoothstep( 0.25, 0.6, ltDay ) ) * ( 1.0 - smoothstep( 3.0, 7.0, ltFromFire ) );
   if ( ltDusky > 0.0 ) {
     vec2 ltBody = ltWho.xz - ltHearth.xz;
     // How far behind the player, seen from the fire, and how far to the side of them.
-    float ltPast = ltFromFire - dot( ltBody, ltOut ) / ltFromFire;
-    float ltBeside = abs( ltBody.x * ltOut.y - ltBody.y * ltOut.x ) / ltFromFire;
+    float ltPast = ltFromFire - dot( ltBody, ltFromHearth ) / ltFromFire;
+    float ltBeside = abs( ltBody.x * ltFromHearth.y - ltBody.y * ltFromHearth.x ) / ltFromFire;
     float ltBlur = 0.06 + 0.1 * max( ltPast, 0.0 );
     float ltHidden = ( 1.0 - smoothstep( 0.19 - ltBlur, 0.19 + ltBlur, ltBeside ) ) * smoothstep( - 0.1, 0.1, ltPast )
-      * ( 1.0 - smoothstep( 1.0, 4.0, ltPast ) ) * step( 0.0, dot( ltBody, ltOut ) ) * step( abs( ltWho.y - ltHearth.y ), 3.0 );
+      * ( 1.0 - smoothstep( 1.0, 4.0, ltPast ) ) * step( 0.0, dot( ltBody, ltFromHearth ) ) * step( abs( ltWho.y - ltHearth.y ), 3.0 );
     diffuseColor.rgb *= 1.0 - ltDusky * ( mix( 0.3, 0.14, smoothstep( 0.0, 0.25, ltDay ) ) + 0.45 * ltHidden );
   }
 `;
