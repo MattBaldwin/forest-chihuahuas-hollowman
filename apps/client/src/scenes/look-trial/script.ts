@@ -78,7 +78,16 @@ const comes = (daylight: number, o: { none: number; all: number }) => {
   const t = Math.min(1, Math.max(0, (daylight - o.all) / (o.none - o.all)));
   return 1 - t * t * (3 - 2 * t);
 };
+/**
+ * From this much daylight on they gain slower, and get there only with the night: while a sun is up
+ * its shadows on the camp's earth must not drown in the fire's light, nor the earth grow brighter.
+ */
+const SLOWS = 0.574;
+export const LAG = { at: SLOWS, lit: comes(SLOWS, EVE), bend: 1.4 } as const;
 /** How strong fires and lamps are (0 by day .. 1). The shaders have the same (`ltEve`). */
-export const evening = (daylight: number): number => comes(daylight, EVE);
+export const evening = (daylight: number): number =>
+  daylight > LAG.at
+    ? comes(daylight, EVE)
+    : LAG.lit + (1 - LAG.lit) * (1 - daylight / LAG.at) ** LAG.bend;
 /** How strong the players' torches are (0 by day .. 1). */
 export const torchlight = (daylight: number): number => comes(daylight, TORCH) ** 2;

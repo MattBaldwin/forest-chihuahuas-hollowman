@@ -96,11 +96,15 @@ describe('dusk and dawn (#344)', () => {
   });
 
   it('turns from orange to blue without going through violet', () => {
-    for (let i = 45; i <= 100; i++) {
-      const { zenith, horizon, hazeFar } = new Twilight().at('DUSK', i / 100, LATE);
-      for (const c of [zenith, horizon, hazeFar]) {
+    for (let i = 50; i <= 100; i++) {
+      const m = new Twilight().at('DUSK', i / 100, LATE);
+      const { zenith, horizon, hazeFar, cloudLit, cloudShade } = m;
+      const seen = [hazeFar, cloudLit, cloudShade];
+      // The sky goes from one to the other, and orange with a blue of too much red gives mauve.
+      for (let k = 0; k <= 10; k++) seen.push(horizon.clone().lerp(zenith, k / 10));
+      for (const c of seen) {
         // Violet is less green than the red and the blue together.
-        expect(c.g, `${i} %`).toBeGreaterThan(0.8 * Math.min(c.r, c.b));
+        expect(c.g, `${i} %`).toBeGreaterThan(0.9 * Math.min(c.r, c.b));
       }
     }
   });

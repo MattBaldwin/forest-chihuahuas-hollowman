@@ -14,7 +14,7 @@ import {
 } from 'three';
 import { plainNear } from './flag';
 import { DARK_PLACES } from './layout';
-import { EVE } from './script';
+import { EVE, LAG } from './script';
 import { LEAF_CELL } from './textures';
 import { OPENINGS, TRUNK_REACH } from './openings';
 import { T } from './uniforms';
@@ -78,7 +78,9 @@ export const AIR_PARS = /* glsl */ `
 uniform float ltTime;
 uniform float ltDay;
 // Everything that burns is lit before the light goes: from then on only the sky gets darker.
-#define ltEve ( 1.0 - smoothstep( ${EVE.all.toFixed(2)}, ${EVE.none.toFixed(2)}, ltDay ) )
+#define ltEve ( ltDay > ${LAG.at.toFixed(3)} ? 1.0 - smoothstep( ${EVE.all.toFixed(2)}, ${EVE.none.toFixed(2)}, ltDay ) : mix( 1.0, ${LAG.lit.toFixed(4)}, 1.0 - pow( 1.0 - ltDay / ${LAG.at.toFixed(3)}, ${LAG.bend.toFixed(2)} ) ) )
+// How far the night's own cool light has come: none of it while the sun is still warm.
+#define ltCold ( 1.0 - smoothstep( 0.06, 0.5, ltDay ) )
 uniform vec3 ltSunDir;
 uniform vec3 ltHazeNear;
 uniform vec3 ltHazeFar;
@@ -578,7 +580,7 @@ const EDGE = /* glsl */ `
 const NIGHT_LEAVES = /* glsl */ `
   outgoingLight += diffuseColor.rgb * mix( vec3( 0.1, 0.17, 0.23 ), vec3( 0.2, 0.26, 0.12 ), ltDay ) * ( 0.65 - 0.35 * ltN.y );
   // What faces the moon goes silver: every crown and bush has a bright side.
-  outgoingLight += ( 1.0 - ltDay ) * ( 1.0 - ltDk ) * ( diffuseColor.rgb * 0.5 + 0.02 ) * vec3( 0.24, 0.42, 0.52 ) * pow( max( dot( ltN, ltSunDir ), 0.0 ), 3.0 );`;
+  outgoingLight += ltCold * ( 1.0 - ltDk ) * ( diffuseColor.rgb * 0.5 + 0.02 ) * vec3( 0.24, 0.42, 0.52 ) * pow( max( dot( ltN, ltSunDir ), 0.0 ), 3.0 );`;
 /**
  * The same for trunks, and a pale moonlit edge that sets them apart from the dark behind. What
  * people left takes more of it (`edge`) than bark does: it has to stand out from the trees.
@@ -591,7 +593,7 @@ const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
   // By day the wall the sun is on glows; at night a little of the fire's light finds its way in.
   outgoingLight += ltRoom * diffuseColor.rgb * mix( vec3( 0.06, 0.032, 0.018 ), vec3( 0.62, 0.34, 0.16 ) * smoothstep( 0.05, 0.7, dot( - ltN, ltSunDir ) ), ltDay );
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
-  outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) ) * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
+  outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) ) * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ltCold;
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
 

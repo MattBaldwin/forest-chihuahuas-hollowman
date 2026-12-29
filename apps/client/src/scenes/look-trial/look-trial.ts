@@ -208,6 +208,7 @@ export class LookTrial {
     }
     setMoment(plain(1, this.moment));
     const ground = createGround();
+    T.ltHearth.value.set(0, drawnHeight(0, 0) + 0.8, 0);
     this.textures.push(...ground.textures);
     this.root.add(ground.mesh, createSky(drawDistance * 0.9));
     const atlas = leafAtlas();

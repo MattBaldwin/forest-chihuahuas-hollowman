@@ -24,6 +24,8 @@ export const T = {
   ltShade: { value: 1e6 },
   /** The player's chest while the camera follows them, or far below the camera (`BOUGH`). */
   ltWho: { value: new Vector3(0, -1e6, 0) },
+  /** The heart of the camp's fire (world). */
+  ltHearth: { value: new Vector3(0, -1e6, 0) },
   ltOpen: { value: Array.from({ length: OPENINGS }, () => new Vector3(1e6, 1e6, 1)) },
   /** The watchers' eyes, at night only. */
   ltEyes: { value: new Color(0, 0, 0) },
