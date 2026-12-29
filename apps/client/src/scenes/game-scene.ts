@@ -1489,8 +1489,7 @@ export function createGameScene({
           trial?.shine(lensPosition, aim, aimPoint, on ? level : 0);
         }
         // The light arm goes with the body while the other one swings.
-        const loose = h.hand.shown && view.character?.swinging ? 1 : 0;
-        h.flashlight.update(view.root, aim, yaw, dt, loose);
+        h.flashlight.update(view.root, aim, yaw, dt, view.character?.freesLightArm ?? 0);
       }
       const directed = director?.frame(dt, camera.camera);
       if (directed) focus = directed;

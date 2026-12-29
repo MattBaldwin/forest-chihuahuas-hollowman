@@ -1,17 +1,22 @@
 import { BODY_FRAMES, DEFAULT_APPEARANCE } from '@fch/protocol';
 import { PropertyBinding, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { FlashlightHold } from '../src/characters/flashlight-hold';
+import { aimFromYawPitch } from '../src/characters/player-flashlight';
+import { createFlashlightModel } from '../src/engine/lighting/flashlight-model';
 import { fightStage } from './fixtures/fight-stage';
 
 /*
  * How the player stands in a fight with bare fists (#310). They dropped 11 cm into a squat in two
  * pictures before every blow, and 26 for the uppercut; the back turned on the enemy after a hook; and
- * backing off they sat down on the ground for a blow from below that met nobody.
+ * backing off they sat down on the ground for a blow from below that met nobody. And with nothing
+ * in the hand the arm with the light was never let go of: it was held out through every blow.
  */
 
 const FPS = 30;
 const DEG = 180 / Math.PI;
 const HAND = PropertyBinding.sanitizeNodeName('Hand.R');
+const LIGHT_HAND = PropertyBinding.sanitizeNodeName('Hand.L');
 
 interface Scene {
   ahead: number;
@@ -20,6 +25,8 @@ interface Scene {
   /** Real ones, who come at them; and the player walks this way from 0.3 s on (rad from ahead). */
   way?: number;
   frame?: (typeof BODY_FRAMES)[number];
+  /** The flashlight is on, and held as the game holds it. */
+  light?: boolean;
 }
 
 interface Moment {
@@ -30,11 +37,20 @@ interface Moment {
   hips: number;
   /** The striking hand above the hips (m). */
   hand: number;
+  /** The hand with the light away from the chest, level (m). */
+  out: number;
   /** How far the chest is turned off the enemy (degrees). */
   off: number;
 }
 
-async function play({ ahead, taps, heavy, way, frame = 'MASCULINE' }: Scene): Promise<Moment[]> {
+async function play({
+  ahead,
+  taps,
+  heavy,
+  way,
+  light,
+  frame = 'MASCULINE',
+}: Scene): Promise<Moment[]> {
   const real = way !== undefined;
   const stage = await fightStage({
     ...(real ? { foe: 'enemy.hollowed' } : { health: 50 }),
@@ -50,6 +66,9 @@ async function play({ ahead, taps, heavy, way, frame = 'MASCULINE' }: Scene): Pr
   const turn = new Quaternion();
   const ease = new Quaternion();
   let stood = NaN;
+  const held = light ? new FlashlightHold(createFlashlightModel(8)) : null;
+  const aim = new Vector3();
+  const lens = new Vector3();
   for (let f = real ? -FPS : 0; f < 2.3 * FPS; f++) {
     // (The first press brings the enemy.)
     if (real && f === -FPS) stage.input.touchAction('jump', true);
@@ -64,8 +83,16 @@ async function play({ ahead, taps, heavy, way, frame = 'MASCULINE' }: Scene): Pr
     const seen = stage.seen();
     const { root, character } = seen.find((s) => s.id === stage.me)!.view;
     const them = seen.find((s) => s.id !== stage.me);
+    if (held) {
+      held.bind(root.children[0]!, 'L');
+      aimFromYawPitch(root.rotation.y, 0, aim);
+      const { freesLightArm } = character!;
+      held.update(aim, root.rotation.y, true, 1 / FPS, lens, new Vector3(), freesLightArm);
+    }
     const hips = root.getObjectByName('Hips')!.getWorldPosition(spot).y - root.position.y;
     const hand = root.getObjectByName(HAND)!.getWorldPosition(spot).y - root.position.y - hips;
+    const breast = root.getObjectByName('Chest')!.getWorldPosition(new Vector3());
+    const light = root.getObjectByName(LIGHT_HAND)!.getWorldPosition(new Vector3()).sub(breast);
     root.getObjectByName('Chest')!.getWorldQuaternion(turn);
     if (Number.isNaN(stood)) {
       if (f < 5) continue;
@@ -83,6 +110,7 @@ async function play({ ahead, taps, heavy, way, frame = 'MASCULINE' }: Scene): Pr
       phase: swing?.phase ?? 9,
       hips: hips - stood,
       hand,
+      out: Math.hypot(light.x, light.z),
       off: Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) * DEG,
     });
   }
@@ -126,6 +154,20 @@ describe('the stance of bare fists', () => {
     expect(all.length).toBeGreaterThan(5);
     for (const m of all)
       expect(m.off, `${m.motion} ${m.phase.toFixed(1)}, picture ${m.picture}`).toBeLessThan(60);
+  });
+
+  it.each([
+    ['a chain', CHAIN],
+    ['a heavy blow', HEAVY],
+    ['walking into them', { ahead: 2.6, taps: [0.8, 1.2], way: 0 }],
+  ] as [string, Scene][])('keeps the light, on or off, at the ribs: %s', async (_, scene) => {
+    const on = await play({ ...scene, light: true });
+    const off = await play(scene);
+    // (It comes in from being held out as the blow begins.)
+    const blows = on.flatMap((m, i) => (m.motion && m.phase > 0.7 && m.phase < 2.5 ? [i] : []));
+    expect(blows.length).toBeGreaterThan(10);
+    for (const i of blows)
+      expect(on[i]!.out - off[i]!.out, `picture ${on[i]!.picture}`).toBeLessThan(0.09);
   });
 
   it('stays up on its legs making off, whichever blow it is', async () => {

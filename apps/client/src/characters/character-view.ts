@@ -810,6 +810,11 @@ export class CharacterView {
     return this.swings?.playing ?? false;
   }
 
+  /** How far the arm with the light goes along with a blow of the other, armed or not (0..1). */
+  get freesLightArm(): number {
+    return this.swinging ? 1 : 0;
+  }
+
   /** Its blow is posed whole, from the feet up, and not a stock clip's. */
   get fromItsFeet(): boolean {
     return this.blows?.active ?? false;
