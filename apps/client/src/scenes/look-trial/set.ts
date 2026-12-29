@@ -405,8 +405,8 @@ export function tent(
   for (const [s, tie] of TIES)
     sheetOf(
       cloth,
-      bare ? 2 : coarse ? 4 : 10,
-      coarse ? 7 : 26,
+      bare ? 2 : coarse ? 5 : 10,
+      bare ? 7 : coarse ? 15 : 26,
       (u, v) => flap(s, s > 0 ? 1 - u : u, 1 - v, tie),
       (_, v) => shade(1 - 0.6 * v),
       flat,
@@ -437,13 +437,13 @@ export function tent(
   );
   for (const [s, tie] of TIES) {
     roll(
-      line(coarse ? 12 : 32, (t) => sheet(s, t, 1)),
+      line(coarse ? 24 : 32, (t) => sheet(s, t, 1)),
       0.013,
       hem,
     );
     for (const u of [0, 1])
       roll(
-        line(coarse ? 6 : 20, (t) => sheet(s, u, t)),
+        line(coarse ? 5 : 20, (t) => sheet(s, u, t)),
         0.015,
         hem,
       );
@@ -451,17 +451,17 @@ export function tent(
     for (const u of [0.25, 0.5, 0.75])
       for (const d of coarse ? [0] : [-0.0035, 0.0035])
         roll(
-          line(coarse ? 3 : 10, (t) => sheet(s, u + d, t, 0.003)),
+          line(coarse ? 5 : 10, (t) => sheet(s, u + d, t, 0.003)),
           coarse ? 0.011 : 0.0075,
           low.clone().lerp(high, 0.3),
           4,
         );
     roll(
-      line(coarse ? 7 : 40, (t) => flap(s, 1, t, tie)),
+      line(coarse ? 15 : 40, (t) => flap(s, 1, t, tie)),
       0.012,
       hem,
     );
-    if (coarse) continue;
+    if (bare) continue;
     // The tie goes round the gathered flap, twice, and hangs down from its knot.
     const [a, z] = [flap(s, 0, tie, tie), flap(s, 1, tie, tie)];
     const mid = a.clone().add(z).multiplyScalar(0.5);
@@ -474,10 +474,10 @@ export function tent(
           radius: i === 0 || i > points.length ? 0.0004 : radius,
           color: c('#c9b58c'),
         })),
-        6,
+        coarse ? 3 : 6,
       );
     cord(
-      line(28, (t) =>
+      line(coarse ? 14 : 28, (t) =>
         V(
           mid.x + Math.cos(t * 12.566) * 0.074,
           mid.y + 0.018 * (t - 0.5) + 0.008 * Math.sin(t * 12.566),
@@ -488,7 +488,7 @@ export function tent(
     const knot = V(mid.x + 0.02 * s, mid.y, mid.z + 0.078);
     for (const d of [-1, 1]) {
       cord(
-        line(6, (t) =>
+        line(coarse ? 2 : 6, (t) =>
           V(
             knot.x + d * (0.008 + 0.03 * Math.sin(t * 2)),
             knot.y - t * (0.13 + 0.03 * d),
@@ -499,7 +499,7 @@ export function tent(
       );
       // One loop of the bow each side.
       cord(
-        line(12, (t) =>
+        line(coarse ? 5 : 12, (t) =>
           V(
             knot.x + d * 0.055 * Math.sin(Math.PI * t),
             knot.y + 0.022 * Math.sin(2 * Math.PI * t) - 0.02 * Math.sin(Math.PI * t),
