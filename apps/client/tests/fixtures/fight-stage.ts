@@ -59,6 +59,8 @@ export interface Seen {
 }
 
 const LATENCY_MS = 8;
+/** How far what is held reaches past the fist, where that is not a stick's (m). */
+const LENGTHS: Readonly<Record<string, number>> = { 'item.rock': 0.1 };
 
 export async function fightStage(stage: Stage) {
   const {
@@ -199,7 +201,7 @@ export async function fightStage(stage: Stage) {
       if (e.kind !== 'PLAYER' && e.combat?.body)
         view.root.scale.setScalar(e.combat.body.height / PLAYER_HEIGHT);
       if (e.kind !== 'PLAYER') view.character?.useClaws();
-      if (e.kind === 'PLAYER' && weapon) view.character?.setWeaponLength(0.61);
+      if (e.kind === 'PLAYER' && weapon) view.character?.setWeaponLength(LENGTHS[weapon] ?? 0.61);
       drawer.add(id, view);
       fighters.set(id, new DrawnFighter(id, view, (i) => session.mirror.get(i), gores));
     }

@@ -139,6 +139,8 @@ const NEARER = 0.04;
 const EASES = 0.06;
 const SHORT_OF_END = 0.05;
 const FLESH = 0.175;
+/** An open hand is a fist in (s). */
+const CLENCHES_IN = 0.1;
 /** The knuckles of a fist are so far ahead of its middle (m). */
 const KNUCKLES = 0.03;
 /** From the bone it is aimed at to the skin before it, if it is not felt; and at most (m). */
@@ -608,6 +610,7 @@ export class BlowBody {
     this.tucks(clock, dt, pace);
     this.live(dt);
     this.time = dt;
+    this.clenched = Math.min(1, this.clenched + real / CLENCHES_IN);
     this.write();
     if (this.since < 0) this.reckon();
     else if (landsNow && clock?.at) {
@@ -1202,16 +1205,13 @@ export class BlowBody {
     const least = Math.max(HIPS_LEAST, hipsFrom - hipsGo);
     const most = Math.min(HIPS_MOST, hipsFrom + hipsGo);
     const whole = (row!.plan.out ?? STRAIGHT) * this.reach + s;
-    let px = 0;
-    let py = 0;
-    let pz = 0;
     // (Where the shoulder is goes with the hips: it is found in a few goes.)
     for (let i = 0; i < 3; i++) {
       this.shoulderOf(lands, shoulder).add(this.offRoot);
       const off = end.copy(this.off).applyQuaternion(this.stickTurn(lands));
-      px = from.x - shoulder.x - off.x;
-      py = from.y - shoulder.y - off.y;
-      pz = -from.z + shoulder.z + off.z;
+      const px = from.x - shoulder.x - off.x;
+      const py = from.y - shoulder.y - off.y;
+      const pz = -from.z + shoulder.z + off.z;
       const line = Math.atan2(-px, pz) - lands[CHEST]!;
       lands[ARM] = lands[STICK] = line;
       const far = Math.hypot(px, py, pz);
@@ -1364,6 +1364,8 @@ export class BlowBody {
   }
 
   private isBare = false;
+  /** How far the empty hand has closed (0..1). */
+  private clenched = 0;
   /** It strikes with the empty hand. */
   get bare(): boolean {
     return this.isBare;
@@ -1377,6 +1379,7 @@ export class BlowBody {
   take(motion: string): void {
     this.holds(ROWS.get(motion)?.plan.bare === true);
     this.x.set(this.bare ? FISTS_ROW : READY_ROW);
+    this.clenched = 0;
     this.dx.fill(0);
     const { bones, x } = this;
     this.root.getWorldQuaternion(rootTurn);
@@ -1746,7 +1749,7 @@ export class BlowBody {
     this.rolls(p);
     setWorldRotation(fist, p);
     fist.getWorldPosition(this.held).sub(here).applyQuaternion(q.copy(rootTurn).invert());
-    if (this.isBare) this.fingers.close();
+    if (this.isBare) this.fingers.close(this.clenched);
     fist.updateMatrixWorld(true);
   }
 

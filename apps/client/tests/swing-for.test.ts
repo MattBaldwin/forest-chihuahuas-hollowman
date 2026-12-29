@@ -11,7 +11,7 @@ describe('swingFor (#310)', () => {
   });
 
   it('names none for a move without a swing, an unknown moveset, or no move', () => {
-    expect(swingFor(content, 'moveset.club:HEAVY', 0)).toBeUndefined();
+    expect(swingFor(content, 'moveset.heavy-two-handed:HEAVY', 0)).toBeUndefined();
     expect(swingFor(content, 'moveset.nope:LIGHT', 0)).toBeUndefined();
     expect(swingFor(content, undefined, 0)).toBeUndefined();
   });

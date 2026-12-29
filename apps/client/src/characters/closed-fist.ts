@@ -50,11 +50,12 @@ export class ClosedFist {
     body.updateWorldMatrix(true, true);
   }
 
-  /** After whatever posed the body. */
-  close(): void {
+  /** After whatever posed the body: closed by this `share` (0..1). */
+  close(share: number): void {
     for (let i = 0; i < this.joints.length; i++) {
       const { bone, closed } = this.joints[i]!;
-      bone.quaternion.copy(closed);
+      if (share < 1) bone.quaternion.slerp(closed, share);
+      else bone.quaternion.copy(closed);
     }
   }
 }
