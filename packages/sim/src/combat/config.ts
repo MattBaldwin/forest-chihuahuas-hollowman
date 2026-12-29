@@ -6,6 +6,8 @@
 export interface CombatConfig {
   /** Moveset used with nothing in the main hand, or with a main-hand item that has none. */
   readonly unarmedMoveset: string;
+  /** Moveset of a player's empty hands (#310). */
+  readonly bareHandsMoveset: string;
   /** A player's maximum health. */
   readonly playerHealthMax: number;
 
@@ -66,6 +68,7 @@ export interface CombatConfig {
 
 export const DEFAULT_COMBAT: CombatConfig = {
   unarmedMoveset: 'moveset.unarmed',
+  bareHandsMoveset: 'moveset.fists',
   playerHealthMax: 100,
 
   attackMoveFactor: 0.4,

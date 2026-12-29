@@ -674,7 +674,7 @@ export class CharacterView {
     if (metres === this.weaponLength) return;
     this.weaponLength = metres;
     if (metres > 0) this.swings?.setWeapon(metres);
-    if (this.blows && metres > 0) this.blows.length = metres;
+    if (this.blows && metres > 0) this.blows.stick = metres;
   }
 
   /** It strikes with its claws: they reach a little past the fist. */
@@ -724,14 +724,15 @@ export class CharacterView {
     return true;
   }
 
-  /** The held weapon, `along` from the fist (0) to its tip (1), in the world; false without one. */
+  /** The held weapon, or the fist it strikes with, from the palm (0) to its end (1), in the world; false without one. */
   weaponAt(along: number, out: Vector3): boolean {
     const { weaponGrip: grip, weaponHand: hand } = this;
-    if (!grip || !hand || this.weaponLength <= 0) return false;
+    const bare = this.weaponLength <= 0;
+    if (!grip || !hand || (bare && !(this.blows?.active && this.blows.bare))) return false;
     hand.updateWorldMatrix(true, false);
     out.copy(grip.point).applyMatrix4(hand.matrixWorld);
-    weaponAxis.copy(grip.axis).transformDirection(hand.matrixWorld);
-    out.addScaledVector(weaponAxis, along * this.weaponLength);
+    weaponAxis.copy(bare ? grip.along : grip.axis).transformDirection(hand.matrixWorld);
+    out.addScaledVector(weaponAxis, along * (bare ? this.blows!.length : this.weaponLength));
     return true;
   }
 
@@ -1073,16 +1074,16 @@ export class CharacterView {
     const layer = this.updateCombatLayer(input, dt, real);
     const b =
       this.blows && !this.blows.active && CharacterView.fromTheFeet ? this.swings?.blow : null;
-    if (b && this.weaponLength > 0 && this.posed && this.blows!.isNew(b)) {
+    if (b && this.strikesWhole(b.motion) && this.posed && this.blows!.isNew(b)) {
       // It sets off from the body as it was drawn, whatever drew it; what a hit bends it by is still
       // to come on top.
       this.jolt?.without();
-      this.blows!.take();
+      this.blows!.take(b.motion);
       this.joins.look();
     }
     const blow = this.swings?.blow;
     const fromTheFeet =
-      CharacterView.fromTheFeet && this.weaponLength > 0 && !!blow && BlowBody.knows(blow.motion);
+      CharacterView.fromTheFeet && !!blow && this.strikesWhole(blow.motion);
     const surge = this.swings?.lead(dt, !fromTheFeet) ?? 0;
     // On the move, the pause is the upper body's: the sim keeps carrying the body, and legs that
     // stopped would be dragged along (#310).
@@ -1338,7 +1339,12 @@ export class CharacterView {
     this.settleOnGround(input, dt, real, layer, airborne);
   }
 
-  /** Its blows with a stick, posed whole; false while something else has the body. */
+  /** The whole body has a way of its own for this blow, with what it holds. */
+  private strikesWhole(motion: string): boolean {
+    return BlowBody.knows(motion) && (this.weaponLength > 0 || BlowBody.isBare(motion));
+  }
+
+  /** Its blows with a stick or its fists, posed whole; false while something else has the body. */
   private strikeFromTheFeet(input: LocomotionInput, dt: number, real: number): boolean {
     const { blows, swings } = this;
     if (!blows || !swings) return false;
@@ -1348,7 +1354,7 @@ export class CharacterView {
     const owes = this.due !== null && blows.goesOnRound;
     const free =
       CharacterView.fromTheFeet &&
-      this.weaponLength > 0 &&
+      (this.weaponLength > 0 || blows.bare || BlowBody.isBare(swings.blow?.motion)) &&
       input.mode !== 'AIRBORNE' &&
       (action === 'NONE' ||
         action === 'LIGHT_ATTACK' ||

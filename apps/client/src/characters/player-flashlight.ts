@@ -54,8 +54,8 @@ export class PlayerFlashlight {
     if (body) this.hold.bind(body, this.side);
   }
 
-  /** The hand it is in: the left while the right one holds a weapon (#310). */
-  side: HoldSide = 'R';
+  /** The hand it is in: the right one is for striking, with a weapon or without (#310). */
+  side: HoldSide = 'L';
 
   /**
    * After the character's animation update: pose the hold and aim the light. `root` is the

@@ -801,6 +801,7 @@ export function createSim(options: SimOptions): Sim {
     content,
     config.combat.unarmedMoveset,
     config.equipment.statRules.ATTACK_SPEED.base,
+    config.combat.bareHandsMoveset,
   );
   const terrain = prebuilt?.terrain ?? (options.world ? new TerrainQueries(options.world) : null);
   const deepWaterAt =
