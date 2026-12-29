@@ -56,6 +56,7 @@ import { TrialPlayer } from './player';
 import type { CameraCollider } from '../../camera/camera-collider';
 import {
   type Block,
+  Front,
   GroundCollider,
   Rise,
   type Going,
@@ -67,6 +68,7 @@ import {
   STAND_OFF,
 } from './boom';
 import { type Hold, Openings, UPRIGHT } from './openings';
+import { Through } from './through';
 import {
   broadleaf,
   clover,
@@ -87,7 +89,7 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear } from './flag';
+import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear, trunkWay } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree, GIRTH } from './grove';
 import { Spots } from './near';
@@ -252,7 +254,9 @@ export class LookTrial {
     T.ltShade.value = moonShadowExtent + 10;
     this.player = player;
     this.root.name = 'look-trial';
-    this.root.add(this.plants.root);
+    this.through = new Through(this.plants);
+    this.root.add(this.plants.root, this.through.root);
+    if (trunkWay() === 'fade') this.openings.fades = 0.15;
     // Low has no shader program to spare: it keeps the game's own cone.
     if (quality.level !== 'LOW') {
       this.air = new LitAir();
@@ -700,7 +704,7 @@ export class LookTrial {
     const all = grove();
     for (const t of all) {
       kinds[t.kind]!.at.push(t);
-      this.openings.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
+      if (trunkWay() !== 'front') this.openings.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
     }
     for (const k of kinds) {
       yield;
@@ -785,6 +789,7 @@ export class LookTrial {
     this.trunks = all;
   }
 
+  private readonly through: Through;
   private readonly mounds: Mound[] = [];
   private readonly poles: Block[] = [];
   private readonly openings = new Openings();
@@ -1559,7 +1564,14 @@ export class LookTrial {
    * is known.
    */
   boom(world: CameraCollider): CameraCollider {
-    return new GroundCollider(this.stamped ? null : world, drawnHeight, undefined, this.mounds);
+    const front = trunkWay() === 'front' ? new Front(this.stems()) : null;
+    return new GroundCollider(
+      this.stamped ? null : world,
+      drawnHeight,
+      undefined,
+      this.mounds,
+      front,
+    );
   }
 
   /** The trunks that count for the shoulder. */
@@ -1722,12 +1734,14 @@ export class LookTrial {
         follows ? T.ltWho.value : undefined,
         halfAcross(camera),
         foe && follows ? scratchFoe.set(foe.x, drawnHeight(foe.x, foe.z) + 1.1, foe.z) : null,
+        T.ltShadeless.value,
       );
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
       this.plants.others = this.others(camera.position);
     }
     this.plants.update(camera, T.ltTime.value);
+    if (this.openings.fades) this.through.update(this.openings.seen, camera.position);
   }
   private counted = Infinity;
 

@@ -302,9 +302,19 @@ export function broadleaf(s: BroadleafSpec, detail: TreeDetail = 0): TreeModel {
   const fork = s.clear + (s.height - s.clear) * 0.3;
   const stops: TubeStop[] = [];
   // Wood takes the crown's shade as it goes in: lit bark among dark leaves looks cut off.
-  const within = c(s.colors.dark).lerp(c(s.colors.mid), 0.5).multiplyScalar(1.1);
+  // Bark in green shade, not green: under the tree, with its leaves out of the way, one sees both.
+  const within = c(s.colors.dark)
+    .lerp(c(s.colors.mid), 0.5)
+    .multiplyScalar(1.1)
+    .lerp(top.clone().multiplyScalar(0.42), 0.55);
   const inCrown = (y: number) =>
     0.78 * Math.min(1, Math.max(0, (y - s.clear * 0.72) / (s.clear * 0.34)));
+  const barkAt = (y: number) =>
+    foot
+      .clone()
+      .lerp(body, Math.min(1, Math.max(0, y) / 1.6))
+      .lerp(top, Math.min(1, (Math.max(0, y) / s.height) * 1.3))
+      .lerp(within, inCrown(y));
   const heights = [-1, 0, 0.12, 0.28, 0.5, 0.85, 1.4, 2.2, 3.2];
   for (let y = 4.4; y < fork; y += 1.3) heights.push(y);
   heights.push(fork);
@@ -318,11 +328,7 @@ export function broadleaf(s: BroadleafSpec, detail: TreeDetail = 0): TreeModel {
     stops.push({
       at: centre(y),
       radius: s.girth * (1.12 - 0.72 * t) * thin,
-      color: foot
-        .clone()
-        .lerp(body, Math.min(1, Math.max(0, y) / 1.6))
-        .lerp(top, Math.min(1, t * 1.3))
-        .lerp(within, inCrown(y)),
+      color: barkAt(y),
     });
   }
   const swell = (y: number) => Math.exp(-Math.max(0, y) * 2.3) * flare;
@@ -335,7 +341,8 @@ export function broadleaf(s: BroadleafSpec, detail: TreeDetail = 0): TreeModel {
       const root = Math.max(0, Math.cos(a * roots + phase + Math.sin(a * 2 + phase) * 0.7));
       return 1 + swell(y) * (0.32 + 1.25 * root * root) + 0.045 * Math.sin(a * 7 + phase + y * 0.8);
     },
-    3,
+    // Twice round, whole, at the bark's scale (0.62): no seam.
+    2 / 0.62,
   );
   // The masses: one crowning the tree, the rest spiralling round it, larger low down.
   const puffs: Puff[] = [];
@@ -373,19 +380,29 @@ export function broadleaf(s: BroadleafSpec, detail: TreeDetail = 0): TreeModel {
     const mid = from.clone().lerp(to, 0.5);
     mid.y -= from.distanceTo(to) * 0.1;
     const r0 = s.girth * 0.42;
-    const bough = boughOf(from.y, to);
-    const limb = [0, 0.33, 0.66, 1].map((t) => ({
+    const bough = boughOf(from.y, to, true);
+    // It widens into the trunk and has the trunk's own colour there: a pipe stuck into the bark
+    // looks sawn off below.
+    const root = barkAt(from.y);
+    const thick = (t: number) => r0 * (1 - 0.75 * t + 0.7 * Math.max(0, 1 - t / 0.3) ** 2);
+    const limb = (detail ? [0, 0.33, 0.66, 1] : [0, 0.13, 0.33, 0.66, 1]).map((t) => ({
       at: from
         .clone()
         .multiplyScalar((1 - t) ** 2)
         .addScaledVector(mid, 2 * t * (1 - t))
         .addScaledVector(to, t * t),
-      radius: r0 * (1 - 0.75 * t),
-      color: top.clone().lerp(within, Math.max(0.6, inCrown(from.y + (to.y - from.y) * t))),
-      wind: r0 * (1 - 0.75 * t),
+      radius: thick(t),
+      color: root.clone().lerp(within, Math.min(1, t * 2.2)),
+      wind: thick(t),
       bough,
     }));
-    tube(wood, detail < 2 ? limb : [limb[0]!, limb[3]!], [7, 4, 3, 3][detail]!, undefined, 1);
+    tube(
+      wood,
+      detail < 2 ? limb : [limb[0]!, limb.at(-1)!],
+      [7, 4, 3, 3][detail]!,
+      undefined,
+      1 / 0.62,
+    );
   }
   crown(
     leaves,
@@ -773,7 +790,9 @@ function skirts(boughs: readonly Bough[], s: ConiferSpec): BufferGeometry {
     const ring = Array.from({ length: sides }, (_, i) => {
       const a = (i / sides) * 6.283 + k;
       const near = own.reduce((x, q) => (Math.cos(q.a - a) > Math.cos(x.a - a) ? q : x));
-      const r = near.len * (i % 2 ? 0.95 : 0.7);
+      // Its top is a mere spire: under a low sun a broad one lays a round patch of shade tens of
+      // metres off, with nothing near that could have thrown it.
+      const r = near.len * (i % 2 ? 0.95 : 0.7) * (k === rows - 1 ? 0.4 : 1);
       // Ragged: a level rim would draw a level line across the trunk.
       const hem = y + ((s.height - s.clear) / rows) * (0.3 + 0.55 * Math.sin(i * 2.6 + k * 1.7));
       return b.vertex(V(Math.cos(a) * r, hem, Math.sin(a) * r), up, white, SOLID.u, SOLID.v);
@@ -974,7 +993,8 @@ export function fern(
       const mid = rib(t);
       for (const j of across) {
         const p = mid.clone().addScaledVector(side, j * len * 0.27);
-        p.y -= Math.abs(j) * len * 0.07;
+        // Deep enough that one half always turns to whoever looks along it: flat, it was a bright line.
+        p.y -= Math.abs(j) * len * 0.13;
         const n = V(0, 1, 0)
           .addScaledVector(out, 0.45)
           .addScaledVector(side, j * 0.35)
@@ -1160,8 +1180,8 @@ export function spike(
     const shape: readonly (readonly [along: number, wide: number, light: number])[] = detail
       ? [
           // Every bell is there, each as plain as can be: with half of them it was another flower.
-          [0, 0.2, 0.7],
-          [1, 0.46, 1.05],
+          [0, 0.2, 0.72],
+          [1, 0.46, 1.12],
         ]
       : [
           [0, 0.1, 0.5],
@@ -1177,7 +1197,8 @@ export function spike(
       shape.map(([k, wide, light], n) => ({
         at: at(k),
         radius: long * wide,
-        color: n ? color.clone().multiplyScalar(light) : green,
+        // On so plain a bell the cup's green would run half way down and dull it.
+        color: n || detail ? color.clone().multiplyScalar(light) : green,
         wind: 0.6 * t,
       })),
       detail ? 4 : 10,

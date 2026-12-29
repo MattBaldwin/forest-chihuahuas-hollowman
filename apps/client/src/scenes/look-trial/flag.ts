@@ -42,6 +42,15 @@ export const farTrees = (search = pageSearch()): boolean =>
 export const overShoulder = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('shoulder') === 'over';
 
+/**
+ * `&trunks=front|fade`: two ways past a tree between the camera and the player, to choose from. The
+ * camera comes in front of it, or the whole tree fades.
+ */
+export const trunkWay = (search = pageSearch()): 'front' | 'fade' | null => {
+  const way = new URLSearchParams(search).get('trunks');
+  return way === 'front' || way === 'fade' ? way : null;
+};
+
 export function lookTrial(
   search: string,
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',

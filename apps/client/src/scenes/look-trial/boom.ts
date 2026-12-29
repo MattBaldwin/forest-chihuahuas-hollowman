@@ -99,6 +99,86 @@ const ASIDE_NEAR = 0.3;
 /** As near as it goes, as the logarithm of what it wants over what it has. */
 const CLOSEST = 0.75;
 
+/** The lens stays this far before a trunk's bark (m), which counts this much broader than it is. */
+const BEFORE = 0.35;
+const BROADER = 0.5;
+/** Nearer than this to the player it never comes (m). */
+const NEAREST = 0.9;
+/** It looks this far ahead (s), in so many parts, */
+const SEES = 1.1;
+const PARTS = 14;
+/** so that it comes in no quicker than this (logarithm of the distance, 1/s) and is there in time */
+const GENTLY = 2.4;
+/** with this much to spare (s): it follows a little behind. */
+const SPARE = 0.24;
+/** What only sweeps past the player this quickly (s) is let by, */
+const SWEEPS = 0.2;
+/** unless it does so this near the lens (m). */
+const WALL = 0.5;
+
+/**
+ * How long the boom may be so that no trunk stands between its end and the player: the camera
+ * comes in front of it. It goes by where the player will be, so it starts early and never jumps.
+ */
+export class Front {
+  private readonly blocks: readonly Block[];
+  private readonly was = { x: 0, z: 0, yaw: 0, time: Number.NEGATIVE_INFINITY };
+  private readonly pace = { x: 0, z: 0, yaw: 0 };
+  constructor(blocks: readonly Block[]) {
+    this.blocks = blocks;
+  }
+
+  /** From the pivot at `x`, `z`, along (`dx`, `dz`), whose length is how level the boom lies. */
+  boom(x: number, z: number, dx: number, dz: number, want: number, now: number): number {
+    const { was, pace } = this;
+    const passed = now - was.time;
+    const yaw = Math.atan2(dx, dz);
+    if (!(passed >= 0 && passed < GAP)) pace.x = pace.z = pace.yaw = 0;
+    else if (passed > 0) {
+      const k = Math.min(1, passed / 0.12);
+      const turn = Math.atan2(Math.sin(yaw - was.yaw), Math.cos(yaw - was.yaw));
+      pace.x += ((x - was.x) / passed - pace.x) * k;
+      pace.z += ((z - was.z) / passed - pace.z) * k;
+      pace.yaw += (turn / passed - pace.yaw) * k;
+    }
+    if (passed !== 0) [was.x, was.z, was.yaw, was.time] = [x, z, yaw, now];
+    const level = Math.max(0.2, Math.hypot(dx, dz));
+    const reach = want + 2 + Math.hypot(pace.x, pace.z) * SEES;
+    let inward = 0;
+    for (const b of this.blocks) {
+      if (Math.hypot(b.x - x, b.z - z) > reach) continue;
+      const ends = Array.from({ length: PARTS + 1 }, (_, i) => {
+        const by = (SEES * i) / PARTS;
+        return this.end(b, x + pace.x * by, z + pace.z * by, yaw + pace.yaw * by, want * level);
+      });
+      // From when to when it is in the way.
+      const first = ends.findIndex((e) => e < Infinity);
+      if (first < 0) continue;
+      const wall = ends.some((e) => e < Infinity && e > want * level - WALL - BEFORE);
+      const after = ends.findIndex((e, i) => i > first && e === Infinity);
+      const brief = after > 0 && ((after - first) * SEES) / PARTS <= SWEEPS;
+      if (first > 0 && brief && !wall) continue;
+      ends.forEach((e, i) => {
+        if (e === Infinity) return;
+        const wait = Math.max(0, (SEES * i) / PARTS - SPARE);
+        inward = Math.max(inward, Math.log(want / Math.max(NEAREST, e / level)) - GENTLY * wait);
+      });
+    }
+    return want * Math.exp(-Math.max(0, inward));
+  }
+
+  /** How far along the ground the lens may be from the player, or Infinity if nothing is there. */
+  private end(b: Block, x: number, z: number, yaw: number, far: number): number {
+    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    const [ax, az] = [b.x - x, b.z - z];
+    const r = b.r + BROADER;
+    const [on, off] = [ax * sin + az * cos, Math.abs(ax * cos - az * sin)];
+    if (off >= r || on <= 0) return Infinity;
+    const bark = on - Math.sqrt(r * r - off * off);
+    return bark - BEFORE < far ? Math.max(0, bark - BEFORE) : Infinity;
+  }
+}
+
 /**
  * The trial's drawn ground, and `world`: the game's own collider where the ordinary world lies
  * underneath, or null where that world is this very place. Its tents and ground would then be there
@@ -112,6 +192,7 @@ export class GroundCollider implements CameraCollider {
   private readonly ground: (x: number, z: number) => number;
   private readonly clock: () => number;
   private readonly mounds: readonly Mound[];
+  private readonly front: Front | null;
   /** How far in the camera is, as the logarithm of what it wants over what it has, and how fast. */
   private inward = 0;
   private speed = 0;
@@ -123,7 +204,9 @@ export class GroundCollider implements CameraCollider {
     ground: (x: number, z: number) => number,
     clock: () => number = () => T.ltTime.value,
     mounds: readonly Mound[] = [],
+    front: Front | null = null,
   ) {
+    this.front = front;
     this.mounds = mounds;
     this.ground = ground;
     this.clock = clock;
@@ -146,7 +229,9 @@ export class GroundCollider implements CameraCollider {
       const side = maxDist * (1 - (1 - ASIDE_NEAR) * near);
       return near > 0 ? Math.min(side, hit ?? side) : hit;
     }
-    const boom = this.eased(maxDist, boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist));
+    const clear = this.front?.boom(ox, oz, dx, dz, maxDist, this.clock()) ?? maxDist;
+    const over = boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist);
+    const boom = this.eased(maxDist, Math.min(clear, over));
     return boom < maxDist ? Math.min(boom, hit ?? boom) : hit;
   }
 

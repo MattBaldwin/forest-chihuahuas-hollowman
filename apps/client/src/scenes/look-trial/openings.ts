@@ -102,6 +102,10 @@ interface Thing {
  * the line for going, so nobody can stand on one and see it flicker.
  */
 export class Openings {
+  /** Trees fade as one thing (`Through`), this quickly (s): the forest leaves them out at once. */
+  fades = 0;
+  /** Those that do now, and how much of each is left. */
+  readonly seen: { x: number; z: number; keep: number }[] = [];
   private readonly squares = new Map<string, Thing[]>();
   private readonly near = new Set<Thing>();
   private readonly eye = { x: Infinity, z: 0 };
@@ -262,6 +266,7 @@ export class Openings {
     who?: Eye,
     view = VIEW,
     foe: Eye | null = null,
+    shade?: readonly Vector3[],
   ): void {
     this.foe = foe;
     const jumped = !(Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) < JUMP);
@@ -288,7 +293,9 @@ export class Openings {
       const beside = who ? besideOf(t, eye, who) : 0;
       const leaves = t.tree && beside > t.beside;
       t.beside = beside;
-      const ahead = unseen ? AHEAD : leaves && off > 0.25 ? 0 : edge ? EDGE : t.tree ? MID : 0;
+      const fades = t.bark > 0 && this.fades > 0;
+      const soon = fades ? this.fades : MID;
+      const ahead = unseen ? AHEAD : leaves && off > 0.25 ? 0 : edge ? EDGE : t.tree ? soon : 0;
       if (who)
         for (let s = 1; s <= 4 && ahead; s++) {
           const by = (ahead * s) / 4;
@@ -304,7 +311,7 @@ export class Openings {
       const may = !t.tree || !who || unseen || jumped || off > t.well;
       if (t.going && may && time - t.clear >= CLEAR) [t.going, t.back] = [false, time];
       else if (!t.going && hides && (unseen || time - t.back >= STAYS)) t.going = true;
-      const step = unseen ? 1 : Math.min(1, passed / TAKES);
+      const step = unseen ? 1 : Math.min(1, passed / (fades ? this.fades : TAKES));
       t.keep = Math.min(1, Math.max(0, t.keep + (t.going ? -step : step)));
       if (!t.going && t.keep === 1 && time - t.back >= STAYS) {
         this.near.delete(t);
@@ -313,10 +320,15 @@ export class Openings {
     const open = [...this.near]
       .filter((t) => t.keep < 1)
       .sort((a, b) => a.keep - b.keep || a.outside(eye, who) - b.outside(eye, who));
+    this.seen.length = 0;
     out.forEach((v, n) => {
       const t = open[n];
-      if (t) v.set(t.x, t.z, t.keep);
+      const whole = !!t && t.bark > 0 && this.fades > 0;
+      if (t) v.set(t.x, t.z, whole ? 0 : t.keep);
       else v.set(1e6, 1e6, 1);
+      // Its shadow stays: the tree is still there.
+      shade?.[n]?.set(whole ? 1e6 : v.x, whole ? 1e6 : v.y, whole ? 1 : v.z);
+      if (whole) this.seen.push({ x: t.x, z: t.z, keep: t.keep });
     });
   }
 }
