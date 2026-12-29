@@ -146,7 +146,11 @@ for (const [orientation, viewport] of [
       expect(xp.y + xp.height).toBeLessThan(viewport.height * 0.35);
       // The reticle sits where the camera looks (#273): in the middle sideways; upright, just
       // under the horizon, about 42% of the way down, above the player's head.
-      const reticle = await page.getByTestId('reticle').boundingBox();
+      // Its place, drawn or not (#397: on touch with empty hands and nothing to use it is hidden).
+      const reticle = await page.getByTestId('reticle').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      });
       expect(reticle).not.toBeNull();
       const at = (reticle!.y + reticle!.height / 2) / viewport.height;
       if (orientation === 'PORTRAIT') {

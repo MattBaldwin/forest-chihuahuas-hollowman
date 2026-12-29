@@ -122,6 +122,7 @@ import {
 } from './traces';
 import { SCRIPT, setScript, T } from './uniforms';
 import { PLAYABLE_BUILD } from '../../net/playable-build';
+import type { SightShapes } from '../foe-sight';
 
 /**
  * Lush late summer: rich greens, warm where the sun lands and blue-green where it doesn't. A plant
@@ -1747,6 +1748,25 @@ export class LookTrial {
    * The camera's collider, which then keeps above the trial's ground and tents. Ask once `stamped`
    * is known.
    */
+  /**
+   * What can hide a foe from the camera (#397 blind review: the enemy diamond on a lantern's
+   * roof, its enemy behind it): the lanterns' heads, the trunks the camera keeps off, the tents
+   * and huts. Candles are too small to hide anyone.
+   */
+  sightShapes(): SightShapes {
+    return {
+      balls: this.lanterns
+        .filter((l) => l.power === undefined)
+        .map((l) => ({ x: l.x, y: l.y, z: l.z, r: LANTERN_HEAD })),
+      columns: [
+        ...this.trunks
+          .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
+          .filter((t) => t.r > 0.12),
+        ...this.slabs.filter((b) => b.h > BIG_HIGH).flatMap(columnsOf),
+      ],
+    };
+  }
+
   boom(world: CameraCollider): CameraCollider {
     return new GroundCollider(this.stamped ? null : world, drawnHeight, undefined, this.mounds);
   }
@@ -2026,6 +2046,9 @@ export class LookTrial {
     this.root.removeFromParent();
   }
 }
+/** A lantern's head as a ball that hides what is behind it, metres (agent's choice, #397). */
+const LANTERN_HEAD = 0.3;
+
 /** A candle's light, against a lantern's. */
 const CANDLE = 0.22;
 const scratch = new Color();
@@ -2091,3 +2114,26 @@ const BEAM = {
   intensity: DEFAULT_LOOK.flashlight.intensity,
   upright: DEFAULT_LOOK.flashlight.upright.intensity,
 };
+
+/** As tall as `isBig` takes a tent or hut to be (m). */
+const BIG_HIGH = 1.15;
+
+/**
+ * A tent or hut as upright columns, for what hides a foe from the camera (#397): a row along its
+ * length, as main's `rowOf` made them. The playable keeps them as slabs (#412), widened by
+ * `STAND_OFF` when they stand higher than a head.
+ */
+function columnsOf(b: Slab): { x: number; z: number; r: number; top: number }[] {
+  const off = b.h > HEAD_HIGH ? STAND_OFF : 0;
+  const [w, d] = [b.w - off, b.d - off];
+  const r = Math.min(w, d) * (b.h > HEAD_HIGH ? 0.5 : 1);
+  const line = (half: number) => {
+    const n = Math.max(0, Math.ceil((half - r) / (r * 0.8)));
+    return Array.from({ length: 2 * n + 1 }, (_, i) => (n ? ((half - r) * (i - n)) / n : 0));
+  };
+  const [cos, sin] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  const top = drawnHeight(b.x, b.z) + b.h;
+  return line(w).flatMap((a) =>
+    line(d).map((c) => ({ x: b.x + a * cos + c * sin, z: b.z - a * sin + c * cos, r, top })),
+  );
+}

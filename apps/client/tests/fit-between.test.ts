@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIT_GAP, fitBetween, type Box } from '../src/ui/screens/downed/fit-between';
+import { FIT_GAP, fitBetween, type Box, underCards } from '../src/ui/screens/downed/fit-between';
 
 describe('"You\'re down" keeps clear of the cards beside it (#296 round 9)', () => {
   // Safari's iPhone 13 sideways, 750 x 342: the card centred at 420 wide reached the clock.
@@ -50,5 +50,34 @@ describe('"You\'re down" keeps clear of the cards beside it (#296 round 9)', () 
     const spot = fitBetween(woke, [right], 390)!;
     expect(spot.left).toBeGreaterThanOrEqual(FIT_GAP);
     expect(spot.left + spot.width).toBeLessThanOrEqual(390 - FIT_GAP);
+  });
+});
+
+describe('underCards: the guide card at the left, under what it would cover (#397 blind review)', () => {
+  const card = { left: 24, top: 20, right: 420, bottom: 64 };
+  it('stays where it is while it covers nothing', () => {
+    expect(underCards(card, [{ left: 680, top: 20, right: 820, bottom: 90 }])).toBeNull();
+  });
+  it('steps down under the health card, keeping its left edge', () => {
+    expect(underCards(card, [{ left: 40, top: 16, right: 300, bottom: 92 }])).toBe(92 + FIT_GAP);
+  });
+  it('and under each card or button it would then cover', () => {
+    const health = { left: 40, top: 16, right: 300, bottom: 92 };
+    const chip = { left: 40, top: 96, right: 200, bottom: 130 };
+    expect(underCards(card, [health, chip])).toBe(130 + FIT_GAP);
+  });
+});
+
+describe('fitBetween: even gaps beside a card that nearly touches (#397 blind review)', () => {
+  it('centres the teammate row between the health card and the clock (10 sideways)', () => {
+    const row = { left: 212, top: 20, right: 632, bottom: 64 };
+    const health = { left: 25, top: 24, right: 211, bottom: 66 };
+    const clock = { left: 677, top: 24, right: 820, bottom: 86 };
+    const spot = fitBetween(row, [health, clock], 844)!;
+    expect(spot).not.toBeNull();
+    const leftGap = spot.left - health.right;
+    const rightGap = clock.left - (spot.left + spot.width);
+    expect(leftGap).toBeGreaterThanOrEqual(FIT_GAP);
+    expect(Math.abs(leftGap - rightGap)).toBeLessThan(1);
   });
 });

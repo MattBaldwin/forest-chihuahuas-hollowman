@@ -23,6 +23,12 @@ const IOS_WEBGL = new URL('../../../tests/e2e/support/ios-webgl.ts', import.meta
 const { IOS_FLOAT_FILTERING_SCRIPT } = (await import(IOS_WEBGL)) as {
   IOS_FLOAT_FILTERING_SCRIPT: string;
 };
+/** Hides the frame-rate counter from the first frame on (a style rule, before the page runs). */
+const HIDE_COUNTER_SCRIPT = `document.addEventListener('DOMContentLoaded', () => {
+  const s = document.createElement('style');
+  s.textContent = '[data-testid="stats-overlay"] { display: none !important; }';
+  document.head.append(s);
+});`;
 // The PNG codec the asset pipeline already uses.
 const { PNG } = createRequire(
   new URL('../../../tools/optimize-assets/package.json', import.meta.url),
@@ -32,14 +38,14 @@ const args = process.argv.slice(2).filter((a) => a !== '--');
 const out = resolve(args[0] ?? 'owner-view-shots');
 const base = args[1] ?? 'http://localhost:5373';
 const only = args[2];
+const shots = process.env.SHOTS?.split(',').map((s) => s.trim().padStart(2, '0'));
+/** Whether shot `n` (two digits) is wanted. */
+const wanted = (n: string) => !shots || shots.includes(n);
 const onlyPhase = args[3]?.toUpperCase();
 /** The least median luma (0..255) of a frame under the trees at night, and the shots it holds for. */
 const NIGHT_MEDIAN = 15;
 const NIGHT_FOREST = /-night-(03|06|08)-/;
 const tooDark: string[] = [];
-const shots = process.env.SHOTS?.split(',').map((s) => s.trim().padStart(2, '0'));
-/** Whether shot `n` (two digits) is wanted. */
-const wanted = (n: string) => !shots || shots.includes(n);
 await mkdir(out, { recursive: true });
 
 const IPHONE_UA =
@@ -146,6 +152,9 @@ for (const [device, options] of Object.entries(DEVICES)) {
     const context = await browser.newContext(options);
     await context.addInitScript('window.__name = (f) => f; window.__FCH_FORCE_WARMUP__ = true;');
     await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
+    // The frame-rate counter (on by default in playable builds) is not what a review judges, and
+    // under software GL it reads "0 fps" in red (#397): hidden in every still.
+    await context.addInitScript(HIDE_COUNTER_SCRIPT);
     const page = await context.newPage();
     page.on('pageerror', (e) => console.error(`${device}-${phase}: ${e.message}`));
     const tag = `${device}-${phase.toLowerCase()}`;

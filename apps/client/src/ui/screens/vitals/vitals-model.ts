@@ -185,33 +185,46 @@ export function ringAbove(
 /** Room kept between the slash's point and a card over it, px. */
 export const RING_CARD_GAP = 6;
 
+/** How far round the ring the slash may turn off its true bearing first, then at most, degrees. */
+const HIT_TURNS_NEAR = [0, -10, 10, -20, 20, -30, 30, -40, 40] as const;
+const HIT_TURNS_FAR = [-50, 50, -60, 60, -70, 70, -80, 80, -90, 90] as const;
 /**
- * The hit mark (#337 review; #296 round 6: a cut wedge): one short tapered slash on the ring round (`cx`, `cy`), at `deg`
- * clockwise from up, its point out towards where the blow came from and its wide end towards the
- * aim point, as an SVG path in screen px. The ring is `HIT_RING` wide and above the aim point and
- * `below` deep under it, blending at the sides. Where the slash would cross `avoid` (the player,
- * when there is no room round them) or a HUD card in `cards` (#397 review) it turns round the
- * ring to the nearest clear place, 40 degrees at most; with none, no mark is drawn rather than one
- * over the body or under a card.
+ * How far out from the ring the slash may be drawn when the ring itself has no clear place
+ * (#397: on a small window the cards and the player can cover every place within 40 degrees),
+ * px; a little in as a last try.
+ */
+const HIT_PUSHES = [0, 20, 40, 64, -20] as const;
+
+type Rect = { left: number; top: number; right: number; bottom: number };
+
+/**
+ * The hit mark (#337 review; #296 round 6: a cut wedge): one short tapered slash on the ring round
+ * (`cx`, `cy`), at `deg` clockwise from up, its point out towards where the blow came from and its
+ * wide end towards the aim point, as an SVG path in screen px. The ring is `HIT_RING` wide and
+ * above the aim point and `below` deep under it, blending at the sides.
+ *
+ * A hit always shows its direction (#397: on the 640 × 360 spar page none was drawn at 45
+ * degrees). The slash keeps off `avoid` (the player) and the HUD's `cards`, and inside `screen`
+ * when given, trying in turn:
+ * - its own bearing, then up to 40 degrees round, at each on the ring or else further out;
+ * - then up to 90 degrees round;
+ * - and only then off the player alone, over a card rather than nowhere.
+ * With none of those (the player covering the whole screen), it is drawn on its bearing.
  */
 export function hitSlashPath(
   deg: number,
   cx: number,
   cy: number,
   below: number,
-  avoid: { left: number; top: number; right: number; bottom: number } | null = null,
+  avoid: Rect | null = null,
   above: number = HIT_RING,
-  cards: readonly { left: number; top: number; right: number; bottom: number }[] = [],
+  cards: readonly Rect[] = [],
+  screen: { width: number; height: number } | null = null,
 ): string {
   const PAD = 6;
-  const keepOff = avoid === null ? cards : [avoid, ...cards];
-  const inside = ([x, y]: readonly [number, number]) =>
-    keepOff.some(
-      (o) => x > o.left - PAD && x < o.right + PAD && y > o.top - PAD && y < o.bottom + PAD,
-    );
   const f = (p: readonly [number, number]) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
   const w = HIT_SLASH_WIDTH / 2;
-  for (const turn of [0, -10, 10, -20, 20, -30, 30, -40, 40]) {
+  const slash = (turn: number, push: number): [number, number][] => {
     const a = ((deg + turn) * Math.PI) / 180;
     const c = Math.cos(a);
     const ry = c >= 0 ? HIT_RING + (above - HIT_RING) * c : HIT_RING + (below - HIT_RING) * -c;
@@ -221,7 +234,7 @@ export function hitSlashPath(
     // Along the line out from the aim point, and across it.
     const ux = ox / len;
     const uy = oy / len;
-    const r0 = len - HIT_SLASH_LENGTH / 2;
+    const r0 = len + push - HIT_SLASH_LENGTH / 2;
     const at = (r: number, side: number): [number, number] => [
       cx + ux * r - uy * side,
       cy + uy * r + ux * side,
@@ -237,16 +250,39 @@ export function hitSlashPath(
       at(r0 + L * (t + HIT_NICK_LEAN), side * w * (1 - t - HIT_NICK_LEAN) * (1 - HIT_NICK_DEPTH)),
       edge(t + HIT_NICK_WIDTH, side),
     ];
-    const pts = [
+    return [
       at(r0, -w),
       ...HIT_NICKS.flatMap((t) => nick(t, -1)),
       at(r0 + L, 0),
       ...[...HIT_NICKS_FAR].reverse().flatMap((t) => nick(t, 1).reverse()),
       at(r0, w),
     ];
-    if (!pts.some(inside)) return `M ${pts.map(f).join(' L ')} Z`;
-  }
-  return '';
+  };
+  const clearOf = (keepOff: readonly Rect[]) => (pts: readonly [number, number][]) =>
+    pts.every(
+      ([x, y]) =>
+        (screen === null ||
+          (x >= PAD && y >= PAD && x <= screen.width - PAD && y <= screen.height - PAD)) &&
+        !keepOff.some(
+          (o) => x > o.left - PAD && x < o.right + PAD && y > o.top - PAD && y < o.bottom + PAD,
+        ),
+    );
+  const all = clearOf(avoid === null ? cards : [avoid, ...cards]);
+  const body = clearOf(avoid === null ? [] : [avoid]);
+  const tries: [readonly number[], (pts: readonly [number, number][]) => boolean][] = [
+    [HIT_TURNS_NEAR, all],
+    [HIT_TURNS_FAR, all],
+    [HIT_TURNS_NEAR, body],
+    [HIT_TURNS_FAR, body],
+  ];
+  // Nearest the true bearing first: at each turn, on the ring and then further out.
+  for (const [turns, clear] of tries)
+    for (const turn of turns)
+      for (const push of HIT_PUSHES) {
+        const pts = slash(turn, push);
+        if (clear(pts)) return `M ${pts.map(f).join(' L ')} Z`;
+      }
+  return `M ${slash(0, 0).map(f).join(' L ')} Z`;
 }
 
 /** A point on the ring at `deg` clockwise from up: `above` over, `below` under, blended. */

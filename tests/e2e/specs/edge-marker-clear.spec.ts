@@ -90,6 +90,8 @@ async function sweep(page: Page, cdp: CDPSession, what: string, down = 0) {
   const found: Overlap[] = [];
   let seen = 0;
   const edges = new Set<string>();
+  const sides = new Set<string>();
+  let highest = Infinity;
   const size = page.viewportSize()!;
   const x0 = size.width * 0.72;
   const y0 = size.height * 0.35;
@@ -121,6 +123,12 @@ async function sweep(page: Page, cdp: CDPSession, what: string, down = 0) {
                 ? 'left'
                 : 'right';
         edges.add(edge);
+        // Which half of the screen, and how high (#397 blind review: 24 px from the controls
+        // leaves no room on the right edge sideways, so a marker to the right goes to the
+        // bottom edge right of centre; upright, the cards fill the top band while the guide
+        // shows, so what is ahead and above rises up a side to just under them).
+        sides.add(cx < size.width / 2 ? 'left' : 'right');
+        highest = Math.min(highest, cy);
       }
       for (const p of m.parts) {
         for (const b of view.buttons)
@@ -142,7 +150,7 @@ async function sweep(page: Page, cdp: CDPSession, what: string, down = 0) {
   note(
     `${what}: ${seen} edge markers seen on ${[...edges].join(', ')}, ${found.length} overlaps ${JSON.stringify(found.slice(0, 8))}`,
   );
-  return { found, seen, edges };
+  return { found, seen, edges, sides, highest };
 }
 
 const RUNS = [
@@ -154,7 +162,8 @@ for (const [what, viewport] of RUNS) {
   test(`edge markers and their labels stay clear of every touch button, ${what} (#393)`, async ({
     browser,
   }) => {
-    test.setTimeout(300_000);
+    // Two sweeps of 60 drags, each read after three frames: nearly 300 s on a slow machine.
+    test.setTimeout(480_000);
     const context = await browser.newContext({
       viewport,
       hasTouch: true,
@@ -190,16 +199,17 @@ for (const [what, viewport] of RUNS) {
       await touch('touchEnd', sy);
       await expect(page.locator('[data-edge]').first()).toBeAttached({ timeout: 20_000 });
       const result = await sweep(page, cdp, what);
-      expect([...result.edges].sort(), 'the marker visited both sides').toEqual(
+      expect([...result.sides].sort(), 'the marker visited both sides').toEqual(
         expect.arrayContaining(['left', 'right']),
       );
       expect(result.seen, 'markers reached the edges').toBeGreaterThan(5);
       expect(result.found, 'nothing on the edge under a button').toEqual([]);
       // Looking down (the drags pitch the camera to its lowest within a few steps), round again.
       const low = await sweep(page, cdp, `${what}, looking down`, 6);
-      // Upright the crate ahead leaves by the top; sideways the wide view keeps it on the sides.
+      // Upright the crate ahead leaves upward: by the top edge, or, while the cards fill the top
+      // band, high on a side just under them. Sideways the wide view keeps it on the sides.
       if (what === 'upright')
-        expect(low.edges.has('top'), 'a marker left by the top edge').toBe(true);
+        expect(low.highest, 'a marker left upward').toBeLessThan(viewport.height * 0.3);
       expect(low.found, 'nothing on the top edge under a card').toEqual([]);
     } finally {
       await context.close();

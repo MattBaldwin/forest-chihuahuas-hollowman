@@ -1,6 +1,10 @@
 import type { Mesh, MeshBasicMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
-import { createTargetMarker, THROUGH_MAX_RADIUS } from '../src/scenes/gathering/target-marker';
+import {
+  createTargetMarker,
+  ringMeetsPlayer,
+  THROUGH_MAX_RADIUS,
+} from '../src/scenes/gathering/target-marker';
 
 const through = (mesh: Mesh) => mesh.getObjectByName('interact-target-marker-through') as Mesh;
 
@@ -28,6 +32,28 @@ describe('the target ring over ferns (#397 review: the pale band round the fire)
     marker.update({ x: 3, z: 1, radius: 0.1 }, 16);
     expect(through(marker.mesh).visible).toBe(true);
     marker.dispose();
+  });
+
+  it('never draws the copy while the ring meets the player on screen; the ring itself stays (#397)', () => {
+    const marker = createTargetMarker(() => 0);
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 0, true);
+    expect(marker.mesh.visible).toBe(true);
+    expect(through(marker.mesh).visible).toBe(false);
+    // Stepped clear of it: the copy is back.
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 16, false);
+    expect(through(marker.mesh).visible).toBe(true);
+    marker.dispose();
+  });
+
+  it('the ring meets the player when their drawn boxes meet, within a few px', () => {
+    const player = { left: 170, top: 300, right: 220, bottom: 480 };
+    // A stick at the player's feet, one in front of them, one beside them and one well clear.
+    expect(ringMeetsPlayer({ x: 195, y: 470, rx: 30, ry: 10 }, player)).toBe(true);
+    expect(ringMeetsPlayer({ x: 195, y: 520, rx: 30, ry: 10 }, player)).toBe(false);
+    expect(ringMeetsPlayer({ x: 240, y: 400, rx: 18, ry: 6 }, player)).toBe(true);
+    expect(ringMeetsPlayer({ x: 300, y: 400, rx: 30, ry: 10 }, player)).toBe(false);
+    expect(ringMeetsPlayer(null, player)).toBe(false);
+    expect(ringMeetsPlayer({ x: 195, y: 470, rx: 30, ry: 10 }, null)).toBe(false);
   });
 
   it('divides its colour by the exposure, so the tone mapping draws the same amber at any hour', () => {

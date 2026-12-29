@@ -135,6 +135,12 @@ export interface LocalGameOptions {
    */
   startPhase?: Phase;
   /**
+   * Start the camp fire with this much fuel, seconds of burning (`?fire=`, test-kit builds only:
+   * #397 blind review, captures of the fire low and out). Through the sim's own fire controls;
+   * no fire in the game, nothing.
+   */
+  startFireFuel?: number;
+  /**
    * Start from this `start-scenario` (#306: Test starts, test-kit builds only): the sim builds
    * the game from the scenario's described state through its normal rules. An id that names no
    * scenario starts a new game. `startPhase` still overrides the scenario's phase.
@@ -295,6 +301,10 @@ export class LocalGameHost {
     // The AI's grid around camp, while still loading, so the first spawns' tick builds none (#377).
     for (const _ of sim.prebuildNav());
     if (this.options.startPhase) sim.setStartPhase(this.options.startPhase);
+    const fire = sim.campfire;
+    // Seconds of burning, at the rate this fire burns (its fuel is in the light's own units).
+    if (fire && this.options.startFireFuel !== undefined)
+      fire.setFuel(this.options.startFireFuel * fire.state().burnPerSecond);
     const { displayName, appearance, botAppearances = [] } = this.options;
     const entityId = sim.addPlayer(LOCAL_PLAYER_ID, {
       displayName,

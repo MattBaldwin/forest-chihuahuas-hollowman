@@ -9,7 +9,7 @@ import {
 } from '@fch/protocol';
 import { createCarpet, RingMap, worldColliders } from '@fch/worldgen';
 import { safeInsets } from '../camera/safe-insets';
-import { createTagHold, holdTag } from '../camera/tag-hold';
+import { createTagHold, holdTag, nameOnUseWithRing } from '../camera/tag-hold';
 import {
   Box3,
   Color,
@@ -153,9 +153,7 @@ import { DOWNED_COLOR } from './downed/status-markers';
 import { setOutlineWidth } from '../characters/outline-hull';
 import { foeHeadCovered, type PlayerShape, playerShape } from '../camera/foe-mark-place';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
-import { lookTrial, trialStamp } from './look-trial/flag';
 import { PLAYABLE_BUILD } from '../net/playable-build';
-import type { LookTrial } from './look-trial/look-trial';
 import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, type TagKind } from '../camera/tag-place';
@@ -163,7 +161,15 @@ import { setPlayerBox, setTagSpot, tagSize } from '../state/tag-store';
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { quietInFight } from '../camera/fight-quiet';
-import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/target-marker';
+import { foeCovered, type SightShapes } from './foe-sight';
+import {
+  createTargetMarker,
+  RING_OUT,
+  ringMeetsPlayer,
+  type TargetMarker,
+} from './gathering/target-marker';
+import { lookTrial, trialStamp } from './look-trial/flag';
+import type { LookTrial } from './look-trial/look-trial';
 import type { NewPeople } from './look-trial/people';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
@@ -268,6 +274,10 @@ export function createGameScene({
   let cameraWorld: CameraWorld | null = null;
   /** Where the streams and bogs are: a step in stops at deep water, as the authority's does. */
   let water: TerrainView['queries'] | null = null;
+  /** The loose props that can hide a foe from the camera (not in the camera world). */
+  const sightProps: Object3D[] = [];
+  /** The look trial's own lanterns, trunks, tents and huts (it takes the plain scene's out). */
+  let sightShapes: SightShapes | null = null;
   let vegetation: VegetationView | null = null;
   /** The stylized look trial (#315, `?look=trial` in review builds): replaces the world as drawn. */
   let trial: LookTrial | null = null;
@@ -365,6 +375,9 @@ export function createGameScene({
   /** How far over the foe's head bone (or its hips, if it has no head) the mark sits, metres. */
   const FOE_MARK_ABOVE_HEAD = 0.42;
   const FOE_MARK_ABOVE_HIPS = 1.25;
+  const sightFrom = new Vector3();
+  const sightHead = new Vector3();
+  const sightMiddle = new Vector3();
   const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
     const state = gameStore.getState();
     // Down, nothing can be aimed (round 11): no diamond.
@@ -398,7 +411,23 @@ export function createGameScene({
       myFeet.set(local.x, local.y, local.z);
       me = playerShape(myHead, myFeet, camera.camera, width, height);
     }
-    setFoeMark(foeHeadCovered(headSpot, me) ? null : spot);
+    if (foeHeadCovered(headSpot, me)) return setFoeMark(null);
+    // Dimmed while the foe is hidden behind something (#397 blind review: the diamond sat on a
+    // lantern's roof, its enemy behind it): neither its head nor its middle in sight.
+    camera.camera.getWorldPosition(sightFrom);
+    head.getWorldPosition(sightHead);
+    (body?.getObjectByName('Spine') ?? body?.getObjectByName('Hips') ?? head).getWorldPosition(
+      sightMiddle,
+    );
+    const covered = foeCovered(
+      cameraWorld,
+      sightProps,
+      sightFrom,
+      sightHead,
+      sightMiddle,
+      sightShapes,
+    );
+    setFoeMark({ ...spot, covered });
   };
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
     const quiet = quietInFight(
@@ -429,6 +458,7 @@ export function createGameScene({
       safe: safeInsets(),
       ring: rect && bounds ? projectRing(bounds, width, height) : null,
     };
+    const ringOverPlayer = ringMeetsPlayer(layout.ring, player);
     const spot = placeTag(rect, layout, tagSize(), tagKind);
     tagKind = spot?.kind ?? null;
     // Held steady (#296 round 4 review): no flicker between the tag and the name on Use.
@@ -439,11 +469,12 @@ export function createGameScene({
     );
     heldTarget = target;
     const held = holdTag(tagHold, spot, newTarget, performance.now());
-    setTagSpot(held.spot, held.nameOnUse);
+    const ringDrawn = Boolean(rect && bounds);
+    setTagSpot(held.spot, nameOnUseWithRing(held, ringDrawn));
     setPlayerBox(player);
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
-    marker?.update(rect && bounds ? bounds : null);
+    marker?.update(ringDrawn ? bounds : null, performance.now(), ringOverPlayer);
     if (DEBUG_HANDLES) {
       promptTargetOnScreen = rect ? { ...rect } : null;
       tagInput = { rect: rect && { ...rect }, layout, size: tagSize(), spot };
@@ -1279,12 +1310,14 @@ export function createGameScene({
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
       occluders.applyTo(lantern.scene, { whole: wholeOccluder(lantern.scene) });
       scene.add(lantern.scene);
+      sightProps.push(lantern.scene);
       // The lantern's light hangs from the post's arm (offset in the model's own units).
       lantern.scene.updateMatrixWorld(true);
       lighting.attach(lantern.scene, 'LANTERN', { offset: { x: 0, y: 2.2 / 0.12, z: 0.6 / 0.12 } });
       stash = new CampStashView(crate.scene, (x, z) => terrain.heightAt(x, z));
       occluders.applyTo(crate.scene, { whole: wholeOccluder(crate.scene) });
       scene.add(crate.scene);
+      sightProps.push(crate.scene);
       stash.update(gameStore.getState().stash);
 
       // Before the warm-up, so its one program compiles behind the loading screen.
@@ -1372,6 +1405,7 @@ export function createGameScene({
         // Single player's world has this place in it (`trialStamp`); a server's has not.
         drawn.stamped = (worldData.solids?.length ?? 0) > 0;
         camera.setCollider(drawn.boom(cameraCollider));
+        sightShapes = drawn.sightShapes();
         rigs = trial.player.dress(loadedRigs);
         (await import('./look-trial/weapons')).dressHeld(loadedHeld);
         views.lift = wilds.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
@@ -2285,6 +2319,7 @@ export function createGameScene({
       if (cameraWorld) cameraCollider.detach(cameraWorld);
       cameraWorld?.dispose();
       cameraWorld = null;
+      sightShapes = null;
       gathering?.dispose();
       if (marker) {
         marker.mesh.removeFromParent();

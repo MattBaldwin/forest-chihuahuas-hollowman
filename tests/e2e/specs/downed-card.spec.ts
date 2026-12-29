@@ -142,20 +142,19 @@ for (const [name, device] of [
       await page.evaluate(() => {
         const seen: { t: number; opacity: number; count: string }[] = [];
         (window as unknown as { __cardFrames: typeof seen }).__cardFrames = seen;
-        // The clock starts as the card is put in the page, as its animation does: a frame can come
-        // hundreds of ms after that under load, so the first frame that sees it is too late.
+        // The clock starts when the card's arrival does: its animation's own start, on the same
+        // clock as the frames (the document timeline). Not the first frame that sees the card: a
+        // frame can come hundreds of ms after it went in under load, and since the merge of main
+        // (b817e507) the player can be down before this starts watching (the card already there, its
+        // animation 433 ms along at the first frame seen).
         let first = 0;
-        const inserted = new MutationObserver(() => {
-          if (!first && document.querySelector('[data-testid="downed-screen"]')) {
-            first = performance.now();
-            inserted.disconnect();
-          }
-        });
-        inserted.observe(document.body, { childList: true, subtree: true });
         const step = (now: number) => {
           const card = document.querySelector<HTMLElement>('[data-testid="downed-screen"]');
           if (card) {
-            first ||= now;
+            const arrive = card
+              .getAnimations()
+              .find((a) => (a as CSSAnimation).animationName?.includes('card-arrive'));
+            first ||= arrive?.startTime == null ? now : Number(arrive.startTime);
             seen.push({
               t: now - first,
               opacity: Number(getComputedStyle(card).opacity),

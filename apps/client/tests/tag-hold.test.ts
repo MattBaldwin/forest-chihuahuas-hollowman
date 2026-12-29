@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTagHold, holdTag, TAG_HOLD_MS } from '../src/camera/tag-hold';
+import { createTagHold, holdTag, nameOnUseWithRing, TAG_HOLD_MS } from '../src/camera/tag-hold';
 import type { TagSpot } from '../src/camera/tag-place';
 
 /*
@@ -59,5 +59,21 @@ describe('the tag and the name on Use, held steady', () => {
     const h = createTagHold();
     holdTag(h, SPOT, true, 0);
     for (let t = 0; t < 2000; t += 16) expect(holdTag(h, null, false, t).spot).toBeNull();
+  });
+});
+
+describe('the name on Use only with the ring on the thing (#397 blind review)', () => {
+  it('names the thing beside Use while its ring is drawn, and not without it', () => {
+    const h = createTagHold();
+    // No spot for the tag (in a fight the scene places none) for longer than the hold.
+    let held = holdTag(h, null, true, 0);
+    for (let t = 50; t <= TAG_HOLD_MS * 3; t += 50) held = holdTag(h, null, false, t);
+    expect(held.nameOnUse).toBe(true);
+    // Quiet in a fight, or off screen: no ring, so no name ("Loose stones" beside Use, frame 10).
+    expect(nameOnUseWithRing(held, false)).toBe(false);
+    expect(nameOnUseWithRing(held, true)).toBe(true);
+    // And never a name while the tag itself shows.
+    const tagShown = { ...held, nameOnUse: false };
+    expect(nameOnUseWithRing(tagShown, true)).toBe(false);
   });
 });

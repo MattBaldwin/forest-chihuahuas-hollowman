@@ -25,7 +25,9 @@ import {
  * #397 review (12:47Z frames): round a large target (the camp fire) that copy, drawn over
  * everything, became a pale band laid across the fire and the people at it. Only a small target
  * hides in ferns, and only its ring needs the copy, so it is drawn for targets up to
- * `THROUGH_MAX_RADIUS` and not past it: by size, never by what the target is.
+ * `THROUGH_MAX_RADIUS` and not past it: by size, never by what the target is. Nor is it drawn
+ * while the ring meets the player on screen (`ringMeetsPlayer`): drawn over everything, it would
+ * be drawn over them.
  *
  * Its amber read as cream, and its dark edges as mid brown, day and night: the frame is tone
  * mapped (AgX, in the post stack) after an exposure of about 2 by day, which bleaches a bright
@@ -35,10 +37,37 @@ import {
  */
 export interface TargetMarker {
   readonly mesh: Mesh;
-  /** Ring `target` (its drawn body's radius), or hide with null. */
-  /** Per frame. With no target the ring fades out where it was (`MARKER_FADE_MS`). */
-  update(target: { x: number; z: number; radius: number } | null, now?: number): void;
+  /**
+   * Ring `target` (its drawn body's radius), or hide with null. Per frame. With no target the
+   * ring fades out where it was (`MARKER_FADE_MS`). `overPlayer`: the ring's drawn box meets the
+   * player's (`ringMeetsPlayer`), so the copy drawn through everything is left out (#397).
+   */
+  update(
+    target: { x: number; z: number; radius: number } | null,
+    now?: number,
+    overPlayer?: boolean,
+  ): void;
   dispose(): void;
+}
+
+/**
+ * Whether the ring's drawn box (its centre and half sizes on screen, px) meets the player's drawn
+ * box, with `pad` px round it (#397 review: the copy drawn without the depth test was drawn over
+ * the player standing at the ring). Then only the depth-tested ring is drawn, which the player's
+ * body hides as it should. Presentation only.
+ */
+export function ringMeetsPlayer(
+  ring: { x: number; y: number; rx: number; ry: number } | null,
+  player: { left: number; top: number; right: number; bottom: number } | null,
+  pad = 4,
+): boolean {
+  if (!ring || !player) return false;
+  return (
+    ring.x + ring.rx > player.left - pad &&
+    ring.x - ring.rx < player.right + pad &&
+    ring.y + ring.ry > player.top - pad &&
+    ring.y - ring.ry < player.bottom + pad
+  );
 }
 
 /** Segments round the ring. */
@@ -157,7 +186,7 @@ export function createTargetMarker(
 
   return {
     mesh,
-    update(target, now = performance.now()) {
+    update(target, now = performance.now(), overPlayer = false) {
       if (!target) {
         if (!last || !mesh.visible) return;
         fadeFrom ??= now;
@@ -176,7 +205,7 @@ export function createTargetMarker(
       setOpacity(OPACITY);
       unexpose();
       mesh.visible = true;
-      over.visible = target.radius <= THROUGH_MAX_RADIUS;
+      over.visible = target.radius <= THROUGH_MAX_RADIUS && !overPlayer;
       if (
         last &&
         Math.abs(last.x - target.x) < STILL &&

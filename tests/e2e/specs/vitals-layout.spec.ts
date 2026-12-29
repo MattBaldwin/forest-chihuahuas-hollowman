@@ -126,6 +126,13 @@ for (const [orientation, width, height, insets] of [
         const widening = endCol
           .getAnimations()
           .filter((a) => a instanceof CSSTransition && a.transitionProperty === 'width').length;
+        // Its one ring is its carved shape's edge (#296 round 6), read now, in the same evaluate:
+        // the "−N" lives 1.6 s, and a later evaluate found it gone about one run in two.
+        const ringPath = pill.querySelector('.carved-edge path:not(.carved-shadow)');
+        const outline = {
+          border: parseFloat(getComputedStyle(pill).borderTopWidth),
+          ring: ringPath ? parseFloat(getComputedStyle(ringPath).strokeWidth) : 0,
+        };
         const pillAtOnce = pill.getBoundingClientRect();
         const endAtOnce = endCol.getBoundingClientRect();
         const atOnce = {
@@ -190,6 +197,7 @@ for (const [orientation, width, height, insets] of [
         const lastRow = staminaRow ? box(staminaRow) : healthRow;
         return {
           atOnce,
+          outline,
           value,
           valueOpacity,
           healthRow,
@@ -275,14 +283,8 @@ for (const [orientation, width, height, insets] of [
       '"Too tired" on the stamina row',
     ).toBeLessThanOrEqual(3);
     expect(tired.x - (bar.x + bar.w), '"Too tired" after the track').toBeGreaterThanOrEqual(4);
-    // Its one ring is its carved shape's edge (#296 round 6).
-    const pill = await page.getByTestId('health-lost').evaluate((el) => {
-      const path = el.querySelector('.carved-edge path:not(.carved-shadow)');
-      return {
-        border: parseFloat(getComputedStyle(el).borderTopWidth),
-        ring: path ? parseFloat(getComputedStyle(path).strokeWidth) : 0,
-      };
-    });
+    // Its one ring is its carved shape's edge (#296 round 6), read with the rest above.
+    const pill = found.outline;
     expect(pill.border, '"−N" has no border').toBe(0);
     expect(pill.ring, '"−N" has one ring').toBeGreaterThan(1);
     // The chat feed really was there to collide with.

@@ -35,8 +35,11 @@ import styles from './ping-markers.module.css';
 
 /** Elements made up front (each player has at most a few live pings). */
 export const WARM_POOL = 8;
-/** Room kept between a marker's label and the screen's side, CSS px. */
-const LABEL_MARGIN = 6;
+/**
+ * Room kept between a marker's label and the safe area's side, CSS px: the cards' own margin
+ * (#397 blind review: an edge label ran 18 px past the clock card's right side).
+ */
+const LABEL_MARGIN = 24;
 /** From the badge's centre to the label's near side, CSS px (`.label`'s 23 px in the CSS). */
 const LABEL_OFFSET = 23;
 /** The largest a marker is drawn (its distance scale), for room kept round its label. */
@@ -53,6 +56,11 @@ const PLAYER_HEIGHT = 1.8;
  */
 const MARK_ABOVE = 64;
 const MARK_HALF_WIDTH = 70;
+/**
+ * How far an on-screen marker moves up or down to clear a touch button, a card or the counter,
+ * CSS px; past that it takes the edge form (#397).
+ */
+const ON_SCREEN_SHIFT_MAX = 120;
 /** Room kept between a marker and a HUD card above it, CSS px. */
 const CARD_GAP = 4;
 /** Gap kept between a lifted marker's badge and the player's head, CSS px. */
@@ -75,8 +83,17 @@ export const RING_RISE = 1.1;
 export const FOOT_CLEAR = 10;
 /** A ring marker's stem is never longer than this, CSS px: close up, the disc stays on the body. */
 export const RING_STEM_MAX = 40;
-/** Room kept round a marker on the screen's edge, besides its disc, from the controls, CSS px. */
-const EDGE_CLEAR_GAP = 8;
+/**
+ * Room kept round a marker on the screen's edge, its disc and its label, from the controls, CSS px
+ * (#397 blind review: a label wedged between JUMP and USE; gaps of 7 and 14 px on the bottom).
+ */
+const EDGE_CLEAR_GAP = 24;
+/**
+ * Room kept round an edge marker, disc and label, from the cards (health, the clock, the guide):
+ * the review's 24 px is from the controls. Upright, 24 px from the cards too left no room on the
+ * top edge between the health card and the clock, and what was ahead and above slid down a side.
+ */
+const EDGE_CARD_GAP = 8;
 /**
  * How far above the safe area's bottom a marker on the bottom edge, its disc and the gap kept
  * round it, reaches, CSS px: anything lower never moves it (the preview's counter, #393).
@@ -211,6 +228,40 @@ export function liftClear(
 }
 
 /** A screen box, CSS px. */
+/**
+ * The nearest height for an on-screen marker whose parts (`parts(y)`: its disc and label with the
+ * disc at height y) cover none of `boxes` with `gap` round them, inside `lo`..`hi` (the disc's
+ * height), at most `max` from `y`, up before down at the same distance; or null when there is
+ * none (#397, the supervisor's play: "CAMP FIRE 111 m" half under Light, "SUPPLY CRATE 20 m"
+ * under Use). Up first: the stem still joins it to the ground below.
+ */
+export function clearHeight(
+  y: number,
+  parts: (y: number) => readonly ScreenBox[],
+  boxes: readonly ScreenBox[],
+  gap: number,
+  lo: number,
+  hi: number,
+  max: number,
+  step = 4,
+): number | null {
+  const covers = (cy: number) =>
+    parts(cy).some((p) =>
+      boxes.some(
+        (b) =>
+          p.right + gap > b.left &&
+          p.left - gap < b.right &&
+          p.bottom + gap > b.top &&
+          p.top - gap < b.bottom,
+      ),
+    );
+  if (y >= lo && y <= hi && !covers(y)) return y;
+  for (let d = step; d <= max; d += step) {
+    for (const cy of [y - d, y + d]) if (cy >= lo && cy <= hi && !covers(cy)) return cy;
+  }
+  return null;
+}
+
 export interface ScreenBox {
   left: number;
   top: number;
@@ -236,6 +287,9 @@ const NO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
  * buttons is too narrow for a label, so a marker behind the player sat on both). If nothing on
  * the whole edge is clear, it stays. Only on the edge: on screen, a marker stays on what it marks.
  */
+const sameBox = (a: ScreenBox, b: ScreenBox): boolean =>
+  a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
+
 export function slideAlongEdge(
   x: number,
   y: number,
@@ -306,6 +360,8 @@ interface Marker {
   labelHeight: number;
   /** The label sits above the disc (an edge marker on the bottom edge, #393). */
   labelUp: boolean;
+  /** The label left out: on screen it would lie on a card or a control (#397). */
+  labelHidden: boolean;
   shownEdge: boolean | null;
   /** What is left of a ring marker's ring, 0 to 1, as drawn (-1 for other markers). */
   shownRing: number;
@@ -527,7 +583,82 @@ export class PingMarkerLayer {
     let by = (1 - top.y) * 0.5 * height;
     const edge = this.edgeLine(width, height);
     const inside = bx >= edge.left && bx <= edge.right && by >= edge.top && by <= edge.bottom;
-    const onScreen = !behind && inside;
+    // The thing itself in view (#397 blind review: YOUR PACK on the path ahead, its marker on
+    // the edge pointing away): its ground point in front of the camera and inside the edge's
+    // line. Then its marker is pinned on it with its stem, never on the edge, even when the
+    // point it floats at is above the frame or nothing near is clear.
+    // A thing under a touch control or a card is not in plain view: its marker may take the
+    // edge form, clear of them (the supervisor's rule: "unobstructed by the margin").
+    // Inside the frame (the safe area), not only inside the edge's margin: a camp fire at the
+    // very side of the picture (ring/supply-crate-upright-night) had its edge marker's name
+    // drawn over the fire itself. Its disc then stands in from the side by the margin.
+    const frame = this.insets();
+    const thingInView =
+      !behind &&
+      gx >= frame.left &&
+      gx <= width - frame.right &&
+      gy >= frame.top &&
+      gy <= height - frame.bottom &&
+      !this.edgeClear().some(
+        (b) =>
+          gx > b.left - CARD_GAP &&
+          gx < b.right + CARD_GAP &&
+          gy > b.top - CARD_GAP &&
+          gy < b.bottom + CARD_GAP,
+      );
+    let onScreen = !behind && (inside || thingInView);
+    let hideLabel = false;
+    const me = player ? this.playerBox(camera, player, width, height) : null;
+    if (onScreen) {
+      if (!inside) {
+        // Floating above the frame (or beside it): brought into it, over the thing.
+        bx = Math.min(edge.right, Math.max(edge.left, bx));
+        by = Math.min(edge.bottom, Math.max(edge.top, by));
+      }
+      if (player) by = this.clearOfPlayer(camera, player, bx, by, width, height);
+      by = this.clearOfCards(m, bx, by, height);
+      // #397 (the supervisor's play): nor under a touch button, the stick, a card or the counter.
+      // The nearest clear height, up to `ON_SCREEN_SHIFT_MAX` away.
+      const parts = (y: number) => this.onScreenParts(m, bx, y, width);
+      const boxes = [...this.edgeClear(), ...(me ? [me] : [])];
+      const lo = this.insets().top + MARK_ABOVE * LABEL_SCALE_MAX;
+      const hi = height - this.insets().bottom - BADGE_HALF * LABEL_SCALE_MAX;
+      let free = clearHeight(by, parts, boxes, CARD_GAP, lo, hi, ON_SCREEN_SHIFT_MAX);
+      if (free === null && thingInView) {
+        // Anywhere from the top down to the thing itself (never below it, or the stem would
+        // point up). With nothing clear, it stays on the thing, below the cards, if what it
+        // then lies over is only a card (up for a few seconds, like the woke card); never over
+        // a touch control, where the edge form keeps it clear.
+        const cards = this.cardClear();
+        const controls = this.edgeClear().filter((b) => !cards.some((c) => sameBox(c, b)));
+        // The disc (and a teammate's name line) without the label: the label is then left out.
+        const bare = (y: number) => parts(y).filter((_, i) => i !== 1);
+        free =
+          clearHeight(by, parts, boxes, CARD_GAP, lo, Math.min(hi, gy), height) ??
+          clearHeight(by, parts, controls, CARD_GAP, -Infinity, Infinity, 0) ??
+          clearHeight(by, bare, controls, CARD_GAP, -Infinity, Infinity, 0);
+      }
+      // With the thing out of view and nothing clear, the edge form, its arrow on the thing.
+      if (free === null) onScreen = false;
+      else by = free;
+      // A thing in view keeps its disc on it: never more than the disc's own half below it
+      // (near the top of the frame, or just under a card: there the label may lie over the
+      // card for the few seconds it is up, rather than the disc leave the thing).
+      if (onScreen && thingInView) by = Math.min(by, gy + BADGE_HALF);
+      // Its label never lies on a card or a control (the supervisor: two texts on top of each
+      // other look broken; the woke card says "your pack" itself): while one is in the way, the
+      // disc and stem without the label.
+      if (onScreen) {
+        const lb = parts(by)[1]!;
+        hideLabel = this.edgeClear().some(
+          (b) => lb.right > b.left && lb.left < b.right && lb.bottom > b.top && lb.top < b.bottom,
+        );
+      }
+    }
+    if (hideLabel !== m.labelHidden) {
+      m.labelHidden = hideLabel;
+      m.label.style.visibility = hideLabel ? 'hidden' : '';
+    }
     let angle = 0;
     if (!onScreen) {
       const spot = toEdge(gx, gy, behind, edge);
@@ -540,13 +671,18 @@ export class PingMarkerLayer {
       // Along the edge, clear of the controls, of markers already there and (#393, the 16
       // states: the label across the player's pack on the left edge) of the local player, the
       // label too; it still points the same way.
-      const me = player ? this.playerBox(camera, player, width, height) : null;
+      // The card gap is kept round the disc and the label; the controls are grown by the rest,
+      // so both keep their 24 px from them.
+      const cards = this.cardClear();
+      const controls = this.edgeClear()
+        .filter((b) => !cards.some((c) => sameBox(c, b)))
+        .map((b) => grow(b, EDGE_CLEAR_GAP - EDGE_CARD_GAP));
       const slid = slideAlongEdge(
         spot.x,
         spot.y,
-        BADGE_HALF + EDGE_CLEAR_GAP,
+        BADGE_HALF * LABEL_SCALE_MAX + EDGE_CARD_GAP,
         edge,
-        [...this.edgeClear(), ...(me ? [me] : []), ...placed],
+        [...controls, ...cards, ...(me ? [me] : []), ...placed],
         label,
       );
       bx = slid.x;
@@ -558,8 +694,6 @@ export class PingMarkerLayer {
       }
       placed.push(disc(bx, by, BADGE_HALF), label(bx, by));
     }
-    if (onScreen && player) by = this.clearOfPlayer(camera, player, bx, by, width, height);
-    if (onScreen) by = this.clearOfCards(m, bx, by, height);
     this.showEdge(m, !onScreen);
     const metres = player ? Math.round(groundDistance(player, ping)) : -1;
     if (metres !== m.shownMetres) {
@@ -571,7 +705,9 @@ export class PingMarkerLayer {
     const scale = metres < 0 ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));
     const left = now - ping.expiresAt + FADE_MS;
     const fade = left > 0 ? Math.max(0, 1 - left / FADE_MS) : 1;
-    m.root.style.opacity = (fade * nearFade(ping.pingType, metres)).toFixed(3);
+    // Faded near the player only on screen; on the edge always whole (#397 blind review: a name
+    // half faded over sand read as broken).
+    m.root.style.opacity = (fade * (onScreen ? nearFade(ping.pingType, metres) : 1)).toFixed(3);
     m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
     this.keepLabelOn(m, bx, scale, width);
     if (onScreen) {
@@ -581,6 +717,38 @@ export class PingMarkerLayer {
     } else {
       m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
     }
+  }
+
+  /**
+   * An on-screen marker's disc and label (above the disc, slid to stay whole on screen as
+   * `keepLabelOn` slides it) and its name line when it has one, for its disc at (x, y), at its
+   * largest size.
+   */
+  private onScreenParts(m: Marker, x: number, y: number, width: number): ScreenBox[] {
+    if (m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+    if (m.labelHeight < 0) m.labelHeight = m.label.offsetHeight;
+    const k = LABEL_SCALE_MAX;
+    const half = m.labelHalf * k;
+    const inset = this.insets();
+    const lo = inset.left + LABEL_MARGIN + half;
+    const hi = width - inset.right - LABEL_MARGIN - half;
+    const lx = Math.max(lo, Math.min(x, hi));
+    const bottom = y - LABEL_OFFSET * k;
+    const top = bottom - m.labelHeight * k;
+    const parts: ScreenBox[] = [
+      {
+        left: x - BADGE_HALF * k,
+        right: x + BADGE_HALF * k,
+        top: y - BADGE_HALF * k,
+        bottom: y + BADGE_HALF * k,
+      },
+      { left: lx - half, right: lx + half, top, bottom },
+    ];
+    if (m.who.textContent) {
+      const w = (m.who.offsetWidth / 2) * k;
+      parts.push({ left: x - w, right: x + w, top: y - MARK_ABOVE * k, bottom: top });
+    }
+    return parts;
   }
 
   /** Where an edge marker's label sits for a disc at (cx, cy): under it, or above (`up`). */
@@ -601,7 +769,11 @@ export class PingMarkerLayer {
       const top = up(cy)
         ? cy - LABEL_OFFSET * LABEL_SCALE_MAX - h
         : cy + LABEL_OFFSET * LABEL_SCALE_MAX;
-      return { left, right: left + 2 * half, top, bottom: top + h };
+      // Room round it (#397, the supervisor's play: "BACKPACK 7 m" ran into Light; the blind
+      // review: wedged between JUMP and USE). The 480 placements find a spot on every edge with
+      // it (marker-placements-clear.test.ts).
+      const g = EDGE_CARD_GAP;
+      return { left: left - g, right: left + 2 * half + g, top: top - g, bottom: top + h + g };
     };
   }
 
@@ -982,6 +1154,7 @@ export class PingMarkerLayer {
       labelShift: 0,
       labelHeight: -1,
       labelUp: false,
+      labelHidden: false,
       shownEdge: null,
       shownRing: -1,
       lift: 0,

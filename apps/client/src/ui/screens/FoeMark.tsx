@@ -8,7 +8,8 @@ import styles from './GameHud.module.css';
  * The target look on the foe a swing would land on (#296 round 12 review): an ember diamond on
  * that enemy, moved each frame by the game scene's point (`state/foe-mark`) without a render.
  * Hidden when no blow would land. Under a HUD card it drops below the card onto the foe's head,
- * or, too far below its point to be on the foe, is not drawn (#393).
+ * or, too far below its point to be on the foe, is not drawn (#393). Dimmed while its foe is
+ * hidden behind something (#397 blind review: the diamond on a lantern's roof).
  */
 export function FoeMark({ armed }: { armed: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -19,6 +20,7 @@ export function FoeMark({ armed }: { armed: boolean }) {
         if (!el) return;
         const drop = p === null ? null : foeMarkDrop(diamondAt(p.x, p.y), hudCards());
         el.dataset.shown = drop !== null ? 'true' : 'false';
+        el.dataset.covered = p?.covered ? 'true' : 'false';
         if (p) el.style.translate = `${p.x.toFixed(1)}px ${(p.y + (drop ?? 0)).toFixed(1)}px`;
       }),
     [],
@@ -30,6 +32,7 @@ export function FoeMark({ armed }: { armed: boolean }) {
       className={styles.foeMark}
       data-armed={armed ? 'true' : 'false'}
       data-shown="false"
+      data-covered="false"
       aria-hidden="true"
     />
   );

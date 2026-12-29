@@ -9,6 +9,8 @@ export interface FoeMarkPoint {
   /** CSS px on the screen. */
   x: number;
   y: number;
+  /** Its foe hidden behind something (#397 blind review): the diamond is dimmed. */
+  covered?: boolean;
 }
 
 let point: FoeMarkPoint | null = null;
@@ -21,9 +23,10 @@ export function setFoeMark(p: FoeMarkPoint | null): void {
     (p !== null &&
       point !== null &&
       Math.round(p.x) === Math.round(point.x) &&
-      Math.round(p.y) === Math.round(point.y));
+      Math.round(p.y) === Math.round(point.y) &&
+      Boolean(p.covered) === Boolean(point.covered));
   if (same) return;
-  point = p && { x: p.x, y: p.y };
+  point = p && { x: p.x, y: p.y, covered: Boolean(p.covered) };
   for (const l of listeners) l(point);
 }
 

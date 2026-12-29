@@ -56,3 +56,12 @@ export function holdTag(
     nameOnUse: !h.shown && h.lostAt !== null,
   };
 }
+
+/**
+ * Whether the Use button names the thing (#397 blind review: "Loose stones" and "Camp fire" beside
+ * Use, in a fight, with no ring on either). Only while the ring is drawn on the thing: the name
+ * says which thing the ring marks. With no ring (quiet in a fight, the thing off screen) there is
+ * no name either; the button's verb still says what it does.
+ */
+export const nameOnUseWithRing = (held: HeldTag, ringDrawn: boolean): boolean =>
+  held.nameOnUse && ringDrawn;
