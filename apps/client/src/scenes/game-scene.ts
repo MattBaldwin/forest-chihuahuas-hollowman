@@ -134,7 +134,7 @@ import { setPlayerBox, setTagSpot, setUseOutOfView, tagSize } from '../state/tag
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { quietInFight } from '../camera/fight-quiet';
-import { fuelAction, inFreeView } from '../camera/use-in-view';
+import { fuelAction, inFreeView, UseViewHold } from '../camera/use-in-view';
 import { foeCovered, sightBlocked, type SightShapes } from './foe-sight';
 import {
   createTargetMarker,
@@ -375,6 +375,7 @@ export function createGameScene({
   };
   /** The usable thing's ring and name card this frame, for edge markers to keep clear of. */
   let useBoxes: ScreenBox[] = [];
+  const useViewHold = new UseViewHold();
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
     const quiet = quietInFight(
       interactionStore.getState().prompt?.target ?? null,
@@ -396,12 +397,15 @@ export function createGameScene({
       const fightBounds = gathering?.targetBounds() ?? null;
       const fightRect =
         fightBounds && projectBounds(fightBounds, camera.camera, width, height, promptRect);
+      const promptRef = interactionStore.getState().prompt?.target;
+      const useTarget = promptRef ? `${promptRef.kind}:${promptRef.id}` : null;
       let inView = inFreeView(
         fightRect,
         [...touchButtonBoxes(), ...hudCardBoxes()],
         safeInsets(),
         width,
         height,
+        useViewHold.margin(useTarget),
       );
       if (inView && fightBounds) {
         camera.camera.getWorldPosition(sightFrom);
@@ -409,6 +413,7 @@ export function createGameScene({
         useSight.set(fightBounds.x, fightBounds.y + fightBounds.height + 0.1, fightBounds.z);
         inView = !sightBlocked(cameraWorld, sightProps, sightFrom, useSight, sightShapes);
       }
+      inView = useViewHold.update(useTarget, inView, performance.now());
       setUseOutOfView(!inView);
       useBoxes = [];
       // Kept in a fight out of view (the fire's fuel): its name beside the button, the last
@@ -424,6 +429,7 @@ export function createGameScene({
       return;
     }
     setUseOutOfView(false);
+    useViewHold.reset();
     const bounds = gathering?.targetBounds() ?? null;
     const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);
     const layout = {
