@@ -91,6 +91,12 @@ export function bakeSkinnedPart(mesh: SkinnedMesh, bone: Bone): BufferGeometry |
       const c = index ? index.getX(t + 2) : t + 2;
       if (owned[a] && owned[b] && owned[c]) tri.push(a, b, c);
     }
+    // And its skin under the clothes, which is not drawn on a whole body.
+    const under = (source.userData.under ?? []) as ArrayLike<number>;
+    for (let t = 0; t + 2 < under.length; t += 3) {
+      const [a, b, c] = [under[t]!, under[t + 1]!, under[t + 2]!];
+      if (owned[a] && owned[b] && owned[c]) tri.push(a, b, c);
+    }
     if (tri.length > 0) {
       // Mesh bind space → the bone's bind space.
       const toBone = new Matrix4().multiplyMatrices(
