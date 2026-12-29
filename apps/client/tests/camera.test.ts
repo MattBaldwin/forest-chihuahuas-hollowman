@@ -435,3 +435,37 @@ describe('ThirdPersonCamera orientation', () => {
     }
   });
 });
+
+describe('ThirdPersonCamera going down into a crouch and up again (#326)', () => {
+  /** Camera heights at 30 pictures a second, crouching from the first to the last given frame. */
+  function heights(aspect: number): number[] {
+    const cam = new ThirdPersonCamera();
+    cam.setAspect(aspect);
+    const at = {
+      focus: { x: 0, y: 0, z: 0 },
+      yaw: 0,
+      pitch: -0.1,
+      aiming: false,
+      side: 1,
+    } as const;
+    for (let i = 0; i < 120; i++) cam.update(at, 1 / 30);
+    return Array.from(
+      { length: 75 },
+      (_, i) => cam.update({ ...at, crouched: i > 4 && i < 35 }, 1 / 30).y,
+    );
+  }
+
+  it.each([390 / 844, 844 / 390])('sets off gently and is there as soon (aspect %f)', (aspect) => {
+    const y = heights(aspect);
+    const [up, down] = [y[4]!, y[34]!];
+    const steps = y.slice(1).map((v, i) => Math.abs(v - y[i]!) / (up - down));
+    // The first picture of it took 37 % of the way down, and the last few hardly any.
+    expect(steps[4]).toBeLessThan(0.2);
+    expect(Math.max(...steps)).toBeLessThan(0.28);
+    // Down within a quarter of a second, up within two thirds, and never past either.
+    expect(y[12]! - down).toBeLessThan(0.04 * (up - down));
+    expect(up - y[54]!).toBeLessThan(0.04 * (up - down));
+    expect(Math.min(...y)).toBeGreaterThan(down - 1e-3);
+    expect(Math.max(...y)).toBeLessThan(up + 1e-3);
+  });
+});
