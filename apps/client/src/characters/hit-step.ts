@@ -34,9 +34,26 @@ const HEAVY: readonly [readonly Step[], readonly Step[]] = [
     [0.9, 1.04, 0],
   ],
 ];
+/**
+ * Feet this far apart already (m) do not catch the body by one of them going further yet: the one that
+ * is left behind, as the blow sends the body on by so much (m), comes up first. Struck as a dodge set
+ * off, it ended in a split of 1.3 m with the hips at the knees (#393).
+ */
+const WIDE = 0.5;
+const SENT = 0.3;
+/** No foot comes down further than this from the other (m). */
+const LUNGE = 0.8;
+/** Staggering, it has further to go, and takes this step instead of its first. */
+const COMES_UP: Step = [0.02, 0.2, 0.4];
 const LIFT = 0.06;
 /** Hips: how far they sink (m) and turn with the blow (rad), light and heavy. */
 const DIP = [0.07, 0.22] as const;
+/**
+ * The knees bend until a leg is this share of its length, and give all of it with so much room (m).
+ * One struck in the depth of a lunge sank by all of it again, down to 0.3 m (#393).
+ */
+const KNEES = 0.6;
+const GIVES = 0.2;
 /** ... and how far they go with it (m). */
 const SHIFT = [0.18, 0.2] as const;
 const TURN = [0.55, 0.3] as const;
@@ -102,6 +119,8 @@ export class HitStep {
   private heavy = 0;
   /** The foot that steps first. */
   private first: 0 | 1 = 0;
+  /** It is the one behind (see `WIDE`). */
+  private comesUp = false;
   /** The step each foot is on. */
   private readonly step = [0, 0];
   /** Where it is coming down, once it is over the place. */
@@ -151,6 +170,11 @@ export class HitStep {
     this.over[0] = false;
     this.over[1] = false;
     this.first = l!.dot(this.push) >= r!.dot(this.push) ? 0 : 1;
+    this.comesUp = flat(l!, r!) > WIDE;
+    if (this.comesUp) {
+      this.rig.hips.getWorldPosition(want).addScaledVector(this.push, SENT);
+      this.first = flat(l!, want) >= flat(r!, want) ? 0 : 1;
+    }
   }
 
   /** The blow just landed was a heavy one: it staggers. */
@@ -184,6 +208,14 @@ export class HitStep {
     this.own[0] = speed;
   }
 
+  /** How much of its dip there is room for: 1 standing, 0 with the knees bent as far as they go. */
+  private get upright(): number {
+    const { rig } = this;
+    const l = rig.room(rig.legs[0], rig.goal(0), KNEES);
+    const r = rig.room(rig.legs[1], rig.goal(1), KNEES);
+    return Math.min(1, Math.max(0, Math.min(l, r) / GIVES));
+  }
+
   /**
    * `free`: it stands, with nothing else for its legs to do. `reeling`: the blow still has hold of
    * it; however fast it goes, it is not walking yet.
@@ -202,7 +234,7 @@ export class HitStep {
     for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
 
     want.copy(push).multiplyScalar(give * SHIFT[heavy]!);
-    want.y -= give * (this.trips ? TRIPS : DIP[heavy]!);
+    want.y -= give * (this.trips ? TRIPS : DIP[heavy]!) * this.upright;
     const still = (1 - ease((t - FIRST) / LEFT_OVER)) * weight;
     want.addScaledVector(this.left, still);
     this.moved.copy(want);
@@ -221,6 +253,7 @@ export class HitStep {
       const to = rig.goal(i);
       const steps = (heavy ? HEAVY : LIGHT)[order]!;
       let step = steps[this.step[i]!];
+      if (heavy && order === 0 && this.comesUp && this.step[i] === 0) step = COMES_UP;
       if (step && t >= step[1]) {
         // Down: it stays here until its next step.
         from.copy(this.over[i] ? this.land[i]! : want.copy(to).addScaledVector(push, step[2]));
@@ -230,6 +263,12 @@ export class HitStep {
       if (step) {
         const out = through(t, step);
         want.copy(to).addScaledVector(push, step[2]);
+        const other = this.over[1 - i] ? this.land[1 - i]! : this.stood[1 - i]!;
+        const wide = flat(want, other);
+        if (heavy && wide > LUNGE) {
+          want.x = other.x + ((want.x - other.x) * LUNGE) / wide;
+          want.z = other.z + ((want.z - other.z) * LUNGE) / wide;
+        }
         // Over its place, it comes straight down, whatever the body does meanwhile.
         if (this.over[i]) want.copy(this.land[i]!);
         else if (out >= TRAVEL) {

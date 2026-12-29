@@ -34,11 +34,14 @@ export class HitJolt {
   private readonly bend = new Vector3();
   private readonly speed = new Vector3();
   private readonly follow: readonly Vector3[];
+  /** What it turned each bone by when it was drawn last, in its parent's frame. */
+  private readonly drawn: readonly Quaternion[];
   private moving = false;
 
   constructor(bones: readonly Object3D[]) {
     this.bones = bones;
     this.follow = bones.map(() => new Vector3());
+    this.drawn = bones.map(() => new Quaternion());
   }
 
   /**
@@ -86,6 +89,7 @@ export class HitJolt {
   }
 
   update(dt: number): void {
+    for (let i = 0; i < this.drawn.length; i++) this.drawn[i]!.identity();
     if (!this.moving) return;
     this.advance(dt);
     for (let i = 0; i < this.bones.length; i++) {
@@ -96,7 +100,20 @@ export class HitJolt {
       bone.parent.getWorldQuaternion(parent);
       turn.setFromAxisAngle(axis, size * SHARE[i]!);
       // Turn about a world axis, written in the parent's frame.
-      bone.quaternion.premultiply(parent).premultiply(turn).premultiply(parent.conjugate());
+      const by = this.drawn[i]!.copy(parent).premultiply(turn).premultiply(parent.conjugate());
+      bone.quaternion.premultiply(by);
+    }
+  }
+
+  /**
+   * Take its bend out of the body as it was drawn last. For whoever goes on from that body while the
+   * bend plays on over them: it would be there twice, and threw the head half a metre (#393).
+   */
+  without(): void {
+    for (let i = 0; i < this.bones.length; i++) {
+      const by = this.drawn[i]!;
+      this.bones[i]!.quaternion.premultiply(by.conjugate());
+      by.identity();
     }
   }
 }
