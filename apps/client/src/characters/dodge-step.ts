@@ -94,6 +94,8 @@ export class DodgeStep {
   /** The share of its way the world lets it go. */
   private clear = 1;
   private dodging = false;
+  /** A blow broke it off. */
+  private broken = false;
   /** Its arms are free to trail and open. */
   private armsFree = true;
   /** Absent: it does not know where a dodge will end, and draws none. */
@@ -126,6 +128,9 @@ export class DodgeStep {
     const at = this.root.getWorldPosition(here);
     const { travel } = this;
     if (!dodging || !travel) {
+      // Struck out of it: the legs have the blow to answer to. Drawn on to its end, it held the feet
+      // against the steps they reel with, and one went 0.28 m in a 30th of a second.
+      if (input.action === 'STAGGER') this.broken = true;
       this.dodging = false;
       this.rootWas.copy(at);
       return;
@@ -135,6 +140,7 @@ export class DodgeStep {
     if (!this.dodging) {
       this.t = 0;
       this.weight = 1;
+      this.broken = false;
       this.armsFree = !swinging;
       this.rig.hips.updateWorldMatrix(true, true);
       this.bent.set(0, 1, 0);
@@ -169,13 +175,14 @@ export class DodgeStep {
     return (this.left(t - 0.01) - this.left(t + 0.01)) / 0.02;
   }
 
-  /** `free`: it stands, with nothing else for its legs to do. */
-  update(dt: number, free: boolean): void {
+  /** `free`: it stands, with nothing else for its legs to do. `real`: time that no hit-stop holds (s). */
+  update(dt: number, free: boolean, real = dt): void {
     if (!this.active) return;
     const { travel } = this;
     if (!travel) return;
     this.t += (dt * TRAVEL) / travel.seconds;
-    if (!free && !this.dodging) this.weight = Math.max(0, this.weight - LET_GO * dt);
+    if (this.broken) this.weight = Math.max(0, this.weight - LET_GO * real);
+    else if (!free && !this.dodging) this.weight = Math.max(0, this.weight - LET_GO * dt);
     if (!this.active) return;
     const { t, rig, way, weight } = this;
     rig.hips.updateWorldMatrix(true, true);
