@@ -36,3 +36,17 @@ export function useOffered(
 ): boolean {
   return prompt && !(fighting && outOfView && !reviving);
 }
+
+/** The intents that feed or light a fire: their Use stays in a fight, its thing in view or not. */
+const FUEL_INTENTS: ReadonlySet<string> = new Set(['ADD_FUEL', 'RELIGHT_FIRE']);
+
+/**
+ * Whether Use's action keeps a fire going (#397 blind review, rule 1, the supervisor's answer:
+ * Feed in a fight with the fire behind you is a real emergency). By the kind of action the prompt
+ * sends, never by what the thing is.
+ */
+export function fuelAction(
+  act: { intent: { type: string } } | { refuse: string } | undefined,
+): boolean {
+  return !!act && 'intent' in act && FUEL_INTENTS.has(act.intent.type);
+}

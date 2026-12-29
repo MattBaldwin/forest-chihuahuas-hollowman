@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inFreeView, useOffered } from '../src/camera/use-in-view';
+import { fuelAction, inFreeView, useOffered } from '../src/camera/use-in-view';
 
 /*
  * #397 blind review, rule 1: in a fight Use is offered only while the thing it acts on is in the
@@ -49,5 +49,23 @@ describe('Use offered (#397 rule 1)', () => {
   });
   it('a downed teammate in a fight: always (reviving is what a fight is for)', () => {
     expect(useOffered(true, true, true, true)).toBe(true);
+  });
+});
+
+describe('the fire’s fuel stays on Use in a fight, in view or not (#397 rule 1, the supervisor)', () => {
+  it('by the kind of action: feeding or lighting a fire', () => {
+    expect(fuelAction({ intent: { type: 'ADD_FUEL' } })).toBe(true);
+    expect(fuelAction({ intent: { type: 'RELIGHT_FIRE' } })).toBe(true);
+  });
+  it('not anything else: gathering, searching, a refusal, nothing', () => {
+    expect(fuelAction(undefined)).toBe(false);
+    expect(fuelAction({ intent: { type: 'PICK_UP' } })).toBe(false);
+    expect(fuelAction({ refuse: 'Nothing to burn' })).toBe(false);
+  });
+  it('Feed in a fight with the fire behind the player: offered', () => {
+    const fuel = fuelAction({ intent: { type: 'ADD_FUEL' } });
+    expect(useOffered(true, true, true, fuel)).toBe(true);
+    // A stack of reeds out of view in the same fight: not.
+    expect(useOffered(true, true, true, fuelAction(undefined))).toBe(false);
   });
 });

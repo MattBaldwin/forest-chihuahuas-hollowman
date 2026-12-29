@@ -134,7 +134,7 @@ import { setPlayerBox, setTagSpot, setUseOutOfView, tagSize } from '../state/tag
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { quietInFight } from '../camera/fight-quiet';
-import { inFreeView } from '../camera/use-in-view';
+import { fuelAction, inFreeView } from '../camera/use-in-view';
 import { foeCovered, sightBlocked, type SightShapes } from './foe-sight';
 import {
   createTargetMarker,
@@ -411,7 +411,9 @@ export function createGameScene({
       }
       setUseOutOfView(!inView);
       useBoxes = [];
-      setTagSpot(null, false);
+      // Kept in a fight out of view (the fire's fuel): its name beside the button, the last
+      // resort; in view, the quiet ring alone.
+      setTagSpot(null, !inView && fuelAction(interactionStore.getState().prompt?.act));
       setPlayerBox(player);
       marker?.update(inView ? fightBounds : null, performance.now(), false, true);
       if (DEBUG_HANDLES) {

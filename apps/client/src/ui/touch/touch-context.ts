@@ -10,7 +10,7 @@ import type { ClientGameState } from '../../state/game-store';
 import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
 import { tagStore } from '../../state/tag-store';
-import { useOffered } from '../../camera/use-in-view';
+import { fuelAction, useOffered } from '../../camera/use-in-view';
 import { gameContent } from '../../content';
 import {
   DEFAULT_ASSIST,
@@ -192,9 +192,11 @@ export function useTouchContext(): TouchContext {
   // Down, they can only crawl: no fight, jump or crouch buttons. Light stays (it still works, and
   // a lit-up teammate is easier to find).
   // In a fight, Use only while its thing is in the free part of the picture (#397 blind review,
-  // rule 1); a downed teammate excepted: reviving is what a fight is for.
+  // rule 1); a downed teammate excepted (reviving is what a fight is for), and keeping the fire
+  // going (by the kind of action: the supervisor, Feed with the fire behind you).
   const outOfView = useStore(tagStore, (st) => st.useOutOfView);
+  const fuel = useInteractionState((s) => fuelAction(s.prompt?.act));
   if (down) return { interact: false, armed: false, threat: false, down: true };
-  const offered = useOffered(prompt, threat, outOfView, reviving);
+  const offered = useOffered(prompt, threat, outOfView, reviving || fuel);
   return { interact: offered || channel, armed, threat, reviveCalm: reviving && !foeClose };
 }
