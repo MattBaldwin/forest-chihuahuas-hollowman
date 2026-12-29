@@ -573,7 +573,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
     bare: true,
     comes: 0,
     foot: 0,
-    at: 1.06,
+    at: 0.96,
     strides: 0.2,
     shortens: 0.05,
     keys: [

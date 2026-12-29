@@ -114,6 +114,8 @@ const PRESS_AHEAD = 0.05;
 const PRESS_DOWN = [0.025, 0.05] as const;
 const PRESS_LEAN = [3 * D, 7 * D] as const;
 const PRESS_ROUND = 8 * D;
+/** Behind a straight arm there is less to give: any more, and the elbow folded in one picture. */
+const PRESS_FIST = 2 * D;
 const PRESSES_IN = 0.08;
 const LETS_UP = 0.16;
 /** Hips and chest stay behind a turn of the whole body by this share of it; less, late in the blow. */
@@ -133,7 +135,7 @@ const EASES = 0.06;
 const SHORT_OF_END = 0.05;
 const FLESH = 0.175;
 /** The knuckles of a fist are so far ahead of its middle (m). */
-const KNUCKLES = 0.05;
+const KNUCKLES = 0.03;
 /** From the bone it is aimed at to the skin before it, if it is not felt; and at most (m). */
 const FACE = 0.11;
 const DEEPEST = 0.3;
@@ -1163,8 +1165,8 @@ export class BlowBody {
     const s = this.length;
     this.lies = s;
     if (this.pressing) {
-      lands[CHEST]! += PRESS_ROUND;
-      lands[HIPS]! += PRESS_ROUND;
+      lands[CHEST]! += PRESS_FIST;
+      lands[HIPS]! += PRESS_FIST;
     }
     const { hipsFrom, hipsGo } = this;
     const least = Math.max(HIPS_LEAST, hipsFrom - hipsGo);
@@ -1189,7 +1191,6 @@ export class BlowBody {
       if (i < 2 && !this.pressing)
         lands[AHEAD] = Math.max(least, Math.min(most, lands[AHEAD]! + far - whole));
     }
-    if (this.pressing) lands[AHEAD]! += PRESS_AHEAD;
   }
 
   /** The arm out to hold the stick up at `e` (rad) with `s` m of it to where it lands: over the ground they make the triangle. */
