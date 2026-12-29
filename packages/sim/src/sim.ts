@@ -292,6 +292,13 @@ export interface SimOptions {
      */
     dayPace?: { perDay: number; gapSeconds: number; downedQuietSeconds: number };
     /**
+     * #393 (playable 7): in place of `graceSeconds`, a new game's first zone enemy sets out
+     * `afterSeconds` after a player first has something in the main hand (the first player armed
+     * counts), never before `earliestSeconds`, and at `latestSeconds` if nobody is armed by then.
+     * Later ones keep `dayPace`. Absent: `graceSeconds`.
+     */
+    armedGrace?: { afterSeconds: number; earliestSeconds: number; latestSeconds: number };
+    /**
      * #393: a player up and inside a burning fire's light gets this much health back a second, up to
      * their maximum: the playable build's one way back from a fight. Absent: none.
      */
@@ -1977,6 +1984,33 @@ export function createSim(options: SimOptions): Sim {
     if (paced.day !== clock.state.day) return seconds() >= paced.nextAt;
     return paced.count < pace.perDay && seconds() >= paced.nextAt;
   };
+  // A new game's quiet start (#46): by the clock, or until a player is armed (#393, `armedGrace`).
+  const armedGrace = options.enemySpawnTuning?.armedGrace;
+  let armedAt: number | null = null;
+  if (armedGrace) {
+    ai.useSpawner(() => {
+      if (armedAt !== null) return;
+      for (const p of players.values()) {
+        if (Player.connected[p] === true && Equipment.state[p]?.MAIN_HAND) {
+          armedAt = seconds();
+          return;
+        }
+      }
+    });
+  }
+  const graceOver = (): boolean => {
+    if (startDay > 1) return true;
+    if (!armedGrace) {
+      return (
+        seconds() >= (options.enemySpawnTuning?.graceSeconds ?? preset.enemySpawns.graceSeconds)
+      );
+    }
+    const due =
+      armedAt === null
+        ? armedGrace.latestSeconds
+        : Math.min(armedGrace.latestSeconds, armedAt + armedGrace.afterSeconds);
+    return seconds() >= Math.max(armedGrace.earliestSeconds, due);
+  };
   const zones = new Map<string, ZoneDef>(content.all(ZoneType).map((z) => [z.id, z]));
   ai.useSpawner(
     createSpawner({
@@ -2045,11 +2079,7 @@ export function createSim(options: SimOptions): Sim {
       // The preset's switch (or the game's override), and a quiet start to a new game (#46): a
       // game started later on (a test start, a save) is already under way.
       enabled: () =>
-        (options.enemySpawns ?? preset.enemySpawns.enabled) &&
-        paceAllows() &&
-        (startDay > 1 ||
-          (tick * TICK_MS) / 1000 >=
-            (options.enemySpawnTuning?.graceSeconds ?? preset.enemySpawns.graceSeconds)),
+        (options.enemySpawns ?? preset.enemySpawns.enabled) && paceAllows() && graceOver(),
       // Outside NIGHT, the camp's surroundings stay clear (#46).
       blockedAt: (x, z) =>
         clock.state.phase !== 'NIGHT' &&

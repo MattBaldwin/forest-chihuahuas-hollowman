@@ -254,6 +254,9 @@ export async function createTransport(
               dayPace: { perDay: 3, gapSeconds: 150, downedQuietSeconds: 120 },
               // Sitting in the fire's light heals, slowly (the supervisor: one way back on Day 1).
               fireHealPerSecond: 1,
+              // The first straggler comes 20 s after a stick (or anything) is first in hand, not
+              // before 2:30 and at 5:00 at the latest (the supervisor, playable 7).
+              armedGrace: { afterSeconds: 20, earliestSeconds: 150, latestSeconds: 300 },
             },
             enemiesPerPlayer: 1,
             // At least three come to camp every night (combat lane, #396).
