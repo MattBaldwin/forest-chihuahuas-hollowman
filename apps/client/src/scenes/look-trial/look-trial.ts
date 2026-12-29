@@ -869,11 +869,11 @@ export class LookTrial {
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
   }
-  private hold(at: Placed, hold: Hold): void {
+  private hold(at: Placed, hold: Hold, head?: readonly [number, number, number]): void {
     const y = drawnHeight(at.x, at.z);
     // Tents and huts: what would hide a player from the waist up. No rock is that high.
     // Over a tent the camera looks, and it never goes.
-    if (!this.isBig(at, hold)) this.openings.prop(at, y, hold);
+    if (!this.isBig(at, hold)) this.openings.prop(at, y, hold, head);
     else {
       if (hold[1] * at.size < LOOKS_OVER) this.mounds.push(moundOf(at, y, hold));
       else this.openings.big(at, y, hold);
@@ -930,7 +930,7 @@ export class LookTrial {
           size: 1,
           tint: 0.32 * Math.sin(o.x * 7.1 + o.z * 3.7),
         }));
-      for (const o of at) this.hold(o, hold);
+      for (const o of at) this.hold(o, hold, t.lamp);
       // What lies along the ground is fitted to it, spot by spot.
       const fit = (g: BufferGeometry, o: Placed) => (t.lies ? settle(g.clone(), o, t.lies) : g);
       const sets = t.lies ? at.map((o) => [o]) : [at];
@@ -1916,8 +1916,15 @@ export class LookTrial {
     this.air?.update(lens, aim, lens.distanceTo(point), level * AIR * torchlight(T.ltDay.value));
   }
 
-  /** Once a frame, after the camera has moved: draws only what it sees. */
-  cull(camera: Camera, player: { x: number; z: number } | null = null): void {
+  /**
+   * Once a frame, after the camera has moved: draws only what it sees. `foe`: whom the player fights;
+   * no lamp, sign or washing stands before them either.
+   */
+  cull(
+    camera: Camera,
+    player: { x: number; z: number } | null = null,
+    foe: { x: number; z: number } | null = null,
+  ): void {
     this.air?.seen(camera.position);
     if (!PLAYABLE_BUILD) this.stalker.update(T.ltDay.value, camera, T.ltSunDir.value);
     const { x, z } = camera.position;
@@ -1932,6 +1939,7 @@ export class LookTrial {
         T.ltOpen.value,
         follows ? T.ltWho.value : undefined,
         halfAcross(camera),
+        foe && follows ? scratchFoe.set(foe.x, drawnHeight(foe.x, foe.z) + 1.1, foe.z) : null,
       );
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
@@ -2074,6 +2082,7 @@ export class LookTrial {
 /** A candle's light, against a lantern's. */
 const CANDLE = 0.22;
 const scratch = new Color();
+const scratchFoe = new Vector3();
 /** Half of what the picture shows across (rad); as if held sideways if it is no such camera. */
 function halfAcross(camera: Camera): number | undefined {
   const { fov, aspect } = camera as Partial<PerspectiveCamera>;

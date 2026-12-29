@@ -2041,7 +2041,7 @@ export function createGameScene({
         }
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
         trial?.light(atmosphere.moon.key, atmosphere.moon.sky, atmosphere.look.sky.daylight, dt);
-        trial?.cull(camera.camera, walkedTo);
+        trial?.cull(camera.camera, walkedTo, cameraInput.foe);
         people?.shine(atmosphere.look.sky.daylight);
         shafts?.update(atmosphere.look, camera.camera.position);
         // `?debug=gl&nopost` skips the post stack to bisect a broken frame (#191).

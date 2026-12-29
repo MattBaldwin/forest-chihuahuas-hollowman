@@ -595,6 +595,32 @@ describe('look trial: trees the camera comes up to', () => {
     expect(left(0, 0, 2.6)).toBe(1);
   });
 
+  it('go if they stand on a post between the camera and the player, and only then', () => {
+    const left = (z: number, height: number) => {
+      const o = new Openings();
+      o.prop({ x: 0.2, z, yaw: 0, size: 1 }, 0, [0.3, height, 0.1]);
+      const out = slots();
+      o.update({ x: 0, y: 1.8, z: 4 }, 0, out, { x: 0, y: 1.1, z: 0 });
+      return Math.min(...out.map((v) => v.z));
+    };
+    // Half way, behind the player, and a stump half way.
+    expect([left(1.2, 2.4), left(-1, 2.4), left(1.2, 0.5)]).toEqual([0, 1, 1]);
+  });
+
+  it('go when the lantern on their arm hides the player, or whoever the player fights', () => {
+    const left = (post: number, foe: number | null) => {
+      const o = new Openings();
+      // Its arm reaches 0.68 m along x, at the height the line of sight has there.
+      o.prop({ x: post, z: 2.8, yaw: 0, size: 1 }, 0, [0.15, 2.5, 0.08], [0.68, 1.6, 0]);
+      const out = slots();
+      const at = foe === null ? null : { x: foe, y: 1.1, z: -1 };
+      o.update({ x: 0, y: 1.8, z: 4.8 }, 0, out, { x: 0, y: 1.1, z: 0 }, undefined, at);
+      return Math.min(...out.map((v) => v.z));
+    };
+    // The lantern before the player, before nobody, and before the foe beside them.
+    expect([left(-0.68, null), left(0.5, null), left(0.5, 3.2)]).toEqual([0, 1, 0]);
+  });
+
   it('are gone as far as a tent or hut goes if it stands between, and only then', () => {
     const left = (eye: [number, number], who: [number, number]) => {
       const o = new Openings();
