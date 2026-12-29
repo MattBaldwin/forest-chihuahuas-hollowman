@@ -33,7 +33,26 @@ const ALL = 0.98;
 /** As a blow goes through, the hips are no further than this from over the feet (m). */
 const OVER_FEET = 0.17;
 /** ... and come back over them no faster than this (m/s). */
-const COMES_BACK = 0.8;
+const COMES_BACK = 0.9;
+/**
+ * Once a blow has gone through, the back foot is drawn in until the toes are this far apart, front to back (m):
+ * left where it pushed off, it held the body in the splits until the clip's next step, a second on.
+ */
+const DRAWN_IN = 0.64;
+/** ... and no further behind the hips than this (m), or the leg is one straight line under a body gone on. */
+const BEHIND_HIPS = 0.25;
+const DRAWS_FROM = 0.5;
+/** (Still, as the next blow of a chain draws back.) */
+const DRAWS_UNTIL = 0.45;
+/** ... no faster than this (m/s), and it gets going, and slows down, by this much (m/s², 1/s). */
+const DRAWS = 1.4;
+/** ... and while the blow lands and goes through, a foot that slides is seen: slower (m/s). */
+const DRAWS_IN_BLOW = 0.55;
+const DRAWS_ON = 25;
+const DRAWS_OUT = 12;
+/** ... a low step, not a slide: this far off the ground (m), at this speed (m/s) and above. */
+const STEPS_OVER = 0.018;
+const LIFTED_AT = 0.6;
 /** From the ankle to the ball of the foot: ahead and down (m). */
 const BALL = 0.15;
 const ANKLE = 0.08;
@@ -42,6 +61,7 @@ const here = new Vector3();
 const ahead = new Vector3();
 const side = new Vector3();
 const by = new Vector3();
+const inward = new Vector3();
 const hips = new Vector3();
 const ball = new Vector3();
 const toe = new Vector3();
@@ -68,6 +88,10 @@ export class LungeFeet {
   /** Where each toe was drawn last (world), and since when a blow has been drawn without a break. */
   private readonly toes = [new Vector3(), new Vector3()] as const;
   private drawn = false;
+  /** How fast the back foot is being drawn in (m/s). */
+  private draws = 0;
+  /** Which foot that is (-1: neither). */
+  private back = -1;
   /** How far the hips are down for the feet (m). */
   private sunk = 0;
   /** How far they are brought back over the feet (m). */
@@ -95,6 +119,7 @@ export class LungeFeet {
     this.seen = true;
     const steps = swings.lunge;
     if (swings.playing) rig.hips.updateWorldMatrix(true, true);
+    this.back = this.drawIn(swings.drawnPhase, steps !== null, dt);
     let most = 0;
     for (let i = 0; i < 2; i++) {
       const o = off[i]!;
@@ -129,6 +154,15 @@ export class LungeFeet {
           toe.copy(this.soles[i]!);
           rig.legs[i]![2].localToWorld(toe);
           o.copy(this.toes[i]!).sub(toe).setY(0);
+          if (i === this.back)
+            o.addScaledVector(
+              inward
+                .copy(this.toes[1 - i]!)
+                .sub(this.toes[i]!)
+                .setY(0)
+                .normalize(),
+              this.draws * dt,
+            );
         } else o.sub(by);
         this.stepping[i] = up;
       }
@@ -146,6 +180,24 @@ export class LungeFeet {
       foot.updateWorldMatrix(true, false);
       foot.localToWorld(this.toes[i]!.copy(this.soles[i]!));
     }
+  }
+
+  /** Which foot is drawn in after the body (-1: neither), its speed brought up to this frame. */
+  private drawIn(phase: number, lunges: boolean, dt: number): number {
+    const [l, r] = this.toes;
+    ahead.set(0, 0, -1).applyQuaternion(this.root.getWorldQuaternion(turn));
+    const apart = ahead.x * (r.x - l.x) + ahead.z * (r.z - l.z);
+    const on = lunges && this.drawn && (phase > DRAWS_FROM || phase < DRAWS_UNTIL);
+    const behind = apart > 0 ? l : r;
+    this.rig.hips.getWorldPosition(hips);
+    const trails = ahead.x * (hips.x - behind.x) + ahead.z * (hips.z - behind.z);
+    const over = Math.max(0, Math.abs(apart) - DRAWN_IN, trails - BEHIND_HIPS);
+    const wants = on
+      ? Math.min(phase > 0.9 && phase < 2.6 ? DRAWS_IN_BLOW : DRAWS, over * DRAWS_OUT)
+      : 0;
+    this.draws = Math.min(wants, this.draws + DRAWS_ON * dt);
+    if (this.draws <= 0) return -1;
+    return apart > 0 ? 0 : 1;
   }
 
   /** A body out in front of both its feet falls: the hips come back over them. */
@@ -177,6 +229,7 @@ export class LungeFeet {
     for (let i = 0; i < 2; i++) {
       const foot = rig.legs[i]![2];
       const to = foot.getWorldPosition(rig.goal(i)).addScaledVector(off[i]!, share);
+      if (i === this.back) to.y += STEPS_OVER * share * Math.min(1, this.draws / LIFTED_AT);
       const behind = by.copy(hips).sub(to).dot(ahead);
       const held = Math.min(1, off[i]!.length() / 0.15) * share;
       const heel = Math.min(HEEL_MOST, Math.max(0, behind - HEEL_FROM) * HEEL_PER_METRE) * held;

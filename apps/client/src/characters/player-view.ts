@@ -20,6 +20,8 @@ export class PlayerView {
   private ground: GroundAt = null;
   private aim: SwingAim | null = null;
   private near: (() => readonly NearBody[]) | null = null;
+  /** An enemy sways while it waits (`CharacterView.swayAs`): its seed, set before its first appearance. */
+  waits: number | null = null;
 
   private readonly rigs: LoadedPlayerRigs;
 
@@ -47,6 +49,7 @@ export class PlayerView {
       );
       this.body.groundAt = this.ground;
       this.body.swingAim = this.aim;
+      if (this.waits !== null) this.body.swayAs(this.waits);
       this.body.dodgeTravel = DODGE_TRAVEL;
       this.body.bodiesNear = this.near;
       this.root.add(this.body.root);

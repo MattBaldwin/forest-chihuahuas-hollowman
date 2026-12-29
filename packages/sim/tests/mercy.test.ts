@@ -81,10 +81,10 @@ describe('a beaten player is let be (#394)', () => {
     const g = game({ rules });
     g.night();
     const downs = () => g.count('PLAYER_DOWNED', 'DOWNED');
-    // (Without them it is over with the fourth time.)
-    const over = 'winnersLeave' in rules ? 4 : Infinity;
+    // (Without them it is over with the third time; the fourth, while two could strike at once.)
+    const over = 'winnersLeave' in rules ? 3 : Infinity;
     for (let s = 0; s < 90 && downs() < over; s++) g.run(1);
-    if ('winnersLeave' in rules) expect(downs()).toBe(4);
+    if ('winnersLeave' in rules) expect(downs()).toBe(3);
     else {
       expect(downs()).toBeGreaterThan(0);
       expect(downs()).toBeLessThanOrEqual(2);

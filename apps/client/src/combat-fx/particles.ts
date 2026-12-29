@@ -43,6 +43,8 @@ export interface ParticleSpawn {
   delay?: number;
   /** Its least length as a multiple of its width (a streak that reads at its floor); 1: none. */
   aspect?: number;
+  /** Drawn this much nearer to the camera besides the pool's own (`ParticlePoolOptions.nearer`, m). */
+  nearer?: number;
 }
 
 export interface ParticlePoolOptions {
@@ -68,7 +70,7 @@ export interface ParticlePoolOptions {
   nearer?: number;
 }
 
-const FIELDS = 16;
+const FIELDS = 17;
 const PX = 0;
 const PY = 1;
 const PZ = 2;
@@ -85,6 +87,7 @@ const B = 12;
 const BOUNCED = 13;
 const MIN_PX = 14;
 const ASPECT = 15;
+const NEARER = 16;
 
 export class ParticlePool {
   readonly mesh: InstancedMesh;
@@ -143,6 +146,7 @@ export class ParticlePool {
     d[o + BOUNCED] = 0;
     d[o + MIN_PX] = p.minPx ?? 0;
     d[o + ASPECT] = p.aspect ?? 1;
+    d[o + NEARER] = p.nearer ?? 0;
   }
 
   clear(): void {
@@ -260,7 +264,7 @@ export class ParticlePool {
             : fade === 'FLASH'
               ? 0.7 + 0.3 * Math.sqrt(t)
               : 1;
-      const by = Math.min(nearer, nl / 2);
+      const by = Math.min(nearer + d[o + NEARER]!, nl / 2);
       const w = Math.max(d[o + SIZE]!, d[o + MIN_PX]! * perPx * nl) * shrink * (1 - by / nl);
       const len = Math.max(w * d[o + ASPECT]!, w + speed * d[o + STRETCH]! * shrink);
       const e = k * 16;

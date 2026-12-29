@@ -11,6 +11,8 @@ import {
   sweepStrike,
   type ResolvedAttack,
 } from '@fch/sim';
+import { Vector3 } from 'three';
+import type { Trunk } from '../characters/arm-stop';
 import type { Strike, SwingTarget } from '../characters/swing-layer';
 
 /** A fighter as the aim sees it: where it is drawn, and its drawn facing (0 looks down +Z). */
@@ -33,6 +35,8 @@ export interface AimTarget extends AimBody {
    * it by the connection, a third of a metre at a run.
    */
   readonly truth?: { readonly x: number; readonly z: number } | null;
+  /** Its trunk as last drawn: bent forward, it is met that much sooner. */
+  readonly trunk?: Trunk | null;
 }
 
 const RADIUS = DEFAULT_CHARACTER.radius;
@@ -54,6 +58,24 @@ const SWEEPS = 1.2;
 
 /** So much further round to each side whoever it is on its way to may stand (rad). */
 const HOLDS_ON = 0.35;
+
+/** Who bends towards the attacker by more than this is met no nearer (m). */
+const BENDS_MOST = 0.5;
+const hips = new Vector3();
+const head = new Vector3();
+
+/**
+ * How much nearer to `from` than the place it stands on its chest is drawn (m): one who strikes bends
+ * half a metre forward. Drawn at the place alone, a lunge ended chest to chest (#372).
+ */
+function bendsNearer(t: AimTarget, dx: number, dz: number, distance: number): number {
+  if (!t.trunk || distance < 1e-3) return 0;
+  hips.setFromMatrixPosition(t.trunk.hips.matrixWorld);
+  head.setFromMatrixPosition(t.trunk.head.matrixWorld);
+  const x = (hips.x + head.x) / 2 - t.x;
+  const z = (hips.z + head.z) / 2 - t.z;
+  return Math.min(BENDS_MOST, Math.max(0, -(x * dx + z * dz) / distance));
+}
 
 const wider = { arc: 0 };
 
@@ -89,6 +111,7 @@ export function aimStrike(
 ): SwingTarget | null {
   let best: SwingTarget | null = null;
   let least = Infinity;
+  let near = Infinity;
   /** How far round stands the last it goes through, and how many it does. */
   let last = Infinity;
   let struck = 0;
@@ -139,9 +162,10 @@ export function aimStrike(
     struck++;
     last = Math.min(last, round * side);
     const way = after * PAST_ANYONE - round * side;
-    if (best && (across ? way >= least : distance >= found.distance)) continue;
+    if (best && (across ? way >= least : distance >= near)) continue;
     least = way;
-    found.distance = Math.max(0, distance - nearer);
+    near = distance - nearer;
+    found.distance = Math.max(0, distance - nearer - bendsNearer(t, dx, dz, distance));
     found.bearing = round;
     found.after = after * TICK_S;
     found.height = origin.y === shoulderY ? undefined : origin.y - from.y;

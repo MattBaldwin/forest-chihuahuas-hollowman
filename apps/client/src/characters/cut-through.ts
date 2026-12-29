@@ -16,7 +16,7 @@ const ROUND = 15;
 const SETS_OFF = 0.6;
 /** So far past the last of them (rad); how long it then takes back into the swing (s). */
 const PAST = 0.2;
-const LETS_GO = 0.12;
+const LETS_GO = 0.15;
 /** The fist is held out at least so far from the upright (m, at a person's size). */
 const HELD_OUT = 0.46;
 const OUT_RATE = 6;

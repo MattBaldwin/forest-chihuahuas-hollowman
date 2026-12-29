@@ -128,6 +128,9 @@ const BACKPEDAL = 10;
  */
 export type WeightArray = Float64Array;
 
+/** Out of a run into a step back (1/s): at once, the foot that is out in front was behind in two frames (#372). */
+const REVERSES = 7;
+
 /** How fast `current` blends towards `input`'s weights (1/s): slower on the way out of a crouch. */
 export function blendRateFor(
   input: LocomotionInput,
@@ -142,6 +145,8 @@ export function blendRateFor(
   if (out) return t.crouchOutRate;
   // On its way at another pace: the feet of two gaits are up to 20 cm apart, and a quick blend
   // drags the one that stands (#310).
+  if (Math.abs(input.heading ?? 0) > Math.PI / 2 && current[RUN]! + current[SPRINT]! > 0.1)
+    return REVERSES;
   const paces = current[WALK]! + current[RUN]! + current[SPRINT]!;
   return input.mode !== 'CROUCH' &&
     paces > 0.999 &&

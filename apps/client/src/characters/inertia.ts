@@ -140,6 +140,7 @@ export class Inertializer {
       // sets off again from rest.
       if (this.known) this.write();
       this.speed.fill(0);
+      if (this.settling && this.requested === 0) this.dropSpeed();
       return;
     }
     if (this.known && this.requested > 0) this.begin(dt);
@@ -223,6 +224,19 @@ export class Inertializer {
     for (let i = 0; i < bones.length; i++) {
       from.fill(0, i * STRIDE + 3, i * STRIDE + 6);
       from.fill(0, i * STRIDE + 9, i * STRIDE + 12);
+    }
+  }
+
+  /**
+   * The body was held still right after the switch: the speed it came in with is gone. (Else it set
+   * off out of a heavy blow's pause at the speed of the lunge that blow had stopped.)
+   */
+  private dropSpeed(): void {
+    const { from } = this;
+    for (let i = 0; i < this.bones.length; i++) {
+      const f = i * STRIDE;
+      if (!(this.broken && this.along[i])) from.fill(0, f + 3, f + 6);
+      from.fill(0, f + 9, f + 12);
     }
   }
 

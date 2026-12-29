@@ -86,6 +86,9 @@ function adoptCombat(known: CombatMotion | undefined, server: AuthoritativeMotio
       c.attack = null;
       c.buffered = null;
       c.bufferLeft = 0;
+      // As `stagger` does: the next light blow is the first of its chain again.
+      c.chainNext = 0;
+      c.chainLeft = 0;
       c.action = 'STAGGER';
       c.elapsed = 0;
       // Unknown until the exact state arrives: held until the authority ends it.

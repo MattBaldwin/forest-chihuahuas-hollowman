@@ -14,7 +14,7 @@ export const REST = {
   /** Every this many ticks a resting body moves anyway, staggered by entity id (a backstop). */
   recheckTicks: 10,
   /** A player's capsule this close, m, beyond the two radii, wakes a resting body. */
-  near: 0.5,
+  near: 0.7,
 } as const;
 
 /**

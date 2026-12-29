@@ -34,9 +34,9 @@ function touch(to: () => number): PlayerInput {
 
 function fight(seed: number, aspect: number, fps: number) {
   const r = random(seed);
-  const foes = Array.from({ length: 1 + (seed % 3) }, () => {
-    // All of them in the picture, upright too: whoever is not is brought into it, and faster.
-    const a = 14 * DEG * (2 * r() - 1);
+  const foes = Array.from({ length: 1 + (seed % 3) }, (_, k) => {
+    // Where they show upright: whoever is outside the picture is brought into it (`fight-framing`).
+    const a = (k === 0 ? 14 : 100) * DEG * (2 * r() - 1);
     const far = 1.1 + 0.8 * r();
     return { x: far * Math.sin(a), y: 0, z: -far * Math.cos(a) };
   });
@@ -67,6 +67,8 @@ function fight(seed: number, aspect: number, fps: number) {
     while (ticks * TICK_MS <= t * 1000) input.sample(++ticks);
     // As the scene does it, frame by frame.
     framing.watch(false, t < swings, 0);
+    framing.group.begin(1 / fps);
+    foes.forEach((f, k) => framing.group.see(k + 1, f, 1.75, k === at, false));
     framing.lean(input.takeLean());
     camera.framing(focus, input.state.look.yaw, view);
     input.turnView(framing.turn(view, input.state.look.yaw, focus, 0, 0, foes[at]!, 1 / fps));

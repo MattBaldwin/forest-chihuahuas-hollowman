@@ -1,3 +1,4 @@
+import { FALL_CLIP } from './fall-clip';
 import type { BodyFrame, HitLocation } from '@fch/protocol';
 import type { SeverablePart } from '@fch/content';
 import type { RigAppearance } from './appearance';
@@ -110,22 +111,6 @@ export interface CharacterRig {
   armClearance?: ArmClearanceSpec;
 }
 
-/** Upper-arm abduction for `ARMS_CLEAR` (radians). */
-const ARM_SPREAD = 0.16;
-
-/**
- * The arms carried a little away from the body in every clip (#198). The clips were authored for
- * a slimmer rig: on these bodies the hanging hands sat up to 11 cm inside the hips and the walk's
- * arm swing passed through them. Swinging each upper arm out about the forward axis clears them.
- * Agent's choice, tuned with the pose check in `tests/pose-quality.test.ts`.
- */
-const ARMS_CLEAR: PoseOffset = {
-  bend: {
-    'UpperArm.L': { x: 0, y: 0, z: ARM_SPREAD },
-    'UpperArm.R': { x: 0, y: 0, z: -ARM_SPREAD },
-  },
-};
-
 /**
  * Every locomotion state (same bone names on both bodies). The jump uses the shared Quaternius
  * clip; standing, crouching and every gait are authored on each body at load (#231, #257, #262),
@@ -160,7 +145,7 @@ const PLAYER_COMBAT_CLIPS: NonNullable<CharacterRig['combatClips']> = {
   block: { clip: RELAXED_STANCE.name, pose: BLOCK, upperBody: true, guard: true },
   dodge: { clip: 'Roll', once: true },
   stagger: { clip: 'RecieveHit', once: true },
-  defeated: { clip: 'Death', once: true, pose: ARMS_CLEAR },
+  defeated: { clip: FALL_CLIP, once: true },
   flinch: { clip: 'RecieveHit', once: true },
 };
 
@@ -183,8 +168,8 @@ const PLAYER_ANIMATIONS: NonNullable<CharacterRig['animations']> = {
   withHip: ['UpperLeg.L', 'UpperLeg.R'],
   rest: 'Idle',
   inPlace: ['Jump'],
-  groundedInPlace: ['Punch', 'SwordSlash', 'Roll', 'RecieveHit', 'Death'],
-  bodyContact: ['Roll', 'Death'],
+  groundedInPlace: ['Punch', 'SwordSlash', 'Roll', 'RecieveHit'],
+  bodyContact: ['Roll', FALL_CLIP],
 };
 
 const skin: SurfaceSpec = {

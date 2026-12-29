@@ -73,6 +73,46 @@ describe('a severed part', () => {
     }
   });
 
+  it('comes to lie across the view, wherever that is from, with its shade under it (#372)', async () => {
+    const rig = await loadRealRig('MASCULINE');
+    const view = new CharacterView(
+      PLAYER_RIGS.MASCULINE,
+      rig.source,
+      rig.clips,
+      undefined,
+      rig.combatClips,
+    );
+    new Group().add(view.root);
+    view.update({ mode: 'IDLE', speed: 0, vy: 0 }, 0.1);
+    for (let k = 0; k < 24; k++) {
+      const group = buildSeveredPiece(view.body, findBone(view.body, 'LowerArm.R')!)!;
+      const turn = (n: number, most: number) => Math.sin(k * n + 1) * most;
+      const piece = new FlyingPiece(
+        group,
+        new Vector3(turn(1.7, 2.5), 2.4, turn(2.9, 2.5)),
+        new Vector3(turn(3.1, 7), turn(4.3, 5), turn(5.7, 7)),
+      );
+      const eye = new Vector3(Math.sin(k) * 5, 1.8, Math.cos(k) * 5);
+      const before = group.quaternion.clone();
+      let turned = 0;
+      for (let f = 0; f < 4 * FPS && !piece.resting; f++) {
+        before.copy(group.quaternion);
+        piece.update(1 / FPS, () => 0, eye);
+        turned = Math.max(turned, before.angleTo(group.quaternion));
+      }
+      expect(piece.resting, `${k}: comes to rest`).toBe(true);
+      expect(turned, `${k}: jumps round`).toBeLessThan(1.2);
+      expect(heights(group)[1], `${k}: stands up`).toBeLessThan(0.25);
+      const shade = piece.footprint({ x: 0, z: 0, ground: 0, radius: 0, height: 0 }, () => 0);
+      const [lx, lz] = [shade.x - eye.x, shade.z - eye.z];
+      const off = Math.abs(shade.alongX! * lx + shade.alongZ! * lz) / Math.hypot(lx, lz);
+      expect(Math.acos(Math.min(1, off)), `${k}: points away`).toBeGreaterThan(0.85);
+      expect(shade.height).toBeLessThan(0.02);
+      expect(shade.long, `${k}: a long shade`).toBeGreaterThan(1.4);
+      expect(shade.radius).toBeLessThan(0.15);
+    }
+  });
+
   it('lies along a slope: no end in it, none over it, and it stays where it lay down', async () => {
     const rig = await loadRealRig('MASCULINE');
     const view = new CharacterView(

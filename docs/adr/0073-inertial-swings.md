@@ -387,7 +387,7 @@ moves less than 5 cm a frame, the hips up or down less than 8.5.
   foot back. The clip is worked out at load from where the hands belong, because the joint angles it had before (#40)
   left the arms hanging once the standing pose under them changed (#279). A caught blow drives the guard down against
   the chest, and its flash is on the weapon. Pinned by `guard.test.ts`.
-- **An enemy between the camera and the player fades to 50%**, with a bright edge on the whole body while its blow is on
+- (Replaced, ADR 0087: enemies stay solid and the camera steps aside.) **An enemy between the camera and the player fades to 50%**, with a bright edge on the whole body while its blow is on
   the way, and none otherwise. (A material faded a second time kept reading the rim it was first given, so the legs
   glowed by themselves. Each material now has one uniform for good.)
 - **Claws land where the flash is** (`claw-reach.ts`): on the frame of the hit the palm is on the skin of the trunk or leg

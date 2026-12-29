@@ -5,6 +5,7 @@
  * to the player: dragging the view hands it over until the next dodge or swing.
  */
 import { clamp, wrapAngle } from '@fch/shared';
+import { GroupLook } from './group-look';
 
 /** The target is kept this far inside the picture's half width (NDC): the body is wide itself. */
 export const KEEP_WITHIN = 0.69;
@@ -54,6 +55,8 @@ const LEANS_FOR = 0.35;
 const LEAN_RATE = (60 * Math.PI) / 180;
 /** …and only the first blow of a chain: one asked for no later than this after it began (s). */
 const FIRST_BLOW = 0.25;
+/** With several to weigh it goes slowly: at the pace of a strike the whole forest swept by (rad/s). */
+const GROUP_RATE = (32 * Math.PI) / 180;
 /** Struck at, all of them is this far inside the picture's half width (NDC). */
 const WHOLE = 0.95;
 
@@ -234,6 +237,9 @@ export class FightFraming {
   /** How far it follows a blow (rad), how far along that is (0..1), how long they have been striking (s). */
   private readonly leans = new Float64Array(3);
 
+  /** With several round the player it is not only the one they strike that has to be seen. */
+  readonly group = new GroupLook();
+
   /** The player asked their device for less motion: it comes round slowly. */
   gentle = false;
 
@@ -274,11 +280,11 @@ export class FightFraming {
 
   /**
    * The player strikes at someone `by` (rad, to the left positive) from here: the view follows that far, at
-   * its ease. Not from blow to blow of a chain, and not while it comes round to someone out of a
-   * dodge: that turns it already, and it would go to and fro.
+   * its ease. Not from blow to blow of a chain, and not while it has several to weigh or comes
+   * round to someone out of a dodge: those turn it already, and it would go to and fro.
    */
   lean(by: number): void {
-    if (by === 0 || this.past) return;
+    if (by === 0 || this.past || this.group.several) return;
     if (this.swinging && this.leans[2]! > FIRST_BLOW) return;
     this.leans[0] = by;
     this.leans[1] = 0;
@@ -367,7 +373,7 @@ export class FightFraming {
 
   /**
    * How far to turn the look this frame (rad, positive to the left). `at` and (vx, vz): where the
-   * player is and is going; `foe`: null when they fight nobody.
+   * player is and is going; `foe`: null when they fight nobody; `group` knows everyone close by.
    */
   turn(
     view: Readonly<FramingView>,
@@ -381,12 +387,17 @@ export class FightFraming {
     if (dt <= 0) return 0;
     this.leans[2] = this.swinging ? this.leans[2]! + dt : 0;
     if (this.yielded) return 0;
-    if (this.round !== 0) this.leans[0] = 0;
-    if (this.quiet) foe = null;
+    const several = this.group.several && foe !== null && this.round === 0;
+    if (!several) this.group.forget();
+    if (several || this.round !== 0) this.leans[0] = 0;
+    if (this.quiet && !several) foe = null;
     let left = 0;
     // As fast as it may go now: at ease, unless they are on their way off the screen.
     let most = EASY;
-    if (foe) {
+    if (several) {
+      left = this.group.turn(view, yaw, at, dt);
+      most = this.gentle ? GROUP_RATE / 2 : GROUP_RATE;
+    } else if (foe) {
       const dx = foe.x - at.x - vx * AHEAD;
       const dz = foe.z - at.z - vz * AHEAD;
       const right = Math.cos(yaw) * dx - Math.sin(yaw) * dz;

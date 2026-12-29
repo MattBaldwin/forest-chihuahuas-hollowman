@@ -83,3 +83,51 @@ for (const [look, extra] of [
     );
     expect(await programs(page)).toBe(start);
   });
+
+/**
+ * Enemies who stand over a fallen player fade (#372), and teammates in the way do (#40). In single
+ * player with the look trial nobody else's body is in the warm-up, so the first enemy to fade
+ * linked its see-through program in play, just as the player went down.
+ */
+for (const [who, extra] of [
+  ['an enemy alone with the player', '?spawn=enemy.practice-hollowed'],
+  [
+    'an enemy alone with the player, with the look trial',
+    '?spawn=enemy.practice-hollowed&look=trial',
+  ],
+  ['scripted players, with the look trial', `?bots=${MAX_PLAYERS - 1}&look=trial`],
+] as const)
+  test(`no shader compiles as somebody fades: ${who}`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const page = await openPlayer(browser, 'Fade', `/${extra}`);
+    opened.push(page);
+    await page.evaluate(() => Object.assign(window, { __FCH_FORCE_WARMUP__: true }));
+    await page.getByTestId('menu-single-player').click();
+    await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
+    await page.waitForFunction(() => '__FCH_SHADERS__' in window, null, { timeout: 60_000 });
+    const frames = (n: number) =>
+      page.evaluate(async (count) => {
+        for (let i = 0; i < count; i++) await new Promise((r) => requestAnimationFrame(r));
+      }, n);
+    // Whoever spawned with the player is drawn.
+    await frames(10);
+    const start = await programs(page);
+    const faded = await page.evaluate(() => {
+      const w = window as unknown as {
+        __FCH_SESSION__: {
+          welcome: { entityId: number };
+          mirror: { all(): Iterable<[number, { combat?: unknown }]> };
+        };
+        __FCH_COMBAT__: { fade(id: number, to: number): void; opacity(id: number): number | null };
+      };
+      const others = [...w.__FCH_SESSION__.mirror.all()].filter(
+        ([id, e]) => e.combat && id !== w.__FCH_SESSION__.welcome.entityId,
+      );
+      for (const [id] of others) w.__FCH_COMBAT__.fade(id, 0.4);
+      return others.map(([id]) => w.__FCH_COMBAT__.opacity(id));
+    });
+    expect(faded.length).toBeGreaterThan(0);
+    for (const o of faded) expect(o).toBeCloseTo(0.4);
+    await frames(10);
+    expect(await programs(page), 'after the fade').toBe(start);
+  });

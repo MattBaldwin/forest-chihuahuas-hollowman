@@ -5,6 +5,7 @@ import { setActiveCamera } from './active-camera';
 import { type CameraCollider, MeshCameraCollider } from './camera-collider';
 import { smoothDistance, type Vec3 } from './camera-rig';
 import type { FramingView } from './fight-framing';
+import { ClearSide } from './clear-side';
 import { FightRoom, type Standing, type Thumbs } from './fight-room';
 
 /**
@@ -95,6 +96,12 @@ const FIGHT_OUT = 4;
 /** How fast the picture makes room, and out of a dodge, with the leap and not after it (1/s). */
 const MAKE_ROOM = 5.5;
 const MAKE_ROOM_FAST = 30;
+/**
+ * With two or more to make room for, whom it is made for changes with every blow: then the picture goes
+ * slower (1/s), and not at all for less than this (NDC). It slid half a screen over and back in a second (#372).
+ */
+const ROOM_FOR_SEVERAL = 3;
+const NOT_FOR_LESS = 0.12;
 /** How soon a sprint counts as one (1/s). */
 const SPRINT_RATE = 12;
 /** One out of the picture this long gets no more room (s). */
@@ -191,7 +198,7 @@ export const DEFAULT_CAMERA: CameraConfig = {
   bodyClearance: 0.6,
   bodyTop: 1.8,
   fightShoulder: 1.5,
-  fightPitch: (-12 * Math.PI) / 180,
+  fightPitch: (-18 * Math.PI) / 180,
   fightDistance: 0.8,
   roomDistance: 1.14,
 };
@@ -293,6 +300,8 @@ export interface CameraInput {
   /** How tall those two are (m); as the player, if not told. */
   foeTall?: number;
   otherTall?: number;
+  /** Where the player's body is drawn, on the ground: in a lunge well away from `focus`. */
+  body?: Standing | null;
   /**
    * They dodged past someone, by their right (1) or left (-1), who is now behind them, nearer the
    * camera: it stands behind the player and not over the shoulder.
@@ -322,6 +331,8 @@ export class ThirdPersonCamera {
   private aspectKnown = false;
   private collider: CameraCollider | null = null;
   private currentDistance: number;
+  /** How far it stands aside, so that nobody hides the player (told by the scene, #372). */
+  readonly clear = new ClearSide();
   /**
    * [0]: `thinEntry`'s out-parameter. [1]: the eased limit thin scenery puts on the boom (#277;
    * the rig's distance when none). [2]: the boom's length this frame (the solid-scenery distance,
@@ -345,6 +356,8 @@ export class ThirdPersonCamera {
   private readonly thumbs: Thumbs = { ...THUMBS.sideways };
   /** How far the picture has slid to the right and up (NDC), and how fast (1/s). */
   private readonly slid = new Float64Array(2);
+  /** Where it slides to (NDC). */
+  private readonly slides = new Float64Array(1);
   private readonly lifted = new Float64Array(1);
   /** The room above has been made once for this dodge, and is coming back. */
   private spent = false;
@@ -401,6 +414,7 @@ export class ThirdPersonCamera {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.portraitTarget = portraitAmount(aspect);
+    this.clear.upright = this.portraitTarget > 0.5;
     if (!this.aspectKnown) {
       this.aspectKnown = true;
       this.blendTo(this.portraitTarget);
@@ -560,7 +574,16 @@ export class ThirdPersonCamera {
     const quick = MAKE_ROOM + (MAKE_ROOM_FAST - MAKE_ROOM) * hurry;
     // Out of the way for a leap, the player is soon back in the middle.
     const back = past === 0 ? MAKE_ROOM : input.striking ? BACK_IN : BACK_LEFT;
-    this.make(this.slid, want[0]!, quick, back, dt);
+    const { slides } = this;
+    const several = input.other ? 1 - hurry : 0;
+    if (Math.abs(want[0]! - slides[0]!) > NOT_FOR_LESS * several) slides[0] = want[0]!;
+    this.make(
+      this.slid,
+      slides[0]!,
+      quick + (ROOM_FOR_SEVERAL - quick) * several,
+      back + (ROOM_FOR_SEVERAL - back) * several,
+      dt,
+    );
     this.raise(want[1]!, past !== 0, half, dt);
     this.room.down[2] = dt;
     this.room.up[0] = this.lifted[0]!;
@@ -580,7 +603,9 @@ export class ThirdPersonCamera {
     }
     const centre = this.centre[0]!;
     const over =
-      fight * (c.fightShoulder * (1 - centre) + PAST_BACK * centre * (1 - this.room.beside[0]!));
+      fight * (c.fightShoulder * (1 - centre) + PAST_BACK * centre * (1 - this.room.beside[0]!)) -
+      // (Also for a player who is down, when the fight is over.)
+      this.clear.by[0]! * (1 - this.aimBlend);
     const shoulderMag = c.shoulder + (c.aimShoulder - c.shoulder) * this.aimBlend + over;
     const fov = c.fov + (c.aimFov - c.fov) * this.aimBlend;
     if (Math.abs(this.camera.fov - fov) > 0.01) {
@@ -754,7 +779,13 @@ export class ThirdPersonCamera {
       from[9] = across;
       from[10] = up;
     }
-    this.room.look(buttons, input.focus, foe && this.ahead, input.other ?? null, this.thumbs);
+    this.room.look(
+      buttons,
+      input.body ?? input.focus,
+      foe && this.ahead,
+      input.other ?? null,
+      this.thumbs,
+    );
     if (foe) {
       want[0]! *= buttons;
       // From how far too near they are, to how far along its way out the camera should be.

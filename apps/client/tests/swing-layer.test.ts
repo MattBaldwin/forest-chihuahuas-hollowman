@@ -56,8 +56,10 @@ describe('the swing clock (#310)', () => {
       rig.combatClips,
       rig.swings,
     );
-    const step = (swing: SwingDrive | null, action: 'NONE' | 'LIGHT_ATTACK' | 'HEAVY_ATTACK') =>
-      view.update({ mode: 'IDLE', speed: 0, vy: 0, action, swing }, 1 / 60);
+    const step = (
+      swing: SwingDrive | null,
+      action: 'NONE' | 'LIGHT_ATTACK' | 'HEAVY_ATTACK' | 'STAGGER',
+    ) => view.update({ mode: 'IDLE', speed: 0, vy: 0, action, swing }, 1 / 60);
     return { view, step };
   }
 
@@ -164,6 +166,52 @@ describe('the swing clock (#310)', () => {
         return;
       }
       throw new Error('never arrived');
+    },
+  );
+
+  it('stays on the target for a hit that comes as it gives up waiting for one (#372)', async () => {
+    const { view } = await fighter();
+    view.setWeaponLength(0.61);
+    view.swingAim = () => ({ distance: 1.3, bearing: 0, after: 0 });
+    const strike = { active: 2, arc: 1.57, sweep: -1, reach: 1.4, hitRadius: 0.2 } as const;
+    let on = 0;
+    for (let f = 0; f < 24; f++) {
+      const swing = { ...FOREHAND, elapsed: f / 30, id: 7, early: false, strike };
+      view.update({ mode: 'IDLE', speed: 0, vy: 0, action: 'LIGHT_ATTACK', swing }, 1 / 30);
+      const { phase } = view.swing!;
+      if (phase > 0.999 && phase < 1.05) on++;
+    }
+    // No word at all: seen there for three pictures, and then on its way.
+    expect(on).toBeGreaterThanOrEqual(3);
+    expect(on).toBeLessThanOrEqual(4);
+    expect(view.swing!.phase).toBeGreaterThan(2);
+    view.dispose();
+  });
+
+  it.each([true, false])(
+    'struck as it lands, it reels at once unless its own hit counts: %s',
+    async (lands) => {
+      const { view, step } = await fighter();
+      view.setWeaponLength(0.6);
+      const target = { distance: 1.2, bearing: 0, after: 0, id: 3 };
+      view.swingAim = () => target;
+      const strike = { active: 2, arc: 1.57, sweep: -1, reach: 1.4, hitRadius: 0.2 } as const;
+      for (let f = 0; f < 8; f++)
+        step({ ...FOREHAND, elapsed: f / 60, id: 7, early: false, strike }, 'LIGHT_ATTACK');
+      expect(view.striking).toBe(true);
+      if (lands) view.expectHit();
+      let frames = 0;
+      for (; view.swing?.motion === 'forehand' && view.swing.phase < 1 && frames < 30; frames++)
+        step(null, 'STAGGER');
+      if (!lands) expect(view.swing).toBeNull();
+      else {
+        expect(view.swing!.phase).toBeGreaterThanOrEqual(1);
+        // Told that it has been shown, it goes over at once; never told, soon.
+        view.landSwing();
+        for (let i = 0; i < 2; i++) step(null, 'STAGGER');
+        expect(view.swing).toBeNull();
+      }
+      expect(frames).toBeLessThan(12);
     },
   );
 
