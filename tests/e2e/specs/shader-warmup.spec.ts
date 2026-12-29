@@ -131,3 +131,51 @@ for (const [who, extra] of [
     await frames(10);
     expect(await programs(page), 'after the fade').toBe(start);
   });
+
+/**
+ * The first enemy in view links nothing (build 5). In single player with the look on nobody else's
+ * body is in the warm-up, and the combat stack readies the first enemy in view to fade
+ * (`readyToFade`): on the new bodies (#326) that once linked 24 programs right as a fight began,
+ * 21 of them for the old body nobody draws.
+ */
+for (const quality of ['low', 'medium'] as const)
+  test(`no shader compiles when the first enemy comes into view: single player, ${quality}`, async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const page = await openPlayer(
+      browser,
+      'Foe',
+      `/?quality=${quality}&spawn=enemy.practice-hollowed`,
+    );
+    opened.push(page);
+    await page.evaluate(() => Object.assign(window, { __FCH_FORCE_WARMUP__: true }));
+    await page.getByTestId('menu-single-player').click();
+    await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
+    await page.waitForFunction(() => '__FCH_SHADERS__' in window, null, { timeout: 60_000 });
+    // Thirty frames with the enemy in view: it is drawn, and readied to fade on its first (Medium
+    // on a software renderer draws a few a second).
+    await page.evaluate(async () => {
+      for (let i = 0; i < 30; i++) await new Promise((r) => requestAnimationFrame(r));
+    });
+    const seen = await page.evaluate(() => {
+      const w = window as unknown as {
+        __FCH_SESSION__: {
+          welcome: { entityId: number };
+          mirror: { all(): Iterable<[number, { combat?: unknown }]> };
+        };
+      };
+      return [...w.__FCH_SESSION__.mirror.all()].filter(
+        ([id, e]) => e.combat && id !== w.__FCH_SESSION__.welcome.entityId,
+      ).length;
+    });
+    expect(seen, 'an enemy is there').toBeGreaterThan(0);
+    const warm = await page.evaluate(
+      () => (window as unknown as { __FCH_SHADERS__: ShaderHandle }).__FCH_SHADERS__.warmUp,
+    );
+    expect(warm).not.toBeNull();
+    console.log(
+      `[shaders] ${quality}, a lone enemy: warm-up ${warm!.programs} programs, ${await programs(page)} with it in view`,
+    );
+    expect(await programs(page)).toBe(warm!.programs);
+  });

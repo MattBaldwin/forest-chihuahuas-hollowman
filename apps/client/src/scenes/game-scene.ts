@@ -978,14 +978,27 @@ export function createGameScene({
     }
   }
 
-  /** Build the programs `model` needs as it is, for the target the scene is drawn into. */
+  /**
+   * Build the programs `model` needs as it is, for the target the scene is drawn into. A mesh on
+   * no layer is never drawn, so its materials are left out, as the warm-up leaves them out: three's
+   * `compile` takes hidden meshes too, and the old body under a new one (#326, `putAway`) cost the
+   * first enemy in view 21 programs nobody draws (build 5).
+   */
   const buildPrograms = (model: Object3D) => {
     if (!atmosphere) return;
     const previous = renderer.three.getRenderTarget();
     renderer.three.setRenderTarget(atmosphere.post.sceneTarget);
+    const never: { mesh: Mesh; material: Mesh['material'] }[] = [];
+    model.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh || mesh.layers.mask !== 0) return;
+      never.push({ mesh, material: mesh.material });
+      mesh.material = [];
+    });
     try {
       renderer.three.compile(model, camera.camera, scene);
     } finally {
+      for (const { mesh, material } of never) mesh.material = material;
       renderer.three.setRenderTarget(previous);
     }
   };
@@ -1489,6 +1502,33 @@ export function createGameScene({
         if (i === inTheWay) view.character?.setInTheWay(0.45);
         return view;
       });
+      // Without the stand-ins (the look trial alone in single player), an enemy as the game draws
+      // it (`syncViews`): solid, faded (`readyToFade`) and in the way. The combat stack readies
+      // the first enemy in view to fade, and without these it linked their programs in play then.
+      const foeRigs = people?.hollowed ?? rigs ?? loadedRigs;
+      const foes =
+        warmUp && !others
+          ? (['solid', 'faded', 'in the way'] as const).map((kind) => {
+              const view = new PlayerView(foeRigs);
+              view.setAppearance(HOLLOWED_STAND_IN);
+              view.character?.useClaws();
+              view.root.traverse((o) => {
+                o.castShadow = true;
+                o.receiveShadow = true;
+              });
+              castPointShadows(view.root);
+              look.applyTo(view.root);
+              if (kind === 'faded') view.character?.setOpacity(0.5);
+              if (kind === 'in the way') view.character?.setInTheWay(0.45);
+              // In front of the view, so the warm-up's frame draws them, shadows too (their depth
+              // programs are built only by drawing: three on Medium, build 5).
+              camera.camera.updateMatrixWorld();
+              const ahead = camera.camera.getWorldDirection(new Vector3()).setY(0).normalize();
+              view.root.position.copy(camera.camera.position).addScaledVector(ahead, 4);
+              view.root.position.y -= 1.6;
+              return view;
+            })
+          : [];
       // Severed pieces (cut from the stand-ins: their materials without skinning), a wound cap
       // and the pools' particles. The cap and the particles even with no stand-ins: in single
       // player an enemy is still cut (#310), and its first cap linked a program in play (#353).
@@ -1516,6 +1556,7 @@ export function createGameScene({
             const warming = warmShaders(renderer.three, scene, camera.camera, {
               extras: [
                 ...standIns.map((v) => v.root),
+                ...foes.map((v) => v.root),
                 ...(fxWarm?.objects ?? []),
                 // Items that land later (drops, finds): their program now, not mid-play (#37).
                 ...(gathering ? [gathering.items.warmUpObject()] : []),
@@ -1543,7 +1584,7 @@ export function createGameScene({
           }
         }
       } finally {
-        for (const v of standIns) v.dispose();
+        for (const v of [...standIns, ...foes]) v.dispose();
         // Their flashlights stay until the scene goes: disposing them would release the
         // see-through programs they compiled, and a downed player's fade would compile them again.
         for (const h of heldWarm) h.model.root.removeFromParent();
