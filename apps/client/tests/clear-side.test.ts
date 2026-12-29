@@ -23,7 +23,7 @@ function film(aspect: number, spots: readonly Spot[], seconds = 3, side: 1 | -1 
     foe: null,
   };
   for (let i = 0; i < 120; i++) cam.update(input, 1 / 60);
-  const path: { x: number; hidden: number; yaw: number }[] = [];
+  const path: { x: number; z: number; hidden: number; yaw: number }[] = [];
   for (let i = 0; i < seconds * 60; i++) {
     const eye = cam.update(input, 1 / 60);
     cam.clear.from(input.focus, cam.camera.rotation.y, side);
@@ -37,7 +37,7 @@ function film(aspect: number, spots: readonly Spot[], seconds = 3, side: 1 | -1 
         return HALF - Math.abs(a.x - eye.x * (1 - along));
       }),
     );
-    path.push({ x: eye.x, hidden, yaw: cam.camera.rotation.y });
+    path.push({ x: eye.x, z: eye.z, hidden, yaw: cam.camera.rotation.y });
   }
   return path;
 }
@@ -60,6 +60,30 @@ describe.each([
           expect.soft(path.at(-1)!.hidden, `${side}: ${right}, ${behind}`).toBeLessThan(-0.1);
           for (const f of path) expect(f.yaw).toBe(0);
         }
+  });
+
+  it('out over its shoulder, for whom they strike behind their back', () => {
+    // How far off the middle of the player the look at them goes by (m).
+    const past = (path: { x: number; z: number }[], i: number, right: number) => {
+      const { x, z } = path.at(i)!;
+      return Math.abs(x + ((right - x) * z) / (z + 0.9));
+    };
+    for (const right of [-0.6, -0.5]) {
+      const path = film(aspect, [[right, 0.9]]);
+      const goes = path.at(-1)!.x - path[0]!.x;
+      for (const f of path) expect(f.yaw).toBe(0);
+      expect(past(path, 0, right), `${right}: hidden at first`).toBeLessThan(0.2);
+      // Upright a metre is a third of the picture, and it sees over the player: it swings nowhere.
+      if (aspect < 1) {
+        expect(Math.abs(goes)).toBeLessThan(0.8);
+        continue;
+      }
+      expect(past(path, -1, right) - past(path, 0, right), `${right}: comes free`).toBeGreaterThan(
+        0.2,
+      );
+      expect(goes).toBeGreaterThan(0.5);
+      expect(goes).toBeLessThan(1.3);
+    }
   });
 
   it('and stays between two, one at each shoulder', () => {

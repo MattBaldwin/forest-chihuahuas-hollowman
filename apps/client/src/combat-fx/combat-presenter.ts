@@ -130,6 +130,12 @@ const CUT_AWAY_HOLD = 1.4;
 const SPURT_SECONDS = 1.3;
 const MAX_PIECES = 8;
 const PIECE_LIFE = 40;
+/**
+ * A severed part goes off flat, the way of the blow (m/s), and hardly up: thrown up it rose over the
+ * head and hung there for the better part of a second like a balloon (#372).
+ */
+const THROWN = 3.2;
+const THROWN_UP = 0.9;
 const DROP_SPEED = 3.2;
 const GROUND_DARKEN = 0.32;
 /**
@@ -625,12 +631,18 @@ export class CombatPresenter {
     // On them; or the nearest it came lies within this frame: on the next it is well past.
     // (The one it is aimed at: as it stops at them. While it goes round, it may still come.)
     const at = !striking && w.on === by.aimedAt && w.swing === by.swingsBegun;
-    const near = w.swing !== by.swingsBegun ? Infinity : by.goesRound ? BRUSHES : striking ? PASSES : Infinity;
+    const near =
+      w.swing !== by.swingsBegun ? Infinity : by.goesRound ? BRUSHES : striking ? PASSES : Infinity;
     // (Before the blow comes down it may go by the one it is aimed at, on its way up and back: it has
     // yet to come. A face flashed three frames ahead of the stick.)
     const coming = striking && w.on === by.aimedAt;
     const passed = nearest < BETWEEN && gap < near && !coming;
-    if ((gap < ON_THEM && (!coming || by.comesDown)) || (at && (gap < NEARLY || w.age > SETTLES)) || passed) return false;
+    if (
+      (gap < ON_THEM && (!coming || by.comesDown)) ||
+      (at && (gap < NEARLY || w.age > SETTLES)) ||
+      passed
+    )
+      return false;
     if (!by.swinging || w.age >= (striking ? MAX_WAIT : PASSES_WITHIN)) return false;
     if (w.on !== by.aimedAt || !striking) by.goesOnTo(trunk);
     return true;
@@ -1357,7 +1369,11 @@ export class CombatPresenter {
       const r = this.random;
       this.addPiece(
         piece,
-        new Vector3(dir.x * 2.2 + (r() - 0.5), 2.4 + r(), dir.z * 2.2 + (r() - 0.5)),
+        new Vector3(
+          dir.x * THROWN + (r() - 0.5),
+          THROWN_UP * (0.6 + 0.4 * r()),
+          dir.z * THROWN + (r() - 0.5),
+        ),
         new Vector3((r() - 0.5) * 14, (r() - 0.5) * 10, (r() - 0.5) * 14),
       );
     }

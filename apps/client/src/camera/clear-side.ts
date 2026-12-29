@@ -26,18 +26,25 @@ const LIES = 0.25;
 const EVERY = 0.15;
 const ACROSS = 1.3;
 /** What a metre out of its own place costs, one away from where it is going, and the player before their foe. */
-const AWAY = 0.1;
+const AWAY = 0.2;
+const AWAY_OUT = 0.08;
 const CHANGE = 0.1;
-const FOE_HIDDEN = 0.35;
+const FOE_HIDDEN = 0.6;
+/** ... and somebody else within reach. */
+const OTHER_HIDDEN = 0.5;
+/** For whom they strike it also goes further out over the shoulder, by as many places as this at most. */
+const OUT = 8;
+/** ... and upright, where a metre is a third of the picture. */
+const OUT_UPRIGHT = 5;
 /** A new place has to be better by this. */
 const BETTER = 0.1;
 /** So many places at most; and how long somebody who was in the way of one counts there (s). */
-const PLACES = 40;
+const PLACES = 48;
 const REMEMBERS = 2.5;
 /** Nobody nearer to the lens than this (m). */
 const LENS = [0.9, 1.5] as const;
 /** How fast it goes, and comes back (1/s). */
-const GOES = 4.5;
+const GOES = 5;
 /** Upright the view is narrow, and a metre aside is a third of the picture: gently. */
 const GOES_UPRIGHT = 2.2;
 const COMES_BACK = 1.6;
@@ -48,7 +55,7 @@ const smooth = (a: number, b: number, v: number): number => {
 };
 
 export class ClearSide {
-  /** [0]: how far towards the player's other shoulder it has gone (m), [1]: how fast, [2]: how far it wants to. */
+  /** [0]: how far towards the player's other shoulder it has gone (m; below 0: further out), [1]: how fast, [2]: how far it wants to. */
   readonly by = new Float64Array(3);
   /** Of each: how far to the buttons' side of the player, how far towards the camera; top; half its breadth. */
   private readonly who = new Float64Array(MOST * 4);
@@ -97,31 +104,36 @@ export class ClearSide {
     } else {
       const dx = eye.x - at[0]!;
       const dz = eye.z - at[1]!;
-      const own = (at[3]! * dx - at[2]! * dz) * at[4]! + by[0]!;
+      // (Place `OUT` is its own.)
+      const own = (at[3]! * dx - at[2]! * dz) * at[4]! + by[0]! + OUT * EVERY;
       const back = at[2]! * dx + at[3]! * dz;
       if (back > 0.5) {
         const up = eye.y - ground;
         const { taken } = this;
         const last = Math.min(PLACES - 1, Math.floor((own + ACROSS) / EVERY));
         const forgets = Math.exp(-dt / REMEMBERS);
-        const now = Math.min(last, Math.round(by[2]! / EVERY));
+        const now = Math.min(last, OUT + Math.round(by[2]! / EVERY));
         let best = now;
         let least = Infinity;
         for (let i = 0; i <= last; i++)
           taken[i] = Math.max(taken[i]! * forgets, this.hides(own - i * EVERY, back, up, ground));
+        const first = this.upright ? OUT - OUT_UPRIGHT : 0;
         for (let i = -1; i <= last; i++) {
+          if (i >= 0 && i < first) continue;
           // (Where it is, first: another place has to be better than that.)
           const at = i < 0 ? now : i;
-          const cost = taken[at]! + EVERY * (AWAY * at + CHANGE * Math.abs(at - now));
+          const cost =
+            taken[at]! +
+            EVERY * ((at > OUT ? AWAY : -AWAY_OUT) * (at - OUT) + CHANGE * Math.abs(at - now));
           if (cost >= least) continue;
           least = i < 0 ? cost - BETTER : cost;
           best = at;
         }
-        by[2] = best * EVERY;
+        by[2] = (best - OUT) * EVERY;
       }
     }
     const goes = this.upright ? GOES_UPRIGHT : GOES;
-    const rate = by[2]! > by[0]! ? goes : COMES_BACK;
+    const rate = Math.abs(by[2]!) > Math.abs(by[0]!) || by[2]! * by[0]! < 0 ? goes : COMES_BACK;
     const off = by[0]! - by[2]!;
     const pull = by[1]! + rate * off;
     const fade = Math.exp(-rate * dt);
@@ -149,10 +161,12 @@ export class ClearSide {
         const need = half + (this.wide + AIR) * (1 - along);
         const beside = 1 - smooth(need * 0.6, need + AIR, Math.abs(side - x * along));
         cost += 2 * beside * (1 - smooth(-0.1, 0.2, line - who[k + 2]!));
-      } else if (i === 0) {
-        // Whom they strike, past the player.
+      } else {
+        // Whom they strike, past the player; and whoever they may strike next.
         const past = Math.abs(x + ((side - x) * back) / (back - near));
-        cost += FOE_HIDDEN * (1 - smooth(PLAYER * 0.5, PLAYER + half, past));
+        const far = Math.sqrt(side * side + near * near);
+        const counts = i === 0 ? FOE_HIDDEN : OTHER_HIDDEN * (1 - smooth(1.6, 2.4, far));
+        cost += counts * (1 - smooth(PLAYER * 0.5, PLAYER + half, past));
       }
     }
     return cost;

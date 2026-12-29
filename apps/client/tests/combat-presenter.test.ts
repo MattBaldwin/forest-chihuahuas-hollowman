@@ -168,6 +168,28 @@ describe('CombatPresenter', () => {
     expect(target.character!.opacity).toBe(1);
   });
 
+  it('throws a severed part off flat: never up over the head, and down within 0.9 s (#372)', async () => {
+    let seed = 7;
+    const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    for (let i = 0; i < 6; i++) {
+      const { presenter, target, run } = await setup(fleshGore, {}, undefined, random);
+      const head = target.character!.boneWorldPosition('Head', new Vector3())!.y;
+      const before = new Set(presenter.root.children);
+      presenter.handle([hit(40, 0), defeated]);
+      const piece = presenter.root.children.find((c) => !before.has(c))!;
+      const from = piece.position.clone();
+      let top = -Infinity;
+      for (let t = 0; t < 0.9; t += 1 / 30) {
+        run(1 / 30);
+        top = Math.max(top, piece.position.y);
+      }
+      expect(top - from.y, 'rises (m)').toBeLessThan(0.06);
+      expect(top, 'under the head').toBeLessThan(head);
+      expect(piece.position.y, 'on the ground').toBeLessThan(0.35);
+      expect(Math.hypot(piece.position.x - from.x, piece.position.z - from.z)).toBeGreaterThan(0.8);
+    }
+  });
+
   it('sprays adult blood from the struck surface, as drops after the flash, gone within 0.6 s', async () => {
     // A seeded spread of random draws (the default 0.5 would make every drop alike).
     let seed = 7;
