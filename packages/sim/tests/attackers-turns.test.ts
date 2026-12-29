@@ -164,15 +164,30 @@ describe('attackers take turns (#372)', () => {
   });
 
   it('one or two are as they were', () => {
-    // As many blows as the same enemy with no turns to take (four at once), seed by seed: a count
-    // would follow balance (12 and 24 at 200 ms between blows; 66ddea61 made it 900 ms).
+    // Turns cost them no blows: each lands as many as the same enemy with no turns to take (four
+    // at once), seed by seed, a count would follow balance (12 and 24 at 200 ms between blows;
+    // 66ddea61 made it 900 ms). Counted over the same span from each one's own first blow: with
+    // one blow at a time the second may start a beat after the first and then keeps its pace, so
+    // the end of the fight can cut off its last blow, not the turns (#393: 15 against 16, "b").
+    const span = (f: Fight, from: number) => f.hits.filter((h) => h.tick >= from);
     for (const seed of ['turns', 'a', 'b', 'c'])
       for (const enemies of [1, 2]) {
-        const hits = fight({ enemies, seed }).hits.length;
-        expect(hits, `${seed} ${enemies}`).toBeGreaterThan(0);
-        expect(hits, `${seed} ${enemies}`).toBe(
-          fight({ enemies, seed, kind: 'enemy.test-mob' }).hits.length,
+        const turns = fight({ enemies, seed });
+        const free = fight({ enemies, seed, kind: 'enemy.test-mob' });
+        const first = (f: Fight, id: number) => f.hits.find((h) => h.by === id)?.tick ?? Infinity;
+        const latest = Math.max(
+          ...turns.ids.map((id) => first(turns, id)),
+          ...free.ids.map((id) => first(free, id)),
         );
+        expect(latest, `${seed} ${enemies}: each lands`).toBeLessThan(Infinity);
+        const end = 15 * SERVER_TICK_HZ - latest;
+        const own = (f: Fight, i: number) => {
+          const id = f.ids[i]!;
+          const from = first(f, id);
+          return span(f, from).filter((h) => h.by === id && h.tick < from + end).length;
+        };
+        for (let i = 0; i < enemies; i++)
+          expect(own(turns, i), `${seed} ${enemies}, enemy ${i}`).toBe(own(free, i));
       }
   });
 
