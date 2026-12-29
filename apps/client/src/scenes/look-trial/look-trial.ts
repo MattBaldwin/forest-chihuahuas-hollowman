@@ -1521,7 +1521,7 @@ export class LookTrial {
   /** Once a frame, after the camera has moved: draws only what it sees. */
   cull(camera: Camera, player: { x: number; z: number } | null = null): void {
     this.air?.seen(camera.position);
-    this.stalker.update(T.ltDay.value, camera.position, camera.getWorldDirection(scratchAhead));
+    this.stalker.update(T.ltDay.value, camera, T.ltSunDir.value);
     const { x, z } = camera.position;
     // A camera placed elsewhere, for a picture, looks past nobody: its line goes straight down.
     const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;
@@ -1672,7 +1672,6 @@ export class LookTrial {
 /** A candle's light, against a lantern's. */
 const CANDLE = 0.22;
 const scratch = new Color();
-const scratchAhead = new Vector3();
 /** So far off (m), the light's view holds every tree whose shadow comes near, to its top. */
 const SUN_AWAY = 110;
 

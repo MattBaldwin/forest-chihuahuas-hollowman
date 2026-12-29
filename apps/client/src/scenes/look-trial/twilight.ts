@@ -27,13 +27,17 @@ const GOLDEN_DUSK: readonly Stop[] = [
   { at: 0.5, day: 0.515, up: 0.29, sun: '#f58e4c', sunPower: 3.9, sky: '#94959a', bounce: '#5c5044', skyPower: 2.53, hazeNear: '#30393f', hazeFar: '#a4745a', glow: '#ee7844', glowPower: 0.75, zenith: '#2a5362', horizon: '#cc7a48', cloudLit: '#cc845c', cloudShade: '#4c565e', mist: '#bca28e', mistPower: 0.28 },
   // prettier-ignore
   { at: 0.56, day: 0.44, up: 0.28, sun: '#ec8448', sunPower: 3.5, sky: '#8e9298', bounce: '#544a42', skyPower: 2.6, hazeNear: '#28333a', hazeFar: '#82644e', glow: '#d4622f', glowPower: 0.6, zenith: '#234957', horizon: '#a8643a', cloudLit: '#94634a', cloudShade: '#3c484e', mist: '#a09288', mistPower: 0.36 },
+  // The blue comes down from above while a band of red still glows low in the sky, and the last of
+  // the sun keeps its direction: grey all over, it was the one dull minute of the evening.
   // prettier-ignore
-  { at: 0.67, day: 0.3, up: 0.27, sun: '#c87850', sunPower: 2.3, sky: '#74889e', bounce: '#3c4448', skyPower: 3.6, hazeNear: '#1a2933', hazeFar: '#565c5c', glow: '#963f22', glowPower: 0.3, zenith: '#183440', horizon: '#74503a', cloudLit: '#545450', cloudShade: '#283a44', mist: '#87949a', mistPower: 0.45 },
+  { at: 0.67, day: 0.3, up: 0.27, sun: '#d47a4a', sunPower: 2.75, sky: '#6e88a8', bounce: '#3c4448', skyPower: 3.45, hazeNear: '#182a38', hazeFar: '#5c5f5e', glow: '#c04e22', glowPower: 0.55, zenith: '#183f4e', horizon: '#a06030', cloudLit: '#7a4c3a', cloudShade: '#243a4c', mist: '#87949a', mistPower: 0.45 },
+  // prettier-ignore
+  { at: 0.72, day: 0.225, up: 0.263, sun: '#c07050', sunPower: 1.9, sky: '#6886aa', bounce: '#344650', skyPower: 4, hazeNear: '#122432', hazeFar: '#465a62', glow: '#b0441e', glowPower: 0.42, zenith: '#12384a', horizon: '#7a5636', cloudLit: '#664e46', cloudShade: '#1e3446', mist: '#8298a0', mistPower: 0.46 },
   // The sun is gone, and the moon is not up: nothing throws a shadow while the light changes place.
   // prettier-ignore
-  { at: 0.75, day: 0.19, up: 0.26, sun: '#a08478', sunPower: 0, sky: '#6684a4', bounce: '#304650', skyPower: 5, hazeNear: '#10202c', hazeFar: '#3e5865', glowPower: 0, zenith: '#122a3c', horizon: '#435a63', cloudLit: '#3e5260', cloudShade: '#1c3040', mist: '#7f9ba6', mistPower: 0.46 },
+  { at: 0.76, day: 0.178, up: 0.26, sun: '#a08478', sunPower: 0, sky: '#6484a6', bounce: '#304650', skyPower: 5, hazeNear: '#0f1f2b', hazeFar: '#3c5665', glowPower: 0, zenith: '#11293f', horizon: '#525850', cloudLit: '#40505c', cloudShade: '#1b3042', mist: '#7f9ca8', mistPower: 0.465 },
   // prettier-ignore
-  { at: 0.772, day: 0.165, moon: 0, sunPower: 0, sky: '#6282a6', skyPower: 4.58, hazeNear: '#0e1d29', hazeFar: '#3a5666', glowPower: 0, zenith: '#10283c', horizon: '#3c5865', cloudLit: '#3a5062', cloudShade: '#1a2e3e', mist: '#7f9ea9', mistPower: 0.47 },
+  { at: 0.772, day: 0.165, moon: 0, sunPower: 0, sky: '#6282a6', skyPower: 4.58, hazeNear: '#0e1d29', hazeFar: '#3a5666', glowPower: 0, zenith: '#10283c', horizon: '#48555c', cloudLit: '#394e5f', cloudShade: '#1a2e3e', mist: '#7f9ea9', mistPower: 0.47 },
   // The moon takes over at once, and evenly: its shadows are there well before the night is.
   // prettier-ignore
   { at: 0.88, day: 0.06, moon: 0.7, sunPower: 1.95, skyPower: 2.1, hazeNear: '#0a1a25', hazeFar: '#2f5063', glowPower: 0.06, zenith: '#0a1a2d', horizon: '#33586a', cloudLit: '#2b4b60', cloudShade: '#102234' },

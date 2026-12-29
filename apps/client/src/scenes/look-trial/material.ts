@@ -240,14 +240,6 @@ ${
 }`
     : ''
 }
-if ( aSwap > 2.5 ) {
-  // From the feet up, the face last; and what goes is carried off a little by the air.
-  float up = smoothstep( 0.0, 1.0, ( transformed.y * length( ltModel[ 1 ].xyz ) ) / 1.75 );
-  float left = clamp( ( aSwap - 3.0 - 0.6 * ( 1.0 - up ) ) / 0.4, 0.0, 1.0 );
-  vLtSwap = 3.0 + left;
-  float off = ( 1.0 - left ) * ( 1.0 - left );
-  transformed.y += 0.16 * off * ( 0.3 + 0.7 * ltOwn( floor( transformed * 14.0 ) ) );
-}
 vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
 vLtNormal = normalize( mat3( ltModel ) * objectNormal );
 ${o.mossEdge ? 'vLtMossy = fract( sin( dot( ltModel[ 3 ].xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );' : ''}
@@ -455,13 +447,8 @@ float ltPatch( vec3 p ) {
 }`;
 const TURN = /* glsl */ `
   if ( vLtSwap != 0.0 ) {
-    // Past 3 it is no model giving way to another but a body going for good: fine, like ash.
-    bool ash = vLtSwap > 2.5;
-    float t = ash ? vLtSwap - 3.0 : abs( vLtSwap ) > 1.0 ? abs( vLtSwap ) - 1.0 : abs( vLtSwap );
-    vec3 grain = vLtWorld - vec3( 0.05, 0.12, 0.02 ) * ltTime;
-    float n = ash ? 0.4 * ltPatch( grain * 24.0 ) + 0.6 * ltPatch( grain * 150.0 ) : ltPatch( vLtWorld * 6.0 );
-    // Between the grains' darkest and brightest, or its last crumbs would hang there for long.
-    if ( ash ) n = 0.02 + 0.98 * smoothstep( 0.2, 0.8, n );
+    float t = abs( vLtSwap ) > 1.0 ? abs( vLtSwap ) - 1.0 : abs( vLtSwap );
+    float n = ltPatch( vLtWorld * 6.0 );
     if ( vLtSwap > 0.0 ? n >= t : n < t ) discard;
   }`;
 /** How much of a leaf there is while its crown changes; `h` (0..1) is the leaf's own number. */

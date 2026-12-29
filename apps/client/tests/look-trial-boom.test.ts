@@ -1,4 +1,5 @@
-import { BufferGeometry, Mesh, Object3D } from 'three';
+import { createRng } from '@fch/shared';
+import { Object3D, PerspectiveCamera, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import {
   ABOVE,
@@ -14,6 +15,7 @@ import {
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { grove } from '../src/scenes/look-trial/grove';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
+import { groundHeight } from '../src/scenes/look-trial/layout';
 import { Stalker } from '../src/scenes/look-trial/stalker';
 
 const trunks = grove().map((t) => ({ x: t.x, z: t.z, r: 0.45 * t.size }));
@@ -51,6 +53,16 @@ it('brings the camera in before a trunk comes between it and the player, and out
   expect(most).toBeLessThan(0.07);
 });
 
+/** A camera at eye height, turned to `yaw` (0 looks down -z), as wide or as narrow as a phone. */
+function lookFrom(x: number, z: number, yaw: number, pitch = 0, aspect = 844 / 390) {
+  const camera = new PerspectiveCamera(50, aspect, 0.1, 300);
+  camera.position.set(x, groundHeight(x, z) + 1.9, z);
+  camera.rotation.set(pitch, yaw, 0, 'YXZ');
+  camera.updateMatrixWorld();
+  return camera;
+}
+const HIGH = new Vector3(0.3, 0.8, 0.2).normalize();
+
 it('moves the one who waits only while nobody looks', () => {
   const body = new Object3D();
   const [night, day] = [
@@ -58,49 +70,79 @@ it('moves the one who waits only while nobody looks', () => {
     { x: 2, z: -30 },
   ];
   const one = new Stalker(body, night, day);
-  const north = { x: 0, z: -1 };
-  const south = { x: 0, z: 1 };
-  one.update(1, { x: 0, z: 0 }, north);
+  one.update(1, lookFrom(0, 0, 0), HIGH);
   expect(body.position.z).toBe(-30);
   // Dusk falls while it is in view: it stays. Look away, and it is nearer.
-  for (let d = 1; d > 0; d -= 0.05) one.update(d, { x: 0, z: 0 }, north);
+  for (let d = 1; d > 0; d -= 0.05) one.update(d, lookFrom(0, 0, 0), HIGH);
   expect(body.position.z).toBe(-30);
-  one.update(0, { x: 0, z: 0 }, south);
+  one.update(0, lookFrom(0, 0, Math.PI), HIGH);
   expect(body.position.z).toBe(-10);
+  // Whoever keeps their eyes on it until morning still has it there, until they look away.
+  for (let d = 0; d <= 1; d += 0.05) {
+    one.update(d, lookFrom(0, 0, 0), HIGH);
+    expect([body.visible, body.position.z]).toEqual([true, -10]);
+  }
+  one.update(1, lookFrom(0, 0, Math.PI), HIGH);
+  expect(body.position.z).toBe(-30);
   // By day whoever walks up to it finds it gone, but never sees it go.
-  one.update(1, { x: 0, z: 0 }, north);
-  one.update(1, { x: 0, z: -22 }, north);
+  one.update(1, lookFrom(0, -22, 0), HIGH);
   expect(body.visible).toBe(true);
-  one.update(1, { x: 0, z: -22 }, south);
+  one.update(1, lookFrom(0, -22, Math.PI), HIGH);
   expect(body.visible).toBe(false);
 });
 
-it('lets the one who waits go with the dark, and never at once', () => {
+it('never shows the one who waits, or its shadow, coming or going, whichever way anyone walks', () => {
+  const rng = createRng('look-trial/stalker-test');
   const body = new Object3D();
-  const skin = new Mesh(new BufferGeometry());
-  skin.castShadow = true;
-  body.add(skin);
-  const one = new Stalker(body, { x: 0, z: -10 }, { x: 2, z: -30 });
-  const north = { x: 0, z: -1 };
-  /** What is drawn of it (`aSwap`). */
-  const left = () => {
-    const swap = skin.geometry.getAttribute('aSwap').array[0]!;
-    return body.visible ? (swap ? swap - 3 : 1) : 0;
+  const [night, day] = [
+    { x: 0, z: -10 },
+    { x: 2, z: -30 },
+  ];
+  const one = new Stalker(body, night, day);
+  /** Whether any point of a body there, or of its shadow, is in the picture. */
+  const inPicture = (camera: PerspectiveCamera, at: { x: number; z: number }, light: Vector3) => {
+    const p = new Vector3();
+    for (const x of [-0.6, 0, 0.6])
+      for (const z of [-0.4, 0, 0.4])
+        for (let y = 0; y <= 2.1; y += 0.3)
+          for (const shadow of [false, true]) {
+            const k = shadow ? Math.min(y / light.y, 12 / Math.hypot(light.x, light.z)) : 0;
+            const [px, pz] = [at.x + x - light.x * k, at.z + z - light.z * k];
+            p.set(px, groundHeight(px, pz) + (shadow ? 0.05 : y), pz).project(camera);
+            if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(p.z) < 1) return true;
+          }
+    return false;
   };
-  one.update(0, { x: 0, z: 0 }, north);
-  expect(left()).toBe(1);
-  let last = 1;
-  for (let d = 0; d <= 1; d += 0.005) {
-    one.update(d, { x: 0, z: 0 }, north);
-    expect(left()).toBeLessThanOrEqual(last);
-    expect(last - left()).toBeLessThan(0.05);
-    last = left();
+  let changes = 0;
+  for (let path = 0; path < 60; path++) {
+    let [x, z, yaw] = [rng.float(-12, 12), rng.float(-34, 2), rng.float(0, 6.3)];
+    let [turn, speed, pitch] = [0, 0, 0];
+    const aspect = path % 2 ? 390 / 844 : 844 / 390;
+    const step = rng.float(0.002, 0.02) * (path % 4 < 2 ? 1 : -1);
+    let daylight = step > 0 ? 0 : 1;
+    // As low as the sun and the moon ever stand here.
+    const round = rng.float(0, 6.3);
+    const light = new Vector3(Math.cos(round), rng.float(0.2, 0.9), Math.sin(round)).normalize();
+    // A game that starts here: whoever joins finds it in its place at once.
+    one.update(-1, lookFrom(x, z, yaw, pitch, aspect), light);
+    for (let i = 0; i < 400; i++) {
+      if (i % 25 === 0)
+        [turn, speed, pitch] = [rng.float(-0.12, 0.12), rng.float(0, 0.2), rng.float(-0.9, 0.3)];
+      yaw += turn;
+      x -= Math.sin(yaw) * speed;
+      z -= Math.cos(yaw) * speed;
+      daylight = Math.min(1, Math.max(0, daylight + step));
+      const camera = lookFrom(x, z, yaw, pitch, aspect);
+      const was = { on: body.visible, x: body.position.x, z: body.position.z };
+      one.update(daylight, camera, light);
+      const { visible: on, position } = body;
+      if (i === 0 || (on === was.on && (!on || position.z === was.z))) continue;
+      changes++;
+      if (was.on) expect(inPicture(camera, was, light)).toBe(false);
+      if (on) expect(inPicture(camera, position, light)).toBe(false);
+    }
   }
-  // Watched all the while, it is not further off now either.
-  expect(last).toBe(0);
-  one.update(1, { x: 0, z: 0 }, { x: 0, z: 1 });
-  expect(left()).toBe(1);
-  expect(body.position.z).toBe(-30);
+  expect(changes).toBeGreaterThan(40);
 });
 
 it('looking up, keeps the camera above the drawn ground, and moves it evenly', () => {
