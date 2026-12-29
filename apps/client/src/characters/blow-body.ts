@@ -95,7 +95,7 @@ const FEELERS = 9;
 const WIDEST = 0.18;
 const NARROWEST = -0.09;
 /** They go on moving in the same picture: this near is on it (m). */
-const CLOSE = 0.02;
+const CLOSE = 0.01;
 /** Across, it meets their side this much before the middle of it (m). */
 const NEARER = 0.04;
 /** An arm stretched right out gives this much more than one at ease (m). */
@@ -131,6 +131,7 @@ const PAST = 0.3;
 const SWEEPS = 0.45;
 /** The arm is out this far then (a share of its length). */
 const STRETCHED = 0.95;
+const DRIVES = 0.16;
 /** The arm goes round no further than this from the chest: to its own side, and across it (rad). */
 const ARM_BACK = -100 * D;
 const ARM_ACROSS = 68 * D;
@@ -222,6 +223,9 @@ const LANDS_NEXT = 0.055;
 const AS_GOOD_AS = 0.004;
 /** Waiting for the word that it hits, a blow goes on at no less than this share of its speed. */
 const SLOWEST = 0.5;
+/** ... and at no more than this, as long as there is so much of it left (s). */
+const FASTEST = 1.4;
+const CATCHES_UP = 0.06;
 /** Struck in a blow of its own, the body gives under it, and hand and stick are back on their way in so long (s). */
 const STEADIES = 0.07;
 
@@ -444,7 +448,9 @@ export class BlowBody {
     // At somebody the clock waits now and then for the authority: the body slows, and does not stop.
     const waits = Math.max(AS_GOOD_AS, Math.min(clock.left, this.left - SLOWEST * dt));
     const free = soon < AS_GOOD_AS ? 0 : soon;
-    const left = !clock.at ? free : clock.left > 0 ? waits : 0;
+    let left = !clock.at ? free : clock.left > 0 ? waits : 0;
+    // (Nor does it leap when the word comes early: it catches up over the next pictures.)
+    if (left > CATCHES_UP) left = Math.max(left, this.left < Infinity ? this.left - FASTEST * dt : 0);
     // (It lands between two pictures, and is already through in this one.)
     const over = clock.at || left > 0 ? 0 : Math.max(0, Math.min(dt, dt - this.left));
     this.left = left;
@@ -584,6 +590,8 @@ export class BlowBody {
     past[ARM] = Math.max(ARM_BACK, Math.min(ARM_ACROSS, arm));
     past[STICK] = arm + comes * 0.2;
     past[ARM_OUT] = Math.max(lands[ARM_OUT]!, STRETCHED);
+    // (The hips drive it round: the one in the middle stands furthest from the shoulder.)
+    past[AHEAD] = Math.max(lands[AHEAD]!, lands[AHEAD]! * 0.3 + DRIVES);
     this.through = Math.max(
       before === 0 ? 0 : this.through,
       this.since + Math.abs(by - before) / ROUND,
@@ -971,6 +979,15 @@ export class BlowBody {
     const over = Math.sign(wrung) * Math.max(0, Math.abs(wrung) - PIVOTS_PAST);
     const by = Math.max(-PIVOTS_AT * dt, Math.min(PIVOTS_AT * dt, over));
     for (let i = 0; i < 2; i++) if (stepping[i]! < 0) yaw[i]! += by;
+    // The heel of the one behind comes round as the chest does, back to where it belongs.
+    const back = 1 - this.front;
+    if (over === 0 && stepping[back]! < 0) {
+      const off = this.toe(back) - yaw[back]!;
+      const out = Math.atan2(Math.sin(off), Math.cos(off));
+      const most = PIVOTS_AT * dt;
+      if (out * wrung < 0 || Math.abs(wrung) < 0.4)
+        yaw[back]! += Math.max(-most, Math.min(most, out));
+    }
     const going = this.since < 0;
     if (going) this.front = this.row!.plan.foot;
     else if (this.since > this.through + 0.25) this.front = 0;
