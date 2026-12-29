@@ -115,7 +115,7 @@ vec3 ltThroughAir( vec3 color, vec3 world, float dark, float misty ) {
   float pool = smoothstep( 0.1, 1.0, sin( world.x * 0.23 + 1.4 * sin( world.z * 0.13 + 0.6 ) + ltTime * 0.02 ) * sin( world.z * 0.27 + 1.1 * sin( world.x * 0.11 ) ) );
   low = max( low, 1.05 * pool * ( 1.0 - ltDay ) * exp( - max( world.y - 0.25, 0.0 ) * 1.8 ) * smoothstep( 7.0, 18.0, d ) );
   // Mist is round what stands in it: close by it stays behind a tent or a person, not on them.
-  low *= mix( misty, 1.0, smoothstep( 16.0, 40.0, d ) );
+  low *= mix( misty, 1.0, smoothstep( 24.0, 60.0, d ) );
   return mix( color, ltMist, low * ltAir.w * ( 1.0 - 0.6 * dark ) );
 }
 `;
@@ -944,11 +944,12 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
             // A leaf lets the light through: seen from behind it glows too.
             o.leaves ? 'normalize( ltN * 0.4 + vec3( 0.0, 1.0, 0.0 ) )' : 'ltN',
           )
-            .replace('MISTY', o.cloth || o.melts || o.rim ? '0.25' : '1.0')
+            .replace('MISTY', o.cloth || o.melts || o.rim ? '0.08' : '1.0')
             .replace('VEIL', o.leaves ? '0.56' : '0.66')
             .replace(
               'LIT *',
-              `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.05, 0.05, 0.014 ) )' : o.melts ? 'max( diffuseColor.rgb, vec3( 0.085, 0.06, 0.04 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.25' : '1.0'} ) *`,
+              // A lamp's own post stands in light from all sides: off the ground, off the glass.
+              `${o.melts ? '1.7 * ' : ''}ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.05, 0.05, 0.014 ) )' : o.melts ? 'max( diffuseColor.rgb, vec3( 0.085, 0.06, 0.04 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.25' : '1.0'} ) *`,
             ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
           '#include <opaque_fragment>',
