@@ -5,7 +5,7 @@ import {
   type Appearance,
   type Phase,
 } from '@fch/protocol';
-import { PLAYABLE_BUILD, PLAYABLE_CHIHUAHUAS } from './playable-build';
+import { PLAYABLE_BUILD, PLAYABLE_CHIHUAHUAS, playableStart } from './playable-build';
 import { appearancePresets, DeathRulesType } from '@fch/content';
 import { gameContent } from '../content';
 import { DEBUG_HANDLES } from '../debug';
@@ -72,7 +72,8 @@ export function parseGameLaunch(
 ): GameLaunch {
   if (params.mode !== 'MULTIPLAYER') {
     // A test start (#306): test-kit builds only, and single player only.
-    const scenario = wantsTestStart(params, search, testKit);
+    // Or one of the playable build's own starts, from its menu (#393, owner order #308).
+    const scenario = wantsTestStart(params, search, testKit) ?? playableStart(params);
     // Creatures on (#46): test-kit builds only, like a test start.
     const creatures = PLAYABLE_BUILD || wantsCreatures(params, search, testKit);
     // Wild chihuahua encounters on (#64): the same.
