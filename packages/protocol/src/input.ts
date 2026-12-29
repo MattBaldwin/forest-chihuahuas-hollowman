@@ -39,7 +39,17 @@ export interface InputCommand {
   pitch: number;
   /** Bitmask of `INPUT_BUTTON` flags. */
   buttons: number;
+  /**
+   * How far ahead (along `yaw`, metres) the attack this command starts or continues would like to
+   * step in this tick (#310); absent: not at all. A wish, like the stick: the sim caps it to what the move
+   * allows. It comes from the client because the client predicts its own body and knows no other's
+   * exact place; a step the authority worked out alone would be corrected every time.
+   */
+  step?: number;
 }
+
+/** The longest step a command may ask for (m, in one tick). */
+export const MAX_STEP_IN = 0.5;
 
 export const MAX_PITCH = (85 * Math.PI) / 180;
 
@@ -74,6 +84,7 @@ export function sanitizeInputCommand(raw: unknown): InputCommand | null {
   if (!Number.isSafeInteger(r.tick) || (r.tick as number) < 0) return null;
   if (!finite(r.moveX) || !finite(r.moveY) || !finite(r.yaw) || !finite(r.pitch)) return null;
   if (!Number.isSafeInteger(r.buttons)) return null;
+  if (r.step !== undefined && !finite(r.step)) return null;
   let moveX = clampUnit(r.moveX);
   let moveY = clampUnit(r.moveY);
   const len = Math.hypot(moveX, moveY);
@@ -89,6 +100,7 @@ export function sanitizeInputCommand(raw: unknown): InputCommand | null {
     yaw: wrap(r.yaw),
     pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, r.pitch)),
     buttons: (r.buttons as number) & ALL_BUTTONS_MASK,
+    ...(r.step !== undefined && r.step > 0 ? { step: Math.min(MAX_STEP_IN, r.step) } : {}),
   };
 }
 

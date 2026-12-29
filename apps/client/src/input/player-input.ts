@@ -1,7 +1,9 @@
 import { INPUT_BUTTON, type InputCommand } from '@fch/protocol';
 import { wrapAngle } from '@fch/shared';
+import { rebasePush } from '@fch/sim';
 import { applyMouseDelta, AIM_SENSITIVITY_SCALE, type LookAngles, type LookSettings } from './look';
 import { touchMeleeAssist } from './touch/assist-source';
+import { HeldPush } from './held-push';
 import { attachTouchSink, type TouchAction, type TouchSink } from './touch/touch-bridge';
 import { applyTouchLook, reticleFriction, TOUCH_LOOK_RADIANS_PER_PT } from './touch/touch-look';
 import { touchSettingsStore } from './touch/touch-settings';
@@ -44,7 +46,12 @@ const LATCHED: ReadonlySet<Action> = new Set([
   'dodge',
   'interact',
   'flashlight',
+  'jump',
+  'block',
 ]);
+
+/** Those that count while held too: a key already down when the pointer lock arrives is held. */
+const ALSO_HELD: ReadonlySet<Action> = new Set(['jump', 'block']);
 
 /** Each held (or latched) action's input button. */
 const ACTION_BUTTONS: Partial<Record<Action, number>> = {
@@ -67,17 +74,30 @@ const ACTION_BY_CODE = new Map<string, Action>(
 
 /**
  * How much of the gap to a melee aim-assist target the camera itself turns on a touch attack
- * (#219). The swing always faces the target; the camera follows part of the way so the lock is
- * felt without the view snapping.
+ * (#219). The swing always faces the target; the camera follows part of the way, so the lock is
+ * felt. Only asked for here (`takeLean`): the fight's framing eases it in. All of it in the one frame
+ * of the press was a jump of up to 17 degrees, at every blow of a chain (#372).
  */
 export const ASSIST_CAMERA_FOLLOW = 0.35;
+/** …but only to a target this near the middle of the view (rad). */
+const FOLLOWS_WITHIN = (50 * Math.PI) / 180;
 
 export interface PlayerInputOptions {
   /**
    * The yaw a touch melee attack should take (aim assist), or NaN for none. Defaults to the
    * nearest hostile in reach from the game state (`touchMeleeAssist`).
    */
-  meleeAssist?: (lookYaw: number) => number;
+  meleeAssist?: (lookYaw: number, stickYaw: number) => number;
+  /**
+   * Whether an attack is asked for or still winding up: the sim turns the body to the aim until the
+   * strike lands, so the aim-assist yaw is held until then (#310). Defaults to never.
+   */
+  swingAhead?: () => boolean;
+  /**
+   * The yaw to the enemy the player has just dodged round, or NaN: an attack out of that dodge goes
+   * at them, wherever the view still points (#310). Asked again each command, as both still move.
+   */
+  dodgedYaw?: () => number;
   /** Touch look sensitivity multiplier (defaults to the touch settings store). */
   touchLookSensitivity?: () => number;
 }
@@ -100,13 +120,29 @@ export class PlayerInput implements TouchSink {
   private touchX = 0;
   private touchY = 0;
   private touchSprint = false;
+  private dragged = false;
   /** The aim-assist yaw for a touch attack waiting to be sampled (NaN: none). */
   private assistYaw = Number.NaN;
+  /** The camera already followed it. */
+  private assisted = false;
+  /** How far the view should follow that attack (rad), until it is asked. */
+  private lean = 0;
+  private readonly swingAhead: () => boolean;
+  private readonly dodgedYaw: () => number;
+  /** The stick keeps its way in the world through a dodge (#310). */
+  private readonly push = new HeldPush();
   private readonly detachTouch: () => void;
-  private readonly meleeAssist: (lookYaw: number) => number;
+  private readonly meleeAssist: (lookYaw: number, stickYaw: number) => number;
   private readonly touchLookSensitivity: () => number;
   /** Latched presses not yet sent (see `LATCHED`). */
   private readonly pressed = new Set<Action>();
+  /** Buttons of the last command, and the latched ones let go since it was sampled. */
+  private lastButtons = 0;
+  private released = 0;
+  /** Buttons tapped a second time before the first tap was sampled: it follows (#310). */
+  private twice = 0;
+  /** The button a resting finger is about to press (`touchReady`). */
+  private ready = 0;
   /**
    * Key codes physically down, locked or not (#299): a key already held when the pointer lock
    * arrives (block or a direction, held while clicking into the game) takes effect at once rather
@@ -132,7 +168,9 @@ export class PlayerInput implements TouchSink {
     options: PlayerInputOptions = {},
   ) {
     this.target = target;
-    this.meleeAssist = options.meleeAssist ?? touchMeleeAssist;
+    this.meleeAssist = options.meleeAssist ?? ((look, stick) => touchMeleeAssist(look, 0, stick));
+    this.swingAhead = options.swingAhead ?? (() => false);
+    this.dodgedYaw = options.dodgedYaw ?? (() => Number.NaN);
     this.touchLookSensitivity =
       options.touchLookSensitivity ?? (() => touchSettingsStore.getState().lookSensitivity);
     // Touch controls (#219) write here while this input is the game's.
@@ -210,6 +248,40 @@ export class PlayerInput implements TouchSink {
     this.touchSprint = sprint;
   }
 
+  /** How far the view is to follow the attack just pressed (rad, positive left); 0: none since asked. */
+  takeLean(): number {
+    const { lean } = this;
+    this.lean = 0;
+    return lean;
+  }
+
+  /** The view turned by the game, not the player (rad, positive left): a fight's framing (#310). */
+  turnView(by: number): void {
+    this.state.look.yaw = wrapAngle(this.state.look.yaw + by);
+    this.push.view(by);
+  }
+
+  /**
+   * A dodge began, going `bent` (rad, to the right positive) off the way the stick points: held on,
+   * the stick keeps that way in the world while the view turns (`HeldPush`).
+   */
+  dodged(bent: number): void {
+    const { x, y } = this.move;
+    this.push.begin(x, y, bent);
+  }
+
+  /** Whether the stick is still pushed on the way the last dodge began: not let go or pulled back. */
+  get pushingOn(): boolean {
+    return this.push.onward;
+  }
+
+  /** True once after the player has dragged the view themselves. */
+  takeDragged(): boolean {
+    const was = this.dragged;
+    this.dragged = false;
+    return was;
+  }
+
   /** Touch drag-to-look (#219): a drag in CSS px turns the same look angles the mouse does. */
   touchLook(dx: number, dy: number): void {
     const k =
@@ -218,6 +290,7 @@ export class PlayerInput implements TouchSink {
       (this.state.aiming ? AIM_SENSITIVITY_SCALE : 1) *
       reticleFriction();
     applyTouchLook(this.state.look, dx, dy, k, this.getSettings().invertY);
+    this.dragged = true;
   }
 
   /**
@@ -226,9 +299,23 @@ export class PlayerInput implements TouchSink {
    */
   touchAction(action: TouchAction, down: boolean): void {
     if (down && (action === 'attackLight' || action === 'attackHeavy') && !this.held.has(action)) {
-      this.assistYaw = this.meleeAssist(this.state.look.yaw);
+      const { x, y } = this.move;
+      const { yaw } = this.state.look;
+      const stick = x === 0 && y === 0 ? Number.NaN : yaw - Math.atan2(x, y);
+      this.assistYaw = this.meleeAssist(yaw, stick);
+      this.assisted = false;
     }
     this.setHeld(action, down);
+  }
+
+  /** A finger rests on a tap-or-hold control (see `TouchSink.touchReady`): drawing only. */
+  touchReady(action: TouchAction, ready: boolean): void {
+    this.ready = ready ? (ACTION_BUTTONS[action] ?? 0) : 0;
+  }
+
+  touchCancel(action: TouchAction): void {
+    this.pressed.delete(action);
+    this.twice &= ~(ACTION_BUTTONS[action] ?? 0);
   }
 
   isHeld(action: TouchAction): boolean {
@@ -236,9 +323,16 @@ export class PlayerInput implements TouchSink {
   }
 
   private setHeld(action: Action, down: boolean): void {
-    if (down && !this.held.has(action) && LATCHED.has(action)) this.pressed.add(action);
+    if (down && !this.held.has(action) && LATCHED.has(action)) {
+      if (this.pressed.has(action)) this.twice |= ACTION_BUTTONS[action] ?? 0;
+      this.pressed.add(action);
+    }
     if (down) this.held.add(action);
-    else this.held.delete(action);
+    else {
+      if (this.held.has(action) && LATCHED.has(action))
+        this.released |= ACTION_BUTTONS[action] ?? 0;
+      this.held.delete(action);
+    }
   }
 
   /**
@@ -249,7 +343,8 @@ export class PlayerInput implements TouchSink {
   private holdKeysAlreadyDown(): void {
     for (const code of this.keysDown) {
       const action = ACTION_BY_CODE.get(code);
-      if (!action || LATCHED.has(action) || action === 'shoulderSwap') continue;
+      if (!action || action === 'shoulderSwap') continue;
+      if (LATCHED.has(action) && !ALSO_HELD.has(action)) continue;
       this.held.add(action);
     }
   }
@@ -257,6 +352,9 @@ export class PlayerInput implements TouchSink {
   private releaseAll(): void {
     this.held.clear();
     this.pressed.clear();
+    this.released = 0;
+    this.twice = 0;
+    this.ready = 0;
     this.touchX = this.touchY = 0;
     this.touchSprint = false;
     this.assistYaw = Number.NaN;
@@ -279,28 +377,78 @@ export class PlayerInput implements TouchSink {
     return keys !== 0 ? keys : touch;
   }
 
+  /**
+   * The latched buttons pressed since the last command that the next one will carry, and the one a
+   * resting finger is about to press (0: none), so a tap shows from the first touch (#310).
+   */
+  get pending(): number {
+    let buttons = 0;
+    const again = this.lastButtons & this.released;
+    for (const action of this.pressed) buttons |= ACTION_BUTTONS[action] ?? 0;
+    return (buttons & ~again) | this.ready;
+  }
+
   /** Build the next input command for `tick`. */
   sample(tick: number): InputCommand {
-    const x = this.moveAxis('right', 'left', this.touchX);
-    const y = this.moveAxis('forward', 'back', this.touchY);
+    // A press put off to the next command, or a swing still to land, keeps its target.
+    if (this.pressed.size === 0 && !this.swingAhead()) this.assistYaw = Number.NaN;
+    let x = this.moveAxis('right', 'left', this.touchX);
+    let y = this.moveAxis('forward', 'back', this.touchY);
     let buttons = 0;
     for (const action of this.held) buttons |= ACTION_BUTTONS[action] ?? 0;
-    for (const action of this.pressed) buttons |= ACTION_BUTTONS[action] ?? 0;
-    this.pressed.clear();
+    // Let go and pressed again since the last command: the sim starts an attack on a press it can
+    // see, so this command shows the button up and the next one shows it down. Without this a quick
+    // second tap (or any, after a slow frame) looked like one long hold and did nothing (#320).
+    const again = this.lastButtons & this.released;
+    this.released = 0;
+    for (const action of this.pressed) {
+      const button = ACTION_BUTTONS[action] ?? 0;
+      if (button & again) buttons &= ~button;
+      else {
+        buttons |= button;
+        if (this.twice & button) {
+          this.twice &= ~button;
+          this.released |= button;
+        } else this.pressed.delete(action);
+      }
+    }
+    this.lastButtons = buttons;
     if (this.state.aiming) buttons |= INPUT_BUTTON.AIM;
     if (this.touchSprint) buttons |= INPUT_BUTTON.SPRINT;
     let yaw = this.state.look.yaw;
-    if (
-      buttons & (INPUT_BUTTON.ATTACK_LIGHT | INPUT_BUTTON.ATTACK_HEAVY) &&
-      Number.isFinite(this.assistYaw)
-    ) {
-      // Touch melee aim assist (#219): the swing faces the target (the sim locks an attack's
-      // yaw when it starts); the camera turns part of the way.
+    const attacks =
+      this.swingAhead() || buttons & (INPUT_BUTTON.ATTACK_LIGHT | INPUT_BUTTON.ATTACK_HEAVY);
+    const round = attacks ? this.dodgedYaw() : Number.NaN;
+    if (Number.isFinite(round)) this.push.strike(x, y, wrapAngle(yaw - round));
+    else this.push.struck();
+    const held = this.push.turn(x, y);
+    if (held !== 0) {
+      const push = rebasePush({ moveX: x, moveY: y }, wrapAngle(yaw - held), yaw);
+      x = push.moveX;
+      y = push.moveY;
+    }
+    if (Number.isFinite(round)) {
+      this.assistYaw = round;
+      // The view comes round on its own (`FightFraming`).
+      this.assisted = true;
+    }
+    if (Number.isFinite(this.assistYaw)) {
+      // Touch melee aim assist (#219): the swing faces the target until it strikes (the sim turns
+      // the body to the aim all through the wind-up); the camera turns part of the way.
       yaw = this.assistYaw;
       const look = this.state.look;
-      look.yaw = wrapAngle(look.yaw + wrapAngle(yaw - look.yaw) * ASSIST_CAMERA_FOLLOW);
+      if (!this.assisted) {
+        const off = wrapAngle(yaw - look.yaw);
+        // Someone to the side or behind: a third of that at once is a jolt, and the fight's framing
+        // brings the view round to them smoothly (`FightFraming`).
+        if (Math.abs(off) <= FOLLOWS_WITHIN) this.lean = off * ASSIST_CAMERA_FOLLOW;
+      }
+      this.assisted = true;
+      // The stick was pushed on the screen: it still means the same way in the world.
+      const push = rebasePush({ moveX: x, moveY: y }, look.yaw, yaw);
+      x = push.moveX;
+      y = push.moveY;
     }
-    this.assistYaw = Number.NaN;
     return {
       seq: ++this.seq,
       tick,

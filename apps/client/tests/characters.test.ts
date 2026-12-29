@@ -26,9 +26,11 @@ const sum = (w: Record<string, number>) => Object.values(w).reduce((a, b) => a +
 describe('locomotion state machine', () => {
   it('idles when still and blends walk → run → sprint by speed', () => {
     expect(targetWeights({ mode: 'IDLE', speed: 0, vy: 0 }).idle).toBe(1);
-    const halfWalk = targetWeights({ mode: 'WALK', speed: T.walkSpeed / 2, vy: 0 });
-    expect(halfWalk.idle).toBeGreaterThan(0);
-    expect(halfWalk.walk).toBeGreaterThan(0);
+    // Only a creep mixes standing in: a slow walk is the walk taken slower, or its feet slide (#310).
+    const creep = targetWeights({ mode: 'WALK', speed: T.idleSpeed * 1.5, vy: 0 });
+    expect(creep.idle).toBeGreaterThan(0);
+    expect(creep.walk).toBeGreaterThan(0);
+    expect(targetWeights({ mode: 'WALK', speed: T.walkSpeed / 2, vy: 0 }).walk).toBe(1);
     expect(targetWeights({ mode: 'WALK', speed: T.walkSpeed, vy: 0 }).walk).toBeCloseTo(1);
     const between = targetWeights({
       mode: 'SPRINT',

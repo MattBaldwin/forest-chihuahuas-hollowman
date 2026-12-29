@@ -199,6 +199,8 @@ describe('sim physics integration', () => {
       'combat-control',
       'player-movement',
       'enemy-movement', // #44: after combat control's movement modifiers
+      'soft-bodies', // #331: players and enemies pushed apart, then moved by the motor
+      'knockback', // #310: after everything that steers a body, before its motor
       'character-motor',
       'physics-step',
       'combat-hits',

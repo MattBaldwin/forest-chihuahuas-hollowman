@@ -8,13 +8,27 @@
  * were, and the faded variant is the one the game's shader warm-up already compiles (it fades its
  * stand-ins). One set of uniforms, shared by every ghost, set from content (`combat-feedback`).
  */
-import { Color, type Material, Vector3 } from 'three';
+import { Color, type Material, Vector4 } from 'three';
 
-/** The rim's colour, and its (strength, power, opacity lift). Shared by every faded body. */
+/**
+ * The rim's colour, and its (strength, power, opacity lift, light kept). Shared by every faded body.
+ */
 export const ghostRimUniforms = {
   uFchGhostColor: { value: new Color(0, 0, 0) },
-  uFchGhost: { value: new Vector3(0, 2, 0) },
+  uFchGhost: { value: new Vector4(0, 2, 0, 1) },
 };
+
+/**
+ * Someone faded only because they stand in the way of the view (#310) is the opposite of a downed
+ * body: nothing to look at. No rim, and hardly any light left on them, so what remains is a dim,
+ * even shadow. The same program, with these numbers.
+ */
+const IN_THE_WAY = new Vector4(0, 2, 0, 0.12);
+
+/** The look of one who is in the way, `edge` (0..1) of the way to a downed body's bright edge. */
+export function inTheWayLook(edge: number, out: Vector4): Vector4 {
+  return out.lerpVectors(IN_THE_WAY, ghostRimUniforms.uFchGhost.value, edge);
+}
 
 export interface GhostRimSettings {
   /** sRGB hex. */
@@ -27,7 +41,7 @@ export interface GhostRimSettings {
 /** Set the rim every faded body shows (from the `combat-feedback` content). */
 export function setGhostRim(rim: GhostRimSettings): void {
   ghostRimUniforms.uFchGhostColor.value.set(rim.color);
-  ghostRimUniforms.uFchGhost.value.set(rim.strength, rim.power, rim.opacity);
+  ghostRimUniforms.uFchGhost.value.set(rim.strength, rim.power, rim.opacity, 1);
 }
 
 /**
@@ -36,8 +50,15 @@ export function setGhostRim(rim: GhostRimSettings): void {
  */
 export const GHOST_FRAGMENT = /* glsl */ `
 {
+  #if defined( FCH_HAIRLINE ) || defined( FCH_SHELL )
+    // Hair's alpha is its strands alone (\`surfaces.ts\`): without this it stayed solid on a body
+    // that had all but gone.
+    diffuseColor.a *= opacity;
+  #endif
   float fchFacing = clamp( abs( dot( normalize( normal ), normalize( vViewPosition ) ) ), 0.0, 1.0 );
-  float fchRim = pow( 1.0 - fchFacing, uFchGhost.y ) * clamp( ( 1.0 - opacity ) * 1.6, 0.0, 1.0 );
+  float fchFade = clamp( ( 1.0 - opacity ) * 1.6, 0.0, 1.0 );
+  float fchRim = pow( 1.0 - fchFacing, uFchGhost.y ) * fchFade;
+  outgoingLight *= mix( 1.0, uFchGhost.w, fchFade );
   outgoingLight += uFchGhostColor * ( fchRim * uFchGhost.x );
   diffuseColor.a = mix( diffuseColor.a, 1.0, fchRim * uFchGhost.z );
 }
@@ -45,13 +66,20 @@ export const GHOST_FRAGMENT = /* glsl */ `
 
 const PARS = /* glsl */ `#include <common>
 uniform vec3 uFchGhostColor;
-uniform vec3 uFchGhost;`;
+uniform vec4 uFchGhost;`;
 
 /** Whether a material can take the rim (it is lit, so it has a view-space normal). */
 function rimmable(m: Material): boolean {
   const s = m as { isMeshStandardMaterial?: boolean };
   return s.isMeshStandardMaterial === true;
 }
+
+/**
+ * Each material's own pick of the looks, the same object for good. Faded a second time, a
+ * material gets the program it had, with the uniforms of the first time: a new object here would be
+ * one nothing reads (the trousers alone took the rim of a coming blow, #310).
+ */
+const looks = new WeakMap<Material, { value: Vector4 }>();
 
 interface Saved {
   readonly onBeforeCompile: Material['onBeforeCompile'] | undefined;
@@ -68,10 +96,15 @@ const saved = new WeakMap<Material, Saved>();
  * While faded the material's compile hook and program key are wrapped; standing again, the very
  * same hooks are put back. A default program key is the hook's source text, so leaving a wrapper
  * in place would key a standing body to a new program (one that compiles mid-play).
+ *
+ * `look`: the numbers this body's materials read from now on, live (none: a downed body's).
  */
-export function setGhost(m: Material, on: boolean): void {
+export function setGhost(m: Material, on: boolean, look?: Vector4): void {
   if (!rimmable(m)) return;
   const was = saved.get(m);
+  let ghost = looks.get(m);
+  if (!ghost) looks.set(m, (ghost = { value: ghostRimUniforms.uFchGhost.value }));
+  if (on) ghost.value = look ?? ghostRimUniforms.uFchGhost.value;
   if (on === (was !== undefined)) return;
   if (!on) {
     restore(m, 'onBeforeCompile', was!.onBeforeCompile);
@@ -89,7 +122,7 @@ export function setGhost(m: Material, on: boolean): void {
   const previousKey = m.customProgramCacheKey;
   m.onBeforeCompile = (shader, renderer) => {
     previous.call(m, shader, renderer);
-    Object.assign(shader.uniforms, ghostRimUniforms);
+    Object.assign(shader.uniforms, ghostRimUniforms, { uFchGhost: ghost });
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', PARS)
       .replace('#include <opaque_fragment>', GHOST_FRAGMENT);
