@@ -145,6 +145,28 @@ and the player lost most of their health to somebody barely visible. The bodies 
   view swung 48 degrees further round for a single blow.
 - **The picture is laid round the drawn body**, not round the place the rules know: in a lunge they are 0.4 m apart.
 
+## Amendment (2026-12-29): a step of air between fighters
+
+From the blind review of `35b1a87b` (median 6.75): the fighters clumped, and the one struck stood behind the player.
+
+- **An enemy steps back from whom it fights** (`givesRoom` in `packages/sim/src/ai/runtime.ts`) until 0.7 m of air is between
+  the bodies, or until it would leave its own reach: a blow still lands from there. Never during its wind-up or its
+  strike. No reach, no damage and no pause changed.
+- **It stands up out of its blow** (`characters/stands-off.ts`) and leaves 0.5 m between the drawn trunks, 0.7 m after a blow.
+- **A lunge is a step.** The backhand meets its target with the stick pointing ahead, not sideways: that took the
+  body 0.4 m nearer than the other two blows. Ankles are 0.52 m apart at contact, and were 0.84.
+- **A swing is aimed at where a body is drawn** (`combat-fx/swing-aim.ts`): one who bends towards the player is nearer
+  than its feet say.
+- **The camera also steps out over its shoulder** (`camera/clear-side.ts`), for whom the player strikes and whoever
+  they may strike next; up to 1.2 m sideways and 0.75 m upright. It never turns for it.
+- **In a chain the next blow goes to one on the side of the last**, unless the stick says otherwise, and a turn that is
+  left is drawn over the wind-up. It took one tick.
+- **An attacker's shoulders turn 107 degrees from its front at most** (`characters/turn-cap.ts`). The recorded swing
+  carries them to 162: it stood with its back to whom it had just struck.
+- **Before the stick comes down, passing the target on the way up shows no hit.** A face flashed three pictures early.
+- **A severed limb flies flat**, and **the blow that fells the player throws their back first**; the fall folds after it. The two
+  worked against each other before, and the player knelt down upright.
+
 ## Consequences
 
 - One attacker is exactly as before. Three, four or five land about what two do: more of them cost the player
