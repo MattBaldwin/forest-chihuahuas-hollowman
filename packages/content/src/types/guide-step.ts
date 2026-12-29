@@ -30,6 +30,11 @@ export type GuideDeed = (typeof GUIDE_DEEDS)[number];
  * - `WALKED`: the player has moved this far from where they started, metres.
  * - `DEED`: the player has done `deed` this many times.
  * - `PHASE`: the game has reached `phase` on day `day` or later.
+ * - `HAS` (#397, the owner could not find fiber): the pack holds `count` of `item`, or, with
+ *   `recipe`, as many as that recipe takes. It is done only while it holds: a material used up
+ *   or put in the hand before the recipe is made brings its step back (once a later step is done
+ *   by a deed, it is passed over as any other).
+ * - `HOLDING` (#397): something is in the main hand. Done only while it holds, as `HAS`.
  */
 export const GuideDone = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('WALKED'), meters: z.number().positive().max(200) }),
@@ -38,6 +43,13 @@ export const GuideDone = z.discriminatedUnion('kind', [
     deed: z.enum(GUIDE_DEEDS),
     times: z.number().int().min(1).max(50).default(1),
   }),
+  z.strictObject({
+    kind: z.literal('HAS'),
+    item: ref('item'),
+    count: z.number().int().min(1).max(99).default(1),
+    recipe: ref('recipe').optional(),
+  }),
+  z.strictObject({ kind: z.literal('HOLDING') }),
   z.strictObject({
     kind: z.literal('PHASE'),
     phase: z.enum(PHASES),
@@ -173,6 +185,11 @@ const GuideStepType = defineContentType(
      * what ends the siege, so "fire low" and "fire out" must show then). Not by default.
      */
     urgent: z.boolean().optional(),
+    /**
+     * Shows in a fight, unlike other steps, but is not urgent (#397, the owner met a Hollowed
+     * bare-handed: how to take up the stick is the hint that helps then). Not by default.
+     */
+    inFight: z.boolean().optional(),
   }),
   { check: checkGuideSteps },
 );

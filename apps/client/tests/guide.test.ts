@@ -1,4 +1,10 @@
-import { FIRE_LOW_SECONDS, GuideStepType, checkGuideSteps, type GuideStepDef } from '@fch/content';
+import {
+  FIRE_LOW_SECONDS,
+  GuideStepType,
+  RecipeType,
+  checkGuideSteps,
+  type GuideStepDef,
+} from '@fch/content';
 import type { SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
@@ -22,6 +28,8 @@ import {
   shownAfter,
   litStep,
   LIT_AFTER_WALK_M,
+  withPack,
+  withRecipeCounts,
   NO_LIGHT_HINT,
   nextLightHint,
 } from '../src/ui/guide/guide-model';
@@ -29,7 +37,13 @@ import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
 
 const ME = 7;
 const steps = (): GuideStepDef[] =>
-  [...gameContent().all(GuideStepType)].sort((a, b) => a.order - b.order);
+  withRecipeCounts(
+    [...gameContent().all(GuideStepType)].sort((a, b) => a.order - b.order),
+    (recipe, item) =>
+      gameContent()
+        .get(RecipeType, recipe as never)
+        ?.inputs.find((i) => i.item === item)?.count ?? 0,
+  );
 const ev = (e: Record<string, unknown>) => ({ tick: 1, ...e }) as unknown as SimEvent;
 
 describe('the first minutes guide (#296, the playable build)', () => {
@@ -46,8 +60,9 @@ describe('the first minutes guide (#296, the playable build)', () => {
       'guide-step.walk',
       'guide-step.search',
       'guide-step.gather',
-      'guide-step.craft',
       'guide-step.equip',
+      'guide-step.gather-fiber',
+      'guide-step.craft',
       'guide-step.fire',
       'guide-step.night',
       'guide-step.fire-low',
@@ -136,7 +151,8 @@ describe('the first minutes guide (#296, the playable build)', () => {
     expect(currentStep(all, p)?.id).toBe('guide-step.walk');
     p = withPosition(p, { x: 6, z: 0 });
     expect(currentStep(all, p)?.id).toBe('guide-step.search');
-    // Gathered before searching: those count when gathering's turn comes.
+    // #397, the owner could not find fiber: the stick, taking it up, then fiber, each its own
+    // line, done by what the pack and the hand hold, not by three goes at anything.
     const gather = ev({
       type: 'RESOURCES_GATHERED',
       entityId: ME,
@@ -145,31 +161,70 @@ describe('the first minutes guide (#296, the playable build)', () => {
       dropped: [],
     });
     p = withEvents(p, [gather, gather, gather], ME);
-    // Gathered without searching the crate: the search step no longer holds the line.
-    expect(currentStep(all, p)?.id).toBe('guide-step.craft');
+    expect(currentStep(all, p)?.id).toBe('guide-step.search');
     p = withEvents(
       p,
       [ev({ type: 'CONTAINER_SEARCHED', entityId: ME, containerId: 0, items: [] })],
       ME,
     );
+    expect(currentStep(all, p)?.id).toBe('guide-step.gather');
+    // Two goes at the deadfall: sticks and wood, no fiber.
+    p = withPack(
+      p,
+      [
+        { itemId: 'item.stick', count: 2 },
+        { itemId: 'item.wood', count: 3 },
+      ],
+      false,
+    );
+    expect(currentStep(all, p)?.id).toBe('guide-step.equip');
+    p = withPack(
+      p,
+      [
+        { itemId: 'item.stick', count: 1 },
+        { itemId: 'item.wood', count: 3 },
+      ],
+      true,
+    );
+    expect(currentStep(all, p)?.id).toBe('guide-step.gather-fiber');
+    expect(currentStep(all, p)?.point).toEqual({ kind: 'NODE', item: 'item.fiber' });
+    // One fiber is not the two the torch takes.
+    p = withPack(
+      p,
+      [
+        { itemId: 'item.stick', count: 1 },
+        { itemId: 'item.fiber', count: 1 },
+      ],
+      true,
+    );
+    expect(currentStep(all, p)?.id).toBe('guide-step.gather-fiber');
+    p = withPack(
+      p,
+      [
+        { itemId: 'item.stick', count: 1 },
+        { itemId: 'item.fiber', count: 3 },
+      ],
+      true,
+    );
     expect(currentStep(all, p)?.id).toBe('guide-step.craft');
+    // The stick dropped before the torch is made: back to the stick.
+    p = withPack(p, [{ itemId: 'item.fiber', count: 3 }], true);
+    expect(currentStep(all, p)?.id).toBe('guide-step.gather');
+    p = withPack(
+      p,
+      [
+        { itemId: 'item.stick', count: 1 },
+        { itemId: 'item.fiber', count: 3 },
+      ],
+      true,
+    );
     p = withEvents(
       p,
       [ev({ type: 'CRAFTED', entityId: ME, recipeId: 'r', made: [], dropped: [], used: [] })],
       ME,
     );
-    p = withEvents(
-      p,
-      [
-        ev({
-          type: 'EQUIPMENT_CHANGED',
-          entityId: ME,
-          reason: 'EQUIPPED',
-          equipment: { MAIN_HAND: { itemId: 'i', count: 1 } },
-        }),
-      ],
-      ME,
-    );
+    // Made: the materials used up no longer call their steps back.
+    p = withPack(p, [{ itemId: 'item.torch', count: 1 }], true);
     expect(currentStep(all, p)?.id).toBe('guide-step.fire');
     p = withEvents(p, [ev({ type: 'CAMPFIRE', reason: 'FED', by: ME })], ME);
     expect(stepText(currentStep(all, p)!)).toMatch(/fire/i);
@@ -448,5 +503,36 @@ describe('the light at dusk: said once when it gets dark with the light off (#39
     expect(String(currentStep(all, withState(told, 'FIRE_OUT', true))!.id)).not.toBe(
       'guide-step.light-dark',
     );
+  });
+});
+
+describe('in a fight bare-handed (#397, the owner met a Hollowed with nothing in hand)', () => {
+  it('no gathering line; with a stick in the pack, how to take it up', () => {
+    const all = steps();
+    const p = withPack(
+      withEvents(
+        withPosition(withPosition(withPhase(NO_PROGRESS, 'DAY', 1), { x: 0, z: 0 }), {
+          x: 6,
+          z: 0,
+        }),
+        [ev({ type: 'CONTAINER_SEARCHED', entityId: ME, containerId: 0, items: [] })],
+        ME,
+      ),
+      [],
+      false,
+    );
+    const aside = { down: false, woke: false, hidden: false, fight: true };
+    const gather = currentStep(all, p)!;
+    expect(gather.id).toBe('guide-step.gather');
+    expect(lineShows(gather, aside)).toBe(false);
+    const armed = withPack(p, [{ itemId: 'item.stick', count: 1 }], false);
+    const equip = currentStep(all, armed)!;
+    expect(equip.id).toBe('guide-step.equip');
+    expect(lineShows(equip, aside)).toBe(true);
+    expect(stepText(equip)).toMatch(/main hand/);
+    // Holding it: the fiber's line waits for the fight to end.
+    const held = withPack(armed, [], true);
+    expect(currentStep(all, held)!.id).toBe('guide-step.gather');
+    expect(lineShows(currentStep(all, held)!, aside)).toBe(false);
   });
 });

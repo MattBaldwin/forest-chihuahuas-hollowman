@@ -1,4 +1,4 @@
-import { GuideStepType, type GuideStepDef } from '@fch/content';
+import { GuideStepType, RecipeType, type GuideStepDef } from '@fch/content';
 import {
   useCallback,
   useEffect,
@@ -37,6 +37,8 @@ import {
   fireStates,
   lineShows,
   withFire,
+  withPack,
+  withRecipeCounts,
   withState,
   type GuideProgress,
 } from './guide-model';
@@ -47,7 +49,13 @@ import styles from './GuideLine.module.css';
 
 let ordered: GuideStepDef[] | null = null;
 function guideSteps(): readonly GuideStepDef[] {
-  ordered ??= [...gameContent().all(GuideStepType)].sort((a, b) => a.order - b.order);
+  ordered ??= withRecipeCounts(
+    [...gameContent().all(GuideStepType)].sort((a, b) => a.order - b.order),
+    (recipe, item) =>
+      gameContent()
+        .get(RecipeType, recipe as never)
+        ?.inputs.find((i) => i.item === item)?.count ?? 0,
+  );
   return ordered;
 }
 
@@ -60,6 +68,12 @@ function guideSteps(): readonly GuideStepDef[] {
  */
 export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const [progress, setProgress] = useState<GuideProgress>(NO_PROGRESS);
+  // What the pack and the hand hold (#397: the stick, taking it up, the fiber).
+  const slots = useGameState((s) => s.inventory?.slots ?? null);
+  const holding = useGameState((s) => Boolean(s.equipment?.MAIN_HAND));
+  useEffect(() => {
+    setProgress((p) => withPack(p, slots, holding));
+  }, [slots, holding]);
   const localEntityId = useGameState((s) => s.localEntityId);
   const clock = useGameState((s) => s.phaseClock);
   const anyoneDown = useGameState((s) => Object.values(s.entities).some((e) => e.player?.downed));

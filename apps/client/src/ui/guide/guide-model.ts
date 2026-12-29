@@ -20,6 +20,44 @@ export interface GuideProgress {
   readonly containers: number | null;
   /** States of the game that hold now (`while` steps): the fire out, its embers, its healing. */
   readonly states?: Readonly<Partial<Record<GuideState, boolean>>>;
+  /** What the pack holds, by item id (`HAS` steps, #397). */
+  readonly has?: Readonly<Record<string, number>>;
+  /** Something is in the main hand (`HOLDING` steps, #397). */
+  readonly holding?: boolean;
+}
+
+/**
+ * Progress with the pack's contents and the main hand as the authority last sent them (#397).
+ * The same object when nothing the guide reads changed.
+ */
+export function withPack(
+  progress: GuideProgress,
+  slots: readonly ({ itemId: string; count: number } | null)[] | null,
+  holding: boolean,
+): GuideProgress {
+  const has: Record<string, number> = {};
+  for (const s of slots ?? []) if (s) has[s.itemId] = (has[s.itemId] ?? 0) + s.count;
+  const before = progress.has ?? {};
+  const keys = new Set([...Object.keys(before), ...Object.keys(has)]);
+  const same = [...keys].every((k) => (before[k] ?? 0) === (has[k] ?? 0));
+  if (same && (progress.holding ?? false) === holding) return progress;
+  return { ...progress, has: same ? before : has, holding };
+}
+
+/**
+ * Steps with each `HAS` step's count taken from its recipe, where it names one (#397: "the fiber
+ * the torch needs"). `need` gives how many of an item a recipe takes (0 if none).
+ */
+export function withRecipeCounts(
+  steps: readonly GuideStepDef[],
+  need: (recipe: string, item: string) => number,
+): GuideStepDef[] {
+  return steps.map((s) => {
+    const d = s.done;
+    if (d?.kind !== 'HAS' || d.recipe === undefined) return s;
+    const count = need(String(d.recipe), String(d.item));
+    return count > 0 ? { ...s, done: { ...d, count } } : s;
+  });
 }
 
 export const NO_PROGRESS: GuideProgress = {
@@ -153,6 +191,10 @@ export function isDone(step: GuideStepDef, p: GuideProgress): boolean {
       return p.walked >= done.meters;
     case 'DEED':
       return (p.deeds[done.deed] ?? 0) >= done.times;
+    case 'HAS':
+      return (p.has?.[String(done.item)] ?? 0) >= done.count;
+    case 'HOLDING':
+      return p.holding === true;
     case 'PHASE':
       if (p.phase === null) return false;
       return (
@@ -181,13 +223,16 @@ export function currentStep(steps: readonly GuideStepDef[], p: GuideProgress): G
   // A step the player went past (never searched the crate, but has made a torch) no longer holds
   // the line: only steps after the last one done are shown (the playable build's walk, #393).
   // A step done by the clock (the first night) passes nothing over: the day's steps come back.
+  // Nor does one done by what the pack or the hand holds (#397): a material used up or put in
+  // the hand before its recipe is made brings its step back; only a deed or a walk passes over.
   // A state that holds (the fire out) comes first, whatever the sequence says.
   const now = steps.find((s) => holds(s, p));
   if (now) return now;
   const sequence = steps.filter((s) => s.while === undefined);
   let from = 0;
   sequence.forEach((s, i) => {
-    if (s.done?.kind !== 'PHASE' && isDone(s, p)) from = i + 1;
+    const kind = s.done?.kind;
+    if ((kind === 'DEED' || kind === 'WALKED') && isDone(s, p)) from = i + 1;
   });
   return (
     sequence.slice(from).find((s) => !isDone(s, p) && !isSkipped(s, p) && isInSeason(s, p)) ?? null
@@ -341,12 +386,13 @@ export interface LineAside {
 
 /**
  * Whether `step` shows now (#393): never while someone is down, the waking card shows or the HUD
- * hides it; in a fight only an `urgent` step (the fire low or out: the fire is what ends the
+ * hides it; in a fight only an `urgent` step or an `inFight` one (#397: how to take up the stick)
+ * (the fire low or out: the fire is what ends the
  * siege), every other hint comes back when the fight is over.
  */
 export function lineShows(step: GuideStepDef, aside: LineAside): boolean {
   if (aside.down || aside.woke || aside.hidden) return false;
-  return !aside.fight || step.urgent === true;
+  return !aside.fight || step.urgent === true || step.inFight === true;
 }
 
 /** How long a finished step stays on screen, ticked, before the next (ms). */
