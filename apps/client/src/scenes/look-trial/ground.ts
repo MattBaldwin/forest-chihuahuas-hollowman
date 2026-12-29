@@ -99,7 +99,8 @@ const SURFACE = /* glsl */ `
   float scuff = dk * ( 1.0 - smoothstep( 0.1, 0.24, dv ) );
   diffuseColor.rgb *= ( 1.0 - 0.5 * furrow ) * ( 1.0 - 0.16 * scuff ) * ( 1.0 + 0.2 * rim );
   // Moss in cushions between the tufts, plain and soft where the turf is all blades.
-  float cushion = w2 * smoothstep( 0.5, 0.58, texture2D( ltDetail, gq * 0.19 ).g + 0.25 * ( turf.g - 0.5 ) );
+  float mossy = texture2D( ltDetail, gq * 0.19 ).g;
+  float cushion = w2 * smoothstep( 0.5, 0.58, mossy + 0.25 * ( turf.g - 0.5 ) );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.13, 0.2, 0.035 ) * ( 0.7 + 0.6 * turf.g ) * vSplat.w, 0.8 * cushion * ( 1.0 - 0.7 * ltBlades ) );
   // Under the trees nobody walks among no sun gets through: dark, cool, lighter only in pools.
   diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.34, 0.52, 0.4 ) * ( 0.75 + 0.5 * broad ), ltOut );
@@ -234,8 +235,9 @@ const AFTER = /* glsl */ `
     vec3 foot = ltHazeFar * mix( ${FOOT.night}, ${FOOT.day}, ltDay );
     // First into green shade, which swallows the lie of the land, and only then into the air.
     vec3 shade = foot * mix( vec3( 0.7 ), vec3( 0.36, 0.56, 0.38 ), ltDay );
-    // In patches, as moss and leaves lie: one even tone would be a lawn.
-    shade *= 0.45 + 1.1 * smoothstep( 0.25, 0.75, texture2D( ltDetail, vLtWorld.xz * 0.07 ).g * 0.6 + texture2D( ltDetail, vLtWorld.zx * 0.23 ).g * 0.4 );
+    // In patches, as moss and leaves lie: one even tone would be a lawn. Out of what the floor has
+    // read already: every pixel of ground pays for each read, near ones too.
+    shade *= 0.45 + 1.1 * smoothstep( 0.25, 0.75, broad * 0.6 + mossy * 0.4 );
     outgoingLight = mix( outgoingLight, shade, ltOut * 0.65 * smoothstep( 6.0, 22.0, d ) );
     outgoingLight = mix( outgoingLight, foot, ltOut * smoothstep( 34.0, 70.0, d ) );
   }`;
