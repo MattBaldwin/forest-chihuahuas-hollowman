@@ -258,7 +258,10 @@ export class LocalGameHost {
     // The AI's grid around camp, while still loading, so the first spawns' tick builds none (#377).
     for (const _ of sim.prebuildNav());
     if (this.options.startPhase) sim.setStartPhase(this.options.startPhase);
-    if (this.options.startFireFuel !== undefined) sim.campfire?.setFuel(this.options.startFireFuel);
+    const fire = sim.campfire;
+    // Seconds of burning, at the rate this fire burns (its fuel is in the light's own units).
+    if (fire && this.options.startFireFuel !== undefined)
+      fire.setFuel(this.options.startFireFuel * fire.state().burnPerSecond);
     const { displayName, appearance, botAppearances = [] } = this.options;
     const entityId = sim.addPlayer(LOCAL_PLAYER_ID, {
       displayName,

@@ -38,15 +38,17 @@ describe('test launch fire fuel (test and preview builds only)', () => {
       .flatMap((m) => (m.type === 'EVENTS' ? m.events : []))
       .find((e) => e.type === 'CAMPFIRE');
     host.stop();
-    return fire as { fuel: number; fuelMax: number; lit: boolean } | undefined;
+    return fire as { fuel: number; burnPerSecond: number; lit: boolean } | undefined;
   };
 
-  it('starts the fire with that fuel, through the sim, and out at 0', async () => {
+  it('starts the fire with that many seconds of burning, through the sim, and out at 0', async () => {
     const full = await fireAtStart();
     const low = await fireAtStart(20);
     const out = await fireAtStart(0);
-    expect(full?.fuel).toBeGreaterThan(20);
-    expect(low).toMatchObject({ fuel: 20, lit: true });
+    const seconds = (f: typeof full) => (f ? f.fuel / f.burnPerSecond : NaN);
+    expect(seconds(full)).toBeGreaterThan(120);
+    expect(seconds(low)).toBeCloseTo(20, 5);
+    expect(low?.lit).toBe(true);
     expect(out).toMatchObject({ fuel: 0, lit: false });
   });
 });
