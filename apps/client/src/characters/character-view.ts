@@ -1325,7 +1325,9 @@ export class CharacterView {
       return false;
     }
     const b = swings.blow;
-    const clock = b && BlowBody.knows(b.motion) ? (b as BlowClock) : null;
+    // (A heavy blow on its way back, or one it was knocked out of, is not taken up again.)
+    const known = b && BlowBody.knows(b.motion) && (blows.active || b.left > 0);
+    const clock = known ? (b as BlowClock) : null;
     if (clock) {
       const c = clock as { trunk: Trunk | null; due: number | undefined };
       c.trunk = this.trunkOf(swings.at);

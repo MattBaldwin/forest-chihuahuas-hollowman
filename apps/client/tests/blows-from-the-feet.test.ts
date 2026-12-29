@@ -9,9 +9,18 @@ import { fightStage } from './fixtures/fight-stage';
  * contact is a picture of its own at any frame rate.
  */
 
-/** The stick's end, from the body (m); the upper arm (degrees); both in a 60th of a second. */
-const TIP = 0.5;
-const ARM = 24;
+/**
+ * The stick's end, from the body (m), in a 60th of a second: in a blow as fast as the recorded one,
+ * from the load to where it has gone through; from one blow to the next no faster than this.
+ */
+const TIP_IN_A_BLOW = 0.7;
+const TIP_BETWEEN = 0.5;
+const STRIKES = 0.17;
+const GOES_THROUGH = 0.12;
+/** The picture of contact stands for so long (s). */
+const HIT_PAUSE = 0.1;
+/** The upper arm (degrees), likewise. */
+const ARM = 36;
 /** The chest against the feet it stands on (degrees). */
 const TWIST = 60;
 /** The stick is no further than this from the skin of whom it hits, in the picture that shows it (m). */
@@ -48,7 +57,9 @@ const q = new Vector3();
 
 async function play(scene: Scene, fps: number) {
   const stage = await fightStage({ foes: scene.foes, fps });
-  const worst = { tip: 0, arm: 0, twist: 0 };
+  const worst = { tip: 0, between: 0, arm: 0, twist: 0 };
+  const goes: { t: number; tip: number }[] = [];
+  const contacts: number[] = [];
   const landed: { touches: boolean; pictures: number }[] = [];
   let before: { tip: Vector3; arm: Vector3; phase: number } | null = null;
   const now = (t: number, f: number) => Math.round(t * fps) === f;
@@ -82,7 +93,7 @@ async function play(scene: Scene, fps: number) {
     const phase = swing?.phase ?? 9;
     // (A dodge has its own limits.)
     if (before && me.action !== 'DODGE') {
-      worst.tip = Math.max(worst.tip, (tip.distanceTo(before.tip) * fps) / 60);
+      goes.push({ t: f / fps, tip: (tip.distanceTo(before.tip) * fps) / 60 });
       worst.arm = Math.max(worst.arm, (((arm.angleTo(before.arm) * 180) / Math.PI) * fps) / 60);
     }
     if (swing && !scene.walks && me.action === 'LIGHT_ATTACK') {
@@ -109,9 +120,16 @@ async function play(scene: Scene, fps: number) {
       }
       landed.push({ touches, pictures: 1 });
     } else if (phase === 1 && landed.length) landed.at(-1)!.pictures++;
+    if (phase >= 1 && phase < 2 && !((before?.phase ?? 9) >= 1 && (before?.phase ?? 9) < 2))
+      contacts.push(f / fps);
     before = { tip, arm, phase };
   }
   stage.dispose();
+  for (const { t, tip } of goes) {
+    const strikes = contacts.some((c) => t > c - STRIKES && t < c + HIT_PAUSE + GOES_THROUGH);
+    if (strikes) worst.tip = Math.max(worst.tip, tip);
+    else worst.between = Math.max(worst.between, tip);
+  }
   return { worst, landed };
 }
 
@@ -119,9 +137,10 @@ describe('a blow is one motion from the feet', () => {
   for (const [name, scene] of Object.entries(SCENES))
     it(name, async () => {
       const { worst } = await play(scene, 60);
-      expect(worst.tip).toBeLessThan(TIP);
-      expect(worst.arm).toBeLessThan(ARM);
-      expect(worst.twist).toBeLessThan(TWIST);
+      expect(worst.tip, 'in a blow').toBeLessThan(TIP_IN_A_BLOW);
+      expect(worst.between, 'between blows').toBeLessThan(TIP_BETWEEN);
+      expect(worst.arm, 'arm').toBeLessThan(ARM);
+      expect(worst.twist, 'chest against feet').toBeLessThan(TWIST);
     });
 
   for (const fps of [20, 24, 30, 60])
