@@ -676,6 +676,30 @@ describe("the look trial's player in motion", () => {
     expect(Math.min(...lowest)).toBeGreaterThan(-0.015);
   });
 
+  it.each([
+    ['walk', 1.5],
+    ['jog', 3.6],
+  ])('stops from a %s with its raised foot straight down, and then stands', async (_, speed) => {
+    for (const stop of [1.6, 1.72, 1.84]) {
+      const seen = await led(stop + 1.5, 'WALK', (t) => ({
+        speed: t < stop ? speed : Math.max(0, speed - 50 * (t - stop)),
+        yaw: 0,
+      }));
+      const low = (s: Seen, i: number) => Math.min(s.feet[i]!.y, s.heels[i]!.y);
+      const after = seen.filter((s) => s.at > stop + 0.3);
+      // Never on one leg for long, and at the end on both, whichever way the ground slopes.
+      expect(Math.max(...after.map((s) => Math.min(low(s, 0), low(s, 1))))).toBeLessThan(0.02);
+      for (const i of [0, 1]) expect(low(after.at(-1)!, i)).toBeLessThan(0.02);
+      const last = after.at(-1)!;
+      const settled = after.filter((s) => s.at > stop + 0.6);
+      for (const s of settled)
+        for (const i of [0, 1])
+          expect(
+            Math.hypot(s.feet[i]!.x - last.feet[i]!.x, s.feet[i]!.z - last.feet[i]!.z),
+          ).toBeLessThan(0.01);
+    }
+  });
+
   it('keeps the pack on the back at a sprint, but not nailed to it', async () => {
     const off = (await led(3, 'SPRINT', () => ({ speed: 6, yaw: 0 }))).map((s) => s.pack);
     expect(Math.max(...off)).toBeLessThan(0.03);

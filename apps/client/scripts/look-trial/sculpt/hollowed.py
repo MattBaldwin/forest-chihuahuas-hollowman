@@ -109,7 +109,9 @@ class Hollowed:
         hull = tree(make("hull", self.p, self.g["body"]))
         out = []
         for i in range(6):
-            for s, stop in ((1, (0.985, 0.985, 0.985, 0.98, 0.955, 0.86)[i]), (-1, (0.93, 0.90, 0.945, 0.80, 0.92, 0.86)[i])):
+            for s, stop in ((1, (0.985, 0.985, 0.985, 0.98, 0.955, 0.86)[i]), (-1, (0.93, 0.90, 0.945, 0.90, 0, 0)[i])):
+                if s == -1 and i > 3:  # snapped so near the root that only a tip showed, a loose shard
+                    continue
                 k = np.linspace(0, 1, 40)
                 on = 0.30 + (stop - 0.30) * k  # what lies behind the spine side is never seen
                 th = np.pi * (1 - on)
@@ -243,7 +245,8 @@ class Hollowed:
             return (saw**1.6 - 0.35) * (0.25 + 0.75 * noise(at * 2.2, seed + 1))
 
         face = np.hypot((ox - (-0.052 + 0.10 * (oy - 1.53))) / 0.043, (oy - 1.522) / 0.078) + 0.26 * ns + 0.10 * splinters(-0.052, 1.522, 9, 91) * smooth(1.60, 1.55, oy) - 0.95
-        face = np.where(oy > 1.40, np.maximum(face, (-0.010 - oz) / 0.03), 9)  # round behind the ear, which has gone too
+        behind = 0.040 if self.tag == "sitting" else -0.010  # seen from behind, his skull is whole
+        face = np.where(oy > 1.40, np.maximum(face, (behind - oz) / 0.03), 9)  # round behind the ear, which has gone too
         chest = np.hypot((ox - HOLE[0] - 0.12 * (oy - HOLE[1])) / 0.088, (oy - HOLE[1]) / 0.128) + 0.12 * (fbm(og * np.array([40, 18, 40]), 6, 3) - 0.5) + 0.16 * splinters(HOLE[0], HOLE[1], 11, 95) - 0.95
         chest = np.where((oz > 0.02) & (oy < 1.40) & (np.abs(ox) < 0.17), chest, 9)
         cr = np.minimum(face, chest)
@@ -305,6 +308,7 @@ class Hollowed:
         head = smooth(1.40, 1.44, og[:, 1])
         keep_ = np.maximum(keep_ * np.where(og[:, 1] > 0.75, np.maximum(head, 0.6), 1), 0.86 * head)  # its outline is all round
         keep_ = np.maximum(keep_, 1.25 * head * smooth(0.040, 0.024, np.hypot(og[:, 0] - EYE[0], og[:, 1] - EYE[1])) * (og[:, 2] > 0.06))
+        keep_ = np.maximum(keep_, 1.3 * smooth(0.16, 0.06, cr))  # the rims of the breaks are drawn against the dark
         covered = smooth(1.30, 1.24, og[:, 1]) * smooth(0.02, -0.02, og[:, 2]) * (og[:, 1] > 0.75)
         keep_ = np.clip(keep_ * (1 - covered), 0, 1.3)
         self.spare = np.clip(1 - 0.72 * np.concatenate([keep_, 0.12 * keep_])[ids], 0.05, 1)
@@ -430,7 +434,7 @@ class Hollowed:
         """Ribs and a spine in the dark, and what is left of the mouth. A few solid shapes, nothing loose."""
         T = []
         v = np.linspace(0, 1, 73)  # one swelling for each bone of the back
-        T.append((np.stack([0.004 * np.sin(5 * v), np.linspace(1.00, 1.45, 73), -0.050 + 0.008 * np.cos(5 * v)], 1), 0.0108 + 0.0030 * np.cos(v * 9 * 2 * np.pi)))
+        T.append((np.stack([0.004 * np.sin(5 * v), np.linspace(1.00, 1.45, 73), -0.050 + 0.008 * np.cos(5 * v)], 1), 0.0140 + 0.0034 * np.cos(v * 9 * 2 * np.pi)))
         T += self.ribs
         P, F, C, at = [], [], [], 0
         for i, (path, r) in enumerate(T):
@@ -458,7 +462,8 @@ class Hollowed:
         for path, r in T:
             n = len(path)
             back = len(L) == 0
-            keep = np.linspace(0, n - 1, 10 if back else 8) if back else (n - 1) * np.linspace(0, 1, 8) ** 0.8
+            # (A rib's rings go where it shows: what lies behind the spine side has two.)
+            keep = np.linspace(0, n - 1, 8) if back else (n - 1) * np.concatenate([[0, 0.28], np.linspace(0.45, 1, 7) ** 0.9])
             keep = np.unique(np.round(keep).astype(int))
             r = np.broadcast_to(r, n)
             p, f, _ = tube(path[keep], r[keep], 5, 1.0)
@@ -556,7 +561,7 @@ class Hollowed:
         paint(cap, c)
         self.add(cap, self.only("head", len(q)), "cap")
         sc = Scalp(cap)
-        for ph, th, L in ((66, 0.80, 0.15), (84, 1.02, 0.10), (104, 0.95, 0.15), (128, 1.10, 0.11), (150, 0.90, 0.17), (176, 1.10, 0.12), (200, 1.0, 0.15), (36, 0.42, 0.13), (12, 0.50, 0.09), (94, 0.86, 0.12), (138, 0.98, 0.15), (164, 1.02, 0.13), (188, 0.92, 0.11)):
+        for ph, th, L in ((66, 0.80, 0.15), (84, 1.02, 0.10), (104, 0.95, 0.15), (128, 1.10, 0.11), (150, 0.90, 0.17), (176, 1.10, 0.12), (200, 1.0, 0.15), (40, 0.55, 0.12), (138, 0.98, 0.15), (164, 1.02, 0.13), (188, 0.92, 0.11)):
             ph = math.radians(ph)
             d = np.array([math.sin(ph) * math.sin(th), math.cos(th), math.cos(ph) * math.sin(th)])
             hit = sc.t.ray_cast(Vector(np.array([0, 1.565, 0.02]) + d * 0.4), Vector(-d))[0]
@@ -569,11 +574,11 @@ class Hollowed:
             if q[i][1] > 1.50 and all(np.linalg.norm(q[i] - q[k]) > 0.021 for k in left):
                 left.append(i)
         middle = q.mean(0)
-        for i in left[:17]:
+        for i in left[:24]:
             away = q[i] - middle
             away = away / np.linalg.norm(away) + np.array([0, -0.8, 0])
             start = q[i] - 0.010 * away / np.linalg.norm(away)
-            locks.append(comb(sc, start, lambda v, m, t, way=away: way + np.array([0, -1.2 * t, 0]), 0.030 * rng.uniform(0.7, 1.5), lambda t: 0.0016 - 0.0030 * (1 - t) ** 4, 0.0075 * rng.uniform(0.7, 1.2), 0.0026, steps=5, curl=rng.normal(0, 0.12), tip=0.05, shape=lite, cling=1.0))
+            locks.append(comb(sc, start, lambda v, m, t, way=away: way + np.array([0, -1.2 * t, 0]), 0.036 * rng.uniform(0.7, 1.6), lambda t: 0.0016 - 0.0030 * (1 - t) ** 4, 0.0075 * rng.uniform(0.7, 1.2), 0.0026, steps=5, curl=rng.normal(0, 0.12), tip=0.05, shape=lite, cling=1.0))
         h = strip_object("hair-low", locks, lambda i: ROW["hair"] + i % 3, len(ROWS))
         self.add(h, self.only("head", len(points(h))), "hair")
 
@@ -944,29 +949,29 @@ for _s, _k in (("l", 1), ("r", -1)):
         STANDING[f"f{_f}2.{_s}"] = dict(turn=turn(x=-14 if _s == "l" else -4 * _f), size=1.06, stretch=1.65)
         STANDING[f"f{_f}3.{_s}"] = dict(turn=turn(x=-16), size=1.04, stretch=1.5)
 
-# Sunk into a camp chair that faces the dark, in the chair's own measures. The turn to see who is
-# coming runs up the whole back: a third in the spine, a third in the neck, the rest in the head.
+# Slumped into a camp chair, in the chair's own measures: the back round, the chin on the chest and
+# the head fallen to one side, as somebody sleeps, or doesn't.
 SITTING = {
-    "root": (0.0, -0.397, -0.150),
-    "hips": dict(turn=turn(x=-24, y=-3)),
-    "belly": dict(turn=turn(x=2, y=-8, z=3)),
-    "chest": dict(turn=turn(x=4, y=-13, z=6)),
-    "neck": dict(turn=turn(x=16, y=-18, z=4), stretch=1.15),
-    "head": dict(turn=turn(x=4, y=-16, z=9)),
-    "clav.l": dict(turn=turn(z=-14), stretch=0.86),
-    "clav.r": dict(turn=turn(z=20, y=14), stretch=0.95),
+    "root": (0.0, -0.397, -0.140),
+    "hips": dict(turn=turn(x=-30, z=2)),
+    "belly": dict(turn=turn(x=12, z=3)),
+    "chest": dict(turn=turn(x=17, y=-3, z=4)),
+    "neck": dict(turn=turn(x=26, y=-4, z=9), stretch=1.1),
+    "head": dict(turn=turn(x=16, y=-6, z=11)),
+    "clav.l": dict(turn=turn(z=-16), stretch=0.86),
+    "clav.r": dict(turn=turn(z=12, y=10), stretch=0.92),
 }
 # limb: (upper bone, lower bone, end bone, where the joint and the end go, where the end points, twist)
 SEATED = (
-    ("arm.l", "fore.l", "hand.l", (0.292, 0.710, -0.105), (0.284, 0.680, 0.178), (0.02, -0.12, 1), 80),
-    ("arm.r", "fore.r", "hand.r", (-0.300, 0.710, -0.135), (-0.286, 0.680, 0.163), (0.0, -0.10, 1), -80),
+    ("arm.l", "fore.l", "hand.l", (0.292, 0.706, -0.105), (0.286, 0.684, 0.158), (0.0, -0.20, 1), 80),
+    ("arm.r", "fore.r", "hand.r", (-0.335, 0.725, -0.115), (-0.395, 0.480, 0.020), (-0.02, -1, 0.16), -30),
     ("thigh.l", "shin.l", "foot.l", (0.165, 0.450, 0.335), (0.185, 0.085, 0.375), 8, 0),
     ("thigh.r", "shin.r", "foot.r", (-0.150, 0.450, 0.340), (-0.165, 0.080, 0.315), -16, 0),
 )
 for _s in SIDES:
     for _f in range(2, 6):
-        for _k, _t in ((1, 1.62), (2, 1.65), (3, 1.5)):  # curled over the end of the wood
-            SITTING[f"f{_f}{_k}.{_s}"] = dict(turn=turn(x=(38, 34, 14)[_k - 1] + 2 * _f, y=(9 * (3.5 - _f) * (1 if _s == "l" else -1) if _k == 1 else 0)), stretch=_t)
+        for _k, _t in ((1, 1.62), (2, 1.65), (3, 1.5)):  # one hand over the end of the wood, the other hanging
+            SITTING[f"f{_f}{_k}.{_s}"] = dict(turn=turn(x=((30, 34, 16) if _s == "l" else (14, 18, 14))[_k - 1] + 2 * _f, y=(9 * (3.5 - _f) * (1 if _s == "l" else -1) if _k == 1 else 0)), stretch=_t)
 for _p in (STANDING, SITTING):
     for _s in SIDES:
         for _k in (1, 2, 3):
@@ -1084,7 +1089,7 @@ DUSTY = (
     strands("#261d16", "#4b3f32", "#7d6d58", 5, sheen=0.12),
 )
 ROW = dict(hair=0, bark=3, spine=5, lace=6, bone=7, sinew=8)
-TRIANGLES = dict(hands=980, skin=1980, throat=60, eye=150, maw=40, upper=130, lower=90, trousers=480, bowl=130, cap=220, shirt=180, boot=225, jacket=890)
+TRIANGLES = dict(hands=880, skin=2080, throat=60, eye=150, maw=40, upper=130, lower=90, trousers=430, bowl=130, cap=220, shirt=180, boot=225, jacket=820)
 # where, half size, colour
 PATCHES = {
     "jacket": ((-0.075, 1.12, 0.034, 0.042, "#8a6a3c"), (0.085, 0.93, 0.040, 0.036, "#6f4a3a")),
@@ -1118,7 +1123,7 @@ if __name__ == "__main__":
         scales = {k + "-low": v for k, v in TEXELS.items()}
         face = points(eye).mean(0) - np.array([0, 0.02, 0.06])
         if tag == "standing":  # the belt's edges; seated, the jacket falls over it
-            scales["trousers-low"] = lambda c: 1.8 if abs(c[1] - 0.95) < 0.05 else TEXELS["trousers"]
+            scales["trousers-low"] = lambda c: 2.6 if abs(c[1] - 0.95) < 0.035 else TEXELS["trousers"]
         scales["skin-low"] = lambda c: 2.0 if np.linalg.norm(c - face) < 0.15 else TEXELS["skin"]
         bake.bake(pairs, folder, f"hollowed-{tag}", 1024, scales=scales, ao=0.62, clear=("roots-low",), extra=dict(eye=glint), strips=strips, rows=DUSTY + ROWS[3:] if tag == "sitting" else ROWS, airy=("collar-low",))
         lows += strips

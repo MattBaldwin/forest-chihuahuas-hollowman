@@ -4,6 +4,7 @@ import { gameStore, onGameEvents, useGameState } from '../../../state/game-store
 import { secondsLeft } from '../../../scenes/downed/status-markers';
 import { downedText, respawnText, type DownedText } from './downed-text';
 import styles from './DownedOverlay.module.css';
+import { WakeFade } from './WakeFade';
 
 /**
  * The card after waking at camp stays up until the player walks this far from where they woke
@@ -58,16 +59,24 @@ export function DownedOverlay() {
     if (down) setWoke(null);
   }, [down]);
 
-  if (down) return <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />;
-  if (woke) {
-    return (
-      <div className={styles.card} data-tone="camp" data-testid="woke-at-camp" role="status">
-        <h2 className={styles.title}>{woke.title}</h2>
-        <p className={styles.stakes}>{woke.stakes}</p>
-      </div>
-    );
-  }
-  return null;
+  return (
+    <>
+      <WakeFade
+        localEntityId={localEntityId}
+        ticksLeft={down && !everyoneDown ? down.bleedOutEndsTick - tick : undefined}
+      />
+      {down ? (
+        <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />
+      ) : (
+        woke && (
+          <div className={styles.card} data-tone="camp" data-testid="woke-at-camp" role="status">
+            <h2 className={styles.title}>{woke.title}</h2>
+            <p className={styles.stakes}>{woke.stakes}</p>
+          </div>
+        )
+      )}
+    </>
+  );
 }
 
 /** The card while down: the stakes and the seconds left (or that everyone is down). */

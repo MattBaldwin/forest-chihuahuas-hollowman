@@ -36,6 +36,11 @@ describe('the ground a figure covers', () => {
     expect(Math.min(...freed.slice(Math.ceil(0.75 * fps)))).toBe(6);
   });
 
+  it.each([30, 60, 120])('stops the legs at once up against something, at %d fps', (fps) => {
+    const held = strides(3.6, (t) => (t < 0.5 ? 3.6 : 0), fps);
+    expect(Math.max(...held.slice(Math.ceil(0.59 * fps)))).toBe(0);
+  });
+
   it('gives someone sliding along a wall the steps of the ground they cover', () => {
     const slow = strides(6, () => 3, 60).at(-1)!;
     expect(slow).toBeGreaterThan(2.5);

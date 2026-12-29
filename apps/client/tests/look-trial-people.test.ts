@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
-import type { Mesh, MeshBasicMaterial } from 'three';
+import type { MeshBasicMaterial } from 'three';
 import {
+  BoxGeometry,
   type BufferGeometry,
   Matrix4,
+  Mesh,
   type InstancedMesh,
   type Material,
   Object3D,
@@ -175,6 +177,56 @@ describe('the new people in play (#326)', () => {
     expect(head()).toBeGreaterThan(1.3);
   });
 
+  it('at camp it wakes sitting, looks up, and stands; at once if it must', () => {
+    const { view, live } = stand(rigs.player);
+    live(3, { action: 'DEFEATED' });
+    view.root.position.add(new Vector3(12, 3, 0));
+    live(0.3, {});
+    const sat = lowest(view.root);
+    expect(sat['Head']).toBeGreaterThan(0.5);
+    expect(sat['Head']).toBeLessThan(0.95);
+    expect(sat['Hips']).toBeLessThan(0.12);
+    let was = sat['Head']!;
+    for (let i = 0; i < 12; i++) {
+      live(0.2, {});
+      const low = lowest(view.root);
+      for (const foot of ['FootL', 'FootR'])
+        expect(low[foot], `${foot} ${i}`).toBeGreaterThan(-0.09);
+      expect(low['Head']).toBeGreaterThan(was - 0.06);
+      was = low['Head']!;
+    }
+    expect(was).toBeGreaterThan(1.4);
+    live(3, { action: 'DEFEATED' });
+    view.root.position.add(new Vector3(12, 3, 0));
+    live(1, { speed: 1.5 });
+    expect(lowest(view.root)['Head']).toBeGreaterThan(1.35);
+  });
+
+  it('stands about with its arms hanging, and a stick hanging from its hand off the ground', () => {
+    const { view, live } = stand(rigs.player);
+    const stick = new Mesh(new BoxGeometry(0.05, 0.9, 0.05).translate(0, 0.38, 0));
+    stick.name = 'held-item';
+    stick.rotation.x = Math.PI / 2;
+    const hand = view.body.getObjectByName('HandR')!;
+    stick.scale.divideScalar(hand.getWorldScale(new Vector3()).x);
+    hand.add(stick);
+    live(2, {});
+    const at = (name: string) => view.body.getObjectByName(name)!.getWorldPosition(new Vector3());
+    const down = new Vector3(0, -1, 0);
+    for (const side of ['L', 'R']) {
+      const arm = at(`Hand${side}`).sub(at(`UpperArm${side}`));
+      expect(arm.angleTo(down), side).toBeLessThan(0.32);
+    }
+    const ends = [-0.07, 0.83].map((y) => stick.localToWorld(new Vector3(0, y, 0)));
+    const low = Math.min(...ends.map((p) => p.y - bank(p.x, p.z)));
+    expect(low).toBeGreaterThan(0.02);
+    // It was held out level, like a tray.
+    expect(Math.abs(ends[1]!.y - ends[0]!.y)).toBeGreaterThan(0.35);
+    // Walking off, the arms are the gait's again.
+    live(0.6, { speed: 1.5 });
+    expect(at('HandR').distanceTo(at('Hips'))).toBeGreaterThan(0.2);
+  });
+
   it.each([
     ['60', 1 / 60],
     ['4', 0.25],
@@ -306,6 +358,10 @@ describe('the new people in play (#326)', () => {
     const own = stand(rigs.player);
     const mine = stand(rigs.player); // (last: the trial's grip asks the newest about its arm)
     const hold = new FlashlightHold(createFlashlightModel(8));
+    // (The other has one that was never on: it hangs further out than an empty hand.)
+    const dark = new Object3D();
+    dark.name = 'flashlight';
+    own.view.body.getObjectByName('HandR')!.add(dark);
     const at = (v: CharacterView, bone: string) =>
       new Vector3().setFromMatrixPosition(v.body.getObjectByName(bone)!.matrixWorld);
     const apart: number[] = [];

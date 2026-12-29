@@ -8,7 +8,7 @@ import json
 
 import collar
 from hollowed import *
-from hands import detail_hands, shape_hands
+from hands import detail_hands, on_finger, shape_hands
 
 G = {  # the game's rest pose (left side), from player-female.glb
     "arm": (0.1566, 1.4264, 0.0598), "fore": (0.4620, 1.4272, 0.0558), "hand": (0.7237, 1.4293, 0.0864),
@@ -541,6 +541,9 @@ class Player(Hollowed):
         c = blend(c, rgb("#e2ae86"), 0.45 * on["cord"])
         c = blend(c, FL, np.clip(0.5 * on["knuckle"] + 0.38 * on["finger"] * smooth(2.3, 2.9, on["run"]), 0, 0.6))
         c = blend(c, rgb("#8a5240"), 0.22 * np.maximum(on["crease"], on["wrinkle"]))
+        # Closed, they lie against each other, and only a darker line between them tells one from the next.
+        who, run, _, off = on_finger(og, self.bones)
+        c = blend(c, rgb("#7c3f2f"), 0.6 * (who > 1) * smooth(0.0042, 0.0072, np.abs(off)) * smooth(-0.1, 0.25, run) * smooth(2.9, 2.6, run))
         c = blend(c, rgb("#e2a98a"), 0.7 * on["nail"])
         c = blend(c, rgb("#9a5c46"), 0.45 * on["rim"])
         c = blend(c, rgb("#6b4630"), 0.22 * smooth(0.5, 0.8, fbm(q * 60, 61)) * (0.4 + on["finger"]))
@@ -1249,14 +1252,41 @@ class Player(Hollowed):
             yield y - 0.172
 
 
-TRIS = dict(hands=3500, skin=3350, eye0=150, eye1=150, mouth=60, ink=340, hair=4850, tee=500, shirt=2600, cuffs=900, collar=760, trousers=1850, buckle=230, boots=1500, bag=1400, roll=450, straps=1000)
+TRIS = dict(hands=5400, skin=3350, eye0=150, eye1=150, mouth=60, ink=340, hair=4850, tee=500, shirt=2600, cuffs=900, collar=760, trousers=1850, buckle=230, boots=1500, bag=1400, roll=450, straps=1000)
 JOINT = {"hips": "Hips", "belly": "Abdomen", "neck": "Neck", "head": "Head", "clav": "Shoulder", "arm": "UpperArm", "fore": "LowerArm", "hand": "Hand", "thigh": "UpperLeg", "shin": "LowerLeg", "foot": "Foot"}
+
+
+def bent(H, og, w, wide=0.30):
+    """Finger weights that go over evenly from bone to bone. As they come, two points side by side follow
+    a joint by quite different shares, and a closed fist breaks into teeth along every fold."""
+    who, run, _, _ = on_finger(og, H.bones)
+    names, w = H.names, w.copy()
+    side = np.where(og[:, 0] > 0, "l", "r")
+    hand = w[:, [i for i, n in enumerate(names) if n[:4] == "hand" or n[0] == "f" and n[1].isdigit()]].sum(1) > 0.05
+    # Round the knuckles, where the fingers part from the palm: evened out among neighbours.
+    near = cKDTree(og[hand])
+    far, i = near.query(og[hand], k=40)
+    k = np.exp(-((far / 0.0055) ** 2))
+    k *= (who[hand][i] == who[hand][:, None]) | (who[hand][i] == 0) | (who[hand][:, None] == 0)
+    even = np.einsum("nk,nkb->nb", k / k.sum(1)[:, None], w[hand][i])
+    w[hand] = even
+    for f in range(1, 6):
+        for s in SIDES:
+            on = hand & (who == f) & (side == s)
+            r = run[on]
+            into = [smooth(j - wide, j + wide, r) for j in (0, 1, 2)]
+            own = np.zeros((on.sum(), len(names)))
+            for j, bone in enumerate(("hand", f"f{f}1", f"f{f}2", f"f{f}3")):
+                own[:, names.index(f"{bone}.{s}")] = (into[j - 1] if j else 1) * (1 - into[j] if j < 3 else 1)
+            much = smooth(0.12, 0.45, r)[:, None]
+            w[on] = w[on] * (1 - much) + own * much
+    return w / w.sum(1)[:, None]
 
 
 def bind(H, data):
     """Takes the baked model back to the game's rest pose and gives it the game's joints."""
     q, n, og = (np.array(data[k]).reshape(-1, 3) for k in ("position", "normal", "orig"))
-    w = H.weights(og)
+    w = bent(H, og, H.weights(og))
     mats = np.tensordot(w, np.stack([H.E[b] for b in H.names]), axes=(1, 0))
     t = np.linalg.solve(mats[:, :3, :3], (q - mats[:, :3, 3])[..., None])[..., 0]
     nt = np.einsum("nji,nj->ni", mats[:, :3, :3], n)
@@ -1338,7 +1368,8 @@ if __name__ == "__main__":
     def spare(o, k):  # the forearms are plain tubes: their triangles go to the fingers
         if k != "hands":
             return None
-        return np.clip(1.15 - 0.75 * smooth(1.8, 2.3, H.arm_at(painted(o, "orig"))[0]), 0, 1)
+        t = H.arm_at(painted(o, "orig"))[0]
+        return np.clip(1.15 - 0.6 * smooth(1.7, 2.2, t) - 0.4 * smooth(2.4, 2.8, t), 0, 1)
 
     def light(o, k):
         if k in H.lights:

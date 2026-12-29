@@ -128,6 +128,7 @@ What went wrong, so it doesn't again:
 - **To smooth skin between two fixed edges, repeat small steps weighted by a mask.** Smoothing the whole head and blending that in only moved the bags under the eyes.
 - **Cloth that swings must not leave its shade behind.** `bake(swings=…)` leaves the shirt out while the trousers' shade is baked. With it in, the thighs were black wherever the hem lifted.
 - **Lay colour in few large areas with ragged edges.** A straight cut between two coats reads as a costume, and small patches break a small animal up against the ground.
+- **A finger folds as well as its weights do.** Weights taken from the nearest bone change from one point to the next, and a closed fist showed torn edges on every joint, however many triangles it got. `bent` in `player.py` passes each finger's weight on evenly over its joints.
 - **Pin cloth at every torn edge.** A shirt with a hole in it slides down out of the hole.
 - **Paint folds and dirt in steps with an edge.** Smooth noise reads as blur beside the forest's cut-out shapes.
 - **Blender draws both sides of a face and the game draws one.** Check ribbons in the game, not only in the turnarounds.
@@ -135,6 +136,10 @@ What went wrong, so it doesn't again:
 `player.ts` binds the sculpt to the game's own skeleton: bones and rest pose are untouched. The trial builds its own idle, walk, jog, sprint and crouch-walk from the game's gaits with other numbers (`BEARING`): more counter-turn in the shoulders, a lean into the run, a lower and steadier crouch. In the crouch the top of the default player's head (1.75 m tall) is 1.11 m above the soles standing still and 1.24 to 1.31 m on the move, 1.29 on average, with both knees 20 cm or more off the ground. `gait.ts` is not changed.
 
 `carriage.ts` gives that body weight, for the picture only: where the player is, which way they face and how fast they go stay the rules', in the same frame. A foot on the ground is held where it was set until it lifts; one left too far behind peels up onto its ball and then steps. The hips follow a start, a stop or a turn on a spring, a little late and a little past; the chest goes before them and the head first. Standing, the player breathes, and faster after a run. It runs before the flashlight's hold solves the arm, and `tests/look-trial-player.test.ts` holds it to feet that don't slide.
+
+Standing about (`ease.ts`), the arms hang from the shoulders and what a hand holds hangs from it, clear of the ground; the weight is on one leg, and every 7.5 seconds the player looks round. The clip's own arms were held away from the body, with the stick lying across the hand like a tray. The arm with the light on is left alone: its hold poses it. A stop ends the stride in the air: the raised foot comes straight down (`halts`), and on a slope the lower foot goes down to the ground instead of hanging level with the other. Up against something the legs stop at once (`CoveredGround`).
+
+There are two ways up (`rising.ts`): helped, from where the player fell, over hands, a knee and a foot; and at camp, more than a metre from there, from sitting on the ground. The jump of body and camera to the camp is hidden by a short black (`WakeFade`), which goes by the same clock as the scene and always opens again.
 
 Three joints of its own hang from the game's: `Pack` on the chest, and `Hem.L` and `Hem.R` on the thighs (`LOOSE_ENDS`). The pack lifts and settles late; the shirt's hem turns late and flares as the hips drop, only ever outwards, so no thigh comes through it. The rig's bones measure in centimetres, so anything given to them in metres has to be divided by their world scale.
 
@@ -203,10 +208,10 @@ The figures' share, from their files (not measured in game):
 
 |                   | Full   | Past 7 m | Shadow | Art direction |
 | ----------------- | ------ | -------- | ------ | ------------- |
-| Player            | 23,611 | 11,497   | 3,259  | over          |
-| Guardian          | 7,980  | 3,800    | 1,249  | over          |
-| Standing Hollowed | 7,997  | 2,900    | 1,197  | within 8 k    |
-| Seated Hollowed   | 7,995  | 2,900    | 1,476  | within 8 k    |
+| Player            | 25,376 | 11,500   | 3,281  | over          |
+| Guardian          | 7,980  | 3,800    | 1,253  | over          |
+| Standing Hollowed | 7,463  | 2,899    | 1,112  | within 8 k    |
+| Seated Hollowed   | 7,463  | 2,900    | 1,354  | within 8 k    |
 
 On Low the lighter copies take over at 2.5 m instead of 7 (`setDetailDistance`).
 

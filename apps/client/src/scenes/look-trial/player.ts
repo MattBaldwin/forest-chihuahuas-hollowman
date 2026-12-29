@@ -44,14 +44,14 @@ import { loadPaint, type Paint, paintedMaterial } from './painted';
 const AT_EASE: StanceSpec = {
   ...RELAXED_STANCE,
   knee: 0.2,
-  shift: 0.055,
-  sway: 0.014,
+  shift: 0.074,
+  sway: 0.02,
   ahead: 0.07,
-  pelvisRoll: 0.085,
-  counter: 0.11,
+  pelvisRoll: 0.125,
+  counter: 0.16,
   stanceWidth: 0.115,
-  step: 0.12,
-  toeOut: [0.1, 0.24],
+  step: 0.14,
+  toeOut: [0.1, 0.34],
   shoulderDrop: 0.09,
   armSpread: -0.02,
   elbow: 0.52,
@@ -168,7 +168,9 @@ export const GRIP = {
       const back = MathUtils.smoothstep(-(holder()?.swing() ?? 0), -0.18, 0.35);
       const run = holder()?.running() ?? 0;
       const out =
-        0.4 +
+        0.4 -
+        // (Standing about, nearer to the body.)
+        0.05 * (holder()?.carriage()?.near ?? 0) +
         0.1 * run +
         0.42 * back * (1 - run) +
         2.2 * MathUtils.smoothstep(holder()?.trails() ?? 0, 0.14, 0.7);
