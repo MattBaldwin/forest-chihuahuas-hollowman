@@ -11,12 +11,12 @@ here. All films run at 30 pictures a second, numbered from 0.
 - **ahead**, **left**, **right**: a real Hollowed ahead of the player, or to their left or right as they walk past.
   Walking from 0.3 s to the end, pressed at 0.8 and 1.2 s.
 
-| scene | upright | sideways |
-| --- | --- | --- |
-| one | [hazel](hazel-one-upright.mp4), [opal](opal-one-upright.mp4) | [hazel](hazel-one-sideways.mp4), [opal](opal-one-sideways.mp4) |
-| two | [hazel](hazel-two-upright.mp4), [opal](opal-two-upright.mp4) | [hazel](hazel-two-sideways.mp4), [opal](opal-two-sideways.mp4) |
+| scene | upright                                                          | sideways                                                           |
+| ----- | ---------------------------------------------------------------- | ------------------------------------------------------------------ |
+| one   | [hazel](hazel-one-upright.mp4), [opal](opal-one-upright.mp4)     | [hazel](hazel-one-sideways.mp4), [opal](opal-one-sideways.mp4)     |
+| two   | [hazel](hazel-two-upright.mp4), [opal](opal-two-upright.mp4)     | [hazel](hazel-two-sideways.mp4), [opal](opal-two-sideways.mp4)     |
 | ahead | [hazel](hazel-ahead-upright.mp4), [opal](opal-ahead-upright.mp4) | [hazel](hazel-ahead-sideways.mp4), [opal](opal-ahead-sideways.mp4) |
-| left | [hazel](hazel-left-upright.mp4), [opal](opal-left-upright.mp4) | [hazel](hazel-left-sideways.mp4), [opal](opal-left-sideways.mp4) |
+| left  | [hazel](hazel-left-upright.mp4), [opal](opal-left-upright.mp4)   | [hazel](hazel-left-sideways.mp4), [opal](opal-left-sideways.mp4)   |
 | right | [hazel](hazel-right-upright.mp4), [opal](opal-right-upright.mp4) | [hazel](hazel-right-sideways.mp4), [opal](opal-right-sideways.mp4) |
 
 Strips of consecutive pictures, both versions in one image: one enemy [upright](one-upright-strips.jpg),
