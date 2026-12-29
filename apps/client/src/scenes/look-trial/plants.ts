@@ -1109,7 +1109,9 @@ export function rosette(
     for (let k = 0; k < steps; k++)
       for (let j = 0; j < last - 1; j++) {
         const o = base + k * last + j;
-        b.quad(o, o + 1, o + last + 1, o + last);
+        // At the tip there is no width left to fill.
+        if (k === steps - 1) b.index.push(o, o + 1, o + last);
+        else b.quad(o, o + 1, o + last + 1, o + last);
       }
   }
   return b.geometry();
@@ -1326,7 +1328,9 @@ export function fallen(
     for (let k = 1; k < rows.length; k++)
       for (let q = 0; q < rows[k]!.length - 1; q++) {
         const [u, v] = [rows[k - 1]!, rows[k]!];
-        b.index.push(u[q]!, u[q + 1]!, v[q + 1]!, u[q]!, v[q + 1]!, v[q]!);
+        // It ends in a point at either end, where one of the two would have no width.
+        if (k > 1) b.index.push(u[q]!, u[q + 1]!, v[q + 1]!);
+        if (k < rows.length - 1) b.index.push(u[q]!, v[q + 1]!, v[q]!);
       }
   }
   return b.geometry();

@@ -642,6 +642,8 @@ export class LookTrial {
       flat?: boolean;
       /** It covers the ground: the last few metres before the camera are never squeezed. */
       cover?: boolean;
+      /** Fewer of those metres, for what looks the same from there in its second model. */
+      floor?: number;
       second?: number;
       stays?: boolean;
     } = {},
@@ -676,11 +678,11 @@ export class LookTrial {
       colors.set(p.trunk ?? [1 + k * 0.7, 1 + k * 0.25, 1 - k * 0.35], i * 3);
     });
     const { sink: _sink, tilt: _tilt, flat: _flat, cover, cell = 3, reach = 1.2, ...rest } = o;
-    const floor = cover ? Math.min(this.feet, levels[0]!.until) : undefined;
+    const floor = cover ? Math.min(this.feet, levels[0]!.until, o.floor ?? Infinity) : undefined;
     const { opaque } = this;
     if (opaque && material === opaque.from)
       levels = levels.map((l) => (isSolid(l.geometry) ? { ...l, material: opaque.to } : l));
-    this.plants.add({ material, levels, matrices, colors, cell, reach, floor, ...rest });
+    this.plants.add({ material, levels, matrices, colors, cell, reach, ...rest, floor });
   }
 
   /** Draws what is close first and the ground last. May change at any time, for speed tests. */
@@ -781,7 +783,7 @@ export class LookTrial {
         ...o,
         casters: [
           {
-            geometry: solid(models[1]!.trunk ?? models[1]!.wood),
+            geometry: solid(models[2]!.trunk ?? models[2]!.wood),
             material: k.wood,
             depth: this.gaps,
           },
@@ -1481,9 +1483,10 @@ export class LookTrial {
           tilt: 0.5,
           cover: true,
           casters: [this.low(fern(`fern${i}`, 0.95, FERN, 2), leaves)],
-          castWithin: 13,
+          castWithin: 10,
           // Plainer yet, its leaves are single blades: a star.
           second: this.feet === FEET.low ? 6 : 14,
+          floor: 7,
           stays: true,
         },
       ),
@@ -1501,9 +1504,10 @@ export class LookTrial {
       {
         tilt: 0.7,
         cover: true,
+        floor: 4.5,
         stays: true,
-        casters: [this.low(rosette('hosta', 0.52, HOSTA, 3, true), leaves)],
-        castWithin: 12,
+        casters: [this.low(rosette('hosta', 0.52, HOSTA, 2, true), leaves)],
+        castWithin: 10,
       },
     );
 
@@ -1584,7 +1588,7 @@ export class LookTrial {
           [8, 30],
         ),
         at,
-        { cover: true },
+        { cover: true, floor: 4.5 },
       ),
     );
 
@@ -1638,7 +1642,7 @@ export class LookTrial {
     split(outside(down, 0.1), 2).forEach((at, i) =>
       this.scatter(
         leaves,
-        this.levels((d) => fallen(`fallen${i}`, 7 + i * 4, 0.36, FALLEN, d), [7, 26]),
+        this.levels((d) => fallen(`fallen${i}`, 7 + i * 4, 0.36, FALLEN, d), [4.5, 26]),
         at,
         { tilt: 1, cover: true },
       ),

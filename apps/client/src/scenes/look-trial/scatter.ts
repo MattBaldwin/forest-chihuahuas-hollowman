@@ -420,7 +420,7 @@ export class Scatter {
         const d = this.away(c.sphere.center);
         // Once for the sun or moon, and near the camera again for the flashlight.
         if (shadow) {
-          const lamp = d - Math.min(c.sphere.radius, crop.cell) < LAMP_REACH;
+          const lamp = this.close(crop, c) < LAMP_REACH;
           c.cast = lamp ? 2 : +this.casts(crop, c, true);
           sum += shadow * c.count * (this.lamp ? c.cast : Math.min(1, c.cast));
         }
@@ -538,9 +538,9 @@ export class Scatter {
     return Math.sqrt(x * x + z * z);
   }
 
-  /** From the camera to the nearest thing of a cell (m), about. */
-  private close({ cell }: Crop, { sphere }: Cell): number {
-    return this.away(sphere.center) - Math.min(sphere.radius, cell);
+  /** From the camera to the nearest thing of a cell that casts (m), about: a tower is tall, not wide. */
+  private close({ cell }: Crop, { sphere, wide }: Cell): number {
+    return this.away(sphere.center) - Math.min(sphere.radius, cell, wide);
   }
 
   /** Where a cell's shadow ends, level with its foot or a little below. */
