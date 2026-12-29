@@ -122,6 +122,21 @@ export class Inertializer {
     this.requested = Math.max(this.requested, seconds);
   }
 
+  /** Nothing changes after all: what was asked for since the last frame is not joined. */
+  cancel(): void {
+    this.requested = 0;
+  }
+
+  /** What is shown is the pose the bones hold now, other layers' part in it included. */
+  look(): void {
+    const { bones, shown } = this;
+    if (!this.known) return;
+    for (let i = 0, k = 0; i < bones.length; i++, k += 7) {
+      bones[i]!.quaternion.toArray(shown as unknown as number[], k);
+      bones[i]!.position.toArray(shown as unknown as number[], k + 4);
+    }
+  }
+
   /** Forget the pose shown (a teleport, a body just built): the next frame is taken as it is. */
   reset(): void {
     this.known = false;

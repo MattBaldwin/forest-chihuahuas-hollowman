@@ -85,6 +85,10 @@ const STRIKE_UP = 1.3;
 const LOADED = 0.45;
 /** Where a swing made to follow another sets off when it follows none (a phase): arm already back. */
 const OUTSET = 0.34;
+/** Until it has been measured, the authority's answer is taken to come so long after (s). */
+const EXPECTS = 0.067;
+/** ... and the sim to begin a blow so long after the tap (s). */
+const STARTS = 0.045;
 /** The least the first half of the follow-through takes (s). */
 const THROUGH = 0.07;
 /** With time to spare the strike takes this many times its length: seen on its way, still quick. */
@@ -504,6 +508,42 @@ export class SwingLayer {
     return this.clip && !this.landed ? Math.max(0, this.contact - this.time) : 0;
   }
 
+  /** The blow being drawn, for a body that poses itself (`blow-body.ts`); null: none. */
+  get blow(): {
+    id: number;
+    motion: string;
+    left: number;
+    holds: boolean;
+    at: SwingTarget | null;
+  } | null {
+    if (!this.clip || this.settling) return null;
+    const { clock } = this;
+    const there = this.time >= this.contact - 1e-4;
+    clock.id = this.begun;
+    clock.motion = this.clip.clip.name;
+    const lag = this.measured || this.remote ? this.lag : EXPECTS;
+    // (Drawn from the tap: the sim starts it on its next tick.)
+    const starts = this.early ? Math.max(0, STARTS - this.waited) : 0;
+    clock.left = there
+      ? 0
+      : Math.max(SHORT, this.contact + starts + lag - this.sim - this.framed / 2);
+    clock.at = this.target;
+    clock.holds = there && this.target !== null && !this.landed;
+    return clock;
+  }
+  /** The world's time of this frame (s). */
+  private framed = 0;
+  /** How long it has been drawn before the sim began it (s). */
+  private waited = 0;
+  private readonly clock = {
+    id: 0,
+    motion: '',
+    left: 0,
+    holds: false,
+    at: null as SwingTarget | null,
+    trunk: null as null,
+  };
+
   /** Which way the blow playing sweeps: 1 to its right, -1 to its left, 0 straight down or none. */
   get across(): number {
     const s = this.clip ? this.strike : undefined;
@@ -544,6 +584,8 @@ export class SwingLayer {
     real: number,
     reels = false,
   ): number {
+    this.framed = real;
+    this.waited += real;
     let join = 0;
     const finishes = reels && this.finishes;
     const standing = this.legWeight > 0.5;
@@ -682,6 +724,7 @@ export class SwingLayer {
       this.phase(this.time) >= FOLLOWED[0] - 1e-3;
     this.entry = this.follows ? enterAt(follows!, this.phase(this.time)) : 0;
     this.begun++;
+    this.waited = 0;
     this.outset = follows && !this.follows ? OUTSET : 0;
     this.clip = next;
     this.id = d.id;
