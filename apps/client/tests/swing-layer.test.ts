@@ -169,6 +169,36 @@ describe('the swing clock (#310)', () => {
     },
   );
 
+  it.each([0.15, 0.2])(
+    'one who comes into reach a tick late as it strikes is hit with the word, %f s after the sim began it',
+    async (hits) => {
+      const { view } = await fighter();
+      view.setWeaponLength(0.61);
+      const target = { distance: 1.3, bearing: 0, after: 0, id: 3 };
+      view.swingAim = () => target;
+      const strike = { active: 2, arc: 1.57, sweep: -1, reach: 1.4, hitRadius: 0.2 } as const;
+      const late = 0.1;
+      let waits = 0;
+      for (let f = 0; f < 20; f++) {
+        const elapsed = f / 30;
+        if (f === 3) view.confirmSwing();
+        // Walked past: only as the stick is on its way does it show that they come into it later.
+        if (f === 5) target.after = 0.05;
+        const hit = elapsed >= hits + late - 1e-6;
+        if (hit) view.expectHit();
+        const swing = { ...FOREHAND, elapsed, id: 7, early: false, strike };
+        view.update({ mode: 'IDLE', speed: 0, vy: 0, action: 'LIGHT_ATTACK', swing }, 1 / 30);
+        expect(view.striking, `at ${elapsed.toFixed(3)} s`).toBe(!hit);
+        if (hit) break;
+        // Nor does it stand before them until then.
+        if (view.swing!.phase > 0.9) waits++;
+      }
+      expect(view.swing!.phase).toBeGreaterThanOrEqual(1);
+      expect(waits).toBeLessThanOrEqual(1);
+      view.dispose();
+    },
+  );
+
   it('stays on the target for a hit that comes as it gives up waiting for one (#372)', async () => {
     const { view } = await fighter();
     view.setWeaponLength(0.61);
