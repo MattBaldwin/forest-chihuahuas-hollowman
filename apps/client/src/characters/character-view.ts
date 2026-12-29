@@ -206,6 +206,9 @@ const STOPS = 20;
 /** From this speed on the legs walk under a blow or a guard (m/s); a body is taken over in so long (s). */
 const WALKS = 0.25;
 const dueAt = new Vector3();
+const way = new Vector3();
+/** Out of a blow's reach, somebody within this still counts as whom it was meant for (m). */
+const AHEAD_WITHIN = 2.6;
 const TAKES_OVER = 0.12;
 /** ... or as long as there is until it lands, up to this. */
 const TAKES_OVER_MOST = 0.2;
@@ -755,6 +758,24 @@ export class CharacterView {
     const near = this.bodiesNear();
     for (let i = 0; i < near.length; i++) if (near[i]!.id === id) return near[i]!.trunk ?? null;
     return null;
+  }
+
+  /** The nearest who stands before it, though out of its reach. */
+  private trunkAhead(): Trunk | null {
+    if (!this.bodiesNear) return null;
+    const { x, z } = this.root.getWorldPosition(dueAt);
+    way.set(0, 0, -1).transformDirection(this.root.matrixWorld);
+    let least = AHEAD_WITHIN;
+    let best: Trunk | null = null;
+    const near = this.bodiesNear();
+    for (let i = 0; i < near.length; i++) {
+      const b = near[i]!;
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (!b.trunk || d >= least || (b.x - x) * way.x + (b.z - z) * way.z < 0.6 * d) continue;
+      least = d;
+      best = b.trunk;
+    }
+    return best;
   }
 
   /** The hit its weapon was on the way to is being shown. */
@@ -1336,8 +1357,13 @@ export class CharacterView {
     const known = b && BlowBody.knows(b.motion) && (blows.active || b.left > 0);
     const clock = known ? (b as BlowClock) : null;
     if (clock) {
-      const c = clock as { trunk: Trunk | null; due: number | undefined };
+      const c = clock as {
+        trunk: Trunk | null;
+        due: number | undefined;
+        passes: Trunk | null | undefined;
+      };
       c.trunk = this.trunkOf(swings.at);
+      c.passes = clock.at ? null : this.trunkAhead();
       c.due = undefined;
       if (this.due && swings.landedOn) {
         const at = this.root.worldToLocal(this.due.hips.getWorldPosition(dueAt));

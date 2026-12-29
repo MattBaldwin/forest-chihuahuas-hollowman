@@ -179,6 +179,36 @@ const LEANS_ROUND = 0.9;
 /** On the walk it lands at least so far over the hips (m), the stick up by this (degrees). */
 const WALKS_HIGH = 0.45;
 const WALKS_RISES = 14;
+/** One bent double is struck this far below the head's joint (m). */
+const UNDER_HEAD = 0.05;
+/** Whose head is lower than this is on the ground (m). */
+const LIES_BELOW = 0.7;
+/** A blow at somebody this far round from the way it goes plants the feet for it (rad). */
+const PLANTS_FROM = 0.8;
+/** ... and takes them from the walk this fast (1/s). */
+const PLANTS_AT = 25;
+/** That step comes down so long before the blow (s): there is no time for more. */
+const STAMPS_BY = 0.02;
+/** The stick carried up at the shoulder beside somebody: where arm and stick are, and when. */
+const TUCKS = {
+  arm: -30 * D,
+  armUp: -30 * D,
+  armOut: 0.5,
+  stick: -20 * D,
+  stickUp: 128 * D,
+  /** From so far round to the side of the stick, and all of it from there (rad). */
+  from: 0.25,
+  full: 0.8,
+  /** Whoever is nearer than this (m). */
+  within: 1.9,
+  /** It is let go so long before it lands, and wholly by then (s). */
+  lets: 0.085,
+  lands: 0.02,
+  /** How fast it goes up there and comes down (a share per second). */
+  at: 60,
+  up: 12,
+  down: 10,
+};
 /** In the hit pause the stick stays on them as the legs walk on, so far round, this fast (rad, rad/s) ... */
 const HANGS_ON = 0.9;
 const HANGS_ON_AT = 9;
@@ -293,6 +323,8 @@ export interface BlowClock {
   /** The body has yet to turn by so much to face it (rad). */
   readonly turns: number;
   readonly trunk: Trunk | null;
+  /** At nobody: who stands before it, just out of its reach; none if left out. */
+  readonly passes?: Trunk | null | undefined;
 }
 
 export interface BlowBones {
@@ -448,6 +480,8 @@ export class BlowBody {
       this.row = ROWS.get(clock.motion) ?? null;
       this.since = -1;
       this.wide = 0;
+      this.beside = 0;
+      this.farRound = 0;
       this.left = Infinity;
       this.round = 0;
       this.hipsFrom = this.x[AHEAD]!;
@@ -473,7 +507,17 @@ export class BlowBody {
       this.fresh = true;
     }
     if (!this.on) return false;
-    this.legs = began ? 1 - walks : this.legs + (1 - walks - this.legs) * Math.min(1, 12 * dt);
+    // (Struck beside the way it walks, the blow has its own step: a walk's legs go on past them.)
+    if (this.fresh && clock?.at && this.row && pace > STANDS_AT) {
+      this.farRound = Math.abs(this.wayTo(clock));
+      this.steps = this.row.plan.foot;
+    }
+    const beside = this.farRound > PLANTS_FROM && this.since < this.through;
+    const plants = beside ? 1 : 1 - walks;
+    const rate = beside ? PLANTS_AT : 12;
+    this.legs = began ? plants : this.legs + (plants - this.legs) * Math.min(1, rate * dt);
+    if (beside && !this.planted) this.goesOut = true;
+    this.planted = beside;
     this.root.getWorldQuaternion(rootTurn);
     this.root.getWorldPosition(here);
     const coming = this.since < 0;
@@ -496,6 +540,7 @@ export class BlowBody {
     this.gives(landsNow ? 0 : dt, landsNow ? 0 : real);
     if (clock) this.staysOn(clock, dt, real);
     else this.stays *= Math.exp(-dt / COMES_AFTER);
+    this.tucks(clock, dt, pace);
     this.live(dt);
     this.time = dt;
     this.write();
@@ -560,6 +605,47 @@ export class BlowBody {
     const by = this.wayTo(clock) - this.struckAt;
     const to = Math.max(-HANGS_ON, Math.min(HANGS_ON, Math.atan2(Math.sin(by), Math.cos(by))));
     this.stays += Math.max(-HANGS_ON_AT * real, Math.min(HANGS_ON_AT * real, to - this.stays));
+  }
+
+  /** How far the stick is carried up at the shoulder, clear of somebody beside the player (0..1). */
+  private tucked = 0;
+  /** How far round they were as the blow began: on the side it is drawn back to, and on either (rad). */
+  private beside = 0;
+  private farRound = 0;
+  /** It has taken the feet from the walk for its own step. */
+  private planted = false;
+  private goesOut = false;
+
+  /**
+   * One who stands on the side the stick is drawn back to would have it go through them: until the
+   * body has turned to them it is carried upright at the shoulder, and comes down on them from there.
+   */
+  private tucks(clock: BlowClock | null, dt: number, pace: number): void {
+    const comes = this.row?.plan.comes ?? 0;
+    let to = 0;
+    if (
+      clock?.at &&
+      comes !== 0 &&
+      this.since < 0 &&
+      pace > STANDS_AT &&
+      clock.at.height === undefined
+    ) {
+      // (How far round they were as it began: as the body turns to them the stick goes past them.)
+      const way = this.wayTo(clock);
+      this.farRound = Math.max(this.farRound, Math.abs(way));
+      const beside = Math.max(this.beside, -comes * way);
+      this.beside = beside;
+      const near = Math.min(1, Math.max(0, (TUCKS.within - clock.at.distance) / 0.4));
+      const late = Math.min(
+        1,
+        Math.max(0, (clock.left - TUCKS.lands) / (TUCKS.lets - TUCKS.lands)),
+      );
+      to =
+        Math.min(1, Math.max(0, (beside - TUCKS.from) / (TUCKS.full - TUCKS.from))) * near * late;
+    }
+    const by = (to - this.tucked) * (1 - Math.exp(-TUCKS.at * dt));
+    this.tucked += Math.max(-TUCKS.down * dt, Math.min(TUCKS.up * dt, by));
+    if (this.tucked < 1e-3) this.tucked = 0;
   }
 
   /** Reckon where the body presses on to from here, the stick staying where it is. */
@@ -835,11 +921,35 @@ export class BlowBody {
     }
   }
 
+  /**
+   * It will not reach whom it is meant for: it goes through the air before them, at the height they
+   * have. At the height of a chest it passed right over one bent double, as if it had to hit.
+   */
+  private fallsShort(trunk: Trunk): void {
+    const { lands } = this;
+    low.setFromMatrixPosition(trunk.hips.matrixWorld);
+    high.setFromMatrixPosition(trunk.head.matrixWorld);
+    // (Not after one on the ground.)
+    if (high.y - here.y < LIES_BELOW) return;
+    aim.copy(low).lerp(high, 0.72).sub(here).applyQuaternion(q.copy(rootTurn).invert());
+    const round = Math.max(-0.9, Math.min(0.9, Math.atan2(-aim.x, -aim.z)));
+    this.faces = round;
+    lands[CHEST]! += round * 0.75;
+    lands[HIPS]! += round * 0.5;
+    this.shoulderOf(lands, shoulder).add(this.offRoot);
+    const down = Math.max(-0.9, Math.min(0.9, (aim.y - shoulder.y) / (this.reach + this.length)));
+    lands[ARM_UP] = Math.min(lands[ARM_UP]!, Math.asin(down));
+    lands[STICK_UP] = Math.min(lands[STICK_UP]!, Math.asin(down));
+  }
+
   /** Where the body has to be for the stick to be on the target as it lands, to `lands`. */
   private meets(clock: BlowClock, pace: number): void {
     const { lands, row } = this;
     lands.set(row!.lands);
-    if (!clock.at) return;
+    if (!clock.at) {
+      if (clock.passes) this.fallsShort(clock.passes);
+      return;
+    }
     // The target from the root, in its frame (x right, z back).
     const { trunk } = clock;
     if (trunk) {
@@ -874,7 +984,11 @@ export class BlowBody {
       const above = comes === 0 ? ABOVE : (row!.plan.above ?? 0);
       aim.y = Math.min(this.hipsAt.y + 0.62 + (row!.plan.above ?? 0), aim.y + above);
       // On the walk no knee takes it down to one who is bent double: it lands at chest height.
-      if (comes !== 0) aim.y = Math.max(aim.y, this.hipsAt.y + WALKS_HIGH * (1 - this.legs));
+      // (But never over the head of one who is bent lower than that.)
+      if (comes !== 0) {
+        const chest = this.hipsAt.y + WALKS_HIGH * (1 - this.legs);
+        aim.y = Math.max(aim.y, trunk ? Math.min(chest, high.y - here.y - UNDER_HEAD) : chest);
+      }
     }
     // The hips take up what an arm at ease does not reach.
     let s = this.length - SHORT_OF_END;
@@ -1171,6 +1285,22 @@ export class BlowBody {
       }
       this.stood = true;
     }
+    if (this.goesOut && left > 2 * STAMPS_BY) {
+      // (Whatever its foot was at, it now goes out to them, for as long as there is.)
+      const i = this.steps;
+      stepping[i] = takes[i] = left - STAMPS_BY;
+      stepping[1 - i] = -1;
+      goes[i].set(0, 0, 0);
+      turns[i] = 0;
+      this.strode = true;
+    }
+    this.goesOut = false;
+    // (It comes down with the blow, though that takes a little longer than it looked.)
+    if (this.planted && this.since < 0 && stepping[this.steps]! >= 0) {
+      const lasts = Math.max(stepping[this.steps]!, left - STAMPS_BY);
+      takes[this.steps]! += lasts - stepping[this.steps]!;
+      stepping[this.steps] = lasts;
+    }
     // The chest takes the feet round with it: they turn on the spot before the waist is wrung out.
     const wrung = this.x[CHEST]! - this.turnedFeet();
     const over = Math.sign(wrung) * Math.max(0, Math.abs(wrung) - PIVOTS_PAST);
@@ -1362,6 +1492,14 @@ export class BlowBody {
       shown[CHEST]! += this.stays * 0.6;
       shown[ARM]! += this.stays * 0.4;
       shown[STICK]! += this.stays * 0.4;
+    }
+    if (this.tucked > 0) {
+      const k = this.tucked * this.tucked * (3 - 2 * this.tucked);
+      shown[ARM]! += (TUCKS.arm * this.row!.plan.comes - shown[ARM]!) * k;
+      shown[ARM_UP]! += (TUCKS.armUp - shown[ARM_UP]!) * k;
+      shown[ARM_OUT]! += (TUCKS.armOut - shown[ARM_OUT]!) * k;
+      shown[STICK]! += (TUCKS.stick * this.row!.plan.comes - shown[STICK]!) * k;
+      shown[STICK_UP]! += (TUCKS.stickUp - shown[STICK_UP]!) * k;
     }
     if (this.pressed > 0) for (let i = 0; i < N; i++) shown[i]! += this.given[i]! * this.pressed;
     if (alive <= 0) return;
