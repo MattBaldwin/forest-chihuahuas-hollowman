@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { onGameLoadMark, type GameLoadPhase } from '../../engine/perf/load-marks';
 import type { SceneId } from '../../scenes/types';
-import { LOADING_LIFE, lightBeat, starBeat } from './scene-loading/life';
+import { LOADING_LIFE, flameBeat, lightBeat, starBeat } from './scene-loading/life';
 import { useLoadingPicture, type Orientation } from './scene-loading/picture';
 import styles from './SceneLoading.module.css';
 
@@ -192,6 +192,9 @@ export function SceneLoading({
   );
 }
 
+/** A candle's flame, as a share of its glow's width. */
+const FLAME_SHARE = 0.3;
+
 /**
  * The picture's slow life (#388): a thin mist drifting over its low ground, and its lights' glows
  * flickering a little, out of step. All of it moves by opacity and transform alone, each piece on
@@ -286,6 +289,25 @@ function Life({ orientation }: { orientation: Orientation }) {
               <div className={styles.glow} />
             </div>
           </div>,
+          // Beside its glow, not in it: the glow's own strength would dim the flame.
+          light.candle && (
+            <div
+              key={`flame-${i}`}
+              className={styles.flame}
+              data-testid="scene-loading-flame"
+              style={
+                {
+                  left: `${light.x * 100}%`,
+                  top: `${light.y * 100}%`,
+                  width: `${light.r * 200 * FLAME_SHARE}%`,
+                  '--flame': `${flameBeat(i).period}s`,
+                  '--flame-delay': `${flameBeat(i).delay}s`,
+                } as CSSProperties
+              }
+            >
+              <div className={styles.flameBody} />
+            </div>
+          ),
         ];
       })}
     </div>

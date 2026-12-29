@@ -69,7 +69,7 @@
 /*
  * Leaving: the game is ready and drawing under it (#388 review): after the hold, the words and
  * marks go first (`--words-out`), then the picture dissolves straight into the game
- * (`--picture-out`), evenly, with no dark between. The night under the picture can't be seen
+ * (`--picture-out`), eased, with no dark between. The night under the picture can't be seen
  * while the picture is in, so it goes at once; with no picture, the night dissolves instead. Last,
  * the screen itself, empty by then, goes (`--fade-out`). Until it starts it takes taps, so none
  * lands on a button the player can't see.
@@ -82,9 +82,14 @@
 .melting .words {
   animation: melt-out var(--words-out) ease-in var(--hold) both;
 }
+/*
+ * Eased in and out (#388 round 2: evenly, the half-and-half middle, the tower over the game's
+ * trees, lasted long enough to read as a double exposure): it leaves the picture gently, passes
+ * the middle quicker and settles into the game: at most 3.4 % a frame at 60 frames a second.
+ */
 .melting .pictureIn,
 .melting .night {
-  animation: melt-out var(--picture-out) linear calc(var(--hold) + var(--words-out)) both;
+  animation: melt-out var(--picture-out) ease-in-out calc(var(--hold) + var(--words-out)) both;
 }
 .melting:has(.picture[data-in='true']) .night {
   animation: none;
@@ -139,100 +144,74 @@
 }
 .mist {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: 0;
   /*
-   * Each bank fades to nothing before the band's top and bottom (#388 review: with its banks
-   * running the band's whole height, the sideways band showed hard edges), softly from its middle.
+   * Two copies of one bank side by side, travelling one copy's width and starting again, so the
+   * mist goes on one way without a seam or a jump (#388 round 2: drifting to and fro by 4 % read
+   * as still; it should visibly travel). Each lump stays inside its copy and fades to nothing
+   * before the band's top and bottom (#388 review: hard edges sideways), softly from its middle.
    */
-  background:
+  width: 200%;
+  background-image:
     radial-gradient(
-      ellipse 34% 46% at 28% 50%,
-      rgb(176 204 214 / calc(9% * var(--mist-k))),
+      ellipse 20% 46% at 22% 50%,
+      rgb(176 204 214 / calc(14% * var(--mist-k))),
+      rgb(176 204 214 / calc(6% * var(--mist-k))) 50%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 17% 40% at 60% 46%,
+      rgb(176 204 214 / calc(11% * var(--mist-k))),
       rgb(176 204 214 / calc(4% * var(--mist-k))) 50%,
       transparent
     ),
     radial-gradient(
-      ellipse 30% 40% at 66% 48%,
-      rgb(176 204 214 / calc(7% * var(--mist-k))),
-      rgb(176 204 214 / calc(3% * var(--mist-k))) 50%,
-      transparent
-    ),
-    radial-gradient(
-      ellipse 22% 36% at 90% 54%,
-      rgb(176 204 214 / calc(6% * var(--mist-k))),
-      rgb(176 204 214 / calc(3% * var(--mist-k))) 50%,
+      ellipse 11% 34% at 87% 56%,
+      rgb(176 204 214 / calc(9% * var(--mist-k))),
+      rgb(176 204 214 / calc(4% * var(--mist-k))) 50%,
       transparent
     );
+  background-size: 50% 100%;
+  background-repeat: repeat-x;
   will-change: transform;
-  animation: drift 23s ease-in-out -7s infinite alternate;
+  animation: travel 52s linear -9s infinite;
 }
 .mistFar {
-  background:
+  background-image:
     radial-gradient(
-      ellipse 30% 42% at 12% 46%,
-      rgb(150 182 196 / calc(7% * var(--mist-k))),
-      rgb(150 182 196 / calc(3% * var(--mist-k))) 50%,
-      transparent
-    ),
-    radial-gradient(
-      ellipse 36% 46% at 50% 52%,
-      rgb(150 182 196 / calc(8% * var(--mist-k))),
+      ellipse 15% 42% at 17% 46%,
+      rgb(150 182 196 / calc(10% * var(--mist-k))),
       rgb(150 182 196 / calc(4% * var(--mist-k))) 50%,
       transparent
     ),
     radial-gradient(
-      ellipse 26% 38% at 80% 46%,
-      rgb(150 182 196 / calc(6% * var(--mist-k))),
+      ellipse 22% 46% at 52% 52%,
+      rgb(150 182 196 / calc(11% * var(--mist-k))),
+      rgb(150 182 196 / calc(5% * var(--mist-k))) 50%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 12% 38% at 85% 46%,
+      rgb(150 182 196 / calc(8% * var(--mist-k))),
       rgb(150 182 196 / calc(3% * var(--mist-k))) 50%,
       transparent
     );
   will-change: transform, opacity;
+  /* The far bank the same way, slower (it is further off), and breathing. */
   animation:
-    drift-back 31s ease-in-out -11s infinite alternate,
+    travel 83s linear -31s infinite,
     breathe 13s ease-in-out -4s infinite alternate;
 }
-/*
- * Upright twice as far as at first (#388 review: 2.2 % read as still); sideways its own, wider
- * band drifts 3 %. Plain numbers in the keyframes: a custom property there may keep the animation
- * off the compositor.
- */
-@keyframes drift {
+/* One copy's width, then again from the start: the copies are the same, so no seam is seen. */
+@keyframes travel {
   from {
-    transform: translateX(-4.4%);
+    transform: translateX(0);
   }
   to {
-    transform: translateX(4.4%);
+    transform: translateX(-50%);
   }
-}
-@keyframes drift-back {
-  from {
-    transform: translateX(3.6%);
-  }
-  to {
-    transform: translateX(-3.6%);
-  }
-}
-@keyframes drift-side {
-  from {
-    transform: translateX(-3%);
-  }
-  to {
-    transform: translateX(3%);
-  }
-}
-@keyframes drift-side-back {
-  from {
-    transform: translateX(2.4%);
-  }
-  to {
-    transform: translateX(-2.4%);
-  }
-}
-.frame[data-orientation='landscape'] .mist {
-  animation-name: drift-side;
-}
-.frame[data-orientation='landscape'] .mistFar {
-  animation-name: drift-side-back, breathe;
 }
 @keyframes breathe {
   from {
@@ -279,8 +258,8 @@
 .light[data-hot='true'] .glow {
   background: radial-gradient(
     closest-side,
-    rgb(255 240 210 / 85%),
-    rgb(255 196 130 / 36%) 34%,
+    rgb(255 240 210 / 95%),
+    rgb(255 196 130 / 44%) 34%,
     rgb(255 160 80 / 12%) 66%,
     transparent
   );
@@ -360,16 +339,16 @@
     opacity: 1;
   }
   17% {
-    opacity: 0.74;
+    opacity: 0.56;
   }
   38% {
-    opacity: 0.93;
+    opacity: 0.9;
   }
   55% {
-    opacity: 0.66;
+    opacity: 0.48;
   }
   79% {
-    opacity: 0.88;
+    opacity: 0.82;
   }
 }
 @keyframes flicker-b {
@@ -378,16 +357,64 @@
     opacity: 1;
   }
   23% {
-    opacity: 0.72;
+    opacity: 0.52;
   }
   47% {
-    opacity: 0.94;
+    opacity: 0.9;
   }
   68% {
-    opacity: 0.62;
+    opacity: 0.42;
   }
   86% {
-    opacity: 0.86;
+    opacity: 0.8;
+  }
+}
+/*
+ * A candle's flame (#388 round 2: "candles 20 %+ with a moving flame"): a small bright tear on the
+ * candle, leaning, stretching and dimming, quick and uneven. Transform and opacity alone, on its
+ * own layer, so nothing is repainted.
+ */
+.flame {
+  position: absolute;
+  aspect-ratio: 1 / 2.2;
+  transform: translate(-50%, -78%);
+}
+.flameBody {
+  position: absolute;
+  inset: 0;
+  border-radius: 50% 50% 45% 45% / 62% 62% 38% 38%;
+  background: radial-gradient(
+    ellipse 50% 50% at 50% 68%,
+    rgb(255 248 222) 0,
+    rgb(255 218 140 / 92%) 34%,
+    rgb(255 156 64 / 50%) 64%,
+    transparent
+  );
+  transform-origin: 50% 92%;
+  will-change: transform, opacity;
+  animation: flame-dance var(--flame) ease-in-out var(--flame-delay) infinite;
+}
+@keyframes flame-dance {
+  0%,
+  100% {
+    transform: scale(1, 1) skewX(0deg);
+    opacity: 1;
+  }
+  18% {
+    transform: scale(0.9, 1.14) skewX(-8deg);
+    opacity: 0.92;
+  }
+  41% {
+    transform: scale(1.06, 0.84) skewX(4deg);
+    opacity: 0.7;
+  }
+  63% {
+    transform: scale(0.94, 1.1) skewX(-3deg);
+    opacity: 0.96;
+  }
+  82% {
+    transform: scale(1.03, 0.9) skewX(7deg);
+    opacity: 0.78;
   }
 }
 .picture[data-ready='true'] {
@@ -449,10 +476,10 @@
   box-shadow: 0 0 7px rgb(255 122 47 / 65%);
 }
 /*
- * The step under way: its ember comes and goes, slowly, on its own layer (opacity only). Never
- * near the unlit grey at its low (#388: at 0 it seemed to switch off), and at its peak still
- * plainly short of a mark that is done (#388: at 95% it looked finished): no glow round it, and
- * at most two thirds lit.
+ * The step under way: its dash breathes in its own unlit bone, slowly, on its own layer (opacity
+ * only), so a long step isn't frozen (#388). Never ember: an ember part-lit read as half a mark
+ * done, and the marks seemed to go from one to two and a half (#388 round 2). They light one at a
+ * time, whole.
  */
 .step {
   position: relative;
@@ -462,18 +489,18 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--color-ember);
+  background: #e6dccb;
   box-shadow: none;
-  opacity: 0.45;
+  opacity: 0;
   will-change: opacity;
   animation: warming 1.4s ease-in-out infinite alternate;
 }
 @keyframes warming {
   from {
-    opacity: 0.45;
+    opacity: 0;
   }
   to {
-    opacity: 0.66;
+    opacity: 0.5;
   }
 }
 @keyframes melt-in {
@@ -497,14 +524,15 @@
   }
   .step[data-current='true']::after {
     animation: none;
-    opacity: 0.7;
+    opacity: 0.3;
   }
   /* The picture holds still. */
   .mist,
   .flicker,
   .glow,
   .poolGlow,
-  .star {
+  .star,
+  .flameBody {
     animation: none;
   }
 }

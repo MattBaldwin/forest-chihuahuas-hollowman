@@ -5,27 +5,27 @@ const css = readFileSync(
   new URL('../src/ui/screens/SceneLoading.module.css', import.meta.url),
   'utf8',
 );
+const current = /\.step\[data-current='true'\]::after \{([^}]*)\}/.exec(css)?.[1] ?? '';
+const frames = /@keyframes warming \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+const at = (key: string) =>
+  Number(new RegExp(`${key} \\{\\s*opacity: ([\\d.]+)`).exec(frames)?.[1] ?? NaN);
 
 describe('the mark of the step under way (#388)', () => {
-  it('pulses between at least 45% lit and nearly lit, never down to the unlit grey', () => {
-    const frames = /@keyframes warming \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
-    const at = (key: string) =>
-      Number(new RegExp(`${key} \\{\\s*opacity: ([\\d.]+)`).exec(frames)?.[1] ?? NaN);
-    expect(at('from')).toBeGreaterThanOrEqual(0.45);
+  it('breathes, so a long step is not frozen', () => {
+    expect(current).toMatch(/animation: warming [\d.]+s ease-in-out infinite alternate/);
     expect(at('to')).toBeGreaterThan(at('from'));
-    // Without the animation (reduced motion, or before it starts) it rests at a lit level too.
-    const rest = /\.step\[data-current='true'\]::after \{[^}]*?opacity: ([\d.]+)/.exec(css)?.[1];
-    expect(Number(rest)).toBeGreaterThanOrEqual(0.45);
   });
 
-  it('at its peak stays plainly short of a mark that is done: at most two thirds lit, no glow', () => {
-    const frames = /@keyframes warming \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
-    const to = Number(/to \{\s*opacity: ([\d.]+)/.exec(frames)?.[1] ?? NaN);
-    expect(to).toBeLessThanOrEqual(0.67);
-    const running = /\.step\[data-current='true'\]::after \{([^}]*)\}/.exec(css)?.[1] ?? '';
-    expect(running).toMatch(/box-shadow: none;/);
-    // A mark that is done is fully lit and glows.
+  it('never in ember: the marks light one at a time, whole (#388 round 2: "one to two and a half")', () => {
+    // The step under way breathes in the unlit dash's own bone, never the lit marks' ember.
+    expect(current).not.toMatch(/ember/);
+    expect(current).toMatch(/background: #e6dccb;/);
+    expect(current).toMatch(/box-shadow: none;/);
+    // Its brightest is well short of white: at most half again over the unlit dash.
+    expect(at('to')).toBeLessThanOrEqual(0.5);
+    // A mark that is done is ember, and glows.
     const done = /\.step\[data-done='true'\] \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(done).toMatch(/background: var\(--color-ember\)/);
     expect(done).toMatch(/box-shadow: 0 0 \d+px/);
   });
 });
