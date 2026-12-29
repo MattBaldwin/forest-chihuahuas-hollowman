@@ -1082,8 +1082,7 @@ export class CharacterView {
       this.joins.look();
     }
     const blow = this.swings?.blow;
-    const fromTheFeet =
-      CharacterView.fromTheFeet && !!blow && this.strikesWhole(blow.motion);
+    const fromTheFeet = CharacterView.fromTheFeet && !!blow && this.strikesWhole(blow.motion);
     const surge = this.swings?.lead(dt, !fromTheFeet) ?? 0;
     // On the move, the pause is the upper body's: the sim keeps carrying the body, and legs that
     // stopped would be dragged along (#310).

@@ -1015,7 +1015,10 @@ export class BlowBody {
     if (trunk) {
       low.setFromMatrixPosition(trunk.hips.matrixWorld);
       high.setFromMatrixPosition(trunk.head.matrixWorld);
-      aim.copy(low).lerp(high, row!.plan.at ?? 0.72).sub(here);
+      aim
+        .copy(low)
+        .lerp(high, row!.plan.at ?? 0.72)
+        .sub(here);
       aim.applyQuaternion(q.copy(rootTurn).invert());
     } else {
       const { distance } = clock.at;
@@ -1150,7 +1153,9 @@ export class BlowBody {
     if (this.wide <= 0) this.wide = FACE;
     if (clock.left < FEELS && skin && !this.pressing) {
       if (!this.looking) skin.pose();
-      v.set(-Math.sin(round) * d, aim.y, -Math.cos(round) * d).applyQuaternion(rootTurn).add(here);
+      v.set(-Math.sin(round) * d, aim.y, -Math.cos(round) * d)
+        .applyQuaternion(rootTurn)
+        .add(here);
       outward.set(Math.sin(round), 0, Math.cos(round)).applyQuaternion(rootTurn);
       this.wide = skin.clears(v, outward, 0, DEEPEST, CLOSE);
     }

@@ -12,7 +12,7 @@
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
  * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
  * BLOCK="0.5,2" (s: hold block from, until, from, ...), LIGHT=1 (switch the flashlight first),
- * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
+ * HOLD (item ID in the hand, or none; the stick if left out), SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
 import { execFileSync } from 'node:child_process';
@@ -153,7 +153,8 @@ await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
 console.log('in game');
 
 await page.waitForTimeout(1500);
-const equipped = await page.evaluate(() => {
+const HOLD = env.HOLD ?? 'item.stick';
+const equipped = await page.evaluate((hold) => {
   const w = window as unknown as {
     __FCH__: {
       game: {
@@ -163,15 +164,16 @@ const equipped = await page.evaluate(() => {
     __FCH_SESSION__: { transport: { sendIntent(i: object): void } };
   };
   const { slots } = w.__FCH__.game.getState().inventory;
-  const stick = slots.find((s) => s?.itemId === 'item.stick');
+  const stick = slots.find((s) => s?.itemId === hold);
+  if (!stick) return null;
   w.__FCH_SESSION__.transport.sendIntent({
     type: 'EQUIP',
-    itemInstanceId: stick?.instanceId,
+    itemInstanceId: stick.instanceId,
     slot: 'MAIN_HAND',
   });
-  return stick?.instanceId;
-});
-if (!equipped) throw new Error('no stick in the kit');
+  return stick.instanceId;
+}, HOLD);
+if (!equipped && HOLD !== 'none') throw new Error(`no ${HOLD} in the kit`);
 await page.waitForTimeout(1000);
 
 const cdp = await context.newCDPSession(page);
