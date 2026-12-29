@@ -12,6 +12,7 @@ import { coldLight, hollowedRig, shineCold } from './hollowed-rig';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
 import { TrialPlayer } from './player';
 import { openAir } from './uniforms-open';
+import { Wardrobe } from './worn';
 
 /**
  * The new people in play (#326): `?people=new`, honoured where the look trial is. `player` leaves
@@ -35,6 +36,8 @@ export class NewPeople {
   private readonly body: Body;
   private readonly light: MeshBasicMaterial = coldLight();
   private readonly open: boolean;
+  /** What the players among them wear (#155). */
+  readonly wardrobe = new Wardrobe();
 
   private constructor(
     rigs: LoadedPlayerRigs,
@@ -86,6 +89,7 @@ export class NewPeople {
 
   dispose(): void {
     standOn(null);
+    this.wardrobe.dispose();
     this.own.player?.dispose();
     this.own.material.dispose();
     this.own.paint.color.dispose();

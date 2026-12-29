@@ -8,7 +8,7 @@ import json
 
 import collar
 from hollowed import *
-from hands import detail_hands, shape_hands
+from hands import detail_hands, on_finger, shape_hands
 
 G = {  # the game's rest pose (left side), from player-female.glb
     "arm": (0.1566, 1.4264, 0.0598), "fore": (0.4620, 1.4272, 0.0558), "hand": (0.7237, 1.4293, 0.0864),
@@ -286,11 +286,18 @@ def canvas(og, c):
     return blend(c, belt, smooth(0.0216, 0.0208, b))
 
 
-def hide(og, c):
-    """Worn leather: broad soft patches and a fine grain."""
-    c = blend(c, rgb("#96602f"), 0.45 * smooth(0.45, 0.75, fbm(og * 26, 61)))
-    c = blend(c, rgb("#4f2c17"), 0.40 * smooth(0.52, 0.80, fbm(og * 34, 62)))
-    return c * (0.90 + 0.2 * noise(og * 700, 63))[:, None]
+def hide(cut, c):
+    """Worn leather, darker at its cut edges, a shoulder strap with a seam along each. `cut` is the strap's own
+    measure, in metres: how far along it, how far across from its left edge, and half its width. No fine grain: it
+    costs 90 KB to download and is gone at arm's length."""
+    along, across, half = cut.T
+    c = blend(c, rgb("#96602f"), 0.4 * smooth(0.3, 0.8, noise(cut * 14, 61)))
+    edge = half - np.abs(across - half)
+    c = blend(c, rgb("#2c170c"), 0.75 * smooth(0.0030, 0.0008, edge))
+    groove = gauss(edge - 0.0065, 0.0018) * (half > 0.015)
+    c = blend(c, rgb("#3a2012"), 0.6 * groove)
+    c = blend(c, rgb("#c79a62"), 0.7 * smooth(0.45, 0.80, groove) * ((along % 0.0105) < 0.0065))
+    return c
 
 
 def curve_through(way, n):
@@ -534,6 +541,9 @@ class Player(Hollowed):
         c = blend(c, rgb("#e2ae86"), 0.45 * on["cord"])
         c = blend(c, FL, np.clip(0.5 * on["knuckle"] + 0.38 * on["finger"] * smooth(2.3, 2.9, on["run"]), 0, 0.6))
         c = blend(c, rgb("#8a5240"), 0.22 * np.maximum(on["crease"], on["wrinkle"]))
+        # Closed, they lie against each other, and only a darker line between them tells one from the next.
+        who, run, _, off = on_finger(og, self.bones)
+        c = blend(c, rgb("#7c3f2f"), 0.6 * (who > 1) * smooth(0.0042, 0.0072, np.abs(off)) * smooth(-0.1, 0.25, run) * smooth(2.9, 2.6, run))
         c = blend(c, rgb("#e2a98a"), 0.7 * on["nail"])
         c = blend(c, rgb("#9a5c46"), 0.45 * on["rim"])
         c = blend(c, rgb("#6b4630"), 0.22 * smooth(0.5, 0.8, fbm(q * 60, 61)) * (0.4 + on["finger"]))
@@ -1088,6 +1098,8 @@ class Player(Hollowed):
             low = make("strap-low", P.reshape(-1, 6, 3)[keep].reshape(-1, 3), band + [tuple(range(6)), tuple(reversed(range((m - 1) * 6, m * 6)))])
             tidy(low)
             paint(low, home(points(low)), "orig")
+            run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))][keep]
+            paint(low, np.array([(a, (1 + b) * w, w) for a in run for b in (-1, 0, 1, 1, 0, -1)]), "cut")
             LL.append(low)
             o = make("strap", P, Q)
             bpy.context.view_layer.objects.active = o
@@ -1240,14 +1252,44 @@ class Player(Hollowed):
             yield y - 0.172
 
 
-TRIS = dict(hands=3500, skin=3350, eye0=150, eye1=150, mouth=60, ink=340, hair=4850, tee=500, shirt=2600, cuffs=900, collar=760, trousers=1850, buckle=230, boots=1500, bag=1400, roll=450, straps=1000)
+TRIS = dict(hands=5400, skin=3350, eye0=150, eye1=150, mouth=60, ink=340, hair=4850, tee=500, shirt=2600, cuffs=900, collar=760, trousers=1850, buckle=230, boots=1500, bag=1400, roll=450, straps=1000)
 JOINT = {"hips": "Hips", "belly": "Abdomen", "neck": "Neck", "head": "Head", "clav": "Shoulder", "arm": "UpperArm", "fore": "LowerArm", "hand": "Hand", "thigh": "UpperLeg", "shin": "LowerLeg", "foot": "Foot"}
 
 
-def bind(H, data):
-    """Takes the baked model back to the game's rest pose and gives it the game's joints."""
+def bent(H, og, w, wide=0.30):
+    """Finger weights that go over evenly from bone to bone. As they come, two points side by side follow
+    a joint by quite different shares, and a closed fist breaks into teeth along every fold."""
+    who, run, _, _ = on_finger(og, H.bones)
+    names, w = H.names, w.copy()
+    side = np.where(og[:, 0] > 0, "l", "r")
+    hand = w[:, [i for i, n in enumerate(names) if n[:4] == "hand" or n[0] == "f" and n[1].isdigit()]].sum(1) > 0.05
+    # Round the knuckles, where the fingers part from the palm: evened out among neighbours.
+    near = cKDTree(og[hand])
+    far, i = near.query(og[hand], k=40)
+    k = np.exp(-((far / 0.0055) ** 2))
+    k *= (who[hand][i] == who[hand][:, None]) | (who[hand][i] == 0) | (who[hand][:, None] == 0)
+    even = np.einsum("nk,nkb->nb", k / k.sum(1)[:, None], w[hand][i])
+    w[hand] = even
+    for f in range(1, 6):
+        for s in SIDES:
+            on = hand & (who == f) & (side == s)
+            r = run[on]
+            into = [smooth(j - wide, j + wide, r) for j in (0, 1, 2)]
+            own = np.zeros((on.sum(), len(names)))
+            for j, bone in enumerate(("hand", f"f{f}1", f"f{f}2", f"f{f}3")):
+                own[:, names.index(f"{bone}.{s}")] = (into[j - 1] if j else 1) * (1 - into[j] if j < 3 else 1)
+            much = smooth(0.12, 0.45, r)[:, None]
+            w[on] = w[on] * (1 - much) + own * much
+    return w / w.sum(1)[:, None]
+
+
+LOOSE = ["Pack", "Hem.L", "Hem.R", "Tail"]
+
+
+def jointed(H, data):
+    """The baked model in the game's rest pose, and how much each of the game's joints has of each point."""
     q, n, og = (np.array(data[k]).reshape(-1, 3) for k in ("position", "normal", "orig"))
-    w = H.weights(og)
+    w = bent(H, og, H.weights(og))
     mats = np.tensordot(w, np.stack([H.E[b] for b in H.names]), axes=(1, 0))
     t = np.linalg.solve(mats[:, :3, :3], (q - mats[:, :3, 3])[..., None])[..., 0]
     nt = np.einsum("nji,nj->ni", mats[:, :3, :3], n)
@@ -1265,9 +1307,27 @@ def bind(H, data):
         nm = f"{FINGER[k[:2]]}{int(k[2]) + 1}" if k[:2] in FINGER else JOINT[k]
         names.append(nm + ("." + side if side else ""))
         cols.append(w[:, i])
+    return q, t, nt, names, np.stack(cols, 1)
+
+
+def finish(data, t, nt, names, W):
+    """Four joints a point. The fifth's share comes off all of them: cut off as they are, which one is
+    dropped jumps from point to point, and a long edge ripples."""
+    W = np.maximum(W - np.sort(W, axis=1)[:, -5:-4], 0)
+    top = np.argsort(-W, axis=1)[:, :4]
+    v = np.take_along_axis(W, top, 1)
+    v /= v.sum(1)[:, None]
+    data.update(position=t.round(5).ravel().tolist(), normal=nt.round(4).ravel().tolist(), joints=names, skin=top.ravel().tolist(), weights=v.round(4).ravel().tolist())
+    del data["orig"]
+    print("height", t[:, 1].min().round(3), t[:, 1].max().round(3))
+    return data
+
+
+def bind(H, data):
+    """Takes the baked model back to the game's rest pose and gives it the game's joints."""
+    q, t, nt, names, W = jointed(H, data)
     # Joints of its own beside the game's, for what hangs loose: the pack, and the shirt's hem, whose
     # halves ride the thighs as the cloth does, so that no thigh comes through it.
-    W = np.stack(cols, 1)
     own = np.concatenate([np.full(count, name.split("-")[0]) for name, count, _ in data["pieces"]])
     # What lies on the shirt goes with it. Shirt, straps and collar share one smooth field of weights
     # wherever they touch: with even slightly different ones the shirt comes through the straps' edges
@@ -1293,20 +1353,11 @@ def bind(H, data):
     back = hem * smooth(0.035, -0.045, t[:, 2])[:, None]
     hem -= back
     W = np.column_stack([W * (1 - pack)[:, None], pack, hem, back.sum(1)])
-    names += ["Pack", "Hem.L", "Hem.R", "Tail"]
+    names += LOOSE
     print("loose: pack", int((pack > 0.5).sum()), "hem", (hem > 0.5).sum(0), "shirt down to", t[own == "shirt", 1].min().round(3), "bag", t[own == "bag"].min(0).round(3), t[own == "bag"].max(0).round(3))
     joined = (W > 0.01).sum(1)
     print("more than four joints:", {k: int((joined[own == k] > 4).sum()) for k in ("shirt", "straps", "collar")})
-    # Four joints a point. The fifth's share comes off all of them: cut off as they are, which one is
-    # dropped jumps from point to point, and a long edge ripples.
-    W = np.maximum(W - np.sort(W, axis=1)[:, -5:-4], 0)
-    top = np.argsort(-W, axis=1)[:, :4]
-    v = np.take_along_axis(W, top, 1)
-    v /= v.sum(1)[:, None]
-    data.update(position=t.round(5).ravel().tolist(), normal=nt.round(4).ravel().tolist(), joints=names, skin=top.ravel().tolist(), weights=v.round(4).ravel().tolist())
-    del data["orig"]
-    print("height", t[:, 1].min().round(3), t[:, 1].max().round(3))
-    return data
+    return finish(data, t, nt, names, W)
 
 
 if __name__ == "__main__":
@@ -1329,7 +1380,8 @@ if __name__ == "__main__":
     def spare(o, k):  # the forearms are plain tubes: their triangles go to the fingers
         if k != "hands":
             return None
-        return np.clip(1.15 - 0.75 * smooth(1.8, 2.3, H.arm_at(painted(o, "orig"))[0]), 0, 1)
+        t = H.arm_at(painted(o, "orig"))[0]
+        return np.clip(1.15 - 0.6 * smooth(1.7, 2.2, t) - 0.4 * smooth(2.4, 2.8, t), 0, 1)
 
     def light(o, k):
         if k in H.lights:
@@ -1338,6 +1390,8 @@ if __name__ == "__main__":
         if k == "hands":
             set_points(o, H.dress(painted(o, "plain"), H.weights(painted(o, "orig"))))
         low = bake.lighten(o, TRIS[k], k + "-low", spare(o, k))
+        if k == "hands":
+            bake.unfold(low)
         set_points(o, fine)
         return low
 

@@ -699,6 +699,10 @@ export function skinOn(source: Object3D, body: Body, material: Material): BodyMe
   return mesh;
 }
 
+/** The paint of the player, and of what the player wears: alike, so that one program draws both. */
+export const playerMaterial = (paint: Paint): Material =>
+  paintedMaterial(paint, { rim: 1, roughness: 0.92 }, 1, undefined, 1);
+
 /**
  * Puts the sculpted player on the game's own skeleton (#315): the same bones, clips, ground
  * contact and hand holds, so nothing about how the character moves changes. The old body stays in
@@ -723,7 +727,7 @@ export class TrialPlayer {
 
   dress(rigs: LoadedPlayerRigs): LoadedPlayerRigs {
     Object.assign(HOLD_TUNING, GRIP);
-    const material = paintedMaterial(this.paint, { rim: 1, roughness: 0.92 }, 1, undefined, 1);
+    const material = playerMaterial(this.paint);
     material.name = 'trial-player';
     // A real copy for each character, to fade by itself: with one for all, a friend who faded near
     // the camera took the player with them (#310). The same key, so the same program.

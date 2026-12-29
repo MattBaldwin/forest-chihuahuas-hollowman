@@ -104,6 +104,7 @@ They are sculpted by code in `scripts/look-trial/sculpt/`, with Blender as a Pyt
 | `strips.py`                               | Ropes, laces and sinews: ribbons that share one painted band at the bottom of the texture |
 | `bake.py`                                 | Cuts the light mesh, bakes the dense one onto it, renders the turnarounds                 |
 | `hollowed.py`, `player.py`, `guardian.py` | The models                                                                                |
+| `gloves.py`                               | What the player can put on (#155), made over the player's own points                      |
 | `rig.py`                                  | Gives the standing Hollowed and the dog joints and skin weights, after they are baked     |
 
 The people start from MakeHuman's CC0 base mesh; the dog is a distance field. Clothes are cut from the body's own surface and dropped on it by Blender's cloth simulation. `pack.ts` writes the `.bin` that `body.ts` reads, with two lighter copies in the index: one drawn from beyond 7 m and one for shadow maps (`showDetail`). `painted.ts` is their material: one shader for all four, and two textures each. The textures are KTX2, so they stay compressed on the graphics card. Eyes only glow at night.
@@ -157,6 +158,15 @@ The game's flashlight hold replaces the clip's right arm with constants, so the 
 **A lantern lights one side of a figure** and leaves the other to the moon; one behind somebody draws their outline (`painted.ts` swaps that line of the shared shader, so no extra program). **A Hollowed far off at night** keeps a wide cold rim (`painted.ts`), and its eye is never drawn smaller than a pixel or two (`figures.ts`).
 
 The old body stays in the model undrawn, because foot contact and arm clearance read it. Only the feminine body is replaced, and appearance choices do nothing; to support them, each garment needs its own mesh and texture.
+
+### What the player wears (#155)
+
+Worn gear is a skin of its own over the body, not another body. `gloves.py` cuts the bare hands out of the player's sculpt, smooths nails and tendons away, lets the surface out by 3 mm (13 mm at the cuff), sews and paints it, and hands on the same joints and weights. So every grip, fist and wave of the bare hand is the glove's too.
+
+- **Chosen by content:** `wornModels` takes the worn slots of an entity and gives the `asset` of each item; `worn.ts` lists which of those have a sculpt. A second pair of gloves needs an item, a sculpt and a line in that list.
+- **Fetched when first worn.** A game in which nobody finds gloves downloads and keeps nothing.
+- **No shader program of its own:** it is painted by the player's material, with other textures.
+- **The skin under it is not drawn** (`covers.ts`). Two skins 3 mm apart, each simplified for itself, came through each other in patches. The skin stays in the copy for shadows, so the glove needs no draw call there, and goes along when a hand is cut off.
 
 ## Running it
 

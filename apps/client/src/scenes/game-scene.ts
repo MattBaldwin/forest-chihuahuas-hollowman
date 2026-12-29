@@ -40,6 +40,7 @@ import { sceneColorForScreen } from '../engine/look/screen-color';
 import { aimLight, lightAhead } from '../characters/flashlight-aim';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { HeldItem, HeldModels } from '../characters/held-item';
+import { wornModels } from '../characters/worn-models';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import { WildChihuahuaView } from '../characters/wild-chihuahua-view';
@@ -710,6 +711,16 @@ export function createGameScene({
     view.character?.setWeaponLength(h.hand.length);
     h.flashlight.side = h.hand.shown ? 'L' : 'R';
   };
+  /** Show what an entity wears (#155): the clothes made for the new bodies, by its items' models. */
+  const showWorn = (view: PlayerView) => {
+    const h = held.get(view);
+    if (!h || !people || !view.character) return;
+    const { equipment } = session?.mirror.get(h.id)?.player ?? {};
+    people.wardrobe.wear(view.character.body, wornModels(gameContent(), equipment), (o) => {
+      castPointShadows(o);
+      atmosphere?.applyTo(o);
+    });
+  };
   // Every flashlight is drawn as the sim has it (#375); the local one shows a press at once.
   const localFlashlight = new FlashlightSwitch();
   // A light running low falters before it dies (#380): its low line is content's.
@@ -1058,6 +1069,7 @@ export function createGameScene({
         });
         held.set(view, { id, flashlight, hand });
         showHeld(view);
+        showWorn(view);
         flashlight.attach(view.root);
       }
       castPointShadows(view.root);
@@ -2087,6 +2099,7 @@ export function createGameScene({
         const h = held.get(view);
         if (!h) continue;
         showHeld(view);
+        showWorn(view);
         h.hand.update();
         const yaw = view.root.rotation.y;
         if (h.id === session.welcome?.entityId) {
