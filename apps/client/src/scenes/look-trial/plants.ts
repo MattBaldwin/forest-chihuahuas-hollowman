@@ -573,6 +573,8 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
   const side = V();
   const axis = V();
   const at = V();
+  // A young tree fades whole (`Openings`): stripped of its needles near the camera it was a stake.
+  const low = s.height < 6;
   boughs.forEach((q, i) => {
     out.set(Math.cos(q.a), 0, Math.sin(q.a));
     side.set(-out.z, 0, out.x);
@@ -582,7 +584,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
         .multiplyScalar(radius(q.y) * 0.6 + q.len * f)
         .setY(q.y + q.len * (q.rise * f - q.droop * f * f));
     const slope = (f: number) => q.rise - 2 * q.droop * f;
-    const bough = boughOf(q.y, point(1, V()));
+    const bough = boughOf(q.y, point(1, V()), low);
     const hue = (f: number, more = 0) =>
       tint(0.1 + 0.42 * f + 0.22 * q.t + 0.16 * (q.own - 0.5) + more, color);
     if (detail >= 2) {
@@ -736,7 +738,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
       .addScaledVector(axis, -long * 0.45)
       .addScaledVector(out, long * 0.2)
       .setY(y);
-    const tip = boughOf(y, at.clone().addScaledVector(axis, long));
+    const tip = boughOf(y, at.clone().addScaledVector(axis, long), low);
     spray(leaves, at, axis, long, long * 0.36, tint(0.08 + 0.3 * t + 0.08 * own, color), 0.2, tip);
   }
   // The leader.
@@ -748,7 +750,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
     0.3,
     tint(0.7, color),
     0.6,
-    boughOf(s.height * 0.93, V(0, s.height, 0)),
+    boughOf(s.height * 0.93, V(0, s.height, 0), low),
   );
   // A metre from the trunk along each whole bough: there its branch still bears something, and the
   // sprays on it hide the knot.

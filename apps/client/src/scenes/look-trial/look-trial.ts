@@ -90,7 +90,7 @@ import {
 } from './plants';
 import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
-import { grove, type Tree, GIRTH } from './grove';
+import { grove, type Tree, GIRTH, HIDES } from './grove';
 import { Spots } from './near';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
@@ -702,7 +702,7 @@ export class LookTrial {
     const all = grove();
     for (const t of all) {
       kinds[t.kind]!.at.push(t);
-      this.openings.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
+      this.openings.tree(t.x, t.z, HIDES[t.kind]! * t.size);
     }
     for (const k of kinds) {
       yield;
@@ -1567,7 +1567,7 @@ export class LookTrial {
 
   /** The trunks that count for the shoulder. */
   private stems(): Block[] {
-    // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
+    // The camera doesn't swing round a young tree: it fades with its needles (`Openings`).
     const trunks = this.trunks
       .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
       .filter((t) => t.r > 0.12);

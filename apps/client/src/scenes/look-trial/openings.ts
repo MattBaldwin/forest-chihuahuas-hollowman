@@ -140,9 +140,11 @@ export class Openings {
       const [ax, az] = [x - eye.x, z - eye.z];
       if (!who) return Math.hypot(ax, az) - ALONE;
       const [bx, bz] = [who.x - eye.x, who.z - eye.z];
-      const t = Math.min(1, Math.max(0, (ax * bx + az * bz) / (bx * bx + bz * bz || 1)));
+      const far = bx * bx + bz * bz || 1;
+      const along = (ax * bx + az * bz) / far;
       // Behind the player it hides nothing.
-      if (t === 1) return Infinity;
+      if ((along - 1) * Math.sqrt(far) > r * 0.4) return Infinity;
+      const t = Math.min(1, Math.max(0, along));
       return Math.hypot(ax - bx * t, az - bz * t) - r - Math.max(BARK, BODY * t);
     };
   }

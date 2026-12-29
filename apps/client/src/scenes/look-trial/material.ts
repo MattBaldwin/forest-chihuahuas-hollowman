@@ -250,7 +250,7 @@ ${
 vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
 vLtNormal = normalize( mat3( ltModel ) * objectNormal );
 ${o.mossEdge ? 'vLtMossy = fract( sin( dot( ltModel[ 3 ].xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );' : ''}
-${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}${o.opens && !o.leaves ? 'vLtRise = position.y * length( ltModel[ 1 ].xyz );' : ''}
+${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}${o.opens && !o.leaves ? 'vLtRise = aWind > 0.0 ? 9.0 : position.y * length( ltModel[ 1 ].xyz ); // no boughs in its foot' : ''}
 ${
   // A hollow in its side goes with it.
   o.opens
