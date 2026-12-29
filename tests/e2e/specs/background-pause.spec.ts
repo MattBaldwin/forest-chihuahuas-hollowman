@@ -115,12 +115,16 @@ test('a stalled page stops the world after about a second, and the backlog is on
     ).__workerMarks;
     // Each store write, by the message being handled when it happened (null: none).
     const writes: (string | null)[] = [];
-    // The world's tick when the last held batch arrives: where it stood when the page came back
-    // (a batch already on its way when the page stalled can come first, with fewer ticks).
-    let batchTick: number | null = null;
+    // The world's tick at each batch after the stall, in order. The first is where it stood when
+    // the page came back. A page that is still slow then is held again, and the later batches are
+    // play after the stall, not part of it: they are noted, not counted. (Counting the last one
+    // read 40 to 59 ticks on a slow machine, 20 of them after the page was back.)
+    const batchTicks: { batch: string; tick: number }[] = [];
     const off = store.subscribe(() => {
       writes.push(marks.handling);
-      if (marks.handling?.startsWith('BATCH')) batchTick = store.getState().tick;
+      const batch = marks.handling;
+      if (batch?.startsWith('BATCH') && !batchTicks.some((b) => b.batch === batch))
+        batchTicks.push({ batch, tick: store.getState().tick });
     });
     const before = store.getState().tick;
     // A page on a loaded machine can be held now and then before this too: count from here.
@@ -139,11 +143,15 @@ test('a stalled page stops the world after about a second, and the backlog is on
     const perBatch: Record<string, number> = {};
     for (const w of writes) if (w?.startsWith('BATCH')) perBatch[w] = (perBatch[w] ?? 0) + 1;
     return {
-      ticks: (batchTick ?? store.getState().tick) - before,
+      ticks: (batchTicks[0]?.tick ?? store.getState().tick) - before,
       writes: writes.length,
       perBatch,
+      batches: batchTicks.map((b) => `${b.batch} at +${b.tick - before}`).join(', '),
     };
   });
+  note(
+    `ticks ${result.ticks} (${result.batches}); store writes after the stall ${result.writes}, of which the batch ${JSON.stringify(result.perBatch)}`,
+  );
   // 3 s at 20 ticks a second would be 60; the world stops after about one.
   expect(result.ticks).toBeLessThan(40);
   // What the worker sent while it held arrives as one batch, and the batch is one store write.
@@ -154,9 +162,6 @@ test('a stalled page stops the world after about a second, and the backlog is on
   const batches = Object.values(result.perBatch);
   expect(batches.length).toBeGreaterThanOrEqual(1);
   expect(batches.every((writes) => writes === 1)).toBe(true);
-  note(
-    `ticks ${result.ticks}; store writes after the stall ${result.writes}, of which the batch ${JSON.stringify(result.perBatch)}`,
-  );
 });
 
 test('the open menu holds single player still; closing it lets the world go on (#406)', async ({

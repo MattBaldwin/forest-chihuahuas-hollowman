@@ -1,4 +1,4 @@
-import { expect, test, type CDPSession, type Page } from '@playwright/test';
+import { expect, test, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
 import { acceptContentWarning } from '../support/players';
 
@@ -158,53 +158,72 @@ const RUNS = [
   ['sideways', { width: 844, height: 390 }],
 ] as const;
 
+/** A game before a supply crate, backed away from it so its marker shows on the edge. */
+async function open(browser: Browser, viewport: { width: number; height: number }) {
+  const context = await browser.newContext({
+    viewport,
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 1,
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => {
+    throw new Error(`uncaught page error: ${error.message}`);
+  });
+  // Before a supply crate, which the guide's search step points at.
+  await page.goto('/?kit=1&guide=1&spawn=container.supply-crate');
+  await acceptContentWarning(page);
+  await page.getByTestId('menu-single-player').tap();
+  await expect(page.getByTestId('touch-controls')).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByTestId('loading-screen')).toBeHidden({ timeout: 90_000 });
+  await page.evaluate(() => document.fonts.ready);
+  // Back away from the crate: past the guide's first step (walk 3 m), and far enough
+  // that the crate is not at hand, so its marker shows.
+  const cdp = await context.newCDPSession(page);
+  const stick = await page.getByTestId('touch-stick').boundingBox();
+  const sx = stick!.x + stick!.width / 2;
+  const sy = stick!.y + stick!.height / 2;
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: sx, y, id: 1 }],
+    });
+  await touch('touchStart', sy);
+  for (let i = 1; i <= 6; i++) await touch('touchMove', sy + i * 10);
+  await page.waitForTimeout(2500);
+  await touch('touchEnd', sy);
+  await expect(page.locator('[data-edge]').first()).toBeAttached({ timeout: 20_000 });
+  return { context, page, cdp };
+}
+
+// One sweep per test, each with its own load (the two in one test took most of the limit on a
+// slow machine, sideways).
 for (const [what, viewport] of RUNS) {
   test(`edge markers and their labels stay clear of every touch button, ${what} (#393)`, async ({
     browser,
   }) => {
-    // Two sweeps of 60 drags, each read after three frames: nearly 300 s on a slow machine.
+    // A sweep of 60 drags, each read after three frames: nearly 150 s on a slow machine.
     test.setTimeout(480_000);
-    const context = await browser.newContext({
-      viewport,
-      hasTouch: true,
-      isMobile: true,
-      deviceScaleFactor: 1,
-    });
-    const page = await context.newPage();
+    const { context, page, cdp } = await open(browser, viewport);
     try {
-      page.on('pageerror', (error) => {
-        throw new Error(`uncaught page error: ${error.message}`);
-      });
-      // Before a supply crate, which the guide's search step points at.
-      await page.goto('/?kit=1&guide=1&spawn=container.supply-crate');
-      await acceptContentWarning(page);
-      await page.getByTestId('menu-single-player').tap();
-      await expect(page.getByTestId('touch-controls')).toBeVisible({ timeout: 90_000 });
-      await expect(page.getByTestId('loading-screen')).toBeHidden({ timeout: 90_000 });
-      await page.evaluate(() => document.fonts.ready);
-      // Back away from the crate: past the guide's first step (walk 3 m), and far enough
-      // that the crate is not at hand, so its marker shows.
-      const cdp = await context.newCDPSession(page);
-      const stick = await page.getByTestId('touch-stick').boundingBox();
-      const sx = stick!.x + stick!.width / 2;
-      const sy = stick!.y + stick!.height / 2;
-      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) =>
-        cdp.send('Input.dispatchTouchEvent', {
-          type,
-          touchPoints: type === 'touchEnd' ? [] : [{ x: sx, y, id: 1 }],
-        });
-      await touch('touchStart', sy);
-      for (let i = 1; i <= 6; i++) await touch('touchMove', sy + i * 10);
-      await page.waitForTimeout(2500);
-      await touch('touchEnd', sy);
-      await expect(page.locator('[data-edge]').first()).toBeAttached({ timeout: 20_000 });
       const result = await sweep(page, cdp, what);
       expect([...result.sides].sort(), 'the marker visited both sides').toEqual(
         expect.arrayContaining(['left', 'right']),
       );
       expect(result.seen, 'markers reached the edges').toBeGreaterThan(5);
       expect(result.found, 'nothing on the edge under a button').toEqual([]);
-      // Looking down (the drags pitch the camera to its lowest within a few steps), round again.
+    } finally {
+      await context.close();
+    }
+  });
+
+  test(`looking down, edge markers and their labels stay clear of the touch buttons and cards, ${what} (#393)`, async ({
+    browser,
+  }) => {
+    test.setTimeout(480_000);
+    const { context, page, cdp } = await open(browser, viewport);
+    try {
+      // The drags pitch the camera to its lowest within a few steps, and go round.
       const low = await sweep(page, cdp, `${what}, looking down`, 6);
       // Upright the crate ahead leaves upward: by the top edge, or, while the cards fill the top
       // band, high on a side just under them. Sideways the wide view keeps it on the sides.

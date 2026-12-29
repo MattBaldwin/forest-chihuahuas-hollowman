@@ -376,7 +376,22 @@ for (const [orientation, width, height, insets] of [
       });
     });
     await expect(page.locator('[data-testid="vitals"] [data-open="false"]').first()).toBeAttached();
-    await page.waitForTimeout(400);
+    // The fold is animated: on a slow machine the card can still be 21 px taller 400 ms on, and
+    // 11 / 11 a second later. Measure once its height holds from one read to the next.
+    let lastHeight = -1;
+    await expect
+      .poll(
+        async () => {
+          const height = await page.evaluate(
+            () => document.querySelector('[data-testid="vitals"]')!.getBoundingClientRect().height,
+          );
+          const steady = height === lastHeight;
+          lastHeight = height;
+          return steady;
+        },
+        { intervals: [250] },
+      )
+      .toBe(true);
     const folded = await page.evaluate(() => {
       const r = (q: string) => document.querySelector(q)!.getBoundingClientRect();
       const card = r('[data-testid="vitals"]');

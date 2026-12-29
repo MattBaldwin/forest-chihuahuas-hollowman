@@ -82,11 +82,16 @@ async function twoPlayersInGame(
   return { ana, bo };
 }
 
-/** Ana says something in game (Enter, type, Enter), slow enough for the chat rate limit. */
+/**
+ * Ana says something in game (Enter, the line, Enter), slow enough for the chat rate limit. The
+ * line goes in as one input, as a paste would: typed a key at a time it took about 17 s a line
+ * on a slow machine (a key a frame), and three lines left the test no time (#393).
+ */
 async function say(page: Page, text: string): Promise<void> {
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('chat-input')).toBeFocused();
-  await page.keyboard.type(text);
+  await page.keyboard.insertText(text);
+  await expect(page.getByTestId('chat-input')).toHaveValue(text);
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('chat-input')).toHaveCount(0);
   await page.waitForTimeout(2100);
