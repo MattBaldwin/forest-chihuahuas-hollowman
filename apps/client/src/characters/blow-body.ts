@@ -228,6 +228,8 @@ const UPRIGHT = 0.15;
 /** For somebody a metre lower the hips go down this far (m), and the back bends (rad). */
 const KNEELS = 0.26;
 const STOOPS = 42 * D;
+/** ... and the stick of a rising blow is so much flatter than the way down to them (rad). */
+const FLATTER = 6 * D;
 
 /** With so long to go (s) nothing takes a blow away any more: the picture it lands in is shown. */
 const LANDS_NEXT = 0.055;
@@ -733,7 +735,9 @@ export class BlowBody {
     const out = room - this.reaches(row!.plan.bent ?? BENT, s);
     const close = Math.min(CLOSE_BY, room - this.reaches(BENT, s));
     // (The wrist gives before the body leans away, but for somebody chest to chest.)
-    const stays = comes === 0 ? HIPS_LEAST : Math.min(CLOSE_BY, HIPS_LEAST + (room - 0.5) * 1.4);
+    // (Nor for a dog: the arm has the way down to it to go as well.)
+    const leans = comes === 0 || height !== undefined;
+    const stays = leans ? HIPS_LEAST : Math.min(CLOSE_BY, HIPS_LEAST + (room - 0.5) * 1.4);
     const goes = Math.min(lands[AHEAD]!, Math.max(out, close, stays));
     const needs = Math.max(goes, near - 0.16 - ease);
     const ahead = Math.max(HIPS_LEAST, Math.min(HIPS_MOST, needs));
@@ -759,8 +763,11 @@ export class BlowBody {
     const pz = Math.cos(round) * near + Math.sin(round) * flank - sz + off.z;
     const py = aim.y - sy - off.y;
     const rises = row!.plan.rises;
-    if (rises !== undefined && comes !== 0 && height === undefined) {
-      this.reachesUp(px, py, pz, s, rises * D, comes);
+    if (rises !== undefined && comes !== 0) {
+      // (Down at a dog it slopes with the arm, a little flatter.)
+      const slopes = Math.asin(Math.max(-1, Math.min(1, py / (Math.hypot(px, py, pz) || 1))));
+      const points = height === undefined ? rises * D : slopes + FLATTER;
+      this.reachesUp(px, py, pz, s, points, comes);
       this.feels(clock, near, flank, comes, round, s);
       return;
     }
