@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createTargetMarker,
   ringMeetsPlayer,
+  QUIET_SHARE,
   THROUGH_MAX_RADIUS,
 } from '../src/scenes/gathering/target-marker';
 
@@ -41,6 +42,21 @@ describe('the target ring over ferns (#397 review: the pale band round the fire)
     expect(through(marker.mesh).visible).toBe(false);
     // Stepped clear of it: the copy is back.
     marker.update({ x: 0, z: 0, radius: 0.2 }, 16, false);
+    expect(through(marker.mesh).visible).toBe(true);
+    marker.dispose();
+  });
+
+  it('quiet in a fight: fainter, and no copy drawn through (#397 blind review, rule 1)', () => {
+    const marker = createTargetMarker(() => 0);
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 0);
+    const full = (marker.mesh.material as MeshBasicMaterial).opacity;
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 16, false, true);
+    expect(marker.mesh.visible).toBe(true);
+    expect((marker.mesh.material as MeshBasicMaterial).opacity).toBeCloseTo(full * QUIET_SHARE);
+    expect(through(marker.mesh).visible).toBe(false);
+    // Out of the fight, whole again.
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 32);
+    expect((marker.mesh.material as MeshBasicMaterial).opacity).toBeCloseTo(full);
     expect(through(marker.mesh).visible).toBe(true);
     marker.dispose();
   });

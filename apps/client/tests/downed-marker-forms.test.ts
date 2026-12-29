@@ -396,3 +396,36 @@ describe('a downed teammate marker (#296 round 12)', () => {
     expect(clockText(5)).toBe('0:05');
   });
 });
+
+describe('a teammate down close by but cut off at the frame’s side (#397 blind review, rule 5)', () => {
+  for (const [name, phone] of Object.entries(PHONES))
+    it(`${name}: the edge marker while most of their ring is out of the frame; the ring once in`, () => {
+      const player = { x: 0, y: 0, z: 0 };
+      let cut = 0;
+      let whole = 0;
+      // Sideways along lines ahead of the player and between them and the camera, from well
+      // inside the frame to past its side; only within the ground ring's reach.
+      for (const z of [-1, 0.5, 1.5, 2.2])
+        for (let x = 0.2; x <= 4; x += 0.1) {
+          if (Math.hypot(x, z) >= GROUND_RING_M) continue;
+          const mate = { id: 9, x, z, ring: 1 };
+          const { layer, camera, marker } = setup(phone, [mate]);
+          aim(camera, player, 0);
+          layer.update(camera, player, 0, phone.w, phone.h);
+          const m = marker(9);
+          const chest = { x: mate.x + 0.3, y: 0, z: mate.z };
+          const share = ringClearShare(camera, chest, view(phone), [], phone.w, phone.h);
+          const at = `${x.toFixed(1)}, ${z}: ${share}`;
+          if (share < 0.5) {
+            cut++;
+            expect(m.dataset.mode, at).toBe('edge');
+            expect(m.style.display, at).not.toBe('none');
+          } else if (share === 1) {
+            whole++;
+            expect(m.dataset.mode, at).toBe('ground');
+          }
+        }
+      expect(cut).toBeGreaterThan(0);
+      expect(whole).toBeGreaterThan(0);
+    });
+});

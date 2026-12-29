@@ -2,6 +2,7 @@ import { ContainerType, resolveText, ResourceNodeType, type GuidePoint } from '@
 import type { ResourceNodeSite } from '@fch/worldgen';
 import type { MarkerEntry } from '../../comms/ping-markers';
 import { gameContent } from '../../content';
+import { CONTAINER_HEIGHT, FIRE_HEIGHT, nodeHeight } from '../../scenes/gathering/target-heights';
 import { gameStore } from '../../state/game-store';
 import { interactionStore } from '../../state/interaction-store';
 
@@ -40,6 +41,8 @@ interface Target {
   readonly y: number;
   readonly z: number;
   readonly name: string;
+  /** How tall it is drawn, metres: its marker's stem ends at its top (#397 rule 4). */
+  readonly top: number;
 }
 let chosen: Target | null = null;
 const listeners = new Set<() => void>();
@@ -176,7 +179,15 @@ function target(p: GuidePoint, x: number, z: number, y: number): Target | null {
     const site = stickyPick(current, nearestYielding(sites, p.item, depleted, x, z), x, z);
     const def = site && gameContent().get(ResourceNodeType, site.node);
     return site && def
-      ? { key, id: site.id, x: site.x, y: site.y, z: site.z, name: resolveText(def.name) }
+      ? {
+          key,
+          id: site.id,
+          x: site.x,
+          y: site.y,
+          z: site.z,
+          name: resolveText(def.name),
+          top: nodeHeight(site.size),
+        }
       : null;
   }
   if (p.kind === 'CONTAINER') {
@@ -185,12 +196,28 @@ function target(p: GuidePoint, x: number, z: number, y: number): Target | null {
     const site = stickyPick(current, nearestUnsearched(containers, searched, x, z), x, z);
     const def = site && gameContent().get(ContainerType, site.container);
     return site && def
-      ? { key, id: site.id, x: site.x, y: site.y, z: site.z, name: resolveText(def.name) }
+      ? {
+          key,
+          id: site.id,
+          x: site.x,
+          y: site.y,
+          z: site.z,
+          name: resolveText(def.name),
+          top: CONTAINER_HEIGHT,
+        }
       : null;
   }
   if (!campfire) return null;
   const fy = entities[campfire.entityId]?.transform?.y;
-  return { key, id: campfire.entityId, x: campfire.x, y: fy ?? y, z: campfire.z, name: FIRE_NAME };
+  return {
+    key,
+    id: campfire.entityId,
+    x: campfire.x,
+    y: fy ?? y,
+    z: campfire.z,
+    name: FIRE_NAME,
+    top: FIRE_HEIGHT,
+  };
 }
 
 /** The guide's marker now, or null. Also keeps the guide's target (and its name) current. */
@@ -215,6 +242,13 @@ export function guideMarker(): MarkerEntry | null {
     remainingMs: 0,
     expiresAt: Number.POSITIVE_INFINITY,
     receivedAt: 0,
-    look: { icon: 'WAYPOINT', name: at.name, color: GUIDE_COLOR, who: '', rise: GUIDE_RISE },
+    look: {
+      icon: 'WAYPOINT',
+      name: at.name,
+      color: GUIDE_COLOR,
+      who: '',
+      rise: GUIDE_RISE,
+      top: at.top,
+    },
   };
 }

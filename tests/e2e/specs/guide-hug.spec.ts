@@ -74,6 +74,32 @@ for (const [way, device] of [
       expect(seen.covered, 'over no card or button').toEqual([]);
       // Sideways at the top while nothing is above it (#397: the faded health card held it down).
       if (way === 'sideways') expect(seen.top, 'at the top, sideways').toBeLessThan(40);
+      // One line ends at its words too (#397 blind review, rule 6: 36 image px of side space on
+      // the left, 72-76 on the right). The card is refitted on a resize, as on new words.
+      const one = await card.evaluate(async (el) => {
+        const text = el.querySelector('span:last-of-type') as HTMLElement;
+        text.textContent = 'Gather 3 wood from deadfall';
+        dispatchEvent(new Event('resize'));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const rects = Array.from(range.getClientRects()).filter((q) => q.width > 0);
+        const r = el.getBoundingClientRect();
+        const mark = el.querySelector('span') as HTMLElement;
+        return {
+          lines: new Set(rects.map((q) => Math.round(q.top))).size,
+          spare:
+            r.right -
+            Math.max(...rects.map((q) => q.right)) -
+            parseFloat(getComputedStyle(el).paddingRight),
+          leftRoom: mark.getBoundingClientRect().left - r.left,
+          rightRoom: r.right - Math.max(...rects.map((q) => q.right)),
+        };
+      });
+      note(JSON.stringify(one));
+      expect(one.lines, 'a short line stays one line').toBe(1);
+      expect(one.spare, 'the one-line card ends at its words').toBeLessThanOrEqual(4);
+      expect(Math.abs(one.rightRoom - one.leftRoom), 'even side space').toBeLessThanOrEqual(4);
     } finally {
       await context.close();
     }

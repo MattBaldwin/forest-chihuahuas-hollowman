@@ -42,8 +42,15 @@ export const WARM_POOL = 8;
 const LABEL_MARGIN = 24;
 /** From the badge's centre to the label's near side, CSS px (`.label`'s 23 px in the CSS). */
 const LABEL_OFFSET = 23;
+/**
+ * The same on the screen's edge (`.marker[data-edge='true'] .label`), CSS px: 10 px clear of the
+ * disc, so the label never touches it or its arrow (#397 blind review, rule 6).
+ */
+export const EDGE_LABEL_OFFSET = 29;
 /** The largest a marker is drawn (its distance scale), for room kept round its label. */
 const LABEL_SCALE_MAX = 1.1;
+/** The smallest (a far marker): its label then stands nearer its disc. */
+const LABEL_SCALE_MIN = 0.82;
 /** Screen-edge inset for markers that are off screen, CSS px. */
 const EDGE = 44;
 /** The badge floats this far above the ground point, metres. */
@@ -134,6 +141,8 @@ const CLEAR_SAMPLES = 32;
 export const RING_CLEAR_MIN = 0.75;
 /** And below this share once the local player's own box is counted too (round 12 review). */
 export const RING_CLEAR_ANY = 0.5;
+/** A ground ring with less than this share in the frame gives way to the edge form (rule 5). */
+export const RING_IN_FRAME_MIN = 0.5;
 /** Back to the ring only this much above either (so it doesn't flicker between the two). */
 const RING_CLEAR_HYSTERESIS = 0.1;
 /**
@@ -411,6 +420,11 @@ export interface MarkerLook {
   /** How far the badge floats above the ground point, metres (`BADGE_RISE` if absent). */
   rise?: number;
   /**
+   * How tall the thing it marks is drawn, metres above the ground point: the stem ends at its
+   * top, not in its middle (#397 blind review, rule 4). Absent: the stem runs to the ground.
+   */
+  top?: number;
+  /**
    * A ring marker (#296 round 10): what is left of the time it marks, 1 (full) to 0. A compact
    * disc on the body with the ring round it; `name` and `who` are not drawn.
    */
@@ -442,6 +456,8 @@ const ground = new Vector3();
 const feet = new Vector3();
 const head = new Vector3();
 const top = new Vector3();
+/** The top of the thing a marker marks, projected (scratch). */
+const stemTop = new Vector3();
 
 export class PingMarkerLayer {
   readonly root: HTMLDivElement;
@@ -462,6 +478,12 @@ export class PingMarkerLayer {
    * that would sit under one moves down to just below it (#393: the woke card hid YOUR PACK).
    */
   cardClear: () => readonly ScreenBox[] = () => [];
+  /**
+   * The ring and the name card of the thing Use acts on (#397 blind review, rule 2): a marker on
+   * the edge keeps its 24 px from them, as from a control. Markers on screen do not: one may be
+   * on that very thing.
+   */
+  useClear: () => readonly ScreenBox[] = () => [];
   /**
    * Where a downed body's ground ring is centred: under its chest (set by the scene, which knows
    * the drawn body). Null, or unset: its ground point.
@@ -552,7 +574,18 @@ export class PingMarkerLayer {
         );
         continue;
       }
-      this.place(marker, ping, camera, player, now, width, height, look.rise ?? BADGE_RISE, placed);
+      this.place(
+        marker,
+        ping,
+        camera,
+        player,
+        now,
+        width,
+        height,
+        look.rise ?? BADGE_RISE,
+        placed,
+        look.top ?? 0,
+      );
     }
   }
 
@@ -572,6 +605,7 @@ export class PingMarkerLayer {
     height: number,
     rise: number,
     placed: ScreenBox[] = [],
+    thingTop = 0,
   ): void {
     ground.set(ping.x, ping.y, ping.z).project(camera);
     top.set(ping.x, ping.y + rise, ping.z).project(camera);
@@ -674,7 +708,7 @@ export class PingMarkerLayer {
       // The card gap is kept round the disc and the label; the controls are grown by the rest,
       // so both keep their 24 px from them.
       const cards = this.cardClear();
-      const controls = this.edgeClear()
+      const controls = [...this.edgeClear(), ...this.useClear()]
         .filter((b) => !cards.some((c) => sameBox(c, b)))
         .map((b) => grow(b, EDGE_CLEAR_GAP - EDGE_CARD_GAP));
       const slid = slideAlongEdge(
@@ -702,7 +736,8 @@ export class PingMarkerLayer {
       m.labelHalf = -1;
     }
     // Nearer markers a little larger, far ones never smaller than readable.
-    const scale = metres < 0 ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));
+    const scale =
+      metres < 0 ? 1 : Math.min(LABEL_SCALE_MAX, Math.max(LABEL_SCALE_MIN, 1.12 - metres / 180));
     const left = now - ping.expiresAt + FADE_MS;
     const fade = left > 0 ? Math.max(0, 1 - left / FADE_MS) : 1;
     // Faded near the player only on screen; on the edge always whole (#397 blind review: a name
@@ -711,8 +746,14 @@ export class PingMarkerLayer {
     m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
     this.keepLabelOn(m, bx, scale, width);
     if (onScreen) {
-      // The stem joins the badge to the ground point below it.
-      const stem = Math.max(0, Math.min(STEM_MAX, gy - by - BADGE_HALF) / scale);
+      // The stem joins the badge to the thing below it: to its top, not its middle (#397 blind
+      // review, rule 4); to the ground point when its height is not known.
+      let foot = gy;
+      if (thingTop > 0 && !behind) {
+        stemTop.set(ping.x, ping.y + thingTop, ping.z).project(camera);
+        foot = Math.min(gy, (1 - stemTop.y) * 0.5 * height);
+      }
+      const stem = Math.max(0, Math.min(STEM_MAX, foot - by - BADGE_HALF) / scale);
       m.stem.style.height = `${stem.toFixed(1)}px`;
     } else {
       m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
@@ -766,14 +807,17 @@ export class PingMarkerLayer {
     const hi = width - inset.right - LABEL_MARGIN;
     return (cx, cy) => {
       const left = Math.max(lo, Math.min(cx - half, hi - 2 * half));
-      const top = up(cy)
-        ? cy - LABEL_OFFSET * LABEL_SCALE_MAX - h
-        : cy + LABEL_OFFSET * LABEL_SCALE_MAX;
+      // Wherever it is drawn at any scale (a far marker's label stands nearer its disc: #397
+      // blind review, rule 6, its label 5 px under the health card at 35 m).
+      const near = EDGE_LABEL_OFFSET * LABEL_SCALE_MIN;
+      const far = EDGE_LABEL_OFFSET * LABEL_SCALE_MAX;
+      const top = up(cy) ? cy - far - h : cy + near;
+      const bottom = up(cy) ? cy - near : cy + far + h;
       // Room round it (#397, the supervisor's play: "BACKPACK 7 m" ran into Light; the blind
       // review: wedged between JUMP and USE). The 480 placements find a spot on every edge with
       // it (marker-placements-clear.test.ts).
       const g = EDGE_CARD_GAP;
-      return { left: left - g, right: left + 2 * half + g, top: top - g, bottom: top + h + g };
+      return { left: left - g, right: left + 2 * half + g, top: top - g, bottom: bottom + g };
     };
   }
 
@@ -842,6 +886,15 @@ export class PingMarkerLayer {
     const controls = this.edgeClear();
     const body = bodyBox(camera, ping, width, height);
     let mode = ringMode(metres, body, view, controls, m.mode === 'ground');
+    // Close by but cut off at the frame's side (#397 blind review, rule 5: a teammate 1 m away,
+    // their chest past the edge, had no marker at all): with less than `RING_IN_FRAME_MIN` of
+    // their ground ring in the frame, the edge form, aimed at them.
+    if (mode === 'ground') {
+      const c = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? ping;
+      const inFrame = ringClearShare(camera, c, view, [], width, height);
+      const back = m.mode === 'edge' ? RING_CLEAR_HYSTERESIS : 0;
+      if (inFrame < RING_IN_FRAME_MIN + back) mode = 'edge';
+    }
     const me = player ? this.playerBox(camera, player, width, height) : null;
     const opacity = nearFade(ping.pingType, metres < 0 ? -1 : metres, true).toFixed(3);
     m.root.style.opacity = opacity;

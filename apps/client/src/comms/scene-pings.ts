@@ -71,6 +71,11 @@ export class ScenePings {
     }
   }
 
+  /** The ring and name card of the thing Use acts on: edge markers keep clear of them (#397). */
+  setUseClear(boxes: () => readonly ScreenBox[]): void {
+    for (const layer of [this.layer, this.status]) layer.useClear = boxes;
+  }
+
   /** The HUD's cards: markers on screen keep out from under them (#393). */
   setCards(cards: () => readonly ScreenBox[]): void {
     for (const layer of [this.layer, this.status]) layer.cardClear = cards;

@@ -34,7 +34,7 @@ import {
   withState,
   type GuideProgress,
 } from './guide-model';
-import { widestLine } from '../touch/use-name-fit';
+import { hugWidth, lineCount } from './hug-words';
 import styles from './GuideLine.module.css';
 
 /** How long a finished step stays, ticked, before the next one shows, ms (unless it says). */
@@ -175,9 +175,21 @@ function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void
       if (!text) return;
       const range = document.createRange();
       range.selectNodeContents(text);
-      const widest = widestLine(Array.from(range.getClientRects()));
-      const spare = text.getBoundingClientRect().width - widest;
-      if (widest > 0 && spare > 1) el.style.width = `${Math.ceil(el.offsetWidth - spare)}px`;
+      const lines = () => lineCount(Array.from(range.getClientRects()));
+      const box = el.getBoundingClientRect();
+      const width = hugWidth(
+        { width: box.width, right: box.right },
+        Number.parseFloat(getComputedStyle(el).paddingRight) || 0,
+        Array.from(range.getClientRects()),
+      );
+      if (width === null) return;
+      // Only while its words keep their lines: narrower, balanced text re-wraps shorter, and
+      // narrowing after it again folded the card to a word a line (#397 rule 6, caught on the
+      // join before it went out).
+      const before = lines();
+      const was = el.style.width;
+      el.style.width = `${width}px`;
+      if (lines() > before) el.style.width = was;
     };
     /** From its full width again: new words, or a new screen size. */
     const fit = () => {

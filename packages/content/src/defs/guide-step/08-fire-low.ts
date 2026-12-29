@@ -8,7 +8,7 @@ import GuideStepType from '../../types/guide-step';
 export default GuideStepType.define({
   id: 'guide-step.fire-low',
   order: 74,
-  text: 'The fire is dying: feed it wood, press Feed by it',
+  text: 'The fire is dying: feed it wood, stand by it and press Feed',
   while: 'FIRE_LOW',
   point: { kind: 'CAMPFIRE' },
   urgent: true,

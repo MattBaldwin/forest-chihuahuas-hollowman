@@ -11,9 +11,23 @@ export interface TagState {
   spot: TagSpot | null;
   /** The Use button carries the target's name (no tag, held steady: `camera/tag-hold.ts`). */
   nameOnUse: boolean;
+  /**
+   * In a fight, the thing Use acts on is out of the free part of the picture (off it, under a
+   * control or card, or hidden behind something): Use is not offered (#397 blind review, rule 1).
+   */
+  useOutOfView: boolean;
 }
 
-export const tagStore = createStore<TagState>()(() => ({ spot: null, nameOnUse: false }));
+export const tagStore = createStore<TagState>()(() => ({
+  spot: null,
+  nameOnUse: false,
+  useOutOfView: false,
+}));
+
+/** The game scene: whether, in a fight, Use's thing is out of view (rule 1). */
+export function setUseOutOfView(out: boolean): void {
+  if (tagStore.getState().useOutOfView !== out) tagStore.setState({ useOutOfView: out });
+}
 
 const same = (a: TagSpot | null, b: TagSpot | null): boolean =>
   a === b ||

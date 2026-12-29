@@ -148,6 +148,7 @@ import { CampStashView } from './camp/camp-stash-view';
 import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
+import type { ScreenBox } from '../comms/ping-markers';
 import { DownedGroundRings } from './downed/downed-ground-rings';
 import { DOWNED_COLOR } from './downed/status-markers';
 import { setOutlineWidth } from '../characters/outline-hull';
@@ -157,11 +158,12 @@ import { PLAYABLE_BUILD } from '../net/playable-build';
 import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, type TagKind } from '../camera/tag-place';
-import { setPlayerBox, setTagSpot, tagSize } from '../state/tag-store';
+import { setPlayerBox, setTagSpot, setUseOutOfView, tagSize } from '../state/tag-store';
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { quietInFight } from '../camera/fight-quiet';
-import { foeCovered, type SightShapes } from './foe-sight';
+import { fuelAction, inFreeView } from '../camera/use-in-view';
+import { foeCovered, sightBlocked, type SightShapes } from './foe-sight';
 import {
   createTargetMarker,
   RING_OUT,
@@ -376,6 +378,8 @@ export function createGameScene({
   const FOE_MARK_ABOVE_HEAD = 0.42;
   const FOE_MARK_ABOVE_HIPS = 1.25;
   const sightFrom = new Vector3();
+  /** Just over the thing Use acts on, for the sight test in a fight (rule 1). */
+  const useSight = new Vector3();
   const sightHead = new Vector3();
   const sightMiddle = new Vector3();
   const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
@@ -429,15 +433,15 @@ export function createGameScene({
     );
     setFoeMark({ ...spot, covered });
   };
+  /** The usable thing's ring and name card this frame, for edge markers to keep clear of. */
+  let useBoxes: ScreenBox[] = [];
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
     const quiet = quietInFight(
       interactionStore.getState().prompt?.target ?? null,
       selectThreat(gameStore.getState()),
     );
-    const bounds = quiet ? null : (gathering?.targetBounds() ?? null);
     const width = window.innerWidth;
     const height = window.innerHeight;
-    const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);
     let player: ScreenRect | null = null;
     if (local) {
       playerBounds.x = local.x;
@@ -446,6 +450,42 @@ export function createGameScene({
       player = projectBounds(playerBounds, camera.camera, width, height, playerRect);
     }
     setPlayerOnScreen(player);
+    // In a fight (#397 blind review, rule 1): Use only while its thing is in the free part of
+    // the picture, and then a quiet ring on it and no name; otherwise no button and no ring.
+    if (quiet) {
+      const fightBounds = gathering?.targetBounds() ?? null;
+      const fightRect =
+        fightBounds && projectBounds(fightBounds, camera.camera, width, height, promptRect);
+      let inView = inFreeView(
+        fightRect,
+        [...touchButtonBoxes(), ...hudCardBoxes()],
+        safeInsets(),
+        width,
+        height,
+      );
+      if (inView && fightBounds) {
+        camera.camera.getWorldPosition(sightFrom);
+        // Just over its top: a line to its middle would end inside the thing itself.
+        useSight.set(fightBounds.x, fightBounds.y + fightBounds.height + 0.1, fightBounds.z);
+        inView = !sightBlocked(cameraWorld, sightProps, sightFrom, useSight, sightShapes);
+      }
+      setUseOutOfView(!inView);
+      useBoxes = [];
+      // Kept in a fight out of view (the fire's fuel): its name beside the button, the last
+      // resort; in view, the quiet ring alone.
+      setTagSpot(null, !inView && fuelAction(interactionStore.getState().prompt?.act));
+      setPlayerBox(player);
+      marker?.update(inView ? fightBounds : null, performance.now(), false, true);
+      if (DEBUG_HANDLES) {
+        promptTargetOnScreen = fightRect ? { ...fightRect } : null;
+        tagInput = null;
+      }
+      heldTarget = interactionStore.getState().prompt?.target ?? null;
+      return;
+    }
+    setUseOutOfView(false);
+    const bounds = gathering?.targetBounds() ?? null;
+    const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);
     const layout = {
       width,
       height,
@@ -475,6 +515,18 @@ export function createGameScene({
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
     marker?.update(ringDrawn ? bounds : null, performance.now(), ringOverPlayer);
+    // #397 blind review, rule 2: edge markers keep their 24 px from this ring and name card.
+    useBoxes = [];
+    const r = layout.ring;
+    if (ringDrawn && r && r.rx !== undefined && r.ry !== undefined)
+      useBoxes.push({ left: r.x - r.rx, top: r.y - r.ry, right: r.x + r.rx, bottom: r.y + r.ry });
+    if (held.spot)
+      useBoxes.push({
+        left: held.spot.left,
+        top: held.spot.top,
+        right: held.spot.left + held.spot.width,
+        bottom: held.spot.top + held.spot.height,
+      });
     if (DEBUG_HANDLES) {
       promptTargetOnScreen = rect ? { ...rect } : null;
       tagInput = { rect: rect && { ...rect }, layout, size: tagSize(), spot };
@@ -1154,6 +1206,7 @@ export function createGameScene({
         return stack ? [...boxes, ...cards, stack.getBoundingClientRect()] : [...boxes, ...cards];
       });
       pings.setCards(hudCardBoxes);
+      pings.setUseClear(() => useBoxes);
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();

@@ -16,6 +16,7 @@ import type { ContainerSite } from '@fch/sim/loot-sites';
 import type { ResourceNodeSite } from '@fch/worldgen';
 import type { PromptTarget } from '../../state/interaction-store';
 import type { DrawnShape } from './drawn-shape';
+import { CONTAINER_HEIGHT, FIRE_HEIGHT, nodeHeight } from './target-heights';
 
 /**
  * The prompt shows a little inside what the authority accepts, so a target that shows a prompt
@@ -29,8 +30,6 @@ const ITEM_RADIUS = 0.25;
 const ITEM_HEIGHT = 0.3;
 /** How tall the camp stash's crate is drawn, about (m). */
 const STASH_HEIGHT = 0.6;
-/** How tall a resource node is drawn for its size, about (logs and stones are low, piles taller). */
-const NODE_HEIGHT_FOR_SIZE = 0.7;
 
 /**
  * Where the picked target stands, for keeping the prompt off it (#296): a cylinder on the ground
@@ -88,11 +87,6 @@ export interface PackLook {
 
 /** How big a container is, for reach (as the sim's, #37). */
 const CONTAINER_RADIUS = 0.35;
-/**
- * How tall a container is drawn, at most (m): the crate is the tallest form. Its bounds keep the
- * prompt above it (#296), so they may run a little high, never low.
- */
-const CONTAINER_HEIGHT = 0.6;
 
 /**
  * How well a player at (px, pz) looking along `yaw` is aimed at a target at (x, z) of `radius`:
@@ -187,8 +181,6 @@ export interface LookState {
 }
 
 /** The camp stash's prompt (#38). Its id comes from the authority. */
-/** How tall the fire's marker reaches, metres (its logs and the flame). */
-const FIRE_HEIGHT = 0.6;
 
 const STASH_PROMPT = { verb: 'Open', name: 'Camp stash' } as const;
 
@@ -352,7 +344,7 @@ export class InteractionTargets {
         const n = this.nodes[id];
         if (n) {
           const shape = this.nodeShape(n.node);
-          const height = Math.max(0.3, n.size * NODE_HEIGHT_FOR_SIZE);
+          const height = nodeHeight(n.size);
           this.setPicked(n.x, n.y, n.z, n.size / 2, height, shape, n.yaw, n.size);
         }
         return this.nodePrompt(id, look.mainHand);

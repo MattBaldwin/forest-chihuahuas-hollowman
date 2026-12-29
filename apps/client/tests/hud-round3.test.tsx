@@ -163,15 +163,19 @@ describe('aim dot targets (#296 round 4)', () => {
     expect(useRule).not.toMatch(/border-radius/);
   });
 
-  it("keeps the idle touch dot's dark outline solid over pale branches (round 12, H)", () => {
+  it('the idle touch dot: pale, half transparent, no ring (#397 blind review, rule 3, over round 12 H)', () => {
+    // Round 12 H kept a solid dark outline round it; the blind review read that as a marker's
+    // end. Its colours are checked rule by rule in aim-dot-look.test.ts.
     const css = src('ui/screens/GameHud.module.css');
+    const base = css.slice(css.indexOf('.reticle {'));
+    const baseRule = base.slice(0, base.indexOf('}'));
+    expect(baseRule).toMatch(/background: rgb\(232 236 240 \/ 55%\)/);
+    expect(baseRule).toMatch(/box-shadow: none/);
     const idle = css.slice(css.indexOf(".reticle[data-touch='true'] {"));
     const rule = idle.slice(0, idle.indexOf('}'));
-    // Quiet by the fill, never by fading the whole mark (its outline faded with it).
+    // Quiet by its fill, never by fading the whole mark; no pale glow round it.
     expect(rule).toMatch(/opacity: 1;/);
-    expect(rule).toMatch(/background: rgb\(224 231 236 \/ 72%\)/);
-    expect(rule).toMatch(/0 0 0 2px rgb\(9 12 16 \/ 92%\)/);
-    // No pale glow round it.
+    expect(rule).not.toMatch(/box-shadow/);
     expect(rule).not.toMatch(/rgb\(201 216 230/);
   });
 });
