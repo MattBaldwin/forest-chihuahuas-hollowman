@@ -63,7 +63,11 @@ const PATIENT = 0.15;
 const LITTLE = 0.05;
 const RESTS = 0.3;
 const AGAIN = 0.5;
-/** How long it takes to open or to close (s). */
+/**
+ * How long it takes to go or to come back (s): two pictures in between. A trunk half there is a strip
+ * of glass with hard edges, and longer only shows it longer. A window in a young one has a soft edge.
+ */
+const GOES = 0.1;
 const OPENS = 0.2;
 /** Half the width a thing takes up in the picture, if it is no trunk (m). */
 const WIDE = 1.5;
@@ -119,9 +123,9 @@ interface Thing {
  */
 export class Openings {
   /** Trees that fade now, each as one thing (`Through`): the forest leaves those out at once. */
-  readonly seen: { x: number; z: number; keep: number }[] = [];
-  /** Whether a tree that hides the player goes altogether, with what hangs in it. */
-  private readonly whole: boolean;
+  readonly seen: { x: number; z: number; keep: number; window: boolean }[] = [];
+  /** Whether a young tree that hides the player stays, with a window in it round them. */
+  private readonly windows: boolean;
   private readonly trees = new Map<string, Thing>();
   private readonly squares = new Map<string, Thing[]>();
   private readonly near = new Set<Thing>();
@@ -137,8 +141,8 @@ export class Openings {
   /** Whoever the player fights, if anyone. */
   private foe: Eye | null = null;
 
-  constructor(whole = false) {
-    this.whole = whole;
+  constructor(windows = false) {
+    this.windows = windows;
   }
 
   /**
@@ -169,7 +173,7 @@ export class Openings {
   hung(at: { x: number; z: number }, near: number, tree?: { x: number; z: number }): void {
     const its = tree && this.trees.get(`${tree.x},${tree.z}`);
     this.add(at.x, at.z, (eye) =>
-      this.whole && its?.going ? -1 : Math.hypot(at.x - eye.x, at.z - eye.z) - near,
+      its?.going ? -1 : Math.hypot(at.x - eye.x, at.z - eye.z) - near,
     );
   }
 
@@ -276,7 +280,7 @@ export class Openings {
       const [soon, then] = [this.soon, this.then];
       if (t.stops?.(then) || this.covers(t, soon, then) < HALF) t.going = false;
     }
-    const step = Math.min(1, passed / OPENS);
+    const step = Math.min(1, passed / (this.windows && t.tall < Infinity ? OPENS : GOES));
     // Fifths and sixths never add up to quite nothing: left at that, it is drawn for one more picture.
     const left = Math.round((t.keep + (t.going ? -step : step)) * 1e4) / 1e4;
     t.keep = Math.min(1, Math.max(0, left));
@@ -399,7 +403,8 @@ export class Openings {
       else v.set(1e6, 1e6, 1);
       // Its shadow stays: the tree is still there.
       shade?.[n]?.set(whole ? 1e6 : v.x, whole ? 1e6 : v.y, whole ? 1 : v.z);
-      if (whole) this.seen.push({ x: t.x, z: t.z, keep: t.keep });
+      if (whole)
+        this.seen.push({ x: t.x, z: t.z, keep: t.keep, window: this.windows && t.tall < Infinity });
     });
   }
 }

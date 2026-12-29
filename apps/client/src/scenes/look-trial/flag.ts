@@ -39,11 +39,11 @@ export const farTrees = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('trees') === 'far';
 
 /**
- * `&trunks=whole`: a tree that hides the player goes altogether. Otherwise it stays, with a window
- * in it round them. For a choice between the two (#412).
+ * `&firs=window`: a young fir that hides the player stays, with a window in it round them, instead
+ * of going altogether as every other tree does. For a choice between the two (#412).
  */
-export const wholeTrees = (search = pageSearch()): boolean =>
-  new URLSearchParams(search).get('trunks') === 'whole';
+export const firWindows = (search = pageSearch()): boolean =>
+  new URLSearchParams(search).get('firs') === 'window';
 
 /** `&shoulder=over`: the camera goes over to the other shoulder for a trunk that comes too near. */
 export const overShoulder = (search = pageSearch()): boolean =>

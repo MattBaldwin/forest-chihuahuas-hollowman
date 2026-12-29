@@ -585,7 +585,7 @@ describe('look trial: trees the camera comes up to', () => {
         const next = Math.sign(left - was);
         if (next && next !== way) {
           // (The camera was put there at first, and what was in the way was gone at once.)
-          if (since > 0) expect(now - since, `${run} ${i}`).toBeGreaterThan(0.29);
+          if (since > 0) expect(now - since, `${run} ${i}`).toBeGreaterThan(0.2);
           [way, since] = [next, now];
           turns++;
         }

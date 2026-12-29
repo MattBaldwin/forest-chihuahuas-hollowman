@@ -29,6 +29,8 @@ export interface Seen {
   x: number;
   z: number;
   keep: number;
+  /** It stays, and only a window round the player opens in it. */
+  window: boolean;
 }
 
 /** One model drawn twice: only its depth, then its colour where that depth is. */
@@ -52,14 +54,12 @@ interface Ghost {
 export class Through {
   readonly root = new Group();
   private readonly plants: Scatter;
-  private readonly window: boolean;
   private readonly ghosts = new Map<string, Ghost>();
   /** Parts nobody uses now, by their geometry. */
   private readonly spare = new Map<BufferGeometry, Part[]>();
 
-  constructor(plants: Scatter, window: boolean) {
+  constructor(plants: Scatter) {
     this.plants = plants;
-    this.window = window;
     this.root.name = 'look-trial-through';
   }
 
@@ -76,12 +76,11 @@ export class Through {
         g.used = true;
         g.keep = s.keep;
         for (const { depth, color } of g.parts) {
-          if (this.window) {
-            const by = smooth(1 - s.keep);
-            opened(depth, HOLE_SWAP + by);
-            opened(color, CLEAR_SWAP + by);
-          }
-          const there = this.window || s.keep > 0;
+          const by = smooth(1 - s.keep);
+          opened(depth, s.window ? HOLE_SWAP + by : 0);
+          opened(color, s.window ? CLEAR_SWAP + by : 0);
+          color.userData.window = s.window;
+          const there = s.window || s.keep > 0;
           color.visible = there;
           depth.visible = true;
           // Gone, it writes nothing, but it still goes first: see `part`.
@@ -146,8 +145,9 @@ export class Through {
     };
     color.onBeforeRender = () => {
       m.blending = CustomBlending;
-      m.blendSrc = this.window ? SrcAlphaFactor : ConstantAlphaFactor;
-      m.blendDst = this.window ? OneMinusSrcAlphaFactor : OneMinusConstantAlphaFactor;
+      const window = color.userData.window as boolean;
+      m.blendSrc = window ? SrcAlphaFactor : ConstantAlphaFactor;
+      m.blendDst = window ? OneMinusSrcAlphaFactor : OneMinusConstantAlphaFactor;
       m.blendAlpha = color.userData.keep as number;
       m.colorWrite = true;
       // Its depth has the leaves' edges already.
