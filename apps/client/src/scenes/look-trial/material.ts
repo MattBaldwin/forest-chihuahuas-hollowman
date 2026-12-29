@@ -666,6 +666,12 @@ const HEART = ((): string => {
     vec4 b = ${leaf('( vLtWorld.yx + 0.5 )')} * ( w.z + w.x ) + ${leaf('( vLtWorld.zx + 0.5 )')} * w.y;
     // Close to the eye it goes before the leaves in front of it do, leaf by leaf.
     if ( ${plainNear() ? 'false && ' : ''}smoothstep( 2.4, 4.9, distance( vLtWorld, cameraPosition ) ) < 0.75 - 0.5 * max( a.a, b.a ) ) discard;
+    // Nor may its bare ball ever show an edge: seen flat, and wherever the leaves before it have
+    // folded away, only what has leaves painted on it is there; of its inside nothing is, close by:
+    // that was a pale sheet with a round rim among the leaves.
+    float off = distance( vLtWorld, cameraPosition );
+    float edgeOn = abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) );
+    if ( ${plainNear() ? 'false && ' : ''}( ( ! gl_FrontFacing && off < 9.0 ) || ( max( a.a, b.a ) < 0.5 && ( edgeOn < 0.14 + 0.5 * ltPatch( vLtWorld * 5.0 ) || off < 7.0 ) ) ) ) discard;
     // Seen from inside, the light comes through it.
     if ( ! gl_FrontFacing ) diffuseColor.rgb *= 1.6;
     diffuseColor.rgb *= 0.5 + 0.9 * max( a.r * smoothstep( 0.3, 0.6, a.a ), 0.75 * b.r * smoothstep( 0.3, 0.6, b.a ) );

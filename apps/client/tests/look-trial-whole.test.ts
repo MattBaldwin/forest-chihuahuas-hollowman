@@ -197,7 +197,8 @@ it.each([
 
 it('keeps the ropes and ties on what people made, however little room there is', () => {
   // As in the game with everyone in view: bodies, ground and sky are drawn besides (triangles).
-  const others = 119_100;
+  // More than elsewhere here, or there would be room enough and nothing to test (below).
+  const others = 135_000;
   const shown = trial as unknown as {
     plants: {
       others: number;
