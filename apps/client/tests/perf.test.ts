@@ -19,6 +19,8 @@ import { resultsText, summarise, type BenchEnvironment } from '../src/engine/per
 import { benchUrl } from '../src/engine/perf/bench-url';
 import {
   benchAtFromSearch,
+  benchStepFromSearch,
+  pathTime,
   benchModeFromSearch,
   standInsFromSearch,
 } from '../src/engine/perf/bench';
@@ -136,6 +138,12 @@ describe('benchmark path', () => {
     expect(benchAtFromSearch('?bench=1')).toBeNull();
     expect(benchAtFromSearch('?benchAt=-3')).toBeNull();
     expect(benchAtFromSearch('?benchAt=')).toBeNull();
+    // `?benchStep=` flies it in fixed steps (#439).
+    expect(benchStepFromSearch('?bench=1&benchStep=1')).toBe(1);
+    for (const q of ['?bench=1', '?benchStep=', '?benchStep=0', '?benchStep=-1', '?benchStep=x'])
+      expect(benchStepFromSearch(q)).toBeNull();
+    expect([0, 1, 2].map((frame) => pathTime(0.5, frame, 99))).toEqual([0, 0.5, 1]);
+    expect(pathTime(null, 7, 3.2)).toBe(3.2);
     expect(benchModeFromSearch('?stats=1')).toBeNull();
     expect(standInsFromSearch('?bench=1', 'path')).toBe(true);
     expect(standInsFromSearch('?bench=views', 'views')).toBe(false);
