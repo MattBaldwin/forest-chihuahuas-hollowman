@@ -11,6 +11,7 @@ import {
   RGBADepthPacking,
   ShaderChunk,
   type Texture,
+  Vector3,
 } from 'three';
 import { plainNear } from './flag';
 import { BOUGH_STEPS } from './builder';
@@ -212,7 +213,7 @@ ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.opens && !o.leaves ? ' attribute vec2 aCard;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; attribute vec2 aCard;' : ''}
 ${o.leaves ? CLEAR : ''}${o.leaves || o.opens ? BOUGH : ''}
-${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
+${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}${o.opens && !o.leaves ? 'varying float vLtRise;' : ''}
 ${o.melts ? 'attribute float aHold;' : ''}
 attribute float aSwap; varying float vLtSwap;
 ${TURNING}
@@ -249,7 +250,7 @@ ${
 vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
 vLtNormal = normalize( mat3( ltModel ) * objectNormal );
 ${o.mossEdge ? 'vLtMossy = fract( sin( dot( ltModel[ 3 ].xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );' : ''}
-${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}
+${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}${o.opens && !o.leaves ? 'vLtRise = aWind > 0.0 ? 9.0 : position.y * length( ltModel[ 1 ].xyz ); // no boughs in its foot' : ''}
 ${
   // A hollow in its side goes with it.
   o.opens
@@ -380,7 +381,10 @@ const CLEAR = /* glsl */ `
 varying float vLtTall;
 float ltClear( vec3 p ) {
   float high = smoothstep( 1.75, 2.1, vLtTall ) * smoothstep( - 2.3, - 1.7, p.y - cameraPosition.y );
-  return mix( 1.0, smoothstep( 2.6, 4.9, distance( p, cameraPosition ) ), high );
+  // What hangs over the lens hides nobody: more of it stays, or whoever stands under an oak looks up
+  // at bare limbs.
+  float over = smoothstep( 0.1, 1.3, p.y - cameraPosition.y );
+  return mix( 1.0, smoothstep( mix( 2.6, 1.5, over ), mix( 4.9, 3.0, over ), distance( p, cameraPosition ) ), high );
 }`;
 /** How much of a conifer's spray at `p` to keep: none at the eye, or across the player's back. */
 const BOUGH = /* glsl */ `
@@ -405,12 +409,17 @@ float ltHeld( mat4 tree, float bough ) {
   float way = mod( code, 32.0 ) * ${((2 * Math.PI) / BOUGH_STEPS.ways).toFixed(6)};
   code = floor( code / 32.0 );
   float len = ( mod( code, 8.0 ) + 1.0 ) * ${BOUGH_STEPS.long.toFixed(3)};
-  float rise = floor( code / 8.0 ) * ${BOUGH_STEPS.slope.toFixed(3)} + ${BOUGH_STEPS.down.toFixed(3)};
+  code = floor( code / 8.0 );
+  bool stout = code > 3.5;
+  float rise = mod( code, 4.0 ) * ${BOUGH_STEPS.slope.toFixed(3)} + ${BOUGH_STEPS.down.toFixed(3)};
   vec3 foot = ( tree * vec4( ltFoot( bough ), 1.0 ) ).xyz;
   vec3 along = mat3( tree ) * ( vec3( cos( way ), rise, sin( way ) ) * len );
   if ( distance( foot, cameraPosition ) > 12.0 ) return 1.0;
   float least = 1.0;
-  for ( int i = 1; i < 6; i ++ ) least = min( least, ltBough( foot + along * 0.2 * float( i ) ) );
+  for ( int i = 1; i < 6; i ++ ) {
+    vec3 at = foot + along * 0.2 * float( i );
+    least = min( least, stout ? smoothstep( 0.35, 0.95, distance( at, cameraPosition ) ) : ltBough( at ) );
+  }
   return smoothstep( 0.45, 0.95, least );
 }`;
 /** How much is left of what stands at `foot`, and of what is rooted against it (`Openings`). */
@@ -718,6 +727,8 @@ float ltDrape( vec2 q ) {
 const CLOTH = /* glsl */ `
   // Pale canvas would be the brightest thing under the moon, brighter than whoever sits in it.
   diffuseColor.rgb *= 1.0 - 0.55 * ( 1.0 - ltDay ) * smoothstep( 0.05, 0.16, min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) ) );
+  // Strong colours go by moonlight: dyed canvas that kept them looked lit from inside.
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.45, 0.5 ) * mix( vec3( dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), diffuseColor.rgb, 0.7 ), ( 1.0 - ltDay ) * smoothstep( 0.1, 0.3, max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) - min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) ) ) );
   float ltPx = length( fwidth( vLtWorld ) );
   if ( vLtUv.y < 50.0 ) {
     vec2 q = vec2( vLtUv.x - ${PEG_UV.toFixed(1)}, vLtUv.y );
@@ -877,6 +888,22 @@ const FINISH = /* glsl */ `
 const GOING = /* glsl */ `if ( vLtKeep >= 0.0 ) outgoingLight *= 0.2 + 0.8 * vLtKeep;
 `;
 
+/**
+ * A fern's frond seen along its leaflets, which lie on each other then, is a bright broken line: it
+ * thins out before that. Seen along its rib it is a frond still.
+ */
+const EDGEWISE = /* glsl */ `
+vec2 ltTight = vec2( length( vec2( dFdx( vLtLeaf.x ), dFdy( vLtLeaf.x ) ) ), length( vec2( dFdx( vLtLeaf.y ), dFdy( vLtLeaf.y ) ) ) );
+if ( vLtLeaf.x > 0.5 && vLtLeaf.y < 0.5 ) diffuseColor.a *= 1.0 - smoothstep( 3.2, 5.2, ltTight.y / max( ltTight.x, 1e-6 ) );`;
+
+/** How `aSwap` marks the foot of a tree that has faded: it stays, and grows clear upwards (`Through`). */
+export const FOOT_SWAP = 9;
+const FOOT = /* glsl */ `
+if ( vLtSwap > 5.0 ) {
+  gl_FragColor.a = 1.0 - smoothstep( 0.35, 1.05, vLtRise );
+  if ( gl_FragColor.a < 0.02 ) discard;
+}`;
+
 /** Extra patches one surface needs (the ground's painted blend). */
 export interface Extra {
   key: string;
@@ -927,7 +954,7 @@ export function trialMaterial(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <map_fragment>',
-        `#include <map_fragment>\n${o.leaves ? 'diffuseColor.a = min( 1.0, diffuseColor.a * ltThin );' : ''}`,
+        `#include <map_fragment>\n${o.leaves ? `diffuseColor.a = min( 1.0, diffuseColor.a * ltThin );${EDGEWISE}` : ''}`,
       )
       .replace('#include <lights_pars_begin>', TORCH_PARS)
       .replace('#include <lights_fragment_begin>', TORCH_LIGHTS)
@@ -941,7 +968,7 @@ ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 varying float vLtSwap;
 ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
-${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
+${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}${o.opens && !o.leaves ? 'varying float vLtRise;' : ''}
 ${PATCHES}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;${o.leaves ? ' uniform float ltThin;' : ''}
 ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
@@ -975,7 +1002,8 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
               `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.45' : '1.0'} ) *`,
             ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
-          '#include <opaque_fragment>',
+          '#include <opaque_fragment>' +
+          (o.opens && !o.leaves ? FOOT : ''),
       );
   };
   const key = JSON.stringify([
@@ -1004,6 +1032,18 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
   // Characters clone their materials to tint them; the trial's keep their own colours.
   m.clone = (() => m) as typeof m.clone;
   m.customProgramCacheKey = () => `look-trial|${key}`;
+  // For a copy of what the forest leaves out (`Through`): the same, but nothing is ever gone.
+  if (o.opens || o.leaves)
+    m.userData.whole = () => {
+      const copy = trialMaterial(options, extra);
+      const compile = copy.onBeforeCompile;
+      copy.onBeforeCompile = (shader, renderer) => {
+        compile.call(copy, shader, renderer);
+        shader.uniforms.ltOpen = { value: T.ltOpen.value.map(() => new Vector3(1e6, 1e6, 1)) };
+      };
+      return copy;
+    };
+  if (o.opens && !o.leaves) m.userData.wood = true;
   return m;
 }
 
@@ -1067,7 +1107,7 @@ export function dappledDepth(leaves: Texture): MeshDepthMaterial {
   Object.defineProperty(m, 'map', { get: () => leaves, set: () => {} });
   Object.defineProperty(m, 'alphaTest', { get: () => 0.5, set: () => {} });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltOpen });
+    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltShadeless });
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',

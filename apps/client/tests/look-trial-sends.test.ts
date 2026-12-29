@@ -34,7 +34,6 @@ class Card {
       if (!mine) {
         this.has.set(a, { data: array.slice(), version: a.version });
         this.created++;
-        (a as BufferAttribute).onUploadCallback();
       } else if (mine.version !== a.version) {
         expect(a.updateRanges.length).toBeGreaterThan(0);
         for (const { start, count } of a.updateRanges) {
@@ -153,42 +152,66 @@ it('put somewhere else, sends it over a few pictures and not all at once', () =>
   }
 });
 
-it('hands every list over with the first picture, also those with nothing in them yet', () => {
+/** A crop of 500 things, somewhere in front of a camera at the origin. */
+function thicket(name: string) {
+  const rng = createRng(name);
   const n = 500;
-  const rng = createRng('sends/first');
   const matrices = new Float32Array(n * 16);
-  // All of it is behind the player who starts, so nothing at all is listed.
   for (let i = 0; i < n; i++)
     new Matrix4()
-      .makeTranslation(rng.float(-10, 10), 0, rng.float(60, 90))
+      .makeTranslation(rng.float(-10, 10), 0, rng.float(-60, -2))
       .toArray(matrices, i * 16);
-  const scatter = new Scatter(1, 0);
-  scatter.add({
-    material: new MeshBasicMaterial(),
-    levels: [8, 60].map((until) => ({ geometry: new BoxGeometry(0.2, 1, 0.2), until })),
+  const material = new MeshBasicMaterial();
+  material.userData.whole = () => material;
+  return {
+    material,
+    levels: [8, 20, 60].map((until) => ({ geometry: new BoxGeometry(0.2, 1, 0.2), until })),
     matrices,
-    colors: new Float32Array(n * 3).fill(1),
+    colors: Float32Array.from({ length: n * 3 }, () => rng.next()),
     cell: 3,
     reach: 1,
-  });
-  const card = new Card();
-  const camera = new PerspectiveCamera(60, 1, 0.1, 200);
-  const meshes = scatter.root.children as InstancedMesh[];
-  const frame = (z: number, now: number) => {
-    camera.position.set(0, 1.6, z);
-    camera.updateMatrixWorld();
-    scatter.update(camera, now);
-    const before = card.created;
-    for (const m of meshes) if (m.visible) card.draw(m);
-    return card.created - before;
   };
-  expect(frame(0, 0)).toBeGreaterThan(0);
-  expect(meshes.map((m) => [m.count, m.visible])).toEqual(meshes.map(() => [0, false]));
-  // On the way through the wood nothing is new to the card any more.
-  let shown = 0;
-  for (let i = 1; i < 120; i++) {
-    expect(frame(i, i / 30)).toBe(0);
-    shown = Math.max(shown, meshes.filter((m) => m.count).length);
+}
+
+it('has all that is near in its lists before the first picture, and owes nothing after it', () => {
+  const scatter = new Scatter(1, 0);
+  for (let kind = 0; kind < 30; kind++) scatter.add(thicket(`sends/start${kind}`));
+  const camera = new PerspectiveCamera(60, 1, 0.1, 200);
+  camera.position.set(0, 1.6, 0);
+  camera.updateMatrixWorld();
+  scatter.update(camera, 0);
+  const meshes = scatter.root.children as InstancedMesh[];
+  // The warm-up sends every list whole, also the empty and hidden ones, just as it stands now.
+  const card = new Card();
+  for (const m of meshes) card.draw(m);
+  expect(card.created).toBe(meshes.length * 2);
+  expect(meshes.reduce((sum, m) => sum + m.count, 0)).toBeGreaterThan(3000);
+  for (let i = 1; i < 5; i++) {
+    scatter.update(camera, i / 30);
+    for (const m of meshes) card.draw(m);
   }
-  expect(shown).toBe(2);
+  expect([scatter.owed, card.sent]).toEqual([0, 0]);
+});
+
+it('gives a tree that fades the place and the tint its list has', () => {
+  const scatter = new Scatter(1, 0);
+  scatter.add(thicket('sends/fades'));
+  const camera = new PerspectiveCamera(60, 1, 0.1, 200);
+  camera.position.set(0, 1.6, 0);
+  camera.updateMatrixWorld();
+  scatter.update(camera, 0);
+  let compared = 0;
+  for (const m of scatter.root.children as InstancedMesh[])
+    for (let k = 0; k < m.count; k += 7) {
+      const part = (a: InstancedMesh['instanceMatrix'], size: number) =>
+        Array.from({ length: size }, (_, i) => a.getComponent(k, i));
+      const place = part(m.instanceMatrix, 16);
+      const found = scatter
+        .standing(place[12]!, place[14]!)
+        .find((t) => t.matrix[12] === place[12] && t.matrix[14] === place[14])!;
+      expect([...found.matrix]).toEqual(place);
+      expect([...found.color]).toEqual(part(m.instanceColor!, 3));
+      compared++;
+    }
+  expect(compared).toBeGreaterThan(20);
 });

@@ -16,6 +16,7 @@ import {
   Vector2,
   Vector3,
 } from 'three';
+import { TRUNK_REACH } from './openings';
 
 /** One model of a plant or stone, drawn up to `until` metres from the camera. */
 export interface Level {
@@ -148,6 +149,8 @@ interface Cell {
 }
 interface Row {
   crop: Crop;
+  /** Whether it can go with the tree it stands at (`standing`). */
+  goes: boolean;
   cells: Cell[];
   meshes: InstancedMesh[];
   casters: InstancedMesh[];
@@ -316,7 +319,6 @@ export class Scatter {
       m.instanceColor = part(3, PLACE);
       m.geometry.setAttribute('aSwap', new InstancedBufferAttribute(new Float32Array(n), 1));
       m.receiveShadow = true;
-      list.onUpload(() => arrived(m, m.count));
       return m;
     });
     const casters = (this.shadowReach > 0 ? (crop.casters ?? []) : []).map((c) => {
@@ -324,7 +326,6 @@ export class Scatter {
       // Apart: as someone walks, how strong a shadow is changes far more often than where it is.
       m.instanceMatrix = new InstancedBufferAttribute(new Float32Array(n * PLACE), PLACE);
       m.instanceColor = new InstancedBufferAttribute(new Float32Array(n * 3), 3);
-      m.instanceMatrix.onUpload(() => arrived(m, m.userData.casting as number));
       m.castShadow = true;
       if (c.depth) m.customDepthMaterial = c.depth;
       // Empty except while a shadow map is drawn, so the picture never shows the stand-in.
@@ -345,6 +346,7 @@ export class Scatter {
     }
     this.rows.push({
       crop,
+      goes: goes(crop),
       cells: list,
       meshes,
       casters,
@@ -386,7 +388,7 @@ export class Scatter {
     const moved = this.eye.distanceTo(this.to.setFromMatrixPosition(camera.matrixWorld));
     this.eye.copy(this.to);
     const put = moved >= JUMP;
-    // The very first time nobody is looking yet: all of it goes at once, behind the loading screen.
+    // The very first time nobody is looking yet: all is listed, and the warm-up sends it in steps.
     const first = moved === Infinity;
     if (put || joined || this.eye.distanceTo(this.asked) > STRIDE) {
       this.asked.copy(this.eye);
@@ -429,6 +431,34 @@ export class Scatter {
   private readonly jobs: { row: Row; shadows: boolean; first: number }[] = [];
   /** Lists that still have to be sent, for want of room in the last picture (`SENDS`). */
   owed = 0;
+
+  /**
+   * What stands at a spot and goes with the tree there, crown and roots: the model each is drawn
+   * with now.
+   */
+  standing(
+    x: number,
+    z: number,
+  ): { geometry: BufferGeometry; material: Material; matrix: Float32Array; color: Float32Array }[] {
+    return this.rows.flatMap(({ crop, goes, cells: list }) => {
+      if (!goes) return [];
+      return list.flatMap((c) => {
+        if (Math.hypot(c.sphere.center.x - x, c.sphere.center.z - z) > crop.cell * 2 + TRUNK_REACH)
+          return [];
+        const level = crop.levels[c.shown < 0 ? 0 : c.shown]!;
+        const out = [];
+        for (let k = c.start; k < c.start + c.count; k++) {
+          const m = crop.matrices.subarray(k * 16, k * 16 + 16);
+          if (Math.hypot(m[12]! - x, m[14]! - z) >= TRUNK_REACH) continue;
+          const color = crop.colors.subarray(k * 3, k * 3 + 3);
+          const material = level.material ?? crop.material;
+          out.push({ geometry: level.geometry, material, matrix: m, color });
+        }
+        return out;
+      });
+    });
+  }
+
   private readonly shaded = new Vector3(Infinity, 0, 0);
   private goal = 1;
   private waiting = 0;
@@ -480,7 +510,7 @@ export class Scatter {
         const d = this.away(c.sphere.center);
         // Once for the sun or moon, and near the camera again for the flashlight.
         if (shadow) {
-          const lamp = d - Math.min(c.sphere.radius, crop.cell) < LAMP_REACH;
+          const lamp = this.close(crop, c) < LAMP_REACH;
           c.cast = lamp ? 2 : +this.casts(crop, c, true);
           sum += shadow * c.count * (this.lamp ? c.cast : Math.min(1, c.cast));
         }
@@ -600,9 +630,9 @@ export class Scatter {
     return Math.sqrt(x * x + z * z);
   }
 
-  /** From the camera to the nearest thing of a cell (m), about. */
-  private close({ cell }: Crop, { sphere }: Cell): number {
-    return this.away(sphere.center) - Math.min(sphere.radius, cell);
+  /** From the camera to the nearest thing of a cell that casts (m), about: a tower is tall, not wide. */
+  private close({ cell }: Crop, { sphere, wide }: Cell): number {
+    return this.away(sphere.center) - Math.min(sphere.radius, cell, wide);
   }
 
   /** Where a cell's shadow ends, level with its foot or a little below. */
@@ -715,7 +745,7 @@ export class Scatter {
     for (const m of casters) {
       m.userData.casting = at;
       m.userData.near = near;
-      m.visible = at > 0 || !sent.has(m);
+      m.visible = at > 0;
     }
     return casters;
   }
@@ -777,7 +807,7 @@ export class Scatter {
       if (c.done < 1) put(c, c.old, -share - (c.shown < 0 ? 1 : 0));
     }
     meshes.forEach((m, i) => {
-      m.visible = m.count > 0 || !sent.has(m);
+      m.visible = m.count > 0;
       if (this.nearFirst && m.count > 0) {
         // Where the middle one stands: a list may reach from the feet to the far trees.
         const d = this.away(listed[i]![listed[i]!.length >> 1]!.sphere.center);
@@ -786,6 +816,15 @@ export class Scatter {
     });
     return meshes;
   }
+}
+
+/** Whether it is drawn with a material that leaves out what has gone, and has a part that does. */
+function goes({ material, levels }: Crop): boolean {
+  if (!material.userData.whole) return false;
+  if (!(material as { map?: unknown }).map) return true;
+  // Of leaves only cards go; tufts at a trunk's foot stay.
+  const cards = levels[0]!.geometry.getAttribute('aCard');
+  return !!cards && (cards.array as Float32Array).some((v) => v !== 0);
 }
 
 /** How much is left of a shadow that is only cast within `reach`, at `d` metres. */
@@ -839,18 +878,6 @@ function shared(g: BufferGeometry): BufferGeometry {
 /** One model's triangles. */
 export function triangles(g: BufferGeometry): number {
   return (g.getIndex()?.count ?? g.getAttribute('position').count) / 3;
-}
-
-/**
- * Whose lists and model the graphics card has. Three.js only sends them once something is in them
- * and in view, and then whole: 4 MB in one picture on a walk round the camp (#444). So each is
- * drawn empty until they are there, which is behind the loading screen.
- */
-const sent = new WeakSet<InstancedMesh>();
-function arrived(m: InstancedMesh, count: number): void {
-  if (sent.has(m)) return;
-  sent.add(m);
-  m.visible = count > 0;
 }
 
 /** The instances (from, to) of each list that differ from what the graphics card has. */

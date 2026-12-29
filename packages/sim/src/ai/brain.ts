@@ -111,6 +111,13 @@ export interface Brain {
   watched: boolean;
   /** What it flees from: a threat's position, or the light's brightest side. */
   fleeFrom: PathPoint | null;
+  /** Which way of the fan round "straight away" its flight tries now (#393), from 0. */
+  fleeTry: number;
+  /** Cornered, it does not flee again before this tick (#393). */
+  fleeAgainAt: number;
+  /** When its flight is next checked for ground gained, and how far from the threat it was (#393). */
+  fleeCheckAt: number;
+  fleeCheckAway: number;
   /** A `GUARDED` one fights this foe (it hit it, or ignored a warning) until `provokedUntil`. */
   provokedBy: number | null;
   provokedUntil: number;

@@ -35,8 +35,8 @@ export interface ShaderWarmUpOptions {
    */
   pause?: () => Promise<void>;
   /**
-   * Also send every mesh's shape to the graphics card (#412), a megabyte or so a step: otherwise
-   * each goes up in the middle of play, when it first comes into view.
+   * Also send every mesh's shape to the graphics card (#412), a megabyte or so a step, and before
+   * `renderFrame`: otherwise each goes up in the middle of play, when it first comes into view.
    */
   shapes?: boolean;
 }
@@ -186,7 +186,7 @@ export interface ShaderWarmUpResult {
   compiled: number;
   /** Textures uploaded before the frame. */
   textures: number;
-  /** Bytes of the shapes sent after it (`shapes`). */
+  /** Bytes of the shapes sent before it (`shapes`). */
   shapes: number;
   ms: number;
 }
@@ -269,11 +269,10 @@ export async function warmShaders(
       renderer.initTexture(texture);
       await pause();
     }
-    options.renderFrame?.();
-    if (options.shapes) {
-      await pause();
+    // Before the frame: that would send all it draws in one go, tens of megabytes of plants.
+    if (options.shapes)
       shapes = await sendShapes(renderer, scene, camera, options.target ?? null, pause);
-    }
+    options.renderFrame?.();
   } finally {
     for (const o of extras) scene.remove(o);
   }

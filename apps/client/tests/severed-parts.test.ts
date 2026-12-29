@@ -54,3 +54,52 @@ describe('a severed head', () => {
     expect(left.getSize(new Vector3()).length(), 'hair left on the body (m)').toBeLessThan(0.001);
   });
 });
+
+describe('a severed piece and its programs (#353)', () => {
+  it.each(['Head', 'UpperArm.L'])(
+    'cut at %s, is drawn by its body’s own programs, and skinning moves nothing',
+    async (at) => {
+      const rig = await loadRealRig('MASCULINE');
+      const view = new CharacterView(
+        PLAYER_RIGS.MASCULINE,
+        rig.source,
+        rig.clips,
+        undefined,
+        rig.combatClips,
+      );
+      const scene = new Scene();
+      scene.add(view.root);
+      for (let i = 0; i < 5; i++) view.update(IDLE, 0.1);
+      // A program is fixed by the material and whether the mesh is skinned: each mesh of the
+      // piece must match a mesh the body draws on both counts.
+      const drawn = new Set<string>();
+      const key = (m: unknown, skinned: boolean) =>
+        `${(Array.isArray(m) ? m : [m]).map((x) => (x as { uuid: string }).uuid).join('+')}:${skinned}`;
+      view.body.traverse((o) => {
+        const mesh = o as SkinnedMesh;
+        if (mesh.isMesh) drawn.add(key(mesh.material, mesh.isSkinnedMesh === true));
+      });
+      const piece = buildSeveredPiece(view.body, findBone(view.body, at)!)!;
+      scene.add(piece);
+      piece.position.x += 3;
+      piece.rotation.y = 1;
+      scene.updateMatrixWorld(true);
+      let skinned = 0;
+      piece.traverse((o) => {
+        const mesh = o as SkinnedMesh;
+        if (!mesh.isMesh) return;
+        expect(drawn.has(key(mesh.material, mesh.isSkinnedMesh === true)), mesh.name).toBe(true);
+        if (!mesh.isSkinnedMesh) return;
+        skinned++;
+        // Skinned to the still bone, a vertex stays where it was baked, wherever the piece goes.
+        const position = mesh.geometry.getAttribute('position');
+        for (const i of [0, Math.floor(position.count / 2), position.count - 1]) {
+          const baked = new Vector3().fromBufferAttribute(position, i);
+          const moved = mesh.applyBoneTransform(i, new Vector3().copy(baked));
+          expect(moved.distanceTo(baked)).toBeLessThan(1e-6);
+        }
+      });
+      expect(skinned).toBeGreaterThan(0);
+    },
+  );
+});

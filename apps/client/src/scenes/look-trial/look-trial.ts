@@ -22,7 +22,6 @@ import {
   type MeshStandardMaterial,
   type InstancedMesh,
   type Object3D,
-  type PointLight,
   type SpotLight,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -68,6 +67,7 @@ import {
   STAND_OFF,
 } from './boom';
 import { type Hold, Openings, UPRIGHT } from './openings';
+import { Through } from './through';
 import {
   broadleaf,
   clover,
@@ -90,7 +90,7 @@ import {
 } from './plants';
 import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
-import { grove, type Tree, GIRTH } from './grove';
+import { grove, type Tree, GIRTH, HIDES } from './grove';
 import { Spots } from './near';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
@@ -253,7 +253,8 @@ export class LookTrial {
     T.ltShade.value = moonShadowExtent + 10;
     this.player = player;
     this.root.name = 'look-trial';
-    this.root.add(this.plants.root);
+    this.through = new Through(this.plants);
+    this.root.add(this.plants.root, this.through.root);
     // Low has no shader program to spare: it keeps the game's own cone.
     if (quality.level !== 'LOW') {
       this.air = new LitAir();
@@ -590,6 +591,8 @@ export class LookTrial {
       flat?: boolean;
       /** It covers the ground: the last few metres before the camera are never squeezed. */
       cover?: boolean;
+      /** Fewer of those metres, for what looks the same from there in its second model. */
+      floor?: number;
       second?: number;
       stays?: boolean;
     } = {},
@@ -624,11 +627,11 @@ export class LookTrial {
       colors.set(p.trunk ?? [1 + k * 0.7, 1 + k * 0.25, 1 - k * 0.35], i * 3);
     });
     const { sink: _sink, tilt: _tilt, flat: _flat, cover, cell = 3, reach = 1.2, ...rest } = o;
-    const floor = cover ? Math.min(this.feet, levels[0]!.until) : undefined;
+    const floor = cover ? Math.min(this.feet, levels[0]!.until, o.floor ?? Infinity) : undefined;
     const { opaque } = this;
     if (opaque && material === opaque.from)
       levels = levels.map((l) => (isSolid(l.geometry) ? { ...l, material: opaque.to } : l));
-    this.plants.add({ material, levels, matrices, colors, cell, reach, floor, ...rest });
+    this.plants.add({ material, levels, matrices, colors, cell, reach, ...rest, floor });
   }
 
   /** Draws what is close first and the ground last. May change at any time, for speed tests. */
@@ -699,7 +702,7 @@ export class LookTrial {
     const all = grove();
     for (const t of all) {
       kinds[t.kind]!.at.push(t);
-      this.openings.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
+      this.openings.tree(t.x, t.z, HIDES[t.kind]! * t.size);
     }
     for (const k of kinds) {
       yield;
@@ -722,7 +725,7 @@ export class LookTrial {
         ...o,
         casters: [
           {
-            geometry: solid(models[1]!.trunk ?? models[1]!.wood),
+            geometry: solid(models[2]!.trunk ?? models[2]!.wood),
             material: k.wood,
             depth: this.gaps,
           },
@@ -784,6 +787,7 @@ export class LookTrial {
     this.trunks = all;
   }
 
+  private readonly through: Through;
   private readonly mounds: Mound[] = [];
   private readonly poles: Block[] = [];
   private readonly openings = new Openings();
@@ -1309,9 +1313,10 @@ export class LookTrial {
           tilt: 0.5,
           cover: true,
           casters: [this.low(fern(`fern${i}`, 0.95, FERN, 2), leaves)],
-          castWithin: 13,
+          castWithin: 10,
           // Plainer yet, its leaves are single blades: a star.
           second: this.feet === FEET.low ? 6 : 14,
+          floor: 7,
           stays: true,
         },
       ),
@@ -1329,9 +1334,10 @@ export class LookTrial {
       {
         tilt: 0.7,
         cover: true,
+        floor: 4.5,
         stays: true,
-        casters: [this.low(rosette('hosta', 0.52, HOSTA, 3, true), leaves)],
-        castWithin: 12,
+        casters: [this.low(rosette('hosta', 0.52, HOSTA, 2, true), leaves)],
+        castWithin: 10,
       },
     );
 
@@ -1377,7 +1383,7 @@ export class LookTrial {
           [8, 30],
         ),
         at,
-        { cover: true },
+        { cover: true, floor: 4.5 },
       ),
     );
 
@@ -1431,7 +1437,7 @@ export class LookTrial {
     split(outside(down, 0.1), 2).forEach((at, i) =>
       this.scatter(
         leaves,
-        this.levels((d) => fallen(`fallen${i}`, 7 + i * 4, 0.36, FALLEN, d), [7, 26]),
+        this.levels((d) => fallen(`fallen${i}`, 7 + i * 4, 0.36, FALLEN, d), [4.5, 26]),
         at,
         { tilt: 1, cover: true },
       ),
@@ -1561,7 +1567,7 @@ export class LookTrial {
 
   /** The trunks that count for the shoulder. */
   private stems(): Block[] {
-    // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
+    // The camera doesn't swing round a young tree: it fades with its needles (`Openings`).
     const trunks = this.trunks
       .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
       .filter((t) => t.r > 0.12);
@@ -1719,12 +1725,14 @@ export class LookTrial {
         follows ? T.ltWho.value : undefined,
         halfAcross(camera),
         foe && follows ? scratchFoe.set(foe.x, drawnHeight(foe.x, foe.z) + 1.1, foe.z) : null,
+        T.ltShadeless.value,
       );
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
       this.plants.others = this.others(camera.position);
     }
     this.plants.update(camera, T.ltTime.value);
+    this.through.update(this.openings.seen, camera.position);
   }
   private counted = Infinity;
 
@@ -1741,8 +1749,11 @@ export class LookTrial {
     const visit = (o: Object3D) => {
       if (!o.visible || o === this.plants.root) return;
       const { geometry, isInstancedMesh, count } = o as InstancedMesh;
-      const { isSpotLight, isPointLight } = o as SpotLight & PointLight;
-      if ((isSpotLight || isPointLight) && o.castShadow) this.plants.lamp = this.shadows;
+      const light = o as SpotLight;
+      // A lamp that is out draws no shadows (`scene-lighting`): nothing then counts for it. A fire's
+      // shadows, six pictures of them, are of people only: no plant is in them.
+      if (light.isSpotLight && light.castShadow && light.shadow.autoUpdate)
+        this.plants.lamp = this.shadows;
       if ((o as Mesh).isMesh && geometry && o.layers.mask) {
         const n = isInstancedMesh ? count : 1;
         const all = triangles(geometry);
@@ -1751,10 +1762,12 @@ export class LookTrial {
         const cost = own * n;
         const shadow = (geometry.userData.full ? all - own : own) * n;
         if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+        // Many of a kind in one mesh are left out together, if anything has said how far they reach.
+        const group = isInstancedMesh ? (o as InstancedMesh).boundingSphere : null;
+        const sphere = (group ?? geometry.boundingSphere!).clone().applyMatrix4(o.matrixWorld);
         // Limbs reach out of the shape a body was made in.
-        const sphere = geometry.boundingSphere!.clone().applyMatrix4(o.matrixWorld);
-        sphere.radius *= 1.3;
-        const culled = o.frustumCulled && !isInstancedMesh;
+        if (!group) sphere.radius *= 1.3;
+        const culled = o.frustumCulled && (!isInstancedMesh || !!group);
         if (culled) this.plants.apart.push({ sphere, cost });
         else sum += cost;
         const reached = !culled || sphere.distanceToPoint(eye) < T.ltShade.value;

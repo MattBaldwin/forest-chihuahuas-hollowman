@@ -365,6 +365,38 @@ describe('WorkerTransport', () => {
     expect(crashed.terminated).toBe(true);
   });
 
+  it('in a held batch, a message that throws is reported and the rest are still handled (#406)', async () => {
+    const worker = new FakeWorker();
+    const transport = new WorkerTransport(worker, options);
+    await transport.connect();
+    const heard: number[] = [];
+    transport.onEvent((m) => {
+      if (m.events.length === 2) throw new Error('bad message');
+      heard.push(m.events.length);
+    });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // Each message told apart by how many events it carries.
+    const events = (count: number) =>
+      ({
+        type: 'SERVER',
+        gameId: worker.gameId,
+        message: {
+          type: 'EVENTS',
+          events: Array.from({ length: count }, () => ({ type: 'PHASE_SYNC', tick: 1 })),
+        },
+      }) as FromWorker;
+    worker.emit({
+      type: 'BATCH',
+      gameId: worker.gameId,
+      messages: [events(1), events(2), events(3)],
+    } as FromWorker);
+    await vi.waitFor(() => expect(heard).toEqual([1, 3]));
+    expect(errors).toHaveBeenCalledTimes(1);
+    expect(String(errors.mock.calls[0]?.[0])).toContain('bad message');
+    errors.mockRestore();
+    transport.disconnect();
+  });
+
   it('rejects connect when the worker fails, and reports later failures as disconnects', async () => {
     const worker = new FakeWorker();
     worker.postMessage = (m) => {
