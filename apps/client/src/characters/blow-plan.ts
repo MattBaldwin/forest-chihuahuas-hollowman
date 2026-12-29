@@ -64,6 +64,12 @@ export interface BlowPlan {
   readonly comes: -1 | 0 | 1;
   /** The foot that comes through with it: 0 the left, 1 the right. */
   readonly foot: 0 | 1;
+  /** The step goes this much further out than the hips do (m). */
+  readonly strides?: number;
+  /** The hips go in no nearer than for an arm bent to this (a share of its length). */
+  readonly bent?: number;
+  /** The stick points up by so much as it lands (degrees): seen from behind it stands beside the head. */
+  readonly rises?: number;
 }
 
 /** Ready: the left foot in front, the stick up before the right shoulder. */
@@ -214,10 +220,13 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
   },
   backhand: {
     comes: -1,
-    foot: 0,
+    foot: 1,
+    strides: 0.2,
+    bent: 0.86,
+    rises: 26,
     keys: [
       {
-        t: -0.17,
+        t: -0.2,
         hips: 48,
         ahead: 0.05,
         aside: 0,
@@ -239,11 +248,11 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
         leftElbow: 40,
       },
       {
-        t: -0.1,
+        t: -0.125,
         hips: 26,
-        ahead: 0.08,
+        ahead: 0.12,
         aside: 0,
-        down: 0.21,
+        down: 0.2,
         chest: 80,
         lean: 24,
         tilt: -4,
@@ -261,11 +270,11 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
         leftElbow: 30,
       },
       {
-        t: -0.05,
+        t: -0.06,
         hips: -4,
-        ahead: 0.14,
-        aside: 0,
-        down: 0.2,
+        ahead: 0.22,
+        aside: -0.05,
+        down: 0.23,
         chest: 36,
         lean: 30,
         tilt: -10,
@@ -285,17 +294,17 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
       {
         t: 0,
         hips: -14,
-        ahead: 0.2,
-        aside: 0,
-        down: 0.19,
+        ahead: 0.3,
+        aside: -0.09,
+        down: 0.23,
         chest: -20,
-        lean: 36,
+        lean: 34,
         tilt: -15,
         armRound: 28,
-        armUp: 8,
+        armUp: -6,
         armOut: 0.86,
         stickRound: 46,
-        stickUp: 4,
+        stickUp: 26,
         leftRound: 50,
         leftUp: -51,
         leftOut: 0.69,
@@ -307,17 +316,17 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
       {
         t: 0.05,
         hips: -22,
-        ahead: 0.2,
-        aside: 0,
-        down: 0.19,
+        ahead: 0.3,
+        aside: -0.09,
+        down: 0.22,
         chest: -52,
         lean: 34,
         tilt: -16,
         armRound: -8,
-        armUp: 18,
+        armUp: 8,
         armOut: 0.92,
         stickRound: 8,
-        stickUp: 14,
+        stickUp: 24,
         leftRound: 92,
         leftUp: -44,
         leftOut: 0.7,
@@ -329,9 +338,9 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
       {
         t: 0.12,
         hips: -26,
-        ahead: 0.17,
-        aside: 0,
-        down: 0.18,
+        ahead: 0.24,
+        aside: -0.06,
+        down: 0.2,
         chest: -68,
         lean: 27,
         tilt: -18,
@@ -355,7 +364,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
     foot: 1,
     keys: [
       {
-        t: -0.18,
+        t: -0.2,
         hips: -32,
         ahead: 0.06,
         aside: 0,
@@ -377,7 +386,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
         leftElbow: 90,
       },
       {
-        t: -0.1,
+        t: -0.12,
         hips: -10,
         ahead: 0.02,
         aside: 0,
@@ -399,7 +408,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
         leftElbow: 75,
       },
       {
-        t: -0.05,
+        t: -0.06,
         hips: 11,
         ahead: 0.04,
         aside: 0,
