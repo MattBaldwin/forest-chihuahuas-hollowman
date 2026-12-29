@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hugWidth } from '../src/ui/guide/hug-words';
+import { hugWidth, lineCount } from '../src/ui/guide/hug-words';
 
 /*
  * #397 blind review, rule 6: the one-line upright guide card had 36 image px of side space on the
@@ -28,5 +28,24 @@ describe('the guide card ends at its words (#397 blind review, rule 6)', () => {
     expect(hugWidth(CARD, PAD, [{ right: 353.5, width: 300 }])).toBeNull();
     expect(hugWidth(CARD, PAD, [])).toBeNull();
     expect(hugWidth({ width: 0, right: 0 }, PAD, [{ right: 10, width: 10 }])).toBeNull();
+  });
+});
+
+describe('lineCount', () => {
+  it('counts the lines the rects lie on (one rect per inline piece, same top on one line)', () => {
+    expect(lineCount([])).toBe(0);
+    expect(
+      lineCount([
+        { top: 10, width: 40 },
+        { top: 10.5, width: 20 },
+      ]),
+    ).toBe(1);
+    expect(
+      lineCount([
+        { top: 10, width: 40 },
+        { top: 28, width: 30 },
+        { top: 28, width: 0 },
+      ]),
+    ).toBe(2);
   });
 });

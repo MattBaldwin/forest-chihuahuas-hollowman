@@ -16,3 +16,13 @@ export function hugWidth(
   const spare = card.right - paddingRight - end;
   return spare > 1 ? Math.ceil(card.width - spare) : null;
 }
+
+/** How many lines a text's client rects lie on (rects on one line share its top, to a pixel). */
+export function lineCount(rects: readonly { top: number; width: number }[]): number {
+  const tops: number[] = [];
+  for (const r of rects) {
+    if (r.width <= 0) continue;
+    if (!tops.some((t) => Math.abs(t - r.top) < 2)) tops.push(r.top);
+  }
+  return tops.length;
+}
