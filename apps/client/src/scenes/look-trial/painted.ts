@@ -13,6 +13,8 @@ import { type Extra, type SurfaceOptions, trialMaterial } from './material';
 export interface Paint {
   color: Texture;
   relief: Texture;
+  /** A scan's: its rows run from the top, so its relief's green points the other way. */
+  topFirst?: boolean;
 }
 
 let shared: KTX2Loader | null = null;
@@ -195,11 +197,11 @@ export function paintedMaterial(
     key: 'painted',
     vertexPars: '\nvarying vec2 vPaint;\n',
     vertexMain: 'vPaint = uv;\n',
-    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform float ltEdge; uniform sampler2D ltRelief; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; uniform float ltHair; float ltLocks = 0.0; vec3 ltEye;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform float ltEdge; uniform sampler2D ltRelief; uniform float ltGreen; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; uniform float ltHair; float ltLocks = 0.0; vec3 ltEye;\n',
     // The relief is tangent space. The frame comes from the texture's own direction on screen.
     tint: /* glsl */ `
   ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
-  diffuseColor.rgb = texture2D( ltPaint, vPaint, 0.8 - 1.3 * ltNear ).rgb;
+  diffuseColor.rgb *= texture2D( ltPaint, vPaint, 0.8 - 1.3 * ltNear ).rgb;
   // Locks of red hair are thinner than a pixel at their edges: lit there, they sparkle by day.
   float ltHue = diffuseColor.g / max( diffuseColor.r, 0.001 );
   ltLocks = ltHair * ltDay * smoothstep( 0.05, 0.11, ltHue ) * ( 1.0 - smoothstep( 0.28, 0.4, ltHue ) );
@@ -218,7 +220,7 @@ export function paintedMaterial(
   }
   {
     vec3 relief = texture2D( ltRelief, vPaint, - 0.5 ).xyz * 2.0 - 1.0;
-    relief.xy *= ltNear;
+    relief.xy *= vec2( ltNear, ltNear * ltGreen );
     vec3 px = dFdx( vLtWorld ); vec3 py = dFdy( vLtWorld );
     vec2 ux = dFdx( vPaint ); vec2 uy = dFdy( vPaint );
     vec3 a = cross( py, ltN ); vec3 b = cross( ltN, px );
@@ -231,6 +233,7 @@ export function paintedMaterial(
       ltPaint: { value: paint.color },
       ltEdge: { value: options.rim ?? 0.8 },
       ltRelief: { value: paint.relief },
+      ltGreen: { value: paint.topFirst ? -1 : 1 },
       ltFine: { value: fine },
       ltHair: { value: hair },
       ltEyeA: { value: shine.eyes[0] },
