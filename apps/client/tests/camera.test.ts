@@ -451,7 +451,7 @@ describe('ThirdPersonCamera going down into a crouch and up again (#326)', () =>
     for (let i = 0; i < 120; i++) cam.update(at, 1 / 30);
     return Array.from(
       { length: 75 },
-      (_, i) => cam.update({ ...at, crouched: i > 4 && i < 35 }, 1 / 30).y,
+      (_, i) => cam.update({ ...at, low: i > 4 && i < 35 ? 8 : 0 }, 1 / 30).y,
     );
   }
 
@@ -468,4 +468,38 @@ describe('ThirdPersonCamera going down into a crouch and up again (#326)', () =>
     expect(Math.min(...y)).toBeGreaterThan(down - 1e-3);
     expect(Math.max(...y)).toBeLessThan(up + 1e-3);
   });
+
+  it.each([
+    [390 / 844, 844],
+    [844 / 390, 390],
+  ])(
+    'comes up with the body: the head never goes far up the screen first (aspect %f)',
+    (aspect, tall) => {
+      // The drawn head over the ground, 30 pictures a second, from the film of #438.
+      const head = [
+        0.92, 0.92, 1.05, 1.14, 1.22, 1.31, 1.36, 1.35, 1.33, 1.32, 1.32, 1.32, 1.32, 1.32, 1.33,
+        1.36,
+      ];
+      const cam = new ThirdPersonCamera();
+      cam.setAspect(aspect);
+      const at = {
+        focus: { x: 0, y: 0, z: 0 },
+        yaw: 0,
+        pitch: -0.1,
+        aiming: false,
+        side: 1,
+      } as const;
+      for (let i = 0; i < 120; i++) cam.update({ ...at, low: 8 }, 1 / 30);
+      const seen = Array.from({ length: 45 }, (_, i) => {
+        // The rules raise them over a quarter of a second, and the body shows it a picture later.
+        cam.update({ ...at, low: Math.max(0, 8 - i) }, 1 / 30);
+        cam.camera.updateMatrixWorld(true);
+        const y = head[Math.min(i, head.length - 1)]!;
+        return ((1 - new Vector3(0, y, -0.2).project(cam.camera).y) / 2) * tall;
+      });
+      // It ends further down the screen. It went 41 px (sideways 36) the other way first.
+      expect(seen.at(-1)!).toBeGreaterThan(seen[0]!);
+      expect(seen[0]! - Math.min(...seen)).toBeLessThan(10);
+    },
+  );
 });
