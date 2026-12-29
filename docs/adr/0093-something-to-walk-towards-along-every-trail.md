@@ -36,6 +36,10 @@ view. Exploring is one of the three things the owner wants to test.
   within 90 m of a trail, finds included. No trunk, rock that blocks or cover over 1 m across
   stands within 2 m of a lane. The way to a find and the view of a site from the path are both
   clear.
+- **Trodden ground.** The small undergrowth (the carpet) thins over a find's whole footprint and
+  0.6 m round it, as it already does inside bigger sites. Without it, a find stood in more ferns
+  than the forest round it (1.3 times as many a square metre) and its low parts (a cold fire pit,
+  a teddy bear) were lost from the path.
 - **Kinds (agent's choice).**
   - `poi.trail-sign`: a marker post, sometimes with a note or a carved warning.
   - `poi.dropped-camp`: a cold fire pit, a chair and a lantern, sometimes a pack or tin to search.
@@ -46,12 +50,16 @@ view. Exploring is one of the three things the owner wants to test.
 ## Consequences
 
 - Over 20 seeds, rings 1–2, the nearest destination from a point on a trail is 6 m (median) and
-  21 m (worst). A test holds it to 25 m and 45 m.
+  20 m (worst). A test holds it to 25 m and 45 m.
 - Walking outwards, the next destination ahead is 15 m (median) and 47 m (worst, one point, on the
   far side of a wide ford).
-- `test-scene` gains about 75 finds in rings 1–3. Each is one to three existing parts.
-- Dropped camps can hold a pack (a container), so there is a little more loot near the trails.
+- `test-scene` gains 77 finds (21, 28 and 28 in rings 1–3; 50 signs, 15 dropped camps, 12 wrong
+  things), 128 parts in all, each an existing part.
+- Dropped camps can hold a pack (a container), so there is a little more loot near the trails:
+  `test-scene` goes from 35 containers to 39.
 - Wrong things add scare hooks near the trails. The Scare Director's pacing is unchanged, so this
   gives it more places, not more scares.
-- Generation does a little more work per trail. Trees and cover give way to lanes, so a world's
-  trees move: anything that picked a tree by index must pick it by what it needs.
+- Generation takes 3–6% longer (about 1.08 s to 1.10–1.16 s a world, median of five, on three
+  seeds), mostly from trees and cover checking more sites.
+- Trees and cover give way to lanes, so a world's trees move: anything that picked a tree by index
+  must pick it by what it needs.

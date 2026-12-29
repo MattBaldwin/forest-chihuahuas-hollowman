@@ -1,6 +1,8 @@
-import { PoiType, loadGameContent, worldContent } from '@fch/content';
+import { GroundCoverType, PoiType, ZoneType, loadGameContent, worldContent } from '@fch/content';
 import { describe, expect, it } from 'vitest';
 import {
+  CARPET_CELL,
+  createCarpet,
   LANE_COVER_SIZE,
   LANE_HALF_WIDTH,
   TRAIL_HALF_WIDTH,
@@ -151,4 +153,40 @@ describe('something to walk towards along every trail (#442)', () => {
       }
     }
   }, 120_000);
+
+  it('keeps the ferns off a find, so what it is reads from the path', () => {
+    const w = sites('test-scene');
+    const carpet = createCarpet(
+      new TerrainQueries(w),
+      registry.all(ZoneType),
+      registry.all(GroundCoverType),
+    );
+    const finds = w.pois.filter((p) => p.trailside);
+    const cells = new Map<string, ReturnType<typeof carpet.cell>>();
+    const plantsIn = (f: (typeof finds)[number], from: number, to: number) => {
+      let n = 0;
+      const [x0, x1] = [Math.floor((f.x - to) / CARPET_CELL), Math.floor((f.x + to) / CARPET_CELL)];
+      const [z0, z1] = [Math.floor((f.z - to) / CARPET_CELL), Math.floor((f.z + to) / CARPET_CELL)];
+      for (let cx = x0; cx <= x1; cx++)
+        for (let cz = z0; cz <= z1; cz++) {
+          const key = `${cx},${cz}`;
+          let c = cells.get(key);
+          if (!c) cells.set(key, (c = carpet.cell(cx, cz)));
+          for (let i = 0; i < c.x.length; i++) {
+            const d = Math.hypot(c.x[i]! - f.x, c.z[i]! - f.z);
+            if (d >= from && d < to) n++;
+          }
+        }
+      return n / (Math.PI * (to * to - from * from));
+    };
+    // Plants a square metre over the finds' footprints, and in a ring of forest round them.
+    let [on, round] = [0, 0];
+    for (const f of finds) {
+      on += plantsIn(f, 0, f.radius);
+      round += plantsIn(f, f.radius + 3, f.radius + 6);
+    }
+    expect(finds.length).toBeGreaterThan(60);
+    expect(round).toBeGreaterThan(0);
+    expect(on / round).toBeLessThan(0.3);
+  });
 });

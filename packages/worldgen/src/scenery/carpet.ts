@@ -16,6 +16,8 @@ const TRODDEN = 0.9;
 /** Plants that can grow taller than this (metres) keep `TALL_CLEAR` metres from a trail. */
 const TALL = 1.8;
 const TALL_CLEAR = 3.5;
+/** How far past a trailside find's footprint its ground is trodden (metres, #442). */
+const FIND_TRODDEN = 0.6;
 const WET = featureBit('STREAM') | featureBit('BOG');
 
 /** The plants of one cell, as columns; `kind` indexes `Carpet.kinds`. */
@@ -69,6 +71,9 @@ export function createCarpet(
     return k * k;
   };
   const sites = [...q.world.pois, ...q.world.landmarks];
+  // A find beside a trail is small and low (#442): its whole footprint is trodden, or the
+  // ferns hide what it is from the path.
+  const finds = q.world.pois.filter((p) => p.trailside);
 
   return {
     kinds: kinds.map((k) => k.id),
@@ -102,7 +107,7 @@ export function createCarpet(
           (trodden
             ? TRODDEN * patch(x, z) * (0.3 + (0.7 * camp) / clearing)
             : Math.min(1, 0.7 + (camp - clearing) / 8));
-        if (inSite(sites, x, z, -1.5)) chance *= 0.16;
+        if (inSite(sites, x, z, -1.5) || inSite(finds, x, z, FIND_TRODDEN)) chance *= 0.16;
         if (roll > chance) continue;
         const mask = q.coverageMask(x, z);
         const wet = (mask & WET) !== 0;
