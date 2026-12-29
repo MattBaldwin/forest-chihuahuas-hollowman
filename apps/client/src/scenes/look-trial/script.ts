@@ -71,7 +71,7 @@ export const SCRIPT: Readonly<Record<'day' | 'night', Script>> = {
 export const SUN_DIRECTION = new Vector3(-0.5, 0.43, -0.72).normalize();
 
 /** Daylight at which what burns begins to show, and at which it is at its full strength. */
-export const EVE = { none: 0.9, all: 0.1 } as const;
+const EVE = { none: 0.9, all: 0.1 } as const;
 /** A torch in the hand adds nothing to a sky that is still bright: it comes after the lamps. */
 const TORCH = { none: 0.2, all: 0 } as const;
 const comes = (daylight: number, o: { none: number; all: number }) => {
@@ -83,11 +83,16 @@ const comes = (daylight: number, o: { none: number; all: number }) => {
  * its shadows on the camp's earth must not drown in the fire's light, nor the earth grow brighter.
  */
 const SLOWS = 0.574;
-export const LAG = { at: SLOWS, lit: comes(SLOWS, EVE), bend: 1.4 } as const;
-/** How strong fires and lamps are (0 by day .. 1). The shaders have the same (`ltEve`). */
+const LAG = { at: SLOWS, lit: comes(SLOWS, EVE), bend: 1.4 } as const;
+/**
+ * How strong fires and lamps are (0 by day .. 1; `ltEve` in the shaders). Everything that burns is
+ * lit before the light goes: from then on only the sky gets darker.
+ */
 export const evening = (daylight: number): number =>
   daylight > LAG.at
     ? comes(daylight, EVE)
     : LAG.lit + (1 - LAG.lit) * (1 - daylight / LAG.at) ** LAG.bend;
 /** How strong the players' torches are (0 by day .. 1). */
 export const torchlight = (daylight: number): number => comes(daylight, TORCH) ** 2;
+/** How far the night's own cool light has come (`ltCold`): none of it while the sun is still warm. */
+export const cold = (daylight: number): number => comes(daylight, { none: 0.5, all: 0.06 });
