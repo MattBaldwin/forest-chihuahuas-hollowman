@@ -1049,9 +1049,13 @@ export class CharacterView {
       this.blows!.take();
       this.joins.look();
     }
-    const surge = this.swings?.lead(dt) ?? 0;
+    const blow = this.swings?.blow;
+    const fromTheFeet =
+      CharacterView.fromTheFeet && this.weaponLength > 0 && !!blow && BlowBody.knows(blow.motion);
+    const surge = this.swings?.lead(dt, !fromTheFeet) ?? 0;
     // On the move, the pause is the upper body's: the sim keeps carrying the body, and legs that
     // stopped would be dragged along (#310).
+    const paused = dt;
     if (this.swings?.playing && this.swings.legWeight < 0.02 && this.combatIndex < 0) dt = real;
     const airborne = input.mode === 'AIRBORNE';
     this.drawnMode = input.mode;
@@ -1173,7 +1177,8 @@ export class CharacterView {
     this.footPlanted = this.plantedNow(gait);
     this.saveAnimatedPose();
     this.swings?.carry();
-    const blows = this.strikeFromTheFeet(input, dt, real);
+    // (The legs walk on in the hit pause; the blow stays on whoever it struck.)
+    const blows = this.strikeFromTheFeet(input, paused, real);
     if (!blows) this.swings?.apply();
     // (A blow from the feet has the body press on in the hit pause: it does not stand still.)
     this.joins.update(blows ? real : dt);
