@@ -59,3 +59,29 @@ Frame time on a phone is the open question for all of it. Step 1 should go to a 
 
 - **#345 waits for all of #344 today.** Proposal: a new issue for steps 1 to 4 of "What really has to come first" blocks #345, and the rest of #344 runs beside it.
 - **#345 asks for all five rings at once.** Proposal: ring 1 first, reviewed on its own.
+
+## Models needed for the sites
+
+Sizes are those of today's placeholders (width × height × depth), and they stay: what blocks the player is made from the same data. The triangle limits are proposals. For comparison, the trial's red tent has 14,000 up close, 3,000 from 12 m and 800 from 20 m.
+
+| Class                      | Up close | From 12 m | From 20 m and as shadow |
+| -------------------------- | -------- | --------- | ----------------------- |
+| **S**, under 1 m           | 700      | -         | 100                     |
+| **M**, 1 to 2.5 m          | 2,000    | -         | 250                     |
+| **L**, 2.5 to 5 m          | 6,000    | 1,500     | 400                     |
+| **XL**, buildings, tower   | 9,000    | 2,500     | 800                     |
+| A whole site, all together | 20,000   | 6,000     | 3,000                   |
+
+All of them use the trial's materials for wood, cloth and stone, and add no shader program. A model with less detail keeps the outline, the hems and whatever shows through an opening.
+
+**Needed for ring 1, in this order:**
+
+- **L, shelters:** station wagon (2.1 × 1.7 × 4.8 m), camper van (2.5 × 2.3 × 5.1), pickup (3.1 × 1.7 × 4.7), dome tent, collapsed (3.1 × 1.4 × 2.9), A-frame tent, torn (2.7 × 1.5 × 2.7), tarp shelter (4.2 × 2.0 × 3.9), stick lean-to (2.9 × 1.8 × 1.9), trail shelter, collapsed (4.4 × 2.5 × 3.6), picnic shelter roof (4.4 × 3.7 × 3.6), picnic table, collapsed (4.1 × 1.5 × 3.2), box blind (1.6 × 4.6 × 1.6), ladder deer stand (1.2 × 4.7 × 1.2).
+- **XL:** old ranger station (7.0 × 6.0 × 5.6).
+- **M:** clothesline, cold fire pit, cooler, picnic table, spilled backpack, trail marker post, hammock, carved warning, note on post, journal on stump, scratched tree face, toys in a row, "Dana says".
+- **S:** wind chime, dead lantern, teddy bear, camp chair, dropped pack, hidden tin, supply crate, cracked mirror, logbook, torn map, "voice in the trees".
+- **People lane:** empty husk, seated figure, sleeper, scattered remains.
+
+The trial already has a red tent, tarp, camp chairs, cooler, crate, backpack, boots, clothesline, lantern and tower that can serve as a base.
+
+**For rings 2 to 5, later:** wall tents, mess tarp, flagpole and boots (scout camp); fire lookout tower; sunken cabin (2 kinds); root cellar (2 kinds) and wheelbarrow; headstones and iron fence; church nave, pews and bell; bone cairn and antler totem; drowned mill, farmhouse, Hollowman's lair.
