@@ -645,17 +645,11 @@ export function solesOf(source: Object3D): Sole[] {
   });
 }
 
-/** How its joints give once it is down, so that it lies flat (radians). */
+/** How its joints give once it is down, for the thumb not to stand up (radians). */
 const LIES: Lies = {
-  Hips: [0.12],
-  Abdomen: [-0.06],
-  Torso: [-0.1],
-  Neck: [0.25],
-  Head: [0.32, 1],
-  'UpperLeg.L': [0.16],
-  'UpperLeg.R': [0.12],
-  'LowerLeg.L': [-0.07],
-  'UpperArm.R': [-0.08],
+  'UpperArm.R': [0.07, 0.04],
+  'LowerArm.R': [0.13, 0.27],
+  'Hand.R': [-0.16, 0.24],
 };
 
 /** The game's own clips, with the trial's bearing. */

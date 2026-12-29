@@ -248,19 +248,15 @@ class ColdEye extends Mesh<SphereGeometry, MeshBasicMaterial> {
   };
 }
 
-/** How its joints give once it is down: on its chest, and not on its chin and toes (radians). */
+/** How its joints give once it is down: on its belly, and not on its claws and its chin (radians). */
 const LIES: Lies = {
-  Hips: [0.07],
-  Abdomen: [-0.29],
-  Torso: [-0.24],
-  Neck: [0.15],
-  Head: [0.06, 1],
-  'UpperLeg.L': [0.1],
-  'UpperLeg.R': [0.11],
-  'LowerLeg.L': [0.12],
-  'LowerLeg.R': [0.08],
-  'UpperArm.L': [0.07],
-  'UpperArm.R': [0.03],
+  Hips: [-0.19, 0.05],
+  Abdomen: [-0.12, 0.04],
+  Torso: [-0.12],
+  Neck: [-0.05, 0.09],
+  Head: [0.05, 0.04],
+  'UpperLeg.L': [0.12, 0.09],
+  'UpperArm.R': [0.07],
 };
 
 /**
