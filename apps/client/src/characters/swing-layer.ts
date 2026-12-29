@@ -42,6 +42,8 @@ export interface SwingDrive {
   strike?: Strike;
   /** Swung at this height whatever stands there (m above the feet): a flat swing at the head (#333). */
   height?: number;
+  /** The body has yet to turn by so much to face it (rad, + left); absent: not known, or not at all. */
+  turns?: number;
 }
 
 /** What a swing is aimed at (reused by its owner every frame). */
@@ -87,6 +89,10 @@ const STRIKE_UP = 1.3;
 const LOADED = 0.45;
 /** Where a swing made to follow another sets off when it follows none (a phase): arm already back. */
 const OUTSET = 0.34;
+/** Until it has been measured, the authority's answer is taken to come so long after (s). */
+const EXPECTS = 0.067;
+/** ... and the sim to begin a blow so long after the tap (s). */
+const STARTS = 0.045;
 /** The least the first half of the follow-through takes (s). */
 const THROUGH = 0.07;
 /** With time to spare the strike takes this many times its length: seen on its way, still quick. */
@@ -507,6 +513,47 @@ export class SwingLayer {
     return this.clip && !this.landed ? Math.max(0, this.contact - this.time) : 0;
   }
 
+  /** The blow being drawn, for a body that poses itself (`blow-body.ts`); null: none. */
+  get blow(): {
+    id: number;
+    motion: string;
+    left: number;
+    holds: boolean;
+    turns: number;
+    at: SwingTarget | null;
+  } | null {
+    if (!this.clip || this.settling) return null;
+    const { clock } = this;
+    const there = this.time >= this.contact - 1e-4;
+    clock.id = this.begun;
+    clock.motion = this.clip.clip.name;
+    const lag = this.measured || this.remote ? this.lag : EXPECTS;
+    // (Drawn from the tap: the sim starts it on its next tick.)
+    const starts = this.early ? Math.max(0, STARTS - this.waited) : 0;
+    clock.left = there
+      ? 0
+      : Math.max(SHORT, this.contact + starts + lag - this.sim - this.framed / 2);
+    clock.at = this.target;
+    clock.turns = this.turns;
+    clock.holds = there && this.target !== null && !this.landed;
+    return clock;
+  }
+  /** The world's time of this frame (s). */
+  private framed = 0;
+  /** How long it has been drawn before the sim began it (s). */
+  private waited = 0;
+  /** The body has yet to turn by so much to face it (rad). */
+  private turns = 0;
+  private readonly clock = {
+    id: 0,
+    motion: '',
+    left: 0,
+    holds: false,
+    turns: 0,
+    at: null as SwingTarget | null,
+    trunk: null as null,
+  };
+
   /** Which way the blow playing sweeps: 1 to its right, -1 to its left, 0 straight down or none. */
   get across(): number {
     const s = this.clip ? this.strike : undefined;
@@ -547,6 +594,8 @@ export class SwingLayer {
     real: number,
     reels = false,
   ): number {
+    this.framed = real;
+    this.waited += real;
     let join = 0;
     const finishes = reels && this.finishes;
     const standing = this.legWeight > 0.5;
@@ -571,6 +620,7 @@ export class SwingLayer {
         this.id = drive.id;
         this.early = drive.early;
         this.sim = drive.elapsed;
+        this.turns = drive.turns ?? 0;
         this.unseen = 0;
       } else if (same && this.early) this.unseen = 0;
       else {
@@ -685,6 +735,7 @@ export class SwingLayer {
       this.phase(this.time) >= FOLLOWED[0] - 1e-3;
     this.entry = this.follows ? enterAt(follows!, this.phase(this.time)) : 0;
     this.begun++;
+    this.waited = 0;
     this.outset = follows && !this.follows ? OUTSET : 0;
     this.clip = next;
     this.id = d.id;
@@ -695,6 +746,7 @@ export class SwingLayer {
     this.strike = d.strike;
     this.level = d.height;
     this.sim = d.elapsed;
+    this.turns = d.turns ?? 0;
     // From its first moment, not from where the sim already is: the start is what sells it.
     this.time = Math.min(Math.max(d.elapsed, 0.017), 0.034) + this.entry * d.windup;
     // Still coming off the last target: it goes on gathering speed.
@@ -721,6 +773,18 @@ export class SwingLayer {
       // As far drawn back as it was, though the blow now lands sooner or later (the body turned): by
       // the time alone it stood still, and then leapt into the coil.
       if (!now && !this.follows) this.time *= this.loaded / loaded;
+      this.waitsFor = 0;
+    } else if (open && !this.known && t && t.after + this.late > this.after) {
+      // (Walked past, they come into it later than it looked: it takes that long, and does not wait.)
+      this.waitsFor += t.after + this.late - this.after;
+      this.after = t.after + this.late;
+    } else if (this.known && this.waitsFor > 0) {
+      // The word of it is there already: it lands now.
+      if (this.time < this.contact) {
+        this.after -= this.waitsFor;
+        this.time = Math.min(this.time, this.contact);
+      }
+      this.waitsFor = 0;
     }
     if (open || now) {
       const rate = t && this.time >= this.loaded ? REACH_RATE : COIL_REACH_RATE;
@@ -747,6 +811,9 @@ export class SwingLayer {
         dt,
       );
   }
+
+  /** So much longer it takes than it set out to, as they come into it later (s). */
+  private waitsFor = 0;
 
   /** What is left to go round to the last of those in its way (rad). */
   private get toOthers(): number {
@@ -986,9 +1053,11 @@ export class SwingLayer {
    * Walking legs under a swing still have to bring the body to where the blow lands from, or the
    * weapon stops short of what it hits. Rather than the swing's own path, which no walk can follow,
    * the body gets ahead by what the blow needs, in time for it, and falls back afterwards. Returns
-   * how much faster the legs step for it (m/s). Call once a frame, after `update`.
+   * how much faster the legs step for it (m/s). Call once a frame, after `update`. `drawn` is false
+   * for a blow that something else poses (`blow-body.ts`): it goes ahead likewise, but is not held
+   * back for where the recorded one lands from, half a metre behind its own feet.
    */
-  lead(dt: number): number {
+  lead(dt: number, drawn = true): number {
     if (dt <= 0) return 0;
     this.goFurther(dt);
     let want = 0;
@@ -997,7 +1066,7 @@ export class SwingLayer {
       const left = this.contact - this.time;
       if (this.time < this.windup + this.active) {
         want = this.target ? this.contactAhead() - this.walkAhead + LEAD_OVER : this.ahead;
-        want = Math.max(-LEAD_MOST, Math.min(LEAD_MOST, want));
+        want = Math.max(drawn ? -LEAD_MOST : 0, Math.min(LEAD_MOST, want));
         rate = Math.min(
           this.remote ? LEAD_THEIRS : LEAD_FASTEST,
           Math.abs(want - this.ahead) / Math.max(dt, left),

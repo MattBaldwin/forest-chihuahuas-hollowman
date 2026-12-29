@@ -1,0 +1,1576 @@
+/**
+ * A body that strikes with a stick, from the feet up (#310). It replaces a recording that was bent
+ * onto its target by one correction after another.
+ *
+ * What the body does is a handful of numbers (`blow-plan.ts`), each with a speed. Every frame each
+ * goes on along the one cubic that leads from where it is, at the speed it has, to where the blow
+ * needs it, when it needs it. So nothing can jump between blows: a new one, another target or a
+ * later hit only changes where the way ends. The feet stand in the world and step; hips, chest,
+ * arm and stick are placed over them in that order, the target part of the plan from the start.
+ *
+ * Allocates nothing per frame.
+ */
+import { type Object3D, Quaternion, Vector3 } from 'three';
+import { type BlowPlan, CHANNELS, type Channel, PLANS, type Pose, READY, TURNS } from './blow-plan';
+import type { BodySkin } from './body-skin';
+import type { GripFrame } from './grip';
+import { aimBone, setWorldRotation, solveTwoBone } from './ik';
+import type { LegRig } from './leg-rig';
+import { type Arm, bringWrist, type Trunk } from './arm-stop';
+
+const N = CHANNELS.length;
+const D = Math.PI / 180;
+const at = (c: Channel): number => CHANNELS.indexOf(c);
+const HIPS = at('hips');
+const AHEAD = at('ahead');
+const ASIDE = at('aside');
+const DOWN = at('down');
+const CHEST = at('chest');
+const TURNED = [HIPS, CHEST] as const;
+const LEAN = at('lean');
+const TILT = at('tilt');
+const ARM = at('armRound');
+const ARM_UP = at('armUp');
+const ARM_OUT = at('armOut');
+const STICK = at('stickRound');
+const STICK_UP = at('stickUp');
+const LEFT = at('leftRound');
+const LEFT_UP = at('leftUp');
+const LEFT_OUT = at('leftOut');
+const HIP_LEAN = at('hipLean');
+const HIP_TILT = at('hipTilt');
+const ELBOW = at('armElbow');
+const LEFT_ELBOW = at('leftElbow');
+
+const row = (p: Partial<Pose>): Float64Array =>
+  Float64Array.from(CHANNELS, (c) => (p[c] ?? 0) * (TURNS.has(c) ? D : 1));
+const READY_ROW = row(READY);
+/** A blow as curves: each channel's value and speed at each key. */
+interface Row {
+  readonly plan: BlowPlan;
+  readonly times: readonly number[];
+  readonly at: readonly Float64Array[];
+  readonly speed: readonly Float64Array[];
+  /** As it lands. */
+  readonly lands: Float64Array;
+}
+function curves(plan: BlowPlan): Row {
+  const times = plan.keys.map((k) => k.t);
+  const at = plan.keys.map(row);
+  const n = at.length;
+  const speed = at.map((_, i) => {
+    const a = Math.max(0, i - 1);
+    const b = Math.min(n - 1, i + 1);
+    // (Drawn back, it turns; gone through, it is still going.)
+    const share = i === 0 ? 0 : i === n - 1 ? 0.5 : 1;
+    return Float64Array.from(
+      at[i]!,
+      (_, c) => (share * (at[b]![c]! - at[a]![c]!)) / (times[b]! - times[a]!),
+    );
+  });
+  return { plan, times, at, speed, lands: at[times.indexOf(0)]! };
+}
+const ROWS = new Map<string, Row>(Object.entries(PLANS).map(([name, p]) => [name, curves(p)]));
+
+/** From wherever the body is it has joined the recorded blow by its load, or in no less than this (s). */
+const JOINS_IN = 0.06;
+/** ... the stick's end going no faster than this for it (m/s), as long as there is this much of the time left. */
+const GOES_AT = 24;
+const LEAVES_IT = 0.92;
+/** The aim comes in from so long before it lands (s), and has gone so long after. */
+const AIMS = 0.12;
+const LETS_GO = 0.14;
+/** It comes off what it hit at this share of its speed, and is up to all of it so long after (s). */
+const COMES_OFF = 0.35;
+const GETS_GOING = 0.06;
+/** It is back on guard so long after it has gone through (s), and stays there so long. */
+const COMES_BACK = 0.36;
+const STAYS = 2.4;
+/** Standing ready, the weight goes over from one foot to the other in so long (s). */
+const SHIFTS = 0.62;
+/** Where along the stick it lands (m short of its end), and from a person's bones to their skin (m). */
+const LOOKS = 3;
+/**
+ * A hit stops the stick, not the body behind it: in the pause it presses on, so far (m, rad) and in so
+ * long (s), elbow and wrist giving way; and lets go again as the blow goes on (s).
+ */
+const PRESS_AHEAD = 0.05;
+const PRESS_DOWN = [0.025, 0.05] as const;
+const PRESS_LEAN = [3 * D, 7 * D] as const;
+const PRESS_ROUND = 8 * D;
+const PRESSES_IN = 0.08;
+const LETS_UP = 0.16;
+/** Hips and chest stay behind a turn of the whole body by this share of it; less, late in the blow. */
+const LAGS = [0.25, 0.4] as const;
+const LAGS_LATE = 0.35;
+/** This long before it lands (s) it finds out how wide they are, at so many places along the stick, up to so much (m). */
+const FEELS = 0.09;
+const FEELERS = 9;
+const WIDEST = 0.18;
+const NARROWEST = -0.09;
+/** They go on moving in the same picture: this near is on it (m). */
+const CLOSE = 0.01;
+/** Across, it meets their side this much before the middle of it (m). */
+const NEARER = 0.04;
+/** An arm stretched right out gives this much more than one at ease (m). */
+const EASES = 0.06;
+const SHORT_OF_END = 0.05;
+const FLESH = 0.175;
+/** A blow from above lands this much higher (m). */
+const ABOVE = 0.1;
+/** ... and this far to the right of the neck (m). */
+const BESIDE = 0.135;
+/** The wrist's angle between arm and stick as a blow lands (rad). */
+const WRIST = 30 * D;
+/** The arm reaches between these shares of its length as it lands. */
+const NEAREST = 0.64;
+/** The hips come after a target only once an arm this far out (a share of it) does not reach. */
+const AT_EASE = 0.95;
+/** ... and go in with a blow no nearer than for an arm bent to this. */
+const BENT = 0.72;
+/** The shoulder is so far ahead of the hips as it lands (m), if the blow does not say. */
+const LEADS = 0.16;
+/** The hips are at least this far ahead for it, as long as it has room (m). */
+const CLOSE_BY = 0.08;
+const FURTHEST = 0.975;
+/** The hips go this far ahead of the place the sim has the body at, for a far target (m). */
+const HIPS_MOST = 0.42;
+const HIPS_LEAST = -0.24;
+/** From the hips to the front foot and the back one, and to their sides (m). */
+const FRONT = 0.27;
+const BACK = -0.27;
+const WIDE = 0.13;
+const STRIDES = 0.08;
+/** The ball of a foot lies this far ahead of its ankle (m). */
+const BALL = 0.14;
+/** For so long after it is through a blow taken does not stop it (s). */
+const FOLLOWS = 0.15;
+/** The feet are no further apart than this (m), or the one behind comes after so fast (m/s). */
+const SPLITS = 0.86;
+const DRAGS_AT = 6;
+/** A foot in the air as a blow begins that needs it on the ground is there in (s). */
+const COMES_DOWN_IN = 0.05;
+/** A foot that comes through lands up to this much shorter in a long lunge (m). */
+const CARRIED = 0.24;
+/** The heel of the one behind comes round at (rad/s). */
+const COMES_ROUND_AT = 7;
+/** Slower than this (m/s) one foot is always on the ground. */
+const STANDS_AT = 0.5;
+/** Through several it goes round this fast (rad/s), so far past the last of them (rad), and keeps this much of its speed. */
+const ROUND = 11;
+const PAST = 0.3;
+const SWEEPS = 0.45;
+/** The arm is out this far then (a share of its length). */
+const STRETCHED = 0.95;
+const DRIVES = 0.16;
+/** The arm goes round no further than this from the chest: to its own side, and across it (rad). */
+const ARM_BACK = -100 * D;
+const ARM_ACROSS = 68 * D;
+
+/** How the soles stand (rad outward): the front one, the back one. */
+const FRONT_TOE = 6 * D;
+const BACK_TOE = 38 * D;
+/** The chest turns this far against them (rad). */
+const TWIST = 47 * D;
+/** ... turned this share of the way to whom it strikes. */
+const STEPS_ROUND = 0.6;
+/** ... of no more than this, on top of what the body turns itself (rad). */
+const LEANS_ROUND = 0.9;
+/** On the walk it lands at least so far over the hips (m), the stick up by this (degrees). */
+const WALKS_HIGH = 0.45;
+const WALKS_RISES = 14;
+/** In the hit pause the stick stays on them as the legs walk on, so far round, this fast (rad, rad/s) ... */
+const HANGS_ON = 0.9;
+const HANGS_ON_AT = 9;
+/** ... and comes after the body in about this long (s). */
+const COMES_AFTER = 0.09;
+/** A step takes so long (s), and lifts the foot so high (m). */
+const STEP = 0.17;
+const LIFT = 0.075;
+/** Past this far against the feet the chest turns them with it (rad), no faster than this (rad/s). */
+const PIVOTS_PAST = 36 * D;
+const PIVOTS_AT = 9;
+/** The foot that steps into a blow stands so long before it lands (s): the body strikes over it. */
+const DOWN_BY = 0.045;
+/** So long after a blow is through (s) the feet go back to guard. */
+const GATHERED = 0.25;
+/** Until so long after a blow is through (s) no foot moves for less than this (m). */
+const STANDS = 0.14;
+const STAYS_IN = 0.5;
+/** With this long to go (s) the foot in front goes back under the body, for the other to come through. */
+const GATHERS = 0.12;
+/** The foot that carries the weight stays where it is, unless it would stand this far ahead of its place (m). */
+const IN_THE_WAY = 0.42;
+/** The back one is in front of where the hips will be by this much: it has to go (m). */
+const IN_FRONT = 0.15;
+/** The step into a blow takes so long at most (s), and no less than so long. */
+const STRIDE = 0.24;
+const QUICK = 0.08;
+/** A foot further than this from where it should stand steps there (m). */
+const OFF = 0.13;
+/** Past this far behind the hips a foot cannot wait for the other one (m). */
+const TRAILS = 0.72;
+
+/** Sent elsewhere in mid-step, it takes the time this speed needs; and comes up and down at this (m/s). */
+const STEPS_AT = 4;
+const STRIDES_AT = 7;
+const LIFTS_AT = 2.4;
+/** The hips are thrown into a blow no faster than this from where they are (m/s, on the whole). */
+const THROWN_AT = 2.2;
+
+const UP = new Vector3(0, 1, 0);
+const here = new Vector3();
+const outward = new Vector3();
+const v = new Vector3();
+const w = new Vector3();
+const shoulder = new Vector3();
+const elbow = new Vector3();
+const wrist = new Vector3();
+const hand = new Vector3();
+const palm = new Vector3();
+const pole = new Vector3();
+const end = new Vector3();
+const way = new Vector3();
+const low = new Vector3();
+const high = new Vector3();
+const aim = new Vector3();
+const rootTurn = new Quaternion();
+const q = new Quaternion();
+const p = new Quaternion();
+const turned = new Quaternion();
+const hipsTurn = new Quaternion();
+const chestTurn = new Quaternion();
+const LEFTWARD = new Vector3(-1, 0, 0);
+const AHEADWARD = new Vector3(0, 0, -1);
+
+/** `u` of the way along the cubic from `a` at speed `m` to rest at `b`, `t` s off; and its speed there. */
+function onward(a: number, m: number, b: number, t: number, u: number): number {
+  const u2 = u * u;
+  const u3 = u2 * u;
+  return a * (2 * u3 - 3 * u2 + 1) + m * t * (u3 - 2 * u2 + u) + b * (3 * u2 - 2 * u3);
+}
+function onwardSpeed(a: number, m: number, b: number, t: number, u: number): number {
+  return ((a - b) * (6 * u * u - 6 * u)) / t + m * (3 * u * u - 4 * u + 1);
+}
+
+/** Hips within this of where they stand (m): upright. */
+const UPRIGHT = 0.15;
+
+/** For somebody a metre lower the hips go down this far (m), and the back bends (rad). */
+const KNEELS = 0.26;
+const STOOPS = 42 * D;
+/** ... and the stick of a rising blow is so much flatter than the way down to them (rad). */
+const FLATTER = 6 * D;
+
+/** With so long to go (s) nothing takes a blow away any more: the picture it lands in is shown. */
+const LANDS_NEXT = 0.055;
+
+/** This near to landing it has landed (s), at nobody. */
+const AS_GOOD_AS = 0.004;
+/** Waiting for the word that it hits, a blow goes on at no less than this share of its speed. */
+const SLOWEST = 0.5;
+/** ... and when it is behind, this share of it is made good in a second. */
+const CATCHES_UP = 16;
+/** Struck in a blow of its own, the body gives under it, and hand and stick are back on their way in so long (s). */
+const STEADIES = 0.07;
+
+/** The hand rolls about the stick no faster than this (rad/s). */
+const ROLLS_AT = 14;
+
+/** What the clock says of the blow drawn (`SwingLayer`). */
+export interface BlowClock {
+  /** Tells one blow from the next. */
+  readonly id: number;
+  readonly motion: string;
+  /** Until it lands, after this frame (s); 0: it has. */
+  readonly left: number;
+  /** It is on the target, and waits there for the word that it has hit. */
+  readonly holds: boolean;
+  /** Whom it is at, and how far off that is drawn (m); null: nothing. */
+  readonly at: { distance: number; bearing: number; height?: number; onward?: number } | null;
+  /** Somebody else it hits stands this far round to the left (rad), and has yet to be touched. */
+  readonly due?: number | undefined;
+  /** The body has yet to turn by so much to face it (rad). */
+  readonly turns: number;
+  readonly trunk: Trunk | null;
+}
+
+export interface BlowBones {
+  readonly hips: Object3D;
+  /** From the lowest over the hips to the one the shoulders hang from. */
+  readonly spine: readonly Object3D[];
+  readonly neck: Object3D;
+  readonly head: Object3D;
+  readonly right: Arm;
+  readonly left: Arm;
+}
+
+/** A way to point, from an angle round (+ left) and up, in the frame of `turn`. */
+function points(round: number, up: number, turn: Quaternion, out: Vector3): Vector3 {
+  const c = Math.cos(up);
+  return out.set(-Math.sin(round) * c, Math.sin(up), -Math.cos(round) * c).applyQuaternion(turn);
+}
+
+export class BlowBody {
+  private readonly root: Object3D;
+  private readonly rig: LegRig;
+  private readonly bones: BlowBones;
+  private readonly grip: GripFrame;
+  /** Each channel, its speed, and where it is going. */
+  private readonly x = new Float64Array(N);
+  private readonly dx = new Float64Array(N);
+  private readonly to = new Float64Array(N);
+  private readonly speed = new Float64Array(N);
+  private readonly lands = new Float64Array(N);
+  /** Standing in the idle, in the root's frame: hips, spine, neck and head; the soles. */
+  private readonly stands: Quaternion[] = [];
+  private readonly soles: Quaternion[] = [];
+  private readonly links: Vector3[] = [];
+  private readonly hipsAt = new Vector3();
+  private readonly ankle = [0, 0];
+  /** The arms' own rotations stretched out ahead: what they are turned from. */
+  private readonly arms: Quaternion[] = [];
+  private readonly reach: number;
+  private row: Row | null = null;
+  private id = Number.NaN;
+  /** Since it landed (s of the body's time); below 0: it has yet to. */
+  private since = Infinity;
+  /** 0: not this body's to pose .. 1. */
+  private on = false;
+  private legs = 0;
+  /** Where each foot stands (world), which way it points, and its step. */
+  private readonly feet = [new Vector3(), new Vector3()] as const;
+  private readonly goes = [new Vector3(), new Vector3()] as const;
+  private readonly yaw = new Float64Array(2);
+  private readonly turns = new Float64Array(2);
+  /** How long until it stands again (s; below 0: it does), and how long the step takes. */
+  /** The foot that comes through has made its step for this blow. */
+  private strode = false;
+  /** How fast the sim carries the body (m/s). */
+  private carried = 0;
+  private readonly stepping = new Float64Array([-1, -1]);
+  private readonly takes = new Float64Array(2);
+  private front: 0 | 1 = 0;
+  private stood = false;
+
+  constructor(root: Object3D, rig: LegRig, bones: BlowBones, grip: GripFrame) {
+    this.root = root;
+    this.rig = rig;
+    this.bones = bones;
+    this.grip = grip;
+    root.updateWorldMatrix(true, true);
+    root.getWorldQuaternion(rootTurn).invert();
+    const own = (o: Object3D) => o.getWorldQuaternion(new Quaternion()).premultiply(rootTurn);
+    this.stands = [bones.hips, ...bones.spine, bones.neck, bones.head].map(own);
+    this.soles = rig.legs.map((l) => own(l[2]));
+    root.getWorldPosition(here);
+    bones.hips.getWorldPosition(this.hipsAt).sub(here).applyQuaternion(rootTurn);
+    // From each bone to the next, up to the shoulder of the arm that strikes.
+    const chain = [bones.hips, ...bones.spine, bones.right[0]];
+    const spots = chain.map((b) => b.getWorldPosition(new Vector3()).applyQuaternion(rootTurn));
+    this.links = spots.slice(1).map((s, i) => s.clone().sub(spots[i]!));
+    rig.legs.forEach((l, i) => (this.ankle[i] = l[2].getWorldPosition(v).y - here.y));
+    const kept = [bones.right, bones.left].flat().map((b) => b.quaternion.clone());
+    const [s, e, h] = bones.right;
+    this.reach =
+      s.getWorldPosition(new Vector3()).distanceTo(e.getWorldPosition(v)) +
+      v.distanceTo(h.getWorldPosition(w));
+    root.getWorldQuaternion(rootTurn);
+    for (const [k, arm] of [bones.right, bones.left].entries()) {
+      points((k === 0 ? -25 : 25) * D, -35 * D, rootTurn, way);
+      for (const i of [0, 1] as const) {
+        arm[i].getWorldPosition(v);
+        arm[i + 1]!.getWorldPosition(w);
+        aimBone(arm[i], v, w, end.copy(v).add(way));
+      }
+      for (const b of arm) this.arms.push(b.quaternion.clone());
+    }
+    [bones.right, bones.left].flat().forEach((b, i) => b.quaternion.copy(kept[i]!));
+    root.updateWorldMatrix(true, true);
+    this.x.set(READY_ROW);
+  }
+
+  static knows(motion: string): boolean {
+    return ROWS.has(motion);
+  }
+
+  /** A blow it can draw, and has not begun. */
+  isNew(clock: { readonly id: number; readonly motion: string }): boolean {
+    return clock.id !== this.id && ROWS.has(clock.motion);
+  }
+
+  /** It poses the body. */
+  get active(): boolean {
+    return this.on;
+  }
+
+  /** The next picture is the one it lands in, or it lies on them and waits for the word that it has. */
+  get landsNext(): boolean {
+    return this.on && (this.waits || (this.since < 0 && this.left < LANDS_NEXT));
+  }
+
+  /** It has landed, and is on its way through whom it hit or on from there. */
+  get comesThrough(): boolean {
+    return this.on && this.since > 0 && this.since < this.through + FOLLOWS;
+  }
+
+  /** It stood over its feet as this blow took it over, not thrown back or bent by one it took. */
+  wasUpright = true;
+
+  /** The share of the legs it has. */
+  get legWeight(): number {
+    return this.on ? this.legs : 0;
+  }
+
+  /** Something else has the body: the next blow begins from wherever it is then. */
+  drop(): void {
+    this.waits = false;
+    this.on = false;
+    this.row = null;
+    this.since = Infinity;
+  }
+
+  /**
+   * Once a frame, over what the animations have posed. `dt`: the body's time (0 in a hit pause);
+   * `real`: the world's; `walks`: how much of the legs is a walk's; `pace`: how fast it closes in
+   * (m/s). Returns true on the frame it takes the body over.
+   */
+  update(clock: BlowClock | null, dt: number, real: number, walks: number, pace: number): boolean {
+    let began = false;
+    this.root.getWorldQuaternion(rootTurn);
+    way.copy(AHEADWARD).applyQuaternion(rootTurn);
+    const faced = Math.atan2(-way.x, -way.z);
+    const turns = Math.atan2(Math.sin(faced - this.faced), Math.cos(faced - this.faced));
+    this.faced = faced;
+    if (clock && clock.left > 0) this.heads = clock.turns;
+    if (clock && clock.id !== this.id) {
+      this.id = clock.id;
+      this.row = ROWS.get(clock.motion) ?? null;
+      this.since = -1;
+      this.wide = 0;
+      this.left = Infinity;
+      this.round = 0;
+      this.hipsFrom = this.x[AHEAD]!;
+      this.hipsGo = THROWN_AT * Math.max(0.02, clock.left + dt);
+      // On the way somewhere, a foot in the air as it begins is the one that comes through with it:
+      // there is no time to put it down and take the other. Else it comes down at once and stands.
+      const plans = this.row?.plan.foot ?? 0;
+      const stands = plans === 0 ? 1 : 0;
+      const flies = pace > STANDS_AT && this.stepping[stands]! > COMES_DOWN_IN;
+      this.steps = flies ? stands : plans;
+      if (flies) {
+        this.strode = true;
+        const lands = Math.max(COMES_DOWN_IN, clock.left - DOWN_BY);
+        this.stepping[stands] = Math.min(this.stepping[stands]!, lands);
+      } else this.stepping[stands] = Math.min(this.stepping[stands]!, COMES_DOWN_IN);
+      if (this.row) this.through = this.row.times.at(-1)!;
+      if (!this.on) {
+        began = true;
+        this.off.set(0, 0, 0);
+        this.offRoot.set(0, 0, 0);
+      }
+      this.on = this.row !== null;
+      this.fresh = true;
+    }
+    if (!this.on) return false;
+    this.legs = began ? 1 - walks : this.legs + (1 - walks - this.legs) * Math.min(1, 12 * dt);
+    this.root.getWorldQuaternion(rootTurn);
+    this.root.getWorldPosition(here);
+    const coming = this.since < 0;
+    if (this.fresh) for (let i = 0; i < 2; i++) this.x[TURNED[i]!]! -= turns * LAGS[i]!;
+    else if (coming) this.staysBehind(turns);
+    if (clock && this.row) this.goTo(clock, dt, pace);
+    else if (this.since < 0) this.since = this.through;
+    const landsNow = coming && this.since >= 0;
+    this.waits = clock?.holds === true && this.since === 0;
+    // (On the frame it lands it stays there: that is the one that shows it.)
+    if (this.since >= 0 && !landsNow && !clock?.holds) {
+      if (clock) this.goesRound(clock.due);
+      this.comeBack(dt);
+    }
+    if (this.since > COMES_BACK + STAYS) {
+      this.drop();
+      return false;
+    }
+    this.walkFeet(dt, clock?.left ?? 0, pace);
+    this.gives(landsNow ? 0 : dt, landsNow ? 0 : real);
+    if (clock) this.staysOn(clock, dt, real);
+    else this.stays *= Math.exp(-dt / COMES_AFTER);
+    this.live(dt);
+    this.time = dt;
+    this.write();
+    if (this.since < 0) this.reckon();
+    else if (landsNow && clock?.at) {
+      // The picture that shows it is exact: what is left between reckoned and drawn goes in here.
+      for (let i = 0; i < LOOKS; i++) {
+        this.reckon();
+        this.looking = i > 0;
+        this.meets(clock, pace);
+        for (let c = 0; c < N; c++) this.led[c] = this.lands[c]! - this.row!.lands[c]!;
+        this.x.set(this.lands);
+        this.shown.set(this.x);
+        this.time = 0;
+        this.write(i === LOOKS - 1);
+      }
+      this.looking = false;
+      this.press(clock, pace);
+      this.goesRound(clock.at.onward);
+    }
+    return began;
+  }
+
+  /** Which way the body as a whole faced on the last frame (rad). */
+  private faced = 0;
+
+  /**
+   * Turned to somebody else as it winds up, it does not go round like a figure on a plate: the feet
+   * step, the hips follow, and the chest, with arm and stick, comes after.
+   */
+  private staysBehind(turns: number): void {
+    if (turns === 0) return;
+    const u = Math.min(1, this.gapAge / this.gapLasts);
+    const left = 1 - u * u * (3 - 2 * u);
+    for (let i = 0; i < 2; i++) {
+      const by = turns * LAGS[i]! * Math.min(1, left / LAGS_LATE);
+      this.x[TURNED[i]!]! -= by;
+      if (left > 0) this.gap[TURNED[i]!]! -= by / Math.max(LAGS_LATE, left);
+    }
+  }
+
+  /** What the pause adds to each channel in the end, and how much of it there is (0..1). */
+  private readonly given = new Float64Array(N);
+  private pressed = 0;
+  /** Once more in the same picture. */
+  private looking = false;
+  /** While the blow is reckoned for a body that has pressed on. */
+  private pressing = false;
+
+  /** Round so much further the stick stays on whom it struck as the legs walk on past them (rad). */
+  private stays = 0;
+  private struckAt = 0;
+
+  /** The legs walk on in the hit pause: chest and arm turn back to whom it struck, and come after. */
+  private staysOn(clock: BlowClock, dt: number, real: number): void {
+    if (dt > 0 || this.legs > 0.5 || !clock.at || this.since < 0) {
+      this.stays *= Math.exp(-dt / COMES_AFTER);
+      if (Math.abs(this.stays) < 1e-3) this.stays = 0;
+      if (this.since <= 0 && clock.at) this.struckAt = this.wayTo(clock);
+      return;
+    }
+    const by = this.wayTo(clock) - this.struckAt;
+    const to = Math.max(-HANGS_ON, Math.min(HANGS_ON, Math.atan2(Math.sin(by), Math.cos(by))));
+    this.stays += Math.max(-HANGS_ON_AT * real, Math.min(HANGS_ON_AT * real, to - this.stays));
+  }
+
+  /** Reckon where the body presses on to from here, the stick staying where it is. */
+  private press(clock: BlowClock, pace: number): void {
+    this.pressing = true;
+    this.meets(clock, pace);
+    this.pressing = false;
+    for (let i = 0; i < N; i++) this.given[i] = this.lands[i]! - this.x[i]!;
+    this.pressed = 1e-6;
+  }
+
+  /** On into the hit while the picture stands (`dt` 0), quick at first; then out of it. */
+  private gives(dt: number, real: number): void {
+    if (this.pressed <= 0) return;
+    if (dt > 0) this.pressed = Math.max(0, this.pressed - dt / LETS_UP);
+    else this.pressed += (1 - this.pressed) * (1 - Math.exp((-3 * real) / PRESSES_IN));
+  }
+
+  /** On the way to the blow: `clock.left` s from now it lands. */
+  private goTo(clock: BlowClock, dt: number, pace: number): void {
+    const { row, led, lands } = this;
+    if (this.since >= 0) return;
+    this.meets(clock, pace);
+    // At nobody there is nothing to wait for: a late word from the authority does not hold it up.
+    const soon = Math.min(clock.left, this.left - dt);
+    // At somebody the clock waits now and then for the authority: the body slows, and does not stop.
+    const waits = Math.max(AS_GOOD_AS, Math.min(clock.left, this.left - SLOWEST * dt));
+    const free = soon < AS_GOOD_AS ? 0 : soon;
+    let left = !clock.at ? free : clock.left > 0 ? waits : 0;
+    // (Nor does it leap when the word comes early: it catches up over the next pictures, most of it
+    // while it is still loading, and all of it by the time it lands.)
+    if (left > AS_GOOD_AS && this.left < Infinity) {
+      const behind = Math.max(0, this.left - dt - clock.left);
+      const evenly = (behind * dt) / (clock.left + dt);
+      left = Math.max(
+        left,
+        this.left - dt - Math.max(evenly, behind * (1 - Math.exp(-CATCHES_UP * dt))),
+      );
+    }
+    // (It lands between two pictures, and is already through in this one.)
+    const over = clock.at || left > 0 ? 0 : Math.max(0, Math.min(dt, dt - this.left));
+    this.left = left;
+    this.at = clock.at !== null;
+    if (this.fresh) {
+      const whole = left + dt;
+      this.joinFrom(-whole, whole + row!.times[0]!, whole * LEAVES_IT);
+    }
+    // Whom it is at moves meanwhile: the aim goes after them.
+    const after = this.fresh ? 1 : 1 - Math.exp(-30 * dt);
+    this.fresh = false;
+    for (let i = 0; i < N; i++) led[i]! += (lands[i]! - row!.lands[i]! - led[i]!) * after;
+    this.goOn(-left, dt - over);
+    if (left > 0) return;
+    this.since = 0;
+    if (over > 0) this.comeBack(over);
+  }
+  /** Its first frame. */
+  private fresh = false;
+  /** The foot that comes through with this blow. */
+  private steps: 0 | 1 = 0;
+  private waits = false;
+  /** There is somebody it is at. */
+  private at = false;
+  /** Until it lands (s), as it was reckoned last. */
+  private left = Infinity;
+  /** Where the hips were as the blow began, and how far from there they get by the time it lands (m). */
+  private hipsFrom = 0;
+  private hipsGo = 0;
+  /** Which way whom it strikes stands (rad): the feet step round to it. */
+  private faces = 0;
+  /** How much further round than that they have to go, for the body has yet to turn to it (rad). */
+  private heads = 0;
+
+  /** The bearing it was last told, and which way that was in the world (rad). */
+  private told = NaN;
+  private toldWay = 0;
+
+  /**
+   * Which way it is to them now (rad). Once a blow is known to land its bearing is told no more, and
+   * the body goes on turning to them: it is kept in the world.
+   */
+  private bearingOf(told: number): number {
+    if (told !== this.told) {
+      this.told = told;
+      this.toldWay = this.faced + told;
+    }
+    return Math.atan2(Math.sin(this.toldWay - this.faced), Math.cos(this.toldWay - this.faced));
+  }
+
+  /** Which way whom it strikes stands, as they are drawn (rad). */
+  private wayTo({ at, trunk }: BlowClock): number {
+    if (!trunk) return this.bearingOf(at!.bearing);
+    v.setFromMatrixPosition(trunk.hips.matrixWorld).sub(this.root.getWorldPosition(here));
+    v.applyQuaternion(q.copy(rootTurn).invert());
+    return Math.atan2(-v.x, -v.z);
+  }
+  /** What leads the blow onto its target as it lands: each channel's difference from the recorded. */
+  private readonly led = new Float64Array(N);
+  /** The body's difference from the blow as it joined it, its speed, how old that is, and how long it lasts (s). */
+  private readonly gap = new Float64Array(N);
+  private readonly gapGoes = new Float64Array(N);
+  private gapAge = 0;
+  private gapLasts = 1;
+
+  /** The recorded blow `t` s after it lands, to `to`, and its speed to `speed`; on guard once it is over. */
+  private recorded(t: number): void {
+    const { to, speed, row } = this;
+    if (!row || t >= this.through) {
+      to.set(READY_ROW);
+      speed.fill(0);
+      return;
+    }
+    const { times } = row;
+    let k = 0;
+    while (k < times.length - 2 && t > times[k + 1]!) k++;
+    const h = times[k + 1]! - times[k]!;
+    const u = Math.max(0, Math.min(1, (t - times[k]!) / h));
+    const u2 = u * u;
+    const u3 = u2 * u;
+    const [a, b] = [row.at[k]!, row.at[k + 1]!];
+    const [m, n] = [row.speed[k]!, row.speed[k + 1]!];
+    const goes = t < times[0]! ? 0 : 1;
+    for (let i = 0; i < N; i++) {
+      to[i] =
+        a[i]! * (2 * u3 - 3 * u2 + 1) +
+        b[i]! * (3 * u2 - 2 * u3) +
+        h * (m[i]! * (u3 - 2 * u2 + u) + n[i]! * (u3 - u2));
+      speed[i] =
+        goes *
+        (((b[i]! - a[i]!) * (6 * u - 6 * u2)) / h +
+          m[i]! * (3 * u2 - 4 * u + 1) +
+          n[i]! * (3 * u2 - 2 * u));
+    }
+  }
+
+  /** How much of the aim there is, `t` s after it lands. */
+  private aims(t: number): number {
+    if (t >= this.through) return 0;
+    const u = Math.max(0, Math.min(1, t < 0 ? 1 + t / AIMS : 1 - t / LETS_GO));
+    return u * u * (3 - 2 * u);
+  }
+
+  /**
+   * From here on the body goes over into what is recorded from `t` on, in `lasts` s; in up to `most`
+   * where the stick has too far to go for that: it is then drawn back less far.
+   */
+  private joinFrom(t: number, lasts: number, most: number): void {
+    const { x, dx, gap, gapGoes, to, speed, led } = this;
+    this.recorded(t);
+    const aims = this.aims(t);
+    for (let i = 0; i < N; i++) {
+      gap[i] = x[i]! - to[i]! - led[i]! * aims;
+      gapGoes[i] = dx[i]! - speed[i]!;
+    }
+    this.gapAge = 0;
+    // How far fist and stick go round and up, with the whole arm and the stick to swing.
+    const arm = Math.hypot(gap[CHEST]! + gap[ARM]!, gap[ARM_UP]!) * this.reach;
+    const stick = Math.hypot(gap[CHEST]! + gap[STICK]!, gap[STICK_UP]!) * this.length;
+    const takes = (1.5 * (arm + stick)) / GOES_AT;
+    this.gapLasts = Math.max(JOINS_IN, lasts, Math.min(most, takes));
+  }
+
+  /** The body at `t` s after the blow lands, `dt` s on: as recorded, led, and what is left of the join. */
+  private goOn(t: number, dt: number): void {
+    const { x, dx, gap, gapGoes, to, led } = this;
+    this.gapAge += dt;
+    const u = Math.min(1, this.gapAge / this.gapLasts);
+    this.recorded(t);
+    const aims = this.aims(t);
+    for (let i = 0; i < N; i++) {
+      const was = x[i]!;
+      const left = u < 1 ? onward(gap[i]!, gapGoes[i]!, 0, this.gapLasts, u) : 0;
+      x[i] = to[i]! + led[i]! * aims + left;
+      if (dt > 1e-6) dx[i] = (x[i]! - was) / dt;
+    }
+    // (Where the feet go is by where the hips will be.)
+    to[AHEAD] = this.since < 0 ? this.lands[AHEAD]! : t < this.through ? x[AHEAD]! : 0;
+  }
+
+  /** Where it goes through to, and how long after it lands (s). */
+  private readonly past = new Float64Array(N);
+  private through = 0;
+  /** How far round it goes from the first it hit (rad). */
+  private round = 0;
+
+  /** It goes on round to somebody `at` (rad to the left) who stands further on in its way. */
+  private goesRound(at: number | undefined): void {
+    if (at === undefined || this.since < 0) return;
+    const { past, lands } = this;
+    const { comes } = this.row!.plan;
+    const by = Math.atan2(Math.sin(at - this.faces), Math.cos(at - this.faces)) + comes * PAST;
+    if (comes === 0 || by * comes <= PAST || by * comes <= this.round * comes) return;
+    const before = this.round;
+    this.round = by;
+    if (before === 0) for (let i = 0; i < N; i++) this.dx[i]! *= SWEEPS;
+    // As it touched the first, turned about the upright: the chest as far as the feet let it, the
+    // arm the rest; and the stick straight out from it, no longer after it.
+    past.set(lands);
+    const feet = this.turnedFeet();
+    const chest = Math.max(feet - TWIST, Math.min(feet + TWIST, lands[CHEST]! + by));
+    past[CHEST] = chest;
+    past[HIPS]! += (chest - lands[CHEST]!) * 0.6;
+    const arm = lands[ARM]! + by - (chest - lands[CHEST]!);
+    past[ARM] = Math.max(ARM_BACK, Math.min(ARM_ACROSS, arm));
+    past[STICK] = arm + comes * 0.2;
+    past[ARM_OUT] = Math.max(lands[ARM_OUT]!, STRETCHED);
+    // (The hips drive it round: the one in the middle stands furthest from the shoulder.)
+    past[AHEAD] = Math.max(lands[AHEAD]!, lands[AHEAD]! * 0.3 + DRIVES);
+    this.through = Math.max(
+      before === 0 ? 0 : this.through,
+      this.since + Math.abs(by - before) / ROUND,
+    );
+  }
+
+  /** Through what it hit, and back on guard. */
+  private comeBack(dt: number): void {
+    const { past, through, to } = this;
+    let step = dt;
+    if (this.since < through) {
+      const t = through - this.since;
+      if (this.round !== 0) {
+        // Round to the others in its way.
+        to.set(past);
+        this.speed.fill(0);
+        const go = Math.min(step, t);
+        this.along(go, t);
+        this.since += go;
+        step -= go;
+      } else {
+        // (Nothing in its way: it does not slow down.)
+        const off = this.at ? COMES_OFF : 1;
+        const rate = off + (1 - off) * Math.min(1, this.since / GETS_GOING);
+        const go = Math.min(step, t / rate);
+        this.since += go * rate;
+        if (this.since > through - 1e-6) this.since = through - 1e-6;
+        this.goOn(this.since, go);
+        step -= go;
+        if (this.since >= through - 2e-6) this.since = through;
+      }
+      if (this.since < through - 1e-6) return;
+      this.since = through;
+      this.joinFrom(through, COMES_BACK, COMES_BACK);
+    }
+    if (step <= 0) return;
+    this.faces *= Math.exp(-6 * dt);
+    this.heads *= Math.exp(-6 * dt);
+    this.since += step;
+    this.goOn(this.since, step);
+  }
+
+  /** Every channel `step` s on along its cubic to `to` at `speed`, `t` s off. */
+  private along(step: number, t: number): void {
+    if (step <= 0) return;
+    const { x, dx, to, speed } = this;
+    if (this.legs > 0.5) {
+      // The chest goes no further round than the feet under it allow.
+      const feet = this.turnedFeet();
+      const chest = Math.max(feet - TWIST, Math.min(feet + TWIST, to[CHEST]!));
+      if (chest !== to[CHEST]) speed[CHEST]! *= 0.3;
+      to[CHEST] = chest;
+    }
+    const u = Math.min(1, step / t);
+    const u2 = u * u;
+    const u3 = u2 * u;
+    for (let i = 0; i < N; i++) {
+      const a = x[i]!;
+      const b = to[i]!;
+      const m = dx[i]! * t;
+      const n = speed[i]! * t;
+      x[i] =
+        a * (2 * u3 - 3 * u2 + 1) + m * (u3 - 2 * u2 + u) + b * (3 * u2 - 2 * u3) + n * (u3 - u2);
+      dx[i] = ((a - b) * (6 * u2 - 6 * u) + m * (3 * u2 - 4 * u + 1) + n * (3 * u2 - 2 * u)) / t;
+    }
+  }
+
+  /** Where the body has to be for the stick to be on the target as it lands, to `lands`. */
+  private meets(clock: BlowClock, pace: number): void {
+    const { lands, row } = this;
+    lands.set(row!.lands);
+    if (!clock.at) return;
+    // The target from the root, in its frame (x right, z back).
+    const { trunk } = clock;
+    if (trunk) {
+      low.setFromMatrixPosition(trunk.hips.matrixWorld);
+      high.setFromMatrixPosition(trunk.head.matrixWorld);
+      aim.copy(low).lerp(high, 0.72).sub(here).applyQuaternion(q.copy(rootTurn).invert());
+    } else {
+      const { distance } = clock.at;
+      const bearing = this.bearingOf(clock.at.bearing);
+      aim.set(-Math.sin(bearing) * distance, 1.25, -Math.cos(bearing) * distance);
+    }
+    aim.y = Math.min(this.hipsAt.y + 0.62, Math.max(this.hipsAt.y - 0.25, aim.y));
+    // A dog, or somebody a step below: knees and back take it down to them.
+    const { height } = clock.at;
+    if (height !== undefined) {
+      aim.y = height;
+      const deep = Math.min(1, Math.max(0, this.hipsAt.y + 0.2 - height));
+      lands[DOWN]! += KNEELS * deep;
+      lands[LEAN]! += STOOPS * deep;
+    }
+    // The sim still carries the body on until then.
+    const flat = Math.hypot(aim.x, aim.z);
+    const closes = Math.max(0, Math.min(flat - 0.7, pace * clock.left));
+    const d = Math.max(0.35, flat - closes);
+    const round = Math.max(-0.9, Math.min(0.9, Math.atan2(-aim.x, -aim.z)));
+    this.faces = round;
+    lands[CHEST]! += round * 0.75;
+    lands[HIPS]! += round * 0.5;
+    // Across, the stick's side meets their flank; from above, it comes down on the shoulder.
+    const comes = row!.plan.comes;
+    if (height === undefined) {
+      const above = comes === 0 ? ABOVE : (row!.plan.above ?? 0);
+      aim.y = Math.min(this.hipsAt.y + 0.62 + (row!.plan.above ?? 0), aim.y + above);
+      // On the walk no knee takes it down to one who is bent double: it lands at chest height.
+      if (comes !== 0) aim.y = Math.max(aim.y, this.hipsAt.y + WALKS_HIGH * (1 - this.legs));
+    }
+    // The hips take up what an arm at ease does not reach.
+    let s = this.length - SHORT_OF_END;
+    const ease = this.reaches(AT_EASE, s);
+    const { hipsFrom, hipsGo } = this;
+    let near = d - (comes === 0 ? 0.13 : NEARER);
+    let flank = comes === 0 ? BESIDE : comes * (FLESH + this.wide);
+    // They go in with the blow as recorded as well, as long as the arm is not cramped by it.
+    // (Close by it bends further before the hips give way for it.)
+    const leads = height === undefined ? (row!.plan.leads ?? LEADS) : LEADS;
+    const room = near - leads;
+    const out = room - this.reaches(row!.plan.bent ?? BENT, s);
+    const close = Math.min(CLOSE_BY, room - this.reaches(BENT, s));
+    // (The wrist gives before the body leans away, but for somebody chest to chest.)
+    // (Nor for a dog: the arm has the way down to it to go as well.)
+    const leans = comes === 0 || height !== undefined;
+    const stays = leans ? HIPS_LEAST : Math.min(CLOSE_BY, HIPS_LEAST + (room - 0.5) * 1.4);
+    const goes = Math.min(lands[AHEAD]!, Math.max(out, close, stays));
+    const needs = Math.max(goes, near - leads - ease);
+    const ahead = Math.max(HIPS_LEAST, Math.min(HIPS_MOST, needs));
+    lands[AHEAD] = Math.max(hipsFrom - hipsGo, Math.min(hipsFrom + hipsGo, ahead));
+    // Too far for that: it is the end of the stick that catches them, on the near side.
+    const lacks = near - leads - ease - lands[AHEAD]! - EASES;
+    if (this.pressing) {
+      const over = comes === 0 ? 1 : 0;
+      lands[AHEAD]! += PRESS_AHEAD;
+      lands[DOWN]! += PRESS_DOWN[over];
+      lands[LEAN]! += PRESS_LEAN[over];
+      lands[CHEST]! += comes * PRESS_ROUND;
+      lands[HIPS]! += comes * PRESS_ROUND;
+    }
+    if (lacks > 0) {
+      const k = Math.min(1, lacks / (SHORT_OF_END + FLESH));
+      s += (SHORT_OF_END - 0.02) * k;
+      near -= (comes === 0 ? 0.06 : FLESH + 0.03) * k;
+      flank *= Math.sqrt(1 - k * k);
+    }
+    this.lies = s;
+    // The shoulder then.
+    const c = lands[CHEST]!;
+    this.shoulderOf(lands, shoulder).add(this.offRoot);
+    const { x: sx, y: sy } = shoulder;
+    const sz = -shoulder.z;
+    // From the shoulder to where it lands: right, up, ahead.
+    // (The palm sits beside the wrist: which side of it goes with the way the stick points.)
+    const off = end.copy(this.off).applyQuaternion(this.stickTurn(lands));
+    const px = -Math.sin(round) * near + Math.cos(round) * flank - sx - off.x;
+    const pz = Math.cos(round) * near + Math.sin(round) * flank - sz + off.z;
+    const py = aim.y - sy - off.y;
+    const rises = row!.plan.rises ?? (this.legs < 0.5 ? WALKS_RISES : undefined);
+    if (rises !== undefined && comes !== 0) {
+      // (Down at a dog it slopes with the arm, a little flatter.)
+      const slopes = Math.asin(Math.max(-1, Math.min(1, py / (Math.hypot(px, py, pz) || 1))));
+      const points = height === undefined ? rises * D : slopes + FLATTER;
+      this.reachesUp(px, py, pz, s, points, comes);
+      this.feels(clock, near, flank, comes, round, s);
+      return;
+    }
+    const far = Math.hypot(px, py, pz);
+    // Arm, stick and that way make a triangle, the wrist bent back against the blow.
+    const long = Math.max(NEAREST * this.reach, Math.min(FURTHEST * this.reach, this.arm(far, s)));
+    const cos = (long * long + far * far - s * s) / (2 * long * far || 1);
+    const bend = Math.acos(Math.max(-1, Math.min(1, cos)));
+    const cosIn = (s * s + far * far - long * long) / (2 * s * far || 1);
+    const back = Math.acos(Math.max(-1, Math.min(1, cosIn)));
+    const line = Math.atan2(-px, pz) - c;
+    const up = Math.asin(Math.max(-1, Math.min(1, py / (far || 1))));
+    lands[ARM_OUT] = long / this.reach;
+    if (comes !== 0) {
+      // The arm leads and the stick comes after: from the right the arm is further left.
+      lands[ARM] = line + bend * comes;
+      lands[ARM_UP] = up;
+      lands[STICK] = line - back * comes;
+      lands[STICK_UP] = up;
+    } else {
+      lands[ARM] = line;
+      lands[ARM_UP] = up - bend;
+      lands[STICK] = line;
+      lands[STICK_UP] = up + back;
+    }
+    this.feels(clock, near, flank, comes, round, s);
+  }
+
+  /** The arm out to hold the stick up at `e` (rad) with `s` m of it to where it lands: over the ground they make the triangle. */
+  private reachesUp(px: number, py: number, pz: number, s: number, e: number, comes: number): void {
+    const { lands } = this;
+    const high = py - s * Math.sin(e);
+    const over = s * Math.cos(e);
+    const far = Math.hypot(px, pz);
+    const least = Math.max(NEAREST * this.reach, Math.abs(high) + 0.05);
+    const out = Math.hypot(Math.max(0, this.arm(far, over)), high);
+    const long = Math.max(least, Math.min(FURTHEST * this.reach, out));
+    const flat = Math.sqrt(Math.max(1e-4, long * long - high * high));
+    const cos = (flat * flat + far * far - over * over) / (2 * flat * far || 1);
+    const cosIn = (over * over + far * far - flat * flat) / (2 * over * far || 1);
+    const line = Math.atan2(-px, pz) - lands[CHEST]!;
+    lands[ARM_OUT] = long / this.reach;
+    lands[ARM] = line + Math.acos(Math.max(-1, Math.min(1, cos))) * comes;
+    lands[ARM_UP] = Math.asin(Math.max(-1, Math.min(1, high / long)));
+    lands[STICK] = line - Math.acos(Math.max(-1, Math.min(1, cosIn))) * comes;
+    lands[STICK_UP] = e;
+  }
+
+  private feels(
+    clock: BlowClock,
+    near: number,
+    flank: number,
+    comes: number,
+    round: number,
+    s: number,
+  ): void {
+    const skin = clock.trunk?.skin;
+    if (comes !== 0 && clock.left < FEELS && skin && !this.pressing)
+      this.feel(skin, near, flank - comes * this.wide, comes, round, s);
+  }
+
+  /** How far from the shoulder the stick lands `s` m along it, the arm out to this share (m). */
+  private reaches(share: number, s: number): number {
+    const arm = share * this.reach;
+    return Math.sqrt(arm * arm + s * s + 2 * arm * s * Math.cos(WRIST));
+  }
+
+  /** How much further out than a trunk's side the stick meets them: an arm hangs there, or a coat (m). */
+  private wide = 0;
+  /** Lays the stick along their skin as it is to land, and out from it until it is on it, not in it. */
+  private feel(
+    skin: BodySkin,
+    near: number,
+    flank: number,
+    comes: number,
+    round: number,
+    s: number,
+  ): void {
+    // (In the picture that shows it, it looks again and again: they do not move meanwhile.)
+    if (!this.looking) skin.pose();
+    // (Much as it lay last: the way it points hardly turns with where it lies.)
+    q.setFromAxisAngle(UP, this.lands[CHEST]!).premultiply(rootTurn);
+    points(this.lands[STICK]!, this.lands[STICK_UP]!, q, way);
+    const across = Math.cos(round);
+    const along = -Math.sin(round);
+    v.set(along * near + across * flank, aim.y, -across * near + along * flank);
+    v.applyQuaternion(rootTurn).add(here);
+    outward.set(across * comes, 0, along * comes).applyQuaternion(rootTurn);
+    // Out from point to point until none of them has to go any further.
+    this.wide = NARROWEST;
+    for (let i = 0, clear = 0; clear < FEELERS && this.wide < WIDEST; i = (i + 1) % FEELERS) {
+      end.copy(v).addScaledVector(way, this.length - s - (i * this.length * 0.75) / FEELERS);
+      const wide = skin.clears(end, outward, this.wide, WIDEST, CLOSE);
+      clear = wide > this.wide ? 1 : clear + 1;
+      this.wide = wide;
+    }
+  }
+
+  /** Where these numbers have the shoulder that strikes, in the root's frame (x right, z back). */
+  private shoulderOf(x: Float64Array, out: Vector3): Vector3 {
+    const n = this.links.length;
+    this.trunkTurns(x);
+    out.set(x[ASIDE]!, -x[DOWN]!, -x[AHEAD]!).add(this.hipsAt);
+    for (let i = 0; i < n; i++) {
+      turned.copy(hipsTurn).slerp(chestTurn, i / (n - 1));
+      out.add(pole.copy(this.links[i]!).applyQuaternion(turned));
+    }
+    return out;
+  }
+
+  /** The hips' turn and the chest's by these numbers, in the root's frame. */
+  private trunkTurns(x: Float64Array): void {
+    hipsTurn.setFromAxisAngle(UP, x[HIPS]!);
+    hipsTurn.multiply(q.setFromAxisAngle(LEFTWARD, x[HIP_LEAN]!));
+    hipsTurn.multiply(q.setFromAxisAngle(AHEADWARD, x[HIP_TILT]!));
+    chestTurn.setFromAxisAngle(UP, x[CHEST]!);
+    chestTurn.multiply(q.setFromAxisAngle(LEFTWARD, x[LEAN]!));
+    chestTurn.multiply(q.setFromAxisAngle(AHEADWARD, x[TILT]!));
+  }
+
+  /** How far the stick is drawn from where these numbers reckon it (m, as the stick points). */
+  private readonly off = new Vector3();
+  /** ... and its shoulder (m, in the root's frame). */
+  private readonly offRoot = new Vector3();
+  /** Where along the stick it lands (m from the fist). */
+  private lies = 0.5;
+  private reckon(): void {
+    const { shown: x, off, bones } = this;
+    const c = x[CHEST]!;
+    const s = this.lies;
+    q.setFromAxisAngle(UP, c);
+    points(x[ARM]!, x[ARM_UP]!, q, v).multiplyScalar(x[ARM_OUT]! * this.reach);
+    v.addScaledVector(points(x[STICK]!, x[STICK_UP]!, q, way), s);
+    // On the walk the hips are where its legs carry them.
+    this.shoulderOf(x, shoulder);
+    v.add(shoulder);
+    bones.right[0]
+      .getWorldPosition(this.offRoot)
+      .sub(here)
+      .applyQuaternion(p.copy(rootTurn).invert());
+    this.offRoot.sub(shoulder);
+    v.add(this.offRoot);
+    const hand = bones.right[2];
+    off.copy(this.grip.point).applyMatrix4(hand.matrixWorld);
+    way.copy(this.grip.axis).transformDirection(hand.matrixWorld);
+    off.addScaledVector(way, s).sub(here).applyQuaternion(p.copy(rootTurn).invert()).sub(v);
+    off.applyQuaternion(this.stickTurn(x).invert());
+  }
+
+  /** The way the stick points by these numbers, as a turn. */
+  private stickTurn(x: Float64Array): Quaternion {
+    turned.setFromAxisAngle(UP, x[CHEST]! + x[STICK]!);
+    return turned.multiply(q.setFromAxisAngle(LEFTWARD, -x[STICK_UP]!));
+  }
+
+  /** How long the arm is for the wrist at its angle and the stick on a target `far` away (m). */
+  private arm(far: number, s: number): number {
+    const c = s * Math.cos(WRIST);
+    return -c + Math.sqrt(Math.max(0, c * c + far * far - s * s));
+  }
+
+  /** The stick's length past the fist (m). */
+  length = 0.6;
+
+  /** Take the body as it is drawn: every channel from the bones (its speed from the frame before). */
+  take(): void {
+    this.x.set(READY_ROW);
+    this.dx.fill(0);
+    const { bones, x } = this;
+    this.root.getWorldQuaternion(rootTurn);
+    p.copy(rootTurn).invert();
+    const yawOf = (b: Object3D, stands: Quaternion): number => {
+      b.getWorldQuaternion(q).premultiply(p).multiply(turned.copy(stands).invert());
+      v.copy(AHEADWARD).applyQuaternion(q);
+      return Math.atan2(-v.x, -v.z);
+    };
+    const tips = (yaw: number, lean: number, tilt: number, b: Object3D, stands: Quaternion) => {
+      x[yaw] = yawOf(b, stands);
+      x[lean] = Math.asin(Math.max(-1, Math.min(1, -v.y)));
+      // What is left of the turn is about the way it faces.
+      hipsTurn.setFromAxisAngle(UP, x[yaw]!);
+      hipsTurn.multiply(turned.setFromAxisAngle(LEFTWARD, x[lean]!)).invert().multiply(q);
+      const by = 2 * Math.atan2(-hipsTurn.z, hipsTurn.w);
+      x[tilt] = Math.atan2(Math.sin(by), Math.cos(by));
+    };
+    tips(HIPS, HIP_LEAN, HIP_TILT, bones.hips, this.stands[0]!);
+    tips(CHEST, LEAN, TILT, bones.spine.at(-1)!, this.stands[bones.spine.length]!);
+    this.root.getWorldPosition(here);
+    bones.hips.getWorldPosition(v).sub(here).applyQuaternion(p).sub(this.hipsAt);
+    x[AHEAD] = -v.z;
+    x[ASIDE] = v.x;
+    x[DOWN] = -v.y;
+    p.setFromAxisAngle(UP, -x[CHEST]!).multiply(turned.copy(rootTurn).invert());
+    chestTurn.setFromAxisAngle(UP, x[CHEST]!).premultiply(rootTurn);
+    const arm = (a: Arm, round: number, up: number, out: number, bends: number, side: number) => {
+      a[0].getWorldPosition(shoulder);
+      a[2].getWorldPosition(wrist).sub(shoulder);
+      a[1].getWorldPosition(elbow).sub(shoulder);
+      end.copy(wrist).normalize();
+      this.hangs(Math.asin(Math.max(-1, Math.min(1, end.y))), side).projectOnPlane(end);
+      elbow.projectOnPlane(end);
+      // (Stretched out it has none to speak of.)
+      const sure = Math.min(1, elbow.length() / 0.06);
+      hand.crossVectors(pole, elbow);
+      x[bends] = Math.atan2(hand.dot(end), pole.dot(elbow)) * sure;
+      x[out] = wrist.length() / this.reach;
+      wrist.applyQuaternion(p).normalize();
+      x[round] = Math.atan2(-wrist.x, -wrist.z);
+      x[up] = Math.asin(wrist.y);
+    };
+    arm(bones.right, ARM, ARM_UP, ARM_OUT, ELBOW, 1);
+    arm(bones.left, LEFT, LEFT_UP, LEFT_OUT, LEFT_ELBOW, -1);
+    v.copy(this.grip.axis).transformDirection(bones.right[2].matrixWorld).applyQuaternion(p);
+    x[STICK] = Math.atan2(-v.x, -v.z);
+    x[STICK_UP] = Math.asin(Math.max(-1, Math.min(1, v.y)));
+    // Straight down or up, round says little: the way it is about to be drawn says it better.
+    if (Math.abs(x[STICK_UP]!) > 1) {
+      const sure = Math.max(0, (Math.PI / 2 - Math.abs(x[STICK_UP]!)) / 0.57);
+      x[STICK] = -1.6 + (x[STICK]! + 1.6) * sure;
+    }
+    // (Behind it, the short way round is over the right shoulder.)
+    if (x[STICK]! > 2) x[STICK]! -= 2 * Math.PI;
+    if (x[ARM]! > 2) x[ARM]! -= 2 * Math.PI;
+    this.wasUpright = Math.abs(x[AHEAD]!) < UPRIGHT && Math.abs(x[DOWN]!) < UPRIGHT;
+    bones.right[2].getWorldQuaternion(this.fist).premultiply(q.copy(rootTurn).invert());
+    this.stood = false;
+  }
+
+  /** The feet: which steps, and where it is on its way. */
+  private walkFeet(dt: number, left: number, pace: number): void {
+    this.carried = pace;
+    const { feet, goes, stepping, takes, yaw, turns } = this;
+    if (!this.stood || this.legs < 0.05) {
+      for (let i = 0; i < 2; i++) {
+        this.rig.legs[i]![2].getWorldPosition(feet[i]!);
+        feet[i]!.y = here.y;
+        yaw[i] = this.toe(i);
+        stepping[i] = -1;
+      }
+      this.stood = true;
+    }
+    // The chest takes the feet round with it: they turn on the spot before the waist is wrung out.
+    const wrung = this.x[CHEST]! - this.turnedFeet();
+    const over = Math.sign(wrung) * Math.max(0, Math.abs(wrung) - PIVOTS_PAST);
+    const by = Math.max(-PIVOTS_AT * dt, Math.min(PIVOTS_AT * dt, over));
+    for (let i = 0; i < 2; i++) yaw[i]! += by;
+    // The heel of the one behind comes round as the chest does, back to where it belongs.
+    const back = 1 - this.front;
+    if (over === 0 && stepping[back]! < 0) {
+      const off = this.toe(back) - yaw[back]!;
+      const out = Math.atan2(Math.sin(off), Math.cos(off));
+      const most = COMES_ROUND_AT * dt;
+      if (out * wrung < 0 || Math.abs(wrung) < 0.4)
+        yaw[back]! += Math.max(-most, Math.min(most, out));
+    }
+    const going = this.since < 0;
+    if (!going) this.strode = false;
+    if (going) this.front = this.steps;
+    else if (this.since > this.through + GATHERED) this.front = 1;
+    for (let k = 0; k < 2; k++) {
+      // The one that comes through goes first.
+      const i = (k === 0 ? this.front : 1 - this.front) as 0 | 1;
+      if (stepping[i]! >= 0) continue;
+      // Neither leaves the ground while the blow goes home.
+      if (this.since >= 0 && this.since < 0.3 * this.through) continue;
+      // (One that comes down in this very picture stands.)
+      const other = stepping[1 - i]! <= dt ? -1 : stepping[1 - i]!;
+      const lags = -this.aheadOf(feet[i]!);
+      // One foot stands through every blow.
+      if (
+        other >= 0 &&
+        (going || pace < STANDS_AT || lags <= TRAILS || other >= 0.5 * takes[1 - i]!)
+      )
+        continue;
+      this.spot(i, going ? pace * left : 0, v);
+      const off = Math.hypot(v.x - feet[i]!.x, v.z - feet[i]!.z);
+      // (Both stand through a blow.)
+      const through = this.since < this.through + STANDS;
+      const least = going && k === 1 ? IN_THE_WAY : !going && through ? STAYS_IN : OFF;
+      // (One that stamps does so on the spot as well.)
+      const stamps = going && k === 0 && !this.strode && this.row?.plan.lifts !== undefined;
+      if (!stamps && off < least && Math.abs(this.toe(i) - yaw[i]!) < 0.9) continue;
+      // The back foot stands until the blow is through, unless the body has left it behind, or it is
+      // in front of a body that draws back.
+      const inFront = -lags - (this.to[AHEAD]! - this.x[AHEAD]!) > IN_FRONT;
+      if (going && k === 1 && !inFront && lags < TRAILS) continue;
+      if (going && k === 1 && left < (inFront ? QUICK : GATHERS)) continue;
+      if (going && k === 0) {
+        // The one that carries the weight gets out of its way first, if there is time.
+        if (left > STRIDE + DOWN_BY) continue;
+        // Once it stands, it stands: no second step just before the contact.
+        if (this.strode && left < QUICK + DOWN_BY) continue;
+        this.strode = true;
+      }
+      takes[i] = !going
+        ? STEP
+        : k === 0
+          ? Math.max(QUICK, Math.min(STRIDE, left - DOWN_BY))
+          : Math.max(QUICK, Math.min(STEP, left - GATHERS));
+      stepping[i] = takes[i]!;
+      goes[i]!.set(0, 0, 0);
+      turns[i] = 0;
+    }
+    for (const i of [0, 1] as const) {
+      if (stepping[i]! < 0) continue;
+      if (dt <= 0) continue;
+      const foot = feet[i]!;
+      const speed = goes[i]!;
+      this.spot(i, pace * Math.max(0, Math.min(left, stepping[i]!)), v);
+      // Told to go elsewhere in the middle of a step, it goes on from where it is at the speed it has.
+      let far = Math.hypot(v.x - foot.x, v.z - foot.z);
+      // One that stamps is drawn in under the body first, and goes out from there.
+      const gathers = this.row?.plan.gathers ?? 0;
+      const drawsIn = going && i === this.front && stepping[i]! > 0.5 * takes[i]! ? gathers : 0;
+      if (drawsIn > 0) {
+        way.copy(AHEADWARD).applyQuaternion(q.setFromAxisAngle(UP, this.heads));
+        way.applyQuaternion(rootTurn);
+        v.addScaledVector(way, -drawsIn * w.copy(v).sub(here).dot(way));
+        far = Math.hypot(v.x - foot.x, v.z - foot.z);
+      }
+      // (Into a blow it comes down in time, if a little short of there: it is flat before the contact.)
+      const most = STRIDES_AT * stepping[i]!;
+      if (going && far > most)
+        v.sub(foot)
+          .multiplyScalar(most / far)
+          .add(foot);
+      const t = going ? stepping[i]! : Math.max(stepping[i]!, far / STEPS_AT);
+      takes[i] = Math.max(takes[i]!, t);
+      // It is where it is to stand a little before its sole is.
+      const over = Math.max(dt, t - (drawsIn > 0 ? 0.4 : 0.15) * takes[i]!);
+      const u = Math.min(1, dt / over);
+      const turn = this.toe(i) - yaw[i]!;
+      const x = foot.x;
+      const z = foot.z;
+      foot.x = onward(x, speed.x, v.x, over, u);
+      foot.z = onward(z, speed.z, v.z, over, u);
+      speed.x = onwardSpeed(x, speed.x, v.x, over, u);
+      speed.z = onwardSpeed(z, speed.z, v.z, over, u);
+      // (Not against a chest that is as far round as the feet let it be.)
+      const goesOn = Math.sin(turn) * wrung < 0 && Math.abs(wrung) > PIVOTS_PAST * 0.8;
+      const by = goesOn ? 0 : Math.atan2(Math.sin(turn), Math.cos(turn));
+      yaw[i]! += onward(0, turns[i]!, by, over, u);
+      turns[i] = onwardSpeed(0, turns[i]!, by, over, u);
+      stepping[i] = t - dt;
+      const lifts = going && i === this.front ? (this.row?.plan.lifts ?? LIFT) : LIFT;
+      const high = lifts * Math.sqrt(Math.sin((Math.PI * Math.max(0, stepping[i]!)) / takes[i]!));
+      const was = foot.y - here.y;
+      foot.y = here.y + Math.max(was - LIFTS_AT * dt, Math.min(was + LIFTS_AT * dt, high));
+      if (stepping[i]! <= 1e-4) {
+        stepping[i] = -1;
+        foot.y = here.y;
+      }
+    }
+    // A long lunge drags the one behind after it, on its toe.
+    const rear = feet[1 - this.front]!;
+    const front = feet[this.front]!;
+    const apart = Math.hypot(rear.x - front.x, rear.z - front.z);
+    if (apart <= SPLITS || stepping[1 - this.front]! >= 0) return;
+    const drag = Math.min(apart - SPLITS, DRAGS_AT * dt) / apart;
+    rear.x += (front.x - rear.x) * drag;
+    rear.z += (front.z - rear.z) * drag;
+  }
+
+  /** Where foot `i` is to stand, the body having gone on by `further` (m), in the world. */
+  private spot(i: 0 | 1, further: number, out: Vector3): void {
+    // (The hips go into a blow after it: the foot that comes through lands further out.)
+    // (Carried far by the sim it stretches less: the one behind is left back by so much more.)
+    // (Nor is it a long stride to one so near that the hips stay back.)
+    const plans = this.row?.lands[AHEAD] ?? 0;
+    const goesIn = plans > 0 ? Math.sqrt(Math.max(0, Math.min(1, this.to[AHEAD]! / plans))) : 1;
+    const strides =
+      this.since < 0
+        ? (this.row?.plan.strides ?? STRIDES) * goesIn -
+          Math.min(CARRIED, this.carried * (this.row?.plan.shortens ?? 0))
+        : 0;
+    const ahead = (i === this.front ? FRONT + strides : BACK) + this.to[AHEAD]! * 0.8 + further;
+    out.set(i === 0 ? -WIDE : WIDE, 0, -ahead).applyQuaternion(q.setFromAxisAngle(UP, this.heads));
+    out.applyQuaternion(rootTurn).add(here);
+  }
+
+  /** How far foot `i` is from there (m). */
+  private away(i: 0 | 1, further: number): number {
+    this.spot(i, further, w);
+    return Math.hypot(w.x - this.feet[i].x, w.z - this.feet[i].z);
+  }
+
+  private aheadOf(foot: Vector3): number {
+    way.copy(AHEADWARD).applyQuaternion(rootTurn);
+    return v.copy(foot).sub(here).dot(way) - this.x[AHEAD]!;
+  }
+
+  /** Which way foot `i` points, in the world (rad). */
+  private toe(i: number): number {
+    way.copy(AHEADWARD).applyQuaternion(rootTurn);
+    const face = Math.atan2(-way.x, -way.z);
+    const out = i === this.front ? FRONT_TOE : BACK_TOE;
+    // (What the body turns itself, they have gone already.)
+    const more = this.faces - this.heads;
+    return (
+      face +
+      this.heads +
+      Math.max(-LEANS_ROUND, Math.min(LEANS_ROUND, more)) * STEPS_ROUND +
+      (i === 0 ? out : -out)
+    );
+  }
+
+  /** How far the chest is turned against the feet (rad; tests). */
+  get twist(): number {
+    this.root.getWorldQuaternion(rootTurn);
+    return this.x[CHEST]! - this.turnedFeet();
+  }
+
+  /** Which way the feet point, between them, from straight ahead (rad). */
+  private turnedFeet(): number {
+    way.copy(AHEADWARD).applyQuaternion(rootTurn);
+    const by = (this.yaw[0]! + this.yaw[1]!) / 2 - Math.atan2(-way.x, -way.z);
+    return Math.atan2(Math.sin(by), Math.cos(by));
+  }
+
+  /** On guard it never stands still: the weight goes from foot to foot, and arm and stick with it. */
+  private live(dt: number): void {
+    const ready = this.since - this.through - COMES_BACK * 0.6;
+    const want = this.since >= 0 && ready > 0 ? 1 : 0;
+    this.alive += Math.max(-6 * dt, Math.min(2.5 * dt, want - this.alive));
+    this.beat = (this.beat + dt) % (2 * SHIFTS);
+    const { x, shown, alive } = this;
+    shown.set(x);
+    if (this.stays !== 0) {
+      shown[HIPS]! += this.stays * 0.2;
+      shown[CHEST]! += this.stays * 0.6;
+      shown[ARM]! += this.stays * 0.4;
+      shown[STICK]! += this.stays * 0.4;
+    }
+    if (this.pressed > 0) for (let i = 0; i < N; i++) shown[i]! += this.given[i]! * this.pressed;
+    if (alive <= 0) return;
+    const w = alive * alive * (3 - 2 * alive);
+    const side = Math.sin((this.beat * Math.PI) / SHIFTS);
+    const bob = Math.sin((this.beat * 2 * Math.PI) / SHIFTS + 0.6);
+    shown[ASIDE]! += 0.05 * side * w;
+    shown[AHEAD]! += 0.03 * bob * w;
+    shown[DOWN]! += 0.018 * (1 + bob) * w;
+    shown[HIPS]! += 6 * D * side * w;
+    shown[CHEST]! -= 6 * D * side * w;
+    shown[LEAN]! += 2.5 * D * bob * w;
+    shown[ARM_UP]! += 3 * D * bob * w;
+    shown[STICK]! += 8 * D * side * w;
+    shown[STICK_UP]! -= 8 * D * bob * w;
+    shown[LEFT_UP]! += 3 * D * side * w;
+  }
+  private readonly shown = new Float64Array(N);
+  private alive = 0;
+  private beat = 0;
+
+  /**
+   * The skeleton from the numbers: hips, legs, spine, head, arms, stick. Only what carries the stick
+   * (`all` false) while it still looks for where that lies: nothing else is asked of that one.
+   */
+  private write(all = true): void {
+    const { bones, shown: x, rig, legs } = this;
+    const spine = bones.spine;
+    this.trunkTurns(x);
+    // The hips, and the feet under them.
+    if (legs > 1e-3) {
+      // (`getWorldPosition` brings a bone and those above it up to date.)
+      for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
+      v.set(x[ASIDE]!, -x[DOWN]!, -x[AHEAD]!).add(this.hipsAt);
+      v.applyQuaternion(rootTurn).add(here).sub(rig.hips.getWorldPosition(w));
+      rig.moveHips(v.multiplyScalar(legs), 0);
+      p.copy(rootTurn).multiply(hipsTurn).multiply(this.stands[0]!);
+      setWorldRotation(bones.hips, p, legs);
+      // (Whatever hangs from the hips and the spine is brought along once, by the last of them.)
+      bones.hips.updateWorldMatrix(false, false);
+      if (all) for (const [thigh] of rig.legs) thigh.updateMatrixWorld(true);
+      if (all) for (let i = 0; i < 2; i++) this.stand(i, legs);
+    }
+    // The spine turns by thirds from the hips to the chest, whoever has the hips.
+    bones.hips.getWorldQuaternion(hipsTurn).multiply(q.copy(this.stands[0]!).invert());
+    hipsTurn.premultiply(q.copy(rootTurn).invert());
+    for (let i = 0; i < spine.length; i++) {
+      turned.copy(hipsTurn).slerp(chestTurn, (i + 1) / spine.length);
+      p.copy(rootTurn)
+        .multiply(turned)
+        .multiply(this.stands[i + 1]!);
+      spine[i]!.updateWorldMatrix(true, false);
+      setWorldRotation(spine[i]!, p);
+      if (i === spine.length - 1) spine[i]!.updateMatrixWorld(true);
+    }
+    // The eyes stay on whom it strikes.
+    for (let k = 0; all && k < 2; k++) {
+      const b = k === 0 ? bones.neck : bones.head;
+      turned.setFromAxisAngle(UP, x[CHEST]! * (k === 0 ? 0.55 : 0.18));
+      turned.multiply(q.setFromAxisAngle(LEFTWARD, x[LEAN]! * (k === 0 ? 0.6 : 0.35)));
+      p.copy(rootTurn)
+        .multiply(turned)
+        .multiply(this.stands[spine.length + 1 + k]!);
+      setWorldRotation(b, p);
+      b.updateMatrixWorld(true);
+    }
+    // Both arms hang from the chest's own turn about the upright.
+    chestTurn.setFromAxisAngle(UP, x[CHEST]!).premultiply(rootTurn);
+    if (all) this.bend(bones.left, 3, x[LEFT]!, x[LEFT_UP]!, x[LEFT_OUT]!, -1, x[LEFT_ELBOW]!);
+    this.bend(bones.right, 0, x[ARM]!, x[ARM_UP]!, x[ARM_OUT]!, 1, x[ELBOW]!);
+    const fist = bones.right[2];
+    points(x[STICK]!, x[STICK_UP]!, chestTurn, way);
+    v.copy(this.grip.axis).transformDirection(fist.matrixWorld);
+    q.setFromUnitVectors(v, way);
+    fist.getWorldQuaternion(p).premultiply(q);
+    this.rolls(p);
+    setWorldRotation(fist, p);
+    fist.getWorldPosition(this.held).sub(here).applyQuaternion(q.copy(rootTurn).invert());
+    fist.updateMatrixWorld(true);
+  }
+
+  /**
+   * After a hit it took has bent the body: the blow goes on, hand and stick where they were on their
+   * way. On guard they give with the rest.
+   */
+  steady(dt: number, bent: boolean): void {
+    const strikes = this.row !== null && this.since < this.through;
+    this.sure += Math.max(-dt / STEADIES, Math.min(dt / STEADIES, (strikes ? 1 : 0) - this.sure));
+    if (!bent || !this.on || this.sure <= 0) return;
+    const { right } = this.bones;
+    const k = this.sure * this.sure * (3 - 2 * this.sure);
+    right[0].updateMatrixWorld(true);
+    this.root.getWorldPosition(here);
+    this.root.getWorldQuaternion(rootTurn);
+    right[2].getWorldPosition(palm);
+    v.copy(this.held).applyQuaternion(rootTurn).add(here);
+    for (let i = 0; i < 2; i++) bringWrist(right, right[2].getWorldPosition(palm).lerp(v, k));
+    setWorldRotation(right[2], q.copy(rootTurn).multiply(this.fist), k);
+    right[2].updateMatrixWorld(true);
+  }
+  private sure = 0;
+  /** The wrist as this blow has it, in the root's frame. */
+  private readonly held = new Vector3();
+
+  /**
+   * The hand's turn about the stick goes over to the arm's own from what it was, no faster than a
+   * wrist: the shortest turn onto the stick may be the other way round from one picture to the next.
+   */
+  private rolls(want: Quaternion): void {
+    const { fist } = this;
+    // As it was, brought along with the stick; then the turn from that to what the arm wants.
+    q.copy(rootTurn).multiply(fist);
+    v.copy(this.grip.axis).applyQuaternion(q);
+    q.premultiply(turned.setFromUnitVectors(v, way));
+    turned.copy(q).invert().premultiply(want);
+    let by = 2 * Math.atan2(turned.x * way.x + turned.y * way.y + turned.z * way.z, turned.w);
+    by = Math.atan2(Math.sin(by), Math.cos(by));
+    const most = ROLLS_AT * this.time;
+    want.copy(q);
+    if (by !== 0)
+      want.premultiply(turned.setFromAxisAngle(way, Math.max(-most, Math.min(most, by))));
+    fist.copy(rootTurn).invert().multiply(want);
+  }
+  /** The hand in the root's frame, as it was drawn; and this frame's time (s). */
+  private readonly fist = new Quaternion();
+  private time = 0;
+
+  /** Which way an elbow hangs by itself, its hand `up` above the shoulder (rad): to `pole`. */
+  private hangs(up: number, side: number): Vector3 {
+    const raised = Math.max(0, Math.sin(up));
+    pole.set(side * (0.6 + 0.4 * raised), -0.8 + 0.9 * raised, 0.25 - 0.6 * raised);
+    return pole.applyQuaternion(chestTurn);
+  }
+
+  /** An arm to where its numbers have the hand; the elbow hangs down and out, and up with it. */
+  private bend(
+    arm: Arm,
+    own: number,
+    round: number,
+    up: number,
+    out: number,
+    side: number,
+    swings: number,
+  ): void {
+    for (let i = 0; i < 3; i++) arm[i]!.quaternion.copy(this.arms[own + i]!);
+    arm[0].updateMatrixWorld(true);
+    arm[0].getWorldPosition(shoulder);
+    arm[1].getWorldPosition(elbow);
+    arm[2].getWorldPosition(wrist);
+    const l1 = shoulder.distanceTo(elbow);
+    const l2 = elbow.distanceTo(wrist);
+    points(round, up, chestTurn, hand)
+      .multiplyScalar(out * this.reach)
+      .add(shoulder);
+    end.copy(hand).sub(shoulder).normalize();
+    this.hangs(up, side).projectOnPlane(end).applyAxisAngle(end, swings);
+    solveTwoBone(shoulder, l1, l2, hand, pole, palm, end);
+    aimBone(arm[0], shoulder, elbow, palm);
+    arm[1].getWorldPosition(elbow);
+    arm[2].getWorldPosition(wrist);
+    aimBone(arm[1], elbow, wrist, end);
+  }
+
+  /** Leg `i` to where its foot stands; the heel comes up as the body leaves it behind. */
+  private stand(i: number, share: number): void {
+    const { rig } = this;
+    const leg = rig.legs[i]!;
+    const goal = rig.goal(i);
+    v.copy(this.feet[i]!);
+    v.y += this.ankle[i]!;
+    // The sole's own turn, over the ground.
+    const facing = this.yaw[i]!;
+    q.setFromAxisAngle(UP, facing).multiply(this.flat(i));
+    rig.hips.getWorldPosition(w);
+    way.set(-Math.sin(facing), 0, -Math.cos(facing));
+    const behind = w.sub(v).dot(way);
+    const heel = Math.min(0.8, Math.max(0, behind - 0.16) * 2.2);
+    if (heel > 0) {
+      // Round the ball of the foot, which stays where it is.
+      end
+        .copy(way)
+        .multiplyScalar(BALL)
+        .setY(-this.ankle[i]! * 0.8);
+      pole.crossVectors(way, UP);
+      turned.setFromAxisAngle(pole, -heel);
+      v.add(end).sub(end.applyQuaternion(turned));
+      q.premultiply(turned);
+    }
+    goal.lerp(v, share);
+    const over = rig.beyond(leg, goal);
+    if (over > 0) {
+      // Out of reach: it is dragged after the body rather than the leg pulled long.
+      leg[0].getWorldPosition(w);
+      const flat = Math.hypot(w.x - goal.x, w.z - goal.z);
+      const down = w.y - goal.y;
+      const long = Math.hypot(flat, down - over);
+      const reach = Math.sqrt(Math.max(0, long * long - down * down));
+      way.set(w.x - goal.x, 0, w.z - goal.z).multiplyScalar(1 - reach / Math.max(1e-6, flat));
+      goal.add(way);
+      if (share > 0.98) this.feet[i]!.add(way);
+    }
+    rig.reach(leg, goal);
+    setWorldRotation(leg[2], q, share);
+    leg[2].updateMatrixWorld(true);
+  }
+
+  /** The sole flat, pointing straight ahead: the idle's, without the way it was turned. */
+  private flat(i: number): Quaternion {
+    const s = this.soles[i]!;
+    return turned.copy(s);
+  }
+}

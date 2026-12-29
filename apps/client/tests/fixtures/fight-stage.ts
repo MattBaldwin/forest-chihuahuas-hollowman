@@ -26,6 +26,7 @@ import { strikeFor, swingFor } from '../../src/combat-fx/swing-for';
 import { gameContent } from '../../src/content';
 import { TickClock } from '../../src/engine/tick-clock';
 import { PlayerInput } from '../../src/input/player-input';
+import { touchMeleeAssist } from '../../src/input/touch/assist-source';
 import type { Trunk } from '../../src/characters/arm-stop';
 import { attackStep } from '../../src/net/attack-step';
 import { dodgePast } from '../../src/net/dodge-past';
@@ -44,6 +45,8 @@ export interface Stage {
   appearance?: Appearance;
   weapon?: string | null;
   fps?: number;
+  /** Blows turn to whoever is at hand, as they do for a thumb in the game (`touchMeleeAssist`). */
+  assist?: boolean;
 }
 
 export interface Seen {
@@ -56,7 +59,14 @@ export interface Seen {
 const LATENCY_MS = 8;
 
 export async function fightStage(stage: Stage) {
-  const { foes, foe, appearance = DEFAULT_APPEARANCE, weapon = 'item.stick', fps = 30 } = stage;
+  const {
+    foes,
+    foe,
+    appearance = DEFAULT_APPEARANCE,
+    weapon = 'item.stick',
+    fps = 30,
+    assist = false,
+  } = stage;
   const rigs = {
     MASCULINE: await loadRealRig('MASCULINE'),
     FEMININE: await loadRealRig('FEMININE'),
@@ -199,7 +209,10 @@ export async function fightStage(stage: Stage) {
     () => {},
     {
       swingAhead: () => session.prediction?.swingAhead ?? false,
-      meleeAssist: () => Number.NaN,
+      meleeAssist: (yaw, stick) =>
+        assist
+          ? touchMeleeAssist(yaw, session.prediction?.stepReach, stick, session.prediction?.blowYaw)
+          : Number.NaN,
       dodgedYaw: () => Number.NaN,
     },
   );
@@ -233,7 +246,7 @@ export async function fightStage(stage: Stage) {
       before = cmd.buttons;
       session.sendInput(cmd);
     }
-    session.prediction?.press(input.pending);
+    session.prediction?.press(input.pending, input.pendingYaw);
     drawer.draw(session, clock.alpha, dt);
     presenter.update(dt, camera);
     for (const f of fighters.values()) f.root.updateMatrixWorld(true);

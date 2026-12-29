@@ -27,6 +27,9 @@ export const SMOOTHING_SECONDS = 0.1;
 /** A body turns to whom it strikes at this many rad/s, and faster the further it has to go (1/e in s). */
 const TURNS = 11;
 const TURN_EASE = 0.075;
+/** Back to where it walks it has more time: the blow is still coming through. */
+const TURNS_BACK = 5;
+const TURN_BACK_EASE = 0.12;
 /** After its last blow the turn eases on for so long (s). */
 const TURN_SECONDS = 0.25;
 
@@ -117,6 +120,7 @@ export class LocalPrediction {
   };
   /** Buttons pressed since the last command was sampled (`press`). */
   private pressing = 0;
+  private aim = Number.NaN;
 
   /** Read once a tick: the predictor copies its state to answer. */
   private waiting = false;
@@ -146,10 +150,11 @@ export class LocalPrediction {
   /**
    * The buttons down now, the last command's or not: a tap that will start an attack on the next
    * tick shows at once (#310), up to a tick before it. Only drawing: the attack itself starts
-   * with its command, in prediction and on the authority alike.
+   * with its command, in prediction and on the authority alike. `aim`: the way it will face (rad).
    */
-  press(buttons: number): void {
+  press(buttons: number, aim = Number.NaN): void {
     this.pressing = buttons;
+    this.aim = aim;
   }
 
   /** A new input: predict one tick now. */
@@ -244,8 +249,8 @@ export class LocalPrediction {
     else this.turning = Math.max(0, this.turning - dt);
     const off = wrapAngle(to - this.facing);
     const size = Math.abs(off);
-    const share = 1 - Math.exp(-Math.max(0, dt) / TURN_EASE);
-    const most = Math.max(TURNS * Math.max(0, dt), size * share);
+    const share = 1 - Math.exp(-Math.max(0, dt) / (strikes ? TURN_EASE : TURN_BACK_EASE));
+    const most = Math.max((strikes ? TURNS : TURNS_BACK) * Math.max(0, dt), size * share);
     this.facing = this.turning > 0 && size > most ? this.facing + Math.sign(off) * most : to;
     return this.facing;
   }
@@ -323,6 +328,8 @@ export class LocalPrediction {
     d.elapsed = elapsed;
     d.id = id;
     d.early = early;
+    const faces = early && Number.isFinite(this.aim) ? this.aim : this.current.yaw;
+    d.turns = wrapAngle(faces - this.facing);
     d.strike = a;
     return d;
   }

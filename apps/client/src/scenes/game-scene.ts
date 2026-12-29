@@ -1959,7 +1959,7 @@ export function createGameScene({
       time += dt;
 
       // A tap not yet sampled into a command already moves the body (#310).
-      session.prediction?.press(input.pending);
+      session.prediction?.press(input.pending, input.pendingYaw);
       setAttackWaiting(session.prediction?.awaitsStamina ?? false);
       const mine = session.prediction?.state;
       setCrouchHeld(mine?.cramped ?? false);

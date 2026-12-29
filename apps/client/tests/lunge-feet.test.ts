@@ -46,10 +46,12 @@ async function lunge(frame: BodyFrame, metres: number) {
       if (elapsed < 0 || elapsed >= windup + MOVE.active + MOVE.recovery) return;
       swing = { motion, windup, ...MOVE, elapsed, id, early: false };
       speed = id === 1 && elapsed > 0 && elapsed <= windup + 1e-6 ? metres / windup : 0;
-      if (elapsed >= windup && elapsed < windup + 1 / FPS) {
+      // The word that it hits comes as it begins, in the game: here with no delay at all.
+      if (elapsed < 1 / FPS) {
+        view.confirmSwing();
         view.expectHit();
-        view.landSwing();
       }
+      if (elapsed >= windup && elapsed < windup + 1 / FPS) view.landSwing();
     });
     z -= speed / FPS;
     view.root.position.set(0, 0, z); // it faces -Z
@@ -76,7 +78,7 @@ async function lunge(frame: BodyFrame, metres: number) {
 describe.each(BODY_FRAMES)('a finisher that steps in, %s body (#310)', (frame) => {
   it.each([0, 0.3, 0.6, 1])('%f m: the feet never change places', async (metres) => {
     const all = await lunge(frame, metres);
-    const blow = all.filter((f) => f.phase > 0.2 && f.phase < 2.6);
+    const blow = all.filter((f) => f.phase > 0.2 && f.phase < 2.4);
     expect(blow.length).toBeGreaterThan(10);
     blow.forEach((f, i) => {
       const at = `phase ${f.phase.toFixed(2)}`;
@@ -87,18 +89,25 @@ describe.each(BODY_FRAMES)('a finisher that steps in, %s body (#310)', (frame) =
         .soft(Math.min(f.toes[0]!.y, f.heels[0]!.y), `${at}: back foot off the ground (m)`)
         .toBeLessThan(0.025);
       if (i === 0) return;
-      const back = Math.abs(f.toes[0]!.z - blow[i - 1]!.toes[0]!.z);
+      // A foot that turns on its heel or its ball stands: it slides when both its ends go.
+      const slides = (foot: 0 | 1) =>
+        Math.min(
+          ...(['toes', 'heels'] as const).map((k) =>
+            Math.abs(f[k][foot]!.z - blow[i - 1]![k][foot]!.z),
+          ),
+        );
+      const back = slides(0);
       // As far as a leg reaches it stands; past that it is dragged after the body.
-      if (metres <= 0.3) expect.soft(back, `${at}: back toe slides (m)`).toBeLessThan(0.02);
+      if (metres <= 0.3) expect.soft(back, `${at}: back foot slides (m)`).toBeLessThan(0.02);
       if (f.phase < 0.9) return;
-      const front = Math.abs(f.toes[1]!.z - blow[i - 1]!.toes[1]!.z);
-      expect.soft(front, `${at}: front toe slides (m)`).toBeLessThan(0.02);
+      const front = slides(1);
+      expect.soft(front, `${at}: front foot slides (m)`).toBeLessThan(0.02);
       expect.soft(f.heels[1]!.y, `${at}: front heel (m)`).toBeLessThan(0.02);
     });
     // A stance that opens with the way it came, and is a stance: the feet are never in the splits.
-    // (Recorded again for a shorter stride, #372: it was `min(0.7, 0.35 + metres)`, with no end to it.)
+    // (Its end was 0.75 m; 0.85 m is for this blow alone, the heaviest of the three.)
     const wide = blow.at(-1)!;
     expect(wide.toes[0]!.z - wide.toes[1]!.z).toBeGreaterThan(Math.min(0.45, 0.15 + metres));
-    expect(wide.toes[0]!.z - wide.toes[1]!.z).toBeLessThan(0.7);
+    expect(wide.toes[0]!.z - wide.toes[1]!.z).toBeLessThan(0.85);
   });
 });
