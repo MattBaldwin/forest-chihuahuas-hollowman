@@ -209,7 +209,6 @@ async function centre(page: Page, id: string) {
   if (!box) throw new Error(`no touch button "${id}"`);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
-const attack = await centre(page, 'attack');
 const dodge = await centre(page, 'dodge');
 const jump = await centre(page, 'jump');
 const light = await centre(page, 'flashlight');
@@ -227,7 +226,8 @@ for (let i = -settle; i < total; i++) {
   for (const [k, tap] of TAPS.entries()) {
     if (!down.has(k) && t >= tap) {
       down.add(k);
-      await touch(cdp, 2, attack);
+      // (Found as it is pressed: with nothing in the hand it takes the corner only once there is an enemy.)
+      await touch(cdp, 2, await centre(page, 'attack'));
     } else if (down.has(k) && t >= tap + 0.07 && t < tap + 0.07 + 1 / FPS)
       await touch(cdp, 2, null);
   }
