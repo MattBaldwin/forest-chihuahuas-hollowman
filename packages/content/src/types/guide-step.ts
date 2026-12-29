@@ -53,8 +53,16 @@ export type GuideDone = z.infer<typeof GuideDone>;
  * - `FIRE_EMBERS`: its embers still glow, so fuel alone lights it again (#394).
  * - `FIRE_HEALS`: its light heals in this game (an option): only then may a step say so.
  * - `FIRE_LOW`: the camp fire is lit with `FIRE_LOW_SECONDS` of fuel or less left.
+ * - `LIGHT_OFF_IN_DARK`: it has just got dark and the player's own light is off (#397: the
+ *   flashlight starts off by day). Said once each time it gets dark, until the light goes on.
  */
-export const GUIDE_STATES = ['FIRE_OUT', 'FIRE_EMBERS', 'FIRE_HEALS', 'FIRE_LOW'] as const;
+export const GUIDE_STATES = [
+  'FIRE_OUT',
+  'FIRE_EMBERS',
+  'FIRE_HEALS',
+  'FIRE_LOW',
+  'LIGHT_OFF_IN_DARK',
+] as const;
 export type GuideState = (typeof GUIDE_STATES)[number];
 
 /**

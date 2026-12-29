@@ -21,6 +21,11 @@ import { shownAfter, type Shown } from './guide-model';
 import {
   NO_PROGRESS,
   currentStep,
+  LIGHT_HINT_S,
+  LIT_AFTER_IDLE_S,
+  NO_LIGHT_HINT,
+  nextLightHint,
+  type LightHint,
   litStep,
   stepText,
   withTarget,
@@ -101,11 +106,35 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
     return () => timers.forEach(clearTimeout);
   }, [fire]);
 
-  // While Use names something, the hint for it rather than how to walk (#397 blind review).
+  // While Use names something, the hint for it rather than how to walk, once they have walked a
+  // little, used it, or stood still a while with Search or Gather lit (#397, the supervisor).
   const litKind = useInteractionState((s) => s.prompt?.target?.kind ?? null);
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    setIdle(false);
+    const timer = setTimeout(() => setIdle(true), LIT_AFTER_IDLE_S * 1000);
+    return () => clearTimeout(timer);
+  }, [progress.walked]);
+  // It gets dark with the light off: said once (#397, the flashlight starts off by day).
+  const lightOn = useGameState((s) =>
+    s.localEntityId === null ? false : s.entities[s.localEntityId]?.player?.light?.on === true,
+  );
+  const [lightHint, setLightHint] = useState<LightHint>(NO_LIGHT_HINT);
+  useEffect(() => {
+    setLightHint((h) => nextLightHint(h, progress.phase, lightOn));
+  }, [progress.phase, lightOn]);
+  useEffect(() => {
+    setProgress((p) => withState(p, 'LIGHT_OFF_IN_DARK', lightHint.holds));
+    if (!lightHint.holds) return undefined;
+    const timer = setTimeout(
+      () => setLightHint((h) => nextLightHint(h, progress.phase, lightOn, true)),
+      LIGHT_HINT_S * 1000,
+    );
+    return () => clearTimeout(timer);
+  }, [lightHint.holds]);
   const step = useMemo(
-    () => litStep(guideSteps(), progress, currentStep(guideSteps(), progress), litKind),
-    [progress, litKind],
+    () => litStep(guideSteps(), progress, currentStep(guideSteps(), progress), litKind, idle),
+    [progress, litKind, idle],
   );
   const shown = useShownStep(step);
   // In a fight only the fire's warnings (`urgent`); the marker points while the line shows and its

@@ -108,7 +108,11 @@ for (const d of DEVICES) {
         document.dispatchEvent(new MouseEvent('mousemove', { movementX: 0, movementY: 90 })),
       );
     }
-    // The flashlight starts on and stays on (the issue asks for it on, day and night).
+    // The issue asks for the flashlight on, day and night; it starts off by day (#397), so it is
+    // switched on as a player would: the Light button on a phone, F with the pointer held.
+    if (d.phone) await tap('touch-flashlight');
+    else await page.keyboard.press('KeyF');
+    await page.waitForTimeout(500);
     for (const p of ['DAY', 'NIGHT'] as const) {
       await phase(page, p);
       await shoot(page, `${spot}-${d.name}-${p.toLowerCase()}`);

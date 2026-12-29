@@ -4,7 +4,8 @@ import LightType from '../src/types/light';
 import SessionPresetType from '../src/types/session-preset';
 
 /**
- * The flashlight starts on (#375). A player who never touches it must still have light through
+ * The flashlight starts on (#375), except in full daylight (#397: a player starts out by day with
+ * it off and switches it on at dusk). Left on from the start, it must still give light through
  * the whole first night, in every preset: a game starts at the beginning of day one, so a fresh
  * battery has to outlast day one, its dusk and night one. Shorten the battery or lengthen a
  * preset and this fails.

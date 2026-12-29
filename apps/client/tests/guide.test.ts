@@ -21,6 +21,9 @@ import {
   GUIDE_DONE_MS,
   shownAfter,
   litStep,
+  LIT_AFTER_WALK_M,
+  NO_LIGHT_HINT,
+  nextLightHint,
 } from '../src/ui/guide/guide-model';
 import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
 
@@ -51,6 +54,7 @@ describe('the first minutes guide (#296, the playable build)', () => {
       'guide-step.fire-embers',
       'guide-step.fire-out-heals',
       'guide-step.fire-out',
+      'guide-step.light-dark',
     ]);
     expect(checkGuideSteps(all)).toEqual([]);
     const done = { kind: 'WALKED', meters: 1 };
@@ -376,22 +380,73 @@ describe('a fire warning takes the line at once (#393)', () => {
 });
 
 describe('a lit thing’s hint takes over from how to walk (#397 blind review)', () => {
-  it('walk gives way to the step for what Use names; other steps stay', () => {
+  it('walk stays first at spawn; gives way after 2 m or a use, or standing still for Search/Gather', () => {
     const all = steps();
     const p = withPhase(NO_PROGRESS, 'DAY', 1);
     const now = currentStep(all, p)!;
     expect(now.id).toBe('guide-step.walk');
-    expect(litStep(all, p, now, null)!.id).toBe('guide-step.walk');
-    expect(litStep(all, p, now, 'CONTAINER')!.id).toBe('guide-step.search');
-    expect(litStep(all, p, now, 'RESOURCE_NODE')!.id).toBe('guide-step.gather');
+    // At spawn, whatever is lit, walking comes first.
+    for (const kind of [null, 'CAMPFIRE', 'CONTAINER', 'RESOURCE_NODE'])
+      expect(litStep(all, p, now, kind)!.id).toBe('guide-step.walk');
+    // Walked 2 m (the step asks 3): the lit thing's hint.
+    const walked = { ...p, walked: LIT_AFTER_WALK_M };
+    expect(litStep(all, walked, now, 'CONTAINER')!.id).toBe('guide-step.search');
+    expect(litStep(all, walked, now, 'RESOURCE_NODE')!.id).toBe('guide-step.gather');
+    expect(litStep(all, walked, now, 'CAMPFIRE')!.id).toBe('guide-step.fire');
+    // Used something already (fed the fire): the same.
+    const used = { ...p, deeds: { FIRE_FED: 1 } };
+    expect(litStep(all, used, now, 'CONTAINER')!.id).toBe('guide-step.search');
+    // Standing still: Search or Gather takes over, never the fire.
+    expect(litStep(all, p, now, 'CONTAINER', true)!.id).toBe('guide-step.search');
+    expect(litStep(all, p, now, 'RESOURCE_NODE', true)!.id).toBe('guide-step.gather');
+    expect(litStep(all, p, now, 'CAMPFIRE', true)!.id).toBe('guide-step.walk');
     // Nothing among the steps for it (a teammate to revive): walk stays.
-    expect(litStep(all, p, now, 'DOWNED')!.id).toBe('guide-step.walk');
+    expect(litStep(all, walked, now, 'DOWNED')!.id).toBe('guide-step.walk');
     // A step that points stays, whatever is lit.
     const search = all.find((s) => String(s.id) === 'guide-step.search')!;
-    expect(litStep(all, p, search, 'RESOURCE_NODE')).toBe(search);
+    expect(litStep(all, walked, search, 'RESOURCE_NODE')).toBe(search);
   });
   it('the fire’s low line in the words the supervisor gave', () => {
     const low = steps().find((s) => String(s.id) === 'guide-step.fire-low')!;
     expect(stepText(low)).toBe('The fire is dying: stand by it and feed it wood');
+  });
+});
+
+describe('the light at dusk: said once when it gets dark with the light off (#397)', () => {
+  it('holds from dusk until the light goes on or it expires, and not again before the next dark', () => {
+    let h = nextLightHint(NO_LIGHT_HINT, 'DAY', false);
+    expect(h.holds).toBe(false);
+    h = nextLightHint(h, 'DUSK', false);
+    expect(h.holds).toBe(true);
+    h = nextLightHint(h, 'DUSK', true);
+    expect(h.holds).toBe(false);
+    // Off again the same evening: not said again.
+    h = nextLightHint(h, 'NIGHT', false);
+    expect(h.holds).toBe(false);
+    // Day, then the next dusk with it off: said again.
+    h = nextLightHint(nextLightHint(h, 'DAWN', false), 'DAY', false);
+    h = nextLightHint(h, 'DUSK', false);
+    expect(h.holds).toBe(true);
+    // It lets the line go after its time.
+    h = nextLightHint(h, 'DUSK', false, true);
+    expect(h.holds).toBe(false);
+    // Light on when it gets dark: nothing to say.
+    expect(nextLightHint(nextLightHint(NO_LIGHT_HINT, 'DAY', true), 'DUSK', true).holds).toBe(
+      false,
+    );
+  });
+  it('its step takes the line while it holds, and the night line comes back after', () => {
+    const all = steps();
+    const dusk = withPhase(NO_PROGRESS, 'DUSK', 1);
+    const told = withState(dusk, 'LIGHT_OFF_IN_DARK', true);
+    expect(String(currentStep(all, told)!.id)).toBe('guide-step.light-dark');
+    expect(stepText(currentStep(all, told)!)).toMatch(/press Light/);
+    expect(String(currentStep(all, withState(told, 'LIGHT_OFF_IN_DARK', false))?.id)).not.toBe(
+      'guide-step.light-dark',
+    );
+    // The fire's warnings come first.
+    expect(String(currentStep(all, withState(told, 'FIRE_OUT', true))!.id)).not.toBe(
+      'guide-step.light-dark',
+    );
   });
 });

@@ -201,20 +201,32 @@ const POINT_TARGET = {
   CAMPFIRE: 'CAMPFIRE',
 } as const;
 
+/** Walked this far, a step that points at nothing gives way to the lit thing's (#397), metres. */
+export const LIT_AFTER_WALK_M = 2;
+/** Standing still this long with the walk line up, Search or Gather lit takes over (#397), s. */
+export const LIT_AFTER_IDLE_S = 8;
+/** The kinds whose hint may take over from a player who has not moved at all (#397). */
+const IDLE_LIT_KINDS: readonly string[] = ['CONTAINER', 'RESOURCE_NODE'];
+
 /**
  * The step to show while Use names something (`litKind`, its target's kind; null: nothing lit).
- * A step that points at nothing (walk and look) gives way to a later one that points at the lit
- * thing's kind (#397 blind review: "Walk with the left thumb" stayed with the crate already lit),
- * when that one is not yet done. Any other step stays.
+ * A step that points at nothing (walk and look) stays the first line at spawn: a new player learns
+ * to walk first (#397, the supervisor). It gives way to a later step that points at the lit
+ * thing's kind, not yet done, once they have walked `LIT_AFTER_WALK_M` or done something with Use;
+ * or, while they have stood still (`idle`), when what is lit is something to search or gather.
+ * Any other step stays.
  */
 export function litStep(
   steps: readonly GuideStepDef[],
   p: GuideProgress,
   step: GuideStepDef | null,
   litKind: string | null,
+  idle = false,
 ): GuideStepDef | null {
   if (!step || !litKind || step.point !== undefined || step.urgent === true) return step;
   if (step.while !== undefined) return step;
+  const moved = p.walked >= LIT_AFTER_WALK_M || Object.keys(p.deeds).length > 0;
+  if (!moved && !(idle && IDLE_LIT_KINDS.includes(litKind))) return step;
   const sequence = steps.filter((s) => s.while === undefined);
   const after = sequence.slice(sequence.indexOf(step) + 1);
   const lit = after.find(
@@ -226,6 +238,35 @@ export function litStep(
       isInSeason(s, p),
   );
   return lit ?? step;
+}
+
+/** Whether the line about the player's light holds (`LIGHT_OFF_IN_DARK`), and whether it is dark. */
+export interface LightHint {
+  readonly dark: boolean;
+  readonly holds: boolean;
+}
+
+export const NO_LIGHT_HINT: LightHint = { dark: false, holds: false };
+
+/** How long the light's line holds at most, once said (s): then it lets the line go (#397). */
+export const LIGHT_HINT_S = 15;
+
+/**
+ * The light's line after the phase or the light changed (#397: the flashlight starts off by day).
+ * Said once each time it gets dark (dusk or night) with the light off: from that moment until the
+ * light goes on or `LIGHT_HINT_S` pass (`expired`), never again before the next dark. Light on
+ * when it gets dark: nothing to say.
+ */
+export function nextLightHint(
+  h: LightHint,
+  phase: Phase | null,
+  on: boolean,
+  expired = false,
+): LightHint {
+  const dark = phase === 'DUSK' || phase === 'NIGHT';
+  if (!dark) return h.dark || h.holds ? NO_LIGHT_HINT : h;
+  const holds = h.dark ? h.holds && !on && !expired : !on;
+  return h.dark && h.holds === holds ? h : { dark: true, holds };
 }
 
 /** The line a step shows, in English (the game's only language so far). */
