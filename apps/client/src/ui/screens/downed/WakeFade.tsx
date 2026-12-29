@@ -20,6 +20,8 @@ export function wakeDark(t: number, woke: boolean): number {
 /**
  * Waking at camp is a cut (#326): body, camera and place change from one picture to the next. This
  * closes over it, for the picture only: nothing it covers waits for it, and it always opens again.
+ * (Its place among what is around it may change at the very moment of waking, so whoever draws it
+ * gives it a key: made anew then, it would not know that the player woke, and open at once.)
  * By the clock and the frames the scene itself goes by, so a slow phone never shows the cut either.
  */
 export function WakeFade({

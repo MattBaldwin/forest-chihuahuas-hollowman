@@ -64,6 +64,7 @@ export function DownedOverlay() {
       {/* (Under the black: as it wakes at camp, that closes over the red edge too.) */}
       {down && <div className={styles.vignette} />}
       <WakeFade
+        key="wake-fade"
         localEntityId={localEntityId}
         ticksLeft={down && !everyoneDown ? down.bleedOutEndsTick - tick : undefined}
       />
