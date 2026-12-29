@@ -8,7 +8,7 @@ import {
 } from 'three';
 import { boughOf, Builder, tube, type TubeStop } from './builder';
 import type { Perch } from './hang';
-import { LEAF_CELL, type LeafCell } from './textures';
+import { FROND, LEAF_CELL, type LeafCell } from './textures';
 
 /**
  * The trial's plants (#315), grown in code. A crown is a handful of rounded masses; leaf cards
@@ -881,7 +881,6 @@ function leaflets(
   f: { rib: (t: number) => Vector3; out: Vector3; side: Vector3; len: number },
 ): void {
   const color = new Color();
-  const pairs = 12;
   // Along the rib and to its side, both in shares of the frond's length, and how far it hangs.
   const spot = (t: number, w: number, hang = 0) => {
     const p = f.rib(Math.min(1, t)).addScaledVector(f.side, w * f.len);
@@ -897,15 +896,13 @@ function leaflets(
     tint(0.1 + 0.8 * Math.min(1, t), color).multiplyScalar(tone);
     return b.vertex(spot(t, w, hang), n, color, SOLID.u, SOLID.v, 0.6 * Math.min(1, t));
   };
-  const at = (k: number) => 0.09 + (0.88 * k) / (pairs - 1);
-  for (let k = 0; k < pairs; k++) {
-    const t = at(k);
-    const reach =
-      0.235 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.3 * t) + 0.012;
+  for (let k = 0; k < FROND.pairs; k++) {
+    const t = FROND.at(k);
+    const reach = FROND.reach(t);
     for (const j of [-1, 1]) {
       const long = reach * rng.float(0.9, 1.08);
       const lean = 0.32 + 0.5 * t + rng.float(-0.05, 0.05);
-      const wide = Math.min(0.036, 0.2 * long + 0.012);
+      const wide = FROND.wide(long);
       const tone = 1 + 0.2 * t + (j < 0 ? 0.08 : 0) + rng.float(-0.09, 0.09);
       const turn = rng.float(-0.25, 0.25);
       // Narrow at the rib, broad before the middle, round to a tip that curves on along the frond.

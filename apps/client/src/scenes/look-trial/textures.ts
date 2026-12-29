@@ -157,58 +157,74 @@ function bough(g: Ctx, ox: number, oy: number, s: number) {
   g.stroke();
 }
 
+/** Tone of the solid spot, which plain shapes in the leaves' material take theirs from. */
+const SOLID_TONE = 0.667;
+
 /**
- * A fern frond along +x: a feather of leaflets, longest a third of the way up. Each is broadest
- * where it meets the rib and its neighbour and only tapers, so the gaps between them only open outward:
- * leaflets broad in the middle closed up into one striped leaf with steps for an edge.
+ * The leaflets of a fern's frond, in shares of its length: how many pairs, where along the rib each
+ * sits, how long and half how wide it is, and its outline (along it, across it) from foot to foot.
+ * The model near the eye and the picture on the cards further off are both made from these.
+ */
+export const FROND = {
+  pairs: 12,
+  at: (k: number) => 0.09 + (0.88 * k) / 11,
+  reach: (t: number) =>
+    0.235 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.3 * t) + 0.012,
+  wide: (long: number) => Math.min(0.036, 0.2 * long + 0.012),
+  leaflet: [
+    [0, 0],
+    [0.34, -1],
+    [0.74, -0.72],
+    [1, 0],
+    [0.7, 0.72],
+    [0.3, 1],
+  ],
+} as const;
+
+/**
+ * A fern frond along +x: the same twelve pairs of leaflets as the model near the eye has (`leaflets`
+ * in plants), each where that one has it. A picture with more and finer ones had another outline: at
+ * three metres a star with sawn edges turned into a fern.
  */
 function frond(g: Ctx, ox: number, oy: number, s: number) {
   const cy = oy + s / 2;
-  const n = 20;
-  const reach = (t: number) =>
-    s * 0.42 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.3 * t) + s * 0.016;
-  const pitch = (0.89 * s) / (n - 1);
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    const x = ox + s * 0.05 + pitch * i;
-    const len = reach(t);
+  // The card shows the frond's length and 0.27 of it to either side (`fern`).
+  const spot = (t: number, w: number): [number, number] => [
+    ox + s * Math.min(0.996, 0.008 + 0.984 * t),
+    cy + (s * 0.488 * w) / 0.27,
+  ];
+  for (let i = 0; i < FROND.pairs; i++) {
+    const t = FROND.at(i);
+    const long = FROND.reach(t);
+    const lean = 0.32 + 0.5 * t;
+    const wide = FROND.wide(long);
     for (const side of [-1, 1]) {
-      const a = side * (1.3 - 0.45 * t);
-      // Along the leaflet, which curves on towards the frond's tip, and across it.
-      const at = (u: number, w: number): [number, number] => {
-        const turn = a - side * 0.32 * u;
-        return [
-          x + Math.cos(turn) * u * len - Math.sin(turn) * w,
-          cy + Math.sin(turn) * u * len + Math.cos(turn) * w,
-        ];
-      };
-      const wide = (u: number) => pitch * 0.6 * (1 - u) ** 0.85;
-      const tone = 0.62 + 0.16 * t + (side < 0 ? 0.07 : 0) + 0.05 * Math.sin(i * 2.4);
-      const [x1, y1] = at(1, 0);
-      const fill = g.createLinearGradient(x, cy, x1, y1);
-      fill.addColorStop(0, grey(tone * 0.68));
-      fill.addColorStop(0.45, grey(tone));
-      fill.addColorStop(1, grey(Math.min(1, tone * 1.16)));
+      const at = (u: number, w: number) =>
+        spot(
+          t + long * u * (lean + 0.35 * u * u) + w * wide,
+          side * (0.004 + long * u * (1 - 0.1 * u)),
+        );
+      const tone = SOLID_TONE * (1 + 0.2 * t + (side < 0 ? 0.08 : 0));
+      const fill = g.createLinearGradient(...at(0, 0), ...at(1, 0));
+      fill.addColorStop(0, grey(tone * 0.66));
+      fill.addColorStop(0.32, grey(tone * 0.93));
+      fill.addColorStop(1, grey(Math.min(1, tone * 1.26)));
       g.fillStyle = fill;
       g.beginPath();
-      for (let k = 0; k <= 24; k++) {
-        const u = k <= 12 ? k / 12 : 2 - k / 12;
-        g.lineTo(...at(u, (k <= 12 ? 1 : -1) * wide(u)));
-      }
+      for (const [u, w] of FROND.leaflet) g.lineTo(...at(u, w));
       g.fill();
-      g.strokeStyle = grey(Math.min(1, tone * 1.22));
-      g.lineWidth = s * 0.0035;
-      g.beginPath();
-      for (let k = 0; k <= 8; k++) g.lineTo(...at(k / 9, 0));
-      g.stroke();
     }
   }
-  g.strokeStyle = grey(0.95);
-  g.lineWidth = s * 0.012;
+  g.fillStyle = grey(SOLID_TONE * 1.35);
   g.beginPath();
-  g.moveTo(ox, cy);
-  g.lineTo(ox + s * 0.95, cy);
-  g.stroke();
+  for (const [t, w] of [
+    [0, 0.0079],
+    [1, 0.0004],
+    [1, -0.0004],
+    [0, -0.0079],
+  ] as const)
+    g.lineTo(...spot(t, w));
+  g.fill();
 }
 
 /** Where each picture sits in the leaf atlas: u, v of its corner; each is half the atlas. */
@@ -231,7 +247,7 @@ export function leafAtlas(size = 1024): Texture {
   const s = size / 2;
   spray(g, 0, 0, s, 'look-trial/broad', 0.155);
   // A solid spot at the first cluster's heart, for shapes that need no cut-out (`SOLID` in plants).
-  g.fillStyle = grey(0.667);
+  g.fillStyle = grey(SOLID_TONE);
   g.beginPath();
   g.arc(s / 2, s / 2, 7, 0, TAU);
   g.fill();
