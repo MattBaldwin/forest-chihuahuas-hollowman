@@ -87,6 +87,8 @@ const CLEAR = 0.22;
 const STRIKES = 2;
 /** The feet as it lands are at least this far apart (m): a step into it, not a walk's two feet passing. */
 const STEPS = 0.4;
+/** ... and twice as far until it comes down on them. */
+const BEGINS_CLEAR = 0.45;
 /** A blow that misses stays this far from the same line (m), and passes below the top of the head. */
 const SHORT = 0.5;
 
@@ -148,6 +150,13 @@ describe.each([
     expect(stands.length).toBeGreaterThanOrEqual(STOPS[0]!);
     expect(stands.length).toBeLessThanOrEqual(STOPS[1]!);
     for (const p of stands) expect(p.apart).toBeGreaterThan(STEPS);
+  });
+
+  it('keeps clear of one already behind, before the word whom it is at', async () => {
+    const seen = await past(side, [0.97]);
+    const begins = seen.filter((p) => p.phase < 0.8);
+    expect(begins.length).toBeGreaterThan(3);
+    for (const p of begins) expect(p.near).toBeGreaterThan(BEGINS_CLEAR);
   });
 
   it('misses short of them, at their height, when it misses', async () => {
