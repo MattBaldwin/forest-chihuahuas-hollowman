@@ -74,11 +74,13 @@ describe('the forest floor (#393)', () => {
     expect(share(25, WOOD.rx)).toBeLessThan(0.02);
   });
 
-  it('is closed by a hedge: over the fallen trunks nobody sees a bare floor behind', () => {
-    const { hedge, bushes } = edgeOf(WOOD, atTower, 'look-trial');
+  it('is closed by a hedge with gaps in it, and the wood goes on behind them', () => {
+    const { hedge, bushes, thickets, gaps, beyond } = edgeOf(WOOD, atTower, 'look-trial');
     // A shrub as a ball: `shrub` is about as high as it is wide.
-    const balls = [...hedge, ...bushes].map((b) => ({ ...b, r: 0.8 * b.size }));
-    let [asked, open] = [0, 0];
+    const ball = (b: { x: number; z: number; size: number }) => ({ ...b, r: 0.8 * b.size });
+    const front = [...hedge, ...bushes].map(ball);
+    const back = thickets.map(ball);
+    let [asked, through, bare] = [0, 0, 0];
     for (let a = 0; a < 360; a += 2) {
       const [c, s] = [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
       const eye = { x: WOOD.x + (WOOD.rx - 4) * c, z: WOOD.z + (WOOD.rz - 4) * s };
@@ -89,18 +91,25 @@ describe('the forest floor (#393)', () => {
           Math.sin((a * Math.PI) / 180 + turn),
         ];
         asked++;
-        // From the camera, over a player's head, down to the ground 14 m past the trunks.
-        const shut = balls.some((b) => {
-          const along = (b.x - eye.x) * dx + (b.z - eye.z) * dz;
-          if (along < 0 || along > 20) return false;
-          const aside = Math.hypot(b.x - eye.x - dx * along, b.z - eye.z - dz * along);
-          return Math.hypot(aside, Math.max(0, 2 * (1 - along / 20) - b.r)) < b.r;
-        });
-        if (!shut) open++;
+        // Whether a line of sight that falls from 2 m to `low` at `reach` ends in a shrub.
+        const shut = (balls: typeof front, reach: number, low: number) =>
+          balls.some((b) => {
+            const along = (b.x - eye.x) * dx + (b.z - eye.z) * dz;
+            if (along < 0 || along > reach) return false;
+            const aside = Math.hypot(b.x - eye.x - dx * along, b.z - eye.z - dz * along);
+            const high = 2 - ((2 - low) * along) / reach;
+            return Math.hypot(aside, Math.max(0, high - b.r)) < b.r;
+          });
+        if (shut(front, 20, 0)) continue;
+        through++;
+        if (!shut(back, 60, 1)) bare++;
       }
     }
     expect(asked).toBeGreaterThan(700);
-    expect(open / asked).toBeLessThan(0.03);
+    // One look in five or so goes through; hardly any ends in nothing.
+    expect(through / asked).toBeGreaterThan(0.08);
+    expect(through / asked).toBeLessThan(0.35);
+    expect(bare / asked).toBeLessThan(0.02);
   });
 
   it('keeps the way, the camp and the foot of the tower clear on the flanks and outside', () => {
