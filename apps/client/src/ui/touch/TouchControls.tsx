@@ -21,6 +21,7 @@ import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
 import styles from './TouchControls.module.css';
 import { useAttackWaiting } from '../../state/attack-cue';
+import { useCrouchHeld } from '../../state/crouch-cue';
 import { useTouchContext } from './touch-context';
 import { TouchGlyph } from './touch-icons';
 
@@ -126,6 +127,7 @@ export function TouchOverlay() {
   const settings = useTouchSettings((s) => s);
   const ctx = useTouchContext();
   const attackWaiting = useAttackWaiting();
+  const crouchHeld = useCrouchHeld();
   const channeling = useInteractionState((s) => s.channel !== null);
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
@@ -139,14 +141,16 @@ export function TouchOverlay() {
     layout: OrientationLayout;
     vp: Viewport;
     mirror: boolean;
+    crouchHeld: boolean;
     home: typeof home;
   }>({
     layout,
     vp,
     mirror,
+    crouchHeld,
     home,
   });
-  live.current = { layout, vp, mirror, home };
+  live.current = { layout, vp, mirror, home, crouchHeld };
 
   const controller = useMemo(
     () =>
@@ -188,7 +192,8 @@ export function TouchOverlay() {
       el.dataset.pressed = controller.pressed.has(id) ? 'true' : 'false';
     }
     const crouch = buttonRefs.current.get('crouch');
-    if (crouch) crouch.dataset.on = touchSink()?.isHeld('crouch') ? 'true' : 'false';
+    const down = live.current.crouchHeld || touchSink()?.isHeld('crouch');
+    if (crouch) crouch.dataset.on = down ? 'true' : 'false';
   }
 
   useLayoutEffect(() => {

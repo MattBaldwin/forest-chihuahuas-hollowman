@@ -3,7 +3,7 @@
  * re-run them on replayed inputs and reach the same result as the server.
  */
 import { hasButton, type InputCommand, type MovementMode } from '@fch/protocol';
-import type { CombatMotion, MoveModifiers } from './combat/combat';
+import { msToTicks, type CombatMotion, type MoveModifiers } from './combat/combat';
 
 /** Tunable movement numbers. Systems read these; they never hard-code speeds. */
 export interface MovementConfig {
@@ -11,6 +11,10 @@ export interface MovementConfig {
   walkSpeed: number;
   sprintSpeed: number;
   crouchSpeed: number;
+  /** Height of a crouched player (m): what is hit, seen, and has to fit under things (#333). */
+  crouchHeight: number;
+  /** How long going all the way down, or up, takes (ms). */
+  crouchMs: number;
   /**
    * In strafe mode (ADR 0053), backwards and sideways movement is scaled by this, and sprint only
    * applies going forward. Turn-to-move never slows any direction.
@@ -46,6 +50,9 @@ export const DEFAULT_MOVEMENT: MovementConfig = {
   walkSpeed: 3.6,
   sprintSpeed: 6.4,
   crouchSpeed: 1.7,
+  // As drawn: 1.32 to 1.36 m, still and sneaking, on both bodies; down in about 0.25 s.
+  crouchHeight: 1.35,
+  crouchMs: 250,
   backpedalFactor: 0.7,
   // 720°/s: a quarter turn in 2.5 ticks, a reversal in 5 (agent's choice, ADR 0053).
   turnRate: (720 * Math.PI) / 180,
@@ -89,12 +96,17 @@ export interface MoverState {
   exhausted: boolean;
   /** Buttons of the previously applied command, for press (edge) detection. */
   prevButtons: number;
+  /** How far down in a crouch, ticks (0: standing). */
+  low?: number;
+  /** No room above to stand up: it crouches whatever the button says. */
+  cramped?: boolean;
 }
 
 export interface MoverResult extends MoverState {
   /** Body facing after this tick. */
   yaw: number;
   mode: MovementMode;
+  low: number;
 }
 
 /**
@@ -120,6 +132,16 @@ export function facingFor(combat: CombatMotion | undefined): FacingMode {
     default:
       return 'HOLD';
   }
+}
+
+/** How many ticks a crouch takes to go all the way down. */
+export function crouchTicks(config: MovementConfig): number {
+  return Math.max(1, msToTicks(config.crouchMs));
+}
+
+/** Height (m) of a player `standing` metres tall who is `low` ticks into a crouch. */
+export function crouchedHeight(standing: number, low: number, config: MovementConfig): number {
+  return standing - (standing - config.crouchHeight) * (low / crouchTicks(config));
 }
 
 /** The yaw whose forward vector is (x, z) (inverse of `forwardFromYaw`). */
@@ -186,7 +208,7 @@ export function stepMover(
   const moveY = cmd?.moveY ?? 0;
   const yaw = cmd?.yaw ?? 0;
   const moving = moveX !== 0 || moveY !== 0;
-  const crouching = hasButton(buttons, 'CROUCH');
+  const crouching = hasButton(buttons, 'CROUCH') || (state.cramped ?? false);
   // Strafe and hold both move relative to the look, slower backwards and sideways.
   const strafing = facing !== 'TURN_TO_MOVE';
   // How far the stick is pushed (0..1), and where it points in the world (camera-relative).
@@ -301,6 +323,7 @@ export function stepMover(
     sinceDrain,
     exhausted,
     prevButtons: buttons,
+    low: Math.max(0, Math.min(crouchTicks(config), (state.low ?? 0) + (crouching ? 1 : -1))),
     mode,
   };
 }

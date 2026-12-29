@@ -196,6 +196,7 @@ describe('sim physics integration', () => {
       'input',
       'observation', // #45: who looks at what, before the AI reads it
       'enemy-ai', // #44: before combat control, which acts on its buttons
+      'headroom', // #333: before combat control and movement, which ask for room to stand
       'combat-control',
       'player-movement',
       'enemy-movement', // #44: after combat control's movement modifiers

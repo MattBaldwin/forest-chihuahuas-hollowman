@@ -1,6 +1,8 @@
 import { ItemType, type ContentRegistry } from '@fch/content';
 import { PHASES, type Phase } from '@fch/protocol';
+import type { WorldData } from '@fch/worldgen';
 import { DEBUG_HANDLES } from '../debug';
+import { withHideLog, withLowLog } from './low-log';
 
 /** One stack in a starter kit. */
 export interface KitStack {
@@ -39,7 +41,8 @@ export function wantsStarterKit(
  * front of the nearest node of that kind (#34: end-to-end tests and review captures of
  * gathering); `?spawn=deadfall` beside a sloped deadfall log (#247: review captures);
  * `?spawn=stash` in front of the camp stash (#38); `?spawn=clear` on the most open ground near the
- * camp (#310: recordings of a fight with nothing in the way); `?spawn=container.supply-crate` before the
+ * camp (#310: recordings of a fight with nothing in the way); `?spawn=low` before a leaning trunk to crawl
+ * under (#333), `?spawn=hide` behind a trunk to hide behind, an enemy past it; `?spawn=container.supply-crate` before the
  * nearest container of that kind (#37); `?spawn=chihuahua.standard` with a wild chihuahua of that
  * type a few steps ahead, facing the player (#64: review captures of the stand-in);
  * `?spawn=enemy.practice-hollowed` with that enemy there instead (#353: a first fight with no
@@ -52,11 +55,21 @@ export function wantsTestSpawn(
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
   return spawn &&
-    /^((resource-node|container|chihuahua|enemy)\.[a-z0-9-]+|deadfall|stash|campfire|clear)$/.test(
+    /^((resource-node|container|chihuahua|enemy)\.[a-z0-9-]+|deadfall|stash|campfire|clear|low|hide)$/.test(
       spawn,
     )
     ? spawn
     : null;
+}
+
+/**
+ * The world as a test launch has it (#333): with the trunk to crawl under, or to hide behind. The
+ * local host lays the same one into its own. Only for single player: a server has no such trunk.
+ */
+export function testWorld(world: WorldData, search: string): WorldData {
+  const spawn = wantsTestSpawn(search);
+  if (spawn === 'low') return withLowLog(world);
+  return spawn === 'hide' ? withHideLog(world) : world;
 }
 
 /**

@@ -8,6 +8,7 @@ import { characterMotorSystem, physicsStepSystem } from './character-motor';
 import { combatControlSystem } from './combat-control';
 import { combatHitsSystem } from './combat-hits';
 import { enemyAiSystem, enemyMovementSystem } from './enemy-ai';
+import { headroomSystem } from './headroom';
 import { inputSystem } from './input';
 import { knockbackSystem } from './knockback';
 import { campfireSystem } from './campfire';
@@ -23,6 +24,7 @@ import { xpAwardsSystem } from './xp-awards';
 
 export const SYSTEMS: readonly SystemDef[] = [
   inputSystem,
+  headroomSystem,
   combatControlSystem,
   playerMovementSystem,
   characterMotorSystem,
@@ -51,6 +53,7 @@ export const SYSTEMS: readonly SystemDef[] = [
  */
 export const MOVEMENT_SYSTEMS: readonly SystemDef[] = [
   inputSystem,
+  headroomSystem,
   combatControlSystem,
   playerMovementSystem,
   softBodiesSystem,
