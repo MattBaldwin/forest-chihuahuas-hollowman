@@ -84,12 +84,16 @@ export const FOOT_CLEAR = 10;
 /** A ring marker's stem is never longer than this, CSS px: close up, the disc stays on the body. */
 export const RING_STEM_MAX = 40;
 /**
- * Room kept round a marker on the screen's edge, besides its disc, from the controls, CSS px
+ * Room kept round a marker on the screen's edge, its disc and its label, from the controls, CSS px
  * (#397 blind review: a label wedged between JUMP and USE; gaps of 7 and 14 px on the bottom).
  */
 const EDGE_CLEAR_GAP = 24;
-/** Room kept round an edge marker's label, from the controls (#397 blind review). */
-const EDGE_LABEL_GAP = 24;
+/**
+ * Room kept round an edge marker, disc and label, from the cards (health, the clock, the guide):
+ * the review's 24 px is from the controls. Upright, 24 px from the cards too left no room on the
+ * top edge between the health card and the clock, and what was ahead and above slid down a side.
+ */
+const EDGE_CARD_GAP = 8;
 /**
  * #296 round 10 review: a ring marker's disc rises straight up off the body, its stem growing,
  * when it would cover the local player or a touch control; never longer than this, CSS px (past
@@ -278,6 +282,9 @@ const NO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
  * buttons is too narrow for a label, so a marker behind the player sat on both). If nothing on
  * the whole edge is clear, it stays. Only on the edge: on screen, a marker stays on what it marks.
  */
+const sameBox = (a: ScreenBox, b: ScreenBox): boolean =>
+  a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
+
 export function slideAlongEdge(
   x: number,
   y: number,
@@ -615,12 +622,7 @@ export class PingMarkerLayer {
         // then lies over is only a card (up for a few seconds, like the woke card); never over
         // a touch control, where the edge form keeps it clear.
         const cards = this.cardClear();
-        const isCard = (b: ScreenBox) =>
-          cards.some(
-            (c) =>
-              c.left === b.left && c.top === b.top && c.right === b.right && c.bottom === b.bottom,
-          );
-        const controls = this.edgeClear().filter((b) => !isCard(b));
+        const controls = this.edgeClear().filter((b) => !cards.some((c) => sameBox(c, b)));
         free =
           clearHeight(by, parts, boxes, CARD_GAP, lo, Math.min(hi, gy), height) ??
           clearHeight(by, parts, controls, CARD_GAP, -Infinity, Infinity, 0);
@@ -645,12 +647,18 @@ export class PingMarkerLayer {
       // Along the edge, clear of the controls, of markers already there and (#393, the 16
       // states: the label across the player's pack on the left edge) of the local player, the
       // label too; it still points the same way.
+      // The card gap is kept round the disc and the label; the controls are grown by the rest,
+      // so both keep their 24 px from them.
+      const cards = this.cardClear();
+      const controls = this.edgeClear()
+        .filter((b) => !cards.some((c) => sameBox(c, b)))
+        .map((b) => grow(b, EDGE_CLEAR_GAP - EDGE_CARD_GAP));
       const slid = slideAlongEdge(
         spot.x,
         spot.y,
-        BADGE_HALF + EDGE_CLEAR_GAP,
+        BADGE_HALF * LABEL_SCALE_MAX + EDGE_CARD_GAP,
         edge,
-        [...this.edgeClear(), ...(me ? [me] : []), ...placed],
+        [...controls, ...cards, ...(me ? [me] : []), ...placed],
         label,
       );
       bx = slid.x;
@@ -740,7 +748,7 @@ export class PingMarkerLayer {
       // Room round it (#397, the supervisor's play: "BACKPACK 7 m" ran into Light; the blind
       // review: wedged between JUMP and USE). The 480 placements find a spot on every edge with
       // it (marker-placements-clear.test.ts).
-      const g = EDGE_LABEL_GAP;
+      const g = EDGE_CARD_GAP;
       return { left: left - g, right: left + 2 * half + g, top: top - g, bottom: top + h + g };
     };
   }

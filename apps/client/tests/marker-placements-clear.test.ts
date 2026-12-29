@@ -19,6 +19,8 @@ const LABEL_W = 124;
 const LABEL_H = 22;
 /** The room kept from the controls on the edge, and the cards' margin from the sides. */
 const GAP = 24;
+/** An edge marker's room from the cards, CSS px. */
+const CARD_GAP = 8;
 
 /** Elements that lay out like the label: every one is that wide and tall. */
 class SizedDocument extends FakeDocument {
@@ -151,17 +153,19 @@ function sweep(p: Setup) {
       ];
       const at = `${d} m ${Math.round((k * 360) / BEARINGS)}°: ${edge ? 'edge' : 'on screen'}`;
       // On the edge, 24 px from every control (the blind review: wedged between JUMP and USE,
-      // gaps of 7 and 14 px); on screen, clear of them.
-      const room = edge ? GAP - 0.5 : 0;
+      // gaps of 7 and 14 px) and 8 px from the cards; on screen, clear of them.
+      const nControls = controls(p).length;
       for (const [part, box] of parts)
         keep.forEach((b, i) => {
+          const gap = i < nControls ? GAP : CARD_GAP;
+          const room = edge ? gap - 0.5 : 0;
           const grown = {
             left: box.left - room,
             right: box.right + room,
             top: box.top - room,
             bottom: box.bottom + room,
           };
-          if (over(grown, b)) found.push(`${at} ${part} within ${GAP} px of box ${i}`);
+          if (over(grown, b)) found.push(`${at} ${part} within ${gap} px of box ${i}`);
         });
       // On the edge, whole: never faded (the blind review: a name half faded over sand).
       if (edge && m.style.opacity !== '1.000') found.push(`${at} faded to ${m.style.opacity}`);
