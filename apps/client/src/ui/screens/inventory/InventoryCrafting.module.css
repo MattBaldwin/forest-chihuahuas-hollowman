@@ -43,6 +43,9 @@
      in view however long the pack is. */
   max-height: 100%;
   min-height: 0;
+  /* #397: the padding and border are inside that height and width. With the default content
+     box, the panel ran 26 px past an upright phone's foot (390 x 844) and cut its help line. */
+  box-sizing: border-box;
   padding: var(--space-5) var(--space-6) var(--space-4);
   background: linear-gradient(180deg, rgb(17 23 29 / 96%), rgb(12 16 21 / 96%));
   border: 1px solid var(--color-line);
