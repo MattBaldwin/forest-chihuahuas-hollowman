@@ -419,7 +419,12 @@ class Hollowed:
         # the scalp shows between what hair is left: stubble, and strands stuck flat
         v = og - np.array([0.0, 1.60, -0.02])
         strand = noise(np.stack([np.arctan2(v[:, 0], v[:, 2]) * 26, og[:, 1] * 22, 0 * ox], 1), 84)
-        return blend(c, rgb("#3a3028"), smooth(-0.004, 0.022, oy - hl + 0.03 * (noise(q * 60, 31) - 0.5)) * (0.42 + 0.50 * smooth(0.46, 0.58, strand)))
+        cover = 0.42 + 0.50 * smooth(0.46, 0.58, strand)
+        stubble = rgb("#3a3028")
+        if self.tag == "sitting":  # seen from behind: pale scalp beside black hair read as a shiny ball
+            behind = smooth(0.05, -0.02, oz)
+            cover, stubble = cover + (0.9 - cover) * behind, blend(np.tile(stubble, (len(q), 1)), rgb("#86745c"), behind)
+        return blend(c, stubble, smooth(-0.004, 0.022, oy - hl + 0.03 * (noise(q * 60, 31) - 0.5)) * cover)
 
     def insides(self):
         """Ribs and a spine in the dark, and what is left of the mouth. A few solid shapes, nothing loose."""
@@ -545,6 +550,9 @@ class Hollowed:
         q = points(cap)
         c = blend(np.tile(rgb("#2c231c"), (len(q), 1)), rgb("#6d5d4a"), 0.75 * smooth(0.45, 0.8, 0.6 * comb_ + 0.4 * fine))
         c = blend(c, rgb("#0e0a08"), 0.85 * smooth(0.46, 0.26, 0.5 * comb_ + 0.5 * fine))
+        if self.tag == "sitting":  # dusty and dry, with its strands to be told apart from the trail
+            c = blend(np.tile(rgb("#463a2e"), (len(q), 1)), rgb("#7d6c56"), 0.8 * smooth(0.42, 0.75, 0.4 * comb_ + 0.6 * fine))
+            c = blend(c, rgb("#2a2119"), 0.8 * smooth(0.46, 0.28, 0.4 * comb_ + 0.6 * fine))
         paint(cap, c)
         self.add(cap, self.only("head", len(q)), "cap")
         sc = Scalp(cap)
@@ -1069,6 +1077,12 @@ ROWS = (
     strands("#6b5e48", "#94866a", "#ac9d7d", 10, root=0.9, coarse=0.25),
     strands("#1f1613", "#3d2c23", "#6a5444", 11, root=0.9, coarse=0.5),
 )
+# The seated one is seen from behind, against a dark tent: his locks are dusty and hardly shine.
+DUSTY = (
+    strands("#2a2119", "#55483a", "#8d7b62", 3, sheen=0.12),
+    strands("#30261d", "#5f5141", "#99866c", 4, sheen=0.12),
+    strands("#261d16", "#4b3f32", "#7d6d58", 5, sheen=0.12),
+)
 ROW = dict(hair=0, bark=3, spine=5, lace=6, bone=7, sinew=8)
 TRIANGLES = dict(hands=980, skin=1980, throat=60, eye=150, maw=40, upper=130, lower=90, trousers=480, bowl=130, cap=220, shirt=180, boot=225, jacket=890)
 # where, half size, colour
@@ -1106,7 +1120,7 @@ if __name__ == "__main__":
         if tag == "standing":  # the belt's edges; seated, the jacket falls over it
             scales["trousers-low"] = lambda c: 1.8 if abs(c[1] - 0.95) < 0.05 else TEXELS["trousers"]
         scales["skin-low"] = lambda c: 2.0 if np.linalg.norm(c - face) < 0.15 else TEXELS["skin"]
-        bake.bake(pairs, folder, f"hollowed-{tag}", 1024, scales=scales, ao=0.62, clear=("roots-low",), extra=dict(eye=glint), strips=strips, rows=ROWS, airy=("collar-low",))
+        bake.bake(pairs, folder, f"hollowed-{tag}", 1024, scales=scales, ao=0.62, clear=("roots-low",), extra=dict(eye=glint), strips=strips, rows=DUSTY + ROWS[3:] if tag == "sitting" else ROWS, airy=("collar-low",))
         lows += strips
         for o in list(bpy.context.scene.objects):
             o.hide_render = o not in lows
