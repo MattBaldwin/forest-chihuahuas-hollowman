@@ -25,12 +25,17 @@ class Card {
   private readonly has = new Map<List, { data: Float32Array; version: number }>();
   sent = 0;
   calls = 0;
+  /** Lists it was given for the first time, which are always sent whole. */
+  created = 0;
   draw(m: InstancedMesh): void {
     for (const a of listsOf(m)) {
       const array = a.array as Float32Array;
       const mine = this.has.get(a);
-      if (!mine) this.has.set(a, { data: array.slice(), version: a.version });
-      else if (mine.version !== a.version) {
+      if (!mine) {
+        this.has.set(a, { data: array.slice(), version: a.version });
+        this.created++;
+        (a as BufferAttribute).onUploadCallback();
+      } else if (mine.version !== a.version) {
         expect(a.updateRanges.length).toBeGreaterThan(0);
         for (const { start, count } of a.updateRanges) {
           mine.data.set(array.subarray(start, start + count), start);
@@ -146,4 +151,44 @@ it('put somewhere else, sends it over a few pictures and not all at once', () =>
     guest.frame(z, 0);
     expect(walker.listed()).toEqual(guest.listed());
   }
+});
+
+it('hands every list over with the first picture, also those with nothing in them yet', () => {
+  const n = 500;
+  const rng = createRng('sends/first');
+  const matrices = new Float32Array(n * 16);
+  // All of it is behind the player who starts, so nothing at all is listed.
+  for (let i = 0; i < n; i++)
+    new Matrix4()
+      .makeTranslation(rng.float(-10, 10), 0, rng.float(60, 90))
+      .toArray(matrices, i * 16);
+  const scatter = new Scatter(1, 0);
+  scatter.add({
+    material: new MeshBasicMaterial(),
+    levels: [8, 60].map((until) => ({ geometry: new BoxGeometry(0.2, 1, 0.2), until })),
+    matrices,
+    colors: new Float32Array(n * 3).fill(1),
+    cell: 3,
+    reach: 1,
+  });
+  const card = new Card();
+  const camera = new PerspectiveCamera(60, 1, 0.1, 200);
+  const meshes = scatter.root.children as InstancedMesh[];
+  const frame = (z: number, now: number) => {
+    camera.position.set(0, 1.6, z);
+    camera.updateMatrixWorld();
+    scatter.update(camera, now);
+    const before = card.created;
+    for (const m of meshes) if (m.visible) card.draw(m);
+    return card.created - before;
+  };
+  expect(frame(0, 0)).toBeGreaterThan(0);
+  expect(meshes.map((m) => [m.count, m.visible])).toEqual(meshes.map(() => [0, false]));
+  // On the way through the wood nothing is new to the card any more.
+  let shown = 0;
+  for (let i = 1; i < 120; i++) {
+    expect(frame(i, i / 30)).toBe(0);
+    shown = Math.max(shown, meshes.filter((m) => m.count).length);
+  }
+  expect(shown).toBe(2);
 });

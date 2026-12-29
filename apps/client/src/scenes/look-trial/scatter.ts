@@ -316,6 +316,7 @@ export class Scatter {
       m.instanceColor = part(3, PLACE);
       m.geometry.setAttribute('aSwap', new InstancedBufferAttribute(new Float32Array(n), 1));
       m.receiveShadow = true;
+      list.onUpload(() => arrived(m, m.count));
       return m;
     });
     const casters = (this.shadowReach > 0 ? (crop.casters ?? []) : []).map((c) => {
@@ -323,6 +324,7 @@ export class Scatter {
       // Apart: as someone walks, how strong a shadow is changes far more often than where it is.
       m.instanceMatrix = new InstancedBufferAttribute(new Float32Array(n * PLACE), PLACE);
       m.instanceColor = new InstancedBufferAttribute(new Float32Array(n * 3), 3);
+      m.instanceMatrix.onUpload(() => arrived(m, m.userData.casting as number));
       m.castShadow = true;
       if (c.depth) m.customDepthMaterial = c.depth;
       // Empty except while a shadow map is drawn, so the picture never shows the stand-in.
@@ -713,7 +715,7 @@ export class Scatter {
     for (const m of casters) {
       m.userData.casting = at;
       m.userData.near = near;
-      m.visible = at > 0;
+      m.visible = at > 0 || !sent.has(m);
     }
     return casters;
   }
@@ -775,8 +777,8 @@ export class Scatter {
       if (c.done < 1) put(c, c.old, -share - (c.shown < 0 ? 1 : 0));
     }
     meshes.forEach((m, i) => {
-      m.visible = m.count > 0;
-      if (this.nearFirst && m.visible) {
+      m.visible = m.count > 0 || !sent.has(m);
+      if (this.nearFirst && m.count > 0) {
         // Where the middle one stands: a list may reach from the feet to the far trees.
         const d = this.away(listed[i]![listed[i]!.length >> 1]!.sphere.center);
         m.renderOrder = BATCHES.filter((from) => d >= from).length;
@@ -837,6 +839,18 @@ function shared(g: BufferGeometry): BufferGeometry {
 /** One model's triangles. */
 export function triangles(g: BufferGeometry): number {
   return (g.getIndex()?.count ?? g.getAttribute('position').count) / 3;
+}
+
+/**
+ * Whose lists and model the graphics card has. Three.js only sends them once something is in them
+ * and in view, and then whole: 4 MB in one picture on a walk round the camp (#444). So each is
+ * drawn empty until they are there, which is behind the loading screen.
+ */
+const sent = new WeakSet<InstancedMesh>();
+function arrived(m: InstancedMesh, count: number): void {
+  if (sent.has(m)) return;
+  sent.add(m);
+  m.visible = count > 0;
 }
 
 /** The instances (from, to) of each list that differ from what the graphics card has. */
