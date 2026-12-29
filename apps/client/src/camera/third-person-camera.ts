@@ -189,7 +189,7 @@ export const THIN_EASE_RATE = 6;
  */
 const CROUCH_RATE = 22;
 /** How fast it comes back up, and tilts back once out from under a roof (1/s). */
-const RISE_RATE = 8;
+const RISE_RATE = 12;
 /** Heights on the way up at which it is checked against what they crawled under. */
 const RISE_STEPS = 4;
 
@@ -316,8 +316,8 @@ export interface CameraInput {
   side: 1 | -1;
   /** An enemy is near, or blows are being traded (`FightView`). */
   fighting?: boolean;
-  /** The player is down in a crouch, or on the way (#333). */
-  crouched?: boolean;
+  /** How far the player is down in a crouch, in any unit: 0 (or nothing) is upright (#333). */
+  low?: number;
   /** Something low is overhead: the boom may not rise behind them (#333). */
   roofed?: boolean;
   /** They strike, or are about to: whom at should be seen. */
@@ -389,6 +389,9 @@ export class ThirdPersonCamera {
   private aimBlend = 0;
   /** How far the view is down with a crouch (0..1). */
   private readonly crouch = new Float64Array(2);
+  /** How low the player was, and whether they were on the way down to it, or stay there. */
+  private wasLow = 0;
+  private stays = false;
   /** How far the boom is held level under a roof (0..1). */
   private readonly level = new Float64Array(2);
   /** Whether the standing view is still cut short by the roof they came out from under. */
@@ -646,7 +649,12 @@ export class ThirdPersonCamera {
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);
     this.shoulderBlend = damp(this.shoulderBlend, input.side, c.shoulderRate, dt);
     const under = input.roofed === true || this.beneath;
-    const low = input.crouched === true || under;
+    // It sets off up with the body. Waiting until they stood, their head went up the picture first and
+    // then back down past where it had been (#326).
+    const sunk = input.low ?? 0;
+    if (sunk !== this.wasLow) this.stays = sunk > this.wasLow;
+    this.wasLow = sunk;
+    const low = this.stays || under;
     spring(this.crouch, low ? 1 : 0, low ? CROUCH_RATE : RISE_RATE, dt);
     spring(this.level, under ? 1 : 0, under ? CROUCH_RATE : RISE_RATE, dt);
     // The spring's exact answer after `dt`, so it looks the same at any frame rate.

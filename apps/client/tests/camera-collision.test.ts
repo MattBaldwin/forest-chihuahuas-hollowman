@@ -94,7 +94,7 @@ describe('camera collision against the Rapier world', () => {
         // Down for 0.25 s, then forward at a sneak, out the far side.
         const z = -Math.max(0, t - 0.25) * 1.7;
         const p = cam.update(
-          { ...base, focus: { x: 0, y: 0, z }, crouched: true, roofed: z < -0.65 && z > -7.35 },
+          { ...base, focus: { x: 0, y: 0, z }, low: 1, roofed: z < -0.65 && z > -7.35 },
           1 / 60,
         );
         expect(p.z, `behind them at ${z}`).toBeGreaterThan(z);
@@ -130,8 +130,8 @@ describe('camera collision against the Rapier world', () => {
       for (let t = 0; t < 7; t += 1 / 60) {
         const z = -Math.max(0, t - 0.25) * 1.7;
         const roofed = z < -1.4 && z > -2.6;
-        const crouched = z > -2.6;
-        cam.update({ ...base, focus: { x: 0, y: 0, z }, crouched, roofed }, 1 / 60);
+        const low = z > -2.6 ? 1 : 0;
+        cam.update({ ...base, focus: { x: 0, y: 0, z }, low, roofed }, 1 / 60);
         const now = cam.camera.position.clone();
         expect(cam.boomLength, `boom at ${z}`).toBeGreaterThan(full - 0.05);
         // Its own way up and down and the walk (m/s): no jump.

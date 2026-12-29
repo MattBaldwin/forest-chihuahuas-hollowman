@@ -19,6 +19,7 @@ export interface DownedViewInput {
   pitch: number;
   aiming: boolean;
   crouched?: boolean;
+  low?: number;
   fighting?: boolean;
   foe?: unknown;
   other?: unknown;
@@ -32,6 +33,7 @@ export function downedView(input: DownedViewInput): void {
   input.aiming = false;
   input.pitch = Math.min(input.pitch, DOWNED_MAX_PITCH);
   if ('crouched' in input) input.crouched = false;
+  if ('low' in input) input.low = 0;
   if ('fighting' in input) input.fighting = false;
   if ('foe' in input) input.foe = null;
   if ('other' in input) input.other = null;
