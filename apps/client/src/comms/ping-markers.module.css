@@ -152,6 +152,11 @@
     0 0 10px var(--ping-color);
 }
 
+/* No dot where it would not lie on the thing, or the disc would cover it (#397). */
+.stem[data-dot='false']::after {
+  display: none;
+}
+
 /* Off screen: no stem and no name, an arrow toward the ping instead. */
 .arrow {
   display: none;

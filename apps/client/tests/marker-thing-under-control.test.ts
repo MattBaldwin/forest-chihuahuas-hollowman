@@ -1,7 +1,13 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
-import { PingMarkerLayer, type MarkerEntry, type ScreenBox } from '../src/comms/ping-markers';
+import {
+  DOT_CLEAR,
+  DOT_ON_THING,
+  PingMarkerLayer,
+  type MarkerEntry,
+  type ScreenBox,
+} from '../src/comms/ping-markers';
 import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
 
 /*
@@ -73,7 +79,8 @@ function setup() {
       .find((v) => v !== undefined);
     const labelUp = m.dataset.labelUp === 'true';
     const foot = Number(ys) + 19 * k + Number.parseFloat(stem?.style.height || '0') * k;
-    return { edge, x: Number(xs), y: Number(ys), foot, turn: Number(turn), labelUp };
+    const dot = stem?.dataset.dot !== 'false';
+    return { edge, x: Number(xs), y: Number(ys), foot, turn: Number(turn), labelUp, dot };
   };
   return { draw, at };
 }
@@ -131,5 +138,26 @@ describe('behind you: one form (#397 blind review, dry reeds at night)', () => {
         n++;
       }
     expect(n).toBeGreaterThan(90);
+  });
+});
+
+describe('the stem’s dot lies on its thing, or is not drawn (#397 blind review, 14 and 08)', () => {
+  it('on screen: a dot only within a few px of the thing, and never under the disc', () => {
+    const { draw, at } = setup();
+    let dots = 0;
+    let none = 0;
+    for (let x = -14; x <= 14; x += 0.5)
+      for (let z = -1.5; z >= -24; z -= 0.75) {
+        const r = draw(x, z);
+        if (r.edge) continue;
+        const g = at(x, 0, z);
+        if (r.dot) {
+          dots++;
+          expect(Math.abs(r.x - g.x), `${x}, ${z}`).toBeLessThanOrEqual(DOT_ON_THING);
+          expect(r.foot - (r.y + 19), `${x}, ${z}`).toBeGreaterThanOrEqual(DOT_CLEAR - 0.5);
+        } else none++;
+      }
+    expect(dots).toBeGreaterThan(50);
+    expect(none).toBeGreaterThan(0);
   });
 });

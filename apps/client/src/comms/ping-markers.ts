@@ -96,6 +96,11 @@ export const RING_STEM_MAX = 40;
  */
 const EDGE_CLEAR_GAP = 24;
 
+/** A stem's foot dot shows only this close to its thing across the screen, CSS px (#397). */
+export const DOT_ON_THING = 12;
+/** ...and with at least this much stem below the disc, CSS px, or the disc covers it (#397). */
+export const DOT_CLEAR = 8;
+
 /**
  * Room kept round a teammate's edge disc from the controls, CSS px: a small button's width
  * (#397 blind review: a downed teammate's disc among the action buttons read as one of them).
@@ -805,6 +810,12 @@ export class PingMarkerLayer {
       }
       const stem = Math.max(0, Math.min(STEM_MAX, foot - by - BADGE_HALF) / scale);
       m.stem.style.height = `${stem.toFixed(1)}px`;
+      // The dot marks the thing only where it lies on it (#397 blind review: a disc stood in
+      // from the frame's side put its dot on a log beside the fire; one close above its thing
+      // covered its own dot): else the stem alone.
+      const dot = Math.abs(bx - gx) <= DOT_ON_THING && stem * scale >= DOT_CLEAR;
+      const dotState = dot ? 'true' : 'false';
+      if (m.stem.dataset.dot !== dotState) m.stem.dataset.dot = dotState;
     } else {
       m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
     }
