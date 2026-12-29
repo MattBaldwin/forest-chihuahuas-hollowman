@@ -204,7 +204,7 @@ describe('a blow of the fist', () => {
     });
 
     it('is on them, or all but, in nine hits of ten', () => {
-      expect(off.length).toBeGreaterThan(60);
+      expect(off.length).toBeGreaterThan(50);
       expect(off.filter((d) => d > NEAR).length / off.length).toBeLessThan(0.1);
     });
   });

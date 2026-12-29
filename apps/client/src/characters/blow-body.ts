@@ -173,6 +173,8 @@ const HIPS_MOST = 0.42;
 const LUNGES_FROM = 0.8;
 /** Walking backwards the hips come along again no faster than this after it (m/s). */
 const COMES_ALONG = 2;
+/** ... the back bends so far further to reach one the hips may not go back to (rad) ... */
+const BENDS_AFTER = 0.5;
 /** ... and a walk has the legs again at this rate (1/s). */
 const LETS_WALK = 5;
 /** A fist has no stick to make up for it. */
@@ -1263,8 +1265,13 @@ export class BlowBody {
       lands[ARM_UP] = lands[STICK_UP] = Math.asin(Math.max(-1, Math.min(1, py / (far || 1))));
       const long = Math.max(NEAREST * this.reach, Math.min(FURTHEST * this.reach, far - s));
       lands[ARM_OUT] = long / this.reach;
-      if (i < 2 && !this.pressing)
-        lands[AHEAD] = Math.max(least, Math.min(most, lands[AHEAD]! + far - whole));
+      if (i < 2 && !this.pressing) {
+        const goes = lands[AHEAD]! + far - whole;
+        lands[AHEAD] = Math.max(least, Math.min(most, goes));
+        // (Where the hips may not follow, the back goes in after them.)
+        if (this.backs && goes > most && i === 0)
+          lands[LEAN]! += Math.min(BENDS_AFTER, (goes - most) / 0.5);
+      }
     }
   }
 
