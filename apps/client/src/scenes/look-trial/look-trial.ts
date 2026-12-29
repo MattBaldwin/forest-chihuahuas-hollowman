@@ -1753,10 +1753,12 @@ export class LookTrial {
         const cost = own * n;
         const shadow = (geometry.userData.full ? all - own : own) * n;
         if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+        // Many of a kind in one mesh are left out together, if anything has said how far they reach.
+        const group = isInstancedMesh ? (o as InstancedMesh).boundingSphere : null;
+        const sphere = (group ?? geometry.boundingSphere!).clone().applyMatrix4(o.matrixWorld);
         // Limbs reach out of the shape a body was made in.
-        const sphere = geometry.boundingSphere!.clone().applyMatrix4(o.matrixWorld);
-        sphere.radius *= 1.3;
-        const culled = o.frustumCulled && !isInstancedMesh;
+        if (!group) sphere.radius *= 1.3;
+        const culled = o.frustumCulled && (!isInstancedMesh || !!group);
         if (culled) this.plants.apart.push({ sphere, cost });
         else sum += cost;
         const reached = !culled || sphere.distanceToPoint(eye) < T.ltShade.value;
