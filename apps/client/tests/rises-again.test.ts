@@ -7,7 +7,11 @@ import { fightStage } from './fixtures/fight-stage';
  * deep lunge for a dozen frames, until the rules let it act, while others walked up to it.
  */
 const FPS = 30;
-/** Once the blow has gone through, the head is up by this (m) within so many frames. */
+/**
+ * Once the blow has gone through, the head is up by this (m) within so many frames, or has no more
+ * than this left to go: a blow that never went deep has nothing to rise from. (Recorded, the head of
+ * a forehand sank to 1.28 m and rose to 1.41; from the feet it stays at 1.37 and stands at 1.42.)
+ */
 const UP = 0.05;
 const WITHIN = 6;
 /** On the way it never shows the same pose for more than a frame (m, the mean of its joints). */
@@ -45,7 +49,8 @@ describe('the last blow of a chain', () => {
     const p = new Vector3();
     let low: { frame: number; head: number } | null = null;
     let still = 0;
-    let rose = 0;
+    let stood = 0;
+    const checks: { frame: number; since: number; up: number; head: number }[] = [];
     for (let f = -FPS; f < (taps.at(-1)! + 1.6) * FPS; f++) {
       if (f === -FPS) stage.input.touchAction('jump', true);
       if (f === -FPS + 2) stage.input.touchAction('jump', false);
@@ -61,6 +66,7 @@ describe('the last blow of a chain', () => {
         was[i]!.copy(p);
         if (n === 'Head') head = p.y;
       });
+      stood = head;
       if (swing?.motion !== last || swing.phase < 2 || swing.phase >= 3) {
         low = null;
         still = 0;
@@ -70,10 +76,12 @@ describe('the last blow of a chain', () => {
       still = moved < MOVES ? still + 1 : 0;
       expect.soft(still, `frame ${f}: frames without moving`).toBeLessThan(2);
       if (f - low.frame !== WITHIN) continue;
-      rose++;
-      expect.soft(head - low.head, `frame ${f}: head up since ${low.frame}`).toBeGreaterThan(UP);
+      checks.push({ frame: f, since: low.frame, up: head - low.head, head });
     }
     stage.dispose();
-    expect(rose).toBeGreaterThan(0);
+    expect(checks.length).toBeGreaterThan(0);
+    for (const { frame, since, up, head } of checks)
+      if (stood - head > UP)
+        expect.soft(up, `frame ${frame}: head up since ${since}`).toBeGreaterThan(UP);
   });
 });

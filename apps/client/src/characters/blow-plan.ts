@@ -108,11 +108,11 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
     keys: [
       {
         t: -0.115,
-        hips: -20,
+        hips: -24,
         ahead: 0.03,
         aside: 0,
         down: 0.12,
-        chest: -46,
+        chest: -52,
         lean: 42,
         tilt: 6,
         armRound: -112,
@@ -130,7 +130,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
       },
       {
         t: -0.05,
-        hips: 42,
+        hips: 47,
         ahead: 0.03,
         aside: 0,
         down: 0.14,

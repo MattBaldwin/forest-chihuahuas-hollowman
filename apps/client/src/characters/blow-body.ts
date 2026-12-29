@@ -125,6 +125,14 @@ const FRONT = 0.27;
 const BACK = -0.27;
 const WIDE = 0.13;
 const STRIDES = 0.08;
+/** The ball of a foot lies this far ahead of its ankle (m). */
+const BALL = 0.14;
+/** A foot that comes through lands up to this much shorter in a long lunge (m). */
+const CARRIED = 0.24;
+/** The heel of the one behind comes round at (rad/s). */
+const COMES_ROUND_AT = 9;
+/** Slower than this (m/s) one foot is always on the ground. */
+const STANDS_AT = 0.5;
 /** Through several it goes round this fast (rad/s), so far past the last of them (rad), and keeps this much of its speed. */
 const ROUND = 11;
 const PAST = 0.3;
@@ -297,6 +305,10 @@ export class BlowBody {
   private readonly yaw = new Float64Array(2);
   private readonly turns = new Float64Array(2);
   /** How long until it stands again (s; below 0: it does), and how long the step takes. */
+  /** The foot that comes through has made its step for this blow. */
+  private strode = false;
+  /** How fast the sim carries the body (m/s). */
+  private carried = 0;
   private readonly stepping = new Float64Array([-1, -1]);
   private readonly takes = new Float64Array(2);
   private front: 0 | 1 = 0;
@@ -965,6 +977,7 @@ export class BlowBody {
 
   /** The feet: which steps, and where it is on its way. */
   private walkFeet(dt: number, left: number, pace: number): void {
+    this.carried = pace;
     const { feet, goes, stepping, takes, yaw, turns } = this;
     if (!this.stood || this.legs < 0.05) {
       for (let i = 0; i < 2; i++) {
@@ -985,11 +998,12 @@ export class BlowBody {
     if (over === 0 && stepping[back]! < 0) {
       const off = this.toe(back) - yaw[back]!;
       const out = Math.atan2(Math.sin(off), Math.cos(off));
-      const most = PIVOTS_AT * dt;
+      const most = COMES_ROUND_AT * dt;
       if (out * wrung < 0 || Math.abs(wrung) < 0.4)
         yaw[back]! += Math.max(-most, Math.min(most, out));
     }
     const going = this.since < 0;
+    if (!going) this.strode = false;
     if (going) this.front = this.row!.plan.foot;
     else if (this.since > this.through + 0.25) this.front = 0;
     for (let k = 0; k < 2; k++) {
@@ -999,7 +1013,11 @@ export class BlowBody {
       const other = stepping[1 - i]!;
       const lags = -this.aheadOf(feet[i]!);
       // One foot stands through every blow.
-      if (other >= 0 && (going || lags <= TRAILS || other >= 0.5 * takes[1 - i]!)) continue;
+      if (
+        other >= 0 &&
+        (going || pace < STANDS_AT || lags <= TRAILS || other >= 0.5 * takes[1 - i]!)
+      )
+        continue;
       this.spot(i, going ? pace * left : 0, v);
       const off = Math.hypot(v.x - feet[i]!.x, v.z - feet[i]!.z);
       // (Both stand through a blow.)
@@ -1014,6 +1032,9 @@ export class BlowBody {
       if (going && k === 0) {
         // The one that carries the weight gets out of its way first, if there is time.
         if (left > STRIDE + DOWN_BY) continue;
+        // Once it stands, it stands: no second step just before the contact.
+        if (this.strode && left < QUICK + DOWN_BY) continue;
+        this.strode = true;
       }
       takes[i] = !going
         ? STEP
@@ -1032,7 +1053,14 @@ export class BlowBody {
       this.spot(i, pace * Math.max(0, Math.min(left, stepping[i]!)), v);
       // Told to go elsewhere in the middle of a step, it goes on from where it is at the speed it has.
       const far = Math.hypot(v.x - foot.x, v.z - foot.z);
-      const t = Math.max(stepping[i]!, far / (going ? STRIDES_AT : STEPS_AT));
+      // (Into a blow it comes down in time, if a little short of there: it is flat before the contact.)
+      const strides = going && i === this.front;
+      const most = STRIDES_AT * stepping[i]!;
+      if (strides && far > most)
+        v.sub(foot)
+          .multiplyScalar(most / far)
+          .add(foot);
+      const t = strides ? stepping[i]! : Math.max(stepping[i]!, far / STEPS_AT);
       takes[i] = Math.max(takes[i]!, t);
       // It is where it is to stand a little before its sole is.
       const over = Math.max(dt, t - 0.15 * takes[i]!);
@@ -1061,7 +1089,11 @@ export class BlowBody {
   /** Where foot `i` is to stand, the body having gone on by `further` (m), in the world. */
   private spot(i: 0 | 1, further: number, out: Vector3): void {
     // (The hips go into a blow after it: the foot that comes through lands further out.)
-    const strides = this.since < 0 ? (this.row?.plan.strides ?? STRIDES) : 0;
+    // (Carried far by the sim it stretches less: the one behind is left back by so much more.)
+    const strides =
+      this.since < 0
+        ? (this.row?.plan.strides ?? STRIDES) - Math.min(CARRIED, this.carried * 0.07)
+        : 0;
     const ahead = (i === this.front ? FRONT + strides : BACK) + this.to[AHEAD]! * 0.8 + further;
     out
       .set(i === 0 ? -WIDE : WIDE, 0, -ahead)
@@ -1281,7 +1313,7 @@ export class BlowBody {
       // Round the ball of the foot, which stays where it is.
       end
         .copy(way)
-        .multiplyScalar(0.14)
+        .multiplyScalar(BALL)
         .setY(-this.ankle[i]! * 0.8);
       pole.crossVectors(way, UP);
       turned.setFromAxisAngle(pole, -heel);

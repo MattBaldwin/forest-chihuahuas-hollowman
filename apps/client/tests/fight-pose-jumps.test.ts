@@ -1,6 +1,7 @@
 import { DEFAULT_APPEARANCE, type EntityId } from '@fch/protocol';
 import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CharacterView } from '../src/characters/character-view';
 import { PlayerView } from '../src/characters/player-view';
 import { fightStage, type Stage } from './fixtures/fight-stage';
 import { loadRealRig } from './fixtures/real-rig';
@@ -333,7 +334,9 @@ describe('a fight, frame by frame', () => {
   });
 
   it('holds them to the recorded blows', async () => {
-    const real = await recorded();
+    // The clips themselves, without the blows made from them.
+    CharacterView.fromTheFeet = false;
+    const real = await recorded().finally(() => (CharacterView.fromTheFeet = true));
     expect(real.hands).toBeLessThan(FASTEST.hands);
     expect(real.hands).toBeGreaterThan(FASTEST.hands * 0.9);
     expect(real.trunk).toBeLessThan(FASTEST.trunk);
