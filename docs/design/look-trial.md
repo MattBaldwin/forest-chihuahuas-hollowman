@@ -209,10 +209,10 @@ The figures' share, from their files (not measured in game):
 
 |                   | Full   | Past 7 m | Shadow | Art direction |
 | ----------------- | ------ | -------- | ------ | ------------- |
-| Player            | 25,376 | 11,500   | 3,284  | over          |
+| Player            | 25,366 | 11,500   | 3,284  | over          |
 | Guardian          | 7,980  | 3,800    | 1,253  | over          |
 | Standing Hollowed | 7,879  | 2,900    | 1,108  | within 8 k    |
-| Seated Hollowed   | 7,872  | 2,899    | 1,363  | within 8 k    |
+| Seated Hollowed   | 7,954  | 2,899    | 1,363  | within 8 k    |
 
 On Low the lighter copies take over at 2.5 m instead of 7 (`setDetailDistance`).
 
