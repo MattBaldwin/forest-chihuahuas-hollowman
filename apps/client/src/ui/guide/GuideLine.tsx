@@ -21,6 +21,7 @@ import { shownAfter, type Shown } from './guide-model';
 import {
   NO_PROGRESS,
   currentStep,
+  litStep,
   stepText,
   withTarget,
   withEvents,
@@ -100,7 +101,12 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
     return () => timers.forEach(clearTimeout);
   }, [fire]);
 
-  const step = useMemo(() => currentStep(guideSteps(), progress), [progress]);
+  // While Use names something, the hint for it rather than how to walk (#397 blind review).
+  const litKind = useInteractionState((s) => s.prompt?.target?.kind ?? null);
+  const step = useMemo(
+    () => litStep(guideSteps(), progress, currentStep(guideSteps(), progress), litKind),
+    [progress, litKind],
+  );
   const shown = useShownStep(step);
   // In a fight only the fire's warnings (`urgent`); the marker points while the line shows and its
   // step is not yet done (#393).

@@ -109,6 +109,10 @@ describe('a game started from a described state (#306)', () => {
 
       const light = sim.lightSync(ME) as Extract<SimEvent, { type: 'LIGHT_CHANGED' }>;
       expect(light.charge / light.chargeMax).toBeCloseTo(def.flashlightCharge, 6);
+      // Lit when the start is dark, off in full daylight (#397 blind review).
+      expect(light.on, `${def.id} at ${sim.snapshot().phase ?? def.phase}`).toBe(
+        def.phase !== undefined && def.phase !== 'DAY' && def.flashlightCharge > 0,
+      );
     });
   }
 

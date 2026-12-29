@@ -194,6 +194,40 @@ export function currentStep(steps: readonly GuideStepDef[], p: GuideProgress): G
   );
 }
 
+/** What Use acts on, by the kind a step's `point` names (the interaction target's kind). */
+const POINT_TARGET = {
+  NODE: 'RESOURCE_NODE',
+  CONTAINER: 'CONTAINER',
+  CAMPFIRE: 'CAMPFIRE',
+} as const;
+
+/**
+ * The step to show while Use names something (`litKind`, its target's kind; null: nothing lit).
+ * A step that points at nothing (walk and look) gives way to a later one that points at the lit
+ * thing's kind (#397 blind review: "Walk with the left thumb" stayed with the crate already lit),
+ * when that one is not yet done. Any other step stays.
+ */
+export function litStep(
+  steps: readonly GuideStepDef[],
+  p: GuideProgress,
+  step: GuideStepDef | null,
+  litKind: string | null,
+): GuideStepDef | null {
+  if (!step || !litKind || step.point !== undefined || step.urgent === true) return step;
+  if (step.while !== undefined) return step;
+  const sequence = steps.filter((s) => s.while === undefined);
+  const after = sequence.slice(sequence.indexOf(step) + 1);
+  const lit = after.find(
+    (s) =>
+      s.point !== undefined &&
+      POINT_TARGET[s.point.kind] === litKind &&
+      !isDone(s, p) &&
+      !isSkipped(s, p) &&
+      isInSeason(s, p),
+  );
+  return lit ?? step;
+}
+
 /** The line a step shows, in English (the game's only language so far). */
 export function stepText(step: GuideStepDef): string {
   return typeof step.text === 'string' ? step.text : step.text.en;

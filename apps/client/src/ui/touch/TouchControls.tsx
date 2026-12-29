@@ -212,6 +212,8 @@ export function TouchOverlay() {
   const channel = useInteractionState((s) => s.channel);
   // #296 round 7: one rule for dimming. What the player can't pay for is dimmed; nothing else.
   const cant = useGameState(selectUnaffordable);
+  // Full daylight: a lit button calmer (#397 blind review: LIGHT was the brightest thing by day).
+  const day = useGameState((s) => s.phase === 'DAY');
   const tired = useRef(new TiredWord());
   useEffect(() => tired.current.afford(cant), [cant]);
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
@@ -436,6 +438,7 @@ export function TouchOverlay() {
       data-testid="touch-controls"
       data-orientation={orientation}
       data-mirror={mirror ? 'true' : 'false'}
+      data-day={day ? 'true' : 'false'}
     >
       <div ref={probeRef} className={styles.safeProbe} aria-hidden="true" />
       <div

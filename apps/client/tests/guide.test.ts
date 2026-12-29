@@ -20,6 +20,7 @@ import {
   lineShows,
   GUIDE_DONE_MS,
   shownAfter,
+  litStep,
 } from '../src/ui/guide/guide-model';
 import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
 
@@ -371,5 +372,26 @@ describe('a fire warning takes the line at once (#393)', () => {
     // Closed: shown on that same render, nothing between.
     expect(lineShows(shown.step, aside)).toBe(true);
     expect(lineShows(shown.step, { ...aside, fight: true })).toBe(true);
+  });
+});
+
+describe('a lit thing’s hint takes over from how to walk (#397 blind review)', () => {
+  it('walk gives way to the step for what Use names; other steps stay', () => {
+    const all = steps();
+    const p = withPhase(NO_PROGRESS, 'DAY', 1);
+    const now = currentStep(all, p)!;
+    expect(now.id).toBe('guide-step.walk');
+    expect(litStep(all, p, now, null)!.id).toBe('guide-step.walk');
+    expect(litStep(all, p, now, 'CONTAINER')!.id).toBe('guide-step.search');
+    expect(litStep(all, p, now, 'RESOURCE_NODE')!.id).toBe('guide-step.gather');
+    // Nothing among the steps for it (a teammate to revive): walk stays.
+    expect(litStep(all, p, now, 'DOWNED')!.id).toBe('guide-step.walk');
+    // A step that points stays, whatever is lit.
+    const search = all.find((s) => String(s.id) === 'guide-step.search')!;
+    expect(litStep(all, p, search, 'RESOURCE_NODE')).toBe(search);
+  });
+  it('the fire’s low line in the words the supervisor gave', () => {
+    const low = steps().find((s) => String(s.id) === 'guide-step.fire-low')!;
+    expect(stepText(low)).toBe('The fire is dying: stand by it and feed it wood');
   });
 });

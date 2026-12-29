@@ -405,10 +405,11 @@ describe('bleeding out (#42)', () => {
     p.knockDown('a');
     p.run(ticks(RULES.bleedOutSeconds) + 1);
     expect(ofType(p.events, 'PLAYER_RESPAWNED')).toHaveLength(1);
-    // The same light a new player gets: full charge, switched as content says (on, #375).
+    // The same light a new player gets: full charge, switched as content says (on, #375; off
+    // when waking in full daylight, as at the start of a day, #397).
     const woke = p.sim.getLight(p.eid.a!)!;
-    expect({ ...woke, charge: 0 }).toEqual({ ...fresh, on: true, charge: 0 });
-    // Full when given, then lit for the tick or two the run went on after it.
+    expect({ ...woke, charge: 0 }).toEqual({ ...fresh, charge: 0 });
+    // Full when given (then lit, at night, for the tick or two the run went on after it).
     expect(woke.charge).toBeGreaterThan(fresh.chargeMax - 0.1);
   });
 
