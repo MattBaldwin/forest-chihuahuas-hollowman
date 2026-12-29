@@ -1,6 +1,26 @@
-# The HUD states (#393): #300, #340, #343 and #397 together, re-shot (23 stills, plus 12 of the target ring)
+# The HUD states (#393): #300, #340, #343 and #397 together, re-shot on build 5 (all scenes both ways up, plus 12 of the target ring)
 
 **#397 now carries the whole stack.** It merges `main` (`b817e507`) and goes to `main` by itself; #300, #340 and #343 are in it and close as included. These pictures are of the four together. The README beside each PR's name (`README-300.md`, `README-340.md`, `README-343.md`, `README-397.md`) lists what in the pictures is that PR's work.
+
+## The final HUD on build 5: every frame from one commit (the supervisor, 11:34Z to 12:14Z)
+
+**All pictures in this folder and in `ring/` come from one commit:** `local-397-b5` (local only), which is this branch at `99924e6c` merged with #393's playable build 5, `issue-393-playable-build-5` at `30a100d5`. That build has build 5's look and the dusk and dawn of #411. DPR 3, held clock, no counter, as below. `fixes/` and `markers/` are before-and-after sheets from earlier rounds, left as they were.
+
+What is new in this head:
+
+- **The guide card keeps off the XP card in multiplayer** (`99924e6c`; the supervisor found it on 30a100d5 with hud-contrast:198, phone upright). In multiplayer the top row holds chat, map, pack and Menu, so the XP card sits lower, at the left margin under that row, where the guide card went. The guide card already stepped down under every card marked `data-keep-clear`, measured from the cards themselves, but the XP card, the chat lines, the party chips and the game code carried no mark. They now carry `data-guide-clear`.
+  - Guard: `tests/e2e/specs/guide-clear-cards.spec.ts`. Multiplayer, both ways up, with the XP card awake, the guide card, a chat line and a hit on the health card: no two cards overlap. It fails without the change both ways up (guide × XP; sideways also guide × chat line).
+- **hud-contrast holds the XP card awake, and now marks it so the guide card keeps clear.** On build 5 the guide is on from the start. The check holds the XP card visible with CSS for its whole run, but in the game the card sleeps after a few seconds and stops keeping the guide card off it. The guide card then rose onto it, which the game never shows: a sleeping XP card is gone. That was the red at hud-contrast:198 on 30a100d5. It is green on this join in all three layouts.
+- **Use in a fight does not flicker** at a button's or card's edge (`e0ea3d2c`): 12 px of hysteresis, and a change held for 250 ms (`use-in-view.test.ts`).
+
+Every scene is now shot both ways up. New sideways frames: 02, 04, 05, 06 cold, 15 by the fire and 15 with the fire behind. New upright frame: 11. Two exceptions:
+
+- 12, the edge markers, stays upright only: the left and right edge frames are taken upright.
+- 06, embers, stays upright only: shot sideways, the line turned to "Fire out: no safety…" before the frame was held, in all four tries.
+
+Frame 10 (the fight): the lantern covers neither the player nor an enemy, either way up (`8b4a20d0` in 30a100d5).
+
+Frame 15, the fire behind: shot from a spot without the fallen teammate at the lens. The earlier frame had their pink downed rim, with the body faded, at the lower left. The shot now turns in small steps until three things hold: the fire is out of the picture, Feed still shows, and no rim's pink is drawn in the lower part of the frame. The fallen teammate then lies at the player's feet: their outline and ground ring show, not a rim at the camera. Spot of the shot: the player at (2, 0), facing yaw −0.63.
 
 ## The blind review of `67ed5e6f` (median 8, lowest 4.5): six rules, and Feed
 
