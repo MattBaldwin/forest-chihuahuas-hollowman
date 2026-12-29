@@ -65,6 +65,7 @@ import { IN_THE_WAY, setGhost } from './ghost-rim';
 import { Opening } from './opening';
 import { Sway } from './sway';
 import { StandsOff } from './stands-off';
+import { TurnCap } from './turn-cap';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { findSoles, GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
@@ -351,6 +352,7 @@ export class CharacterView {
   private clawReach: ClawReach | null = null;
   private clawRaise: ClawRaise | null = null;
   private standsOff: StandsOff | null = null;
+  private turnCap: TurnCap | null = null;
   private readonly stickStop: StickStop | null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
@@ -645,6 +647,8 @@ export class CharacterView {
     if (this.trunk) this.standsOff ??= new StandsOff(this.trunk);
     const other = this.root.getObjectByName('UpperArmL') ?? null;
     this.clawRaise ??= new ClawRaise(this.root, this.strikingArm, other);
+    if (this.trunk && other)
+      this.turnCap ??= new TurnCap(this.root, this.trunk.hips, [other, this.strikingArm[0]]);
   }
 
   /** Where on a body its claws land, in the world, while such a blow does; else false. */
@@ -1198,6 +1202,7 @@ export class CharacterView {
     this.due = null;
     const held = this.swings?.aimed === true && this.weaponLength > 0 ? this.stickReach : null;
     held?.mark();
+    if (strikes) this.turnCap?.update();
     if (this.standsOff && this.bodiesNear)
       this.standsOff.update(
         real,
