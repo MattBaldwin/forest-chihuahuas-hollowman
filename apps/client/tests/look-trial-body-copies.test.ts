@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
-import type { Mesh, MeshStandardMaterial } from 'three';
+import { type Mesh, type MeshStandardMaterial, Texture } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
 import { CharacterView } from '../src/characters/character-view';
 import { PLAYER_RIGS } from '../src/characters/rigs';
+import { readBody } from '../src/scenes/look-trial/body';
 import { TrialPlayer } from '../src/scenes/look-trial/player';
 import { loadRealRig } from './fixtures/real-rig';
 
@@ -12,9 +13,14 @@ describe("the look trial's body", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('fades by itself: every character has its own copy, of one program', async () => {
+    // Built as the playable's look-trial tests build it: there `load()` also fetches the painted
+    // textures (KTX2, #326), which need a browser; two blank ones stand in for them.
     const bin = readFileSync(new URL('../src/scenes/look-trial/body.bin', import.meta.url));
-    vi.stubGlobal('fetch', () => Promise.resolve(new Response(new Uint8Array(bin))));
-    const trial = await TrialPlayer.load();
+    const Dressed = TrialPlayer as unknown as new (body: unknown, paint: unknown) => TrialPlayer;
+    const trial = new Dressed(readBody(new Uint8Array(bin).buffer), {
+      color: new Texture(),
+      relief: new Texture(),
+    });
     const rig = await loadRealRig('FEMININE');
     const loaded = { ...rig, clips: rig.clips } as never;
     const { FEMININE } = trial.dress({ FEMININE: loaded, MASCULINE: loaded });
