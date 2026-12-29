@@ -100,14 +100,15 @@ export const GLOBAL_BUDGETS = {
   /** Bible Non-Negotiable 11: under 20 MB (gzipped JS + required assets) before first play. */
   firstPlayableBytes: 20 * 1000 * 1000,
   /**
-   * Texture and buffer uploads per frame on the 60 s benchmark path, after its warm-up (#412,
+   * Texture and buffer uploads per frame on the 60 s benchmark path, from the flight on (#412,
    * `perf:check`): a ceiling so they can't grow back unseen, not a target, until the phone's
    * numbers set the real ones. Per frame, because most of it recurs every frame (dynamic
    * buffers): totals over the path grow with the frame rate.
    *
    * Set from 8 runs on SwiftShader (Medium, about 53 frames each), the highest of them plus 25 %:
-   * the spread between runs was under 10 %, and a slower machine moves further along the path
-   * each frame, so what streams in is shared by fewer frames.
+   * the spread between runs was under 10 %. Those flew by the clock, where a slower machine moves
+   * further along the path each frame, and the first frame outlasted most of the circle round the
+   * camp. Since #439 the check flies in fixed steps of a second and counts from the flight on.
    */
   pathUploads: {
     /** Calls per frame, mean (8 runs: 82.4 to 84). */

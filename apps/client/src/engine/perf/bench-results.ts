@@ -68,7 +68,7 @@ export interface BenchResult {
   verdict: Record<string, BudgetState>;
   /** The game load before the run: phase times and the longest main-thread task (#161). */
   load?: LoadTasks | null;
-  /** Texture and buffer uploads over the path after its warm-up (#412), counted per frame. */
+  /** Texture and buffer uploads over the path from the flight on (#412, #439), counted per frame. */
   uploads?: UploadSummary | null;
 }
 

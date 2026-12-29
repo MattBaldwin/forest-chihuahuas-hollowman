@@ -122,7 +122,9 @@ The first second is not recorded (first-use shader compiles and uploads). Dynami
 on, as players get it; add `&dynres=0` for native resolution throughout. Other parameters:
 `&quality=low|medium|high|ultra`, `&standins=0` (no chihuahua or Hollowman stand-ins),
 `?bench=views` (the CI viewpoints instead of the path), `&benchAt=<s>` (hold the camera at that
-moment of the path, for same-view captures; the run then never ends). The JSON also has
+moment of the path, for same-view captures; the run then never ends), `&benchStep=<s>` (move on by
+a fixed step per frame instead of by the clock: `perf:check` does, so its worst frame's uploads
+don't depend on the machine, #439; it counts them from the flight on, not round the camp, #444). The JSON also has
 `bufferMB` (peak vertex and index buffers, not part of GPU memory's budget) and `streaming`
 (rings loaded and released, and the longest streaming step on the main thread, #31). The
 chihuahuas and the Hollowman are render-only stand-ins until they exist in the sim: they project

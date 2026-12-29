@@ -138,7 +138,7 @@ export function renderMeasurements(render: RenderBenchResult): Measurement[] {
   const uploads = render.path?.uploads;
   if (uploads) {
     const limit = GLOBAL_BUDGETS.pathUploads;
-    const over = `over ${uploads.frames} frames after the warm-up`;
+    const over = `over ${uploads.frames} frames of the flight`;
     out.push(
       {
         id: 'path.uploads.callsMean',
