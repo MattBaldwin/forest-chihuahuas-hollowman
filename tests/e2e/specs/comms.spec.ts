@@ -62,12 +62,42 @@ test('two players chat in the lobby and in game, and see each other’s pings', 
   for (const page of [ana, bo]) await expect(page.getByTestId('game-hud')).toBeVisible();
 
   // In game: Enter opens the chat, Enter sends, and the line shows in the other's HUD.
+  // Typed a key at a time, and made of the game's keys (walk, ping, pack): typing in the
+  // chat is only typing. Bo stays where he is, and no picker or pack opens.
+  const where = () =>
+    bo.evaluate(() => {
+      const s = (
+        window as unknown as {
+          __FCH__: {
+            game: {
+              getState(): {
+                localEntityId: number | null;
+                entities: Record<number, { transform?: { x: number; z: number } }>;
+              };
+            };
+          };
+        }
+      ).__FCH__.game.getState();
+      const t = s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform;
+      return t ? { x: t.x, z: t.z } : null;
+    });
   await bo.keyboard.press('Enter');
   await expect(bo.getByTestId('chat-input')).toBeFocused();
-  await bo.keyboard.type('on my way');
+  const before = await where();
+  // Ping (G), pack (I) and the four ways to walk; no longer than the line it replaces.
+  const line = 'gi wasd';
+  await bo.keyboard.type(line);
+  await expect(bo.getByTestId('chat-input')).toHaveValue(line);
+  await expect(bo.getByTestId('ping-picker')).toHaveCount(0);
+  await expect(bo.getByTestId('inventory')).toHaveCount(0);
   await bo.keyboard.press('Enter');
   await expect(bo.getByTestId('chat-input')).toHaveCount(0);
-  await expect(ana.getByTestId('chat-line').last()).toContainText('on my way');
+  await expect(ana.getByTestId('chat-line').last()).toContainText(line);
+  const after = await where();
+  expect(before).not.toBeNull();
+  expect(Math.hypot(after!.x - before!.x, after!.z - before!.z), 'Bo did not move').toBeLessThan(
+    0.05,
+  );
   note('game chat arrived');
 
   // Ana pings danger at her crosshair: G, then 1. Both see it, with its distance from them.
