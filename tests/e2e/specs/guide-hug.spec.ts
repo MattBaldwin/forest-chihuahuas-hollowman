@@ -73,7 +73,15 @@ for (const [way, device] of [
       expect(seen.left, "at the HUD's left margin").toBeLessThan(30);
       expect(seen.covered, 'over no card or button').toEqual([]);
       // Sideways at the top while nothing is above it (#397: the faded health card held it down).
-      if (way === 'sideways') expect(seen.top, 'at the top, sideways').toBeLessThan(40);
+      // The health card shows as the game starts and fades; the card rises once it has gone,
+      // which a busy machine can take longer than the half second above to show.
+      if (way === 'sideways')
+        await expect
+          .poll(() => card.evaluate((el) => el.getBoundingClientRect().top), {
+            message: 'at the top, sideways',
+            timeout: 10_000,
+          })
+          .toBeLessThan(40);
       // One line ends at its words too (#397 blind review, rule 6: 36 image px of side space on
       // the left, 72-76 on the right). The card is refitted on a resize, as on new words.
       const one = await card.evaluate(async (el) => {
