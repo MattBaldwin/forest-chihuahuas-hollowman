@@ -151,6 +151,9 @@ async function runViews(
   return result;
 }
 
+/** Seconds of the path per frame: about what the software renderer draws in real time. */
+const PATH_STEP_S = 1;
+
 export async function runRenderBench(opts: {
   url: string;
   levels?: readonly QualityLevel[];
@@ -172,7 +175,8 @@ export async function runRenderBench(opts: {
     if (opts.path) {
       log('render: 60 s benchmark path (MEDIUM)…');
       const page = await newPage(browser);
-      await page.goto(`${opts.url}?bench=1&quality=medium`);
+      // Fixed steps: the worst frame's uploads must not depend on the machine's speed (#439).
+      await page.goto(`${opts.url}?bench=1&quality=medium&benchStep=${PATH_STEP_S}`);
       path = await waitForBench(page, 300_000);
       await page.context().close();
     }

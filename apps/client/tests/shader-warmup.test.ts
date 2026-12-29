@@ -1,5 +1,8 @@
 import {
   BoxGeometry,
+  BufferGeometry,
+  Float32BufferAttribute,
+  PointLight,
   DataTexture,
   MeshStandardMaterial,
   ShaderMaterial,
@@ -163,5 +166,61 @@ describe('isSoftwareRenderer', () => {
       false,
     );
     expect(isSoftwareRenderer(withRenderer('Intel(R) Iris(R) Xe Graphics', false))).toBe(false);
+  });
+});
+
+describe('warmShaders and shapes (#412)', () => {
+  it('draws every mesh once, in steps, without an instance, and leaves all as it was', async () => {
+    const scene = new Scene();
+    const material = new MeshBasicMaterial();
+    const big = () =>
+      new BufferGeometry().setAttribute('position', new Float32BufferAttribute(180_000, 3));
+    const shown = new Mesh(big(), material);
+    const hidden = new InstancedMesh(big(), material, 5);
+    hidden.count = 3;
+    hidden.visible = false;
+    const same = new Mesh(shown.geometry, material);
+    const never = new Mesh(big(), material);
+    never.layers.disableAll();
+    const light = new PointLight();
+    scene.add(shown, hidden, same, never, light);
+    const camera = new PerspectiveCamera();
+    const target = new WebGLRenderTarget(64, 32);
+    const steps: unknown[] = [];
+    const renderer = Object.assign(
+      fakeRenderer(() => {}),
+      {
+        autoClear: true,
+        shadowMap: { autoUpdate: true, needsUpdate: true },
+        render: () =>
+          steps.push({
+            meshes: [shown, hidden, same, never].map(
+              (m) => m.visible && !m.frustumCulled && m.layers.test(camera.layers),
+            ),
+            light: light.layers.test(camera.layers),
+            none: hidden.count,
+            pixel: target.viewport.toArray(),
+            shadows: renderer.shadowMap.autoUpdate,
+          }),
+      },
+    );
+    const state = () => [
+      [shown, hidden, same, never, light].map((o) => [o.visible, o.frustumCulled, o.layers.mask]),
+      hidden.count,
+      camera.layers.mask,
+      target.viewport.toArray(),
+      { ...renderer.shadowMap },
+      renderer.autoClear,
+    ];
+    const before = state();
+    const result = await warmShaders(renderer, scene, camera, { target, shapes: true });
+    const step = { light: true, pixel: [0, 0, 1, 1], shadows: false, none: 0 };
+    expect(steps).toEqual([
+      { ...step, meshes: [true, false, false, false], none: 3 },
+      { ...step, meshes: [false, true, false, false] },
+    ]);
+    expect(state()).toEqual(before);
+    expect(result.shapes).toBe(2 * 720_000 + 5 * 64);
+    expect((await warmShaders(renderer, scene, camera, { target })).shapes).toBe(0);
   });
 });

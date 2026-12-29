@@ -8,6 +8,7 @@ import {
   RGBAFormat,
   type Texture,
 } from 'three';
+import type { Parts } from './parts';
 
 /** The trial's textures, all painted here in code (#315): no files to download. */
 
@@ -156,58 +157,74 @@ function bough(g: Ctx, ox: number, oy: number, s: number) {
   g.stroke();
 }
 
+/** Tone of the solid spot, which plain shapes in the leaves' material take theirs from. */
+const SOLID_TONE = 0.667;
+
 /**
- * A fern frond along +x: a feather of leaflets, longest a third of the way up. Each is broadest
- * where it meets the rib and its neighbour and only tapers, so the gaps between them only open outward:
- * leaflets broad in the middle closed up into one striped leaf with steps for an edge.
+ * The leaflets of a fern's frond, in shares of its length: how many pairs, where along the rib each
+ * sits, how long and half how wide it is, and its outline (along it, across it) from foot to foot.
+ * The model near the eye and the picture on the cards further off are both made from these.
+ */
+export const FROND = {
+  pairs: 12,
+  at: (k: number) => 0.09 + (0.88 * k) / 11,
+  reach: (t: number) =>
+    0.235 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.3 * t) + 0.012,
+  wide: (long: number) => Math.min(0.036, 0.2 * long + 0.012),
+  leaflet: [
+    [0, 0],
+    [0.34, -1],
+    [0.74, -0.72],
+    [1, 0],
+    [0.7, 0.72],
+    [0.3, 1],
+  ],
+} as const;
+
+/**
+ * A fern frond along +x: the same twelve pairs of leaflets as the model near the eye has (`leaflets`
+ * in plants), each where that one has it. A picture with more and finer ones had another outline: at
+ * three metres a star with sawn edges turned into a fern.
  */
 function frond(g: Ctx, ox: number, oy: number, s: number) {
   const cy = oy + s / 2;
-  const n = 20;
-  const reach = (t: number) =>
-    s * 0.42 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.3 * t) + s * 0.016;
-  const pitch = (0.89 * s) / (n - 1);
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    const x = ox + s * 0.05 + pitch * i;
-    const len = reach(t);
+  // The card shows the frond's length and 0.27 of it to either side (`fern`).
+  const spot = (t: number, w: number): [number, number] => [
+    ox + s * Math.min(0.996, 0.008 + 0.984 * t),
+    cy + (s * 0.488 * w) / 0.27,
+  ];
+  for (let i = 0; i < FROND.pairs; i++) {
+    const t = FROND.at(i);
+    const long = FROND.reach(t);
+    const lean = 0.32 + 0.5 * t;
+    const wide = FROND.wide(long);
     for (const side of [-1, 1]) {
-      const a = side * (1.3 - 0.45 * t);
-      // Along the leaflet, which curves on towards the frond's tip, and across it.
-      const at = (u: number, w: number): [number, number] => {
-        const turn = a - side * 0.32 * u;
-        return [
-          x + Math.cos(turn) * u * len - Math.sin(turn) * w,
-          cy + Math.sin(turn) * u * len + Math.cos(turn) * w,
-        ];
-      };
-      const wide = (u: number) => pitch * 0.6 * (1 - u) ** 0.85;
-      const tone = 0.62 + 0.16 * t + (side < 0 ? 0.07 : 0) + 0.05 * Math.sin(i * 2.4);
-      const [x1, y1] = at(1, 0);
-      const fill = g.createLinearGradient(x, cy, x1, y1);
-      fill.addColorStop(0, grey(tone * 0.68));
-      fill.addColorStop(0.45, grey(tone));
-      fill.addColorStop(1, grey(Math.min(1, tone * 1.16)));
+      const at = (u: number, w: number) =>
+        spot(
+          t + long * u * (lean + 0.35 * u * u) + w * wide,
+          side * (0.004 + long * u * (1 - 0.1 * u)),
+        );
+      const tone = SOLID_TONE * (1 + 0.2 * t + (side < 0 ? 0.08 : 0));
+      const fill = g.createLinearGradient(...at(0, 0), ...at(1, 0));
+      fill.addColorStop(0, grey(tone * 0.66));
+      fill.addColorStop(0.32, grey(tone * 0.93));
+      fill.addColorStop(1, grey(Math.min(1, tone * 1.26)));
       g.fillStyle = fill;
       g.beginPath();
-      for (let k = 0; k <= 24; k++) {
-        const u = k <= 12 ? k / 12 : 2 - k / 12;
-        g.lineTo(...at(u, (k <= 12 ? 1 : -1) * wide(u)));
-      }
+      for (const [u, w] of FROND.leaflet) g.lineTo(...at(u, w));
       g.fill();
-      g.strokeStyle = grey(Math.min(1, tone * 1.22));
-      g.lineWidth = s * 0.0035;
-      g.beginPath();
-      for (let k = 0; k <= 8; k++) g.lineTo(...at(k / 9, 0));
-      g.stroke();
     }
   }
-  g.strokeStyle = grey(0.95);
-  g.lineWidth = s * 0.012;
+  g.fillStyle = grey(SOLID_TONE * 1.35);
   g.beginPath();
-  g.moveTo(ox, cy);
-  g.lineTo(ox + s * 0.95, cy);
-  g.stroke();
+  for (const [t, w] of [
+    [0, 0.0079],
+    [1, 0.0004],
+    [1, -0.0004],
+    [0, -0.0079],
+  ] as const)
+    g.lineTo(...spot(t, w));
+  g.fill();
 }
 
 /** Where each picture sits in the leaf atlas: u, v of its corner; each is half the atlas. */
@@ -230,7 +247,7 @@ export function leafAtlas(size = 1024): Texture {
   const s = size / 2;
   spray(g, 0, 0, s, 'look-trial/broad', 0.155);
   // A solid spot at the first cluster's heart, for shapes that need no cut-out (`SOLID` in plants).
-  g.fillStyle = grey(0.667);
+  g.fillStyle = grey(SOLID_TONE);
   g.beginPath();
   g.arc(s / 2, s / 2, 7, 0, TAU);
   g.fill();
@@ -363,36 +380,32 @@ function value(u: number, v: number, nx: number, ny: number, s: number): number 
   const fy = y - yi;
   const sx = fx * fx * (3 - 2 * fx);
   const sy = fy * fy * (3 - 2 * fy);
-  const at = (i: number, j: number) => hash2(wrap(xi + i, nx), wrap(yi + j, ny), s);
+  const x0 = wrap(xi, nx);
+  const y0 = wrap(yi, ny);
+  const x1 = x0 + 1 === nx ? 0 : x0 + 1;
+  const y1 = y0 + 1 === ny ? 0 : y0 + 1;
   return (
-    (at(0, 0) * (1 - sx) + at(1, 0) * sx) * (1 - sy) + (at(0, 1) * (1 - sx) + at(1, 1) * sx) * sy
+    (hash2(x0, y0, s) * (1 - sx) + hash2(x1, y0, s) * sx) * (1 - sy) +
+    (hash2(x0, y1, s) * (1 - sx) + hash2(x1, y1, s) * sx) * sy
   );
 }
 
-/** Tiling cells: distance to the nearest point, to the second, and the nearest one's own number. */
-function cell(u: number, v: number, nx: number, ny: number, s: number): [number, number, number] {
+/** Tiling cells: distance to the nearest point. */
+function cell(u: number, v: number, nx: number, ny: number, s: number): number {
   const x = u * nx;
   const y = v * ny;
   const xi = Math.floor(x);
   const yi = Math.floor(y);
-  let d1 = 9;
-  let d2 = 9;
-  let id = 0;
+  let best = 81;
   for (let j = -1; j <= 1; j++)
     for (let i = -1; i <= 1; i++) {
       const cx = wrap(xi + i, nx);
       const cy = wrap(yi + j, ny);
-      const d = Math.hypot(
-        xi + i + 0.15 + 0.7 * hash2(cx, cy, s) - x,
-        yi + j + 0.15 + 0.7 * hash2(cx, cy, s + 1) - y,
-      );
-      if (d < d1) {
-        d2 = d1;
-        d1 = d;
-        id = hash2(cx, cy, s + 2);
-      } else if (d < d2) d2 = d;
+      const dx = xi + i + 0.15 + 0.7 * hash2(cx, cy, s) - x;
+      const dy = yi + j + 0.15 + 0.7 * hash2(cx, cy, s + 1) - y;
+      best = Math.min(best, dx * dx + dy * dy);
     }
-  return [d1, d2, id];
+  return Math.sqrt(best);
 }
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const step = (a: number, b: number, v: number) => {
@@ -400,16 +413,26 @@ const step = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 
-function detail(size: number, slope: number, height: Field, tone: Field): Texture {
+/** A field that also knows what `base` is there. */
+type On = (u: number, v: number, base: number) => number;
+
+/** `base` is worked out once a texel, for both the height and the tone. */
+function detail(size: number, slope: number, base: Field, tone: On, height?: On): Texture {
   const h = new Float32Array(size * size);
+  const under = new Float64Array(size * size);
   for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) h[y * size + x] = height((x + 0.5) / size, (y + 0.5) / size);
+    for (let x = 0; x < size; x++) {
+      const [u, v] = [(x + 0.5) / size, (y + 0.5) / size];
+      const b = (under[y * size + x] = base(u, v));
+      h[y * size + x] = height ? height(u, v, b) : b;
+    }
   const d = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
-      const at = (i: number, j: number) => h[wrap(y + j, size) * size + wrap(x + i, size)]!;
+      const at = (i: number, j: number) =>
+        h[((y + j + size) % size) * size + ((x + i + size) % size)]!;
       const k = (y * size + x) * 4;
-      d[k] = clamp01(tone((x + 0.5) / size, (y + 0.5) / size)) * 255;
+      d[k] = clamp01(tone((x + 0.5) / size, (y + 0.5) / size, under[y * size + x]!)) * 255;
       d[k + 1] = clamp01(at(0, 0)) * 255;
       d[k + 2] = clamp01(0.5 + (at(-1, 0) - at(1, 0)) * slope) * 255;
       d[k + 3] = clamp01(0.5 + (at(0, -1) - at(0, 1)) * slope) * 255;
@@ -450,10 +473,7 @@ export function barkDetail(): Texture {
     const furrow = Math.max(furrows(u, v, 11, 0.12, 3), 0.55 * furrows(u + 0.03, v, 19, 0.16, 13));
     return (1 - furrow) * (0.66 + 0.34 * value(u, v, 34, 9, 7));
   };
-  return detail(512, 2.6, h, (u, v) => {
-    const t = h(u, v);
-    return 0.2 + 0.62 * t + 0.16 * (value(u, v, 5, 3, 21) - 0.5);
-  });
+  return detail(512, 2.6, h, (u, v, t) => 0.2 + 0.62 * t + 0.16 * (value(u, v, 5, 3, 21) - 0.5));
 }
 
 /** Birch: smooth, pale, with dark sideways scars. */
@@ -470,7 +490,7 @@ export function plateDetail(): Texture {
     );
     return (1 - furrow) * (0.7 + 0.3 * value(u, v, 48, 9, 45));
   };
-  return detail(512, 2, h, (u, v) => 0.33 + 0.26 * h(u, v) + 0.12 * (value(u, v, 9, 5, 51) - 0.5));
+  return detail(512, 2, h, (u, v, t) => 0.33 + 0.26 * t + 0.12 * (value(u, v, 9, 5, 51) - 0.5));
 }
 
 export function birchDetail(): Texture {
@@ -480,17 +500,17 @@ export function birchDetail(): Texture {
       [3, 26, 5, 0.16],
       [6, 48, 9, 0.12],
     ] as const) {
-      const [d] = cell(u, v, nx, ny, s);
-      const on = hash2(Math.floor(v * ny), 7, s) > 0.45 ? 1 : 0;
-      m = Math.max(m, on * (1 - step(w, w * 2.1, d)));
+      if (hash2(Math.floor(v * ny), 7, s) > 0.45)
+        m = Math.max(m, 1 - step(w, w * 2.1, cell(u, v, nx, ny, s)));
     }
     return m;
   };
   return detail(
     512,
     1.1,
-    (u, v) => 0.8 - 0.4 * scar(u, v) + 0.1 * value(u, v, 6, 24, 3),
-    (u, v) => 0.58 - 0.4 * scar(u, v) + 0.2 * (value(u, v, 5, 14, 8) - 0.5),
+    scar,
+    (u, v, m) => 0.58 - 0.4 * m + 0.2 * (value(u, v, 5, 14, 8) - 0.5),
+    (u, v, m) => 0.8 - 0.4 * m + 0.1 * value(u, v, 6, 24, 3),
   );
 }
 
@@ -513,10 +533,14 @@ export function rockDetail(): Texture {
   const crack: Field = (u, v) => {
     let deep = 0;
     for (const [x, y, x1, y1, w] of cracks) {
-      const [dx, dy] = [x1 - x, y1 - y];
+      const dx = x1 - x;
+      const dy = y1 - y;
       for (const a of [-1, 0, 1])
         for (const b of [-1, 0, 1]) {
-          const [px, py] = [u + a - x, v + b - y];
+          const px = u + a - x;
+          const py = v + b - y;
+          if (px < Math.min(0, dx) - w || px > Math.max(0, dx) + w) continue;
+          if (py < Math.min(0, dy) - w || py > Math.max(0, dy) + w) continue;
           const t = clamp01((px * dx + py * dy) / (dx * dx + dy * dy));
           deep = Math.max(deep, 1 - Math.hypot(px - dx * t, py - dy * t) / w);
         }
@@ -531,12 +555,7 @@ export function rockDetail(): Texture {
       (0.3 + 0.45 * value(u, v, 4, 4, 5) + 0.45 * grain - 0.12 * pit) * (1 - 0.85 * crack(u, v))
     );
   };
-  return detail(
-    512,
-    1.9,
-    h,
-    (u, v) => 0.18 + 0.62 * h(u, v) + 0.12 * (value(u, v, 40, 40, 6) - 0.5),
-  );
+  return detail(512, 1.9, h, (u, v, t) => 0.18 + 0.62 * t + 0.12 * (value(u, v, 40, 40, 6) - 0.5));
 }
 
 /** Stamp shapes on a wrapping canvas, then read tone and height from it. */
@@ -547,7 +566,7 @@ function stamped(size: number, slope: number, paint: (g: Ctx, size: number) => v
   const read = (u: number, v: number) =>
     src[(Math.min(size - 1, (v * size) | 0) * size + Math.min(size - 1, (u * size) | 0)) * 4]! /
     255;
-  return detail(size, slope, read, read);
+  return detail(size, slope, read, (_u, _v, t) => t);
 }
 const wrapped = (
   size: number,
@@ -665,4 +684,26 @@ export function dirtDetail(): Texture {
     }
     g.globalAlpha = 1;
   });
+}
+
+const PAINTS = {
+  dirt: dirtDetail,
+  litter: litterDetail,
+  turf: turfDetail,
+  leaves: leafAtlas,
+  bark: barkDetail,
+  birch: birchDetail,
+  rock: rockDetail,
+  plates: plateDetail,
+} satisfies Record<string, () => Texture>;
+export type Painted = Record<keyof typeof PAINTS, Texture>;
+
+/** Paints all that the forest needs, one picture at a time. */
+export function* painting(): Parts<Painted> {
+  const out: Partial<Painted> = {};
+  for (const [name, paint] of Object.entries(PAINTS)) {
+    out[name as keyof Painted] = paint();
+    yield;
+  }
+  return out as Painted;
 }

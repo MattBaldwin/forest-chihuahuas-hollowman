@@ -725,6 +725,9 @@ function bedroll(b: Builder, at: Vector3): void {
   }
 }
 
+const smoothArms = (v: number) =>
+  Math.min(1, Math.max(0, (v - 0.62) * 9)) * Math.min(1, (1.02 - v) * 9);
+
 /** A pack torn open against a stake, its insides trailing away from it. */
 function pack(): Trace {
   const b = new Builder();
@@ -732,71 +735,127 @@ function pack(): Trace {
   const canvas = c('#6f7a4c');
   const deep = c('#3b4430');
   const leather = c('#6b4428');
-  rod(b, [V(-0.18, -0.2, -0.3), V(-0.24, 1.45, -0.36)], 0.035, WOOD, 6);
+  // It hangs on a broken stake that ends under its lid: a pole through it was all one saw by night.
+  rod(b, [V(-0.18, -0.2, -0.3), V(-0.205, 0.68, -0.33)], 0.035, WOOD, 6);
   const from = b.count;
-  // A canvas sack with square shoulders, slumped back on its stake.
-  const boxy = (a: number) => (Math.cos(a) ** 4 + Math.sin(a) ** 4) ** -0.22;
-  const sack = (at: Vector3, high: number, wide: number, k: Color) =>
-    tube(
-      b,
-      [0, 0.02, 0.12, 0.45, 0.8, 0.94, 1].map((t, i) => ({
-        at: at.clone().add(V(-0.05 * t, high * t, -0.1 * t)),
-        radius: wide * [0.05, 0.9, 1, 1.03, 0.95, 0.8, 0.05][i]!,
-        color: deep.clone().lerp(k, 0.35 + 0.65 * t),
-      })),
-      20,
-      (a) => boxy(a) * (1 + 0.018 * Math.sin(a * 7)),
-    );
-  sack(V(0, 0.01, 0), 0.66, 0.235, canvas);
-  sack(V(0.02, 0.04, 0.2), 0.27, 0.12, canvas.clone().multiplyScalar(0.86));
-  sack(V(0.27, 0.05, 0.02), 0.3, 0.09, canvas.clone().multiplyScalar(0.8));
-  // Its lid thrown back, and the dark of the inside.
-  const inside = (y: number, wide: number, k: Color) => {
-    const first = b.count;
-    for (let i = 0; i <= 12; i++) {
-      const a = (i / 12) * 6.283;
-      const r = wide * boxy(a);
-      b.vertex(V(-0.05 + Math.cos(a) * r, y, -0.1 + Math.sin(a) * r), V(0, 1, 0), k, 0, 0);
-    }
-    return first;
+  // Canvas slumped back on its stake: it sags in folds, and its torn mouth stands every which way.
+  const boxy = (a: number) => (Math.cos(a) ** 4 + Math.sin(a) ** 4) ** -0.2;
+  /** How far a fold stands out, -1 to 1: across low down, where it sags, and lengthwise at the mouth. */
+  const fold = (a: number, t: number) =>
+    0.62 * (1 - t) * Math.sin(t * 17 + 1.4 * Math.sin(2 * a + 1) + 0.8 * Math.sin(3 * a)) +
+    0.75 * t * t * Math.sin(7 * a + 2 * Math.sin(a * 2) + 2 * t);
+  const wall = (at: Vector3, high: number, wide: number, torn: number, a: number, t: number) => {
+    const belly = 0.84 + 0.24 * Math.sin(Math.min(1, t * 1.5 + 0.12) * 2.4) + 0.1 * torn * t ** 5;
+    const r = wide * boxy(a) * belly * (1 + 0.075 * fold(a, t));
+    const rim = torn * t ** 5 * (0.045 * Math.sin(2 * a + 0.8) + 0.035 * Math.sin(5 * a));
+    // It gapes to the front, where it was pulled open.
+    const gape = torn * 0.15 * t ** 4 * Math.max(0, Math.sin(a)) ** 1.5;
+    return at
+      .clone()
+      .add(V(Math.cos(a) * r - 0.05 * t, high * t + rim - gape, Math.sin(a) * r - 0.13 * t * t));
   };
-  const rings = [
-    inside(0.66, 0.225, canvas.clone().multiplyScalar(1.1)),
-    inside(0.685, 0.2, canvas.clone().multiplyScalar(0.9)),
-    inside(0.677, 0.18, deep.clone().multiplyScalar(0.55)),
-    // Something pale is still down in it.
-    inside(0.675, 0.13, deep.clone().multiplyScalar(0.3)),
-    inside(0.674, 0.08, c('#6d6350').multiplyScalar(0.5)),
-    inside(0.673, 0.001, c('#6d6350').multiplyScalar(0.7)),
-  ];
-  for (let k = 1; k < rings.length; k++)
-    for (let i = 0; i < 12; i++) {
-      const [p, q] = [rings[k - 1]! + i, rings[k]! + i];
-      b.quad(p, q, q + 1, p + 1);
-    }
+  const sack = (at: Vector3, high: number, wide: number, k: Color, torn: number, fine: number) =>
+    cloth(
+      b,
+      fine,
+      torn ? 13 : 6,
+      // Its seam at the back, against the stake.
+      (u, v) => wall(at, high, wide, torn, u * 6.283 - 1.571, v),
+      (u, v) =>
+        deep
+          .clone()
+          .lerp(k, 0.3 + 0.7 * Math.min(1, v * 1.6))
+          .multiplyScalar((0.86 + 0.3 * fold(u * 6.283 - 1.571, v)) * (torn && v > 0.93 ? 1.3 : 1)),
+    );
+  const body = V(0, 0.01, 0);
+  sack(body, 0.66, 0.235, canvas, 1, 30);
+  // The dark of the inside, close along the wall, down to what is still in it.
   cloth(
     b,
-    8,
-    6,
-    (u, v) =>
-      V(
-        -0.05 + (u - 0.5) * 0.44,
-        0.67 + 0.16 * Math.sin(v * 2.3) - 0.2 * v * v + 0.012 * Math.sin(u * 14),
-        -0.28 - 0.26 * v,
-      ),
-    (u, v) => canvas.clone().multiplyScalar(0.72 + 0.35 * v + 0.06 * Math.sin(u * 11)),
+    30,
+    5,
+    (u, v) => {
+      const p = wall(body, 0.66, 0.235, 1, u * 6.283 - 1.571, 1 - 0.45 * v);
+      const k = 1 - 0.1 * Math.min(1, v * 5) - 0.89 * Math.max(0, v - 0.8) * 5;
+      return V(-0.04 + (p.x + 0.04) * k, p.y, -0.06 + (p.z + 0.06) * k);
+    },
+    (_, v) => deep.clone().multiplyScalar(0.7 - 0.5 * v),
   );
-  // Straps: two down the front with buckles, one torn loose.
-  for (const x of [-0.12, 0.13]) {
+  // Two pockets, each under a flap with a leather tab.
+  for (const [at, high, wide, turn] of [
+    [V(0.01, 0.05, 0.2), 0.25, 0.12, 0],
+    [V(0.25, 0.06, 0.01), 0.28, 0.085, 1.45],
+  ] as const) {
+    const k = canvas.clone().multiplyScalar(0.84);
+    sack(at, high, wide, k, 0, 14);
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+    const over = (p: number, y: number, q: number) =>
+      V(at.x - 0.04 + p * cos + q * sin, at.y + y, at.z - 0.06 - p * sin + q * cos);
+    cloth(
+      b,
+      6,
+      5,
+      (u, v) =>
+        over(
+          (u - 0.5) * wide * 2.3,
+          high * (1.06 - 0.5 * v * v) + 0.008 * Math.sin(u * 13),
+          wide * (-0.6 + 2.3 * Math.sin(v * 1.6)) * (1 - 0.18 * (2 * u - 1) ** 2),
+        ),
+      (u, v) => canvas.clone().multiplyScalar(v > 0.85 ? 0.62 : 1.02 + 0.08 * Math.sin(u * 9)),
+    );
     rod(
       b,
-      [V(x, 0.62, 0.1), V(x, 0.42, 0.225), V(x, 0.12, 0.25), V(x, 0.03, 0.22)],
-      0.014,
+      [over(0, high * 0.8, wide * 1.62), over(0, high * 0.36, wide * 1.66)],
+      0.013,
       leather,
       5,
       1,
     );
-    plank(b, V(x, 0.36, 0.25), V(x, 0.42, 0.24), 0.05, 0.02, c('#b9a36a'));
+  }
+  // Its lid, thrown back over the stake.
+  cloth(
+    b,
+    10,
+    7,
+    (u, v) =>
+      V(
+        -0.05 + (u - 0.5) * (0.46 + 0.06 * v) + 0.03 * v * Math.sin(u * 5),
+        0.66 + 0.15 * Math.sin(v * 2.5) - 0.34 * v * v + 0.022 * v * Math.sin(u * 15 + 2 * v),
+        -0.31 - 0.2 * v,
+      ),
+    (u, v) =>
+      canvas
+        .clone()
+        .multiplyScalar((0.8 + 0.22 * Math.sin(u * 15 + 2 * v)) * (v > 0.88 || u < 0.06 ? 0.7 : 1)),
+  );
+  // A shirt half pulled out, down over the front.
+  cloth(
+    b,
+    9,
+    9,
+    (u, v) => {
+      const out = 1 - (1 - v) ** 2;
+      const w = 0.12 + 0.1 * v + 0.025 * Math.sin(v * 9);
+      return V(
+        0.06 + (u - 0.5) * 2 * w + 0.04 * Math.sin(v * 5),
+        0.5 +
+          0.14 * Math.sin(v * 3.6 + 0.25) -
+          (0.27 + 0.07 * Math.sin(u * 4 + 0.6)) * v ** 3 +
+          0.02 * Math.sin(u * 17 + v * 6),
+        -0.09 + 0.4 * out + 0.018 * Math.sin(u * 17 + v * 6),
+      );
+    },
+    (u, v) => c('#a34a38').multiplyScalar(0.8 + 0.28 * Math.sin(u * 17 + v * 6)),
+  );
+  // Straps: two down its sides with buckles, one torn loose.
+  for (const a of [1.05, 2.1]) {
+    const on = (t: number) => {
+      const p = wall(body, 0.66, 0.247, 1, a, t);
+      return p.setY(0.01 + 0.66 * t);
+    };
+    rod(b, [on(0.8), on(0.55), on(0.3), on(0.06)], 0.014, leather, 5, 1);
+    const [p, q] = [on(0.52), on(0.6)];
+    plank(b, p, q, 0.05, 0.02, c('#b9a36a'));
   }
   rod(
     b,
@@ -812,19 +871,24 @@ function pack(): Trace {
   colors.forEach((hex, i) => {
     const [x, z] = [0.15 + 0.16 * i + rng.float(-0.08, 0.08), 0.55 + 0.42 * i];
     const [w, h, a] = [rng.float(0.13, 0.24), rng.float(0.16, 0.3), rng.float(0, 3)];
+    const crease = (u: number, v: number) =>
+      Math.sin(u * 9 + 3 * v + i) * 0.6 + Math.sin(v * 12 - 4 * u + 2 * i) * 0.5;
     cloth(
       b,
-      4,
-      4,
+      10,
+      9,
       (u, v) => {
-        const [p, q] = [(u - 0.5) * 2 * w, (v - 0.5) * 2 * h];
+        // Every other one is a shirt, flung down with its arms out.
+        const arms = i % 2 ? 1 : 0.72 + 0.62 * smoothArms(v);
+        const [p, q] = [(u - 0.5) * 2 * w * arms, (v - 0.5) * 2 * h * (1 + 0.1 * Math.sin(u * 8))];
+        const rim = 4 * Math.min(u, 1 - u, v, 1 - v);
         return V(
           x + p * Math.cos(a) - q * Math.sin(a),
-          0.05 + 0.05 * Math.sin(u * 6 + i) * Math.sin(v * 5 + i),
+          0.035 + Math.min(1, rim) * (0.055 + 0.035 * crease(u, v)),
           z + p * Math.sin(a) + q * Math.cos(a),
         );
       },
-      (u, v) => c(hex).multiplyScalar(0.8 + 0.25 * Math.sin(u * 5 + v * 4)),
+      (u, v) => c(hex).multiplyScalar(0.84 + 0.2 * crease(u, v)),
     );
   });
   return { shape: b.geometry(), clear: 1.6, solid: 0.35 };
@@ -862,13 +926,34 @@ function pointer(
     [-0.2, h],
     [-0.12, 0.02],
   ] as const;
+  // Its grain runs along it, on the faces and over the cut edges alike.
+  const wood = (from: number, grain: readonly (readonly [number, number])[]) =>
+    grain.forEach(([x, y], i) => {
+      [b.uv[(from + i) * 2], b.uv[(from + i) * 2 + 1]] = [y, x];
+    });
   for (const z of [t, -t]) {
-    const ring = shape.map(([x, y]) => p(x, y, z));
-    facet(b, z > 0 ? ring : ring.reverse(), k);
+    // From the notch in its end: a fan from any other corner would fill the notch.
+    const ring = z > 0 ? [shape[5], ...shape.slice(0, 5)] : [...shape].reverse();
+    const from = b.count;
+    facet(
+      b,
+      ring.map(([x, y]) => p(x, y, z)),
+      k,
+    );
+    wood(from, ring);
   }
   shape.forEach(([x, y], i) => {
     const [u, v] = shape[(i + 1) % shape.length]!;
-    facet(b, [p(x, y, t), p(x, y, -t), p(u, v, -t), p(u, v, t)], k.clone().multiplyScalar(1.25));
+    const from = b.count;
+    facet(b, [p(x, y, t), p(x, y, -t), p(u, v, -t), p(u, v, t)], k.clone().multiplyScalar(1.12));
+    // Across a sawn end there is no grain to see.
+    if (Math.abs(u - x) > Math.abs(v - y))
+      wood(from, [
+        [x, y + t],
+        [x, y - t],
+        [u, v - t],
+        [u, v + t],
+      ]);
   });
   // The name, letter by letter, and one long scratch through it.
   const cut = c('#1c1512');
@@ -1784,8 +1869,8 @@ export function rag(up = 3.6): BufferGeometry {
 function twigFigure(b: Builder, rng: Rng, at: (x: number, y: number, z?: number) => Vector3): void {
   const size = at(0, 1).distanceTo(at(0, 0));
   const j = (d = 0.02) => rng.float(-d, d);
-  const pale = BONE.clone().multiplyScalar(rng.float(0.82, 1));
-  const old = BONE.clone().lerp(WOOD, 0.45);
+  const pale = BONE.clone().multiplyScalar(rng.float(0.42, 0.52));
+  const old = BONE.clone().lerp(WOOD, 0.45).multiplyScalar(0.6);
   const o = (from: number, to: number, forks = 0, color = pale) => ({
     color,
     from: from * size,
@@ -2071,5 +2156,13 @@ export function boot(): BufferGeometry {
   );
   laceEnds(b, true);
   b.uv.fill(PLAIN);
-  return mergeGeometries([shoe, b.geometry()])!.translate(0, -0.012, 0);
+  const all = mergeGeometries([shoe, b.geometry()])!;
+  // Alone on pale earth, a black mouth and pale laces made speckles of it: all of it is leather first.
+  const paint = all.getAttribute('color');
+  const [own, leather] = [new Color(), c('#7d4c2c')];
+  for (let i = 0; i < paint.count; i++) {
+    own.fromBufferAttribute(paint, i).lerp(leather, 0.3);
+    paint.setXYZ(i, own.r, own.g, own.b);
+  }
+  return all.translate(0, -0.012, 0);
 }

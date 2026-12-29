@@ -23,9 +23,11 @@ import { type Lamp, lampMap, reachOf } from '../src/scenes/look-trial/lamp-map';
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
   const { Texture } = await import('three');
   const real = Object.entries(await original<object>());
-  return Object.fromEntries(
+  const none = Object.fromEntries(
     real.map(([name, v]) => [name, typeof v === 'function' ? () => new Texture() : (v as unknown)]),
   );
+  const all = new Proxy({}, { get: () => new Texture() });
+  return { ...none, painting: () => ({ next: () => ({ done: true, value: all }) }) };
 });
 
 /** Whether a material's shader looks for the mark (`aHold`) that makes a shape go as a whole. */
@@ -186,8 +188,8 @@ it.each([
 });
 
 it('keeps the ropes and ties on what people made, however little room there is', () => {
-  // As in the game with everyone in view: bodies, ground and sky are drawn besides (triangles).
-  const others = 119_100;
+  // More than the game itself draws besides the plants (triangles), or nothing would have to give way.
+  const others = 170_000;
   const shown = trial as unknown as {
     plants: {
       others: number;
