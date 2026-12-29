@@ -89,8 +89,6 @@ export const T = {
   /** The player's chest while the camera follows them, or far below the camera (`BOUGH`). */
   ltWho: { value: new Vector3(0, -1e6, 0) },
   ltOpen: { value: Array.from({ length: OPENINGS }, () => new Vector3(1e6, 1e6, 1)) },
-  /** The same for what throws a shadow: a tree one looks through still does. */
-  ltShadeless: { value: Array.from({ length: OPENINGS }, () => new Vector3(1e6, 1e6, 1)) },
   /** The watchers' eyes, at night only. */
   ltEyes: { value: new Color(0, 0, 0) },
   /** Which lanterns light what (`lampMap`): none yet. */

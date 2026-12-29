@@ -13,7 +13,6 @@ import {
   Vector2,
   Vector3,
 } from 'three';
-import { TRUNK_REACH } from './openings';
 
 /** One model of a plant or stone, drawn up to `until` metres from the camera. */
 export interface Level {
@@ -132,8 +131,6 @@ interface Cell {
 }
 interface Row {
   crop: Crop;
-  /** Whether it can go with the tree it stands at (`standing`). */
-  goes: boolean;
   cells: Cell[];
   meshes: InstancedMesh[];
   casters: InstancedMesh[];
@@ -311,7 +308,6 @@ export class Scatter {
     stand(list, crop, casters);
     this.rows.push({
       crop,
-      goes: goes(crop),
       cells: list,
       meshes,
       casters,
@@ -373,34 +369,6 @@ export class Scatter {
       if (row.casters.length) this.shade(row, nudged);
     }
   }
-
-  /**
-   * What stands at a spot and goes with the tree there, crown and roots: the model each is drawn
-   * with now.
-   */
-  standing(
-    x: number,
-    z: number,
-  ): { geometry: BufferGeometry; material: Material; matrix: Float32Array; color: Float32Array }[] {
-    return this.rows.flatMap(({ crop, goes, cells: list }) => {
-      if (!goes) return [];
-      return list.flatMap((c) => {
-        if (Math.hypot(c.sphere.center.x - x, c.sphere.center.z - z) > crop.cell * 2 + TRUNK_REACH)
-          return [];
-        const level = crop.levels[c.shown < 0 ? 0 : c.shown]!;
-        const out = [];
-        for (let k = c.start; k < c.start + c.count; k++) {
-          const m = crop.matrices.subarray(k * 16, k * 16 + 16);
-          if (Math.hypot(m[12]! - x, m[14]! - z) >= TRUNK_REACH) continue;
-          const color = crop.colors.subarray(k * 3, k * 3 + 3);
-          const material = level.material ?? crop.material;
-          out.push({ geometry: level.geometry, material, matrix: m, color });
-        }
-        return out;
-      });
-    });
-  }
-
   private readonly shaded = new Vector3(Infinity, 0, 0);
   private goal = 1;
   private waiting = 0;
@@ -723,15 +691,6 @@ export class Scatter {
       upload(m);
     });
   }
-}
-
-/** Whether it is drawn with a material that leaves out what has gone, and has a part that does. */
-function goes({ material, levels }: Crop): boolean {
-  if (!material.userData.whole) return false;
-  if (!(material as { map?: unknown }).map) return true;
-  // Of leaves only cards go; tufts at a trunk's foot stay.
-  const cards = levels[0]!.geometry.getAttribute('aCard');
-  return !!cards && (cards.array as Float32Array).some((v) => v !== 0);
 }
 
 /** How much is left of a shadow that is only cast within `reach`, at `d` metres. */

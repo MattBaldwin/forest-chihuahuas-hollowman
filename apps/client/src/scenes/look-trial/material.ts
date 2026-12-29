@@ -11,7 +11,6 @@ import {
   RGBADepthPacking,
   ShaderChunk,
   type Texture,
-  Vector3,
 } from 'three';
 import { plainNear } from './flag';
 import { BOUGH_STEPS } from './builder';
@@ -213,7 +212,7 @@ ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.opens && !o.leaves ? ' attribute vec2 aCard;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; attribute vec2 aCard;' : ''}
 ${o.leaves ? CLEAR : ''}${o.leaves || o.opens ? BOUGH : ''}
-${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}${o.opens && !o.leaves ? 'varying float vLtRise;' : ''}
+${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${o.melts ? 'attribute float aHold;' : ''}
 attribute float aSwap; varying float vLtSwap;
 ${TURNING}
@@ -250,7 +249,7 @@ ${
 vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
 vLtNormal = normalize( mat3( ltModel ) * objectNormal );
 ${o.mossEdge ? 'vLtMossy = fract( sin( dot( ltModel[ 3 ].xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );' : ''}
-${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}${o.opens && !o.leaves ? 'vLtRise = aWind > 0.0 ? 9.0 : position.y * length( ltModel[ 1 ].xyz ); // no boughs in its foot' : ''}
+${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}
 ${
   // A hollow in its side goes with it.
   o.opens
@@ -896,14 +895,6 @@ const EDGEWISE = /* glsl */ `
 vec2 ltTight = vec2( length( vec2( dFdx( vLtLeaf.x ), dFdy( vLtLeaf.x ) ) ), length( vec2( dFdx( vLtLeaf.y ), dFdy( vLtLeaf.y ) ) ) );
 if ( vLtLeaf.x > 0.5 && vLtLeaf.y < 0.5 ) diffuseColor.a *= 1.0 - smoothstep( 3.2, 5.2, ltTight.y / max( ltTight.x, 1e-6 ) );`;
 
-/** How `aSwap` marks the foot of a tree that has faded: it stays, and grows clear upwards (`Through`). */
-export const FOOT_SWAP = 9;
-const FOOT = /* glsl */ `
-if ( vLtSwap > 5.0 ) {
-  gl_FragColor.a = 1.0 - smoothstep( 0.35, 1.05, vLtRise );
-  if ( gl_FragColor.a < 0.02 ) discard;
-}`;
-
 /** Extra patches one surface needs (the ground's painted blend). */
 export interface Extra {
   key: string;
@@ -968,7 +959,7 @@ ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 varying float vLtSwap;
 ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
-${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}${o.opens && !o.leaves ? 'varying float vLtRise;' : ''}
+${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${PATCHES}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;${o.leaves ? ' uniform float ltThin;' : ''}
 ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
@@ -1002,8 +993,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
               `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.45' : '1.0'} ) *`,
             ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
-          '#include <opaque_fragment>' +
-          (o.opens && !o.leaves ? FOOT : ''),
+          '#include <opaque_fragment>',
       );
   };
   const key = JSON.stringify([
@@ -1032,18 +1022,6 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
   // Characters clone their materials to tint them; the trial's keep their own colours.
   m.clone = (() => m) as typeof m.clone;
   m.customProgramCacheKey = () => `look-trial|${key}`;
-  // For a copy of what the forest leaves out (`Through`): the same, but nothing is ever gone.
-  if (o.opens || o.leaves)
-    m.userData.whole = () => {
-      const copy = trialMaterial(options, extra);
-      const compile = copy.onBeforeCompile;
-      copy.onBeforeCompile = (shader, renderer) => {
-        compile.call(copy, shader, renderer);
-        shader.uniforms.ltOpen = { value: T.ltOpen.value.map(() => new Vector3(1e6, 1e6, 1)) };
-      };
-      return copy;
-    };
-  if (o.opens && !o.leaves) m.userData.wood = true;
   return m;
 }
 
@@ -1107,7 +1085,7 @@ export function dappledDepth(leaves: Texture): MeshDepthMaterial {
   Object.defineProperty(m, 'map', { get: () => leaves, set: () => {} });
   Object.defineProperty(m, 'alphaTest', { get: () => 0.5, set: () => {} });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltShadeless });
+    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltOpen });
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
