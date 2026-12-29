@@ -51,6 +51,7 @@ const HIP_LEAN = at('hipLean');
 const HIP_TILT = at('hipTilt');
 const ELBOW = at('armElbow');
 const LEFT_ELBOW = at('leftElbow');
+const HEEL = at('heel');
 
 const row = (p: Partial<Pose>): Float64Array =>
   Float64Array.from(CHANNELS, (c) => (p[c] ?? 0) * (TURNS.has(c) ? D : 1));
@@ -96,6 +97,8 @@ const AIMS = 0.12;
 const LETS_GO = 0.14;
 /** It comes off what it hit at this share of its speed, and is up to all of it so long after (s). */
 const COMES_OFF = 0.35;
+/** ... a fist at this one: it snaps back. */
+const SNAPS_OFF = 0.8;
 const GETS_GOING = 0.06;
 /** It is back on guard so long after it has gone through (s), and stays there so long. */
 const COMES_BACK = 0.36;
@@ -139,6 +142,7 @@ const KNUCKLES = 0.03;
 /** From the bone it is aimed at to the skin before it, if it is not felt; and at most (m). */
 const FACE = 0.11;
 const DEEPEST = 0.3;
+const STRAIGHT_ON = [0, 0] as const;
 /** An arm that strikes straight on is out this far (a share of its length). */
 const STRAIGHT = 0.95;
 /** A blow from above lands this much higher (m). */
@@ -291,6 +295,7 @@ const way = new Vector3();
 const low = new Vector3();
 const high = new Vector3();
 const aim = new Vector3();
+const from = new Vector3();
 const rootTurn = new Quaternion();
 const q = new Quaternion();
 const p = new Quaternion();
@@ -531,7 +536,8 @@ export class BlowBody {
       this.row = ROWS.get(clock.motion) ?? null;
       if (this.row) this.holds(this.row.plan.bare === true);
       // (Straight out of the hit pause: it has stood still, and sets off again as out of any.)
-      if (this.on && this.since === 0) for (let i = 0; i < N; i++) this.dx[i]! *= COMES_OFF;
+      if (this.on && this.since === 0)
+        for (let i = 0; i < N; i++) this.dx[i]! *= this.isBare ? SNAPS_OFF : COMES_OFF;
       this.since = -1;
       this.wide = 0;
       this.beside = 0;
@@ -938,7 +944,7 @@ export class BlowBody {
         step -= go;
       } else {
         // (Nothing in its way: it does not slow down.)
-        const off = this.at ? COMES_OFF : 1;
+        const off = !this.at ? 1 : this.isBare ? SNAPS_OFF : COMES_OFF;
         const rate = off + (1 - off) * Math.min(1, this.since / GETS_GOING);
         const go = Math.min(step, t / rate);
         this.since += go * rate;
@@ -1146,22 +1152,33 @@ export class BlowBody {
   }
 
   /**
-   * The empty fist, straight on to them: the hips go in as far as a nearly straight arm needs, and
-   * the knuckles stop at the skin.
+   * The empty fist: the hips go in as far as the arm needs to be out as the blow wants it, and the
+   * knuckles stop at the skin, on the side of them it comes from.
    */
   private punches(clock: BlowClock, d: number, round: number): void {
-    const { lands } = this;
+    const { lands, row } = this;
     const skin = clock.trunk?.skin;
     if (this.wide <= 0) this.wide = FACE;
+    const [right, up] = row!.plan.from ?? STRAIGHT_ON;
+    const side = right * D - round;
+    // From them to where the fist comes from, in the root's frame.
+    from.set(
+      Math.sin(side) * Math.cos(up * D),
+      Math.sin(up * D),
+      Math.cos(side) * Math.cos(up * D),
+    );
     if (clock.left < FEELS && skin && !this.pressing) {
       if (!this.looking) skin.pose();
       v.set(-Math.sin(round) * d, aim.y, -Math.cos(round) * d)
         .applyQuaternion(rootTurn)
         .add(here);
-      outward.set(Math.sin(round), 0, Math.cos(round)).applyQuaternion(rootTurn);
+      outward.copy(from).applyQuaternion(rootTurn);
       this.wide = skin.clears(v, outward, 0, DEEPEST, CLOSE);
     }
-    const near = d - this.wide;
+    from.multiplyScalar(this.wide);
+    from.x -= Math.sin(round) * d;
+    from.y += aim.y;
+    from.z -= Math.cos(round) * d;
     const s = this.length;
     this.lies = s;
     if (this.pressing) {
@@ -1173,7 +1190,7 @@ export class BlowBody {
     const { hipsFrom, hipsGo } = this;
     const least = Math.max(HIPS_LEAST, hipsFrom - hipsGo);
     const most = Math.min(HIPS_MOST, hipsFrom + hipsGo);
-    const whole = STRAIGHT * this.reach + s;
+    const whole = (row!.plan.out ?? STRAIGHT) * this.reach + s;
     let px = 0;
     let py = 0;
     let pz = 0;
@@ -1181,9 +1198,9 @@ export class BlowBody {
     for (let i = 0; i < 3; i++) {
       this.shoulderOf(lands, shoulder).add(this.offRoot);
       const off = end.copy(this.off).applyQuaternion(this.stickTurn(lands));
-      px = -Math.sin(round) * near - shoulder.x - off.x;
-      py = aim.y - shoulder.y - off.y;
-      pz = Math.cos(round) * near + shoulder.z + off.z;
+      px = from.x - shoulder.x - off.x;
+      py = from.y - shoulder.y - off.y;
+      pz = -from.z + shoulder.z + off.z;
       const line = Math.atan2(-px, pz) - lands[CHEST]!;
       lands[ARM] = lands[STICK] = line;
       const far = Math.hypot(px, py, pz);
@@ -1817,7 +1834,8 @@ export class BlowBody {
     rig.hips.getWorldPosition(w);
     way.set(-Math.sin(facing), 0, -Math.cos(facing));
     const behind = w.sub(v).dot(way);
-    const heel = Math.min(0.8, Math.max(0, behind - 0.16) * 2.2);
+    const drives = i === this.front ? 0 : this.shown[HEEL]!;
+    const heel = Math.min(0.9, Math.max(drives, (behind - 0.16) * 2.2));
     if (heel > 0) {
       // Round the ball of the foot, which stays where it is.
       end
@@ -1826,6 +1844,8 @@ export class BlowBody {
         .setY(-this.ankle[i]! * 0.8);
       pole.crossVectors(way, UP);
       turned.setFromAxisAngle(pole, -heel);
+      // (Driven from there, the heel turns out as it comes up.)
+      if (drives > 0) turned.premultiply(p.setFromAxisAngle(UP, i === 0 ? -drives : drives));
       v.add(end).sub(end.applyQuaternion(turned));
       q.premultiply(turned);
     }

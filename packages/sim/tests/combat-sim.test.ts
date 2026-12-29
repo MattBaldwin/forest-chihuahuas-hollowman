@@ -142,12 +142,12 @@ describe('melee in the sim', () => {
         tick: pressed,
         entityId: eid,
         attack: 'LIGHT',
-        windupMs: 150,
+        windupMs: 100,
         activeMs: 100,
         recoveryMs: 200,
         // Which move and which way it faces, for the client's animation (#44, #310); a player
         // carries no turn limit.
-        move: 'moveset.unarmed:LIGHT',
+        move: 'moveset.fists:LIGHT',
         yaw: 0,
         // How far off the drawn blow may meet its target.
         reach: 0.9,
@@ -158,17 +158,17 @@ describe('melee in the sim', () => {
     expect(hits).toEqual([
       {
         type: 'ENTITY_DAMAGED',
-        tick: pressed + msToTicks(150),
+        tick: pressed + msToTicks(100),
         entityId: target,
         sourceId: eid,
-        amount: 2,
+        amount: 3.5,
         damageType: 'PHYSICAL',
         hitLocation: 'TORSO',
         blocked: false,
-        health: 48,
+        health: 46.5,
       },
     ]);
-    expect(sim.getCombatant(target)).toMatchObject({ health: 48, healthMax: 50, action: 'NONE' });
+    expect(sim.getCombatant(target)).toMatchObject({ health: 46.5, healthMax: 50, action: 'NONE' });
   });
 
   it('shows health and the action in the snapshot', () => {
@@ -253,7 +253,7 @@ describe('melee in the sim', () => {
 
   it('defeats a fighter at zero health; it no longer acts or takes hits', () => {
     const { sim, eid, step, enemy } = arena();
-    const target = enemy(1.2, { healthMax: 3 });
+    const target = enemy(1.2, { healthMax: 4.5 });
     for (let swing = 0; swing < 3; swing++) {
       step(ATTACK_LIGHT);
       for (let t = 0; t < 10; t++) step();
