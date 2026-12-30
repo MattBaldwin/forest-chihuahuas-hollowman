@@ -19,6 +19,12 @@ const KICK = RATE / 0.52;
 const MOST = 1.5;
 /** Already giving way on the frame the blow lands (s). */
 const FIRST = 0.004;
+/**
+ * The head turns on the neck by so much in that very picture (rad). The word of a hit comes when the
+ * bodies are posed, so the rest follows in the next: the whole body giving way at once left the hand
+ * that struck it behind by up to 14 cm (#310).
+ */
+const SNAPS = 0.24;
 /** The longest step the spring is worked out in (s). */
 const STEP = 1 / 120;
 /** At rest below this (rad, rad/s). */
@@ -27,6 +33,7 @@ const STILL = 2e-3;
 const axis = new Vector3();
 const turn = new Quaternion();
 const parent = new Quaternion();
+const own = new Quaternion();
 
 export class HitJolt {
   private readonly bones: readonly Object3D[];
@@ -60,6 +67,13 @@ export class HitJolt {
     this.speed.add(axis).clampLength(0, BEND * KICK * Math.max(1, strength));
     this.moving = true;
     this.advance(FIRST);
+    const size = this.speed.length();
+    if (size > 1e-5)
+      this.turns(
+        this.bones.length - 1,
+        axis.copy(this.speed).divideScalar(size),
+        SNAPS * Math.min(1, strength),
+      );
   }
 
   get active(): boolean {
@@ -93,16 +107,21 @@ export class HitJolt {
     if (!this.moving) return;
     this.advance(dt);
     for (let i = 0; i < this.bones.length; i++) {
-      const bone = this.bones[i]!;
       const size = this.follow[i]!.length();
-      if (size < 1e-5 || !bone.parent) continue;
-      axis.copy(this.follow[i]!).multiplyScalar(1 / size);
-      bone.parent.getWorldQuaternion(parent);
-      turn.setFromAxisAngle(axis, size * SHARE[i]!);
-      // Turn about a world axis, written in the parent's frame.
-      const by = this.drawn[i]!.copy(parent).premultiply(turn).premultiply(parent.conjugate());
-      bone.quaternion.premultiply(by);
+      if (size < 1e-5) continue;
+      this.turns(i, axis.copy(this.follow[i]!).multiplyScalar(1 / size), size * SHARE[i]!);
     }
+  }
+
+  /** Turn bone `i` about a world axis, written in its parent's frame. */
+  private turns(i: number, about: Vector3, by: number): void {
+    const bone = this.bones[i]!;
+    if (!bone.parent) return;
+    bone.parent.getWorldQuaternion(parent);
+    turn.setFromAxisAngle(about, by);
+    turn.premultiply(own.copy(parent).conjugate()).multiply(parent);
+    this.drawn[i]!.premultiply(turn);
+    bone.quaternion.premultiply(turn);
   }
 
   /**
