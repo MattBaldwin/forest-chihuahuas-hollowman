@@ -194,6 +194,12 @@ What the game itself lets people gather is no trunk and does not melt: cattails,
 
 **Other things in the camera's way** dissolve with one value each, in 0.28 s. By default a tree does so too, with the shadow on the ground; with `&shoulder=over` its shadow stays.
 
+**A bough at the lens shrinks over time.** `ltHeld` works in the vertex shader from where the camera is, so a quick turn took a bough away from one picture to the next. It takes the mean over five moments 1/30 s apart (`glances.ts`, `ltGazes` and `ltWhos`), counted by time and not by pictures. Right at the lens (0.35 to 0.8 m) it still goes at once.
+
+**Young firs and bushes go whole** by default (`LastResort.cover`): when one stands between the lens and the player and reaches up to their hips, or when the lens is in it. It looks 0.2 s ahead, so it is mostly gone before it would cover anyone. Before, only the boughs of a young fir went, and its bare stem was left. Tall flowers (`STALK` in `aCard`) fold down between the lens and the player.
+
+**What has no share left must not be drawn** (`Through`). three.js forgets the share it sent on every ordinary draw, takes 0 for sent already, and the leaves would show with whatever share the last one drawn had: a bush came back solid for three pictures.
+
 **Shadows of trees** are chosen by where they fall, not by how far off the tree is: a tree casts if its shadow, from foot to the tip along the sun, crosses the picture and comes within 40 m of the camera (`scatter.ts`). The shadow then fades by the distance of the ground it lies on, and at the rim of the shadow map (`SMOOTH_SHADOWS`). Chosen by the tree's distance, whole shadows thinned away on ground in plain view: too slowly for the comparison of neighbouring frames, plain to the eye. Low plants and a lamp's casters still thin out over their last 5 m, and leaves within 1.7 m of the lamp thin too, or one leaf at the lens puts out most of the beam. A test walks and turns through two forests and fails if a visible shadow starts or drops.
 
 **By day the flashlight** has no strength at all. At a twentieth it did not show on the ground, but light grows with the inverse square of distance: on canvas half a metre off it burned a white disc, and at a two-hundredth it still left a pale spot.
