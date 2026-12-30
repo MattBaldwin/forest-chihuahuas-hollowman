@@ -26,6 +26,8 @@ const AHEAD = 0.2;
  * still come in before the trunk, and mostly does. Nor if it would only just be touched (m).
  */
 const CLOSE = 2.2;
+/** A trunk goes sooner still, beside the player and not on them: this many times `AHEAD`. */
+const SOONER = 1.65;
 const GRAZES = 0.02;
 /** Half the player's width, with a little air (m). */
 const HALF = 0.35;
@@ -70,6 +72,7 @@ export class LastResort {
   private foe: Eye | null = null;
   /** Where the camera and the player are `AHEAD`, and where the player was last. */
   private readonly soon = { eye: { x: 0, y: 0, z: 0 }, who: { x: 0, y: 0, z: 0 } };
+  private readonly sooner = { eye: { x: 0, y: 0, z: 0 }, who: { x: 0, y: 0, z: 0 } };
   private readonly last = { x: 0, z: 0, there: false };
 
   /** `r`: how thick its trunk is, from the middle to the bark (m). */
@@ -77,7 +80,7 @@ export class LastResort {
     const now = this.bark(x, z, r);
     this.add(x, z, (eye, who) => {
       if (!who || Math.hypot(who.x - eye.x, who.z - eye.z) > CLOSE) return now(eye, who);
-      return Math.min(now(eye, who), now(this.soon.eye, this.soon.who) + GRAZES);
+      return Math.min(now(eye, who), now(this.sooner.eye, this.sooner.who) + GRAZES);
     });
   }
   private bark(x: number, z: number, r: number): Thing['outside'] {
@@ -168,8 +171,8 @@ export class LastResort {
    * The camera swings round the player: carried straight on, it would come up to trees outside. How
    * far off it is stays: it comes in for what is behind it by itself, and stops.
    */
-  private ahead(eye: Eye, who: Eye | undefined, on: number): void {
-    const { soon, last } = this;
+  private ahead(eye: Eye, who: Eye | undefined, on: number, soon = this.soon): void {
+    const { last } = this;
     const turns = on && who && last.there;
     if (who) {
       soon.who.x = who.x + (turns ? (who.x - last.x) * on : 0);
@@ -188,8 +191,6 @@ export class LastResort {
       soon.eye.x = eye.x + (on ? (eye.x - this.eye.x) * on : 0);
       soon.eye.z = eye.z + (on ? (eye.z - this.eye.z) * on : 0);
     }
-    last.there = !!who;
-    if (who) [last.x, last.z] = [who.x, who.z];
   }
 
   private add(x: number, z: number, outside: Thing['outside'], before?: Thing['before']): void {
@@ -211,6 +212,9 @@ export class LastResort {
     // Two pictures close together say little of how fast anything goes.
     const on = jumped || passed < 1e-3 ? 0 : AHEAD / Math.max(passed, 0.008);
     this.ahead(eye, who, on);
+    this.ahead(eye, who, on * SOONER, this.sooner);
+    this.last.there = !!who;
+    if (who) [this.last.x, this.last.z] = [who.x, who.z];
     this.eye.x = eye.x;
     this.eye.z = eye.z;
     this.time = time;

@@ -189,7 +189,7 @@ How it got there, all in `scatter.ts` and `plants.ts`:
 
 **How a tree goes.** The forest leaves it out and `Through` draws it once more by itself: first only its depth, so nothing shows through itself, then its colour, mixed with the picture. Leaves by one constant of the blend state, wood from its outline inwards (`GOES`): thinned evenly, a trunk was a sheet of glass between two straight lines. Both with the forest's own shader programs.
 
-What the game itself lets people gather is no trunk and does not melt: cattails, taller than a knee, duck when the camera is within 2 m of them (`ducks`, a uniform, so no new shader program).
+What the game itself lets people gather is no trunk and does not melt: cattails, taller than a knee, bow away when the camera is within 2 m of them (`ducks`, a uniform, so no new shader program).
 
 **The camera meets this place once.** In single player the camera's own physics world (`CameraWorld`) is built from the same stamp, so the trial's ground, tents and huts were in it a second time, with hard edges. The camera hopped onto a tent's box and off again between two frames, and looking up it snapped in on the ground and drifted out, over and over. Where the stamp is the world, `boom` leaves that collider out, and the ray the camera casts down to stay clear of the ground is answered with the drawn ground. Comparing whole pictures did not show these jumps, for only the player moved; following the player's shirt from frame to frame does.
 
@@ -197,7 +197,17 @@ What the game itself lets people gather is no trunk and does not melt: cattails,
 
 **A bough at the lens shrinks over time.** `ltHeld` works in the vertex shader from where the camera is, so a quick turn took a bough away from one picture to the next. It takes the mean over five moments 1/30 s apart (`glances.ts`, `ltGazes` and `ltWhos`), counted by time and not by pictures. Right at the lens (0.35 to 0.8 m) it still goes at once.
 
-**Young firs and bushes go whole** by default (`LastResort.cover`): when one stands between the lens and the player and reaches up to their hips, or when the lens is in it. It looks 0.2 s ahead, so it is mostly gone before it would cover anyone. Before, only the boughs of a young fir went, and its bare stem was left. Tall flowers (`STALK` in `aCard`) fold down between the lens and the player.
+**What goes by default, and when** (`LastResort`). Each rule also looks at where camera and player will be 0.2 s on, turning and walking as they do; for trunks near the lens 0.33 s.
+
+- A trunk goes when the camera is within 2.2 m of the player and the bark would come to 0.15 m from the line between them. Upright it is then at the picture's edge. Sideways it fades beside the player in about 4 pictures of a 30 fps film, before it reaches them. From further off the camera comes in first, and mostly the trunk need not go.
+- A young fir goes whole when it reaches up to the player's hips before them, when the lens is in it, or when the player walks into its boughs (`INTO`). Before, only its boughs went, and its bare stem was left.
+- A bush only opens: its leaves before the player go, softly, those beside stay, and so does its shadow (`Seen.open`, `PARTS`, `OPENS`). It goes whole only when the lens is in it. How far it is open and how much of it is left share one number per plant (`OPEN_STEPS`), kept off whole steps: exactly on one, neighbouring pixels rounded differently and the bush showed a grid of dots.
+- What stands on a post goes when it, or the lantern on its arm, hides the player or whoever they fight. The camera of a fight has to say whom: `trial.cull(camera, player, cameraInput.foe)`. Without the third argument only the player counts.
+- Tall flowers (`STALK` in `aCard`) fold down between the lens and the player. Reeds bow away from the lens with their heads.
+
+**What is left of it:** the hollow tree beside the trail still fills about 44% of the width for 4 to 5 pictures, sideways, without covering the player. And at night, when a young fir goes that stood before a lamp-lit patch, the patch shows within 4 to 5 pictures: that part of the picture gets 7 of 255 levels brighter, the rest under 3.
+
+**Bark at the lens** samples its picture a second time, five times finer, where a texel is wider than a pixel (`FINER`). Before, the last metre was a smear.
 
 **What has no share left must not be drawn** (`Through`). three.js forgets the share it sent on every ordinary draw, takes 0 for sent already, and the leaves would show with whatever share the last one drawn had: a bush came back solid for three pictures.
 

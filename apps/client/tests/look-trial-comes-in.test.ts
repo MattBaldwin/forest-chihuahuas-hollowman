@@ -139,7 +139,7 @@ it('comes in for what stands in the way, and lets go what is at the lens, as bef
         );
     for (const [i, list] of Object.entries(now))
       for (const [x, z] of list) {
-        const soon = Array.from({ length: 9 }, (_, k) => +i + k);
+        const soon = Array.from({ length: 13 }, (_, k) => +i + k);
         const went = soon.some((f) => then[f]?.some((v) => v[0] === x && v[1] === z));
         expect(went || soon.at(-1)! >= routes[name]!.length, `${name} ${i}: ${x}, ${z}`).toBe(true);
       }
