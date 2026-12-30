@@ -85,6 +85,8 @@ export interface LocalGameOptions {
   containersOn?: boolean;
   /** The downed rules (#42), off in every session preset until their screens pass review. */
   downedRulesOn?: boolean;
+  /** Run developer-console commands (#30); development and test-kit builds only. */
+  devMode?: boolean;
   /**
    * Crafting (#307), off in every session preset until its screens and items pass review.
    * Test-kit, dev and test builds turn it on (`TEST_KIT`, see `create-transport.ts`).
@@ -233,6 +235,7 @@ export class LocalGameHost {
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),
       ...(this.options.downedRulesOn ? { downedRulesOn: true } : {}),
+      ...(this.options.devMode ? { devMode: true } : {}),
       ...(this.options.craftingOn ? { craftingOn: true } : {}),
       mode: 'SINGLE_PLAYER',
       ...(this.options.sparring?.deathRules

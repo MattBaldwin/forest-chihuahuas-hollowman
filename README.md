@@ -296,7 +296,18 @@ default. It reads `.env` at the repo root if present. Copy `.env.example` and se
 variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT_MS` and
 `LOOT_CONTAINERS` (`on` places lootable containers in this server's games; off by default until
 their art passes review, #37) and `DOWNED_RULES` (`on` turns on downed, revive, bleed-out and the
-death pack in this server's games; off by default until their screens pass review, #42).
+death pack in this server's games; off by default until their screens pass review, #42) and
+`DEV_MODE` (`on` lets players in this server's games run developer console commands; off by
+default, never on a public server, #30).
+
+### Developer console and debug overlay (#30)
+
+Development and test builds (and builds made with `VITE_DEV_CONSOLE=on`) have a console: press
+`` ` `` in game. It shows the debug overlay (position, zone, phase, tick, entity counts, network
+rates) and takes commands: `help`, `phase [set DAY|DUSK|NIGHT|DAWN]`, `tp <x> <z>`, `seed`. A
+command goes to the authority as an intent and runs only in a game started in dev mode: single
+player in those builds, or a server with `DEV_MODE=on`. Systems add commands with
+`sim.devCommands.register(...)`. See [ADR 0094](docs/adr/0094-developer-console-commands-are-intents.md).
 
 - `GET /health` returns `200` with `{ status, service, version, protocolVersion, uptimeSeconds }`.
 - Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.

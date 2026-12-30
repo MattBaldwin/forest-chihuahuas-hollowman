@@ -1,0 +1,68 @@
+/*
+ * The developer console and debug overlay (#30). Development and test builds only: a plain,
+ * readable panel across the top of the screen, above the HUD.
+ */
+.root {
+  position: absolute;
+  top: max(var(--space-2), env(safe-area-inset-top));
+  left: max(var(--space-2), env(safe-area-inset-left));
+  right: max(var(--space-2), env(safe-area-inset-right));
+  max-height: 45vh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-panel);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-panel);
+  color: var(--color-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--font-size-sm);
+  z-index: 50;
+}
+
+.figures {
+  margin: 0;
+  color: var(--color-ink-soft);
+  white-space: pre-wrap;
+}
+
+.log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.input {
+  color: var(--color-ink-soft);
+}
+
+.output {
+  color: var(--color-ink);
+}
+
+.error {
+  color: var(--color-danger-text);
+}
+
+.form {
+  display: flex;
+}
+
+.form .input {
+  flex: 1;
+  /* 16 px so iOS Safari does not zoom the page when the field takes focus. */
+  font: inherit;
+  font-size: 16px;
+  color: var(--color-ink);
+  background: var(--color-night);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-2);
+}

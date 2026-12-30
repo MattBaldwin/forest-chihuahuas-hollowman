@@ -23,6 +23,11 @@ export interface ServerConfig {
    * preset has them off until their screens pass review; dev and test servers may turn them on.
    */
   downedRules: boolean;
+  /**
+   * The developer console (#30): off unless `DEV_MODE=on`. On, a player in this server's games
+   * may run console commands (`phase set NIGHT`, `tp x z`); never on a public server.
+   */
+  devMode: boolean;
   /** The Hollowman's generated chat lines (#230). */
   hollowman: HollowmanConfig;
 }
@@ -64,6 +69,7 @@ const EnvSchema = z.object({
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(0).default(10_000),
   LOOT_CONTAINERS: z.enum(['on', 'off']).default('off'),
   DOWNED_RULES: z.enum(['on', 'off']).default('off'),
+  DEV_MODE: z.enum(['on', 'off']).default('off'),
   ANTHROPIC_API_KEY: z.string().optional(),
   HOLLOWMAN_VOICE: z.enum(['auto', 'model', 'fallback', 'mock']).default('auto'),
   HOLLOWMAN_MODEL: z
@@ -134,6 +140,7 @@ export function loadConfig(
     shutdownTimeoutMs: e.SHUTDOWN_TIMEOUT_MS,
     lootContainers: e.LOOT_CONTAINERS === 'on',
     downedRules: e.DOWNED_RULES === 'on',
+    devMode: e.DEV_MODE === 'on',
     hollowman: hollowmanConfig(e),
   };
 }

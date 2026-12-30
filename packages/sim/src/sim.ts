@@ -98,6 +98,8 @@ import type { LootContext } from './loot/roll';
 import { DEFAULT_LIGHT, type LightConfig } from './light/config';
 import { createLightActions, lightLookup, type LightView } from './light/lights';
 import { PhaseClock, type PhaseClockState } from './phase/clock';
+import { BUILT_IN_DEV_COMMANDS } from './dev/commands';
+import { DevCommandRegistry, devConsoleIntents, type DevContext } from './dev/dev-commands';
 import { createProgressionActions, type LightQuery } from './progression/actions';
 import type { ProgressionRules } from './progression/rules';
 import { createResourcePools } from './inventory/resources';
@@ -133,6 +135,12 @@ export interface SimOptions {
    */
   lootSeed?: Seed;
   mode: GameMode;
+  /**
+   * Run developer-console commands (#30: `DEV_COMMAND`). Off unless the host asks: a dev server
+   * (`DEV_MODE=on`) or a development or test-kit single-player build. Off, every command is
+   * refused with `DEV_MODE_OFF`.
+   */
+  devMode?: boolean;
   /** Override the system list (tests). Defaults to every registered system. */
   systems?: readonly SystemDef[];
   /**
@@ -512,6 +520,11 @@ export interface Sim {
    * on the way, each announced (`PHASE_CHANGED`) as if its time had come.
    */
   skipToPhase(phase: Phase): void;
+  /**
+   * The developer console's commands (#30). A system adds its own with `register`; they run only
+   * in a game started with `devMode`.
+   */
+  readonly devCommands: DevCommandRegistry;
   /** A copy of the player's equipment, or undefined if not in the sim. */
   getEquipment(playerId: string): EquipmentState | undefined;
   /** A copy of the player's stats after equipment, or undefined if not in the sim. */
@@ -1078,6 +1091,47 @@ export function createSim(options: SimOptions): Sim {
     ...crafting.intents,
     ...(campfire ? campfire.intents : {}),
   };
+  // The developer console (#30): commands read and change the game only through this context.
+  const devCommands = new DevCommandRegistry(BUILT_IN_DEV_COMMANDS);
+  const devContext = (): DevContext => ({
+    get tick() {
+      return tick;
+    },
+    seed: options.seed,
+    lootSeed,
+    get phase() {
+      return clock.state.phase;
+    },
+    skipToPhase: (phase) => {
+      for (const event of clock.skipTo(phase, tick * TICK_MS, tick)) events.emit(event);
+    },
+    position: (eid) =>
+      Transform.x[eid] === undefined
+        ? null
+        : { x: Transform.x[eid], y: Transform.y[eid] as number, z: Transform.z[eid] as number },
+    teleport: (eid, x, z) => {
+      if (terrain && !terrain.isInBounds(x, z)) return false;
+      const y = (terrain ? terrain.heightAt(x, z) : (physics.groundHeightAt(x, z) ?? 0)) + 0.05;
+      setVec3(Transform, eid, x, y, z);
+      setVec3(Velocity, eid, 0, 0, 0);
+      CharacterBody.grounded[eid] = false;
+      physics.setCharacterPosition(eid, { x, y, z });
+      return true;
+    },
+    zoneAt: (x, z) => (terrain ? terrain.zoneAt(x, z).id : null),
+    commands: () => devCommands.list(),
+  });
+  Object.assign(
+    intentHandlers,
+    devConsoleIntents({
+      devMode: options.devMode === true,
+      registry: devCommands,
+      context: devContext,
+      playerIdOf: (eid) => Player.playerId[eid],
+      emit: (event) => events.emit(event),
+      tick: () => tick,
+    }),
+  );
   for (const { itemId, count } of options.start?.stash ?? []) {
     if (stash.put(itemId, count) > 0)
       throw new Error(`start: ${itemId} x${count} does not fit the stash`);
@@ -1502,6 +1556,7 @@ export function createSim(options: SimOptions): Sim {
     skipToPhase(phase) {
       for (const event of clock.skipTo(phase, tick * TICK_MS, tick)) events.emit(event);
     },
+    devCommands,
     markSync(playerId) {
       const eid = players.get(playerId);
       return eid === undefined ? undefined : mark?.sync(eid);

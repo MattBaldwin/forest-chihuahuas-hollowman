@@ -24,6 +24,7 @@ is in use. Moving or clicking a mouse hides them at once, and the next touch bri
 | Enter / T         | Chat (multiplayer): Enter sends, Esc closes       |
 | G, then 1–3       | Ping (multiplayer) where the crosshair meets      |
 | Esc               | Release the pointer                               |
+| `                 | Developer console (development and test builds)   |
 
 ## Touch
 

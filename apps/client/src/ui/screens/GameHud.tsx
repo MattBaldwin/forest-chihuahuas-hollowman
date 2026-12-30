@@ -1,5 +1,5 @@
 import { MAX_PLAYERS } from '@fch/protocol';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { touchPrimary } from '../../engine/touch';
 import { useApp } from '../app-context';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
@@ -19,6 +19,15 @@ import { phaseLabel } from './phase-labels';
 import { HudBoundary } from '../hud-boundary';
 import { releaseTouchInput } from '../../input/touch/touch-bridge';
 import { XpHud } from './xp/XpHud';
+import { DEV_CONSOLE } from '../../dev/dev-flag';
+
+/**
+ * The developer console (#30), its own chunk: only a build with the console fetches it, so a
+ * deployed build never loads it.
+ */
+const DevConsole = DEV_CONSOLE
+  ? lazy(() => import('../dev/DevConsole').then((m) => ({ default: m.DevConsole })))
+  : null;
 
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
 export function GameHud() {
@@ -135,6 +144,13 @@ export function GameHud() {
       <HudBoundary name="downed">
         <DownedOverlay />
       </HudBoundary>
+      {DevConsole && (
+        <HudBoundary name="dev-console">
+          <Suspense fallback={null}>
+            <DevConsole />
+          </Suspense>
+        </HudBoundary>
+      )}
       {inventoryOpen && (
         // A broken inventory closes, so the game and the Menu button are back in view.
         <HudBoundary name="inventory" onFailure={() => setInventoryOpen(false)}>

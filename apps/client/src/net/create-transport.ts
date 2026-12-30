@@ -30,6 +30,7 @@ import { soloBots } from './solo-bots';
 import { sparDeathRules, sparDownRules, sparDownsYou, wantsSparring } from './sparring';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
+import { DEV_CONSOLE } from '../dev/dev-flag';
 
 /** What the GAME scene was asked to start (scene params). */
 export type GameLaunch =
@@ -200,6 +201,8 @@ export async function createTransport(
       ...(TEST_KIT ? { downedRulesOn: true } : {}),
       // And crafting (#307), until its screens and items pass review.
       ...(TEST_KIT ? { craftingOn: true } : {}),
+      // The developer console's commands (#30), where the build has the console.
+      ...(DEV_CONSOLE ? { devMode: true } : {}),
       ...(wantsTestSpawn(search) ? { spawnNear: wantsTestSpawn(search) as string } : {}),
       ...(wantsTestLootSeed(search) ? { lootSeed: wantsTestLootSeed(search) as string } : {}),
       ...(wantsTestPhase(search) ? { startPhase: wantsTestPhase(search) as Phase } : {}),

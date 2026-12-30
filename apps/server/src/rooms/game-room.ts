@@ -155,6 +155,8 @@ export class GameRoom extends Room {
   static lootContainers = false;
   /** The downed rules on in this server's games (`DOWNED_RULES=on`, #42); else the preset's. */
   static downedRules = false;
+  /** The developer console's commands run in this server's games (`DEV_MODE=on`, #30). */
+  static devMode = false;
   override maxClients = MAX_PLAYERS;
   /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
   override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
@@ -210,6 +212,7 @@ export class GameRoom extends Room {
         lootSeed: newRoomSeed(),
         ...(GameRoom.lootContainers ? { containersOn: true } : {}),
         ...(GameRoom.downedRules ? { downedRulesOn: true } : {}),
+        ...(GameRoom.devMode ? { devMode: true } : {}),
         mode: 'MULTIPLAYER',
         world,
         staticPhysics,

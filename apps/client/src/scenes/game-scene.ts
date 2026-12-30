@@ -9,6 +9,7 @@ import {
   TICK_MS,
 } from '@fch/protocol';
 import { createCarpet, RingMap, worldColliders } from '@fch/worldgen';
+import { bindPendingInputs, bindZoneLookup } from '../dev/debug-figures';
 import {
   Box3,
   Group,
@@ -597,6 +598,9 @@ export function createGameScene({
 
       // Fog, moonlight, sky and post, tuned by the zone the player stands in (#27).
       const rings = new RingMap(worldData.seed, worldData.zones);
+      // The debug overlay (#30) names the zone the player stands in, and the inputs in flight.
+      bindZoneLookup((x, z) => worldData.zones[rings.indexAt(x, z)]?.id ?? null);
+      bindPendingInputs(() => session?.inputs.pending.length ?? 0);
       atmosphere = new Atmosphere({
         renderer: renderer.three,
         scene,
@@ -1234,6 +1238,8 @@ export function createGameScene({
       gores = null;
       closeGame();
       session = null;
+      bindZoneLookup(null);
+      bindPendingInputs(null);
       views.clear((view) => view.dispose());
       wilds.clear((view) => view.dispose());
       for (const h of held.values()) h.flashlight.dispose();

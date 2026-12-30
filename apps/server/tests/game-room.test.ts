@@ -1158,3 +1158,41 @@ describe('the Hollowman in chat (#230)', () => {
     expect(room.hollowman?.state()).toMatchObject({ enabled: false, totalLines: 0 });
   });
 });
+
+describe('developer console (#30)', () => {
+  /** The room's sim's phase (the sim is the room's own; read here only). */
+  const phaseOf = (code: string) =>
+    (serverRoom(code) as unknown as { sim: { phase: string } | null }).sim?.phase;
+  afterAll(() => {
+    GameRoom.devMode = false;
+  });
+
+  it('refuses console commands unless the server is in dev mode', async () => {
+    GameRoom.devMode = false;
+    const { code, room } = await host();
+    await startGame(code, room);
+    const id = intent(room, { type: 'DEV_COMMAND', name: 'phase', args: ['set', 'NIGHT'] });
+    expect(await resultOf(room, id)).toMatchObject({ ok: false, reason: 'DEV_MODE_OFF' });
+    expect(phaseOf(code)).toBe('DAY');
+  });
+
+  it('in dev mode runs a command and answers the player who typed it', async () => {
+    GameRoom.devMode = true;
+    const { code, room } = await host();
+    await startGame(code, room);
+    const output = new Promise<SimEvent>((resolve) =>
+      room.onMessage('EVENTS', (m: EventsMessage) => {
+        const out = m.events.find((e) => e.type === 'DEV_OUTPUT');
+        if (out) resolve(out);
+      }),
+    );
+    const id = intent(room, { type: 'DEV_COMMAND', name: 'phase', args: ['set', 'NIGHT'] });
+    expect(await resultOf(room, id)).toMatchObject({ ok: true });
+    expect(phaseOf(code)).toBe('NIGHT');
+    expect(await output).toMatchObject({
+      command: 'phase set NIGHT',
+      ok: true,
+      text: 'phase NIGHT',
+    });
+  });
+});
