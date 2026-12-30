@@ -118,6 +118,22 @@ describe('the chihuahua HUD (#64)', () => {
     expect([...chihuahuaStore.getState().wild]).toEqual([[DOG, TYPE]]);
   });
 
+  it('a crew member’s body is never taken for a wild one, even on an id a wild one had (#465)', () => {
+    receiveChihuahuaEvents([
+      ev({ type: 'WILD_CHIHUAHUAS', full: true, chihuahuas: [{ entity: DOG, chihuahuaId: TYPE }] }),
+    ]);
+    receiveChihuahuaEvents([
+      ev({
+        type: 'CREW_MEMBERS',
+        full: true,
+        members: [
+          { entity: DOG, owner: 'p2', instanceId: 'i1', chihuahuaId: TYPE, state: 'FOLLOW' },
+        ],
+      }),
+    ]);
+    expect(chihuahuaStore.getState().wild.size).toBe(0);
+  });
+
   it('offers each method on a button; missing items keep it tappable and say what is missing', () => {
     receiveChihuahuaEvents([
       ev({ type: 'WILD_CHIHUAHUAS', full: true, chihuahuas: [{ entity: DOG, chihuahuaId: TYPE }] }),

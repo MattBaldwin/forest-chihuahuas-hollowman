@@ -68,4 +68,5 @@ export default ChihuahuaType.define({
     dusk: ['STAY IN THE LIGHT.'],
   },
   model: 'models/chihuahuas/standard',
+  coat: { tint: '#ffffff', size: 1.0 },
 });

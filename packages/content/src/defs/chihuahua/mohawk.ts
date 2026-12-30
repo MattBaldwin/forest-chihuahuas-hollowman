@@ -57,4 +57,5 @@ export default ChihuahuaType.define({
     dusk: ['NIGHT. GOOD. MORE TO BITE.'],
   },
   model: 'models/chihuahuas/mohawk',
+  coat: { tint: '#8a5a3c', size: 1.06 },
 });

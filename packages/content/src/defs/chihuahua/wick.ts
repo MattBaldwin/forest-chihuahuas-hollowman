@@ -68,4 +68,5 @@ export default ChihuahuaType.define({
     dusk: ['LIGHT THE FIRE. NOW.'],
   },
   model: 'models/chihuahuas/wick',
+  coat: { tint: '#ffb478', size: 0.94 },
 });

@@ -32,6 +32,7 @@ export { createCampStash, type CampStash } from './stash/stash';
 export {
   scenarioStartState,
   startStateForScenario,
+  type ScenarioStartOptions,
   type GameStartState,
   type PlayerStartState,
   type StartItems,

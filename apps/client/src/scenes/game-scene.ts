@@ -44,6 +44,7 @@ import { wornModels } from '../characters/worn-models';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import { WildChihuahuaView } from '../characters/wild-chihuahua-view';
+import { CrewChihuahuaView, type GuardianBody } from '../characters/crew-chihuahua-view';
 import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { bakeFigure } from '../characters/still-figure';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
@@ -143,7 +144,7 @@ import {
 import { SunShafts } from './forest/sun-shafts';
 import { buildCanopyShade, type CanopyShade } from './forest/canopy-shade';
 import { acquireForestMaps, type ForestMaps, releaseForestMaps } from './forest/forest-maps';
-import { resetChihuahuaState } from '../state/chihuahua-store';
+import { chihuahuaStore, resetChihuahuaState, typeDef } from '../state/chihuahua-store';
 import { resetEnemyState } from '../state/enemy-store';
 import { EntityDrawer } from './entity-drawer';
 import { CampStashView } from './camp/camp-stash-view';
@@ -264,7 +265,31 @@ export function createGameScene({
   seeHolders(camera.camera);
   const views = new EntityDrawer<PlayerView>();
   // Wild chihuahuas (#64), drawn as the look-dev stand-in until they have models.
-  const wilds = new EntityDrawer<WildChihuahuaView>();
+  // Chihuahuas: wild ones as the look-dev stand-in, crew members (#465) as the camp guardian.
+  const wilds = new EntityDrawer<WildChihuahuaView | CrewChihuahuaView>();
+  /** The camp guardian's body, once the look trial has it: crew members are drawn with it. */
+  let guardianBody: GuardianBody | null = null;
+  const dogView = (id: EntityId) => {
+    const type = guardianBody ? chihuahuaStore.getState().crew.get(id) : undefined;
+    const dog =
+      type !== undefined
+        ? new CrewChihuahuaView(guardianBody!, typeDef(type)?.coat)
+        : new WildChihuahuaView();
+    castPointShadows(dog.root);
+    atmosphere?.applyTo(dog.root);
+    scene.add(dog.root);
+    wilds.add(id, dog);
+  };
+  // A body that turns out to be a crew member's (its event can come after it) is drawn again. For
+  // the scene's life: it does nothing while no game is loaded.
+  chihuahuaStore.subscribe(({ crew }) => {
+    if (!guardianBody) return;
+    for (const id of crew.keys()) {
+      if (!(wilds.get(id) instanceof WildChihuahuaView)) continue;
+      wilds.remove(id)!.dispose();
+      dogView(id);
+    }
+  });
   // Camera collision queries the local predictor's Rapier world (the authority's colliders).
   const cameraCollider = new PhysicsCameraCollider();
   camera.setCollider(cameraCollider);
@@ -1036,11 +1061,7 @@ export function createGameScene({
       const entity = session?.mirror.get(id);
       if (!entity || views.has(id) || wilds.has(id)) continue;
       if (entity.kind === 'CHIHUAHUA') {
-        const wild = new WildChihuahuaView();
-        castPointShadows(wild.root);
-        atmosphere?.applyTo(wild.root);
-        scene.add(wild.root);
-        wilds.add(id, wild);
+        dogView(id);
         continue;
       }
       // Players, and any other fighter (drawn as a stand-in until creatures have models, #44).
@@ -1482,7 +1503,7 @@ export function createGameScene({
         trial = await LookTrial.build(
           quality,
           await LookTrial.loadPlayer(),
-          await LookTrial.loadFigures(),
+          await LookTrial.loadFigures().then((f) => ((guardianBody = f.guardian), f)),
           step,
         );
         openingMark('trial-built');
@@ -2324,6 +2345,8 @@ export function createGameScene({
         trial?.light(atmosphere.moon.key, atmosphere.moon.sky, atmosphere.look.sky.daylight, dt);
         trial?.cull(camera.camera, walkedTo, cameraInput.foe);
         people?.shine(atmosphere.look.sky.daylight);
+        for (const dog of wilds.values())
+          if (dog instanceof CrewChihuahuaView) dog.light(atmosphere.look.sky.daylight);
         shafts?.update(atmosphere.look, camera.camera.position);
         // `?debug=gl&nopost` skips the post stack to bisect a broken frame (#191).
         if (glDebugFlags().nopost || postOff) renderer.render(scene, camera.camera);
@@ -2455,6 +2478,7 @@ export function createGameScene({
       people = followPeople = null;
       trial?.dispose();
       trial = null;
+      guardianBody = null;
       views.lift = null;
       canopyShade?.texture.dispose();
       canopyShade = null;

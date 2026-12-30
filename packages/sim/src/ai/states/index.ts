@@ -4,6 +4,7 @@ import { chase } from './chase';
 import { escape } from './escape';
 import { dive } from './dive';
 import { flee } from './flee';
+import { follow } from './follow';
 import { idle } from './idle';
 import { investigate } from './investigate';
 import { patrol } from './patrol';
@@ -26,4 +27,5 @@ export const AI_STATE_TABLE: Readonly<Record<AiStateName, AiState>> = {
   PERCH: perch,
   DIVE: dive,
   RETREAT: retreat,
+  FOLLOW: follow,
 };

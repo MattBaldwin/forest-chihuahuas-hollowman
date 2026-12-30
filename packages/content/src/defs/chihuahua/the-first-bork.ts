@@ -69,4 +69,5 @@ export default ChihuahuaType.define({
     dusk: ['THE LAST NIGHTS. HOLD.'],
   },
   model: 'models/chihuahuas/the-first-bork',
+  coat: { tint: '#fff2d6', size: 1.1 },
 });

@@ -161,6 +161,11 @@ export interface LocalGameOptions {
    */
   chihuahuaEncounters?: boolean;
   /**
+   * A crew in the world (#465: `?crew=on`, test-kit and playable builds only). A start then brings
+   * its scenario's crew, named (content's `start-scenario.crew`).
+   */
+  crewInWorld?: boolean;
+  /**
    * Simulate the camp fire for this game (#52: `?campfire=on`; test-kit builds only). Absent: the
    * session preset decides (off in all).
    */
@@ -268,7 +273,9 @@ export class LocalGameHost {
     const scenario = this.options.scenario;
     const start =
       scenario && simModule.startStateForScenario && simModule.defaultContent
-        ? simModule.startStateForScenario(simModule.defaultContent(), scenario, LOCAL_PLAYER_ID)
+        ? simModule.startStateForScenario(simModule.defaultContent(), scenario, LOCAL_PLAYER_ID, {
+            crew: this.options.crewInWorld === true,
+          })
         : null;
     const sim = simModule.createSim({
       ...(this.options.sparring?.flat ? { content: sparContent() } : {}),
@@ -280,6 +287,7 @@ export class LocalGameHost {
         ? { config: { ai: { population: { perPlayer: this.options.enemiesPerPlayer } } } }
         : {}),
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
+      ...(this.options.crewInWorld ? { crewInWorld: true } : {}),
       ...(this.options.campfireOn ? { campfireOn: true } : {}),
       ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),
       ...(this.options.nightWaveAtLeast === undefined
@@ -350,6 +358,7 @@ export class LocalGameHost {
       sim.partySync(LOCAL_PLAYER_ID),
       sim.wildChihuahuaSync(),
       sim.enemySync(), // which enemy each is, for its sounds (#49)
+      sim.crewSync(), // the crew in the world (#465)
       sim.campfireSync(), // the camp fire, when this game simulates it (#52)
       sim.markSync(LOCAL_PLAYER_ID), // the player's Mark, when this game keeps it (#51)
     ].filter((e) => e !== undefined);

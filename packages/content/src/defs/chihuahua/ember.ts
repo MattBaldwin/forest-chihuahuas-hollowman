@@ -78,4 +78,5 @@ export default ChihuahuaType.define({
     dusk: ['FUEL. NOW. BEFORE DARK.'],
   },
   model: 'models/chihuahuas/ember',
+  coat: { tint: '#ff9466', size: 0.98 },
 });

@@ -1,0 +1,202 @@
+import { ChihuahuaType, SessionPresetType, loadGameContent } from '@fch/content';
+import { SERVER_TICK_HZ, type Intent, type SimEvent } from '@fch/protocol';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_AI } from '../src/ai/config';
+import { FLAT_GROUND } from '../src/physics/static-world';
+import { createSim, type SimOptions } from '../src/sim';
+import type { PlayerStartState } from '../src/start/start-state';
+
+/*
+ * A crew fighting beside its owner (#465, slice 2), in the sim: it takes on foes near its owner
+ * through the combat rules, the foes go for it, a guardian draws them, a scout shows them, and it
+ * leaves wild chihuahuas be. Real content, flat ground, away from the camp fire. Each role's rule
+ * alone is in crew-tactics.test.ts.
+ */
+
+const CONTENT = loadGameContent();
+const ticks = (seconds: number) => Math.round(seconds * SERVER_TICK_HZ);
+
+/** The game's content with `change` made to it. */
+function tuned(change: (roles: ReturnType<typeof rolesOf>[number]) => void) {
+  const content = loadGameContent();
+  for (const r of rolesOf(content)) change(r);
+  return content;
+}
+const rolesOf = (c: ReturnType<typeof loadGameContent>) =>
+  c.all(SessionPresetType).map((p) => p.chihuahuaEncounters.crew.inWorld.roles);
+
+/** Players by id, each with the crew given, 40 m apart and 60 m from the camp fire. */
+function room(crews: Record<string, readonly string[]>, extra: Partial<SimOptions> = {}) {
+  const players: Record<string, PlayerStartState> = {};
+  for (const [id, crew] of Object.entries(crews)) players[id] = { crew };
+  const sim = createSim({
+    seed: 'crew-fighting',
+    mode: 'MULTIPLAYER',
+    content: CONTENT,
+    staticWorld: FLAT_GROUND,
+    start: { players },
+    crewInWorld: true,
+    ...extra,
+  });
+  const ids = Object.keys(crews);
+  ids.forEach((id, i) => {
+    sim.addPlayer(id, { displayName: id.toUpperCase() });
+    const m = sim.getPlayerMotion(id)!;
+    sim.setPlayerMotion(id, { ...m, x: 60 + i * 40, z: 10, vx: 0, vy: 0, vz: 0 });
+  });
+  const events: SimEvent[] = [];
+  events.push(...sim.events.drain());
+  const seq: Record<string, number> = {};
+  const run = (n: number, each?: () => void) => {
+    for (let i = 0; i < n; i++) {
+      for (const id of ids) {
+        if (!sim.getPlayerMotion(id)) continue;
+        seq[id] = (seq[id] ?? 0) + 1;
+        sim.applyInput(id, {
+          seq: seq[id],
+          tick: sim.tick + 1,
+          moveX: 0,
+          moveY: 0,
+          yaw: 0,
+          pitch: 0,
+          buttons: 0,
+        });
+      }
+      sim.tickOnce();
+      events.push(...sim.events.drain());
+      each?.();
+    }
+  };
+  /** Who `foe` is going for now: its target. */
+  const after = (foe: number) => sim.getAi(foe)?.target ?? null;
+  /** How far apart two entities stand (m), on the ground. */
+  const apart = (a: number, b: number) => {
+    const [p, q] = [a, b].map((e) => sim.snapshot().entities[e]?.transform);
+    return p && q ? Math.hypot(p.x - q.x, p.z - q.z) : Infinity;
+  };
+  return { sim, run, events, after, apart };
+}
+
+describe('fighting beside its owner (#465)', () => {
+  it('takes on a foe near its owner, round them, and hurts it through the combat rules; the foe fights back', () => {
+    const r = room({ a: ['chihuahua.standard'] });
+    r.run(2);
+    const [m] = r.sim.crewBodies();
+    // Straight ahead of the owner, who stands between it and the member.
+    const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 2 }, 0);
+    let struck = false;
+    let foughtBack = false;
+    r.run(ticks(6), () => {
+      if (r.sim.getAi(m!.eid)?.state === 'ATTACK' && r.sim.getAi(m!.eid)?.target === h)
+        struck = true;
+      if (r.after(h) === m!.eid) foughtBack = true;
+    });
+    expect(struck).toBe(true);
+    expect(foughtBack).toBe(true);
+    // The owner never swung: every wound is the member's.
+    expect(r.sim.getCombatant(h)!.health).toBeLessThan(r.sim.getCombatant(h)!.healthMax);
+    expect(r.sim.getCombatant(m!.eid)!.health).toBeLessThan(r.sim.getCombatant(m!.eid)!.healthMax);
+  });
+
+  it('leaves a wild chihuahua be, right beside its owner', () => {
+    const r = room({ a: ['chihuahua.standard'] });
+    r.run(2);
+    const [m] = r.sim.crewBodies();
+    const dog = r.sim.spawnWildChihuahua('chihuahua.mohawk', { x: 61.5, z: 9 }, 0);
+    let went = false;
+    r.run(ticks(4), () => {
+      if (r.sim.getAi(m!.eid)?.target === dog) went = true;
+    });
+    expect(went).toBe(false);
+    expect(r.sim.getCombatant(dog)!.health).toBe(r.sim.getCombatant(dog)!.healthMax);
+  });
+
+  it('GUARDIAN: a foe near it goes for it rather than its owner (the same fight without the taunt: the owner)', () => {
+    // Counted only once the foe has looked round within the taunt: on a tick it perceives, where it
+    // stood as that tick began. Between those it keeps what it last chose, and further off it may
+    // go for whoever it noticed.
+    const radius = rolesOf(CONTENT)[0]!.GUARDIAN.taunt!.radius;
+    const fight = (taunt: boolean) => {
+      const content = tuned((roles) => {
+        if (!taunt) (roles.GUARDIAN as { taunt: unknown }).taunt = null;
+      });
+      const r = room({ a: ['chihuahua.standard'] }, { content });
+      r.run(2);
+      const [m] = r.sim.crewBodies();
+      const owner = r.sim.playerEntity('a');
+      const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 4 }, Math.PI);
+      const went = { owner: 0, member: 0 };
+      const every = DEFAULT_AI.perceptionEveryTicks;
+      let near = r.apart(h, m!.eid) <= radius;
+      let heard = false;
+      r.run(ticks(8), () => {
+        const before = near;
+        near = r.apart(h, m!.eid) <= radius;
+        if ((r.sim.tick + h) % every === 0) heard = before;
+        if (!heard) return;
+        if (r.after(h) === owner) went.owner++;
+        if (r.after(h) === m!.eid) went.member++;
+      });
+      return went;
+    };
+    const taunting = fight(true);
+    expect(taunting.member).toBeGreaterThan(0);
+    expect(taunting.owner).toBe(0);
+    const not = fight(false);
+    expect(not.owner).toBeGreaterThan(0);
+    expect(not.member).toBe(0);
+  });
+
+  it('SCOUT: shows its owner, and only its owner, every foe it is alert to, and tells the rest of the crew', () => {
+    const shown = (reveal: boolean) => {
+      const content = tuned((roles) => {
+        (roles.SCOUT as { reveal: boolean }).reveal = reveal;
+      });
+      // A striker that sees nothing beyond its nose, beside the scout.
+      const mohawk = content.require(ChihuahuaType, 'chihuahua.mohawk');
+      (mohawk.baseStats as { senseRadius: number }).senseRadius = 0.5;
+      const r = room({ a: ['chihuahua.hush', 'chihuahua.mohawk'], b: [] }, { content });
+      r.run(2);
+      const [scout, blind] = r.sim.crewBodies();
+      // In front of them, facing away, far enough that it is a while coming.
+      const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: -4 }, 0);
+      let told = false;
+      r.run(ticks(2), () => {
+        if ((r.sim.getAi(blind!.eid)?.awareness[h] ?? 0) >= 0.8) told = true;
+      });
+      const revealed = r.events.filter((e) => e.type === 'CREW_REVEALED');
+      return { told, revealed, scout: scout!, h };
+    };
+    const on = shown(true);
+    expect(on.told).toBe(true);
+    expect(on.revealed.length).toBeGreaterThan(0);
+    for (const e of on.revealed) {
+      expect(e).toMatchObject({
+        audience: 'a',
+        entityId: on.scout.eid,
+        instanceId: on.scout.instanceId,
+      });
+    }
+    expect(on.revealed[0]).toMatchObject({ threats: [expect.objectContaining({ entity: on.h })] });
+    const off = shown(false);
+    expect(off.told).toBe(false);
+    expect(off.revealed).toEqual([]);
+  });
+
+  it('dismissed mid-fight: its body goes, and the foe that was on it turns on someone else', () => {
+    const r = room({ a: ['chihuahua.standard'] });
+    r.run(2);
+    const [m] = r.sim.crewBodies();
+    const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 4 }, Math.PI);
+    r.run(ticks(3));
+    expect(r.after(h)).toBe(m!.eid);
+    expect(
+      r.sim.handleIntent('a', { type: 'PARTY_DISMISS', instanceId: m!.instanceId } as Intent)?.ok,
+    ).toBe(true);
+    r.run(ticks(2));
+    expect(r.sim.crewBodies()).toEqual([]);
+    // Not after the id it had (given at once to the wild one that walks off in its place).
+    expect(r.after(h)).not.toBe(m!.eid);
+    expect(r.after(h)).toBe(r.sim.playerEntity('a'));
+  });
+});

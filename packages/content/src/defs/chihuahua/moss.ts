@@ -66,4 +66,5 @@ export default ChihuahuaType.define({
     dusk: ['GATHER CLOSE. NIGHT IS LONG.'],
   },
   model: 'models/chihuahuas/moss',
+  coat: { tint: '#b4ae86', size: 0.98 },
 });
