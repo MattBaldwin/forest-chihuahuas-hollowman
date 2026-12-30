@@ -11,28 +11,27 @@ import {
   NoColorSpace,
   RGBAFormat,
   RepeatWrapping,
-  SRGBColorSpace,
   UnsignedByteType,
 } from 'three';
 
-function texture(data: Uint8Array, size: number, srgb: boolean): DataTexture {
+function texture(data: Uint8Array, size: number): DataTexture {
   const t = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
   t.generateMipmaps = true;
   t.minFilter = LinearMipmapLinearFilter;
   t.magFilter = LinearFilter;
   t.anisotropy = 4;
-  t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
+  t.colorSpace = NoColorSpace;
   t.needsUpdate = true;
   return t;
 }
 
-const smooth = (e0: number, e1: number, x: number) => {
+export const smooth = (e0: number, e1: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
 };
 
 /** A small deterministic generator, so every client draws the same splat. */
-function lcg(seed: number): () => number {
+export function lcg(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
@@ -41,7 +40,7 @@ function lcg(seed: number): () => number {
 }
 
 /** Smooth value noise on a periodic grid (for ragged edges and surface relief). */
-function valueNoise(
+export function valueNoise(
   size: number,
   cells: number,
   rand: () => number,
@@ -78,7 +77,7 @@ export function dropTexture(size = 64, edge = 0.35): DataTexture {
       data[i + 3] = Math.round(a * 255);
     }
   }
-  return texture(data, size, false);
+  return texture(data, size);
 }
 
 /** A very soft round puff (a gaussian falloff, no edge): the mist off a wound. */
@@ -95,62 +94,7 @@ export function mistTexture(size = 32): DataTexture {
       data[i + 3] = Math.round(a * 255);
     }
   }
-  return texture(data, size, false);
-}
-
-export interface SplatTextures {
-  /** Albedo (white where thin, darker where the blood is thick) with the splat's shape in alpha. */
-  readonly map: DataTexture;
-  /** Tangent-space normals of the splat's wet relief (it slopes down to a thin edge). */
-  readonly normalMap: DataTexture;
-}
-
-/** How far out (of the tile's side) the splat's edge lies on average, and how far it wanders. */
-const SPLAT_EDGE = 0.27;
-const SPLAT_WANDERS = 0.13;
-
-/**
- * Blood on the ground seen from above: one uneven pool, thick in the middle, running out thin and
- * soft into the earth. In one piece: a drop thrown out of it, drawn into the texture, is as long as
- * an arm under a body (#310). Drops leave marks of their own.
- */
-export function splatTextures(size = 256, seed = 40): SplatTextures {
-  const rand = lcg(seed);
-  const wide = valueNoise(size, 5, rand);
-  const edge = valueNoise(size, 13, rand);
-  const fine = valueNoise(size, 41, rand);
-  const height = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = (x + 0.5) / size - 0.5;
-      const dy = (y + 0.5) / size - 0.5;
-      const r = Math.sqrt(dx * dx + dy * dy);
-      const uneven = 0.58 * wide(x, y) + 0.36 * edge(x, y) + 0.06 * fine(x, y) - 0.5;
-      const rim = SPLAT_EDGE + SPLAT_WANDERS * 2 * uneven;
-      height[y * size + x] = (1 - smooth(rim * 0.25, rim * 1.35, r)) * smooth(0.5, 0.44, r);
-    }
-  }
-  const albedo = new Uint8Array(size * size * 4);
-  const normals = new Uint8Array(size * size * 4);
-  const at = (x: number, y: number) =>
-    height[Math.min(size - 1, Math.max(0, y)) * size + Math.min(size - 1, Math.max(0, x))]!;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const h = at(x, y);
-      const i = (y * size + x) * 4;
-      const shade = Math.round((1 - 0.25 * h) * 255);
-      albedo[i] = albedo[i + 1] = albedo[i + 2] = shade;
-      albedo[i + 3] = Math.round(smooth(0, 0.7, h) * 0.94 * 255);
-      const sx = (at(x + 1, y) - at(x - 1, y)) * 1.4;
-      const sy = (at(x, y + 1) - at(x, y - 1)) * 1.4;
-      const len = Math.sqrt(sx * sx + sy * sy + 1);
-      normals[i] = Math.round((-sx / len) * 127.5 + 127.5);
-      normals[i + 1] = Math.round((-sy / len) * 127.5 + 127.5);
-      normals[i + 2] = Math.round((1 / len) * 127.5 + 127.5);
-      normals[i + 3] = 255;
-    }
-  }
-  return { map: texture(albedo, size, true), normalMap: texture(normals, size, false) };
+  return texture(data, size);
 }
 
 /** Wet, lumpy flesh relief for wound caps (tileable normals). */
@@ -173,7 +117,7 @@ export function woundNormalTexture(size = 64, seed = 41): DataTexture {
       data[i + 3] = 255;
     }
   }
-  const t = texture(data, size, false);
+  const t = texture(data, size);
   t.wrapS = t.wrapT = RepeatWrapping;
   return t;
 }

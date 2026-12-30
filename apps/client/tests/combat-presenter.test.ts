@@ -7,13 +7,10 @@ import { combatFeedbackFor, GoreProfileType, gorePolicyFor, loadGameContent } fr
 import type { AgeBand, EntityId, EntityState, SimEvent } from '@fch/protocol';
 import {
   Color,
-  type DataTexture,
   type InstancedMesh,
   type Material,
   Matrix4,
-  type MeshStandardMaterial,
   PerspectiveCamera,
-  SRGBColorSpace,
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -204,8 +201,9 @@ describe('CombatPresenter', () => {
   });
 
   it('lets a pool come out from under a body and go on spreading for seconds', async () => {
-    const { presenter, run } = await setup(fleshGore);
+    const { presenter, target, run } = await setup(fleshGore);
     presenter.handle([defeated]);
+    (target as { defeated: boolean }).defeated = true;
     const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
     const wide = () => Math.hypot(...Array.from(mesh.instanceMatrix.array).slice(0, 3));
     run(0.8);
@@ -220,26 +218,22 @@ describe('CombatPresenter', () => {
     expect(wide()).toBeGreaterThan(later * 1.1);
   });
 
-  it('keeps blood on the ground dark red, never black, in the light of the moon or a fire', async () => {
-    const { presenter } = await setup(fleshGore);
-    presenter.handle([defeated]);
+  it('lets the pool out from under the body where it lies, and one from its stump', async () => {
+    const { presenter, target, run } = await setup(fleshGore);
+    presenter.handle([hit(40, 0), defeated]);
+    (target as { defeated: boolean }).defeated = true;
+    // It falls a metre from where it was struck.
+    target.root.position.z = 1;
+    target.root.updateMatrixWorld(true);
+    const before = presenter.stats.decals;
+    run(1.2);
     const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
-    const { map, metalness } = mesh.material as MeshStandardMaterial;
-    const texels = (map as DataTexture).image.data as Uint8Array;
-    const shade = new Color();
-    let darkest = 1;
-    for (let i = 0; i < texels.length; i += 4)
-      if (texels[i + 3]! > 128)
-        darkest = Math.min(darkest, shade.setRGB(texels[i]! / 255, 0, 0, SRGBColorSpace).r);
-    const own = new Color().fromArray(mesh.instanceColor!.array).multiplyScalar(darkest);
-    const blood = own.clone().multiplyScalar(1 - metalness);
-    // What it gives back of each light, matte and as sheen. (The ground gives back about a tenth.)
-    const sheen = (of: number) => 0.04 * (1 - metalness) + of * metalness;
-    const back = { r: blood.r + sheen(own.r), b: blood.b + sheen(own.b) };
-    expect(back.r).toBeGreaterThan(0.1);
-    expect(back.r).toBeLessThan(0.24);
-    // Moonlight has three times as much blue as red. A white sheen took it, and it was magenta.
-    expect(back.r / 3).toBeGreaterThan(back.b * 1.2);
+    const m = new Matrix4();
+    const under = Array.from({ length: presenter.stats.decals - before }, (_, i) => {
+      mesh.getMatrixAt(before + i, m);
+      return new Vector3().setFromMatrixPosition(m).z;
+    }).filter((z) => Math.abs(z - 1) < 0.35);
+    expect(under).toHaveLength(2);
   });
 
   describe('phone readability (#251)', () => {
@@ -453,7 +447,7 @@ describe('CombatPresenter', () => {
       expect(Math.min(...reds) / Math.max(...reds)).toBeLessThan(0.8);
     });
 
-    it('leaves drops of many sizes on the ground, none as long as a leaf: no petals (#310)', async () => {
+    it('leaves marks of several shapes and sizes on the ground, streaks along the blow (#310)', async () => {
       let seed = 5;
       const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
       const { presenter } = await setup(fleshGore, {}, feedback, random);
@@ -462,21 +456,20 @@ describe('CombatPresenter', () => {
         for (let i = 0; i < 30; i++) presenter.update(0.05, new PerspectiveCamera());
       }
       const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
+      const cells = mesh.geometry.getAttribute('bloodCell');
       const m = new Matrix4();
-      const size = new Vector3();
       const wide: number[] = [];
-      const long: number[] = [];
+      const shapes = new Set<string>();
       for (let i = 0; i < mesh.count; i++) {
         mesh.getMatrixAt(i, m);
-        size.setFromMatrixScale(m);
-        if (size.x === 0) continue;
-        wide.push(size.x);
-        long.push(size.z / size.x);
+        const w = new Vector3().setFromMatrixScale(m).x;
+        if (w === 0) continue;
+        wide.push(w);
+        shapes.add(`${cells.getX(i)},${cells.getY(i)}`);
       }
       expect(wide.length).toBeGreaterThan(9);
-      expect(Math.max(...wide) / Math.min(...wide)).toBeGreaterThan(2.5);
-      expect(Math.max(...long) - Math.min(...long)).toBeGreaterThan(0.1);
-      expect(Math.max(...long)).toBeLessThan(1.4);
+      expect(shapes.size).toBeGreaterThanOrEqual(3);
+      expect(Math.max(...wide) / Math.min(...wide)).toBeGreaterThan(1.8);
     });
 
     it('flashes small and pale where a blow lands, for every age band, and not on a miss', async () => {

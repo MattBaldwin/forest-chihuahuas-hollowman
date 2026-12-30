@@ -1,8 +1,8 @@
 /**
  * Pooled ground decals (#40): blood splats under a hit and pools spreading under a body. One
  * `InstancedMesh`, a fixed ring of slots allocated at load; the oldest splat gives way to a new
- * one. Each lies on the terrain's slope, grows in, stays a while and shrinks away. A wet, glossy
- * PBR surface (normal-mapped rim, low roughness) so the flashlight and moon catch it.
+ * one. Each lies on the terrain's slope, grows in, stays a while and shrinks away. Shapes and
+ * surface: `ground-blood.ts`.
  */
 import {
   type Color,
@@ -15,6 +15,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { type BloodShape, shapeAttribute, shapeCell } from './ground-blood';
 
 export interface DecalPoolOptions {
   capacity: number;
@@ -24,7 +25,7 @@ export interface DecalPoolOptions {
 }
 
 const FADE_SECONDS = 3;
-const FIELDS = 10;
+const FIELDS = 9;
 const X = 0;
 const Y = 1;
 const Z = 2;
@@ -34,12 +35,12 @@ const AGE = 5;
 const GROW = 6;
 const DELAY = 7;
 const ACTIVE = 8;
-const LONG = 9;
 
 export class DecalPool {
   readonly mesh: InstancedMesh;
   private readonly data: Float32Array;
   private readonly normals: Float32Array;
+  private readonly cells: InstancedBufferAttribute;
   private readonly options: DecalPoolOptions;
   private cursor = 0;
   private active = 0;
@@ -57,6 +58,7 @@ export class DecalPool {
     this.normals = new Float32Array(options.capacity * 3);
     const plane = new PlaneGeometry(1, 1);
     plane.rotateX(-Math.PI / 2);
+    this.cells = shapeAttribute(plane, options.capacity);
     this.mesh = new InstancedMesh(plane, material, options.capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.instanceColor = new InstancedBufferAttribute(
@@ -80,7 +82,7 @@ export class DecalPool {
 
   /**
    * Lay a decal of `radius` m at (x, z), growing in over `growSeconds` after `delay` seconds
-   * (a pool spreads; a splat lands at once). `long`: so many times as long along `yaw` as across it.
+   * (a pool spreads; a splat lands at once). `yaw` is the way its shape points.
    */
   add(
     x: number,
@@ -90,7 +92,7 @@ export class DecalPool {
     yaw: number,
     growSeconds = 0.12,
     delay = 0,
-    long = 1,
+    shape: BloodShape = 'POOL',
   ): void {
     if (!(radius > 0)) return;
     const i = this.cursor;
@@ -108,7 +110,9 @@ export class DecalPool {
     d[o + GROW] = Math.max(0.01, growSeconds);
     d[o + DELAY] = delay;
     d[o + ACTIVE] = 1;
-    d[o + LONG] = long;
+    const [u, v] = shapeCell(shape);
+    this.cells.setXY(i, u, v);
+    this.cells.needsUpdate = true;
     // The slope's normal, from the ground either side.
     const e = 0.3;
     const hx = this.options.groundAt(x + e, z) - this.options.groundAt(x - e, z);
@@ -159,7 +163,7 @@ export class DecalPool {
       this.qYaw.setFromAxisAngle(this.up, d[o + YAW]!);
       this.q.multiply(this.qYaw);
       this.p.set(d[o + X]!, d[o + Y]! + 0.012, d[o + Z]!);
-      this.s.set(r, 1, r * d[o + LONG]!);
+      this.s.set(r, 1, r);
       this.mesh.setMatrixAt(i, this.m.compose(this.p, this.q, this.s));
       changed = true;
     }
