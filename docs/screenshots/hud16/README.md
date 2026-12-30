@@ -2,6 +2,26 @@
 
 **#397 now carries the whole stack.** It merges `main` (`b817e507`) and goes to `main` by itself; #300, #340 and #343 are in it and close as included. These pictures are of the four together. The README beside each PR's name (`README-300.md`, `README-340.md`, `README-343.md`, `README-397.md`) lists what in the pictures is that PR's work.
 
+## The supervisor's 07:51Z and 07:58Z points: "Camp fire" under LIGHT; stems to 150 px
+
+**Frames:** `22-camp-fire-armed-844-day`, `22-camp-fire-armed-light-844-day`, `22-camp-fire-armed-667-day` and `22-camp-fire-armed-light-667-day` (new). They were shot on the local join with `a70b4383`. The head, `f1847304`, changes only `ping-markers.ts` after that, and these frames draw no downed marker. No frame of the longest stem yet: the shot taken at a 174 px stem caught the marker after it had moved beside the body.
+
+| Point                                                                                                                     | What was wrong                                                                                               | Change                                                                                                                                                                                                                                                               | Guard                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Camp fire" above FEED ran under LIGHT (844 × 390, armed, by the fire; also 667 × 375 with longer names), light on or off | Sideways and armed, the name sat centred over Use by CSS alone; nothing checked it against the other buttons | `d98b68a8`: the name goes through `placeUseName` in every layout (beside Use, above it, or not at all, each only where it crosses neither the player nor another button)                                                                                             | `use-name-armed-sideways.spec.ts`, both phones, the real name and two longer ones, light off and on: red on the old build (`crossed: flashlight`), green on the join; `use-name-player.test.ts` with the buttons as measured                                         |
+| A stem up to 300 px reads as a line across the picture                                                                    | The disc rose straight up from the body's ground point, over whatever stood there                            | `a70b4383`, `f1847304`: past 150 px the foot moves up to 24 px along the body, then the disc stands beside the character it would climb over. A stem whose foot would be below the screen or on a control takes the edge form, aimed at the part of the body in view | `downed-marker-forms.test.ts` (a body all round the player, 0.8 to 4 m: no foot off screen or on a control, never over 300 px, longer than 150 only under a control; red on the old code). `downed-marker.spec.ts` counts each stem on the turn and on the walk-away |
+
+**Stem counts on the join** (`downed-marker.spec.ts`; the unit sweep):
+
+| Path                           | Up to 150 px | 150 to 300 px             | Longest  |
+| ------------------------------ | ------------ | ------------------------- | -------- |
+| Walk-away, upright             | 13           | 0                         | 72.6 px  |
+| Walk-away, sideways            | 4            | 0                         | 55.9 px  |
+| Turn by the teen, upright      | 0            | 10 frames (161 to 174 px) | 174.0 px |
+| Unit sweep, upright / sideways | 6 / 40       | 0 / 0                     |          |
+
+Still open: on the upright turn the stem reaches 174 px with no lift at all. It starts above the body's box, which close by stands more than 150 px over the ground point.
+
 ## The blind review of 7276d4ba: must 3, the count tag, the 370 px stem, learnt-placement (seven frames first)
 
 Shot on `local-397-b7` (local only): this branch at `3bd0a113` merged into the playable-7 join (`local-397-b6`, the enemies lane's `de1a9ccb`). DPR 3, held clock, no counter. **Only these frames are new in this round:** `10-fight-attack` both, `15-fight-by-fire` both, `15-fight-fire-behind` both, `20-fight-unarmed-fist` both, `21-new-recipes` both (new), `17-guide-fiber` and `18-guide-stick-back` upright. Every other frame in this folder is older than this code.
