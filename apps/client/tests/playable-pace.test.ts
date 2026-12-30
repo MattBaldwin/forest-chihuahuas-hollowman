@@ -35,6 +35,8 @@ interface Run {
   spawns: { id: number; at: number }[];
   /** The player's health every 10 s (s, health). */
   health: [number, number][];
+  /** The player's most health. */
+  healthMax: number;
 }
 
 function play(
@@ -69,6 +71,7 @@ function play(
     hurt: [],
     spawns: [],
     health: [],
+    healthMax: -1,
   };
   const seen = new Set<string>();
   sim.events.on('PLAYER_DOWNED', (e) => void run.downed.push(e.tick / TPS));
@@ -142,6 +145,7 @@ function play(
       break;
     }
     if (t % (10 * TPS) === 0) run.health.push([t / TPS, entities[me]?.combat?.health ?? -1]);
+    run.healthMax = entities[me]?.combat?.healthMax ?? run.healthMax;
     // Facing the nearest enemy, as the game's tap on Attack does (#310).
     const p = entities[me]?.transform;
     let best = Infinity;
@@ -204,9 +208,13 @@ describe('playable build 1: the first day’s pace', () => {
     // A minute by the fire after the first win: health comes back (1 a second).
     const at = (when: number) => run.health.find(([t]) => t >= when)?.[1] ?? -1;
     const sat = run.beaten[0]! + 5;
-    expect(at(sat + 60), `heals by the fire: ${at(sat)} then ${at(sat + 60)}`).toBeGreaterThan(
-      at(sat) + 30,
-    );
+    // At least 30 back, or full: nobody heals past their most (with the fists the first fight
+    // leaves 77 of 100, build 7).
+    expect(run.healthMax).toBeGreaterThan(0);
+    expect(
+      at(sat + 60),
+      `heals by the fire: ${at(sat)} then ${at(sat + 60)} of ${run.healthMax}`,
+    ).toBeGreaterThanOrEqual(Math.min(run.healthMax, at(sat) + 30));
     for (const beaten of run.beaten) {
       const next = run.appeared.find((a) => a.at > beaten);
       expect(
