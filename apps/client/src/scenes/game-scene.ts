@@ -740,6 +740,16 @@ export function createGameScene({
       .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
     return hudBoxes;
   };
+  /** The top buttons' row (backpack, MENU): a card for placement, a control for markers. */
+  const topButtonBoxes = (): readonly ScreenRect[] =>
+    Array.from(document.querySelectorAll<HTMLElement>('[data-keep-clear-control]'), (el) =>
+      el.getBoundingClientRect(),
+    ).map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
+  const sameRect = (a: ScreenRect, b: ScreenRect): boolean =>
+    Math.abs(a.left - b.left) < 0.5 &&
+    Math.abs(a.top - b.top) < 0.5 &&
+    Math.abs(a.right - b.right) < 0.5 &&
+    Math.abs(a.bottom - b.bottom) < 0.5;
   const touchButtonBoxes = (): readonly ScreenRect[] => {
     const now = performance.now();
     // Armed and unarmed have their own places (#296 round 4), and buttons show and hide with the
@@ -1108,7 +1118,13 @@ export function createGameScene({
         const cards = hudCardBoxes();
         return stack ? [...boxes, ...cards, stack.getBoundingClientRect()] : [...boxes, ...cards];
       });
-      pings.setCards(hudCardBoxes);
+      // Cards may give way to a marker that has nowhere else to go; the top buttons (backpack,
+      // MENU) never do (#397: a named teammate's edge disc slid under MENU), so the marker
+      // layer has them among the controls only.
+      pings.setCards(() => {
+        const controls = topButtonBoxes();
+        return hudCardBoxes().filter((b) => !controls.some((c) => sameRect(c, b)));
+      });
       pings.setUseClear(() => useBoxes);
       if (DEBUG_HANDLES && typeof window !== 'undefined')
         Object.assign(window, { __FCH_STATUS_MARKERS__: () => pings?.debugStatus() ?? null });

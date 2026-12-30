@@ -173,7 +173,7 @@ export function GameHud() {
           </HudBoundary>
         </div>
         {/* The downed card keeps off these (#296 round 9), as it does the clock. */}
-        <div className={styles.buttons} data-keep-clear>
+        <div className={styles.buttons} data-keep-clear data-keep-clear-control>
           {touch && <span ref={setCommsSlot} className={styles.commsSlot} />}
           <button
             type="button"
