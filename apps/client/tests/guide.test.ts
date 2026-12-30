@@ -566,6 +566,16 @@ describe('the line names the button shown (#397 blind review of 2ec8df25, must 5
       'Pick up the bone ×5 first: press Pick up',
     );
   });
+  it('a name with its own word before it keeps it, and a person is named as they are', () => {
+    const fiber = steps().find((s) => s.point?.kind === 'NODE' && s.point.item === 'item.fiber')!;
+    // The interim shots: "Take the your pack first".
+    expect(offStepUse(fiber, false, { kind: 'PACK', verb: 'Take', name: 'Your pack' })).toBe(
+      'Take your pack first: press Take',
+    );
+    expect(offStepUse(fiber, false, { kind: 'DOWNED_PLAYER', verb: 'Revive', name: 'Ana' })).toBe(
+      'Revive Ana first: press Revive',
+    );
+  });
   it("Use lit on the step's own kind, on nothing, or the step done or pointing nowhere: the step's words", () => {
     const gather = byId('guide-step.gather');
     expect(

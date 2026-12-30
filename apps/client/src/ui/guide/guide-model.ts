@@ -304,7 +304,20 @@ export function offStepUse(
 ): string | null {
   if (!lit || done || step.point === undefined || step.urgent === true) return null;
   if (POINT_TARGET[step.point.kind] === lit.kind) return null;
-  return `${lit.verb} the ${lit.name.toLowerCase()} first: press ${lit.verb}`;
+  return `${lit.verb} ${litNoun(lit)} first: press ${lit.verb}`;
+}
+
+/** Kinds whose name is a person's: said as it is, with no article ("Revive Ana"). */
+const PERSON_KINDS: ReadonlySet<string> = new Set(['DOWNED_PLAYER']);
+
+/**
+ * The lit thing's name inside a sentence: "the cooler", but "your pack" (the interim shots read
+ * "Take the your pack first") and a person's name as it is.
+ */
+export function litNoun(lit: { readonly kind: string; readonly name: string }): string {
+  if (PERSON_KINDS.has(lit.kind)) return lit.name;
+  const name = lit.name.toLowerCase();
+  return /^(your|my|our|their|the|a|an)\s/.test(name) ? name : `the ${name}`;
 }
 
 /** Whether the line about the player's light holds (`LIGHT_OFF_IN_DARK`), and whether it is dark. */
