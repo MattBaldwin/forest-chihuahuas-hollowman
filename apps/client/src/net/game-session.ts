@@ -21,6 +21,7 @@ import {
 } from '../state/game-store';
 import { applyCommsEvents, applyCommsResult, resetComms } from '../comms/comms-store';
 import { EntityMirror, type MirrorChanges } from './entity-mirror';
+import { InputPace } from './input-pace';
 import { InputSender } from './input-sender';
 import { LocalPrediction, motionFromEntity, type PredictorLike } from './local-prediction';
 import { meterTransport } from './metered-transport';
@@ -69,6 +70,8 @@ export class GameSession {
   private deferredAck: number | null = null;
   /** Reconciles run so far (tests, diagnostics). */
   reconcileCount = 0;
+  /** Holds the client's ticks back while the authority has commands of ours to spare (#460). */
+  private readonly pace = new InputPace();
   /** Single player is paused (the inventory is open, #36): no inputs are sent or predicted. */
   private pausedNow = false;
   /** The local player's latest equipment and stats, mirrored into prediction (#39). */
@@ -185,6 +188,11 @@ export class GameSession {
     this.transport.sendInput(this.inputs.push(command));
   }
 
+  /** How far the client's own ticks go in a frame of `dt` seconds: slower for a while after a hitch. */
+  inputSeconds(dt: number): number {
+    return this.reconnectingNow || this.pausedNow ? dt : this.pace.seconds(dt);
+  }
+
   /** Sim time to draw remote entities at, or null before the first snapshot. */
   renderTime(): number | null {
     const serverNow = this.clock.serverNow(this.now());
@@ -247,6 +255,7 @@ export class GameSession {
     this.reconnectingNow = false;
     this.welcomeMessage = change.welcome;
     this.inputs = new InputSender();
+    this.pace.reset();
     this.deferredAck = null;
     this.prediction?.dispose();
     this.prediction = null;
@@ -277,6 +286,7 @@ export class GameSession {
   private receiveEvents(events: readonly SimEvent[]): void {
     const own = this.welcomeMessage?.entityId;
     for (const e of events) {
+      if (e.type === 'INPUTS_WAITING' && e.entityId === own) this.pace.waiting(e.ticks);
       if (e.type !== 'EQUIPMENT_CHANGED' || e.entityId !== own) continue;
       this.ownEquipment = { equipment: e.equipment, stats: e.stats };
       this.prediction?.setEquipment(e.equipment, e.stats);

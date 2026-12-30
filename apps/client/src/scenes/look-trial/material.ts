@@ -11,10 +11,13 @@ import {
   RGBADepthPacking,
   ShaderChunk,
   type Texture,
+  Vector3,
 } from 'three';
 import { plainNear } from './flag';
+import { BOUGH_STEPS, STALK } from './builder';
 import { DARK_PLACES } from './layout';
 import { LEAF_CELL } from './textures';
+import { GLANCES } from './glances';
 import { OPENINGS, TRUNK_REACH } from './openings';
 import { T } from './uniforms';
 import { LAMP_PARS } from './lamp-map';
@@ -28,6 +31,8 @@ import { LAMP_PARS } from './lamp-map';
 export interface SurfaceOptions {
   /** Alpha-tested leaf card texture (`leafAtlas`): tone in RGB, shape in A. */
   leaves?: Texture;
+  /** With `leaves`: only for solid shapes low on the ground (`isSolid`), so no pixel is discarded. */
+  solid?: boolean;
   /** Light coming through from behind (leaves, grass): 0 none. */
   through?: number;
   /** How much a lamp's light spreads round what lies flat at night (0 not at all). */
@@ -56,6 +61,11 @@ export interface SurfaceOptions {
   opens?: boolean;
   /** Melts where the camera comes right up to it (what people left behind). */
   melts?: boolean;
+  /**
+   * With `bind`: what is taller than a knee ducks before the camera, which would else look at a
+   * cattail's head from a hand away. A uniform, not a program of its own.
+   */
+  ducks?: boolean;
   /**
    * Cloth (weave, wrinkles, damp) instead of the detail: `true` for all of it, or `marked` where the
    * uv is `CLOTH_UV`, so timber and canvas can share one material.
@@ -199,17 +209,17 @@ function vertex(o: SurfaceOptions): [string, string] {
   const pars = /* glsl */ `#include <common>
 varying vec3 vLtWorld;
 varying vec3 vLtNormal;
-${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
+${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN; uniform float ltDucks;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
-${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
-${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; varying float vLtKeep; attribute vec2 aCard;' : ''}
+${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.opens && !o.leaves ? ' attribute vec2 aCard;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
+${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; attribute vec2 aCard;' : ''}
 ${o.leaves ? CLEAR : ''}${o.leaves || o.opens ? BOUGH : ''}
-${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
+${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${o.melts ? 'attribute float aHold;' : ''}
 attribute float aSwap; varying float vLtSwap;
 ${TURNING}
 ${o.lurks ? 'attribute float aWind; uniform float ltDay; varying float vLtEye;' : ''}
-${o.opens || o.melts || o.leaves ? KEEP : ''}`;
+${o.opens || o.melts || o.leaves ? KEEP : ''}${o.opens || o.leaves ? SLIMS : ''}`;
   const main = /* glsl */ `
 vLtSwap = aSwap;
 ${o.lay === 'bind' ? 'vLtBind = position; vLtBindN = normal;' : ''}
@@ -227,7 +237,26 @@ ${
   float gust = sin( ltTime * 0.7 + at.x * 0.11 + at.z * 0.09 ) * 0.5 + 0.5;
   float sway = sin( ltTime * 1.9 + at.x * 0.8 + at.z * 0.6 + at.y * 0.35 );
   float flutter = sin( ltTime * 5.3 + at.x * 3.1 + at.y * 2.3 + at.z * 2.7 );
-  transformed.xz += aWind * ( vec2( 0.07, 0.05 ) * sway * ( 0.35 + 0.65 * gust ) + 0.018 * flutter );
+  // What grows on a bough has the bough in front of the point.
+  float bend = ${o.leaves ? 'aCard.y > 50.0 ? fract( aWind ) : aWind' : 'aWind'};
+  transformed.xz += bend * ( vec2( 0.07, 0.05 ) * sway * ( 0.35 + 0.65 * gust ) + 0.018 * flutter );
+}`
+    : ''
+}
+${
+  o.lay === 'bind'
+    ? /* glsl */ `
+if ( ltDucks > 0.0 && transformed.y > ltDucks ) {
+  // It bows away from the lens about a point low on its stems: drawn straight down, its heads
+  // stood in the picture for a while without them.
+  vec2 off = ltModel[ 3 ].xz - cameraPosition.xz;
+  float far = length( off );
+  float bow = 1.35 * ( 1.0 - smoothstep( 0.8, 2.2, far ) );
+  float size = length( ltModel[ 1 ].xyz );
+  float high = transformed.y - ltDucks;
+  transformed.y = ltDucks + high * cos( bow );
+  vec2 by = off / max( far, 1e-3 ) * high * sin( bow ) / size;
+  transformed += vec3( by.x, 0.0, by.y ) * mat3( ltModel );
 }`
     : ''
 }
@@ -236,19 +265,23 @@ vLtNormal = normalize( mat3( ltModel ) * objectNormal );
 ${o.mossEdge ? 'vLtMossy = fract( sin( dot( ltModel[ 3 ].xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );' : ''}
 ${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}
 ${
-  // Whole, since a trunk cut open shows its shell. A hollow in its side goes with it.
+  // A hollow in its side goes with it.
   o.opens
-    ? /* glsl */ `vLtKeep = ltKeep( ltModel[ 3 ].xyz );
-// A branch goes with the needles on it, or it would lie bare across the picture. It wears thin and
-// stays solid: this follows where the camera is, so a branch half see-through could last. Only the
-// thread that is left in the end melts, a few millimetres of it.
+    ? /* glsl */ `
+// A branch goes with the needles on it, drawn back into its trunk. It stays solid: this follows
+// where the camera is, so a branch half see-through could last.
 if ( aWind > 0.0 ) {
-  float thick = ltHeld( ( ltModel * vec4( transformed, 1.0 ) ).xyz, ltModel[ 3 ].xyz );
-  thick *= ltTurn( 0.5 );
+  transformed = mix( ltFoot( aCard.y ), transformed, ltHeld( ltModel, aCard.y ) * smoothstep( 0.3, 0.9, ltKeep( ltModel[ 3 ].xyz ) ) );
+  float thick = ltTurn( 0.5 );
   transformed -= normal * aWind * ( 1.0 - thick );
-  vLtKeep *= smoothstep( 0.02, 0.3, thick );
+  vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
 }
-if ( aWind == 0.0 ) transformed *= ${ONCE};`
+if ( aWind == 0.0 ) transformed *= ${ONCE};
+if ( ltKeep( ltModel[ 3 ].xyz ) < 1.0 ) {
+vec3 slim = ltSlim( vLtWorld, ltModel[ 3 ].xyz ) - vLtWorld;
+transformed += ( slim * mat3( ltModel ) ) / dot( ltModel[ 0 ].xyz, ltModel[ 0 ].xyz );
+vLtWorld += slim;
+}`
     : o.melts
       ? HOLD
       : ''
@@ -256,18 +289,22 @@ if ( aWind == 0.0 ) transformed *= ${ONCE};`
 ${
   o.leaves
     ? /* glsl */ `
+float ltGone = ltKeep( ltModel[ 3 ].xyz );
 vLtCrown = 0.0;
 if ( aCard.y > 50.0 ) {
   // A conifer's spray turns about its own length, which its normal holds. Each folds away by itself
-  // near the camera, so nothing is cut and nothing solid is left behind.
+  // near the camera, so nothing is cut and nothing solid is left behind; it goes with its branch.
   vLtCrown = 0.6;
+  float held = ltHeld( ltModel, aWind ) * smoothstep( 0.12 + 0.35 * ltOwn( position ), 0.5 + 0.5 * ltOwn( position ), ltGone );
+  transformed = mix( ltFoot( aWind ), transformed, held );
+  vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
   float size = length( ltModel[ 0 ].xyz );
   vec3 along = vLtNormal;
   vec3 to = normalize( cameraPosition - vLtWorld );
   // Seen end-on it would shrink to nothing: it leans a little towards the picture.
   vec3 lean = normalize( along - to * dot( along, to ) * 0.5 );
   vec3 across = normalize( cross( lean, to ) + vec3( 0.0, 1e-4, 0.0 ) );
-  float keep = ltHeld( vLtWorld + along * 0.4 * size, ltModel[ 3 ].xyz ) * ltTurn( ltOwn( position ) );
+  float keep = held * ltTurn( ltOwn( position ) );
   float wide = aCard.y - 100.0;
   vec3 spread = ( lean * aCard.x + across * wide ) * size * keep;
   vLtWorld += spread;
@@ -276,11 +313,18 @@ if ( aCard.y > 50.0 ) {
 } else if ( aCard.y < - 40.0 ) {
   vLtCrown = - 1.0; // the heart of a mass of leaves
   transformed *= ${ONCE};
-} else if ( dot( aCard, aCard ) > 0.0 ) {
+  if ( ltGone < 1.0 ) {
+vec3 slim = ltSlim( vLtWorld, ltModel[ 3 ].xyz ) - vLtWorld;
+transformed += ( slim * mat3( ltModel ) ) / dot( ltModel[ 0 ].xyz, ltModel[ 0 ].xyz );
+vLtWorld += slim;
+  }
+} else if ( dot( aCard, aCard ) > 0.0 && aCard.y != ${STALK.toFixed(1)} ) {
   // Leaf clusters turn to the camera; those round the back of their mass fold away to nothing.
   vLtCrown = 1.0;
   // Right at the eye none may fill the picture, however low its plant.
-  float clear = ltClear( vLtWorld ) * smoothstep( 1.1, 2.7, distance( vLtWorld, cameraPosition ) ) * ltTurn( ltOwn( position ) );
+  // A bush goes whole before that ('LastResort'), or its last leaves would hang in the air.
+  float bush = 1.0 - smoothstep( 1.7, 2.0, vLtTall );
+  float clear = ltClear( vLtWorld ) * smoothstep( mix( 1.1, 0.4, bush ), mix( 2.7, 0.9, bush ), distance( vLtWorld, cameraPosition ) ) * ltTurn( ltOwn( position ) ) * smoothstep( 0.12 + 0.35 * ltOwn( position ), 0.5 + 0.5 * ltOwn( position ), ltGone );
   float size = length( ltModel[ 0 ].xyz );
   vec3 to = normalize( cameraPosition - vLtWorld );
   vec3 right = normalize( cross( vec3( 0.0, 1.0, 0.001 ), to ) );
@@ -293,15 +337,14 @@ if ( aCard.y > 50.0 ) {
   // A fern, a flower or a tuft folds down whole when the camera is almost in it.
   vec3 eye = cameraPosition - ltModel[ 3 ].xyz;
   float size = length( ltModel[ 0 ].xyz );
-  eye.y -= clamp( eye.y, 0.0, 0.9 * size );
-  float near = smoothstep( 0.8, 1.5, length( eye ) ) * ltTurn( ltOwn( ltModel[ 3 ].xyz ) );
+  bool stalk = aCard.y == ${STALK.toFixed(1)};
+  eye.y -= clamp( eye.y, 0.0, ( stalk ? aCard.x : 0.9 ) * size );
+  float near = ( stalk ? smoothstep( 1.0, 1.8, length( eye ) ) * ltAside( ltModel[ 3 ].xyz ) : smoothstep( 0.8, 1.5, length( eye ) ) ) * ltTurn( ltOwn( ltModel[ 3 ].xyz ) );
   transformed *= near;
   vLtWorld = mix( ltModel[ 3 ].xyz, vLtWorld, near );
 }
-// A crown goes with its trunk, by one and the same share, up to its top: shrinking its sprays left
-// the last of them hanging in the sky, and keeping what is high above left a stain on it. What only
-// grows at its foot stays.
-vLtKeep = vLtCrown == 0.0 ? 1.0 : ltKeep( ltModel[ 3 ].xyz );`
+// A crown goes with its trunk, up to its top: each leaf folds away in its own time, and the solid
+// hearts behind them close in on the trunk. What only grows at its foot stays.`
     : ''
 }
 ${
@@ -354,27 +397,73 @@ const CLEAR = /* glsl */ `
 varying float vLtTall;
 float ltClear( vec3 p ) {
   float high = smoothstep( 1.75, 2.1, vLtTall ) * smoothstep( - 2.3, - 1.7, p.y - cameraPosition.y );
-  return mix( 1.0, smoothstep( 2.6, 4.9, distance( p, cameraPosition ) ), high );
+  // What hangs over the lens hides nobody: more of it stays, or whoever stands under an oak looks up
+  // at bare limbs.
+  float over = smoothstep( 0.1, 1.3, p.y - cameraPosition.y );
+  return mix( 1.0, smoothstep( mix( 2.6, 1.5, over ), mix( 4.9, 3.0, over ), distance( p, cameraPosition ) ), high );
 }`;
 /** How much of a conifer's spray at `p` to keep: none at the eye, or across the player's back. */
 const BOUGH = /* glsl */ `
-uniform vec3 ltWho;
-float ltBough( vec3 p ) {
-  vec3 line = ltWho - cameraPosition;
-  float along = dot( p - cameraPosition, line ) / dot( line, line );
-  float aside = distance( p, cameraPosition + line * clamp( along, 0.0, 1.0 ) );
+uniform vec3 ltGazes[ ${GLANCES} ];
+uniform vec3 ltWhos[ ${GLANCES} ];
+float ltBough( vec3 p, vec3 eye, vec3 who ) {
+  vec3 line = who - eye;
+  float along = dot( p - eye, line ) / dot( line, line );
+  float aside = distance( p, eye + line * clamp( along, 0.0, 1.0 ) );
   float open = max( smoothstep( 0.7, 1.35, aside ), smoothstep( 0.95, 1.15, along ) );
-  return smoothstep( 1.3, 2.5, distance( p, cameraPosition ) ) * open;
+  return smoothstep( 1.3, 2.5, distance( p, eye ) ) * open;
 }
-// The same for what grows at 'p' on the tree at 'foot': where its bough is gone nearer the trunk, all
-// further out goes too, or its last sprays would hang in the air.
-float ltHeld( vec3 p, vec3 foot ) {
-  float least = ltBough( p );
-  if ( distance( p, cameraPosition ) > 10.0 ) return 1.0;
-  vec3 root = vec3( foot.x, p.y, foot.z );
-  for ( int i = 1; i < 5; i ++ ) least = min( least, ltBough( mix( root, p, 0.2 * float( i ) ) ) );
-  // Needles and wood by one measure, so neither outlasts the other.
-  return smoothstep( 0.45, 0.95, least );
+/** How much to keep of a thin plant at 'foot': none between the camera and the player. */
+float ltAside( vec3 foot ) {
+  float kept = 0.0;
+  for ( int k = 0; k < ${GLANCES}; k ++ ) {
+    vec2 line = ltWhos[ k ].xz - ltGazes[ k ].xz;
+    vec2 to = foot.xz - ltGazes[ k ].xz;
+    float along = dot( to, line ) / max( dot( line, line ), 1e-4 );
+    // One that stands before his feet covers no more than a boot.
+    kept += max( smoothstep( 0.35, 0.75, distance( to, line * clamp( along, 0.0, 1.0 ) ) ), smoothstep( 0.8, 1.0, along ) );
+  }
+  return kept * ${(1 / GLANCES).toFixed(4)};
+}
+/** Where a bough ('boughOf') comes out of its trunk, in the tree's own measure. */
+vec3 ltFoot( float bough ) {
+  return vec3( 0.0, mod( floor( bough ) - 1.0, 64.0 ) * ${BOUGH_STEPS.high.toFixed(3)}, 0.0 );
+}
+// How much is left of a bough ('boughOf'), from its foot to its tip: one share for all of it, wood
+// and needles, or its last sprays would hang in the air.
+float ltHeld( mat4 tree, float bough ) {
+  if ( bough < 1.0 ) return 1.0;
+  float code = floor( bough ) - 1.0;
+  code = floor( code / 64.0 );
+  float way = mod( code, 32.0 ) * ${((2 * Math.PI) / BOUGH_STEPS.ways).toFixed(6)};
+  code = floor( code / 32.0 );
+  float len = ( mod( code, 8.0 ) + 1.0 ) * ${BOUGH_STEPS.long.toFixed(3)};
+  code = floor( code / 8.0 );
+  bool stout = code > 3.5;
+  float rise = mod( code, 4.0 ) * ${BOUGH_STEPS.slope.toFixed(3)} + ${BOUGH_STEPS.down.toFixed(3)};
+  vec3 foot = ( tree * vec4( ltFoot( bough ), 1.0 ) ).xyz;
+  vec3 along = mat3( tree ) * ( vec3( cos( way ), rise, sin( way ) ) * len );
+  if ( distance( foot, cameraPosition ) > 12.0 ) return 1.0;
+  // Most boughs are nowhere near the lens or its line to the player, in any of those moments.
+  vec3 line = ltWhos[ 0 ] - ltGazes[ 0 ];
+  vec3 on = ltGazes[ 0 ] + line * clamp( dot( foot - ltGazes[ 0 ], line ) / dot( line, line ), 0.0, 1.0 );
+  if ( min( distance( foot, on ), distance( foot, ltGazes[ ${GLANCES - 1} ] ) ) > length( along ) + 4.5 ) return 1.0;
+  float held = 0.0;
+  // The mean over the last moments, or a quick turn would take it away between two pictures.
+  for ( int k = 0; k < ${GLANCES}; k ++ ) {
+    vec3 eye = ltGazes[ k ];
+    float least = 1.0;
+    for ( int i = 1; i < 6; i ++ ) {
+      vec3 at = foot + along * 0.2 * float( i );
+      least = min( least, stout ? smoothstep( 0.35, 0.95, distance( at, eye ) ) : ltBough( at, eye, ltWhos[ k ] ) );
+    }
+    held += smoothstep( 0.45, 0.95, least );
+  }
+  held *= ${(1 / GLANCES).toFixed(4)};
+  // Where the lens would be inside it, it goes at once.
+  float touch = 9.0;
+  for ( int i = 1; i < 6; i ++ ) touch = min( touch, distance( foot + along * 0.2 * float( i ), cameraPosition ) );
+  return held * smoothstep( 0.35, 0.8, touch );
 }`;
 /** How much is left of what stands at `foot`, and of what is rooted against it (`Openings`). */
 const KEEP = /* glsl */ `
@@ -386,7 +475,19 @@ float ltKeep( vec3 foot ) {
   return keep;
 }`;
 /**
- * Multisampled, a melting trunk covers fewer and fewer of each pixel's samples: truly see-through,
+ * A tree that goes stays solid to the last: its wood closes in on its own axis until nothing is
+ * left, and its leaves fold away. Half see-through it was a sheet of glass before the player, and
+ * four samples a pixel made its first step a jump (they mix as light does: with a quarter of the
+ * wood behind it showing, dark bark looks half gone).
+ */
+const SLIMS = /* glsl */ `
+vec3 ltSlim( vec3 p, vec3 foot ) {
+  for ( int i = 0; i < ${OPENINGS}; i ++ )
+    if ( distance( ltOpen[ i ].xy, foot.xz ) < ${TRUNK_REACH.toFixed(2)} ) p.xz = ltOpen[ i ].xy + ( p.xz - ltOpen[ i ].xy ) * smoothstep( 0.0, 1.0, ltOpen[ i ].z );
+  return p;
+}`;
+/**
+ * Multisampled, a melting pane covers fewer and fewer of each pixel's samples: truly see-through,
  * with no pattern. Without samples (Low) it takes the game's own rule, the noise of `OccluderFade`.
  */
 const PANE = /* glsl */ `
@@ -402,24 +503,15 @@ const DOTS = `fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.
  * (`Openings`). Without `aHold` it melts by the metre (`melt`).
  */
 const HOLD = /* glsl */ `vLtKeep = aHold > 0.0 ? ltKeep( ltModel[ 3 ].xyz ) : - 1.0;`;
-/**
- * Four samples a pixel only make five shades, and a whole crown going through them together steps.
- * So each part of it crosses from one to the next in its own time: each pixel would show as dots.
- * On smooth wood the parts would show, as holes in it: that goes evenly.
- */
-const SPREAD = /* glsl */ `  if ( vLtKeep > 0.0 && vLtKeep < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ltPatch( vLtWorld * 5.0 ) - 0.5 ), 0.0, 1.0 );
-`;
-const melt = (tree: boolean, panes = false, leaves = false) => /* glsl */ `float ltMelt = ${
-  tree
-    ? 'vLtKeep'
-    : // Four samples a pixel make a slow fade over a broad sheet into rings: a clean edge instead.
-      'vLtKeep < 0.0 ? smoothstep( 1.41, 1.45, distance( vLtWorld, cameraPosition ) ) : vLtKeep'
-};
+const melt = (
+  panes = false,
+) => /* glsl */ `// Four samples a pixel make a slow fade over a broad sheet into rings: a clean edge instead.
+  float ltMelt = vLtKeep < 0.0 ? smoothstep( 1.41, 1.45, distance( vLtWorld, cameraPosition ) ) : vLtKeep;
 ${panes ? PANE : ''}
 #ifdef ALPHA_TO_COVERAGE
   if ( ltMelt < 0.02 ) discard;
   diffuseColor.a *= ltMelt;
-${leaves ? SPREAD : ''}#else
+#else
   if ( ltMelt < 0.999 && ltMelt <= ltPatch( vLtWorld * 7.0 ) ) discard;
 #endif`;
 /**
@@ -455,8 +547,12 @@ float ltTurn( float h ) {
 float ltOwn( vec3 p ) { return fract( sin( dot( p, vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 ); }`;
 /** Trunks and hearts: all of one model or all of the other. */
 const ONCE = 'step( 0.5, ltTurn( 0.5 ) )';
-/** Clusters fold away in the vertex shader; the solid hearts behind them (`SOLID`) are cut clean. */
-const OPEN_VIEW = /* glsl */ `if ( vLtCrown < 0.5 && distance( vLtLeaf, vec2( 0.25, 0.75 ) ) < 1e-3 && ltClear( vLtWorld ) < 0.98 ) discard;`;
+/**
+ * Clusters fold away in the vertex shader; the solid hearts behind them (`SOLID`) are cut clean, but
+ * in lumps as big as a spray (one distance for all is a round window with a rim) and from further
+ * off than the leaves, so that the edge of the cut lies behind them.
+ */
+const OPEN_VIEW = /* glsl */ `if ( vLtCrown < 0.5 && distance( vLtLeaf, vec2( 0.25, 0.75 ) ) < 1e-3 && ltClear( mix( cameraPosition, vLtWorld, vLtCrown < 0.0 ? 0.66 : 1.0 ) ) < 0.98 - 0.9 * ltPatch( vLtWorld * 1.4 ) ) discard;`;
 
 function fragmentPars(o: SurfaceOptions, struct: string, direct: string): string {
   const [knee, cap] = o.rim ? ['1.0', '0.8'] : o.leaves ? ['4.0', '3.5'] : ['3.0', '3.0'];
@@ -610,6 +706,14 @@ const HEART = ((): string => {
     vec4 b = ${leaf('( vLtWorld.yx + 0.5 )')} * ( w.z + w.x ) + ${leaf('( vLtWorld.zx + 0.5 )')} * w.y;
     // Close to the eye it goes before the leaves in front of it do, leaf by leaf.
     if ( ${plainNear() ? 'false && ' : ''}smoothstep( 2.4, 4.9, distance( vLtWorld, cameraPosition ) ) < 0.75 - 0.5 * max( a.a, b.a ) ) discard;
+    // Nor may its bare ball ever show an edge: seen flat, and wherever the leaves before it have
+    // folded away, only what has leaves painted on it is there; of its inside nothing is, close by:
+    // that was a pale sheet with a round rim among the leaves.
+    float off = distance( vLtWorld, cameraPosition );
+    float edgeOn = abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) );
+    if ( ${plainNear() ? 'false && ' : ''}( ( ! gl_FrontFacing && off < 9.0 ) || ( max( a.a, b.a ) < 0.5 && ( edgeOn < 0.14 + 0.5 * ltPatch( vLtWorld * 5.0 ) || off < 7.0 ) ) ) ) discard;
+    // Seen from inside, the light comes through it.
+    if ( ! gl_FrontFacing ) diffuseColor.rgb *= 1.6;
     diffuseColor.rgb *= 0.5 + 0.9 * max( a.r * smoothstep( 0.3, 0.6, a.a ), 0.75 * b.r * smoothstep( 0.3, 0.6, b.a ) );
   }`;
 })();
@@ -666,6 +770,8 @@ float ltDrape( vec2 q ) {
 const CLOTH = /* glsl */ `
   // Pale canvas would be the brightest thing under the moon, brighter than whoever sits in it.
   diffuseColor.rgb *= 1.0 - 0.55 * ( 1.0 - ltDay ) * smoothstep( 0.05, 0.16, min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) ) );
+  // Strong colours go by moonlight: dyed canvas that kept them looked lit from inside.
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.45, 0.5 ) * mix( vec3( dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), diffuseColor.rgb, 0.7 ), ( 1.0 - ltDay ) * smoothstep( 0.1, 0.3, max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) - min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) ) ) );
   float ltPx = length( fwidth( vLtWorld ) );
   if ( vLtUv.y < 50.0 ) {
     vec2 q = vec2( vLtUv.x - ${PEG_UV.toFixed(1)}, vLtUv.y );
@@ -730,11 +836,28 @@ const MOSSY = /* glsl */ `
     ltN = normalize( abs( det ) * ltN - near * sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 ) );
   }`;
 
+/**
+ * Bark right at the lens: a texel of its picture is 3 mm there, and one saw smooth, blurred folds.
+ * So the picture is laid over itself again, as many times smaller as keeps it whole round the
+ * trunk, only where a texel is wider than a pixel. `ltD` has a mean of about a half everywhere.
+ */
+const FINER = /* glsl */ `{
+    vec2 a = dFdx( vLtUv ), b = dFdy( vLtUv );
+    float close = 1.0 - smoothstep( 0.35, 1.1, SCALE * 512.0 * sqrt( max( dot( a, a ), dot( b, b ) ) ) );
+    if ( close > 0.0 ) {
+      const float k = SCALE * 5.0;
+      vec4 fine = textureGrad( ltDetail, vLtUv * k, a * k, b * k );
+      ltD.r *= mix( 1.0, 0.55 + 0.8 * fine.r, close );
+      ltD.ba += close * 0.6 * ( fine.ba - 0.5 );
+    }
+  }`;
+
 function surface(o: SurfaceOptions, tint?: string): string {
   const n = (v: number | undefined, d: number) => (v ?? d).toFixed(4);
   const sample =
     o.lay === 'uv'
       ? `vec4 ltD = texture2D( ltDetail, vLtUv * ${n(o.scale, 1)} );
+  ${o.opens ? FINER.replaceAll('SCALE', n(o.scale, 1)) : ''}
   vec3 ltP = dFdx( vLtWorld ); vec3 ltQ = dFdy( vLtWorld );
   vec2 ltA = dFdx( vLtUv ); vec2 ltB = dFdy( vLtUv );
   vec3 ltT = ( ltP * ltB.y - ltQ * ltA.y ); vec3 ltS = ( ltQ * ltA.x - ltP * ltB.x );
@@ -752,9 +875,9 @@ function surface(o: SurfaceOptions, tint?: string): string {
   ltN = normalize( ltN + ltG * ${n(o.bump, 1)}${tint ? ' * ltWeave' : ''} );`;
         })();
   return /* glsl */ `
-  ${o.leaves ? OPEN_VIEW : ''}
+  ${o.leaves && !o.solid ? OPEN_VIEW : ''}
 ${o.leaves || o.opens || o.lurks ? '' : TURN}
-${o.opens || o.melts || o.leaves ? melt(!!o.opens || !!o.leaves, o.cloth === 'marked', !!o.leaves) : ''}
+${o.melts && !o.opens ? melt(o.cloth === 'marked') : ''}
   ${o.lurks ? 'diffuseColor.rgb = vec3( 0.0 );' : ''}
   float ltDk = ltDarkness( vLtWorld );
   vec3 ltN = normalize( vLtNormal );
@@ -766,7 +889,7 @@ ${o.opens || o.melts || o.leaves ? melt(!!o.opens || !!o.leaves, o.cloth === 'ma
     // Leaf cards carry their mass's normal, whichever side of the card is showing.
     o.twoSided && !o.leaves && !o.through ? 'if ( ! gl_FrontFacing ) ltN = - ltN;' : ''
   }
-  ${o.leaves ? HEART + VEINS : ''}
+  ${o.leaves ? (o.solid ? '' : HEART) + VEINS : ''}
   ${tint ?? ''}
   ${o.cloth ? `${o.cloth === true ? '' : 'if ( vLtUv.x > 50.0 && vLtUv.x < 150.0 ) '}{ ${CLOTH} }${o.cloth === true ? '' : ' else'}` : ''}
   ${
@@ -825,6 +948,51 @@ const FINISH = /* glsl */ `
 const GOING = /* glsl */ `if ( vLtKeep >= 0.0 ) outgoingLight *= 0.2 + 0.8 * vLtKeep;
 `;
 
+/**
+ * A fern's frond seen along its leaflets, which lie on each other then, is a bright broken line: it
+ * thins out before that. Seen along its rib it is a frond still.
+ */
+const EDGEWISE = /* glsl */ `
+vec2 ltTight = vec2( length( vec2( dFdx( vLtLeaf.x ), dFdy( vLtLeaf.x ) ) ), length( vec2( dFdx( vLtLeaf.y ), dFdy( vLtLeaf.y ) ) ) );
+if ( vLtLeaf.x > 0.5 && vLtLeaf.y < 0.5 ) diffuseColor.a *= 1.0 - smoothstep( 3.2, 5.2, ltTight.y / max( ltTight.x, 1e-6 ) );`;
+
+/** `aSwap` marks a tree that is going (`Through`) with this, plus how far it is gone (0..1). */
+export const GONE_SWAP = 7;
+/** Over how much of the way from a trunk's outline to its middle it thins out. */
+const SOFT = 0.65;
+/**
+ * A trunk goes from its outline inwards: thinned evenly it would be a strip of glass between two
+ * straight lines. What faces the lens is the last to go.
+ */
+const GOES = /* glsl */ `
+if ( vLtSwap > 6.5 ) {
+  float ltGone = vLtSwap - ${GONE_SWAP.toFixed(1)};
+  float ltFaces = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+  float ltFrom = ltGone * ${(1 + SOFT).toFixed(2)};
+  gl_FragColor.a = smoothstep( ltFrom - ${SOFT.toFixed(2)}, ltFrom, ltFaces ) * ( 1.0 - ltGone * ltGone );
+}`;
+
+/** A bush's opening before the player: gone this near the line of sight to them (m), whole there. */
+const OPENS = [0.3, 0.8] as const;
+/** In how many steps `Through` writes how far a bush is open, beside how much of it is left. */
+export const OPEN_STEPS = 32;
+/**
+ * A bush before the player only opens where they stand in the picture, softly; the rest of it stays.
+ * `Through` writes how far it is open and how much of it is gone into one number.
+ */
+const PARTS = /* glsl */ `
+if ( vLtSwap > 6.5 ) {
+  float ltBoth = ( vLtSwap - ${GONE_SWAP.toFixed(1)} ) * ${OPEN_STEPS.toFixed(1)};
+  float ltWide = floor( ltBoth ) / ${(OPEN_STEPS - 1).toFixed(1)};
+  vec2 ltTo = ltWho.xz - cameraPosition.xz, ltAt = vLtWorld.xz - cameraPosition.xz;
+  float ltFar = length( ltTo );
+  // How far beside the player it shows, measured where they stand; what is behind them stays.
+  float ltBy = abs( ltAt.x * ltTo.y - ltAt.y * ltTo.x ) / max( length( ltAt ), 1e-3 );
+  float ltHole = ( 1.0 - smoothstep( ${OPENS[0].toFixed(2)}, ${OPENS[1].toFixed(2)}, ltBy ) )
+    * ( 1.0 - smoothstep( ltFar - 0.1, ltFar + 0.35, length( ltAt ) ) );
+  gl_FragColor.a = ( 1.0 - ltWide * ltHole ) * ( 1.0 - clamp( fract( ltBoth ) * 2.0 - 0.5, 0.0, 1.0 ) );
+}`;
+
 /** Extra patches one surface needs (the ground's painted blend). */
 export interface Extra {
   key: string;
@@ -848,7 +1016,8 @@ export function trialMaterial(
     vertexColors: true,
     fog: false,
     side: o.twoSided || o.leaves ? DoubleSide : FrontSide,
-    ...(o.leaves ? { map: o.leaves, alphaTest: 0.5, alphaToCoverage: true } : {}),
+    ...(o.leaves ? { map: o.leaves } : {}),
+    ...(o.leaves && !o.solid ? { alphaTest: 0.5, alphaToCoverage: true } : {}),
   };
   const pbr = o.roughness !== undefined;
   const m = pbr
@@ -862,6 +1031,7 @@ export function trialMaterial(
       ltDetail: { value: o.detail ?? null },
       ltMoss: { value: new Color(o.moss ?? '#000') },
       ltThin: { value: o.thin ?? 1 },
+      ltDucks: { value: o.ducks && !plainNear() ? 0.4 : 0 },
     });
     const [vp, vm] = vertex(o);
     shader.vertexShader = shader.vertexShader
@@ -873,7 +1043,7 @@ export function trialMaterial(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <map_fragment>',
-        `#include <map_fragment>\n${o.leaves ? 'diffuseColor.a = min( 1.0, diffuseColor.a * ltThin );' : ''}`,
+        `#include <map_fragment>\n${o.leaves ? `diffuseColor.a = min( 1.0, diffuseColor.a * ltThin );${EDGEWISE}` : ''}`,
       )
       .replace('#include <lights_pars_begin>', TORCH_PARS)
       .replace('#include <lights_fragment_begin>', TORCH_LIGHTS)
@@ -885,11 +1055,11 @@ varying vec3 vLtWorld; varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 varying float vLtSwap;
-${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf; varying float vLtKeep;' : ''}
+${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
-${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
+${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${PATCHES}
-uniform sampler2D ltDetail; uniform vec3 ltMoss;${o.leaves ? ' uniform float ltThin;' : ''}
+uniform sampler2D ltDetail; uniform vec3 ltMoss;${o.leaves ? ' uniform float ltThin; uniform vec3 ltWho;' : ''}
 ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
       )
       .replace(parsAt, `${parsAt}\n${fragmentPars(o, struct!, direct!)}`)
@@ -921,12 +1091,15 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
               `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.45' : '1.0'} ) *`,
             ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
-          '#include <opaque_fragment>',
+          '#include <opaque_fragment>' +
+          (o.opens && !o.leaves ? GOES : '') +
+          (o.leaves && !o.solid ? PARTS : ''),
       );
   };
   const key = JSON.stringify([
     pbr,
     !!o.leaves,
+    !!o.solid,
     o.through,
     o.soft,
     !!o.detail,
@@ -949,6 +1122,18 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
   // Characters clone their materials to tint them; the trial's keep their own colours.
   m.clone = (() => m) as typeof m.clone;
   m.customProgramCacheKey = () => `look-trial|${key}`;
+  m.userData.outline = !!o.opens && !o.leaves;
+  // For a copy of what the forest leaves out (`Through`): the same, but nothing is ever gone.
+  if (o.opens || o.leaves)
+    m.userData.whole = () => {
+      const copy = trialMaterial(options, extra);
+      const compile = copy.onBeforeCompile;
+      copy.onBeforeCompile = (shader, renderer) => {
+        compile.call(copy, shader, renderer);
+        shader.uniforms.ltOpen = { value: T.ltOpen.value.map(() => new Vector3(1e6, 1e6, 1)) };
+      };
+      return copy;
+    };
   return m;
 }
 
@@ -986,7 +1171,7 @@ vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
       )
       .replace(
         '#include <opaque_fragment>',
-        `${melt(false)}
+        `${melt()}
 if ( vLtKeep >= 0.0 ) outgoingLight *= vLtKeep * vLtKeep; // so bright that a trace would still show
 #include <opaque_fragment>`,
       );
@@ -1012,7 +1197,7 @@ export function dappledDepth(leaves: Texture): MeshDepthMaterial {
   Object.defineProperty(m, 'map', { get: () => leaves, set: () => {} });
   Object.defineProperty(m, 'alphaTest', { get: () => 0.5, set: () => {} });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltOpen });
+    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltShadeless });
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',

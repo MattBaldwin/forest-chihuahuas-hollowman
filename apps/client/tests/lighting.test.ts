@@ -8,6 +8,7 @@ import {
   Scene,
   type ShaderMaterial,
   Vector3,
+  ShaderLib,
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FlashlightHold, HOLD_TUNING, solveTwoBone } from '../src/characters/flashlight-hold';
@@ -553,13 +554,30 @@ describe('CampfireView', () => {
     });
     // Logs, stones, ash, coals (merged), flames, smoke and embers: one draw each.
     expect(draws.length).toBe(7);
-    const materials = new Set<string>();
+    // The logs and the coals share one program (playable 8: Low had 42 for 40): one key, and the
+    // same shader text from both, the uniform `uCoal` choosing which is shaded.
+    const shared: MeshStandardMaterial[] = [];
     fire.root.traverse((o) => {
-      const m = (o as Mesh).material as { customProgramCacheKey?: () => string } | undefined;
-      if (m?.customProgramCacheKey) materials.add(m.customProgramCacheKey());
+      const m = (o as Mesh).material as MeshStandardMaterial | undefined;
+      if (m?.customProgramCacheKey?.() === 'campfire-fire' && !shared.includes(m)) shared.push(m);
     });
-    expect(materials).toContain('campfire-log');
-    expect(materials).toContain('campfire-coals');
+    expect(shared).toHaveLength(2);
+    const compiled = shared.map((m) => {
+      const shader = {
+        uniforms: {} as Record<string, { value: unknown }>,
+        vertexShader: ShaderLib.standard.vertexShader,
+        fragmentShader: ShaderLib.standard.fragmentShader,
+      };
+      m.onBeforeCompile(shader as never, null as never);
+      return shader;
+    });
+    expect(compiled[0]!.fragmentShader).toBe(compiled[1]!.fragmentShader);
+    expect(compiled.map((c) => c.uniforms.uCoal!.value).sort()).toEqual([0, 1]);
+    // The program's key is the same only with the same maps: the coals' change nothing.
+    const [logs, coals] = compiled[0]!.uniforms.uCoal!.value === 0 ? shared : [...shared].reverse();
+    for (const key of ['map', 'normalMap', 'roughnessMap'] as const)
+      expect(!!coals![key], key).toBe(!!logs![key]);
+    expect(coals!.normalScale.toArray()).toEqual([0, 0]);
     fire.update(2, 0.7, 1);
     const flames = (fire.root.children[0]!.children as Mesh[]).find(
       (m) => (m.material as ShaderMaterial).uniforms?.uCore,

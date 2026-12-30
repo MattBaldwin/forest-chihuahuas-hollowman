@@ -10,6 +10,7 @@ export default PoiPartType.define({
     'bone-cairn',
     'burned-church',
     'collapsed-root-cellar',
+    'trail-sign',
   ],
   slot: 'LORE',
   text: 'Carved deep into the log: IT CANNOT CROSS THE FIRE.',

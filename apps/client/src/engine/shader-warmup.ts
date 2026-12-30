@@ -34,6 +34,110 @@ export interface ShaderWarmUpOptions {
    * texture upload, before the frame. Without it the steps run back to back.
    */
   pause?: () => Promise<void>;
+  /**
+   * Also send every mesh's shape to the graphics card (#412), a megabyte or so a step, and before
+   * `renderFrame`: otherwise each goes up in the middle of play, when it first comes into view.
+   */
+  shapes?: boolean;
+}
+
+/** What one step of `shapes` sends at most, unless a single mesh is larger (bytes). */
+const STEP_BYTES = 1_000_000;
+/** The layer they are drawn on by themselves: nothing in the game uses it. */
+const SHAPES_LAYER = 31;
+
+function bytesOf(mesh: Mesh, seen: Set<object>): number {
+  const { geometry } = mesh;
+  const { instanceMatrix, instanceColor } = mesh as Partial<InstancedMesh>;
+  const parts = [...Object.values(geometry.attributes), geometry.index];
+  let sum = 0;
+  for (const a of [...parts, instanceMatrix, instanceColor]) {
+    const array = (a as { array?: ArrayLike<number> & { byteLength: number } } | null)?.array;
+    if (!array || seen.has(array)) continue;
+    seen.add(array);
+    sum += array.byteLength;
+  }
+  return sum;
+}
+
+/**
+ * Draws every mesh once into a single pixel, instanced ones with no instance at all: three sends a
+ * mesh's shape when it is first drawn, and only then. The lights come along, so the programs are
+ * the ones already compiled. Shadow maps are left alone. Resolves to the bytes that were sent.
+ */
+async function sendShapes(
+  renderer: WebGLRenderer,
+  scene: Scene,
+  camera: Camera,
+  target: WebGLRenderTarget | null,
+  pause: () => Promise<void>,
+): Promise<number> {
+  const seen = new Set<object>();
+  const steps: Mesh[][] = [];
+  let [all, step] = [0, Infinity];
+  const list = (o: Object3D): void => {
+    const mesh = o as Mesh;
+    const skinned = (o as { isSkinnedMesh?: true }).isSkinnedMesh;
+    const bytes = mesh.isMesh && o.layers.mask !== 0 && !skinned ? bytesOf(mesh, seen) : 0;
+    if (bytes) {
+      if (step + bytes > STEP_BYTES) {
+        steps.push([]);
+        step = 0;
+      }
+      steps.at(-1)!.push(mesh);
+      step += bytes;
+      all += bytes;
+    }
+    // A hidden mesh counts too: that is how an empty list waits for its first plant.
+    if (o.visible) o.children.forEach(list);
+  };
+  list(scene);
+  for (const meshes of steps) {
+    const lights: Object3D[] = [];
+    scene.traverse((o) => void ((o as { isLight?: true }).isLight && lights.push(o)));
+    const undo = [...meshes, ...lights].map((o) => {
+      const { visible, frustumCulled } = o;
+      const { mask } = o.layers;
+      const instanced = (o as InstancedMesh).isInstancedMesh ? (o as InstancedMesh) : null;
+      const count = instanced?.count;
+      if (!(o as { isLight?: true }).isLight) {
+        o.visible = true;
+        o.frustumCulled = false;
+        if (instanced) instanced.count = 0;
+      }
+      o.layers.enable(SHAPES_LAYER);
+      return () => {
+        o.visible = visible;
+        o.frustumCulled = frustumCulled;
+        o.layers.mask = mask;
+        if (instanced) instanced.count = count!;
+      };
+    });
+    const { mask } = camera.layers;
+    const { shadowMap, autoClear } = renderer;
+    const { autoUpdate, needsUpdate } = shadowMap;
+    const { background } = scene;
+    const previous = renderer.getRenderTarget();
+    try {
+      camera.layers.set(SHAPES_LAYER);
+      shadowMap.autoUpdate = shadowMap.needsUpdate = false;
+      scene.background = null;
+      renderer.autoClear = false;
+      target?.viewport.set(0, 0, 1, 1);
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+    } finally {
+      target?.viewport.set(0, 0, target.width, target.height);
+      renderer.setRenderTarget(previous);
+      renderer.autoClear = autoClear;
+      scene.background = background;
+      Object.assign(shadowMap, { autoUpdate, needsUpdate });
+      camera.layers.mask = mask;
+      for (const f of undo) f();
+    }
+    await pause();
+  }
+  return all;
 }
 
 /**
@@ -75,6 +179,11 @@ export function isSoftwareRenderer(renderer: WebGLRenderer): boolean {
   return /swiftshader|llvmpipe|softpipe|software/i.test(name);
 }
 
+/** The longest the warm-up waits for the graphics card to draw its picture (ms). */
+const DRAWN_MS = 10_000;
+/** How often it asks (ms): about once a picture. */
+const POLL_MS = 16;
+
 export interface ShaderWarmUpResult {
   /** Shader programs the renderer holds after the warm-up. */
   programs: number;
@@ -82,6 +191,8 @@ export interface ShaderWarmUpResult {
   compiled: number;
   /** Textures uploaded before the frame. */
   textures: number;
+  /** Bytes of the shapes sent before it (`shapes`). */
+  shapes: number;
   ms: number;
 }
 
@@ -143,6 +254,7 @@ export async function warmShaders(
     }
   });
   const textures = sceneTextures(scene);
+  let shapes = 0;
   try {
     const previous = renderer.getRenderTarget();
     if (options.target !== undefined) renderer.setRenderTarget(options.target);
@@ -162,7 +274,17 @@ export async function warmShaders(
       renderer.initTexture(texture);
       await pause();
     }
-    options.renderFrame?.();
+    // Before the frame: that would send all it draws in one go, tens of megabytes of plants.
+    if (options.shapes)
+      shapes = await sendShapes(renderer, scene, camera, options.target ?? null, pause);
+    const undo = showCasters(scene);
+    try {
+      options.renderFrame?.();
+    } finally {
+      undo();
+    }
+    // Handed over is not drawn yet, and the first picture of play would have to wait for it (#412).
+    if (options.shapes) await drawn(renderer, pause);
   } finally {
     for (const o of extras) scene.remove(o);
   }
@@ -171,8 +293,78 @@ export async function warmShaders(
     programs,
     compiled: programs - before,
     textures: textures.length,
+    shapes,
     ms: performance.now() - start,
   };
+}
+
+/**
+ * `compileAsync` knows nothing of shadows: the programs that draw them link when something is first
+ * drawn into a shadow map. So for the warm-up's picture one of each kind of thing that throws a
+ * shadow is in every light's view, wherever it stands, and lists without an instance are shown:
+ * they draw nothing, but their program links. Returns what puts all of it back (#412).
+ */
+function showCasters(scene: Scene): () => void {
+  const undo: (() => void)[] = [];
+  const kinds = new Set<string>();
+  const look = (o: Object3D): void => {
+    const mesh = o as Mesh;
+    const list = (o as InstancedMesh).isInstancedMesh ? (o as InstancedMesh) : null;
+    const throws = mesh.isMesh && o.castShadow && o.layers.mask !== 0;
+    if (throws && list && !list.visible && !list.count) {
+      list.visible = true;
+      undo.push(() => void (list.visible = false));
+    }
+    if (!o.visible) return;
+    if (throws) {
+      const kind = [
+        ...[mesh.material].flat().map((m) => m.uuid),
+        mesh.customDepthMaterial?.uuid,
+        !!list,
+        !!list?.instanceColor,
+        o.type,
+        ...Object.keys(mesh.geometry.attributes).sort(),
+        ...Object.keys(mesh.geometry.morphAttributes),
+      ].join();
+      if (!kinds.has(kind)) {
+        kinds.add(kind);
+        const { frustumCulled, onBeforeShadow: before } = o;
+        const own = Object.hasOwn(o, 'onBeforeShadow');
+        o.frustumCulled = false;
+        o.onBeforeShadow = (...all) => {
+          // All plain casters share one material, and three.js does not look whether the next has
+          // a texture or not: it draws with the last one's program, until in play the order is
+          // another one. Asked anew, it links each its own.
+          all[5].needsUpdate = true;
+          before.apply(o, all);
+        };
+        undo.push(() => {
+          o.frustumCulled = frustumCulled;
+          if (own) o.onBeforeShadow = before;
+          else delete (o as Partial<Object3D>).onBeforeShadow;
+        });
+      }
+    }
+    o.children.forEach(look);
+  };
+  look(scene);
+  return () => undo.forEach((f) => f());
+}
+
+/** Waits until the graphics card has done all it was given, or `DRAWN_MS` at most. */
+async function drawn(renderer: WebGLRenderer, pause: () => Promise<void>): Promise<void> {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) return;
+  gl.flush();
+  const until = performance.now() + DRAWN_MS;
+  // A lost context fails the wait, which ends it too.
+  while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() < until) {
+    // Asked again without a rest, it would keep the loading screen's own timers from running.
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    await pause();
+  }
+  gl.deleteSync(fence);
 }
 
 /** Shader programs the renderer currently holds. */

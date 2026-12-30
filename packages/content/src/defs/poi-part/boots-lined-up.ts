@@ -4,7 +4,7 @@ import PoiPartType from '../../types/poi-part';
 export default PoiPartType.define({
   id: 'poi-part.boots-lined-up',
   name: 'Boots Lined Up',
-  groups: ['abandoned-scout-camp'],
+  groups: ['abandoned-scout-camp', 'wrong-thing'],
   slot: 'BELONGINGS',
   placeholder: [
     {

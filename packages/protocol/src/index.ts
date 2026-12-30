@@ -12,6 +12,7 @@ export * from './equipment';
 export * from './errors';
 export * from './game-code';
 export * from './input';
+export * from './input-timing';
 export * from './intent';
 export * from './interaction';
 export * from './inventory';

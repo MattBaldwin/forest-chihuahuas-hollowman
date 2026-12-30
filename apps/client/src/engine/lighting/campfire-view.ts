@@ -5,6 +5,7 @@ import {
   CircleGeometry,
   Color,
   CylinderGeometry,
+  DataTexture,
   Float32BufferAttribute,
   Group,
   IcosahedronGeometry,
@@ -15,6 +16,8 @@ import {
   Points,
   ShaderMaterial,
   SphereGeometry,
+  type Texture,
+  Vector2,
   Vector3,
 } from 'three';
 import { barkMaps, stoneMaps } from '../../scenes/flora/textures';
@@ -303,12 +306,66 @@ function cardGeometry(cards: readonly Card[]): BufferGeometry {
   return geo;
 }
 
-/** Bark logs, charred black towards the fire with embers glowing in the cracks. */
-function logMaterial(
-  glow: { value: number },
-  bark: PbrMaps,
-  normalMaps: boolean,
+/**
+ * The logs' and the coals' surface share one program (Low had 42 for 40): one shader, `uCoal`
+ * choosing which of the two it shades, each exactly as it did on its own. So that the program is
+ * the same, the coals carry the maps the logs do, as textures that change nothing: white, and a
+ * flat normal at no strength.
+ */
+interface FireUniforms {
+  glow: { value: number };
+  time: { value: number };
+  level: { value: number };
+}
+
+function fireShader(
+  m: MeshStandardMaterial,
+  coal: boolean,
+  u: FireUniforms,
+  lite: boolean,
 ): MeshStandardMaterial {
+  const ember = { value: new Color(PALETTE.ember).multiplyScalar(2.2) };
+  const which = { value: coal ? 1 : 0 };
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uCoal = which;
+    shader.uniforms.uGlow = u.glow;
+    shader.uniforms.uEmber = ember;
+    shader.uniforms.uTime = u.time;
+    shader.uniforms.uLevel = u.level;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float uCoal;\nuniform float uGlow;\nuniform vec3 uEmber;\nuniform float uTime;\nuniform float uLevel;',
+      )
+      .replace(
+        '#include <color_fragment>',
+        // In place of three.js's own: vColor is not a colour here (how charred; a coal's glow and pace).
+        `// Logs: vColor.r is how charred the bark is (0 bark, 1 burnt black at the fire's end).
+        float charF = saturate(vColor.r);
+        float crack = pow(1.0 - smoothstep(0.0, 0.1, dot(diffuseColor.rgb, vec3(0.333))), 4.0);
+        // Coals keep their own colour.
+        if (uCoal < 0.5) {
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.018, 0.016, 0.015), smoothstep(0.0, 0.7, charF));
+        }`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        if (uCoal > 0.5) {
+          float breath = 0.55 + 0.45 * sin(uTime * (0.9 + vColor.g) + vColor.g * 40.0);
+          // vColor.r varies per vertex: hot patches fade into a black crust across each chunk.
+          totalEmissiveRadiance *= smoothstep(0.25, 1.0, vColor.r) * breath * uLevel;
+        } else {
+          totalEmissiveRadiance += uEmber * uGlow * pow(charF, 3.0) * (0.02 + 1.4 * crack);
+        }`,
+      );
+  };
+  m.customProgramCacheKey = () => (lite ? 'campfire-fire-lite' : 'campfire-fire');
+  return m;
+}
+
+/** Bark logs, charred black towards the fire with embers glowing in the cracks. */
+function logMaterial(u: FireUniforms, bark: PbrMaps, normalMaps: boolean): MeshStandardMaterial {
   const m = new MeshStandardMaterial({
     // The scanned bark is already dark; the procedural one is pale and is toned down.
     color: bark.roughnessMap ? '#ffffff' : '#8c7b69',
@@ -318,57 +375,34 @@ function logMaterial(
     roughnessMap: bark.roughnessMap ?? null,
     vertexColors: true,
   });
-  const ember = { value: new Color(PALETTE.ember).multiplyScalar(2.2) };
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uGlow = glow;
-    shader.uniforms.uEmber = ember;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uGlow;\nuniform vec3 uEmber;')
-      // vColor.r is how charred the bark is (0 bark, 1 burnt black at the fire's end).
-      .replace(
-        '#include <color_fragment>',
-        `float charF = saturate(vColor.r);
-        float crack = pow(1.0 - smoothstep(0.0, 0.1, dot(diffuseColor.rgb, vec3(0.333))), 4.0);
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.018, 0.016, 0.015), smoothstep(0.0, 0.7, charF));`,
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        totalEmissiveRadiance += uEmber * uGlow * pow(charF, 3.0) * (0.02 + 1.4 * crack);`,
-      );
-  };
-  m.customProgramCacheKey = () => (normalMaps ? 'campfire-log' : 'campfire-log-lite');
-  return m;
+  return fireShader(m, false, u, !normalMaps);
 }
 
-/** Coals: dark chunks whose glow breathes, each at its own pace (vColor: brightness, phase). */
-function coalMaterial(time: { value: number }, level: { value: number }): MeshStandardMaterial {
+/**
+ * Coals: dark chunks whose glow breathes, each at its own pace (vColor: brightness, phase). The logs'
+ * maps, as ones that change nothing (`fireShader`).
+ */
+function coalMaterial(u: FireUniforms, logs: MeshStandardMaterial): MeshStandardMaterial {
+  const like = (t: Texture | null, r: number, g: number, b: number): DataTexture | null => {
+    if (!t) return null;
+    const plain = new DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
+    plain.colorSpace = t.colorSpace;
+    plain.needsUpdate = true;
+    return plain;
+  };
   const m = new MeshStandardMaterial({
     color: '#050302',
     roughness: 1,
     emissive: new Color('#ff7a22'),
     emissiveIntensity: 1.5,
     vertexColors: true,
+    map: like(logs.map, 255, 255, 255),
+    roughnessMap: like(logs.roughnessMap, 255, 255, 255),
+    normalMap: like(logs.normalMap, 128, 128, 255),
+    // A flat normal at no strength: the surface's own normal, exactly.
+    normalScale: new Vector2(0, 0),
   });
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = time;
-    shader.uniforms.uLevel = level;
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        '#include <common>\nuniform float uTime;\nuniform float uLevel;',
-      )
-      .replace('#include <color_fragment>', '')
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        float breath = 0.55 + 0.45 * sin(uTime * (0.9 + vColor.g) + vColor.g * 40.0);
-        // vColor.r varies per vertex: hot patches fade into a black crust across each chunk.
-        totalEmissiveRadiance *= smoothstep(0.25, 1.0, vColor.r) * breath * uLevel;`,
-      );
-  };
-  m.customProgramCacheKey = () => 'campfire-coals';
-  return m;
+  return fireShader(m, true, u, !logs.normalMap);
 }
 
 /**
@@ -405,7 +439,12 @@ export class CampfireView {
 
     // Logs leaning in, tepee-fashion; how charred each vertex is depends on how near the flames
     // it sits (the vertex colour carries it through the merge).
-    const logs = logMaterial(this.glow, maps?.bark ?? barkMaps(), spec.normalMaps);
+    const fireUniforms = {
+      glow: this.glow,
+      time: this.time,
+      level: this.level,
+    };
+    const logs = logMaterial(fireUniforms, maps?.bark ?? barkMaps(), spec.normalMaps);
     for (let i = 0; i < 6; i++) {
       const len = rng.float(0.8, 1.0);
       const geo = new CylinderGeometry(0.068, 0.085, len, spec.log.radial, spec.log.height);
@@ -488,7 +527,7 @@ export class CampfireView {
     ashBed.position.y = 0.012;
     ashBed.receiveShadow = true;
     parts.add(ashBed);
-    const coals = coalMaterial(this.time, this.level);
+    const coals = coalMaterial(fireUniforms, logs);
     const coalGeo = new IcosahedronGeometry(1, spec.coalDetail);
     for (let i = 0; i < 44; i++) {
       const a = rng.float(0, Math.PI * 2);
