@@ -358,6 +358,34 @@ export function slideAlongEdge(
   return { x, y };
 }
 
+/** One try of `slideOff`: the disc's half size, what it keeps off, and its label (if any). */
+export interface EdgeTry {
+  half: number;
+  boxes: readonly ScreenBox[];
+  label?: (cx: number, cy: number) => ScreenBox;
+}
+
+/**
+ * `slideAlongEdge` through `tries`, strictest first: the first spot clear of a try's boxes wins.
+ * When none is clear, the last try's spot (#397, playable 7: with the top edge under the cards,
+ * the sides under the buttons and the bottom under the preview's counter, no spot was clear of
+ * everything, and the slide kept its start, on the stick). The last try should hold only what a
+ * disc must never cover, the controls themselves, so what gives way first is the room round
+ * them, the cards and the other discs.
+ */
+export function slideOff(x: number, y: number, rect: ScreenBox, tries: readonly EdgeTry[]) {
+  const over = (a: ScreenBox, b: ScreenBox) =>
+    a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+  let spot = { x, y };
+  for (const t of tries) {
+    spot = slideAlongEdge(x, y, t.half, rect, t.boxes, t.label);
+    const d = disc(spot.x, spot.y, t.half);
+    const l = t.label?.(spot.x, spot.y);
+    if (!t.boxes.some((b) => over(d, b) || (l !== undefined && over(l, b)))) return spot;
+  }
+  return spot;
+}
+
 interface Marker {
   root: HTMLDivElement;
   badge: HTMLDivElement;
@@ -778,14 +806,13 @@ export class PingMarkerLayer {
       const controls = [...this.edgeClear(), ...this.useClear()]
         .filter((b) => !cards.some((c) => sameBox(c, b)))
         .map((b) => grow(b, EDGE_CLEAR_GAP - EDGE_CARD_GAP));
-      const slid = slideAlongEdge(
-        spot.x,
-        spot.y,
-        BADGE_HALF * LABEL_SCALE_MAX + EDGE_CARD_GAP,
-        edge,
-        [...controls, ...cards, ...(me ? [me] : []), ...placed],
-        label,
-      );
+      const bare = this.edgeClear().filter((b) => !cards.some((c) => sameBox(c, b)));
+      const half = BADGE_HALF * LABEL_SCALE_MAX + EDGE_CARD_GAP;
+      const slid = slideOff(spot.x, spot.y, edge, [
+        { half, boxes: [...controls, ...cards, ...(me ? [me] : []), ...placed], label },
+        { half, boxes: controls, label },
+        { half: BADGE_HALF, boxes: bare },
+      ]);
       bx = slid.x;
       by = slid.y;
       const up = onBottom(by);
@@ -1164,11 +1191,20 @@ export class PingMarkerLayer {
     const aim = aimPoint(camera, ping, inFrame ? seenPart : body, width, height);
     const spot = toEdge(aim.x, aim.y, aim.behind, edge);
     const cards = this.cardClear();
+    const bare = controls.filter((b) => !cards.some((c) => sameBox(c, b)));
     const keepOff = [
       ...controls.map((b) => (cards.some((c) => sameBox(c, b)) ? b : grow(b, RING_EDGE_CLEAR))),
       ...placed.map((p) => grow(p, DISC_SPACING / 2 - RING_RADIUS)),
     ];
-    const slid = slideAlongEdge(spot.x, spot.y, RING_PULSE_RADIUS, edge, keepOff);
+    // Whatever the camera does, the disc never sits on a control (#397, playable 7): when no
+    // spot is clear of everything, the room round the controls, the cards and the other discs
+    // give way first, then the pulse; the controls never.
+    const slid = slideOff(spot.x, spot.y, edge, [
+      { half: RING_PULSE_RADIUS, boxes: keepOff },
+      { half: RING_PULSE_RADIUS, boxes: bare.map((b) => grow(b, RING_EDGE_CLEAR)) },
+      { half: RING_PULSE_RADIUS, boxes: bare },
+      { half: RING_RADIUS, boxes: bare },
+    ]);
     placed.push(disc(slid.x, slid.y, RING_RADIUS));
     const angle = Math.atan2(aim.y - slid.y, aim.x - slid.x);
     m.side = 0;
