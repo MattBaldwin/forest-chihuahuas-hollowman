@@ -442,6 +442,9 @@ export class Carriage extends Bone {
   /** How much of the arm with the light is the hold's: down and on its way up it leans on that hand. */
   lets = 1;
   private lit = 1;
+  get goesDown(): boolean {
+    return this.falls !== null;
+  }
   get shines(): number {
     return MathUtils.smoothstep(this.lit, 0, 1);
   }

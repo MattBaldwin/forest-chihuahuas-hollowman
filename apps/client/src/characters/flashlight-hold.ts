@@ -111,6 +111,8 @@ export interface PosesBody {
   readonly lets?: number;
   /** How bright its light may be (0 to 1, all by default): out for one struck down. */
   readonly shines?: number;
+  /** Whether it is struck down: its light goes out where it was, not round with the hand. */
+  readonly goesDown?: boolean;
 }
 
 /** The flashlight hold for one character. Re-binds itself when the body (frame) changes. */
@@ -170,6 +172,11 @@ export class FlashlightHold {
   /** How much of its light the body lets shine (0 to 1). */
   get shines(): number {
     return this.poses?.shines ?? 1;
+  }
+
+  /** Whether the body is struck down, or lies there. */
+  get goesDown(): boolean {
+    return this.poses?.goesDown === true;
   }
 
   /** Whether a skeleton with the hold bones was found. */
