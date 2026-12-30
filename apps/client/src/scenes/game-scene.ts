@@ -20,6 +20,7 @@ import {
   Matrix4,
   type Mesh,
   type Object3D,
+  PropertyBinding,
   Raycaster,
   Scene,
   Vector3,
@@ -122,8 +123,13 @@ import { CampStashView } from './camp/camp-stash-view';
 import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
-import type { ScreenBox } from '../comms/ping-markers';
-import { DownedGroundRings } from './downed/downed-ground-rings';
+import {
+  type GroundOval,
+  RING_CLEAR_MIN,
+  ringClearShare,
+  type ScreenBox,
+} from '../comms/ping-markers';
+import { DownedGroundRings, type DrawnBody, ringAxes } from './downed/downed-ground-rings';
 import { DOWNED_COLOR } from './downed/status-markers';
 import { setOutlineWidth } from '../characters/outline-hull';
 import { foeHeadCovered, type PlayerShape, playerShape } from '../camera/foe-mark-place';
@@ -152,6 +158,7 @@ import {
   RING_OUT,
   ringMeetsPlayer,
   type TargetMarker,
+  type TargetOval,
 } from './gathering/target-marker';
 import { lookTrial, trialStamp } from './look-trial/flag';
 import type { LookTrial } from './look-trial/look-trial';
@@ -282,6 +289,87 @@ export function createGameScene({
     chest.getWorldPosition(chestAt);
     const y = groundAt(chestAt.x, chestAt.z);
     return { x: chestAt.x, y: Number.isFinite(y) ? y : chestAt.y, z: chestAt.z };
+  };
+  // The downed body as drawn, for the ring round it (#397 rule 2): its long axis from the feet to
+  // the head, and how far its bones reach along and across that axis (the arms flung out too).
+  const headAt = new Vector3();
+  const footAt = new Vector3();
+  const footAt2 = new Vector3();
+  const boneAt = new Vector3();
+  const bonesOf = new WeakMap<Object3D, Object3D[]>();
+  const downedBody = (id: number): DrawnBody | null => {
+    const body = views.get(id)?.character?.body;
+    if (!body) return null;
+    let bones = bonesOf.get(body);
+    if (!bones) {
+      bones = [];
+      body.traverse((o) => {
+        if ((o as { isBone?: boolean }).isBone) bones!.push(o);
+      });
+      bonesOf.set(body, bones);
+    }
+    const head = body.getObjectByName('Head');
+    // As loaded, a bone's name has no dot (`Foot.L` is `FootL`).
+    const l = body.getObjectByName(PropertyBinding.sanitizeNodeName('Foot.L'));
+    const r = body.getObjectByName(PropertyBinding.sanitizeNodeName('Foot.R'));
+    if (!head || !l || !r || bones.length === 0) return null;
+    head.getWorldPosition(headAt);
+    l.getWorldPosition(footAt);
+    r.getWorldPosition(footAt2);
+    footAt.add(footAt2).multiplyScalar(0.5);
+    const ax = headAt.x - footAt.x;
+    const az = headAt.z - footAt.z;
+    const len = Math.hypot(ax, az);
+    if (len < 0.2) return null;
+    const dx = ax / len;
+    const dz = az / len;
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let w0 = Infinity;
+    let w1 = -Infinity;
+    for (const b of bones) {
+      b.getWorldPosition(boneAt);
+      const px = boneAt.x - footAt.x;
+      const pz = boneAt.z - footAt.z;
+      const u = px * dx + pz * dz;
+      const w = -px * dz + pz * dx;
+      u0 = Math.min(u0, u);
+      u1 = Math.max(u1, u);
+      w0 = Math.min(w0, w);
+      w1 = Math.max(w1, w);
+    }
+    const um = (u0 + u1) / 2;
+    const wm = (w0 + w1) / 2;
+    const places: [number, number][] = [];
+    for (const b of bones) {
+      b.getWorldPosition(boneAt);
+      const px = boneAt.x - footAt.x;
+      const pz = boneAt.z - footAt.z;
+      places.push([px * dx + pz * dz - um, -px * dz + pz * dx - wm]);
+    }
+    return {
+      x: footAt.x + dx * um - dz * wm,
+      z: footAt.z + dz * um + dx * wm,
+      dx,
+      dz,
+      bones: places,
+    };
+  };
+  /** The ground ring's oval round a downed body as drawn (#397 rule 2); null with none drawn. */
+  const downedOval = (id: number): GroundOval | null => {
+    const body = downedBody(id);
+    if (!body) return null;
+    const { along, across } = ringAxes(body);
+    const y = groundAt(body.x, body.z);
+    return {
+      x: body.x,
+      y: Number.isFinite(y) ? y : 0,
+      z: body.z,
+      dx: body.dx,
+      dz: body.dz,
+      along,
+      across,
+    };
   };
   // A revive prompt's target, moved onto the drawn chest (#397 must 1), and its covers.
   const downedBounds: TargetBounds = { x: 0, y: 0, z: 0, radius: 0, height: 0 };
@@ -492,6 +580,47 @@ export function createGameScene({
     // chest cut off by the edge or covered by someone standing, Use names them, with no tail.
     let downedUnseen = false;
     const aimed = interactionStore.getState().prompt?.target ?? null;
+    // The ring round a downed teammate surrounds their drawn body (#397 rule 2): an oval fitted to
+    // it, while the tag still points at the chest.
+    let ringBounds: (TargetBounds & { oval?: TargetOval }) | null = null;
+    // With that oval running under the controls (a body lying by the stick), no ring at all: a
+    // ring hugging the stick reads as a second one (#296 round 12 review), and the body's outline
+    // marks it.
+    let ringUnderControls = false;
+    if (bounds && aimed?.kind === 'DOWNED_PLAYER') {
+      const body = downedBody(aimed.id);
+      const ground = downedOval(aimed.id);
+      if (body && ground) {
+        const { along, across } = ground;
+        const view = { left: 0, top: 0, right: width, bottom: height };
+        const clear = ringClearShare(
+          camera.camera,
+          ground,
+          view,
+          touchButtonBoxes(),
+          width,
+          height,
+          [],
+          ground,
+        );
+        ringUnderControls = clear < RING_CLEAR_MIN;
+        const oval = {
+          dx: body.dx,
+          dz: body.dz,
+          along: along - RING_OUT,
+          across: across - RING_OUT,
+        };
+        ringBounds = {
+          ...bounds,
+          x: body.x,
+          z: body.z,
+          // Its drawn box (`projectRing`) as the circle round the oval.
+          radius: Math.max(oval.along, oval.across),
+          shape: undefined,
+          oval,
+        };
+      }
+    }
     if (bounds && aimed?.kind === 'DOWNED_PLAYER') {
       const chest = downedChest(aimed.id);
       if (chest) {
@@ -523,7 +652,7 @@ export function createGameScene({
       keepClear: [...touchButtonBoxes(), ...hudCardBoxes()],
       player,
       safe: safeInsets(),
-      ring: rect && bounds ? projectRing(bounds, width, height) : null,
+      ring: rect && bounds ? projectRing(ringBounds ?? bounds, width, height) : null,
     };
     const ringOverPlayer = ringMeetsPlayer(layout.ring, player);
     const spot = placeTag(rect, layout, tagSize(), tagKind);
@@ -536,11 +665,17 @@ export function createGameScene({
     );
     heldTarget = target;
     const held = holdTag(tagHold, spot, newTarget, performance.now());
-    const ringDrawn = Boolean(rect && bounds);
+    const ringDrawn = Boolean(rect && bounds) && !ringUnderControls;
     // A character the camera has faded (#397): Use names them, no tag over the see-through body.
     // A craft's id names its job, not an entity.
     const body = target && target.kind !== 'CRAFT' ? views.get(target.id)?.character : undefined;
-    const shown = tagForSeen(held, ringDrawn, (body?.opacity ?? 1) < SEEN_OPACITY || downedUnseen);
+    // A downed teammate is named by REVIVE itself and the row at the top (#397 rule 2): no tag over
+    // the body as well (three names for one teammate).
+    const shown = tagForSeen(
+      held,
+      ringDrawn,
+      (body?.opacity ?? 1) < SEEN_OPACITY || downedUnseen || target?.kind === 'DOWNED_PLAYER',
+    );
     setTagSpot(shown.spot, shown.nameOnUse);
     // The name on Use with its thing out of the picture: which way it lies (must 8).
     setUseWhere(
@@ -551,7 +686,7 @@ export function createGameScene({
     setPlayerBox(player);
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
-    marker?.update(ringDrawn ? bounds : null, performance.now(), ringOverPlayer);
+    marker?.update(ringDrawn ? (ringBounds ?? bounds) : null, performance.now(), ringOverPlayer);
     // #397 blind review, rule 2: edge markers keep their 24 px from this ring and name card.
     useBoxes = [];
     const r = layout.ring;
@@ -1151,9 +1286,15 @@ export function createGameScene({
       // Downed teammates close by: a ring on the ground round the chest, in the HUD's pink.
       const paint = (hex: string) => sceneColorForScreen(hex, look0.look.post);
       downedPink = paint(DOWNED_COLOR);
-      downedRings = new DownedGroundRings(scene, { groundAt, paint, color: DOWNED_COLOR });
+      downedRings = new DownedGroundRings(scene, {
+        groundAt,
+        paint,
+        color: DOWNED_COLOR,
+        bodyOf: downedBody,
+      });
       pings?.setAnchor(downedChest);
-      // A body faded below half (a revivable one rests at 0.88) is not ringed or outlined
+      pings?.setOval(downedOval);
+      // A body faded below half (a revivable one stays solid) is not ringed or outlined
       // (#397 blind review): a glass outline alone, or a ring round empty ground, reads as a bug.
       pings?.setSeen((id) => (views.get(id)?.character?.opacity ?? 1) >= SEEN_OPACITY);
       // The characters standing, drawn where they are this frame: a rescue marker's stem never
@@ -1437,6 +1578,16 @@ export function createGameScene({
             look: () =>
               input ? { yaw: input.state.look.yaw, pitch: input.state.look.pitch } : null,
             // Where a fighter's body is drawn (its hips), for review captures of a fallen body.
+            /** The downed body as the ring round it takes it (#397 rule 2). */
+            drawnBody: (id: EntityId) => downedBody(id),
+            bones: (id: EntityId) => {
+              const out: Record<string, number[]> = {};
+              views.get(id)?.character?.body.traverse((o) => {
+                if ((o as { isBone?: boolean }).isBone || /Head|Foot|Hips|Chest/.test(o.name))
+                  out[`${o.name}:${o.type}`] = o.getWorldPosition(new Vector3()).toArray();
+              });
+              return out;
+            },
             bodyAt: (id: EntityId) => {
               const hips = views.get(id)?.character?.body.getObjectByName('Hips');
               return hips ? hips.getWorldPosition(new Vector3()).toArray() : null;

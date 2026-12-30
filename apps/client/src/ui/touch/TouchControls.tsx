@@ -30,6 +30,7 @@ import {
   handIcon,
   stickHome,
   nameBesideUseWidth,
+  placeReviveName,
   placeUseName,
   TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
@@ -231,7 +232,10 @@ export function TouchOverlay() {
   // #296 round 6: when the prompt ends, the name stays a moment, fading with the tag and ring.
   // Out of the picture, which way it lies (#397 must 8: no "Camp fire" with no fire in view).
   const where = useUseWhere();
-  const useNameNow = useNameText(promptName, nameOnUse && !channeling, where);
+  // A teammate to revive is named on the button itself (#397 rule 2): never beside it, where room
+  // ran out upright and the name went.
+  const useNameNow = useNameText(promptName, nameOnUse && !channeling && !reviving, where);
+  const reviveName = reviving ? promptName : null;
   const leavingName = useLeavingName(useNameNow, promptName === null);
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
@@ -505,6 +509,10 @@ export function TouchOverlay() {
               size={corner ? Math.round(size * CORNER_GLYPH) : smallGlyphSize(icon)}
             />
             <span className={styles.caption}>{label}</span>
+            {use && reviveName && (
+              // #397 rule 2: lit REVIVE always says whom, as its second line, on its rim.
+              <ReviveName>{reviveName}</ReviveName>
+            )}
             {use && channel && <UseProgress channel={channel} now={performance.now()} />}
             {CANT_BY_BUTTON[def.id] !== undefined && (
               <span className={styles.tiredWord} aria-hidden="true">
@@ -598,6 +606,47 @@ const STEM_SELECTOR = ['stem', 'badge']
   .map((p) => `[data-ping-type="status.downed"][data-mode="stem"] [data-part="${p}"]`)
   .join(', ');
 const STEM_CLEAR = 6;
+
+/**
+ * The teammate a lit REVIVE is for (#397 rule 2), directly by the button where no other control
+ * is (`placeReviveName`), measured each frame: the controls round Use change with the fight.
+ */
+function ReviveName({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const button = el?.parentElement;
+    if (!el || !button) return;
+    let raf = 0;
+    let last = '';
+    const place = () => {
+      raf = requestAnimationFrame(place);
+      const b = button.getBoundingClientRect();
+      const others = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-touch-button][data-visible="true"]'),
+      )
+        .filter((o) => o !== button)
+        .map((o) => o.getBoundingClientRect());
+      const at = placeReviveName(b, { width: el.offsetWidth, height: el.offsetHeight }, others, {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+      const key = `${at.place} ${Math.round(at.box.left - b.left)} ${Math.round(at.box.top - b.top)}`;
+      if (key === last) return;
+      last = key;
+      el.dataset.place = at.place;
+      el.style.left = `${at.box.left - b.left}px`;
+      el.style.top = `${at.box.top - b.top}px`;
+    };
+    place();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return (
+    <span ref={ref} className={styles.reviveName} data-testid="touch-revive-name">
+      {children}
+    </span>
+  );
+}
 
 function UseName({
   children,

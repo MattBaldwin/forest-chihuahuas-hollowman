@@ -510,6 +510,20 @@ interface Marker {
 /** How a `ground` form is drawn (see the file's comment). */
 export type GroundLook = 'ring' | 'outline';
 
+/**
+ * A ground ring as an oval round a downed body (#397 rule 2): its centre, the unit direction of
+ * its long axis on the ground, and its two half axes, m.
+ */
+export interface GroundOval {
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dz: number;
+  along: number;
+  across: number;
+}
+
 /** A ground ring the 3D scene draws this frame (`PingMarkerLayer.grounds`). */
 export interface GroundRingSpec {
   /** The downed entity. */
@@ -612,6 +626,11 @@ export class PingMarkerLayer {
    * the drawn body). Null, or unset: its ground point.
    */
   anchor: (entityId: number) => Vec3 | null = () => null;
+  /**
+   * The ground ring's oval round a downed body as drawn (#397 rule 2: it surrounds the body), set
+   * by the scene. Null, or unset: the round ring at `anchor`.
+   */
+  oval: (entityId: number) => GroundOval | null = () => null;
   /**
    * Whether a downed teammate's body is drawn plainly enough to ring and outline (#397 blind
    * review: faded for the camera, only its outline showed, like glass, a ring round empty
@@ -1079,7 +1098,8 @@ export class PingMarkerLayer {
     // their ground ring in the frame, the edge form, aimed at them.
     if (mode === 'ground') {
       const c = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? ping;
-      const inFrame = ringClearShare(camera, c, view, [], width, height);
+      const oval = ping.entityId !== null ? this.oval(ping.entityId) : null;
+      const inFrame = ringClearShare(camera, c, view, [], width, height, [], oval);
       const back = m.mode === 'edge' ? RING_CLEAR_HYSTERESIS : 0;
       if (inFrame < RING_IN_FRAME_MIN + back) mode = 'edge';
     }
@@ -1114,8 +1134,9 @@ export class PingMarkerLayer {
       const c = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? ping;
       // Clear of the controls (a ring hugging the stick reads as a second one), and clear of the
       // controls and the player's own box together.
-      const ofControls = ringClearShare(camera, c, view, controls, width, height);
-      const clear = ringClearShare(camera, c, view, controls, width, height, me ? [me] : []);
+      const oval = ping.entityId !== null ? this.oval(ping.entityId) : null;
+      const ofControls = ringClearShare(camera, c, view, controls, width, height, [], oval);
+      const clear = ringClearShare(camera, c, view, controls, width, height, me ? [me] : [], oval);
       const back = m.groundLook === 'outline' ? RING_CLEAR_HYSTERESIS : 0;
       const look: GroundLook =
         ofControls < RING_CLEAR_MIN + back || clear < RING_CLEAR_ANY + back ? 'outline' : 'ring';
@@ -1809,13 +1830,24 @@ export function ringClearShare(
   width: number,
   height: number,
   others: readonly ScreenBox[] = [],
+  oval: GroundOval | null = null,
 ): number {
   let clear = 0;
   for (let i = 0; i < CLEAR_SAMPLES; i++) {
     const a = (i / CLEAR_SAMPLES) * Math.PI * 2;
-    round
-      .set(c.x + Math.cos(a) * GROUND_RING_RADIUS, c.y, c.z + Math.sin(a) * GROUND_RING_RADIUS)
-      .project(camera);
+    if (oval) {
+      // Round the oval instead (#397 rule 2), in its own frame.
+      const u = Math.cos(a) * oval.along;
+      const w = Math.sin(a) * oval.across;
+      round.set(oval.x + oval.dx * u - oval.dz * w, oval.y, oval.z + oval.dz * u + oval.dx * w);
+    } else {
+      round.set(
+        c.x + Math.cos(a) * GROUND_RING_RADIUS,
+        c.y,
+        c.z + Math.sin(a) * GROUND_RING_RADIUS,
+      );
+    }
+    round.project(camera);
     if (round.z > 1) continue;
     const x = (round.x + 1) * 0.5 * width;
     const y = (1 - round.y) * 0.5 * height;

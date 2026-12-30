@@ -6,6 +6,7 @@ import { statusMarkers } from '../scenes/downed/status-markers';
 import {
   PingMarkerLayer,
   type EdgeInsets,
+  type GroundOval,
   type GroundRingSpec,
   type ScreenBox,
 } from './ping-markers';
@@ -84,6 +85,11 @@ export class ScenePings {
   /** Where a downed teammate's ground ring is centred (under their drawn chest). */
   setAnchor(anchor: (entityId: number) => Vec3 | null): void {
     this.status.anchor = anchor;
+  }
+
+  /** The oval a downed teammate's ground ring takes round their drawn body (#397 rule 2). */
+  setOval(oval: (entityId: number) => GroundOval | null): void {
+    this.status.oval = oval;
   }
 
   /** Whether a downed teammate's body is drawn plainly (not faded for the camera, #397). */

@@ -61,6 +61,18 @@ export function layUnderBodies(material: MeshBasicMaterial): void {
   material.blendDstAlpha = OneFactor;
 }
 
+/**
+ * An oval ring instead of a round one (#397 rule 2: round a downed teammate the ring surrounds
+ * the drawn body): its long axis's unit direction on the ground, and the body's half reach along
+ * and across it, m (the band lies `RING_OUT` outside, as round a radius).
+ */
+export interface TargetOval {
+  dx: number;
+  dz: number;
+  along: number;
+  across: number;
+}
+
 export interface TargetMarker {
   readonly mesh: Mesh;
   /**
@@ -70,7 +82,7 @@ export interface TargetMarker {
    * `quiet`: in a fight, a fainter ring and no copy drawn through (#397 blind review, rule 1).
    */
   update(
-    target: { x: number; z: number; radius: number } | null,
+    target: { x: number; z: number; radius: number; oval?: TargetOval | undefined } | null,
     now?: number,
     overPlayer?: boolean,
     quiet?: boolean,
@@ -171,6 +183,15 @@ export function nearArc(toCamera: number, segments: number): { first: number; co
   return { first: Math.round(from / per) % segments, count: Math.round((2 * span) / per) };
 }
 
+const sameOval = (a: TargetOval | undefined, b: TargetOval | undefined): boolean =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    Math.abs(a.along - b.along) < STILL &&
+    Math.abs(a.across - b.across) < STILL &&
+    Math.abs(a.dx - b.dx) < STILL &&
+    Math.abs(a.dz - b.dz) < STILL);
+
 export function createTargetMarker(
   groundAt: (x: number, z: number) => number,
   color: ColorRepresentation = 0xffffff,
@@ -240,10 +261,13 @@ export function createTargetMarker(
   mesh.add(over);
   over.onBeforeRender = (_renderer, _scene, camera) => {
     if (!last) return;
-    const toCamera = Math.atan2(
-      camera.matrixWorld.elements[14]! - last.z,
-      camera.matrixWorld.elements[12]! - last.x,
-    );
+    const cx = camera.matrixWorld.elements[12]! - last.x;
+    const cz = camera.matrixWorld.elements[14]! - last.z;
+    // On an oval, the angle round it in its own frame (segment i lies at angle 2πi/n there).
+    const o = last.oval;
+    const toCamera = o
+      ? Math.atan2((cx * -o.dz + cz * o.dx) / o.across, (cx * o.dx + cz * o.dz) / o.along)
+      : Math.atan2(cz, cx);
     const arc = nearArc(toCamera, SEGMENTS);
     throughGeometry.setDrawRange(arc.first * perSegment, arc.count * perSegment);
   };
@@ -257,7 +281,7 @@ export function createTargetMarker(
     material.opacity = o;
     through.opacity = o * THROUGH_SHARE;
   };
-  let last: { x: number; z: number; radius: number } | null = null;
+  let last: { x: number; z: number; radius: number; oval?: TargetOval | undefined } | null = null;
   let fadeFrom: number | null = null;
   // How far in the ring has faded (0 to 1), and when that was last moved.
   let shown = 0;
@@ -295,20 +319,31 @@ export function createTargetMarker(
         last &&
         Math.abs(last.x - target.x) < STILL &&
         Math.abs(last.z - target.z) < STILL &&
-        Math.abs(last.radius - target.radius) < STILL
+        Math.abs(last.radius - target.radius) < STILL &&
+        sameOval(last.oval, target.oval)
       )
         return;
-      last = { x: target.x, z: target.z, radius: target.radius };
+      last = { x: target.x, z: target.z, radius: target.radius, oval: target.oval };
       const mid = target.radius + OUT;
+      const o = target.oval;
       const arr = position.array as Float32Array;
       for (let i = 0; i < SEGMENTS; i++) {
         const a = (i / SEGMENTS) * Math.PI * 2;
         const c = Math.cos(a);
         const s = Math.sin(a);
         for (let k = 0; k < K; k++) {
-          const r = mid + LOOPS[k]!.at;
-          const x = target.x + c * r;
-          const z = target.z + s * r;
+          const at = LOOPS[k]!.at;
+          let x: number;
+          let z: number;
+          if (o) {
+            const u = c * (o.along + OUT + at);
+            const w = s * (o.across + OUT + at);
+            x = target.x + o.dx * u - o.dz * w;
+            z = target.z + o.dz * u + o.dx * w;
+          } else {
+            x = target.x + c * (mid + at);
+            z = target.z + s * (mid + at);
+          }
           const y = groundAt(x, z);
           const v = (i * K + k) * 3;
           arr[v] = x;

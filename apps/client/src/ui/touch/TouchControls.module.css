@@ -268,6 +268,27 @@
   text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
 }
 
+/* #397 rule 2: the teammate a lit REVIVE is for, directly by the button where no other control
+   is (placed each frame by `ReviveName`), whole (never cut). */
+.reviveName {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--hud-panel-bg);
+  border: 1.25px solid rgb(255 196 92 / 75%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 15px;
+  white-space: nowrap;
+  color: var(--color-ink);
+  pointer-events: none;
+}
+
 /* The object's name with Use when no tag fits close to it (#296 round 4): a small panel on the
    side towards the middle of the screen, level with the button, so it covers neither the arc nor
    the target. #296 round 5 review: one style for the name, wherever it is: the same font, size,
