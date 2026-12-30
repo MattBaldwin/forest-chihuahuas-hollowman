@@ -138,6 +138,24 @@ interface CaptureCamera {
 const yieldToMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /**
+ * Until the browser has painted a frame, so the step just marked shows on the loading screen
+ * before the next long step starts (#388): yielding alone lets the load run on without a paint.
+ * Two animation frames, as the first runs before the paint and the second after it. A hidden tab
+ * runs no frames, so it waits at most `most` ms.
+ */
+const painted = (most = 60) =>
+  new Promise<void>((resolve) => {
+    if (typeof requestAnimationFrame !== 'function') return resolve();
+    const timer = setTimeout(resolve, most);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        clearTimeout(timer);
+        resolve();
+      }),
+    );
+  });
+
+/**
  * A review capture's cue to hold the game (`__FCH_HOLD_ON__`, debug builds only): when a combat
  * stat rises above `above`, or fighter `bled` has bled more than `above` times.
  */
@@ -450,6 +468,7 @@ export function createGameScene({
       } = await (early?.seed === seed ? early.world : loadClientWorld(seed));
       provideTexturePixels(textures);
       gameLoadMark('worldgen');
+      await painted();
       const staticWorld = worldColliders(worldData);
       // The camera collides with its own world, built here behind the loading screen: the same
       // static data without the tree trunks, which it passes through (#277, ADR 0060).
@@ -648,6 +667,7 @@ export function createGameScene({
       fire = lighting.addFire({ x: 0, y: groundY + 1.0, z: 0 }, atmosphere.look.fire.radius);
       atmosphere.setFire({ x: 0, y: groundY, z: 0 }, fire.radius, 1);
       gameLoadMark('scenery');
+      await painted();
       await step();
 
       holdsAssets = true;

@@ -150,7 +150,7 @@ async function boot(): Promise<void> {
     SCENE_FACTORIES,
   );
   scenes.onChange(({ id, pointer, params }) =>
-    store.setState({ scene: id, pointer, sceneParams: params, loading: false }),
+    store.setState({ scene: id, pointer, sceneParams: params, loading: false, loadingTo: null }),
   );
   store.setState({
     goTo: (scene, sceneParams) => {
@@ -158,7 +158,7 @@ async function boot(): Promise<void> {
         toMenu(MULTIPLAYER_UNAVAILABLE);
         return;
       }
-      store.setState({ loading: true });
+      store.setState({ loading: true, loadingTo: scene });
       // The lobby owns /join/{CODE} (#20), also while its player is in the character builder;
       // every other scene lives at /.
       const inLobby =
@@ -191,7 +191,7 @@ async function boot(): Promise<void> {
     // Starts the moment the gate is passed: at once if this browser confirmed 18+ before.
     void ageGatePassed.then(() => {
       bench.start();
-      store.setState({ loading: true });
+      store.setState({ loading: true, loadingTo: 'GAME' });
       scenes
         .goTo('GAME', { mode: 'SINGLE_PLAYER', displayName: 'Bench' })
         .catch((error: unknown) => bench.fail(error));
