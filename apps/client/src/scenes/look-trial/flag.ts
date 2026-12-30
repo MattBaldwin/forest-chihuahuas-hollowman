@@ -38,7 +38,11 @@ export const nearFirst = (search = pageSearch()): boolean =>
 export const farTrees = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('trees') === 'far';
 
-/** `&shoulder=over`: the camera goes over to the other shoulder for a trunk that comes too near. */
+/**
+ * `&shoulder=over`: the camera keeps its distance, swings round the player for a trunk and looks
+ * over tents, and a tree that would hide them goes before it does. Without it the camera comes in
+ * for whatever stands in the way (`BlockCollider`), and a tree only goes at the lens (`LastResort`).
+ */
 export const overShoulder = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('shoulder') === 'over';
 

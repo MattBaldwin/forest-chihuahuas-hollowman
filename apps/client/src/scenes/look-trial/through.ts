@@ -16,11 +16,14 @@ import {
   SrcAlphaFactor,
   ZeroFactor,
 } from 'three';
-import { FOOT_SWAP } from './material';
+import { GONE_SWAP } from './material';
 import type { Scatter } from './scatter';
 
 /** Over everything solid, the sky too (10), and under what is see-through by itself. */
 const ORDER = 20;
+
+/** How much of the wood is left when the last leaf goes. */
+const SOONER = 0.3;
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
@@ -35,8 +38,6 @@ export interface Seen {
 interface Part {
   depth: InstancedMesh;
   color: InstancedMesh;
-  /** Its foot, which stays. */
-  foot: InstancedMesh | null;
 }
 interface Ghost {
   parts: Part[];
@@ -45,10 +46,11 @@ interface Ghost {
 }
 
 /**
- * A tree between the camera and the player fades as one thing: trunk, boughs and leaves alike.
+ * A tree between the camera and the player: it fades as one thing, trunk, boughs and leaves alike.
  * The forest leaves it out (`ltOpen`), and here it is drawn once more by itself. Its depth goes
- * first, so nothing of it shows through itself; then its colour is mixed with the picture behind it
- * by one constant of the blend state. The shaders know nothing of it, so there is no program more.
+ * first, so nothing of it shows through itself; then its colour is mixed with the picture behind
+ * it: leaves by one constant of the blend state, wood from its outline inwards. Both are drawn with
+ * the forest's own programs.
  */
 export class Through {
   readonly root = new Group();
@@ -74,23 +76,26 @@ export class Through {
         if (!g) this.ghosts.set(key, (g = { parts: this.copy(s), keep: 1, used: true }));
         g.used = true;
         g.keep = s.keep;
-        for (const { depth, color, foot } of g.parts) {
-          if (foot) [foot.visible, foot.renderOrder] = [true, ORDER + 2 * i + 1.5];
-          color.visible = s.keep > 0;
+        for (const { depth, color } of g.parts) {
+          if (color.userData.outline) gone(color, GONE_SWAP + 1 - s.keep);
+          const there = s.keep > 0;
+          color.visible = there;
           depth.visible = true;
           // Gone, it writes nothing, but it still goes first: see `part`.
-          depth.geometry.setDrawRange(0, s.keep > 0 ? Infinity : 0);
+          depth.geometry.setDrawRange(0, there ? Infinity : 0);
           depth.renderOrder = ORDER + 2 * i;
           color.renderOrder = ORDER + 2 * i + 1;
-          // Light mixes, not what the eye makes of it: bright canvas shows through dark bark early.
-          color.userData.keep = 1 - (1 - smooth(s.keep)) ** 1.4;
+          // The leaves are gone a little before the wood: where a trunk stood before them, they
+          // would end in a straight line. Light mixes, not what the eye makes of it, so they start
+          // to go gently: bright canvas shows through dark leaves early.
+          color.userData.keep =
+            1 - (1 - smooth(Math.max(0, (s.keep - SOONER) / (1 - SOONER)))) ** 1.4;
         }
       });
     for (const [key, g] of this.ghosts) {
       if (g.used) continue;
       for (const p of g.parts) {
         p.depth.visible = p.color.visible = false;
-        if (p.foot) p.foot.visible = false;
         const { geometry } = p.color.userData as { geometry: BufferGeometry };
         this.spare.set(geometry, [...(this.spare.get(geometry) ?? []), p]);
       }
@@ -111,11 +116,11 @@ export class Through {
   }
 
   private part(geometry: BufferGeometry, material: Material): Part {
-    const shape = (swap: number) => {
+    const shape = () => {
       const own = geometry.clone();
       for (const [name, a] of Object.entries(geometry.attributes)) own.setAttribute(name, a);
       own.setIndex(geometry.getIndex());
-      own.setAttribute('aSwap', new InstancedBufferAttribute(new Float32Array([swap]), 1));
+      own.setAttribute('aSwap', new InstancedBufferAttribute(new Float32Array(1), 1));
       return own;
     };
     const m = whole(material);
@@ -127,39 +132,39 @@ export class Through {
       this.root.add(o);
       return o;
     };
-    const own = shape(0);
-    const [depth, color] = [mesh(own), mesh(own)];
+    const [depth, color] = [mesh(shape()), mesh(shape())];
     depth.instanceMatrix = color.instanceMatrix;
     depth.instanceColor = color.instanceColor;
     color.userData.geometry = geometry;
+    const outline = !!(material.userData as { outline?: boolean }).outline;
+    color.userData.outline = outline;
     // One material for all, set for each right before it draws. Its program is only ever chosen
     // with the first, which looks like any solid thing: so it is the forest's own.
     depth.onBeforeRender = () => {
       m.blending = NormalBlending;
       m.colorWrite = false;
+      m.alphaToCoverage = material.alphaToCoverage;
       m.depthFunc = LessEqualDepth;
     };
     color.onBeforeRender = () => {
       m.blending = CustomBlending;
-      m.blendSrc = ConstantAlphaFactor;
-      m.blendDst = OneMinusConstantAlphaFactor;
+      m.blendSrc = outline ? SrcAlphaFactor : ConstantAlphaFactor;
+      m.blendDst = outline ? OneMinusSrcAlphaFactor : OneMinusConstantAlphaFactor;
       m.blendAlpha = color.userData.keep as number;
       m.colorWrite = true;
+      // Its depth has the leaves' edges already.
+      m.alphaToCoverage = false;
       m.depthFunc = EqualDepth;
     };
-    const foot = material.userData.wood ? mesh(shape(FOOT_SWAP)) : null;
-    if (foot) {
-      [foot.instanceMatrix, foot.instanceColor] = [depth.instanceMatrix, depth.instanceColor];
-      foot.onBeforeRender = () => {
-        m.blending = CustomBlending;
-        m.blendSrc = SrcAlphaFactor;
-        m.blendDst = OneMinusSrcAlphaFactor;
-        m.colorWrite = true;
-        m.depthFunc = LessEqualDepth;
-      };
-    }
-    return { depth, color, foot };
+    return { depth, color };
   }
+}
+
+function gone(mesh: InstancedMesh, swap: number): void {
+  const a = mesh.geometry.getAttribute('aSwap') as InstancedBufferAttribute;
+  if (a.getX(0) === Math.fround(swap)) return;
+  a.setX(0, swap);
+  a.needsUpdate = true;
 }
 
 const wholes = new WeakMap<Material, Material>();

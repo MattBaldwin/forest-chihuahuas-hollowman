@@ -222,7 +222,7 @@ ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.opens && !o.leaves ? ' attribute vec2 aCard;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; attribute vec2 aCard;' : ''}
 ${o.leaves ? CLEAR : ''}${o.leaves || o.opens ? BOUGH : ''}
-${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}${o.opens && !o.leaves ? 'varying float vLtRise;' : ''}
+${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${o.melts ? 'attribute float aHold;' : ''}
 attribute float aSwap; varying float vLtSwap;
 ${TURNING}
@@ -259,7 +259,7 @@ ${
 vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
 vLtNormal = normalize( mat3( ltModel ) * objectNormal );
 ${o.mossEdge ? 'vLtMossy = fract( sin( dot( ltModel[ 3 ].xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );' : ''}
-${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}${o.opens && !o.leaves ? 'vLtRise = aWind > 0.0 ? 9.0 : position.y * length( ltModel[ 1 ].xyz ); // no boughs in its foot' : ''}
+${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}
 ${
   // A hollow in its side goes with it.
   o.opens
@@ -911,12 +911,20 @@ const EDGEWISE = /* glsl */ `
 vec2 ltTight = vec2( length( vec2( dFdx( vLtLeaf.x ), dFdy( vLtLeaf.x ) ) ), length( vec2( dFdx( vLtLeaf.y ), dFdy( vLtLeaf.y ) ) ) );
 if ( vLtLeaf.x > 0.5 && vLtLeaf.y < 0.5 ) diffuseColor.a *= 1.0 - smoothstep( 3.2, 5.2, ltTight.y / max( ltTight.x, 1e-6 ) );`;
 
-/** How `aSwap` marks the foot of a tree that has faded: it stays, and grows clear upwards (`Through`). */
-export const FOOT_SWAP = 9;
-const FOOT = /* glsl */ `
-if ( vLtSwap > 5.0 ) {
-  gl_FragColor.a = 1.0 - smoothstep( 0.35, 1.05, vLtRise );
-  if ( gl_FragColor.a < 0.02 ) discard;
+/** `aSwap` marks a tree that is going (`Through`) with this, plus how far it is gone (0..1). */
+export const GONE_SWAP = 7;
+/** Over how much of the way from a trunk's outline to its middle it thins out. */
+const SOFT = 0.65;
+/**
+ * A trunk goes from its outline inwards: thinned evenly it would be a strip of glass between two
+ * straight lines. What faces the lens is the last to go.
+ */
+const GOES = /* glsl */ `
+if ( vLtSwap > 6.5 ) {
+  float ltGone = vLtSwap - ${GONE_SWAP.toFixed(1)};
+  float ltFaces = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+  float ltFrom = ltGone * ${(1 + SOFT).toFixed(2)};
+  gl_FragColor.a = smoothstep( ltFrom - ${SOFT.toFixed(2)}, ltFrom, ltFaces ) * ( 1.0 - ltGone * ltGone );
 }`;
 
 /** Extra patches one surface needs (the ground's painted blend). */
@@ -984,7 +992,7 @@ ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 varying float vLtSwap;
 ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
-${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}${o.opens && !o.leaves ? 'varying float vLtRise;' : ''}
+${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${PATCHES}
 uniform sampler2D ltDetail; uniform vec3 ltMoss; uniform float ltPale;${o.leaves ? ' uniform float ltThin;' : ''}
 ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
@@ -1021,7 +1029,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
             ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
           '#include <opaque_fragment>' +
-          (o.opens && !o.leaves ? FOOT : ''),
+          (o.opens && !o.leaves ? GOES : ''),
       );
   };
   const key = JSON.stringify([
@@ -1050,6 +1058,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
   // Characters clone their materials to tint them; the trial's keep their own colours.
   m.clone = (() => m) as typeof m.clone;
   m.customProgramCacheKey = () => `look-trial|${key}`;
+  m.userData.outline = !!o.opens && !o.leaves;
   // For a copy of what the forest leaves out (`Through`): the same, but nothing is ever gone.
   if (o.opens || o.leaves)
     m.userData.whole = () => {
@@ -1061,7 +1070,6 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
       };
       return copy;
     };
-  if (o.opens && !o.leaves) m.userData.wood = true;
   return m;
 }
 
