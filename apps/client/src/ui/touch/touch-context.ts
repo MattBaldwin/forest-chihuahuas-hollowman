@@ -11,6 +11,7 @@ import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
 import { tagStore } from '../../state/tag-store';
 import { fuelAction, useOffered } from '../../camera/use-in-view';
+import { fightUse } from '../../camera/fight-quiet';
 import { gameContent } from '../../content';
 import {
   DEFAULT_ASSIST,
@@ -178,6 +179,15 @@ export function selectDowned(s: ClientGameState): boolean {
   return Boolean(s.entities[s.localEntityId]?.player?.downed);
 }
 
+/**
+ * Whether the prompt in reach is held back for the fight (#397 rule 3, `fightUse`): Use shows
+ * neither it nor its glyph, lit or grey, and the scene draws no ring for it.
+ */
+export function useFightHeld(threat: boolean): boolean {
+  const held = useInteractionState((s) => s.prompt !== null && !fightUse(s.prompt));
+  return threat && held;
+}
+
 export function useTouchContext(): TouchContext {
   const prompt = useInteractionState((s) => s.prompt !== null);
   const channel = useInteractionState((s) => s.channel !== null);
@@ -196,7 +206,9 @@ export function useTouchContext(): TouchContext {
   // going (by the kind of action: the supervisor, Feed with the fire behind you).
   const outOfView = useStore(tagStore, (st) => st.useOutOfView);
   const fuel = useInteractionState((s) => fuelAction(s.prompt?.act));
+  // #397 rule 3: in a fight only a revive and your own pack (and, asked, the fire) light Use.
+  const fightHeld = useFightHeld(threat);
   if (down) return { interact: false, armed: false, threat: false, down: true };
-  const offered = useOffered(prompt, threat, outOfView, reviving || fuel);
+  const offered = useOffered(prompt, threat, outOfView, reviving || fuel) && !fightHeld;
   return { interact: offered || channel, armed, threat, reviveCalm: reviving && !foeClose };
 }

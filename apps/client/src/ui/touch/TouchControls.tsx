@@ -48,7 +48,7 @@ import { playerBox, useNameOnUse, useUseWhere } from '../../state/tag-store';
 import { OFF_VIEW_WORDS, type OffView } from '../../camera/off-view-words';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
-import { CANT, selectUnaffordable, useTouchContext } from './touch-context';
+import { CANT, selectUnaffordable, useFightHeld, useTouchContext } from './touch-context';
 import { TiredWord, TIRED_WORD_MS } from './tired-word';
 import { UseProgress } from './UseProgress';
 import { useGameState } from '../../state/game-store';
@@ -219,10 +219,12 @@ export function TouchOverlay() {
   const day = useGameState((s) => s.phase === 'DAY');
   const tired = useRef(new TiredWord());
   useEffect(() => tired.current.afford(cant), [cant]);
+  // #397 rule 3: a prompt held back for the fight is not on Use at all (no GATHER, lit or grey).
+  const fightHeld = useFightHeld(ctx.threat);
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
   const promptForm = useInteractionState((s) => s.prompt?.nodeForm);
-  const promptName = useInteractionState((s) => s.prompt?.name ?? null);
+  const promptName = useInteractionState((s) => (fightHeld ? null : (s.prompt?.name ?? null)));
   // A teammate to revive: their name on one line, clear of their marker's stem (#397 point B).
   const reviving = useInteractionState((s) => s.prompt?.target.kind === 'DOWNED_PLAYER');
   // Something in the main hand (#397: with nothing, Attack shows a fist).
@@ -466,10 +468,10 @@ export function TouchOverlay() {
         const use = def.id === 'interact';
         // Use carries what it will do (#296 round 3): amber with the verb and its glyph when
         // something is in reach, its quiet state when nothing is.
-        const ready = use && (channeling || promptVerb !== null);
-        const label = use && channeling ? 'Stop' : use && promptVerb ? promptVerb : def.label;
-        const icon =
-          use && promptVerb ? useIcon(promptKind, promptForm) : handIcon(def.icon, mainHand);
+        const verb = fightHeld ? null : promptVerb;
+        const ready = use && (channeling || verb !== null);
+        const label = use && channeling ? 'Stop' : use && verb ? verb : def.label;
+        const icon = use && verb ? useIcon(promptKind, promptForm) : handIcon(def.icon, mainHand);
         return (
           <div
             key={def.id}

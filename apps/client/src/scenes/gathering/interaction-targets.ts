@@ -83,6 +83,8 @@ export interface PackLook {
   z: number;
   /** "Your pack", "Ana's pack". */
   name: string;
+  /** The local player's own pack (#397 rule 3). */
+  mine?: boolean;
 }
 
 /** How big a container is, for reach (as the sim's, #37). */
@@ -388,7 +390,7 @@ export class InteractionTargets {
         const p = look.packs?.find((x) => x.id === id);
         if (!p) return null;
         this.setPicked(p.x, p.y ?? 0, p.z, PACK_RADIUS, PACK_HEIGHT);
-        return this.namedPrompt('PACK', p.id, 'Take', p.name);
+        return this.namedPrompt('PACK', p.id, 'Take', p.name, p.mine === true);
       }
       case 'NODE': {
         const n = this.nodes[id];
@@ -479,11 +481,12 @@ export class InteractionTargets {
     id: EntityId,
     verb: string,
     name: string,
+    own = false,
   ): PromptTarget {
-    const key = `${kind}:${id}:${name}`;
+    const key = `${kind}:${id}:${name}:${own}`;
     let prompt = this.prompts.get(key);
     if (!prompt) {
-      prompt = { target: { kind, id }, verb, name };
+      prompt = { target: { kind, id }, verb, name, ...(own ? { own } : {}) };
       this.prompts.set(key, prompt);
     }
     return prompt;

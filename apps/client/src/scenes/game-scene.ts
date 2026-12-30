@@ -150,7 +150,7 @@ import { offViewOf } from '../camera/off-view';
 import type { Vec3 } from '../comms/ping-aim';
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
-import { quietInFight } from '../camera/fight-quiet';
+import { fightUse, quietInFight } from '../camera/fight-quiet';
 import { fuelAction, inFreeView, UseViewHold } from '../camera/use-in-view';
 import { foeCovered, sightBlocked, type SightShapes } from './foe-sight';
 import {
@@ -564,7 +564,9 @@ export function createGameScene({
           : null,
       );
       setPlayerBox(player);
-      marker?.update(inView ? fightBounds : null, performance.now(), false, true);
+      // #397 rule 3: no ring for what Use does not offer in a fight.
+      const offered = fightUse(interactionStore.getState().prompt);
+      marker?.update(inView && offered ? fightBounds : null, performance.now(), false, true);
       if (DEBUG_HANDLES) {
         promptTargetOnScreen = fightRect ? { ...fightRect } : null;
         tagInput = null;
@@ -1580,14 +1582,10 @@ export function createGameScene({
             // Where a fighter's body is drawn (its hips), for review captures of a fallen body.
             /** The downed body as the ring round it takes it (#397 rule 2). */
             drawnBody: (id: EntityId) => downedBody(id),
-            bones: (id: EntityId) => {
-              const out: Record<string, number[]> = {};
-              views.get(id)?.character?.body.traverse((o) => {
-                if ((o as { isBone?: boolean }).isBone || /Head|Foot|Hips|Chest/.test(o.name))
-                  out[`${o.name}:${o.type}`] = o.getWorldPosition(new Vector3()).toArray();
-              });
-              return out;
-            },
+            /** Whether the Use ring is drawn now (#397 rule 3: none for what a fight holds back). */
+            useRing: () =>
+              Boolean(marker?.mesh.visible) &&
+              ((marker?.mesh.material as { opacity?: number } | undefined)?.opacity ?? 0) > 0,
             bodyAt: (id: EntityId) => {
               const hips = views.get(id)?.character?.body.getObjectByName('Hips');
               return hips ? hips.getWorldPosition(new Vector3()).toArray() : null;

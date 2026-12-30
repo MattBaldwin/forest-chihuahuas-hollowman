@@ -47,6 +47,8 @@ export interface PromptTarget {
   nodeForm?: string;
   /** "Gather", "Chop", "Pick up". */
   verb: string;
+  /** A pack that is the local player's own (#397 rule 3: the one thing besides a revive Use offers in a fight). */
+  own?: boolean;
   /** "Deadfall Pile". */
   name: string;
   /**

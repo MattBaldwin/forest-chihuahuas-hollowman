@@ -114,6 +114,7 @@ function packsLook(out: PackLook[]): void {
       y: pack.y,
       z: pack.z,
       name: mine ? 'Your pack' : `${pack.ownerName}’s pack`,
+      mine,
     });
   }
 }
