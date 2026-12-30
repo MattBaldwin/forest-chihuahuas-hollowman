@@ -321,6 +321,8 @@ function whereItTouches(
 export class CombatPresenter {
   /** Blows landed by the authority whose drawn weapon is still on its way (#310). */
   private readonly waiting: Waiting[] = [];
+  /** The local player's swing that the authority's newest blow of theirs is (`swingsBegun`). */
+  private blowTold = 0;
   /**
    * The hit being shown is one the weapon goes on from: on its way to the one it is aimed at, or
    * already in the next swing. Neither has landed with it, and neither stops for it.
@@ -585,7 +587,7 @@ export class CombatPresenter {
       age: 0,
       fist: new Vector3(),
       tip: new Vector3(),
-      swing: by?.swingsBegun ?? 0,
+      swing: from === this.options.localId() ? this.blowTold : (by?.swingsBegun ?? 0),
     };
     by?.weaponAt(0, w.fist);
     by?.weaponAt(1, w.tip);
@@ -636,6 +638,8 @@ export class CombatPresenter {
     // On them; or the nearest it came lies within this frame: on the next it is well past.
     // (The one it is aimed at: as it stops at them. While it goes round, it may still come.)
     const at = !striking && w.on === by.aimedAt && w.swing === by.swingsBegun;
+    // The word of it came once its blow was over, and the next was on its way: that one has yet to land.
+    if (w.on === by.aimedAt && w.swing !== by.swingsBegun) return false;
     const near =
       w.swing !== by.swingsBegun ? Infinity : by.goesRound ? BRUSHES : striking ? PASSES : Infinity;
     // (Before the blow comes down it may go by the one it is aimed at, on its way up and back: it has
@@ -683,7 +687,10 @@ export class CombatPresenter {
     const character = this.options.fighter(e.entityId)?.character;
     if (!character) return;
     const local = e.entityId === this.options.localId();
-    if (local) character.confirmSwing();
+    if (local) {
+      character.confirmSwing();
+      this.blowTold = character.swingsBegun;
+    }
     const motion = this.options.swingFor?.(e.move, e.step ?? 0);
     const strike = local ? undefined : this.options.strikeFor?.(e);
     const drawn =
