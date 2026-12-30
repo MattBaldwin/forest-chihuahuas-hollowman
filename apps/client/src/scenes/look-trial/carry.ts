@@ -24,7 +24,11 @@ interface Arm {
  */
 export class Carry extends Bone {
   private readonly arm: Arm;
+  /** 1 for the right hand, -1 for the left: which way is out. */
+  private readonly out: 1 | -1;
   private due = 0;
+  /** While something else moves the arm: those are not the hold's three touches. */
+  waits = false;
   /** How far through that it is (0 to 1), and how the arm would hang, from the shoulder, as it faces. */
   private lifted = 0;
   /** How the flashlight lies in the fist, before the hold turns it there. */
@@ -40,9 +44,10 @@ export class Carry extends Bone {
   private share = 1;
   private fresh = true;
 
-  constructor(arm: Arm) {
+  constructor(arm: Arm, side: 'L' | 'R') {
     super();
-    this.name = 'Carry';
+    this.name = `Carry.${side}`;
+    this.out = side === 'R' ? 1 : -1;
     this.arm = arm;
   }
 
@@ -61,14 +66,14 @@ export class Carry extends Bone {
 
   /** The hold is about to pose the arm: it touches the hand once for each of the three bones. */
   posing(): void {
-    // With a weapon in this hand the flashlight is in the other, and that arm comes up by itself.
-    const lamp = this.inRight;
+    // With a weapon in this hand the flashlight is in the other, and that arm has its own.
+    const lamp = this.has;
     if (!lamp) this.lifted = 0;
     this.due = lamp ? 3 : 0;
   }
 
   /** Whether the flashlight is in this hand, and not in the other. */
-  get inRight(): boolean {
+  get has(): boolean {
     return this.arm.hand.children.some((own) => own.name === 'flashlight');
   }
 
@@ -80,6 +85,7 @@ export class Carry extends Bone {
 
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
+    if (this.waits) return;
     if (this.resting) this.due = 0;
     if (!this.due) return this.eases();
     if (--this.due) return;
@@ -117,7 +123,7 @@ export class Carry extends Bone {
     rest.copy(hangs.fist).add(shoulder);
     fist.lerpVectors(rest, wrist, k);
     right.set(-Math.cos(facing), 0, Math.sin(facing));
-    fist.addScaledVector(right, ASIDE * arc);
+    fist.addScaledVector(right, this.out * ASIDE * arc);
     rest.copy(hangs.elbow).add(shoulder);
     pole
       .copy(rest)

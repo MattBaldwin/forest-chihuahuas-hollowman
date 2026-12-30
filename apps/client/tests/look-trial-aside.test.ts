@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { aimBone, setWorldRotation, solveTwoBone } from '../src/characters/ik';
 import { Aside } from '../src/scenes/look-trial/aside';
 import { readBody } from '../src/scenes/look-trial/body';
+import { Carry } from '../src/scenes/look-trial/carry';
 import { type BodyMesh, looseEnds, skinOn } from '../src/scenes/look-trial/player';
 import { clearOfTrunk } from './fixtures/clear-of-trunk';
 import { loadRealRig } from './fixtures/real-rig';
@@ -28,13 +29,16 @@ async function carried(places: readonly Vector3[], aside: boolean): Promise<numb
   hand.add(lamp);
   if (aside)
     hand.add(
-      new Aside({
-        hips: bone('Hips'),
-        shoulders: [upper, bone('UpperArmR')],
-        upper,
-        fore,
-        hand,
-      }),
+      new Aside(
+        {
+          hips: bone('Hips'),
+          shoulders: [upper, bone('UpperArmR')],
+          upper,
+          fore,
+          hand,
+        },
+        new Carry({ upper, fore, hand }, 'L'),
+      ),
     );
   const at = (o: Object3D) => new Vector3().setFromMatrixPosition(o.matrixWorld);
   lamp.scale.setScalar(1 / new Vector3().setFromMatrixScale(hand.matrixWorld).x);

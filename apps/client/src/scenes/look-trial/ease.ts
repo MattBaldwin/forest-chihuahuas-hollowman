@@ -7,6 +7,7 @@ export interface EasyArm {
   fore: Object3D;
   hand: Object3D;
   middle: Object3D;
+  little: Object3D;
   thumb: Object3D;
 }
 
@@ -35,6 +36,9 @@ const GOES = 11;
 const EVERY = 7.5;
 const LOOKS = 2.3;
 const FAR = 0.62;
+
+/** How much of the angle at which a flashlight leaves the palm is taken out of it, hanging. */
+const CLEARS = 1.15;
 
 /**
  * Standing about (#326): the clip's arms were held away from the body, and a stick lay across the
@@ -80,11 +84,9 @@ export class Ease {
     }
   }
 
-  private hang({ upper, fore, hand, middle, thumb }: EasyArm, ground: number): void {
+  private hang({ upper, fore, hand, middle, little, thumb }: EasyArm, ground: number): void {
     const held = hand.children.find((o) => o.name === 'held-item');
     const lamp = hand.children.find((o) => o.name === 'flashlight');
-    // (The arm with the light on is its hold's to pose: this one would only pull on it.)
-    if (lamp?.getObjectByName('flashlight-glow')?.visible) return;
     const { upper: u, fore: f } = held ? LOADED : lamp ? LAMP : EMPTY;
     for (const [bone, end, to] of [
       [upper, fore, u],
@@ -101,10 +103,16 @@ export class Ease {
     // The palm to the thigh, whatever is in it; and that hangs as far as the wrist gives.
     along.copy(middle.position).normalize();
     const own = held ?? lamp;
-    if (own) axis.set(0, 1, 0).applyQuaternion(own.quaternion);
+    // (Not as the hold turned it in the fist a moment ago: the two would answer each other for ever.)
+    if (own?.userData.lies) axis.copy(own.userData.lies as Vector3);
+    else if (own) axis.set(0, 1, 0).applyQuaternion(own.quaternion);
     else axis.crossVectors(along, thumb.position).cross(along).normalize();
-    // Of the hand's own two sides, the palm is the thumb's.
-    palm.crossVectors(along, axis).normalize();
+    // Of the hand's own two sides, the palm is the thumb's. (A flashlight's head leaves the palm:
+    // its axis doesn't say where that is, but the row of knuckles does.)
+    if (own && own === lamp)
+      palm.crossVectors(along, tip.copy(middle.position).sub(little.position));
+    else palm.crossVectors(along, axis);
+    palm.normalize();
     if (palm.dot(thumb.position) < 0) palm.negate();
     across.crossVectors(palm, along).normalize();
     if (across.dot(axis) < 0) across.negate();
@@ -126,6 +134,14 @@ export class Ease {
     inward.copy(out).negate().addScaledVector(fingers, out.dot(fingers)).normalize();
     front.crossVectors(inward, fingers);
     if (front.dot(ahead) < 0) front.negate();
+    // It leaves the palm a little: laid flat on the thigh, that hand would point it into the leg.
+    if (own && own === lamp) {
+      const off = CLEARS * Math.atan2(axis.dot(palm), axis.dot(across));
+      const [c, n] = [Math.cos(off), Math.sin(off)];
+      tip.copy(inward);
+      inward.multiplyScalar(c).addScaledVector(front, n);
+      front.multiplyScalar(c).addScaledVector(tip, -n);
+    }
     // (Both frames turn the same way round, or no rotation takes one to the other.)
     if (mirrored(along, palm, across) !== mirrored(fingers, inward, front)) front.negate();
     basis.makeBasis(fingers, inward, front);

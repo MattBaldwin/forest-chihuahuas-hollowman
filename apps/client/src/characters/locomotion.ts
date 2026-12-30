@@ -68,6 +68,8 @@ export interface LocomotionTuning {
    * of a metre, or the feet change places, and at `blendRate` the body jumps (#262).
    */
   crouchOutRate: number;
+  /** And while going down into one from standing: at `blendRate` that is a drop of four pictures (#326). */
+  crouchInRate: number;
 }
 
 /**
@@ -86,6 +88,7 @@ export const DEFAULT_LOCOMOTION_TUNING: LocomotionTuning = {
   blendRate: 12,
   paceRate: 3,
   crouchOutRate: 8,
+  crouchInRate: 6,
 };
 
 export function zeroWeights(): LocomotionWeights {
@@ -131,7 +134,7 @@ export type WeightArray = Float64Array;
 /** Out of a run into a step back (1/s): at once, the foot that is out in front was behind in two frames (#372). */
 const REVERSES = 7;
 
-/** How fast `current` blends towards `input`'s weights (1/s): slower on the way out of a crouch. */
+/** How fast `current` blends towards `input`'s weights (1/s): slower into a crouch and out of one. */
 export function blendRateFor(
   input: LocomotionInput,
   current: WeightArray,
@@ -143,6 +146,8 @@ export function blendRateFor(
       ? sneaking && input.speed <= t.idleSpeed
       : sneaking || current[CROUCH_IDLE]! > 0;
   if (out) return t.crouchOutRate;
+  const down = current[CROUCH_WALK]! + current[CROUCH_IDLE]!;
+  if (input.mode === 'CROUCH' && down < 0.98) return t.crouchInRate;
   // On its way at another pace: the feet of two gaits are up to 20 cm apart, and a quick blend
   // drags the one that stands (#310).
   if (Math.abs(input.heading ?? 0) > Math.PI / 2 && current[RUN]! + current[SPRINT]! > 0.1)

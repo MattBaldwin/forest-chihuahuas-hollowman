@@ -1,5 +1,6 @@
 import { Bone, MathUtils, type Object3D, Quaternion, Vector3 } from 'three';
 import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
+import type { Carry } from './carry';
 import { FLASHLIGHT_LENGTH } from '../../engine/lighting/flashlight-model';
 
 /** What the arm that holds the flashlight hangs on, and is. */
@@ -29,12 +30,15 @@ const MOST = 0.45;
  */
 export class Aside extends Bone {
   private readonly arm: Arm;
+  private readonly carry: Carry;
   private busy = false;
   /** While the body is being posed: the arm is nowhere yet. */
   waits = false;
 
-  constructor(arm: Arm) {
+  /** `carry`: what brings the flashlight up in this hand. */
+  constructor(arm: Arm, carry: Carry) {
     super();
+    this.carry = carry;
     this.name = 'Aside';
     this.arm = arm;
   }
@@ -44,9 +48,9 @@ export class Aside extends Bone {
     if (this.busy || this.waits) return;
     const lamp = this.arm.hand.children.find((own) => own.name === 'flashlight');
     if (!lamp) return;
-    this.busy = true;
+    this.busy = this.carry.waits = true;
     this.clears(lamp);
-    this.busy = false;
+    this.busy = this.carry.waits = false;
   }
 
   private clears(lamp: Object3D): void {

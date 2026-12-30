@@ -15,6 +15,7 @@ import {
   Vector3,
 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { groundToBody } from '../../characters/body-ground';
 import { HOLD_TUNING } from '../../characters/flashlight-hold';
 import {
   buildGaitClips,
@@ -36,6 +37,7 @@ import url from './body.bin?url';
 import { Carriage, type Sole } from './carriage';
 import { collapsing } from './collapse';
 import { fitFalls, type Lies } from './falls';
+import { fights } from './fighting';
 import { underfoot } from './footing';
 import { onGuard } from './guard';
 import { Rising, waysUp } from './rising';
@@ -155,7 +157,7 @@ export const GRIP = {
     },
     get slack(): number {
       // (Read as the hold begins to pose the arm, and only then.)
-      holder()?.carriage()?.carry?.posing();
+      for (const carry of holder()?.carriage()?.carries ?? []) carry.posing();
       // (All of it at a sprint only. Below that, and in a crouch, whose bent elbows look like a run,
       // the forearm goes down instead: the hand hung off its end at a sharp angle.)
       const run = 0.02 * (holder()?.running() ?? 0) + 0.4 * (holder()?.carriage()?.sprints ?? 0);
@@ -502,6 +504,11 @@ export class BodyMesh extends SkinnedMesh {
   }
 }
 
+/** How fast the dark under a boot comes as it lands and goes as it lifts (shares a second). */
+const [LANDS, LIFTS] = [7, 4];
+/** How fast the feet of a gait count as moving apart (metres a second): no step takes long enough. */
+const PARTS = 0.25;
+
 /**
  * A dark patch under each boot, on the contact shadows' own program: the game's one soft shadow lies
  * under the whole body, and the feet seem to float on it. It goes as the boot lifts.
@@ -538,6 +545,10 @@ export class Soles extends InstancedMesh {
   /** Whether the sun draws shadows of its own (all but Low). */
   private mapped = true;
   private there = 1;
+  /** How dark each boot's own patch is (0 to 1), and how far apart the two count as standing (m). */
+  private readonly dark = [1, 1];
+  private apart = 0;
+  private asked = -1;
   override onBeforeRender = (renderer: WebGLRenderer): void => {
     this.mapped = renderer.shadowMap.enabled;
   };
@@ -553,6 +564,13 @@ export class Soles extends InstancedMesh {
     this.matrixWorld.identity();
     // Someone who fades takes the dark under the feet along (`CharacterView.setOpacity`).
     this.there = (this.parent?.userData.opacity as number | undefined) ?? 1;
+    const t = performance.now() / 1000;
+    const dt = MathUtils.clamp(t - this.asked, 0, 0.1);
+    const fresh = this.asked < 0 || t - this.asked > 0.5;
+    this.asked = t;
+    /** From what it was, no faster than that (a second). */
+    const follow = (was: number, to: number, up: number, off = up) =>
+      fresh ? to : was + MathUtils.clamp(to - was, -off * dt, up * dt);
     let down = 1;
     this.feet.forEach((foot, i) => {
       ankle.setFromMatrixPosition(foot.matrixWorld);
@@ -576,7 +594,8 @@ export class Soles extends InstancedMesh {
         i,
         sole.compose(ankle, tilt, up.set(0.24, 1, MathUtils.lerp(0.44, 0.3, heel))),
       );
-      this.setColorAt(i, shade.setScalar(0.62 * near * this.there));
+      this.dark[i] = follow(this.dark[i]!, near, LANDS, LIFTS);
+      this.setColorAt(i, shade.setScalar(0.62 * this.dark[i]! * this.there));
       down = Math.min(down, near);
       this.casts[i]!.set(x, high, z);
       if (i) middle.set((middle.x + x) / 2, 0, (middle.z + z) / 2);
@@ -588,8 +607,12 @@ export class Soles extends InstancedMesh {
     const [a, b] = this.casts;
     // The soft shadow under the whole body gives way when both stand far apart, and sooner with one of
     // them in the air: its middle is halfway to that one, where nobody stands (`CharacterView.footprint`).
-    if (this.parent)
-      this.parent.userData.stance = Math.hypot(a.x - b.x, a.z - b.z) * (1.5 - 0.5 * down);
+    // Only for a stance that lasts, though: in every step of a gait they pass that far apart, and it
+    // blinked, step for step.
+    const wide = Math.hypot(a.x - b.x, a.z - b.z) * (1.5 - 0.5 * down);
+    const strikes = this.parent !== null && fights(this.parent) > 0;
+    this.apart = follow(this.apart, wide, strikes ? 6 : PARTS, 3);
+    if (this.parent) this.parent.userData.stance = this.apart;
     const apart = Math.abs((a.x - b.x) * sun.z - (a.z - b.z) * sun.x) / Math.hypot(sun.x, sun.z);
     const alone = MathUtils.lerp(0.6, 1, MathUtils.smoothstep(apart, 0, STREAKS.leg.wide * 0.8));
     this.casts.forEach(({ x, y, z }, i) => {
@@ -846,12 +869,9 @@ export class TrialPlayer {
     looseEnds(source);
     source.add(skinOn(source, this.body, material), new Soles());
     const clips = trialClips(rigs.FEMININE);
-    const theirs = rigs.FEMININE.combatClips;
-    const combatClips = fitFalls(
-      source,
-      theirs && { ...theirs, defeated: collapsing(source, theirs.defeated) },
-      LIES,
-    );
+    const combatClips = fitFalls(source, rigs.FEMININE.combatClips, LIES);
+    if (combatClips)
+      combatClips.defeated = groundToBody(source, collapsing(source, combatClips.defeated));
     if (combatClips) combatClips.block = onGuard(source, combatClips.block);
     const soles = solesOf(source);
     const rising = combatClips ? new Rising(waysUp(source, combatClips.defeated), soles) : null;
