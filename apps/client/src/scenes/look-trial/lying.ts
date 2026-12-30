@@ -1,4 +1,5 @@
 import { MathUtils, type Object3D, Quaternion, Vector3 } from 'three';
+import { aimBone, setWorldRotation } from '../../characters/ik';
 import { offItsFeet } from './fighting';
 import { underfoot } from './footing';
 
@@ -6,6 +7,35 @@ import { underfoot } from './footing';
 const SPAN = 0.6;
 /** How far it sinks into moss and leaves (metres). */
 const GIVES = 0.04;
+/** How high the joints of an arm are over the ground: round a stick the fist reaches that far down (metres). */
+const FIST = 0.055;
+
+/** An arm that lies on the ground: shoulder, elbow, wrist and knuckle. */
+export type LyingArm = readonly [Object3D, Object3D, Object3D, Object3D];
+
+/**
+ * The ground under a hand is not the slope under the body: what of an arm would be in it (`much`, 0
+ * to 1, of that) is raised, joint by joint, and the hand with what it holds stays to be seen.
+ */
+export function layOver(arm: LyingArm, much: number): void {
+  if (much <= 0) return;
+  for (let i = 0; i < 3; i++) {
+    const [from, end] = [arm[i]!, arm[i + 1]!];
+    at.setFromMatrixPosition(from.matrixWorld);
+    foot.setFromMatrixPosition(end.matrixWorld);
+    const lacks = underfoot(foot.x, foot.z) + FIST - foot.y;
+    if (lacks <= 0) continue;
+    const long = at.distanceTo(foot);
+    const rise = MathUtils.clamp(foot.y + lacks * much - at.y, -0.9 * long, 0.9 * long);
+    const flat = Math.sqrt(long * long - rise * rise);
+    up.subVectors(foot, at).setY(0).setLength(flat).setY(rise).add(at);
+    // (What follows keeps its own slope: it is not tilted up along with this.)
+    end.getWorldQuaternion(own);
+    aimBone(from, at, foot, up);
+    setWorldRotation(end, own);
+    end.updateMatrixWorld(true);
+  }
+}
 
 /**
  * Rolling or lying, a body is put on the ground as drawn, and slopes with it (#326): its clip knows
