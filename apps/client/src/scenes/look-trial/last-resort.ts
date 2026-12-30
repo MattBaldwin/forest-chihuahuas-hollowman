@@ -29,6 +29,20 @@ const CLOSE = 2.2;
 /** A trunk goes sooner still, beside the player and not on them: this many times `AHEAD`. */
 const SOONER = 1.65;
 const GRAZES = 0.02;
+/**
+ * A trunk that will be broader than this share of the picture's longer side goes before it is, if its
+ * bark comes this near the line to the player (m): so near the lens it was a huge double exposure.
+ * One further to the side stays, however broad. Told from where the camera will be so long ahead (s).
+ */
+const BROAD = 0.25;
+const PASSES = 0.6;
+const PATH = [0, 0.15, 0.3, 0.45, 0.65] as const;
+/** Not while it is still this narrow: then it is too far off to tell. */
+const NARROW = 0.07;
+/** For how long it has to look that way (s). */
+const SURE = 0.02;
+/** A bush goes whole when the lens is this near its leaves (m). */
+const LEAVES = 0.6;
 /** Half the player's width, with a little air (m). */
 const HALF = 0.35;
 /** How far into a young tree's boughs the player walks before it goes, of how far they reach. */
@@ -73,15 +87,45 @@ export class LastResort {
   /** Where the camera and the player are `AHEAD`, and where the player was last. */
   private readonly soon = { eye: { x: 0, y: 0, z: 0 }, who: { x: 0, y: 0, z: 0 } };
   private readonly sooner = { eye: { x: 0, y: 0, z: 0 }, who: { x: 0, y: 0, z: 0 } };
+  private readonly path = PATH.map(() => ({
+    eye: { x: 0, y: 0, z: 0 },
+    who: { x: 0, y: 0, z: 0 },
+  }));
   private readonly last = { x: 0, z: 0, there: false };
+  /** Half of what the picture shows across, and along its longer side, a metre away (m). */
+  private across = 1;
+  private longer = 1;
 
   /** `r`: how thick its trunk is, from the middle to the bark (m). */
   tree(x: number, z: number, r: number): void {
     const now = this.bark(x, z, r);
+    let since = Infinity;
     this.add(x, z, (eye, who) => {
-      if (!who || Math.hypot(who.x - eye.x, who.z - eye.z) > CLOSE) return now(eye, who);
-      return Math.min(now(eye, who), now(this.sooner.eye, this.sooner.who) + GRAZES);
+      if (!who) return now(eye);
+      const fills = this.fills(eye, x, z, r);
+      // Said once, by an uneven step, it is not yet so: it would only flinch.
+      if (fills >= 0) since = Infinity;
+      else since = Math.min(since, this.time);
+      const near = Math.min(now(eye, who), this.time - since > SURE ? fills : Math.max(0, fills));
+      if (Math.hypot(who.x - eye.x, who.z - eye.z) > CLOSE) return near;
+      return Math.min(near, now(this.sooner.eye, this.sooner.who) + GRAZES);
     });
+  }
+  /** How far a trunk is from filling too much of the picture on the camera's way (m). */
+  private fills(from: Eye, x: number, z: number, r: number): number {
+    let least = Infinity;
+    if (r / (Math.hypot(x - from.x, z - from.z) * this.longer) < NARROW) return least;
+    for (const { eye, who } of this.path) {
+      const [ax, az] = [x - eye.x, z - eye.z];
+      const [bx, bz] = [who.x - eye.x, who.z - eye.z];
+      const far = Math.hypot(bx, bz) || 1;
+      const deep = (ax * bx + az * bz) / far;
+      const aside = Math.abs(ax * bz - az * bx) / far;
+      // Behind the lens, or past the edge of the picture, it is no longer seen.
+      if (deep <= 0 || aside - r > deep * this.across) continue;
+      least = Math.min(least, Math.max(deep - r / (BROAD * this.longer), aside - r - PASSES));
+    }
+    return least;
   }
   private bark(x: number, z: number, r: number): Thing['outside'] {
     return (eye, who) => {
@@ -94,10 +138,11 @@ export class LastResort {
   }
 
   /** A bush, `r` broad (from its middle, m) and `top` high in the world. Only what stands before the
-   * player's back opens (`Seen.open`); it goes whole when the lens is inside it. */
+   * player's back opens (`Seen.open`); it goes whole, all its leaves at once, when the lens is almost in it. */
   bush(x: number, z: number, r: number, top: number): void {
     this.covers.set(`${x},${z}`, { x, z });
-    this.add(x, z, this.early(this.inside(x, z, r, top)), this.early(this.hides(x, z, r, top)));
+    const inside = this.inside(x, z, r + LEAVES, top);
+    this.add(x, z, this.early(inside), this.early(this.hides(x, z, r, top)));
   }
 
   /**
@@ -171,7 +216,7 @@ export class LastResort {
    * The camera swings round the player: carried straight on, it would come up to trees outside. How
    * far off it is stays: it comes in for what is behind it by itself, and stops.
    */
-  private ahead(eye: Eye, who: Eye | undefined, on: number, soon = this.soon): void {
+  private ahead(eye: Eye, who: Eye | undefined, on: number, soon = this.soon, boom?: number): void {
     const { last } = this;
     const turns = on && who && last.there;
     if (who) {
@@ -183,10 +228,12 @@ export class LastResort {
     if (turns) {
       const [x, z] = [eye.x - who.x, eye.z - who.z];
       const [a, b] = [this.eye.x - last.x, this.eye.z - last.z];
-      const turn = Math.atan2(a * z - b * x, a * x + b * z) * on;
+      // Along its way it is carried on straight: a turn is over sooner than one can tell.
+      const turn = boom === undefined ? Math.atan2(a * z - b * x, a * x + b * z) * on : 0;
       const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
-      soon.eye.x = soon.who.x + (x * cos - z * sin);
-      soon.eye.z = soon.who.z + (x * sin + z * cos);
+      const comes = Math.min(1, (boom ?? Infinity) / (Math.hypot(x, eye.y - who.y, z) || 1));
+      soon.eye.x = soon.who.x + (x * cos - z * sin) * comes;
+      soon.eye.z = soon.who.z + (x * sin + z * cos) * comes;
     } else {
       soon.eye.x = eye.x + (on ? (eye.x - this.eye.x) * on : 0);
       soon.eye.z = eye.z + (on ? (eye.z - this.eye.z) * on : 0);
@@ -203,16 +250,28 @@ export class LastResort {
 
   /**
    * Writes x, z and how much is left of each thing that is not whole to `out`. `who`: the player
-   * the camera follows on its boom. `foe`: whom the player fights.
+   * the camera follows on its boom. `foe`: whom the player fights. `view`: half of what the picture
+   * shows across, and up (rad). `boom`: how long the boom is about to be, if it knows (m).
    */
-  update(eye: Eye, time: number, out: readonly Vector3[], who?: Eye, foe: Eye | null = null): void {
+  update(
+    eye: Eye,
+    time: number,
+    out: readonly Vector3[],
+    who?: Eye,
+    foe: Eye | null = null,
+    [across, up]: readonly [number, number] = [Math.PI / 4, Math.PI / 4],
+    boom = Infinity,
+  ): void {
     this.foe = foe;
+    this.across = Math.tan(across);
+    this.longer = Math.max(this.across, Math.tan(up));
     const jumped = !(Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) < JUMP);
     const passed = jumped ? Infinity : Math.max(0, time - this.time);
     // Two pictures close together say little of how fast anything goes.
     const on = jumped || passed < 1e-3 ? 0 : AHEAD / Math.max(passed, 0.008);
     this.ahead(eye, who, on);
     this.ahead(eye, who, on * SOONER, this.sooner);
+    PATH.forEach((s, i) => this.ahead(eye, who, (on * s) / AHEAD, this.path[i], boom));
     this.last.there = !!who;
     if (who) [this.last.x, this.last.z] = [who.x, who.z];
     this.eye.x = eye.x;

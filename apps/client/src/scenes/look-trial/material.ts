@@ -322,7 +322,9 @@ vLtWorld += slim;
   // Leaf clusters turn to the camera; those round the back of their mass fold away to nothing.
   vLtCrown = 1.0;
   // Right at the eye none may fill the picture, however low its plant.
-  float clear = ltClear( vLtWorld ) * smoothstep( 1.1, 2.7, distance( vLtWorld, cameraPosition ) ) * ltTurn( ltOwn( position ) ) * smoothstep( 0.12 + 0.35 * ltOwn( position ), 0.5 + 0.5 * ltOwn( position ), ltGone );
+  // A bush goes whole before that ('LastResort'), or its last leaves would hang in the air.
+  float bush = 1.0 - smoothstep( 1.7, 2.0, vLtTall );
+  float clear = ltClear( vLtWorld ) * smoothstep( mix( 1.1, 0.4, bush ), mix( 2.7, 0.9, bush ), distance( vLtWorld, cameraPosition ) ) * ltTurn( ltOwn( position ) ) * smoothstep( 0.12 + 0.35 * ltOwn( position ), 0.5 + 0.5 * ltOwn( position ), ltGone );
   float size = length( ltModel[ 0 ].xyz );
   vec3 to = normalize( cameraPosition - vLtWorld );
   vec3 right = normalize( cross( vec3( 0.0, 1.0, 0.001 ), to ) );

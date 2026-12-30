@@ -43,6 +43,35 @@ describe('look trial: trees the camera comes up to, without `&shoulder=over`', (
     expect(left({ x: 3, y: 1, z: 1.2 })).toBe(1);
   });
 
+  it('a trunk the camera will pass close by is gone before it fills a quarter of the picture', () => {
+    const view = 0.94;
+    /** The camera 3 m behind someone who walks along -z, or stands, and the trunk `aside` of them. */
+    const pass = (aside: number, speed: number, boom?: number) => {
+      const o = new LastResort();
+      o.tree(aside, 0, 0.45);
+      const out = slots();
+      const seen: { left: number; share: number }[] = [];
+      for (let i = 0; i < 90; i++) {
+        const z = 3 - (i * speed) / 30;
+        const who = { x: 0, y: 1.1, z };
+        o.update({ x: 0, y: 2.1, z: z + 3 }, i / 30, out, who, null, [view, 0.6], boom);
+        const left = out.find((v) => v.x === aside && v.y === 0)?.z ?? 1;
+        const deep = z + 3;
+        const inside = deep > 0 && aside - 0.45 < deep * Math.tan(view);
+        seen.push({ left, share: inside ? 0.45 / (deep * Math.tan(view)) : 0 });
+      }
+      return seen;
+    };
+    const near = pass(0.9, 3.2);
+    expect(near[0]!.left).toBe(1);
+    for (const { left, share } of near) if (share > 0.25) expect(left).toBeLessThan(0.1);
+    // Further to the side it stays, and so does one nobody walks up to.
+    for (const { left } of [...pass(1.7, 3.2), ...pass(0.9, 0)]) expect(left).toBe(1);
+    // It is known when the camera is about to come in.
+    const goes = (boom?: number) => pass(0.9, 3.2, boom).findIndex((f) => f.left < 1);
+    expect(goes(1.5)).toBeLessThan(goes());
+  });
+
   it('young trees go whole when they cover the player from the waist up', () => {
     const left = (side: number, top: number, eye = { x: 0, y: 2.2, z: 3 }) => {
       const o = new LastResort();

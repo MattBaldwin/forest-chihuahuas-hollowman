@@ -200,12 +200,13 @@ What the game itself lets people gather is no trunk and does not melt: cattails,
 **What goes by default, and when** (`LastResort`). Each rule also looks at where camera and player will be 0.2 s on, turning and walking as they do; for trunks near the lens 0.33 s.
 
 - A trunk goes when the camera is within 2.2 m of the player and the bark would come to 0.15 m from the line between them. Upright it is then at the picture's edge. Sideways it fades beside the player in about 4 pictures of a 30 fps film, before it reaches them. From further off the camera comes in first, and mostly the trunk need not go.
+- A trunk also goes before it is broader than a quarter of the picture's longer side, if its bark passes within 0.6 m of the line to the player (`BROAD`, `PASSES`). Where the camera will be is told up to 0.65 s ahead (`PATH`), with the length its boom is about to have (`BlockCollider.comes`): it comes in within ten pictures, and a trunk of a tenth of the width was nearly half of it by then. One further to the side stays, however broad.
 - A young fir goes whole when it reaches up to the player's hips before them, when the lens is in it, or when the player walks into its boughs (`INTO`). Before, only its boughs went, and its bare stem was left.
-- A bush only opens: its leaves before the player go, softly, those beside stay, and so does its shadow (`Seen.open`, `PARTS`, `OPENS`). It goes whole only when the lens is in it. How far it is open and how much of it is left share one number per plant (`OPEN_STEPS`), kept off whole steps: exactly on one, neighbouring pixels rounded differently and the bush showed a grid of dots.
+- A bush only opens: its leaves before the player go, softly, those beside stay, and so does its shadow (`Seen.open`, `PARTS`, `OPENS`). It goes whole, all its leaves at once, when the lens is within 0.6 m of it (`LEAVES`). Before, each leaf shrank by its own distance, and the last ones hung in the air. How far it is open and how much of it is left share one number per plant (`OPEN_STEPS`), kept off whole steps: exactly on one, neighbouring pixels rounded differently and the bush showed a grid of dots.
 - What stands on a post goes when it, or the lantern on its arm, hides the player or whoever they fight. The camera of a fight has to say whom: `trial.cull(camera, player, cameraInput.foe)`. Without the third argument only the player counts.
 - Tall flowers (`STALK` in `aCard`) fold down between the lens and the player. Reeds bow away from the lens with their heads.
 
-**What is left of it:** the hollow tree beside the trail still fills about 44% of the width for 4 to 5 pictures, sideways, without covering the player. And at night, when a young fir goes that stood before a lamp-lit patch, the patch shows within 4 to 5 pictures: that part of the picture gets 7 of 255 levels brighter, the rest under 3.
+**What is left of it:** at night, when a young fir goes that stood before a lamp-lit patch, the patch shows within 4 to 5 pictures: that part of the picture gets 7 of 255 levels brighter, the rest under 3.
 
 **Bark at the lens** samples its picture a second time, five times finer, where a texel is wider than a pixel (`FINER`). Before, the last metre was a smear.
 
@@ -217,7 +218,7 @@ What the game itself lets people gather is no trunk and does not melt: cattails,
 
 **The far treeline** in the sky takes the colour of the haze, more towards its foot (`ltTrees`). Darker than the last real trees, it stood behind them as a flat shape with a straight lower edge.
 
-**The beam's glow** is drawn on the outside of its cone, so from inside there is none. It fades over the last metre before the camera gets in (`glowSeen`).
+**The beam's glow** is drawn on the outside of its cone, so from inside there is none. It fades over the last metre before the camera gets in (`glowSeen`). It ends at the first trunk the beam falls on (`airReach`): what it added up behind the bark lay over it with a hard upper edge.
 
 The films play at 30 frames a second. They are drawn one frame at a time on a stepped clock, so they show what changes between frames and nothing about the speed of a phone. To look for jumps, compare each frame with its neighbours **tile by tile**: the change of the picture as a whole hides a single tree. Slow changes escape that too, so step through the ground by eye at every lantern and every change of model. `PLAY` in `shot.ts` films real touch control with the follow camera, the simulation's clock in step.
 

@@ -30,7 +30,7 @@ import type { QualityPreset } from '../../engine/quality';
 import { type Figures, FigureSet, loadFigures } from './figures';
 import { Stalker } from './stalker';
 import { lampMap } from './lamp-map';
-import { landBeam, LitAir, lowestLook } from './beam';
+import { airReach, landBeam, LitAir, lowestLook } from './beam';
 import { Glances } from './glances';
 import { type Ground, createGround, drawnHeight } from './ground';
 import {
@@ -195,6 +195,7 @@ export class LookTrial {
   /** Where trees end, before the preset's scale (m). */
   private readonly farthest: number;
   private readonly air: LitAir | null = null;
+  private barks: Block[] | null = null;
   private readonly lurker: Material;
 
   /** The sculpted player's shapes, to hand to the constructor. */
@@ -818,6 +819,7 @@ export class LookTrial {
   private readonly glances = new Glances();
   private readonly openings = new Openings();
   private readonly resort = new LastResort();
+  private arm: BlockCollider | null = null;
   private readonly blocks: Held[] = [];
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
@@ -1597,7 +1599,8 @@ export class LookTrial {
    */
   boom(world: CameraCollider): CameraCollider {
     const under = this.stamped ? null : world;
-    if (!this.free) return new BlockCollider(under, [...this.stems(), ...this.blocks], drawnHeight);
+    if (!this.free)
+      return (this.arm = new BlockCollider(under, [...this.stems(), ...this.blocks], drawnHeight));
     return new GroundCollider(under, drawnHeight, undefined, this.mounds);
   }
 
@@ -1732,13 +1735,24 @@ export class LookTrial {
 
   /** The viewer's own flashlight, once aimed: from its lens along `aim` to `point`. */
   shine(lens: Vector3, aim: Vector3, point: Vector3, level: number): void {
-    this.air?.update(lens, aim, lens.distanceTo(point), level * AIR * (1 - T.ltDay.value));
+    if (!this.barks?.length) this.barks = this.stems();
+    const reach = airReach(lens, aim, lens.distanceTo(point), this.barks);
+    this.air?.update(lens, aim, reach, level * AIR * (1 - T.ltDay.value));
   }
 
   /** What the camera has come up to. A tree's shadow goes with it, and `Through` draws the tree. */
-  private lastResort(eye: Vector3, who?: Vector3, foe: Vector3 | null = null): Seen[] {
+  private lastResort(camera: Camera, who?: Vector3, foe: Vector3 | null = null): Seen[] {
     const seen: Seen[] = [];
-    this.resort.update(eye, T.ltTime.value, T.ltOpen.value, who, foe);
+    const [across, fov] = [halfAcross(camera), (camera as Partial<PerspectiveCamera>).fov];
+    this.resort.update(
+      camera.position,
+      T.ltTime.value,
+      T.ltOpen.value,
+      who,
+      foe,
+      across && fov ? [across, (fov * Math.PI) / 360] : undefined,
+      this.arm?.comes,
+    );
     T.ltOpen.value.forEach((v, i) => {
       T.ltShadeless.value[i]!.copy(v);
       if (
@@ -1780,7 +1794,7 @@ export class LookTrial {
     const fought =
       foe && follows ? scratchFoe.set(foe.x, drawnHeight(foe.x, foe.z) + 1.1, foe.z) : null;
     let seen: readonly Seen[] = this.openings.seen;
-    if (!this.free) seen = plainNear() ? [] : this.lastResort(camera.position, who, fought);
+    if (!this.free) seen = plainNear() ? [] : this.lastResort(camera, who, fought);
     else if (!plainNear())
       this.openings.update(
         camera.position,
