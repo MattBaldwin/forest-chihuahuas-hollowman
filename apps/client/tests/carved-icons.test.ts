@@ -16,6 +16,7 @@ describe('the carved glyphs', () => {
     expect([...CARVED_NAMES].sort()).toEqual(
       [
         'attack',
+        'fist',
         'interact',
         'jump',
         'dodge',
@@ -80,5 +81,20 @@ describe('the carved glyphs', () => {
       expect(read(f), f).toMatch(/CarvedIcon/);
     expect(read('ui/screens/GameHud.tsx')).toMatch(/<CarvedIcon name="pack"/);
     expect(read('ui/touch/touch-icons.tsx')).not.toMatch(/stroke/);
+  });
+});
+
+describe('Attack with nothing in the main hand shows a fist (#397)', () => {
+  it('a fist from the slot, the club with anything held; other glyphs unchanged', async () => {
+    const { handIcon } = await import('../src/input/touch/touch-layout');
+    const { CARVED, CARVED_NAMES } = await import('../src/ui/icons/carved-icons');
+    expect(handIcon('attack', false)).toBe('fist');
+    expect(handIcon('attack', true)).toBe('attack');
+    for (const other of ['jump', 'interact', 'gather', 'dodge'] as const) {
+      expect(handIcon(other, false)).toBe(other);
+    }
+    expect(CARVED_NAMES).toContain('fist');
+    expect(CARVED.fist.length).toBeGreaterThan(100);
+    expect(CARVED.fist).not.toBe(CARVED.attack);
   });
 });

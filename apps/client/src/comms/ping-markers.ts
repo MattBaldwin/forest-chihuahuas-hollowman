@@ -95,6 +95,17 @@ export const RING_STEM_MAX = 40;
  * (#397 blind review: a label wedged between JUMP and USE; gaps of 7 and 14 px on the bottom).
  */
 const EDGE_CLEAR_GAP = 24;
+
+/** A stem's foot dot shows only this close to its thing across the screen, CSS px (#397). */
+export const DOT_ON_THING = 12;
+/** ...and with at least this much stem below the disc, CSS px, or the disc covers it (#397). */
+export const DOT_CLEAR = 8;
+
+/**
+ * Room kept round a teammate's edge disc from the controls, CSS px: a small button's width
+ * (#397 blind review: a downed teammate's disc among the action buttons read as one of them).
+ */
+export const RING_EDGE_CLEAR = 52;
 /**
  * Room kept round an edge marker, disc and label, from the cards (health, the clock, the guide):
  * the review's 24 px is from the controls. Upright, 24 px from the cards too left no room on the
@@ -164,6 +175,13 @@ export const DISC_SPACING = 2 * 22 + 8;
 
 /** The three forms of a ring marker (see the file's comment). */
 export type RingMode = 'ground' | 'stem' | 'edge';
+
+/** Whether any of `parts` lies over any of `boxes`. */
+function overlapsAny(parts: readonly ScreenBox[], boxes: readonly ScreenBox[]): boolean {
+  return parts.some((a) =>
+    boxes.some((b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom),
+  );
+}
 
 /**
  * Which form a downed teammate's marker takes: `body` is their body's box on screen (null when
@@ -491,6 +509,12 @@ export class PingMarkerLayer {
    * the drawn body). Null, or unset: its ground point.
    */
   anchor: (entityId: number) => Vec3 | null = () => null;
+  /**
+   * Whether a downed teammate's body is drawn plainly enough to ring and outline (#397 blind
+   * review: faded for the camera, only its outline showed, like glass, a ring round empty
+   * ground). Not seen, the marker stands above where they lie, with its stem.
+   */
+  seen: (entityId: number) => boolean = () => true;
   /** The ground rings to draw this frame (refilled by every `update`). */
   readonly grounds: GroundRingSpec[] = [];
   /** The downed bodies whose outline is lit this frame instead of a ring. */
@@ -535,6 +559,7 @@ export class PingMarkerLayer {
     now: number = performance.now(),
     width: number = this.doc.defaultView?.innerWidth ?? 0,
     height: number = this.doc.defaultView?.innerHeight ?? 0,
+    placed: ScreenBox[] = [],
   ): void {
     const pings = this.source(now);
     this.grounds.length = 0;
@@ -543,8 +568,9 @@ export class PingMarkerLayer {
     for (const [id, marker] of this.active) {
       if (!pings.some((p) => p.pingId === id)) this.release(id, marker);
     }
-    // The discs placed this frame: each next one keeps off them (two never share a disc).
-    const placed: ScreenBox[] = [];
+    // The markers placed this frame, in this layer and (passed in) the ones before it: each next
+    // one keeps off them (#397 blind review: two markers never lie over each other; the first
+    // placed keeps its place, so the source lists the most important first).
     for (const ping of pings) {
       const look = ping.look ?? typeLook(ping.pingType);
       if (!look) continue;
@@ -629,6 +655,13 @@ export class PingMarkerLayer {
     // very side of the picture (ring/supply-crate-upright-night) had its edge marker's name
     // drawn over the fire itself. Its disc then stands in from the side by the margin.
     const frame = this.insets();
+    // Its top too, where the stem would end (#397 blind review, 02 upright: the crate's ground
+    // point just clear of LIGHT, the crate itself under it and the stem ending in the button).
+    let ty = gy;
+    if (thingTop > 0 && !behind) {
+      stemTop.set(ping.x, ping.y + thingTop, ping.z).project(camera);
+      ty = Math.min(gy, (1 - stemTop.y) * 0.5 * height);
+    }
     const thingInView =
       !behind &&
       gx >= frame.left &&
@@ -640,9 +673,23 @@ export class PingMarkerLayer {
           gx > b.left - CARD_GAP &&
           gx < b.right + CARD_GAP &&
           gy > b.top - CARD_GAP &&
-          gy < b.bottom + CARD_GAP,
+          ty < b.bottom + CARD_GAP,
       );
-    let onScreen = !behind && (inside || thingInView);
+    // Under a touch control (not a card, up for a few seconds): the edge form beside it, never a
+    // stem ending in the button (#397 blind review, 02 upright: the crate under LIGHT).
+    const cardBoxes = this.cardClear();
+    // The thing (x = gx), or the foot of a stem that would stand at x.
+    const underControl = (x: number) =>
+      !behind &&
+      this.edgeClear().some(
+        (b) =>
+          !cardBoxes.some((c) => sameBox(c, b)) &&
+          x > b.left &&
+          x < b.right &&
+          gy > b.top &&
+          ty < b.bottom,
+      );
+    let onScreen = !behind && !underControl(gx) && (inside || thingInView);
     let hideLabel = false;
     const me = player ? this.playerBox(camera, player, width, height) : null;
     if (onScreen) {
@@ -651,12 +698,14 @@ export class PingMarkerLayer {
         bx = Math.min(edge.right, Math.max(edge.left, bx));
         by = Math.min(edge.bottom, Math.max(edge.top, by));
       }
+      // A stem leaning over a control with the thing beside it: it stands straight over the thing.
+      if (underControl(bx)) bx = gx;
       if (player) by = this.clearOfPlayer(camera, player, bx, by, width, height);
       by = this.clearOfCards(m, bx, by, height);
       // #397 (the supervisor's play): nor under a touch button, the stick, a card or the counter.
       // The nearest clear height, up to `ON_SCREEN_SHIFT_MAX` away.
       const parts = (y: number) => this.onScreenParts(m, bx, y, width);
-      const boxes = [...this.edgeClear(), ...(me ? [me] : [])];
+      const boxes = [...this.edgeClear(), ...(me ? [me] : []), ...placed];
       const lo = this.insets().top + MARK_ABOVE * LABEL_SCALE_MAX;
       const hi = height - this.insets().bottom - BADGE_HALF * LABEL_SCALE_MAX;
       let free = clearHeight(by, parts, boxes, CARD_GAP, lo, hi, ON_SCREEN_SHIFT_MAX);
@@ -681,6 +730,9 @@ export class PingMarkerLayer {
       // (near the top of the frame, or just under a card: there the label may lie over the
       // card for the few seconds it is up, rather than the disc leave the thing).
       if (onScreen && thingInView) by = Math.min(by, gy + BADGE_HALF);
+      // Never over a marker placed before it (#397 blind review: "COOLER 4 m" printed over
+      // "YOUR PACK 1 m"): with no clear height left, the edge form, which slides clear of them.
+      if (onScreen && overlapsAny(parts(by), placed)) onScreen = false;
       // Its label never lies on a card or a control (the supervisor: two texts on top of each
       // other look broken; the woke card says "your pack" itself): while one is in the way, the
       // disc and stem without the label.
@@ -689,6 +741,9 @@ export class PingMarkerLayer {
         hideLabel = this.edgeClear().some(
           (b) => lb.right > b.left && lb.left < b.right && lb.bottom > b.top && lb.top < b.bottom,
         );
+        // What it takes, for the markers after it.
+        const taken = parts(by);
+        placed.push(...(hideLabel ? taken.filter((_, k) => k !== 1) : taken));
       }
     }
     if (hideLabel !== m.labelHidden) {
@@ -697,12 +752,17 @@ export class PingMarkerLayer {
     }
     let angle = 0;
     if (!onScreen) {
-      const spot = toEdge(gx, gy, behind, edge);
+      // Behind the camera, one form (#397 blind review, dry reeds at night: the fire 41 m behind,
+      // its tail aimed down-right into its own label on the side edge): on the bottom edge, the
+      // tail straight down, the label above the disc, wherever the slide takes it.
+      const spot = behind
+        ? { x: Math.min(edge.right, Math.max(edge.left, gx)), y: edge.bottom, angle: Math.PI / 2 }
+        : toEdge(gx, gy, behind, edge);
       angle = spot.angle;
       // On the bottom edge the label goes above the disc, or it would be cut off (#393). Where
       // it ends up, not where it started: a marker that slides round a corner onto the bottom
       // edge turns its label up too (the 16 states: it hung below the screen).
-      const onBottom = (cy: number): boolean => cy >= edge.bottom - 0.5;
+      const onBottom = (cy: number): boolean => behind || cy >= edge.bottom - 0.5;
       const label = this.edgeLabelBox(m, onBottom, width);
       // Along the edge, clear of the controls, of markers already there and (#393, the 16
       // states: the label across the player's pack on the left edge) of the local player, the
@@ -757,6 +817,12 @@ export class PingMarkerLayer {
       }
       const stem = Math.max(0, Math.min(STEM_MAX, foot - by - BADGE_HALF) / scale);
       m.stem.style.height = `${stem.toFixed(1)}px`;
+      // The dot marks the thing only where it lies on it (#397 blind review: a disc stood in
+      // from the frame's side put its dot on a log beside the fire; one close above its thing
+      // covered its own dot): else the stem alone.
+      const dot = Math.abs(bx - gx) <= DOT_ON_THING && stem * scale >= DOT_CLEAR;
+      const dotState = dot ? 'true' : 'false';
+      if (m.stem.dataset.dot !== dotState) m.stem.dataset.dot = dotState;
     } else {
       m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
     }
@@ -888,6 +954,7 @@ export class PingMarkerLayer {
     const controls = this.edgeClear();
     const body = bodyBox(camera, ping, width, height);
     let mode = ringMode(metres, body, view, controls, m.mode === 'ground');
+    if (mode === 'ground' && ping.entityId !== null && !this.seen(ping.entityId)) mode = 'stem';
     // Close by but cut off at the frame's side (#397 blind review, rule 5: a teammate 1 m away,
     // their chest past the edge, had no marker at all): with less than `RING_IN_FRAME_MIN` of
     // their ground ring in the frame, the edge form, aimed at them.
@@ -1067,9 +1134,29 @@ export class PingMarkerLayer {
     height: number,
   ): void {
     const edge = this.edgeLine(width, height);
-    const aim = aimPoint(camera, ping, body, width, height);
+    // With part of the body in the frame, aimed at the middle of that part (#397 blind review, 15
+    // by the fire: aimed at the middle of its whole box, mostly below the frame, the arrow
+    // pointed past the part in view).
+    const inset = this.insets();
+    const seenPart = body && {
+      left: Math.max(body.left, inset.left),
+      right: Math.min(body.right, width - inset.right),
+      top: Math.max(body.top, inset.top),
+      bottom: Math.min(body.bottom, height - inset.bottom),
+    };
+    const cx = body ? (body.left + body.right) / 2 : 0;
+    const cy = body ? (body.top + body.bottom) / 2 : 0;
+    const middleOut =
+      cx < inset.left || cx > width - inset.right || cy < inset.top || cy > height - inset.bottom;
+    const inFrame =
+      middleOut && seenPart && seenPart.right > seenPart.left && seenPart.bottom > seenPart.top;
+    const aim = aimPoint(camera, ping, inFrame ? seenPart : body, width, height);
     const spot = toEdge(aim.x, aim.y, aim.behind, edge);
-    const keepOff = [...controls, ...placed.map((p) => grow(p, DISC_SPACING / 2 - RING_RADIUS))];
+    const cards = this.cardClear();
+    const keepOff = [
+      ...controls.map((b) => (cards.some((c) => sameBox(c, b)) ? b : grow(b, RING_EDGE_CLEAR))),
+      ...placed.map((p) => grow(p, DISC_SPACING / 2 - RING_RADIUS)),
+    ];
     const slid = slideAlongEdge(spot.x, spot.y, RING_PULSE_RADIUS, edge, keepOff);
     placed.push(disc(slid.x, slid.y, RING_RADIUS));
     const angle = Math.atan2(aim.y - slid.y, aim.x - slid.x);

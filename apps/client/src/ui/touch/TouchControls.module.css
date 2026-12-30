@@ -235,6 +235,23 @@
   text-shadow: none;
 }
 
+/* By day (#397 blind review: the filled disc was the brightest thing on screen): on reads by a
+   gold ring and a gold glyph and caption on the dark disc; still unlike off (pale ring, pale
+   glyph), by fill colour and ring. Full gold at dusk and night, where it must read at a glance. */
+.root[data-day='true'] .button[data-on='true'] {
+  color: rgb(255 204 102);
+}
+
+.root[data-day='true'] .button[data-on='true']::before {
+  background: radial-gradient(circle at 50% 35%, rgb(52 42 24 / 88%), rgb(22 17 9 / 88%));
+  border: 2px solid rgb(255 196 92);
+}
+
+.root[data-day='true'] .button[data-on='true'] .caption {
+  color: rgb(255 204 102);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+}
+
 /*
  * 12 pt (#296 round 3), in the family's narrow cut so the longest label (CROUCH, in its 52 pt
  * disc) keeps clear of the ring; touch-labels.spec.ts measures every one.

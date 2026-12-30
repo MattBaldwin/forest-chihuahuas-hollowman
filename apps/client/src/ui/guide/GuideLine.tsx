@@ -1,4 +1,4 @@
-import { GuideStepType, type GuideStepDef } from '@fch/content';
+import { GuideStepType, RecipeType, type GuideStepDef } from '@fch/content';
 import {
   useCallback,
   useEffect,
@@ -21,6 +21,12 @@ import { shownAfter, type Shown } from './guide-model';
 import {
   NO_PROGRESS,
   currentStep,
+  LIGHT_HINT_S,
+  LIT_AFTER_IDLE_S,
+  NO_LIGHT_HINT,
+  nextLightHint,
+  type LightHint,
+  litStep,
   stepText,
   withTarget,
   withEvents,
@@ -31,6 +37,8 @@ import {
   fireStates,
   lineShows,
   withFire,
+  withPack,
+  withRecipeCounts,
   withState,
   type GuideProgress,
 } from './guide-model';
@@ -41,7 +49,13 @@ import styles from './GuideLine.module.css';
 
 let ordered: GuideStepDef[] | null = null;
 function guideSteps(): readonly GuideStepDef[] {
-  ordered ??= [...gameContent().all(GuideStepType)].sort((a, b) => a.order - b.order);
+  ordered ??= withRecipeCounts(
+    [...gameContent().all(GuideStepType)].sort((a, b) => a.order - b.order),
+    (recipe, item) =>
+      gameContent()
+        .get(RecipeType, recipe as never)
+        ?.inputs.find((i) => i.item === item)?.count ?? 0,
+  );
   return ordered;
 }
 
@@ -54,6 +68,12 @@ function guideSteps(): readonly GuideStepDef[] {
  */
 export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const [progress, setProgress] = useState<GuideProgress>(NO_PROGRESS);
+  // What the pack and the hand hold (#397: the stick, taking it up, the fiber).
+  const slots = useGameState((s) => s.inventory?.slots ?? null);
+  const holding = useGameState((s) => Boolean(s.equipment?.MAIN_HAND));
+  useEffect(() => {
+    setProgress((p) => withPack(p, slots, holding));
+  }, [slots, holding]);
   const localEntityId = useGameState((s) => s.localEntityId);
   const clock = useGameState((s) => s.phaseClock);
   const anyoneDown = useGameState((s) => Object.values(s.entities).some((e) => e.player?.downed));
@@ -100,7 +120,36 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
     return () => timers.forEach(clearTimeout);
   }, [fire]);
 
-  const step = useMemo(() => currentStep(guideSteps(), progress), [progress]);
+  // While Use names something, the hint for it rather than how to walk, once they have walked a
+  // little, used it, or stood still a while with Search or Gather lit (#397, the supervisor).
+  const litKind = useInteractionState((s) => s.prompt?.target?.kind ?? null);
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    setIdle(false);
+    const timer = setTimeout(() => setIdle(true), LIT_AFTER_IDLE_S * 1000);
+    return () => clearTimeout(timer);
+  }, [progress.walked]);
+  // It gets dark with the light off: said once (#397, the flashlight starts off by day).
+  const lightOn = useGameState((s) =>
+    s.localEntityId === null ? false : s.entities[s.localEntityId]?.player?.light?.on === true,
+  );
+  const [lightHint, setLightHint] = useState<LightHint>(NO_LIGHT_HINT);
+  useEffect(() => {
+    setLightHint((h) => nextLightHint(h, progress.phase, lightOn));
+  }, [progress.phase, lightOn]);
+  useEffect(() => {
+    setProgress((p) => withState(p, 'LIGHT_OFF_IN_DARK', lightHint.holds));
+    if (!lightHint.holds) return undefined;
+    const timer = setTimeout(
+      () => setLightHint((h) => nextLightHint(h, progress.phase, lightOn, true)),
+      LIGHT_HINT_S * 1000,
+    );
+    return () => clearTimeout(timer);
+  }, [lightHint.holds]);
+  const step = useMemo(
+    () => litStep(guideSteps(), progress, currentStep(guideSteps(), progress), litKind, idle),
+    [progress, litKind, idle],
+  );
   const shown = useShownStep(step);
   // In a fight only the fire's warnings (`urgent`); the marker points while the line shows and its
   // step is not yet done (#393).

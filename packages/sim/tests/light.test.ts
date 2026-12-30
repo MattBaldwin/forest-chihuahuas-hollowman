@@ -43,8 +43,20 @@ function setup(options: Partial<SimOptions> = {}) {
 const dark = () => setup({ config: { light: { ambient: DARK } } });
 
 describe('light sources', () => {
-  it('gives every player a flashlight from content: on, full, a 38° beam (#375: on from the start)', () => {
-    const { sim, eid } = setup();
+  it('starts it off in full daylight, and it switches on by hand (#397 blind review)', () => {
+    const { sim, eid, act } = setup();
+    expect(sim.getLight(eid)).toMatchObject({ sourceId: 'light.flashlight', on: false });
+    expect(sim.getLight(eid)!.charge).toBe(100);
+    expect(sim.snapshot().entities[eid]!.player!.light!.on).toBe(false);
+    expect(act({ type: 'TOGGLE_FLASHLIGHT', on: true })).toEqual({ ok: true });
+    expect(sim.getLight(eid)!.on).toBe(true);
+    // A light with no such rule (a torch) is lit by day as ever.
+    sim.attachLight(eid, 'light.torch');
+    expect(sim.getLight(eid)).toMatchObject({ sourceId: 'light.torch', on: true });
+  });
+
+  it('gives every player a flashlight from content: on, full, a 38° beam (#375: on from the start, out of daylight)', () => {
+    const { sim, eid } = dark();
     const light = sim.getLight(eid)!;
     expect(light).toMatchObject({
       sourceId: 'light.flashlight',
@@ -76,7 +88,7 @@ describe('light sources', () => {
   });
 
   it('switches the flashlight with the TOGGLE_FLASHLIGHT intent', () => {
-    const { sim, eid, act, step } = setup();
+    const { sim, eid, act, step } = dark();
     expect(act({ type: 'TOGGLE_FLASHLIGHT' })).toEqual({ ok: true });
     expect(sim.getLight(eid)!.on).toBe(false);
     expect(sim.snapshot().entities[eid]!.player!.light!.on).toBe(false);
@@ -112,7 +124,7 @@ describe('light sources', () => {
   });
 
   it('toggles once per press of the FLASHLIGHT button, however long it is held', () => {
-    const { sim, eid, step } = setup();
+    const { sim, eid, step } = dark();
     step(FLASHLIGHT);
     step(FLASHLIGHT);
     step(FLASHLIGHT);

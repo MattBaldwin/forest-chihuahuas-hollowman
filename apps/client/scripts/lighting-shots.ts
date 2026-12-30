@@ -86,13 +86,14 @@ for (const quality of ['low', 'medium', 'high', 'ultra']) {
   const read = async () =>
     (await page.getByTestId('stats-overlay').textContent())?.split('\n').slice(1).join(' · ');
   const overlay = await read();
-  // Switch the flashlight off and on again: the shader program count must not move.
+  // Switch the flashlight on and off again (it starts off by day, #397): the shader program count
+  // must not move.
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(1500);
-  const off = await read();
+  const on = await read();
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(1500);
-  counts[name] = { overlay, afterFlashlightOff: off, afterFlashlightOn: await read() };
+  counts[name] = { overlay, afterFlashlightOn: on, afterFlashlightOff: await read() };
   await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>('[data-testid="stats-overlay"]');
     if (el) el.style.display = 'none';

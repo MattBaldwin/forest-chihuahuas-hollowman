@@ -27,6 +27,7 @@ import {
   attackHasCorner,
   STICK_DRAG_SLOP,
   STICK_SIDE_COMMIT_MS,
+  handIcon,
   stickHome,
   nameBesideUseWidth,
   placeUseName,
@@ -217,11 +218,15 @@ export function TouchOverlay() {
   const channel = useInteractionState((s) => s.channel);
   // #296 round 7: one rule for dimming. What the player can't pay for is dimmed; nothing else.
   const cant = useGameState(selectUnaffordable);
+  // Full daylight: a lit button calmer (#397 blind review: LIGHT was the brightest thing by day).
+  const day = useGameState((s) => s.phase === 'DAY');
   const tired = useRef(new TiredWord());
   useEffect(() => tired.current.afford(cant), [cant]);
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
   const promptName = useInteractionState((s) => s.prompt?.name ?? null);
+  // Something in the main hand (#397: with nothing, Attack shows a fist).
+  const mainHand = useGameState((s) => Boolean(s.equipment?.MAIN_HAND));
   // No tag close to the object (#296 round 4): its name goes with Use instead.
   const nameOnUse = useNameOnUse();
   // #296 round 6: when the prompt ends, the name stays a moment, fading with the tag and ring.
@@ -456,6 +461,7 @@ export function TouchOverlay() {
       data-testid="touch-controls"
       data-orientation={orientation}
       data-mirror={mirror ? 'true' : 'false'}
+      data-day={day ? 'true' : 'false'}
     >
       <div ref={probeRef} className={styles.safeProbe} aria-hidden="true" />
       <div
@@ -472,7 +478,7 @@ export function TouchOverlay() {
         // something is in reach, its quiet state when nothing is.
         const ready = use && (channeling || promptVerb !== null);
         const label = use && channeling ? 'Stop' : use && promptVerb ? promptVerb : def.label;
-        const icon = use && promptVerb ? useIcon(promptKind) : def.icon;
+        const icon = use && promptVerb ? useIcon(promptKind) : handIcon(def.icon, mainHand);
         return (
           <div
             key={def.id}

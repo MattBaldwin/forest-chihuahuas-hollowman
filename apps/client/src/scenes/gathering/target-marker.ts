@@ -1,10 +1,16 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  CustomBlending,
   Mesh,
   MeshBasicMaterial,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  SrcAlphaFactor,
+  ZeroFactor,
   type ColorRepresentation,
 } from 'three';
+import { CONTACT_SHADOW_ORDER } from '../../engine/contact-shadows';
 
 /**
  * The mark on the object the interact tag names (#296 round 3): a soft amber ring on the ground
@@ -35,6 +41,26 @@ import {
  * AgX draws them) and divided by the exposure in force each frame, so the ring comes out the same
  * amber at any time of day, through the same tone mapping as the rest of the frame.
  */
+/**
+ * A ring on the ground lies under whoever stands in it (#397 blind review: at the cooler the
+ * gather ring was drawn over the player's legs). Drawn in the see-through pass, it came after the
+ * characters, so its near half crossed their legs. `layUnderBodies` moves a ring's material to the
+ * solid pass, still blended, and `ON_GROUND_ORDER` draws it after the ground and before the
+ * characters (as the contact shadows are), so a body standing in it covers it. The gather ring and
+ * the downed teammate's ring both use it, so they keep sharing one shader program.
+ */
+export const ON_GROUND_ORDER = CONTACT_SHADOW_ORDER;
+
+export function layUnderBodies(material: MeshBasicMaterial): void {
+  material.transparent = false;
+  material.blending = CustomBlending;
+  material.blendSrc = SrcAlphaFactor;
+  material.blendDst = OneMinusSrcAlphaFactor;
+  // Alpha untouched, as for the contact shadows: the scene target's alpha is its coverage.
+  material.blendSrcAlpha = ZeroFactor;
+  material.blendDstAlpha = OneFactor;
+}
+
 export interface TargetMarker {
   readonly mesh: Mesh;
   /**
@@ -118,6 +144,12 @@ export const THROUGH_MAX_RADIUS = 0.5;
  */
 export const MARKER_FADE_MS = 120;
 
+/**
+ * A ring that appears fades in over this long, ms (the supervisor's blind review of #326: from
+ * one picture to the next it popped in at full strength under the player's feet).
+ */
+export const MARKER_FADE_IN_MS = 180;
+
 export function createTargetMarker(
   groundAt: (x: number, z: number) => number,
   color: ColorRepresentation = 0xffffff,
@@ -165,11 +197,12 @@ export function createTargetMarker(
   const through = material.clone();
   through.depthTest = false;
   through.opacity = OPACITY * THROUGH_SHARE;
+  layUnderBodies(material);
   const mesh = new Mesh(geometry, material);
   mesh.name = 'interact-target-marker';
   mesh.frustumCulled = false;
   mesh.visible = false;
-  mesh.renderOrder = 1;
+  mesh.renderOrder = ON_GROUND_ORDER;
   const over = new Mesh(geometry, through);
   over.name = 'interact-target-marker-through';
   over.frustumCulled = false;
@@ -187,6 +220,9 @@ export function createTargetMarker(
   };
   let last: { x: number; z: number; radius: number } | null = null;
   let fadeFrom: number | null = null;
+  // How far in the ring has faded (0 to 1), and when that was last moved.
+  let shown = 0;
+  let shownAt = 0;
 
   return {
     mesh,
@@ -206,7 +242,13 @@ export function createTargetMarker(
         return;
       }
       fadeFrom = null;
-      setOpacity(quiet ? OPACITY * QUIET_SHARE : OPACITY);
+      if (!mesh.visible) {
+        shown = 0;
+        shownAt = now;
+      }
+      shown = Math.min(1, shown + Math.max(0, now - shownAt) / MARKER_FADE_IN_MS);
+      shownAt = now;
+      setOpacity((quiet ? OPACITY * QUIET_SHARE : OPACITY) * shown);
       unexpose();
       mesh.visible = true;
       over.visible = target.radius <= THROUGH_MAX_RADIUS && !overPlayer && !quiet;

@@ -57,6 +57,7 @@ describe('the ground ring round a downed teammate', () => {
     for (const key of [
       'vertexColors',
       'transparent',
+      'blending',
       'depthWrite',
       'polygonOffset',
       'fog',

@@ -20,6 +20,44 @@ export interface GuideProgress {
   readonly containers: number | null;
   /** States of the game that hold now (`while` steps): the fire out, its embers, its healing. */
   readonly states?: Readonly<Partial<Record<GuideState, boolean>>>;
+  /** What the pack holds, by item id (`HAS` steps, #397). */
+  readonly has?: Readonly<Record<string, number>>;
+  /** Something is in the main hand (`HOLDING` steps, #397). */
+  readonly holding?: boolean;
+}
+
+/**
+ * Progress with the pack's contents and the main hand as the authority last sent them (#397).
+ * The same object when nothing the guide reads changed.
+ */
+export function withPack(
+  progress: GuideProgress,
+  slots: readonly ({ itemId: string; count: number } | null)[] | null,
+  holding: boolean,
+): GuideProgress {
+  const has: Record<string, number> = {};
+  for (const s of slots ?? []) if (s) has[s.itemId] = (has[s.itemId] ?? 0) + s.count;
+  const before = progress.has ?? {};
+  const keys = new Set([...Object.keys(before), ...Object.keys(has)]);
+  const same = [...keys].every((k) => (before[k] ?? 0) === (has[k] ?? 0));
+  if (same && (progress.holding ?? false) === holding) return progress;
+  return { ...progress, has: same ? before : has, holding };
+}
+
+/**
+ * Steps with each `HAS` step's count taken from its recipe, where it names one (#397: "the fiber
+ * the torch needs"). `need` gives how many of an item a recipe takes (0 if none).
+ */
+export function withRecipeCounts(
+  steps: readonly GuideStepDef[],
+  need: (recipe: string, item: string) => number,
+): GuideStepDef[] {
+  return steps.map((s) => {
+    const d = s.done;
+    if (d?.kind !== 'HAS' || d.recipe === undefined) return s;
+    const count = need(String(d.recipe), String(d.item));
+    return count > 0 ? { ...s, done: { ...d, count } } : s;
+  });
 }
 
 export const NO_PROGRESS: GuideProgress = {
@@ -153,6 +191,10 @@ export function isDone(step: GuideStepDef, p: GuideProgress): boolean {
       return p.walked >= done.meters;
     case 'DEED':
       return (p.deeds[done.deed] ?? 0) >= done.times;
+    case 'HAS':
+      return (p.has?.[String(done.item)] ?? 0) >= done.count;
+    case 'HOLDING':
+      return p.holding === true;
     case 'PHASE':
       if (p.phase === null) return false;
       return (
@@ -181,17 +223,95 @@ export function currentStep(steps: readonly GuideStepDef[], p: GuideProgress): G
   // A step the player went past (never searched the crate, but has made a torch) no longer holds
   // the line: only steps after the last one done are shown (the playable build's walk, #393).
   // A step done by the clock (the first night) passes nothing over: the day's steps come back.
+  // Nor does one done by what the pack or the hand holds (#397): a material used up or put in
+  // the hand before its recipe is made brings its step back; only a deed or a walk passes over.
   // A state that holds (the fire out) comes first, whatever the sequence says.
   const now = steps.find((s) => holds(s, p));
   if (now) return now;
   const sequence = steps.filter((s) => s.while === undefined);
   let from = 0;
   sequence.forEach((s, i) => {
-    if (s.done?.kind !== 'PHASE' && isDone(s, p)) from = i + 1;
+    const kind = s.done?.kind;
+    if ((kind === 'DEED' || kind === 'WALKED') && isDone(s, p)) from = i + 1;
   });
   return (
     sequence.slice(from).find((s) => !isDone(s, p) && !isSkipped(s, p) && isInSeason(s, p)) ?? null
   );
+}
+
+/** What Use acts on, by the kind a step's `point` names (the interaction target's kind). */
+const POINT_TARGET = {
+  NODE: 'RESOURCE_NODE',
+  CONTAINER: 'CONTAINER',
+  CAMPFIRE: 'CAMPFIRE',
+} as const;
+
+/** Walked this far, a step that points at nothing gives way to the lit thing's (#397), metres. */
+export const LIT_AFTER_WALK_M = 2;
+/** Standing still this long with the walk line up, Search or Gather lit takes over (#397), s. */
+export const LIT_AFTER_IDLE_S = 8;
+/** The kinds whose hint may take over from a player who has not moved at all (#397). */
+const IDLE_LIT_KINDS: readonly string[] = ['CONTAINER', 'RESOURCE_NODE'];
+
+/**
+ * The step to show while Use names something (`litKind`, its target's kind; null: nothing lit).
+ * A step that points at nothing (walk and look) stays the first line at spawn: a new player learns
+ * to walk first (#397, the supervisor). It gives way to a later step that points at the lit
+ * thing's kind, not yet done, once they have walked `LIT_AFTER_WALK_M` or done something with Use;
+ * or, while they have stood still (`idle`), when what is lit is something to search or gather.
+ * Any other step stays.
+ */
+export function litStep(
+  steps: readonly GuideStepDef[],
+  p: GuideProgress,
+  step: GuideStepDef | null,
+  litKind: string | null,
+  idle = false,
+): GuideStepDef | null {
+  if (!step || !litKind || step.point !== undefined || step.urgent === true) return step;
+  if (step.while !== undefined) return step;
+  const moved = p.walked >= LIT_AFTER_WALK_M || Object.keys(p.deeds).length > 0;
+  if (!moved && !(idle && IDLE_LIT_KINDS.includes(litKind))) return step;
+  const sequence = steps.filter((s) => s.while === undefined);
+  const after = sequence.slice(sequence.indexOf(step) + 1);
+  const lit = after.find(
+    (s) =>
+      s.point !== undefined &&
+      POINT_TARGET[s.point.kind] === litKind &&
+      !isDone(s, p) &&
+      !isSkipped(s, p) &&
+      isInSeason(s, p),
+  );
+  return lit ?? step;
+}
+
+/** Whether the line about the player's light holds (`LIGHT_OFF_IN_DARK`), and whether it is dark. */
+export interface LightHint {
+  readonly dark: boolean;
+  readonly holds: boolean;
+}
+
+export const NO_LIGHT_HINT: LightHint = { dark: false, holds: false };
+
+/** How long the light's line holds at most, once said (s): then it lets the line go (#397). */
+export const LIGHT_HINT_S = 15;
+
+/**
+ * The light's line after the phase or the light changed (#397: the flashlight starts off by day).
+ * Said once each time it gets dark (dusk or night) with the light off: from that moment until the
+ * light goes on or `LIGHT_HINT_S` pass (`expired`), never again before the next dark. Light on
+ * when it gets dark: nothing to say.
+ */
+export function nextLightHint(
+  h: LightHint,
+  phase: Phase | null,
+  on: boolean,
+  expired = false,
+): LightHint {
+  const dark = phase === 'DUSK' || phase === 'NIGHT';
+  if (!dark) return h.dark || h.holds ? NO_LIGHT_HINT : h;
+  const holds = h.dark ? h.holds && !on && !expired : !on;
+  return h.dark && h.holds === holds ? h : { dark: true, holds };
 }
 
 /** The line a step shows, in English (the game's only language so far). */
@@ -266,12 +386,13 @@ export interface LineAside {
 
 /**
  * Whether `step` shows now (#393): never while someone is down, the waking card shows or the HUD
- * hides it; in a fight only an `urgent` step (the fire low or out: the fire is what ends the
+ * hides it; in a fight only an `urgent` step or an `inFight` one (#397: how to take up the stick)
+ * (the fire low or out: the fire is what ends the
  * siege), every other hint comes back when the fight is over.
  */
 export function lineShows(step: GuideStepDef, aside: LineAside): boolean {
   if (aside.down || aside.woke || aside.hidden) return false;
-  return !aside.fight || step.urgent === true;
+  return !aside.fight || step.urgent === true || step.inFight === true;
 }
 
 /** How long a finished step stays on screen, ticked, before the next (ms). */

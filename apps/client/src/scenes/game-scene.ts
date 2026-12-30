@@ -10,7 +10,7 @@ import {
 } from '@fch/protocol';
 import { createCarpet, RingMap, worldColliders } from '@fch/worldgen';
 import { safeInsets } from '../camera/safe-insets';
-import { createTagHold, holdTag, nameOnUseWithRing } from '../camera/tag-hold';
+import { createTagHold, holdTag, tagForSeen } from '../camera/tag-hold';
 import {
   Box3,
   Color,
@@ -183,6 +183,8 @@ const WARM_OUTLINE = new Color(1, 0.5, 0.6);
 
 /** A downed teammate's pink outline: a thin line, CSS px (#296 round 12 final review). */
 const OUTLINE_CSS_PX = 2;
+/** A downed body drawn at less than this opacity gets neither ground ring nor outline (#397). */
+const SEEN_OPACITY = 0.5;
 
 /** From a head's bone to its top, and half a trunk's breadth at a person's size (m). */
 const HEAD_OVER = 0.2;
@@ -518,7 +520,11 @@ export function createGameScene({
     heldTarget = target;
     const held = holdTag(tagHold, spot, newTarget, performance.now());
     const ringDrawn = Boolean(rect && bounds);
-    setTagSpot(held.spot, nameOnUseWithRing(held, ringDrawn));
+    // A character the camera has faded (#397): Use names them, no tag over the see-through body.
+    // A craft's id names its job, not an entity.
+    const body = target && target.kind !== 'CRAFT' ? views.get(target.id)?.character : undefined;
+    const shown = tagForSeen(held, ringDrawn, (body?.opacity ?? 1) < SEEN_OPACITY);
+    setTagSpot(shown.spot, shown.nameOnUse);
     setPlayerBox(player);
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
@@ -1431,6 +1437,9 @@ export function createGameScene({
         const y = groundAt(chestAt.x, chestAt.z);
         return { x: chestAt.x, y: Number.isFinite(y) ? y : chestAt.y, z: chestAt.z };
       });
+      // A body faded below half (a revivable one rests at 0.88) is not ringed or outlined
+      // (#397 blind review): a glass outline alone, or a ring round empty ground, reads as a bug.
+      pings?.setSeen((id) => (views.get(id)?.character?.opacity ?? 1) >= SEEN_OPACITY);
       const presenter = combat;
       stopCombatEvents = session.onEvents((events) => {
         presenter.handle(events);

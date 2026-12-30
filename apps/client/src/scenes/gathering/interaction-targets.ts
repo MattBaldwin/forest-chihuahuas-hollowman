@@ -130,6 +130,25 @@ export function fireScore(
   return gap > REACH ? Infinity : HALF_ANGLE + 1 + gap * 0.05;
 }
 
+/**
+ * A target taken whatever the look within reach (#397 blind review: a downed teammate at one's
+ * feet or behind, one's own pack on the ground; the authority asks only reach for them): faced,
+ * scored as any target; in reach but not faced, after every faced one, nearer first.
+ */
+export function reachScore(
+  px: number,
+  pz: number,
+  yaw: number,
+  x: number,
+  z: number,
+  radius: number,
+): number {
+  const faced = targetScore(px, pz, yaw, x, z, radius);
+  if (Number.isFinite(faced)) return faced;
+  const gap = Math.hypot(x - px, z - pz) - radius;
+  return gap > REACH ? Infinity : HALF_ANGLE + 1 + gap * 0.05;
+}
+
 export interface InteractionTargetsOptions {
   nodes: readonly ResourceNodeSite[];
   content: ContentRegistry;
@@ -253,9 +272,6 @@ export class InteractionTargets {
       if (!t) continue;
       consider('ITEM', id, targetScore(look.x, look.z, look.yaw, t.x, t.z, ITEM_RADIUS));
     }
-    for (const p of look.packs ?? []) {
-      consider('PACK', p.id, targetScore(look.x, look.z, look.yaw, p.x, p.z, PACK_RADIUS));
-    }
     const fire = look.fire;
     if (fire) {
       // Unfaced only when Use can do something there (not at spawn with an empty pack, #393).
@@ -275,26 +291,32 @@ export class InteractionTargets {
       kind = cur.kind;
       pickedId = cur.id;
     }
-    // A downed teammate comes first within reach: getting them up is what matters (#42). Among
-    // several, the best aimed at, held the same way.
-    let downedBest = Infinity;
-    let downedHeld = Infinity;
-    let downedId = -1;
-    for (const d of look.downed ?? []) {
-      const score = targetScore(look.x, look.z, look.yaw, d.x, d.z, DOWNED_RADIUS);
-      if (cur && cur.kind === 'DOWNED' && cur.id === d.id) downedHeld = score;
-      if (score < downedBest) {
-        downedBest = score;
-        downedId = d.id;
+    // Within reach, whatever the look (#397 blind review): a downed teammate first, getting them
+    // up is what matters (#42); then a pack one may take, before anything else. Among several of
+    // a kind, the best aimed at, held the same way.
+    const first = (
+      k: 'DOWNED' | 'PACK',
+      places: readonly { id: number; x: number; z: number }[],
+      radius: number,
+    ): boolean => {
+      let top = Infinity;
+      let topHeld = Infinity;
+      let topId = -1;
+      for (const t of places) {
+        const score = reachScore(look.x, look.z, look.yaw, t.x, t.z, radius);
+        if (cur && cur.kind === k && cur.id === t.id) topHeld = score;
+        if (score < top) {
+          top = score;
+          topId = t.id;
+        }
       }
-    }
-    if (downedId >= 0) {
-      kind = 'DOWNED';
-      pickedId =
-        Number.isFinite(downedHeld) && downedHeld - SWITCH_MARGIN <= downedBest
-          ? cur!.id
-          : downedId;
-    }
+      if (topId < 0) return false;
+      kind = k;
+      pickedId = Number.isFinite(topHeld) && topHeld - SWITCH_MARGIN <= top ? cur!.id : topId;
+      return true;
+    };
+    if (!first('DOWNED', look.downed ?? [], DOWNED_RADIUS))
+      first('PACK', look.packs ?? [], PACK_RADIUS);
     this.hasPicked = false;
     const prompt = kind === null ? null : this.promptFor(kind, pickedId, look);
     this.current = prompt && kind !== null ? { kind, id: pickedId } : null;

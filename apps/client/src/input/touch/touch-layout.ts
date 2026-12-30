@@ -26,7 +26,16 @@ export type TouchButtonId =
 export type TouchVisibility = 'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT' | 'ON_FEET';
 
 /** A button's glyph: its own, or what Use will do (`useIcon`). */
-export type TouchIcon = TouchButtonId | 'gather' | 'search' | 'pickUp';
+export type TouchIcon = TouchButtonId | 'gather' | 'search' | 'pickUp' | 'fist';
+
+/**
+ * A button's glyph by what the main hand holds (#397, the supervisor): with nothing in it the
+ * attack glyph (a club) is a fist; with a weapon, the glyph as before. From the slot, never from
+ * what the item is.
+ */
+export function handIcon(icon: TouchIcon, holding: boolean): TouchIcon {
+  return icon === 'attack' && !holding ? 'fist' : icon;
+}
 
 export interface TouchButtonDef {
   id: TouchButtonId;

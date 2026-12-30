@@ -294,6 +294,10 @@
 
 .card[data-tone='camp'] {
   --carve-stroke: rgb(255 196 92 / 40%);
+  /* As wide as its words, not the stack (#397 blind review: sideways twice as wide as them). */
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
 }
 
 .head {

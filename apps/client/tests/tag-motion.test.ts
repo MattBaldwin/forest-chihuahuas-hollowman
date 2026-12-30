@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { TagSpot } from '../src/camera/tag-place';
-import { createTargetMarker, MARKER_FADE_MS } from '../src/scenes/gathering/target-marker';
+import {
+  createTargetMarker,
+  MARKER_FADE_IN_MS,
+  MARKER_FADE_MS,
+} from '../src/scenes/gathering/target-marker';
 import type { PromptTarget } from '../src/state/interaction-store';
 import {
   tagGhost,
@@ -75,6 +79,7 @@ describe('the ring fades with it', () => {
     const m = createTargetMarker(() => 0);
     const mat = m.mesh.material as { opacity: number };
     m.update({ x: 1, z: 2, radius: 0.3 }, 0);
+    m.update({ x: 1, z: 2, radius: 0.3 }, MARKER_FADE_IN_MS);
     const full = mat.opacity;
     expect(m.mesh.visible).toBe(true);
     m.update(null, 1000);
@@ -83,9 +88,11 @@ describe('the ring fades with it', () => {
     expect(mat.opacity).toBeCloseTo(full / 2, 5);
     m.update(null, 1000 + MARKER_FADE_MS);
     expect(m.mesh.visible).toBe(false);
-    // A new target shows at full strength at once.
+    // A new target fades in (the supervisor's blind review of #326: it popped in at full strength).
     m.update({ x: 3, z: 2, radius: 0.3 }, 2000);
     expect(m.mesh.visible).toBe(true);
+    expect(mat.opacity).toBe(0);
+    m.update({ x: 3, z: 2, radius: 0.3 }, 2000 + MARKER_FADE_IN_MS);
     expect(mat.opacity).toBe(full);
   });
 });

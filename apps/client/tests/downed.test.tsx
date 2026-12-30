@@ -293,4 +293,44 @@ describe('markers and prompts (#42)', () => {
     });
     expect(targets.pick({ ...look, downed: [], packs: [] })).toBeNull();
   });
+
+  it('offers a teammate, then a pack, within reach whatever the look; before the fire (#397)', () => {
+    const targets = new InteractionTargets({ nodes: [], content: gameContent(), nodeDefs: [] });
+    const fire = {
+      id: 3,
+      x: 0,
+      z: -1.5,
+      radius: 0.6,
+      prompt: {
+        target: { kind: 'CAMPFIRE', id: 3 },
+        verb: 'Feed',
+        name: 'Campfire',
+        act: { intent: 'FEED' },
+      },
+    } as never;
+    // Looking toward -z, at the fire; the teammate lies behind, 1.5 m off, past the 1 m where
+    // anything counts as faced; the pack at the side.
+    const look = {
+      x: 0,
+      z: 0,
+      yaw: 0,
+      depleted: new Set<number>(),
+      mainHand: undefined,
+      items: [],
+      item: () => undefined,
+      fire,
+      downed: [{ id: 8, x: 0, z: 1.5, name: 'Mate' }],
+      packs: [{ id: 40, x: 1.4, z: 0.3, name: 'Your pack' }],
+    };
+    expect(targets.pick(look)?.target).toEqual({ kind: 'DOWNED_PLAYER', id: 8 });
+    expect(targets.pick({ ...look, downed: [] })?.target).toEqual({ kind: 'PACK', id: 40 });
+    expect(targets.pick({ ...look, downed: [], packs: [] })?.target).toEqual({
+      kind: 'CAMPFIRE',
+      id: 3,
+    });
+    // Reach is unchanged: out of it, behind, nothing of theirs is offered.
+    expect(
+      targets.pick({ ...look, downed: [{ id: 8, x: 0, z: 2.6, name: 'Mate' }], packs: [] })?.target,
+    ).toEqual({ kind: 'CAMPFIRE', id: 3 });
+  });
 });

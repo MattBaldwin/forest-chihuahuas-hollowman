@@ -17,7 +17,7 @@ import {
   type UploadCounter,
   type UploadTally,
 } from './upload-count';
-import { BENCH_DURATION_S, BENCH_VIEWS, BenchPath, type CameraPose } from './bench-path';
+import { BENCH_DURATION_S, BENCH_VIEWS, BenchPath, type CameraPose, ORBIT_END } from './bench-path';
 import { showResultsCard } from './bench-card';
 import { summarise, type BenchResult, type ViewCounters } from './bench-results';
 import { gpuName } from './device-info';
@@ -77,6 +77,21 @@ export function benchAtFromSearch(search: string): number | null {
   return Number.isFinite(t) && t >= 0 ? t : null;
 }
 
+/**
+ * `?benchStep=<seconds>` moves the path on by a fixed step every frame instead of by the clock
+ * (#439), or null. What is counted per frame (the worst frame's uploads) then doesn't depend on
+ * how fast the machine draws; times per frame are measured as before.
+ */
+export function benchStepFromSearch(search: string): number | null {
+  const step = Number(new URLSearchParams(search).get('benchStep'));
+  return Number.isFinite(step) && step > 0 ? step : null;
+}
+
+/** Where on the path a frame is, seconds: `frame` fixed steps in, or by the clock without a step. */
+export function pathTime(step: number | null, frame: number, clockS: number): number {
+  return step === null ? clockS : frame * step;
+}
+
 export function standInsFromSearch(search: string, mode: BenchMode): boolean {
   const v = new URLSearchParams(search).get('standins');
   if (v === '1') return true;
@@ -99,14 +114,19 @@ export class Benchmark {
   private startedAt = -1;
   private elapsed = 0;
   private readonly pinnedAt = benchAtFromSearch(pageSearch());
+  private readonly step = benchStepFromSearch(pageSearch());
+  /** Frames flown so far, for the fixed step. */
+  private flown = 0;
   private readonly samples: FrameSample[] = [];
   private viewIndex = 0;
   private viewFrame = 0;
   private readonly views: Record<string, ViewCounters> = {};
   private loadTasks: ReturnType<typeof watchLoadTasks> | null = null;
-  /** The path's uploads, frame by frame after the warm-up (#412). */
+  /** The path's uploads, frame by frame in the flight (#412). */
   private uploads: UploadCounter | null = null;
   private readonly uploadFrames: UploadTally[] = [];
+  /** Those of the circle round the camp. */
+  private readonly campUploadFrames: UploadTally[] = [];
 
   constructor(opts: {
     mode: BenchMode;
@@ -180,10 +200,10 @@ export class Benchmark {
       this.status.state = 'running';
       if (this.mode === 'path') this.uploads = countUploads(this.monitor.renderer.getContext());
     }
-    // Wall-clock time, so the path takes 60 s even when frames are slow (CI's software GPU).
+    // Wall-clock time, so the path takes 60 s even when frames are slow, unless a step is given.
     if (this.pinnedAt !== null) this.elapsed = this.pinnedAt;
     else if (this.status.state === 'running')
-      this.elapsed = (performance.now() - this.startedAt) / 1000;
+      this.elapsed = pathTime(this.step, this.flown++, (performance.now() - this.startedAt) / 1000);
     this.placeDogs();
     let pose: CameraPose;
     if (this.mode === 'views') {
@@ -205,11 +225,13 @@ export class Benchmark {
       this.recordView(sample);
       return;
     }
-    // Each frame's uploads; those of the warm-up are taken and left out, like its samples.
+    // Each frame's uploads, the circle round the camp apart: by the clock the first frame alone takes
+    // the software renderer about 8 s, so the limits were set on the flight (#439).
     const uploaded = this.uploads?.take();
     if (this.elapsed >= WARMUP_S) {
       this.samples.push(sample);
-      if (uploaded) this.uploadFrames.push(uploaded);
+      if (uploaded)
+        (this.elapsed < ORBIT_END ? this.campUploadFrames : this.uploadFrames).push(uploaded);
     }
     if (this.elapsed >= BENCH_DURATION_S) this.finish(BENCH_DURATION_S - WARMUP_S);
   }
@@ -276,6 +298,7 @@ export class Benchmark {
     result.load = this.loadTasks?.read() ?? null;
     result.streaming = this.ctx?.streaming?.() ?? null;
     result.uploads = this.uploads ? summariseUploads(this.uploadFrames) : null;
+    result.uploadsAtCamp = this.uploads ? summariseUploads(this.campUploadFrames) : null;
     this.uploads?.stop();
     this.uploads = null;
     this.loadTasks?.stop();

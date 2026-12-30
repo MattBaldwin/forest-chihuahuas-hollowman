@@ -22,7 +22,7 @@ export interface TargetPlace {
   radius: number;
   /**
    * Used facing any way: a craft at a station the player stands at (#362), where the screen, not
-   * the view, picked it.
+   * the view, picked it; a downed teammate or a pack on the ground within reach (#397).
    */
   anyFacing?: boolean;
 }

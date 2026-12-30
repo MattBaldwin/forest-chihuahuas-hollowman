@@ -109,8 +109,11 @@ export function statusMarkers(): MarkerEntry[] {
       },
     });
   }
-  // Where the first minutes' guide points (#393): the nearest deadfall, the fire.
+  // Where the first minutes' guide points (#393): the nearest deadfall, the fire. It rests while
+  // the player's own pack waits to be taken (#397 blind review: its marker printed over the
+  // pack's), and comes back once it is.
   const guide = guideMarker();
-  if (guide) out.push(guide);
+  const packWaits = Object.values(packs).some((p) => p.ownerId === localPlayerId);
+  if (guide && !packWaits) out.push(guide);
   return out;
 }

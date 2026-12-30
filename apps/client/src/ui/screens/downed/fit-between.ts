@@ -92,19 +92,56 @@ export function underCards(card: Box, others: readonly Box[]): number | null {
   return top;
 }
 
+/** How often the guide card checks what it would cover, ms. */
+export const UNDER_CARDS_CHECK_MS = 100;
+/** How long a higher spot must stay free before the card moves up into it, ms. */
+export const UNDER_CARDS_UP_MS = 600;
+
+/** Where the card stands (null: its own place) and a higher spot it waits on, since when. */
+export interface CardSettle {
+  top: number | null;
+  up: { top: number; since: number } | null;
+}
+
+/**
+ * The card's next top (#397, guide-clear-cards on the playable build: when the XP card slept the
+ * guide card rose into the free spot at once, and the chat line, tied to the XP card, moved up
+ * onto it a moment later). Down, at once, under whatever came; up only once that higher spot has
+ * stayed free for `UNDER_CARDS_UP_MS`, so it never takes a place something else is moving into.
+ */
+export function settleTop(
+  state: CardSettle,
+  natural: number,
+  wanted: number,
+  now: number,
+): CardSettle {
+  const at = state.top ?? natural;
+  if (wanted >= at - 0.5) return { top: wanted, up: null };
+  if (state.up && Math.abs(state.up.top - wanted) < 0.5) {
+    return now - state.up.since >= UNDER_CARDS_UP_MS ? { top: wanted, up: null } : state;
+  }
+  return { top: at, up: { top: wanted, since: now } };
+}
+
 /** Keeps the card in `ref` at its left edge, stepped down under what it would cover (`underCards`). */
 export function useUnderCards(ref: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    let state: CardSettle = { top: null, up: null };
     const fit = () => {
+      const was = el.style.top;
       el.style.removeProperty('top');
-      const top = underCards(el.getBoundingClientRect(), obstacles(el));
-      if (top !== null) el.style.top = `${top.toFixed(1)}px`;
+      const rect = el.getBoundingClientRect();
+      const wanted = underCards(rect, obstacles(el)) ?? rect.top;
+      state = settleTop(state, rect.top, wanted, performance.now());
+      if (state.top === null || Math.abs(state.top - rect.top) < 0.5) {
+        if (was) el.style.removeProperty('top');
+      } else el.style.top = `${state.top.toFixed(1)}px`;
     };
     fit();
     window.addEventListener('resize', fit);
-    const timer = setInterval(fit, 500);
+    const timer = setInterval(fit, UNDER_CARDS_CHECK_MS);
     return () => {
       window.removeEventListener('resize', fit);
       clearInterval(timer);
