@@ -221,6 +221,8 @@ const SURFACE_DEPTH: Readonly<Record<HitLocation, number>> = {
 interface BodyState {
   treatment: BodyTreatment;
   t: number;
+  /** Its pool, until that shows; -1 without one. */
+  pool: number;
 }
 
 interface Spurt {
@@ -967,13 +969,14 @@ export class CombatPresenter {
     const fighter = this.options.fighter(id);
     if (!fighter) return;
     const t = resolveGoreTreatment(fighter.gore.rules, this.options.settings(), event);
-    this.bodies.set(id, { treatment: t.body, t: 0 });
+    const body: BodyState = { treatment: t.body, t: 0, pool: -1 };
+    this.bodies.set(id, body);
     if (t.pool > 0) {
       const p = fighter.root.position;
       // The pool spreads from under the body once it has fallen.
       const color = this.groundColor(fighter.gore.bloodColor);
       const yaw = this.random() * Math.PI * 2;
-      this.decals.add(p.x, p.z, t.pool, color, yaw, POOL_SPREADS, POOL_AFTER);
+      body.pool = this.decals.add(p.x, p.z, t.pool, color, yaw, POOL_SPREADS, POOL_AFTER);
     }
     if (t.body === 'CUT_AWAY' && id === this.options.localId() && this.overlay) this.overlayT = 0;
   }
@@ -1575,6 +1578,13 @@ export class CombatPresenter {
         continue;
       }
       body.t += dt;
+      // Where its chest comes down, not where it stood: a tall body falls more than a metre.
+      if (body.pool >= 0) {
+        const chest = fighter.rig?.hitBones?.TORSO;
+        if (body.t >= POOL_AFTER) body.pool = -1;
+        else if (chest && fighter.character.liesAt(scratch, chest))
+          this.decals.moveUnseen(body.pool, scratch.x, scratch.z);
+      }
       if (body.t > 0.5 && !fighter.defeated) {
         this.revive(id);
         continue;

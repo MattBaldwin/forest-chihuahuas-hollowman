@@ -81,6 +81,7 @@ export class DecalPool {
   /**
    * Lay a decal of `radius` m at (x, z), growing in over `growSeconds` after `delay` seconds
    * (a pool spreads; a splat lands at once). `long`: so many times as long along `yaw` as across it.
+   * Its number, for `moveUnseen`; -1 without one.
    */
   add(
     x: number,
@@ -91,17 +92,14 @@ export class DecalPool {
     growSeconds = 0.12,
     delay = 0,
     long = 1,
-  ): void {
-    if (!(radius > 0)) return;
+  ): number {
+    if (!(radius > 0)) return -1;
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.options.capacity;
     const d = this.data;
     const o = i * FIELDS;
     if (d[o + ACTIVE] === 0) this.active++;
-    const y = this.options.groundAt(x, z);
-    d[o + X] = x;
-    d[o + Y] = y;
-    d[o + Z] = z;
+    this.lay(i, x, z);
     d[o + YAW] = yaw;
     d[o + RADIUS] = radius;
     d[o + AGE] = 0;
@@ -109,6 +107,24 @@ export class DecalPool {
     d[o + DELAY] = delay;
     d[o + ACTIVE] = 1;
     d[o + LONG] = long;
+    this.mesh.setColorAt(i, color);
+    this.mesh.instanceColor!.needsUpdate = true;
+    return i;
+  }
+
+  /** Moves the decal `add` gave this number, as long as it is not to be seen yet. */
+  moveUnseen(i: number, x: number, z: number): void {
+    const o = i * FIELDS;
+    if (this.data[o + ACTIVE] === 1 && this.data[o + AGE]! < this.data[o + DELAY]!)
+      this.lay(i, x, z);
+  }
+
+  private lay(i: number, x: number, z: number): void {
+    const d = this.data;
+    const o = i * FIELDS;
+    d[o + X] = x;
+    d[o + Y] = this.options.groundAt(x, z);
+    d[o + Z] = z;
     // The slope's normal, from the ground either side.
     const e = 0.3;
     const hx = this.options.groundAt(x + e, z) - this.options.groundAt(x - e, z);
@@ -117,8 +133,6 @@ export class DecalPool {
     this.normals[i * 3] = this.n.x;
     this.normals[i * 3 + 1] = this.n.y;
     this.normals[i * 3 + 2] = this.n.z;
-    this.mesh.setColorAt(i, color);
-    this.mesh.instanceColor!.needsUpdate = true;
   }
 
   clear(): void {

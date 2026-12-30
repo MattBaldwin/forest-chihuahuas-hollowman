@@ -153,6 +153,32 @@ function clearance(mesh: BodyMesh, light: FlashlightHold, side: 'L' | 'R'): () =
   };
 }
 
+/** Measures, on the sculpt as it is drawn, how far the trousers' lower legs are off the ground (m). */
+function legsOff(mesh: BodyMesh): () => number {
+  const { geometry, skeleton } = mesh;
+  const joint = geometry.getAttribute('skinIndex');
+  const weight = geometry.getAttribute('skinWeight');
+  const { full, far } = geometry.userData as { full: number; far: number };
+  const legs = [...new Set(geometry.index!.array.slice(full, full + far))].filter((i) => {
+    let own = 0;
+    for (let k = 0; k < 4; k++)
+      if (/^LowerLeg/.test(skeleton.bones[joint.getComponent(i, k)]!.name))
+        own += weight.getComponent(i, k);
+    // (Down to the boot: there the trousers lie on it.)
+    return own > 0.6 && geometry.getAttribute('position').getY(i) > 0.14;
+  });
+  const v = new Vector3();
+  return () => {
+    skeleton.update();
+    let least = 1;
+    for (const i of legs) {
+      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld);
+      least = Math.min(least, v.y - ground(v.x, v.z));
+    }
+    return least;
+  };
+}
+
 /** Which way that faces whose right and left side lie along `to`. */
 const crosswise = (to: Vector3) => Math.atan2(-to.z, to.x);
 const along = (e: readonly number[]) => [e[8]!, e[10]!] as const;
@@ -688,6 +714,48 @@ describe("the look trial's player in motion", () => {
     // (6 cm, and a little for legs that keep further apart.)
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(0.061);
   });
+
+  it.each(
+    [0, 0.5, 1].flatMap((slope) =>
+      [0, 90, 180, 270, 45].flatMap((way) => [0, 1.7].map((speed) => ({ slope, way, speed }))),
+    ),
+  )(
+    'keeps knees and shins out of the ground in a crouch: slope $slope, going $way° to it, at $speed m/s',
+    async ({ slope, way, speed }) => {
+      // (A slope of 1 is the 45° that the rules let a player climb.)
+      ground = (_x, z) => -z * slope;
+      standOn(ground);
+      try {
+        const yaw = MathUtils.degToRad(way);
+        let off: (() => number) | undefined;
+        let least = 1;
+        let k = 0;
+        const seen = await led(
+          2.4,
+          'CROUCH',
+          () => ({ speed, yaw }),
+          Infinity,
+          null,
+          () => true,
+          'R',
+          (body) => {
+            off ??= legsOff(body);
+            if (k++ > 50) least = Math.min(least, off());
+          },
+        );
+        const hips = seen.filter((s) => s.at > 1).map((s) => s.hips);
+        // And its hips go along evenly, not up and down with each correction (the ground's own steps
+        // took 6 cm in a picture before there was one).
+        const jumps = hips.slice(1).map((h, i) => Math.abs(h - hips[i]!));
+        expect(Math.max(...jumps)).toBeLessThan(0.066);
+        // (On level ground it kneels: that knee touches.)
+        expect(least).toBeGreaterThan(-0.008);
+      } finally {
+        ground = drawnHeight;
+        standOn(null);
+      }
+    },
+  );
 
   it('holds the lit flashlight out past its own ribs, where it shows from behind', async () => {
     // Standing, facing where the camera looks: the hand is well out from its own shoulder.
