@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { MathUtils, Object3D, type SkinnedMesh, Texture, Vector3 } from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
+import { aimFromYawPitch, PlayerFlashlight } from '../src/characters/player-flashlight';
 import { HOLD_TUNING } from '../src/characters/flashlight-hold';
 import type { LoadedRig } from '../src/characters/rig-loader';
 import { PLAYER_RIGS } from '../src/characters/rigs';
@@ -255,4 +256,65 @@ describe('struck down (#326)', () => {
     }
     expect(up.at(-1)!.lit).toBe(1);
   });
+
+  it.each(BLOWS)(
+    'the ground only gets darker as it falls, as the light is drawn: a blow at %i°',
+    (from) => {
+      const { view, live } = stand(rigs.player);
+      const root = view.root.parent!;
+      const way = new Vector3(0, 0, -1).applyAxisAngle(
+        new Vector3(0, 1, 0),
+        MathUtils.degToRad(from),
+      );
+      root.userData.blow = { x: way.x, z: way.z };
+      // The game's own flashlight, over a stand-in for the light it moves.
+      const lamp = { on: true, level: 1, local: false, from: new Vector3(), to: new Vector3() };
+      const source = Object.assign(lamp, {
+        aim(lens: Vector3, dir: Vector3) {
+          lamp.from.copy(lens);
+          lamp.to.copy(dir);
+        },
+      });
+      const lighting = { modelSegments: 8, addFlashlight: () => source, remove: () => {} };
+      const flashlight = new PlayerFlashlight(lighting as never, false);
+      const spot = new Vector3();
+      /** How bright each spot of the ground is where the light can get to: one may not flash. */
+      const ground = () => {
+        const spots: number[] = [];
+        for (let x = -6; x <= 6; x += 0.5)
+          for (let z = -12; z <= 6; z += 0.5) {
+            spot.set(root.position.x + x, 0, root.position.z + z);
+            spot.y = bank(spot.x, spot.z);
+            spot.sub(lamp.from);
+            const off = spot.length();
+            const cone = MathUtils.smoothstep(
+              spot.dot(lamp.to) / off,
+              Math.cos(0.5),
+              Math.cos(0.3),
+            );
+            spots.push((lamp.level * cone) / (1 + off * off));
+          }
+        return spots;
+      };
+      const aim = new Vector3();
+      const run = (n: number, action: string) =>
+        Array.from({ length: n }, () => {
+          live(1 / 30, { action }, 1 / 30);
+          // (As the game does it: one who lies there has the light aimed up a little, at once.)
+          aimFromYawPitch(0, action === 'DEFEATED' ? 0.3 : -0.15, aim);
+          flashlight.level = 1;
+          flashlight.update(view.root.parent!, aim, 0, 1 / 30);
+          root.updateMatrixWorld(true);
+          return ground();
+        });
+      const before = run(45, 'NONE').at(-1)!;
+      expect(Math.max(...before)).toBeGreaterThan(0.05);
+      const falls = [before, ...run(40, 'DEFEATED')];
+      for (let i = 1; i < falls.length; i++) {
+        const brighter = Math.max(...falls[i]!.map((spot, k) => spot - falls[i - 1]![k]!));
+        expect(brighter, `picture ${i}`).toBeLessThan(1e-6);
+      }
+      expect(Math.max(...falls[9]!)).toBe(0);
+    },
+  );
 });

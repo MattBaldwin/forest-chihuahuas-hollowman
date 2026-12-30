@@ -24,6 +24,8 @@ export class PlayerFlashlight {
   private readonly lighting: SceneLighting;
   private readonly lens = new Vector3();
   private readonly dir = new Vector3();
+  /** Where its light came from and went before its holder was struck down. */
+  private readonly was = { lens: new Vector3(), dir: new Vector3() };
 
   constructor(lighting: SceneLighting, local: boolean) {
     this.lighting = lighting;
@@ -79,7 +81,14 @@ export class PlayerFlashlight {
       this.dir.copy(aim);
     }
     this.hold.model.setGlow(this.source.on ? this.source.level : 0);
-    this.source.aim(this.lens, this.dir);
+    // (It goes out in a few pictures. With the hand it would swing up, and back over the ground: a flash.)
+    const { was } = this;
+    if (!this.hold.goesDown) {
+      was.lens.copy(this.lens);
+      was.dir.copy(this.dir);
+    }
+    if (this.hold.goesDown && was.dir.lengthSq() > 0) this.source.aim(was.lens, was.dir);
+    else this.source.aim(this.lens, this.dir);
   }
 
   /** Where the beam starts (the lens) this frame. */
