@@ -39,8 +39,12 @@ authoritative, and the client must not re-implement movement rules.
 - **What waits for good is let go (`INPUTS_WAITING`, `InputPace`, #460):**
   - Up to 4 commands left by a hitch would never run off, so everything the player did would reach
     the authority up to 200 ms late from then on.
-  - When some have waited for a whole second without a break (`WAITING_WINDOW`), the authority tells
-    that player how many. What jitter used up even once in that second is not spare and stays.
+  - The authority keeps how far ahead of its ticks each player's commands came in the last 20 s
+    (`Arrivals`: newest seq − tick, whatever was skipped or missing meanwhile). With what waits now,
+    the fewest that would have been left in all that time are spare, and the player is told so.
+  - One hitch alone in that time is left out of it, once commands have come for 1.5 s since. Two are how
+    that player's commands come: what is ready for the next slow picture stays, and it is looked at
+    anew as the 20 s move on.
   - Their client's tick clock then runs 15 % slower until as many ticks have gone by. Prediction and
     authority still apply the same commands, so there is no correction and no press is lost.
   - The authority changes nothing for it: a client that ignores the event only stays late itself.

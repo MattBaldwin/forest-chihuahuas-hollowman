@@ -1,7 +1,7 @@
 import { buttonsOf, emptyInput, SERVER_TICK_HZ, type InputCommand } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/sim';
-import { WAITING_HEARD, WAITING_WINDOW } from '../src/systems/input';
+import { HEARD_AFTER, KNOWS_AFTER, SETTLED_AFTER } from '../src/systems/input-arrivals';
 
 /** A client that sends `sends(t)` commands before each tick, whatever it is told. */
 function run(ticks: number, sends: (t: number) => number, patch: Partial<InputCommand> = {}) {
@@ -35,28 +35,37 @@ function run(ticks: number, sends: (t: number) => number, patch: Partial<InputCo
 }
 
 describe('commands left waiting (#460)', () => {
-  it.each([1, 2, 3])('%i: their player is told, once they waited a whole second', (late) => {
-    const { told } = run(WAITING_WINDOW, (t) => (t === 0 ? late + 1 : 1));
-    expect(told).toEqual([{ t: WAITING_WINDOW - 1, ticks: late, audience: 'p' }]);
+  /** One a tick, but none in a hitch, and all of them after it. */
+  const hitch = (at: number, long: number) => (t: number) =>
+    t >= at && t < at + long ? 0 : t === at + long ? long + 1 : 1;
+
+  it('their player is told how many, once a hitch is over for good', () => {
+    const { told } = run(300, hitch(150, 3));
+    expect(told).toEqual([{ t: 152 + SETTLED_AFTER, ticks: 3, audience: 'p' }]);
+  });
+
+  it('nobody is told anything in the first seconds, from which nothing can be known', () => {
+    const { told } = run(300, hitch(20, 3));
+    expect(told).toEqual([{ t: KNOWS_AFTER, ticks: 3, audience: 'p' }]);
   });
 
   it('nobody is told where the arrivals use them up now and then', () => {
     // Three at once every third tick.
-    expect(run(200, (t) => (t % 3 === 0 ? 3 : 0)).told).toEqual([]);
-    // None for four ticks every second, and then all of them.
-    expect(run(200, (t) => (t % 20 < 4 ? 0 : t % 20 === 4 ? 5 : 1)).told).toEqual([]);
+    expect(run(900, (t) => (t % 3 === 0 ? 3 : 0)).told).toEqual([]);
+    // None for four ticks every ten seconds, and then all of them.
+    // The first could have been the only one; from the second on it is how they come.
+    expect(run(900, (t) => (t % 200 < 4 ? 0 : t % 200 === 4 ? 5 : 1)).told.length).toBe(1);
   });
 
-  it('only what never ran out in that second counts', () => {
-    const { told } = run(WAITING_WINDOW, (t) => (t === 0 ? 4 : t === 10 ? 0 : t === 12 ? 2 : 1));
-    expect(told.map((e) => e.ticks)).toEqual([2]);
+  it('only what never would have run out counts', () => {
+    // Three too many, and once two that come late.
+    const { told } = run(300, (t) => (t === 0 ? 4 : t === 40 || t === 41 ? 0 : t === 42 ? 3 : 1));
+    expect(told[0]!.ticks).toBe(1);
   });
 
   it('a client that does nothing about it hears it now and then, not every tick', () => {
     const { told } = run(10 * SERVER_TICK_HZ, (t) => (t === 0 ? 4 : 1));
-    expect(told.length).toBeLessThanOrEqual(
-      Math.ceil((10 * SERVER_TICK_HZ) / (WAITING_WINDOW + WAITING_HEARD)),
-    );
+    expect(told.length).toBeLessThanOrEqual(1 + (5 * SERVER_TICK_HZ) / HEARD_AFTER);
   });
 
   it.each<[string, (t: number) => number]>([
