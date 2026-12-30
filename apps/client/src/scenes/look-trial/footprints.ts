@@ -23,8 +23,8 @@ const AWAY = Float32Array.from(
   (_, k) => Math.hypot(k % (NEAR + 1), Math.floor(k / (NEAR + 1))) * STEP,
 );
 
-/** Everything a shape has between just under the ground and `tall`, seen from above. */
-export function footprint(shapes: readonly BufferGeometry[], tall = 1.3): Footprint {
+/** Everything a shape has between `low` (just under the ground) and `tall`, seen from above. */
+export function footprint(shapes: readonly BufferGeometry[], tall = 1.3, low = -0.25): Footprint {
   // Points of it, x and z in turn.
   const at: number[] = [];
   let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -39,7 +39,7 @@ export function footprint(shapes: readonly BufferGeometry[], tall = 1.3): Footpr
       const [ax, ay, az] = [p[a]!, p[a + 1]!, p[a + 2]!];
       const [bx, by, bz] = [p[b]!, p[b + 1]!, p[b + 2]!];
       const [cx, cy, cz] = [p[c]!, p[c + 1]!, p[c + 2]!];
-      if (Math.max(ay, by, cy) < -0.25 || Math.min(ay, by, cy) > tall) continue;
+      if (Math.max(ay, by, cy) < low || Math.min(ay, by, cy) > tall) continue;
       // Points across the triangle no further apart than a cell.
       const side = Math.max(
         (ax - bx) ** 2 + (az - bz) ** 2,
@@ -53,7 +53,7 @@ export function footprint(shapes: readonly BufferGeometry[], tall = 1.3): Footpr
           const v = k / m;
           const w = 1 - u - v;
           const y = ay * w + by * u + cy * v;
-          if (y < -0.25 || y > tall) continue;
+          if (y < low || y > tall) continue;
           const x = ax * w + bx * u + cx * v;
           const z = az * w + bz * u + cz * v;
           at.push(x, z);

@@ -32,8 +32,11 @@ export const PLACEHOLDER_SHAPES = [
   'STUMP',
   'DRAPE',
   'LOFT',
+  'PANEL',
 ] as const;
 export type PlaceholderShapeType = (typeof PLACEHOLDER_SHAPES)[number];
+
+const Fraction = z.number().min(0).max(1);
 
 /** One cross-section of a `LOFT`: its middle, and its radius sideways and from front to back. */
 export const LoftRing = z.object({ at: Vec3, r: z.tuple([z.number().min(0), z.number().min(0)]) });
@@ -49,7 +52,8 @@ export type LoftRing = z.infer<typeof LoftRing>;
  * `STUMP` is a cut trunk whose roots run out to the box's sides and into the ground at its foot (the
  * trunk itself is 0.4 of the box wide). `DRAPE` is a sheet hung from its `ties`: it sags between them
  * and its folds run out from them, down to a torn hem at the box's bottom. `LOFT` is one skin
- * through `rings`: a tapering trunk, a coat's body, a sleeve, a hood.
+ * through `rings`: a tapering trunk, a coat's body, a sleeve, a hood. `PANEL` is a sheet
+ * through the points of `net`: a tent's fallen side.
  */
 export const PlaceholderShape = z
   .object({
@@ -66,12 +70,36 @@ export const PlaceholderShape = z
     ties: z.array(Vec3).min(2).optional(),
     /** The cross-sections of a `LOFT`, from one end to the other, in metres from `at`. */
     rings: z.array(LoftRing).min(2).optional(),
+    /** How far a `DRAPE` is folded over the line it hangs on and down behind it (m). */
+    over: z.number().positive().optional(),
+    /** The points a `PANEL` runs through, row by row (as many in each), in metres from `at`. */
+    net: z.array(z.array(Vec3).min(2)).min(2).optional(),
+    /** Holes torn in a `DRAPE` or `PANEL`: where (0..1 across and down) and how wide (m). */
+    holes: z
+      .array(z.object({ at: z.tuple([Fraction, Fraction]), r: z.number().positive() }))
+      .optional(),
     /** Folds round a `LOFT` made of cloth: how many, and how deep at its end (part of its radius). */
     folds: z
       .object({ count: z.number().int().positive(), depth: z.number().min(0).max(0.5) })
       .optional(),
-    /** A `LOFT` whose last ring is open: one looks into it, and it is dark inside. */
-    open: z.boolean().optional(),
+    /** A `LOFT` whose last ring is open: one looks into it, on a lining that goes dark inside. */
+    open: z.object({ lining: HexColor }).optional(),
+    /** A band turned up at a `LOFT`'s last ring, this wide (m): a cuff, a hem, the rim of a hood. */
+    cuff: z.number().positive().optional(),
+    /** A `LOFT` that closes down its front (+Z), one side over the other, with this many buttons. */
+    front: z.object({ buttons: z.number().int().min(0) }).optional(),
+    /** Pockets sewn on a `LOFT`: how far along it, how far round from the front (rad), how big (m). */
+    pockets: z
+      .array(
+        z.object({
+          along: Fraction,
+          round: z.number(),
+          size: z.tuple([z.number().positive(), z.number().positive()]),
+        }),
+      )
+      .optional(),
+    /** A `LOFT` that is a branch: how far it wanders (m), and how many twigs it has. */
+    crooked: z.object({ by: z.number().min(0), twigs: z.number().int().min(0) }).optional(),
     /** Another colour from the model's ground up to a ragged edge at this height: soot, damp, burns. */
     stain: z.object({ color: HexColor, height: z.number(), ragged: z.number().min(0) }).optional(),
   })
@@ -80,15 +108,19 @@ export const PlaceholderShape = z
     'A DRAPE, and only that, has ties',
   )
   .refine(
+    (s) => (s.shape === 'PANEL') === (s.net !== undefined),
+    'A PANEL, and only that, has a net',
+  )
+  .refine(
     (s) => (s.shape === 'LOFT') === (s.rings !== undefined),
     'A LOFT, and only that, has rings',
   )
   .refine(
     (s) =>
-      [...(s.ties ?? []), ...(s.rings ?? []).map((r) => r.at)].every((p) =>
+      [...(s.ties ?? []), ...(s.rings ?? []).map((r) => r.at), ...(s.net ?? []).flat()].every((p) =>
         p.every((v, i) => Math.abs(v) <= s.size[i]! / 2 + 0.05),
       ),
-    'Ties and rings lie inside the box',
+    'Ties, rings and net lie inside the box',
   );
 export type PlaceholderShape = z.infer<typeof PlaceholderShape>;
 
