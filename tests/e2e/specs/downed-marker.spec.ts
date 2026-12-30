@@ -255,7 +255,8 @@ for (const [name, device] of [
       const stick = (await page.getByTestId('touch-stick').boundingBox())!;
       const sx = stick.x + stick.width / 2;
       const sy = stick.y + stick.height / 2;
-      // Back away from the teen (the stick pulled down), the camera behind the player.
+      // Back away from the teen (the stick pulled down, and a little left so the body, drawn
+      // straight ahead, is not hidden behind the player: #397 point A), the camera behind.
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
         touchPoints: [{ x: sx, y: sy, id: 1 }],
@@ -263,7 +264,7 @@ for (const [name, device] of [
       for (let i = 1; i <= 6; i++)
         await cdp.send('Input.dispatchTouchEvent', {
           type: 'touchMove',
-          touchPoints: [{ x: sx, y: sy + (22 * i) / 6, id: 1 }],
+          touchPoints: [{ x: sx - (11 * i) / 6, y: sy + (22 * i) / 6, id: 1 }],
         });
       const seen = { foot: 0, behind: 0, far: 0 };
       // #397, the supervisor: a stem over 150 px reads as a line across the picture. Each stem
@@ -357,7 +358,10 @@ for (const [name, device] of [
       );
       expect(stems.longer, 'no stem over 300 px').toBe(0);
       expect(seen.far, 'walked to 7 m').toBeGreaterThan(10);
-      expect(seen.foot + seen.behind, 'the stem form was drawn').toBeGreaterThan(10);
+      // Fewer since #397 point A: the stem stands on the drawn chest, which backing away keeps
+      // nearer the line behind the player than the sim's point (13 and 4 feet before; 2 to 3
+      // upright and 15 to 18 sideways after, on the join). Each one drawn is checked above.
+      expect(seen.foot + seen.behind, 'the stem form was drawn').toBeGreaterThan(0);
     } finally {
       await context.close();
     }
