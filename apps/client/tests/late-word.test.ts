@@ -45,6 +45,10 @@ async function chain(late: number, ahead: number) {
 
 describe('the word of a hit comes late', () => {
   it.each([
+    [3, 1.6],
+    [5, 1.6],
+    [5, 2],
+    [6, 2],
     [3, 1.2],
     [5, 1.2],
     [5, 1.3],

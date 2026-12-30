@@ -42,6 +42,8 @@ export interface SwingDrive {
   strike?: Strike;
   /** The body has yet to turn by so much to face it (rad, + left); absent: not known, or not at all. */
   turns?: number;
+  /** What is left of the step the sim takes into it (m); endless or absent: not known. */
+  steps?: number;
 }
 
 /** What a swing is aimed at (reused by its owner every frame). */
@@ -530,6 +532,7 @@ export class SwingLayer {
     holds: boolean;
     turns: number;
     early: boolean;
+    steps: number;
     at: SwingTarget | null;
   } | null {
     if (!this.clip || this.settling) return null;
@@ -547,10 +550,13 @@ export class SwingLayer {
     clock.turns = this.turns;
     clock.holds = there && this.target !== null && !this.landed;
     clock.early = this.early;
+    clock.steps = this.steps;
     return clock;
   }
   /** The world's time of this frame (s). */
   private framed = 0;
+  /** What is left of the step into it (m); endless: not known. */
+  private steps = Infinity;
   /** How long it has been drawn before the sim began it (s). */
   private waited = 0;
   /** The body has yet to turn by so much to face it (rad). */
@@ -562,6 +568,7 @@ export class SwingLayer {
     holds: false,
     turns: 0,
     early: false,
+    steps: Infinity,
     at: null as SwingTarget | null,
     trunk: null as null,
   };
@@ -608,6 +615,7 @@ export class SwingLayer {
   ): number {
     this.framed = real;
     this.waited += real;
+    this.steps = drive?.steps ?? Infinity;
     let join = 0;
     const finishes = reels && this.finishes;
     const standing = this.legWeight > 0.5;
@@ -1124,8 +1132,10 @@ export class SwingLayer {
     this.further += Math.max(-rate * dt, Math.min(rate * dt, want - this.further));
   }
 
-  /** How much nearer someone else's attack may still get to its target before it lands (m). */
+  /** How much nearer the attack may still get to its target before it lands (m). */
   private get closing(): number {
+    // (Its own step into it, drawn behind the sim: without it there was nobody in reach yet.)
+    if (this.steps < Infinity) return this.steps;
     if (!this.remote || !this.clip) return 0;
     return Math.min(CLOSES, this.pace) * Math.max(0, this.contact - this.time);
   }

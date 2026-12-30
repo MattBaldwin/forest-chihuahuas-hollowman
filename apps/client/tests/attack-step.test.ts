@@ -1,7 +1,13 @@
 import { emptyInput, INPUT_BUTTON } from '@fch/protocol';
-import { DEFAULT_CHARACTER, type PlayerMotionState, type ResolvedAttack } from '@fch/sim';
+import {
+  DEFAULT_CHARACTER,
+  DEFAULT_CRAFTING,
+  DEFAULT_STASH,
+  type PlayerMotionState,
+  type ResolvedAttack,
+} from '@fch/sim';
 import { describe, expect, it } from 'vitest';
-import { attackStep, type Foe } from '../src/net/attack-step';
+import { AT_CAMP, attackStep, type Foe } from '../src/net/attack-step';
 
 /** #310: which attacks ask to step in, and towards whom. How far is the sim's (`step-in.test.ts`). */
 const attack = { windup: 6, reach: 1.1, hitRadius: 0.2, stepIn: 1.1 } as ResolvedAttack;
@@ -46,6 +52,20 @@ describe('attackStep (#310)', () => {
     expect(attackStep(standing({ swingAhead: true }), emptyInput(1, 1), [ahead])).toBeGreaterThan(
       0,
     );
+  });
+
+  it('never ends in the fire or the stash, which the sim lets a body through', () => {
+    expect(AT_CAMP).toEqual([DEFAULT_CRAFTING.campfire, DEFAULT_STASH]);
+    const step = (x: number, z: number) =>
+      attackStep(standing(), press, [ahead], null, [{ x, z, radius: 0.9 }]);
+    const wish = step(0, 9);
+    const touches = 0.9 + DEFAULT_CHARACTER.radius;
+    expect(step(0, -touches - 0.05)).toBeCloseTo(0.05);
+    expect(step(0, -touches)).toBeCloseTo(0);
+    expect(step(0.5, -0.6)).toBe(0);
+    // Past it, or away from it: as ever.
+    expect(step(touches + 0.05, -1)).toBe(wish);
+    expect(step(0, 0.5)).toBe(wish);
   });
 
   describe('in the light of a burning fire', () => {

@@ -380,6 +380,8 @@ export interface BlowClock {
   readonly due?: number | undefined;
   /** The body has yet to turn by so much to face it (rad). */
   readonly turns: number;
+  /** What is left of the step the sim takes into it (m); endless or left out: it goes on at its pace. */
+  readonly steps?: number;
   readonly trunk: Trunk | null;
   /** At nobody: who stands before it, just out of its reach; none if left out. */
   readonly passes?: Trunk | null | undefined;
@@ -587,6 +589,9 @@ export class BlowBody {
       this.farRound = 0;
       this.farOff = 0;
       this.gone = 0;
+      // (The hips are still over the foot of its last lunge: it sets off from there.)
+      if (this.on) this.x[AHEAD]! += this.staysBy;
+      this.staysBy = 0;
       // (On a walk's legs they were where those had them.)
       this.stayed = this.x[AHEAD]! * this.legs;
       this.left = Infinity;
@@ -614,6 +619,7 @@ export class BlowBody {
       this.fresh = true;
     }
     if (!this.on) return false;
+    this.stepsOn = (this.isBare ? clock?.steps : Infinity) ?? Infinity;
     // (Struck beside the way it walks, the blow has its own step: a walk's legs go on past them.)
     if (this.fresh && clock?.at && this.row && pace > STANDS_AT) {
       this.farRound = Math.abs(this.wayTo(clock.at, clock.trunk));
@@ -621,8 +627,12 @@ export class BlowBody {
     }
     // (Nor does an arm alone reach as far as a stick.)
     const beside =
-      (this.farRound > PLANTS_FROM || this.farOff > LUNGES_FROM) && this.since < this.through;
-    const plants = beside ? 1 : 1 - walks;
+      ((this.farRound > PLANTS_FROM || this.farOff > LUNGES_FROM) && this.since < this.through) ||
+      // (The sim's step into a blow is no walk, however fast it goes.)
+      (this.isBare && this.stepsOn < Infinity);
+    // (Nor do legs that stood through it walk while it stands.)
+    const stands = this.isBare && !began && this.legs > 0.9 && pace < STANDS_AT;
+    const plants = beside || stands ? 1 : 1 - walks;
     const rate = beside ? PLANTS_AT : this.backs && this.isBare ? LETS_WALK : 12;
     this.legs = began ? plants : this.legs + (plants - this.legs) * Math.min(1, rate * dt);
     if (beside && !this.planted) this.goesOut = true;
@@ -1127,7 +1137,7 @@ export class BlowBody {
     }
     // The sim still carries the body on until then.
     const flat = Math.hypot(aim.x, aim.z);
-    const walks = pace * clock.left;
+    const walks = this.goesOn(pace, clock.left);
     const closes = this.backs ? -walks : Math.max(0, Math.min(flat - 0.7, walks));
     const d = Math.max(0.35, flat - closes);
     const round = Math.max(-0.9, Math.min(0.9, Math.atan2(-aim.x, -aim.z)));
@@ -1582,7 +1592,7 @@ export class BlowBody {
         (going || pace < STANDS_AT || lags <= TRAILS || other >= 0.5 * takes[1 - i]!)
       )
         continue;
-      this.spot(i, going ? pace * left : 0, v);
+      this.spot(i, going ? this.goesOn(pace, left) : 0, v);
       const off = Math.hypot(v.x - feet[i]!.x, v.z - feet[i]!.z);
       // (Both stand through a blow.)
       const through = this.since < this.through + STANDS;
@@ -1616,7 +1626,10 @@ export class BlowBody {
       if (dt <= 0) continue;
       const foot = feet[i]!;
       const speed = goes[i]!;
-      this.spot(i, pace * Math.max(0, Math.min(left, stepping[i]!)), v);
+      this.spot(i, this.goesOn(pace, Math.max(0, Math.min(left, stepping[i]!))), v);
+      // (A fist has landed: that foot comes down where it is.)
+      const lands = !going && this.isBare && i === this.front && pace < STANDS_AT;
+      if (lands && this.since < this.through + STANDS) v.set(foot.x, v.y, foot.z);
       // Told to go elsewhere in the middle of a step, it goes on from where it is at the speed it has.
       let far = Math.hypot(v.x - foot.x, v.z - foot.z);
       // One that stamps is drawn in under the body first, and goes out from there.
@@ -1669,6 +1682,14 @@ export class BlowBody {
     const drag = Math.min(apart - SPLITS, DRAGS_AT * dt) / apart;
     rear.x += (front.x - rear.x) * drag;
     rear.z += (front.z - rear.z) * drag;
+  }
+
+  /** What is left of the sim's step into this blow (m). */
+  private stepsOn = Infinity;
+
+  /** So far the sim carries it on in `seconds` (m): no further than its step into a blow goes. */
+  private goesOn(pace: number, seconds: number): number {
+    return Math.min(pace * seconds, this.stepsOn);
   }
 
   /** Where foot `i` is to stand, the body having gone on by `further` (m), in the world. */
@@ -1789,6 +1810,8 @@ export class BlowBody {
       // (Whatever hangs from the hips and the spine is brought along once, by the last of them.)
       bones.hips.updateWorldMatrix(false, false);
       if (all) for (const [thigh] of rig.legs) thigh.updateMatrixWorld(true);
+      // (Not in the picture it lands in: that one puts the fist on them to the centimetre.)
+      if (all && this.isBare && this.since > 0 && this.carried < STANDS_AT) this.staysOver(legs);
       if (all) for (let i = 0; i < 2; i++) this.stand(i, legs);
     }
     // The spine turns by thirds from the hips to the chest, whoever has the hips.
@@ -1912,6 +1935,32 @@ export class BlowBody {
     arm[1].getWorldPosition(elbow);
     arm[2].getWorldPosition(wrist);
     aimBone(arm[1], elbow, wrist, end);
+  }
+
+  /** So far ahead of where it was to have them (m). */
+  private staysBy = 0;
+
+  /**
+   * After a lunge the foot in front stays where it came down, and the hips come back no further than
+   * its leg is long: drawn back all the way they pulled it along the ground after them.
+   */
+  private staysOver(legs: number): void {
+    const { rig, front } = this;
+    this.staysBy = 0;
+    v.copy(this.feet[front]);
+    v.y += this.ankle[front]!;
+    const over = rig.beyond(rig.legs[front]!, v);
+    if (over <= 0) return;
+    rig.legs[front]![0].getWorldPosition(w);
+    const flat = Math.hypot(v.x - w.x, v.z - w.z);
+    const down = w.y - v.y;
+    const long = Math.hypot(flat, down - over);
+    const reach = Math.sqrt(Math.max(0, long * long - down * down));
+    way.set(v.x - w.x, 0, v.z - w.z).multiplyScalar((1 - reach / Math.max(1e-6, flat)) * legs);
+    rig.moveHips(way, 0);
+    this.bones.hips.updateWorldMatrix(false, false);
+    this.staysBy = way.dot(w.copy(AHEADWARD).applyQuaternion(rootTurn));
+    for (const [thigh] of rig.legs) thigh.updateMatrixWorld(true);
   }
 
   /** Leg `i` to where its foot stands; the heel comes up as the body leaves it behind. */

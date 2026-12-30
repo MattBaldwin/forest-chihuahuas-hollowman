@@ -43,7 +43,7 @@ import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { bakeFigure } from '../characters/still-figure';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { playCue } from '../audio/cues';
-import { attackStep } from '../net/attack-step';
+import { AT_CAMP, attackStep, strikesWithin } from '../net/attack-step';
 import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, runsIn, type AimTarget } from '../combat-fx/swing-aim';
@@ -1314,6 +1314,7 @@ export function createGameScene({
               session?.prediction?.stepReach,
               stick,
               session?.prediction?.blowYaw,
+              strikesWithin(session?.prediction),
             ),
           swingAhead: () => session?.prediction?.swingAhead ?? false,
         },
@@ -1356,7 +1357,7 @@ export function createGameScene({
         const me = session.welcome?.entityId;
         const step =
           session.prediction && me !== undefined
-            ? attackStep(session.prediction, cmd, foesOf(me), simFire.safe)
+            ? attackStep(session.prediction, cmd, foesOf(me), simFire.safe, AT_CAMP)
             : 0;
         if (step > 0) cmd.step = step;
         const pressed = cmd.buttons & ~prevButtons;

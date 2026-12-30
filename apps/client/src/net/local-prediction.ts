@@ -17,6 +17,7 @@ import type {
 } from '@fch/sim';
 import { wrapAngle } from '@fch/shared';
 import { lerpAngle } from '../characters/interpolation';
+import { PLANS } from '../characters/blow-plan';
 import { headingOf } from '../characters/locomotion';
 import type { SwingDrive } from '../characters/swing-layer';
 
@@ -24,6 +25,12 @@ import type { SwingDrive } from '../characters/swing-layer';
 export const SNAP_DISTANCE = 2;
 /** Time constant (seconds) of the exponential decay that hides small corrections. */
 export const SMOOTHING_SECONDS = 0.1;
+/** A step into a blow is drawn no faster than this (m/s). */
+const STEPS_AT = 3.8;
+/** Walking on, it makes up for that this much faster than it walks (m/s). */
+const CATCHES_UP = 1.5;
+/** A stick pushed further than this is a walk (0..1, as in the sim's `step-in.ts`). */
+const PUSHED = 0.3;
 /** A body turns to whom it strikes at this many rad/s, and faster the further it has to go (1/e in s). */
 const TURNS = 11;
 const TURN_EASE = 0.075;
@@ -77,6 +84,10 @@ export interface LocalRenderState {
   swing: SwingDrive | null;
 }
 
+/** A fist's step. (A stick's hides a slide as long, and is judged by how it looks as it is: #310.) */
+const takesItsTime = (motion: string | undefined): boolean =>
+  motion !== undefined && PLANS[motion]?.bare === true;
+
 const TICK_S = TICK_MS / 1000;
 /** A blow asked for in a dodge is drawn from this long before the dodge ends (s). */
 const INTO_BLOW = 0.14;
@@ -92,6 +103,13 @@ export class LocalPrediction {
   private previous: PlayerMotionState;
   private current: PlayerMotionState;
   private readonly offset: Vec3 = { x: 0, y: 0, z: 0 };
+  /** How far the drawn body is still behind on its step into a blow (m, x and z), and where it was. */
+  private readonly behind = { x: 0, z: 0 };
+  private readonly drawn = { x: 0, z: 0 };
+  /** What is left of that step (m), or endless: it takes none. */
+  private toStep = Infinity;
+  /** The stick is pushed: it is a walk, and goes on after the blow. */
+  private pushed = false;
   /** Size of the most recent correction (metres), for diagnostics. */
   lastCorrection = 0;
   snaps = 0;
@@ -158,6 +176,7 @@ export class LocalPrediction {
   /** A new input: predict one tick now. */
   predict(cmd: InputCommand): void {
     this.pressing = 0;
+    this.pushed = Math.hypot(cmd.moveX, cmd.moveY) > PUSHED;
     this.previous = this.current;
     this.current = this.predictor.predict(cmd);
     this.waiting = this.predictor.awaitsStamina ?? false;
@@ -189,6 +208,7 @@ export class LocalPrediction {
     const error = Math.hypot(dx, dy, dz);
     if (!this.placed || error > SNAP_DISTANCE) {
       this.offset.x = this.offset.y = this.offset.z = 0;
+      this.behind.x = this.behind.z = 0;
       this.previous = after;
       if (this.placed) this.snaps++;
       this.lastCorrection = this.placed ? error : 0;
@@ -227,6 +247,7 @@ export class LocalPrediction {
     out.transform.x = a.x + (b.x - a.x) * t + this.offset.x;
     out.transform.y = a.y + (b.y - a.y) * t + this.offset.y;
     out.transform.z = a.z + (b.z - a.z) * t + this.offset.z;
+    const stepping = this.stepsIn(b, out.transform, dt);
     // Asked for and not sent yet, it is under way already: the body goes round with it (#393).
     const asked = this.pressing ? (this.predictor.previewAttack?.(this.pressing) ?? null) : null;
     const early = asked?.motion === undefined ? null : asked;
@@ -236,9 +257,49 @@ export class LocalPrediction {
     out.speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
     out.vy = b.vy;
     out.heading = headingOf(b.vx, b.vz, out.transform.yaw);
+    if (stepping) {
+      out.speed = STEPS_AT;
+      out.heading = 0;
+    }
     out.action = b.combat?.action ?? 'NONE';
     out.swing = this.swingNow(b, t, early);
     return out;
+  }
+
+  /**
+   * The step into a quick blow, drawn no faster than legs can take it: the sim is there in a tenth of
+   * a second, and drawn so the body slid to them on standing feet. It arrives with the fist instead,
+   * which is drawn later than the sim's as well. Whether it is behind; `at`: where to draw it.
+   */
+  private stepsIn(b: PlayerMotionState, at: Vec3, dt: number): boolean {
+    const { behind, drawn } = this;
+    const c = b.combat;
+    const a = c?.attack;
+    const winds = !this.pushed && !!a?.stepIn && c!.elapsed <= a.windup && takesItsTime(a.motion);
+    this.toStep = Infinity;
+    if (winds || behind.x !== 0 || behind.z !== 0) {
+      const pace = Math.hypot(b.vx, b.vz);
+      const x = at.x - drawn.x;
+      const z = at.z - drawn.z;
+      const far = Math.hypot(x, z);
+      // (One who walks off meanwhile is caught up with.)
+      const most =
+        (this.pushed ? Math.max(STEPS_AT, pace + CATCHES_UP) : STEPS_AT) * Math.max(0, dt);
+      const left = far > most && far < SNAP_DISTANCE ? 1 - most / far : 0;
+      behind.x = x * left;
+      behind.z = z * left;
+      at.x -= behind.x;
+      at.z -= behind.z;
+      if (!this.pushed) {
+        const ticks = winds ? a.windup - c!.elapsed : 0;
+        const x = b.x + this.offset.x - at.x;
+        const z = b.z + this.offset.z - at.z;
+        this.toStep = Math.hypot(x, z) + pace * ticks * TICK_S;
+      }
+    }
+    drawn.x = at.x;
+    drawn.z = at.z;
+    return behind.x !== 0 || behind.z !== 0;
   }
 
   /**
@@ -336,6 +397,7 @@ export class LocalPrediction {
     const faces = early && Number.isFinite(this.aim) ? this.aim : this.current.yaw;
     d.turns = wrapAngle(faces - this.facing);
     d.strike = a;
+    d.steps = this.toStep;
     return d;
   }
 
