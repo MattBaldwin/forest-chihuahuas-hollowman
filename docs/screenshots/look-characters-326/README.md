@@ -1,6 +1,6 @@
 # People and creatures of the look trial (#326): what each picture shows
 
-**Every picture and film here is new** (30 December 2026) and shows commit `875e55b6`. (The folder `closest` is older; its own README says from when.)
+**Every picture and film here is new** (30 December 2026) and shows commit `875e55b6`. (The folder `closest` is older; its own README says from when.) The commit that brings the folder `every-picture` changes the fall, the light's way up and down, the soft shadow, corners and the crouch; the films here do not show that yet.
 
 The seated one and the one at the bend come from this branch's own build. All others come from playable build 7 (`4bdb5b6b`) joined with this commit and with #451 (`a1cb6a3a`, the blood on the ground), on the author's machine only. The flashlight is in the left hand and follows #413's rule there. Nothing is retouched. Sheets are only cut together, scaled and labelled.
 
