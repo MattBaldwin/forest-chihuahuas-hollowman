@@ -179,6 +179,9 @@ export function isSoftwareRenderer(renderer: WebGLRenderer): boolean {
   return /swiftshader|llvmpipe|softpipe|software/i.test(name);
 }
 
+/** The longest the warm-up waits for the graphics card to draw its picture (ms). */
+const DRAWN_MS = 10_000;
+
 export interface ShaderWarmUpResult {
   /** Shader programs the renderer holds after the warm-up. */
   programs: number;
@@ -273,6 +276,8 @@ export async function warmShaders(
     if (options.shapes)
       shapes = await sendShapes(renderer, scene, camera, options.target ?? null, pause);
     options.renderFrame?.();
+    // Handed over is not drawn yet, and the first picture of play would have to wait for it (#412).
+    if (options.shapes) await drawn(renderer, pause);
   } finally {
     for (const o of extras) scene.remove(o);
   }
@@ -284,6 +289,19 @@ export async function warmShaders(
     shapes,
     ms: performance.now() - start,
   };
+}
+
+/** Waits until the graphics card has done all it was given, or `DRAWN_MS` at most. */
+async function drawn(renderer: WebGLRenderer, pause: () => Promise<void>): Promise<void> {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) return;
+  gl.flush();
+  const until = performance.now() + DRAWN_MS;
+  // A lost context fails the wait, which ends it too.
+  while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() < until)
+    await pause();
+  gl.deleteSync(fence);
 }
 
 /** Shader programs the renderer currently holds. */
