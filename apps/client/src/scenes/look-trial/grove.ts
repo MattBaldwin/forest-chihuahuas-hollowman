@@ -26,6 +26,9 @@ export interface Tree {
 /** A trunk's radius at size 1, by kind (m). */
 export const GIRTH = [0.42, 0.47, 0.52, 0.17, 0.17, 0.36, 0.46, 0.08] as const;
 
+/** How high a young one is, needles and all, at size 1 (m): over it one sees the player. */
+export const YOUNG = GIRTH.map((_, kind) => (kind === 7 ? 3.4 : Infinity));
+
 /** How near one another two young firs at the edge look like copies (m). */
 const TWINS = 7;
 /** No tree of the grove itself stands further behind the edge than this (m). */

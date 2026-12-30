@@ -519,6 +519,23 @@ describe('look trial: trees the camera comes up to', () => {
     expect(went).toBeGreaterThan(100);
   });
 
+  it('take a young fir by its needles, but not where the camera looks over it or it stands beside', () => {
+    const left = (x: number, z: number, tall: number) => {
+      const o = new Openings();
+      o.young(x, z, 0, 1.2, tall, 0.08);
+      const out = slots();
+      for (let i = 0; i < 40; i++)
+        o.update({ x: 0, y: 2.6, z: 4 }, i / 30, out, { x: 0, y: 1.1, z: 0 }, 0.32);
+      return out.find((v) => v.x === x && v.y === z)?.z ?? 1;
+    };
+    // Between them, its stem half a metre beside the line.
+    expect(left(0.5, 1.6, 3.4)).toBe(0);
+    // A seedling under the line, one beside it, and one behind the player.
+    expect(left(0.5, 1.6, 1)).toBe(1);
+    expect(left(1.6, 1.6, 3.4)).toBe(1);
+    expect(left(0, -1.6, 3.4)).toBe(1);
+  });
+
   /** Walks the player past a trunk, the camera `boom` behind and looking along -z. */
   const past = (
     vx: number,

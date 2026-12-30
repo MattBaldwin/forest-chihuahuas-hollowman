@@ -2,6 +2,7 @@ import { Color, type Texture, Vector3, Vector4 } from 'three';
 import { MOON_DIRECTION } from '../../engine/look/night-sky';
 import { DARK_PLACES } from './layout';
 import type { Moment } from './moment';
+import { GLANCES } from './glances';
 import { OPENINGS } from './openings';
 import { cold, evening } from './script';
 
@@ -29,6 +30,9 @@ export const T = {
   ltWho: { value: new Vector3(0, -1e6, 0) },
   /** The heart of the camp's fire (world). */
   ltHearth: { value: new Vector3(0, -1e6, 0) },
+  /** Where the camera and that chest were in the last moments, newest first (`Glances`). */
+  ltGazes: { value: Array.from({ length: GLANCES }, () => new Vector3()) },
+  ltWhos: { value: Array.from({ length: GLANCES }, () => new Vector3(0, -1e6, 0)) },
   ltOpen: { value: Array.from({ length: OPENINGS }, () => new Vector3(1e6, 1e6, 1)) },
   /** The watchers' eyes, at night only. */
   ltEyes: { value: new Color(0, 0, 0) },

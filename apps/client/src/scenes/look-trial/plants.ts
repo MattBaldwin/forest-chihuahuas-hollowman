@@ -6,7 +6,7 @@ import {
   OctahedronGeometry,
   Vector3,
 } from 'three';
-import { boughOf, Builder, tube, type TubeStop } from './builder';
+import { boughOf, Builder, STALK, tube, type TubeStop } from './builder';
 import type { Perch } from './hang';
 import { FROND, LEAF_CELL, type LeafCell } from './textures';
 
@@ -61,7 +61,8 @@ export function isSolid(g: BufferGeometry): boolean {
   for (let i = 0; i < uv.count; i++) {
     const [u, v] = [uv.getX(i) - SOLID.u, uv.getY(i) - SOLID.v];
     if (Math.abs(u) > 2 * VEINED || Math.abs(v) > 2 * VEINED) return false;
-    if (card.getX(i) || card.getY(i) || at.getY(i) > 1.4) return false;
+    if ((card.getY(i) !== STALK && (card.getX(i) || card.getY(i))) || at.getY(i) > 1.4)
+      return false;
   }
   return true;
 }
@@ -556,6 +557,8 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
   const side = V();
   const axis = V();
   const at = V();
+  // A young tree fades whole: stripped of its needles near the camera it was a stake.
+  const low = s.height < 6;
   boughs.forEach((q, i) => {
     out.set(Math.cos(q.a), 0, Math.sin(q.a));
     side.set(-out.z, 0, out.x);
@@ -565,7 +568,7 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
         .multiplyScalar(radius(q.y) * 0.6 + q.len * f)
         .setY(q.y + q.len * (q.rise * f - q.droop * f * f));
     const slope = (f: number) => q.rise - 2 * q.droop * f;
-    const bough = boughOf(q.y, point(1, V()));
+    const bough = boughOf(q.y, point(1, V()), low);
     const hue = (f: number, more = 0) =>
       tint(0.1 + 0.42 * f + 0.22 * q.t + 0.16 * (q.own - 0.5) + more, color);
     if (detail >= 2) {
@@ -816,7 +819,9 @@ export function hollow(seed: string, bark: readonly [lip: string, foot: string])
         .lerp(lip, k > 2 ? 0.9 : 0.5 + 0.5 * Math.cos(a))
         // One side of the inside catches the light, the other lies in its own shade.
         .multiplyScalar(k > 2 ? tone * (1 + 0.7 * Math.sin(a)) : tone);
-      b.vertex(V(x, y, out - x * x * 1.6), V(0, 0, 1), color, i / 6, k * 0.12);
+      // The grain runs up the trunk through all of it: laid round the hole it would run to its
+      // middle, like rays.
+      b.vertex(V(x, y, out - x * x * 1.6), V(0, 0, 1), color, x * 2 + 0.5, y * 0.7);
     }
   });
   const w = sides + 1;
@@ -1199,6 +1204,7 @@ export function spike(
     for (let k = 0; k < 8; k++) b.index.push(mid, ring[k]!, ring[k + 1]!);
   }
   for (let i = 0; i < b.uv.length; i += 2) [b.uv[i], b.uv[i + 1]] = [SOLID.u, SOLID.v];
+  for (let i = 0; i < b.card.length; i += 2) [b.card[i], b.card[i + 1]] = [height, STALK];
   return b.geometry();
 }
 const smoothBud = (x: number): number => Math.min(1, Math.max(0, x));
