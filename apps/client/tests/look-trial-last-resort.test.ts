@@ -43,6 +43,23 @@ describe('look trial: trees the camera comes up to, without `&shoulder=over`', (
     expect(left({ x: 3, y: 1, z: 1.2 })).toBe(1);
   });
 
+  it('bushes and young trees go whole when they cover the player from the waist up', () => {
+    const left = (side: number, top: number, eye = { x: 0, y: 2.2, z: 3 }) => {
+      const o = new LastResort();
+      o.cover(side, 0, 0.8, top);
+      const out = slots();
+      o.update(eye, 0, out, { x: 0, y: 1.1, z: -1.5 });
+      return Math.min(...out.map((v) => v.z));
+    };
+    expect(left(0, 1.6)).toBe(0);
+    // Beside the player, knee-high, or behind the camera, it stays whole.
+    expect(left(1.3, 1.6)).toBe(1);
+    expect(left(0, 0.7)).toBe(1);
+    expect(left(0, 1.6, { x: 0, y: 2.2, z: -1 })).toBe(1);
+    // The lens is never inside one.
+    expect(left(0.5, 1.6, { x: 0, y: 1.7, z: 0.3 })).toBe(0);
+  });
+
   it('go by the box round them if people left them, whichever way that is turned', () => {
     const left = (x: number, z: number, y = 1) => {
       const o = new LastResort();

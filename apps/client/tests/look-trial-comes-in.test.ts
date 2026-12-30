@@ -8,6 +8,7 @@ import { GroundCollider } from '../src/scenes/look-trial/boom';
 import { BlockCollider } from '../src/scenes/look-trial/boom-in';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { grove } from '../src/scenes/look-trial/grove';
+import type { LastResort } from '../src/scenes/look-trial/last-resort';
 import { T } from '../src/scenes/look-trial/uniforms';
 
 /**
@@ -54,7 +55,10 @@ const none = null as unknown as CameraCollider;
 
 it('comes in for what stands in the way, and lets go what is at the lens, as it always did', () => {
   const trial = make();
-  const { slabs } = trial as unknown as { slabs: (Spot & { h: number; w: number; d: number })[] };
+  const { slabs, resort } = trial as unknown as {
+    slabs: (Spot & { h: number; w: number; d: number })[];
+    resort: LastResort;
+  };
 
   const routes: Record<string, Frame[]> = {};
   const middle = (t: Spot) => Math.hypot(t.x + 2, t.z + 8);
@@ -106,12 +110,31 @@ it('comes in for what stands in the way, and lets go what is at the lens, as it 
   const path = new URL('./look-trial-comes-in.json', import.meta.url);
   const was = JSON.parse(readFileSync(path, 'utf8')) as Record<string, Run>;
   expect(Object.keys(runs)).toEqual(Object.keys(was));
+  // Bushes and young trees have a rule of their own since then (`LastResort.cover`).
+  const own = new Set(
+    [...resort.covers.values()].map(({ x, z }) => [x, z].map((v) => round4(Math.fround(v))).join()),
+  );
+  const others = (open: Run['open']) =>
+    Object.entries(open)
+      .map(([i, list]) => [
+        i,
+        list.filter(
+          (v) =>
+            !own.has(
+              v
+                .slice(0, 2)
+                .map((n) => round4(Math.fround(n)))
+                .join(),
+            ),
+        ),
+      ])
+      .filter(([, list]) => list!.length);
   for (const [name, run] of Object.entries(runs)) {
     let off = 0;
     run.eye.forEach((e, i) =>
       e.forEach((v, k) => (off = Math.max(off, Math.abs(v - was[name]!.eye[i]![k]!)))),
     );
-    expect(run.open, name).toEqual(was[name]!.open);
+    expect(others(run.open), name).toEqual(others(was[name]!.open));
     // The torn rucksack on its stake is 1 to 3 cm smaller than it was, all round.
     expect(off, `${name}: how far the camera is from where it was (m)`).toBeLessThan(
       name.endsWith(' 1 x 1 x 2') ? 0.11 : 1e-3,

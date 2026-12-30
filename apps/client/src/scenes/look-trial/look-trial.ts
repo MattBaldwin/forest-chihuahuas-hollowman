@@ -700,7 +700,6 @@ export class LookTrial {
             ...shape,
             bark: ['#4c3d38', '#86654f'],
             colors: PINE,
-            parts: !this.free,
           },
           detail,
         ),
@@ -714,7 +713,12 @@ export class LookTrial {
     const all = grove();
     for (const t of all) {
       kinds[t.kind]!.at.push(t);
-      this.resort.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
+      // A young one goes whole, or its bare stem would be left standing there.
+      if (YOUNG[t.kind] === Infinity) this.resort.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
+      else {
+        const top = drawnHeight(t.x, t.z) + YOUNG[t.kind]! * t.size;
+        this.resort.cover(t.x, t.z, 1.25 * t.size, top);
+      }
       this.openings.tree(
         t.x,
         t.z,
@@ -1382,6 +1386,8 @@ export class LookTrial {
     yield;
     split(outside(bushes, 1.05), 2).forEach((some, i) => {
       const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i)];
+      for (const p of at)
+        this.resort.cover(p.x, p.z, 0.8 * p.size, drawnHeight(p.x, p.z) + 1.1 * p.size);
       const bush = (d: Detail) =>
         shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
       this.scatter(leaves, this.levels(bush, [9, 15, 80]), at, {
@@ -1735,7 +1741,11 @@ export class LookTrial {
     this.resort.update(eye, T.ltTime.value, T.ltOpen.value, who);
     T.ltOpen.value.forEach((v, i) => {
       T.ltShadeless.value[i]!.copy(v);
-      if (!this.trunks.some((t) => t.x === v.x && t.z === v.y)) return;
+      if (
+        !this.resort.covers.has(`${v.x},${v.y}`) &&
+        !this.trunks.some((t) => t.x === v.x && t.z === v.y)
+      )
+        return;
       seen.push({ x: v.x, z: v.y, keep: v.z });
       v.z = 0;
     });

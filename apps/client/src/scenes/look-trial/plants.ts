@@ -438,8 +438,6 @@ export interface ConiferSpec {
   colors: LeafColors;
   /** How much it has lost to age (0 none): stretches of dead branches. */
   gaps?: number;
-  /** Whether a young one's needles part before the lens, as an old one's do. */
-  parts?: boolean;
 }
 
 interface Bough {
@@ -576,9 +574,8 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
   const side = V();
   const axis = V();
   const at = V();
-  // A young tree fades whole (`Openings`): stripped of its needles near the camera it was a stake.
-  // Where nothing makes it go in time (`LastResort`), they part all the same, or they hide the player.
-  const low = s.height < 6 && !s.parts;
+  // A young tree fades whole: stripped of its needles near the camera it was a stake.
+  const low = s.height < 6;
   boughs.forEach((q, i) => {
     out.set(Math.cos(q.a), 0, Math.sin(q.a));
     side.set(-out.z, 0, out.x);

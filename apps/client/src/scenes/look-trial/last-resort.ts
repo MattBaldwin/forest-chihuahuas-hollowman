@@ -17,6 +17,10 @@ const SLACK = 0.25;
 const TAKES = 0.27;
 /** A camera that moves this far between two updates (m) was put there, not carried. */
 const JUMP = 4;
+/** What covers the player from this far below the chest up is in the way (m). */
+const BACK = 0.55;
+/** Half the player's width, with a little air (m). */
+const HALF = 0.35;
 /** Side of a square of the lookup (m); no less than anything's reach. */
 const SQUARE = 6;
 
@@ -38,6 +42,8 @@ interface Thing {
  * the line for going, so nobody can stand on one and see it flicker.
  */
 export class LastResort {
+  /** All it was given by `cover`, by where it stands. */
+  readonly covers = new Map<string, { x: number; z: number }>();
   private readonly squares = new Map<string, Thing[]>();
   private readonly near = new Set<Thing>();
   private readonly eye = { x: Infinity, z: 0 };
@@ -55,6 +61,26 @@ export class LastResort {
       const t = Math.min(1, Math.max(0, (ax * bx + az * bz) / (bx * bx + bz * bz || 1)));
       return Math.hypot(ax - bx * t, az - bz * t) - r - BARK;
     };
+  }
+
+  /**
+   * A bush or a young tree, `r` broad (from its middle, m) and `top` high in the world: whole, it goes
+   * when it stands before the player's back, and the lens is never inside it.
+   */
+  cover(x: number, z: number, r: number, top: number): void {
+    this.covers.set(`${x},${z}`, { x, z });
+    this.add(x, z, (eye, who) => {
+      const [ax, az] = [x - eye.x, z - eye.z];
+      const inside = Math.hypot(Math.hypot(ax, az), Math.max(0, eye.y - top)) - r;
+      if (!who) return inside;
+      const [bx, bz] = [who.x - eye.x, who.z - eye.z];
+      const t = (ax * bx + az * bz) / (bx * bx + bz * bz || 1);
+      if (t < 0 || t > 1) return inside;
+      // Seen from the lens the player is as broad half way as half of them is.
+      const beside = Math.hypot(ax - bx * t, az - bz * t) - r - HALF * t;
+      const over = eye.y + (who.y - BACK - eye.y) * t - top;
+      return Math.min(inside, Math.max(beside, over));
+    });
   }
 
   /** What hangs in a tree goes when the camera is `near` it (m), or with its tree. */
