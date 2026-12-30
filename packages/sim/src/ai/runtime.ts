@@ -1658,7 +1658,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         (mods?.speedFactor ?? 1) === 0;
       if (!held) {
         const striking = combat?.action === 'LIGHT_ATTACK' || combat?.action === 'HEAVY_ATTACK';
-        const push = separation(eid, p, striking, b.turn !== null);
+        // Held off firmly at a place at its target (#372), and as one of a crew (#465): they run
+        // at their leader's pace round them, and a soft push would let them run through each other.
+        const push = separation(eid, p, striking, b.turn !== null || b.state === 'FOLLOW');
         // (Not in the blow itself: that is measured from where it stands.)
         const blow = striking && combatPhase(combat) !== 'RECOVERY';
         const back = blow ? null : givesRoom(b, p);

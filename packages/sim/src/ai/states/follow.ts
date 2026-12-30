@@ -39,7 +39,7 @@ export const follow: AiState = {
       b.speedCap = leadSpeed + CATCH_UP * toPlace;
       const ahead = { x: place.x + lv!.x * LEAD_SECONDS, z: place.z + lv!.z * LEAD_SECONDS };
       const pace = gap > f.runBeyond || b.speedCap > b.def.walkSpeed ? 'RUN' : 'WALK';
-      goTo(b, ahead, pace);
+      goTo(b, roundLeader(me, ahead, lead, f.slot), pace);
       return undefined;
     }
     const settled = toPlace <= f.radius * PLACE_SLACK;
@@ -53,10 +53,46 @@ export const follow: AiState = {
       goTo(b, null, 'STOP');
       return undefined;
     }
-    goTo(b, place, gap > f.runBeyond ? 'RUN' : 'WALK');
+    goTo(b, roundLeader(me, place, lead, f.slot), gap > f.runBeyond ? 'RUN' : 'WALK');
     return undefined;
   },
 };
+
+/** How near the line to its place its leader may stand before a member goes round them, metres. */
+const CLEAR = 1;
+/** How far beside its leader it passes them, metres. */
+const WIDE = 1.2;
+
+/**
+ * Where a member heads for `goal` without going through its leader's legs: when its leader stands
+ * within `CLEAR` of the way there (a leader who turns back puts its place on their other side), it
+ * goes round them first, on its own side of them, and so each takes its own way. Its own side is the
+ * side of the line its leader is not on; on the line itself, the side its slot is on, so two in
+ * mirrored places go round different sides.
+ */
+export function roundLeader(
+  me: { x: number; z: number },
+  goal: { x: number; z: number },
+  lead: { x: number; z: number },
+  slot: number,
+): { x: number; z: number } {
+  const dx = goal.x - me.x;
+  const dz = goal.z - me.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-3) return goal;
+  const lx = lead.x - me.x;
+  const lz = lead.z - me.z;
+  const along = (lx * dx + lz * dz) / len;
+  // Only a leader between it and its goal is in the way.
+  if (along <= 0 || along >= len) return goal;
+  // Left of its way is (-dz, dx).
+  const nx = -dz / len;
+  const nz = dx / len;
+  const off = lx * nx + lz * nz;
+  if (Math.abs(off) >= CLEAR) return goal;
+  const side = off > 1e-3 ? -1 : off < -1e-3 ? 1 : slot >= 0 ? 1 : -1;
+  return { x: lead.x + nx * side * WIDE, z: lead.z + nz * side * WIDE };
+}
 
 /** How near its place a member stands still, as a share of the follow radius (0.6 m at 2.5 m). */
 const PLACE_SLACK = 0.24;

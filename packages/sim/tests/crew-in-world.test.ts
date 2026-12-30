@@ -6,6 +6,7 @@ import {
 } from '@fch/content';
 import { SERVER_TICK_HZ, type Intent, type SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
+import { roundLeader } from '../src/ai/states/follow';
 import { FLAT_GROUND, type StaticWorldData } from '../src/physics/static-world';
 import { createSim, PLAYER_FACTION, type SimOptions } from '../src/sim';
 import type { PlayerStartState } from '../src/start/start-state';
@@ -16,6 +17,9 @@ import type { PlayerStartState } from '../src/start/start-state';
  * Real content, flat ground.
  */
 
+/** Centre to centre, metres: clear of the owner's legs (their 0.3 m and its own), and of each other. */
+const MAKE_WAY_OWNER = 0.75;
+const MAKE_WAY_EACH = 0.5;
 const ticks = (seconds: number) => Math.round(seconds * SERVER_TICK_HZ);
 
 /** The game's content with the crew in the world on (or as shipped, with `on` false). */
@@ -370,6 +374,48 @@ describe('following (#465)', () => {
     expect(spots.filter((p) => p.z - o.z <= 0.3).length).toBeGreaterThanOrEqual(2);
     for (const b of r.bodies('a'))
       expect(r.gap(b.eid, 'a')).toBeLessThanOrEqual(RULES.followRadius);
+  });
+
+  it('makes way when its owner turns back through it: off their path, and apart from each other', () => {
+    const r = room({
+      a: ['chihuahua.standard', 'chihuahua.mohawk', 'chihuahua.puddle', 'chihuahua.moss'],
+    });
+    r.run(ticks(3));
+    r.moves.a = { moveX: 0, moveY: 1, yaw: 0 };
+    r.run(ticks(3));
+    // Back the way they came, through where the crew walks behind them.
+    r.moves.a = { moveX: 0, moveY: 1, yaw: Math.PI };
+    let nearOwner = Number.POSITIVE_INFINITY;
+    let nearEach = Number.POSITIVE_INFINITY;
+    for (let t = 0; t < ticks(3); t++) {
+      r.run(1);
+      const spots = r.bodies('a').map((b) => r.where(b.eid)!);
+      const o = r.at('a');
+      for (const p of spots) nearOwner = Math.min(nearOwner, Math.hypot(p.x - o.x, p.z - o.z));
+      for (let i = 0; i < spots.length; i++)
+        for (let j = i + 1; j < spots.length; j++)
+          nearEach = Math.min(
+            nearEach,
+            Math.hypot(spots[i]!.x - spots[j]!.x, spots[i]!.z - spots[j]!.z),
+          );
+    }
+    expect(nearOwner).toBeGreaterThanOrEqual(MAKE_WAY_OWNER);
+    expect(nearEach).toBeGreaterThanOrEqual(MAKE_WAY_EACH);
+  });
+
+  it('goes round its leader only when they stand in its way, on its own side', () => {
+    const lead = { x: 0, z: 0 };
+    // Its way does not pass them: straight on.
+    expect(roundLeader({ x: 2, z: 2 }, { x: 2, z: -2 }, lead, 1)).toEqual({ x: 2, z: -2 });
+    // Its leader behind it, or past its goal: straight on.
+    expect(roundLeader({ x: 0, z: -1 }, { x: 0, z: -3 }, lead, 1)).toEqual({ x: 0, z: -3 });
+    // Through them: round them, and two in mirrored places round different sides.
+    const a = roundLeader({ x: 0, z: 2 }, { x: 0, z: -2 }, lead, 1);
+    const b = roundLeader({ x: 0, z: 2 }, { x: 0, z: -2 }, lead, -1);
+    expect(Math.abs(a.x)).toBeGreaterThan(1);
+    expect(Math.sign(a.x)).toBe(-Math.sign(b.x));
+    // Just off the line, it passes on the side its leader is not.
+    expect(roundLeader({ x: 0.2, z: 2 }, { x: 0.2, z: -2 }, lead, -1).x).toBeGreaterThan(1);
   });
 
   it('left far behind, it is placed back beside its owner, behind them', () => {
