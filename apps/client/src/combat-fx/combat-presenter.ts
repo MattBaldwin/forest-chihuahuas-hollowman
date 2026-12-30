@@ -266,6 +266,17 @@ const REELS = 1;
  * left, which carries it further by itself.
  */
 const REELING = [1, 0.85, 1.35];
+/**
+ * The same blow from the same side again, and the body gives way another way: how much of it goes
+ * across, how much back, and how far the shoulders turn with it. The first is the blow's own.
+ */
+const WAYS = [
+  { across: 1, back: 0.4, turns: 1 },
+  { across: 0.3, back: 1, turns: 0.3 },
+  { across: 0.75, back: 0.75, turns: -0.6 },
+] as const;
+/** From the same side: within so much of where the last one came from (rad). */
+const SAME_SIDE = 0.7;
 /** How deep in a body the mark of a blow sits (m from its middle): just under the skin. */
 const SKIN = 0.16;
 /** The part of a swing that leaves a smear, in its phases. */
@@ -330,7 +341,10 @@ export class CombatPresenter {
   private inPassing = false;
   private readonly trails = new Map<EntityId, SwingTrail>();
   /** Who was hit when, and how many blows in a row that made (0: the first). */
-  private readonly reeling = new Map<EntityId, { at: number; nth: number }>();
+  private readonly reeling = new Map<
+    EntityId,
+    { at: number; nth: number; from: number; across: number; way: number }
+  >();
   private clock = 0;
   /** Where the last frame was seen from, and how much nearer to there the hit being shown is drawn (m). */
   private readonly eye = new Vector3();
@@ -814,14 +828,21 @@ export class CombatPresenter {
   ): void {
     const trail = from === null ? undefined : this.trails.get(from);
     const across = (from === null ? null : this.options.fighter(from))?.character?.sweeps ?? 0;
+    const last = this.reeling.get(id);
+    // Where it came from, as the struck body sees it.
+    const came = Math.atan2(dir.x, dir.z) - target.root.rotation.y;
+    const same =
+      last?.across === across && Math.cos(came - last.from) > Math.cos(SAME_SIDE) && across !== 0;
+    const way = same ? (last.way + 1) % WAYS.length : 0;
     push.copy(dir);
     let twist = 0;
     if (across !== 0) {
       // Across the attacker's view, the way the sim sweeps the blow, and a little away.
-      push.multiplyScalar(0.4);
-      push.x -= dir.z * across;
-      push.z += dir.x * across;
-      twist = -across;
+      const { across: side, back, turns } = WAYS[way]!;
+      push.multiplyScalar(back);
+      push.x -= dir.z * across * side;
+      push.z += dir.x * across * side;
+      twist = -across * turns;
     } else if (trail?.travel(travel)) {
       const flat = Math.hypot(travel.x, travel.z);
       if (-travel.y > flat) push.negate();
@@ -838,9 +859,8 @@ export class CombatPresenter {
     }
     // Every blow that follows quickly on another moves the body further.
     const now = this.clock;
-    const last = this.reeling.get(id);
     const nth = last && now - last.at < REELS ? last.nth + 1 : 0;
-    this.reeling.set(id, { at: now, nth });
+    this.reeling.set(id, { at: now, nth, from: came, across, way });
     target.character?.struck(
       push.x,
       push.z,
