@@ -21,7 +21,7 @@ import { PlayerView } from '../../src/characters/player-view';
 import { HOLLOWED_STAND_IN } from '../../src/characters/stand-ins';
 import { CombatPresenter } from '../../src/combat-fx/combat-presenter';
 import { DrawnFighter, GoreLookup } from '../../src/combat-fx/fighters';
-import { type AimTarget, aimStrike, PLAYER_HEIGHT } from '../../src/combat-fx/swing-aim';
+import { type AimTarget, aimStrike, runsIn, PLAYER_HEIGHT } from '../../src/combat-fx/swing-aim';
 import { strikeFor, swingFor } from '../../src/combat-fx/swing-for';
 import { gameContent } from '../../src/content';
 import { TickClock } from '../../src/engine/tick-clock';
@@ -180,7 +180,9 @@ export async function fightStage(stage: Stage) {
       const trunk = f.character?.trunk ?? null;
       const at = { x: 0, y: 0, z: 0, yaw: 0 };
       const truth = f.id === session.welcome?.entityId ? session.transformInto(f.id, at) : null;
-      return [{ id: f.id, x, y, z, radius, height, reeling, trunk, truth: truth ?? null }];
+      const mine = id === session.welcome?.entityId ? fighters.get(id)!.root.position : null;
+      const soon = mine && runsIn(mine, e?.transform, e?.velocity, { x: 0, z: 0 });
+      return [{ id: f.id, x, y, z, radius, height, reeling, trunk, truth: truth ?? soon }];
     });
   };
   const sync = () => {
