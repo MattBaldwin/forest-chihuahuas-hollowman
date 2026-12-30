@@ -79,7 +79,7 @@ export const DEFAULT_LOCOMOTION_TUNING: LocomotionTuning = {
   jumpRiseSpeed: 0.5,
   blendRate: 12,
   crouchOutRate: 8,
-  crouchInRate: 6,
+  crouchInRate: 9,
 };
 
 export function zeroWeights(): LocomotionWeights {

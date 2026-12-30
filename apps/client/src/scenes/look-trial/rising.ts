@@ -136,7 +136,7 @@ const SAT: Way = {
       [0, -0.5, 1],
     ],
     R: [
-      [-0.4, 0.1, -0.3],
+      [-0.36, 0.1, -0.08],
       [-0.4, 0.2, -1],
       [-0.5, -0.35, -0.6],
     ],
@@ -149,9 +149,9 @@ const LOOKS: Way = {
 };
 /** Its chest comes forward over a foot drawn in under it, off the hand on the ground; the other foot is behind. */
 const PUSHES: Way = {
-  hips: [0.42, -0.06],
+  hips: [0.325, -0.1],
   turned: 0.55,
-  leans: { Hips: 0.66, Abdomen: 0.26, Torso: 0.15, Neck: -0.18, Head: -0.32 },
+  leans: { Hips: 0.6, Abdomen: 0.2, Torso: 0.1, Neck: -0.24, Head: -0.42 },
   legs: {
     L: [
       [0.13, 0.1, 0.3],
@@ -171,7 +171,7 @@ const PUSHES: Way = {
       [-0.1, -0.6, 0.8],
     ],
     R: [
-      [-0.38, 0.1, 0.16],
+      [-0.36, 0.1, -0.02],
       [-0.6, 0.3, -0.7],
       [-0.4, -0.4, 0.6],
     ],
@@ -247,7 +247,7 @@ export interface WayUp {
 const HELPED = [0, 0.45, 0.72, 1, 1.55];
 const WAKES = [0, 0.7, 1.05, 1.5, 1.85, 2.15, 2.5];
 /** When its hand leaves the ground: its seat is up by then (seconds). */
-const LETS_GO = [1.5, 1.85] as const;
+const LETS_GO = [1.5, 1.75] as const;
 /** Up further than this from where it lay (m), it woke somewhere else. */
 const ELSEWHERE = 1;
 /** Down for less than this, it had not come to lie: it only straightens. */
@@ -485,7 +485,7 @@ export class Rising {
         bone.quaternion.slerp(turn, k);
       }
     hips.parent!.updateMatrixWorld(true);
-    for (const s of ['L', 'R'] as const) this.clear(hips.parent!, s);
+    for (const s of ['L', 'R'] as const) this.clear(hips.parent!, s, last ? 1 - k : 1);
     if (this.way === 1) this.leansOn(hips.parent!, t);
   }
 
@@ -514,18 +514,25 @@ export class Rising {
     hand.updateMatrixWorld(true);
   }
 
-  /** On its way from one to the next a foot goes over the ground, not through it. */
-  private clear(root: Object3D, side: Side): void {
+  /**
+   * On its way from one to the next a foot goes over the ground, not through it; and one that is all but
+   * on it stands there, and does not hover over its own shade.
+   */
+  private clear(root: Object3D, side: Side, much: number): void {
     const [thigh, shin, foot] = ['UpperLeg', 'LowerLeg', 'Foot'].map((n) =>
       root.getObjectByName(PropertyBinding.sanitizeNodeName(`${n}.${side}`))!,
     ) as [Object3D, Object3D, Object3D];
-    let under = 0;
+    let under = -1;
     const [heel, ball] = this.soles[side === 'L' ? 0 : 1]!;
     // (The toes go on past the ball.)
     for (const along of [0, 1, 1.45]) {
       at.lerpVectors(heel, ball, along).applyMatrix4(foot.matrixWorld);
       under = Math.max(under, underfoot(at.x, at.z) - at.y);
     }
+    // (On its side it is as thick as this round the ankle.)
+    at.setFromMatrixPosition(foot.matrixWorld);
+    under = Math.max(under, underfoot(at.x, at.z) + 0.055 - at.y);
+    if (under < 0) under *= (1 - MathUtils.smoothstep(-under, 0.05, 0.12)) * much;
     if (!under) return;
     a.setFromMatrixPosition(thigh.matrixWorld);
     b.setFromMatrixPosition(shin.matrixWorld);

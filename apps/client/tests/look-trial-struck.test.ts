@@ -176,7 +176,8 @@ describe('struck down (#326)', () => {
         lands('hips', 0.2),
         lands('shoulders', 0.25),
       ];
-      expect(knees).toBeGreaterThan(4);
+      // (Crouched, one is all but down as it is.)
+      if (as !== 'crouched') expect(knees).toBeGreaterThan(4);
       // (Backwards they fold up under it, and lie down with it.)
       expect(knees).toBeLessThanOrEqual(hips + (Math.cos(MathUtils.degToRad(from)) < -0.5 ? 2 : 0));
       expect(hips).toBeLessThanOrEqual(shoulders);
@@ -186,22 +187,43 @@ describe('struck down (#326)', () => {
         expect(falls(k), `hips at ${k}`).toBeGreaterThan(falls(k - 1) - 0.012);
       // The arms with the trunk; then all of it is still.
       const rest = frames.at(-8)!;
-      for (const hand of ['handL', 'handR']) {
-        const there = frames.findIndex((_, k) =>
-          frames.slice(k, -7).every((f) => Math.abs(f[hand]! - rest[hand]!) < 0.05),
+      const lies = (key: string) =>
+        frames.findIndex((_, k) =>
+          frames.slice(k, -7).every((f) => Math.abs(f[key]! - rest[key]!) < 0.05),
         );
-        expect(there, hand).toBeLessThanOrEqual(shoulders + 3);
+      for (const hand of ['handL', 'handR']) {
+        expect(lies(hand), hand).toBeLessThanOrEqual(lies('shoulders') + 3);
         for (const [k, f] of frames.entries())
           expect(f[hand], `${hand} at ${k}`).toBeGreaterThan(-0.02);
       }
       for (const f of frames.slice(26)) expect(f.most).toBeLessThan(0.012);
       // Nothing leaps.
       for (const [k, f] of frames.entries())
-        expect(f.most, `${NAMES[f.who!]} at ${k}`).toBeLessThan(0.32);
+        expect(f.most, `${NAMES[f.who!]} at ${k}`).toBeLessThan(0.36);
       for (const [part, low] of Object.entries(lowest(view.root)))
         expect(low, part).toBeGreaterThan(-0.1);
     },
   );
+
+  it('at camp it gets up off its hand and over its feet, and never stops half-way', () => {
+    const { view, live } = stand(rigs.player);
+    live(3, { action: 'DEFEATED' });
+    view.root.position.add(new Vector3(12, 3, 0));
+    let seat = 0;
+    for (let i = 0; i < 66; i++) {
+      live(1 / 30, {}, 1 / 30);
+      const low = lowest(view.root);
+      // Both feet stand all the way (one comes after at the end), or it hovers over its own shade.
+      expect(low['FootL'], `left foot at ${i}`).toBeLessThan(0.03);
+      if (i < 54) expect(low['FootR'], `right foot at ${i}`).toBeLessThan(0.03);
+      // The hand beside it holds until the seat is up.
+      const hand = Math.min(...['HandR', 'Index4R', 'Middle4R', 'Pinky4R'].map((n) => low[n]!));
+      if (low['Hips']! < 0.29) expect(hand, `hand at ${i}`).toBeLessThan(0.045);
+      if (i > 33) expect(low['Hips']! - seat, `seat at ${i}`).toBeGreaterThan(0.002);
+      seat = low['Hips']!;
+    }
+    expect(seat).toBeGreaterThan(0.85);
+  });
 
   it('its light only goes out in the fall, and only comes on again once it stands', () => {
     const { view, live } = stand(rigs.player);

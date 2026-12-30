@@ -633,9 +633,33 @@ describe("the look trial's player in motion", () => {
     expect(seen.filter((s) => s.scurries)).toHaveLength(0);
   });
 
+  it.each([1, 1.1, 1.2, 1.3, 1.4, 1.5])(
+    'no foot skates after a turn aside at %f s, or as it stops: low over the ground it is slow',
+    async (turns) => {
+      const seen = await led(3, 'WALK', (t) => ({
+        speed: t > 0.2 && t < 2.2 ? 3.6 : 0,
+        yaw: t > turns ? Math.PI / 3 : 0,
+      }));
+      let skates = 0;
+      for (const [k, s] of seen.entries()) {
+        if (s.at < 0.8) continue;
+        const was = seen[k - 1]!;
+        for (const i of [0, 1]) {
+          const [now, then] =
+            s.feet[i]!.y < s.heels[i]!.y ? [s.feet, was.feet] : [s.heels, was.heels];
+          const goes = Math.hypot(now[i]!.x - then[i]!.x, now[i]!.z - then[i]!.z) / (s.at - was.at);
+          // (It touches down and leaves at some speed, in one picture. It was 12 of them at a turn.)
+          if (now[i]!.y < 0.025 && goes > 1.5) skates++;
+        }
+      }
+      expect(skates).toBeLessThan(5);
+    },
+  );
+
   it('sneaks with both knees off the ground and its head level, below 1.35 m', async () => {
     const seen = (await led(3, 'CROUCH', () => ({ speed: 1.7, yaw: 0 }))).filter((s) => s.at > 1);
-    expect(Math.min(...seen.map((s) => s.knee))).toBeGreaterThan(0.2);
+    // (The joint; there are 6 cm of knee under it.)
+    expect(Math.min(...seen.map((s) => s.knee))).toBeGreaterThan(0.16);
     const tops = seen.map((s) => s.top);
     expect(Math.max(...tops)).toBeLessThan(1.35);
     // (6 cm, and a little for legs that keep further apart.)
