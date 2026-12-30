@@ -4,7 +4,13 @@ import PoiPartType from '../../types/poi-part';
 export default PoiPartType.define({
   id: 'poi-part.faded-teddy-bear',
   name: 'Faded Teddy Bear',
-  groups: ['hollowed-campsite', 'rotted-picnic-site', 'overgrown-grave-plot', 'bone-cairn'],
+  groups: [
+    'hollowed-campsite',
+    'rotted-picnic-site',
+    'overgrown-grave-plot',
+    'bone-cairn',
+    'wrong-thing',
+  ],
   slot: 'BELONGINGS',
   placeholder: [
     { shape: 'ROCK', size: [0.2, 0.26, 0.18], at: [0, 0.13, 0], color: '#86705a' },

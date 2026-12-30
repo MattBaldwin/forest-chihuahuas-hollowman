@@ -97,7 +97,7 @@ function siteFits(
   return true;
 }
 
-function hooksAt(
+export function hooksAt(
   q: TerrainQueries,
   hooks: readonly { tag: string; at: readonly [number, number, number] }[],
   x: number,
@@ -164,7 +164,7 @@ export function placeLandmarks(
 }
 
 /** The parts of a modular site: one weighted, distinct pick per slot entry, filtered by ring. */
-function assemble(
+export function assemble(
   def: PoiSpec,
   parts: readonly PoiPartSpec[],
   ring: number,
@@ -191,7 +191,7 @@ function assemble(
   return picked;
 }
 
-function variantKey(def: PoiSpec, picked: readonly { part: PoiPartSpec }[]): string {
+export function variantKey(def: PoiSpec, picked: readonly { part: PoiPartSpec }[]): string {
   return `${def.id}:${picked
     .map((p) => p.part.id)
     .sort()
@@ -199,7 +199,7 @@ function variantKey(def: PoiSpec, picked: readonly { part: PoiPartSpec }[]): str
 }
 
 /** Lay the picked parts out inside the site and collect their hooks and blockers. */
-function layOut(
+export function layOut(
   ctx: SiteContext,
   def: PoiSpec,
   picked: readonly { part: PoiPartSpec; loot: number }[],
@@ -283,7 +283,9 @@ export function placePois(
   const route: (string | null)[] = new Array<string | null>(ROUTE_BINS).fill(null);
   for (const zone of zones) {
     const density = zone.poiDensity ?? 0;
-    const eligible = pois.filter((p) => p.zones.includes(zone.id as never));
+    const eligible = pois.filter(
+      (p) => p.placement !== 'TRAILSIDE' && p.zones.includes(zone.id as never),
+    );
     if (density <= 0 || eligible.length === 0) continue;
     const r = rng.fork(`ring-${zone.ring}`);
     const area =
