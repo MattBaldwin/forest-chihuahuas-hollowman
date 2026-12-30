@@ -89,10 +89,11 @@ const SCENES: Record<string, Scene> = {
 const p = new Vector3();
 const q = new Vector3();
 
-async function play(scene: Scene, fps: number) {
+async function play(scene: Scene, fps: number, light = true) {
   const stage = await fightStage({
     foes: scene.foes,
     fps,
+    light,
     ...(scene.foe ? { foe: scene.foe } : {}),
   });
   const worst = {
@@ -214,6 +215,14 @@ describe('a blow is one motion from the feet', () => {
       expect(worst.armBetween, 'arm between blows').toBeLessThan(ARM_BETWEEN);
       expect(worst.twist, 'chest against feet').toBeLessThan(TWIST);
     });
+
+  // With the light off they come in on another line, and into an overhead that already waits for them. As
+  // the word of the hit came, the stick was on them in one picture: 1.48 m. (The upper arm is still over
+  // its limit there, 52 degrees: known, and not asked here.)
+  it('comes down on one who got there late, and is not there at once', async () => {
+    const { worst } = await play(SCENES['at two real ones, stepping aside']!, 60, false);
+    expect(worst.tip, 'in a blow').toBeLessThan(TIP_IN_A_BLOW);
+  });
 
   // However fast somebody taps, a hit they take falls into another moment of a blow: struck in one, the
   // hand hopped 0.7 m as it was let go (0.45). (The upper arm in the picture a blow lands in is over its

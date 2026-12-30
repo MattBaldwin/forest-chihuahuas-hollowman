@@ -82,6 +82,8 @@ const LUNGE_MOST = 1.1;
 const CATCH_UP = 1.6;
 /** ... and in a strike already known to land: what the blow does waits for it. */
 const STRIKE_UP = 1.3;
+/** One made to wait for whoever came into it late gives so much of that back a second, once it lands (s). */
+const MAKES_UP = 0.5;
 /**
  * Where the weapon is fully drawn back (a share of the wind-up); the strike is the rest, always at
  * full speed. Time to spare before the hit is spent coiling up to here, never hanging still.
@@ -782,12 +784,12 @@ export class SwingLayer {
       this.waitsFor += t.after + this.late - this.after;
       this.after = t.after + this.late;
     } else if (this.known && this.waitsFor > 0) {
-      // The word of it is there already: it lands now.
-      if (this.time < this.contact) {
-        this.after -= this.waitsFor;
-        this.time = Math.min(this.time, this.contact);
-      }
-      this.waitsFor = 0;
+      // The word of it is there already: it no longer waits, and what the hit shows waits for it. (All
+      // at once, the weapon was on them in one picture, a metre and a half on.)
+      const by = this.time < this.contact ? Math.min(this.waitsFor, dt * MAKES_UP) : 0;
+      this.after -= by;
+      this.time = Math.min(this.time, this.contact);
+      this.waitsFor = by > 0 ? this.waitsFor - by : 0;
     }
     if (open || now) {
       const rate = t && this.time >= this.loaded ? REACH_RATE : COIL_REACH_RATE;
