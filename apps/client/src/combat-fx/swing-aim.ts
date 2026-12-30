@@ -77,6 +77,13 @@ function bendsNearer(t: AimTarget, dx: number, dz: number, distance: number): nu
   return Math.min(BENDS_MOST, Math.max(0, -(x * dx + z * dz) / distance));
 }
 
+/**
+ * A straight blow or one from above goes to the nearest; but whom it is on its way to is let go only for
+ * one nearer by more than this (m). Between two side by side it changed its mind as it came down, and
+ * the stick was at the other in one picture (#310).
+ */
+const STAYS_WITH = 0.3;
+
 const wider = { arc: 0 };
 
 const found: SwingTarget = {
@@ -162,9 +169,10 @@ export function aimStrike(
     struck++;
     last = Math.min(last, round * side);
     const way = after * PAST_ANYONE - round * side;
-    if (best && (across ? way >= least : distance >= near)) continue;
+    const far = distance - (!across && t.id !== undefined && t.id === keep ? STAYS_WITH : 0);
+    if (best && (across ? way >= least : far >= near)) continue;
     least = way;
-    near = distance - nearer;
+    near = far - nearer;
     found.distance = Math.max(0, distance - nearer - bendsNearer(t, dx, dz, distance));
     found.bearing = round;
     found.after = after * TICK_S;
