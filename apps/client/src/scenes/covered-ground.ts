@@ -7,6 +7,8 @@ const NEARLY_ALL = 0.8;
 /** For longer than a frame or two that came late (s), so little of it is standing: what a body pressed against something trembles. */
 const NEARLY_NONE = 0.12;
 const STUCK = 0.04;
+/** From this on its legs go along with what it really covers (m/s). */
+const SLIDES = 0.45;
 
 /**
  * How fast a drawn figure really gets on. The velocity in the simulation is the one it wants: held
@@ -42,6 +44,10 @@ export class CoveredGround {
       this.share += (now - this.share) * (1 - Math.exp(-dt / FOLLOWS));
     }
     const got = (this.share - NEARLY_NONE) / (NEARLY_ALL - NEARLY_NONE);
-    return wanted * Math.min(1, Math.max(0, got));
+    // Shoved aside along something it does cover ground, however little of what it wants that is: at a
+    // run it slid past a box on two straight legs (#326).
+    const slides = this.share * wanted;
+    const least = slides > SLIDES ? this.share : 0;
+    return wanted * Math.min(1, Math.max(least, got));
   }
 }

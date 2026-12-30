@@ -89,6 +89,11 @@ interface Foot {
   lowers: boolean;
   /** How free it is to rise in one, past the other as that stands (0 to 1). */
   rises: number;
+  /** Where it was drawn last, whether it is quick (0 to 1), and how far it is held up for that (m). */
+  wasX: number;
+  wasZ: number;
+  quick: number;
+  lifts: number;
   /** Its step is one of those along what the body is pressed against: a shuffle, hardly off the ground. */
   shuffles: boolean;
   /** And one that comes down whatever height its clip still has it at. */
@@ -154,6 +159,8 @@ const SHUFFLES = { rise: 0.5, curl: 0.15 };
 const SKIMS = 0.035;
 /** And how high past the other one as that stands (metres): it is drawn at half of this and more. */
 const CLEARS = 0.13;
+/** A quick one is at least this high (metres). */
+const OVER = 0.05;
 /** How level its boot is held then (0 to 1): toes down and heel up, it is still kicked out behind. */
 const LEVELS = 0.6;
 /** One breath of someone out cold (seconds). */
@@ -564,6 +571,10 @@ export class Carriage extends Bone {
       low: 0,
       lowers: false,
       rises: 0,
+      wasX: 0,
+      wasZ: 0,
+      quick: 0,
+      lifts: 0,
       shuffles: false,
       drops: false,
     }));
@@ -1352,7 +1363,21 @@ export class Carriage extends Bone {
     // (But not as it turns right about: the shins would come too near to each other.)
     const free = planted ? 1 - MathUtils.smoothstep(this.swung, 1.05, 1.3) : 0;
     f.rises = MathUtils.damp(f.rises, free, this.swung > 1.05 ? 60 : planted ? 20 : 12, dt);
-    const most = MathUtils.lerp(SKIMS, CLEARS, f.rises) * (1 - this.halted);
+    // (Nor at a jog as fast as this: low over the ground a quick foot skates.)
+    const quick =
+      fresh || dt <= 0 || f.on >= 0
+        ? 0
+        : MathUtils.smoothstep(this.pace, 2.2, 3) *
+          (1 - MathUtils.smoothstep(this.swung, 1.15, 1.6)) *
+          (1 - this.crouched) *
+          MathUtils.smoothstep(Math.hypot(f.drawn.x - f.wasX, f.drawn.z - f.wasZ) / dt, 1, 3);
+    f.wasX = f.drawn.x;
+    f.wasZ = f.drawn.z;
+    f.quick = quick > f.quick ? quick : MathUtils.damp(f.quick, quick, 22, dt);
+    const most = Math.max(
+      MathUtils.lerp(SKIMS, CLEARS, f.rises) * (1 - this.halted),
+      CLEARS * f.quick,
+    );
     if (f.on < 0 && lowest > most) {
       const over = lowest - most;
       const skims =
@@ -1360,6 +1385,15 @@ export class Carriage extends Bone {
       f.drawn.y += skims;
       lowest += skims;
     }
+    if (f.on < 0) {
+      const lifts = Math.max(0, OVER * f.quick - lowest) * Math.max(f.low, this.halted) * share;
+      f.lifts =
+        lifts > f.lifts
+          ? MathUtils.damp(f.lifts, lifts, 40, dt)
+          : Math.max(lifts, f.lifts - 0.6 * dt);
+    } else f.lifts = 0;
+    f.drawn.y += f.lifts;
+    lowest += f.lifts;
     // Nor is one that stands far off the ground.
     const upright = this.held * (1 - this.crouched);
     if (f.on >= 0 && this.still <= 0)

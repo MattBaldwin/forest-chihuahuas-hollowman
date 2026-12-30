@@ -10,6 +10,7 @@ import {
   type Vec3,
 } from '../src/camera/camera-rig';
 import { MAX_PITCH } from '@fch/protocol';
+import { DEFAULT_LOCOMOTION_TUNING } from '../src/characters/locomotion';
 import {
   DEFAULT_CAMERA,
   PORTRAIT_CAMERA,
@@ -462,12 +463,41 @@ describe('ThirdPersonCamera going down into a crouch and up again (#326)', () =>
     // The first picture of it took 37 % of the way down, and the last few hardly any.
     expect(steps[4]).toBeLessThan(0.2);
     expect(Math.max(...steps)).toBeLessThan(0.28);
-    // Down within a quarter of a second, up within two thirds, and never past either.
-    expect(y[12]! - down).toBeLessThan(0.04 * (up - down));
+    // Down within half a second, as the body is, up within two thirds, and never past either.
+    expect(y[20]! - down).toBeLessThan(0.04 * (up - down));
     expect(up - y[54]!).toBeLessThan(0.04 * (up - down));
     expect(Math.min(...y)).toBeGreaterThan(down - 1e-3);
     expect(Math.max(...y)).toBeLessThan(up + 1e-3);
   });
+
+  it.each([
+    [390 / 844, 844],
+    [844 / 390, 390],
+  ])(
+    'goes down with the body: the head never goes up the screen on the way (aspect %f)',
+    (aspect, tall) => {
+      const cam = new ThirdPersonCamera();
+      cam.setAspect(aspect);
+      const at = {
+        focus: { x: 0, y: 0, z: 0 },
+        yaw: 0,
+        pitch: -0.1,
+        aiming: false,
+        side: 1,
+      } as const;
+      for (let i = 0; i < 120; i++) cam.update(at, 1 / 30);
+      const seen = Array.from({ length: 45 }, (_, i) => {
+        cam.update({ ...at, low: Math.min(8, i) }, 1 / 30);
+        cam.camera.updateMatrixWorld(true);
+        // The blend into the crouch (`crouchInRate`), a picture after the rules have it.
+        const down =
+          1 - Math.exp((-DEFAULT_LOCOMOTION_TUNING.crouchInRate * Math.max(0, i - 1)) / 30);
+        const y = 1.64 - 0.41 * down;
+        return ((1 - new Vector3(0, y, -0.2).project(cam.camera).y) / 2) * tall;
+      });
+      expect(Math.min(...seen)).toBeGreaterThan(Math.min(seen[0]!, seen.at(-1)!) - 0.012 * tall);
+    },
+  );
 
   it.each([
     [390 / 844, 844],

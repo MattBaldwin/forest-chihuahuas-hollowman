@@ -184,10 +184,15 @@ export const THIN_MARGIN = 0.5;
 export const THIN_EASE_RATE = 6;
 
 /**
- * How fast the view goes down with a crouch (1/s): there before the body is (0.25 s). It moves as a
+ * How fast the view goes down with a crouch under a roof (1/s): there before the body is (0.25 s). It moves as a
  * critically damped spring, or it sets off at full speed: over a third of the way in one frame.
  */
 const CROUCH_RATE = 22;
+/**
+ * And in the open: with the body, a little after it. Ahead of it the figure shot up the picture, and
+ * then sank back (#326).
+ */
+const SINK_RATE = 10;
 /** How fast it comes back up, and tilts back once out from under a roof (1/s). */
 const RISE_RATE = 12;
 /** Heights on the way up at which it is checked against what they crawled under. */
@@ -655,7 +660,7 @@ export class ThirdPersonCamera {
     if (sunk !== this.wasLow) this.stays = sunk > this.wasLow;
     this.wasLow = sunk;
     const low = this.stays || under;
-    spring(this.crouch, low ? 1 : 0, low ? CROUCH_RATE : RISE_RATE, dt);
+    spring(this.crouch, low ? 1 : 0, under ? CROUCH_RATE : low ? SINK_RATE : RISE_RATE, dt);
     spring(this.level, under ? 1 : 0, under ? CROUCH_RATE : RISE_RATE, dt);
     // The spring's exact answer after `dt`, so it looks the same at any frame rate.
     // Who runs off from someone the picture has lost is on the road again, not in a fight: the view

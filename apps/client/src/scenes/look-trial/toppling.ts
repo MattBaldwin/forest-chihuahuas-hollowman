@@ -16,7 +16,7 @@ import { underfoot } from './footing';
 /** From the hit until the hips are down, the shoulders are, and all of it is still (seconds). */
 export const LANDS = { hips: 0.52, shoulders: 0.64, still: 0.76 } as const;
 /** When the feet are let go of, and when the arms begin to be flung. */
-const FEET_GO = 0.2;
+const FEET_GO = 0.17;
 const ARMS_GO = 0.06;
 /** The trunk has this much left to give as it lands (a share of its way); it does so as it settles. */
 const SETTLES = 0.04;
@@ -93,6 +93,8 @@ interface Limb {
   /** From its root to the middle joint and to the end, as the hit found it. */
   readonly mid: Vector3;
   readonly end: Vector3;
+  /** Which way the middle joint was bent. */
+  readonly bend: Vector3;
   readonly long: readonly [number, number];
 }
 
@@ -199,12 +201,17 @@ export class Toppling {
     const limb = (names: readonly string[], side: 1 | -1): Limb => {
       const bones = names.map((n) => find(this.root, n)) as [Object3D, Object3D, Object3D];
       const [a, b, c] = bones.map(place) as [Vector3, Vector3, Vector3];
+      const mid = b.clone().sub(a);
+      const end = c.clone().sub(a);
+      const bend = mid.clone().addScaledVector(end, -mid.dot(end) / end.lengthSq());
+      if (bend.lengthSq() < 1e-4) bend.copy(facing).setY(0);
       return {
         side,
         bones,
         was: bones.map(turned) as [Quaternion, Quaternion, Quaternion],
-        mid: b.clone().sub(a),
-        end: c.clone().sub(a),
+        mid,
+        end,
+        bend: bend.normalize(),
         long: [a.distanceTo(b), b.distanceTo(c)],
       };
     };
@@ -317,10 +324,7 @@ export class Toppling {
     const go = MathUtils.smoothstep(t, FEET_GO, LANDS.shoulders);
     from.setFromMatrixPosition(thigh.matrixWorld);
     // The foot stays where it stood, and the knee gives the way it was bent.
-    pole.copy(leg.mid).addScaledVector(leg.end, -leg.mid.dot(leg.end) / leg.end.lengthSq());
-    if (pole.lengthSq() < 1e-4) pole.set(0, 0, 1).applyQuaternion(leg.was[2]);
-    pole.normalize();
-    solveTwoBone(from, leg.long[0], leg.long[1], foot, pole, knee, tipAt);
+    solveTwoBone(from, leg.long[0], leg.long[1], foot, leg.bend, knee, tipAt);
     const bent = bends.copy(knee).sub(from).normalize();
     // Then the thigh goes the short way to where it lies, and the foot slides there over the ground.
     this.reach(from, this.to(lays.thigh, way3), leg.long[0], KNEE, knee);
@@ -331,23 +335,16 @@ export class Toppling {
       .addScaledVector(goal.copy(from).add(lain), -0.5)
       .addScaledVector(UP, 0.02)
       .normalize();
-    swing(bent, look.copy(knee).sub(from).normalize(), go, bent);
+    this.sweeps(bent, look.copy(knee).sub(from).normalize(), go, leg, bent);
+    knee.copy(from).addScaledVector(bent, leg.long[0]);
+    const least = underfoot(knee.x, knee.z) + KNEE;
+    if (knee.y < least)
+      this.reach(from, way3.copy(bent).setY(0).normalize(), leg.long[0], KNEE, knee);
     goal.lerpVectors(foot, lain, go);
     goal.y = Math.max(goal.y, underfoot(goal.x, goal.z) + ANKLE);
-    look.copy(goal).sub(from).normalize();
-    hung
-      .copy(bent)
-      .addScaledVector(pole, 0.3 * go)
-      .addScaledVector(UP, 1.6 * go * (1 - go) * this.onSide);
-    hung.addScaledVector(look, -hung.dot(look)).normalize();
-    solveTwoBone(from, leg.long[0], leg.long[1], goal, hung, knee, tipAt);
-    const least = underfoot(knee.x, knee.z) + KNEE;
-    if (knee.y < least) {
-      this.reach(from, way3.copy(knee).sub(from).setY(0).normalize(), leg.long[0], KNEE, knee);
-      tipAt.sub(knee).setLength(leg.long[1]).add(knee);
-      tipAt.y = Math.max(tipAt.y, underfoot(tipAt.x, tipAt.z) + ANKLE);
-      tipAt.sub(knee).setLength(leg.long[1]).add(knee);
-    }
+    tipAt.copy(goal).sub(knee).setLength(leg.long[1]).add(knee);
+    tipAt.y = Math.max(tipAt.y, underfoot(tipAt.x, tipAt.z) + ANKLE);
+    tipAt.sub(knee).setLength(leg.long[1]).add(knee);
     // (As it lies the calf looks up a little: turned under, the leg took the shirt's hem along.)
     const back = way3.copy(pole).negate();
     back.y += 0.5 * go;
@@ -360,12 +357,34 @@ export class Toppling {
     end.updateMatrixWorld(true);
   }
 
+  /**
+   * A thigh from where the bent knee has it to where it lies: round its own side of the body, level by
+   * level. (The short way went under the hips, or over them.)
+   */
+  private sweeps(is: Vector3, to: Vector3, k: number, leg: Limb, out: Vector3): void {
+    if (k <= 0) return;
+    const { on, left } = this;
+    const round = (v: Vector3) => Math.atan2(v.dot(left), v.dot(on));
+    // (From the way the knee was bent when it was hit: what is all but upright has no way of its own.)
+    const [a, b] = [round(leg.bend), round(to)];
+    let by = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+    // Behind it, by its own side: the left leg by the left.
+    if (Math.abs(by) > 2 && Math.sign(by) !== leg.side) by += 2 * Math.PI * leg.side;
+    const high = MathUtils.lerp(Math.asin(is.y), Math.asin(to.y), k);
+    swept
+      .copy(on)
+      .applyAxisAngle(UP, a + by * k)
+      .multiplyScalar(Math.cos(high))
+      .addScaledVector(UP, Math.sin(high));
+    out.lerpVectors(is, swept, MathUtils.smoothstep(k, 0, 0.5)).normalize();
+  }
+
   private arm(arm: Limb): void {
     const { t } = this;
     const [upper, fore, hand] = arm.bones;
     const lays = ARMS[arm.side === this.side ? 'far' : 'near'];
     // Flung out by the fall, and down with the shoulders.
-    const go = ahead(t, ARMS_GO, LANDS.shoulders + 0.04) ** 1.5;
+    const go = ahead(t, ARMS_GO, LANDS.shoulders) ** 1.5;
     from.setFromMatrixPosition(upper.matrixWorld);
     this.reach(from, this.to(lays.upper, way3), arm.long[0], 0.055, knee);
     this.reach(knee, this.to(lays.fore, look), arm.long[1], 0.055, goal);
@@ -431,7 +450,7 @@ const pole = new Vector3();
 const tipAt = new Vector3();
 const lain = new Vector3();
 const bends = new Vector3();
-const hung = new Vector3();
+const swept = new Vector3();
 const tipOf = new Vector3();
 const spin = new Quaternion();
 const own = new Quaternion();

@@ -47,6 +47,12 @@ describe('the ground a figure covers', () => {
     expect(slow).toBeLessThan(3.6);
   });
 
+  it('steps along something it is shoved past, at a run too', () => {
+    const slow = strides(6.4, () => 0.8, 60).at(-1)!;
+    expect(slow).toBeGreaterThan(0.75);
+    expect(slow).toBeLessThan(0.9);
+  });
+
   it('holds for everybody drawn: the player and enemies, each for themselves', () => {
     const drawer = new EntityDrawer();
     const [me, free, held] = [1, 2, 3] as unknown as EntityId[];
