@@ -99,6 +99,17 @@ describe('the shapes of blood on the ground', () => {
     expect(long.length).toBeGreaterThanOrEqual(3);
   });
 
+  it('the pool ends by its own outline all round, not where its quarter does', () => {
+    // (Held off the border it would run along it: a straight side.)
+    const on = inside('POOL');
+    for (let i = 0; i < size; i++) {
+      const near = Math.round(size * 0.035);
+      expect(on(i, near) || on(near, i) || on(i, size - 1 - near) || on(size - 1 - near, i)).toBe(
+        false,
+      );
+    }
+  });
+
   it('every shape ends inside its own quarter of the texture', () => {
     for (const shape of BLOOD_SHAPES) {
       const on = inside(shape);

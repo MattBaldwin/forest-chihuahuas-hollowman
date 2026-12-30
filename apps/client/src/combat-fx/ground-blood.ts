@@ -39,7 +39,7 @@ export function shapeCell(shape: BloodShape): readonly [number, number] {
 /** How steeply the stored distance runs: 0.5 is the edge, a quarter's side is 1 long. */
 const STEEP = 4;
 /** The pool's mean reach from the middle, of the quad's side. */
-export const POOL_REACH = 0.36;
+export const POOL_REACH = 0.33;
 
 interface Blot {
   x: number;
@@ -70,7 +70,8 @@ function within(b: Blot, u: number, v: number): number {
   const lobes =
     0.13 * Math.sin(2 * a + b.turn) +
     0.09 * Math.sin(3 * a + b.turn * 2.3) +
-    0.06 * Math.sin(5 * a + b.turn * 3.7);
+    0.07 * Math.sin(5 * a + b.turn * 3.7) +
+    0.045 * Math.sin(9 * a + b.turn * 5.1);
   // (The outline is lobed, the middle is not.)
   return b.r * (1 + lobes * Math.min(1, out / b.r) ** 2) - out;
 }
@@ -116,7 +117,7 @@ export function bloodTexture(size = 512, seed = 40): DataTexture {
           : shape === 'DROPS'
             ? drops(rand, 30, 0.085, 0.3)
             : [...drops(rand, 7, 0.034, 6), ...drops(rand, 12, 0.03, 0.3)];
-    const wander = shape === 'POOL' ? 0.2 : shape === 'SPLASH' ? 0.16 : 0.05;
+    const wander = shape === 'POOL' ? 0.08 : shape === 'SPLASH' ? 0.16 : 0.05;
     const ox = (index % 2) * cell;
     const oy = Math.floor(index / 2) * cell;
     for (let y = 0; y < cell; y++)
@@ -194,10 +195,11 @@ const SHAPED = /* glsl */ `
   vec4 blot = texture2D( map, vMapUv );
   float soil = bloodNoise( vBloodAt * 34.0 ) * 0.6 + bloodNoise( vBloodAt.yx * vec2( 120.0, 71.0 ) ) * 0.4;
   float thickness = blot.b;
+  // (Next to nothing of bright sand may show through the whole of it: it makes brown of red.)
   // Soil and blades stand out of the thin part, never out of the middle.
   float reach = blot.a + ( soil - 0.5 ) * 0.2 - smoothstep( 0.62, 0.8, soil ) * 0.3 * ( 1.0 - thickness );
   float soft = max( fwidth( blot.a ) * 1.4, 0.03 );
-  diffuseColor.a *= smoothstep( 0.5 - soft, 0.5 + soft, reach ) * 0.95;
+  diffuseColor.a *= smoothstep( 0.5 - soft, 0.5 + soft, reach ) * 0.99;
   if ( diffuseColor.a < 0.004 ) discard;
   float rim = 1.0 - smoothstep( 0.5 + soft, 0.62 + soft, reach );
   vec3 bloodColor = vColor.rgb * mix( 1.0, ${MIDDLE.toFixed(3)}, thickness ) * mix( 1.0, ${RIM.toFixed(3)}, rim );
