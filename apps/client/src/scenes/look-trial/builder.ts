@@ -8,7 +8,7 @@ export class Builder {
   readonly color: number[] = [];
   readonly uv: number[] = [];
   readonly wind: number[] = [];
-  /** A leaf card's corner, metres from its middle; zero for solid shapes. */
+  /** A leaf card's corner, metres from its middle; for wood that sways, (0, `TubeStop.bough`). */
   readonly card: number[] = [];
   readonly index: number[] = [];
 
@@ -39,11 +39,39 @@ export class Builder {
 
   /** Smooth normals from the faces, for shapes that have no formula for theirs. */
   smoothNormals(from = 0): void {
-    const g = this.geometry();
-    g.computeVertexNormals();
-    const n = g.attributes.normal!.array;
-    for (let i = from * 3; i < n.length; i++) this.normal[i] = n[i]!;
-    g.dispose();
+    const { index, position, normal } = this;
+    // Rounded as the mesh will hold them, or the same shape would get slightly other normals.
+    const p = Float32Array.from({ length: position.length - from * 3 }, (_, i) =>
+      Number(position[from * 3 + i]),
+    );
+    const sum = new Float32Array(p.length);
+    // Only what was added since `from`: a shape is made of many parts, and each one asks for this.
+    let first = index.length;
+    while (first > 0 && Math.max(index[first - 1]!, index[first - 2]!, index[first - 3]!) >= from)
+      first -= 3;
+    for (let i = first; i < index.length; i += 3) {
+      const a = (index[i]! - from) * 3;
+      const b = (index[i + 1]! - from) * 3;
+      const c = (index[i + 2]! - from) * 3;
+      const [ax, ay, az] = [p[c]! - p[b]!, p[c + 1]! - p[b + 1]!, p[c + 2]! - p[b + 2]!];
+      const [bx, by, bz] = [p[a]! - p[b]!, p[a + 1]! - p[b + 1]!, p[a + 2]! - p[b + 2]!];
+      const x = ay * bz - az * by;
+      const y = az * bx - ax * bz;
+      const z = ax * by - ay * bx;
+      for (let k = 0; k < 3; k++) {
+        const o = k === 0 ? a : k === 1 ? b : c;
+        sum[o]! += x;
+        sum[o + 1]! += y;
+        sum[o + 2]! += z;
+      }
+    }
+    for (let i = 0; i < sum.length; i += 3) {
+      const [x, y, z] = [sum[i]!, sum[i + 1]!, sum[i + 2]!];
+      const k = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+      normal[from * 3 + i] = Math.fround(x * k);
+      normal[from * 3 + i + 1] = Math.fround(y * k);
+      normal[from * 3 + i + 2] = Math.fround(z * k);
+    }
   }
 
   geometry(): BufferGeometry {
@@ -73,11 +101,37 @@ export function frame(dir: Vector3, x = X, y = Y): [Vector3, Vector3] {
   return [x, y];
 }
 
+/** Steps in which a bough is written down: heights and lengths (m), ways it may point, and slopes. */
+export const BOUGH_STEPS = { high: 0.25, long: 0.6, ways: 32, slope: 0.35, down: -0.45 } as const;
+
+/**
+ * Marks a tall flower in `aCard.y`, its height in `aCard.x`: it folds down between the camera and the
+ * player, however far from the lens (`ltAside`).
+ */
+export const STALK = -20;
+/**
+ * One whole number for a bough that leaves the trunk at height `y` and ends at `tip` (in the tree's
+ * own space). All that is part of it carries the same, so near the camera it goes as one (`ltHeld`).
+ * A `stout` one, bare and overhead, hides nobody: it goes only where the lens would be inside it.
+ */
+export function boughOf(y: number, tip: Vector3, stout = false): number {
+  const { high, long, ways, slope, down } = BOUGH_STEPS;
+  const to = (v: number, most: number) => Math.min(most, Math.max(0, Math.round(v)));
+  const len = Math.hypot(tip.x, tip.z) || 1e-3;
+  const way = Math.round((Math.atan2(tip.z, tip.x) / (2 * Math.PI) + 1) * ways) % ways;
+  const rise = to(((tip.y - y) / len - down) / slope, 3);
+  return (
+    1 + to(y / high, 63) + 64 * (way + 32 * (to(len / long - 1, 7) + 8 * (rise + (stout ? 4 : 0))))
+  );
+}
+
 export interface TubeStop {
   at: Vector3;
   radius: number;
   color: Color;
   wind?: number;
+  /** The bough this is part of (`boughOf`): it goes with all it carries. */
+  bough?: number;
 }
 
 /**
@@ -113,7 +167,8 @@ export function tube(
       const a = (i / sides) * Math.PI * 2;
       n.copy(x).multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a));
       p.copy(s.at).addScaledVector(n, s.radius * lobes(a, k));
-      b.vertex(p, n, s.color, (i / sides) * uRepeat, v, s.wind ?? 0);
+      const id = b.vertex(p, n, s.color, (i / sides) * uRepeat, v, s.wind ?? 0);
+      b.card[id * 2 + 1] = s.bough ?? 0;
     }
   });
   const w = sides + 1;

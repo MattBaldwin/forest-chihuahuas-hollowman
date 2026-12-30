@@ -1,5 +1,8 @@
 import {
   BoxGeometry,
+  BufferGeometry,
+  Float32BufferAttribute,
+  PointLight,
   DataTexture,
   MeshStandardMaterial,
   ShaderMaterial,
@@ -7,11 +10,12 @@ import {
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
+  MeshDepthMaterial,
   PerspectiveCamera,
   Scene,
   type WebGLRenderer,
 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isSoftwareRenderer, sceneTextures, warmShaders } from '../src/engine/shader-warmup';
 
 /** A renderer stand-in: the warm-up only needs `compileAsync` and the program list. */
@@ -163,5 +167,129 @@ describe('isSoftwareRenderer', () => {
       false,
     );
     expect(isSoftwareRenderer(withRenderer('Intel(R) Iris(R) Xe Graphics', false))).toBe(false);
+  });
+});
+
+describe('warmShaders and shapes (#412)', () => {
+  it('draws every mesh once, in steps, without an instance, and leaves all as it was', async () => {
+    const scene = new Scene();
+    const material = new MeshBasicMaterial();
+    const big = () =>
+      new BufferGeometry().setAttribute('position', new Float32BufferAttribute(180_000, 3));
+    const shown = new Mesh(big(), material);
+    const hidden = new InstancedMesh(big(), material, 5);
+    hidden.count = 3;
+    hidden.visible = false;
+    const same = new Mesh(shown.geometry, material);
+    const never = new Mesh(big(), material);
+    never.layers.disableAll();
+    const light = new PointLight();
+    scene.add(shown, hidden, same, never, light);
+    const camera = new PerspectiveCamera();
+    const target = new WebGLRenderTarget(64, 32);
+    const steps: unknown[] = [];
+    const renderer = Object.assign(
+      fakeRenderer(() => {}),
+      {
+        autoClear: true,
+        shadowMap: { autoUpdate: true, needsUpdate: true },
+        // Not drawn until it has been asked three times.
+        getContext: () => ({
+          TIMEOUT_EXPIRED: 1,
+          fenceSync: () => (steps.push('fence'), {}),
+          flush: () => {},
+          clientWaitSync: () => (steps.push('waits'), steps.length < 7 ? 1 : 2),
+          deleteSync: () => steps.push('drawn'),
+        }),
+        render: () =>
+          steps.push({
+            meshes: [shown, hidden, same, never].map(
+              (m) => m.visible && !m.frustumCulled && m.layers.test(camera.layers),
+            ),
+            light: light.layers.test(camera.layers),
+            none: hidden.count,
+            pixel: target.viewport.toArray(),
+            shadows: renderer.shadowMap.autoUpdate,
+          }),
+      },
+    );
+    const state = () => [
+      [shown, hidden, same, never, light].map((o) => [o.visible, o.frustumCulled, o.layers.mask]),
+      hidden.count,
+      camera.layers.mask,
+      target.viewport.toArray(),
+      { ...renderer.shadowMap },
+      renderer.autoClear,
+    ];
+    const before = state();
+    const result = await warmShaders(renderer, scene, camera, {
+      target,
+      shapes: true,
+      // After the shapes: it would send all it draws in one go. Then until the card has drawn it.
+      renderFrame: () => steps.push('frame'),
+    });
+    const step = { light: true, pixel: [0, 0, 1, 1], shadows: false, none: 0 };
+    expect(steps).toEqual([
+      { ...step, meshes: [true, false, false, false], none: 3 },
+      { ...step, meshes: [false, true, false, false] },
+      'frame',
+      ...['fence', 'waits', 'waits', 'waits', 'drawn'],
+    ]);
+    expect(state()).toEqual(before);
+    expect(result.shapes).toBe(2 * 720_000 + 5 * 64);
+    expect((await warmShaders(renderer, scene, camera, { target })).shapes).toBe(0);
+  });
+
+  it('draws one of each kind that throws a shadow, and empty lists, for its picture alone', async () => {
+    const scene = new Scene();
+    const [a, b] = [new MeshBasicMaterial(), new MeshBasicMaterial()];
+    const box = new BoxGeometry();
+    const caster = (material: MeshBasicMaterial) =>
+      Object.assign(new Mesh(box, material), { castShadow: true });
+    const [first, second, other] = [caster(a), caster(a), caster(b)];
+    const flat = new Mesh(box, a);
+    const empty = Object.assign(new InstancedMesh(box, a, 4), { castShadow: true, count: 0 });
+    const full = Object.assign(new InstancedMesh(box, b, 4), { castShadow: true, count: 2 });
+    const away = Object.assign(caster(a), { visible: false });
+    empty.visible = full.visible = false;
+    const all = [first, second, other, flat, empty, full, away];
+    scene.add(...all);
+    const state = () => all.map((o) => [o.visible, o.frustumCulled]);
+    // What it has to say before its shadow is still said.
+    const said = vi.fn();
+    other.onBeforeShadow = said;
+    const before = state();
+    let during: unknown[] = [];
+    let asked = 0;
+    type Shadow = Parameters<Mesh['onBeforeShadow']>;
+    await warmShaders(
+      fakeRenderer(() => {}),
+      scene,
+      new PerspectiveCamera(),
+      {
+        renderFrame: () => {
+          during = state();
+          const depth = new MeshDepthMaterial();
+          for (const o of [first, second, other])
+            o.onBeforeShadow(...([0, 0, 0, 0, 0, depth, null] as unknown as Shadow));
+          asked = depth.version;
+        },
+      },
+    );
+    expect(during).toEqual([
+      [true, false],
+      [true, true],
+      [true, false],
+      [true, true],
+      [true, false],
+      [false, true],
+      [false, true],
+    ]);
+    // The shared depth material is asked for its program anew, once for each kind.
+    expect(asked).toBe(2);
+    expect(said).toHaveBeenCalledOnce();
+    expect(other.onBeforeShadow).toBe(said);
+    expect(Object.hasOwn(first, 'onBeforeShadow')).toBe(false);
+    expect(state()).toEqual(before);
   });
 });

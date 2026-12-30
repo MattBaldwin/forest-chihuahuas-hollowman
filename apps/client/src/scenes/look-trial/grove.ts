@@ -24,6 +24,11 @@ export interface Tree {
 
 /** A trunk's radius at size 1, by kind (m). */
 export const GIRTH = [0.42, 0.47, 0.52, 0.17, 0.17, 0.36, 0.46, 0.08] as const;
+/** How far from its middle a tree hides somebody (m): a young one with its needles, not its stem. */
+export const HIDES = GIRTH.map((r, kind) => (kind === 7 ? 1.2 : r));
+
+/** How high a young one is, needles and all, at size 1 (m): over it one sees the player. */
+export const YOUNG = GIRTH.map((_, kind) => (kind === 7 ? 3.4 : Infinity));
 
 /** Where every tree of the look trial (#315) stands: the same each time for the same `rng`. */
 export function grove(rng: Rng = createRng('look-trial/forest')): Tree[] {

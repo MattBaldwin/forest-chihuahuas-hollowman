@@ -1,8 +1,14 @@
 import { createRng, type Rng } from '@fch/shared';
-import { type BufferGeometry, Color, IcosahedronGeometry, Vector3 } from 'three';
-import { Builder, tube, type TubeStop } from './builder';
+import {
+  type BufferGeometry,
+  Color,
+  IcosahedronGeometry,
+  OctahedronGeometry,
+  Vector3,
+} from 'three';
+import { boughOf, Builder, STALK, tube, type TubeStop } from './builder';
 import type { Perch } from './hang';
-import { LEAF_CELL, type LeafCell } from './textures';
+import { FROND, LEAF_CELL, type LeafCell } from './textures';
 
 /**
  * The trial's plants (#315), grown in code. A crown is a handful of rounded masses; leaf cards
@@ -28,8 +34,12 @@ export interface TreeModel {
   /** Where something could be tied: out on its branches, or up inside its masses. */
   perches: Perch[];
 }
-/** 0 up close, 1 in the middle distance, 2 far off: the same plant from fewer, larger pieces. */
+/**
+ * 0 up close, 1 in the middle distance, 2 far off: the same plant from fewer, larger pieces. Trees
+ * have one more for the far side of the forest.
+ */
 export type Detail = 0 | 1 | 2;
+export type TreeDetail = Detail | 3;
 
 function ramp(k: LeafColors): (t: number, out: Color) => Color {
   const [a, b, d] = [c(k.dark), c(k.mid), c(k.light)];
@@ -41,6 +51,21 @@ function ramp(k: LeafColors): (t: number, out: Color) => Color {
 export const SOLID = { u: 0.25, v: 0.75 } as const;
 /** A broad leaf's veins: where on it a point is, hidden inside the solid spot (`VEINS`). */
 export const VEINED = 0.003;
+/**
+ * Whether a plant is all solid shapes and low: nothing in it is a picture with holes, turns to the
+ * camera, or grows high enough to be cleared from the view (`ltClear`).
+ */
+export function isSolid(g: BufferGeometry): boolean {
+  const [uv, card, at] = ['uv', 'aCard', 'position'].map((name) => g.getAttribute(name));
+  if (!uv || !card || !at) return false;
+  for (let i = 0; i < uv.count; i++) {
+    const [u, v] = [uv.getX(i) - SOLID.u, uv.getY(i) - SOLID.v];
+    if (Math.abs(u) > 2 * VEINED || Math.abs(v) > 2 * VEINED) return false;
+    if ((card.getY(i) !== STALK && (card.getX(i) || card.getY(i))) || at.getY(i) > 1.4)
+      return false;
+  }
+  return true;
+}
 
 interface Puff {
   at: Vector3;
@@ -112,7 +137,7 @@ function crown(
   puffs: readonly Puff[],
   colors: LeafColors,
   o: { cell: LeafCell; size: number; density: number; wind: number; core?: number },
-  detail: Detail = 0,
+  detail: TreeDetail = 0,
 ): void {
   const tint = ramp(colors);
   let lo = Infinity;
@@ -129,16 +154,20 @@ function crown(
   const n = V();
   const face = V();
   // Coarser balls have the same bulk, so the leaves in front still hide them.
-  const balls = [new IcosahedronGeometry(1, 1), new IcosahedronGeometry(1.14, 0)] as const;
+  const balls = [
+    new IcosahedronGeometry(1, 1),
+    new IcosahedronGeometry(1.14, 0),
+    new OctahedronGeometry(1.4, 0),
+  ] as const;
   const largest = Math.max(...puffs.map((p) => p.r));
   for (const p of puffs) {
     const small = p.r < largest * 0.5;
-    const ball = balls[detail === 0 && !small ? 0 : 1];
+    const ball = balls[detail === 3 ? 2 : detail === 0 && !small ? 0 : 1];
     // The dark heart of each mass: nothing shows through but the leaves in front of it.
     const pos = ball.attributes.position!;
     const base = b.count;
     // Smaller where the leaves in front are set back (below), or it would come out between them.
-    const k = (o.core ?? 0.74) * [1, 0.78, 0.66][detail]!;
+    const k = (o.core ?? 0.74) * [1, 0.78, 0.66, 0.78][detail]!;
     for (let i = 0; i < pos.count; i++) {
       dir.fromBufferAttribute(pos, i);
       const lump = 1 + 0.12 * Math.sin(dir.x * 5 + p.at.x) * Math.sin(dir.y * 6 + p.at.y);
@@ -151,14 +180,14 @@ function crown(
     }
     if (detail < 2 || !small) for (let i = 0; i < pos.count; i++) b.index.push(base + i);
     // Even the smallest mass keeps enough leaves to hide its heart.
-    const many = (d: Detail) =>
-      Math.max([14, 9, 5][d]!, Math.round(p.r * p.r * o.density * [0.72, 0.42, 0.16][d]!));
+    const many = (d: TreeDetail) =>
+      Math.max([14, 9, 5, 4][d]!, Math.round(p.r * p.r * o.density * [0.72, 0.42, 0.16, 0.08][d]!));
     const count = many(0);
     // The simpler models keep some of the finest one's own leaves, each where it was and as it was,
     // only larger: one can turn into the other without the crown changing shape. Of those that
     // show, spread out: a mass at the rim shows few, and must not lose them all.
     const kept = many(detail) / count;
-    const grown = [1.12, 1.4, 2.2][detail]!;
+    const grown = [1.12, 1.4, 2.2, 2.7][detail]!;
     const shown: {
       at: Vector3;
       dir: Vector3;
@@ -197,7 +226,11 @@ function crown(
       const leaf = { at: at.clone(), dir: dir.clone(), n: n.clone(), color: color.clone() };
       shown.push({ ...leaf, roll, size });
     }
-    for (const leaf of spread(shown, mid, Math.max(3, Math.round(shown.length * kept)))) {
+    for (const leaf of spread(
+      shown,
+      mid,
+      Math.max(detail === 3 ? 2 : 3, Math.round(shown.length * kept)),
+    )) {
       // Set back by what it has grown, or the outline would swell with it.
       const g = Math.min(grown, 1.12 + (1.5 * p.r * p.flat) / leaf.size);
       const back = (g - 1.12) * leaf.size * 0.43;
@@ -250,7 +283,7 @@ export interface BroadleafSpec {
 }
 
 /** A trunk on flared roots, dividing into limbs that each carry a mass of leaves. */
-export function broadleaf(s: BroadleafSpec, detail: Detail = 0): TreeModel {
+export function broadleaf(s: BroadleafSpec, detail: TreeDetail = 0): TreeModel {
   const rng = createRng(s.seed);
   const wood = new Builder();
   const leaves = new Builder();
@@ -270,39 +303,47 @@ export function broadleaf(s: BroadleafSpec, detail: Detail = 0): TreeModel {
   const fork = s.clear + (s.height - s.clear) * 0.3;
   const stops: TubeStop[] = [];
   // Wood takes the crown's shade as it goes in: lit bark among dark leaves looks cut off.
-  const within = c(s.colors.dark).lerp(c(s.colors.mid), 0.35).multiplyScalar(0.8);
+  // Bark in green shade, not green: under the tree, with its leaves out of the way, one sees both.
+  const within = c(s.colors.dark)
+    .lerp(c(s.colors.mid), 0.5)
+    .multiplyScalar(1.1)
+    .lerp(top.clone().multiplyScalar(0.42), 0.55);
   const inCrown = (y: number) =>
-    0.94 * Math.min(1, Math.max(0, (y - s.clear * 0.72) / (s.clear * 0.34)));
+    0.78 * Math.min(1, Math.max(0, (y - s.clear * 0.72) / (s.clear * 0.34)));
+  const barkAt = (y: number) =>
+    foot
+      .clone()
+      .lerp(body, Math.min(1, Math.max(0, y) / 1.6))
+      .lerp(top, Math.min(1, (Math.max(0, y) / s.height) * 1.3))
+      .lerp(within, inCrown(y));
   const heights = [-1, 0, 0.12, 0.28, 0.5, 0.85, 1.4, 2.2, 3.2];
   for (let y = 4.4; y < fork; y += 1.3) heights.push(y);
   heights.push(fork);
   // On up through the crown to a point: a trunk that stops at the fork shows as a snapped pipe.
   const tip = fork + (s.height - fork) * 0.62;
   heights.push(fork + (tip - fork) * 0.5, tip);
+  if (detail === 3) heights.splice(0, heights.length, -1, 0.5, 2.2, fork, tip);
   for (const y of heights) {
     const t = Math.max(0, y) / s.height;
     const thin = y > fork ? 1 - (0.97 * (y - fork)) / (tip - fork) : 1;
     stops.push({
       at: centre(y),
       radius: s.girth * (1.12 - 0.72 * t) * thin,
-      color: foot
-        .clone()
-        .lerp(body, Math.min(1, Math.max(0, y) / 1.6))
-        .lerp(top, Math.min(1, t * 1.3))
-        .lerp(within, inCrown(y)),
+      color: barkAt(y),
     });
   }
   const swell = (y: number) => Math.exp(-Math.max(0, y) * 2.3) * flare;
   tube(
     wood,
     stops,
-    [28, 12, 6][detail]!,
+    [28, 12, 6, 4][detail]!,
     (a, k) => {
       const y = heights[k]!;
       const root = Math.max(0, Math.cos(a * roots + phase + Math.sin(a * 2 + phase) * 0.7));
       return 1 + swell(y) * (0.32 + 1.25 * root * root) + 0.045 * Math.sin(a * 7 + phase + y * 0.8);
     },
-    3,
+    // Twice round, whole, at the bark's scale (0.62): no seam.
+    2 / 0.62,
   );
   // The masses: one crowning the tree, the rest spiralling round it, larger low down.
   const puffs: Puff[] = [];
@@ -340,17 +381,29 @@ export function broadleaf(s: BroadleafSpec, detail: Detail = 0): TreeModel {
     const mid = from.clone().lerp(to, 0.5);
     mid.y -= from.distanceTo(to) * 0.1;
     const r0 = s.girth * 0.42;
-    const limb = [0, 0.33, 0.66, 1].map((t) => ({
+    const bough = boughOf(from.y, to, true);
+    // It widens into the trunk and has the trunk's own colour there: a pipe stuck into the bark
+    // looks sawn off below.
+    const root = barkAt(from.y);
+    const thick = (t: number) => r0 * (1 - 0.75 * t + 0.7 * Math.max(0, 1 - t / 0.3) ** 2);
+    const limb = (detail ? [0, 0.33, 0.66, 1] : [0, 0.13, 0.33, 0.66, 1]).map((t) => ({
       at: from
         .clone()
         .multiplyScalar((1 - t) ** 2)
         .addScaledVector(mid, 2 * t * (1 - t))
         .addScaledVector(to, t * t),
-      radius: r0 * (1 - 0.75 * t),
-      color: top.clone().lerp(within, Math.max(0.6, inCrown(from.y + (to.y - from.y) * t))),
-      wind: r0 * (1 - 0.75 * t),
+      radius: thick(t),
+      color: root.clone().lerp(within, Math.min(1, t * 2.2)),
+      wind: thick(t),
+      bough,
     }));
-    tube(wood, detail < 2 ? limb : [limb[0]!, limb[3]!], [7, 4, 3][detail]!, undefined, 1);
+    tube(
+      wood,
+      detail < 2 ? limb : [limb[0]!, limb.at(-1)!],
+      [7, 4, 3, 3][detail]!,
+      undefined,
+      1 / 0.62,
+    );
   }
   crown(
     leaves,
@@ -414,6 +467,8 @@ function spray(
   wide: number,
   color: Color,
   wind: number,
+  /** What it grows on (`boughOf`). */
+  bough: number,
   /** Where it starts, if not the same: one long spray for a whole bough is dark at the trunk. */
   foot = color,
 ): void {
@@ -433,7 +488,7 @@ function spray(
       f ? color : foot,
       u0 + 0.004 + f * 0.488,
       v0 + 0.25 + j * flip * 0.2,
-      wind * (0.4 + 0.6 * f),
+      bough + wind * (0.4 + 0.6 * f),
     );
     b.card[v * 2] = f * len;
     // Past 50 marks a card of this sort: no other is anywhere near that wide.
@@ -447,7 +502,7 @@ function spray(
  * A conifer: a bare foot, then boughs at uneven heights and lengths, each a branch out of the trunk
  * carrying small sprays. Every distance model is made from the same boughs, so the outline holds.
  */
-export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
+export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
   const rng = createRng(s.seed);
   const wood = new Builder();
   const leaves = new Builder();
@@ -472,7 +527,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       radius: radius(y),
       color: bark(y),
     })),
-    [12, 7, 4][detail]!,
+    [12, 7, 4, 4][detail]!,
     (a, k) => {
       const root = Math.max(0, Math.cos(a * 5 + phase));
       return 1 + Math.exp(-Math.max(0, heights[k]!) * 3) * (0.25 + 0.9 * root * root);
@@ -519,6 +574,8 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
   const side = V();
   const axis = V();
   const at = V();
+  // A young tree fades whole: stripped of its needles near the camera it was a stake.
+  const low = s.height < 6;
   boughs.forEach((q, i) => {
     out.set(Math.cos(q.a), 0, Math.sin(q.a));
     side.set(-out.z, 0, out.x);
@@ -528,15 +585,29 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
         .multiplyScalar(radius(q.y) * 0.6 + q.len * f)
         .setY(q.y + q.len * (q.rise * f - q.droop * f * f));
     const slope = (f: number) => q.rise - 2 * q.droop * f;
+    const bough = boughOf(q.y, point(1, V()), low);
     const hue = (f: number, more = 0) =>
       tint(0.1 + 0.42 * f + 0.22 * q.t + 0.16 * (q.own - 0.5) + more, color);
-    if (detail === 2) {
+    if (detail >= 2) {
       if (q.bare) return;
       // One spray to a bough, and low down every fifth left to its neighbours.
       if (i % 5 === 4 && q.t < 0.5) return;
+      // The far side of the forest: every other one, twice as broad.
+      if (detail === 3 && i % 2 && q.t < 0.85) return;
+      const broad = detail === 3 && q.t < 0.85 ? 1.9 : 1;
       axis.copy(out).setY(slope(0.45)).normalize();
       const foot = hue(0.12).clone();
-      spray(leaves, point(0, at), axis, q.len * 1.05, q.len * 0.2 + 0.12, hue(0.95), 0.4, foot);
+      spray(
+        leaves,
+        point(0, at),
+        axis,
+        q.len * 1.05,
+        (q.len * 0.2 + 0.12) * broad,
+        hue(0.95),
+        0.4,
+        bough,
+        foot,
+      );
       return;
     }
     if (detail === 0) {
@@ -567,6 +638,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
           at: point(f, V()),
           radius: thick * wide,
           wind: thick * wide,
+          bough,
           color: k ? bark(q.y).lerp(dead, low && k === 1 ? 0.4 : 1) : bark(q.y),
         })),
         low ? 5 : 3,
@@ -581,6 +653,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
             at: point(f, V()),
             radius: (0.012 + q.len * 0.011) * (1.1 - f),
             wind: (0.012 + q.len * 0.011) * (1.1 - f),
+            bough,
             color: f ? dead : bark(q.y),
           })),
           3,
@@ -593,7 +666,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
           .setY(slope(f) - 0.2)
           .normalize();
         const long = 0.3 + q.len * 0.2;
-        spray(leaves, point(f, at), axis, long, long * 0.3, hue(0.3), 0.6);
+        spray(leaves, point(f, at), axis, long, long * 0.3, hue(0.3), 0.6, bough);
       }
       return;
     }
@@ -621,6 +694,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
           long * 0.34,
           hue(f, 0.05 * own),
           0.4 + 0.4 * f,
+          bough,
         );
       }
     axis.copy(out).setY(slope(0.8)).normalize();
@@ -635,6 +709,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       (q.len * (1.04 - from) + 0.12) * (detail ? 0.24 : 0.3),
       hue(0.95),
       0.8,
+      bough,
       base,
     );
   });
@@ -643,7 +718,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
   const inner = 46;
   for (let k = 0; k < inner; k++) {
     if (detail && k % 4 === 3) continue;
-    if (detail === 2 && k % 4 === 1) continue;
+    if (detail >= 2 && k % 4 === 1) continue;
     const t = 0.08 + (0.88 * (k + 0.5)) / inner;
     const turn = phase + k * 2.4;
     const own = Math.sin(k * 7.3 + phase);
@@ -652,7 +727,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     const y = s.clear + (s.height - s.clear) * t;
     // Level with the eye a sprig across the trunk looks pasted on.
     if (s.height > 6 && y < 5) continue;
-    const long = (0.4 + 0.34 * s.spread * (1 - t)) * (1 + 0.25 * own) * [1, 1, 1.35][detail]!;
+    const long = (0.4 + 0.34 * s.spread * (1 - t)) * (1 + 0.25 * own) * (detail < 2 ? 1 : 1.35);
     axis
       .copy(out)
       .multiplyScalar(0.6)
@@ -664,7 +739,8 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       .addScaledVector(axis, -long * 0.45)
       .addScaledVector(out, long * 0.2)
       .setY(y);
-    spray(leaves, at, axis, long, long * 0.36, tint(0.08 + 0.3 * t + 0.08 * own, color), 0.2);
+    const tip = boughOf(y, at.clone().addScaledVector(axis, long), low);
+    spray(leaves, at, axis, long, long * 0.36, tint(0.08 + 0.3 * t + 0.08 * own, color), 0.2, tip);
   }
   // The leader.
   spray(
@@ -675,6 +751,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     0.3,
     tint(0.7, color),
     0.6,
+    boughOf(s.height * 0.93, V(0, s.height, 0), low),
   );
   // A metre from the trunk along each whole bough: there its branch still bears something, and the
   // sprays on it hide the knot.
@@ -716,7 +793,9 @@ function skirts(boughs: readonly Bough[], s: ConiferSpec): BufferGeometry {
     const ring = Array.from({ length: sides }, (_, i) => {
       const a = (i / sides) * 6.283 + k;
       const near = own.reduce((x, q) => (Math.cos(q.a - a) > Math.cos(x.a - a) ? q : x));
-      const r = near.len * (i % 2 ? 0.95 : 0.7);
+      // Its top is a mere spire: under a low sun a broad one lays a round patch of shade tens of
+      // metres off, with nothing near that could have thrown it.
+      const r = near.len * (i % 2 ? 0.95 : 0.7) * (k === rows - 1 ? 0.4 : 1);
       // Ragged: a level rim would draw a level line across the trunk.
       const hem = y + ((s.height - s.clear) / rows) * (0.3 + 0.55 * Math.sin(i * 2.6 + k * 1.7));
       return b.vertex(V(Math.cos(a) * r, hem, Math.sin(a) * r), up, white, SOLID.u, SOLID.v);
@@ -736,27 +815,32 @@ export function hollow(seed: string, bark: readonly [lip: string, foot: string])
   const [lip, foot] = bark.map(c) as [Color, Color];
   const sides = 18;
   const wobble = Array.from({ length: sides }, () => rng.float(0.9, 1.1));
-  // Each ring: how wide, how far out of the trunk, how dark. The last two are the empty inside.
+  // Each ring: how wide, how far out of the trunk, how dark. The last five are the inside: dim wood, then nothing.
   const rings = [
     [1.62, -0.14, 0.8],
     [1.32, 0.09, 1.05],
     [1.08, 0.18, 0.9],
-    [0.95, 0.165, 0.12],
-    [0.86, 0.14, 0],
+    [0.98, 0.165, 0.95],
+    [0.84, 0.155, 0.66],
+    [0.66, 0.147, 0.34],
+    [0.44, 0.14, 0.05],
     [0, 0.135, 0],
   ] as const;
   rings.forEach(([w, out, tone], k) => {
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * Math.PI * 2;
-      const r = w * (k < 5 ? wobble[i % sides]! : 1);
+      const r = w * (k < 7 ? wobble[i % sides]! : 1);
       // Narrow at the top and the foot, like a split that has been pulled open.
       const x = Math.sin(a) * 0.2 * r * (1 - 0.25 * Math.cos(a));
       const y = Math.cos(a) * 0.56 * r;
       const color = foot
         .clone()
-        .lerp(lip, 0.5 + 0.5 * Math.cos(a))
-        .multiplyScalar(tone);
-      b.vertex(V(x, y, out - x * x * 1.6), V(0, 0, 1), color, i / 6, k * 0.12);
+        .lerp(lip, k > 2 ? 0.9 : 0.5 + 0.5 * Math.cos(a))
+        // One side of the inside catches the light, the other lies in its own shade.
+        .multiplyScalar(k > 2 ? tone * (1 + 0.7 * Math.sin(a)) : tone);
+      // The grain runs up the trunk through all of it: laid round the hole it would run to its
+      // middle, like rays.
+      b.vertex(V(x, y, out - x * x * 1.6), V(0, 0, 1), color, x * 2 + 0.5, y * 0.7);
     }
   });
   const w = sides + 1;
@@ -821,7 +905,6 @@ function leaflets(
   f: { rib: (t: number) => Vector3; out: Vector3; side: Vector3; len: number },
 ): void {
   const color = new Color();
-  const pairs = 12;
   // Along the rib and to its side, both in shares of the frond's length, and how far it hangs.
   const spot = (t: number, w: number, hang = 0) => {
     const p = f.rib(Math.min(1, t)).addScaledVector(f.side, w * f.len);
@@ -837,15 +920,13 @@ function leaflets(
     tint(0.1 + 0.8 * Math.min(1, t), color).multiplyScalar(tone);
     return b.vertex(spot(t, w, hang), n, color, SOLID.u, SOLID.v, 0.6 * Math.min(1, t));
   };
-  const at = (k: number) => 0.09 + (0.88 * k) / (pairs - 1);
-  for (let k = 0; k < pairs; k++) {
-    const t = at(k);
-    const reach =
-      0.235 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.3 * t) + 0.012;
+  for (let k = 0; k < FROND.pairs; k++) {
+    const t = FROND.at(k);
+    const reach = FROND.reach(t);
     for (const j of [-1, 1]) {
       const long = reach * rng.float(0.9, 1.08);
       const lean = 0.32 + 0.5 * t + rng.float(-0.05, 0.05);
-      const wide = Math.min(0.036, 0.2 * long + 0.012);
+      const wide = FROND.wide(long);
       const tone = 1 + 0.2 * t + (j < 0 ? 0.08 : 0) + rng.float(-0.09, 0.09);
       const turn = rng.float(-0.25, 0.25);
       // Narrow at the rib, broad before the middle, round to a tip that curves on along the frond.
@@ -891,11 +972,12 @@ export function fern(
   const tint = ramp(colors);
   const color = new Color();
   const [u0, v0] = LEAF_CELL.frond;
-  const count = [11, 11, 7][detail]!;
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < 11; i++) {
     const a = i * 2.39996 + rng.float(-0.2, 0.2);
     const rise = i < 4 ? rng.float(1.7, 2.1) : rng.float(1.05, 1.5);
     const len = reach * rng.float(0.8, 1.12) * (i < 4 ? 0.8 : 1);
+    // From far off two young ones and five round them do, spread as evenly as they come.
+    if (detail === 2 && ![0, 1, 5, 6, 7, 8, 9].includes(i)) continue;
     const out = V(Math.cos(a), 0, Math.sin(a));
     const side = V(-Math.sin(a), 0, Math.cos(a));
     const base = b.count;
@@ -908,25 +990,29 @@ export function fern(
       leaflets(b, own, tint, { rib, out, side, len });
       continue;
     }
-    const steps = [0, 3, 2][detail]!;
+    // Both bend over; the plainest is flat across, where the other hangs down on either side.
+    const across = detail === 1 ? [-1, 0, 1] : [-1, 1];
+    const steps = 3;
     for (let k = 0; k < steps; k++) {
       const t = k / (steps - 1);
       const mid = rib(t);
-      for (const j of [-1, 0, 1]) {
+      for (const j of across) {
         const p = mid.clone().addScaledVector(side, j * len * 0.27);
-        p.y -= Math.abs(j) * len * 0.07;
+        // Deep enough that one half always turns to whoever looks along it: flat, it was a bright line.
+        p.y -= Math.abs(j) * len * 0.13;
         const n = V(0, 1, 0)
           .addScaledVector(out, 0.45)
           .addScaledVector(side, j * 0.35)
           .normalize();
-        tint(0.1 + 0.8 * t + rng.float(-0.06, 0.06), color);
+        tint(0.1 + 0.8 * t + own.float(-0.06, 0.06), color);
         b.vertex(p, n, color, u0 + 0.004 + 0.492 * t, v0 + 0.25 + j * 0.244, 0.6 * t);
       }
     }
+    const row = across.length;
     for (let k = 0; k < steps - 1; k++)
-      for (const j of [0, 1]) {
-        const o = base + k * 3 + j;
-        b.quad(o, o + 1, o + 4, o + 3);
+      for (let j = 0; j < row - 1; j++) {
+        const o = base + k * row + j;
+        b.quad(o, o + 1, o + row + 1, o + row);
       }
   }
   return b.geometry();
@@ -1048,7 +1134,9 @@ export function rosette(
     for (let k = 0; k < steps; k++)
       for (let j = 0; j < last - 1; j++) {
         const o = base + k * last + j;
-        b.quad(o, o + 1, o + last + 1, o + last);
+        // At the tip there is no width left to fill.
+        if (k === steps - 1) b.index.push(o, o + 1, o + last);
+        else b.quad(o, o + 1, o + last + 1, o + last);
       }
   }
   return b.geometry();
@@ -1083,7 +1171,6 @@ export function spike(
   const spot = tone.clone().multiplyScalar(0.28);
   const bells = 14;
   for (let i = 0; i < bells; i++) {
-    if (detail && i % 2) continue;
     const t = 0.4 + 0.58 * (i / bells);
     // Most hang to the side the stem leans to; the topmost are still buds.
     const a = 1.7 * Math.sin(i * 2.39996) + rng.float(-0.3, 0.3);
@@ -1097,9 +1184,9 @@ export function spike(
     // Round at the shoulder, straight down the side, then a lip that turns out.
     const shape: readonly (readonly [along: number, wide: number, light: number])[] = detail
       ? [
-          [0, 0.1, 0.6],
-          [0.34, 0.3, 0.9],
-          [1, 0.42, 1],
+          // Every bell is there, each as plain as can be: with half of them it was another flower.
+          [0, 0.2, 0.72],
+          [1, 0.46, 1.12],
         ]
       : [
           [0, 0.1, 0.5],
@@ -1115,7 +1202,8 @@ export function spike(
       shape.map(([k, wide, light], n) => ({
         at: at(k),
         radius: long * wide,
-        color: n ? color.clone().multiplyScalar(light) : green,
+        // On so plain a bell the cup's green would run half way down and dull it.
+        color: n || detail ? color.clone().multiplyScalar(light) : green,
         wind: 0.6 * t,
       })),
       detail ? 4 : 10,
@@ -1137,6 +1225,7 @@ export function spike(
     for (let k = 0; k < 8; k++) b.index.push(mid, ring[k]!, ring[k + 1]!);
   }
   for (let i = 0; i < b.uv.length; i += 2) [b.uv[i], b.uv[i + 1]] = [SOLID.u, SOLID.v];
+  for (let i = 0; i < b.card.length; i += 2) [b.card[i], b.card[i + 1]] = [height, STALK];
   return b.geometry();
 }
 const smoothBud = (x: number): number => Math.min(1, Math.max(0, x));
@@ -1266,7 +1355,9 @@ export function fallen(
     for (let k = 1; k < rows.length; k++)
       for (let q = 0; q < rows[k]!.length - 1; q++) {
         const [u, v] = [rows[k - 1]!, rows[k]!];
-        b.index.push(u[q]!, u[q + 1]!, v[q + 1]!, u[q]!, v[q + 1]!, v[q]!);
+        // It ends in a point at either end, where one of the two would have no width.
+        if (k > 1) b.index.push(u[q]!, u[q + 1]!, v[q + 1]!);
+        if (k < rows.length - 1) b.index.push(u[q]!, v[q + 1]!, v[q]!);
       }
   }
   return b.geometry();
