@@ -673,6 +673,7 @@ export function placeUseName(
   blocked: readonly NameBox[],
   mirror: boolean,
   view: { width: number; height: number },
+  oneLine = false,
 ): UseNamePlace {
   const body = player && {
     left: player.left - USE_NAME_PLAYER_GAP,
@@ -697,6 +698,9 @@ export function placeUseName(
       : use.left - USE_NAME_GAP - body.right;
     width = Math.min(max, Math.floor(room));
   }
+  // One line only (#397, the supervisor: a teammate's name by REVIVE, wrapped, lay across the
+  // stem): beside at its natural width, else above, else not at all.
+  if (oneLine && width < natural.width) width = 0;
   if (width >= USE_NAME_MIN) {
     const w = Math.min(width, natural.width);
     // Narrower than its natural width it wraps: taken at its tallest.
@@ -709,7 +713,10 @@ export function placeUseName(
   const h = natural.width > USE_NAME_MAX ? Math.max(natural.height, USE_NAME_TALL) : natural.height;
   const bottom = use.top - USE_NAME_GAP;
   const left = mirror ? use.left : use.right - w;
-  if (clear({ left, top: bottom - h, right: left + w, bottom })) {
+  if (
+    !(oneLine && natural.width > USE_NAME_MAX) &&
+    clear({ left, top: bottom - h, right: left + w, bottom })
+  ) {
     return { place: 'ABOVE', width: USE_NAME_MAX };
   }
   return { place: 'NONE', width: max };

@@ -1011,11 +1011,13 @@ export class PingMarkerLayer {
       bottom: height - inset.bottom,
     };
     const controls = this.edgeClear();
-    const body = bodyBox(camera, ping, width, height);
     // The body as drawn: its chest (the scene's anchor). An edge disc aims at it while it is in
     // the frame (#397 must 3, by the fire: aimed at the middle of the box round the ground point,
     // half a metre off the drawn body, the tip pointed at the fire, away from the body).
     const chest = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? null;
+    // The box, and a stem's foot, round the chest as drawn too (#397, the supervisor's point A:
+    // round the sim's point, the dot lay by the knee, about 0.7 m from the chest).
+    const body = bodyBox(camera, chest ?? ping, width, height);
     let mode = ringMode(metres, body, view, controls, m.mode === 'ground');
     if (mode === 'ground' && ping.entityId !== null && !this.seen(ping.entityId)) mode = 'stem';
     // Close by but cut off at the frame's side (#397 blind review, rule 5: a teammate 1 m away,
@@ -1115,7 +1117,9 @@ export class PingMarkerLayer {
     people: readonly ScreenBox[] = [],
     chest: Vec3 | null = null,
   ): boolean {
-    ground.set(ping.x, ping.y, ping.z).project(camera);
+    // The foot on the ground under the chest as drawn (#397 point A), else the sim's point.
+    const at = chest ?? ping;
+    ground.set(at.x, at.y, at.z).project(camera);
     const fx = (ground.x + 1) * 0.5 * width;
     const fy = (1 - ground.y) * 0.5 * height;
     const c = this.chestOnScreen(camera, chest, width, height);

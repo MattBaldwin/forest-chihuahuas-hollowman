@@ -222,6 +222,8 @@ export function TouchOverlay() {
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
   const promptForm = useInteractionState((s) => s.prompt?.nodeForm);
   const promptName = useInteractionState((s) => s.prompt?.name ?? null);
+  // A teammate to revive: their name on one line, clear of their marker's stem (#397 point B).
+  const reviving = useInteractionState((s) => s.prompt?.target.kind === 'DOWNED_PLAYER');
   // Something in the main hand (#397: with nothing, Attack shows a fist).
   const mainHand = useGameState((s) => Boolean(s.equipment?.MAIN_HAND));
   // No tag close to the object (#296 round 4): its name goes with Use instead.
@@ -514,6 +516,7 @@ export function TouchOverlay() {
                 key={useNameNow ? 'name' : 'leaving'}
                 leaving={!useNameNow}
                 mirror={mirror}
+                oneLine={reviving}
                 max={nameBesideUseWidth(layout, vp, mirror, { x, size }, stickScale, orientation)}
               >
                 {useNameNow ?? leavingName}
@@ -590,16 +593,24 @@ export function useNameText(
   return where ? `${name} · ${OFF_VIEW_WORDS[where]}` : name;
 }
 
+/** A drawn teammate marker's stem and disc, and how far a name beside Use keeps off it, CSS px. */
+const STEM_SELECTOR = ['stem', 'badge']
+  .map((p) => `[data-ping-type="status.downed"][data-mode="stem"] [data-part="${p}"]`)
+  .join(', ');
+const STEM_CLEAR = 6;
+
 function UseName({
   children,
   leaving,
   mirror,
   max,
+  oneLine,
 }: {
   children: ReactNode;
   leaving: boolean;
   mirror: boolean;
   max: number;
+  oneLine: boolean;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -628,10 +639,24 @@ function UseName({
         )
           .filter((b) => b !== button)
           .map((b) => b.getBoundingClientRect());
-        const at = placeUseName(use, max, natural, playerBox(), blocked, mirror, {
-          width: innerWidth,
-          height: innerHeight,
-        });
+        // A teammate marker's stem, drawn: the name never lies across it (#397 point B).
+        for (const stem of document.querySelectorAll<HTMLElement>(STEM_SELECTOR)) {
+          const r = stem.getBoundingClientRect();
+          if (r.height < 1 || stem.offsetParent === null) continue;
+          if (Number(getComputedStyle(stem.closest('[data-layout]') ?? stem).opacity) < 0.05)
+            continue;
+          blocked.push(new DOMRect(r.left - STEM_CLEAR, r.top, r.width + 2 * STEM_CLEAR, r.height));
+        }
+        const at = placeUseName(
+          use,
+          max,
+          natural,
+          playerBox(),
+          blocked,
+          mirror,
+          { width: innerWidth, height: innerHeight },
+          oneLine,
+        );
         hug(el, at.width);
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
@@ -641,7 +666,7 @@ function UseName({
     };
     place();
     return () => cancelAnimationFrame(raf);
-  }, [max, mirror, leaving]);
+  }, [max, mirror, leaving, oneLine]);
   return (
     <span
       ref={ref}

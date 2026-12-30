@@ -1376,6 +1376,27 @@ export function createGameScene({
             // Downed teammates close by (#296 round 12): rings drawn on the ground, outlines lit.
             downedRings: () => downedRings?.shown ?? [],
             downedOutlines: () => [...outlined],
+            // Where a downed body's bones and its marks' anchor are on the screen (#397 point A).
+            downedProbe: (id: EntityId) => {
+              const view = views.get(id)?.character;
+              if (!view) return null;
+              const { width, height } = renderer.size;
+              const px = (v: Vector3) => {
+                const p = v.project(camera.camera);
+                return p.z > 1 ? null : [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+              };
+              const bone = (name: string) => {
+                const b = view.body.getObjectByName(name);
+                return b ? px(b.getWorldPosition(new Vector3())) : null;
+              };
+              const anchor = downedChest(id);
+              return {
+                hips: bone('Hips'),
+                chest: bone('Chest'),
+                head: bone('Head'),
+                anchor: anchor && px(new Vector3(anchor.x, anchor.y, anchor.z)),
+              };
+            },
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
             // Where a fighter's hips are on the screen (CSS px), for reviewing touch captures.
             onScreen: (id: EntityId) => {

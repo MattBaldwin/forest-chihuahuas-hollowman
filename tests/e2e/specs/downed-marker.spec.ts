@@ -47,7 +47,6 @@ async function frames(page: Page, count = 60) {
   return page.evaluate(
     (n) =>
       new Promise<Frame[]>((done) => {
-
         const box = (r: DOMRect) => ({
           left: r.left,
           top: r.top,
@@ -271,6 +270,7 @@ for (const [name, device] of [
       // drawn is counted by its length: up to 150 px, the ordinary case; up to 300 only where no
       // nearer spot is clear; longer, never.
       const stems = { upTo150: 0, upTo300: 0, longer: 0, longest: 0 };
+      let worst = 0;
       const t0 = Date.now();
       while (Date.now() - t0 < 20_000) {
         const f = await page.evaluate(() => {
@@ -289,7 +289,10 @@ for (const [name, device] of [
                 };
               };
             };
-            __FCH_COMBAT__: { onScreen(id: number): [number, number] | null };
+            __FCH_COMBAT__: {
+              onScreen(id: number): [number, number] | null;
+              downedProbe(id: number): { chest: [number, number] | null } | null;
+            };
           };
           const s = w.__FCH__.game.getState();
           const me = s.entities[s.localEntityId]?.transform;
@@ -305,6 +308,7 @@ for (const [name, device] of [
                 ? Math.hypot(me.x - teen[1].transform.x, me.z - teen[1].transform.z)
                 : -1,
             hips: teen ? w.__FCH_COMBAT__.onScreen(+teen[0]) : null,
+            chest: teen ? (w.__FCH_COMBAT__.downedProbe(+teen[0])?.chest ?? null) : null,
             mode: m?.dataset.mode ?? '',
             edge: m?.dataset.edge === 'true',
             behind: m?.dataset.behind === 'true',
@@ -323,14 +327,31 @@ for (const [name, device] of [
           else if (f.stem <= 300) stems.upTo300++;
           else stems.longer++;
           stems.longest = Math.max(stems.longest, f.stem);
-          const off = Math.hypot(f.foot[0] - f.hips[0], f.foot[1] - f.hips[1]);
-          expect(off, `${f.metres.toFixed(1)} m: foot ${f.foot}, body ${f.hips}`).toBeLessThan(40);
+          // On the body as drawn (#397 point A: the dot lay by the knee, 0.7 m from the chest):
+          // within 30 px of the line from the hips bone to the chest bone, drawn this frame.
+          const [h, c] = [f.hips, f.chest ?? f.hips];
+          const [vx, vy] = [c[0] - h[0], c[1] - h[1]];
+          const k = Math.max(
+            0,
+            Math.min(
+              1,
+              ((f.foot[0] - h[0]) * vx + (f.foot[1] - h[1]) * vy) / (vx * vx + vy * vy || 1),
+            ),
+          );
+          const off = Math.hypot(f.foot[0] - h[0] - k * vx, f.foot[1] - h[1] - k * vy);
+          worst = Math.max(worst, off);
+          expect(
+            off,
+            `${f.metres.toFixed(1)} m: foot ${f.foot}, hips ${f.hips}, chest ${f.chest}`,
+          ).toBeLessThan(30);
         }
         if (seen.far > 10) break;
         await page.waitForTimeout(50);
       }
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      note(`${name}: ${seen.foot} feet on the body, ${seen.behind} beside the player`);
+      note(
+        `${name}: ${seen.foot} feet on the body (at most ${worst.toFixed(1)} px off hips to chest), ${seen.behind} beside the player`,
+      );
       note(
         `${name}: stems ≤150 px ${stems.upTo150}, 150-300 px ${stems.upTo300}, over 300 px ${stems.longer}; longest ${stems.longest.toFixed(1)} px`,
       );

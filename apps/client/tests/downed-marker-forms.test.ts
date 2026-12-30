@@ -5,6 +5,7 @@ import {
   BODY_HEIGHT,
   bodyBox,
   DISC_SPACING,
+  FOOT_SHIFT_MAX,
   GROUND_RING_M,
   GROUND_RING_RADIUS,
   RING_CLEAR_MIN,
@@ -246,14 +247,14 @@ describe('a downed teammate marker (#296 round 12)', () => {
       const top = Math.min(
         ...[-BODY_HALF, BODY_HALF].flatMap((dx) =>
           [-BODY_HALF, BODY_HALF].map(
-            (dz) => screen(camera, phone.w, phone.h, mate.x + dx, BODY_HEIGHT, mate.z + dz).y,
+            (dz) => screen(camera, phone.w, phone.h, mate.x + 0.3 + dx, BODY_HEIGHT, mate.z + dz).y,
           ),
         ),
       );
       // Clear above the body, never on it.
       expect(d.y + RING_RADIUS).toBeLessThan(top);
-      // The stem reaches the body's ground point.
-      const foot = screen(camera, phone.w, phone.h, mate.x, 0, mate.z);
+      // The stem reaches the ground under the body as drawn, its chest (#397 point A).
+      const foot = screen(camera, phone.w, phone.h, mate.x + 0.3, 0, mate.z);
       expect(RING_RADIUS + stemOf(m)).toBeCloseTo(foot.y - d.y, 0);
       expect(Math.abs(d.x - foot.x)).toBeLessThan(1);
     });
@@ -297,7 +298,8 @@ describe('a downed teammate marker (#296 round 12)', () => {
           };
           for (const c of phone.controls) expect(overlap(room, c), `${where} room`).toBe(false);
           const angle = arrowAngle(m);
-          const centre = screen(camera, phone.w, phone.h, mate.x, BODY_HEIGHT / 2, mate.z);
+          // The body as drawn: round its chest, the scene's anchor (#397 point A).
+          const centre = screen(camera, phone.w, phone.h, mate.x + 0.3, BODY_HEIGHT / 2, mate.z);
           // The chest as drawn (the scene's anchor): aimed at while it is in the frame (#397 must 3).
           const chest = screen(camera, phone.w, phone.h, mate.x + 0.3, BODY_HEIGHT / 2, mate.z);
           const chestIn =
@@ -305,12 +307,26 @@ describe('a downed teammate marker (#296 round 12)', () => {
           if (centre.front) {
             // In front of the camera (off screen): the line from the disc along the arrow passes
             // within half a body width of the body's own place on screen.
-            const l = screen(camera, phone.w, phone.h, mate.x - BODY_HALF, BODY_HEIGHT / 2, mate.z);
-            const r = screen(camera, phone.w, phone.h, mate.x + BODY_HALF, BODY_HEIGHT / 2, mate.z);
+            const l = screen(
+              camera,
+              phone.w,
+              phone.h,
+              mate.x + 0.3 - BODY_HALF,
+              BODY_HEIGHT / 2,
+              mate.z,
+            );
+            const r = screen(
+              camera,
+              phone.w,
+              phone.h,
+              mate.x + 0.3 + BODY_HALF,
+              BODY_HEIGHT / 2,
+              mate.z,
+            );
             const halfWidth = Math.max(4, Math.abs(r.x - l.x) / 2);
             // Cut off at the frame's side with part of it in the frame, it is aimed at that part
             // (#397 blind review, 15 by the fire): the middle of what is in the frame.
-            const box = bodyBox(camera, { x: mate.x, y: 0, z: mate.z }, phone.w, phone.h);
+            const box = bodyBox(camera, { x: mate.x + 0.3, y: 0, z: mate.z }, phone.w, phone.h);
             let [tx, ty] = [centre.x, centre.y];
             if (chestIn) [tx, ty] = [chest.x, chest.y];
             else if (box) {
@@ -614,4 +630,56 @@ describe('a teammate faded for the camera: no ring, no outline (#397 blind revie
       layer.update(camera, player, 2000, phone.w, phone.h);
       expect(marker(9).dataset.mode).toBe('ground');
     });
+
+  it('stands a stem on the body as drawn, not on the sim point beside it (#397 point A)', () => {
+    // The probe in the stem state: the chest drawn 0.7 m from the sim's point, as a fallen body
+    // lies. The dot (the stem's foot) is on the ground under the chest, along the body at most
+    // FOOT_SHIFT_MAX; never on the sim's point.
+    for (const phone of [PHONES.portrait, PHONES.landscape]) {
+      const mate = { id: 18, x: 0, z: -5, ring: 1 };
+      const { layer, camera, marker } = setup(phone, [mate]);
+      const chestOff = { x: 0.5, z: -0.5 };
+      layer.anchor = (id) =>
+        id === 18 ? { x: mate.x + chestOff.x, y: 0, z: mate.z + chestOff.z } : null;
+      const player = { x: 0, y: 0, z: 0 };
+      aim(camera, player, 0);
+      let stems = 0;
+      for (let deg = -20; deg <= 20; deg += 5) {
+        for (let metres = 3.4; metres <= 7; metres += 0.4) {
+          const a = (deg * Math.PI) / 180;
+          mate.x = Math.sin(a) * metres;
+          mate.z = -Math.cos(a) * metres;
+          layer.update(camera, player, stems * 1000, phone.w, phone.h);
+          const m = marker(18);
+          if (m.dataset.mode !== 'stem' || m.dataset.behind === 'true') continue;
+          stems++;
+          const at = xy(m);
+          const foot = { x: at.x, y: at.y + RING_RADIUS + stemOf(m) };
+          const chest = screen(
+            camera,
+            phone.w,
+            phone.h,
+            mate.x + chestOff.x,
+            0,
+            mate.z + chestOff.z,
+          );
+          const sim = screen(camera, phone.w, phone.h, mate.x, 0, mate.z);
+          const where = `${phone.w}, ${deg}° ${metres.toFixed(1)} m`;
+          expect(
+            Math.abs(foot.y - chest.y),
+            `${where}: the foot level with the chest`,
+          ).toBeLessThan(1);
+          expect(
+            Math.abs(foot.x - chest.x),
+            `${where}: the foot under the chest`,
+          ).toBeLessThanOrEqual(FOOT_SHIFT_MAX + 0.5);
+          expect(
+            Math.hypot(foot.x - sim.x, foot.y - sim.y),
+            `${where}: off the sim point`,
+          ).toBeGreaterThan(Math.hypot(foot.x - chest.x, foot.y - chest.y));
+        }
+      }
+      expect(stems, `${phone.w}: the stem form was drawn`).toBeGreaterThan(5);
+    }
+  });
 });

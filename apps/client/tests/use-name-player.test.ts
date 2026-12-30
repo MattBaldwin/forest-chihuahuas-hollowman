@@ -206,3 +206,31 @@ describe('placeUseName sideways, armed, by the fire', () => {
     }
   }
 });
+
+describe('placeUseName, one line (#397 point B: a teammate to revive)', () => {
+  const view = { width: 390, height: 844 };
+  const use = { left: 302, top: 735, right: 352, bottom: 785 };
+  const max = 150;
+  const teen = { width: 132, height: 28 };
+
+  it('never wraps: beside at its natural width, else above, else not at all', () => {
+    // Room beside for a wrapped name only: above, on one line.
+    const player = { left: 118, top: 450, right: 196, bottom: 790 };
+    expect(placeUseName(use, max, teen, player, [], false, view).place).toBe('BESIDE');
+    const at = placeUseName(use, max, teen, player, [], false, view, true);
+    expect(at.place).toBe('ABOVE');
+    // Room beside on one line: beside.
+    expect(placeUseName(use, max, teen, null, [], false, view, true).place).toBe('BESIDE');
+  });
+
+  it('keeps off a stem given as a box to keep clear of', () => {
+    // The stem a few px wide, standing beside Use where the name would go.
+    const stem = { left: 184, top: 600, right: 196, bottom: 800 };
+    const at = placeUseName(use, max, teen, null, [stem], false, view, true);
+    expect(at.place).toBe('ABOVE');
+    const above = { left: use.right - teen.width, top: use.top - USE_NAME_GAP - teen.height };
+    expect(
+      crosses({ ...above, right: above.left + teen.width, bottom: above.top + teen.height }, stem),
+    ).toBe(false);
+  });
+});
