@@ -41,9 +41,30 @@ export interface LoadingStar {
   y: number;
 }
 
+/**
+ * The tower's lit window (#388 round 3), as fractions of the picture: `glass` (left, top, width,
+ * height) is where its figure stands, for the one rare event (it steps aside and back);
+ * `unlit` (the same, a little larger) is the patch that puts it out as the game comes.
+ */
+export interface LoadingWindow {
+  glass: readonly [number, number, number, number];
+  unlit: readonly [number, number, number, number];
+}
+
 export interface LoadingLife {
   /** The picture's width over its height. */
   aspect: number;
+  window: LoadingWindow;
+  /**
+   * The band the clouds drift through, one way, slowly (#388 round 3): top and height, fractions
+   * of the height. They show only where the sky is (a mask of it), never over a crown or the tower.
+   */
+  clouds: { top: number; height: number };
+  /**
+   * A second, denser bank that crosses the path (#388 round 3, upright: the mist there changed by
+   * under one level): its top and height, fractions of the height.
+   */
+  pathMist?: { top: number; height: number };
   lights: readonly LoadingLight[];
   /** The band of low ground the mist drifts over: its top and its height, fractions of the height. */
   mist: { top: number; height: number };
@@ -60,6 +81,15 @@ export interface LoadingLife {
 export const LOADING_LIFE: Record<Orientation, LoadingLife> = {
   portrait: {
     aspect: 1170 / 2532,
+    // `round-3/tools/patches.py` finds the glass and cuts the patches.
+    window: {
+      glass: [0.44729, 0.27857, 0.03362, 0.01869],
+      unlit: [0.4416, 0.27593, 0.04501, 0.02396],
+    },
+    // Round the tower's roof, where the picture's own clouds are.
+    clouds: { top: 0.16, height: 0.16 },
+    // Across the path below the candles, where it comes toward the camera.
+    pathMist: { top: 0.55, height: 0.1 },
     // Measured on the graded still (warm, bright places), each glow about as wide as its light's
     // own halo there.
     lights: [
@@ -110,6 +140,12 @@ export const LOADING_LIFE: Record<Orientation, LoadingLife> = {
   },
   landscape: {
     aspect: 2532 / 1170,
+    window: {
+      glass: [0.39297, 0.11709, 0.01777, 0.04188],
+      unlit: [0.38902, 0.10855, 0.02567, 0.05897],
+    },
+    // Behind the tower, where the picture's own clouds lie between the crowns.
+    clouds: { top: 0.2, height: 0.3 },
     lights: [
       // The tower's window.
       { x: 0.4009, y: 0.1368, r: 0.0178, glow: 0.95 },
@@ -173,10 +209,16 @@ export function starBeat(index: number): { period: number; delay: number } {
 }
 
 /**
- * A candle flame's dance: quick and uneven, each candle its own (#388 round 2). Periods under a
- * second, unrelated to one another, so the row of candles never moves together.
+ * A candle flame's life: calm, each its own (#388 round 3: "candles calmer and less alike"). A slow
+ * sway of 1.6 to 3.1 s, unrelated from candle to candle, and its own size (0.8 to 1.15 of the
+ * flame), so the row is never in step and never all the same.
  */
-export function flameBeat(index: number): { period: number; delay: number } {
-  const P = [0.73, 0.91, 0.67, 0.83, 0.97, 0.71, 0.87];
-  return { period: P[index % P.length]!, delay: -((index * 0.37) % 1) };
+export function flameBeat(index: number): { period: number; delay: number; size: number } {
+  const P = [2.3, 1.7, 2.9, 1.9, 2.6, 3.1, 2.1];
+  const S = [1, 0.84, 1.12, 0.9, 1.05, 0.8, 1.15];
+  return {
+    period: P[index % P.length]!,
+    delay: -((index * 0.83) % 3),
+    size: S[(index * 3) % S.length]!,
+  };
 }

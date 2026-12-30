@@ -32,7 +32,8 @@ const MAX_BYTES = 150 * 1024;
  * pins the render scale at 1 (`dynres=0`); each shot logs the size actually drawn
  * (`<name>-still-sizes.json` beside the raw pictures).
  */
-const SUPERSAMPLE = 3;
+// SUPERSAMPLE=2 for a quicker render where a 9× read-back runs past the shot's time limit.
+const SUPERSAMPLE = Number(process.env.SUPERSAMPLE ?? 3);
 const raw = join(look, 'loading-picture');
 
 type View = { from: number[]; at: number[]; fov?: number };
@@ -63,10 +64,12 @@ const PICTURES: {
   /**
    * Places darkened in the grade, in pixels of the finished picture: an ellipse (`ellipse`:
    * x, y, rx, ry) or a polygon (`poly`), by `k` (0 to 1), with a soft edge `feather` px wide.
+   * `colour` (an rgb triplet) instead brings the place toward that colour: a dark smudge lifted
+   * to the cloud round it (#388 round 3).
    */
   shade?: (
-    | { ellipse: [number, number, number, number]; k: number; feather: number }
-    | { poly: [number, number][]; k: number; feather: number }
+    | { ellipse: [number, number, number, number]; k: number; feather: number; colour?: string }
+    | { poly: [number, number][]; k: number; feather: number; colour?: string }
   )[];
   /**
    * A crown the moon should edge (#388), in pixels: the leaves' lit sides lifted toward the
@@ -138,6 +141,13 @@ const PICTURES: {
     // The hollow, a flat black oval at the trunk's edge (#388 round 2): its far wall, lit from
     // the lamp at the right.
     hollow: { ellipse: [884, 1276, 15, 40], toward: 1100, k: 1.8 },
+    shade: [
+      // A dark smudge in the cloud left of the cabin (#388 round 3), brought to the cloud round it.
+      { ellipse: [385, 850, 40, 36], k: 0.7, feather: 22, colour: '33 73 94' },
+      // Two pale clusters of leaves that read as pasted on (#388 round 3), into the crown's dark.
+      { ellipse: [840, 660, 62, 52], k: 0.42, feather: 22 },
+      { ellipse: [890, 240, 42, 32], k: 0.42, feather: 16 },
+    ],
   },
   // From the trail at eye height: the lamp-lit grass, the whole hollow trunk, the path up to the
   // tower, and the tower whole with sky above its roof, the figure in its lit window. A lens wide
@@ -149,12 +159,13 @@ const PICTURES: {
     device: 'landscape',
     camera: { from: [1.6, 1.9, -45], at: [8.197, 9.805, -77.438], fov: 56 },
     // As upright, and along the trail the candles alone, each with its glow: the boots beside
-    // them read as brown blocks from here. None of the game's pickups: a crate and a heap of scrap
+    // them read as brown blocks from here. No hollow in the great trunk (`noholes`): three rounds
+    // of grading left its modelled rim a ring stuck on and its hole flat (#388 round 3). None of the game's pickups: a crate and a heap of scrap
     // stood under the words.
     // Two things cut: the cabin, whose stepped gable end reads as a staircase from here (the
     // bushes behind close the gap), and the cairn, which stood over the words.
     query:
-      'nostars&moonsky=0,0.3,1&still=window,candles,nogame&cut=-6,-70.3,4,679;1.15,-60.5,1.5,595',
+      'nostars&moonsky=0,0.3,1&still=window,candles,nogame,noholes&cut=-6,-70.3,4,679;1.15,-60.5,1.5,595',
     floor: 0.5,
     // Lighter: sideways the edges are most of the picture.
     edge: 0.4,
@@ -182,7 +193,9 @@ const PICTURES: {
     // into the crown's dark, most at its top, nothing at its base.
     shade: [
       // Deeper and lower than at first: the fronds' cut edges read as a comb (#388 round 2).
-      { ellipse: [1290, 1068, 230, 68], k: 0.8, feather: 34 },
+      // Wide and soft (#388 round 3: its edge cut the lamp's gold pool in half), most at the
+      // words' middle, going to nothing well before the lamp.
+      { ellipse: [1230, 1070, 300, 92], k: 0.62, feather: 150 },
       {
         poly: [
           [2000, 40],
@@ -210,10 +223,6 @@ const PICTURES: {
     // The crown at the top right, edged by the moon like the one left of it.
     // Not on the trunk's upper bark: it lifted its grooves into pale streaks (#388 review).
     moonEdge: { box: [1700, 0, 2532, 520], k: 2.2, out: [[1850, 0, 2215, 380]] },
-    // The hollow's rim, left soft by the averaging (#388 review: "fuzzy"), and its inside, left a
-    // flat black patch: a faint inner wall, lit from the lantern's side.
-    sharpen: [{ ellipse: [2028, 650, 88, 165], k: 1.2, r: 4 }],
-    hollow: { ellipse: [2054, 656, 46, 98], toward: 1665, k: 1.8 },
   },
 ];
 
@@ -492,7 +501,7 @@ async function GRADE({
   function darker(place: (typeof shade)[number]): void {
     g.save();
     g.filter = `blur(${place.feather}px)`;
-    g.fillStyle = `rgb(4 7 10 / ${place.k})`;
+    g.fillStyle = `rgb(${place.colour ?? '4 7 10'} / ${place.k})`;
     g.beginPath();
     if ('ellipse' in place) {
       const [x, y, rx, ry] = place.ellipse;

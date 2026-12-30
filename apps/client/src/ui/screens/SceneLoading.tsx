@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 import { onGameLoadMark, type GameLoadPhase } from '../../engine/perf/load-marks';
 import type { SceneId } from '../../scenes/types';
 import { LOADING_LIFE, flameBeat, lightBeat, starBeat } from './scene-loading/life';
+import { LOADING_PATCHES } from './scene-loading/patches';
 import { useLoadingPicture, type Orientation } from './scene-loading/picture';
 import styles from './SceneLoading.module.css';
 
@@ -24,16 +25,17 @@ export const SCENE_WORDS_IN_MS = 80;
  */
 export const SCENE_PICTURE_IN_MS = 240;
 /**
- * Melting out over the game (#388 review): the words and marks go first, then the picture
- * dissolves straight into the game. The dip through the night between them read as a cut: upright
- * the picture went in one frame, sideways it cut to the dimmed game.
+ * Out over the game (#388 round 3): never both pictures at once. A dissolve, however eased, had a
+ * half-and-half middle that read as a double exposure (the tower behind the game's post, the lit
+ * window floating in the day sky). So the words and marks go first; the window, lamps and candles
+ * go out (`SCENE_LIGHTS_OUT_MS`); mist rises from the clearing and covers the picture; under the
+ * mist, once it is whole, the picture goes (`SCENE_MIST_COVER_MS`); and the mist thins and lifts
+ * over the game (the rest of `SCENE_MIST_MS`). 1.25 s from the hold, brightness eased throughout.
  */
 export const SCENE_WORDS_OUT_MS = 200;
-/**
- * The dissolve, even all the way: 850 ms is about 25 frames at 30 a second, so no frame changes
- * the screen by more than a twenty-fifth of the whole step (the review's bound: a tenth).
- */
-export const SCENE_PICTURE_OUT_MS = 850;
+export const SCENE_LIGHTS_OUT_MS = 300;
+export const SCENE_MIST_MS = 1250;
+export const SCENE_MIST_COVER_MS = 650;
 /** Then the screen itself, empty by then, in about a frame. */
 export const SCENE_FADE_OUT_MS = 34;
 /**
@@ -95,10 +97,7 @@ export function SceneLoading({
     if (!melting) return;
     // In case the fade never runs (animations off in the browser): gone a little after it would
     // have ended.
-    const timer = setTimeout(
-      () => onGone?.(),
-      hold + SCENE_WORDS_OUT_MS + SCENE_PICTURE_OUT_MS + SCENE_FADE_OUT_MS + 100,
-    );
+    const timer = setTimeout(() => onGone?.(), hold + SCENE_MIST_MS + SCENE_FADE_OUT_MS + 100);
     return () => clearTimeout(timer);
   }, [melting, onGone, hold]);
   return (
@@ -119,7 +118,9 @@ export function SceneLoading({
           '--words-in': `${SCENE_WORDS_IN_MS}ms`,
           '--picture-in': `${SCENE_PICTURE_IN_MS}ms`,
           '--words-out': `${SCENE_WORDS_OUT_MS}ms`,
-          '--picture-out': `${SCENE_PICTURE_OUT_MS}ms`,
+          '--lights-out': `${SCENE_LIGHTS_OUT_MS}ms`,
+          '--mist': `${SCENE_MIST_MS}ms`,
+          '--mist-cover': `${SCENE_MIST_COVER_MS}ms`,
           '--fade-out': `${SCENE_FADE_OUT_MS}ms`,
           '--hold': `${hold}ms`,
         } as CSSProperties
@@ -161,7 +162,8 @@ export function SceneLoading({
                 style={picture.ready ? { backgroundImage: `url(${picture.url})` } : undefined}
                 aria-hidden="true"
               >
-                <Life orientation={picture.orientation} />
+                {/* With the picture alone: before it, the plain night only. */}
+                {picture.ready && <Life orientation={picture.orientation} />}
               </div>
             </div>
             <div className={styles.words}>
@@ -186,6 +188,10 @@ export function SceneLoading({
               )}
             </div>
           </div>
+          {/* The mist the game comes through: below the screen until the melt. */}
+          <div className={styles.curtain} aria-hidden="true">
+            <div className={styles.rise} data-testid="scene-loading-curtain" />
+          </div>
         </>
       )}
     </div>
@@ -204,12 +210,35 @@ const FLAME_SHARE = 0.3;
  */
 function Life({ orientation }: { orientation: Orientation }) {
   const life = LOADING_LIFE[orientation];
+  const patches = LOADING_PATCHES[orientation];
+  const box = ([left, top, width, height]: readonly number[]) => ({
+    left: `${left! * 100}%`,
+    top: `${top! * 100}%`,
+    width: `${width! * 100}%`,
+    height: `${height! * 100}%`,
+  });
   return (
     <div
       className={styles.frame}
       data-orientation={orientation}
       style={{ '--aspect': life.aspect, '--mist-k': life.mistStrength } as CSSProperties}
     >
+      {/*
+       * Clouds drifting one way, slowly, on their own layer (#388 round 3), seen only where the
+       * sky is: never over a crown or the tower.
+       */}
+      <div
+        className={styles.sky}
+        style={{ maskImage: `url(${patches.sky})`, WebkitMaskImage: `url(${patches.sky})` }}
+      >
+        <div
+          className={styles.cloudBand}
+          style={{ top: `${life.clouds.top * 100}%`, height: `${life.clouds.height * 100}%` }}
+        >
+          <div className={styles.clouds} data-testid="scene-loading-clouds" />
+          <div className={`${styles.clouds} ${styles.cloudsFar}`} />
+        </div>
+      </div>
       {life.stars.map((star, i) => {
         const beat = starBeat(i);
         return (
@@ -240,6 +269,42 @@ function Life({ orientation }: { orientation: Orientation }) {
         <div className={styles.mist} data-testid="scene-loading-mist" />
         <div className={`${styles.mist} ${styles.mistFar}`} />
       </div>
+      {life.pathMist && (
+        <div
+          className={`${styles.mistBand} ${styles.pathBand}`}
+          style={{
+            top: `${life.pathMist.top * 100}%`,
+            height: `${life.pathMist.height * 100}%`,
+          }}
+        >
+          <div
+            className={`${styles.mist} ${styles.mistPath}`}
+            data-testid="scene-loading-path-mist"
+          />
+        </div>
+      )}
+      {/*
+       * The tower's window: the figure in it steps aside once, after a while, and back (#388
+       * round 3: "one rare event"). The empty window and the figure, cut from the picture, are
+       * the window as it is, so nothing changes until the figure moves.
+       */}
+      <div
+        className={styles.window}
+        style={box(life.window.glass)}
+        data-testid="scene-loading-window"
+      >
+        <div className={styles.windowEmpty} style={{ backgroundImage: `url(${patches.empty})` }} />
+        <div
+          className={styles.figure}
+          data-testid="scene-loading-figure"
+          style={{ backgroundImage: `url(${patches.figure})` }}
+        />
+      </div>
+      {/* The window gone out, as the game comes. */}
+      <div
+        className={styles.unlit}
+        style={{ ...box(life.window.unlit), backgroundImage: `url(${patches.unlit})` }}
+      />
       {life.lights.map((light, i) => {
         const beat = lightBeat(i);
         // The light and its pool share one beat, so the ground flickers with its lamp.
@@ -275,6 +340,7 @@ function Life({ orientation }: { orientation: Orientation }) {
             key={i}
             className={styles.light}
             data-hot={light.hot ? 'true' : undefined}
+            data-candle={light.candle ? 'true' : undefined}
             data-testid="scene-loading-light"
             style={
               {
@@ -299,7 +365,7 @@ function Life({ orientation }: { orientation: Orientation }) {
                 {
                   left: `${light.x * 100}%`,
                   top: `${light.y * 100}%`,
-                  width: `${light.r * 200 * FLAME_SHARE}%`,
+                  width: `${light.r * 200 * FLAME_SHARE * flameBeat(i).size}%`,
                   '--flame': `${flameBeat(i).period}s`,
                   '--flame-delay': `${flameBeat(i).delay}s`,
                 } as CSSProperties
@@ -310,6 +376,22 @@ function Life({ orientation }: { orientation: Orientation }) {
           ),
         ];
       })}
+      {/* Each lamp gone out, as the game comes: its bright head brought down to the night. */}
+      {life.lights
+        .filter((light) => !light.hot && !light.candle && light !== life.lights[0])
+        .map((light, i) => (
+          <div
+            key={`out-${i}`}
+            className={styles.snuff}
+            style={
+              {
+                left: `${light.x * 100}%`,
+                top: `${light.y * 100}%`,
+                width: `${light.r * 70}%`,
+              } as CSSProperties
+            }
+          />
+        ))}
     </div>
   );
 }

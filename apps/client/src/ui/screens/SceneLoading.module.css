@@ -67,33 +67,117 @@
   animation: held-out 90ms ease-in both;
 }
 /*
- * Leaving: the game is ready and drawing under it (#388 review): after the hold, the words and
- * marks go first (`--words-out`), then the picture dissolves straight into the game
- * (`--picture-out`), eased, with no dark between. The night under the picture can't be seen
- * while the picture is in, so it goes at once; with no picture, the night dissolves instead. Last,
- * the screen itself, empty by then, goes (`--fade-out`). Until it starts it takes taps, so none
- * lands on a button the player can't see.
+ * Leaving: the game is ready and drawing under it. Never both pictures at once (#388 round 3: a
+ * dissolve, however eased, had a half-and-half middle that read as a double exposure). After the
+ * hold, the words and marks go (`--words-out`) and the lights go out (`--lights-out`): the
+ * glows, pools and flames fade, and the window's unlit patch and a dark spot on each lamp come.
+ * Meanwhile mist rises from the clearing (`.rise`) and covers the whole screen by `--mist-cover`;
+ * only then, under it, does the picture go, in one step; and the mist thins and lifts over the
+ * game until `--mist`. Last, the screen itself, empty by then, goes (`--fade-out`). Until it
+ * starts it takes taps, so none lands on a button the player can't see.
  */
 .melting {
-  animation: melt-out var(--fade-out) linear
-    calc(var(--hold) + var(--words-out) + var(--picture-out)) both;
+  animation: melt-out var(--fade-out) linear calc(var(--hold) + var(--mist)) both;
   pointer-events: none;
 }
 .melting .words {
   animation: melt-out var(--words-out) ease-in var(--hold) both;
 }
-/*
- * Eased in and out (#388 round 2: evenly, the half-and-half middle, the tower over the game's
- * trees, lasted long enough to read as a double exposure): it leaves the picture gently, passes
- * the middle quicker and settles into the game: at most 3.4 % a frame at 60 frames a second.
- */
+.melting .light,
+.melting .pool,
+.melting .flame {
+  animation: melt-out var(--lights-out) ease-in var(--hold) both;
+}
+.melting .unlit,
+.melting .snuff {
+  animation: lights-gone var(--lights-out) ease-in var(--hold) both;
+}
+/* Under the mist, once it is whole: one step, never seen. */
 .melting .pictureIn,
 .melting .night {
-  animation: melt-out var(--picture-out) ease-in-out calc(var(--hold) + var(--words-out)) both;
+  animation: melt-out 1ms linear calc(var(--hold) + var(--mist-cover)) both;
 }
 .melting:has(.picture[data-in='true']) .night {
   animation: none;
   opacity: 0;
+}
+@keyframes lights-gone {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/*
+ * The mist the game comes through: a bank far taller than the screen, its top a soft ragged edge
+ * (lumps of the waiting mist's banks, scaled up), the rest whole. Below the screen until the
+ * melt; it rises until its whole part covers the screen (`--mist-cover`, 52 % of `--mist`), then
+ * thins to nothing as it lifts on. Moonlit grey-blue, between the night's brightness and the
+ * day's, so the light rises evenly. Transform and opacity alone.
+ */
+.curtain {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.rise {
+  position: absolute;
+  left: -10%;
+  width: 120%;
+  top: 0;
+  height: 170%;
+  /* Its ragged top, soft lumps of the waiting mist's banks scaled up; then light and darker
+   * masses in its body, so it reads as mist, not a flat wash, and moves as it lifts. */
+  background-image:
+    radial-gradient(ellipse 34% 6% at 8% 22%, rgb(106 122 132 / 70%), transparent 72%),
+    radial-gradient(ellipse 30% 5% at 34% 19%, rgb(106 122 132 / 62%), transparent 72%),
+    radial-gradient(ellipse 38% 6.5% at 58% 23%, rgb(106 122 132 / 70%), transparent 72%),
+    radial-gradient(ellipse 30% 5% at 82% 20%, rgb(106 122 132 / 64%), transparent 72%),
+    radial-gradient(ellipse 26% 4% at 98% 24%, rgb(106 122 132 / 60%), transparent 72%),
+    radial-gradient(ellipse 22% 3.5% at 22% 15%, rgb(112 128 138 / 40%), transparent 72%),
+    radial-gradient(ellipse 24% 3.5% at 70% 15%, rgb(112 128 138 / 38%), transparent 72%),
+    radial-gradient(ellipse 40% 9% at 20% 46%, rgb(124 140 150 / 45%), transparent 72%),
+    radial-gradient(ellipse 36% 8% at 72% 52%, rgb(124 140 150 / 40%), transparent 72%),
+    radial-gradient(ellipse 44% 10% at 46% 66%, rgb(70 83 92 / 38%), transparent 72%),
+    radial-gradient(ellipse 38% 9% at 84% 80%, rgb(124 140 150 / 36%), transparent 72%),
+    radial-gradient(ellipse 40% 8% at 16% 86%, rgb(72 85 94 / 34%), transparent 72%),
+    linear-gradient(
+      to bottom,
+      rgb(100 116 126 / 0%) 0%,
+      rgb(100 116 126 / 45%) 18%,
+      rgb(98 113 123) 34%,
+      rgb(88 102 111) 70%,
+      rgb(80 93 101) 100%
+    );
+  opacity: 0;
+  transform: translateY(58.8%);
+  will-change: transform, opacity;
+}
+.melting .rise {
+  animation: mist-pass var(--mist) linear var(--hold) both;
+}
+/*
+ * 58.8 % of its height is the screen's: it starts just below. At 52 % its top edge (its first
+ * 34 %) is above the screen: -35.5 % puts that 0.6 of a screen up. Then on, thinning.
+ */
+@keyframes mist-pass {
+  0% {
+    transform: translateY(58.8%);
+    opacity: 0.85;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.4, 1);
+  }
+  52% {
+    transform: translateY(-35.5%);
+    opacity: 1;
+    /* Nearly even, then settling: at most about 5 % of the game a frame, at 30 a second. */
+    animation-timing-function: cubic-bezier(0.25, 0.25, 0.5, 1);
+  }
+  100% {
+    transform: translateY(-48%);
+    opacity: 0;
+  }
 }
 .pictureIn {
   position: absolute;
@@ -220,6 +304,208 @@
   to {
     opacity: 1;
   }
+}
+/*
+ * Clouds (#388 round 3: "clouds drift"): thin moonlit wisps on their own layer, two copies
+ * travelling one way as the mist does, very slowly, the far ones slower and fainter. Masked to
+ * the sky (`patches.ts`), so they pass behind every crown and the tower.
+ */
+.sky {
+  position: absolute;
+  inset: 0;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+}
+.cloudBand {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+}
+.clouds {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 200%;
+  /* Two clouds a copy, each a cluster of soft lobes, lit from above (the moon), darker below. */
+  background-image:
+    radial-gradient(
+      ellipse 7% 24% at 16% 58%,
+      rgb(158 178 198 / 22%),
+      rgb(158 178 198 / 9%) 55%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 8% 30% at 23% 46%,
+      rgb(172 190 208 / 26%),
+      rgb(172 190 208 / 10%) 55%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 7% 26% at 31% 55%,
+      rgb(158 178 198 / 22%),
+      rgb(158 178 198 / 9%) 55%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 13% 18% at 24% 68%,
+      rgb(120 140 160 / 16%),
+      rgb(120 140 160 / 6%) 55%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 6% 22% at 64% 52%,
+      rgb(158 178 198 / 20%),
+      rgb(158 178 198 / 8%) 55%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 7% 26% at 70% 42%,
+      rgb(172 190 208 / 24%),
+      rgb(172 190 208 / 10%) 55%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 6% 20% at 77% 54%,
+      rgb(158 178 198 / 18%),
+      rgb(158 178 198 / 7%) 55%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 11% 16% at 70% 64%,
+      rgb(120 140 160 / 14%),
+      rgb(120 140 160 / 6%) 55%,
+      transparent
+    );
+  background-size: 50% 100%;
+  background-repeat: repeat-x;
+  will-change: transform;
+  animation: travel 150s linear -40s infinite;
+}
+.cloudsFar {
+  opacity: 0.75;
+  background-image:
+    radial-gradient(
+      ellipse 9% 20% at 40% 62%,
+      rgb(158 178 198 / 18%),
+      rgb(158 178 198 / 7%) 55%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 8% 24% at 47% 54%,
+      rgb(160 180 200 / 20%),
+      rgb(160 180 200 / 8%) 55%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 13% 14% at 46% 70%,
+      rgb(116 136 156 / 12%),
+      rgb(116 136 156 / 5%) 55%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 6% 16% at 88% 36%,
+      rgb(158 178 198 / 16%),
+      rgb(158 178 198 / 6%) 55%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 6% 18% at 93% 30%,
+      rgb(160 180 200 / 18%),
+      rgb(160 180 200 / 7%) 55%,
+      transparent
+    );
+  animation: travel 230s linear -95s infinite;
+}
+/*
+ * Upright, a denser bank crossing the path (#388 round 3: the mist there changed by under one
+ * level): stronger lumps, travelling the same way faster, as it is nearer.
+ */
+.mistPath {
+  background-image:
+    radial-gradient(
+      ellipse 18% 40% at 24% 54%,
+      rgb(176 204 214 / calc(26% * var(--mist-k))),
+      rgb(176 204 214 / calc(11% * var(--mist-k))) 50%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 14% 34% at 66% 48%,
+      rgb(176 204 214 / calc(22% * var(--mist-k))),
+      rgb(176 204 214 / calc(9% * var(--mist-k))) 50%,
+      transparent
+    );
+  animation: travel 34s linear -12s infinite;
+}
+/*
+ * The tower's window, for its one rare event (#388 round 3): after six seconds or so the figure
+ * steps aside, out of the glass, stays a moment, and comes back. The empty window and the figure
+ * are cut from the picture, so the window as it is shows until the figure moves; and the event
+ * once over, the picture's own window again. Clipped to the glass.
+ */
+.window {
+  position: absolute;
+  overflow: hidden;
+  opacity: 0;
+  animation: window-event 3.4s linear 6.4s both;
+}
+.windowEmpty {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+}
+.figure {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+  will-change: transform;
+  animation: step-aside 3.4s ease-in-out 6.4s both;
+}
+@keyframes window-event {
+  0% {
+    opacity: 0;
+  }
+  2%,
+  98% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes step-aside {
+  0% {
+    transform: translateX(0);
+  }
+  20%,
+  68% {
+    transform: translateX(-62%);
+  }
+  90%,
+  100% {
+    transform: translateX(0);
+  }
+}
+/* The window gone out, and a lamp's bright head brought down to the night, as the game comes. */
+.unlit {
+  position: absolute;
+  background-size: 100% 100%;
+  opacity: 0;
+}
+.snuff {
+  position: absolute;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgb(10 14 18 / 88%),
+    rgb(10 14 18 / 55%) 55%,
+    transparent
+  );
+  opacity: 0;
 }
 /*
  * A light's glow: warm, soft to nothing at its rim, flickering a little: two flickers of unrelated
@@ -394,27 +680,46 @@
   will-change: transform, opacity;
   animation: flame-dance var(--flame) ease-in-out var(--flame-delay) infinite;
 }
+/* Calm (#388 round 3): a slow lean and stretch, never a jump. */
 @keyframes flame-dance {
   0%,
   100% {
     transform: scale(1, 1) skewX(0deg);
     opacity: 1;
   }
-  18% {
-    transform: scale(0.9, 1.14) skewX(-8deg);
-    opacity: 0.92;
+  30% {
+    transform: scale(0.96, 1.06) skewX(-3deg);
+    opacity: 0.94;
   }
-  41% {
-    transform: scale(1.06, 0.84) skewX(4deg);
-    opacity: 0.7;
+  55% {
+    transform: scale(1.02, 0.95) skewX(1.5deg);
+    opacity: 0.86;
   }
-  63% {
-    transform: scale(0.94, 1.1) skewX(-3deg);
-    opacity: 0.96;
+  78% {
+    transform: scale(0.98, 1.03) skewX(2.5deg);
+    opacity: 0.95;
+  }
+}
+/* A candle's glow breathes shallowly with its flame, not the lamps' deep flicker. */
+.light[data-candle='true'] .flicker {
+  animation-name: flicker-calm;
+}
+.light[data-candle='true'] .glow {
+  animation-name: flicker-calm;
+}
+@keyframes flicker-calm {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  35% {
+    opacity: 0.84;
+  }
+  60% {
+    opacity: 0.95;
   }
   82% {
-    transform: scale(1.03, 0.9) skewX(7deg);
-    opacity: 0.78;
+    opacity: 0.8;
   }
 }
 .picture[data-ready='true'] {
@@ -532,7 +837,28 @@
   .glow,
   .poolGlow,
   .star,
-  .flameBody {
+  .flameBody,
+  .clouds,
+  .window,
+  .figure {
     animation: none;
+  }
+  /* The mist comes and goes where it stands, without rising. */
+  .melting .rise {
+    animation-name: mist-still;
+  }
+}
+@keyframes mist-still {
+  0% {
+    transform: translateY(-35.5%);
+    opacity: 0;
+  }
+  52% {
+    transform: translateY(-35.5%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-35.5%);
+    opacity: 0;
   }
 }

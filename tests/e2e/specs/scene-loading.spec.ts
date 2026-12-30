@@ -238,8 +238,9 @@ test('says the game is loading on every frame from the tap until the game is up'
   expect(melting[0]!.lit).toBe(melting[0]!.marks);
   expect(melting[0]!.lineSeen).toBeGreaterThanOrEqual(0.95);
   note(`melt ${melting[0]!.melt}`);
-  // words: from 120, over 200; all (the cover): from 120 + 200 + 850 = 1170, over 34.
-  expect(melting[0]!.melt).toBe('words 120+200 all 1170+34');
+  // words: from 120, over 200; all (the cover): once the mist has passed, from 120 + 1250 = 1370,
+  // over 34 (#388 round 3).
+  expect(melting[0]!.melt).toBe('words 120+200 all 1370+34');
   note(`marks lit: ${[...new Set(lit)].join(' → ')}`);
   // The line never comes up before the change has taken 300 ms.
   const first = span.find((f) => f.line)!;
