@@ -284,15 +284,18 @@ export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
     if (s.stain) {
       const at = g.attributes.position!;
       const soot = new Color(s.stain.color);
+      const ashen = new Color();
       for (let v = 0; v < n; v++) {
         // Tongues round the shape, each of its own height.
         const th = Math.atan2(at.getZ(v) - s.at[2], at.getX(v) - s.at[0]);
         const lick = 0.5 * Math.sin(th * 3 + i) + 0.5 * Math.sin(th * 7 + i * 2.3);
         const edge = s.stain.height + s.stain.ragged * lick;
         const k = Math.min(1, Math.max(0, 0.5 + (edge - at.getY(v)) / 0.16));
+        // Streaked: burnt through here, ash or bare wood there.
+        const streak = 1 + 0.28 * Math.sin(th * 5 + at.getY(v) * 2.6 + i);
         here
           .fromArray(colors, v * 3)
-          .lerp(soot, k)
+          .lerp(ashen.copy(soot).multiplyScalar(streak), k)
           .toArray(colors, v * 3);
       }
     }

@@ -57,13 +57,6 @@ export default PoiPartType.define({
       ],
     },
     {
-      shape: 'CRUMPLE',
-      size: [1.15, 0.2, 0.8],
-      at: [1.05, 0.08, 0.2],
-      color: '#77745a',
-      rotation: [0, 0.5, 0],
-    },
-    {
       shape: 'CYLINDER',
       size: [0.07, 1.956, 0.07],
       at: [0.075, 0.07, -0.775],

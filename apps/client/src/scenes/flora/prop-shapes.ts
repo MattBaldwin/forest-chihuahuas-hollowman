@@ -353,7 +353,7 @@ function loft(rng: Rng, s: Pick<PlaceholderShape, 'rings' | 'folds' | 'open'>): 
           : 0.12 * bump(Math.cos(th) * 3, Math.sin(th) * 3 + t * 5)),
     };
   };
-  return grid(
+  const g = grid(
     around,
     rows,
     (u, v) => {
@@ -366,6 +366,15 @@ function loft(rng: Rng, s: Pick<PlaceholderShape, 'rings' | 'folds' | 'open'>): 
     },
     false,
   );
+  // The skin closes: its first and last column are one edge, with one normal.
+  const normal = g.attributes.normal!;
+  const [n, m] = [new Vector3(), new Vector3()];
+  for (let row = 0; row <= rows; row++) {
+    const [i, j] = [row * (around + 1), row * (around + 1) + around];
+    n.fromBufferAttribute(normal, i).add(m.fromBufferAttribute(normal, j)).normalize();
+    for (const k of [i, j]) normal.setXYZ(k, n.x, n.y, n.z);
+  }
+  return g;
 }
 
 const BUILDERS = {
