@@ -457,11 +457,16 @@ function typeLook(pingType: string): MarkerLook | null {
 
 /**
  * A status marker (#42: a pack, a downed teammate) fades as you reach what it marks, so the thing
- * itself shows: full from 6 m, down to 30% at 2 m and closer. Placed pings keep full strength.
+ * itself shows. Placed pings keep full strength. #397 blind review of 2ec8df25: at 4 m it had
+ * faded to a ghost before the thing's own ring took over (in reach, about 2 m), so it stays
+ * whole down to `NEAR_FADE_FROM_M` and eases to `NEAR_FADE_MIN` at 2 m and closer.
  */
+export const NEAR_FADE_FROM_M = 4;
+export const NEAR_FADE_MIN = 0.6;
 export function nearFade(pingType: string, metres: number, ring = false): number {
   if (!pingType.startsWith('status.') || metres < 0) return 1;
-  const fade = Math.min(1, Math.max(0.3, 0.3 + (0.7 * (metres - 2)) / 4));
+  const k = (metres - 2) / (NEAR_FADE_FROM_M - 2);
+  const fade = Math.min(1, Math.max(NEAR_FADE_MIN, NEAR_FADE_MIN + (1 - NEAR_FADE_MIN) * k));
   return ring ? Math.max(DOWNED_MIN_OPACITY, fade) : fade;
 }
 
@@ -792,9 +797,13 @@ export class PingMarkerLayer {
     }
     this.showEdge(m, !onScreen);
     const metres = player ? Math.round(groundDistance(player, ping)) : -1;
-    if (metres !== m.shownMetres) {
-      m.shownMetres = metres;
-      m.distance.textContent = metres < 0 ? '' : `${metres} m`;
+    // Behind the camera, the label says so (#397 blind review of 2ec8df25: its arrow straight
+    // down above a button read as "this button"). Kept apart in the cache by its sign.
+    const shownKey = behind && !onScreen && metres >= 0 ? -metres - 2 : metres;
+    if (shownKey !== m.shownMetres) {
+      m.shownMetres = shownKey;
+      m.distance.textContent =
+        metres < 0 ? '' : shownKey !== metres ? `${metres} m · behind` : `${metres} m`;
       m.labelHalf = -1;
     }
     // Nearer markers a little larger, far ones never smaller than readable.

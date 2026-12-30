@@ -210,7 +210,8 @@ describe('ping markers', () => {
     expect(text(front)).toEqual(expect.arrayContaining(['Danger', '23 m', 'Ana']));
     expect(front!.style['--ping-color']).toBe('#ff6b5e');
     expect(behind!.dataset.edge).toBe('true');
-    expect(text(behind)).toEqual(expect.arrayContaining(['Loot', '30 m']));
+    // Behind the camera the label says so (#397 blind review of 2ec8df25).
+    expect(text(behind)).toEqual(expect.arrayContaining(['Loot', '30 m · behind']));
     // Centred horizontally, below the centre (behind reads as below), inside the screen.
     const [, x, y] = /translate3d\(([\d.-]+)px, ([\d.-]+)px/.exec(behind!.style.transform!)!;
     expect(Number(x)).toBeCloseTo(800, 0);

@@ -243,8 +243,11 @@ describe('markers and prompts (#42)', () => {
     expect(markers[1]!.look).toMatchObject({ icon: 'PACK', who: '', rise: 2.4 });
     // Reaching it, the marker fades so the pack itself shows; placed pings never fade.
     expect(nearFade('status.pack', 10)).toBe(1);
-    expect(nearFade('status.pack', 4)).toBeCloseTo(0.65);
-    expect(nearFade('status.pack', 1)).toBeCloseTo(0.3);
+    // #397 blind review of 2ec8df25: whole to 4 m, then down to 0.6 at 2 m (in reach, where the
+    // thing's own ring takes over), never a ghost before that.
+    expect(nearFade('status.pack', 4)).toBe(1);
+    expect(nearFade('status.pack', 3)).toBeCloseTo(0.8);
+    expect(nearFade('status.pack', 1)).toBeCloseTo(0.6);
     expect(nearFade('ping.danger', 1)).toBe(1);
     // Once Take shows for it (or the take runs), the pack is at hand: no marker, no "0 m".
     setPromptTarget({
