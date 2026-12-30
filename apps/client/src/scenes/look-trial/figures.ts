@@ -166,7 +166,7 @@ export class FigureSet {
     this.figures = figures;
     this.skins = {
       standing: paintedMaterial(figures.standing.paint, {}, 1, this.burns.standing),
-      sitting: paintedMaterial(figures.sitting.paint, {}, 1, this.burns.sitting),
+      sitting: paintedMaterial(figures.sitting.paint, {}, 1, this.burns.sitting, 0, GIVEN_BACK),
       guardian: paintedMaterial(figures.guardian.paint, { roughness: 1 }, 2.4, this.shine),
     };
     const flat = new PlaneGeometry().rotateX(-Math.PI / 2);
@@ -405,5 +405,7 @@ export class FigureSet {
     this.shine.color.copy(WARM).multiplyScalar(1.15 * lit);
   }
 }
+/** He sits with his back to the camp, and so to most flashlights (`bounce` in `paintedMaterial`). */
+const GIVEN_BACK = 0.85;
 const COLD = new Color('#c4d48a');
 const WARM = new Color('#ffb03c');

@@ -144,6 +144,18 @@ const CALM: readonly (readonly [string, string])[] = [
       // The lit ground round a fire gives some of it back: without it a leg on the far side is moon blue.
       outgoingLight += diffuseColor.rgb * pointLights[ i ].color * vec3( 1.0, 0.8, 0.55 ) * getDistanceAttenuation( ltOff, pointLights[ i ].distance, pointLights[ i ].decay ) * ( ltFine > 1.5 ? 0.14 : 0.08 ) * ( 0.65 - 0.35 * normalize( vLtNormal ).y ) * ( 1.0 - ltDay );
     }
+  #endif
+  // Someone who sits with their back to a flashlight has the grass and earth it lights in front of
+  // them: they give some of it back, or a moon-blue figure sits in the middle of a lit clearing.
+  #if NUM_SPOT_LIGHTS > 0
+    for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
+      vec3 ltFrom = spotLights[ i ].position + vViewPosition;
+      float ltFarOff = length( ltFrom );
+      float ltCone = smoothstep( spotLights[ i ].coneCos, spotLights[ i ].penumbraCos, dot( ltFrom / ltFarOff, spotLights[ i ].direction ) );
+      vec3 ltBeamed = spotLights[ i ].color * getDistanceAttenuation( ltFarOff, spotLights[ i ].distance, spotLights[ i ].decay ) * ltCone;
+      ltBeamed /= 1.0 + max( ltBeamed.r, max( ltBeamed.g, ltBeamed.b ) );
+      outgoingLight += diffuseColor.rgb * ltBeamed * vec3( 1.0, 0.86, 0.58 ) * ltBounce * ( 0.75 - 0.25 * normalize( vLtNormal ).y ) * ( 1.0 - ltDay );
+    }
   #endif`,
   ],
   ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
@@ -170,7 +182,8 @@ const DARK: EyeShine = {
 /**
  * The trial's surface, painted: every sculpt shares one shader and brings its own textures. `fine`:
  * how much smaller its forms are than a person's, so its detail and edge light fade that much nearer.
- * `hair`: 1 if its red-brown is hair, which takes no edge light by day.
+ * `hair`: 1 if its red-brown is hair, which takes no edge light by day. `bounce`: how much of a
+ * flashlight's light the grass and earth round it give back, on every side of it.
  */
 export function paintedMaterial(
   paint: Paint,
@@ -178,12 +191,13 @@ export function paintedMaterial(
   fine = 1,
   shine = DARK,
   hair = 0,
+  bounce = 0,
 ): Material {
   const extra: Extra = {
     key: 'painted',
     vertexPars: '\nvarying vec2 vPaint;\n',
     vertexMain: 'vPaint = uv;\n',
-    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform float ltEdge; uniform sampler2D ltRelief; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; uniform float ltHair; float ltLocks = 0.0; vec3 ltEye;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform float ltEdge; uniform sampler2D ltRelief; uniform float ltFine; uniform float ltBounce; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; uniform float ltHair; float ltLocks = 0.0; vec3 ltEye;\n',
     // The relief is tangent space. The frame comes from the texture's own direction on screen.
     tint: /* glsl */ `
   ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
@@ -224,6 +238,7 @@ export function paintedMaterial(
       ltRelief: { value: paint.relief },
       ltFine: { value: fine },
       ltHair: { value: hair },
+      ltBounce: { value: bounce },
       ltEyeA: { value: shine.eyes[0] },
       ltEyeB: { value: shine.eyes[1] },
       ltShine: { value: shine.color },
