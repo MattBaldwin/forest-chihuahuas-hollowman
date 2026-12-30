@@ -10,6 +10,7 @@ import {
   type DataTexture,
   type InstancedMesh,
   type Material,
+  Matrix4,
   type MeshStandardMaterial,
   PerspectiveCamera,
   SRGBColorSpace,
@@ -316,19 +317,22 @@ describe('CombatPresenter', () => {
     const { presenter } = await setup(fleshGore);
     presenter.handle([defeated]);
     const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
-    const { map } = mesh.material as MeshStandardMaterial;
+    const { map, metalness } = mesh.material as MeshStandardMaterial;
     const texels = (map as DataTexture).image.data as Uint8Array;
     const shade = new Color();
     let darkest = 1;
     for (let i = 0; i < texels.length; i += 4)
       if (texels[i + 3]! > 128)
         darkest = Math.min(darkest, shade.setRGB(texels[i]! / 255, 0, 0, SRGBColorSpace).r);
-    const blood = new Color().fromArray(mesh.instanceColor!.array).multiplyScalar(darkest);
-    // (What it gives back of each light. The ground gives back about a tenth.)
-    expect(blood.r).toBeGreaterThan(0.06);
-    expect(blood.r).toBeLessThan(0.2);
-    // Moonlight has three times as much blue as red.
-    expect(blood.r / 3).toBeGreaterThan(blood.b * 2);
+    const own = new Color().fromArray(mesh.instanceColor!.array).multiplyScalar(darkest);
+    const blood = own.clone().multiplyScalar(1 - metalness);
+    // What it gives back of each light, matte and as sheen. (The ground gives back about a tenth.)
+    const sheen = (of: number) => 0.04 * (1 - metalness) + of * metalness;
+    const back = { r: blood.r + sheen(own.r), b: blood.b + sheen(own.b) };
+    expect(back.r).toBeGreaterThan(0.1);
+    expect(back.r).toBeLessThan(0.24);
+    // Moonlight has three times as much blue as red. A white sheen took it, and it was magenta.
+    expect(back.r / 3).toBeGreaterThan(back.b * 1.2);
   });
 
   describe('phone readability (#251)', () => {
@@ -539,6 +543,32 @@ describe('CombatPresenter', () => {
       // Shades vary, so overlapping drops don't merge into one patch.
       const reds = Array.from({ length: mesh.count }, (_, k) => mesh.instanceColor!.array[k * 3]!);
       expect(Math.min(...reds) / Math.max(...reds)).toBeLessThan(0.8);
+    });
+
+    it('leaves drops of many sizes on the ground, none as long as a leaf: no petals (#310)', async () => {
+      let seed = 5;
+      const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+      const { presenter } = await setup(fleshGore, {}, feedback, random);
+      for (let blow = 0; blow < 5; blow++) {
+        presenter.handle([hit(30, 70)]);
+        for (let i = 0; i < 30; i++) presenter.update(0.05, new PerspectiveCamera());
+      }
+      const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
+      const m = new Matrix4();
+      const size = new Vector3();
+      const wide: number[] = [];
+      const long: number[] = [];
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        size.setFromMatrixScale(m);
+        if (size.x === 0) continue;
+        wide.push(size.x);
+        long.push(size.z / size.x);
+      }
+      expect(wide.length).toBeGreaterThan(9);
+      expect(Math.max(...wide) / Math.min(...wide)).toBeGreaterThan(2.5);
+      expect(Math.max(...long) - Math.min(...long)).toBeGreaterThan(0.1);
+      expect(Math.max(...long)).toBeLessThan(1.4);
     });
 
     it('flashes small and pale where a blow lands, for every age band, and not on a miss', async () => {

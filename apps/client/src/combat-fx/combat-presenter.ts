@@ -158,7 +158,14 @@ const DROP_SPEED = 3.2;
  * Blood on the ground against its colour: little darker, as moonlight and firelight each take
  * some of it. A third of it was black in either (#310).
  */
-const GROUND_SHADE = 0.8;
+const GROUND_SHADE = 0.6;
+/**
+ * How much of its sheen is its own colour. All white, the moon's blue lay on it, and by night it was
+ * magenta. (As much is taken from the colour itself, which is made up for.)
+ */
+const GROUND_SHEEN = 0.5;
+/** A torch at arm's length lights it no further: brighter, its red washed out to pink (#310). */
+const GROUND_LAMP = 12;
 /** A pool comes out from under a body once it has fallen, and goes on spreading (s). */
 const POOL_AFTER = 0.9;
 const POOL_SPREADS = 9;
@@ -455,15 +462,14 @@ export class CombatPresenter {
       transparent: true,
       depthWrite: false,
       roughness: 0.85,
-      metalness: 0,
+      metalness: GROUND_SHEEN,
       // A flat pool at a grazing angle otherwise mirrors the pale fog and sky and reads as milk.
       envMapIntensity: 0.2,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    // As much lamp light as the ground it lies on, so a pool stays readable in the beam.
-    setLampCeiling(decalMaterial, { knee: 0, max: 30 });
+    setLampCeiling(decalMaterial, { knee: 0, max: GROUND_LAMP });
     this.ownMaterials.push(
       bloodMaterial,
       dropsMaterial,
@@ -1258,14 +1264,18 @@ export class CombatPresenter {
     const g = 9.8;
     const fall = (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
     const reach = fall * s * 0.75;
+    const skew = r();
     this.decals.add(
       x + dir.x * reach,
       z + dir.z * reach,
-      splat * (0.11 + 0.09 * r()),
+      // Many small ones and a few large, hardly longer than wide: all of one size they lay on the
+      // leaves like petals, and drawn out they are leaves (#310).
+      splat * (0.045 + 0.12 * r() ** 2.5),
       this.groundColor(bloodHex),
-      r() * Math.PI * 2,
+      Math.atan2(dir.x, dir.z) + (skew - 0.5),
       0.08,
       fall,
+      1 + 0.35 * ((skew * 7) % 1),
     );
     return true;
   }
@@ -1327,7 +1337,7 @@ export class CombatPresenter {
   }
 
   private lastBlood = new Color('#6e0d0d');
-  private groundBlood = new Color('#6e0d0d').multiplyScalar(GROUND_SHADE);
+  private groundBlood = new Color('#6e0d0d').multiplyScalar(GROUND_SHADE / (1 - GROUND_SHEEN));
 
   private color(hex: string): Color {
     let c = this.colors.get(hex);
@@ -1344,7 +1354,7 @@ export class CombatPresenter {
     const key = `ground:${hex}`;
     let c = this.colors.get(key);
     if (!c) {
-      c = new Color(hex).multiplyScalar(GROUND_SHADE);
+      c = new Color(hex).multiplyScalar(GROUND_SHADE / (1 - GROUND_SHEEN));
       this.colors.set(key, c);
     }
     return c;
