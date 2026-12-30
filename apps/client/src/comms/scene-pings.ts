@@ -91,6 +91,11 @@ export class ScenePings {
     this.status.seen = seen;
   }
 
+  /** The other characters standing (not the local player, not the downed): see `standing`. */
+  setStanding(standing: () => readonly Vec3[]): void {
+    this.status.standing = standing;
+  }
+
   /** This frame's downed teammates close by: ground rings to draw, and outlines to light. */
   get downed(): { grounds: readonly GroundRingSpec[]; outlines: readonly number[] } {
     return { grounds: this.status.grounds, outlines: this.status.outlines };

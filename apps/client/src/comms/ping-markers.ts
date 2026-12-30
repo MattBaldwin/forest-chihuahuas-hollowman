@@ -508,6 +508,13 @@ export class PingMarkerLayer {
    * ground). Not seen, the marker stands above where they lie, with its stem.
    */
   seen: (entityId: number) => boolean = () => true;
+  /**
+   * Where the other standing characters are (Hollowed, teammates on their feet; not the local
+   * player, not the downed). A stem whose foot would land on one standing nearer the camera than
+   * what it marks takes the form it takes behind the local player instead (#397 blind review of
+   * 2ec8df25, must 3: the rescue marker's stem ended on a Hollowed's chest, the friend 50 m behind).
+   */
+  standing: () => readonly Vec3[] = () => [];
   /** The ground rings to draw this frame (refilled by every `update`). */
   readonly grounds: GroundRingSpec[] = [];
   /** The downed bodies whose outline is lit this frame instead of a ring. */
@@ -1031,13 +1038,15 @@ export class PingMarkerLayer {
     // aside, it stood on empty ground and named nothing. With the teammate behind the player,
     // the disc stands beside the player instead, with no stem or foot, its arrow aimed at where
     // the body lies behind them (held on one side while it stays hidden).
-    if (me) {
-      const g = FOOT_CLEAR;
-      const hidden = fx > me.left - g && fx < me.right + g && fy > me.top - g && fy < me.bottom + g;
-      if (hidden) {
-        if (m.side === 0) m.side = fx < (me.left + me.right) / 2 ? -1 : 1;
-        return this.placeBehind(m, fx, fy, me, controls, placed, width, height);
-      }
+    const g = FOOT_CLEAR;
+    const covers = (b: ScreenBox): boolean =>
+      fx > b.left - g && fx < b.right + g && fy > b.top - g && fy < b.bottom + g;
+    // Behind the local player, or (must 3) behind another character standing nearer the camera.
+    const hider =
+      me && covers(me) ? me : this.standingBoxes(camera, ping, width, height).find(covers);
+    if (hider) {
+      if (m.side === 0) m.side = fx < (hider.left + hider.right) / 2 ? -1 : 1;
+      return this.placeBehind(m, fx, fy, hider, controls, placed, width, height);
     }
     m.side = 0;
     this.setBehind(m, false);
@@ -1176,6 +1185,21 @@ export class PingMarkerLayer {
    * The local player's body on screen (head and shoulders to feet), CSS px, or null behind the
    * camera: what a ring marker keeps off (#296 round 10 review).
    */
+  /** The boxes of the characters standing nearer the camera than `than` (`standing`). */
+  private standingBoxes(camera: Camera, than: Vec3, width: number, height: number): ScreenBox[] {
+    const list = this.standing();
+    if (list.length === 0) return [];
+    camera.getWorldPosition(eye);
+    const far = (eye.x - than.x) ** 2 + (eye.y - than.y) ** 2 + (eye.z - than.z) ** 2;
+    const out: ScreenBox[] = [];
+    for (const c of list) {
+      if ((eye.x - c.x) ** 2 + (eye.y - c.y) ** 2 + (eye.z - c.z) ** 2 >= far) continue;
+      const b = this.playerBox(camera, c, width, height);
+      if (b) out.push(b);
+    }
+    return out;
+  }
+
   private playerBox(camera: Camera, player: Vec3, width: number, height: number): ScreenBox | null {
     feet.set(player.x, player.y, player.z).project(camera);
     head.set(player.x, player.y + PLAYER_HEIGHT, player.z).project(camera);
@@ -1369,6 +1393,7 @@ function grow(b: ScreenBox, d: number): ScreenBox {
 }
 
 const corner = new Vector3();
+const eye = new Vector3();
 
 /**
  * A downed body's box on screen, CSS px: the box round its ground point (`BODY_HALF` each way,

@@ -417,6 +417,50 @@ describe('a downed teammate marker (#296 round 12)', () => {
     expect(xy(marker(14)).x).toBeCloseTo(d.x, 0);
   });
 
+  it('never ends its stem on a Hollowed standing in front of the body (#397 must 3)', () => {
+    const phone = PHONES.portrait;
+    // The friend far ahead; a Hollowed a few metres ahead, on the line to them.
+    const mate = { id: 15, x: 0, z: -40, ring: 1 };
+    const { layer, camera, marker } = setup(phone, [mate]);
+    layer.edgeClear = () => [];
+    const player = { x: 1.2, y: 0, z: 0 };
+    aim(camera, { x: 0, z: 0 }, 0);
+    const foot = screen(camera, phone.w, phone.h, mate.x, 0, mate.z);
+    // A Hollowed whose box covers the foot: on the camera-to-body line, 20 m out.
+    const t = 20 / 44;
+    const hollowed = {
+      x: camera.position.x + (mate.x - camera.position.x) * t,
+      y: 0,
+      z: camera.position.z + (mate.z - camera.position.z) * t,
+    };
+    layer.update(camera, player, 0, phone.w, phone.h);
+    const before = marker(15);
+    expect(before.dataset.mode).toBe('stem');
+    expect(before.dataset.behind).toBeUndefined();
+    layer.standing = () => [hollowed];
+    layer.update(camera, player, 16, phone.w, phone.h);
+    const m = marker(15);
+    const f = screen(camera, phone.w, phone.h, hollowed.x, 0, hollowed.z);
+    const h = screen(camera, phone.w, phone.h, hollowed.x, 1.8, hollowed.z);
+    // The set-up: the foot lies on the Hollowed's body on screen.
+    expect(foot.y).toBeGreaterThan(h.y);
+    expect(foot.y).toBeLessThan(f.y);
+    // Beside the Hollowed, no stem, its arrow aimed at where the body lies.
+    expect(m.dataset.behind).toBe('true');
+    const feet = screen(camera, phone.w, phone.h, hollowed.x, 0, hollowed.z);
+    const head = screen(camera, phone.w, phone.h, hollowed.x, 1.8, hollowed.z);
+    const half = Math.max(18, (feet.y - head.y) * 0.3);
+    const d = xy(m);
+    expect(d.x - RING_RADIUS >= feet.x + half || d.x + RING_RADIUS <= feet.x - half).toBe(true);
+    const a = arrowAngle(m);
+    const want = Math.atan2(foot.y - d.y, foot.x - d.x);
+    expect(Math.abs(Math.atan2(Math.sin(a - want), Math.cos(a - want)))).toBeLessThan(0.01);
+    // A Hollowed behind the body (farther than it) changes nothing: the stem again.
+    layer.standing = () => [{ x: 0, y: 0, z: -60 }];
+    layer.update(camera, player, 32, phone.w, phone.h);
+    expect(marker(15).dataset.behind).toBeUndefined();
+  });
+
   it('reads its time as minutes and seconds', () => {
     expect(clockText(562)).toBe('9:22');
     expect(clockText(5)).toBe('0:05');

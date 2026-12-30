@@ -138,6 +138,7 @@ import {
   tagSize,
 } from '../state/tag-store';
 import { offViewOf } from '../camera/off-view';
+import type { Vec3 } from '../comms/ping-aim';
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { quietInFight } from '../camera/fight-quiet';
@@ -1092,6 +1093,21 @@ export function createGameScene({
       // A body faded below half (a revivable one rests at 0.88) is not ringed or outlined
       // (#397 blind review): a glass outline alone, or a ring round empty ground, reads as a bug.
       pings?.setSeen((id) => (views.get(id)?.character?.opacity ?? 1) >= SEEN_OPACITY);
+      // The characters standing, drawn where they are this frame: a rescue marker's stem never
+      // ends on one in front of the body (#397 blind review of 2ec8df25, must 3).
+      const standingNow: Vec3[] = [];
+      pings?.setStanding(() => {
+        standingNow.length = 0;
+        const { localEntityId, entities } = gameStore.getState();
+        for (const [key, e] of Object.entries(entities)) {
+          const id = Number(key);
+          if (id === localEntityId || e.player?.downed) continue;
+          if (e.combat && e.combat.health <= 0) continue;
+          const at = views.get(id)?.root.position;
+          if (at) standingNow.push({ x: at.x, y: at.y, z: at.z });
+        }
+        return standingNow;
+      });
       const presenter = combat;
       stopCombatEvents = session.onEvents((events) => {
         presenter.handle(events);
