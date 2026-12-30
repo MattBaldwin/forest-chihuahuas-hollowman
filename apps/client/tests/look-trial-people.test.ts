@@ -430,7 +430,15 @@ describe('the new people in play (#326)', () => {
       });
       return found.quaternion.clone();
     };
-    const [before, turns] = [finger(), [] as number[]];
+    // (From where it lies still, not from the middle of a stir.)
+    let before = finger();
+    for (let i = 0; i < 40; i++) {
+      live(0.1, { action: 'DEFEATED' });
+      const next = finger();
+      if (next.angleTo(before) < 1e-4) break;
+      before = next;
+    }
+    const turns: number[] = [];
     for (let i = 0; i < 224; i++) {
       live(0.1, { action: 'DEFEATED' });
       turns.push(finger().angleTo(before));
