@@ -119,6 +119,8 @@ export interface AiStateView {
   disguised: boolean;
   /** What a thief carries off (#50), or null. */
   carrying: string | null;
+  /** Sent off (`sendAway`) and still on its way out: it heeds no one unless struck (#400). */
+  leaving: boolean;
 }
 
 /** Things to count per tick (the cost report and its test). */
@@ -1768,6 +1770,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           !b.attacking &&
           !deps.statuses.any(b.eid, b.def.disguise.droppedBy),
         carrying: b.carrying,
+        leaving: b.leaving,
       };
     },
     grid,
