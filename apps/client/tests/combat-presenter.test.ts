@@ -223,19 +223,22 @@ describe('CombatPresenter', () => {
     const { presenter } = await setup(fleshGore);
     presenter.handle([defeated]);
     const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
-    const { map } = mesh.material as MeshStandardMaterial;
+    const { map, metalness } = mesh.material as MeshStandardMaterial;
     const texels = (map as DataTexture).image.data as Uint8Array;
     const shade = new Color();
     let darkest = 1;
     for (let i = 0; i < texels.length; i += 4)
       if (texels[i + 3]! > 128)
         darkest = Math.min(darkest, shade.setRGB(texels[i]! / 255, 0, 0, SRGBColorSpace).r);
-    const blood = new Color().fromArray(mesh.instanceColor!.array).multiplyScalar(darkest);
-    // (What it gives back of each light. The ground gives back about a tenth.)
-    expect(blood.r).toBeGreaterThan(0.06);
-    expect(blood.r).toBeLessThan(0.2);
-    // Moonlight has three times as much blue as red.
-    expect(blood.r / 3).toBeGreaterThan(blood.b * 2);
+    const own = new Color().fromArray(mesh.instanceColor!.array).multiplyScalar(darkest);
+    const blood = own.clone().multiplyScalar(1 - metalness);
+    // What it gives back of each light, matte and as sheen. (The ground gives back about a tenth.)
+    const sheen = (of: number) => 0.04 * (1 - metalness) + of * metalness;
+    const back = { r: blood.r + sheen(own.r), b: blood.b + sheen(own.b) };
+    expect(back.r).toBeGreaterThan(0.1);
+    expect(back.r).toBeLessThan(0.24);
+    // Moonlight has three times as much blue as red. A white sheen took it, and it was magenta.
+    expect(back.r / 3).toBeGreaterThan(back.b * 1.2);
   });
 
   describe('phone readability (#251)', () => {

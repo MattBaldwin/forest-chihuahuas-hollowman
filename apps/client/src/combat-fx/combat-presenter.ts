@@ -115,7 +115,12 @@ const DROP_SPEED = 3.2;
  * Blood on the ground against its colour: little darker, as moonlight and firelight each take
  * some of it. A third of it was black in either (#310).
  */
-const GROUND_SHADE = 0.8;
+const GROUND_SHADE = 0.6;
+/**
+ * How much of its sheen is its own colour. All white, the moon's blue lay on it, and by night it was
+ * magenta. (As much is taken from the colour itself, which is made up for.)
+ */
+const GROUND_SHEEN = 0.5;
 /** A pool comes out from under a body once it has fallen, and goes on spreading (s). */
 const POOL_AFTER = 0.9;
 const POOL_SPREADS = 9;
@@ -296,7 +301,7 @@ export class CombatPresenter {
       transparent: true,
       depthWrite: false,
       roughness: 0.85,
-      metalness: 0,
+      metalness: GROUND_SHEEN,
       // A flat pool at a grazing angle otherwise mirrors the pale fog and sky and reads as milk.
       envMapIntensity: 0.2,
       polygonOffset: true,
@@ -915,7 +920,7 @@ export class CombatPresenter {
   }
 
   private lastBlood = new Color('#6e0d0d');
-  private groundBlood = new Color('#6e0d0d').multiplyScalar(GROUND_SHADE);
+  private groundBlood = new Color('#6e0d0d').multiplyScalar(GROUND_SHADE / (1 - GROUND_SHEEN));
 
   private color(hex: string): Color {
     let c = this.colors.get(hex);
@@ -932,7 +937,7 @@ export class CombatPresenter {
     const key = `ground:${hex}`;
     let c = this.colors.get(key);
     if (!c) {
-      c = new Color(hex).multiplyScalar(GROUND_SHADE);
+      c = new Color(hex).multiplyScalar(GROUND_SHADE / (1 - GROUND_SHEEN));
       this.colors.set(key, c);
     }
     return c;
