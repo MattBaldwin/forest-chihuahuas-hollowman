@@ -26,7 +26,10 @@ describe('a name with a count on a phone tag (#397)', () => {
   });
 
   it('the piece never breaks, and the touch tag grows to hold it', () => {
-    const css = readFileSync(resolve(__dirname, '../src/ui/screens/InteractPrompt.module.css'), 'utf8');
+    const css = readFileSync(
+      resolve(__dirname, '../src/ui/screens/InteractPrompt.module.css'),
+      'utf8',
+    );
     expect(css).toMatch(/\.whole\s*\{[^}]*white-space:\s*nowrap/);
     expect(css).toMatch(/\.prompt\[data-touch='true'\]\s*\{[^}]*min-width:\s*min-content/);
   });
