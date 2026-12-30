@@ -1,0 +1,82 @@
+import PoiPartType from '../../types/poi-part';
+
+/** A child's raincoat, hung higher than anyone could reach. */
+export default PoiPartType.define({
+  id: 'poi-part.coat-out-of-reach',
+  name: 'Coat out of Reach',
+  groups: ['wrong-thing'],
+  slot: 'OCCUPANT',
+  placement: 'CENTRE',
+  blocker: { radius: 0.12, height: 2.9 },
+  placeholder: [
+    {
+      shape: 'CYLINDER',
+      size: [0.095, 1.651, 0.095],
+      at: [0.025, 0.775, 0.015],
+      color: '#57493b',
+      rotation: [0.018, 0, -0.03],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.07, 1.403, 0.07],
+      at: [0.01, 2.25, 0.005],
+      color: '#57493b',
+      colorTop: '#7a6b58',
+      rotation: [-0.036, 0, 0.057],
+    },
+    {
+      shape: 'CONE',
+      size: [0.045, 0.409, 0.045],
+      at: [0.005, 3.1, 0.005],
+      color: '#7a6b58',
+      rotation: [0.124, 0, -0.172],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.045, 0.639, 0.045],
+      at: [0.275, 2.705, 0.05],
+      color: '#57493b',
+      rotation: [0.312, 0, -1.036],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.045, 0.565, 0.045],
+      at: [-0.23, 2.575, 0.04],
+      color: '#57493b',
+      rotation: [0.31, 0, 1.087],
+    },
+    {
+      shape: 'CONE',
+      size: [0.04, 0.403, 0.04],
+      at: [-0.11, 1.425, 0.07],
+      color: '#57493b',
+      rotation: [0.381, 0, 0.839],
+    },
+    {
+      shape: 'CLOTH',
+      size: [0.44, 0.66, 0.17],
+      at: [0, 2.24, 0.09],
+      color: '#a8832a',
+      colorTop: '#d2a83e',
+      rotation: [0, 0, -0.03],
+    },
+    {
+      shape: 'CLOTH',
+      size: [0.14, 0.42, 0.1],
+      at: [-0.31, 2.4, 0.07],
+      color: '#a8832a',
+      colorTop: '#d2a83e',
+      rotation: [0, 0.2, -0.35],
+    },
+    {
+      shape: 'CLOTH',
+      size: [0.14, 0.42, 0.1],
+      at: [0.32, 2.46, 0.08],
+      color: '#a8832a',
+      colorTop: '#d2a83e',
+      rotation: [0, -0.2, 0.4],
+    },
+    { shape: 'CRUMPLE', size: [0.3, 0.2, 0.24], at: [0.0, 2.6, 0.06], color: '#d2a83e' },
+  ],
+  hooks: [{ tag: 'small-coat-sways', at: [0, 2.3, 0.1] }],
+});

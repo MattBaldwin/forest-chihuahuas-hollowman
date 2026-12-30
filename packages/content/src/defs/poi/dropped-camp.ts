@@ -13,6 +13,8 @@ export default PoiType.define({
   parts: {
     group: 'dropped-camp',
     slots: [
+      // Each of its parts stands tall enough to read from the path (#450).
+      { slot: 'SHELTER', count: [1, 1] },
       { slot: 'BELONGINGS', count: [1, 2] },
       { slot: 'LOOT', count: [0, 1] },
     ],

@@ -1,0 +1,78 @@
+import PoiPartType from '../../types/poi-part';
+
+/** Someone's coat on a dead sapling, buttoned up, hood raised, arms held out by a branch. */
+export default PoiPartType.define({
+  id: 'poi-part.hung-coat',
+  name: 'Hung Coat',
+  groups: ['wrong-thing'],
+  slot: 'OCCUPANT',
+  placement: 'CENTRE',
+  blocker: { radius: 0.12, height: 1.9 },
+  placeholder: [
+    {
+      shape: 'CYLINDER',
+      size: [0.075, 1.052, 0.075],
+      at: [0.01, 0.475, -0.01],
+      color: '#57493b',
+      rotation: [0.019, 0, 0.057],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.055, 1.032, 0.055],
+      at: [0.005, 1.465, -0.02],
+      color: '#57493b',
+      colorTop: '#7a6b58',
+      rotation: [-0.039, 0, -0.048],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.045, 0.632, 0.045],
+      at: [-0.31, 1.44, 0.015],
+      color: '#57493b',
+      rotation: [-0.245, 0, -1.374],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.045, 0.671, 0.045],
+      at: [0.33, 1.56, -0.015],
+      color: '#57493b',
+      rotation: [-0.245, 0, -1.386],
+    },
+    {
+      shape: 'CLOTH',
+      size: [0.58, 1.0, 0.2],
+      at: [0, 1.02, 0.05],
+      color: '#8c3a26',
+      colorTop: '#b4553a',
+      rotation: [0, 0, 0.02],
+    },
+    {
+      shape: 'CLOTH',
+      size: [0.54, 0.96, 0.16],
+      at: [0.01, 1.03, -0.07],
+      color: '#8c3a26',
+      colorTop: '#b4553a',
+      rotation: [0, 3.14, 0],
+    },
+    {
+      shape: 'CLOTH',
+      size: [0.19, 0.62, 0.13],
+      at: [-0.41, 1.13, 0.03],
+      color: '#8c3a26',
+      colorTop: '#b4553a',
+      rotation: [0, 0.2, -0.2],
+    },
+    {
+      shape: 'CLOTH',
+      size: [0.19, 0.6, 0.13],
+      at: [0.43, 1.27, 0.0],
+      color: '#8c3a26',
+      colorTop: '#b4553a',
+      rotation: [0, -0.2, 0.24],
+    },
+    { shape: 'CRUMPLE', size: [0.52, 0.16, 0.3], at: [0, 1.49, 0], color: '#b4553a' },
+    { shape: 'SPHERE', size: [0.27, 0.34, 0.27], at: [0.01, 1.71, -0.02], color: '#b4553a' },
+    { shape: 'SPHERE', size: [0.19, 0.25, 0.1], at: [0.01, 1.69, 0.085], color: '#0d0b0a' },
+  ],
+  hooks: [{ tag: 'coat-has-turned', at: [0, 1.6, 0.1] }],
+});

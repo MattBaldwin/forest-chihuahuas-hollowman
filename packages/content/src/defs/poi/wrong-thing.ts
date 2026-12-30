@@ -13,6 +13,8 @@ export default PoiType.define({
   parts: {
     group: 'wrong-thing',
     slots: [
+      // Each of its parts stands tall enough to read from the path (#450).
+      { slot: 'OCCUPANT', count: [1, 1] },
       { slot: 'SCARE', count: [1, 1] },
       { slot: 'BELONGINGS', count: [0, 1] },
     ],
