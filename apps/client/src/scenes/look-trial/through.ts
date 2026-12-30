@@ -79,7 +79,6 @@ export class Through {
         for (const { depth, color } of g.parts) {
           if (color.userData.outline) gone(color, GONE_SWAP + 1 - s.keep);
           const there = s.keep > 0;
-          color.visible = there;
           depth.visible = true;
           // Gone, it writes nothing, but it still goes first: see `part`.
           depth.geometry.setDrawRange(0, there ? Infinity : 0);
@@ -90,6 +89,9 @@ export class Through {
           // to go gently: bright canvas shows through dark leaves early.
           color.userData.keep =
             1 - (1 - smooth(Math.max(0, (s.keep - SOONER) / (1 - SOONER)))) ** 1.4;
+          // With nothing left it must not draw at all: three.js takes a share of 0 for sent already,
+          // and the leaves would show with whatever share the last one drawn had.
+          color.visible = there && (!!color.userData.outline || color.userData.keep > 0);
         }
       });
     for (const [key, g] of this.ghosts) {
