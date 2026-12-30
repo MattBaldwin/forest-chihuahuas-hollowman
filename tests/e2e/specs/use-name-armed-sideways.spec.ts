@@ -54,7 +54,9 @@ for (const viewport of [
     });
     const page = await context.newPage();
     try {
-      await page.goto('/?kit=1');
+      // The simulated fire (on in the playable build, a switch on main), and the player by it
+      // wherever the world puts it (#449 moved the start's layout).
+      await page.goto('/?kit=1&campfire=on&spawn=campfire');
       await acceptContentWarning(page);
       await page.getByTestId('menu-single-player').tap();
       await expect(page.getByTestId('touch-jump')).toBeVisible({ timeout: 90_000 });
