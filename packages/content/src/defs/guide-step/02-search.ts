@@ -13,4 +13,5 @@ export default GuideStepType.define({
   skip: 'NO_CONTAINERS',
   point: { kind: 'CONTAINER' },
   linger: 10,
+  asks: 'USE',
 });

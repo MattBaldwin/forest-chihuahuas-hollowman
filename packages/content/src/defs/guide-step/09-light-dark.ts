@@ -10,4 +10,5 @@ export default GuideStepType.define({
   order: 90,
   text: "It's getting dark: press Light to switch on your flashlight",
   while: 'LIGHT_OFF_IN_DARK',
+  asks: 'LIGHT',
 });

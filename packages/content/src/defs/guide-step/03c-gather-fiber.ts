@@ -12,4 +12,5 @@ export default GuideStepType.define({
   done: { kind: 'HAS', item: 'item.fiber', recipe: 'recipe.torch' },
   during: ['DAY', 'DAWN'],
   point: { kind: 'NODE', item: 'item.fiber' },
+  asks: 'USE',
 });

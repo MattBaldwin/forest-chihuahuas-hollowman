@@ -12,4 +12,5 @@ export default GuideStepType.define({
   while: 'FIRE_LOW',
   point: { kind: 'CAMPFIRE' },
   urgent: true,
+  asks: 'USE',
 });

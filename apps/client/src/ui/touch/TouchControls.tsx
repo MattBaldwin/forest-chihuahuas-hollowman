@@ -48,6 +48,7 @@ import { playerBox, useNameOnUse, useUseWhere } from '../../state/tag-store';
 import { OFF_VIEW_WORDS, type OffView } from '../../camera/off-view-words';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
+import { guideLight, useGuideAsks } from '../guide/guide-asks';
 import { CANT, selectUnaffordable, useFightHeld, useTouchContext } from './touch-context';
 import { TiredWord, TIRED_WORD_MS } from './tired-word';
 import { UseProgress } from './UseProgress';
@@ -221,6 +222,7 @@ export function TouchOverlay() {
   useEffect(() => tired.current.afford(cant), [cant]);
   // #397 rule 3: a prompt held back for the fight is not on Use at all (no GATHER, lit or grey).
   const fightHeld = useFightHeld(ctx.threat);
+  const asks = useGuideAsks();
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
   const promptForm = useInteractionState((s) => s.prompt?.nodeForm);
@@ -465,6 +467,7 @@ export function TouchOverlay() {
         ref={baseRef}
         className={styles.stickBase}
         data-testid="touch-stick"
+        data-guide={asks === 'STICK' ? 'guided' : undefined}
         aria-hidden="true"
       />
       <div ref={knobRef} className={styles.stickKnob} aria-hidden="true" />
@@ -497,6 +500,10 @@ export function TouchOverlay() {
             data-primary={corner ? 'true' : 'false'}
             data-secondary={secondary ? 'true' : 'false'}
             data-ready={ready ? 'true' : 'false'}
+            // #397 rule 5: the control the guide asks for is the one gold thing; others are calm.
+            data-guide={guideLight(asks, def.id, visible && (!use || ready)).toLowerCase()}
+            // Attack is gold only with a foe near (#397 rule 5).
+            data-hot={ctx.threat ? 'true' : 'false'}
             data-channel={use && channel ? 'true' : undefined}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}

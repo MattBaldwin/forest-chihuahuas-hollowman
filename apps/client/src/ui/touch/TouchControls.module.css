@@ -223,52 +223,34 @@
   border-color: rgb(228 232 234 / 60%);
 }
 
-.button[data-primary='true'] {
+.button[data-primary='true'][data-hot='true'] {
   color: var(--color-flame);
 }
 
-.button[data-primary='true']::before {
+.button[data-primary='true'][data-hot='true']::before {
   border-color: rgb(255 122 47 / 55%);
 }
 
-.button[data-primary='true']::after {
+.button[data-primary='true'][data-hot='true']::after {
   box-shadow:
     0 2px 12px rgb(0 0 0 / 50%),
     0 0 14px rgb(255 122 47 / 18%);
 }
 
-/* On (Light lit, Crouch held), #296 round 11 owner review: by fill, not colour alone. The disc is
-   filled pale amber and the glyph and caption go dark on it, so it reads on at a glance by day,
-   when the beam itself is barely visible. */
+/* On (Light lit, Crouch held), #296 round 11 owner review: by fill, not colour alone. #397 rule 5
+   ("one gold thing"): on is calm, day and night: a dim amber fill and a soft gold glyph and rim,
+   never solid gold and never the brightest outline (that is what the guide asks for). */
 .button[data-on='true'] {
-  color: rgb(28 20 8);
+  color: rgb(240 200 130);
 }
 
 .button[data-on='true']::before {
-  background: radial-gradient(circle at 50% 35%, rgb(255 226 160), rgb(236 178 82));
-  border-color: rgb(255 236 190 / 90%);
-  opacity: 1;
+  background: radial-gradient(circle at 50% 35%, rgb(74 56 28 / 92%), rgb(36 27 12 / 92%));
+  border: 1.5px solid rgb(255 196 92 / 55%);
 }
 
 .button[data-on='true'] .caption {
-  color: rgb(28 20 8);
-  text-shadow: none;
-}
-
-/* By day (#397 blind review: the filled disc was the brightest thing on screen): on reads by a
-   gold ring and a gold glyph and caption on the dark disc; still unlike off (pale ring, pale
-   glyph), by fill colour and ring. Full gold at dusk and night, where it must read at a glance. */
-.root[data-day='true'] .button[data-on='true'] {
-  color: rgb(255 204 102);
-}
-
-.root[data-day='true'] .button[data-on='true']::before {
-  background: radial-gradient(circle at 50% 35%, rgb(52 42 24 / 88%), rgb(22 17 9 / 88%));
-  border: 2px solid rgb(255 196 92);
-}
-
-.root[data-day='true'] .button[data-on='true'] .caption {
-  color: rgb(255 204 102);
+  color: rgb(240 200 130);
   text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
 }
 
@@ -432,7 +414,7 @@
   left: 0;
 }
 
-.button[data-primary='true'] .caption {
+.button[data-primary='true'][data-hot='true'] .caption {
   color: rgb(255 196 92 / 95%);
 }
 
@@ -701,4 +683,55 @@
 .useName[data-fit='tight'] {
   padding-inline: 6px;
   white-space: nowrap;
+}
+
+/*
+ * #397 rule 5, "one gold thing": while the guide asks for a control, it is the brightest thing on
+ * screen (a full gold rim, a gold glow, gold glyph and caption) and every other control is calm:
+ * still lit if it is ready (its amber verb), but with a soft rim and no glow.
+ */
+.button[data-guide='guided'] {
+  color: rgb(255 204 102);
+}
+
+.button[data-guide='guided']::before {
+  border: 2.5px solid rgb(255 196 92);
+}
+
+.button[data-guide='guided']::after {
+  box-shadow:
+    0 2px 12px rgb(0 0 0 / 50%),
+    0 0 0 2px rgb(255 196 92 / 35%),
+    0 0 22px rgb(255 170 60 / 60%);
+}
+
+.button[data-guide='guided'] .caption {
+  color: rgb(255 214 140);
+}
+
+.button[data-guide='calm'][data-ready='true'] {
+  color: rgb(232 196 140);
+}
+
+.button[data-guide='calm'][data-ready='true']::before {
+  background: radial-gradient(circle at 50% 35%, rgb(56 40 20 / 92%), rgb(28 20 10 / 92%));
+  border-color: rgb(255 196 92 / 40%);
+}
+
+.button[data-guide='calm'][data-ready='true']::after {
+  box-shadow: 0 2px 10px rgb(0 0 0 / 45%);
+}
+
+.button[data-guide='calm'][data-ready='true'] .caption {
+  color: rgb(232 200 150);
+}
+
+/* The stick, while the guide asks the player to walk: lit even at rest (a gold ring and glow). */
+.stickBase[data-guide='guided'] {
+  border-color: rgb(255 196 92);
+  border-width: 2.5px;
+  box-shadow:
+    0 0 0 1px rgb(9 12 16 / 50%),
+    0 0 22px rgb(255 170 60 / 55%);
+  opacity: 1;
 }

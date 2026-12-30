@@ -12,4 +12,5 @@ export default GuideStepType.define({
   done: { kind: 'DEED', deed: 'FIRE_FED' },
   during: ['DAY', 'DAWN'],
   point: { kind: 'CAMPFIRE' },
+  asks: 'USE',
 });

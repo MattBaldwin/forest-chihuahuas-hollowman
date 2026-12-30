@@ -12,4 +12,5 @@ export default GuideStepType.define({
   done: { kind: 'HOLDING' },
   during: ['DAY', 'DAWN'],
   inFight: true,
+  asks: 'PACK',
 });

@@ -16,6 +16,7 @@ import { CarvedEdge } from '../carved/CarvedEdge';
 import { useUnderCards } from '../screens/downed/fit-between';
 import { useWokeShown } from '../screens/downed/woke-shown';
 import { useThreat } from '../touch/touch-context';
+import { setGuideAsks } from './guide-asks';
 import { guideTargetName, setGuidePoint, subscribeGuideTarget } from './guide-point';
 import { shownAfter, type Shown } from './guide-model';
 import {
@@ -169,6 +170,12 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
     setGuidePoint(pointing);
     return () => setGuidePoint(null);
   }, [pointing]);
+  // The control the step asks for is the one gold thing while the step shows (#397 rule 5).
+  const asking = shown && showing && !shown.done ? (shown.step.asks ?? null) : null;
+  useLayoutEffect(() => {
+    setGuideAsks(asking);
+    return () => setGuideAsks(null);
+  }, [asking]);
   if (!shown || !showing) return null;
   return (
     <GuideCard

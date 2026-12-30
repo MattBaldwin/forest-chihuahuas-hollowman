@@ -28,6 +28,7 @@ import { HudBoundary } from '../hud-boundary';
 import { releaseTouchInput } from '../../input/touch/touch-bridge';
 import { XpHud } from './xp/XpHud';
 import { GuideLine } from '../guide/GuideLine';
+import { useGuideAsks } from '../guide/guide-asks';
 import { guideOn } from '../guide/guide-switch';
 
 interface VitalsFlags {
@@ -78,6 +79,7 @@ export function GameHud() {
   const usable = useInteractionState((s) => s.prompt !== null);
   const locked = useViewState((s) => s.pointerLocked);
   const inventoryOpen = useViewState((s) => s.inventoryOpen);
+  const asks = useGuideAsks();
   const xpShown = useViewState((s) => s.xpShown);
   // The top-right row's slot for the chat and ping buttons on touch (#296 round 3).
   const [commsSlot, setCommsSlot] = useState<HTMLElement | null>(null);
@@ -181,6 +183,8 @@ export function GameHud() {
             aria-keyshortcuts="I"
             aria-expanded={inventoryOpen}
             data-testid="open-inventory"
+            // #397 rule 5: lit while the guide asks the player to open the pack.
+            data-guide={asks === 'PACK' ? 'guided' : undefined}
           >
             <CarvedIcon name="pack" size={20} />
             <span className={styles.packLabel}>Inventory</span>

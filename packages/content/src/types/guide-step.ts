@@ -84,6 +84,16 @@ export type GuideState = (typeof GUIDE_STATES)[number];
  */
 export const FIRE_LOW_SECONDS = 120;
 
+/**
+ * The control a step asks the player to use (#397 rule 5, "one gold thing"): while it shows,
+ * that control is the brightest on screen and every other lit control is calm. A kind of
+ * control, never a content id.
+ * - `STICK`: the move stick. `USE`: the use button. `PACK`: the button that opens the pack.
+ * - `LIGHT`: the light. `ATTACK`: the attack button.
+ */
+export const GUIDE_CONTROLS = ['STICK', 'USE', 'PACK', 'LIGHT', 'ATTACK'] as const;
+export type GuideControl = (typeof GUIDE_CONTROLS)[number];
+
 /** A step is skipped when the game has none of the thing it asks for (no containers). */
 export const GUIDE_SKIPS = ['NO_CONTAINERS'] as const;
 export type GuideSkip = (typeof GUIDE_SKIPS)[number];
@@ -198,6 +208,8 @@ const GuideStepType = defineContentType(
      * bare-handed: how to take up the stick is the hint that helps then). Not by default.
      */
     inFight: z.boolean().optional(),
+    /** The control the step asks for (`GUIDE_CONTROLS`): lit while the step shows. None by default. */
+    asks: z.enum(GUIDE_CONTROLS).optional(),
   }),
   { check: checkGuideSteps },
 );
