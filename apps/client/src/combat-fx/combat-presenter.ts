@@ -27,7 +27,6 @@ import {
   MeshStandardMaterial,
   type Object3D,
   SphereGeometry,
-  Vector2,
   Vector3,
 } from 'three';
 import type { CharacterView } from '../characters/character-view';
@@ -35,7 +34,8 @@ import { setLampCeiling } from '../engine/look/lamp-ceiling';
 import { setGhostRim } from '../characters/ghost-rim';
 import type { CharacterRig } from '../characters/rigs';
 import { DecalPool } from './decals';
-import { dropTexture, mistTexture, splatTextures, woundNormalTexture } from './fx-textures';
+import { dropTexture, mistTexture, woundNormalTexture } from './fx-textures';
+import { type BloodShape, bloodTexture, groundBloodMaterial } from './ground-blood';
 import {
   type BodyTreatment,
   type GoreEvent,
@@ -110,8 +110,26 @@ const CUT_AWAY_HOLD = 1.4;
 const SPURT_SECONDS = 1.3;
 const MAX_PIECES = 8;
 const PIECE_LIFE = 40;
+/** The mark a severed piece leaves as it comes down (m). */
+const PIECE_SPLASH = 0.3;
 const DROP_SPEED = 3.2;
-const GROUND_DARKEN = 0.32;
+/** Blood on the ground against its colour: a little darker, as it soaks in. */
+const GROUND_SHADE = 0.8;
+/** With less blue than in the air: the evening haze over the ground made wine of it. */
+const GROUND_BLUE = 0.45;
+const onGround = (blood: Color): Color => {
+  blood.multiplyScalar(GROUND_SHADE).b *= GROUND_BLUE;
+  return blood;
+};
+/** A torch at arm's length lights it no further: brighter, its red washed out to pink (#310). */
+const GROUND_LAMP = 12;
+/** A pool comes out from under a body once it has fallen, and goes on spreading (s). */
+const POOL_AFTER = 0.9;
+const POOL_SPREADS = 9;
+/** The pool under a stump, against the one under the body. */
+const STUMP_POOL = 0.55;
+/** A hit's marks against the treatment's splat, from the smallest to the largest. */
+const MARK_SIZE = [0.4, 1] as const;
 /**
  * A wound's spray: a short cone (half-angle, rad) glancing off the struck surface, droplets that live
  * at most `DROP_LIFE` s (a quick, readable impact, not a shower), and a mist puff at the wound.
@@ -164,6 +182,8 @@ const SURFACE_DEPTH: Readonly<Record<HitLocation, number>> = {
 interface BodyState {
   treatment: BodyTreatment;
   t: number;
+  /** Radius (m) of the pool still to come out from under it. */
+  pool: number;
 }
 
 interface Piece {
@@ -280,24 +300,8 @@ export class CombatPresenter {
       blending: AdditiveBlending,
       toneMapped: false,
     });
-    const splat = splatTextures();
-    // Wet: a soft sheen and the rim's relief. Glossier, the moon's highlight washes it pale.
-    const decalMaterial = new MeshStandardMaterial({
-      map: splat.map,
-      normalMap: splat.normalMap,
-      normalScale: new Vector2(0.35, 0.35),
-      transparent: true,
-      depthWrite: false,
-      roughness: 0.8,
-      metalness: 0,
-      // A flat pool at a grazing angle otherwise mirrors the pale fog and sky and reads as milk.
-      envMapIntensity: 0.2,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    // As much lamp light as the ground it lies on, so a pool stays readable in the beam.
-    setLampCeiling(decalMaterial, { knee: 0, max: 30 });
+    const decalMaterial = groundBloodMaterial(bloodTexture());
+    setLampCeiling(decalMaterial, { knee: 0, max: GROUND_LAMP });
     this.ownMaterials.push(
       bloodMaterial,
       dropsMaterial,
@@ -581,12 +585,7 @@ export class CombatPresenter {
     const fighter = this.options.fighter(id);
     if (!fighter) return;
     const t = resolveGoreTreatment(fighter.gore.rules, this.options.settings(), event);
-    this.bodies.set(id, { treatment: t.body, t: 0 });
-    if (t.pool > 0) {
-      const p = fighter.root.position;
-      // The pool spreads from under the body once it has fallen.
-      this.decals.add(p.x, p.z, t.pool, this.groundColor(fighter.gore.bloodColor), 0, 2.4, 0.9);
-    }
+    this.bodies.set(id, { treatment: t.body, t: 0, pool: t.pool });
     if (t.body === 'CUT_AWAY' && id === this.options.localId() && this.overlay) this.overlayT = 0;
   }
 
@@ -838,14 +837,19 @@ export class CombatPresenter {
     const g = 9.8;
     const fall = (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
     const reach = fall * s * 0.75;
+    // Most of it near the wound; some of it is thrown on, in streaks along the blow.
+    const thrown = r() < 0.35;
+    const shape: BloodShape = thrown ? 'STREAKS' : r() < 0.5 ? 'DROPS' : 'SPLASH';
+    const k = r();
     this.decals.add(
       x + dir.x * reach,
       z + dir.z * reach,
-      splat * (0.16 + 0.12 * r()),
+      splat * (MARK_SIZE[0] + (MARK_SIZE[1] - MARK_SIZE[0]) * k * k),
       this.groundColor(bloodHex),
-      r() * Math.PI * 2,
+      Math.atan2(dir.x, dir.z) + (r() - 0.5) * (thrown ? 0.3 : 1.2),
       0.08,
       fall,
+      shape,
     );
     return true;
   }
@@ -906,7 +910,7 @@ export class CombatPresenter {
   }
 
   private lastBlood = new Color('#6e0d0d');
-  private groundBlood = new Color('#6e0d0d').multiplyScalar(GROUND_DARKEN);
+  private groundBlood = onGround(new Color('#6e0d0d'));
 
   private color(hex: string): Color {
     let c = this.colors.get(hex);
@@ -918,12 +922,12 @@ export class CombatPresenter {
     return c;
   }
 
-  /** Blood on the ground: darker than in the air, soaking into the earth and leaf litter. */
+  /** Blood on the ground: dark red, never black. */
   private groundColor(hex: string): Color {
     const key = `ground:${hex}`;
     let c = this.colors.get(key);
     if (!c) {
-      c = new Color(hex).multiplyScalar(GROUND_DARKEN);
+      c = onGround(new Color(hex));
       this.colors.set(key, c);
     }
     return c;
@@ -1069,7 +1073,16 @@ export class CombatPresenter {
           p.v.x *= 0.45;
           p.v.z *= 0.45;
           p.spin.multiplyScalar(0.4);
-          this.decals.add(g.position.x, g.position.z, 0.12, this.groundBlood, p.age * 7, 0.08);
+          this.decals.add(
+            g.position.x,
+            g.position.z,
+            PIECE_SPLASH,
+            this.groundBlood,
+            p.age * 7,
+            0.08,
+            0,
+            'SPLASH',
+          );
         }
       }
     }
@@ -1092,6 +1105,23 @@ export class CombatPresenter {
     }
   }
 
+  /** Pools spread from where the body lies, not from where it stood, and from its stump. */
+  private poolUnder(id: EntityId, fighter: PresentedFighter, radius: number): void {
+    const color = this.groundColor(fighter.gore.bloodColor);
+    const bone = fighter.rig?.hitBones?.TORSO;
+    const at =
+      (bone && fighter.character?.boneWorldPosition(bone, scratch)) || fighter.root.position;
+    const turn = () => this.random() * Math.PI * 2;
+    const { x, z } = at;
+    this.decals.add(x, z, radius, color, turn(), POOL_SPREADS);
+    for (const cap of this.caps.get(id) ?? []) {
+      cap.getWorldPosition(scratch);
+      // (A stump over the body's own pool only draws a second outline inside it.)
+      if (Math.hypot(scratch.x - x, scratch.z - z) < radius * 0.8) continue;
+      this.decals.add(scratch.x, scratch.z, radius * STUMP_POOL, color, turn(), POOL_SPREADS);
+    }
+  }
+
   private updateBodies(dt: number): void {
     for (const [id, body] of this.bodies) {
       const fighter = this.options.fighter(id);
@@ -1100,6 +1130,10 @@ export class CombatPresenter {
         continue;
       }
       body.t += dt;
+      if (body.pool > 0 && body.t >= POOL_AFTER) {
+        this.poolUnder(id, fighter, body.pool);
+        body.pool = 0;
+      }
       if (body.t > 0.5 && !fighter.defeated) {
         this.revive(id);
         continue;

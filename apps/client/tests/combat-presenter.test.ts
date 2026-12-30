@@ -5,7 +5,14 @@
  */
 import { combatFeedbackFor, GoreProfileType, gorePolicyFor, loadGameContent } from '@fch/content';
 import type { AgeBand, EntityId, EntityState, SimEvent } from '@fch/protocol';
-import { Color, type InstancedMesh, type Material, PerspectiveCamera, Vector3 } from 'three';
+import {
+  Color,
+  type InstancedMesh,
+  type Material,
+  Matrix4,
+  PerspectiveCamera,
+  Vector3,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import { PLAYER_RIGS } from '../src/characters/rigs';
@@ -191,6 +198,43 @@ describe('CombatPresenter', () => {
     expect(
       target.character!.isSevered('UpperArm.L') || target.character!.isSevered('UpperArm.R'),
     ).toBe(false);
+  });
+
+  it('lets a pool come out from under a body and go on spreading for seconds', async () => {
+    const { presenter, target, run } = await setup(fleshGore);
+    presenter.handle([defeated]);
+    (target as { defeated: boolean }).defeated = true;
+    const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
+    const wide = () => Math.hypot(...Array.from(mesh.instanceMatrix.array).slice(0, 3));
+    run(0.8);
+    expect(wide(), 'not before the body lies').toBe(0);
+    run(1.2);
+    const early = wide();
+    expect(early).toBeGreaterThan(0.2);
+    run(2);
+    const later = wide();
+    expect(later).toBeGreaterThan(early * 1.3);
+    run(5);
+    expect(wide()).toBeGreaterThan(later * 1.1);
+  });
+
+  it('lets one pool out from under the body where it lies, its stump inside it', async () => {
+    const { presenter, target, run } = await setup(fleshGore);
+    presenter.handle([hit(40, 0), defeated]);
+    (target as { defeated: boolean }).defeated = true;
+    // It falls a metre from where it was struck.
+    target.root.position.z = 1;
+    target.root.updateMatrixWorld(true);
+    const before = presenter.stats.decals;
+    run(1.2);
+    const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
+    const m = new Matrix4();
+    const under = Array.from({ length: presenter.stats.decals - before }, (_, i) => {
+      mesh.getMatrixAt(before + i, m);
+      return new Vector3().setFromMatrixPosition(m).z;
+    }).filter((z) => Math.abs(z - 1) < 0.35);
+    // (A second one from a stump this near drew its outline across the first.)
+    expect(under).toHaveLength(1);
   });
 
   describe('phone readability (#251)', () => {
@@ -402,6 +446,31 @@ describe('CombatPresenter', () => {
       // Shades vary, so overlapping drops don't merge into one patch.
       const reds = Array.from({ length: mesh.count }, (_, k) => mesh.instanceColor!.array[k * 3]!);
       expect(Math.min(...reds) / Math.max(...reds)).toBeLessThan(0.8);
+    });
+
+    it('leaves marks of several shapes and sizes on the ground, streaks along the blow (#310)', async () => {
+      let seed = 5;
+      const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+      const { presenter } = await setup(fleshGore, {}, feedback, random);
+      for (let blow = 0; blow < 5; blow++) {
+        presenter.handle([hit(30, 70)]);
+        for (let i = 0; i < 30; i++) presenter.update(0.05, new PerspectiveCamera());
+      }
+      const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
+      const cells = mesh.geometry.getAttribute('bloodCell');
+      const m = new Matrix4();
+      const wide: number[] = [];
+      const shapes = new Set<string>();
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        const w = new Vector3().setFromMatrixScale(m).x;
+        if (w === 0) continue;
+        wide.push(w);
+        shapes.add(`${cells.getX(i)},${cells.getY(i)}`);
+      }
+      expect(wide.length).toBeGreaterThan(9);
+      expect(shapes.size).toBeGreaterThanOrEqual(3);
+      expect(Math.max(...wide) / Math.min(...wide)).toBeGreaterThan(1.8);
     });
 
     it('flashes small and pale where a blow lands, for every age band, and not on a miss', async () => {
