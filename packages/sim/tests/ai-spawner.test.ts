@@ -169,6 +169,22 @@ describe('enemy spawner (#44)', () => {
     expect(a.spawns).not.toEqual(c.spawns);
   });
 
+  it('takes nobody away from around someone down, and sends nobody new to them', () => {
+    let up = [{ x: 0, z: 0 }];
+    let there = [{ x: 0, z: 0 }];
+    const f = forest({ players: () => up, present: () => there });
+    f.tick(3);
+    const came = f.spawns.length;
+    expect(came).toBeGreaterThan(0);
+    up = [];
+    f.tick(200);
+    expect(f.despawned).toEqual([]);
+    expect(f.spawns.length).toBe(came);
+    there = [{ x: 500, z: 0 }];
+    f.tick(1);
+    expect(f.despawned.length).toBe(came);
+  });
+
   it('spawns nothing in the shipped game: every preset keeps spawning off until models land (#46)', () => {
     const content = loadGameContent();
     // The first ring is all the spawner can reach from a player at camp in these ticks

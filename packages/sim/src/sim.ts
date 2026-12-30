@@ -2027,6 +2027,10 @@ export function createSim(options: SimOptions): Sim {
         }
         return out;
       },
+      present: () =>
+        [...players.values()]
+          .filter((eid) => Player.connected[eid] === true)
+          .map((eid) => ({ x: Transform.x[eid] as number, z: Transform.z[eid] as number })),
       spawned: () =>
         [...spawnedByZone]
           .filter((eid) => ai.has(eid))
