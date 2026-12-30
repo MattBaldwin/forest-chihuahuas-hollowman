@@ -24,6 +24,7 @@ import {
   type AiStateName,
   type AiView,
   type Brain,
+  type CrewFollow,
   type FlyPoint,
 } from './brain';
 import type { AiConfig } from './config';
@@ -154,6 +155,13 @@ export interface AiRuntime {
    * from there, it lays siege: to the edge of the light, and round it (`firelight.ts`).
    */
   summon(eid: number, x: number, z: number): void;
+  /**
+   * Make `eid` a crew member of the player `leader` (#465): its home goes with them, and it keeps
+   * beside them (`FOLLOW`). Null lets it go (it stands where it is).
+   */
+  lead(eid: number, leader: number | null, follow: CrewFollow | null): void;
+  /** The player a crew member belongs to, or null (#465). */
+  leaderOf(eid: number): number | null;
   /**
    * Let other enemies go after `eid` even though its type is `ignoredByEnemies`, or stop (#64:
    * the Hollowed come for a wild chihuahua a player is defending).
@@ -431,6 +439,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     position: at,
     looks: (eid) =>
       c.Player.playerId[eid] === undefined ? null : (c.Look.yaw[eid] ?? Transform.yaw[eid] ?? null),
+    yaw: (eid) => (Transform.yaw[eid] as number | undefined) ?? 0,
     targetable: (eid) => isTargetable(c, eid) && !letBe(eid),
     healthShare: (eid) => (Health.current[eid] ?? 0) / Math.max(1e-6, Health.max[eid] ?? 1),
     toBody(a, b) {
@@ -944,6 +953,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     for (const b of brains.values()) {
       const p = at(b.eid);
       if (!p) continue;
+      // A crew member's home is wherever its leader is (#465): its leash goes with them.
+      const lead = b.leader === null ? null : at(b.leader);
+      if (lead) b.home = { x: lead.x, z: lead.z };
       if (Combat.state[b.eid]?.action === 'DEFEATED') {
         // A thief struck down (#50) drops what it carries, even to a killing blow.
         dropCarried(b, p, null);
@@ -1615,6 +1627,19 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (untilTick > tickNow) peace.set(eid, untilTick);
       else peace.delete(eid);
     },
+    lead(eid, leader, follow) {
+      const b = brains.get(eid);
+      if (!b) return;
+      b.leader = leader;
+      b.follow = leader === null ? null : follow;
+      const p = leader === null ? null : at(leader);
+      if (p) b.home = { x: p.x, z: p.z };
+      b.returning = false;
+      enter(b, leader === null ? 'IDLE' : 'FOLLOW');
+    },
+    leaderOf(eid) {
+      return brains.get(eid)?.leader ?? null;
+    },
     expose(eid, on) {
       if (on) exposed.add(eid);
       else exposed.delete(eid);
@@ -1679,6 +1704,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         sneakLineAt: tickNow,
         wasWatched: false,
         healthWas: Health.current[eid] ?? 0,
+        leader: null,
+        follow: null,
         shriekReadyAt: tickNow,
         swarmSlot: null,
         swarmUntil: 0,

@@ -21,6 +21,8 @@ export const AI_STATES = [
   'PERCH',
   'DIVE',
   'RETREAT',
+  /** A crew member (#465) keeps beside the player it belongs to. */
+  'FOLLOW',
 ] as const;
 
 /** The states a flier (`def.flight`) may be in; it is never in another. */
@@ -186,6 +188,22 @@ export interface Brain {
   wasWatched: boolean;
   /** Its health last tick (a blow makes a thief drop what it carries). */
   healthWas: number;
+  /**
+   * A crew member (#465): the player it belongs to, and how near it keeps. Its home goes with
+   * them (so its leash is measured from them). Null for everything else.
+   */
+  leader: number | null;
+  follow: CrewFollow | null;
+}
+
+/** How near a crew member keeps to its leader (the preset's `crew.inWorld`), metres. */
+export interface CrewFollow {
+  /** It keeps within this, and walks back once further. */
+  readonly radius: number;
+  /** Further than this, it runs. */
+  readonly runBeyond: number;
+  /** Its place round its leader, radians from straight behind them (members spread out). */
+  readonly slot: number;
 }
 
 /** A store a thief raids (#50: the camp stash). */
@@ -207,6 +225,8 @@ export interface AiView {
   position(eid: number): { x: number; y: number; z: number } | null;
   /** Which way a player looks (yaw, radians), or null for anyone else. */
   looks(eid: number): number | null;
+  /** Which way an entity faces, radians (0 when it is gone). */
+  yaw(eid: number): number;
   /** Whether it may still be chased (#42's downed rules decide, through `isTargetable`). */
   targetable(eid: number): boolean;
   /** Its health as a share of its maximum. */

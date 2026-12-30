@@ -36,6 +36,14 @@ export interface CrewDeps {
     owner: string,
     from: { x: number; z: number },
   ) => void;
+  /**
+   * Take a member's body out of the world (#465), if it has one: where it stood and faced. The
+   * wild one it becomes walks off from there.
+   */
+  readonly takeBody?: (
+    playerId: string,
+    instanceId: string,
+  ) => { x: number; z: number; yaw: number } | null;
 }
 
 export interface Crew {
@@ -110,7 +118,10 @@ export function createCrew(deps: CrewDeps): Crew {
         if (!gone) return refuse('NO_SUCH_MEMBER');
         const type = deps.types.get(gone.chihuahuaId);
         const at = deps.positionOf(eid);
-        const spot = at && spotBeside(at, deps.clear);
+        // Its body, if it walked beside them, goes now; the wild one takes its place.
+        const body = deps.takeBody?.(playerId, intent.instanceId) ?? null;
+        const spot =
+          at && (body && deps.clear(body.x, body.z, at) ? body : spotBeside(at, deps.clear));
         // With nowhere clear beside its owner, no body: it just goes.
         if (type && at && spot) deps.release(type, spot, at.yaw, playerId, at);
         return { ok: true };
