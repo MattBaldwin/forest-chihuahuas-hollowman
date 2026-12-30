@@ -1136,6 +1136,11 @@ export class CharacterView {
     const paused = dt;
     if (this.swings?.playing && this.swings.legWeight < 0.02 && this.combatIndex < 0) dt = real;
     const airborne = input.mode === 'AIRBORNE';
+    const standing =
+      !airborne &&
+      (input.speed < 0.25 || this.step?.active === true || this.swings?.playing === true);
+    this.stands += ((standing ? 1 : 0) - this.stands) * (1 - Math.exp(-real * 9));
+    this.shades = 1 - Math.exp(-real * 18);
     this.drawnMode = input.mode;
     if (airborne && !this.wasAirborne) this.actions.jump.reset().play();
     this.wasAirborne = airborne;
@@ -1546,13 +1551,29 @@ export class CharacterView {
     }
   }
 
+  /** 1 while it stands or strikes, 0 on the move; eased, for its shade (`GroundContact.footprint`). */
+  private stands = 1;
+  /** How long its shade is for its width, and how much nearer to now's it comes this frame. */
+  private shade = 1;
+  private shades = 1;
+
   /** Where the feet stand now, for the contact shadow (`height` Infinity for a rig without feet). */
   footprint(out: Footprint): Footprint {
     if (!this.contact) {
       out.height = Number.POSITIVE_INFINITY;
       return out;
     }
-    this.contact.footprint(this.model, this.groundAt, this.drawnMode === 'AIRBORNE', out);
+    this.contact.footprint(
+      this.model,
+      this.groundAt,
+      this.drawnMode === 'AIRBORNE',
+      out,
+      this.stands,
+    );
+    // (A foot is set out in two or three pictures; the shade must not jump after it.)
+    this.shade += (out.long! - this.shade) * this.shades;
+    this.shades = 0;
+    out.long = this.shade;
     this.lies?.footprint(this.groundAt, out);
     out.shown = this.inTheWay;
     return out;

@@ -1,6 +1,8 @@
 import { BODY_FRAMES, DEFAULT_APPEARANCE } from '@fch/protocol';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import type { Footprint } from '../src/engine/contact-shadows';
+import { CONTACT_SHADOW } from '../src/engine/contact-shadows';
 import { fightStage } from './fixtures/fight-stage';
 
 /*
@@ -27,6 +29,11 @@ interface Moment {
   /** How far the front foot, and hips, chest, head and fist together, went since the last picture (m). */
   slid: number;
   went: number;
+  /** How far the feet are apart (m), and the shade they stand in: how long it is for its width. */
+  apart: number;
+  long: number;
+  /** Each foot's way from the shade's middle, for the way there to its edge along the same line. */
+  out: number;
 }
 
 interface Scene {
@@ -114,7 +121,27 @@ async function play({ taps, held, real, falls = 0, frame }: Scene): Promise<Mome
       else slid = far;
       was[i]!.copy(at);
     }
-    if (f > 5) moments.push({ picture: f, blow, phase: phase ?? 4, foot: height, slid, went });
+    const shade: Footprint = { x: 0, z: 0, ground: 0, radius: 0, height: 0 };
+    character!.footprint(shade);
+    const long = shade.long ?? 1;
+    const way = Math.hypot(shade.alongX ?? 0, shade.alongZ ?? 0) || 1;
+    const [ax, az] = [(shade.alongX ?? 0) / way, (shade.alongZ ?? 0) / way];
+    const wide = shade.radius * CONTACT_SHADOW.spread;
+    const feet = ['FootL', 'FootR'].map((n) =>
+      root.getObjectByName(n)!.getWorldPosition(at).clone(),
+    );
+    const out = Math.max(
+      ...feet.map((p) => {
+        const [x, z] = [p.x - shade.x, p.z - shade.z];
+        return Math.hypot((x * ax + z * az) / (wide * long), (x * az - z * ax) / wide);
+      }),
+    );
+    const apart = Math.hypot(feet[0]!.x - feet[1]!.x, feet[0]!.z - feet[1]!.z);
+    if (f > 5)
+      moments.push({
+        ...{ picture: f, blow, phase: phase ?? 4, foot: height, slid, went },
+        ...{ apart, long, out },
+      });
   }
   stage.dispose();
   return moments;
@@ -123,6 +150,28 @@ async function play({ taps, held, real, falls = 0, frame }: Scene): Promise<Mome
 const CHAIN = [0.4, 0.72, 1.05];
 
 describe.each(BODY_FRAMES)('a %s body with bare fists', (frame) => {
+  it.each([
+    ['the chain', { taps: CHAIN }],
+    ['two who strike back', { taps: CHAIN, real: true }],
+  ] as const)('%s: both feet stand in its shade, however wide', async (_, scene) => {
+    const moments = await play({ ...scene, frame });
+    // The scene has a wide stance in it.
+    expect(Math.max(...moments.map((m) => m.apart))).toBeGreaterThan(0.5);
+    for (const [i, m] of moments.entries()) {
+      // (0.65 of the way to its edge, the shade is still half as dark as in its middle.) A foot on
+      // its way out may be ahead of it for two pictures, not once the fist lands.
+      const lit = moments.slice(Math.max(0, i - 2), i + 1).filter((x) => x.out > 0.65).length;
+      expect(lit, `picture ${m.picture}: a foot in the light`).toBeLessThan(3);
+      if (m.phase >= 0.99 && m.phase < 1.5)
+        expect(m.out, `picture ${m.picture}: in the light as the fist lands`).toBeLessThan(0.65);
+      if (i > 0)
+        expect(
+          Math.abs(m.long - moments[i - 1]!.long),
+          `picture ${m.picture}: throbs`,
+        ).toBeLessThan(0.35);
+    }
+  });
+
   it.each([
     ['the chain', { taps: CHAIN }, 3],
     ['the held blow', { taps: [0.4], held: true }, 1],
