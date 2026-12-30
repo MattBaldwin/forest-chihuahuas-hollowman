@@ -221,6 +221,8 @@ export class Carriage extends Bone {
   private ran = false;
   /** How far it is stopped in its run (0 to 1). */
   private halted = 0;
+  /** How far round its last turn went: the most the hips were behind (radians), soon forgotten. */
+  private swung = 0;
   private held = 1;
   private sink = 0;
   private breath = 0;
@@ -309,7 +311,7 @@ export class Carriage extends Bone {
     for (const carry of this.carries) carry.rests(this.fight === 1 || rises);
     const free = Number(!rises && !felled(model));
     this.lets = MathUtils.clamp(
-      this.lets + MathUtils.clamp(free - this.lets, -dt / 0.15, dt / 0.4),
+      this.lets + MathUtils.clamp(free - this.lets, -dt / 0.25, dt / 0.4),
       0,
       1,
     );
@@ -595,6 +597,12 @@ export class Carriage extends Bone {
     const bases = fresh ? 0 : (feet[0]!.yaw + feet[1]!.yaw) / 2;
     const within = (own: number, base: number, most: number) =>
       MathUtils.lerp(own, MathUtils.clamp(own, base - most, base + most), this.held * share);
+    this.swung = fresh
+      ? 0
+      : Math.max(
+          this.swung * Math.exp(-1.5 * dt),
+          Math.abs(this.hipYaw.to(this.heading, 0) - this.heading),
+        );
     let hipLag = within(lag(this.hipYaw, 0.95), bases, 0.3);
     // The torch is on the new heading at once: on the way there, a chest left further behind would
     // have it through the hip.
@@ -1262,7 +1270,9 @@ export class Carriage extends Bone {
     // (And run into something, it is set down where it is: held up behind, it hangs there.)
     // (Past a planted one it may rise: held down there as well, the one left behind dragged its toe.)
     const planted = this.feet[f === this.feet[0] ? 1 : 0]!.on >= 0;
-    f.rises = MathUtils.damp(f.rises, Number(planted), planted ? 20 : 12, dt);
+    // (But not as it turns right about: the shins would come too near to each other.)
+    const free = planted ? 1 - MathUtils.smoothstep(this.swung, 1.05, 1.3) : 0;
+    f.rises = MathUtils.damp(f.rises, free, this.swung > 1.05 ? 60 : planted ? 20 : 12, dt);
     const most = MathUtils.lerp(SKIMS, CLEARS, f.rises) * (1 - this.halted);
     if (f.on < 0 && lowest > most) {
       const over = lowest - most;
