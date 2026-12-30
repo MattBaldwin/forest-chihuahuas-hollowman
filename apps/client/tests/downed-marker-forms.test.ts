@@ -495,6 +495,58 @@ describe('a downed teammate marker (#296 round 12)', () => {
     }
   });
 
+  it('keeps a stem to 150 px unless a control stands over it; never from below the screen (#397)', () => {
+    // The supervisor: 300 px is over a third of an upright screen and reads as a line across the
+    // picture. A body all round the player, 0.8 to 4 m off: each stem is counted by its length.
+    const counts: string[] = [];
+    let short = 0;
+    let longer = 0;
+    for (const phone of [PHONES.portrait, PHONES.landscape]) {
+      const mate = { id: 17, x: 0, z: -4, ring: 1 };
+      const { layer, camera, marker } = setup(phone, [mate]);
+      const player = { x: 0, y: 0, z: 0 };
+      aim(camera, player, 0);
+      const n = { upTo150: 0, upTo300: 0 };
+      let t = 0;
+      for (let deg = -150; deg <= 150; deg += 10) {
+        for (let metres = 0.8; metres <= 4; metres += 0.2) {
+          const a = (deg * Math.PI) / 180;
+          mate.x = Math.sin(a) * metres;
+          mate.z = -Math.cos(a) * metres;
+          layer.update(camera, player, (t += 1000), phone.w, phone.h);
+          const m = marker(17);
+          if (m.dataset.mode !== 'stem' || m.dataset.behind === 'true') continue;
+          const stem = stemOf(m);
+          const at = xy(m);
+          const foot = at.y + RING_RADIUS + stem;
+          const where = `${phone.w}, ${deg}° ${metres.toFixed(1)} m: stem ${stem.toFixed(0)} px`;
+          expect(foot, `${where}, its foot on the screen`).toBeLessThanOrEqual(phone.h + 0.5);
+          expect(stem, `${where}, never past 300 px`).toBeLessThanOrEqual(300);
+          if (stem <= 150) {
+            n.upTo150++;
+            continue;
+          }
+          n.upTo300++;
+          // Longer only where a control stands in its column, between the disc and the foot.
+          const blocked = phone.controls.some(
+            (c) =>
+              c.left < at.x + RING_RADIUS &&
+              c.right > at.x - RING_RADIUS &&
+              c.bottom > at.y &&
+              c.top < foot,
+          );
+          expect(blocked, `${where}, longer only under a control`).toBe(true);
+        }
+      }
+      counts.push(`${phone.w}: ${n.upTo150} up to 150 px, ${n.upTo300} up to 300 px`);
+      short += n.upTo150;
+      longer += n.upTo300;
+    }
+    console.log(`stem lengths, a body all round: ${counts.join('; ')}`);
+    expect(short, 'the stem form was drawn').toBeGreaterThan(40);
+    expect(longer, 'long stems are the exception').toBeLessThan(short / 4);
+  });
+
   it('reads its time as minutes and seconds', () => {
     expect(clockText(562)).toBe('9:22');
     expect(clockText(5)).toBe('0:05');

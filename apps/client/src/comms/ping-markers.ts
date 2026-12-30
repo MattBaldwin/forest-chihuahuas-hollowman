@@ -123,6 +123,15 @@ export const RING_LIFT_MAX = 120;
  * of the controls: with the lift, its stem stays under 300 px (#397: 370 px close by, upright).
  */
 export const BODY_RISE_MAX = 150;
+/**
+ * The longest stem in the ordinary case, CSS px (#397, the supervisor: 300 px is over a third of
+ * an upright screen and reads as a line across the picture). Past it, a nearer spot is tried
+ * first: the foot moved along the body (`FOOT_SHIFT_MAX`), then the disc beside the character the
+ * stem would climb over. Only with neither clear does a stem grow longer (to about 300 px).
+ */
+export const STEM_SHORT = 150;
+/** How far a stem's foot may move along the body, either way, for a shorter stem, CSS px. */
+export const FOOT_SHIFT_MAX = 24;
 /** Room kept between a ring marker's disc and what it rises clear of, CSS px. */
 const LIFT_GAP = 6;
 /** Hysteresis: a lifted disc comes back down only once this much more room is clear, CSS px. */
@@ -427,6 +436,10 @@ interface Marker {
   tooHigh: boolean;
   /** The side of the local player its foot went to while their body hides the teammate's. */
   side: -1 | 0 | 1;
+  /** How far its stem's foot is moved along the body, CSS px (`FOOT_SHIFT_MAX`). */
+  footDx: number;
+  /** Beside a character because the stem over them would be long (`STEM_SHORT`). */
+  besideLong: boolean;
   /** When it was last placed, ms (for the easing). */
   placedAt: number;
   /** A ring marker's form as drawn (null before its first frame, and for other markers). */
@@ -1100,8 +1113,6 @@ export class PingMarkerLayer {
       if (m.side === 0) m.side = fx < (hider.left + hider.right) / 2 ? -1 : 1;
       return this.placeBehind(m, fx, fy, fy, hider, controls, placed, width, height, people);
     }
-    m.side = 0;
-    this.setBehind(m, false);
     // The disc starts clear above the body (never on it), then rises clear of everything else.
     // Close by, the box's far corners stand high over the ground point (#397: a stem 370 px long,
     // upright): it starts no higher than BODY_RISE_MAX over it.
@@ -1113,19 +1124,55 @@ export class PingMarkerLayer {
       RING_STEM_MIN;
     const keepOff = [...controls, body, ...(me ? [me] : []), ...placed];
     const was = m.liftTo > 0;
-    const need = liftClear(
-      fx,
-      base,
-      RING_RADIUS,
-      keepOff,
-      LIFT_GAP + (was ? LIFT_HOLD : 0),
-      RING_LIFT_MAX,
-    );
+    const gap = LIFT_GAP + (was ? LIFT_HOLD : 0);
+    const needAt = (x: number) => liftClear(x, base, RING_RADIUS, keepOff, gap, RING_LIFT_MAX);
+    const stemFor = (need: number) => fy - base + need - RING_RADIUS;
+    // The column straight over the ground point, or (#397) one a little along the body whose
+    // stem is shorter by more than the hold; the one in use is kept while it is no worse.
+    let dx = Math.abs(m.footDx) <= FOOT_SHIFT_MAX ? m.footDx : 0;
+    let need = needAt(fx + dx);
+    if (stemFor(need) > STEM_SHORT) {
+      for (const d of [0, -12, 12, -FOOT_SHIFT_MAX, FOOT_SHIFT_MAX]) {
+        if (fx + d < body.left || fx + d > body.right) continue;
+        const n = needAt(fx + d);
+        if (n < need - LIFT_HOLD || (n <= need && Math.abs(d) < Math.abs(dx))) {
+          dx = d;
+          need = n;
+        }
+      }
+    }
+    // Still long: beside the character it would climb over, its arrow aimed at the body, when
+    // that spot is clear (#397, the supervisor: up to 300 px only when no nearer spot is clear).
+    const limit = m.besideLong ? STEM_SHORT - LIFT_HOLD : STEM_SHORT;
+    if (stemFor(need) > limit) {
+      const over = [...(me ? [me] : []), ...people]
+        .map((b) => ({ b, n: liftClear(fx + dx, base, RING_RADIUS, [b], gap, Infinity) }))
+        .filter((c) => c.n > 0)
+        .sort((a, b) => b.n - a.n)[0];
+      if (over) {
+        const was = m.side;
+        if (!m.besideLong || m.side === 0) m.side = fx < (over.b.left + over.b.right) / 2 ? -1 : 1;
+        if (this.placeBehind(m, fx, fy, fy, over.b, controls, placed, width, height, people)) {
+          m.besideLong = true;
+          m.footDx = 0;
+          return true;
+        }
+        m.side = was;
+      }
+    }
+    m.besideLong = false;
+    m.side = 0;
+    this.setBehind(m, false);
+    m.footDx = dx;
     const target = was && need === 0 ? 0 : need;
     m.tooHigh = m.tooHigh ? target > RING_LIFT_MAX - LIFT_HOLD : target > RING_LIFT_MAX;
     const edge = this.edgeLine(width, height);
     const by0 = base - Math.min(target, RING_LIFT_MAX);
-    if (m.tooHigh || fx < edge.left || fx > edge.right || by0 < edge.top) return false;
+    const sx = fx + dx;
+    // Its foot below the screen: the stem would climb out of nothing seen (#397: 150 to 290 px
+    // sideways, with the body beside and behind the player). The edge form then.
+    const footOff = fy > height;
+    if (m.tooHigh || footOff || sx < edge.left || sx > edge.right || by0 < edge.top) return false;
     m.liftTo = target;
     const dt = m.placedAt < 0 ? Infinity : Math.max(0, now - m.placedAt);
     const k = this.reducedMotion() ? 1 : 1 - Math.exp(-dt / LIFT_EASE_MS);
@@ -1133,9 +1180,9 @@ export class PingMarkerLayer {
     if (Math.abs(m.liftTo - m.lift) < 0.5) m.lift = m.liftTo;
     m.placedAt = now;
     const by = base - m.lift;
-    placed.push(disc(fx, by, RING_RADIUS));
+    placed.push(disc(sx, by, RING_RADIUS));
     this.showEdge(m, false);
-    m.root.style.transform = `translate3d(${fx.toFixed(1)}px, ${by.toFixed(1)}px, 0)`;
+    m.root.style.transform = `translate3d(${sx.toFixed(1)}px, ${by.toFixed(1)}px, 0)`;
     m.stem.style.height = `${Math.max(0, fy - by - RING_RADIUS).toFixed(1)}px`;
     return true;
   }
@@ -1428,6 +1475,8 @@ export class PingMarkerLayer {
       lift: 0,
       liftTo: 0,
       tooHigh: false,
+      footDx: 0,
+      besideLong: false,
       side: 0,
       placedAt: -1,
       mode: null,

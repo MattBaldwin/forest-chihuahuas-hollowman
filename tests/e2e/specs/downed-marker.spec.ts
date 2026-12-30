@@ -153,6 +153,8 @@ for (const [name, device] of [
       let edges = 0;
       let covering = 0;
       let outlines = 0;
+      // #397, the supervisor: each stem counted by its length (see the walk-away test below).
+      const stems = { upTo150: 0, upTo300: 0, longest: 0 };
       // About 0.0075 rad a point: 8 strokes turn well past half a circle.
       for (let turn = 0; turn <= 8; turn++) {
         if (turn > 0) {
@@ -196,6 +198,12 @@ for (const [name, device] of [
               f.stem,
               `${where} a stem over the body, and 120 px more at most`,
             ).toBeLessThanOrEqual(300);
+            if (f.stem <= 150) stems.upTo150++;
+            else {
+              stems.upTo300++;
+              note(`${where}: a ${f.stem.toFixed(1)} px stem`);
+            }
+            stems.longest = Math.max(stems.longest, f.stem);
             const on = f.controls.find((c) => overlap(f.disc!, c.box));
             covering = on ? covering + 1 : 0;
             expect(covering, `${where} not left on ${on?.id}`).toBeLessThan(12);
@@ -204,6 +212,9 @@ for (const [name, device] of [
       }
       note(
         `${name}: ${grounds} ground frames (${outlines} lit outline), ${seen} with the disc, ${edges} on the edge`,
+      );
+      note(
+        `${name}: stems ≤150 px ${stems.upTo150}, 150-300 px ${stems.upTo300}; longest ${stems.longest.toFixed(1)} px`,
       );
       // The teen goes down at the player's feet: the ground ring while their body is in view.
       expect(grounds, 'the ground ring was drawn').toBeGreaterThan(30);
@@ -245,6 +256,10 @@ for (const [name, device] of [
           touchPoints: [{ x: sx, y: sy + (22 * i) / 6, id: 1 }],
         });
       const seen = { foot: 0, behind: 0, far: 0 };
+      // #397, the supervisor: a stem over 150 px reads as a line across the picture. Each stem
+      // drawn is counted by its length: up to 150 px, the ordinary case; up to 300 only where no
+      // nearer spot is clear; longer, never.
+      const stems = { upTo150: 0, upTo300: 0, longer: 0, longest: 0 };
       const t0 = Date.now();
       while (Date.now() - t0 < 20_000) {
         const f = await page.evaluate(() => {
@@ -284,6 +299,7 @@ for (const [name, device] of [
             behind: m?.dataset.behind === 'true',
             foot:
               r && r.height > 0 ? ([(r.left + r.right) / 2, r.bottom] as [number, number]) : null,
+            stem: r ? r.height : 0,
           };
         });
         if (f.metres >= 7) seen.far++;
@@ -292,6 +308,10 @@ for (const [name, device] of [
           expect(f.edge, 'hidden behind the player: the arrow, with no stem').toBe(true);
         } else if (f.mode === 'stem' && f.foot && f.hips) {
           seen.foot++;
+          if (f.stem <= 150) stems.upTo150++;
+          else if (f.stem <= 300) stems.upTo300++;
+          else stems.longer++;
+          stems.longest = Math.max(stems.longest, f.stem);
           const off = Math.hypot(f.foot[0] - f.hips[0], f.foot[1] - f.hips[1]);
           expect(off, `${f.metres.toFixed(1)} m: foot ${f.foot}, body ${f.hips}`).toBeLessThan(40);
         }
@@ -300,6 +320,10 @@ for (const [name, device] of [
       }
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       note(`${name}: ${seen.foot} feet on the body, ${seen.behind} beside the player`);
+      note(
+        `${name}: stems ≤150 px ${stems.upTo150}, 150-300 px ${stems.upTo300}, over 300 px ${stems.longer}; longest ${stems.longest.toFixed(1)} px`,
+      );
+      expect(stems.longer, 'no stem over 300 px').toBe(0);
       expect(seen.far, 'walked to 7 m').toBeGreaterThan(10);
       expect(seen.foot + seen.behind, 'the stem form was drawn').toBeGreaterThan(10);
     } finally {
