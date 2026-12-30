@@ -42,6 +42,8 @@
  */
 .prompt[data-touch='true'] {
   max-width: 108px;
+  /* Wider than that only for a word and its count, which never break (`.whole`, #397). */
+  min-width: min-content;
   white-space: normal;
   /* A label on a phone, never a control (Use is): a press on it reaches what lies under it. */
   pointer-events: none;
@@ -49,6 +51,11 @@
 .prompt[data-touch='true'] .label {
   text-wrap: balance;
   overflow-wrap: anywhere;
+}
+
+/* A name's last word with its count: one piece, on one line (#397: "Marshmallow ×" / "2"). */
+.whole {
+  white-space: nowrap;
 }
 
 /* A name's state (#393, the fire's time left): inline after a dot, or on a phone its own line,

@@ -239,7 +239,7 @@ export function InteractPromptView({
         {!touch && <kbd className={styles.key}>E</kbd>}
         <span className={styles.label}>
           {!touch && <span className={styles.verb}>{prompt.verb} </span>}
-          {prompt.name}
+          <PromptName name={prompt.name} />
           {prompt.detail && <Detail detail={prompt.detail} />}
         </span>
         {prompt.missingTool && <span className={styles.need}>Needs a tool</span>}
@@ -293,7 +293,7 @@ export function InteractPromptView({
             <MeasuredTag kind="UNSEEN">
               <button type="button" className={styles.prompt} data-touch="true" tabIndex={-1}>
                 <span className={styles.label}>
-                  {prompt.name}
+                  <PromptName name={prompt.name} />
                   {prompt.detail && <Detail detail={prompt.detail} />}
                 </span>
               </button>
@@ -580,6 +580,25 @@ export function noticeDrop(
 
 /** Room kept between a notice and the screen's edge, px. */
 export const NOTICE_EDGE = 8;
+
+/** A name's last word and its count ("Marshmallow\u00a0×2"), kept whole on a line. */
+const COUNTED = /^(.*?)(\S+\u00a0×\d+)$/u;
+
+/**
+ * A prompt's name. A count stays with the word before it, and that pair is never broken: a phone
+ * tag once read "Marshmallow ×" over "2" (#397, the supervisor), the narrow box breaking a word
+ * anywhere. The tag widens to the pair instead.
+ */
+export function PromptName({ name }: { name: string }) {
+  const m = COUNTED.exec(name);
+  if (!m) return <>{name}</>;
+  return (
+    <>
+      {m[1]}
+      <span className={styles.whole}>{m[2]}</span>
+    </>
+  );
+}
 
 /**
  * The state after a name (#393: "Camp fire · 13 min left"): after a dot on one line, or on a
