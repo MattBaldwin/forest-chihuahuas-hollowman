@@ -152,6 +152,18 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
   expect(p.bottom).toBeLessThanOrEqual(viewport.height);
 }
 
+/** Start single player standing in front of a deadfall pile, its prompt up. */
+async function standBesideDeadfall(page: Page): Promise<void> {
+  await page.goto('/?kit=1&spawn=resource-node.deadfall-pile');
+  await acceptContentWarning(page);
+  await page.getByTestId('menu-single-player').tap();
+  await expect(page.getByTestId('game-hud')).toBeVisible();
+  await expect(page.getByTestId('interact-prompt')).toContainText('Deadfall', {
+    timeout: 60_000,
+  });
+  note('beside a deadfall pile');
+}
+
 for (const viewport of [
   { width: 844, height: 390 },
   { width: 667, height: 375 },
@@ -160,20 +172,27 @@ for (const viewport of [
   test.describe(`phone ${viewport.width}×${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
 
-    test('the prompt clears a node and a dropped item (#296)', async ({ page }) => {
+    // A node and a dropped item are two tests, each on its own load, so neither phone run has
+    // to fit both in one test's time. The item is dropped on open ground by the camp, where the
+    // steady-frames check runs at about twice the frame rate it has among the trees.
+    test('the prompt clears a node (#296)', async ({ page }) => {
       page.on('pageerror', (error) => {
         throw new Error(`uncaught page error: ${error.message}`);
       });
-      await page.goto('/?kit=1&spawn=resource-node.deadfall-pile');
+      await standBesideDeadfall(page);
+      await expectPromptClear(page, 'the node');
+    });
+
+    test('the prompt clears a dropped item (#296)', async ({ page }) => {
+      page.on('pageerror', (error) => {
+        throw new Error(`uncaught page error: ${error.message}`);
+      });
+      await page.goto('/?kit=1&spawn=clear');
       await acceptContentWarning(page);
       await page.getByTestId('menu-single-player').tap();
       await expect(page.getByTestId('game-hud')).toBeVisible();
-      await expect(page.getByTestId('interact-prompt')).toContainText('Deadfall', {
-        timeout: 60_000,
-      });
-      note('beside a deadfall pile');
-      await expectPromptClear(page, 'the node');
-
+      await expect(page.getByTestId('loading-screen')).toBeHidden({ timeout: 60_000 });
+      note('on open ground');
       // Drop a stack at the player's feet: it becomes what the prompt names.
       await page.getByTestId('open-inventory').tap();
       await expect(page.getByTestId('inventory')).toBeVisible();
