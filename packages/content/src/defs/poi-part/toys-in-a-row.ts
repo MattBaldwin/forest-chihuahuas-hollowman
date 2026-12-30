@@ -4,7 +4,13 @@ import PoiPartType from '../../types/poi-part';
 export default PoiPartType.define({
   id: 'poi-part.toys-in-a-row',
   name: 'Toys in a Row',
-  groups: ['hollowed-campsite', 'rotted-picnic-site', 'overgrown-grave-plot', 'bone-cairn'],
+  groups: [
+    'hollowed-campsite',
+    'rotted-picnic-site',
+    'overgrown-grave-plot',
+    'bone-cairn',
+    'wrong-thing',
+  ],
   slot: 'SCARE',
   placeholder: [
     {

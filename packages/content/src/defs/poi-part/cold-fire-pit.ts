@@ -4,7 +4,13 @@ import PoiPartType from '../../types/poi-part';
 export default PoiPartType.define({
   id: 'poi-part.cold-fire-pit',
   name: 'Cold Fire Pit',
-  groups: ['hollowed-campsite', 'rotted-picnic-site', 'trail-shelter', 'abandoned-scout-camp'],
+  groups: [
+    'hollowed-campsite',
+    'rotted-picnic-site',
+    'trail-shelter',
+    'abandoned-scout-camp',
+    'dropped-camp',
+  ],
   slot: 'BELONGINGS',
   distance: [0.1, 0.4],
   placeholder: [

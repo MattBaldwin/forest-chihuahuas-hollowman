@@ -16,6 +16,7 @@ export default PoiPartType.define({
     'overgrown-grave-plot',
     'bone-cairn',
     'collapsed-root-cellar',
+    'dropped-camp',
   ],
   slot: 'LOOT',
   lootRolls: [1, 1],

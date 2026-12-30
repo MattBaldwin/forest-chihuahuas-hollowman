@@ -41,8 +41,16 @@ export { POISSON_PACKING, poissonDisc, spacingFor } from './scenery/poisson';
 export { SegmentGrid } from './scenery/segments';
 export { ROUTE_BINS, binBearing, turn, turnFraction } from './scenery/sites';
 export { TRAIL_COUNT, TRAIL_HALF_WIDTH } from './scenery/trails';
+export {
+  FIND_SERVED,
+  FIND_SPACING,
+  LANE_HALF_WIDTH,
+  LANE_REACH,
+  sampleTrail,
+  sightLanes,
+} from './scenery/trailside';
 export { createCarpet, type Carpet, type CarpetPlants, CARPET_CELL } from './scenery/carpet';
-export { CLEARING_MARGIN, TRAIL_MARGIN } from './scenery/vegetation';
+export { CLEARING_MARGIN, LANE_COVER_SIZE, TRAIL_MARGIN } from './scenery/vegetation';
 export {
   POI_VARIETY,
   poiRoutes,
