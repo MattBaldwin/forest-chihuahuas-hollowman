@@ -39,13 +39,13 @@ export class PlayerFlashlight {
     this.source.on = value;
   }
 
-  /** Brightness while on, 0..1: below 1 as it falters running low (#380). */
+  /** Brightness while on, 0..1: below 1 as it falters running low (#380), or as its holder falls (#326). */
   get level(): number {
     return this.source.level;
   }
 
   set level(value: number) {
-    this.source.level = Math.min(1, Math.max(0, value));
+    this.source.level = Math.min(1, Math.max(0, value)) * this.hold.shines;
   }
 
   /**

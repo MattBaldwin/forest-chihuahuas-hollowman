@@ -246,10 +246,13 @@ export interface WayUp {
 /** Helped up where it lay; and at camp, once the picture is back (`WakeFade`). */
 const HELPED = [0, 0.45, 0.72, 1, 1.55];
 const WAKES = [0, 0.7, 1.05, 1.5, 1.85, 2.15, 2.5];
+/** When its hand leaves the ground: its seat is up by then (seconds). */
+const LETS_GO = [1.5, 1.85] as const;
 /** Up further than this from where it lay (m), it woke somewhere else. */
 const ELSEWHERE = 1;
-/** Down for less than this, it had not come to lie. */
+/** Down for less than this, it had not come to lie: it only straightens. */
 const LAIN = 1;
+const STRAIGHTENS = 0.35;
 /** How much quicker it is up when it has to be: it walks, or it fights. */
 const HURRY = 3;
 
@@ -356,6 +359,7 @@ export class Rising {
   private t = -1;
   private readonly live: { bone: Object3D; at: Vector3; turn: Quaternion }[] = [];
 
+  private brief = false;
   private way = 0;
   private readonly lay = new Vector3();
 
@@ -365,6 +369,45 @@ export class Rising {
   constructor(ways: readonly [WayUp, WayUp], soles: readonly Sole[]) {
     this.ways = ways;
     this.soles = soles;
+  }
+
+  private readonly lain = new Map<string, { at: Vector3; turn: Quaternion }>();
+  private readonly spot = new Vector3();
+  private readonly heading = new Vector3();
+
+  /** It lies as it is now, its head towards `heading`: it gets up from there. */
+  lies(hips: Object3D, heading: Vector3): void {
+    this.heading.copy(heading);
+    this.spot.setFromMatrixPosition(hips.matrixWorld);
+    hips.parent!.traverse((b) => {
+      if (!('isBone' in b)) return;
+      const was = this.lain.get(b.name);
+      if (was) {
+        was.at.copy(b.position);
+        was.turn.copy(b.quaternion);
+      } else this.lain.set(b.name, { at: b.position.clone(), turn: b.quaternion.clone() });
+    });
+  }
+
+  /** On hands and knees where it lay, the way its head was; it comes round as it gets to its feet. */
+  private where(hips: Object3D, model: Object3D, k: number): void {
+    if (k <= 0) return;
+    model.updateWorldMatrix(true, true);
+    const from = Math.atan2(model.matrixWorld.elements[8]!, model.matrixWorld.elements[10]!);
+    const round = Math.atan2(this.heading.x, this.heading.z) - from;
+    turned.setFromAxisAngle(UP, Math.atan2(Math.sin(round), Math.cos(round)) * k);
+    at.setFromMatrixPosition(hips.matrixWorld);
+    const [x, z] = [(this.spot.x - at.x) * k, (this.spot.z - at.z) * k];
+    for (const bone of hips.parent!.children) {
+      if (bone !== hips && !bone.name.startsWith('UpperLeg')) continue;
+      b.setFromMatrixPosition(bone.matrixWorld).sub(at).applyQuaternion(turned).add(at);
+      b.x += x;
+      b.z += z;
+      const own = bone.getWorldQuaternion(new Quaternion()).premultiply(turned);
+      bone.position.copy(bone.parent!.worldToLocal(b));
+      setWorldRotation(bone, own);
+      bone.updateMatrixWorld(true);
+    }
   }
 
   /** Another one, of the same ways up. */
@@ -381,12 +424,13 @@ export class Rising {
       this.lay.copy(at);
       return false;
     }
-    if (this.down > LAIN) {
+    if (this.down > 0) {
       this.t = 0;
+      this.brief = this.down < LAIN;
       this.way = Number(Math.hypot(at.x - this.lay.x, at.z - this.lay.z) > ELSEWHERE);
     } else if (this.t >= 0) this.t += dt * (hurries ? HURRY : 1);
     this.down = 0;
-    if (this.t >= this.ways[this.way]!.times.at(-1)!) this.t = -1;
+    if (this.t >= (this.brief ? STRAIGHTENS : this.ways[this.way]!.times.at(-1)!)) this.t = -1;
     return this.t >= 0;
   }
 
@@ -394,26 +438,47 @@ export class Rising {
   pose(hips: Object3D, model: Object3D, lying: Lying): void {
     const { t, live } = this;
     if (t < 0) return;
+    if (this.brief) {
+      const back = MathUtils.smoothstep(t, 0, STRAIGHTENS);
+      hips.parent!.traverse((bone) => {
+        const from = this.lain.get(bone.name);
+        if (!from || !('isBone' in bone)) return;
+        bone.position.lerpVectors(from.at, bone.position, back);
+        bone.quaternion.copy(turned.copy(from.turn).slerp(bone.quaternion, back));
+      });
+      hips.parent!.updateMatrixWorld(true);
+      return;
+    }
     const { poses, times } = this.ways[this.way]!;
     const i = times.findIndex((from) => t < from) - 1;
     const last = i === poses.length - 1;
     const ease = MathUtils.smoothstep(t, times[i]!, times[i + 1]!);
     // (It rests only where it begins and where it stands: it goes through the poses between.)
     const goes = MathUtils.inverseLerp(times[i]!, times[i + 1]!, t);
-    const k = last || i === 0 ? ease : MathUtils.lerp(goes, ease, 0.45);
+    const k =
+      last || i === 0 || poses[i] === poses[i + 1] ? ease : MathUtils.lerp(goes, ease, 0.15);
     live.length = 0;
+    const lay = i === 0 && this.way === 0;
     hips.parent!.traverse((bone) => {
-      const from = poses[i]!.get(bone.name);
+      const from = poses[lay ? 1 : i]!.get(bone.name);
       if (!from) return;
       live.push({ bone, at: bone.position.clone(), turn: bone.quaternion.clone() });
       bone.position.copy(from.at);
       bone.quaternion.copy(from.turn);
-      if (last) return;
+      if (last || lay) return;
       const to = poses[i + 1]!.get(bone.name)!;
       bone.position.lerp(to.at, k);
       bone.quaternion.slerp(to.turn, k);
     });
+    if (this.way === 0) this.where(hips, model, 1 - MathUtils.smoothstep(t, times[1]!, times[3]!));
     lying.put(model, hips, 1);
+    if (lay)
+      for (const { bone } of live) {
+        const from = this.lain.get(bone.name);
+        if (!from) continue;
+        bone.position.lerpVectors(from.at, bone.position, k);
+        bone.quaternion.copy(turned.copy(from.turn).slerp(bone.quaternion, k));
+      }
     if (last)
       for (const { bone, at, turn } of live) {
         bone.position.lerp(at, k);
@@ -421,6 +486,32 @@ export class Rising {
       }
     hips.parent!.updateMatrixWorld(true);
     for (const s of ['L', 'R'] as const) this.clear(hips.parent!, s);
+    if (this.way === 1) this.leansOn(hips.parent!, t);
+  }
+
+  private readonly held = new Vector3();
+  /**
+   * The hand beside it takes its weight until the seat is up: it stays where it was set on the
+   * ground, and leaves it only as the arm is drawn off.
+   */
+  private leansOn(root: Object3D, t: number): void {
+    const [upper, fore, hand] = ['UpperArm', 'LowerArm', 'Hand'].map((n) =>
+      root.getObjectByName(PropertyBinding.sanitizeNodeName(`${n}.R`))!,
+    ) as [Object3D, Object3D, Object3D];
+    c.setFromMatrixPosition(hand.matrixWorld);
+    if (t < WAKES[2]!) this.held.copy(c);
+    const w = 1 - MathUtils.smoothstep(t, LETS_GO[0], LETS_GO[1]);
+    if (w <= 0) return;
+    a.setFromMatrixPosition(upper.matrixWorld);
+    b.setFromMatrixPosition(fore.matrixWorld);
+    hand.getWorldQuaternion(turned);
+    at.lerpVectors(c, this.held, w);
+    bends.copy(b).sub(knee.copy(a).add(c).multiplyScalar(0.5));
+    solveTwoBone(a, a.distanceTo(b), b.distanceTo(c), at, bends, knee, ankle);
+    aimBone(upper, a, b, knee);
+    aimBone(fore, knee, at.setFromMatrixPosition(hand.matrixWorld), ankle);
+    setWorldRotation(hand, turned);
+    hand.updateMatrixWorld(true);
   }
 
   /** On its way from one to the next a foot goes over the ground, not through it. */

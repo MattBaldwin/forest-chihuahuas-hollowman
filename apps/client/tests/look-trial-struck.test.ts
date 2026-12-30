@@ -1,0 +1,237 @@
+import { readFileSync } from 'node:fs';
+import { MathUtils, Object3D, type SkinnedMesh, Texture, Vector3 } from 'three';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CharacterView } from '../src/characters/character-view';
+import { HOLD_TUNING } from '../src/characters/flashlight-hold';
+import type { LoadedRig } from '../src/characters/rig-loader';
+import { PLAYER_RIGS } from '../src/characters/rigs';
+import { readBody } from '../src/scenes/look-trial/body';
+import { followFights } from '../src/scenes/look-trial/fighting';
+import { standOn } from '../src/scenes/look-trial/footing';
+import { coldLight, hollowedRig } from '../src/scenes/look-trial/hollowed-rig';
+import { paintedMaterial } from '../src/scenes/look-trial/painted';
+import { GRIP, TrialPlayer } from '../src/scenes/look-trial/player';
+import { loadRealRig } from './fixtures/real-rig';
+
+const bin = (name: string) =>
+  readBody(new Uint8Array(readFileSync(`src/scenes/look-trial/${name}.bin`)).buffer);
+/** A bank as steep as the forest has them. */
+const bank = (x: number, z: number) => 3 + 0.25 * x - 0.1 * z;
+const DT = 1 / 30;
+
+const light = coldLight();
+const rigs = {} as Record<'player' | 'hollowed', LoadedRig>;
+let theirs: LoadedRig;
+let now = 1000;
+
+/** One of the new bodies in the game's own hands. */
+function stand(who: LoadedRig, x = 0, z = 0) {
+  const view = new CharacterView(
+    PLAYER_RIGS.FEMININE,
+    who.source,
+    who.clips,
+    undefined,
+    who.combatClips,
+  );
+  view.groundAt = bank;
+  // (A `PlayerView` holds it in a root of its own.)
+  const root = new Object3D();
+  root.add(view.root);
+  followFights(root, () => view);
+  // As far over the ground as the rules may have it.
+  root.position.set(x, bank(x, z) + 0.15, z);
+  return {
+    view,
+    live(seconds: number, input: { speed?: number; action?: string; heading?: number }, dt = DT) {
+      for (let t = 0; t < seconds - 1e-6; t += dt) {
+        now += dt * 1000;
+        if (input.speed) root.position.z -= input.speed * dt;
+        view.update({ mode: 'GROUND', speed: 0, action: 'NONE', ...input } as never, dt);
+        root.updateMatrixWorld(true);
+      }
+    },
+  };
+}
+
+/** How high over the ground the lowest point of each part of the drawn body is. */
+function lowest(root: Object3D): Record<string, number> {
+  const low: Record<string, number> = {};
+  const v = new Vector3();
+  root.traverse((o) => {
+    const mesh = o as SkinnedMesh;
+    if (!mesh.isSkinnedMesh || !mesh.visible || mesh.name.startsWith('old-')) return;
+    mesh.skeleton.update();
+    const { skinIndex, skinWeight, position } = mesh.geometry.attributes;
+    for (let i = 0; i < position!.count; i += 5) {
+      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld);
+      const w = [0, 1, 2, 3].map((k) => skinWeight!.getComponent(i, k));
+      const bone = skinIndex!.getComponent(i, w.indexOf(Math.max(...w)));
+      const part = mesh.skeleton.bones[bone]!.name;
+      low[part] = Math.min(low[part] ?? 9, v.y - bank(v.x, v.z));
+    }
+  });
+  return low;
+}
+
+/** Every way a blow can come from, in turns of an eighth, seen from the one it strikes (0: from behind). */
+const BLOWS = [0, 45, 90, 135, 180, 225, 270, 315];
+
+describe('struck down (#326)', () => {
+  const tuning = { ...HOLD_TUNING };
+  beforeAll(async () => {
+    Object.assign(HOLD_TUNING, GRIP);
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    standOn(bank);
+    theirs = await loadRealRig('FEMININE');
+    const paint = () => ({ color: new Texture(), relief: new Texture() });
+    rigs.hollowed = hollowedRig(theirs, bin('hollowed-standing'), paintedMaterial(paint()), light);
+    const Dressed = TrialPlayer as unknown as new (body: unknown, paint: unknown) => TrialPlayer;
+    const player = new Dressed(bin('body'), paint());
+    rigs.player = player.dress({ FEMININE: theirs, MASCULINE: theirs }).FEMININE;
+  });
+  afterAll(() => {
+    Object.assign(HOLD_TUNING, tuning);
+    standOn(null);
+    vi.restoreAllMocks();
+  });
+
+  it.each(BLOWS.flatMap((from) => ['standing', 'walking', 'crouched'].map((as) => ({ from, as }))))(
+    'falls one way from the hit to the ground: a blow at $from°, $as',
+    ({ from, as }) => {
+      const { view, live } = stand(rigs.player);
+      const root = view.root.parent!;
+      const input = as === 'walking' ? { speed: 1.6 } : {};
+      live(1.3, as === 'crouched' ? ({ mode: 'CROUCH' } as never) : input);
+      const at = (n: string) => view.body.getObjectByName(n)!.getWorldPosition(new Vector3());
+      const axis = (n: string, i: number) =>
+        new Vector3().setFromMatrixColumn(view.body.getObjectByName(n)!.matrixWorld, i).normalize();
+      // It faces -z.
+      const way = new Vector3(0, 0, -1).applyAxisAngle(
+        new Vector3(0, 1, 0),
+        MathUtils.degToRad(from),
+      );
+      root.userData.blow = { x: way.x, z: way.z };
+      const left = new Vector3(0, 1, 0).cross(way);
+      const high = (p: Vector3) => p.y - bank(p.x, p.z);
+      const frames: Record<string, number>[] = [];
+      let was: Vector3[] | null = null;
+      const NAMES = [
+        'Hips',
+        'Torso',
+        'Head',
+        'HandL',
+        'HandR',
+        'FootL',
+        'FootR',
+        'LowerLegL',
+        'LowerLegR',
+        'LowerArmL',
+        'LowerArmR',
+      ];
+      for (let i = 0; i < 40; i++) {
+        live(1 / 30, { action: 'DEFEATED' }, 1 / 30);
+        const up = axis('Torso', 1);
+        const lean = Math.atan2(up.dot(way), up.y);
+        const front = axis('Torso', 2).applyAxisAngle(left, -lean);
+        const spots = NAMES.map(at);
+        frames.push({
+          lean: MathUtils.radToDeg(lean),
+          aside: MathUtils.radToDeg(Math.asin(up.dot(left))),
+          yaw: MathUtils.radToDeg(Math.atan2(front.dot(left), front.dot(way))),
+          hips: high(spots[0]!),
+          shoulders: high(spots[1]!),
+          knees: Math.min(high(spots[7]!), high(spots[8]!)),
+          handL: high(spots[3]!),
+          handR: high(spots[4]!),
+          most: was ? Math.max(...spots.map((p, k) => p.distanceTo(was![k]!))) : 0,
+          who: was
+            ? spots
+                .map((p, k) => p.distanceTo(was![k]!))
+                .reduce((m, d, k, l) => (d > l[m]! ? k : m), 0)
+            : 0,
+        });
+        was = spots;
+      }
+      const turnOf = (key: string) => {
+        // (Angles go on past half a turn.)
+        const out = frames.map((f) => f[key]!);
+        for (let k = 1; k < out.length; k++)
+          out[k] = out[k - 1]! + ((((out[k]! - out[k - 1]! + 180) % 360) + 360) % 360) - 180;
+        return out;
+      };
+      const oneWay = (key: string, still: number) => {
+        const v = turnOf(key);
+        const to = Math.sign(v.at(-1)! - v[0]!);
+        for (let k = 1; k < v.length; k++)
+          expect((v[k]! - v[k - 1]!) * to, `${key} at ${k}`).toBeGreaterThan(-still);
+      };
+      // One direction, never back: neither the lean nor the turn changes its sign.
+      oneWay('lean', 0.5);
+      if (Math.abs(turnOf('yaw').at(-1)! - turnOf('yaw')[0]!) > 3) oneWay('yaw', 0.5);
+      expect(frames.at(-1)!.lean).toBeGreaterThan(65);
+      // Knees, hips, shoulders; and the pace grows until they are down.
+      const lands = (key: string, low: number) => frames.findIndex((f) => f[key]! < low);
+      const [knees, hips, shoulders] = [
+        lands('knees', 0.14),
+        lands('hips', 0.2),
+        lands('shoulders', 0.25),
+      ];
+      // (Crouched, one is all but down as it is.)
+      if (as !== 'crouched') expect(knees).toBeGreaterThan(4);
+      // (Backwards they fold up under it, and lie down with it.)
+      expect(knees).toBeLessThanOrEqual(hips + (Math.cos(MathUtils.degToRad(from)) < -0.5 ? 2 : 0));
+      expect(hips).toBeLessThanOrEqual(shoulders);
+      expect(shoulders).toBeLessThan(22);
+      const falls = (k: number) => frames[k - 1]!.hips! - frames[k]!.hips!;
+      for (let k = 3; k < hips - 1; k++)
+        expect(falls(k), `hips at ${k}`).toBeGreaterThan(falls(k - 1) - 0.012);
+      // The arms with the trunk; then all of it is still.
+      const rest = frames.at(-8)!;
+      for (const hand of ['handL', 'handR']) {
+        const there = frames.findIndex((_, k) =>
+          frames.slice(k, -7).every((f) => Math.abs(f[hand]! - rest[hand]!) < 0.05),
+        );
+        expect(there, hand).toBeLessThanOrEqual(shoulders + 3);
+        for (const [k, f] of frames.entries())
+          expect(f[hand], `${hand} at ${k}`).toBeGreaterThan(-0.02);
+      }
+      for (const f of frames.slice(26)) expect(f.most).toBeLessThan(0.012);
+      // Nothing leaps.
+      for (const [k, f] of frames.entries())
+        expect(f.most, `${NAMES[f.who!]} at ${k}`).toBeLessThan(0.36);
+      for (const [part, low] of Object.entries(lowest(view.root)))
+        expect(low, part).toBeGreaterThan(-0.1);
+    },
+  );
+
+  it('its light only goes out in the fall, and only comes on again once it stands', () => {
+    const { view, live } = stand(rigs.player);
+    const body = () => {
+      let found!: { shines: number };
+      view.body.traverse((o) => {
+        if ('poseBody' in o) found = o as unknown as { shines: number };
+      });
+      return found;
+    };
+    live(1, {});
+    expect(body().shines).toBe(1);
+    const run = (n: number, input: object) =>
+      Array.from({ length: n }, () => {
+        live(1 / 30, input, 1 / 30);
+        const head = view.body.getObjectByName('Head')!.getWorldPosition(new Vector3());
+        return { lit: body().shines, high: head.y - bank(head.x, head.z) };
+      });
+    const down = run(60, { action: 'DEFEATED' });
+    for (let i = 1; i < down.length; i++)
+      expect(down[i]!.lit).toBeLessThanOrEqual(down[i - 1]!.lit);
+    expect(down[8]!.lit).toBe(0);
+    expect(down[2]!.lit).toBeGreaterThan(0.3);
+    view.root.position.add(new Vector3(12, 3, 0));
+    const up = run(120, {});
+    for (let i = 1; i < up.length; i++) {
+      expect(up[i]!.lit).toBeGreaterThanOrEqual(up[i - 1]!.lit);
+      if (up[i]!.lit > 0) expect(up[i]!.high, `at ${i}`).toBeGreaterThan(1.4);
+    }
+    expect(up.at(-1)!.lit).toBe(1);
+  });
+});

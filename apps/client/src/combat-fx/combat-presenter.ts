@@ -760,6 +760,8 @@ export class CombatPresenter {
     const at = this.hitPoint(target, event.hitLocation, attacker);
     this.over = this.overOwn(target, at);
     this.blowDirection(target, attacker, dir);
+    // (Whoever is struck down falls that way, #326.)
+    if (!event.blocked) target.root.userData.blow = { x: dir.x, z: dir.z };
     const severity = hitSeverity(e.amount, target.healthMax);
     const fb = this.options.feedback;
     if (event.blocked) {

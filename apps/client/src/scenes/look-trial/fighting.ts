@@ -2,7 +2,11 @@ import type { Object3D } from 'three';
 
 /** What of a character says it is fighting (a `CharacterView`; `swinging` once #310 is in). */
 interface Fighter {
-  readonly combatLayer: { readonly weight: number; readonly clip?: string | null };
+  readonly combatLayer: {
+    readonly weight: number;
+    readonly clip?: string | null;
+    readonly time?: number;
+  };
   readonly swinging?: boolean;
 }
 
@@ -26,6 +30,18 @@ export function felled(model: Object3D): boolean {
   const root = model.parent?.parent;
   const layer = root ? views.get(root)?.()?.combatLayer : undefined;
   return layer?.clip === 'defeated';
+}
+
+/** How long ago a model's character was struck down (seconds, by its own clock), or under 0. */
+export function fallen(model: Object3D): number {
+  const root = model.parent?.parent;
+  const layer = root ? views.get(root)?.()?.combatLayer : undefined;
+  return layer?.clip === 'defeated' ? (layer.time ?? 0) : -1;
+}
+
+/** Which way the last blow on a model's character went, in the world; none is known: null. */
+export function blowOn(model: Object3D): { x: number; z: number } | null {
+  return (model.parent?.parent?.userData.blow as { x: number; z: number } | undefined) ?? null;
 }
 
 /** Whether it rolls or lies: posed over level ground, with no foot to stand it on the real one. */
