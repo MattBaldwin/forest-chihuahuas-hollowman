@@ -39,11 +39,15 @@ interface Frame {
   controls: { id: string; box: Rect }[];
 }
 
-/** A second of frames: the disc's drawn box, where it is, and every shown control's box. */
-async function frames(page: Page) {
+/**
+ * `count` frames (60 by default, a second on a phone): the disc's drawn box, where it is, and
+ * every shown control's box.
+ */
+async function frames(page: Page, count = 60) {
   return page.evaluate(
-    () =>
+    (n) =>
       new Promise<Frame[]>((done) => {
+
         const box = (r: DOMRect) => ({
           left: r.left,
           top: r.top,
@@ -98,13 +102,17 @@ async function frames(page: Page) {
                 box: box(el.getBoundingClientRect()),
               })),
           });
-          if (out.length >= 60) done(out);
+          if (out.length >= n) done(out);
           else requestAnimationFrame(step);
         };
         requestAnimationFrame(step);
       }),
+    count,
   );
 }
+
+/** Frames sampled at each step of the turn (CHECK 4: a third of the second it took). */
+const TURN_FRAMES = 20;
 
 const overlap = (a: Rect, b: Rect) =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -163,7 +171,10 @@ for (const [name, device] of [
           await touch(cdp, 'touchEnd', 0, 0);
         }
         await page.waitForTimeout(250);
-        for (const [i, f] of (await frames(page)).entries()) {
+        // CHECK 4 (the supervisor): 20 frames a turn, not 60. On a software renderer a frame
+        // takes about 0.3 s, and 9 turns of 60 ran past the 240 s limit; 20 still span the
+        // disc's 150 ms ease many times over.
+        for (const [i, f] of (await frames(page, TURN_FRAMES)).entries()) {
           if (f.mode === 'ground') {
             // Close by: the ring on the ground, and no disc or arrow at all.
             grounds++;
@@ -217,8 +228,8 @@ for (const [name, device] of [
         `${name}: stems ≤150 px ${stems.upTo150}, 150-300 px ${stems.upTo300}; longest ${stems.longest.toFixed(1)} px`,
       );
       // The teen goes down at the player's feet: the ground ring while their body is in view.
-      expect(grounds, 'the ground ring was drawn').toBeGreaterThan(30);
-      expect(grounds + seen, 'the marker was drawn').toBeGreaterThan(60);
+      expect(grounds, 'the ground ring was drawn').toBeGreaterThan(10);
+      expect(grounds + seen, 'the marker was drawn').toBeGreaterThan(20);
       // Upright, the teen at the player's feet never leaves a tall view, so the edge is not
       // reached every run; sideways it is (and its placement is unit-tested in comms.test.tsx).
     } finally {

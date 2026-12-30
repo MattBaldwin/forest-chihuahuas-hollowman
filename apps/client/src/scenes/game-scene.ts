@@ -96,6 +96,7 @@ import { gameContent } from '../content';
 import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
+import type { TargetBounds } from './gathering/interaction-targets';
 import { resetCraftingState } from '../state/crafting-store';
 import { createWorldItemModels } from './gathering/world-item-models';
 import {
@@ -130,6 +131,7 @@ import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, type TagKind } from '../camera/tag-place';
+import { downedTagAim } from '../camera/downed-aim';
 import {
   setPlayerBox,
   setTagSpot,
@@ -273,6 +275,41 @@ export function createGameScene({
   const outlined = new Set<number>();
   let downedPink: Color | null = null;
   const chestAt = new Vector3();
+  /** Where a downed body's chest is drawn, on the ground under it; null with no body drawn. */
+  const downedChest = (id: number): { x: number; y: number; z: number } | null => {
+    const chest = views.get(id)?.character?.body.getObjectByName('Chest');
+    if (!chest) return null;
+    chest.getWorldPosition(chestAt);
+    const y = groundAt(chestAt.x, chestAt.z);
+    return { x: chestAt.x, y: Number.isFinite(y) ? y : chestAt.y, z: chestAt.z };
+  };
+  // A revive prompt's target, moved onto the drawn chest (#397 must 1), and its covers.
+  const downedBounds: TargetBounds = { x: 0, y: 0, z: 0, radius: 0, height: 0 };
+  const chestScreen = new Vector3();
+  const standBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
+  const standRects: ScreenRect[] = [];
+  /** The characters standing (not the local player, not the downed), as drawn on screen. */
+  const standingOnScreen = (width: number, height: number): ScreenRect[] => {
+    const { localEntityId, entities } = gameStore.getState();
+    const out: ScreenRect[] = [];
+    let i = 0;
+    for (const [key, e] of Object.entries(entities)) {
+      const id = Number(key);
+      if (id === localEntityId || e.player?.downed) continue;
+      if (e.combat && e.combat.health <= 0) continue;
+      const at = views.get(id)?.root.position;
+      if (!at) continue;
+      standBounds.x = at.x;
+      standBounds.y = at.y;
+      standBounds.z = at.z;
+      const rect = (standRects[i] ??= { left: 0, top: 0, right: 0, bottom: 0 });
+      if (projectBounds(standBounds, camera.camera, width, height, rect)) {
+        out.push(rect);
+        i++;
+      }
+    }
+    return out;
+  };
   const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   // The target's ring on screen (its centre on the ground), for the tag's tail (#296 round 6).
   const ringScratch = new Vector3();
@@ -450,7 +487,31 @@ export function createGameScene({
     setUseOutOfView(false);
     setFightQuiet(false);
     useViewHold.reset();
-    const bounds = gathering?.targetBounds() ?? null;
+    let bounds = gathering?.targetBounds() ?? null;
+    // A downed teammate (#397 must 1): the card points at the body as drawn, its chest; with the
+    // chest cut off by the edge or covered by someone standing, Use names them, with no tail.
+    let downedUnseen = false;
+    const aimed = interactionStore.getState().prompt?.target ?? null;
+    if (bounds && aimed?.kind === 'DOWNED_PLAYER') {
+      const chest = downedChest(aimed.id);
+      if (chest) {
+        Object.assign(downedBounds, bounds, {
+          x: chest.x,
+          y: chest.y,
+          z: chest.z,
+          shape: undefined,
+        });
+        bounds = downedBounds;
+        chestScreen.set(chest.x, chest.y + 0.25, chest.z).project(camera.camera);
+      }
+      const onScreen =
+        chest && chestScreen.z <= 1
+          ? { x: (chestScreen.x + 1) * 0.5 * width, y: (1 - chestScreen.y) * 0.5 * height }
+          : null;
+      downedUnseen =
+        downedTagAim(onScreen, width, height, [player, ...standingOnScreen(width, height)]) ===
+        'ON_USE';
+    }
     const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);
     const layout = {
       width,
@@ -479,7 +540,7 @@ export function createGameScene({
     // A character the camera has faded (#397): Use names them, no tag over the see-through body.
     // A craft's id names its job, not an entity.
     const body = target && target.kind !== 'CRAFT' ? views.get(target.id)?.character : undefined;
-    const shown = tagForSeen(held, ringDrawn, (body?.opacity ?? 1) < SEEN_OPACITY);
+    const shown = tagForSeen(held, ringDrawn, (body?.opacity ?? 1) < SEEN_OPACITY || downedUnseen);
     setTagSpot(shown.spot, shown.nameOnUse);
     // The name on Use with its thing out of the picture: which way it lies (must 8).
     setUseWhere(
@@ -1088,13 +1149,7 @@ export function createGameScene({
       const paint = (hex: string) => sceneColorForScreen(hex, look0.look.post);
       downedPink = paint(DOWNED_COLOR);
       downedRings = new DownedGroundRings(scene, { groundAt, paint, color: DOWNED_COLOR });
-      pings?.setAnchor((id) => {
-        const chest = views.get(id)?.character?.body.getObjectByName('Chest');
-        if (!chest) return null;
-        chest.getWorldPosition(chestAt);
-        const y = groundAt(chestAt.x, chestAt.z);
-        return { x: chestAt.x, y: Number.isFinite(y) ? y : chestAt.y, z: chestAt.z };
-      });
+      pings?.setAnchor(downedChest);
       // A body faded below half (a revivable one rests at 0.88) is not ringed or outlined
       // (#397 blind review): a glass outline alone, or a ring round empty ground, reads as a bug.
       pings?.setSeen((id) => (views.get(id)?.character?.opacity ?? 1) >= SEEN_OPACITY);
