@@ -45,6 +45,10 @@ export interface Stage {
   /** The target's: how hard a hit reads, and how long its pause is, goes by it. */
   health?: number;
   appearance?: Appearance;
+  /**
+   * The player's light, switched right after spawn: on, as these fights were made (the default), or off.
+   */
+  light?: boolean;
   weapon?: string | null;
   fps?: number;
   /** Blows turn to whoever is at hand, as they do for a thumb in the game (`touchMeleeAssist`). */
@@ -73,6 +77,7 @@ export async function fightStage(stage: Stage) {
     fps = 30,
     assist = false,
     simContent,
+    light = true,
     health = 1000,
   } = stage;
   const rigs = {
@@ -214,6 +219,7 @@ export async function fightStage(stage: Stage) {
   session.onEvents((e) => presenter.handle(e));
   session.enablePrediction((spawn) => new Predictor({ staticWorld: FLAT_GROUND }, spawn));
   await session.start();
+  transport.sendIntent({ type: 'TOGGLE_FLASHLIGHT', on: light });
   const input = new PlayerInput(
     Object.assign(new EventTarget(), {
       ownerDocument: Object.assign(new EventTarget(), { defaultView: new EventTarget() }),
