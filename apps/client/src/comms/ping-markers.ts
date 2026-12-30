@@ -118,6 +118,11 @@ const EDGE_CARD_GAP = 8;
  * it, the edge form).
  */
 export const RING_LIFT_MAX = 120;
+/**
+ * How far over a body's ground point a stem's disc starts at most, CSS px, before it rises clear
+ * of the controls: with the lift, its stem stays under 300 px (#397: 370 px close by, upright).
+ */
+export const BODY_RISE_MAX = 150;
 /** Room kept between a ring marker's disc and what it rises clear of, CSS px. */
 const LIFT_GAP = 6;
 /** Hysteresis: a lifted disc comes back down only once this much more room is clear, CSS px. */
@@ -988,11 +993,11 @@ export class PingMarkerLayer {
       bottom: height - inset.bottom,
     };
     const controls = this.edgeClear();
-    // Where the body is drawn: round its chest (the scene's anchor), else its ground point (#397
-    // must 3, by the fire: the box round the ground point lay half a metre off the drawn body,
-    // over the fire, and the arrow aimed there, away from the body beside it).
+    const body = bodyBox(camera, ping, width, height);
+    // The body as drawn: its chest (the scene's anchor). An edge disc aims at it while it is in
+    // the frame (#397 must 3, by the fire: aimed at the middle of the box round the ground point,
+    // half a metre off the drawn body, the tip pointed at the fire, away from the body).
     const chest = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? null;
-    const body = bodyBox(camera, chest ?? ping, width, height);
     let mode = ringMode(metres, body, view, controls, m.mode === 'ground');
     if (mode === 'ground' && ping.entityId !== null && !this.seen(ping.entityId)) mode = 'stem';
     // Close by but cut off at the frame's side (#397 blind review, rule 5: a teammate 1 m away,
@@ -1012,20 +1017,7 @@ export class PingMarkerLayer {
     const people = this.peopleBoxes(camera, width, height);
     if (mode === 'stem' && body) {
       if (
-        !this.placeStem(
-          m,
-          ping,
-          body,
-          me,
-          controls,
-          placed,
-          camera,
-          now,
-          width,
-          height,
-          chest,
-          people,
-        )
+        !this.placeStem(m, ping, body, me, controls, placed, camera, now, width, height, people)
       ) {
         mode = 'edge';
       }
@@ -1089,16 +1081,11 @@ export class PingMarkerLayer {
     now: number,
     width: number,
     height: number,
-    chest: Vec3 | null = null,
     people: readonly ScreenBox[] = [],
   ): boolean {
-    // The foot on the body as drawn: its chest (the scene's anchor), else its ground point (#397:
-    // ended at the ground point under a disc above the box's far corners, a stem 370 px long
-    // close by, upright).
-    const c = this.chestOnScreen(camera, chest, width, height);
     ground.set(ping.x, ping.y, ping.z).project(camera);
-    const fx = c ? c.x : (ground.x + 1) * 0.5 * width;
-    const fy = c ? c.y : (1 - ground.y) * 0.5 * height;
+    const fx = (ground.x + 1) * 0.5 * width;
+    const fy = (1 - ground.y) * 0.5 * height;
     // #296 round 11: the foot never lands on the local player. Round 12 blind review: moved
     // aside, it stood on empty ground and named nothing. With the teammate behind the player,
     // the disc stands beside the player instead, with no stem or foot, its arrow aimed at where
@@ -1116,8 +1103,15 @@ export class PingMarkerLayer {
     m.side = 0;
     this.setBehind(m, false);
     // The disc starts clear above the body (never on it), then rises clear of everything else.
-    const base = Math.min(fy, body.top) - LIFT_GAP - RING_RADIUS - RING_STEM_MIN;
-    const keepOff = [...controls, body, ...(me ? [me] : []), ...placed, ...people];
+    // Close by, the box's far corners stand high over the ground point (#397: a stem 370 px long,
+    // upright): it starts no higher than BODY_RISE_MAX over it.
+    const base =
+      fy -
+      Math.min(Math.max(0, fy - body.top), BODY_RISE_MAX) -
+      LIFT_GAP -
+      RING_RADIUS -
+      RING_STEM_MIN;
+    const keepOff = [...controls, body, ...(me ? [me] : []), ...placed];
     const was = m.liftTo > 0;
     const need = liftClear(
       fx,

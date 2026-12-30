@@ -252,9 +252,8 @@ describe('a downed teammate marker (#296 round 12)', () => {
       );
       // Clear above the body, never on it.
       expect(d.y + RING_RADIUS).toBeLessThan(top);
-      // The stem reaches the body as drawn: its chest (#397: to the ground point, close by, a
-      // stem 370 px long).
-      const foot = screen(camera, phone.w, phone.h, mate.x + 0.3, BODY_HEIGHT / 2, mate.z);
+      // The stem reaches the body's ground point.
+      const foot = screen(camera, phone.w, phone.h, mate.x, 0, mate.z);
       expect(RING_RADIUS + stemOf(m)).toBeCloseTo(foot.y - d.y, 0);
       expect(Math.abs(d.x - foot.x)).toBeLessThan(1);
     });
@@ -298,20 +297,23 @@ describe('a downed teammate marker (#296 round 12)', () => {
           };
           for (const c of phone.controls) expect(overlap(room, c), `${where} room`).toBe(false);
           const angle = arrowAngle(m);
-          // The body as drawn: round its chest (the scene's anchor, #397 must 3).
-          const cx = mate.x + 0.3;
-          const centre = screen(camera, phone.w, phone.h, cx, BODY_HEIGHT / 2, mate.z);
+          const centre = screen(camera, phone.w, phone.h, mate.x, BODY_HEIGHT / 2, mate.z);
+          // The chest as drawn (the scene's anchor): aimed at while it is in the frame (#397 must 3).
+          const chest = screen(camera, phone.w, phone.h, mate.x + 0.3, BODY_HEIGHT / 2, mate.z);
+          const chestIn =
+            chest.front && chest.x >= 0 && chest.x <= phone.w && chest.y >= 0 && chest.y <= phone.h;
           if (centre.front) {
             // In front of the camera (off screen): the line from the disc along the arrow passes
             // within half a body width of the body's own place on screen.
-            const l = screen(camera, phone.w, phone.h, cx - BODY_HALF, BODY_HEIGHT / 2, mate.z);
-            const r = screen(camera, phone.w, phone.h, cx + BODY_HALF, BODY_HEIGHT / 2, mate.z);
+            const l = screen(camera, phone.w, phone.h, mate.x - BODY_HALF, BODY_HEIGHT / 2, mate.z);
+            const r = screen(camera, phone.w, phone.h, mate.x + BODY_HALF, BODY_HEIGHT / 2, mate.z);
             const halfWidth = Math.max(4, Math.abs(r.x - l.x) / 2);
             // Cut off at the frame's side with part of it in the frame, it is aimed at that part
             // (#397 blind review, 15 by the fire): the middle of what is in the frame.
-            const box = bodyBox(camera, { x: cx, y: 0, z: mate.z }, phone.w, phone.h);
+            const box = bodyBox(camera, { x: mate.x, y: 0, z: mate.z }, phone.w, phone.h);
             let [tx, ty] = [centre.x, centre.y];
-            if (box) {
+            if (chestIn) [tx, ty] = [chest.x, chest.y];
+            else if (box) {
               const [mx, my] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
               const part = {
                 left: Math.max(box.left, 0),
@@ -458,11 +460,8 @@ describe('a downed teammate marker (#296 round 12)', () => {
     const half = Math.max(18, (feet.y - head.y) * 0.3);
     const d = xy(m);
     expect(d.x - RING_RADIUS >= feet.x + half || d.x + RING_RADIUS <= feet.x - half).toBe(true);
-    // Aimed at the body as drawn: its chest (the scene's anchor), not the ground point (#397
-    // must 3, by the fire: aimed at the ground point, the arrow pointed away from the body).
     const a = arrowAngle(m);
-    const chest = screen(camera, phone.w, phone.h, mate.x + 0.3, BODY_HEIGHT / 2, mate.z);
-    const want = Math.atan2(chest.y - d.y, chest.x - d.x);
+    const want = Math.atan2(foot.y - d.y, foot.x - d.x);
     expect(Math.abs(Math.atan2(Math.sin(a - want), Math.cos(a - want)))).toBeLessThan(0.01);
     // A Hollowed behind the body (farther than it) changes nothing: the stem again.
     layer.standing = () => [{ x: 0, y: 0, z: -60 }];
