@@ -43,7 +43,7 @@ describe('look trial: trees the camera comes up to, without `&shoulder=over`', (
     expect(left({ x: 3, y: 1, z: 1.2 })).toBe(1);
   });
 
-  it('bushes and young trees go whole when they cover the player from the waist up', () => {
+  it('young trees go whole when they cover the player from the waist up', () => {
     const left = (side: number, top: number, eye = { x: 0, y: 2.2, z: 3 }) => {
       const o = new LastResort();
       o.cover(side, 0, 0.8, top);
@@ -117,5 +117,48 @@ describe('look trial: trees the camera comes up to, without `&shoulder=over`', (
     expect([left(-0.68, null), left(0.5, null), left(0.5, 3.2)]).toEqual([0, 1, 0]);
     // A stump half way hides nobody.
     expect(left(0, null, 0.5)).toBe(1);
+  });
+
+  it('a bush only opens before the player and keeps its shadow; it goes when the lens is in it', () => {
+    const left = (side: number, eye = { x: 0, y: 2.2, z: 3 }) => {
+      const o = new LastResort();
+      o.bush(side, 0, 0.8, 1.6);
+      const out = slots();
+      o.update(eye, 0, out, { x: 0, y: 1.1, z: -1.5 });
+      const i = out.findIndex((v) => Math.abs(v.x - side) < 1e-6 && v.y === 0);
+      return i < 0 ? null : [out[i]!.z, o.opened.get(i)];
+    };
+    expect(left(0)).toEqual([1, 1]);
+    expect(left(1.4)).toBeNull();
+    expect(left(0.5, { x: 0, y: 1.5, z: 0.3 })![0]).toBe(0);
+  });
+
+  it('a bush opens and closes over a set time, and is forgotten when it is whole', () => {
+    const o = new LastResort();
+    o.bush(0, 0, 0.8, 1.6);
+    const out = slots();
+    const open: number[] = [];
+    for (let i = 0; i < 150; i++) {
+      const x = -5 + (i * 3) / 30;
+      o.update({ x, y: 2.4, z: 2.5 }, i / 30, out, { x, y: 1.1, z: -2.5 });
+      const at = out.findIndex((v) => v.x === 0 && v.y === 0);
+      open.push(at < 0 ? 0 : o.opened.get(at)!);
+    }
+    expect(Math.max(...open)).toBe(1);
+    expect(open[0]).toBe(0);
+    expect(open.at(-1)).toBe(0);
+    for (let i = 1; i < open.length; i++)
+      expect(Math.abs(open[i]! - open[i - 1]!)).toBeLessThan(0.2);
+  });
+
+  it('a young tree goes when the player walks into its boughs, not when they stand before it', () => {
+    const left = (z: number) => {
+      const o = new LastResort();
+      o.cover(0, 0, 1.25, 3);
+      const out = slots();
+      o.update({ x: 0, y: 2.4, z: z + 4.5 }, 0, out, { x: 0, y: 1.1, z });
+      return Math.min(...out.map((v) => v.z));
+    };
+    expect([left(1.3), left(0.9), left(0.6)]).toEqual([1, 1, 0]);
   });
 });

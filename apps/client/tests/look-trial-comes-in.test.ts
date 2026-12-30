@@ -53,7 +53,7 @@ const make = () => {
 };
 const none = null as unknown as CameraCollider;
 
-it('comes in for what stands in the way, and lets go what is at the lens, as it always did', () => {
+it('comes in for what stands in the way, and lets go what is at the lens, as before or a moment sooner', () => {
   const trial = make();
   const { slabs, resort } = trial as unknown as {
     slabs: (Spot & { h: number; w: number; d: number })[];
@@ -117,27 +117,32 @@ it('comes in for what stands in the way, and lets go what is at the lens, as it 
       [x, z].map((v) => round4(Math.fround(v))).join(),
     ),
   );
-  const others = (open: Run['open']) =>
-    Object.entries(open)
-      .map(([i, list]) => [
+  const others = (open: Run['open']): Run['open'] =>
+    Object.fromEntries(
+      Object.entries(open).map(([i, list]) => [
         i,
-        list.filter(
-          (v) =>
-            !own.has(
-              v
-                .slice(0, 2)
-                .map((n) => round4(Math.fround(n)))
-                .join(),
-            ),
-        ),
-      ])
-      .filter(([, list]) => list!.length);
+        list.filter(([x, z]) => !own.has([x!, z!].map((n) => round4(Math.fround(n))).join())),
+      ]),
+    );
   for (const [name, run] of Object.entries(runs)) {
     let off = 0;
     run.eye.forEach((e, i) =>
       e.forEach((v, k) => (off = Math.max(off, Math.abs(v - was[name]!.eye[i]![k]!)))),
     );
-    expect(others(run.open), name).toEqual(others(was[name]!.open));
+    // The same things go, up to a moment sooner (`AHEAD`), and never come back sooner.
+    const now = others(run.open);
+    const then = others(was[name]!.open);
+    for (const [i, list] of Object.entries(then))
+      for (const [x, z, keep] of list)
+        expect(now[+i]?.find((v) => v[0] === x && v[1] === z)?.[2], `${name} ${i}`).toBeLessThan(
+          keep! + 1e-3,
+        );
+    for (const [i, list] of Object.entries(now))
+      for (const [x, z] of list) {
+        const soon = Array.from({ length: 9 }, (_, k) => +i + k);
+        const went = soon.some((f) => then[f]?.some((v) => v[0] === x && v[1] === z));
+        expect(went || soon.at(-1)! >= routes[name]!.length, `${name} ${i}: ${x}, ${z}`).toBe(true);
+      }
     // The torn rucksack on its stake is 1 to 3 cm smaller than it was, all round.
     expect(off, `${name}: how far the camera is from where it was (m)`).toBeLessThan(
       name.endsWith(' 1 x 1 x 2') ? 0.11 : 1e-3,

@@ -1387,7 +1387,7 @@ export class LookTrial {
     split(outside(bushes, 1.05), 2).forEach((some, i) => {
       const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i)];
       for (const p of at)
-        this.resort.cover(p.x, p.z, 0.8 * p.size, drawnHeight(p.x, p.z) + 1.1 * p.size);
+        this.resort.bush(p.x, p.z, 0.8 * p.size, drawnHeight(p.x, p.z) + 1.1 * p.size);
       const bush = (d: Detail) =>
         shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
       this.scatter(leaves, this.levels(bush, [9, 15, 80]), at, {
@@ -1746,7 +1746,7 @@ export class LookTrial {
         !this.trunks.some((t) => t.x === v.x && t.z === v.y)
       )
         return;
-      seen.push({ x: v.x, z: v.y, keep: v.z });
+      seen.push({ x: v.x, z: v.y, keep: v.z, open: this.resort.opened.get(i) });
       v.z = 0;
     });
     return seen;

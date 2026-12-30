@@ -16,7 +16,7 @@ import {
   SrcAlphaFactor,
   ZeroFactor,
 } from 'three';
-import { GONE_SWAP } from './material';
+import { GONE_SWAP, OPEN_STEPS } from './material';
 import type { Scatter } from './scatter';
 
 /** Over everything solid, the sky too (10), and under what is see-through by itself. */
@@ -32,6 +32,8 @@ export interface Seen {
   x: number;
   z: number;
   keep: number;
+  /** How far it is open before the player (0..1), the rest of it whole; only what can be has it. */
+  open?: number;
 }
 
 /** One model drawn twice: only its depth, then its colour where that depth is. */
@@ -89,6 +91,21 @@ export class Through {
           // to go gently: bright canvas shows through dark leaves early.
           color.userData.keep =
             1 - (1 - smooth(Math.max(0, (s.keep - SOONER) / (1 - SOONER)))) ** 1.4;
+          const parts = !color.userData.outline && s.open !== undefined;
+          color.userData.parts = parts;
+          // Whole numbers for how far it is open, and what comes after, from a quarter to three, for
+          // how much is gone: at a whole number itself each pixel would round its own way.
+          if (!color.userData.outline)
+            gone(
+              color,
+              parts
+                ? GONE_SWAP +
+                    (Math.round(s.open! * (OPEN_STEPS - 1)) +
+                      0.25 +
+                      0.5 * (1 - (color.userData.keep as number))) /
+                      OPEN_STEPS
+                : 0,
+            );
           // With nothing left it must not draw at all: three.js takes a share of 0 for sent already,
           // and the leaves would show with whatever share the last one drawn had.
           color.visible = there && (!!color.userData.outline || color.userData.keep > 0);
@@ -149,9 +166,10 @@ export class Through {
       m.depthFunc = LessEqualDepth;
     };
     color.onBeforeRender = () => {
+      const own = outline || color.userData.parts;
       m.blending = CustomBlending;
-      m.blendSrc = outline ? SrcAlphaFactor : ConstantAlphaFactor;
-      m.blendDst = outline ? OneMinusSrcAlphaFactor : OneMinusConstantAlphaFactor;
+      m.blendSrc = own ? SrcAlphaFactor : ConstantAlphaFactor;
+      m.blendDst = own ? OneMinusSrcAlphaFactor : OneMinusConstantAlphaFactor;
       m.blendAlpha = color.userData.keep as number;
       m.colorWrite = true;
       // Its depth has the leaves' edges already.
