@@ -121,8 +121,13 @@ export const RING_LIFT_MAX = 120;
 /**
  * How far over a body's ground point a stem's disc starts at most, CSS px, before it rises clear
  * of the controls: with the lift, its stem stays under 300 px (#397: 370 px close by, upright).
+ * With no lift the stem is then at most `STEM_SHORT` (126 + `LIFT_GAP` + `RING_STEM_MIN`): the
+ * body's box stood more than 150 px over its ground point close by, its far corners mostly empty
+ * ground, and the stem reached 174 px on the upright turn with nothing in its way.
  */
-export const BODY_RISE_MAX = 150;
+export const BODY_RISE_MAX = 126;
+/** Half the box kept clear round a downed body's drawn chest by a stem's disc, CSS px. */
+const CHEST_CLEAR = 14;
 /**
  * The longest stem in the ordinary case, CSS px (#397, the supervisor: 300 px is over a third of
  * an upright screen and reads as a line across the picture). Past it, a nearer spot is tried
@@ -1030,7 +1035,20 @@ export class PingMarkerLayer {
     const people = this.peopleBoxes(camera, width, height);
     if (mode === 'stem' && body) {
       if (
-        !this.placeStem(m, ping, body, me, controls, placed, camera, now, width, height, people)
+        !this.placeStem(
+          m,
+          ping,
+          body,
+          me,
+          controls,
+          placed,
+          camera,
+          now,
+          width,
+          height,
+          people,
+          chest,
+        )
       ) {
         mode = 'edge';
       }
@@ -1095,10 +1113,12 @@ export class PingMarkerLayer {
     width: number,
     height: number,
     people: readonly ScreenBox[] = [],
+    chest: Vec3 | null = null,
   ): boolean {
     ground.set(ping.x, ping.y, ping.z).project(camera);
     const fx = (ground.x + 1) * 0.5 * width;
     const fy = (1 - ground.y) * 0.5 * height;
+    const c = this.chestOnScreen(camera, chest, width, height);
     // #296 round 11: the foot never lands on the local player. Round 12 blind review: moved
     // aside, it stood on empty ground and named nothing. With the teammate behind the player,
     // the disc stands beside the player instead, with no stem or foot, its arrow aimed at where
@@ -1122,7 +1142,18 @@ export class PingMarkerLayer {
       LIFT_GAP -
       RING_RADIUS -
       RING_STEM_MIN;
-    const keepOff = [...controls, body, ...(me ? [me] : []), ...placed];
+    // The body as drawn: its box no higher than the disc's start (above it the box is mostly its
+    // far corners), and the chest wherever it is drawn.
+    const drawn: ScreenBox[] = [{ ...body, top: Math.max(body.top, fy - BODY_RISE_MAX) }];
+    if (c) {
+      drawn.push({
+        left: c.x - CHEST_CLEAR,
+        right: c.x + CHEST_CLEAR,
+        top: c.y - CHEST_CLEAR,
+        bottom: c.y + CHEST_CLEAR,
+      });
+    }
+    const keepOff = [...controls, ...drawn, ...(me ? [me] : []), ...placed];
     const was = m.liftTo > 0;
     const gap = LIFT_GAP + (was ? LIFT_HOLD : 0);
     const needAt = (x: number) => liftClear(x, base, RING_RADIUS, keepOff, gap, RING_LIFT_MAX);
