@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   EnemyOpening,
+  FALLEN_FLOOR,
   TEAMMATE_FLOOR,
   easeOpacity,
   playerInSight,
@@ -27,6 +28,40 @@ describe('teammates in the way of the view (#310)', () => {
     expect(at(1.2, 0)).toBe(1);
     expect(at(-1, -1.5)).toBe(1);
     expect(at(0.3, -2)).toBe(1);
+  });
+  // The camera at its usual tilt: phone sideways, upright, and in a fight, upright.
+  const EYES = {
+    sideways: { x: 0.5, y: 2.2, z: 3.4 },
+    upright: { x: 0, y: 2.6, z: 4 },
+    'upright, in a fight': { x: 0.4, y: 2.9, z: 3.8 },
+  };
+  it.each(Object.entries(EYES))(
+    'lying there, are whole on every side of the player: %s',
+    (_, from) => {
+      for (const fight of [false, true])
+        for (const away of [0.6, 1, 1.6])
+          for (let a = 0; a < 8; a++) {
+            const [x, z] = [Math.sin((a * Math.PI) / 4) * away, Math.cos((a * Math.PI) / 4) * away];
+            expect(teammateOpacity({ x, y: 0, z }, from, player, fight, true), `${x} ${z}`).toBe(1);
+          }
+      // (Standing there, before the player, they fade as ever.)
+      expect(teammateOpacity({ x: 0.1, y: 0, z: 1.6 }, from, player, true)).toBeLessThan(0.3);
+    },
+  );
+  it('lying there, never go under what can be found and revived, wherever the camera is', () => {
+    // What the downed treatment leaves of a body that can still be revived (`combat-presenter`).
+    const REVIVABLE = 0.88;
+    let least = 1;
+    for (const y of [0.4, 1, 2.2])
+      for (let x = -4; x <= 4; x += 0.25)
+        for (let z = -3; z <= 5; z += 0.25)
+          least = Math.min(
+            least,
+            teammateOpacity({ x, y: 0, z }, { ...eye, y }, player, true, true),
+          );
+    // Right at a lens near the ground they do give way a little.
+    expect(least).toBeCloseTo(FALLEN_FLOOR, 2);
+    expect(least * REVIVABLE).toBeGreaterThanOrEqual(0.7);
   });
   it('come and go smoothly, and end exactly solid', () => {
     let o = 1;
