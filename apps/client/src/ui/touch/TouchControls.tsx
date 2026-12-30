@@ -220,6 +220,7 @@ export function TouchOverlay() {
   useEffect(() => tired.current.afford(cant), [cant]);
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
+  const promptForm = useInteractionState((s) => s.prompt?.nodeForm);
   const promptName = useInteractionState((s) => s.prompt?.name ?? null);
   // Something in the main hand (#397: with nothing, Attack shows a fist).
   const mainHand = useGameState((s) => Boolean(s.equipment?.MAIN_HAND));
@@ -461,7 +462,8 @@ export function TouchOverlay() {
         // something is in reach, its quiet state when nothing is.
         const ready = use && (channeling || promptVerb !== null);
         const label = use && channeling ? 'Stop' : use && promptVerb ? promptVerb : def.label;
-        const icon = use && promptVerb ? useIcon(promptKind) : handIcon(def.icon, mainHand);
+        const icon =
+          use && promptVerb ? useIcon(promptKind, promptForm) : handIcon(def.icon, mainHand);
         return (
           <div
             key={def.id}

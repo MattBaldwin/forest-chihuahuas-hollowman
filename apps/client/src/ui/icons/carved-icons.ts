@@ -24,6 +24,8 @@ export type CarvedName =
   | 'gather'
   | 'search'
   | 'pickUp'
+  | 'feed'
+  | 'strip'
   | 'chat'
   | 'map'
   | 'pack'
@@ -357,6 +359,43 @@ function build(): Record<CarvedName, Carving> {
     ],
   };
 
+  // Feed (#397 blind review of 2ec8df25: FEED and USE shared the open hand): a split log laid
+  // across a flame, its tip flicked to one side, a smaller tongue beside it; the log's end grain
+  // cut in.
+  // prettier-ignore
+  const feed: Carving = {
+    body: [
+      // The flame: a teardrop whose tip leans right.
+      [...ell(11.4, 10, 4.8, 4, 0, 180, 8), [6.8, 8.6], [8.4, 5.4], [11.6, 2.4], [13.8, 0.8], [13.6, 3.4], [15.6, 6], [16.2, 8.6]],
+      // A small tongue on the left.
+      P(4.4, 8.2, 6.4, 10.4, 6.8, 13.2, 3.6, 13.2, 3.2, 10.8),
+      // The log, across the flame's foot.
+      P(2, 14.8, 21.4, 14.8, 22.6, 18.4, 21.4, 22, 2, 22, 1, 18.4),
+    ],
+    cuts: [
+      // The flame's bright heart.
+      [...ell(11.6, 10.6, 1.6, 2.2, 0, 360, 8)].reverse(),
+      [...ell(19.2, 18.4, 1.6, 2, 0, 360, 8)],
+      slit(4, 17.2, 14.6, 17.2, 0.7),
+    ],
+  };
+
+  // Strip (#397 blind review of 2ec8df25: STRIP and GATHER shared the twig): a reed with its
+  // brown head, a strip of fibre peeled from its stalk and curling away.
+  // prettier-ignore
+  const strip: Carving = {
+    body: [
+      taper([[8.6, 23.2], [9, 15], [9.4, 9]], 3.6, 2.8),
+      // The head: a fat capsule.
+      [...ell(9.6, 6.2, 3, 5.4, 0, 360, 14)],
+      // The tip above it.
+      taper([[9.6, 1.4], [9.6, 0.6]], 1.4, 0.6),
+      // The peeled strip: from the stalk's middle, out and down to the right.
+      taper([[10, 12.4], [14.2, 13], [18, 16], [20.4, 21.4]], 3, 1.6),
+    ],
+    cuts: [slit(8.4, 3.6, 8.4, 8.6, 0.8)],
+  };
+
   // Use: an open hand, reaching.
   const interact: Carving = {
     body: xfAll(hand(), { r: 24, tx: 1.8, ty: 0.4 }),
@@ -564,6 +603,8 @@ function build(): Record<CarvedName, Carving> {
     gather,
     search,
     pickUp,
+    feed,
+    strip,
     chat,
     map,
     pack,
@@ -634,8 +675,10 @@ const NAMES: readonly CarvedName[] = [
   'chat',
   'map',
   'pack',
-  // Last, so the glyphs before it keep their facets.
+  // Last, so the glyphs before them keep their facets.
   'fist',
+  'feed',
+  'strip',
 ];
 
 function compile(): Record<CarvedName, string> {

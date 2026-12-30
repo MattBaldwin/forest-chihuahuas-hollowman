@@ -463,6 +463,7 @@ export class InteractionTargets {
     if (!prompt) {
       prompt = {
         target: { kind: 'RESOURCE_NODE', id },
+        nodeForm: def.form,
         verb: resolveText(def.verb),
         name: resolveText(def.name),
         ...(missingTool ? { missingTool } : {}),

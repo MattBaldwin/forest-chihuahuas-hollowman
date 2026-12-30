@@ -40,6 +40,11 @@ export interface PromptTarget {
    * and `RELIGHT_FIRE`); or, with `refuse`, says why it can't (no fuel carried) and sends nothing.
    */
   act?: { intent: Intent } | { refuse: string };
+  /**
+   * A resource node's form (`RESOURCE_NODE_FORMS`), for Use's glyph (#397 blind review of
+   * 2ec8df25: STRIP and GATHER shared the twig). Unset for anything else.
+   */
+  nodeForm?: string;
   /** "Gather", "Chop", "Pick up". */
   verb: string;
   /** "Deadfall Pile". */
