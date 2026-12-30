@@ -468,3 +468,9 @@
 .marker[data-layout='ring'][data-named='true'][data-edge='true'][data-far='true'] .name {
   display: inline;
 }
+
+/* On the ground ring (#397: no gap between REVIVE's reach and the stem form), only the name, over
+   the lying body; the disc, stem and arrow stay hidden with the rest of the ground form. */
+.marker[data-mode='ground'][data-named='true'][data-name-over='true'] .label {
+  visibility: visible;
+}

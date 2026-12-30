@@ -37,6 +37,7 @@ interface Mate {
   ring: number;
   urgent?: boolean;
   whoBeyond?: number;
+  whoHidden?: boolean;
 }
 
 const downed = (m: Mate): MarkerEntry => ({
@@ -58,6 +59,7 @@ const downed = (m: Mate): MarkerEntry => ({
     ring: m.ring,
     urgent: m.urgent,
     ...(m.whoBeyond !== undefined ? { whoBeyond: m.whoBeyond } : {}),
+    ...(m.whoHidden !== undefined ? { whoHidden: m.whoHidden } : {}),
   },
 });
 
@@ -616,6 +618,23 @@ describe('a downed teammate marker (#296 round 12)', () => {
         const m = marker(3);
         expect(m.dataset.named).toBe('false');
         expect(nameOf(m)).not.toMatch(/Mate 3/);
+      }
+      // 2.7 m off to the side, in view: the ground ring, and the name over the lying body (no gap between
+      // REVIVE's reach and the stem form); while Use names them, the marker does not.
+      {
+        const mate = { id: 8, x: 1.0, z: -2.5, ring: 1, whoBeyond: REVIVE_REACH_M };
+        const { layer, camera, marker } = setup(phone, [mate]);
+        aim(camera, player, 0);
+        layer.update(camera, player, 0, phone.w, phone.h);
+        const m = marker(8);
+        expect(m.dataset.mode).toBe('ground');
+        expect(m.dataset.named).toBe('true');
+        expect(m.dataset.nameOver).toBe('true');
+        expect(nameOf(m)).toMatch(/Mate 8/);
+        (mate as Mate).whoHidden = true;
+        layer.update(camera, player, 1, phone.w, phone.h);
+        expect(m.dataset.named).toBe('false');
+        expect(m.dataset.nameOver).toBe('false');
       }
       // 15 m off in the grass, in view: the disc over the body names them, above it, clear.
       {

@@ -154,6 +154,8 @@ const LIFT_EASE_MS = 50;
 
 /** A ring marker's name above its disc: its bottom this far over the disc's middle, CSS px. */
 export const RING_NAME_OFFSET = 26;
+/** On the ground ring, the name's bottom this far over the lying body's drawn top, CSS px. */
+const NAME_BODY_GAP = 6;
 /** The least room a name is given where the page cannot measure it (tests), CSS px. */
 const NAME_MIN_HALF = 24;
 const NAME_MIN_HEIGHT = 18;
@@ -593,6 +595,11 @@ export interface MarkerLook {
    * on a control, a card or another disc (it then gives way). The ground ring has no words.
    */
   whoBeyond?: number;
+  /**
+   * Use names this teammate now (REVIVE, or reviving them): no name on the marker, so the
+   * button and the marker never both name them (#397, the supervisor: the hand-over at 1.85 m).
+   */
+  whoHidden?: boolean;
   /** A ring marker's time is short (`URGENT_SECONDS`): the ring turns red. */
   urgent?: boolean;
 }
@@ -766,6 +773,7 @@ export class PingMarkerLayer {
           width,
           height,
           placed,
+          look.whoHidden === true,
         );
         continue;
       }
@@ -1191,6 +1199,7 @@ export class PingMarkerLayer {
     width: number,
     height: number,
     placed: ScreenBox[],
+    whoHidden = false,
   ): void {
     const metres = player ? groundDistance(player, ping) : -1;
     // On screen means inside the safe area (round 12: sideways, a body under the home indicator
@@ -1224,7 +1233,7 @@ export class PingMarkerLayer {
     }
     const me = player ? this.playerBox(camera, player, width, height) : null;
     // Past REVIVE's reach, the name (#397): measured before placing, so its room is kept.
-    this.nameRing(m, metres >= 0 && m.ringWho !== '' && metres > m.whoBeyond);
+    this.nameRing(m, metres >= 0 && m.ringWho !== '' && metres > m.whoBeyond && !whoHidden);
     m.nameOver = false;
     const opacity = nearFade(ping.pingType, metres < 0 ? -1 : metres, true).toFixed(3);
     m.root.style.opacity = opacity;
@@ -1283,6 +1292,15 @@ export class PingMarkerLayer {
       }
       m.lift = 0;
       m.liftTo = 0;
+      // Past REVIVE's reach on the ground ring too (#397, the supervisor: no gap): the name over
+      // the lying body, where that spot is clear.
+      if (m.named && body) {
+        const x = (body.left + body.right) / 2;
+        const y = body.top - NAME_BODY_GAP + RING_NAME_OFFSET;
+        this.nameOverDisc(m, x, y, [...controls, ...(me ? [me] : []), ...people], placed, width);
+        if (m.nameOver)
+          m.root.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+      }
     } else if (m.groundLook !== null) {
       m.groundLook = null;
       delete m.root.dataset.ground;
