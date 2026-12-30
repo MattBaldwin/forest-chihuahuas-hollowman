@@ -10,11 +10,12 @@ import {
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
+  MeshDepthMaterial,
   PerspectiveCamera,
   Scene,
   type WebGLRenderer,
 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isSoftwareRenderer, sceneTextures, warmShaders } from '../src/engine/shader-warmup';
 
 /** A renderer stand-in: the warm-up only needs `compileAsync` and the program list. */
@@ -237,5 +238,58 @@ describe('warmShaders and shapes (#412)', () => {
     expect(state()).toEqual(before);
     expect(result.shapes).toBe(2 * 720_000 + 5 * 64);
     expect((await warmShaders(renderer, scene, camera, { target })).shapes).toBe(0);
+  });
+
+  it('draws one of each kind that throws a shadow, and empty lists, for its picture alone', async () => {
+    const scene = new Scene();
+    const [a, b] = [new MeshBasicMaterial(), new MeshBasicMaterial()];
+    const box = new BoxGeometry();
+    const caster = (material: MeshBasicMaterial) =>
+      Object.assign(new Mesh(box, material), { castShadow: true });
+    const [first, second, other] = [caster(a), caster(a), caster(b)];
+    const flat = new Mesh(box, a);
+    const empty = Object.assign(new InstancedMesh(box, a, 4), { castShadow: true, count: 0 });
+    const full = Object.assign(new InstancedMesh(box, b, 4), { castShadow: true, count: 2 });
+    const away = Object.assign(caster(a), { visible: false });
+    empty.visible = full.visible = false;
+    const all = [first, second, other, flat, empty, full, away];
+    scene.add(...all);
+    const state = () => all.map((o) => [o.visible, o.frustumCulled]);
+    // What it has to say before its shadow is still said.
+    const said = vi.fn();
+    other.onBeforeShadow = said;
+    const before = state();
+    let during: unknown[] = [];
+    let asked = 0;
+    type Shadow = Parameters<Mesh['onBeforeShadow']>;
+    await warmShaders(
+      fakeRenderer(() => {}),
+      scene,
+      new PerspectiveCamera(),
+      {
+        renderFrame: () => {
+          during = state();
+          const depth = new MeshDepthMaterial();
+          for (const o of [first, second, other])
+            o.onBeforeShadow(...([0, 0, 0, 0, 0, depth, null] as unknown as Shadow));
+          asked = depth.version;
+        },
+      },
+    );
+    expect(during).toEqual([
+      [true, false],
+      [true, true],
+      [true, false],
+      [true, true],
+      [true, false],
+      [false, true],
+      [false, true],
+    ]);
+    // The shared depth material is asked for its program anew, once for each kind.
+    expect(asked).toBe(2);
+    expect(said).toHaveBeenCalledOnce();
+    expect(other.onBeforeShadow).toBe(said);
+    expect(Object.hasOwn(first, 'onBeforeShadow')).toBe(false);
+    expect(state()).toEqual(before);
   });
 });
