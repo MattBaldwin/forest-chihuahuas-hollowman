@@ -83,8 +83,8 @@ export const LOADING_LIFE: Record<Orientation, LoadingLife> = {
     aspect: 1170 / 2532,
     // `round-3/tools/patches.py` finds the glass and cuts the patches.
     window: {
-      glass: [0.44729, 0.27857, 0.03362, 0.01869],
-      unlit: [0.4416, 0.27593, 0.04501, 0.02396],
+      glass: [0.44701, 0.27844, 0.03419, 0.01935],
+      unlit: [0.43846, 0.27449, 0.05128, 0.02725],
     },
     // Round the tower's roof, where the picture's own clouds are.
     clouds: { top: 0.16, height: 0.16 },

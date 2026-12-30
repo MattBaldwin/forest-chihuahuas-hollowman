@@ -34,6 +34,24 @@ const MAX_BYTES = 150 * 1024;
  */
 // SUPERSAMPLE=2 for a quicker render where a 9× read-back runs past the shot's time limit.
 const SUPERSAMPLE = Number(process.env.SUPERSAMPLE ?? 3);
+/**
+ * The raw pictures' pixel ratio, from the sizes logged beside them: the grade averages down by
+ * this over 3 whatever SUPERSAMPLE says now (#388 round 3 graded a 9× raw picture with
+ * SUPERSAMPLE=2: the upright picture came out 1755 wide, not 1170, and every place given in the
+ * picture's pixels below, the shades, the hollow and the softened edges, landed in the wrong
+ * spot; two shades meant for pale leaves darkened round blobs of empty sky).
+ */
+function rawScale(name: string): number {
+  try {
+    const sizes = JSON.parse(readFileSync(join(raw, `${name}-still-sizes.json`), 'utf8')) as {
+      dpr?: number;
+    };
+    if (sizes.dpr && sizes.dpr % 3 === 0) return sizes.dpr / 3;
+  } catch {
+    // No log: the raw picture was taken with this SUPERSAMPLE.
+  }
+  return SUPERSAMPLE;
+}
 const raw = join(look, 'loading-picture');
 
 type View = { from: number[]; at: number[]; fov?: number };
@@ -143,7 +161,8 @@ const PICTURES: {
     hollow: { ellipse: [884, 1276, 15, 40], toward: 1100, k: 1.8 },
     shade: [
       // A dark smudge in the cloud left of the cabin (#388 round 3), brought to the cloud round it.
-      { ellipse: [385, 850, 40, 36], k: 0.7, feather: 22, colour: '33 73 94' },
+      // Round 3 covered only its middle; the rest stayed (the review). Now the whole lobe.
+      { ellipse: [365, 835, 78, 58], k: 0.85, feather: 34, colour: '33 73 94' },
       // Two pale clusters of leaves that read as pasted on (#388 round 3), into the crown's dark.
       { ellipse: [840, 660, 62, 52], k: 0.42, feather: 22 },
       { ellipse: [890, 240, 42, 32], k: 0.42, feather: 16 },
@@ -296,7 +315,7 @@ for (const p of PICTURES) {
     foot: p.foot,
     crown: p.crown,
     max: MAX_BYTES,
-    scale: SUPERSAMPLE,
+    scale: rawScale(p.name),
     stars: p.stars ?? null,
     shade: p.shade ?? [],
     moonEdge: p.moonEdge ?? null,

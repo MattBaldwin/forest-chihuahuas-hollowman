@@ -155,6 +155,21 @@
   transform: translateY(58.8%);
   will-change: transform, opacity;
 }
+/*
+ * Its body runs on below it, the colour its gradient ends in (the review of round 3: as it lifted,
+ * its lower edge crossed the screen as a ruler-straight line about 4 % above the bottom, while
+ * the bank was still half there). With this it reaches past the screen's foot to the end:
+ * 170 % x (1 + 0.5 - 0.48) of the screen.
+ */
+.rise::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 50%;
+  background: rgb(80 93 101);
+}
 .melting .rise {
   animation: mist-pass var(--mist) linear var(--hold) both;
 }
