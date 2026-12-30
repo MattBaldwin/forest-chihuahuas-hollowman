@@ -138,9 +138,12 @@ export function nearBlackObjects(
       if (list.length < LEAST_PIXELS) continue;
       const mesh = meshes[Math.floor(key / 65536) - 1]!;
       if (mesh.isInstancedMesh) {
-        const e = (mesh as unknown as InstancedMesh).instanceMatrix.array;
-        const k = (key % 65536) * 16;
-        at.set(e[k + 12]!, e[k + 13]!, e[k + 14]!).applyMatrix4(mesh.matrixWorld);
+        // Not from its array: a list may hold more than places (`Scatter`).
+        const e = (mesh as unknown as InstancedMesh).instanceMatrix;
+        const k = key % 65536;
+        at.set(e.getComponent(k, 12), e.getComponent(k, 13), e.getComponent(k, 14)).applyMatrix4(
+          mesh.matrixWorld,
+        );
       } else at.setFromMatrixPosition(mesh.matrixWorld);
       const away = at.distanceTo(eye);
       if (away > reach) continue;

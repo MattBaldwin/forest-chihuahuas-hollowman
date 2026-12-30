@@ -14,7 +14,7 @@ import type {
 } from '@fch/content';
 
 /** Bump when generation changes, so saves and caches can tell worlds apart. */
-export const WORLDGEN_VERSION = 5;
+export const WORLDGEN_VERSION = 6;
 
 /**
  * The zone fields worldgen reads (a `ZoneDef` from `@fch/content` satisfies this). Without
@@ -49,7 +49,8 @@ export type PoiSpec = Pick<
   | 'parts'
   | 'uniqueVariants'
   | 'hooks'
-> & { id: string };
+> &
+  Partial<Pick<PoiDef, 'placement'>> & { id: string };
 /** The `poi-part` fields worldgen reads. */
 export type PoiPartSpec = Pick<
   PoiPartDef,
@@ -292,6 +293,8 @@ export interface PoiSite {
   variant: string;
   parts: PlacedPart[];
   hooks: SiteHook[];
+  /** A small find beside a trail (#442, `placement: 'TRAILSIDE'`), not one of a ring's sites. */
+  trailside?: true;
 }
 
 export interface LandmarkSite {

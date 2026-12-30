@@ -49,5 +49,7 @@ describe('budget check', () => {
     expect(issueFor('net.snapshotBytesPerSecond').issue).toBe('#159');
     expect(issueFor('load.firstPlayableBytes').issue).toBe('#161');
     expect(issueFor('MEDIUM.camp.drawCalls').issue).toBe('#160');
+    expect(issueFor('path.uploads.bytesWorst').issue).toBe('#412');
+    expect(issueFor('path.uploadsAtCamp.bytesWorst').issue).toBe('#444');
   });
 });

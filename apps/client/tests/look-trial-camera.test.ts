@@ -11,24 +11,28 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { QUALITY_PRESETS } from '../src/engine/quality';
-import { type Block, BlockCollider } from '../src/scenes/look-trial/boom';
+import { GroundCollider, type Mound, Rise } from '../src/scenes/look-trial/boom';
+import { type Openings, OPENINGS } from '../src/scenes/look-trial/openings';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { WOOD } from '../src/scenes/look-trial/steer';
 
 /**
  * What the follow camera does round the things too big to see past (#315): tents, tarps, huts. It
- * comes in front of them, they never go see-through, and nothing on the screen jumps meanwhile.
+ * looks over them or, if they are huts, they go; it never comes nearer for them, and nothing on the
+ * screen jumps.
  * The game's own camera is walked and turned round every kind of them, a thirtieth of a second at a
  * time. `TRACE=file.json` keeps its distance, frame by frame, for a drawing of it.
  */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
   const { Texture } = await import('three');
-  return Object.fromEntries(
+  const none = Object.fromEntries(
     Object.entries(await original<object>()).map(([name, value]) => [
       name,
       typeof value === 'function' ? () => new Texture() : value,
     ]),
   );
+  const all = new Proxy({}, { get: () => new Texture() });
+  return { ...none, painting: () => ({ next: () => ({ done: true, value: all }) }) };
 });
 const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
 
@@ -50,9 +54,9 @@ interface Slab {
 interface Insides {
   stamped: boolean;
   slabs: Slab[];
-  blocks: Block[];
+  mounds: Mound[];
+  openings: Openings;
   trunks: { x: number; z: number }[];
-  boom(inner: null): { blocks: never; ground: never };
   plants: { rows: { crop: { matrices: Float32Array; levels: { geometry: BufferGeometry }[] } }[] };
 }
 
@@ -82,7 +86,8 @@ function drawnAt(s: Slab): Mesh[] {
 const kinds = new Map<string, Slab>();
 for (const s of trial.slabs)
   if (
-    trial.blocks.some((b) => Math.hypot(b.x - s.x, b.z - s.z) < 2) &&
+    s.h > 1.15 &&
+    Math.min(s.w, s.d) > 0.6 &&
     // Where a player can stand: inside the wood's edge.
     Math.hypot((s.x - WOOD.x) / WOOD.rx, (s.z - WOOD.z) / WOOD.rz) < 1 &&
     drawnAt(s).length
@@ -131,25 +136,35 @@ function* routes(s: Slab): Generator<Frame[]> {
     });
 }
 
+let now = 0;
 /** The distance (m) from the camera to the chest, and at every third frame whether a prop hides it. */
-function follow(route: readonly Frame[], aspect: number, props: Mesh[]) {
-  let now = 0;
+function follow(route: readonly Frame[], aspect: number, props: Mesh[], at: Slab) {
   const camera = new ThirdPersonCamera();
   camera.setAspect(aspect);
-  const { blocks, ground } = trial.boom(null);
-  camera.setCollider(new BlockCollider(null as never, blocks, ground, () => now));
+  camera.setCollider(new GroundCollider(null, drawnHeight, () => now, trial.mounds));
+  const rise = new Rise(trial.mounds, drawnHeight);
+  now += 9;
+  const out = Array.from({ length: OPENINGS }, () => new Vector3());
   const ray = new Raycaster();
   const step = ([x, z, yaw, pitch]: Frame, i: number) => {
     now += STEP;
     const y = drawnHeight(x, z);
+    const { rig } = camera;
+    const down = -(pitch + rig.viewPitch);
+    const up = rise.over({ x, y, z }, yaw, down, now, rig, rig.shoulder);
     const from = new Vector3().copy(
-      camera.update({ focus: { x, y, z }, yaw, pitch, aiming: false, side: 1 }, STEP),
+      camera.update({ focus: { x, y, z }, yaw, pitch: pitch - up, aiming: false, side: 1 }, STEP),
     );
+    const half = Math.atan(aspect * Math.tan((camera.camera.fov * Math.PI) / 360));
+    trial.openings.update(from, now, out, { x, y: y + 1.1, z }, half);
+    const gone = out.some((v) => v.z < 0.3 && Math.hypot(v.x - at.x, v.y - at.z) < 0.1);
     const to = new Vector3(x, y + 1.25, z).sub(from);
     const away = to.length();
     ray.set(from, to.normalize());
     ray.far = away;
-    return { away, hidden: i % 3 === 0 && ray.intersectObjects(props).length > 0 };
+    const hidden = i % 3 === 0 && !gone && ray.intersectObjects(props).length > 0;
+    const roof = trial.mounds.reduce((h, m) => Math.max(h, m.top(from.x, from.z, -99)), -99);
+    return { away, hidden, up, off: from.y - roof };
   };
   // It has stood there for a while.
   for (let i = 0; i < 40; i++) step(route[0]!, 1);
@@ -182,28 +197,40 @@ describe('the camera round what is too big to see past', () => {
   });
 
   for (const [name, slab] of kinds)
-    for (const [shape, aspect] of Object.entries(SHAPES))
-      it(`keeps the player in sight and never jumps: ${name}, ${shape}`, () => {
+    for (const [shape, aspect] of Object.entries(SHAPES)) {
+      const all = { frames: 0, hidden: 0 };
+      // Every third way in one test: all of them take seconds, and as many again on a busy machine.
+      it.each([1, 2, 3])(`never jumps: ${name}, ${shape}, ways %i of 3`, (part) => {
         const props = drawnAt(slab);
-        let [frames, hidden, most, trembles] = [0, 0, 0, 0];
+        let [most, trembles, near, off, tilt] = [0, 0, Infinity, Infinity, 0];
         let n = 0;
         for (const route of routes(slab)) {
-          const run = follow(route, aspect, props);
-          if (process.env.TRACE) trace[`${name} ${shape} ${n}`] = run.map((f) => f.away);
-          n++;
+          if (n++ % 3 !== part - 1) continue;
+          const run = follow(route, aspect, props, slab);
+          if (process.env.TRACE) trace[`${name} ${shape} ${n - 1}`] = run.map((f) => f.away);
           const turns = turnsOf(run.map((f) => f.away));
           trembles += turns.filter((at, i) => (turns[i + 2] ?? Infinity) - at <= 8).length;
           run.forEach((f, i) => {
-            frames++;
-            if (f.hidden) hidden++;
+            all.frames++;
+            near = Math.min(near, f.away);
+            off = Math.min(off, f.off);
+            if (i) tilt = Math.max(tilt, Math.abs(f.up - run[i - 1]!.up) / STEP);
+            if (f.hidden) all.hidden++;
             if (i) most = Math.max(most, Math.abs(Math.log(f.away / run[i - 1]!.away)));
           });
         }
-        expect((3 * hidden) / frames, 'share of frames with the player hidden').toBeLessThan(0.005);
+        expect(near, 'how near the camera comes').toBeGreaterThan(1.8);
+        expect(off, 'how near the lens comes to a roof').toBeGreaterThan(0.1);
+        expect(tilt, 'how fast it tilts (rad/s)').toBeLessThan(1.5);
         expect(most, 'most a figure grows or shrinks in one frame').toBeLessThan(0.13);
         // Out, in and out again within a quarter of a second.
         expect(trembles, 'trembles').toBe(0);
       });
+      it(`keeps the player in sight on all of them: ${name}, ${shape}`, () => {
+        const share = (3 * all.hidden) / all.frames;
+        expect(share, 'share of frames with the player hidden').toBeLessThan(0.005);
+      });
+    }
 
   it.runIf(process.env.TRACE)('keeps the trace', () => {
     writeFileSync(process.env.TRACE!, JSON.stringify(trace));
