@@ -412,3 +412,31 @@
     opacity: 0;
   }
 }
+
+/*
+ * Below its thing (#397 rule 7, the supervisor's decision: rather than lose the label under a top
+ * card): the stem rises from the disc's top to just under the thing, its end point at the top,
+ * and the label sits under the disc, as on the edge.
+ */
+.marker[data-flip='true'] .stem {
+  top: auto;
+  bottom: 19px;
+  background: linear-gradient(
+    color-mix(in srgb, var(--ping-color) 30%, transparent),
+    var(--ping-color)
+  );
+}
+
+.marker[data-flip='true'] .stem::after {
+  top: -5px;
+  bottom: auto;
+}
+
+.marker[data-flip='true'] .label {
+  top: 29px;
+  bottom: auto;
+}
+
+.marker[data-flip='true'] .who {
+  display: none;
+}

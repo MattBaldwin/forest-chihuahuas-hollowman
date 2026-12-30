@@ -491,6 +491,8 @@ interface Marker {
   labelHidden: boolean;
   /** On screen over its thing, which is in view (#397 rule 7), as last placed. */
   onThing: boolean;
+  /** Below its thing, its stem rising (#397 rule 7: its label would be lost under a top card). */
+  flipped: boolean;
   shownEdge: boolean | null;
   /** What is left of a ring marker's ring, 0 to 1, as drawn (-1 for other markers). */
   shownRing: number;
@@ -845,6 +847,7 @@ export class PingMarkerLayer {
       );
     let onScreen = !behind && !underControl(gx) && (inside || thingInView);
     let hideLabel = false;
+    let flip = false;
     const me = player ? this.playerBox(camera, player, width, height) : null;
     if (onScreen) {
       if (!inside) {
@@ -912,10 +915,28 @@ export class PingMarkerLayer {
             lb.bottom > b.top - CARD_GAP &&
             lb.top < b.bottom + CARD_GAP,
         );
+        // #397 rule 7, the supervisor's decision: rather than lose its label under a top card, the
+        // disc goes below its thing, its stem rising to it and its label under the disc; never
+        // under a control. With both ways blocked, the label gives way as before.
+        let taken = parts(by);
+        if (hideLabel && thingInView && !behind) {
+          const others = [...this.edgeClear(), ...(me ? [me] : []), ...placed];
+          const below = this.belowThing(m, gx, gy, width, height, others);
+          if (below !== null) {
+            flip = true;
+            hideLabel = false;
+            bx = gx;
+            by = below.y;
+            taken = below.parts;
+          }
+        }
         // What it takes, for the markers after it.
-        const taken = parts(by);
         placed.push(...(hideLabel ? taken.filter((_, k) => k !== 1) : taken));
       }
+    }
+    if (flip !== m.flipped) {
+      m.flipped = flip;
+      m.root.dataset.flip = flip ? 'true' : 'false';
     }
     if (hideLabel !== m.labelHidden) {
       m.labelHidden = hideLabel;
@@ -992,8 +1013,11 @@ export class PingMarkerLayer {
       }
       // Its end stops short of the thing's top (#397 rule 7: the end never covers the thing).
       foot -= END_GAP;
-      // From the disc's drawn (scaled) rim: the stem is scaled with it.
-      const stem = Math.max(0, Math.min(STEM_MAX, foot - by - BADGE_HALF * scale) / scale);
+      // From the disc's drawn (scaled) rim: the stem is scaled with it. Below its thing (`flip`),
+      // the stem rises from the disc's top to just under the thing's ground point.
+      const stem = flip
+        ? Math.max(0, Math.min(STEM_MAX, by - BADGE_HALF * scale - (gy + END_GAP)) / scale)
+        : Math.max(0, Math.min(STEM_MAX, foot - by - BADGE_HALF * scale) / scale);
       m.stem.style.height = `${stem.toFixed(1)}px`;
       // The dot marks the thing only where it lies on it (#397 blind review: a disc stood in
       // from the frame's side put its dot on a log beside the fire; one close above its thing
@@ -1038,6 +1062,34 @@ export class PingMarkerLayer {
       parts.push({ left: x - w, right: x + w, top: y - MARK_ABOVE * k, bottom: top });
     }
     return parts;
+  }
+
+  /**
+   * The disc's height below its thing (#397 rule 7, the supervisor's decision), its stem rising
+   * at least `STEM_MIN_ON` to `END_GAP` under the thing's ground point, and its label under it:
+   * the first height, down to `ON_SCREEN_SHIFT_MAX` further, where the disc and the label are
+   * clear of `others` and inside the frame. Null when there is none.
+   */
+  private belowThing(
+    m: Marker,
+    gx: number,
+    gy: number,
+    width: number,
+    height: number,
+    others: readonly ScreenBox[],
+  ): { y: number; parts: ScreenBox[] } | null {
+    const k = LABEL_SCALE_MAX;
+    const label = this.edgeLabelBox(m, () => false, width);
+    const inset = this.insets();
+    const start = gy + END_GAP + STEM_MIN_ON + BADGE_HALF * k;
+    for (let y = start; y <= start + ON_SCREEN_SHIFT_MAX; y += 2) {
+      const d = grow(disc(gx, y, BADGE_HALF * k), CARD_GAP);
+      const l = label(gx, y);
+      if (l.bottom > height - inset.bottom || d.left < inset.left || d.right > width - inset.right)
+        return null;
+      if (!overlapsAny([d, l], others)) return { y, parts: [disc(gx, y, BADGE_HALF * k), l] };
+    }
+    return null;
   }
 
   /** Where an edge marker's label sits for a disc at (cx, cy): under it, or above (`up`). */
@@ -1703,6 +1755,7 @@ export class PingMarkerLayer {
       labelUp: false,
       labelHidden: false,
       onThing: false,
+      flipped: false,
       shownEdge: null,
       shownRing: -1,
       lift: 0,

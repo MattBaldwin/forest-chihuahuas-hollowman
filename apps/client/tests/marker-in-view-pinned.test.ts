@@ -1,7 +1,12 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
-import { PingMarkerLayer, type MarkerEntry, type ScreenBox } from '../src/comms/ping-markers';
+import {
+  END_GAP,
+  PingMarkerLayer,
+  type MarkerEntry,
+  type ScreenBox,
+} from '../src/comms/ping-markers';
 import { placeButtons, stickHome, TOUCH_LAYOUTS } from '../src/input/touch/touch-layout';
 import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
 
@@ -102,6 +107,7 @@ function sweep(p: Setup, woke: boolean) {
   const wrong: string[] = [];
   let inView = 0;
   let bare = 0;
+  let flips = 0;
   let n = 0;
   const ground = new Vector3();
   for (let y = 0; y < YAWS; y++)
@@ -172,7 +178,20 @@ function sweep(p: Setup, woke: boolean) {
             if (Math.abs(bx - over) > 52)
               wrong.push(`${where}: ${Math.round(bx - over)} px beside the thing`);
             // Never more than the disc's half (19 px) below it: the disc still covers the thing.
-            if (by > gy + 19.5) wrong.push(`${where}: below the thing by ${Math.round(by - gy)}`);
+            // Unless it is below its thing on purpose (#397 rule 7, the supervisor's decision: its
+            // label would be lost under a top card): then its stem rises to the thing.
+            const flipped = m.dataset.flip === 'true';
+            if (flipped) {
+              flips++;
+              const k0 = Number(/scale\(([\d.]+)\)/.exec(m.style.transform!)?.[1] ?? 1);
+              const st = m.children.find((c) => c.dataset.part === 'stem');
+              const top = by - 19 * k0 - Number.parseFloat(st?.style.height ?? '0') * k0;
+              if (Math.abs(top - (gy + END_GAP)) > 2)
+                wrong.push(
+                  `${where}: flipped, its stem ends ${Math.round(top - gy)} px from the thing`,
+                );
+            } else if (by > gy + 19.5)
+              wrong.push(`${where}: below the thing by ${Math.round(by - gy)}`);
             // Its label never on a card or a control: while one is in the way, the disc and stem
             // without it (the supervisor: two texts on top of each other look broken).
             const k1 = Number(/scale\(([\d.]+)\)/.exec(m.style.transform!)?.[1] ?? 1);
@@ -193,7 +212,8 @@ function sweep(p: Setup, woke: boolean) {
             else {
               const shift = Number(/([\d.-]+)px\)\)/.exec(label.style.transform ?? '')?.[1] ?? 0);
               const lx = bx + shift * k1;
-              const bottom = by - LABEL_OFFSET * k1;
+              // Below its thing, the label is under the disc (29 px down, as on the edge).
+              const bottom = flipped ? by + 29 * k1 + LABEL_H * k1 : by - LABEL_OFFSET * k1;
               const lb = {
                 left: lx - (LABEL_W / 2) * k1,
                 right: lx + (LABEL_W / 2) * k1,
@@ -204,27 +224,32 @@ function sweep(p: Setup, woke: boolean) {
                 wrong.push(`${where}: its label on a card or control`);
             }
             const stem = m.children.find((c) => c.dataset.part === 'stem');
-            if (gy - by > 19 + 1 && !(Number.parseFloat(stem?.style.height ?? '0') > 0))
+            if (!flipped && gy - by > 19 + 1 && !(Number.parseFloat(stem?.style.height ?? '0') > 0))
               wrong.push(`${where}: no stem`);
           }
     }
-  return { wrong, inView, n, bare };
+  return { wrong, inView, n, bare, flips };
 }
 
 describe('a thing in plain view has its marker on it, never on the edge (#397 blind review)', () => {
   for (const p of PHONES)
     for (const woke of [false, true])
       it(`${p.name}${woke ? ', with the woke card up' : ''}`, () => {
-        const { wrong, inView, n, bare } = sweep(p, woke);
+        const { wrong, inView, n, bare, flips } = sweep(p, woke);
         expect(n).toBe(YAWS * PITCHES.length * DISTANCES.length * BEARINGS * RISES.length);
         // Enough of the sweep is in view to mean something.
         expect(inView).toBeGreaterThan(200);
         expect(wrong).toEqual([]);
         // With the woke card up, some markers lose their label for its few seconds; never without.
-        // #397 rule 7 (the disc never on its thing; always a stem) lifts the disc over a thing
-        // just under the top cards, and its label then gives way to the card: about 5% of these
-        // placements, asked of the supervisor (a disc under the thing instead keeps them all).
-        if (woke) expect(bare).toBeGreaterThan(0);
-        else expect(bare / inView).toBeLessThanOrEqual(0.06);
+        // #397 rule 7: under a top card the disc goes below its thing instead (the supervisor's
+        // decision), so without the woke card no label is lost, and some are flipped.
+        // Where there is no room below either (sideways, the controls low on a short screen), the
+        // label gives way, as the decision says.
+        // Upright there is room below its thing for every one of them. Sideways, 390 px high, the
+        // woke card and the controls between them leave none for about a quarter: they give way.
+        if (p.name === 'upright') {
+          expect(flips).toBeGreaterThan(0);
+          expect(bare).toBe(0);
+        } else expect(bare / inView).toBeLessThanOrEqual(woke ? 0.25 : 0.06);
       });
 });
