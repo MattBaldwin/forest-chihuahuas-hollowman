@@ -306,6 +306,24 @@ describe('following (#465)', () => {
         );
   });
 
+  it('a full crew comes out at once beside an owner who stands still by the fire', () => {
+    // Two metres from the fire, facing away from it: behind them on one side is the fire's.
+    const r = room({
+      a: ['chihuahua.standard', 'chihuahua.mohawk', 'chihuahua.puddle', 'chihuahua.moss'],
+    });
+    const m = r.sim.getPlayerMotion('a')!;
+    r.sim.setPlayerMotion('a', { ...m, x: 2, z: 0 });
+    r.run(ticks(1));
+    const mine = r.bodies('a');
+    expect(mine).toHaveLength(4);
+    for (const b of mine) {
+      const p = r.where(b.eid)!;
+      expect(r.gap(b.eid, 'a')).toBeLessThanOrEqual(RULES.followRadius + 0.01);
+      // Never in the fire.
+      expect(Math.hypot(p.x, p.z)).toBeGreaterThan(0.9);
+    }
+  });
+
   it('left far behind, it is placed back beside its owner, behind them', () => {
     const r = room({ a: ['chihuahua.standard'] });
     r.run(2);

@@ -130,6 +130,26 @@ export function spotBehind(
 }
 
 /**
+ * Where a new body comes out: its own place behind its owner; else, where that is not clear (the
+ * fire, a rock, another body), the other places behind and beside them; else the same out at the
+ * follow radius. Null when none is clear: it comes on a later tick.
+ */
+export function spawnSpot(
+  at: { x: number; z: number; yaw: number },
+  own: number,
+  followRadius: number,
+  clear: CrewDeps['clear'],
+): { x: number; z: number } | null {
+  const slots = [own, ...CREW_SLOTS.filter((s) => s !== own)];
+  for (const radius of [followRadius * 0.6, followRadius])
+    for (const slot of slots) {
+      const spot = spotBehind(at, slot, radius, clear);
+      if (spot) return spot;
+    }
+  return null;
+}
+
+/**
  * A member's body: the preset's chihuahua `template` with the type's own numbers (as a wild one's),
  * on the players' side (`faction`), never running for its life, a hunter (not a guarded one), and a
  * body the enemies may go for.
@@ -207,7 +227,7 @@ export function createCompanions(deps: CompanionDeps): Companions {
             }
             const body = byKey.get(key);
             if (!body) {
-              const spot = spotBehind(owner.at, slotOf(i), rules.followRadius * 0.6, deps.clear);
+              const spot = spawnSpot(owner.at, slotOf(i), rules.followRadius, deps.clear);
               // Nowhere clear behind them: it comes on a later tick.
               if (!spot) continue;
               const eid = deps.spawn(type, spot, owner.at.yaw);
