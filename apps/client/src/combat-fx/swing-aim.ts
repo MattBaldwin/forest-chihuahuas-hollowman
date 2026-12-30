@@ -32,7 +32,8 @@ export interface AimTarget extends AimBody {
   readonly reeling?: boolean;
   /**
    * Where the authority has them, when they are drawn elsewhere: the local player is drawn ahead of
-   * it by the connection, a third of a metre at a run.
+   * it by the connection, a third of a metre at a run. Or, for the player's own blow, where they will be
+   * by then (`runsIn`).
    */
   readonly truth?: { readonly x: number; readonly z: number } | null;
   /** Its trunk as last drawn: bent forward, it is met that much sooner. */
@@ -85,6 +86,27 @@ function bendsNearer(t: AimTarget, dx: number, dz: number, distance: number): nu
 const STAYS_WITH = 0.3;
 
 const wider = { arc: 0 };
+
+/** The authority judges the player's blow this much after the newest it has told of the others (s). */
+const LEADS = 0.1;
+
+/**
+ * Where one the local player strikes at will be as the authority judges the blow, into `out`; null when
+ * they do not come nearer. One who ran into the end of a blow was hit by it and drawn at by nobody: the
+ * blood came two or three pictures after the fist, wherever that was by then (#310).
+ */
+export function runsIn(
+  from: { readonly x: number; readonly z: number },
+  at: { readonly x: number; readonly z: number } | undefined,
+  velocity: { readonly x: number; readonly z: number } | undefined,
+  out: { x: number; z: number },
+): { readonly x: number; readonly z: number } | null {
+  if (!at || !velocity) return null;
+  if ((at.x - from.x) * velocity.x + (at.z - from.z) * velocity.z >= 0) return null;
+  out.x = at.x + velocity.x * LEADS;
+  out.z = at.z + velocity.z * LEADS;
+  return out;
+}
 
 const found: SwingTarget = {
   distance: 0,

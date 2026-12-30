@@ -55,7 +55,7 @@ import { sparContent } from '../net/spar-content';
 import { wantsTestSpawn } from '../net/starter-kit';
 import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
-import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
+import { PLAYER_HEIGHT, aimStrike, runsIn, type AimTarget } from '../combat-fx/swing-aim';
 import { strikeFor, swingFor } from '../combat-fx/swing-for';
 import { warmUpStandIns } from './warm-up-bodies';
 import { gameShown } from './world-shown';
@@ -970,7 +970,7 @@ export function createGameScene({
   }
 
   /** Where everyone `id` could hit is drawn (one list, reused: this runs every frame of a swing). */
-  type FoeSeen = AimTarget & { id: EntityId; trunk: Trunk | null };
+  type FoeSeen = AimTarget & { id: EntityId; trunk: Trunk | null; soon?: { x: number; z: number } };
   const foes: FoeSeen[] = [];
   const spare: { -readonly [K in keyof FoeSeen]: FoeSeen[K] }[] = [];
   /** Where the authority has the local player, at the moment everyone else is drawn at. */
@@ -1004,6 +1004,14 @@ export function createGameScene({
       foe.reeling = entity?.combat?.action === 'STAGGER';
       foe.trunk = f.character?.trunk ?? null;
       foe.truth = f.id === me && session?.transformInto(f.id, truth) ? truth : null;
+      const mine = id === me ? fighters.get(id)?.root.position : undefined;
+      if (mine)
+        foe.truth = runsIn(
+          mine,
+          entity?.transform,
+          entity?.velocity,
+          (foe.soon ??= { x: 0, z: 0 }),
+        );
       foes.push(foe);
     }
     return foes;
