@@ -188,8 +188,10 @@ export async function fightStage(stage: Stage) {
       const trunk = f.character?.trunk ?? null;
       const at = { x: 0, y: 0, z: 0, yaw: 0 };
       const truth = f.id === session.welcome?.entityId ? session.transformInto(f.id, at) : null;
-      const mine = id === session.welcome?.entityId ? fighters.get(id)!.root.position : null;
-      const soon = mine && runsIn(mine, e?.transform, e?.velocity, { x: 0, z: 0 });
+      const own = id === session.welcome?.entityId ? fighters.get(id)! : null;
+      const mine = own?.root.position;
+      const soon =
+        mine && runsIn(mine, e?.transform, e?.velocity, { x: 0, z: 0 }, own?.character?.windsUp);
       return [{ id: f.id, x, y, z, radius, height, reeling, trunk, truth: truth ?? soon }];
     });
   };

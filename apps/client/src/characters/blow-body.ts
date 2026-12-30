@@ -175,6 +175,9 @@ const LUNGES_FROM = 0.8;
 const MAKES_OFF = 0.25;
 /** Walking backwards the hips come along again no faster than this after it (m/s). */
 const COMES_ALONG = 2;
+/** Out of a lunge for one close by, the hips come back no faster than this (m/s), until so long before it lands (s). */
+const DRAWS_BACK = 4.5;
+const DRAWS_BACK_UNTIL = 0.06;
 /** ... the back bends so far further to reach one the hips may not go back to (rad) ... */
 const BENDS_AFTER = 0.5;
 /** ... and a walk has the legs again at this rate (1/s). */
@@ -211,6 +214,8 @@ const STRETCHED = 0.95;
 /** ... and that far so long after it has touched the first (s). */
 const STRETCHES_IN = 0.07;
 const DRIVES = 0.24;
+/** ... by no more than this: held back for one close by, they threw the head 34 cm ahead in one picture. */
+const DRIVES_MOST = 0.3;
 /** The arm goes round no further than this from the chest: to its own side, and across it (rad). */
 const ARM_BACK = -100 * D;
 const ARM_ACROSS = 68 * D;
@@ -965,6 +970,7 @@ export class BlowBody {
       const left = gone < 1 ? onward(gap[i]!, gapGoes[i]!, 0, lasts, gone) : 0;
       x[i] = to[i]! + led[i]! * aims + left;
       if (i === AHEAD && this.backs && this.isBare) x[i] = Math.max(x[i]!, was - COMES_ALONG * dt);
+      else if (i === AHEAD && t < -DRAWS_BACK_UNTIL) x[i] = Math.max(x[i]!, was - DRAWS_BACK * dt);
       if (dt > 1e-6) dx[i] = (x[i]! - was) / dt;
     }
     // (Where the feet go is by where the hips will be.)
@@ -999,7 +1005,8 @@ export class BlowBody {
     past[STICK] = arm + comes * 0.2;
     past[ARM_OUT] = Math.max(lands[ARM_OUT]!, STRETCHED);
     // (The hips drive it round: the one in the middle stands furthest from the shoulder.)
-    past[AHEAD] = Math.max(lands[AHEAD]!, lands[AHEAD]! * 0.3 + DRIVES);
+    const drives = Math.min(DRIVES_MOST, DRIVES - 0.7 * lands[AHEAD]!);
+    past[AHEAD] = lands[AHEAD]! + Math.max(0, drives);
     this.through = Math.max(
       before === 0 ? 0 : this.through,
       this.since + Math.abs(by - before) / ROUND,

@@ -587,13 +587,15 @@ export function createGameScene({
       foe.reeling = entity?.combat?.action === 'STAGGER';
       foe.trunk = f.character?.trunk ?? null;
       foe.truth = f.id === me && session?.transformInto(f.id, truth) ? truth : null;
-      const mine = id === me ? fighters.get(id)?.root.position : undefined;
+      const own = id === me ? fighters.get(id) : undefined;
+      const mine = own?.root.position;
       if (mine)
         foe.truth = runsIn(
           mine,
           entity?.transform,
           entity?.velocity,
           (foe.soon ??= { x: 0, z: 0 }),
+          own?.character?.windsUp,
         );
       foes.push(foe);
     }

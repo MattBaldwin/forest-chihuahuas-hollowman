@@ -500,6 +500,11 @@ export class SwingLayer {
     return this.clip.clip.lunge ?? null;
   }
 
+  /** How long the sim still winds up for its blow (s; 0: it strikes, or there is none). */
+  get windsUp(): number {
+    return this.clip && !this.settling ? Math.max(0, this.windup - this.sim) : 0;
+  }
+
   /** Its own blow is on its way and lands within `seconds`. */
   due(seconds: number): boolean {
     if (!this.clip || this.settling || this.landed) return false;

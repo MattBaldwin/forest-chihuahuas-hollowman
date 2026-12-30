@@ -825,6 +825,11 @@ export class CharacterView {
     return this.swings?.at;
   }
 
+  /** How long the sim still winds up for its blow (s). */
+  get windsUp(): number {
+    return this.swings?.windsUp ?? 0;
+  }
+
   /** Its blow goes on through whom it hits, to others in its way. */
   get goesThrough(): boolean {
     return this.swings?.goesThrough ?? false;
