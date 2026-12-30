@@ -722,6 +722,39 @@ describe("the look trial's player in motion", () => {
     },
   );
 
+  it('sets its raised foot down at once when it runs into something, and shuffles along that', async () => {
+    try {
+      ground = () => 0;
+      standOn(ground);
+      for (const into of [1.6, 1.68, 1.76, 1.84]) {
+        const seen = await led(into + 1.6, 'WALK', (t) =>
+          t < into
+            ? { speed: 3.6, yaw: 0 }
+            : {
+                speed: t < into + 1 ? 0.42 : 0,
+                yaw: 0,
+                way: Math.PI / 2,
+                gait: t < into + 0.1 ? 3.6 : 0,
+              },
+        );
+        const high = (from: number, to: number) =>
+          Math.max(
+            ...seen
+              .filter((s) => s.at > into + from && s.at < into + to)
+              .map((s) => Math.max(...s.feet.map((f, i) => Math.min(f.y, s.heels[i]!.y)))),
+          );
+        // Whatever leg was swung out behind is in (it hung there at 12 cm); then one low step to
+        // stand well, and no more than a shuffle.
+        expect(high(0.12, 0.14)).toBeLessThan(0.06);
+        expect(high(0.14, 0.6)).toBeLessThan(0.1);
+        expect(high(0.6, 1.6)).toBeLessThan(0.05);
+      }
+    } finally {
+      ground = drawnHeight;
+      standOn(null);
+    }
+  });
+
   it('keeps the pack on the back at a sprint, but not nailed to it', async () => {
     const off = (await led(3, 'SPRINT', () => ({ speed: 6, yaw: 0 }))).map((s) => s.pack);
     expect(Math.max(...off)).toBeLessThan(0.03);

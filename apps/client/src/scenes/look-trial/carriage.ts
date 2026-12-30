@@ -87,6 +87,10 @@ interface Foot {
   /** The first step out of a hard turn or into a sudden stop goes low (0 to 1), until it is down. */
   low: number;
   lowers: boolean;
+  /** Its step is one of those along what the body is pressed against: a shuffle, hardly off the ground. */
+  shuffles: boolean;
+  /** And one that comes down whatever height its clip still has it at. */
+  drops: boolean;
 }
 
 /** Up from `a` to `b` and down again to `c`. */
@@ -105,6 +109,8 @@ const STEP = 0.27;
 /** And how long the one it stops with takes to come down; how far out of place the other may then stay (metres). */
 const HALTS = 0.17;
 const STAYS = 0.2;
+/** The body run into something, one in the air is down sooner, the lower the sooner (seconds). */
+const DOWN = [0.1, 0.15] as const;
 /** And one of a turn: with little to make good, and with much. */
 const TURNING = [0.24, 0.16] as const;
 /** How far one of those opens the foot it turns towards, likewise (radians); the other closes up to it. */
@@ -132,6 +138,8 @@ const SHORTER = 0.4;
 const SOON = 0.5;
 /** Drawn along sideways, a foot stands until it is so far behind, and comes down so far ahead (metres). */
 const SIDLES = 0.11;
+/** How much of a step's height, and of the roll of its foot, there is to one of those. */
+const SHUFFLES = { rise: 0.5, curl: 0.15 };
 /**
  * The first step out of a hard turn, or as the body runs into something, goes no higher than about
  * this (metres): at a jog a heel swings up behind, but on a body that has only just
@@ -196,6 +204,9 @@ export class Carriage extends Bone {
   /** How much shorter its steps are, for a hard turn at a jog (0 to 1). */
   private short = 0;
   /** How far the body is held to the ground by its lower foot: all the way at rest, not at all in a stride. */
+  /** Its speed a frame ago; and whether it has set its foot down since it ran into something. */
+  private went = 0;
+  private ran = false;
   private held = 1;
   private sink = 0;
   private breath = 0;
@@ -430,6 +441,8 @@ export class Carriage extends Bone {
       kept: false,
       low: 0,
       lowers: false,
+      shuffles: false,
+      drops: false,
     }));
     this.runners = this.feet.map((f) => ({
       ankle: f.ankle,
@@ -583,6 +596,12 @@ export class Carriage extends Bone {
       this.sets();
     // (It ran, and all at once it hardly moves.)
     const stops = !fresh && this.pace > 2 && speed < 0.45 * this.pace;
+    // (Done braking, but not standing: it is pressed along something. In the open it just stops, and
+    // turning about it goes off again.)
+    const steady = Math.abs(this.went - speed) < 5 * dt && this.since > 0;
+    this.went = speed;
+    if (!stops) this.ran = false;
+    const runsInto = stops && !this.ran && steady && speed > 0.12;
     for (const f of feet) {
       if (fresh) f.lowers = false;
       else if (this.since < TIGHT || (stops && f.on < 0)) f.lowers = true;
@@ -597,7 +616,10 @@ export class Carriage extends Bone {
     }
     if (this.scurry.on) this.hurry(span, turned / Math.max(span, 1e-3), vx, vz, hipLag, low);
     else {
-      if (!fresh && this.still > 0 && this.still <= dt) this.halts();
+      if (runsInto) {
+        this.ran = true;
+        this.halts(vx, vz);
+      } else if (!fresh && this.still > 0 && this.still <= dt) this.halts();
       for (const f of feet) this.stand(f, span, speed, fresh, hipLag, share, x, z);
       this.settle(vx, vz);
     }
@@ -797,9 +819,10 @@ export class Carriage extends Bone {
 
   /**
    * It has just stopped: the foot in the air goes straight down to where it will stand, not on along
-   * its stride. With both up, the higher one: the other is as good as down.
+   * its stride. With both up, the higher one: the other is as good as down. Run into something and
+   * still drawn along it (`vx`, `vz`), it comes down at once, and that way.
    */
-  private halts(): void {
+  private halts(vx = 0, vz = 0): void {
     const [a, b] = this.feet as [Foot, Foot];
     const up = [a, b].filter((f) => f.on < 0 && !(f.step >= 0 && f.extra));
     if (!up.length || (up.length < 2 && [a, b].some((f) => f.step >= 0 && f.extra))) return;
@@ -808,6 +831,11 @@ export class Carriage extends Bone {
     this.lift(f, true);
     f.goal = this.heading;
     f.lasts = HALTS;
+    const speed = Math.hypot(vx, vz);
+    if (!speed) return;
+    f.drops = true;
+    f.lasts = MathUtils.lerp(...DOWN, MathUtils.smoothstep(f.over, 0.05, 0.25));
+    f.aim.set((vx / speed) * SIDLES, (vz / speed) * SIDLES);
   }
 
   /** Hands its feet over to the quick steps of a hard turn. */
@@ -1102,6 +1130,7 @@ export class Carriage extends Bone {
           aside = 0.11 * Math.sin(Math.PI * from) * Math.min(1, Math.abs(f.from.yaw - to));
           // The heel leaves first and the toe last, and the heel is the first down again.
           curl = 0.5 * Math.sin(Math.PI * Math.min(1, k / 0.55)) - 0.08 * smooth(k, 0.5, 0.68, 0.9);
+          if (f.shuffles) curl *= SHUFFLES.curl;
         }
         if (k >= 1) {
           f.step = -1;
@@ -1166,6 +1195,7 @@ export class Carriage extends Bone {
       f.step >= 0 && f.extra
         ? Math.sin(Math.PI * Math.min(1, f.step / f.lasts)) *
           (0.036 + 0.05 * Math.min(0.4, Math.hypot(f.from.x, f.from.z))) *
+          (f.shuffles ? SHUFFLES.rise : 1) *
           // (One that is up already only comes down.)
           MathUtils.clamp(1 - f.over / 0.05, 0, 1)
         : 0;
@@ -1173,6 +1203,7 @@ export class Carriage extends Bone {
     // The ground may lie otherwise there than under the clip's foot.
     f.drawn.y += underfoot(f.drawn.x, f.drawn.z) - underfoot(f.ankle.x, f.ankle.z);
     f.drawn.y += f.over;
+    if (f.drops && f.step >= 0) f.drawn.y -= Math.max(0, height);
     // However low its clip has it, and whichever way the slope runs there, its sole stays above.
     let lowest = 1;
     for (const end of f.sole) {
@@ -1303,9 +1334,10 @@ export class Carriage extends Bone {
     this.lift(f, true);
     f.goal = this.heading;
     // (The faster it is drawn, the quicker: else the body would be gone before the other came.)
-    f.lasts = MathUtils.clamp(0.13 / speed, 0.15, STEP);
+    f.lasts = MathUtils.clamp(0.13 / speed, 0.15, 0.2);
     const to = closes ? first - speed * f.lasts : SIDLES;
     f.aim.set((vx / speed) * to, (vz / speed) * to);
+    f.shuffles = true;
     return true;
   }
 
@@ -1314,6 +1346,7 @@ export class Carriage extends Bone {
     f.short = 0;
     f.on = -1;
     f.extra = extra;
+    f.shuffles = f.drops = false;
     f.lasts = STEP;
     f.clear.set(0, 0, 0);
     f.aim.set(0, 0);
