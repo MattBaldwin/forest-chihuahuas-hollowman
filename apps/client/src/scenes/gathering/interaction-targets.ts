@@ -59,6 +59,11 @@ export const SWITCH_MARGIN = 0.12;
 
 /** How big a downed player and a pack are, for reach (as the sim's, #42). */
 const DOWNED_RADIUS = 0.4;
+/**
+ * How far from a downed teammate's middle REVIVE is offered whatever the look (`reachScore`),
+ * metres. Past it their marker names them (#397): within it the REVIVE button does.
+ */
+export const REVIVE_REACH_M = INTERACTION_REACH - 0.15 + DOWNED_RADIUS;
 const PACK_RADIUS = 0.35;
 /** How tall a downed player lying down and a pack are drawn, about (m), for the tag (#296). */
 const DOWNED_HEIGHT = 0.5;

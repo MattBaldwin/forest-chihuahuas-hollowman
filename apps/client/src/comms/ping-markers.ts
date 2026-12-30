@@ -152,6 +152,12 @@ const LIFT_HOLD = 12;
 /** The lift eases to its new length over about 150 ms (this time constant), ms. */
 const LIFT_EASE_MS = 50;
 
+/** A ring marker's name above its disc: its bottom this far over the disc's middle, CSS px. */
+export const RING_NAME_OFFSET = 26;
+/** The least room a name is given where the page cannot measure it (tests), CSS px. */
+const NAME_MIN_HALF = 24;
+const NAME_MIN_HEIGHT = 18;
+
 /** Within this many metres, with the body on screen, a downed teammate gets a ground ring. */
 export const GROUND_RING_M = 3;
 /** Held this far past `GROUND_RING_M` once on the ground ring, so it doesn't flicker, metres. */
@@ -493,6 +499,12 @@ interface Marker {
   onThing: boolean;
   /** Below its thing, its stem rising (#397 rule 7: its label would be lost under a top card). */
   flipped: boolean;
+  /** A ring marker names `ringWho` past `whoBeyond` metres (#397), and whether it does now. */
+  whoBeyond: number;
+  ringWho: string;
+  named: boolean;
+  /** This frame, its name sits above its disc (set by `nameOverDisc`, written at the end). */
+  nameOver: boolean;
   shownEdge: boolean | null;
   /** What is left of a ring marker's ring, 0 to 1, as drawn (-1 for other markers). */
   shownRing: number;
@@ -571,9 +583,16 @@ export interface MarkerLook {
   ground?: number;
   /**
    * A ring marker (#296 round 10): what is left of the time it marks, 1 (full) to 0. A compact
-   * disc on the body with the ring round it; `name` and `who` are not drawn.
+   * disc on the body with the ring round it; `name` and `who` are not drawn, except as below.
    */
   ring?: number;
+  /**
+   * A ring marker past this many metres names its `who` (#397, the supervisor: within reach the
+   * REVIVE button names the teammate; a friend 15 m off in the grass must be found without the
+   * top row). On the edge with the distance; over the body above the disc, unless that spot is
+   * on a control, a card or another disc (it then gives way). The ground ring has no words.
+   */
+  whoBeyond?: number;
   /** A ring marker's time is short (`URGENT_SECONDS`): the ring turns red. */
   urgent?: boolean;
 }
@@ -1204,6 +1223,9 @@ export class PingMarkerLayer {
       if (inFrame < RING_IN_FRAME_MIN + back) mode = 'edge';
     }
     const me = player ? this.playerBox(camera, player, width, height) : null;
+    // Past REVIVE's reach, the name (#397): measured before placing, so its room is kept.
+    this.nameRing(m, metres >= 0 && m.ringWho !== '' && metres > m.whoBeyond);
+    m.nameOver = false;
     const opacity = nearFade(ping.pingType, metres < 0 ? -1 : metres, true).toFixed(3);
     m.root.style.opacity = opacity;
     // Every character standing (#397 must 3: a rescue disc stood on a Hollowed by LIGHT, its
@@ -1280,6 +1302,8 @@ export class PingMarkerLayer {
         metres,
       );
     if (mode !== 'edge' && m.root.dataset.far === 'true') m.root.dataset.far = 'false';
+    const over = m.nameOver ? 'true' : 'false';
+    if (m.root.dataset.nameOver !== over) m.root.dataset.nameOver = over;
     if (m.mode !== mode) {
       m.mode = mode;
       m.root.dataset.mode = mode;
@@ -1409,6 +1433,7 @@ export class PingMarkerLayer {
     m.placedAt = now;
     const by = base - m.lift;
     placed.push(disc(sx, by, RING_RADIUS));
+    this.nameOverDisc(m, sx, by, [...controls, ...(me ? [me] : []), ...people], placed, width);
     this.showEdge(m, false);
     m.root.style.transform = `translate3d(${sx.toFixed(1)}px, ${by.toFixed(1)}px, 0)`;
     m.stem.style.height = `${Math.max(0, fy - by - RING_RADIUS).toFixed(1)}px`;
@@ -1440,6 +1465,7 @@ export class PingMarkerLayer {
     const y = y0 - need;
     if (need >= RING_LIFT_MAX || x < edge.left || x > edge.right || y < edge.top) return false;
     placed.push(disc(x, y, RING_RADIUS));
+    this.nameOverDisc(m, x, y, keepOff, placed, width);
     m.lift = 0;
     m.liftTo = 0;
     m.tooHigh = false;
@@ -1586,6 +1612,47 @@ export class PingMarkerLayer {
     this.showEdge(m, true);
     m.root.style.transform = `translate3d(${slid.x.toFixed(1)}px, ${slid.y.toFixed(1)}px, 0)`;
     m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
+  }
+
+  /** A ring marker's name on (past `whoBeyond`) or off: its words and label size (DOM on change). */
+  private nameRing(m: Marker, named: boolean): void {
+    if (named === m.named) return;
+    m.named = named;
+    m.root.dataset.named = named ? 'true' : 'false';
+    m.name.textContent = named ? m.ringWho : '';
+    m.labelHalf = -1;
+    m.labelHeight = -1;
+  }
+
+  /**
+   * Over the body (the stem form), the name sits above the disc: shown where that spot is clear
+   * of `keepOff` and on screen, else it gives way (#397). What it takes is added to `placed`.
+   */
+  private nameOverDisc(
+    m: Marker,
+    x: number,
+    y: number,
+    keepOff: readonly ScreenBox[],
+    placed: ScreenBox[],
+    width: number,
+  ): void {
+    let shown = false;
+    if (m.named) {
+      if (m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+      if (m.labelHeight < 0) m.labelHeight = m.label.offsetHeight;
+      const h = Math.max(m.labelHeight || 0, NAME_MIN_HEIGHT);
+      const half = Math.max(m.labelHalf || 0, NAME_MIN_HALF);
+      const bottom = y - RING_NAME_OFFSET;
+      const box = { left: x - half, right: x + half, top: bottom - h, bottom };
+      const inset = this.insets();
+      shown =
+        box.left >= inset.left &&
+        box.right <= width - inset.right &&
+        box.top >= inset.top &&
+        !overlapsAny([box], [...keepOff, ...this.cardClear()]);
+      if (shown) placed.push(box);
+    }
+    m.nameOver = shown;
   }
 
   /** A ring marker's ring: what is left of its time, as an arc from the top (DOM on change). */
@@ -1756,6 +1823,10 @@ export class PingMarkerLayer {
       labelHidden: false,
       onThing: false,
       flipped: false,
+      whoBeyond: Number.NaN,
+      ringWho: '',
+      named: false,
+      nameOver: false,
       shownEdge: null,
       shownRing: -1,
       lift: 0,
@@ -1798,6 +1869,10 @@ export class PingMarkerLayer {
     // Plain text: names are sanitized by the authority and never parsed as markup. A ring marker
     // has no words on it (they are in the rows at the top).
     m.who.textContent = ring ? '' : (look.who ?? this.nameOf(ping.playerId) ?? '');
+    m.whoBeyond = ring && look.whoBeyond !== undefined ? look.whoBeyond : Number.NaN;
+    m.ringWho = ring ? (look.who ?? this.nameOf(ping.playerId) ?? '') : '';
+    m.named = false;
+    m.root.dataset.named = 'false';
     m.root.style.display = '';
     // A short pop and a ring that pulses a few times draw the eye to a fresh ping.
     const pop: HTMLElement = m.badge;

@@ -440,3 +440,31 @@
 .marker[data-flip='true'] .who {
   display: none;
 }
+
+/*
+ * A downed teammate past REVIVE's reach is named on their marker (#397, the supervisor: found
+ * without the top row). Over the body, the name above the disc where that spot is clear; on the
+ * edge, the name with the distance under the disc. Within reach the REVIVE button names them.
+ */
+.marker[data-layout='ring'][data-named='true'][data-name-over='true'] .label {
+  display: flex;
+  top: auto;
+  bottom: 26px;
+  transform: translateX(-50%);
+  padding: 1px 8px;
+  line-height: 16px;
+}
+
+.marker[data-layout='ring'][data-named='true'][data-name-over='true'] .distance {
+  display: none;
+}
+
+.marker[data-layout='ring'][data-named='true'] .name {
+  color: var(--color-ink);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.marker[data-layout='ring'][data-named='true'][data-edge='true'][data-far='true'] .name {
+  display: inline;
+}

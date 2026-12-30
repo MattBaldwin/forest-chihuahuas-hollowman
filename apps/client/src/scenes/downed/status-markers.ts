@@ -1,3 +1,4 @@
+import { REVIVE_REACH_M } from '../gathering/interaction-targets';
 import { PACK_GROUND_RADIUS } from '../gathering/target-heights';
 import { SERVER_TICK_HZ, type DownedState } from '@fch/protocol';
 import type { MarkerEntry } from '../../comms/ping-markers';
@@ -89,6 +90,8 @@ export function statusMarkers(): MarkerEntry[] {
         // On the body, a ring that empties with their time (#296 round 10); the words are in
         // the rows at the top (`TeammateRows`).
         ring: timeLeft(down, tick),
+        // Past REVIVE's reach, their name on the marker too (#397, the supervisor).
+        whoBeyond: REVIVE_REACH_M,
         urgent: secondsLeft(down.bleedOutEndsTick, tick) < URGENT_SECONDS,
       },
     });

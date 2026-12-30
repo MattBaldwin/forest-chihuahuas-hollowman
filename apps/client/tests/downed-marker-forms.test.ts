@@ -20,6 +20,7 @@ import {
   type ScreenBox,
 } from '../src/comms/ping-markers';
 import { clockText } from '../src/scenes/downed/status-markers';
+import { REVIVE_REACH_M } from '../src/scenes/gathering/interaction-targets';
 import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
 
 /**
@@ -35,6 +36,7 @@ interface Mate {
   z: number;
   ring: number;
   urgent?: boolean;
+  whoBeyond?: number;
 }
 
 const downed = (m: Mate): MarkerEntry => ({
@@ -55,6 +57,7 @@ const downed = (m: Mate): MarkerEntry => ({
     who: `Mate ${m.id}`,
     ring: m.ring,
     urgent: m.urgent,
+    ...(m.whoBeyond !== undefined ? { whoBeyond: m.whoBeyond } : {}),
   },
 });
 
@@ -594,6 +597,52 @@ describe('a downed teammate marker (#296 round 12)', () => {
     expect(short, 'the stem form was drawn').toBeGreaterThan(40);
     expect(longer, 'long stems are the exception').toBeLessThan(short / 4);
   });
+
+  for (const [name, phone] of Object.entries(PHONES)) {
+    it(`${name}: named past REVIVE's reach, on and off screen; in reach, not (#397)`, () => {
+      const player = { x: 0, y: 0, z: 0 };
+      const nameOf = (m: FakeElement) =>
+        m.children
+          .find((c) => c.dataset.part === 'label' || c.children.some((k) => k.textContent))
+          ?.children.map((k) => k.textContent)
+          .join(' ')
+          .trim() ?? '';
+      // In reach (1.2 m, in front): the REVIVE button names them; the marker has no words.
+      {
+        const mate = { id: 3, x: 0.4, z: -1.1, ring: 1, whoBeyond: REVIVE_REACH_M };
+        const { layer, camera, marker } = setup(phone, [mate]);
+        aim(camera, player, 0);
+        layer.update(camera, player, 0, phone.w, phone.h);
+        const m = marker(3);
+        expect(m.dataset.named).toBe('false');
+        expect(nameOf(m)).not.toMatch(/Mate 3/);
+      }
+      // 15 m off in the grass, in view: the disc over the body names them, above it, clear.
+      {
+        const mate = { id: 4, x: 1.5, z: -15, ring: 1, whoBeyond: REVIVE_REACH_M };
+        const { layer, camera, marker } = setup(phone, [mate]);
+        aim(camera, player, 0);
+        layer.update(camera, player, 0, phone.w, phone.h);
+        const m = marker(4);
+        expect(m.dataset.mode).toBe('stem');
+        expect(m.dataset.named).toBe('true');
+        expect(m.dataset.nameOver).toBe('true');
+        expect(nameOf(m)).toMatch(/Mate 4/);
+      }
+      // 15 m off behind the camera: the edge disc names them, with the distance.
+      {
+        const mate = { id: 5, x: 1.5, z: 15, ring: 1, whoBeyond: REVIVE_REACH_M };
+        const { layer, camera, marker } = setup(phone, [mate]);
+        aim(camera, player, 0);
+        layer.update(camera, player, 0, phone.w, phone.h);
+        const m = marker(5);
+        expect(m.dataset.mode).toBe('edge');
+        expect(m.dataset.named).toBe('true');
+        expect(m.dataset.far).toBe('true');
+        expect(nameOf(m)).toMatch(/Mate 5.*15 m/);
+      }
+    });
+  }
 
   it('reads its time as minutes and seconds', () => {
     expect(clockText(562)).toBe('9:22');
