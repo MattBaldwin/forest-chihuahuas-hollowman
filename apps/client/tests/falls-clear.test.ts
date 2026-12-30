@@ -69,7 +69,7 @@ describe('one struck down at arm’s length', () => {
     }
     stage.dispose();
     expect(fell, 'it was struck down').toBeGreaterThan(0);
-    expect(nearest, 'clear of the player').toBeGreaterThan(0.35);
+    expect(nearest, 'clear of the player').toBeGreaterThan(0.55);
     expect(slid, 'nobody pulls it: hips in one picture').toBeLessThan(0.14);
   });
 });
