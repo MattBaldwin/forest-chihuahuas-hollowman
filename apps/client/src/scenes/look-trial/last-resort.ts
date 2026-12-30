@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three';
-import type { Hold } from './openings';
+import { leftOut, UPRIGHT, type Hold } from './openings';
 
 /**
  * A tree goes when the camera is this near its bark (m), or the line from the camera to the player
@@ -8,9 +8,6 @@ import type { Hold } from './openings';
  */
 const BARK = 0.15;
 const ALONE = 2.9;
-/** What is smaller than a tent goes this near the box round it (m), a broad one nearer. */
-const SMALL = 1.9;
-const BROAD = 0.5;
 /** Coming back takes this much more distance than going (m). */
 const SLACK = 0.25;
 /** How long anything takes to go or to come back (s): no blink, and too short to be a ghost. */
@@ -49,10 +46,14 @@ interface Thing {
 export class LastResort {
   /** All it was given by `cover`, by where it stands. */
   readonly covers = new Map<string, { x: number; z: number }>();
+  /** What stands on a post, by where: it goes for the player, and whom they fight, from further off. */
+  readonly posts = new Map<string, { x: number; z: number }>();
   private readonly squares = new Map<string, Thing[]>();
   private readonly near = new Set<Thing>();
   private readonly eye = { x: Infinity, z: 0 };
   private time = 0;
+  /** Whoever the player fights, if anyone, at the height of their chest. */
+  private foe: Eye | null = null;
   /** Where the camera and the player are `AHEAD`, and where the player was last. */
   private readonly soon = { eye: { x: 0, y: 0, z: 0 }, who: { x: 0, y: 0, z: 0 } };
   private readonly last = { x: 0, z: 0, there: false };
@@ -106,17 +107,21 @@ export class LastResort {
     );
   }
 
-  /** What people left, standing at height `y`. */
-  prop(at: { x: number; z: number; yaw: number; size: number }, y: number, hold: Hold): void {
-    const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
-    const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
-    const broad = Math.min(1, Math.max(0, (hold[0] + hold[2] - 0.9) / 1.3));
-    const line = SMALL + (BROAD - SMALL) * broad;
-    this.add(at.x, at.z, (eye) => {
-      const [x, z] = [eye.x - at.x, eye.z - at.z];
-      const across = Math.max(0, Math.abs(x * cos - z * sin) - w);
-      const along = Math.max(0, Math.abs(x * sin + z * cos) - d);
-      return Math.hypot(across, Math.max(0, eye.y - y - h), along) - line;
+  /**
+   * What people left, standing at height `y`. `head`: what hangs from it, off to a side, as a
+   * lantern does. On a post it goes too when it hides the player, or whoever the player fights.
+   */
+  prop(
+    at: { x: number; z: number; yaw: number; size: number },
+    y: number,
+    hold: Hold,
+    head?: readonly [number, number, number],
+  ): void {
+    const outside = leftOut(at, y, hold, head);
+    if (hold[1] * at.size > UPRIGHT) this.posts.set(`${at.x},${at.z}`, { x: at.x, z: at.z });
+    this.add(at.x, at.z, (eye, who) => {
+      const now = outside(eye, who, this.foe);
+      return who ? Math.min(now, outside(this.soon.eye, this.soon.who, this.foe)) : now;
     });
   }
 
@@ -143,9 +148,10 @@ export class LastResort {
 
   /**
    * Writes x, z and how much is left of each thing that is not whole to `out`. `who`: the player
-   * the camera follows on its boom.
+   * the camera follows on its boom. `foe`: whom the player fights.
    */
-  update(eye: Eye, time: number, out: readonly Vector3[], who?: Eye): void {
+  update(eye: Eye, time: number, out: readonly Vector3[], who?: Eye, foe: Eye | null = null): void {
+    this.foe = foe;
     const jumped = !(Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) < JUMP);
     const passed = jumped ? Infinity : Math.max(0, time - this.time);
     // Two pictures close together say little of how fast anything goes.

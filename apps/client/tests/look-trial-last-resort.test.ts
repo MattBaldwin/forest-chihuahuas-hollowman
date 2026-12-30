@@ -103,4 +103,19 @@ describe('look trial: trees the camera comes up to, without `&shoulder=over`', (
       expect([0, 1]).toContain([...seen][0]);
     }
   });
+
+  it('what people left goes when the lantern on its arm hides the player, or whom they fight', () => {
+    const left = (post: number, foe: number | null, height = 2.5) => {
+      const o = new LastResort();
+      // Its arm reaches 0.68 m along x, at the height the line of sight has there.
+      o.prop({ x: post, z: 2.6, yaw: 0, size: 1 }, 0, [0.15, height, 0.08], [0.68, 1.6, 0]);
+      const out = slots();
+      const at = foe === null ? null : { x: foe, y: 1.1, z: -1 };
+      o.update({ x: 0, y: 1.8, z: 4.8 }, 0, out, { x: 0, y: 1.1, z: 0 }, at);
+      return Math.min(...out.map((v) => v.z));
+    };
+    expect([left(-0.68, null), left(0.5, null), left(0.5, 3.2)]).toEqual([0, 1, 0]);
+    // A stump half way hides nobody.
+    expect(left(0, null, 0.5)).toBe(1);
+  });
 });

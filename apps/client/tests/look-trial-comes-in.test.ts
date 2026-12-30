@@ -110,9 +110,12 @@ it('comes in for what stands in the way, and lets go what is at the lens, as it 
   const path = new URL('./look-trial-comes-in.json', import.meta.url);
   const was = JSON.parse(readFileSync(path, 'utf8')) as Record<string, Run>;
   expect(Object.keys(runs)).toEqual(Object.keys(was));
-  // Bushes and young trees have a rule of their own since then (`LastResort.cover`).
+  // Bushes and young trees, and lamps and signs on posts, have rules of their own since then
+  // (`LastResort.cover`, `prop`).
   const own = new Set(
-    [...resort.covers.values()].map(({ x, z }) => [x, z].map((v) => round4(Math.fround(v))).join()),
+    [...resort.covers.values(), ...resort.posts.values()].map(({ x, z }) =>
+      [x, z].map((v) => round4(Math.fround(v))).join(),
+    ),
   );
   const others = (open: Run['open']) =>
     Object.entries(open)
