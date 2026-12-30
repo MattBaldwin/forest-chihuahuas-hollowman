@@ -32,9 +32,10 @@ export function downedText(down: DownedState, everyoneDown: boolean): DownedText
     };
   }
   // #296 round 12, H: what to do first, in the bright line; what it means, in the dim one.
+  // #397 rule 4: down there is no stick, so the first thing is to wait, said in a few words.
   return {
     title: 'You’re down',
-    stakes: 'Crawl toward your teammate.',
+    stakes: 'Wait for your teammate.',
     hint: 'Revived, you keep your gear. At 0:00 you wake at camp; your pack stays here.',
   };
 }

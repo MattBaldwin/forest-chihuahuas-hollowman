@@ -64,6 +64,26 @@
   opacity: var(--touch-opacity);
 }
 
+/* #397 rule 4 (blind review of f99d4d4d): at rest the stick is a faint thin ring, no well and no
+   knob, so it never hides what is behind it (the camp fire, a ring on the ground). It fills in
+   the moment a thumb is down. */
+.stickBase[data-active='false'] {
+  border-color: rgb(201 216 230 / 38%);
+  background: none;
+  box-shadow: 0 0 0 1px rgb(9 12 16 / 40%);
+  opacity: max(0.7, calc(var(--touch-opacity) * 0.7));
+}
+
+.stickBase[data-active='false'] + .stickKnob {
+  visibility: hidden;
+}
+
+/* Down (#397 rule 4): no stick at all; the card says the player waits. */
+.stickBase[data-down='true'],
+.stickBase[data-down='true'] + .stickKnob {
+  visibility: hidden;
+}
+
 /* Rim sprint: the ring warms when the thumb pushes past it. */
 .stickBase[data-sprint='true'] {
   border-color: rgb(255 196 92 / 75%);

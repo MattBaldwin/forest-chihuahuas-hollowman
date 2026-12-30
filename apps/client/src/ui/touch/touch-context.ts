@@ -199,8 +199,7 @@ export function useTouchContext(): TouchContext {
     const me = s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform;
     return !!me && hostileWithin(me.x, me.z, REVIVE_CALM_RANGE, s.entities);
   });
-  // Down, they can only crawl: no fight, jump or crouch buttons. Light stays (it still works, and
-  // a lit-up teammate is easier to find).
+  // Down (#397 rule 4): no stick and no buttons, Light included; the card says the player waits.
   // In a fight, Use only while its thing is in the free part of the picture (#397 blind review,
   // rule 1); a downed teammate excepted (reviving is what a fight is for), and keeping the fire
   // going (by the kind of action: the supervisor, Feed with the fire behind you).

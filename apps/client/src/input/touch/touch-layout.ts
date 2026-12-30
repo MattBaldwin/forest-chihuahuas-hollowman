@@ -109,7 +109,8 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     label: 'Light',
     icon: 'flashlight',
     behavior: { kind: 'PRESS', action: 'flashlight' },
-    visibility: 'ALWAYS',
+    // Down there is nothing to light (#397 rule 4): the card says the player waits.
+    visibility: 'ON_FEET',
   },
 ];
 

@@ -293,13 +293,15 @@ export function TouchOverlay() {
     vp: Viewport;
     mirror: boolean;
     home: typeof home;
+    down: boolean;
   }>({
     layout,
     vp,
     mirror,
     home,
+    down: ctx.down === true,
   });
-  live.current = { layout, vp, mirror, home };
+  live.current = { layout, vp, mirror, home, down: ctx.down === true };
 
   const controller = useMemo(
     () =>
@@ -358,6 +360,7 @@ export function TouchOverlay() {
     base.style.transform = `translate3d(${bx}px, ${by}px, 0)`;
     knob.style.transform = `translate3d(${kx}px, ${ky}px, 0)`;
     base.dataset.active = s.active ? 'true' : 'false';
+    base.dataset.down = live.current.down ? 'true' : 'false';
     base.dataset.sprint = s.sprint ? 'true' : 'false';
     for (const [id, el] of buttonRefs.current) {
       const on = controller.pressed.has(id);
@@ -404,6 +407,8 @@ export function TouchOverlay() {
       const takes = el && (el.dataset.visible === 'true' || el.dataset.pressHidden === 'true');
       const spec = (takes && specs.current.get(id)) || null;
       const p = local(e);
+      // Down, there is no stick (#397 rule 4): a touch off the buttons starts nothing.
+      if (!spec && live.current.down) return;
       const role = controller.down(e.pointerId, p.x, p.y, spec, spec ? id : '', e.timeStamp);
       if (role !== 'NONE') {
         e.preventDefault();

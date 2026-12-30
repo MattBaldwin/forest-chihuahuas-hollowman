@@ -526,11 +526,9 @@ describe('touch layout (#219)', () => {
     expect(buttonVisible(def('attack'), { ...calm, threat: true })).toBe(true);
     expect(buttonVisible(def('block'), { ...calm, armed: true })).toBe(false);
     expect(buttonVisible(def('flashlight'), calm)).toBe(true);
-    // Down (#42): they can only crawl. Jump and crouch go; the light stays (it still works).
+    // Down (#397 rule 4): no button at all, Light included; the card says the player waits.
     const down = { ...calm, down: true };
-    expect(TOUCH_BUTTONS.filter((b) => buttonVisible(b, down)).map((b) => b.id)).toEqual([
-      'flashlight',
-    ]);
+    expect(TOUCH_BUTTONS.filter((b) => buttonVisible(b, down)).map((b) => b.id)).toEqual([]);
     expect(buttonVisible(def('jump'), calm)).toBe(true);
     expect(buttonVisible(def('crouch'), calm)).toBe(true);
   });
