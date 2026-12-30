@@ -1,6 +1,5 @@
 import { writeFileSync } from 'node:fs';
 import {
-  BoxGeometry,
   type BufferGeometry,
   DoubleSide,
   Mesh,
@@ -14,6 +13,7 @@ import { QUALITY_PRESETS } from '../src/engine/quality';
 import { type Held, BlockCollider } from '../src/scenes/look-trial/boom-in';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { WOOD } from '../src/scenes/look-trial/steer';
+import { trialFigures } from './fixtures/trial-figures';
 
 /**
  * What the follow camera does without `&shoulder=over` round the things too big to see past (#315):
@@ -59,11 +59,10 @@ interface Insides {
   plants: { rows: { crop: { matrices: Float32Array; levels: { geometry: BufferGeometry }[] } }[] };
 }
 
-const box = () => new BoxGeometry();
 const trial = new LookTrial(
   QUALITY_PRESETS.MEDIUM,
   { dispose() {} } as never,
-  { standing: box(), sitting: box(), guardian: box() } as never,
+  trialFigures() as never,
 ) as unknown as Insides;
 trial.stamped = true;
 
