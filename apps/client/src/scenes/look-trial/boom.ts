@@ -56,7 +56,7 @@ export function moundOf(
 
 /** How far above the drawn ground the camera stays (m), and how much of that the camera adds. */
 export const ABOVE = 0.4;
-const ADDS = 0.2;
+export const ADDS = 0.2;
 /** The ground never brings the camera nearer than this (m): from there it slides along it. */
 export const SLIDES = 2.6;
 
