@@ -13,10 +13,12 @@ interface Point {
 /** How much of them is left: an outline, so nobody walks into a friend they cannot see. */
 export const TEAMMATE_FLOOR = 0.16;
 /**
- * And of one who has fallen: someone has to find them and kneel down there. The fade of a body that
- * can still be revived comes on top (0.88), and the two together leave 0.7.
+ * And of one who has fallen, at the very least: someone has to find them and kneel down there. The
+ * fade of a body that can still be revived comes on top (0.88), and the two together leave 0.7.
  */
 export const FALLEN_FLOOR = 0.8;
+/** How high a body lies (m), its pack on top. */
+const LIES_HIGH = 0.5;
 /**
  * Closer to the camera than the first they are as faint as they get (m), further than the second
  * solid. In a fight the camera stands back and to the side, and everything beside its subject is in
@@ -43,7 +45,8 @@ const smooth = (a: number, b: number, v: number): number => {
 
 /**
  * How solid a teammate standing at `feet` is drawn, for a camera at `eye` behind `player`'s feet;
- * `fight`: the player is trading blows; `down`: the teammate lies there, below nearly every view.
+ * `fight`: the player is trading blows; `down`: the teammate lies there, below nearly every view, and
+ * is whole unless they are right at the camera or really hide the player.
  */
 export function teammateOpacity(
   feet: Point,
@@ -52,8 +55,10 @@ export function teammateOpacity(
   fight = false,
   down = false,
 ): number {
+  if (down)
+    return FALLEN_FLOOR + (1 - FALLEN_FLOOR) * playerInSight(feet, LIES_HIGH, eye, player, false);
   const x = feet.x - eye.x;
-  const y = feet.y + (down ? LYING : CHEST) - eye.y;
+  const y = feet.y + CHEST - eye.y;
   const z = feet.z - eye.z;
   const px = player.x - eye.x;
   const pz = player.z - eye.z;
@@ -66,8 +71,7 @@ export function teammateOpacity(
     const end = smooth(LINE_END, 1, along);
     clear = Math.min(clear, Math.max(end, smooth(LINE_NEAR, LINE_FAR, off)));
   }
-  const floor = down ? FALLEN_FLOOR : TEAMMATE_FLOOR;
-  return floor + (1 - floor) * clear;
+  return TEAMMATE_FLOOR + (1 - TEAMMATE_FLOOR) * clear;
 }
 
 /** Nearer to the camera than the first an enemy hides everything (m), beyond the second not. */
