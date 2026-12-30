@@ -121,6 +121,8 @@ const GROUND_SHADE = 0.6;
  * magenta. (As much is taken from the colour itself, which is made up for.)
  */
 const GROUND_SHEEN = 0.5;
+/** A torch at arm's length lights it no further: brighter, its red washed out to pink (#310). */
+const GROUND_LAMP = 12;
 /** A pool comes out from under a body once it has fallen, and goes on spreading (s). */
 const POOL_AFTER = 0.9;
 const POOL_SPREADS = 9;
@@ -308,8 +310,7 @@ export class CombatPresenter {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    // As much lamp light as the ground it lies on, so a pool stays readable in the beam.
-    setLampCeiling(decalMaterial, { knee: 0, max: 30 });
+    setLampCeiling(decalMaterial, { knee: 0, max: GROUND_LAMP });
     this.ownMaterials.push(
       bloodMaterial,
       dropsMaterial,
@@ -852,14 +853,18 @@ export class CombatPresenter {
     const g = 9.8;
     const fall = (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
     const reach = fall * s * 0.75;
+    const skew = r();
     this.decals.add(
       x + dir.x * reach,
       z + dir.z * reach,
-      splat * (0.11 + 0.09 * r()),
+      // Many small ones and a few large, hardly longer than wide: all of one size they lay on the
+      // leaves like petals, and drawn out they are leaves (#310).
+      splat * (0.045 + 0.12 * r() ** 2.5),
       this.groundColor(bloodHex),
-      r() * Math.PI * 2,
+      Math.atan2(dir.x, dir.z) + (skew - 0.5),
       0.08,
       fall,
+      1 + 0.35 * ((skew * 7) % 1),
     );
     return true;
   }

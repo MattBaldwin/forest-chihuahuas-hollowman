@@ -10,6 +10,7 @@ import {
   type DataTexture,
   type InstancedMesh,
   type Material,
+  Matrix4,
   type MeshStandardMaterial,
   PerspectiveCamera,
   SRGBColorSpace,
@@ -450,6 +451,32 @@ describe('CombatPresenter', () => {
       // Shades vary, so overlapping drops don't merge into one patch.
       const reds = Array.from({ length: mesh.count }, (_, k) => mesh.instanceColor!.array[k * 3]!);
       expect(Math.min(...reds) / Math.max(...reds)).toBeLessThan(0.8);
+    });
+
+    it('leaves drops of many sizes on the ground, none as long as a leaf: no petals (#310)', async () => {
+      let seed = 5;
+      const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+      const { presenter } = await setup(fleshGore, {}, feedback, random);
+      for (let blow = 0; blow < 5; blow++) {
+        presenter.handle([hit(30, 70)]);
+        for (let i = 0; i < 30; i++) presenter.update(0.05, new PerspectiveCamera());
+      }
+      const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
+      const m = new Matrix4();
+      const size = new Vector3();
+      const wide: number[] = [];
+      const long: number[] = [];
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        size.setFromMatrixScale(m);
+        if (size.x === 0) continue;
+        wide.push(size.x);
+        long.push(size.z / size.x);
+      }
+      expect(wide.length).toBeGreaterThan(9);
+      expect(Math.max(...wide) / Math.min(...wide)).toBeGreaterThan(2.5);
+      expect(Math.max(...long) - Math.min(...long)).toBeGreaterThan(0.1);
+      expect(Math.max(...long)).toBeLessThan(1.4);
     });
 
     it('flashes small and pale where a blow lands, for every age band, and not on a miss', async () => {
