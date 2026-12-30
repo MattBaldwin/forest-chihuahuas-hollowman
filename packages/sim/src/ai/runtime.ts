@@ -148,6 +148,8 @@ export interface AiRuntime {
   lead(eid: number, leader: number | null, follow: CrewFollow | null): void;
   /** The player a crew member belongs to, or null (#465). */
   leaderOf(eid: number): number | null;
+  /** The foes `eid` is alert to now and may go for (#465: what a `SCOUT` shows), by id. */
+  alertTo(eid: number): number[];
   /**
    * Let other enemies go after `eid` even though its type is `ignoredByEnemies`, or stop (#64:
    * the Hollowed come for a wild chihuahua a player is defending).
@@ -185,6 +187,15 @@ export interface AiRuntime {
 }
 
 const ATTACKS = new Set(['LIGHT_ATTACK', 'HEAVY_ATTACK']);
+/** The calm states a crew member (#465) keeps by its leader in instead. */
+const CREW_CALM = new Set<AiStateName>(['IDLE', 'PATROL', 'INVESTIGATE']);
+const NONE: readonly number[] = [];
+/** Going round its leader (#465): the gap kept from their body, metres... */
+const ROUND_LEADER_GAP = 0.3;
+/** ...how far ahead of it they must be to be in its way, metres past that... */
+const ROUND_LEADER_AHEAD = 1;
+/** ...and how hard it turns aside (1: 45°). */
+const ROUND_LEADER_SWING = 1.5;
 
 const DEG = Math.PI / 180;
 /** How fast a flier struck down drops to the ground, m/s (#47). */
@@ -296,6 +307,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     sourceLevelAt: (p, exclude) => deps.light.sourceLevelAt(p, exclude, clear),
   };
 
+  /** Who is going for whom this tick (`attackersOf`), worked out once a tick when asked. */
+  const attackers = new Map<number, number[]>();
+  let attackersTick = -1;
   const view: AiView = {
     get tick() {
       return tickNow;
@@ -450,6 +464,23 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       }
       return best;
     },
+    attackersOf(eid) {
+      if (attackersTick !== tickNow) {
+        attackersTick = tickNow;
+        attackers.clear();
+        for (const o of brains.values()) {
+          if (o.target === null || (o.state !== 'CHASE' && o.state !== 'ATTACK')) continue;
+          if (Combat.state[o.eid]?.action === 'DEFEATED') continue;
+          const list = attackers.get(o.target);
+          if (list) list.push(o.eid);
+          else attackers.set(o.target, [o.eid]);
+        }
+      }
+      return attackers.get(eid) ?? NONE;
+    },
+    isThreat(b, eid) {
+      return hostile(c, b.eid, eid) && brains.get(eid)?.def.ai.ignoredByEnemies !== true;
+    },
     depart(b) {
       if (b.carrying === null || departing.includes(b.eid)) return;
       const p = at(b.eid) as { x: number; y: number; z: number };
@@ -555,6 +586,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     // and anything a walker would do, it does from its perch.
     let state = wanted;
     if (b.def.flight && !FLIER_STATES.has(state)) state = state === 'FLEE' ? 'RETREAT' : 'PERCH';
+    // A crew member (#465) never idles, patrols or goes looking about: it keeps by its leader.
+    if (b.leader !== null && CREW_CALM.has(state)) state = 'FOLLOW';
     if (b.def.flight && state === b.state) return;
     const from = b.state;
     b.state = state;
@@ -645,11 +678,14 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
   /** Hostile, targetable fighters, gathered once a tick for every enemy's perception. */
   function candidatesFor(b: Brain, all: readonly Candidate[]): Candidate[] {
+    // A crew member (#465) never takes on one enemies leave be (a wild chihuahua), even one the
+    // Hollowed are let at (a DEFEND trial): it is there to be won.
+    const crew = b.leader !== null;
     return all.filter(
       (t) =>
         t.eid !== b.eid &&
         hostile(c, b.eid, t.eid) &&
-        (brains.get(t.eid)?.def.ai.ignoredByEnemies !== true || exposed.has(t.eid)),
+        (brains.get(t.eid)?.def.ai.ignoredByEnemies !== true || (!crew && exposed.has(t.eid))),
     );
   }
 
@@ -727,6 +763,76 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     }
   }
 
+  /**
+   * A foe within a taunting crew member's reach (#465) goes for it rather than anyone else: the
+   * nearest such taunter, while it is up. Not a `GUARDED` one (a wild chihuahua fights only what
+   * provoked it), and never another crew member.
+   */
+  function taunted(
+    b: Brain,
+    p: { x: number; z: number },
+    taunters: readonly { eid: number; x: number; z: number; radius: number }[],
+  ): void {
+    b.tauntedBy = null;
+    if (b.leader !== null || b.def.ai.temperament === 'GUARDED') return;
+    let best = Number.POSITIVE_INFINITY;
+    for (const t of taunters) {
+      if (!hostile(c, b.eid, t.eid)) continue;
+      const d = Math.hypot(t.x - p.x, t.z - p.z);
+      if (d <= t.radius && d < best) {
+        best = d;
+        b.tauntedBy = t.eid;
+      }
+    }
+    const t = b.tauntedBy;
+    if (t === null) return;
+    b.awareness.set(t, Math.max(b.awareness.get(t) ?? 0, config.alertAwareness));
+    if (b.target !== null && b.target !== t && (b.state === 'CHASE' || b.state === 'ATTACK')) {
+      const there = at(t) as { x: number; z: number };
+      b.target = t;
+      b.lastKnown = { x: there.x, z: there.z };
+      b.lastKnownAt = tickNow;
+      b.seenAt = tickNow;
+    }
+  }
+
+  /**
+   * A revealing crew member (#465: a `SCOUT`) shares every foe it is alert to with the rest of its
+   * leader's crew, as sure as if they had seen it.
+   */
+  function reveal(b: Brain): void {
+    for (const [foe, a] of b.awareness) {
+      if (a < config.alertAwareness || !isTargetable(c, foe)) continue;
+      const there = at(foe);
+      if (!there) continue;
+      for (const o of brains.values()) {
+        if (o === b || o.leader !== b.leader) continue;
+        o.awareness.set(foe, Math.max(o.awareness.get(foe) ?? 0, config.alertAwareness));
+      }
+    }
+  }
+
+  /**
+   * A crew member fighting (#465) keeps sight of its foe while it is near its leader (it fights at
+   * their side, not by stealth), and breaks off below its role's `breakOffBelowHealth`.
+   */
+  function crewFight(b: Brain): void {
+    if (b.state !== 'CHASE' && b.state !== 'ATTACK') return;
+    const t = b.target;
+    const floor = b.follow?.tactic.breakOffBelowHealth ?? 0;
+    if (t === null || (floor > 0 && view.healthShare(b.eid) < floor)) {
+      b.target = null;
+      enter(b, 'FOLLOW');
+      return;
+    }
+    const there = at(t);
+    if (there && withinLeash(b, there)) {
+      b.seenAt = tickNow;
+      b.lastKnown = { x: there.x, z: there.z };
+      b.lastKnownAt = tickNow;
+    }
+  }
+
   function think(tick: number): void {
     tickNow = tick;
     counters.perceptions = 0;
@@ -751,6 +857,16 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         Combat.faction[a] !== undefined && Combat.faction[a] === Combat.faction[b],
     };
 
+    // Crew members taunting (#465: a `GUARDIAN`): where they stand, and how far it reaches.
+    const taunters: { eid: number; x: number; z: number; radius: number }[] = [];
+    for (const b of brains.values()) {
+      const taunt = b.follow?.tactic.taunt;
+      const p = taunt ? at(b.eid) : null;
+      if (taunt && p && isTargetable(c, b.eid)) {
+        taunters.push({ eid: b.eid, x: p.x, z: p.z, radius: taunt.radius });
+      }
+    }
+
     for (const b of brains.values()) {
       const p = at(b.eid);
       if (!p) continue;
@@ -769,7 +885,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         counters.perceptions++;
         senses.candidates = candidatesFor(b, fighters);
         perceive(b, { ...p, yaw: Transform.yaw[b.eid] as number }, senses);
+        taunted(b, p, taunters);
+        if (b.follow?.tactic.reveal) reveal(b);
       }
+      if (b.leader !== null) crewFight(b);
       // Held still, decided afresh every tick. A stalker is held while the observation system saw
       // a foe observe it this tick (#45): its own side's gaze does not count. Any enemy is held
       // while a status in its `heldBy` is on it (#48: revealed).
@@ -914,6 +1033,35 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     Math.floor(x / CROWD_CELL) * 73856093 + Math.floor(z / CROWD_CELL) * 19349663;
 
   /** The push away from enemies closer than the gap, as a velocity. */
+  /**
+   * The way a crew member heads (unit `ux`, `uz`), bent round its leader when they stand just ahead
+   * in its way (#465): it steps to the side they are not on (by its id when dead ahead).
+   */
+  function roundLeader(
+    b: Brain,
+    p: { x: number; z: number },
+    ux: number,
+    uz: number,
+  ): { x: number; z: number } {
+    const lead = b.leader === null ? null : at(b.leader);
+    if (!lead) return { x: ux, z: uz };
+    const lx = lead.x - p.x;
+    const lz = lead.z - p.z;
+    const ahead = lx * ux + lz * uz;
+    // Left of its heading is (-uz, ux).
+    const left = -lx * uz + lz * ux;
+    const room =
+      (Hitbox.radius[b.leader as number] ?? 0) + (Hitbox.radius[b.eid] ?? 0) + ROUND_LEADER_GAP;
+    if (ahead <= 0 || ahead > room + ROUND_LEADER_AHEAD || Math.abs(left) >= room) {
+      return { x: ux, z: uz };
+    }
+    const away = left > 0 || (left === 0 && b.eid % 2 === 0) ? -1 : 1;
+    const x = ux + away * -uz * ROUND_LEADER_SWING;
+    const z = uz + away * ux * ROUND_LEADER_SWING;
+    const m = Math.hypot(x, z);
+    return { x: x / m, z: z / m };
+  }
+
   function separation(eid: number, p: { x: number; z: number }): { x: number; z: number } {
     let px = 0;
     let pz = 0;
@@ -1174,6 +1322,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
             uz = 0;
             b.blocked = true;
           }
+          // A crew member (#465) goes round its leader, never into them: a player's body is not on
+          // the AI's grid, and they often stand between it and what it runs at.
+          if (b.leader !== null && (ux !== 0 || uz !== 0)) {
+            const round = roundLeader(b, p, ux, uz);
+            ux = round.x;
+            uz = round.z;
+          }
           vx = ux * speed;
           vz = uz * speed;
           if (ux !== 0 || uz !== 0) heading = Math.atan2(-ux, -uz);
@@ -1294,6 +1449,17 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     leaderOf(eid) {
       return brains.get(eid)?.leader ?? null;
     },
+    alertTo(eid) {
+      const b = brains.get(eid);
+      if (!b) return [];
+      const out: number[] = [];
+      for (const [foe, a] of b.awareness) {
+        if (a >= config.alertAwareness && isTargetable(c, foe) && view.isThreat(b, foe)) {
+          out.push(foe);
+        }
+      }
+      return out.sort((x, y) => x - y);
+    },
     expose(eid, on) {
       if (on) exposed.add(eid);
       else exposed.delete(eid);
@@ -1351,6 +1517,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         healthWas: Health.current[eid] ?? 0,
         leader: null,
         follow: null,
+        tauntedBy: null,
         shriekReadyAt: tickNow,
         swarmSlot: null,
         swarmUntil: 0,
@@ -1388,6 +1555,18 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       brains.delete(eid);
       exposed.delete(eid);
       deps.observation.forget(eid);
+      // Gone from the world: nothing goes on after it, or after whatever is given its id next
+      // (#465: a dismissed crew member's id goes at once to the wild one in its place).
+      for (const o of brains.values()) {
+        o.awareness.delete(eid);
+        if (o.tauntedBy === eid) o.tauntedBy = null;
+        if (o.provokedBy === eid) o.provokedBy = null;
+        if (o.leader === eid) o.leader = null;
+        if (o.target === eid) {
+          o.target = null;
+          o.lastKnown = null;
+        }
+      }
     },
     has: (eid) => brains.has(eid),
     immunity(eid) {

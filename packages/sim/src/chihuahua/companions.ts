@@ -1,4 +1,4 @@
-import type { ChihuahuaDef, EnemyDef } from '@fch/content';
+import type { ChihuahuaDef, ChihuahuaRole, CrewTactic, EnemyDef } from '@fch/content';
 import type { CrewMemberState, CrewState, SimEvent } from '@fch/protocol';
 import type { CrewFollow } from '../ai/brain';
 import type { CrewDeps } from './crew';
@@ -27,6 +27,8 @@ export interface InWorldRules {
   readonly runBeyond: number;
   readonly placeBackDistance: number;
   readonly placeBackSeconds: number;
+  /** How each role fights. */
+  readonly roles: Readonly<Record<ChihuahuaRole, CrewTactic>>;
 }
 
 /** A player who may have a crew in the world. */
@@ -53,10 +55,14 @@ export interface CompanionDeps {
   readonly place: (eid: number, x: number, z: number, yaw: number) => void;
   /** Which way a body faces. */
   readonly yaw: (eid: number) => number;
+  /** Whether a body is fighting (going for or striking a foe): it is not left behind then. */
+  readonly fighting: (eid: number) => boolean;
   /** Where a body stands, or null if it is gone. */
   readonly position: (eid: number) => { x: number; z: number } | null;
   /** Send an event to everyone. */
   readonly emit: (event: SimEvent) => void;
+  /** The foes a body is alert to now, by id. */
+  readonly alertTo: (eid: number) => readonly number[];
   /** Make a body follow its owner (`AiRuntime.lead`). */
   readonly lead: (eid: number, owner: number, follow: CrewFollow) => void;
 }
@@ -68,6 +74,9 @@ interface Body {
   readonly instanceId: string;
   readonly chihuahuaId: string;
   state: CrewState;
+  /** It shows its owner what it is alert to (its role's `reveal`), and what it last showed. */
+  readonly reveals: boolean;
+  shown: string;
   /** The nearest it has come to its owner since it last gained ground, and when that was. */
   nearest: number;
   nearestAt: number;
@@ -122,11 +131,18 @@ export function spotBehind(
 
 /**
  * A member's body: the preset's chihuahua `template` with the type's own numbers (as a wild one's),
- * on the players' side (`faction`), never running for its life, and a body the enemies may go for.
+ * on the players' side (`faction`), never running for its life, a hunter (not a guarded one), and a
+ * body the enemies may go for.
  */
 export function memberBody(template: EnemyDef, type: ChihuahuaDef, faction: string): EnemyDef {
   const body = wildBody(template, type, 0);
-  return { ...body, faction, ai: { ...body.ai, ignoredByEnemies: false } };
+  // It fights for its owner, not only when provoked (a wild one is GUARDED): what it takes on, its
+  // role decides (FOLLOW, `crewTarget`).
+  return {
+    ...body,
+    faction,
+    ai: { ...body.ai, temperament: 'HUNTER', ignoredByEnemies: false },
+  };
 }
 
 export function createCompanions(deps: CompanionDeps): Companions {
@@ -159,10 +175,12 @@ export function createCompanions(deps: CompanionDeps): Companions {
     changed = true;
   };
 
-  const followFor = (rules: InWorldRules, index: number): CrewFollow => ({
+  const slotOf = (index: number) => CREW_SLOTS[index % CREW_SLOTS.length] as number;
+  const followFor = (rules: InWorldRules, index: number, type: ChihuahuaDef): CrewFollow => ({
     radius: rules.followRadius,
     runBeyond: rules.runBeyond,
-    slot: CREW_SLOTS[index % CREW_SLOTS.length] as number,
+    slot: slotOf(index),
+    tactic: rules.roles[type.role],
   });
 
   return {
@@ -189,12 +207,7 @@ export function createCompanions(deps: CompanionDeps): Companions {
             }
             const body = byKey.get(key);
             if (!body) {
-              const spot = spotBehind(
-                owner.at,
-                followFor(rules, i).slot,
-                rules.followRadius * 0.6,
-                deps.clear,
-              );
+              const spot = spotBehind(owner.at, slotOf(i), rules.followRadius * 0.6, deps.clear);
               // Nowhere clear behind them: it comes on a later tick.
               if (!spot) continue;
               const eid = deps.spawn(type, spot, owner.at.yaw);
@@ -204,16 +217,19 @@ export function createCompanions(deps: CompanionDeps): Companions {
                 instanceId: m.instanceId,
                 chihuahuaId: type.id,
                 state: 'FOLLOW',
+                reveals: rules.roles[type.role].reveal,
+                shown: '',
                 nearest: Math.hypot(spot.x - owner.at.x, spot.z - owner.at.z),
                 nearestAt: tick,
               };
               byKey.set(key, made);
               byEid.set(eid, made);
               changed = true;
-              deps.lead(eid, owner.eid, followFor(rules, i));
+              deps.lead(eid, owner.eid, followFor(rules, i, type));
               continue;
             }
             placeBack(body, owner.at, rules, i, tick);
+            if (body.reveals) reveal(body, tick);
           }
         }
       }
@@ -245,7 +261,30 @@ export function createCompanions(deps: CompanionDeps): Companions {
     },
   };
 
-  /** Left behind: too far, or no nearer for `placeBackSeconds` while out of reach. */
+  /** A revealing member shows its owner every foe it is alert to, when that changes. */
+  function reveal(body: Body, tick: number): void {
+    const threats: { entity: number; x: number; z: number }[] = [];
+    for (const foe of deps.alertTo(body.eid)) {
+      const p = deps.position(foe);
+      if (p) threats.push({ entity: foe, x: p.x, z: p.z });
+    }
+    // Told again when what it is alert to changes, not as each foe moves.
+    const said = threats.map((t) => t.entity).join(',');
+    if (said === body.shown) return;
+    body.shown = said;
+    deps.emit({
+      type: 'CREW_REVEALED',
+      tick,
+      audience: body.owner,
+      entityId: body.eid,
+      instanceId: body.instanceId,
+      threats,
+    });
+  }
+
+  /**
+   * Left behind: too far, or (following) no nearer for `placeBackSeconds` while out of reach.
+   */
   function placeBack(
     body: Body,
     at: { x: number; z: number; yaw: number },
@@ -262,9 +301,15 @@ export function createCompanions(deps: CompanionDeps): Companions {
       body.nearestAt = tick;
       return;
     }
-    const stuck = (tick - body.nearestAt) * deps.dt >= rules.placeBackSeconds;
+    // Fighting near its owner it is where it means to be: only too far counts then.
+    const fighting = deps.fighting(body.eid);
+    if (fighting) {
+      body.nearest = gap;
+      body.nearestAt = tick;
+    }
+    const stuck = !fighting && (tick - body.nearestAt) * deps.dt >= rules.placeBackSeconds;
     if (gap < rules.placeBackDistance && !stuck) return;
-    const slot = followFor(rules, index).slot;
+    const slot = slotOf(index);
     const spot = spotBehind(at, slot, rules.followRadius * 0.6, deps.clear);
     if (!spot) return;
     deps.place(body.eid, spot.x, spot.z, at.yaw);

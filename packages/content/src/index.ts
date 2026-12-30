@@ -196,6 +196,7 @@ export { worldContent, type WorldContent } from './world-content';
 export {
   default as SessionPresetType,
   ChihuahuaEncounters,
+  CrewTactic,
   EnemySpawns,
   MAX_PHASE_SECONDS,
   PhaseDurations,
