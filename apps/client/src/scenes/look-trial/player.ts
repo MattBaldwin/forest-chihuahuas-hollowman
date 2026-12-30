@@ -262,6 +262,37 @@ const HANDLE: Closed = {
   ],
 };
 
+/** The fist of a hand that holds nothing: the fingers rolled up into the palm, the thumb across them. */
+const EMPTY: Closed = {
+  Thumb: [
+    [0.036, -0.237, 0.065, 0.969],
+    [-0.117, -0.527, 0.073, 0.839],
+    [-0.376, -0.751, -0.271, 0.471],
+  ],
+  Index: [
+    [0.047, 0.0, 0.674, 0.737],
+    [0.07, 0.0, 0.997, -0.026],
+    [0.06, 0.0, 0.864, -0.5],
+  ],
+  Middle: [
+    [0.0, 0.0, 0.682, 0.731],
+    [0.0, 0.0, 0.999, -0.044],
+    [0.0, 0.0, 0.843, -0.537],
+  ],
+  Ring: [
+    [-0.061, 0.0, 0.692, 0.719],
+    [-0.087, 0.0, 0.994, -0.061],
+    [-0.074, 0.0, 0.84, -0.537],
+  ],
+  Pinky: [
+    [-0.121, 0.0, 0.684, 0.719],
+    [-0.173, 0.0, 0.983, -0.052],
+    [-0.148, 0.0, 0.84, -0.522],
+  ],
+};
+/** From loose to that is up to 250 degrees: blended from step to step, or the fingers shrink on the way. */
+const STEPS = 8;
+
 /** How far each finger of the free hand is closed: a hand at rest curls more towards the little finger. */
 const LOOSE: Record<string, number> = {
   Thumb: 0.34,
@@ -280,6 +311,8 @@ class FistSkeleton extends Skeleton {
     tight: Matrix4;
     full: Matrix4;
     handle: Matrix4;
+    /** From `closed` to the empty fist. */
+    clench: Matrix4[];
   }[] = [];
 
   constructor(bones: Bone[], inverses: Matrix4[]) {
@@ -291,17 +324,35 @@ class FistSkeleton extends Skeleton {
       for (const [finger, turns] of Object.entries(FIST)) {
         const chain = turns.map((_, k) => this.find(`${finger}${k + 2}${side}`));
         if (hand < 0 || chain.includes(-1)) throw new Error(`The player has no ${finger}`);
-        const close = (much: number, own = turns) => {
+        const mirrored = ([x, y, z, w]: Closed[string][number]) =>
+          side === 'L' ? new Quaternion(x, -y, -z, w) : new Quaternion(x, y, z, w);
+        const chained = (own: Quaternion[]) => {
           const at = rest(chain[0]!);
-          return own.map(([x, y, z, w], k) => {
-            const turn = new Quaternion(x, y, z, w);
-            if (side === 'L') turn.set(x, -y, -z, w).slerp(new Quaternion(), 1 - much);
+          return own.map((turn, k) => {
             const closed = new Matrix4().makeRotationFromQuaternion(turn);
             closed.setPosition(at.clone().sub(rest(chain[k]!).applyMatrix4(closed)));
             if (chain[k + 1] !== undefined) at.copy(rest(chain[k + 1]!)).applyMatrix4(closed);
             return closed;
           });
         };
+        // (Only the left hand hangs half open. The right one keeps its grip, whatever it holds.)
+        const half = (much: number, own: Closed[string]) =>
+          own.map((turn) => {
+            const all = mirrored(turn);
+            return side === 'L' ? all.slerp(new Quaternion(), 1 - much) : all;
+          });
+        const close = (much: number, own = turns) => chained(half(much, own));
+        // Each joint against the one before it: never more than half a turn, so the way is clear.
+        const joints = (own: Quaternion[]) =>
+          own.map((turn, k) => (k ? own[k - 1]!.clone().invert().multiply(turn) : turn.clone()));
+        const from = joints(half(LOOSE[finger]!, turns));
+        const to = joints(EMPTY[finger]!.map((turn) => mirrored(turn).normalize()));
+        const clench = Array.from({ length: STEPS + 1 }, (_, step) => {
+          const sum = new Quaternion();
+          return chained(
+            from.map((turn, k) => sum.multiply(turn.clone().slerp(to[k]!, step / STEPS)).clone()),
+          );
+        });
         const loose = close(LOOSE[finger]!);
         const tight = close(LOOSE[finger]! + 0.62);
         const full = close(1);
@@ -314,6 +365,7 @@ class FistSkeleton extends Skeleton {
             tight: tight[k]!,
             full: full[k]!,
             handle: handle[k]!,
+            clench: clench.map((step) => step[k]!),
           }),
         );
       }
@@ -399,14 +451,19 @@ class FistSkeleton extends Skeleton {
     const matrices = this.boneMatrices as Float32Array;
     this.lift();
     // At a run the free hand half closes, and in a fight it is a fist.
-    const run = Math.max(this.running(), this.carriage()?.fight ?? 0);
-    for (const { hand, bone, closed, tight, full, handle } of this.fist) {
+    const run = this.running();
+    const fight = MathUtils.clamp(this.carriage()?.fight ?? 0, 0, 1) * STEPS;
+    const step = Math.min(STEPS - 1, Math.floor(fight));
+    for (const { hand, bone, closed, tight, full, handle, clench } of this.fist) {
       // With a weapon in the right hand the flashlight is in the left (#310), which then holds it.
       if (holds(this.bones[hand]!, 'flashlight')) part.copy(full);
       else if (holds(this.bones[hand]!, 'held-item')) part.copy(handle);
-      // Between two poses this near each other, a straight blend of the matrices is off by a few per cent.
-      else
-        closed.elements.forEach((v, i) => (part.elements[i] = v + (tight.elements[i]! - v) * run));
+      else {
+        // Between two poses this near each other, a straight blend of the matrices is off by a few per cent.
+        blend(clench[step]!, clench[step + 1]!, fight - step, part);
+        blend(closed, tight, run, ran);
+        blend(ran, part, Math.min(1, fight), part);
+      }
       moved
         .fromArray(matrices, hand * 16)
         .multiply(part)
@@ -419,6 +476,9 @@ const PALER = new Color(3.3, 2.6, 1.9);
 const holds = (hand: Object3D, what: string) => hand.children.some((own) => own.name === what);
 const moved = new Matrix4();
 const part = new Matrix4();
+const ran = new Matrix4();
+const blend = (a: Matrix4, b: Matrix4, k: number, out: Matrix4) =>
+  a.elements.forEach((v, i) => (out.elements[i] = v + (b.elements[i]! - v) * k));
 const arm = { from: new Vector3(), to: new Vector3(), across: new Vector3() };
 
 /** Draws the right one of the sculpt's models. A class, because each character is a clone. */
@@ -699,6 +759,10 @@ export function skinOn(source: Object3D, body: Body, material: Material): BodyMe
   return mesh;
 }
 
+/** The paint of the player, and of what the player wears: alike, so that one program draws both. */
+export const playerMaterial = (paint: Paint): Material =>
+  paintedMaterial(paint, { rim: 1, roughness: 0.92 }, 1, undefined, 1);
+
 /**
  * Puts the sculpted player on the game's own skeleton (#315): the same bones, clips, ground
  * contact and hand holds, so nothing about how the character moves changes. The old body stays in
@@ -723,7 +787,7 @@ export class TrialPlayer {
 
   dress(rigs: LoadedPlayerRigs): LoadedPlayerRigs {
     Object.assign(HOLD_TUNING, GRIP);
-    const material = paintedMaterial(this.paint, { rim: 1, roughness: 0.92 }, 1, undefined, 1);
+    const material = playerMaterial(this.paint);
     material.name = 'trial-player';
     // A real copy for each character, to fade by itself: with one for all, a friend who faded near
     // the camera took the player with them (#310). The same key, so the same program.
