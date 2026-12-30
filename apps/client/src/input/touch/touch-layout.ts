@@ -55,7 +55,7 @@ export interface TouchButtonDef {
   pressWhenHidden?: boolean;
 }
 
-/** Hold time that turns a tap into a heavy attack, or a tap on interact into hold-to-channel. */
+/** Hold time that turns a tap into a heavy attack (interact no longer uses it: no hold-to-channel). */
 export const HOLD_MS = 320;
 
 export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
