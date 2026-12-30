@@ -9,7 +9,7 @@ import GuideStepType from '../../types/guide-step';
 export default GuideStepType.define({
   id: 'guide-step.fire-out',
   order: 80,
-  text: 'Fire out: no safety. Add wood, then light it with a torch',
+  text: 'Fire out: no safety. Add wood, light it with a crafted torch',
   while: 'FIRE_OUT',
   point: { kind: 'CAMPFIRE' },
   urgent: true,

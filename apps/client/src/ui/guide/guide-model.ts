@@ -350,9 +350,28 @@ export function nextLightHint(
 }
 
 /** The line a step shows, in English (the game's only language so far); `again`: its `again`. */
-export function stepText(step: GuideStepDef, again = false): string {
-  const line = again && step.again !== undefined ? step.again : step.text;
+export function stepText(
+  step: GuideStepDef,
+  again = false,
+  litKind: string | null | undefined = undefined,
+): string {
+  const line =
+    again && step.again !== undefined
+      ? step.again
+      : litKind !== undefined && farFrom(step, litKind) && step.far !== undefined
+        ? step.far
+        : step.text;
   return typeof line === 'string' ? line : line.en;
+}
+
+/**
+ * Whether Use does not yet name what `step` points at (#397 rule 6: "press Search" beside a grey
+ * Use): its words then say what to do from there (`far`), and name the button once it says it.
+ * By the kind of thing, never by which thing.
+ */
+export function farFrom(step: GuideStepDef, litKind: string | null): boolean {
+  if (step.point === undefined) return false;
+  return POINT_TARGET[step.point.kind] !== litKind;
 }
 
 /**

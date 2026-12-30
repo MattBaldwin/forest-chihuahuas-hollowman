@@ -8,9 +8,10 @@ import GuideStepType from '../../types/guide-step';
 export default GuideStepType.define({
   id: 'guide-step.equip',
   order: 34,
-  text: 'Put the stick in your main hand: Pack, tap the stick, Equip',
+  text: 'Put the stick in your main hand: Inventory, tap the stick, Equip',
   done: { kind: 'HOLDING' },
   during: ['DAY', 'DAWN'],
+  // The button and its screen are called Inventory (#397 rule 6: the words match the buttons).
   inFight: true,
   asks: 'PACK',
 });

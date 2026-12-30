@@ -8,6 +8,8 @@ export default GuideStepType.define({
   // what falls out" was ticked while the finds still lay in the grass). Each find names itself
   // on the Use button and its tag.
   text: 'Search the {target|container}: press Search',
+  // Until the button says Search (#397 rule 6).
+  far: 'Go to the {target|container} to search it',
   done: { kind: 'DEED', deed: 'CONTAINER_SEARCHED' },
   during: ['DAY', 'DAWN'],
   skip: 'NO_CONTAINERS',

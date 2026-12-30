@@ -11,6 +11,8 @@ export default GuideStepType.define({
   id: 'guide-step.gather',
   order: 30,
   text: 'Gather a stick at the {target|deadfall}: press Gather',
+  // Until the button says Gather (#397 rule 6).
+  far: 'Go to the {target|deadfall} for a stick',
   // Back once the first stick is in the hand: the torch takes one more (#397).
   again: 'One more stick, for a torch: Gather at the {target|deadfall}',
   done: { kind: 'HAS', item: 'item.stick', recipe: 'recipe.torch' },

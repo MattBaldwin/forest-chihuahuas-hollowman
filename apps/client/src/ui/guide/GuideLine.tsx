@@ -222,7 +222,11 @@ export function GuideCard({
   // The words name what the marker points at (#393), kept as long as the marker keeps it.
   const nameNow = useCallback(() => guideTargetName(step.point), [step.point]);
   const target = useSyncExternalStore(subscribeGuideTarget, nameNow, nameNow);
-  const words = offStepUse(step, done, lit) ?? withTarget(stepText(step, again), target);
+  // Until Use names the step's thing, what to do from here (#397 rule 6); a finished step keeps
+  // the words it was ticked with.
+  const words =
+    offStepUse(step, done, lit) ??
+    withTarget(stepText(step, again, done ? undefined : (lit?.kind ?? null)), target);
   useHugWords(ref, `${step.id}:${done ? 1 : 0}:${words}`);
   return (
     <div

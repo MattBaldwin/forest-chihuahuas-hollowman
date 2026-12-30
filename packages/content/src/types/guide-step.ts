@@ -118,6 +118,7 @@ type GuideStepFields = {
   order: number;
   text: LocalizableText;
   again?: LocalizableText;
+  far?: LocalizableText;
   done?: unknown;
   while?: string | readonly string[];
   point?: unknown;
@@ -141,10 +142,10 @@ export function checkGuideSteps(defs: readonly GuideStepFields[]): RuleViolation
     if ((d.done === undefined) === (d.while === undefined)) {
       out.push({ id: d.id, path: ['done'], message: 'Needs exactly one of done or while' });
     }
-    const lines = d.again === undefined ? [d.text] : [d.text, d.again];
+    const lines = [d.text, d.again, d.far].filter((l) => l !== undefined);
     const texts = lines.flatMap((l) => (typeof l === 'string' ? [l] : Object.values(l)));
     for (const t of texts) {
-      if (t.search(TARGET) >= 0 && d.point === undefined) {
+      if ((t.search(TARGET) >= 0 || t === d.far) && d.point === undefined) {
         out.push({ id: d.id, path: ['text'], message: 'Names {target} but points at nothing' });
       }
       if (t.replace(TARGET, 'x'.repeat(TARGET_ROOM)).length > MAX_GUIDE_TEXT) {
@@ -208,6 +209,13 @@ const GuideStepType = defineContentType(
      * bare-handed: how to take up the stick is the hint that helps then). Not by default.
      */
     inFight: z.boolean().optional(),
+    /**
+     * The line while Use does not yet name what the step points at (#397 rule 6: "press Search"
+     * beside a grey Use): what to do from where the player stands ("Go to the supply crate").
+     * `text`, which names the button, shows once the button says it. The same rules as `text`;
+     * only for a step that points at something.
+     */
+    far: LocalizableText.optional(),
     /** The control the step asks for (`GUIDE_CONTROLS`): lit while the step shows. None by default. */
     asks: z.enum(GUIDE_CONTROLS).optional(),
   }),
