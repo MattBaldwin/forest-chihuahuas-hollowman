@@ -151,7 +151,7 @@ const SKIMS = 0.045;
 /** How level its boot is held then (0 to 1): toes down and heel up, it is still kicked out behind. */
 const LEVELS = 0.6;
 /** One breath of someone out cold (seconds). */
-const BREATH = 2.8;
+const BREATH = 3.6;
 /** The least one foot passes beside the other (metres). */
 const APART = 0.13;
 
@@ -325,8 +325,8 @@ export class Carriage extends Bone {
   private breathes(t: number): void {
     const { torso, neck, other } = this.bones!;
     const full = 0.5 - 0.5 * Math.cos((t * 2 * Math.PI) / BREATH);
-    torso.rotateX(-0.085 * full);
-    neck.rotateX(0.07 * full);
+    torso.rotateX(-0.12 * full);
+    neck.rotateX(0.1 * full);
     const stirs = Math.max(0, Math.sin((t * 2 * Math.PI) / (BREATH * 0.8))) ** 6;
     for (const finger of other.children)
       if (/^(Index|Middle)/.test(finger.name)) finger.rotateX(0.4 * stirs);

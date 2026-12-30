@@ -75,6 +75,16 @@ it('moves the one who waits only while nobody looks', () => {
   expect(body.visible).toBe(false);
 });
 
+it('with no place by day, the one who waits is there at night only', () => {
+  const body = new Object3D();
+  const one = new Stalker(body, { x: 0, z: -10 }, null);
+  one.update(1, { x: 0, z: 0 }, { x: 0, z: -1 });
+  expect(body.visible).toBe(false);
+  one.update(0, { x: 0, z: 0 }, { x: 0, z: 1 });
+  expect(body.visible).toBe(true);
+  expect(body.position.z).toBe(-10);
+});
+
 it('looking up, keeps the camera above the drawn ground, and moves it evenly', () => {
   let held = 0;
   for (let x = -14; x <= 16; x += 5)

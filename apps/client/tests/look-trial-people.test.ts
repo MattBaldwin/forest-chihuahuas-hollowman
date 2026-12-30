@@ -155,6 +155,29 @@ describe('the new people in play (#326)', () => {
     expect(Math.min(...Object.values(up))).toBeLessThan(0.04);
   });
 
+  it('the player lies there collapsed: one knee drawn up, both feet turned out, its head to the side', () => {
+    const { view, live } = stand(rigs.player);
+    live(3, { action: 'DEFEATED' });
+    const at = (n: string) => view.body.getObjectByName(n)!.getWorldPosition(new Vector3());
+    const way = (n: string, axis: number) =>
+      new Vector3()
+        .setFromMatrixColumn(view.body.getObjectByName(n)!.matrixWorld, axis)
+        .normalize();
+    const on = at('Neck').sub(at('Hips')).setY(0).normalize();
+    const left = new Vector3(0, 1, 0).cross(on);
+    const bent = (s: string) =>
+      at(`UpperLeg${s}`)
+        .sub(at(`LowerLeg${s}`))
+        .angleTo(at(`Foot${s}`).sub(at(`LowerLeg${s}`)));
+    expect(bent('L')).toBeLessThan(1.9);
+    expect(bent('R')).toBeGreaterThan(2.6);
+    expect(at('LowerLegL').sub(at('Hips')).dot(left)).toBeGreaterThan(0.3);
+    // (A foot's own +z is its back: with the toes out, that looks to the other leg.)
+    expect(way('FootL', 2).dot(left)).toBeLessThan(-0.3);
+    expect(way('FootR', 2).dot(left)).toBeGreaterThan(0.3);
+    expect(way('Head', 2).dot(left)).toBeGreaterThan(0.6);
+  });
+
   it('the player gets up off its hands and one knee, over the ground, and at once if it must', () => {
     const { view, live } = stand(rigs.player, 2, 1);
     const head = () => lowest(view.root)['Head']!;
@@ -203,7 +226,7 @@ describe('the new people in play (#326)', () => {
     // Its back rises and sinks, by a few centimetres, and it comes back to where it was.
     const chest = () => view.body.getObjectByName('Neck')!.getWorldPosition(new Vector3());
     const seen: Vector3[] = [];
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 36; i++) {
       live(0.1, { action: 'DEFEATED' });
       seen.push(chest());
     }

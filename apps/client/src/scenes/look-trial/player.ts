@@ -34,6 +34,7 @@ import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
 import { Carriage, type Sole } from './carriage';
+import { collapsing } from './collapse';
 import { fitFalls, type Lies } from './falls';
 import { underfoot } from './footing';
 import { onGuard } from './guard';
@@ -692,11 +693,6 @@ const LIES: Lies = {
   Hips: [0.12],
   Abdomen: [-0.06],
   Torso: [-0.1],
-  Neck: [0.25],
-  Head: [0.32, 1],
-  'UpperLeg.L': [0.16],
-  'UpperLeg.R': [0.12],
-  'LowerLeg.L': [-0.07],
   'UpperArm.R': [-0.08],
 };
 
@@ -780,7 +776,12 @@ export class TrialPlayer {
     looseEnds(source);
     source.add(skinOn(source, this.body, material), new Soles());
     const clips = trialClips(rigs.FEMININE);
-    const combatClips = fitFalls(source, rigs.FEMININE.combatClips, LIES);
+    const theirs = rigs.FEMININE.combatClips;
+    const combatClips = fitFalls(
+      source,
+      theirs && { ...theirs, defeated: collapsing(source, theirs.defeated) },
+      LIES,
+    );
     if (combatClips) combatClips.block = onGuard(source, combatClips.block);
     const soles = solesOf(source);
     const rising = combatClips ? new Rising(waysUp(source, combatClips.defeated), soles) : null;
