@@ -6,7 +6,7 @@ import {
   OctahedronGeometry,
   Vector3,
 } from 'three';
-import { boughOf, Builder, tube, type TubeStop } from './builder';
+import { boughOf, Builder, STALK, tube, type TubeStop } from './builder';
 import type { Perch } from './hang';
 import { FROND, LEAF_CELL, type LeafCell } from './textures';
 
@@ -61,7 +61,8 @@ export function isSolid(g: BufferGeometry): boolean {
   for (let i = 0; i < uv.count; i++) {
     const [u, v] = [uv.getX(i) - SOLID.u, uv.getY(i) - SOLID.v];
     if (Math.abs(u) > 2 * VEINED || Math.abs(v) > 2 * VEINED) return false;
-    if (card.getX(i) || card.getY(i) || at.getY(i) > 1.4) return false;
+    if ((card.getY(i) !== STALK && (card.getX(i) || card.getY(i))) || at.getY(i) > 1.4)
+      return false;
   }
   return true;
 }
@@ -1225,6 +1226,7 @@ export function spike(
     for (let k = 0; k < 8; k++) b.index.push(mid, ring[k]!, ring[k + 1]!);
   }
   for (let i = 0; i < b.uv.length; i += 2) [b.uv[i], b.uv[i + 1]] = [SOLID.u, SOLID.v];
+  for (let i = 0; i < b.card.length; i += 2) [b.card[i], b.card[i + 1]] = [height, STALK];
   return b.geometry();
 }
 const smoothBud = (x: number): number => Math.min(1, Math.max(0, x));

@@ -31,6 +31,7 @@ import { type Figures, FigureSet, loadFigures } from './figures';
 import { Stalker } from './stalker';
 import { lampMap } from './lamp-map';
 import { landBeam, LitAir, lowestLook } from './beam';
+import { Glances } from './glances';
 import { type Ground, createGround, drawnHeight } from './ground';
 import {
   CAMP,
@@ -810,6 +811,7 @@ export class LookTrial {
   private readonly poles: Block[] = [];
   /** `&shoulder=over`: which camera, and which rules for what goes. */
   private readonly free = overShoulder();
+  private readonly glances = new Glances();
   private readonly openings = new Openings();
   private readonly resort = new LastResort();
   private readonly blocks: Held[] = [];
@@ -1756,6 +1758,14 @@ export class LookTrial {
     const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;
     if (follows) T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
     else T.ltWho.value.set(x, -1e6, z);
+    this.glances.update(
+      T.ltTime.value,
+      camera.position,
+      T.ltWho.value,
+      follows,
+      T.ltGazes.value,
+      T.ltWhos.value,
+    );
     const who = follows ? T.ltWho.value : undefined;
     let seen: readonly Seen[] = this.openings.seen;
     if (!this.free) seen = plainNear() ? [] : this.lastResort(camera.position, who);

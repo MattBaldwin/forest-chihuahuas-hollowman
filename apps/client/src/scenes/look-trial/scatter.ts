@@ -13,6 +13,7 @@ import {
   Vector2,
   Vector3,
 } from 'three';
+import { STALK } from './builder';
 import { TRUNK_REACH } from './openings';
 
 /** One model of a plant or stone, drawn up to `until` metres from the camera. */
@@ -731,7 +732,10 @@ function goes({ material, levels }: Crop): boolean {
   if (!(material as { map?: unknown }).map) return true;
   // Of leaves only cards go; tufts at a trunk's foot stay.
   const cards = levels[0]!.geometry.getAttribute('aCard');
-  return !!cards && (cards.array as Float32Array).some((v) => v !== 0);
+  if (!cards) return false;
+  for (let i = 0; i < cards.count; i++)
+    if (cards.getY(i) !== STALK && (cards.getX(i) || cards.getY(i))) return true;
+  return false;
 }
 
 /** How much is left of a shadow that is only cast within `reach`, at `d` metres. */

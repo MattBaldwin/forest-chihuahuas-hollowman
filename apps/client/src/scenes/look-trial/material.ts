@@ -14,9 +14,10 @@ import {
   Vector3,
 } from 'three';
 import { plainNear } from './flag';
-import { BOUGH_STEPS } from './builder';
+import { BOUGH_STEPS, STALK } from './builder';
 import { DARK_PLACES } from './layout';
 import { LEAF_CELL } from './textures';
+import { GLANCES } from './glances';
 import { OPENINGS, TRUNK_REACH } from './openings';
 import { T } from './uniforms';
 import { LAMP_PARS } from './lamp-map';
@@ -305,7 +306,7 @@ vec3 slim = ltSlim( vLtWorld, ltModel[ 3 ].xyz ) - vLtWorld;
 transformed += ( slim * mat3( ltModel ) ) / dot( ltModel[ 0 ].xyz, ltModel[ 0 ].xyz );
 vLtWorld += slim;
   }
-} else if ( dot( aCard, aCard ) > 0.0 ) {
+} else if ( dot( aCard, aCard ) > 0.0 && aCard.y != ${STALK.toFixed(1)} ) {
   // Leaf clusters turn to the camera; those round the back of their mass fold away to nothing.
   vLtCrown = 1.0;
   // Right at the eye none may fill the picture, however low its plant.
@@ -322,8 +323,9 @@ vLtWorld += slim;
   // A fern, a flower or a tuft folds down whole when the camera is almost in it.
   vec3 eye = cameraPosition - ltModel[ 3 ].xyz;
   float size = length( ltModel[ 0 ].xyz );
-  eye.y -= clamp( eye.y, 0.0, 0.9 * size );
-  float near = smoothstep( 0.8, 1.5, length( eye ) ) * ltTurn( ltOwn( ltModel[ 3 ].xyz ) );
+  bool stalk = aCard.y == ${STALK.toFixed(1)};
+  eye.y -= clamp( eye.y, 0.0, ( stalk ? aCard.x : 0.9 ) * size );
+  float near = ( stalk ? smoothstep( 1.0, 1.8, length( eye ) ) * ltAside( ltModel[ 3 ].xyz ) : smoothstep( 0.8, 1.5, length( eye ) ) ) * ltTurn( ltOwn( ltModel[ 3 ].xyz ) );
   transformed *= near;
   vLtWorld = mix( ltModel[ 3 ].xyz, vLtWorld, near );
 }
@@ -388,13 +390,26 @@ float ltClear( vec3 p ) {
 }`;
 /** How much of a conifer's spray at `p` to keep: none at the eye, or across the player's back. */
 const BOUGH = /* glsl */ `
-uniform vec3 ltWho;
-float ltBough( vec3 p ) {
-  vec3 line = ltWho - cameraPosition;
-  float along = dot( p - cameraPosition, line ) / dot( line, line );
-  float aside = distance( p, cameraPosition + line * clamp( along, 0.0, 1.0 ) );
+uniform vec3 ltGazes[ ${GLANCES} ];
+uniform vec3 ltWhos[ ${GLANCES} ];
+float ltBough( vec3 p, vec3 eye, vec3 who ) {
+  vec3 line = who - eye;
+  float along = dot( p - eye, line ) / dot( line, line );
+  float aside = distance( p, eye + line * clamp( along, 0.0, 1.0 ) );
   float open = max( smoothstep( 0.7, 1.35, aside ), smoothstep( 0.95, 1.15, along ) );
-  return smoothstep( 1.3, 2.5, distance( p, cameraPosition ) ) * open;
+  return smoothstep( 1.3, 2.5, distance( p, eye ) ) * open;
+}
+/** How much to keep of a thin plant at 'foot': none between the camera and the player. */
+float ltAside( vec3 foot ) {
+  float kept = 0.0;
+  for ( int k = 0; k < ${GLANCES}; k ++ ) {
+    vec2 line = ltWhos[ k ].xz - ltGazes[ k ].xz;
+    vec2 to = foot.xz - ltGazes[ k ].xz;
+    float along = dot( to, line ) / max( dot( line, line ), 1e-4 );
+    // One that stands before his feet covers no more than a boot.
+    kept += max( smoothstep( 0.35, 0.75, distance( to, line * clamp( along, 0.0, 1.0 ) ) ), smoothstep( 0.8, 1.0, along ) );
+  }
+  return kept * ${(1 / GLANCES).toFixed(4)};
 }
 /** Where a bough ('boughOf') comes out of its trunk, in the tree's own measure. */
 vec3 ltFoot( float bough ) {
@@ -415,12 +430,26 @@ float ltHeld( mat4 tree, float bough ) {
   vec3 foot = ( tree * vec4( ltFoot( bough ), 1.0 ) ).xyz;
   vec3 along = mat3( tree ) * ( vec3( cos( way ), rise, sin( way ) ) * len );
   if ( distance( foot, cameraPosition ) > 12.0 ) return 1.0;
-  float least = 1.0;
-  for ( int i = 1; i < 6; i ++ ) {
-    vec3 at = foot + along * 0.2 * float( i );
-    least = min( least, stout ? smoothstep( 0.35, 0.95, distance( at, cameraPosition ) ) : ltBough( at ) );
+  // Most boughs are nowhere near the lens or its line to the player, in any of those moments.
+  vec3 line = ltWhos[ 0 ] - ltGazes[ 0 ];
+  vec3 on = ltGazes[ 0 ] + line * clamp( dot( foot - ltGazes[ 0 ], line ) / dot( line, line ), 0.0, 1.0 );
+  if ( min( distance( foot, on ), distance( foot, ltGazes[ ${GLANCES - 1} ] ) ) > length( along ) + 4.5 ) return 1.0;
+  float held = 0.0;
+  // The mean over the last moments, or a quick turn would take it away between two pictures.
+  for ( int k = 0; k < ${GLANCES}; k ++ ) {
+    vec3 eye = ltGazes[ k ];
+    float least = 1.0;
+    for ( int i = 1; i < 6; i ++ ) {
+      vec3 at = foot + along * 0.2 * float( i );
+      least = min( least, stout ? smoothstep( 0.35, 0.95, distance( at, eye ) ) : ltBough( at, eye, ltWhos[ k ] ) );
+    }
+    held += smoothstep( 0.45, 0.95, least );
   }
-  return smoothstep( 0.45, 0.95, least );
+  held *= ${(1 / GLANCES).toFixed(4)};
+  // Where the lens would be inside it, it goes at once.
+  float touch = 9.0;
+  for ( int i = 1; i < 6; i ++ ) touch = min( touch, distance( foot + along * 0.2 * float( i ), cameraPosition ) );
+  return held * smoothstep( 0.35, 0.8, touch );
 }`;
 /** How much is left of what stands at `foot`, and of what is rooted against it (`Openings`). */
 const KEEP = /* glsl */ `
