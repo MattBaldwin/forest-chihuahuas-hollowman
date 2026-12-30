@@ -118,7 +118,7 @@ const BEARING = {
     cadence: 160,
     stanceWidth: 0.118,
     duty: 0.58,
-    pelvisDrop: 0.345,
+    pelvisDrop: 0.336,
     bob: 0.005,
     lean: 1.24,
     pelvisLean: 0.48,

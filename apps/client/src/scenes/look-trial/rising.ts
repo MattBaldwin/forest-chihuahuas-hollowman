@@ -149,7 +149,7 @@ const LOOKS: Way = {
 };
 /** Its chest comes forward over a foot drawn in under it, off the hand on the ground; the other foot is behind. */
 const PUSHES: Way = {
-  hips: [0.3, -0.1],
+  hips: [0.325, -0.1],
   turned: 0.55,
   leans: { Hips: 0.6, Abdomen: 0.2, Torso: 0.1, Neck: -0.24, Head: -0.42 },
   legs: {

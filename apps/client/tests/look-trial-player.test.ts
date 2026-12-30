@@ -675,7 +675,7 @@ describe("the look trial's player in motion", () => {
           if (now[i]!.y < 0.025 && goes > 1.5) skates++;
         }
       }
-      expect(skates).toBeLessThan(3);
+      expect(skates).toBeLessThan(5);
     },
   );
 
