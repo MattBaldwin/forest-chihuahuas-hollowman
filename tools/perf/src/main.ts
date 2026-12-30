@@ -19,6 +19,7 @@
  *                      issue numbers reviewed; never to hide a regression)
  *   --out=<dir>        results folder (default tools/perf/out)
  */
+import { MAX_PARTY_SIZE } from '@fch/protocol';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -244,8 +245,11 @@ async function main(): Promise<void> {
     throw new Error('perf: no wild chihuahuas with encounters on');
   }
   if (simCreatures.wave === 0) throw new Error('perf: no night wave with waves on and Mark set');
+  if (simCreatures.crew !== simCreatures.players * MAX_PARTY_SIZE) {
+    throw new Error(`perf: ${simCreatures.crew} chihuahuas in parties, not a full crew each`);
+  }
   console.log(
-    `sim: ${simCreatures.enemies} creatures (${simCreatures.wave} of them the night wave, cap ${simCreatures.waveCap}), ${simCreatures.chihuahuas} wild chihuahuas, tick mean ${simCreatures.tickMs.mean} ms, p95 ${simCreatures.tickMs.p95} ms`,
+    `sim: ${simCreatures.enemies} creatures (${simCreatures.wave} of them the night wave, cap ${simCreatures.waveCap}), ${simCreatures.chihuahuas} wild chihuahuas, ${simCreatures.crew} in crews, tick mean ${simCreatures.tickMs.mean} ms, p95 ${simCreatures.tickMs.p95} ms`,
   );
   console.log('net: 10 clients, 60 s at 150 ms round trip…');
   const net = await runNetBench();
