@@ -25,6 +25,8 @@ function apart(a: Moment, b: Moment): number {
 const DAY = keep(plain(1, moment({ at: 0, day: 0 })));
 const NIGHT = keep(plain(0, moment({ at: 0, day: 0 })));
 const dawns = Object.keys(DAWNS) as Dawn[];
+/** So much faster than on average may a fiftieth of a phase pass. */
+const PACE = 2;
 /** Long after any cut. */
 const LATE = CUT_SECONDS * 2;
 
@@ -106,6 +108,31 @@ describe('dusk and dawn (#344)', () => {
         // Violet is less green than the red and the blue together.
         expect(c.g, `${i} %`).toBeGreaterThan(0.9 * Math.min(c.r, c.b));
       }
+    }
+  });
+
+  it('changes the light on things at an even pace', () => {
+    // As the eye counts: the same step in the dark is a bigger one (CIE Lab).
+    const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+    const lab = (r: number, g: number, b: number) => {
+      const x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505);
+      const y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+      const z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089);
+      return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+    };
+    /** Grey things in all the light there is: what most of a picture shows. */
+    const seen = (m: Moment) => {
+      const lit = (k: 'r' | 'g' | 'b') =>
+        0.1 * (0.36 * m.sun[k] * m.sunPower + (0.6 * m.sky[k] + 0.4 * m.bounce[k]) * m.skyPower);
+      return lab(lit('r'), lit('g'), lit('b'));
+    };
+    for (const phase of ['DUSK', 'DAWN'] as const) {
+      const all = Array.from({ length: 51 }, (_, i) =>
+        seen(keep(new Twilight().at(phase, i / 50, LATE))),
+      );
+      const steps = all.slice(1).map((now, i) => Math.hypot(...now.map((v, k) => v - all[i]![k]!)));
+      const mean = steps.reduce((a, b) => a + b) / steps.length;
+      expect(Math.max(...steps) / mean, phase).toBeLessThan(PACE);
     }
   });
 

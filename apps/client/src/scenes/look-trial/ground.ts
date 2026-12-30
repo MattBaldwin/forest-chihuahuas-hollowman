@@ -42,7 +42,7 @@ uniform vec3 ltWho; uniform vec3 ltHearth;`;
 const FIRELIT = /* glsl */ `
   vec2 ltFromHearth = vLtWorld.xz - ltHearth.xz;
   float ltFromFire = max( length( ltFromHearth ), 1e-3 );
-  float ltDusky = ( 1.0 - smoothstep( 0.25, 0.6, ltDay ) ) * ( 1.0 - smoothstep( 3.0, 7.0, ltFromFire ) );
+  float ltDusky = ( 1.0 - smoothstep( 0.4, 0.75, ltDay ) ) * ( 1.0 - smoothstep( 3.0, 7.0, ltFromFire ) );
   if ( ltDusky > 0.0 ) {
     vec2 ltBody = ltWho.xz - ltHearth.xz;
     // How far behind the player, seen from the fire, and how far to the side of them.

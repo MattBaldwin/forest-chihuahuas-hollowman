@@ -63,8 +63,10 @@ float ltLampLight( vec3 at, vec3 n ) {
     float d2 = dot( to, to );
     float far = inversesqrt( d2 + 1e-4 );
     float lit = 0.35 + 0.65 * max( dot( n, to ) * far, 0.0 );
-    // The ground under a lamp is dark earth and moss: it gets more, or the pool would be a hole.
-    lit *= 1.0 + 2.0 * max( n.y, 0.0 ) * max( to.y * far, 0.0 );
+    // The ground under a lamp is dark earth and moss: it gets more, or the pool would be a hole, and
+    // most right below, where the pool is brightest.
+    float below = max( to.y * far, 0.0 );
+    lit *= 1.0 + max( n.y, 0.0 ) * below * ( 2.0 + 3.0 * below * below * below );
     sum += lamp.w * lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( ${(REACH2 / 8).toFixed(1)} * lamp.w, ${REACH2.toFixed(1)} * lamp.w, d2 ) );
   }
   return 1.9 * ltEve * sum;
