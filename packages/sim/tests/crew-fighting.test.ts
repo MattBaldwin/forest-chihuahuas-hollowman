@@ -68,7 +68,12 @@ function room(crews: Record<string, readonly string[]>, extra: Partial<SimOption
   };
   /** Who `foe` is going for now: its target. */
   const after = (foe: number) => sim.getAi(foe)?.target ?? null;
-  return { sim, run, events, after };
+  /** How far apart two entities stand (m), on the ground. */
+  const apart = (a: number, b: number) => {
+    const [p, q] = [a, b].map((e) => sim.snapshot().entities[e]?.transform);
+    return p && q ? Math.hypot(p.x - q.x, p.z - q.z) : Infinity;
+  };
+  return { sim, run, events, after, apart };
 }
 
 describe('fighting beside its owner (#465)', () => {
@@ -106,6 +111,9 @@ describe('fighting beside its owner (#465)', () => {
   });
 
   it('GUARDIAN: a foe near it goes for it rather than its owner (the same fight without the taunt: the owner)', () => {
+    // Counted only while the foe is within the taunt where it decided (where it stood as the tick
+    // began): further off, it may go for whoever it noticed.
+    const radius = rolesOf(CONTENT)[0]!.GUARDIAN.taunt!.radius;
     const fight = (taunt: boolean) => {
       const content = tuned((roles) => {
         if (!taunt) (roles.GUARDIAN as { taunt: unknown }).taunt = null;
@@ -116,7 +124,11 @@ describe('fighting beside its owner (#465)', () => {
       const owner = r.sim.playerEntity('a');
       const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 4 }, Math.PI);
       const went = { owner: 0, member: 0 };
+      let near = r.apart(h, m!.eid) <= radius;
       r.run(ticks(8), () => {
+        const decided = near;
+        near = r.apart(h, m!.eid) <= radius;
+        if (!decided) return;
         if (r.after(h) === owner) went.owner++;
         if (r.after(h) === m!.eid) went.member++;
       });
