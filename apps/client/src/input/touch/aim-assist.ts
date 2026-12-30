@@ -69,6 +69,8 @@ export function meleeAssistYaw(
 const AT_HAND = 3;
 /** The stick points at someone this near its way (rad). */
 const POINTED = (35 * Math.PI) / 180;
+/** From the tap to the end of a quick blow (s). */
+const LANDS_IN = 0.25;
 /** Straight behind counts as this much further away than straight ahead (m). */
 const BEHIND = 0.6;
 /** In the middle of a chain, straight behind the blow before counts as this much further away again (m). */
@@ -79,7 +81,7 @@ const TURNS_BACK = 1.1;
  * the other taps. The one the stick points at (`stickYaw`, NaN at rest), else the nearest, where of
  * two about as near the one in view wins. In a chain (`blowYaw`: the way the last blow went, else NaN)
  * the next goes rather to one on that side (#372): they span round from one to another of two about as
- * near between two blows. `NaN`: nobody is.
+ * near between two blows. `within` (m): nobody is at hand who will be further off as it lands. `NaN`: nobody is.
  */
 export function foeAtHandYaw(
   x: number,
@@ -89,6 +91,7 @@ export function foeAtHandYaw(
   entities: Readonly<Record<EntityId, EntityState>>,
   selfId: EntityId | null,
   blowYaw = Number.NaN,
+  within = AT_HAND,
 ): number {
   let best = Number.NaN;
   let least = Infinity;
@@ -98,6 +101,7 @@ export function foeAtHandYaw(
     if (!isHostile(e) || !e.transform) continue;
     const dist = Math.hypot(e.transform.x - x, e.transform.z - z);
     if (dist > AT_HAND || dist < 1e-3) continue;
+    if (dist - comes(e, x, z, dist) > within) continue;
     const yaw = yawToward(x, z, e.transform.x, e.transform.z);
     let score = dist + (Math.abs(wrapAngle(yaw - lookYaw)) / Math.PI) * BEHIND;
     if (Number.isFinite(blowYaw))
@@ -109,6 +113,13 @@ export function foeAtHandYaw(
     }
   }
   return best;
+}
+
+/** How much nearer to (x, z) somebody `dist` away is as a blow lands, by the way they go (m). */
+function comes({ transform, velocity }: EntityState, x: number, z: number, dist: number): number {
+  if (!velocity) return 0;
+  const by = (velocity.x * (x - transform!.x) + velocity.z * (z - transform!.z)) / dist;
+  return Math.max(0, by) * LANDS_IN;
 }
 
 /** Something a player may swing at: a living enemy (co-op only, so never a player or chihuahua). */

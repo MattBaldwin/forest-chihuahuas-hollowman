@@ -3,7 +3,13 @@
  * stick: the sim caps it and carries it out, in prediction and on the authority alike.
  */
 import { INPUT_BUTTON, type InputCommand } from '@fch/protocol';
-import { DEFAULT_CHARACTER, stepInWanted } from '@fch/sim';
+import {
+  DEFAULT_CHARACTER,
+  DEFAULT_CRAFTING,
+  DEFAULT_STASH,
+  landsWithin,
+  stepInWanted,
+} from '@fch/sim';
 import type { LocalPrediction } from './local-prediction';
 
 const ATTACKS = INPUT_BUTTON.ATTACK_LIGHT | INPUT_BUTTON.ATTACK_HEAVY;
@@ -22,6 +28,16 @@ export interface Foe {
   readonly reeling?: boolean;
 }
 
+/** Something that stands there and stops nobody in the sim. */
+export interface Thing {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+}
+
+/** What stands at camp and is not solid in the sim: the fire, burning or not, and the stash. */
+export const AT_CAMP: readonly Thing[] = [DEFAULT_CRAFTING.campfire, DEFAULT_STASH];
+
 /** The ground a burning fire's light keeps safe (`CampfireState`). */
 export interface Safe {
   readonly x: number;
@@ -33,13 +49,14 @@ export interface Safe {
  * How far this tick the attack `cmd` starts or continues should step in towards the nearest of
  * `foes` it is aimed at. With none in reach it is the move's own short step, unless the player is
  * walking: the stick then says how far. It never carries them out of the light of a burning `fire`,
- * unless they push that way themselves.
+ * unless they push that way themselves, nor into one of `things`: the sim lets a body through those.
  */
 export function attackStep(
   prediction: Pick<LocalPrediction, 'state' | 'swingAhead' | 'previewAttack'>,
   cmd: InputCommand,
   foes: Iterable<Foe>,
   fire: Safe | null = null,
+  things: readonly Thing[] = [],
 ): number {
   const { combat, x, z } = prediction.state;
   const winding = combat.attack && combat.elapsed + 1 < combat.attack.windup;
@@ -61,9 +78,33 @@ export function attackStep(
   }
   const pushed = Math.hypot(cmd.moveX, cmd.moveY) > PUSHED;
   if (near === Infinity && pushed) return 0;
-  const step = stepInWanted(attack, winding ? combat.elapsed + 1 : 0, near, radius);
+  let step = stepInWanted(attack, winding ? combat.elapsed + 1 : 0, near, radius);
+  for (const t of things) step = Math.min(step, roomBefore(t, x, z, fx, fz));
   if (step === 0 || !fire || (pushed && pushesOut(cmd, x - fire.x, z - fire.z))) return step;
   return Math.min(step, leftInside(x - fire.x, z - fire.z, fx, fz, fire.safeRadius));
+}
+
+/**
+ * How far off (m, between centres) the next light attack still lands, its step in included. While
+ * one is on its way and the next cannot start yet, that one's.
+ */
+export function strikesWithin(
+  prediction: Pick<LocalPrediction, 'state' | 'previewAttack'> | null | undefined,
+): number {
+  const next =
+    prediction?.previewAttack(INPUT_BUTTON.ATTACK_LIGHT) ?? prediction?.state.combat?.attack;
+  return next ? landsWithin(next) : Infinity;
+}
+
+/** How far (m) one can go along (fx, fz) from (x, z) before the body touches `thing`. */
+function roomBefore(thing: Thing, x: number, z: number, fx: number, fz: number): number {
+  const dx = thing.x - x;
+  const dz = thing.z - z;
+  const along = dx * fx + dz * fz;
+  if (along <= 0) return Infinity;
+  const r = thing.radius + DEFAULT_CHARACTER.radius;
+  const half = r * r - (dx * dx + dz * dz - along * along);
+  return half <= 0 ? Infinity : Math.max(0, along - Math.sqrt(half));
 }
 
 /** Whether the stick is pushed away from the fire, `(x, z)` from it. */

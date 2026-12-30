@@ -27,6 +27,7 @@ export { EventBus } from './events';
 export { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
 export type { IntentHandlers, IntentOutcome } from './intents';
 export { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
+export { DEFAULT_CRAFTING } from './crafting/crafting';
 export { DEFAULT_STASH, type StashConfig } from './stash/config';
 export { createCampStash, type CampStash } from './stash/stash';
 export {
@@ -54,7 +55,7 @@ export {
   type ResolvedAttack,
 } from './combat/combat';
 export { passableKind, takesRoom, type Body } from './combat/bodies';
-export { rebasePush, stepInWanted } from './combat/step-in';
+export { landsWithin, rebasePush, stepInWanted } from './combat/step-in';
 export { mitigate, resolveHit, strikeHeight, sweepStrike, type HitOutcome } from './combat/hits';
 export {
   createWeaponLookup,

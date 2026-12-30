@@ -46,6 +46,11 @@ export function strikingDistance(a: ResolvedAttack, radius: number): number {
   return Math.max(furthest(a, radius) - INSIDE, radius + DEFAULT_CHARACTER.radius + CLEAR);
 }
 
+/** The furthest off (between centres) an attack lands on a target `radius` wide, its step included. */
+export function landsWithin(a: ResolvedAttack, radius: number = DEFAULT_CHARACTER.radius): number {
+  return furthest(a, radius) + (a.stepIn ? a.stepIn - SURE : 0);
+}
+
 /**
  * How far an attack should step this tick to strike a target `distance` away (between centres),
  * `radius` wide; 0 when it is near enough. With nobody there (`Infinity`), or too far for the step

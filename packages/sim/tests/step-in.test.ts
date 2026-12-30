@@ -38,7 +38,7 @@ const wall = (ahead: number): StaticWorldData => ({
 });
 
 /**
- * A player with a stick at the origin facing -Z, and a client that predicts them. The client asks
+ * A player with a stick (or `bare` hands) at the origin facing -Z, and a client that predicts them. The client asks
  * for steps from where it last saw the target, `lag` ticks ago.
  */
 function fight(
@@ -46,13 +46,16 @@ function fight(
   y = 0,
   lag = 2,
   deepWaterAt?: (x: number, z: number) => boolean,
+  bare = false,
 ) {
   const water = deepWaterAt ? { deepWaterAt } : {};
   const sim = createSim({ seed: 'step', mode: 'MULTIPLAYER', staticWorld: world, ...water });
   sim.addPlayer('p', { displayName: 'P' });
-  sim.giveItem('p', 'item.stick', 1);
-  const stack = sim.getInventory('p')!.slots.find((s) => s?.itemId === 'item.stick')!;
-  sim.handleIntent('p', { type: 'EQUIP', itemInstanceId: stack.instanceId, slot: 'MAIN_HAND' });
+  if (!bare) {
+    sim.giveItem('p', 'item.stick', 1);
+    const stack = sim.getInventory('p')!.slots.find((s) => s?.itemId === 'item.stick')!;
+    sim.handleIntent('p', { type: 'EQUIP', itemInstanceId: stack.instanceId, slot: 'MAIN_HAND' });
+  }
   sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, x: 0, y: y + 0.02, z: 0, yaw: 0 });
   for (let i = 0; i < 10; i++) sim.tickOnce();
   const now = sim.getPlayerMotion('p')!;
@@ -284,5 +287,37 @@ describe('the command that carries it', () => {
     const [x2, z2] = world(rebasePush(push, 0.4, 1.3), 1.3);
     expect(x2).toBeCloseTo(x!);
     expect(z2).toBeCloseTo(z!);
+  });
+
+  describe('with bare hands', () => {
+    const bare = (world = FLAT_GROUND, y = 0, water?: (x: number, z: number) => boolean) =>
+      fight(world, y, 2, water, true);
+
+    it('lands on one within two metres, a metre from them, predicted exactly', () => {
+      for (const from of [1.6, 1.8, 2]) {
+        const f = bare();
+        const foe = f.target(from);
+        let hits = f.step(foe, ATTACK_LIGHT);
+        for (let i = 0; i < 20; i++) hits += f.step(foe, 0);
+        expect(hits, `from ${from} m`).toBe(1);
+        expect(from - (f.start.z - f.at().z)).toBeGreaterThan(0.95);
+        expect(f.off()).toBe(0);
+      }
+    });
+
+    it('goes through no wall, off no ledge and into no deep water, however much is asked', () => {
+      const all = (f: ReturnType<typeof bare>) => {
+        for (let i = 0; i < 60; i++) f.step(null, i % 7 < 2 ? ATTACK_LIGHT : 0, { step: 0.5 });
+        expect(f.off()).toBe(0);
+        return f.start.z - f.at().z;
+      };
+      expect(all(bare(wall(0.9)))).toBeLessThan(0.6);
+      expect(all(bare(FLAT_GROUND, 0, (_x, z) => z < -0.7))).toBeLessThan(0.7);
+      const f = bare(ledge(0.8), 2);
+      expect(all(f)).toBeLessThan(0.8);
+      expect(f.at().y).toBeGreaterThan(1.9);
+      // (With the way free the same three blows carry them on: the case bites.)
+      expect(all(bare())).toBeGreaterThan(1.2);
+    });
   });
 });

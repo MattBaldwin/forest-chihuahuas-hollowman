@@ -28,7 +28,7 @@ import { TickClock } from '../../src/engine/tick-clock';
 import { PlayerInput } from '../../src/input/player-input';
 import { touchMeleeAssist } from '../../src/input/touch/assist-source';
 import type { Trunk } from '../../src/characters/arm-stop';
-import { attackStep } from '../../src/net/attack-step';
+import { attackStep, strikesWithin } from '../../src/net/attack-step';
 import { dodgePast } from '../../src/net/dodge-past';
 import { GameSession } from '../../src/net/game-session';
 import { LocalGameHost } from '../../src/net/local-host';
@@ -55,6 +55,8 @@ export interface Stage {
   assist?: boolean;
   /** Content for the sim alone (the game's otherwise), e.g. an enemy at another pace. */
   simContent?: ContentRegistry;
+  /** Another seed is another fight. */
+  seed?: string;
 }
 
 export interface Seen {
@@ -79,6 +81,7 @@ export async function fightStage(stage: Stage) {
     simContent,
     light = true,
     health = 1000,
+    seed = 'fight',
   } = stage;
   const rigs = {
     MASCULINE: await loadRealRig('MASCULINE'),
@@ -93,7 +96,7 @@ export async function fightStage(stage: Stage) {
   let toPage: { at: number; message: ServerMessage }[] = [];
   const host = new LocalGameHost(
     {
-      seed: 'fight',
+      seed,
       lootSeed: 'fight',
       displayName: 'P',
       appearance,
@@ -230,7 +233,13 @@ export async function fightStage(stage: Stage) {
       swingAhead: () => session.prediction?.swingAhead ?? false,
       meleeAssist: (yaw, stick) =>
         assist
-          ? touchMeleeAssist(yaw, session.prediction?.stepReach, stick, session.prediction?.blowYaw)
+          ? touchMeleeAssist(
+              yaw,
+              session.prediction?.stepReach,
+              stick,
+              session.prediction?.blowYaw,
+              strikesWithin(session.prediction),
+            )
           : Number.NaN,
       dodgedYaw: () => Number.NaN,
     },
