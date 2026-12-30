@@ -68,8 +68,10 @@ export interface BenchResult {
   verdict: Record<string, BudgetState>;
   /** The game load before the run: phase times and the longest main-thread task (#161). */
   load?: LoadTasks | null;
-  /** Texture and buffer uploads over the path after its warm-up (#412), counted per frame. */
+  /** Texture and buffer uploads over the path in the flight (#412, #439), counted per frame. */
   uploads?: UploadSummary | null;
+  /** The same for the circle round the camp before the flight, after the warm-up (#439). */
+  uploadsAtCamp?: UploadSummary | null;
 }
 
 /** What zone streaming did during a run (#31). */

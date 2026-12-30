@@ -122,7 +122,9 @@ The first second is not recorded (first-use shader compiles and uploads). Dynami
 on, as players get it; add `&dynres=0` for native resolution throughout. Other parameters:
 `&quality=low|medium|high|ultra`, `&standins=0` (no chihuahua or Hollowman stand-ins),
 `?bench=views` (the CI viewpoints instead of the path), `&benchAt=<s>` (hold the camera at that
-moment of the path, for same-view captures; the run then never ends). The JSON also has
+moment of the path, for same-view captures; the run then never ends), `&benchStep=<s>` (move on by
+a fixed step per frame instead of by the clock: `perf:check` does, so its worst frame's uploads
+don't depend on the machine, #439; it counts the flight, and the worst frame of the circle round the camp apart). The JSON also has
 `bufferMB` (peak vertex and index buffers, not part of GPU memory's budget) and `streaming`
 (rings loaded and released, and the longest streaming step on the main thread, #31). The
 chihuahuas and the Hollowman are render-only stand-ins until they exist in the sim: they project
@@ -176,9 +178,10 @@ the report asks for the entry to be deleted. Add an entry only for a reviewed, t
 
 Recorded with this page (#156); #159 cleared the snapshot entry (ADR 0027):
 
-| Measurement                    | Today    | Budget | Issue | Cause                                                                                                                                  |
-| ------------------------------ | -------- | ------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Medium GPU memory (every view) | 319.5 MB | 256 MB | #160  | Two full-resolution 4× MSAA half-float targets with depth (≈ 199 MB): the post composer's output buffer is multisampled like its input |
+| Measurement                         | Today    | Budget  | Issue | Cause                                                                                                                                  |
+| ----------------------------------- | -------- | ------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Medium GPU memory (every view)      | 319.5 MB | 256 MB  | #160  | Two full-resolution 4× MSAA half-float targets with depth (≈ 199 MB): the post composer's output buffer is multisampled like its input |
+| Uploads round the camp, worst frame | 4.0 MB   | 3.15 MB | #444  | Merged meshes handed over in the frame they first come into view; seen since `perf:check` flies in fixed steps (#439)                  |
 
 #268 corrected the meter, which had counted compressed textures at 4 bytes per texel (BC7, ASTC 4×4
 and ETC2 RGBA8 take 1). Main read 16.2 MB too high on every preset. The Medium caps were lowered by

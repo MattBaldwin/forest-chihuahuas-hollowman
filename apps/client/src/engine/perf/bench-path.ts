@@ -29,7 +29,8 @@ export interface BenchWorld {
 }
 
 export const BENCH_DURATION_S = 60;
-const ORBIT_END = 10;
+/** Seconds round the camp; then the flight along the trail. */
+export const ORBIT_END = 10;
 const FLIGHT_END = 50;
 const ORBIT_RADIUS = 14;
 const ORBIT_HEIGHT = 5;
