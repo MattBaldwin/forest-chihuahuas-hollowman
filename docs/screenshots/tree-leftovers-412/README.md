@@ -1,6 +1,6 @@
 # Tree leftovers (#412)
 
-Upper row before, lower row after. The number is the picture of a 30 fps film of the same walk, so 3 apart is a tenth of a second. Medium quality with a phone's GPU name, `?look=trial`, usual camera. Not cropped. The pictures were rendered one by one: they say nothing about frame rates.
+Upper row before, lower row after. The number is the picture of a 30 fps film of the same walk, so 3 apart is a tenth of a second. Medium quality, with the full lights and shader warm-up that a phone gets forced on (no GPU name was set), `?look=trial`, usual camera. Not cropped. The pictures were rendered one by one: they say nothing about frame rates.
 
 | Picture                                                            | Before               | After    |
 | ------------------------------------------------------------------ | -------------------- | -------- |
