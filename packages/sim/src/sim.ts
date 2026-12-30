@@ -2170,10 +2170,10 @@ export function createSim(options: SimOptions): Sim {
     ai.useSpawner((t) => {
       if (t % SERVER_TICK_HZ !== 0) return;
       for (const eid of gone) if (!spawnedByZone.has(eid)) gone.delete(eid);
-      if (clock.state.phase === 'NIGHT') return;
       // One sent off and still on his way (#400) is gone for good once nobody can see him, at any
-      // distance: the walkable ground ends before the spawner's own despawn range, so he would
-      // otherwise keep the day's one place. Struck, he is no longer leaving and stays.
+      // distance and in any phase (one sent off at dusk does not linger into the night): the
+      // walkable ground ends before the spawner's own despawn range, so he would otherwise keep
+      // the day's one place. Struck, he is no longer leaving and stays.
       for (const eid of [...spawnedByZone]) {
         if (!ai.has(eid) || !ai.leaving(eid)) continue;
         const ex = Transform.x[eid] as number;
@@ -2183,6 +2183,7 @@ export function createSim(options: SimOptions): Sim {
         spawnedByZone.delete(eid);
         sim.despawnCombatant(eid);
       }
+      if (clock.state.phase === 'NIGHT') return;
       const now = seconds();
       let down = false;
       for (const p of players.values())
