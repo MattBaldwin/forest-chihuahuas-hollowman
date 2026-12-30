@@ -15,3 +15,11 @@ each 1/30 s. Every film has 299 or 300 distinct pictures of its 300.
 
 - `endgame-up-day.mp4`, `endgame-up-night.mp4`: upright.
 - `endgame-side-day.mp4`, `endgame-side-night.mp4`: sideways.
+
+## Coats set, not multiplied (`coats/`)
+
+Stills of the four after the coats were set to their own colours (the paint keeps its brightness
+and its light chest, muzzle and inner ear; its fawn hue is dropped): Cairn slate grey, Boom
+chocolate, Whisper cream, Glim gold. By day from the side and from behind (the behind still has
+Glim and Boom in a tree's shadow), and at night. The small orange dog is a wild one. The films
+above were made before this change.

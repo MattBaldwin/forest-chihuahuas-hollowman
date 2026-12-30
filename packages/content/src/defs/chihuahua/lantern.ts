@@ -74,5 +74,5 @@ export default ChihuahuaType.define({
     dusk: ['MY TURN. LIGHTS UP.'],
   },
   model: 'models/chihuahuas/lantern',
-  coat: { tint: '#ffc870', size: 1.0 },
+  coat: { tint: '#d9952e', size: 1.0 },
 });

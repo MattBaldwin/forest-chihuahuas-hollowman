@@ -52,13 +52,10 @@ export class CrewChihuahuaView implements DrawnView {
 
   constructor(guardian: GuardianBody, coat: Coat = PLAIN) {
     this.size = SIZE * coat.size;
-    // The painted coat times its tint: a colour, so the same program as every painted body.
-    this.material = paintedMaterial(
-      guardian.paint,
-      { roughness: 1, color: coat.tint },
-      2.4,
-      this.shine,
-    );
+    // Its coat set to its type's colour (the paint keeps its brightness and light markings): a
+    // uniform, so the same program as every painted body. The plain coat keeps the paint as it is.
+    const set = coat.tint.toLowerCase() === PLAIN.tint ? undefined : coat.tint;
+    this.material = paintedMaterial(guardian.paint, { roughness: 1 }, 2.4, this.shine, 0, set);
     this.body = new Mesh(guardian.shape, this.material);
     this.body.castShadow = this.body.receiveShadow = true;
     this.body.onBeforeRender = (_r, _s, camera) =>
