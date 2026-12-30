@@ -29,6 +29,8 @@ export interface SparSpawn {
 export const SPAR_FACTION = 'SPARRING';
 /** The sparring teen's player id (a test player that never moves). */
 export const SPAR_TEEN_ID = 'spar-teen';
+/** The sparring teammate's player id (`sparTeam`: stands at camp, never moves). */
+export const SPAR_MATE_ID = 'spar-mate';
 
 interface Point {
   x: number;
@@ -163,6 +165,16 @@ export function sparDeathRules(rules: DeathRulesDef, search = ''): DeathRulesDef
   if (new URLSearchParams(search).get('sparBleed') === 'real')
     return { ...rules, aloneBleedOutSeconds: rules.bleedOutSeconds, hitSeconds: 0 };
   return { ...rules, bleedOutSeconds: 600, aloneBleedOutSeconds: 600, hitSeconds: 0 };
+}
+
+/**
+ * `?spar=down&sparTeam=1` (#397, the supervisor: the down card "with a team"): a sparring
+ * teammate who never moves stands at camp, and the down is judged with a team (the sim's
+ * `downedAlone: false`), so the card, the stick and Light can be seen as a teammate's would be.
+ * Dev and test builds only.
+ */
+export function sparTeam(search: string, allowed = DEBUG_HANDLES): boolean {
+  return sparDownsYou(search, allowed) && new URLSearchParams(search).get('sparTeam') === '1';
 }
 
 /** Metres from the start the local player walks before `?spar=down`'s executioner appears. */
