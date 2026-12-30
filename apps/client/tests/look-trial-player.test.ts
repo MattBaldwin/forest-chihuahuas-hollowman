@@ -712,9 +712,8 @@ describe("the look trial's player in motion", () => {
           'CROUCH',
           () => ({ speed, yaw }),
           Infinity,
-          null,
+          () => 0,
           () => true,
-          'R',
           (body) => {
             off ??= legsOff(body);
             if (k++ > 50) least = Math.min(least, off());
