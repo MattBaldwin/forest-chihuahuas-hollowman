@@ -219,6 +219,15 @@ declare module './messages' {
      * body comes, goes or changes state, and to a client that joins or reconnects.
      */
     CREW_MEMBERS: { full: boolean; members: CrewMemberState[] };
+    /**
+     * What a revealing crew member (#465: a `SCOUT`) shows its owner: every foe it is alert to, and
+     * where, each time that changes (empty once there are none). Private to the owner.
+     */
+    CREW_REVEALED: {
+      entityId: EntityId;
+      instanceId: string;
+      threats: { entity: EntityId; x: number; z: number }[];
+    };
   }
 }
 

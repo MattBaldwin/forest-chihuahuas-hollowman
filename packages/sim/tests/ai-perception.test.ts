@@ -99,6 +99,7 @@ function brain(d: EnemyDef): Brain {
     struck: false,
     leader: null,
     follow: null,
+    tauntedBy: null,
   };
 }
 

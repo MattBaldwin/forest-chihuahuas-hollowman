@@ -36,6 +36,24 @@ skipped.
 - **Left behind, it is placed back.** Further than `placeBackDistance`, or out of reach and no
   nearer for `placeBackSeconds`, it is moved at once to a clear spot behind its owner, out of their
   view. The same spot rule puts a new body down.
+- **Fighting is the AI runtime's, steered by the role's tactic as data.** A body is a `HUNTER` on
+  the players' side, so it hits and is hit through the combat rules like any fighter. What it takes
+  on, `FOLLOW` decides (`crewTarget`) from its role's tactic in the preset
+  (`crew.inWorld.roles`): `engage` (`THREATS`: anything it is alert to, and anything going for
+  its owner; `ATTACKERS`: only what goes for its owner), `engageRadius` round the owner (its leash:
+  a chase that leaves it is broken off), `prefer` (`NEAREST` or `WEAKEST`), an optional `taunt`
+  radius (foes within it go for the taunter first), `reveal` (it shares what it is alert to with
+  its owner's crew and shows it to its owner, `CREW_REVEALED`), and `breakOffBelowHealth`. The five
+  roles are only different values: `GUARDIAN` taunts, `SCOUT` reveals, `WARDEN` engages only
+  attackers, `STRIKER` (agent's choice) reaches further and goes for the most hurt, `KEEPER`
+  (agent's choice) breaks off below 40 % health and keeps by its owner until healed.
+- **Crew never fight wild chihuahuas,** even one the Hollowed are let at in a DEFEND trial: it is
+  there to be won. Their calm states (idle, patrol, investigate) are always `FOLLOW`.
+- **It goes round its owner.** A player's body is not on the AI's grid, and the owner usually stands
+  between their crew and what comes at them: a member heading into its leader steps aside.
+- **A body gone is forgotten by every brain.** When a body leaves the AI, no other brain keeps it as
+  target, provoker, taunter or leader: its id may be reused at once (a dismissed member's goes to
+  the wild one in its place), and a foe must not carry on after whatever takes it.
 - **Synced like enemies.** One additive event, `CREW_MEMBERS`, lists every body with its owner,
   `instanceId`, type and state, to everyone, in full, in the tick anything in it changes, and to a
   joining client. Health is in the snapshot, as any fighter's.
@@ -45,6 +63,7 @@ skipped.
 ## Consequences
 
 - A party's records stay the truth; bodies can always be dropped and rebuilt from them.
-- Fighting, roles, commands, the growl and being knocked out (the later slices of #465) are more
-  states and rules on the same body and brain, not another kind of entity.
+- Commands, the growl and being knocked out (the last slice of #465) are more states and rules on
+  the same body and brain, not another kind of entity.
+- Until knocked out exists, a member brought to zero health lies defeated like any fighter.
 - The reconciler walks every member every tick: at most 40 in a full room, a map lookup each.

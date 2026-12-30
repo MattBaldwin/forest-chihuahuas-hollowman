@@ -4,6 +4,32 @@ import { defineContentType, type ContentOf, type RuleViolation } from '../regist
 import { RARITIES } from '../schema/primitives';
 import { ref } from '../schema/refs';
 
+/**
+ * How a party member of one role fights beside its owner (#465). A member engages only within
+ * `engageRadius` of its owner, and never a wild chihuahua.
+ */
+export const CrewTactic = z.object({
+  /**
+   * `THREATS`: any foe it perceives near its owner. `ATTACKERS`: only a foe going for its owner
+   * (chasing or striking them), seen or not.
+   */
+  engage: z.enum(['THREATS', 'ATTACKERS']).default('THREATS'),
+  /** Metres round its owner: it takes on nothing beyond, and breaks off a chase that goes there. */
+  engageRadius: z.number().positive().max(40).default(10),
+  /** Of the foes it may take on: the nearest to it, or the most hurt. */
+  prefer: z.enum(['NEAREST', 'WEAKEST']).default('NEAREST'),
+  /** Foes within `radius` metres of it go for it rather than anyone else. */
+  taunt: z
+    .object({ radius: z.number().positive().max(20) })
+    .nullable()
+    .default(null),
+  /** Every foe it perceives is shown to its owner, and to the rest of their crew. */
+  reveal: z.boolean().default(false),
+  /** Below this share of its health it breaks off and keeps by its owner until healed above. */
+  breakOffBelowHealth: z.number().min(0).max(1).default(0),
+});
+export type CrewTactic = z.infer<typeof CrewTactic>;
+
 /** Longest phase a preset may set, in seconds (a sanity bound for typos, not a design limit). */
 export const MAX_PHASE_SECONDS = 60 * 60;
 
@@ -171,6 +197,23 @@ export const ChihuahuaEncounters = z.object({
            */
           placeBackDistance: z.number().positive().max(200).default(30),
           placeBackSeconds: z.number().positive().max(60).default(6),
+          /**
+           * How each role fights (#465): its tactic as data, never a content-ID case. Every
+           * value is agent's choice for the balance pass.
+           */
+          roles: z
+            .object({
+              GUARDIAN: CrewTactic.prefault({ taunt: { radius: 6 } }),
+              STRIKER: CrewTactic.prefault({ engageRadius: 14, prefer: 'WEAKEST' }),
+              WARDEN: CrewTactic.prefault({ engage: 'ATTACKERS', engageRadius: 6 }),
+              SCOUT: CrewTactic.prefault({ reveal: true }),
+              KEEPER: CrewTactic.prefault({ engageRadius: 8, breakOffBelowHealth: 0.4 }),
+            })
+            .prefault({}),
+        })
+        // A member fighting within its role's reach is never taken for left behind.
+        .refine((w) => Object.values(w.roles).every((t) => t.engageRadius < w.placeBackDistance), {
+          message: 'every role engageRadius must be less than placeBackDistance',
         })
         .prefault({}),
     })

@@ -2623,6 +2623,11 @@ export function createSim(options: SimOptions): Sim {
         : null,
     emit: (e) => events.emit(e),
     yaw: (eid) => Transform.yaw[eid] ?? 0,
+    alertTo: (eid) => ai.alertTo(eid),
+    fighting: (eid) => {
+      const state = ai.view(eid)?.state;
+      return state === 'CHASE' || state === 'ATTACK';
+    },
     lead: (eid, owner, follow) => ai.lead(eid, owner, follow),
   });
   crewMembers = companions;

@@ -1,4 +1,4 @@
-import type { EnemyDef } from '@fch/content';
+import type { CrewTactic, EnemyDef } from '@fch/content';
 import type { Rng } from '@fch/shared';
 import type { AiConfig } from './config';
 import { heldOff } from './firelight';
@@ -194,6 +194,8 @@ export interface Brain {
    */
   leader: number | null;
   follow: CrewFollow | null;
+  /** A crew member taunting it (#465: a `GUARDIAN` near it): it goes for that one first. */
+  tauntedBy: number | null;
 }
 
 /** How near a crew member keeps to its leader (the preset's `crew.inWorld`), metres. */
@@ -204,6 +206,8 @@ export interface CrewFollow {
   readonly runBeyond: number;
   /** Its place round its leader, radians from straight behind them (members spread out). */
   readonly slot: number;
+  /** How it fights: its role's tactic (`crew.inWorld.roles`). */
+  readonly tactic: CrewTactic;
 }
 
 /** A store a thief raids (#50: the camp stash). */
@@ -289,6 +293,10 @@ export interface AiView {
   hideout(b: Brain, from: PathPoint, distance: number): PathPoint | null;
   /** A thief that reached its hideout is gone with what it carries (`ENEMY_ESCAPED`). */
   depart(b: Brain): void;
+  /** Foes going for `eid` (#465): those chasing or striking it, by id. */
+  attackersOf(eid: number): readonly number[];
+  /** Whether `b` may take `eid` on at all: of another side, and not one enemies leave be. */
+  isThreat(b: Brain, eid: number): boolean;
 }
 
 /** From a thief's centre to the edge of `cache`, metres (0 inside it). */
@@ -350,11 +358,21 @@ export function arrived(b: Brain, v: AiView): boolean {
  * leash and give up, again and again, so it pays it no attention.
  */
 export function withinLeash(b: Brain, at: { x: number; z: number } | null | undefined): boolean {
-  return !!at && Math.hypot(at.x - b.home.x, at.z - b.home.z) <= b.def.ai.leashRadius;
+  return !!at && Math.hypot(at.x - b.home.x, at.z - b.home.z) <= leashOf(b);
+}
+
+/** How far from home it goes after anything: a crew member's role says (#465), else its own. */
+export function leashOf(b: Brain): number {
+  return b.follow?.tactic.engageRadius ?? b.def.ai.leashRadius;
 }
 
 export function mostAware(b: Brain, v: AiView): { eid: number; awareness: number } | null {
   let best: { eid: number; awareness: number } | null = null;
+  // Taunted (#465): the taunter first, while it is there to go for.
+  const t = b.tauntedBy;
+  if (t !== null && v.targetable(t) && withinLeash(b, v.position(t))) {
+    return { eid: t, awareness: Math.max(b.awareness.get(t) ?? 0, v.config.alertAwareness) };
+  }
   for (const [eid, a] of b.awareness) {
     if (!v.targetable(eid) || !withinLeash(b, v.position(eid))) continue;
     if (!best || a > best.awareness || (a === best.awareness && eid < best.eid)) {
