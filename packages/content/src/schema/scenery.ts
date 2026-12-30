@@ -30,8 +30,14 @@ export const PLACEHOLDER_SHAPES = [
   'TARP',
   'ARC',
   'STUMP',
+  'DRAPE',
+  'LOFT',
 ] as const;
 export type PlaceholderShapeType = (typeof PLACEHOLDER_SHAPES)[number];
+
+/** One cross-section of a `LOFT`: its middle, and its radius sideways and from front to back. */
+export const LoftRing = z.object({ at: Vec3, r: z.tuple([z.number().min(0), z.number().min(0)]) });
+export type LoftRing = z.infer<typeof LoftRing>;
 
 /**
  * One primitive of a placeholder model, in the model's own space (+Y up, +Z forward, origin on
@@ -41,19 +47,49 @@ export type PlaceholderShapeType = (typeof PLACEHOLDER_SHAPES)[number];
  * something; `CLOTH` hangs in folds from its top edge, facing Z; `TARP` lies flat, held at its
  * corners and sagging; `ARC` is a pole bent into an arch across X, `size[2]` thick;
  * `STUMP` is a cut trunk whose roots run out to the box's sides and into the ground at its foot (the
- * trunk itself is 0.4 of the box wide).
+ * trunk itself is 0.4 of the box wide). `DRAPE` is a sheet hung from its `ties`: it sags between them
+ * and its folds run out from them, down to a torn hem at the box's bottom. `LOFT` is one skin
+ * through `rings`: a tapering trunk, a coat's body, a sleeve, a hood.
  */
-export const PlaceholderShape = z.object({
-  shape: z.enum(PLACEHOLDER_SHAPES),
-  size: Vec3,
-  at: Vec3,
-  rotation: Vec3.optional(),
-  /** Rounds a `BOX`'s edges by this radius, in metres (at most half its smallest side). */
-  bevel: z.number().positive().optional(),
-  color: HexColor,
-  /** Fades to this colour at the shape's own top (its +Y end): a mirror's sky, a stained foot. */
-  colorTop: HexColor.optional(),
-});
+export const PlaceholderShape = z
+  .object({
+    shape: z.enum(PLACEHOLDER_SHAPES),
+    size: Vec3,
+    at: Vec3,
+    rotation: Vec3.optional(),
+    /** Rounds a `BOX`'s edges by this radius, in metres (at most half its smallest side). */
+    bevel: z.number().positive().optional(),
+    color: HexColor,
+    /** Fades to this colour at the shape's own top (its +Y end): a mirror's sky, a stained foot. */
+    colorTop: HexColor.optional(),
+    /** Where a `DRAPE`'s top edge is held, from one end to the other, in metres from `at`. */
+    ties: z.array(Vec3).min(2).optional(),
+    /** The cross-sections of a `LOFT`, from one end to the other, in metres from `at`. */
+    rings: z.array(LoftRing).min(2).optional(),
+    /** Folds round a `LOFT` made of cloth: how many, and how deep at its end (part of its radius). */
+    folds: z
+      .object({ count: z.number().int().positive(), depth: z.number().min(0).max(0.5) })
+      .optional(),
+    /** A `LOFT` whose last ring is open: one looks into it, and it is dark inside. */
+    open: z.boolean().optional(),
+    /** Another colour from the model's ground up to a ragged edge at this height: soot, damp, burns. */
+    stain: z.object({ color: HexColor, height: z.number(), ragged: z.number().min(0) }).optional(),
+  })
+  .refine(
+    (s) => (s.shape === 'DRAPE') === (s.ties !== undefined),
+    'A DRAPE, and only that, has ties',
+  )
+  .refine(
+    (s) => (s.shape === 'LOFT') === (s.rings !== undefined),
+    'A LOFT, and only that, has rings',
+  )
+  .refine(
+    (s) =>
+      [...(s.ties ?? []), ...(s.rings ?? []).map((r) => r.at)].every((p) =>
+        p.every((v, i) => Math.abs(v) <= s.size[i]! / 2 + 0.05),
+      ),
+    'Ties and rings lie inside the box',
+  );
 export type PlaceholderShape = z.infer<typeof PlaceholderShape>;
 
 /**

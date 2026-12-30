@@ -258,7 +258,7 @@ export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
         break;
       default:
         toSize = true;
-        g = buildOrganicShape(s.shape, s.size, `${i}/${s.at.join()}`);
+        g = buildOrganicShape({ ...s, shape: s.shape }, `${i}/${s.at.join()}`);
     }
     g = g.index ? g.toNonIndexed() : g;
     const c = new Color(s.color);
@@ -281,6 +281,21 @@ export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
     );
     g.applyMatrix4(m);
     const tone = g.attributes.color?.array;
+    if (s.stain) {
+      const at = g.attributes.position!;
+      const soot = new Color(s.stain.color);
+      for (let v = 0; v < n; v++) {
+        // Tongues round the shape, each of its own height.
+        const th = Math.atan2(at.getZ(v) - s.at[2], at.getX(v) - s.at[0]);
+        const lick = 0.5 * Math.sin(th * 3 + i) + 0.5 * Math.sin(th * 7 + i * 2.3);
+        const edge = s.stain.height + s.stain.ragged * lick;
+        const k = Math.min(1, Math.max(0, 0.5 + (edge - at.getY(v)) / 0.16));
+        here
+          .fromArray(colors, v * 3)
+          .lerp(soot, k)
+          .toArray(colors, v * 3);
+      }
+    }
     if (tone) for (let i = 0; i < colors.length; i++) colors[i]! *= tone[i]!;
     g.setAttribute('color', new Float32BufferAttribute(colors, 3));
     return g;

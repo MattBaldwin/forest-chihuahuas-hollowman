@@ -1,6 +1,6 @@
 import PoiPartType from '../../types/poi-part';
 
-/** The last pole of a shelter still leans on its line; the tarp hangs off it by one corner. */
+/** The last pole of a shelter leans towards the short one; the torn tarp still hangs from the line between them. */
 export default PoiPartType.define({
   id: 'poi-part.leaning-tarp-pole',
   name: 'Leaning Tarp Pole',
@@ -24,26 +24,43 @@ export default PoiPartType.define({
       rotation: [2.99, 0, 0.767],
     },
     {
-      shape: 'CLOTH',
-      size: [1.25, 1.5, 0.22],
-      at: [0.86, 1.28, 0.02],
-      color: '#8f8b6d',
-      colorTop: '#a7a283',
-      rotation: [0, 0.12, -0.16],
+      shape: 'CYLINDER',
+      size: [0.012, 1.43, 0.012],
+      at: [1.225, 1.695, -0.01],
+      color: '#a89c80',
+      rotation: [0.02, 0, 1.066],
     },
     {
-      shape: 'CLOTH',
-      size: [0.5, 0.95, 0.14],
-      at: [0.2, 1.3, 0.06],
-      color: '#7d7a60',
-      colorTop: '#98947a',
-      rotation: [0, -0.35, 0.22],
+      shape: 'CYLINDER',
+      size: [0.012, 1.527, 0.012],
+      at: [2.225, 0.685, 0.01],
+      color: '#a89c80',
+      rotation: [0.02, 0, 0.513],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.06, 1.42, 0.06],
+      at: [1.9, 0.68, 0],
+      color: '#5f5141',
+      rotation: [0.02, 0, 0.074],
+    },
+    {
+      shape: 'DRAPE',
+      size: [1.5, 1.9, 0.42],
+      at: [1.24, 1.1, 0.0],
+      color: '#77745a',
+      colorTop: '#a7a283',
+      ties: [
+        [-0.62, 0.92, 0],
+        [0.05, 0.55, 0],
+        [0.56, 0.27, 0.02],
+      ],
     },
     {
       shape: 'CRUMPLE',
-      size: [1.3, 0.22, 0.9],
-      at: [1.15, 0.09, 0.15],
-      color: '#7d7a60',
+      size: [1.15, 0.2, 0.8],
+      at: [1.05, 0.08, 0.2],
+      color: '#77745a',
       rotation: [0, 0.5, 0],
     },
     {
