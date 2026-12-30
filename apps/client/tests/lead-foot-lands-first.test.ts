@@ -1,0 +1,146 @@
+import { BODY_FRAMES, DEFAULT_APPEARANCE } from '@fch/protocol';
+import { Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { fightStage } from './fixtures/fight-stage';
+
+/*
+ * What carries a bare-fisted blow (#310). The front foot was in the air for a third of the chain, off
+ * its shadow in every second picture seen from above, and still up as the fist landed; and before the
+ * held blow the whole body stood still, coiled, for as long as the button took to be one.
+ */
+
+const FPS = 30;
+/** The press rests this many pictures on the button before it is a held blow. */
+const RESTS = 10;
+/** Higher than this (m) over where it stands at ease, a foot is off the ground. */
+const UP = 0.03;
+
+interface Moment {
+  picture: number;
+  /** Which blow of the fight this is, and its phase (contact at 1). */
+  blow: number;
+  phase: number;
+  /** How high the front foot's heel and ball are over the ground, less at ease; the lower one (m). */
+  foot: number;
+  /** How far the front foot, and hips, chest, head and fist together, went since the last picture (m). */
+  slid: number;
+  went: number;
+}
+
+interface Scene {
+  taps: readonly number[];
+  held?: boolean;
+  /** Real ones, who come and strike. */
+  real?: boolean;
+  frame: (typeof BODY_FRAMES)[number];
+}
+
+async function play({ taps, held, real, frame }: Scene): Promise<Moment[]> {
+  const stage = await fightStage({
+    ...(real ? { foe: 'enemy.hollowed' } : { health: 400 }),
+    fps: FPS,
+    weapon: null,
+    assist: true,
+    foes: real
+      ? [
+          { ahead: 1.6, right: 0 },
+          { ahead: 1.8, right: 1.2 },
+        ]
+      : [{ ahead: 1.4, right: 0 }],
+    appearance: { ...DEFAULT_APPEARANCE, bodyFrame: frame },
+  });
+  const { input } = stage;
+  const moments: Moment[] = [];
+  const at = new Vector3();
+  const BODY = ['Hips', 'Chest', 'Head', 'HandR'];
+  const was = [...BODY, 'FootL'].map(() => new Vector3());
+  let sole: Vector3[] = [];
+  let ease = NaN;
+  let blow = 0;
+  let last: number | null = null;
+  for (let f = real ? -FPS : 0; f < 2 * FPS; f++) {
+    // (The first press brings the enemies.)
+    if (real && f === -FPS) input.touchAction('jump', true);
+    if (real && f === 2 - FPS) input.touchAction('jump', false);
+    for (const tap of taps) {
+      const since = f - Math.round(tap * FPS);
+      if (held) {
+        if (since === 0) input.touchReady('attackLight', true);
+        if (since === RESTS) {
+          input.touchReady('attackLight', false);
+          input.touchAction('attackHeavy', true);
+        }
+        if (since === RESTS + 2) input.touchAction('attackHeavy', false);
+      } else {
+        if (since === 0) input.touchAction('attackLight', true);
+        if (since === 2) input.touchAction('attackLight', false);
+      }
+    }
+    stage.step();
+    const { root, character } = stage.seen().find((s) => s.id === stage.me)!.view;
+    const foot = root.getObjectByName('FootL')!;
+    foot.updateWorldMatrix(true, false);
+    if (f === 5) {
+      foot.getWorldPosition(at);
+      const [x, z] = [-Math.sin(root.rotation.y), -Math.cos(root.rotation.y)];
+      sole = [0.14, -0.05].map((far) =>
+        foot.worldToLocal(new Vector3(at.x + x * far, root.position.y, at.z + z * far)),
+      );
+      ease = 0;
+    }
+    const phase = character!.swing?.phase ?? null;
+    // (The press that becomes a held blow begins as a light one: still the same.)
+    if (phase !== null && (last === null || (last >= 1 && phase < last - 0.3))) blow++;
+    last = phase;
+    const height = Math.min(
+      ...sole.map((s) => foot.localToWorld(at.copy(s)).y - root.position.y - ease),
+    );
+    let went = 0;
+    let slid = 0;
+    for (const [i, name] of [...BODY, 'FootL'].entries()) {
+      root.getObjectByName(name)!.getWorldPosition(at);
+      const far = at.distanceTo(was[i]!);
+      if (i < BODY.length) went = Math.max(went, far);
+      else slid = far;
+      was[i]!.copy(at);
+    }
+    if (f > 5) moments.push({ picture: f, blow, phase: phase ?? 4, foot: height, slid, went });
+  }
+  stage.dispose();
+  return moments;
+}
+
+const CHAIN = [0.4, 0.72, 1.05];
+
+describe.each(BODY_FRAMES)('a %s body with bare fists', (frame) => {
+  it.each([
+    ['the chain', { taps: CHAIN }, 3],
+    ['the chain between two who strike back', { taps: [0.4, 0.8, 1.2], real: true }, 3],
+    ['the held blow', { taps: [0.4], held: true }, 1],
+  ] as const)('%s: the front foot is down before the fist lands', async (_, scene, blows) => {
+    const moments = await play({ ...scene, frame });
+    expect(moments.at(-1)!.blow).toBeGreaterThanOrEqual(blows);
+    for (let b = 1; b <= blows; b++) {
+      const own = moments.filter((m) => m.blow === b && m.phase < 1.5);
+      const hit = own.findIndex((m) => m.phase >= 0.99);
+      expect(hit, `blow ${b} lands`).toBeGreaterThan(0);
+      // From the picture before the fist arrives until it is on its way back.
+      for (const m of own.slice(hit - 1))
+        expect(m.foot, `picture ${m.picture}, blow ${b}: off the ground (m)`).toBeLessThan(UP);
+      // One short low step, if any: no hanging about in the air.
+      const up = own.filter((m) => m.foot >= UP);
+      expect(up.length, `blow ${b}: pictures in the air`).toBeLessThanOrEqual(4);
+    }
+    for (const m of moments)
+      expect(m.foot, `picture ${m.picture}: how high (m)`).toBeLessThan(0.08);
+  });
+
+  it('coiled for the held blow, the body never stands still', async () => {
+    const moments = await play({ taps: [0.4], held: true, frame });
+    const press = Math.round(0.4 * FPS);
+    const loads = moments.filter((m) => m.picture > press + 1 && m.phase < 1 && m.blow <= 1);
+    expect(loads.length).toBeGreaterThan(RESTS);
+    for (const m of loads)
+      expect(m.went, `picture ${m.picture}: hips, chest, head or fist (m)`).toBeGreaterThan(0.003);
+  });
+});

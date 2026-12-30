@@ -25,7 +25,7 @@ const WAITS = 0.12;
 /** How long a step takes (s; longer for a far one, s per metre), and how high it goes (m). */
 const STEP = 0.15;
 const STEP_PER_METRE = 0.45;
-const LIFT = 0.08;
+const LIFT = 0.05;
 /** ... which it keeps for as long as it still goes this far in a frame (m). */
 const LANDS = 0.1;
 /** A stepping foot goes no faster than this (m/s). */
@@ -58,6 +58,9 @@ export class FootPlant {
    */
   private readonly time = new Float64Array([0, 0, Number.POSITIVE_INFINITY, STEP, STEP, 0]);
 
+  /** How high each one's step goes over the pose's (m). */
+  private readonly lifts = new Float64Array(2);
+
   constructor(rig: LegRig) {
     this.rig = rig;
   }
@@ -86,8 +89,10 @@ export class FootPlant {
   }
 
   /** Over the pose, once a frame. `ground`: its height under the body; `size`: against a person; `speed`: at which it walks
-   * or runs (m/s), for then the next stride frees a foot left behind, and the hips stay up. */
-  update(dt: number, ground: number, size: number, speed: number): void {
+   * or runs (m/s), for then the next stride frees a foot left behind, and the hips stay up. `steps`: the foot a blow
+   * of its own steps with (-1: neither), for `lasts` s yet. However low it goes, that one does not slide; and held
+   * until now it joins that step, as high as that goes and down with it. */
+  update(dt: number, ground: number, size: number, speed: number, steps = -1, lasts = 0): void {
     if (!this.active || dt <= 0) return;
     const { rig, at, from, does, time } = this;
     time[2] = time[2]! + dt;
@@ -107,6 +112,7 @@ export class FootPlant {
         if (
           time[2]! > WATCHES ||
           was.y > low ||
+          i === steps ||
           (lifts ? does[1 - i] !== STEPS : gap <= CREEPS * size * dt)
         ) {
           was.copy(goal);
@@ -121,7 +127,13 @@ export class FootPlant {
         const other = does[1 - i] === STEPS || at[1 - i]!.y > low;
         by.copy(was);
         const short = rig.beyond(rig.legs[i]!, by) > deepest;
-        if (
+        if (i === steps) {
+          does[i] = STEPS;
+          time[i] = dt;
+          time[3 + i] = Math.max(dt, lasts);
+          from[i]!.copy(was);
+          this.lifts[i] = 0;
+        } else if (
           was.y > low ||
           gap > LEFT_BEHIND * size ||
           (!other && (short || gap > NEAR * size || time[i]! > WAITS || goal.y > low))
@@ -130,6 +142,7 @@ export class FootPlant {
           time[i] = dt;
           time[3 + i] = Math.max(STEP, (was.distanceTo(goal) / size) * STEP_PER_METRE);
           from[i]!.copy(was);
+          this.lifts[i] = LIFT;
         } else goal.copy(was);
       }
       if (does[i] === STEPS) {
@@ -141,7 +154,10 @@ export class FootPlant {
         const over = goes > FASTEST * size * dt ? (FASTEST * size * dt) / goes : 1;
         by.x = was.x + (by.x - was.x) * over;
         by.z = was.z + (by.z - was.z) * over;
-        by.y += LIFT * size * Math.max(Math.sin(Math.PI * u), Math.min(1, goes / (LANDS * size)));
+        by.y +=
+          this.lifts[i]! *
+          size *
+          Math.max(Math.sin(Math.PI * u), Math.min(1, goes / (LANDS * size)));
         const up = (FASTEST * size * dt) / 1.4;
         by.y = Math.max(was.y - up, Math.min(was.y + up, by.y));
         if (u >= 1 && over === 1 && (goes <= CREEPS * size * dt || y > low)) does[i] = WITH;

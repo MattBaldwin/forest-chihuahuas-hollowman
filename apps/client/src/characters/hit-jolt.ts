@@ -15,6 +15,10 @@ const LAG = [0, 0.012, 0.012, 0.02, 0.016];
 const BEND = 1;
 /** The speed that sends the spring that far: an undisturbed swing out reaches this share of it. */
 const KICK = RATE / 0.52;
+/** A blow that staggers throws it at least this far, of the strongest one: a fist's gave half of that. */
+const STAGGERS = 1.1;
+/** ... which goes into it over so long (s): all at once the head left faster than the eye follows. */
+const PUSHES = 0.07;
 /** Several blows on top of each other bend it no further than this (rad). */
 const MOST = 1.5;
 /** Already giving way on the frame the blow lands (s). */
@@ -43,6 +47,11 @@ export class HitJolt {
   private readonly follow: readonly Vector3[];
   /** What it turned each bone by when it was drawn last, in its parent's frame. */
   private readonly drawn: readonly Quaternion[];
+  /** What the last blow gave it. */
+  private readonly gave = new Vector3();
+  private strength = 0;
+  /** ... and for how long it still pushes on (s). */
+  private pushes = 0;
   private moving = false;
 
   constructor(bones: readonly Object3D[]) {
@@ -60,6 +69,9 @@ export class HitJolt {
     const kick = BEND * KICK * strength;
     // Up × direction: the top goes the way the blow goes.
     axis.set(z / n, swing * 0.8, -x / n).multiplyScalar(kick);
+    this.gave.copy(axis);
+    this.strength = strength;
+    this.pushes = 0;
     // What was coming back the other way does not eat up the blow.
     const against = this.speed.dot(axis) / (kick * kick || 1);
     if (against < 0) this.speed.addScaledVector(axis, -against);
@@ -76,6 +88,15 @@ export class HitJolt {
       );
   }
 
+  /** The blow just landed staggers it: head and chest are thrown back, not only moved. */
+  stagger(): void {
+    const lacks = STAGGERS - this.strength;
+    if (lacks <= 0 || this.strength <= 0) return;
+    this.gave.multiplyScalar(lacks / this.strength);
+    this.pushes = PUSHES;
+    this.moving = true;
+  }
+
   get active(): boolean {
     return this.moving;
   }
@@ -84,6 +105,10 @@ export class HitJolt {
     const { bend, speed, follow } = this;
     for (let left = dt; left > 1e-6; left -= STEP) {
       const h = Math.min(STEP, left);
+      if (this.pushes > 0) {
+        speed.addScaledVector(this.gave, Math.min(h, this.pushes) / PUSHES);
+        this.pushes -= h;
+      }
       speed
         .multiplyScalar(1 / (1 + 2 * DAMPING * RATE * h))
         .addScaledVector(bend, -RATE * RATE * h);

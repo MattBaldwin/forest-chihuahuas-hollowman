@@ -55,6 +55,12 @@ const HEEL = at('heel');
 
 const row = (p: Partial<Pose>): Float64Array =>
   Float64Array.from(CHANNELS, (c) => (p[c] ?? 0) * (TURNS.has(c) ? D : 1));
+/** Held back, it sinks by up to so much, most of it in about so long (s); let go, it is up again in this. */
+const SINKS_BY = row({ down: 0.045, hips: -7, chest: -11, lean: 5, armRound: -6, stickRound: -6 });
+const SINKS_IN = 0.25;
+const RISES_IN = 0.06;
+/** A heavy one loads for so long before it is drawn right back (s). */
+const LOADS_FOR = 0.2;
 const READY_ROW = row(READY);
 const FISTS_ROW = row(FISTS_UP);
 /** A blow as curves: each channel's value and speed at each key. */
@@ -67,6 +73,8 @@ interface Row {
   readonly lands: Float64Array;
   /** On guard after it. */
   readonly ready: Float64Array;
+  /** What it goes on by while it loads. */
+  readonly loads: Float64Array | null;
 }
 function curves(plan: BlowPlan): Row {
   const times = plan.keys.map((k) => k.t);
@@ -83,7 +91,8 @@ function curves(plan: BlowPlan): Row {
     );
   });
   const ready = plan.bare ? FISTS_ROW : READY_ROW;
-  return { plan, times, at, speed, lands: at[times.indexOf(0)]!, ready };
+  const loads = plan.loads ? row(plan.loads) : null;
+  return { plan, times, at, speed, lands: at[times.indexOf(0)]!, ready, loads };
 }
 const ROWS = new Map<string, Row>(Object.entries(PLANS).map(([name, p]) => [name, curves(p)]));
 
@@ -270,6 +279,14 @@ const COMES_AFTER = 0.09;
 /** A step takes so long (s), and lifts the foot so high (m). */
 const STEP = 0.17;
 const LIFT = 0.075;
+/**
+ * With bare fists one stands over both feet: the front one stays where it is unless it is this far
+ * off (m), and else takes one short step, low over the ground, that is down before the fist lands.
+ * From a camera that looks down on it a foot in the air is what one sees of a blow.
+ */
+const FIST_STAYS = 0.25;
+const FIST_STRIDE = 0.14;
+const FIST_LIFT = 0.03;
 /** Past this far against the feet the chest turns them with it (rad), no faster than this (rad/s). */
 const PIVOTS_PAST = 36 * D;
 const PIVOTS_AT = 9;
@@ -501,6 +518,17 @@ export class BlowBody {
     return clock.id !== this.id && ROWS.has(clock.motion);
   }
 
+  /** The foot a bare-fisted blow has in the air, on its way to where it is needed (-1: both stand). */
+  get stepsWith(): number {
+    if (!this.isBare) return -1;
+    return this.stepping[0]! >= 0 ? 0 : this.stepping[1]! >= 0 ? 1 : -1;
+  }
+
+  /** ... for so long yet (s). */
+  stepsFor(foot: number): number {
+    return this.stepping[foot]!;
+  }
+
   /** It poses the body. */
   get active(): boolean {
     return this.on;
@@ -582,6 +610,7 @@ export class BlowBody {
       if (this.on && this.since === 0)
         for (let i = 0; i < N; i++) this.dx[i]! *= this.isBare ? SNAPS_OFF : COMES_OFF;
       this.since = -1;
+      this.sinks = 0;
       this.wide = 0;
       this.beside = 0;
       this.farRound = 0;
@@ -801,7 +830,10 @@ export class BlowBody {
       );
     }
     // (A press that is held on may be another blow yet: it stays drawn back until this one begins.)
-    if (clock.early) left = Math.max(left, Math.min(this.left, -row!.times[0]!));
+    this.early = clock.early === true;
+    this.drawn = this.early && left < Math.min(this.left, -row!.times[0]!);
+    this.sinks = this.drawn ? this.sinks + dt : this.sinks * Math.exp(-dt / RISES_IN);
+    if (this.drawn) left = Math.min(this.left, -row!.times[0]!);
     // (It lands between two pictures, and is already through in this one.)
     const over = clock.at || left > 0 ? 0 : Math.max(0, Math.min(dt, dt - this.left));
     this.left = left;
@@ -825,6 +857,11 @@ export class BlowBody {
     this.since = 0;
     if (over > 0) this.comeBack(over);
   }
+  /** It may be another blow yet: the button is still down. */
+  private early = false;
+  /** The press is held on: it stays drawn back, and sinks into it for so long already (s). */
+  private drawn = false;
+  private sinks = 0;
   /** Its first frame. */
   private fresh = false;
   /** The foot that comes through with this blow. */
@@ -916,6 +953,20 @@ export class BlowBody {
         (((b[i]! - a[i]!) * (6 * u - 6 * u2)) / h +
           m[i]! * (3 * u2 - 4 * u + 1) +
           n[i]! * (3 * u2 - 2 * u));
+    }
+    if (!row.plan.bare) return;
+    // Drawn back, it goes on into its knees and its back for as long as it has to wait: slower and
+    // slower while the button is held, and evenly up to where the heavy one is wholly loaded.
+    const early = times[0]! - t;
+    const { loads } = row;
+    const yet = loads && early > 0 ? Math.min(1, early / LOADS_FOR) : 0;
+    const more = 1 - Math.exp(-this.sinks / SINKS_IN);
+    if (yet === 0 && more === 0) return;
+    for (let i = 0; i < N; i++) {
+      to[i]! += SINKS_BY[i]! * more;
+      if (!loads) continue;
+      to[i]! -= loads[i]! * yet;
+      if (yet > 0 && yet < 1) speed[i]! += loads[i]! / LOADS_FOR;
     }
   }
 
@@ -1533,19 +1584,23 @@ export class BlowBody {
       }
       this.stood = true;
     }
-    if (this.goesOut && left > 2 * STAMPS_BY) {
+    // (With bare fists it goes when the hips do. Any sooner the leg does not get there, and it hung
+    // in the air for as long as the blow was drawn back.)
+    const downBy = this.isBare ? DOWN_BY : STAMPS_BY;
+    const yet = this.isBare && this.since < 0 && (this.early || left > FIST_STRIDE + DOWN_BY);
+    if (this.goesOut && !yet && left > 2 * downBy) {
       // (Whatever its foot was at, it now goes out to them, for as long as there is.)
       const i = this.steps;
-      stepping[i] = takes[i] = left - STAMPS_BY;
+      stepping[i] = takes[i] = left - downBy;
       stepping[1 - i] = -1;
       goes[i].set(0, 0, 0);
       turns[i] = 0;
       this.strode = true;
     }
-    this.goesOut = false;
+    if (!yet) this.goesOut = false;
     // (It comes down with the blow, though that takes a little longer than it looked.)
     if (this.planted && this.since < 0 && stepping[this.steps]! >= 0) {
-      const lasts = Math.max(stepping[this.steps]!, left - STAMPS_BY);
+      const lasts = Math.max(stepping[this.steps]!, left - downBy);
       takes[this.steps]! += lasts - stepping[this.steps]!;
       stepping[this.steps] = lasts;
     }
@@ -1564,6 +1619,7 @@ export class BlowBody {
         yaw[back]! += Math.max(-most, Math.min(most, out));
     }
     const going = this.since < 0;
+    const stride = this.isBare ? FIST_STRIDE : STRIDE;
     if (!going) this.strode = false;
     if (going) this.front = this.steps;
     else if (this.since > this.through + GATHERED) this.front = this.isBare ? 0 : 1;
@@ -1586,7 +1642,8 @@ export class BlowBody {
       const off = Math.hypot(v.x - feet[i]!.x, v.z - feet[i]!.z);
       // (Both stand through a blow.)
       const through = this.since < this.through + STANDS;
-      const least = going && k === 1 ? IN_THE_WAY : !going && through ? STAYS_IN : OFF;
+      const own = going && this.isBare ? FIST_STAYS : OFF;
+      const least = going && k === 1 ? IN_THE_WAY : !going && through ? STAYS_IN : own;
       // (One that stamps does so on the spot as well.)
       const stamps = going && k === 0 && !this.strode && this.row?.plan.lifts !== undefined;
       if (!stamps && off < least && Math.abs(this.toe(i) - yaw[i]!) < 0.9) continue;
@@ -1597,7 +1654,7 @@ export class BlowBody {
       if (going && k === 1 && left < (inFront ? QUICK : GATHERS)) continue;
       if (going && k === 0) {
         // The one that carries the weight gets out of its way first, if there is time.
-        if (left > STRIDE + DOWN_BY) continue;
+        if (yet || left > stride + DOWN_BY) continue;
         // Once it stands, it stands: no second step just before the contact.
         if (this.strode && left < QUICK + DOWN_BY) continue;
         this.strode = true;
@@ -1605,7 +1662,7 @@ export class BlowBody {
       takes[i] = !going
         ? STEP
         : k === 0
-          ? Math.max(QUICK, Math.min(STRIDE, left - DOWN_BY))
+          ? Math.max(QUICK, Math.min(stride, left - DOWN_BY))
           : Math.max(QUICK, Math.min(STEP, left - GATHERS));
       stepping[i] = takes[i]!;
       goes[i]!.set(0, 0, 0);
@@ -1652,7 +1709,8 @@ export class BlowBody {
       yaw[i]! += onward(0, turns[i]!, by, over, u);
       turns[i] = onwardSpeed(0, turns[i]!, by, over, u);
       stepping[i] = t - dt;
-      const lifts = going && i === this.front ? (this.row?.plan.lifts ?? LIFT) : LIFT;
+      const low = this.isBare ? FIST_LIFT : LIFT;
+      const lifts = going && i === this.front ? (this.row?.plan.lifts ?? low) : low;
       const high = lifts * Math.sqrt(Math.sin((Math.PI * Math.max(0, stepping[i]!)) / takes[i]!));
       const was = foot.y - here.y;
       foot.y = here.y + Math.max(was - LIFTS_AT * dt, Math.min(was + LIFTS_AT * dt, high));

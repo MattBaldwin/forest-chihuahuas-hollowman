@@ -83,6 +83,8 @@ export interface BlowPlan {
   readonly gathers?: number;
   /** It lands so much higher than the middle of the chest (m). */
   readonly above?: number;
+  /** Its load goes on by this much until it is wholly drawn back: it never stands still there. */
+  readonly loads?: Partial<Pose>;
   /** Struck with the empty fist: `comes` is not asked, but where it comes `from`. */
   readonly bare?: boolean;
   /** The side of them it lands on, seen from them to the player: so far to the right and up (degrees). */
@@ -1115,14 +1117,15 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
     out: 0.92,
     strides: 0.32,
     shortens: 0.06,
-    lifts: 0.15,
+    lifts: 0.05,
+    loads: { down: 0.04, hips: -7, chest: -12, lean: 3, armRound: -6, stickRound: -6 },
     keys: [
       {
         t: -0.24,
         hips: -54,
         ahead: -0.1,
         aside: 0.05,
-        down: 0.07,
+        down: 0.12,
         chest: -76,
         lean: -1,
         tilt: 10,
@@ -1145,7 +1148,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
         hips: -36,
         ahead: -0.02,
         aside: 0.04,
-        down: 0.055,
+        down: 0.095,
         chest: -54,
         lean: -4,
         tilt: 8,

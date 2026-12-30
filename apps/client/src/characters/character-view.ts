@@ -48,6 +48,7 @@ import { HeadPace } from './head-pace';
 import { FallsClear } from './falls-clear';
 import { Lies } from './lies';
 import { StickPace } from './stick-pace';
+import { ArmsThrown } from './arms-thrown';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
 import { LungeFeet } from './lunge-feet';
@@ -320,6 +321,7 @@ export class CharacterView {
   /** Joins any two animations without a jump (#310). */
   private readonly joins: Inertializer;
   private readonly jolt: HitJolt | null;
+  private readonly thrown: ArmsThrown | null;
   /** How fast it lately went over the ground (m/s), and whether its swing began out of a run. */
   private lastPace = 0;
   private ranIn = false;
@@ -465,6 +467,12 @@ export class CharacterView {
     this.steady = this.weaponHand ? new SteadyWeapon(this.root, this.weaponHand) : null;
     const arms = ['UpperArm.L', 'UpperArm.R'].map(named);
     this.shock = arms[0] && arms[1] ? new GuardShock(arms[1], arms[0]) : null;
+    const thrown = ['L', 'R'].map((s) =>
+      [`UpperArm.${s}`, `LowerArm.${s}`, `Hand.${s}`].map(named),
+    );
+    this.thrown = thrown.every((arm) => arm.every(Boolean))
+      ? new ArmsThrown(thrown as unknown as ConstructorParameters<typeof ArmsThrown>[0])
+      : null;
     this.dodge =
       this.step && hips && spine.length === JOLT_BONES.length && arms.every(Boolean)
         ? new DodgeStep(
@@ -862,12 +870,16 @@ export class CharacterView {
 
   /** A blow landed, travelling along world (x, z), `strength` 0..1: the body gives way. */
   struck(x: number, z: number, strength: number, swing = 0): void {
+    this.turnedBy = swing;
     this.jolt?.hit(x, z, strength, swing);
     this.step?.hit(x, z, Math.min(1, strength), swing);
     this.plant?.hit();
     if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
   }
+
+  /** Which way the last blow turned it (see `struck`). */
+  private turnedBy = 0;
 
   /** It caught the blow just shown on its guard (`strength` 0..1). */
   caught(strength: number): void {
@@ -878,6 +890,11 @@ export class CharacterView {
   stumble(): void {
     this.step?.stagger();
     this.guard?.stagger();
+    // One with a weapon keeps hold of it and of themselves: the next blow comes out of there. And in a
+    // dodge the body is under way already.
+    if (this.weaponLength > 0 || this.dodge?.active) return;
+    this.jolt?.stagger();
+    this.thrown?.hit(this.turnedBy);
   }
 
   /** A blow has landed but its weapon is still on the way: no reeling for up to `seconds`. */
@@ -1290,6 +1307,13 @@ export class CharacterView {
       this.swings?.playing === true && !this.swings.aimed && this.swings.drawnPhase < 1;
     this.jolt?.update(flails ? giving * FLAILING_JOLT : giving);
     this.shock?.update(giving);
+    if (this.thrown?.active)
+      this.thrown.update(
+        giving,
+        !this.swings?.playing &&
+          !airborne &&
+          ((input.action ?? 'NONE') === 'NONE' || input.action === 'STAGGER'),
+      );
     const phase = this.swings?.playing ? this.swings.drawnPhase : 4;
     this.pace?.update(
       real,
@@ -1486,7 +1510,9 @@ export class CharacterView {
       else {
         this.root.getWorldPosition(footing);
         const ground = this.groundAt?.(footing.x, footing.z) ?? footing.y;
-        this.plant.update(real, ground, this.root.scale.y, input.speed);
+        const steps = this.blows?.active ? this.blows.stepsWith : -1;
+        const lasts = steps < 0 ? 0 : this.blows!.stepsFor(steps);
+        this.plant.update(real, ground, this.root.scale.y, input.speed, steps, lasts);
       }
     }
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
