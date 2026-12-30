@@ -1252,6 +1252,7 @@ export function createSim(options: SimOptions): Sim {
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
+      crafting.endTick();
       return;
     }
     // Same runners in the same order, with a clock read around each one.
@@ -1264,6 +1265,7 @@ export function createSim(options: SimOptions): Sim {
       before = after;
     }
     profiler.tick(before - start);
+    crafting.endTick(); // outside the timed systems: it looks only at players whose pack changed
   }
 
   function snapshotEntity(eid: number): EntityState {
