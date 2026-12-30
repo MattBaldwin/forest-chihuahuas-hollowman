@@ -23,3 +23,7 @@ and its light chest, muzzle and inner ear; its fawn hue is dropped): Cairn slate
 chocolate, Whisper cream, Glim gold. By day from the side and from behind (the behind still has
 Glim and Boom in a tree's shadow), and at night. The small orange dog is a wild one. The films
 above were made before this change.
+
+At night Cairn and Whisper came close. Cairn is now a third darker (`#59606a`) and Whisper a
+warmer cream (`#ffd08c`): `night-pair-a.jpg` and `night-pair-b.jpg` show the two side by side
+(Whisper is the lighter one), from either side.
