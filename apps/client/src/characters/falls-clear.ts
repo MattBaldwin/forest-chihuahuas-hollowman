@@ -9,10 +9,10 @@ import { type Object3D, Vector3 } from 'three';
 import type { Trunk } from './arm-stop';
 
 /** From the hips and the ankles of one who stands to the middle of a lying body's trunk or legs (m). */
-const CLEAR = 0.55;
-const CLEAR_OF_FEET = 0.42;
+const CLEAR = 0.85;
+const CLEAR_OF_FEET = 0.65;
 /** No blow carries it further than this (m), nor faster (m/s). */
-const FURTHEST = 0.95;
+const FURTHEST = 1.1;
 const FASTEST = 2;
 /** How quickly it gets going, and comes to rest (1/s). */
 const RATE = 9;
