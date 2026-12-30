@@ -356,6 +356,21 @@
   left: calc(100% + 8px);
 }
 
+/* Placed beside Use (`placeUseName`): to its left (mirrored: its right), in every layout. Sideways
+   and armed that is where the arc leaves room; above, the name ran under LIGHT (#397). */
+.button .useName[data-place='beside'] {
+  top: 50%;
+  bottom: auto;
+  right: calc(100% + 8px);
+  left: auto;
+  translate: 0 -50%;
+}
+
+[data-mirror='true'] .button .useName[data-place='beside'] {
+  right: auto;
+  left: calc(100% + 8px);
+}
+
 /* #393: no room beside Use clear of the player: above Use, its right edge on Use's (mirrored:
    its left on Use's left), so it never runs off the screen. Last, so it beats the rules above. */
 /* No clear place beside or above Use (#393): the in-world tag names it, the button its verb. */

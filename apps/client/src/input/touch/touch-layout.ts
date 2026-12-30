@@ -662,8 +662,8 @@ const crosses = (a: NameBox, b: NameBox): boolean =>
  * - nowhere: the in-world tag still names the thing, and the button its verb.
  * A place is taken only when its box is on screen and crosses neither the player (with a gap)
  * nor any box in `blocked` (the other buttons). `natural`: the name's size laid out at `max`.
- * `player`: the local player's box on screen this frame (null: not drawn). Only for the name
- * beside Use (upright, or sideways unarmed).
+ * `player`: the local player's box on screen this frame (null: not drawn). Every layout: sideways
+ * and armed too, where the name once sat centred over Use by CSS alone and ran under LIGHT (#397).
  */
 export function placeUseName(
   use: NameBox,

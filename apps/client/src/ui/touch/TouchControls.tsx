@@ -514,7 +514,6 @@ export function TouchOverlay() {
                 key={useNameNow ? 'name' : 'leaving'}
                 leaving={!useNameNow}
                 mirror={mirror}
-                beside={orientation === 'PORTRAIT' || corner}
                 max={nameBesideUseWidth(layout, vp, mirror, { x, size }, stickScale, orientation)}
               >
                 {useNameNow ?? leavingName}
@@ -595,13 +594,11 @@ function UseName({
   children,
   leaving,
   mirror,
-  beside,
   max,
 }: {
   children: ReactNode;
   leaving: boolean;
   mirror: boolean;
-  beside: boolean;
   max: number;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -614,15 +611,8 @@ function UseName({
       if (on && !leaving) el.dataset.keepClear = '';
       else delete el.dataset.keepClear;
     };
-    if (!beside) {
-      el.style.maxWidth = `${max}px`;
-      el.style.width = '';
-      delete el.dataset.fit;
-      hug(el, max);
-      delete el.dataset.place;
-      keep(true);
-      return;
-    }
+    // Every layout places it (#397, the people lane on playable 7: sideways and armed, "Camp
+    // fire" sat centred over Feed by CSS alone and ran under LIGHT, at 844 and at 667 wide).
     let raf = 0;
     const place = () => {
       const button = el.parentElement;
@@ -651,7 +641,7 @@ function UseName({
     };
     place();
     return () => cancelAnimationFrame(raf);
-  }, [beside, max, mirror, leaving]);
+  }, [max, mirror, leaving]);
   return (
     <span
       ref={ref}
