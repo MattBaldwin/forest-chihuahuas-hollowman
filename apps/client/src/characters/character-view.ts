@@ -45,6 +45,7 @@ import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
 import { BodyPace } from './body-pace';
 import { HeadPace } from './head-pace';
+import { FallsClear } from './falls-clear';
 import { Lies } from './lies';
 import { StickPace } from './stick-pace';
 import { HitJolt } from './hit-jolt';
@@ -375,6 +376,8 @@ export class CharacterView {
   readonly trunk: Trunk | null;
   /** It sways while it waits (`swayAs`). */
   private sway: Sway | null = null;
+  /** Struck down, it lands clear of who stands there (`fallsClear`). */
+  private clear: FallsClear | null = null;
   /** Struck down, its shade lies under it. */
   private readonly lies: Lies | null;
   /**
@@ -601,6 +604,11 @@ export class CharacterView {
     }
     const action = this.combatActions[i]!;
     action.setEffectiveTimeScale(fitRate(action.getClip().duration, ms));
+  }
+
+  /** From now on it lands clear of whoever it is struck down by. */
+  fallsClear(): void {
+    if (this.trunk) this.clear ??= new FallsClear(this.trunk);
   }
 
   /** From now on it sways from side to side while it stands and waits; `seed`: not in step with others. */
@@ -1459,6 +1467,8 @@ export class CharacterView {
       this.bodyContact[this.combatIndex] === true &&
       this.combatWeight > 0.5;
     this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt, authored);
+    if (this.clear && this.bodiesNear)
+      this.clear.update(dt, input.action === 'DEFEATED', this.model, this.bodiesNear());
     this.lies?.update(
       input.action === 'DEFEATED' && !airborne,
       this.root.scale.y,

@@ -49,7 +49,10 @@ export class PlayerView {
       );
       this.body.groundAt = this.ground;
       this.body.swingAim = this.aim;
-      if (this.waits !== null) this.body.swayAs(this.waits);
+      if (this.waits !== null) {
+        this.body.swayAs(this.waits);
+        this.body.fallsClear();
+      }
       this.body.dodgeTravel = DODGE_TRAVEL;
       this.body.bodiesNear = this.near;
       this.root.add(this.body.root);
