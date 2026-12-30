@@ -57,10 +57,12 @@ const FPS = 30;
     const total = await page.evaluate(() =>
       Math.max(
         // The change's own animations: not the window's event, which ends long after.
-        ...window.__film.anims.filter((a) => /melt-out|mist-pass|lights-gone/.test(a.animationName)).map((a) => {
-          const t = a.effect.getComputedTiming();
-          return Number.isFinite(t.endTime) ? t.endTime : 0;
-        }),
+        ...window.__film.anims
+          .filter((a) => /melt-out|mist-pass|lights-gone/.test(a.animationName))
+          .map((a) => {
+            const t = a.effect.getComputedTiming();
+            return Number.isFinite(t.endTime) ? t.endTime : 0;
+          }),
       ),
     );
     const n = Math.ceil(((total + 300) * FPS) / 1000);
