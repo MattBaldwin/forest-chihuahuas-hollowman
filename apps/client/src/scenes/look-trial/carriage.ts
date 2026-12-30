@@ -295,7 +295,7 @@ export class Carriage extends Bone {
     this.carry?.rests(this.fight === 1 || rises);
     const free = Number(!rises && !felled(model));
     this.lets = MathUtils.clamp(
-      this.lets + MathUtils.clamp(free - this.lets, -dt / 0.15, dt / 0.4),
+      this.lets + MathUtils.clamp(free - this.lets, -dt / 0.25, dt / 0.4),
       0,
       1,
     );
