@@ -14,6 +14,8 @@ const FPS = 30;
 const RESTS = 10;
 /** Higher than this (m) over where it stands at ease, a foot is off the ground. */
 const UP = 0.03;
+/** The drawn ground is so much lower than where the sim has the feet, as in the game (m). */
+const UNDER = 0.02;
 
 interface Moment {
   picture: number;
@@ -30,12 +32,14 @@ interface Moment {
 interface Scene {
   taps: readonly number[];
   held?: boolean;
+  /** How much the ground falls away ahead of them, a metre (m). */
+  falls?: number;
   /** Real ones, who come and strike. */
   real?: boolean;
   frame: (typeof BODY_FRAMES)[number];
 }
 
-async function play({ taps, held, real, frame }: Scene): Promise<Moment[]> {
+async function play({ taps, held, real, falls = 0, frame }: Scene): Promise<Moment[]> {
   const stage = await fightStage({
     ...(real ? { foe: 'enemy.hollowed' } : { health: 400 }),
     fps: FPS,
@@ -55,7 +59,6 @@ async function play({ taps, held, real, frame }: Scene): Promise<Moment[]> {
   const BODY = ['Hips', 'Chest', 'Head', 'HandR'];
   const was = [...BODY, 'FootL'].map(() => new Vector3());
   let sole: Vector3[] = [];
-  let ease = NaN;
   let blow = 0;
   let last: number | null = null;
   for (let f = real ? -FPS : 0; f < 2 * FPS; f++) {
@@ -76,6 +79,11 @@ async function play({ taps, held, real, frame }: Scene): Promise<Moment[]> {
         if (since === 2) input.touchAction('attackLight', false);
       }
     }
+    const me = stage.seen().find((s) => s.id === stage.me)?.view;
+    // (They look down −z here; the ground keeps falling by the same from wherever they stand.)
+    const ground = (_: number, z: number): number =>
+      me!.root.position.y - UNDER + (z - me!.root.position.z) * falls;
+    if (me) me.groundAt = ground;
     stage.step();
     const { root, character } = stage.seen().find((s) => s.id === stage.me)!.view;
     const foot = root.getObjectByName('FootL')!;
@@ -84,16 +92,18 @@ async function play({ taps, held, real, frame }: Scene): Promise<Moment[]> {
       foot.getWorldPosition(at);
       const [x, z] = [-Math.sin(root.rotation.y), -Math.cos(root.rotation.y)];
       sole = [0.14, -0.05].map((far) =>
-        foot.worldToLocal(new Vector3(at.x + x * far, root.position.y, at.z + z * far)),
+        foot.worldToLocal(new Vector3(at.x + x * far, ground(0, at.z + z * far), at.z + z * far)),
       );
-      ease = 0;
     }
     const phase = character!.swing?.phase ?? null;
     // (The press that becomes a held blow begins as a light one: still the same.)
     if (phase !== null && (last === null || (last >= 1 && phase < last - 0.3))) blow++;
     last = phase;
     const height = Math.min(
-      ...sole.map((s) => foot.localToWorld(at.copy(s)).y - root.position.y - ease),
+      ...sole.map((s) => {
+        foot.localToWorld(at.copy(s));
+        return at.y - ground(at.x, at.z);
+      }),
     );
     let went = 0;
     let slid = 0;
@@ -115,8 +125,9 @@ const CHAIN = [0.4, 0.72, 1.05];
 describe.each(BODY_FRAMES)('a %s body with bare fists', (frame) => {
   it.each([
     ['the chain', { taps: CHAIN }, 3],
-    ['the chain between two who strike back', { taps: [0.4, 0.8, 1.2], real: true }, 3],
     ['the held blow', { taps: [0.4], held: true }, 1],
+    ['the chain down a slope', { taps: CHAIN, falls: 0.15 }, 3],
+    ['the chain up a slope', { taps: CHAIN, falls: -0.15 }, 3],
   ] as const)('%s: the front foot is down before the fist lands', async (_, scene, blows) => {
     const moments = await play({ ...scene, frame });
     expect(moments.at(-1)!.blow).toBeGreaterThanOrEqual(blows);
@@ -134,6 +145,17 @@ describe.each(BODY_FRAMES)('a %s body with bare fists', (frame) => {
     for (const m of moments)
       expect(m.foot, `picture ${m.picture}: how high (m)`).toBeLessThan(0.08);
   });
+
+  // They strike whenever they like: the hit comes before a blow, in it, or as its step begins.
+  it.each([0, 0.07, 0.13, 0.2, 0.27, 0.33, 0.4, 0.5])(
+    'between two who strike back, begun %f s later: the same',
+    async (later) => {
+      const taps = [0.2, 0.6, 1].map((t) => t + later);
+      const moments = await play({ taps, real: true, frame });
+      for (const m of moments.filter((o) => o.phase >= 0.99 && o.phase < 1.5))
+        expect(m.foot, `picture ${m.picture}, blow ${m.blow}: (m)`).toBeLessThan(UP);
+    },
+  );
 
   it('coiled for the held blow, the body never stands still', async () => {
     const moments = await play({ taps: [0.4], held: true, frame });

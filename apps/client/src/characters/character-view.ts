@@ -1456,6 +1456,7 @@ export class CharacterView {
     const walks = clock || waits ? 1 - swings.legWeight : input.speed > WALKS ? 1 : 0;
     // (Struck itself meanwhile it does not hang in the pause: there is no time left for that.)
     const goes = owes && action === 'STAGGER' ? real : dt;
+    blows.groundAt = this.groundAt;
     const began = blows.update(clock, goes, real, walks, input.speed);
     if (blows.active) {
       this.joins.cancel();
@@ -1510,9 +1511,10 @@ export class CharacterView {
       else {
         this.root.getWorldPosition(footing);
         const ground = this.groundAt?.(footing.x, footing.z) ?? footing.y;
+        const strikes = this.blows?.active === true && this.blows.bare;
         const steps = this.blows?.active ? this.blows.stepsWith : -1;
         const lasts = steps < 0 ? 0 : this.blows!.stepsFor(steps);
-        this.plant.update(real, ground, this.root.scale.y, input.speed, steps, lasts);
+        this.plant.update(real, ground, this.root.scale.y, input.speed, steps, lasts, strikes);
       }
     }
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);

@@ -26,6 +26,8 @@ const WAITS = 0.12;
 const STEP = 0.15;
 const STEP_PER_METRE = 0.45;
 const LIFT = 0.05;
+/** ... and in a bare-fisted blow of its own: what is seen of that is whether the feet stand (m). */
+const SHUFFLES = 0.012;
 /** ... which it keeps for as long as it still goes this far in a frame (m). */
 const LANDS = 0.1;
 /** A stepping foot goes no faster than this (m/s). */
@@ -91,8 +93,16 @@ export class FootPlant {
   /** Over the pose, once a frame. `ground`: its height under the body; `size`: against a person; `speed`: at which it walks
    * or runs (m/s), for then the next stride frees a foot left behind, and the hips stay up. `steps`: the foot a blow
    * of its own steps with (-1: neither), for `lasts` s yet. However low it goes, that one does not slide; and held
-   * until now it joins that step, as high as that goes and down with it. */
-  update(dt: number, ground: number, size: number, speed: number, steps = -1, lasts = 0): void {
+   * until now it joins that step, as high as that goes and down with it. `strikes`: such a blow is on. */
+  update(
+    dt: number,
+    ground: number,
+    size: number,
+    speed: number,
+    steps = -1,
+    lasts = 0,
+    strikes = false,
+  ): void {
     if (!this.active || dt <= 0) return;
     const { rig, at, from, does, time } = this;
     time[2] = time[2]! + dt;
@@ -122,6 +132,8 @@ export class FootPlant {
         time[i] = 0;
       }
       time[i] = time[i]! + dt;
+      // (On its way already as the blow's own step begins, it goes on as that one.)
+      if (does[i] === STEPS && i === steps && this.lifts[i]! > 0) does[i] = STANDS;
       if (does[i] === STANDS) {
         // Never both off the ground at once.
         const other = does[1 - i] === STEPS || at[1 - i]!.y > low;
@@ -142,7 +154,7 @@ export class FootPlant {
           time[i] = dt;
           time[3 + i] = Math.max(STEP, (was.distanceTo(goal) / size) * STEP_PER_METRE);
           from[i]!.copy(was);
-          this.lifts[i] = LIFT;
+          this.lifts[i] = strikes ? SHUFFLES : LIFT;
         } else goal.copy(was);
       }
       if (does[i] === STEPS) {

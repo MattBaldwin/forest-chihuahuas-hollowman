@@ -287,6 +287,10 @@ const LIFT = 0.075;
 const FIST_STAYS = 0.25;
 const FIST_STRIDE = 0.14;
 const FIST_LIFT = 0.03;
+/** A foot goes no further up or down after the ground than this (m). */
+const STEEPEST = 0.2;
+/** ... and the hips by this share of it, with the lower foot. */
+const SETTLES = 0.5;
 /** Past this far against the feet the chest turns them with it (rad), no faster than this (rad/s). */
 const PIVOTS_PAST = 36 * D;
 const PIVOTS_AT = 9;
@@ -517,6 +521,12 @@ export class BlowBody {
   isNew(clock: { readonly id: number; readonly motion: string }): boolean {
     return clock.id !== this.id && ROWS.has(clock.motion);
   }
+
+  /** The ground it stands on (`CharacterView.groundAt`). */
+  groundAt: ((x: number, z: number) => number) | null = null;
+
+  /** How much the hips are up or down with the ground, and with the lower foot (m). */
+  private settles = 0;
 
   /** The foot a bare-fisted blow has in the air, on its way to where it is needed (-1: both stand). */
   get stepsWith(): number {
@@ -1427,7 +1437,7 @@ export class BlowBody {
   private shoulderOf(x: Float64Array, out: Vector3): Vector3 {
     const n = this.links.length;
     this.trunkTurns(x);
-    out.set(x[ASIDE]!, -x[DOWN]!, -x[AHEAD]!).add(this.hipsAt);
+    out.set(x[ASIDE]!, this.settles - x[DOWN]!, -x[AHEAD]!).add(this.hipsAt);
     for (let i = 0; i < n; i++) {
       turned.copy(hipsTurn).slerp(chestTurn, i / (n - 1));
       out.add(pole.copy(this.links[i]!).applyQuaternion(turned));
@@ -1839,7 +1849,13 @@ export class BlowBody {
     if (legs > 1e-3) {
       // (`getWorldPosition` brings a bone and those above it up to date.)
       for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
-      v.set(x[ASIDE]!, -x[DOWN]!, -x[AHEAD]!).add(this.hipsAt);
+      if (all) {
+        const [l, r] = this.feet;
+        const own = this.rises(here.x, here.z);
+        const lower = Math.min(own, this.rises(l.x, l.z), this.rises(r.x, r.z));
+        this.settles = own + SETTLES * (lower - own);
+      }
+      v.set(x[ASIDE]!, this.settles - x[DOWN]!, -x[AHEAD]!).add(this.hipsAt);
       v.applyQuaternion(rootTurn).add(here).sub(rig.hips.getWorldPosition(w));
       rig.moveHips(v.multiplyScalar(legs), 0);
       p.copy(rootTurn).multiply(hipsTurn).multiply(this.stands[0]!);
@@ -1972,13 +1988,26 @@ export class BlowBody {
     aimBone(arm[1], elbow, wrist, end);
   }
 
+  /**
+   * How much higher the drawn ground is there than where the sim has the body (m): a couple of
+   * centimetres lower under it, and down a slope more. The feet stood at the body's own height, and
+   * hung over the ground for the whole of a blow.
+   */
+  private rises(x: number, z: number): number {
+    // (With a stick it still does, by those two: its blows are fitted to that height, #310.)
+    if (!this.groundAt || !this.isBare) return 0;
+    const by = this.groundAt(x, z) - here.y;
+    // (NaN: no ground there yet.)
+    return by === by ? Math.max(-STEEPEST, Math.min(STEEPEST, by)) : 0;
+  }
+
   /** Leg `i` to where its foot stands; the heel comes up as the body leaves it behind. */
   private stand(i: number, share: number): void {
     const { rig } = this;
     const leg = rig.legs[i]!;
     const goal = rig.goal(i);
     v.copy(this.feet[i]!);
-    v.y += this.ankle[i]!;
+    v.y += this.ankle[i]! + this.rises(v.x, v.z);
     // The sole's own turn, over the ground.
     const facing = this.yaw[i]!;
     q.setFromAxisAngle(UP, facing).multiply(this.flat(i));
