@@ -18,12 +18,12 @@ const content = worldContent(registry);
 const poiById = new Map(registry.all(PoiType).map((p) => [p.id as string, p]));
 const SEEDS = ['test-scene', ...Array.from({ length: 19 }, (_, i) => `trailside-${i + 1}`)];
 
-/** Sites only (no trees): what the trailside finds are placed against. */
+/** Sites only (no trees), with the finds asked for: what the trailside finds are placed against. */
 const sitesOnly = new Map<string, WorldData>();
 function sites(seed: string): WorldData {
   let w = sitesOnly.get(seed);
   if (!w) {
-    w = generateWorld({ seed, ...content, vegetation: false });
+    w = generateWorld({ seed, ...content, vegetation: false, trailsideFinds: true });
     sitesOnly.set(seed, w);
   }
   return w;
@@ -120,6 +120,7 @@ describe('something to walk towards along every trail (#442)', () => {
       ...content,
       pois: content.pois.filter((p) => p.placement !== 'TRAILSIDE'),
       vegetation: false,
+      trailsideFinds: true,
     });
     expect(without.pois.some((p) => p.trailside)).toBe(false);
     expect(without.pois).toEqual(w.pois.filter((p) => !p.trailside));
@@ -127,9 +128,28 @@ describe('something to walk towards along every trail (#442)', () => {
     expect(without.trails).toEqual(w.trails);
   }, 60_000);
 
+  it('places no finds unless the world asks for them, and changes nothing else (supervisor, #449)', () => {
+    const w = sites('test-scene');
+    const plain = generateWorld({ seed: 'test-scene', ...content, vegetation: false });
+    expect(w.pois.some((p) => p.trailside)).toBe(true);
+    expect(plain.pois.some((p) => p.trailside)).toBe(false);
+    expect(plain.pois).toEqual(w.pois.filter((p) => !p.trailside));
+    expect(plain.landmarks).toEqual(w.landmarks);
+    expect(plain.trails).toEqual(w.trails);
+    expect(plain.blockers).toEqual(
+      w.blockers.filter(
+        (b) => !w.pois.some((p) => p.trailside && Math.hypot(p.x - b.x, p.z - b.z) <= p.radius),
+      ),
+    );
+  }, 60_000);
+
   it('keeps a clear lane from the trail to every site near it: no trunk, big rock or big shrub', () => {
-    for (const seed of ['test-scene', 'trailside-1']) {
-      const w = generateWorld({ seed, ...content });
+    for (const [seed, trailsideFinds] of [
+      ['test-scene', true],
+      ['trailside-1', true],
+      ['test-scene', false],
+    ] as const) {
+      const w = generateWorld({ seed, ...content, trailsideFinds });
       const footprints = [...w.landmarks, ...w.pois];
       const lanes = sightLanes(w.trails, footprints);
       // Every find has its lane; so do most of the other sites.

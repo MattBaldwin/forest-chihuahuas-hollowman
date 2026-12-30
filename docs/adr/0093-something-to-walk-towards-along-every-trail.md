@@ -45,9 +45,17 @@ view. Exploring is one of the three things the owner wants to test.
   - `poi.dropped-camp`: a cold fire pit, a chair and a lantern, sometimes a pack or tin to search.
   - `poi.wrong-thing`: toys set out in a row, or a face in a trunk; these carry scare hooks.
   - All three appear in rings 1–3.
+- **Off until a world asks for them (supervisor's review of #449).** `generateWorld` places the
+  finds only with `trailsideFinds: true`. Nothing in the game passes it yet. The finds wait for
+  models that read from the path (#450) and for the new look's larger map (#345), which switches
+  them on; then a blind review. Everything else above applies either way: the trail walk and its
+  tests, the sight lanes to every site near a trail, the spacing and the trodden ground. So `main`
+  gets no invisible colliders and no art that is not yet good enough.
 - `WORLDGEN_VERSION` is 6.
 
 ## Consequences
+
+With the finds on (`trailsideFinds: true`; all the figures below except the last two points):
 
 - Over 20 seeds, rings 1–2, the nearest destination from a point on a trail is 6 m (median) and
   20 m (worst). A test holds it to 25 m and 45 m.
@@ -63,3 +71,6 @@ view. Exploring is one of the three things the owner wants to test.
   seeds), mostly from trees and cover checking more sites.
 - Trees and cover give way to lanes, so a world's trees move: anything that picked a tree by index
   must pick it by what it needs.
+- With the finds off, as in the game today, a world has the same trails, landmarks and sector sites
+  as with them on, and no finds. The nearest destination from a trail stays what it was before
+  #442. Only the sight lanes change the world: trees and cover give way to them.

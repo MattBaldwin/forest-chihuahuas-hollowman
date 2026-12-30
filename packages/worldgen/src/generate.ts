@@ -54,6 +54,12 @@ export interface GenerateWorldOptions {
   resourceNodes?: readonly ResourceNodeSpec[];
   /** Skip trees, rocks and undergrowth (tests that only need sites and trails). */
   vegetation?: boolean;
+  /**
+   * Place the `TRAILSIDE` kinds of point of interest beside the trails (#442). Off unless a world
+   * asks for them: the sight lanes, spacing and trodden ground apply either way, but the finds
+   * wait for models that read from the path (#450) and the new look's larger map (#345).
+   */
+  trailsideFinds?: boolean;
 }
 
 interface Plan {
@@ -132,19 +138,21 @@ function placeScenery(
   const ctx: SiteContext = { q, trails, occupied: [], blockers: [] };
   world.landmarks = placeLandmarks(ctx, byId(options.landmarks), rng.fork('landmarks'));
   world.pois = placePois(ctx, zones, byId(options.pois), byId(options.poiParts), rng.fork('pois'));
-  // Small finds beside the trails, then sight lanes from the trails to every site near one
-  // (#442): no trunk, big rock or big shrub stands in a lane.
-  world.pois.push(
-    ...placeTrailside(
-      ctx,
-      zones,
-      world.trails,
-      byId(options.pois),
-      byId(options.poiParts),
-      world.pois.length,
-      rng.fork('trailside'),
-    ),
-  );
+  // Small finds beside the trails where the world asks for them, then sight lanes from the trails
+  // to every site near one (#442): no trunk, big rock or big shrub stands in a lane.
+  if (options.trailsideFinds) {
+    world.pois.push(
+      ...placeTrailside(
+        ctx,
+        zones,
+        world.trails,
+        byId(options.pois),
+        byId(options.poiParts),
+        world.pois.length,
+        rng.fork('trailside'),
+      ),
+    );
+  }
   const lanes = new SegmentGrid(sightLanes(world.trails, [...world.landmarks, ...world.pois]), 8);
   const blockers: Blocker[] = ctx.blockers;
   if (options.vegetation !== false) {
