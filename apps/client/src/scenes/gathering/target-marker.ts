@@ -150,6 +150,27 @@ export const MARKER_FADE_MS = 120;
  */
 export const MARKER_FADE_IN_MS = 180;
 
+/**
+ * The copy drawn through what stands on the ring covers only the arc facing the camera, this many
+ * degrees each side of it (#397 blind review of 2ec8df25, must 7: drawn all round, its far half
+ * crossed the reed stems that stand in front of it, and the side of the cooler beside it). The
+ * near arc is where grass and ferns in front hide the ring; the far half lies behind the thing
+ * itself, which should hide it.
+ */
+export const THROUGH_ARC_DEG = 70;
+
+/**
+ * The segments of a ring of `segments` (segment i centred at angle 2πi/segments, x = cos, z = sin)
+ * that face a camera seen from the ring's centre at `toCamera` radians (atan2 of z, x): the first
+ * one and how many, running on (they may wrap past the last).
+ */
+export function nearArc(toCamera: number, segments: number): { first: number; count: number } {
+  const span = (THROUGH_ARC_DEG * Math.PI) / 180;
+  const per = (Math.PI * 2) / segments;
+  const from = (((toCamera - span) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  return { first: Math.round(from / per) % segments, count: Math.round((2 * span) / per) };
+}
+
 export function createTargetMarker(
   groundAt: (x: number, z: number) => number,
   color: ColorRepresentation = 0xffffff,
@@ -203,11 +224,29 @@ export function createTargetMarker(
   mesh.frustumCulled = false;
   mesh.visible = false;
   mesh.renderOrder = ON_GROUND_ORDER;
-  const over = new Mesh(geometry, through);
+  // Its own index, every segment twice over, so any arc (even one past the last segment) is one
+  // draw range: the arc facing the camera, chosen as it is drawn (`nearArc`).
+  const perSegment = 6 * (K - 1);
+  const twice: number[] = [];
+  for (let n = 0; n < 2; n++) twice.push(...index);
+  const throughGeometry = new BufferGeometry();
+  throughGeometry.setAttribute('position', position);
+  throughGeometry.setAttribute('color', geometry.getAttribute('color'));
+  throughGeometry.setIndex(twice);
+  const over = new Mesh(throughGeometry, through);
   over.name = 'interact-target-marker-through';
   over.frustumCulled = false;
   over.renderOrder = 2;
   mesh.add(over);
+  over.onBeforeRender = (_renderer, _scene, camera) => {
+    if (!last) return;
+    const toCamera = Math.atan2(
+      camera.matrixWorld.elements[14]! - last.z,
+      camera.matrixWorld.elements[12]! - last.x,
+    );
+    const arc = nearArc(toCamera, SEGMENTS);
+    throughGeometry.setDrawRange(arc.first * perSegment, arc.count * perSegment);
+  };
   // Divided by the exposure, so the tone mapping gets the colours as chosen (see above).
   const unexpose = () => {
     const k = 1 / Math.max(0.05, exposure());
@@ -281,6 +320,7 @@ export function createTargetMarker(
     },
     dispose() {
       geometry.dispose();
+      throughGeometry.dispose();
       material.dispose();
       through.dispose();
     },

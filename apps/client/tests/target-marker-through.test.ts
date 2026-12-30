@@ -130,3 +130,50 @@ describe('the ring lies under whoever stands in it (#397 blind review, the coole
     expect((through(marker.mesh).material as MeshBasicMaterial).transparent).toBe(true);
   });
 });
+
+describe('the copy covers only the arc facing the camera (#397 blind review of 2ec8df25, must 7)', () => {
+  it('centred on the camera, 140° of the ring, wrapping past the last segment', async () => {
+    const { nearArc, THROUGH_ARC_DEG } = await import('../src/scenes/gathering/target-marker');
+    const S = 40;
+    const covered = (toCamera: number): number[] => {
+      const { first, count } = nearArc(toCamera, S);
+      return Array.from({ length: count }, (_, i) => (first + i) % S);
+    };
+    expect(covered(0).length).toBe(Math.round((2 * THROUGH_ARC_DEG * S) / 360));
+    for (const toCamera of [0, Math.PI / 2, Math.PI, -Math.PI / 2, 2.5]) {
+      const segs = covered(toCamera);
+      // Each segment it covers lies within the arc round the camera's side; the far side never.
+      for (const i of segs) {
+        const a = ((i + 0.5) / S) * Math.PI * 2;
+        const off = Math.abs(Math.atan2(Math.sin(a - toCamera), Math.cos(a - toCamera)));
+        expect(off, `segment ${i} for ${toCamera}`).toBeLessThanOrEqual(
+          ((THROUGH_ARC_DEG + 360 / S) * Math.PI) / 180,
+        );
+      }
+      const far = Math.round(((((toCamera + Math.PI) / (Math.PI * 2)) * S) % S) + S) % S;
+      expect(segs).not.toContain(far);
+    }
+  });
+
+  it('draws that arc only: the draw range is set as it is drawn', () => {
+    const marker = createTargetMarker(() => 0);
+    marker.update({ x: 0, z: 0, radius: 0.2 }, 0);
+    const over = through(marker.mesh);
+    const camera = {
+      matrixWorld: { elements: Object.assign(new Array(16).fill(0), { 12: 0, 14: 5 }) },
+    };
+    over.onBeforeRender(
+      null as never,
+      null as never,
+      camera as never,
+      over.geometry,
+      over.material as never,
+      null,
+    );
+    const range = over.geometry.drawRange;
+    const all = (over.geometry.index!.count as number) / 2;
+    expect(range.count).toBeGreaterThan(0);
+    expect(range.count).toBeLessThan(all / 2);
+    marker.dispose();
+  });
+});
