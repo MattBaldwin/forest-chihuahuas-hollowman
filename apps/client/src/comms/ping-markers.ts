@@ -1612,6 +1612,8 @@ export class PingMarkerLayer {
     this.showEdge(m, true);
     m.root.style.transform = `translate3d(${slid.x.toFixed(1)}px, ${slid.y.toFixed(1)}px, 0)`;
     m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
+    // Its label (a name with the distance, #397) whole on screen, as `under` placed it.
+    if (far) this.keepLabelOn(m, slid.x, 1, width);
   }
 
   /** A ring marker's name on (past `whoBeyond`) or off: its words and label size (DOM on change). */
@@ -1652,6 +1654,8 @@ export class PingMarkerLayer {
         !overlapsAny([box], [...keepOff, ...this.cardClear()]);
       if (shown) placed.push(box);
     }
+    // Centred over the disc (the spot was taken only where it is whole on screen).
+    if (shown) this.keepLabelOn(m, x, 1, width);
     m.nameOver = shown;
   }
 

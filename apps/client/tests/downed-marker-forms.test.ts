@@ -641,6 +641,32 @@ describe('a downed teammate marker (#296 round 12)', () => {
         expect(m.dataset.far).toBe('true');
         expect(nameOf(m)).toMatch(/Mate 5.*15 m/);
       }
+      // 15 m off to the right: the edge disc on the right, its whole label on screen (#397: the
+      // name and "19 m" ran off the right edge).
+      {
+        const mate = { id: 6, x: 15, z: -3, ring: 1, whoBeyond: REVIVE_REACH_M };
+        const { layer, camera, marker } = setup(phone, [mate]);
+        aim(camera, player, 0);
+        layer.update(camera, player, 0, phone.w, phone.h);
+        const m = marker(6);
+        const label = m.children.find((c) => c.children.some((k) => /Mate 6/.test(k.textContent)))!;
+        // In reach and back out: the label measured again, at a real name's width.
+        mate.x = 0.4;
+        mate.z = -1.1;
+        layer.update(camera, player, 1, phone.w, phone.h);
+        label.offsetWidth = 150;
+        mate.x = 15;
+        mate.z = -3;
+        layer.update(camera, player, 2, phone.w, phone.h);
+        expect(m.dataset.mode).toBe('edge');
+        expect(m.dataset.named).toBe('true');
+        const { x } = xy(m);
+        const shift = Number(
+          /calc\(-50% \+ (-?\d+)px\)/.exec(label.style.transform ?? '')?.[1] ?? 0,
+        );
+        expect(x + shift - 75, 'its left on screen').toBeGreaterThanOrEqual(0);
+        expect(x + shift + 75, 'its right on screen').toBeLessThanOrEqual(phone.w);
+      }
     });
   }
 
