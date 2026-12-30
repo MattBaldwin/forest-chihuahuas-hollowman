@@ -51,6 +51,11 @@ export interface Stage {
   assist?: boolean;
   /** Content for the sim alone (the game's otherwise), e.g. an enemy at another pace. */
   simContent?: ContentRegistry;
+  /**
+   * The player's light, switched on right after spawn as these fights were made (the default), or
+   * left as the game starts it (`false`: off, by day, since #397).
+   */
+  light?: boolean;
 }
 
 export interface Seen {
@@ -74,6 +79,7 @@ export async function fightStage(stage: Stage) {
     assist = false,
     simContent,
     health = 1000,
+    light = true,
   } = stage;
   const rigs = {
     MASCULINE: await loadRealRig('MASCULINE'),
@@ -212,6 +218,8 @@ export async function fightStage(stage: Stage) {
   session.onEvents((e) => presenter.handle(e));
   session.enablePrediction((spawn) => new Predictor({ staticWorld: FLAT_GROUND }, spawn));
   await session.start();
+  // By day the game starts the light off (#397); the fights here are made with it on unless asked.
+  if (light) transport.sendIntent({ type: 'TOGGLE_FLASHLIGHT', on: true });
   const input = new PlayerInput(
     Object.assign(new EventTarget(), {
       ownerDocument: Object.assign(new EventTarget(), { defaultView: new EventTarget() }),

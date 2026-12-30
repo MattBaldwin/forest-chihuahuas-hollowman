@@ -115,6 +115,9 @@ describe('the light goes where the body faces (#413)', () => {
     const { sim, eid, motion } = night();
     const spawn = motion();
     const predictor = new Predictor({ staticWorld: FLAT_GROUND }, spawn);
+    // The predictor's own sim starts by day, where the light now starts off (#397): it hears from
+    // the authority that the light is on before the first input, as a snapshot would tell it.
+    predictor.reconcile({ ...spawn, lit: sim.getLight(eid)!.on }, 0, [], true);
     const pending: InputCommand[] = [];
     for (let seq = 1; seq <= 160; seq++) {
       if (seq === 100) sim.handleIntent('p', { type: 'TOGGLE_FLASHLIGHT', on: false });
