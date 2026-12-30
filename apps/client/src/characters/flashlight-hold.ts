@@ -107,6 +107,8 @@ const ZERO = new Vector3();
 export interface PosesBody {
   /** Does so now, unless it has already since the clips last posed it. */
   poseBody(): void;
+  /** How much of the arm it leaves to the hold (0 to 1, all by default): none on the ground. */
+  readonly lets?: number;
 }
 
 /** The flashlight hold for one character. Re-binds itself when the body (frame) changes. */
@@ -242,6 +244,8 @@ export class FlashlightHold {
 
     this.hand.add(this.model.root);
     this.model.root.quaternion.setFromUnitVectors(Y, this.barrel);
+    // How it lies in the fist, for whoever hangs the arm: `quaternion` is where it was turned last.
+    this.model.root.userData.lies = this.barrel;
   }
 
   /**
@@ -350,7 +354,8 @@ export class FlashlightHold {
 
     const root = this.model.root;
     root.quaternion.setFromUnitVectors(Y, this.barrel);
-    const w = this.weight;
+    const lets = this.poses?.lets ?? 1;
+    const w = this.weight * lets;
     if (w > 1e-3) {
       this.pose(upper, fore, hand, facingYaw, w);
       // The arm only gets the barrel close to the aim; turn the flashlight in the fist the last
@@ -373,7 +378,8 @@ export class FlashlightHold {
     beam.setFromMatrixColumn(root.matrixWorld, 1).normalize();
     // Lit, it is on its mark from the first moment, though the arm is still on its way up or gives
     // with a swing: with the barrel, the light came on beside the way ahead and slid there (#326).
-    if (on) beam.copy(this.aim);
+    // (Let go of, it lies there and shines where it lies.)
+    if (on) beam.lerp(this.aim, lets).normalize();
   }
 
   private pose(upper: Object3D, fore: Object3D, hand: Object3D, yaw: number, w: number): void {

@@ -4,6 +4,7 @@ import type { MeshBasicMaterial } from 'three';
 import {
   BoxGeometry,
   type BufferGeometry,
+  MathUtils,
   Matrix4,
   Mesh,
   type InstancedMesh,
@@ -21,6 +22,11 @@ import { CharacterView } from '../src/characters/character-view';
 import { FlashlightHold, HOLD_TUNING } from '../src/characters/flashlight-hold';
 import type { LoadedRig } from '../src/characters/rig-loader';
 import { PLAYER_RIGS } from '../src/characters/rigs';
+import {
+  CONTACT_SHADOW,
+  contactShadowStrength,
+  type Footprint,
+} from '../src/engine/contact-shadows';
 import { createFlashlightModel } from '../src/engine/lighting/flashlight-model';
 import { readBody } from '../src/scenes/look-trial/body';
 import { followFights } from '../src/scenes/look-trial/fighting';
@@ -33,7 +39,7 @@ import {
 } from '../src/scenes/look-trial/hollowed-rig';
 import { newPeople } from '../src/scenes/look-trial/people';
 import { paintedMaterial } from '../src/scenes/look-trial/painted';
-import { GRIP, TrialPlayer } from '../src/scenes/look-trial/player';
+import { GRIP, Soles, TrialPlayer } from '../src/scenes/look-trial/player';
 import { rises } from './fixtures/eyes-at-dusk';
 import { loadRealRig } from './fixtures/real-rig';
 
@@ -176,6 +182,163 @@ describe('the new people in play (#326)', () => {
     expect(way('FootL', 2).dot(left)).toBeLessThan(-0.3);
     expect(way('FootR', 2).dot(left)).toBeGreaterThan(0.3);
     expect(way('Head', 2).dot(left)).toBeGreaterThan(0.6);
+  });
+
+  it('falling, each leg keeps to its own side and goes one way to where it lies', () => {
+    const { view, live } = stand(rigs.player);
+    live(1, {});
+    const at = (n: string) => view.body.getObjectByName(n)!.getWorldPosition(new Vector3());
+    let [contact, highest] = [false, 0];
+    for (let i = 0; i < 90; i++) {
+      live(DT, { action: 'DEFEATED' });
+      const left = at('UpperLegL').sub(at('UpperLegR')).setY(0).normalize();
+      const [a, b] = ['L', 'R'].map((side) => [at(`LowerLeg${side}`), at(`Foot${side}`)]) as [
+        [Vector3, Vector3],
+        [Vector3, Vector3],
+      ];
+      // One calf is 7 cm thick to its middle: nearer than this one goes through the other.
+      for (let k = 0; k <= 10; k++)
+        for (let l = 0; l <= 10; l++) {
+          const apart = a[0].clone().lerp(a[1], k / 10);
+          expect(apart.distanceTo(b[0].clone().lerp(b[1], l / 10)), `at ${i}`).toBeGreaterThan(
+            0.12,
+          );
+        }
+      expect(a[1].clone().sub(b[1]).dot(left), `at ${i}`).toBeGreaterThan(0.02);
+      const high = (p: Vector3) => p.y - bank(p.x, p.z);
+      // Once the body is down no foot goes up again.
+      const feet = Math.max(high(a[1]), high(b[1]));
+      if (contact) expect(feet, `at ${i}`).toBeLessThan(highest + 0.03);
+      contact ||= high(at('Hips')) < 0.3;
+      if (contact) highest = Math.max(contact ? feet : 0, 0.05);
+    }
+  });
+
+  it.each(
+    (['R'] as ('L' | 'R')[]).flatMap((side) =>
+      [true, false].flatMap((lit) => [true, false].map((armed) => ({ side, lit, armed }))),
+    ),
+  )(
+    'lies with both arms flat, forearm and hand to be seen ($side, lit $lit, armed $armed)',
+    (c) => {
+      const { view } = stand(rigs.player);
+      const hold = new FlashlightHold(createFlashlightModel(8));
+      const stick = new Object3D();
+      stick.name = 'held-item';
+      const other = c.side === 'L' ? 'HandR' : 'HandL';
+      if (c.armed) view.body.getObjectByName(other)!.add(stick);
+      const at = (n: string) => view.body.getObjectByName(n)!.getWorldPosition(new Vector3());
+      const high = (p: Vector3) => p.y - bank(p.x, p.z);
+      const [lens, beam] = [new Vector3(), new Vector3()];
+      for (let t = 0; t < 6; t += DT) {
+        now += DT * 1000;
+        const action = t < 1 ? 'NONE' : 'DEFEATED';
+        view.update({ mode: 'IDLE', speed: 0, vy: 0, action } as never, DT);
+        hold.bind(view.root.children[0]!);
+        hold.model.setGlow(c.lit ? 1 : 0);
+        hold.update(new Vector3(0.6, -0.1, -0.8).normalize(), 0, c.lit, DT, lens, beam);
+        view.root.parent!.updateMatrixWorld(true);
+        if (t < 2.6) continue;
+        const on = at('Neck').sub(at('Hips')).setY(0).normalize();
+        for (const side of ['L', 'R']) {
+          const [elbow, wrist] = [at(`LowerArm${side}`), at(`Hand${side}`)];
+          const knuckle = at(`Middle2${side}`);
+          for (const p of [elbow, wrist, knuckle]) {
+            expect(high(p), side).toBeGreaterThan(0.01);
+            expect(high(p), side).toBeLessThan(0.16);
+          }
+          const fore = wrist.clone().sub(elbow);
+          expect(Math.hypot(fore.x, fore.z) / fore.length(), side).toBeGreaterThan(0.8);
+          // Out from under the head and the body, either of them.
+          const out = wrist.clone().sub(at('Neck'));
+          expect(Math.abs(out.dot(new Vector3(on.z, 0, -on.x))), side).toBeGreaterThan(0.35);
+        }
+        // The flashlight lies there, and shines along the ground if it does.
+        expect(high(lens)).toBeGreaterThan(0.021);
+        expect(Math.abs(beam.y + 0.25 * -beam.x + 0.1 * beam.z)).toBeLessThan(0.3);
+      }
+    },
+  );
+
+  it.each(
+    (['R'] as ('L' | 'R')[]).flatMap((side) =>
+      [
+        { gait: 'standing', mode: 'IDLE', speed: 0 },
+        { gait: 'walking', mode: 'WALK', speed: 1.5 },
+        { gait: 'crouched', mode: 'CROUCH', speed: 0 },
+      ].map((c) => ({ side, ...c })),
+    ),
+  )('$gait, the light in hand $side goes up and down in one even turn', ({ mode, speed }) => {
+    const { view } = stand(rigs.player);
+    const hold = new FlashlightHold(createFlashlightModel(8));
+    const step = 1 / 30;
+    const points: Vector3[] = [];
+    for (let i = 0; i < 180; i++) {
+      now += step * 1000;
+      const lit = i >= 60 && i < 120;
+      view.root.parent!.position.z -= speed * step;
+      view.update({ mode, speed, vy: 0, action: 'NONE' } as never, step);
+      hold.bind(view.root.children[0]!);
+      hold.model.setGlow(lit ? 1 : 0);
+      const aim = new Vector3(0, -0.1, -1).normalize();
+      hold.update(aim, 0, lit, step, new Vector3(), new Vector3());
+      view.root.parent!.updateMatrixWorld(true);
+      points.push(new Vector3().setFromMatrixColumn(hold.model.root.matrixWorld, 1).normalize());
+    }
+    const degrees = (a: number, b: number) => MathUtils.radToDeg(points[a]!.angleTo(points[b]!));
+    for (const from of [60, 120]) {
+      for (let i = from; i < from + 12; i++)
+        expect(degrees(i, i - 1), `${from} + ${i - from}`).toBeLessThan(25);
+      // Off on the move, the arm is its own swing's again at once, and that goes to and fro.
+      if (from === 120 && speed) continue;
+      // Each picture nearer to where it goes: it never turns back.
+      const till = from + 10;
+      for (let i = from + 1; i < till; i++)
+        expect(degrees(i, till), `${from} + ${i - from}`).toBeLessThan(degrees(i - 1, till) + 1);
+      // And spread over six pictures or more, not all in the first ones.
+      const whole = degrees(from - 1, till);
+      let took = 1;
+      while (degrees(from - 1 + took, till) > 0.1 * whole) took++;
+      expect(took, `${from}`).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it.each([
+    ['a walk', 'WALK', 1.6],
+    ['a brisk walk', 'WALK', 3.2],
+    ['a run', 'SPRINT', 5.5],
+    ['a sneak', 'CROUCH', 1],
+  ])('through %s the soft dark stays under the feet: it never blinks', (_, mode, speed) => {
+    const { view } = stand(rigs.player);
+    let soles: InstancedMesh | null = null;
+    view.root.traverse((o) => {
+      if (o instanceof Soles) soles = o;
+    });
+    const seen: { soft: number; left: number; right: number }[] = [];
+    const step = 1 / 30;
+    const at = view.root.parent!.position;
+    for (let i = 0; i < 120; i++) {
+      now += step * 1000;
+      at.z -= speed * step;
+      at.y = bank(at.x, at.z);
+      view.update({ mode, speed, vy: 0, action: 'NONE' } as never, step);
+      view.root.parent!.updateMatrixWorld(true);
+      const { height, apart } = view.footprint({} as Footprint);
+      const { wideFrom, wideTo, wideShare } = CONTACT_SHADOW;
+      const wide = MathUtils.smoothstep(apart ?? 0, wideFrom, wideTo);
+      const own = soles!.instanceColor!.array;
+      const soft = contactShadowStrength(height, 0) * MathUtils.lerp(1, wideShare, wide);
+      if (i > 45) seen.push({ soft, left: own[0]!, right: own[3]! });
+    }
+    for (let i = 1; i < seen.length; i++) {
+      const [was, is] = [seen[i - 1]!, seen[i]!];
+      // (A run leaves the ground, and it is a little lighter then. It was a quarter of itself.)
+      expect(is.soft, `at ${i}`).toBeGreaterThan(speed > 5 ? 0.45 : 0.6);
+      expect(Math.abs(is.soft - was.soft), `at ${i}`).toBeLessThan(0.12);
+      // Under each boot it comes and goes over three pictures or more.
+      for (const side of ['left', 'right'] as const)
+        expect(Math.abs(is[side] - was[side]), `${side} at ${i}`).toBeLessThan(0.21);
+    }
   });
 
   it('the player gets up off its hands and one knee, over the ground, and at once if it must', () => {

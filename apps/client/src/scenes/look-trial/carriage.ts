@@ -87,6 +87,8 @@ interface Foot {
   /** The first step out of a hard turn or into a sudden stop goes low (0 to 1), until it is down. */
   low: number;
   lowers: boolean;
+  /** How free it is to rise in one, past the other as that stands (0 to 1). */
+  rises: number;
   /** Its step is one of those along what the body is pressed against: a shuffle, hardly off the ground. */
   shuffles: boolean;
   /** And one that comes down whatever height its clip still has it at. */
@@ -123,7 +125,7 @@ const VARIES = 0.14;
  * How much of a thigh's way back, and of its way forward, the shirt's back goes along with; and how
  * far back a thigh goes before it touches the shirt (radians).
  */
-const TAIL = { back: 0.9, fore: 0.3, slack: 0.16 };
+const TAIL = { back: 0.9, fore: 0.3, slack: 0.16, wider: 0.12 };
 
 /** The hips swing with each, and the shoulders against them (radians). */
 const SWAYS = 0.09;
@@ -148,6 +150,8 @@ const SHUFFLES = { rise: 0.5, curl: 0.15 };
  * come round, or stands, that is a leg kicked out into the air.
  */
 const SKIMS = 0.045;
+/** And how high past the other one as that stands (metres): it is drawn at half of this and more. */
+const CLEARS = 0.13;
 /** How level its boot is held then (0 to 1): toes down and heel up, it is still kicked out behind. */
 const LEVELS = 0.6;
 /** One breath of someone out cold (seconds). */
@@ -191,8 +195,8 @@ export class Carriage extends Bone {
   private readonly goX = new Spring(9, 0.52);
   private readonly goZ = new Spring(9, 0.52);
   private readonly hipYaw = new Spring(13, 0.72);
-  private readonly chestYaw = new Spring(19, 0.75);
-  private readonly headYaw = new Spring(32, 0.9);
+  private readonly chestYaw = new Spring(15, 0.8);
+  private readonly headYaw = new Spring(20, 0.95);
   private drop = 0;
   private readonly pull = new Vector3();
   /** Its feet in a hard turn while moving. */
@@ -289,6 +293,12 @@ export class Carriage extends Bone {
     // stop, as while the camp it wakes at is put up, does not count.)
     const rises = this.goesUp(model, own, passed < 0.5 ? passed : dt);
     this.carry?.rests(this.fight === 1 || rises);
+    const free = Number(!rises && !felled(model));
+    this.lets = MathUtils.clamp(
+      this.lets + MathUtils.clamp(free - this.lets, -dt / 0.15, dt / 0.4),
+      0,
+      1,
+    );
     if (this.fight === 0) {
       this.move(model);
       if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
@@ -355,6 +365,8 @@ export class Carriage extends Bone {
   /** 0 up to the game's walking pace, which is a jog, and 1 at a sprint. */
   sprints = 0;
 
+  /** How much of the arm with the light is the hold's: down and on its way up it leans on that hand. */
+  lets = 1;
   /** How much of its pose is a blow's, a dodge's or a fall's (0 to 1). */
   fight = 0;
 
@@ -391,6 +403,7 @@ export class Carriage extends Bone {
         fore: get(`LowerArm.${side}`),
         hand: get(`Hand.${side}`),
         middle: get(`Middle2.${side}`),
+        little: get(`Pinky2.${side}`),
         thumb: get(`Thumb2.${side}`),
       })),
     );
@@ -447,6 +460,7 @@ export class Carriage extends Bone {
       kept: false,
       low: 0,
       lowers: false,
+      rises: 0,
       shuffles: false,
       drops: false,
     }));
@@ -552,7 +566,9 @@ export class Carriage extends Bone {
     const lag = (s: Spring, most: number, soft = 2.3) => {
       const behind = s.to(this.heading, span * (1 - 0.45 * low)) - this.heading;
       const wide = most * soft;
-      const upright = MathUtils.clamp(behind, -most, most);
+      // (Upright it is firmer, but no hard stop either: that was a third of the turn in one picture.)
+      const firm = most * 1.25;
+      const upright = firm * Math.tanh(behind / firm);
       return MathUtils.lerp(upright, wide * Math.tanh(behind / wide), low) * share;
     };
     // Standing still the legs carry it round: no part twists further from the one below than a back can.
@@ -562,7 +578,7 @@ export class Carriage extends Bone {
     let hipLag = within(lag(this.hipYaw, 0.95), bases, 0.3);
     // The torch is on the new heading at once: on the way there, a chest left further behind would
     // have it through the hip.
-    let chestLag = within(lag(this.chestYaw, 0.7, 1.25), hipLag, 0.75);
+    let chestLag = within(lag(this.chestYaw, 0.85, 1.25), hipLag, 0.75);
     // It is in the right hand, so a turn to the left takes it across: there, for a moment, the back
     // gives more than that.
     chestLag = Math.max(chestLag, -LEFT - 3 * low);
@@ -578,7 +594,7 @@ export class Carriage extends Bone {
     const at = lit === null ? 0 : MathUtils.clamp(wrap(lit - facing), -1.3, 1.3);
     if (fresh) this.gaze.set(0);
     const looks = this.gaze.to(at, span) * 0.8 * this.held * share;
-    const headLag = within(lag(this.headYaw, 0.45) + looks, chestLag, 0.75);
+    const headLag = within(lag(this.headYaw, 0.8) + looks, chestLag, 0.75);
 
     const runs = !fresh && share > 0.99 && aloft < 0.5 && speed > 0.5 && this.pace < 3;
     if (this.scurry.on && !runs) this.yields();
@@ -1034,7 +1050,8 @@ export class Carriage extends Bone {
     const [lift, sway] = behind(hips, this.hemRise, this.hemYaw);
     // It turns late, and flares as the hips drop: only ever outwards, so that no thigh shows through.
     was.setFromEuler(bend.set(0, 0.8 * sway, 0));
-    const flare = 1.05 + 3 * Math.abs(lift);
+    // (Bent low, the seat fills it: wider then, or a thigh going back cuts through its edge.)
+    const flare = 1.05 + 3 * Math.abs(lift) + TAIL.wider * this.crouched;
     for (const hem of hems) {
       hem.bone.quaternion.copy(hem.turn).multiply(was);
       hem.bone.scale.set(flare, 1, flare);
@@ -1052,7 +1069,9 @@ export class Carriage extends Bone {
         return Math.atan2(shift.z, -shift.y);
       })
       .sort((a, b) => a - b) as [number, number];
-    const turns = Math.min(0, back + TAIL.slack) * TAIL.back + Math.max(0, fore) * TAIL.fore;
+    const turns =
+      Math.min(0, back + TAIL.slack * (1 - this.crouched)) * TAIL.back +
+      Math.max(0, fore) * TAIL.fore * (1 - this.crouched);
     tail.bone.quaternion
       .copy(tail.turn)
       .multiply(was.setFromEuler(bend.set(-turns, 0.8 * sway, 0)));
@@ -1223,7 +1242,10 @@ export class Carriage extends Bone {
       lowest = Math.min(lowest, knee.y - underfoot(knee.x, knee.z));
     }
     // (And run into something, it is set down where it is: held up behind, it hangs there.)
-    const most = SKIMS * (1 - this.halted);
+    // (Past a planted one it may rise: held down there as well, the one left behind dragged its toe.)
+    const planted = this.feet[f === this.feet[0] ? 1 : 0]!.on >= 0;
+    f.rises = MathUtils.damp(f.rises, Number(planted), planted ? 20 : 12, dt);
+    const most = MathUtils.lerp(SKIMS, CLEARS, f.rises) * (1 - this.halted);
     if (f.on < 0 && lowest > most) {
       const over = lowest - most;
       const skims =

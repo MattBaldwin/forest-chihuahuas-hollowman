@@ -21,7 +21,9 @@ type Lay = readonly [bone: string, along: Way, looks: Way, next?: string];
 
 /**
  * Someone who went down and stayed there, not a figure laid out straight: the left knee is drawn up
- * to the side, both feet have fallen outward, and the head rests on its cheek, towards that knee.
+ * to the side, both feet have fallen outward, and the head rests on its cheek, towards that knee. Both
+ * arms are flung out, palms down (a little over to the thumb's far side: a flashlight lies level then), so that from above forearms and hands show, and what they hold lies
+ * beside the body.
  */
 const LAID: readonly Lay[] = [
   ['UpperLeg.L', [-0.52, 0.85, -0.06], [-0.8, -0.5, 0.35], 'LowerLeg.L'],
@@ -29,12 +31,20 @@ const LAID: readonly Lay[] = [
   ['Foot.L', [-0.95, 0.2, -0.16], [-0.18, -0.9, 0.35]],
   ['UpperLeg.R', [-0.97, -0.18, -0.07], [-0.1, 0.45, 0.89], 'LowerLeg.R'],
   ['LowerLeg.R', [-0.99, 0.06, -0.05], [0, 0.6, 0.8], 'Foot.R'],
-  ['Foot.R', [-0.75, -0.64, -0.1], [0.2, 0.55, 0.8]],
+  ['Foot.R', [-0.75, -0.64, -0.1], [0.08, 0.68, 0.73]],
+  ['UpperArm.L', [0.3, 0.95, -0.07], [0, 0, 1], 'LowerArm.L'],
+  ['LowerArm.L', [0.8, 0.6, -0.08], [0, 0, 1], 'Hand.L'],
+  ['Hand.L', [0.62, 0.78, -0.06], [-0.54, 0.43, 0.72]],
+  ['UpperArm.R', [0.12, -0.99, -0.07], [0, 0, 1], 'LowerArm.R'],
+  ['LowerArm.R', [0.5, -0.87, -0.08], [0, 0, 1], 'Hand.R'],
+  ['Hand.R', [0.2, -0.98, -0.06], [-0.68, -0.14, 0.72]],
   ['Neck', [0.98, 0.1, 0], [0, 0.5, -0.86]],
   ['Head', [0.97, 0.2, 0], [0, 0.9, -0.42]],
 ];
 /** How far its back is from upright as it begins to go limp, and once it all has (the cosine). */
-const LIMP = [0.75, 0.2] as const;
+const LIMP = [0.85, 0.25] as const;
+/** Its arms do so as the chest comes to face the ground (the cosine): sooner, one props it up. */
+const FLUNG = [0.5, 0.93] as const;
 
 /** The game's death fall, ending as `LAID` for the body of `source` (#326). */
 export function collapsing(source: Object3D, fall: AnimationClip): AnimationClip {
@@ -51,26 +61,26 @@ export function collapsing(source: Object3D, fall: AnimationClip): AnimationClip
   const axis = (o: Object3D, i: number) =>
     new Vector3().setFromMatrixColumn(o.matrixWorld, i).normalize();
   const torso = bone('Torso');
-  const limp = new Map<number, number>();
+  const limp = new Map<number, readonly [legs: number, arms: number]>();
   const limpAt = (t: number) => {
     let much = limp.get(t);
-    if (much === undefined) {
+    if (!much) {
       pose(t);
-      much = 1 - MathUtils.smoothstep(axis(torso, 1).y, LIMP[1], LIMP[0]);
+      much = [
+        1 - MathUtils.smoothstep(axis(torso, 1).y, LIMP[1], LIMP[0]),
+        MathUtils.smoothstep(-axis(torso, 2).y, ...FLUNG),
+      ];
       limp.set(t, much);
     }
     return much;
   };
 
-  const times = clip.tracks
-    .filter((t) => LAID.some(([name]) => t.name === key(name)))
-    .map((t) => [...t.times].map(limpAt));
   pose(fall.duration);
   const on = axis(torso, 1).setY(0).normalize();
   const out = new Vector3(0, 1, 0).cross(on);
   const world = ([a, b, c]: Way) =>
     new Vector3(0, c, 0).addScaledVector(on, a).addScaledVector(out, b).normalize();
-  const gives = new Map<string, Quaternion>();
+  const ends: (readonly [name: string, bone: Object3D, lies: Quaternion])[] = [];
   const at = (o: Object3D) => new Vector3().setFromMatrixPosition(o.matrixWorld);
   const level = at(bone('Hips')).y;
   for (const [name, along, looks, next] of LAID) {
@@ -87,10 +97,41 @@ export function collapsing(source: Object3D, fall: AnimationClip): AnimationClip
     const lies = new Quaternion().setFromRotationMatrix(
       new Matrix4().makeBasis(x, y, x.clone().cross(y)),
     );
-    const own = b.quaternion.clone();
     b.quaternion.copy(b.parent!.getWorldQuaternion(new Quaternion()).invert().multiply(lies));
     b.updateMatrixWorld(true);
-    gives.set(key(name), own.invert().multiply(b.quaternion));
+    ends.push([name, b, lies]);
+  }
+  // Each goes one way, from where the clip has it to where it lies, and as the world sees it: turned
+  // on the body, which still rolls over, an arm would go through the ground and prop it up. (And the
+  // clip's own legs are thrown up again as the body lands, and come down on each other's side.)
+  const laid = new Map<number, Map<string, Quaternion>>();
+  const laidAt = (t: number) => {
+    let all = laid.get(t);
+    if (!all) {
+      const [legs, arms] = limpAt(t);
+      pose(t);
+      all = new Map();
+      const own = ends.map(([, b]) => b.getWorldQuaternion(new Quaternion()));
+      for (const [i, [name, b, lies]] of ends.entries()) {
+        along(own[i]!, lies, /Arm|Hand/.test(name) ? arms : legs);
+        b.quaternion.copy(
+          b.parent!.getWorldQuaternion(new Quaternion()).invert().multiply(own[i]!),
+        );
+        b.updateMatrixWorld(true);
+        all.set(key(name), b.quaternion.clone());
+      }
+      laid.set(t, all);
+    }
+    return all;
+  };
+  for (const track of clip.tracks) {
+    if (!(track instanceof QuaternionKeyframeTrack)) continue;
+    if (!ends.some(([name]) => key(name) === track.name)) continue;
+    track.times.forEach((t, i) =>
+      laidAt(t)
+        .get(track.name)!
+        .toArray(track.values, i * 4),
+    );
   }
   mixer.stopAllAction();
   mixer.uncacheRoot(source);
@@ -99,22 +140,22 @@ export function collapsing(source: Object3D, fall: AnimationClip): AnimationClip
     o.quaternion.copy(turn);
   }
   source.updateMatrixWorld(true);
-
-  const own = new Quaternion();
-  const none = new Quaternion();
-  clip.tracks
-    .filter((t) => gives.has(t.name))
-    .forEach((track, n) => {
-      if (!(track instanceof QuaternionKeyframeTrack)) return;
-      track.times.forEach((_, i) => {
-        none.identity().slerp(gives.get(track.name)!, times[n]![i]!);
-        own
-          .fromArray(track.values, i * 4)
-          .multiply(none)
-          .toArray(track.values, i * 4);
-      });
-    });
   return clip;
+}
+
+/** Turns `own` towards `lies` over the ground: round the vertical first, never down through it. */
+function along(own: Quaternion, lies: Quaternion, much: number): void {
+  const [from, to] = [own, lies].map((q) => new Vector3(0, 1, 0).applyQuaternion(q)) as [
+    Vector3,
+    Vector3,
+  ];
+  const round = Math.atan2(to.x, to.z) - Math.atan2(from.x, from.z);
+  const left = Math.atan2(Math.sin(round), Math.cos(round));
+  const turn = (by: number) => new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), by);
+  own
+    .premultiply(turn(left))
+    .slerp(lies, much)
+    .premultiply(turn(-left * (1 - much)));
 }
 
 const key = (name: string) => `${PropertyBinding.sanitizeNodeName(name)}.quaternion`;

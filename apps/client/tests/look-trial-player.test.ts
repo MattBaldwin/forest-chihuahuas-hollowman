@@ -21,6 +21,7 @@ import {
   trialClips,
 } from '../src/scenes/look-trial/player';
 import { LookTrial } from '../src/scenes/look-trial/look-trial';
+import { seatThroughShirt } from './fixtures/seat-through-shirt';
 import { loadRealRig } from './fixtures/real-rig';
 
 /** What it walks on: the trial's own ground, or a test's. */
@@ -67,6 +68,8 @@ interface Seen {
   pack: number;
   /** Whether its feet have left their clips for the quick steps of a hard turn. */
   scurries: boolean;
+  /** Which way the hips, the chest and the head face (radians). */
+  faces: Record<'hips' | 'chest' | 'head', number>;
 }
 
 /** Measures, on the sculpt as it is drawn, from the flashlight and its hand to the hips and thighs. */
@@ -147,6 +150,10 @@ function clearance(mesh: BodyMesh, light: FlashlightHold): () => number {
   };
 }
 
+/** Which way that faces whose right and left side lie along `to`. */
+const crosswise = (to: Vector3) => Math.atan2(-to.z, to.x);
+const along = (e: readonly number[]) => [e[8]!, e[10]!] as const;
+
 /** The game's own rig and the trial's clips: the same for every run, and a quarter of each one's time. */
 let made: ReturnType<typeof make> | undefined;
 async function make() {
@@ -164,6 +171,7 @@ async function led(
   /** Which way the player looks, and so the light: as the camera, not as the body. */
   look: (t: number) => number = () => 0,
   lit: (t: number) => boolean = () => true,
+  drawn?: (body: BodyMesh) => void,
 ): Promise<Seen[]> {
   const { rig, clips } = await (made ??= make());
   const source = clone(rig.source);
@@ -227,6 +235,7 @@ async function led(
     const beam = new Vector3();
     light.update(aim, yaw, lit(now), DT, lens, beam);
     view.root.updateMatrixWorld(true); // the scene's own pass, after the flashlight's
+    drawn?.(view.root.getObjectByName('TrialPlayer') as BodyMesh);
     const at = (name: string, out = new Vector3()) =>
       out.setFromMatrixPosition(bone(name).matrixWorld);
     const sole = (end: 0 | 1) =>
@@ -291,6 +300,11 @@ async function led(
       hips: height('Hips'),
       top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
       scurries: carried.scurries,
+      faces: {
+        hips: crosswise(at('UpperLegL').sub(at('UpperLegR'))),
+        chest: crosswise(at('UpperArmL').sub(at('UpperArmR'))),
+        head: Math.atan2(...along(bone('Head').matrixWorld.elements)),
+      },
       pack: at('Pack', v).distanceTo(bone('Chest').localToWorld(worn.clone())),
     });
   }
@@ -657,6 +671,91 @@ describe("the look trial's player in motion", () => {
     const seen = await led(1.6, 'IDLE', still, Infinity, () => 0, lit);
     // (A held light droops 7 degrees. While the arm came up it went 14 further aside.)
     for (const s of seen) if (lit(s.at)) expect(s.strays).toBeLessThan(7.6);
+  });
+
+  it.each(
+    [1.6, 3.2].flatMap((speed) =>
+      [-1, 1].flatMap((way) => [0, 0.17, 0.34].map((later) => ({ speed, way, later }))),
+    ),
+  )(
+    'turns a corner in about eight pictures: $speed m/s, way $way, $later s later',
+    async ({ speed, way, later }) => {
+      const from = 1.2 + later;
+      const yaw = (t: number) => way * MathUtils.clamp((t - from) * 4 * Math.PI, 0, Math.PI / 2);
+      const seen = await led(from + 0.8, 'WALK', (t) => ({ speed, yaw: yaw(t) }), Infinity, yaw);
+      // (Hips and shoulders swing with every step: what they do in the same walk straight on.)
+      const plain = await led(from + 0.8, 'WALK', () => ({ speed, yaw: 0 }));
+      const every = Math.round(1 / 30 / DT); // a picture is two frames of the rules
+      const start = seen.findIndex((s) => s.at > from) - 1;
+      for (const part of ['hips', 'chest', 'head'] as const) {
+        const at = (picture: number) => {
+          const i = start + picture * every;
+          const by = seen[i]!.faces[part] - plain[i]!.faces[part];
+          return way * MathUtils.radToDeg(Math.atan2(Math.sin(by), Math.cos(by)));
+        };
+        // The rules are round after four. The body comes after them, and no part of it in a jerk.
+        expect(at(4), part).toBeLessThan(60);
+        for (let k = 1; k < 16; k++) expect(at(k) - at(k - 1), `${part} at ${k}`).toBeLessThan(25);
+        expect(at(12), part).toBeGreaterThan(55);
+      }
+      // As one foot stands, the other goes past it, faster than a stroll, clear of the ground, not with its toe in the grass.
+      const low = (s: Seen, foot: number) => Math.min(s.feet[foot]!.y, s.heels[foot]!.y);
+      for (const foot of [0, 1]) {
+        let stood = 0;
+        for (let k = 1; k < 16; k++) {
+          const [is, was] = [seen[start + k * every]!, seen[start + (k - 1) * every]!];
+          const [a, b] = [is.feet[foot]!, was.feet[foot]!];
+          if (low(is, foot) < 0.025 && Math.hypot(a.x - b.x, a.z - b.z) < 0.015) stood++;
+          else {
+            // Where the two are nearest to each other, unless that is as it comes or goes.
+            const stand = Array.from(
+              { length: stood },
+              (_, n) => seen[start + (k - 1 - n) * every]!,
+            );
+            const apart = stand.map(({ feet: [l, r] }) => Math.hypot(l!.x - r!.x, l!.z - r!.z));
+            const by = apart.indexOf(Math.min(...apart));
+            if (speed > 2 && by > 0 && by < stood - 1)
+              expect(low(stand[by]!, 1 - foot), `past ${foot} at ${k}`).toBeGreaterThan(0.075);
+            stood = 0;
+          }
+        }
+      }
+    },
+  );
+
+  it.each([
+    ['CROUCH', 1.2],
+    ['CROUCH', 1.7],
+  ] as const)('keeps its seat under its shirt: %s at %s m/s', async (mode, speed) => {
+    let most = 0;
+    await led(
+      2.6,
+      (t) => (t < 0.8 ? 'WALK' : mode),
+      (t) => ({ speed: t < 0.8 ? 0 : speed, yaw: 0 }),
+      Infinity,
+      undefined,
+      undefined,
+      (body) => (most = Math.max(most, seatThroughShirt(body))),
+    );
+    // (Square centimetres, from behind. The sneak's thigh cut 180 of them out of the tail.)
+    expect(most).toBeLessThan(45);
+  });
+
+  it('goes down into a crouch over eight pictures, not in a drop', async () => {
+    for (const speed of [0, 1.5]) {
+      const seen = await led(
+        2.4,
+        (t) => (t < 1 ? 'WALK' : 'CROUCH'),
+        (t) => ({ speed: t < 1 ? 0 : speed, yaw: 0 }),
+      );
+      const every = Math.round(1 / 30 / DT);
+      const start = seen.findIndex((s) => s.at >= 1) - 1;
+      const high = (picture: number) => seen[start + picture * every]!.hips;
+      const whole = high(0) - Math.min(...seen.slice(start).map((s) => s.hips));
+      expect(high(0) - high(4)).toBeLessThan(0.75 * whole);
+      expect(high(0) - high(12)).toBeGreaterThan(0.7 * whole);
+      for (let k = 1; k < 12; k++) expect(high(k - 1) - high(k)).toBeLessThan(0.3 * whole);
+    }
   });
 
   it('crouches still at about 1.1 m', async () => {
