@@ -944,7 +944,9 @@ const FINISH = /* glsl */ `
   // bark would be striped in two colours by the leaves' shadows.
   ltVeil = mix( ltVeil, vec3( 1.06, 0.99, 0.94 ), smoothstep( 0.1, 0.4, ltDay ) );
   // It takes over by its share of the light and no sooner, or a lamp would leave the grass darker.
-  vec3 ltFire = LIT * vec3( 1.0, 0.54, 0.24 ) * ltLit;
+  vec3 ltFire = LIT * vec3( 1.0, 0.5, 0.17 ) * ltLit;
+  // A little less yellow. Apart, for painted figures hook in at the line above.
+  ltFire *= vec3( 1.0, 1.08, 1.41 );
   float ltFlame = dot( ltFire, vec3( 0.2126, 0.7152, 0.0722 ) );
   // Nor where it hardly arrives: by its share alone, half the ground round a lamp nobody sees went
   // brown, for in the shade the last of a flame is still more than the moon. So shade counts for as

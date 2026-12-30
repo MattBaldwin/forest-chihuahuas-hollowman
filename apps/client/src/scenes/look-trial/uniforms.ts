@@ -1,7 +1,8 @@
 import { Color, type Texture, Vector3, Vector4 } from 'three';
 import { MOON_DIRECTION } from '../../engine/look/night-sky';
 import { DARK_PLACES } from './layout';
-import type { Moment } from './moment';
+import { type Moment, moment } from './moment';
+import { plain } from './twilight';
 import { GLANCES } from './glances';
 import { OPENINGS } from './openings';
 
@@ -59,4 +60,10 @@ export function setMoment(m: Moment): void {
   T.ltCloudLit.value.copy(m.cloudLit);
   T.ltCloudShade.value.copy(m.cloudShade);
   T.ltAir.value.set(m.hazeDistance, m.hazeMax, m.glowPower, m.mistPower);
+}
+
+const own = moment({ at: 0, day: 1 });
+/** The light by the share of day alone (1 day .. 0 night), for what stands outside the trial. */
+export function setScript(daylight: number): void {
+  setMoment(plain(daylight, own));
 }
