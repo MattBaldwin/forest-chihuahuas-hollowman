@@ -193,6 +193,8 @@ const CROUCH_RATE = 22;
  * then sank back (#326).
  */
 const SINK_RATE = 10;
+/** How far down the head goes in a crouch (m), standing or sneaking. */
+const HEAD_SINKS = 0.5;
 /** How fast it comes back up, and tilts back once out from under a roof (1/s). */
 const RISE_RATE = 12;
 /** Heights on the way up at which it is checked against what they crawled under. */
@@ -747,7 +749,10 @@ export class ThirdPersonCamera {
 
     // Pivot above the feet; right vector and look direction (see camera-rig.ts).
     const px = input.focus.x;
-    const pivotHeight = c.pivotHeight + (c.crouchPivotHeight - c.pivotHeight) * this.crouch[0]!;
+    // In the open it goes down as far as the head does; only under a roof all the way (#326).
+    const open = Math.max(c.crouchPivotHeight, c.pivotHeight - HEAD_SINKS);
+    const sunken = open + (c.crouchPivotHeight - open) * Math.min(1, Math.max(0, this.level[0]!));
+    const pivotHeight = c.pivotHeight + (sunken - c.pivotHeight) * this.crouch[0]!;
     const py = input.focus.y + pivotHeight;
     const pz = input.focus.z;
     // The boom orbits the pivot at the look plus `viewPitch`; the camera looks along the look

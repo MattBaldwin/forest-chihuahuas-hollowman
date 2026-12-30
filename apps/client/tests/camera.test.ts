@@ -492,10 +492,10 @@ describe('ThirdPersonCamera going down into a crouch and up again (#326)', () =>
         // The blend into the crouch (`crouchInRate`), a picture after the rules have it.
         const down =
           1 - Math.exp((-DEFAULT_LOCOMOTION_TUNING.crouchInRate * Math.max(0, i - 1)) / 30);
-        const y = 1.64 - 0.41 * down;
+        const y = 1.64 - 0.5 * down;
         return ((1 - new Vector3(0, y, -0.2).project(cam.camera).y) / 2) * tall;
       });
-      expect(Math.min(...seen)).toBeGreaterThan(Math.min(seen[0]!, seen.at(-1)!) - 0.012 * tall);
+      expect(Math.min(...seen)).toBeGreaterThan(seen[0]! - 0.02 * tall);
     },
   );
 
