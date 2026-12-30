@@ -130,7 +130,14 @@ import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, type TagKind } from '../camera/tag-place';
-import { setPlayerBox, setTagSpot, setUseOutOfView, tagSize } from '../state/tag-store';
+import {
+  setPlayerBox,
+  setTagSpot,
+  setUseOutOfView,
+  setUseWhere,
+  tagSize,
+} from '../state/tag-store';
+import { offViewOf } from '../camera/off-view';
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { quietInFight } from '../camera/fight-quiet';
@@ -420,7 +427,14 @@ export function createGameScene({
       useBoxes = [];
       // Kept in a fight out of view (the fire's fuel): its name beside the button, the last
       // resort; in view, the quiet ring alone.
-      setTagSpot(null, !inView && fuelAction(interactionStore.getState().prompt?.act));
+      const fuelOnUse = !inView && fuelAction(interactionStore.getState().prompt?.act);
+      setTagSpot(null, fuelOnUse);
+      // Which way the fire lies, beside its name (must 8: no "Camp fire" with no fire in view).
+      setUseWhere(
+        fuelOnUse && fightBounds
+          ? offViewOf(camera.camera, middleOf(fightBounds), width / height)
+          : null,
+      );
       setPlayerBox(player);
       marker?.update(inView ? fightBounds : null, performance.now(), false, true);
       if (DEBUG_HANDLES) {
@@ -463,6 +477,12 @@ export function createGameScene({
     const body = target && target.kind !== 'CRAFT' ? views.get(target.id)?.character : undefined;
     const shown = tagForSeen(held, ringDrawn, (body?.opacity ?? 1) < SEEN_OPACITY);
     setTagSpot(shown.spot, shown.nameOnUse);
+    // The name on Use with its thing out of the picture: which way it lies (must 8).
+    setUseWhere(
+      shown.nameOnUse && !rect && bounds
+        ? offViewOf(camera.camera, middleOf(bounds), width / height)
+        : null,
+    );
     setPlayerBox(player);
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
@@ -1646,6 +1666,7 @@ export function createGameScene({
       setCrosshairNdcY(0);
       setPromptBottom(null);
       setTagSpot(null);
+      setUseWhere(null);
       setPlayerBox(null);
       setLightShown(false);
       setFoeMark(null);
@@ -1758,4 +1779,13 @@ export function createGameScene({
     }
   };
   return game;
+}
+
+/** A target's middle, half way up it (for which way it lies: `offViewOf`). */
+function middleOf(b: { x: number; y: number; z: number; height: number }): {
+  x: number;
+  y: number;
+  z: number;
+} {
+  return { x: b.x, y: b.y + b.height / 2, z: b.z };
 }

@@ -5,6 +5,7 @@
  */
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
+import type { OffView } from '../camera/off-view-words';
 import type { TagSpot } from '../camera/tag-place';
 
 export interface TagState {
@@ -16,13 +17,28 @@ export interface TagState {
    * control or card, or hidden behind something): Use is not offered (#397 blind review, rule 1).
    */
   useOutOfView: boolean;
+  /**
+   * With the name on Use, which way its thing lies when it is out of the picture (#397 blind
+   * review of 2ec8df25, must 8: "Camp fire" with no fire in view). Null in view, or facing it.
+   */
+  useWhere: OffView | null;
 }
 
 export const tagStore = createStore<TagState>()(() => ({
   spot: null,
   nameOnUse: false,
   useOutOfView: false,
+  useWhere: null,
 }));
+
+/** The game scene: which way Use's thing lies, out of the picture (must 8). */
+export function setUseWhere(where: OffView | null): void {
+  if (tagStore.getState().useWhere !== where) tagStore.setState({ useWhere: where });
+}
+
+export function useUseWhere(): OffView | null {
+  return useStore(tagStore, (s) => s.useWhere);
+}
 
 /** The game scene: whether, in a fight, Use's thing is out of view (rule 1). */
 export function setUseOutOfView(out: boolean): void {

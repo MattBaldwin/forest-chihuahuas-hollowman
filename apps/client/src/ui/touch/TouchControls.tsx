@@ -43,7 +43,8 @@ import {
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
 import { lightShown } from '../../state/light-shown';
-import { playerBox, useNameOnUse } from '../../state/tag-store';
+import { playerBox, useNameOnUse, useUseWhere } from '../../state/tag-store';
+import { OFF_VIEW_WORDS, type OffView } from '../../camera/off-view-words';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { CANT, selectUnaffordable, useTouchContext } from './touch-context';
@@ -225,7 +226,9 @@ export function TouchOverlay() {
   // No tag close to the object (#296 round 4): its name goes with Use instead.
   const nameOnUse = useNameOnUse();
   // #296 round 6: when the prompt ends, the name stays a moment, fading with the tag and ring.
-  const useNameNow = promptName && nameOnUse && !channeling ? promptName : null;
+  // Out of the picture, which way it lies (#397 must 8: no "Camp fire" with no fire in view).
+  const where = useUseWhere();
+  const useNameNow = useNameText(promptName, nameOnUse && !channeling, where);
   const leavingName = useLeavingName(useNameNow, promptName === null);
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
@@ -571,6 +574,19 @@ function hug(el: HTMLElement, room: number): void {
   range.selectNodeContents(el);
   const widest = widestLine(Array.from(range.getClientRects()));
   if (widest > 0) el.style.width = `${Math.ceil(widest) + 2 * USE_NAME_PAD + border}px`;
+}
+
+/**
+ * The words beside Use (#296 round 4): the thing's name, while Use carries it; out of the picture
+ * with which way it lies (#397 blind review of 2ec8df25, must 8: "Camp fire" with no fire in view).
+ */
+export function useNameText(
+  name: string | null,
+  onUse: boolean,
+  where: OffView | null,
+): string | null {
+  if (!name || !onUse) return null;
+  return where ? `${name} · ${OFF_VIEW_WORDS[where]}` : name;
 }
 
 function UseName({
