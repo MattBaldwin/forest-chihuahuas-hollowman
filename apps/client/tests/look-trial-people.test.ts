@@ -17,7 +17,7 @@ import {
   Texture,
   Vector3,
 } from 'three';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import { FlashlightHold, HOLD_TUNING } from '../src/characters/flashlight-hold';
 import type { LoadedRig } from '../src/characters/rig-loader';
@@ -366,6 +366,31 @@ describe('the new people in play (#326)', () => {
     live(0.5, { action: 'DEFEATED' });
     live(0.4, {});
     expect(head()).toBeGreaterThan(1.3);
+  });
+
+  it('lies with its hands on the ground, not in it, however that rises and it breathes', () => {
+    // A bank with a step in it, as beside the path: the ground under a hand is not the slope.
+    const rough = (x: number, z: number) =>
+      bank(x, z) + 0.12 * MathUtils.smoothstep(Math.hypot(x, z), 0.5, 0.9);
+    standOn(rough);
+    onTestFinished(() => standOn(bank));
+    const { view, live } = stand(rigs.player);
+    live(1, {});
+    live(2.4, { action: 'DEFEATED' });
+    const [p, was] = [new Vector3(), new Map<string, Vector3>()];
+    for (let i = 0; i < 40; i++) {
+      live(0.1, { action: 'DEFEATED' });
+      for (const name of ['HandL', 'HandR', 'Middle2L', 'Middle2R']) {
+        view.body.getObjectByName(name)!.getWorldPosition(p);
+        const high = p.y - rough(p.x, p.z);
+        expect(high, `${name} at ${i}`).toBeGreaterThan(0.045);
+        expect(high, `${name} at ${i}`).toBeLessThan(0.12);
+        // They do not go up and down with the back.
+        const first = was.get(name) ?? p.clone();
+        was.set(name, first);
+        expect(p.distanceTo(first), `${name} at ${i}`).toBeLessThan(0.05);
+      }
+    }
   });
 
   it('lies and sits on the ground with a shade under all of it, and breathes', () => {

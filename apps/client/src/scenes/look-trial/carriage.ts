@@ -13,7 +13,7 @@ import { Aside } from './aside';
 import { Carry } from './carry';
 import { Ease, type EasyArm } from './ease';
 import { fights, felled } from './fighting';
-import { Lying } from './lying';
+import { layOver, Lying, type LyingArm } from './lying';
 import { underfoot } from './footing';
 import { level, type Runner, Scurry } from './scurry';
 import type { Rising } from './rising';
@@ -315,6 +315,7 @@ export class Carriage extends Bone {
       this.rest.lay(model, this.bones!.hips, dt);
       if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
       else if (felled(model)) this.breathes(t);
+      for (const arm of this.flung) layOver(arm, 1 - this.lets);
       return;
     }
     const { hips } = this.bones!;
@@ -337,12 +338,23 @@ export class Carriage extends Bone {
   private breathes(t: number): void {
     const { torso, neck, other } = this.bones!;
     const full = 0.5 - 0.5 * Math.cos((t * 2 * Math.PI) / BREATH);
+    // (Only the back: the arms lie where they lie.)
+    const lay = this.flung.map(([, fore]) => ({
+      elbow: fore.getWorldPosition(new Vector3()),
+      turn: fore.getWorldQuaternion(new Quaternion()),
+    }));
     torso.rotateX(-0.12 * full);
     neck.rotateX(0.1 * full);
     const stirs = Math.max(0, Math.sin((t * 2 * Math.PI) / (BREATH * 0.8))) ** 6;
     for (const finger of other.children)
       if (/^(Index|Middle)/.test(finger.name)) finger.rotateX(0.4 * stirs);
     torso.updateMatrixWorld(true);
+    for (const [i, [upper, fore]] of this.flung.entries()) {
+      const [from, to] = [upper, fore].map((bone) => bone.getWorldPosition(new Vector3()));
+      aimBone(upper, from!, to!, lay[i]!.elbow);
+      setWorldRotation(fore, lay[i]!.turn);
+      fore.updateMatrixWorld(true);
+    }
   }
 
   /** Whether it is getting up from the ground now; quicker if it is moving off or fights. */
@@ -360,6 +372,7 @@ export class Carriage extends Bone {
   private readonly was = new Vector2();
 
   private readonly rest = new Lying();
+  private flung: LyingArm[] = [];
   private readonly posed: { bone: Object3D; at: Vector3; turn: Quaternion }[] = [];
   private asked = 0;
   /** How far down in a crouch it is (0 to 1). */
@@ -399,6 +412,12 @@ export class Carriage extends Bone {
       hand: get('Hand.R'),
     });
     get('Hand.R').add(this.carry);
+    this.flung = ['L', 'R'].map((side) => [
+      get(`UpperArm.${side}`),
+      get(`LowerArm.${side}`),
+      get(`Hand.${side}`),
+      get(`Middle2.${side}`),
+    ]);
     this.ease = new Ease(
       ['L', 'R'].map((side): EasyArm => ({
         upper: get(`UpperArm.${side}`),
