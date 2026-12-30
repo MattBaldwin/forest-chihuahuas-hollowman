@@ -1942,7 +1942,7 @@ export function createGameScene({
       framePhases.begin('sim');
       // Snapshots that queued up since the last frame are reconciled once, against the newest.
       if (!holding) session.reconcilePending();
-      const ticks = Math.min(clock.advance(dt), 5);
+      const ticks = Math.min(clock.advance(session.inputSeconds(dt)), 5);
       // The look trial keeps some of the way ahead in view (#315): straight down is a map.
       if (trial) {
         const lowest = trial.lowestLook(camera.rig.aimTilt);
