@@ -690,6 +690,7 @@ export function createGameScene({
         // Unlit effects that must show a palette colour, through the post stack (#251).
         screenColor: (hex) => sceneColorForScreen(hex, look0.look.post),
         fighter: (id) => fighters.get(id) ?? null,
+        fighterIds: () => fighters.keys(),
         localId: () => session?.welcome?.entityId,
         groundAt,
         settings: () => {
@@ -978,7 +979,9 @@ export function createGameScene({
               const size = new Vector3();
               let near = false;
               scene.traverse((o) => {
-                if (near || !(o as Mesh).isMesh || (o as InstancedMesh).isInstancedMesh) return;
+                // Many of a kind (plants) are not props; one alone is (the boot by the fire).
+                const many = (o as InstancedMesh).isInstancedMesh && (o as InstancedMesh).count > 1;
+                if (near || !(o as Mesh).isMesh || many) return;
                 for (let q: Object3D | null = o; q; q = q.parent) if (!q.visible) return;
                 box.setFromObject(o);
                 if (box.isEmpty() || Math.max(box.getSize(size).x, size.z) > 12) return;
