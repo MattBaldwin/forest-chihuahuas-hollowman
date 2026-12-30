@@ -107,6 +107,7 @@ type GuideStepFields = {
   id: string;
   order: number;
   text: LocalizableText;
+  again?: LocalizableText;
   done?: unknown;
   while?: string | readonly string[];
   point?: unknown;
@@ -130,7 +131,8 @@ export function checkGuideSteps(defs: readonly GuideStepFields[]): RuleViolation
     if ((d.done === undefined) === (d.while === undefined)) {
       out.push({ id: d.id, path: ['done'], message: 'Needs exactly one of done or while' });
     }
-    const texts = typeof d.text === 'string' ? [d.text] : Object.values(d.text);
+    const lines = d.again === undefined ? [d.text] : [d.text, d.again];
+    const texts = lines.flatMap((l) => (typeof l === 'string' ? [l] : Object.values(l)));
     for (const t of texts) {
       if (t.search(TARGET) >= 0 && d.point === undefined) {
         out.push({ id: d.id, path: ['text'], message: 'Names {target} but points at nothing' });
@@ -159,6 +161,12 @@ const GuideStepType = defineContentType(
      * one is chosen (#393).
      */
     text: LocalizableText,
+    /**
+     * The line instead, when the step comes back after a later one was done (#397, the
+     * supervisor's play of 7: after equipping the first stick the line asked for a stick again,
+     * with no word of why: the torch takes another). The same rules as `text`. `text` when absent.
+     */
+    again: LocalizableText.optional(),
     /** When the step is done: every step in the sequence has one; a `while` step has none. */
     done: GuideDone.optional(),
     /**

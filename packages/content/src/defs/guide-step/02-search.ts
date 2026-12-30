@@ -4,7 +4,10 @@ import GuideStepType from '../../types/guide-step';
 export default GuideStepType.define({
   id: 'guide-step.search',
   order: 20,
-  text: 'Search the {target|container}, pick up what falls out',
+  // Done when searched, so it says no more than that (#397, the supervisor's play of 7: "pick up
+  // what falls out" was ticked while the finds still lay in the grass). Each find names itself
+  // on the Use button and its tag.
+  text: 'Search the {target|container}: press Search',
   done: { kind: 'DEED', deed: 'CONTAINER_SEARCHED' },
   during: ['DAY', 'DAWN'],
   skip: 'NO_CONTAINERS',

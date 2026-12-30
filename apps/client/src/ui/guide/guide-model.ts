@@ -349,9 +349,25 @@ export function nextLightHint(
   return h.dark && h.holds === holds ? h : { dark: true, holds };
 }
 
-/** The line a step shows, in English (the game's only language so far). */
-export function stepText(step: GuideStepDef): string {
-  return typeof step.text === 'string' ? step.text : step.text.en;
+/** The line a step shows, in English (the game's only language so far); `again`: its `again`. */
+export function stepText(step: GuideStepDef, again = false): string {
+  const line = again && step.again !== undefined ? step.again : step.text;
+  return typeof line === 'string' ? line : line.en;
+}
+
+/**
+ * Whether `step` is back after a later step of the sequence was done (#397: the stick asked for
+ * again once the first is in the hand, for the torch).
+ */
+export function isAgain(
+  steps: readonly GuideStepDef[],
+  step: GuideStepDef,
+  p: GuideProgress,
+): boolean {
+  if (step.again === undefined || step.while !== undefined) return false;
+  const sequence = steps.filter((s) => s.while === undefined);
+  const at = sequence.indexOf(step);
+  return at >= 0 && sequence.slice(at + 1).some((s) => isDone(s, p));
 }
 
 /**

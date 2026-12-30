@@ -34,7 +34,7 @@ import {
   nextLightHint,
 } from '../src/ui/guide/guide-model';
 import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
-import { offStepUse } from '../src/ui/guide/guide-model';
+import { isAgain, offStepUse } from '../src/ui/guide/guide-model';
 
 const ME = 7;
 const steps = (): GuideStepDef[] =>
@@ -482,6 +482,36 @@ describe('a lit thing’s hint takes over from how to walk (#397 blind review)',
     const gather = steps().find((s) => String(s.id) === 'guide-step.gather')!;
     expect(stepText(gather)).toMatch(/press Gather$/);
   });
+  it('the stick asked for again once the first is in the hand says why (#397, play of 7)', () => {
+    const all = steps();
+    const base = {
+      ...withPhase(NO_PROGRESS, 'DAY', 1),
+      walked: 40,
+      deeds: { RESOURCES_GATHERED: 1, CONTAINER_SEARCHED: 1 },
+    };
+    // The first time: the plain line.
+    const first = withPack(base, [], false);
+    const gather = currentStep(all, first)!;
+    expect(gather.id).toBe('guide-step.gather');
+    expect(isAgain(all, gather, first)).toBe(false);
+    expect(stepText(gather, isAgain(all, gather, first))).toMatch(/^Gather a stick/);
+    // The stick taken up into the hand, none left in the pack: the step is back, and says why.
+    const held = withPack(base, [], true);
+    const again = currentStep(all, held)!;
+    expect(again.id).toBe('guide-step.gather');
+    expect(isAgain(all, again, held)).toBe(true);
+    expect(stepText(again, true)).toBe(
+      'One more stick, for a torch: Gather at the {target|deadfall}',
+    );
+    // A step with no such line keeps its own.
+    const craft = all.find((s) => String(s.id) === 'guide-step.craft')!;
+    expect(isAgain(all, craft, held)).toBe(false);
+  });
+  it('the search line asks only for the search it ticks on (#397, play of 7)', () => {
+    const search = steps().find((s) => String(s.id) === 'guide-step.search')!;
+    expect(search.done).toMatchObject({ kind: 'DEED', deed: 'CONTAINER_SEARCHED' });
+    expect(stepText(search)).not.toMatch(/pick up/);
+  });
   it('the fire’s low line in the words the supervisor gave', () => {
     const low = steps().find((s) => String(s.id) === 'guide-step.fire-low')!;
     expect(stepText(low)).toBe('The fire is dying: stand by it and feed it wood');
@@ -588,8 +618,8 @@ describe('the line names the button shown (#397 blind review of 2ec8df25, must 5
   });
   it('no step tells the player to press a button by a name no button shows ("press Use")', () => {
     for (const s of steps()) {
-      const text = typeof s.text === 'string' ? s.text : s.text.en;
-      expect(text, s.id).not.toMatch(/press Use\b/);
+      expect(stepText(s), s.id).not.toMatch(/press Use\b/);
+      expect(stepText(s, true), s.id).not.toMatch(/press Use\b/);
     }
   });
 });

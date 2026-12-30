@@ -233,7 +233,7 @@ describe('the line names what the marker points at, and the marker keeps its tar
     interactionStore.setState({ searched: new Set([12, 13]) });
     guideMarker();
     expect(guideTargetName(SEARCH)).toBe('Cooler');
-    expect(line()).toBe('Search the cooler, pick up what falls out');
+    expect(line()).toBe('Search the cooler: press Search');
     setGuidePoint(null);
   });
 

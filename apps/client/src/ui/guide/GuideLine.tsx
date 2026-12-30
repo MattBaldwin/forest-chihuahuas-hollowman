@@ -29,6 +29,7 @@ import {
   litStep,
   offStepUse,
   stepText,
+  isAgain,
   withTarget,
   withEvents,
   withPhase,
@@ -169,7 +170,14 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
     return () => setGuidePoint(null);
   }, [pointing]);
   if (!shown || !showing) return null;
-  return <GuideCard step={shown.step} done={shown.done} lit={lit} />;
+  return (
+    <GuideCard
+      step={shown.step}
+      done={shown.done}
+      lit={lit}
+      again={isAgain(guideSteps(), shown.step, progress)}
+    />
+  );
 }
 
 /** The step on screen (`shownAfter`): a finished one stays, ticked, before the next; a fire warning at once. */
@@ -193,18 +201,21 @@ export function GuideCard({
   step,
   done,
   lit = null,
+  again = false,
 }: {
   step: GuideStepDef;
   done: boolean;
   /** What Use names now: a thing of another kind than the step's, the line names its button. */
   lit?: { readonly kind: string; readonly verb: string; readonly name: string } | null;
+  /** The step is back after a later one was done: its `again` line. */
+  again?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useUnderCards(ref);
   // The words name what the marker points at (#393), kept as long as the marker keeps it.
   const nameNow = useCallback(() => guideTargetName(step.point), [step.point]);
   const target = useSyncExternalStore(subscribeGuideTarget, nameNow, nameNow);
-  const words = offStepUse(step, done, lit) ?? withTarget(stepText(step), target);
+  const words = offStepUse(step, done, lit) ?? withTarget(stepText(step, again), target);
   useHugWords(ref, `${step.id}:${done ? 1 : 0}:${words}`);
   return (
     <div
