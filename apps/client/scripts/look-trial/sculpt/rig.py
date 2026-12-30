@@ -77,6 +77,9 @@ def hollowed(path):
     # Sleeve and side share their pull under the arm, or the cloth between them stretches into a web.
     W /= W.sum(1)[:, None]
     W[part["jacket"]] = shared(q, data["index"], W, 10, lambda at: 0.7 * smooth(0.90, 1.00, at[:, 1]))[part["jacket"]]
+    # And a leg of cloth bends over a hand's breadth, not along a line: sharp, the knee was a hinge.
+    near_knee = lambda at: 0.85 * smooth(0.30, 0.40, at[:, 1]) * smooth(0.64, 0.54, at[:, 1])
+    W[part["trousers"]] = shared(q, data["index"], W, 14, near_knee)[part["trousers"]]
     up = {n: H.bones[n][2] for n in names}
     parents = [-1 if up[n] is None else names.index(into(up[n])) for n in names]
     save(path, data, names, parents, [J[n][0] - np.array([0, down, 0]) for n in names], W)
