@@ -53,7 +53,7 @@ import {
   type StatModifier,
 } from '@fch/content';
 import { createEncounters, wildBody, type EncounterPlayer } from './chihuahua/encounters';
-import { createNameFilter } from './chihuahua/names';
+import { checkName, createNameFilter } from './chihuahua/names';
 import { DISMISS_BODY_ROOM, createCrew } from './chihuahua/crew';
 import {
   createCompanions,
@@ -1243,13 +1243,26 @@ export function createSim(options: SimOptions): Sim {
     }
     const playerId = Player.playerId[eid];
     if (s.crew && playerId !== undefined && party.size(playerId) === 0) {
-      for (const id of s.crew) {
+      for (const [i, id] of s.crew.entries()) {
         const type = content.get(ChihuahuaType, id);
         if (!type) throw new Error(`start: no chihuahua "${id}"`);
+        // A name it already answers to is held to a party's rules, as one the player gives.
+        const asked = s.crewNames?.[i];
+        const named =
+          asked === undefined
+            ? undefined
+            : checkName(
+                asked,
+                nameFilter,
+                party.get(playerId).members.map((m) => m.name),
+              );
+        if (named && !named.ok) throw new Error(`start: "${asked}" is refused (${named.reason})`);
+        const given = named?.ok ? named.name : undefined;
         const joined = party.add(playerId, {
           chihuahuaId: id,
-          name: resolveText(type.name),
+          name: given ?? resolveText(type.name),
           day: clock.state.day,
+          ...(given !== undefined ? { named: true } : {}),
         });
         if (!joined) throw new Error(`start: no room in the party for ${id}`);
       }

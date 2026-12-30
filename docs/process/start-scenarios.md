@@ -46,4 +46,9 @@ player builds up over a game also updates the scenarios, in the same pull reques
 4. **A new stage** is a new file in `defs/start-scenario/` with the next `order`. The menu lists
    every scenario in content, so no client change is needed.
 
+**The crew (#465):** `crew` lists each member with the name it already answers to. Those names
+pass the party's own name rules at the start, and no naming prompt opens for them. Until the crew
+in the world is reviewed, `startStateForScenario(…, { crew: true })` gives the crew only to a game
+that asks for one (`?crew=on`), so the menu's starts are unchanged.
+
 Run `pnpm content:index` after adding a file, then `pnpm content:validate`.

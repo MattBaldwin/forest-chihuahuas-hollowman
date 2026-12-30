@@ -10,11 +10,13 @@ const scenario = (over: {
   xp?: number;
   equipped?: string[];
   description?: string;
+  crew?: string[];
 }) => ({
   id: 'start-scenario.test',
   description: over.description ?? 'One line.',
   player: { level: over.level ?? 1, ...(over.xp === undefined ? {} : { xp: over.xp }) },
   equipped: over.equipped ?? [],
+  crew: (over.crew ?? []).map((name) => ({ name })),
 });
 const check = (over: Parameters<typeof scenario>[0]) =>
   checkStartScenarios([scenario(over)], content).map((v) => v.message);
@@ -78,6 +80,11 @@ describe('start scenarios (#306)', () => {
       'a two-handed weapon leaves no hand for an OFF_HAND item',
     ]);
     expect(check({ equipped: ['item.stick', 'item.torch'] })).toEqual([]);
+  });
+
+  it('rejects a crew with two of the same name, as a party is never given (#465)', () => {
+    expect(check({ crew: ['Pip', 'pip'] })).toEqual(['two of the crew are pip']);
+    expect(check({ crew: ['Pip', 'Spike'] })).toEqual([]);
   });
 
   it('keeps the menu line to one line', () => {

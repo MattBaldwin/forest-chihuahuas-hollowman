@@ -1,10 +1,10 @@
-import { ChihuahuaType } from '@fch/content';
+import { ChihuahuaType, StartScenarioType } from '@fch/content';
 import { MAX_PARTY_SIZE, type SimEvent } from '@fch/protocol';
 import * as simModule from '@fch/sim';
 import { testStaticWorld } from '@fch/sim/test-arena';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseGameLaunch } from '../src/net/create-transport';
-import { CREW_AT_START, wantsCrewInWorld } from '../src/net/crew-on';
+import { wantsCrewInWorld } from '../src/net/crew-on';
 import { LocalGameHost } from '../src/net/local-host';
 import {
   chihuahuaStore,
@@ -27,14 +27,19 @@ describe('the crew switch (#465)', () => {
     expect(parseGameLaunch({ mode: 'MULTIPLAYER' }, '?crew=on', true)).not.toHaveProperty('crew');
   });
 
-  it('brings two to the midway start and four to the endgame, all real types', () => {
-    expect(CREW_AT_START['start-scenario.midway']).toHaveLength(2);
-    expect(CREW_AT_START['start-scenario.endgame']).toHaveLength(4);
-    expect(CREW_AT_START['start-scenario.scratch']).toBeUndefined();
-    const content = simModule.defaultContent();
-    for (const crew of Object.values(CREW_AT_START)) {
-      expect(crew.length).toBeLessThanOrEqual(MAX_PARTY_SIZE);
-      for (const id of crew) expect(content.get(ChihuahuaType, id), id).toBeDefined();
+  const content = simModule.defaultContent();
+  const crewOf = (scenario: string) => content.get(StartScenarioType, scenario)!.crew;
+
+  it('brings two to the midway start and four to the endgame, all real types, named', () => {
+    expect(crewOf('start-scenario.midway')).toHaveLength(2);
+    expect(crewOf('start-scenario.endgame')).toHaveLength(4);
+    expect(crewOf('start-scenario.scratch')).toEqual([]);
+    for (const s of content.all(StartScenarioType)) {
+      expect(s.crew.length).toBeLessThanOrEqual(MAX_PARTY_SIZE);
+      for (const m of s.crew) {
+        expect(content.get(ChihuahuaType, m.chihuahua), m.chihuahua).toBeDefined();
+        expect(m.name.length).toBeGreaterThan(0);
+      }
     }
   });
 
@@ -46,14 +51,14 @@ describe('the crew switch (#465)', () => {
       ['start-scenario.midway', false],
     ] as const) {
       const sent: unknown[] = [];
-      const startCrew = CREW_AT_START[scenario]!;
+      const crew = crewOf(scenario);
       const host = new LocalGameHost(
         {
           seed: 'crew',
           displayName: 'Solo',
           staticWorld: testStaticWorld(),
           scenario,
-          ...(on ? { crewInWorld: true, startCrew } : {}),
+          ...(on ? { crewInWorld: true } : {}),
         },
         (m) => sent.push(m),
         () => now,
@@ -72,7 +77,15 @@ describe('the crew switch (#465)', () => {
         (m as { type?: string }).type === 'EVENTS' ? (m as { events: SimEvent[] }).events : [],
       );
       const bodies = events.flatMap((e) => (e.type === 'CREW_MEMBERS' ? e.members : []));
-      expect(new Set(bodies.map((b) => b.chihuahuaId))).toEqual(new Set(on ? startCrew : []));
+      expect(new Set(bodies.map((b) => b.chihuahuaId))).toEqual(
+        new Set(on ? crew.map((m) => m.chihuahua) : []),
+      );
+      // Under the names content gives them, already named: no prompt opens. Without the switch
+      // the scenario brings no crew at all.
+      const party = events.flatMap((e) => (e.type === 'PARTY_CHANGED' ? [e.party] : [])).at(-1);
+      expect(party?.members.map((m) => [m.chihuahuaId, m.name, m.named]) ?? []).toEqual(
+        on ? crew.map((m) => [m.chihuahua, m.name, true]) : [],
+      );
       host.stop();
     }
   });

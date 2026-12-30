@@ -46,6 +46,11 @@ export interface PlayerStartState {
    * never doubles it.
    */
   readonly crew?: readonly string[];
+  /**
+   * The names `crew` already answer to, by place (#465): a member given one is named, and no
+   * naming prompt opens for it. Absent or short: the rest go under their type's name, not yet named.
+   */
+  readonly crewNames?: readonly string[];
 }
 
 export interface GameStartState {
@@ -56,6 +61,12 @@ export interface GameStartState {
   readonly players?: Readonly<Record<string, PlayerStartState>>;
 }
 
+/** What a scenario's start includes beyond the defaults. */
+export interface ScenarioStartOptions {
+  /** The scenario's crew (#465): only a game that asks for a crew (`?crew=on`) gets it, for now. */
+  readonly crew?: boolean;
+}
+
 /**
  * The start a `start-scenario` describes, for the player `playerId` (single player: the local
  * player). `rules` is the progression the sim runs (its level thresholds give the XP of a level).
@@ -64,6 +75,7 @@ export function scenarioStartState(
   def: StartScenarioDef,
   playerId: string,
   rules: Pick<ProgressionRules, 'levels'>,
+  { crew = false }: ScenarioStartOptions = {},
 ): GameStartState {
   const xp = def.player.xp ?? rules.levels[def.player.level - 1]?.xp;
   if (xp === undefined) throw new RangeError(`${def.id}: no level ${def.player.level}`);
@@ -80,6 +92,12 @@ export function scenarioStartState(
         inventory: items(def.inventory),
         lightCharge: def.flashlightCharge,
         place: def.start,
+        ...(crew && def.crew.length > 0
+          ? {
+              crew: def.crew.map((m) => m.chihuahua),
+              crewNames: def.crew.map((m) => m.name),
+            }
+          : {}),
       },
     },
   };
@@ -93,8 +111,9 @@ export function startStateForScenario(
   content: ContentRegistry,
   scenarioId: string,
   playerId: string,
+  options: ScenarioStartOptions = {},
 ): GameStartState | null {
   const def = content.get(StartScenarioType, scenarioId);
   const progression = content.all(ProgressionType)[0];
-  return def && progression ? scenarioStartState(def, playerId, progression) : null;
+  return def && progression ? scenarioStartState(def, playerId, progression, options) : null;
 }

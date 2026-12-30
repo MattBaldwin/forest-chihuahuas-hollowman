@@ -30,7 +30,8 @@ export interface PartyStore {
    */
   add(
     playerId: string,
-    entry: { chihuahuaId: string; name: string; day: number },
+    /** `named`: the name is the one it answers to already (a start's crew, #465): no prompt. */
+    entry: { chihuahuaId: string; name: string; day: number; named?: boolean },
     sendHome?: string,
   ): PartyRecord | null;
   /** Remove member `instanceId`. Returns whether it was there. */
@@ -109,7 +110,7 @@ export function createPartyStore(deps: {
         instanceId: `chihuahua-${nextId++}`,
         chihuahuaId: entry.chihuahuaId,
         name: entry.name,
-        named: false,
+        named: entry.named === true,
         level: 1,
         joinedDay: entry.day,
       };

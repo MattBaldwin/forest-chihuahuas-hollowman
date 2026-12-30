@@ -43,7 +43,7 @@ import {
   sparTargetHealth,
   wantsSparring,
 } from './sparring';
-import { CREW_AT_START, wantsCrewInWorld } from './crew-on';
+import { wantsCrewInWorld } from './crew-on';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -270,9 +270,7 @@ export async function createTransport(
           }
         : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
-      ...(launch.crew
-        ? { crewInWorld: true, startCrew: CREW_AT_START[launch.scenario ?? ''] ?? [] }
-        : {}),
+      ...(launch.crew ? { crewInWorld: true } : {}),
       ...(launch.campfire ? { campfireOn: true } : {}),
       ...(launch.nightWaves ? { nightWavesOn: true } : {}),
     };

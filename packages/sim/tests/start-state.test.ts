@@ -2,6 +2,7 @@ import { StartScenarioType, loadGameContent, worldContent } from '@fch/content';
 import type { SimEvent } from '@fch/protocol';
 import { TerrainQueries, generateWorld, type WorldData } from '@fch/worldgen';
 import { describe, expect, it } from 'vitest';
+import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim, type Sim } from '../src/sim';
 import { startStateForScenario, type GameStartState } from '../src/start/start-state';
 
@@ -221,4 +222,54 @@ describe('a started player stands on reachable, dry ground (#306)', () => {
       }
     }, 120_000);
   }
+});
+
+describe('a scenario’s crew (#465)', () => {
+  it('is given only to a game that asks for a crew, under the names content gives it', () => {
+    for (const name of ['midway', 'endgame']) {
+      const id = `start-scenario.${name}`;
+      const def = content.require(StartScenarioType, id);
+      expect(def.crew.length, id).toBeGreaterThan(0);
+      expect(startStateForScenario(content, id, ME)!.players![ME]!.crew).toBeUndefined();
+      const asked = startStateForScenario(content, id, ME, { crew: true })!.players![ME]!;
+      expect(asked.crew).toEqual(def.crew.map((m) => m.chihuahua));
+      expect(asked.crewNames).toEqual(def.crew.map((m) => m.name));
+    }
+    expect(
+      startStateForScenario(content, 'start-scenario.scratch', ME, { crew: true })!.players![ME]!
+        .crew,
+    ).toBeUndefined();
+  });
+
+  it('a member given a name is named (no prompt); one without keeps its type’s name, unnamed', () => {
+    const sim = createSim({
+      seed: 'start-crew-names',
+      mode: 'SINGLE_PLAYER',
+      content,
+      staticWorld: FLAT_GROUND,
+      start: {
+        players: {
+          [ME]: { crew: ['chihuahua.standard', 'chihuahua.mohawk'], crewNames: ['Pip'] },
+        },
+      },
+    });
+    sim.addPlayer(ME, { displayName: 'Ana' });
+    expect(sim.getParty(ME).members.map((m) => [m.name, m.named])).toEqual([
+      ['Pip', true],
+      ['Mohawk', false],
+    ]);
+  });
+
+  it('a name the party would refuse is refused at the start too', () => {
+    for (const bad of ['', 'x'.repeat(40), '<Pip>']) {
+      const sim = createSim({
+        seed: 'start-crew-refused',
+        mode: 'SINGLE_PLAYER',
+        content,
+        staticWorld: FLAT_GROUND,
+        start: { players: { [ME]: { crew: ['chihuahua.standard'], crewNames: [bad] } } },
+      });
+      expect(() => sim.addPlayer(ME, { displayName: 'Ana' }), bad).toThrow(/refused/);
+    }
+  });
 });

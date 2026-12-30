@@ -1,4 +1,4 @@
-import { PHASES, PLAYER_EQUIPMENT_SLOTS } from '@fch/protocol';
+import { MAX_PARTY_SIZE, NAME_MAX_LENGTH, PHASES, PLAYER_EQUIPMENT_SLOTS } from '@fch/protocol';
 import { z } from 'zod';
 import {
   defineContentType,
@@ -72,6 +72,19 @@ const StartScenarioType = defineContentType(
     stash: z.array(StartStack).default([]),
     /** The flashlight's charge, as a fraction of its capacity. */
     flashlightCharge: z.number().min(0).max(1).default(1),
+    /**
+     * The player's crew (#465), each with the name it already answers to (no naming prompt). Given
+     * only to a game that asks for a crew (`?crew=on`) until the crew in the world is reviewed.
+     */
+    crew: z
+      .array(
+        z.object({
+          chihuahua: ref('chihuahua'),
+          name: z.string().min(1).max(NAME_MAX_LENGTH),
+        }),
+      )
+      .max(MAX_PARTY_SIZE)
+      .default([]),
   }),
   { check: checkStartScenarios },
 );
@@ -94,12 +107,14 @@ interface ScenarioFields {
   readonly description: LocalizableText;
   readonly player: { readonly level: number; readonly xp?: number | undefined };
   readonly equipped: readonly string[];
+  readonly crew?: readonly { readonly name: string }[];
 }
 
 /**
  * What one scenario can't get wrong at run time: its level and XP agree with the progression
  * curve, every equipped item is player gear, and the gear fits the slots (one per slot, two
- * trinkets, nothing in the off hand beside a two-handed weapon).
+ * trinkets, nothing in the off hand beside a two-handed weapon), and no two of its crew share a
+ * name (a party never does).
  */
 export function checkStartScenarios(
   defs: readonly ScenarioFields[],
@@ -155,6 +170,18 @@ export function checkStartScenarios(
         message: 'a two-handed weapon leaves no hand for an OFF_HAND item',
       });
     }
+    const names = new Set<string>();
+    (def.crew ?? []).forEach((m, i) => {
+      const name = m.name.toLocaleLowerCase('en');
+      if (names.has(name)) {
+        out.push({
+          id: def.id,
+          path: ['crew', i, 'name'],
+          message: `two of the crew are ${m.name}`,
+        });
+      }
+      names.add(name);
+    });
   }
   return out;
 }
