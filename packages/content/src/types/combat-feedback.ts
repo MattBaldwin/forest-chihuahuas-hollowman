@@ -87,6 +87,11 @@ const CombatFeedbackType = defineContentType(
      * background, for every age band, without more blood. Smaller and paler than the block flash.
      */
     hitFlash: Flash,
+    /**
+     * The same for a blow the local player takes (#310). Smaller and of another colour: both can land
+     * in one picture, and which of the two was theirs has to show. Left out: `hitFlash`.
+     */
+    hurtFlash: Flash.optional(),
     /** The smallest on-screen width of a blood droplet in the air, by blood level. */
     bloodMinPx: BloodMinPx,
     /** The smallest on-screen width of the mist puff at a wound, by blood level. */

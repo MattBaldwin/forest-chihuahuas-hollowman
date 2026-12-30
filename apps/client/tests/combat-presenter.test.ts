@@ -494,5 +494,27 @@ describe('CombatPresenter', () => {
         expect(presenter.stats.flashes).toBe(0);
       }
     });
+
+    it('flashes a blow the player takes smaller and redder than one they give', async () => {
+      const seen = [];
+      for (const [entityId, sourceId] of [
+        [TARGET, ATTACKER],
+        [ATTACKER, TARGET],
+      ]) {
+        const { presenter, camera } = await setup(fleshGore, {}, feedback);
+        presenter.setViewport(390);
+        camera.position.set(-0.5, 1.6, 4);
+        camera.updateMatrixWorld();
+        presenter.handle([hit(20, 80, { entityId, sourceId } as Partial<SimEvent>)]);
+        presenter.update(0.001, camera);
+        const mesh = presenter.root.getObjectByName('block-flash') as InstancedMesh;
+        const [r, , b] = mesh.instanceColor!.array;
+        seen.push({ wide: widest(presenter, 'block-flash'), red: r! / b! });
+      }
+      const [given, taken] = seen as [(typeof seen)[0], (typeof seen)[0]];
+      expect(taken.wide).toBeGreaterThan(0);
+      expect(taken.wide).toBeLessThan(given.wide * 0.85);
+      expect(taken.red).toBeGreaterThan(given.red * 4);
+    });
   });
 });

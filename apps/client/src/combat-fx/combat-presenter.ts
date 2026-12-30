@@ -352,6 +352,7 @@ export class CombatPresenter {
   private readonly flash: ParticlePool;
   private readonly flashColor = new Color();
   private readonly hitFlashColor = new Color();
+  private readonly hurtFlashColor = new Color();
   /** The view's height in CSS px, for effects' smallest on-screen size. */
   private screenHeight = 0;
   private readonly decals: DecalPool;
@@ -493,6 +494,8 @@ export class CombatPresenter {
     if (fb) {
       this.flashColor.set(fb.blockFlash.color).multiplyScalar(fb.blockFlash.strength);
       this.hitFlashColor.set(fb.hitFlash.color).multiplyScalar(fb.hitFlash.strength);
+      const hurt = fb.hurtFlash ?? fb.hitFlash;
+      this.hurtFlashColor.set(hurt.color).multiplyScalar(hurt.strength);
       setGhostRim(fb.fadeRim);
     }
     this.root.name = 'combat-fx';
@@ -731,7 +734,12 @@ export class CombatPresenter {
     if (fb?.sounds && !event.blocked && e.amount > 0)
       this.options.sound?.(fb.sounds.blow, at, 0.65 + 0.35 * severity);
     // A blow that lands flashes small and pale at the wound, whatever the blood (#251).
-    if (!event.blocked && e.amount > 0) this.flashAt(at, fb?.hitFlash, this.hitFlashColor);
+    // One the player takes is told apart from one they give: both may land in one picture (#310).
+    if (!event.blocked && e.amount > 0) {
+      const mine = fb?.hurtFlash !== undefined && e.entityId === this.options.localId();
+      if (mine) this.flashAt(at, fb.hurtFlash, this.hurtFlashColor);
+      else this.flashAt(at, fb?.hitFlash, this.hitFlashColor);
+    }
     if (t.spray > 0) {
       const minPx = t.blood === 'NONE' ? 0 : (fb?.bloodMinPx[t.blood] ?? 0);
       const mistPx = t.blood === 'NONE' ? 0 : (fb?.mistMinPx[t.blood] ?? 0);

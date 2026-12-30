@@ -10,6 +10,7 @@ export default CombatFeedbackType.define({
   sparkMinPx: 5,
   blockFlash: { px: 64, seconds: 0.16, color: '#ffd9a0', strength: 2 },
   hitFlash: { px: 26, seconds: 0.08, color: '#f3e9dc', strength: 1.1 },
+  hurtFlash: { px: 18, seconds: 0.08, color: '#ff5a2a', strength: 1.1 },
   bloodMinPx: { MINIMAL: 3, LIGHT: 4, FULL: 5 },
   mistMinPx: { MINIMAL: 8, LIGHT: 12, FULL: 16 },
   adultDrops: {
