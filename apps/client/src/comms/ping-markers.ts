@@ -1171,7 +1171,12 @@ export class PingMarkerLayer {
     const sx = fx + dx;
     // Its foot below the screen: the stem would climb out of nothing seen (#397: 150 to 290 px
     // sideways, with the body beside and behind the player). The edge form then.
-    const footOff = fy > height;
+    // Or on a control (#397, the longest stem shot: 278 px from the stick, up through Crouch, with
+    // the body's ground point under the stick): it would mark the control. The edge form, aimed
+    // at the part of the body in view.
+    const footOff =
+      fy > height ||
+      controls.some((c) => sx > c.left && sx < c.right && fy > c.top && fy < c.bottom);
     if (m.tooHigh || footOff || sx < edge.left || sx > edge.right || by0 < edge.top) return false;
     m.liftTo = target;
     const dt = m.placedAt < 0 ? Infinity : Math.max(0, now - m.placedAt);

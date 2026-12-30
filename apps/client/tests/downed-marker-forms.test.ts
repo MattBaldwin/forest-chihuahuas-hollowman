@@ -521,6 +521,11 @@ describe('a downed teammate marker (#296 round 12)', () => {
           const foot = at.y + RING_RADIUS + stem;
           const where = `${phone.w}, ${deg}° ${metres.toFixed(1)} m: stem ${stem.toFixed(0)} px`;
           expect(foot, `${where}, its foot on the screen`).toBeLessThanOrEqual(phone.h + 0.5);
+          // ...and never on a control (#397: a 278 px stem stood on the stick, up through Crouch).
+          const onControl = phone.controls.find(
+            (c) => at.x > c.left && at.x < c.right && foot > c.top && foot < c.bottom,
+          );
+          expect(onControl, `${where}, its foot on no control`).toBeUndefined();
           expect(stem, `${where}, never past 300 px`).toBeLessThanOrEqual(300);
           if (stem <= 150) {
             n.upTo150++;
