@@ -143,7 +143,7 @@ async function play(p: Play) {
     if (p.frame) {
       if (now < due) continue;
       due = now + Math.round(p.frame(clock.random, now));
-    } else if ([0, 17, 34].includes(now % 50)) continue;
+    } else if (![0, 17, 34].includes(now % 50)) continue;
     if (hitching) continue;
     const dt = Math.min(0.25, (now - lastFrame) / 1000);
     lastFrame = now;
