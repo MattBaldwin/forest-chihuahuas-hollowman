@@ -13,7 +13,7 @@
  * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
  * BLOCK="0.5,2" (s: hold block from, until, from, ...), LIGHT=1 (switch the flashlight first),
  * HEAVY=1 (each press held: heavy blows), LITE=1 (the lights of a machine without a graphics chip),
- * HOLD (item ID in the hand, or none; the stick if left out), SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
+ * HOLD (item ID in the hand, or none; the stick if left out), SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp), LOOK=trial (the new look, #315).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
 import { execFileSync } from 'node:child_process';
@@ -147,6 +147,7 @@ const query = new URLSearchParams({
   phase: env.PHASE ?? 'day',
   ...(env.STATS ? { stats: '1' } : {}),
   ...(env.SPAWN ? { spawn: env.SPAWN } : {}),
+  ...(env.LOOK ? { look: env.LOOK } : {}),
 });
 await page.goto(`${base}/?${query}`);
 await page.getByTestId('age-confirm').click();
