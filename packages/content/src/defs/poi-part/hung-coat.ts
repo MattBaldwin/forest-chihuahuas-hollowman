@@ -31,7 +31,7 @@ export default PoiPartType.define({
       at: [0, 1.15, 0],
       color: '#93352a',
       colorTop: '#b04a38',
-      folds: { count: 8, depth: 0.26 },
+      folds: { count: 8, depth: 0.13 },
       open: { lining: '#3a100e' },
       cuff: 0.04,
       front: { buttons: 5 },
