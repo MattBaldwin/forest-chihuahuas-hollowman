@@ -144,6 +144,8 @@ export class PlayerInput implements TouchSink {
   private twice = 0;
   /** The button a resting finger is about to press (`touchReady`). */
   private ready = 0;
+  /** Whom that press would go to, as the finger came down (rad, NaN: nobody). */
+  private readyYaw = Number.NaN;
   /**
    * Key codes physically down, locked or not (#299): a key already held when the pointer lock
    * arrives (block or a direction, held while clicking into the game) takes effect at once rather
@@ -300,17 +302,27 @@ export class PlayerInput implements TouchSink {
    */
   touchAction(action: TouchAction, down: boolean): void {
     if (down && (action === 'attackLight' || action === 'attackHeavy') && !this.held.has(action)) {
-      const { x, y } = this.move;
-      const { yaw } = this.state.look;
-      const stick = x === 0 && y === 0 ? Number.NaN : yaw - Math.atan2(x, y);
-      this.assistYaw = this.meleeAssist(yaw, stick);
+      this.assistYaw = this.pickYaw();
       this.assisted = false;
     }
     this.setHeld(action, down);
   }
 
-  /** A finger rests on a tap-or-hold control (see `TouchSink.touchReady`): drawing only. */
+  /** Whom an attack goes to from here: the way there (rad), or NaN. */
+  private pickYaw(): number {
+    const { x, y } = this.move;
+    const { yaw } = this.state.look;
+    return this.meleeAssist(yaw, x === 0 && y === 0 ? Number.NaN : yaw - Math.atan2(x, y));
+  }
+
+  /**
+   * A finger rests on a tap-or-hold control (see `TouchSink.touchReady`): drawing only. It is drawn
+   * at whom it will go to from the first touch: known only as the finger lifted, the fist was out
+   * before the body was round, and hit the air on the other side of them (#393).
+   */
   touchReady(action: TouchAction, ready: boolean): void {
+    const attack = action === 'attackLight' || action === 'attackHeavy';
+    this.readyYaw = ready && attack ? this.pickYaw() : Number.NaN;
     this.ready = ready ? (ACTION_BUTTONS[action] ?? 0) : 0;
   }
 
@@ -391,6 +403,7 @@ export class PlayerInput implements TouchSink {
 
   /** Which way the attack pending will face (rad). */
   get pendingYaw(): number {
+    if (this.ready !== 0 && Number.isFinite(this.readyYaw)) return this.readyYaw;
     return Number.isFinite(this.assistYaw) ? this.assistYaw : this.state.look.yaw;
   }
 

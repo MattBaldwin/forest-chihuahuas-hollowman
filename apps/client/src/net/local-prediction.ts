@@ -229,13 +229,17 @@ export class LocalPrediction {
     out.transform.x = a.x + (b.x - a.x) * t + this.offset.x;
     out.transform.y = a.y + (b.y - a.y) * t + this.offset.y;
     out.transform.z = a.z + (b.z - a.z) * t + this.offset.z;
-    out.transform.yaw = this.turned(lerpAngle(a.yaw, b.yaw, t), b.combat?.attack != null, dt);
+    // Asked for and not sent yet, it is under way already: the body goes round with it (#393).
+    const asked = this.pressing ? (this.predictor.previewAttack?.(this.pressing) ?? null) : null;
+    const early = asked?.motion === undefined ? null : asked;
+    if (early && Number.isFinite(this.aim)) out.transform.yaw = this.turned(this.aim, true, dt);
+    else out.transform.yaw = this.turned(lerpAngle(a.yaw, b.yaw, t), b.combat?.attack != null, dt);
     out.mode = b.grounded ? b.mode : 'AIRBORNE';
     out.speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
     out.vy = b.vy;
     out.heading = headingOf(b.vx, b.vz, out.transform.yaw);
     out.action = b.combat?.action ?? 'NONE';
-    out.swing = this.swingNow(b, t);
+    out.swing = this.swingNow(b, t, early);
     return out;
   }
 
@@ -287,9 +291,12 @@ export class LocalPrediction {
     return this.waiting;
   }
 
-  private swingNow(b: PlayerMotionState, alpha: number): SwingDrive | null {
-    const early = this.pressing ? this.predictor.previewAttack?.(this.pressing) : null;
-    if (early?.motion !== undefined) return this.fill(early, early.motion, 0, b.lastSeq + 1, true);
+  private swingNow(
+    b: PlayerMotionState,
+    alpha: number,
+    early: ResolvedAttack | null,
+  ): SwingDrive | null {
+    if (early) return this.fill(early, early.motion!, 0, b.lastSeq + 1, true);
     const queued = this.queued(b, alpha);
     if (queued) return this.fill(queued, queued.motion!, 0, b.lastSeq + 1, true);
     const attack = b.combat?.attack;
