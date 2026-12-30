@@ -23,7 +23,7 @@ import { playerBox, setTagSize, useNameOnUse, useTagSpot } from '../../state/tag
 import { CarvedEdge, CarvedShadow } from '../carved/CarvedEdge';
 import { TAG_CHISEL } from '../carved/carved-edge';
 import { safeInsets } from '../../camera/safe-insets';
-import { placeLearnt, type Box } from './learnt-place';
+import { LEARNT_KEEP_CLEAR, placeLearnt, type Box } from './learnt-place';
 import { ItemIcon } from './inventory/icons';
 import styles from './InteractPrompt.module.css';
 
@@ -424,20 +424,7 @@ function useFreshNotice(id: number | null): boolean {
 /** What the learnt-recipes note keeps off: every drawn control, card and mark, and the player. */
 function learntKeepClear(self: HTMLElement): Box[] {
   const out: Box[] = [];
-  const els = document.querySelectorAll<HTMLElement>(
-    [
-      '[data-touch-button]',
-      '[data-testid="touch-stick"]',
-      '[data-keep-clear]',
-      '[data-testid="downed-stack"]',
-      '[data-testid="interact-prompt"]',
-      '[data-testid="interact-tag-shape"]',
-      '[data-testid="reticle"]',
-      '[data-testid="status-markers"] [data-layout]',
-      '[data-testid="xp-bar"]',
-      '[data-testid="vitals"]',
-    ].join(', '),
-  );
+  const els = document.querySelectorAll<HTMLElement | SVGElement>(LEARNT_KEEP_CLEAR);
   for (const el of els) {
     if (el === self || self.contains(el)) continue;
     const style = getComputedStyle(el);

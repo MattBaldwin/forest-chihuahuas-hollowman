@@ -20,6 +20,25 @@ export interface LearntView {
   safe: { top: number; right: number; bottom: number; left: number };
 }
 
+/**
+ * What the note keeps off: every drawn control, card and mark (the player is added apart). The
+ * tag is its outline path, not the svg it is drawn in: that svg covers the whole screen (fixed,
+ * inset 0), so taking it left no spot clear and the note never showed while a tag was up (#397).
+ * The blurred shadow under the outline is left out, as tag-card.spec measures the tag.
+ */
+export const LEARNT_KEEP_CLEAR = [
+  '[data-touch-button]',
+  '[data-testid="touch-stick"]',
+  '[data-keep-clear]',
+  '[data-testid="downed-stack"]',
+  '[data-testid="interact-prompt"]',
+  '[data-testid="interact-tag-shape"] path:not(.carved-shadow)',
+  '[data-testid="reticle"]',
+  '[data-testid="status-markers"] [data-layout]',
+  '[data-testid="xp-bar"]',
+  '[data-testid="vitals"]',
+].join(', ');
+
 /** Room kept between the note and anything else, px. */
 export const LEARNT_GAP = 8;
 /** The search grid's step, px. */
