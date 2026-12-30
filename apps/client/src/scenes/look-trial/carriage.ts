@@ -159,6 +159,8 @@ const SHUFFLES = { rise: 0.5, curl: 0.15 };
 const SKIMS = 0.035;
 /** And how high past the other one as that stands (metres): it is drawn at half of this and more. */
 const CLEARS = 0.13;
+/** A shin on a bank: how far down it is minded, how thick it is, from which slope on; and the hips. */
+const SHIN = { at: 0.7, thick: 0.065, from: 0.2, rises: 3, sinks: 0.3, most: 0.4 };
 /** A quick one is at least this high (metres). */
 const OVER = 0.05;
 /** How level its boot is held then (0 to 1): toes down and heel up, it is still kicked out behind. */
@@ -843,6 +845,7 @@ export class Carriage extends Bone {
     );
     this.drop = Math.max(sinks, this.drop * Math.exp(-9 * span));
     shift.y -= this.drop;
+    shift.y += this.banked * share;
 
     for (const f of feet) {
       hip.setFromMatrixPosition(f.thigh.matrixWorld);
@@ -866,6 +869,7 @@ export class Carriage extends Bone {
       f.pole.applyAxisAngle(UP, (f.yaw - hipLag) * 0.9 * this.held * share);
       this.bend(f);
     }
+    this.banks(hips, low, span, fresh);
     const swung = this.scurry.on ? feet.findIndex((f) => f.on < 0) : -1;
     if (swung >= 0) shift.copy(feet[swung]!.drawn);
     this.part(share);
@@ -1085,6 +1089,65 @@ export class Carriage extends Bone {
     was.setFromAxisAngle(UP, f.yaw).multiply(f.turn);
     if (f.peel || f.curl) was.premultiply(roll.setFromAxisAngle(f.hinge, f.peel + f.curl));
     setWorldRotation(f.foot, was);
+  }
+
+  /** How much higher it stays in a crouch for its shins to clear a slope (m). */
+  private banked = 0;
+
+  /**
+   * On a steep bank a crouch as deep as on level ground has a shin or a knee in it. Over a leg that
+   * stands the hips stay as much higher as it takes, which stands the shin up; one in the air goes
+   * higher itself. The hips rise evenly and hold it, so that they don't bob with each step.
+   */
+  private banks(hips: Object3D, low: number, dt: number, fresh: boolean): void {
+    const was = fresh ? 0 : this.banked;
+    this.banked = was * Math.exp(-SHIN.sinks * dt);
+    if (low < 0.01) return;
+    hips.updateMatrixWorld(true);
+    const most = Math.min(SHIN.most, fresh ? SHIN.most : was + SHIN.rises * dt);
+    const [a, b] = this.feet as [Foot, Foot];
+    for (let tries = 0; tries < 5; tries++) {
+      let more = 0;
+      let lifts = 0;
+      for (const f of this.feet) {
+        const deep = this.inBank(f) * low;
+        if (f.on >= 0) more = Math.max(more, deep);
+        else if (deep > 0.001) {
+          f.drawn.y += deep;
+          lifts += deep;
+        }
+      }
+      more = Math.max(0, Math.min(more, most - this.banked));
+      if (more < 0.001 && !lifts) return;
+      this.banked += more;
+      for (const bone of [hips, a.thigh, b.thigh]) {
+        hip.setFromMatrixPosition(bone.matrixWorld);
+        hip.y += more;
+        bone.position.copy(bone.parent!.worldToLocal(hip));
+        bone.updateMatrixWorld(true);
+      }
+      this.bend(a);
+      this.bend(b);
+    }
+  }
+
+  /** How deep a leg's knee or shin, as posed, is in a bank (m). On level ground it may kneel. */
+  private inBank(f: Foot): number {
+    knee.setFromMatrixPosition(f.shin.matrixWorld);
+    ankle.setFromMatrixPosition(f.foot.matrixWorld);
+    const h = 0.06;
+    const sx = underfoot(knee.x + h, knee.z) - underfoot(knee.x - h, knee.z);
+    const sz = underfoot(knee.x, knee.z + h) - underfoot(knee.x, knee.z - h);
+    const steep = Math.hypot(sx, sz) / (2 * h);
+    const counts = MathUtils.smoothstep(steep, SHIN.from, 2 * SHIN.from);
+    if (!counts) return 0;
+    let deep = 0;
+    for (let k = 0; k < 4; k++) {
+      kneeTo.lerpVectors(knee, ankle, (k * SHIN.at) / 3);
+      const gap = kneeTo.y - underfoot(kneeTo.x, kneeTo.z) - SHIN.thick * Math.hypot(1, steep);
+      deep = Math.max(deep, -gap * counts);
+    }
+    return deep;
   }
 
   /** Where the leg in the air would brush the other, it goes further out, knee and foot. */
