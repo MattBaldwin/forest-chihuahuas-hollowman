@@ -897,6 +897,8 @@ export function createGameScene({
       });
       pings.setCards(hudCardBoxes);
       pings.setUseClear(() => useBoxes);
+      if (DEBUG_HANDLES && typeof window !== 'undefined')
+        Object.assign(window, { __FCH_STATUS_MARKERS__: () => pings?.debugStatus() ?? null });
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();

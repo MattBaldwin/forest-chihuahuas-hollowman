@@ -96,6 +96,24 @@ export class ScenePings {
     this.status.standing = standing;
   }
 
+  /**
+   * What the downed teammates' markers are placed from (debug handles only: end-to-end probes
+   * measure a marker against the drawn body and the characters standing round it).
+   */
+  debugStatus(): {
+    camera: Camera;
+    player: Vec3 | null;
+    anchor: (entityId: number) => Vec3 | null;
+    standing: () => readonly Vec3[];
+  } {
+    return {
+      camera: this.camera,
+      player: this.player,
+      anchor: this.status.anchor,
+      standing: this.status.standing,
+    };
+  }
+
   /** This frame's downed teammates close by: ground rings to draw, and outlines to light. */
   get downed(): { grounds: readonly GroundRingSpec[]; outlines: readonly number[] } {
     return { grounds: this.status.grounds, outlines: this.status.outlines };
