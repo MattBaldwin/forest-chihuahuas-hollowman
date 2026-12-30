@@ -60,6 +60,20 @@ describe('look trial: trees the camera comes up to, without `&shoulder=over`', (
     expect(left(0.5, 1.6, { x: 0, y: 1.7, z: 0.3 })).toBe(0);
   });
 
+  it('a young tree is half gone before it covers a player who walks past it', () => {
+    const o = new LastResort();
+    o.cover(0, 0, 0.8, 3.4);
+    const out = slots();
+    // Both go sideways at a walk, the tree half way between them.
+    for (let i = 0; i < 90; i++) {
+      const x = -5 + (i * 3.5) / 30;
+      o.update({ x, y: 2.4, z: 2.5 }, i / 30, out, { x, y: 1.1, z: -2.5 });
+      const left = out.find((v) => v.x === 0 && v.y === 0)?.z ?? 1;
+      if (x < -2) expect(left).toBe(1);
+      if (Math.abs(x) < 0.8) expect(left).toBeLessThan(0.5);
+    }
+  });
+
   it('go by the box round them if people left them, whichever way that is turned', () => {
     const left = (x: number, z: number, y = 1) => {
       const o = new LastResort();

@@ -19,6 +19,11 @@ const TAKES = 0.27;
 const JUMP = 4;
 /** What covers the player from this far below the chest up is in the way (m). */
 const BACK = 0.55;
+/**
+ * It starts to go this long before it would cover them (s), if camera and player go on as they do:
+ * most of the time it takes.
+ */
+const AHEAD = 0.2;
 /** Half the player's width, with a little air (m). */
 const HALF = 0.35;
 /** Side of a square of the lookup (m); no less than anything's reach. */
@@ -48,6 +53,9 @@ export class LastResort {
   private readonly near = new Set<Thing>();
   private readonly eye = { x: Infinity, z: 0 };
   private time = 0;
+  /** Where the camera and the player are `AHEAD`, and where the player was last. */
+  private readonly soon = { eye: { x: 0, y: 0, z: 0 }, who: { x: 0, y: 0, z: 0 } };
+  private readonly last = { x: 0, z: 0, there: false };
 
   /** `r`: how thick its trunk is, from the middle to the bark (m). */
   tree(x: number, z: number, r: number): void {
@@ -69,7 +77,7 @@ export class LastResort {
    */
   cover(x: number, z: number, r: number, top: number): void {
     this.covers.set(`${x},${z}`, { x, z });
-    this.add(x, z, (eye, who) => {
+    const outside = (eye: Eye, who?: Eye) => {
       const [ax, az] = [x - eye.x, z - eye.z];
       const inside = Math.hypot(Math.hypot(ax, az), Math.max(0, eye.y - top)) - r;
       if (!who) return inside;
@@ -80,7 +88,10 @@ export class LastResort {
       const beside = Math.hypot(ax - bx * t, az - bz * t) - r - HALF * t;
       const over = eye.y + (who.y - BACK - eye.y) * t - top;
       return Math.min(inside, Math.max(beside, over));
-    });
+    };
+    this.add(x, z, (eye, who) =>
+      who ? Math.min(outside(eye, who), outside(this.soon.eye, this.soon.who)) : outside(eye),
+    );
   }
 
   /** What hangs in a tree goes when the camera is `near` it (m), or with its tree. */
@@ -109,6 +120,19 @@ export class LastResort {
     });
   }
 
+  private ahead(eye: Eye, who: Eye | undefined, on: number): void {
+    const { soon, last } = this;
+    soon.eye.x = eye.x + (on ? (eye.x - this.eye.x) * on : 0);
+    soon.eye.y = eye.y;
+    soon.eye.z = eye.z + (on ? (eye.z - this.eye.z) * on : 0);
+    last.there &&= !!who;
+    if (!who) return;
+    soon.who.x = who.x + (last.there ? (who.x - last.x) * on : 0);
+    soon.who.y = who.y;
+    soon.who.z = who.z + (last.there ? (who.z - last.z) * on : 0);
+    [last.x, last.z, last.there] = [who.x, who.z, true];
+  }
+
   private add(x: number, z: number, outside: Thing['outside']): void {
     const key = `${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`;
     const thing = { x, z, keep: 1, going: false, outside };
@@ -124,6 +148,9 @@ export class LastResort {
   update(eye: Eye, time: number, out: readonly Vector3[], who?: Eye): void {
     const jumped = !(Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) < JUMP);
     const passed = jumped ? Infinity : Math.max(0, time - this.time);
+    // Two pictures close together say little of how fast anything goes.
+    const on = jumped || passed < 1e-3 ? 0 : AHEAD / Math.max(passed, 0.008);
+    this.ahead(eye, who, this.last.there ? on : 0);
     this.eye.x = eye.x;
     this.eye.z = eye.z;
     this.time = time;
