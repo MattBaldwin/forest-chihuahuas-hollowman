@@ -257,6 +257,23 @@ describe('struck down (#326)', () => {
     expect(up.at(-1)!.lit).toBe(1);
   });
 
+  it.each(BLOWS)('says where its chest came down, not where the clip has it: %i°', (from) => {
+    const { view, live } = stand(rigs.player);
+    const way = new Vector3(0, 0, -1).applyAxisAngle(
+      new Vector3(0, 1, 0),
+      MathUtils.degToRad(from),
+    );
+    view.root.parent!.userData.blow = { x: way.x, z: way.z };
+    live(1, {});
+    for (let i = 0; i < 27; i++) live(1 / 30, { action: 'DEFEATED' }, 1 / 30);
+    const drawn = view.boneWorldPosition('Torso', new Vector3())!;
+    // The next picture's clips are on its bones before it is drawn: that is when it is asked.
+    view.update({ mode: 'IDLE', speed: 0, vy: 0, action: 'DEFEATED' } as never, 1 / 30);
+    const says = view.liesAt(new Vector3(), 'Torso')!;
+    expect(says.distanceTo(drawn)).toBeLessThan(0.01);
+    expect(says.y - bank(says.x, says.z)).toBeLessThan(0.45);
+  });
+
   it.each(BLOWS)(
     'the ground only gets darker as it falls, as the light is drawn: a blow at %i°',
     (from) => {

@@ -1150,7 +1150,7 @@ export class CombatPresenter {
       if (body.pool !== undefined && body.pool >= 0) {
         const chest = fighter.rig?.hitBones?.TORSO;
         if (body.t >= POOL_AFTER) body.pool = -1;
-        else if (chest && fighter.character.boneWorldPosition(chest, scratch))
+        else if (chest && fighter.character.liesAt(scratch, chest))
           this.decals.moveUnseen(body.pool, scratch.x, scratch.z);
       }
       if (body.t > 0.5 && !fighter.defeated) {

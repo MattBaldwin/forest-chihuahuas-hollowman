@@ -159,7 +159,7 @@ const SKIMS = 0.045;
 /** And how high past the other one as that stands (metres): it is drawn at half of this and more. */
 const CLEARS = 0.13;
 /** A shin on a bank: how far down it is minded, how thick it is, from which slope on; and the hips. */
-const SHIN = { at: 0.7, thick: 0.065, from: 0.2, rises: 3, sinks: 0.3, most: 0.4 };
+const SHIN = { at: 0.7, thick: 0.07, from: 0.2, rises: 3, sinks: 0.3, most: 0.4 };
 /** A quick one is at least this high (metres). */
 const OVER = 0.05;
 /** How level its boot is held then (0 to 1): toes down and heel up, it is still kicked out behind. */
@@ -336,6 +336,7 @@ export class Carriage extends Bone {
     this.carry!.hung();
     this.goesUp(model, 1, dt);
     falls.pose();
+    this.chestDrawn.setFromMatrixPosition(this.bones!.torso.matrixWorld);
     if (falls.t > LANDS.still) this.breathes(falls.t - LANDS.still);
     this.rising?.lies(this.bones!.hips, falls.heading);
   }
@@ -447,6 +448,11 @@ export class Carriage extends Bone {
   get goesDown(): boolean {
     return this.falls !== null;
   }
+
+  get lies(): Vector3 | null {
+    return this.falls && this.chestDrawn;
+  }
+  private readonly chestDrawn = new Vector3();
   get shines(): number {
     return MathUtils.smoothstep(this.lit, 0, 1);
   }
@@ -1090,8 +1096,9 @@ export class Carriage extends Bone {
       let lifts = 0;
       for (const f of this.feet) {
         const deep = this.inBank(f) * low;
-        if (f.on >= 0) more = Math.max(more, deep);
-        else if (deep > 0.001) {
+        // (For the one in the air too: it comes down in a moment.)
+        more = Math.max(more, deep);
+        if (f.on < 0 && deep > 0.001) {
           f.drawn.y += deep;
           lifts += deep;
         }

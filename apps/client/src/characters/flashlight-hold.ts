@@ -113,6 +113,8 @@ export interface PosesBody {
   readonly shines?: number;
   /** Whether it is struck down: its light goes out where it was, not round with the hand. */
   readonly goesDown?: boolean;
+  /** Where in the world its chest was last drawn, for one struck down; null for all others. */
+  readonly lies?: Vector3 | null;
 }
 
 /** The flashlight hold for one character. Re-binds itself when the body (frame) changes. */
