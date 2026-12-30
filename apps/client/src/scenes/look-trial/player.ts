@@ -140,24 +140,27 @@ const BEARING = {
 /** How the game's hold (`HOLD_TUNING`) carries the flashlight: deep in this hand, square across the palm. */
 export const GRIP = {
   gripBack: 0.245,
-  gripDepth: 0.229,
-  gripAt: 0.048,
-  barrelTilt: 0.4,
+  gripDepth: 0.26,
+  gripAt: 0.053,
+  barrelTilt: 0.5,
+  offPalm: 0.4,
   // At a run the wrist gives more, which brings the forearm up level and the fist to the chest.
   forearm: {
     ...HOLD_TUNING.forearm,
-    // It leans out from the elbow, or from behind the player's own ribs hide the hand and the light.
+    // It leans out from the elbow, or from behind the player's own ribs hide the hand and the light;
+    // and it goes on into the hand in one line only while it leans as far out as it comes forward.
     get inward(): number {
-      const out = 0.6 * (1 - (holder()?.running() ?? 0));
-      return -out * (holder()?.carriage()?.carry?.squarely ?? 1);
+      const [run, sprint] = [holder()?.running() ?? 0, holder()?.carriage()?.sprints ?? 0];
+      const square = holder()?.carriage()?.carry?.squarely ?? 1;
+      return -(0.85 - 0.25 * run - 0.4 * sprint) * square;
     },
     get slack(): number {
       // (Read as the hold begins to pose the arm, and only then.)
       holder()?.carriage()?.carry?.posing();
       // (All of it at a sprint only. Below that, and in a crouch, whose bent elbows look like a run,
       // the forearm goes down instead: the hand hung off its end at a sharp angle.)
-      const run = 0.1 * (holder()?.running() ?? 0) + 0.35 * (holder()?.carriage()?.sprints ?? 0);
-      return 0.45 + run * (1 - (holder()?.carriage()?.crouched ?? 0));
+      const run = 0.02 * (holder()?.running() ?? 0) + 0.4 * (holder()?.carriage()?.sprints ?? 0);
+      return 0.5 + run * (1 - (holder()?.carriage()?.crouched ?? 0));
     },
   },
   // The hold keeps the arm still. Here it gives with the arm swing of the clip it covers, damped.
@@ -213,29 +216,29 @@ const skeletons = new WeakMap<Carriage, FistSkeleton>();
 type Closed = Record<string, readonly (readonly [number, number, number, number])[]>;
 const FIST: Closed = {
   Thumb: [
-    [-0.075, -0.374, 0.057, 0.923],
-    [-0.034, -0.426, 0.088, 0.9],
-    [-0.257, 0.714, -0.289, -0.583],
+    [0.03, -0.493, 0.065, 0.867],
+    [0.071, -0.547, 0.098, 0.828],
+    [-0.319, 0.792, -0.285, -0.436],
   ],
   Index: [
-    [0.04, -0.001, 0.527, 0.849],
-    [0.061, -0.001, 0.798, 0.6],
-    [0.076, -0.0, 0.997, 0.017],
+    [0.052, 0.003, 0.635, 0.771],
+    [0.052, 0.003, 0.634, 0.771],
+    [0.053, 0.003, 0.653, 0.756],
   ],
   Middle: [
-    [-0.001, -0.001, 0.668, 0.744],
-    [-0.001, -0.0, 0.903, 0.429],
-    [-0.001, 0.0, 0.98, -0.199],
+    [-0.002, -0.001, 0.71, 0.704],
+    [-0.002, -0.001, 0.73, 0.683],
+    [-0.002, -0.0, 0.992, 0.123],
   ],
   Ring: [
-    [-0.13, -0.02, 0.746, 0.653],
-    [-0.155, -0.013, 0.89, 0.428],
-    [-0.17, 0.003, 0.98, -0.102],
+    [-0.123, -0.014, 0.748, 0.652],
+    [-0.141, -0.011, 0.856, 0.498],
+    [-0.162, 0.0, 0.987, -0.012],
   ],
   Pinky: [
-    [-0.167, 0.045, 0.741, 0.649],
-    [-0.193, 0.033, 0.857, 0.477],
-    [-0.213, 0.016, 0.948, 0.235],
+    [-0.175, -0.0, 0.586, 0.791],
+    [-0.274, -0.0, 0.917, 0.289],
+    [-0.276, -0.0, 0.922, 0.272],
   ],
 };
 

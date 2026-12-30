@@ -9,7 +9,7 @@ const at = (bone: Object3D, out: Vector3) => out.setFromMatrixPosition(bone.matr
 /** Where the fist goes to point beside or behind: from between the shoulders (radians, metres). */
 const BESIDE = { round: 1.45, out: 0.43, under: 0.33 };
 /** And to point left: across the front. */
-const FRONT = { round: 0.05, out: 0.4, under: 0.24 };
+const FRONT = { round: 0.12, out: 0.4, under: 0.24 };
 /** No part of the flashlight comes nearer than this to the line up the middle of the body. */
 const GIRTH = 0.3;
 

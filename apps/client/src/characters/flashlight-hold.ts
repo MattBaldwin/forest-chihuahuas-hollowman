@@ -68,6 +68,12 @@ export const HOLD_TUNING = {
    */
   barrelTilt: 0.7,
   /**
+   * How far the barrel's head leaves the palm (radians): the tail then rests on the heel of the hand
+   * and the index finger is the most open. The back of the hand turns towards whoever is behind;
+   * without it they look along the hand's edge, and it reads as a hook (#326).
+   */
+  offPalm: 0,
+  /**
    * Where the barrel's axis sits in the fist, in hand lengths (wrist to middle knuckle) from the
    * knuckles: into the palm, and back towards the wrist.
    */
@@ -217,6 +223,8 @@ export class FlashlightHold {
       .copy(across)
       .multiplyScalar(Math.cos(t))
       .addScaledVector(f, Math.sin(t))
+      .multiplyScalar(Math.cos(HOLD_TUNING.offPalm))
+      .addScaledVector(palm, Math.sin(HOLD_TUNING.offPalm))
       .normalize();
     // The axis runs under the proximal segments' centre, into the palm and back to the wrist.
     const handLen = middleAt.length();

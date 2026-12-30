@@ -13,8 +13,8 @@ import { loadRealRig } from './fixtures/real-rig';
 /** The bare barrel, between its rings (metres). */
 const BARREL = 0.0131;
 
-/** How far the skin of each finger bone is from the barrel it is closed on (millimetres). */
-async function gaps(): Promise<Map<string, number[]>> {
+/** The flashlight held ahead, standing: the skin of the body, and the light. */
+async function holding(): Promise<{ mesh: SkinnedMesh; lamp: Object3D }> {
   Object.assign(HOLD_TUNING, GRIP);
   standOn(() => 0);
   const theirs = await loadRealRig('FEMININE');
@@ -51,8 +51,13 @@ async function gaps(): Promise<Map<string, number[]>> {
     if (o.constructor.name === 'BodyMesh') mesh = o as SkinnedMesh;
   });
   mesh.skeleton.update();
-  const lamp = hold.model.root;
-  lamp.updateWorldMatrix(true, false);
+  hold.model.root.updateWorldMatrix(true, false);
+  return { mesh, lamp: hold.model.root };
+}
+
+/** How far the skin of each finger bone is from the barrel it is closed on (millimetres). */
+async function gaps(): Promise<Map<string, number[]>> {
+  const { mesh, lamp } = await holding();
   const from = new Vector3().setFromMatrixPosition(lamp.matrixWorld);
   const along = new Vector3().setFromMatrixColumn(lamp.matrixWorld, 1).normalize();
   const { position, skinIndex, skinWeight } = mesh.geometry.attributes as Record<
@@ -102,5 +107,17 @@ describe("the look trial player's grip on the flashlight", () => {
       }
     expect(nearest('Thumb4R')).toBeLessThan(3);
     expect(nearest('Thumb4R')).toBeGreaterThan(-5);
+  });
+
+  it('shows the back of the hand to whoever is behind, and not its edge', async () => {
+    const { mesh } = await holding();
+    const i = mesh.skeleton.bones.findIndex((b) => b.name === 'HandR');
+    // In the rest pose the arm is out to the side, its palm down. (The light points along -z.)
+    const back = new Vector3(0, 1, 0)
+      .transformDirection(mesh.skeleton.boneInverses[i]!)
+      .transformDirection(mesh.skeleton.bones[i]!.matrixWorld);
+    // (Along the barrel, as it was, nothing of it: 0.)
+    expect(back.z).toBeGreaterThan(0.3);
+    expect(back.y).toBeGreaterThan(0.3);
   });
 });
