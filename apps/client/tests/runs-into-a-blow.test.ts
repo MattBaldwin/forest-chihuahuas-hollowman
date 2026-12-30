@@ -74,7 +74,9 @@ describe('one who runs into a blow', () => {
   it('is looked for where they will be, if they come nearer', () => {
     const out = { x: 0, z: 0 };
     const me = { x: 0, z: 0 };
-    expect(runsIn(me, { x: 0, z: -2 }, { x: 0, z: 4 }, out)!.z).toBeCloseTo(-1.6);
+    expect(runsIn(me, { x: 0, z: -2 }, { x: 0, z: 4 }, out)!.z).toBeCloseTo(-1.54);
+    // With the blow still winding up they come that much further.
+    expect(runsIn(me, { x: 0, z: -2 }, { x: 0, z: 4 }, out, 0.1)!.z).toBeCloseTo(-1.14);
     expect(runsIn(me, { x: 0, z: -2 }, { x: 0, z: -4 }, out)).toBeNull();
     expect(runsIn(me, { x: 0, z: -2 }, { x: 0, z: 0 }, out)).toBeNull();
     expect(runsIn(me, undefined, { x: 0, z: 1 }, out)).toBeNull();
