@@ -13,6 +13,12 @@ const PACK_COLOR = '#ffc45c';
 export const PACK_MARKER_RISE = 2.4;
 /** The top of a dropped pack as drawn (its walking stick, world-items-view), metres. */
 export const PACK_DRAWN_TOP = 1.16;
+/**
+ * Within this many metres (on the ground) a pack has no marker (#397 blind review of 2ec8df25: at
+ * 1 m, "YOUR PACK" stood on the player's back, over the guide's marker). It lies at the player's
+ * feet by then, with its own ring once Use names it.
+ */
+export const PACK_MARKER_NEAR_M = 2;
 
 /**
  * Under this many seconds a downed teammate is urgent (#296 round 12, F): the row's time, the
@@ -47,14 +53,17 @@ export function clockText(seconds: number): string {
  * The markers that tell a player where to go (#42), drawn by the same layer as pings so they read
  * at night and on a phone: every downed teammate (a disc on their body, its ring emptying with
  * the time they have left), and every pack the local player may take (theirs, or a teammate's once it is shared).
- * A pack's marker goes away while its Take prompt (or the take itself) shows: by then the pack is
- * at the player's feet, and "0 m" over it says nothing.
+ * A pack's marker goes away while its Take prompt (or the take itself) shows, or once it is within
+ * `PACK_MARKER_NEAR_M`: by then the pack is at the player's feet, and "1 m" over it says nothing.
  */
 export function statusMarkers(): MarkerEntry[] {
   const { entities, packs, localEntityId, localPlayerId, tick } = gameStore.getState();
   const { prompt, channel } = interactionStore.getState();
   const atHand = (id: number): boolean =>
     [prompt?.target, channel?.target].some((t) => t?.kind === 'PACK' && t.id === id);
+  const me = localEntityId === null ? undefined : entities[localEntityId]?.transform;
+  const nearMe = (x: number, z: number): boolean =>
+    me !== undefined && Math.hypot(x - me.x, z - me.z) < PACK_MARKER_NEAR_M;
   const out: MarkerEntry[] = [];
   for (const [key, e] of Object.entries(entities)) {
     const id = Number(key);
@@ -85,7 +94,7 @@ export function statusMarkers(): MarkerEntry[] {
   }
   for (const pack of Object.values(packs)) {
     const mine = pack.ownerId === localPlayerId;
-    if ((!mine && !pack.shared) || atHand(pack.packId)) continue;
+    if ((!mine && !pack.shared) || atHand(pack.packId) || nearMe(pack.x, pack.z)) continue;
     out.push({
       pingId: PACK_ID_BASE + pack.packId,
       playerId: pack.ownerId,

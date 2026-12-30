@@ -118,6 +118,28 @@ describe('the guide rests while your own pack waits (#397 blind review)', () => 
   });
 });
 
+describe("no pack marker at the player's feet (#397 blind review of 2ec8df25)", () => {
+  it('a pack within 2 m has no marker, whatever Use names; from 2 m on it has', async () => {
+    const { statusMarkers, PACK_MARKER_NEAR_M } =
+      await import('../src/scenes/downed/status-markers');
+    gameStore.setState({ localPlayerId: 'me' });
+    interactionStore.setState({ prompt: null, channel: null });
+    setGuidePoint(null);
+    const pack = { packId: 40, ownerId: 'me', ownerName: 'Me', x: 0, y: 0, z: 0, shared: false };
+    gameStore.setState({ packs: { 40: pack } as never });
+    const names = () => statusMarkers().map((m) => m.look?.name);
+    at(1, 0);
+    expect(names()).toEqual([]);
+    at(0.6, 1.4);
+    expect(names()).toEqual([]);
+    at(PACK_MARKER_NEAR_M + 0.01, 0);
+    expect(names()).toEqual(['Your pack']);
+    at(20, 0);
+    expect(names()).toEqual(['Your pack']);
+    gameStore.setState({ packs: {} });
+  });
+});
+
 describe('the guide points at the nearest cooler not yet searched (#393)', () => {
   it('passes over searched ones', async () => {
     const { nearestUnsearched } = await import('../src/ui/guide/guide-point');
