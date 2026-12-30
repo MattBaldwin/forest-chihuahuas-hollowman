@@ -25,6 +25,9 @@
   position: absolute;
   left: -19px;
   top: -19px;
+  /* 38 px across with its border (#397 blind review of 2ec8df25: with the border outside, the
+   * disc was 42 px and sat 2 px right of and below its stem and its arrow). */
+  box-sizing: border-box;
   width: 38px;
   height: 38px;
   border-radius: 50%;
@@ -207,9 +210,10 @@
   visibility: hidden;
 }
 
-/* Over the disc, so the chevron and the point's base show on it. */
+/* Over the disc, so the shaft and the point's base show on it; one shadow round both. */
 .marker[data-edge='true'][data-ping-type='status.guide'] .arrow {
   z-index: 1;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 85%));
 }
 
 .marker[data-edge='true'][data-ping-type='status.guide'] .arrow::before {
@@ -218,7 +222,8 @@
   border-left-width: 17px;
   border-top-width: 10px;
   border-bottom-width: 10px;
-  filter: drop-shadow(0 0 2px rgb(0 0 0 / 85%));
+  /* One shadow for shaft and point together, on the arrow (below): each its own showed a seam. */
+  filter: none;
 }
 
 .marker[data-edge='true'][data-ping-type='status.guide'] .arrow::after {
@@ -231,7 +236,6 @@
   margin-top: -2.5px;
   border-radius: 2px 0 0 2px;
   background: var(--ping-color);
-  filter: drop-shadow(0 0 2px rgb(0 0 0 / 70%));
 }
 
 /* 10 px clear of the disc and its arrow (`EDGE_LABEL_OFFSET`; #397 blind review, rule 6). */
