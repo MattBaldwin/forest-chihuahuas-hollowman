@@ -326,6 +326,22 @@
   display: none;
 }
 
+/* #397 rule 1: an off-screen teammate's edge disc says how far, under the disc, the distance
+   only (who and how long are in the rows at the top). */
+.marker[data-layout='ring'][data-edge='true'][data-far='true'] .label {
+  display: flex;
+  top: 24px;
+  bottom: auto;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.marker[data-layout='ring'][data-edge='true'][data-far='true'] .name {
+  display: none;
+}
+
 .marker[data-layout='ring'] .stem {
   top: 22px;
   background: var(--ping-color);

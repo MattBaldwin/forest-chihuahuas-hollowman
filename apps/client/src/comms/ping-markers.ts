@@ -51,6 +51,10 @@ export const EDGE_LABEL_OFFSET = 29;
 const LABEL_SCALE_MAX = 1.1;
 /** The smallest (a far marker): its label then stands nearer its disc. */
 const LABEL_SCALE_MIN = 0.82;
+/** The distance under an off-screen teammate's edge disc: its half width and height, CSS px. */
+const EDGE_DISTANCE_HALF_W = 26;
+const EDGE_DISTANCE_H = 18;
+
 /** Screen-edge inset for markers that are off screen, CSS px. */
 const EDGE = 44;
 /** The badge floats this far above the ground point, metres. */
@@ -338,11 +342,14 @@ export function slideAlongEdge(
   rect: ScreenBox,
   boxes: readonly ScreenBox[],
   label?: (cx: number, cy: number) => ScreenBox,
+  ok?: (cx: number, cy: number) => boolean,
 ): { x: number; y: number } {
   const over = (a: ScreenBox, b: ScreenBox) =>
     a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
   // The disc, and its label when given (#393: a label under the disc slid behind Light and Jump).
+  // A spot `ok` turns down counts as covered (#397 rule 1: never where the arrow points inward).
   const covers = (cx: number, cy: number) => {
+    if (ok && !ok(cx, cy)) return true;
     const d = { left: cx - half, right: cx + half, top: cy - half, bottom: cy + half };
     const l = label?.(cx, cy);
     return boxes.some((b) => over(d, b) || (l !== undefined && over(l, b)));
@@ -382,6 +389,8 @@ export interface EdgeTry {
   half: number;
   boxes: readonly ScreenBox[];
   label?: (cx: number, cy: number) => ScreenBox;
+  /** Spots this try may take (all when absent). */
+  ok?: (cx: number, cy: number) => boolean;
 }
 
 /**
@@ -397,13 +406,58 @@ export function slideOff(x: number, y: number, rect: ScreenBox, tries: readonly 
     a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
   let spot = { x, y };
   for (const t of tries) {
-    spot = slideAlongEdge(x, y, t.half, rect, t.boxes, t.label);
+    spot = slideAlongEdge(x, y, t.half, rect, t.boxes, t.label, t.ok);
     const d = disc(spot.x, spot.y, t.half);
     const l = t.label?.(spot.x, spot.y);
+    if (t.ok && !t.ok(spot.x, spot.y)) continue;
     if (!t.boxes.some((b) => over(d, b) || (l !== undefined && over(l, b)))) return spot;
   }
   return spot;
 }
+
+/**
+ * The outward normal of the side of `rect` nearest (x, y): the way off the screen from a disc
+ * on the edge's line there (#397 rule 1).
+ */
+export function edgeNormal(rect: ScreenBox, x: number, y: number): { x: number; y: number } {
+  const sides = [
+    { d: Math.abs(y - rect.top), n: { x: 0, y: -1 } },
+    { d: Math.abs(x - rect.right), n: { x: 1, y: 0 } },
+    { d: Math.abs(y - rect.bottom), n: { x: 0, y: 1 } },
+    { d: Math.abs(x - rect.left), n: { x: -1, y: 0 } },
+  ];
+  return sides.reduce((a, b) => (b.d < a.d ? b : a)).n;
+}
+
+/** How far an arrow at `angle` must point out of its side, as the cosine (#397 rule 1). */
+export const EDGE_ARROW_OUT_MIN = 0.2;
+
+/**
+ * Whether a disc at (x, y) on the edge's line `rect` with its arrow at `angle` points out of the
+ * screen through the side it is on (#397 rule 1: a disc on the left edge pointing right read as
+ * "here", not "over there").
+ */
+export function arrowOutward(rect: ScreenBox, x: number, y: number, angle: number): boolean {
+  const ax = Math.cos(angle);
+  const ay = Math.sin(angle);
+  const n = edgeNormal(rect, x, y);
+  if (ax * n.x + ay * n.y >= EDGE_ARROW_OUT_MIN) return true;
+  // In a corner, out of either side that meets there does (a disc in the top right corner
+  // pointing down and right, at something off the right side).
+  const sides = [
+    { d: Math.abs(y - rect.top), n: { x: 0, y: -1 } },
+    { d: Math.abs(x - rect.right), n: { x: 1, y: 0 } },
+    { d: Math.abs(y - rect.bottom), n: { x: 0, y: 1 } },
+    { d: Math.abs(x - rect.left), n: { x: -1, y: 0 } },
+  ];
+  return sides.some((s) => s.d <= EDGE_CORNER && ax * s.n.x + ay * s.n.y >= EDGE_ARROW_OUT_MIN);
+}
+
+/** The least an arrow may point out of its side when no outward spot is free: along it. */
+export const EDGE_ARROW_ALONG_MIN = -0.15;
+
+/** How near a corner an edge disc counts as on both sides that meet there, CSS px. */
+export const EDGE_CORNER = 24;
 
 interface Marker {
   root: HTMLDivElement;
@@ -1091,7 +1145,20 @@ export class PingMarkerLayer {
       delete m.root.dataset.ground;
     }
     if (mode === 'edge')
-      this.placeEdgeDisc(m, ping, body, camera, controls, placed, width, height, people, chest);
+      this.placeEdgeDisc(
+        m,
+        ping,
+        body,
+        camera,
+        controls,
+        placed,
+        width,
+        height,
+        people,
+        chest,
+        metres,
+      );
+    if (mode !== 'edge' && m.root.dataset.far === 'true') m.root.dataset.far = 'false';
     if (m.mode !== mode) {
       m.mode = mode;
       m.root.dataset.mode = mode;
@@ -1284,6 +1351,7 @@ export class PingMarkerLayer {
     height: number,
     people: readonly ScreenBox[] = [],
     chest: Vec3 | null = null,
+    metres = -1,
   ): void {
     const edge = this.edgeLine(width, height);
     // With part of the body in the frame, aimed at the middle of that part (#397 blind review, 15
@@ -1312,10 +1380,43 @@ export class PingMarkerLayer {
       c.x <= width - inset.right &&
       c.y >= inset.top &&
       c.y <= height - inset.bottom;
+    // Cut off at the frame's side, aimed at the part in view; wholly off the frame, at the
+    // body (#397 rule 1: then the disc keeps to the edge its arrow points out of).
     const aim = chestIn
       ? { x: c.x, y: c.y, behind: false }
       : aimPoint(camera, ping, inFrame ? seenPart : body, width, height);
     const spot = toEdge(aim.x, aim.y, aim.behind, edge);
+    // Off the frame (#397 rule 1): on the edge its arrow points out of, the arrow on the true
+    // bearing, and the slide keeps to spots where that bearing still points out of their side.
+    const off =
+      aim.behind ||
+      aim.x < inset.left ||
+      aim.x > width - inset.right ||
+      aim.y < inset.top ||
+      aim.y > height - inset.bottom;
+    // In front but off the frame: only spots from which the arrow, aimed at the body, points out
+    // of their side. Behind the camera any side does: its arrow points out of that side and down.
+    const ok = !off
+      ? undefined
+      : aim.behind
+        ? (x: number, y: number) => arrowOutward(edge, x, y, spot.angle)
+        : (x: number, y: number) => arrowOutward(edge, x, y, Math.atan2(aim.y - y, aim.x - x));
+    const along =
+      off && !aim.behind
+        ? (x: number, y: number) => {
+            const n = edgeNormal(edge, x, y);
+            const t = Math.atan2(aim.y - y, aim.x - x);
+            return Math.cos(t) * n.x + Math.sin(t) * n.y >= EDGE_ARROW_ALONG_MIN;
+          }
+        : undefined;
+    const under = off
+      ? (x: number, y: number): ScreenBox => ({
+          left: x - EDGE_DISTANCE_HALF_W,
+          right: x + EDGE_DISTANCE_HALF_W,
+          top: y + RING_RADIUS,
+          bottom: y + RING_RADIUS + EDGE_DISTANCE_H,
+        })
+      : undefined;
     const cards = this.cardClear();
     const bare = controls.filter((b) => !cards.some((c) => sameBox(c, b)));
     const keepOff = [
@@ -1327,14 +1428,36 @@ export class PingMarkerLayer {
     // spot is clear of everything, the room round the controls, the cards and the other discs
     // give way first, then the pulse; the controls never.
     const slid = slideOff(spot.x, spot.y, edge, [
-      { half: RING_PULSE_RADIUS, boxes: keepOff },
-      { half: RING_PULSE_RADIUS, boxes: [...bare.map((b) => grow(b, RING_EDGE_CLEAR)), ...people] },
-      { half: RING_PULSE_RADIUS, boxes: [...bare, ...people] },
-      { half: RING_RADIUS, boxes: [...bare, ...people] },
-      { half: RING_RADIUS, boxes: bare },
+      { half: RING_PULSE_RADIUS, boxes: keepOff, label: under, ok },
+      {
+        half: RING_PULSE_RADIUS,
+        boxes: [...bare.map((b) => grow(b, RING_EDGE_CLEAR)), ...people, ...placed],
+        label: under,
+        ok,
+      },
+      { half: RING_PULSE_RADIUS, boxes: [...bare, ...people, ...placed], label: under, ok },
+      { half: RING_RADIUS, boxes: [...bare, ...people, ...placed], ok },
+      { half: RING_RADIUS, boxes: [...bare, ...placed], ok },
+      // Two teammates the same way with one free spot on that edge (sideways, the right edge is
+      // mostly buttons): the second may point along its edge rather than share the disc.
+      { half: RING_RADIUS, boxes: [...bare, ...placed], ok: along },
+      { half: RING_RADIUS, boxes: bare, ok },
     ]);
     placed.push(disc(slid.x, slid.y, RING_RADIUS));
-    const angle = Math.atan2(aim.y - slid.y, aim.x - slid.x);
+    if (under) placed.push(under(slid.x, slid.y));
+    // Behind the camera, the bearing itself: down, toward the side the body is on.
+    const angle = aim.behind ? spot.angle : Math.atan2(aim.y - slid.y, aim.x - slid.x);
+    // The distance under it, off the frame only (in view, the body itself says where).
+    const far = off && metres >= 0;
+    const farState = far ? 'true' : 'false';
+    if (m.root.dataset.far !== farState) m.root.dataset.far = farState;
+    if (far) {
+      const key = Math.round(metres);
+      if (key !== m.shownMetres) {
+        m.shownMetres = key;
+        m.distance.textContent = `${key} m`;
+      }
+    }
     m.side = 0;
     m.lift = 0;
     m.liftTo = 0;

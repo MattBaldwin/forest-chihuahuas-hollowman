@@ -1,6 +1,7 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  arrowOutward,
   BODY_HALF,
   BODY_HEIGHT,
   bodyBox,
@@ -296,7 +297,33 @@ describe('a downed teammate marker (#296 round 12)', () => {
             right: pulse.right + RING_EDGE_CLEAR - 0.5,
             bottom: pulse.bottom + RING_EDGE_CLEAR - 0.5,
           };
-          for (const c of phone.controls) expect(overlap(room, c), `${where} room`).toBe(false);
+          // #397 rule 1: the room gives way only where no spot on the edge's line keeps it with
+          // the arrow, aimed at the body, pointing out of its side.
+          if (phone.controls.some((c) => overlap(room, c))) {
+            const t = screen(camera, phone.w, phone.h, mate.x + 0.3, BODY_HEIGHT / 2, mate.z);
+            const line = { left: 44, top: 44, right: phone.w - 44, bottom: phone.h - 44 };
+            const roomy = (x: number, y: number) => {
+              const r = RING_PULSE_RADIUS + RING_EDGE_CLEAR - 0.5;
+              const box = { left: x - r, top: y - r, right: x + r, bottom: y + r };
+              return !phone.controls.some((c) => overlap(box, c));
+            };
+            const spots: { x: number; y: number }[] = [];
+            for (let x = line.left; x <= line.right; x += 2)
+              spots.push({ x, y: line.top }, { x, y: line.bottom });
+            for (let y = line.top; y <= line.bottom; y += 2)
+              spots.push({ x: line.left, y }, { x: line.right, y });
+            const better = spots.some(
+              (p) =>
+                roomy(p.x, p.y) &&
+                arrowOutward(
+                  line,
+                  p.x,
+                  p.y,
+                  t.front ? Math.atan2(t.y - p.y, t.x - p.x) : arrowAngle(m),
+                ),
+            );
+            expect(better, `${where} room`).toBe(false);
+          }
           const angle = arrowAngle(m);
           // The body as drawn: round its chest, the scene's anchor (#397 point A).
           const centre = screen(camera, phone.w, phone.h, mate.x + 0.3, BODY_HEIGHT / 2, mate.z);
