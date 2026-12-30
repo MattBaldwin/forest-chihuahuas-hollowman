@@ -1,9 +1,9 @@
 import { goTo, withinLeash, type AiState, type AiView, type Brain } from '../brain';
 
 /**
- * A crew member (#465) keeps beside its leader: at its own place round them (behind and to a side,
- * out of their way), within `follow.radius`. Further than that it walks back, and runs once further
- * than `follow.runBeyond`; near enough, it stands and watches what its leader watches. A foe its
+ * A crew member (#465) keeps beside its leader: at its own place round them (`placeBy`). Away from
+ * it, it walks there, and runs once further than `follow.runBeyond` from its leader; at its place
+ * (near enough, and within `follow.radius` of them), it stands and watches what its leader watches. A foe its
  * role takes on (`crewTarget`) it goes for.
  */
 export const follow: AiState = {
@@ -27,7 +27,8 @@ export const follow: AiState = {
     }
     const gap = Math.hypot(lead.x - me.x, lead.z - me.z);
     const place = placeBy(lead, v.yaw(b.leader as number), f);
-    if (gap <= f.radius && !(b.goal && b.pace !== 'STOP')) {
+    const settled = Math.hypot(place.x - me.x, place.z - me.z) <= f.radius * PLACE_SLACK;
+    if (gap <= f.radius && settled && !(b.goal && b.pace !== 'STOP')) {
       goTo(b, null, 'STOP');
       b.face = null;
       return undefined;
@@ -41,6 +42,9 @@ export const follow: AiState = {
     return undefined;
   },
 };
+
+/** How near its place a member stands still, as a share of the follow radius (0.6 m at 2.5 m). */
+const PLACE_SLACK = 0.24;
 
 /** Where a member stands round its leader: `slot` radians from behind them, at 0.6 of the radius. */
 export function placeBy(

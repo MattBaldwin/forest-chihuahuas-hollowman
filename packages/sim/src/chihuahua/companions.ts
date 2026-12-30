@@ -106,8 +106,18 @@ export interface Companions {
   sync(tick: number): SimEvent;
 }
 
-/** Their places round their owner, radians from straight behind: behind, then either side. */
+/**
+ * Where a body comes out or is placed back round its owner, radians from straight behind: out of
+ * their view, behind, then either side.
+ */
 export const CREW_SLOTS = [0, 0.75, -0.75, 1.5] as const;
+
+/**
+ * Where each member stands round its owner as it follows (#465), radians from straight behind: the
+ * first two a little ahead on either side, the next two beside them. Where a phone held upright
+ * shows them, above the thumbs' buttons; never between the camera and its owner.
+ */
+export const CREW_PLACES = [2.4, -2.4, 1.6, -1.6] as const;
 
 /**
  * The first clear spot `radius` behind its owner, by the slot, then the slots beside it: out of
@@ -199,7 +209,7 @@ export function createCompanions(deps: CompanionDeps): Companions {
   const followFor = (rules: InWorldRules, index: number, type: ChihuahuaDef): CrewFollow => ({
     radius: rules.followRadius,
     runBeyond: rules.runBeyond,
-    slot: slotOf(index),
+    slot: CREW_PLACES[index % CREW_PLACES.length] as number,
     tactic: rules.roles[type.role],
   });
 

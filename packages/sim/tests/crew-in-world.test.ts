@@ -324,6 +324,30 @@ describe('following (#465)', () => {
     }
   });
 
+  it('stands where an upright screen shows it: two of four beside or ahead, none behind them', () => {
+    const r = room({
+      a: ['chihuahua.standard', 'chihuahua.mohawk', 'chihuahua.puddle', 'chihuahua.moss'],
+    });
+    // Facing yaw 0 looks along −z: behind them (towards the camera) is +z.
+    const shown = () => {
+      const o = r.at('a');
+      const spots = r.bodies('a').map((b) => r.where(b.eid)!);
+      const besideOrAhead = spots.filter((p) => p.z - o.z <= 0.3).length;
+      const inTheWay = spots.filter((p) => p.z - o.z > 0.3 && Math.abs(p.x - o.x) < 0.6).length;
+      return { besideOrAhead, inTheWay };
+    };
+    r.run(ticks(4));
+    expect(shown().besideOrAhead).toBeGreaterThanOrEqual(2);
+    expect(shown().inTheWay).toBe(0);
+    // A walk forward, then a stop: they come up beside and ahead again, not trailing behind.
+    r.moves.a = { moveX: 0, moveY: 1, yaw: 0 };
+    r.run(ticks(4));
+    r.moves.a = { moveX: 0, moveY: 0, yaw: 0 };
+    r.run(ticks(4));
+    expect(shown().besideOrAhead).toBeGreaterThanOrEqual(2);
+    expect(shown().inTheWay).toBe(0);
+  });
+
   it('left far behind, it is placed back beside its owner, behind them', () => {
     const r = room({ a: ['chihuahua.standard'] });
     r.run(2);

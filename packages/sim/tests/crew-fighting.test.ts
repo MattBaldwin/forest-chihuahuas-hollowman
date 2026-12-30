@@ -1,6 +1,7 @@
 import { ChihuahuaType, SessionPresetType, loadGameContent } from '@fch/content';
 import { SERVER_TICK_HZ, type Intent, type SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_AI } from '../src/ai/config';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim, type SimOptions } from '../src/sim';
 import type { PlayerStartState } from '../src/start/start-state';
@@ -111,8 +112,9 @@ describe('fighting beside its owner (#465)', () => {
   });
 
   it('GUARDIAN: a foe near it goes for it rather than its owner (the same fight without the taunt: the owner)', () => {
-    // Counted only while the foe is within the taunt where it decided (where it stood as the tick
-    // began): further off, it may go for whoever it noticed.
+    // Counted only once the foe has looked round within the taunt: on a tick it perceives, where it
+    // stood as that tick began. Between those it keeps what it last chose, and further off it may
+    // go for whoever it noticed.
     const radius = rolesOf(CONTENT)[0]!.GUARDIAN.taunt!.radius;
     const fight = (taunt: boolean) => {
       const content = tuned((roles) => {
@@ -124,11 +126,14 @@ describe('fighting beside its owner (#465)', () => {
       const owner = r.sim.playerEntity('a');
       const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 4 }, Math.PI);
       const went = { owner: 0, member: 0 };
+      const every = DEFAULT_AI.perceptionEveryTicks;
       let near = r.apart(h, m!.eid) <= radius;
+      let heard = false;
       r.run(ticks(8), () => {
-        const decided = near;
+        const before = near;
         near = r.apart(h, m!.eid) <= radius;
-        if (!decided) return;
+        if ((r.sim.tick + h) % every === 0) heard = before;
+        if (!heard) return;
         if (r.after(h) === owner) went.owner++;
         if (r.after(h) === m!.eid) went.member++;
       });
