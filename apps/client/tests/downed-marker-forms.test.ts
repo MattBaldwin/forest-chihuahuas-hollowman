@@ -252,8 +252,9 @@ describe('a downed teammate marker (#296 round 12)', () => {
       );
       // Clear above the body, never on it.
       expect(d.y + RING_RADIUS).toBeLessThan(top);
-      // The stem reaches the body's ground point.
-      const foot = screen(camera, phone.w, phone.h, mate.x, 0, mate.z);
+      // The stem reaches the body as drawn: its chest (#397: to the ground point, close by, a
+      // stem 370 px long).
+      const foot = screen(camera, phone.w, phone.h, mate.x + 0.3, BODY_HEIGHT / 2, mate.z);
       expect(RING_RADIUS + stemOf(m)).toBeCloseTo(foot.y - d.y, 0);
       expect(Math.abs(d.x - foot.x)).toBeLessThan(1);
     });
@@ -297,16 +298,18 @@ describe('a downed teammate marker (#296 round 12)', () => {
           };
           for (const c of phone.controls) expect(overlap(room, c), `${where} room`).toBe(false);
           const angle = arrowAngle(m);
-          const centre = screen(camera, phone.w, phone.h, mate.x, BODY_HEIGHT / 2, mate.z);
+          // The body as drawn: round its chest (the scene's anchor, #397 must 3).
+          const cx = mate.x + 0.3;
+          const centre = screen(camera, phone.w, phone.h, cx, BODY_HEIGHT / 2, mate.z);
           if (centre.front) {
             // In front of the camera (off screen): the line from the disc along the arrow passes
             // within half a body width of the body's own place on screen.
-            const l = screen(camera, phone.w, phone.h, mate.x - BODY_HALF, BODY_HEIGHT / 2, mate.z);
-            const r = screen(camera, phone.w, phone.h, mate.x + BODY_HALF, BODY_HEIGHT / 2, mate.z);
+            const l = screen(camera, phone.w, phone.h, cx - BODY_HALF, BODY_HEIGHT / 2, mate.z);
+            const r = screen(camera, phone.w, phone.h, cx + BODY_HALF, BODY_HEIGHT / 2, mate.z);
             const halfWidth = Math.max(4, Math.abs(r.x - l.x) / 2);
             // Cut off at the frame's side with part of it in the frame, it is aimed at that part
             // (#397 blind review, 15 by the fire): the middle of what is in the frame.
-            const box = bodyBox(camera, { x: mate.x, y: 0, z: mate.z }, phone.w, phone.h);
+            const box = bodyBox(camera, { x: cx, y: 0, z: mate.z }, phone.w, phone.h);
             let [tx, ty] = [centre.x, centre.y];
             if (box) {
               const [mx, my] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
@@ -324,6 +327,9 @@ describe('a downed teammate marker (#296 round 12)', () => {
             const vy = ty - d.y;
             const along = vx * Math.cos(angle) + vy * Math.sin(angle);
             const across = Math.abs(-vx * Math.sin(angle) + vy * Math.cos(angle));
+            // With the body's middle under the disc itself (cut off at the side), there is no
+            // way for the arrow to point: the disc is on the body.
+            if (Math.hypot(vx, vy) <= RING_RADIUS) continue;
             expect(along, `${where} the arrow points toward the body`).toBeGreaterThan(0);
             expect(across, `${where} off the line by`).toBeLessThanOrEqual(halfWidth);
             // A disc slid along the edge (off the controls) aims from its new spot.
@@ -382,7 +388,7 @@ describe('a downed teammate marker (#296 round 12)', () => {
       const { layer, camera, marker } = setup(phone, [mate]);
       const player = { x: 0, y: 0, z: 0 };
       aim(camera, player, 0);
-      const c = screen(camera, phone.w, phone.h, mate.x, BODY_HEIGHT / 2, mate.z);
+      const c = screen(camera, phone.w, phone.h, mate.x + 0.3, BODY_HEIGHT / 2, mate.z);
       layer.edgeClear = () => [
         ...phone.controls,
         { left: c.x - 80, top: c.y - 60, right: c.x + 80, bottom: c.y + 60 },
@@ -452,13 +458,42 @@ describe('a downed teammate marker (#296 round 12)', () => {
     const half = Math.max(18, (feet.y - head.y) * 0.3);
     const d = xy(m);
     expect(d.x - RING_RADIUS >= feet.x + half || d.x + RING_RADIUS <= feet.x - half).toBe(true);
+    // Aimed at the body as drawn: its chest (the scene's anchor), not the ground point (#397
+    // must 3, by the fire: aimed at the ground point, the arrow pointed away from the body).
     const a = arrowAngle(m);
-    const want = Math.atan2(foot.y - d.y, foot.x - d.x);
+    const chest = screen(camera, phone.w, phone.h, mate.x + 0.3, BODY_HEIGHT / 2, mate.z);
+    const want = Math.atan2(chest.y - d.y, chest.x - d.x);
     expect(Math.abs(Math.atan2(Math.sin(a - want), Math.cos(a - want)))).toBeLessThan(0.01);
     // A Hollowed behind the body (farther than it) changes nothing: the stem again.
     layer.standing = () => [{ x: 0, y: 0, z: -60 }];
     layer.update(camera, player, 32, phone.w, phone.h);
     expect(marker(15).dataset.behind).toBeUndefined();
+  });
+
+  it('never draws a stem longer than the lift over the body, close by (#397: 370 px upright)', () => {
+    for (const phone of [PHONES.portrait, PHONES.landscape]) {
+      const mate = { id: 16, x: 0, z: -4, ring: 1 };
+      const { layer, camera, marker } = setup(phone, [mate]);
+      const player = { x: 0, y: 0, z: 0 };
+      aim(camera, player, 0);
+      let stems = 0;
+      let longest = 0;
+      for (let metres = 3.2; metres <= 9; metres += 0.2) {
+        for (let deg = -30; deg <= 30; deg += 5) {
+          const a = (deg * Math.PI) / 180;
+          mate.x = Math.sin(a) * metres;
+          mate.z = -Math.cos(a) * metres;
+          layer.update(camera, player, stems * 16, phone.w, phone.h);
+          const m = marker(16);
+          if (m.dataset.mode !== 'stem' || m.dataset.behind === 'true') continue;
+          stems++;
+          longest = Math.max(longest, stemOf(m));
+        }
+      }
+      expect(stems, `${phone.w}: the stem form was drawn`).toBeGreaterThan(20);
+      // The spec's bound (downed-marker.spec): a short stem over the body, 120 px more at most.
+      expect(longest, `${phone.w}: the longest stem`).toBeLessThanOrEqual(300);
+    }
   });
 
   it('reads its time as minutes and seconds', () => {

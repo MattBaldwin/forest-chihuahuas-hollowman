@@ -988,7 +988,11 @@ export class PingMarkerLayer {
       bottom: height - inset.bottom,
     };
     const controls = this.edgeClear();
-    const body = bodyBox(camera, ping, width, height);
+    // Where the body is drawn: round its chest (the scene's anchor), else its ground point (#397
+    // must 3, by the fire: the box round the ground point lay half a metre off the drawn body,
+    // over the fire, and the arrow aimed there, away from the body beside it).
+    const chest = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? null;
+    const body = bodyBox(camera, chest ?? ping, width, height);
     let mode = ringMode(metres, body, view, controls, m.mode === 'ground');
     if (mode === 'ground' && ping.entityId !== null && !this.seen(ping.entityId)) mode = 'stem';
     // Close by but cut off at the frame's side (#397 blind review, rule 5: a teammate 1 m away,
@@ -1003,8 +1007,26 @@ export class PingMarkerLayer {
     const me = player ? this.playerBox(camera, player, width, height) : null;
     const opacity = nearFade(ping.pingType, metres < 0 ? -1 : metres, true).toFixed(3);
     m.root.style.opacity = opacity;
+    // Every character standing (#397 must 3: a rescue disc stood on a Hollowed by LIGHT, its
+    // point on the Hollowed's chest, as if that one were down). No disc stands on one.
+    const people = this.peopleBoxes(camera, width, height);
     if (mode === 'stem' && body) {
-      if (!this.placeStem(m, ping, body, me, controls, placed, camera, now, width, height)) {
+      if (
+        !this.placeStem(
+          m,
+          ping,
+          body,
+          me,
+          controls,
+          placed,
+          camera,
+          now,
+          width,
+          height,
+          chest,
+          people,
+        )
+      ) {
         mode = 'edge';
       }
     }
@@ -1043,7 +1065,8 @@ export class PingMarkerLayer {
       m.groundLook = null;
       delete m.root.dataset.ground;
     }
-    if (mode === 'edge') this.placeEdgeDisc(m, ping, body, camera, controls, placed, width, height);
+    if (mode === 'edge')
+      this.placeEdgeDisc(m, ping, body, camera, controls, placed, width, height, people, chest);
     if (m.mode !== mode) {
       m.mode = mode;
       m.root.dataset.mode = mode;
@@ -1066,10 +1089,16 @@ export class PingMarkerLayer {
     now: number,
     width: number,
     height: number,
+    chest: Vec3 | null = null,
+    people: readonly ScreenBox[] = [],
   ): boolean {
+    // The foot on the body as drawn: its chest (the scene's anchor), else its ground point (#397:
+    // ended at the ground point under a disc above the box's far corners, a stem 370 px long
+    // close by, upright).
+    const c = this.chestOnScreen(camera, chest, width, height);
     ground.set(ping.x, ping.y, ping.z).project(camera);
-    const fx = (ground.x + 1) * 0.5 * width;
-    const fy = (1 - ground.y) * 0.5 * height;
+    const fx = c ? c.x : (ground.x + 1) * 0.5 * width;
+    const fy = c ? c.y : (1 - ground.y) * 0.5 * height;
     // #296 round 11: the foot never lands on the local player. Round 12 blind review: moved
     // aside, it stood on empty ground and named nothing. With the teammate behind the player,
     // the disc stands beside the player instead, with no stem or foot, its arrow aimed at where
@@ -1082,13 +1111,13 @@ export class PingMarkerLayer {
       me && covers(me) ? me : this.standingBoxes(camera, ping, width, height).find(covers);
     if (hider) {
       if (m.side === 0) m.side = fx < (hider.left + hider.right) / 2 ? -1 : 1;
-      return this.placeBehind(m, fx, fy, hider, controls, placed, width, height);
+      return this.placeBehind(m, fx, fy, fy, hider, controls, placed, width, height, people);
     }
     m.side = 0;
     this.setBehind(m, false);
     // The disc starts clear above the body (never on it), then rises clear of everything else.
     const base = Math.min(fy, body.top) - LIFT_GAP - RING_RADIUS - RING_STEM_MIN;
-    const keepOff = [...controls, body, ...(me ? [me] : []), ...placed];
+    const keepOff = [...controls, body, ...(me ? [me] : []), ...placed, ...people];
     const was = m.liftTo > 0;
     const need = liftClear(
       fx,
@@ -1124,17 +1153,19 @@ export class PingMarkerLayer {
    */
   private placeBehind(
     m: Marker,
-    fx: number,
+    ax: number,
+    ay: number,
     fy: number,
     me: ScreenBox,
     controls: readonly ScreenBox[],
     placed: ScreenBox[],
     width: number,
     height: number,
+    people: readonly ScreenBox[] = [],
   ): boolean {
     const x = m.side < 0 ? me.left - FOOT_CLEAR - RING_RADIUS : me.right + FOOT_CLEAR + RING_RADIUS;
     const y0 = Math.min(fy, me.bottom - RING_RADIUS);
-    const keepOff = [...controls, me, ...placed];
+    const keepOff = [...controls, me, ...placed, ...people];
     const need = liftClear(x, y0, RING_RADIUS, keepOff, LIFT_GAP, RING_LIFT_MAX);
     const edge = this.edgeLine(width, height);
     const y = y0 - need;
@@ -1146,7 +1177,7 @@ export class PingMarkerLayer {
     this.showEdge(m, true);
     this.setBehind(m, true);
     m.root.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-    m.arrow.style.transform = `rotate(${Math.atan2(fy - y, fx - x).toFixed(3)}rad)`;
+    m.arrow.style.transform = `rotate(${Math.atan2(ay - y, ax - x).toFixed(3)}rad)`;
     return true;
   }
 
@@ -1170,6 +1201,8 @@ export class PingMarkerLayer {
     placed: ScreenBox[],
     width: number,
     height: number,
+    people: readonly ScreenBox[] = [],
+    chest: Vec3 | null = null,
   ): void {
     const edge = this.edgeLine(width, height);
     // With part of the body in the frame, aimed at the middle of that part (#397 blind review, 15
@@ -1188,21 +1221,35 @@ export class PingMarkerLayer {
       cx < inset.left || cx > width - inset.right || cy < inset.top || cy > height - inset.bottom;
     const inFrame =
       middleOut && seenPart && seenPart.right > seenPart.left && seenPart.bottom > seenPart.top;
-    const aim = aimPoint(camera, ping, inFrame ? seenPart : body, width, height);
+    // With the chest in the frame, at the chest as drawn (#397 must 3, by the fire 1 m away: the
+    // middle of the body's box, skewed by the near corners, lay left of the drawn body, and the
+    // tip pointed at the fire).
+    const c = this.chestOnScreen(camera, chest, width, height);
+    const chestIn =
+      c !== null &&
+      c.x >= inset.left &&
+      c.x <= width - inset.right &&
+      c.y >= inset.top &&
+      c.y <= height - inset.bottom;
+    const aim = chestIn
+      ? { x: c.x, y: c.y, behind: false }
+      : aimPoint(camera, ping, inFrame ? seenPart : body, width, height);
     const spot = toEdge(aim.x, aim.y, aim.behind, edge);
     const cards = this.cardClear();
     const bare = controls.filter((b) => !cards.some((c) => sameBox(c, b)));
     const keepOff = [
       ...controls.map((b) => (cards.some((c) => sameBox(c, b)) ? b : grow(b, RING_EDGE_CLEAR))),
       ...placed.map((p) => grow(p, DISC_SPACING / 2 - RING_RADIUS)),
+      ...people,
     ];
     // Whatever the camera does, the disc never sits on a control (#397, playable 7): when no
     // spot is clear of everything, the room round the controls, the cards and the other discs
     // give way first, then the pulse; the controls never.
     const slid = slideOff(spot.x, spot.y, edge, [
       { half: RING_PULSE_RADIUS, boxes: keepOff },
-      { half: RING_PULSE_RADIUS, boxes: bare.map((b) => grow(b, RING_EDGE_CLEAR)) },
-      { half: RING_PULSE_RADIUS, boxes: bare },
+      { half: RING_PULSE_RADIUS, boxes: [...bare.map((b) => grow(b, RING_EDGE_CLEAR)), ...people] },
+      { half: RING_PULSE_RADIUS, boxes: [...bare, ...people] },
+      { half: RING_RADIUS, boxes: [...bare, ...people] },
       { half: RING_RADIUS, boxes: bare },
     ]);
     placed.push(disc(slid.x, slid.y, RING_RADIUS));
@@ -1243,6 +1290,29 @@ export class PingMarkerLayer {
       if (b) out.push(b);
     }
     return out;
+  }
+
+  /** The boxes of every character standing (`standing`), near or far: no disc stands on one. */
+  private peopleBoxes(camera: Camera, width: number, height: number): ScreenBox[] {
+    const out: ScreenBox[] = [];
+    for (const c of this.standing()) {
+      const b = this.playerBox(camera, c, width, height);
+      if (b) out.push(b);
+    }
+    return out;
+  }
+
+  /** Where a body's chest is drawn, CSS px; null when there is none or it is behind the camera. */
+  private chestOnScreen(
+    camera: Camera,
+    chest: Vec3 | null,
+    width: number,
+    height: number,
+  ): { x: number; y: number } | null {
+    if (!chest) return null;
+    ground.set(chest.x, chest.y + BODY_HEIGHT / 2, chest.z).project(camera);
+    if (ground.z > 1) return null;
+    return { x: (ground.x + 1) * 0.5 * width, y: (1 - ground.y) * 0.5 * height };
   }
 
   private playerBox(camera: Camera, player: Vec3, width: number, height: number): ScreenBox | null {
