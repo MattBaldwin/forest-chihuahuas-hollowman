@@ -43,6 +43,9 @@ const FIRELIT = /* glsl */ `
   vec2 ltFromHearth = vLtWorld.xz - ltHearth.xz;
   float ltFromFire = max( length( ltFromHearth ), 1e-3 );
   float ltDusky = ( 1.0 - smoothstep( 0.4, 0.75, ltDay ) ) * ( 1.0 - smoothstep( 3.0, 7.0, ltFromFire ) );
+  // A step or two from the fire the earth is no longer its colour: orange all the way, the path would
+  // shine out of a blue wood.
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.6, 0.76, 0.95 ), ( 1.0 - smoothstep( 0.3, 0.8, ltDay ) ) * smoothstep( 0.8, 3.6, ltFromFire ) * ( 1.0 - smoothstep( 8.0, 13.0, ltFromFire ) ) );
   if ( ltDusky > 0.0 ) {
     vec2 ltBody = ltWho.xz - ltHearth.xz;
     // How far behind the player, seen from the fire, and how far to the side of them.
