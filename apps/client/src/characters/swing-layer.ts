@@ -82,6 +82,11 @@ const LUNGE_MOST = 1.1;
 const CATCH_UP = 1.6;
 /** ... and in a strike already known to land: what the blow does waits for it. */
 const STRIKE_UP = 1.3;
+/**
+ * Nor is a blow at nobody at its end sooner than this (s): a punch's fist was out in one picture
+ * (#393).
+ */
+const SEEN_OUT = 0.2;
 /** One made to wait for whoever came into it late gives so much of that back a second, once it lands (s). */
 const MAKES_UP = 0.5;
 /**
@@ -774,7 +779,7 @@ export class SwingLayer {
     if (now || this.time < this.loaded) {
       const { loaded } = this;
       this.late = t?.late ?? 0;
-      this.after = (t ? t.after : 0) + this.late;
+      this.after = (t ? t.after : this.unhurried) + this.late;
       // As far drawn back as it was, though the blow now lands sooner or later (the body turned): by
       // the time alone it stood still, and then leapt into the coil.
       if (!now && !this.follows) this.time *= this.loaded / loaded;
@@ -815,6 +820,13 @@ export class SwingLayer {
         turn === 0 || this.time < this.loaded ? EASY_TURN_RATE : TURN_RATE,
         dt,
       );
+  }
+
+  /** How long a blow at nobody takes past its wind-up (s): out no faster than one that lands. */
+  private get unhurried(): number {
+    // (A weapon swept round is seen all the way as it is.)
+    if (!this.strike || this.strike.arc > ACROSS) return 0;
+    return Math.max(0, Math.min(this.active, SEEN_OUT - this.windup));
   }
 
   /** So much longer it takes than it set out to, as they come into it later (s). */
