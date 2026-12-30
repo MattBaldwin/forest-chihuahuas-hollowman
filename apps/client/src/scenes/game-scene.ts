@@ -2213,7 +2213,13 @@ export function createGameScene({
         let to = 1;
         if (entity.kind === 'PLAYER') {
           if (local && !shot && !directed)
-            to = teammateOpacity(f.root.position, eye, local, meleeFor > 0);
+            to = teammateOpacity(
+              f.root.position,
+              eye,
+              local,
+              meleeFor > 0,
+              entity.combat?.action === 'DEFEATED',
+            );
         } else if (local && !shot && !directed) {
           const tall = entity.combat?.body?.height ?? PLAYER_HEIGHT;
           const chest = f.character.chestAt(chestScratch) ? chestScratch : undefined;

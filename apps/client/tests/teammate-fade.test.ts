@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   EnemyOpening,
+  FALLEN_FLOOR,
   TEAMMATE_FLOOR,
   easeOpacity,
   playerInSight,
@@ -27,6 +28,19 @@ describe('teammates in the way of the view (#310)', () => {
     expect(at(1.2, 0)).toBe(1);
     expect(at(-1, -1.5)).toBe(1);
     expect(at(0.3, -2)).toBe(1);
+  });
+  it('lying there, stay solid enough to find and revive, wherever the camera is', () => {
+    // What the downed treatment leaves of a body that can still be revived (`combat-presenter`).
+    const REVIVABLE = 0.88;
+    let least = 1;
+    for (let x = -4; x <= 4; x += 0.25)
+      for (let z = -3; z <= 5; z += 0.25)
+        for (const fight of [false, true])
+          least = Math.min(least, teammateOpacity({ x, y: 0, z }, eye, player, fight, true));
+    expect(least).toBeCloseTo(FALLEN_FLOOR, 2);
+    expect(least * REVIVABLE).toBeGreaterThanOrEqual(0.7);
+    // Under the camera a standing friend would hide everything; one on the ground is below the view.
+    expect(teammateOpacity({ x: 1.2, y: 0, z: 3 }, eye, player)).toBeLessThan(0.2);
   });
   it('come and go smoothly, and end exactly solid', () => {
     let o = 1;
