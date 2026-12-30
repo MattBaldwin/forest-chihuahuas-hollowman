@@ -838,7 +838,9 @@ export function hollow(seed: string, bark: readonly [lip: string, foot: string])
         .lerp(lip, k > 2 ? 0.9 : 0.5 + 0.5 * Math.cos(a))
         // One side of the inside catches the light, the other lies in its own shade.
         .multiplyScalar(k > 2 ? tone * (1 + 0.7 * Math.sin(a)) : tone);
-      b.vertex(V(x, y, out - x * x * 1.6), V(0, 0, 1), color, i / 6, k * 0.12);
+      // The grain runs up the trunk through all of it: laid round the hole it would run to its
+      // middle, like rays.
+      b.vertex(V(x, y, out - x * x * 1.6), V(0, 0, 1), color, x * 2 + 0.5, y * 0.7);
     }
   });
   const w = sides + 1;
