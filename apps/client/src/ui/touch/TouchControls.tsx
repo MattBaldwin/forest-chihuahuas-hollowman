@@ -301,9 +301,10 @@ export function TouchOverlay() {
     vp,
     mirror,
     home,
-    down: ctx.down === true,
+    down: ctx.down === true && ctx.downAlone === true,
   });
-  live.current = { layout, vp, mirror, home, down: ctx.down === true };
+  // No stick only down with nobody who can come (#397 rule 4, the supervisor's decision).
+  live.current = { layout, vp, mirror, home, down: ctx.down === true && ctx.downAlone === true };
 
   const controller = useMemo(
     () =>
@@ -409,7 +410,7 @@ export function TouchOverlay() {
       const takes = el && (el.dataset.visible === 'true' || el.dataset.pressHidden === 'true');
       const spec = (takes && specs.current.get(id)) || null;
       const p = local(e);
-      // Down, there is no stick (#397 rule 4): a touch off the buttons starts nothing.
+      // Down alone, there is no stick (#397 rule 4): a touch off the buttons starts nothing.
       if (!spec && live.current.down) return;
       const role = controller.down(e.pointerId, p.x, p.y, spec, spec ? id : '', e.timeStamp);
       if (role !== 'NONE') {

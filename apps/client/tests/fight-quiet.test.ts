@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FIGHT_KEEPS_FUEL, fightUse, quietInFight } from '../src/camera/fight-quiet';
+import { FIRE_LOW_SECONDS } from '@fch/content';
+import { fightUse, fireInFight, quietInFight } from '../src/camera/fight-quiet';
 
 describe('the Use prompt in a fight (#393)', () => {
   it('steps aside for a crate, a node or an item, while a foe is in fight range', () => {
@@ -26,9 +27,31 @@ describe('what Use may offer in a fight (#397 rule 3)', () => {
       expect(fightUse(at(kind)), kind).toBe(false);
     expect(fightUse(null)).toBe(false);
   });
-  it('the fire only while its fuel is kept in a fight (asked of the supervisor)', () => {
-    const feed = at('CAMPFIRE', { act: { intent: { type: 'ADD_FUEL' } } });
-    expect(fightUse(feed)).toBe(FIGHT_KEEPS_FUEL);
-    expect(fightUse(at('CAMPFIRE', { act: { refuse: 'The fire can take no more' } }))).toBe(false);
+  it('the fire by its state: FEED dying, LIGHT out, nothing burning well (decision 22:20Z)', () => {
+    const fire = at('CAMPFIRE');
+    const burn = 1;
+    // Burning well: nothing.
+    expect(fightUse(fire, { lit: true, fuel: FIRE_LOW_SECONDS * 3, burnPerSecond: burn })).toBe(
+      false,
+    );
+    expect(fireInFight({ lit: true, fuel: FIRE_LOW_SECONDS * 3, burnPerSecond: burn })).toBe(
+      'NONE',
+    );
+    // Dying: FEED.
+    expect(fightUse(fire, { lit: true, fuel: FIRE_LOW_SECONDS - 1, burnPerSecond: burn })).toBe(
+      true,
+    );
+    expect(fireInFight({ lit: true, fuel: FIRE_LOW_SECONDS - 1, burnPerSecond: burn })).toBe(
+      'FEED',
+    );
+    // Out: LIGHT.
+    expect(fightUse(fire, { lit: false, fuel: 5, burnPerSecond: burn })).toBe(true);
+    expect(fireInFight({ lit: false, fuel: 5, burnPerSecond: burn })).toBe('LIGHT');
+    // No fire known: nothing.
+    expect(fightUse(fire, null)).toBe(false);
+  });
+  it('a revive in reach wins over the dying fire', () => {
+    // The picker offers a downed teammate first; in a fight that prompt is always offered.
+    expect(fightUse(at('DOWNED_PLAYER'), { lit: true, fuel: 1, burnPerSecond: 1 })).toBe(true);
   });
 });

@@ -526,9 +526,14 @@ describe('touch layout (#219)', () => {
     expect(buttonVisible(def('attack'), { ...calm, threat: true })).toBe(true);
     expect(buttonVisible(def('block'), { ...calm, armed: true })).toBe(false);
     expect(buttonVisible(def('flashlight'), calm)).toBe(true);
-    // Down (#397 rule 4): no button at all, Light included; the card says the player waits.
+    // Down with a teammate up (#42; the supervisor's decision on #397 rule 4): they crawl, and the
+    // light stays (it helps them be found). Down alone: no button at all.
     const down = { ...calm, down: true };
-    expect(TOUCH_BUTTONS.filter((b) => buttonVisible(b, down)).map((b) => b.id)).toEqual([]);
+    expect(TOUCH_BUTTONS.filter((b) => buttonVisible(b, down)).map((b) => b.id)).toEqual([
+      'flashlight',
+    ]);
+    const alone = { ...down, downAlone: true };
+    expect(TOUCH_BUTTONS.filter((b) => buttonVisible(b, alone)).map((b) => b.id)).toEqual([]);
     expect(buttonVisible(def('jump'), calm)).toBe(true);
     expect(buttonVisible(def('crouch'), calm)).toBe(true);
   });

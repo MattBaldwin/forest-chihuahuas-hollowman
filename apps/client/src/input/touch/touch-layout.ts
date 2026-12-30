@@ -23,7 +23,8 @@ export type TouchButtonId =
  *   still fight back);
  * - THREAT: a hostile is near.
  */
-export type TouchVisibility = 'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT' | 'ON_FEET';
+export type TouchVisibility =
+  'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT' | 'ON_FEET' | 'UNLESS_DOWN_ALONE';
 
 /** A button's glyph: its own, or what Use will do (`useIcon`). */
 export type TouchIcon = TouchButtonId | 'gather' | 'search' | 'pickUp' | 'fist' | 'feed' | 'strip';
@@ -109,8 +110,8 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     label: 'Light',
     icon: 'flashlight',
     behavior: { kind: 'PRESS', action: 'flashlight' },
-    // Down there is nothing to light (#397 rule 4): the card says the player waits.
-    visibility: 'ON_FEET',
+    // Down alone there is nobody to find you (#397 rule 4); with a teammate up it stays.
+    visibility: 'UNLESS_DOWN_ALONE',
   },
 ];
 
@@ -550,6 +551,11 @@ export interface TouchContext {
   /** The local player is down (#42): they can only crawl, so jump and crouch go. */
   down?: boolean;
   /**
+   * Down with nobody who can come (#397 rule 4, the supervisor's decision): no stick and no
+   * Light. With a teammate up, both stay (crawl toward them; the light helps them find you).
+   */
+  downAlone?: boolean;
+  /**
    * The prompt is a downed teammate and no foe is within `REVIVE_CALM_RANGE` (#393): reviving may
    * keep the corner in a fight.
    */
@@ -598,6 +604,8 @@ export function buttonVisible(def: TouchButtonDef, ctx: TouchContext): boolean {
       return ctx.threat;
     case 'ON_FEET':
       return !ctx.down;
+    case 'UNLESS_DOWN_ALONE':
+      return !(ctx.down && ctx.downAlone);
   }
 }
 

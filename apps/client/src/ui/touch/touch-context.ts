@@ -180,11 +180,25 @@ export function selectDowned(s: ClientGameState): boolean {
 }
 
 /**
+ * Whether the local player is down with nobody who can come (the supervisor's decision on #397
+ * rule 4): alone in single player, or every connected player down. Then there is no stick and no
+ * Light; with a teammate still up the stick stays (crawl toward them) and so does Light.
+ */
+export function selectDownAlone(s: ClientGameState): boolean {
+  if (s.localEntityId === null) return false;
+  const down = s.entities[s.localEntityId]?.player?.downed;
+  if (!down) return false;
+  if (down.alone) return true;
+  const players = Object.values(s.entities).filter((e) => e.player?.connected);
+  return players.length > 0 && players.every((e) => e.player?.downed);
+}
+
+/**
  * Whether the prompt in reach is held back for the fight (#397 rule 3, `fightUse`): Use shows
  * neither it nor its glyph, lit or grey, and the scene draws no ring for it.
  */
 export function useFightHeld(threat: boolean): boolean {
-  const held = useInteractionState((s) => s.prompt !== null && !fightUse(s.prompt));
+  const held = useInteractionState((s) => s.prompt !== null && !fightUse(s.prompt, s.campfire));
   return threat && held;
 }
 
@@ -194,12 +208,14 @@ export function useTouchContext(): TouchContext {
   const armed = useGameState(selectArmed);
   const threat = useThreat();
   const down = useGameState(selectDowned);
+  const downAlone = useGameState(selectDownAlone);
   const reviving = useInteractionState((s) => s.prompt?.target.kind === 'DOWNED_PLAYER');
   const foeClose = useGameState((s) => {
     const me = s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform;
     return !!me && hostileWithin(me.x, me.z, REVIVE_CALM_RANGE, s.entities);
   });
-  // Down (#397 rule 4): no stick and no buttons, Light included; the card says the player waits.
+  // Down (#397 rule 4, the supervisor's decision): no fight, jump or crouch buttons. With nobody
+  // who can come, no stick and no Light either; with a teammate up, crawl toward them, lit.
   // In a fight, Use only while its thing is in the free part of the picture (#397 blind review,
   // rule 1); a downed teammate excepted (reviving is what a fight is for), and keeping the fire
   // going (by the kind of action: the supervisor, Feed with the fire behind you).
@@ -207,7 +223,7 @@ export function useTouchContext(): TouchContext {
   const fuel = useInteractionState((s) => fuelAction(s.prompt?.act));
   // #397 rule 3: in a fight only a revive and your own pack (and, asked, the fire) light Use.
   const fightHeld = useFightHeld(threat);
-  if (down) return { interact: false, armed: false, threat: false, down: true };
+  if (down) return { interact: false, armed: false, threat: false, down: true, downAlone };
   const offered = useOffered(prompt, threat, outOfView, reviving || fuel) && !fightHeld;
   return { interact: offered || channel, armed, threat, reviveCalm: reviving && !foeClose };
 }

@@ -78,7 +78,7 @@
   visibility: hidden;
 }
 
-/* Down (#397 rule 4): no stick at all; the card says the player waits. */
+/* Down with nobody who can come (#397 rule 4): no stick; the card says what happens at 0:00. */
 .stickBase[data-down='true'],
 .stickBase[data-down='true'] + .stickKnob {
   visibility: hidden;

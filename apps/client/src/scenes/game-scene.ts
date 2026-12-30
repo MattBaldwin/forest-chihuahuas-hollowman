@@ -575,7 +575,8 @@ export function createGameScene({
       );
       setPlayerBox(player);
       // #397 rule 3: no ring for what Use does not offer in a fight.
-      const offered = fightUse(interactionStore.getState().prompt);
+      const { prompt: now, campfire } = interactionStore.getState();
+      const offered = fightUse(now, campfire);
       marker?.update(inView && offered ? fightBounds : null, performance.now(), false, true);
       if (DEBUG_HANDLES) {
         promptTargetOnScreen = fightRect ? { ...fightRect } : null;
