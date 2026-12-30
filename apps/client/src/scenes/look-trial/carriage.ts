@@ -109,6 +109,8 @@ const STEP = 0.27;
 /** And how long the one it stops with takes to come down; how far out of place the other may then stay (metres). */
 const HALTS = 0.17;
 const STAYS = 0.2;
+/** Unless it goes on standing: a moment later (seconds) that one closes up too, from this far. */
+const CLOSES = { after: 0.22, from: 0.1 };
 /** The body run into something, one in the air is down sooner, the lower the sooner (seconds). */
 const DOWN = [0.1, 0.15] as const;
 /** And one of a turn: with little to make good, and with much. */
@@ -145,7 +147,9 @@ const SHUFFLES = { rise: 0.5, curl: 0.15 };
  * this (metres): at a jog a heel swings up behind, but on a body that has only just
  * come round, or stands, that is a leg kicked out into the air.
  */
-const SKIMS = 0.09;
+const SKIMS = 0.045;
+/** How level its boot is held then (0 to 1): toes down and heel up, it is still kicked out behind. */
+const LEVELS = 0.6;
 /** One breath of someone out cold (seconds). */
 const BREATH = 2.8;
 /** The least one foot passes beside the other (metres). */
@@ -207,6 +211,8 @@ export class Carriage extends Bone {
   /** Its speed a frame ago; and whether it has set its foot down since it ran into something. */
   private went = 0;
   private ran = false;
+  /** How far it is stopped in its run (0 to 1). */
+  private halted = 0;
   private held = 1;
   private sink = 0;
   private breath = 0;
@@ -601,6 +607,7 @@ export class Carriage extends Bone {
     const steady = Math.abs(this.went - speed) < 5 * dt && this.since > 0;
     this.went = speed;
     if (!stops) this.ran = false;
+    this.halted = fresh ? 0 : MathUtils.damp(this.halted, Number(stops), 25, dt);
     const runsInto = stops && !this.ran && steady && speed > 0.12;
     for (const f of feet) {
       if (fresh) f.lowers = false;
@@ -608,9 +615,13 @@ export class Carriage extends Bone {
       f.low = fresh ? 0 : MathUtils.damp(f.low, Number(f.lowers || this.scurry.on), 22, dt);
       f.flat = MathUtils.clamp(f.flat + (this.scurry.on ? 12 : -8) * span, 0, 1);
       f.over *= Math.exp(-16 * span);
-      if (!f.flat) continue;
+      const flat = Math.max(
+        f.flat,
+        f.on < 0 ? LEVELS * f.low * share * MathUtils.smoothstep(f.high, 0.03, 0.09) : 0,
+      );
+      if (!flat) continue;
       f.foot.getWorldQuaternion(was);
-      level(was, ...(f.sole as [Vector3, Vector3]), f.flat);
+      level(was, ...(f.sole as [Vector3, Vector3]), flat);
       setWorldRotation(f.foot, was);
       f.foot.updateMatrixWorld(true);
     }
@@ -1211,9 +1222,12 @@ export class Carriage extends Bone {
       knee.add(f.drawn);
       lowest = Math.min(lowest, knee.y - underfoot(knee.x, knee.z));
     }
-    if (f.on < 0 && lowest > SKIMS) {
-      const over = lowest - SKIMS;
-      const skims = (0.05 * Math.tanh(over / 0.05) - over) * f.low * share;
+    // (And run into something, it is set down where it is: held up behind, it hangs there.)
+    const most = SKIMS * (1 - this.halted);
+    if (f.on < 0 && lowest > most) {
+      const over = lowest - most;
+      const skims =
+        (0.5 * most * Math.tanh((2 * over) / Math.max(most, 1e-3)) - over) * f.low * share;
       f.drawn.y += skims;
       lowest += skims;
     }
@@ -1309,7 +1323,8 @@ export class Carriage extends Bone {
     // Walking off again, the other must stand, and its clip not be about to lift it.
     const other = f === a ? b : a;
     if (!waits && (other.on < 0 || other.high > 0.035) && !(strained && f.short > 0.12)) return;
-    if (f.on < 0 || (off(f) < (waits ? STAYS : 0.45) && !strained && !(turns && waits))) return;
+    const stays = !waits ? 0.45 : this.still > CLOSES.after ? CLOSES.from : STAYS;
+    if (f.on < 0 || (off(f) < stays && !strained && !(turns && waits))) return;
     this.lift(f, true);
     f.goal = this.heading + goal;
     f.lasts = lasts;
