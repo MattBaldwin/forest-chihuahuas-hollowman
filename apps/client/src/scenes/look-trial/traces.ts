@@ -732,8 +732,7 @@ function pack(): Trace {
   const canvas = c('#6f7a4c');
   const deep = c('#3b4430');
   const leather = c('#6b4428');
-  // It hangs on a broken stake that ends under its lid: a pole through it was all one saw by night.
-  rod(b, [V(-0.18, -0.2, -0.3), V(-0.205, 0.68, -0.33)], 0.035, WOOD, 6);
+  rod(b, [V(-0.18, -0.2, -0.3), V(-0.24, 1.45, -0.36)], 0.035, WOOD, 6);
   const from = b.count;
   // Canvas slumped back on its stake: it sags in folds, and its torn mouth stands every which way.
   const boxy = (a: number) => (Math.cos(a) ** 4 + Math.sin(a) ** 4) ** -0.2;
@@ -923,34 +922,13 @@ function pointer(
     [-0.2, h],
     [-0.12, 0.02],
   ] as const;
-  // Its grain runs along it, on the faces and over the cut edges alike.
-  const wood = (from: number, grain: readonly (readonly [number, number])[]) =>
-    grain.forEach(([x, y], i) => {
-      [b.uv[(from + i) * 2], b.uv[(from + i) * 2 + 1]] = [y, x];
-    });
   for (const z of [t, -t]) {
-    // From the notch in its end: a fan from any other corner would fill the notch.
-    const ring = z > 0 ? [shape[5], ...shape.slice(0, 5)] : [...shape].reverse();
-    const from = b.count;
-    facet(
-      b,
-      ring.map(([x, y]) => p(x, y, z)),
-      k,
-    );
-    wood(from, ring);
+    const ring = shape.map(([x, y]) => p(x, y, z));
+    facet(b, z > 0 ? ring : ring.reverse(), k);
   }
   shape.forEach(([x, y], i) => {
     const [u, v] = shape[(i + 1) % shape.length]!;
-    const from = b.count;
-    facet(b, [p(x, y, t), p(x, y, -t), p(u, v, -t), p(u, v, t)], k.clone().multiplyScalar(1.12));
-    // Across a sawn end there is no grain to see.
-    if (Math.abs(u - x) > Math.abs(v - y))
-      wood(from, [
-        [x, y + t],
-        [x, y - t],
-        [u, v - t],
-        [u, v + t],
-      ]);
+    facet(b, [p(x, y, t), p(x, y, -t), p(u, v, -t), p(u, v, t)], k.clone().multiplyScalar(1.25));
   });
   // The name, letter by letter, and one long scratch through it.
   const cut = c('#1c1512');

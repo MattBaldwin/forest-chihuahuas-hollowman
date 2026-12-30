@@ -31,6 +31,7 @@ import { type Figures, FigureSet, loadFigures } from './figures';
 import { Stalker } from './stalker';
 import { lampMap } from './lamp-map';
 import { landBeam, LitAir, lowestLook } from './beam';
+import { Glances } from './glances';
 import { type Ground, createGround, drawnHeight } from './ground';
 import {
   CAMP,
@@ -66,8 +67,10 @@ import {
   Round,
   STAND_OFF,
 } from './boom';
+import { BlockCollider, type Held, rowOf } from './boom-in';
+import { LastResort } from './last-resort';
 import { type Hold, Openings, UPRIGHT } from './openings';
-import { Through } from './through';
+import { type Seen, Through } from './through';
 import {
   broadleaf,
   clover,
@@ -90,7 +93,7 @@ import {
 } from './plants';
 import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
-import { grove, type Tree, GIRTH, HIDES } from './grove';
+import { grove, type Tree, GIRTH, HIDES, YOUNG } from './grove';
 import { Spots } from './near';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
@@ -691,7 +694,15 @@ export class LookTrial {
       ] as const
     ).map(
       (shape, i) => (detail: TreeDetail) =>
-        conifer({ seed: `pine${i}`, ...shape, bark: ['#4c3d38', '#86654f'], colors: PINE }, detail),
+        conifer(
+          {
+            seed: `pine${i}`,
+            ...shape,
+            bark: ['#4c3d38', '#86654f'],
+            colors: PINE,
+          },
+          detail,
+        ),
     );
     type Grow = (detail: TreeDetail) => TreeModel;
     const kinds: { model: Grow; wood: Material; at: Placed[] }[] = [
@@ -702,7 +713,19 @@ export class LookTrial {
     const all = grove();
     for (const t of all) {
       kinds[t.kind]!.at.push(t);
-      this.openings.tree(t.x, t.z, HIDES[t.kind]! * t.size);
+      // A young one goes whole, or its bare stem would be left standing there.
+      if (YOUNG[t.kind] === Infinity) this.resort.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
+      else {
+        const top = drawnHeight(t.x, t.z) + YOUNG[t.kind]! * t.size;
+        this.resort.cover(t.x, t.z, 1.25 * t.size, top);
+      }
+      this.openings.tree(
+        t.x,
+        t.z,
+        HIDES[t.kind]! * t.size,
+        YOUNG[t.kind]! * t.size,
+        drawnHeight(t.x, t.z),
+      );
     }
     for (const k of kinds) {
       yield;
@@ -790,7 +813,12 @@ export class LookTrial {
   private readonly through: Through;
   private readonly mounds: Mound[] = [];
   private readonly poles: Block[] = [];
+  /** `&shoulder=over`: which camera, and which rules for what goes. */
+  private readonly free = overShoulder();
+  private readonly glances = new Glances();
   private readonly openings = new Openings();
+  private readonly resort = new LastResort();
+  private readonly blocks: Held[] = [];
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
   }
@@ -798,6 +826,8 @@ export class LookTrial {
     const y = drawnHeight(at.x, at.z);
     // Tents and huts: what would hide a player from the waist up. No rock is that high.
     // Over a tent the camera looks, and it never goes.
+    if (this.isBig(at, hold)) this.blocks.push(...rowOf(at, y, hold));
+    else this.resort.prop(at, y, hold);
     if (!this.isBig(at, hold)) {
       this.openings.prop(at, y, hold, head);
       // A lamp or a sign on its post: as slim as a trunk, so the camera can go round it.
@@ -925,8 +955,10 @@ export class LookTrial {
       const t = this.trunks.reduce((a, b) => (off(b) < off(a) ? b : a));
       return { x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size };
     };
-    for (const o of at.over) this.openings.hung(o, 1.9, tree(o));
-    for (const o of [...at.low, ...at.high, ...at.rag]) this.openings.hung(o, 2.6, tree(o));
+    for (const rules of [this.openings, this.resort]) {
+      for (const o of at.over) rules.hung(o, 1.9, tree(o));
+      for (const o of [...at.low, ...at.high, ...at.rag]) rules.hung(o, 2.6, tree(o));
+    }
     this.scatter(
       props,
       [
@@ -1354,6 +1386,8 @@ export class LookTrial {
     yield;
     split(outside(bushes, 1.05), 2).forEach((some, i) => {
       const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i)];
+      for (const p of at)
+        this.resort.cover(p.x, p.z, 0.8 * p.size, drawnHeight(p.x, p.z) + 1.1 * p.size);
       const bush = (d: Detail) =>
         shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
       this.scatter(leaves, this.levels(bush, [9, 15, 80]), at, {
@@ -1562,16 +1596,16 @@ export class LookTrial {
    * is known.
    */
   boom(world: CameraCollider): CameraCollider {
-    return new GroundCollider(this.stamped ? null : world, drawnHeight, undefined, this.mounds);
+    const under = this.stamped ? null : world;
+    if (!this.free) return new BlockCollider(under, [...this.stems(), ...this.blocks], drawnHeight);
+    return new GroundCollider(under, drawnHeight, undefined, this.mounds);
   }
 
-  /** The trunks that count for the shoulder. */
+  /** The trunks the camera minds: a young tree hides nobody with its stem, a wrist thick. */
   private stems(): Block[] {
-    // The camera doesn't swing round a young tree: it fades with its needles (`Openings`).
-    const trunks = this.trunks
+    return this.trunks
       .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
       .filter((t) => t.r > 0.12);
-    return [...trunks, ...this.poles];
   }
 
   private rounder: Round | null = null;
@@ -1587,8 +1621,8 @@ export class LookTrial {
     going: Going,
   ): number {
     this.calm = going.calm ?? true;
-    if (!overShoulder()) return 0;
-    this.rounder ??= new Round(this.stems());
+    if (!this.free) return 0;
+    this.rounder ??= new Round([...this.stems(), ...this.poles]);
     const aside = side * rig.shoulder;
     return this.rounder.by(who, yaw, T.ltTime.value, rig.distance, aside, going);
   }
@@ -1613,7 +1647,7 @@ export class LookTrial {
     },
     aiming: boolean,
   ): number {
-    if (!overShoulder()) return 0;
+    if (!this.free) return 0;
     this.riser ??= new Rise(this.mounds, drawnHeight);
     const [down, aside] = [-(pitch + rig.viewPitch), side * rig.shoulder];
     const boom = {
@@ -1701,6 +1735,23 @@ export class LookTrial {
     this.air?.update(lens, aim, lens.distanceTo(point), level * AIR * (1 - T.ltDay.value));
   }
 
+  /** What the camera has come up to. A tree's shadow goes with it, and `Through` draws the tree. */
+  private lastResort(eye: Vector3, who?: Vector3): Seen[] {
+    const seen: Seen[] = [];
+    this.resort.update(eye, T.ltTime.value, T.ltOpen.value, who);
+    T.ltOpen.value.forEach((v, i) => {
+      T.ltShadeless.value[i]!.copy(v);
+      if (
+        !this.resort.covers.has(`${v.x},${v.y}`) &&
+        !this.trunks.some((t) => t.x === v.x && t.z === v.y)
+      )
+        return;
+      seen.push({ x: v.x, z: v.y, keep: v.z });
+      v.z = 0;
+    });
+    return seen;
+  }
+
   /**
    * Once a frame, after the camera has moved: draws only what it sees. `foe`: whom the player fights;
    * no lamp, sign or washing stands before them either.
@@ -1717,12 +1768,23 @@ export class LookTrial {
     const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;
     if (follows) T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
     else T.ltWho.value.set(x, -1e6, z);
-    if (!plainNear())
+    this.glances.update(
+      T.ltTime.value,
+      camera.position,
+      T.ltWho.value,
+      follows,
+      T.ltGazes.value,
+      T.ltWhos.value,
+    );
+    const who = follows ? T.ltWho.value : undefined;
+    let seen: readonly Seen[] = this.openings.seen;
+    if (!this.free) seen = plainNear() ? [] : this.lastResort(camera.position, who);
+    else if (!plainNear())
       this.openings.update(
         camera.position,
         T.ltTime.value,
         T.ltOpen.value,
-        follows ? T.ltWho.value : undefined,
+        who,
         halfAcross(camera),
         foe && follows ? scratchFoe.set(foe.x, drawnHeight(foe.x, foe.z) + 1.1, foe.z) : null,
         T.ltShadeless.value,
@@ -1732,7 +1794,7 @@ export class LookTrial {
       this.plants.others = this.others(camera.position);
     }
     this.plants.update(camera, T.ltTime.value);
-    this.through.update(this.openings.seen, camera.position);
+    this.through.update(seen, camera.position);
   }
   private counted = Infinity;
 

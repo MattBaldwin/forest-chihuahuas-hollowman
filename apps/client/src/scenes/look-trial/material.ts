@@ -14,9 +14,10 @@ import {
   Vector3,
 } from 'three';
 import { plainNear } from './flag';
-import { BOUGH_STEPS } from './builder';
+import { BOUGH_STEPS, STALK } from './builder';
 import { DARK_PLACES } from './layout';
 import { LEAF_CELL } from './textures';
+import { GLANCES } from './glances';
 import { OPENINGS, TRUNK_REACH } from './openings';
 import { T } from './uniforms';
 import { LAMP_PARS } from './lamp-map';
@@ -213,7 +214,7 @@ ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind || o.opens ? 'attribute float aWind;' : ''}${o.opens && !o.leaves ? ' attribute vec2 aCard;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; attribute vec2 aCard;' : ''}
 ${o.leaves ? CLEAR : ''}${o.leaves || o.opens ? BOUGH : ''}
-${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}${o.opens && !o.leaves ? 'varying float vLtRise;' : ''}
+${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${o.melts ? 'attribute float aHold;' : ''}
 attribute float aSwap; varying float vLtSwap;
 ${TURNING}
@@ -250,7 +251,7 @@ ${
 vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
 vLtNormal = normalize( mat3( ltModel ) * objectNormal );
 ${o.mossEdge ? 'vLtMossy = fract( sin( dot( ltModel[ 3 ].xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );' : ''}
-${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}${o.opens && !o.leaves ? 'vLtRise = aWind > 0.0 ? 9.0 : position.y * length( ltModel[ 1 ].xyz ); // no boughs in its foot' : ''}
+${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}
 ${
   // A hollow in its side goes with it.
   o.opens
@@ -305,7 +306,7 @@ vec3 slim = ltSlim( vLtWorld, ltModel[ 3 ].xyz ) - vLtWorld;
 transformed += ( slim * mat3( ltModel ) ) / dot( ltModel[ 0 ].xyz, ltModel[ 0 ].xyz );
 vLtWorld += slim;
   }
-} else if ( dot( aCard, aCard ) > 0.0 ) {
+} else if ( dot( aCard, aCard ) > 0.0 && aCard.y != ${STALK.toFixed(1)} ) {
   // Leaf clusters turn to the camera; those round the back of their mass fold away to nothing.
   vLtCrown = 1.0;
   // Right at the eye none may fill the picture, however low its plant.
@@ -322,8 +323,9 @@ vLtWorld += slim;
   // A fern, a flower or a tuft folds down whole when the camera is almost in it.
   vec3 eye = cameraPosition - ltModel[ 3 ].xyz;
   float size = length( ltModel[ 0 ].xyz );
-  eye.y -= clamp( eye.y, 0.0, 0.9 * size );
-  float near = smoothstep( 0.8, 1.5, length( eye ) ) * ltTurn( ltOwn( ltModel[ 3 ].xyz ) );
+  bool stalk = aCard.y == ${STALK.toFixed(1)};
+  eye.y -= clamp( eye.y, 0.0, ( stalk ? aCard.x : 0.9 ) * size );
+  float near = ( stalk ? smoothstep( 1.0, 1.8, length( eye ) ) * ltAside( ltModel[ 3 ].xyz ) : smoothstep( 0.8, 1.5, length( eye ) ) ) * ltTurn( ltOwn( ltModel[ 3 ].xyz ) );
   transformed *= near;
   vLtWorld = mix( ltModel[ 3 ].xyz, vLtWorld, near );
 }
@@ -388,13 +390,26 @@ float ltClear( vec3 p ) {
 }`;
 /** How much of a conifer's spray at `p` to keep: none at the eye, or across the player's back. */
 const BOUGH = /* glsl */ `
-uniform vec3 ltWho;
-float ltBough( vec3 p ) {
-  vec3 line = ltWho - cameraPosition;
-  float along = dot( p - cameraPosition, line ) / dot( line, line );
-  float aside = distance( p, cameraPosition + line * clamp( along, 0.0, 1.0 ) );
+uniform vec3 ltGazes[ ${GLANCES} ];
+uniform vec3 ltWhos[ ${GLANCES} ];
+float ltBough( vec3 p, vec3 eye, vec3 who ) {
+  vec3 line = who - eye;
+  float along = dot( p - eye, line ) / dot( line, line );
+  float aside = distance( p, eye + line * clamp( along, 0.0, 1.0 ) );
   float open = max( smoothstep( 0.7, 1.35, aside ), smoothstep( 0.95, 1.15, along ) );
-  return smoothstep( 1.3, 2.5, distance( p, cameraPosition ) ) * open;
+  return smoothstep( 1.3, 2.5, distance( p, eye ) ) * open;
+}
+/** How much to keep of a thin plant at 'foot': none between the camera and the player. */
+float ltAside( vec3 foot ) {
+  float kept = 0.0;
+  for ( int k = 0; k < ${GLANCES}; k ++ ) {
+    vec2 line = ltWhos[ k ].xz - ltGazes[ k ].xz;
+    vec2 to = foot.xz - ltGazes[ k ].xz;
+    float along = dot( to, line ) / max( dot( line, line ), 1e-4 );
+    // One that stands before his feet covers no more than a boot.
+    kept += max( smoothstep( 0.35, 0.75, distance( to, line * clamp( along, 0.0, 1.0 ) ) ), smoothstep( 0.8, 1.0, along ) );
+  }
+  return kept * ${(1 / GLANCES).toFixed(4)};
 }
 /** Where a bough ('boughOf') comes out of its trunk, in the tree's own measure. */
 vec3 ltFoot( float bough ) {
@@ -415,12 +430,26 @@ float ltHeld( mat4 tree, float bough ) {
   vec3 foot = ( tree * vec4( ltFoot( bough ), 1.0 ) ).xyz;
   vec3 along = mat3( tree ) * ( vec3( cos( way ), rise, sin( way ) ) * len );
   if ( distance( foot, cameraPosition ) > 12.0 ) return 1.0;
-  float least = 1.0;
-  for ( int i = 1; i < 6; i ++ ) {
-    vec3 at = foot + along * 0.2 * float( i );
-    least = min( least, stout ? smoothstep( 0.35, 0.95, distance( at, cameraPosition ) ) : ltBough( at ) );
+  // Most boughs are nowhere near the lens or its line to the player, in any of those moments.
+  vec3 line = ltWhos[ 0 ] - ltGazes[ 0 ];
+  vec3 on = ltGazes[ 0 ] + line * clamp( dot( foot - ltGazes[ 0 ], line ) / dot( line, line ), 0.0, 1.0 );
+  if ( min( distance( foot, on ), distance( foot, ltGazes[ ${GLANCES - 1} ] ) ) > length( along ) + 4.5 ) return 1.0;
+  float held = 0.0;
+  // The mean over the last moments, or a quick turn would take it away between two pictures.
+  for ( int k = 0; k < ${GLANCES}; k ++ ) {
+    vec3 eye = ltGazes[ k ];
+    float least = 1.0;
+    for ( int i = 1; i < 6; i ++ ) {
+      vec3 at = foot + along * 0.2 * float( i );
+      least = min( least, stout ? smoothstep( 0.35, 0.95, distance( at, eye ) ) : ltBough( at, eye, ltWhos[ k ] ) );
+    }
+    held += smoothstep( 0.45, 0.95, least );
   }
-  return smoothstep( 0.45, 0.95, least );
+  held *= ${(1 / GLANCES).toFixed(4)};
+  // Where the lens would be inside it, it goes at once.
+  float touch = 9.0;
+  for ( int i = 1; i < 6; i ++ ) touch = min( touch, distance( foot + along * 0.2 * float( i ), cameraPosition ) );
+  return held * smoothstep( 0.35, 0.8, touch );
 }`;
 /** How much is left of what stands at `foot`, and of what is rooted against it (`Openings`). */
 const KEEP = /* glsl */ `
@@ -896,12 +925,20 @@ const EDGEWISE = /* glsl */ `
 vec2 ltTight = vec2( length( vec2( dFdx( vLtLeaf.x ), dFdy( vLtLeaf.x ) ) ), length( vec2( dFdx( vLtLeaf.y ), dFdy( vLtLeaf.y ) ) ) );
 if ( vLtLeaf.x > 0.5 && vLtLeaf.y < 0.5 ) diffuseColor.a *= 1.0 - smoothstep( 3.2, 5.2, ltTight.y / max( ltTight.x, 1e-6 ) );`;
 
-/** How `aSwap` marks the foot of a tree that has faded: it stays, and grows clear upwards (`Through`). */
-export const FOOT_SWAP = 9;
-const FOOT = /* glsl */ `
-if ( vLtSwap > 5.0 ) {
-  gl_FragColor.a = 1.0 - smoothstep( 0.35, 1.05, vLtRise );
-  if ( gl_FragColor.a < 0.02 ) discard;
+/** `aSwap` marks a tree that is going (`Through`) with this, plus how far it is gone (0..1). */
+export const GONE_SWAP = 7;
+/** Over how much of the way from a trunk's outline to its middle it thins out. */
+const SOFT = 0.65;
+/**
+ * A trunk goes from its outline inwards: thinned evenly it would be a strip of glass between two
+ * straight lines. What faces the lens is the last to go.
+ */
+const GOES = /* glsl */ `
+if ( vLtSwap > 6.5 ) {
+  float ltGone = vLtSwap - ${GONE_SWAP.toFixed(1)};
+  float ltFaces = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+  float ltFrom = ltGone * ${(1 + SOFT).toFixed(2)};
+  gl_FragColor.a = smoothstep( ltFrom - ${SOFT.toFixed(2)}, ltFrom, ltFaces ) * ( 1.0 - ltGone * ltGone );
 }`;
 
 /** Extra patches one surface needs (the ground's painted blend). */
@@ -968,7 +1005,7 @@ ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 varying float vLtSwap;
 ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
-${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}${o.opens && !o.leaves ? 'varying float vLtRise;' : ''}
+${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${PATCHES}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;${o.leaves ? ' uniform float ltThin;' : ''}
 ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
@@ -1003,7 +1040,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
             ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
           '#include <opaque_fragment>' +
-          (o.opens && !o.leaves ? FOOT : ''),
+          (o.opens && !o.leaves ? GOES : ''),
       );
   };
   const key = JSON.stringify([
@@ -1032,6 +1069,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
   // Characters clone their materials to tint them; the trial's keep their own colours.
   m.clone = (() => m) as typeof m.clone;
   m.customProgramCacheKey = () => `look-trial|${key}`;
+  m.userData.outline = !!o.opens && !o.leaves;
   // For a copy of what the forest leaves out (`Through`): the same, but nothing is ever gone.
   if (o.opens || o.leaves)
     m.userData.whole = () => {
@@ -1043,7 +1081,6 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
       };
       return copy;
     };
-  if (o.opens && !o.leaves) m.userData.wood = true;
   return m;
 }
 

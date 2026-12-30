@@ -1,0 +1,176 @@
+import type { Vector3 } from 'three';
+import type { Hold } from './openings';
+
+/**
+ * A tree goes when the camera is this near its bark (m), or the line from the camera to the player
+ * is this near it: a last resort, since the camera keeps out from behind trunks by itself
+ * (`BlockCollider`). One that follows nobody knows no such thing, and goes by the trunk's middle.
+ */
+const BARK = 0.15;
+const ALONE = 2.9;
+/** What is smaller than a tent goes this near the box round it (m), a broad one nearer. */
+const SMALL = 1.9;
+const BROAD = 0.5;
+/** Coming back takes this much more distance than going (m). */
+const SLACK = 0.25;
+/** How long anything takes to go or to come back (s): no blink, and too short to be a ghost. */
+const TAKES = 0.27;
+/** A camera that moves this far between two updates (m) was put there, not carried. */
+const JUMP = 4;
+/** What covers the player from this far below the chest up is in the way (m). */
+const BACK = 0.55;
+/**
+ * It starts to go this long before it would cover them (s), if camera and player go on as they do:
+ * most of the time it takes.
+ */
+const AHEAD = 0.2;
+/** Half the player's width, with a little air (m). */
+const HALF = 0.35;
+/** Side of a square of the lookup (m); no less than anything's reach. */
+const SQUARE = 6;
+
+type Eye = { x: number; y: number; z: number };
+interface Thing {
+  x: number;
+  z: number;
+  keep: number;
+  going: boolean;
+  /** How far the camera is outside the line where it goes (m). */
+  outside: (eye: Eye, who?: Eye) => number;
+}
+
+/**
+ * What goes without `&shoulder=over`, where the camera keeps in front of trunks by itself
+ * (`BlockCollider`). What hides the player because the camera has come up to it. Each thing goes over a set time, not
+ * over a distance: measured by distance, either it vanishes between two frames of a walk, or
+ * whoever stops half way is left with a ghost of it. The line for coming back lies further out than
+ * the line for going, so nobody can stand on one and see it flicker.
+ */
+export class LastResort {
+  /** All it was given by `cover`, by where it stands. */
+  readonly covers = new Map<string, { x: number; z: number }>();
+  private readonly squares = new Map<string, Thing[]>();
+  private readonly near = new Set<Thing>();
+  private readonly eye = { x: Infinity, z: 0 };
+  private time = 0;
+  /** Where the camera and the player are `AHEAD`, and where the player was last. */
+  private readonly soon = { eye: { x: 0, y: 0, z: 0 }, who: { x: 0, y: 0, z: 0 } };
+  private readonly last = { x: 0, z: 0, there: false };
+
+  /** `r`: how thick its trunk is, from the middle to the bark (m). */
+  tree(x: number, z: number, r: number): void {
+    this.add(x, z, this.bark(x, z, r));
+  }
+  private bark(x: number, z: number, r: number): Thing['outside'] {
+    return (eye, who) => {
+      const [ax, az] = [x - eye.x, z - eye.z];
+      if (!who) return Math.hypot(ax, az) - ALONE;
+      const [bx, bz] = [who.x - eye.x, who.z - eye.z];
+      const t = Math.min(1, Math.max(0, (ax * bx + az * bz) / (bx * bx + bz * bz || 1)));
+      return Math.hypot(ax - bx * t, az - bz * t) - r - BARK;
+    };
+  }
+
+  /**
+   * A bush or a young tree, `r` broad (from its middle, m) and `top` high in the world: whole, it goes
+   * when it stands before the player's back, and the lens is never inside it.
+   */
+  cover(x: number, z: number, r: number, top: number): void {
+    this.covers.set(`${x},${z}`, { x, z });
+    const outside = (eye: Eye, who?: Eye) => {
+      const [ax, az] = [x - eye.x, z - eye.z];
+      const inside = Math.hypot(Math.hypot(ax, az), Math.max(0, eye.y - top)) - r;
+      if (!who) return inside;
+      const [bx, bz] = [who.x - eye.x, who.z - eye.z];
+      const t = (ax * bx + az * bz) / (bx * bx + bz * bz || 1);
+      if (t < 0 || t > 1) return inside;
+      // Seen from the lens the player is as broad half way as half of them is.
+      const beside = Math.hypot(ax - bx * t, az - bz * t) - r - HALF * t;
+      const over = eye.y + (who.y - BACK - eye.y) * t - top;
+      return Math.min(inside, Math.max(beside, over));
+    };
+    this.add(x, z, (eye, who) =>
+      who ? Math.min(outside(eye, who), outside(this.soon.eye, this.soon.who)) : outside(eye),
+    );
+  }
+
+  /** What hangs in a tree goes when the camera is `near` it (m), or with its tree. */
+  hung(
+    at: { x: number; z: number },
+    near: number,
+    tree?: { x: number; z: number; r: number },
+  ): void {
+    const gone = tree && this.bark(tree.x, tree.z, tree.r);
+    this.add(at.x, at.z, (eye, who) =>
+      Math.min(Math.hypot(at.x - eye.x, at.z - eye.z) - near, gone?.(eye, who) ?? Infinity),
+    );
+  }
+
+  /** What people left, standing at height `y`. */
+  prop(at: { x: number; z: number; yaw: number; size: number }, y: number, hold: Hold): void {
+    const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
+    const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
+    const broad = Math.min(1, Math.max(0, (hold[0] + hold[2] - 0.9) / 1.3));
+    const line = SMALL + (BROAD - SMALL) * broad;
+    this.add(at.x, at.z, (eye) => {
+      const [x, z] = [eye.x - at.x, eye.z - at.z];
+      const across = Math.max(0, Math.abs(x * cos - z * sin) - w);
+      const along = Math.max(0, Math.abs(x * sin + z * cos) - d);
+      return Math.hypot(across, Math.max(0, eye.y - y - h), along) - line;
+    });
+  }
+
+  private ahead(eye: Eye, who: Eye | undefined, on: number): void {
+    const { soon, last } = this;
+    soon.eye.x = eye.x + (on ? (eye.x - this.eye.x) * on : 0);
+    soon.eye.y = eye.y;
+    soon.eye.z = eye.z + (on ? (eye.z - this.eye.z) * on : 0);
+    last.there &&= !!who;
+    if (!who) return;
+    soon.who.x = who.x + (last.there ? (who.x - last.x) * on : 0);
+    soon.who.y = who.y;
+    soon.who.z = who.z + (last.there ? (who.z - last.z) * on : 0);
+    [last.x, last.z, last.there] = [who.x, who.z, true];
+  }
+
+  private add(x: number, z: number, outside: Thing['outside']): void {
+    const key = `${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`;
+    const thing = { x, z, keep: 1, going: false, outside };
+    const square = this.squares.get(key);
+    if (square) square.push(thing);
+    else this.squares.set(key, [thing]);
+  }
+
+  /**
+   * Writes x, z and how much is left of each thing that is not whole to `out`. `who`: the player
+   * the camera follows on its boom.
+   */
+  update(eye: Eye, time: number, out: readonly Vector3[], who?: Eye): void {
+    const jumped = !(Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) < JUMP);
+    const passed = jumped ? Infinity : Math.max(0, time - this.time);
+    // Two pictures close together say little of how fast anything goes.
+    const on = jumped || passed < 1e-3 ? 0 : AHEAD / Math.max(passed, 0.008);
+    this.ahead(eye, who, this.last.there ? on : 0);
+    this.eye.x = eye.x;
+    this.eye.z = eye.z;
+    this.time = time;
+    const [i, k] = [Math.floor(eye.x / SQUARE), Math.floor(eye.z / SQUARE)];
+    for (let a = i - 1; a <= i + 1; a++)
+      for (let b = k - 1; b <= k + 1; b++)
+        for (const t of this.squares.get(`${a},${b}`) ?? []) this.near.add(t);
+    for (const t of this.near) {
+      t.going = t.outside(eye, who) < (t.going && !jumped ? SLACK : 0);
+      const step = Math.min(1, passed / TAKES);
+      t.keep = Math.min(1, Math.max(0, t.keep + (t.going ? -step : step)));
+      if (!t.going && t.keep === 1) this.near.delete(t);
+    }
+    const open = [...this.near]
+      .filter((t) => t.keep < 1)
+      .sort((a, b) => a.keep - b.keep || a.outside(eye, who) - b.outside(eye, who));
+    out.forEach((v, n) => {
+      const t = open[n];
+      if (t) v.set(t.x, t.z, t.keep);
+      else v.set(1e6, 1e6, 1);
+    });
+  }
+}
