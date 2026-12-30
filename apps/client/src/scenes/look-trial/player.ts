@@ -335,8 +335,12 @@ class FistSkeleton extends Skeleton {
             return closed;
           });
         };
+        // (Only the left hand hangs half open. The right one keeps its grip, whatever it holds.)
         const half = (much: number, own: Closed[string]) =>
-          own.map((turn) => mirrored(turn).slerp(new Quaternion(), 1 - much));
+          own.map((turn) => {
+            const all = mirrored(turn);
+            return side === 'L' ? all.slerp(new Quaternion(), 1 - much) : all;
+          });
         const close = (much: number, own = turns) => chained(half(much, own));
         // Each joint against the one before it: never more than half a turn, so the way is clear.
         const joints = (own: Quaternion[]) =>
