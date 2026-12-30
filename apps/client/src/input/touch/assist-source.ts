@@ -23,12 +23,19 @@ export function touchMeleeAssist(
   if (localEntityId === null) return Number.NaN;
   const me = entities[localEntityId]?.transform;
   if (!me) return Number.NaN;
-  const at = (within?: number) =>
-    foeAtHandYaw(me.x, me.z, lookYaw, stickYaw, entities, localEntityId, blowYaw, within);
-  const atHand = at(lands);
+  // (In a chain they may be just out of reach between two blows, and step in again: he stays on them.)
+  const within = Number.isFinite(blowYaw) ? Infinity : lands;
+  const atHand = foeAtHandYaw(
+    me.x,
+    me.z,
+    lookYaw,
+    stickYaw,
+    entities,
+    localEntityId,
+    blowYaw,
+    within,
+  );
   if (Number.isFinite(atHand)) return atHand;
-  // In a chain it goes on after the one before, though they are out of reach by now.
-  if (Number.isFinite(blowYaw) && Number.isFinite(at())) return blowYaw;
   const reach = stats?.REACH ?? DEFAULT_ASSIST.defaultReach;
   // (It adds its own margin.)
   const far = Math.min(reach + stepIn, lands - DEFAULT_ASSIST.reachMargin);

@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { EntityId, EntityState } from '@fch/protocol';
+import { foeAtHandYaw } from '../src/input/touch/aim-assist';
 import { fightStage } from './fixtures/fight-stage';
 
 /*
@@ -71,5 +73,25 @@ describe('a punch at somebody just out of reach', () => {
     expect(far.hits).toBe(0);
     // A missed tap is a blow all the same, and carries nobody off.
     expect(far.moved).toBeLessThan(0.35);
+  });
+});
+
+describe('whom the help turns him to', () => {
+  /** The way (rad) to one `away` m to his right, going at `x` m/s; NaN: to nobody. */
+  const yaw = (away: number, x = 0) => {
+    const foe = {
+      kind: 'ENEMY',
+      transform: { x: away, y: 0, z: 0, yaw: 0 },
+      velocity: { x, y: 0, z: 0 },
+    } as unknown as EntityState;
+    return foeAtHandYaw(0, 0, 0, NaN, { 2: foe }, 1 as EntityId, NaN, 2);
+  };
+
+  it('is one the blow reaches, or who will have come that near as it lands', () => {
+    expect(yaw(1.9)).toBeCloseTo(-Math.PI / 2);
+    expect(yaw(2.2)).toBeNaN();
+    expect(yaw(2.2, -1.2)).toBeCloseTo(-Math.PI / 2);
+    expect(yaw(2.2, 1.2)).toBeNaN();
+    expect(yaw(2.6, -1.2)).toBeNaN();
   });
 });
