@@ -218,7 +218,7 @@ describe('CombatPresenter', () => {
     expect(wide()).toBeGreaterThan(later * 1.1);
   });
 
-  it('lets the pool out from under the body where it lies, and one from its stump', async () => {
+  it('lets one pool out from under the body where it lies, its stump inside it', async () => {
     const { presenter, target, run } = await setup(fleshGore);
     presenter.handle([hit(40, 0), defeated]);
     (target as { defeated: boolean }).defeated = true;
@@ -233,7 +233,8 @@ describe('CombatPresenter', () => {
       mesh.getMatrixAt(before + i, m);
       return new Vector3().setFromMatrixPosition(m).z;
     }).filter((z) => Math.abs(z - 1) < 0.35);
-    expect(under).toHaveLength(2);
+    // (A second one from a stump this near drew its outline across the first.)
+    expect(under).toHaveLength(1);
   });
 
   describe('phone readability (#251)', () => {

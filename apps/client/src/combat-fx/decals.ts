@@ -1,7 +1,7 @@
 /**
  * Pooled ground decals (#40): blood splats under a hit and pools spreading under a body. One
  * `InstancedMesh`, a fixed ring of slots allocated at load; the oldest splat gives way to a new
- * one. Each lies on the terrain's slope, grows in, stays a while and shrinks away. Shapes and
+ * one. Each lies on the terrain's slope and bends with it, grows in, stays a while and shrinks away. Shapes and
  * surface: `ground-blood.ts`.
  */
 import {
@@ -15,7 +15,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
-import { type BloodShape, shapeAttribute, shapeCell } from './ground-blood';
+import { bendAttribute, type BloodShape, shapeAttribute, shapeCell } from './ground-blood';
 
 export interface DecalPoolOptions {
   capacity: number;
@@ -41,6 +41,7 @@ export class DecalPool {
   private readonly data: Float32Array;
   private readonly normals: Float32Array;
   private readonly cells: InstancedBufferAttribute;
+  private readonly bends: InstancedBufferAttribute;
   private readonly options: DecalPoolOptions;
   private cursor = 0;
   private active = 0;
@@ -56,9 +57,10 @@ export class DecalPool {
     this.options = options;
     this.data = new Float32Array(options.capacity * FIELDS);
     this.normals = new Float32Array(options.capacity * 3);
-    const plane = new PlaneGeometry(1, 1);
+    const plane = new PlaneGeometry(1, 1, 4, 4);
     plane.rotateX(-Math.PI / 2);
     this.cells = shapeAttribute(plane, options.capacity);
+    this.bends = bendAttribute(plane, options.capacity);
     this.mesh = new InstancedMesh(plane, material, options.capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.instanceColor = new InstancedBufferAttribute(
@@ -114,15 +116,31 @@ export class DecalPool {
     this.cells.setXY(i, u, v);
     this.cells.needsUpdate = true;
     // The slope's normal, from the ground either side.
-    const e = 0.3;
+    const e = Math.max(0.3, radius * 0.7);
     const hx = this.options.groundAt(x + e, z) - this.options.groundAt(x - e, z);
     const hz = this.options.groundAt(x, z + e) - this.options.groundAt(x, z - e);
     this.n.set(-hx, 2 * e, -hz).normalize();
     this.normals[i * 3] = this.n.x;
     this.normals[i * 3 + 1] = this.n.y;
     this.normals[i * 3 + 2] = this.n.z;
+    this.bend(i, x, y, z, yaw, e);
     this.mesh.setColorAt(i, color);
     this.mesh.instanceColor!.needsUpdate = true;
+  }
+
+  /** A flat pool on uneven ground goes under it at one side, along a straight line (#310). */
+  private bend(i: number, x: number, y: number, z: number, yaw: number, e: number): void {
+    const ground = this.options.groundAt;
+    // The decal's own x and z, `e` m long.
+    const cx = Math.cos(yaw) * e;
+    const cz = -Math.sin(yaw) * e;
+    const across = ground(x + cx, z + cz) + ground(x - cx, z - cz) - 2 * y;
+    const along = ground(x - cz, z + cx) + ground(x + cz, z - cx) - 2 * y;
+    const one = ground(x + cx - cz, z + cz + cx) + ground(x - cx + cz, z - cz - cx);
+    const other = ground(x + cx + cz, z + cz - cx) + ground(x - cx - cz, z - cz + cx);
+    const per = 1 / (e * e);
+    this.bends.setXYZ(i, across * 0.5 * per, along * 0.5 * per, (one - other) * 0.25 * per);
+    this.bends.needsUpdate = true;
   }
 
   clear(): void {

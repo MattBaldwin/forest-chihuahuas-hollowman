@@ -115,6 +115,12 @@ const PIECE_SPLASH = 0.3;
 const DROP_SPEED = 3.2;
 /** Blood on the ground against its colour: a little darker, as it soaks in. */
 const GROUND_SHADE = 0.8;
+/** With less blue than in the air: the evening haze over the ground made wine of it. */
+const GROUND_BLUE = 0.45;
+const onGround = (blood: Color): Color => {
+  blood.multiplyScalar(GROUND_SHADE).b *= GROUND_BLUE;
+  return blood;
+};
 /** A torch at arm's length lights it no further: brighter, its red washed out to pink (#310). */
 const GROUND_LAMP = 12;
 /** A pool comes out from under a body once it has fallen, and goes on spreading (s). */
@@ -904,7 +910,7 @@ export class CombatPresenter {
   }
 
   private lastBlood = new Color('#6e0d0d');
-  private groundBlood = new Color('#6e0d0d').multiplyScalar(GROUND_SHADE);
+  private groundBlood = onGround(new Color('#6e0d0d'));
 
   private color(hex: string): Color {
     let c = this.colors.get(hex);
@@ -921,7 +927,7 @@ export class CombatPresenter {
     const key = `ground:${hex}`;
     let c = this.colors.get(key);
     if (!c) {
-      c = new Color(hex).multiplyScalar(GROUND_SHADE);
+      c = onGround(new Color(hex));
       this.colors.set(key, c);
     }
     return c;
@@ -1106,9 +1112,12 @@ export class CombatPresenter {
     const at =
       (bone && fighter.character?.boneWorldPosition(bone, scratch)) || fighter.root.position;
     const turn = () => this.random() * Math.PI * 2;
-    this.decals.add(at.x, at.z, radius, color, turn(), POOL_SPREADS);
+    const { x, z } = at;
+    this.decals.add(x, z, radius, color, turn(), POOL_SPREADS);
     for (const cap of this.caps.get(id) ?? []) {
       cap.getWorldPosition(scratch);
+      // (A stump over the body's own pool only draws a second outline inside it.)
+      if (Math.hypot(scratch.x - x, scratch.z - z) < radius * 0.8) continue;
       this.decals.add(scratch.x, scratch.z, radius * STUMP_POOL, color, turn(), POOL_SPREADS);
     }
   }

@@ -171,14 +171,15 @@ export function bloodTexture(size = 512, seed = 40): DataTexture {
 }
 
 /** Of the light that falls on it, the blood's brightness: rises with it, and levels off here. */
-const BRIGHTEST = 1.15;
+const BRIGHTEST = 1.3;
 /** What a thick middle and the drying rim give back, against the thin part between. */
-const MIDDLE = 0.62;
-const RIM = 0.8;
+const MIDDLE = 0.75;
+const RIM = 0.85;
 /** The wet glint: no brighter than this, and tinted, so that it never turns to milk. */
 const GLINT = 0.1;
-const GLINT_TINT = [1, 0.3, 0.26] as const;
-const LIGHT_WEIGHTS = [0.36, 0.4, 0.24] as const;
+const GLINT_TINT = [1, 0.3, 0.2] as const;
+/** Mostly the red in the light, as for any red thing: moonlight has little, so blood is dark by it. */
+const LIGHT_WEIGHTS = [0.72, 0.23, 0.05] as const;
 
 /** What the shader makes of `light` falling on blood of `blood` colour (thin part), for tests. */
 export function groundBloodLit(blood: Color, light: Color, out = new Color()): Color {
@@ -230,13 +231,20 @@ export function groundBloodMaterial(texture: DataTexture): MeshStandardMaterial 
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute vec2 bloodCell;\nvarying vec2 vBloodAt;',
+        '#include <common>\nattribute vec2 bloodCell;\nattribute vec3 bloodBend;\nvarying vec2 vBloodAt;',
       )
       .replace(
         '#include <uv_vertex>',
         `#include <uv_vertex>
         vMapUv = bloodCell + vec2( uv.x, 1.0 - uv.y ) * 0.5;
         vNormalMapUv = vMapUv;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        // (In metres: the instance is as wide as the blood.)
+        vec2 bloodSpan = position.xz * length( instanceMatrix[ 0 ].xyz );
+        transformed.y += dot( bloodBend, vec3( bloodSpan * bloodSpan, bloodSpan.x * bloodSpan.y ) );`,
       )
       .replace(
         '#include <project_vertex>',
@@ -273,6 +281,14 @@ export function groundBloodMaterial(texture: DataTexture): MeshStandardMaterial 
   };
   m.customProgramCacheKey = () => 'ground-blood';
   return m;
+}
+
+/** How the ground under each decal curves off its slope, along x², z² and xz (1/m). */
+export function bendAttribute(geometry: BufferGeometry, capacity: number) {
+  const bends = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+  bends.setUsage(DynamicDrawUsage);
+  geometry.setAttribute('bloodBend', bends);
+  return bends;
 }
 
 /** Each decal's quarter of the texture. */
