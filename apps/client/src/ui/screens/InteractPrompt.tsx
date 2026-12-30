@@ -522,7 +522,40 @@ export function keepOnScreen(el: HTMLElement | null): void {
   const over = r.right - (width - NOTICE_EDGE);
   const under = NOTICE_EDGE - r.left;
   const dx = over > 0 ? -Math.min(over, r.left - NOTICE_EDGE) : under > 0 ? under : 0;
-  if (dx !== 0) el.style.translate = `${dx.toFixed(1)}px 0`;
+  // Nor over a HUD card or a top button (`data-keep-clear`; the supervisor, 02:30Z: with the
+  // camera pitched down "+2 Stick · +2 Wood" lay over the pack and MENU buttons): moved down
+  // below every one it would cover, where it was placed across.
+  const boxes = Array.from(
+    el.ownerDocument.querySelectorAll?.<HTMLElement>('[data-keep-clear]') ?? [],
+    (k) => (k.contains(el) ? null : k.getBoundingClientRect()),
+  ).filter((b): b is DOMRect => b !== null && b.width > 0 && b.height > 0);
+  const dy = noticeDrop(
+    { left: r.left + dx, right: r.right + dx, top: r.top, bottom: r.bottom },
+    boxes,
+  );
+  if (dx !== 0 || dy !== 0)
+    el.style.translate = `${dx.toFixed(1)}px ${dy === 0 ? '0' : `${dy.toFixed(1)}px`}`;
+}
+
+/**
+ * How far down (px) a notice at `r` moves to lie under none of `boxes`: below the lowest one it
+ * meets, again until it meets none (each move can bring it onto the next card down).
+ */
+export function noticeDrop(
+  r: { left: number; right: number; top: number; bottom: number },
+  boxes: readonly { left: number; right: number; top: number; bottom: number }[],
+): number {
+  let dy = 0;
+  for (let pass = 0; pass < 8; pass++) {
+    const top = r.top + dy;
+    const bottom = r.bottom + dy;
+    const hit = boxes.filter(
+      (b) => r.left < b.right && r.right > b.left && top < b.bottom && bottom > b.top,
+    );
+    if (hit.length === 0) break;
+    dy = Math.max(...hit.map((b) => b.bottom)) + NOTICE_EDGE / 2 - r.top;
+  }
+  return dy;
 }
 
 /** Room kept between a notice and the screen's edge, px. */
