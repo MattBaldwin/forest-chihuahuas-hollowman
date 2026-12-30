@@ -2,6 +2,7 @@ import { loadGameContent, worldContent } from '@fch/content';
 import { TRUNK_COLLIDER_HEIGHT, generateWorld, type WorldData } from '@fch/worldgen';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/sim';
+import { STATIC_CHUNK } from '../src/physics/physics-world';
 
 describe('sim with trees, rocks and sites', () => {
   let world: WorldData;
@@ -39,7 +40,11 @@ describe('sim with trees, rocks and sites', () => {
 
   it('collides with a grouped trunk exactly as with a separate one', () => {
     const t = world.trees;
-    const i = 777;
+    // A trunk whose neighbour 3.4 m away is in the same STATIC_CHUNK square, so both go in one
+    // compound (which tree that is depends on the world; #442 moved tree 777 to a square's edge).
+    const chunk = (v: number) => Math.floor(v / STATIC_CHUNK);
+    let i = 777;
+    while (chunk(t.x[i]!) !== chunk(t.x[i]! + 3.4) || chunk(t.z[i]!) !== chunk(t.z[i]! + 0.4)) i++;
     const prims = [
       {
         shape: { type: 'CYLINDER' as const, halfHeight: 1, radius: 0.4 },

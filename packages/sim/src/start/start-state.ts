@@ -40,6 +40,12 @@ export interface PlayerStartState {
   /** The flashlight's charge as a fraction of its capacity (default: full). */
   readonly lightCharge?: number;
   readonly place?: StartPlaceSpec;
+  /**
+   * Chihuahua type ids already in the player's party (#458), at most `MAX_PARTY_SIZE`, each under
+   * its type's name and not yet named. Given only to a player whose party is empty, so rejoining
+   * never doubles it.
+   */
+  readonly crew?: readonly string[];
 }
 
 export interface GameStartState {

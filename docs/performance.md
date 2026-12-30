@@ -161,8 +161,19 @@ gates only numbers that do not depend on the GPU's speed, and never frame rate:
   every snapshot ≤ 1.5 KB with 10 players moving, and ≤ 32 kbps average with 10 + 40.
 
 It also runs the 60 s benchmark path at Medium and archives its CPU-side numbers (frame and GPU
-times are dropped; they are meaningless on SwiftShader). Results are in the `perf-results`
-artifact (`results.json`, `report.md`, `bench-path.json`) and in the job's summary.
+times are dropped; they are meaningless on SwiftShader). Its uploads are gated (#412, #439, #444),
+and the path is flown twice for them:
+
+- **As the software renderer it is.** On SwiftShader the game skips its shader warm-up
+  (`isSoftwareRenderer`), so what the warm-up would hand over up front arrives in the frames that
+  first see it. These rows (`path.uploads.*`, `path.uploadsAtCamp.*`) keep their recorded debt.
+- **With a phone's GPU name** (`Apple GPU`, as WebGL's `getParameter` reports it; drawing is still
+  SwiftShader's). The game takes every phone's path and runs the warm-up. These rows
+  (`pathPhone.*`) gate against the same budgets, with no debt.
+
+Neither run loosens the other: each fails on its own.
+Results are in the `perf-results` artifact (`results.json`, `report.md`, `bench-path.json`,
+`bench-path-phone.json`) and in the job's summary.
 
 Locally: `pnpm perf:check` (about 4 minutes; `--skip-build` reuses `apps/client/dist-perf`,
 `--skip-render` runs only the Node part, `--levels=low,medium`, `--no-path`). The browser part

@@ -3,11 +3,12 @@
  * receives on the wire is measured by `net-bench` (#159).
  *
  * The room: 10 players driven by the same scripted inputs as single player's bots, in the world
- * generated from single player's seed. Chihuahuas have no sim entity yet; when they get one, this
- * room should add 4 per player (bible: max 4 per party) so the gate covers them.
+ * generated from single player's seed. With chihuahuas on, every player also starts with a full
+ * crew (#458: 4 each, bible: max 4 per party), whose passives are in their stats.
  */
-import { MAX_PLAYERS, SERVER_TICK_HZ } from '@fch/protocol';
+import { MAX_PARTY_SIZE, MAX_PLAYERS, SERVER_TICK_HZ } from '@fch/protocol';
 import {
+  ChihuahuaType,
   MarkRulesType,
   SessionPresetType,
   loadGameContent,
@@ -21,8 +22,10 @@ import { SINGLE_PLAYER_SEED } from '../../../apps/client/src/net/single-player-s
 
 export interface SimBenchResult {
   players: number;
-  /** Chihuahua entities in the room (0 until the sim has them). */
+  /** Wild chihuahua entities in the room when measuring ended. */
   chihuahuas: number;
+  /** Chihuahuas in players' parties (#458): 4 each with chihuahuas on, else 0. */
+  crew: number;
   /** Creatures in the room when measuring ended (#46: 0 unless spawning is switched on). */
   enemies: number;
   /** The night wave's enemies alive when measuring ended, and its live cap (#51: 0 when off). */
@@ -73,18 +76,34 @@ export async function runSimBench(
   const world = generateWorld({ seed: SINGLE_PLAYER_SEED, ...worldContent(content) });
   const worldgenMs = performance.now() - t0;
   const profiler = new TickProfiler(() => performance.now(), ticks);
+  // A full crew each, of every type in turn, so every kind of passive is in play (#458).
+  const types = content.all(ChihuahuaType).map((t) => t.id);
+  const crews = Object.fromEntries(
+    Array.from({ length: MAX_PLAYERS }, (_, p) => [
+      `p${p}`,
+      {
+        crew: Array.from({ length: MAX_PARTY_SIZE }, (_, i) => types[(p * 4 + i) % types.length]!),
+      },
+    ]),
+  );
   const sim = createSim({
     seed: SINGLE_PLAYER_SEED,
     mode: 'MULTIPLAYER',
     world,
     content,
     profiler,
-    ...(opts.creatures ? { enemySpawns: true, start: { phase: 'NIGHT' as const } } : {}),
+    ...(opts.creatures ? { enemySpawns: true } : {}),
+    start: {
+      ...(opts.creatures ? { phase: 'NIGHT' as const } : {}),
+      ...(opts.chihuahuas ? { players: crews } : {}),
+    },
     ...(opts.chihuahuas ? { chihuahuaEncounters: true } : {}),
     ...(opts.waves ? { nightWavesOn: true } : {}),
   });
   const players = MAX_PLAYERS;
   for (let p = 0; p < players; p++) sim.addPlayer(`p${p}`, { displayName: `P${p}` });
+  let crew = 0;
+  for (let p = 0; p < players; p++) crew += sim.getParty(`p${p}`).members.length;
   if (opts.waves && sim.mark) {
     // A hard day for everyone, against every kind: more than the wave's cap needs.
     const kinds = ['enemy.hollowed', 'enemy.rattler', 'enemy.needle-crow', 'enemy.snot-meat'];
@@ -120,6 +139,7 @@ export async function runSimBench(
   return {
     players,
     chihuahuas,
+    crew,
     enemies,
     wave,
     waveCap: opts.waves ? waves.liveCap : 0,

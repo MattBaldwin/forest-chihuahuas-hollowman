@@ -30,7 +30,8 @@ import type { QualityPreset } from '../../engine/quality';
 import { type Figures, FigureSet, loadFigures } from './figures';
 import { Stalker } from './stalker';
 import { lampMap } from './lamp-map';
-import { landBeam, LitAir, lowestLook } from './beam';
+import { airReach, landBeam, LitAir, lowestLook } from './beam';
+import { Glances } from './glances';
 import { type Ground, createGround, drawnHeight } from './ground';
 import {
   CAMP,
@@ -198,6 +199,7 @@ export class LookTrial {
   /** Where trees end, before the preset's scale (m). */
   private readonly farthest: number;
   private readonly air: LitAir | null = null;
+  private barks: Block[] | null = null;
   private readonly lurker: Material;
 
   /** The sculpted player's shapes, to hand to the constructor. */
@@ -708,7 +710,6 @@ export class LookTrial {
             ...shape,
             bark: ['#4c3d38', '#86654f'],
             colors: PINE,
-            parts: !this.free,
           },
           detail,
         ),
@@ -722,7 +723,12 @@ export class LookTrial {
     const all = grove();
     for (const t of all) {
       kinds[t.kind]!.at.push(t);
-      this.resort.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
+      // A young one goes whole, or its bare stem would be left standing there.
+      if (YOUNG[t.kind] === Infinity) this.resort.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
+      else {
+        const top = drawnHeight(t.x, t.z) + YOUNG[t.kind]! * t.size;
+        this.resort.cover(t.x, t.z, 1.25 * t.size, top);
+      }
       this.openings.tree(
         t.x,
         t.z,
@@ -819,8 +825,10 @@ export class LookTrial {
   private readonly poles: Block[] = [];
   /** `&shoulder=over`: which camera, and which rules for what goes. */
   private readonly free = overShoulder();
+  private readonly glances = new Glances();
   private readonly openings = new Openings();
   private readonly resort = new LastResort();
+  private arm: BlockCollider | null = null;
   private readonly blocks: Held[] = [];
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
@@ -830,7 +838,7 @@ export class LookTrial {
     // Tents and huts: what would hide a player from the waist up. No rock is that high.
     // Over a tent the camera looks, and it never goes.
     if (this.isBig(at, hold)) this.blocks.push(...rowOf(at, y, hold));
-    else this.resort.prop(at, y, hold);
+    else this.resort.prop(at, y, hold, head);
     if (!this.isBig(at, hold)) {
       this.openings.prop(at, y, hold, head);
       // A lamp or a sign on its post: as slim as a trunk, so the camera can go round it.
@@ -1404,6 +1412,8 @@ export class LookTrial {
     yield;
     split(outside(bushes, 1.05), 2).forEach((some, i) => {
       const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i)];
+      for (const p of at)
+        this.resort.bush(p.x, p.z, 0.8 * p.size, drawnHeight(p.x, p.z) + 1.1 * p.size);
       const bush = (d: Detail) =>
         shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
       this.scatter(leaves, this.levels(bush, [9, 15, 80]), at, {
@@ -1613,7 +1623,8 @@ export class LookTrial {
    */
   boom(world: CameraCollider): CameraCollider {
     const under = this.stamped ? null : world;
-    if (!this.free) return new BlockCollider(under, [...this.stems(), ...this.blocks], drawnHeight);
+    if (!this.free)
+      return (this.arm = new BlockCollider(under, [...this.stems(), ...this.blocks], drawnHeight));
     return new GroundCollider(under, drawnHeight, undefined, this.mounds);
   }
 
@@ -1748,17 +1759,32 @@ export class LookTrial {
 
   /** The viewer's own flashlight, once aimed: from its lens along `aim` to `point`. */
   shine(lens: Vector3, aim: Vector3, point: Vector3, level: number): void {
-    this.air?.update(lens, aim, lens.distanceTo(point), level * AIR * torchlight(T.ltDay.value));
+    if (!this.barks?.length) this.barks = this.stems();
+    const reach = airReach(lens, aim, lens.distanceTo(point), this.barks);
+    this.air?.update(lens, aim, reach, level * AIR * torchlight(T.ltDay.value));
   }
 
   /** What the camera has come up to. A tree's shadow goes with it, and `Through` draws the tree. */
-  private lastResort(eye: Vector3, who?: Vector3): Seen[] {
+  private lastResort(camera: Camera, who?: Vector3, foe: Vector3 | null = null): Seen[] {
     const seen: Seen[] = [];
-    this.resort.update(eye, T.ltTime.value, T.ltOpen.value, who);
+    const [across, fov] = [halfAcross(camera), (camera as Partial<PerspectiveCamera>).fov];
+    this.resort.update(
+      camera.position,
+      T.ltTime.value,
+      T.ltOpen.value,
+      who,
+      foe,
+      across && fov ? [across, (fov * Math.PI) / 360] : undefined,
+      this.arm?.comes,
+    );
     T.ltOpen.value.forEach((v, i) => {
       T.ltShadeless.value[i]!.copy(v);
-      if (!this.trunks.some((t) => t.x === v.x && t.z === v.y)) return;
-      seen.push({ x: v.x, z: v.y, keep: v.z });
+      if (
+        !this.resort.covers.has(`${v.x},${v.y}`) &&
+        !this.trunks.some((t) => t.x === v.x && t.z === v.y)
+      )
+        return;
+      seen.push({ x: v.x, z: v.y, keep: v.z, open: this.resort.opened.get(i) });
       v.z = 0;
     });
     return seen;
@@ -1780,9 +1806,19 @@ export class LookTrial {
     const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;
     if (follows) T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
     else T.ltWho.value.set(x, -1e6, z);
+    this.glances.update(
+      T.ltTime.value,
+      camera.position,
+      T.ltWho.value,
+      follows,
+      T.ltGazes.value,
+      T.ltWhos.value,
+    );
     const who = follows ? T.ltWho.value : undefined;
+    const fought =
+      foe && follows ? scratchFoe.set(foe.x, drawnHeight(foe.x, foe.z) + 1.1, foe.z) : null;
     let seen: readonly Seen[] = this.openings.seen;
-    if (!this.free) seen = plainNear() ? [] : this.lastResort(camera.position, who);
+    if (!this.free) seen = plainNear() ? [] : this.lastResort(camera, who, fought);
     else if (!plainNear())
       this.openings.update(
         camera.position,
@@ -1790,7 +1826,7 @@ export class LookTrial {
         T.ltOpen.value,
         who,
         halfAcross(camera),
-        foe && follows ? scratchFoe.set(foe.x, drawnHeight(foe.x, foe.z) + 1.1, foe.z) : null,
+        fought,
         T.ltShadeless.value,
       );
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {

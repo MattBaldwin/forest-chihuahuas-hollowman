@@ -39,8 +39,8 @@ const wood = (nearFirst: boolean) => {
   };
   const spotsOf = (m: InstancedMesh) =>
     Array.from({ length: m.count }, (_, i) => {
-      const a = m.instanceMatrix.array;
-      return [a[i * 16 + 12]!, a[i * 16 + 14]!] as const;
+      const a = m.instanceMatrix;
+      return [a.getComponent(i, 12), a.getComponent(i, 14)] as const;
     });
   return { look, meshes, spotsOf, scatter };
 };

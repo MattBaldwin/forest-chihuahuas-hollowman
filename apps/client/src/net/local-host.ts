@@ -536,8 +536,11 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     r: b.radius,
   }));
   const container = kind.startsWith('container.');
-  // A container stands inside its point of interest, so the site's own circle is no obstacle.
+  const poi = kind.startsWith('poi.');
+  // A container stands inside its point of interest, so the site's own circle is no obstacle;
+  // nor is the site itself when it is what the player is stood by (#442: `?spawn=poi.<kind>`).
   for (const site of container ? world.landmarks : [...world.pois, ...world.landmarks]) {
+    if (poi && 'poi' in site && site.poi === kind) continue;
     solids.push({ x: site.x, z: site.z, r: site.radius });
   }
   // Fallen logs along their length: the camera's collider pulls it in front of one.
@@ -564,7 +567,11 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     ? containerSites(world.pois, gameContent())
         .filter((c) => c.container === kind)
         .map((c) => ({ x: c.x, y: c.y, z: c.z, size: 0.7 }))
-    : world.resourceNodes.filter((n) => n.node === kind);
+    : poi
+      ? world.pois
+          .filter((p) => p.poi === kind)
+          .map((p) => ({ x: p.x, y: p.y, z: p.z, size: p.radius * 2 }))
+      : world.resourceNodes.filter((n) => n.node === kind);
   // Only what can be walked to, where the world ends sooner than its ground (#315).
   const b = world.bounds;
   const near = b

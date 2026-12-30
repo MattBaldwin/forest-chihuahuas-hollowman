@@ -146,6 +146,8 @@ export class BlockCollider implements CameraCollider {
   /** How far in the camera is, as the logarithm of what it wants over what it has, and how fast. */
   private inward = 0;
   private speed = 0;
+  /** How long the boom is about to be (m): what stands on the camera's way goes by it. */
+  comes = Infinity;
   private last = Number.NEGATIVE_INFINITY;
 
   constructor(
@@ -192,6 +194,7 @@ export class BlockCollider implements CameraCollider {
     const passed = now - this.last;
     this.last = now;
     const goal = Math.log(want / to);
+    this.comes = Math.min(want, to);
     if (!(passed >= 0 && passed < GAP)) {
       this.inward = goal;
       this.speed = 0;

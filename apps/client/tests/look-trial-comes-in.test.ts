@@ -7,12 +7,13 @@ import { QUALITY_PRESETS } from '../src/engine/quality';
 import { GroundCollider } from '../src/scenes/look-trial/boom';
 import { BlockCollider } from '../src/scenes/look-trial/boom-in';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
-import { grove } from '../src/scenes/look-trial/grove';
+import { GIRTH, grove } from '../src/scenes/look-trial/grove';
+import type { LastResort } from '../src/scenes/look-trial/last-resort';
 import { T } from '../src/scenes/look-trial/uniforms';
 
 /**
  * Without `&shoulder=over` the camera and what goes before it are as they were before #412: it
- * comes in for what stands in the way, and a tree goes only at the lens. `look-trial-comes-in.json`
+ * comes in for what stands in the way, and a tree goes only at the lens, or before its trunk is a quarter as broad as the picture is long. `look-trial-comes-in.json`
  * was recorded with this same test on main at 5e8d992b (`RECORD=file.json`).
  */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
@@ -29,6 +30,8 @@ vi.mock('../src/scenes/look-trial/textures', async (original) => {
 const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
 
 const STEP = 1 / 30;
+/** A tree that has gone takes so many pictures to be back. */
+const BACK_AGAIN = 20;
 type Spot = { x: number; z: number };
 type Frame = readonly [x: number, z: number, yaw: number];
 /** Every fifth frame where the camera is, and at every frame what is not whole: x, z, how much. */
@@ -52,9 +55,12 @@ const make = () => {
 };
 const none = null as unknown as CameraCollider;
 
-it('comes in for what stands in the way, and lets go what is at the lens, as it always did', () => {
+it('comes in for what stands in the way, and lets go what is at the lens, as before or a moment sooner', () => {
   const trial = make();
-  const { slabs } = trial as unknown as { slabs: (Spot & { h: number; w: number; d: number })[] };
+  const { slabs, resort } = trial as unknown as {
+    slabs: (Spot & { h: number; w: number; d: number })[];
+    resort: LastResort;
+  };
 
   const routes: Record<string, Frame[]> = {};
   const middle = (t: Spot) => Math.hypot(t.x + 2, t.z + 8);
@@ -78,6 +84,9 @@ it('comes in for what stands in the way, and lets go what is at the lens, as it 
 
   const round4 = (v: number) => Math.round(v * 1e4) / 1e4;
   const runs: Record<string, Run> = {};
+  /** By run and tree, how much of the picture's longer side its trunk is broad at each picture. */
+  const fills: Record<string, Map<string, number[]>> = {};
+  const trunks = grove().map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }));
   // Whatever the shadows go by: main had one list for both.
   const lists = T as unknown as Record<string, { value: Vector3[] } | undefined>;
   for (const [name, route] of Object.entries(routes)) {
@@ -86,6 +95,9 @@ it('comes in for what stands in the way, and lets go what is at the lens, as it 
     camera.setCollider(trial.boom(none));
     T.ltTime.value += 9;
     const run: Run = { eye: [], open: {} };
+    const wide = (fills[name] = new Map<string, number[]>());
+    // Held upright, the picture is longer than it is wide.
+    const longer = Math.tan((camera.camera.fov * Math.PI) / 360);
     [...Array.from({ length: 20 }, () => route[0]!), ...route].forEach(([x, z, yaw], i) => {
       T.ltTime.value += STEP;
       const focus = { x, y: drawnHeight(x, z), z };
@@ -93,6 +105,14 @@ it('comes in for what stands in the way, and lets go what is at the lens, as it 
       camera.camera.updateMatrixWorld();
       trial.cull(camera.camera, { x, z });
       if (i < 20) return;
+      for (const t of trunks) {
+        const away = Math.hypot(t.x - eye.x, t.z - eye.z);
+        if (away > 6) continue;
+        const key = [t.x, t.z].map(round4).join();
+        const list = wide.get(key) ?? [];
+        list[i - 20] = t.r / (away * longer);
+        wide.set(key, list);
+      }
       if (i % 5 === 0) run.eye.push([eye.x, eye.y, eye.z].map(round4));
       const open = (lists.ltShadeless ?? lists.ltOpen)!.value.filter((v) => v.z < 1);
       if (open.length)
@@ -106,12 +126,46 @@ it('comes in for what stands in the way, and lets go what is at the lens, as it 
   const path = new URL('./look-trial-comes-in.json', import.meta.url);
   const was = JSON.parse(readFileSync(path, 'utf8')) as Record<string, Run>;
   expect(Object.keys(runs)).toEqual(Object.keys(was));
+  // Bushes and young trees, and lamps and signs on posts, have rules of their own since then
+  // (`LastResort.cover`, `prop`).
+  const own = new Set(
+    [...resort.covers.values(), ...resort.posts.values()].map(({ x, z }) =>
+      [x, z].map((v) => round4(Math.fround(v))).join(),
+    ),
+  );
+  const others = (open: Run['open']): Run['open'] =>
+    Object.fromEntries(
+      Object.entries(open).map(([i, list]) => [
+        i,
+        list.filter(([x, z]) => !own.has([x!, z!].map((n) => round4(Math.fround(n))).join())),
+      ]),
+    );
   for (const [name, run] of Object.entries(runs)) {
     let off = 0;
     run.eye.forEach((e, i) =>
       e.forEach((v, k) => (off = Math.max(off, Math.abs(v - was[name]!.eye[i]![k]!)))),
     );
-    expect(run.open, name).toEqual(was[name]!.open);
+    // The same things go, up to a moment sooner (`AHEAD`), and never come back sooner.
+    const now = others(run.open);
+    const then = others(was[name]!.open);
+    for (const [i, list] of Object.entries(then))
+      for (const [x, z, keep] of list)
+        expect(now[+i]?.find((v) => v[0] === x && v[1] === z)?.[2], `${name} ${i}`).toBeLessThan(
+          keep! + 1e-3,
+        );
+    for (const [i, list] of Object.entries(now))
+      for (const [x, z] of list) {
+        const soon = Array.from({ length: 13 }, (_, k) => +i + k);
+        const went = soon.some((f) => then[f]?.some((v) => v[0] === x && v[1] === z));
+        // Or its trunk is just before being as broad as a good quarter of the picture is long, or just after.
+        const list = fills[name]!.get(`${x},${z}`) ?? [];
+        const [from, to] = [Math.max(0, +i - BACK_AGAIN), +i + 20];
+        const most = Math.max(0, ...Array.from(list.slice(from, to), (v) => v ?? 0));
+        expect(
+          went || most > 0.22 || soon.at(-1)! >= routes[name]!.length,
+          `${name} ${i}: ${x}, ${z}, ${most}`,
+        ).toBe(true);
+      }
     // The torn rucksack on its stake is 1 to 3 cm smaller than it was, all round.
     expect(off, `${name}: how far the camera is from where it was (m)`).toBeLessThan(
       name.endsWith(' 1 x 1 x 2') ? 0.11 : 1e-3,

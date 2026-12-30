@@ -35,8 +35,8 @@ export interface ShaderWarmUpOptions {
    */
   pause?: () => Promise<void>;
   /**
-   * Also send every mesh's shape to the graphics card (#412), a megabyte or so a step: otherwise
-   * each goes up in the middle of play, when it first comes into view.
+   * Also send every mesh's shape to the graphics card (#412), a megabyte or so a step, and before
+   * `renderFrame`: otherwise each goes up in the middle of play, when it first comes into view.
    */
   shapes?: boolean;
 }
@@ -179,6 +179,11 @@ export function isSoftwareRenderer(renderer: WebGLRenderer): boolean {
   return /swiftshader|llvmpipe|softpipe|software/i.test(name);
 }
 
+/** The longest the warm-up waits for the graphics card to draw its picture (ms). */
+const DRAWN_MS = 10_000;
+/** How often it asks (ms): about once a picture. */
+const POLL_MS = 16;
+
 export interface ShaderWarmUpResult {
   /** Shader programs the renderer holds after the warm-up. */
   programs: number;
@@ -186,7 +191,7 @@ export interface ShaderWarmUpResult {
   compiled: number;
   /** Textures uploaded before the frame. */
   textures: number;
-  /** Bytes of the shapes sent after it (`shapes`). */
+  /** Bytes of the shapes sent before it (`shapes`). */
   shapes: number;
   ms: number;
 }
@@ -269,11 +274,17 @@ export async function warmShaders(
       renderer.initTexture(texture);
       await pause();
     }
-    options.renderFrame?.();
-    if (options.shapes) {
-      await pause();
+    // Before the frame: that would send all it draws in one go, tens of megabytes of plants.
+    if (options.shapes)
       shapes = await sendShapes(renderer, scene, camera, options.target ?? null, pause);
+    const undo = showCasters(scene);
+    try {
+      options.renderFrame?.();
+    } finally {
+      undo();
     }
+    // Handed over is not drawn yet, and the first picture of play would have to wait for it (#412).
+    if (options.shapes) await drawn(renderer, pause);
   } finally {
     for (const o of extras) scene.remove(o);
   }
@@ -285,6 +296,75 @@ export async function warmShaders(
     shapes,
     ms: performance.now() - start,
   };
+}
+
+/**
+ * `compileAsync` knows nothing of shadows: the programs that draw them link when something is first
+ * drawn into a shadow map. So for the warm-up's picture one of each kind of thing that throws a
+ * shadow is in every light's view, wherever it stands, and lists without an instance are shown:
+ * they draw nothing, but their program links. Returns what puts all of it back (#412).
+ */
+function showCasters(scene: Scene): () => void {
+  const undo: (() => void)[] = [];
+  const kinds = new Set<string>();
+  const look = (o: Object3D): void => {
+    const mesh = o as Mesh;
+    const list = (o as InstancedMesh).isInstancedMesh ? (o as InstancedMesh) : null;
+    const throws = mesh.isMesh && o.castShadow && o.layers.mask !== 0;
+    if (throws && list && !list.visible && !list.count) {
+      list.visible = true;
+      undo.push(() => void (list.visible = false));
+    }
+    if (!o.visible) return;
+    if (throws) {
+      const kind = [
+        ...[mesh.material].flat().map((m) => m.uuid),
+        mesh.customDepthMaterial?.uuid,
+        !!list,
+        !!list?.instanceColor,
+        o.type,
+        ...Object.keys(mesh.geometry.attributes).sort(),
+        ...Object.keys(mesh.geometry.morphAttributes),
+      ].join();
+      if (!kinds.has(kind)) {
+        kinds.add(kind);
+        const { frustumCulled, onBeforeShadow: before } = o;
+        const own = Object.hasOwn(o, 'onBeforeShadow');
+        o.frustumCulled = false;
+        o.onBeforeShadow = (...all) => {
+          // All plain casters share one material, and three.js does not look whether the next has
+          // a texture or not: it draws with the last one's program, until in play the order is
+          // another one. Asked anew, it links each its own.
+          all[5].needsUpdate = true;
+          before.apply(o, all);
+        };
+        undo.push(() => {
+          o.frustumCulled = frustumCulled;
+          if (own) o.onBeforeShadow = before;
+          else delete (o as Partial<Object3D>).onBeforeShadow;
+        });
+      }
+    }
+    o.children.forEach(look);
+  };
+  look(scene);
+  return () => undo.forEach((f) => f());
+}
+
+/** Waits until the graphics card has done all it was given, or `DRAWN_MS` at most. */
+async function drawn(renderer: WebGLRenderer, pause: () => Promise<void>): Promise<void> {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) return;
+  gl.flush();
+  const until = performance.now() + DRAWN_MS;
+  // A lost context fails the wait, which ends it too.
+  while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() < until) {
+    // Asked again without a rest, it would keep the loading screen's own timers from running.
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    await pause();
+  }
+  gl.deleteSync(fence);
 }
 
 /** Shader programs the renderer currently holds. */

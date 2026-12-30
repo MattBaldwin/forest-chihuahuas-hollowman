@@ -197,27 +197,28 @@ describe('the camera round what is too big to see past', () => {
   });
 
   for (const [name, slab] of kinds)
-    for (const [shape, aspect] of Object.entries(SHAPES))
-      it(`keeps the player in sight and never jumps: ${name}, ${shape}`, () => {
+    for (const [shape, aspect] of Object.entries(SHAPES)) {
+      const all = { frames: 0, hidden: 0 };
+      // Every third way in one test: all of them take seconds, and as many again on a busy machine.
+      it.each([1, 2, 3])(`never jumps: ${name}, ${shape}, ways %i of 3`, (part) => {
         const props = drawnAt(slab);
-        let [frames, hidden, most, trembles, near, off, tilt] = [0, 0, 0, 0, Infinity, Infinity, 0];
+        let [most, trembles, near, off, tilt] = [0, 0, Infinity, Infinity, 0];
         let n = 0;
         for (const route of routes(slab)) {
+          if (n++ % 3 !== part - 1) continue;
           const run = follow(route, aspect, props, slab);
-          if (process.env.TRACE) trace[`${name} ${shape} ${n}`] = run.map((f) => f.away);
-          n++;
+          if (process.env.TRACE) trace[`${name} ${shape} ${n - 1}`] = run.map((f) => f.away);
           const turns = turnsOf(run.map((f) => f.away));
           trembles += turns.filter((at, i) => (turns[i + 2] ?? Infinity) - at <= 8).length;
           run.forEach((f, i) => {
-            frames++;
+            all.frames++;
             near = Math.min(near, f.away);
             off = Math.min(off, f.off);
             if (i) tilt = Math.max(tilt, Math.abs(f.up - run[i - 1]!.up) / STEP);
-            if (f.hidden) hidden++;
+            if (f.hidden) all.hidden++;
             if (i) most = Math.max(most, Math.abs(Math.log(f.away / run[i - 1]!.away)));
           });
         }
-        expect((3 * hidden) / frames, 'share of frames with the player hidden').toBeLessThan(0.005);
         expect(near, 'how near the camera comes').toBeGreaterThan(1.8);
         expect(off, 'how near the lens comes to a roof').toBeGreaterThan(0.1);
         expect(tilt, 'how fast it tilts (rad/s)').toBeLessThan(1.5);
@@ -225,6 +226,11 @@ describe('the camera round what is too big to see past', () => {
         // Out, in and out again within a quarter of a second.
         expect(trembles, 'trembles').toBe(0);
       });
+      it(`keeps the player in sight on all of them: ${name}, ${shape}`, () => {
+        const share = (3 * all.hidden) / all.frames;
+        expect(share, 'share of frames with the player hidden').toBeLessThan(0.005);
+      });
+    }
 
   it.runIf(process.env.TRACE)('keeps the trace', () => {
     writeFileSync(process.env.TRACE!, JSON.stringify(trace));

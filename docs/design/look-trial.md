@@ -155,6 +155,7 @@ How it got there, all in `scatter.ts` and `plants.ts`:
 
 - Plants are kept in small cells. Each frame the camera moves, only cells in view are drawn, with one of up to three models by distance. Each tree is its own cell.
 - `Scatter` has a limit for everything drawn (695 k on Medium, 275 k on Low), and counts the ground, the props too big to scatter and all bodies towards it. Where the dearest direction would go over it, simpler models take over sooner. How far things are drawn does not change. Plants and trees give way first: what people made keeps its finest model out to 12 m on Medium and 6 m on Low (`keep`), because its simple model has no ropes, ties or patches. What covers the ground keeps its finest model out to 8 m on Medium and 4 m on Low (`floor`): held sideways a phone shows more of the forest, and the grass at the player's feet used to pay for it. It also stops being drawn at the same distance on every preset (`gone`): shortened like everything else on Low, a tent came out of nothing 20 m off on open grass. A test walks a grid of places with the limit squeezing hard and runs up to the tent from eight sides. The cost is taken for the dearest direction and not the current one, and finer models only come back 10 m further on, because the follow camera circles the player: otherwise models would switch to and fro as someone turns on the spot. A change takes seconds, so a bank of plants does not switch at once. Near things count twice in shadow, for the flashlight has a map of its own. Without the limit a random viewpoint took up to 805 k, although 21 places along the trail never took more than 714 k: measure at random places, not only on the way. The shares of the distance it may try go down to 0.2; when they stopped at 0.45, one place of 64 went over the hard cap.
+- `Scatter` sends a list to the graphics card only where it has changed, and at most 400 kB in 100 lists a picture (`SENDS`), the nearest first. The rest follows with the next pictures. The very first time all of it is listed at once, and the warm-up sends it behind the loading screen, about 1 MB a step (`shapes` in `shader-warmup.ts`), or one list where that is bigger (4 MB at most), before the first whole picture is drawn. It then waits until the graphics chip has drawn that picture (`drawn`): without the wait the loading screen went sooner, and the first picture of play stood still for as much longer. A software renderer skips the warm-up: there Three.js sends each list whole when it first comes into view, which was 4.1 MB in one picture on a walk round the camp (#444). An instance's place and tint share one buffer, because each call costs a phone time whatever its size. A shadow's place and strength do not: the strength changes with nearly every step, the place hardly ever.
 - **The limiter follows what else is there.** It used to work out the share only when the camera moved: whatever loaded in or walked up while the player stood still was not counted, and one sideways view on Low took 333 k. Now it does so again when the rest of the scene changes (`NOTABLE`, `WALKED`). What is behind the camera costs nothing (`apart`), a shadow out of reach neither, and near shadows count twice only while a lamp throws them.
 - **What gives way, in order:** the distances at which models change, down to a fifth; then, a hundredth at a time, grass and clover at the feet; last ferns and hostas at the feet (`stays`). What people made never does: a tent beside the player was seen turning into its plain model. With as much around as in the game, the finest ground reaches its full 8 m (4 m on Low) in all of 120 random places upright, but sideways only in 44 on Medium (median 6.4 m) and 11 on Low (median 2.4 m). All or nothing, 1.5 k triangles too many took the finest grass off the whole foreground. Ferns never go plainer than their second model within 14 m (`second`): the third is a star.
 - Choosing the models is itself work for the processor: 2.7 ms a frame on average while walking (Node on the build machine, Medium), 8.5 ms in one frame of twenty. A list now goes to the graphics card only when one of its cells changed, and the sum over all cells leaves out what no share changes: 1.4 ms, 3.1 ms, and 202 lists a frame instead of 340. Holding the limit exactly costs about 0.4 ms of that.
@@ -188,11 +189,28 @@ How it got there, all in `scatter.ts` and `plants.ts`:
 
 **How a tree goes.** The forest leaves it out and `Through` draws it once more by itself: first only its depth, so nothing shows through itself, then its colour, mixed with the picture. Leaves by one constant of the blend state, wood from its outline inwards (`GOES`): thinned evenly, a trunk was a sheet of glass between two straight lines. Both with the forest's own shader programs.
 
-What the game itself lets people gather is no trunk and does not melt: cattails, taller than a knee, duck when the camera is within 2 m of them (`ducks`, a uniform, so no new shader program).
+What the game itself lets people gather is no trunk and does not melt: cattails, taller than a knee, bow away when the camera is within 2 m of them (`ducks`, a uniform, so no new shader program).
 
 **The camera meets this place once.** In single player the camera's own physics world (`CameraWorld`) is built from the same stamp, so the trial's ground, tents and huts were in it a second time, with hard edges. The camera hopped onto a tent's box and off again between two frames, and looking up it snapped in on the ground and drifted out, over and over. Where the stamp is the world, `boom` leaves that collider out, and the ray the camera casts down to stay clear of the ground is answered with the drawn ground. Comparing whole pictures did not show these jumps, for only the player moved; following the player's shirt from frame to frame does.
 
 **Other things in the camera's way** dissolve with one value each, in 0.28 s. By default a tree does so too, with the shadow on the ground; with `&shoulder=over` its shadow stays.
+
+**A bough at the lens shrinks over time.** `ltHeld` works in the vertex shader from where the camera is, so a quick turn took a bough away from one picture to the next. It takes the mean over five moments 1/30 s apart (`glances.ts`, `ltGazes` and `ltWhos`), counted by time and not by pictures. Right at the lens (0.35 to 0.8 m) it still goes at once.
+
+**What goes by default, and when** (`LastResort`). Each rule also looks at where camera and player will be 0.2 s on, turning and walking as they do; for trunks near the lens 0.33 s.
+
+- A trunk goes when the camera is within 2.2 m of the player and the bark would come to 0.15 m from the line between them. Upright it is then at the picture's edge. Sideways it fades beside the player in about 4 pictures of a 30 fps film, before it reaches them. From further off the camera comes in first, and mostly the trunk need not go.
+- A trunk also goes before it is broader than a quarter of the picture's longer side, if its bark passes within 0.6 m of the line to the player (`BROAD`, `PASSES`). Where the camera will be is told up to 0.65 s ahead (`PATH`), with the length its boom is about to have (`BlockCollider.comes`): it comes in within ten pictures, and a trunk of a tenth of the width was nearly half of it by then. One further to the side stays, however broad.
+- A young fir goes whole when it reaches up to the player's hips before them, when the lens is in it, or when the player walks into its boughs (`INTO`). Before, only its boughs went, and its bare stem was left.
+- A bush only opens: its leaves before the player go, softly, those beside stay, and so does its shadow (`Seen.open`, `PARTS`, `OPENS`). It goes whole, all its leaves at once, when the lens is within 0.6 m of it (`LEAVES`). Before, each leaf shrank by its own distance, and the last ones hung in the air. How far it is open and how much of it is left share one number per plant (`OPEN_STEPS`), kept off whole steps: exactly on one, neighbouring pixels rounded differently and the bush showed a grid of dots.
+- What stands on a post goes when it, or the lantern on its arm, hides the player or whoever they fight. The camera of a fight has to say whom: `trial.cull(camera, player, cameraInput.foe)`. Without the third argument only the player counts.
+- Tall flowers (`STALK` in `aCard`) fold down between the lens and the player. Reeds bow away from the lens with their heads.
+
+**What is left of it:** at night, when a young fir goes that stood before a lamp-lit patch, the patch shows within 4 to 5 pictures: that part of the picture gets 7 of 255 levels brighter, the rest under 3.
+
+**Bark at the lens** samples its picture a second time, five times finer, where a texel is wider than a pixel (`FINER`). Before, the last metre was a smear.
+
+**What has no share left must not be drawn** (`Through`). three.js forgets the share it sent on every ordinary draw, takes 0 for sent already, and the leaves would show with whatever share the last one drawn had: a bush came back solid for three pictures.
 
 **Shadows of trees** are chosen by where they fall, not by how far off the tree is: a tree casts if its shadow, from foot to the tip along the sun, crosses the picture and comes within 40 m of the camera (`scatter.ts`). The shadow then fades by the distance of the ground it lies on, and at the rim of the shadow map (`SMOOTH_SHADOWS`). Chosen by the tree's distance, whole shadows thinned away on ground in plain view: too slowly for the comparison of neighbouring frames, plain to the eye. Low plants and a lamp's casters still thin out over their last 5 m, and leaves within 1.7 m of the lamp thin too, or one leaf at the lens puts out most of the beam. A test walks and turns through two forests and fails if a visible shadow starts or drops.
 
@@ -200,7 +218,7 @@ What the game itself lets people gather is no trunk and does not melt: cattails,
 
 **The far treeline** in the sky takes the colour of the haze, more towards its foot (`ltTrees`). Darker than the last real trees, it stood behind them as a flat shape with a straight lower edge.
 
-**The beam's glow** is drawn on the outside of its cone, so from inside there is none. It fades over the last metre before the camera gets in (`glowSeen`).
+**The beam's glow** is drawn on the outside of its cone, so from inside there is none. It fades over the last metre before the camera gets in (`glowSeen`). It ends at the first trunk the beam falls on (`airReach`): what it added up behind the bark lay over it with a hard upper edge.
 
 The films play at 30 frames a second. They are drawn one frame at a time on a stepped clock, so they show what changes between frames and nothing about the speed of a phone. To look for jumps, compare each frame with its neighbours **tile by tile**: the change of the picture as a whole hides a single tree. Slow changes escape that too, so step through the ground by eye at every lantern and every change of model. `PLAY` in `shot.ts` films real touch control with the follow camera, the simulation's clock in step.
 
@@ -248,6 +266,24 @@ It must work for a generated forest, so no fixing the look by placing things by 
 Pictures are in `docs/screenshots/golden-dusk-344/`: steps at 0, 20, 42, 52, 62, 70, 80 and 100% of dusk and every 20% of dawn, with the phase held at each, and 12 random frames. `dusk.mp4` and `dusk-hollowed.mp4` show the whole 150 s in 10 s, 15 times as fast; `dawn-watcher.mp4` shows the 45 s of dawn in 10 s; the two walks have their real pace. All are drawn frame by frame, so they say nothing about a phone's frame rate. In every one of them the camera was placed, so the player's flashlight is switched off: it would shine from somewhere the picture doesn't show.
 
 `tests/look-trial-twilight.test.ts` holds the first and last light, the step size through a whole day, the change from sun to moon, joining late and sleeping.
+
+## What #344 still needs
+
+Besides the dusk (#411), as of 2026-12-29. In the order it has to happen:
+
+1. **The open pull requests**, each on top of the one before: #419, #425, #429. Next to them #411 and #327, which touch the same material code.
+2. **The place as input.** Ten modules here read this one clearing straight from `layout.ts` (camp, trail, tower) and from `WOOD` in `steer.ts`. The generated world has to hand them its own: paths, clearings, dark places, edge. This is the largest piece.
+3. **Colours, species and moods per zone as data.** Today the colours are constants in `look-trial.ts` and `ground.ts`.
+4. **One ground height.** The drawn ground lies higher than the simulation's, so name tags and markers sit wrong.
+5. **Everything else that is drawn** in the old look: camp and its upgrades, menus, the character builder, crates and gatherables, look-dev pages.
+6. **Budgets with the shader warm-up forced, on real phones.** Low is at 39 of 40 programs, and the first frame uploads more than it may (376 of 340). `GLOBAL_BUDGETS.pathUploads` has to be measured again when the default changes.
+7. **`inventory.spec.ts:106` 8 of 8** with the forest on.
+8. **`art-direction.html`** rewritten, and an ADR.
+9. **A blind review of the generated world**, not of this clearing.
+10. **Night away from camp.** It is evenly lit. It needs moonlit patches against real black, darker grass near the player where no lamp stands, and the moon or its glow somewhere in the sky. This one matters to the owner: the dread has to come from the dark places.
+11. **Fire and lanterns** should reach softly onto the edge of the grass and onto trunks, and the lit tower window needs a glow on its frame.
+
+#345 needs only 1 to 4. The rest could go on beside it if the owner agrees to split the issue.
 
 ## Known problems outside the trial
 

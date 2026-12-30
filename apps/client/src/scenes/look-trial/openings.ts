@@ -205,31 +205,8 @@ export class Openings {
     hold: Hold,
     head?: readonly [number, number, number],
   ): void {
-    const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
-    const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
-    const broad = Math.min(1, Math.max(0, (hold[0] + hold[2] - 0.9) / 1.3));
-    const line = SMALL + (BROAD - SMALL) * broad;
-    const off = (px: number, py: number, pz: number) => {
-      const [x, z] = [px - at.x, pz - at.z];
-      const across = Math.max(0, Math.abs(x * cos - z * sin) - w);
-      const along = Math.max(0, Math.abs(x * sin + z * cos) - d);
-      return Math.hypot(across, Math.max(0, py - y - h), along);
-    };
-    const hung = head?.map((v) => v * at.size) as [number, number, number] | undefined;
-    const covers = (px: number, py: number, pz: number) => {
-      if (!hung) return off(px, py, pz);
-      const [x, z] = [px - at.x, pz - at.z];
-      const [a, b] = [x * cos - z * sin - hung[0], x * sin + z * cos - hung[2]];
-      return Math.min(off(px, py, pz), Math.max(0, Math.hypot(a, py - y - hung[1], b) - HEAD));
-    };
-    this.add(at.x, at.z, (eye, who) => {
-      const near = off(eye.x, eye.y, eye.z) - line;
-      // A lamp on its post, a sign or a line of washing hides them from further off as well, and
-      // whoever they fight, who stands beside that line.
-      if (!who || h <= UPRIGHT) return near;
-      const least = Math.min(near, between(covers, eye, who) - HIDES);
-      return this.foe ? Math.min(least, between(covers, eye, this.foe) - HIDES) : least;
-    });
+    const outside = leftOut(at, y, hold, head);
+    this.add(at.x, at.z, (eye, who) => outside(eye, who, this.foe));
   }
 
   /**
@@ -480,6 +457,43 @@ export class Openings {
       if (whole) this.seen.push({ x: t.x, z: t.z, keep: t.keep });
     });
   }
+}
+
+/**
+ * How far the camera is outside the line where something people left goes (m); below 0 it goes.
+ * The same for either camera. `hold`, `head`: as `prop` has them.
+ */
+export function leftOut(
+  at: { x: number; z: number; yaw: number; size: number },
+  y: number,
+  hold: Hold,
+  head?: readonly [number, number, number],
+): (eye: Eye, who?: Eye, foe?: Eye | null) => number {
+  const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
+  const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
+  const broad = Math.min(1, Math.max(0, (hold[0] + hold[2] - 0.9) / 1.3));
+  const line = SMALL + (BROAD - SMALL) * broad;
+  const off = (px: number, py: number, pz: number) => {
+    const [x, z] = [px - at.x, pz - at.z];
+    const across = Math.max(0, Math.abs(x * cos - z * sin) - w);
+    const along = Math.max(0, Math.abs(x * sin + z * cos) - d);
+    return Math.hypot(across, Math.max(0, py - y - h), along);
+  };
+  const hung = head?.map((v) => v * at.size) as [number, number, number] | undefined;
+  const covers = (px: number, py: number, pz: number) => {
+    if (!hung) return off(px, py, pz);
+    const [x, z] = [px - at.x, pz - at.z];
+    const [a, b] = [x * cos - z * sin - hung[0], x * sin + z * cos - hung[2]];
+    return Math.min(off(px, py, pz), Math.max(0, Math.hypot(a, py - y - hung[1], b) - HEAD));
+  };
+  return (eye, who, foe) => {
+    const near = off(eye.x, eye.y, eye.z) - line;
+    // A lamp on its post, a sign or a line of washing hides them from further off as well, and
+    // whoever they fight, who stands beside that line.
+    if (!who || h <= UPRIGHT) return near;
+    const least = Math.min(near, between(covers, eye, who) - HIDES);
+    return foe ? Math.min(least, between(covers, eye, foe) - HIDES) : least;
+  };
 }
 
 /** How near the line from the camera to the player comes to what `off` measures from (m). */

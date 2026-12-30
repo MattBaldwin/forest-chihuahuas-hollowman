@@ -10,6 +10,7 @@ export default PoiPartType.define({
     'deer-stand',
     'bone-cairn',
     'overgrown-grave-plot',
+    'wrong-thing',
   ],
   slot: 'SCARE',
   placeholder: [
