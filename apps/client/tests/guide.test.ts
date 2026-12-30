@@ -461,6 +461,26 @@ describe('a lit thing’s hint takes over from how to walk (#397 blind review)',
     const search = all.find((s) => String(s.id) === 'guide-step.search')!;
     expect(litStep(all, walked, search, 'RESOURCE_NODE')).toBe(search);
   });
+  it('equip and craft hold whatever is lit: only walking gives way (the supervisor, play of 7)', () => {
+    const all = steps();
+    // Walked well past the walk step, the stick gathered and not in the hand; the deadfall lit.
+    const p = withPack(
+      { ...withPhase(NO_PROGRESS, 'DAY', 1), walked: 40, deeds: { RESOURCES_GATHERED: 1 } },
+      [{ itemId: 'item.stick', count: 1 }],
+      false,
+    );
+    const now = all.find((s) => String(s.id) === 'guide-step.equip')!;
+    for (const kind of [null, 'RESOURCE_NODE', 'CONTAINER', 'CAMPFIRE'])
+      expect(litStep(all, p, now, kind)!.id, String(kind)).toBe('guide-step.equip');
+    expect(litStep(all, p, now, 'RESOURCE_NODE', true)!.id).toBe('guide-step.equip');
+    // The craft step holds too.
+    const craft = all.find((s) => String(s.id) === 'guide-step.craft')!;
+    expect(litStep(all, p, craft, 'RESOURCE_NODE')).toBe(craft);
+  });
+  it('the stick line names the button as it reads (GATHER), never "Use"', () => {
+    const gather = steps().find((s) => String(s.id) === 'guide-step.gather')!;
+    expect(stepText(gather)).toMatch(/press Gather$/);
+  });
   it('the fire’s low line in the words the supervisor gave', () => {
     const low = steps().find((s) => String(s.id) === 'guide-step.fire-low')!;
     expect(stepText(low)).toBe('The fire is dying: stand by it and feed it wood');

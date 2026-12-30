@@ -255,7 +255,8 @@ const IDLE_LIT_KINDS: readonly string[] = ['CONTAINER', 'RESOURCE_NODE'];
 
 /**
  * The step to show while Use names something (`litKind`, its target's kind; null: nothing lit).
- * A step that points at nothing (walk and look) stays the first line at spawn: a new player learns
+ * Only the walking step (done by `WALKED`) gives way; any other step that points at nothing
+ * (equip, craft) holds. The walking step stays the first line at spawn: a new player learns
  * to walk first (#397, the supervisor). It gives way to a later step that points at the lit
  * thing's kind, not yet done, once they have walked `LIT_AFTER_WALK_M` or done something with Use;
  * or, while they have stood still (`idle`), when what is lit is something to search or gather.
@@ -270,6 +271,10 @@ export function litStep(
 ): GuideStepDef | null {
   if (!step || !litKind || step.point !== undefined || step.urgent === true) return step;
   if (step.while !== undefined) return step;
+  // Only the walking step gives way (the supervisor's play of 7: after the stick, "Put the stick
+  // in your main hand" gave way to "Strip the reeds" while the deadfall stayed lit). A step done
+  // by something else (holding, crafting) is the thing to do now, whatever is lit.
+  if (step.done?.kind !== 'WALKED') return step;
   const moved = p.walked >= LIT_AFTER_WALK_M || Object.keys(p.deeds).length > 0;
   if (!moved && !(idle && IDLE_LIT_KINDS.includes(litKind))) return step;
   const sequence = steps.filter((s) => s.while === undefined);

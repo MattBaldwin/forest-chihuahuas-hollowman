@@ -31,8 +31,10 @@ export type ButtonBehavior =
   | { kind: 'TAP_HOLD'; tap: TouchAction; hold: TouchAction; holdMs: number }
   /**
    * Interact (#34 channel): a touch presses `action` at once, which starts a channel or stops
-   * the running one. A tap leaves the channel running hands-free; a finger held past `holdMs`
-   * makes it hold-to-channel, so lifting it while the channel still runs stops it.
+   * the running one. Lifting the finger never stops it, however long it was down (the
+   * supervisor's play of 7: a press of 0.33 to 1.4 s started a 1.5 s strip and its lift cancelled
+   * it, silently; no fibre in four tries). It stops by a second press (STOP), walking away, or
+   * a hit, as the authority rules. `holdMs` is kept for the layout's shape and no longer used.
    */
   | { kind: 'CHANNEL'; action: TouchAction; holdMs: number };
 
@@ -80,7 +82,7 @@ export interface TouchControllerOptions {
    * swipes back, and from the safe-area insets). Writes into `out`.
    */
   clampStickOrigin?: (x: number, y: number, out: { x: number; y: number }) => void;
-  /** Whether an interaction channel is running (for hold-to-channel). */
+  /** Whether an interaction channel is running (no longer read: lifting never stops one). */
   isChanneling?: () => boolean;
   /** Called when the stick or a button changes, for the overlay to redraw. */
   onChange?: () => void;
@@ -266,10 +268,6 @@ export class TouchController {
       case 'CHANNEL':
         sink?.touchAction(b.action, true);
         sink?.touchAction(b.action, false);
-        f.timer = setTimeout(() => {
-          f.timer = null;
-          f.held = true;
-        }, b.holdMs);
         break;
     }
   }
@@ -292,18 +290,9 @@ export class TouchController {
           sink?.touchAction(b.tap, false);
         }
         break;
-      case 'CHANNEL': {
-        // Hold-to-channel: lifting a held finger stops the channel it started. Held is judged by
-        // when the finger really went down and up, not by the hold timer: on a slow frame (a
-        // shader compiling, 3 fps) the lift is handled a second late, after the timer, and a tap
-        // stopped the search it had just started (#393's walk, sideways).
-        const held = f.held && f.upAt - f.downAt >= b.holdMs;
-        if (held && !cancelled && (this.opts.isChanneling?.() ?? false)) {
-          sink?.touchAction(b.action, true);
-          sink?.touchAction(b.action, false);
-        }
+      case 'CHANNEL':
+        // Lifting never stops a channel (see `CHANNEL`).
         break;
-      }
       default:
         break;
     }

@@ -190,7 +190,9 @@ describe('TouchController: multi-touch pointer simulation (#219)', () => {
     expect(input.state.look.yaw).toBeCloseTo(20 * TOUCH_LOOK_RADIANS_PER_PT);
   });
 
-  it('interact: a tap starts a hands-free channel; a hold stops it on release', () => {
+  it('interact: a press starts a hands-free channel; lifting never stops it, however long', () => {
+    // The supervisor's play of 7: a press longer than 320 ms started a 1.5 s strip and its lift
+    // cancelled it, silently. Now no lift sends a second press, a tap or a long hold.
     vi.useFakeTimers();
     const { c, channel } = controller();
     c.down(7, 200, 700, spec('interact'), 'interact');
@@ -204,29 +206,33 @@ describe('TouchController: multi-touch pointer simulation (#219)', () => {
     expect(input.sample(3).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
     channel.on = true;
     vi.advanceTimersByTime(500);
-    c.up(8); // held: lifting stops the channel (a second interact press cancels it)
-    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+    c.up(8); // held: the channel keeps running too
+    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBe(0);
+    // A second press stops it (the authority's toggle).
+    c.down(11, 200, 700, spec('interact'), 'interact');
+    expect(input.sample(5).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+    c.up(11);
   });
 
-  it('interact: a tap handled late (a slow frame) is still a tap, by its own timestamps', () => {
-    // #393's walk, sideways at 3 fps: an 80 ms tap was handled a second after it went down,
-    // after the hold timer had fired, and its lift cancelled the search it had just started.
+  it('interact: a 600 ms press on STRIP starts the strip and lets it complete', () => {
     vi.useFakeTimers();
     const { c, channel } = controller();
     c.down(9, 200, 700, spec('interact'), 'interact', 1000);
     expect(input.sample(1).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
     channel.on = true;
-    vi.advanceTimersByTime(1000); // the frame stalls past the hold time
-    c.up(9, false, 1080); // the finger really lifted 80 ms after it went down
-    expect(input.sample(2).buttons & INPUT_BUTTON.INTERACT).toBe(0);
-    // Really held (by the timestamps), lifting still stops the channel.
-    c.down(10, 200, 700, spec('interact'), 'interact', 5000);
-    input.sample(3);
     vi.advanceTimersByTime(600);
-    // Commands go out all through the hold, as in play (Use up in them).
-    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBe(0);
-    c.up(10, false, 5600);
-    expect(input.sample(5).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+    // Commands go out all through the press (Use up in them).
+    expect(input.sample(2).buttons & INPUT_BUTTON.INTERACT).toBe(0);
+    c.up(9, false, 1600);
+    // No press on the lift: nothing stops the 1.5 s strip, it runs on to the end.
+    for (let t = 3; t < 3 + 30; t++)
+      expect(input.sample(t).buttons & INPUT_BUTTON.INTERACT).toBe(0);
+    // Slow frames change nothing either: the lift handled a second late is still no press.
+    c.down(10, 200, 700, spec('interact'), 'interact', 5000);
+    input.sample(40);
+    vi.advanceTimersByTime(1000);
+    c.up(10, false, 5080);
+    expect(input.sample(41).buttons & INPUT_BUTTON.INTERACT).toBe(0);
   });
 
   it('crouch toggles, block holds, flashlight and dodge press once', () => {
