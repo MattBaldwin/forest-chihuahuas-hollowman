@@ -35,8 +35,8 @@ export interface ShaderWarmUpOptions {
    */
   pause?: () => Promise<void>;
   /**
-   * Also send every mesh's shape to the graphics card (#412), a megabyte or so a step: otherwise
-   * each goes up in the middle of play, when it first comes into view.
+   * Also send every mesh's shape to the graphics card (#412), a megabyte or so a step, and before
+   * `renderFrame`: otherwise each goes up in the middle of play, when it first comes into view.
    */
   shapes?: boolean;
 }
@@ -179,6 +179,11 @@ export function isSoftwareRenderer(renderer: WebGLRenderer): boolean {
   return /swiftshader|llvmpipe|softpipe|software/i.test(name);
 }
 
+/** The longest the warm-up waits for the graphics card to draw its picture (ms). */
+const DRAWN_MS = 10_000;
+/** How often it asks (ms): about once a picture. */
+const POLL_MS = 16;
+
 export interface ShaderWarmUpResult {
   /** Shader programs the renderer holds after the warm-up. */
   programs: number;
@@ -186,7 +191,7 @@ export interface ShaderWarmUpResult {
   compiled: number;
   /** Textures uploaded before the frame. */
   textures: number;
-  /** Bytes of the shapes sent after it (`shapes`). */
+  /** Bytes of the shapes sent before it (`shapes`). */
   shapes: number;
   ms: number;
   /**
@@ -272,7 +277,7 @@ export async function warmShaders(
     for (const { mesh, count } of instanced) mesh.count = count;
     for (const { mesh, material } of undrawn) mesh.material = material;
   }
-  const drawn = new Set<Object3D>();
+  const seen = new Set<Object3D>();
   let leftOut: Object3D[] = [];
   try {
     await pause();
@@ -280,20 +285,21 @@ export async function warmShaders(
       renderer.initTexture(texture);
       await pause();
     }
+    // Before the frame: that would send all it draws in one go, tens of megabytes of plants.
+    if (options.shapes)
+      shapes = await sendShapes(renderer, scene, camera, options.target ?? null, pause);
     // Which kinds the frame draws: the others are left to `PipelineWarmQueue` (#353).
     const kinds = firstOfEach(scene);
-    const stopWatching = watchDrawn(kinds, drawn);
+    const stopWatching = watchDrawn(kinds, seen);
     try {
       options.renderFrame?.();
     } finally {
       stopWatching();
     }
     if (options.renderFrame)
-      leftOut = warmOrder(kinds.filter((o) => !drawn.has(o) && !extras.includes(o)));
-    if (options.shapes) {
-      await pause();
-      shapes = await sendShapes(renderer, scene, camera, options.target ?? null, pause);
-    }
+      leftOut = warmOrder(kinds.filter((o) => !seen.has(o) && !extras.includes(o)));
+    // Handed over is not drawn yet, and the first picture of play would have to wait for it (#412).
+    if (options.shapes) await drawn(renderer, pause);
   } finally {
     for (const o of extras) scene.remove(o);
   }
@@ -422,6 +428,22 @@ function materialsOf(o: Object3D): Material[] {
   const material = (o as Mesh).material as Material | Material[] | undefined;
   if (!material) return [];
   return Array.isArray(material) ? material : [material];
+}
+
+/** Waits until the graphics card has done all it was given, or `DRAWN_MS` at most. */
+async function drawn(renderer: WebGLRenderer, pause: () => Promise<void>): Promise<void> {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) return;
+  gl.flush();
+  const until = performance.now() + DRAWN_MS;
+  // A lost context fails the wait, which ends it too.
+  while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() < until) {
+    // Asked again without a rest, it would keep the loading screen's own timers from running.
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    await pause();
+  }
+  gl.deleteSync(fence);
 }
 
 /** Shader programs the renderer currently holds. */

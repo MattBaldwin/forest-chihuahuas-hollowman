@@ -313,6 +313,14 @@ describe('warmShaders and shapes (#412)', () => {
       {
         autoClear: true,
         shadowMap: { autoUpdate: true, needsUpdate: true },
+        // Not drawn until it has been asked three times.
+        getContext: () => ({
+          TIMEOUT_EXPIRED: 1,
+          fenceSync: () => (steps.push('fence'), {}),
+          flush: () => {},
+          clientWaitSync: () => (steps.push('waits'), steps.length < 7 ? 1 : 2),
+          deleteSync: () => steps.push('drawn'),
+        }),
         render: () =>
           steps.push({
             meshes: [shown, hidden, same, never].map(
@@ -334,11 +342,18 @@ describe('warmShaders and shapes (#412)', () => {
       renderer.autoClear,
     ];
     const before = state();
-    const result = await warmShaders(renderer, scene, camera, { target, shapes: true });
+    const result = await warmShaders(renderer, scene, camera, {
+      target,
+      shapes: true,
+      // After the shapes: it would send all it draws in one go. Then until the card has drawn it.
+      renderFrame: () => steps.push('frame'),
+    });
     const step = { light: true, pixel: [0, 0, 1, 1], shadows: false, none: 0 };
     expect(steps).toEqual([
       { ...step, meshes: [true, false, false, false], none: 3 },
       { ...step, meshes: [false, true, false, false] },
+      'frame',
+      ...['fence', 'waits', 'waits', 'waits', 'drawn'],
     ]);
     expect(state()).toEqual(before);
     expect(result.shapes).toBe(2 * 720_000 + 5 * 64);

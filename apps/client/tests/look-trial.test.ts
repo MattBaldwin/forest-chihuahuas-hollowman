@@ -179,7 +179,7 @@ describe('look trial (#315)', () => {
         scatter.update(camera, 1 + i / rate);
         const there = new Set<number>();
         for (let k = 0; k < mesh!.count; k++) {
-          const z = mesh!.instanceMatrix.array[k * 16 + 14]!;
+          const z = mesh!.instanceMatrix.getComponent(k, 14);
           there.add(z);
           if (!seen.has(z))
             seen.set(
@@ -376,7 +376,7 @@ describe('look trial (#315)', () => {
         for (const m of meshes)
           for (let k = 0; k < m.count; k++) {
             const swap = m.geometry.getAttribute('aSwap').getX(k);
-            const at = `${m.instanceMatrix.array[k * 16 + 12]},${m.instanceMatrix.array[k * 16 + 14]}`;
+            const at = `${m.instanceMatrix.getComponent(k, 12)},${m.instanceMatrix.getComponent(k, 14)}`;
             if (swap > 0) coming.set(at, swap);
             if (swap < 0) going.set(at, -swap);
           }
