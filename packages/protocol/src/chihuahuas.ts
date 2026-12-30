@@ -30,6 +30,11 @@ export interface PartyRecord {
   level: number;
   /** The in-game day it joined. */
   joinedDay: number;
+  /**
+   * Knocked out and not revived by dawn: taken (#71 sets it). A taken member stays in the party
+   * but its passive does not count (#458). Absent means not taken.
+   */
+  taken?: boolean;
 }
 
 /** A player's party: at most `MAX_PARTY_SIZE` records, in the order they joined. */
@@ -50,6 +55,12 @@ export const PARTY_CHANGE_REASONS = [
   'NAMED',
   /** Not a change: the whole party, sent on join, reconnect or reload. */
   'SYNC',
+  /** One was dismissed by its owner and went back to the forest (#458). */
+  'DISMISSED',
+  /** One was taken (#71): it stays in the party, its passive does not count. */
+  'TAKEN',
+  /** A taken one was given back: its passive counts again. */
+  'RETURNED',
 ] as const;
 export type PartyChangeReason = (typeof PARTY_CHANGE_REASONS)[number];
 
@@ -136,6 +147,12 @@ declare module './intent' {
     NAME_CHIHUAHUA: { instanceId: string; name: string };
     /** Send party member `instanceId` home now (it leaves the party). */
     PARTY_SEND_HOME: { instanceId: string };
+    /**
+     * Dismiss party member `instanceId` (#458): it leaves the party, its passive ends that tick,
+     * and it goes back to the forest beside its owner, walking off. Refused with
+     * `NO_SUCH_MEMBER` or `INVALID_INTENT`.
+     */
+    PARTY_DISMISS: { instanceId: string };
   }
 }
 
