@@ -269,6 +269,8 @@ interface Waiting {
   /** Where the weapon was on the frame before, fist and tip. */
   readonly fist: Vector3;
   readonly tip: Vector3;
+  /** Its blow was over by the time the word of it came. */
+  late: boolean;
 }
 
 /** The longest a landed blow waits for the drawn weapon (s). */
@@ -608,13 +610,15 @@ export class CombatPresenter {
     // The snapshot may say so first: the one struck does not reel before it is touched.
     if (e.type === 'ENTITY_DAMAGED')
       this.options.fighter(e.entityId)?.character?.awaitBlow(PASSES_WITHIN);
+    const swing = from === this.options.localId() ? this.blowTold : (by?.swingsBegun ?? 0);
     const w: Waiting = {
       event: e,
       on,
       age: 0,
       fist: new Vector3(),
       tip: new Vector3(),
-      swing: from === this.options.localId() ? this.blowTold : (by?.swingsBegun ?? 0),
+      swing,
+      late: by !== undefined && by !== null && swing !== by.swingsBegun,
     };
     by?.weaponAt(0, w.fist);
     by?.weaponAt(1, w.tip);
@@ -666,7 +670,8 @@ export class CombatPresenter {
     // (The one it is aimed at: as it stops at them. While it goes round, it may still come.)
     const at = !striking && w.on === by.aimedAt && w.swing === by.swingsBegun;
     // The word of it came once its blow was over, and the next was on its way: that one has yet to land.
-    if (w.on === by.aimedAt && w.swing !== by.swingsBegun) return false;
+    // (Told in time, a second body still waits for the stick to come round to it, in the next blow too.)
+    if (w.late && w.on === by.aimedAt) return false;
     const near =
       w.swing !== by.swingsBegun ? Infinity : by.goesRound ? BRUSHES : striking ? PASSES : Infinity;
     // (Before the blow comes down it may go by the one it is aimed at, on its way up and back: it has
