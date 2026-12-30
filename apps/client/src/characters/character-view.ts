@@ -1,3 +1,4 @@
+import type { PosesBody } from './flashlight-hold';
 import { Vector3 } from 'three';
 import {
   type AnimationAction,
@@ -929,6 +930,18 @@ export class CharacterView {
   isSevered(boneName: string): boolean {
     const name = PropertyBinding.sanitizeNodeName(boneName);
     return this.severed.some((b) => b.name === name || b.name === boneName);
+  }
+
+  /**
+   * Where its chest is, or, for a body struck down whose fall is worked out only as it is drawn
+   * (#326), was last drawn: its bones still have the clip's fall now, which may go another way.
+   */
+  liesAt(out: Vector3, chest: string): Vector3 | null {
+    let own: Vector3 | null = null;
+    this.model.traverse((o) => {
+      own ??= (o as Partial<PosesBody>).lies ?? null;
+    });
+    return own ? out.copy(own) : this.boneWorldPosition(chest, out);
   }
 
   /** A bone's world position now (for wounds and where blood comes from), or null. */

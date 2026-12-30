@@ -348,6 +348,7 @@ export class Carriage extends Bone {
     }
     this.goesUp(model, 1, dt);
     falls.pose();
+    this.chestDrawn.setFromMatrixPosition(this.bones!.torso.matrixWorld);
     if (falls.t > LANDS.still) this.breathes(falls.t - LANDS.still);
     this.rising?.lies(this.bones!.hips, falls.heading);
   }
@@ -464,6 +465,11 @@ export class Carriage extends Bone {
   get goesDown(): boolean {
     return this.falls !== null;
   }
+
+  get lies(): Vector3 | null {
+    return this.falls && this.chestDrawn;
+  }
+  private readonly chestDrawn = new Vector3();
   get shines(): number {
     return MathUtils.smoothstep(this.lit, 0, 1);
   }
