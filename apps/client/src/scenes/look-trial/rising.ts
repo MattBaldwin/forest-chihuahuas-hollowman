@@ -147,61 +147,91 @@ const LOOKS: Way = {
   ...SAT,
   leans: { Hips: -0.16, Abdomen: 0.2, Torso: 0.12, Neck: -0.02, Head: -0.12 },
 };
-/** Its weight comes forward over a foot drawn in under it, off the hand on the ground. */
+/** Its chest comes forward over a foot drawn in under it, off the hand on the ground; the other foot is behind. */
 const PUSHES: Way = {
-  hips: [0.34, -0.12],
-  turned: 0.4,
-  leans: { Hips: 0.45, Abdomen: 0.24, Torso: 0.16, Neck: -0.1, Head: -0.2 },
+  hips: [0.42, -0.06],
+  turned: 0.55,
+  leans: { Hips: 0.66, Abdomen: 0.26, Torso: 0.15, Neck: -0.18, Head: -0.32 },
   legs: {
     L: [
-      [0.12, 0.1, 0.26],
-      [0.12, 0.6, 1],
+      [0.13, 0.1, 0.3],
+      [0.14, 0.6, 1],
       [0.12, -0.35, 1],
     ],
     R: [
-      [-0.11, 0.12, 0],
-      [-0.1, 0.3, 1],
-      [-0.08, -0.6, 0.8],
+      [-0.12, 0.16, -0.2],
+      [-0.12, 0.1, 1],
+      [-0.08, -0.9, 0.5],
     ],
   },
   arms: {
     L: [
-      [0.17, 0.56, 0.36],
-      [0.9, -0.1, -0.4],
+      [0.17, 0.56, 0.42],
+      [0.9, 0.1, -0.4],
       [-0.1, -0.6, 0.8],
     ],
     R: [
-      [-0.38, 0.1, -0.02],
-      [-0.5, 0.3, -0.8],
+      [-0.38, 0.1, 0.16],
+      [-0.6, 0.3, -0.7],
       [-0.4, -0.4, 0.6],
     ],
   },
 };
-/** Half up, a hand on that knee. */
+/** Half up over that foot: it pushes with a hand on the knee. */
 const HALF: Way = {
-  hips: [0.62, -0.06],
-  turned: 0.15,
-  leans: { Hips: 0.5, Abdomen: 0.2, Torso: 0.12, Neck: -0.12, Head: -0.22 },
+  hips: [0.64, 0.03],
+  turned: 0.42,
+  leans: { Hips: 0.72, Abdomen: 0.24, Torso: 0.12, Neck: -0.16, Head: -0.32 },
   legs: {
     L: [
-      [0.11, 0.1, 0.22],
-      [0.06, 0.4, 1],
-      [0.1, -0.35, 1],
+      [0.13, 0.1, 0.3],
+      [0.1, 0.4, 1],
+      [0.12, -0.35, 1],
     ],
     R: [
-      [-0.1, 0.1, 0.02],
-      [-0.06, 0.4, 1],
-      [-0.08, -0.35, 1],
+      [-0.12, 0.17, -0.3],
+      [-0.1, 0.1, 1],
+      [-0.08, -0.9, 0.5],
     ],
   },
   arms: {
     L: [
-      [0.17, 0.62, 0.36],
-      [0.9, 0, -0.5],
+      [0.17, 0.61, 0.45],
+      [0.9, 0.1, -0.5],
       [-0.1, -0.7, 0.7],
     ],
     R: [
-      [-0.34, 0.5, 0.12],
+      [-0.34, 0.56, 0.12],
+      [-0.6, 0, -0.8],
+      [0, -0.9, 0.4],
+    ],
+  },
+};
+/** Nearly up, on that leg: the other foot comes after, off the ground, and the hand leaves the thigh. */
+const FOLLOWS: Way = {
+  hips: [0.87, 0.13],
+  turned: 0.2,
+  leans: { Hips: 0.3, Abdomen: 0.14, Torso: 0.08, Neck: -0.08, Head: -0.16 },
+  legs: {
+    L: [
+      [0.12, 0.1, 0.24],
+      [0.06, 0.2, 1],
+      [0.12, -0.35, 1],
+    ],
+    R: [
+      [-0.11, 0.2, 0],
+      [-0.06, 0.2, 1],
+      [-0.08, -0.6, 0.9],
+    ],
+  },
+  arms: {
+    L: [
+      [0.24, 0.8, 0.36],
+      [0.8, 0, -0.6],
+      [-0.05, -0.8, 0.5],
+    ],
+    R: [
+      [-0.34, 0.74, 0.12],
       [-0.6, 0, -0.8],
       [0, -0.9, 0.4],
     ],
@@ -215,7 +245,7 @@ export interface WayUp {
 }
 /** Helped up where it lay; and at camp, once the picture is back (`WakeFade`). */
 const HELPED = [0, 0.45, 0.72, 1, 1.55];
-const WAKES = [0, 0.7, 1.05, 1.5, 1.85, 2.4];
+const WAKES = [0, 0.7, 1.05, 1.5, 1.85, 2.15, 2.5];
 /** Up further than this from where it lay (m), it woke somewhere else. */
 const ELSEWHERE = 1;
 /** Down for less than this, it had not come to lie. */
@@ -310,7 +340,7 @@ export function waysUp(source: Object3D, fall: AnimationClip): readonly [WayUp, 
   const ways = [
     { poses: [lies, solve(CRAWL), solve(STEP), solve(KNEEL)], times: HELPED },
     // (It stays as it was until the picture is back.)
-    { poses: [sat, sat, solve(LOOKS), solve(PUSHES), solve(HALF)], times: WAKES },
+    { poses: [sat, sat, solve(LOOKS), solve(PUSHES), solve(HALF), solve(FOLLOWS)], times: WAKES },
   ] as const;
   put(was);
   return ways;
@@ -367,7 +397,10 @@ export class Rising {
     const { poses, times } = this.ways[this.way]!;
     const i = times.findIndex((from) => t < from) - 1;
     const last = i === poses.length - 1;
-    const k = MathUtils.smoothstep(t, times[i]!, times[i + 1]!);
+    const ease = MathUtils.smoothstep(t, times[i]!, times[i + 1]!);
+    // (It rests only where it begins and where it stands: it goes through the poses between.)
+    const goes = MathUtils.inverseLerp(times[i]!, times[i + 1]!, t);
+    const k = last || i === 0 ? ease : MathUtils.lerp(goes, ease, 0.45);
     live.length = 0;
     hips.parent!.traverse((bone) => {
       const from = poses[i]!.get(bone.name);
