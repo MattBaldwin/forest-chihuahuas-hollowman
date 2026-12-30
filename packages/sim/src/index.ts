@@ -133,7 +133,7 @@ export {
   type Viewer,
 } from './observation/observation';
 export { TickProfiler, quantile, type SimProfiler, type TickTimingSummary } from './profiling';
-export { MAX_INPUT_BACKLOG } from './systems/input';
+export { MAX_INPUT_BACKLOG, WAITING_HEARD, WAITING_WINDOW } from './systems/input';
 export {
   PhysicsWorld,
   DEFAULT_CHARACTER,
