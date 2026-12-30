@@ -15,7 +15,6 @@ import {
   Vector3,
 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { groundToBody } from '../../characters/body-ground';
 import { HOLD_TUNING } from '../../characters/flashlight-hold';
 import {
   buildGaitClips,
@@ -35,7 +34,6 @@ import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
 import { Carriage, type Sole } from './carriage';
-import { collapsing } from './collapse';
 import { fitFalls, type Lies } from './falls';
 import { fights } from './fighting';
 import { underfoot } from './footing';
@@ -800,8 +798,6 @@ export class TrialPlayer {
     source.add(skinOn(source, this.body, material), new Soles());
     const clips = trialClips(rigs.FEMININE);
     const combatClips = fitFalls(source, rigs.FEMININE.combatClips, LIES);
-    if (combatClips)
-      combatClips.defeated = groundToBody(source, collapsing(source, combatClips.defeated));
     if (combatClips) combatClips.block = onGuard(source, combatClips.block);
     const soles = solesOf(source);
     const rising = combatClips ? new Rising(waysUp(source, combatClips.defeated), soles) : null;

@@ -109,6 +109,8 @@ export interface PosesBody {
   poseBody(): void;
   /** How much of the arm it leaves to the hold (0 to 1, all by default): none on the ground. */
   readonly lets?: number;
+  /** How bright its light may be (0 to 1, all by default): out for one struck down. */
+  readonly shines?: number;
 }
 
 /** The flashlight hold for one character. Re-binds itself when the body (frame) changes. */
@@ -163,6 +165,11 @@ export class FlashlightHold {
 
   constructor(model: FlashlightModel) {
     this.model = model;
+  }
+
+  /** How much of its light the body lets shine (0 to 1). */
+  get shines(): number {
+    return this.poses?.shines ?? 1;
   }
 
   /** Whether a skeleton with the hold bones was found. */

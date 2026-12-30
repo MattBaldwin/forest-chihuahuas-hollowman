@@ -12,13 +12,14 @@ import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
 import { Aside } from './aside';
 import { Carry } from './carry';
 import { Ease, type EasyArm } from './ease';
-import { fights, felled } from './fighting';
-import { layOver, Lying, type LyingArm } from './lying';
+import { blowOn, fallen, fights, felled } from './fighting';
+import { Lying, type LyingArm } from './lying';
 import { underfoot } from './footing';
 import { level, type Runner, Scurry } from './scurry';
 import type { Rising } from './rising';
 import { Spring } from './spring';
 import { Stance } from './stance';
+import { LANDS, Toppling } from './toppling';
 
 /** Heel and ball of a foot, in its bone's own space: what it stands on. */
 export type Sole = readonly [heel: Vector3, ball: Vector3];
@@ -156,6 +157,10 @@ const CLEARS = 0.13;
 const LEVELS = 0.6;
 /** One breath of someone out cold (seconds). */
 const BREATH = 3.6;
+/** How fast the light goes out in a fall, and comes on again on its feet (seconds). */
+const GOES_OUT = 0.2;
+const COMES_ON = 0.4;
+const facing = new Vector3();
 /** The least one foot passes beside the other (metres). */
 const APART = 0.13;
 
@@ -276,7 +281,54 @@ export class Carriage extends Bone {
   private poses(): void {
     if (this.position.x !== 0 || !this.parent?.parent) return;
     this.position.x = 1; // (first: the stance updates the matrices from the root down)
-    this.give(this.parent);
+    const model = this.parent;
+    const own = fights(model);
+    let struck = fallen(model);
+    // (Its clip stays on for a while as it is let go of: then it is on its way up already.)
+    if (struck < 0) this.whole = 0;
+    else if (own < this.whole - 0.01) struck = -1;
+    else this.whole = own;
+    if (struck < 0) this.falls = null;
+    if (this.falls) this.topples(model, struck);
+    else this.give(model);
+    // Struck down: the fall begins from the pose the blow found it in.
+    if (struck >= 0 && !this.falls) {
+      if (!this.bones) this.find(model);
+      this.falls = new Toppling(this.bones!.hips.parent!);
+      facing.setFromMatrixColumn(model.matrixWorld, 2).setY(0).normalize();
+      this.falls.begin(blowOn(model) ?? facing, facing);
+      // (Seen only now, it has been lying there.)
+      this.falls.t = struck > 0.3 ? LANDS.still : 0;
+      this.struckAt = struck;
+      this.topples(model, struck);
+    }
+  }
+
+  private falls: Toppling | null = null;
+  private struckAt = 0;
+  /** How far the fall's clip had come over the others, at most. */
+  private whole = 0;
+
+  /** Its fall, by the fight's own clock, which stops for a moment on the blow; and then it lies there. */
+  private topples(model: Object3D, struck: number): void {
+    const falls = this.falls!;
+    const t = this.now();
+    const dt = Math.min(Math.max(0, t - this.asked), 0.1);
+    this.asked = t;
+    // (The clip may be over sooner.)
+    falls.t += struck > this.struckAt || falls.t < 0.5 ? Math.max(0, struck - this.struckAt) : dt;
+    this.struckAt = struck;
+    this.fight = 1;
+    this.lets = Math.max(0, this.lets - dt / 0.25);
+    // (In the hand it would go round with the fall, and flash.)
+    this.lit = Math.max(0, this.lit - dt / GOES_OUT);
+    this.last.t = -1;
+    this.carry!.rests(true);
+    this.carry!.hung();
+    this.goesUp(model, 1, dt);
+    falls.pose();
+    if (falls.t > LANDS.still) this.breathes(falls.t - LANDS.still);
+    this.rising?.lies(this.bones!.hips, falls.heading);
   }
 
   /**
@@ -301,6 +353,8 @@ export class Carriage extends Bone {
       0,
       1,
     );
+    // It comes on again once it stands, and points where it is to.
+    if (this.lets === 1) this.lit = Math.min(1, this.lit + dt / COMES_ON);
     if (this.fight === 0) {
       this.move(model);
       if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
@@ -314,8 +368,6 @@ export class Carriage extends Bone {
       this.carry!.hung();
       this.rest.lay(model, this.bones!.hips, dt);
       if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
-      else if (felled(model)) this.breathes(t);
-      for (const arm of this.flung) layOver(arm, 1 - this.lets);
       return;
     }
     const { hips } = this.bones!;
@@ -382,6 +434,11 @@ export class Carriage extends Bone {
 
   /** How much of the arm with the light is the hold's: down and on its way up it leans on that hand. */
   lets = 1;
+  private lit = 1;
+  get shines(): number {
+    return MathUtils.smoothstep(this.lit, 0, 1);
+  }
+
   /** How much of its pose is a blow's, a dodge's or a fall's (0 to 1). */
   fight = 0;
 
