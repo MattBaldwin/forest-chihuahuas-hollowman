@@ -14,6 +14,13 @@ export interface GuardianBody {
 
 /** The guardian's size: 1.4 times a real chihuahua, as the camp's own (the owner's choice). */
 const SIZE = 1.4;
+
+/** A type's coat (content's `chihuahua.coat`): its tint and its size against the mean. */
+export interface Coat {
+  tint: string;
+  size: number;
+}
+const PLAIN: Coat = { tint: '#ffffff', size: 1 };
 /** Ground a stride covers, as modelled (the guardian's trot). */
 const STRIDE = 0.31;
 const WARM = new Color('#ffb03c');
@@ -22,7 +29,8 @@ const WARM = new Color('#ffb03c');
  * A crew member in the world (#465), drawn with the camp guardian's body and trot (#326). It carries
  * no rules: the sim says where it is; this counts its strides by the ground it covers and lets the
  * guardian's gait set its feet. Each has its own copy of the guardian's surface (one program for
- * all), so its eyes and blinks are its own. No wound is ever shown (its gore profile is none).
+ * all), so its eyes and blinks are its own, and so is its coat: each type's tint and size, so a crew
+ * can be told apart. No wound is ever shown (its gore profile is none).
  */
 export class CrewChihuahuaView implements DrawnView {
   readonly root = new Group();
@@ -40,9 +48,17 @@ export class CrewChihuahuaView implements DrawnView {
   private settle = 0;
   private last: { x: number; z: number } | null = null;
   private seconds = 0;
+  private readonly size: number;
 
-  constructor(guardian: GuardianBody) {
-    this.material = paintedMaterial(guardian.paint, { roughness: 1 }, 2.4, this.shine);
+  constructor(guardian: GuardianBody, coat: Coat = PLAIN) {
+    this.size = SIZE * coat.size;
+    // The painted coat times its tint: a colour, so the same program as every painted body.
+    this.material = paintedMaterial(
+      guardian.paint,
+      { roughness: 1, color: coat.tint },
+      2.4,
+      this.shine,
+    );
     this.body = new Mesh(guardian.shape, this.material);
     this.body.castShadow = this.body.receiveShadow = true;
     this.body.onBeforeRender = (_r, _s, camera) =>
@@ -52,7 +68,7 @@ export class CrewChihuahuaView implements DrawnView {
     this.stride = new Stride('guardian', this.body, guardian.shape);
     // The model faces +Z; the sim's yaw 0 faces -Z.
     this.body.rotation.y = Math.PI;
-    this.body.scale.setScalar(SIZE);
+    this.body.scale.setScalar(this.size);
     this.root.add(this.body);
   }
 
@@ -62,7 +78,7 @@ export class CrewChihuahuaView implements DrawnView {
     const moved = this.last ? Math.hypot(x - this.last.x, z - this.last.z) : 0;
     this.last = { x, z };
     if (input.speed > 0.2 && moved > 1e-4) {
-      this.strides += moved / (STRIDE * SIZE);
+      this.strides += moved / (STRIDE * this.size);
       this.settle = Math.floor(this.strides) + 1;
     } else if (this.strides < this.settle) {
       this.strides = Math.min(this.settle, this.strides + dt * 2.5);
@@ -70,7 +86,7 @@ export class CrewChihuahuaView implements DrawnView {
     this.seconds += dt;
     const { blink, turns } = idle(this.seconds);
     this.shine.blink.value = blink;
-    this.stride.follow(this.strides, { x, z, yaw, size: SIZE }, undefined, turns, {
+    this.stride.follow(this.strides, { x, z, yaw, size: this.size }, undefined, turns, {
       passed: Math.min(0.1, Math.max(1e-3, dt)),
       watcher: 0,
     });
@@ -96,7 +112,7 @@ export class CrewChihuahuaView implements DrawnView {
     out.slopeZ = 0;
     out.long = 1.3;
     out.shown = 1;
-    out.radius = 0.1 * SIZE;
+    out.radius = 0.1 * this.size;
     out.apart = 0;
     out.height = y - out.ground;
     return out;

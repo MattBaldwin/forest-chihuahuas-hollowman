@@ -350,3 +350,23 @@ describe('docs/design/chihuahuas.md', () => {
     expect(doc).toContain('| **Total** |');
   });
 });
+
+describe('coats (#465)', () => {
+  const types = loadGameContent().all(ChihuahuaType);
+
+  it('tell every type apart: a tint each, and sizes about the body’s own', () => {
+    const tints = types.map((t) => t.coat.tint.toLowerCase());
+    expect(new Set(tints).size).toBe(types.length);
+    const mean = types.reduce((sum, t) => sum + t.coat.size, 0) / types.length;
+    expect(mean).toBeGreaterThan(0.97);
+    expect(mean).toBeLessThan(1.03);
+  });
+
+  it('refuses a size outside 0.92 to 1.12 and a colour that is not #rrggbb', () => {
+    const coat = ChihuahuaType.schema.shape.coat;
+    expect(coat.safeParse({ tint: '#a0b0c0', size: 1.12 }).success).toBe(true);
+    expect(coat.safeParse({ tint: '#a0b0c0', size: 1.2 }).success).toBe(false);
+    expect(coat.safeParse({ tint: '#a0b0c0', size: 0.9 }).success).toBe(false);
+    expect(coat.safeParse({ tint: 'red', size: 1 }).success).toBe(false);
+  });
+});

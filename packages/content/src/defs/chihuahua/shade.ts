@@ -74,4 +74,5 @@ export default ChihuahuaType.define({
     dusk: ['MY HOUR. STAY CLOSE.'],
   },
   model: 'models/chihuahuas/shade',
+  coat: { tint: '#4a4442', size: 0.96 },
 });

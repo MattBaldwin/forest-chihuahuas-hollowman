@@ -144,7 +144,7 @@ import {
 import { SunShafts } from './forest/sun-shafts';
 import { buildCanopyShade, type CanopyShade } from './forest/canopy-shade';
 import { acquireForestMaps, type ForestMaps, releaseForestMaps } from './forest/forest-maps';
-import { chihuahuaStore, resetChihuahuaState } from '../state/chihuahua-store';
+import { chihuahuaStore, resetChihuahuaState, typeDef } from '../state/chihuahua-store';
 import { resetEnemyState } from '../state/enemy-store';
 import { EntityDrawer } from './entity-drawer';
 import { CampStashView } from './camp/camp-stash-view';
@@ -270,8 +270,11 @@ export function createGameScene({
   /** The camp guardian's body, once the look trial has it: crew members are drawn with it. */
   let guardianBody: GuardianBody | null = null;
   const dogView = (id: EntityId) => {
-    const crew = guardianBody && chihuahuaStore.getState().crew.has(id);
-    const dog = crew ? new CrewChihuahuaView(guardianBody!) : new WildChihuahuaView();
+    const type = guardianBody ? chihuahuaStore.getState().crew.get(id) : undefined;
+    const dog =
+      type !== undefined
+        ? new CrewChihuahuaView(guardianBody!, typeDef(type)?.coat)
+        : new WildChihuahuaView();
     castPointShadows(dog.root);
     atmosphere?.applyTo(dog.root);
     scene.add(dog.root);
