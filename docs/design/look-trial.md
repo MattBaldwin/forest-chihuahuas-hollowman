@@ -211,8 +211,8 @@ The figures' share, from their files (not measured in game):
 | ----------------- | ------ | -------- | ------ | ------------- |
 | Player            | 25,366 | 11,500   | 3,284  | over          |
 | Guardian          | 7,980  | 3,800    | 1,253  | over          |
-| Standing Hollowed | 7,879  | 2,900    | 1,108  | within 8 k    |
-| Seated Hollowed   | 7,954  | 2,899    | 1,363  | within 8 k    |
+| Standing Hollowed | 7,989  | 2,899    | 1,109  | within 8 k    |
+| Seated Hollowed   | 7,974  | 2,899    | 1,381  | within 8 k    |
 
 On Low the lighter copies take over at 2.5 m instead of 7 (`setDetailDistance`).
 
@@ -221,6 +221,8 @@ Their textures take about 14 MB with mipmaps, calculated at one byte a texel for
 The guardian is 1.4 times a real chihuahua, 32 cm at the shoulder. That is said once, as `GUARDIAN_SIZE` in `figures.ts`; the scene passes no size of its own. Its trunk is a run of cross-sections (`TRUNK` in `guardian.py`: back, belly and width at each step), so the outline is drawn on purpose: withers, a slight arch over the loin, a round croup, a deep chest and a tuck. Judge changes to it as a black silhouette first, from the side and from behind.
 
 Its eyeshine is part of the painted surface (`EyeShine` in `painted.ts`), a lit iris round a dark pupil, brightest along its lower rim, and no mesh or program of its own. So is its blink, a lid that comes down in the shader. It also flicks its ears and looks aside (`idle` in `stride.ts`); its skin is worked out again only while one of those moves.
+
+The one in the chair sits with his back to the camp, so by night the player's flashlight lights the grass and the earth round him and never his front. `bounce` in `paintedMaterial` gives a figure some of a beam's light back on every side; only he asks for it (`GIVEN_BACK` in `figures.ts`). It is a number in the shared program, not a program of its own.
 
 It walks by footholds (`Stride.follow`): a paw on the ground stays where it was set in the world, and one in the air heads for where the body will need it as it lands. That is what lets it start, stop and turn without sliding. The caller gives a place and a count of strides; after a stop, let the count run on for one more so the feet step in under it. The scene also says how much time passed, and springs on speed and heading give the weight: a dip before the first step, the head into a turn first and the tail against it, a glance up after a stop.
 
