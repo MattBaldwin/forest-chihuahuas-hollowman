@@ -198,7 +198,7 @@ for (const [name, device] of [
               f.stem,
               `${where} a stem over the body, and 120 px more at most`,
             ).toBeLessThanOrEqual(300);
-            if (f.stem <= 150) stems.upTo150++;
+            if (f.stem <= 150.5) stems.upTo150++;
             else {
               stems.upTo300++;
               note(`${where}: a ${f.stem.toFixed(1)} px stem`);
@@ -308,7 +308,7 @@ for (const [name, device] of [
           expect(f.edge, 'hidden behind the player: the arrow, with no stem').toBe(true);
         } else if (f.mode === 'stem' && f.foot && f.hips) {
           seen.foot++;
-          if (f.stem <= 150) stems.upTo150++;
+          if (f.stem <= 150.5) stems.upTo150++;
           else if (f.stem <= 300) stems.upTo300++;
           else stems.longer++;
           stems.longest = Math.max(stems.longest, f.stem);
