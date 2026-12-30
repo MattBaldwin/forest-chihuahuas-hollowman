@@ -50,8 +50,11 @@ async function setup(
   const target = fighter(make(), 0, gore);
   for (const c of [attacker.character!, target.character!])
     c.update({ mode: 'IDLE', speed: 0, vy: 0 }, 0.1);
+  /** Whose figures are in the scene. */
+  const drawn = new Set([ATTACKER, TARGET]);
   const presenter = new CombatPresenter({
-    fighter: (id) => (id === ATTACKER ? attacker : id === TARGET ? target : null),
+    fighter: (id) => (!drawn.has(id) ? null : id === ATTACKER ? attacker : target),
+    fighterIds: () => drawn,
     localId: () => ATTACKER,
     groundAt: () => 0,
     settings: () => ({
@@ -67,7 +70,7 @@ async function setup(
   const run = (seconds: number) => {
     for (let t = 0; t < seconds; t += 0.05) presenter.update(0.05, camera);
   };
-  return { presenter, target, run, camera };
+  return { presenter, target, run, camera, drawn };
 }
 
 const hit = (amount: number, health: number, extra: Partial<SimEvent> = {}): SimEvent =>
@@ -423,5 +426,109 @@ describe('CombatPresenter', () => {
         expect(presenter.stats.flashes).toBe(0);
       }
     });
+  });
+});
+
+/** Each leaves the target lying there with no word of it to come: the word came to nobody (#326). */
+const missed = {
+  'down before their figure is there': ({ presenter, target, run, drawn }: Stage) => {
+    drawn.delete(TARGET);
+    run(0.2);
+    target.defeated = true;
+    presenter.handle([hit(40, 0), defeated]);
+    run(0.2);
+    drawn.add(TARGET);
+  },
+  'back in range while down': ({ presenter, target, run, drawn }: Stage) => {
+    run(0.2);
+    drawn.delete(TARGET);
+    presenter.forget(TARGET);
+    target.defeated = true;
+    presenter.handle([hit(40, 0), defeated]);
+    run(0.2);
+    drawn.add(TARGET);
+  },
+  'down long before one joins': ({ target }: Stage) => {
+    target.defeated = true;
+  },
+};
+type Stage = Awaited<ReturnType<typeof setup>>;
+
+describe('someone down whose fall was not seen (#326)', () => {
+  const names = Object.keys(missed) as (keyof typeof missed)[];
+
+  it.each(names)('a teen fades, with no blood and no pool: %s', async (how) => {
+    const all = await setup(playerGore('TEEN'));
+    missed[how](all);
+    all.run(0.05);
+    // (At once: it is over already.)
+    expect(all.presenter.treating(TARGET)).toBe('FADE');
+    expect(all.target.character!.opacity).toBeLessThan(0.3);
+    all.run(3);
+    expect(all.presenter.treating(TARGET)).toBe('FADE');
+    const { blood, decals, pieces } = all.presenter.stats;
+    expect({ blood, decals, pieces }).toEqual({ blood: 0, decals: 0, pieces: 0 });
+  });
+
+  it.each(names)('an adult keeps the treatment of their own rules: %s', async (how) => {
+    const seen = await setup(playerGore('ADULT'));
+    seen.presenter.handle([defeated]);
+    const own = seen.presenter.treating(TARGET);
+    expect(own).not.toBe('NONE');
+    const all = await setup(playerGore('ADULT'));
+    missed[how](all);
+    all.run(0.05);
+    expect(all.presenter.treating(TARGET)).toBe(own);
+    expect(all.presenter.stats.decals).toBe(0);
+  });
+
+  it('a creature lies there as one that was seen to fall, with no new pool', async () => {
+    const all = await setup(fleshGore);
+    missed['down long before one joins'](all);
+    all.run(1);
+    expect(all.presenter.treating(TARGET)).toBe('COLLAPSE');
+    expect(all.target.character!.opacity).toBe(1);
+    expect(all.presenter.stats.decals).toBe(0);
+  });
+
+  it('revived, then down again with the word of it, a teen fades afresh', async () => {
+    const { presenter, target, run } = await setup(playerGore('TEEN'));
+    target.defeated = true;
+    run(0.1);
+    expect(presenter.treating(TARGET)).toBe('FADE');
+    target.defeated = false;
+    run(0.1);
+    expect(presenter.treating(TARGET)).toBe('NONE');
+    expect(target.character!.opacity).toBe(1);
+    target.defeated = true;
+    presenter.handle([defeated]);
+    run(0.3);
+    // The fade starts over: not yet on its way.
+    expect(presenter.treating(TARGET)).toBe('FADE');
+    expect(target.character!.opacity).toBe(1);
+    run(2);
+    expect(target.character!.opacity).toBeLessThan(0.3);
+  });
+
+  it('seen standing, one waits a moment for the word, which then shows the fall', async () => {
+    const { presenter, target, run } = await setup(playerGore('TEEN'));
+    run(0.2);
+    target.defeated = true;
+    run(0.2);
+    expect(presenter.treating(TARGET)).toBe('NONE');
+    presenter.handle([defeated]);
+    run(0.2);
+    expect(target.character!.opacity).toBe(1);
+  });
+
+  it('seen standing, and the word lost: it fades all the same, and a late word changes nothing', async () => {
+    const { presenter, target, run } = await setup(playerGore('TEEN'));
+    run(0.2);
+    target.defeated = true;
+    run(0.8);
+    expect(presenter.treating(TARGET)).toBe('FADE');
+    presenter.handle([defeated]);
+    run(0.05);
+    expect(target.character!.opacity).toBeLessThan(0.3);
   });
 });
