@@ -291,9 +291,11 @@ export async function warmShaders(
     // Which kinds the frame draws: the others are left to `PipelineWarmQueue` (#353).
     const kinds = firstOfEach(scene);
     const stopWatching = watchDrawn(kinds, seen);
+    const undo = showCasters(scene);
     try {
       options.renderFrame?.();
     } finally {
+      undo();
       stopWatching();
     }
     if (options.renderFrame)
@@ -428,6 +430,59 @@ function materialsOf(o: Object3D): Material[] {
   const material = (o as Mesh).material as Material | Material[] | undefined;
   if (!material) return [];
   return Array.isArray(material) ? material : [material];
+}
+
+/**
+ * `compileAsync` knows nothing of shadows: the programs that draw them link when something is first
+ * drawn into a shadow map. So for the warm-up's picture one of each kind of thing that throws a
+ * shadow is in every light's view, wherever it stands, and lists without an instance are shown:
+ * they draw nothing, but their program links. Returns what puts all of it back (#412).
+ */
+function showCasters(scene: Scene): () => void {
+  const undo: (() => void)[] = [];
+  const kinds = new Set<string>();
+  const look = (o: Object3D): void => {
+    const mesh = o as Mesh;
+    const list = (o as InstancedMesh).isInstancedMesh ? (o as InstancedMesh) : null;
+    const throws = mesh.isMesh && o.castShadow && o.layers.mask !== 0;
+    if (throws && list && !list.visible && !list.count) {
+      list.visible = true;
+      undo.push(() => void (list.visible = false));
+    }
+    if (!o.visible) return;
+    if (throws) {
+      const kind = [
+        ...[mesh.material].flat().map((m) => m.uuid),
+        mesh.customDepthMaterial?.uuid,
+        !!list,
+        !!list?.instanceColor,
+        o.type,
+        ...Object.keys(mesh.geometry.attributes).sort(),
+        ...Object.keys(mesh.geometry.morphAttributes),
+      ].join();
+      if (!kinds.has(kind)) {
+        kinds.add(kind);
+        const { frustumCulled, onBeforeShadow: before } = o;
+        const own = Object.hasOwn(o, 'onBeforeShadow');
+        o.frustumCulled = false;
+        o.onBeforeShadow = (...all) => {
+          // All plain casters share one material, and three.js does not look whether the next has
+          // a texture or not: it draws with the last one's program, until in play the order is
+          // another one. Asked anew, it links each its own.
+          all[5].needsUpdate = true;
+          before.apply(o, all);
+        };
+        undo.push(() => {
+          o.frustumCulled = frustumCulled;
+          if (own) o.onBeforeShadow = before;
+          else delete (o as Partial<Object3D>).onBeforeShadow;
+        });
+      }
+    }
+    o.children.forEach(look);
+  };
+  look(scene);
+  return () => undo.forEach((f) => f());
 }
 
 /** Waits until the graphics card has done all it was given, or `DRAWN_MS` at most. */
