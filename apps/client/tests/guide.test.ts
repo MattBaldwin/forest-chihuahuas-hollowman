@@ -34,6 +34,7 @@ import {
   nextLightHint,
 } from '../src/ui/guide/guide-model';
 import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
+import { offStepUse } from '../src/ui/guide/guide-model';
 
 const ME = 7;
 const steps = (): GuideStepDef[] =>
@@ -554,5 +555,31 @@ describe('in a fight bare-handed (#397, the owner met a Hollowed with nothing in
     const held = withPack(armed, [], true);
     expect(currentStep(all, held)!.id).toBe('guide-step.gather');
     expect(lineShows(currentStep(all, held)!, aside)).toBe(false);
+  });
+});
+
+describe('the line names the button shown (#397 blind review of 2ec8df25, must 5)', () => {
+  const byId = (id: string) => steps().find((s) => s.id === id)!;
+  it('Use lit on loose loot while the step points at reeds: the line says what the button says', () => {
+    const fiber = steps().find((s) => s.point?.kind === 'NODE' && s.point.item === 'item.fiber')!;
+    expect(offStepUse(fiber, false, { kind: 'ITEM', verb: 'Pick up', name: 'Bone ×5' })).toBe(
+      'Pick up the bone ×5 first: press Pick up',
+    );
+  });
+  it("Use lit on the step's own kind, on nothing, or the step done or pointing nowhere: the step's words", () => {
+    const gather = byId('guide-step.gather');
+    expect(
+      offStepUse(gather, false, { kind: 'RESOURCE_NODE', verb: 'Gather', name: 'Deadfall pile' }),
+    ).toBeNull();
+    expect(offStepUse(gather, false, null)).toBeNull();
+    expect(offStepUse(gather, true, { kind: 'ITEM', verb: 'Pick up', name: 'Bone' })).toBeNull();
+    const walk = steps().find((s) => s.point === undefined)!;
+    expect(offStepUse(walk, false, { kind: 'ITEM', verb: 'Pick up', name: 'Bone' })).toBeNull();
+  });
+  it('no step tells the player to press a button by a name no button shows ("press Use")', () => {
+    for (const s of steps()) {
+      const text = typeof s.text === 'string' ? s.text : s.text.en;
+      expect(text, s.id).not.toMatch(/press Use\b/);
+    }
   });
 });

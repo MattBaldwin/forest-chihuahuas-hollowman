@@ -27,6 +27,7 @@ import {
   nextLightHint,
   type LightHint,
   litStep,
+  offStepUse,
   stepText,
   withTarget,
   withEvents,
@@ -123,6 +124,13 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   // While Use names something, the hint for it rather than how to walk, once they have walked a
   // little, used it, or stood still a while with Search or Gather lit (#397, the supervisor).
   const litKind = useInteractionState((s) => s.prompt?.target?.kind ?? null);
+  // What Use names, for the line when it names something the step does not (must 5).
+  const litVerb = useInteractionState((s) => s.prompt?.verb ?? null);
+  const litName = useInteractionState((s) => s.prompt?.name ?? null);
+  const lit = useMemo(
+    () => (litKind && litVerb && litName ? { kind: litKind, verb: litVerb, name: litName } : null),
+    [litKind, litVerb, litName],
+  );
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     setIdle(false);
@@ -161,7 +169,7 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
     return () => setGuidePoint(null);
   }, [pointing]);
   if (!shown || !showing) return null;
-  return <GuideCard step={shown.step} done={shown.done} />;
+  return <GuideCard step={shown.step} done={shown.done} lit={lit} />;
 }
 
 /** The step on screen (`shownAfter`): a finished one stays, ticked, before the next; a fire warning at once. */
@@ -181,13 +189,23 @@ function useShownStep(step: GuideStepDef | null): Shown {
   return shown;
 }
 
-export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean }) {
+export function GuideCard({
+  step,
+  done,
+  lit = null,
+}: {
+  step: GuideStepDef;
+  done: boolean;
+  /** What Use names now: a thing of another kind than the step's, the line names its button. */
+  lit?: { readonly kind: string; readonly verb: string; readonly name: string } | null;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useUnderCards(ref);
   // The words name what the marker points at (#393), kept as long as the marker keeps it.
   const nameNow = useCallback(() => guideTargetName(step.point), [step.point]);
   const target = useSyncExternalStore(subscribeGuideTarget, nameNow, nameNow);
-  useHugWords(ref, `${step.id}:${done ? 1 : 0}:${target ?? ''}`);
+  const words = offStepUse(step, done, lit) ?? withTarget(stepText(step), target);
+  useHugWords(ref, `${step.id}:${done ? 1 : 0}:${words}`);
   return (
     <div
       ref={ref}
@@ -203,7 +221,7 @@ export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean })
       <span className={styles.mark} aria-hidden="true">
         {done ? '✓' : '›'}
       </span>
-      <span className={styles.text}>{withTarget(stepText(step), target)}</span>
+      <span className={styles.text}>{words}</span>
       <CarvedEdge seed={7} />
     </div>
   );

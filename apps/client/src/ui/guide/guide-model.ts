@@ -290,6 +290,23 @@ export function litStep(
   return lit ?? step;
 }
 
+/**
+ * The line while Use is lit on something of another kind than the step points at (#397 blind
+ * review of 2ec8df25, must 5: the line said "strip the reeds" while the ring and the button were
+ * about a bone at the player's feet). The line names the button shown: "Pick up the bone ×5
+ * first: press Pick up". Null when Use is lit on the step's own kind, on nothing, or the step
+ * points at nothing, is a warning, or is done.
+ */
+export function offStepUse(
+  step: GuideStepDef,
+  done: boolean,
+  lit: { readonly kind: string; readonly verb: string; readonly name: string } | null,
+): string | null {
+  if (!lit || done || step.point === undefined || step.urgent === true) return null;
+  if (POINT_TARGET[step.point.kind] === lit.kind) return null;
+  return `${lit.verb} the ${lit.name.toLowerCase()} first: press ${lit.verb}`;
+}
+
 /** Whether the line about the player's light holds (`LIGHT_OFF_IN_DARK`), and whether it is dark. */
 export interface LightHint {
   readonly dark: boolean;

@@ -168,7 +168,7 @@ describe('the copy covers only the arc facing the camera (#397 blind review of 2
       camera as never,
       over.geometry,
       over.material as never,
-      null,
+      null as never,
     );
     const range = over.geometry.drawRange;
     const all = (over.geometry.index!.count as number) / 2;
