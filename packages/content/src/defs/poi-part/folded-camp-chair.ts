@@ -4,7 +4,7 @@ import PoiPartType from '../../types/poi-part';
 export default PoiPartType.define({
   id: 'poi-part.folded-camp-chair',
   name: 'Camp Chair',
-  groups: ['hollowed-campsite', 'rotted-picnic-site', 'abandoned-scout-camp'],
+  groups: ['hollowed-campsite', 'rotted-picnic-site', 'abandoned-scout-camp', 'dropped-camp'],
   slot: 'BELONGINGS',
   placeholder: [
     {

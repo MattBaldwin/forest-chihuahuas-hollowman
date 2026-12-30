@@ -11,6 +11,7 @@ export default PoiPartType.define({
     'abandoned-scout-camp',
     'sunken-cabin',
     'collapsed-root-cellar',
+    'dropped-camp',
   ],
   slot: 'BELONGINGS',
   placeholder: [

@@ -92,9 +92,18 @@ const DRAG_LINE = catmull(
   0.3,
 );
 
+/** Where the marks and what is `1.5` metres from them end. */
+const DRAG_BOX = {
+  x0: Math.min(...DRAG_LINE.map((p) => p.x)) - 1.5,
+  x1: Math.max(...DRAG_LINE.map((p) => p.x)) + 1.5,
+  z0: Math.min(...DRAG_LINE.map((p) => p.z)) - 1.5,
+  z1: Math.max(...DRAG_LINE.map((p) => p.z)) + 1.5,
+};
+
 /** Which side of the drag marks' middle a point is on, and how far: metres, at most 1.5. */
 export function dragOffset(x: number, z: number): number {
   let best = 1.5;
+  if (x < DRAG_BOX.x0 || x > DRAG_BOX.x1 || z < DRAG_BOX.z0 || z > DRAG_BOX.z1) return best;
   let side = 1;
   for (let i = 0; i < DRAG_LINE.length - 1; i++) {
     const a = DRAG_LINE[i]!;
@@ -110,19 +119,36 @@ export function dragOffset(x: number, z: number): number {
   return best * side;
 }
 
+const TRAIL_X = Float64Array.from(TRAIL_LINE, (p) => p.x);
+const TRAIL_Z = Float64Array.from(TRAIL_LINE, (p) => p.z);
+/** The lowest and highest z of the line before a point of it, and from there on. */
+const span = (from: number, to: number) => {
+  const z = TRAIL_Z.subarray(from, to);
+  return [Math.min(...z), Math.max(...z)] as const;
+};
+const BEFORE = TRAIL_LINE.map((_, i) => span(0, i + 1));
+const AFTER = TRAIL_LINE.map((_, i) => span(i, TRAIL_LINE.length));
+
 /** Distance to the trail's centre line. */
 export function trailDistance(x: number, z: number): number {
+  const last = TRAIL_Z.length - 1;
+  // It runs along z: from about where it passes, both ways, until all that is left is too far off.
+  const along = (z - TRAIL_Z[0]!) / (TRAIL_Z[last]! - TRAIL_Z[0]!);
+  const from = Math.min(last - 1, Math.max(0, Math.floor(along * last)));
   let best = Infinity;
-  for (let i = 0; i < TRAIL_LINE.length - 1; i++) {
-    const a = TRAIL_LINE[i]!;
-    const b = TRAIL_LINE[i + 1]!;
-    if (Math.abs(a.z - z) > 40 && best < 40) continue;
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
-    const d = (a.x + dx * t - x) ** 2 + (a.z + dz * t - z) ** 2;
-    if (d < best) best = d;
-  }
+  for (const step of [1, -1] as const)
+    for (let i = step > 0 ? from : from - 1; i >= 0 && i < last; i += step) {
+      const [z0, z1] = step > 0 ? AFTER[i]! : BEFORE[i + 1]!;
+      const off = Math.max(z0 - z, z - z1);
+      if (off > 0 && off * off > best * 1.000001) break;
+      const ax = TRAIL_X[i]!;
+      const az = TRAIL_Z[i]!;
+      const dx = TRAIL_X[i + 1]! - ax;
+      const dz = TRAIL_Z[i + 1]! - az;
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      const d = (ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2;
+      if (d < best) best = d;
+    }
   return Math.sqrt(best);
 }
 
@@ -136,8 +162,12 @@ export const rough = (x: number, z: number, size: number): number => noise.at(x 
 
 /** How much a point belongs to a cleared place (1 inside, easing to 0 over `soft` metres). */
 export function clearing(x: number, z: number, c: Spot & { r: number }, soft = 3): number {
+  const d = Math.hypot(x - c.x, z - c.z);
+  // Further out or in than its edge ever wanders.
+  if (d > c.r + soft * 0.5 + 1.5) return 0;
+  if (d < c.r - soft * 0.5 - 1.5) return 1;
   const wobble = rough(x + 31, z - 17, 2.6) * 0.7;
-  return 1 - smooth(c.r - soft * 0.5, c.r + soft * 0.5, Math.hypot(x - c.x, z - c.z) + wobble);
+  return 1 - smooth(c.r - soft * 0.5, c.r + soft * 0.5, d + wobble);
 }
 
 /**
@@ -161,8 +191,10 @@ export function worn(x: number, z: number, d = trailDistance(x, z)): number {
 
 export function darkness(x: number, z: number): number {
   let out = 0;
-  for (const [cx, cz, r, k] of DARK_PLACES)
+  for (const [cx, cz, r, k] of DARK_PLACES) {
+    if (Math.abs(x - cx) > r * 1.05 || Math.abs(z - cz) > r * 1.05) continue;
     out = Math.max(out, k * (1 - smooth(r * 0.55, r * 1.05, Math.hypot(x - cx, z - cz))));
+  }
   return out;
 }
 

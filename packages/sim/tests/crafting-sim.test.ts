@@ -219,6 +219,40 @@ describe('crafting (#307)', () => {
     expect(ofType(sim.events.drain(), 'RECIPES_KNOWN')).toEqual([]); // told once
   });
 
+  it('learns at the end of the tick the pack changed, and a pause right after keeps it (#307)', () => {
+    // In play: a player picks something up and opens the pack at once, which pauses a single-player
+    // game. The regular look runs every 5th tick; the pack changing makes it run at that tick's end.
+    const { sim, ticks } = setup();
+    ticks(1); // tick 1: the next tick (2) is not one of the regular looks
+    expect(sim.tick % 5).not.toBe(4);
+    sim.giveItem('p1', 'item.cloth', 1);
+    sim.giveItem('p1', 'item.fiber', 1);
+    sim.events.drain();
+    ticks(1);
+    const known = ofType(sim.events.drain(), 'RECIPES_KNOWN');
+    expect(known).toHaveLength(1);
+    expect(known[0]).toMatchObject({ audience: 'p1', tick: sim.tick });
+    expect([...known[0]!.learned].sort()).toEqual(['recipe.camp-jacket', 'recipe.work-gloves']);
+    // Paused right after (no tick runs): it stays known, and nothing is told twice.
+    expect(sim.knownRecipes('p1')).toContain('recipe.work-gloves');
+    expect(sim.recipesSync('p1')).toMatchObject({
+      recipeIds: expect.arrayContaining(['recipe.work-gloves']),
+    });
+    ticks(10);
+    expect(ofType(sim.events.drain(), 'RECIPES_KNOWN')).toEqual([]);
+  });
+
+  it('learns nothing sooner than the regular look could: one material alone teaches nothing (#307)', () => {
+    const { sim, ticks } = setup();
+    ticks(1);
+    sim.giveItem('p1', 'item.cloth', 1);
+    ticks(1);
+    expect(sim.knownRecipes('p1')).not.toContain('recipe.work-gloves');
+    ticks(10);
+    expect(sim.knownRecipes('p1')).not.toContain('recipe.work-gloves');
+    expect(ofType(sim.events.drain(), 'RECIPES_KNOWN')).toEqual([]);
+  });
+
   it('keeps what a player knows across a reconnect', () => {
     const { sim, ticks } = setup();
     sim.giveItem('p1', 'item.cloth', 1);

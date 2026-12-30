@@ -357,6 +357,7 @@ export function createGameScene({
   // The warm-up's faded stand-ins' flashlights (kept so their programs stay compiled).
   const heldWarm: FlashlightHold[] = [];
   let prevButtons = 0;
+  let walking = false;
   /** Where the local player was drawn last frame (the look trial steers by it, #315). */
   let walkedTo: { x: number; z: number } | null = null;
   let time = 0;
@@ -366,6 +367,8 @@ export function createGameScene({
   // are pointed; and how far the sent pitch is from the look pitch to reach it (0 on a landscape
   // screen, where the aim is the look as before).
   const crosshairDir = new Vector3();
+  /** Where the camera would be if it had not to look over anything (`LookTrial.rise`). */
+  const unlifted = new Vector3();
   const crosshairAt = new Vector3();
   let aimPitchOffset = 0;
   /** The look's yaw the last frame was drawn with. */
@@ -995,7 +998,12 @@ export function createGameScene({
       ) {
         const { LookTrial } = await import('./look-trial/look-trial');
         const { ToneMappingMode } = await import('postprocessing');
-        trial = new LookTrial(quality, await LookTrial.loadPlayer(), await LookTrial.loadFigures());
+        trial = await LookTrial.build(
+          quality,
+          await LookTrial.loadPlayer(),
+          await LookTrial.loadFigures(),
+          step,
+        );
         // Its ground is sculpted: a level shadow would be cut by the banks.
         shadows.slopeOf = trial.heightAt.bind(trial);
         scene.add(trial.root);
@@ -1133,6 +1141,7 @@ export function createGameScene({
               },
               target: look.post.sceneTarget,
               pause: step,
+              shapes: !!trial,
             });
             warm = await (guard ? guard.race(warming) : warming);
           } finally {
@@ -1333,7 +1342,7 @@ export function createGameScene({
       framePhases.begin('sim');
       // Snapshots that queued up since the last frame are reconciled once, against the newest.
       if (!holding) session.reconcilePending();
-      const ticks = Math.min(clock.advance(dt), 5);
+      const ticks = Math.min(clock.advance(session.inputSeconds(dt)), 5);
       // The look trial keeps some of the way ahead in view (#315): straight down is a map.
       if (trial) {
         const lowest = trial.lowestLook(camera.rig.aimTilt);
@@ -1372,6 +1381,7 @@ export function createGameScene({
         }
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
         prevButtons = cmd.buttons;
+        walking = cmd.moveX !== 0 || cmd.moveY !== 0;
         if (trial && walkedTo) trial.steer(cmd, walkedTo);
         session.sendInput(cmd);
       }
@@ -1422,19 +1432,32 @@ export function createGameScene({
           ownScratch.y = local.y;
           cameraInput.body = ownScratch;
         }
+        if (trial) {
+          // Round the player for a trunk, over them for a tent: they stay where they are in the picture.
+          const { side } = cameraInput;
+          cameraInput.yaw += trial.round(local, look.yaw, side, camera.rig, {
+            walking,
+            // A fight has a camera of its own.
+            calm: !aiming && !cameraInput.fighting,
+          });
+          cameraInput.pitch -= trial.rise(
+            local,
+            cameraInput.yaw,
+            look.pitch,
+            side,
+            camera.rig,
+            aiming,
+          );
+        }
         camera.update(cameraInput, dt);
         // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
         // line meets the ground far ahead (#273). The local beam and the aim sent to the authority
         // point at that same spot (the input sampled next frame takes this frame's offset).
         setCrosshairNdcY(camera.crosshairNdcY);
         camera.camera.getWorldDirection(crosshairDir);
-        crosshairPoint(
-          camera.camera.position,
-          crosshairDir,
-          local.y,
-          camera.portraitAmount,
-          crosshairAt,
-        );
+        unlifted.copy(camera.camera.position);
+        trial?.unrisen(unlifted, crosshairDir, local, look.yaw, camera.rig);
+        crosshairPoint(unlifted, crosshairDir, local.y, camera.portraitAmount, crosshairAt);
         aimPitchOffset =
           camera.portraitAmount *
           (pitchTo(local.x, local.y + localLightHeight(), local.z, crosshairAt) - look.pitch);
@@ -1471,8 +1494,7 @@ export function createGameScene({
           // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlight.shown(simLightOn(h.id), time);
           aimPoint.copy(crosshairAt);
-          if (trial && local)
-            trial.aimBeam(camera.camera.position, local, aimPoint, camera.portraitAmount);
+          if (trial && local) trial.aimBeam(unlifted, local, aimPoint, camera.portraitAmount);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
             aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);

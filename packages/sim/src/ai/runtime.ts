@@ -726,7 +726,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     b.raidReadyAt = tickNow + ticksIn(thief.raidCooldownSeconds);
     dropCarried(b, p, touched ? by : null);
     say(b, 'CAUGHT');
-    return 'FLEE';
+    // Cornered a moment ago (#393): it lets go of what it carried, and stays.
+    return tickNow >= b.fleeAgainAt ? 'FLEE' : undefined;
   }
 
   function groundY(x: number, z: number): number {
@@ -897,7 +898,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         }
         return undefined;
       case 'AVOID':
-        if (b.lit >= response.threshold && b.state !== 'FLEE') {
+        if (b.lit >= response.threshold && b.state !== 'FLEE' && tickNow >= b.fleeAgainAt) {
           b.fleeFrom = brightestSide(b, p);
           return 'FLEE';
         }
@@ -987,6 +988,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         b.def.ai.fleeBelowHealth > 0 &&
         b.state !== 'FLEE' &&
         b.state !== 'STUNNED' &&
+        tickNow >= b.fleeAgainAt &&
         view.healthShare(b.eid) <= b.def.ai.fleeBelowHealth
       ) {
         const threat = b.target !== null ? at(b.target) : null;
@@ -1662,6 +1664,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         lit: 0,
         watched: false,
         fleeFrom: null,
+        fleeTry: 0,
+        fleeAgainAt: 0,
+        fleeCheckAt: 0,
+        fleeCheckAway: 0,
         provokedBy: null,
         provokedUntil: -1,
         carrying: null,
