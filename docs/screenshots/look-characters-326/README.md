@@ -1,15 +1,21 @@
 # People and creatures of the look trial (#326): what each picture shows
 
-**Every picture and film here is new** (30 December 2026) and shows commit `875e55b6`. (The folder `closest` is older; its own README says from when.) The commit that brings the folder `every-picture` changes the fall, the light's way up and down, the soft shadow, corners and the crouch; the films here do not show that yet.
+**What shows which head** (30 December 2026), all after the review's list of six:
 
-The seated one and the one at the bend come from this branch's own build. All others come from playable build 7 (`4bdb5b6b`) joined with this commit and with #451 (`a1cb6a3a`, the blood on the ground), on the author's machine only. The flashlight is in the left hand and follows #413's rule there. Nothing is retouched. Sheets are only cut together, scaled and labelled.
+- `fallen`, `fallen-*`, `waking-*` and `every-picture/fall`: `a73e9fa3`.
+- `walk-*`, `run-*`, `sneak-*`, `turn-*`, `light-stand-*`, `light-walk-*` and the rest of `every-picture`: `5a602e27`. The one change to the figures since then, the hands of someone lying on the ground, does nothing while the player is up.
+- Everything else (`player-*`, `hollowed-*`, `dog`, `in-play*`, `light-hand`, `stand-*`, `blocked-*`) is from the round before, `875e55b6`; the list changed nothing in it, except that the "down" tiles of `in-play*` show the fallen player as before. (The folder `closest` is older still; its own README says from when.)
+
+The new ones come from playable build 8 (`5191f700`) joined with this branch, on the author's machine only. They were recorded without the forest stack that `main` has since. Of the older ones, the seated one and the one at the bend come from this branch's own build, all others from playable build 7 (`4bdb5b6b`) joined with `875e55b6` and with #451 (`a1cb6a3a`, the blood on the ground). The flashlight is in the left hand and follows #413's rule there. Nothing is retouched. Sheets are only cut together, scaled and labelled.
 
 **What to look at**
 
 - **The hands, from behind** (`light-hand`, and "mouse aim" in `player-day` and `player-night`): the wrist goes on in line with the forearm, and the back of the hand and the knuckles show.
-- **The fallen player** (`fallen`, `fallen-*`): a knee drawn up, the feet turned out, the head to the side, breathing slowly (one breath in 3.6 s).
-- **Running up against the woodpile** (`turn-*`): the rear foot comes in low and is set down.
-- **`turn-open-*`** ends with the feet together.
+- **The fall** (`fallen-*`, `every-picture/fall`): each leg stays on its own side; lying, both forearms and hands show to the end, the flashlight lit in the hand on the ground.
+- **The light off and on** (`light-*`, `every-picture/light` and `light-walking`): one even turn, never back.
+- **The soft shadow** under the feet (`walk-*`, `run-*`): it stays under the planted foot.
+- **A corner** (`turn-open-*`, `every-picture/corner`): the body takes about 8 pictures, and the passing foot clears the ground.
+- **Down into the crouch** (`sneak-*`, `every-picture/sneak`): about 8 pictures, and no trousers through the shirt's tail.
 - **Not here any more:** the one behind the trunk by day (taken out of this PR) and the swings (#440's).
 
 - **Settings:** Medium graphics, software Chromium, with the lights a phone gets, by night as well.
@@ -30,7 +36,7 @@ The seated one and the one at the bend come from this branch's own build. All ot
 | `in-play`           | As played, phone held upright: standing, walk, run, sneak, walking at night with the light on, down                                                                                                                                                                                                                                                                          |
 | `in-play-sideways`  | The same six moments with the phone held sideways                                                                                                                                                                                                                                                                                                                            |
 | `light-hand`        | Rows 1 to 3 the left hand with the flashlight, rows 4 to 6 the right hand with the stick; standing, walking, crouched. Each from close behind, behind at 1.5 m, the outer side, and the front. The stick hand's camera stands a little further out, or the body would cover it                                                                                               |
-| `fallen`            | The player down, from the game's own camera, cut out and enlarged: upright by day and by night, sideways by day. The dark red under the legs is #451's blood on the ground                                                                                                                                                                                                   |
+| `fallen`            | The player down, from the game's own camera, cut out and enlarged: upright and sideways, by day and by night with the light on. The dark red under the legs is #451's blood on the ground                                                                                                                                                                                    |
 | `hollowed-standing` | The two in the forest, in this branch's own build. Row 1: the one at the bend by night, from 6, 3.6 and 2 m. Rows 2 and 3: the one in the camp chair by day and by night, from the trail, the same at four times the size, and from the front. Low sun is #411's and not in this build                                                                                       |
 
 ## Films (30 frames a second, the game's own camera)

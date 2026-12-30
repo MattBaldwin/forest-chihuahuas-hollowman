@@ -1,8 +1,9 @@
-# Every picture of the fall and of the light
+# Every picture of what the review's list of six changed
 
-Asked for in the review of `30b211a1`. The number in each corner is the picture of the film, 30 a second. Cut out of the game's own camera on Medium with a phone's lights; nothing is retouched.
+The number in each corner is the picture of the film, 30 a second. Cut out of the game's own camera on Medium with a phone's lights; nothing is retouched. All in playable build 8 (`5191f700`) joined with this branch: `fall` at `a73e9fa3`, the others at `5a602e27`; the one change to the figures between them acts only on someone lying down.
 
-- `fall.jpg`: struck down until the player lies, 28 pictures each: upright by day, upright by night with the light on, sideways by day, sideways by night. The legs stay on their own sides, both forearms show, and the light stays lit in the hand on the ground.
-- `light.jpg`: the light switched off and on again while standing, 12 pictures each, upright and sideways. The hand lets it sink, and brings it up again, in one even turn over about 8 pictures.
-
-Both come from playable build 8 (`5191f700`) joined with this branch's changes, on the author's machine, shortly before the commit that brings these sheets. Changed after them: the passing foot in a corner and the shirt's tail in the sneak; and, after `fall.jpg` only, how the light hangs in the hand of a standing player.
+- `fall.jpg`: struck down until the player lies; upright and sideways, by day and by night with the light on. The dark red on the ground is #451's blood.
+- `light.jpg`: the light switched off and on again, standing.
+- `light-walking.jpg`: the same while walking off.
+- `corner.jpg`: a turn of 60° at the full walk, on open ground.
+- `sneak.jpg`: down into the crouch and off, from behind.
