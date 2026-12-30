@@ -22,6 +22,12 @@ export interface TagState {
    * review of 2ec8df25, must 8: "Camp fire" with no fire in view). Null in view, or facing it.
    */
   useWhere: OffView | null;
+  /**
+   * In a fight (the supervisor, 02:30Z): no tag anywhere, not by its thing and not at the
+   * default spot. A "Cooler" tag stood at the top of the screen over the vitals while Use was
+   * dark; the quiet ring alone marks the thing, and Use names it only as the last resort.
+   */
+  fightQuiet: boolean;
 }
 
 export const tagStore = createStore<TagState>()(() => ({
@@ -29,7 +35,17 @@ export const tagStore = createStore<TagState>()(() => ({
   nameOnUse: false,
   useOutOfView: false,
   useWhere: null,
+  fightQuiet: false,
 }));
+
+/** The game scene: whether the prompt is in a fight's quiet (no tag anywhere). */
+export function setFightQuiet(quiet: boolean): void {
+  if (tagStore.getState().fightQuiet !== quiet) tagStore.setState({ fightQuiet: quiet });
+}
+
+export function useFightQuiet(): boolean {
+  return useStore(tagStore, (s) => s.fightQuiet);
+}
 
 /** The game scene: which way Use's thing lies, out of the picture (must 8). */
 export function setUseWhere(where: OffView | null): void {

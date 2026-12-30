@@ -133,6 +133,7 @@ import { placeTag, type TagKind } from '../camera/tag-place';
 import {
   setPlayerBox,
   setTagSpot,
+  setFightQuiet,
   setUseOutOfView,
   setUseWhere,
   tagSize,
@@ -425,6 +426,7 @@ export function createGameScene({
       }
       inView = useViewHold.update(useTarget, inView, performance.now());
       setUseOutOfView(!inView);
+      setFightQuiet(true);
       useBoxes = [];
       // Kept in a fight out of view (the fire's fuel): its name beside the button, the last
       // resort; in view, the quiet ring alone.
@@ -446,6 +448,7 @@ export function createGameScene({
       return;
     }
     setUseOutOfView(false);
+    setFightQuiet(false);
     useViewHold.reset();
     const bounds = gathering?.targetBounds() ?? null;
     const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);

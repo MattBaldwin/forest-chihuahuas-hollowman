@@ -19,7 +19,13 @@ import {
   type PromptTarget,
   sameRef,
 } from '../../state/interaction-store';
-import { playerBox, setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
+import {
+  playerBox,
+  setTagSize,
+  useFightQuiet,
+  useNameOnUse,
+  useTagSpot,
+} from '../../state/tag-store';
 import { CarvedEdge, CarvedShadow } from '../carved/CarvedEdge';
 import { TAG_CHISEL } from '../carved/carved-edge';
 import { safeInsets } from '../../camera/safe-insets';
@@ -120,7 +126,13 @@ export function InteractPrompt() {
   const spot = useTagSpot();
   const nameOnUse = useNameOnUse();
   const touch = useInputMode() === 'TOUCH';
-  const leaving = useTagGhost({ prompt, spot, channel: channel !== null, nameOnUse });
+  const quiet = useFightQuiet();
+  const leaving = useTagGhost({
+    prompt: quiet ? null : prompt,
+    spot,
+    channel: channel !== null,
+    nameOnUse,
+  });
   const ghost = leaving?.ghost;
   const move = ghost?.mode === 'SLIDE' && ghost.spot ? towardUse(ghost.spot) : { dx: 0, dy: 0 };
   return (
@@ -133,6 +145,7 @@ export function InteractPrompt() {
         learnt={learnt && learntShown ? learnt : null}
         spot={spot}
         touch={touch}
+        quiet={quiet}
       />
       {ghost && (
         <div
@@ -178,6 +191,11 @@ export interface InteractPromptViewProps {
   notice: Notice | null;
   /** Where the tag goes, from the target's drawn outline (null: its default spot). */
   spot?: TagSpot | null;
+  /**
+   * In a fight's quiet (the supervisor, 02:30Z): no tag anywhere, the default spot included (a
+   * "Cooler" tag stood at the top over the vitals while Use was dark). The channel's strip stays.
+   */
+  quiet?: boolean;
   /** On a touch screen (Use carries the verb; no key). */
   touch?: boolean;
   /** A leaving copy (`TagGhost`): not measured, no test ids, not tappable. */
@@ -196,6 +214,7 @@ export function InteractPromptView({
   touch = false,
   ghost = false,
   learnt = null,
+  quiet = false,
 }: InteractPromptViewProps) {
   const noticeDef = itemDef(notice?.itemId);
   // Recipes just learnt (#362): a place of its own by the pack, never on the tag (round 11).
@@ -203,7 +222,8 @@ export function InteractPromptView({
   const tag = channel ? (
     <ChannelTag channel={channel} />
   ) : (
-    prompt && (
+    prompt &&
+    !quiet && (
       <button
         type="button"
         // On a phone the tag is a label, not a control (Use is): presses go through it (#296 round 7).
