@@ -1,11 +1,11 @@
 # The whole stack against main, blind (#412)
 
-Seven pairs of short films, `pairN-a.mp4` and `pairN-b.mp4`: the same walk, once on `main` and once with everything from #425 to #462 (#425, #452, #453, #454, #462). Which side is which changes from pair to pair and is not written here. These files go before the merge.
+The second set of seven pairs of short films, `pairN-a.mp4` and `pairN-b.mp4`: the same walk, once on `main` and once with everything from #425 to #462 (#425, #452, #453, #454, #462). Which side is which changes from pair to pair and is not written here. These files go before the merge.
 
-- Commits: `main` 6f3b45f6, and 4fdd92db.
+- Commits: `main` 6f3b45f6, and f795faed. The day walks were filmed just before its last change, to the flashlight's glow, which is off by day.
 - Medium quality, `?look=trial`, usual camera, 30 pictures a second, uncut and uncropped. The full lights and shader warm-up that a phone gets were forced on; no GPU name was set.
 - The pictures were rendered one by one: the films say nothing about frame rates.
-- People from 4fdd92db and 6f3b45f6 alike, not final.
+- People from f795faed and 6f3b45f6 alike, not final.
 
 | Pair | Walk                                         | Held     | Time  |
 | ---- | -------------------------------------------- | -------- | ----- |
