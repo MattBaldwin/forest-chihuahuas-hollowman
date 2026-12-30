@@ -91,6 +91,11 @@ export interface Brain {
   /** Where to face when it is not walking (a target, a noise); null: face the way it walks. */
   face: PathPoint | null;
   /**
+   * The most it moves at this tick, m/s, below its pace's own speed; unset: its pace's speed. A
+   * crew member (#465) keeps its leader's speed this way rather than running past its place.
+   */
+  speedCap?: number;
+  /**
    * Gave up a chase at its leash and is walking home: it notices nothing until it is back near
    * home, so the player it left cannot lead it off its leash again on the way.
    */
@@ -231,6 +236,8 @@ export interface AiView {
   looks(eid: number): number | null;
   /** Which way an entity faces, radians (0 when it is gone). */
   yaw(eid: number): number;
+  /** How fast an entity moves over the ground, m/s (x, z), or null when it is gone. */
+  velocity?(eid: number): { x: number; z: number } | null;
   /** Whether it may still be chased (#42's downed rules decide, through `isTargetable`). */
   targetable(eid: number): boolean;
   /** Its health as a share of its maximum. */

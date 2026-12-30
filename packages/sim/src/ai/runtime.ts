@@ -454,6 +454,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     looks: (eid) =>
       c.Player.playerId[eid] === undefined ? null : (c.Look.yaw[eid] ?? Transform.yaw[eid] ?? null),
     yaw: (eid) => (Transform.yaw[eid] as number | undefined) ?? 0,
+    velocity: (eid) =>
+      Velocity.x[eid] === undefined
+        ? null
+        : { x: Velocity.x[eid] as number, z: (Velocity.z[eid] as number | undefined) ?? 0 },
     targetable: (eid) => isTargetable(c, eid) && !letBe(eid),
     healthShare: (eid) => (Health.current[eid] ?? 0) / Math.max(1e-6, Health.max[eid] ?? 1),
     toBody(a, b) {
@@ -1589,8 +1593,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         const dz = wp.z - p.z;
         const d = Math.hypot(dx, dz);
         if (d > 1e-3) {
-          const speed =
-            (b.pace === 'RUN' ? b.def.runSpeed : b.def.walkSpeed) * (mods?.speedFactor ?? 1);
+          const speed = Math.min(
+            (b.pace === 'RUN' ? b.def.runSpeed : b.def.walkSpeed) * (mods?.speedFactor ?? 1),
+            b.speedCap ?? Number.POSITIVE_INFINITY,
+          );
           let ux = dx / d;
           let uz = dz / d;
           // Light it avoids stops it at the edge (the campfire rule): it never steps in.

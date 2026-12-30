@@ -2,17 +2,21 @@ import { goTo, withinLeash, type AiState, type AiView, type Brain } from '../bra
 
 /**
  * A crew member (#465) keeps beside its leader: at its own place round them (`placeBy`). Away from
- * it, it walks there, and runs once further than `follow.runBeyond` from its leader; at its place
- * (near enough, and within `follow.radius` of them), it stands and watches what its leader watches. A foe its
- * role takes on (`crewTarget`) it goes for.
+ * it, it walks there, and runs once further than `follow.runBeyond` from its leader. While its
+ * leader moves it keeps their pace at its place: their speed, and a little more the further it is
+ * from its place, so it closes in without running past it (it runs when their speed is above its
+ * walk). At its place (near enough, and within `follow.radius` of them) with its leader still, it
+ * stands and watches what its leader watches. A foe its role takes on (`crewTarget`) it goes for.
  */
 export const follow: AiState = {
   name: 'FOLLOW',
   enter(b) {
     b.target = null;
+    b.speedCap = undefined;
     goTo(b, null, 'STOP');
   },
   tick(b, v) {
+    b.speedCap = undefined;
     const f = b.follow;
     const lead = b.leader === null ? null : v.position(b.leader);
     const me = v.position(b.eid);
@@ -27,14 +31,25 @@ export const follow: AiState = {
     }
     const gap = Math.hypot(lead.x - me.x, lead.z - me.z);
     const place = placeBy(lead, v.yaw(b.leader as number), f);
-    const settled = Math.hypot(place.x - me.x, place.z - me.z) <= f.radius * PLACE_SLACK;
+    const toPlace = Math.hypot(place.x - me.x, place.z - me.z);
+    const lv = v.velocity?.(b.leader as number) ?? null;
+    const leadSpeed = lv ? Math.hypot(lv.x, lv.z) : 0;
+    if (leadSpeed >= LEADER_MOVING) {
+      // Alongside a moving leader: aim a little ahead of its place, at their speed and a catch-up.
+      b.speedCap = leadSpeed + CATCH_UP * toPlace;
+      const ahead = { x: place.x + lv!.x * LEAD_SECONDS, z: place.z + lv!.z * LEAD_SECONDS };
+      const pace = gap > f.runBeyond || b.speedCap > b.def.walkSpeed ? 'RUN' : 'WALK';
+      goTo(b, ahead, pace);
+      return undefined;
+    }
+    const settled = toPlace <= f.radius * PLACE_SLACK;
     if (gap <= f.radius && settled && !(b.goal && b.pace !== 'STOP')) {
       goTo(b, null, 'STOP');
       b.face = null;
       return undefined;
     }
     // On its way it goes all the way to its place, not just back inside the radius.
-    if (Math.hypot(place.x - me.x, place.z - me.z) <= v.config.arriveDistance) {
+    if (toPlace <= v.config.arriveDistance) {
       goTo(b, null, 'STOP');
       return undefined;
     }
@@ -45,6 +60,12 @@ export const follow: AiState = {
 
 /** How near its place a member stands still, as a share of the follow radius (0.6 m at 2.5 m). */
 const PLACE_SLACK = 0.24;
+/** A leader slower than this, m/s, counts as standing. */
+const LEADER_MOVING = 0.3;
+/** How much faster than its leader a member goes for each metre it is off its place, per second. */
+const CATCH_UP = 1.5;
+/** How far ahead of its place it aims while its leader moves, in seconds of their movement. */
+const LEAD_SECONDS = 0.4;
 
 /** Where a member stands round its leader: `slot` radians from behind them, at 0.6 of the radius. */
 export function placeBy(

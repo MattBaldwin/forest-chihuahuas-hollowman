@@ -348,6 +348,30 @@ describe('following (#465)', () => {
     expect(shown().inTheWay).toBe(0);
   });
 
+  it('keeps up with an owner at full stick: beside them on the way, and in place a second after they stop', () => {
+    const r = room({
+      a: ['chihuahua.standard', 'chihuahua.mohawk', 'chihuahua.puddle', 'chihuahua.moss'],
+    });
+    r.run(ticks(3));
+    r.moves.a = { moveX: 0, moveY: 1, yaw: 0 };
+    r.run(ticks(1));
+    const start = r.at('a').z;
+    for (let s = 0; s < 4; s++) {
+      r.run(ticks(0.5));
+      // Never further off than the follow radius and a stride: none trails out of the picture.
+      for (const b of r.bodies('a')) expect(r.gap(b.eid, 'a')).toBeLessThan(RULES.followRadius + 1);
+    }
+    // The owner did run (full stick), well past where a walking member would keep up.
+    expect(start - r.at('a').z).toBeGreaterThan(6);
+    r.moves.a = { moveX: 0, moveY: 0, yaw: 0 };
+    r.run(ticks(1));
+    const o = r.at('a');
+    const spots = r.bodies('a').map((b) => r.where(b.eid)!);
+    expect(spots.filter((p) => p.z - o.z <= 0.3).length).toBeGreaterThanOrEqual(2);
+    for (const b of r.bodies('a'))
+      expect(r.gap(b.eid, 'a')).toBeLessThanOrEqual(RULES.followRadius);
+  });
+
   it('left far behind, it is placed back beside its owner, behind them', () => {
     const r = room({ a: ['chihuahua.standard'] });
     r.run(2);
