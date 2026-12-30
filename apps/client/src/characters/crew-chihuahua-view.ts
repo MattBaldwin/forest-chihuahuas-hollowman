@@ -1,0 +1,110 @@
+import { type BufferGeometry, Color, Group, type Material, Mesh, Vector3 } from 'three';
+import type { Footprint } from '../engine/contact-shadows';
+import type { DrawnView } from '../scenes/entity-drawer';
+import { showDetail } from '../scenes/look-trial/body';
+import { type EyeShine, eyesLit, type Paint, paintedMaterial } from '../scenes/look-trial/painted';
+import { idle, Stride } from '../scenes/look-trial/stride';
+import type { LocomotionInput } from './locomotion';
+
+/** The camp guardian's body (#326): its shape, with joints, and its paint. */
+export interface GuardianBody {
+  shape: BufferGeometry;
+  paint: Paint;
+}
+
+/** The guardian's size: 1.4 times a real chihuahua, as the camp's own (the owner's choice). */
+const SIZE = 1.4;
+/** Ground a stride covers, as modelled (the guardian's trot). */
+const STRIDE = 0.31;
+const WARM = new Color('#ffb03c');
+
+/**
+ * A crew member in the world (#465), drawn with the camp guardian's body and trot (#326). It carries
+ * no rules: the sim says where it is; this counts its strides by the ground it covers and lets the
+ * guardian's gait set its feet. Each has its own copy of the guardian's surface (one program for
+ * all), so its eyes and blinks are its own. No wound is ever shown (its gore profile is none).
+ */
+export class CrewChihuahuaView implements DrawnView {
+  readonly root = new Group();
+  private readonly body: Mesh;
+  private readonly material: Material;
+  private readonly stride: Stride;
+  private readonly shine: EyeShine = {
+    eyes: [new Vector3(), new Vector3()],
+    color: new Color(0),
+    size: 0.0186,
+    blink: { value: 0 },
+  };
+  private strides = 0;
+  /** Strides to run on to once it stops, so its feet step in under it. */
+  private settle = 0;
+  private last: { x: number; z: number } | null = null;
+  private seconds = 0;
+
+  constructor(guardian: GuardianBody) {
+    this.material = paintedMaterial(guardian.paint, { roughness: 1 }, 2.4, this.shine);
+    this.body = new Mesh(guardian.shape, this.material);
+    this.body.castShadow = this.body.receiveShadow = true;
+    this.body.onBeforeRender = (_r, _s, camera) =>
+      showDetail(this.body, this.body.geometry, camera);
+    this.body.onBeforeShadow = () => showDetail(this.body, this.body.geometry, null);
+    // Its own copy of the shape, posed on the processor while it walks.
+    this.stride = new Stride('guardian', this.body, guardian.shape);
+    // The model faces +Z; the sim's yaw 0 faces -Z.
+    this.body.rotation.y = Math.PI;
+    this.body.scale.setScalar(SIZE);
+    this.root.add(this.body);
+  }
+
+  update(input: LocomotionInput, dt: number): void {
+    const { x, z } = this.root.position;
+    const yaw = this.root.rotation.y + Math.PI;
+    const moved = this.last ? Math.hypot(x - this.last.x, z - this.last.z) : 0;
+    this.last = { x, z };
+    if (input.speed > 0.2 && moved > 1e-4) {
+      this.strides += moved / (STRIDE * SIZE);
+      this.settle = Math.floor(this.strides) + 1;
+    } else if (this.strides < this.settle) {
+      this.strides = Math.min(this.settle, this.strides + dt * 2.5);
+    }
+    this.seconds += dt;
+    const { blink, turns } = idle(this.seconds);
+    this.shine.blink.value = blink;
+    this.stride.follow(this.strides, { x, z, yaw, size: SIZE }, undefined, turns, {
+      passed: Math.min(0.1, Math.max(1e-3, dt)),
+      watcher: 0,
+    });
+    this.root.updateMatrixWorld(true);
+    for (const i of [0, 1] as const)
+      this.shine.eyes[i].copy(this.stride.eye(i)).applyMatrix4(this.body.matrixWorld);
+  }
+
+  /** Its eyes take the fire's warm light as the day goes (as the camp guardian's do). */
+  light(daylight: number): void {
+    const lit = eyesLit(daylight) * (1 - daylight);
+    this.shine.color.copy(WARM).multiplyScalar(1.15 * lit);
+  }
+
+  /** Its soft contact shadow (#198): one patch under the body, on the ground. */
+  footprint(out: Footprint, groundAt: (x: number, z: number) => number): Footprint {
+    const { x, y, z } = this.root.position;
+    const ground = groundAt(x, z);
+    out.x = x;
+    out.z = z;
+    out.ground = Number.isFinite(ground) ? ground : y;
+    out.slopeX = 0;
+    out.slopeZ = 0;
+    out.long = 1.3;
+    out.shown = 1;
+    out.radius = 0.1 * SIZE;
+    out.apart = 0;
+    out.height = y - out.ground;
+    return out;
+  }
+
+  dispose(): void {
+    this.root.removeFromParent();
+    this.body.geometry.dispose();
+    this.material.dispose();
+  }
+}

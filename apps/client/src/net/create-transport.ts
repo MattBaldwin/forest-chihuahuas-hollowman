@@ -43,6 +43,7 @@ import {
   sparTargetHealth,
   wantsSparring,
 } from './sparring';
+import { CREW_AT_START, wantsCrewInWorld } from './crew-on';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -53,6 +54,8 @@ export type GameLaunch =
       scenario?: string;
       creatures?: true;
       chihuahuas?: true;
+      /** A crew in the world (#465, `?crew=on`). */
+      crew?: true;
       campfire?: true;
       nightWaves?: true;
     }
@@ -79,6 +82,8 @@ export function parseGameLaunch(
     const creatures = PLAYABLE_BUILD || wantsCreatures(params, search, testKit);
     // Wild chihuahua encounters on (#64): the same.
     const chihuahuas = PLAYABLE_CHIHUAHUAS || wantsChihuahuas(params, search, testKit);
+    // A crew in the world (#465): `?crew=on` only.
+    const crew = wantsCrewInWorld(search, testKit || PLAYABLE_BUILD);
     // The simulated camp fire (#52): the same.
     const campfire = PLAYABLE_BUILD || wantsCampfire(search, testKit);
     // Mark and the night's wave (#51): the same.
@@ -88,6 +93,7 @@ export function parseGameLaunch(
       ...(scenario ? { scenario } : {}),
       ...(creatures ? { creatures: true as const } : {}),
       ...(chihuahuas ? { chihuahuas: true as const } : {}),
+      ...(crew ? { crew: true as const } : {}),
       ...(campfire ? { campfire: true as const } : {}),
       ...(nightWaves ? { nightWaves: true as const } : {}),
     };
@@ -264,6 +270,9 @@ export async function createTransport(
           }
         : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
+      ...(launch.crew
+        ? { crewInWorld: true, startCrew: CREW_AT_START[launch.scenario ?? ''] ?? [] }
+        : {}),
       ...(launch.campfire ? { campfireOn: true } : {}),
       ...(launch.nightWaves ? { nightWavesOn: true } : {}),
     };

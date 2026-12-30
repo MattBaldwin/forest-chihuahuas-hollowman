@@ -161,6 +161,12 @@ export interface LocalGameOptions {
    */
   chihuahuaEncounters?: boolean;
   /**
+   * A crew in the world (#465: `?crew=on`, test-kit and playable builds only), and the chihuahua
+   * types the local player starts with in it (the start's `crew`, #459).
+   */
+  crewInWorld?: boolean;
+  startCrew?: readonly string[];
+  /**
    * Simulate the camp fire for this game (#52: `?campfire=on`; test-kit builds only). Absent: the
    * session preset decides (off in all).
    */
@@ -266,10 +272,21 @@ export class LocalGameHost {
     if (world && this.options.spawnNear === 'low') world = withLowLog(world);
     if (world && this.options.spawnNear === 'hide') world = withHideLog(world);
     const scenario = this.options.scenario;
-    const start =
+    const scenarioStart =
       scenario && simModule.startStateForScenario && simModule.defaultContent
         ? simModule.startStateForScenario(simModule.defaultContent(), scenario, LOCAL_PLAYER_ID)
         : null;
+    const crew = this.options.startCrew ?? [];
+    const start =
+      crew.length > 0
+        ? {
+            ...scenarioStart,
+            players: {
+              ...scenarioStart?.players,
+              [LOCAL_PLAYER_ID]: { ...scenarioStart?.players?.[LOCAL_PLAYER_ID], crew },
+            },
+          }
+        : scenarioStart;
     const sim = simModule.createSim({
       ...(this.options.sparring?.flat ? { content: sparContent() } : {}),
       ...(this.profiler ? { profiler: this.profiler } : {}),
@@ -280,6 +297,7 @@ export class LocalGameHost {
         ? { config: { ai: { population: { perPlayer: this.options.enemiesPerPlayer } } } }
         : {}),
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
+      ...(this.options.crewInWorld ? { crewInWorld: true } : {}),
       ...(this.options.campfireOn ? { campfireOn: true } : {}),
       ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),
       ...(this.options.nightWaveAtLeast === undefined

@@ -41,6 +41,8 @@ export interface ChihuahuaState {
   party: Party | null;
   /** Wild chihuahuas' types by entity, learnt from their barks. */
   wild: ReadonlyMap<EntityId, string>;
+  /** Crew members' bodies in the world (#465), everyone's: their types by entity. */
+  crew: ReadonlyMap<EntityId, string>;
   trial: TrialView | null;
   cue: Cue | null;
   notice: ChihuahuaNotice | null;
@@ -56,6 +58,7 @@ export interface ChihuahuaState {
 export const INITIAL_CHIHUAHUA_STATE: ChihuahuaState = {
   party: null,
   wild: new Map(),
+  crew: new Map(),
   trial: null,
   cue: null,
   notice: null,
@@ -149,7 +152,7 @@ export function recruitRefusalText(
 export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
   const me = gameStore.getState().localEntityId;
   const myId = gameStore.getState().localPlayerId;
-  let { party, wild, trial, cue, choosing } = chihuahuaStore.getState();
+  let { party, wild, crew, trial, cue, choosing } = chihuahuaStore.getState();
   let changed = false;
   const learn = (eid: EntityId, chihuahuaId: string) => {
     if (wild.get(eid) === chihuahuaId) return;
@@ -167,12 +170,15 @@ export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
         break;
       case 'CREW_MEMBERS': {
         // A member's body is nobody's to recruit, even on an id a wild one had (#465).
-        const crew = e.members.filter((m) => wild.has(m.entity));
-        if (crew.length > 0) {
+        const taken = e.members.filter((m) => wild.has(m.entity));
+        if (taken.length > 0) {
           wild = new Map(wild);
-          for (const m of crew) (wild as Map<EntityId, string>).delete(m.entity);
-          changed = true;
+          for (const m of taken) (wild as Map<EntityId, string>).delete(m.entity);
         }
+        const next = new Map(e.full ? [] : crew);
+        for (const m of e.members) next.set(m.entity, m.chihuahuaId);
+        crew = next;
+        changed = true;
         break;
       }
       case 'PARTY_CHANGED':
@@ -240,7 +246,7 @@ export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
         break;
     }
   }
-  if (changed) chihuahuaStore.setState({ party, wild, trial, cue, choosing });
+  if (changed) chihuahuaStore.setState({ party, wild, crew, trial, cue, choosing });
 }
 
 /** Press a recruitment method on a wild one: send it, or open the chooser if the party is full. */
