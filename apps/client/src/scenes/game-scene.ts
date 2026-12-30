@@ -684,6 +684,7 @@ export function createGameScene({
         // Unlit effects that must show a palette colour, through the post stack (#251).
         screenColor: (hex) => sceneColorForScreen(hex, look0.look.post),
         fighter: (id) => fighters.get(id) ?? null,
+        fighterIds: () => fighters.keys(),
         localId: () => session?.welcome?.entityId,
         groundAt,
         settings: () => {
