@@ -153,6 +153,26 @@ export const ChihuahuaEncounters = z.object({
       samePassive: z.enum(['EACH', 'ONCE']).default('EACH'),
       /** How far a dismissed one walks off from its owner, metres, before it is gone. */
       dismissWalkMetres: z.number().positive().max(100).default(24),
+      /**
+       * Members in the world (#465): each one not taken walks beside its owner as a body, follows,
+       * fights and obeys. Off in every shipped preset while encounters are off; a test turns it on.
+       * Every number is agent's choice for the balance pass.
+       */
+      inWorld: z
+        .object({
+          enabled: z.boolean().default(false),
+          /** It keeps within this of its owner, metres, and walks back once further. */
+          followRadius: z.number().positive().max(20).default(2.5),
+          /** Further than this from its owner it runs, metres. */
+          runBeyond: z.number().positive().max(50).default(6),
+          /**
+           * Left behind: further than this from its owner, metres, or no nearer for
+           * `placeBackSeconds`, it is placed back beside them, behind them where they do not look.
+           */
+          placeBackDistance: z.number().positive().max(200).default(30),
+          placeBackSeconds: z.number().positive().max(60).default(6),
+        })
+        .prefault({}),
     })
     .prefault({}),
   /**

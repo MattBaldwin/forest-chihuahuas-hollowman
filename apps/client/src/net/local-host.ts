@@ -289,6 +289,7 @@ export class LocalGameHost {
       sim.partySync(LOCAL_PLAYER_ID),
       sim.wildChihuahuaSync(),
       sim.enemySync(), // which enemy each is, for its sounds (#49)
+      sim.crewSync(), // the crew in the world (#465)
       sim.campfireSync(), // the camp fire, when this game simulates it (#52)
       sim.markSync(LOCAL_PLAYER_ID), // the player's Mark, when this game keeps it (#51)
     ].filter((e) => e !== undefined);

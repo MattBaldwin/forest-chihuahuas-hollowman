@@ -79,6 +79,8 @@ function brain(d: EnemyDef): Brain {
     diveReadyAt: 0,
     diveUntil: 0,
     struck: false,
+    leader: null,
+    follow: null,
   };
 }
 

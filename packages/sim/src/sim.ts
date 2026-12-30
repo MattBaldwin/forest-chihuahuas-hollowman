@@ -55,6 +55,13 @@ import {
 import { createEncounters, wildBody, type EncounterPlayer } from './chihuahua/encounters';
 import { createNameFilter } from './chihuahua/names';
 import { DISMISS_BODY_ROOM, createCrew } from './chihuahua/crew';
+import {
+  createCompanions,
+  memberBody,
+  type Companions,
+  type CrewMember,
+  type CrewOwner,
+} from './chihuahua/companions';
 import { createPartyStore } from './chihuahua/party';
 import { createRecruitment } from './chihuahua/recruitment';
 import { createRng, type Seed } from '@fch/shared';
@@ -256,6 +263,11 @@ export interface SimOptions {
    * `chihuahuaEncounters.enabled`.
    */
   chihuahuaEncounters?: boolean;
+  /**
+   * Turn the crew in the world on or off for this game, whatever the session preset says (#465).
+   * Absent: the preset's `chihuahuaEncounters.crew.inWorld.enabled`.
+   */
+  crewInWorld?: boolean;
 }
 
 /**
@@ -625,6 +637,11 @@ export interface Sim {
   ): EntityId;
   /** The chihuahua type a wild chihuahua is (#64), or undefined for anything else. */
   wildChihuahua(eid: EntityId): string | undefined;
+  /**
+   * The crew in the world (#465): each member's body, its owner's `playerId` and its `instanceId`,
+   * in owner and party order. Empty while `crew.inWorld` is off.
+   */
+  crewBodies(): readonly CrewMember[];
   /** `playerId`'s party of recruited chihuahuas (#64), a copy. */
   getParty(playerId: string): Party;
   /**
@@ -638,6 +655,8 @@ export interface Sim {
   wildChihuahuaSync(): SimEvent;
   /** Every enemy's content ID, as a full `ENEMIES` for a joining client (#49), not emitted. */
   enemySync(): SimEvent;
+  /** The crew in the world, as a full `CREW_MEMBERS` for a joining client (#465), not emitted. */
+  crewSync(): SimEvent;
   /** The recruitment trial `playerId` is in (#64), if any. */
   recruitmentTrial(
     playerId: string,
@@ -906,6 +925,7 @@ export function createSim(options: SimOptions): Sim {
   });
   /** The crew's passives for an entity (#458): none until the party exists, further down. */
   let crewModifiers: (eid: number) => readonly StatModifier[] = () => [];
+  let crewMembers: Companions | null = null;
   const equipment = createEquipmentActions({
     c,
     events,
@@ -1729,6 +1749,9 @@ export function createSim(options: SimOptions): Sim {
     },
 
     wildChihuahua: (eid) => encounters.typeOf(eid),
+    crewBodies: () => crewMembers?.bodies() ?? [],
+    crewSync: () =>
+      crewMembers?.sync(tick) ?? { type: 'CREW_MEMBERS', tick, full: true, members: [] },
     getParty: (playerId) => party.get(playerId),
     setPartyMemberTaken: (playerId, instanceId, taken) =>
       party.setTaken(playerId, instanceId, taken),
@@ -2113,29 +2136,32 @@ export function createSim(options: SimOptions): Sim {
   interactions.register(recruitment.provider);
   Object.assign(intentHandlers, recruitment.intents);
 
+  /** Where a chihuahua's body may stand beside `from`: walkable, in reach, out of the fire, clear. */
+  function crewClear(x: number, z: number, from: { x: number; z: number }): boolean {
+    const depth = wildTemplate.ai.maxWadeDepth;
+    if (terrain && !terrain.isInBounds(x, z)) return false;
+    // Props, walls and steep or deep ground are solid on the AI's grid, and a wall between
+    // them and its owner is in the way.
+    if (!ai.grid.walkableAt(x, z, depth)) return false;
+    if (!ai.grid.lineClear(from.x, from.z, x, z, depth)) return false;
+    // Not in the fire.
+    const fire = craftingConfig.campfire;
+    if (Math.hypot(x - fire.x, z - fire.z) < fire.radius + DISMISS_BODY_ROOM) return false;
+    // Not inside another body (a player, a creature, another chihuahua).
+    for (const eid of query(world, [c.Combat])) {
+      const bx = Transform.x[eid];
+      if (bx === undefined) continue;
+      const bz = Transform.z[eid] as number;
+      if (Math.hypot(x - bx, z - bz) < DISMISS_BODY_ROOM) return false;
+    }
+    return true;
+  }
+
   // What a crew gives its owner, and dismissing a member to the forest (#458).
   const crew = createCrew({
     party,
     rules: () => preset.chihuahuaEncounters.crew,
-    clear: (x, z, from) => {
-      const depth = wildTemplate.ai.maxWadeDepth;
-      if (terrain && !terrain.isInBounds(x, z)) return false;
-      // Props, walls and steep or deep ground are solid on the AI's grid, and a wall between
-      // them and its owner is in the way.
-      if (!ai.grid.walkableAt(x, z, depth)) return false;
-      if (!ai.grid.lineClear(from.x, from.z, x, z, depth)) return false;
-      // Not in the fire.
-      const fire = craftingConfig.campfire;
-      if (Math.hypot(x - fire.x, z - fire.z) < fire.radius + DISMISS_BODY_ROOM) return false;
-      // Not inside another body (a player, a creature, another chihuahua).
-      for (const eid of query(world, [c.Combat])) {
-        const bx = Transform.x[eid];
-        if (bx === undefined) continue;
-        const bz = Transform.z[eid] as number;
-        if (Math.hypot(x - bx, z - bz) < DISMISS_BODY_ROOM) return false;
-      }
-      return true;
-    },
+    clear: (x, z, from) => crewClear(x, z, from),
     types: new Map(chihuahuaTypes.map((t) => [t.id, t])),
     playerIdOf: (eid) => Player.playerId[eid],
     positionOf: (eid) =>
@@ -2146,6 +2172,7 @@ export function createSim(options: SimOptions): Sim {
             z: Transform.z[eid] as number,
             yaw: Transform.yaw[eid] as number,
           },
+    takeBody: (playerId, instanceId) => crewMembers?.take(playerId, instanceId) ?? null,
     release: (type, at, yaw, owner, from) => {
       const dog = spawnWild(type, at, yaw);
       encounters.adopt(dog, type.id, tick);
@@ -2166,10 +2193,58 @@ export function createSim(options: SimOptions): Sim {
   });
   crewModifiers = crew.modifiers;
   Object.assign(intentHandlers, crew.intents);
+
+  // The crew in the world (#465): a body beside its owner for every member not taken.
+  const companions = createCompanions({
+    party,
+    types: new Map(chihuahuaTypes.map((t) => [t.id, t])),
+    rules: () => {
+      const rules = preset.chihuahuaEncounters.crew.inWorld;
+      return options.crewInWorld === undefined ? rules : { ...rules, enabled: options.crewInWorld };
+    },
+    dt: DT,
+    owners: () => {
+      const out: CrewOwner[] = [];
+      for (const [playerId, eid] of players) {
+        const here = Player.connected[eid] === true && Transform.x[eid] !== undefined;
+        out.push({
+          playerId,
+          eid,
+          at: here
+            ? {
+                x: Transform.x[eid] as number,
+                z: Transform.z[eid] as number,
+                yaw: Transform.yaw[eid] as number,
+              }
+            : null,
+        });
+      }
+      return out;
+    },
+    clear: (x, z, from) => crewClear(x, z, from),
+    spawn: (type, at, yaw) =>
+      spawnBody(memberBody(wildTemplate, type, PLAYER_FACTION), at, yaw, 'CHIHUAHUA'),
+    despawn: (eid) => sim.despawnCombatant(eid),
+    place: (eid, x, z, yaw) => {
+      const y = physics.groundHeightAt(x, z) ?? 0;
+      setVec3(Transform, eid, x, y, z);
+      Transform.yaw[eid] = yaw;
+      physics.setCharacterPosition(eid, { x, y, z });
+    },
+    position: (eid) =>
+      ai.has(eid) && Transform.x[eid] !== undefined
+        ? { x: Transform.x[eid], z: Transform.z[eid] as number }
+        : null,
+    emit: (e) => events.emit(e),
+    yaw: (eid) => Transform.yaw[eid] ?? 0,
+    lead: (eid, owner, follow) => ai.lead(eid, owner, follow),
+  });
+  crewMembers = companions;
   // Trials first: a duel's yield is a win before encounters see a retreat.
   ai.useSpawner((t) => {
     recruitment.step(t);
     encounters.step(t);
+    companions.step(t);
   });
   return sim;
 }
