@@ -107,7 +107,7 @@ They are sculpted by code in `scripts/look-trial/sculpt/`, with Blender as a Pyt
 | `gloves.py`                               | What the player can put on (#155), made over the player's own points                      |
 | `rig.py`                                  | Gives the standing Hollowed and the dog joints and skin weights, after they are baked     |
 
-The people start from MakeHuman's CC0 base mesh; the dog is a distance field. Clothes are cut from the body's own surface and dropped on it by Blender's cloth simulation. `pack.ts` writes the `.bin` that `body.ts` reads, with two lighter copies in the index: one drawn from beyond 7 m and one for shadow maps (`showDetail`). `painted.ts` is their material: one shader for all four, and two textures each. The textures are KTX2, so they stay compressed on the graphics card. Eyes only glow at night.
+The people start from MakeHuman's CC0 base mesh; the dog is a distance field. Clothes are cut from the body's own surface and dropped on it by Blender's cloth simulation. `pack.ts` writes the `.bin` that `body.ts` reads, with lighter copies in the index: one drawn from beyond 7 m, one for shadow maps (`showDetail`), and for the player one more for Low. Three steps keep that clean. `covered.ts` leaves out skin the clothes always hide, so a bare arm can't come through its sleeve; the list of it stays in the file for a torn-off piece. `onOnePiece` in `pack.ts` keeps a simplified triangle on one piece of the texture. `gaps.ts` fills the unused gaps of the textures with plain colour, because streaks there cost file size. `painted.ts` is their material: one shader for all four, and two textures each. The textures are KTX2, so they stay compressed on the graphics card. Eyes only glow at night.
 
 What went wrong, so it doesn't again:
 
@@ -131,6 +131,8 @@ What went wrong, so it doesn't again:
 - **To smooth skin between two fixed edges, repeat small steps weighted by a mask.** Smoothing the whole head and blending that in only moved the bags under the eyes.
 - **Cloth that swings must not leave its shade behind.** `bake(swings=…)` leaves the shirt out while the trousers' shade is baked. With it in, the thighs were black wherever the hem lifted.
 - **Lay colour in few large areas with ragged edges.** A straight cut between two coats reads as a costume, and small patches break a small animal up against the ground.
+- **A point's four weights must add up to exactly 255 of 255** (`inBytes` in `pack.ts`). Rounded each for itself, they were off by one in many points, which scales the point about the figure's origin: up to 4 mm at a hand, another way than its neighbour. That was the serrated outline of hands, straps and collars, not the sculpt.
+- **A finger folds as well as its weights do.** Weights taken from the nearest bone change from one point to the next, and a closed fist showed torn edges on every joint, however many triangles it got. `bent` in `player.py` passes each finger's weight on evenly over its joints.
 - **Pin cloth at every torn edge.** A shirt with a hole in it slides down out of the hole.
 - **Paint folds and dirt in steps with an edge.** Smooth noise reads as blur beside the forest's cut-out shapes.
 - **Blender draws both sides of a face and the game draws one.** Check ribbons in the game, not only in the turnarounds.
@@ -138,6 +140,10 @@ What went wrong, so it doesn't again:
 `player.ts` binds the sculpt to the game's own skeleton: bones and rest pose are untouched. The trial builds its own idle, walk, jog, sprint and crouch-walk from the game's gaits with other numbers (`BEARING`): more counter-turn in the shoulders, a lean into the run, a lower and steadier crouch. In the crouch the top of the default player's head (1.75 m tall) is 1.11 m above the soles standing still and 1.24 to 1.31 m on the move, 1.29 on average, with both knees 20 cm or more off the ground. `gait.ts` is not changed.
 
 `carriage.ts` gives that body weight, for the picture only: where the player is, which way they face and how fast they go stay the rules', in the same frame. A foot on the ground is held where it was set until it lifts; one left too far behind peels up onto its ball and then steps. The hips follow a start, a stop or a turn on a spring, a little late and a little past; the chest goes before them and the head first. Standing, the player breathes, and faster after a run. It runs before the flashlight's hold solves the arm, and `tests/look-trial-player.test.ts` holds it to feet that don't slide.
+
+Standing about (`ease.ts`), the arms hang from the shoulders and what a hand holds hangs from it, clear of the ground; the weight is on one leg, and every 7.5 seconds the player looks round. The clip's own arms were held away from the body, with the stick lying across the hand like a tray. The arm with the light on is left alone: its hold poses it. A stop ends the stride in the air: the raised foot comes straight down (`halts`), and on a slope the lower foot goes down to the ground instead of hanging level with the other. Up against something the legs stop at once (`CoveredGround`).
+
+There are two ways up (`rising.ts`): helped, from where the player fell, over hands, a knee and a foot; and at camp, more than a metre from there, from sitting on the ground. The jump of body and camera to the camp is hidden by a short black (`WakeFade`), which goes by the same clock as the scene and always opens again.
 
 Three joints of its own hang from the game's: `Pack` on the chest, and `Hem.L` and `Hem.R` on the thighs (`LOOSE_ENDS`). The pack lifts and settles late; the shirt's hem turns late and flares as the hips drop, only ever outwards, so no thigh comes through it. The rig's bones measure in centimetres, so anything given to them in metres has to be divided by their world scale.
 
@@ -220,10 +226,10 @@ The figures' share, from their files (not measured in game):
 
 |                   | Full   | Past 7 m | Shadow | Art direction |
 | ----------------- | ------ | -------- | ------ | ------------- |
-| Player            | 23,611 | 11,497   | 3,259  | over          |
-| Guardian          | 7,980  | 3,800    | 1,249  | over          |
-| Standing Hollowed | 7,997  | 2,900    | 1,197  | within 8 k    |
-| Seated Hollowed   | 7,995  | 2,900    | 1,476  | within 8 k    |
+| Player            | 25,366 | 11,500   | 3,284  | over          |
+| Guardian          | 7,980  | 3,800    | 1,253  | over          |
+| Standing Hollowed | 7,989  | 2,899    | 1,109  | within 8 k    |
+| Seated Hollowed   | 7,974  | 2,899    | 1,381  | within 8 k    |
 
 On Low the lighter copies take over at 2.5 m instead of 7 (`setDetailDistance`).
 
@@ -232,6 +238,8 @@ Their textures take about 14 MB with mipmaps, calculated at one byte a texel for
 The guardian is 1.4 times a real chihuahua, 32 cm at the shoulder. That is said once, as `GUARDIAN_SIZE` in `figures.ts`; the scene passes no size of its own. Its trunk is a run of cross-sections (`TRUNK` in `guardian.py`: back, belly and width at each step), so the outline is drawn on purpose: withers, a slight arch over the loin, a round croup, a deep chest and a tuck. Judge changes to it as a black silhouette first, from the side and from behind.
 
 Its eyeshine is part of the painted surface (`EyeShine` in `painted.ts`), a lit iris round a dark pupil, brightest along its lower rim, and no mesh or program of its own. So is its blink, a lid that comes down in the shader. It also flicks its ears and looks aside (`idle` in `stride.ts`); its skin is worked out again only while one of those moves.
+
+The one in the chair sits with his back to the camp, so by night the player's flashlight lights the grass and the earth round him and never his front. `bounce` in `paintedMaterial` gives a figure some of a beam's light back on every side; only he asks for it (`GIVEN_BACK` in `figures.ts`). It is a number in the shared program, not a program of its own.
 
 It walks by footholds (`Stride.follow`): a paw on the ground stays where it was set in the world, and one in the air heads for where the body will need it as it lands. That is what lets it start, stop and turn without sliding. The caller gives a place and a count of strides; after a stop, let the count run on for one more so the feet step in under it. The scene also says how much time passed, and springs on speed and heading give the weight: a dip before the first step, the head into a turn first and the tail against it, a glance up after a stop.
 

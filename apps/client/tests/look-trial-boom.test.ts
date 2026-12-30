@@ -111,6 +111,21 @@ it('never shows the one who waits, or its shadow, coming or going, whichever way
   expect(changes).toBeGreaterThan(40);
 });
 
+it('with no place by day, the one who waits is there at night only', () => {
+  const body = new Object3D();
+  const one = new Stalker(body, { x: 0, z: -10 }, null);
+  one.update(1, lookFrom(0, 0, 0), HIGH);
+  expect(body.visible).toBe(false);
+  one.update(0, lookFrom(0, 0, Math.PI), HIGH);
+  expect(body.visible).toBe(true);
+  expect(body.position.z).toBe(-10);
+  // Morning comes while it is in view: it is gone once nobody looks.
+  for (let d = 0; d <= 1; d += 0.05) one.update(d, lookFrom(0, 0, 0), HIGH);
+  expect(body.visible).toBe(true);
+  one.update(1, lookFrom(0, 0, Math.PI), HIGH);
+  expect(body.visible).toBe(false);
+});
+
 it('looking up, keeps the camera above the drawn ground, and moves it evenly', () => {
   let held = 0;
   for (let x = -14; x <= 16; x += 5)

@@ -26,7 +26,12 @@ import { createFlashlightModel } from '../src/engine/lighting/flashlight-model';
 import { readBody } from '../src/scenes/look-trial/body';
 import { followFights } from '../src/scenes/look-trial/fighting';
 import { standOn } from '../src/scenes/look-trial/footing';
-import { coldLight, hollowedRig, shineCold } from '../src/scenes/look-trial/hollowed-rig';
+import {
+  COLD_SHINE,
+  coldLight,
+  hollowedRig,
+  shineCold,
+} from '../src/scenes/look-trial/hollowed-rig';
 import { newPeople } from '../src/scenes/look-trial/people';
 import { paintedMaterial } from '../src/scenes/look-trial/painted';
 import { GRIP, TrialPlayer } from '../src/scenes/look-trial/player';
@@ -152,6 +157,29 @@ describe('the new people in play (#326)', () => {
     expect(Math.min(...Object.values(up))).toBeLessThan(0.04);
   });
 
+  it('the player lies there collapsed: one knee drawn up, both feet turned out, its head to the side', () => {
+    const { view, live } = stand(rigs.player);
+    live(3, { action: 'DEFEATED' });
+    const at = (n: string) => view.body.getObjectByName(n)!.getWorldPosition(new Vector3());
+    const way = (n: string, axis: number) =>
+      new Vector3()
+        .setFromMatrixColumn(view.body.getObjectByName(n)!.matrixWorld, axis)
+        .normalize();
+    const on = at('Neck').sub(at('Hips')).setY(0).normalize();
+    const left = new Vector3(0, 1, 0).cross(on);
+    const bent = (s: string) =>
+      at(`UpperLeg${s}`)
+        .sub(at(`LowerLeg${s}`))
+        .angleTo(at(`Foot${s}`).sub(at(`LowerLeg${s}`)));
+    expect(bent('L')).toBeLessThan(1.9);
+    expect(bent('R')).toBeGreaterThan(2.6);
+    expect(at('LowerLegL').sub(at('Hips')).dot(left)).toBeGreaterThan(0.3);
+    // (A foot's own +z is its back: with the toes out, that looks to the other leg.)
+    expect(way('FootL', 2).dot(left)).toBeLessThan(-0.3);
+    expect(way('FootR', 2).dot(left)).toBeGreaterThan(0.3);
+    expect(way('Head', 2).dot(left)).toBeGreaterThan(0.6);
+  });
+
   it('the player gets up off its hands and one knee, over the ground, and at once if it must', () => {
     const { view, live } = stand(rigs.player, 2, 1);
     const head = () => lowest(view.root)['Head']!;
@@ -177,6 +205,108 @@ describe('the new people in play (#326)', () => {
     live(0.5, { action: 'DEFEATED' });
     live(0.4, {});
     expect(head()).toBeGreaterThan(1.3);
+  });
+
+  it('lies and sits on the ground with a shade under all of it, and breathes', () => {
+    const { view, live } = stand(rigs.player);
+    let shades!: InstancedMesh;
+    view.root.traverse((o) => {
+      if ((o as InstancedMesh).isInstancedMesh) shades = o as InstancedMesh;
+    });
+    const under = () => {
+      const m = new Matrix4();
+      shades.getMatrixAt(5, m);
+      const hips = view.body.getObjectByName('Hips')!.getWorldPosition(new Vector3());
+      const at = new Vector3().setFromMatrixPosition(m);
+      return { dark: shades.instanceColor!.getX(5), off: Math.hypot(at.x - hips.x, at.z - hips.z) };
+    };
+    live(1, {});
+    expect(under().dark).toBe(0);
+    live(3, { action: 'DEFEATED' });
+    expect(under().dark).toBeGreaterThan(0.5);
+    expect(under().off).toBeLessThan(0.5);
+    // Its back rises and sinks, by a few centimetres, and it comes back to where it was.
+    const chest = () => view.body.getObjectByName('Neck')!.getWorldPosition(new Vector3());
+    const seen: Vector3[] = [];
+    for (let i = 0; i < 36; i++) {
+      live(0.1, { action: 'DEFEATED' });
+      seen.push(chest());
+    }
+    const moves = Math.max(...seen.map((v) => v.distanceTo(seen[0]!)));
+    expect(moves).toBeGreaterThan(0.012);
+    expect(moves).toBeLessThan(0.06);
+    expect(seen.at(-1)!.distanceTo(seen[0]!)).toBeLessThan(0.01);
+    // The finger that stirs comes back too, after many breaths, and doesn't curl a bit more each time.
+    const finger = () => {
+      let found!: Object3D;
+      view.body.traverse((o) => {
+        if (/^Index2R$/.test(o.name)) found = o;
+      });
+      return found.quaternion.clone();
+    };
+    const [before, turns] = [finger(), [] as number[]];
+    for (let i = 0; i < 224; i++) {
+      live(0.1, { action: 'DEFEATED' });
+      turns.push(finger().angleTo(before));
+    }
+    expect(Math.max(...turns)).toBeGreaterThan(0.1);
+    expect(Math.max(...turns)).toBeLessThan(0.45);
+    expect(Math.min(...turns.slice(-30))).toBeLessThan(0.02);
+    view.root.position.add(new Vector3(12, 3, 0));
+    live(0.3, {});
+    expect(under().dark).toBeGreaterThan(0.5);
+    live(2.5, {});
+    expect(under().dark).toBe(0);
+  });
+
+  it('at camp it wakes sitting, looks up, and stands; at once if it must', () => {
+    const { view, live } = stand(rigs.player);
+    live(3, { action: 'DEFEATED' });
+    view.root.position.add(new Vector3(12, 3, 0));
+    live(0.3, {});
+    const sat = lowest(view.root);
+    expect(sat['Head']).toBeGreaterThan(0.5);
+    expect(sat['Head']).toBeLessThan(0.95);
+    expect(sat['Hips']).toBeLessThan(0.12);
+    let was = sat['Head']!;
+    for (let i = 0; i < 12; i++) {
+      live(0.2, {});
+      const low = lowest(view.root);
+      for (const foot of ['FootL', 'FootR'])
+        expect(low[foot], `${foot} ${i}`).toBeGreaterThan(-0.09);
+      expect(low['Head']).toBeGreaterThan(was - 0.06);
+      was = low['Head']!;
+    }
+    expect(was).toBeGreaterThan(1.4);
+    live(3, { action: 'DEFEATED' });
+    view.root.position.add(new Vector3(12, 3, 0));
+    live(1, { speed: 1.5 });
+    expect(lowest(view.root)['Head']).toBeGreaterThan(1.35);
+  });
+
+  it('stands about with its arms hanging, and a stick hanging from its hand off the ground', () => {
+    const { view, live } = stand(rigs.player);
+    const stick = new Mesh(new BoxGeometry(0.05, 0.9, 0.05).translate(0, 0.38, 0));
+    stick.name = 'held-item';
+    stick.rotation.x = Math.PI / 2;
+    const hand = view.body.getObjectByName('HandR')!;
+    stick.scale.divideScalar(hand.getWorldScale(new Vector3()).x);
+    hand.add(stick);
+    live(2, {});
+    const at = (name: string) => view.body.getObjectByName(name)!.getWorldPosition(new Vector3());
+    const down = new Vector3(0, -1, 0);
+    for (const side of ['L', 'R']) {
+      const arm = at(`Hand${side}`).sub(at(`UpperArm${side}`));
+      expect(arm.angleTo(down), side).toBeLessThan(0.32);
+    }
+    const ends = [-0.07, 0.83].map((y) => stick.localToWorld(new Vector3(0, y, 0)));
+    const low = Math.min(...ends.map((p) => p.y - bank(p.x, p.z)));
+    expect(low).toBeGreaterThan(0.02);
+    // It was held out level, like a tray.
+    expect(Math.abs(ends[1]!.y - ends[0]!.y)).toBeGreaterThan(0.35);
+    // Walking off, the arms are the gait's again.
+    live(0.6, { speed: 1.5 });
+    expect(at('HandR').distanceTo(at('Hips'))).toBeGreaterThan(0.2);
   });
 
   it.each([
@@ -310,6 +440,10 @@ describe('the new people in play (#326)', () => {
     const own = stand(rigs.player);
     const mine = stand(rigs.player); // (last: the trial's grip asks the newest about its arm)
     const hold = new FlashlightHold(createFlashlightModel(8));
+    // (The other has one that was never on: it hangs further out than an empty hand.)
+    const dark = new Object3D();
+    dark.name = 'flashlight';
+    own.view.body.getObjectByName('HandR')!.add(dark);
     const at = (v: CharacterView, bone: string) =>
       new Vector3().setFromMatrixPosition(v.body.getObjectByName(bone)!.matrixWorld);
     const apart: number[] = [];
@@ -374,6 +508,21 @@ describe('the new people in play (#326)', () => {
     expect(at().distanceTo(was)).toBeLessThan(1e-6);
     const head = view.body.getObjectByName('Head')!.getWorldPosition(new Vector3());
     expect(was.distanceTo(head)).toBeLessThan(0.3);
+    // Near by, its own surface shines there, and the point of light is out of the way.
+    const body = view.body.getObjectByName('NewHollowed') as Mesh;
+    const draw = (o: Mesh) =>
+      o.onBeforeRender(...([null, null, camera] as unknown as Parameters<Mesh['onBeforeRender']>));
+    camera.position.copy(was).add(new Vector3(0, 0, -1.5));
+    camera.updateMatrixWorld();
+    draw(body);
+    draw(eye);
+    expect(COLD_SHINE.eyes[0].distanceTo(was)).toBeLessThan(1e-6);
+    expect(COLD_SHINE.color.g).toBeGreaterThan(0.5);
+    expect(new Vector3().setFromMatrixScale(eye.matrixWorld).x).toBeLessThan(1e-4);
+    live(1, { action: 'DEFEATED' });
+    expect(eyes()).toEqual([false]);
+    draw(body);
+    expect(COLD_SHINE.color.g).toBe(0);
     live(1, { action: 'DEFEATED' });
     expect(eyes()).toEqual([false]);
     live(1, {});
@@ -478,6 +627,7 @@ describe('the new people in play (#326)', () => {
       freed.go(1.5, 'stick');
       expect(freed.arm('L')[0]!.y).toBeLessThan(-0.8);
       freed.go(1.5);
+      bare.go(1.5); // (as long: the arm moves with its breath, and that in time with it)
       same(freed.arm('R'), bare.arm('R'));
     });
   });

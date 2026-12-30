@@ -26,7 +26,9 @@ import standingRelief from './hollowed-standing-normal.ktx2?url';
 import standing from './hollowed-standing.bin?url';
 import { drawnHeight } from './ground';
 import { groundHeight } from './layout';
+import { coldShine, pointOf, shineFrom } from './hollowed-rig';
 import { type EyeShine, eyesLit, loadPaint, type Paint, paintedMaterial } from './painted';
+import { PlacedBody } from './one-joint';
 import { type Ground, idle, Stride } from './stride';
 import { T } from './uniforms';
 
@@ -141,6 +143,8 @@ export class FigureSet {
     size: 0.0186,
     blink: { value: 0 },
   };
+  /** The Hollowed's, likewise. */
+  private readonly burns = { standing: coldShine(), sitting: coldShine() };
   private readonly skins: Record<keyof Figures, Material>;
   private readonly figures: Figures;
   private stirred = false;
@@ -160,8 +164,8 @@ export class FigureSet {
   constructor(figures: Figures) {
     this.figures = figures;
     this.skins = {
-      standing: paintedMaterial(figures.standing.paint),
-      sitting: paintedMaterial(figures.sitting.paint),
+      standing: paintedMaterial(figures.standing.paint, {}, 1, this.burns.standing),
+      sitting: paintedMaterial(figures.sitting.paint, {}, 1, this.burns.sitting, 0, GIVEN_BACK),
       guardian: paintedMaterial(figures.guardian.paint, { roughness: 1 }, 2.4, this.shine),
     };
     const flat = new PlaneGeometry().rotateX(-Math.PI / 2);
@@ -177,11 +181,13 @@ export class FigureSet {
     const size = kind === 'guardian' ? scale * GUARDIAN_SIZE : scale;
     const g = new Group();
     const { shape } = this.figures[kind];
-    const body = new Mesh(shape, this.skins[kind]);
+    const body = new PlacedBody(shape, this.skins[kind]);
+    let burning: Mesh<SphereGeometry, MeshBasicMaterial> | null = null;
     body.onBeforeRender = (_renderer, _scene, camera) => {
       this.eyes.setFromMatrixPosition(camera.matrixWorld);
       if (kind === 'guardian') this.watched ||= this.eyes.distanceTo(g.position) < STIRS;
       showDetail(body, body.geometry, camera);
+      if (kind !== 'guardian' && burning) shineFrom(this.burns[kind], burning);
     };
     body.onBeforeShadow = () => showDetail(body, body.geometry, null);
     body.castShadow = body.receiveShadow = true;
@@ -198,11 +204,13 @@ export class FigureSet {
       eye.onBeforeRender = (_renderer, _scene, camera) => {
         now.setFromMatrixPosition(eye.matrixWorld);
         const far = now.distanceTo(slope.setFromMatrixPosition(camera.matrixWorld));
-        eye.scale.setScalar(Math.max(1, (0.0013 * Math.min(far, 25)) / (r * size)));
+        const least = Math.max(1, (0.0013 * Math.min(far, 25)) / (r * size));
+        eye.scale.setScalar(least * Math.max(pointOf(far), 1e-3));
         eye.updateMatrix();
         eye.matrixWorld.multiplyMatrices(g.matrixWorld, eye.matrix);
       };
       this.night.push(eye);
+      burning = eye;
       g.add(eye);
     }
     // Asked for on the smooth ground, it stands on the drawn one: they differ by centimetres.
@@ -381,6 +389,7 @@ export class FigureSet {
     this.falls(daylight);
     this.stir();
     this.follow('standing');
+    this.follow('sitting');
     // A recording's cue (debug builds only): [x, z, yaw, strides] for each walker.
     if (DEBUG_HANDLES) {
       const cue = (window as { __FCH_WALKERS__?: Record<string, [number, number, number, number]> })
@@ -395,5 +404,7 @@ export class FigureSet {
     this.shine.color.copy(WARM).multiplyScalar(1.15 * lit);
   }
 }
+/** He sits with his back to the camp, and so to most flashlights (`bounce` in `paintedMaterial`). */
+const GIVEN_BACK = 0.85;
 const COLD = new Color('#c4d48a');
 const WARM = new Color('#ffb03c');

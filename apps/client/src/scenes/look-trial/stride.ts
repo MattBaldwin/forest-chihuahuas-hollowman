@@ -8,6 +8,7 @@ import {
   Vector3,
 } from 'three';
 import { aimBone, solveTwoBone } from '../../characters/ik';
+import { onOneJoint } from './one-joint';
 
 interface Leg {
   /** Joints from the hip (or shoulder) down; the last carries the foot. */
@@ -310,8 +311,7 @@ export class Stride {
     });
     this.matrices = joints.map(() => new Matrix4());
     this.from = shape;
-    this.to = shape.clone();
-    this.to.userData = shape.userData;
+    this.to = onOneJoint(shape);
     for (const name of ['position', 'normal'])
       this.to.setAttribute(
         name,

@@ -178,6 +178,12 @@ class Hollowed:
             ax = (t - h) / np.linalg.norm(t - h)
             foot = h + ((p - h) @ ax)[:, None] * ax
             p += (q * (thin - 1))[:, None] * (p - foot)
+        # the bare heel: drawn in on both sides of the cord above it, and round below
+        fx = p0[:, 0] + 0.221
+        behind = smooth(0.01, -0.03, p0[:, 2]) * (p0[:, 0] < 0)
+        waist = gauss(p0[:, 1] - 0.095, 0.030) * behind
+        p[:, 0] -= 0.42 * waist * smooth(0.004, 0.016, np.abs(fx)) * (p[:, 0] + 0.221)
+        p[:, 2] += 0.007 * waist - 0.005 * behind * gauss(p0[:, 1] - 0.028, 0.018)
         # the neck: two tendons from behind the ears to the breastbone, and the slack skin between them
         x, y, z = p0.T
         out = np.stack([x, 0 * x, z + 0.005], 1)
@@ -416,6 +422,19 @@ class Hollowed:
             c = blend(c, rgb("#cfc3a6"), 0.75 * smooth(0.024, 0.010, k + 0.008 * ns_(q)))
             c = blend(c, rgb("#41332a"), 0.7 * gauss(k - 0.036, 0.009))
             c = blend(c, rgb("#5e2f28"), 0.55 * smooth(0.56, 0.66, noise(np.stack([ox * 330, oy * 90, 0 * ox], 1), 71)) * smooth(0.026, 0.012, k))
+        if self.tag == "standing":  # the bare foot from behind: a cord down to the heel, hollows beside it, the knobs of the ankle
+            fx, back = ox + 0.221, smooth(0.0, -0.025, oz) * (ox < 0) * smooth(0.26, 0.20, oy)
+            cord = gauss(fx, 0.0055) * smooth(0.030, 0.055, oy)
+            c = blend(c, rgb("#cfc4aa"), 0.45 * back * cord)
+            c = blend(c, rgb("#4d3f38"), 0.70 * back * gauss(np.abs(fx) - 0.017, 0.0075) * smooth(0.045, 0.065, oy))
+            knob = np.hypot(oy - 0.078 + 0.12 * fx, oz - 0.002) + 9 * ((ox > 0) | (np.abs(fx) < 0.018))
+            c = blend(c, rgb("#c9bea4"), 0.40 * smooth(0.013, 0.005, knob))
+            c = blend(c, rgb("#54453c"), 0.6 * gauss(knob - 0.020, 0.005))
+            pad = smooth(-0.015, -0.035, oz) * (ox < 0) * smooth(0.050, 0.036, oy)
+            c = blend(c, rgb("#8a6f58"), 0.6 * pad)
+            split = noise(np.stack([fx * 190, oy * 26, 0 * ox], 1), 88)
+            c = blend(c, rgb("#241813"), 0.85 * pad * smooth(0.63, 0.70, split) * smooth(0.042, 0.030, oy))
+            c = blend(c, rgb("#33261d"), 0.8 * (ox < 0) * smooth(0.030, 0.008, oy + 0.012 * (noise(q * 60, 89) - 0.5)))
         # earth worked into the feet
         c = blend(c, rgb("#2f241c"), 0.8 * smooth(0.12, 0.0, oy) * (0.4 + 0.8 * noise(q * 40, 6)))
         a = np.degrees(np.arctan2(ax, oz - 0.02))
@@ -661,11 +680,12 @@ class Hollowed:
             front = (z > 0.03) & (np.abs(x - 0.01) < gap) & (y < 1.47)
             neck = y > 1.405 + 0.035 * smooth(0.04, -0.04, z)
             end = np.where(x > 0, 1.72, 1.35) + 2.4 * rag(q, 6)
-            return ~front & ~neck & (y > tail + 0.045 * smooth(0.0, 0.05, z) * (tag != "standing") + 0.5 * rag(q, 7)) & (along(q) < end)
+            up = (0.045 * smooth(0.0, 0.05, z) + 0.075 * smooth(0.02, -0.04, z)) * (tag != "standing")  # (sat on, its tail hung through under the back of the chair)
+            return ~front & ~neck & (y > tail + up + 0.5 * rag(q, 7)) & (along(q) < end)
 
         def trousers(q):
             x, y, z = q.T
-            end = np.where(x > 0, 0.13 if tag == "standing" else 0.205 + 0.3 * rag(q, 9), 0.25 + 0.9 * rag(q, 9))
+            end = np.where(x > 0, 0.145 + 0.8 * rag(q, 9) if tag == "standing" else 0.205 + 0.3 * rag(q, 9), 0.25 + (1.5 if tag == "standing" else 0.9) * rag(q, 9))
             return (y < 0.985) & (y > end) & (np.abs(x) < 0.30)
 
         garments = {
@@ -808,6 +828,29 @@ class Hollowed:
             knee = ridge(4.5 * np.arctan2(ax - 0.14, oy - 0.50) + wob) * gauss(np.hypot(ax - 0.14, oy - 0.50) - 0.085, 0.035) * (oz > 0)
             lap = ridge((oy * 0.75 + ax * 1.5) * np.pi / 0.062 + wob) * smooth(0.90, 0.84, oy) * smooth(0.58, 0.66, oy) * smooth(-0.1, 0.3, n[:, 1])
             q = q + n * (0.0085 * shin + 0.0050 * knee + 0.0055 * lap)[:, None]
+        bent = np.zeros(len(q))
+        if kind == "trousers" and self.tag == "standing":  # the simulation hung them in straight pipes
+            loose = smooth(0.93, 0.86, oy)[:, None] * smooth(0.0, 0.03, d)[:, None]
+            q = q + 0.55 * loose * (relax(q, edges(o), 22) - q)
+            ax, side = np.abs(ox), np.sign(ox)
+            ridge = lambda ph: (0.5 + 0.5 * np.cos(2 * ph)) ** 1.4
+            wob = 2.6 * (fbm(og * 10, 61) - 0.5) * 2
+            # from the crotch, across the front of each thigh and under the seat
+            far = np.hypot(ax * 0.9, 0.875 - oy)
+            fan = ridge(3.6 * np.arctan2(ax, 0.90 - oy) + wob) * smooth(0.03, 0.07, far) * smooth(0.27, 0.12, far) * smooth(0.0, 0.03, np.abs(oz - 0.01))
+            # down the outside, from the hip round to the inner side of the knee
+            pull = ridge((oy * 0.62 + 0.95 * oz * np.where(side > 0, 1, -0.8)) * np.pi / 0.084 + wob) * smooth(0.88, 0.78, oy) * smooth(0.50, 0.60, oy) * smooth(0.06, 0.11, ax)
+            # packed together behind the knee, and hanging in a bag below it in front
+            pit = ridge((oy + 0.35 * (ax - 0.16) * side) * np.pi / 0.043 + 0.6 * wob) * gauss(oy - 0.455, 0.062) * smooth(0.035, -0.02, oz)
+            bag = gauss(oy - 0.415 + 0.5 * (ax - 0.158) ** 2 / 0.04, 0.020) * smooth(0.0, 0.05, oz)
+            over = ridge(4.0 * np.arctan2(ax - 0.158, oy - 0.47) + wob) * gauss(np.hypot(ax - 0.158, oy - 0.47) - 0.075, 0.030) * (oz > 0.01)
+            # and slid down on themselves above the hem
+            low = np.where(ox > 0, 0.15, 0.25)
+            slid = ridge((oy + 0.030 * np.sin(np.arctan2(oz, ax - 0.19) + 0.8 * side)) * np.pi / 0.056 + 0.8 * wob) * smooth(low + 0.015, low + 0.05, oy) * smooth(low + 0.20, low + 0.11, oy)
+            # No fold goes all the way round, and no two are alike: evenly spaced, they were a tiger's stripes.
+            some = lambda seed: smooth(0.40, 0.60, fbm(og * np.array([13, 9, 13]), seed, 2))
+            bent = np.clip(0.9 * fan * (0.3 + 0.7 * some(62)) + 0.95 * pull * some(63) + pit * (0.35 + 0.65 * some(64)) + 0.9 * over * some(65) + 1.15 * slid * (0.2 + 0.8 * some(66)), 0, 1.2)
+            q = q + n * ((0.0100 * bent + 0.0095 * bag - 0.0030) * loose[:, 0])[:, None]
         set_points(o, q)
         cav, wide = cavity(o, 5), cavity(o, 24)
         base, light, deep, dirt = {
@@ -834,7 +877,11 @@ class Hollowed:
         fold = relax(wide, edges(o), 6) * 190
         c = blend(c, rgb(deep), 0.34 * smooth(0.22, 0.34, fold) + 0.34 * smooth(0.60, 0.72, fold) + 0.35 * np.clip(cav * 500, 0, 1))
         c = blend(c, rgb(light), 0.22 * smooth(0.25, 0.36, -fold) + 0.30 * smooth(0.65, 0.78, -fold) + 0.3 * np.clip(-cav * 420, 0, 1))
-        c = blend(c, rgb(deep), 0.55 * gauss(d - 0.011, 0.004))
+        torn = kind == "trousers" and self.tag == "standing"
+        c = blend(c, rgb(deep), 0.55 * gauss(d - 0.011, 0.004) * (0 if torn else 1))
+        if torn:  # the folds as painted: a lit back and a dark foot to each
+            c = blend(c, rgb(light), 0.13 * smooth(0.35, 0.95, bent))
+            c = blend(c, rgb(deep), 0.30 * smooth(0.0, 0.16, relax(bent, edges(o), 14) - bent))
         for line in self.seams(kind, og):
             c = blend(c, rgb(deep), 0.75 * gauss(line, 0.0017))
             pit = (np.abs(np.abs(ox) - 0.172) < 0.02) & (oy < 1.36) & (kind == "jacket")  # crushed under the arm, its thread is no more than specks
@@ -858,6 +905,14 @@ class Hollowed:
             c = blend(c, rgb("#8d6644"), 0.6 * smooth(0.06, 0.03, oy) * smooth(0.12, 0.17, oz))
         if kind == "trousers" and self.tag == "sitting":  # frayed: bare threads along the hem, not a black line
             c = blend(c, rgb(light), 0.75 * smooth(0.016, 0.004, d) * (oy < 0.6))
+        if torn:  # no hem left: split up from below, and bare threads
+            grain = noise(np.stack([np.arctan2(oz, np.abs(ox) - 0.19) * 9 + 4 * np.sign(ox), oy * 7, 0 * ox], 1), 87)
+            up_ = d * (oy < 0.6) + (oy >= 0.6)
+            c = blend(c, rgb(light), 0.8 * smooth(0.020, 0.004, up_) * smooth(0.35, 0.55, grain))
+            c = blend(c, rgb(deep), 0.9 * smooth(0.060 * grain, 0.060 * grain - 0.012, up_) * smooth(0.60, 0.72, grain))
+            # an edge that is cut keeps its triangles, and so do the bends
+            keep_ = np.maximum(smooth(0.03, 0.0, up_), 0.75 * gauss(oy - 0.45, 0.09))
+            self.cloth = np.clip(1 - 0.8 * keep_, 0.05, 1)
         thick = {"collar": 0.002, "jacket": 0.007, "shirt": 0.005, "trousers": 0.007, "boot": 0.004}[kind]
         N = len(q)
         # The lining is smoother and well inside, or it shows through once both are made light.
@@ -871,6 +926,8 @@ class Hollowed:
                 a, b = b, a
             FF.append((b, a, a + N, b + N))
         P = np.concatenate([q, inner])
+        if torn:
+            self.cloth = np.concatenate([self.cloth, 0.6 + 0.4 * self.cloth])[np.unique(np.concatenate([np.asarray(f) for f in FF]))]
         used = np.unique(np.concatenate([np.asarray(f) for f in FF]))
         back = np.full(len(P), -1)
         back[used] = np.arange(len(used))
@@ -977,7 +1034,7 @@ SITTING = {
 }
 # limb: (upper bone, lower bone, end bone, where the joint and the end go, where the end points, twist)
 SEATED = (
-    ("arm.l", "fore.l", "hand.l", (0.292, 0.700, -0.105), (0.284, 0.670, 0.158), (0.0, -0.34, 1), 80),
+    ("arm.l", "fore.l", "hand.l", (0.292, 0.700, -0.105), (0.286, 0.700, 0.172), (0.02, -0.20, 1), 80),
     ("arm.r", "fore.r", "hand.r", (-0.335, 0.725, -0.115), (-0.395, 0.480, 0.020), (-0.02, -1, 0.16), -30),
     ("thigh.l", "shin.l", "foot.l", (0.165, 0.450, 0.335), (0.185, 0.085, 0.375), 8, 0),
     ("thigh.r", "shin.r", "foot.r", (-0.150, 0.450, 0.340), (-0.165, 0.080, 0.315), -16, 0),
@@ -985,7 +1042,7 @@ SEATED = (
 for _s in SIDES:
     for _f in range(2, 6):
         for _k, _t in ((1, 1.62), (2, 1.65), (3, 1.5)):  # one hand over the end of the wood, the other hanging
-            SITTING[f"f{_f}{_k}.{_s}"] = dict(turn=turn(x=((30, 34, 16) if _s == "l" else (14, 18, 14))[_k - 1] + 2 * _f, y=(9 * (3.5 - _f) * (1 if _s == "l" else -1) if _k == 1 else 0)), stretch=_t)
+            SITTING[f"f{_f}{_k}.{_s}"] = dict(turn=turn(x=((25, 27, 9) if _s == "l" else (14, 18, 14))[_k - 1] + 2 * _f, y=(9 * (3.5 - _f) * (1 if _s == "l" else -1) if _k == 1 else 0)), stretch=_t)
 for _p in (STANDING, SITTING):
     for _s in SIDES:
         for _k in (1, 2, 3):
@@ -1010,6 +1067,19 @@ def seated(bones):
 
 
 POSES = {"standing": STANDING, "sitting": SITTING}
+
+
+def on_canvas(o):
+    """Nothing of him sags through the seat (`chair` in set.ts, with someone in it)."""
+    q = points(o)
+    x, y, z = q.T
+    edge = np.interp(z, (-0.22, -0.08, 0.1, 0.232), (0.38, 0.39, 0.42, 0.442))
+    seat = edge - 0.068 * (1 - np.clip(np.abs(x) / 0.262, 0, 1) ** 7) * np.minimum(1, 0.3 + 0.7 * (z + 0.22) / 0.08)
+    much = (np.abs(x) < 0.255) * smooth(-0.25, -0.22, z) * smooth(0.37, 0.31, z) * smooth(0.075, 0.045, seat - y)
+    lift = np.maximum(0, seat + 0.012 - y) * much
+    q[:, 1] += lift
+    set_points(o, q)
+    return round(float(lift.max()), 3)
 
 
 def build(folder, tag, only=None):
@@ -1075,6 +1145,7 @@ def build(folder, tag, only=None):
             on = (np.abs(x) < 0.265) & (y > 0.33) & (y < 0.99)
             q[:, 2] = np.where(on, np.maximum(z, back + 0.02 + 0.15 * np.clip(z - back, -0.04, 0)), z)
             set_points(o, q)
+        print("lifted off the canvas by", [on_canvas(o) for o, _, k in H.parts if k in ("trousers", "jacket", "shirt", "skin")])
         under = np.concatenate([points(o) for o, _, k in H.parts if k in ("trousers", "jacket", "skin")])
         for z in np.arange(-0.24, 0.32, 0.06):  # what the canvas has to clear
             row = [under[(np.abs(under[:, 2] - z) < 0.03) & (np.abs(under[:, 0] - x) < 0.03), 1].min(initial=9) for x in np.arange(-0.24, 0.27, 0.06)]
@@ -1103,13 +1174,15 @@ DUSTY = (
     strands("#261d16", "#4b3f32", "#7d6d58", 5, sheen=0.12),
 )
 ROW = dict(hair=0, bark=3, spine=5, lace=6, bone=7, sinew=8)
-TRIANGLES = dict(hands=880, skin=2080, throat=60, eye=150, maw=40, upper=130, lower=90, trousers=430, bowl=130, cap=220, shirt=600, boot=225, jacket=820)
+TRIANGLES = dict(hands=880, skin=2080, throat=60, eye=150, maw=40, upper=130, lower=90, trousers=540, bowl=130, cap=220, shirt=600, boot=225, jacket=820)
+# Seated, the back of the shirt lies between the jacket and the canvas: the bent trousers need them more.
+SEATED_TRIANGLES = dict(TRIANGLES, shirt=490)
 # where, half size, colour
 PATCHES = {
     "jacket": ((-0.075, 1.12, 0.034, 0.042, "#8a6a3c"), (0.085, 0.93, 0.040, 0.036, "#6f4a3a")),
     "trousers": ((-0.115, 0.52, 0.036, 0.045, "#6d7050"),),
 }
-TEXELS = dict(roots=0.9, throat=0.4, hands=1.4, skin=0.85, eye=1.6, maw=0.3, upper=1.6, lower=1.4, trousers=0.7, bowl=1.1, cap=1.1, shirt=0.8, boot=0.8, jacket=0.85, collar=0.9)
+TEXELS = dict(roots=0.9, throat=0.4, hands=1.4, skin=0.85, eye=1.6, maw=0.3, upper=1.6, lower=1.4, trousers=0.8, bowl=1.1, cap=1.1, shirt=0.8, boot=0.8, jacket=0.85, collar=0.9)
 
 if __name__ == "__main__":
     folder, tag, *rest = sys.argv[1:]
@@ -1121,8 +1194,8 @@ if __name__ == "__main__":
         glint = points(eye)[H.glint].tolist()
         strips = [o for o, _, _ in H.parts if o.get("strip")]
         # the face and the edges of the breaks keep their triangles; the back of the head gives them up
-        spare = lambda kind: H.spare if kind == "skin" else None
-        pairs = [(o, H.lights.get(kind) or bake.lighten(o, TRIANGLES[kind], kind + "-low", spare(kind))) for o, _, kind in H.parts if o not in strips]
+        spare = lambda kind: H.spare if kind == "skin" else H.cloth if kind == "trousers" and tag == "standing" else None
+        pairs = [(o, H.lights.get(kind) or bake.lighten(o, (SEATED_TRIANGLES if tag == "sitting" else TRIANGLES)[kind], kind + "-low", spare(kind))) for o, _, kind in H.parts if o not in strips]
         if tag == "sitting":  # bent, a thigh made light cuts through cloth made light: under the trousers it goes in
             low, cloth = (next(o for pair in pairs for o in pair if o.name == n) for n in ("skin-low", "trousers"))
             p, n = points(low), normals(low)
@@ -1132,6 +1205,7 @@ if __name__ == "__main__":
                 hidden[i] *= np.linalg.norm(p[i] - a) < 0.04 and (p[i] - a) @ out < 0.004
             set_points(low, p - n * (0.012 * hidden)[:, None])
             print(f"skin drawn in under the trousers: {(hidden > 0).sum()} points")
+            print("light, lifted by", [on_canvas(l) for o, l in pairs if o.name in ("trousers", "jacket", "shirt", "skin")])
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(folder, f"{tag}.blend"))
         lows = [l for _, l in pairs]
         scales = {k + "-low": v for k, v in TEXELS.items()}

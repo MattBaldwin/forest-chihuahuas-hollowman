@@ -1,0 +1,7 @@
+/* Over the picture and the markers in it, under the cards. */
+.black {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: #05070a;
+}

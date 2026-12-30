@@ -30,6 +30,8 @@ const MOST = 0.45;
 export class Aside extends Bone {
   private readonly arm: Arm;
   private busy = false;
+  /** While the body is being posed: the arm is nowhere yet. */
+  waits = false;
 
   constructor(arm: Arm) {
     super();
@@ -39,7 +41,7 @@ export class Aside extends Bone {
 
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
-    if (this.busy) return;
+    if (this.busy || this.waits) return;
     const lamp = this.arm.hand.children.find((own) => own.name === 'flashlight');
     if (!lamp) return;
     this.busy = true;

@@ -20,11 +20,11 @@ const SHADOW = 14;
 export class Stalker {
   private readonly body: Object3D;
   private readonly night: Spot;
-  private readonly day: Spot;
+  private readonly day: Spot | null;
   private last = -1;
   private readonly view = new Frustum();
 
-  constructor(body: Object3D, night: Spot, day: Spot) {
+  constructor(body: Object3D, night: Spot, day: Spot | null) {
     this.body = body;
     this.night = night;
     this.day = day;
@@ -35,10 +35,11 @@ export class Stalker {
     // Unless the time of day was set, not reached.
     const set = Math.abs(daylight - this.last) > 0.3;
     this.last = daylight;
-    const spot = daylight > 0.5 ? this.day : this.night;
+    const day = daylight > 0.5;
+    const spot = (day && this.day) || this.night;
     const { position, visible } = this.body;
     const eye = camera.position;
-    const here = spot === this.night || Math.hypot(spot.x - eye.x, spot.z - eye.z) >= SHY;
+    const here = !day || (!!this.day && Math.hypot(spot.x - eye.x, spot.z - eye.z) >= SHY);
     if (here === visible && (!here || (position.x === spot.x && position.z === spot.z))) return;
     if (!set) {
       camera.updateWorldMatrix(true, false);

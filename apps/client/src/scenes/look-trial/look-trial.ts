@@ -40,7 +40,6 @@ import {
   clearing,
   closing,
   STAIRS,
-  LURKING,
   STANDING,
   DARK_PLACES,
   darkness,
@@ -546,7 +545,7 @@ export class LookTrial {
     }
     // One more stands where the trail bends, facing whoever comes; and one guardian keeps watch.
     this.figures.place('standing', STANDING.x, 0, STANDING.z, 0.24, 1.1);
-    this.stalker = new Stalker(this.figures.root.children.at(-1)!, STANDING, LURKING);
+    this.stalker = new Stalker(this.figures.root.children.at(-1)!, STANDING, null);
     if (PLAYABLE_BUILD) this.figures.root.children.at(-1)!.visible = false;
     this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 0.45);
     // By the fire, where the picture opens on bare earth.

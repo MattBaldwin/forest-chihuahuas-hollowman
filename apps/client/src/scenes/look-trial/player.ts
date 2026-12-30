@@ -34,6 +34,7 @@ import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
 import { Carriage, type Sole } from './carriage';
+import { collapsing } from './collapse';
 import { fitFalls, type Lies } from './falls';
 import { underfoot } from './footing';
 import { onGuard } from './guard';
@@ -44,14 +45,14 @@ import { loadPaint, type Paint, paintedMaterial } from './painted';
 const AT_EASE: StanceSpec = {
   ...RELAXED_STANCE,
   knee: 0.2,
-  shift: 0.055,
-  sway: 0.014,
+  shift: 0.074,
+  sway: 0.02,
   ahead: 0.07,
-  pelvisRoll: 0.085,
-  counter: 0.11,
+  pelvisRoll: 0.125,
+  counter: 0.16,
   stanceWidth: 0.115,
-  step: 0.12,
-  toeOut: [0.1, 0.24],
+  step: 0.14,
+  toeOut: [0.1, 0.34],
   shoulderDrop: 0.09,
   armSpread: -0.02,
   elbow: 0.52,
@@ -140,20 +141,25 @@ const BEARING = {
 /** How the game's hold (`HOLD_TUNING`) carries the flashlight: deep in this hand, square across the palm. */
 export const GRIP = {
   gripBack: 0.245,
-  gripDepth: 0.229,
-  gripAt: 0.048,
-  barrelTilt: 0.4,
+  gripDepth: 0.26,
+  gripAt: 0.053,
+  barrelTilt: 0.5,
+  offPalm: 0.4,
   // At a run the wrist gives more, which brings the forearm up level and the fist to the chest.
   forearm: {
     ...HOLD_TUNING.forearm,
     // It leans out from the elbow, or from behind the player's own ribs hide the hand and the light.
     get inward(): number {
-      return -0.6 * (1 - (holder()?.running() ?? 0));
+      const [run, sprint] = [holder()?.running() ?? 0, holder()?.carriage()?.sprints ?? 0];
+      return -(0.85 - 0.25 * run - 0.4 * sprint);
     },
     get slack(): number {
       // (Read as the hold begins to pose the arm, and only then.)
       holder()?.carriage()?.carry?.posing();
-      return 0.45 + 0.45 * (holder()?.running() ?? 0);
+      // (All of it at a sprint only. Below that, and in a crouch, whose bent elbows look like a run,
+      // the forearm goes down instead: the hand hung off its end at a sharp angle.)
+      const run = 0.02 * (holder()?.running() ?? 0) + 0.4 * (holder()?.carriage()?.sprints ?? 0);
+      return 0.5 + run * (1 - (holder()?.carriage()?.crouched ?? 0));
     },
   },
   // The hold keeps the arm still. Here it gives with the arm swing of the clip it covers, damped.
@@ -164,7 +170,9 @@ export const GRIP = {
       const back = MathUtils.smoothstep(-(holder()?.swing() ?? 0), -0.18, 0.35);
       const run = holder()?.running() ?? 0;
       return (
-        0.4 +
+        0.4 -
+        // (Standing about, nearer to the body.)
+        0.05 * (holder()?.carriage()?.near ?? 0) +
         0.1 * run +
         0.42 * back * (1 - run) +
         2.2 * MathUtils.smoothstep(holder()?.trails() ?? 0, 0.14, 0.7)
@@ -207,29 +215,29 @@ const skeletons = new WeakMap<Carriage, FistSkeleton>();
 type Closed = Record<string, readonly (readonly [number, number, number, number])[]>;
 const FIST: Closed = {
   Thumb: [
-    [-0.075, -0.374, 0.057, 0.923],
-    [-0.034, -0.426, 0.088, 0.9],
-    [-0.257, 0.714, -0.289, -0.583],
+    [0.03, -0.493, 0.065, 0.867],
+    [0.071, -0.547, 0.098, 0.828],
+    [-0.319, 0.792, -0.285, -0.436],
   ],
   Index: [
-    [0.04, -0.001, 0.527, 0.849],
-    [0.061, -0.001, 0.798, 0.6],
-    [0.076, -0.0, 0.997, 0.017],
+    [0.052, 0.003, 0.635, 0.771],
+    [0.052, 0.003, 0.634, 0.771],
+    [0.053, 0.003, 0.653, 0.756],
   ],
   Middle: [
-    [-0.001, -0.001, 0.668, 0.744],
-    [-0.001, -0.0, 0.903, 0.429],
-    [-0.001, 0.0, 0.98, -0.199],
+    [-0.002, -0.001, 0.71, 0.704],
+    [-0.002, -0.001, 0.73, 0.683],
+    [-0.002, -0.0, 0.992, 0.123],
   ],
   Ring: [
-    [-0.13, -0.02, 0.746, 0.653],
-    [-0.155, -0.013, 0.89, 0.428],
-    [-0.17, 0.003, 0.98, -0.102],
+    [-0.123, -0.014, 0.748, 0.652],
+    [-0.141, -0.011, 0.856, 0.498],
+    [-0.162, 0.0, 0.987, -0.012],
   ],
   Pinky: [
-    [-0.167, 0.045, 0.741, 0.649],
-    [-0.193, 0.033, 0.857, 0.477],
-    [-0.213, 0.016, 0.948, 0.235],
+    [-0.175, -0.0, 0.586, 0.791],
+    [-0.274, -0.0, 0.917, 0.289],
+    [-0.276, -0.0, 0.922, 0.272],
   ],
 };
 
@@ -404,8 +412,7 @@ class FistSkeleton extends Skeleton {
     const shoulder = at('UpperArmR', arm.from);
     const forward = at('UpperArmL', arm.across).sub(shoulder).setY(0).normalize();
     forward.set(-forward.z, 0, forward.x);
-    const side = this.lit();
-    const down = at(`LowerArm${side}`, arm.to).sub(at(`UpperArm${side}`, arm.from));
+    const down = this.carriage()!.hangs[this.lit()];
     return Math.max(-0.7, Math.min(0.7, down.dot(forward) / Math.max(0.05, -down.y)));
   }
 
@@ -500,16 +507,18 @@ export class BodyMesh extends SkinnedMesh {
  * under the whole body, and the feet seem to float on it. It goes as the boot lifts.
  *
  * By day two more join the boots to the body's shadow: in the sun's map a leg is two or three points
- * wide and blurs away. Without that map (Low) a last one stands in for the body's.
+ * wide and blurs away. Without that map (Low) another stands in for the body's. The last lies under
+ * whoever lies or sits on the ground: the game's own is under the feet, and the rest seemed to float.
  */
 export class Soles extends InstancedMesh {
   private feet: Object3D[] = [];
+  private trunk: Object3D[] = [];
   /** Where each boot stands, and how high its ankle is over the ground there. */
   private readonly casts = [new Vector3(), new Vector3()] as const;
 
   constructor() {
     const dark = contactShade();
-    super(new PlaneGeometry().rotateX(-Math.PI / 2), dark, 5);
+    super(new PlaneGeometry().rotateX(-Math.PI / 2), dark, 6);
     // Each character is given copies of its materials, but a copy loses its shader and would be a
     // program of its own. So this one stays, and shares the contact shadows' program.
     Object.defineProperty(this, 'material', { get: () => dark, set: () => {} });
@@ -535,10 +544,12 @@ export class Soles extends InstancedMesh {
   /** The bones are posed and placed by now: this comes after them among the model's children. */
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
-    if (!this.feet.length)
-      this.feet = ['Foot.L', 'Foot.R'].flatMap(
-        (name) => this.parent?.getObjectByName(PropertyBinding.sanitizeNodeName(name)) ?? [],
-      );
+    if (!this.feet.length) {
+      const find = (name: string) =>
+        this.parent?.getObjectByName(PropertyBinding.sanitizeNodeName(name)) ?? [];
+      this.feet = ['Foot.L', 'Foot.R'].flatMap(find);
+      this.trunk = ['Hips', 'Neck'].flatMap(find);
+    }
     this.matrixWorld.identity();
     // Someone who fades takes the dark under the feet along (`CharacterView.setOpacity`).
     this.there = (this.parent?.userData.opacity as number | undefined) ?? 1;
@@ -575,8 +586,10 @@ export class Soles extends InstancedMesh {
     // after step, they are no darker than one.
     const sun = T.ltSunDir.value;
     const [a, b] = this.casts;
-    // The soft shadow under the whole body gives way when both stand far apart (`CharacterView.footprint`).
-    if (this.parent) this.parent.userData.stance = Math.hypot(a.x - b.x, a.z - b.z) * down;
+    // The soft shadow under the whole body gives way when both stand far apart, and sooner with one of
+    // them in the air: its middle is halfway to that one, where nobody stands (`CharacterView.footprint`).
+    if (this.parent)
+      this.parent.userData.stance = Math.hypot(a.x - b.x, a.z - b.z) * (1.5 - 0.5 * down);
     const apart = Math.abs((a.x - b.x) * sun.z - (a.z - b.z) * sun.x) / Math.hypot(sun.x, sun.z);
     const alone = MathUtils.lerp(0.6, 1, MathUtils.smoothstep(apart, 0, STREAKS.leg.wide * 0.8));
     this.casts.forEach(({ x, y, z }, i) => {
@@ -586,8 +599,36 @@ export class Soles extends InstancedMesh {
       this.streak(i + 2, x + toes.x, z + toes.z, STREAKS.leg, alone * down);
     });
     this.streak(4, middle.x, middle.z, STREAKS.body, this.mapped ? 0 : 1);
+    if (this.trunk.length === 2) this.under(5, this.trunk[0]!, this.trunk[1]!);
     this.instanceMatrix.needsUpdate = true;
     this.instanceColor!.needsUpdate = true;
+  }
+
+  /** A patch from the seat to the shoulders, as far as they are down on the ground. */
+  private under(i: number, hips: Object3D, neck: Object3D): void {
+    ankle.setFromMatrixPosition(hips.matrixWorld);
+    toes.setFromMatrixPosition(neck.matrixWorld);
+    const down = 1 - MathUtils.smoothstep(ankle.y - underfoot(ankle.x, ankle.z), 0.2, 0.45);
+    this.setColorAt(i, shade.setScalar(0.75 * down * this.there));
+    if (!down) return;
+    const [dx, dz] = [toes.x - ankle.x, toes.z - ankle.z];
+    const long = Math.hypot(dx, dz) + 1.1;
+    const [x, z] = [ankle.x + dx / 2, ankle.z + dz / 2];
+    const yawed = Math.atan2(dx, dz);
+    const [cos, sin] = [Math.cos(yawed), Math.sin(yawed)];
+    const at = (across: number, along: number) =>
+      underfoot(x + cos * across + sin * along, z - sin * across + cos * along);
+    const slope = (at(0, long * 0.4) - at(0, -long * 0.4)) / (long * 0.8);
+    // Raised until the ground, sculpted finer than it, no longer stands through.
+    const level = at(0, 0);
+    let over = 0;
+    for (const across of [-0.6, -0.3, 0, 0.3, 0.6])
+      for (const along of [-0.4, -0.2, 0, 0.2, 0.4])
+        over = Math.max(over, at(across, along * long) - level - along * long * slope);
+    ankle.set(x, level + Math.min(over, 0.08) + 0.014, z);
+    tilt.setFromAxisAngle(Object3D.DEFAULT_UP, yawed);
+    tilt.multiply(yaw.setFromAxisAngle(ACROSS, -Math.atan(slope)));
+    this.setMatrixAt(i, sole.compose(ankle, tilt, up.set(1.5, 1, long)));
   }
 
   /** A long patch on the ground, away from the sun: from `from` to `to` metres off. */
@@ -707,6 +748,7 @@ export function solesOf(source: Object3D): Sole[] {
 
 /** How its joints give once it is down, for the thumb not to stand up (radians). */
 const LIES: Lies = {
+  'UpperArm.L': [-0.05],
   'UpperArm.R': [0.07, 0.04],
   'LowerArm.R': [0.13, 0.27],
   'Hand.R': [-0.16, 0.24],
@@ -804,7 +846,12 @@ export class TrialPlayer {
     looseEnds(source);
     source.add(skinOn(source, this.body, material), new Soles());
     const clips = trialClips(rigs.FEMININE);
-    const combatClips = fitFalls(source, rigs.FEMININE.combatClips, LIES);
+    const theirs = rigs.FEMININE.combatClips;
+    const combatClips = fitFalls(
+      source,
+      theirs && { ...theirs, defeated: collapsing(source, theirs.defeated) },
+      LIES,
+    );
     if (combatClips) combatClips.block = onGuard(source, combatClips.block);
     const soles = solesOf(source);
     const rising = combatClips ? new Rising(waysUp(source, combatClips.defeated), soles) : null;

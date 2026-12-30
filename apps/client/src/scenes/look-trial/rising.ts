@@ -2,6 +2,7 @@ import {
   type AnimationClip,
   AnimationMixer,
   MathUtils,
+  Matrix4,
   type Object3D,
   PropertyBinding,
   Quaternion,
@@ -18,6 +19,8 @@ type At = readonly [x: number, y: number, z: number];
 /** A pose on the way up, in the model's own space (metres; it faces +z, its left is +x). */
 interface Way {
   readonly hips: readonly [y: number, z: number];
+  /** How far all of it is turned to its left, about the hips (radians). */
+  readonly turned?: number;
   /** How far each bends forward from standing, on top of those under it (radians). */
   readonly leans: Readonly<Record<'Hips' | 'Abdomen' | 'Torso' | 'Neck' | 'Head', number>>;
   /** Where ankles and wrists are, where knees and elbows point, and feet and hands. */
@@ -105,10 +108,146 @@ const STEP: Way = {
     R: CRAWL.arms.R,
   },
 };
-/** When each is reached, and when it stands (seconds). */
-const TIMES = [0, 0.45, 0.72, 1, 1.55] as const;
-const KNEELS = TIMES.length - 2;
-const STANDS = TIMES[KNEELS + 1]!;
+/**
+ * Sat on the ground, a hand beside it and the chin down: how it wakes at camp. The camera is behind it,
+ * so it sits half turned, one knee up and the other leg lying: from straight behind it was a bundle
+ * without legs.
+ */
+const SAT: Way = {
+  hips: [0.16, -0.2],
+  turned: 0.7,
+  leans: { Hips: -0.22, Abdomen: 0.3, Torso: 0.24, Neck: 0.16, Head: 0.16 },
+  legs: {
+    L: [
+      [0.2, 0.09, 0.36],
+      [1, 0.45, 0.3],
+      [0.7, -0.3, 0.7],
+    ],
+    R: [
+      [-0.13, 0.1, 0.4],
+      [-0.1, 1, 0.3],
+      [-0.1, -0.35, 1],
+    ],
+  },
+  arms: {
+    L: [
+      [0.34, 0.34, 0.24],
+      [0.9, -0.1, -0.5],
+      [0, -0.5, 1],
+    ],
+    R: [
+      [-0.4, 0.1, -0.3],
+      [-0.4, 0.2, -1],
+      [-0.5, -0.35, -0.6],
+    ],
+  },
+};
+/** It looks up. */
+const LOOKS: Way = {
+  ...SAT,
+  leans: { Hips: -0.16, Abdomen: 0.2, Torso: 0.12, Neck: -0.02, Head: -0.12 },
+};
+/** Its chest comes forward over a foot drawn in under it, off the hand on the ground; the other foot is behind. */
+const PUSHES: Way = {
+  hips: [0.42, -0.06],
+  turned: 0.55,
+  leans: { Hips: 0.66, Abdomen: 0.26, Torso: 0.15, Neck: -0.18, Head: -0.32 },
+  legs: {
+    L: [
+      [0.13, 0.1, 0.3],
+      [0.14, 0.6, 1],
+      [0.12, -0.35, 1],
+    ],
+    R: [
+      [-0.12, 0.16, -0.2],
+      [-0.12, 0.1, 1],
+      [-0.08, -0.9, 0.5],
+    ],
+  },
+  arms: {
+    L: [
+      [0.17, 0.56, 0.42],
+      [0.9, 0.1, -0.4],
+      [-0.1, -0.6, 0.8],
+    ],
+    R: [
+      [-0.38, 0.1, 0.16],
+      [-0.6, 0.3, -0.7],
+      [-0.4, -0.4, 0.6],
+    ],
+  },
+};
+/** Half up over that foot: it pushes with a hand on the knee. */
+const HALF: Way = {
+  hips: [0.64, 0.03],
+  turned: 0.42,
+  leans: { Hips: 0.72, Abdomen: 0.24, Torso: 0.12, Neck: -0.16, Head: -0.32 },
+  legs: {
+    L: [
+      [0.13, 0.1, 0.3],
+      [0.1, 0.4, 1],
+      [0.12, -0.35, 1],
+    ],
+    R: [
+      [-0.12, 0.17, -0.3],
+      [-0.1, 0.1, 1],
+      [-0.08, -0.9, 0.5],
+    ],
+  },
+  arms: {
+    L: [
+      [0.17, 0.61, 0.45],
+      [0.9, 0.1, -0.5],
+      [-0.1, -0.7, 0.7],
+    ],
+    R: [
+      [-0.34, 0.56, 0.12],
+      [-0.6, 0, -0.8],
+      [0, -0.9, 0.4],
+    ],
+  },
+};
+/** Nearly up, on that leg: the other foot comes after, off the ground, and the hand leaves the thigh. */
+const FOLLOWS: Way = {
+  hips: [0.87, 0.13],
+  turned: 0.2,
+  leans: { Hips: 0.3, Abdomen: 0.14, Torso: 0.08, Neck: -0.08, Head: -0.16 },
+  legs: {
+    L: [
+      [0.12, 0.1, 0.24],
+      [0.06, 0.2, 1],
+      [0.12, -0.35, 1],
+    ],
+    R: [
+      [-0.11, 0.2, 0],
+      [-0.06, 0.2, 1],
+      [-0.08, -0.6, 0.9],
+    ],
+  },
+  arms: {
+    L: [
+      [0.24, 0.8, 0.36],
+      [0.8, 0, -0.6],
+      [-0.05, -0.8, 0.5],
+    ],
+    R: [
+      [-0.34, 0.74, 0.12],
+      [-0.6, 0, -0.8],
+      [0, -0.9, 0.4],
+    ],
+  },
+};
+
+/** One way up: its poses, and when each is reached; at the last of them it stands (seconds). */
+export interface WayUp {
+  readonly poses: readonly Pose[];
+  readonly times: readonly number[];
+}
+/** Helped up where it lay; and at camp, once the picture is back (`WakeFade`). */
+const HELPED = [0, 0.45, 0.72, 1, 1.55];
+const WAKES = [0, 0.7, 1.05, 1.5, 1.85, 2.15, 2.5];
+/** Up further than this from where it lay (m), it woke somewhere else. */
+const ELSEWHERE = 1;
 /** Down for less than this, it had not come to lie. */
 const LAIN = 1;
 /** How much quicker it is up when it has to be: it walks, or it fights. */
@@ -116,8 +255,8 @@ const HURRY = 3;
 
 type Pose = ReadonlyMap<string, { readonly at: Vector3; readonly turn: Quaternion }>;
 
-/** The ways up from where a fall ends: lying, on hands and knees, on one knee. Leaves `source` as it was. */
-export function waysUp(source: Object3D, fall: AnimationClip): readonly Pose[] {
+/** The two ways up, from where a fall ends and from sitting at camp. Leaves `source` as it was. */
+export function waysUp(source: Object3D, fall: AnimationClip): readonly [WayUp, WayUp] {
   const bone = (name: string) => source.getObjectByName(PropertyBinding.sanitizeNodeName(name))!;
   const root = bone('Hips').parent!;
   const take = (): Pose => {
@@ -146,11 +285,18 @@ export function waysUp(source: Object3D, fall: AnimationClip): readonly Pose[] {
   mixer.uncacheRoot(source);
 
   const place = (o: Object3D) => new Vector3().setFromMatrixPosition(o.matrixWorld);
-  const model = source.matrixWorld;
-  const solve = ({ hips, leans, legs, arms }: Way): Pose => {
+  const solve = ({ hips, turned: left = 0, leans, legs, arms }: Way): Pose => {
     put(stands);
+    const about = new Matrix4().makeRotationY(left);
+    about.setPosition(
+      new Vector3(0, 0, hips[1]).sub(new Vector3(0, 0, hips[1]).applyMatrix4(about)),
+    );
+    const model = about.premultiply(source.matrixWorld);
+    const facing = new Quaternion().setFromAxisAngle(UP, left);
+    const across = ACROSS.clone().applyQuaternion(facing);
     const lean = (b: Object3D, by: number) => {
-      const turn = new Quaternion().setFromAxisAngle(ACROSS, by);
+      const turn = new Quaternion().setFromAxisAngle(across, by);
+      if (b === bone('Hips')) turn.multiply(facing);
       const own = b.getWorldQuaternion(new Quaternion()).premultiply(turn);
       b.quaternion.copy(b.parent!.getWorldQuaternion(new Quaternion()).invert().multiply(own));
       b.updateMatrixWorld(true);
@@ -190,7 +336,12 @@ export function waysUp(source: Object3D, fall: AnimationClip): readonly Pose[] {
     }
     return take();
   };
-  const ways = [lies, solve(CRAWL), solve(STEP), solve(KNEEL)];
+  const sat = solve(SAT);
+  const ways = [
+    { poses: [lies, solve(CRAWL), solve(STEP), solve(KNEEL)], times: HELPED },
+    // (It stays as it was until the picture is back.)
+    { poses: [sat, sat, solve(LOOKS), solve(PUSHES), solve(HALF), solve(FOLLOWS)], times: WAKES },
+  ] as const;
   put(was);
   return ways;
 }
@@ -205,10 +356,13 @@ export class Rising {
   private t = -1;
   private readonly live: { bone: Object3D; at: Vector3; turn: Quaternion }[] = [];
 
-  private readonly ways: readonly Pose[];
+  private way = 0;
+  private readonly lay = new Vector3();
+
+  private readonly ways: readonly [WayUp, WayUp];
   private readonly soles: readonly Sole[];
 
-  constructor(ways: readonly Pose[], soles: readonly Sole[]) {
+  constructor(ways: readonly [WayUp, WayUp], soles: readonly Sole[]) {
     this.ways = ways;
     this.soles = soles;
   }
@@ -219,35 +373,43 @@ export class Rising {
   }
 
   /** Whether it is still on its way up. `hurries`: it moves off, or fights. */
-  goes(felled: boolean, hurries: boolean, dt: number): boolean {
+  goes(felled: boolean, hurries: boolean, dt: number, model: Object3D): boolean {
+    at.setFromMatrixPosition(model.matrixWorld);
     if (felled) {
       this.down += dt;
       this.t = -1;
+      this.lay.copy(at);
       return false;
     }
-    if (this.down > LAIN) this.t = 0;
-    else if (this.t >= 0) this.t += dt * (hurries ? HURRY : 1);
+    if (this.down > LAIN) {
+      this.t = 0;
+      this.way = Number(Math.hypot(at.x - this.lay.x, at.z - this.lay.z) > ELSEWHERE);
+    } else if (this.t >= 0) this.t += dt * (hurries ? HURRY : 1);
     this.down = 0;
-    if (this.t >= STANDS) this.t = -1;
+    if (this.t >= this.ways[this.way]!.times.at(-1)!) this.t = -1;
     return this.t >= 0;
   }
 
   /** Bends the model, posed as it would stand, to how far up it is. */
   pose(hips: Object3D, model: Object3D, lying: Lying): void {
-    const { t, ways, live } = this;
+    const { t, live } = this;
     if (t < 0) return;
-    const last = t >= TIMES[KNEELS]!;
-    const i = last ? KNEELS : TIMES.findIndex((from) => t < from) - 1;
-    const k = MathUtils.smoothstep(t, TIMES[i]!, TIMES[i + 1]!);
+    const { poses, times } = this.ways[this.way]!;
+    const i = times.findIndex((from) => t < from) - 1;
+    const last = i === poses.length - 1;
+    const ease = MathUtils.smoothstep(t, times[i]!, times[i + 1]!);
+    // (It rests only where it begins and where it stands: it goes through the poses between.)
+    const goes = MathUtils.inverseLerp(times[i]!, times[i + 1]!, t);
+    const k = last || i === 0 ? ease : MathUtils.lerp(goes, ease, 0.45);
     live.length = 0;
     hips.parent!.traverse((bone) => {
-      const from = ways[i]!.get(bone.name);
+      const from = poses[i]!.get(bone.name);
       if (!from) return;
       live.push({ bone, at: bone.position.clone(), turn: bone.quaternion.clone() });
       bone.position.copy(from.at);
       bone.quaternion.copy(from.turn);
       if (last) return;
-      const to = ways[i + 1]!.get(bone.name)!;
+      const to = poses[i + 1]!.get(bone.name)!;
       bone.position.lerp(to.at, k);
       bone.quaternion.slerp(to.turn, k);
     });
@@ -298,3 +460,4 @@ const ankle = new Vector3();
 const turned = new Quaternion();
 
 const ACROSS = new Vector3(1, 0, 0);
+const UP = new Vector3(0, 1, 0);

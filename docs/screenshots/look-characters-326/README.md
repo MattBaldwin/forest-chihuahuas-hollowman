@@ -1,54 +1,69 @@
 # People and creatures of the look trial (#326): what each picture shows
 
-Every picture and film shows the figures of `0abdd5bd`, joined with the forest's `6e94db7d`, the playable build `5643c4bb`, #413 (the light follows the body) and the combat lane's animations. All were taken on 28 December 2026 from that one build. Nothing is retouched. Sheets are only cut together, scaled and, where useful, labelled.
+**Every picture and film here is new** (30 December 2026) and shows commit `875e55b6`. (The folder `closest` is older; its own README says from when.)
+
+The seated one and the one at the bend come from this branch's own build. All others come from playable build 7 (`4bdb5b6b`) joined with this commit and with #451 (`a1cb6a3a`, the blood on the ground), on the author's machine only. The flashlight is in the left hand and follows #413's rule there. Nothing is retouched. Sheets are only cut together, scaled and labelled.
+
+**What to look at**
+
+- **The hands, from behind** (`light-hand`, and "mouse aim" in `player-day` and `player-night`): the wrist goes on in line with the forearm, and the back of the hand and the knuckles show.
+- **The fallen player** (`fallen`, `fallen-*`): a knee drawn up, the feet turned out, the head to the side, breathing slowly (one breath in 3.6 s).
+- **Running up against the woodpile** (`turn-*`): the rear foot comes in low and is set down.
+- **`turn-open-*`** ends with the feet together.
+- **Not here any more:** the one behind the trunk by day (taken out of this PR) and the swings (#440's).
 
 - **Settings:** Medium graphics, software Chromium, with the lights a phone gets, by night as well.
 - **Placed cameras:** the portraits, the dog and the hand sheets use a camera set by hand and no HUD. The films and both `in-play` sheets are the game's own camera and touch controls.
 - **The "8 fps" in some pictures** is the recorder's stepped clock, not the game's speed.
-- **A second man in the same clothes** stands behind the player in the Hollowed pictures. He is a sparring dummy of the recording mode and is not in the game.
+- **The Hollowed in `hollowed-day`, `hollowed-night` and the first moments of `fallen-*`** is placed there by the recording mode, which also puts a test player beside the real one. That test player was left out for these pictures. It is not in the game.
 - **The white ring** at the camp fire is the game's mark for what the Use button acts on.
 
 ## Pictures
 
-| File               | Left to right, row by row                                                                                                                                                                                                                                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `player-day`       | The player by day. Top: face, front, side, back. Bottom, closer: face and collar, strap and collar from the side, collar and straps from behind, and the hand with the stick from a high camera. A stick in the right hand, the flashlight in the left. The pale curve across the third close-up is the ring at the fire |
-| `player-night`     | The same eight by night beside the camp fire                                                                                                                                                                                                                                                                             |
-| `hollowed-day`     | A Hollowed enemy by day. Top: front, side, back, face. Bottom, closer: the chest near, the chest from about 4.5 m, the collar from the side and from behind. No glow in the eyes by day                                                                                                                                  |
-| `hollowed-night`   | The same eight by night in the player's flashlight                                                                                                                                                                                                                                                                       |
-| `dog`              | The chihuahua (1.4 times real size, the owner's choice): face, both sides, back. Top row day, bottom row night                                                                                                                                                                                                           |
-| `in-play`          | As played, phone held upright: standing, walk, run, sneak, a fight at night, walking at night with the light on                                                                                                                                                                                                          |
-| `in-play-sideways` | The same six moments with the phone held sideways                                                                                                                                                                                                                                                                        |
-| `light-hand`       | The hand round the flashlight. Rows 1 to 3 the left hand (a stick in the right), rows 4 to 6 the right hand (no stick); standing, walking, crouched. Each from the front, side, back and below                                                                                                                           |
-| `light-hand-swing` | The left hand during a swing with the right, every frame at 30 a second (the number is the frame). Rows 1 to 4 from the front, 5 to 8 from the side. In frames 9 to 11 the turned arm or the stick, and in 14 to 18 the body, hides the hand in front; the side rows show it                                             |
-| `light-switch`     | The light switched off and on again, every third frame at 30 a second. Rows 1 and 2 the left hand, 3 and 4 the right                                                                                                                                                                                                     |
+| File                | Left to right, row by row                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `player-day`        | The player by day. Top, by a camera set by hand: front, side and back from 3 m, behind at the distance of aiming with a mouse (1.8 m), and the face from 1.3 m. Below, the game itself on a phone: upright at rest and looking up, sideways at rest, looking up, and crouched looking up, which is the closest a phone gets. The last tile is cut out of "sideways, at rest" |
+| `player-night`      | The same ten by night beside the camp fire                                                                                                                                                                                                                                                                                                                                   |
+| `hollowed-day`      | A Hollowed enemy by day. Top: front, side and back from 2.6 m, the face from 1.3 m. Bottom, with the lens of the game: the closest in play, 1.55 m, from the front and from behind, and 2.2 m. No glow in the eyes by day                                                                                                                                                    |
+| `hollowed-night`    | The same seven by night in the player's flashlight                                                                                                                                                                                                                                                                                                                           |
+| `dog`               | The chihuahua (1.4 times real size, the owner's choice): face, both sides, back. Top row day, bottom row night                                                                                                                                                                                                                                                               |
+| `in-play`           | As played, phone held upright: standing, walk, run, sneak, walking at night with the light on, down                                                                                                                                                                                                                                                                          |
+| `in-play-sideways`  | The same six moments with the phone held sideways                                                                                                                                                                                                                                                                                                                            |
+| `light-hand`        | Rows 1 to 3 the left hand with the flashlight, rows 4 to 6 the right hand with the stick; standing, walking, crouched. Each from close behind, behind at 1.5 m, the outer side, and the front. The stick hand's camera stands a little further out, or the body would cover it                                                                                               |
+| `fallen`            | The player down, from the game's own camera, cut out and enlarged: upright by day and by night, sideways by day. The dark red under the legs is #451's blood on the ground                                                                                                                                                                                                   |
+| `hollowed-standing` | The two in the forest, in this branch's own build. Row 1: the one at the bend by night, from 6, 3.6 and 2 m. Rows 2 and 3: the one in the camp chair by day and by night, from the trail, the same at four times the size, and from the front. Low sun is #411's and not in this build                                                                                       |
 
 ## Films (30 frames a second, the game's own camera)
 
-| File                              | Shows                                                                                                    |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `walk-upright`, `walk-sideways`   | From standing into a walk                                                                                |
-| `run-upright`, `run-sideways`     | From standing into a run                                                                                 |
-| `sneak-upright`, `sneak-sideways` | Crouching down and sneaking off                                                                          |
-| `turn-upright`, `turn-sideways`   | Walking, a hard turn, stopping at the woodpile                                                           |
-| `blocked-upright`                 | Walking into the woodpile and pressing on: the legs stop                                                 |
-| `swing-upright`, `swing-sideways` | Three swings at night with the flashlight in the left hand                                               |
-| `light-stand-empty-*`             | Standing at night, the light switched off, then on again; right hand empty, so the light is in the right |
-| `light-walk-empty-*`              | The same while walking off into the dark                                                                 |
-| `light-stand-club-*`              | Standing, the stick in the right hand, the light in the left                                             |
-| `light-walk-club-*`               | The same while walking                                                                                   |
+| File                            | Shows                                                                                           |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `walk-*`                        | From standing into a walk                                                                       |
+| `run-*`                         | From standing into a run                                                                        |
+| `sneak-*`                       | Crouching down and sneaking off                                                                 |
+| `turn-*`                        | Walking, a hard turn, stopping at the woodpile                                                  |
+| `turn-open-*`                   | A turn on open ground, walking on, stopping                                                     |
+| `blocked-*`                     | Walking into the cooler and pressing on: the legs stop at once                                  |
+| `fallen-*`                      | Struck down, by day, and lying there                                                            |
+| `fallen-night-*`                | The same by night                                                                               |
+| `waking-*`                      | The last moments down, the black, and waking at camp: sitting, a look up, standing. Every frame |
+| `stand-*`, `stand-night-*`      | Five seconds of standing about, by day and by night                                             |
+| `light-stand-*`, `light-walk-*` | At night, the light switched off, then on again, standing and while walking off                 |
 
 (`-*`: `-upright` and `-sideways`. Hollowed enemies come up in the walking films; they are the game's own, by night.)
 
 ## Known faults and doubts
 
-- **A smear in the plaid** on the back of the player's left upper sleeve, about 3 cm long. It is an old fault of the baked texture and shows from behind. Not mended yet.
-- **The swing's last pose stands still** for about ten frames. That is the recorded animation of the combat lane, not changed here.
-- **The stick crosses the leg's outline** in `blocked-upright`, where the camera looks down most steeply. Measured, it never comes nearer to the trousers than 3 cm there.
-- **The Hollowed's chest is black inside** in the beam, on purpose: the hollow should not light up. Little can be made out behind the ribs.
+- **A strip of stray texture on the Hollowed's left collar** in his lighter copy: from 7 m on Medium, from 2.5 m on Low. It is older than this set; mending seams in the packing did not reach it. The player's change of model can't be seen at 1:1.
+- **A smear in the plaid** on the back of the player's left upper sleeve, about 3 cm long. An old fault of the baked texture.
+- **The torn edge of the Hollowed's shirt** is a drawn outline of straight pieces when seen at arm's length.
+- **Sliding along wood**, pressed against the log or, in `turn-*` from 2.2 to 2.9 s, against the woodpile, the player takes small, low steps. The stick is still pushed until 2.8 s and the body really moves there, so legs that stood still would skate.
+- **In `walk-*` the stride is widest at about 2.3 to 2.6 s.** The player walks on at a steady pace there and does not stop.
+- **The canvas of the camp chairs stays blue at night** on the side away from the flashlight. It is the forest's surface (#315), not a figure's, and not a change of a few lines here: handed back to that lane.
+- **The dark pool that grows under the fallen player's legs** is blood on the ground (`blood-decals`, #451), not a shadow. By day it reads red; by night it is still nearly black.
+- **Known, and not worked on in this round:** the waddle of the sneak, the left elbow of the run, the movement of the hips in the walk.
+- **The Hollowed's chest is nearly black inside**, on purpose. The back wall with its rows can just be made out.
 - **The dog's muzzle and white feet at night** turn grey-blue on the side away from the fire.
 
 ## Not in the pictures
 
-- The seated Hollowed and the standing one among the trees: the playable build does not show them.
 - A real phone. None of this was taken on one.

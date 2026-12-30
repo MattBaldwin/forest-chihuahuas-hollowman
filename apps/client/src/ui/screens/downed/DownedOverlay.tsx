@@ -17,6 +17,7 @@ import { downedText, respawnText, type DownedText } from './downed-text';
 import styles from './DownedOverlay.module.css';
 import { useFitBetween, useLowClear } from './fit-between';
 import { setWokeShown } from './woke-shown';
+import { WakeFade } from './WakeFade';
 
 /**
  * The card after waking at camp stays up until the player walks this far from where they woke
@@ -96,10 +97,18 @@ export function DownedOverlay() {
   // #397 review: while down, the card goes low in the picture (`LowCard`), off the fight; the
   // teammates' rows stay at the top. The card after waking stays at the top, under them.
   const card = !down && woke ? <WokeCard text={woke} /> : null;
-  if (!down && !card && rows.length === 0) return null;
+  const fade = (
+    <WakeFade
+      key="wake-fade"
+      localEntityId={localEntityId}
+      ticksLeft={down && !everyoneDown ? down.bleedOutEndsTick - tick : undefined}
+    />
+  );
+  if (!down && !card && rows.length === 0) return fade;
   return (
     <>
       {down && <div className={styles.vignette} />}
+      {fade}
       {down && (
         <LowCard>
           <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />
