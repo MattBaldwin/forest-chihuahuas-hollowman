@@ -20,7 +20,7 @@ import {
   type Texture,
   Vector3,
   type MeshStandardMaterial,
-  type InstancedMesh,
+  InstancedMesh,
   type Object3D,
   type SpotLight,
 } from 'three';
@@ -32,6 +32,7 @@ import { type Figures, FigureSet, loadFigures } from './figures';
 import { Stalker } from './stalker';
 import { lampMap } from './lamp-map';
 import { landBeam, LitAir, lowestLook } from './beam';
+import { Glances } from './glances';
 import { type Ground, createGround, drawnHeight } from './ground';
 import {
   CAMP,
@@ -97,7 +98,7 @@ import {
   unshadedCover,
 } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
-import { grove, thinned, type Tree, GIRTH } from './grove';
+import { grove, thinned, type Tree, GIRTH, YOUNG } from './grove';
 import { Spots } from './near';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
@@ -555,7 +556,12 @@ export class LookTrial {
       [boot(), 2.45, -4.3, 1.1, 1.42, 0],
     ] as const) {
       this.hold({ x, z, yaw, size: 1 }, whole([geometry]));
-      const mesh = new Mesh(geometry, props);
+      // One instance, untinted: the scatter draws the same material instanced, and a plain mesh
+      // of it would link a program of its own (Low had 42 for 40). White leaves its colour as it is.
+      const mesh = new InstancedMesh(geometry, props, 1);
+      mesh.setColorAt(0, UNTINTED);
+      // Culled as one thing, as it was: an instanced mesh with no sphere of its own is never left out.
+      mesh.computeBoundingSphere();
       mesh.position.set(x, drawnHeight(x, z) + (fallen ? 0.055 : 0), z);
       mesh.rotation.set(0, yaw, fallen);
       mesh.castShadow = mesh.receiveShadow = true;
@@ -759,7 +765,9 @@ export class LookTrial {
         all.push({ ...f, tint: f.tint ?? 0, kind: 7, r: 1.7 });
     for (const t of all) {
       kinds[t.kind]!.at.push(t);
-      this.openings.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
+      const [stem, high] = [GIRTH[t.kind]! * t.size, YOUNG[t.kind]! * t.size];
+      if (high === Infinity) this.openings.tree(t.x, t.z, stem);
+      else this.openings.young(t.x, t.z, drawnHeight(t.x, t.z), 1.2 * t.size, high, stem);
     }
     for (const k of kinds) {
       yield;
@@ -866,6 +874,7 @@ export class LookTrial {
   private grown: Tree[] = [];
   private rim!: Edge;
   private readonly mounds: Mound[] = [];
+  private readonly glances = new Glances();
   private readonly openings = new Openings();
   private isBig({ size }: Placed, hold: Hold): boolean {
     return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
@@ -1954,6 +1963,14 @@ export class LookTrial {
     const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;
     if (follows) T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
     else T.ltWho.value.set(x, -1e6, z);
+    this.glances.update(
+      T.ltTime.value,
+      camera.position,
+      T.ltWho.value,
+      follows,
+      T.ltGazes.value,
+      T.ltWhos.value,
+    );
     if (!plainNear())
       this.openings.update(
         camera.position,
@@ -2194,3 +2211,6 @@ function columnsOf(b: Slab): { x: number; z: number; r: number; top: number }[] 
     line(d).map((c) => ({ x: b.x + a * cos + c * sin, z: b.z - a * sin + c * cos, r, top })),
   );
 }
+
+/** An instance's tint that changes nothing (`instanceColor` multiplies the vertex colour). */
+const UNTINTED = new Color(1, 1, 1);

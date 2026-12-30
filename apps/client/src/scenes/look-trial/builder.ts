@@ -105,16 +105,24 @@ export function frame(dir: Vector3, x = X, y = Y): [Vector3, Vector3] {
 export const BOUGH_STEPS = { high: 0.25, long: 0.6, ways: 32, slope: 0.35, down: -0.45 } as const;
 
 /**
+ * Marks a tall flower in `aCard.y`, its height in `aCard.x`: it folds down between the camera and the
+ * player, however far from the lens (`ltAside`).
+ */
+export const STALK = -20;
+/**
  * One whole number for a bough that leaves the trunk at height `y` and ends at `tip` (in the tree's
  * own space). All that is part of it carries the same, so near the camera it goes as one (`ltHeld`).
+ * A `stout` one, bare and overhead, hides nobody: it goes only where the lens would be inside it.
  */
-export function boughOf(y: number, tip: Vector3): number {
+export function boughOf(y: number, tip: Vector3, stout = false): number {
   const { high, long, ways, slope, down } = BOUGH_STEPS;
   const to = (v: number, most: number) => Math.min(most, Math.max(0, Math.round(v)));
   const len = Math.hypot(tip.x, tip.z) || 1e-3;
   const way = Math.round((Math.atan2(tip.z, tip.x) / (2 * Math.PI) + 1) * ways) % ways;
   const rise = to(((tip.y - y) / len - down) / slope, 3);
-  return 1 + to(y / high, 63) + 64 * (way + 32 * (to(len / long - 1, 7) + 8 * rise));
+  return (
+    1 + to(y / high, 63) + 64 * (way + 32 * (to(len / long - 1, 7) + 8 * (rise + (stout ? 4 : 0))))
+  );
 }
 
 export interface TubeStop {

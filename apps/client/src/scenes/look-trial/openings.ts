@@ -13,6 +13,12 @@ const BROAD = 0.5;
 /** What stands higher than this (m) goes when it is this near the line to the player (m). */
 const UPRIGHT = 1.2;
 const HIDES = 0.15;
+/** A young tree goes when its needles are this near the line to the player (m). */
+const NEEDLES = 0.2;
+/** taken from so far under their chest (m), up to their back; and only comes back this far off (m). */
+const LEGS = 0.7;
+const BACK = 0.2;
+const AWAY = 1;
 /** Half as wide as a lantern (m). */
 const HEAD = 0.15;
 /** Coming back takes this much more distance than going (m). */
@@ -113,6 +119,26 @@ export class Openings {
     this.add(x, z, this.bark(x, z, r), r + BARK, true, {
       stops: (who) => Math.hypot(who.x - x, who.z - z) < r + BARK + TOUCH,
       well: WELL,
+    });
+  }
+  /**
+   * A young tree, needled down to the grass and standing at height `y`: `r` wide at its foot and
+   * `tall` (m), to a point. It hides somebody with its needles, not with its stem (`stem`, m).
+   */
+  young(x: number, z: number, y: number, r: number, tall: number, stem: number): void {
+    const off = (px: number, py: number, pz: number) => {
+      const wide = r * Math.min(1, Math.max(0, 1 - (py - y) / tall));
+      return Math.hypot(px - x, pz - z) - wide;
+    };
+    // It is widest at their legs, and they walk right through it.
+    const outside = (eye: Eye, who?: Eye) => {
+      if (!who) return off(eye.x, eye.y, eye.z) - SMALL;
+      const legs = { x: who.x, y: who.y - LEGS, z: who.z };
+      return Math.min(between(off, eye, who, BACK), between(off, eye, legs, BACK)) - NEEDLES;
+    };
+    this.add(x, z, outside, r, true, {
+      stops: (who) => Math.hypot(who.x - x, who.z - z) < stem + BARK + TOUCH,
+      well: AWAY,
     });
   }
   private bark(x: number, z: number, r: number): Thing['outside'] {
@@ -295,9 +321,14 @@ export class Openings {
 }
 
 /** How near the line from the camera to the player comes to what `off` measures from (m). */
-function between(off: (x: number, y: number, z: number) => number, eye: Eye, who: Eye): number {
+function between(
+  off: (x: number, y: number, z: number) => number,
+  eye: Eye,
+  who: Eye,
+  against = AGAINST,
+): number {
   const [bx, by, bz] = [who.x - eye.x, who.y - eye.y, who.z - eye.z];
-  const far = Math.max(0, 1 - AGAINST / Math.max(Math.hypot(bx, bz), AGAINST));
+  const far = Math.max(0, 1 - against / Math.max(Math.hypot(bx, bz), against));
   let least = Infinity;
   for (let i = 0; i <= 10; i++) {
     const t = (far * i) / 10;
