@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ResourceNodeType } from '@fch/content';
 import {
@@ -9,41 +9,34 @@ import {
   type WorldStamp,
 } from '@fch/worldgen';
 import { containerSites } from '@fch/sim/loot-sites';
-import { Texture } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { gameContent } from '../src/content';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import { SINGLE_PLAYER_SEED } from '../src/net/single-player-seed';
-import { readBody } from '../src/scenes/look-trial/body';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import written from '../src/scenes/look-trial/stamp.json';
 import { WOOD } from '../src/scenes/look-trial/steer';
 import { worldForSeed } from '../src/world';
+import { trialFigures } from './fixtures/trial-figures';
 
 /** Only where things stand matters here, and painting the textures takes most of the time. */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
   const { Texture } = await import('three');
   const real = Object.entries(await original<object>());
-  return Object.fromEntries(
+  const none = Object.fromEntries(
     real.map(([name, v]) => [name, typeof v === 'function' ? () => new Texture() : (v as unknown)]),
   );
+  const all = new Proxy({}, { get: () => new Texture() });
+  return { ...none, painting: () => ({ next: () => ({ done: true, value: all }) }) };
 });
 
 const place = written as unknown as WorldStamp;
-const made = async (level: 'MEDIUM' | 'LOW'): Promise<WorldStamp> => {
+const made = async (level: 'MEDIUM' | 'LOW', pause?: () => Promise<void>): Promise<WorldStamp> => {
   const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
-  const still = (name: string) => ({
-    shape: readBody(
-      new Uint8Array(readFileSync(resolve(__dirname, `../src/scenes/look-trial/${name}.bin`)))
-        .buffer,
-    ).geometry,
-    paint: { color: new Texture(), relief: new Texture() },
-  });
-  return new LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
-    standing: still('hollowed-standing'),
-    sitting: still('hollowed-sitting'),
-    guardian: still('guardian'),
-  }).stamp();
+  const figures = trialFigures();
+  const player = { dispose: () => undefined } as never;
+  if (!pause) return new LookTrial(QUALITY_PRESETS[level], player, figures).stamp();
+  return (await LookTrial.build(QUALITY_PRESETS[level], player, figures, pause)).stamp();
 };
 const inWood = (x: number, z: number) =>
   Math.hypot((x - WOOD.x) / WOOD.rx, (z - WOOD.z) / WOOD.rz) < 1;
@@ -64,8 +57,14 @@ describe('the trial’s place in the world the simulation runs in', () => {
     expect(place).toEqual(drawn);
   });
 
-  it('is the same place on Low', async () => {
-    expect(JSON.parse(JSON.stringify(await made('LOW')))).toEqual(drawn);
+  it('is the same place on Low, and put up a part at a time', async () => {
+    let pauses = 0;
+    const pause = () => {
+      pauses++;
+      return Promise.resolve();
+    };
+    expect(JSON.parse(JSON.stringify(await made('LOW', pause)))).toEqual(drawn);
+    expect(pauses).toBeGreaterThan(8);
   }, 90_000);
 
   describe.skipIf(process.env['WRITE_STAMP'])('laid into single player’s world', () => {

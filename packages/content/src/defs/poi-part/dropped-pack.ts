@@ -11,6 +11,7 @@ export default PoiPartType.define({
     'deer-stand',
     'abandoned-car',
     'rotted-picnic-site',
+    'dropped-camp',
   ],
   slot: 'LOOT',
   lootRolls: [1, 2],

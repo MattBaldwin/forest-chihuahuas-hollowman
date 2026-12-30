@@ -142,6 +142,19 @@ export const ChihuahuaEncounters = z.object({
   despawnRadius: z.number().positive().max(500).default(90),
   /** The body it fights and moves with; its type's `baseStats` replace the numbers. */
   body: ref('enemy').prefault('enemy.wild-chihuahua'),
+  /** A player's crew once recruited (#458). Agent's choice for the balance pass. */
+  crew: z
+    .object({
+      /**
+       * Members with the same passive: `EACH` gives every one's (two Light Feet: ×1.04 twice),
+       * `ONCE` counts that passive once, however many have it. Mixed parties are rewarded by Pack
+       * Bond, later.
+       */
+      samePassive: z.enum(['EACH', 'ONCE']).default('EACH'),
+      /** How far a dismissed one walks off from its owner, metres, before it is gone. */
+      dismissWalkMetres: z.number().positive().max(100).default(24),
+    })
+    .prefault({}),
   /**
    * Sprint this close and it growls (`CREATURE_WARNED`), metres. Still this close once the warning
    * runs out and it bites; back off and it calms. A blow provokes it at once.

@@ -16,6 +16,8 @@ const TRODDEN = 0.9;
 /** Plants that can grow taller than this (metres) keep `TALL_CLEAR` metres from a trail. */
 const TALL = 1.8;
 const TALL_CLEAR = 3.5;
+/** How far past a trailside find's footprint its ground is trodden (metres, #442). */
+const FIND_TRODDEN = 0.6;
 const WET = featureBit('STREAM') | featureBit('BOG');
 
 /** The plants of one cell, as columns; `kind` indexes `Carpet.kinds`. */
@@ -69,6 +71,9 @@ export function createCarpet(
     return k * k;
   };
   const sites = [...q.world.pois, ...q.world.landmarks];
+  // A find beside a trail is small and low (#442): its whole footprint is trodden, or the
+  // ferns hide what it is from the path.
+  const finds = q.world.pois.filter((p) => p.trailside);
 
   return {
     kinds: kinds.map((k) => k.id),
@@ -79,6 +84,16 @@ export function createCarpet(
       if (!ring) return out;
       const { spec, plants } = ring;
       const rng = createRng(`${seed}/carpet/${cx}/${cz}`);
+      // Only the sites and finds that reach this cell: a world has hundreds of them.
+      const x0 = cx * CARPET_CELL;
+      const z0 = cz * CARPET_CELL;
+      const reach = (s: { x: number; z: number; radius: number }, pad: number) =>
+        s.x + s.radius + pad > x0 &&
+        s.x - s.radius - pad < x0 + CARPET_CELL &&
+        s.z + s.radius + pad > z0 &&
+        s.z - s.radius - pad < z0 + CARPET_CELL;
+      const cellSites = sites.filter((s) => reach(s, 0));
+      const cellFinds = finds.filter((s) => reach(s, FIND_TRODDEN));
       const step = 1 / Math.sqrt(Math.max(1e-3, spec.density));
       const n = Math.max(1, Math.round(CARPET_CELL / step));
       const gap = CARPET_CELL / n;
@@ -102,7 +117,7 @@ export function createCarpet(
           (trodden
             ? TRODDEN * patch(x, z) * (0.3 + (0.7 * camp) / clearing)
             : Math.min(1, 0.7 + (camp - clearing) / 8));
-        if (inSite(sites, x, z, -1.5)) chance *= 0.16;
+        if (inSite(cellSites, x, z, -1.5) || inSite(cellFinds, x, z, FIND_TRODDEN)) chance *= 0.16;
         if (roll > chance) continue;
         const mask = q.coverageMask(x, z);
         const wet = (mask & WET) !== 0;

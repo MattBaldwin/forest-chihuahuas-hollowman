@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { createRng } from '@fch/shared';
 import {
   type InstancedMesh,
@@ -7,27 +6,28 @@ import {
   PerspectiveCamera,
   ShaderLib,
   type Sphere,
-  Texture,
   Vector3,
 } from 'three';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
-import { readBody } from '../src/scenes/look-trial/body';
 import type { Crop } from '../src/scenes/look-trial/scatter';
 import { CAMPSITE, CHAIRS, STAIRS, TOWER } from '../src/scenes/look-trial/layout';
 import type { LookTrial } from '../src/scenes/look-trial/look-trial';
-import { glowSeen, landBeam, lowestLook } from '../src/scenes/look-trial/beam';
+import { airReach, glowSeen, landBeam, lowestLook } from '../src/scenes/look-trial/beam';
 import { crosshairPoint, pitchTo } from '../src/camera/crosshair';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { type Lamp, lampMap, reachOf } from '../src/scenes/look-trial/lamp-map';
+import { trialFigures } from './fixtures/trial-figures';
 
 /** What the textures show is no matter here, and painting them takes most of the time. */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
   const { Texture } = await import('three');
   const real = Object.entries(await original<object>());
-  return Object.fromEntries(
+  const none = Object.fromEntries(
     real.map(([name, v]) => [name, typeof v === 'function' ? () => new Texture() : (v as unknown)]),
   );
+  const all = new Proxy({}, { get: () => new Texture() });
+  return { ...none, painting: () => ({ next: () => ({ done: true, value: all }) }) };
 });
 
 /** Whether a material's shader looks for the mark (`aHold`) that makes a shape go as a whole. */
@@ -39,22 +39,17 @@ const reads = (m: Material) => {
 
 const build = async (level: 'MEDIUM' | 'LOW') => {
   const trialModule = await import('../src/scenes/look-trial/look-trial');
-  const still = (name: string) => ({
-    shape: readBody(
-      new Uint8Array(readFileSync(new URL(`../src/scenes/look-trial/${name}.bin`, import.meta.url)))
-        .buffer,
-    ).geometry,
-    paint: { color: new Texture(), relief: new Texture() },
-  });
-  return new trialModule.LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
-    standing: still('hollowed-standing'),
-    sitting: still('hollowed-sitting'),
-    guardian: still('guardian'),
-  });
+  return new trialModule.LookTrial(
+    QUALITY_PRESETS[level],
+    { dispose: () => undefined } as never,
+    trialFigures(),
+  );
 };
 let trial: LookTrial;
+let low: LookTrial;
 beforeAll(async () => {
   trial = await build('MEDIUM');
+  low = await build('LOW');
 }, 60_000);
 
 it('lets nothing people left be cut open near the camera but what has to be', () => {
@@ -139,6 +134,16 @@ it('has no glow left by the time the camera gets into the beam, from any side', 
   expect(glowSeen(new Vector3(0.4, 2.3, 4), lens, aim)).toBe(1);
 });
 
+it('ends the lit air at the trunk the beam falls on, and draws it back evenly', () => {
+  const lens = new Vector3(0, 1, 0);
+  const aim = new Vector3(0, 0, -1);
+  const at = (x: number, z = -4) => airReach(lens, aim, 9, [{ x, z, r: 0.5 }]);
+  expect(at(0)).toBeCloseTo(3.5);
+  expect([at(2.5), at(0, 4), at(0, -12)]).toEqual([9, 9, 9]);
+  // A view that turns past it, two degrees a frame.
+  for (let x = -3; x < 3; x += 0.14) expect(Math.abs(at(x + 0.14) - at(x))).toBeLessThan(1.6);
+});
+
 it.each([
   ['upright', 390 / 844],
   ['on its side', 844 / 390],
@@ -194,8 +199,8 @@ it.each([
 });
 
 it('keeps the ropes and ties on what people made, however little room there is', () => {
-  // As in the game with everyone in view: bodies, ground and sky are drawn besides (triangles).
-  const others = 119_100;
+  // More than the game itself draws besides the plants (triangles), or nothing would have to give way.
+  const others = 170_000;
   const shown = trial as unknown as {
     plants: {
       others: number;
@@ -231,9 +236,9 @@ it('keeps the ropes and ties on what people made, however little room there is',
   expect(close).toBeGreaterThan(200);
 });
 
-it.each([0, 45, 90, 135, 180, 225, 270, 315])(
-  'has them back before a player running up from %d° can miss them',
-  (deg) => {
+it.each([0, 1, 2, 3, 4, 5, 6, 7])(
+  'has them back before a player walking up can miss them, from side %i',
+  (a) => {
     const { plants } = trial as unknown as {
       plants: {
         others: number;
@@ -245,9 +250,9 @@ it.each([0, 45, 90, 135, 180, 225, 270, 315])(
     const made = plants.rows.filter((r) => r.crop.keep && r.crop.levels.length > 1);
     const camera = new PerspectiveCamera(50, 844 / 390, 0.1, 300);
     const tent = { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4 };
-    let now = 1000 * (1 + deg); // later than the direction before
+    let now = 1000 * (a + 1);
     // Running in from 24 m, 30 frames a second.
-    const [dx, dz] = [Math.sin((deg * Math.PI) / 180), Math.cos((deg * Math.PI) / 180)];
+    const [dx, dz] = [Math.sin((a * Math.PI) / 4), Math.cos((a * Math.PI) / 4)];
     for (let d = 24; d > 4; d -= 5.5 / 30) {
       const [x, z] = [tent.x + dx * d, tent.z + dz * d];
       camera.position.set(x, 2.6 + trial.heightAt(x, z), z);
@@ -261,8 +266,7 @@ it.each([0, 45, 90, 135, 180, 225, 270, 315])(
   },
 );
 
-it('shows on Low what people made from as far as on Medium, and stays inside the limit', async () => {
-  const low = await build('LOW');
+it('shows on Low what people made from as far as on Medium, and stays inside the limit', () => {
   type Shown = {
     plants: {
       others: number;
@@ -293,8 +297,8 @@ it('shows on Low what people made from as far as on Medium, and stays inside the
       }
 }, 60_000);
 
-it('never shows a light without the post that carries it', async () => {
-  for (const t of [trial, await build('LOW')]) {
+it('never shows a light without the post that carries it', () => {
+  for (const t of [trial, low]) {
     const { plants, flames } = t as unknown as {
       plants: { rows: { crop: Crop }[] };
       flames: Material;
@@ -303,7 +307,7 @@ it('never shows a light without the post that carries it', async () => {
       Array.from({ length: c.matrices.length / 16 }, (_, i) =>
         [12, 14].map((k) => c.matrices[i * 16 + k]!.toFixed(2)).join(),
       );
-    const low = ({ levels: [near] }: Crop) => {
+    const flat = ({ levels: [near] }: Crop) => {
       near!.geometry.computeBoundingBox();
       return near!.geometry.boundingBox!.max.y < 0.5;
     };
@@ -313,7 +317,7 @@ it('never shows a light without the post that carries it', async () => {
     let lights = 0;
     for (const { crop } of plants.rows)
       // A candle stands on the ground: no post carries it.
-      if (crop.material === flames && crop.levels.length > 1 && !low(crop))
+      if (crop.material === flames && crop.levels.length > 1 && !flat(crop))
         for (const at of spots(crop)) {
           lights++;
           expect(carried.get(at)).toBeGreaterThanOrEqual(crop.levels.at(-1)!.until);
@@ -322,12 +326,12 @@ it('never shows a light without the post that carries it', async () => {
   }
 }, 60_000);
 
-it('covers the ground at a player’s feet as finely on its side as upright', async () => {
+it('covers the ground at a player’s feet as finely on its side as upright', () => {
   const rng = createRng('look-trial/feet-test');
   const spots = Array.from({ length: 24 }, () => [rng.float(-14, 16), rng.float(-60, 14)] as const);
   for (const [t, within] of [
     [trial, 7.5],
-    [await build('LOW'), 3],
+    [low, 3],
   ] as const) {
     const { plants } = t as unknown as {
       plants: {
