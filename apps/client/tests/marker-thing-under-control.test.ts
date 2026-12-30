@@ -4,6 +4,8 @@ import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import {
   DOT_CLEAR,
   DOT_ON_THING,
+  END_GAP,
+  STEM_MIN_ON,
   PingMarkerLayer,
   type MarkerEntry,
   type ScreenBox,
@@ -63,6 +65,7 @@ function setup() {
         who: '',
         rise: 1.6,
         top: CRATE_TOP,
+        ground: 0.35,
       },
     };
     layer.update(cam.camera, player, 0, W, H);
@@ -80,7 +83,19 @@ function setup() {
     const labelUp = m.dataset.labelUp === 'true';
     const foot = Number(ys) + 19 * k + Number.parseFloat(stem?.style.height || '0') * k;
     const dot = stem?.dataset.dot !== 'false';
-    return { edge, x: Number(xs), y: Number(ys), foot, turn: Number(turn), labelUp, dot };
+    const stemPx = Number.parseFloat(stem?.style.height || '0') * k;
+    const ringed = layer.inView.length > 0;
+    return {
+      edge,
+      x: Number(xs),
+      y: Number(ys),
+      foot,
+      turn: Number(turn),
+      labelUp,
+      dot,
+      stemPx,
+      ringed,
+    };
   };
   return { draw, at };
 }
@@ -158,6 +173,39 @@ describe('the stem’s dot lies on its thing, or is not drawn (#397 blind review
         } else none++;
       }
     expect(dots).toBeGreaterThan(50);
-    expect(none).toBeGreaterThan(0);
+    // #397 rule 7: over a thing in view the end point always shows; it is left out only where the
+    // thing is not in view (its stem runs out of the picture).
+    expect(none).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('one form on its thing: disc, stem, end point (#397 rule 7)', () => {
+  it('over a thing in view: a stem, its end point above the thing, never on it; ringed', () => {
+    const { draw, at } = setup();
+    let n = 0;
+    for (let x = -10; x <= 10; x += 0.5)
+      for (let z = -1.5; z >= -24; z -= 0.75) {
+        const r = draw(x, z);
+        if (r.edge) continue;
+        const g = at(x, 0, z);
+        const top = at(x, CRATE_TOP, z);
+        if (g.y > H - 34 || g.y < 47 || g.x < 0 || g.x > W) continue;
+        // Beside a control it is not in plain view (the edge rule of #397): not this rule's case.
+        const near = {
+          left: LIGHT.left - 24,
+          right: LIGHT.right + 24,
+          top: LIGHT.top - 24,
+          bottom: LIGHT.bottom + 24,
+        };
+        if (inside(near, g.x, g.y) || inside(near, top.x, top.y)) continue;
+        n++;
+        const where = `${x}, ${z}: ${JSON.stringify(r)}`;
+        expect(r.stemPx, where).toBeGreaterThanOrEqual(STEM_MIN_ON - 0.5);
+        expect(r.dot, where).toBe(true);
+        expect(Math.abs(r.x - g.x), where).toBeLessThanOrEqual(DOT_ON_THING);
+        expect(r.foot, where).toBeLessThanOrEqual(Math.min(g.y, top.y) - END_GAP + 0.5);
+        expect(r.ringed, where).toBe(true);
+      }
+    expect(n).toBeGreaterThan(80);
   });
 });

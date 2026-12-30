@@ -221,7 +221,10 @@ describe('a thing in plain view has its marker on it, never on the edge (#397 bl
         expect(inView).toBeGreaterThan(200);
         expect(wrong).toEqual([]);
         // With the woke card up, some markers lose their label for its few seconds; never without.
+        // #397 rule 7 (the disc never on its thing; always a stem) lifts the disc over a thing
+        // just under the top cards, and its label then gives way to the card: about 5% of these
+        // placements, asked of the supervisor (a disc under the thing instead keeps them all).
         if (woke) expect(bare).toBeGreaterThan(0);
-        else expect(bare).toBe(0);
+        else expect(bare / inView).toBeLessThanOrEqual(0.06);
       });
 });

@@ -1,6 +1,7 @@
 import { PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import { PingMarkerLayer, type MarkerEntry } from '../src/comms/ping-markers';
+import { END_GAP, STEM_MIN_ON } from '../src/comms/ping-markers';
 import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
 
 /*
@@ -48,8 +49,12 @@ describe('a marker on screen keeps out from under the HUD cards', () => {
     const free = place([]);
     const card = { left: 20, top: free - 120, right: 370, bottom: free + 30 };
     const moved = place([card]);
-    // Its name, label and badge (64 px above its centre) start below the card.
-    expect(moved - 64).toBeGreaterThanOrEqual(card.bottom);
+    // Down, toward the thing, as far as a stem over it allows (#397 rule 7: never a disc on its
+    // thing with no stem). Here the card reaches lower than that: the label gives way to the
+    // card rather than the disc covering the pack (asked of the supervisor).
+    expect(moved).toBeGreaterThan(free);
+    const gy = 422 + (1.6 / 12) * (422 / Math.tan(Math.PI / 6));
+    expect(moved).toBeLessThanOrEqual(gy - END_GAP - STEM_MIN_ON - 19 + 0.5);
   });
 
   it('stays on what it marks when no card is in the way', () => {

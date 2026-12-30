@@ -125,6 +125,13 @@ export class ScenePings {
     return { grounds: this.status.grounds, outlines: this.status.outlines };
   }
 
+  /** This frame's marked things in view, guide's and packs' first (#397 rule 7). */
+  get marked(): readonly { pingId: number; x: number; y: number; z: number; radius: number }[] {
+    return this.layer.inView.length === 0
+      ? this.status.inView
+      : [...this.status.inView, ...this.layer.inView];
+  }
+
   update(player: Vec3 | null): void {
     this.player = player ? { x: player.x, y: player.y, z: player.z } : null;
     // Project with this frame's camera, not the one the last render left (no lag when turning).

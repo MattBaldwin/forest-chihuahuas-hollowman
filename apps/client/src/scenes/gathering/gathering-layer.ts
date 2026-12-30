@@ -1,3 +1,4 @@
+import { setGuideFireGround } from '../../ui/guide/guide-point';
 import {
   CampfireType,
   ContainerType,
@@ -134,6 +135,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
   // The camp fire's prompt (#52): what items do for a fire, and the ring Use is measured from.
   const fireUse: FireUse = (id) => opts.content.get(ItemType, id)?.fire;
   const ringRadius = opts.content.all(CampfireType)[0]?.ringRadius ?? 0.9;
+  setGuideFireGround(ringRadius);
   let fireCache: { key: string; look: NonNullable<LookState['fire']> } | null = null;
   const fireLook = (): LookState['fire'] => {
     const fire = interactionStore.getState().campfire;

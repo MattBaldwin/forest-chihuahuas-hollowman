@@ -161,7 +161,9 @@ function sweep(p: Setup) {
       // On the edge, 24 px from every control (the blind review: wedged between JUMP and USE,
       // gaps of 7 and 14 px) and 8 px from the cards; on screen, clear of them.
       const nControls = controls(p).length;
-      for (const [part, box] of parts)
+      // A label left out (it gives way to a card, #397) lies over nothing.
+      const hidden = label.style.visibility === 'hidden';
+      for (const [part, box] of parts.filter(([name]) => !(hidden && name === 'label')))
         keep.forEach((b, i) => {
           const gap = i < nControls ? GAP : CARD_GAP;
           const room = edge ? gap - 0.5 : 0;

@@ -252,7 +252,8 @@ describe('ping markers', () => {
     const stem = behind.m.children.find(
       (c) => c.style.height !== undefined && c.style.height !== '',
     );
-    expect(Number.parseFloat(stem!.style.height!)).toBeGreaterThan(screenY(0, -6) - behind.y - 30);
+    // (Less its end gap, #397 rule 7: the end point stops short of the thing.)
+    expect(Number.parseFloat(stem!.style.height!)).toBeGreaterThan(screenY(0, -6) - behind.y - 40);
     // A marker off to the side stays where it is.
     const side = at('ping-type.loot');
     expect(side.y).toBeCloseTo(screenY(1.6, -6), 0);

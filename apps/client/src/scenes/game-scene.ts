@@ -176,6 +176,9 @@ const SEEN_OPACITY = 0.5;
 /** A player light's height when the roster has not said which light they carry yet, metres. */
 const FALLBACK_LIGHT_HEIGHT = 1.3;
 
+/** A marked thing this near Use's ringed thing is the same thing, metres (#397 rule 7). */
+const MARKED_SAME_M = 0.6;
+
 export { GAME_SCENE_ASSETS };
 
 const ORIGIN = { x: 0, z: 0 } as const;
@@ -276,6 +279,13 @@ export function createGameScene({
   let heldTarget: PromptRef | null = null;
   /** The mark on the object the tag names, round its base (#296 round 3). */
   let marker: TargetMarker | null = null;
+  /**
+   * The ground ring round a marked thing in view (#397 rule 7: the guide's or a pack's marker,
+   * its thing ringed on the ground as well), and where Use's own ring stands this frame (the
+   * same thing is never ringed twice).
+   */
+  let markedRing: TargetMarker | null = null;
+  let useRingAt: { x: number; z: number } | null = null;
   /** The rings on the ground round downed teammates close by (#296 round 12 review). */
   let downedRings: DownedGroundRings | null = null;
   /** The downed bodies whose outline is lit (their ring would be mostly hidden). */
@@ -689,6 +699,7 @@ export function createGameScene({
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
     marker?.update(ringDrawn ? (ringBounds ?? bounds) : null, performance.now(), ringOverPlayer);
+    useRingAt = ringDrawn && bounds ? { x: bounds.x, z: bounds.z } : null;
     // #397 blind review, rule 2: edge markers keep their 24 px from this ring and name card.
     useBoxes = [];
     const r = layout.ring;
@@ -1177,6 +1188,8 @@ export function createGameScene({
       scene.add(...gathering.roots);
       marker = createTargetMarker(groundAt, 0xffffff, () => renderer.three.toneMappingExposure);
       scene.add(marker.mesh);
+      markedRing = createTargetMarker(groundAt, 0xffc45c, () => renderer.three.toneMappingExposure);
+      scene.add(markedRing.mesh);
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
       releaseTexturePixels();
@@ -1583,6 +1596,10 @@ export function createGameScene({
             /** The downed body as the ring round it takes it (#397 rule 2). */
             drawnBody: (id: EntityId) => downedBody(id),
             /** Whether the Use ring is drawn now (#397 rule 3: none for what a fight holds back). */
+            /** Whether the ring round a marked thing in view is drawn (#397 rule 7). */
+            markedRing: () =>
+              Boolean(markedRing?.mesh.visible) &&
+              ((markedRing?.mesh.material as { opacity?: number } | undefined)?.opacity ?? 0) > 0,
             useRing: () =>
               Boolean(marker?.mesh.visible) &&
               ((marker?.mesh.material as { opacity?: number } | undefined)?.opacity ?? 0) > 0,
@@ -1757,6 +1774,17 @@ export function createGameScene({
       }
       if (!local) aimPitchOffset = 0;
       pings?.update(local);
+      // #397 rule 7: a marked thing in view is ringed on the ground as well, out of a fight, unless
+      // Use's ring already stands on it.
+      if (markedRing) {
+        const fight = selectThreat(gameStore.getState());
+        const thing = fight
+          ? undefined
+          : pings?.marked.find(
+              (m) => !useRingAt || Math.hypot(m.x - useRingAt.x, m.z - useRingAt.z) > MARKED_SAME_M,
+            );
+        markedRing.update(thing ? { x: thing.x, z: thing.z, radius: thing.radius } : null);
+      }
       if (pings && downedRings) {
         const { grounds, outlines } = pings.downed;
         downedRings.update(grounds, camera.camera);
@@ -1993,6 +2021,11 @@ export function createGameScene({
         marker.mesh.removeFromParent();
         marker.dispose();
         marker = null;
+      }
+      if (markedRing) {
+        markedRing.mesh.removeFromParent();
+        markedRing.dispose();
+        markedRing = null;
       }
       downedRings?.dispose();
       downedRings = null;

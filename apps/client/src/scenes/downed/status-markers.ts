@@ -1,3 +1,4 @@
+import { PACK_GROUND_RADIUS } from '../gathering/target-heights';
 import { SERVER_TICK_HZ, type DownedState } from '@fch/protocol';
 import type { MarkerEntry } from '../../comms/ping-markers';
 import { guideMarker } from '../../ui/guide/guide-point';
@@ -115,6 +116,7 @@ export function statusMarkers(): MarkerEntry[] {
         // High enough that the label clears the pack and its bandana (1.15 m) from a few metres.
         rise: PACK_MARKER_RISE,
         top: PACK_DRAWN_TOP,
+        ground: PACK_GROUND_RADIUS,
       },
     });
   }

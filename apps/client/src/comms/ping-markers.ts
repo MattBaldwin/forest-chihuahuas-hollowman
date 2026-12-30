@@ -104,6 +104,10 @@ const EDGE_CLEAR_GAP = 24;
 export const DOT_ON_THING = 12;
 /** ...and with at least this much stem below the disc, CSS px, or the disc covers it (#397). */
 export const DOT_CLEAR = 8;
+/** The shortest stem a disc over its thing in view has, CSS px (#397 rule 7: never none). */
+export const STEM_MIN_ON = 12;
+/** Room between a stem's end point and the top of its thing, CSS px (#397 rule 7). */
+export const END_GAP = 6;
 
 /**
  * Room kept round a teammate's edge disc from the controls, CSS px: a small button's width
@@ -485,6 +489,8 @@ interface Marker {
   labelUp: boolean;
   /** The label left out: on screen it would lie on a card or a control (#397). */
   labelHidden: boolean;
+  /** On screen over its thing, which is in view (#397 rule 7), as last placed. */
+  onThing: boolean;
   shownEdge: boolean | null;
   /** What is left of a ring marker's ring, 0 to 1, as drawn (-1 for other markers). */
   shownRing: number;
@@ -556,6 +562,11 @@ export interface MarkerLook {
    * top, not in its middle (#397 blind review, rule 4). Absent: the stem runs to the ground.
    */
   top?: number;
+  /**
+   * How wide the thing it marks is on the ground, metres (#397 rule 7): while it is in view (and
+   * not in a fight), the scene rings it there too. Absent: no ring.
+   */
+  ground?: number;
   /**
    * A ring marker (#296 round 10): what is left of the time it marks, 1 (full) to 0. A compact
    * disc on the body with the ring round it; `name` and `who` are not drawn.
@@ -648,6 +659,11 @@ export class PingMarkerLayer {
   readonly grounds: GroundRingSpec[] = [];
   /** The downed bodies whose outline is lit this frame instead of a ring. */
   readonly outlines: number[] = [];
+  /**
+   * The marked things in view this frame with a width on the ground (`MarkerLook.ground`), in the
+   * order placed (#397 rule 7: the scene rings them there too). Refilled by every `update`.
+   */
+  readonly inView: { pingId: number; x: number; y: number; z: number; radius: number }[] = [];
   /** Whether motion is reduced: a ring marker's lift then goes straight there. */
   reducedMotion: () => boolean = () =>
     this.doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -693,6 +709,7 @@ export class PingMarkerLayer {
     const pings = this.source(now);
     this.grounds.length = 0;
     this.outlines.length = 0;
+    this.inView.length = 0;
     // Release markers whose ping went away.
     for (const [id, marker] of this.active) {
       if (!pings.some((p) => p.pingId === id)) this.release(id, marker);
@@ -743,6 +760,14 @@ export class PingMarkerLayer {
         placed,
         look.top ?? 0,
       );
+      if (look.ground !== undefined && marker.onThing)
+        this.inView.push({
+          pingId: ping.pingId,
+          x: ping.x,
+          y: ping.y,
+          z: ping.z,
+          radius: look.ground,
+        });
     }
   }
 
@@ -836,7 +861,18 @@ export class PingMarkerLayer {
       const parts = (y: number) => this.onScreenParts(m, bx, y, width);
       const boxes = [...this.edgeClear(), ...(me ? [me] : []), ...placed];
       const lo = this.insets().top + MARK_ABOVE * LABEL_SCALE_MAX;
-      const hi = height - this.insets().bottom - BADGE_HALF * LABEL_SCALE_MAX;
+      // #397 rule 7, one form everywhere: disc, stem, end point. Over its thing the disc leaves
+      // room for at least `STEM_MIN_ON` of stem, its end `END_GAP` above the thing's top (the
+      // end never covers the thing: the reeds' brown heads); never a disc with no stem.
+      const withStem = ty - END_GAP - STEM_MIN_ON - BADGE_HALF * LABEL_SCALE_MAX;
+      if (thingInView) {
+        if (Math.abs(bx - gx) > DOT_ON_THING) bx = gx;
+        by = Math.min(by, withStem);
+      }
+      const hi = Math.min(
+        height - this.insets().bottom - BADGE_HALF * LABEL_SCALE_MAX,
+        thingInView ? withStem : Infinity,
+      );
       let free = clearHeight(by, parts, boxes, CARD_GAP, lo, hi, ON_SCREEN_SHIFT_MAX);
       if (free === null && thingInView) {
         // Anywhere from the top down to the thing itself (never below it, or the stem would
@@ -848,17 +884,18 @@ export class PingMarkerLayer {
         // The disc (and a teammate's name line) without the label: the label is then left out.
         const bare = (y: number) => parts(y).filter((_, i) => i !== 1);
         free =
-          clearHeight(by, parts, boxes, CARD_GAP, lo, Math.min(hi, gy), height) ??
+          clearHeight(by, parts, boxes, CARD_GAP, lo, Math.min(hi, withStem), height) ??
           clearHeight(by, parts, controls, CARD_GAP, -Infinity, Infinity, 0) ??
           clearHeight(by, bare, controls, CARD_GAP, -Infinity, Infinity, 0);
       }
       // With the thing out of view and nothing clear, the edge form, its arrow on the thing.
       if (free === null) onScreen = false;
       else by = free;
-      // A thing in view keeps its disc on it: never more than the disc's own half below it
-      // (near the top of the frame, or just under a card: there the label may lie over the
-      // card for the few seconds it is up, rather than the disc leave the thing).
-      if (onScreen && thingInView) by = Math.min(by, gy + BADGE_HALF);
+      // #397 rule 7, one form everywhere: disc, stem, end point. The disc stands over its thing
+      // with at least `STEM_MIN_ON` of stem, its end `END_GAP` above the thing's top (the end
+      // never covers it: the reeds' brown heads). With no room for that above, the edge form;
+      // never a disc hanging with no stem.
+      if (onScreen && thingInView) by = Math.min(by, withStem);
       // Never over a marker placed before it (#397 blind review: "COOLER 4 m" printed over
       // "YOUR PACK 1 m"): with no clear height left, the edge form, which slides clear of them.
       if (onScreen && overlapsAny(parts(by), placed)) onScreen = false;
@@ -867,8 +904,13 @@ export class PingMarkerLayer {
       // disc and stem without the label.
       if (onScreen) {
         const lb = parts(by)[1]!;
+        // With the card gap round it, as everywhere else (a label 3 px from a card reads as on it).
         hideLabel = this.edgeClear().some(
-          (b) => lb.right > b.left && lb.left < b.right && lb.bottom > b.top && lb.top < b.bottom,
+          (b) =>
+            lb.right > b.left - CARD_GAP &&
+            lb.left < b.right + CARD_GAP &&
+            lb.bottom > b.top - CARD_GAP &&
+            lb.top < b.bottom + CARD_GAP,
         );
         // What it takes, for the markers after it.
         const taken = parts(by);
@@ -919,6 +961,7 @@ export class PingMarkerLayer {
       placed.push(disc(bx, by, BADGE_HALF), label(bx, by));
     }
     this.showEdge(m, !onScreen);
+    m.onThing = onScreen && thingInView;
     const metres = player ? Math.round(groundDistance(player, ping)) : -1;
     // Behind the camera, the label says so (#397 blind review of 2ec8df25: its arrow straight
     // down above a button read as "this button"). Kept apart in the cache by its sign.
@@ -947,12 +990,17 @@ export class PingMarkerLayer {
         stemTop.set(ping.x, ping.y + thingTop, ping.z).project(camera);
         foot = Math.min(gy, (1 - stemTop.y) * 0.5 * height);
       }
-      const stem = Math.max(0, Math.min(STEM_MAX, foot - by - BADGE_HALF) / scale);
+      // Its end stops short of the thing's top (#397 rule 7: the end never covers the thing).
+      foot -= END_GAP;
+      // From the disc's drawn (scaled) rim: the stem is scaled with it.
+      const stem = Math.max(0, Math.min(STEM_MAX, foot - by - BADGE_HALF * scale) / scale);
       m.stem.style.height = `${stem.toFixed(1)}px`;
       // The dot marks the thing only where it lies on it (#397 blind review: a disc stood in
       // from the frame's side put its dot on a log beside the fire; one close above its thing
       // covered its own dot): else the stem alone.
-      const dot = Math.abs(bx - gx) <= DOT_ON_THING && stem * scale >= DOT_CLEAR;
+      // #397 rule 7: one form everywhere, so the end point always shows with the stem over its
+      // thing (the disc now always leaves room for it there).
+      const dot = (thingInView || Math.abs(bx - gx) <= DOT_ON_THING) && stem * scale >= DOT_CLEAR;
       const dotState = dot ? 'true' : 'false';
       if (m.stem.dataset.dot !== dotState) m.stem.dataset.dot = dotState;
     } else {
@@ -1654,6 +1702,7 @@ export class PingMarkerLayer {
       labelHeight: -1,
       labelUp: false,
       labelHidden: false,
+      onThing: false,
       shownEdge: null,
       shownRing: -1,
       lift: 0,

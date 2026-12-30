@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
-import { PingMarkerLayer, type MarkerEntry } from '../src/comms/ping-markers';
+import { END_GAP, PingMarkerLayer, type MarkerEntry } from '../src/comms/ping-markers';
 import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
 
 /*
@@ -72,13 +72,14 @@ describe("a marker's stem ends at the thing's top (#397 blind review, rule 4)", 
       [-3, -20],
     ] as const) {
       const r = draw(x, z, 0.6);
-      expect(Math.abs(r.foot - r.top), `${x},${z}`).toBeLessThanOrEqual(2);
+      // #397 rule 7: its end point stops `END_GAP` short of the top, so it never covers the thing.
+      expect(Math.abs(r.foot - (r.top - END_GAP)), `${x},${z}`).toBeLessThanOrEqual(2);
       expect(r.foot, `${x},${z}`).toBeLessThan(r.ground - 6);
     }
   });
   it('without it: at the ground point, as before', () => {
     const draw = setup();
     const r = draw(0, -8, undefined);
-    expect(Math.abs(r.foot - r.ground)).toBeLessThanOrEqual(2);
+    expect(Math.abs(r.foot - (r.ground - END_GAP))).toBeLessThanOrEqual(2);
   });
 });
