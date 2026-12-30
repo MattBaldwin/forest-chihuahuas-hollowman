@@ -181,6 +181,8 @@ export function isSoftwareRenderer(renderer: WebGLRenderer): boolean {
 
 /** The longest the warm-up waits for the graphics card to draw its picture (ms). */
 const DRAWN_MS = 10_000;
+/** How often it asks (ms): about once a picture. */
+const POLL_MS = 16;
 
 export interface ShaderWarmUpResult {
   /** Shader programs the renderer holds after the warm-up. */
@@ -299,8 +301,11 @@ async function drawn(renderer: WebGLRenderer, pause: () => Promise<void>): Promi
   gl.flush();
   const until = performance.now() + DRAWN_MS;
   // A lost context fails the wait, which ends it too.
-  while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() < until)
+  while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() < until) {
+    // Asked again without a rest, it would keep the loading screen's own timers from running.
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     await pause();
+  }
   gl.deleteSync(fence);
 }
 
