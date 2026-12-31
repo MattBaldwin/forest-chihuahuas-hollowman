@@ -258,7 +258,7 @@ const CLAWS = 0.12;
  * ... and how much further off one of a person's size stands to strike (m): its arm goes straight for that,
  * and the two are not one body. Knee-high it claws at a leg, and a giant's blow ends as far as it reaches.
  */
-const ARMS_LENGTH = 0.13;
+const ARMS_LENGTH = 0.09;
 /** This much taller or shorter than a person (a share), and nothing of that is left. */
 const OTHER_SIZE = 0.2;
 

@@ -32,7 +32,7 @@ describe.each([
     'blows %i frames later: a standing foot stays',
     async (late) => {
       const stage = await fightStage({ foe, foes: [...foes], fps: FPS });
-      const taps = [40, 52, 64, 90, 102, 114].map((f) => f + late);
+      const taps = [40, 52, 64, 90, 102, 114, 140, 152].map((f) => f + late);
       const struck = new Map<number, number>();
       let frame = 0;
       stage.session.onEvents((events) => {
@@ -41,7 +41,7 @@ describe.each([
       const last = new Map<string, Vector3>();
       const slides: string[] = [];
       let stood = 0;
-      for (let f = -FPS; f < 170; f++) {
+      for (let f = -FPS; f < 208; f++) {
         frame = f;
         if (f === -FPS) stage.input.touchAction('jump', true);
         if (f === 2 - FPS) stage.input.touchAction('jump', false);

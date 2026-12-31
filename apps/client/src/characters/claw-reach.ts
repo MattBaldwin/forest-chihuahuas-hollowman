@@ -19,8 +19,14 @@ const PERSON = 0.66;
 const LEG = 0.09;
 /** It lands no higher than this share of the way from the hips to the head. */
 const HIGHEST = 0.85;
-/** The phases of the swing it comes in over, and the one it lets go at. */
+/**
+ * The phases of the swing it comes in over (knee-high, or from beside its head: there sooner, the hand
+ * lay in front of them for three pictures before it hurt), and the one it lets go at.
+ */
 const COMES = [0.5, 0.98] as const;
+const COMES_DOWN = 0.75;
+/** Knee-high, and tall enough to raise it (share of a person's size; as `claw-raise.ts`). */
+const TALL = [0.5, 0.8] as const;
 const GOES = 1.2;
 /** From this phase it knows how far its arm will be short. */
 const SEES = 0.15;
@@ -178,7 +184,8 @@ export class ClawReach {
     const { on } = this;
     this.shy = Math.min(OFF_MOST, CLOSES * left) * Math.max(1, this.size());
     const holds = lands && phase < GOES;
-    const want = holds ? smooth(COMES[0], COMES[1], phase) : 0;
+    const from = COMES[0] + (COMES_DOWN - COMES[0]) * smooth(TALL[0], TALL[1], this.size());
+    const want = holds ? smooth(from, COMES[1], phase) : 0;
     on[0] = Math.max(on[0]! - LETS_GO * dt, Math.min(on[0]! + RATE * dt, want));
     // (Whoever its blow puts down is nobody's target any more, but is still there.)
     if (phase < SEES) {
