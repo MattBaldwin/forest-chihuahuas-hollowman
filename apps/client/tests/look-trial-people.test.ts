@@ -411,8 +411,14 @@ describe('the new people in play (#326)', () => {
     live(1, {});
     expect(under().dark).toBe(0);
     live(3, { action: 'DEFEATED' });
-    expect(under().dark).toBeGreaterThan(0.5);
-    expect(under().off).toBeLessThan(0.5);
+    // The game's own shade lies under it too, and the two darken each other: with 7 % of the light left
+    // it lay on a black hole in the grass, and so did its blood (#310). About half is a shade.
+    const own = view.footprint({ x: 0, z: 0, ground: 0, radius: 0, height: 0 });
+    const left = (1 - under().dark) * (1 - own.shown! * contactShadowStrength(own.height, 0));
+    expect(left, 'the light left under a body').toBeLessThan(0.6);
+    expect(left, 'the light left under a body').toBeGreaterThan(0.4);
+    const seat = view.body.getObjectByName('Hips')!.getWorldPosition(new Vector3());
+    expect(Math.hypot(own.x - seat.x, own.z - seat.z)).toBeLessThan(0.5);
     // Its back rises and sinks, by a few centimetres, and it comes back to where it was.
     const chest = () => view.body.getObjectByName('Neck')!.getWorldPosition(new Vector3());
     const seen: Vector3[] = [];
