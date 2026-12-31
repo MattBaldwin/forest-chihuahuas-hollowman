@@ -74,5 +74,5 @@ export default ChihuahuaType.define({
     dusk: ['THE TREES ARE WHISPERING.'],
   },
   model: 'models/chihuahuas/hush',
-  coat: { tint: '#f2e8d4', size: 0.92 },
+  coat: { tint: '#ffd08c', size: 0.92 },
 });

@@ -300,6 +300,8 @@ export interface AiView {
   hideout(b: Brain, from: PathPoint, distance: number): PathPoint | null;
   /** A thief that reached its hideout is gone with what it carries (`ENEMY_ESCAPED`). */
   depart(b: Brain): void;
+  /** The camp fire's ring of stones, lit or not (#465: the crew keeps off it), or null. */
+  fireRing?(): { x: number; z: number; radius: number } | null;
   /** Foes going for `eid` (#465): those chasing or striking it, by id. */
   attackersOf(eid: number): readonly number[];
   /** Whether `b` may take `eid` on at all: of another side, and not one enemies leave be. */

@@ -13,8 +13,8 @@ import {
 } from '../src/state/chihuahua-store';
 
 /**
- * #465: a crew in the world, for the supervisor's films first. `?crew=on` turns it on and nothing
- * else does; the midway start then brings two members and the endgame four.
+ * #465: a crew in the world. A test kit's `?crew=on` turns it on and nothing else does; the playable
+ * build's is on unless `?crew=off`. The midway start then brings two members and the endgame four.
  */
 describe('the crew switch (#465)', () => {
   it('is read from ?crew=on only, where the test switches are honoured, single player only', () => {
@@ -25,6 +25,14 @@ describe('the crew switch (#465)', () => {
     expect(parseGameLaunch({}, '?crew=on', true)).toMatchObject({ crew: true });
     expect(parseGameLaunch({}, '', true)).not.toHaveProperty('crew');
     expect(parseGameLaunch({ mode: 'MULTIPLAYER' }, '?crew=on', true)).not.toHaveProperty('crew');
+  });
+
+  it('is on in the playable build unless ?crew=off (playable 10)', () => {
+    expect(wantsCrewInWorld('', false, true)).toBe(true);
+    expect(wantsCrewInWorld('?start=endgame', false, true)).toBe(true);
+    expect(wantsCrewInWorld('?crew=on', false, true)).toBe(true);
+    expect(wantsCrewInWorld('?crew=off', false, true)).toBe(false);
+    expect(wantsCrewInWorld('?crew=off', true, true)).toBe(false);
   });
 
   const content = simModule.defaultContent();

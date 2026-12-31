@@ -282,8 +282,9 @@ const ChihuahuaType = defineContentType(
     model: AssetRef,
     /**
      * How its body looks on the shared one (#465), so each type can be told apart: the colour its
-     * coat is multiplied by (white keeps the painted fawn; dark parts stay dark), and its size
-     * against the body's own (the guardian's 1.4 times a real chihuahua is the mean).
+     * coat is set to (the paint keeps its brightness and its light chest, muzzle and inner ear;
+     * white keeps the painted fawn as it is), and its size against the body's own (the guardian's
+     * 1.4 times a real chihuahua is the mean).
      */
     coat: z
       .object({

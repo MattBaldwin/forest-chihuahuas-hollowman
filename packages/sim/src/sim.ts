@@ -934,6 +934,7 @@ export function createSim(options: SimOptions): Sim {
     ground: terrain,
     ...(terrain ? { perches: (x, z, r, tag) => terrain.perchesNear(x, z, r, tag) } : {}),
     fireZone: () => campfire?.zone() ?? null,
+    fireRing: () => campfire?.ring() ?? null,
     fireStrikers: (x, z) => {
       if (!campfire) return null;
       const f = campfire.state();
@@ -2092,6 +2093,10 @@ export function createSim(options: SimOptions): Sim {
         }
         return out;
       },
+      present: () =>
+        [...players.values()]
+          .filter((eid) => Player.connected[eid] === true)
+          .map((eid) => ({ x: Transform.x[eid] as number, z: Transform.z[eid] as number })),
       spawned: () =>
         [...spawnedByZone]
           .filter((eid) => ai.has(eid))

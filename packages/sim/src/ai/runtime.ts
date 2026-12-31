@@ -87,6 +87,8 @@ export interface AiDeps {
    * creature that `fearsFire` never paths into it, and leaves it by the shortest way out.
    */
   readonly fireZone?: () => FireZone | null;
+  /** The camp fire's ring of stones (#465: the crew keeps off it), or null with no fire. */
+  readonly fireRing?: () => FireZone | null;
   /** How many who fear the camp fire may strike at once at someone at (x, z) by it, or null (#394). */
   readonly fireStrikers?: (x: number, z: number) => number | null;
   /** The static colliders' primitives: trunks, logs, blockers, camp props (#280). */
@@ -585,6 +587,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       return { at: before, of };
     },
     keepOut: (b) => keepOut(b),
+    fireRing: () => deps.fireRing?.() ?? null,
     sheltered,
     announceDive(b, target) {
       const p = at(b.eid);
@@ -1658,7 +1661,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         (mods?.speedFactor ?? 1) === 0;
       if (!held) {
         const striking = combat?.action === 'LIGHT_ATTACK' || combat?.action === 'HEAVY_ATTACK';
-        const push = separation(eid, p, striking, b.turn !== null);
+        // Held off firmly at a place at its target (#372), and as one of a crew (#465): they run
+        // at their leader's pace round them, and a soft push would let them run through each other.
+        const push = separation(eid, p, striking, b.turn !== null || b.state === 'FOLLOW');
         // (Not in the blow itself: that is measured from where it stands.)
         const blow = striking && combatPhase(combat) !== 'RECOVERY';
         const back = blow ? null : givesRoom(b, p);

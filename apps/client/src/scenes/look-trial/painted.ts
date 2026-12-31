@@ -4,6 +4,7 @@ import {
   SRGBColorSpace,
   type Texture,
   Vector3,
+  Vector4,
   type WebGLRenderer,
 } from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
@@ -190,6 +191,20 @@ export interface EyeShine {
   size: number;
   blink: { value: number };
 }
+/**
+ * The guardian paint's mean coat brightness (linear luminance, its fawn), so a set coat keeps the
+ * paint's own brightness where it matches it; and the brightness from which its light parts
+ * (chest, muzzle, inner ear) go towards a neutral light (#465).
+ */
+const COAT_MEAN = 0.15;
+const COAT_LIGHT: readonly [number, number] = [0.27, 0.45];
+
+/** A set coat's uniform: its colour (linear) and on. */
+function coatValue(coat: Color | string): Vector4 {
+  const c = new Color(coat);
+  return new Vector4(c.r, c.g, c.b, 1);
+}
+
 const DARK: EyeShine = {
   eyes: [new Vector3(), new Vector3()],
   color: new Color(0),
@@ -202,6 +217,9 @@ const DARK: EyeShine = {
  * how much smaller its forms are than a person's, so its detail and edge light fade that much nearer.
  * `hair`: 1 if its red-brown is hair, which takes no edge light by day. `bounce`: how much of a
  * flashlight's light the grass and earth round it give back, on every side of it.
+ * `coat` (a crew member's, #465): the colour its coat is SET to, in place of the paint's own hue: the
+ * paint keeps its brightness and markings, and its light parts (chest, muzzle, inner ear) stay light.
+ * A uniform, off by default, so every painted body keeps the one program.
  */
 export function paintedMaterial(
   paint: Paint,
@@ -210,16 +228,25 @@ export function paintedMaterial(
   shine = DARK,
   hair = 0,
   bounce = 0,
+  coat?: Color | string,
 ): Material {
   const extra: Extra = {
     key: 'painted',
     vertexPars: '\nvarying vec2 vPaint;\n',
     vertexMain: 'vPaint = uv;\n',
-    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform float ltEdge; uniform sampler2D ltRelief; uniform float ltGreen; uniform float ltFine; uniform float ltBounce; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; uniform float ltHair; float ltLocks = 0.0; vec3 ltEye;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform float ltEdge; uniform sampler2D ltRelief; uniform float ltGreen; uniform float ltFine; uniform float ltBounce; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; uniform float ltHair; uniform vec4 ltCoat; float ltLocks = 0.0; vec3 ltEye;\n',
     // The relief is tangent space. The frame comes from the texture's own direction on screen.
     tint: /* glsl */ `
   ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
   diffuseColor.rgb *= texture2D( ltPaint, vPaint, 0.8 - 1.3 * ltNear ).rgb;
+  // A coat set to its own colour (#465): the paint's brightness against its mean coat, its hue
+  // dropped; its light parts go towards a neutral light, so a chest or muzzle stays light.
+  if ( ltCoat.w > 0.0 ) {
+    float ltL = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+    vec3 ltSet = min( ltCoat.rgb * ( ltL / ${COAT_MEAN.toFixed(4)} ), vec3( 0.92 ) );
+    vec3 ltLight = mix( ltSet, max( ltSet, vec3( ltL * 1.04, ltL, ltL * 0.94 ) ), smoothstep( ${COAT_LIGHT[0].toFixed(3)}, ${COAT_LIGHT[1].toFixed(3)}, ltL ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, ltLight, ltCoat.w );
+  }
   // Locks of red hair are thinner than a pixel at their edges: lit there, they sparkle by day.
   float ltHue = diffuseColor.g / max( diffuseColor.r, 0.001 );
   ltLocks = ltHair * ltDay * smoothstep( 0.05, 0.11, ltHue ) * ( 1.0 - smoothstep( 0.28, 0.4, ltHue ) );
@@ -263,6 +290,7 @@ export function paintedMaterial(
       ltShine: { value: shine.color },
       ltShineSize: { value: shine.size },
       ltBlink: shine.blink,
+      ltCoat: { value: coat === undefined ? new Vector4(1, 1, 1, 0) : coatValue(coat) },
     },
   };
   const m = trialMaterial({ roughness: 0.9, ...options, rim: 1 }, extra);
