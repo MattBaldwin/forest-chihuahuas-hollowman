@@ -123,7 +123,18 @@ describe('a disc or an arrow until Use names the thing (#397, the reeds at 2 to 
         );
         layer.reducedMotion = () => true;
         layer.insets = () => p.safe;
-        layer.edgeClear = () => [];
+        // The touch controls low at each side (the supervisor, 17:51Z: a disc pinned under
+        // CROUCH, or right behind any control, counts as not shown).
+        const b = p.height - p.safe.bottom;
+        const r = p.width - p.safe.right;
+        const controls = [
+          { left: p.safe.left + 12, top: b - 200, right: p.safe.left + 72, bottom: b - 140 },
+          { left: p.safe.left + 20, top: b - 130, right: p.safe.left + 160, bottom: b - 10 },
+          { left: r - 90, top: b - 110, right: r - 14, bottom: b - 34 },
+          { left: r - 72, top: b - 190, right: r - 16, bottom: b - 134 },
+          { left: r - 72, top: b - 266, right: r - 16, bottom: b - 210 },
+        ];
+        layer.edgeClear = () => controls;
         layer.cardClear = () => [];
         const wrong: string[] = [];
         let n = 0;
@@ -147,6 +158,15 @@ describe('a disc or an arrow until Use names the thing (#397, the reeds at 2 to 
             const el = root.children.find((c) => c.style.display !== 'none');
             const form = el?.dataset.form;
             if (form !== 'pin' && form !== 'side') wrong.push(`${where}: ${form ?? 'nothing'}`);
+            const m = /translate3d\(([-\d.]+)px, ([-\d.]+)px/.exec(el?.style.transform ?? '');
+            if (m) {
+              const x = Number(m[1]);
+              const y = Number(m[2]);
+              const under = controls.some(
+                (c) => x + 19 > c.left && x - 19 < c.right && y + 19 > c.top && y - 19 < c.bottom,
+              );
+              if (under) wrong.push(`${where}: ${form} disc under a control`);
+            } else if (form === 'pin' || form === 'side') wrong.push(`${where}: no place`);
           }
         expect([...new Set(wrong)]).toEqual([]);
       });

@@ -202,6 +202,11 @@
   opacity: 0.35;
 }
 
+/* The resting stick ring on a revivable body gives way too (still usable: a thumb fills it). */
+.stickBase[data-active='false'][data-yield='true'] {
+  opacity: 0.35;
+}
+
 .button[data-visible='false'] {
   opacity: 0;
   pointer-events: none;

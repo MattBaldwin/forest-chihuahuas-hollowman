@@ -50,6 +50,38 @@ export const SIDE_IN = 30;
 export const SIDE_INWARD_MAX = 0.42;
 /** A side arrow points at most this far (radians) off straight out of its side. */
 export const SIDE_ARROW_TILT = Math.PI / 3;
+/**
+ * Every edge marker's arrow (#397 and playable 13, the reviewer: one construction for all, gold,
+ * pink and blue; only the colour differs): a head `ARROW_LEN` long and `ARROW_HALF` each way
+ * across, its base on the disc's rim, its point outward. CSS px at scale 1
+ * (`ping-markers.module.css`, `.arrow::before`).
+ */
+export const ARROW_LEN = 17;
+export const ARROW_HALF = 10;
+/** The whole arrow stays this far inside the safe area, CSS px (the reviewer: tips were cut). */
+export const ARROW_SCREEN_GAP = 6;
+/** The arrow keeps this far off every control, CSS px (DEADFALL PILE's point lay on CROUCH). */
+export const ARROW_CONTROL_GAP = 8;
+/** The ring round a disc (its glow) past its rim, as a share of the disc's half size (6 px). */
+export const SIDE_RING = 6 / 19;
+
+/** A side arrow's three corners: its point and the two ends of its base on the rim. */
+export function arrowCorners(
+  disc: Point,
+  r: number,
+  angle: number,
+  len = ARROW_LEN,
+  half = ARROW_HALF,
+): Point[] {
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  const base = { x: disc.x + ux * r, y: disc.y + uy * r };
+  return [
+    { x: disc.x + ux * (r + len), y: disc.y + uy * (r + len) },
+    { x: base.x - uy * half, y: base.y + ux * half },
+    { x: base.x + uy * half, y: base.y - ux * half },
+  ];
+}
 
 export interface FormInput {
   width: number;
@@ -70,6 +102,8 @@ export interface FormInput {
   /** The thing's top on screen (mirrored when behind), and its ground point. */
   top: Point;
   foot: Point;
+  /** The side form's arrow at this marker's scale (`ARROW_LEN`, `ARROW_HALF` when absent). */
+  arrow?: { len: number; half: number };
   /** The disc's radius as drawn, and the label's size as drawn, CSS px. */
   disc: number;
   label: { w: number; h: number };
@@ -152,6 +186,11 @@ function clear(i: FormInput, parts: readonly Box[]): boolean {
       p.bottom <= f.bottom &&
       !keep.some((k) => hits(grow(p, CLEAR_GAP), k)),
   );
+}
+
+/** Whether none of `parts` touches a control (no frame margin, no gap: they are drawn sizes). */
+function offControls(i: FormInput, parts: readonly Box[]): boolean {
+  return parts.every((p) => !i.controls.some((k) => hits(p, k)));
 }
 
 /** A label box centred on `x`, slid to stay whole inside the frame's margin. */
@@ -268,21 +307,45 @@ export function sideForm(i: FormInput, noDistance = false): Extract<Form, { kind
     const innerLeft = out > 0 ? d.x - r - LABEL_GAP - i.label.w : d.x + r + LABEL_GAP;
     return [{ left: innerLeft, right: innerLeft + i.label.w, top, bottom: top + i.label.h }];
   };
+  const len = i.arrow?.len ?? ARROW_LEN;
+  const half = i.arrow?.half ?? ARROW_HALF;
+  // The disc's middle far enough in that its whole arrow, pointing straight out, stays inside.
+  const sideIn = Math.max(SIDE_IN, r + len + ARROW_SCREEN_GAP);
+  const inner = grow(f, -ARROW_SCREEN_GAP);
+  const arrowOk = (d: Point, angle: number): boolean => {
+    const c = arrowCorners(d, r, angle, len, half);
+    if (
+      !c.every(
+        (p) => p.x >= inner.left && p.x <= inner.right && p.y >= inner.top && p.y <= inner.bottom,
+      )
+    )
+      return false;
+    const box = {
+      left: Math.min(...c.map((p) => p.x)),
+      right: Math.max(...c.map((p) => p.x)),
+      top: Math.min(...c.map((p) => p.y)),
+      bottom: Math.max(...c.map((p) => p.y)),
+    };
+    // The arrow 8 px off every control, and the ring round the disc off them too.
+    return offControls(i, [grow(box, ARROW_CONTROL_GAP), discBox(d, r * (1 + SIDE_RING))]);
+  };
   for (let inward = 0; inward <= inwardMax; inward += 8) {
-    const x = edge === 'right' ? f.right - SIDE_IN - inward : f.left + SIDE_IN + inward;
+    const x = edge === 'right' ? f.right - sideIn - inward : f.left + sideIn + inward;
     // From its true height outwards, up and down, over the whole side.
     for (let s = 0; s <= hi - lo; s += 6) {
       for (const y of s === 0 ? [wantY] : [wantY + s, wantY - s]) {
         if (y < lo || y > hi) continue;
         const d = { x, y };
+        const angle = angleTo(d);
+        if (!arrowOk(d, angle)) continue;
         for (const label of labels(d))
           if (clear(i, [discBox(d, r), label]))
-            return { kind: 'side', edge, disc: d, label, angle: angleTo(d), noDistance };
+            return { kind: 'side', edge, disc: d, label, angle, noDistance };
       }
     }
   }
   // Nothing clear anywhere on that side: at its true height, the label inward all the same.
-  const d = { x: edge === 'right' ? f.right - SIDE_IN : f.left + SIDE_IN, y: wantY };
+  const d = { x: edge === 'right' ? f.right - sideIn : f.left + sideIn, y: wantY };
   return { kind: 'side', edge, disc: d, label: labels(d)[0]!, angle: angleTo(d), noDistance };
 }
 

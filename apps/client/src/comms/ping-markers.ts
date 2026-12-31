@@ -23,8 +23,9 @@ import { livePings, type PingEntry } from './comms-store';
 import { groundDistance, type Vec3 } from './ping-aim';
 import { pingTypeById } from './ping-bridge';
 import { glyphSvg, type StatusIcon } from './ping-glyphs';
-import { chooseForm, type Form } from './marker-form';
+import { ARROW_HALF, ARROW_LEN, chooseForm, type Form } from './marker-form';
 import styles from './ping-markers.module.css';
+import { setReviveBodies } from '../state/revive-bodies';
 
 /** A measured size, or 0 where there is none (not laid out yet). */
 const size = (v: number): number => (Number.isFinite(v) && v > 0 ? v : 0);
@@ -468,6 +469,9 @@ export class PingMarkerLayer {
   readonly grounds: GroundRingSpec[] = [];
   /** The downed bodies whose outline is lit this frame instead of a ring. */
   readonly outlines: number[] = [];
+  /** Revivable downed bodies on screen this frame (`revive-bodies`: the controls give way). */
+  private readonly bodies: ScreenBox[] = [];
+  private bodiesPublished = false;
   /**
    * The marked things in view this frame with a width on the ground (`MarkerLook.ground`), in the
    * order placed (#397 rule 7: the scene rings them there too). Refilled by every `update`.
@@ -518,6 +522,7 @@ export class PingMarkerLayer {
     const pings = this.source(now);
     this.grounds.length = 0;
     this.outlines.length = 0;
+    this.bodies.length = 0;
     this.inView.length = 0;
     // Release markers whose ping went away.
     for (const [id, marker] of this.active) {
@@ -578,6 +583,11 @@ export class PingMarkerLayer {
           z: ping.z,
           radius: look.ground,
         });
+    }
+    // Only the layer that has drawn a downed teammate writes (the pings' layer never does).
+    if (this.bodies.length > 0 || this.bodiesPublished) {
+      setReviveBodies([...this.bodies]);
+      this.bodiesPublished = this.bodies.length > 0;
     }
   }
 
@@ -668,7 +678,9 @@ export class PingMarkerLayer {
       behind,
       top: { x: gx, y: ty },
       foot: { x: gx, y: gy },
-      disc: BADGE_HALF * scale,
+      // A ring marker's disc is larger (44 px across); every arrow is the same (`ARROW_LEN`).
+      disc: (m.root.dataset.layout === 'ring' ? RING_RADIUS : BADGE_HALF) * scale,
+      arrow: { len: ARROW_LEN * scale, half: ARROW_HALF * scale },
       label: { w: 2 * size(m.labelHalf) * scale, h: size(m.labelHeight) * scale },
       controls,
       cards,
@@ -728,7 +740,7 @@ export class PingMarkerLayer {
     } else {
       m.arrow.style.transform = `rotate(${form.angle.toFixed(3)}rad)`;
     }
-    const r = BADGE_HALF * scale;
+    const r = (m.root.dataset.layout === 'ring' ? RING_RADIUS : BADGE_HALF) * scale;
     placed.push(disc(d.x, d.y, r), label);
   }
 
@@ -789,6 +801,8 @@ export class PingMarkerLayer {
     // NEAR (#397, the supervisor's forms): within `GROUND_RING_M`, seen, and half the ring in the
     // frame: no disc, the ring on the ground round the body (or its outline), REVIVE names them.
     const body = bodyBox(camera, chest, width, height);
+    const lying = lyingBox(camera, chest, width, height);
+    if (lying) this.bodies.push(lying);
     const hold = m.mode === 'ground' ? GROUND_RING_HOLD : 0;
     let ground =
       metres >= 0 &&
@@ -1112,6 +1126,35 @@ const corner = new Vector3();
  * `BODY_HEIGHT` tall) through the camera, off screen too. Null when any of it is behind the
  * camera (then only its direction is known).
  */
+/**
+ * A body lying on the ground round `at` (its chest), on screen: 0.9 m each way along the ground
+ * and half a metre high. Null when any corner is behind the camera.
+ */
+export function lyingBox(
+  camera: Camera,
+  at: Vec3,
+  width: number,
+  height: number,
+): ScreenBox | null {
+  let l = Infinity;
+  let t = Infinity;
+  let r = -Infinity;
+  let b = -Infinity;
+  for (const dx of [-0.9, 0.9])
+    for (const dz of [-0.9, 0.9])
+      for (const dy of [0, 0.5]) {
+        corner.set(at.x + dx, at.y + dy, at.z + dz).project(camera);
+        if (corner.z > 1 || corner.z < -1) return null;
+        const x = (corner.x + 1) * 0.5 * width;
+        const y = (1 - corner.y) * 0.5 * height;
+        l = Math.min(l, x);
+        r = Math.max(r, x);
+        t = Math.min(t, y);
+        b = Math.max(b, y);
+      }
+  return { left: l, top: t, right: r, bottom: b };
+}
+
 export function bodyBox(camera: Camera, at: Vec3, width: number, height: number): ScreenBox | null {
   let l = Infinity;
   let t = Infinity;

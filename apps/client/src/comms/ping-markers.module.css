@@ -160,26 +160,31 @@
   display: none;
 }
 
-/* Off screen: no stem and no name, an arrow toward the ping instead. */
+/*
+ * Off screen: no stem and no name, an arrow toward the ping instead. One construction for every
+ * edge marker (#397 and playable 13, the reviewer: gold, pink and blue alike, only the colour
+ * differs): a head `ARROW_LEN` (17 px) long and 20 px across, its base on the disc's rim (19 px:
+ * the box is 2 x 36 px), one shadow. The ring marker's disc is larger, so its box is too.
+ */
 .arrow {
   display: none;
   position: absolute;
-  left: -30px;
-  top: -30px;
-  width: 60px;
-  height: 60px;
+  left: -36px;
+  top: -36px;
+  width: 72px;
+  height: 72px;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 85%));
 }
 
 .arrow::before {
   content: '';
   position: absolute;
-  right: -2px;
+  right: 0;
   top: 50%;
-  margin-top: -7px;
-  border-left: 11px solid var(--ping-color);
-  border-top: 7px solid transparent;
-  border-bottom: 7px solid transparent;
-  filter: drop-shadow(0 0 3px rgb(0 0 0 / 80%));
+  margin-top: -10px;
+  border-left: 17px solid var(--ping-color);
+  border-top: 10px solid transparent;
+  border-bottom: 10px solid transparent;
 }
 
 .marker[data-edge='true'] .stem,
@@ -213,25 +218,15 @@
 /* Over the disc, so the shaft and the point's base show on it; one shadow round both. */
 .marker[data-edge='true'][data-ping-type='status.guide'] .arrow {
   z-index: 1;
-  filter: drop-shadow(0 0 2px rgb(0 0 0 / 85%));
 }
 
-.marker[data-edge='true'][data-ping-type='status.guide'] .arrow::before {
-  right: 0;
-  margin-top: -10px;
-  border-left-width: 17px;
-  border-top-width: 10px;
-  border-bottom-width: 10px;
-  /* One shadow for shaft and point together, on the arrow (below): each its own showed a seam. */
-  filter: none;
-}
-
+/* The guide's shaft across its disc, up to the head's base on the rim (36 - 19 = 17 px in). */
 .marker[data-edge='true'][data-ping-type='status.guide'] .arrow::after {
   content: '';
   position: absolute;
-  left: 19px;
+  left: 25px;
   top: 50%;
-  width: 26px;
+  width: 31px;
   height: 5px;
   margin-top: -2.5px;
   border-radius: 2px 0 0 2px;
@@ -355,22 +350,13 @@
   box-shadow: 0 0 0 2px rgb(9 12 16 / 75%);
 }
 
-/* #296 round 10 review: the arrow is the point of a drop: joined to the ring (its base under
-   the disc), in full colour, reaching about 14 px past it. */
+/* A ring marker's arrow is the same head as every other's (#397, one construction), its base on
+   the larger disc's rim (22 px), so its box is 2 x 39 px. */
 .marker[data-layout='ring'] .arrow {
-  left: -36px;
-  top: -36px;
-  width: 72px;
-  height: 72px;
-}
-
-.marker[data-layout='ring'] .arrow::before {
-  right: 0;
-  margin-top: -10px;
-  border-left-width: 19px;
-  border-top-width: 10px;
-  border-bottom-width: 10px;
-  filter: drop-shadow(0 0 2px rgb(0 0 0 / 70%));
+  left: -39px;
+  top: -39px;
+  width: 78px;
+  height: 78px;
 }
 
 .marker[data-layout='ring'] .badge::after {
