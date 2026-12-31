@@ -153,6 +153,11 @@ const SPRAY_CONE = 0.42;
 const GLANCE_ON = 0.6;
 const GLANCE_SIDE = 0.8;
 const GLANCE_UP = 0.35;
+/**
+ * From a wound on the far side of the body it leaves this much back towards who struck, and for the rest
+ * sideways: on along the blow it came out through the body, and lay over its back like stickers.
+ */
+const GLANCE_BACK = 0.25;
 const FLANK = 0.04;
 /**
  * Adult blood that has to read on a phone (#251, LIGHT and FULL blood only). Mostly small round
@@ -311,8 +316,9 @@ function offLine(at: Vector3, from: Vector3, to: Vector3): number {
 /** A flash clears the body it is on by this much, towards the camera (m). */
 const FLASH_NEARER = 0.35;
 /**
- * A wound on the far side of the body it is on is drawn over that body, or only the drops that fly
- * past it would show, on whoever stands behind: from the middle, this much is the body and its pack (m).
+ * The flash of a wound on the far side of the body it is on is drawn over that body, or it would show
+ * on whoever stands behind: from the middle, this much is the body and its pack (m). Its blood is not:
+ * the body hides that until it comes out beside it.
  */
 const OVER_OWN = 0.5;
 
@@ -1141,8 +1147,9 @@ export class CombatPresenter {
     coneSide.set(direction.z, 0, -direction.x);
     const ox = at.x + coneSide.x * FLANK - direction.x * 0.02;
     const oz = at.z + coneSide.z * FLANK - direction.z * 0.02;
+    const on = this.over > 0 ? -GLANCE_BACK : GLANCE_ON;
     coneAxis
-      .set(direction.x * GLANCE_ON, GLANCE_UP, direction.z * GLANCE_ON)
+      .set(direction.x * on, GLANCE_UP, direction.z * on)
       .addScaledVector(coneSide, GLANCE_SIDE)
       .normalize();
     coneSide.set(-coneAxis.z, 0, coneAxis.x).normalize();
@@ -1175,7 +1182,6 @@ export class CombatPresenter {
         stretch: 0.08,
         color: air,
         minPx,
-        nearer: this.over,
       });
       // Where this droplet would come down (ballistic, drag ignored but for a shortened reach).
       if (left > 0 && i % every === 0) {
@@ -1222,8 +1228,9 @@ export class CombatPresenter {
     const ez = at.z - direction.z * 0.03;
     const ox = at.x + coneSide.x * FLANK - direction.x * 0.02;
     const oz = at.z + coneSide.z * FLANK - direction.z * 0.02;
+    const on = this.over > 0 ? -GLANCE_BACK : GLANCE_ON;
     coneAxis
-      .set(direction.x * GLANCE_ON, GLANCE_UP, direction.z * GLANCE_ON)
+      .set(direction.x * on, GLANCE_UP, direction.z * on)
       .addScaledVector(coneSide, GLANCE_SIDE)
       .normalize();
     coneSide.set(-coneAxis.z, 0, coneAxis.x).normalize();
@@ -1273,7 +1280,6 @@ export class CombatPresenter {
         // Its own floor: fine for most, the level's for the biggest few (not confetti).
         minPx: !look || big ? minPx : look.smallMinPx + (look.smallMaxPx - look.smallMinPx) * k,
         aspect: streak ? (look?.streakAspect ?? 1) : 1,
-        nearer: this.over,
         delay: VIVID_DELAY[0] + (VIVID_DELAY[1] - VIVID_DELAY[0]) * r(),
       });
       if (left > 0 && i % every === 0) {
@@ -1338,7 +1344,6 @@ export class CombatPresenter {
         stretch: 0,
         color,
         minPx: mistPx,
-        nearer: this.over,
       });
     }
   }
