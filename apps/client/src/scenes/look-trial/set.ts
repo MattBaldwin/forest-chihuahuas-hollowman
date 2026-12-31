@@ -387,13 +387,13 @@ export function tent(
   const flap = (s: number, u: number, v: number, tie: number) => {
     const edge = sheet(s, 0, v);
     const pinch = 1 - 0.72 * Math.exp(-(((v - tie) / 0.13) ** 2));
-    const wide = (0.05 + 0.36 * Math.min(1, v * 2.2)) * pinch;
+    // At the peak the two only meet: crossing there, each cut diamonds out of the other.
+    const wide = Math.min((0.05 + 0.36 * Math.min(1, v * 2.2)) * pinch, Math.abs(edge.x) - 0.002);
+    const x = edge.x - s * Math.max(0, wide) * u;
+    // They lie over the pole there, and close against the side all the way down.
+    const over = 0.055 * Math.exp(-((x / 0.055) ** 2)) + 0.012 + 0.023 * Math.min(1, u * 5);
     const pleat = 0.035 * Math.sin(u * Math.PI * 5) * Math.min(1, v * 4) * (0.45 + 0.55 * pinch);
-    return V(
-      edge.x - s * wide * u,
-      edge.y + 0.004,
-      L + 0.035 + 0.05 * Math.sin(Math.PI * u) + pleat,
-    );
+    return V(x, edge.y + 0.004, L + over + 0.05 * Math.sin(Math.PI * u) + pleat);
   };
   const TIES = [
     [-1, 0.6],
@@ -442,7 +442,8 @@ export function tent(
       roll(
         line(20, (t) => sheet(s, u, t)),
         0.015,
-        hem,
+        u ? hem : low,
+        u ? 5 : 7,
       );
     // Double seams, raised.
     for (const u of [0.25, 0.5, 0.75])
@@ -631,7 +632,7 @@ export function tent(
         radius: [0.036, 0.034, 0.031, 0.029, 0.024][i]!,
         color: pole.clone().multiplyScalar([0.55, 0.95, 1, 1, 1.15][i]!),
       })),
-      coarse ? 5 : 9,
+      coarse ? 5 : z > 0 ? 11 : 9,
     );
     if (coarse) continue;
     for (let i = 0; i < 4; i++)
@@ -644,7 +645,7 @@ export function tent(
             z + Math.sin(t * 6.283) * 0.037,
           ),
         ).map((at) => ({ at, radius: 0.009, color: rope })),
-        4,
+        z > 0 ? 7 : 4,
       );
     mound(wood, V(0, 0, z), 0.13, c('#5e4a30'), c('#77603d'), 4);
     // Off to the side, out of the way of anyone coming in.
@@ -655,7 +656,7 @@ export function tent(
         radius: 0.0065,
         color: rope,
       })),
-      4,
+      z > 0 ? 7 : 4,
     );
   }
   for (const s of [-1, 1])

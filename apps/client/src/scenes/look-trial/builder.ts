@@ -104,6 +104,8 @@ export function frame(dir: Vector3, x = X, y = Y): [Vector3, Vector3] {
 /** Steps in which a bough is written down: heights and lengths (m), ways it may point, and slopes. */
 export const BOUGH_STEPS = { high: 0.25, long: 0.6, ways: 32, slope: 0.35, down: -0.45 } as const;
 
+/** The uv of a leaf lying on the ground: solid, but known to the shader (`LYING`). */
+export const FALLEN = { u: 0.2494, v: 0.75 } as const;
 /**
  * Marks a tall flower in `aCard.y`, its height in `aCard.x`: it folds down between the camera and the
  * player, however far from the lens (`ltAside`).
