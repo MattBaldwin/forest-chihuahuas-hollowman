@@ -362,7 +362,8 @@ function turned(seen: readonly Seen[], from: number, crouched: boolean, usual: n
   let up = 0;
   let most = 0;
   // (In sixtieths of a second from the first such picture to the last; and further apart than those,
-  // a foot may be as much further behind as body and hips go meanwhile.)
+  // a foot may be as much further behind as body and hips go meanwhile: the body 1.5 m/s here, and the
+  // hips swing on over it. For hard turns alone.)
   const long = Math.round(DT * 60);
   const goes = 2 * (DT - 1 / 60);
   for (const s of after) {
@@ -416,34 +417,83 @@ describe("the look trial's player in motion", () => {
   beforeAll(() => void Object.assign(HOLD_TUNING, GRIP));
   afterAll(() => void Object.assign(HOLD_TUNING, hold));
 
-  it('sets a foot down and leaves it there through a start, a turn and a stop', async () => {
-    const yaw = (t: number) => Math.min(1.25, Math.max(0, t - 1.9) * 12.5);
-    const speed = (t: number) => (t > 0.6 && t < 3.1 ? 1.5 : 0);
-    const lead = (t: number) => ({ speed: speed(t), yaw: yaw(t) });
-    const seen = await led(4.5, 'WALK', lead);
-    // The ball of a foot on the ground may turn, not travel (metres in a sixtieth of a second): the
-    // most is the one frame in which a leg at full stretch draws its foot off the ground.
-    let worst = 0;
-    let planted = 0;
-    for (let i = 2; i < seen.length; i++)
-      seen[i]!.feet.forEach((foot, k) => {
-        const before = seen[i - 1]!.feet[k]!;
-        // Down for a frame already: the one it touches down in is still part of its step.
-        if ([foot, before, seen[i - 2]!.feet[k]!].some((f) => f.y > 0.02)) return;
-        planted++;
-        worst = Math.max(worst, Math.hypot(foot.x - before.x, foot.z - before.z));
-      });
-    expect(planted).toBeGreaterThan(200);
-    expect(worst).toBeLessThan(0.01);
-    const hips = seen.map((s) => s.hips);
-    // (An eighth of a metre: it goes down over the leg a turn leaves behind.)
-    expect(Math.max(...hips) - Math.min(...hips)).toBeLessThan(0.125);
-    // Stopped, it steps in under itself and is still, but for its breath.
-    const [a, b] = [seen.at(-20)!, seen.at(-1)!];
-    a.feet.forEach((foot, k) =>
-      expect(Math.hypot(foot.x - b.feet[k]!.x, foot.z - b.feet[k]!.z)).toBeLessThan(0.002),
-    );
-  });
+  it.each(RATES)(
+    'sets a foot down and leaves it there through a start, a turn and a stop, at %i',
+    async (rate) => {
+      DT = 1 / rate;
+      try {
+        const yaw = (t: number) => Math.min(1.25, Math.max(0, t - 1.9) * 12.5);
+        const speed = (t: number) => (t > 0.6 && t < 3.1 ? 1.5 : 0);
+        const lead = (t: number) => ({ speed: speed(t), yaw: yaw(t) });
+        // (Looking where it goes: else it would turn to the light, stopped.)
+        const seen = await led(4.5, 'WALK', lead, Infinity, yaw);
+        // The ball of a foot on the ground may turn, not travel (metres in a sixtieth of a second): the
+        // most is the one frame in which a leg at full stretch draws its foot off the ground.
+        let worst = 0;
+        let planted = 0;
+        let whole = 0;
+        const from: (Seen['feet'][0] | null)[] = [null, null];
+        for (let i = 2; i < seen.length; i++)
+          seen[i]!.feet.forEach((foot, k) => {
+            const before = seen[i - 1]!.feet[k]!;
+            // Down for a frame already: the one it touches down in is still part of its step.
+            if ([foot, before, seen[i - 2]!.feet[k]!].some((f) => f.y > 0.02)) {
+              from[k] = null;
+              return;
+            }
+            planted++;
+            const stood = (from[k] ??= before);
+            whole = Math.max(whole, Math.hypot(foot.x - stood.x, foot.z - stood.z));
+            worst = Math.max(worst, Math.hypot(foot.x - before.x, foot.z - before.z));
+          });
+        // (Three seconds and a third of standing feet, however many pictures those are.)
+        expect(planted * DT).toBeGreaterThan(200 / 60);
+        expect(worst / (DT * 60)).toBeLessThan(0.01);
+        // And from set down to lifted no more than this, however far apart the pictures are.
+        expect(whole).toBeLessThan(0.03);
+        const hips = seen.map((s) => s.hips);
+        // (An eighth of a metre: it goes down over the leg a turn leaves behind.)
+        expect(Math.max(...hips) - Math.min(...hips)).toBeLessThan(0.125);
+        // Stopped, it steps in under itself and is still, but for its breath.
+        const [a, b] = [seen.at(-Math.round(rate / 3))!, seen.at(-1)!];
+        a.feet.forEach((foot, k) =>
+          expect(Math.hypot(foot.x - b.feet[k]!.x, foot.z - b.feet[k]!.z)).toBeLessThan(0.002),
+        );
+      } finally {
+        DT = 1 / 60;
+      }
+    },
+  );
+
+  it.each(RATES.flatMap((rate) => [0, 1, 2].map((third) => ({ rate, third }))))(
+    'stops out of a walk with a foot on the ground all the way: $rate pictures a second, $third',
+    async ({ rate, third }) => {
+      DT = 1 / rate;
+      try {
+        const faults: string[] = [];
+        // Whatever its feet are at: all round a stride, in three parts.
+        for (let k = third; k < 16; k += 3) {
+          const stop = 1.6 + k * 0.07;
+          const seen = await led(
+            stop + 0.7,
+            'WALK',
+            (t) => ({ speed: t > 0.3 && t < stop ? 1.5 : 0, yaw: 0 }),
+            Infinity,
+            () => 0,
+          );
+          const over = seen
+            .filter((s) => s.at > stop)
+            .map((s) => Math.min(...s.feet.map((foot, i) => Math.min(foot.y, s.heels[i]!.y))));
+          // (It rose off the foot behind it before the other was down: 7 cm in the air, for a sixth of a second.)
+          if (Math.max(...over) > 0.035)
+            faults.push(`${stop.toFixed(2)} s: ${Math.max(...over).toFixed(3)} m`);
+        }
+        expect(faults).toEqual([]);
+      } finally {
+        DT = 1 / 60;
+      }
+    },
+  );
 
   it.each(
     (['WALK', 'CROUCH'] as const).flatMap((mode) =>
@@ -905,6 +955,41 @@ describe("the look trial's player in motion", () => {
       expect(high(0) - high(12)).toBeGreaterThan(0.7 * whole);
       for (let k = 1; k < 12; k++) expect(high(k - 1) - high(k)).toBeLessThan(0.3 * whole);
     }
+  });
+
+  it('leaves no straight leg behind as it goes from a stand down into a sneak', async () => {
+    // As in the game: the stick first, and the crouch a tenth of a second after it.
+    const speed = (t: number) => (t < 1 ? 0 : t < 1.1 ? Math.min(3.6, (t - 1) * 40) : 1.7);
+    const straight: string[] = [];
+    let now = -DT;
+    await led(
+      1.6,
+      (t) => (t < 1.1 ? 'WALK' : 'CROUCH'),
+      (t) => ({ speed: speed(t), yaw: 0 }),
+      Infinity,
+      undefined,
+      undefined,
+      undefined,
+      (body) => {
+        now += DT;
+        // (The two pictures after the press it is still a step upright.)
+        if (now < 1.17) return;
+        const at = (name: string) =>
+          new Vector3().setFromMatrixPosition(
+            body.skeleton.bones.find((bone) => bone.name.replace('.', '') === name)!.matrixWorld,
+          );
+        for (const side of SIDES) {
+          const [hip, knee, foot] = [
+            at(`UpperLeg${side}`),
+            at(`LowerLeg${side}`),
+            at(`Foot${side}`),
+          ];
+          const bend = MathUtils.radToDeg(hip.sub(knee).angleTo(knee.clone().sub(foot)));
+          if (bend < 45) straight.push(`${side} ${bend.toFixed(0)} degrees at ${now.toFixed(2)} s`);
+        }
+      },
+    );
+    expect(straight).toEqual([]);
   });
 
   it('goes round the corner of a cooler it ran into on bent knees', async () => {
