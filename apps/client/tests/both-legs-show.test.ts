@@ -7,20 +7,32 @@ import { fightStage } from './fixtures/fight-stage';
 /*
  * On guard one sees that somebody stands on two legs (#310). A fight's camera stands well off to the
  * right behind the player: with one foot 55 cm behind the other, both legs were in one line there,
- * a single trouser leg on a huge boot for as long as nobody struck.
+ * a single trouser leg on a huge boot for as long as nobody struck. Turned to somebody on the right
+ * of the picture it is the other way round: there it is the wide guard that is in line.
  */
 
 const FPS = 30;
 const PHONES = { upright: 390 / 844, sideways: 844 / 390 };
 /** A boot is so wide (m). */
 const BOOT = 0.13;
+const CHAIN = [0.4, 0.72, 1.05];
 /** From here on the last blow's feet are home (pictures after the last tap). */
 const HOME = 32;
 
 /** Across the picture from one shin to the other, as so much of a boot's width there. */
-async function legs(bodyFrame: (typeof BODY_FRAMES)[number], aspect: number, taps: number[]) {
+async function legs(
+  bodyFrame: (typeof BODY_FRAMES)[number],
+  aspect: number,
+  taps: readonly number[],
+  turned = 0,
+) {
+  const round = (turned * Math.PI) / 180;
   const stage = await fightStage({
-    foes: [{ ahead: 1.3, right: 0 }],
+    // (The first of them stands straight ahead, whatever is asked: out of the way.)
+    foes: [
+      { ahead: 6, right: 0 },
+      { ahead: 1.3 * Math.cos(round), right: 1.3 * Math.sin(round) },
+    ],
     weapon: null,
     fps: FPS,
     assist: true,
@@ -40,8 +52,10 @@ async function legs(bodyFrame: (typeof BODY_FRAMES)[number], aspect: number, tap
     );
     stage.step();
     const seen = stage.seen();
-    const me = seen.find((s) => s.id === stage.me)!.view.root;
-    const foe = seen.find((s) => s.id !== stage.me)!.view.root.position;
+    const { view } = seen.find((s) => s.id === stage.me)!;
+    const me = view.root;
+    view.seenFrom = camera.camera.position;
+    const foe = seen.filter((s) => s.id !== stage.me).at(-1)!.view.root.position;
     camera.update(
       { focus: me.position, yaw: 0, pitch: 0, aiming: false, side: 1, fighting: true, foe },
       1 / FPS,
@@ -58,7 +72,7 @@ async function legs(bodyFrame: (typeof BODY_FRAMES)[number], aspect: number, tap
     const boot = shin('L', a).clone().addScaledVector(across, BOOT).project(camera.camera).x;
     const left = shin('L', a).project(camera.camera).x;
     const right = shin('R', b).project(camera.camera).x;
-    apart.push({ picture: f, boots: (right - left) / (boot - left) });
+    apart.push({ picture: f, boots: Math.abs((right - left) / (boot - left)) });
   }
   stage.dispose();
   return apart;
@@ -70,10 +84,13 @@ beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dis
 describe.each(BODY_FRAMES)('a %s body on guard with bare fists', (frame) => {
   describe.each(Object.entries(PHONES))('the phone %s', (_, aspect) => {
     it.each([
-      ['one blow', [0.4]],
-      ['a chain of three', [0.4, 0.72, 1.05]],
-    ])('after %s: a boot fits between the legs one sees', async (_name, taps) => {
-      for (const { picture, boots } of await legs(frame, aspect, taps))
+      ['one blow', [0.4], 0],
+      ['a chain of three', CHAIN, 0],
+      ['a chain to the left', CHAIN, -50],
+      ['a chain half to the right', CHAIN, 25],
+      ['a chain to the right', CHAIN, 50],
+    ] as const)('after %s: a boot fits between the legs one sees', async (_name, taps, turned) => {
+      for (const { picture, boots } of await legs(frame, aspect, taps, turned))
         expect(boots, `picture ${picture}: boots' widths`).toBeGreaterThan(1);
     });
   });

@@ -207,6 +207,12 @@ const WIDE = 0.13;
 const GUARD_FRONT = 0.08;
 const GUARD_BACK = -0.06;
 const GUARD_WIDE = 0.21;
+/**
+ * ... unless one looks at the body from so far round its left (rad): turned to somebody on the right
+ * of the picture. These two would be in line there, and the feet well behind each other are not.
+ */
+const SEEN_ASIDE = 52 * D;
+const SEEN_BACK = 44 * D;
 /** ... and into a blow: the legs reach no further out. */
 const FIST_WIDE = 0.18;
 const STRIDES = 0.08;
@@ -574,6 +580,11 @@ export class BlowBody {
   /** The ground it stands on (`CharacterView.groundAt`). */
   groundAt: ((x: number, z: number) => number) | null = null;
 
+  /** Where one looks at it from (`CharacterView.seenFrom`). */
+  seenFrom: Vector3 | null = null;
+  /** ... which is from so far round that it stands on guard with one foot well behind the other. */
+  private aside = false;
+
   /** How much the hips are up or down with the ground, and with the lower foot (m). */
   private settles = 0;
 
@@ -658,6 +669,11 @@ export class BlowBody {
     const turns = Math.atan2(Math.sin(faced - this.faced), Math.cos(faced - this.faced));
     this.faced = faced;
     this.root.getWorldPosition(here);
+    if (this.seenFrom) {
+      const looks = Math.atan2(this.seenFrom.x - here.x, this.seenFrom.z - here.z) - faced;
+      const round = Math.atan2(Math.sin(looks), Math.cos(looks));
+      this.aside = round > (this.aside ? SEEN_BACK : SEEN_ASIDE);
+    }
     const on = this.went.subVectors(here, this.wasAt).dot(way);
     if (real > 0) this.backs = on < -STANDS_AT * real;
     this.gone = this.backs ? this.gone - on : 0;
@@ -1856,9 +1872,9 @@ export class BlowBody {
         ? (this.row?.plan.strides ?? STRIDES) * goesIn -
           Math.min(CARRIED, this.carried * (this.row?.plan.shortens ?? 0))
         : 0;
-    const guards = this.isBare && this.since >= 0;
+    const guards = this.isBare && this.since >= 0 && !this.aside;
     const [front, back] = guards ? [GUARD_FRONT, GUARD_BACK] : [FRONT + strides, BACK];
-    const wide = guards ? GUARD_WIDE : this.isBare ? FIST_WIDE : WIDE;
+    const wide = guards ? GUARD_WIDE : this.isBare && this.since < 0 ? FIST_WIDE : WIDE;
     let ahead = (i === this.front ? front : back) + this.to[AHEAD]! * 0.8;
     if (this.isBare && this.since < 0 && i === this.front)
       ahead = Math.min(ahead, Math.max(FRONT, this.to[AHEAD]! + UNDER_THEM));

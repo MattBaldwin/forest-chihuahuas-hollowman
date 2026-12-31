@@ -408,6 +408,8 @@ export class CharacterView {
   private posed = false;
   /** The terrain height under a point; null treats the ground as flat at the root's height. */
   groundAt: GroundAt = null;
+  /** Where one looks at it from: on guard both its legs are to show. */
+  seenFrom: Vector3 | null = null;
 
   constructor(
     rig: CharacterRig,
@@ -1487,6 +1489,7 @@ export class CharacterView {
     // (Struck itself meanwhile it does not hang in the pause: there is no time left for that.)
     const goes = owes && action === 'STAGGER' ? real : dt;
     blows.groundAt = this.groundAt;
+    blows.seenFrom = this.seenFrom;
     const began = blows.update(clock, goes, real, walks, input.speed);
     if (blows.active) {
       this.joins.cancel();
