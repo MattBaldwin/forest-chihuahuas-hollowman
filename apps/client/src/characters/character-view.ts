@@ -471,7 +471,7 @@ export class CharacterView {
     const legs = QUATERNIUS_GAIT_BONES.legs.map((leg) => leg.map(named));
     this.step =
       hips && legs.every((leg) => leg.every(Boolean))
-        ? new HitStep(new LegRig(hips, legs as unknown as LegRig['legs']), this.root)
+        ? new HitStep(new LegRig(hips, legs as unknown as LegRig['legs']), this.root, this.model)
         : null;
     this.guard = this.step
       ? new OnGuard(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
@@ -867,6 +867,11 @@ export class CharacterView {
     return this.swings?.playing ?? false;
   }
 
+  /** A light blow has its feet: they stay, and step after the body, and nothing else is to move them (#310). */
+  get steps(): boolean {
+    return this.step?.holds ?? false;
+  }
+
   /** How far the arm with the light goes along with a blow of the other, armed or not (0..1). */
   get freesLightArm(): number {
     return this.swinging ? 1 : 0;
@@ -917,6 +922,7 @@ export class CharacterView {
     // (Word that they fall may come before the blow is seen to land: then the fall throws them.)
     const moves = this.fallsBack ? FELLED_JOLT : this.swings?.playing === true ? STRIKING_GIVES : 1;
     this.jolt?.hit(x, z, strength * moves, swing);
+    if (this.step) this.step.groundAt = this.groundAt;
     if (!this.fallsBack) this.step?.hit(x, z, Math.min(1, strength) * moves, swing);
     this.plant?.hit();
     if (this.step) this.guard?.hit(this.step.gaveWay);

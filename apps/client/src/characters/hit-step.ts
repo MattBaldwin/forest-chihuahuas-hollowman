@@ -9,6 +9,7 @@
  * It plays over whatever poses the body, on its skeleton alone, and allocates nothing.
  */
 import { type Object3D, Vector3 } from 'three';
+import type { GroundAt } from './ground-contact';
 import type { LegRig } from './leg-rig';
 
 /** One step: when the foot is in the air (s), and how far past the body it comes down (m). */
@@ -99,6 +100,10 @@ const SINKS = 1.2;
 /** How fast it lets go when the body has something else to do (1/s). */
 const LET_GO = 14;
 
+/** Ground that differs by this much (m) from one side of it to the other, so far off (m), is a bank. */
+const BANK = 0.02;
+const AROUND = 0.3;
+
 /** What the blow before still had the hips do dies away over this long (s). */
 const LEFT_OVER = 0.3;
 
@@ -121,8 +126,12 @@ const LIFTS_BY = 0.14;
 export class HitStep {
   private readonly rig: LegRig;
   private readonly root: Object3D | null;
+  private readonly body: Object3D | null;
+  private readonly model = new Vector3();
   /** How tall it is to a person: one knee-high goes a shorter way, and never more than its own legs are long. */
   size = 1;
+  /** The ground's height: on a slope a foot comes down on it, not level with where it was. */
+  groundAt: GroundAt = null;
   /** Where each foot stood when the blow landed (world). */
   private readonly stood = [new Vector3(), new Vector3()] as const;
   /** The way the blow pushes (world, level, length 1). */
@@ -155,8 +164,9 @@ export class HitStep {
    * the blow still sends it along (m/s). */
   private readonly own = new Float64Array(3);
 
-  /** `root`: where the body stands, whatever its own blow does with its hips. */
-  constructor(rig: LegRig, root: Object3D | null = null) {
+  /** `root`: where the body stands, whatever its own blow does with its hips. `body`: its pose, as it is let down onto the ground. */
+  constructor(rig: LegRig, root: Object3D | null = null, body: Object3D | null = null) {
+    this.body = body;
     this.rig = rig;
     this.root = root;
   }
@@ -192,6 +202,19 @@ export class HitStep {
     this.rig.hips.updateWorldMatrix(true, true);
     for (let i = 0; i < 2; i++) this.rig.legs[i]![2].getWorldPosition(this.stood[i]!);
     const [l, r] = this.stood;
+    this.floor = 0;
+    this.steep = 0;
+    const { body, groundAt } = this;
+    if (body && groundAt) {
+      body.getWorldPosition(this.model);
+      const over = Math.min(l!.y - groundAt(l!.x, l!.z), r!.y - groundAt(r!.x, r!.z));
+      this.floor = over - (Math.min(l!.y, r!.y) - this.model.y);
+      const { x, z } = this.model;
+      const [ahead, back] = [groundAt(x, z + AROUND), groundAt(x, z - AROUND)];
+      const [left, right] = [groundAt(x + AROUND, z), groundAt(x - AROUND, z)];
+      const uneven = Math.max(Math.abs(ahead - back), Math.abs(left - right));
+      this.steep = Number.isFinite(over + uneven) ? Math.min(1, uneven / BANK) : 0;
+    }
     this.step[0] = 0;
     this.step[1] = 0;
     this.over[0] = false;
@@ -212,6 +235,11 @@ export class HitStep {
     this.heavy = 1;
     // It stops them where they are.
     this.own[1] = 1;
+  }
+
+  /** The feet are where the blow has them, and not where the pose would. */
+  get holds(): boolean {
+    return this.active && this.own[1]! > 0.5;
   }
 
   /** The foot that gave way to the last blow. */
@@ -270,6 +298,21 @@ export class HitStep {
     return Math.min(1, Math.max(0, Math.min(l, r) / GIVES));
   }
 
+  /** How high over the ground the body's own floor was as the blow landed (m). */
+  private floor = 0;
+  /** ... and how much of a bank it is there: on the level the pose is right as it is (0..1). */
+  private steep = 0;
+  /**
+   * How high (world) foot `i` of the pose is with the ground of `at` under it: a pose is made for level
+   * ground, and one that stepped back downhill or uphill hung in the air there, or went into it.
+   */
+  private onGround(i: number, at: Vector3): number {
+    const { y } = this.rig.goal(i);
+    if (this.steep === 0 || !this.groundAt) return y;
+    const under = this.groundAt(at.x, at.z);
+    return Number.isFinite(under) ? y + (under - this.model.y + this.floor) * this.steep : y;
+  }
+
   /** Where foot `i` comes down from this step (world), into `out`. */
   private lands(i: number, step: Step, out: Vector3): Vector3 {
     const { push, size } = this;
@@ -310,6 +353,7 @@ export class HitStep {
     // Out fast, back slowly, at rest at both ends.
     const give = ease(t / 0.12) * (1 - ease((t - 0.12) / (end - 0.12))) * this.strength * weight;
     for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
+    this.body?.getWorldPosition(this.model);
 
     // Where the blow will have the hips. (Out of a lunge of their own they come back as well.)
     rig.hips.getWorldPosition(hips);
@@ -351,6 +395,7 @@ export class HitStep {
       if (step && t >= step[1]) {
         // Down: it stays here until its next step.
         from.copy(this.over[i] ? this.land[i]! : this.lands(i, step, want));
+        from.y = this.onGround(i, from);
         this.over[i] = false;
         this.step[i]!++;
         step = this.stepOf(i);
@@ -369,10 +414,14 @@ export class HitStep {
         const hold = near * (1 - ease((out - LIFTS_BY) / (TRAVEL - LIFTS_BY)));
         want.x += (from.x - want.x) * hold;
         want.z += (from.z - want.z) * hold;
+        want.y = this.onGround(i, want);
         // (Not from under the ground, where a pose that sinks has it.)
         want.y = Math.max(want.y, Math.min(from.y, want.y + LIFT * this.size));
         want.y += LIFT * this.size * Math.sin(Math.PI * out);
-      } else want.copy(to);
+      } else {
+        want.copy(to);
+        want.y = this.onGround(i, to);
+      }
       to.lerp(want, weight * own[1]!);
       sink = Math.max(sink, rig.beyond(rig.legs[i]!, to));
     }
