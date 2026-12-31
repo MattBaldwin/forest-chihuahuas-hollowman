@@ -15,6 +15,8 @@ import type { LegRig } from './leg-rig';
 const LIFTS = 0.02;
 /** What is left between it and the recording goes in so long (s), over a step so high (m). */
 const STEPS_FOR = 0.16;
+/** ... and in so long once it walks: let go at once, the foot sprang after the body. */
+const GOES_FOR = 0.12;
 const LIFT = 0.05;
 /** Less than this (m) is not worth a step: it goes as the foot stands. */
 const NEAR = 0.02;
@@ -46,8 +48,8 @@ export class FeetDown {
     this.holds[0] = this.holds[1] = false;
   }
 
-  /** `back`: its blow has landed and it is on its way out of it. `next`: its next one has begun. */
-  update(dt: number, back: boolean, next: boolean): void {
+  /** `back`: its blow has landed and it is on its way out of it. `next`: its next one has begun. `goes`: it walks. */
+  update(dt: number, back: boolean, next: boolean, goes = false): void {
     if (!back && !this.active) return;
     const { root, rig } = this;
     root.updateWorldMatrix(true, true);
@@ -72,14 +74,14 @@ export class FeetDown {
       moves = true;
       const off = Math.hypot(at.x - stands.x, at.z - stands.z);
       // (One foot after the other.)
-      const waits = this.steps[i] === 0 && this.steps[1 - i]! > 0 && this.holds[1 - i]!;
-      if (back || waits || (!next && at.y > stands.y + LIFTS)) {
+      const waits = !goes && this.steps[i] === 0 && this.steps[1 - i]! > 0 && this.holds[1 - i]!;
+      if (back || waits || (!next && !goes && at.y > stands.y + LIFTS)) {
         this.steps[i] = 0;
         at.copy(stands);
       } else {
         // Down again, and the blow is over: home, in a step if it is far enough.
         this.steps[i] = this.steps[i]! + dt;
-        const u = Math.min(1, this.steps[i]! / STEPS_FOR);
+        const u = Math.min(1, this.steps[i]! / (goes ? GOES_FOR : STEPS_FOR));
         const y = at.y;
         at.lerp(stands, 1 - u * u * (3 - 2 * u));
         at.y = Math.max(y, at.y) + (off > NEAR ? LIFT * Math.sin(Math.PI * u) : 0);

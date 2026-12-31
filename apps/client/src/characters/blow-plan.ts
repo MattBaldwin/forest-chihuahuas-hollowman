@@ -187,7 +187,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
         chest: -4,
         lean: 34,
         tilt: 8,
-        armRound: -65,
+        armRound: -64,
         armUp: -33,
         armOut: 0.76,
         stickRound: -84,

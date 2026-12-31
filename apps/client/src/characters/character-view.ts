@@ -1329,8 +1329,11 @@ export class CharacterView {
       this.feetDown !== null &&
       this.swings?.playing === true &&
       this.swings.drawnPhase >= STANDS_UP;
-    if (airborne || input.speed > 0.25 || input.action === 'DEFEATED') this.feetDown?.drop();
-    else this.feetDown?.update(giving, back, !back && this.swings?.playing === true);
+    const goes = input.speed > 0.25;
+    // (Pushed that fast by a blow, its feet are the blow's.)
+    if (airborne || input.action === 'DEFEATED' || (goes && input.action === 'STAGGER'))
+      this.feetDown?.drop();
+    else this.feetDown?.update(giving, back && !goes, !back && this.swings?.playing === true, goes);
     if (this.step?.active) {
       const action = input.action ?? 'NONE';
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
