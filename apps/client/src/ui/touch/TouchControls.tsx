@@ -44,7 +44,7 @@ import {
 } from '../../input/touch/touch-layout';
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
-import { lightShown } from '../../state/light-shown';
+import { lightShown, onLightShown } from '../../state/light-shown';
 import { foeMarkShown, onFoeMarkShown } from '../../state/foe-mark';
 import { playerBox, useNameOnUse, useUseWhere } from '../../state/tag-store';
 import { OFF_VIEW_WORDS, type OffView } from '../../camera/off-view-words';
@@ -398,6 +398,17 @@ export function TouchOverlay() {
   }, []);
 
   useLayoutEffect(() => drawStick());
+
+  // The Light button follows the drawn light as it changes, not only when the overlay redraws
+  // (that is on a touch, before the sim has switched: the button was one press behind).
+  useEffect(
+    () =>
+      onLightShown(() => {
+        const light = buttonRefs.current.get('flashlight');
+        if (light) light.dataset.on = lightShown() ? 'true' : 'false';
+      }),
+    [],
+  );
 
   useEffect(() => {
     const root = rootRef.current;
