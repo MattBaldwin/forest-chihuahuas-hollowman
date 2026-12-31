@@ -651,10 +651,10 @@ export function createGameScene({
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
       );
-      if (!isPlayer) view.character?.useClaws();
       // A stand-in is as tall as what it stands in for.
       if (!isPlayer && entity.combat?.body)
         view.root.scale.setScalar(entity.combat.body.height / PLAYER_HEIGHT);
+      if (!isPlayer) view.character?.useClaws();
       view.root.traverse((o) => {
         o.castShadow = true;
         o.receiveShadow = true;

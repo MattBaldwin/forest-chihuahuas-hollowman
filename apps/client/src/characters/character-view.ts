@@ -250,6 +250,13 @@ const JOIN_THROUGH = 0.2;
 const LOADED = 0.45;
 /** How far a creature's claws reach past the fist (m). */
 const CLAWS = 0.12;
+/**
+ * ... and how much further off one of a person's size stands to strike (m): its arm goes straight for that,
+ * and the two are not one body. Knee-high it claws at a leg, and a giant's blow ends as far as it reaches.
+ */
+const ARMS_LENGTH = 0.13;
+/** This much taller or shorter than a person (a share), and nothing of that is left. */
+const OTHER_SIZE = 0.2;
 
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 const STRAFE_LEFT = LOCOMOTION_STATES.indexOf('strafeLeft');
@@ -699,14 +706,15 @@ export class CharacterView {
 
   /** It strikes with its claws: they reach a little past the fist. */
   useClaws(): void {
-    this.swings?.setWeapon(CLAWS);
+    const other = Math.abs(this.root.getWorldScale(footing).y - 1) / OTHER_SIZE;
+    this.swings?.setWeapon(CLAWS + ARMS_LENGTH * Math.max(0, 1 - other));
     if (!this.strikingArm || !this.weaponGrip) return;
     this.clawReach ??= new ClawReach(this.root, this.strikingArm, this.weaponGrip.point);
     if (this.trunk) this.standsOff ??= new StandsOff(this.trunk);
-    const other = this.root.getObjectByName('UpperArmL') ?? null;
-    this.clawRaise ??= new ClawRaise(this.root, this.strikingArm, other);
-    if (this.trunk && other)
-      this.turnCap ??= new TurnCap(this.root, this.trunk.hips, [other, this.strikingArm[0]]);
+    const left = this.root.getObjectByName('UpperArmL') ?? null;
+    this.clawRaise ??= new ClawRaise(this.root, this.strikingArm, left);
+    if (this.trunk && left)
+      this.turnCap ??= new TurnCap(this.root, this.trunk.hips, [left, this.strikingArm[0]]);
   }
 
   /** Where on a body its claws land, in the world, while such a blow does; else false. */

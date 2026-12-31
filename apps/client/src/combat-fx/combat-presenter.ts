@@ -273,9 +273,9 @@ const REELING = [1, 0.85, 1.35];
  * across, how much back, and how far the shoulders turn with it. The first is the blow's own.
  */
 const WAYS = [
-  { across: 1, back: 0.4, turns: 1 },
-  { across: 0.3, back: 1, turns: 0.3 },
-  { across: 0.75, back: 0.75, turns: -0.6 },
+  { across: 0.4, back: 1, turns: 1 },
+  { across: 0.1, back: 1.05, turns: 0.3 },
+  { across: 0.95, back: 0.7, turns: -0.6 },
 ] as const;
 /** From the same side: within so much of where the last one came from (rad). */
 const SAME_SIDE = 0.7;

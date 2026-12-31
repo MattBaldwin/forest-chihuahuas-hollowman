@@ -16,10 +16,10 @@ type Step = readonly [from: number, to: number, past: number];
 /** The steps of the foot that goes first and of the other: back, and home again. */
 const LIGHT: readonly [readonly Step[], readonly Step[]] = [
   [
-    [0.05, 0.18, 0.26],
-    [0.34, 0.47, 0],
+    [0.03, 0.15, 0.26],
+    [0.4, 0.54, 0],
   ],
-  [[0.19, 0.33, 0]],
+  [[0.22, 0.36, 0]],
 ];
 /** After a heavy blow the body goes on moving: the feet keep catching up with it. */
 const HEAVY: readonly [readonly Step[], readonly Step[]] = [
@@ -55,7 +55,7 @@ const DIP = [0.07, 0.22] as const;
 const KNEES = 0.6;
 const GIVES = 0.2;
 /** ... and how far they go with it (m). */
-const SHIFT = [0.18, 0.2] as const;
+const SHIFT = [0.24, 0.33] as const;
 const TURN = [0.55, 0.3] as const;
 /**
  * One struck on the run loses a step (s): the stride catches, the knees give (m), and the next steps
@@ -64,7 +64,7 @@ const TURN = [0.55, 0.3] as const;
 const CATCHES = [0.4, 0.11] as const;
 const HURRIES = [1.5, 0.33] as const;
 const TRIPS = 0.13;
-const LIGHT_SECONDS = 0.56;
+const LIGHT_SECONDS = 0.62;
 const HEAVY_SECONDS = 1.1;
 /** Already moving on the frame the blow lands (s). */
 const FIRST = 0.02;
@@ -230,7 +230,7 @@ export class HitStep {
     const end = heavy ? HEAVY_SECONDS : LIGHT_SECONDS;
     rig.hips.updateWorldMatrix(true, true);
     // Out fast, back slowly, at rest at both ends.
-    const give = ease(t / 0.11) * (1 - ease((t - 0.12) / (end - 0.12))) * this.strength * weight;
+    const give = ease(t / 0.12) * (1 - ease((t - 0.12) / (end - 0.12))) * this.strength * weight;
     for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
 
     want.copy(push).multiplyScalar(give * SHIFT[heavy]!);
