@@ -22,6 +22,8 @@ export default EnemyType.define({
   goreProfile: 'gore-profile.flesh',
   walkSpeed: 1.0,
   runSpeed: 5.6,
+  // Thrown back it has to get going again: it was on them in one picture, as if on a spring.
+  runUpMs: 400,
   // A minion of the Hollowman: no firelight (#52).
   fearsFire: true,
   ai: {

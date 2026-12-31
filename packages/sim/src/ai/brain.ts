@@ -122,6 +122,8 @@ export interface Brain {
   leaving: boolean;
   /** Struck from inside the camp fire's light, it keeps further out of it until this tick (#394). */
   waryUntil: number;
+  /** The last tick a blow held it, staggered or pushed back: it runs up again from there (#310). */
+  heldAt: number;
   /** How far it has gone forward in the current attack, metres (#369). */
   lunged: number;
   /** The tick that attack began: another one starts from nothing, however the last one ended. */

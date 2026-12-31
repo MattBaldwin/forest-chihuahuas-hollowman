@@ -74,6 +74,7 @@ function brain(d: EnemyDef): Brain {
     answers: false,
     waryUntil: 0,
     leaving: false,
+    heldAt: -Infinity,
     lunged: 0,
     lungeOf: -1,
     targetWas: null,

@@ -38,6 +38,7 @@ import { combatPhase, type MoveModifiers, type ResolvedAttack } from '../combat/
 import type { Statuses } from '../status/status';
 import { lookAt } from './lookout';
 import { lungeSpeed } from './lunge';
+import { runUpSpeed } from './run-up';
 import { pressAt } from './press';
 import { takeTurns, type TurnRules } from './turns';
 import { CHEST_HEIGHT, glance, perceive, type Candidate, type Senses } from './perception';
@@ -1637,6 +1638,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         b.attackReadyAt = tick + ticksIn(b.def.ai.attackCooldownMs / 1000);
       }
       b.attacking = attacking;
+      if (combat?.action === 'STAGGER' || Combat.push[eid]) b.heldAt = tick;
 
       // The campfire rule (#52): inside the fire's keep-out, the shortest way out, whatever it
       // was doing; a goal inside is moved to the edge, and the state hears it was blocked.
@@ -1704,7 +1706,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         const d = Math.hypot(dx, dz);
         if (d > 1e-3) {
           const speed = Math.min(
-            (b.pace === 'RUN' ? b.def.runSpeed : b.def.walkSpeed) * (mods?.speedFactor ?? 1),
+            (b.pace === 'RUN' ? runUpSpeed(b.def, (tick - b.heldAt) * deps.dt) : b.def.walkSpeed) *
+              (mods?.speedFactor ?? 1),
             b.speedCap ?? Number.POSITIVE_INFINITY,
           );
           let ux = dx / d;
@@ -1979,6 +1982,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         answers: false,
         waryUntil: 0,
         leaving: false,
+        heldAt: -Infinity,
         lunged: 0,
         lungeOf: -1,
         targetWas: null,
