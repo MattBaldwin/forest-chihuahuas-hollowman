@@ -28,7 +28,7 @@ import {
 import type { LoadedPlayerRigs, LoadedRig } from '../../characters/rig-loader';
 import { PLAYER_RIGS } from '../../characters/rigs';
 import { type Body, readBody, showDetail } from './body';
-import { contactShade, dropContactShade } from './contact-shade';
+import { contactFloor, contactShade, dropContactShade } from './contact-shade';
 import { T } from './uniforms';
 import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
@@ -69,8 +69,9 @@ const LOW: StanceSpec = {
   lean: 1,
   pelvisLean: 0.55,
   armSpread: 0,
-  armCarry: 0.42,
-  elbow: 1.25,
+  armCarry: 0.45,
+  // (What the right one holds points forward, not up beside the head.)
+  elbow: 0.75,
   forearmIn: 0.4,
 };
 
@@ -564,6 +565,7 @@ export class Soles extends InstancedMesh {
       this.carriage = (this.parent?.getObjectByName('Carriage') as Carriage | undefined) ?? null;
     }
     const low = this.carriage?.crouched ?? 0;
+    contactFloor(T.ltDay.value);
     this.matrixWorld.identity();
     // Someone who fades takes the dark under the feet along (`CharacterView.setOpacity`).
     this.there = (this.parent?.userData.opacity as number | undefined) ?? 1;
