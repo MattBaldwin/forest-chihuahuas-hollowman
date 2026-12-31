@@ -29,6 +29,7 @@ import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings
 import type { QualityPreset } from '../../engine/quality';
 import { setDetailDistance } from './body';
 import { type Figures, FigureSet, loadFigures } from './figures';
+import { amongst } from './footing';
 import { Stalker } from './stalker';
 import { lampMap } from './lamp-map';
 import { landBeam, LitAir, lowestLook } from './beam';
@@ -262,6 +263,7 @@ export class LookTrial {
     later = false,
   ) {
     const { drawDistance, shadows, moonShadowExtent } = quality;
+    amongst(this.posts, this.slabs);
     // On Low the far treelines (`sky.ts`) stand in for trees past about 63 m.
     this.detail = quality.level === 'LOW' ? LOW_DETAIL : 1;
     this.sight = quality.level === 'LOW' ? 60 : 90;
@@ -2113,6 +2115,7 @@ export class LookTrial {
   }
 
   dispose(): void {
+    amongst();
     this.root.traverse((o) => (o as Mesh).geometry?.dispose());
     for (const t of this.textures) t.dispose();
     for (const m of this.materials) m.dispose();

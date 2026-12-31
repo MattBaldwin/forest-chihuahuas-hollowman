@@ -1,7 +1,7 @@
 import { MathUtils, Matrix4, type Object3D, PropertyBinding, Quaternion, Vector3 } from 'three';
 import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
 import { layOver, type LyingArm } from './lying';
-import { underfoot } from './footing';
+import { inSolid, underfoot } from './footing';
 
 /**
  * Struck down (#326): one fall, the way the blow went, from the hit to the ground. The knees give,
@@ -35,6 +35,16 @@ const THICK = {
   Neck: [0.1, 0.13],
   Head: [0.09, 0.085],
 } as const;
+/** How far it may come to lie from where the blow would have it, out of a stone's way (metres), and where to. */
+const SHIFTS = [0, 0.1, 0.2, 0.3, 0.4] as const;
+const EIGHTHS = 8;
+/** How far off the way of the blow it may fall, where that way is closed (radians). */
+const VEERS = [0, 0.45, -0.45, 0.85, -0.85] as const;
+/** How thick what lies there is, and how far the flashlight goes on from the wrist (metres). */
+const ROOM = 0.05;
+const LAMP = 0.27;
+/** A limb is as good as out of it, this deep in the round shape of a stone (metres). */
+const TOUCHES = 0.02;
 const KNEE = 0.065;
 const ANKLE = 0.06;
 
@@ -86,6 +96,29 @@ const ARMS = {
     fore: [
       [0.5, -0.87],
       [0.35, 0.93],
+    ],
+  },
+} as const satisfies Record<string, Record<string, readonly [Way, Way]>>;
+/** The same where there's no room for them flung out: along the body, and bent before the chest. */
+const ARMS_IN = {
+  far: {
+    upper: [
+      [-0.85, 0.52],
+      [-0.7, 0.71],
+    ],
+    fore: [
+      [-0.98, 0.2],
+      [-0.4, 0.92],
+    ],
+  },
+  near: {
+    upper: [
+      [-0.85, -0.52],
+      [-0.35, 0.94],
+    ],
+    fore: [
+      [-0.98, -0.2],
+      [0.2, 0.98],
     ],
   },
 } as const satisfies Record<string, Record<string, readonly [Way, Way]>>;
@@ -161,16 +194,94 @@ export class Toppling {
   /** The hit: from the pose it is in now. `way`: where the blow went, in the world. */
   begin(way: { x: number; z: number }, facing: Vector3): void {
     this.t = 0;
-    const { on, left } = this;
+    const { on } = this;
     on.set(way.x, 0, way.z);
     if (on.lengthSq() < 1e-6) on.copy(facing).setY(0);
     on.normalize();
-    left.crossVectors(UP, on);
     this.kept.length = 0;
     this.root.traverse((bone) => {
       if ('isBone' in bone)
         this.kept.push({ bone, at: bone.position.clone(), turn: bone.quaternion.clone() });
     });
+    this.drawnIn = false;
+    this.falls(on, facing);
+    this.findsRoom(facing);
+  }
+
+  /**
+   * It asks what stands where it would come to lie: with a hand, its head or a foot in a stone or a
+   * log it goes down a little further on (up to 40 cm), or a little off the way of the blow, or with
+   * its arms drawn in. All of that is settled at the hit, and only drawn: where the rules have it
+   * lying is another matter.
+   */
+  private findsRoom(facing: Vector3): void {
+    const { on, goes, start } = this;
+    if (!inSolid(start.x + goes.x, start.z + goes.z, 1.7)) return;
+    const blow = on.clone();
+    const best = { deep: Infinity, off: 0, x: 0, z: 0, drawn: false };
+    const settle = (off: number, drawn: boolean) => {
+      this.stands();
+      on.copy(blow).applyAxisAngle(UP, off);
+      this.drawnIn = drawn;
+      this.falls(on, facing);
+    };
+    search: for (const off of VEERS)
+      for (const drawn of [false, true]) {
+        settle(off, drawn);
+        this.t = LANDS.still;
+        this.pose();
+        this.spots();
+        // (Further on it lies the same way: the places are moved, not the body.)
+        for (const far of SHIFTS)
+          for (let i = 0; i < (far ? EIGHTHS : 1); i++) {
+            const a = (i / EIGHTHS) * 2 * Math.PI;
+            const [x, z] = [far * Math.cos(a), far * Math.sin(a)];
+            let deep = 0;
+            for (const p of this.lain) deep = Math.max(deep, inSolid(p.x + x, p.z + z, ROOM));
+            if (deep < best.deep - 0.01) Object.assign(best, { deep, off, x, z, drawn });
+            if (deep <= TOUCHES) break search;
+          }
+      }
+    settle(best.off, best.drawn);
+    goes.x += best.x;
+    goes.z += best.z;
+    this.t = 0;
+  }
+  /** Its arms lie along its body, not flung out. */
+  private drawnIn = false;
+
+  /** Back to the pose the hit found it in. */
+  private stands(): void {
+    for (const { bone, at, turn } of this.kept) {
+      bone.position.copy(at);
+      bone.quaternion.copy(turn);
+    }
+    this.root.updateMatrixWorld(true);
+  }
+
+  /** Where all of it lies that could be in something. */
+  private readonly lain: Vector3[] = [];
+  private spots(): void {
+    const { lain } = this;
+    lain.length = 0;
+    for (const [, bone] of this.trunk) lain.push(place(bone));
+    // (The crown, past the joint of the head.)
+    lain.push(new Vector3(0, 0.2, 0).applyMatrix4(this.trunk.at(-1)![1].matrixWorld));
+    for (const { bones } of [...this.limbs.legs, ...this.limbs.arms]) {
+      lain.push(...bones.map(place));
+      up.setFromMatrixColumn(bones[2].matrixWorld, 1).normalize();
+      lain.push(place(bones[2]).addScaledVector(up, 0.15));
+    }
+    // The flashlight goes on out of the left fist, to either side of it.
+    const fist = this.limbs.arms[0]!.bones[2];
+    up.setFromMatrixColumn(fist.matrixWorld, 0).setY(0).normalize();
+    for (const by of [-LAMP, LAMP]) lain.push(place(fist).addScaledVector(up, by));
+  }
+
+  /** The fall that goes along `on`, from the pose the hit found it in. */
+  private falls(on: Vector3, facing: Vector3): void {
+    const { left } = this;
+    left.crossVectors(UP, on);
     const from = Math.atan2(facing.dot(left), facing.dot(on));
     this.side = from < 0 ? -1 : 1;
     this.onSide = MathUtils.smoothstep(Math.abs(from), 0.5, Math.PI);
@@ -236,13 +347,9 @@ export class Toppling {
 
   /** Bends the body to where it is `t` seconds after the hit. */
   pose(): void {
-    const { t, on, root, hips } = this;
+    const { t, on, hips } = this;
     if (t < 0) return;
-    for (const { bone, at, turn } of this.kept) {
-      bone.position.copy(at);
-      bone.quaternion.copy(turn);
-    }
-    root.updateMatrixWorld(true);
+    this.stands();
     const lay = this.onSide;
     // The hips: down like anything that falls, and along with the blow.
     const x = drops(t, LANDS.hips);
@@ -389,7 +496,7 @@ export class Toppling {
   private arm(arm: Limb): void {
     const { t } = this;
     const [upper, fore, hand] = arm.bones;
-    const lays = ARMS[arm.side === this.side ? 'far' : 'near'];
+    const lays = (this.drawnIn ? ARMS_IN : ARMS)[arm.side === this.side ? 'far' : 'near'];
     // Flung out by the fall, and down with the shoulders.
     const go = ahead(t, ARMS_GO, LIMBS_LIE) ** 1.5;
     from.setFromMatrixPosition(upper.matrixWorld);
