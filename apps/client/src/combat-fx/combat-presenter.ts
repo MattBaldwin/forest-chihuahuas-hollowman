@@ -147,13 +147,13 @@ const GROUND_DARKEN = 0.32;
 const SPRAY_CONE = 0.42;
 /**
  * The cone's axis: this much on along the blow, this much swept sideways round the body, this
- * much up. It leaves from the struck surface's flank (`FLANK` m towards the sweep), so it clears
- * the body's outline at once instead of crossing it.
+ * much up. It leaves from the wound, `FLANK` m towards the sweep: so its widest drop just clears the
+ * body instead of crossing it. (At 10 cm a punch to the chin bled beside the neck.)
  */
-const GLANCE_ON = 0.8;
-const GLANCE_SIDE = 0.4;
+const GLANCE_ON = 0.6;
+const GLANCE_SIDE = 0.8;
 const GLANCE_UP = 0.35;
-const FLANK = 0.1;
+const FLANK = 0.04;
 /**
  * Adult blood that has to read on a phone (#251, LIGHT and FULL blood only). Mostly small round
  * drops and a few short streaks, each from its own point near the wound and a moment after the
@@ -298,6 +298,16 @@ const core = new Vector3();
 const THICKEST = 0.36;
 /** The burst is no further from the skin than this (m). */
 const OFF_SKIN = 0.05;
+/** Further than this from the weapon (m), a hit is not where the weapon is. */
+const BY_IT = 0.08;
+const onWeapon = new Vector3();
+const touched = new Vector3();
+/** How far `at` is from the line between `from` and `to` (m). */
+function offLine(at: Vector3, from: Vector3, to: Vector3): number {
+  onWeapon.subVectors(to, from);
+  const along = touched.subVectors(at, from).dot(onWeapon) / (onWeapon.lengthSq() || 1);
+  return touched.addScaledVector(onWeapon, -Math.min(1, Math.max(0, along))).length();
+}
 /** A flash clears the body it is on by this much, towards the camera (m). */
 const FLASH_NEARER = 0.35;
 /**
@@ -330,6 +340,19 @@ function whereItTouches(
   // stick itself.)
   if (out > 0) at.copy(core).addScaledVector(push, out);
   trunk.skin.bring(at, out > 0 ? OFF_SKIN : 0);
+  // On an arm it stops short of the trunk: then it is where the weapon is on them. (The chest behind
+  // flashed, 26 cm from the stick.)
+  let least = offLine(at, fist, tip);
+  if (least < BY_IT) return true;
+  for (let along = 0.2; along < 1.01; along += 0.2) {
+    onWeapon.lerpVectors(fist, tip, along);
+    touched.copy(onWeapon);
+    trunk.skin.bring(touched, 0);
+    const off = touched.distanceTo(onWeapon);
+    if (off >= least) continue;
+    least = off;
+    at.copy(touched);
+  }
   return true;
 }
 
@@ -1230,7 +1253,7 @@ export class CombatPresenter {
       // A little darker or lighter each, so overlapping drops don't merge into one patch.
       const tone = look ? look.shadeMin + (1 - look.shadeMin) * r() : 1;
       // Its own start: out along its cone (never back into the body), and up or down across it.
-      const out = r() * VIVID_SCATTER * 0.5;
+      const out = r() * VIVID_SCATTER * 0.3;
       const across = (r() - 0.5) * VIVID_SCATTER;
       const x = (back ? ex : ox) + axis.x * out + up.x * across;
       const y = at.y + axis.y * out + up.y * across + (r() - 0.5) * VIVID_SCATTER * 0.3;

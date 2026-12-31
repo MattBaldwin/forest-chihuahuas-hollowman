@@ -17,6 +17,7 @@ import {
   Matrix4,
   type Mesh,
   type Object3D,
+  type PerspectiveCamera,
   Raycaster,
   Scene,
   Vector3,
@@ -149,6 +150,20 @@ interface CaptureCamera {
   from: [number, number, number];
   at: [number, number, number];
   fov?: number;
+}
+
+/** Place `camera` as a capture asks. */
+function pose(camera: PerspectiveCamera, shot: CaptureCamera): PerspectiveCamera {
+  camera.position.set(shot.from[0], shot.from[1], shot.from[2]);
+  camera.lookAt(shot.at[0], shot.at[1], shot.at[2]);
+  // A posed shot is centred on its target: no lens shift (the rig puts it back next frame).
+  if (camera.view?.enabled) camera.clearViewOffset();
+  if (shot.fov && camera.fov !== shot.fov) {
+    camera.fov = shot.fov;
+    camera.updateProjectionMatrix();
+  }
+  camera.updateMatrixWorld();
+  return camera;
 }
 
 /**
@@ -333,6 +348,7 @@ export function createGameScene({
     id === undefined ? undefined : session?.mirror.get(id)?.player?.light?.on;
   // Review captures (debug builds): effect time still to show once the game is held.
   let holdAdvance = 0;
+  let shotCamera: PerspectiveCamera | undefined;
   /**
    * Hold the game (`__FCH_HOLD__`, the single-player authority paused) once the review capture's
    * cue (`__FCH_HOLD_ON__`) is met: an effect can live a fraction of a second, shorter than a
@@ -1469,9 +1485,15 @@ export function createGameScene({
       // game mid-frame (as this frame's events land): from then on no effect time passes.
       const heldNow =
         holding || (DEBUG_HANDLES && (window as { __FCH_HOLD__?: boolean }).__FCH_HOLD__ === true);
-      combat?.update(heldNow ? 0 : dt, camera.camera);
+      // (Effects are drawn a little towards whoever looks: seen from the side by a capture, a flash
+      // brought towards the game's own camera hung in the air behind the fist.)
+      const shot = DEBUG_HANDLES
+        ? (window as { __FCH_CAPTURE_CAMERA__?: CaptureCamera | null }).__FCH_CAPTURE_CAMERA__
+        : null;
+      const seenBy = shot ? pose((shotCamera ??= camera.camera.clone()), shot) : camera.camera;
+      combat?.update(heldNow ? 0 : dt, seenBy);
       if (heldNow && holdAdvance > 0) {
-        combat?.update(holdAdvance, camera.camera);
+        combat?.update(holdAdvance, seenBy);
         holdAdvance = 0;
       }
       // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
@@ -1529,18 +1551,8 @@ export function createGameScene({
       if (directed) focus = directed;
       // End-to-end builds can frame a shot for review captures (#40): the camera placed and
       // aimed by the test (`__FCH_CAPTURE_CAMERA__`), the world drawn as usual.
-      const shot = DEBUG_HANDLES
-        ? (window as { __FCH_CAPTURE_CAMERA__?: CaptureCamera | null }).__FCH_CAPTURE_CAMERA__
-        : null;
       if (shot) {
-        camera.camera.position.set(shot.from[0], shot.from[1], shot.from[2]);
-        camera.camera.lookAt(shot.at[0], shot.at[1], shot.at[2]);
-        // A posed shot is centred on its target: no lens shift (the rig puts it back next frame).
-        if (camera.camera.view?.enabled) camera.camera.clearViewOffset();
-        if (shot.fov && camera.camera.fov !== shot.fov) {
-          camera.camera.fov = shot.fov;
-          camera.camera.updateProjectionMatrix();
-        }
+        pose(camera.camera, shot);
         focus = { x: shot.at[0], z: shot.at[2] };
       }
       const eye = camera.camera.position;
