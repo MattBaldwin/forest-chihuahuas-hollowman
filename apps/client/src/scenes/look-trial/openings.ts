@@ -7,7 +7,7 @@ import type { Vector3 } from 'three';
  */
 const BARK = 0.15;
 const ALONE = 2.9;
-/** What is smaller than a tent goes this near the box round it (m), a broad one nearer. */
+/** What is smaller than a tent goes this near the box round it (m), a broad or low one nearer. */
 const SMALL = 1.9;
 const BROAD = 0.5;
 /** What stands higher than this (m) goes when it is this near the line to the player (m). */
@@ -19,6 +19,8 @@ const NEEDLES = 0.2;
 const LEGS = 0.7;
 const BACK = 0.2;
 const AWAY = 1;
+/** Half as wide as a trail sign's post with its boards, or wider (m): the camera goes round it. */
+export const SLIM = 0.75;
 /** Half as wide as a lantern (m). */
 const HEAD = 0.15;
 /** Coming back takes this much more distance than going (m). */
@@ -113,6 +115,8 @@ export class Openings {
   private time = 0;
   /** Whoever the player fights, if anyone. */
   private foe: Eye | null = null;
+  /** How much lower than standing the player's chest is now (m): crouched, or down. */
+  lower = 0;
 
   /** `r`: how thick its trunk is, from the middle to the bark (m). */
   tree(x: number, z: number, r: number): void {
@@ -173,31 +177,8 @@ export class Openings {
     hold: Hold,
     head?: readonly [number, number, number],
   ): void {
-    const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
-    const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
-    const broad = Math.min(1, Math.max(0, (hold[0] + hold[2] - 0.9) / 1.3));
-    const line = SMALL + (BROAD - SMALL) * broad;
-    const off = (px: number, py: number, pz: number) => {
-      const [x, z] = [px - at.x, pz - at.z];
-      const across = Math.max(0, Math.abs(x * cos - z * sin) - w);
-      const along = Math.max(0, Math.abs(x * sin + z * cos) - d);
-      return Math.hypot(across, Math.max(0, py - y - h), along);
-    };
-    const hung = head?.map((v) => v * at.size) as [number, number, number] | undefined;
-    const covers = (px: number, py: number, pz: number) => {
-      if (!hung) return off(px, py, pz);
-      const [x, z] = [px - at.x, pz - at.z];
-      const [a, b] = [x * cos - z * sin - hung[0], x * sin + z * cos - hung[2]];
-      return Math.min(off(px, py, pz), Math.max(0, Math.hypot(a, py - y - hung[1], b) - HEAD));
-    };
-    this.add(at.x, at.z, (eye, who) => {
-      const near = off(eye.x, eye.y, eye.z) - line;
-      // A lamp on its post, a sign or a line of washing hides them from further off as well, and
-      // whoever they fight, who stands beside that line.
-      if (!who || h <= UPRIGHT) return near;
-      const least = Math.min(near, between(covers, eye, who) - HIDES);
-      return this.foe ? Math.min(least, between(covers, eye, this.foe) - HIDES) : least;
-    });
+    const outside = leftOut(at, y, hold, head);
+    this.add(at.x, at.z, (eye, who) => outside(eye, who, this.foe, this.lower));
   }
 
   /**
@@ -318,6 +299,52 @@ export class Openings {
       else v.set(1e6, 1e6, 1);
     });
   }
+}
+
+/**
+ * How far the camera is outside the line where something people left goes (m); below 0 it goes.
+ * The same for either camera. `hold`, `head`: as `prop` has them.
+ */
+export function leftOut(
+  at: { x: number; z: number; yaw: number; size: number },
+  y: number,
+  hold: Hold,
+  head?: readonly [number, number, number],
+): (eye: Eye, who?: Eye, foe?: Eye | null, lower?: number) => number {
+  const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
+  const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
+  const broad = Math.min(1, Math.max(0, (hold[0] + hold[2] - 0.9) / 1.3));
+  const line = SMALL + (BROAD - SMALL) * broad;
+  const off = (px: number, py: number, pz: number) => {
+    const [x, z] = [px - at.x, pz - at.z];
+    const across = Math.max(0, Math.abs(x * cos - z * sin) - w);
+    const along = Math.max(0, Math.abs(x * sin + z * cos) - d);
+    return Math.hypot(across, Math.max(0, py - y - h), along);
+  };
+  const hung = head?.map((v) => v * at.size) as [number, number, number] | undefined;
+  const covers = (px: number, py: number, pz: number) => {
+    if (!hung) return off(px, py, pz);
+    const [x, z] = [px - at.x, pz - at.z];
+    const [a, b] = [x * cos - z * sin - hung[0], x * sin + z * cos - hung[2]];
+    return Math.min(off(px, py, pz), Math.max(0, Math.hypot(a, py - y - hung[1], b) - HEAD));
+  };
+  return (eye, who, foe, lower = 0) => {
+    const to = off(eye.x, eye.y, eye.z);
+    if (!who) return to - line;
+    // The camera behind them looks over what is waist-high: that goes only at the lens or if it
+    // hides them. By its distance alone a chair they walk past went and came back in full view.
+    // Nor does a slim post or sign: beside them it covers nothing, and it faded in full view.
+    const low = h <= UPRIGHT || Math.max(w, d) < SLIM;
+    const near = to - (low ? BROAD : line);
+    const hides = low ? 0.02 : HIDES;
+    // A lamp on its post, a sign or a line of washing hides them from further off, and whoever
+    // they fight, who stands beside that line.
+    const least = Math.min(
+      near,
+      between(covers, eye, { x: who.x, y: who.y - lower, z: who.z }) - hides,
+    );
+    return foe ? Math.min(least, between(covers, eye, foe) - hides) : least;
+  };
 }
 
 /** How near the line from the camera to the player comes to what `off` measures from (m). */

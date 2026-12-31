@@ -2672,7 +2672,15 @@ export function createGameScene({
         }
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
         trial?.light(atmosphere.moon.key, atmosphere.moon.sky, atmosphere.look.sky.daylight, dt);
-        trial?.cull(camera.camera, walkedTo, cameraInput.foe);
+        // Behind a chair someone crouched or down is hidden long before their chest would be.
+        const { entities, localEntityId } = gameStore.getState();
+        const low =
+          localEntityId !== null && entities[localEntityId]?.player?.downed
+            ? 0.8
+            : prevButtons & INPUT_BUTTON.CROUCH
+              ? 0.5
+              : 0;
+        trial?.cull(camera.camera, walkedTo, cameraInput.foe, low);
         people?.shine(atmosphere.look.sky.daylight);
         for (const dog of wilds.values())
           if (dog instanceof CrewChihuahuaView) dog.light(atmosphere.look.sky.daylight);
