@@ -15,6 +15,7 @@ import type {
   Predictor,
   ResolvedAttack,
 } from '@fch/sim';
+import { MAX_INPUT_BACKLOG } from '@fch/sim';
 import { wrapAngle } from '@fch/shared';
 import { lerpAngle } from '../characters/interpolation';
 import { headingOf } from '../characters/locomotion';
@@ -263,6 +264,18 @@ export class LocalPrediction {
   get swingAhead(): boolean {
     const c = this.current.combat;
     if (c?.attack && c.elapsed + 1 < c.attack.windup) return true;
+    return c?.buffered === 'LIGHT' || c?.buffered === 'HEAVY';
+  }
+
+  /**
+   * An attack is asked for, or the authority may not have struck yet: its wind-up, and as many
+   * ticks after it as the authority can start it late. With a backlog of commands waiting it skips
+   * the oldest and carries its press on (#460), up to `MAX_INPUT_BACKLOG` ticks after the
+   * prediction began the swing (#393).
+   */
+  get swingDue(): boolean {
+    const c = this.current.combat;
+    if (c?.attack && c.elapsed + 1 < c.attack.windup + MAX_INPUT_BACKLOG) return true;
     return c?.buffered === 'LIGHT' || c?.buffered === 'HEAVY';
   }
 

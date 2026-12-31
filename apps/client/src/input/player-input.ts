@@ -95,6 +95,14 @@ export interface PlayerInputOptions {
    */
   swingAhead?: () => boolean;
   /**
+   * Whether the authority may not have struck yet (`LocalPrediction.swingDue`): the aim-assist yaw
+   * is held until then, and let go after. The authority may start the swing a few ticks after the
+   * prediction (at a few pictures a second it skips the oldest of a backlog of commands and carries
+   * its press on, #460), and its strike must still be turned to the target (#393). Defaults to
+   * `swingAhead`.
+   */
+  swingDue?: () => boolean;
+  /**
    * The yaw to the enemy the player has just dodged round, or NaN: an attack out of that dodge goes
    * at them, wherever the view still points (#310). Asked again each command, as both still move.
    */
@@ -129,6 +137,7 @@ export class PlayerInput implements TouchSink {
   /** How far the view should follow that attack (rad), until it is asked. */
   private lean = 0;
   private readonly swingAhead: () => boolean;
+  private readonly swingDue: () => boolean;
   private readonly dodgedYaw: () => number;
   /** The stick keeps its way in the world through a dodge (#310). */
   private readonly push = new HeldPush();
@@ -173,6 +182,7 @@ export class PlayerInput implements TouchSink {
     this.target = target;
     this.meleeAssist = options.meleeAssist ?? ((look, stick) => touchMeleeAssist(look, 0, stick));
     this.swingAhead = options.swingAhead ?? (() => false);
+    this.swingDue = options.swingDue ?? this.swingAhead;
     this.dodgedYaw = options.dodgedYaw ?? (() => Number.NaN);
     this.touchLookSensitivity =
       options.touchLookSensitivity ?? (() => touchSettingsStore.getState().lookSensitivity);
@@ -410,7 +420,7 @@ export class PlayerInput implements TouchSink {
   /** Build the next input command for `tick`. */
   sample(tick: number): InputCommand {
     // A press put off to the next command, or a swing still to land, keeps its target.
-    if (this.pressed.size === 0 && !this.swingAhead()) this.assistYaw = Number.NaN;
+    if (this.pressed.size === 0 && !this.swingDue()) this.assistYaw = Number.NaN;
     let x = this.moveAxis('right', 'left', this.touchX);
     let y = this.moveAxis('forward', 'back', this.touchY);
     let buttons = 0;
