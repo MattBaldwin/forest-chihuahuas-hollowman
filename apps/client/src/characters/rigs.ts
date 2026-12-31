@@ -125,7 +125,7 @@ const PLAYER_CLIPS: CharacterRig['clips'] = {
   strafeRight: { clip: GAITS.strafeRight.name },
   backpedal: { clip: GAITS.backpedal.name },
   crouchIdle: { clip: CROUCH_STANCE.name, plantFeet: true },
-  crouchWalk: { clip: GAITS.sneak.name, enterAt: 0 },
+  crouchWalk: { clip: GAITS.sneak.name, enterAt: 0.3 },
   jump: { clip: 'Jump', once: true },
   fall: { clip: 'Jump', holdAt: 0.55 },
 };
