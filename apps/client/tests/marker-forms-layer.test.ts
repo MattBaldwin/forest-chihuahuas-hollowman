@@ -101,7 +101,6 @@ const mate = (x: number, z: number): MarkerEntry => ({
     color: '#e98b8b',
     who: 'Sparring teen',
     ring: 1,
-    whoBeyond: 1.85,
   },
 });
 
@@ -160,6 +159,10 @@ function sweep(p: (typeof PHONES)[number], make: (x: number, z: number) => Marke
       }
       const label = el.children.find((c) => c.dataset.part === 'label')!;
       if (label.style.visibility === 'hidden') wrong.push(`${where}: label hidden`);
+      // Never a nameless disc (#397, the supervisor's forms): a name beside any distance.
+      const words = (e: FakeElement): string =>
+        e.style.display === 'none' ? '' : e.textContent + e.children.map(words).join(' ');
+      if (!/[A-Za-z]/.test(words(label))) wrong.push(`${where}: nameless ${form}`);
       for (const part of [m.disc, m.label]) {
         if (
           part.left < safe.left ||

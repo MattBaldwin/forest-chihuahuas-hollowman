@@ -279,8 +279,7 @@ interface Marker {
   onThing: boolean;
   /** Below its thing, its stem rising (#397 rule 7: its label would be lost under a top card). */
   flipped: boolean;
-  /** A ring marker names `ringWho` past `whoBeyond` metres (#397), and whether it does now. */
-  whoBeyond: number;
+  /** A ring marker's name (#397), and whether it shows now. */
   ringWho: string;
   named: boolean;
   /** This frame, its name sits above its disc (set by `nameOverDisc`, written at the end). */
@@ -366,18 +365,6 @@ export interface MarkerLook {
    * disc on the body with the ring round it; `name` and `who` are not drawn, except as below.
    */
   ring?: number;
-  /**
-   * A ring marker past this many metres names its `who` (#397, the supervisor: within reach the
-   * REVIVE button names the teammate; a friend 15 m off in the grass must be found without the
-   * top row). On the edge with the distance; over the body above the disc, unless that spot is
-   * on a control, a card or another disc (it then gives way). The ground ring has no words.
-   */
-  whoBeyond?: number;
-  /**
-   * Use names this teammate now (REVIVE, or reviving them): no name on the marker, so the
-   * button and the marker never both name them (#397, the supervisor: the hand-over at 1.85 m).
-   */
-  whoHidden?: boolean;
   /** A ring marker's time is short (`URGENT_SECONDS`): the ring turns red. */
   urgent?: boolean;
 }
@@ -550,7 +537,6 @@ export class PingMarkerLayer {
           width,
           height,
           placed,
-          look.whoHidden === true,
         );
         continue;
       }
@@ -761,7 +747,6 @@ export class PingMarkerLayer {
     width: number,
     height: number,
     placed: ScreenBox[],
-    whoHidden = false,
   ): void {
     const metres = player ? groundDistance(player, ping) : -1;
     const inset = this.insets();
@@ -788,13 +773,16 @@ export class PingMarkerLayer {
       ringClearShare(camera, chest, view, [], width, height, [], oval) >=
         RING_IN_FRAME_MIN + (m.mode === 'ground' ? 0 : RING_CLEAR_HYSTERESIS);
     if (!ground) {
-      // Past it: the pin over the body or the side form, always named, with the distance.
-      this.nameRing(m, m.ringWho !== '' && !whoHidden);
+      // Otherwise by its distance (#397, the supervisor's forms): within `NEAR_M` and in the
+      // picture, NEAR (its outline when the ring will not fit, REVIVE names them); near but out
+      // of it, the side form without a distance; past it, the pin or the side form. A disc is
+      // never nameless, even while Use names them.
+      this.nameRing(m, m.ringWho !== '');
       const form = this.placeByForm(
         m,
         chest,
         BODY_TOP,
-        metres < 0 ? -1 : Math.max(Math.round(metres), GROUND_RING_M + 1),
+        metres < 0 ? -1 : Math.round(metres),
         1,
         camera,
         player,
@@ -865,7 +853,7 @@ export class PingMarkerLayer {
     m.labelHalf = m.label.offsetWidth / 2;
   }
 
-  /** A ring marker's name on (past `whoBeyond`) or off: its words and label size (DOM on change). */
+  /** A ring marker's name on or off: its words and label size (DOM on change). */
   private nameRing(m: Marker, named: boolean): void {
     if (named === m.named) return;
     m.named = named;
@@ -1011,7 +999,6 @@ export class PingMarkerLayer {
       labelHidden: false,
       onThing: false,
       flipped: false,
-      whoBeyond: Number.NaN,
       ringWho: '',
       named: false,
       nameOver: false,
@@ -1057,7 +1044,6 @@ export class PingMarkerLayer {
     // Plain text: names are sanitized by the authority and never parsed as markup. A ring marker
     // has no words on it (they are in the rows at the top).
     m.who.textContent = ring ? '' : (look.who ?? this.nameOf(ping.playerId) ?? '');
-    m.whoBeyond = ring && look.whoBeyond !== undefined ? look.whoBeyond : Number.NaN;
     m.ringWho = ring ? (look.who ?? this.nameOf(ping.playerId) ?? '') : '';
     m.named = false;
     m.root.dataset.named = 'false';
