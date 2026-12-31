@@ -27,6 +27,15 @@ export const CrewTactic = z.object({
   reveal: z.boolean().default(false),
   /** Below this share of its health it breaks off and keeps by its owner until healed above. */
   breakOffBelowHealth: z.number().min(0).max(1).default(0),
+  /**
+   * It supports, its owner leads (#465): it goes in only once its owner has struck the foe or been
+   * struck by it, the foe strikes its owner or it, or the foe has stood within `standOff` of its
+   * owner this many seconds. Until then it stands off, `standOff` metres from the foe, facing it.
+   * 0: it goes in at once.
+   */
+  holdBackSeconds: z.number().min(0).max(10).default(1.5),
+  /** How far from a foe it holds back, metres; and how near its owner a foe starts the clock. */
+  standOff: z.number().min(1).max(6).default(2.5),
 });
 export type CrewTactic = z.infer<typeof CrewTactic>;
 
@@ -197,6 +206,11 @@ export const ChihuahuaEncounters = z.object({
            */
           placeBackDistance: z.number().positive().max(200).default(30),
           placeBackSeconds: z.number().positive().max(60).default(6),
+          /**
+           * A crew member's blows do this share of the same chihuahua's wild ones (#465: the crew
+           * supports, its owner finishes). Agent's choice for the balance pass.
+           */
+          damageShare: z.number().min(0.1).max(2).default(1),
           /**
            * How each role fights (#465): its tactic as data, never a content-ID case. Every
            * value is agent's choice for the balance pass.

@@ -26,9 +26,22 @@ export const follow: AiState = {
     }
     const foe = crewTarget(b, v);
     if (foe !== null) {
+      b.face = null;
       b.target = foe;
       return 'CHASE';
     }
+    // Its owner leads (#465): it stands off from a foe, facing it, alert, until it may go in.
+    const watch = crewHeld(b, v);
+    const watchAt = watch === null ? null : v.position(watch);
+    if (watchAt) {
+      const spot = standOffFrom(b, v, me, watchAt);
+      b.face = { x: watchAt.x, z: watchAt.z };
+      if (Math.hypot(spot.x - me.x, spot.z - me.z) <= v.config.arriveDistance)
+        goTo(b, null, 'STOP');
+      else goTo(b, spot, 'RUN');
+      return undefined;
+    }
+    b.face = null;
     const gap = Math.hypot(lead.x - me.x, lead.z - me.z);
     const place = offFire(placeBy(lead, v.yaw(b.leader as number), f), b, v, lead, f.slot);
     const toPlace = Math.hypot(place.x - me.x, place.z - me.z);
@@ -158,34 +171,105 @@ export function placeBy(
 }
 
 /**
- * The foe a crew member's role has it take on now (#465), or null. Only within its role's
- * `engageRadius` of its leader, never a wild chihuahua, and nothing while it is below its role's
- * `breakOffBelowHealth`. `ATTACKERS` (a `WARDEN`): only foes going for its leader. `THREATS`: those,
- * and any foe it is alert to. Of those, the nearest to it, or the most hurt (`prefer`).
+ * The foe its role takes on now (#465), or null: of those near its owner it may fight (its owner's
+ * attackers, and for `THREATS` any it perceives), the nearest or the most hurt, of those it is free
+ * to fight (`crewHeld` keeps the rest).
  */
 export function crewTarget(b: Brain, v: AiView): number | null {
+  return crewFoes(b, v).fight;
+}
+
+/** The foe it holds back from now (#465: its owner leads), or null. */
+export function crewHeld(b: Brain, v: AiView): number | null {
+  return crewFoes(b, v).held;
+}
+
+function crewFoes(b: Brain, v: AiView): { fight: number | null; held: number | null } {
+  const none = { fight: null, held: null };
   const f = b.follow;
-  if (!f || b.leader === null) return null;
+  if (!f || b.leader === null) return none;
   const t = f.tactic;
-  if (t.breakOffBelowHealth > 0 && v.healthShare(b.eid) < t.breakOffBelowHealth) return null;
+  if (t.breakOffBelowHealth > 0 && v.healthShare(b.eid) < t.breakOffBelowHealth) return none;
   const foes = new Set<number>(v.attackersOf(b.leader));
   if (t.engage === 'THREATS') {
     for (const [eid, a] of b.awareness) if (a >= v.config.alertAwareness) foes.add(eid);
   }
   const me = v.position(b.eid);
-  if (!me) return null;
-  let best: number | null = null;
-  let bestScore = Number.POSITIVE_INFINITY;
+  const lead = v.position(b.leader);
+  if (!me || !lead) return none;
+  // What it remembers of foes that are gone goes with them.
+  for (const eid of b.joined) if (!v.targetable(eid)) b.joined.delete(eid);
+  for (const eid of b.nearOwnerSince.keys()) if (!foes.has(eid)) b.nearOwnerSince.delete(eid);
+  let fight: number | null = null;
+  let held: number | null = null;
+  let fightScore = Number.POSITIVE_INFINITY;
+  let heldScore = Number.POSITIVE_INFINITY;
   for (const eid of [...foes].sort((x, y) => x - y)) {
     if (!v.isThreat(b, eid) || !v.targetable(eid)) continue;
     const at = v.position(eid);
     if (!withinLeash(b, at) || !at) continue;
     const score =
       t.prefer === 'WEAKEST' ? v.healthShare(eid) : Math.hypot(at.x - me.x, at.z - me.z);
-    if (score < bestScore) {
-      best = eid;
-      bestScore = score;
+    if (free(b, v, eid, at, lead)) {
+      if (score < fightScore) {
+        fight = eid;
+        fightScore = score;
+      }
+    } else if (score < heldScore) {
+      held = eid;
+      heldScore = score;
     }
   }
-  return best;
+  return { fight, held: fight === null ? held : null };
+}
+
+/** Whether it may go in on `foe` (#465): see `holdBackSeconds`. */
+function free(
+  b: Brain,
+  v: AiView,
+  foe: number,
+  at: { x: number; z: number },
+  lead: { x: number; z: number },
+): boolean {
+  const t = b.follow!.tactic;
+  if (t.holdBackSeconds <= 0 || b.joined.has(foe)) return true;
+  if (v.strikingAt?.(foe, b.leader as number) || v.strikingAt?.(foe, b.eid)) {
+    b.joined.add(foe);
+    return true;
+  }
+  if (Math.hypot(at.x - lead.x, at.z - lead.z) > t.standOff) {
+    b.nearOwnerSince.delete(foe);
+    return false;
+  }
+  const since = b.nearOwnerSince.get(foe) ?? v.tick;
+  b.nearOwnerSince.set(foe, since);
+  if (v.tick - since >= v.ticks(t.holdBackSeconds)) {
+    b.joined.add(foe);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Where it holds back from `foe`: `standOff` from it, on its own side, and never on the fire's
+ * stones.
+ */
+function standOffFrom(
+  b: Brain,
+  v: AiView,
+  me: { x: number; z: number },
+  foe: { x: number; z: number },
+): { x: number; z: number } {
+  const d = b.follow!.tactic.standOff;
+  let dx = me.x - foe.x;
+  let dz = me.z - foe.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-3) {
+    dx = 1;
+    dz = 0;
+  } else {
+    dx /= len;
+    dz /= len;
+  }
+  return offFire({ x: foe.x + dx * d, z: foe.z + dz * d }, b, v);
 }

@@ -201,6 +201,10 @@ export interface Brain {
   follow: CrewFollow | null;
   /** A crew member taunting it (#465: a `GUARDIAN` near it): it goes for that one first. */
   tauntedBy: number | null;
+  /** A crew member's foes it is free to fight (#465): its owner's fight, or its own, has begun. */
+  joined: Set<number>;
+  /** A crew member's: since which tick each foe has stood within its `standOff` of its owner. */
+  nearOwnerSince: Map<number, number>;
 }
 
 /** How near a crew member keeps to its leader (the preset's `crew.inWorld`), metres. */
@@ -302,6 +306,8 @@ export interface AiView {
   depart(b: Brain): void;
   /** The camp fire's ring of stones, lit or not (#465: the crew keeps off it), or null. */
   fireRing?(): { x: number; z: number; radius: number } | null;
+  /** Whether `foe` is winding up or striking an attack at `target` (#465), or has just begun one. */
+  strikingAt?(foe: number, target: number): boolean;
   /** Foes going for `eid` (#465): those chasing or striking it, by id. */
   attackersOf(eid: number): readonly number[];
   /** Whether `b` may take `eid` on at all: of another side, and not one enemies leave be. */

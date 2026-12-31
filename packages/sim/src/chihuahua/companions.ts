@@ -164,12 +164,20 @@ export function spawnSpot(
  * on the players' side (`faction`), never running for its life, a hunter (not a guarded one), and a
  * body the enemies may go for.
  */
-export function memberBody(template: EnemyDef, type: ChihuahuaDef, faction: string): EnemyDef {
+export function memberBody(
+  template: EnemyDef,
+  type: ChihuahuaDef,
+  faction: string,
+  damageShare = 1,
+): EnemyDef {
   const body = wildBody(template, type, 0);
+  const damage = body.stats.DAMAGE;
   // It fights for its owner, not only when provoked (a wild one is GUARDED): what it takes on, its
   // role decides (FOLLOW, `crewTarget`).
   return {
     ...body,
+    // Its blows: `damageShare` of a wild one's (#465).
+    stats: damage === undefined ? body.stats : { ...body.stats, DAMAGE: damage * damageShare },
     faction,
     ai: { ...body.ai, temperament: 'HUNTER', ignoredByEnemies: false },
   };

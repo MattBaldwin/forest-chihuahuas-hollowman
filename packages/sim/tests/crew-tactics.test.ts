@@ -21,14 +21,32 @@ interface Foe {
   ignored?: boolean;
 }
 
+/** How the fight stands for the hold-back rule: see `pick`. */
+interface Fight {
+  /** Foes its owner's fight, or its own, has begun with. */
+  joined?: number[];
+  /** Foe → whom it is striking now. */
+  striking?: Record<number, number>;
+  /** Foe → since which tick it stands near the owner. */
+  nearSince?: Record<number, number>;
+  tick?: number;
+}
+
+/**
+ * The foe `crewTarget` picks. The role rules are tried alone, with no holding back
+ * (`holdBackSeconds` 0) unless a test gives one; `fight` is how the hold-back sees things.
+ */
 function pick(
   tactic: Partial<CrewTactic>,
   foes: Record<number, Foe>,
   aware: Record<number, number> = {},
   own: { health?: number } = {},
+  fight: Fight = {},
 ): number | null {
-  const t = CrewTactic.parse(tactic);
+  const t = CrewTactic.parse({ holdBackSeconds: 0, ...tactic });
   const b = {
+    joined: new Set(fight.joined ?? []),
+    nearOwnerSince: new Map(Object.entries(fight.nearSince ?? {}).map(([k, v]) => [Number(k), v])),
     eid: 1,
     leader: 2,
     home: { x: 0, z: 0 },
@@ -39,7 +57,9 @@ function pick(
   const at = (eid: number) =>
     eid === 1 || eid === 2 ? { x: 0, y: 0, z: 0 } : foes[eid] ? { ...foes[eid]!, y: 0 } : null;
   const v = {
-    tick: 0,
+    tick: fight.tick ?? 0,
+    ticks: (seconds: number) => Math.round(seconds * 20),
+    strikingAt: (foe: number, target: number) => fight.striking?.[foe] === target,
     config: DEFAULT_AI,
     position: at,
     targetable: (eid: number) => at(eid) !== null,
@@ -110,5 +130,27 @@ describe('crew tactics (#465)', () => {
     expect(roles.WARDEN.engage).toBe('ATTACKERS');
     expect(roles.STRIKER.prefer).toBe('WEAKEST');
     expect(roles.KEEPER.breakOffBelowHealth).toBeGreaterThan(0);
+  });
+
+  it('holds back (#465: its owner leads) until its owner struck or was struck, a foe strikes, or a foe stood by its owner long enough', () => {
+    const hold = { holdBackSeconds: 1.5, standOff: 2.5 };
+    const near = { 10: { x: 2, z: 0, after: 2 } };
+    // Going for its owner, but nobody has struck yet: it holds back.
+    expect(pick(hold, near)).toBeNull();
+    // Its owner struck it, or was struck by it (the runtime records that as joined).
+    expect(pick(hold, near, {}, {}, { joined: [10] })).toBe(10);
+    // It is striking its owner, or the member itself.
+    expect(pick(hold, near, {}, {}, { striking: { 10: 2 } })).toBe(10);
+    expect(pick(hold, near, {}, {}, { striking: { 10: 1 } })).toBe(10);
+    // Striking someone else does not count.
+    expect(pick(hold, near, {}, {}, { striking: { 10: 7 } })).toBeNull();
+    // By its owner (within standOff) for holdBackSeconds: 30 ticks at 20 a second.
+    expect(pick(hold, near, {}, {}, { nearSince: { 10: 0 }, tick: 29 })).toBeNull();
+    expect(pick(hold, near, {}, {}, { nearSince: { 10: 0 }, tick: 30 })).toBe(10);
+    // Further than standOff from its owner the clock does not run.
+    const far = { 10: { x: 4, z: 0, after: 2 } };
+    expect(pick(hold, far, {}, {}, { nearSince: { 10: 0 }, tick: 100 })).toBeNull();
+    // 0: in at once, as the role rules alone.
+    expect(pick({ holdBackSeconds: 0 }, near)).toBe(10);
   });
 });

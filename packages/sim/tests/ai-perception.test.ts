@@ -100,6 +100,8 @@ function brain(d: EnemyDef): Brain {
     leader: null,
     follow: null,
     tauntedBy: null,
+    joined: new Set(),
+    nearOwnerSince: new Map(),
   };
 }
 
