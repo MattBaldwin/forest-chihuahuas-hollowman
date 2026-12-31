@@ -39,10 +39,13 @@ interface Frame {
   controls: { id: string; box: Rect }[];
 }
 
-/** A second of frames: the disc's drawn box, where it is, and every shown control's box. */
-async function frames(page: Page) {
+/**
+ * `count` frames (60 by default, a second on a phone): the disc's drawn box, where it is, and
+ * every shown control's box.
+ */
+async function frames(page: Page, count = 60) {
   return page.evaluate(
-    () =>
+    (n) =>
       new Promise<Frame[]>((done) => {
         const box = (r: DOMRect) => ({
           left: r.left,
@@ -98,13 +101,17 @@ async function frames(page: Page) {
                 box: box(el.getBoundingClientRect()),
               })),
           });
-          if (out.length >= 60) done(out);
+          if (out.length >= n) done(out);
           else requestAnimationFrame(step);
         };
         requestAnimationFrame(step);
       }),
+    count,
   );
 }
+
+/** Frames sampled at each step of the turn (CHECK 4: a third of the second it took). */
+const TURN_FRAMES = 20;
 
 const overlap = (a: Rect, b: Rect) =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -153,6 +160,8 @@ for (const [name, device] of [
       let edges = 0;
       let covering = 0;
       let outlines = 0;
+      // #397, the supervisor: each stem counted by its length (see the walk-away test below).
+      const stems = { upTo150: 0, upTo300: 0, longest: 0 };
       // About 0.0075 rad a point: 8 strokes turn well past half a circle.
       for (let turn = 0; turn <= 8; turn++) {
         if (turn > 0) {
@@ -161,7 +170,10 @@ for (const [name, device] of [
           await touch(cdp, 'touchEnd', 0, 0);
         }
         await page.waitForTimeout(250);
-        for (const [i, f] of (await frames(page)).entries()) {
+        // CHECK 4 (the supervisor): 20 frames a turn, not 60. On a software renderer a frame
+        // takes about 0.3 s, and 9 turns of 60 ran past the 240 s limit; 20 still span the
+        // disc's 150 ms ease many times over.
+        for (const [i, f] of (await frames(page, TURN_FRAMES)).entries()) {
           if (f.mode === 'ground') {
             // Close by: the ring on the ground, and no disc or arrow at all.
             grounds++;
@@ -179,7 +191,8 @@ for (const [name, device] of [
           expect(f.disc.right, `${where} inside the right edge`).toBeLessThanOrEqual(vp.width);
           expect(f.disc.bottom, `${where} inside the bottom`).toBeLessThanOrEqual(vp.height);
           expect(f.disc.right - f.disc.left, `${where} about 44 pt`).toBeCloseTo(44, 0);
-          expect(f.words, `${where} carries no words`).toBe('');
+          // #397, the supervisor's forms: over the body or at the side, always named, with the distance.
+          expect(f.words, `${where} names them with the distance`).toMatch(/Sparring teen\s*\d+ m/);
           expect(f.rows, `${where} one row at the top`).toHaveLength(1);
           expect(f.rows[0], `${where} the row`).toMatch(/Sparring teen\s*\d+:\d\d\s*\d+ m/);
           if (f.edge) {
@@ -196,6 +209,12 @@ for (const [name, device] of [
               f.stem,
               `${where} a stem over the body, and 120 px more at most`,
             ).toBeLessThanOrEqual(300);
+            if (f.stem <= 150.5) stems.upTo150++;
+            else {
+              stems.upTo300++;
+              note(`${where}: a ${f.stem.toFixed(1)} px stem`);
+            }
+            stems.longest = Math.max(stems.longest, f.stem);
             const on = f.controls.find((c) => overlap(f.disc!, c.box));
             covering = on ? covering + 1 : 0;
             expect(covering, `${where} not left on ${on?.id}`).toBeLessThan(12);
@@ -205,9 +224,12 @@ for (const [name, device] of [
       note(
         `${name}: ${grounds} ground frames (${outlines} lit outline), ${seen} with the disc, ${edges} on the edge`,
       );
+      note(
+        `${name}: stems ≤150 px ${stems.upTo150}, 150-300 px ${stems.upTo300}; longest ${stems.longest.toFixed(1)} px`,
+      );
       // The teen goes down at the player's feet: the ground ring while their body is in view.
-      expect(grounds, 'the ground ring was drawn').toBeGreaterThan(30);
-      expect(grounds + seen, 'the marker was drawn').toBeGreaterThan(60);
+      expect(grounds, 'the ground ring was drawn').toBeGreaterThan(10);
+      expect(grounds + seen, 'the marker was drawn').toBeGreaterThan(20);
       // Upright, the teen at the player's feet never leaves a tall view, so the edge is not
       // reached every run; sideways it is (and its placement is unit-tested in comms.test.tsx).
     } finally {
@@ -234,7 +256,8 @@ for (const [name, device] of [
       const stick = (await page.getByTestId('touch-stick').boundingBox())!;
       const sx = stick.x + stick.width / 2;
       const sy = stick.y + stick.height / 2;
-      // Back away from the teen (the stick pulled down), the camera behind the player.
+      // Back away from the teen (the stick pulled down, and a little left so the body, drawn
+      // straight ahead, is not hidden behind the player: #397 point A), the camera behind.
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
         touchPoints: [{ x: sx, y: sy, id: 1 }],
@@ -242,9 +265,14 @@ for (const [name, device] of [
       for (let i = 1; i <= 6; i++)
         await cdp.send('Input.dispatchTouchEvent', {
           type: 'touchMove',
-          touchPoints: [{ x: sx, y: sy + (22 * i) / 6, id: 1 }],
+          touchPoints: [{ x: sx - (11 * i) / 6, y: sy + (22 * i) / 6, id: 1 }],
         });
       const seen = { foot: 0, behind: 0, far: 0 };
+      // #397, the supervisor: a stem over 150 px reads as a line across the picture. Each stem
+      // drawn is counted by its length: up to 150 px, the ordinary case; up to 300 only where no
+      // nearer spot is clear; longer, never.
+      const stems = { upTo150: 0, upTo300: 0, longer: 0, longest: 0 };
+      let worst = 0;
       const t0 = Date.now();
       while (Date.now() - t0 < 20_000) {
         const f = await page.evaluate(() => {
@@ -263,7 +291,10 @@ for (const [name, device] of [
                 };
               };
             };
-            __FCH_COMBAT__: { onScreen(id: number): [number, number] | null };
+            __FCH_COMBAT__: {
+              onScreen(id: number): [number, number] | null;
+              downedProbe(id: number): { chest: [number, number] | null } | null;
+            };
           };
           const s = w.__FCH__.game.getState();
           const me = s.entities[s.localEntityId]?.transform;
@@ -279,11 +310,13 @@ for (const [name, device] of [
                 ? Math.hypot(me.x - teen[1].transform.x, me.z - teen[1].transform.z)
                 : -1,
             hips: teen ? w.__FCH_COMBAT__.onScreen(+teen[0]) : null,
+            chest: teen ? (w.__FCH_COMBAT__.downedProbe(+teen[0])?.chest ?? null) : null,
             mode: m?.dataset.mode ?? '',
             edge: m?.dataset.edge === 'true',
             behind: m?.dataset.behind === 'true',
             foot:
               r && r.height > 0 ? ([(r.left + r.right) / 2, r.bottom] as [number, number]) : null,
+            stem: r ? r.height : 0,
           };
         });
         if (f.metres >= 7) seen.far++;
@@ -292,16 +325,45 @@ for (const [name, device] of [
           expect(f.edge, 'hidden behind the player: the arrow, with no stem').toBe(true);
         } else if (f.mode === 'stem' && f.foot && f.hips) {
           seen.foot++;
-          const off = Math.hypot(f.foot[0] - f.hips[0], f.foot[1] - f.hips[1]);
-          expect(off, `${f.metres.toFixed(1)} m: foot ${f.foot}, body ${f.hips}`).toBeLessThan(40);
+          if (f.stem <= 150.5) stems.upTo150++;
+          else if (f.stem <= 300) stems.upTo300++;
+          else stems.longer++;
+          stems.longest = Math.max(stems.longest, f.stem);
+          // At the body as drawn (#397 point A: the dot lay by the knee, 0.7 m from the chest; the
+          // forms put it just above the body, never on it): within 30 px of the line from the hips
+          // bone to the chest bone, drawn this frame.
+          const [h, c] = [f.hips, f.chest ?? f.hips];
+          const [vx, vy] = [c[0] - h[0], c[1] - h[1]];
+          const k = Math.max(
+            0,
+            Math.min(
+              1,
+              ((f.foot[0] - h[0]) * vx + (f.foot[1] - h[1]) * vy) / (vx * vx + vy * vy || 1),
+            ),
+          );
+          const off = Math.hypot(f.foot[0] - h[0] - k * vx, f.foot[1] - h[1] - k * vy);
+          worst = Math.max(worst, off);
+          expect(
+            off,
+            `${f.metres.toFixed(1)} m: foot ${f.foot}, hips ${f.hips}, chest ${f.chest}`,
+          ).toBeLessThan(30);
         }
         if (seen.far > 10) break;
         await page.waitForTimeout(50);
       }
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      note(`${name}: ${seen.foot} feet on the body, ${seen.behind} beside the player`);
+      note(
+        `${name}: ${seen.foot} feet on the body (at most ${worst.toFixed(1)} px off hips to chest), ${seen.behind} beside the player`,
+      );
+      note(
+        `${name}: stems ≤150 px ${stems.upTo150}, 150-300 px ${stems.upTo300}, over 300 px ${stems.longer}; longest ${stems.longest.toFixed(1)} px`,
+      );
+      expect(stems.longer, 'no stem over 300 px').toBe(0);
       expect(seen.far, 'walked to 7 m').toBeGreaterThan(10);
-      expect(seen.foot + seen.behind, 'the stem form was drawn').toBeGreaterThan(10);
+      // Fewer since #397 point A: the stem stands on the drawn chest, which backing away keeps
+      // nearer the line behind the player than the sim's point (13 and 4 feet before; 2 to 3
+      // upright and 15 to 18 sideways after, on the join). Each one drawn is checked above.
+      expect(seen.foot + seen.behind, 'the stem form was drawn').toBeGreaterThan(0);
     } finally {
       await context.close();
     }

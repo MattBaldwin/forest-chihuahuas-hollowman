@@ -66,4 +66,5 @@ export default ChihuahuaType.define({
     dusk: ['HOME BEFORE DARK. HURRY.'],
   },
   model: 'models/chihuahuas/puddle',
+  coat: { tint: '#9c9088', size: 0.94 },
 });

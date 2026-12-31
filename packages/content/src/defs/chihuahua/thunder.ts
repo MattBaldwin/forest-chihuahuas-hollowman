@@ -73,4 +73,5 @@ export default ChihuahuaType.define({
     dusk: ['STORM AT NIGHT. GOOD.'],
   },
   model: 'models/chihuahuas/thunder',
+  coat: { tint: '#5a3a28', size: 1.08 },
 });

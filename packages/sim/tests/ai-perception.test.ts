@@ -97,6 +97,13 @@ function brain(d: EnemyDef): Brain {
     diveReadyAt: 0,
     diveUntil: 0,
     struck: false,
+    leader: null,
+    follow: null,
+    tauntedBy: null,
+    joined: new Set(),
+    struckBy: new Set(),
+    tauntSince: new Map(),
+    nearOwnerSince: new Map(),
   };
 }
 

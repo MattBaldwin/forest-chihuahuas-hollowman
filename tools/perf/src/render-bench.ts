@@ -7,7 +7,8 @@
  *   speed, so they are gated; frame times are not.
  * - first-playable bytes: every response the page loads until the game's first frame (single
  *   player, no server), gzipped as a static host would serve it.
- * - the 60 s benchmark path (`?bench=1`), archived for its CPU-side numbers.
+ * - the 60 s benchmark path (`?bench=1`), archived for its CPU-side numbers; its uploads are gated,
+ *   flown twice: as the software renderer, and with a phone's GPU name (warm-up on, #444).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
@@ -37,7 +38,12 @@ export interface RenderBenchResult {
   views: Record<QualityLevel, BenchResult>;
   firstPlayable: LoadedBytes;
   path: BenchResult | null;
+  /** The same path with a phone's GPU name: the warm-up runs, as on every phone (#444). */
+  pathPhone: BenchResult | null;
 }
+
+/** A phone's GPU, as WebGL names it (renderer and vendor, masked and unmasked). */
+export const PHONE_GPU = { renderer: 'Apple GPU', vendor: 'Apple Inc.' } as const;
 
 /** Start `vite preview` for a built folder and wait until it answers. */
 export async function startPreview(
@@ -100,11 +106,27 @@ async function waitForBench(page: Page, timeoutMs: number, onRunning?: () => voi
   }
 }
 
-async function newPage(browser: Browser): Promise<Page> {
+export async function newPage(browser: Browser, opts: { phoneGpu?: boolean } = {}): Promise<Page> {
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
   // A browser that has already confirmed 18+ (apps/client state/age-confirmation.ts), so the
   // benchmark starts with no input. A first visit shows the warning first (bible NN8).
   await context.addInitScript(() => localStorage.setItem('fch.age-confirmed.v1', 'true'));
+  // WebGL names a phone's GPU instead of SwiftShader, so the game takes a phone's path: it runs
+  // the shader warm-up, which it skips on a software renderer (`isSoftwareRenderer`). Drawing is
+  // still SwiftShader's; only the name changes (#339's method).
+  if (opts.phoneGpu) {
+    await context.addInitScript((gpu: { renderer: string; vendor: string }) => {
+      for (const C of [WebGLRenderingContext, WebGL2RenderingContext]) {
+        const get = C.prototype.getParameter;
+        C.prototype.getParameter = function (this: WebGLRenderingContext, p: number) {
+          // UNMASKED_RENDERER_WEBGL, RENDERER; UNMASKED_VENDOR_WEBGL, VENDOR.
+          if (p === 0x9246 || p === 0x1f01) return gpu.renderer;
+          if (p === 0x9245 || p === 0x1f00) return gpu.vendor;
+          return get.call(this, p) as unknown;
+        } as typeof get;
+      }
+    }, PHONE_GPU);
+  }
   const page = await context.newPage();
   page.on('pageerror', (e) => console.error(`[page] ${e.message}`));
   return page;
@@ -172,15 +194,22 @@ export async function runRenderBench(opts: {
       views[level] = await runViews(browser, opts.url, level, counted);
     }
     let path: BenchResult | null = null;
+    let pathPhone: BenchResult | null = null;
     if (opts.path) {
+      const fly = async (phoneGpu: boolean) => {
+        const page = await newPage(browser, { phoneGpu });
+        // Fixed steps: the worst frame's uploads must not depend on the machine's speed (#439).
+        await page.goto(`${opts.url}?bench=1&quality=medium&benchStep=${PATH_STEP_S}`);
+        const result = await waitForBench(page, 300_000);
+        await page.context().close();
+        return result;
+      };
       log('render: 60 s benchmark path (MEDIUM)…');
-      const page = await newPage(browser);
-      // Fixed steps: the worst frame's uploads must not depend on the machine's speed (#439).
-      await page.goto(`${opts.url}?bench=1&quality=medium&benchStep=${PATH_STEP_S}`);
-      path = await waitForBench(page, 300_000);
-      await page.context().close();
+      path = await fly(false);
+      log("render: 60 s benchmark path (MEDIUM), phone's GPU name (warm-up on)…");
+      pathPhone = await fly(true);
     }
-    return { views, firstPlayable, path };
+    return { views, firstPlayable, path, pathPhone };
   } finally {
     await browser.close();
   }

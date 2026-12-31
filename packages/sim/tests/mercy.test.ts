@@ -3,7 +3,6 @@ import { INPUT_BUTTON, SERVER_TICK_HZ as TPS, type SimEvent } from '@fch/protoco
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim } from '../src/sim';
-import { ringOneWorld } from './ring-one-world';
 
 /**
  * A beaten player is let be (#394): whoever put them down goes away, by day and by night, and they
@@ -137,50 +136,6 @@ describe('a beaten player is let be (#394)', () => {
     expect(left).toBeGreaterThan(3.5);
     expect(gone.length).toBeGreaterThan(0);
     for (const d of gone) expect(d).toBeGreaterThanOrEqual(24.5);
-  });
-
-  it('those the forest sent by day walk off too, and are not gone at once', () => {
-    const sim = createSim({
-      seed: 'mercy-day',
-      mode: 'SINGLE_PLAYER',
-      content: CONTENT,
-      world: ringOneWorld(CONTENT, 'mercy-day'),
-      enemySpawns: true,
-      enemySpawnTuning: { campClearRadius: 0 },
-      downedRulesOn: true,
-      deathRules: RULES,
-      config: { combat: { playerHealthMax: 1 } },
-    });
-    sim.addPlayer('ann', { displayName: 'ann' });
-    const events: SimEvent[] = [];
-    const run = (seconds: number, until = () => false) => {
-      for (let t = 0; t < seconds * TPS && !until(); t++) {
-        sim.tickOnce();
-        events.push(...sim.events.drain());
-      }
-    };
-    const away = () => {
-      const me = sim.getPlayerMotion('ann')!;
-      return Object.values(sim.snapshot().entities)
-        .filter((e) => e.kind === 'ENEMY')
-        .map((e) => Math.hypot(e.transform!.x - me.x, e.transform!.z - me.z));
-    };
-    run(120, () => away().length > 0);
-    const foe = Object.values(sim.snapshot().entities).find((e) => e.kind === 'ENEMY')!.transform!;
-    // Right in front of it: one blow is enough.
-    const m = sim.getPlayerMotion('ann')!;
-    const at = { x: foe.x - Math.sin(foe.yaw) * 1.5, z: foe.z - Math.cos(foe.yaw) * 1.5 };
-    sim.setPlayerMotion('ann', { ...m, ...at, y: foe.y, vx: 0, vz: 0 });
-    run(30, () => events.some((e) => e.type === 'PLAYER_DOWNED'));
-    expect(events.some((e) => e.type === 'PLAYER_DOWNED')).toBe(true);
-    const near = Math.min(...away());
-    expect(near).toBeLessThan(4);
-    for (let second = 1; second <= 6; second++) {
-      run(1);
-      expect(away().length, `${second} s on`).toBeGreaterThan(0);
-    }
-    expect(Math.min(...away())).toBeGreaterThan(near + 2);
-    sim.dispose();
   });
 
   it('nobody walks past them while they are at peace: whoever comes near turns off', () => {

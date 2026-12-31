@@ -1,0 +1,248 @@
+/**
+ * Where a world marker goes: three forms and nothing else (#397, the supervisor's simplification
+ * of the marker layer after the blind round of 68862be3). Pure: screen boxes in, a placement out.
+ *
+ * - `pin` (FORM 1): the thing is in the free picture (in front of the camera, inside the safe
+ *   area, under no card or control) and farther than `NEAR_M`. The disc stands over it with a
+ *   short stem and its label above. Where that spot is taken: the disc beside or below it, the
+ *   stem never longer than `STEM_MAX`, first clear spot wins. The stem's dot sits just above the
+ *   thing (just below it, for the spot below), never on it. With no clear spot, the side form.
+ * - `side` (FORM 2): the thing is not in the free picture (outside, behind, under a card or a
+ *   control). The disc at the left or right side of the free picture, its arrow outward, ALWAYS
+ *   with its label. With no room for the label there, the disc moves inwards until it fits. Never
+ *   at the bottom centre, never without its label.
+ * - `near`: `NEAR_M` or nearer with the thing in the picture: no disc (the scene rings the thing
+ *   on the ground, or lights a body's outline, and the Use button names it). Near but outside the
+ *   picture: the side form, its label without the distance (`noDistance`).
+ */
+
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** Things nearer than this, metres, take the near form (ground ring or outline, no disc). */
+export const NEAR_M = 3;
+/** The stem over the thing, from the disc's rim to the dot, CSS px: preferred, then the rest. */
+export const STEM_ABOVE = [28, 40, 48, 18] as const;
+/** No stem is ever longer than this, CSS px (the supervisor: never a long line). */
+export const STEM_MAX = 48;
+/** The dot sits this far above the thing's top (or below its foot, for the spot below), CSS px. */
+export const DOT_GAP = 6;
+/** Between the disc and its label, CSS px. */
+export const LABEL_GAP = 6;
+/** Kept round every part against cards, controls and other markers, CSS px. */
+export const CLEAR_GAP = 6;
+/** Kept inside the safe area, CSS px. */
+export const FRAME_MARGIN = 8;
+/** A side disc's centre from the free picture's side, CSS px, before it moves inwards. */
+export const SIDE_IN = 30;
+/** How far a side disc may move inwards at most, as a share of the free picture's width. */
+export const SIDE_INWARD_MAX = 0.42;
+/** A side arrow points at most this far (radians) off straight out of its side. */
+export const SIDE_ARROW_TILT = Math.PI / 3;
+
+export interface FormInput {
+  width: number;
+  height: number;
+  /** The safe area's insets. */
+  insets: { top: number; right: number; bottom: number; left: number };
+  /** Distance, metres; negative when unknown (never near). */
+  metres: number;
+  /** Behind the camera: never in the picture. */
+  behind: boolean;
+  /** The thing's top on screen (mirrored when behind), and its ground point. */
+  top: Point;
+  foot: Point;
+  /** The disc's radius as drawn, and the label's size as drawn, CSS px. */
+  disc: number;
+  label: { w: number; h: number };
+  /** Touch controls and HUD cards: the free picture is the safe area without them. */
+  controls: readonly Box[];
+  cards: readonly Box[];
+  /** Other things to keep off (markers placed before this one, the local player). */
+  others: readonly Box[];
+}
+
+export type Form =
+  | { kind: 'near' }
+  | {
+      kind: 'pin';
+      /** Where the disc stands relative to its thing. */
+      spot: 'above' | 'right' | 'left' | 'below';
+      disc: Point;
+      dot: Point;
+      /** The label's box. */
+      label: Box;
+    }
+  | {
+      kind: 'side';
+      edge: 'left' | 'right';
+      disc: Point;
+      label: Box;
+      /** The arrow's angle, radians (0 points right, y down). */
+      angle: number;
+      /** Near but outside the picture: the label without the distance. */
+      noDistance: boolean;
+    };
+
+const grow = (b: Box, g: number): Box => ({
+  left: b.left - g,
+  top: b.top - g,
+  right: b.right + g,
+  bottom: b.bottom + g,
+});
+
+const hits = (a: Box, b: Box): boolean =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+const pointIn = (p: Point, b: Box): boolean =>
+  p.x > b.left && p.x < b.right && p.y > b.top && p.y < b.bottom;
+
+const discBox = (p: Point, r: number): Box => ({
+  left: p.x - r,
+  right: p.x + r,
+  top: p.y - r,
+  bottom: p.y + r,
+});
+
+/** The safe area. */
+export function frameOf(i: FormInput): Box {
+  return {
+    left: i.insets.left,
+    top: i.insets.top,
+    right: i.width - i.insets.right,
+    bottom: i.height - i.insets.bottom,
+  };
+}
+
+/** Whether the thing (its top and its foot) is in the free picture. */
+export function inFreePicture(i: FormInput): boolean {
+  if (i.behind) return false;
+  const f = frameOf(i);
+  const blocks = [...i.controls, ...i.cards].map((b) => grow(b, CLEAR_GAP));
+  return [i.top, i.foot].every((p) => pointIn(p, f) && !blocks.some((b) => pointIn(p, b)));
+}
+
+/** Whether the parts are whole inside the frame's margin and clear of everything to keep off. */
+function clear(i: FormInput, parts: readonly Box[]): boolean {
+  const f = grow(frameOf(i), -FRAME_MARGIN);
+  const keep = [...i.controls, ...i.cards, ...i.others];
+  return parts.every(
+    (p) =>
+      p.left >= f.left &&
+      p.right <= f.right &&
+      p.top >= f.top &&
+      p.bottom <= f.bottom &&
+      !keep.some((k) => hits(grow(p, CLEAR_GAP), k)),
+  );
+}
+
+/** A label box centred on `x`, slid to stay whole inside the frame's margin. */
+function labelAt(i: FormInput, x: number, top: number): Box {
+  const f = grow(frameOf(i), -FRAME_MARGIN);
+  const w = i.label.w;
+  const left = Math.max(f.left, Math.min(x - w / 2, f.right - w));
+  return { left, right: left + w, top, bottom: top + i.label.h };
+}
+
+/** FORM 1: the first clear spot over, beside or below the thing; null when none is. */
+export function pinForm(i: FormInput): Extract<Form, { kind: 'pin' }> | null {
+  const r = i.disc;
+  const dot = { x: i.top.x, y: i.top.y - DOT_GAP };
+  const tries: Extract<Form, { kind: 'pin' }>[] = [];
+  for (const stem of STEM_ABOVE) {
+    const disc = { x: dot.x, y: dot.y - stem - r };
+    const top = disc.y - r - LABEL_GAP - i.label.h;
+    tries.push({ kind: 'pin', spot: 'above', disc, dot, label: labelAt(i, disc.x, top) });
+  }
+  // Beside, level with the dot (#397, the supervisor: never a disc hanging under its dot when a
+  // side fits): the disc's rim `STEM_MAX * 0.8` from the dot, the label outward of it.
+  const along = STEM_MAX * 0.8 + r;
+  for (const dir of [1, -1] as const) {
+    const disc = { x: dot.x + dir * along, y: dot.y };
+    const mid = disc.y - i.label.h / 2;
+    const left = dir > 0 ? disc.x + r + LABEL_GAP : disc.x - r - LABEL_GAP - i.label.w;
+    tries.push({
+      kind: 'pin',
+      spot: dir > 0 ? 'right' : 'left',
+      disc,
+      dot,
+      label: { left, right: left + i.label.w, top: mid, bottom: mid + i.label.h },
+    });
+  }
+  // Below: the dot just under the thing's foot, the disc under it, the label under the disc.
+  const under = { x: i.foot.x, y: i.foot.y + DOT_GAP };
+  for (const stem of [28, STEM_MAX]) {
+    const disc = { x: under.x, y: under.y + stem + r };
+    tries.push({
+      kind: 'pin',
+      spot: 'below',
+      disc,
+      dot: under,
+      label: labelAt(i, disc.x, disc.y + r + LABEL_GAP),
+    });
+  }
+  return tries.find((t) => clear(i, [discBox(t.disc, r), t.label])) ?? null;
+}
+
+/** FORM 2: the disc at the free picture's left or right side, its label always shown. */
+export function sideForm(i: FormInput, noDistance = false): Extract<Form, { kind: 'side' }> {
+  const f = frameOf(i);
+  const r = i.disc;
+  const cx = (f.left + f.right) / 2;
+  const edge: 'left' | 'right' = i.foot.x < cx ? 'left' : 'right';
+  const out = edge === 'right' ? 1 : -1;
+  const lo = f.top + FRAME_MARGIN + r;
+  const hi = f.bottom - FRAME_MARGIN - r;
+  const wantY = Math.min(hi, Math.max(lo, i.behind ? (lo + hi) / 2 : i.foot.y));
+  const inwardMax = (f.right - f.left) * SIDE_INWARD_MAX;
+  const angleTo = (p: Point): number => {
+    const a = Math.atan2(i.foot.y - p.y, out * Math.max(1, Math.abs(i.foot.x - p.x)));
+    const tilt = Math.max(-SIDE_ARROW_TILT, Math.min(SIDE_ARROW_TILT, a));
+    return out > 0 ? tilt : Math.PI - tilt;
+  };
+  // The label always on the inner side, level with the disc (#397, the supervisor: the arrow
+  // points outward, so nothing of the label is ever in its way).
+  const labels = (d: Point): Box[] => {
+    const top = d.y - i.label.h / 2;
+    const innerLeft = out > 0 ? d.x - r - LABEL_GAP - i.label.w : d.x + r + LABEL_GAP;
+    return [{ left: innerLeft, right: innerLeft + i.label.w, top, bottom: top + i.label.h }];
+  };
+  for (let inward = 0; inward <= inwardMax; inward += 8) {
+    const x = edge === 'right' ? f.right - SIDE_IN - inward : f.left + SIDE_IN + inward;
+    // From its true height outwards, up and down, over the whole side.
+    for (let s = 0; s <= hi - lo; s += 6) {
+      for (const y of s === 0 ? [wantY] : [wantY + s, wantY - s]) {
+        if (y < lo || y > hi) continue;
+        const d = { x, y };
+        for (const label of labels(d))
+          if (clear(i, [discBox(d, r), label]))
+            return { kind: 'side', edge, disc: d, label, angle: angleTo(d), noDistance };
+      }
+    }
+  }
+  // Nothing clear anywhere on that side: at its true height, the label inward all the same.
+  const d = { x: edge === 'right' ? f.right - SIDE_IN : f.left + SIDE_IN, y: wantY };
+  return { kind: 'side', edge, disc: d, label: labels(d)[0]!, angle: angleTo(d), noDistance };
+}
+
+/** Which form, and where. */
+export function chooseForm(i: FormInput): Form {
+  const near = i.metres >= 0 && i.metres <= NEAR_M;
+  const f = frameOf(i);
+  const inPicture = !i.behind && pointIn(i.foot, f);
+  if (near) return inPicture ? { kind: 'near' } : sideForm(i, true);
+  if (inFreePicture(i)) {
+    const pin = pinForm(i);
+    if (pin) return pin;
+  }
+  return sideForm(i);
+}

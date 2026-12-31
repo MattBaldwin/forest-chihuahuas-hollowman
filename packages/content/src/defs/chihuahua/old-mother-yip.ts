@@ -83,4 +83,5 @@ export default ChihuahuaType.define({
     dusk: ['EVERYONE HOME. COUNT HEADS.'],
   },
   model: 'models/chihuahuas/old-mother-yip',
+  coat: { tint: '#d8c8b4', size: 1.08 },
 });

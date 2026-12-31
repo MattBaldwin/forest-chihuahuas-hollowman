@@ -42,4 +42,11 @@ export default StartScenarioType.define({
     { item: 'item.flashlight-battery', count: 10 },
   ],
   flashlightCharge: 1,
+  // A full crew (#465), every role but the keeper's, rarer ones (with `?crew=on` only, for now).
+  crew: [
+    { chihuahua: 'chihuahua.gravewatch', name: 'Cairn' },
+    { chihuahua: 'chihuahua.thunder', name: 'Boom' },
+    { chihuahua: 'chihuahua.hush', name: 'Whisper' },
+    { chihuahua: 'chihuahua.lantern', name: 'Glim' },
+  ],
 });

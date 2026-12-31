@@ -59,6 +59,11 @@ export const SWITCH_MARGIN = 0.12;
 
 /** How big a downed player and a pack are, for reach (as the sim's, #42). */
 const DOWNED_RADIUS = 0.4;
+/**
+ * How far from a downed teammate's middle REVIVE is offered whatever the look (`reachScore`),
+ * metres. Past it their marker names them (#397): within it the REVIVE button does.
+ */
+export const REVIVE_REACH_M = INTERACTION_REACH - 0.15 + DOWNED_RADIUS;
 const PACK_RADIUS = 0.35;
 /** How tall a downed player lying down and a pack are drawn, about (m), for the tag (#296). */
 const DOWNED_HEIGHT = 0.5;
@@ -83,6 +88,8 @@ export interface PackLook {
   z: number;
   /** "Your pack", "Ana's pack". */
   name: string;
+  /** The local player's own pack (#397 rule 3). */
+  mine?: boolean;
 }
 
 /** How big a container is, for reach (as the sim's, #37). */
@@ -147,6 +154,34 @@ export function reachScore(
   if (Number.isFinite(faced)) return faced;
   const gap = Math.hypot(x - px, z - pz) - radius;
   return gap > REACH ? Infinity : HALF_ANGLE + 1 + gap * 0.05;
+}
+
+/**
+ * Loose loot's score (#397 blind review of 2ec8df25, must 5: a bone at the player's heels took Use
+ * from the deadfall they faced, and the ring and button disagreed with the guide's line). Faced,
+ * as any target; at one's feet but not faced, still offered, after everything faced.
+ */
+export function itemScore(
+  px: number,
+  pz: number,
+  yaw: number,
+  x: number,
+  z: number,
+  radius: number,
+): number {
+  const d = Math.hypot(x - px, z - pz);
+  if (d - radius > REACH) return Infinity;
+  const faced = d > 1e-6 && facedAngle(px, pz, yaw, x, z) <= HALF_ANGLE;
+  if (faced || d > INTERACTION_FACING_FREE_DISTANCE) return targetScore(px, pz, yaw, x, z, radius);
+  return HALF_ANGLE + 1 + d * 0.05;
+}
+
+/** The angle between a player's look and a point (radians). */
+function facedAngle(px: number, pz: number, yaw: number, x: number, z: number): number {
+  const dx = x - px;
+  const dz = z - pz;
+  const d = Math.hypot(dx, dz);
+  return Math.acos(Math.max(-1, Math.min(1, (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / d)));
 }
 
 export interface InteractionTargetsOptions {
@@ -270,7 +305,7 @@ export class InteractionTargets {
     for (const id of look.items) {
       const t = look.item(id)?.transform;
       if (!t) continue;
-      consider('ITEM', id, targetScore(look.x, look.z, look.yaw, t.x, t.z, ITEM_RADIUS));
+      consider('ITEM', id, itemScore(look.x, look.z, look.yaw, t.x, t.z, ITEM_RADIUS));
     }
     const fire = look.fire;
     if (fire) {
@@ -360,7 +395,7 @@ export class InteractionTargets {
         const p = look.packs?.find((x) => x.id === id);
         if (!p) return null;
         this.setPicked(p.x, p.y ?? 0, p.z, PACK_RADIUS, PACK_HEIGHT);
-        return this.namedPrompt('PACK', p.id, 'Take', p.name);
+        return this.namedPrompt('PACK', p.id, 'Take', p.name, p.mine === true);
       }
       case 'NODE': {
         const n = this.nodes[id];
@@ -435,6 +470,7 @@ export class InteractionTargets {
     if (!prompt) {
       prompt = {
         target: { kind: 'RESOURCE_NODE', id },
+        nodeForm: def.form,
         verb: resolveText(def.verb),
         name: resolveText(def.name),
         ...(missingTool ? { missingTool } : {}),
@@ -450,11 +486,12 @@ export class InteractionTargets {
     id: EntityId,
     verb: string,
     name: string,
+    own = false,
   ): PromptTarget {
-    const key = `${kind}:${id}:${name}`;
+    const key = `${kind}:${id}:${name}:${own}`;
     let prompt = this.prompts.get(key);
     if (!prompt) {
-      prompt = { target: { kind, id }, verb, name };
+      prompt = { target: { kind, id }, verb, name, ...(own ? { own } : {}) };
       this.prompts.set(key, prompt);
     }
     return prompt;

@@ -32,6 +32,7 @@ export function downedText(down: DownedState, everyoneDown: boolean): DownedText
     };
   }
   // #296 round 12, H: what to do first, in the bright line; what it means, in the dim one.
+  // With a teammate up the stick stays (#397, the supervisor's decision on rule 4): crawl to them.
   return {
     title: 'You’re down',
     stakes: 'Crawl toward your teammate.',

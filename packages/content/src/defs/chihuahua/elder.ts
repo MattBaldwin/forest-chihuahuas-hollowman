@@ -72,4 +72,5 @@ export default ChihuahuaType.define({
     dusk: ['THE LONG DARK. BE BRAVE.'],
   },
   model: 'models/chihuahuas/elder',
+  coat: { tint: '#d6cfc8', size: 0.96 },
 });

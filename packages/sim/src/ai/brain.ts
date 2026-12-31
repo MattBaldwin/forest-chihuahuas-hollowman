@@ -1,4 +1,4 @@
-import type { EnemyDef } from '@fch/content';
+import type { CrewTactic, EnemyDef } from '@fch/content';
 import type { Rng } from '@fch/shared';
 import type { AiConfig } from './config';
 import { heldOff } from './firelight';
@@ -21,6 +21,8 @@ export const AI_STATES = [
   'PERCH',
   'DIVE',
   'RETREAT',
+  /** A crew member (#465) keeps beside the player it belongs to. */
+  'FOLLOW',
 ] as const;
 
 /** The states a flier (`def.flight`) may be in; it is never in another. */
@@ -88,6 +90,11 @@ export interface Brain {
 
   /** Where to face when it is not walking (a target, a noise); null: face the way it walks. */
   face: PathPoint | null;
+  /**
+   * The most it moves at this tick, m/s, below its pace's own speed; unset: its pace's speed. A
+   * crew member (#465) keeps its leader's speed this way rather than running past its place.
+   */
+  speedCap?: number;
   /**
    * Gave up a chase at its leash and is walking home: it notices nothing until it is back near
    * home, so the player it left cannot lead it off its leash again on the way.
@@ -186,6 +193,34 @@ export interface Brain {
   wasWatched: boolean;
   /** Its health last tick (a blow makes a thief drop what it carries). */
   healthWas: number;
+  /**
+   * A crew member (#465): the player it belongs to, and how near it keeps. Its home goes with
+   * them (so its leash is measured from them). Null for everything else.
+   */
+  leader: number | null;
+  follow: CrewFollow | null;
+  /** A crew member taunting it (#465: a `GUARDIAN` near it): it goes for that one first. */
+  tauntedBy: number | null;
+  /** A crew member's foes it is free to fight (#465): its owner's fight, or its own, has begun. */
+  joined: Set<number>;
+  /** Foes that struck it (#465): a taunting member holds them, unless it must defend itself. */
+  struckBy: Set<number>;
+  /** A taunted foe: since when each taunter's taunt has held it, ticks (#465). */
+  tauntSince: Map<number, number>;
+  /** A crew member's: since which tick each foe has stood within its `standOff` of its owner. */
+  nearOwnerSince: Map<number, number>;
+}
+
+/** How near a crew member keeps to its leader (the preset's `crew.inWorld`), metres. */
+export interface CrewFollow {
+  /** It keeps within this, and walks back once further. */
+  readonly radius: number;
+  /** Further than this, it runs. */
+  readonly runBeyond: number;
+  /** Its place round its leader, radians from straight behind them (members spread out). */
+  readonly slot: number;
+  /** How it fights: its role's tactic (`crew.inWorld.roles`). */
+  readonly tactic: CrewTactic;
 }
 
 /** A store a thief raids (#50: the camp stash). */
@@ -207,6 +242,10 @@ export interface AiView {
   position(eid: number): { x: number; y: number; z: number } | null;
   /** Which way a player looks (yaw, radians), or null for anyone else. */
   looks(eid: number): number | null;
+  /** Which way an entity faces, radians (0 when it is gone). */
+  yaw(eid: number): number;
+  /** How fast an entity moves over the ground, m/s (x, z), or null when it is gone. */
+  velocity?(eid: number): { x: number; z: number } | null;
   /** Whether it may still be chased (#42's downed rules decide, through `isTargetable`). */
   targetable(eid: number): boolean;
   /** Its health as a share of its maximum. */
@@ -269,6 +308,14 @@ export interface AiView {
   hideout(b: Brain, from: PathPoint, distance: number): PathPoint | null;
   /** A thief that reached its hideout is gone with what it carries (`ENEMY_ESCAPED`). */
   depart(b: Brain): void;
+  /** The camp fire's ring of stones, lit or not (#465: the crew keeps off it), or null. */
+  fireRing?(): { x: number; z: number; radius: number } | null;
+  /** Whether `foe` is winding up or striking an attack at `target` (#465), or has just begun one. */
+  strikingAt?(foe: number, target: number): boolean;
+  /** Foes going for `eid` (#465): those chasing or striking it, by id. */
+  attackersOf(eid: number): readonly number[];
+  /** Whether `b` may take `eid` on at all: of another side, and not one enemies leave be. */
+  isThreat(b: Brain, eid: number): boolean;
 }
 
 /** From a thief's centre to the edge of `cache`, metres (0 inside it). */
@@ -330,11 +377,21 @@ export function arrived(b: Brain, v: AiView): boolean {
  * leash and give up, again and again, so it pays it no attention.
  */
 export function withinLeash(b: Brain, at: { x: number; z: number } | null | undefined): boolean {
-  return !!at && Math.hypot(at.x - b.home.x, at.z - b.home.z) <= b.def.ai.leashRadius;
+  return !!at && Math.hypot(at.x - b.home.x, at.z - b.home.z) <= leashOf(b);
+}
+
+/** How far from home it goes after anything: a crew member's role says (#465), else its own. */
+export function leashOf(b: Brain): number {
+  return b.follow?.tactic.engageRadius ?? b.def.ai.leashRadius;
 }
 
 export function mostAware(b: Brain, v: AiView): { eid: number; awareness: number } | null {
   let best: { eid: number; awareness: number } | null = null;
+  // Taunted (#465): the taunter first, while it is there to go for.
+  const t = b.tauntedBy;
+  if (t !== null && v.targetable(t) && withinLeash(b, v.position(t))) {
+    return { eid: t, awareness: Math.max(b.awareness.get(t) ?? 0, v.config.alertAwareness) };
+  }
   for (const [eid, a] of b.awareness) {
     if (!v.targetable(eid) || !withinLeash(b, v.position(eid))) continue;
     if (!best || a > best.awareness || (a === best.awareness && eid < best.eid)) {

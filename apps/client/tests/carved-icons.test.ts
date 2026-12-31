@@ -26,6 +26,8 @@ describe('the carved glyphs', () => {
         'gather',
         'search',
         'pickUp',
+        'feed',
+        'strip',
         'chat',
         'map',
         'pack',

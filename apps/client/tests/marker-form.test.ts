@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+import {
+  chooseForm,
+  type Box,
+  type Form,
+  type FormInput,
+  NEAR_M,
+  STEM_MAX,
+} from '../src/comms/marker-form';
+
+/*
+ * #397, the supervisor's simplification of the marker layer: three forms, nothing else.
+ * FORM 1 (pin) over a thing in the free picture; FORM 2 (side) at the free picture's left or
+ * right side, always with its label; NEAR: no disc.
+ */
+
+const PHONES = {
+  upright: { width: 390, height: 844, insets: { top: 47, right: 0, bottom: 34, left: 0 } },
+  sideways: { width: 844, height: 390, insets: { top: 0, right: 47, bottom: 21, left: 47 } },
+};
+
+/** Roughly the HUD of an iPhone 13: cards at the top, the stick and buttons low. */
+function hud(p: (typeof PHONES)[keyof typeof PHONES]): { cards: Box[]; controls: Box[] } {
+  const l = p.insets.left;
+  const r = p.width - p.insets.right;
+  const t = p.insets.top;
+  const b = p.height - p.insets.bottom;
+  return {
+    cards: [
+      { left: l + 16, top: t + 16, right: l + 180, bottom: t + 76 },
+      { left: r - 160, top: t + 16, right: r - 16, bottom: t + 76 },
+      { left: r - 140, top: t + 84, right: r - 16, bottom: t + 126 },
+    ],
+    controls: [
+      { left: l + 20, top: b - 190, right: l + 160, bottom: b - 50 },
+      { left: r - 90, top: b - 110, right: r - 14, bottom: b - 34 },
+      { left: r - 70, top: b - 190, right: r - 20, bottom: b - 140 },
+      { left: r - 70, top: b - 270, right: r - 20, bottom: b - 220 },
+    ],
+  };
+}
+
+function input(
+  p: (typeof PHONES)[keyof typeof PHONES],
+  at: { x: number; y: number },
+  over: Partial<FormInput> = {},
+): FormInput {
+  const { cards, controls } = hud(p);
+  return {
+    width: p.width,
+    height: p.height,
+    insets: p.insets,
+    metres: 20,
+    behind: false,
+    top: { x: at.x, y: at.y - 30 },
+    foot: at,
+    disc: 19,
+    label: { w: 150, h: 22 },
+    controls,
+    cards,
+    others: [],
+    ...over,
+  };
+}
+
+const hit = (a: Box, b: Box) =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+const discOf = (f: Exclude<Form, { kind: 'near' }>): Box => ({
+  left: f.disc.x - 19,
+  right: f.disc.x + 19,
+  top: f.disc.y - 19,
+  bottom: f.disc.y + 19,
+});
+
+describe('the three forms (#397)', () => {
+  for (const [name, p] of Object.entries(PHONES)) {
+    const mid = { x: p.width / 2, y: p.height / 2 + 20 };
+
+    it(`${name}: a thing in the free picture: disc above with a short stem, label above it`, () => {
+      const f = chooseForm(input(p, mid));
+      expect(f.kind).toBe('pin');
+      if (f.kind !== 'pin') return;
+      expect(f.spot).toBe('above');
+      expect(f.disc.x).toBe(mid.x);
+      expect(f.label.bottom).toBeLessThanOrEqual(f.disc.y - 19);
+      // The dot just above the thing's top, never on it.
+      expect(f.dot.y).toBeLessThan(mid.y - 30);
+      expect(f.disc.y + 19 - f.dot.y).toBeLessThanOrEqual(0);
+      expect(f.dot.y - (f.disc.y + 19)).toBeLessThanOrEqual(STEM_MAX);
+    });
+
+    it(`${name}: the spot above taken: beside or below, never a stem over ${STEM_MAX} px`, () => {
+      const i = input(p, mid);
+      const block = { left: mid.x - 120, right: mid.x + 120, top: 0, bottom: mid.y - 32 };
+      const f = chooseForm({ ...i, others: [block] });
+      expect(f.kind).toBe('pin');
+      if (f.kind !== 'pin') return;
+      expect(f.spot).not.toBe('above');
+      const stem = Math.hypot(f.disc.x - f.dot.x, f.disc.y - f.dot.y) - 19;
+      expect(stem).toBeLessThanOrEqual(STEM_MAX + 0.5);
+      expect(hit(discOf(f), block)).toBe(false);
+      expect(hit(f.label, block)).toBe(false);
+    });
+
+    it(`${name}: behind the camera: at the left or right side, label always, arrow outward`, () => {
+      for (const x of [p.width * 0.1, p.width * 0.5, p.width * 0.9]) {
+        const f = chooseForm(input(p, { x, y: p.height * 0.6 }, { behind: true }));
+        expect(f.kind).toBe('side');
+        if (f.kind !== 'side') continue;
+        const cos = Math.cos(f.angle);
+        expect(f.edge === 'right' ? cos : -cos).toBeGreaterThan(0.45);
+        const { cards, controls } = hud(p);
+        for (const b of [...cards, ...controls]) {
+          expect(hit(discOf(f), b)).toBe(false);
+          expect(hit(f.label, b)).toBe(false);
+        }
+      }
+    });
+
+    it(`${name}: under a card or a control: the side form, never on or under a card`, () => {
+      const { cards, controls } = hud(p);
+      for (const b of [...cards, ...controls]) {
+        const at = { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 };
+        const f = chooseForm(input(p, at, { top: at }));
+        expect(f.kind).toBe('side');
+        if (f.kind === 'near') continue;
+        for (const c of [...cards, ...controls]) {
+          expect(hit(discOf(f), c)).toBe(false);
+          expect(hit(f.label, c)).toBe(false);
+        }
+        // Never at the bottom centre.
+        expect(Math.abs(f.disc.x - p.width / 2)).toBeGreaterThan(p.width * 0.05);
+      }
+    });
+
+    it(`${name}: a side label is always whole on screen, with long names too`, () => {
+      for (const w of [60, 150, 260])
+        for (const x of [0, p.width])
+          for (const y of [0, p.height * 0.3, p.height * 0.7, p.height]) {
+            const f = chooseForm(
+              input(p, { x: x === 0 ? -50 : p.width + 50, y }, { label: { w, h: 22 } }),
+            );
+            expect(f.kind).toBe('side');
+            if (f.kind !== 'side') continue;
+            expect(f.label.left).toBeGreaterThanOrEqual(p.insets.left + 8);
+            expect(f.label.right).toBeLessThanOrEqual(p.width - p.insets.right - 8);
+          }
+    });
+
+    it(`${name}: within ${NEAR_M} m in the picture: no disc; outside it: the side form without a distance`, () => {
+      expect(chooseForm(input(p, mid, { metres: 2 })).kind).toBe('near');
+      const out = chooseForm(input(p, mid, { metres: 2, behind: true }));
+      expect(out.kind).toBe('side');
+      if (out.kind === 'side') expect(out.noDistance).toBe(true);
+    });
+
+    it(`${name}: the spot above taken, the disc beside its dot and level with it, not under`, () => {
+      // A card right over the thing (26: the crate under the guide card).
+      const at = { x: p.width / 2 - 40, y: p.height / 2 };
+      const over: Box = { left: 0, right: p.width, top: at.y - 240, bottom: at.y - 70 };
+      const f = chooseForm(
+        input(p, at, { cards: [...hud(p).cards, over], label: { w: 100, h: 22 } }),
+      );
+      expect(f.kind).toBe('pin');
+      if (f.kind !== 'pin') return;
+      expect(['right', 'left']).toContain(f.spot);
+      expect(f.disc.y).toBe(f.dot.y);
+      // The label outward of the disc, level with it.
+      const outward = f.spot === 'right' ? f.label.left >= f.disc.x : f.label.right <= f.disc.x;
+      expect(outward).toBe(true);
+      expect(Math.abs((f.label.top + f.label.bottom) / 2 - f.disc.y)).toBeLessThan(1);
+    });
+
+    it(`${name}: in the side form the label is always on the inner side, level with the disc`, () => {
+      for (const y of [p.height * 0.2, p.height * 0.5, p.height * 0.8])
+        for (const x of [-200, p.width + 200]) {
+          const f = chooseForm(input(p, { x, y }));
+          expect(f.kind).toBe('side');
+          if (f.kind !== 'side') continue;
+          const inner = f.edge === 'right' ? f.label.right <= f.disc.x : f.label.left >= f.disc.x;
+          expect(inner).toBe(true);
+          expect(Math.abs((f.label.top + f.label.bottom) / 2 - f.disc.y)).toBeLessThan(1);
+        }
+    });
+
+    it(`${name}: never on what Use names or on a person standing there (the others boxes)`, () => {
+      // The layer passes the Use thing's clear box and every standing body as `others`.
+      for (const at of [mid, { x: p.width + 300, y: mid.y }]) {
+        const first = chooseForm(input(p, at));
+        if (first.kind === 'near') continue;
+        const taken = discOf(first);
+        const f = chooseForm(input(p, at, { others: [taken, first.label] }));
+        expect(f.kind).not.toBe('near');
+        if (f.kind === 'near') continue;
+        for (const part of [discOf(f), f.label])
+          for (const o of [taken, first.label]) expect(hit(part, o)).toBe(false);
+      }
+    });
+  }
+});

@@ -19,3 +19,10 @@ export const CONTAINER_HEIGHT = 0.6;
 
 /** How tall the fire's marker reaches (its logs and the flame). */
 export const FIRE_HEIGHT = 0.6;
+
+/**
+ * How wide the things a marker points at are drawn on the ground, about, metres: the ring round
+ * a marked thing in view (#397 rule 7). A node's is half its size, as Use's ring.
+ */
+export const CONTAINER_GROUND_RADIUS = 0.35;
+export const PACK_GROUND_RADIUS = 0.35;

@@ -38,4 +38,9 @@ export default StartScenarioType.define({
     { item: 'item.marshmallow', count: 20 },
   ],
   flashlightCharge: 0.8,
+  // Two in the crew (#465): a guardian and a striker (with `?crew=on` only, for now).
+  crew: [
+    { chihuahua: 'chihuahua.standard', name: 'Pip' },
+    { chihuahua: 'chihuahua.mohawk', name: 'Spike' },
+  ],
 });

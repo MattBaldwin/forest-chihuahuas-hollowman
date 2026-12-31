@@ -109,3 +109,128 @@ describe('placeUseName', () => {
     );
   });
 });
+
+/**
+ * #397, the people lane on playable 7: sideways and armed, at the start by the fire, "Camp fire"
+ * sat centred over Feed by CSS alone and ran under LIGHT. The buttons as a debug build gave them
+ * (844 × 390 and 667 × 375); the name now goes through `placeUseName` there too.
+ */
+describe('placeUseName sideways, armed, by the fire', () => {
+  const box = ([left, top, right, bottom]: readonly [number, number, number, number]): NameBox => ({
+    left,
+    top,
+    right,
+    bottom,
+  });
+  const phones = [
+    {
+      view: { width: 844, height: 390 },
+      use: box([606, 277, 662, 333]),
+      others: [
+        box([742.3, 288.3, 813.7, 359.7]),
+        box([778, 218.1, 830, 270.1]),
+        box([673.3, 299.4, 722.6, 348.7]),
+        box([12, 190, 66, 244]),
+        box([653, 224, 705, 276]),
+      ],
+      light: box([653, 224, 705, 276]),
+    },
+    {
+      view: { width: 667, height: 375 },
+      use: box([429, 262, 485, 318]),
+      others: [
+        box([565.3, 273.3, 636.7, 344.7]),
+        box([601, 203.1, 653, 255.1]),
+        box([496.4, 284.4, 545.7, 333.7]),
+        box([12, 175, 66, 229]),
+        box([476, 209, 528, 261]),
+      ],
+      light: box([476, 209, 528, 261]),
+    },
+  ];
+  const max = 150;
+  /** The box the name gets for a place, as the CSS draws it. */
+  const drawn = (
+    use: NameBox,
+    at: { place: string; width: number },
+    n: { width: number; height: number },
+  ) => {
+    const w = Math.min(at.width, n.width);
+    if (at.place === 'BESIDE') {
+      const mid = (use.top + use.bottom) / 2;
+      return {
+        left: use.left - USE_NAME_GAP - w,
+        top: mid - n.height / 2,
+        right: use.left - USE_NAME_GAP,
+        bottom: mid + n.height / 2,
+      };
+    }
+    return {
+      left: use.right - w,
+      top: use.top - USE_NAME_GAP - n.height,
+      right: use.right,
+      bottom: use.top - USE_NAME_GAP,
+    };
+  };
+
+  for (const { view, use, others, light } of phones) {
+    for (const [label, n] of [
+      ['Camp fire', { width: 76, height: 30 }],
+      ['Camp fire · 12 min left', { width: 141, height: 30 }],
+      ['a name at the widest', { width: 150, height: 46 }],
+    ] as const) {
+      it(`${view.width}×${view.height}, "${label}": never on another button`, () => {
+        // What CSS alone drew: centred over Use, crossing LIGHT.
+        const mid = (use.left + use.right) / 2;
+        const old = {
+          left: mid - n.width / 2,
+          top: use.top - USE_NAME_GAP - n.height,
+          right: mid + n.width / 2,
+          bottom: use.top - USE_NAME_GAP,
+        };
+        expect(crosses(old, light)).toBe(true);
+        for (const player of [
+          null,
+          { left: view.width / 2 - 30, top: 150, right: view.width / 2 + 30, bottom: 330 },
+        ]) {
+          const at = placeUseName(use, max, n, player, others, false, view);
+          if (at.place === 'NONE') continue;
+          const b = drawn(use, at, n);
+          for (const o of others) expect(crosses(b, o)).toBe(false);
+          if (player) expect(crosses(b, player)).toBe(false);
+          expect(b.left).toBeGreaterThanOrEqual(0);
+        }
+        // With no one in the way it is shown, beside Use.
+        expect(placeUseName(use, max, n, null, others, false, view).place).toBe('BESIDE');
+      });
+    }
+  }
+});
+
+describe('placeUseName, one line (#397 point B: a teammate to revive)', () => {
+  const view = { width: 390, height: 844 };
+  const use = { left: 302, top: 735, right: 352, bottom: 785 };
+  const max = 150;
+  const teen = { width: 132, height: 28 };
+
+  it('never wraps: beside at its natural width, else above, else not at all', () => {
+    // Room beside for a wrapped name only: above, on one line.
+    const player = { left: 118, top: 450, right: 196, bottom: 790 };
+    expect(placeUseName(use, max, teen, player, [], false, view).place).toBe('BESIDE');
+    const at = placeUseName(use, max, teen, player, [], false, view, true);
+    expect(at.place).toBe('ABOVE');
+    // Room beside on one line: beside.
+    expect(placeUseName(use, max, teen, null, [], false, view, true).place).toBe('BESIDE');
+  });
+
+  it('keeps off a stem given as a box to keep clear of', () => {
+    // The stem a few px wide, standing beside Use where the name would go.
+    const stem = { left: 184, top: 600, right: 196, bottom: 800 };
+    const at = placeUseName(use, max, teen, null, [stem], false, view, true);
+    expect(at.place).toBe('ABOVE');
+    const above = { left: use.right - teen.width, top: use.top - USE_NAME_GAP - teen.height };
+    expect(
+      crosses({ ...above, right: above.left + teen.width, bottom: above.top + teen.height }, stem),
+    ).toBe(false);
+  });
+});

@@ -70,4 +70,5 @@ export default ChihuahuaType.define({
     dusk: ['COUNT THE STONES.'],
   },
   model: 'models/chihuahuas/burr',
+  coat: { tint: '#b98a62', size: 1.04 },
 });

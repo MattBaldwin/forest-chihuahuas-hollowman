@@ -280,6 +280,18 @@ const ChihuahuaType = defineContentType(
     dialogue: Dialogue,
     /** Its model: the shared chihuahua body with this type's coat, collar glow and eyes. */
     model: AssetRef,
+    /**
+     * How its body looks on the shared one (#465), so each type can be told apart: the colour its
+     * coat is set to (the paint keeps its brightness and its light chest, muzzle and inner ear;
+     * white keeps the painted fawn as it is), and its size against the body's own (the guardian's
+     * 1.4 times a real chihuahua is the mean).
+     */
+    coat: z
+      .object({
+        tint: z.string().regex(/^#[0-9a-f]{6}$/i, 'Colours are "#rrggbb"'),
+        size: z.number().min(0.92).max(1.12),
+      })
+      .default({ tint: '#ffffff', size: 1 }),
   }),
   { check: checkChihuahuas },
 );

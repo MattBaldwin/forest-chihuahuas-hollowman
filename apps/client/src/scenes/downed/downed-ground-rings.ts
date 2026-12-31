@@ -54,12 +54,54 @@ interface Ring {
   material: MeshBasicMaterial;
   position: BufferAttribute;
   color: BufferAttribute;
-  at: { x: number; z: number; start: number } | null;
+  at: { x: number; z: number; start: number; dx: number; dz: number; along: number } | null;
   shown: { steps: number; low: boolean } | null;
+}
+
+/**
+ * A downed body as drawn, on the ground (#397 rule 2: the ring surrounds the drawn body): the
+ * middle of its bones' reach, the unit direction from feet to head, and each bone's place from that
+ * middle along it (`u`) and across it (`w`), m.
+ */
+export interface DrawnBody {
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+  bones: readonly (readonly [u: number, w: number])[];
+}
+
+/**
+ * Ground inside the ring beyond the last bone at head and feet (the crown and the toes lie past
+ * the head and foot bones), and beyond each bone at the sides (hands, shoulders), m.
+ */
+export const RING_PAST_ENDS = 0.32;
+export const RING_PAST_SIDES = 0.22;
+
+/**
+ * The ring's two half axes round `body`: along it, past the farthest bone by `RING_PAST_ENDS`;
+ * across it, the least that holds every bone with `RING_PAST_SIDES` to spare (an ellipse fitted to
+ * the body, not a box round it: the arms flung out widen it only where they are). Never smaller
+ * than the round ring was; with no body drawn, that round ring.
+ */
+export function ringAxes(body: DrawnBody | null): { along: number; across: number } {
+  if (!body || body.bones.length === 0)
+    return { along: GROUND_RING_RADIUS, across: GROUND_RING_RADIUS };
+  let reach = 0;
+  for (const [u] of body.bones) reach = Math.max(reach, Math.abs(u));
+  const along = Math.max(GROUND_RING_RADIUS, reach + RING_PAST_ENDS);
+  let across = GROUND_RING_RADIUS;
+  for (const [u, w] of body.bones) {
+    const k = Math.abs(u) / along;
+    across = Math.max(across, (Math.abs(w) + RING_PAST_SIDES) / Math.sqrt(1 - k * k));
+  }
+  return { along, across };
 }
 
 export interface DownedGroundRingsOptions {
   groundAt: (x: number, z: number) => number;
+  /** The downed body as drawn this frame; null: round the spec's centre. */
+  bodyOf?: (entityId: number) => DrawnBody | null;
   /** The scene colour that shows `hex` on the screen (through the post stack); default as is. */
   paint?: (hex: string) => Color;
   /** The downed pink. */
@@ -180,19 +222,36 @@ export class DownedGroundRings {
     return { mesh, geometry, material, position, color, at: null, shown: null };
   }
 
-  /** Each vertex on the ground; vertex 0 on the far side of the centre from the camera. */
+  /**
+   * Each vertex on the ground, on an ellipse round the drawn body (#397 rule 2), its long axis from
+   * feet to head; vertex 0 on the far side of the centre from the camera.
+   */
   private place(ring: Ring, spec: GroundRingSpec, camera: Camera): void {
+    const body = this.options.bodyOf?.(spec.entityId) ?? null;
+    const { along, across } = ringAxes(body);
+    const cx = body ? body.x : spec.x;
+    const cz = body ? body.z : spec.z;
+    const dx = body ? body.dx : 1;
+    const dz = body ? body.dz : 0;
+    // Across the body: `d` turned a quarter the way increasing angle turns (x to z).
+    const nx = -dz;
+    const nz = dx;
     const cam = camera.position;
-    const start = Math.atan2(spec.z - cam.z, spec.x - cam.x);
+    const vx = cx - cam.x;
+    const vz = cz - cam.z;
+    const start = Math.atan2((vx * nx + vz * nz) / across, (vx * dx + vz * dz) / along);
     const at = ring.at;
     if (
       at &&
-      Math.abs(at.x - spec.x) < STILL &&
-      Math.abs(at.z - spec.z) < STILL &&
+      Math.abs(at.x - cx) < STILL &&
+      Math.abs(at.z - cz) < STILL &&
+      Math.abs(at.along - along) < STILL &&
+      Math.abs(at.dx - dx) < TURN &&
+      Math.abs(at.dz - dz) < TURN &&
       Math.abs(angleBetween(at.start, start)) < TURN
     )
       return;
-    ring.at = { x: spec.x, z: spec.z, start };
+    ring.at = { x: cx, z: cz, start, dx, dz, along };
     const arr = ring.position.array as Float32Array;
     for (let i = 0; i <= SEGMENTS; i++) {
       // Increasing angle from the far side runs clockwise on screen (y is up).
@@ -200,9 +259,11 @@ export class DownedGroundRings {
       const c = Math.cos(a);
       const s = Math.sin(a);
       for (let k = 0; k < K; k++) {
-        const r = GROUND_RING_RADIUS + LOOPS[k]!.at;
-        const x = spec.x + c * r;
-        const z = spec.z + s * r;
+        const off = LOOPS[k]!.at;
+        const u = c * (along + off);
+        const w = s * (across + off);
+        const x = cx + dx * u + nx * w;
+        const z = cz + dz * u + nz * w;
         const y = this.options.groundAt(x, z);
         const v = (i * K + k) * 3;
         arr[v] = x;

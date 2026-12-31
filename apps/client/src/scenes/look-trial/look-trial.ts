@@ -190,6 +190,12 @@ type Surface =
   | 'seat';
 
 /**
+ * How long a tree takes from one model to the next (s). In half a second its crown changed shape
+ * before one's eyes: all of its leaves came and went within five pictures.
+ */
+const TREE_TAKES = 1.5;
+
+/**
  * The look trial's scene (#315): replaces the terrain, forest, sites and sky of the real game when
  * `?look=trial` is on. Presentation only: the authority still walks its own (nearly flat) ground,
  * and `lift` says how much higher the sculpted ground is where a figure stands.
@@ -784,7 +790,7 @@ export class LookTrial {
           counts: i === 3 ? models[2]![part] : undefined,
         }));
       // A tree is its own cell: each changes model by itself.
-      const o = { cell: 1, reach: 20 };
+      const o = { cell: 1, reach: 20, takes: TREE_TAKES };
       const shade = models[0]!.shade();
       // Leaves turn; bark does not.
       const trunks = k.at.map((t) => ({ ...t, tint: Math.min(0.1, t.tint ?? 0) }));
@@ -1484,7 +1490,11 @@ export class LookTrial {
     };
     const ferns = yield* grow(7950, wide, 0.5, [0.6, 1.25], wantFern);
     yield;
-    split(outside(ferns, 0.8), 2).forEach((at, i) =>
+    // None through the legs of the one who waits at the bend.
+    const clearOfHim = outside(ferns, 0.8).filter(
+      (p) => Math.hypot(p.x - STANDING.x, p.z - STANDING.z) > 0.3 + 0.95 * p.size,
+    );
+    split(clearOfHim, 2).forEach((at, i) =>
       this.scatter(
         leaves,
         this.levels((d) => fern(`fern${i}`, 0.95, FERN, d), [9, 16, 60]),

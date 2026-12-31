@@ -1,3 +1,4 @@
+import { CARVED } from '../src/ui/icons/carved-icons';
 import type { EntityState, SimEvent } from '@fch/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlayerInput } from '../src/input/player-input';
@@ -479,6 +480,14 @@ describe('Use and Attack swap slots safely (#296 round 3)', () => {
     expect(useIcon('WORLD_ITEM')).toBe('pickUp');
     expect(useIcon('STASH')).toBe('interact');
     expect(useIcon(null)).toBe('interact');
+  });
+
+  it('FEED and USE, STRIP and GATHER each have their own glyph (#397 blind review of 2ec8df25)', () => {
+    expect(useIcon('CAMPFIRE')).toBe('feed');
+    expect(useIcon('RESOURCE_NODE', 'FIBER_PATCH')).toBe('strip');
+    expect(useIcon('RESOURCE_NODE', 'WOOD_PILE')).toBe('gather');
+    const glyphs = ['interact', 'feed', 'gather', 'strip'].map((n) => CARVED[n as never]);
+    expect(new Set(glyphs).size).toBe(4);
   });
 });
 

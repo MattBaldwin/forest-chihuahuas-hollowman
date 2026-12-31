@@ -40,6 +40,7 @@ import {
   DOWN_YOU_AFTER,
   executionerOver,
   SPAR_FACTION,
+  SPAR_MATE_ID,
   SPAR_TEEN_ID,
   sparButtons,
   sparSpawns,
@@ -121,6 +122,8 @@ export interface LocalGameOptions {
     foe?: string | undefined;
     deathRules?: DeathRulesDef;
     downYou?: boolean;
+    /** With `downYou`: a sparring teammate stands at camp, and a down has a team (#397). */
+    team?: Appearance;
     /** How the duelist fights, for captures of a hurt player (#337). */
     duelist?: DuelistOptions;
   };
@@ -160,6 +163,11 @@ export interface LocalGameOptions {
    * `?chihuahuas=on`; test-kit builds only). Absent: the session preset decides (off in all).
    */
   chihuahuaEncounters?: boolean;
+  /**
+   * A crew in the world (#465: `?crew=on`, test-kit and playable builds only). A start then brings
+   * its scenario's crew, named (content's `start-scenario.crew`).
+   */
+  crewInWorld?: boolean;
   /**
    * Simulate the camp fire for this game (#52: `?campfire=on`; test-kit builds only). Absent: the
    * session preset decides (off in all).
@@ -268,7 +276,9 @@ export class LocalGameHost {
     const scenario = this.options.scenario;
     const start =
       scenario && simModule.startStateForScenario && simModule.defaultContent
-        ? simModule.startStateForScenario(simModule.defaultContent(), scenario, LOCAL_PLAYER_ID)
+        ? simModule.startStateForScenario(simModule.defaultContent(), scenario, LOCAL_PLAYER_ID, {
+            crew: this.options.crewInWorld === true,
+          })
         : null;
     const sim = simModule.createSim({
       ...(this.options.sparring?.flat ? { content: sparContent() } : {}),
@@ -280,6 +290,7 @@ export class LocalGameHost {
         ? { config: { ai: { population: { perPlayer: this.options.enemiesPerPlayer } } } }
         : {}),
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
+      ...(this.options.crewInWorld ? { crewInWorld: true } : {}),
       ...(this.options.campfireOn ? { campfireOn: true } : {}),
       ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),
       ...(this.options.nightWaveAtLeast === undefined
@@ -291,6 +302,7 @@ export class LocalGameHost {
       ...(this.options.downedRulesOn ? { downedRulesOn: true } : {}),
       ...(this.options.craftingOn ? { craftingOn: true } : {}),
       mode: 'SINGLE_PLAYER',
+      ...(this.options.sparring?.team ? { downedAlone: false } : {}),
       ...(this.options.sparring?.deathRules
         ? { deathRules: this.options.sparring.deathRules }
         : {}),
@@ -350,6 +362,7 @@ export class LocalGameHost {
       sim.partySync(LOCAL_PLAYER_ID),
       sim.wildChihuahuaSync(),
       sim.enemySync(), // which enemy each is, for its sounds (#49)
+      sim.crewSync(), // the crew in the world (#465)
       sim.campfireSync(), // the camp fire, when this game simulates it (#52)
       sim.markSync(LOCAL_PLAYER_ID), // the player's Mark, when this game keeps it (#51)
     ].filter((e) => e !== undefined);
@@ -368,11 +381,14 @@ export class LocalGameHost {
       others,
       foe,
       downYou = false,
+      team,
     } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
     const local = entities[entityId]?.transform;
     if (!local) return;
     if (downYou) this.downYouFrom = { x: local.x, z: local.z };
+    // A teammate who can come (`sparTeam`): stands where they join, at camp, and never moves.
+    if (team) sim.addPlayer(SPAR_MATE_ID, { displayName: 'Bea', appearance: team });
     let teen = null;
     if (teenAppearance) {
       const id = sim.addPlayer(SPAR_TEEN_ID, {
@@ -639,8 +655,11 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     r: b.radius,
   }));
   const container = kind.startsWith('container.');
-  // A container stands inside its point of interest, so the site's own circle is no obstacle.
+  const poi = kind.startsWith('poi.');
+  // A container stands inside its point of interest, so the site's own circle is no obstacle;
+  // nor is the site itself when it is what the player is stood by (#442: `?spawn=poi.<kind>`).
   for (const site of container ? world.landmarks : [...world.pois, ...world.landmarks]) {
+    if (poi && 'poi' in site && site.poi === kind) continue;
     solids.push({ x: site.x, z: site.z, r: site.radius });
   }
   // Fallen logs along their length: the camera's collider pulls it in front of one.
@@ -667,7 +686,11 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     ? containerSites(world.pois, gameContent())
         .filter((c) => c.container === kind)
         .map((c) => ({ x: c.x, y: c.y, z: c.z, size: 0.7 }))
-    : world.resourceNodes.filter((n) => n.node === kind);
+    : poi
+      ? world.pois
+          .filter((p) => p.poi === kind)
+          .map((p) => ({ x: p.x, y: p.y, z: p.z, size: p.radius * 2 }))
+      : world.resourceNodes.filter((n) => n.node === kind);
   // Only what can be walked to, where the world ends sooner than its ground (#315).
   const b = world.bounds;
   const near = b

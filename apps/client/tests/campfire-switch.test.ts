@@ -1,4 +1,4 @@
-import type { SimEvent } from '@fch/protocol';
+import type { CampfireState, SimEvent } from '@fch/protocol';
 import * as simModule from '@fch/sim';
 import { testStaticWorld } from '@fch/sim/test-arena';
 import { describe, expect, it, vi } from 'vitest';
@@ -142,5 +142,18 @@ describe('the drawn fire follows the sim fire (#52)', () => {
     const f = new SimFireFollower();
     f.handle([event({ lit: false, embersLeft: 20, embersFor: 30 })], 0);
     expect(f.embers(100)).toBeCloseTo(18 / 30, 5);
+  });
+
+  it('starts from the fire the authority last sent, though the scene missed it (#397, 06-cold)', () => {
+    // The join's sync went by before the scene listened: the fire started out. Drawn burning
+    // under "Fire out" before; now out.
+    let known: CampfireState | null = null;
+    const f = new SimFireFollower(() => known);
+    expect(f.look(0, 10)).toBeNull();
+    known = event({ lit: false, radius: 0, reason: 'SYNC' }) as CampfireState;
+    expect(f.look(1, 10)).toEqual({ radius: 0, strength: 0 });
+    // Its own events win from then on.
+    f.handle([event({ radius: 6, radiusPerSecond: 0, reason: 'FED' })], 2);
+    expect(f.look(2, 10)).toEqual({ radius: 5, strength: 0.5 });
   });
 });

@@ -290,6 +290,36 @@ export function litStep(
   return lit ?? step;
 }
 
+/**
+ * The line while Use is lit on something of another kind than the step points at (#397 blind
+ * review of 2ec8df25, must 5: the line said "strip the reeds" while the ring and the button were
+ * about a bone at the player's feet). The line names the button shown: "Pick up the bone ×5
+ * first: press Pick up". Null when Use is lit on the step's own kind, on nothing, or the step
+ * points at nothing, is a warning, or is done.
+ */
+export function offStepUse(
+  step: GuideStepDef,
+  done: boolean,
+  lit: { readonly kind: string; readonly verb: string; readonly name: string } | null,
+): string | null {
+  if (!lit || done || step.point === undefined || step.urgent === true) return null;
+  if (POINT_TARGET[step.point.kind] === lit.kind) return null;
+  return `${lit.verb} ${litNoun(lit)} first: press ${lit.verb}`;
+}
+
+/** Kinds whose name is a person's: said as it is, with no article ("Revive Ana"). */
+const PERSON_KINDS: ReadonlySet<string> = new Set(['DOWNED_PLAYER']);
+
+/**
+ * The lit thing's name inside a sentence: "the cooler", but "your pack" (the interim shots read
+ * "Take the your pack first") and a person's name as it is.
+ */
+export function litNoun(lit: { readonly kind: string; readonly name: string }): string {
+  if (PERSON_KINDS.has(lit.kind)) return lit.name;
+  const name = lit.name.toLowerCase();
+  return /^(your|my|our|their|the|a|an)\s/.test(name) ? name : `the ${name}`;
+}
+
 /** Whether the line about the player's light holds (`LIGHT_OFF_IN_DARK`), and whether it is dark. */
 export interface LightHint {
   readonly dark: boolean;
@@ -319,9 +349,44 @@ export function nextLightHint(
   return h.dark && h.holds === holds ? h : { dark: true, holds };
 }
 
-/** The line a step shows, in English (the game's only language so far). */
-export function stepText(step: GuideStepDef): string {
-  return typeof step.text === 'string' ? step.text : step.text.en;
+/** The line a step shows, in English (the game's only language so far); `again`: its `again`. */
+export function stepText(
+  step: GuideStepDef,
+  again = false,
+  litKind: string | null | undefined = undefined,
+): string {
+  const line =
+    again && step.again !== undefined
+      ? step.again
+      : litKind !== undefined && farFrom(step, litKind) && step.far !== undefined
+        ? step.far
+        : step.text;
+  return typeof line === 'string' ? line : line.en;
+}
+
+/**
+ * Whether Use does not yet name what `step` points at (#397 rule 6: "press Search" beside a grey
+ * Use): its words then say what to do from there (`far`), and name the button once it says it.
+ * By the kind of thing, never by which thing.
+ */
+export function farFrom(step: GuideStepDef, litKind: string | null): boolean {
+  if (step.point === undefined) return false;
+  return POINT_TARGET[step.point.kind] !== litKind;
+}
+
+/**
+ * Whether `step` is back after a later step of the sequence was done (#397: the stick asked for
+ * again once the first is in the hand, for the torch).
+ */
+export function isAgain(
+  steps: readonly GuideStepDef[],
+  step: GuideStepDef,
+  p: GuideProgress,
+): boolean {
+  if (step.again === undefined || step.while !== undefined) return false;
+  const sequence = steps.filter((s) => s.while === undefined);
+  const at = sequence.indexOf(step);
+  return at >= 0 && sequence.slice(at + 1).some((s) => isDone(s, p));
 }
 
 /**
@@ -428,4 +493,17 @@ export function shownAfter(
   }
   if (!shown && step) return { now: fresh };
   return { now: shown };
+}
+
+/**
+ * Whether the player's own pack lies out in the world, not yet taken back (`OWN_PACK_OUT`, #397:
+ * the line spoke of the supply crate while YOUR PACK was the marker in view). A teammate's
+ * pack, shared or not, does not count.
+ */
+export function ownPackOut(
+  packs: Readonly<Record<string, { readonly ownerId: string }>>,
+  localPlayerId: string | null,
+): boolean {
+  if (localPlayerId === null) return false;
+  return Object.values(packs).some((p) => p.ownerId === localPlayerId);
 }

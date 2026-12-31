@@ -78,4 +78,5 @@ export default ChihuahuaType.define({
     dusk: ['THEY RISE SOON. READY.'],
   },
   model: 'models/chihuahuas/gravewatch',
+  coat: { tint: '#59606a', size: 1.12 },
 });

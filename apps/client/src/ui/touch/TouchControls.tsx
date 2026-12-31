@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from 'react';
@@ -30,6 +31,7 @@ import {
   handIcon,
   stickHome,
   nameBesideUseWidth,
+  placeReviveName,
   placeUseName,
   TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
@@ -43,12 +45,15 @@ import {
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
 import { lightShown, onLightShown } from '../../state/light-shown';
-import { playerBox, useNameOnUse } from '../../state/tag-store';
+import { foeMarkShown, onFoeMarkShown } from '../../state/foe-mark';
+import { playerBox, useNameOnUse, useUseWhere } from '../../state/tag-store';
+import { OFF_VIEW_WORDS, type OffView } from '../../camera/off-view-words';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { useAttackWaiting } from '../../state/attack-cue';
 import { useCrouchHeld } from '../../state/crouch-cue';
-import { CANT, selectUnaffordable, useTouchContext } from './touch-context';
+import { guideLight, useGuideAsks } from '../guide/guide-asks';
+import { CANT, selectUnaffordable, useFightHeld, useTouchContext } from './touch-context';
 import { TiredWord, TIRED_WORD_MS } from './tired-word';
 import { UseProgress } from './UseProgress';
 import { useGameState } from '../../state/game-store';
@@ -222,15 +227,31 @@ export function TouchOverlay() {
   const day = useGameState((s) => s.phase === 'DAY');
   const tired = useRef(new TiredWord());
   useEffect(() => tired.current.afford(cant), [cant]);
+  // #397 rule 3: a prompt held back for the fight is not on Use at all (no GATHER, lit or grey).
+  const fightHeld = useFightHeld(ctx.threat);
+  const asks = useGuideAsks();
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
-  const promptName = useInteractionState((s) => s.prompt?.name ?? null);
+  const promptForm = useInteractionState((s) => s.prompt?.nodeForm);
+  const promptName = useInteractionState((s) => (fightHeld ? null : (s.prompt?.name ?? null)));
+  // A teammate to revive: their name on one line, clear of their marker's stem (#397 point B).
+  const reviving = useInteractionState((s) => s.prompt?.target.kind === 'DOWNED_PLAYER');
+  // REVIVE armed or held (#397 (d), the supervisor): LIGHT and JUMP fade so the body under the
+  // button column stays readable; REVIVE itself stays whole.
+  const reviveArmed = useInteractionState(
+    (s) => s.prompt?.target.kind === 'DOWNED_PLAYER' || s.channel?.target.kind === 'DOWNED_PLAYER',
+  );
   // Something in the main hand (#397: with nothing, Attack shows a fist).
   const mainHand = useGameState((s) => Boolean(s.equipment?.MAIN_HAND));
   // No tag close to the object (#296 round 4): its name goes with Use instead.
   const nameOnUse = useNameOnUse();
   // #296 round 6: when the prompt ends, the name stays a moment, fading with the tag and ring.
-  const useNameNow = promptName && nameOnUse && !channeling ? promptName : null;
+  // Out of the picture, which way it lies (#397 must 8: no "Camp fire" with no fire in view).
+  const where = useUseWhere();
+  // A teammate to revive is named on the button itself (#397 rule 2): never beside it, where room
+  // ran out upright and the name went.
+  const useNameNow = useNameText(promptName, nameOnUse && !channeling && !reviving, where);
+  const reviveName = reviving ? promptName : null;
   const leavingName = useLeavingName(useNameNow, promptName === null);
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
@@ -241,6 +262,7 @@ export function TouchOverlay() {
   swap.current ??= new SlotSwap(attackHasCorner(ctx));
   const [swapped, setSwapped] = useState(swap.current.swapped);
   // Attack keeps the corner unless there is something to use (#296 round 10).
+  const diamond = useSyncExternalStore(onFoeMarkShown, foeMarkShown, foeMarkShown);
   const armedRef = useRef(attackHasCorner(ctx));
   armedRef.current = attackHasCorner(ctx);
   // Armed with no threat near, Use stands next to Attack (#296 round 7): see `GatherBeside`.
@@ -287,14 +309,24 @@ export function TouchOverlay() {
     mirror: boolean;
     crouchHeld: boolean;
     home: typeof home;
+    down: boolean;
   }>({
     layout,
     vp,
     mirror,
     crouchHeld,
     home,
+    down: ctx.down === true && ctx.downAlone === true,
   });
-  live.current = { layout, vp, mirror, home, crouchHeld };
+  // No stick only down with nobody who can come (#397 rule 4, the supervisor's decision).
+  live.current = {
+    layout,
+    vp,
+    mirror,
+    home,
+    crouchHeld,
+    down: ctx.down === true && ctx.downAlone === true,
+  };
 
   const controller = useMemo(
     () =>
@@ -351,6 +383,8 @@ export function TouchOverlay() {
     const kx = s.active ? s.knobX : h.x;
     const ky = s.active ? s.knobY : h.y;
     // Written only where something changed (#412): standing still, nothing is.
+    const downNow = live.current.down ? 'true' : 'false';
+    if (base.dataset.down !== downNow) base.dataset.down = downNow;
     drawTouch(
       { base, knob, buttons: buttonRefs.current },
       {
@@ -412,6 +446,8 @@ export function TouchOverlay() {
       const takes = el && (el.dataset.visible === 'true' || el.dataset.pressHidden === 'true');
       const spec = (takes && specs.current.get(id)) || null;
       const p = local(e);
+      // Down alone, there is no stick (#397 rule 4): a touch off the buttons starts nothing.
+      if (!spec && live.current.down) return;
       const role = controller.down(e.pointerId, p.x, p.y, spec, spec ? id : '', e.timeStamp);
       if (role !== 'NONE') {
         e.preventDefault();
@@ -468,6 +504,7 @@ export function TouchOverlay() {
         ref={baseRef}
         className={styles.stickBase}
         data-testid="touch-stick"
+        data-guide={asks === 'STICK' ? 'guided' : undefined}
         aria-hidden="true"
       />
       <div ref={knobRef} className={styles.stickKnob} aria-hidden="true" />
@@ -476,9 +513,10 @@ export function TouchOverlay() {
         const use = def.id === 'interact';
         // Use carries what it will do (#296 round 3): amber with the verb and its glyph when
         // something is in reach, its quiet state when nothing is.
-        const ready = use && (channeling || promptVerb !== null);
-        const label = use && channeling ? 'Stop' : use && promptVerb ? promptVerb : def.label;
-        const icon = use && promptVerb ? useIcon(promptKind) : handIcon(def.icon, mainHand);
+        const verb = fightHeld ? null : promptVerb;
+        const ready = use && (channeling || verb !== null);
+        const label = use && channeling ? 'Stop' : use && verb ? verb : def.label;
+        const icon = use && verb ? useIcon(promptKind, promptForm) : handIcon(def.icon, mainHand);
         return (
           <div
             key={def.id}
@@ -499,6 +537,12 @@ export function TouchOverlay() {
             data-primary={corner ? 'true' : 'false'}
             data-secondary={secondary ? 'true' : 'false'}
             data-ready={ready ? 'true' : 'false'}
+            // #397 rule 5: the control the guide asks for is the one gold thing; others are calm.
+            data-guide={guideLight(asks, def.id, visible && (!use || ready)).toLowerCase()}
+            // Attack is gold exactly while the diamond is over its foe (#397 (c), the
+            // supervisor: one condition; no diamond, ATTACK white).
+            data-hot={diamond ? 'true' : 'false'}
+            data-yield={yieldsToRevive(def.id, reviveArmed) ? 'true' : undefined}
             data-channel={use && channel ? 'true' : undefined}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}
@@ -519,6 +563,10 @@ export function TouchOverlay() {
               size={corner ? Math.round(size * CORNER_GLYPH) : smallGlyphSize(icon)}
             />
             <span className={styles.caption}>{label}</span>
+            {use && reviveName && (
+              // #397 rule 2: lit REVIVE always says whom, as its second line, on its rim.
+              <ReviveName>{reviveName}</ReviveName>
+            )}
             {use && channel && <UseProgress channel={channel} now={performance.now()} />}
             {CANT_BY_BUTTON[def.id] !== undefined && (
               <span className={styles.tiredWord} aria-hidden="true">
@@ -530,7 +578,7 @@ export function TouchOverlay() {
                 key={useNameNow ? 'name' : 'leaving'}
                 leaving={!useNameNow}
                 mirror={mirror}
-                beside={orientation === 'PORTRAIT' || corner}
+                oneLine={reviving}
                 max={nameBesideUseWidth(layout, vp, mirror, { x, size }, stickScale, orientation)}
               >
                 {useNameNow ?? leavingName}
@@ -594,18 +642,78 @@ function hug(el: HTMLElement, room: number): void {
   if (widest > 0) el.style.width = `${Math.ceil(widest) + 2 * USE_NAME_PAD + border}px`;
 }
 
+/**
+ * The words beside Use (#296 round 4): the thing's name, while Use carries it; out of the picture
+ * with which way it lies (#397 blind review of 2ec8df25, must 8: "Camp fire" with no fire in view).
+ */
+export function useNameText(
+  name: string | null,
+  onUse: boolean,
+  where: OffView | null,
+): string | null {
+  if (!name || !onUse) return null;
+  return where ? `${name} · ${OFF_VIEW_WORDS[where]}` : name;
+}
+
+/** A drawn teammate marker's stem and disc, and how far a name beside Use keeps off it, CSS px. */
+const STEM_SELECTOR = ['stem', 'badge']
+  .map((p) => `[data-ping-type="status.downed"][data-mode="stem"] [data-part="${p}"]`)
+  .join(', ');
+const STEM_CLEAR = 6;
+
+/**
+ * The teammate a lit REVIVE is for (#397 rule 2), directly by the button where no other control
+ * is (`placeReviveName`), measured each frame: the controls round Use change with the fight.
+ */
+function ReviveName({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const button = el?.parentElement;
+    if (!el || !button) return;
+    let raf = 0;
+    let last = '';
+    const place = () => {
+      raf = requestAnimationFrame(place);
+      const b = button.getBoundingClientRect();
+      const others = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-touch-button][data-visible="true"]'),
+      )
+        .filter((o) => o !== button)
+        .map((o) => o.getBoundingClientRect());
+      const at = placeReviveName(b, { width: el.offsetWidth, height: el.offsetHeight }, others, {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+      const key = `${at.place} ${Math.round(at.box.left - b.left)} ${Math.round(at.box.top - b.top)}`;
+      if (key === last) return;
+      last = key;
+      el.dataset.place = at.place;
+      el.style.left = `${at.box.left - b.left}px`;
+      el.style.top = `${at.box.top - b.top}px`;
+    };
+    place();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return (
+    <span ref={ref} className={styles.reviveName} data-testid="touch-revive-name">
+      {children}
+    </span>
+  );
+}
+
 function UseName({
   children,
   leaving,
   mirror,
-  beside,
   max,
+  oneLine,
 }: {
   children: ReactNode;
   leaving: boolean;
   mirror: boolean;
-  beside: boolean;
   max: number;
+  oneLine: boolean;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -617,15 +725,8 @@ function UseName({
       if (on && !leaving) el.dataset.keepClear = '';
       else delete el.dataset.keepClear;
     };
-    if (!beside) {
-      el.style.maxWidth = `${max}px`;
-      el.style.width = '';
-      delete el.dataset.fit;
-      hug(el, max);
-      delete el.dataset.place;
-      keep(true);
-      return;
-    }
+    // Every layout places it (#397, the people lane on playable 7: sideways and armed, "Camp
+    // fire" sat centred over Feed by CSS alone and ran under LIGHT, at 844 and at 667 wide).
     let raf = 0;
     const place = () => {
       const button = el.parentElement;
@@ -641,10 +742,24 @@ function UseName({
         )
           .filter((b) => b !== button)
           .map((b) => b.getBoundingClientRect());
-        const at = placeUseName(use, max, natural, playerBox(), blocked, mirror, {
-          width: innerWidth,
-          height: innerHeight,
-        });
+        // A teammate marker's stem, drawn: the name never lies across it (#397 point B).
+        for (const stem of document.querySelectorAll<HTMLElement>(STEM_SELECTOR)) {
+          const r = stem.getBoundingClientRect();
+          if (r.height < 1 || stem.offsetParent === null) continue;
+          if (Number(getComputedStyle(stem.closest('[data-layout]') ?? stem).opacity) < 0.05)
+            continue;
+          blocked.push(new DOMRect(r.left - STEM_CLEAR, r.top, r.width + 2 * STEM_CLEAR, r.height));
+        }
+        const at = placeUseName(
+          use,
+          max,
+          natural,
+          playerBox(),
+          blocked,
+          mirror,
+          { width: innerWidth, height: innerHeight },
+          oneLine,
+        );
         hug(el, at.width);
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
@@ -654,7 +769,7 @@ function UseName({
     };
     place();
     return () => cancelAnimationFrame(raf);
-  }, [beside, max, mirror, leaving]);
+  }, [max, mirror, leaving, oneLine]);
   return (
     <span
       ref={ref}
@@ -666,4 +781,9 @@ function UseName({
       {children}
     </span>
   );
+}
+
+/** The buttons that fade to 35 % while REVIVE is armed (#397 (d)): LIGHT and JUMP, over the body. */
+export function yieldsToRevive(id: string, reviveArmed: boolean): boolean {
+  return reviveArmed && (id === 'flashlight' || id === 'jump');
 }

@@ -34,6 +34,7 @@ import {
   sparDeathRules,
   sparDistance,
   sparDownRules,
+  sparTeam,
   sparDownsYou,
   sparFights,
   sparFlat,
@@ -43,6 +44,7 @@ import {
   sparTargetHealth,
   wantsSparring,
 } from './sparring';
+import { wantsCrewInWorld } from './crew-on';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -53,6 +55,8 @@ export type GameLaunch =
       scenario?: string;
       creatures?: true;
       chihuahuas?: true;
+      /** A crew in the world (#465: the playable build's unless `?crew=off`). */
+      crew?: true;
       campfire?: true;
       nightWaves?: true;
     }
@@ -79,6 +83,8 @@ export function parseGameLaunch(
     const creatures = PLAYABLE_BUILD || wantsCreatures(params, search, testKit);
     // Wild chihuahua encounters on (#64): the same.
     const chihuahuas = PLAYABLE_CHIHUAHUAS || wantsChihuahuas(params, search, testKit);
+    // A crew in the world (#465): the playable build's unless `?crew=off`; a test kit's on `?crew=on`.
+    const crew = wantsCrewInWorld(search, testKit);
     // The simulated camp fire (#52): the same.
     const campfire = PLAYABLE_BUILD || wantsCampfire(search, testKit);
     // Mark and the night's wave (#51): the same.
@@ -88,6 +94,7 @@ export function parseGameLaunch(
       ...(scenario ? { scenario } : {}),
       ...(creatures ? { creatures: true as const } : {}),
       ...(chihuahuas ? { chihuahuas: true as const } : {}),
+      ...(crew ? { crew: true as const } : {}),
       ...(campfire ? { campfire: true as const } : {}),
       ...(nightWaves ? { nightWaves: true as const } : {}),
     };
@@ -192,11 +199,16 @@ export async function createTransport(
     const downYou = spar && sparDownsYou(search);
     const presets = appearancePresets(gameContent());
     const teen = presets.find((p) => p.appearance.ageBand === 'TEEN')?.appearance;
+    const mate = presets.find((p) => p.appearance.ageBand !== 'TEEN')?.appearance;
     const deathRules = gameContent().all(DeathRulesType)[0];
     // `?spar=1` holds the downed (the teen's fade stays for review); `?spar=down` downs the local
     // player under the real rules instead, and has no teen (#42).
     const sparring = downYou
-      ? { downYou: true, ...(deathRules ? { deathRules: sparDownRules(deathRules) } : {}) }
+      ? {
+          downYou: true,
+          ...(deathRules ? { deathRules: sparDownRules(deathRules) } : {}),
+          ...(sparTeam(search) && mate ? { team: mate } : {}),
+        }
       : {
           ...(teen ? { teenAppearance: teen } : {}),
           ...(deathRules ? { deathRules: sparDeathRules(deathRules, search) } : {}),
@@ -264,6 +276,7 @@ export async function createTransport(
           }
         : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
+      ...(launch.crew ? { crewInWorld: true } : {}),
       ...(launch.campfire ? { campfireOn: true } : {}),
       ...(launch.nightWaves ? { nightWavesOn: true } : {}),
     };

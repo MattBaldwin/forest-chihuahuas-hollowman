@@ -6,6 +6,7 @@ import { statusMarkers } from '../scenes/downed/status-markers';
 import {
   PingMarkerLayer,
   type EdgeInsets,
+  type GroundOval,
   type GroundRingSpec,
   type ScreenBox,
 } from './ping-markers';
@@ -86,14 +87,49 @@ export class ScenePings {
     this.status.anchor = anchor;
   }
 
+  /** The oval a downed teammate's ground ring takes round their drawn body (#397 rule 2). */
+  setOval(oval: (entityId: number) => GroundOval | null): void {
+    this.status.oval = oval;
+  }
+
   /** Whether a downed teammate's body is drawn plainly (not faded for the camera, #397). */
   setSeen(seen: (entityId: number) => boolean): void {
     this.status.seen = seen;
   }
 
+  /** The other characters standing (not the local player, not the downed): see `standing`. */
+  setStanding(standing: () => readonly Vec3[]): void {
+    this.status.standing = standing;
+  }
+
+  /**
+   * What the downed teammates' markers are placed from (debug handles only: end-to-end probes
+   * measure a marker against the drawn body and the characters standing round it).
+   */
+  debugStatus(): {
+    camera: Camera;
+    player: Vec3 | null;
+    anchor: (entityId: number) => Vec3 | null;
+    standing: () => readonly Vec3[];
+  } {
+    return {
+      camera: this.camera,
+      player: this.player,
+      anchor: this.status.anchor,
+      standing: this.status.standing,
+    };
+  }
+
   /** This frame's downed teammates close by: ground rings to draw, and outlines to light. */
   get downed(): { grounds: readonly GroundRingSpec[]; outlines: readonly number[] } {
     return { grounds: this.status.grounds, outlines: this.status.outlines };
+  }
+
+  /** This frame's marked things in view, guide's and packs' first (#397 rule 7). */
+  get marked(): readonly { pingId: number; x: number; y: number; z: number; radius: number }[] {
+    return this.layer.inView.length === 0
+      ? this.status.inView
+      : [...this.status.inView, ...this.layer.inView];
   }
 
   update(player: Vec3 | null): void {

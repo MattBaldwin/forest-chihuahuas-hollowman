@@ -72,4 +72,5 @@ export default ChihuahuaType.define({
     dusk: ['FOG RISING. CLOSE NOW.'],
   },
   model: 'models/chihuahuas/frost',
+  coat: { tint: '#dfe6f2', size: 1.02 },
 });

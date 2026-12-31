@@ -30,18 +30,37 @@ export interface PartyStore {
    */
   add(
     playerId: string,
-    entry: { chihuahuaId: string; name: string; day: number },
+    /** `named`: the name is the one it answers to already (a start's crew, #465): no prompt. */
+    entry: { chihuahuaId: string; name: string; day: number; named?: boolean },
     sendHome?: string,
   ): PartyRecord | null;
   /** Remove member `instanceId`. Returns whether it was there. */
   sendHome(playerId: string, instanceId: string): boolean;
+  /**
+   * Dismiss member `instanceId` (#458): it leaves the party. Returns its record (the caller puts it
+   * back in the forest), or null if it was not there.
+   */
+  dismiss(playerId: string, instanceId: string): PartyRecord | null;
+  /**
+   * Mark member `instanceId` taken or given back (#71 calls it). Returns whether that changed
+   * anything.
+   */
+  setTaken(playerId: string, instanceId: string, taken: boolean): boolean;
   /** Set member `instanceId`'s chosen name (already checked). Returns whether it was there. */
   rename(playerId: string, instanceId: string, name: string): boolean;
   /** A `PARTY_CHANGED` `SYNC` for `playerId`, not emitted (join, reconnect, reload). */
   sync(playerId: string, tick: number): SimEvent;
 }
 
-export function createPartyStore(deps: { events: EventBus; tick: () => number }): PartyStore {
+export function createPartyStore(deps: {
+  events: EventBus;
+  tick: () => number;
+  /**
+   * Who is in `playerId`'s party, or whether they are taken, changed (#458: the owner's stats
+   * follow, in the same tick). Not called for a new name.
+   */
+  onChanged?: (playerId: string) => void;
+}): PartyStore {
   const parties = new Map<string, PartyRecord[]>();
   let nextId = 1;
 
@@ -91,12 +110,13 @@ export function createPartyStore(deps: { events: EventBus; tick: () => number })
         instanceId: `chihuahua-${nextId++}`,
         chihuahuaId: entry.chihuahuaId,
         name: entry.name,
-        named: false,
+        named: entry.named === true,
         level: 1,
         joinedDay: entry.day,
       };
       members.push(record);
       deps.events.emit(changed(playerId, 'RECRUITED', record.instanceId));
+      deps.onChanged?.(playerId);
       return { ...record };
     },
     sendHome(playerId, instanceId) {
@@ -105,6 +125,25 @@ export function createPartyStore(deps: { events: EventBus; tick: () => number })
       if (i < 0) return false;
       members.splice(i, 1);
       deps.events.emit(changed(playerId, 'SENT_HOME', instanceId));
+      deps.onChanged?.(playerId);
+      return true;
+    },
+    dismiss(playerId, instanceId) {
+      const members = membersOf(playerId);
+      const i = members.findIndex((m) => m.instanceId === instanceId);
+      if (i < 0) return null;
+      const [gone] = members.splice(i, 1) as [PartyRecord];
+      deps.events.emit(changed(playerId, 'DISMISSED', instanceId));
+      deps.onChanged?.(playerId);
+      return { ...gone };
+    },
+    setTaken(playerId, instanceId, taken) {
+      const r = membersOf(playerId).find((m) => m.instanceId === instanceId);
+      if (!r || (r.taken === true) === taken) return false;
+      if (taken) r.taken = true;
+      else delete r.taken;
+      deps.events.emit(changed(playerId, taken ? 'TAKEN' : 'RETURNED', instanceId));
+      deps.onChanged?.(playerId);
       return true;
     },
     rename(playerId, instanceId, name) {

@@ -4,6 +4,52 @@ import { defineContentType, type ContentOf, type RuleViolation } from '../regist
 import { RARITIES } from '../schema/primitives';
 import { ref } from '../schema/refs';
 
+/**
+ * How a party member of one role fights beside its owner (#465). A member engages only within
+ * `engageRadius` of its owner, and never a wild chihuahua.
+ */
+export const CrewTactic = z.object({
+  /**
+   * `THREATS`: any foe it perceives near its owner. `ATTACKERS`: only a foe going for its owner
+   * (chasing or striking them), seen or not.
+   */
+  engage: z.enum(['THREATS', 'ATTACKERS']).default('THREATS'),
+  /** Metres round its owner: it takes on nothing beyond, and breaks off a chase that goes there. */
+  engageRadius: z.number().positive().max(40).default(10),
+  /** Of the foes it may take on: the nearest to it, or the most hurt. */
+  prefer: z.enum(['NEAREST', 'WEAKEST']).default('NEAREST'),
+  /**
+   * Foes within `radius` metres of it go for it rather than anyone else, each for `seconds` (then
+   * it lets them go: to its owner, see `foesPreferOwnerWithin`). Until its crew is let go at a foe
+   * (`holdBackSeconds`) it only holds it, facing it, out of its reach, and does not bite: unless
+   * its owner is down or further from it than `defendsBeyond` metres.
+   */
+  taunt: z
+    .object({
+      radius: z.number().positive().max(20),
+      seconds: z.number().positive().max(60).default(6),
+      defendsBeyond: z.number().positive().max(40).default(8),
+    })
+    .nullable()
+    .default(null),
+  /** Every foe it perceives is shown to its owner, and to the rest of their crew. */
+  reveal: z.boolean().default(false),
+  /** Below this share of its health it breaks off and keeps by its owner until healed above. */
+  breakOffBelowHealth: z.number().min(0).max(1).default(0),
+  /**
+   * It supports, its owner leads (#465): it goes in only once its owner has struck the foe or been
+   * struck by it, the foe strikes its owner or it (a taunting one: see `taunt`), or the foe has
+   * stood within `standOff` of its owner, going for them, this many seconds. Until then it stands off, `standOff` metres from the foe, facing it.
+   * 0: it goes in at once. The owner's blow or a blow on them lets it go at once anyway, so this
+   * is only for an owner who does nothing: long enough for one who plays like a person to strike
+   * first (their walk-up and first swing took longer than 1.5 s).
+   */
+  holdBackSeconds: z.number().min(0).max(10).default(3),
+  /** How far from a foe it holds back, metres; and how near its owner a foe starts the clock. */
+  standOff: z.number().min(1).max(6).default(2.5),
+});
+export type CrewTactic = z.infer<typeof CrewTactic>;
+
 /** Longest phase a preset may set, in seconds (a sanity bound for typos, not a design limit). */
 export const MAX_PHASE_SECONDS = 60 * 60;
 
@@ -142,6 +188,68 @@ export const ChihuahuaEncounters = z.object({
   despawnRadius: z.number().positive().max(500).default(90),
   /** The body it fights and moves with; its type's `baseStats` replace the numbers. */
   body: ref('enemy').prefault('enemy.wild-chihuahua'),
+  /** A player's crew once recruited (#458). Agent's choice for the balance pass. */
+  crew: z
+    .object({
+      /**
+       * Members with the same passive: `EACH` gives every one's (two Light Feet: ×1.04 twice),
+       * `ONCE` counts that passive once, however many have it. Mixed parties are rewarded by Pack
+       * Bond, later.
+       */
+      samePassive: z.enum(['EACH', 'ONCE']).default('EACH'),
+      /** How far a dismissed one walks off from its owner, metres, before it is gone. */
+      dismissWalkMetres: z.number().positive().max(100).default(24),
+      /**
+       * Members in the world (#465): each one not taken walks beside its owner as a body, follows,
+       * fights and obeys. Off in every shipped preset while encounters are off; a test turns it on.
+       * Every number is agent's choice for the balance pass.
+       */
+      inWorld: z
+        .object({
+          enabled: z.boolean().default(false),
+          /** It keeps within this of its owner, metres, and walks back once further. */
+          followRadius: z.number().positive().max(20).default(2.5),
+          /** Further than this from its owner it runs, metres. */
+          runBeyond: z.number().positive().max(50).default(6),
+          /**
+           * Left behind: further than this from its owner, metres, or no nearer for
+           * `placeBackSeconds`, it is placed back beside them, behind them where they do not look.
+           */
+          placeBackDistance: z.number().positive().max(200).default(30),
+          placeBackSeconds: z.number().positive().max(60).default(6),
+          /**
+           * A crew member's blows do this share of the same chihuahua's wild ones (#465: the crew
+           * supports, its owner finishes). Tuned against an owner who plays like a person (a pause
+           * before the first swing and between swings, a miss in four): 30 to 50 % of the damage,
+           * day and night, aiming at 40 (crew-keeps-pace test). Agent's choice for the balance pass.
+           */
+          damageShare: z.number().min(0.1).max(2).default(0.38),
+          /**
+           * A foe after a crew member whose owner is within this of it, metres, goes for the owner
+           * instead (#465: the owner is in the fight first); a taunt still wins. 0: never.
+           */
+          foesPreferOwnerWithin: z.number().min(0).max(30).default(8),
+          /**
+           * How each role fights (#465): its tactic as data, never a content-ID case. Every
+           * value is agent's choice for the balance pass.
+           */
+          roles: z
+            .object({
+              GUARDIAN: CrewTactic.prefault({ taunt: { radius: 6 } }),
+              STRIKER: CrewTactic.prefault({ engageRadius: 14, prefer: 'WEAKEST' }),
+              WARDEN: CrewTactic.prefault({ engage: 'ATTACKERS', engageRadius: 6 }),
+              SCOUT: CrewTactic.prefault({ reveal: true }),
+              KEEPER: CrewTactic.prefault({ engageRadius: 8, breakOffBelowHealth: 0.4 }),
+            })
+            .prefault({}),
+        })
+        // A member fighting within its role's reach is never taken for left behind.
+        .refine((w) => Object.values(w.roles).every((t) => t.engageRadius < w.placeBackDistance), {
+          message: 'every role engageRadius must be less than placeBackDistance',
+        })
+        .prefault({}),
+    })
+    .prefault({}),
   /**
    * Sprint this close and it growls (`CREATURE_WARNED`), metres. Still this close once the warning
    * runs out and it bites; back off and it calms. A blow provokes it at once.
