@@ -37,6 +37,7 @@ const ASIDE = at('aside');
 const DOWN = at('down');
 const CHEST = at('chest');
 const TURNED = [HIPS, CHEST] as const;
+const LEGS = [DOWN, AHEAD] as const;
 const LEAN = at('lean');
 const TILT = at('tilt');
 const ARM = at('armRound');
@@ -311,10 +312,10 @@ const COMES_AFTER = 0.09;
  */
 const KNEES_OUT = { fists: [-35 * D, 50 * D], stick: [50 * D, -25 * D] } as const;
 /**
- * On guard, so long after the blow landed (s; out of a stick's they rise first), the hips sink so far
+ * On guard, so long after the blow landed (s), the hips sink so far
  * for a foot that is out of reach (m), and no faster than this (m/s).
  */
-const GIVES_AFTER = { fists: 0.15, stick: 0.3 } as const;
+const GIVES_AFTER = { fists: 0.15, stick: 0.04 } as const;
 const GIVES_WAY = 0.08;
 const GIVES_AT = 0.4;
 /** A step takes so long (s), and lifts the foot so high (m). */
@@ -328,8 +329,13 @@ const LIFT = 0.075;
 const FIST_STAYS = 0.25;
 const FIST_STRIDE = 0.14;
 const FIST_LIFT = 0.02;
-/** ... and on its way home so high: the knee came up level on the screen. */
+/** ... and on its way home so high, with the stick too: the knee came up level on the screen. */
 const HOME_LIFT = 0.028;
+/**
+ * ... but the one behind this high: it stands on its ball, and lifted no higher than its heel already is
+ * it slid home over the ground.
+ */
+const REAR_LIFT = 0.05;
 /** ... all of it while it is this far from where it goes (m). */
 const STILL_FAR = 0.12;
 /**
@@ -379,6 +385,15 @@ const DOWN_BY = 0.045;
 const GATHERED = 0.25;
 /** Until so long after a blow is through (s) no foot moves for less than this (m). */
 const STANDS = 0.14;
+/**
+ * ... and with the stick, where the front leg is in the camera's way for as long as it stands out there;
+ * the last of the three is through later, and its feet stay where they are until then.
+ */
+const STICK_STANDS = { across: 0.02, overhead: -0.03 } as const;
+/** The legs are up again so long after the stick lands (s): from then on they are both to be seen. */
+const RISE_LASTS = { across: 0.23, overhead: 0.5 } as const;
+/** ... and once it is through, in no more than this, whatever arm and stick still have to do (s). */
+const LEGS_HOME = 0.22;
 const STAYS_IN = 0.5;
 /** With this long to go (s) the foot in front goes back under the body, for the other to come through. */
 const GATHERS = 0.12;
@@ -1081,7 +1096,10 @@ export class BlowBody {
           m[i]! * (3 * u2 - 4 * u + 1) +
           n[i]! * (3 * u2 - 2 * u));
     }
-    if (!row.plan.bare) return;
+    if (!row.plan.bare) {
+      if (t > 0) this.legsRise(t, row);
+      return;
+    }
     // Drawn back, it goes on into its knees and its back for as long as it has to wait: slower and
     // slower while the button is held, and evenly up to where the heavy one is wholly loaded.
     const early = times[0]! - t;
@@ -1094,6 +1112,22 @@ export class BlowBody {
       if (!loads) continue;
       to[i]! -= loads[i]! * yet;
       if (yet > 0 && yet < 1) speed[i]! += loads[i]! / LOADS_FOR;
+    }
+  }
+
+  /** The legs do not wait for the stick: they come up while it still goes through. */
+  private legsRise(t: number, row: Row): void {
+    const { to, speed } = this;
+    const last = row.plan.comes === 0;
+    const lasts = last ? RISE_LASTS.overhead : RISE_LASTS.across;
+    const u = Math.min(1, t / lasts);
+    const part = u * u * (3 - 2 * u);
+    for (const i of LEGS) {
+      // (Off both planted feet the hips go up, not back: the front one was dragged after them.)
+      if (i === AHEAD && last) continue;
+      const by = row.ready[i]! - to[i]!;
+      to[i]! += by * part;
+      speed[i] = speed[i]! * (1 - part) + (by * 6 * u * (1 - u)) / lasts;
     }
   }
 
@@ -1133,12 +1167,20 @@ export class BlowBody {
     const { x, dx, gap, gapGoes, to, led } = this;
     this.gapAge += dt;
     const inFirst = Math.min(PULLS_IN, this.gapLasts);
+    const isOut = !this.isBare && this.since > 0 && this.since >= this.through;
     this.recorded(t);
     const aims = this.aims(t);
     for (let i = 0; i < N; i++) {
       const was = x[i]!;
       const turns = i === CHEST || i === HIPS;
-      const lasts = i === ARM_OUT && this.isBare ? inFirst : turns ? this.gapLasts : this.restLasts;
+      const lasts =
+        i === ARM_OUT && this.isBare
+          ? inFirst
+          : turns
+            ? this.gapLasts
+            : isOut && (i === DOWN || i === AHEAD)
+              ? Math.min(this.restLasts, LEGS_HOME)
+              : this.restLasts;
       const gone = Math.min(1, this.gapAge / lasts);
       const left = gone < 1 ? onward(gap[i]!, gapGoes[i]!, 0, lasts, gone) : 0;
       x[i] = to[i]! + led[i]! * aims + left;
@@ -1729,6 +1771,12 @@ export class BlowBody {
     this.feet[i].z += BALL * (Math.cos(now) - Math.cos(was));
   }
 
+  /** So long after a blow is through its feet stay where they are (s). */
+  private standsFor(): number {
+    if (this.isBare) return STANDS;
+    return this.row?.plan.comes === 0 ? STICK_STANDS.overhead : STICK_STANDS.across;
+  }
+
   /** The feet: which steps, and where it is on its way. */
   private walkFeet(dt: number, left: number, pace: number): void {
     this.carried = pace;
@@ -1786,7 +1834,11 @@ export class BlowBody {
     for (let k = 0; k < 2; k++) {
       // The one that comes through goes first.
       const i = (k === 0 ? this.front : 1 - this.front) as 0 | 1;
-      if (stepping[i]! >= 0) continue;
+      if (stepping[i]! >= 0) {
+        // (Caught on its way home it goes out to them from there: that is its step into this blow.)
+        if (going && k === 0 && !this.isBare) this.strode = true;
+        continue;
+      }
       // Neither leaves the ground while the blow goes home.
       if (this.since >= 0 && this.since < 0.3 * this.through) continue;
       // (One that comes down in this very picture stands.)
@@ -1801,7 +1853,7 @@ export class BlowBody {
       this.spot(i, going ? pace * left : 0, v);
       const off = Math.hypot(v.x - feet[i]!.x, v.z - feet[i]!.z);
       // (Both stand through a blow.)
-      const through = this.since < this.through + STANDS;
+      const through = this.since < this.through + this.standsFor();
       const leaves = lags - this.x[AHEAD]! + this.to[AHEAD]!;
       const comesUp = going && this.isBare && !this.strode && leaves > COMES_UP;
       const far = this.isBare ? OFF : STICK_OFF;
@@ -1883,7 +1935,14 @@ export class BlowBody {
       yaw[i]! += onward(0, turns[i]!, by, over, u);
       turns[i] = onwardSpeed(0, turns[i]!, by, over, u);
       stepping[i] = t - dt;
-      const low = this.isBare ? (going ? FIST_LIFT : HOME_LIFT) : LIFT;
+      const low =
+        going || this.since < 0
+          ? this.isBare
+            ? FIST_LIFT
+            : LIFT
+          : i === this.front
+            ? HOME_LIFT
+            : REAR_LIFT;
       const lifts = going && i === this.front ? (this.row?.plan.lifts ?? low) : low;
       let high = lifts * Math.sqrt(Math.sin((Math.PI * Math.max(0, stepping[i]!)) / takes[i]!));
       // (It is over the ground for as long as it is not there.)

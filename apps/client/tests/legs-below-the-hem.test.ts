@@ -4,6 +4,9 @@
  * with bare fists the knee came up like that after every blow. Measured on the picture, not on the body: how
  * far each knee is below the hem of the shirt, as a share of the leg's drawn length. One who just stands there
  * comes to 0.30 to 0.35 from this camera; the stick's guard came to 0.13, and read as one leg.
+ *
+ * With the stick the lunge itself read as that foot on a box for as long as they stayed in it: half a second
+ * after every blow, and in a chain for all of it. It is left while the stick still goes through.
  */
 import { type Object3D, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -17,7 +20,11 @@ const OUT = 0.12;
 const GUARD = 0.23;
 const WAY_HOME = 0.17;
 /** Until so long after the press the blow itself has the body (s): a lunge is not measured here. */
-const HOME_FROM = { fists: 0.45, stick: 0.72 } as const;
+const HOME_FROM = { fists: 0.45, stick: 0.6 } as const;
+/** ... and from here on no knee is drawn above the hem any more: 0.3 s after it lands. */
+const NOT_ABOVE_FROM = { fists: 0.45, stick: 0.5 } as const;
+/** Between two blows of a chain the hips come up by at least this much of what they went down (m). */
+const UP_BETWEEN = 0.08;
 const ON_GUARD_FROM = 0.8;
 const UNTIL = 2.4;
 
@@ -68,7 +75,7 @@ describe.each([60, 30, 20, 10])('at %d pictures a second', (fps) => {
             },
             1 / fps,
           );
-          if (t < HOME_FROM[kind]) continue;
+          if (t < NOT_ABOVE_FROM[kind]) continue;
           camera.camera.updateMatrixWorld(true);
           if (bones.length === 0)
             for (const side of ['L', 'R'])
@@ -81,7 +88,7 @@ describe.each([60, 30, 20, 10])('at %d pictures a second', (fps) => {
             onScreen(leg[2]!, foot);
             const share = (hem.y - knee.y) / Math.hypot(hem.x - foot.x, hem.y - foot.y);
             expect(share, `${t.toFixed(2)} s, ${'LR'[i]}: knee below the hem`).toBeGreaterThan(
-              t < ON_GUARD_FROM ? WAY_HOME : GUARD,
+              t < HOME_FROM[kind] ? 0 : t < ON_GUARD_FROM ? WAY_HOME : GUARD,
             );
           }
         }
@@ -91,4 +98,40 @@ describe.each([60, 30, 20, 10])('at %d pictures a second', (fps) => {
       expect(bones).toHaveLength(2);
     },
   );
+
+  it('between two blows with the stick they come up out of the lunge', async () => {
+    const stage = await fightStage({
+      foes: [{ ahead: 1.3, right: 0 }],
+      weapon: 'item.stick',
+      fps,
+      health: 1000,
+    });
+    const at = new Vector3();
+    const hips: number[] = [];
+    try {
+      for (let f = -fps; f < 1.2 * fps; f++) {
+        const t = f / fps;
+        stage.input.touchAction(
+          'attackLight',
+          [0, 1 / 3, 2 / 3].some((p) => t >= p && t < p + 0.1),
+        );
+        stage.step();
+        const { view } = stage.seen().find(({ id }) => id === stage.me)!;
+        view.root.getObjectByName('Hips')!.getWorldPosition(at);
+        hips.push(at.y - view.root.position.y);
+      }
+    } finally {
+      stage.dispose();
+    }
+    const between = (from: number, to: number) => hips.slice((1 + from) * fps, (1 + to) * fps + 1);
+    // The three land 0.2 s after they are pressed at the soonest, the last one after 0.3 s.
+    const lunges = [between(0.2, 0.34), between(0.5, 0.7), between(0.95, 1.15)].map((l) =>
+      Math.min(...l),
+    );
+    const ups = [between(0.3, 0.6), between(0.65, 1)].map((l) => Math.max(...l));
+    ups.forEach((up, i) => {
+      expect(up - lunges[i]!, `up after blow ${i + 1} (m)`).toBeGreaterThan(UP_BETWEEN);
+      expect(up - lunges[i + 1]!, `down into blow ${i + 2} (m)`).toBeGreaterThan(0.04);
+    });
+  });
 });
