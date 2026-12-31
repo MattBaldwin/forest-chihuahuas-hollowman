@@ -31,9 +31,16 @@ export const follow: AiState = {
       return 'CHASE';
     }
     // Its owner leads (#465): it stands off from a foe, facing it, alert, until it may go in.
+    // Only a foe after its owner or near them: one further off that has not noticed them it leaves
+    // be, and keeps its place (it would only wake it).
     const watch = crewHeld(b, v);
     const watchAt = watch === null ? null : v.position(watch);
-    if (watchAt) {
+    const closing =
+      watch !== null &&
+      watchAt !== null &&
+      (v.attackersOf(b.leader as number).includes(watch) ||
+        Math.hypot(watchAt.x - lead.x, watchAt.z - lead.z) <= 2 * f.tactic.standOff);
+    if (watchAt && closing) {
       const spot = standOffFrom(b, v, me, watchAt);
       b.face = { x: watchAt.x, z: watchAt.z };
       if (Math.hypot(spot.x - me.x, spot.z - me.z) <= v.config.arriveDistance)
