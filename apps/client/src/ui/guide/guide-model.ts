@@ -24,6 +24,8 @@ export interface GuideProgress {
   readonly has?: Readonly<Record<string, number>>;
   /** Something is in the main hand (`HOLDING` steps, #397). */
   readonly holding?: boolean;
+  /** The item in the main hand, by id (#397: a stick already in hand is "one more stick"). */
+  readonly held?: string | null;
 }
 
 /**
@@ -34,14 +36,16 @@ export function withPack(
   progress: GuideProgress,
   slots: readonly ({ itemId: string; count: number } | null)[] | null,
   holding: boolean,
+  held: string | null = null,
 ): GuideProgress {
   const has: Record<string, number> = {};
   for (const s of slots ?? []) if (s) has[s.itemId] = (has[s.itemId] ?? 0) + s.count;
   const before = progress.has ?? {};
   const keys = new Set([...Object.keys(before), ...Object.keys(has)]);
   const same = [...keys].every((k) => (before[k] ?? 0) === (has[k] ?? 0));
-  if (same && (progress.holding ?? false) === holding) return progress;
-  return { ...progress, has: same ? before : has, holding };
+  if (same && (progress.holding ?? false) === holding && (progress.held ?? null) === held)
+    return progress;
+  return { ...progress, has: same ? before : has, holding, held };
 }
 
 /**
@@ -384,6 +388,9 @@ export function isAgain(
   p: GuideProgress,
 ): boolean {
   if (step.again === undefined || step.while !== undefined) return false;
+  // The item a `HAS` step asks for is already in the hand (#397, playable 10, a midway start
+  // with a stick equipped read "Gather a stick"): this one is "one more".
+  if (step.done?.kind === 'HAS' && p.held != null && p.held === String(step.done.item)) return true;
   const sequence = steps.filter((s) => s.while === undefined);
   const at = sequence.indexOf(step);
   return at >= 0 && sequence.slice(at + 1).some((s) => isDone(s, p));
