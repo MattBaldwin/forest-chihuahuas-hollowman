@@ -79,7 +79,7 @@ export interface SurfaceOptions {
 }
 
 /** A flashlight's most, the raw light that gives half of it, and how fast it fades outwards. */
-const TORCH = { most: 17, half: 16, narrow: 5 } as const;
+const TORCH = { most: 17, half: 16, narrow: 5, spill: 1.4, beside: 2.8 } as const;
 
 export const AIR_PARS = /* glsl */ `
 uniform float ltTime;
@@ -198,6 +198,38 @@ const [TORCH_PARS, TORCH_LIGHTS] = ((): [string, string] => {
     ),
   ];
 })();
+
+/**
+ * What people left also catches what a torch spills beside its beam, up to a few steps away. A tent's flap
+ * reaches from the grass to over the player's head: without it the part above the cone stayed navy,
+ * right beside the light and in front of a lit wall.
+ */
+const TORCH_SPILLS = ((): string => {
+  const none = /else {\s*light\.color = vec3\( 0\.0 \);\s*light\.visible = false;\s*}\s*}\s*#endif/;
+  const at = TORCH_PARS.indexOf('void getSpotLightInfo');
+  const rest = TORCH_PARS.slice(at);
+  if (at < 0 || !none.test(rest)) throw new Error('three changed its spot lights');
+  return (
+    // Kept apart until the beam's shadow has been taken: it would cut holes into this too.
+    'vec3 ltSpill = vec3( 0.0 );\n' +
+    TORCH_PARS.slice(0, at) +
+    rest.replace(
+      none,
+      /* glsl */ `else {
+      light.color = vec3( 0.0 );
+      light.visible = false;
+    }
+    float power = max( max( spotLight.color.r, spotLight.color.g ), spotLight.color.b );
+    ltSpill = spotLight.color / ( power + 1.0 ) * ${TORCH.spill.toFixed(1)} * smoothstep( 0.0, 0.85, angleCos ) * exp( - dot( lVector, lVector ) / ${(TORCH.beside ** 2).toFixed(2)} );
+    if ( power > 0.0 ) ltTorch = 1.0;
+  }
+#endif`,
+    )
+  );
+})();
+
+/** Timber and cloth people left behind (`TORCH_SPILLS`). */
+const left = (o: SurfaceOptions): boolean => !!o.cloth || (!!o.melts && !o.opens);
 
 /** Crowns shade themselves softly: hard shade among leaves reads as black blots. */
 const CROWN_SHADOWS = SMOOTH_SHADOWS.replace(
@@ -564,6 +596,11 @@ vec3 ltAmber( vec3 c, float warm ) {
   return c + green * vec3( 1.05, - 0.42, 0.0 );
 }
 ${o.cloth ? 'vec3 ltDyed = vec3( 0.0 ); // what a cloth is dyed, before the night takes it' : ''}
+${
+  left(o)
+    ? `float ltGot = 0.0; // how much of a torch arrives: there the moon's blue gives way, or it looks dyed in`
+    : ''
+}
 float ltFireside = 0.0; // how much of a fire's or lamp's light arrives
 float ltBroad = 1.0; // 0 where a surface is too thin on the screen for a lit edge
 #undef RE_Direct
@@ -577,7 +614,14 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 ${o
   // A flashlight or a fire falls off so steeply that what is close burns out before what is far
   // shows. The eye adapts: past a level, more light adds less. People keep more of it than leaves.
   IncidentLight lamp = light;
-  float most = max( max( light.color.r, light.color.g ), light.color.b );
+  ${left(o) ? 'lamp.color += ltSpill; ltSpill = vec3( 0.0 );' : ''}
+  float most = max( max( lamp.color.r, lamp.color.g ), lamp.color.b );
+  ${
+    // Torches come before the moon, so by then it is known.
+    left(o)
+      ? 'if ( ltTorch > 0.5 ) ltGot = max( ltGot, smoothstep( 0.1, 2.2, most ) * ( 1.0 - ltDay ) ); else if ( light.color.b > light.color.r ) lamp.color *= 1.0 - 0.9 * ltGot;'
+      : ''
+  }
   ${struct} material = given;
   material.diffuseColor = ltAmber( given.diffuseColor, smoothstep( 0.0, 0.3, ( light.color.r - light.color.b ) / max( most, 1e-3 ) )${
     // Crowns are seen against the sky, and turned as far they would look dead.
@@ -646,6 +690,12 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 ${o
   reflected.directDiffuse += lamp.color * RECIPROCAL_PI * material.diffuseColor * vec3( 0.42, 0.33, 0.22 ) * ${o.lay === 'bind' ? '0.4' : '1.0'} * ( 1.0 - ltDay ) * ( 1.0 - ltTorch ) * ( 1.0 - max( 0.0, nl ) );
   ltFireside += ${o.lay === 'bind' ? '0.0' : '1.0'} * max( 0.0, lamp.color.r - lamp.color.b ) * ( 1.0 - ltTorch );`
   }
+  ${
+    // Folds that turn away get what the lit ones beside them scatter.
+    o.cloth
+      ? 'reflected.directDiffuse += ltTorch * lamp.color * RECIPROCAL_PI * material.diffuseColor * vec3( 0.3, 0.26, 0.21 ) * ( 1.0 - max( 0.0, nl ) );'
+      : ''
+  }
   ltTorch = 0.0;
 }`;
 }
@@ -671,7 +721,8 @@ const NIGHT_LEAVES = /* glsl */ `
  * The same for trunks, and a pale moonlit edge that sets them apart from the dark behind. What
  * people left takes more of it (`edge`) than bark does: it has to stand out from the trees.
  */
-const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
+const nightWood = (edge: number, lift = 1, rooms = false, torch = false) => /* glsl */ `
+  ${torch ? 'outgoingLight -= 0.9 * ltGot * reflectedLight.indirectDiffuse;' : ''}
   // Inside a tent there is no sky to catch.
   float ltRoom = ${rooms ? 'step( vLtUv.x, - 40.0 )' : '0.0'};
   float ltIn = ltRoom * ( 1.0 - ltDay );
@@ -679,7 +730,7 @@ const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
   // By day the wall the sun is on glows; at night a little of the fire's light finds its way in.
   outgoingLight += ltRoom * diffuseColor.rgb * mix( vec3( 0.06, 0.032, 0.018 ), vec3( 0.62, 0.34, 0.16 ) * smoothstep( 0.05, 0.7, dot( - ltN, ltSunDir ) ), ltDay );
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
-  outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) ) * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
+  outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) )${torch ? ' * ( 1.0 - 0.9 * ltGot )' : ''} * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
 
@@ -1058,7 +1109,7 @@ export function trialMaterial(
         '#include <map_fragment>',
         `#include <map_fragment>\n${o.leaves ? `diffuseColor.a = min( 1.0, diffuseColor.a * ltThin );${EDGEWISE}` : ''}`,
       )
-      .replace('#include <lights_pars_begin>', TORCH_PARS)
+      .replace('#include <lights_pars_begin>', left(o) ? TORCH_SPILLS : TORCH_PARS)
       .replace('#include <lights_fragment_begin>', TORCH_LIGHTS)
       .replace('#include <shadowmap_pars_fragment>', o.leaves ? CROWN_SHADOWS : SMOOTH_SHADOWS)
       .replace(
@@ -1092,6 +1143,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
                     o.melts ? 4 : o.mossEdge ? 2.2 : 2.8,
                     o.cloth === 'marked' ? 2.6 : 1,
                     !!o.melts && o.lay === 'uv',
+                    left(o),
                   )) +
           FINISH.replace(
             'LEANS',

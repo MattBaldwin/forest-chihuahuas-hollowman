@@ -227,6 +227,11 @@ function washing(): Trace {
     4,
     1,
   );
+  // Folds from where it is pegged, and none of the splashed earth a tent has at its foot.
+  const hung =
+    (widths: number, top = 0, foot = 0.8) =>
+    (u: number, v: number) =>
+      [PEG_UV + 0.04 + (widths - 0.08) * u, top + (foot - top) * v] as const;
   const shirt = (x: number, k: Color, torn: boolean, turn: number) => {
     const y = line(x);
     const put = (px: number, py: number, pz: number) =>
@@ -263,6 +268,7 @@ function washing(): Trace {
         const [, a] = from(u, v);
         return [cu + (Math.cos(a) * reach(a)) / 0.8, cv + Math.sin(a) * reach(a)];
       },
+      hung(1.4),
     );
     for (const s of [-1, 1])
       cloth(
@@ -276,6 +282,9 @@ function washing(): Trace {
             0.05 * Math.sin(u * 5 + s) + 0.07 * v * s,
           ),
         (u, v) => fade(v, u),
+        undefined,
+        undefined,
+        hung(0.7),
       );
   };
   // Hung by the waist: whole down to the hips, then two legs, each round and bent at the knee.
@@ -305,6 +314,9 @@ function washing(): Trace {
       4,
       (u, v) => put(...half(u), v * HIP),
       (u, v) => shade(...half(u), v * HIP),
+      undefined,
+      undefined,
+      hung(1.4, 0, 0.8 * HIP),
     );
     for (const s of [-1, 1])
       cloth(
@@ -313,6 +325,9 @@ function washing(): Trace {
         11,
         (u, v) => put(s, s > 0 ? u : 1 - u, HIP + v * (1 - HIP)),
         (u, v) => shade(s, s > 0 ? u : 1 - u, HIP + v * (1 - HIP)),
+        undefined,
+        undefined,
+        hung(0.7, 0.8 * HIP),
       );
   };
   shirt(-1.12, c('#d9cfb4'), true, 0.12);
