@@ -67,6 +67,35 @@ export function glowSeen(eye: Vector3, lens: Vector3, aim: Vector3): number {
 }
 
 /**
+ * How far the lit air reaches: `reach` (m), or to the first of `trunks` the beam falls on. The glow
+ * of the air behind one would lie over its bark, and end on it in a hard line where the cone goes
+ * in. As the beam comes to lie on a trunk its air draws back with it, not between two frames.
+ */
+export function airReach(
+  lens: Vector3,
+  aim: Vector3,
+  reach: number,
+  trunks: readonly { readonly x: number; readonly z: number; readonly r: number }[],
+): number {
+  const flat = Math.hypot(aim.x, aim.z);
+  if (flat < 1e-3) return reach;
+  const [x, z] = [aim.x / flat, aim.z / flat];
+  let least = reach;
+  for (const t of trunks) {
+    const [dx, dz] = [t.x - lens.x, t.z - lens.z];
+    const along = dx * x + dz * z;
+    const bark = Math.max(0, along - t.r) / flat;
+    if (along < 0 || bark >= least) continue;
+    // From its edge a little outside the beam's bright middle to well inside it.
+    const aside = Math.abs(dx * z - dz * x) - t.r;
+    const middle = (WIDE / LENGTH) * along;
+    const on = Math.min(1, Math.max(0, (0.6 * middle - aside) / (0.8 * middle + 1e-3)));
+    least = Math.min(least, reach + (bark - reach) * on * on * (3 - 2 * on));
+  }
+  return least;
+}
+
+/**
  * The lit air of the viewer's own flashlight, as seen from behind their shoulder. The game's cone
  * is a shell, brightest where you face its side: looking along it there is nothing to see. This one
  * adds up the light along each line of sight through it, in eight steps. It is brightest a few

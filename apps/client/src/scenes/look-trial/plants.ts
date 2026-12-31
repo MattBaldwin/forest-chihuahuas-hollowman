@@ -6,7 +6,7 @@ import {
   OctahedronGeometry,
   Vector3,
 } from 'three';
-import { boughOf, Builder, STALK, tube, type TubeStop } from './builder';
+import { boughOf, Builder, FALLEN, STALK, tube, type TubeStop } from './builder';
 import type { Perch } from './hang';
 import { FROND, LEAF_CELL, type LeafCell } from './textures';
 
@@ -1325,8 +1325,8 @@ export function fallen(
             .addScaledVector(side, -k * 0.35)
             .normalize(),
           k ? color : color.clone().multiplyScalar(0.8),
-          SOLID.u,
-          SOLID.v,
+          FALLEN.u,
+          FALLEN.v,
           0,
         ),
       );

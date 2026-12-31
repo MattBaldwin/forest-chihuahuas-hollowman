@@ -382,6 +382,10 @@ export class GameAudio {
     if (e.type === 'CHIHUAHUA_BARKED') {
       at = e;
       sound = CHIHUAHUA_BARK;
+    } else if (e.type === 'CREW_GROWLED') {
+      // One of our own crew warns of a threat we cannot see (#465): its growl, from where it stands.
+      at = state.entities[e.entityId]?.transform;
+      sound = CHIHUAHUA_GROWL;
     } else if (e.type === 'CREATURE_WARNED') {
       const entity = state.entities[e.entityId];
       if (entity?.kind === 'CHIHUAHUA' && entity.transform) {

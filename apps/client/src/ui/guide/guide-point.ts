@@ -272,6 +272,7 @@ export function guideMarker(now = performance.now()): MarkerEntry | null {
       rise: GUIDE_RISE,
       top: at.top,
       ground: at.ground,
+      untilUsed: true,
     },
   };
 }

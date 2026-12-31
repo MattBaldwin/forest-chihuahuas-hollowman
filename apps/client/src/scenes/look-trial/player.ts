@@ -28,7 +28,7 @@ import {
 import type { LoadedPlayerRigs, LoadedRig } from '../../characters/rig-loader';
 import { PLAYER_RIGS } from '../../characters/rigs';
 import { type Body, readBody, showDetail } from './body';
-import { contactShade, dropContactShade } from './contact-shade';
+import { contactFloor, contactShade, dropContactShade } from './contact-shade';
 import { T } from './uniforms';
 import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
@@ -503,7 +503,7 @@ export class BodyMesh extends SkinnedMesh {
 }
 
 /** How fast the dark under a boot comes as it lands and goes as it lifts (shares a second). */
-const [LANDS, LIFTS] = [7, 4];
+const [LANDS, LIFTS] = [7, 6];
 /** How fast the feet of a gait count as moving apart (metres a second): no step takes long enough. */
 const PARTS = 0.25;
 
@@ -564,6 +564,7 @@ export class Soles extends InstancedMesh {
       this.carriage = (this.parent?.getObjectByName('Carriage') as Carriage | undefined) ?? null;
     }
     const low = this.carriage?.crouched ?? 0;
+    contactFloor(T.ltDay.value);
     this.matrixWorld.identity();
     // Someone who fades takes the dark under the feet along (`CharacterView.setOpacity`).
     this.there = (this.parent?.userData.opacity as number | undefined) ?? 1;
@@ -583,6 +584,7 @@ export class Soles extends InstancedMesh {
       const heel = MathUtils.smoothstep(high, 0.13, 0.25);
       const ball = ankle.y + toes.y * 0.13 - underfoot(ankle.x, ankle.z);
       const near = 1 - MathUtils.smoothstep(Math.min(high - 0.1, ball - 0.03), 0.05, 0.2);
+      const off = MathUtils.clamp(Math.min(high - 0.1, ball - 0.03), 0, 0.2);
       toes.setY(0).normalize();
       const on = MathUtils.lerp(0.055, 0.12, heel);
       const x = ankle.x + toes.x * on;
@@ -595,10 +597,16 @@ export class Soles extends InstancedMesh {
       ankle.set(x, underfoot(x, z) + 0.016, z);
       this.setMatrixAt(
         i,
-        sole.compose(ankle, tilt, up.set(0.24, 1, MathUtils.lerp(0.44, 0.3, heel))),
+        sole.compose(
+          ankle,
+          tilt,
+          up.set(0.24, 1, MathUtils.lerp(0.44, 0.3, heel)).multiplyScalar(1 + 1.6 * off),
+        ),
       );
-      // (Down in a sneak a boot is never far off the ground: its shade stays.)
-      this.dark[i] = follow(this.dark[i]!, Math.max(near, 0.8 * low), LANDS, LIFTS);
+      // The higher the wider and the paler, as any shadow; never as dark as under one that stands.
+      // (Down in a sneak a boot is never far off the ground: some of its shade stays.)
+      const pales = near / (1 + 1.6 * off) ** 2;
+      this.dark[i] = follow(this.dark[i]!, pales, LANDS, LIFTS);
       this.setColorAt(i, shade.setScalar(0.62 * this.dark[i]! * this.there));
       down = Math.min(down, near);
       this.casts[i]!.set(x, high, z);

@@ -228,6 +228,26 @@ declare module './messages' {
       instanceId: string;
       threats: { entity: EntityId; x: number; z: number }[];
     };
+    /**
+     * A crew member growls toward a threat it perceives that its owner cannot see (#465), at most
+     * once in the preset's `growl.everySeconds`. `dx`, `dz`: the way from the member to the threat then,
+     * a unit vector; `strength`: 0 to 1, higher the nearer the threat is to its owner. No sound
+     * yet (#66). Private to the owner.
+     */
+    CREW_GROWLED: {
+      entityId: EntityId;
+      instanceId: string;
+      /** What it growls at: the client follows it while the sign shows. */
+      threat: EntityId;
+      dx: number;
+      dz: number;
+      strength: number;
+    };
+    /**
+     * A following crew member turns its look aside for a while (#465, the lookout): `look` radians
+     * added to its facing (positive: to its left), for `seconds`. To everyone, for its head.
+     */
+    CREW_LOOKED: { entityId: EntityId; look: number; seconds: number };
   }
 }
 

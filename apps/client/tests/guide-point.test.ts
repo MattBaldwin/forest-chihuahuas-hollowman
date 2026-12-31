@@ -13,7 +13,7 @@ import {
   setGuideSites,
 } from '../src/ui/guide/guide-point';
 import { stepText, withTarget } from '../src/ui/guide/guide-model';
-import { clearNamedHolds, markerShown, NAMED_HOLD_MS } from '../src/comms/named-hold';
+import { clearNamedHolds, markerShown } from '../src/comms/named-hold';
 
 /*
  * The guide points the way (#393, the supervisor): while the sticks step shows, a marker with the
@@ -90,10 +90,9 @@ describe('where the guide points', () => {
     });
     expect(guideMarker()).toBeNull();
     interactionStore.setState({ prompt: null });
-    // Back once Use has let go of it for NAMED_HOLD_MS (no flicker at the edge of reach).
-    const now = performance.now();
-    expect(guideMarker(now)).toBeNull();
-    expect(guideMarker(now + NAMED_HOLD_MS)).not.toBeNull();
+    // Back the frame Use lets go of it, as Use's name starts to fade (#397 and playable 13, the
+    // supervisor: walking away, 0.3 to 0.4 s with nothing shown).
+    expect(guideMarker(performance.now())).not.toBeNull();
     setGuidePoint(null);
   });
 });
@@ -122,7 +121,7 @@ describe('the guide rests while your own pack waits (#397 blind review)', () => 
 describe('never a spot where neither Use nor a marker shows (#397, the supervisor on 55e5b31f)', () => {
   // 2.5 m from the cooler with it behind: the card said "Go to the cooler", no marker (a fixed
   // 3 m rule hid it), Use dark (out of the look cone). The marker now goes only while Use names
-  // exactly that thing, and comes back NAMED_HOLD_MS after Use lets go.
+  // exactly that thing, and comes back the frame Use lets go.
   const COOLER = { id: 9, container: 'container.cooler', poi: 0, part: 0, x: 0, y: 0, z: 0 };
   const facings = Array.from({ length: 16 }, (_, k) => (k / 16) * Math.PI * 2);
   const distances = Array.from({ length: 19 }, (_, k) => 0.5 + k * 0.25);
@@ -143,7 +142,7 @@ describe('never a spot where neither Use nor a marker shows (#397, the superviso
             ? ({ target: { kind: 'CONTAINER', id: 9 }, verb: 'Search', name: 'Cooler' } as never)
             : null,
         });
-        t += NAMED_HOLD_MS; // a steady state: Use has named it, or not, for a while
+        t += 17; // the next frame
         guideMarker(t);
         const marker = guideMarker(t + 1);
         expect(named || marker !== null, `${d} m, yaw ${yaw.toFixed(2)}`).toBe(true);
@@ -178,12 +177,14 @@ describe('never a spot where neither Use nor a marker shows (#397, the superviso
     gameStore.setState({ packs: {} });
   });
 
-  it('at the edge of reach the marker waits before it comes back, so the two never flicker', () => {
+  it('the marker comes back the frame Use lets go, never a gap with neither (playable 13)', () => {
     clearNamedHolds();
     expect(markerShown('k', true, 1000)).toBe(false);
-    expect(markerShown('k', false, 1000 + NAMED_HOLD_MS - 1)).toBe(false);
-    expect(markerShown('k', true, 1000 + NAMED_HOLD_MS)).toBe(false);
-    expect(markerShown('k', false, 1000 + 2 * NAMED_HOLD_MS)).toBe(true);
+    // The next frame (60 fps) after Use stops naming it: the marker shows as the name fades.
+    expect(markerShown('k', false, 1017)).toBe(true);
+    // Use names it again: the marker goes that frame (Use's own pick holds it steady).
+    expect(markerShown('k', true, 1034)).toBe(false);
+    expect(markerShown('k', false, 1051)).toBe(true);
   });
 });
 

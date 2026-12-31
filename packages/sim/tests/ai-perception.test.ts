@@ -99,6 +99,8 @@ function brain(d: EnemyDef): Brain {
     struck: false,
     leader: null,
     follow: null,
+    look: 0,
+    glanced: new Map(),
     tauntedBy: null,
     joined: new Set(),
     struckBy: new Set(),

@@ -126,34 +126,72 @@ export function settleTop(
 /** Keeps the card in `ref` at its left edge, stepped down under what it would cover (`underCards`). */
 export function useUnderCards(ref: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let state: CardSettle = { top: null, up: null };
-    const fit = () => {
-      const was = el.style.top;
-      el.style.removeProperty('top');
-      const rect = el.getBoundingClientRect();
-      const wanted = underCards(rect, obstacles(el)) ?? rect.top;
-      state = settleTop(state, rect.top, wanted, performance.now());
-      if (state.top === null || Math.abs(state.top - rect.top) < 0.5) {
-        if (was) el.style.removeProperty('top');
-      } else el.style.top = `${state.top.toFixed(1)}px`;
-    };
+    const fit = underCardsFitter(() => ref.current, obstacles);
     fit();
     window.addEventListener('resize', fit);
     const timer = setInterval(fit, UNDER_CARDS_CHECK_MS);
+    // A card coming back (the health card shown again as stamina drains or a hit lands): moved
+    // the same frame, before its fade-in shows anything under the guide card (playable 13,
+    // sideways: the guide card had risen into its empty place and lay on it as it came back).
+    const shown =
+      typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => fit());
+    shown?.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-shown'],
+    });
     return () => {
       window.removeEventListener('resize', fit);
       clearInterval(timer);
+      shown?.disconnect();
     };
   }, [ref]);
+}
+
+/** What `underCardsFitter` moves: a card's box and its inline top. */
+export interface FitCard {
+  getBoundingClientRect(): Box;
+  style: { top: string; removeProperty(name: string): unknown };
+}
+
+/**
+ * One step of `useUnderCards`, on whatever element `card` gives now (#397 and playable 13, the
+ * supervisor: sideways, "Fire out, embers still warm…" lay ON the health card. The guide card is
+ * keyed by its step, so a new step is a new element; the hook had kept the first one and went on
+ * fitting that, detached, while the new card stood at its own place over the health card). A new
+ * element starts from its own place.
+ */
+export function underCardsFitter<E extends FitCard>(
+  card: () => E | null,
+  others: (el: E) => readonly Box[],
+  now: () => number = () => performance.now(),
+): () => void {
+  let state: CardSettle = { top: null, up: null };
+  let last: E | null = null;
+  return () => {
+    const el = card();
+    if (!el) return;
+    if (el !== last) {
+      last = el;
+      state = { top: null, up: null };
+    }
+    const was = el.style.top;
+    el.style.removeProperty('top');
+    const rect = el.getBoundingClientRect();
+    const wanted = underCards(rect, others(el)) ?? rect.top;
+    state = settleTop(state, rect.top, wanted, now());
+    if (state.top === null || Math.abs(state.top - rect.top) < 0.5) {
+      if (was) el.style.removeProperty('top');
+    } else el.style.top = `${state.top.toFixed(1)}px`;
+  };
 }
 
 /**
  * What a card keeps clear of: other cards, every touch button drawn (dim or not), the stick, and
  * what else the HUD shows in the cards' column (`data-guide-clear`: the XP card, chat lines, the
  * party; #397: in multiplayer upright the guide card lay on the XP card). Not one faded out
- * (#397: the health card, gone at full health, held the guide card under it).
+ * (#397: the health card, gone at full health, held the guide card under it), but one shown
+ * again counts from that frame, while it still fades in (`data-shown`).
  */
 function obstacles(el: HTMLElement): DOMRect[] {
   return Array.from(
@@ -162,7 +200,13 @@ function obstacles(el: HTMLElement): DOMRect[] {
     ),
     (o) => o,
   )
-    .filter((o) => o !== el && !el.contains(o) && Number(getComputedStyle(o).opacity) > 0)
+    .filter(
+      (o) =>
+        o !== el &&
+        !el.contains(o) &&
+        // Shown, or fading in (its opacity still 0 the frame it is shown again).
+        (o.dataset.shown === 'true' || Number(getComputedStyle(o).opacity) > 0),
+    )
     .map((o) => o.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0);
 }

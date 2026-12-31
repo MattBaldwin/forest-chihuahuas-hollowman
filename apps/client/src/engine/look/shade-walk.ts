@@ -90,6 +90,7 @@ export function nearBlackObjects(
   const meshes: Drawn[] = [];
   const swapped: [Drawn, Material | Material[]][] = [];
   const made: Material[] = [];
+  const hidden: [Drawn, number][] = [];
   const background = scene.background;
   try {
     renderer.setRenderTarget(lit);
@@ -110,6 +111,12 @@ export function nearBlackObjects(
         return x;
       });
       mesh.material = Array.isArray(own) ? next : next[0]!;
+      // Nothing of it belongs in the picture. The material alone doesn't see to that: the shade under
+      // the boots takes its own back as it is drawn, and its tone would read as an object's number.
+      if (next.every((m) => !m.visible)) {
+        hidden.push([mesh, mesh.layers.mask]);
+        mesh.layers.mask = 0;
+      }
     });
     scene.background = null;
     renderer.setRenderTarget(ids);
@@ -159,6 +166,7 @@ export function nearBlackObjects(
     return dark.sort((a, b) => b.pixels - a.pixels);
   } finally {
     for (const [mesh, own] of swapped) mesh.material = own;
+    for (const [mesh, mask] of hidden) mesh.layers.mask = mask;
     for (const m of made) m.dispose();
     scene.background = background;
     renderer.setRenderTarget(before);
