@@ -14,6 +14,7 @@ import {
 import { withoutCovered } from './covered';
 import { withPlainGaps } from './gaps';
 import { type Raw, writeBody } from './pack';
+import { onTheHips } from './waist';
 
 export interface Baked {
   position: number[];
@@ -47,7 +48,8 @@ const COPIES: Record<string, { far: number; shadow: number; least?: number; drop
 for (const [name, triangles] of Object.entries(COPIES)) {
   const file = join(folder, `${name}.json`);
   if ((only.length && !only.includes(name)) || !existsSync(file)) continue;
-  const baked = withoutCovered(JSON.parse(readFileSync(file, 'utf8')) as Baked);
+  const sculpt = withoutCovered(JSON.parse(readFileSync(file, 'utf8')) as Baked);
+  const baked = name === 'player' ? onTheHips(sculpt) : sculpt;
   const out = name === 'player' ? 'body' : name;
   const raw: Raw = {
     ...baked,

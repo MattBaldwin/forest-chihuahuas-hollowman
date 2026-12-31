@@ -21,7 +21,7 @@ import {
   trialClips,
 } from '../src/scenes/look-trial/player';
 import { LookTrial } from '../src/scenes/look-trial/look-trial';
-import { seatThroughShirt } from './fixtures/seat-through-shirt';
+import { intoTheTrousers, seatThroughShirt } from './fixtures/seat-through-shirt';
 import { loadRealRig } from './fixtures/real-rig';
 
 /** What it walks on: the trial's own ground, or a test's. */
@@ -29,6 +29,8 @@ let ground: (x: number, z: number) => number = drawnHeight;
 /** The rates that every movement has to hold at: a phone in its slow state is down to 20 (pictures a second). */
 const RATES = [60, 30, 20, 10] as const;
 let DT = 1 / 60;
+/** How far an end of a sole may come up again on its way down (m), and half as much more at 10 a second. */
+const HOPS = 0.03;
 const SIDES = ['L', 'R'] as const;
 
 interface Seen {
@@ -485,6 +487,71 @@ describe("the look trial's player in motion", () => {
   );
 
   it.each(
+    RATES.flatMap((rate) =>
+      [
+        ['WALK', 1.5],
+        ['WALK', 3.6],
+        ['CROUCH', 1.7],
+      ].flatMap(([mode, speed]) => [0, 1, 2, 3].map((part) => ({ rate, mode, speed, part }))),
+    ) as { rate: number; mode: 'WALK' | 'CROUCH'; speed: number; part: number }[],
+  )(
+    'braking, sets each foot down once and leaves it there: $mode at $speed, $rate pictures a second, $part',
+    async ({ rate, mode, speed, part }) => {
+      DT = 1 / rate;
+      try {
+        const faults: string[] = [];
+        for (let k = part; k < 12; k += 4) {
+          // (As the rules brake: to nothing in an eighth of a second, wherever in a stride.)
+          const stop = 1.6 + k * (speed > 3 ? 0.056 : 0.091);
+          const seen = await led(
+            stop + 0.8,
+            mode,
+            (t) => ({
+              speed: t < 0.3 ? 0 : speed * MathUtils.clamp(1 - (t - stop) / 0.12, 0, 1),
+              yaw: 0,
+            }),
+            Infinity,
+            () => 0,
+          );
+          const after = seen.filter((s) => s.at >= stop);
+          for (const i of [0, 1])
+            for (const end of ['heels', 'feet'] as const) {
+              const at = after.map((s) => ({ ...s[end][i]!, at: s.at }));
+              // On its way down it doesn't come up again, not before it has stood for a moment.
+              let [low, since, falls] = [at[0]!.y, stop, false];
+              for (const { y, at: now } of at) {
+                if (y < low - 0.002) {
+                  falls ||= y < low - 0.02;
+                  if (low > 0.02) since = now;
+                  low = y;
+                } else if (falls && y > low + (rate < 20 ? 1.5 : 1) * HOPS) {
+                  if (now - since < 0.1 && (end === 'feet' || low < 0.03))
+                    faults.push(
+                      `${stop.toFixed(2)} s: ${end} ${i} hops ${(y - low).toFixed(3)} m, ${(now - stop).toFixed(2)} s on`,
+                    );
+                  [low, falls] = [y, false];
+                } else if (y > low && !falls) low = y;
+              }
+              // And where it is flat on the ground it stays.
+              for (let n = 1; n < at.length; n++) {
+                const [a, b] = [at[n - 1]!, at[n]!];
+                const slides = Math.hypot(a.x - b.x, a.z - b.z);
+                const flat = [n - 1, n].every((m) =>
+                  [after[m]!.heels[i]!, after[m]!.feet[i]!].every(({ y }) => y < 0.015),
+                );
+                if (flat && slides > 0.025)
+                  faults.push(`${stop.toFixed(2)} s: ${end} ${i} slides ${slides.toFixed(3)} m`);
+              }
+            }
+        }
+        expect(faults).toEqual([]);
+      } finally {
+        DT = 1 / 60;
+      }
+    },
+  );
+
+  it.each(
     (['WALK', 'CROUCH'] as const).flatMap((mode) =>
       [-Math.PI, -1.6, 1.6, Math.PI].flatMap((by) =>
         // Stopped with one foot ahead or with the other; then the view dragged round, or the light
@@ -897,23 +964,44 @@ describe("the look trial's player in motion", () => {
     },
   );
 
-  it.each([
-    ['CROUCH', 1.2],
-    ['CROUCH', 1.7],
-  ] as const)('keeps its seat under its shirt: %s at %s m/s', async (mode, speed) => {
-    let most = 0;
-    await led(
-      2.6,
-      (t) => (t < 0.8 ? 'WALK' : mode),
-      (t) => ({ speed: t < 0.8 ? 0 : speed, yaw: 0 }),
-      Infinity,
-      undefined,
-      undefined,
-      (body) => (most = Math.max(most, seatThroughShirt(body))),
-    );
-    // (Square centimetres, from behind. The sneak's thigh cut 180 of them out of the tail.)
-    expect(most).toBeLessThan(45);
-  });
+  const low = (t: number): LocomotionInput['mode'] => (t < 0.6 ? 'WALK' : 'CROUCH');
+  const seats: Record<
+    string,
+    [typeof low | 'WALK', (t: number) => { speed: number; yaw: number }]
+  > = {
+    'sets off at a walk': ['WALK', (t) => ({ speed: t < 0.6 ? 0 : 1.5, yaw: 0 })],
+    'sets off at a jog': ['WALK', (t) => ({ speed: t < 0.6 ? 0 : 3.6, yaw: 0 })],
+    'stops from a jog': [
+      'WALK',
+      (t) => ({ speed: MathUtils.clamp(3.6 - 30 * (t - 1.2), 0, 3.6), yaw: 0 }),
+    ],
+    'turns at a jog': ['WALK', (t) => ({ speed: 3.6, yaw: t > 1.2 ? -1.6 : 0 })],
+    'sneaks slowly': [low, (t) => ({ speed: t < 0.6 ? 0 : 1.2, yaw: 0 })],
+    sneaks: [low, (t) => ({ speed: t < 0.6 ? 0 : 1.7, yaw: 0 })],
+    'stops in a crouch': [low, (t) => ({ speed: t < 0.6 || t > 1.6 ? 0 : 1.7, yaw: 0 })],
+  };
+  it.each(RATES.flatMap((rate) => Object.keys(seats).map((way) => ({ rate, way }))))(
+    'keeps its seat under its shirt: $way, $rate pictures a second',
+    async ({ rate, way }) => {
+      DT = 1 / rate;
+      try {
+        const [mode, lead] = seats[way]!;
+        const most = { through: 0, inside: 0 };
+        let first = 3;
+        await led(2.2, mode, lead, Infinity, undefined, undefined, (body) => {
+          if (first-- > 0) return;
+          most.through = Math.max(most.through, seatThroughShirt(body));
+          if (first % 2) most.inside = Math.max(most.inside, intoTheTrousers(body));
+        });
+        // (Square centimetres, from behind. Setting off at a jog, up to 141 of the trousers came through.)
+        expect(most.through).toBeLessThan(16);
+        // (In a sneak one looked into them over their waistband, 20 of it, to the undershirt in front.)
+        expect(most.inside).toBeLessThan(4);
+      } finally {
+        DT = 1 / 60;
+      }
+    },
+  );
 
   it('goes down into a crouch over eight pictures, not in a drop', async () => {
     for (const speed of [0, 1.5]) {
