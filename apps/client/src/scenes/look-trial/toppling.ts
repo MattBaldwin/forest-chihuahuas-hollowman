@@ -19,7 +19,7 @@ export const LANDS = { hips: 0.52, shoulders: 0.64, still: 0.76 } as const;
 const FEET_GO = 0.17;
 const ARMS_GO = 0.06;
 /** Hit from before it has turned its side to the ground by then, while the knees still give (seconds). */
-const TURNS = [0, 0.42] as const;
+const TURNS = [0.03, 0.48] as const;
 /** The limbs lie before the shoulders are quite still: whatever moved after them looked like a second fall. */
 const LIMBS_LIE = 0.59;
 /** The trunk has this much left to give as it lands (a share of its way); it does so as it settles. */
