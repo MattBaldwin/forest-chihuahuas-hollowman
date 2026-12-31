@@ -378,6 +378,12 @@ export interface MarkerLook {
   ring?: number;
   /** A ring marker's time is short (`URGENT_SECONDS`): the ring turns red. */
   urgent?: boolean;
+  /**
+   * Use names the thing it marks, and the marker is given only while Use does not (`named-hold`):
+   * it keeps its disc or arrow at any distance, never the near form, so there is no spot where
+   * neither shows (#397: the reeds at 2 to 2.5 m).
+   */
+  untilUsed?: boolean;
 }
 
 /** One marker to place: a live ping, or a status marker with its own look. */
@@ -562,6 +568,7 @@ export class PingMarkerLayer {
         look.rise ?? BADGE_RISE,
         placed,
         look.top ?? 0,
+        look.untilUsed ? -1 : undefined,
       );
       if (look.ground !== undefined && marker.onThing)
         this.inView.push({
@@ -591,6 +598,7 @@ export class PingMarkerLayer {
     _rise: number,
     placed: ScreenBox[] = [],
     thingTop = 0,
+    nearM?: number,
   ): void {
     const metres = player ? Math.round(groundDistance(player, ping)) : -1;
     // Nearer markers a little larger, far ones never smaller than readable.
@@ -607,6 +615,7 @@ export class PingMarkerLayer {
       width,
       height,
       placed,
+      nearM,
     );
     const left = now - ping.expiresAt + FADE_MS;
     const fade = left > 0 ? Math.max(0, 1 - left / FADE_MS) : 1;
@@ -633,6 +642,7 @@ export class PingMarkerLayer {
     width: number,
     height: number,
     placed: ScreenBox[],
+    nearM?: number,
   ): Form {
     ground.set(at.x, at.y, at.z).project(camera);
     const behind = ground.z > 1;
@@ -654,6 +664,7 @@ export class PingMarkerLayer {
       height,
       insets: this.insets(),
       metres,
+      ...(nearM === undefined ? {} : { nearM }),
       behind,
       top: { x: gx, y: ty },
       foot: { x: gx, y: gy },

@@ -58,6 +58,13 @@ export interface FormInput {
   insets: { top: number; right: number; bottom: number; left: number };
   /** Distance, metres; negative when unknown (never near). */
   metres: number;
+  /**
+   * Within this, metres, and in the picture: the near form (`NEAR_M` if absent). Negative: never
+   * near. A marker over a thing that Use names keeps its disc until Use names it (#397, the
+   * supervisor's play of 1afec6d1: 2 to 2.5 m from the reeds, Use's reach was shorter than
+   * `NEAR_M`, so there was neither a disc nor a Use name).
+   */
+  nearM?: number;
   /** Behind the camera: never in the picture. */
   behind: boolean;
   /** The thing's top on screen (mirrored when behind), and its ground point. */
@@ -281,7 +288,8 @@ export function sideForm(i: FormInput, noDistance = false): Extract<Form, { kind
 
 /** Which form, and where. */
 export function chooseForm(i: FormInput): Form {
-  const near = i.metres >= 0 && i.metres <= NEAR_M;
+  const nearM = i.nearM ?? NEAR_M;
+  const near = nearM >= 0 && i.metres >= 0 && i.metres <= nearM;
   const f = frameOf(i);
   const inPicture = !i.behind && pointIn(i.foot, f);
   if (near) return inPicture ? { kind: 'near' } : sideForm(i, true);
