@@ -16,8 +16,9 @@ import { readBody } from '../src/scenes/look-trial/body';
 import type { Crop } from '../src/scenes/look-trial/scatter';
 import { CAMPSITE, CHAIRS, STAIRS, TOWER } from '../src/scenes/look-trial/layout';
 import type { LookTrial } from '../src/scenes/look-trial/look-trial';
-import { glowSeen, landBeam, lowestLook } from '../src/scenes/look-trial/beam';
+import { airReach, glowSeen, landBeam, lowestLook } from '../src/scenes/look-trial/beam';
 import { crosshairPoint, pitchTo } from '../src/camera/crosshair';
+import { STAND_OFF } from '../src/scenes/look-trial/boom';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { type Lamp, lampMap, reachOf } from '../src/scenes/look-trial/lamp-map';
 
@@ -139,6 +140,32 @@ it('has no glow left by the time the camera gets into the beam, from any side', 
   expect(entered).toBeGreaterThan(100);
   // Over the player's own shoulder it is all there.
   expect(glowSeen(new Vector3(0.4, 2.3, 4), lens, aim)).toBe(1);
+});
+
+it('ends the lit air at the trunk the beam falls on, and draws it back evenly', () => {
+  const lens = new Vector3(0, 1, 0);
+  const aim = new Vector3(0, 0, -1);
+  const at = (x: number, z = -4) => airReach(lens, aim, 9, [{ x, z, r: 0.5 }]);
+  expect(at(0)).toBeCloseTo(3.5);
+  expect([at(2.5), at(0, 4), at(0, -12)]).toEqual([9, 9, 9]);
+  // A view that turns past it, two degrees a frame.
+  for (let x = -3; x < 3; x += 0.14) expect(Math.abs(at(x + 0.14) - at(x))).toBeLessThan(1.6);
+});
+
+it('ends the lit air at a tent’s door, from wherever the beam goes in', async () => {
+  const { columnsOf } = await import('../src/scenes/look-trial/look-trial');
+  const lens = new Vector3(0, 1, 0);
+  for (const yaw of [0, 0.4, -0.75]) {
+    const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+    // Its door is 2 m off, straight ahead, and the beam would land on its floor.
+    const [w, h, d] = [1.46, 1.9, 2.5].map((v) => v * 1.12) as [number, number, number];
+    // A slab takes the room nobody walks in along with it.
+    const slab = { x: -4.8 * sin, z: -4.8 * cos, yaw, w: w + STAND_OFF, d: d + STAND_OFF, h };
+    const tent = columnsOf(slab);
+    const air = airReach(lens, new Vector3(-sin, 0, -cos), 5, tent);
+    expect(air).toBeGreaterThan(1.8);
+    expect(air).toBeLessThan(2.1);
+  }
 });
 
 it.each([
