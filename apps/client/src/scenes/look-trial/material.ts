@@ -530,7 +530,11 @@ float ltPatch( vec3 p ) {
 }`;
 const TURN = /* glsl */ `
   if ( vLtSwap != 0.0 ) {
-    float t = abs( vLtSwap ) > 1.0 ? abs( vLtSwap ) - 1.0 : abs( vLtSwap );
+    float t = abs( vLtSwap );
+    // The new one is all there before the old one goes. Both at once left holes: their surfaces lie
+    // a little apart, so where one was cut the other was cut as well, and the dark showed through.
+    if ( t > 1.0 ) t -= 1.0;
+    else t = vLtSwap > 0.0 ? 2.0 * t : 2.0 * t - 1.0;
     float n = ltPatch( vLtWorld * 6.0 );
     if ( vLtSwap > 0.0 ? n >= t : n < t ) discard;
   }`;

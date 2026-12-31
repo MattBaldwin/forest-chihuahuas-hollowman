@@ -178,6 +178,12 @@ type Surface =
   | 'seat';
 
 /**
+ * How long a tree takes from one model to the next (s). In half a second its crown changed shape
+ * before one's eyes: all of its leaves came and went within five pictures.
+ */
+const TREE_TAKES = 1.5;
+
+/**
  * The look trial's scene (#315): replaces the terrain, forest, sites and sky of the real game when
  * `?look=trial` is on. Presentation only: the authority still walks its own (nearly flat) ground,
  * and `lift` says how much higher the sculpted ground is where a figure stands.
@@ -746,7 +752,7 @@ export class LookTrial {
           counts: i === 3 ? models[2]![part] : undefined,
         }));
       // A tree is its own cell: each changes model by itself.
-      const o = { cell: 1, reach: 20 };
+      const o = { cell: 1, reach: 20, takes: TREE_TAKES };
       const shade = models[0]!.shade();
       // Leaves turn; bark does not.
       const trunks = k.at.map((t) => ({ ...t, tint: Math.min(0.1, t.tint ?? 0) }));
