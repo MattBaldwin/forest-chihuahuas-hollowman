@@ -286,7 +286,24 @@ const LIFT = 0.075;
  */
 const FIST_STAYS = 0.25;
 const FIST_STRIDE = 0.14;
-const FIST_LIFT = 0.03;
+const FIST_LIFT = 0.05;
+/**
+ * Between two blows of a fist the feet stay where they stand, and the hips over them: no further behind
+ * the front one than its leg, so long from the hips to the ankle (m), lets them. Drawn back to where the
+ * first began, they dragged the boot home over the ground after every blow. How softly it holds them (m).
+ */
+const FRONT_LEG = 0.775;
+/** ... with the knees giving so far for it, that they are this high over the ankle (m). */
+const KNEES_GIVE = 0.72;
+const HOLDS_SOFTLY = 0.02;
+/** ... and lets them go after a foot that steps home this fast (m/s). */
+const LETS_HOME = 1.4;
+/** Under a fist the front foot lands so far ahead of where the hips will be (m): they come over it. */
+const UNDER_THEM = 0.14;
+/** ... and the back one has come up by the blow, if the hips would leave it further behind (m). */
+const COMES_UP = 0.38;
+/** Once a blow is through and no other comes, so long after it (s), the front one steps home, first of the two. */
+const GOES_HOME = 0.12;
 /** A foot goes no further up or down after the ground than this (m). */
 const STEEPEST = 0.2;
 /** ... and the hips by this share of it, with the lower foot. */
@@ -1024,6 +1041,9 @@ export class BlowBody {
       else if (i === AHEAD && t < -DRAWS_BACK_UNTIL) x[i] = Math.max(x[i]!, was - DRAWS_BACK * dt);
       if (dt > 1e-6) dx[i] = (x[i]! - was) / dt;
     }
+    const hips = this.overFeet(x[AHEAD]!, dt);
+    if (dt > 1e-6) dx[AHEAD]! += (hips - x[AHEAD]!) / dt;
+    x[AHEAD] = hips;
     // (Where the feet go is by where the hips will be.)
     to[AHEAD] = this.since < 0 ? this.lands[AHEAD]! : t < this.through ? x[AHEAD]! : 0;
   }
@@ -1652,15 +1672,19 @@ export class BlowBody {
       const off = Math.hypot(v.x - feet[i]!.x, v.z - feet[i]!.z);
       // (Both stand through a blow.)
       const through = this.since < this.through + STANDS;
-      const own = going && this.isBare ? FIST_STAYS : OFF;
-      const least = going && k === 1 ? IN_THE_WAY : !going && through ? STAYS_IN : own;
+      const leaves = lags - this.x[AHEAD]! + this.to[AHEAD]!;
+      const comesUp = going && this.isBare && !this.strode && leaves > COMES_UP;
+      const own = comesUp ? OFF / 2 : going && this.isBare ? FIST_STAYS : OFF;
+      const home = this.isBare && !going && this.since > this.through + GOES_HOME;
+      const least =
+        going && k === 1 && !comesUp ? IN_THE_WAY : !going && through && !home ? STAYS_IN : own;
       // (One that stamps does so on the spot as well.)
       const stamps = going && k === 0 && !this.strode && this.row?.plan.lifts !== undefined;
       if (!stamps && off < least && Math.abs(this.toe(i) - yaw[i]!) < 0.9) continue;
       // The back foot stands until the blow is through, unless the body has left it behind, or it is
       // in front of a body that draws back.
       const inFront = -lags - (this.to[AHEAD]! - this.x[AHEAD]!) > IN_FRONT;
-      if (going && k === 1 && !inFront && lags < TRAILS) continue;
+      if (going && k === 1 && !inFront && !comesUp && lags < TRAILS) continue;
       if (going && k === 1 && left < (inFront ? QUICK : GATHERS)) continue;
       if (going && k === 0) {
         // The one that carries the weight gets out of its way first, if there is time.
@@ -1751,9 +1775,34 @@ export class BlowBody {
         ? (this.row?.plan.strides ?? STRIDES) * goesIn -
           Math.min(CARRIED, this.carried * (this.row?.plan.shortens ?? 0))
         : 0;
-    const ahead = (i === this.front ? FRONT + strides : BACK) + this.to[AHEAD]! * 0.8 + further;
+    let ahead = (i === this.front ? FRONT + strides : BACK) + this.to[AHEAD]! * 0.8;
+    if (this.isBare && this.since < 0 && i === this.front)
+      ahead = Math.min(ahead, Math.max(FRONT, this.to[AHEAD]! + UNDER_THEM));
+    ahead += further;
     out.set(i === 0 ? -WIDE : WIDE, 0, -ahead).applyQuaternion(q.setFromAxisAngle(UP, this.heads));
     out.applyQuaternion(rootTurn).add(here);
+  }
+
+  /** Where the front foot stands, or stood before this step: so far ahead of the body (m). */
+  private frontAt = -1;
+  /** The hips `ahead` of the body (m), or as near to the front foot as its leg is long. */
+  private overFeet(ahead: number, dt: number): number {
+    if (!this.isBare || !this.stood || this.backs) return ahead;
+    // (While it is in the air, from where it stood.)
+    if (this.stepping[this.front]! < 0 || this.since >= 0) {
+      const at = this.aheadOf(this.feet[this.front]!) + this.x[AHEAD]!;
+      this.frontAt = Math.max(at, this.frontAt - LETS_HOME * dt);
+    }
+    const high = this.hipsAt.y - this.x[DOWN]! - this.ankle[this.front]!;
+    const down = Math.min(high, KNEES_GIVE);
+    const off = ahead - this.frontAt + Math.sqrt(FRONT_LEG ** 2 - down * down);
+    const by = (Math.sqrt(off * off + 4 * HOLDS_SOFTLY ** 2) - off) / 2;
+    const hips = ahead + by * this.legs;
+    // (The knees give for a foot that far out: no leg is that long with them straight.)
+    const flat = Math.min(0.5, Math.max(0, this.frontAt - hips));
+    const over = high - Math.sqrt(FRONT_LEG ** 2 - flat * flat);
+    this.x[DOWN]! += this.legs * ((Math.sqrt(over * over + 4e-4) + over) / 2);
+    return hips;
   }
 
   /** How far foot `i` is from there (m). */
