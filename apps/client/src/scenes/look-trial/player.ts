@@ -69,11 +69,19 @@ const LOW: StanceSpec = {
   lean: 1,
   pelvisLean: 0.55,
   armSpread: 0,
-  armCarry: 0.6,
-  // (What the right one holds points forward, not up beside the head.)
-  elbow: 0.68,
+  armCarry: 0.42,
+  elbow: 1.25,
   forearmIn: 0.4,
 };
+/** Its right arm: what that holds points ahead and clear of the head; it stood upright beside the ear. */
+const READY: StanceSpec = {
+  ...LOW,
+  name: 'StanceLowRight',
+  armCarry: 0.5,
+  elbow: 0.8,
+  forearmIn: 0.1,
+};
+const RIGHT_ARM = /^(UpperArm|LowerArm|Hand|Index|Middle|Ring|Pinky|Thumb)\d*R\./;
 
 /**
  * How the trial's body moves above the hips, over the game's own gaits: the chest turns against the
@@ -747,7 +755,7 @@ export function trialClips(from: LoadedRig): LoadedRig['clips'] {
       ...(from.neutral ? { neutral: from.neutral } : {}),
       riders: rig.animations?.withHip ?? [],
       armSpread: rig.armSpread ?? 0,
-      stances: [AT_EASE, LOW],
+      stances: [AT_EASE, LOW, READY],
     },
   );
   const made = (name: string) => {
@@ -755,13 +763,16 @@ export function trialClips(from: LoadedRig): LoadedRig['clips'] {
     if (!clip) throw new Error(`No clip ${name}`);
     return clip;
   };
+  const low = made(LOW.name);
+  const right = new Map(made(READY.name).tracks.map((t) => [t.name, t]));
+  low.tracks = low.tracks.map((t) => (RIGHT_ARM.test(t.name) ? right.get(t.name)! : t));
   return {
     ...from.clips,
     idle: made(AT_EASE.name),
     walk: made(GAITS.walk.name),
     run: made(GAITS.jog.name),
     sprint: made(GAITS.run.name),
-    crouchIdle: made(LOW.name),
+    crouchIdle: low,
     crouchWalk: made(GAITS.sneak.name),
   };
 }
