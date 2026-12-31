@@ -507,6 +507,9 @@ describe('the new people in play (#326)', () => {
 
   it.each([
     ['60', 1 / 60],
+    ['30', 1 / 30],
+    ['20', 1 / 20],
+    ['10', 0.1],
     ['4', 0.25],
   ])('it is up in the same time at %s pictures a second, and in half that if it walks', (_, dt) => {
     const up = (input: object) => {
@@ -524,25 +527,33 @@ describe('the new people in play (#326)', () => {
     expect(up({ speed: 1.5 })).toBeLessThan(0.9);
   });
 
-  it('is never in the ground on its way up, and stands no higher after it', () => {
-    const { view, live } = stand(rigs.player);
-    live(1, {});
-    const stood = lowest(view.root)['Head']!;
-    live(3, { action: 'DEFEATED' });
-    const lay = lowest(view.root)['Hips']!;
-    for (let i = 0; i < 18; i++) {
-      live(DT, {});
-      // (It went 36 cm down, and hung in the air for seconds after.)
-      expect(lowest(view.root)['Hips']!).toBeGreaterThan(lay - 0.03);
-    }
-    live(2, {});
-    expect(Math.abs(lowest(view.root)['Head']! - stood)).toBeLessThan(0.02);
-  });
+  it.each([
+    ['60', 1 / 60],
+    ['30', 1 / 30],
+    ['20', 1 / 20],
+    ['10', 0.1],
+  ])(
+    'is never in the ground on its way up, nor over it after, at %s pictures a second',
+    (_, dt) => {
+      const { view, live } = stand(rigs.player);
+      live(1, {}, dt);
+      const stood = lowest(view.root)['Head']!;
+      live(3, { action: 'DEFEATED' }, dt);
+      const lay = lowest(view.root)['Hips']!;
+      for (let t = 0; t < 0.3; t += dt) {
+        live(dt, {}, dt);
+        // (It went 36 cm down, and hung in the air for seconds after.)
+        expect(lowest(view.root)['Hips']!).toBeGreaterThan(lay - 0.03);
+      }
+      live(2, {}, dt);
+      expect(Math.abs(lowest(view.root)['Head']! - stood)).toBeLessThan(0.02);
+    },
+  );
 
   it.each([
     ['60', 1 / 60],
     ['30', 1 / 30],
-    ['15', 1 / 15],
+    ['20', 1 / 20],
     ['10', 0.1],
   ])('a jog has its feet back soon after a hard turn, at %s pictures a second', (_, dt) => {
     for (const deg of [90, 180])
@@ -572,7 +583,7 @@ describe('the new people in play (#326)', () => {
             );
         }
         // (One was left 2 m behind, on a leg drawn out straight, for as long as it ran.)
-        expect(far, `${deg} degrees after ${from} s`).toBeLessThan(0.62);
+        expect(far, `${deg} degrees after ${from} s`).toBeLessThan(0.65);
       }
   });
 

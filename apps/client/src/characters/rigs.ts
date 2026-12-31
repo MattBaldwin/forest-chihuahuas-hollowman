@@ -24,9 +24,10 @@ export interface ClipSource {
   holdAt?: number;
   /**
    * Where in its cycle (0..1) a gait starts when it fades in over a pose that is not a gait: the
-   * point whose feet stand like that pose's. Left out, it picks up that pose's own phase.
+   * point whose feet stand like that pose's, or one for each state it may come from. Left out, it picks
+   * up that pose's own phase.
    */
-  enterAt?: number;
+  enterAt?: number | Partial<Record<LocomotionState, number>>;
   /** Stands with both feet down: on a slope each reaches the ground on its own (#262). */
   plantFeet?: boolean;
   /** Extra playback-rate multiplier (e.g. reusing run for sprint). */
@@ -125,7 +126,7 @@ const PLAYER_CLIPS: CharacterRig['clips'] = {
   strafeRight: { clip: GAITS.strafeRight.name },
   backpedal: { clip: GAITS.backpedal.name },
   crouchIdle: { clip: CROUCH_STANCE.name, plantFeet: true },
-  crouchWalk: { clip: GAITS.sneak.name, enterAt: 0.27 },
+  crouchWalk: { clip: GAITS.sneak.name, enterAt: { idle: 0.7, crouchIdle: 0.15 } },
   jump: { clip: 'Jump', once: true },
   fall: { clip: 'Jump', holdAt: 0.55 },
 };

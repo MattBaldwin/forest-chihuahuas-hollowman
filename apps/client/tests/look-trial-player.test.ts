@@ -28,7 +28,9 @@ import { loadRealRig } from './fixtures/real-rig';
 
 /** What it walks on: the trial's own ground, or a test's. */
 let ground: (x: number, z: number) => number = drawnHeight;
-const DT = 1 / 60;
+/** The rates that every movement has to hold at: a phone in its slow state is down to 20 (pictures a second). */
+const RATES = [60, 30, 20, 10] as const;
+let DT = 1 / 60;
 const SIDES = ['L', 'R'] as const;
 
 interface Seen {
@@ -359,8 +361,13 @@ function turned(seen: readonly Seen[], from: number, crouched: boolean, usual: n
   const after = seen.filter((s) => s.at > from);
   let up = 0;
   let most = 0;
+  // (In sixtieths of a second from the first such picture to the last; and further apart than those,
+  // a foot may be as much further behind as body and hips go meanwhile.)
+  const long = Math.round(DT * 60);
+  const goes = 2 * (DT - 1 / 60);
   for (const s of after) {
-    up = s.feet.every((foot, i) => Math.min(foot.y, s.heels[i]!.y) > 0.03) ? up + 1 : 0;
+    const both = s.feet.every((foot, i) => Math.min(foot.y, s.heels[i]!.y) > 0.03);
+    up = both ? up + (up ? long : 1) : 0;
     most = Math.max(most, up);
   }
   const reach = Math.max(...after.map((s) => s.reach));
@@ -372,10 +379,10 @@ function turned(seen: readonly Seen[], from: number, crouched: boolean, usual: n
   const shins = Math.min(...after.map((s) => s.shins));
   const lean = Math.max(...after.map((s) => s.lean)) - usual;
   return [
-    most > 2 && `both feet up for ${most} frames`,
-    reach > (crouched ? 0.5 : 0.6) && `a foot ${reach.toFixed(3)} m from under its hip`,
+    most > Math.max(2, long + 1) && `both feet up for ${most} frames`,
+    reach > (crouched ? 0.5 : 0.6) + goes && `a foot ${reach.toFixed(3)} m from under its hip`,
     // (The plain sneak's own is 0.7.)
-    split / 2 > (crouched ? 0.85 : 1) && `legs split ${(split / 2).toFixed(2)} m`,
+    split / 2 > (crouched ? 0.85 : 1) + goes && `legs split ${(split / 2).toFixed(2)} m`,
     shins < 0.1 && `shins ${shins.toFixed(3)} m apart`,
     lean > 25 && `leans ${lean.toFixed(0)} degrees further`,
   ].filter((fault) => fault !== false);
@@ -599,6 +606,32 @@ describe("the look trial's player in motion", () => {
     },
     60_000,
   );
+
+  it.each(
+    RATES.slice(1).flatMap((rate) =>
+      (['WALK', 'CROUCH'] as const).flatMap((mode) =>
+        [-109, 69, 180].map((deg) => ({ rate, mode, deg })),
+      ),
+    ),
+  )('and so it does at $rate pictures a second: $mode, $deg°', async ({ rate, mode, deg }) => {
+    DT = 1 / rate;
+    try {
+      const by = MathUtils.degToRad(deg);
+      const round = (t: number) => Math.sign(by) * Math.min(Math.abs(by), Math.max(0, t) * 12.5);
+      const gait = (await led(4, mode, () => ({ speed: 1.5, yaw: 0 }))).filter((s) => s.at > 1.5);
+      const usual = Math.max(...gait.map((s) => s.lean));
+      const faults: string[] = [];
+      for (let k = 0; k < 10; k++) {
+        const at = 1.5 + k / 10;
+        const seen = await led(at + 2, mode, (t) => ({ speed: 1.5, yaw: round(t - at) }));
+        const what = turned(seen, at, mode === 'CROUCH', usual);
+        if (what.length) faults.push(`${at.toFixed(2)}: ${what.join(', ')}`);
+      }
+      expect(faults).toEqual([]);
+    } finally {
+      DT = 1 / 60;
+    }
+  });
 
   it.each([-180, -120, -60, 60, 120, 180])(
     'turns %s° at the full walk without a lunge',
@@ -873,6 +906,126 @@ describe("the look trial's player in motion", () => {
       for (let k = 1; k < 12; k++) expect(high(k - 1) - high(k)).toBeLessThan(0.3 * whole);
     }
   });
+
+  it('leaves no straight leg behind as it goes from a stand down into a sneak', async () => {
+    // As in the game: the stick first, and the crouch a tenth of a second after it.
+    const speed = (t: number) => (t < 1 ? 0 : t < 1.1 ? Math.min(3.6, (t - 1) * 40) : 1.7);
+    const straight: string[] = [];
+    let now = -DT;
+    await led(
+      1.6,
+      (t) => (t < 1.1 ? 'WALK' : 'CROUCH'),
+      (t) => ({ speed: speed(t), yaw: 0 }),
+      Infinity,
+      undefined,
+      undefined,
+      (body) => {
+        now += DT;
+        // (The two pictures after the press it is still a step upright.)
+        if (now < 1.17) return;
+        const at = (name: string) =>
+          new Vector3().setFromMatrixPosition(
+            body.skeleton.bones.find((bone) => bone.name.replace('.', '') === name)!.matrixWorld,
+          );
+        for (const side of SIDES) {
+          const [hip, knee, foot] = [
+            at(`UpperLeg${side}`),
+            at(`LowerLeg${side}`),
+            at(`Foot${side}`),
+          ];
+          const bend = MathUtils.radToDeg(hip.sub(knee).angleTo(knee.clone().sub(foot)));
+          if (bend < 45) straight.push(`${side} ${bend.toFixed(0)} degrees at ${now.toFixed(2)} s`);
+        }
+      },
+    );
+    expect(straight).toEqual([]);
+  });
+
+  it('goes round the corner of a cooler it ran into on bent knees', async () => {
+    // As recorded in the game, thirty pictures a second: along the box, and off past its corner.
+    const aside = [0.17, 0.37, 0.62, 0.87, 1.04, 1.26, 1.72, 2.03, 2.39, 2.88, 2.81, 2.68, 0.19];
+    const on = [4.4, 2.44, 0.06, 0.14, 0.2, 0.29, 0.58, 0.88, 1.26, 2.39, 3.33, 4.45, 6.26];
+    const bends: number[] = [];
+    const tall: number[] = [];
+    for (const start of [1.5, 1.6, 1.7, 1.8])
+      for (const side of [1, -1]) {
+        let now = -DT;
+        await led(
+          start + 0.6,
+          'SPRINT',
+          (t) => {
+            const k = Math.floor((t - start) * 30 + 1e-6);
+            const [x, z] = k < 0 || k >= on.length ? [0, 6.4] : [side * aside[k]!, on[k]!];
+            return { speed: Math.hypot(x, z), yaw: 0, way: Math.atan2(x, z) };
+          },
+          Infinity,
+          undefined,
+          undefined,
+          (body) => {
+            now += DT;
+            if (now < start + 3 / 30 || now > start + 10 / 30) return;
+            const at = (name: string) =>
+              new Vector3().setFromMatrixPosition(
+                body.skeleton.bones.find((bone) => bone.name.replace('.', '') === name)!
+                  .matrixWorld,
+              );
+            const [l, r] = SIDES.map((leg) => {
+              const [hip, knee, foot] = [
+                at(`UpperLeg${leg}`),
+                at(`LowerLeg${leg}`),
+                at(`Foot${leg}`),
+              ];
+              return MathUtils.radToDeg(hip.sub(knee).angleTo(knee.clone().sub(foot)));
+            });
+            bends.push(Math.min(l!, r!));
+            tall.push(at('Hips').y - ground(at('Hips').x, at('Hips').z));
+          },
+        );
+      }
+    // (They rode up to 0.84 m on two straight legs. A foot the run left behind may trail a moment.)
+    expect(Math.max(...tall)).toBeLessThan(0.78);
+    expect(bends.filter((bend) => bend < 30).length / bends.length).toBeLessThan(0.2);
+  });
+
+  it('takes no longer a first step into a sneak than the others', async () => {
+    const seen = await led(
+      2.4,
+      (t) => (t < 1 ? 'WALK' : 'CROUCH'),
+      (t) => ({ speed: t < 1 ? 0 : Math.min(1.7, (t - 1) * 40), yaw: 0 }),
+    );
+    const split = (s: Seen) => {
+      const [a, b] = s.feet as [Seen['feet'][0], Seen['feet'][0]];
+      return Math.hypot(a.x - b.x, a.z - b.z);
+    };
+    // (It was 1.04 m: the clip began at a heel strike, with the whole of a stance still to come.)
+    const steady = Math.max(...seen.filter((s) => s.at > 1.9).map(split));
+    const first = Math.max(...seen.filter((s) => s.at > 1 && s.at < 1.6).map(split));
+    expect(first).toBeLessThan(steady + 0.03);
+  });
+
+  it.each(RATES.flatMap((rate) => (['stand', 'crouch'] as const).map((from) => ({ rate, from }))))(
+    'nor at $rate pictures a second, from a $from',
+    async ({ rate, from }) => {
+      DT = 1 / rate;
+      try {
+        for (const ramp of [40, 1000])
+          for (const sets of [1, 1.04]) {
+            const seen = await led(
+              1.7,
+              (t) => (t < sets && from === 'stand' ? 'WALK' : 'CROUCH'),
+              (t) => ({ speed: t < sets ? 0 : Math.min(1.7, (t - sets) * ramp), yaw: 0 }),
+            );
+            const first = seen
+              .filter((s) => s.at > 1 && s.at < 1.6)
+              .map(({ feet: [a, b] }) => Math.hypot(a!.x - b!.x, a!.z - b!.z));
+            // (Out of a crouch it was 1.1 to 1.4 m, at any rate.)
+            expect(Math.max(...first), `off at ${sets} s`).toBeLessThan(0.85);
+          }
+      } finally {
+        DT = 1 / 60;
+      }
+    },
+  );
 
   it('crouches still at about 1.1 m', async () => {
     const top = (await led(2, 'CROUCH', () => ({ speed: 0, yaw: 0 }))).at(-1)!.top;
