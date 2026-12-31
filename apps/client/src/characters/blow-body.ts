@@ -204,9 +204,9 @@ const WIDE = 0.13;
  * ... on guard with bare fists. The camera of a fight stands 34 to 39 degrees off to the right
  * behind the player: one foot well behind the other they were in one line there, one leg to the eye.
  */
-const GUARD_FRONT = 0.08;
-const GUARD_BACK = -0.06;
-const GUARD_WIDE = 0.21;
+const GUARD_FRONT = 0.14;
+const GUARD_BACK = -0.12;
+const GUARD_WIDE = 0.205;
 /**
  * ... unless one looks at the body from so far round its left (rad): turned to somebody on the right
  * of the picture. These two would be in line there, and the feet well behind each other are not.
@@ -319,6 +319,11 @@ const STILL_FAR = 0.12;
 const FRONT_LEG = 0.938;
 /** ... with the knees giving so far for it, that they are this much of it over the ankle. */
 const KNEES_GIVE = 0.872;
+/** ... and up again to this much, on guard, so long after it landed (s): knees soft, not sat in. */
+const KNEES_SOFT = 0.93;
+const RISES_AFTER = 0.22;
+/** How fast they do (1/s). */
+const RISES_AT = 9;
 const HOLDS_SOFTLY = 0.01;
 /** ... and lets them go after a foot that steps home this fast (m/s). */
 const LETS_HOME = 1.4;
@@ -1893,6 +1898,7 @@ export class BlowBody {
   /** The hips `ahead` of the body (m), or as near to the front foot as its leg is long. */
   private overFeet(ahead: number, dt: number): number {
     if (!this.isBare || !this.stood || this.backs) return ahead;
+    this.straightens(dt);
     // (While it is in the air, from where it stood.)
     if (this.stepping[this.front]! < 0 || this.since >= 0) {
       const at = this.aheadOf(this.feet[this.front]!) + this.x[AHEAD]!;
@@ -1905,11 +1911,18 @@ export class BlowBody {
     return hips;
   }
 
+  /** The leg under them is so much of its length: in the stance seen from aside the feet are too far apart for more. */
+  private knees = KNEES_GIVE;
+  private straightens(dt: number): void {
+    const to = this.since > RISES_AFTER && !this.aside ? KNEES_SOFT : KNEES_GIVE;
+    this.knees += (to - this.knees) * (1 - Math.exp(-dt * RISES_AT));
+  }
+
   /** How far behind the front foot its leg lets the hips be, so far `down` (m). */
   private behindFront(down: number): number {
     const leg = this.stoodUp * FRONT_LEG;
     const high = this.hipsAt.y - down - this.ankle[this.front]!;
-    const least = Math.min(high, this.stoodUp * KNEES_GIVE);
+    const least = Math.min(high, this.stoodUp * this.knees);
     return Math.sqrt(leg * leg - least * least);
   }
 
