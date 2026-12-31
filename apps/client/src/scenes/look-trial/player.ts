@@ -546,6 +546,9 @@ export class Soles extends InstancedMesh {
   /** How dark each boot's own patch is (0 to 1), and how far apart the two count as standing (m). */
   private readonly dark = [1, 1];
   private apart = 0;
+  /** In a sneak the shade under the body keeps its size (m): it grew and shrank with every step. */
+  private tread = 0;
+  private carriage: Carriage | null = null;
   private asked = -1;
   override onBeforeRender = (renderer: WebGLRenderer): void => {
     this.mapped = renderer.shadowMap.enabled;
@@ -558,7 +561,9 @@ export class Soles extends InstancedMesh {
         this.parent?.getObjectByName(PropertyBinding.sanitizeNodeName(name)) ?? [];
       this.feet = ['Foot.L', 'Foot.R'].flatMap(find);
       this.trunk = ['Hips', 'Neck'].flatMap(find);
+      this.carriage = (this.parent?.getObjectByName('Carriage') as Carriage | undefined) ?? null;
     }
+    const low = this.carriage?.crouched ?? 0;
     this.matrixWorld.identity();
     // Someone who fades takes the dark under the feet along (`CharacterView.setOpacity`).
     this.there = (this.parent?.userData.opacity as number | undefined) ?? 1;
@@ -592,7 +597,8 @@ export class Soles extends InstancedMesh {
         i,
         sole.compose(ankle, tilt, up.set(0.24, 1, MathUtils.lerp(0.44, 0.3, heel))),
       );
-      this.dark[i] = follow(this.dark[i]!, near, LANDS, LIFTS);
+      // (Down in a sneak a boot is never far off the ground: its shade stays.)
+      this.dark[i] = follow(this.dark[i]!, Math.max(near, 0.8 * low), LANDS, LIFTS);
       this.setColorAt(i, shade.setScalar(0.62 * this.dark[i]! * this.there));
       down = Math.min(down, near);
       this.casts[i]!.set(x, high, z);
@@ -610,7 +616,10 @@ export class Soles extends InstancedMesh {
     const wide = Math.hypot(a.x - b.x, a.z - b.z) * (1.5 - 0.5 * down);
     const strikes = this.parent !== null && fights(this.parent) > 0;
     this.apart = follow(this.apart, wide, strikes ? 6 : PARTS, 3);
-    if (this.parent) this.parent.userData.stance = this.apart;
+    const spread = Math.hypot(a.x - b.x, a.z - b.z) / 2 + 0.13;
+    this.tread = follow(this.tread, spread, 0.8, 0.03);
+    if (this.parent)
+      Object.assign(this.parent.userData, { stance: this.apart, tread: this.tread, low });
     const apart = Math.abs((a.x - b.x) * sun.z - (a.z - b.z) * sun.x) / Math.hypot(sun.x, sun.z);
     const alone = MathUtils.lerp(0.6, 1, MathUtils.smoothstep(apart, 0, STREAKS.leg.wide * 0.8));
     this.casts.forEach(({ x, y, z }, i) => {

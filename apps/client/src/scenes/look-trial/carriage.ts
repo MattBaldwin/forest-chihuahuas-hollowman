@@ -2,6 +2,7 @@ import {
   Bone,
   Euler,
   MathUtils,
+  type Matrix4Tuple,
   type Object3D,
   PropertyBinding,
   Quaternion,
@@ -130,7 +131,7 @@ const VARIES = 0.14;
  * How much of a thigh's way back, and of its way forward, the shirt's back goes along with; and how
  * far back a thigh goes before it touches the shirt (radians).
  */
-const TAIL = { back: 0.9, fore: 0.3, slack: 0.16, wider: 0.12 };
+const TAIL = { back: 0.9, fore: 0.3, slack: 0.16, wider: 0.12, steps: 0.25 };
 
 /** The hips swing with each, and the shoulders against them (radians). */
 const SWAYS = 0.09;
@@ -1257,9 +1258,11 @@ export class Carriage extends Bone {
     was.setFromEuler(bend.set(0, 0.8 * sway, 0));
     // (Bent low, the seat fills it: wider then, or a thigh going back cuts through its edge.)
     const flare = 1.05 + 3 * Math.abs(lift) + TAIL.wider * this.crouched;
+    // Across it is half as much there: the thighs hold it out already, and it stood off like a skirt.
+    const across = 1 + (flare - 1) * (1 - 0.5 * this.crouched);
     for (const hem of hems) {
       hem.bone.quaternion.copy(hem.turn).multiply(was);
-      hem.bone.scale.set(flare, 1, flare);
+      hem.bone.scale.set(across, 1, flare);
     }
     // The shirt's back hangs from the hips: a thigh that goes back lifts it, and under thighs folded
     // forward it lies on the seat.
@@ -1277,10 +1280,17 @@ export class Carriage extends Bone {
     const turns =
       Math.min(0, back + TAIL.slack * (1 - this.crouched)) * TAIL.back +
       Math.max(0, fore) * TAIL.fore * (1 - this.crouched);
+    // In a sneak it goes round with the thighs, half as far, not stiffly along with the hips.
+    const [l, r] = this.feet.map((f) => f.thigh.matrixWorld.elements) as [
+      Matrix4Tuple,
+      Matrix4Tuple,
+    ];
+    shift.set(l[4]! - r[4]!, l[5]! - r[5]!, l[6]! - r[6]!).applyQuaternion(was);
+    const steps = MathUtils.clamp(-TAIL.steps * shift.z, -0.2, 0.2) * this.crouched;
     tail.bone.quaternion
       .copy(tail.turn)
-      .multiply(was.setFromEuler(bend.set(-turns, 0.8 * sway, 0)));
-    tail.bone.scale.set(flare, 1, flare);
+      .multiply(was.setFromEuler(bend.set(-turns, 0.8 * sway + steps, 0)));
+    tail.bone.scale.set(across, 1, flare);
   }
 
   /** How high an end of a sole is over the ground as drawn, in its clip. */
