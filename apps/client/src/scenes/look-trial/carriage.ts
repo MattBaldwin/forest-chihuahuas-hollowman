@@ -165,6 +165,12 @@ const SHIN = { at: 0.7, thick: 0.065, from: 0.2, rises: 3, sinks: 0.3, most: 0.4
 const OVER = 0.05;
 /** How level its boot is held then (0 to 1): toes down and heel up, it is still kicked out behind. */
 const LEVELS = 0.6;
+/** How far the hips go down as a body at a run is carried round the corner of something (metres). */
+const BRACES = 0.085;
+/** The longest a leg gets in a crouch, of its whole length: a knee bent by some fifty degrees. */
+const CREEPS = 0.9;
+/** Pointing down by more than this (radians), a foot is up on its toes. */
+const TOES = 0.0095;
 /** One breath of someone out cold (seconds). */
 const BREATH = 3.6;
 /** How fast the light goes out in a fall, and comes on again on its feet (seconds). */
@@ -235,6 +241,8 @@ export class Carriage extends Bone {
   private ran = false;
   /** How far it is stopped in its run (0 to 1). */
   private halted = 0;
+  /** Carried sideways round something it ran into, how far its knees give (0 to 1). */
+  private braces = 0;
   /** How far round its last turn went: the most the hips were behind (radians), soon forgotten. */
   private swung = 0;
   private held = 1;
@@ -815,12 +823,21 @@ export class Carriage extends Bone {
         if (over > 0) this.pull.add(hip.setLength(over)).clampLength(0, 0.08);
       }
     shift.addScaledVector(this.pull, share);
+    // (In a turn it goes sideways for a moment too: that has steps of its own.)
+    const sideways = Math.abs(vx * Math.cos(facing) - vz * Math.sin(facing));
+    const braced =
+      this.since > 0.15 && this.pace > 2.6 ? MathUtils.smoothstep(sideways, 0.2, 1) * (1 - low) : 0;
+    this.braces = fresh ? 0 : MathUtils.damp(this.braces, braced, 14, dt);
+    shift.y -= BRACES * this.braces * share * (1 - aloft);
+    const bent = Math.max(low * (1 - this.held), this.braces);
     let need = 0;
     for (const f of feet) {
       hip.setFromMatrixPosition(f.thigh.matrixWorld);
       knee.setFromMatrixPosition(f.shin.matrixWorld);
       const whole = hip.distanceTo(knee) + knee.distanceTo(f.ankle);
-      const long = Math.max(whole * 0.99, Math.min(whole * 0.999, hip.distanceTo(f.ankle)));
+      const upright = Math.max(whole * 0.99, Math.min(whole * 0.999, hip.distanceTo(f.ankle)));
+      // On the way down into a crouch no leg is left behind straight: its heel comes up sooner.
+      const long = MathUtils.lerp(upright, Math.min(upright, whole * CREEPS), bent);
       hip.sub(pivot).applyQuaternion(turn).add(pivot).add(shift);
       // Left behind, a foot peels: its heel comes up over the ball before the leg pulls the body down.
       const more = this.peeled(f, long);
@@ -1493,10 +1510,11 @@ export class Carriage extends Bone {
     const way = own + aside / 2;
     f.hinge.set(Math.cos(way), 0, -Math.sin(way));
     // No further than on its toes, its clip's own share counted.
-    const most = Math.min(
-      0.9,
-      1.2 - Math.asin(MathUtils.clamp(-f.foot.matrixWorld.elements[5]!, -1, 1)),
-    );
+    kneeTo.setFromMatrixColumn(f.foot.matrixWorld, 1).normalize();
+    const down = Math.asin(MathUtils.clamp(-kneeTo.y, -1, 1));
+    // (Upright, a heel its clip has lifted at all goes no higher: a walk and a run are their clips'.)
+    const most =
+      Math.min(0.9, 1.2 - down) * (down > TOES ? Math.max(this.crouched, this.braces) : 1);
     for (let a = 0; a < most; a += 0.06) {
       ankleTo.copy(f.drawn);
       this.roll(f, a);
