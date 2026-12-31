@@ -37,8 +37,8 @@ vec2 ltPuffs( vec2 q, float row ) {
       float x = ( id + 0.2 + 0.6 * h.x ) * w;
       float there = smoothstep( 0.42, 0.66, n2( vec2( x * 1.7 + row * 13.0, 5.5 + row ) ) );
       float r = w * ( 0.3 + 0.42 * h.y ) * there;
-      // A scrap with no bank to it is only a blot: at night a dark one, among the stars.
-      if ( s == 0 ) r *= smoothstep( 0.012, 0.04, r );
+      // Where a bank only begins there is a scrap, which is a blot: at night a dark one among stars.
+      r *= smoothstep( 0.25, 0.7, there );
       vec2 at = vec2( x, r * 0.35 + there * ( s == 0 ? 0.0 : ( s == 1 ? 0.055 : 0.075 ) ) * ( 0.4 + 1.2 * h.x ) );
       vec2 o = q - at;
       float e = length( o * vec2( 0.9, 1.0 ) ) - r;

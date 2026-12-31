@@ -101,7 +101,7 @@ float ltDarkness( vec3 p ) {
   }
   return k * ( 1.0 - smoothstep( 5.0, 12.0, p.y ) );
 }
-float ltIndoors = 0.0; // 1 inside a tent, where no mist gets in
+float ltIndoors = 0.0; // 1 inside a tent, where no mist gets in, and most of that on its cloth
 /* Clear up close; further off, things cool and pale in steps, and warm towards the light. */
 vec3 ltThroughAir( vec3 color, vec3 world, float dark ) {
   vec3 ray = world - cameraPosition;
@@ -1187,6 +1187,8 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
                     !!o.melts && o.lay === 'uv',
                     fades(o),
                   )) +
+          // Knee-deep mist lies before a tent; up its side it was a pale smear.
+          (o.cloth ? 'ltIndoors = max( ltIndoors, 0.8 );' : '') +
           FINISH.replace('DYED', o.cloth ? DYED : '')
             .replace(
               'LEANS',
