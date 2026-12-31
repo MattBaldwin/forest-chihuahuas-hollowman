@@ -126,7 +126,9 @@ export class FootPlant {
       if (does[i] === WITH) {
         // (The other one is on its way: this one may not leave the ground now.)
         const lifts = goal.y > low;
-        const thrown = i === steps && catches > 0 && gap > catches * size * dt;
+        // (Let go of just as it was to step, for a blow of their own, it went home along the ground.)
+        const flown = was.y > low || lifts;
+        const thrown = i === steps && catches > 0 && gap > (flown ? catches : CREEPS) * size * dt;
         if (
           !thrown &&
           (time[2]! > WATCHES ||
@@ -182,9 +184,9 @@ export class FootPlant {
         const over = goes > most ? most / goes : 1;
         by.x = was.x + (by.x - was.x) * over;
         by.z = was.z + (by.z - was.z) * over;
+        // (Less by as much as the pose lifts it already: two steps on top of each other were a high kick.)
         by.y +=
-          this.lifts[i]! *
-          size *
+          Math.max(0, this.lifts[i]! * size - Math.max(0, y - low)) *
           Math.max(Math.sin(Math.PI * u), Math.min(1, goes / (LANDS * size)));
         const up = (FASTEST * size * dt) / 1.4;
         by.y = Math.max(was.y - up, Math.min(was.y + up, by.y));

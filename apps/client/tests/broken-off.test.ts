@@ -13,15 +13,29 @@ beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dis
 describe('a wind-up broken off', () => {
   it('an enemy struck as it draws back lets its raised hand down', async () => {
     let broken = 0;
-    for (const near of [0.09, 0.18, 0.24, 0.3]) {
+    // (With bare hands as well: a stick has felled one with less health before it draws back again.)
+    for (const [near, fists] of [
+      [0.09, false],
+      [0.18, false],
+      [0.24, false],
+      [0.3, false],
+      [0, true],
+      [0.1, true],
+      [0.2, true],
+    ] as const) {
       const stage = await fightStage({
         foe: 'enemy.hollowed',
-        foes: [
-          { ahead: 2 - near, right: near },
-          { ahead: 2.4 + near, right: 1.6 + near },
-        ],
+        ...(fists ? { weapon: null, assist: true } : {}),
+        foes: fists
+          ? [{ ahead: 1.6 - near, right: 0 }]
+          : [
+              { ahead: 2 - near, right: near },
+              { ahead: 2.4 + near, right: 1.6 + near },
+            ],
       });
-      const taps = [0.8, 1, 1.2, 1.4, 1.6, 1.8, 3, 3.27, 3.53, 3.8, 4.07, 4.33];
+      const taps = fists
+        ? Array.from({ length: 11 }, (_, i) => 0.8 + 0.36 * i)
+        : [0.8, 1, 1.2, 1.4, 1.6, 1.8, 3, 3.27, 3.53, 3.8, 4.07, 4.33];
       const last = new Map<unknown, { hand: Vector3; phase: number | undefined }>();
       for (let f = -FPS; f < 5 * FPS; f++) {
         if (f === -FPS) stage.input.touchAction('jump', true);
@@ -41,7 +55,10 @@ describe('a wind-up broken off', () => {
             continue;
           broken++;
           expect
-            .soft(hand.distanceTo(was.hand), `${near} m nearer, frame ${f}: its hand (m)`)
+            .soft(
+              hand.distanceTo(was.hand),
+              `${near} m nearer, ${fists ? 'fists' : 'stick'}, frame ${f}: its hand (m)`,
+            )
             .toBeLessThan(HAND);
         }
       }

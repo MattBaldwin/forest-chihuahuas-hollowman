@@ -230,6 +230,8 @@ const FOLLOWS = 0.15;
 /** The feet are no further apart than this (m), or the one behind comes after so fast (m/s). */
 const SPLITS = 0.86;
 const DRAGS_AT = 6;
+/** ... and the one in front lands so much less far out, for whom it strikes right on its side (m). */
+const TURNS_BACK = 0.16;
 /** A foot in the air as a blow begins that needs it on the ground is there in (s). */
 const COMES_DOWN_IN = 0.05;
 /** A foot that comes through lands up to this much shorter in a long lunge (m). */
@@ -378,7 +380,7 @@ const STEEPEST = 0.2;
 const SETTLES = 0.5;
 /** Past this far against the feet the chest turns them with it (rad), no faster than this (rad/s). */
 const PIVOTS_PAST = 36 * D;
-const PIVOTS_AT = 9;
+const PIVOTS_AT = 7.4;
 /** The foot that steps into a blow stands so long before it lands (s): the body strikes over it. */
 const DOWN_BY = 0.045;
 /** So long after a blow is through (s) the feet go back to guard. */
@@ -1987,6 +1989,12 @@ export class BlowBody {
     if (this.isBare && this.since < 0 && i === this.front)
       ahead = Math.min(ahead, Math.max(FRONT, this.to[AHEAD]! + UNDER_THEM));
     else if (this.isBare && this.since < 0) ahead = Math.max(ahead, this.to[AHEAD]! - STAYS_NEAR);
+    // (Aimed round to that side the hips take the leg back with them: landed past its length, the foot
+    // was dragged after it over the ground.)
+    if (!this.isBare && this.since < 0 && i === this.front) {
+      const round = (this.led[CHEST]! - this.heads) * (i === 0 ? 1 : -1);
+      ahead -= TURNS_BACK * Math.sin(Math.max(0, Math.min(1.2, round)));
+    }
     ahead += further;
     out.set(i === 0 ? -wide : wide, 0, -ahead).applyQuaternion(q.setFromAxisAngle(UP, this.heads));
     out.applyQuaternion(rootTurn).add(here);

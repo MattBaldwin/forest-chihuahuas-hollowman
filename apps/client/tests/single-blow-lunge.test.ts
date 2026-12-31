@@ -15,7 +15,8 @@ const OPENS = 0.35;
 const LUNGES = 0.54;
 const PAST_THE_GUARD = 0.2;
 /** The hips come down with it by at least this, from a stand and from guard (m). */
-const SINKS = { stand: 0.12, guard: 0.03 };
+// (From a stand it was 0.12: seen from behind, the thigh of so deep a lunge came up to the belt.)
+const SINKS = { stand: 0.09, guard: 0.03 };
 /** Never a squat over feet that are together: closer than this (m) the hips are up at this (m). */
 const TOGETHER = 0.35;
 const UP = 0.7;

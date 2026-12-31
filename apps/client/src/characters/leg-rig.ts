@@ -16,6 +16,7 @@ const knee = new Vector3();
 const ankle = new Vector3();
 const ahead = new Vector3();
 const pole = new Vector3();
+const toes = new Vector3();
 const kneeTo = new Vector3();
 const ankleTo = new Vector3();
 const q = new Quaternion();
@@ -100,6 +101,18 @@ export class LegRig {
     foot.getWorldPosition(ankle);
     aimBone(shin, knee, ankle, ankleTo);
     setWorldRotation(foot, sole);
+    foot.updateMatrixWorld(true);
+  }
+
+  /** A foot whose toes point down lies `share` of the way flat: standing so, they went into the ground. */
+  levels([, , foot]: Leg, share: number): void {
+    toes.setFromMatrixColumn(foot.matrixWorld, 1).normalize();
+    if (toes.y > -0.01 || share <= 0) return;
+    const down = Math.asin(Math.min(1, -toes.y));
+    // Up about the line across the foot.
+    toes.set(-toes.z, 0, toes.x).normalize();
+    q.setFromAxisAngle(toes, down * share);
+    setWorldRotation(foot, q.multiply(foot.getWorldQuaternion(sole)));
     foot.updateMatrixWorld(true);
   }
 }

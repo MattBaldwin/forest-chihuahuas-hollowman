@@ -158,8 +158,9 @@ export class BodyPace {
           hangs.y + RISE * size,
           Math.max(hangs.y - (falls ? FALLS : SINK) * size, local.y),
         );
-        if (Math.min(world, body) > most) {
-          if (world < body) hips.lerp(hung, 1 - most / world);
+        // (Who falls is thrown by the sim as well: the two together are what is seen, over the ground.)
+        if ((falls ? world : Math.min(world, body)) > most) {
+          if (falls || world < body) hips.lerp(hung, 1 - most / world);
           else
             hips
               .copy(local.lerp(hangs, 1 - most / body))
