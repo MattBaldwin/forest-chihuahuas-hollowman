@@ -76,7 +76,8 @@ export const follow: AiState = {
     const settled = toPlace <= f.radius * PLACE_SLACK && !onFire && behind <= BEHIND_SLACK;
     if (gap <= f.radius && settled && !(b.goal && b.pace !== 'STOP')) {
       goTo(b, null, 'STOP');
-      b.face = null;
+      // At its place it points at a foe it holds back from: a warning to its owner.
+      b.face = watchAt ? { x: watchAt.x, z: watchAt.z } : null;
       return undefined;
     }
     // On its way it goes all the way to its place, not just back inside the radius.

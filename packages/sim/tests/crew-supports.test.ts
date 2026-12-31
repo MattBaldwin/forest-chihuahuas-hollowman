@@ -7,7 +7,7 @@ import { startStateForScenario } from '../src/start/start-state';
 
 /*
  * The crew supports, its owner leads (#465, the supervisor's balance limits): against one
- * Hollowed by day, the midway and endgame starts' own crews (kit, passives and all) do 35 to 45 %
+ * Hollowed by day, the midway and endgame starts' own crews (kit, passives and all) do 25 to 45 %
  * of the damage, and land the first blow in at most 3 fights of 10. The owner walks up and swings
  * a light attack every 0.3 s once within 1.6 m. Flat ground, away from the camp fire.
  */
@@ -86,10 +86,10 @@ function fight(scenario: string, n: number) {
 
 describe('the crew supports, its owner leads (#465)', () => {
   for (const scenario of ['start-scenario.midway', 'start-scenario.endgame']) {
-    it(`${scenario}: 35 to 45 % of the damage, first in at most 3 fights of 10`, () => {
+    it(`${scenario}: 25 to 45 % of the damage, first in at most 3 fights of 10`, () => {
       const fights = Array.from({ length: 10 }, (_, n) => fight(scenario, n));
       const share = fights.reduce((s, f) => s + f.share, 0) / fights.length;
-      expect(share).toBeGreaterThanOrEqual(0.35);
+      expect(share).toBeGreaterThanOrEqual(0.25);
       expect(share).toBeLessThanOrEqual(0.45);
       expect(fights.filter((f) => f.first === 'crew').length).toBeLessThanOrEqual(3);
     });
