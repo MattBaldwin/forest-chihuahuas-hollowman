@@ -1,3 +1,4 @@
+import { PACK_GROUND_RADIUS } from '../gathering/target-heights';
 import { SERVER_TICK_HZ, type DownedState } from '@fch/protocol';
 import type { MarkerEntry } from '../../comms/ping-markers';
 import { guideMarker } from '../../ui/guide/guide-point';
@@ -9,6 +10,9 @@ const PACK_ID_BASE = 1_000_000;
 /** Warm red for someone down; the flame colour for a pack (warm means yours, art direction). */
 export const DOWNED_COLOR = '#e98b8b';
 const PACK_COLOR = '#ffc45c';
+/** The teammate to crawl to while down with a team (#397): a calm blue, not the downed pink. */
+export const MATE_COLOR = '#8fc8ff';
+const MATE_ID_BASE = 2_000_000;
 /** A pack's marker floats this high, metres: its label clears the pack's bandana (#42). */
 export const PACK_MARKER_RISE = 2.4;
 /** The top of a dropped pack as drawn (its walking stick, world-items-view), metres. */
@@ -115,8 +119,44 @@ export function statusMarkers(): MarkerEntry[] {
         // High enough that the label clears the pack and its bandana (1.15 m) from a few metres.
         rise: PACK_MARKER_RISE,
         top: PACK_DRAWN_TOP,
+        ground: PACK_GROUND_RADIUS,
       },
     });
+  }
+  // Down with a team (#397, the supervisor): "Crawl toward your teammate" gets that teammate's
+  // marker, the nearest one on their feet, for as long as the player is down.
+  const myDown = localEntityId === null ? undefined : entities[localEntityId]?.player?.downed;
+  if (myDown && !myDown.alone && me) {
+    let best: { id: number; d: number } | null = null;
+    for (const [key, e] of Object.entries(entities)) {
+      const id = Number(key);
+      if (id === localEntityId || !e.player || e.player.downed || !e.transform) continue;
+      if (e.combat && e.combat.health <= 0) continue;
+      const d = Math.hypot(e.transform.x - me.x, e.transform.z - me.z);
+      if (!best || d < best.d) best = { id, d };
+    }
+    const mate = best ? entities[best.id] : undefined;
+    if (best && mate?.transform && mate.player)
+      out.push({
+        pingId: MATE_ID_BASE + best.id,
+        playerId: mate.player.playerId,
+        entityId: best.id,
+        pingType: 'status.mate',
+        x: mate.transform.x,
+        y: mate.transform.y,
+        z: mate.transform.z,
+        remainingMs: 0,
+        expiresAt: Number.POSITIVE_INFINITY,
+        receivedAt: 0,
+        look: {
+          icon: 'MATE',
+          name: mate.player.displayName,
+          color: MATE_COLOR,
+          who: '',
+          rise: 2,
+          top: 1.8,
+        },
+      });
   }
   // Where the first minutes' guide points (#393): the nearest deadfall, the fire. It rests while
   // the player's own pack waits to be taken (#397 blind review: its marker printed over the

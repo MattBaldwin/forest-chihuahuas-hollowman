@@ -25,6 +25,9 @@
   position: absolute;
   left: -19px;
   top: -19px;
+  /* 38 px across with its border (#397 blind review of 2ec8df25: with the border outside, the
+   * disc was 42 px and sat 2 px right of and below its stem and its arrow). */
+  box-sizing: border-box;
   width: 38px;
   height: 38px;
   border-radius: 50%;
@@ -207,9 +210,10 @@
   visibility: hidden;
 }
 
-/* Over the disc, so the chevron and the point's base show on it. */
+/* Over the disc, so the shaft and the point's base show on it; one shadow round both. */
 .marker[data-edge='true'][data-ping-type='status.guide'] .arrow {
   z-index: 1;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 85%));
 }
 
 .marker[data-edge='true'][data-ping-type='status.guide'] .arrow::before {
@@ -218,7 +222,8 @@
   border-left-width: 17px;
   border-top-width: 10px;
   border-bottom-width: 10px;
-  filter: drop-shadow(0 0 2px rgb(0 0 0 / 85%));
+  /* One shadow for shaft and point together, on the arrow (below): each its own showed a seam. */
+  filter: none;
 }
 
 .marker[data-edge='true'][data-ping-type='status.guide'] .arrow::after {
@@ -231,7 +236,6 @@
   margin-top: -2.5px;
   border-radius: 2px 0 0 2px;
   background: var(--ping-color);
-  filter: drop-shadow(0 0 2px rgb(0 0 0 / 70%));
 }
 
 /* 10 px clear of the disc and its arrow (`EDGE_LABEL_OFFSET`; #397 blind review, rule 6). */
@@ -322,6 +326,22 @@
   display: none;
 }
 
+/* #397 rule 1: an off-screen teammate's edge disc says how far, under the disc, the distance
+   only (who and how long are in the rows at the top). */
+.marker[data-layout='ring'][data-edge='true'][data-far='true'] .label {
+  display: flex;
+  top: 24px;
+  bottom: auto;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.marker[data-layout='ring'][data-edge='true'][data-far='true'] .name {
+  display: none;
+}
+
 .marker[data-layout='ring'] .stem {
   top: 22px;
   background: var(--ping-color);
@@ -391,4 +411,112 @@
     transform: scale(1.45);
     opacity: 0;
   }
+}
+
+/*
+ * Below its thing (#397 rule 7, the supervisor's decision: rather than lose the label under a top
+ * card): the stem rises from the disc's top to just under the thing, its end point at the top,
+ * and the label sits under the disc, as on the edge.
+ */
+.marker[data-flip='true'] .stem {
+  top: auto;
+  bottom: 19px;
+  background: linear-gradient(
+    color-mix(in srgb, var(--ping-color) 30%, transparent),
+    var(--ping-color)
+  );
+}
+
+.marker[data-flip='true'] .stem::after {
+  top: -5px;
+  bottom: auto;
+}
+
+.marker[data-flip='true'] .label {
+  top: 29px;
+  bottom: auto;
+}
+
+.marker[data-flip='true'] .who {
+  display: none;
+}
+
+/*
+ * A downed teammate past REVIVE's reach is named on their marker (#397, the supervisor: found
+ * without the top row). Over the body, the name above the disc where that spot is clear; on the
+ * edge, the name with the distance under the disc. Within reach the REVIVE button names them.
+ */
+.marker[data-layout='ring'][data-named='true'][data-name-over='true'] .label {
+  display: flex;
+  top: auto;
+  bottom: 26px;
+  transform: translateX(-50%);
+  padding: 1px 8px;
+  line-height: 16px;
+}
+
+.marker[data-layout='ring'][data-named='true'][data-name-over='true'] .distance {
+  display: none;
+}
+
+.marker[data-layout='ring'][data-named='true'] .name {
+  color: var(--color-ink);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.marker[data-layout='ring'][data-named='true'][data-edge='true'][data-far='true'] .name {
+  display: inline;
+}
+
+/* On the ground ring (#397: no gap between REVIVE's reach and the stem form), only the name, over
+   the lying body; the disc, stem and arrow stay hidden with the rest of the ground form. */
+.marker[data-mode='ground'][data-named='true'][data-name-over='true'] .label {
+  visibility: visible;
+}
+
+/* #397: an edge disc whose label found no clear spot (the room round the controls and cards gave
+   way for the disc): the label gives way too, never across a card or a control. */
+.marker[data-label-off='true'] .label {
+  visibility: hidden;
+}
+
+/*
+ * #397, the supervisor's three forms (`marker-form.ts`). The layer places the label itself (its
+ * left and top from the disc's middle), so these come last and win over the older forms' rules.
+ * Over the thing (`pin`) and at the side (`side`) the label always shows, with the name and the
+ * distance; near by (`near`) nothing does: the scene rings the thing.
+ */
+.marker[data-form='pin'] .label,
+.marker[data-form='side'] .label {
+  display: flex;
+  visibility: visible;
+}
+
+.marker[data-form='pin'] .name,
+.marker[data-form='side'] .name {
+  display: inline;
+}
+
+.marker[data-form] .who {
+  display: none;
+}
+
+.marker[data-form='near'] {
+  visibility: hidden;
+}
+
+/* At the side, one size up (the supervisor: the edge label read small). */
+.marker[data-form='side'] .name {
+  font-size: 0.875rem;
+}
+
+.marker[data-form='side'] .distance {
+  font-size: 0.9375rem;
+}
+
+/* The stem is drawn from the disc's middle in any direction; the disc covers its first part. */
+.marker[data-form='pin'] .stem {
+  display: block;
+  bottom: auto;
 }

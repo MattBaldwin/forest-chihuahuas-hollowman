@@ -7,4 +7,5 @@ export default GuideStepType.define({
   text: 'Walk with the left thumb, drag on the right to look',
   done: { kind: 'WALKED', meters: 3 },
   during: ['DAY', 'DAWN'],
+  asks: 'STICK',
 });

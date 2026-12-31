@@ -67,6 +67,8 @@ export type GuideDone = z.infer<typeof GuideDone>;
  * - `FIRE_LOW`: the camp fire is lit with `FIRE_LOW_SECONDS` of fuel or less left.
  * - `LIGHT_OFF_IN_DARK`: it has just got dark and the player's own light is off (#397: the
  *   flashlight starts off by day). Said once each time it gets dark, until the light goes on.
+ * - `OWN_PACK_OUT`: the player's own pack lies where they fell, not yet taken back (#397, the
+ *   supervisor's play of 9: the line said to search the crate while YOUR PACK was the marker).
  */
 export const GUIDE_STATES = [
   'FIRE_OUT',
@@ -74,6 +76,7 @@ export const GUIDE_STATES = [
   'FIRE_HEALS',
   'FIRE_LOW',
   'LIGHT_OFF_IN_DARK',
+  'OWN_PACK_OUT',
 ] as const;
 export type GuideState = (typeof GUIDE_STATES)[number];
 
@@ -83,6 +86,16 @@ export type GuideState = (typeof GUIDE_STATES)[number];
  * minutes, time to fetch wood from the camp's edge.
  */
 export const FIRE_LOW_SECONDS = 120;
+
+/**
+ * The control a step asks the player to use (#397 rule 5, "one gold thing"): while it shows,
+ * that control is the brightest on screen and every other lit control is calm. A kind of
+ * control, never a content id.
+ * - `STICK`: the move stick. `USE`: the use button. `PACK`: the button that opens the pack.
+ * - `LIGHT`: the light. `ATTACK`: the attack button.
+ */
+export const GUIDE_CONTROLS = ['STICK', 'USE', 'PACK', 'LIGHT', 'ATTACK'] as const;
+export type GuideControl = (typeof GUIDE_CONTROLS)[number];
 
 /** A step is skipped when the game has none of the thing it asks for (no containers). */
 export const GUIDE_SKIPS = ['NO_CONTAINERS'] as const;
@@ -107,6 +120,8 @@ type GuideStepFields = {
   id: string;
   order: number;
   text: LocalizableText;
+  again?: LocalizableText;
+  far?: LocalizableText;
   done?: unknown;
   while?: string | readonly string[];
   point?: unknown;
@@ -130,9 +145,10 @@ export function checkGuideSteps(defs: readonly GuideStepFields[]): RuleViolation
     if ((d.done === undefined) === (d.while === undefined)) {
       out.push({ id: d.id, path: ['done'], message: 'Needs exactly one of done or while' });
     }
-    const texts = typeof d.text === 'string' ? [d.text] : Object.values(d.text);
+    const lines = [d.text, d.again, d.far].filter((l) => l !== undefined);
+    const texts = lines.flatMap((l) => (typeof l === 'string' ? [l] : Object.values(l)));
     for (const t of texts) {
-      if (t.search(TARGET) >= 0 && d.point === undefined) {
+      if ((t.search(TARGET) >= 0 || t === d.far) && d.point === undefined) {
         out.push({ id: d.id, path: ['text'], message: 'Names {target} but points at nothing' });
       }
       if (t.replace(TARGET, 'x'.repeat(TARGET_ROOM)).length > MAX_GUIDE_TEXT) {
@@ -159,6 +175,12 @@ const GuideStepType = defineContentType(
      * one is chosen (#393).
      */
     text: LocalizableText,
+    /**
+     * The line instead, when the step comes back after a later one was done (#397, the
+     * supervisor's play of 7: after equipping the first stick the line asked for a stick again,
+     * with no word of why: the torch takes another). The same rules as `text`. `text` when absent.
+     */
+    again: LocalizableText.optional(),
     /** When the step is done: every step in the sequence has one; a `while` step has none. */
     done: GuideDone.optional(),
     /**
@@ -190,6 +212,15 @@ const GuideStepType = defineContentType(
      * bare-handed: how to take up the stick is the hint that helps then). Not by default.
      */
     inFight: z.boolean().optional(),
+    /**
+     * The line while Use does not yet name what the step points at (#397 rule 6: "press Search"
+     * beside a grey Use): what to do from where the player stands ("Go to the supply crate").
+     * `text`, which names the button, shows once the button says it. The same rules as `text`;
+     * only for a step that points at something.
+     */
+    far: LocalizableText.optional(),
+    /** The control the step asks for (`GUIDE_CONTROLS`): lit while the step shows. None by default. */
+    asks: z.enum(GUIDE_CONTROLS).optional(),
   }),
   { check: checkGuideSteps },
 );

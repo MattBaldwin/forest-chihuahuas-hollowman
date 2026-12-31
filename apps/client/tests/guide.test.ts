@@ -34,6 +34,7 @@ import {
   nextLightHint,
 } from '../src/ui/guide/guide-model';
 import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
+import { isAgain, offStepUse, ownPackOut } from '../src/ui/guide/guide-model';
 
 const ME = 7;
 const steps = (): GuideStepDef[] =>
@@ -70,6 +71,7 @@ describe('the first minutes guide (#296, the playable build)', () => {
       'guide-step.fire-embers',
       'guide-step.fire-out-heals',
       'guide-step.fire-out',
+      'guide-step.own-pack',
       'guide-step.light-dark',
     ]);
     expect(checkGuideSteps(all)).toEqual([]);
@@ -482,6 +484,36 @@ describe('a lit thing’s hint takes over from how to walk (#397 blind review)',
     const gather = steps().find((s) => String(s.id) === 'guide-step.gather')!;
     expect(stepText(gather)).toMatch(/press Gather$/);
   });
+  it('the stick asked for again once the first is in the hand says why (#397, play of 7)', () => {
+    const all = steps();
+    const base = {
+      ...withPhase(NO_PROGRESS, 'DAY', 1),
+      walked: 40,
+      deeds: { RESOURCES_GATHERED: 1, CONTAINER_SEARCHED: 1 },
+    };
+    // The first time: the plain line.
+    const first = withPack(base, [], false);
+    const gather = currentStep(all, first)!;
+    expect(gather.id).toBe('guide-step.gather');
+    expect(isAgain(all, gather, first)).toBe(false);
+    expect(stepText(gather, isAgain(all, gather, first))).toMatch(/^Gather a stick/);
+    // The stick taken up into the hand, none left in the pack: the step is back, and says why.
+    const held = withPack(base, [], true);
+    const again = currentStep(all, held)!;
+    expect(again.id).toBe('guide-step.gather');
+    expect(isAgain(all, again, held)).toBe(true);
+    expect(stepText(again, true)).toBe(
+      'One more stick, for a torch: Gather at the {target|deadfall}',
+    );
+    // A step with no such line keeps its own.
+    const craft = all.find((s) => String(s.id) === 'guide-step.craft')!;
+    expect(isAgain(all, craft, held)).toBe(false);
+  });
+  it('the search line asks only for the search it ticks on (#397, play of 7)', () => {
+    const search = steps().find((s) => String(s.id) === 'guide-step.search')!;
+    expect(search.done).toMatchObject({ kind: 'DEED', deed: 'CONTAINER_SEARCHED' });
+    expect(stepText(search)).not.toMatch(/pick up/);
+  });
   it('the fire’s low line in the words the supervisor gave', () => {
     const low = steps().find((s) => String(s.id) === 'guide-step.fire-low')!;
     expect(stepText(low)).toBe('The fire is dying: stand by it and feed it wood');
@@ -555,5 +587,71 @@ describe('in a fight bare-handed (#397, the owner met a Hollowed with nothing in
     const held = withPack(armed, [], true);
     expect(currentStep(all, held)!.id).toBe('guide-step.gather');
     expect(lineShows(currentStep(all, held)!, aside)).toBe(false);
+  });
+});
+
+describe('the line names the button shown (#397 blind review of 2ec8df25, must 5)', () => {
+  const byId = (id: string) => steps().find((s) => s.id === id)!;
+  it('Use lit on loose loot while the step points at reeds: the line says what the button says', () => {
+    const fiber = steps().find((s) => s.point?.kind === 'NODE' && s.point.item === 'item.fiber')!;
+    expect(offStepUse(fiber, false, { kind: 'ITEM', verb: 'Pick up', name: 'Bone ×5' })).toBe(
+      'Pick up the bone ×5 first: press Pick up',
+    );
+  });
+  it('a name with its own word before it keeps it, and a person is named as they are', () => {
+    const fiber = steps().find((s) => s.point?.kind === 'NODE' && s.point.item === 'item.fiber')!;
+    // The interim shots: "Take the your pack first".
+    expect(offStepUse(fiber, false, { kind: 'PACK', verb: 'Take', name: 'Your pack' })).toBe(
+      'Take your pack first: press Take',
+    );
+    expect(offStepUse(fiber, false, { kind: 'DOWNED_PLAYER', verb: 'Revive', name: 'Ana' })).toBe(
+      'Revive Ana first: press Revive',
+    );
+  });
+  it("Use lit on the step's own kind, on nothing, or the step done or pointing nowhere: the step's words", () => {
+    const gather = byId('guide-step.gather');
+    expect(
+      offStepUse(gather, false, { kind: 'RESOURCE_NODE', verb: 'Gather', name: 'Deadfall pile' }),
+    ).toBeNull();
+    expect(offStepUse(gather, false, null)).toBeNull();
+    expect(offStepUse(gather, true, { kind: 'ITEM', verb: 'Pick up', name: 'Bone' })).toBeNull();
+    const walk = steps().find((s) => s.point === undefined)!;
+    expect(offStepUse(walk, false, { kind: 'ITEM', verb: 'Pick up', name: 'Bone' })).toBeNull();
+  });
+  it('no step tells the player to press a button by a name no button shows ("press Use")', () => {
+    for (const s of steps()) {
+      expect(stepText(s), s.id).not.toMatch(/press Use\b/);
+      expect(stepText(s, true), s.id).not.toMatch(/press Use\b/);
+    }
+  });
+});
+
+describe("their own pack out where they fell (#397, the supervisor's play of 9)", () => {
+  it('only their own pack counts', () => {
+    expect(ownPackOut({}, 'me')).toBe(false);
+    expect(ownPackOut({ 4: { ownerId: 'mate' } }, 'me')).toBe(false);
+    expect(ownPackOut({ 4: { ownerId: 'mate' }, 9: { ownerId: 'me' } }, 'me')).toBe(true);
+    expect(ownPackOut({ 9: { ownerId: 'me' } }, null)).toBe(false);
+  });
+
+  it('takes the line from the supply crate until the pack is taken; the fire comes first', () => {
+    const all = steps();
+    const day = withPhase(NO_PROGRESS, 'DAY', 1);
+    // Walked: the sequence is at the search step.
+    const walked = withPosition(withPosition(day, { x: 0, z: 0 }), { x: 6, z: 0 });
+    expect(String(currentStep(all, walked)!.id)).toBe('guide-step.search');
+    const out = withState(walked, 'OWN_PACK_OUT', true);
+    expect(String(currentStep(all, out)!.id)).toBe('guide-step.own-pack');
+    expect(stepText(currentStep(all, out)!)).toMatch(/where you fell.*Take/);
+    // Taken back: the sequence again.
+    expect(String(currentStep(all, withState(out, 'OWN_PACK_OUT', false))!.id)).toBe(
+      'guide-step.search',
+    );
+    // A dying fire matters more; the light's line waits behind it.
+    expect(String(currentStep(all, withState(out, 'FIRE_LOW', true))!.id)).toBe(
+      'guide-step.fire-low',
+    );
+    const dusk = withState(withPhase(out, 'DUSK', 1), 'LIGHT_OFF_IN_DARK', true);
+    expect(String(currentStep(all, dusk)!.id)).toBe('guide-step.own-pack');
   });
 });

@@ -56,6 +56,7 @@ function party(
     mode?: 'MULTIPLAYER' | 'SINGLE_PLAYER';
     deathRules?: Partial<DeathRulesDef>;
     startPhase?: Phase;
+    downedAlone?: boolean;
   } = {},
 ): Party {
   const sim = createSim({
@@ -64,6 +65,7 @@ function party(
     staticWorld: FLAT_GROUND,
     deathRules: { ...RULES, ...o.deathRules },
     downedRulesOn: true,
+    ...(o.downedAlone !== undefined ? { downedAlone: o.downedAlone } : {}),
   });
   if (o.startPhase) sim.setStartPhase(o.startPhase);
   const eid: Record<string, number> = {};
@@ -705,6 +707,16 @@ describe('team wipe, called off (#42)', () => {
 });
 
 describe('single player (#42)', () => {
+  it('a test start with a teammate (`downedAlone: false`): the team countdown, revivable', () => {
+    const p = party(['solo', 'mate'], { mode: 'SINGLE_PLAYER', downedAlone: false });
+    p.knockDown('solo');
+    expect(downedOf(p, 'solo')).toMatchObject({ alone: false });
+    p.run(ticks(RULES.aloneBleedOutSeconds) + 2);
+    // Still down past the alone countdown: the team's is longer.
+    expect(ofType(p.events, 'PLAYER_RESPAWNED')).toEqual([]);
+    expect(downedOf(p, 'solo')).toBeDefined();
+  });
+
   it('nobody can revive: a short countdown, then camp with the same loss, no wipe', () => {
     const p = party(['solo'], { mode: 'SINGLE_PLAYER' });
     p.sim.giveItem('solo', 'item.wood', 4);

@@ -23,10 +23,11 @@ export type TouchButtonId =
  *   still fight back);
  * - THREAT: a hostile is near.
  */
-export type TouchVisibility = 'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT' | 'ON_FEET';
+export type TouchVisibility =
+  'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT' | 'ON_FEET' | 'UNLESS_DOWN_ALONE';
 
 /** A button's glyph: its own, or what Use will do (`useIcon`). */
-export type TouchIcon = TouchButtonId | 'gather' | 'search' | 'pickUp' | 'fist';
+export type TouchIcon = TouchButtonId | 'gather' | 'search' | 'pickUp' | 'fist' | 'feed' | 'strip';
 
 /**
  * A button's glyph by what the main hand holds (#397, the supervisor): with nothing in it the
@@ -109,7 +110,8 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     label: 'Light',
     icon: 'flashlight',
     behavior: { kind: 'PRESS', action: 'flashlight' },
-    visibility: 'ALWAYS',
+    // Down alone there is nobody to find you (#397 rule 4); with a teammate up it stays.
+    visibility: 'UNLESS_DOWN_ALONE',
   },
 ];
 
@@ -549,6 +551,11 @@ export interface TouchContext {
   /** The local player is down (#42): they can only crawl, so jump and crouch go. */
   down?: boolean;
   /**
+   * Down with nobody who can come (#397 rule 4, the supervisor's decision): no stick and no
+   * Light. With a teammate up, both stay (crawl toward them; the light helps them find you).
+   */
+  downAlone?: boolean;
+  /**
    * The prompt is a downed teammate and no foe is within `REVIVE_CALM_RANGE` (#393): reviving may
    * keep the corner in a fight.
    */
@@ -559,10 +566,15 @@ export interface TouchContext {
 export const REVIVE_CALM_RANGE = 3;
 
 /** The glyph Use shows for what it will do (by target kind, never by content id). */
-export function useIcon(kind: string | null): TouchIcon {
+export function useIcon(kind: string | null, nodeForm?: string): TouchIcon {
   switch (kind) {
     case 'RESOURCE_NODE':
-      return 'gather';
+      // Fibre is stripped from a stalk, not picked up like a twig (#397 blind review of 2ec8df25):
+      // by the node's form, a drawing class, never by which node it is.
+      return nodeForm === 'FIBER_PATCH' ? 'strip' : 'gather';
+    case 'CAMPFIRE':
+      // A log on a flame: FEED (or LIGHT) no longer shares Use's open hand (same review).
+      return 'feed';
     case 'CONTAINER':
       return 'search';
     case 'WORLD_ITEM':
@@ -592,6 +604,8 @@ export function buttonVisible(def: TouchButtonDef, ctx: TouchContext): boolean {
       return ctx.threat;
     case 'ON_FEET':
       return !ctx.down;
+    case 'UNLESS_DOWN_ALONE':
+      return !(ctx.down && ctx.downAlone);
   }
 }
 
@@ -657,8 +671,8 @@ const crosses = (a: NameBox, b: NameBox): boolean =>
  * - nowhere: the in-world tag still names the thing, and the button its verb.
  * A place is taken only when its box is on screen and crosses neither the player (with a gap)
  * nor any box in `blocked` (the other buttons). `natural`: the name's size laid out at `max`.
- * `player`: the local player's box on screen this frame (null: not drawn). Only for the name
- * beside Use (upright, or sideways unarmed).
+ * `player`: the local player's box on screen this frame (null: not drawn). Every layout: sideways
+ * and armed too, where the name once sat centred over Use by CSS alone and ran under LIGHT (#397).
  */
 export function placeUseName(
   use: NameBox,
@@ -668,6 +682,7 @@ export function placeUseName(
   blocked: readonly NameBox[],
   mirror: boolean,
   view: { width: number; height: number },
+  oneLine = false,
 ): UseNamePlace {
   const body = player && {
     left: player.left - USE_NAME_PLAYER_GAP,
@@ -692,6 +707,9 @@ export function placeUseName(
       : use.left - USE_NAME_GAP - body.right;
     width = Math.min(max, Math.floor(room));
   }
+  // One line only (#397, the supervisor: a teammate's name by REVIVE, wrapped, lay across the
+  // stem): beside at its natural width, else above, else not at all.
+  if (oneLine && width < natural.width) width = 0;
   if (width >= USE_NAME_MIN) {
     const w = Math.min(width, natural.width);
     // Narrower than its natural width it wraps: taken at its tallest.
@@ -704,8 +722,58 @@ export function placeUseName(
   const h = natural.width > USE_NAME_MAX ? Math.max(natural.height, USE_NAME_TALL) : natural.height;
   const bottom = use.top - USE_NAME_GAP;
   const left = mirror ? use.left : use.right - w;
-  if (clear({ left, top: bottom - h, right: left + w, bottom })) {
+  if (
+    !(oneLine && natural.width > USE_NAME_MAX) &&
+    clear({ left, top: bottom - h, right: left + w, bottom })
+  ) {
     return { place: 'ABOVE', width: USE_NAME_MAX };
   }
   return { place: 'NONE', width: max };
+}
+
+/** The gap between a lit REVIVE's rim and the teammate's name by it, px. */
+export const REVIVE_NAME_GAP = 3;
+
+/** Where a lit REVIVE's name goes: by the button, on its side toward the middle, above or below. */
+export type ReviveNamePlace = 'SIDE' | 'ABOVE' | 'BELOW';
+
+/**
+ * Where the teammate's name goes by a lit REVIVE (#397 rule 2: the name always shows, also
+ * upright, as a second line in or directly by the button, never between it and another control).
+ * In order, the first that is whole inside `view` and crosses none of `others` (the other shown
+ * controls): level with the button on its side toward the middle of the screen, above it, below it.
+ * `button`: the button's box; `size`: the name's laid-out width and height. With none free, above
+ * (the name must show; it then sits over the world rather than over a control, where it can).
+ */
+export function placeReviveName(
+  button: NameBox,
+  size: { width: number; height: number },
+  others: readonly NameBox[],
+  view: { width: number; height: number },
+): { place: ReviveNamePlace; box: NameBox } {
+  const cx = (button.left + button.right) / 2;
+  const cy = (button.top + button.bottom) / 2;
+  const toLeft = cx > view.width / 2;
+  const g = REVIVE_NAME_GAP;
+  const side: NameBox = toLeft
+    ? { left: button.left - g - size.width, right: button.left - g, top: 0, bottom: 0 }
+    : { left: button.right + g, right: button.right + g + size.width, top: 0, bottom: 0 };
+  side.top = cy - size.height / 2;
+  side.bottom = side.top + size.height;
+  const centred = (top: number): NameBox => ({
+    left: cx - size.width / 2,
+    right: cx + size.width / 2,
+    top,
+    bottom: top + size.height,
+  });
+  const tries: [ReviveNamePlace, NameBox][] = [
+    ['SIDE', side],
+    ['ABOVE', centred(button.top - g - size.height)],
+    ['BELOW', centred(button.bottom + g)],
+  ];
+  const inView = (b: NameBox) =>
+    b.left >= 0 && b.top >= 0 && b.right <= view.width && b.bottom <= view.height;
+  for (const [place, box] of tries)
+    if (inView(box) && !others.some((o) => crosses(box, o))) return { place, box };
+  return { place: 'ABOVE', box: tries[1]![1] };
 }

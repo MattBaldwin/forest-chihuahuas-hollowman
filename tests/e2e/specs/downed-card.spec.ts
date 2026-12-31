@@ -196,6 +196,17 @@ for (const [name, device] of [
       // dot showed cut by this card, or faint through it).
       await expect(page.getByTestId('reticle')).toHaveCount(0);
       await expect(page.getByTestId('hit-mark')).toHaveCount(0);
+      // #397 rule 4, the supervisor's decision: down alone (single player), no stick and no
+      // Light, and the card says what happens at 0:00.
+      expect(
+        await page
+          .getByTestId('touch-stick')
+          .evaluate((e) => getComputedStyle(e).visibility)
+          .catch(() => 'hidden'),
+        'down alone: no stick',
+      ).toBe('hidden');
+      await expect(page.getByTestId('touch-flashlight')).toHaveAttribute('data-visible', 'false');
+      await expect(page.getByTestId('downed-screen')).toContainText('0:00');
       const vp = page.viewportSize()!;
       let plates = 0;
       let grounds = 0;

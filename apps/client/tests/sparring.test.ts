@@ -9,6 +9,7 @@ import {
   sparDownRules,
   sparDeathRules,
   sparDownsYou,
+  sparTeam,
   sparSpawns,
   wantsSparring,
   yawTowards,
@@ -23,6 +24,11 @@ describe('sparring ground (#40, ?spar=1)', () => {
     expect(sparDownsYou('?spar=down', true)).toBe(true);
     expect(sparDownsYou('?spar=down', false)).toBe(false);
     expect(sparDownsYou('?spar=1', true)).toBe(false);
+    // #397: a teammate who can come, only with `spar=down`, test builds only.
+    expect(sparTeam('?spar=down&sparTeam=1', true)).toBe(true);
+    expect(sparTeam('?spar=down&sparTeam=1', false)).toBe(false);
+    expect(sparTeam('?spar=1&sparTeam=1', true)).toBe(false);
+    expect(sparTeam('?spar=down', true)).toBe(false);
   });
 
   it('holds the downed on the sparring ground; ?spar=down downs the local player (#42)', () => {

@@ -2,7 +2,12 @@ import { ContainerType, resolveText, ResourceNodeType, type GuidePoint } from '@
 import type { ResourceNodeSite } from '@fch/worldgen';
 import type { MarkerEntry } from '../../comms/ping-markers';
 import { gameContent } from '../../content';
-import { CONTAINER_HEIGHT, FIRE_HEIGHT, nodeHeight } from '../../scenes/gathering/target-heights';
+import {
+  CONTAINER_GROUND_RADIUS,
+  CONTAINER_HEIGHT,
+  FIRE_HEIGHT,
+  nodeHeight,
+} from '../../scenes/gathering/target-heights';
 import { gameStore } from '../../state/game-store';
 import { interactionStore } from '../../state/interaction-store';
 
@@ -22,6 +27,12 @@ const GUIDE_RISE = 1.6;
 /** Within this, metres, the marker goes: the thing is at hand (its own tag and Use say it). */
 export const GUIDE_AT_HAND = 3;
 const FIRE_NAME = 'Camp fire';
+/** The fire's ring on the ground, metres: the camp fire's own ring radius (its content). */
+let fireGround = 0.9;
+/** The camp fire's ring radius, from its content (the gathering layer hands it in). */
+export function setGuideFireGround(radius: number): void {
+  fireGround = radius;
+}
 
 /**
  * A chosen target stays until it is used up (searched, emptied) or another of its kind is much
@@ -43,6 +54,8 @@ interface Target {
   readonly name: string;
   /** How tall it is drawn, metres: its marker's stem ends at its top (#397 rule 4). */
   readonly top: number;
+  /** How wide it is on the ground, metres: ringed there while in view (#397 rule 7). */
+  readonly ground: number;
 }
 let chosen: Target | null = null;
 const listeners = new Set<() => void>();
@@ -187,6 +200,7 @@ function target(p: GuidePoint, x: number, z: number, y: number): Target | null {
           z: site.z,
           name: resolveText(def.name),
           top: nodeHeight(site.size),
+          ground: site.size / 2,
         }
       : null;
   }
@@ -204,6 +218,7 @@ function target(p: GuidePoint, x: number, z: number, y: number): Target | null {
           z: site.z,
           name: resolveText(def.name),
           top: CONTAINER_HEIGHT,
+          ground: CONTAINER_GROUND_RADIUS,
         }
       : null;
   }
@@ -217,6 +232,7 @@ function target(p: GuidePoint, x: number, z: number, y: number): Target | null {
     z: campfire.z,
     name: FIRE_NAME,
     top: FIRE_HEIGHT,
+    ground: fireGround,
   };
 }
 
@@ -253,6 +269,7 @@ export function guideMarker(): MarkerEntry | null {
       who: '',
       rise: GUIDE_RISE,
       top: at.top,
+      ground: at.ground,
     },
   };
 }

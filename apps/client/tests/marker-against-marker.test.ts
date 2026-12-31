@@ -1,23 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
-import {
-  EDGE_LABEL_OFFSET,
-  PingMarkerLayer,
-  type MarkerEntry,
-  type ScreenBox,
-} from '../src/comms/ping-markers';
+import { PingMarkerLayer, type MarkerEntry, type ScreenBox } from '../src/comms/ping-markers';
+import { drawnMarkers, overlaps } from './fixtures/drawn-markers';
 import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
 
 /*
  * #397 blind review (11 upright): "COOLER 4 m" was printed over "YOUR PACK 1 m", the discs over
  * each other, both unreadable. Markers never lie over one another: the first placed keeps its
- * place, the next moves clear or takes the edge form. Two and three markers at once, close
+ * place, the next moves clear or takes the side form. Two and three markers at once, close
  * together all round the player, both ways up, in one layer and across the two (status first).
  */
 
-/** Drawn sizes from the CSS (`.badge` 38 px across, `.label` 23 px from the disc's middle). */
-const BADGE_HALF = 19;
-const LABEL_OFFSET = 23;
 const LABEL_W = 124;
 const LABEL_H = 22;
 
@@ -49,48 +42,12 @@ const entry = (id: number, x: number, z: number, name: string, icon: string): Ma
   look: { icon: icon as never, name, color: '#ffc45c', who: '', rise: 1.2 },
 });
 
-/** Each shown marker's disc and label, as drawn. */
+/** Each shown marker's disc and label, as drawn (near ones have no disc: left out). */
 function drawn(root: FakeElement): ScreenBox[][] {
-  const out: ScreenBox[][] = [];
-  for (const m of root.children) {
-    if (m.style.display === 'none' || !/translate3d/.test(m.style.transform ?? '')) continue;
-    if (m.style.opacity === '0.000') continue;
-    const [, x, y, s] = /translate3d\(([\d.-]+)px, ([\d.-]+)px, 0\) scale\(([\d.]+)\)/.exec(
-      m.style.transform!,
-    )!;
-    const [bx, by, k] = [Number(x), Number(y), Number(s)];
-    const label = m.children.find((c) => c.dataset.part === 'label')!;
-    const shift = Number(/([\d.-]+)px\)\)/.exec(label.style.transform ?? '')?.[1] ?? 0);
-    const edge = m.dataset.edge === 'true';
-    const below = edge && m.dataset.labelUp !== 'true';
-    const off = edge ? EDGE_LABEL_OFFSET : LABEL_OFFSET;
-    const lTop = below ? by + off * k : by - off * k - LABEL_H * k;
-    const lx = bx + shift * k;
-    const parts: ScreenBox[] = [
-      {
-        left: bx - BADGE_HALF * k,
-        right: bx + BADGE_HALF * k,
-        top: by - BADGE_HALF * k,
-        bottom: by + BADGE_HALF * k,
-      },
-    ];
-    if (label.style.visibility !== 'hidden')
-      parts.push({
-        left: lx - (LABEL_W / 2) * k,
-        right: lx + (LABEL_W / 2) * k,
-        top: lTop,
-        bottom: lTop + LABEL_H * k,
-      });
-    out.push(parts);
-  }
-  return out;
+  return drawnMarkers(root, { w: LABEL_W, h: LABEL_H }).map((m) => [m.disc, m.label]);
 }
 
-const over = (a: ScreenBox, b: ScreenBox) =>
-  a.right > b.left + 0.5 &&
-  a.left < b.right - 0.5 &&
-  a.bottom > b.top + 0.5 &&
-  a.top < b.bottom - 0.5;
+const over = (a: ScreenBox, b: ScreenBox) => overlaps(a, b);
 
 function sweep(p: (typeof PHONES)[number], count: 2 | 3, layers: 1 | 2) {
   const cam = new ThirdPersonCamera();
@@ -139,8 +96,12 @@ function sweep(p: (typeof PHONES)[number], count: 2 | 3, layers: 1 | 2) {
           ...drawn(a.root as unknown as FakeElement),
           ...drawn(b.root as unknown as FakeElement),
         ];
-        if (shown.length !== count)
-          found.push(`${d} m ${k * 10}° ±${spread}: ${shown.length} shown`);
+        // Every marker shown, but those near by (#397: no disc within 3 m in the picture).
+        const near = [a.root, b.root].flatMap((r) =>
+          (r as unknown as FakeElement).children.filter((c) => c.dataset.form === 'near'),
+        ).length;
+        if (shown.length + near !== count)
+          found.push(`${d} m ${k * 10}° ±${spread}: ${shown.length} shown, ${near} near`);
         for (let i = 0; i < shown.length; i++)
           for (let j = i + 1; j < shown.length; j++)
             for (const x of shown[i]!)

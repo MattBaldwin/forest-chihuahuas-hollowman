@@ -132,6 +132,11 @@ for (const [name, device] of [
       });
       await page.waitForTimeout(300);
       await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-shown', 'false');
+      // With a name tag up (#397: the note kept off the tag's svg, which covers the whole screen,
+      // so with any tag up it never showed; this spec was green only where no tag was up).
+      await expect(
+        page.locator('[data-testid="interact-tag-shape"] path:not(.carved-shadow)').first(),
+      ).toBeVisible();
       const frames = await learntFrames(page);
       note(`${name}: frames ${frames.map((f) => (f.note ? 'N' : f.mounted ? 'h' : '.')).join('')}`);
       // Drawn within a few frames, and from then on, every frame until it is gone (its 2.6 s):

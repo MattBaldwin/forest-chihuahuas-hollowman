@@ -19,7 +19,13 @@ import {
   type PromptTarget,
   sameRef,
 } from '../../state/interaction-store';
-import { playerBox, setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
+import {
+  playerBox,
+  setTagSize,
+  useFightQuiet,
+  useNameOnUse,
+  useTagSpot,
+} from '../../state/tag-store';
 import { CarvedEdge, CarvedShadow } from '../carved/CarvedEdge';
 import { TAG_CHISEL } from '../carved/carved-edge';
 import { safeInsets } from '../../camera/safe-insets';
@@ -120,7 +126,13 @@ export function InteractPrompt() {
   const spot = useTagSpot();
   const nameOnUse = useNameOnUse();
   const touch = useInputMode() === 'TOUCH';
-  const leaving = useTagGhost({ prompt, spot, channel: channel !== null, nameOnUse });
+  const quiet = useFightQuiet();
+  const leaving = useTagGhost({
+    prompt: quiet ? null : prompt,
+    spot,
+    channel: channel !== null,
+    nameOnUse,
+  });
   const ghost = leaving?.ghost;
   const move = ghost?.mode === 'SLIDE' && ghost.spot ? towardUse(ghost.spot) : { dx: 0, dy: 0 };
   return (
@@ -133,6 +145,7 @@ export function InteractPrompt() {
         learnt={learnt && learntShown ? learnt : null}
         spot={spot}
         touch={touch}
+        quiet={quiet}
       />
       {ghost && (
         <div
@@ -178,6 +191,11 @@ export interface InteractPromptViewProps {
   notice: Notice | null;
   /** Where the tag goes, from the target's drawn outline (null: its default spot). */
   spot?: TagSpot | null;
+  /**
+   * In a fight's quiet (the supervisor, 02:30Z): no tag anywhere, the default spot included (a
+   * "Cooler" tag stood at the top over the vitals while Use was dark). The channel's strip stays.
+   */
+  quiet?: boolean;
   /** On a touch screen (Use carries the verb; no key). */
   touch?: boolean;
   /** A leaving copy (`TagGhost`): not measured, no test ids, not tappable. */
@@ -196,6 +214,7 @@ export function InteractPromptView({
   touch = false,
   ghost = false,
   learnt = null,
+  quiet = false,
 }: InteractPromptViewProps) {
   const noticeDef = itemDef(notice?.itemId);
   // Recipes just learnt (#362): a place of its own by the pack, never on the tag (round 11).
@@ -203,7 +222,8 @@ export function InteractPromptView({
   const tag = channel ? (
     <ChannelTag channel={channel} />
   ) : (
-    prompt && (
+    prompt &&
+    !quiet && (
       <button
         type="button"
         // On a phone the tag is a label, not a control (Use is): presses go through it (#296 round 7).
@@ -219,7 +239,7 @@ export function InteractPromptView({
         {!touch && <kbd className={styles.key}>E</kbd>}
         <span className={styles.label}>
           {!touch && <span className={styles.verb}>{prompt.verb} </span>}
-          {prompt.name}
+          <PromptName name={prompt.name} />
           {prompt.detail && <Detail detail={prompt.detail} />}
         </span>
         {prompt.missingTool && <span className={styles.need}>Needs a tool</span>}
@@ -273,7 +293,7 @@ export function InteractPromptView({
             <MeasuredTag kind="UNSEEN">
               <button type="button" className={styles.prompt} data-touch="true" tabIndex={-1}>
                 <span className={styles.label}>
-                  {prompt.name}
+                  <PromptName name={prompt.name} />
                   {prompt.detail && <Detail detail={prompt.detail} />}
                 </span>
               </button>
@@ -509,11 +529,63 @@ export function keepOnScreen(el: HTMLElement | null): void {
   const over = r.right - (width - NOTICE_EDGE);
   const under = NOTICE_EDGE - r.left;
   const dx = over > 0 ? -Math.min(over, r.left - NOTICE_EDGE) : under > 0 ? under : 0;
-  if (dx !== 0) el.style.translate = `${dx.toFixed(1)}px 0`;
+  // Nor over a HUD card or a top button (`data-keep-clear`; the supervisor, 02:30Z: with the
+  // camera pitched down "+2 Stick · +2 Wood" lay over the pack and MENU buttons): moved down
+  // below every one it would cover, where it was placed across.
+  const boxes = Array.from(
+    el.ownerDocument.querySelectorAll?.<HTMLElement>('[data-keep-clear]') ?? [],
+    (k) => (k.contains(el) ? null : k.getBoundingClientRect()),
+  ).filter((b): b is DOMRect => b !== null && b.width > 0 && b.height > 0);
+  const dy = noticeDrop(
+    { left: r.left + dx, right: r.right + dx, top: r.top, bottom: r.bottom },
+    boxes,
+  );
+  if (dx !== 0 || dy !== 0)
+    el.style.translate = `${dx.toFixed(1)}px ${dy === 0 ? '0' : `${dy.toFixed(1)}px`}`;
+}
+
+/**
+ * How far down (px) a notice at `r` moves to lie under none of `boxes`: below the lowest one it
+ * meets, again until it meets none (each move can bring it onto the next card down).
+ */
+export function noticeDrop(
+  r: { left: number; right: number; top: number; bottom: number },
+  boxes: readonly { left: number; right: number; top: number; bottom: number }[],
+): number {
+  let dy = 0;
+  for (let pass = 0; pass < 8; pass++) {
+    const top = r.top + dy;
+    const bottom = r.bottom + dy;
+    const hit = boxes.filter(
+      (b) => r.left < b.right && r.right > b.left && top < b.bottom && bottom > b.top,
+    );
+    if (hit.length === 0) break;
+    dy = Math.max(...hit.map((b) => b.bottom)) + NOTICE_EDGE / 2 - r.top;
+  }
+  return dy;
 }
 
 /** Room kept between a notice and the screen's edge, px. */
 export const NOTICE_EDGE = 8;
+
+/** A name's last word and its count ("Marshmallow\u00a0×2"), kept whole on a line. */
+const COUNTED = /^(.*?)(\S+\u00a0×\d+)$/u;
+
+/**
+ * A prompt's name. A count stays with the word before it, and that pair is never broken: a phone
+ * tag once read "Marshmallow ×" over "2" (#397, the supervisor), the narrow box breaking a word
+ * anywhere. The tag widens to the pair instead.
+ */
+export function PromptName({ name }: { name: string }) {
+  const m = COUNTED.exec(name);
+  if (!m) return <>{name}</>;
+  return (
+    <>
+      {m[1]}
+      <span className={styles.whole}>{m[2]}</span>
+    </>
+  );
+}
 
 /**
  * The state after a name (#393: "Camp fire · 13 min left"): after a dot on one line, or on a

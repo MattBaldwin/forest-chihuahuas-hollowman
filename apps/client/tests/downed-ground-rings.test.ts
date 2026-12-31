@@ -1,7 +1,11 @@
 import { Group, type Mesh, type MeshBasicMaterial, PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import { GROUND_RING_RADIUS, type GroundRingSpec } from '../src/comms/ping-markers';
-import { DownedGroundRings } from '../src/scenes/downed/downed-ground-rings';
+import {
+  DownedGroundRings,
+  type DrawnBody,
+  RING_PAST_ENDS,
+} from '../src/scenes/downed/downed-ground-rings';
 import { createTargetMarker } from '../src/scenes/gathering/target-marker';
 
 /**
@@ -63,6 +67,77 @@ describe('the ground ring round a downed teammate', () => {
       'fog',
     ] as const)
       expect(mat[key]).toBe(gather[key]);
+  });
+
+  it('surrounds the drawn body, head and feet inside, its arc still from the far side (#397 rule 2)', () => {
+    const parent = new Group();
+    // A body 1.7 m long, lying at 35° off the x axis, its middle off the chest.
+    const t = (35 * Math.PI) / 180;
+    // Its bones: head and feet at the ends, hands flung out at the shoulders.
+    const bones: [number, number][] = [
+      [0.75, 0],
+      [-0.75, 0.08],
+      [-0.75, -0.08],
+      [0.45, 0.62],
+      [0.45, -0.62],
+      [0, 0],
+      [0.3, 0.12],
+      [0.3, -0.12],
+    ];
+    const body: DrawnBody = { x: 0.3, z: -0.2, dx: Math.cos(t), dz: Math.sin(t), bones };
+    const rings = new DownedGroundRings(parent, {
+      groundAt: () => 0,
+      color: '#e98b8b',
+      bodyOf: (id) => (id === 5 ? body : null),
+    });
+    const camera = new PerspectiveCamera(60, 1, 0.1, 100);
+    camera.position.set(0, 2.4, 4);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const spec: GroundRingSpec = {
+      entityId: 5,
+      x: 0,
+      y: 0,
+      z: 0,
+      left: 1,
+      opacity: 1,
+      urgent: false,
+    };
+    rings.update([spec], camera);
+    const m = parent.children.find((c) => c.visible) as Mesh;
+    const p = m.geometry.getAttribute('position');
+    // Each point of the band's inner edge, in the body's own frame (along, across).
+    const inner: { u: number; w: number }[] = [];
+    for (let v = 2; v < p.count; v += 6) {
+      const x = p.getX(v) - body.x;
+      const z = p.getZ(v) - body.z;
+      inner.push({ u: x * body.dx + z * body.dz, w: -x * body.dz + z * body.dx });
+    }
+    // Head and feet, and the shoulders' width either side, lie inside the ring.
+    const inside = (u: number, w: number) => {
+      const a = Math.atan2(w, u);
+      // The ring's inner edge in that direction (nearest sample by angle).
+      let best = inner[0]!;
+      for (const q of inner)
+        if (Math.abs(Math.atan2(q.w, q.u) - a) < Math.abs(Math.atan2(best.w, best.u) - a)) best = q;
+      return Math.hypot(u, w) < Math.hypot(best.u, best.w);
+    };
+    // Every bone, and the room past it (the crown, the toes, the fingers), lies inside.
+    for (const [u, w] of bones) {
+      expect(inside(u, w)).toBe(true);
+      expect(inside(u + Math.sign(u) * 0.2, w)).toBe(true);
+      expect(inside(u, w + Math.sign(w) * 0.15)).toBe(true);
+    }
+    // Fitted, not round and not a box's: along past the head and feet, no longer.
+    const along = Math.max(...inner.map((q) => Math.abs(q.u)));
+    const across = Math.max(...inner.map((q) => Math.abs(q.w)));
+    expect(along).toBeGreaterThan(0.75 + RING_PAST_ENDS - 0.1);
+    expect(along).toBeLessThan(0.75 + RING_PAST_ENDS + 0.05);
+    expect(across).toBeLessThan(1.1);
+    // Vertex 0 (the arc's start) on the side of the body away from the camera.
+    const v0 = { x: p.getX(2), z: p.getZ(2) };
+    const toCam = { x: camera.position.x - body.x, z: camera.position.z - body.z };
+    expect((v0.x - body.x) * toCam.x + (v0.z - body.z) * toCam.z).toBeLessThan(0);
   });
 
   it('shows what is left as an arc from the far side, the rest a faint track, red when urgent', () => {

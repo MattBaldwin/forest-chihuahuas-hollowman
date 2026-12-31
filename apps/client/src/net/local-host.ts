@@ -40,6 +40,7 @@ import {
   DOWN_YOU_AFTER,
   executionerOver,
   SPAR_FACTION,
+  SPAR_MATE_ID,
   SPAR_TEEN_ID,
   sparButtons,
   sparSpawns,
@@ -121,6 +122,8 @@ export interface LocalGameOptions {
     foe?: string | undefined;
     deathRules?: DeathRulesDef;
     downYou?: boolean;
+    /** With `downYou`: a sparring teammate stands at camp, and a down has a team (#397). */
+    team?: Appearance;
     /** How the duelist fights, for captures of a hurt player (#337). */
     duelist?: DuelistOptions;
   };
@@ -299,6 +302,7 @@ export class LocalGameHost {
       ...(this.options.downedRulesOn ? { downedRulesOn: true } : {}),
       ...(this.options.craftingOn ? { craftingOn: true } : {}),
       mode: 'SINGLE_PLAYER',
+      ...(this.options.sparring?.team ? { downedAlone: false } : {}),
       ...(this.options.sparring?.deathRules
         ? { deathRules: this.options.sparring.deathRules }
         : {}),
@@ -377,11 +381,14 @@ export class LocalGameHost {
       others,
       foe,
       downYou = false,
+      team,
     } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
     const local = entities[entityId]?.transform;
     if (!local) return;
     if (downYou) this.downYouFrom = { x: local.x, z: local.z };
+    // A teammate who can come (`sparTeam`): stands where they join, at camp, and never moves.
+    if (team) sim.addPlayer(SPAR_MATE_ID, { displayName: 'Bea', appearance: team });
     let teen = null;
     if (teenAppearance) {
       const id = sim.addPlayer(SPAR_TEEN_ID, {

@@ -273,6 +273,15 @@
   width: auto;
 }
 
+/* #397 rule 5: the guide asks to open the pack. The one gold thing: a gold ring and glow. */
+.packButton[data-guide='guided'] {
+  color: rgb(255 214 140);
+  border-color: rgb(255 196 92);
+  box-shadow:
+    0 0 0 2px rgb(255 196 92),
+    0 0 20px rgb(255 170 60 / 60%);
+}
+
 /* A craft put something in the pack (#362): the button pulses twice. */
 .packPulse {
   position: absolute;

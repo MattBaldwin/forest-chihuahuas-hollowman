@@ -34,6 +34,7 @@ import {
   sparDeathRules,
   sparDistance,
   sparDownRules,
+  sparTeam,
   sparDownsYou,
   sparFights,
   sparFlat,
@@ -198,11 +199,16 @@ export async function createTransport(
     const downYou = spar && sparDownsYou(search);
     const presets = appearancePresets(gameContent());
     const teen = presets.find((p) => p.appearance.ageBand === 'TEEN')?.appearance;
+    const mate = presets.find((p) => p.appearance.ageBand !== 'TEEN')?.appearance;
     const deathRules = gameContent().all(DeathRulesType)[0];
     // `?spar=1` holds the downed (the teen's fade stays for review); `?spar=down` downs the local
     // player under the real rules instead, and has no teen (#42).
     const sparring = downYou
-      ? { downYou: true, ...(deathRules ? { deathRules: sparDownRules(deathRules) } : {}) }
+      ? {
+          downYou: true,
+          ...(deathRules ? { deathRules: sparDownRules(deathRules) } : {}),
+          ...(sparTeam(search) && mate ? { team: mate } : {}),
+        }
       : {
           ...(teen ? { teenAppearance: teen } : {}),
           ...(deathRules ? { deathRules: sparDeathRules(deathRules, search) } : {}),

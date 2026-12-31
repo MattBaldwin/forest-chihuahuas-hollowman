@@ -7,15 +7,18 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { gameContent } from '../../content';
 import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
+import { CarvedIcon } from '../icons/CarvedIcon';
 import { useUnderCards } from '../screens/downed/fit-between';
 import { useWokeShown } from '../screens/downed/woke-shown';
 import { useThreat } from '../touch/touch-context';
+import { setGuideAsks } from './guide-asks';
 import { guideTargetName, setGuidePoint, subscribeGuideTarget } from './guide-point';
 import { shownAfter, type Shown } from './guide-model';
 import {
@@ -27,7 +30,9 @@ import {
   nextLightHint,
   type LightHint,
   litStep,
+  offStepUse,
   stepText,
+  isAgain,
   withTarget,
   withEvents,
   withPhase,
@@ -40,6 +45,7 @@ import {
   withPack,
   withRecipeCounts,
   withState,
+  ownPackOut,
   type GuideProgress,
 } from './guide-model';
 import { hugWidth, lineCount } from './hug-words';
@@ -102,6 +108,11 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   useEffect(() => {
     if (clock) setProgress((p) => withPhase(p, clock.phase, clock.day));
   }, [clock]);
+  // Their own pack out where they fell (#397): the line is about it until it is taken back.
+  const packOut = useGameState((s) => ownPackOut(s.packs, s.localPlayerId));
+  useEffect(() => {
+    setProgress((p) => withState(p, 'OWN_PACK_OUT', packOut));
+  }, [packOut]);
   // The fire out (#393): it no longer keeps them off (nor heals, where it heals); the guide says so,
   // and how to relight: wood alone while its embers glow (#394), a torch once they are cold.
   const fire = useInteractionState((s) => s.campfire);
@@ -123,6 +134,13 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   // While Use names something, the hint for it rather than how to walk, once they have walked a
   // little, used it, or stood still a while with Search or Gather lit (#397, the supervisor).
   const litKind = useInteractionState((s) => s.prompt?.target?.kind ?? null);
+  // What Use names, for the line when it names something the step does not (must 5).
+  const litVerb = useInteractionState((s) => s.prompt?.verb ?? null);
+  const litName = useInteractionState((s) => s.prompt?.name ?? null);
+  const lit = useMemo(
+    () => (litKind && litVerb && litName ? { kind: litKind, verb: litVerb, name: litName } : null),
+    [litKind, litVerb, litName],
+  );
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     setIdle(false);
@@ -160,8 +178,21 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
     setGuidePoint(pointing);
     return () => setGuidePoint(null);
   }, [pointing]);
+  // The control the step asks for is the one gold thing while the step shows (#397 rule 5).
+  const asking = shown && showing && !shown.done ? (shown.step.asks ?? null) : null;
+  useLayoutEffect(() => {
+    setGuideAsks(asking);
+    return () => setGuideAsks(null);
+  }, [asking]);
   if (!shown || !showing) return null;
-  return <GuideCard step={shown.step} done={shown.done} />;
+  return (
+    <GuideCard
+      step={shown.step}
+      done={shown.done}
+      lit={lit}
+      again={isAgain(guideSteps(), shown.step, progress)}
+    />
+  );
 }
 
 /** The step on screen (`shownAfter`): a finished one stays, ticked, before the next; a fire warning at once. */
@@ -181,13 +212,49 @@ function useShownStep(step: GuideStepDef | null): Shown {
   return shown;
 }
 
-export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean }) {
+/**
+ * The words with each "Inventory" drawn as the backpack its button shows (#397, the supervisor:
+ * the button has no word, so the line shows what to look for). Read aloud as "Inventory".
+ */
+export function withButtonIcons(words: string): ReactNode {
+  const parts = words.split(/\bInventory\b/);
+  if (parts.length === 1) return words;
+  return parts.flatMap((part, i) =>
+    i === 0
+      ? [part]
+      : [
+          <span key={i} className={styles.icon} role="img" aria-label="Inventory">
+            <CarvedIcon name="pack" size={17} />
+          </span>,
+          part,
+        ],
+  );
+}
+
+export function GuideCard({
+  step,
+  done,
+  lit = null,
+  again = false,
+}: {
+  step: GuideStepDef;
+  done: boolean;
+  /** What Use names now: a thing of another kind than the step's, the line names its button. */
+  lit?: { readonly kind: string; readonly verb: string; readonly name: string } | null;
+  /** The step is back after a later one was done: its `again` line. */
+  again?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useUnderCards(ref);
   // The words name what the marker points at (#393), kept as long as the marker keeps it.
   const nameNow = useCallback(() => guideTargetName(step.point), [step.point]);
   const target = useSyncExternalStore(subscribeGuideTarget, nameNow, nameNow);
-  useHugWords(ref, `${step.id}:${done ? 1 : 0}:${target ?? ''}`);
+  // Until Use names the step's thing, what to do from here (#397 rule 6); a finished step keeps
+  // the words it was ticked with.
+  const words =
+    offStepUse(step, done, lit) ??
+    withTarget(stepText(step, again, done ? undefined : (lit?.kind ?? null)), target);
+  useHugWords(ref, `${step.id}:${done ? 1 : 0}:${words}`);
   return (
     <div
       ref={ref}
@@ -203,7 +270,7 @@ export function GuideCard({ step, done }: { step: GuideStepDef; done: boolean })
       <span className={styles.mark} aria-hidden="true">
         {done ? '✓' : '›'}
       </span>
-      <span className={styles.text}>{withTarget(stepText(step), target)}</span>
+      <span className={styles.text}>{withButtonIcons(words)}</span>
       <CarvedEdge seed={7} />
     </div>
   );

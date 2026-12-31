@@ -69,7 +69,7 @@ describe('the downed screen (#42)', () => {
     // A teammate is up: help can still come, and revived means gear kept (#296 round 10).
     const text = downedText({ bleedOutEndsTick: 100, alone: false }, false);
     expect(text.title).toBe('You’re down');
-    // Round 12, H: what to do first, in the bright line.
+    // Round 12, H; kept by the supervisor's decision on #397 rule 4: with a teammate up, crawl.
     expect(text.stakes).toBe('Crawl toward your teammate.');
     // Then the dim line: revived means gear kept; at 0:00, camp, and the pack stays where they fell.
     expect(text.hint).toMatch(/Revived, you keep your gear/);
@@ -223,6 +223,37 @@ describe('the rows at the top (#296 round 10)', () => {
 });
 
 describe('markers and prompts (#42)', () => {
+  it('down with a team, marks the nearest teammate on their feet; alone, nobody (#397)', () => {
+    const at = (x: number) => ({ x, y: 0, z: 0 });
+    const base = {
+      localEntityId: ME,
+      localPlayerId: 'me',
+      tick: 0,
+    };
+    const mates = {
+      8: { ...player('far', 'Far'), transform: { ...player('far', 'Far').transform!, ...at(30) } },
+      9: {
+        ...player('near', 'Near'),
+        transform: { ...player('near', 'Near').transform!, ...at(10) },
+      },
+      10: player('down', 'Down', { downed: { bleedOutEndsTick: 300, alone: false } }),
+    };
+    const me = (alone: boolean | null) => ({
+      ...player('me', 'Me', alone === null ? {} : { downed: { bleedOutEndsTick: 400, alone } }),
+      transform: { ...player('me', 'Me').transform!, ...at(0) },
+    });
+    const mateNames = () =>
+      statusMarkers()
+        .filter((m) => m.pingType === 'status.mate')
+        .map((m) => m.look?.name);
+    gameStore.setState({ ...base, entities: { [ME]: me(false), ...mates } });
+    expect(mateNames()).toEqual(['Near']);
+    gameStore.setState({ ...base, entities: { [ME]: me(true), ...mates } });
+    expect(mateNames()).toEqual([]);
+    gameStore.setState({ ...base, entities: { [ME]: me(null), ...mates } });
+    expect(mateNames()).toEqual([]);
+  });
+
   it('marks downed teammates with their time left, and packs the player may take', () => {
     gameStore.setState({
       localEntityId: ME,
@@ -244,7 +275,10 @@ describe('markers and prompts (#42)', () => {
     expect(selectDowned(gameStore.getState())).toBe(true);
     const markers = statusMarkers();
     // Not the local player (they have the screen), and not someone else's unshared pack.
-    expect(markers.map((m) => m.look?.name)).toEqual(['DOWN 0:15', 'Your pack']);
+    // Down with a team (#397): the teammate on their feet, "Other", is marked last.
+    expect(markers.map((m) => m.look?.name)).toEqual(['DOWN 0:15', 'Your pack', 'Other']);
+    expect(markers[2]!.look).toMatchObject({ icon: 'MATE', who: '' });
+    expect(markers[2]!.pingType).toBe('status.mate');
     expect(markers[0]!.look?.who).toBe('Mate');
     // #296 round 10: a fallen-figure disc on the body, its ring a quarter full (300 of 1200
     // ticks left), never faint.
@@ -256,8 +290,11 @@ describe('markers and prompts (#42)', () => {
     expect(markers[1]!.look).toMatchObject({ icon: 'PACK', who: '', rise: 2.4 });
     // Reaching it, the marker fades so the pack itself shows; placed pings never fade.
     expect(nearFade('status.pack', 10)).toBe(1);
-    expect(nearFade('status.pack', 4)).toBeCloseTo(0.65);
-    expect(nearFade('status.pack', 1)).toBeCloseTo(0.3);
+    // #397 blind review of 2ec8df25: whole to 4 m, then down to 0.6 at 2 m (in reach, where the
+    // thing's own ring takes over), never a ghost before that.
+    expect(nearFade('status.pack', 4)).toBe(1);
+    expect(nearFade('status.pack', 3)).toBeCloseTo(0.8);
+    expect(nearFade('status.pack', 1)).toBeCloseTo(0.6);
     expect(nearFade('ping.danger', 1)).toBe(1);
     // Once Take shows for it (or the take runs), the pack is at hand: no marker, no "0 m".
     setPromptTarget({
@@ -265,7 +302,7 @@ describe('markers and prompts (#42)', () => {
       verb: 'Take',
       name: 'Your pack',
     });
-    expect(statusMarkers().map((m) => m.look?.name)).toEqual(['DOWN 0:15']);
+    expect(statusMarkers().map((m) => m.look?.name)).toEqual(['DOWN 0:15', 'Other']);
     setPromptTarget({ target: { kind: 'PACK', id: 41 }, verb: 'Take', name: 'Other’s pack' });
     expect(statusMarkers().map((m) => m.look?.name)).toContain('Your pack');
     setPromptTarget(null);

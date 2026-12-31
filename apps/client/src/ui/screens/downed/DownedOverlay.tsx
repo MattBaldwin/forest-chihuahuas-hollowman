@@ -16,15 +16,8 @@ import {
 import { downedText, respawnText, type DownedText } from './downed-text';
 import styles from './DownedOverlay.module.css';
 import { useFitBetween, useLowClear } from './fit-between';
-import { setWokeShown } from './woke-shown';
+import { setWokeShown, useSideways, wokeGoes } from './woke-shown';
 import { WakeFade } from './WakeFade';
-
-/**
- * The card after waking at camp stays up until the player walks this far from where they woke
- * (they have read it and are on their way), or for `WOKE_MS` at most.
- */
-const WOKE_WALK_M = 2;
-const WOKE_MS = 20_000;
 /**
  * The down card waits this long, then eases in (#397: sideways it came up at health 0 and covered
  * the player's upper body while they were still falling). About the fall's length. The count in it
@@ -50,6 +43,7 @@ export function DownedOverlay() {
   });
   const localEntityId = useGameState((s) => s.localEntityId);
   const [woke, setWoke] = useState<(DownedText & { x: number; z: number }) | null>(null);
+  const sideways = useSideways();
 
   useEffect(
     () =>
@@ -64,17 +58,25 @@ export function DownedOverlay() {
   );
   useEffect(() => {
     if (!woke) return;
-    const timer = setTimeout(() => setWoke(null), WOKE_MS);
+    const since = performance.now();
+    let walked = 0;
+    const check = () => {
+      if (wokeGoes(walked, performance.now() - since, sideways)) setWoke(null);
+    };
+    // Checked once a second as well: walked far enough before its least time, it goes after it.
+    const timer = setInterval(check, 1000);
     // From where they woke (the event's), not the store's: its snapshot may still be the old one.
     const stop = gameStore.subscribe((s) => {
       const at = s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform;
-      if (at && Math.hypot(at.x - woke.x, at.z - woke.z) > WOKE_WALK_M) setWoke(null);
+      if (!at) return;
+      walked = Math.max(walked, Math.hypot(at.x - woke.x, at.z - woke.z));
+      check();
     });
     return () => {
-      clearTimeout(timer);
+      clearInterval(timer);
       stop();
     };
-  }, [woke]);
+  }, [woke, sideways]);
   useEffect(() => {
     if (down) setWoke(null);
   }, [down]);
@@ -96,6 +98,8 @@ export function DownedOverlay() {
 
   // #397 review: while down, the card goes low in the picture (`LowCard`), off the fight; the
   // teammates' rows stay at the top. The card after waking stays at the top, under them.
+  // Upright under the top rows; sideways low between the stick and the buttons (#397: across the
+  // top it cost a quarter of the markers' labels).
   const card = !down && woke ? <WokeCard text={woke} /> : null;
   const fade = (
     <WakeFade
@@ -104,6 +108,7 @@ export function DownedOverlay() {
       ticksLeft={down && !everyoneDown ? down.bleedOutEndsTick - tick : undefined}
     />
   );
+  const wokeLow = card !== null && sideways;
   if (!down && !card && rows.length === 0) return fade;
   return (
     <>
@@ -114,6 +119,7 @@ export function DownedOverlay() {
           <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />
         </LowCard>
       )}
+      {wokeLow && <LowCard>{card}</LowCard>}
       <TopStack tight={!!down && rows.length > 0}>
         {rows.length > 0 &&
           (down ? (
@@ -123,7 +129,7 @@ export function DownedOverlay() {
           ) : (
             <TeammateRows rows={rows} />
           ))}
-        {card}
+        {!wokeLow && card}
       </TopStack>
     </>
   );
