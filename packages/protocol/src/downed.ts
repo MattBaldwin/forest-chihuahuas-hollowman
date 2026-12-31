@@ -9,6 +9,7 @@
  * Extending: add fields and enum values; never rename or remove one in parallel mode.
  */
 import type { ItemCount } from './interaction';
+import type { PlayerEquipmentSlot } from './equipment';
 import type { EntityId } from './snapshot';
 
 /** A downed player as everyone sees them (in the roster: it changes rarely). */
@@ -46,6 +47,17 @@ export interface PackState {
   shared: boolean;
   /** Everything in it, equipped gear included. */
   items: ItemCount[];
+  /**
+   * The pieces of `items` its owner wore, and where. Taken back by them, each goes back on there
+   * when that slot is empty and it fits; the rest go to the inventory. Absent: none were worn.
+   */
+  worn?: WornPiece[];
+}
+
+/** A piece of gear a player wore when they left it in their pack, and the slot it was in. */
+export interface WornPiece {
+  slot: PlayerEquipmentSlot;
+  itemId: string;
 }
 
 declare module './messages' {
