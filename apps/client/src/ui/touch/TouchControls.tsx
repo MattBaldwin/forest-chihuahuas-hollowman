@@ -137,6 +137,15 @@ const STICK_CLEAR = 12;
  * reach the stick: upright (the dock sits above the arc) or left-handed (the stick is on the
  * right, the dock already clear of that side's controls).
  */
+/**
+ * Whether Use is lit (amber, and gold when the guide asks for it): while it stops a channel, or names
+ * something it can act on now. A thing that needs a tool the player is not holding is named, plain
+ * (playable 13: Chop lit gold beside "Needs a tool").
+ */
+export function litForUse(channeling: boolean, verb: string | null, missingTool: boolean): boolean {
+  return channeling || (verb !== null && !missingTool);
+}
+
 export function stickReach(layout: OrientationLayout, stickOnLeft: boolean, scale: number): number {
   if (!stickOnLeft) return 0;
   return Math.ceil(layout.stickHome.left + layout.stickRadius * scale + STICK_CLEAR);
@@ -234,6 +243,9 @@ export function TouchOverlay() {
   const asks = useGuideAsks();
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
+  // A thing it needs a tool for: Use names it, plain, never lit (the supervisor, playable 13: beside
+  // a fallen hardwood without a hatchet, Chop was gold and the label said it needed a tool).
+  const promptBlocked = useInteractionState((s) => Boolean(s.prompt?.missingTool));
   const promptForm = useInteractionState((s) => s.prompt?.nodeForm);
   const promptName = useInteractionState((s) => (fightHeld ? null : (s.prompt?.name ?? null)));
   // A teammate to revive: their name on one line, clear of their marker's stem (#397 point B).
@@ -559,7 +571,7 @@ export function TouchOverlay() {
         // Use carries what it will do (#296 round 3): amber with the verb and its glyph when
         // something is in reach, its quiet state when nothing is.
         const verb = fightHeld ? null : promptVerb;
-        const ready = use && (channeling || verb !== null);
+        const ready = use && litForUse(channeling, verb, promptBlocked);
         const label = use && channeling ? 'Stop' : use && verb ? verb : def.label;
         const icon = use && verb ? useIcon(promptKind, promptForm) : handIcon(def.icon, mainHand);
         return (
