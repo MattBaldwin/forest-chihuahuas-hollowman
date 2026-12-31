@@ -1,7 +1,7 @@
 /**
- * One struck down at arm's length lands clear of whoever stands there (#310). The fall goes over
- * forward, and they fight a step apart: it came down through the legs of the one who struck it.
- * The last blow carries it back instead, as far as it takes, while its knees give.
+ * One struck down goes the way the last blow went, and lands clear of whoever stands there (#310).
+ * Struck from the front it goes over backwards (`fall-clip.ts`), turned so that it lies along the
+ * blow; from behind it goes over forward. Where that is not far enough, the blow carries it on.
  *
  * In the drawing alone: the sim's body lies where it fell. Allocates nothing per frame.
  */
@@ -10,12 +10,19 @@ import type { Trunk } from './arm-stop';
 
 /** From the hips and the ankles of one who stands to the middle of a lying body's trunk or legs (m). */
 const CLEAR = 0.85;
-const CLEAR_OF_FEET = 0.65;
+const CLEAR_OF_FEET = 0.75;
 /** No blow carries it further than this (m), nor faster (m/s). */
 const FURTHEST = 1.1;
 const FASTEST = 2;
 /** How quickly it gets going, and comes to rest (1/s). */
 const RATE = 9;
+/** The last blow is the one that felled it if it is no older than this (s). */
+const FELLED_BY = 1;
+/** From the front: the blow goes no more than this off straight back (as its cosine, 100 degrees). */
+const FROM_THE_FRONT = -0.17;
+/** It turns into the way of the blow no further than this (rad), and in so long (s). */
+const TURNS_MOST = 0.5;
+const TURNS_IN = 0.4;
 /** It slides only while it goes down (s): somebody who walks up to it later may stand over it. */
 const GOES_DOWN = 1.3;
 /** Someone who stands has their head this far over their hips (m). */
@@ -26,6 +33,7 @@ const theirHead = new Vector3();
 const from = new Vector3();
 const to = new Vector3();
 const world = new Vector3();
+const back = new Vector3();
 
 /** How far (px, pz) is from the line between `from` and `to`, seen from above. */
 function besides(px: number, pz: number): number {
@@ -45,10 +53,42 @@ export class FallsClear {
   private speed = 0;
   /** The way it goes (world). */
   private readonly out = new Vector3();
+  /** The way of the last blow, and how long ago that was (s). */
+  private readonly blow = new Vector3();
+  private since = Number.POSITIVE_INFINITY;
+  /** How far it turns about where it stood, to lie along the blow (rad). */
+  private turns = 0;
+  /** The way the model looks in its root as it stands (rad). */
+  private faces = 0;
 
   constructor(own: Trunk) {
     this.own = own;
   }
+
+  /** A blow landed, on its way along world (x, z). */
+  struck(x: number, z: number): void {
+    const n = Math.hypot(x, z);
+    if (n < 1e-6) return;
+    this.blow.set(x / n, 0, z / n);
+    this.since = 0;
+  }
+
+  /** It is struck down now: whether it goes over backwards. Settles which way it goes. */
+  fallsBack(root: Object3D, bodies?: readonly { readonly trunk?: Trunk | null }[]): boolean {
+    if (this.since < FELLED_BY) this.out.copy(this.blow);
+    else if (bodies) this.away(bodies);
+    this.settled = true;
+    this.turns = 0;
+    if (this.out.lengthSq() === 0) return false;
+    // (Characters look down their own −z: straight back is +z.)
+    root.getWorldDirection(back);
+    const along = back.x * this.out.x + back.z * this.out.z;
+    if (along < FROM_THE_FRONT) return false;
+    const off = Math.atan2(back.z * this.out.x - back.x * this.out.z, along);
+    this.turns = Math.max(-TURNS_MOST, Math.min(TURNS_MOST, off));
+    return true;
+  }
+  private settled = false;
 
   /** `down`: it falls or lies. Moves `model`, over all that has posed it, from side to side only. */
   update(
@@ -58,16 +98,27 @@ export class FallsClear {
     bodies: readonly { readonly trunk?: Trunk | null }[],
   ): void {
     if (!down) {
-      if (this.time >= 0) model.position.x = model.position.z = 0;
+      if (this.time >= 0) {
+        model.position.x = model.position.z = 0;
+        model.rotation.y = this.faces;
+      }
+      this.since += dt;
+      this.settled = false;
       this.time = -1;
       this.by = this.speed = 0;
       return;
     }
     if (this.time < 0) {
       this.time = 0;
-      this.away(bodies);
+      this.faces = model.rotation.y;
+      if (!this.settled) this.away(bodies);
     }
     this.time += dt;
+    if (this.turns !== 0) {
+      const u = Math.min(1, this.time / TURNS_IN);
+      model.rotation.y = this.faces + this.turns * u * u * (3 - 2 * u);
+      model.updateMatrixWorld(true);
+    }
     if (this.time < GOES_DOWN && this.out.lengthSq() > 0) {
       const goal = Math.min(FURTHEST, this.by + this.short(bodies));
       // (It never comes back: with nobody near any more it lies where it has got to.)

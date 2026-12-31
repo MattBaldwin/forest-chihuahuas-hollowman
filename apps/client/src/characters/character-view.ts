@@ -196,6 +196,8 @@ const PAUSE_AGAIN = 0.16;
  * hand that struck it.)
  */
 const PAUSED_JOLT = 0.5;
+/** Going over backwards, a body keeps this much of the last blow's own bend. */
+const JOLT_IN_A_FALL = 0.35;
 /** ... and in the middle of a blow of its own that meets nobody, at this share. */
 const FLAILING_JOLT = 0.5;
 /** From a stand the legs join a swing this many times faster than the rest: a foot must lift before it travels. */
@@ -871,12 +873,16 @@ export class CharacterView {
   /** A blow landed, travelling along world (x, z), `strength` 0..1: the body gives way. */
   struck(x: number, z: number, strength: number, swing = 0): void {
     this.turnedBy = swing;
+    this.clear?.struck(x, z);
     this.jolt?.hit(x, z, strength, swing);
     this.step?.hit(x, z, Math.min(1, strength), swing);
     this.plant?.hit();
     if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
   }
+
+  /** Whether it goes over backwards (null: it stands). */
+  private fallsBack: boolean | null = null;
 
   /** Which way the last blow turned it (see `struck`). */
   private turnedBy = 0;
@@ -1496,7 +1502,15 @@ export class CharacterView {
       this.combatIndex >= 0 &&
       this.bodyContact[this.combatIndex] === true &&
       this.combatWeight > 0.5;
-    this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt, authored);
+    let rests = 0;
+    if (onBody && !airborne && this.trunk && this.groundAt) {
+      // (Where the body is: that is a step or two from where it stood.)
+      this.trunk.hips.getWorldPosition(footing);
+      const under = this.groundAt(footing.x, footing.z);
+      if (Number.isFinite(under))
+        rests = (under - this.root.getWorldPosition(footing).y) / this.root.scale.y;
+    }
+    this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt, authored, rests);
     if (this.clear && this.bodiesNear)
       this.clear.update(dt, input.action === 'DEFEATED', this.model, this.bodiesNear());
     this.lies?.update(
@@ -1684,7 +1698,17 @@ export class CharacterView {
       (action === 'STAGGER' && (this.step?.active || this.awaiting > 0)) ||
       (action === 'DODGE' && this.springs);
     const clip = own ? null : combatClipFor(action);
-    const wanted = clip === null ? -1 : COMBAT_CLIPS.indexOf(clip);
+    let wanted = clip === null ? -1 : COMBAT_CLIPS.indexOf(clip);
+    // Struck down from the front it goes over backwards, and does not change its mind on the way.
+    if (action !== 'DEFEATED') this.fallsBack = null;
+    else {
+      if (this.fallsBack === null) {
+        this.fallsBack = this.clear?.fallsBack(this.root, this.bodiesNear?.()) ?? false;
+        // (The fall bends its back as well: together they broke it.)
+        if (this.fallsBack) this.jolt?.leaves(JOLT_IN_A_FALL);
+      }
+      if (this.fallsBack) wanted = COMBAT_CLIPS.indexOf('defeatedBack');
+    }
     const changed = wanted !== this.wantedIndex;
     if (changed) {
       this.wantedIndex = wanted;

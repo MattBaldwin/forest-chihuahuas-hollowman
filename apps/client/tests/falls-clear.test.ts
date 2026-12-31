@@ -45,6 +45,11 @@ describe('one struck down at arm’s length', () => {
     let fell = -1;
     let nearest = Infinity;
     let slid = 0;
+    let headWent = Infinity;
+    let stood: { head: Vector3; way: Vector3 } | null = null;
+    let low = Infinity;
+    let headFrom = 0;
+    let feetFrom = 0;
     let last: Vector3 | null = null;
     for (let f = -30; f < 40 * FPS && (fell < 0 || f - fell < DOWN); f++) {
       stage.input.touchAction('jump', f === -30 || f === -29);
@@ -60,6 +65,20 @@ describe('one struck down at arm’s length', () => {
       const hips = at(foe.view as never, 'Hips');
       if (last) slid = Math.max(slid, Math.hypot(hips.x - last.x, hips.z - last.z));
       last = hips;
+      const head = at(foe.view as never, 'Head');
+      const from = at(me.view as never, 'Hips');
+      const off = (p: Vector3) => Math.hypot(p.x - from.x, p.z - from.z);
+      stood ??= { head, way: hips.clone().sub(from).setY(0).normalize() };
+      // It goes with the blow from the first, and never comes back towards whoever struck it.
+      if (f - fell === 4) headWent = head.clone().sub(stood.head).dot(stood.way);
+      if (f - fell === DOWN - 1) {
+        headFrom = off(head);
+        feetFrom = Math.max(
+          off(at(foe.view as never, 'FootL')),
+          off(at(foe.view as never, 'FootR')),
+        );
+        low = hips.y;
+      }
       if (f - fell < 24) continue;
       for (const of of ['Hips', 'FootL', 'FootR'])
         for (const end of ['Head', 'FootL', 'FootR']) {
@@ -69,7 +88,10 @@ describe('one struck down at arm’s length', () => {
     }
     stage.dispose();
     expect(fell, 'it was struck down').toBeGreaterThan(0);
-    expect(nearest, 'clear of the player').toBeGreaterThan(0.55);
+    expect(nearest, 'clear of the player').toBeGreaterThan(0.6);
+    expect(headWent, 'its head goes away from the blow').toBeGreaterThan(0.1);
+    expect(headFrom, 'it lies away from the player, feet to them').toBeGreaterThan(feetFrom + 0.5);
+    expect(low, 'on the ground, not over it: its hips').toBeLessThan(0.2);
     expect(slid, 'nobody pulls it: hips in one picture').toBeLessThan(0.14);
   });
 });

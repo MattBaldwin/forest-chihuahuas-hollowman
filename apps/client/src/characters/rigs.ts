@@ -1,4 +1,4 @@
-import { FALL_CLIP } from './fall-clip';
+import { FALL_BACK_CLIP, FALL_CLIP } from './fall-clip';
 import type { BodyFrame, HitLocation } from '@fch/protocol';
 import type { SeverablePart } from '@fch/content';
 import type { RigAppearance } from './appearance';
@@ -146,6 +146,7 @@ const PLAYER_COMBAT_CLIPS: NonNullable<CharacterRig['combatClips']> = {
   dodge: { clip: 'Roll', once: true },
   stagger: { clip: 'RecieveHit', once: true },
   defeated: { clip: FALL_CLIP, once: true },
+  defeatedBack: { clip: FALL_BACK_CLIP, once: true },
   flinch: { clip: 'RecieveHit', once: true },
 };
 
@@ -169,7 +170,7 @@ const PLAYER_ANIMATIONS: NonNullable<CharacterRig['animations']> = {
   rest: 'Idle',
   inPlace: ['Jump'],
   groundedInPlace: ['Punch', 'SwordSlash', 'Roll', 'RecieveHit'],
-  bodyContact: ['Roll', FALL_CLIP],
+  bodyContact: ['Roll', FALL_CLIP, FALL_BACK_CLIP],
 };
 
 const skin: SurfaceSpec = {

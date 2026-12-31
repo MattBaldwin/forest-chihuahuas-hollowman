@@ -97,6 +97,13 @@ export class HitJolt {
     this.moving = true;
   }
 
+  /** Only `share` of it is left: what poses the body now throws it back itself. */
+  leaves(share: number): void {
+    this.bend.multiplyScalar(share);
+    this.speed.multiplyScalar(share);
+    this.pushes = 0;
+  }
+
   get active(): boolean {
     return this.moving;
   }

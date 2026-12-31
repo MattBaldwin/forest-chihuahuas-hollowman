@@ -6,7 +6,7 @@ import { resolveCombatClips, resolveRigClips } from './character-view';
 import { COMBAT_CLIPS, type CombatClip } from './combat-pose';
 import type { LocomotionState } from './locomotion';
 import { groundToBody } from './body-ground';
-import { buildFall, FALL_CLIP } from './fall-clip';
+import { buildFall, FALL_BACK_CLIP, FALL_CLIP } from './fall-clip';
 import { hipAtStart, retargetClip } from './retarget';
 import { buildGaitClips } from './gait';
 import { buildCapturedSwings } from './captured-swing';
@@ -67,6 +67,7 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
     const authored = new Set(rig.gaits?.map((g) => g.name));
     for (const s of rig.stances ?? []) authored.add(s.name);
     authored.add(FALL_CLIP);
+    authored.add(FALL_BACK_CLIP);
     const names = new Set(
       [...Object.values(rig.clips), ...Object.values(rig.combatClips ?? {})]
         .map((c) => c.clip)
@@ -101,7 +102,7 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
         armSpread: rig.armSpread ?? 0,
         stances: rig.stances ?? [],
       }),
-      buildFall(model.scene, {
+      ...buildFall(model.scene, {
         scale: rig.scale,
         ...(neutral ? { neutral } : {}),
         riders: rig.animations?.withHip ?? [],

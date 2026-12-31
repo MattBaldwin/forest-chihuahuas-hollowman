@@ -22,6 +22,7 @@ import { bone, GaitBuilder, QUATERNIUS_GAIT_BONES, setWorldQuaternion } from './
 import { smoothKeys } from './swing';
 
 export const FALL_CLIP = 'fall down';
+export const FALL_BACK_CLIP = 'fall back';
 
 /** Which way it goes over, right of straight ahead (radians). */
 const GOES_OVER = Math.PI / 4;
@@ -318,6 +319,281 @@ const KEYS: readonly Key[] = [
   },
 ];
 
+/**
+ * Struck from the front it goes over backwards, away from the blow: head and chest first, a foot
+ * catches it once, the knees give, and it comes down on its seat, its back and its head. Here
+ * `over` is the way the blow goes, and `side` its own right.
+ */
+const BACK_KEYS: readonly Key[] = [
+  {
+    t: 0,
+    over: [2, 6, 8],
+    turned: [0, 0, 0],
+    legs: [
+      [
+        [-0.14, -1, -0.06],
+        [0.14, -1, -0.02],
+      ],
+      [
+        [-0.1, -1, 0.06],
+        [0.16, -1, 0.02],
+      ],
+    ],
+    arms: [
+      [
+        [0.05, -1, -0.25],
+        [-0.4, -1, -0.1],
+      ],
+      [
+        [0.05, -1, 0.25],
+        [-0.4, -1, 0.1],
+      ],
+    ],
+    feet: [98, 99],
+  },
+  // Head and chest are on their way; the arms are left behind, and the right foot goes back.
+  {
+    t: 0.12,
+    over: [10, 28, 38],
+    turned: [4, 14, 20],
+    legs: [
+      [
+        [-0.34, -1, -0.1],
+        [-0.02, -1, -0.04],
+      ],
+      [
+        [0.06, -1, 0.1],
+        [0.62, -0.8, 0.08],
+      ],
+    ],
+    arms: [
+      [
+        [-0.75, -0.55, -0.5],
+        [-0.9, 0.15, -0.35],
+      ],
+      [
+        [-0.55, -0.7, 0.6],
+        [-0.8, -0.35, 0.5],
+      ],
+    ],
+    feet: [89, 100],
+  },
+  // It stands on that foot, far behind, and it does not hold.
+  {
+    t: 0.28,
+    over: [18, 34, 40],
+    turned: [8, 16, 18],
+    legs: [
+      [
+        [-0.72, -0.72, -0.14],
+        [-0.42, -0.92, -0.04],
+      ],
+      [
+        [-0.12, -1, 0.14],
+        [0.55, -0.85, 0.1],
+      ],
+    ],
+    arms: [
+      [
+        [-0.7, 0, -0.72],
+        [-0.62, 0.55, -0.55],
+      ],
+      [
+        [-0.3, -0.5, 0.82],
+        [-0.6, 0.1, 0.8],
+      ],
+    ],
+    feet: [72, 108],
+  },
+  // The knees give: the seat goes down behind the heels.
+  {
+    t: 0.44,
+    over: [30, 40, 34],
+    turned: [8, 10, 10],
+    legs: [
+      [
+        [-0.93, -0.3, -0.2],
+        [-0.55, -0.84, -0.06],
+      ],
+      [
+        [-0.74, -0.62, 0.24],
+        [0.22, -0.97, 0.1],
+      ],
+    ],
+    arms: [
+      [
+        [-0.35, -0.1, -0.93],
+        [-0.5, 0.45, -0.75],
+      ],
+      [
+        [0.3, -0.75, 0.6],
+        [0.1, -0.9, 0.45],
+      ],
+    ],
+    feet: [66, 103],
+  },
+  // On its seat; the right hand reaches for the ground behind it.
+  {
+    t: 0.58,
+    over: [48, 50, 34],
+    turned: [6, 6, 4],
+    legs: [
+      [
+        [-0.88, 0.42, -0.2],
+        [-0.85, -0.5, -0.1],
+      ],
+      [
+        [-0.72, 0.6, 0.34],
+        [-0.56, -0.8, 0.16],
+      ],
+    ],
+    arms: [
+      [
+        [-0.2, 0.1, -0.97],
+        [-0.45, 0.5, -0.74],
+      ],
+      [
+        [0.5, -0.66, 0.56],
+        [0.42, -0.72, 0.55],
+      ],
+    ],
+    feet: [60, 72],
+  },
+  // The back: the arm gives way, and the legs are thrown up a little by it.
+  {
+    t: 0.72,
+    over: [80, 78, 58],
+    turned: [4, 2, 0],
+    legs: [
+      [
+        [-0.92, 0.38, -0.2],
+        [-0.94, -0.3, -0.12],
+      ],
+      [
+        [-0.76, 0.58, 0.34],
+        [-0.66, -0.7, 0.18],
+      ],
+    ],
+    arms: [
+      [
+        [0.05, 0.12, -0.99],
+        [-0.12, 0.5, -0.86],
+      ],
+      [
+        [0.42, -0.24, 0.88],
+        [0.5, -0.16, 0.85],
+      ],
+    ],
+    feet: [75, 56],
+  },
+  // The head, as the chest comes up again by a hand's breadth.
+  {
+    t: 0.82,
+    over: [90, 85, 96],
+    turned: [2, -2, -8],
+    legs: [
+      [
+        [-0.95, 0.24, -0.2],
+        [-0.97, -0.13, -0.14],
+      ],
+      [
+        [-0.8, 0.5, 0.36],
+        [-0.72, -0.62, 0.2],
+      ],
+    ],
+    arms: [
+      [
+        [0.16, -0.06, -0.98],
+        [0.1, 0.34, -0.93],
+      ],
+      [
+        [0.34, -0.14, 0.93],
+        [0.2, -0.06, 0.97],
+      ],
+    ],
+    feet: [70, 52],
+  },
+  // Down for good: the left leg slides out long, the right knee sinks outwards.
+  {
+    t: 0.98,
+    over: [90, 91, 90],
+    turned: [0, -3, -16],
+    legs: [
+      [
+        [-0.98, 0.1, -0.2],
+        [-0.98, -0.02, -0.16],
+      ],
+      [
+        [-0.84, 0.34, 0.46],
+        [-0.8, -0.46, 0.24],
+      ],
+    ],
+    arms: [
+      [
+        [0.24, -0.1, -0.96],
+        [0.36, 0.06, -0.92],
+      ],
+      [
+        [0.26, -0.12, 0.95],
+        [-0.06, -0.08, 0.99],
+      ],
+    ],
+    feet: [64, 45],
+  },
+  {
+    t: 1.14,
+    over: [90, 90, 91],
+    turned: [0, -3, -22],
+    legs: [
+      [
+        [-0.98, 0.06, -0.2],
+        [-0.98, 0, -0.17],
+      ],
+      [
+        [-0.86, 0.24, 0.5],
+        [-0.87, -0.3, 0.24],
+      ],
+    ],
+    arms: [
+      [
+        [0.27, -0.1, -0.95],
+        [0.46, -0.05, -0.88],
+      ],
+      [
+        [0.23, -0.12, 0.96],
+        [-0.12, -0.08, 0.98],
+      ],
+    ],
+    feet: [58, 42],
+  },
+  {
+    t: 1.35,
+    over: [90, 90, 91],
+    turned: [0, -3, -25],
+    legs: [
+      [
+        [-0.98, 0.05, -0.2],
+        [-0.98, 0, -0.18],
+      ],
+      [
+        [-0.87, 0.2, 0.5],
+        [-0.9, -0.26, 0.26],
+      ],
+    ],
+    arms: [
+      [
+        [0.27, -0.1, -0.95],
+        [0.48, -0.06, -0.87],
+      ],
+      [
+        [0.23, -0.12, 0.96],
+        [-0.13, -0.08, 0.98],
+      ],
+    ],
+    feet: [56, 42],
+  },
+];
+
 /** A joint bears no weight once it is this much above the lowest (model units, to 1/e). */
 const RESTS = 0.03;
 /**
@@ -325,13 +601,15 @@ const RESTS = 0.03;
  * or the body would lie 0.65 m from where the game has it.
  */
 const STAYS = 0.6;
+/** Over backwards all of it does: it is to end up away from the one who struck it. */
+const STAYS_BACK = 1;
 const RAD = Math.PI / 180;
 const Y = new Vector3(0, 1, 0);
 
 class FallBuilder extends GaitBuilder {
-  fall(name: string): AnimationClip {
-    const times = KEYS.map((k) => k.t);
-    const curve = (of: (k: Key) => number) => smoothKeys(times, KEYS.map(of));
+  fall(name: string, keys: readonly Key[], goesOver: number, stays: number): AnimationClip {
+    const times = keys.map((k) => k.t);
+    const curve = (of: (k: Key) => number) => smoothKeys(times, keys.map(of));
     const three = (of: (k: Key) => readonly number[]) =>
       [0, 1, 2].map((i) => curve((k) => of(k)[i]!));
     const over = three((k) => k.over);
@@ -342,8 +620,8 @@ class FallBuilder extends GaitBuilder {
     const arms = [0, 1].map((i) => limb((k) => k.arms[i]!));
     const feet = [0, 1].map((i) => curve((k) => k.feet[i]!));
 
-    const ahead = new Vector3(-Math.sin(GOES_OVER), 0, Math.cos(GOES_OVER));
-    const side = new Vector3(Math.cos(GOES_OVER), 0, Math.sin(GOES_OVER));
+    const ahead = new Vector3(-Math.sin(goesOver), 0, Math.cos(goesOver));
+    const side = new Vector3(Math.cos(goesOver), 0, Math.sin(goesOver));
     const axis = Y.clone().cross(ahead);
     const wayAt = (way: ((t: number) => number)[], t: number) =>
       new Vector3()
@@ -411,7 +689,7 @@ class FallBuilder extends GaitBuilder {
         sum += w;
         if (before) slid.addScaledVector(p.clone().sub(before[i]!), w);
       });
-      gone.sub(slid.multiplyScalar(STAYS / sum).setY(0));
+      gone.sub(slid.multiplyScalar(stays / sum).setY(0));
       before = now;
       this.placeHips(this.restHip.clone().add(gone));
       this.all.forEach((b, i) => quats[i]!.push(...b.quaternion.toArray()));
@@ -474,13 +752,16 @@ function frame(way: Vector3, hinge: Vector3): Quaternion {
   );
 }
 
-/** The fall for a model (its pose is put back). */
+/** The falls for a model, forwards and back (its pose is put back). */
 export function buildFall(
   model: Object3D,
   options: ConstructorParameters<typeof GaitBuilder>[2],
-): AnimationClip {
+): AnimationClip[] {
   const builder = new FallBuilder(model, QUATERNIUS_GAIT_BONES, options);
-  const clip = builder.fall(FALL_CLIP);
+  const clips = [
+    builder.fall(FALL_CLIP, KEYS, GOES_OVER, STAYS),
+    builder.fall(FALL_BACK_CLIP, BACK_KEYS, Math.PI, STAYS_BACK),
+  ];
   builder.dispose();
-  return clip;
+  return clips;
 }

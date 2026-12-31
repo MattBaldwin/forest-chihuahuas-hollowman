@@ -306,9 +306,17 @@ export class GroundContact {
    * character is in the air: the offset then eases back to zero, so a jump keeps the sim's arc.
    * `keepFlight` (0..1): the share of the pose from clips authored true to flat ground (the gait
    * cycles, #231), whose feet leave the ground on purpose; only the terrain is settled for it.
+   * `rests`: how far under the model the ground is that it lies on (m), when it is not on its feet.
    */
-  update(model: Object3D, grounded: boolean, groundAt: GroundAt, dt: number, keepFlight = 0): void {
-    let target = 0;
+  update(
+    model: Object3D,
+    grounded: boolean,
+    groundAt: GroundAt,
+    dt: number,
+    keepFlight = 0,
+    rests = 0,
+  ): void {
+    let target = Math.min(GROUND_REACH.up, Math.max(-GROUND_REACH.down, rests));
     let sunk = false;
     if (grounded) {
       const gap = this.gap(model, groundAt, keepFlight);
