@@ -1030,6 +1030,48 @@ describe("the look trial's player in motion", () => {
     },
   );
 
+  const ways = [
+    ['WALK', 1.5],
+    ['WALK', 3.6],
+    ['CROUCH', 1.7],
+  ] as const;
+  it.each(RATES.flatMap((rate) => ways.map(([mode, speed]) => ({ rate, mode, speed }))))(
+    'stopped, stands: no boot leaves the ground again: $mode at $speed, $rate pictures a second',
+    async ({ rate, mode, speed }) => {
+      DT = 1 / rate;
+      try {
+        const again: string[] = [];
+        for (let k = 0; k < 14; k++) {
+          const stop = 1.6 + 0.08 * k;
+          const seen = await led(
+            stop + 1.8,
+            mode,
+            (t) => ({ speed: speed * MathUtils.clamp(1 - (t - stop) / 0.12, 0, 1), yaw: 0 }),
+            Infinity,
+            () => 0,
+          );
+          // (One may leave as the other lands, for that is still the same stop: a tenth of a second.)
+          let since = -1;
+          let stands = false;
+          let most = 0;
+          for (const s of seen) {
+            if (s.at < stop + 0.12) continue;
+            const high = Math.max(...[0, 1].map((i) => Math.max(s.heels[i]!.y, s.feet[i]!.y)));
+            if (stands) most = Math.max(most, high);
+            if (high > 0.02) since = -1;
+            else if (since < 0) since = s.at;
+            else stands ||= s.at - since > 0.1;
+          }
+          // (A heel comes up a little as the weight goes over to the other leg, standing at ease.)
+          if (most > 0.035) again.push(`${stop.toFixed(2)} s: ${most.toFixed(3)} m`);
+        }
+        expect(again).toEqual([]);
+      } finally {
+        DT = 1 / 60;
+      }
+    },
+  );
+
   it.each(RATES)('goes down into a crouch without a hop, at %i pictures a second', async (rate) => {
     DT = 1 / rate;
     try {
