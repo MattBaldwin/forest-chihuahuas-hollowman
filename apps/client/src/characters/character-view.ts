@@ -1574,9 +1574,21 @@ export class CharacterView {
         this.root.getWorldPosition(footing);
         const ground = this.groundAt?.(footing.x, footing.z) ?? footing.y;
         const strikes = this.blows?.active === true && this.blows.bare;
-        const steps = this.blows?.active ? this.blows.stepsWith : -1;
-        const lasts = steps < 0 ? 0 : this.blows!.stepsFor(steps);
-        this.plant.update(real, ground, this.root.scale.y, input.speed, steps, lasts, strikes);
+        // (Or the one it catches itself with, struck: held where it stood, it caught nothing.)
+        const own = this.blows?.active === true;
+        const steps = own ? this.blows!.stepsWith : (this.step?.stepsWith ?? -1);
+        const lasts = steps < 0 ? 0 : own ? this.blows!.stepsFor(steps) : this.step!.stepsFor;
+        const thrown = own || steps < 0 ? 0 : this.step!.stepsAt;
+        this.plant.update(
+          real,
+          ground,
+          this.root.scale.y,
+          input.speed,
+          steps,
+          lasts,
+          strikes,
+          thrown,
+        );
       }
     }
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);

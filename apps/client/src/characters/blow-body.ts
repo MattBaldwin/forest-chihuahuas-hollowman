@@ -121,6 +121,7 @@ const WALKS_ON = 0.3;
 const SHIFTS = 0.62;
 /** Where along the stick it lands (m short of its end), and from a person's bones to their skin (m). */
 const LOOKS = 3;
+const LOOKS_GO = 0.3;
 /** From so long before it lands (s) it is aimed under the head of one who is bent double. */
 const DUCKS = 0.15;
 /**
@@ -794,6 +795,10 @@ export class BlowBody {
         this.reckon();
         this.looking = i > 0;
         this.meets(clock, pace);
+        // (Each look goes only part of the way: one that finds an arm in its way threw the arm up by 10 degrees.)
+        if (i > 0 && !this.isBare)
+          for (let c = 0; c < N; c++)
+            this.lands[c] = this.shown[c]! + (this.lands[c]! - this.shown[c]!) * LOOKS_GO;
         for (let c = 0; c < N; c++) this.led[c] = this.lands[c]! - this.row!.lands[c]!;
         this.x.set(this.lands);
         this.shown.set(this.x);
@@ -944,8 +949,10 @@ export class BlowBody {
       const whole = left + dt;
       this.joinFrom(-whole, whole + row!.times[0]!, whole * LEAVES_IT);
     }
-    // Whom it is at moves meanwhile: the aim goes after them.
-    const after = this.fresh ? 1 : 1 - Math.exp(-30 * dt);
+    // Whom it is at moves meanwhile: the aim goes after them, a stick's the closer the sooner it lands (or
+    // the picture it lands in has all that is left to do).
+    const closer = this.isBare ? 0 : (2 * dt) / (left + dt);
+    const after = this.fresh ? 1 : 1 - Math.exp(-30 * dt - closer);
     this.fresh = false;
     for (let i = 0; i < N; i++) led[i]! += (lands[i]! - row!.lands[i]! - led[i]!) * after;
     this.goOn(-left, dt - over);

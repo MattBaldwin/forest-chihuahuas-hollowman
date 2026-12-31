@@ -32,6 +32,9 @@ const SHUFFLES = 0.012;
 const LANDS = 0.1;
 /** A stepping foot goes no faster than this (m/s). */
 const FASTEST = 5.4;
+/** ... or, to keep up with a body that runs (m/s), than this. */
+const RUNNING = 3;
+const FASTEST_RUNNING = 5.9;
 /** The hips sink no further than this for a foot left behind (m): then it has to step. */
 const SINK = 0.12;
 /** ... less the faster it goes, and not at all at a walk (m/s) ... */
@@ -93,7 +96,8 @@ export class FootPlant {
   /** Over the pose, once a frame. `ground`: its height under the body; `size`: against a person; `speed`: at which it walks
    * or runs (m/s), for then the next stride frees a foot left behind, and the hips stay up. `steps`: the foot a blow
    * of its own steps with (-1: neither), for `lasts` s yet. However low it goes, that one does not slide; and held
-   * until now it joins that step, as high as that goes and down with it. `strikes`: such a blow is on. */
+   * until now it joins that step, as high as that goes and down with it. `strikes`: such a blow is on.
+   * `catches`: that foot catches a struck body, no faster than this (m/s; 0: it does not). */
   update(
     dt: number,
     ground: number,
@@ -102,12 +106,15 @@ export class FootPlant {
     steps = -1,
     lasts = 0,
     strikes = false,
+    catches = 0,
   ): void {
     if (!this.active || dt <= 0) return;
     const { rig, at, from, does, time } = this;
     time[2] = time[2]! + dt;
     rig.hips.updateWorldMatrix(true, true);
     const low = ground + LOW * size;
+    const runs = Math.max(0, speed - RUNNING);
+    const fastest = Math.min(FASTEST + runs, FASTEST_RUNNING) * size * dt;
     const deepest = SINK * size * Math.max(0, 1 - speed / WALKING);
     let sink = 0;
     let holds = false;
@@ -119,11 +126,13 @@ export class FootPlant {
       if (does[i] === WITH) {
         // (The other one is on its way: this one may not leave the ground now.)
         const lifts = goal.y > low;
+        const thrown = i === steps && catches > 0 && gap > catches * size * dt;
         if (
-          time[2]! > WATCHES ||
-          was.y > low ||
-          i === steps ||
-          (lifts ? does[1 - i] !== STEPS : gap <= CREEPS * size * dt)
+          !thrown &&
+          (time[2]! > WATCHES ||
+            was.y > low ||
+            i === steps ||
+            (lifts ? does[1 - i] !== STEPS : gap <= CREEPS * size * dt))
         ) {
           was.copy(goal);
           continue;
@@ -133,7 +142,7 @@ export class FootPlant {
       }
       time[i] = time[i]! + dt;
       // (On its way already as the blow's own step begins, it goes on as that one.)
-      if (does[i] === STEPS && i === steps && this.lifts[i]! > 0) does[i] = STANDS;
+      if (does[i] === STEPS && i === steps && !catches && this.lifts[i]! > 0) does[i] = STANDS;
       if (does[i] === STANDS) {
         // Never both off the ground at once.
         const other = does[1 - i] === STEPS || at[1 - i]!.y > low;
@@ -144,7 +153,7 @@ export class FootPlant {
           time[i] = dt;
           time[3 + i] = Math.max(dt, lasts);
           from[i]!.copy(was);
-          this.lifts[i] = 0;
+          this.lifts[i] = catches ? LIFT : 0;
         } else if (
           was.y > low ||
           gap > LEFT_BEHIND * size ||
@@ -152,18 +161,25 @@ export class FootPlant {
         ) {
           does[i] = STEPS;
           time[i] = dt;
-          time[3 + i] = Math.max(STEP, (was.distanceTo(goal) / size) * STEP_PER_METRE);
+          time[3 + i] = Math.max(
+            STEP,
+            ((was.distanceTo(goal) / size) * STEP_PER_METRE) / Math.max(1, speed / WALKING),
+          );
           from[i]!.copy(was);
           this.lifts[i] = strikes ? SHUFFLES : LIFT;
         } else goal.copy(was);
       }
       if (does[i] === STEPS) {
+        // (One that catches the body has its way already: it is only kept from leaping there.)
+        const caught = i === steps && catches > 0;
+        if (caught) time[3 + i] = time[i]!;
         const u = Math.min(1, time[i]! / time[3 + i]!);
         const y = goal.y;
         by.copy(from[i]!).lerp(goal, ease(u));
         // The pose may run on meanwhile: it is caught up with, not leapt after.
         const goes = flat(by, was);
-        const over = goes > FASTEST * size * dt ? (FASTEST * size * dt) / goes : 1;
+        const most = caught ? catches * size * dt : fastest;
+        const over = goes > most ? most / goes : 1;
         by.x = was.x + (by.x - was.x) * over;
         by.z = was.z + (by.z - was.z) * over;
         by.y +=
