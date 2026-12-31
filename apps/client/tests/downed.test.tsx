@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { clearNamedHolds } from '../src/comms/named-hold';
 import { fileURLToPath } from 'node:url';
 import { SERVER_TICK_HZ, type EntityState, type PackState, type SimEvent } from '@fch/protocol';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -304,6 +305,8 @@ describe('markers and prompts (#42)', () => {
     });
     expect(statusMarkers().map((m) => m.look?.name)).toEqual(['DOWN 0:15', 'Other']);
     setPromptTarget({ target: { kind: 'PACK', id: 41 }, verb: 'Take', name: 'Other’s pack' });
+    // Use let go of it: its marker is back once the short hold has passed (named-hold).
+    clearNamedHolds();
     expect(statusMarkers().map((m) => m.look?.name)).toContain('Your pack');
     setPromptTarget(null);
     publishEvents([

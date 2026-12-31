@@ -509,6 +509,24 @@ describe('a lit thing’s hint takes over from how to walk (#397 blind review)',
     const craft = all.find((s) => String(s.id) === 'guide-step.craft')!;
     expect(isAgain(all, craft, held)).toBe(false);
   });
+  it('a midway start with a stick in the hand never reads "Gather a stick" (#397, playable 10)', () => {
+    const all = steps();
+    const start = withPhase(NO_PROGRESS, 'DAY', 1);
+    // The stick in the hand from the start, nothing in the pack, nothing done yet.
+    const p = withPack(start, [], true, 'item.stick');
+    const gather = all.find((s) => String(s.id) === 'guide-step.gather')!;
+    expect(isAgain(all, gather, p)).toBe(true);
+    expect(stepText(gather, isAgain(all, gather, p))).toMatch(/^One more stick, for a torch/);
+    // Holding something else: the stick asked for is the first.
+    const other = withPack(start, [], true, 'item.knife');
+    expect(
+      isAgain(
+        all.filter((s) => String(s.id) !== 'guide-step.equip'),
+        gather,
+        other,
+      ),
+    ).toBe(false);
+  });
   it('the search line asks only for the search it ticks on (#397, play of 7)', () => {
     const search = steps().find((s) => String(s.id) === 'guide-step.search')!;
     expect(search.done).toMatchObject({ kind: 'DEED', deed: 'CONTAINER_SEARCHED' });

@@ -38,6 +38,7 @@ import { setLampCeiling } from '../engine/look/lamp-ceiling';
 import { setGhostRim } from '../characters/ghost-rim';
 import type { CharacterRig } from '../characters/rigs';
 import type { Strike } from '../characters/swing-layer';
+import { asBlood } from './blood-surface';
 import { DecalPool } from './decals';
 import { dropTexture, mistTexture, splatTextures, woundNormalTexture } from './fx-textures';
 import {
@@ -158,16 +159,8 @@ const PIECE_LIFE = 40;
 const THROWN = 3.2;
 const THROWN_UP = 0.9;
 const DROP_SPEED = 3.2;
-/**
- * Blood on the ground against its colour: little darker, as moonlight and firelight each take
- * some of it. A third of it was black in either (#310).
- */
-const GROUND_SHADE = 0.6;
-/**
- * How much of its sheen is its own colour. All white, the moon's blue lay on it, and by night it was
- * magenta. (As much is taken from the colour itself, which is made up for.)
- */
-const GROUND_SHEEN = 0.5;
+/** Blood on the ground against its colour: a little lighter, as the ground shows through it (#310). */
+const GROUND_SHADE = 1.5;
 /** A torch at arm's length lights it no further: brighter, its red washed out to pink (#310). */
 const GROUND_LAMP = 12;
 /** A pool comes out from under a body once it has fallen, and goes on spreading (s). */
@@ -474,13 +467,14 @@ export class CombatPresenter {
       transparent: true,
       depthWrite: false,
       roughness: 0.85,
-      metalness: GROUND_SHEEN,
+      metalness: 0,
       // A flat pool at a grazing angle otherwise mirrors the pale fog and sky and reads as milk.
       envMapIntensity: 0.2,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
+    asBlood(decalMaterial);
     setLampCeiling(decalMaterial, { knee: 0, max: GROUND_LAMP });
     this.ownMaterials.push(
       bloodMaterial,
@@ -1390,7 +1384,7 @@ export class CombatPresenter {
   }
 
   private lastBlood = new Color('#6e0d0d');
-  private groundBlood = new Color('#6e0d0d').multiplyScalar(GROUND_SHADE / (1 - GROUND_SHEEN));
+  private groundBlood = new Color('#6e0d0d').multiplyScalar(GROUND_SHADE);
 
   private color(hex: string): Color {
     let c = this.colors.get(hex);
@@ -1407,7 +1401,7 @@ export class CombatPresenter {
     const key = `ground:${hex}`;
     let c = this.colors.get(key);
     if (!c) {
-      c = new Color(hex).multiplyScalar(GROUND_SHADE / (1 - GROUND_SHEEN));
+      c = new Color(hex).multiplyScalar(GROUND_SHADE);
       this.colors.set(key, c);
     }
     return c;

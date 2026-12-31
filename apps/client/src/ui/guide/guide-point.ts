@@ -10,6 +10,7 @@ import {
 } from '../../scenes/gathering/target-heights';
 import { gameStore } from '../../state/game-store';
 import { interactionStore } from '../../state/interaction-store';
+import { markerShown } from '../../comms/named-hold';
 
 /**
  * Where the guide points while its step shows (#393, the supervisor: "point the way", a small
@@ -24,8 +25,6 @@ export const GUIDE_MARKER_ID = 2_000_000;
 const GUIDE_COLOR = '#ffc45c';
 /** How high the marker floats, metres: over a deadfall's top. */
 const GUIDE_RISE = 1.6;
-/** Within this, metres, the marker goes: the thing is at hand (its own tag and Use say it). */
-export const GUIDE_AT_HAND = 3;
 const FIRE_NAME = 'Camp fire';
 /** The fire's ring on the ground, metres: the camp fire's own ring radius (its content). */
 let fireGround = 0.9;
@@ -237,7 +236,7 @@ function target(p: GuidePoint, x: number, z: number, y: number): Target | null {
 }
 
 /** The guide's marker now, or null. Also keeps the guide's target (and its name) current. */
-export function guideMarker(): MarkerEntry | null {
+export function guideMarker(now = performance.now()): MarkerEntry | null {
   if (!point) return null;
   const { entities, localEntityId } = gameStore.getState();
   const me = localEntityId === null ? undefined : entities[localEntityId];
@@ -246,11 +245,14 @@ export function guideMarker(): MarkerEntry | null {
   const at = target(point, x, z, me.transform.y);
   choose(at);
   if (me.player?.downed) return null;
-  if (!at || Math.hypot(at.x - x, at.z - z) < GUIDE_AT_HAND) return null;
+  if (!at) return null;
   // Once Use names it, the button says it: no floating marker over it too (#397 blind review).
+  // Only then: no distance of its own, so there is never a spot where neither shows (#397,
+  // the supervisor: 2.5 m from the cooler, behind the player, no marker and Use dark).
   const named = interactionStore.getState().prompt?.target;
   const kind = { NODE: 'RESOURCE_NODE', CONTAINER: 'CONTAINER', CAMPFIRE: 'CAMPFIRE' }[point.kind];
-  if (named && named.kind === kind && named.id === at.id) return null;
+  const usesIt = named !== undefined && named !== null && named.kind === kind && named.id === at.id;
+  if (!markerShown(`guide:${kind}:${at.id}`, usesIt, now)) return null;
   return {
     pingId: GUIDE_MARKER_ID,
     playerId: '',

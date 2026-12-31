@@ -1528,6 +1528,7 @@ export class CharacterView {
       this.groundAt,
       dt,
     );
+    this.model.userData.lies = this.lies?.share ?? 0; // for a shade of its own under its trunk
     if (!airborne) {
       let planted = 0;
       for (let i = 0; i < STATE_COUNT; i++) planted += this.plants[i]! * this.weights[i]!;
@@ -1586,7 +1587,7 @@ export class CharacterView {
     // In a sneak it keeps the size it says itself.
     out.radius += (tread - out.radius) * low;
     this.lies?.footprint(this.groundAt, out);
-    out.shown = this.inTheWay;
+    out.shown = this.inTheWay * (this.lies?.dark ?? 1);
     return out;
   }
 

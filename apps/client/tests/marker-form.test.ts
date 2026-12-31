@@ -5,6 +5,8 @@ import {
   type Form,
   type FormInput,
   NEAR_M,
+  BESIDE_DROP_MAX,
+  CLEAR_GAP,
   STEM_MAX,
 } from '../src/comms/marker-form';
 
@@ -165,10 +167,42 @@ describe('the three forms (#397)', () => {
       if (f.kind !== 'pin') return;
       expect(['right', 'left']).toContain(f.spot);
       expect(f.disc.y).toBe(f.dot.y);
+      // A label too wide to go outward (26 upright): beside all the same, the label under it.
+      const wide = chooseForm(
+        input(p, at, { cards: [...hud(p).cards, over], label: { w: 150, h: 22 } }),
+      );
+      expect(wide.kind).toBe('pin');
+      if (wide.kind === 'pin') {
+        expect(['right', 'left']).toContain(wide.spot);
+        expect(wide.disc.y).toBe(wide.dot.y);
+      }
       // The label outward of the disc, level with it.
       const outward = f.spot === 'right' ? f.label.left >= f.disc.x : f.label.right <= f.disc.x;
       expect(outward).toBe(true);
       expect(Math.abs((f.label.top + f.label.bottom) / 2 - f.disc.y)).toBeLessThan(1);
+    });
+
+    it(`${name}: a far thing just under a card: beside, a gentle slope, never a pin hanging down`, () => {
+      // 26 upright on e6db853a: the crate 101 m off, a few px tall, 14 px under the guide card.
+      for (const x of [p.width * 0.3, p.width / 2, p.width * 0.7]) {
+        const foot = { x, y: p.height * 0.3 };
+        const top = { x, y: foot.y - 6 };
+        const card: Box = { left: 0, right: p.width, top: top.y - 50, bottom: top.y - 14 };
+        for (const w of [100, 150]) {
+          const f = chooseForm(
+            input(p, foot, { top, cards: [...hud(p).cards, card], label: { w, h: 22 } }),
+          );
+          expect(f.kind).toBe('pin');
+          if (f.kind !== 'pin') continue;
+          expect(['right', 'left']).toContain(f.spot);
+          // Sideways from its dot, never straight down from it.
+          const run = Math.abs(f.disc.x - f.dot.x);
+          const fall = f.disc.y - f.dot.y;
+          expect(run).toBeGreaterThan(0);
+          expect(fall).toBeLessThanOrEqual(run * BESIDE_DROP_MAX);
+          expect(f.disc.y - 19).toBeGreaterThanOrEqual(card.bottom + CLEAR_GAP);
+        }
+      }
     });
 
     it(`${name}: in the side form the label is always on the inner side, level with the disc`, () => {

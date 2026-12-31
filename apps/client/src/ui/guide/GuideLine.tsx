@@ -76,10 +76,11 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const [progress, setProgress] = useState<GuideProgress>(NO_PROGRESS);
   // What the pack and the hand hold (#397: the stick, taking it up, the fiber).
   const slots = useGameState((s) => s.inventory?.slots ?? null);
-  const holding = useGameState((s) => Boolean(s.equipment?.MAIN_HAND));
+  const held = useGameState((s) => s.equipment?.MAIN_HAND?.itemId ?? null);
+  const holding = held !== null;
   useEffect(() => {
-    setProgress((p) => withPack(p, slots, holding));
-  }, [slots, holding]);
+    setProgress((p) => withPack(p, slots, holding, held));
+  }, [slots, holding, held]);
   const localEntityId = useGameState((s) => s.localEntityId);
   const clock = useGameState((s) => s.phaseClock);
   const anyoneDown = useGameState((s) => Object.values(s.entities).some((e) => e.player?.downed));

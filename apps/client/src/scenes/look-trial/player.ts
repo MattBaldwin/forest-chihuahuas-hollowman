@@ -639,7 +639,9 @@ export class Soles extends InstancedMesh {
     ankle.setFromMatrixPosition(hips.matrixWorld);
     toes.setFromMatrixPosition(neck.matrixWorld);
     const down = 1 - MathUtils.smoothstep(ankle.y - underfoot(ankle.x, ankle.z), 0.2, 0.45);
-    this.setColorAt(i, shade.setScalar(0.75 * down * this.there));
+    // (Struck down they lie in the game's own shade already: one on the other was a black hole.)
+    const alone = 1 - ((this.parent?.userData.lies as number | undefined) ?? 0);
+    this.setColorAt(i, shade.setScalar(0.75 * down * alone * this.there));
     if (!down) return;
     const [dx, dz] = [toes.x - ankle.x, toes.z - ankle.z];
     const long = Math.hypot(dx, dz) + 1.1;
