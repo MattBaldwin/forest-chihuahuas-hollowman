@@ -8,6 +8,8 @@ interface Fighter {
     readonly time?: number;
   };
   readonly swinging?: boolean;
+  /** A light blow's own step has the feet (once #440 is in). */
+  readonly steps?: boolean;
 }
 
 const views = new WeakMap<Object3D, () => Fighter | null>();
@@ -22,7 +24,7 @@ export function fights(model: Object3D): number {
   const root = model.parent?.parent;
   const own = root ? views.get(root)?.() : null;
   if (!own) return 0;
-  return own.swinging ? 1 : own.combatLayer.weight;
+  return own.swinging || own.steps ? 1 : own.combatLayer.weight;
 }
 
 /** Whether a model's character is down. */

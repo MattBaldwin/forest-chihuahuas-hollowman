@@ -17,6 +17,7 @@ import { readBody } from '../src/scenes/look-trial/body';
 import { FigureSet } from '../src/scenes/look-trial/figures';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { paintedMaterial } from '../src/scenes/look-trial/painted';
+import { CANVAS, chair } from '../src/scenes/look-trial/set';
 import { Stride } from '../src/scenes/look-trial/stride';
 import { rises } from './fixtures/eyes-at-dusk';
 
@@ -102,6 +103,22 @@ describe('look trial figures (#326)', () => {
     expect(planted).toBeGreaterThan(100);
     expect(deepest).toBeGreaterThan(-0.005);
     expect(highest).toBeLessThan(0.02);
+  });
+
+  it('leaves no slot between the seat and the back of the chair someone sits in', () => {
+    // Seen from behind, the sitter's clothes showed through it in jagged bits.
+    const points = chair(CANVAS, true).cloth!.getAttribute('position');
+    const cloth = Array.from({ length: points.count }, (_, i) =>
+      new Vector3().fromBufferAttribute(points, i),
+    );
+    const seat = cloth.filter((p) => Math.abs(p.z + 0.22) < 1e-4 && p.y < 0.4);
+    const hem = cloth.slice(-11);
+    expect(seat.length).toBeGreaterThan(10);
+    for (const p of seat) {
+      const near = hem.reduce((a, b) => (Math.abs(b.x - p.x) < Math.abs(a.x - p.x) ? b : a));
+      expect(near.y, `the hem over the seat's edge, ${p.x.toFixed(2)} m across`).toBeLessThan(p.y);
+      expect(near.z, 'the hem hangs behind the seat').toBeLessThan(p.z);
+    }
   });
 
   it('keeps the Hollowed’s planted feet on it too', () => {

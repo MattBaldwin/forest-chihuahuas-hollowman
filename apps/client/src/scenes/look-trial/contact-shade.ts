@@ -1,5 +1,5 @@
 import type { MeshBasicMaterial } from 'three';
-import { contactBlobMaterial } from '../../engine/contact-shadows';
+import { CONTACT_FLOOR, contactBlobMaterial } from '../../engine/contact-shadows';
 
 let shared: MeshBasicMaterial | null = null;
 
@@ -10,10 +10,19 @@ let shared: MeshBasicMaterial | null = null;
  */
 export function contactShade(): MeshBasicMaterial {
   if (!shared) {
-    shared = contactBlobMaterial();
+    shared = contactBlobMaterial(undefined, 0, CONTACT_FLOOR);
     shared.userData.occluderFade = false;
   }
   return shared;
+}
+
+/**
+ * How dark the ground gets under them by day (linear light), at most: earth in the deepest shade of a
+ * tree, and a bit. By night they are as dark as ever.
+ */
+const FLOOR = [0.021, 0.015, 0.009] as const;
+export function contactFloor(day: number): void {
+  CONTACT_FLOOR.value.setRGB(...FLOOR).multiplyScalar(day);
 }
 
 /** The next game's fog is another one: it gets a material of its own. */
@@ -21,4 +30,5 @@ export function dropContactShade(): void {
   shared?.map?.dispose();
   shared?.dispose();
   shared = null;
+  contactFloor(0);
 }
