@@ -69,9 +69,9 @@ const LOW: StanceSpec = {
   lean: 1,
   pelvisLean: 0.55,
   armSpread: 0,
-  armCarry: 0.45,
+  armCarry: 0.6,
   // (What the right one holds points forward, not up beside the head.)
-  elbow: 0.75,
+  elbow: 0.68,
   forearmIn: 0.4,
 };
 
