@@ -41,6 +41,31 @@ interface TagHandle {
 }
 type Win = { __FCH__: { tag: TagHandle } };
 
+/**
+ * Back a few steps away from the camp fire, the stick pulled straight down (#397, c1f2cd2c: Use
+ * names the fire that is faced, "Camp fire · 12 min left", ahead of loose loot at the feet, so an
+ * item dropped facing the fire is not the one named). Then the drop is the only thing in reach.
+ */
+async function backAway(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const stick = (await page.getByTestId('touch-stick').boundingBox())!;
+  const sx = stick.x + stick.width / 2;
+  const sy = stick.y + stick.height / 2;
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: sx, y: sy, id: 1 }],
+  });
+  for (let i = 1; i <= 6; i++)
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: sx, y: sy + (40 * i) / 6, id: 1 }],
+    });
+  await page.waitForTimeout(3000);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(600);
+  await cdp.detach();
+}
+
 /** Drop the pack's item with the longest label; returns that label. */
 async function dropLongest(page: Page): Promise<string> {
   await page.getByTestId('open-inventory').tap();
@@ -162,6 +187,7 @@ for (const [name, device] of [
       await page.getByTestId('menu-single-player').tap();
       await expect(page.getByTestId('touch-jump')).toBeVisible({ timeout: 90_000 });
       await page.evaluate(() => document.fonts.ready);
+      await backAway(page);
       const label = await dropLongest(page);
       await expect(
         page.getByTestId('interact-prompt').or(page.getByTestId('touch-use-name')).first(),
