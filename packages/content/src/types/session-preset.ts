@@ -242,6 +242,18 @@ export const ChihuahuaEncounters = z.object({
               KEEPER: CrewTactic.prefault({ engageRadius: 8, breakOffBelowHealth: 0.4 }),
             })
             .prefault({}),
+          /**
+           * The warning (#465): a member growls toward a threat it perceives that its owner cannot
+           * see, at most once in `everySeconds`. It looks for one every `checkTicks` ticks
+           * (members staggered). `strength` is 1 at its owner and 0 at `reach` metres from them.
+           */
+          growl: z
+            .object({
+              everySeconds: z.number().positive().max(60).default(3),
+              checkTicks: z.number().int().positive().max(40).default(5),
+              reach: z.number().positive().max(200).default(30),
+            })
+            .prefault({}),
         })
         // A member fighting within its role's reach is never taken for left behind.
         .refine((w) => Object.values(w.roles).every((t) => t.engageRadius < w.placeBackDistance), {
