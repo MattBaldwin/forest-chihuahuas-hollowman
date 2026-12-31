@@ -157,8 +157,9 @@ describe.each(BODY_FRAMES)('a %s body with bare fists', (frame) => {
     ['the held blow at two who strike back', { taps: [0.2], held: true, real: true }],
   ] as const)('%s: both feet stand in its shade, however wide', async (_, scene) => {
     const moments = await play({ ...scene, frame });
-    // (The wide stance is the held blow's, since the back boot steps up in a chain.)
-    if ('held' in scene) expect(Math.max(...moments.map((m) => m.apart))).toBeGreaterThan(0.5);
+    // (The widest stance of the four: held, and struck at meanwhile.)
+    if ('held' in scene && 'real' in scene)
+      expect(Math.max(...moments.map((m) => m.apart))).toBeGreaterThan(0.5);
     for (const [i, m] of moments.entries()) {
       // (0.65 of the way to its edge, the shade is still half as dark as in its middle.) A foot on
       // its way out may be ahead of it for two pictures, not once the fist lands.

@@ -200,6 +200,15 @@ const HIPS_LEAST = -0.24;
 const FRONT = 0.27;
 const BACK = -0.27;
 const WIDE = 0.13;
+/**
+ * ... on guard with bare fists. The camera of a fight stands 34 to 39 degrees off to the right
+ * behind the player: one foot well behind the other they were in one line there, one leg to the eye.
+ */
+const GUARD_FRONT = 0.08;
+const GUARD_BACK = -0.06;
+const GUARD_WIDE = 0.21;
+/** ... and into a blow: the legs reach no further out. */
+const FIST_WIDE = 0.18;
 const STRIDES = 0.08;
 /** The ball of a foot lies this far ahead of its ankle (m). */
 const BALL = 0.14;
@@ -1847,12 +1856,15 @@ export class BlowBody {
         ? (this.row?.plan.strides ?? STRIDES) * goesIn -
           Math.min(CARRIED, this.carried * (this.row?.plan.shortens ?? 0))
         : 0;
-    let ahead = (i === this.front ? FRONT + strides : BACK) + this.to[AHEAD]! * 0.8;
+    const guards = this.isBare && this.since >= 0;
+    const [front, back] = guards ? [GUARD_FRONT, GUARD_BACK] : [FRONT + strides, BACK];
+    const wide = guards ? GUARD_WIDE : this.isBare ? FIST_WIDE : WIDE;
+    let ahead = (i === this.front ? front : back) + this.to[AHEAD]! * 0.8;
     if (this.isBare && this.since < 0 && i === this.front)
       ahead = Math.min(ahead, Math.max(FRONT, this.to[AHEAD]! + UNDER_THEM));
     else if (this.isBare && this.since < 0) ahead = Math.max(ahead, this.to[AHEAD]! - STAYS_NEAR);
     ahead += further;
-    out.set(i === 0 ? -WIDE : WIDE, 0, -ahead).applyQuaternion(q.setFromAxisAngle(UP, this.heads));
+    out.set(i === 0 ? -wide : wide, 0, -ahead).applyQuaternion(q.setFromAxisAngle(UP, this.heads));
     out.applyQuaternion(rootTurn).add(here);
   }
 

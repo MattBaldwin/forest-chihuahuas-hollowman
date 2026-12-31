@@ -5,7 +5,7 @@
  */
 import { BODY_FRAMES, DEFAULT_APPEARANCE } from '@fch/protocol';
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 
 const FPS = 30;
@@ -44,6 +44,9 @@ async function fall(frame: (typeof BODY_FRAMES)[number]): Promise<Picture[]> {
 }
 
 const over = (a: Vector3, b: Vector3) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/* Loading the bodies is not part of a case's time. */
+beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dispose());
 
 describe.each(BODY_FRAMES)('%s goes over backwards', (frame) => {
   it('steps twice, drops, and lies', async () => {
