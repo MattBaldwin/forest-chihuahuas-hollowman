@@ -1,7 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { onGrowlSign, type GrowlSignFrame } from '../../../state/growl-sign';
 import { hudCards } from '../../aim/hud-cards';
-import { growlWords, placeSign, SectorHold, SIGN_SECONDS, WordsHold, type Box } from './growl-sign';
+import {
+  edgeMarkerBox,
+  growlWords,
+  placeSign,
+  SectorHold,
+  SIGN_SECONDS,
+  WordsHold,
+  type Box,
+} from './growl-sign';
 import styles from './ChihuahuaHud.module.css';
 
 /** Whatever the sign keeps clear of besides the cards: controls, crew chips, Use's name, markers. */
