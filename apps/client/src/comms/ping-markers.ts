@@ -413,7 +413,12 @@ export interface EdgeTry {
  * disc must never cover, the controls themselves, so what gives way first is the room round
  * them, the cards and the other discs.
  */
-export function slideOff(x: number, y: number, rect: ScreenBox, tries: readonly EdgeTry[]) {
+export function slideOff(
+  x: number,
+  y: number,
+  rect: ScreenBox,
+  tries: readonly EdgeTry[],
+): { x: number; y: number; labelClear: boolean } {
   const over = (a: ScreenBox, b: ScreenBox) =>
     a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
   let spot = { x, y };
@@ -422,9 +427,11 @@ export function slideOff(x: number, y: number, rect: ScreenBox, tries: readonly 
     const d = disc(spot.x, spot.y, t.half);
     const l = t.label?.(spot.x, spot.y);
     if (t.ok && !t.ok(spot.x, spot.y)) continue;
-    if (!t.boxes.some((b) => over(d, b) || (l !== undefined && over(l, b)))) return spot;
+    // `labelClear`: the try that won kept the label clear too (a try without one did not look).
+    if (!t.boxes.some((b) => over(d, b) || (l !== undefined && over(l, b))))
+      return { ...spot, labelClear: l !== undefined };
   }
-  return spot;
+  return { ...spot, labelClear: false };
 }
 
 /**
@@ -1574,13 +1581,20 @@ export class PingMarkerLayer {
             return Math.cos(t) * n.x + Math.sin(t) * n.y >= EDGE_ARROW_ALONG_MIN;
           }
         : undefined;
+    // The label under the disc as it will be drawn: as wide as it is (a teammate's name with the
+    // distance, #397), kept on screen as `keepLabelOn` shifts it.
+    if (off && m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+    const labelHalf = Math.max(EDGE_DISTANCE_HALF_W, m.labelHalf || 0);
     const under = off
-      ? (x: number, y: number): ScreenBox => ({
-          left: x - EDGE_DISTANCE_HALF_W,
-          right: x + EDGE_DISTANCE_HALF_W,
-          top: y + RING_RADIUS,
-          bottom: y + RING_RADIUS + EDGE_DISTANCE_H,
-        })
+      ? (x: number, y: number): ScreenBox => {
+          const cx = Math.min(Math.max(x, inset.left + labelHalf), width - inset.right - labelHalf);
+          return {
+            left: cx - labelHalf,
+            right: cx + labelHalf,
+            top: y + RING_RADIUS,
+            bottom: y + RING_RADIUS + EDGE_DISTANCE_H,
+          };
+        }
       : undefined;
     const cards = this.cardClear();
     const bare = controls.filter((b) => !cards.some((c) => sameBox(c, b)));
@@ -1609,7 +1623,12 @@ export class PingMarkerLayer {
       { half: RING_RADIUS, boxes: bare, ok },
     ]);
     placed.push(disc(slid.x, slid.y, RING_RADIUS));
-    if (under) placed.push(under(slid.x, slid.y));
+    // Where no spot kept the label clear too, the label gives way (#397: it lay across the clock
+    // card); the disc and its arrow stay, and the top row still names a teammate.
+    const labelOff = under !== undefined && !slid.labelClear;
+    if (under && !labelOff) placed.push(under(slid.x, slid.y));
+    const labelOffState = labelOff ? 'true' : 'false';
+    if (m.root.dataset.labelOff !== labelOffState) m.root.dataset.labelOff = labelOffState;
     // Behind the camera, the bearing itself: down, toward the side the body is on.
     const angle = aim.behind ? spot.angle : Math.atan2(aim.y - slid.y, aim.x - slid.x);
     // The distance under it, off the frame only (in view, the body itself says where).

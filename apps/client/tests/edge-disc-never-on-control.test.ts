@@ -54,11 +54,34 @@ describe('a disc on the edge never sits on a control (#397)', () => {
 
   it('keeps the first clear spot of the strictest try', () => {
     const spot = slideOff(400, 44, edge, [{ half: 22, boxes: [] }]);
-    expect(spot).toEqual({ x: 400, y: 44 });
+    expect(spot).toMatchObject({ x: 400, y: 44 });
   });
 
   it('with nothing clear at all, the last try is where it ends up', () => {
     const wall = [box(0, 0, 900, 400)];
-    expect(slideOff(100, 298, edge, [{ half: 22, boxes: wall }])).toEqual({ x: 100, y: 298 });
+    expect(slideOff(100, 298, edge, [{ half: 22, boxes: wall }])).toEqual({
+      x: 100,
+      y: 298,
+      labelClear: false,
+    });
+  });
+
+  it('says whether the label under the disc was kept clear too, so it can give way (#397)', () => {
+    // Only a 60 px gap on the right edge, between two controls: room for the disc, not for a label
+    // below it.
+    const right = box(91, 44, 753, 298);
+    const walls = [box(0, 0, 900, 150), box(0, 210, 900, 400), box(0, 0, 700, 400)];
+    const under = (x: number, y: number) => box(x - 60, y + 22, x + 60, y + 40);
+    const withLabel = slideOff(753, 180, right, [
+      { half: 22, boxes: walls, label: under },
+      { half: 22, boxes: walls },
+    ]);
+    expect(withLabel.labelClear).toBe(false);
+    for (const w of walls) expect(over(disc(withLabel, 22), w)).toBe(false);
+    // With room for both, the label is clear.
+    const roomy = slideOff(753, 180, right, [
+      { half: 22, boxes: [box(700, 0, 800, 100)], label: under },
+    ]);
+    expect(roomy.labelClear).toBe(true);
   });
 });

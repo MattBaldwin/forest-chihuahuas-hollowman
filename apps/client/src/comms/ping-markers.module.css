@@ -474,3 +474,9 @@
 .marker[data-mode='ground'][data-named='true'][data-name-over='true'] .label {
   visibility: visible;
 }
+
+/* #397: an edge disc whose label found no clear spot (the room round the controls and cards gave
+   way for the disc): the label gives way too, never across a card or a control. */
+.marker[data-label-off='true'] .label {
+  visibility: hidden;
+}
