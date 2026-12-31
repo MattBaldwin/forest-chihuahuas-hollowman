@@ -1,18 +1,21 @@
-# Cloth in the flashlight (#412)
+# Cloth at night, in the flashlight and without it (#412)
 
-Left (or the first of each pair) is `main` at 82f4f321, right is this change. `?look=trial`, Medium, upright, cut to the middle, no camera moved to a kinder place.
+"Before" is `main` at 82f4f321 (its forest look is the same on today's `main`), "after" is 4d2fec1d.
+`?look=trial`, Medium, no camera moved to a kinder place. Distances are to the tent's door.
 
-| Picture                      | Shows                                                                       |
-| ---------------------------- | --------------------------------------------------------------------------- |
-| `chairs-beam.jpg`            | The row of chairs from 3 m and 6 m, at night in the beam                    |
-| `tent-beam.jpg`              | The orange tent from 3 m and 6 m, at night in the beam                      |
-| `washing-beam.jpg`           | Clothes on the line from 3 m, at night in the beam                          |
-| `other-tents-beam.jpg`       | The blue tent, the pale tent and the shelter from 6 m, at night in the beam |
-| `chairs-day-night.jpg`       | The chairs by day, before and after, then at night without a light          |
-| `tent-washing-day-night.jpg` | The tent from 3 m and 6 m and the washing, the same way                     |
+| Picture                   | Shows                                                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `1-tent-before-after.jpg` | The orange tent from 1 m (above) and 3 m (below), at night: no light before, after; in the beam before, after          |
+| `2-tent-upright.jpg`      | After, from 1, 3, 6 and 11 m. Rows: no light, in the beam, at the beam's edge                                          |
+| `3-tent-sideways.jpg`     | After, the same as columns, one distance a row                                                                         |
+| `4-chairs-beam.jpg`       | The row of chairs from 3 m and 6 m in the beam, before and after                                                       |
+| `5-others-beam.jpg`       | Clothes on the line, the blue tent and the pale tent in the beam, before and after                                     |
+| `6-others-no-light.jpg`   | Chairs, clothes, blue and pale tent at night without a light, before and after                                         |
+| `7-day.jpg`               | Tent from 1 m and 3 m, chairs and clothes by day, before and after. Only the tent's peak and the clothes' folds differ |
+| `8-by-the-fire.jpg`       | The camp's fire by day and at night, after                                                                             |
 
-Where the beam arrives the moon gives way: no blue stripes between lit folds. The tent's flap at 3 m hangs above the beam's cone; it gets the light a torch spills beside it, weaker and gone after a few steps.
+Not cured: in the beam at 1 m the inside of the back wall shows a lit patch with a hard edge, where the
+flaps let the light in. The person in the chair is not part of this change.
 
-By day and at night without a light only the washing changes: it now hangs in folds. What else differs there is the wind in the grass.
-
-A tree stands between the camera and most of the shelter.
+The pictures were rendered one by one on a machine without a graphics card: they say nothing about how
+fast the game runs.
