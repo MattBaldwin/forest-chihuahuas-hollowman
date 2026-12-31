@@ -495,6 +495,11 @@ export class SwingLayer {
     return this.clip ? this.legs : 0;
   }
 
+  /** What carries the body is the step of its own blow, from a stand; and no walk. */
+  get ownStep(): boolean {
+    return this.clip !== null && this.stood && this.strode <= LUNGE_MOST;
+  }
+
   /** When each foot steps, while the legs carry a body from a stand into its blow; else null. */
   get lunge(): SwingClip['lunge'] | null {
     if (!this.clip || !this.stood || this.strode > LUNGE_MOST) return null;

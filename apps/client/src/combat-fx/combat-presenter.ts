@@ -334,7 +334,7 @@ const THICKEST = 0.36;
 /** The burst is no further from the skin than this (m). */
 const OFF_SKIN = 0.05;
 /** Further than this from the weapon (m), a hit is not where the weapon is. */
-const BY_IT = 0.08;
+const BY_IT = 0.04;
 const onWeapon = new Vector3();
 const touched = new Vector3();
 /** How far `at` is from the line between `from` and `to` (m). */

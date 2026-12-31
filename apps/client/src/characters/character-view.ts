@@ -599,6 +599,10 @@ export class CharacterView {
       // (What the clips have just written they do not write again while it stays the same: put back to
       // the pose it was built in, those bones would keep that one, and its blows start crooked.)
       this.saveAnimatedPose();
+      const ends = findSoles(
+        source,
+        QUATERNIUS_GAIT_BONES.legs.map((l) => l[2]),
+      );
       this.blows = new BlowBody(
         this.root,
         new LegRig(hips!, legs as unknown as LegRig['legs']),
@@ -611,6 +615,7 @@ export class CharacterView {
           left: strikers[0] as unknown as Arm,
         },
         this.weaponGrip,
+        ends?.points.map((p, i) => [...p, ends.tips[i]!]),
       );
     }
     this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
@@ -1572,7 +1577,9 @@ export class CharacterView {
     }
     this.due = null;
     // The legs are a walk's, unless a blow steps in from a stand.
-    const walks = clock || waits ? 1 - swings.legWeight : input.speed > WALKS ? 1 : 0;
+    // (With the stick that step is the blow's own all the way: taken for a walk, a third of its lunge was gone.)
+    const own = b && swings.ownStep && !BlowBody.isBare(b.motion) ? 1 : swings.legWeight;
+    const walks = clock || waits ? 1 - own : input.speed > WALKS ? 1 : 0;
     // (Struck itself meanwhile it does not hang in the pause: there is no time left for that.)
     const goes = owes && action === 'STAGGER' ? real : dt;
     blows.groundAt = this.groundAt;
@@ -1620,7 +1627,17 @@ export class CharacterView {
       if (Number.isFinite(under))
         rests = (under - this.root.getWorldPosition(footing).y) / this.root.scale.y;
     }
-    this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt, authored, rests);
+    // A blow stands its feet on the ground itself: settled as well, the one worked against the other.
+    const stands = this.blows?.active && !airborne ? this.blows.legWeight : 0;
+    this.contact?.update(
+      this.model,
+      !airborne && !onBody,
+      this.groundAt,
+      dt,
+      authored,
+      rests,
+      stands,
+    );
     if (this.clear && this.bodiesNear)
       this.clear.update(dt, input.action === 'DEFEATED', this.model, this.bodiesNear());
     this.lies?.update(

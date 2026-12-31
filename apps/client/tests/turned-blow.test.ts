@@ -17,9 +17,17 @@ const FPS = 60;
 const D = Math.PI / 180;
 /** The feet are never further from one another than this (m). */
 const APART = 0.97;
-/** As it lands one foot stands at least this far towards whom it strikes (m) ... */
-const TOWARDS = 0.25;
-/** ... and neither further than this to the side of that (m): a leg out there is the splits. */
+/**
+ * As it lands one foot is at least this far ahead of the hips, towards whom it strikes (m): ankle from hip
+ * joint, so that the whole boot is ahead of the belt and reads as a step. (It was 0.25, with the hips left
+ * behind over the back leg. They go in with the blow now, and take half of that up.) ...
+ */
+const TOWARDS = 0.16;
+/** ... and on its way there it never comes back by more than this (m): that read as a step away. */
+const BACK = 0.01;
+/** Drawn back: from here on the blow is on its way (phase of the swing). */
+const COMES = 0.45;
+/** Neither is further than this to the side of that (m): a leg out there is the splits. */
 const ASIDE = 0.4;
 /** No foot is further than this from under the hips (m). */
 const REACHES = 0.62;
@@ -49,7 +57,8 @@ async function turned(blow: typeof FIRST, gap: number, by: number) {
   const { root } = view;
   view.swingAim = () => ({ distance: 1.3, bearing: wrapAngle(to - root.rotation.y), after: 0 });
   const starts = [0.5, 0.5 + gap];
-  const worst = { apart: 0, reaches: 0, towards: Number.NaN, aside: 0 };
+  const worst = { apart: 0, reaches: 0, towards: Number.NaN, aside: 0, back: 0 };
+  let furthest = -Infinity;
   const place = (name: string) =>
     view.body.getObjectByName(name)!.getWorldPosition(new Vector3()).setY(0);
   for (let f = 0; f < (starts[1]! + 0.8) * FPS; f++) {
@@ -79,8 +88,14 @@ async function turned(blow: typeof FIRST, gap: number, by: number) {
     const hips = place('Hips');
     worst.apart = Math.max(worst.apart, feet[0]!.distanceTo(feet[1]!));
     worst.reaches = Math.max(worst.reaches, ...feet.map((p) => p.distanceTo(hips)));
-    if (Number.isNaN(worst.towards) && (view.swing?.phase ?? 9) >= 1) {
-      const way = new Vector3(-Math.sin(to), 0, -Math.cos(to));
+    const phase = view.swing?.phase ?? 9;
+    const way = new Vector3(-Math.sin(to), 0, -Math.cos(to));
+    if (Number.isNaN(worst.towards) && phase >= COMES) {
+      const ahead = Math.max(...feet.map((p) => p.dot(way)));
+      worst.back = Math.max(worst.back, furthest - ahead);
+      furthest = Math.max(furthest, ahead);
+    }
+    if (Number.isNaN(worst.towards) && phase >= 1) {
       worst.towards = Math.max(...feet.map((p) => p.sub(hips).dot(way)));
       worst.aside = Math.max(...feet.map((p) => Math.abs(p.x * way.z - p.z * way.x)));
     }
@@ -95,10 +110,11 @@ for (const [from, gap] of [
 ] as const)
   describe.each(BLOWS)(`from ${from}, a $motion`, (blow) => {
     it.each(ANGLES)('%i degrees round steps there', async (by) => {
-      const { apart, reaches, towards, aside } = await turned(blow, gap, by);
+      const { apart, reaches, towards, aside, back } = await turned(blow, gap, by);
       expect(apart, 'foot from foot').toBeLessThan(APART);
       expect(reaches, 'a foot from the hips').toBeLessThan(REACHES);
       expect(towards, 'the foot ahead').toBeGreaterThan(TOWARDS);
+      expect(back, 'the foot ahead goes back').toBeLessThan(BACK);
       expect(aside, 'a foot off to the side').toBeLessThan(ASIDE);
     });
   });

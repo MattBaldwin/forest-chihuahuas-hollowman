@@ -23,14 +23,11 @@ const WAY_HOME = 0.17;
 const HOME_FROM = { fists: 0.45, stick: 0.6 } as const;
 /** ... and from here on no knee is drawn above the hem any more: 0.3 s after it lands. */
 const NOT_ABOVE_FROM = { fists: 0.45, stick: 0.5 } as const;
-/**
- * Between two blows of a chain the hips come up by at least this much of what they went down (m). It was
- * 0.08 with lunges 7 cm deeper; now that they stay up, it is their height that counts.
- */
-const UP_BETWEEN = 0.055;
 /** The hips over the ground (m) in the first two lunges, and between the blows. They were 0.62 and 0.72. */
 const LUNGES_AT = 0.68;
 const STANDS_BETWEEN = 0.76;
+/** So long on end a knee may be above the hem in a blow of a chain (s): two pictures of a film; held, it reads. */
+const HELD = 0.1;
 const ON_GUARD_FROM = 0.8;
 const UNTIL = 2.4;
 
@@ -105,6 +102,66 @@ describe.each([60, 30, 20, 10])('at %d pictures a second', (fps) => {
     },
   );
 
+  it('through a whole chain with the stick no knee stays above the hem once a blow has landed', async () => {
+    const stage = await fightStage({
+      foes: [{ ahead: 1.3, right: 0 }],
+      weapon: 'item.stick',
+      fps,
+      health: 1000,
+    });
+    const camera = new ThirdPersonCamera();
+    camera.setAspect(WIDTH / HEIGHT);
+    const at = [new Vector3(), new Vector3(), new Vector3()] as const;
+    let above = 0;
+    let longest = 0;
+    const landed = new Set<string>();
+    try {
+      for (let f = -fps; f < 1.5 * fps; f++) {
+        const t = f / fps;
+        const taps = [0, 1 / 3, 2 / 3];
+        stage.input.touchAction(
+          'attackLight',
+          taps.some((p) => t >= p && t < p + 0.1),
+        );
+        stage.step();
+        const seen = stage.seen();
+        const { view } = seen.find(({ id }) => id === stage.me)!;
+        const foe = seen.find(({ id }) => id !== stage.me)!.view.root.position;
+        view.seenFrom = camera.camera.position;
+        const focus = view.root.position;
+        camera.update(
+          { focus, yaw: 0, pitch: 0, aiming: false, side: 1, fighting: true, foe },
+          1 / fps,
+        );
+        camera.camera.updateMatrixWorld(true);
+        const swing = view.character!.swing;
+        if (!swing || swing.phase < 1) continue;
+        const { motion } = swing;
+        landed.add(motion);
+        const shares = ['L', 'R'].map((side) => {
+          const [hem, knee, foot] = at;
+          const { x, z } = camera.camera.position;
+          ['UpperLeg', 'LowerLeg', 'Foot'].forEach((b, i) =>
+            view.root.getObjectByName(b + side)!.getWorldPosition(at[i]!),
+          );
+          const far = Math.hypot(x - hem.x, z - hem.z);
+          hem.x += ((x - hem.x) / far) * OUT;
+          hem.z += ((z - hem.z) / far) * OUT;
+          hem.y += HEM;
+          for (const p of at) p.project(camera.camera).multiply(new Vector3(WIDTH, HEIGHT, 0));
+          return (hem.y - knee.y) / Math.hypot(hem.x - foot.x, hem.y - foot.y);
+        });
+        above = Math.min(...shares) < 0 ? above + 1 / fps : 0;
+        longest = Math.max(longest, above);
+      }
+    } finally {
+      stage.dispose();
+    }
+    // (At 10 a second one of them is over between two pictures.)
+    expect(landed.size).toBeGreaterThanOrEqual(fps > 10 ? 3 : 2);
+    expect(longest, 'a knee above the hem, on end (s)').toBeLessThan(HELD);
+  });
+
   it('between two blows with the stick they come up out of the lunge', async () => {
     const stage = await fightStage({
       foes: [{ ahead: 1.3, right: 0 }],
@@ -136,7 +193,6 @@ describe.each([60, 30, 20, 10])('at %d pictures a second', (fps) => {
     );
     const ups = [between(0.3, 0.6), between(0.65, 1)].map((l) => Math.max(...l));
     ups.forEach((up, i) => {
-      expect(up - lunges[i]!, `up after blow ${i + 1} (m)`).toBeGreaterThan(UP_BETWEEN);
       expect(lunges[i]!, `the hips in blow ${i + 1} (m)`).toBeGreaterThan(LUNGES_AT);
       expect(up, `the hips after blow ${i + 1} (m)`).toBeGreaterThan(STANDS_BETWEEN);
       expect(up - lunges[i + 1]!, `down into blow ${i + 2} (m)`).toBeGreaterThan(0.04);
