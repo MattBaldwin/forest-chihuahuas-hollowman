@@ -42,8 +42,11 @@ export const follow: AiState = {
         v.attackersOf(b.eid).includes(watch) ||
         Math.hypot(watchAt.x - lead.x, watchAt.z - lead.z) <= 2 * f.tactic.standOff);
     if (watchAt && closing) {
-      let spot = standOffFrom(b, v, me, watchAt);
-      // Holding a foe it taunts, it keeps near its owner: it draws the foe to them, not away.
+      // Holding a foe it taunts, it holds on its owner's side of it, off the line between them (out
+      // of their swing): the foe it draws comes to its owner. On its own side it backed away from
+      // them, the foe after it, and its owner walked after both until the taunt ran out.
+      let spot = f.tactic.taunt ? beside(b, v, me, watchAt, lead) : standOffFrom(b, v, me, watchAt);
+      // And it keeps near its owner: it draws the foe to them, not away.
       const keep = f.tactic.taunt ? f.tactic.taunt.defendsBeyond - 1 : Number.POSITIVE_INFINITY;
       const out = Math.hypot(spot.x - lead.x, spot.z - lead.z);
       if (out > keep) {
@@ -281,6 +284,37 @@ function free(
     return true;
   }
   return false;
+}
+
+/** How far off the line from a foe to its owner a taunter holds it, radians (50 degrees). */
+const BESIDE = (50 * Math.PI) / 180;
+
+/**
+ * Where a taunter holds `foe` (#465): `standOff` from it, towards its owner but `BESIDE` off the
+ * line between them, on the side it is already on; never on the fire's stones.
+ */
+function beside(
+  b: Brain,
+  v: AiView,
+  me: { x: number; z: number },
+  foe: { x: number; z: number },
+  lead: { x: number; z: number },
+): { x: number; z: number } {
+  const d = b.follow!.tactic.standOff;
+  const tx = lead.x - foe.x;
+  const tz = lead.z - foe.z;
+  const len = Math.hypot(tx, tz);
+  if (len < 1e-3) return standOffFrom(b, v, me, foe);
+  const ux = tx / len;
+  const uz = tz / len;
+  // Which side of the line it is on: it holds on that one, so it need not cross the line.
+  const side = ux * (me.z - foe.z) - uz * (me.x - foe.x) >= 0 ? 1 : -1;
+  const a = BESIDE * side;
+  const c = Math.cos(a);
+  const sn = Math.sin(a);
+  const dx = ux * c - uz * sn;
+  const dz = ux * sn + uz * c;
+  return offFire({ x: foe.x + dx * d, z: foe.z + dz * d }, b, v);
 }
 
 /**

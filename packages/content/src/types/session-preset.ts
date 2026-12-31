@@ -40,9 +40,11 @@ export const CrewTactic = z.object({
    * It supports, its owner leads (#465): it goes in only once its owner has struck the foe or been
    * struck by it, the foe strikes its owner or it (a taunting one: see `taunt`), or the foe has
    * stood within `standOff` of its owner, going for them, this many seconds. Until then it stands off, `standOff` metres from the foe, facing it.
-   * 0: it goes in at once.
+   * 0: it goes in at once. The owner's blow or a blow on them lets it go at once anyway, so this
+   * is only for an owner who does nothing: long enough for one who plays like a person to strike
+   * first (their walk-up and first swing took longer than 1.5 s).
    */
-  holdBackSeconds: z.number().min(0).max(10).default(1.5),
+  holdBackSeconds: z.number().min(0).max(10).default(3),
   /** How far from a foe it holds back, metres; and how near its owner a foe starts the clock. */
   standOff: z.number().min(1).max(6).default(2.5),
 });
@@ -217,9 +219,11 @@ export const ChihuahuaEncounters = z.object({
           placeBackSeconds: z.number().positive().max(60).default(6),
           /**
            * A crew member's blows do this share of the same chihuahua's wild ones (#465: the crew
-           * supports, its owner finishes). Agent's choice for the balance pass.
+           * supports, its owner finishes). Tuned against an owner who plays like a person (a pause
+           * before the first swing and between swings, a miss in four): 30 to 50 % of the damage,
+           * day and night, aiming at 40 (crew-keeps-pace test). Agent's choice for the balance pass.
            */
-          damageShare: z.number().min(0.1).max(2).default(0.9),
+          damageShare: z.number().min(0.1).max(2).default(0.38),
           /**
            * A foe after a crew member whose owner is within this of it, metres, goes for the owner
            * instead (#465: the owner is in the fight first); a taunt still wins. 0: never.

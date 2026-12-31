@@ -230,15 +230,23 @@ describe('fighting beside its owner (#465)', () => {
     const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 4 }, Math.PI);
     let bit = false;
     let faced = false;
+    // The first blow on its owner, in ticks from the foe's coming: that lets the crew go.
+    let struck = -1;
+    const from = r.sim.tick;
     r.run(ticks(seconds + 2), () => {
-      for (const e of r.events.splice(0))
-        if (e.type === 'ENTITY_DAMAGED' && e.entityId === h && e.sourceId === m!.eid) bit = true;
+      for (const e of r.events.splice(0)) {
+        if (e.type !== 'ENTITY_DAMAGED') continue;
+        if (e.entityId === owner && e.sourceId === h && struck < 0) struck = r.sim.tick - from;
+        if (e.entityId === h && e.sourceId === m!.eid && struck < 0) bit = true;
+      }
       const ai = r.sim.getAi(m!.eid);
       if (ai?.state === 'FOLLOW' && r.after(h) === m!.eid && r.apart(h, m!.eid) < 4) faced = true;
     });
-    // Its owner never swung and stood beside it: it held the foe, without a bite.
+    // Its owner never swung and stood beside it: it held the foe, without a bite, until the foe
+    // struck its owner, which it could only do once the taunt had run out.
     expect(bit).toBe(false);
     expect(faced).toBe(true);
+    if (struck >= 0) expect(struck).toBeGreaterThan(ticks(seconds));
     expect(r.after(h)).toBe(owner);
   });
 
