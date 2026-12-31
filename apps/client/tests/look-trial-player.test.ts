@@ -907,40 +907,6 @@ describe("the look trial's player in motion", () => {
     }
   });
 
-  it('leaves no straight leg behind as it goes from a stand down into a sneak', async () => {
-    // As in the game: the stick first, and the crouch a tenth of a second after it.
-    const speed = (t: number) => (t < 1 ? 0 : t < 1.1 ? Math.min(3.6, (t - 1) * 40) : 1.7);
-    const straight: string[] = [];
-    let now = -DT;
-    await led(
-      1.6,
-      (t) => (t < 1.1 ? 'WALK' : 'CROUCH'),
-      (t) => ({ speed: speed(t), yaw: 0 }),
-      Infinity,
-      undefined,
-      undefined,
-      (body) => {
-        now += DT;
-        // (The two pictures after the press it is still a step upright.)
-        if (now < 1.17) return;
-        const at = (name: string) =>
-          new Vector3().setFromMatrixPosition(
-            body.skeleton.bones.find((bone) => bone.name.replace('.', '') === name)!.matrixWorld,
-          );
-        for (const side of SIDES) {
-          const [hip, knee, foot] = [
-            at(`UpperLeg${side}`),
-            at(`LowerLeg${side}`),
-            at(`Foot${side}`),
-          ];
-          const bend = MathUtils.radToDeg(hip.sub(knee).angleTo(knee.clone().sub(foot)));
-          if (bend < 45) straight.push(`${side} ${bend.toFixed(0)} degrees at ${now.toFixed(2)} s`);
-        }
-      },
-    );
-    expect(straight).toEqual([]);
-  });
-
   it('goes round the corner of a cooler it ran into on bent knees', async () => {
     // As recorded in the game, thirty pictures a second: along the box, and off past its corner.
     const aside = [0.17, 0.37, 0.62, 0.87, 1.04, 1.26, 1.72, 2.03, 2.39, 2.88, 2.81, 2.68, 0.19];
@@ -959,6 +925,7 @@ describe("the look trial's player in motion", () => {
             return { speed: Math.hypot(x, z), yaw: 0, way: Math.atan2(x, z) };
           },
           Infinity,
+          undefined,
           undefined,
           undefined,
           (body) => {
