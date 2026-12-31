@@ -184,6 +184,42 @@ describe('fighting beside its owner (#465)', () => {
     expect(not.member).toBe(0);
   });
 
+  it('a foe after a member goes for its owner instead while the owner is near it; a taunt still wins (above)', () => {
+    // A striker (no taunt), and the foe beside it, on the far side from its owner.
+    const fight = (within: number) => {
+      const content = loadGameContent();
+      for (const p of content.all(SessionPresetType))
+        (
+          p.chihuahuaEncounters.crew.inWorld as { foesPreferOwnerWithin: number }
+        ).foesPreferOwnerWithin = within;
+      const r = room({ a: ['chihuahua.mohawk'] }, { content });
+      r.run(ticks(2));
+      const [m] = r.sim.crewBodies();
+      const owner = r.sim.playerEntity('a')!;
+      const at = r.sim.snapshot().entities[m!.eid]!.transform;
+      const o = r.sim.snapshot().entities[owner]!.transform;
+      const away = Math.atan2(at.z - o.z, at.x - o.x);
+      const h = r.sim.spawnEnemy(
+        'enemy.hollowed',
+        { x: at.x + Math.cos(away) * 1.5, z: at.z + Math.sin(away) * 1.5 },
+        0,
+      );
+      const went = { owner: 0, member: 0 };
+      r.run(ticks(4), () => {
+        if (r.apart(h, owner) > within + 1) return;
+        if (r.after(h) === owner) went.owner++;
+        if (r.after(h) === m!.eid) went.member++;
+      });
+      return went;
+    };
+    const near = fight(8);
+    expect(near.owner).toBeGreaterThan(0);
+    // At most until it next looks round (a perception tick) after taking the member on.
+    expect(near.member).toBeLessThanOrEqual(DEFAULT_AI.perceptionEveryTicks);
+    const never = fight(0);
+    expect(never.member).toBeGreaterThan(0);
+  });
+
   it('SCOUT: shows its owner, and only its owner, every foe it is alert to, and tells the rest of the crew', () => {
     const shown = (reveal: boolean) => {
       const content = tuned((roles) => {

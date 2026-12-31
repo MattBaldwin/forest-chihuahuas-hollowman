@@ -212,6 +212,11 @@ export const ChihuahuaEncounters = z.object({
            */
           damageShare: z.number().min(0.1).max(2).default(1),
           /**
+           * A foe after a crew member whose owner is within this of it, metres, goes for the owner
+           * instead (#465: the owner is in the fight first); a taunt still wins. 0: never.
+           */
+          foesPreferOwnerWithin: z.number().min(0).max(30).default(8),
+          /**
            * How each role fights (#465): its tactic as data, never a content-ID case. Every
            * value is agent's choice for the balance pass.
            */
