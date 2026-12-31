@@ -38,6 +38,11 @@ export interface GameSessionOptions {
 
 /** How long to wait for an exact MOTION before asking again (ms). */
 const RESYNC_RETRY_MS = 1000;
+/**
+ * The longest single player's world waits for the game to be shown (#353): should "shown" never
+ * come (an error, a tab put away while loading), the world starts in the end.
+ */
+export const WORLD_WAIT_MAX_MS = 60_000;
 
 /**
  * One connected game, whatever the transport: feeds snapshots into the entity mirror and the
@@ -74,6 +79,14 @@ export class GameSession {
   private readonly pace = new InputPace();
   /** Single player is paused (the inventory is open, #36): no inputs are sent or predicted. */
   private pausedNow = false;
+  /**
+   * Single player's world waits at tick 0 until the game is shown (#353): no blow, no clock, no
+   * fire burning down behind the loading screen. Separate from `pausedNow` (the bag, the menu,
+   * the page away, #406), which it never lifts or is lifted by: the authority holds while either
+   * does. The picture is drawn as usual meanwhile.
+   */
+  private worldWaiting = false;
+  private worldWaitTimer: ReturnType<typeof setTimeout> | null = null;
   /** The local player's latest equipment and stats, mirrored into prediction (#39). */
   private ownEquipment: { equipment: EquipmentState; stats: CharacterStatsState } | null = null;
 
@@ -107,6 +120,12 @@ export class GameSession {
     this.welcomeMessage = welcome;
     bindIntentSink(this.transport);
     bindSessionControls({ setPaused: (paused) => this.setPaused(paused) });
+    // The world waits until the game is shown (#353); the local host starts so (`startHeld`).
+    if (welcome.mode === 'SINGLE_PLAYER' && this.transport.setPaused) {
+      this.worldWaiting = true;
+      this.transport.setPaused(true);
+      this.worldWaitTimer = setTimeout(() => this.worldShown(), WORLD_WAIT_MAX_MS);
+    }
     // Single player stops while the page is in the background (#406).
     if (welcome.mode === 'SINGLE_PLAYER' && typeof document !== 'undefined') {
       this.unsubscribe.push(pauseInBackground());
@@ -161,6 +180,25 @@ export class GameSession {
     return this.pausedNow;
   }
 
+  /** Whether single player's world still waits for the game to be shown (#353). */
+  get worldWaitsForShown(): boolean {
+    return this.worldWaiting;
+  }
+
+  /**
+   * The game is shown and takes input (#353): the world starts. Its first step is one tick,
+   * however long loading took (the host times afresh on resuming, and so does the clock here).
+   */
+  worldShown(): void {
+    if (!this.worldWaiting) return;
+    this.worldWaiting = false;
+    if (this.worldWaitTimer !== null) clearTimeout(this.worldWaitTimer);
+    this.worldWaitTimer = null;
+    if (this.pausedNow) return;
+    this.transport.setPaused?.(false);
+    this.clock.reset();
+  }
+
   /**
    * Pause or resume the game (#36). Only single player pauses: in multiplayer the world never
    * stops for one player, so this does nothing and returns false. While paused the authority
@@ -172,8 +210,11 @@ export class GameSession {
     if (this.welcomeMessage?.mode !== 'SINGLE_PLAYER' || !this.transport.setPaused) return false;
     if (this.pausedNow === paused) return paused;
     this.pausedNow = paused;
-    this.transport.setPaused(paused);
-    if (!paused) this.clock.reset();
+    // While the world waits for the game to be shown it stays held either way (#353).
+    if (!this.worldWaiting) {
+      this.transport.setPaused(paused);
+      if (!paused) this.clock.reset();
+    }
     return paused;
   }
 
@@ -182,7 +223,7 @@ export class GameSession {
    * While reconnecting, the player's character stands idle on the server, so it does here too.
    */
   sendInput(command: InputCommand): void {
-    if (this.reconnectingNow || this.pausedNow) return;
+    if (this.reconnectingNow || this.pausedNow || this.worldWaiting) return;
     this.reconcilePending();
     this.prediction?.predict(command);
     this.transport.sendInput(this.inputs.push(command));
@@ -239,6 +280,9 @@ export class GameSession {
     bindIntentSink(null);
     bindSessionControls(null);
     this.pausedNow = false;
+    this.worldWaiting = false;
+    if (this.worldWaitTimer !== null) clearTimeout(this.worldWaitTimer);
+    this.worldWaitTimer = null;
     resetGameState();
     resetComms();
     this.mirror.clear();
