@@ -277,7 +277,7 @@ for (let i = -settle; i < total; i++) {
   if (env.MOVE && env.STOP && i === Math.round(Number(env.STOP) * FPS)) await touch(cdp, 1, null);
   if (env.LETGO && i === Math.round(Number(env.LETGO) * FPS)) await touch(cdp, 1, null);
   if (env.SIDE && i === -settle) {
-    const back = Number(env.SIDE) > 1 ? Number(env.SIDE) : 3.2;
+    const back = Math.abs(Number(env.SIDE)) > 1 ? Number(env.SIDE) : 3.2;
     // Midway between the two, wherever the target stands; a lunge or a push moves either way.
     const mid = Number(env.MID ?? Number(env.AHEAD ?? 1.6) / 2);
     await page.evaluate(
