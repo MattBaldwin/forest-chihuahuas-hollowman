@@ -95,3 +95,46 @@ describe.each(BODY_FRAMES)('a %s body on guard with bare fists', (frame) => {
     });
   });
 });
+
+// Somebody goes round the player, or the view does, and not evenly: from one guard into the other
+// each boot steps over once, not to and fro.
+it.each(BODY_FRAMES)(
+  'a %s body changes its guard once as it is turned past it',
+  async (bodyFrame) => {
+    const stage = await fightStage({
+      foes: [{ ahead: 1.3, right: 0 }],
+      weapon: null,
+      fps: FPS,
+      assist: true,
+      health: 1000,
+      appearance: { ...DEFAULT_APPEARANCE, bodyFrame },
+    });
+    const eye = new Vector3();
+    const were = [new Vector3(), new Vector3()];
+    const at = new Vector3();
+    const steps = [0, 0];
+    const moves = [false, false];
+    // (A guard is kept for two and a half seconds after a blow.)
+    const [starts, lasts] = [44, 40];
+    for (let f = -FPS; f < starts + lasts + 10; f++) {
+      stage.input.touchAction('attackLight', f >= 12 && f < 14);
+      stage.step();
+      const { view } = stage.seen().find((s) => s.id === stage.me)!;
+      const { root } = view;
+      // To the edge between the two, there swaying by 3 to either side, and past it.
+      const goes = f < starts ? 34 : f < starts + lasts ? 52 + 3 * Math.sin((f - starts) / 3) : 62;
+      const round = (goes * Math.PI) / 180;
+      eye.set(Math.sin(round), 0, Math.cos(round)).multiplyScalar(4).add(root.position);
+      view.seenFrom = eye;
+      for (const [i, side] of (['L', 'R'] as const).entries()) {
+        root.getObjectByName(`Foot${side}`)!.getWorldPosition(at).setY(0);
+        const went = at.distanceTo(were[i]!) > 0.02;
+        if (f >= starts && went && !moves[i]) steps[i]!++;
+        moves[i] = went;
+        were[i]!.copy(at);
+      }
+    }
+    stage.dispose();
+    expect(steps, 'steps of the left and the right boot').toEqual([1, 1]);
+  },
+);
