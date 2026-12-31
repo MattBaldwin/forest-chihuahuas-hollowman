@@ -153,5 +153,34 @@ describe('the three forms (#397)', () => {
       expect(out.kind).toBe('side');
       if (out.kind === 'side') expect(out.noDistance).toBe(true);
     });
+
+    it(`${name}: the spot above taken, the disc beside its dot and level with it, not under`, () => {
+      // A card right over the thing (26: the crate under the guide card).
+      const at = { x: p.width / 2 - 40, y: p.height / 2 };
+      const over: Box = { left: 0, right: p.width, top: at.y - 240, bottom: at.y - 70 };
+      const f = chooseForm(
+        input(p, at, { cards: [...hud(p).cards, over], label: { w: 100, h: 22 } }),
+      );
+      expect(f.kind).toBe('pin');
+      if (f.kind !== 'pin') return;
+      expect(['right', 'left']).toContain(f.spot);
+      expect(f.disc.y).toBe(f.dot.y);
+      // The label outward of the disc, level with it.
+      const outward = f.spot === 'right' ? f.label.left >= f.disc.x : f.label.right <= f.disc.x;
+      expect(outward).toBe(true);
+      expect(Math.abs((f.label.top + f.label.bottom) / 2 - f.disc.y)).toBeLessThan(1);
+    });
+
+    it(`${name}: in the side form the label is always on the inner side, level with the disc`, () => {
+      for (const y of [p.height * 0.2, p.height * 0.5, p.height * 0.8])
+        for (const x of [-200, p.width + 200]) {
+          const f = chooseForm(input(p, { x, y }));
+          expect(f.kind).toBe('side');
+          if (f.kind !== 'side') continue;
+          const inner = f.edge === 'right' ? f.label.right <= f.disc.x : f.label.left >= f.disc.x;
+          expect(inner).toBe(true);
+          expect(Math.abs((f.label.top + f.label.bottom) / 2 - f.disc.y)).toBeLessThan(1);
+        }
+    });
   }
 });

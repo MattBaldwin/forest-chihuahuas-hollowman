@@ -163,10 +163,11 @@ export function pinForm(i: FormInput): Extract<Form, { kind: 'pin' }> | null {
     const top = disc.y - r - LABEL_GAP - i.label.h;
     tries.push({ kind: 'pin', spot: 'above', disc, dot, label: labelAt(i, disc.x, top) });
   }
-  // Beside: the disc's rim `STEM_MAX` from the dot at most, a little up, the label outward of it.
-  const along = (STEM_MAX * 0.8 + r) / Math.SQRT2;
+  // Beside, level with the dot (#397, the supervisor: never a disc hanging under its dot when a
+  // side fits): the disc's rim `STEM_MAX * 0.8` from the dot, the label outward of it.
+  const along = STEM_MAX * 0.8 + r;
   for (const dir of [1, -1] as const) {
-    const disc = { x: dot.x + dir * along, y: dot.y - along };
+    const disc = { x: dot.x + dir * along, y: dot.y };
     const mid = disc.y - i.label.h / 2;
     const left = dir > 0 ? disc.x + r + LABEL_GAP : disc.x - r - LABEL_GAP - i.label.w;
     tries.push({
@@ -208,14 +209,12 @@ export function sideForm(i: FormInput, noDistance = false): Extract<Form, { kind
     const tilt = Math.max(-SIDE_ARROW_TILT, Math.min(SIDE_ARROW_TILT, a));
     return out > 0 ? tilt : Math.PI - tilt;
   };
-  // The label under the disc, then inward of it, then above it.
+  // The label always on the inner side, level with the disc (#397, the supervisor: the arrow
+  // points outward, so nothing of the label is ever in its way).
   const labels = (d: Point): Box[] => {
-    const below = labelAt(i, d.x, d.y + r + LABEL_GAP);
     const top = d.y - i.label.h / 2;
     const innerLeft = out > 0 ? d.x - r - LABEL_GAP - i.label.w : d.x + r + LABEL_GAP;
-    const inner = { left: innerLeft, right: innerLeft + i.label.w, top, bottom: top + i.label.h };
-    const above = labelAt(i, d.x, d.y - r - LABEL_GAP - i.label.h);
-    return [below, inner, above];
+    return [{ left: innerLeft, right: innerLeft + i.label.w, top, bottom: top + i.label.h }];
   };
   for (let inward = 0; inward <= inwardMax; inward += 8) {
     const x = edge === 'right' ? f.right - SIDE_IN - inward : f.left + SIDE_IN + inward;
@@ -230,7 +229,7 @@ export function sideForm(i: FormInput, noDistance = false): Extract<Form, { kind
       }
     }
   }
-  // Nothing clear anywhere on that side: at its true height, the label under it all the same.
+  // Nothing clear anywhere on that side: at its true height, the label inward all the same.
   const d = { x: edge === 'right' ? f.right - SIDE_IN : f.left + SIDE_IN, y: wantY };
   return { kind: 'side', edge, disc: d, label: labels(d)[0]!, angle: angleTo(d), noDistance };
 }
