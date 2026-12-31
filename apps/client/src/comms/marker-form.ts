@@ -50,6 +50,16 @@ export const SIDE_IN = 30;
 export const SIDE_INWARD_MAX = 0.42;
 /** A side arrow points at most this far (radians) off straight out of its side. */
 export const SIDE_ARROW_TILT = Math.PI / 3;
+/**
+ * A side disc's arrow head: its middle this share of the disc's half size out from the disc's
+ * middle (24 px at a 19 px disc; its point reaches 32 px), and this share across, each way
+ * (10 px). Kept off the controls with the disc (#397 and playable 13, the supervisor: at night
+ * the CAMP FIRE arrow's point lay on CROUCH).
+ */
+export const SIDE_ARROW_AT = 24 / 19;
+export const SIDE_ARROW_HALF = 10 / 19;
+/** The ring round a disc (its glow) past its rim, as a share of the disc's half size (6 px). */
+export const SIDE_RING = 6 / 19;
 
 export interface FormInput {
   width: number;
@@ -152,6 +162,11 @@ function clear(i: FormInput, parts: readonly Box[]): boolean {
       p.bottom <= f.bottom &&
       !keep.some((k) => hits(grow(p, CLEAR_GAP), k)),
   );
+}
+
+/** Whether none of `parts` touches a control (no frame margin, no gap: they are drawn sizes). */
+function offControls(i: FormInput, parts: readonly Box[]): boolean {
+  return parts.every((p) => !i.controls.some((k) => hits(p, k)));
 }
 
 /** A label box centred on `x`, slid to stay whole inside the frame's margin. */
@@ -275,9 +290,17 @@ export function sideForm(i: FormInput, noDistance = false): Extract<Form, { kind
       for (const y of s === 0 ? [wantY] : [wantY + s, wantY - s]) {
         if (y < lo || y > hi) continue;
         const d = { x, y };
+        const angle = angleTo(d);
+        // The arrow's head and the ring round the disc stay off every control as well.
+        const head = {
+          x: d.x + Math.cos(angle) * r * SIDE_ARROW_AT,
+          y: d.y + Math.sin(angle) * r * SIDE_ARROW_AT,
+        };
+        if (!offControls(i, [discBox(head, r * SIDE_ARROW_HALF), discBox(d, r * (1 + SIDE_RING))]))
+          continue;
         for (const label of labels(d))
           if (clear(i, [discBox(d, r), label]))
-            return { kind: 'side', edge, disc: d, label, angle: angleTo(d), noDistance };
+            return { kind: 'side', edge, disc: d, label, angle, noDistance };
       }
     }
   }
