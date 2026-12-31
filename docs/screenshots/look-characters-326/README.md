@@ -74,6 +74,7 @@
 - **Sliding along wood**, pressed against the log or, in `turn-*` from 2.2 to 2.9 s, against the woodpile, the player takes small, low steps. The stick is still pushed until 2.8 s and the body really moves there, so legs that stood still would skate.
 - **In `walk-*` the stride is widest at about 2.3 to 2.6 s.** The player walks on at a steady pace there and does not stop.
 - **The canvas of the camp chairs stays blue at night** on the side away from the flashlight. It is the forest's surface (#315), not a figure's, and not a change of a few lines here: handed back to that lane.
+- **The black oval under the player lying there by night** is the pool of blood (#451), not a shadow: taken away one at a time, the oval stays without the contact shadow and is gone without the blood. It takes the ground to about a third of its brightness; the contact shadow alone takes 8 %.
 - **The LIGHT button stays gold while the player lies there,** though the light is out. That is the HUD's (#397) and passed on.
 - **Round the corner of a box** a leg the run left behind can trail straight for about 0.2 s: in one of eight test starts, not in `run-*`.
 - **Known, and not worked on in this round:** the waddle of the sneak, the left elbow of the run, the movement of the hips in the walk.
