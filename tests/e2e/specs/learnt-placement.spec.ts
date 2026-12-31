@@ -6,7 +6,7 @@ import { acceptContentWarning } from '../support/players';
  * #296 round 11 review: "New recipes / In Crafting" covered the pack button upright and sat on the
  * player's head sideways, touching the crosshair. It has a place of its own now: for every frame it
  * shows, it overlaps no drawn button, card, downed row, name tag, crosshair or the player, in
- * both orientations, with an item in reach and with a teammate down.
+ * both orientations, with an item in reach and with a teammate down (named by REVIVE).
  */
 
 test.beforeEach(() => resetDiagnostics());
@@ -59,7 +59,7 @@ async function learntFrames(page: Page) {
                 '[data-touch-button], [data-testid="touch-stick"], [data-keep-clear], ' +
                   '[data-testid="downed-stack"], [data-testid="interact-prompt"], ' +
                   '[data-testid="reticle"], [data-testid="open-inventory"], [data-testid="menu"], ' +
-                  '[data-testid="xp-bar"], [data-testid="vitals"]',
+                  '[data-testid="xp-bar"], [data-testid="vitals"], [data-testid="touch-revive-name"]',
               ),
             )
               .filter((o) => {
@@ -132,11 +132,9 @@ for (const [name, device] of [
       });
       await page.waitForTimeout(300);
       await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-shown', 'false');
-      // With a name tag up (#397: the note kept off the tag's svg, which covers the whole screen,
-      // so with any tag up it never showed; this spec was green only where no tag was up).
-      await expect(
-        page.locator('[data-testid="interact-tag-shape"] path:not(.carved-shadow)').first(),
-      ).toBeVisible();
+      // Since #397 rule 2 a downed teammate in reach has no tag over the body: REVIVE names them,
+      // in a pill by the button, and the note keeps off that too.
+      await expect(page.getByTestId('touch-revive-name')).toBeVisible({ timeout: 60_000 });
       const frames = await learntFrames(page);
       note(`${name}: frames ${frames.map((f) => (f.note ? 'N' : f.mounted ? 'h' : '.')).join('')}`);
       // Drawn within a few frames, and from then on, every frame until it is gone (its 2.6 s):
