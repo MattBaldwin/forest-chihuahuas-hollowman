@@ -1,5 +1,7 @@
 import {
+  CampfireType,
   ChihuahuaType,
+  EnemyType,
   SessionPresetType,
   loadGameContent,
   type ContentRegistry,
@@ -416,6 +418,43 @@ describe('following (#465)', () => {
     expect(Math.sign(a.x)).toBe(-Math.sign(b.x));
     // Just off the line, it passes on the side its leader is not.
     expect(roundLeader({ x: 0.2, z: 2 }, { x: 0.2, z: -2 }, lead, -1).x).toBeGreaterThan(1);
+  });
+
+  it('never stands in the fire: its ring of stones and a dog’s length are taken ground', () => {
+    // Content's fire and the crew's own body: nothing here is a number of the test's.
+    const ring = ON.all(CampfireType)[0]!.ringRadius;
+    const dog = ON.get(EnemyType, 'enemy.wild-chihuahua' as never)!.body.radius;
+    // Standing, nearest its centre comes to the fire's; walking round past its owner, the same.
+    let standing = Number.POSITIVE_INFINITY;
+    let passing = Number.POSITIVE_INFINITY;
+    // The owner stands just off the stones, facing each way round, so every place comes over them.
+    for (let k = 0; k < 8; k++) {
+      const r = room(
+        { a: ['chihuahua.standard', 'chihuahua.mohawk', 'chihuahua.puddle', 'chihuahua.moss'] },
+        { campfireOn: true },
+      );
+      const fire = r.sim.campfire!.state();
+      const yaw = (k * Math.PI) / 4;
+      const m = r.sim.getPlayerMotion('a')!;
+      r.sim.setPlayerMotion('a', { ...m, x: fire.x + 1.3, z: fire.z, yaw, vx: 0, vy: 0, vz: 0 });
+      r.moves.a = { moveX: 0, moveY: 0, yaw };
+      // Let them come to their places, then watch them stand there.
+      r.run(ticks(4));
+      for (let t = 0; t < ticks(2); t++) {
+        r.run(1);
+        for (const b of r.bodies('a')) {
+          const p = r.where(b.eid)!;
+          const d = Math.hypot(p.x - fire.x, p.z - fire.z);
+          const v = r.sim.snapshot().entities[b.eid]!.velocity!;
+          passing = Math.min(passing, d);
+          if (Math.hypot(v.x, v.z) < 0.05) standing = Math.min(standing, d);
+        }
+      }
+    }
+    expect(standing).toBeLessThan(Number.POSITIVE_INFINITY);
+    // Where it stands: clear of the stones by a dog's length. Going by: never on them.
+    expect(standing).toBeGreaterThanOrEqual(ring + 2 * dog);
+    expect(passing).toBeGreaterThanOrEqual(ring + dog);
   });
 
   it('left far behind, it is placed back beside its owner, behind them', () => {

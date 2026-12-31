@@ -52,6 +52,8 @@ export interface CampfireRuntime {
   state(): CampfireState;
   /** The safe zone now, or null while the fire is out. */
   zone(): FireZone | null;
+  /** The fire itself, its ring of stones (`ringRadius`), lit or not: ground nobody stands on. */
+  ring(): FireZone;
   /**
    * How many of those who fear it may strike at once at someone by it: none for a while once it is
    * out (its last seconds too), then one (#394). Null: as many as they would anywhere.
@@ -194,6 +196,7 @@ export function createCampfire(deps: CampfireDeps): CampfireRuntime {
       lit() && radius > 0
         ? { x: deps.at.x, z: deps.at.z, radius: safeRadiusFor(radius, intensity, def.safeLevel) }
         : null,
+    ring: () => ({ x: deps.at.x, z: deps.at.z, radius: def.ringRadius }),
     strikers() {
       if (def.breathSeconds <= 0) return null;
       const since = (deps.tick() - changed) * deps.dt;

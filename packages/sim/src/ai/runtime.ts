@@ -87,6 +87,8 @@ export interface AiDeps {
    * creature that `fearsFire` never paths into it, and leaves it by the shortest way out.
    */
   readonly fireZone?: () => FireZone | null;
+  /** The camp fire's ring of stones (#465: the crew keeps off it), or null with no fire. */
+  readonly fireRing?: () => FireZone | null;
   /** How many who fear the camp fire may strike at once at someone at (x, z) by it, or null (#394). */
   readonly fireStrikers?: (x: number, z: number) => number | null;
   /** The static colliders' primitives: trunks, logs, blockers, camp props (#280). */
@@ -585,6 +587,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       return { at: before, of };
     },
     keepOut: (b) => keepOut(b),
+    fireRing: () => deps.fireRing?.() ?? null,
     sheltered,
     announceDive(b, target) {
       const p = at(b.eid);

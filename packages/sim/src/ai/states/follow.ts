@@ -30,26 +30,37 @@ export const follow: AiState = {
       return 'CHASE';
     }
     const gap = Math.hypot(lead.x - me.x, lead.z - me.z);
-    const place = placeBy(lead, v.yaw(b.leader as number), f);
+    const place = offFire(placeBy(lead, v.yaw(b.leader as number), f), b, v, lead, f.slot);
     const toPlace = Math.hypot(place.x - me.x, place.z - me.z);
     const lv = v.velocity?.(b.leader as number) ?? null;
     const leadSpeed = lv ? Math.hypot(lv.x, lv.z) : 0;
     if (leadSpeed >= LEADER_MOVING) {
       // Alongside a moving leader: aim a little ahead of its place, at their speed and a catch-up.
       b.speedCap = leadSpeed + CATCH_UP * toPlace;
-      const ahead = { x: place.x + lv!.x * LEAD_SECONDS, z: place.z + lv!.z * LEAD_SECONDS };
+      const ahead = offFire(
+        { x: place.x + lv!.x * LEAD_SECONDS, z: place.z + lv!.z * LEAD_SECONDS },
+        b,
+        v,
+        lead,
+        f.slot,
+      );
       const pace = gap > f.runBeyond || b.speedCap > b.def.walkSpeed ? 'RUN' : 'WALK';
       goTo(b, roundLeader(me, ahead, lead, f.slot), pace);
       return undefined;
     }
-    const settled = toPlace <= f.radius * PLACE_SLACK;
+    // Near its place is enough, but not on the fire's stones, and not behind its leader (between
+    // them and the camera behind them, where only its ears would show).
+    const yaw = v.yaw(b.leader as number);
+    const behind = (me.x - lead.x) * Math.sin(yaw) + (me.z - lead.z) * Math.cos(yaw);
+    const onFire = offFire(me, b, v) !== me;
+    const settled = toPlace <= f.radius * PLACE_SLACK && !onFire && behind <= BEHIND_SLACK;
     if (gap <= f.radius && settled && !(b.goal && b.pace !== 'STOP')) {
       goTo(b, null, 'STOP');
       b.face = null;
       return undefined;
     }
     // On its way it goes all the way to its place, not just back inside the radius.
-    if (toPlace <= v.config.arriveDistance) {
+    if (toPlace <= v.config.arriveDistance && !onFire) {
       goTo(b, null, 'STOP');
       return undefined;
     }
@@ -57,6 +68,35 @@ export const follow: AiState = {
     return undefined;
   },
 };
+
+/**
+ * `p`, or a point off the camp fire's ring of stones (#465): the ring and a dog's length (its body
+ * twice) are taken ground, lit or not; the place goes a body's width beyond. Pushed straight out, a place could land across the fire from
+ * its leader, so it goes round the ring to the leader's side instead: `ARC_FROM_LEADER` metres round
+ * from the point nearest them, on its own side (`slot`).
+ */
+export function offFire(
+  p: { x: number; z: number },
+  b: Brain,
+  v: AiView,
+  lead?: { x: number; z: number },
+  slot = 0,
+): { x: number; z: number } {
+  const ring = v.fireRing?.() ?? null;
+  if (!ring) return p;
+  const keep = ring.radius + 2 * b.def.body.radius;
+  if (Math.hypot(p.x - ring.x, p.z - ring.z) >= keep) return p;
+  const from = lead ?? v.position(b.eid) ?? { x: ring.x + 1, z: ring.z };
+  let a = Math.atan2(from.z - ring.z, from.x - ring.x);
+  if (!lead) a = Math.atan2(p.z - ring.z, p.x - ring.x) || a;
+  if (lead) a += (slot >= 0 ? 1 : -1) * (ARC_FROM_LEADER / keep);
+  // A body's width beyond it, so the way round between two such places stays off it too.
+  const out = keep + b.def.body.radius;
+  return { x: ring.x + Math.cos(a) * out, z: ring.z + Math.sin(a) * out };
+}
+
+/** How far round the fire's ring from its leader a member's place goes, metres. */
+const ARC_FROM_LEADER = 0.8;
 
 /** How near the line to its place its leader may stand before a member goes round them, metres. */
 const CLEAR = 1;
@@ -96,6 +136,8 @@ export function roundLeader(
 
 /** How near its place a member stands still, as a share of the follow radius (0.6 m at 2.5 m). */
 const PLACE_SLACK = 0.24;
+/** How far behind its leader a member may stand still, metres (beside them, a little back). */
+const BEHIND_SLACK = 0.3;
 /** A leader slower than this, m/s, counts as standing. */
 const LEADER_MOVING = 0.3;
 /** How much faster than its leader a member goes for each metre it is off its place, per second. */
