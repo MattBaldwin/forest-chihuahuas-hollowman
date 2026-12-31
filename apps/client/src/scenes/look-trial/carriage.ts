@@ -129,7 +129,7 @@ const STEP = 0.27;
 const HALTS = 0.17;
 const STAYS = 0.2;
 /** Come to a stop, the other foot closes up as the first lands, from this far (metres); then both stay. */
-const FOLLOWS = 0.14;
+const FOLLOWS = 0.26;
 /** Unless it goes on standing: a moment later (seconds) that one closes up too, from this far. */
 const CLOSES = { after: 0.22, from: 0.1 };
 /** The body run into something, one in the air is down sooner, the lower the sooner (seconds). */
@@ -251,6 +251,7 @@ export class Carriage extends Bone {
   private stopper: Foot | null = null;
   /** For how long yet it counts as going down into a crouch or up out of it (seconds). */
   private ducks = 0;
+  private ducked = 0;
   /** For how long it has been on its way (seconds). */
   private goesFor = 0;
   /** Whether one foot alone has the body as it stops (0 or 1). */
@@ -702,15 +703,15 @@ export class Carriage extends Bone {
     dx *= cap;
     dz *= cap;
     // Down in a crouch a body comes round more slowly than on straight legs.
-    const low = MathUtils.smoothstep(
-      1 - (pivot.setFromMatrixPosition(hips.matrixWorld).y - e[13]!),
-      0.2,
-      0.34,
-    );
+    const sits = 1 - (pivot.setFromMatrixPosition(hips.matrixWorld).y - e[13]!);
+    const low = MathUtils.smoothstep(sits, 0.2, 0.34);
     this.stance.low = low;
     // (Going down or getting up its feet stand otherwise: those steps it still takes.)
+    // (By its clips alone: it sinks a little to stand as it stops, too.)
+    const ducked = MathUtils.smoothstep(sits - this.sink, 0.2, 0.34);
     this.ducks =
-      fresh || Math.abs(low - this.crouched) > 1.2 * dt ? 0.4 : Math.max(0, this.ducks - dt);
+      fresh || Math.abs(ducked - this.ducked) > 1.2 * dt ? 0.4 : Math.max(0, this.ducks - dt);
+    this.ducked = ducked;
     if (this.still <= 0 || this.ducks > 0) {
       this.rested = false;
       this.stopper = null;
@@ -910,7 +911,7 @@ export class Carriage extends Bone {
             this.scurry.on ? 0.4 : 0,
             MathUtils.smoothstep(Math.max(...feet.map((f) => Math.abs(f.yaw))), 0.4, 1),
           );
-    const deepest = 0.05 + 0.065 * Math.max(hard * (1 - jogs), this.bears);
+    const deepest = 0.05 + 0.065 * Math.max(hard * (1 - jogs), this.bears, this.rested ? 0.8 : 0);
     const sinks = Math.min(
       need,
       deepest,
@@ -1624,7 +1625,8 @@ export class Carriage extends Bone {
 
   /** How far a foot must peel for a leg `long` metres long to reach it from `hip` (radians). */
   private peeled(f: Foot, long: number): number {
-    if (f.on < 0) return 0;
+    // (Come to rest it stands flat, and the hips give: its heel popped up as it stood there.)
+    if (f.on < 0 || this.rested) return 0;
     // Over the ball, between the way it points and the way the hip has gone; one ahead of it can't.
     const own = f.heading + f.yaw;
     const gone = Math.atan2(hip.x - f.drawn.x, hip.z - f.drawn.z);
@@ -1687,7 +1689,8 @@ export class Carriage extends Bone {
     const stopped = this.still > 0 && this.still < 0.5 && !this.rested && this.ducks <= 0;
     const waits = this.still > 0.07 || stopped;
     // (As good as down is down for the one that closes up to it: after a wait it was a step too many.)
-    const lands = (f: Foot) => stopped && f.step > 0.7 * f.lasts;
+    const lands = (f: Foot) =>
+      stopped && (f.step > 0.7 * f.lasts || (f.lands && f.step > 0 && f.hung < 0.03));
     if (this.feet.some((f) => f.step >= 0 && f.extra && !lands(f))) return;
     // It goes to where the body will face once it is down.
     const lead = waits ? this.stance.comes(TURNING[0]) : 0;
@@ -1719,8 +1722,9 @@ export class Carriage extends Bone {
       const leads = f === a ? b : a;
       if (leads.on < 0 && !(leads.extra && lands(leads))) return;
       if (f.on < 0 && f.step >= 0 && f.extra) return;
-      this.rested = off(f) < FOLLOWS;
-      if (this.rested) return;
+      // (Its clip is still on its way to the stand at first, and the foot falls behind that.)
+      this.rested = off(f) < FOLLOWS && this.still > 0.1;
+      if (off(f) < FOLLOWS) return;
       this.lift(f, true);
       f.goal = this.heading;
       f.closes = true;
@@ -1729,7 +1733,7 @@ export class Carriage extends Bone {
     // (One set down ahead is short for a moment only: the body comes over it.)
     hip.setFromMatrixPosition(f.thigh.matrixWorld);
     const ahead = (f.drawn.x - hip.x) * vx + (f.drawn.z - hip.z) * vz > 0;
-    const strained = f.short > 0.05 && (waits || !ahead);
+    const strained = f.short > (this.rested ? 0.11 : 0.05) && (waits || !ahead);
     // Walking off again, the other must stand, and its clip not be about to lift it.
     const other = f === a ? b : a;
     if (!waits && (other.on < 0 || other.high > 0.035) && !(strained && f.short > 0.12)) return;

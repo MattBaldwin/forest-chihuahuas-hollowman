@@ -83,11 +83,11 @@ const CALM: readonly (readonly [string, string])[] = [
   #include <opaque_fragment>`,
   ],
   // (Not a number in the text: with it, everyone painted is one program, however bright their edge.)
-  ['* 1.000 * ltBroad', '* ltEdge * ltBroad'],
+  ['* 1.000 * ltBroad', '* ltEdge * ltTrue * ltBroad'],
   // On something small and dark the moon's edge would cover a whole shoulder: there it is a thin line.
   [
     'ltE *= ltBroad;',
-    'ltE *= ( 1.0 - ltLocks ) * ( 1.0 - ltHair * smoothstep( 0.2, 0.7, fwidth( ltE ) ) ) * ltBroad * mix( ltFine > 1.5 ? pow( ltE, 0.9 ) : 1.0, 1.0, ltDay );',
+    'ltE *= ( 1.0 - ltLocks ) * ( 1.0 - ltHair * smoothstep( 0.2, 0.7, fwidth( ltE ) ) ) * ltTrue * ltBroad * mix( ltFine > 1.5 ? pow( ltE, 0.9 ) : 1.0, 1.0, ltDay );',
   ],
   ['* edge * smoothstep( -0.35, 0.5, nl )', '* edge * ltNear * smoothstep( -0.35, 0.5, nl )'],
   [
@@ -197,7 +197,7 @@ export function paintedMaterial(
     key: 'painted',
     vertexPars: '\nvarying vec2 vPaint;\n',
     vertexMain: 'vPaint = uv;\n',
-    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform float ltEdge; uniform sampler2D ltRelief; uniform float ltFine; uniform float ltBounce; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; uniform float ltHair; float ltLocks = 0.0; vec3 ltEye;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform float ltEdge; uniform sampler2D ltRelief; uniform float ltFine; uniform float ltBounce; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltTrue = 1.0; float ltShut = 0.0; uniform float ltHair; float ltLocks = 0.0; vec3 ltEye;\n',
     // The relief is tangent space. The frame comes from the texture's own direction on screen.
     tint: /* glsl */ `
   ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
@@ -225,6 +225,10 @@ export function paintedMaterial(
     vec3 relief = texture2D( ltRelief, vPaint, - 0.5 ).xyz * 2.0 - 1.0;
     relief.xy *= ltNear;
     vec3 px = dFdx( vLtWorld ); vec3 py = dFdy( vLtWorld );
+    // Bent far, cloth is pressed together and its normals still point to its old sides: a patch that
+    // faces the camera took the light of an edge, and paled (#326).
+    vec3 ltSees = normalize( cameraPosition - vLtWorld );
+    ltTrue = 1.0 - smoothstep( 0.2, 0.5, abs( dot( normalize( cross( px, py ) ), ltSees ) ) - max( dot( ltN, ltSees ), 0.0 ) );
     vec2 ux = dFdx( vPaint ); vec2 uy = dFdy( vPaint );
     vec3 a = cross( py, ltN ); vec3 b = cross( ltN, px );
     vec3 t = a * ux.x + b * uy.x; vec3 s = a * ux.y + b * uy.y;

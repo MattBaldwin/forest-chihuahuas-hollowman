@@ -1025,7 +1025,7 @@ describe("the look trial's player in motion", () => {
             Infinity,
             () => 0,
           );
-          // (One may leave as the other lands, for that is still the same stop: a tenth of a second.)
+          // (One may leave as the other lands, for that is still the same stop: nearly down looks down.)
           let since = -1;
           let stands = false;
           let most = 0;
@@ -1033,9 +1033,9 @@ describe("the look trial's player in motion", () => {
             if (s.at < stop + 0.12) continue;
             const high = Math.max(...[0, 1].map((i) => Math.max(s.heels[i]!.y, s.feet[i]!.y)));
             if (stands) most = Math.max(most, high);
-            if (high > 0.02) since = -1;
+            if (high > 0.03) since = -1;
             else if (since < 0) since = s.at;
-            else stands ||= s.at - since > 0.1;
+            else stands ||= s.at - since > 0.07;
           }
           // (A heel comes up a little as the weight goes over to the other leg, standing at ease.)
           if (most > 0.035) again.push(`${stop.toFixed(2)} s: ${most.toFixed(3)} m`);
