@@ -187,6 +187,8 @@ export async function createTransport(
     const stamp = await trialStamp(search);
     const options = {
       seed,
+      // The world waits until the game is shown (#353): `GameSession` lets it go.
+      startHeld: true,
       ...(stamp ? { stamp } : {}),
       ...player,
       bots: spar ? 0 : soloBots(search),
