@@ -573,6 +573,7 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'stash') return spawnAtStash(sim);
   if (kind === 'clear') return spawnInTheClear(sim, world);
   if (kind === 'campfire') return spawnAtCampfire(sim);
+  if (kind === 'aside') return spawnAside(sim);
   if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
   if (kind.startsWith('enemy.')) return spawnEnemyAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
@@ -806,6 +807,21 @@ function spawnAtCampfire(sim: Sim): void {
     vy: 0,
     vz: 0,
   });
+}
+
+/** Where `?spawn=aside` stands, from the camp fire (m): past its light and what it offers. */
+const ASIDE = { x: 2.4, z: 13.8 } as const;
+
+/**
+ * `?spawn=aside`: south of the camp, looking at it (−Z). A Hollowed fights there: nearer to a burning
+ * fire it walks off, and by one that is out the fire's own tag stands in the picture (#310).
+ */
+function spawnAside(sim: Sim): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const { x, z } = sim.craftingStation;
+  const at = { x: x + ASIDE.x, z: z + ASIDE.z, yaw: 0, vx: 0, vy: 0, vz: 0 };
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, ...at });
 }
 
 /** How far from the camp stash's centre a test spawn stands (m): its edge in reach (1.6 m). */
