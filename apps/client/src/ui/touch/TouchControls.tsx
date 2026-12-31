@@ -57,6 +57,7 @@ import { UseProgress } from './UseProgress';
 import { useGameState } from '../../state/game-store';
 import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
 import { carvedDiscMask, DISC_CHISEL } from '../carved/carved-edge';
+import { FadePlaces } from '../../input/touch/fade-place';
 
 /**
  * Touch controls (#219, ADR 0050): the floating stick, drag-to-look and the context buttons.
@@ -267,6 +268,16 @@ export function TouchOverlay() {
   const wantBesideRef = useRef(wantsGatherBeside(ctx));
   wantBesideRef.current = wantsGatherBeside(ctx);
   const stickScale = settings.stickScale;
+  // A button just hidden fades where it stood, then may move (#397: BLOCK hopped above JUMP as
+  // the last enemy died). One more draw when the last fade ends, so it then takes its new place.
+  const fadePlaces = useRef(new FadePlaces());
+  const [, setFadeDone] = useState(0);
+  useEffect(() => {
+    const end = fadePlaces.current.fadeEnds(now());
+    if (end === null) return;
+    const t = window.setTimeout(() => setFadeDone((n) => n + 1), end - now() + 1);
+    return () => window.clearTimeout(t);
+  });
   const placed = useMemo(
     () => placeButtons(layout, vp, mirror, { swapped, stickScale, gatherBeside: beside }),
     [layout, vp, mirror, swapped, stickScale, beside],
@@ -491,8 +502,9 @@ export function TouchOverlay() {
         aria-hidden="true"
       />
       <div ref={knobRef} className={styles.stickKnob} aria-hidden="true" />
-      {placed.map(({ def, x, y, size, corner, secondary }) => {
+      {placed.map(({ def, x: layoutX, y: layoutY, size, corner, secondary }) => {
         const visible = buttonVisible(def, ctx);
+        const { x, y } = fadePlaces.current.place(def.id, visible, layoutX, layoutY, now());
         const use = def.id === 'interact';
         // Use carries what it will do (#296 round 3): amber with the verb and its glyph when
         // something is in reach, its quiet state when nothing is.
