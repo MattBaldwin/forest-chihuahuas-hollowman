@@ -1344,7 +1344,11 @@ export class LookTrial {
       );
     });
     yield;
-    split(outside(ferns, 0.8), 2).forEach((at, i) =>
+    // None through the legs of the one who waits at the bend.
+    const clearOfHim = outside(ferns, 0.8).filter(
+      (p) => Math.hypot(p.x - STANDING.x, p.z - STANDING.z) > 0.3 + 0.95 * p.size,
+    );
+    split(clearOfHim, 2).forEach((at, i) =>
       this.scatter(
         leaves,
         this.levels((d) => fern(`fern${i}`, 0.95, FERN, d), [9, 16, 60]),
