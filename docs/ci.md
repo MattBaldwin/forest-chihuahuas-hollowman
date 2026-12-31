@@ -84,6 +84,13 @@ pnpm perf:check
 
 `node tools/ci/src/ci-scope.mjs` prints the scope CI would pick for the current merge commit.
 
+`pnpm e2e` builds and starts its own game server (port 2667) and client build (port 5273), and
+stops at once if either port is already taken (#393). Whatever listens there is often a server
+left over from an earlier run or from another checkout, and its code would be tested instead of
+yours: a whole local gate once ran against a build many hours old. Stop it (the processes
+`node apps/server/dist/main.js` and `vite preview --outDir dist-e2e`) and run again. To test
+servers you started yourself on purpose, set `E2E_REUSE_SERVER=1`. CI never reuses a server.
+
 ## Slow frames in the end-to-end tests (#241)
 
 On CI and in agent containers there is no GPU. WebGL runs on SwiftShader (a CPU rasterizer), and
