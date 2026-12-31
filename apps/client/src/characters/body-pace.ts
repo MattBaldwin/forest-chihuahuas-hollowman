@@ -16,6 +16,8 @@ const SINK = 1.9;
 const SIDE = 1.8;
 /** One who falls goes down as fast as that takes them: held to the above they hung in the air (m/s). */
 const FALLS = 7;
+/** ... and as far back as the blow sends them: held to `SIDE` they glided on, sitting, for 0.5 m (m/s). */
+const THROWN = 4;
 /** A blow is not held back: what they still lag behind by dies away this fast in it (1/s). */
 const CATCHES = 20;
 /** ... but even then no body drops or springs up faster than this (m/s). */
@@ -149,7 +151,7 @@ export class BodyPace {
         hips.y =
           here.y + Math.min(hangs.y + IN_BLOW * size, Math.max(hangs.y - IN_BLOW * size, high));
       } else {
-        const most = SIDE * size;
+        const most = (falls ? THROWN : SIDE) * size;
         const world = Math.hypot(hips.x - hung.x, hips.z - hung.z);
         const body = Math.hypot(local.x - hangs.x, local.z - hangs.z);
         const high = Math.min(
