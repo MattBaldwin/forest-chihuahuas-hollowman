@@ -849,6 +849,86 @@ describe("the look trial's player in motion", () => {
     }
   });
 
+  it('leaves no straight leg behind as it goes from a stand down into a sneak', async () => {
+    // As in the game: the stick first, and the crouch a tenth of a second after it.
+    const speed = (t: number) => (t < 1 ? 0 : t < 1.1 ? Math.min(3.6, (t - 1) * 40) : 1.7);
+    const straight: string[] = [];
+    let now = -DT;
+    await led(
+      1.6,
+      (t) => (t < 1.1 ? 'WALK' : 'CROUCH'),
+      (t) => ({ speed: speed(t), yaw: 0 }),
+      Infinity,
+      undefined,
+      undefined,
+      (body) => {
+        now += DT;
+        // (The two pictures after the press it is still a step upright.)
+        if (now < 1.17) return;
+        const at = (name: string) =>
+          new Vector3().setFromMatrixPosition(
+            body.skeleton.bones.find((bone) => bone.name.replace('.', '') === name)!.matrixWorld,
+          );
+        for (const side of SIDES) {
+          const [hip, knee, foot] = [
+            at(`UpperLeg${side}`),
+            at(`LowerLeg${side}`),
+            at(`Foot${side}`),
+          ];
+          const bend = MathUtils.radToDeg(hip.sub(knee).angleTo(knee.clone().sub(foot)));
+          if (bend < 45) straight.push(`${side} ${bend.toFixed(0)} degrees at ${now.toFixed(2)} s`);
+        }
+      },
+    );
+    expect(straight).toEqual([]);
+  });
+
+  it('goes round the corner of a cooler it ran into on bent knees', async () => {
+    // As recorded in the game, thirty pictures a second: along the box, and off past its corner.
+    const aside = [0.17, 0.37, 0.62, 0.87, 1.04, 1.26, 1.72, 2.03, 2.39, 2.88, 2.81, 2.68, 0.19];
+    const on = [4.4, 2.44, 0.06, 0.14, 0.2, 0.29, 0.58, 0.88, 1.26, 2.39, 3.33, 4.45, 6.26];
+    const bends: number[] = [];
+    const tall: number[] = [];
+    for (const start of [1.5, 1.6, 1.7, 1.8])
+      for (const side of [1, -1]) {
+        let now = -DT;
+        await led(
+          start + 0.6,
+          'SPRINT',
+          (t) => {
+            const k = Math.floor((t - start) * 30 + 1e-6);
+            const [x, z] = k < 0 || k >= on.length ? [0, 6.4] : [side * aside[k]!, on[k]!];
+            return { speed: Math.hypot(x, z), yaw: 0, way: Math.atan2(x, z) };
+          },
+          Infinity,
+          undefined,
+          undefined,
+          (body) => {
+            now += DT;
+            if (now < start + 3 / 30 || now > start + 10 / 30) return;
+            const at = (name: string) =>
+              new Vector3().setFromMatrixPosition(
+                body.skeleton.bones.find((bone) => bone.name.replace('.', '') === name)!
+                  .matrixWorld,
+              );
+            const [l, r] = SIDES.map((leg) => {
+              const [hip, knee, foot] = [
+                at(`UpperLeg${leg}`),
+                at(`LowerLeg${leg}`),
+                at(`Foot${leg}`),
+              ];
+              return MathUtils.radToDeg(hip.sub(knee).angleTo(knee.clone().sub(foot)));
+            });
+            bends.push(Math.min(l!, r!));
+            tall.push(at('Hips').y - ground(at('Hips').x, at('Hips').z));
+          },
+        );
+      }
+    // (They rode up to 0.84 m on two straight legs. A foot the run left behind may trail a moment.)
+    expect(Math.max(...tall)).toBeLessThan(0.78);
+    expect(bends.filter((bend) => bend < 30).length / bends.length).toBeLessThan(0.2);
+  });
+
   it('crouches still at about 1.1 m', async () => {
     const top = (await led(2, 'CROUCH', () => ({ speed: 0, yaw: 0 }))).at(-1)!.top;
     expect(top).toBeGreaterThan(1.05);
