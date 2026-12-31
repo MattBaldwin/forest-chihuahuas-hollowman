@@ -230,6 +230,8 @@ export class Carriage extends Bone {
   private still = 0;
   /** For how long it has been on its way (seconds). */
   private goesFor = 0;
+  /** Whether one foot alone has the body as it stops (0 or 1). */
+  private bears = 0;
   /** Seconds since it last turned hard on the move. */
   private since = 9;
   /** How fast it has just been going (metres a second). */
@@ -824,6 +826,8 @@ export class Carriage extends Bone {
     this.braces = fresh ? 0 : MathUtils.damp(this.braces, braced, 14, dt);
     shift.y -= BRACES * this.braces * share * (1 - aloft);
     const bent = Math.max(low * (1 - this.held), this.braces);
+    // Just stopped, with one foot still on its way down, the other bears it: on its toes if it must be.
+    this.bears = this.still > 0 && feet.some((f) => f.on < 0) ? 1 : 0;
     let need = 0;
     for (const f of feet) {
       hip.setFromMatrixPosition(f.thigh.matrixWorld);
@@ -841,10 +845,12 @@ export class Carriage extends Bone {
         f.hinge.set(Math.cos(way), 0, -Math.sin(way));
       }
       this.roll(f, f.peel + f.curl);
-      if (f.on < 0) continue;
+      // (One on its way forward counts in a crouch as well: it reached out straight, setting off.)
+      if (f.on < 0 && bent < 0.5) continue;
       const flat = Math.min(long * 0.95, Math.hypot(hip.x - f.drawn.x, hip.z - f.drawn.z));
-      f.short = hip.y - f.drawn.y - Math.sqrt(long * long - flat * flat);
-      need = Math.max(need, f.short);
+      const short = hip.y - f.drawn.y - Math.sqrt(long * long - flat * flat);
+      if (f.on >= 0) f.short = short;
+      need = Math.max(need, f.on < 0 ? short * bent : short);
     }
     // Deeper in a hard turn, or the leg left behind would come off the ground.
     const hard =
@@ -854,7 +860,7 @@ export class Carriage extends Bone {
             this.scurry.on ? 0.4 : 0,
             MathUtils.smoothstep(Math.max(...feet.map((f) => Math.abs(f.yaw))), 0.4, 1),
           );
-    const deepest = 0.05 + 0.065 * hard * (1 - jogs);
+    const deepest = 0.05 + 0.065 * Math.max(hard * (1 - jogs), this.bears);
     const sinks = Math.min(
       need,
       deepest,
@@ -1521,7 +1527,8 @@ export class Carriage extends Bone {
     const down = Math.asin(MathUtils.clamp(-kneeTo.y, -1, 1));
     // (Upright, a heel its clip has lifted at all goes no higher: a walk and a run are their clips'.)
     const most =
-      Math.min(0.9, 1.2 - down) * (down > TOES ? Math.max(this.crouched, this.braces) : 1);
+      Math.min(0.9, 1.2 - down) *
+      (down > TOES ? Math.max(this.crouched, this.braces, this.bears) : 1);
     for (let a = 0; a < most; a += 0.06) {
       ankleTo.copy(f.drawn);
       this.roll(f, a);
