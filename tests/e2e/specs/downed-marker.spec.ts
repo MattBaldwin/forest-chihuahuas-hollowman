@@ -191,7 +191,8 @@ for (const [name, device] of [
           expect(f.disc.right, `${where} inside the right edge`).toBeLessThanOrEqual(vp.width);
           expect(f.disc.bottom, `${where} inside the bottom`).toBeLessThanOrEqual(vp.height);
           expect(f.disc.right - f.disc.left, `${where} about 44 pt`).toBeCloseTo(44, 0);
-          expect(f.words, `${where} carries no words`).toBe('');
+          // #397, the supervisor's forms: over the body or at the side, always named, with the distance.
+          expect(f.words, `${where} names them with the distance`).toMatch(/Sparring teen\s*\d+ m/);
           expect(f.rows, `${where} one row at the top`).toHaveLength(1);
           expect(f.rows[0], `${where} the row`).toMatch(/Sparring teen\s*\d+:\d\d\s*\d+ m/);
           if (f.edge) {
@@ -328,8 +329,9 @@ for (const [name, device] of [
           else if (f.stem <= 300) stems.upTo300++;
           else stems.longer++;
           stems.longest = Math.max(stems.longest, f.stem);
-          // On the body as drawn (#397 point A: the dot lay by the knee, 0.7 m from the chest):
-          // within 30 px of the line from the hips bone to the chest bone, drawn this frame.
+          // At the body as drawn (#397 point A: the dot lay by the knee, 0.7 m from the chest; the
+          // forms put it just above the body, never on it): within 30 px of the line from the hips
+          // bone to the chest bone, drawn this frame.
           const [h, c] = [f.hips, f.chest ?? f.hips];
           const [vx, vy] = [c[0] - h[0], c[1] - h[1]];
           const k = Math.max(

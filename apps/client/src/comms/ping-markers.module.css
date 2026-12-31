@@ -480,3 +480,43 @@
 .marker[data-label-off='true'] .label {
   visibility: hidden;
 }
+
+/*
+ * #397, the supervisor's three forms (`marker-form.ts`). The layer places the label itself (its
+ * left and top from the disc's middle), so these come last and win over the older forms' rules.
+ * Over the thing (`pin`) and at the side (`side`) the label always shows, with the name and the
+ * distance; near by (`near`) nothing does: the scene rings the thing.
+ */
+.marker[data-form='pin'] .label,
+.marker[data-form='side'] .label {
+  display: flex;
+  visibility: visible;
+}
+
+.marker[data-form='pin'] .name,
+.marker[data-form='side'] .name {
+  display: inline;
+}
+
+.marker[data-form] .who {
+  display: none;
+}
+
+.marker[data-form='near'] {
+  visibility: hidden;
+}
+
+/* At the side, one size up (the supervisor: the edge label read small). */
+.marker[data-form='side'] .name {
+  font-size: 0.875rem;
+}
+
+.marker[data-form='side'] .distance {
+  font-size: 0.9375rem;
+}
+
+/* The stem is drawn from the disc's middle in any direction; the disc covers its first part. */
+.marker[data-form='pin'] .stem {
+  display: block;
+  bottom: auto;
+}

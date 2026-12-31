@@ -13,7 +13,7 @@ import {
 import { RANGE_MARGIN, rayToGround, withinRange } from '../src/comms/ping-aim';
 import { pingTypes, placePing, setPingAimer } from '../src/comms/ping-bridge';
 import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
-import { PingMarkerLayer, liftClear, slideAlongEdge, WARM_POOL } from '../src/comms/ping-markers';
+import { PingMarkerLayer, WARM_POOL } from '../src/comms/ping-markers';
 import { bindIntentSink, resetGameState } from '../src/state/game-store';
 import {
   ChatInput,
@@ -195,7 +195,8 @@ describe('ping markers', () => {
     const { layer, camera } = setup();
     applyCommsEvents(
       [
-        { type: 'PING_PLACED', tick: 1, ping: pingView(1, { z: -23.4 }) },
+        // Off to the side of the player's own body (the camera stands in it here).
+        { type: 'PING_PLACED', tick: 1, ping: pingView(1, { x: 3, z: -23 }) },
         { type: 'PING_PLACED', tick: 1, ping: pingView(2, { z: 30, pingType: 'ping-type.loot' }) },
       ],
       0,
@@ -210,16 +211,16 @@ describe('ping markers', () => {
     expect(text(front)).toEqual(expect.arrayContaining(['Danger', '23 m', 'Ana']));
     expect(front!.style['--ping-color']).toBe('#ff6b5e');
     expect(behind!.dataset.edge).toBe('true');
-    // Behind the camera the label says so (#397 blind review of 2ec8df25).
-    expect(text(behind)).toEqual(expect.arrayContaining(['Loot', '30 m · behind']));
-    // Centred horizontally, below the centre (behind reads as below), inside the screen.
+    expect(behind!.dataset.form).toBe('side');
+    // #397, the supervisor's forms: at the left or right side, always with name and distance.
+    expect(text(behind)).toEqual(expect.arrayContaining(['Loot', '30 m']));
     const [, x, y] = /translate3d\(([\d.-]+)px, ([\d.-]+)px/.exec(behind!.style.transform!)!;
-    expect(Number(x)).toBeCloseTo(800, 0);
-    expect(Number(y)).toBeGreaterThan(450);
+    expect(Math.min(Number(x), 1600 - Number(x))).toBeLessThan(100);
+    expect(Number(y)).toBeGreaterThan(0);
     expect(Number(y)).toBeLessThanOrEqual(900);
   });
 
-  it('keeps a marker off the local player: one just beyond them rises over their head', () => {
+  it('keeps a marker off the local player: never on their head (#397 forms)', () => {
     const { layer, camera } = setup();
     // A follow camera 4 m behind the player, at eye height 2 m, looking down −z.
     camera.position.set(0, 2, 4);
@@ -245,51 +246,13 @@ describe('ping markers', () => {
       (1 - new Vector3(0, y, z).project(camera).y) * 0.5 * 900;
     const headY = screenY(1.8, 0);
     const behind = at('ping-type.danger');
-    // Its badge (19 px radius) sits above the head, not on the body; its stem still reaches
-    // the ground point it marks.
-    expect(behind.y + 19).toBeLessThanOrEqual(headY);
-    expect(screenY(1.6, -6) + 19).toBeGreaterThan(headY); // unmoved, it would cover the face
-    const stem = behind.m.children.find(
-      (c) => c.style.height !== undefined && c.style.height !== '',
-    );
-    // (Less its end gap, #397 rule 7: the end point stops short of the thing.)
-    expect(Number.parseFloat(stem!.style.height!)).toBeGreaterThan(screenY(0, -6) - behind.y - 40);
-    // A marker off to the side stays where it is.
+    // Its disc never covers the player's head: it stands beside or above, with its short stem.
+    // (Over its thing where that is clear, beside or below it, or at the side: never on the head.)
+    expect(Math.hypot(behind.x - 800, behind.y - headY)).toBeGreaterThan(19);
+    // A marker off to the side stands right over its thing.
     const side = at('ping-type.loot');
-    expect(side.y).toBeCloseTo(screenY(1.6, -6), 0);
-  });
-
-  it('works out how far a disc must rise to clear boxes above it', () => {
-    expect(liftClear(100, 100, 20, [], 6, 120)).toBe(0);
-    // A box under the disc's lower half: rise to its top less the gap and radius.
-    expect(liftClear(100, 100, 20, [{ left: 80, top: 110, right: 120, bottom: 200 }], 6, 120)).toBe(
-      100 - (110 - 6 - 20),
-    );
-    // Two stacked boxes: past the first, then past the second.
-    const two = [
-      { left: 80, top: 90, right: 120, bottom: 200 },
-      { left: 80, top: 30, right: 120, bottom: 60 },
-    ];
-    expect(liftClear(100, 100, 20, two, 6, 200)).toBe(100 - (30 - 6 - 20));
-  });
-
-  it('slides a marker on the edge along it, clear of the controls (#296 round 10)', () => {
-    const rect = { left: 44, top: 44, right: 346, bottom: 766 };
-    // On the bottom edge over the stick: it moves along the bottom edge to the nearest clear spot.
-    const stick = { left: 27, top: 673, right: 143, bottom: 790 };
-    const spot = slideAlongEdge(79, 766, 30, rect, [stick]);
-    expect(spot.y).toBe(766);
-    expect(spot.x).toBeGreaterThanOrEqual(143 + 30);
-    expect(spot.x).toBeLessThan(143 + 30 + 4);
-    // Clear already: it stays. On a side edge it moves up or down. Nowhere clear: it stays.
-    expect(slideAlongEdge(200, 766, 30, rect, [stick])).toEqual({ x: 200, y: 766 });
-    const side = slideAlongEdge(346, 500, 30, rect, [
-      { left: 300, top: 430, right: 390, bottom: 560 },
-    ]);
-    expect(side.x).toBe(346);
-    expect(side.y < 430 - 30 || side.y > 560 + 30).toBe(true);
-    const wall = { left: 0, top: 0, right: 390, bottom: 844 };
-    expect(slideAlongEdge(79, 766, 30, rect, [wall])).toEqual({ x: 79, y: 766 });
+    const sx = (new Vector3(6, 0.3, -6).project(camera).x + 1) * 0.5 * 1600;
+    expect(Math.abs(side.x - sx)).toBeLessThan(3);
   });
 
   it('fades a marker out over the end of its life', () => {
