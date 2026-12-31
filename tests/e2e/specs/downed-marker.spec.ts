@@ -35,6 +35,8 @@ interface Frame {
   edge: boolean;
   stem: number;
   words: string;
+  /** Within reach, out of the picture: the side form with the name alone (#397). */
+  near: boolean;
   rows: string[];
   controls: { id: string; box: Rect }[];
 }
@@ -80,6 +82,7 @@ async function frames(page: Page, count = 60) {
             edge: marker?.dataset.edge === 'true',
             stem: stem ? stem.getBoundingClientRect().height : 0,
             words: (marker?.textContent ?? '').trim(),
+            near: marker?.dataset.near === 'true',
             rows: Array.from(
               document.querySelectorAll('[data-testid="downed-row"]'),
               (r) => r.textContent ?? '',
@@ -192,7 +195,13 @@ for (const [name, device] of [
           expect(f.disc.bottom, `${where} inside the bottom`).toBeLessThanOrEqual(vp.height);
           expect(f.disc.right - f.disc.left, `${where} about 44 pt`).toBeCloseTo(44, 0);
           // #397, the supervisor's forms: over the body or at the side, always named, with the distance.
-          expect(f.words, `${where} names them with the distance`).toMatch(/Sparring teen\s*\d+ m/);
+          // Within 3 m but out of the picture (behind the player): the side form names them
+          // without a distance (marker-form.test, "within 3 m in the picture").
+          if (f.near) expect(f.words, `${where} names them`).toBe('Sparring teen');
+          else
+            expect(f.words, `${where} names them with the distance`).toMatch(
+              /Sparring teen\s*\d+ m/,
+            );
           expect(f.rows, `${where} one row at the top`).toHaveLength(1);
           expect(f.rows[0], `${where} the row`).toMatch(/Sparring teen\s*\d+:\d\d\s*\d+ m/);
           if (f.edge) {
@@ -314,15 +323,31 @@ for (const [name, device] of [
             mode: m?.dataset.mode ?? '',
             edge: m?.dataset.edge === 'true',
             behind: m?.dataset.behind === 'true',
-            foot:
-              r && r.height > 0 ? ([(r.left + r.right) / 2, r.bottom] as [number, number]) : null,
+            // The dot: the stem runs from the disc's middle to it in any direction (#397 forms:
+            // over, beside or below), so it is the stem's end farthest from the disc.
+            foot: (() => {
+              const b = m?.querySelector<HTMLElement>('[class*="badge"]')?.getBoundingClientRect();
+              if (!r || !b || r.height + r.width <= 2) return null;
+              const [cx, cy] = [(b.left + b.right) / 2, (b.top + b.bottom) / 2];
+              const ends: [number, number][] = [
+                [r.left, r.top],
+                [r.right, r.top],
+                [r.left, r.bottom],
+                [r.right, r.bottom],
+              ];
+              return ends.reduce((a, e) =>
+                Math.hypot(e[0] - cx, e[1] - cy) > Math.hypot(a[0] - cx, a[1] - cy) ? e : a,
+              );
+            })(),
             stem: r ? r.height : 0,
           };
         });
         if (f.metres >= 7) seen.far++;
-        if (f.mode === 'stem' && f.behind) {
+        if (f.mode === 'edge') {
+          // #397 forms: where no pin spot over the body is clear (hidden behind the player,
+          // or off the picture), the side form: the arrow, with no stem.
           seen.behind++;
-          expect(f.edge, 'hidden behind the player: the arrow, with no stem').toBe(true);
+          expect(f.edge, 'the side form: the arrow, with no stem').toBe(true);
         } else if (f.mode === 'stem' && f.foot && f.hips) {
           seen.foot++;
           if (f.stem <= 150.5) stems.upTo150++;

@@ -40,6 +40,8 @@ export const DOT_GAP = 6;
 export const LABEL_GAP = 6;
 /** Kept round every part against cards, controls and other markers, CSS px. */
 export const CLEAR_GAP = 6;
+/** A beside disc may drop under its dot by this share of its reach, to clear a card above. */
+export const BESIDE_DROP_MAX = 0.45;
 /** Kept inside the safe area, CSS px. */
 export const FRAME_MARGIN = 8;
 /** A side disc's centre from the free picture's side, CSS px, before it moves inwards. */
@@ -189,6 +191,37 @@ export function pinForm(i: FormInput): Extract<Form, { kind: 'pin' }> | null {
       dot,
       label: labelAt(i, disc.x, disc.y + r + LABEL_GAP),
     });
+  }
+  // Beside, a card just over the thing (#397, 26 upright: the crate 14 px under the guide card,
+  // so a level disc would lie on the card): the dot at the thing's side, the disc dropped just
+  // clear of the card, the stem still a gentle slope sideways, never a pin hanging down.
+  const side = { x: i.top.x, y: (i.top.y + i.foot.y) / 2 };
+  const drop = along * BESIDE_DROP_MAX;
+  const lows = [...i.cards, ...i.controls, ...i.others]
+    .map((k) => k.bottom + CLEAR_GAP + r + 1)
+    .filter((y) => y > side.y && y <= side.y + drop)
+    .sort((a, b) => a - b);
+  for (const y of lows) {
+    for (const dir of [1, -1] as const) {
+      const disc = { x: side.x + dir * along, y };
+      const mid = y - i.label.h / 2;
+      const left = dir > 0 ? disc.x + r + LABEL_GAP : disc.x - r - LABEL_GAP - i.label.w;
+      const spot = dir > 0 ? 'right' : 'left';
+      tries.push({
+        kind: 'pin',
+        spot,
+        disc,
+        dot: side,
+        label: { left, right: left + i.label.w, top: mid, bottom: mid + i.label.h },
+      });
+      tries.push({
+        kind: 'pin',
+        spot,
+        disc,
+        dot: side,
+        label: labelAt(i, disc.x, disc.y + r + LABEL_GAP),
+      });
+    }
   }
   // Below: the dot just under the thing's foot, the disc under it, the label under the disc.
   const under = { x: i.foot.x, y: i.foot.y + DOT_GAP };

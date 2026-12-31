@@ -5,7 +5,6 @@ import type { ResourceNodeSite } from '@fch/worldgen';
 import { gameStore } from '../src/state/game-store';
 import { interactionStore } from '../src/state/interaction-store';
 import {
-  GUIDE_AT_HAND,
   guideMarker,
   guideTargetName,
   stickyPick,
@@ -14,6 +13,7 @@ import {
   setGuideSites,
 } from '../src/ui/guide/guide-point';
 import { stepText, withTarget } from '../src/ui/guide/guide-model';
+import { clearNamedHolds, markerShown, NAMED_HOLD_MS } from '../src/comms/named-hold';
 
 /*
  * The guide points the way (#393, the supervisor): while the sticks step shows, a marker with the
@@ -64,10 +64,7 @@ describe('where the guide points', () => {
     expect(m.look?.name).toMatch(/deadfall/i);
   });
 
-  it('gone at hand, with no step, and while down', () => {
-    setGuidePoint(STICKS);
-    at(9 - GUIDE_AT_HAND + 0.5, 1);
-    expect(guideMarker()).toBeNull();
+  it('gone with no step, and while down', () => {
     at(0, 0);
     setGuidePoint(null);
     expect(guideMarker()).toBeNull();
@@ -93,7 +90,10 @@ describe('where the guide points', () => {
     });
     expect(guideMarker()).toBeNull();
     interactionStore.setState({ prompt: null });
-    expect(guideMarker()).not.toBeNull();
+    // Back once Use has let go of it for NAMED_HOLD_MS (no flicker at the edge of reach).
+    const now = performance.now();
+    expect(guideMarker(now)).toBeNull();
+    expect(guideMarker(now + NAMED_HOLD_MS)).not.toBeNull();
     setGuidePoint(null);
   });
 });
@@ -101,6 +101,7 @@ describe('where the guide points', () => {
 describe('the guide rests while your own pack waits (#397 blind review)', () => {
   it('no guide marker among the status markers while the pack is there; back once taken', async () => {
     const { statusMarkers } = await import('../src/scenes/downed/status-markers');
+    clearNamedHolds();
     at(20, 0);
     gameStore.setState({ localPlayerId: 'me', packs: {} });
     interactionStore.setState({ campfire: { entityId: 50, x: 0, z: 0 } as never });
@@ -118,25 +119,71 @@ describe('the guide rests while your own pack waits (#397 blind review)', () => 
   });
 });
 
-describe("no pack marker at the player's feet (#397 blind review of 2ec8df25)", () => {
-  it('a pack within 2 m has no marker, whatever Use names; from 2 m on it has', async () => {
-    const { statusMarkers, PACK_MARKER_NEAR_M } =
-      await import('../src/scenes/downed/status-markers');
-    gameStore.setState({ localPlayerId: 'me' });
-    interactionStore.setState({ prompt: null, channel: null });
+describe('never a spot where neither Use nor a marker shows (#397, the supervisor on 55e5b31f)', () => {
+  // 2.5 m from the cooler with it behind: the card said "Go to the cooler", no marker (a fixed
+  // 3 m rule hid it), Use dark (out of the look cone). The marker now goes only while Use names
+  // exactly that thing, and comes back NAMED_HOLD_MS after Use lets go.
+  const COOLER = { id: 9, container: 'container.cooler', poi: 0, part: 0, x: 0, y: 0, z: 0 };
+  const facings = Array.from({ length: 16 }, (_, k) => (k / 16) * Math.PI * 2);
+  const distances = Array.from({ length: 19 }, (_, k) => 0.5 + k * 0.25);
+
+  it('the guide: at every distance from 0.5 to 5 m and every facing, Use names it or its marker shows', async () => {
+    const { targetScore } = await import('../src/scenes/gathering/interaction-targets');
+    clearNamedHolds();
+    setGuideSites([], [COOLER as never]);
+    interactionStore.setState({ searched: new Set(), prompt: null, channel: null } as never);
+    setGuidePoint({ kind: 'CONTAINER' } as GuidePoint);
+    let t = 0;
+    for (const d of distances)
+      for (const yaw of facings) {
+        at(d, 0);
+        const named = Number.isFinite(targetScore(d, 0, yaw, 0, 0, 0.35));
+        interactionStore.setState({
+          prompt: named
+            ? ({ target: { kind: 'CONTAINER', id: 9 }, verb: 'Search', name: 'Cooler' } as never)
+            : null,
+        });
+        t += NAMED_HOLD_MS; // a steady state: Use has named it, or not, for a while
+        guideMarker(t);
+        const marker = guideMarker(t + 1);
+        expect(named || marker !== null, `${d} m, yaw ${yaw.toFixed(2)}`).toBe(true);
+        expect(named && marker !== null, `${d} m: both at once`).toBe(false);
+      }
     setGuidePoint(null);
+  });
+
+  it('the pack: likewise, with no distance of its own', async () => {
+    const { statusMarkers } = await import('../src/scenes/downed/status-markers');
+    const { reachScore } = await import('../src/scenes/gathering/interaction-targets');
+    clearNamedHolds();
+    setGuidePoint(null);
+    gameStore.setState({ localPlayerId: 'me' });
     const pack = { packId: 40, ownerId: 'me', ownerName: 'Me', x: 0, y: 0, z: 0, shared: false };
     gameStore.setState({ packs: { 40: pack } as never });
-    const names = () => statusMarkers().map((m) => m.look?.name);
-    at(1, 0);
-    expect(names()).toEqual([]);
-    at(0.6, 1.4);
-    expect(names()).toEqual([]);
-    at(PACK_MARKER_NEAR_M + 0.01, 0);
-    expect(names()).toEqual(['Your pack']);
-    at(20, 0);
-    expect(names()).toEqual(['Your pack']);
+    for (const d of distances)
+      for (const yaw of facings) {
+        at(d, 0);
+        const named = Number.isFinite(reachScore(d, 0, yaw, 0, 0, 0.35));
+        interactionStore.setState({
+          prompt: named
+            ? ({ target: { kind: 'PACK', id: 40 }, verb: 'Take', name: 'Your pack' } as never)
+            : null,
+          channel: null,
+        });
+        clearNamedHolds();
+        const shown = statusMarkers().some((m) => m.look?.name === 'Your pack');
+        expect(named || shown, `${d} m, yaw ${yaw.toFixed(2)}`).toBe(true);
+        expect(named && shown, `${d} m: both at once`).toBe(false);
+      }
     gameStore.setState({ packs: {} });
+  });
+
+  it('at the edge of reach the marker waits before it comes back, so the two never flicker', () => {
+    clearNamedHolds();
+    expect(markerShown('k', true, 1000)).toBe(false);
+    expect(markerShown('k', false, 1000 + NAMED_HOLD_MS - 1)).toBe(false);
+    expect(markerShown('k', true, 1000 + NAMED_HOLD_MS)).toBe(false);
+    expect(markerShown('k', false, 1000 + 2 * NAMED_HOLD_MS)).toBe(true);
   });
 });
 
