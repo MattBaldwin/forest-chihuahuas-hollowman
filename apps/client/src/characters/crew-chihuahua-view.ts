@@ -22,6 +22,9 @@ export interface Coat {
 }
 const PLAIN: Coat = { tint: '#ffffff', size: 1 };
 /** Ground a stride covers, as modelled (the guardian's trot). */
+/** How long a growl shows (#465), seconds, and how low it crouches, as a share of its size. */
+const GROWL_SECONDS = 1.6;
+const CROUCH = 0.06;
 const STRIDE = 0.31;
 const WARM = new Color('#ffb03c');
 
@@ -49,6 +52,8 @@ export class CrewChihuahuaView implements DrawnView {
   private last: { x: number; z: number } | null = null;
   private seconds = 0;
   private readonly size: number;
+  /** A growl (#465): the way it faces (sim yaw) and the seconds left of it. */
+  private growling: { yaw: number; left: number } | null = null;
 
   constructor(guardian: GuardianBody, coat: Coat = PLAIN) {
     this.size = SIZE * coat.size;
@@ -69,9 +74,29 @@ export class CrewChihuahuaView implements DrawnView {
     this.root.add(this.body);
   }
 
+  /**
+   * It growls toward (dx, dz) (#465: at a threat its owner cannot see): for `GROWL_SECONDS` it turns
+   * that way, crouches and shivers, whatever it was doing.
+   */
+  growl(dx: number, dz: number): void {
+    // Yaw 0 faces -Z.
+    this.growling = { yaw: Math.atan2(-dx, -dz), left: GROWL_SECONDS };
+  }
+
   update(input: LocomotionInput, dt: number): void {
     const { x, z } = this.root.position;
-    const yaw = this.root.rotation.y + Math.PI;
+    const heading = this.root.rotation.y + Math.PI;
+    // In and out over a fifth of a second; 0 when not growling.
+    const g = this.growling;
+    if (g) g.left -= dt;
+    if (g && g.left <= 0) this.growling = null;
+    const held = g && g.left > 0 ? Math.min(1, g.left / 0.2, (GROWL_SECONDS - g.left) / 0.2) : 0;
+    const turn = g ? Math.atan2(Math.sin(g.yaw - heading), Math.cos(g.yaw - heading)) * held : 0;
+    const yaw = heading + turn;
+    this.body.rotation.y = Math.PI + turn;
+    // Low on its legs, with a shiver along its back.
+    this.body.position.y = -CROUCH * this.size * held;
+    this.body.rotation.z = Math.sin(this.seconds * 46) * 0.035 * held;
     const moved = this.last ? Math.hypot(x - this.last.x, z - this.last.z) : 0;
     this.last = { x, z };
     if (input.speed > 0.2 && moved > 1e-4) {

@@ -97,7 +97,8 @@ describe('a crew member growls toward what its owner cannot see (#465)', () => {
     for (const m of crew) {
       const own = growls.filter((g) => g.entityId === m.eid).map((g) => g.tick);
       expect(own.length).toBeLessThanOrEqual(3);
-      for (let i = 1; i < own.length; i++) expect(own[i]! - own[i - 1]!).toBeGreaterThanOrEqual(ticks(3));
+      for (let i = 1; i < own.length; i++)
+        expect(own[i]! - own[i - 1]!).toBeGreaterThanOrEqual(ticks(3));
     }
     // The scout sees 30 m: it growls, and again while the threat stays hidden.
     const hush = crew.find((m) => m.chihuahuaId === 'chihuahua.hush')!;

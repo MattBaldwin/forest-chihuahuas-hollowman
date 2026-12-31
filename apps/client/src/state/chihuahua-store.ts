@@ -23,12 +23,15 @@ export interface TrialView {
 /** A sound with a direction: a bark carrying through the trees, or a growl at the player. */
 export interface Cue {
   id: number;
-  kind: 'BARK' | 'GROWL';
-  /** Where it came from (world metres). */
+  /** `CREW_GROWL`: one of the player's own crew warns of a threat they cannot see (#465). */
+  kind: 'BARK' | 'GROWL' | 'CREW_GROWL';
+  /** Where it came from (world metres); for a crew growl, out along the way to the threat. */
   x: number;
   z: number;
   /** `performance.now()` when it arrived. */
   at: number;
+  /** A crew growl: which member (its body and name), the way it faces, and how near (0 to 1). */
+  crew?: { entity: EntityId; name: string; dx: number; dz: number; strength: number };
 }
 
 export interface ChihuahuaNotice {
@@ -148,6 +151,9 @@ export function recruitRefusalText(
   }
 }
 
+/** How far out along a crew growl's way its cue is placed, metres: only its bearing matters. */
+const CREW_GROWL_POINT = 10;
+
 /** Apply the authority's events (exported for tests; installed on the game store below). */
 export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
   const me = gameStore.getState().localEntityId;
@@ -198,6 +204,22 @@ export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
           changed = true;
         }
         notify(`It growls: back off for ${Math.round(e.seconds * 10) / 10} s`, 'REFUSED');
+        break;
+      }
+      case 'CREW_GROWLED': {
+        // Private to the owner: it is ours. Pointed out along the way to the threat.
+        const at = gameStore.getState().entities[e.entityId]?.transform;
+        if (!at) break;
+        const name = party?.members.find((m) => m.instanceId === e.instanceId)?.name ?? 'Your crew';
+        cue = {
+          id: ++seq,
+          kind: 'CREW_GROWL',
+          x: at.x + e.dx * CREW_GROWL_POINT,
+          z: at.z + e.dz * CREW_GROWL_POINT,
+          at: now(),
+          crew: { entity: e.entityId, name, dx: e.dx, dz: e.dz, strength: e.strength },
+        };
+        changed = true;
         break;
       }
       case 'CHIHUAHUA_RECRUITED': {

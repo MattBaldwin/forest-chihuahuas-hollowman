@@ -311,6 +311,14 @@ export function createGameScene({
       dogView(id);
     }
   });
+  // A crew member's growl (#465) shows on its body: it turns to the threat and crouches.
+  let growlSeen = -1;
+  chihuahuaStore.subscribe(({ cue }) => {
+    if (!cue?.crew || cue.id === growlSeen) return;
+    growlSeen = cue.id;
+    const dog = wilds.get(cue.crew.entity);
+    if (dog instanceof CrewChihuahuaView) dog.growl(cue.crew.dx, cue.crew.dz);
+  });
   // Camera collision queries the local predictor's Rapier world (the authority's colliders).
   const cameraCollider = new PhysicsCameraCollider();
   camera.setCollider(cameraCollider);

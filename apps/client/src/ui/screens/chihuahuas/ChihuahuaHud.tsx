@@ -368,7 +368,8 @@ function NamePrompt({ member }: { member: PartyRecord }) {
 
 /**
  * Where a bark or growl came from, on a ring round the crosshair: for players without sound
- * (owner: a phone on mute). Relative to where the player faces, as the follow camera looks.
+ * (owner: a phone on mute). Relative to where the player faces, as the follow camera looks. A crew
+ * member's growl (#465) says who, and points the way to what it growls at.
  */
 function CueBadge({ cue, self }: { cue: Cue; self: TransformState }) {
   const angle = cueAngle(self, cue);
@@ -381,7 +382,9 @@ function CueBadge({ cue, self }: { cue: Cue; self: TransformState }) {
       style={{ ['--cue-angle' as string]: `${angle}rad` }}
       aria-live="polite"
     >
-      <span className={styles.cueText}>{cue.kind === 'BARK' ? 'WOOF' : 'GRRR'}</span>
+      <span className={styles.cueText}>
+        {cue.kind === 'BARK' ? 'WOOF' : cue.crew ? `${cue.crew.name}: GRRR` : 'GRRR'}
+      </span>
     </div>
   );
 }

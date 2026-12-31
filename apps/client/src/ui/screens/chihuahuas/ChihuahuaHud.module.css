@@ -242,7 +242,8 @@
   transform: rotate(var(--cue-angle, 0rad));
 }
 
-.cue[data-kind='GROWL'] .cueText {
+.cue[data-kind='GROWL'] .cueText,
+.cue[data-kind='CREW_GROWL'] .cueText {
   color: rgb(255 150 120);
   border-color: rgb(255 120 90 / 70%);
 }
