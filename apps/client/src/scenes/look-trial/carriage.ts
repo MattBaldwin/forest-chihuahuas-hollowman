@@ -842,7 +842,8 @@ export class Carriage extends Bone {
       this.since > 0.15 && this.pace > 2.6 ? MathUtils.smoothstep(sideways, 0.2, 1) * (1 - low) : 0;
     this.braces = fresh ? 0 : MathUtils.damp(this.braces, braced, 14, dt);
     shift.y -= BRACES * this.braces * share * (1 - aloft);
-    const bent = Math.max(low * (1 - this.held), this.braces);
+    const dips = low * (1 - this.held);
+    const bent = Math.max(dips, this.braces);
     // Just stopped, with one foot still on its way down, the other bears it: on its toes if it must be.
     this.bears = this.still > 0 && feet.some((f) => f.on < 0) ? 1 : 0;
     let need = 0;
@@ -862,12 +863,12 @@ export class Carriage extends Bone {
         f.hinge.set(Math.cos(way), 0, -Math.sin(way));
       }
       this.roll(f, f.peel + f.curl);
-      // (One on its way forward counts in a crouch as well: it reached out straight, setting off.)
-      if (f.on < 0 && bent < 0.5) continue;
+      // (One on its way forward counts too, in a crouch alone: it reached out straight, setting off.)
+      if (f.on < 0 && dips < 0.5) continue;
       const flat = Math.min(long * 0.95, Math.hypot(hip.x - f.drawn.x, hip.z - f.drawn.z));
       const short = hip.y - f.drawn.y - Math.sqrt(long * long - flat * flat);
       if (f.on >= 0) f.short = short;
-      need = Math.max(need, f.on < 0 ? short * bent : short);
+      need = Math.max(need, f.on < 0 ? short * dips : short);
     }
     // Deeper in a hard turn, or the leg left behind would come off the ground.
     const hard =
