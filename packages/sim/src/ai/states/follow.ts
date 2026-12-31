@@ -39,9 +39,22 @@ export const follow: AiState = {
       watch !== null &&
       watchAt !== null &&
       (v.attackersOf(b.leader as number).includes(watch) ||
+        v.attackersOf(b.eid).includes(watch) ||
         Math.hypot(watchAt.x - lead.x, watchAt.z - lead.z) <= 2 * f.tactic.standOff);
     if (watchAt && closing) {
-      const spot = standOffFrom(b, v, me, watchAt);
+      // Holding a foe it taunts, it holds on its owner's side of it, off the line between them (out
+      // of their swing): the foe it draws comes to its owner. On its own side it backed away from
+      // them, the foe after it, and its owner walked after both until the taunt ran out.
+      let spot = f.tactic.taunt ? beside(b, v, me, watchAt, lead) : standOffFrom(b, v, me, watchAt);
+      // And it keeps near its owner: it draws the foe to them, not away.
+      const keep = f.tactic.taunt ? f.tactic.taunt.defendsBeyond - 1 : Number.POSITIVE_INFINITY;
+      const out = Math.hypot(spot.x - lead.x, spot.z - lead.z);
+      if (out > keep) {
+        spot = {
+          x: lead.x + ((spot.x - lead.x) * keep) / out,
+          z: lead.z + ((spot.z - lead.z) * keep) / out,
+        };
+      }
       b.face = { x: watchAt.x, z: watchAt.z };
       if (Math.hypot(spot.x - me.x, spot.z - me.z) <= v.config.arriveDistance)
         goTo(b, null, 'STOP');
@@ -76,7 +89,8 @@ export const follow: AiState = {
     const settled = toPlace <= f.radius * PLACE_SLACK && !onFire && behind <= BEHIND_SLACK;
     if (gap <= f.radius && settled && !(b.goal && b.pace !== 'STOP')) {
       goTo(b, null, 'STOP');
-      b.face = null;
+      // At its place it points at a foe it holds back from: a warning to its owner.
+      b.face = watchAt ? { x: watchAt.x, z: watchAt.z } : null;
       return undefined;
     }
     // On its way it goes all the way to its place, not just back inside the radius.
@@ -240,11 +254,26 @@ function free(
 ): boolean {
   const t = b.follow!.tactic;
   if (t.holdBackSeconds <= 0 || b.joined.has(foe)) return true;
-  if (v.strikingAt?.(foe, b.leader as number) || v.strikingAt?.(foe, b.eid)) {
+  if (v.strikingAt?.(foe, b.leader as number)) {
     b.joined.add(foe);
     return true;
   }
-  if (Math.hypot(at.x - lead.x, at.z - lead.z) > t.standOff) {
+  // Struck itself (or being struck): in at once; a taunting one only holds it, unless its owner is
+  // down or too far to be in the fight soon, and it must defend itself.
+  if (b.struckBy.has(foe) || v.strikingAt?.(foe, b.eid)) {
+    const me = v.position(b.eid);
+    const alone =
+      !v.targetable(b.leader as number) ||
+      (!!me && Math.hypot(me.x - lead.x, me.z - lead.z) > (t.taunt?.defendsBeyond ?? 0));
+    if (!t.taunt || alone) {
+      b.joined.add(foe);
+      return true;
+    }
+  }
+  // The clock runs only while it is close and going for the owner: not while it is busy with a
+  // member beside them (that member alone is in, struck), #465.
+  const forOwner = v.attackersOf(b.leader as number).includes(foe);
+  if (!forOwner || Math.hypot(at.x - lead.x, at.z - lead.z) > t.standOff) {
     b.nearOwnerSince.delete(foe);
     return false;
   }
@@ -255,6 +284,37 @@ function free(
     return true;
   }
   return false;
+}
+
+/** How far off the line from a foe to its owner a taunter holds it, radians (50 degrees). */
+const BESIDE = (50 * Math.PI) / 180;
+
+/**
+ * Where a taunter holds `foe` (#465): `standOff` from it, towards its owner but `BESIDE` off the
+ * line between them, on the side it is already on; never on the fire's stones.
+ */
+function beside(
+  b: Brain,
+  v: AiView,
+  me: { x: number; z: number },
+  foe: { x: number; z: number },
+  lead: { x: number; z: number },
+): { x: number; z: number } {
+  const d = b.follow!.tactic.standOff;
+  const tx = lead.x - foe.x;
+  const tz = lead.z - foe.z;
+  const len = Math.hypot(tx, tz);
+  if (len < 1e-3) return standOffFrom(b, v, me, foe);
+  const ux = tx / len;
+  const uz = tz / len;
+  // Which side of the line it is on: it holds on that one, so it need not cross the line.
+  const side = ux * (me.z - foe.z) - uz * (me.x - foe.x) >= 0 ? 1 : -1;
+  const a = BESIDE * side;
+  const c = Math.cos(a);
+  const sn = Math.sin(a);
+  const dx = ux * c - uz * sn;
+  const dz = ux * sn + uz * c;
+  return offFire({ x: foe.x + dx * d, z: foe.z + dz * d }, b, v);
 }
 
 /**

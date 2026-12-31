@@ -935,6 +935,7 @@ export function createSim(options: SimOptions): Sim {
     ...(terrain ? { perches: (x, z, r, tag) => terrain.perchesNear(x, z, r, tag) } : {}),
     fireZone: () => campfire?.zone() ?? null,
     fireRing: () => campfire?.ring() ?? null,
+    foesPreferOwnerWithin: preset.chihuahuaEncounters.crew.inWorld.foesPreferOwnerWithin,
     fireStrikers: (x, z) => {
       if (!campfire) return null;
       const f = campfire.state();

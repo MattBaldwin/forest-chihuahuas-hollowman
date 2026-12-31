@@ -46,6 +46,8 @@ function pick(
   const t = CrewTactic.parse({ holdBackSeconds: 0, ...tactic });
   const b = {
     joined: new Set(fight.joined ?? []),
+    struckBy: new Set(),
+    tauntSince: new Map(),
     nearOwnerSince: new Map(Object.entries(fight.nearSince ?? {}).map(([k, v]) => [Number(k), v])),
     eid: 1,
     leader: 2,

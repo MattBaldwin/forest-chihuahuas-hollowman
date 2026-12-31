@@ -19,8 +19,9 @@ export default EnemyType.define({
   model: 'models/chihuahuas/wild',
   faction: 'WILD',
   healthMax: 60,
-  // A bite: short, from low down. The unarmed moveset's swing adds its own reach.
+  // A bite: short, from low down. Its moveset's swing adds its own reach.
   stats: { DAMAGE: 6, REACH: 0.35 },
+  moveset: 'moveset.chihuahua-bite',
   body: { radius: 0.18, height: 0.35 },
   xpTier: 1,
   // Never blood: its profile shows no wounds at all.
