@@ -391,9 +391,11 @@ export function tent(
     const wide = Math.min((0.05 + 0.36 * Math.min(1, v * 2.2)) * pinch, Math.abs(edge.x) - 0.002);
     const x = edge.x - s * Math.max(0, wide) * u;
     // They lie over the pole there, and close against the side all the way down.
-    const over = 0.055 * Math.exp(-((x / 0.055) ** 2)) + 0.012 + 0.023 * Math.min(1, u * 5);
+    const over = 0.055 * Math.exp(-((x / 0.055) ** 2));
     const pleat = 0.035 * Math.sin(u * Math.PI * 5) * Math.min(1, v * 4) * (0.45 + 0.55 * pinch);
-    return V(x, edge.y + 0.004, L + over + 0.05 * Math.sin(Math.PI * u) + pleat);
+    const hang = 0.012 + 0.023 * Math.min(1, u * 5) + 0.05 * Math.sin(Math.PI * u) + pleat;
+    // Never past 12 cm: the camera keeps clear of a tent by its outermost point.
+    return V(x, edge.y + 0.004, L + over + hang - (over * hang) / 0.12);
   };
   const TIES = [
     [-1, 0.6],
