@@ -951,3 +951,56 @@ describe('an edge label is whole on screen with its distance, measured from its 
     }
   }
 });
+
+describe('an edge label first measured while not laid out (#397, 10 and 20 upright)', () => {
+  const textOf = (e: FakeElement): string =>
+    e.textContent + e.children.map((c) => textOf(c as FakeElement)).join('');
+  for (const [phoneName, phone] of Object.entries(PHONES)) {
+    it(`${phoneName}: a width of 0 is not kept; the label is whole once it has its size`, () => {
+      // Off the right side from the first frame, at a distance that never changes.
+      const mate = { id: 6, x: 30, z: 4, ring: 1, whoBeyond: REVIVE_REACH_M };
+      const doc = new FakeDocument();
+      const host = new FakeElement(doc);
+      const layer = new PingMarkerLayer(
+        host as unknown as HTMLElement,
+        () => undefined,
+        () => {
+          const d = downed(mate);
+          return [{ ...d, look: { ...d.look!, who: 'Sparring teen' } }];
+        },
+        'status-markers',
+      );
+      layer.reducedMotion = () => true;
+      layer.edgeClear = () => [];
+      layer.anchor = () => ({ x: mate.x + 0.3, y: 0, z: mate.z });
+      const camera = new PerspectiveCamera(60, phone.w / phone.h, 0.1, 500);
+      const root = layer.root as unknown as FakeElement;
+      const player = { x: 0, y: 0, z: 0 };
+      aim(camera, player, 0);
+      let laidOut = false;
+      // The first frames: the label has no size yet (not laid out), as in the game's first frames.
+      const hook = () => {
+        const m = root.children.find((c) => c.dataset.layout === 'ring');
+        const label = m?.children.find((c) => c.dataset.part === 'label');
+        if (label && !Object.getOwnPropertyDescriptor(label, 'offsetWidth')?.get)
+          Object.defineProperty(label, 'offsetWidth', {
+            get: () => (laidOut ? textOf(label).length * 7 + 20 : 0),
+          });
+      };
+      layer.update(camera, player, 0, phone.w, phone.h);
+      hook();
+      layer.update(camera, player, 1, phone.w, phone.h);
+      laidOut = true;
+      for (let t = 2; t < 5; t++) layer.update(camera, player, t, phone.w, phone.h);
+      const m = root.children.find((c) => c.dataset.layout === 'ring')!;
+      const label = m.children.find((c) => c.dataset.part === 'label')!;
+      expect(m.dataset.mode).toBe('edge');
+      expect(textOf(label)).toMatch(/Sparring teen.*\d+ m/);
+      const at = xy(m);
+      const shift = Number(/calc\(-50% \+ (-?\d+)px\)/.exec(label.style.transform ?? '')?.[1] ?? 0);
+      const half = (textOf(label).length * 7 + 20) / 2;
+      expect(at.x + shift + half, 'right end').toBeLessThanOrEqual(phone.w - 8);
+      expect(at.x + shift - half, 'left end').toBeGreaterThanOrEqual(8);
+    });
+  }
+});

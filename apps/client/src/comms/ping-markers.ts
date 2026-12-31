@@ -1102,7 +1102,7 @@ export class PingMarkerLayer {
    * largest size.
    */
   private onScreenParts(m: Marker, x: number, y: number, width: number): ScreenBox[] {
-    if (m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+    this.measureLabel(m);
     if (m.labelHeight < 0) m.labelHeight = m.label.offsetHeight;
     const k = LABEL_SCALE_MAX;
     const half = m.labelHalf * k;
@@ -1162,7 +1162,7 @@ export class PingMarkerLayer {
     up: (cy: number) => boolean,
     width: number,
   ): (cx: number, cy: number) => ScreenBox {
-    if (m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+    this.measureLabel(m);
     if (m.labelHeight < 0) m.labelHeight = m.label.offsetHeight;
     const inset = this.insets();
     const half = m.labelHalf * LABEL_SCALE_MAX;
@@ -1190,7 +1190,7 @@ export class PingMarkerLayer {
    * at the left edge). It is centred on the badge otherwise. Measured only when its text changed.
    */
   private keepLabelOn(m: Marker, x: number, scale: number, width: number): void {
-    if (m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+    this.measureLabel(m);
     const half = m.labelHalf * scale;
     const inset = this.insets();
     const lo = inset.left + LABEL_MARGIN + half - x;
@@ -1630,7 +1630,7 @@ export class PingMarkerLayer {
     }
     // The label under the disc as it will be drawn: as wide as it is (a teammate's name with the
     // distance, #397), kept on screen as `keepLabelOn` shifts it.
-    if (off && m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+    if (off) this.measureLabel(m);
     const labelHalf = Math.max(EDGE_DISTANCE_HALF_W, m.labelHalf || 0);
     const under = off
       ? (x: number, y: number): ScreenBox => {
@@ -1727,6 +1727,18 @@ export class PingMarkerLayer {
     if (far) this.keepLabelOn(m, slid.x, 1, width);
   }
 
+  /**
+   * The label's half width, measured once per change of its words. A width of 0 with words in it
+   * is not kept (#397, 10 and 20 upright: measured before it was laid out, the 0 stood, so the
+   * clamp kept nothing of it and "47 m" ran off the screen); it is measured again next frame.
+   */
+  private measureLabel(m: Marker): void {
+    if (m.labelHalf > 0) return;
+    if (m.labelHalf === 0 && !(m.name.textContent || m.distance.textContent || m.who.textContent))
+      return;
+    m.labelHalf = m.label.offsetWidth / 2;
+  }
+
   /** A ring marker's name on (past `whoBeyond`) or off: its words and label size (DOM on change). */
   private nameRing(m: Marker, named: boolean): void {
     if (named === m.named) return;
@@ -1751,7 +1763,7 @@ export class PingMarkerLayer {
   ): void {
     let shown = false;
     if (m.named) {
-      if (m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+      this.measureLabel(m);
       if (m.labelHeight < 0) m.labelHeight = m.label.offsetHeight;
       const h = Math.max(m.labelHeight || 0, NAME_MIN_HEIGHT);
       const half = Math.max(m.labelHalf || 0, NAME_MIN_HALF);
@@ -1842,7 +1854,7 @@ export class PingMarkerLayer {
   private clearOfCards(m: Marker, bx: number, by: number, height: number): number {
     const cards = this.cardClear();
     if (cards.length === 0) return by;
-    if (m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
+    this.measureLabel(m);
     const half = Math.max(BADGE_HALF, m.labelHalf * LABEL_SCALE_MAX);
     let y = by;
     // Twice: below one card can be under the next.
