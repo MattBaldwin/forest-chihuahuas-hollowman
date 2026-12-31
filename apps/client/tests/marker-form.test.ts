@@ -182,5 +182,19 @@ describe('the three forms (#397)', () => {
           expect(Math.abs((f.label.top + f.label.bottom) / 2 - f.disc.y)).toBeLessThan(1);
         }
     });
+
+    it(`${name}: never on what Use names or on a person standing there (the others boxes)`, () => {
+      // The layer passes the Use thing's clear box and every standing body as `others`.
+      for (const at of [mid, { x: p.width + 300, y: mid.y }]) {
+        const first = chooseForm(input(p, at));
+        if (first.kind === 'near') continue;
+        const taken = discOf(first);
+        const f = chooseForm(input(p, at, { others: [taken, first.label] }));
+        expect(f.kind).not.toBe('near');
+        if (f.kind === 'near') continue;
+        for (const part of [discOf(f), f.label])
+          for (const o of [taken, first.label]) expect(hit(part, o)).toBe(false);
+      }
+    });
   }
 });
