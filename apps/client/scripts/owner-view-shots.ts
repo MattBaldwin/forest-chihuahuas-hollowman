@@ -164,7 +164,8 @@ for (const [device, options] of Object.entries(DEVICES)) {
     page.on('pageerror', (e) => console.error(`${device}-${phase}: ${e.message}`));
     const tag = `${device}-${phase.toLowerCase()}`;
     const start = async (query: string) => {
-      await page.goto(`${base}/?quality=medium&dynres=0${query}`);
+      // QUERY adds to every page's address, for a before and after of a switch.
+      await page.goto(`${base}/?quality=medium&dynres=0${query}${process.env.QUERY ?? ''}`);
       // The age gate shows once per context; a second start goes straight to the menu.
       const gate = page.getByTestId('age-confirm');
       await gate.or(page.getByTestId('display-name')).first().waitFor({ timeout: 120_000 });

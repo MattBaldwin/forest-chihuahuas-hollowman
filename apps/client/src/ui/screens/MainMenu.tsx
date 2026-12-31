@@ -7,6 +7,9 @@ import {
 import { useState, type FormEvent } from 'react';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
 import { TEST_KIT } from '../../net/starter-kit';
+import { PLAYABLE_BUILD } from '../../net/playable-build';
+import { clocksTestSearch, speedTestSearch } from '../../engine/perf/bench-url';
+import { startWith } from '../../page-search';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { NewLook } from './NewLook';
@@ -156,6 +159,31 @@ export function MainMenu() {
             (import.meta.env.DEV ||
               import.meta.env.VITE_TEST_KIT === 'on' ||
               import.meta.env.VITE_DEBUG_HANDLES === 'true') && <NewLook />
+          }
+          {
+            // The speed test (#412): the playable build and test builds only, never an ordinary
+            // one (spelled out so the minifier drops it there).
+            (import.meta.env.DEV ||
+              import.meta.env.VITE_TEST_KIT === 'on' ||
+              import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
+              PLAYABLE_BUILD) && (
+              <>
+                <button
+                  className="btn"
+                  data-testid="menu-speed-test"
+                  onClick={() => startWith(speedTestSearch())}
+                >
+                  Speed test
+                </button>
+                <button
+                  className="btn"
+                  data-testid="menu-clock-test"
+                  onClick={() => startWith(clocksTestSearch())}
+                >
+                  Clock test
+                </button>
+              </>
+            )
           }
           <button
             className="btn"

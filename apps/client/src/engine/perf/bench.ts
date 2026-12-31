@@ -20,6 +20,7 @@ import type { FrameSample, PerfMonitor } from './perf-monitor';
 import { sceneDirector, type DirectorContext, type SceneDirector } from './scene-director';
 
 import { benchModeFromSearch, type BenchMode } from './bench-url';
+import { pageSearch } from '../../page-search';
 
 export { benchModeFromSearch, type BenchMode };
 
@@ -91,7 +92,7 @@ export class Benchmark {
   private dogs: Object3D[] = [];
   private startedAt = -1;
   private elapsed = 0;
-  private readonly pinnedAt = benchAtFromSearch(location.search);
+  private readonly pinnedAt = benchAtFromSearch(pageSearch());
   private readonly samples: FrameSample[] = [];
   private viewIndex = 0;
   private viewFrame = 0;
@@ -110,7 +111,7 @@ export class Benchmark {
     this.monitor = opts.monitor;
     this.seed = opts.seed;
     this.doc = opts.doc ?? document;
-    this.standIns = standInsFromSearch(location.search, this.mode);
+    this.standIns = standInsFromSearch(pageSearch(), this.mode);
     this.status = { state: 'loading', mode: this.mode, result: null };
     Object.assign(globalThis, { __FCH_BENCH__: this.status });
   }
@@ -238,7 +239,7 @@ export class Benchmark {
   private finish(durationS: number): void {
     const gl = this.monitor.renderer.getContext();
     const result = summarise(this.samples, {
-      kind: this.mode,
+      kind: this.mode === 'views' ? 'views' : 'path',
       preset: this.preset,
       seed: this.seed,
       durationS,
@@ -253,7 +254,7 @@ export class Benchmark {
         },
         drawingBuffer: { width: gl.drawingBufferWidth, height: gl.drawingBufferHeight },
         gpuTimer: this.monitor.gpuTimerSupported,
-        dynamicResolution: new URLSearchParams(location.search).get('dynres') !== '0',
+        dynamicResolution: new URLSearchParams(pageSearch()).get('dynres') !== '0',
       },
       ...(this.mode === 'views' ? { views: this.views } : {}),
     });

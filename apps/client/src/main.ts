@@ -35,6 +35,7 @@ import { LoadingScreen } from './ui/loading-screen';
 import { mountUi } from './ui/mount';
 import { DEBUG_HANDLES } from './debug';
 import { glDebugFlags } from './engine/debug/gl-debug-flags';
+import { pageSearch } from './page-search';
 
 async function boot(): Promise<void> {
   const root = document.getElementById('app') as HTMLElement;
@@ -74,7 +75,7 @@ async function boot(): Promise<void> {
     await startGroundBakePage(root);
     return;
   }
-  const params = new URLSearchParams(location.search);
+  const params = new URLSearchParams(pageSearch());
   const settings = loadSettings();
   // Off (and free) until the overlay or the benchmark turns it on (#156). GPU memory is counted
   // only on a page opened to measure: the tracker must be in place before the first upload.
@@ -83,7 +84,7 @@ async function boot(): Promise<void> {
   // creates the canvas alike (`antialias: false`), so it is applied once the context exists.
   const renderer = new Renderer(root, QUALITY_PRESETS[DEFAULT_QUALITY]);
   const start = startupQuality({
-    requested: params.has('quality') ? qualityFromSearch(location.search) : null,
+    requested: params.has('quality') ? qualityFromSearch(pageSearch()) : null,
     saved: settings.qualityChosen ? settings.quality : null,
     measuring,
     software: isSoftwareRenderer(renderer.three),
@@ -111,8 +112,20 @@ async function boot(): Promise<void> {
   // `?bench=1`: the hands-free benchmark (#156). Lazy, so the menu bundle does not carry it.
   const benchMode = params.get('bench');
   const bench = benchMode
-    ? await import('./engine/perf/bench').then(({ Benchmark, benchModeFromSearch }) => {
-        const mode = benchModeFromSearch(location.search);
+    ? await import('./engine/perf/bench').then(async ({ Benchmark, benchModeFromSearch }) => {
+        const mode = benchModeFromSearch(pageSearch());
+        // The speed test (#412): each part of the frame switched off in turn.
+        if (mode === 'parts')
+          return new (await import('./engine/perf/parts-test')).PartsTest({
+            monitor,
+            preset: preset.level,
+          });
+        // The clock test (#412, speed test 3): the phone's fast and slow states.
+        if (mode === 'clocks')
+          return new (await import('./engine/perf/clocks-test')).ClocksTest({
+            monitor,
+            preset: preset.level,
+          });
         return mode
           ? new Benchmark({ mode, preset: preset.level, monitor, seed: SINGLE_PLAYER_SEED })
           : null;
