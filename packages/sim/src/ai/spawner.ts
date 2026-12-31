@@ -10,6 +10,11 @@ export interface SpawnerDeps {
   readonly phase: () => Phase;
   /** Where the players who draw enemies stand (connected, not down). */
   players(): readonly { x: number; z: number }[];
+  /**
+   * Where everyone connected is, down or up: enemies far from all of them are removed. `players`,
+   * if absent. (With the only player down, else, those around them were gone at once.)
+   */
+  present?(): readonly { x: number; z: number }[];
   /** The enemies the spawner made that are still in the sim, and whether each is still up. */
   spawned(): readonly { eid: number; x: number; z: number; up: boolean }[];
   /** The zone content id at a point, or null where there are no zones (tests without a world). */
@@ -93,8 +98,9 @@ export function createSpawner(deps: SpawnerDeps): (tick: number) => void {
     const players = deps.players();
     const spawned = deps.spawned();
     // Far from everyone: gone (corpses too, so the forest does not fill with them).
+    const present = deps.present?.() ?? players;
     for (const e of spawned) {
-      if (!players.some((p) => Math.hypot(p.x - e.x, p.z - e.z) <= config.despawn)) {
+      if (!present.some((p) => Math.hypot(p.x - e.x, p.z - e.z) <= config.despawn)) {
         deps.despawn(e.eid);
       }
     }

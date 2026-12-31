@@ -1,9 +1,26 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 import { CLIENT_PORT, CLIENT_URL, SERVER_PORT, SERVER_URL } from './support/env';
+import { portsInUse } from './support/ports-free';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const ci = Boolean(process.env.CI);
+/**
+ * Reuse servers already running on the test ports only when asked (`E2E_REUSE_SERVER=1`, #393):
+ * otherwise a server left over from another checkout or an older run would be tested instead of
+ * this tree. Without it, a run stops at once when either port is taken. Checked once, in the
+ * runner: the workers load this file too, while the servers it started are up.
+ */
+const reuse = process.env.E2E_REUSE_SERVER === '1';
+if (!reuse && process.env.TEST_WORKER_INDEX === undefined) {
+  const taken = portsInUse([SERVER_PORT, CLIENT_PORT]);
+  if (taken.length > 0)
+    throw new Error(
+      `End-to-end ports already in use: ${taken.join(', ')}. Something else (often the servers of ` +
+        'an earlier or another checkout’s run) is listening there, and its code would be tested ' +
+        'instead of this tree. Stop it first, or set E2E_REUSE_SERVER=1 to test it on purpose.',
+    );
+}
 
 /**
  * Builds and starts the real game server and a production build of the client, then drives
@@ -55,7 +72,7 @@ export default defineConfig({
         HOLLOWMAN_VOICE: 'mock',
         ANTHROPIC_API_KEY: '',
       },
-      reuseExistingServer: !ci,
+      reuseExistingServer: reuse,
       timeout: 120_000,
     },
     {
@@ -65,7 +82,7 @@ export default defineConfig({
       cwd: repoRoot,
       url: CLIENT_URL,
       env: { VITE_SERVER_URL: SERVER_URL, VITE_DEBUG_HANDLES: 'true' },
-      reuseExistingServer: !ci,
+      reuseExistingServer: reuse,
       timeout: 180_000,
     },
   ],

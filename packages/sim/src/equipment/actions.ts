@@ -8,6 +8,7 @@ import {
   type InventoryState,
   type SimEvent,
   type VisibleEquipment,
+  type WornPiece,
 } from '@fch/protocol';
 import type { Components } from '../components';
 import type { EventBus } from '../events';
@@ -49,7 +50,14 @@ export interface EquipmentActions {
    * Take off everything the entity wears, without putting it in the inventory (a player who bled
    * out, #42: it stays behind). Announced as `LEFT_BEHIND`. Returns what was worn.
    */
-  strip(eid: number): { itemId: string; count: number }[];
+  strip(eid: number): { itemId: string; count: number; slot: WornPiece['slot'] }[];
+  /**
+   * Put pieces back on from the inventory (a player taking back their own pack, #42), each into its
+   * slot only when that slot is empty, the piece fits it, and putting it on moves nothing else off
+   * (a two-handed piece needs the off hand free too). Announced once, as `EQUIPPED`. Returns how
+   * many went on; the rest stay in the inventory.
+   */
+  wearBack(eid: number, pieces: readonly WornPiece[]): number;
   /** A copy of the entity's equipment, or undefined if it has none. */
   get(eid: number): EquipmentState | undefined;
   /** A copy of the entity's current stats, or undefined if it has none. */
@@ -163,11 +171,11 @@ export function createEquipmentActions(deps: EquipmentDeps): EquipmentActions {
     strip(eid) {
       const eq = Equipment.state[eid];
       if (!eq) return [];
-      const out: { itemId: string; count: number }[] = [];
+      const out: { itemId: string; count: number; slot: WornPiece['slot'] }[] = [];
       for (const slot of Object.keys(eq) as (keyof EquipmentState)[]) {
         const stack = eq[slot];
         if (!stack) continue;
-        out.push({ itemId: stack.itemId, count: stack.count });
+        out.push({ itemId: stack.itemId, count: stack.count, slot });
         eq[slot] = null;
       }
       if (out.length > 0) {
@@ -175,6 +183,25 @@ export function createEquipmentActions(deps: EquipmentDeps): EquipmentActions {
         events.emit(equipmentEvent(eid, 'LEFT_BEHIND'));
       }
       return out;
+    },
+    wearBack(eid, pieces) {
+      const inv = Inventory.state[eid];
+      const eq = Equipment.state[eid];
+      if (!inv || !eq) return 0;
+      let on = 0;
+      for (const { slot, itemId } of pieces) {
+        if (eq[slot]) continue;
+        const def = deps.gear(itemId);
+        if (def?.twoHanded && slot === 'MAIN_HAND' && eq.OFF_HAND) continue;
+        const main = eq.MAIN_HAND;
+        if (slot === 'OFF_HAND' && main && deps.gear(main.itemId)?.twoHanded) continue;
+        const stack = inv.slots.find((s) => s !== null && s.itemId === itemId);
+        if (!stack) continue;
+        // Refused when it does not fit the slot (its kind, or who may wear it).
+        if (equipItem(inv, eq, stack.instanceId, slot, deps.gear, deps.nextInstanceId).ok) on++;
+      }
+      if (on > 0) changed(eid, 'EQUIPPED');
+      return on;
     },
     stats(eid) {
       const s = Equipment.stats[eid];

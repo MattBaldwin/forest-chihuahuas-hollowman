@@ -29,3 +29,10 @@ export function gameLoadMark(phase: GameLoadPhase): void {
   }
   performance.mark(PREFIX + phase);
 }
+
+/** Whether this load has reached `phase` (marks are cleared when a load starts). */
+export function hasGameLoadMark(phase: GameLoadPhase): boolean {
+  if (typeof performance === 'undefined' || typeof performance.getEntriesByName !== 'function')
+    return false;
+  return performance.getEntriesByName(PREFIX + phase, 'mark').length > 0;
+}

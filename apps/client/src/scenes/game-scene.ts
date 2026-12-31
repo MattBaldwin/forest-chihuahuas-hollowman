@@ -37,6 +37,7 @@ import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { bakeFigure } from '../characters/still-figure';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { warmUpStandIns } from './warm-up-bodies';
+import { gameShown } from './world-shown';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
@@ -684,6 +685,7 @@ export function createGameScene({
         // Unlit effects that must show a palette colour, through the post stack (#251).
         screenColor: (hex) => sceneColorForScreen(hex, look0.look.post),
         fighter: (id) => fighters.get(id) ?? null,
+        fighterIds: () => fighters.keys(),
         localId: () => session?.welcome?.entityId,
         groundAt,
         settings: () => {
@@ -954,7 +956,9 @@ export function createGameScene({
               const size = new Vector3();
               let near = false;
               scene.traverse((o) => {
-                if (near || !(o as Mesh).isMesh || (o as InstancedMesh).isInstancedMesh) return;
+                // Many of a kind (plants) are not props; one alone is (the boot by the fire).
+                const many = (o as InstancedMesh).isInstancedMesh && (o as InstancedMesh).count > 1;
+                if (near || !(o as Mesh).isMesh || many) return;
                 for (let q: Object3D | null = o; q; q = q.parent) if (!q.visible) return;
                 box.setFromObject(o);
                 if (box.isEmpty() || Math.max(box.getSize(size).x, size.z) > 12) return;
@@ -1013,6 +1017,8 @@ export function createGameScene({
       if (holdPicture && (settingsChanged(getSettings()) || gameChanged(gameStore.getState()))) {
         still.invalidate();
       }
+      // The world starts once the game is shown (#353), checked before a held picture returns.
+      if (session.worldWaitsForShown && gameShown()) session.worldShown();
       if (!still.shouldDraw(holdPicture)) return;
       // Sample one input per client tick and send it with any unacknowledged ones.
       framePhases.begin('sim');

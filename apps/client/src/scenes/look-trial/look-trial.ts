@@ -20,7 +20,7 @@ import {
   type Texture,
   Vector3,
   type MeshStandardMaterial,
-  type InstancedMesh,
+  InstancedMesh,
   type Object3D,
   type SpotLight,
 } from 'three';
@@ -511,7 +511,12 @@ export class LookTrial {
       [boot(), 2.45, -4.3, 1.1, 1.42, 0],
     ] as const) {
       this.hold({ x, z, yaw, size: 1 }, whole([geometry]));
-      const mesh = new Mesh(geometry, props);
+      // One instance, untinted: the scatter draws the same material instanced, and a plain mesh
+      // of it would link a program of its own (Low had 42 for 40). White leaves its colour as it is.
+      const mesh = new InstancedMesh(geometry, props, 1);
+      mesh.setColorAt(0, UNTINTED);
+      // Culled as one thing, as it was: an instanced mesh with no sphere of its own is never left out.
+      mesh.computeBoundingSphere();
       mesh.position.set(x, drawnHeight(x, z) + (fallen ? 0.055 : 0), z);
       mesh.rotation.set(0, yaw, fallen);
       mesh.castShadow = mesh.receiveShadow = true;
@@ -1998,3 +2003,6 @@ const BEAM = {
   intensity: DEFAULT_LOOK.flashlight.intensity,
   upright: DEFAULT_LOOK.flashlight.upright.intensity,
 };
+
+/** An instance's tint that changes nothing (`instanceColor` multiplies the vertex colour). */
+const UNTINTED = new Color(1, 1, 1);
