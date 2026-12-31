@@ -93,6 +93,8 @@ export const REDUCED_GORE_BLOOD: BloodLevel = 'MINIMAL';
 const SPRAY: Readonly<Record<BloodLevel, number>> = { NONE: 0, MINIMAL: 4, LIGHT: 8, FULL: 16 };
 /** Ground splat radius (m) per level; MINIMAL leaves none. */
 const SPLAT: Readonly<Record<BloodLevel, number>> = { NONE: 0, MINIMAL: 0, LIGHT: 0.25, FULL: 0.5 };
+/** A blow that takes nothing off, a fist's or a claw's, leaves drops of this share, no puddles (#310). */
+const UNCUT = 0.45;
 /** Pool radius (m) under a body shown graphically. */
 const POOL: Readonly<Record<BloodLevel, number>> = { NONE: 0, MINIMAL: 0, LIGHT: 0.4, FULL: 0.95 };
 /** The most sparks off a block, and embers off a fire or light hit. */
@@ -167,7 +169,7 @@ export function resolveGoreTreatment(
     ...NONE,
     blood,
     spray: Math.round(SPRAY[blood] * k * (sever ? 1.5 : 1)),
-    splat: SPLAT[blood] * (0.6 + 0.4 * k),
+    splat: SPLAT[blood] * (0.6 + 0.4 * k) * (event.severs === false ? UNCUT : 1),
     sever,
   };
 }

@@ -141,6 +141,9 @@ describe('resolveGoreTreatment', () => {
     const fist = resolveGoreTreatment(flesh, { reduceGore: false }, { ...killing, severs: false });
     expect(fist.sever).toBeNull();
     expect(fist.spray).toBeGreaterThan(0);
+    // ... in drops: seven seconds of fists covered the ground.
+    expect(fist.splat).toBeGreaterThan(0);
+    expect(fist.splat).toBeLessThan(t.splat / 2);
   });
 
   it('Reduce gore lowers gore for every entity: minimal blood, never dismember, fade', () => {
