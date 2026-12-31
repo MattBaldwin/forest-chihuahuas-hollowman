@@ -248,7 +248,8 @@ describe('struck down (#326)', () => {
         ])
           expect(inSolid(at(n).x, at(n).z), n).toBeLessThan(0.02);
         // Drawn a little aside at most: whoever comes to help finds it where the rules have it.
-        expect(at('Hips').setY(0).length()).toBeLessThan(1.05);
+        // (0.6 m as it falls, 0.4 m further on, and where its hips were at the hit.)
+        expect(at('Hips').setY(0).length()).toBeLessThan(1.1);
       } finally {
         amongst();
       }
