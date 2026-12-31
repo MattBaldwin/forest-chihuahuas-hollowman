@@ -180,7 +180,7 @@ import {
 import { offViewOf } from '../camera/off-view';
 import type { Vec3 } from '../comms/ping-aim';
 import { setFoeMark } from '../state/foe-mark';
-import { selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
+import { selectFoeClose, selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { fightUse, quietInFight } from '../camera/fight-quiet';
 import { fuelAction, inFreeView, UseViewHold } from '../camera/use-in-view';
 import { foeCovered, sightBlocked, type SightShapes } from './foe-sight';
@@ -680,7 +680,7 @@ export function createGameScene({
       setPlayerBox(player);
       // #397 rule 3: no ring for what Use does not offer in a fight.
       const { prompt: now, campfire } = interactionStore.getState();
-      const offered = fightUse(now, campfire);
+      const offered = fightUse(now, campfire, selectFoeClose(gameStore.getState()));
       marker?.update(inView && offered ? fightBounds : null, performance.now(), false, true);
       if (DEBUG_HANDLES) {
         promptTargetOnScreen = fightRect ? { ...fightRect } : null;
