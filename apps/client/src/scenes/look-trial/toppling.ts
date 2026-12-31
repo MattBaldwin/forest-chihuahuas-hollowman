@@ -18,6 +18,10 @@ export const LANDS = { hips: 0.52, shoulders: 0.64, still: 0.76 } as const;
 /** When the feet are let go of, and when the arms begin to be flung. */
 const FEET_GO = 0.17;
 const ARMS_GO = 0.06;
+/** Hit from before it has turned its side to the ground by then, while the knees still give (seconds). */
+const TURNS = [0, 0.42] as const;
+/** The limbs lie before the shoulders are quite still: whatever moved after them looked like a second fall. */
+const LIMBS_LIE = 0.59;
 /** The trunk has this much left to give as it lands (a share of its way); it does so as it settles. */
 const SETTLES = 0.04;
 /** How far its front ends from facing the ground, when it was hit straight from before (radians). */
@@ -267,7 +271,10 @@ export class Toppling {
             ? this.side * MathUtils.lerp(0.5, 1.5, lay)
             : this.ends;
       // (It turns the way the body does, or not at all: never first one way and then the other.)
-      const round = MathUtils.lerp(turn, faces, goesOver);
+      // Hit from before, it turns first: as it went over backwards its chest came up to the sky, and
+      // then away from it again as it rolled on to its side.
+      const turns = MathUtils.lerp(goesOver, MathUtils.smoothstep(t, ...TURNS), lay);
+      const round = MathUtils.lerp(turn, faces, turns);
       lies(UP, way3.copy(on).applyAxisAngle(UP, round), spin);
       own.identity().slerp(rest, 1 - MathUtils.smoothstep(t, 0, LANDS.hips));
       spin.multiply(own);
@@ -321,7 +328,7 @@ export class Toppling {
     const { t } = this;
     const [thigh, shin, end] = leg.bones;
     const lays = LEGS[leg.side === this.side ? 'far' : 'near'];
-    const go = MathUtils.smoothstep(t, FEET_GO, LANDS.shoulders);
+    const go = MathUtils.smoothstep(t, FEET_GO, LIMBS_LIE);
     from.setFromMatrixPosition(thigh.matrixWorld);
     // The foot stays where it stood, and the knee gives the way it was bent.
     solveTwoBone(from, leg.long[0], leg.long[1], foot, leg.bend, knee, tipAt);
@@ -384,7 +391,7 @@ export class Toppling {
     const [upper, fore, hand] = arm.bones;
     const lays = ARMS[arm.side === this.side ? 'far' : 'near'];
     // Flung out by the fall, and down with the shoulders.
-    const go = ahead(t, ARMS_GO, LANDS.shoulders) ** 1.5;
+    const go = ahead(t, ARMS_GO, LIMBS_LIE) ** 1.5;
     from.setFromMatrixPosition(upper.matrixWorld);
     this.reach(from, this.to(lays.upper, way3), arm.long[0], 0.055, knee);
     this.reach(knee, this.to(lays.fore, look), arm.long[1], 0.055, goal);

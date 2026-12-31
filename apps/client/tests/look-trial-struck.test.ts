@@ -115,6 +115,7 @@ describe('struck down (#326)', () => {
       const left = new Vector3(0, 1, 0).cross(way);
       const high = (p: Vector3) => p.y - bank(p.x, p.z);
       const frames: Record<string, number>[] = [];
+      const spotsAt: Vector3[][] = [];
       let was: Vector3[] | null = null;
       const NAMES = [
         'Hips',
@@ -135,7 +136,9 @@ describe('struck down (#326)', () => {
         const lean = Math.atan2(up.dot(way), up.y);
         const front = axis('Torso', 2).applyAxisAngle(left, -lean);
         const spots = NAMES.map(at);
+        spotsAt.push(spots);
         frames.push({
+          sky: axis('Torso', 2).y,
           lean: MathUtils.radToDeg(lean),
           aside: MathUtils.radToDeg(Math.asin(up.dot(left))),
           yaw: MathUtils.radToDeg(Math.atan2(front.dot(left), front.dot(way))),
@@ -197,6 +200,18 @@ describe('struck down (#326)', () => {
         for (const [k, f] of frames.entries())
           expect(f[hand], `${hand} at ${k}`).toBeGreaterThan(-0.02);
       }
+      // Where they lie, and not only how high: a hand slid on over the ground for 4 pictures.
+      const comesTo = (k: number) =>
+        spotsAt.findIndex((_, i) =>
+          spotsAt.slice(i, 33).every((p) => p[k]!.distanceTo(spotsAt[32]![k]!) < 0.05),
+        );
+      for (const [k, name] of NAMES.entries())
+        expect(comesTo(k), name).toBeLessThanOrEqual(comesTo(NAMES.indexOf('Torso')) + 3);
+      // Its chest never comes up to the sky on the way to where it lies: hit from before, it went over
+      // backwards and then rolled on to its side, two turns to look at (55 of 100, and 24 from aslant).
+      const ends = Math.max(frames[0]!.sky!, frames.at(-1)!.sky!);
+      for (const [k, f] of frames.entries())
+        expect(f.sky, `chest to the sky at ${k}`).toBeLessThan(Math.max(0, ends) + 0.12);
       for (const f of frames.slice(26)) expect(f.most).toBeLessThan(0.012);
       // Nothing leaps.
       for (const [k, f] of frames.entries())
