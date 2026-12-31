@@ -391,7 +391,9 @@ const STANDS = 0.14;
  */
 const STICK_STANDS = { across: 0.02, overhead: -0.03 } as const;
 /** The legs are up again so long after the stick lands (s): from then on they are both to be seen. */
-const RISE_LASTS = { across: 0.23, overhead: 0.5 } as const;
+const RISE_LASTS = { across: 0.23, overhead: 0.4 } as const;
+/** ... for the last of them, back by this share. */
+const OVER_BOTH = 0.3;
 /** ... and once it is through, in no more than this, whatever arm and stick still have to do (s). */
 const LEGS_HOME = 0.22;
 const STAYS_IN = 0.5;
@@ -1123,9 +1125,9 @@ export class BlowBody {
     const u = Math.min(1, t / lasts);
     const part = u * u * (3 - 2 * u);
     for (const i of LEGS) {
-      // (Off both planted feet the hips go up, not back: the front one was dragged after them.)
-      if (i === AHEAD && last) continue;
-      const by = row.ready[i]! - to[i]!;
+      // (Off both planted feet the hips go up, and back only over the middle of them: the front one was
+      // dragged after them.)
+      const by = (row.ready[i]! - to[i]!) * (i === AHEAD && last ? OVER_BOTH : 1);
       to[i]! += by * part;
       speed[i] = speed[i]! * (1 - part) + (by * 6 * u * (1 - u)) / lasts;
     }
