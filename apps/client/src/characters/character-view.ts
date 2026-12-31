@@ -459,7 +459,7 @@ export class CharacterView {
     const legs = QUATERNIUS_GAIT_BONES.legs.map((leg) => leg.map(named));
     this.step =
       hips && legs.every((leg) => leg.every(Boolean))
-        ? new HitStep(new LegRig(hips, legs as unknown as LegRig['legs']))
+        ? new HitStep(new LegRig(hips, legs as unknown as LegRig['legs']), this.root)
         : null;
     this.guard = this.step
       ? new OnGuard(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
