@@ -929,6 +929,22 @@ describe("the look trial's player in motion", () => {
     expect(bends.filter((bend) => bend < 30).length / bends.length).toBeLessThan(0.2);
   });
 
+  it('takes no longer a first step into a sneak than the others', async () => {
+    const seen = await led(
+      2.4,
+      (t) => (t < 1 ? 'WALK' : 'CROUCH'),
+      (t) => ({ speed: t < 1 ? 0 : Math.min(1.7, (t - 1) * 40), yaw: 0 }),
+    );
+    const split = (s: Seen) => {
+      const [a, b] = s.feet as [Seen['feet'][0], Seen['feet'][0]];
+      return Math.hypot(a.x - b.x, a.z - b.z);
+    };
+    // (It was 1.04 m: the clip began at a heel strike, with the whole of a stance still to come.)
+    const steady = Math.max(...seen.filter((s) => s.at > 1.9).map(split));
+    const first = Math.max(...seen.filter((s) => s.at > 1 && s.at < 1.6).map(split));
+    expect(first).toBeLessThan(steady + 0.03);
+  });
+
   it('crouches still at about 1.1 m', async () => {
     const top = (await led(2, 'CROUCH', () => ({ speed: 0, yaw: 0 }))).at(-1)!.top;
     expect(top).toBeGreaterThan(1.05);
