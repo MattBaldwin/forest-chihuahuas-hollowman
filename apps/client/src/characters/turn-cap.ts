@@ -30,6 +30,8 @@ const left = new Vector3();
 const right = new Vector3();
 const ahead = new Vector3();
 const still = new Vector3();
+const leans = new Vector3();
+const now = new Vector3();
 const turn = new Quaternion();
 const soles = [new Quaternion(), new Quaternion()] as const;
 const q = new Quaternion();
@@ -84,6 +86,13 @@ export class TurnCap {
     return angle;
   }
 
+  /** From the foot of its back to between the shoulders. */
+  private lean(out: Vector3): Vector3 {
+    this.arms[0].getWorldPosition(out);
+    out.add(this.arms[1].getWorldPosition(right)).multiplyScalar(0.5);
+    return out.sub(this.back[0]!.getWorldPosition(left)).normalize();
+  }
+
   /** Where hips (0) or shoulders (1), posed at `angle`, are drawn this frame. */
   private next(i: 0 | 1, angle: number, dt: number, out: boolean): number {
     // Out into the blow as the swing has it; only what comes after is held back.
@@ -108,6 +117,7 @@ export class TurnCap {
     shown[1] = chestTo;
     shown[2] = out || off > THERE ? 1 : 0;
     if (off === 0) return;
+    this.lean(leans);
     if (hips !== hipsTo) {
       for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
       const [l, r] = [rig.legs[0][2], rig.legs[1][2]];
@@ -127,5 +137,14 @@ export class TurnCap {
       setWorldRotation(bone, q);
       bone.updateMatrixWorld(true);
     }
+    // Bent over, it goes on leaning the way the swing has it: turned along, that took its chest 20 cm
+    // out of reach of whoever struck back at it.
+    turn.setFromUnitVectors(this.lean(now), leans);
+    setWorldRotation(back[0]!, back[0]!.getWorldQuaternion(q).premultiply(turn));
+    back[0]!.updateMatrixWorld(true);
+    // (That turned it a little again: about the line it leans along, which leaves it there.)
+    turn.setFromAxisAngle(leans, this.turned(this.arms) - chestTo);
+    setWorldRotation(back[0]!, back[0]!.getWorldQuaternion(q).premultiply(turn));
+    back[0]!.updateMatrixWorld(true);
   }
 }
