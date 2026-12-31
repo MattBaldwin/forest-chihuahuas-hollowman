@@ -195,6 +195,8 @@ const BENDS_AFTER = 0.5;
 const LETS_WALK = 5;
 /** A fist has no stick to make up for it. */
 const HIPS_AFTER_A_FIST = 0.6;
+/** ... and to the side of one they pass, who is out of its reach by then. */
+const SIDEWAYS = 0.2;
 const HIPS_LEAST = -0.24;
 /** From the hips to the front foot and the back one, and to their sides (m). */
 const FRONT = 0.27;
@@ -1459,6 +1461,12 @@ export class BlowBody {
         const goes = lands[AHEAD]! + far - whole;
         lands[AHEAD] = Math.max(least, Math.min(most, goes));
         if (stands && i === 0) lands[DOWN]! += this.kneesGive(lands[AHEAD], lands[DOWN]!);
+        // (Whoever is far to one side of the way ahead: at the end of that, the hips go to their side.)
+        if (!this.backs && goes > most && i === 1) {
+          const beside = Math.max(0, Math.min(1, (Math.abs(round) - 0.25) / 0.25));
+          const by = beside * Math.min(SIDEWAYS, goes - most);
+          lands[ASIDE]! += Math.max(-by, Math.min(by, px));
+        }
         // (Where the hips may not follow, the back goes in after them.)
         if (this.backs && goes > most && i === 0)
           lands[LEAN]! += Math.min(BENDS_AFTER, (goes - most) / 0.5);
