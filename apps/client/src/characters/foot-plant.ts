@@ -181,15 +181,18 @@ export class FootPlant {
         // The pose may run on meanwhile: it is caught up with, not leapt after.
         const goes = flat(by, was);
         const most = caught ? catches * size * dt : fastest;
-        const over = goes > most ? most / goes : 1;
-        by.x = was.x + (by.x - was.x) * over;
-        by.z = was.z + (by.z - was.z) * over;
         // (Less by as much as the pose lifts it already: two steps on top of each other were a high kick.)
         by.y +=
           Math.max(0, this.lifts[i]! * size - Math.max(0, y - low)) *
           Math.max(Math.sin(Math.PI * u), Math.min(1, goes / (LANDS * size)));
         const up = (FASTEST * size * dt) / 1.4;
         by.y = Math.max(was.y - up, Math.min(was.y + up, by.y));
+        // (Going up as well, it is that much slower over the ground: no faster than this on the whole.)
+        const rises = Math.max(0, by.y - was.y);
+        const along = Math.sqrt(Math.max(0, most * most - rises * rises));
+        const over = goes > along ? along / goes : 1;
+        by.x = was.x + (by.x - was.x) * over;
+        by.z = was.z + (by.z - was.z) * over;
         if (u >= 1 && over === 1 && (goes <= CREEPS * size * dt || y > low)) does[i] = WITH;
         goal.copy(by);
       }

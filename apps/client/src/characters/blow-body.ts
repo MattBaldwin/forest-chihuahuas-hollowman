@@ -144,7 +144,7 @@ const LAGS_LATE = 0.35;
 const FEELS = 0.09;
 const FEELERS = 9;
 const WIDEST = 0.18;
-const NARROWEST = -0.09;
+const NARROWEST = -0.08;
 /** They go on moving in the same picture: this near is on it (m). */
 const CLOSE = 0.01;
 /** Across, it meets their side this much before the middle of it (m). */
@@ -240,6 +240,10 @@ const CARRIED = 0.24;
 const COMES_ROUND_AT = 7;
 /** Slower than this (m/s) one foot is always on the ground. */
 const STANDS_AT = 0.5;
+/** The foot in front goes back for the next blow only as far as that is more than this (m). */
+const NO_STEP_BACK = 0.05;
+/** Taken over from a walk, its knees take so long to bend for where the feet stand (s). */
+const KNEES_BEND_IN = 0.12;
 /** Through several it goes round this fast (rad/s), so far past the last of them (rad), and keeps this much of its speed. */
 const ROUND = 11;
 const PAST = 0.3;
@@ -322,7 +326,7 @@ const GIVES_WAY = 0.08;
 const GIVES_AT = 0.4;
 /** A step takes so long (s), and lifts the foot so high (m). */
 const STEP = 0.17;
-const LIFT = 0.075;
+const LIFT = 0.085;
 /**
  * With bare fists one stands over both feet: the front one stays where it is unless it is this far
  * off (m), and else takes one short step, low over the ground, that is down before the fist lands.
@@ -332,7 +336,7 @@ const FIST_STAYS = 0.25;
 const FIST_STRIDE = 0.14;
 const FIST_LIFT = 0.02;
 /** ... and on its way home so high, with the stick too: the knee came up level on the screen. */
-const HOME_LIFT = 0.028;
+const HOME_LIFT = 0.031;
 /**
  * ... but the one behind this high: it stands on its ball, and lifted no higher than its heel already is
  * it slid home over the ground.
@@ -418,9 +422,11 @@ const TRAILS = 0.72;
 /** Sent elsewhere in mid-step, it takes the time this speed needs; and comes up and down at this (m/s). */
 const STEPS_AT = 4;
 const STRIDES_AT = 7;
-const LIFTS_AT = 2.4;
+const LIFTS_AT = 2.8;
+/** A foot whose leg is too short comes up on its ball, so much for each metre it lacks (rad/m). */
+const ON_TOES = 6;
 /** The hips are thrown into a blow no faster than this from where they are (m/s, on the whole). */
-const THROWN_AT = 2.2;
+const THROWN_AT = 2.46;
 
 const UP = new Vector3(0, 1, 0);
 const here = new Vector3();
@@ -544,6 +550,8 @@ export class BlowBody {
   private readonly links: Vector3[] = [];
   private readonly hipsAt = new Vector3();
   private readonly ankle = [0, 0];
+  /** From each ankle to the ends of its sole, as the foot is turned (m). */
+  private readonly under: Vector3[][] = [];
   /** The arms' own rotations stretched out ahead: what they are turned from. */
   private readonly arms: Quaternion[] = [];
   private readonly reach: number;
@@ -569,7 +577,14 @@ export class BlowBody {
   private front: 0 | 1 = 0;
   private stood = false;
 
-  constructor(root: Object3D, rig: LegRig, bones: BlowBones, grip: GripFrame) {
+  /** `soles`: per foot, the ends of the sole as drawn, in its own space (`findSoles`). */
+  constructor(
+    root: Object3D,
+    rig: LegRig,
+    bones: BlowBones,
+    grip: GripFrame,
+    soles: readonly (readonly Vector3[])[] | null = null,
+  ) {
     this.root = root;
     this.rig = rig;
     this.bones = bones;
@@ -592,7 +607,14 @@ export class BlowBody {
     const chain = [bones.hips, ...bones.spine, bones.right[0]];
     const spots = chain.map((b) => b.getWorldPosition(new Vector3()).applyQuaternion(rootTurn));
     this.links = spots.slice(1).map((s, i) => s.clone().sub(spots[i]!));
-    rig.legs.forEach((l, i) => (this.ankle[i] = l[2].getWorldPosition(v).y - here.y));
+    // (Over its own sole: over the root, a boot whose sole is higher than the old one's hung there.)
+    rig.legs.forEach((l, i) => {
+      l[2].getWorldPosition(w);
+      l[2].getWorldQuaternion(q).invert();
+      const under = soles?.[i]?.map((p) => l[2].localToWorld(p.clone()).sub(w)) ?? [];
+      this.ankle[i] = under.length ? -Math.min(...under.map((p) => p.y)) : w.y - here.y;
+      this.under.push(under.map((p) => p.applyQuaternion(q)));
+    });
     this.stoodUp = this.hipsAt.y - this.ankle[this.front]!;
     const kept = [bones.right, bones.left].flat().map((b) => b.quaternion.clone());
     const [s, e, h] = bones.right;
@@ -767,7 +789,7 @@ export class BlowBody {
         this.stepping[stands] = Math.min(this.stepping[stands]!, COMES_DOWN_IN);
         // (One that stamps, caught on its way home, has all of the stamp's time: in what was left of
         // that step it was drawn in and flung out again, 0.4 m in a picture.)
-        if (this.row?.plan.gathers && this.stepping[plans]! >= 0) {
+        if (this.row?.plan.gathers !== undefined && this.stepping[plans]! >= 0) {
           const has = Math.min(STRIDE, clock.left - DOWN_BY);
           if (has > this.stepping[plans]!) this.stepping[plans] = this.takes[plans] = has;
         }
@@ -1704,6 +1726,9 @@ export class BlowBody {
     this.holds(ROWS.get(motion)?.plan.bare === true);
     this.x.set(this.bare ? FISTS_ROW : READY_ROW);
     this.clenched = 0;
+    this.had = 0;
+    // (Its sway on guard is not in that pose: left over from the last fight, it dropped the hips 3 cm.)
+    this.alive = 0;
     this.dx.fill(0);
     const { bones, x } = this;
     this.root.getWorldQuaternion(rootTurn);
@@ -1728,7 +1753,9 @@ export class BlowBody {
     bones.hips.getWorldPosition(v).sub(here).applyQuaternion(p).sub(this.hipsAt);
     x[AHEAD] = -v.z;
     x[ASIDE] = v.x;
-    x[DOWN] = -v.y;
+    // (The body stands on the ground by now, lower than the sim has it: it does not go down again.)
+    this.settles = this.rises(here.x, here.z);
+    x[DOWN] = this.settles - v.y;
     p.setFromAxisAngle(UP, -x[CHEST]!).multiply(turned.copy(rootTurn).invert());
     chestTurn.setFromAxisAngle(UP, x[CHEST]!).premultiply(rootTurn);
     const arm = (a: Arm, round: number, up: number, out: number, bends: number, side: number) => {
@@ -1915,6 +1942,16 @@ export class BlowBody {
         v.addScaledVector(way, -drawsIn * w.copy(v).sub(here).dot(way));
         far = Math.hypot(v.x - foot.x, v.z - foot.z);
       }
+      // (Stamped down out of a lunge, a place just behind the one it left is no step: it comes down where it was.)
+      if (going && this.row?.plan.gathers === 0 && i === this.front) {
+        way.copy(AHEADWARD).applyQuaternion(q.setFromAxisAngle(UP, this.heads));
+        way.applyQuaternion(rootTurn);
+        const back = w.copy(foot).sub(v).dot(way);
+        if (back > 0) {
+          v.addScaledVector(way, Math.min(back, NO_STEP_BACK));
+          far = Math.hypot(v.x - foot.x, v.z - foot.z);
+        }
+      }
       // (Into a blow it comes down in time, if a little short of there: it is flat before the contact.)
       const most = STRIDES_AT * stepping[i]!;
       if (going && far > most)
@@ -2002,6 +2039,8 @@ export class BlowBody {
 
   /** Where the front foot stands, or stood before this step: so far ahead of the body (m). */
   private frontAt = -1;
+  /** Since it took the body over from the walk (s). */
+  private had = 0;
   /** From the hips to the ankle, standing upright (m). */
   private stoodUp = 1;
   /** How far round each boot points that stands straight ahead (rad). */
@@ -2018,7 +2057,10 @@ export class BlowBody {
     const off = ahead - this.frontAt + this.behindFront(this.x[DOWN]!);
     const by = (Math.sqrt(off * off + 4 * HOLDS_SOFTLY ** 2) - off) / 2;
     const hips = ahead + by * this.legs;
-    this.x[DOWN]! += this.legs * this.kneesGive(hips, this.x[DOWN]!);
+    // (Out of a walk its legs were nearly straight: they bend for where the feet stand, they do not drop.)
+    this.had += dt;
+    const bent = Math.min(1, this.had / KNEES_BEND_IN);
+    this.x[DOWN]! += this.legs * this.kneesGive(hips, this.x[DOWN]!) * bent * bent * (3 - 2 * bent);
     return hips;
   }
 
@@ -2323,11 +2365,11 @@ export class BlowBody {
   /**
    * How much higher the drawn ground is there than where the sim has the body (m): a couple of
    * centimetres lower under it, and down a slope more. The feet stood at the body's own height, and
-   * hung over the ground for the whole of a blow.
+   * hung over the ground for the whole of a blow. With the stick too, 3 cm in new boots: lit ground
+   * under the front one, and it read as raised.
    */
   private rises(x: number, z: number): number {
-    // (With a stick it still does, by those two: its blows are fitted to that height, #310.)
-    if (!this.groundAt || !this.isBare) return 0;
+    if (!this.groundAt) return 0;
     const by = this.groundAt(x, z) - here.y;
     // (NaN: no ground there yet.)
     return by === by ? Math.max(-STEEPEST, Math.min(STEEPEST, by)) : 0;
@@ -2338,32 +2380,26 @@ export class BlowBody {
     const { rig } = this;
     const leg = rig.legs[i]!;
     const goal = rig.goal(i);
-    v.copy(this.feet[i]!);
-    v.y += this.ankle[i]! + this.rises(v.x, v.z);
     // The sole's own turn, over the ground.
     const facing = this.yaw[i]!;
-    q.setFromAxisAngle(UP, facing).multiply(this.flat(i));
+    this.sole(i, v);
     rig.hips.getWorldPosition(w);
     const points = this.isBare ? facing + this.splay[i]! : facing;
     way.set(-Math.sin(points), 0, -Math.cos(points));
     const behind = w.sub(v).dot(way);
     const drives = i === this.front ? 0 : this.shown[HEEL]!;
     const most = this.isBare ? HEEL_UP : 0.9;
-    const heel = Math.min(most, Math.max(drives, (behind - 0.16) * 2.2));
-    if (heel > 0) {
-      // Round the ball of the foot, which stays where it is.
-      end
-        .copy(way)
-        .multiplyScalar(BALL)
-        .setY(-this.ankle[i]! * 0.8);
-      pole.crossVectors(way, UP);
-      turned.setFromAxisAngle(pole, -heel);
-      // (Driven from there, the heel turns out as it comes up.)
-      const outward = this.isBare ? Math.min(drives, heel) : drives;
-      if (drives > 0) turned.premultiply(p.setFromAxisAngle(UP, i === 0 ? -outward : outward));
-      v.add(end).sub(end.applyQuaternion(turned));
-      q.premultiply(turned);
-    }
+    let heel = Math.min(most, Math.max(drives, (behind - 0.16) * 2.2));
+    if (heel > 0) this.onItsBall(i, heel, drives, points);
+    // The leg at its full length behind: the heel comes up further before the foot is dragged.
+    if (!this.isBare && i !== this.front && share > 0.98 && this.since < this.through)
+      for (let more = 0; more < 4 && heel < most; more++) {
+        const short = rig.beyond(leg, v);
+        if (short <= 0) break;
+        heel = Math.min(most, Math.max(0, heel) + short * ON_TOES);
+        this.sole(i, v);
+        this.onItsBall(i, heel, drives, points);
+      }
     goal.lerp(v, share);
     const over = rig.beyond(leg, goal);
     if (over > 0) {
@@ -2381,6 +2417,34 @@ export class BlowBody {
     rig.reach(leg, goal, (i === 0 ? out : -out) * share);
     setWorldRotation(leg[2], q, share);
     leg[2].updateMatrixWorld(true);
+  }
+
+  /** The ankle over the whole sole on the ground, into `at`, and the foot's turn into `q`. */
+  private sole(i: number, at: Vector3): void {
+    at.copy(this.feet[i]!);
+    at.y += this.ankle[i]! + this.rises(at.x, at.z);
+    q.setFromAxisAngle(UP, this.yaw[i]!).multiply(this.flat(i));
+  }
+
+  /** `v` and `q` of a whole sole turned round the ball of the foot, which stays where it is. */
+  private onItsBall(i: number, heel: number, drives: number, points: number): void {
+    way.set(-Math.sin(points), 0, -Math.cos(points));
+    end
+      .copy(way)
+      .multiplyScalar(BALL)
+      .setY(-this.ankle[i]! * 0.8);
+    pole.crossVectors(way, UP);
+    turned.setFromAxisAngle(pole, -heel);
+    // (Driven from there, the heel turns out as it comes up.)
+    const outward = this.isBare ? Math.min(drives, heel) : drives;
+    if (drives > 0) turned.premultiply(p.setFromAxisAngle(UP, i === 0 ? -outward : outward));
+    v.add(end).sub(end.applyQuaternion(turned));
+    q.premultiply(turned);
+    // (A boot is longer than its ball is far: its tip went 2 cm into the ground.)
+    let low = 0;
+    for (const p of this.under[i]!) low = Math.min(low, end.copy(p).applyQuaternion(q).y);
+    const stands = this.feet[i]!;
+    v.y = Math.max(v.y, stands.y + this.rises(stands.x, stands.z) - low);
   }
 
   /** The sole flat, pointing straight ahead: the idle's, without the way it was turned. */
