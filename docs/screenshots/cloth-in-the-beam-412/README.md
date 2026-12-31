@@ -1,6 +1,6 @@
 # Cloth at night, in the flashlight and without it (#412)
 
-"Before" is `main` at 82f4f321 (its forest look is the same on today's `main`), "after" is 4d2fec1d.
+"Before" is `main` at 82f4f321 (its forest look is the same on today's `main`), "after" is 02dea281.
 `?look=trial`, Medium, no camera moved to a kinder place. Distances are to the tent's door.
 
 | Picture                   | Shows                                                                                                                  |
