@@ -169,6 +169,34 @@ describe('enemy spawner (#44)', () => {
     expect(a.spawns).not.toEqual(c.spawns);
   });
 
+  it('takes nobody away from around someone down, and sends new ones only to those up', () => {
+    const down = { x: -400, z: 0 };
+    let up = [{ x: 0, z: 0 }, down];
+    let there = up;
+    const f = forest({ players: () => up, present: () => there });
+    f.tick(40);
+    const near = (p: { x: number; z: number }) =>
+      f.spawns.filter((s) => Math.hypot(s.x - p.x, s.z - p.z) <= DEFAULT_AI.population.despawn);
+    const [here, about] = [near(up[0]!).length, near(down).length];
+    expect(about).toBeGreaterThan(0);
+    // The second one goes down, and the first is up on a fresh spot.
+    up = [{ x: 400, z: 0 }];
+    there = [...up, down];
+    f.tick(200);
+    expect(near(down)).toHaveLength(about);
+    expect(near(up[0]!).length).toBeGreaterThan(0);
+    expect(f.despawned).toHaveLength(here);
+    // Nobody up at all: nobody new comes, and nobody goes.
+    const all = f.spawns.length;
+    [up, there] = [[], [down, up[0]!]];
+    f.tick(200);
+    expect(f.spawns).toHaveLength(all);
+    expect(f.despawned).toHaveLength(here);
+    there = [{ x: 9000, z: 0 }];
+    f.tick(1);
+    expect(f.despawned).toHaveLength(all);
+  });
+
   it('spawns nothing in the shipped game: every preset keeps spawning off until models land (#46)', () => {
     const content = loadGameContent();
     // The first ring is all the spawner can reach from a player at camp in these ticks

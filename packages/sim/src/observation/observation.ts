@@ -230,7 +230,8 @@ export interface Observation {
   observedBy(eid: number): ReadonlySet<number>;
   /**
    * Whether any player could see the point within `range`, light or dark (the spawner: a
-   * creature never appears where a screen could show it, however dim).
+   * creature never appears or disappears where a screen could show it, however dim). Someone down
+   * still sees theirs.
    */
   pointObserved(p: Vec3, range?: number): boolean;
   readonly counters: ObservationCounters;
@@ -250,10 +251,12 @@ export function createObservation(deps: ObservationDeps): Observation {
   const grid = new Map<number, number[]>();
   const key = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
 
-  function viewers(): Viewer[] {
+  /** Who looks: only those up hold a creature still, but whoever is down still has a screen. */
+  function viewers(downToo = false): Viewer[] {
     const out: Viewer[] = [];
     for (const eid of query(world, [c.Player, c.Transform, c.Look])) {
-      if (c.Player.connected[eid] !== true || !((c.Health.current[eid] ?? 1) > 0)) continue;
+      if (c.Player.connected[eid] !== true) continue;
+      if (!downToo && !((c.Health.current[eid] ?? 1) > 0)) continue;
       const cmd = c.PlayerInput.current[eid];
       out.push({
         eid,
@@ -335,7 +338,7 @@ export function createObservation(deps: ObservationDeps): Observation {
       return (hasComponent(world, eid, O) && O.observedBy[eid]) || NONE;
     },
     pointObserved(p, range = config.maxRange) {
-      return viewers().some((v) => observes(v, p, range, config, clear, () => 1));
+      return viewers(true).some((v) => observes(v, p, range, config, clear, () => 1));
     },
   };
 }
