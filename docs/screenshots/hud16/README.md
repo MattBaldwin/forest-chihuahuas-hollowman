@@ -2,17 +2,25 @@
 
 **#397 now carries the whole stack.** It merges `main` (`b817e507`) and goes to `main` by itself; #300, #340 and #343 are in it and close as included. These pictures are of the four together. The README beside each PR's name (`README-300.md`, `README-340.md`, `README-343.md`, `README-397.md`) lists what in the pictures is that PR's work.
 
+## The supervisor's 10:06Z and 10:17Z points: every frame shot anew, the downed teen's fade kept, the tag-card spec
+
+**Heads.** The branch is at `d962c85f`. Its app code is the code of `9522cd9c`: the two commits after it change only e2e specs (`learnt-placement.spec.ts` in `d827a57f`, `tag-card.spec.ts` in `d962c85f`), so no picture can differ for them. Every frame in this folder was shot anew this round (DPR 3, held clock, counter off), and each was opened at full size before it went in. No frame in the set is older than the code. (The subfolders `fixes/`, `markers/` and `ring/` are not the set: they are before-and-after records of earlier fixes, each on the head its section names, and none shows a downed teen.) The set comes from two builds:
+
+- **`9522cd9c`** (b25, the final app code): `10-*` (all four); `11-pack-take-approach-sideways` and `11-pack-take-sideways`; `14` and `15` both ways; `16-guide-equip`, `17-guide-fiber`, `17-guide-fiber-arrived`, `18-guide-stick-back` and `19-guide-stick-edge` upright; `20` both ways; `25-*` (all six); `27-*` (all four).
+- **`7ae04d5b`** (b24): `01`, `02`, `05`, `07`, `08`, `21`, `24` and `26` both ways; `06-*` (all four); `11-pack-take-approach-upright` and `11-pack-take-upright`; `12-edge-marker-*`; `16-guide-equip`, `18-guide-stick-back` and `19-guide-stick-edge` sideways.
+
+`7ae04d5b` to `9522cd9c` changes one thing a picture could show: the floor of the fade on a revivable downed body (`REVIVABLE_FADE_FLOOR`, 0.88), and only where the gore policy fades or cuts away, which only `TEEN` has. No `7ae04d5b` frame has a downed teen: in `07` the body on the ground is the local player (a young adult) and in `24` the teammate is Bea (an adult). So those frames would come out the same on the final code.
+
+**New sideways:** `06-fire-out-embers`, `16-guide-equip`, `18-guide-stick-back` and `19-guide-stick-edge`. The walk through the guide's steps used to turn on the spot when Search was not lit at once and never came back. It now waits up to 8 s for Search where the player starts and walks only if it does not come. **Still not in the set sideways: `17-guide-fiber` and `17-guide-fiber-arrived`.** The upright pair shows the step, and the placement sideways is covered by `marker-in-view-pinned.test.ts` and `edge-disc-never-on-control.test.ts`.
+
+**Known: by day the downed teen reads a little pale.** At the 0.88 fade floor, a revivable downed `TEEN` lets some of the bright leaf litter show through by day (`25-fight-fire-dying-revive-wins-*`). At night it reads solid (`15-fight-by-fire-*`). The supervisor allowed one try (10:06Z): firm up the body's own shading at that floor, only for the downed teen, with no rim, outline or glow. I compared four builds on `25` revive-wins and `15` upright: the current fade, the shading 16% darker, 26% darker, and a solid body for reference. At night all four look the same. By day the paleness is the litter showing through, and darker shading does not remove it while the fade stays. It was not a clear win, so the change was reverted. The fade and its test are unchanged (bible 8 keeps the fade).
+
+**The tag-card spec (`d962c85f`).** Since `c1f2cd2c`, Use names the thing the player faces, so a spec that drops the battery while facing the camp fire reads the fire, not the battery. The spec now backs away from the fire before the drop (the stick pulled back for 3 s). The limit in the check is unchanged. Checked by hand on the playable-12 build, with the battery dropped beside the fire, at fire fuel 60 and 10:
+
+- facing the fire, Use reads Feed;
+- turned about 180°, it reads "Pick up Flashlight battery ×5", and the pick-up works.
+
 ## The supervisor's 22:20Z decisions and 21:31Z / 22:46Z answers: the fire in a fight, down alone or with a team, the disc below its thing, the name past REVIVE's reach
-
-**Heads.** Code is at `2e5cbf8c`. The machine was loaded and walks overshot, so a scene was shot again only where its code changed or its frame came out wrong. Each frame below is named with the head it was shot on (DPR 3, held clock, the counter off). The code between the heads only moves a marker or its label where it would overlap a card or a control or run off the screen (`a962d52d`, `a2cb4dac`, `31c45644`, `e31118b1`, `2e5cbf8c`), sets the woke card low sideways (`16f62a50`), and adds the own-pack guide line (`729bb979`, shown only while the player's own pack is out, which no frame below on an older head has). Every frame left on an older head was checked: none has an edge label, or a marker on or near a card or that row, so none can differ.
-
-- **`2e5cbf8c`** (build b18, final): `07` and `08` both ways (`08` sideways shows the woke card low), `10-fight-attack` both ways, `12-edge-marker-*`, `20` both ways, `27-*` (all four).
-- **`31c45644`** (b16): `16-guide-equip-upright`, `18-guide-stick-back-upright` and `06-fire-out-cold-sideways`.
-- **`a2cb4dac`** (b15): `05` both ways, `06-fire-out-cold-upright`, `11-pack-take-approach` both ways, `11-pack-take-sideways`, `21` both ways, `26` both ways.
-- **`a962d52d`** (b14): `25-*` (all six) and `11-pack-take-upright`.
-- **`5a56692d`** (b13): `01`, `02`, `10-fight-attack-clear`, `14-night-guide`, `15-fight-by-fire` and `24` (all both ways), plus `06-fire-out-embers-upright`, `17-guide-fiber-upright`, `17-guide-fiber-arrived-upright` and `19-guide-stick-edge-upright`.
-
-**Not in this set, sideways: `16`, `18`, `19`, `17-guide-fiber` and `06-fire-out-embers`.** The script that walks the guide's steps does not reach them sideways. It shoots too late, after the guide has moved on to the night line, in three runs. The embers line (2 s of fuel) never came up sideways in two runs. The upright frames show the same steps; their placement sideways is covered by `marker-in-view-pinned.test.ts` and `edge-disc-never-on-control.test.ts`. **`23-longest-stem` is retired:** no stem longer than about 200 px came up in two runs of its search, and `26-thing-under-top-cards-sideways` shows that one.
 
 **`15-fight-fire-behind` is retired** and its old frames are removed: they showed the old rule. The scene waited for FEED in a fight with a fire burning well. Under decision 1, Use rests then, so FEED never comes (the script waited until the player was killed). The fire in a fight is now shown by the six `25-*` frames, in its three states.
 
@@ -320,6 +328,8 @@ Conflicts in the join, resolved by hand: `GameHud.tsx` (#397's HUD with #409's e
 - Every picture was opened and checked before it was sent.
 
 ## The frames, and the remarks they answer
+
+_This table is the record of an earlier round. It describes the frames as they were then. The frames in this folder now are the ones listed at the top, and their details (health, clock, distances, which markers are up) differ._
 
 Remarks, by who made them:
 
