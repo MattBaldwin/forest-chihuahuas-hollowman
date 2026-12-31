@@ -309,6 +309,8 @@ const LIFT = 0.075;
 const FIST_STAYS = 0.25;
 const FIST_STRIDE = 0.14;
 const FIST_LIFT = 0.05;
+/** ... and on its way home so high: the knee came up level on the screen. */
+const HOME_LIFT = 0.028;
 /** ... all of it while it is this far from where it goes (m). */
 const STILL_FAR = 0.12;
 /**
@@ -321,9 +323,11 @@ const FRONT_LEG = 0.938;
 const KNEES_GIVE = 0.872;
 /** ... and up again to this much, on guard, so long after it landed (s): knees soft, not sat in. */
 const KNEES_SOFT = 0.93;
-const RISES_AFTER = 0.22;
+/** ... and so much while a foot steps home: its leg has to get there. */
+const KNEES_STEP = 0.91;
+const RISES_AFTER = 0.05;
 /** How fast they do (1/s). */
-const RISES_AT = 9;
+const RISES_AT = 14;
 const HOLDS_SOFTLY = 0.01;
 /** ... and lets them go after a foot that steps home this fast (m/s). */
 const LETS_HOME = 1.4;
@@ -1843,7 +1847,7 @@ export class BlowBody {
       yaw[i]! += onward(0, turns[i]!, by, over, u);
       turns[i] = onwardSpeed(0, turns[i]!, by, over, u);
       stepping[i] = t - dt;
-      const low = this.isBare ? FIST_LIFT : LIFT;
+      const low = this.isBare ? (going ? FIST_LIFT : HOME_LIFT) : LIFT;
       const lifts = going && i === this.front ? (this.row?.plan.lifts ?? low) : low;
       let high = lifts * Math.sqrt(Math.sin((Math.PI * Math.max(0, stepping[i]!)) / takes[i]!));
       // (It is over the ground for as long as it is not there.)
@@ -1914,7 +1918,9 @@ export class BlowBody {
   /** The leg under them is so much of its length: in the stance seen from aside the feet are too far apart for more. */
   private knees = KNEES_GIVE;
   private straightens(dt: number): void {
-    const to = this.since > RISES_AFTER && !this.aside ? KNEES_SOFT : KNEES_GIVE;
+    const steps = this.stepping[0]! >= 0 || this.stepping[1]! >= 0;
+    const soft = steps ? KNEES_STEP : KNEES_SOFT;
+    const to = this.since > RISES_AFTER && !this.aside ? soft : KNEES_GIVE;
     this.knees += (to - this.knees) * (1 - Math.exp(-dt * RISES_AT));
   }
 
