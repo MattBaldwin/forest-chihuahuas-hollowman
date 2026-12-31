@@ -6,7 +6,7 @@ import { acceptContentWarning } from '../support/players';
  * #397 rule 2 (blind review of f99d4d4d): a lit REVIVE always says whom, both ways up, as the
  * second line directly by the button, off every other control (upright the name beside Use had
  * no room and went). The teammate in
- * reach is drawn solid, not as a see-through ghost. The sparring teen goes down at the player's
+ * reach is drawn nearly solid (0.88, still a fade: bible non-negotiable 8), not as a see-through ghost. The sparring teen goes down at the player's
  * feet (`?spar=1`), in reach of Use.
  */
 
@@ -25,7 +25,7 @@ for (const [name, device] of [
   ['iPhone 13 portrait', devices['iPhone 13']],
   ['iPhone 13 landscape', devices['iPhone 13 landscape']],
 ] as const) {
-  test(`${name}: lit REVIVE names the teammate on the button; their body is solid`, async ({
+  test(`${name}: lit REVIVE names the teammate on the button; their body is nearly solid`, async ({
     browser,
   }) => {
     test.setTimeout(180_000);
@@ -40,7 +40,7 @@ for (const [name, device] of [
       const reviveName = page.getByTestId('touch-revive-name');
       await expect(reviveName).toBeVisible({ timeout: 90_000 });
       // Over a second of frames: the name is on, whole on screen, inside the button's column,
-      // never on another control; nothing beside Use repeats it; the body drawn solid.
+      // never on another control; nothing beside Use repeats it; the body drawn nearly solid.
       const vp = page.viewportSize()!;
       const frames = await page.evaluate(
         () =>
@@ -122,7 +122,9 @@ for (const [name, device] of [
         }
         expect(f.beside, `${at}: not named twice`).toBeNull();
         expect(f.opacity.length, `${at}: the teen is down`).toBeGreaterThan(0);
-        for (const o of f.opacity) expect(o, `${at}: drawn solid`).toBe(1);
+        // Nearly solid, still a fade: bible non-negotiable 8 (TEEN downed: cut-away or fade).
+        for (const o of f.opacity)
+          expect(o, `${at}: drawn nearly solid`).toBeGreaterThanOrEqual(0.879);
       }
     } finally {
       await context.close();
