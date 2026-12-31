@@ -16,7 +16,7 @@ type Step = readonly [from: number, to: number, past: number];
 /** The steps of the foot that goes first and of the other: back, and home again. */
 const LIGHT: readonly [readonly Step[], readonly Step[]] = [
   [
-    [0.03, 0.15, 0.26],
+    [0.03, 0.15, 0.28],
     [0.4, 0.54, 0],
   ],
   [[0.22, 0.36, 0]],
@@ -47,7 +47,7 @@ const LUNGE = 0.8;
 const COMES_UP: Step = [0.02, 0.2, 0.4];
 const LIFT = 0.06;
 /** Hips: how far they sink (m) and turn with the blow (rad), light and heavy. */
-const DIP = [0.07, 0.22] as const;
+const DIP = [0.05, 0.22] as const;
 /**
  * The knees bend until a leg is this share of its length, and give all of it with so much room (m).
  * One struck in the depth of a lunge sank by all of it again, down to 0.3 m (#393).
@@ -55,7 +55,7 @@ const DIP = [0.07, 0.22] as const;
 const KNEES = 0.6;
 const GIVES = 0.2;
 /** ... and how far they go with it (m). */
-const SHIFT = [0.24, 0.33] as const;
+const SHIFT = [0.27, 0.34] as const;
 const TURN = [0.55, 0.3] as const;
 /**
  * One struck on the run loses a step (s): the stride catches, the knees give (m), and the next steps
@@ -104,6 +104,8 @@ const TRAVEL = 0.78;
 
 export class HitStep {
   private readonly rig: LegRig;
+  /** How tall it is to a person: one knee-high goes a shorter way, and never more than its own legs are long. */
+  size = 1;
   /** Where each foot stood when the blow landed (world). */
   private readonly stood = [new Vector3(), new Vector3()] as const;
   /** The way the blow pushes (world, level, length 1). */
@@ -146,7 +148,8 @@ export class HitStep {
     const n = Math.hypot(x, z);
     if (n < 1e-6) return;
     // They go on from where the last blow has them, or they would spring back in one frame.
-    if (this.active) {
+    const reels = this.active;
+    if (reels) {
       this.left.copy(this.moved);
       this.turned[1] = this.turned[0]!;
     } else {
@@ -169,7 +172,9 @@ export class HitStep {
     this.step[1] = 0;
     this.over[0] = false;
     this.over[1] = false;
-    this.first = l!.dot(this.push) >= r!.dot(this.push) ? 0 : 1;
+    // (Still reeling from the last one it has that foot out already: the other goes past it.)
+    const ahead = l!.dot(this.push) >= r!.dot(this.push);
+    this.first = ahead !== reels ? 0 : 1;
     this.comesUp = flat(l!, r!) > WIDE;
     if (this.comesUp) {
       this.rig.hips.getWorldPosition(want).addScaledVector(this.push, SENT);
@@ -233,8 +238,8 @@ export class HitStep {
     const give = ease(t / 0.12) * (1 - ease((t - 0.12) / (end - 0.12))) * this.strength * weight;
     for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
 
-    want.copy(push).multiplyScalar(give * SHIFT[heavy]!);
-    want.y -= give * (this.trips ? TRIPS : DIP[heavy]!) * this.upright;
+    want.copy(push).multiplyScalar(give * SHIFT[heavy]! * this.size);
+    want.y -= give * (this.trips ? TRIPS : DIP[heavy]!) * this.upright * this.size;
     const still = (1 - ease((t - FIRST) / LEFT_OVER)) * weight;
     want.addScaledVector(this.left, still);
     this.moved.copy(want);
@@ -256,13 +261,15 @@ export class HitStep {
       if (heavy && order === 0 && this.comesUp && this.step[i] === 0) step = COMES_UP;
       if (step && t >= step[1]) {
         // Down: it stays here until its next step.
-        from.copy(this.over[i] ? this.land[i]! : want.copy(to).addScaledVector(push, step[2]));
+        from.copy(
+          this.over[i] ? this.land[i]! : want.copy(to).addScaledVector(push, step[2] * this.size),
+        );
         this.over[i] = false;
         step = steps[++this.step[i]!];
       }
       if (step) {
         const out = through(t, step);
-        want.copy(to).addScaledVector(push, step[2]);
+        want.copy(to).addScaledVector(push, step[2] * this.size);
         const other = this.over[1 - i] ? this.land[1 - i]! : this.stood[1 - i]!;
         const wide = flat(want, other);
         if (heavy && wide > LUNGE) {
@@ -280,7 +287,7 @@ export class HitStep {
         const hold = near * (1 - ease(out / TRAVEL));
         want.x += (from.x - want.x) * hold;
         want.z += (from.z - want.z) * hold;
-        want.y += LIFT * Math.sin(Math.PI * out);
+        want.y += LIFT * this.size * Math.sin(Math.PI * out);
       } else want.copy(to);
       to.lerp(want, weight * own[1]!);
       sink = Math.max(sink, rig.beyond(rig.legs[i]!, to));

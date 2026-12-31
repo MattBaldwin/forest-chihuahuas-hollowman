@@ -267,7 +267,7 @@ const REELS = 1;
  * ... and how much further each next one moves it. The second swings back across what the first
  * left, which carries it further by itself.
  */
-const REELING = [1, 0.85, 1.35];
+const REELING = [1, 1.05, 1.4];
 /**
  * The same blow from the same side again, and the body gives way another way: how much of it goes
  * across, how much back, and how far the shoulders turn with it. The first is the blow's own.

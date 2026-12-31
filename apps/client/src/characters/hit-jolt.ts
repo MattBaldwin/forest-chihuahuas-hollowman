@@ -108,7 +108,7 @@ export class HitJolt {
     return this.moving;
   }
 
-  private advance(dt: number): void {
+  private advance(dt: number, damping = DAMPING): void {
     const { bend, speed, follow } = this;
     for (let left = dt; left > 1e-6; left -= STEP) {
       const h = Math.min(STEP, left);
@@ -117,7 +117,7 @@ export class HitJolt {
         this.pushes -= h;
       }
       speed
-        .multiplyScalar(1 / (1 + 2 * DAMPING * RATE * h))
+        .multiplyScalar(1 / (1 + 2 * damping * RATE * h))
         .addScaledVector(bend, -RATE * RATE * h);
       bend.addScaledVector(speed, h);
       if (bend.lengthSq() > MOST * MOST) bend.setLength(MOST);
@@ -134,10 +134,11 @@ export class HitJolt {
     }
   }
 
-  update(dt: number): void {
+  /** `strikes`: it has a blow of its own on the way, and does not swing out past upright into it. */
+  update(dt: number, strikes = false): void {
     for (let i = 0; i < this.drawn.length; i++) this.drawn[i]!.identity();
     if (!this.moving) return;
-    this.advance(dt);
+    this.advance(dt, strikes ? 1 : DAMPING);
     for (let i = 0; i < this.bones.length; i++) {
       const size = this.follow[i]!.length();
       if (size < 1e-5) continue;

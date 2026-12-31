@@ -100,6 +100,8 @@ const ROWS = new Map<string, Row>(Object.entries(PLANS).map(([name, p]) => [name
 const JOINS_IN = 0.06;
 /** ... the stick's end going no faster than this for it (m/s), as long as there is this much of the time left. */
 const GOES_AT = 24;
+/** ... hips and chest turn into the load in that time; for a blow from above all the rest has to come up from below, and may take so much longer. */
+const REST_TAKES = 1.3;
 const LEAVES_IT = 0.92;
 /** The aim comes in from so long before it lands (s), and has gone so long after. */
 const AIMS = 0.12;
@@ -409,7 +411,7 @@ const SLOWEST = 0.5;
 /** ... and when it is behind, this share of it is made good in a second. */
 const CATCHES_UP = 16;
 /** Struck in a blow of its own, the body gives under it, and hand and stick are back on their way in so long (s). */
-const STEADIES = 0.07;
+const STEADIES = 0.12;
 /** ... and give with the bent body again over so long: at once, they hopped 0.7 m to where it had them (s). */
 const LETS_GIVE = 0.2;
 
@@ -680,7 +682,15 @@ export class BlowBody {
         this.strode = true;
         const lands = Math.max(COMES_DOWN_IN, clock.left - DOWN_BY);
         this.stepping[stands] = Math.min(this.stepping[stands]!, lands);
-      } else this.stepping[stands] = Math.min(this.stepping[stands]!, COMES_DOWN_IN);
+      } else {
+        this.stepping[stands] = Math.min(this.stepping[stands]!, COMES_DOWN_IN);
+        // (One that stamps, caught on its way home, has all of the stamp's time: in what was left of
+        // that step it was drawn in and flung out again, 0.4 m in a picture.)
+        if (this.row?.plan.gathers && this.stepping[plans]! >= 0) {
+          const has = Math.min(STRIDE, clock.left - DOWN_BY);
+          if (has > this.stepping[plans]!) this.stepping[plans] = this.takes[plans] = has;
+        }
+      }
       if (this.row) this.through = this.row.times.at(-1)!;
       if (!this.on) {
         began = true;
@@ -972,6 +982,7 @@ export class BlowBody {
   private readonly gapGoes = new Float64Array(N);
   private gapAge = 0;
   private gapLasts = 1;
+  private restLasts = 1;
 
   /** The recorded blow `t` s after it lands, to `to`, and its speed to `speed`; on guard once it is over. */
   private recorded(t: number): void {
@@ -1043,6 +1054,10 @@ export class BlowBody {
     const stick = Math.hypot(gap[CHEST]! + gap[STICK]!, gap[STICK_UP]!) * this.length;
     const takes = (1.5 * (arm + stick)) / GOES_AT;
     this.gapLasts = Math.max(JOINS_IN, lasts, Math.min(most, takes));
+    this.restLasts =
+      this.isBare || this.row?.plan.comes !== 0
+        ? this.gapLasts
+        : Math.max(this.gapLasts, Math.min(most, takes * REST_TAKES));
   }
 
   /** The body at `t` s after the blow lands, `dt` s on: as recorded, led, and what is left of the join. */
@@ -1054,7 +1069,8 @@ export class BlowBody {
     const aims = this.aims(t);
     for (let i = 0; i < N; i++) {
       const was = x[i]!;
-      const lasts = i === ARM_OUT && this.isBare ? inFirst : this.gapLasts;
+      const turns = i === CHEST || i === HIPS;
+      const lasts = i === ARM_OUT && this.isBare ? inFirst : turns ? this.gapLasts : this.restLasts;
       const gone = Math.min(1, this.gapAge / lasts);
       const left = gone < 1 ? onward(gap[i]!, gapGoes[i]!, 0, lasts, gone) : 0;
       x[i] = to[i]! + led[i]! * aims + left;

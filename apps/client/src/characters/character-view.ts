@@ -198,6 +198,8 @@ const PAUSE_AGAIN = 0.16;
 const PAUSED_JOLT = 0.5;
 /** Going over backwards, a body keeps this much of the last blow's own bend. */
 const JOLT_IN_A_FALL = 0.35;
+/** Struck in a blow of its own, a body gives way by this much of what it would. */
+const STRIKING_GIVES = 0.7;
 /** ... and in the middle of a blow of its own that meets nobody, at this share. */
 const FLAILING_JOLT = 0.5;
 /** From a stand the legs join a swing this many times faster than the rest: a foot must lift before it travels. */
@@ -706,7 +708,9 @@ export class CharacterView {
 
   /** It strikes with its claws: they reach a little past the fist. */
   useClaws(): void {
-    const other = Math.abs(this.root.getWorldScale(footing).y - 1) / OTHER_SIZE;
+    const size = this.root.getWorldScale(footing).y;
+    if (this.step) this.step.size = Math.min(1, size);
+    const other = Math.abs(size - 1) / OTHER_SIZE;
     this.swings?.setWeapon(CLAWS + ARMS_LENGTH * Math.max(0, 1 - other));
     if (!this.strikingArm || !this.weaponGrip) return;
     this.clawReach ??= new ClawReach(this.root, this.strikingArm, this.weaponGrip.point);
@@ -882,8 +886,10 @@ export class CharacterView {
   struck(x: number, z: number, strength: number, swing = 0): void {
     this.turnedBy = swing;
     this.clear?.struck(x, z);
-    this.jolt?.hit(x, z, strength, swing);
-    this.step?.hit(x, z, Math.min(1, strength), swing);
+    // (Its own weight is on the way into a blow: it is stopped by this one more than it is moved.)
+    const moves = this.swings?.playing === true ? STRIKING_GIVES : 1;
+    this.jolt?.hit(x, z, strength * moves, swing);
+    this.step?.hit(x, z, Math.min(1, strength) * moves, swing);
     this.plant?.hit();
     if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
@@ -1324,7 +1330,7 @@ export class CharacterView {
     // Struck in a strike of its own at nobody: the two together would throw the head.
     const flails =
       this.swings?.playing === true && !this.swings.aimed && this.swings.drawnPhase < 1;
-    this.jolt?.update(flails ? giving * FLAILING_JOLT : giving);
+    this.jolt?.update(flails ? giving * FLAILING_JOLT : giving, this.swings?.playing === true);
     this.shock?.update(giving);
     if (this.thrown?.active)
       this.thrown.update(
