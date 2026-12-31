@@ -226,11 +226,25 @@ function crown(
       const leaf = { at: at.clone(), dir: dir.clone(), n: n.clone(), color: color.clone() };
       shown.push({ ...leaf, roll, size });
     }
-    for (const leaf of spread(
+    const stay = spread(
       shown,
       mid,
       Math.max(detail === 3 ? 2 : 3, Math.round(shown.length * kept)),
-    )) {
+    );
+    // A leaf that stands for its neighbours has the colour of them all. With its own alone, a crown
+    // showed yellow clumps where it had none before, and lost them again.
+    const sums = stay.map(() => new Color(0, 0, 0));
+    const counts = stay.map(() => 0);
+    for (const leaf of shown) {
+      let best = 0;
+      stay.forEach((k, i) => {
+        if (k.at.distanceToSquared(leaf.at) < stay[best]!.at.distanceToSquared(leaf.at)) best = i;
+      });
+      sums[best]!.add(leaf.color);
+      counts[best]!++;
+    }
+    for (const [i, leaf] of stay.entries()) {
+      leaf.color = sums[i]!.multiplyScalar(1 / counts[i]!);
       // Set back by what it has grown, or the outline would swell with it.
       const g = Math.min(grown, 1.12 + (1.5 * p.r * p.flat) / leaf.size);
       const back = (g - 1.12) * leaf.size * 0.43;
@@ -516,10 +530,14 @@ export function conifer(s: ConiferSpec, detail: TreeDetail = 0): TreeModel {
       .clone()
       .lerp(body, Math.min(1, Math.max(0, y) / 2))
       .lerp(within, 0.6 * Math.min(1, Math.max(0, (y - s.clear) / 5)));
-  const heights =
-    detail < 2
-      ? [-0.9, 0, 0.15, 0.4, 0.8, 1.6, 3, s.height * 0.5, s.height * 0.97]
-      : [-0.9, 0.3, s.clear + 2, s.height * 0.95];
+  const close = [-0.9, 0, 0.15, 0.4, 0.8, 1.6, 3, s.height * 0.5, s.height * 0.97];
+  // From further off a ring where the bark is brightest and one where the crown's shade is whole:
+  // without them the trunk turned lighter in one picture when the closer model came.
+  const far =
+    s.height < 6
+      ? [-0.9, 0.3, s.clear + 2, s.height * 0.95]
+      : [-0.9, 0.3, Math.min(2.4, s.clear + 0.3), s.height * 0.5, s.height * 0.95];
+  const heights = detail < 2 ? close : far;
   tube(
     wood,
     heights.map((y) => ({
