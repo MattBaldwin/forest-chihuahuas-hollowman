@@ -920,7 +920,13 @@ export function chair(canvasColor: string, taken = false): SetPiece {
     (u, v) => canvas(2 * u - 1, 1 + v, 0.1 + 0.3 * (1 - Math.abs(v - 0.5) * 2)),
     (u, v) => [PEG_UV + 2 * u, v],
   );
-  const BACK = [V(0, 0.4, -0.23), V(0, 0.58, -0.285), V(0, 0.78, -0.355), V(0, 0.98, -0.42)];
+  // Weighed down it hangs past the seat's edge: through the slot between them the sitter's clothes showed.
+  const BACK = [
+    taken ? V(0, 0.345, -0.23) : V(0, 0.4, -0.23),
+    V(0, 0.58, -0.285),
+    V(0, 0.78, -0.355),
+    V(0, 0.98, -0.42),
+  ];
   sheetOf(
     cloth,
     10,
