@@ -8,7 +8,7 @@ import type { LoadedRig } from '../src/characters/rig-loader';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import { readBody } from '../src/scenes/look-trial/body';
 import { followFights } from '../src/scenes/look-trial/fighting';
-import { standOn } from '../src/scenes/look-trial/footing';
+import { amongst, inSolid, standOn } from '../src/scenes/look-trial/footing';
 import { coldLight, hollowedRig } from '../src/scenes/look-trial/hollowed-rig';
 import { paintedMaterial } from '../src/scenes/look-trial/painted';
 import { GRIP, TrialPlayer } from '../src/scenes/look-trial/player';
@@ -218,6 +218,40 @@ describe('struck down (#326)', () => {
         expect(f.most, `${NAMES[f.who!]} at ${k}`).toBeLessThan(0.36);
       for (const [part, low] of Object.entries(lowest(view.root)))
         expect(low, part).toBeGreaterThan(-0.1);
+    },
+  );
+
+  // The ring of the fire, before, beside and behind the one who is struck, as near as one can stand.
+  it.each(BLOWS.flatMap((from) => [0, 60, 120, 180, 240, 300].map((ring) => ({ from, ring }))))(
+    'lies in no stone: a blow at $from°, the ring at $ring°',
+    ({ from, ring }) => {
+      const { view, live } = stand(rigs.player);
+      live(1, {});
+      const to = (degrees: number, far: number) =>
+        new Vector3(0, 0, -far).applyAxisAngle(new Vector3(0, 1, 0), MathUtils.degToRad(degrees));
+      const stones = { ...to(ring, 1.35), r: 0.9 };
+      const way = to(from, 1);
+      view.root.parent!.userData.blow = { x: way.x, z: way.z };
+      const at = (n: string) => view.body.getObjectByName(n)!.getWorldPosition(new Vector3());
+      amongst([stones]);
+      try {
+        live(1.2, { action: 'DEFEATED' });
+        for (const n of [
+          'Hips',
+          'Head',
+          'HandL',
+          'HandR',
+          'FootL',
+          'FootR',
+          'LowerArmL',
+          'LowerArmR',
+        ])
+          expect(inSolid(at(n).x, at(n).z), n).toBeLessThan(0.02);
+        // Drawn a little aside at most: whoever comes to help finds it where the rules have it.
+        expect(at('Hips').setY(0).length()).toBeLessThan(1.05);
+      } finally {
+        amongst();
+      }
     },
   );
 
