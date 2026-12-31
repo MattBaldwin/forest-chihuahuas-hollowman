@@ -150,6 +150,8 @@ describe('crew tactics (#465)', () => {
     // Further than standOff from its owner the clock does not run.
     const far = { 10: { x: 4, z: 0, after: 2 } };
     expect(pick(hold, far, {}, {}, { nearSince: { 10: 0 }, tick: 100 })).toBeNull();
+    // A foe it sees 10 m off that has not noticed its owner is never taken on, however long.
+    expect(pick(hold, { 10: { x: 10, z: 0 } }, { 10: ALERT }, {}, { tick: 10_000 })).toBeNull();
     // 0: in at once, as the role rules alone.
     expect(pick({ holdBackSeconds: 0 }, near)).toBe(10);
   });
