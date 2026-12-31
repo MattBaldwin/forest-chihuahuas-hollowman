@@ -82,7 +82,8 @@ export class LegRig {
     return this.goals[i]!;
   }
 
-  reach([thigh, shin, foot]: Leg, to: Vector3): void {
+  /** `out`: the knee is turned so far round to the left from where it points (rad). */
+  reach([thigh, shin, foot]: Leg, to: Vector3, out = 0): void {
     thigh.getWorldPosition(hip);
     shin.getWorldPosition(knee);
     foot.getWorldPosition(ankle);
@@ -92,6 +93,7 @@ export class LegRig {
     // A leg all but straight says little about which way that is: forwards, as the foot points.
     ahead.set(0, 0, 1).applyQuaternion(this.hips.getWorldQuaternion(q)).setY(0);
     pole.addScaledVector(ahead, 0.12);
+    if (out !== 0) pole.applyAxisAngle(UP, out);
     solveTwoBone(hip, hip.distanceTo(knee), knee.distanceTo(ankle), to, pole, kneeTo, ankleTo);
     aimBone(thigh, hip, knee, kneeTo);
     shin.getWorldPosition(knee);

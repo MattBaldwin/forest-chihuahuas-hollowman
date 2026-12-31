@@ -181,4 +181,38 @@ describe('the stance of bare fists', () => {
     expect(Math.min(...hands(all.slice(6)))).toBeGreaterThan(0.35);
     expect(Math.max(...hands(chain))).toBeGreaterThan(0.85);
   });
+
+  it('turns the head of whom it hits in the very picture it lands', async () => {
+    const stage = await fightStage({
+      health: 50,
+      fps: FPS,
+      weapon: null,
+      assist: true,
+      foes: [{ ahead: 1.2, right: 0 }],
+    });
+    const head = new Quaternion();
+    const chest = new Quaternion();
+    const before = new Quaternion();
+    const turned: number[] = [];
+    let was = 0;
+    for (let f = 0; f < 2.3 * FPS; f++) {
+      for (const t of CHAIN.taps) {
+        if (Math.round(t * FPS) === f) stage.input.touchAction('attackLight', true);
+        if (Math.round(t * FPS) + 2 === f) stage.input.touchAction('attackLight', false);
+      }
+      stage.step();
+      const seen = stage.seen();
+      const phase = seen.find((s) => s.id === stage.me)!.view.character!.swing?.phase ?? 9;
+      const { root } = seen.find((s) => s.id !== stage.me)!.view;
+      root.getObjectByName('Head')!.getWorldQuaternion(head);
+      root.getObjectByName('Chest')!.getWorldQuaternion(chest);
+      head.premultiply(chest.invert());
+      if (was < 1 && phase >= 1 && phase < 2) turned.push(head.angleTo(before) * DEG);
+      was = phase;
+      before.copy(head);
+    }
+    stage.dispose();
+    expect(turned.length).toBeGreaterThan(2);
+    for (const by of turned) expect(by).toBeGreaterThan(5);
+  });
 });

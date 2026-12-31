@@ -125,6 +125,8 @@ export interface CombatPresenterOptions {
     move: string | undefined,
     step: number,
   ) => { motion: string; flat: boolean } | undefined;
+  /** Whether `ATTACK_STARTED`'s `move` can take a part off (#310). Absent: every one can. */
+  seversWith?: (move: string | undefined) => boolean;
   /** How that attack sweeps, to draw it onto what it is about to hit (`strikeFor`). */
   strikeFor?: (e: Announced) => Strike | undefined;
 }
@@ -171,13 +173,13 @@ const POOL_SPREADS = 9;
 const SPRAY_CONE = 0.42;
 /**
  * The cone's axis: this much on along the blow, this much swept sideways round the body, this
- * much up. It leaves from the struck surface's flank (`FLANK` m towards the sweep), so it clears
- * the body's outline at once instead of crossing it.
+ * much up. It leaves from the wound, `FLANK` m towards the sweep: so its widest drop just clears the
+ * body instead of crossing it. (At 10 cm a punch to the chin bled beside the neck.)
  */
-const GLANCE_ON = 0.8;
-const GLANCE_SIDE = 0.4;
+const GLANCE_ON = 0.6;
+const GLANCE_SIDE = 0.8;
 const GLANCE_UP = 0.35;
-const FLANK = 0.1;
+const FLANK = 0.04;
 /**
  * Adult blood that has to read on a phone (#251, LIGHT and FULL blood only). Mostly small round
  * drops and a few short streaks, each from its own point near the wound and a moment after the
@@ -297,7 +299,18 @@ const REELS = 1;
  * ... and how much further each next one moves it. The second swings back across what the first
  * left, which carries it further by itself.
  */
-const REELING = [1, 0.85, 1.35];
+const REELING = [1, 1.05, 1.4];
+/**
+ * The same blow from the same side again, and the body gives way another way: how much of it goes
+ * across, how much back, and how far the shoulders turn with it. The first is the blow's own.
+ */
+const WAYS = [
+  { across: 0.4, back: 1, turns: 1 },
+  { across: 0.1, back: 1.05, turns: 0.3 },
+  { across: 0.95, back: 0.7, turns: -0.6 },
+] as const;
+/** From the same side: within so much of where the last one came from (rad). */
+const SAME_SIDE = 0.7;
 /** How deep in a body the mark of a blow sits (m from its middle): just under the skin. */
 const SKIN = 0.16;
 /** The part of a swing that leaves a smear, in its phases. */
@@ -315,6 +328,16 @@ const core = new Vector3();
 const THICKEST = 0.36;
 /** The burst is no further from the skin than this (m). */
 const OFF_SKIN = 0.05;
+/** Further than this from the weapon (m), a hit is not where the weapon is. */
+const BY_IT = 0.08;
+const onWeapon = new Vector3();
+const touched = new Vector3();
+/** How far `at` is from the line between `from` and `to` (m). */
+function offLine(at: Vector3, from: Vector3, to: Vector3): number {
+  onWeapon.subVectors(to, from);
+  const along = touched.subVectors(at, from).dot(onWeapon) / (onWeapon.lengthSq() || 1);
+  return touched.addScaledVector(onWeapon, -Math.min(1, Math.max(0, along))).length();
+}
 /** A flash clears the body it is on by this much, towards the camera (m). */
 const FLASH_NEARER = 0.35;
 /**
@@ -347,6 +370,19 @@ function whereItTouches(
   // stick itself.)
   if (out > 0) at.copy(core).addScaledVector(push, out);
   trunk.skin.bring(at, out > 0 ? OFF_SKIN : 0);
+  // On an arm it stops short of the trunk: then it is where the weapon is on them. (The chest behind
+  // flashed, 26 cm from the stick.)
+  let least = offLine(at, fist, tip);
+  if (least < BY_IT) return true;
+  for (let along = 0.2; along < 1.01; along += 0.2) {
+    onWeapon.lerpVectors(fist, tip, along);
+    touched.copy(onWeapon);
+    trunk.skin.bring(touched, 0);
+    const off = touched.distanceTo(onWeapon);
+    if (off >= least) continue;
+    least = off;
+    at.copy(touched);
+  }
   return true;
 }
 
@@ -362,7 +398,10 @@ export class CombatPresenter {
   private inPassing = false;
   private readonly trails = new Map<EntityId, SwingTrail>();
   /** Who was hit when, and how many blows in a row that made (0: the first). */
-  private readonly reeling = new Map<EntityId, { at: number; nth: number }>();
+  private readonly reeling = new Map<
+    EntityId,
+    { at: number; nth: number; from: number; across: number; way: number }
+  >();
   private clock = 0;
   /** Where the last frame was seen from, and how much nearer to there the hit being shown is drawn (m). */
   private readonly eye = new Vector3();
@@ -386,6 +425,7 @@ export class CombatPresenter {
   private readonly flash: ParticlePool;
   private readonly flashColor = new Color();
   private readonly hitFlashColor = new Color();
+  private readonly hurtFlashColor = new Color();
   /** The view's height in CSS px, for effects' smallest on-screen size. */
   private screenHeight = 0;
   private readonly decals: DecalPool;
@@ -527,6 +567,8 @@ export class CombatPresenter {
     if (fb) {
       this.flashColor.set(fb.blockFlash.color).multiplyScalar(fb.blockFlash.strength);
       this.hitFlashColor.set(fb.hitFlash.color).multiplyScalar(fb.hitFlash.strength);
+      const hurt = fb.hurtFlash ?? fb.hitFlash;
+      this.hurtFlashColor.set(hurt.color).multiplyScalar(hurt.strength);
       setGhostRim(fb.fadeRim);
     }
     this.root.name = 'combat-fx';
@@ -714,8 +756,13 @@ export class CombatPresenter {
     }
   }
 
+  /** Whose last attack can take nothing off (`seversWith`). */
+  private readonly blunt = new Set<EntityId>();
+
   /** The local player's swings are drawn from prediction; everyone else's start here. */
   private attackStarted(e: Extract<SimEvent, { type: 'ATTACK_STARTED' }>): void {
+    if (this.options.seversWith?.(e.move) === false) this.blunt.add(e.entityId);
+    else this.blunt.delete(e.entityId);
     const character = this.options.fighter(e.entityId)?.character;
     if (!character) return;
     const local = e.entityId === this.options.localId();
@@ -755,6 +802,7 @@ export class CombatPresenter {
       damageType: e.damageType ?? 'PHYSICAL',
       blocked: e.blocked === true,
       lethal: e.health !== undefined && e.health <= 0,
+      severs: e.sourceId === null || !this.blunt.has(e.sourceId),
     };
     const t = resolveGoreTreatment(target.gore.rules, settings, event);
     const at = this.hitPoint(target, event.hitLocation, attacker);
@@ -776,7 +824,12 @@ export class CombatPresenter {
     if (fb?.sounds && !event.blocked && e.amount > 0)
       this.options.sound?.(fb.sounds.blow, at, 0.65 + 0.35 * severity);
     // A blow that lands flashes small and pale at the wound, whatever the blood (#251).
-    if (!event.blocked && e.amount > 0) this.flashAt(at, fb?.hitFlash, this.hitFlashColor);
+    // One the player takes is told apart from one they give: both may land in one picture (#310).
+    if (!event.blocked && e.amount > 0) {
+      const mine = fb?.hurtFlash !== undefined && e.entityId === this.options.localId();
+      if (mine) this.flashAt(at, fb.hurtFlash, this.hurtFlashColor);
+      else this.flashAt(at, fb?.hitFlash, this.hitFlashColor);
+    }
     if (t.spray > 0) {
       const minPx = t.blood === 'NONE' ? 0 : (fb?.bloodMinPx[t.blood] ?? 0);
       const mistPx = t.blood === 'NONE' ? 0 : (fb?.mistMinPx[t.blood] ?? 0);
@@ -844,14 +897,21 @@ export class CombatPresenter {
   ): void {
     const trail = from === null ? undefined : this.trails.get(from);
     const across = (from === null ? null : this.options.fighter(from))?.character?.sweeps ?? 0;
+    const last = this.reeling.get(id);
+    // Where it came from, as the struck body sees it.
+    const came = Math.atan2(dir.x, dir.z) - target.root.rotation.y;
+    const same =
+      last?.across === across && Math.cos(came - last.from) > Math.cos(SAME_SIDE) && across !== 0;
+    const way = same ? (last.way + 1) % WAYS.length : 0;
     push.copy(dir);
     let twist = 0;
     if (across !== 0) {
       // Across the attacker's view, the way the sim sweeps the blow, and a little away.
-      push.multiplyScalar(0.4);
-      push.x -= dir.z * across;
-      push.z += dir.x * across;
-      twist = -across;
+      const { across: side, back, turns } = WAYS[way]!;
+      push.multiplyScalar(back);
+      push.x -= dir.z * across * side;
+      push.z += dir.x * across * side;
+      twist = -across * turns;
     } else if (trail?.travel(travel)) {
       const flat = Math.hypot(travel.x, travel.z);
       if (-travel.y > flat) push.negate();
@@ -868,9 +928,8 @@ export class CombatPresenter {
     }
     // Every blow that follows quickly on another moves the body further.
     const now = this.clock;
-    const last = this.reeling.get(id);
     const nth = last && now - last.at < REELS ? last.nth + 1 : 0;
-    this.reeling.set(id, { at: now, nth });
+    this.reeling.set(id, { at: now, nth, from: came, across, way });
     target.character?.struck(
       push.x,
       push.z,
@@ -1260,7 +1319,7 @@ export class CombatPresenter {
       // A little darker or lighter each, so overlapping drops don't merge into one patch.
       const tone = look ? look.shadeMin + (1 - look.shadeMin) * r() : 1;
       // Its own start: out along its cone (never back into the body), and up or down across it.
-      const out = r() * VIVID_SCATTER * 0.5;
+      const out = r() * VIVID_SCATTER * 0.3;
       const across = (r() - 0.5) * VIVID_SCATTER;
       const x = (back ? ex : ox) + axis.x * out + up.x * across;
       const y = at.y + axis.y * out + up.y * across + (r() - 0.5) * VIVID_SCATTER * 0.3;
@@ -1653,6 +1712,7 @@ export class CombatPresenter {
     this.trails.get(id)?.dispose();
     this.trails.delete(id);
     this.reeling.delete(id);
+    this.blunt.delete(id);
     this.caps.delete(id);
     for (let i = this.spurts.length - 1; i >= 0; i--) {
       if (this.spurts[i]!.id === id) this.spurts.splice(i, 1);

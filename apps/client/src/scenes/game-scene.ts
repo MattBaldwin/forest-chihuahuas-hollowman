@@ -21,6 +21,7 @@ import {
   type Mesh,
   type Object3D,
   PropertyBinding,
+  type PerspectiveCamera,
   Raycaster,
   Scene,
   Vector3,
@@ -58,7 +59,7 @@ import { wantsTestSpawn } from '../net/starter-kit';
 import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, runsIn, type AimTarget } from '../combat-fx/swing-aim';
-import { strikeFor, swingFor } from '../combat-fx/swing-for';
+import { seversWith, strikeFor, swingFor } from '../combat-fx/swing-for';
 import { warmUpStandIns } from './warm-up-bodies';
 import { gameShown } from './world-shown';
 import { shoulderCalm } from './look-trial/shoulder-calm';
@@ -227,6 +228,20 @@ interface CaptureCamera {
   from: [number, number, number];
   at: [number, number, number];
   fov?: number;
+}
+
+/** Place `camera` as a capture asks. */
+function pose(camera: PerspectiveCamera, shot: CaptureCamera): PerspectiveCamera {
+  camera.position.set(shot.from[0], shot.from[1], shot.from[2]);
+  camera.lookAt(shot.at[0], shot.at[1], shot.at[2]);
+  // A posed shot is centred on its target: no lens shift (the rig puts it back next frame).
+  if (camera.view?.enabled) camera.clearViewOffset();
+  if (shot.fov && camera.fov !== shot.fov) {
+    camera.fov = shot.fov;
+    camera.updateProjectionMatrix();
+  }
+  camera.updateMatrixWorld();
+  return camera;
 }
 
 /**
@@ -1020,6 +1035,7 @@ export function createGameScene({
     id === undefined ? undefined : session?.mirror.get(id)?.player?.light?.on;
   // Review captures (debug builds): effect time still to show once the game is held.
   let holdAdvance = 0;
+  let shotCamera: PerspectiveCamera | undefined;
   /**
    * Hold the game (`__FCH_HOLD__`, the single-player authority paused) once the review capture's
    * cue (`__FCH_HOLD_ON__`) is met: an effect can live a fraction of a second, shorter than a
@@ -1290,13 +1306,15 @@ export function createGameScene({
       foe.reeling = entity?.combat?.action === 'STAGGER';
       foe.trunk = f.character?.trunk ?? null;
       foe.truth = f.id === me && session?.transformInto(f.id, truth) ? truth : null;
-      const mine = id === me ? fighters.get(id)?.root.position : undefined;
+      const own = id === me ? fighters.get(id) : undefined;
+      const mine = own?.root.position;
       if (mine)
         foe.truth = runsIn(
           mine,
           entity?.transform,
           entity?.velocity,
           (foe.soon ??= { x: 0, z: 0 }),
+          own?.character?.windsUp,
         );
       foes.push(foe);
     }
@@ -1331,6 +1349,7 @@ export function createGameScene({
       const view = new PlayerView(isPlayer ? rigs : (people?.hollowed ?? rigs));
       followPeople?.(view);
       view.groundAt = groundAt;
+      view.seenFrom = camera.camera.position;
       view.bodiesNear = () => foesOf(id);
       if (!isPlayer) view.waits = id;
       view.swingAim = (strike, closing, keep) =>
@@ -1346,10 +1365,10 @@ export function createGameScene({
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
       );
-      if (!isPlayer) view.character?.useClaws();
       // A stand-in is as tall as what it stands in for.
       if (!isPlayer && entity.combat?.body)
         view.root.scale.setScalar(entity.combat.body.height / PLAYER_HEIGHT);
+      if (!isPlayer) view.character?.useClaws();
       view.root.traverse((o) => {
         o.castShadow = true;
         o.receiveShadow = true;
@@ -1724,6 +1743,7 @@ export function createGameScene({
         swingFor: (move, step) =>
           swingFor(sparFlat(pageSearch()) ? sparContent() : gameContent(), move, step),
         strikeFor: (e) => strikeFor(sparFlat(pageSearch()) ? sparContent() : gameContent(), e),
+        seversWith: (move) => seversWith(gameContent(), move),
       });
       scene.add(combat.root);
       // Downed teammates close by: a ring on the ground round the chest, in the HUD's pink.
@@ -2448,9 +2468,15 @@ export function createGameScene({
       // game mid-frame (as this frame's events land): from then on no effect time passes.
       const heldNow =
         holding || (DEBUG_HANDLES && (window as { __FCH_HOLD__?: boolean }).__FCH_HOLD__ === true);
-      combat?.update(heldNow ? 0 : dt, camera.camera);
+      // (Effects are drawn a little towards whoever looks: seen from the side by a capture, a flash
+      // brought towards the game's own camera hung in the air behind the fist.)
+      const shot = DEBUG_HANDLES
+        ? (window as { __FCH_CAPTURE_CAMERA__?: CaptureCamera | null }).__FCH_CAPTURE_CAMERA__
+        : null;
+      const seenBy = shot ? pose((shotCamera ??= camera.camera.clone()), shot) : camera.camera;
+      combat?.update(heldNow ? 0 : dt, seenBy);
       if (heldNow && holdAdvance > 0) {
-        combat?.update(holdAdvance, camera.camera);
+        combat?.update(holdAdvance, seenBy);
         holdAdvance = 0;
       }
       // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
@@ -2523,18 +2549,8 @@ export function createGameScene({
       if (directed) focus = directed;
       // End-to-end builds can frame a shot for review captures (#40): the camera placed and
       // aimed by the test (`__FCH_CAPTURE_CAMERA__`), the world drawn as usual.
-      const shot = DEBUG_HANDLES
-        ? (window as { __FCH_CAPTURE_CAMERA__?: CaptureCamera | null }).__FCH_CAPTURE_CAMERA__
-        : null;
       if (shot) {
-        camera.camera.position.set(shot.from[0], shot.from[1], shot.from[2]);
-        camera.camera.lookAt(shot.at[0], shot.at[1], shot.at[2]);
-        // A posed shot is centred on its target: no lens shift (the rig puts it back next frame).
-        if (camera.camera.view?.enabled) camera.camera.clearViewOffset();
-        if (shot.fov && camera.camera.fov !== shot.fov) {
-          camera.camera.fov = shot.fov;
-          camera.camera.updateProjectionMatrix();
-        }
+        pose(camera.camera, shot);
         focus = { x: shot.at[0], z: shot.at[2] };
       }
       const eye = camera.camera.position;

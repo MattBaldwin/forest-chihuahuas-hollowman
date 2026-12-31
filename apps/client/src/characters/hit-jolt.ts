@@ -15,10 +15,20 @@ const LAG = [0, 0.012, 0.012, 0.02, 0.016];
 const BEND = 1;
 /** The speed that sends the spring that far: an undisturbed swing out reaches this share of it. */
 const KICK = RATE / 0.52;
+/** A blow that staggers throws it at least this far, of the strongest one: a fist's gave half of that. */
+const STAGGERS = 1.1;
+/** ... which goes into it over so long (s): all at once the head left faster than the eye follows. */
+const PUSHES = 0.07;
 /** Several blows on top of each other bend it no further than this (rad). */
 const MOST = 1.5;
 /** Already giving way on the frame the blow lands (s). */
 const FIRST = 0.004;
+/**
+ * The head turns on the neck by so much in that very picture (rad). The word of a hit comes when the
+ * bodies are posed, so the rest follows in the next: the whole body giving way at once left the hand
+ * that struck it behind by up to 14 cm (#310).
+ */
+const SNAPS = 0.24;
 /** The longest step the spring is worked out in (s). */
 const STEP = 1 / 120;
 /** At rest below this (rad, rad/s). */
@@ -27,6 +37,7 @@ const STILL = 2e-3;
 const axis = new Vector3();
 const turn = new Quaternion();
 const parent = new Quaternion();
+const own = new Quaternion();
 
 export class HitJolt {
   private readonly bones: readonly Object3D[];
@@ -36,6 +47,11 @@ export class HitJolt {
   private readonly follow: readonly Vector3[];
   /** What it turned each bone by when it was drawn last, in its parent's frame. */
   private readonly drawn: readonly Quaternion[];
+  /** What the last blow gave it. */
+  private readonly gave = new Vector3();
+  private strength = 0;
+  /** ... and for how long it still pushes on (s). */
+  private pushes = 0;
   private moving = false;
 
   constructor(bones: readonly Object3D[]) {
@@ -53,6 +69,9 @@ export class HitJolt {
     const kick = BEND * KICK * strength;
     // Up × direction: the top goes the way the blow goes.
     axis.set(z / n, swing * 0.8, -x / n).multiplyScalar(kick);
+    this.gave.copy(axis);
+    this.strength = strength;
+    this.pushes = 0;
     // What was coming back the other way does not eat up the blow.
     const against = this.speed.dot(axis) / (kick * kick || 1);
     if (against < 0) this.speed.addScaledVector(axis, -against);
@@ -60,18 +79,45 @@ export class HitJolt {
     this.speed.add(axis).clampLength(0, BEND * KICK * Math.max(1, strength));
     this.moving = true;
     this.advance(FIRST);
+    const size = this.speed.length();
+    if (size > 1e-5)
+      this.turns(
+        this.bones.length - 1,
+        axis.copy(this.speed).divideScalar(size),
+        SNAPS * Math.min(1, strength),
+      );
+  }
+
+  /** The blow just landed staggers it: head and chest are thrown back, not only moved. */
+  stagger(): void {
+    const lacks = STAGGERS - this.strength;
+    if (lacks <= 0 || this.strength <= 0) return;
+    this.gave.multiplyScalar(lacks / this.strength);
+    this.pushes = PUSHES;
+    this.moving = true;
+  }
+
+  /** Only `share` of it is left: what poses the body now throws it back itself. */
+  leaves(share: number): void {
+    this.bend.multiplyScalar(share);
+    this.speed.multiplyScalar(share);
+    this.pushes = 0;
   }
 
   get active(): boolean {
     return this.moving;
   }
 
-  private advance(dt: number): void {
+  private advance(dt: number, damping = DAMPING): void {
     const { bend, speed, follow } = this;
     for (let left = dt; left > 1e-6; left -= STEP) {
       const h = Math.min(STEP, left);
+      if (this.pushes > 0) {
+        speed.addScaledVector(this.gave, Math.min(h, this.pushes) / PUSHES);
+        this.pushes -= h;
+      }
       speed
-        .multiplyScalar(1 / (1 + 2 * DAMPING * RATE * h))
+        .multiplyScalar(1 / (1 + 2 * damping * RATE * h))
         .addScaledVector(bend, -RATE * RATE * h);
       bend.addScaledVector(speed, h);
       if (bend.lengthSq() > MOST * MOST) bend.setLength(MOST);
@@ -88,21 +134,27 @@ export class HitJolt {
     }
   }
 
-  update(dt: number): void {
+  /** `strikes`: it has a blow of its own on the way, and does not swing out past upright into it. */
+  update(dt: number, strikes = false): void {
     for (let i = 0; i < this.drawn.length; i++) this.drawn[i]!.identity();
     if (!this.moving) return;
-    this.advance(dt);
+    this.advance(dt, strikes ? 1 : DAMPING);
     for (let i = 0; i < this.bones.length; i++) {
-      const bone = this.bones[i]!;
       const size = this.follow[i]!.length();
-      if (size < 1e-5 || !bone.parent) continue;
-      axis.copy(this.follow[i]!).multiplyScalar(1 / size);
-      bone.parent.getWorldQuaternion(parent);
-      turn.setFromAxisAngle(axis, size * SHARE[i]!);
-      // Turn about a world axis, written in the parent's frame.
-      const by = this.drawn[i]!.copy(parent).premultiply(turn).premultiply(parent.conjugate());
-      bone.quaternion.premultiply(by);
+      if (size < 1e-5) continue;
+      this.turns(i, axis.copy(this.follow[i]!).multiplyScalar(1 / size), size * SHARE[i]!);
     }
+  }
+
+  /** Turn bone `i` about a world axis, written in its parent's frame. */
+  private turns(i: number, about: Vector3, by: number): void {
+    const bone = this.bones[i]!;
+    if (!bone.parent) return;
+    bone.parent.getWorldQuaternion(parent);
+    turn.setFromAxisAngle(about, by);
+    turn.premultiply(own.copy(parent).conjugate()).multiply(parent);
+    this.drawn[i]!.premultiply(turn);
+    bone.quaternion.premultiply(turn);
   }
 
   /**

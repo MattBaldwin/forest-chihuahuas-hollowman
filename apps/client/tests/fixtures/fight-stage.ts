@@ -22,7 +22,7 @@ import { HOLLOWED_STAND_IN } from '../../src/characters/stand-ins';
 import { CombatPresenter } from '../../src/combat-fx/combat-presenter';
 import { DrawnFighter, GoreLookup } from '../../src/combat-fx/fighters';
 import { type AimTarget, aimStrike, runsIn, PLAYER_HEIGHT } from '../../src/combat-fx/swing-aim';
-import { strikeFor, swingFor } from '../../src/combat-fx/swing-for';
+import { seversWith, strikeFor, swingFor } from '../../src/combat-fx/swing-for';
 import { gameContent } from '../../src/content';
 import { TickClock } from '../../src/engine/tick-clock';
 import { PlayerInput } from '../../src/input/player-input';
@@ -78,8 +78,8 @@ export async function fightStage(stage: Stage) {
     fps = 30,
     assist = false,
     simContent,
-    health = 1000,
     light = true,
+    health = 1000,
   } = stage;
   const rigs = {
     MASCULINE: await loadRealRig('MASCULINE'),
@@ -172,6 +172,7 @@ export async function fightStage(stage: Stage) {
     settings: () => ({ reduceGore: false, impactEffects: 'FULL', reducedMotion: false }),
     feedback: combatFeedbackFor(content),
     swingFor: (move, step) => swingFor(content, move, step),
+    seversWith: (move) => seversWith(content, move),
     strikeFor: (e) => strikeFor(content, e),
     random: () => 0.5,
   });
@@ -186,8 +187,10 @@ export async function fightStage(stage: Stage) {
       const trunk = f.character?.trunk ?? null;
       const at = { x: 0, y: 0, z: 0, yaw: 0 };
       const truth = f.id === session.welcome?.entityId ? session.transformInto(f.id, at) : null;
-      const mine = id === session.welcome?.entityId ? fighters.get(id)!.root.position : null;
-      const soon = mine && runsIn(mine, e?.transform, e?.velocity, { x: 0, z: 0 });
+      const own = id === session.welcome?.entityId ? fighters.get(id)! : null;
+      const mine = own?.root.position;
+      const soon =
+        mine && runsIn(mine, e?.transform, e?.velocity, { x: 0, z: 0 }, own?.character?.windsUp);
       return [{ id: f.id, x, y, z, radius, height, reeling, trunk, truth: truth ?? soon }];
     });
   };
@@ -220,8 +223,7 @@ export async function fightStage(stage: Stage) {
   session.onEvents((e) => presenter.handle(e));
   session.enablePrediction((spawn) => new Predictor({ staticWorld: FLAT_GROUND }, spawn));
   await session.start();
-  // By day the game starts the light off (#397); the fights here are made with it on unless asked.
-  if (light) transport.sendIntent({ type: 'TOGGLE_FLASHLIGHT', on: true });
+  transport.sendIntent({ type: 'TOGGLE_FLASHLIGHT', on: light });
   const input = new PlayerInput(
     Object.assign(new EventTarget(), {
       ownerDocument: Object.assign(new EventTarget(), { defaultView: new EventTarget() }),

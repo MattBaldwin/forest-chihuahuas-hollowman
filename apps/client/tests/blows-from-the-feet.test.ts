@@ -1,5 +1,5 @@
 import { PropertyBinding, Quaternion, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 
 /*
@@ -202,6 +202,10 @@ async function play(scene: Scene, fps: number, light = true) {
 }
 
 describe('a blow is one motion from the feet', () => {
+  // The bodies are loaded before the first case, not on its time. On a busy machine it ran out of it,
+  // went on in the background, and the next case, starting beside it, fought with bare hands (0.594).
+  beforeAll(async () => (await fightStage({ foes: [at(1)] })).dispose());
+
   for (const [name, scene] of Object.entries(SCENES))
     it(name, async () => {
       const { worst } = await play(scene, 60);

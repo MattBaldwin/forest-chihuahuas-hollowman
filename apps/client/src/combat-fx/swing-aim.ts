@@ -87,24 +87,27 @@ const STAYS_WITH = 0.3;
 
 const wider = { arc: 0 };
 
-/** The authority judges the player's blow this much after the newest it has told of the others (s). */
-const LEADS = 0.1;
+/** The authority judges the player's blow this much after the newest it has told of the others (s), once it is
+ * due: two ticks for the way of the command, and some of one that the newest is old by then. */
+const LEADS = 0.115;
 
 /**
  * Where one the local player strikes at will be as the authority judges the blow, into `out`; null when
  * they do not come nearer. One who ran into the end of a blow was hit by it and drawn at by nobody: the
- * blood came two or three pictures after the fist, wherever that was by then (#310).
+ * blood came two or three pictures after the fist, wherever that was by then (#310). `due`: how long the
+ * blow still winds up (s). Without it they were seen coming with the blow already on its way.
  */
 export function runsIn(
   from: { readonly x: number; readonly z: number },
   at: { readonly x: number; readonly z: number } | undefined,
   velocity: { readonly x: number; readonly z: number } | undefined,
   out: { x: number; z: number },
+  due = 0,
 ): { readonly x: number; readonly z: number } | null {
   if (!at || !velocity) return null;
   if ((at.x - from.x) * velocity.x + (at.z - from.z) * velocity.z >= 0) return null;
-  out.x = at.x + velocity.x * LEADS;
-  out.z = at.z + velocity.z * LEADS;
+  out.x = at.x + velocity.x * (LEADS + due);
+  out.z = at.z + velocity.z * (LEADS + due);
   return out;
 }
 

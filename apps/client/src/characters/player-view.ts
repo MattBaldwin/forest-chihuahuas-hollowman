@@ -1,5 +1,5 @@
 import type { Appearance, BodyFrame } from '@fch/protocol';
-import { Group } from 'three';
+import { Group, type Vector3 } from 'three';
 import { CharacterView } from './character-view';
 import { DODGE_TRAVEL } from './dodge-travel';
 import type { LocomotionInput } from './locomotion';
@@ -18,6 +18,7 @@ export class PlayerView {
   private body: CharacterView | null = null;
   private frame: BodyFrame | null = null;
   private ground: GroundAt = null;
+  private eye: Vector3 | null = null;
   private aim: SwingAim | null = null;
   private near: (() => readonly NearBody[]) | null = null;
   /** An enemy sways while it waits (`CharacterView.swayAs`): its seed, set before its first appearance. */
@@ -48,8 +49,12 @@ export class PlayerView {
         loaded.swings,
       );
       this.body.groundAt = this.ground;
+      this.body.seenFrom = this.eye;
       this.body.swingAim = this.aim;
-      if (this.waits !== null) this.body.swayAs(this.waits);
+      if (this.waits !== null) {
+        this.body.swayAs(this.waits);
+        this.body.fallsClear();
+      }
       this.body.dodgeTravel = DODGE_TRAVEL;
       this.body.bodiesNear = this.near;
       this.root.add(this.body.root);
@@ -62,6 +67,12 @@ export class PlayerView {
   set groundAt(ground: GroundAt) {
     this.ground = ground;
     if (this.body) this.body.groundAt = ground;
+  }
+
+  /** Where one looks at it from (`CharacterView.seenFrom`): kept, and read every frame. */
+  set seenFrom(eye: Vector3) {
+    this.eye = eye;
+    if (this.body) this.body.seenFrom = eye;
   }
 
   /** Finds what this fighter's strikes are about to hit (`CharacterView.swingAim`). */
