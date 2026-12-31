@@ -155,8 +155,9 @@ describe.each(BODY_FRAMES)('a %s body with bare fists', (frame) => {
     ['two who strike back', { taps: CHAIN, real: true }],
   ] as const)('%s: both feet stand in its shade, however wide', async (_, scene) => {
     const moments = await play({ ...scene, frame });
-    // The scene has a wide stance in it.
-    expect(Math.max(...moments.map((m) => m.apart))).toBeGreaterThan(0.5);
+    // The scene has a wide stance in it. (0.5 before: since the back boot steps up instead of being
+    // dragged, two who strike back are met with the feet 0.48 m apart.)
+    expect(Math.max(...moments.map((m) => m.apart))).toBeGreaterThan(0.45);
     for (const [i, m] of moments.entries()) {
       // (0.65 of the way to its edge, the shade is still half as dark as in its middle.) A foot on
       // its way out may be ahead of it for two pictures, not once the fist lands.

@@ -1343,7 +1343,7 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
       {
         t: 0,
         hips: 28,
-        ahead: 0.2,
+        ahead: 0.22,
         aside: -0.04,
         down: 0.18,
         chest: 30,

@@ -1481,7 +1481,8 @@ export class CharacterView {
       this.joins.cancel();
       if (began) {
         const time = Math.max(TAKES_OVER, Math.min(TAKES_OVER_MOST, (clock?.left ?? 0) - 0.01));
-        this.joins.request(time, 1, false, false, true);
+        // (The feet of a fist begin from where they stand, and lift before they travel.)
+        this.joins.request(time, BlowBody.isBare(b?.motion) ? Infinity : 1, false, false, true);
         // (Reeling back, it has a way of its own to go on with.)
         if (blows.wasUpright) this.joins.atOnce();
       }
