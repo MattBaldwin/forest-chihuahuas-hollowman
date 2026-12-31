@@ -39,7 +39,7 @@ import { finishedFragment, isCharacter, lampCeilingGaps } from '../engine/look/l
 import { nearBlackObjects } from '../engine/look/shade-walk';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { aimLight, lightAhead } from '../characters/flashlight-aim';
-import { FlashlightHold } from '../characters/flashlight-hold';
+import { FlashlightHold, type PosesBody } from '../characters/flashlight-hold';
 import { HeldItem, HeldModels } from '../characters/held-item';
 import { wornModels } from '../characters/worn-models';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
@@ -379,9 +379,25 @@ export function createGameScene({
   const outlined = new Set<number>();
   let downedPink: Color | null = null;
   const chestAt = new Vector3();
+  // A body whose part poses it over its clips (#326) is read only once that part has posed it this
+  // frame; read before, its bones are still where the clips left them, not where it is drawn.
+  const posersOf = new WeakMap<Object3D, PosesBody | null>();
+  const posed = (body: Object3D): Object3D => {
+    let poser = posersOf.get(body);
+    if (poser === undefined) {
+      poser = null;
+      body.traverse((o) => {
+        if ('poseBody' in o) poser = o as Object3D & PosesBody;
+      });
+      posersOf.set(body, poser);
+    }
+    poser?.poseBody();
+    return body;
+  };
   /** Where a downed body's chest is drawn, on the ground under it; null with no body drawn. */
   const downedChest = (id: number): { x: number; y: number; z: number } | null => {
-    const chest = views.get(id)?.character?.body.getObjectByName('Chest');
+    const body = views.get(id)?.character?.body;
+    const chest = body ? posed(body).getObjectByName('Chest') : undefined;
     if (!chest) return null;
     chest.getWorldPosition(chestAt);
     const y = groundAt(chestAt.x, chestAt.z);
@@ -397,6 +413,7 @@ export function createGameScene({
   const downedBody = (id: number): DrawnBody | null => {
     const body = views.get(id)?.character?.body;
     if (!body) return null;
+    posed(body);
     let bones = bonesOf.get(body);
     if (!bones) {
       bones = [];
