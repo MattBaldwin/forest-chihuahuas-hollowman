@@ -1587,7 +1587,10 @@ export class PingMarkerLayer {
     const labelHalf = Math.max(EDGE_DISTANCE_HALF_W, m.labelHalf || 0);
     const under = off
       ? (x: number, y: number): ScreenBox => {
-          const cx = Math.min(Math.max(x, inset.left + labelHalf), width - inset.right - labelHalf);
+          const cx = Math.min(
+            Math.max(x, inset.left + LABEL_MARGIN + labelHalf),
+            width - inset.right - LABEL_MARGIN - labelHalf,
+          );
           return {
             left: cx - labelHalf,
             right: cx + labelHalf,
@@ -1608,6 +1611,9 @@ export class PingMarkerLayer {
     // give way first, then the pulse; the controls never.
     const slid = slideOff(spot.x, spot.y, edge, [
       { half: RING_PULSE_RADIUS, boxes: keepOff, label: under, ok },
+      // Next the label gives way, before the cards do (#397 rule 7: with no room for both, a
+      // teammate's disc lay on the clock card with its name across it).
+      { half: RING_PULSE_RADIUS, boxes: keepOff, ok },
       {
         half: RING_PULSE_RADIUS,
         boxes: [...bare.map((b) => grow(b, RING_EDGE_CLEAR)), ...people, ...placed],
@@ -1622,10 +1628,13 @@ export class PingMarkerLayer {
       { half: RING_RADIUS, boxes: [...bare, ...placed], ok: along },
       { half: RING_RADIUS, boxes: bare, ok },
     ]);
+    // Where no spot kept the label clear too (of the cards as well: later tries let them give way
+    // for the disc), the label gives way (#397: it lay across the clock card); the disc and its
+    // arrow stay, and the top row still names a teammate.
+    const labelOff =
+      under !== undefined &&
+      (!slid.labelClear || overlapsAny([under(slid.x, slid.y)], [...controls, ...placed]));
     placed.push(disc(slid.x, slid.y, RING_RADIUS));
-    // Where no spot kept the label clear too, the label gives way (#397: it lay across the clock
-    // card); the disc and its arrow stay, and the top row still names a teammate.
-    const labelOff = under !== undefined && !slid.labelClear;
     if (under && !labelOff) placed.push(under(slid.x, slid.y));
     const labelOffState = labelOff ? 'true' : 'false';
     if (m.root.dataset.labelOff !== labelOffState) m.root.dataset.labelOff = labelOffState;

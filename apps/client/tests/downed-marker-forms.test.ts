@@ -85,7 +85,7 @@ const PHONES = {
   },
 } as const;
 
-function setup(phone: (typeof PHONES)[keyof typeof PHONES], mates: Mate[]) {
+function setup(phone: { w: number; h: number; controls: readonly ScreenBox[] }, mates: Mate[]) {
   const doc = new FakeDocument();
   const host = new FakeElement(doc);
   const layer = new PingMarkerLayer(
@@ -801,6 +801,59 @@ describe('a teammate faded for the camera: no ring, no outline (#397 blind revie
         }
       }
       expect(stems, `${phone.w}: the stem form was drawn`).toBeGreaterThan(5);
+    }
+  });
+});
+
+describe("a named teammate's edge label never lies across a card or a control (#397)", () => {
+  // iPhone 13 sideways, as measured on the join: the clock card (a card), the backpack/MENU row
+  // and the touch buttons (controls).
+  const clock = { left: 582, top: 24, right: 726, bottom: 86 };
+  const topButtons = { left: 582, top: 94, right: 726, bottom: 138 };
+  const buttons = [
+    { left: 50, top: 178, right: 172, bottom: 300 },
+    { left: 642, top: 234, right: 726, bottom: 318 },
+    { left: 621, top: 168, right: 673, bottom: 220 },
+    { left: 684, top: 170, right: 736, bottom: 222 },
+    { left: 12, top: 142, right: 66, bottom: 196 },
+  ];
+  const over = (a: ScreenBox, b: ScreenBox) =>
+    a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+
+  it('behind and to the right, sideways: the label gives way rather than cover the clock', () => {
+    const phone = { w: 844, h: 390, controls: [clock, topButtons, ...buttons] };
+    const player = { x: 0, y: 0, z: 0 };
+    // All round, 18 m off: behind and to the right, the right edge has room for the disc between
+    // MENU and the buttons but not for its label.
+    for (let k = 0; k < 72; k++) {
+      const x = Math.sin((k / 72) * Math.PI * 2) * 18;
+      const z = Math.cos((k / 72) * Math.PI * 2) * 18;
+      const mate = { id: 9, x: 0.4, z: -1.1, ring: 1, whoBeyond: REVIVE_REACH_M };
+      const { layer, camera, marker } = setup(phone, [mate]);
+      layer.cardClear = () => [clock];
+      aim(camera, player, 0);
+      layer.update(camera, player, 0, phone.w, phone.h);
+      const m = marker(9);
+      const label = m.children.find((c) => c.dataset.part === 'label')!;
+      label.offsetWidth = 150;
+      mate.x = x;
+      mate.z = z;
+      layer.update(camera, player, 1, phone.w, phone.h);
+      if (m.dataset.mode !== 'edge') continue;
+      const at = xy(m);
+      for (const c of [topButtons, ...buttons])
+        expect(
+          over({ left: at.x - 22, right: at.x + 22, top: at.y - 22, bottom: at.y + 22 }, c),
+        ).toBe(false);
+      if (m.dataset.labelOff === 'true') continue;
+      const shift = Number(/calc\(-50% \+ (-?\d+)px\)/.exec(label.style.transform ?? '')?.[1] ?? 0);
+      const box = {
+        left: at.x + shift - 75,
+        right: at.x + shift + 75,
+        top: at.y + 22,
+        bottom: at.y + 40,
+      };
+      for (const c of phone.controls) expect(over(box, c), `label at bearing ${k}`).toBe(false);
     }
   });
 });
