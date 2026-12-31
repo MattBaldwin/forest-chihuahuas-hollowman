@@ -258,7 +258,7 @@ describe('struck down (#326)', () => {
 
   it('sneaks over a shade that keeps its size and strength, whatever its feet do', () => {
     const { view, live } = stand(rigs.player);
-    live(1, { mode: 'CROUCH', speed: 1.2 } as never);
+    live(4, { mode: 'CROUCH', speed: 1.2 } as never);
     const [size, high]: number[][] = [[], []];
     for (let i = 0; i < 60; i++) {
       live(DT, { mode: 'CROUCH', speed: 1.2 } as never);
