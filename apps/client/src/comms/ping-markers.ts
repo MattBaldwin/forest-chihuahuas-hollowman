@@ -675,6 +675,9 @@ export class PingMarkerLayer {
   /** Puts the marker's parts where `form` says (DOM writes only on change where it can). */
   private drawForm(m: Marker, form: Form, scale: number, placed: ScreenBox[]): void {
     if (m.root.dataset.form !== form.kind) m.root.dataset.form = form.kind;
+    // Within reach but out of the picture: the side form with the name alone (tests read it).
+    const near = String(form.kind === 'side' && form.noDistance);
+    if (m.root.dataset.near !== near) m.root.dataset.near = near;
     m.onThing = form.kind !== 'side';
     if (form.kind === 'near') {
       this.showEdge(m, false);
