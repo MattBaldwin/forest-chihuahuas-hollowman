@@ -19,6 +19,11 @@ const KNEELS = 0.6;
 const RATE = 14;
 /** A lying body's shade: how much longer than wide. */
 const LONG = 2;
+/**
+ * ... and how much of the darkness under two boots there is under it: that wide, on grass, as dark as
+ * under a boot it was a hole in the meadow (#310).
+ */
+const DARK = 0.7;
 
 /** The tip of what is held lies this far over the ground (m). */
 const TIP = 0.04;
@@ -65,6 +70,11 @@ export class Lies {
     const low = Math.min(1, Math.max(0, (STANDS - (hips.y - ground) / size) / (STANDS - KNEELS)));
     this.kneels += ((down ? low : 0) - this.kneels) * (1 - Math.exp(-RATE * dt));
     if (!down && this.share < 0.002 && this.kneels < 0.002) this.share = this.kneels = 0;
+  }
+
+  /** How dark its shade is, against the one between its feet. */
+  get dark(): number {
+    return 1 + (DARK - 1) * this.share;
   }
 
   /** The shade under it, from the one between its feet. */

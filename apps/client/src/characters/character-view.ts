@@ -1629,7 +1629,7 @@ export class CharacterView {
     this.shades = 0;
     out.long = this.shade;
     this.lies?.footprint(this.groundAt, out);
-    out.shown = this.inTheWay;
+    out.shown = this.inTheWay * (this.lies?.dark ?? 1);
     return out;
   }
 
