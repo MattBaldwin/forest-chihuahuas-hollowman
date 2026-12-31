@@ -2627,7 +2627,17 @@ export function createSim(options: SimOptions): Sim {
     },
     clear: (x, z, from) => crewClear(x, z, from),
     spawn: (type, at, yaw) =>
-      spawnBody(memberBody(wildTemplate, type, PLAYER_FACTION), at, yaw, 'CHIHUAHUA'),
+      spawnBody(
+        memberBody(
+          wildTemplate,
+          type,
+          PLAYER_FACTION,
+          preset.chihuahuaEncounters.crew.inWorld.damageShare,
+        ),
+        at,
+        yaw,
+        'CHIHUAHUA',
+      ),
     despawn: (eid) => sim.despawnCombatant(eid),
     place: (eid, x, z, yaw) => {
       const y = physics.groundHeightAt(x, z) ?? 0;

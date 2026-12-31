@@ -79,7 +79,16 @@ function room(crews: Record<string, readonly string[]>, extra: Partial<SimOption
 
 describe('fighting beside its owner (#465)', () => {
   it('takes on a foe near its owner, round them, and hurts it through the combat rules; the foe fights back', () => {
-    const r = room({ a: ['chihuahua.standard'] });
+    // The role rules alone: no holding back (that is the next test).
+    const r = room(
+      { a: ['chihuahua.standard'] },
+      {
+        content: tuned((roles) => {
+          for (const t of Object.values(roles))
+            (t as { holdBackSeconds: number }).holdBackSeconds = 0;
+        }),
+      },
+    );
     r.run(2);
     const [m] = r.sim.crewBodies();
     // Straight ahead of the owner, who stands between it and the member.
@@ -96,6 +105,34 @@ describe('fighting beside its owner (#465)', () => {
     // The owner never swung: every wound is the member's.
     expect(r.sim.getCombatant(h)!.health).toBeLessThan(r.sim.getCombatant(h)!.healthMax);
     expect(r.sim.getCombatant(m!.eid)!.health).toBeLessThan(r.sim.getCombatant(m!.eid)!.healthMax);
+  });
+
+  it('holds back while its owner leads: stands off facing the foe, and goes in once the foe strikes its owner or it', () => {
+    const r = room({ a: ['chihuahua.standard'] });
+    r.run(2);
+    const [m] = r.sim.crewBodies();
+    const owner = r.sim.playerEntity('a')!;
+    const standOff = rolesOf(CONTENT)[0]!.GUARDIAN.standOff;
+    const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 2 }, 0);
+    let struckFirst: 'member' | 'foe' | null = null;
+    let stoodOff = false;
+    r.run(ticks(12), () => {
+      const ai = r.sim.getAi(m!.eid);
+      const foe = r.sim.getAi(h);
+      if (
+        !struckFirst &&
+        foe?.state === 'ATTACK' &&
+        (foe.target === owner || foe.target === m!.eid)
+      )
+        struckFirst = 'foe';
+      if (!struckFirst && ai?.state === 'ATTACK' && ai.target === h) struckFirst = 'member';
+      // Held back: alert, by the foe at its stand-off, not on it.
+      if (!struckFirst && Math.abs(r.apart(h, m!.eid) - standOff) < 0.6) stoodOff = true;
+    });
+    expect(struckFirst).toBe('foe');
+    expect(stoodOff).toBe(true);
+    // Then in: it hurt the foe.
+    expect(r.sim.getCombatant(h)?.health ?? 0).toBeLessThan(r.sim.getCombatant(h)?.healthMax ?? 1);
   });
 
   it('leaves a wild chihuahua be, right beside its owner', () => {

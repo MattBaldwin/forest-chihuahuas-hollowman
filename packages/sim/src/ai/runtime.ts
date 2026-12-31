@@ -359,6 +359,14 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       b.waryUntil = e.tick + ticksIn(WARY_SECONDS);
       b.prowlAgain = e.tick;
     }
+    // A crew member joins a fight once its owner, or it, has struck or been struck (#465).
+    if (e.sourceId !== null && e.sourceId !== e.entityId) {
+      for (const o of brains.values()) {
+        if (!o.follow) continue;
+        if (o.leader === e.sourceId || o.eid === e.sourceId) o.joined.add(e.entityId);
+        if (o.leader === e.entityId || o.eid === e.entityId) o.joined.add(e.sourceId);
+      }
+    }
     const by = e.sourceId === null ? undefined : brains.get(e.sourceId);
     if (by && e.blocked) {
       by.turn = null;
@@ -588,6 +596,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     keepOut: (b) => keepOut(b),
     fireRing: () => deps.fireRing?.() ?? null,
+    strikingAt(foe, target) {
+      const f = brains.get(foe);
+      return !!f && striking(f, target);
+    },
     sheltered,
     announceDive(b, target) {
       const p = at(b.eid);
@@ -992,8 +1004,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     if (t === null) return;
     b.awareness.set(t, Math.max(b.awareness.get(t) ?? 0, config.alertAwareness));
     if (b.target !== null && b.target !== t && (b.state === 'CHASE' || b.state === 'ATTACK')) {
-      const there = at(t) as { x: number; z: number };
       b.target = t;
+    }
+    // A taunt is a call it cannot miss: it knows where the taunter is, seen or not. (Without this,
+    // one drawn to a member it never saw had nowhere to go: harmless while the crew always went
+    // in, a standstill once a member holds back, #465.)
+    if (b.target === t) {
+      const there = at(t) as { x: number; z: number };
       b.lastKnown = { x: there.x, z: there.z };
       b.lastKnownAt = tickNow;
       b.seenAt = tickNow;
@@ -1884,6 +1901,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         leader: null,
         follow: null,
         tauntedBy: null,
+        joined: new Set(),
+        nearOwnerSince: new Map(),
         shriekReadyAt: tickNow,
         swarmSlot: null,
         swarmUntil: 0,
