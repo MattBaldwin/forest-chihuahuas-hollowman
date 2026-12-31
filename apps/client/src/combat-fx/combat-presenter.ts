@@ -142,12 +142,10 @@ const WORD_COMES = 0.5;
 /**
  * How far a faded body fades (#296 round 12 review: at 0.22 a downed teammate read as a head and a
  * faint outline, and nobody saves what they cannot see). A body that can still be revived stays
- * nearly solid; a dead one keeps the deep fade. #397 rule 2: even 0.88 drew a teammate in reach as
- * a pale ghost (a see-through body loses its own shading against the ground), so a body that can
- * still be revived does not fade at all: what covers it gives way instead.
+ * nearly solid; a dead one keeps the deep fade.
  */
 const FADE_FLOOR = 0.22;
-const REVIVABLE_FADE_FLOOR = 1;
+const REVIVABLE_FADE_FLOOR = 0.88;
 const CUT_AWAY_HOLD = 1.4;
 const SPURT_SECONDS = 1.3;
 const MAX_PIECES = 8;
