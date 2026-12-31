@@ -102,7 +102,7 @@ import { edgeOf, TRUNK } from './edge';
 import { stampOf } from './stamp';
 import place from './stamp.json';
 import { type Post, type Slab, steer, WOOD } from './steer';
-import { CANVAS, chair, log, type SetPiece, tent, tower } from './set';
+import { BEHIND, CANVAS, chair, log, type SetPiece, tent, tower } from './set';
 import { createSky } from './sky';
 import { type Painted, painting } from './textures';
 import { atOnce, inParts, type Parts } from './parts';
@@ -467,7 +467,9 @@ export class LookTrial {
             cell: reach,
             reach,
             keep: this.keep,
-            casters: [{ geometry: shade, material: m, depth: this.gaps }],
+            casters: [
+              { geometry: shade, material: m, depth: this.gaps, ...(far && { behind: BEHIND }) },
+            ],
           },
         );
       }
@@ -717,8 +719,8 @@ export class LookTrial {
       ...pines.map((model) => ({ model, wood: pine, at: [] as Placed[] })),
     ];
     const all = grove();
-    for (const t of all) {
-      kinds[t.kind]!.at.push(t);
+    for (const t of all) kinds[t.kind]!.at.push(t);
+    const stand = (t: Placed & { kind: number }) => {
       // A young one goes whole, or its bare stem would be left standing there.
       if (YOUNG[t.kind] === Infinity) this.resort.tree(t.x, t.z, GIRTH[t.kind]! * t.size);
       else {
@@ -732,9 +734,9 @@ export class LookTrial {
         YOUNG[t.kind]! * t.size,
         drawnHeight(t.x, t.z),
       );
-    }
-    for (const k of kinds) {
-      yield;
+    };
+    for (const t of all) if (YOUNG[t.kind] === Infinity) stand(t);
+    const plant = (k: (typeof kinds)[number]) => {
       const models = (farTrees() ? ([0, 1, 2, 3] as const) : ([0, 1, 2] as const)).map(k.model);
       this.perches.push(models[0]!.perches);
       const levels = (part: 'wood' | 'leaves') =>
@@ -764,7 +766,27 @@ export class LookTrial {
         ...o,
         casters: [{ geometry: shade, material: leaves, depth: this.gaps }],
       });
+    };
+    const last = kinds.length - 1;
+    for (const k of kinds.slice(0, last)) {
+      yield;
+      plant(k);
     }
+    // The young ones wait until it is known what people left: beside a tent one stays small enough
+    // not to push its needles through the cloth.
+    this.young = () => {
+      const k = kinds[last]!;
+      k.at = k.at.flatMap((t) => {
+        const room = this.standing.gap(t.x, t.z);
+        const size = room < 1.25 * t.size ? Math.min(t.size, room / 1.1) : t.size;
+        return size < 0.45 ? [] : [{ ...t, size }];
+      });
+      for (const t of k.at) {
+        stand({ ...t, kind: last });
+        this.posts.push({ x: t.x, z: t.z, r: 0.2 * t.size, h: 7 * t.size });
+      }
+      plant(k);
+    };
     // Where a tree stands close to the way, its roots cross it.
     const over: Placed[] = [];
     const root = createRng('look-trial/roots');
@@ -807,8 +829,8 @@ export class LookTrial {
     this.scatter(wood, [{ geometry: hollow('hollow', ['#8a6a52', '#4b3a34']), until: 90 }], holes, {
       sink: -1.75,
     });
-    kinds.forEach((k, i) => {
-      const r = i < 3 ? 0.55 : i < 5 || i > 6 ? 0.2 : 0.42;
+    kinds.slice(0, last).forEach((k, i) => {
+      const r = i < 3 ? 0.55 : i < 5 ? 0.2 : 0.42;
       for (const t of k.at) this.posts.push({ x: t.x, z: t.z, r: r * t.size, h: 7 * t.size });
     });
     // The whole foot of the tower: among its beams the camera sees nothing else.
@@ -858,6 +880,7 @@ export class LookTrial {
   /** What nobody walks through, besides `posts`: tents, huts and logs. */
   private readonly slabs: Slab[] = [];
   private trunks: readonly Tree[] = [];
+  private young = () => {};
   /** By kind of tree. */
   private readonly perches: Perch[][] = [];
   /** What people left, seen from above: near the ground for plants, all of it for what hangs. */
@@ -876,6 +899,7 @@ export class LookTrial {
       Object.entries(shapes).map(([k, t]) => [k, footprint([t.shape], TALL)]),
     ) as Record<TraceKind, Footprint>;
     const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines);
+    this.young();
     for (const [kind, t] of Object.entries(shapes)) {
       yield;
       const hold = whole([t.shape, t.far, t.glass, t.flame, t.spark], t.body ?? t.shape);
@@ -905,7 +929,14 @@ export class LookTrial {
             cell: 1,
             reach: 3.6,
             keep: this.keep,
-            casters: [{ geometry: far, material: props, depth: this.gaps }],
+            casters: [
+              {
+                geometry: far,
+                material: props,
+                depth: this.gaps,
+                ...(t.behind && { behind: t.behind }),
+              },
+            ],
           },
         );
       }
@@ -1388,11 +1419,24 @@ export class LookTrial {
       );
       return (1 - open) * smooth(3.1, 4.4, d) * drift(x, z, 6, 220) * 0.7 * beside(x, z, 0.8);
     });
+    // None between something people left and whoever comes to it from the way: washing on a line
+    // was hidden to the knee.
+    const looks = this.left.map((o) => {
+      const off = (p: { x: number; z: number }) => Math.hypot(p.x - o.x, p.z - o.z);
+      const p = TRAIL_LINE.reduce((a, b) => (off(b) < off(a) ? b : a));
+      return { ...o, u: (p.x - o.x) / off(p), v: (p.z - o.z) / off(p) };
+    });
+    const seen = (b: Placed) =>
+      looks.every((o) => {
+        const [x, z] = [b.x - o.x, b.z - o.z];
+        const ahead = x * o.u + z * o.v;
+        return ahead < 0 || ahead > 4.5 || Math.abs(x * o.v - z * o.u) > 0.7 + 0.9 * b.size;
+      });
     // One shrub in fifteen has turned.
     for (const p of bushes) if (rng.next() < 1 / 15) p.tint = rng.float(0.8, 1.05);
     yield;
     split(outside(bushes, 1.05), 2).forEach((some, i) => {
-      const at = [...some, ...rim.bushes.filter((_, k) => k % 2 === i)];
+      const at = [...some.filter(seen), ...rim.bushes.filter((_, k) => k % 2 === i)];
       for (const p of at)
         this.resort.bush(p.x, p.z, 0.8 * p.size, drawnHeight(p.x, p.z) + 1.1 * p.size);
       const bush = (d: Detail) =>
@@ -1740,7 +1784,8 @@ export class LookTrial {
 
   /** The viewer's own flashlight, once aimed: from its lens along `aim` to `point`. */
   shine(lens: Vector3, aim: Vector3, point: Vector3, level: number): void {
-    if (!this.barks?.length) this.barks = this.stems();
+    // Tents and huts as well: the air's glow went in at a door and came out through the roof.
+    if (!this.barks?.length) this.barks = [...this.stems(), ...this.blocks];
     const reach = airReach(lens, aim, lens.distanceTo(point), this.barks);
     this.air?.update(lens, aim, reach, level * AIR * (1 - T.ltDay.value));
   }

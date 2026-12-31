@@ -15,6 +15,7 @@ import type { Crop } from '../src/scenes/look-trial/scatter';
 import { CAMPSITE, CHAIRS, STAIRS, TOWER } from '../src/scenes/look-trial/layout';
 import type { LookTrial } from '../src/scenes/look-trial/look-trial';
 import { airReach, glowSeen, landBeam, lowestLook } from '../src/scenes/look-trial/beam';
+import { rowOf } from '../src/scenes/look-trial/boom-in';
 import { crosshairPoint, pitchTo } from '../src/camera/crosshair';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { type Lamp, lampMap, reachOf } from '../src/scenes/look-trial/lamp-map';
@@ -143,6 +144,18 @@ it('ends the lit air at the trunk the beam falls on, and draws it back evenly', 
   expect([at(2.5), at(0, 4), at(0, -12)]).toEqual([9, 9, 9]);
   // A view that turns past it, two degrees a frame.
   for (let x = -3; x < 3; x += 0.14) expect(Math.abs(at(x + 0.14) - at(x))).toBeLessThan(1.6);
+});
+
+it('ends the lit air at a tent’s door, from wherever the beam goes in', () => {
+  const lens = new Vector3(0, 1, 0);
+  for (const yaw of [0, 0.4, -0.75]) {
+    const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+    // Its door is 2 m off, straight ahead, and the beam would land on its floor.
+    const tent = rowOf({ x: -4.8 * sin, z: -4.8 * cos, yaw, size: 1.12 }, 0, [1.46, 1.9, 2.5]);
+    const air = airReach(lens, new Vector3(-sin, 0, -cos), 5, tent);
+    expect(air).toBeGreaterThan(1.8);
+    expect(air).toBeLessThan(2.1);
+  }
 });
 
 it.each([
