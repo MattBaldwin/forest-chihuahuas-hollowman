@@ -1,8 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { TOUCH_BUTTONS, TOUCH_LAYOUTS } from '../src/input/touch/touch-layout';
-import { stickReach, TouchControls, TouchOverlay } from '../src/ui/touch/TouchControls';
+import {
+  stickReach,
+  TouchControls,
+  TouchOverlay,
+  yieldsToRevive,
+} from '../src/ui/touch/TouchControls';
 import { TouchSettings, TouchSettingsPanel } from '../src/ui/touch/TouchSettings';
+import { setFoeMarkShown } from '../src/state/foe-mark';
 
 describe('touch UI (#219)', () => {
   it('renders nothing for a mouse, so desktop is unchanged', () => {
@@ -26,6 +33,26 @@ describe('touch UI (#219)', () => {
       /data-testid="touch-block"[^>]*data-visible="false"[^>]*data-press-hidden="true"/,
     );
     expect(html).toMatch(/data-testid="touch-flashlight"[^>]*data-visible="true"/);
+  });
+
+  it('paints Attack gold exactly while the diamond is drawn over its foe (#397 (c))', () => {
+    const hot = () =>
+      /data-testid="touch-attack"[^>]*data-hot="true"/.test(renderToStaticMarkup(<TouchOverlay />));
+    setFoeMarkShown(true);
+    expect(hot()).toBe(true);
+    setFoeMarkShown(false);
+    expect(hot()).toBe(false);
+  });
+
+  it('fades LIGHT and JUMP while REVIVE is armed, never REVIVE itself (#397 (d))', () => {
+    const ids = TOUCH_BUTTONS.map((b) => b.id);
+    expect(ids.filter((id) => yieldsToRevive(id, true))).toEqual(['jump', 'flashlight']);
+    expect(ids.filter((id) => yieldsToRevive(id, false))).toEqual([]);
+    const css = readFileSync(
+      new URL('../src/ui/touch/TouchControls.module.css', import.meta.url),
+      'utf8',
+    );
+    expect(css).toMatch(/\.button\[data-yield='true'\] \{\s*opacity: 0\.35;/);
   });
 
   it('offers the touch settings on a touch screen', () => {

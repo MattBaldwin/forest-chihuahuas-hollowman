@@ -7,12 +7,14 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { gameContent } from '../../content';
 import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
+import { CarvedIcon } from '../icons/CarvedIcon';
 import { useUnderCards } from '../screens/downed/fit-between';
 import { useWokeShown } from '../screens/downed/woke-shown';
 import { useThreat } from '../touch/touch-context';
@@ -210,6 +212,25 @@ function useShownStep(step: GuideStepDef | null): Shown {
   return shown;
 }
 
+/**
+ * The words with each "Inventory" drawn as the backpack its button shows (#397, the supervisor:
+ * the button has no word, so the line shows what to look for). Read aloud as "Inventory".
+ */
+export function withButtonIcons(words: string): ReactNode {
+  const parts = words.split(/\bInventory\b/);
+  if (parts.length === 1) return words;
+  return parts.flatMap((part, i) =>
+    i === 0
+      ? [part]
+      : [
+          <span key={i} className={styles.icon} role="img" aria-label="Inventory">
+            <CarvedIcon name="pack" size={17} />
+          </span>,
+          part,
+        ],
+  );
+}
+
 export function GuideCard({
   step,
   done,
@@ -249,7 +270,7 @@ export function GuideCard({
       <span className={styles.mark} aria-hidden="true">
         {done ? '✓' : '›'}
       </span>
-      <span className={styles.text}>{words}</span>
+      <span className={styles.text}>{withButtonIcons(words)}</span>
       <CarvedEdge seed={7} />
     </div>
   );

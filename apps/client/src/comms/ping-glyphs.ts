@@ -30,6 +30,14 @@ export const STATUS_GLYPHS = {
     '<path d="M9.8 13.2 12 6.6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>' +
     '<circle cx="12.5" cy="5.2" r="1.7" fill="currentColor"/>' +
     '<path d="M1.8 20.6h20.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  /*
+   * A teammate on their feet (#397, the supervisor: down with a team, "crawl toward your
+   * teammate" points at them): a standing figure, head and shoulders over a body, cut solid.
+   */
+  MATE:
+    '<circle cx="12" cy="5.4" r="3" fill="currentColor"/>' +
+    '<path d="M6.2 21v-5.6a5.8 5.8 0 0 1 11.6 0V21Z" fill="currentColor"/>' +
+    '<path d="M2.6 21.4h18.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   PACK:
     // A backpack: carry loop, body, flap seam, front pocket and a shoulder strap at each side.
     '<path d="M9.6 5.6V4.5a1.5 1.5 0 0 1 1.5-1.5h1.8a1.5 1.5 0 0 1 1.5 1.5v1.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +

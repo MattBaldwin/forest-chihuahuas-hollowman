@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { onFoeMark } from '../../state/foe-mark';
+import { onFoeMark, setFoeMarkShown } from '../../state/foe-mark';
 import { foeMarkDrop } from '../aim/aim-clear';
 import { hudCards } from '../aim/hud-cards';
 import styles from './GameHud.module.css';
@@ -13,18 +13,22 @@ import styles from './GameHud.module.css';
  */
 export function FoeMark({ armed }: { armed: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(
-    () =>
-      onFoeMark((p) => {
-        const el = ref.current;
-        if (!el) return;
-        const drop = p === null ? null : foeMarkDrop(diamondAt(p.x, p.y), hudCards());
-        el.dataset.shown = drop !== null ? 'true' : 'false';
-        el.dataset.covered = p?.covered ? 'true' : 'false';
-        if (p) el.style.translate = `${p.x.toFixed(1)}px ${(p.y + (drop ?? 0)).toFixed(1)}px`;
-      }),
-    [],
-  );
+  useEffect(() => {
+    const off = onFoeMark((p) => {
+      const el = ref.current;
+      if (!el) return;
+      const drop = p === null ? null : foeMarkDrop(diamondAt(p.x, p.y), hudCards());
+      el.dataset.shown = drop !== null ? 'true' : 'false';
+      // The Attack button's gold reads this (#397 (c)): one condition for both.
+      setFoeMarkShown(drop !== null);
+      el.dataset.covered = p?.covered ? 'true' : 'false';
+      if (p) el.style.translate = `${p.x.toFixed(1)}px ${(p.y + (drop ?? 0)).toFixed(1)}px`;
+    });
+    return () => {
+      off();
+      setFoeMarkShown(false);
+    };
+  }, []);
   return (
     <div
       ref={ref}

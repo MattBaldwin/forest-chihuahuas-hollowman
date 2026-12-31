@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from 'react';
@@ -44,6 +45,7 @@ import {
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
 import { lightShown } from '../../state/light-shown';
+import { foeMarkShown, onFoeMarkShown } from '../../state/foe-mark';
 import { playerBox, useNameOnUse, useUseWhere } from '../../state/tag-store';
 import { OFF_VIEW_WORDS, type OffView } from '../../camera/off-view-words';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
@@ -229,6 +231,11 @@ export function TouchOverlay() {
   const promptName = useInteractionState((s) => (fightHeld ? null : (s.prompt?.name ?? null)));
   // A teammate to revive: their name on one line, clear of their marker's stem (#397 point B).
   const reviving = useInteractionState((s) => s.prompt?.target.kind === 'DOWNED_PLAYER');
+  // REVIVE armed or held (#397 (d), the supervisor): LIGHT and JUMP fade so the body under the
+  // button column stays readable; REVIVE itself stays whole.
+  const reviveArmed = useInteractionState(
+    (s) => s.prompt?.target.kind === 'DOWNED_PLAYER' || s.channel?.target.kind === 'DOWNED_PLAYER',
+  );
   // Something in the main hand (#397: with nothing, Attack shows a fist).
   const mainHand = useGameState((s) => Boolean(s.equipment?.MAIN_HAND));
   // No tag close to the object (#296 round 4): its name goes with Use instead.
@@ -250,6 +257,7 @@ export function TouchOverlay() {
   swap.current ??= new SlotSwap(attackHasCorner(ctx));
   const [swapped, setSwapped] = useState(swap.current.swapped);
   // Attack keeps the corner unless there is something to use (#296 round 10).
+  const diamond = useSyncExternalStore(onFoeMarkShown, foeMarkShown, foeMarkShown);
   const armedRef = useRef(attackHasCorner(ctx));
   armedRef.current = attackHasCorner(ctx);
   // Armed with no threat near, Use stands next to Attack (#296 round 7): see `GatherBeside`.
@@ -503,8 +511,10 @@ export function TouchOverlay() {
             data-ready={ready ? 'true' : 'false'}
             // #397 rule 5: the control the guide asks for is the one gold thing; others are calm.
             data-guide={guideLight(asks, def.id, visible && (!use || ready)).toLowerCase()}
-            // Attack is gold only with a foe near (#397 rule 5).
-            data-hot={ctx.threat ? 'true' : 'false'}
+            // Attack is gold exactly while the diamond is over its foe (#397 (c), the
+            // supervisor: one condition; no diamond, ATTACK white).
+            data-hot={diamond ? 'true' : 'false'}
+            data-yield={yieldsToRevive(def.id, reviveArmed) ? 'true' : undefined}
             data-channel={use && channel ? 'true' : undefined}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}
@@ -742,4 +752,9 @@ function UseName({
       {children}
     </span>
   );
+}
+
+/** The buttons that fade to 35 % while REVIVE is armed (#397 (d)): LIGHT and JUMP, over the body. */
+export function yieldsToRevive(id: string, reviveArmed: boolean): boolean {
+  return reviveArmed && (id === 'flashlight' || id === 'jump');
 }

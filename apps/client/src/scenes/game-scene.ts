@@ -859,7 +859,7 @@ export function createGameScene({
   let stopCombatEvents = () => {};
   // The sim's camp fire (#52), when the game simulates one (`?campfire=on`): the drawn fire
   // follows it. Otherwise it never hears of one and the look's fire burns as before.
-  const simFire = new SimFireFollower();
+  const simFire = new SimFireFollower(() => interactionStore.getState().campfire);
   let stopFireEvents = () => {};
   const fighters = new Map<EntityId, DrawnFighter>();
   let gores: GoreLookup | null = null;

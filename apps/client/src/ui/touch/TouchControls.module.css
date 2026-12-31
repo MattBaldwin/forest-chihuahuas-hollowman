@@ -197,6 +197,11 @@
 /* #296 round 7: one rule for dimming. The quieter tier keeps its thinner rim, but its glyph is
    at full strength: only what the player can't do now is dimmed. */
 
+/* REVIVE armed (#397 (d)): LIGHT and JUMP step back so the body under them reads. */
+.button[data-yield='true'] {
+  opacity: 0.35;
+}
+
 .button[data-visible='false'] {
   opacity: 0;
   pointer-events: none;

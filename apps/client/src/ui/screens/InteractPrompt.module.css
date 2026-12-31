@@ -320,7 +320,8 @@
 }
 .learntWhere {
   font-size: var(--font-size-sm);
-  color: var(--color-ink-soft);
+  color: var(--color-moon);
+  font-weight: 600;
 }
 
 @keyframes learnt {
