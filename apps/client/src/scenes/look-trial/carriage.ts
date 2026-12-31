@@ -140,6 +140,8 @@ const SWAYS = 0.09;
 const BRUSH = 0.145;
 /** From here on one gives way to the other. */
 const NEARS = 0.2;
+/** Setting off in a crouch takes this long (seconds): till then no foot is left standing far behind. */
+const SETS_OFF = 0.8;
 /** How far the chest may trail in a turn to the left (radians). */
 const LEFT = 0.8;
 /** For so long after a hard turn at a jog (seconds) its steps are shorter, by so much of what they are. */
@@ -226,6 +228,8 @@ export class Carriage extends Bone {
   /** The weight coming down as a step in place lands. */
   private readonly landing = new Spring(15, 0.38);
   private still = 0;
+  /** For how long it has been on its way (seconds). */
+  private goesFor = 0;
   /** Seconds since it last turned hard on the move. */
   private since = 9;
   /** How fast it has just been going (metres a second). */
@@ -627,6 +631,8 @@ export class Carriage extends Bone {
     const strode = this.strode(model, fresh ? 0 : dt);
     const slides = speed < 1.2 && strode < 0.5 * speed;
     this.still = speed < 0.12 || slides ? this.still + (fresh ? 1 : dt) : 0;
+    // (One that only just appears did not set off.)
+    this.goesFor = fresh ? 9 : speed < 0.12 ? 0 : this.goesFor + dt;
 
     // Bent double (a roll, a fall), the body is not this one's to carry.
     up.set(0, 1, 0).transformDirection(hips.matrixWorld);
@@ -717,7 +723,7 @@ export class Carriage extends Bone {
     const runs =
       !fresh && !this.rises && share > 0.99 && aloft < 0.5 && speed > 0.5 && this.pace < 3;
     if (this.scurry.on && !runs) this.yields();
-    // A foot that points well off the new way, or, just after a turn in a crouch, that its
+    // A foot that points well off the new way, or, just after a turn or a start in a crouch, that its
     // clip has left far behind. (Never in a plain gait: the feet are its clip's there.)
     else if (
       runs &&
@@ -728,7 +734,7 @@ export class Carriage extends Bone {
           Math.abs(wrap(this.heading - f.heading - f.yaw)) >
             (this.held > 0.6 && low < 0.5 ? 0.5 : 0.55) ||
           (low > 0.5 &&
-            this.since < 1.3 &&
+            (this.since < 1.3 || this.goesFor < SETS_OFF) &&
             f.on >= 0 &&
             Math.hypot(f.x, f.z) > 0.3 &&
             this.gone(f) > 0.39),
