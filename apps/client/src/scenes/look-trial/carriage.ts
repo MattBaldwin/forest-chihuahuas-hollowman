@@ -186,7 +186,7 @@ const OVER = 0.05;
 const READY = { out: -0.45, down: 0.5 } as const;
 /** And on its way: how the forearm hangs for it (radians ahead of straight down) where the clip has it
  * at `middle`, and how much of the clip's swing is left. */
-const CARRIED = { at: 0.2, middle: 0.7, swings: 0.55 } as const;
+const CARRIED = { at: 0.2, middle: 0.7, swings: 0.55, runs: 0.12 } as const;
 /** How level its boot is held then (0 to 1): toes down and heel up, it is still kicked out behind. */
 const LEVELS = 0.6;
 /** How far the hips go down as a body at a run is carried round the corner of something (metres). */
@@ -1015,18 +1015,19 @@ export class Carriage extends Bone {
       const readies = low * this.held * free;
       if (readies) spin(readied!, READY.out * readies, 0, READY.down * readies, side);
       // On the way it is carried low, and swings a little: it went up beside the head at every step.
-      const carries =
-        (1 - low) * (1 - this.held) * free * (1 - MathUtils.smoothstep(speed, 4.2, 5));
+      const carries = (1 - low) * (1 - this.held) * free;
       if (carries) {
+        const runs = MathUtils.smoothstep(speed, 3.8, 5);
+        const swings = CARRIED.swings - 0.08 * runs;
         ahead.set(Math.sin(facing), 0, Math.cos(facing));
         const hangs = (from: Object3D, to: Object3D) => {
           shift.setFromMatrixPosition(to.matrixWorld);
           shift.sub(kneeTo.setFromMatrixPosition(from.matrixWorld));
           return Math.atan2(shift.dot(ahead), -shift.y);
         };
-        spin(loaded!, 0, 0, hangs(loaded!, readied!) * (1 - CARRIED.swings) * carries, side);
+        spin(loaded!, 0, 0, hangs(loaded!, readied!) * (1 - swings) * carries, side);
         const now = hangs(readied!, fist!);
-        const to = CARRIED.at + (now - CARRIED.middle) * CARRIED.swings;
+        const to = CARRIED.at + runs * CARRIED.runs + (now - CARRIED.middle) * swings;
         spin(readied!, 0, 0, (now - to) * carries, side);
       }
     }
