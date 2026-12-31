@@ -29,6 +29,21 @@ const NARROW = 0.13;
 const BESIDE = 0.19;
 /** Nor so far from it that the legs split. */
 const SPLIT = 0.56;
+/**
+ * At a jog, faster than this (m/s), a foot home in the air and one left standing can wait for each
+ * other for good. So with the turn over for this long (seconds) the clips have their feet back
+ * wherever in a step those are, if no further from them than this (metres).
+ */
+const JOGS = 2.2;
+const ENOUGH = 0.6;
+const NEAR = 0.5;
+/** And after this long whatever is left, at a jog and slower. */
+const LONG = [1, 2] as const;
+/**
+ * It goes on in steps of time no longer than this (seconds), however slow the pictures come. A foot
+ * down between two of them lifts the other one at once: at 15 a second, a run left its feet behind.
+ */
+const FINE = 1 / 60;
 /** Going home, upright and crouched: a stride. */
 const WIDE = [0.9, 0.74] as const;
 /** Nor further than this from under its hip. */
@@ -78,7 +93,7 @@ export class Scurry {
   private last = 1;
 
   begin(feet: readonly [Runner, Runner], up: readonly [boolean, boolean], left: boolean): void {
-    this.on = true;
+    this.on = this.fresh = true;
     this.calm = 0;
     // Caught with both feet up, it goes on with the one well up, or else on the side it turns to.
     const rises = feet[1].high - feet[0].high;
@@ -125,12 +140,76 @@ export class Scurry {
     this.last = i;
   }
 
+  /** Where each foot's clip and hip were a frame ago, and the heading. */
+  private readonly before = [0, 1].map(() => ({
+    ankle: new Vector3(),
+    over: new Vector3(),
+    heading: 0,
+    high: 0,
+  }));
+  private wayBefore = 0;
+  private fresh = true;
+
+  /** One frame, as `step` has it. */
+  run(
+    feet: readonly [Runner, Runner],
+    dt: number,
+    way: number,
+    spin: number,
+    lag: number,
+    vx: number,
+    vz: number,
+    low: number,
+  ): boolean {
+    const parts = this.fresh ? 1 : Math.max(1, Math.ceil(dt / FINE - 1e-3));
+    const now = feet.map((f) => ({
+      ankle: f.ankle.clone(),
+      over: f.over.clone(),
+      heading: f.heading,
+      high: f.high,
+    }));
+    const turned = wrap(way - this.wayBefore);
+    let done = false;
+    for (let n = 1; n <= parts && !done; n++) {
+      const k = n / parts;
+      if (parts > 1)
+        feet.forEach((f, i) => {
+          const [a, b] = [this.before[i]!, now[i]!];
+          f.ankle.lerpVectors(a.ankle, b.ankle, k);
+          f.over.lerpVectors(a.over, b.over, k);
+          f.heading = a.heading + wrap(b.heading - a.heading) * k;
+          f.high = MathUtils.lerp(a.high, b.high, k);
+        });
+      const to = parts > 1 ? this.wayBefore + turned * k : way;
+      done = this.step(feet, dt / parts, to, spin, lag, vx, vz, low);
+    }
+    feet.forEach((f, i) => {
+      const b = now[i]!;
+      f.ankle.copy(b.ankle);
+      f.over.copy(b.over);
+      f.heading = b.heading;
+      f.high = b.high;
+      const was = this.before[i]!;
+      was.ankle.copy(b.ankle);
+      was.over.copy(b.over);
+      was.heading = b.heading;
+      was.high = b.high;
+      if (!done || !this.steps[i]!.there) return;
+      // (It was home before the frame was over, and is so at the end of it.)
+      f.drawn.set(f.ankle.x, Math.max(0, f.high), f.ankle.z);
+      f.way = f.heading;
+    });
+    this.wayBefore = way;
+    this.fresh = false;
+    return done;
+  }
+
   /**
-   * One frame. `way`: the heading to go to; `spin`: how fast that turns; `lag`: how
+   * One step of time. `way`: the heading to go to; `spin`: how fast that turns; `lag`: how
    * far the hips are behind it; `vx`, `vz`: the speed the
    * body goes at. `low`: how far down in a crouch. Says whether the clips may have their feet back.
    */
-  run(
+  private step(
     feet: readonly [Runner, Runner],
     dt: number,
     way: number,
@@ -183,12 +262,16 @@ export class Scurry {
       }
     }
     feet.forEach((f, i) => this.place(f, i, feet[1 - i]!, dt, way, vx, vz, far, low));
-    // Or it stands, as its clip does, a little further on: that will lift it from there.
+    const jogs = speed > JOGS;
+    if (this.calm > LONG[jogs ? 0 : 1]) return true;
+    // Or it stands, as its clip does, a little further on: that will lift it from there. (And at a
+    // jog there is an end to the waiting.)
     return feet.every((f, i) => {
       const s = this.steps[i]!;
       if (s.there || !homeward) return s.there;
       const off = Math.hypot(f.drawn.x - f.ankle.x, f.drawn.z - f.ankle.z);
       const turned = Math.abs(wrap(f.way - f.heading));
+      if (jogs && this.calm > ENOUGH && off < NEAR && turned < 0.45) return true;
       return s.t < 0 && f.high <= LIFTED && leads(f) > -0.08 && off < 0.4 && turned < 0.45;
     });
   }
