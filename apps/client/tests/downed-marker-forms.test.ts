@@ -856,4 +856,98 @@ describe("a named teammate's edge label never lies across a card or a control (#
       for (const c of phone.controls) expect(over(box, c), `label at bearing ${k}`).toBe(false);
     }
   });
+
+  it('never on or under a card: the disc keeps to the edge of the free picture (27 sideways)', () => {
+    // As measured on the 27 frame (b16, CSS px): the clock card, the backpack and MENU row, the
+    // rescue row, the health card, then the buttons.
+    const clock27 = { left: 677, top: 25, right: 819, bottom: 85 };
+    const row27 = { left: 692, top: 95, right: 819, bottom: 137 };
+    const cards27 = [
+      clock27,
+      { left: 200, top: 25, right: 545, bottom: 85 },
+      { left: 16, top: 25, right: 178, bottom: 85 },
+    ];
+    const buttons27 = [
+      { left: 653, top: 225, right: 704, bottom: 275 },
+      { left: 779, top: 219, right: 829, bottom: 269 },
+      { left: 739, top: 285, right: 817, bottom: 363 },
+      { left: 12, top: 191, right: 65, bottom: 243 },
+      { left: 50, top: 225, right: 172, bottom: 347 },
+    ];
+    const phone = { w: 844, h: 390, controls: [...cards27, row27, ...buttons27] };
+    const player = { x: 0, y: 0, z: 0 };
+    const hits: number[] = [];
+    for (let k = 0; k < 72; k++) {
+      const mate = { id: 9, x: 0.4, z: -1.1, ring: 1, whoBeyond: REVIVE_REACH_M };
+      const { layer, camera, marker } = setup(phone, [mate]);
+      layer.cardClear = () => cards27;
+      aim(camera, player, 0);
+      layer.update(camera, player, 0, phone.w, phone.h);
+      const m = marker(9);
+      mate.x = Math.sin((k / 72) * Math.PI * 2) * 18;
+      mate.z = Math.cos((k / 72) * Math.PI * 2) * 18;
+      layer.update(camera, player, 1, phone.w, phone.h);
+      if (m.dataset.mode !== 'edge') continue;
+      const at = xy(m);
+      const d = { left: at.x - 22, right: at.x + 22, top: at.y - 22, bottom: at.y + 22 };
+      if (phone.controls.some((c) => over(d, c))) hits.push(k);
+    }
+    expect(hits).toEqual([]);
+  });
+});
+
+describe('an edge label is whole on screen with its distance, measured from its real text (#397)', () => {
+  /** All the text under `e`, as drawn. */
+  const textOf = (e: FakeElement): string =>
+    e.textContent + e.children.map((c) => textOf(c as FakeElement)).join('');
+  const names = ['Bea', 'Wilhelmina J', 'Bartholomew Featherstone'];
+  for (const [phoneName, phone] of Object.entries(PHONES)) {
+    for (const who of names) {
+      for (const side of [1, -1]) {
+        it(`${phoneName}, ${who.length} letters, ${side > 0 ? 'right' : 'left'} edge`, () => {
+          const mate = { id: 5, x: 0, z: -15, ring: 1, whoBeyond: REVIVE_REACH_M };
+          const doc = new FakeDocument();
+          const host = new FakeElement(doc);
+          const entry = (): MarkerEntry => {
+            const d = downed(mate);
+            return { ...d, look: { ...d.look!, who } };
+          };
+          const layer = new PingMarkerLayer(
+            host as unknown as HTMLElement,
+            () => undefined,
+            () => [entry()],
+            'status-markers',
+          );
+          layer.reducedMotion = () => true;
+          layer.edgeClear = () => [];
+          layer.anchor = () => ({ x: mate.x + 0.3, y: 0, z: mate.z });
+          const camera = new PerspectiveCamera(60, phone.w / phone.h, 0.1, 500);
+          const root = layer.root as unknown as FakeElement;
+          const player = { x: 0, y: 0, z: 0 };
+          aim(camera, player, 0);
+          // First seen in view: named over its disc, with no distance in the label.
+          layer.update(camera, player, 0, phone.w, phone.h);
+          const m = root.children.find((c) => c.dataset.layout === 'ring')!;
+          const label = m.children.find((c) => c.dataset.part === 'label')!;
+          // 7 px a letter and 20 px of padding: the width of what the label says now.
+          Object.defineProperty(label, 'offsetWidth', { get: () => textOf(label).length * 7 + 20 });
+          layer.update(camera, player, 1, phone.w, phone.h);
+          // Then off the side, 15 m away.
+          mate.x = side * 15;
+          mate.z = 2;
+          for (let t = 2; t < 6; t++) layer.update(camera, player, t, phone.w, phone.h);
+          expect(m.dataset.mode).toBe('edge');
+          expect(textOf(label)).toMatch(/\d+ m/);
+          if (m.dataset.labelOff === 'true') return;
+          const at = xy(m);
+          const shift = Number(
+            /calc\(-50% \+ (-?\d+)px\)/.exec(label.style.transform ?? '')?.[1] ?? 0,
+          );
+          const half = (textOf(label).length * 7 + 20) / 2;
+          expect(at.x + shift - half, 'left end').toBeGreaterThanOrEqual(8);
+          expect(at.x + shift + half, 'right end').toBeLessThanOrEqual(phone.w - 8);
+        });
+      }
+    }
+  }
 });

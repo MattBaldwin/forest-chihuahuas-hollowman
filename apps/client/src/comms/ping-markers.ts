@@ -403,6 +403,36 @@ export interface EdgeTry {
   label?: (cx: number, cy: number) => ScreenBox;
   /** Spots this try may take (all when absent). */
   ok?: (cx: number, cy: number) => boolean;
+  /** The edge's line for this try, when not the screen's (the free picture's edge, #397). */
+  rect?: ScreenBox;
+}
+
+/**
+ * The edge of the free picture on the side `n` points out of (#397, the supervisor's decision on
+ * 27 sideways: where cards and buttons fill the right side, the disc sits left of that column, at
+ * the height nearest its true direction, its arrow still pointing right; the same on the left).
+ * `edge` with that side pulled in past every box touching it, or null when no box touches it or
+ * no room is left.
+ */
+export function freeEdge(
+  edge: ScreenBox,
+  boxes: readonly ScreenBox[],
+  n: { x: number; y: number },
+  half: number,
+): ScreenBox | null {
+  if (n.x === 1) {
+    const column = boxes.filter((b) => b.right > edge.right - half && b.left < edge.right + half);
+    if (column.length === 0) return null;
+    const right = Math.min(...column.map((b) => b.left)) - half;
+    return right > edge.left + half * 4 ? { ...edge, right } : null;
+  }
+  if (n.x === -1) {
+    const column = boxes.filter((b) => b.left < edge.left + half && b.right > edge.left - half);
+    if (column.length === 0) return null;
+    const left = Math.max(...column.map((b) => b.right)) + half;
+    return left < edge.right - half * 4 ? { ...edge, left } : null;
+  }
+  return null;
 }
 
 /**
@@ -423,7 +453,7 @@ export function slideOff(
     a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
   let spot = { x, y };
   for (const t of tries) {
-    spot = slideAlongEdge(x, y, t.half, rect, t.boxes, t.label, t.ok);
+    spot = slideAlongEdge(x, y, t.half, t.rect ?? rect, t.boxes, t.label, t.ok);
     const d = disc(spot.x, spot.y, t.half);
     const l = t.label?.(spot.x, spot.y);
     if (t.ok && !t.ok(spot.x, spot.y)) continue;
@@ -1581,6 +1611,23 @@ export class PingMarkerLayer {
             return Math.cos(t) * n.x + Math.sin(t) * n.y >= EDGE_ARROW_ALONG_MIN;
           }
         : undefined;
+    // The distance under it, off the frame only (in view, the body itself says where). Written
+    // before the label is measured, and any change of it measures again (#397: a label first
+    // measured in view, without its distance, ran off the screen's edge by its "m").
+    const far = off && metres >= 0;
+    const farState = far ? 'true' : 'false';
+    if (m.root.dataset.far !== farState) {
+      m.root.dataset.far = farState;
+      m.labelHalf = -1;
+    }
+    if (far) {
+      const key = Math.round(metres);
+      if (key !== m.shownMetres) {
+        m.shownMetres = key;
+        m.distance.textContent = `${key} m`;
+        m.labelHalf = -1;
+      }
+    }
     // The label under the disc as it will be drawn: as wide as it is (a teammate's name with the
     // distance, #397), kept on screen as `keepLabelOn` shifts it.
     if (off && m.labelHalf < 0) m.labelHalf = m.label.offsetWidth / 2;
@@ -1609,11 +1656,40 @@ export class PingMarkerLayer {
     // Whatever the camera does, the disc never sits on a control (#397, playable 7): when no
     // spot is clear of everything, the room round the controls, the cards and the other discs
     // give way first, then the pulse; the controls never.
+    const tight = [...controls, ...people, ...placed];
+    const inner = off
+      ? freeEdge(edge, keepOff, edgeNormal(edge, spot.x, spot.y), RING_PULSE_RADIUS)
+      : null;
+    const innerOk =
+      inner === null
+        ? undefined
+        : aim.behind
+          ? (x: number, y: number) => arrowOutward(inner, x, y, spot.angle)
+          : (x: number, y: number) => arrowOutward(inner, x, y, Math.atan2(aim.y - y, aim.x - x));
+    const inward = (withLabel: boolean): EdgeTry[] =>
+      inner === null
+        ? []
+        : [
+            {
+              half: RING_PULSE_RADIUS,
+              boxes: keepOff,
+              rect: inner,
+              ...(innerOk ? { ok: innerOk } : {}),
+              ...(withLabel && under ? { label: under } : {}),
+            },
+          ];
     const slid = slideOff(spot.x, spot.y, edge, [
       { half: RING_PULSE_RADIUS, boxes: keepOff, label: under, ok },
       // Next the label gives way, before the cards do (#397 rule 7: with no room for both, a
       // teammate's disc lay on the clock card with its name across it).
       { half: RING_PULSE_RADIUS, boxes: keepOff, ok },
+      // Then the room round the controls gives way, the cards still kept.
+      { half: RING_PULSE_RADIUS, boxes: tight, label: under, ok },
+      { half: RING_PULSE_RADIUS, boxes: tight, ok },
+      // Then the edge of the free picture: inside the column of cards and buttons on that side,
+      // never on or under them (#397, the supervisor on 27 sideways).
+      ...inward(true),
+      ...inward(false),
       {
         half: RING_PULSE_RADIUS,
         boxes: [...bare.map((b) => grow(b, RING_EDGE_CLEAR)), ...people, ...placed],
@@ -1640,17 +1716,6 @@ export class PingMarkerLayer {
     if (m.root.dataset.labelOff !== labelOffState) m.root.dataset.labelOff = labelOffState;
     // Behind the camera, the bearing itself: down, toward the side the body is on.
     const angle = aim.behind ? spot.angle : Math.atan2(aim.y - slid.y, aim.x - slid.x);
-    // The distance under it, off the frame only (in view, the body itself says where).
-    const far = off && metres >= 0;
-    const farState = far ? 'true' : 'false';
-    if (m.root.dataset.far !== farState) m.root.dataset.far = farState;
-    if (far) {
-      const key = Math.round(metres);
-      if (key !== m.shownMetres) {
-        m.shownMetres = key;
-        m.distance.textContent = `${key} m`;
-      }
-    }
     m.side = 0;
     m.lift = 0;
     m.liftTo = 0;
