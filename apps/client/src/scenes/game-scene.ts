@@ -38,6 +38,7 @@ import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { bakeFigure } from '../characters/still-figure';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { warmUpStandIns } from './warm-up-bodies';
+import { gameShown } from './world-shown';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
@@ -1040,6 +1041,8 @@ export function createGameScene({
       if (holdPicture && (settingsChanged(getSettings()) || gameChanged(gameStore.getState()))) {
         still.invalidate();
       }
+      // The world starts once the game is shown (#353), checked before a held picture returns.
+      if (session.worldWaitsForShown && gameShown()) session.worldShown();
       if (!still.shouldDraw(holdPicture)) return;
       // Sample one input per client tick and send it with any unacknowledged ones.
       framePhases.begin('sim');
