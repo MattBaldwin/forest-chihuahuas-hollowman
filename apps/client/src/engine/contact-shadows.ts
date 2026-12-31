@@ -16,6 +16,7 @@
  * trees at night showed as black dashes in the fog (#259).
  */
 import {
+  Color,
   CustomBlending,
   DataTexture,
   DynamicDrawUsage,
@@ -122,12 +123,23 @@ function blobTexture(): DataTexture {
 }
 
 /**
- * The soft dark blob's material: black, as strong as the texture times the instance's colour. The
+ * What the shade under a character darkens toward (linear light): black, unless the look sets it. Over
+ * a tree's shade several of these patches were a black hole; they stop at this tone instead (#326).
+ */
+export const CONTACT_FLOOR = { value: new Color(0, 0, 0) };
+const BLACK = { value: new Color(0, 0, 0) };
+
+/**
+ * The soft dark blob's material: black (or `floor`), as strong as the texture times the instance's colour. The
  * fog turns the black into the fog's light in front of it, then three premultiplies by the strength
  * k: `dst × (1 − k) + k × fog`, exactly the ground darkened behind the same fog.
  * `pull`: see `CONTACT_SHADOW.pull`. A uniform, so characters and trees share one program.
  */
-export function contactBlobMaterial(map: DataTexture = blobTexture(), pull = 0): MeshBasicMaterial {
+export function contactBlobMaterial(
+  map: DataTexture = blobTexture(),
+  pull = 0,
+  floor: { value: Color } = BLACK,
+): MeshBasicMaterial {
   const material = new MeshBasicMaterial({
     map,
     transparent: true,
@@ -149,6 +161,7 @@ export function contactBlobMaterial(map: DataTexture = blobTexture(), pull = 0):
   material.name = 'contact-shadow';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.blobPull = { value: pull };
+    shader.uniforms.blobFloor = floor;
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', 'uniform float blobPull;\nvoid main() {')
       .replace(
@@ -159,11 +172,13 @@ export function contactBlobMaterial(map: DataTexture = blobTexture(), pull = 0):
         vec4 pulled = projectionMatrix * vec4( mvPosition.xyz * near, 1.0 );
         gl_Position.z = pulled.z / pulled.w * gl_Position.w;`,
       );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
-      diffuseColor = vec4( vec3( 0.0 ), diffuseColor.r );`,
-    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform vec3 blobFloor;\nvoid main() {')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+      diffuseColor = vec4( blobFloor, diffuseColor.r );`,
+      );
   };
   material.customProgramCacheKey = () => 'contact-shadow';
   return material;
@@ -197,7 +212,7 @@ export class ContactShadows {
   constructor(capacity = 32) {
     this.capacity = capacity;
     this.texture = blobTexture();
-    this.material = contactBlobMaterial(this.texture, CONTACT_SHADOW.pull);
+    this.material = contactBlobMaterial(this.texture, CONTACT_SHADOW.pull, CONTACT_FLOOR);
     // Drawn with the solid things, before the characters, who then cover it. The see-through
     // pass comes too late for that: the shoes are there already.
     this.material.transparent = false;

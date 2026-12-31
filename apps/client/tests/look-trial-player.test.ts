@@ -1010,13 +1010,18 @@ describe("the look trial's player in motion", () => {
     ['WALK', 3.6],
     ['CROUCH', 1.7],
   ] as const;
-  it.each(RATES.flatMap((rate) => ways.map(([mode, speed]) => ({ rate, mode, speed }))))(
-    'stopped, stands: no boot leaves the ground again: $mode at $speed, $rate pictures a second',
-    async ({ rate, mode, speed }) => {
+  const stops = [0, 1, 2, 3];
+  it.each(
+    RATES.flatMap((rate) =>
+      ways.flatMap(([mode, speed]) => stops.map((part) => ({ rate, mode, speed, part }))),
+    ),
+  )(
+    'stopped, stands: no boot leaves the ground again: $mode at $speed, $rate pictures a second ($part)',
+    async ({ rate, mode, speed, part }) => {
       DT = 1 / rate;
       try {
         const again: string[] = [];
-        for (let k = 0; k < 14; k++) {
+        for (let k = part; k < 14; k += stops.length) {
           const stop = 1.6 + 0.08 * k;
           const seen = await led(
             stop + 1.8,
