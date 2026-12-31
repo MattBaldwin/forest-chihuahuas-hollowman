@@ -651,7 +651,14 @@ export class CharacterView {
       return out;
     }
     this.contact.footprint(this.model, this.groundAt, out);
-    out.apart = (this.model.userData.stance as number | undefined) ?? 0;
+    const {
+      stance = 0,
+      tread = 0,
+      low = 0,
+    } = this.model.userData as Partial<Record<'stance' | 'tread' | 'low', number>>;
+    out.apart = stance;
+    // In a sneak it keeps the size it says itself.
+    out.radius += (tread - out.radius) * low;
     return out;
   }
 

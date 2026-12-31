@@ -256,6 +256,27 @@ describe('struck down (#326)', () => {
     },
   );
 
+  it('sneaks over a shade that keeps its size and strength, whatever its feet do', () => {
+    const { view, live } = stand(rigs.player);
+    live(1, { mode: 'CROUCH', speed: 1.2 } as never);
+    const [size, high]: number[][] = [[], []];
+    for (let i = 0; i < 60; i++) {
+      live(DT, { mode: 'CROUCH', speed: 1.2 } as never);
+      const shade = view.footprint({} as never);
+      size!.push(shade.radius);
+      high!.push(shade.height);
+    }
+    // (It grew to two and a half times its size and shrank again with every step.)
+    expect(Math.max(...size!) / Math.min(...size!)).toBeLessThan(1.12);
+    console.log(
+      'Q',
+      Math.min(...size!),
+      Math.max(...size!),
+      Math.min(...high!),
+      Math.max(...high!),
+    );
+  });
+
   it('at camp it gets up off its hand and over its feet, and never stops half-way', () => {
     const { view, live } = stand(rigs.player);
     live(3, { action: 'DEFEATED' });
