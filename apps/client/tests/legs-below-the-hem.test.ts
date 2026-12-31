@@ -1,8 +1,9 @@
 /**
  * Seen from the game's own camera, behind and above, one on guard has two legs (#310). A thigh that points
  * away from the camera is drawn as nothing: with a stick they stood on one leg, the other foot on a box, and
- * with bare fists the knee came up like that after every blow. Measured on the picture, not on the body: each
- * knee is below the hem of the shirt by a third of the leg's drawn length.
+ * with bare fists the knee came up like that after every blow. Measured on the picture, not on the body: how
+ * far each knee is below the hem of the shirt, as a share of the leg's drawn length. One who just stands there
+ * comes to 0.30 to 0.35 from this camera; the stick's guard came to 0.13, and read as one leg.
  */
 import { type Object3D, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -10,11 +11,11 @@ import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { fightStage } from './fixtures/fight-stage';
 
 const [WIDTH, HEIGHT] = [780, 1688];
-/** The hem hangs so far over the hip joint (m). */
-const HEM = 0.04;
-/** A third, asked for; the fists' step home comes to so much less in a picture or two. */
-const GUARD = 0.333;
-const WAY_HOME = 0.3;
+/** The hem hangs so far below the hip joint, and stands so far out from it towards the camera (m). */
+const HEM = -0.03;
+const OUT = 0.12;
+const GUARD = 0.23;
+const WAY_HOME = 0.17;
 /** Until so long after the press the blow itself has the body (s): a lunge is not measured here. */
 const HOME_FROM = { fists: 0.45, stick: 0.72 } as const;
 const ON_GUARD_FROM = 0.8;
@@ -36,8 +37,13 @@ describe.each([60, 30, 20, 10])('at %d pictures a second', (fps) => {
       camera.setAspect(WIDTH / HEIGHT);
       const [hem, knee, foot] = [new Vector3(), new Vector3(), new Vector3()];
       const bones: Object3D[][] = [];
-      const onScreen = (bone: Object3D, out: Vector3, up = 0) => {
-        bone.getWorldPosition(out).setY(out.y + up);
+      const onScreen = (bone: Object3D, out: Vector3, up = 0, near = 0) => {
+        bone.getWorldPosition(out);
+        const { x, z } = camera.camera.position;
+        const far = Math.hypot(x - out.x, z - out.z);
+        out.x += ((x - out.x) / far) * near;
+        out.z += ((z - out.z) / far) * near;
+        out.y += up;
         out.project(camera.camera);
         return out.set(out.x * WIDTH, out.y * HEIGHT, 0);
       };
@@ -70,7 +76,7 @@ describe.each([60, 30, 20, 10])('at %d pictures a second', (fps) => {
                 ['UpperLeg', 'LowerLeg', 'Foot'].map((b) => view.root.getObjectByName(b + side)!),
               );
           for (const [i, leg] of bones.entries()) {
-            onScreen(leg[0]!, hem, HEM);
+            onScreen(leg[0]!, hem, HEM, OUT);
             onScreen(leg[1]!, knee);
             onScreen(leg[2]!, foot);
             const share = (hem.y - knee.y) / Math.hypot(hem.x - foot.x, hem.y - foot.y);

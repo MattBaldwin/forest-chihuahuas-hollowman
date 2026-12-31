@@ -211,7 +211,7 @@ const GUARD_FRONT = 0.14;
 const GUARD_BACK = -0.12;
 const GUARD_WIDE = 0.205;
 /** ... and with a stick: further out than its legs are long, they went on stepping on the spot. */
-const STICK_FRONT = 0.18;
+const STICK_FRONT = 0.12;
 const STICK_BACK = -0.2;
 /**
  * ... unless one looks at the body from so far round its left (rad): turned to somebody on the right
@@ -309,7 +309,14 @@ const COMES_AFTER = 0.09;
  * a thigh that points away from the camera is drawn as nothing: they stood there on one leg, the other
  * foot on a stair. Turned out, both knees are seen below the shirt.
  */
-const KNEES_OUT = { fists: [-24 * D, 50 * D], stick: [45 * D, -25 * D] } as const;
+const KNEES_OUT = { fists: [-35 * D, 50 * D], stick: [50 * D, -25 * D] } as const;
+/**
+ * On guard, so long after the blow landed (s; out of a stick's they rise first), the hips sink so far
+ * for a foot that is out of reach (m), and no faster than this (m/s).
+ */
+const GIVES_AFTER = { fists: 0.15, stick: 0.3 } as const;
+const GIVES_WAY = 0.08;
+const GIVES_AT = 0.4;
 /** A step takes so long (s), and lifts the foot so high (m). */
 const STEP = 0.17;
 const LIFT = 0.075;
@@ -331,10 +338,12 @@ const STILL_FAR = 0.12;
  * first began, they dragged the boot home over the ground after every blow. How softly it holds them (m).
  */
 const FRONT_LEG = 0.938;
+/** ... or by so much longer than the knees then leave it: as he straightens up, it does too. */
+const LONGER = 0.01;
 /** ... with the knees giving so far for it, that they are this much of it over the ankle. */
 const KNEES_GIVE = 0.872;
 /** ... and up again to this much, on guard, so long after it landed (s): knees soft, not sat in. */
-const KNEES_SOFT = 0.93;
+const KNEES_SOFT = 0.945;
 /** ... and so much while a foot steps home: its leg has to get there. */
 const KNEES_STEP = 0.91;
 const RISES_AFTER = 0.05;
@@ -382,6 +391,8 @@ const STRIDE = 0.24;
 const QUICK = 0.08;
 /** A foot further than this from where it should stand steps there (m). */
 const OFF = 0.13;
+/** ... and with a stick this far: a foot left out in front is a foot on a stair, seen from behind. */
+const STICK_OFF = 0.09;
 /** Past this far behind the hips a foot cannot wait for the other one (m). */
 const TRAILS = 0.72;
 
@@ -1793,7 +1804,8 @@ export class BlowBody {
       const through = this.since < this.through + STANDS;
       const leaves = lags - this.x[AHEAD]! + this.to[AHEAD]!;
       const comesUp = going && this.isBare && !this.strode && leaves > COMES_UP;
-      const own = comesUp ? OFF / 2 : going && this.isBare ? FIST_STAYS : OFF;
+      const far = this.isBare ? OFF : STICK_OFF;
+      const own = comesUp ? OFF / 2 : going && this.isBare ? FIST_STAYS : far;
       const home = this.isBare && !going && this.since > this.through + GOES_HOME;
       const stays = this.isBare ? STAYS_WIDE : STAYS_IN;
       const least =
@@ -1952,7 +1964,7 @@ export class BlowBody {
 
   /** How far behind the front foot its leg lets the hips be, so far `down` (m). */
   private behindFront(down: number): number {
-    const leg = this.stoodUp * FRONT_LEG;
+    const leg = this.stoodUp * Math.max(FRONT_LEG, this.knees + LONGER);
     const high = this.hipsAt.y - down - this.ankle[this.front]!;
     const least = Math.min(high, this.stoodUp * this.knees);
     return Math.sqrt(leg * leg - least * least);
@@ -1960,7 +1972,7 @@ export class BlowBody {
 
   /** How much further down they must be for both feet to stand where they do (m): no leg is longer. */
   private kneesGive(hips: number, down: number): number {
-    const leg = this.stoodUp * FRONT_LEG;
+    const leg = this.stoodUp * Math.max(FRONT_LEG, this.knees + LONGER);
     const high = this.hipsAt.y - down - this.ankle[this.front]!;
     const flat = Math.min(0.5, Math.max(0, this.frontAt - hips));
     // (The one behind is up on its ball as they go on over the front one.)
@@ -2093,6 +2105,7 @@ export class BlowBody {
       // (Whatever hangs from the hips and the spine is brought along once, by the last of them.)
       bones.hips.updateWorldMatrix(false, false);
       if (all) for (const [thigh] of rig.legs) thigh.updateMatrixWorld(true);
+      if (all) this.givesWay(this.since - GIVES_AFTER[this.isBare ? 'fists' : 'stick']);
       if (all) for (let i = 0; i < 2; i++) this.stand(i, legs);
     }
     // The spine turns by thirds from the hips to the chest, whoever has the hips.
@@ -2216,6 +2229,26 @@ export class BlowBody {
     arm[1].getWorldPosition(elbow);
     arm[2].getWorldPosition(wrist);
     aimBone(arm[1], elbow, wrist, end);
+  }
+
+  /**
+   * On guard it is the hips that give way to a foot, and not the foot to them: standing as tall as
+   * a leg is long, one stepped on the spot with every sway.
+   */
+  private givesWay(since: number): void {
+    if (since <= 0) return;
+    const { rig, bones } = this;
+    let short = 0;
+    for (let i = 0; i < 2; i++) {
+      v.copy(this.feet[i]!);
+      v.y += this.ankle[i]! + this.rises(v.x, v.z);
+      short = Math.max(short, rig.beyond(rig.legs[i]!, v));
+    }
+    short = Math.min(short, GIVES_WAY, since * GIVES_AT);
+    if (short <= 0) return;
+    rig.moveHips(v.set(0, -short * this.legs, 0), 0);
+    bones.hips.updateWorldMatrix(false, false);
+    for (const [thigh] of rig.legs) thigh.updateMatrixWorld(true);
   }
 
   /**
