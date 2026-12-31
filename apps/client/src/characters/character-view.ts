@@ -1451,6 +1451,7 @@ export class CharacterView {
         this.joins.request(seconds, 1, broken, false, false, NO_HURRY);
       }
       blows.drop();
+      blows.follows();
       return false;
     }
     const b = swings.blow;

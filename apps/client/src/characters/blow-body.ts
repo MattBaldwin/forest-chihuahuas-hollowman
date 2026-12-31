@@ -607,6 +607,11 @@ export class BlowBody {
   /** It stood over its feet as this blow took it over, not thrown back or bent by one it took. */
   wasUpright = true;
 
+  /** While something else has the body: where it is. */
+  follows(): void {
+    this.root.getWorldPosition(this.wasAt);
+  }
+
   /** It moves away from whom it strikes at, whichever way it still faces; a pause does not count. */
   private walksOff(clock: BlowClock, real: number): boolean {
     const them = clock.trunk ?? clock.passes ?? clock.nearest;
@@ -1771,6 +1776,8 @@ export class BlowBody {
       if (dt <= 0) continue;
       const speed = goes[i]!;
       this.spot(i, pace * Math.max(0, Math.min(left, stepping[i]!)), v);
+      // (Over its place already it comes down there, wherever the body goes now.)
+      if (this.isBare && stepping[i]! <= 0.15 * takes[i]!) v.set(foot.x, v.y, foot.z);
       // Told to go elsewhere in the middle of a step, it goes on from where it is at the speed it has.
       let far = Math.hypot(v.x - foot.x, v.z - foot.z);
       // One that stamps is drawn in under the body first, and goes out from there.
@@ -2177,7 +2184,8 @@ export class BlowBody {
       pole.crossVectors(way, UP);
       turned.setFromAxisAngle(pole, -heel);
       // (Driven from there, the heel turns out as it comes up.)
-      if (drives > 0) turned.premultiply(p.setFromAxisAngle(UP, i === 0 ? -drives : drives));
+      const outward = this.isBare ? Math.min(drives, heel) : drives;
+      if (drives > 0) turned.premultiply(p.setFromAxisAngle(UP, i === 0 ? -outward : outward));
       v.add(end).sub(end.applyQuaternion(turned));
       q.premultiply(turned);
     }
