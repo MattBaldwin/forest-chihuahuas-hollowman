@@ -120,7 +120,7 @@ async function firstTap({
   // As the game wires it (game-scene.ts).
   const input = new PlayerInput(el, () => ({ mouseSensitivity: 1, invertY: false }), vi.fn(), {
     swingAhead: () => session.prediction?.swingAhead ?? false,
-    swingDue: () => session.prediction?.swingDue ?? false,
+    swingDue: (late) => session.prediction?.swingDueWithin(late) ?? false,
     meleeAssist: (yaw, stick) =>
       touchMeleeAssist(yaw, session.prediction?.stepReach, stick, session.prediction?.blowYaw),
   });

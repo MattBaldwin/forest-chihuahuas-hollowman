@@ -2245,7 +2245,7 @@ export function createGameScene({
               session?.prediction?.blowYaw,
             ),
           swingAhead: () => session?.prediction?.swingAhead ?? false,
-          swingDue: () => session?.prediction?.swingDue ?? false,
+          swingDue: (late) => session?.prediction?.swingDueWithin(late) ?? false,
         },
       );
       openingMark('controls');
