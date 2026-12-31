@@ -10,6 +10,8 @@ const CONTROLS =
   '[data-testid="party-list"], [data-testid="touch-use-name"], [data-testid="touch-revive-name"], ' +
   // The world's markers (disc, name, stem): the words sat on CAMP FIRE's name in a still.
   '[data-part="badge"], [data-part="label"], [data-part="stem"]';
+/** An edge marker's disc: its arrow points out past the rim, so the box is grown to hold it. */
+const EDGE_DISCS = '[data-edge="true"] [data-part="badge"]';
 const CONTROLS_MS = 250;
 /** How far in from the screen's edge the sign stays, px (past the notch's safe area). */
 const EDGE = 12;
@@ -59,7 +61,16 @@ export function CrewGrowlSign() {
           c.getBoundingClientRect(),
         )
           .filter((r) => r.width > 0 && r.height > 0)
-          .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
+          .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }))
+          .concat(
+            Array.from(document.querySelectorAll<HTMLElement>(EDGE_DISCS), (c) =>
+              c.getBoundingClientRect(),
+            )
+              .filter((r) => r.width > 0 && r.height > 0)
+              .map((r) =>
+                edgeMarkerBox({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }),
+              ),
+          );
       }
       const safe = {
         left: EDGE,

@@ -13,6 +13,8 @@
  * Pure: the game scene measures, this decides, `CrewGrowlSign` draws.
  */
 
+import { ARROW_LEN } from '../../../comms/marker-form';
+
 export type Sector = 'AHEAD' | 'RIGHT' | 'BEHIND' | 'LEFT';
 
 /** How long the sign shows after a growl, seconds (a member growls at most every 3 s). */
@@ -208,6 +210,24 @@ export function placeSign(
   const placed = candidates.map(clamp);
   const spot = Math.max(0, placed.findIndex(fits));
   return { arrow, words: placed[spot]!, spot, blocked: false };
+}
+
+/** An edge marker's disc at full size, CSS px: its arrow's length scales with it (`marker-form`). */
+const EDGE_DISC = 38;
+
+/**
+ * An edge marker's disc and the arrow it points out of its rim (playable 13, #397: one arrow for
+ * every edge marker, its point `ARROW_LEN` past the rim at the disc's scale, any way round): what
+ * the sign keeps clear of, as one box.
+ */
+export function edgeMarkerBox(disc: Box): Box {
+  const reach = (ARROW_LEN * (disc.right - disc.left)) / EDGE_DISC;
+  return {
+    left: disc.left - reach,
+    top: disc.top - reach,
+    right: disc.right + reach,
+    bottom: disc.bottom + reach,
+  };
 }
 
 /** Where the words' kept place is taken, the sign fades out over this many seconds instead. */

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { ARROW_HALF, ARROW_LEN, arrowCorners } from '../src/comms/marker-form';
 import {
   ARROW_SIZE,
+  edgeMarkerBox,
   GIVE_WAY,
   growlWords,
   placeSign,
@@ -262,5 +264,51 @@ describe('the arrow reads on a phone', () => {
     const tall = s.figure.bottom - s.figure.top;
     const innerEdge = s.figure.x - layout.arrow!.x - ARROW_SIZE / 2;
     expect(innerEdge).toBeCloseTo(tall / 2 + 20 - 26 / 2, 6);
+  });
+});
+
+describe("the sign keeps clear of an edge marker's arrow, not only its disc (playable 13)", () => {
+  it('the box holds the whole arrow at any angle, at full size and scaled down', () => {
+    for (const size of [38, 30]) {
+      const disc = { left: 100, top: 200, right: 100 + size, bottom: 200 + size };
+      const mid = { x: 100 + size / 2, y: 200 + size / 2 };
+      const box = edgeMarkerBox(disc);
+      const k = size / 38;
+      for (let deg = 0; deg < 360; deg += 5) {
+        for (const c of arrowCorners(mid, size / 2, deg * DEG, ARROW_LEN * k, ARROW_HALF * k)) {
+          expect(c.x).toBeGreaterThanOrEqual(box.left - 1e-9);
+          expect(c.x).toBeLessThanOrEqual(box.right + 1e-9);
+          expect(c.y).toBeGreaterThanOrEqual(box.top - 1e-9);
+          expect(c.y).toBeLessThanOrEqual(box.bottom + 1e-9);
+        }
+      }
+    }
+  });
+
+  it("words that would sit on an edge arrow's point move off it", () => {
+    const s = SCREENS.upright!;
+    const safe = { left: 12, top: 12, right: s.w - 12, bottom: s.h - 12 };
+    const plain = placeSign(s.figure, null, WORDS, s.avoid, safe);
+    // A disc just right of where the words went, its arrow pointing left into them.
+    const disc = {
+      left: plain.words.left + WORDS.width + 4,
+      top: plain.words.top,
+      right: plain.words.left + WORDS.width + 42,
+      bottom: plain.words.top + 38,
+    };
+    const tip = arrowCorners({ x: disc.left + 19, y: disc.top + 19 }, 19, Math.PI)[0]!;
+    expect(tip.x).toBeLessThan(plain.words.left + WORDS.width);
+    const moved = placeSign(s.figure, null, WORDS, [...s.avoid, edgeMarkerBox(disc)], safe);
+    expect(
+      overlaps(
+        {
+          left: moved.words.left,
+          top: moved.words.top,
+          right: moved.words.left + WORDS.width,
+          bottom: moved.words.top + WORDS.height,
+        },
+        edgeMarkerBox(disc),
+      ),
+    ).toBe(false);
   });
 });
