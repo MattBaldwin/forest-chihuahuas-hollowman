@@ -1005,6 +1005,35 @@ describe("the look trial's player in motion", () => {
     },
   );
 
+  it.each(RATES)('goes down into a crouch without a hop, at %i pictures a second', async (rate) => {
+    DT = 1 / rate;
+    try {
+      for (const speed of [0, 1.5, 3.6])
+        for (const gap of [0.1, 0.3, 0.5]) {
+          const stop = 1.2;
+          const down = stop + gap;
+          const seen = await led(
+            down + 1.1,
+            (t) => (t < down ? 'WALK' : 'CROUCH'),
+            (t) => ({ speed: speed * MathUtils.clamp(1 - (t - stop) / 0.12, 0, 1), yaw: 0 }),
+          );
+          // Once it has been down, a heel is only taken along to its place: 13 cm of lift was a hop.
+          for (const i of [0, 1]) {
+            let stood = false;
+            let most = 0;
+            for (const s of seen) {
+              if (s.at < down) continue;
+              stood ||= Math.max(s.heels[i]!.y, s.feet[i]!.y) < 0.025;
+              if (stood) most = Math.max(most, s.heels[i]!.y);
+            }
+            expect(most, `from ${speed} m/s, ${gap} s after`).toBeLessThan(0.08);
+          }
+        }
+    } finally {
+      DT = 1 / 60;
+    }
+  });
+
   it('goes down into a crouch over eight pictures, not in a drop', async () => {
     for (const speed of [0, 1.5]) {
       const seen = await led(

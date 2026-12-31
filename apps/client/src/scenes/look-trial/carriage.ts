@@ -151,6 +151,8 @@ const SWAYS = 0.09;
 const BRUSH = 0.145;
 /** From here on one gives way to the other. */
 const NEARS = 0.2;
+/** What is left of the lift of a step straight on, taken down in a crouch: as high as others, it hopped. */
+const CREPT = 0.4;
 /** Setting off in a crouch takes this long (seconds): till then no foot is left standing far behind. */
 const SETS_OFF = 0.8;
 /** How far the chest may trail in a turn to the left (radians). */
@@ -1436,6 +1438,7 @@ export class Carriage extends Bone {
           // The heel leaves first and the toe last, and the heel is the first down again.
           curl = 0.5 * Math.sin(Math.PI * Math.min(1, k / 0.55)) - 0.08 * smooth(k, 0.5, 0.68, 0.9);
           if (f.shuffles) curl *= SHUFFLES.curl;
+          curl *= this.creeps(f, to);
           if (f.lands) curl = 0;
         }
         if (k >= 1) {
@@ -1511,6 +1514,7 @@ export class Carriage extends Bone {
         ? Math.sin(Math.PI * Math.min(1, f.step / f.lasts)) *
           (0.036 + 0.05 * Math.min(0.4, Math.hypot(f.from.x, f.from.z))) *
           (f.shuffles ? SHUFFLES.rise : 1) *
+          this.creeps(f, f.goal - this.heading) *
           // (One that is up already only comes down.)
           (f.lands ? f.fresh : MathUtils.clamp(1 - f.over / 0.05, 0, 1))
         : 0;
@@ -1582,6 +1586,13 @@ export class Carriage extends Bone {
       Math.max(0, over - lowest) * ((f.step >= 0 && f.extra) || f.over < -0.002 ? 1 : this.held);
     f.drawn.y += lifted;
     f.hung = this.soleOver(f);
+  }
+
+  /** How much of its lift a step of a foot's own keeps, that ends turned to `to`: less down in a crouch. */
+  private creeps(f: Foot, to: number): number {
+    // (Coming round, it needs all of it to pass the other.)
+    const straight = 1 - MathUtils.smoothstep(Math.abs(wrap(f.from.yaw - to)), 0.15, 0.6);
+    return 1 - (1 - CREPT) * MathUtils.smoothstep(this.crouched, 0.2, 0.8) * straight;
   }
 
   /** How high a foot's sole is over the ground where it is drawn. */
