@@ -53,7 +53,7 @@ export function wantsTestSpawn(
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
   return spawn &&
-    /^((resource-node|container|chihuahua|enemy|poi)\.[a-z0-9-]+|deadfall|stash|campfire|clear|low|hide)$/.test(
+    /^((resource-node|container|chihuahua|enemy|poi)\.[a-z0-9-]+|deadfall|stash|campfire|aside|clear|low|hide)$/.test(
       spawn,
     )
     ? spawn
