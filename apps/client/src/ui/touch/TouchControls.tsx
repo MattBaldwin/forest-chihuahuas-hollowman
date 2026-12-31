@@ -636,6 +636,36 @@ function hug(el: HTMLElement, room: number): void {
   if (widest > 0) el.style.width = `${Math.ceil(widest) + 2 * USE_NAME_PAD + border}px`;
 }
 
+/** The separator between a name and which way it lies (`useNameText`). */
+const WHERE_SEP = ' · ';
+
+/** The name, with which way it lies in its own part, so the overlay can drop it (#397). */
+function withWhere(children: ReactNode): ReactNode {
+  if (typeof children !== 'string') return children;
+  const at = children.indexOf(WHERE_SEP);
+  if (at < 0) return children;
+  return (
+    <>
+      {children.slice(0, at)}
+      <span data-part="where">{children.slice(at)}</span>
+    </>
+  );
+}
+
+/** How many lines the name in `el` takes at `width` px (its box), then laid out as before. */
+function linesAt(el: HTMLElement, width: number, max: number): number {
+  const cs = getComputedStyle(el);
+  const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+  const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const was = el.style.width;
+  el.style.maxWidth = `${width}px`;
+  el.style.width = `${width}px`;
+  const lines = Math.round((el.clientHeight - pad) / line);
+  el.style.width = was;
+  el.style.maxWidth = `${max}px`;
+  return lines;
+}
+
 /**
  * The words beside Use (#296 round 4): the thing's name, while Use carries it; out of the picture
  * with which way it lies (#397 blind review of 2ec8df25, must 8: "Camp fire" with no fire in view).
@@ -646,7 +676,7 @@ export function useNameText(
   where: OffView | null,
 ): string | null {
   if (!name || !onUse) return null;
-  return where ? `${name} · ${OFF_VIEW_WORDS[where]}` : name;
+  return where ? `${name}${WHERE_SEP}${OFF_VIEW_WORDS[where]}` : name;
 }
 
 /** A drawn teammate marker's stem and disc, and how far a name beside Use keeps off it, CSS px. */
@@ -726,7 +756,10 @@ function UseName({
       const button = el.parentElement;
       const use = button?.getBoundingClientRect();
       if (button && use) {
-        // Its size laid out at its widest, then the other buttons it must keep off.
+        // Its size laid out at its widest (which way it lies shown), then the other buttons it
+        // must keep off.
+        const whereEl = el.querySelector<HTMLElement>('[data-part="where"]');
+        if (whereEl) whereEl.style.display = '';
         el.style.maxWidth = `${max}px`;
         el.style.width = '';
         delete el.dataset.fit;
@@ -744,16 +777,23 @@ function UseName({
             continue;
           blocked.push(new DOMRect(r.left - STEM_CLEAR, r.top, r.width + 2 * STEM_CLEAR, r.height));
         }
-        const at = placeUseName(
-          use,
-          max,
-          natural,
-          playerBox(),
-          blocked,
-          mirror,
-          { width: innerWidth, height: innerHeight },
-          oneLine,
+        const view = { width: innerWidth, height: innerHeight };
+        const me = playerBox();
+        let at = placeUseName(use, max, natural, me, blocked, mirror, view, oneLine, (w) =>
+          linesAt(el, w, max),
         );
+        // Two lines at most (#397): with no place for the whole, the name without which way it
+        // lies ("· to your left").
+        if (whereEl) {
+          const drop = at.place === 'NONE';
+          whereEl.style.display = drop ? 'none' : '';
+          if (drop) {
+            const short = { width: el.offsetWidth, height: el.offsetHeight };
+            at = placeUseName(use, max, short, me, blocked, mirror, view, oneLine, (w) =>
+              linesAt(el, w, max),
+            );
+          }
+        }
         hug(el, at.width);
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
@@ -772,7 +812,7 @@ function UseName({
       data-testid={leaving ? undefined : 'touch-use-name'}
       style={{ maxWidth: max }}
     >
-      {children}
+      {withWhere(children)}
     </span>
   );
 }
