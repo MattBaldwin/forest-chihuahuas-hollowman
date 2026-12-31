@@ -602,11 +602,17 @@ vec3 ltAmber( vec3 c, float warm ) {
   float green = max( 0.0, c.g - c.r ) * warm * ltEve;
   return c + green * vec3( 1.05, - 0.42, 0.0 );
 }
+${o.cloth ? 'vec3 ltDyed = vec3( 0.0 ); // what a cloth is dyed, before the night takes it' : ''}
 float ltFireside = 0.0; // how much of a fire's or lamp's light arrives
 float ltBroad = 1.0; // 0 where a surface is too thin on the screen for a lit edge
 #undef RE_Direct
 #define RE_Direct LtDirect
-void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, const in vec3 v, const in vec3 cc, const in ${struct} given, inout ReflectedLight reflected ) {
+void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 ${o.cloth ? 'front' : 'n'}, const in vec3 v, const in vec3 cc, const in ${struct} given, inout ReflectedLight reflected ) {
+  ${
+    // A sheet has one normal for its two sides. By the sun that tells which side is lit, and the
+    // other glows; but whoever holds a torch sees the side they light.
+    o.cloth ? 'vec3 n = ltTorch > 0.5 && dot( front, v ) < 0.0 ? - front : front;' : ''
+  }
   // A flashlight or a fire falls off so steeply that what is close burns out before what is far
   // shows. The eye adapts: past a level, more light adds less. People keep more of it than leaves.
   IncidentLight lamp = light;
@@ -620,6 +626,12 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
     // A torch is whiter than a flame, and what it lights so near the middle pales.
     float grey = dot( given.diffuseColor, vec3( 0.2126, 0.7152, 0.0722 ) );
     material.diffuseColor = mix( ltAmber( given.diffuseColor, 0.3 ), grey * vec3( 1.2, 1.0, 0.72 ), ${o.leaves ? '0.18' : '0.35'} );
+    ${
+      // Moonlight takes the colour out of dyed cloth, and a torch shows what it is.
+      o.cloth
+        ? 'material.diffuseColor = mix( material.diffuseColor, ltDyed, 0.6 * step( 1e-4, ltDyed.r + ltDyed.g + ltDyed.b ) );'
+        : ''
+    }
   }
   float over = max( most - ${knee}, 0.0 );
   // A torch has its level already. People take less of it than what grows, and take it evenly: it
@@ -813,6 +825,7 @@ float ltDrape( vec2 q ) {
   return ( 1.0 - slack ) * ( 0.35 + 0.65 * q.y ) + 0.7 * slack * askew * smoothstep( 0.0, 0.35, q.y );
 }`;
 const CLOTH = /* glsl */ `
+  ltDyed = diffuseColor.rgb;
   // Pale canvas would be the brightest thing under the moon, brighter than whoever sits in it.
   diffuseColor.rgb *= 1.0 - 0.55 * ( 1.0 - ltDay ) * smoothstep( 0.05, 0.16, min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) ) );
   float ltPx = length( fwidth( vLtWorld ) );
