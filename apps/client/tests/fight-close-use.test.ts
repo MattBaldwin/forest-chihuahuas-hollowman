@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fightUse } from '../src/camera/fight-quiet';
 import {
+  attackHasCorner,
   type NameBox,
   placeUseName,
   USE_NAME_LINES_MAX,
@@ -55,10 +56,12 @@ afterEach(() => {
 });
 
 describe('(1) a foe in reach or attacking: Use offers only a revive', () => {
-  it('the fire, out or dying, a crate and your pack are held back; a revive is not', () => {
+  it('the fire, out or dying, and a crate are held back; a revive and your own pack are not', () => {
     for (const f of [OUT, DYING]) expect(fightUse(fire, f, true)).toBe(false);
     expect(fightUse(cooler, null, true)).toBe(false);
-    expect(fightUse(pack, null, true)).toBe(false);
+    // Your own pack stays, like a revive (#397, the supervisor); someone else's does not.
+    expect(fightUse(pack, null, true)).toBe(true);
+    expect(fightUse({ ...pack, own: false }, null, true)).toBe(false);
     expect(fightUse(mate, null, true)).toBe(true);
     // A fight with no foe close keeps the rules it had (the fire by its state).
     expect(fightUse(fire, OUT, false)).toBe(true);
@@ -97,6 +100,25 @@ describe('(1) a foe in reach or attacking: Use offers only a revive', () => {
       prompt: { target: { kind: 'DOWNED_PLAYER', id: 2 }, verb: 'Revive', name: 'Teen' } as never,
     });
     expect(held()).toBe(false);
+    // The supervisor's case: a foe at 2 m. Your own pack in reach: Use names it, and ATTACK keeps
+    // the corner (Use in its small slot, both pressable). The camp fire in reach: quiet.
+    world(foe(2));
+    interactionStore.setState({
+      prompt: {
+        target: { kind: 'PACK', id: 40 },
+        own: true,
+        verb: 'Take',
+        name: 'Your pack',
+      } as never,
+    });
+    expect(held()).toBe(false);
+    expect(attackHasCorner({ armed: false, interact: true, threat: true, reviveCalm: false })).toBe(
+      true,
+    );
+    interactionStore.setState({
+      prompt: { target: { kind: 'CAMPFIRE', id: 50 }, verb: 'Light', name: 'Camp fire' } as never,
+    });
+    expect(held()).toBe(true);
     // The overlay's hook is this rule.
     const src = readFileSync(new URL('../src/ui/touch/touch-context.ts', import.meta.url), 'utf8');
     expect(src).toMatch(
