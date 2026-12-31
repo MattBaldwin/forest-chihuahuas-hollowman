@@ -304,6 +304,12 @@ const HANGS_ON = 0.9;
 const HANGS_ON_AT = 9;
 /** ... and comes after the body in about this long (s). */
 const COMES_AFTER = 0.09;
+/**
+ * How far each knee points out to its side (rad), the front one and the other. Seen from behind and above,
+ * a thigh that points away from the camera is drawn as nothing: they stood there on one leg, the other
+ * foot on a stair. Turned out, both knees are seen below the shirt.
+ */
+const KNEES_OUT = { fists: [-24 * D, 50 * D], stick: [45 * D, -25 * D] } as const;
 /** A step takes so long (s), and lifts the foot so high (m). */
 const STEP = 0.17;
 const LIFT = 0.075;
@@ -314,7 +320,7 @@ const LIFT = 0.075;
  */
 const FIST_STAYS = 0.25;
 const FIST_STRIDE = 0.14;
-const FIST_LIFT = 0.05;
+const FIST_LIFT = 0.02;
 /** ... and on its way home so high: the knee came up level on the screen. */
 const HOME_LIFT = 0.028;
 /** ... all of it while it is this far from where it goes (m). */
@@ -2269,7 +2275,8 @@ export class BlowBody {
       goal.add(way);
       if (share > 0.98) this.feet[i]!.add(way);
     }
-    rig.reach(leg, goal);
+    const out = KNEES_OUT[this.isBare ? 'fists' : 'stick'][i === this.front ? 0 : 1]!;
+    rig.reach(leg, goal, (i === 0 ? out : -out) * share);
     setWorldRotation(leg[2], q, share);
     leg[2].updateMatrixWorld(true);
   }
