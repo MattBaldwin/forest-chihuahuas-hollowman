@@ -30,6 +30,7 @@ import {
   nextLightHint,
   type LightHint,
   litStep,
+  litPromptKind,
   offStepUse,
   stepText,
   isAgain,
@@ -134,10 +135,12 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
 
   // While Use names something, the hint for it rather than how to walk, once they have walked a
   // little, used it, or stood still a while with Search or Gather lit (#397, the supervisor).
-  const litKind = useInteractionState((s) => s.prompt?.target?.kind ?? null);
+  // A thing that needs a tool the player lacks is not lit (#397, playing 13: "Chop the fallen
+  // hardwood first: press Chop" beside a hardwood with no hatchet): Use cannot do it.
+  const litKind = useInteractionState((s) => litPromptKind(s.prompt));
   // What Use names, for the line when it names something the step does not (must 5).
-  const litVerb = useInteractionState((s) => s.prompt?.verb ?? null);
-  const litName = useInteractionState((s) => s.prompt?.name ?? null);
+  const litVerb = useInteractionState((s) => (litPromptKind(s.prompt) ? s.prompt!.verb : null));
+  const litName = useInteractionState((s) => (litPromptKind(s.prompt) ? s.prompt!.name : null));
   const lit = useMemo(
     () => (litKind && litVerb && litName ? { kind: litKind, verb: litVerb, name: litName } : null),
     [litKind, litVerb, litName],

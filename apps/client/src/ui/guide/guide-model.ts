@@ -295,6 +295,17 @@ export function litStep(
 }
 
 /**
+ * The kind Use is lit on, for the guide: none while it names a thing that needs a tool the player
+ * lacks (#397, playing 13): Use cannot do it, so the guide never asks for it, nor names it.
+ */
+export function litPromptKind(
+  prompt: { readonly target?: { readonly kind: string }; readonly missingTool?: string } | null,
+): string | null {
+  if (!prompt || prompt.missingTool) return null;
+  return prompt.target?.kind ?? null;
+}
+
+/**
  * The line while Use is lit on something of another kind than the step points at (#397 blind
  * review of 2ec8df25, must 5: the line said "strip the reeds" while the ring and the button were
  * about a bone at the player's feet). The line names the button shown: "Pick up the bone ×5

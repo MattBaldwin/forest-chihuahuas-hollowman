@@ -48,9 +48,11 @@
   /* A label on a phone, never a control (Use is): a press on it reaches what lies under it. */
   pointer-events: none;
 }
+/* Names break only between words (#397, playing 13: "Fallen hardwo / od"). */
 .prompt[data-touch='true'] .label {
   text-wrap: balance;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 /* A name's last word with its count: one piece, on one line (#397: "Marshmallow ×" / "2"). */
@@ -194,6 +196,18 @@
   font-size: var(--font-size-xs);
   color: var(--color-danger-text);
   border-left: 1px solid var(--color-line-strong);
+}
+
+/* On a phone "Needs a tool" has its own line under the name, never split (#397, playing 13). */
+.prompt[data-touch='true'][data-blocked='true'] {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.prompt[data-touch='true'] .need {
+  padding-left: 0;
+  white-space: nowrap;
+  border-left: 0;
 }
 
 .channel {

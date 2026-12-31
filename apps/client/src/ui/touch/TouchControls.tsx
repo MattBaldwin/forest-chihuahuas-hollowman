@@ -239,6 +239,8 @@ export function TouchOverlay() {
   const asks = useGuideAsks();
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
+  // A thing that needs a tool the player lacks: Use names it, never gold (#397, playing 13).
+  const promptBlocked = useInteractionState((s) => Boolean(s.prompt?.missingTool));
   const promptForm = useInteractionState((s) => s.prompt?.nodeForm);
   const promptName = useInteractionState((s) => (fightHeld ? null : (s.prompt?.name ?? null)));
   // A teammate to revive: their name on one line, clear of their marker's stem (#397 point B).
@@ -588,8 +590,13 @@ export function TouchOverlay() {
             data-primary={corner ? 'true' : 'false'}
             data-secondary={secondary ? 'true' : 'false'}
             data-ready={ready ? 'true' : 'false'}
+            data-blocked={blockedUse(use, ready, promptBlocked) ? 'true' : undefined}
             // #397 rule 5: the control the guide asks for is the one gold thing; others are calm.
-            data-guide={guideLight(asks, def.id, visible && (!use || ready)).toLowerCase()}
+            data-guide={guideLight(
+              asks,
+              def.id,
+              visible && (!use || (ready && !blockedUse(use, ready, promptBlocked))),
+            ).toLowerCase()}
             // Attack is gold exactly while a blow would land (#397 G: sideways the diamond can be
             // covered while a blow lands), and never beside a lit REVIVE (#397 review C).
             data-hot={attackHot(blowLands, reviveArmed) ? 'true' : 'false'}
@@ -882,6 +889,14 @@ function UseName({
  * Whether ATTACK is gold (#397 (c), review C and G): while a blow would land, unless REVIVE is lit
  * or held, which is then the one gold thing on screen.
  */
+/**
+ * Whether Use names a thing it cannot do: one that needs a tool the player lacks (#397, playing
+ * 13). Then Use is never gold, guided or not; it keeps the calm look.
+ */
+export function blockedUse(use: boolean, ready: boolean, missingTool: boolean): boolean {
+  return use && ready && missingTool;
+}
+
 export function attackHot(blowLands: boolean, reviveArmed: boolean): boolean {
   return blowLands && !reviveArmed;
 }
