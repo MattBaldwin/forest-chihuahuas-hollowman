@@ -21,10 +21,11 @@ let rig: LoadedRig;
 let now = 1000;
 
 interface Held {
-  /** The stick's end from the middle of the head: up, to the right and ahead (m). */
-  up: number;
+  /** The stick's end from the middle of the head: to the right and ahead (m). */
   right: number;
   ahead: number;
+  /** How far its end is above the shoulder (m). */
+  over: number;
   /** How steeply it points up (degrees; down is less than 0). */
   steep: number;
 }
@@ -58,9 +59,11 @@ function stand(dt: number) {
         const at = (n: string) => new Vector3().setFromMatrixPosition(bone(n).matrixWorld);
         // It lies along the row of knuckles, and its long end is on the thumb's side.
         const way = at('Index2R').sub(at('Pinky2R')).normalize();
-        const end = at('Middle2R').addScaledVector(way, STICK).sub(at('Head'));
+        const end = at('Middle2R').addScaledVector(way, STICK);
+        const over = end.y - at('UpperArmR').y;
+        end.sub(at('Head'));
         seen.push({
-          up: end.y,
+          over,
           right: end.x,
           ahead: -end.z,
           steep: MathUtils.radToDeg(Math.asin(way.y)),
@@ -92,7 +95,7 @@ describe('what the player holds (#326)', () => {
     vi.restoreAllMocks();
   });
 
-  it.each(RATES.flatMap((rate) => [1.5, 3.6].map((speed) => ({ rate, speed }))))(
+  it.each(RATES.flatMap((rate) => [1.5, 3.6, 5.6].map((speed) => ({ rate, speed }))))(
     'is carried low, with a small swing: at $speed m/s, $rate pictures a second',
     ({ rate, speed }) => {
       const it = stand(1 / rate);
@@ -100,9 +103,10 @@ describe('what the player holds (#326)', () => {
       const seen = it.live(2, { speed });
       const steep = seen.map((s) => s.steep);
       // (At a jog it went from 17 to 85 degrees up and back in every stride, beside the head.)
-      expect(Math.max(...steep)).toBeLessThan(35);
+      expect(Math.max(...steep)).toBeLessThan(speed > 4 ? 45 : 35);
       expect(Math.max(...steep) - Math.min(...steep)).toBeLessThan(28);
-      expect(Math.max(...seen.map((s) => s.up)), 'well under the head').toBeLessThan(-0.3);
+      const over = Math.max(...seen.map((s) => s.over));
+      expect(over, 'its end over the shoulder').toBeLessThan(speed > 4 ? 0 : -0.15);
     },
   );
 
