@@ -61,6 +61,7 @@ import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
 import { carvedDiscMask, DISC_CHISEL } from '../carved/carved-edge';
 import { drawTouch } from './dom-writes';
 import { FadePlaces } from '../../input/touch/fade-place';
+import { onABody, reviveBodies } from '../../state/revive-bodies';
 
 /**
  * Touch controls (#219, ADR 0050): the floating stick, drag-to-look and the context buttons.
@@ -276,6 +277,38 @@ export function TouchOverlay() {
   // A button just hidden fades where it stood, then may move (#397: BLOCK hopped above JUMP as
   // the last enemy died). One more draw when the last fade ends, so it then takes its new place.
   const fadePlaces = useRef(new FadePlaces());
+  // REVIVE lit (#397 (d); #397 and playable 13, the reviewer): every control lying on the
+  // revivable body gives way (35 %, still usable), CROUCH and the resting stick ring too, so the
+  // body stays readable; REVIVE itself stays whole. Where the body is not known on screen, LIGHT
+  // and JUMP, which stand over it in the column. Read each frame, written to the DOM directly.
+  const reviveArmedRef = useRef(reviveArmed);
+  reviveArmedRef.current = reviveArmed;
+  useEffect(() => {
+    let raf = 0;
+    const mark = (el: HTMLElement, on: boolean) => {
+      if (on) {
+        if (el.dataset.yield !== 'true') el.dataset.yield = 'true';
+      } else if (el.dataset.yield !== undefined) delete el.dataset.yield;
+    };
+    const tick = () => {
+      const armed = reviveArmedRef.current;
+      const bodies = armed ? reviveBodies() : [];
+      for (const [id, el] of buttonRefs.current) {
+        const yields =
+          armed &&
+          id !== 'interact' &&
+          (bodies.length > 0
+            ? onABody(el.getBoundingClientRect(), bodies)
+            : yieldsToRevive(id, true));
+        mark(el, yields);
+      }
+      const base = baseRef.current;
+      if (base) mark(base, armed && onABody(base.getBoundingClientRect(), bodies));
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, []);
   const [, setFadeDone] = useState(0);
   useEffect(() => {
     const end = fadePlaces.current.fadeEnds(now());
@@ -554,7 +587,6 @@ export function TouchOverlay() {
             // Attack is gold exactly while the diamond is over its foe (#397 (c), the
             // supervisor: one condition; no diamond, ATTACK white).
             data-hot={diamond ? 'true' : 'false'}
-            data-yield={yieldsToRevive(def.id, reviveArmed) ? 'true' : undefined}
             data-channel={use && channel ? 'true' : undefined}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}
@@ -835,7 +867,10 @@ function UseName({
   );
 }
 
-/** The buttons that fade to 35 % while REVIVE is armed (#397 (d)): LIGHT and JUMP, over the body. */
+/**
+ * The buttons that fade to 35 % while REVIVE is armed and the body's place on screen is not known
+ * (#397 (d)): LIGHT and JUMP, which stand over it in the column. Known: every control on it.
+ */
 export function yieldsToRevive(id: string, reviveArmed: boolean): boolean {
   return reviveArmed && (id === 'flashlight' || id === 'jump');
 }
