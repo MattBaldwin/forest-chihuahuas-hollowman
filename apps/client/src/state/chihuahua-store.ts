@@ -23,15 +23,27 @@ export interface TrialView {
 /** A sound with a direction: a bark carrying through the trees, or a growl at the player. */
 export interface Cue {
   id: number;
-  /** `CREW_GROWL`: one of the player's own crew warns of a threat they cannot see (#465). */
-  kind: 'BARK' | 'GROWL' | 'CREW_GROWL';
-  /** Where it came from (world metres); for a crew growl, out along the way to the threat. */
+  kind: 'BARK' | 'GROWL';
+  /** Where it came from (world metres). */
   x: number;
   z: number;
   /** `performance.now()` when it arrived. */
   at: number;
-  /** A crew growl: which member (its body and name), the way it faces, and how near (0 to 1). */
-  crew?: { entity: EntityId; name: string; dx: number; dz: number; strength: number };
+}
+
+/**
+ * One of the player's own crew growls at a threat they cannot see (#465): who (its body and name),
+ * at what (followed while the sign shows), the way it faced then, and when it arrived.
+ */
+export interface CrewGrowl {
+  id: number;
+  member: EntityId;
+  threat: EntityId;
+  name: string;
+  dx: number;
+  dz: number;
+  /** `performance.now()` when it arrived. */
+  at: number;
 }
 
 export interface ChihuahuaNotice {
@@ -48,6 +60,8 @@ export interface ChihuahuaState {
   crew: ReadonlyMap<EntityId, string>;
   trial: TrialView | null;
   cue: Cue | null;
+  /** The last crew growl (#465), for its sign and the member's pose. */
+  growl: CrewGrowl | null;
   notice: ChihuahuaNotice | null;
   /** Party members whose naming prompt the player put away (it comes back from the party list). */
   skipped: ReadonlySet<string>;
@@ -64,6 +78,7 @@ export const INITIAL_CHIHUAHUA_STATE: ChihuahuaState = {
   crew: new Map(),
   trial: null,
   cue: null,
+  growl: null,
   notice: null,
   skipped: new Set(),
   choosing: null,
@@ -151,14 +166,11 @@ export function recruitRefusalText(
   }
 }
 
-/** How far out along a crew growl's way its cue is placed, metres: only its bearing matters. */
-const CREW_GROWL_POINT = 10;
-
 /** Apply the authority's events (exported for tests; installed on the game store below). */
 export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
   const me = gameStore.getState().localEntityId;
   const myId = gameStore.getState().localPlayerId;
-  let { party, wild, crew, trial, cue, choosing } = chihuahuaStore.getState();
+  let { party, wild, crew, trial, cue, growl, choosing } = chihuahuaStore.getState();
   let changed = false;
   const learn = (eid: EntityId, chihuahuaId: string) => {
     if (wild.get(eid) === chihuahuaId) return;
@@ -207,17 +219,16 @@ export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
         break;
       }
       case 'CREW_GROWLED': {
-        // Private to the owner: it is ours. Pointed out along the way to the threat.
-        const at = gameStore.getState().entities[e.entityId]?.transform;
-        if (!at) break;
+        // Private to the owner: it is ours.
         const name = party?.members.find((m) => m.instanceId === e.instanceId)?.name ?? 'Your crew';
-        cue = {
+        growl = {
           id: ++seq,
-          kind: 'CREW_GROWL',
-          x: at.x + e.dx * CREW_GROWL_POINT,
-          z: at.z + e.dz * CREW_GROWL_POINT,
+          member: e.entityId,
+          threat: e.threat,
+          name,
+          dx: e.dx,
+          dz: e.dz,
           at: now(),
-          crew: { entity: e.entityId, name, dx: e.dx, dz: e.dz, strength: e.strength },
         };
         changed = true;
         break;
@@ -268,7 +279,7 @@ export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
         break;
     }
   }
-  if (changed) chihuahuaStore.setState({ party, wild, crew, trial, cue, choosing });
+  if (changed) chihuahuaStore.setState({ party, wild, crew, trial, cue, growl, choosing });
 }
 
 /** Press a recruitment method on a wild one: send it, or open the chooser if the party is full. */

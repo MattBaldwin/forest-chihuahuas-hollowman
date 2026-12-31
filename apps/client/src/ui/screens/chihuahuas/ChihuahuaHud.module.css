@@ -242,8 +242,7 @@
   transform: rotate(var(--cue-angle, 0rad));
 }
 
-.cue[data-kind='GROWL'] .cueText,
-.cue[data-kind='CREW_GROWL'] .cueText {
+.cue[data-kind='GROWL'] .cueText {
   color: rgb(255 150 120);
   border-color: rgb(255 120 90 / 70%);
 }
@@ -280,4 +279,63 @@
   .methods > .method {
     flex: 1 1 0;
   }
+}
+
+/* A crew member's growl (#465): words by the player's figure, an arrow round it at the threat. */
+.growlSign {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.growlSign[data-shown='false'] {
+  display: none;
+}
+
+.growlWords {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 46vw;
+  padding: 3px 10px 4px;
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  line-height: 1.2;
+  color: var(--color-moon);
+  white-space: nowrap;
+  background: rgb(9 12 16 / 74%);
+  border: 1px solid rgb(255 120 90 / 55%);
+  border-radius: 6px;
+  opacity: var(--growl-fade, 1);
+}
+
+.growlWords span:first-child {
+  font-weight: 700;
+}
+
+.growlWords span:last-child {
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: rgb(255 168 140);
+}
+
+/* In the enemy marker's ember (`.foeMark`), not gold: an arrowhead pointing up, turned to the threat. */
+.growlArrow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  background: var(--color-ember);
+  clip-path: polygon(50% 0, 100% 78%, 50% 58%, 0 78%);
+  filter: drop-shadow(0 0 1.5px rgb(9 12 16 / 90%));
+  opacity: var(--growl-fade, 1);
+}
+
+.growlArrow[data-shown='false'] {
+  display: none;
 }

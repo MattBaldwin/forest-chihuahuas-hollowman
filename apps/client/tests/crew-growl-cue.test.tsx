@@ -1,5 +1,4 @@
 import type { Party, SimEvent } from '@fch/protocol';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   chihuahuaStore,
@@ -7,15 +6,16 @@ import {
   resetChihuahuaState,
 } from '../src/state/chihuahua-store';
 import { publishGameState, resetGameState } from '../src/state/game-store';
-import { ChihuahuaHudView, cueAngle } from '../src/ui/screens/chihuahuas/ChihuahuaHud';
 
 /*
- * A crew member's growl (#465, slice 3) on the owner's HUD: who growls, pointing the way to what
- * it growls at, on the ring round the crosshair the wild ones' barks and growls use.
+ * A crew member's growl (#465, slice 3) reaches the owner's client as its own state, not as a cue
+ * on the crosshair's ring (the supervisor's review: that ring cannot say "behind"): who growls, at
+ * what, and the way it faced. `CrewGrowlSign` and the member's pose read it.
  */
 
 const ME = 7;
 const DOG = 21;
+const FOE = 40;
 const at = (x: number, z: number, yaw = 0) => ({ x, y: 0, z, yaw });
 const party: Party = {
   version: 1,
@@ -32,15 +32,16 @@ const party: Party = {
     },
   ],
 };
-const growled = (dx: number, dz: number): SimEvent =>
+const growled = (instanceId = 'chihuahua-1'): SimEvent =>
   ({
     type: 'CREW_GROWLED',
     tick: 5,
     audience: 'me',
     entityId: DOG,
-    instanceId: 'chihuahua-1',
-    dx,
-    dz,
+    instanceId,
+    threat: FOE,
+    dx: 0.6,
+    dz: 0.8,
     strength: 0.6,
   }) as SimEvent;
 
@@ -60,38 +61,20 @@ afterEach(() => {
   resetChihuahuaState();
 });
 
-describe('a crew growl on the HUD (#465)', () => {
-  it('names the member and points the way it growls, out from where it stands', () => {
-    // Facing -Z, it 1.5 m behind them growls toward +X: the cue is right, a little behind.
-    receiveChihuahuaEvents([growled(1, 0)]);
-    const cue = chihuahuaStore.getState().cue!;
-    expect(cue.kind).toBe('CREW_GROWL');
-    expect(cue.crew).toMatchObject({ entity: DOG, name: 'Pip', dx: 1, dz: 0, strength: 0.6 });
-    expect(cueAngle(at(0, 0), cue)).toBeCloseTo(Math.PI / 2 + Math.atan2(1.5, 10), 6);
-    const html = renderToStaticMarkup(
-      <ChihuahuaHudView
-        state={chihuahuaStore.getState()}
-        near={null}
-        calm
-        inventory={null}
-        cueShown
-        noticeShown
-        self={at(0, 0)}
-        dogAt={null}
-      />,
-    );
-    expect(html).toContain('data-kind="CREW_GROWL"');
-    expect(html).toContain('Pip: GRRR');
+describe('a crew growl on the client (#465)', () => {
+  it('names the member, keeps its threat and way, and is no crosshair cue', () => {
+    receiveChihuahuaEvents([growled()]);
+    const { growl, cue } = chihuahuaStore.getState();
+    expect(cue).toBeNull();
+    expect(growl).toMatchObject({ member: DOG, threat: FOE, name: 'Pip', dx: 0.6, dz: 0.8 });
   });
 
-  it('each growl is a new cue; without a body it says nothing', () => {
-    receiveChihuahuaEvents([growled(0, 1)]);
-    const first = chihuahuaStore.getState().cue!.id;
-    receiveChihuahuaEvents([growled(0, 1)]);
-    expect(chihuahuaStore.getState().cue!.id).not.toBe(first);
-    publishGameState({ entities: { [ME]: { kind: 'PLAYER', transform: at(0, 0) } } });
-    const last = chihuahuaStore.getState().cue!.id;
-    receiveChihuahuaEvents([growled(0, 1)]);
-    expect(chihuahuaStore.getState().cue!.id).toBe(last);
+  it('each growl is a new one; an unknown member is "Your crew"', () => {
+    receiveChihuahuaEvents([growled()]);
+    const first = chihuahuaStore.getState().growl!.id;
+    receiveChihuahuaEvents([growled('chihuahua-9')]);
+    const second = chihuahuaStore.getState().growl!;
+    expect(second.id).not.toBe(first);
+    expect(second.name).toBe('Your crew');
   });
 });

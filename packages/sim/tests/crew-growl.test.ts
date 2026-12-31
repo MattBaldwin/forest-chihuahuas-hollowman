@@ -86,6 +86,7 @@ describe('a crew member growls toward what its owner cannot see (#465)', () => {
       expect(g.audience).toBe('a');
       const member = crew.find((m) => m.eid === g.entityId)!;
       expect(member.instanceId).toBe(g.instanceId);
+      expect(g.threat).toBe(h);
       // The way from the member, where it stood then, to the threat: about +X (it barely moves).
       expect(Math.hypot(g.dx, g.dz)).toBeCloseTo(1, 6);
       expect(g.dx).toBeGreaterThan(0.85);

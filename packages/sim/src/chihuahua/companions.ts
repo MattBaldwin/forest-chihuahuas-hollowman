@@ -346,6 +346,7 @@ export function createCompanions(deps: CompanionDeps): Companions {
       audience: body.owner,
       entityId: body.eid,
       instanceId: body.instanceId,
+      threat: g.foe,
       dx: g.dx,
       dz: g.dz,
       strength: g.strength,

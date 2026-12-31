@@ -230,13 +230,15 @@ declare module './messages' {
     };
     /**
      * A crew member growls toward a threat it perceives that its owner cannot see (#465), at most
-     * once in the preset's `growl.everySeconds`. `dx`, `dz`: the way from the member to the threat,
+     * once in the preset's `growl.everySeconds`. `dx`, `dz`: the way from the member to the threat then,
      * a unit vector; `strength`: 0 to 1, higher the nearer the threat is to its owner. No sound
      * yet (#66). Private to the owner.
      */
     CREW_GROWLED: {
       entityId: EntityId;
       instanceId: string;
+      /** What it growls at: the client follows it while the sign shows. */
+      threat: EntityId;
       dx: number;
       dz: number;
       strength: number;

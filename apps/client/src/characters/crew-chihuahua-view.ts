@@ -24,7 +24,21 @@ const PLAIN: Coat = { tint: '#ffffff', size: 1 };
 /** Ground a stride covers, as modelled (the guardian's trot). */
 /** How long a growl shows (#465), seconds, and how low it crouches, as a share of its size. */
 const GROWL_SECONDS = 1.6;
-const CROUCH = 0.06;
+/** How far it sinks on its legs while growling, of its size (the supervisor: 1.5x the first cut's 0.06 at least). */
+const CROUCH = 0.1;
+/**
+ * Its growl's set (#465 review: the crouch alone was lost in the grass): head and neck low, ears laid
+ * back, tail held out stiff. Turns added to the idle face's, scaled by how far in the growl it is.
+ */
+const HUNCH: Readonly<Record<string, readonly [number, number, number]>> = {
+  neck: [0.32, 0, 0],
+  head: [0.22, 0, 0],
+  'ear.l': [-0.75, 0, 0.25],
+  'ear.r': [-0.75, 0, -0.25],
+  'eartip.l': [-0.35, 0, 0],
+  'eartip.r': [-0.35, 0, 0],
+  tail: [-0.45, 0, 0],
+};
 const STRIDE = 0.31;
 const WARM = new Color('#ffb03c');
 
@@ -106,7 +120,8 @@ export class CrewChihuahuaView implements DrawnView {
       this.strides = Math.min(this.settle, this.strides + dt * 2.5);
     }
     this.seconds += dt;
-    const { blink, turns } = idle(this.seconds);
+    const { blink, turns: face } = idle(this.seconds);
+    const turns = held > 0 ? hunched(face, held) : face;
     this.shine.blink.value = blink;
     this.stride.follow(this.strides, { x, z, yaw, size: this.size }, undefined, turns, {
       passed: Math.min(0.1, Math.max(1e-3, dt)),
@@ -145,4 +160,17 @@ export class CrewChihuahuaView implements DrawnView {
     this.body.geometry.dispose();
     this.material.dispose();
   }
+}
+
+/** The idle face's turns with the growl's set added, `held` of the way (0 to 1). */
+function hunched(
+  face: Record<string, readonly [number, number, number]>,
+  held: number,
+): Record<string, readonly [number, number, number]> {
+  const out: Record<string, readonly [number, number, number]> = { ...face };
+  for (const [name, [a, b, c]] of Object.entries(HUNCH)) {
+    const [d, e, f] = face[name] ?? [0, 0, 0];
+    out[name] = [d + a * held, e + b * held, f + c * held];
+  }
+  return out;
 }
