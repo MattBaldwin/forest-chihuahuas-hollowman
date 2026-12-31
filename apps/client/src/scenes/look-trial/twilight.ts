@@ -24,18 +24,18 @@ const GOLDEN_DUSK: readonly Stop[] = [
   // prettier-ignore
   { at: 0.45, day: 0.5741, up: 0.2994, sun: '#fa9752', sunPower: 4.1706, sky: '#9a97a1', bounce: '#645947', skyPower: 2.4853, hazeNear: '#38404d', hazeFar: '#b68069', glow: '#fa8853', glowPower: 0.8706, zenith: '#2c5188', horizon: '#e6966b', cloudLit: '#f39976', cloudShade: '#59587d', mist: '#d6b096', mistPower: 0.2265 },
   // prettier-ignore
-  { at: 0.5, day: 0.515, up: 0.29, sun: '#f2965a', sunPower: 3.8, sky: '#8c94a4', bounce: '#565048', skyPower: 2.6, hazeNear: '#30393f', hazeFar: '#a4745a', glow: '#ee7844', glowPower: 0.75, zenith: '#2a5362', horizon: '#cc7a48', cloudLit: '#cc845c', cloudShade: '#4c565e', mist: '#bca28e', mistPower: 0.28 },
+  { at: 0.5, day: 0.515, up: 0.29, sun: '#f7a070', sunPower: 4.9, sky: '#7e98b8', bounce: '#48505a', skyPower: 1.82, hazeNear: '#30393f', hazeFar: '#a4745a', glow: '#ee7844', glowPower: 0.95, zenith: '#2a5362', horizon: '#cc7a48', cloudLit: '#cc845c', cloudShade: '#4c565e', mist: '#bca28e', mistPower: 0.28 },
   // prettier-ignore
-  { at: 0.585, day: 0.44, up: 0.28, sun: '#e69664', sunPower: 3.35, sky: '#7a8cad', bounce: '#48494c', skyPower: 2.8, hazeNear: '#28333a', hazeFar: '#82644e', glow: '#d4622f', glowPower: 0.6, zenith: '#234957', horizon: '#a8643a', cloudLit: '#94634a', cloudShade: '#3c484e', mist: '#a09288', mistPower: 0.36 },
+  { at: 0.585, day: 0.44, up: 0.28, sun: '#efa078', sunPower: 4.8, sky: '#6c8cbc', bounce: '#3c4a56', skyPower: 2.12, hazeNear: '#28333a', hazeFar: '#82644e', glow: '#d4622f', glowPower: 0.88, zenith: '#234957', horizon: '#a8643a', cloudLit: '#94634a', cloudShade: '#3c484e', mist: '#a09288', mistPower: 0.36 },
   // The blue comes down from above and through a slate with a little violet in it, for half a minute,
   // while a band of red still glows low in the sky. The last of the sun keeps its direction and its
   // warmth to the end, and the air behind things turns cool first: dark shapes stand out against it.
   // prettier-ignore
-  { at: 0.67, day: 0.37, up: 0.275, sun: '#dc9870', sunPower: 2.95, sky: '#6a87b6', bounce: '#3e4a52', skyPower: 3.15, hazeNear: '#203040', hazeFar: '#656975', glow: '#ca5828', glowPower: 0.58, zenith: '#1c4953', horizon: '#a46239', cloudLit: '#865b4c', cloudShade: '#304052', mist: '#9494a0', mistPower: 0.41 },
+  { at: 0.67, day: 0.37, up: 0.275, sun: '#e4a084', sunPower: 4.3, sky: '#6286be', bounce: '#36485a', skyPower: 2.5, hazeNear: '#203040', hazeFar: '#656975', glow: '#ca5828', glowPower: 0.8, zenith: '#1c4953', horizon: '#a46239', cloudLit: '#865b4c', cloudShade: '#304052', mist: '#9494a0', mistPower: 0.41 },
   // prettier-ignore
-  { at: 0.735, day: 0.285, up: 0.269, sun: '#d2987a', sunPower: 2.4, sky: '#6a88b4', bounce: '#364854', skyPower: 3.5, hazeNear: '#162838', hazeFar: '#5a657c', glow: '#c04e24', glowPower: 0.52, zenith: '#184151', horizon: '#8e6048', cloudLit: '#6c5a58', cloudShade: '#23374a', mist: '#8798a4', mistPower: 0.445 },
+  { at: 0.735, day: 0.285, up: 0.269, sun: '#d89c84', sunPower: 3.4, sky: '#6a88b4', bounce: '#364854', skyPower: 2.9, hazeNear: '#162838', hazeFar: '#5a657c', glow: '#c04e24', glowPower: 0.68, zenith: '#184151', horizon: '#8e6048', cloudLit: '#6c5a58', cloudShade: '#23374a', mist: '#8798a4', mistPower: 0.445 },
   // prettier-ignore
-  { at: 0.8, day: 0.2, up: 0.263, sun: '#c89a80', sunPower: 1.5, sky: '#6484b2', bounce: '#304654', skyPower: 4.1, hazeNear: '#112330', hazeFar: '#4a6076', glow: '#b0441e', glowPower: 0.36, zenith: '#123146', horizon: '#76634f', cloudLit: '#4c5760', cloudShade: '#1d3246', mist: '#8099a6', mistPower: 0.46 },
+  { at: 0.8, day: 0.2, up: 0.263, sun: '#c89a80', sunPower: 2.1, sky: '#6484b2', bounce: '#304654', skyPower: 3.75, hazeNear: '#112330', hazeFar: '#4a6076', glow: '#b0441e', glowPower: 0.42, zenith: '#123146', horizon: '#76634f', cloudLit: '#4c5760', cloudShade: '#1d3246', mist: '#8099a6', mistPower: 0.46 },
   // The sun is gone, and the moon is not up: nothing throws a shadow while the light changes place.
   // prettier-ignore
   { at: 0.87, day: 0.158, up: 0.26, sun: '#b89a88', sunPower: 0, sky: '#6484a6', bounce: '#304650', skyPower: 5.02, hazeNear: '#0e1d29', hazeFar: '#3a5464', glowPower: 0, zenith: '#10273c', horizon: '#5a5a56', cloudLit: '#3a4c5c', cloudShade: '#1a2e3f', mist: '#7f9ca8', mistPower: 0.468 },
@@ -55,9 +55,9 @@ export const DAWNS = {
     { at: 0.25, day: 0.24, up: 0.2, sun: '#ff9a60', sunPower: 0, sky: '#7e9ccc', skyPower: 4.5, hazeNear: '#203c4a', hazeFar: '#969aa3', glow: '#ffb080', glowPower: 0, zenith: '#214a80', horizon: '#bfa59d', cloudLit: '#a49294', cloudShade: '#38506e' },
     // The first sun is on things while the air behind them is still cool and pale.
     // prettier-ignore
-    { at: 0.42, day: 0.38, up: 0.25, sun: '#ff9c58', sunPower: 2, sky: '#90a6c8', skyPower: 3.3, hazeNear: '#304c5c', hazeFar: '#b4b4ba', glow: '#ffb478', glowPower: 0.6, zenith: '#3064a0', horizon: '#e2b89c', cloudLit: '#dcb8a0', cloudShade: '#5e7088' },
+    { at: 0.42, day: 0.38, up: 0.25, sun: '#ff9c58', sunPower: 2.1, sky: '#90a6c8', skyPower: 3.25, hazeNear: '#304c5c', hazeFar: '#b4b4ba', glow: '#ffb478', glowPower: 0.85, zenith: '#3064a0', horizon: '#e2b89c', cloudLit: '#dcb8a0', cloudShade: '#5e7088' },
     // prettier-ignore
-    { at: 0.63, day: 0.6, up: 0.3, sun: '#ffa862', sunPower: 3.7, sky: '#a4aebc', skyPower: 2.55, hazeNear: '#48606a', hazeFar: '#d0aa88', glow: '#ffc07c', glowPower: 0.9, zenith: '#3a72ac', horizon: '#f0c498', cloudLit: '#ffd0a4', cloudShade: '#7c8298', mist: '#f0d4b0', mistPower: 0.35 },
+    { at: 0.63, day: 0.6, up: 0.3, sun: '#ffa862', sunPower: 4.4, sky: '#a4aebc', skyPower: 2.15, hazeNear: '#48606a', hazeFar: '#d0aa88', glow: '#ffc07c', glowPower: 1.05, zenith: '#3a72ac', horizon: '#f0c498', cloudLit: '#ffd0a4', cloudShade: '#7c8298', mist: '#f0d4b0', mistPower: 0.35 },
     // prettier-ignore
     { at: 0.84, day: 0.85, up: 0.37, sun: '#ffc078', sunPower: 4.7, skyPower: 2.15, glowPower: 0.7, horizon: '#dcd0b4', mistPower: 0.2 },
   ],
