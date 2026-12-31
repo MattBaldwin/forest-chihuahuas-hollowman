@@ -67,6 +67,8 @@ export type GuideDone = z.infer<typeof GuideDone>;
  * - `FIRE_LOW`: the camp fire is lit with `FIRE_LOW_SECONDS` of fuel or less left.
  * - `LIGHT_OFF_IN_DARK`: it has just got dark and the player's own light is off (#397: the
  *   flashlight starts off by day). Said once each time it gets dark, until the light goes on.
+ * - `OWN_PACK_OUT`: the player's own pack lies where they fell, not yet taken back (#397, the
+ *   supervisor's play of 9: the line said to search the crate while YOUR PACK was the marker).
  */
 export const GUIDE_STATES = [
   'FIRE_OUT',
@@ -74,6 +76,7 @@ export const GUIDE_STATES = [
   'FIRE_HEALS',
   'FIRE_LOW',
   'LIGHT_OFF_IN_DARK',
+  'OWN_PACK_OUT',
 ] as const;
 export type GuideState = (typeof GUIDE_STATES)[number];
 

@@ -34,7 +34,7 @@ import {
   nextLightHint,
 } from '../src/ui/guide/guide-model';
 import { FIRST_MINUTES_GUIDE, guideOn } from '../src/ui/guide/guide-switch';
-import { isAgain, offStepUse } from '../src/ui/guide/guide-model';
+import { isAgain, offStepUse, ownPackOut } from '../src/ui/guide/guide-model';
 
 const ME = 7;
 const steps = (): GuideStepDef[] =>
@@ -70,6 +70,7 @@ describe('the first minutes guide (#296, the playable build)', () => {
       'guide-step.fire-embers',
       'guide-step.fire-out-heals',
       'guide-step.fire-out',
+      'guide-step.own-pack',
       'guide-step.light-dark',
     ]);
     expect(checkGuideSteps(all)).toEqual([]);
@@ -621,5 +622,35 @@ describe('the line names the button shown (#397 blind review of 2ec8df25, must 5
       expect(stepText(s), s.id).not.toMatch(/press Use\b/);
       expect(stepText(s, true), s.id).not.toMatch(/press Use\b/);
     }
+  });
+});
+
+describe("their own pack out where they fell (#397, the supervisor's play of 9)", () => {
+  it('only their own pack counts', () => {
+    expect(ownPackOut({}, 'me')).toBe(false);
+    expect(ownPackOut({ 4: { ownerId: 'mate' } }, 'me')).toBe(false);
+    expect(ownPackOut({ 4: { ownerId: 'mate' }, 9: { ownerId: 'me' } }, 'me')).toBe(true);
+    expect(ownPackOut({ 9: { ownerId: 'me' } }, null)).toBe(false);
+  });
+
+  it('takes the line from the supply crate until the pack is taken; the fire comes first', () => {
+    const all = steps();
+    const day = withPhase(NO_PROGRESS, 'DAY', 1);
+    // Walked: the sequence is at the search step.
+    const walked = withPosition(withPosition(day, { x: 0, z: 0 }), { x: 6, z: 0 });
+    expect(String(currentStep(all, walked)!.id)).toBe('guide-step.search');
+    const out = withState(walked, 'OWN_PACK_OUT', true);
+    expect(String(currentStep(all, out)!.id)).toBe('guide-step.own-pack');
+    expect(stepText(currentStep(all, out)!)).toMatch(/where you fell.*Take/);
+    // Taken back: the sequence again.
+    expect(String(currentStep(all, withState(out, 'OWN_PACK_OUT', false))!.id)).toBe(
+      'guide-step.search',
+    );
+    // A dying fire matters more; the light's line waits behind it.
+    expect(String(currentStep(all, withState(out, 'FIRE_LOW', true))!.id)).toBe(
+      'guide-step.fire-low',
+    );
+    const dusk = withState(withPhase(out, 'DUSK', 1), 'LIGHT_OFF_IN_DARK', true);
+    expect(String(currentStep(all, dusk)!.id)).toBe('guide-step.own-pack');
   });
 });

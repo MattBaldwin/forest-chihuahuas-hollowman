@@ -43,6 +43,7 @@ import {
   withPack,
   withRecipeCounts,
   withState,
+  ownPackOut,
   type GuideProgress,
 } from './guide-model';
 import { hugWidth, lineCount } from './hug-words';
@@ -105,6 +106,11 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   useEffect(() => {
     if (clock) setProgress((p) => withPhase(p, clock.phase, clock.day));
   }, [clock]);
+  // Their own pack out where they fell (#397): the line is about it until it is taken back.
+  const packOut = useGameState((s) => ownPackOut(s.packs, s.localPlayerId));
+  useEffect(() => {
+    setProgress((p) => withState(p, 'OWN_PACK_OUT', packOut));
+  }, [packOut]);
   // The fire out (#393): it no longer keeps them off (nor heals, where it heals); the guide says so,
   // and how to relight: wood alone while its embers glow (#394), a torch once they are cold.
   const fire = useInteractionState((s) => s.campfire);

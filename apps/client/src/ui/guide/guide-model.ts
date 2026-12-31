@@ -494,3 +494,16 @@ export function shownAfter(
   if (!shown && step) return { now: fresh };
   return { now: shown };
 }
+
+/**
+ * Whether the player's own pack lies out in the world, not yet taken back (`OWN_PACK_OUT`, #397:
+ * the line spoke of the supply crate while YOUR PACK was the marker in view). A teammate's
+ * pack, shared or not, does not count.
+ */
+export function ownPackOut(
+  packs: Readonly<Record<string, { readonly ownerId: string }>>,
+  localPlayerId: string | null,
+): boolean {
+  if (localPlayerId === null) return false;
+  return Object.values(packs).some((p) => p.ownerId === localPlayerId);
+}
