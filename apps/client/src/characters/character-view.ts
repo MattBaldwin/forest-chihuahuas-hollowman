@@ -198,6 +198,8 @@ const PAUSE_AGAIN = 0.16;
 const PAUSED_JOLT = 0.5;
 /** Going over backwards, a body keeps this much of the last blow's own bend. */
 const JOLT_IN_A_FALL = 0.35;
+/** ... and of one that lands as it already goes. */
+const FELLED_JOLT = 0.6;
 /** Struck in a blow of its own, a body gives way by this much of what it would. */
 const STRIKING_GIVES = 0.7;
 /** ... and in the middle of a blow of its own that meets nobody, at this share. */
@@ -887,9 +889,10 @@ export class CharacterView {
     this.turnedBy = swing;
     this.clear?.struck(x, z);
     // (Its own weight is on the way into a blow: it is stopped by this one more than it is moved.)
-    const moves = this.swings?.playing === true ? STRIKING_GIVES : 1;
+    // (Word that they fall may come before the blow is seen to land: then the fall throws them.)
+    const moves = this.fallsBack ? FELLED_JOLT : this.swings?.playing === true ? STRIKING_GIVES : 1;
     this.jolt?.hit(x, z, strength * moves, swing);
-    this.step?.hit(x, z, Math.min(1, strength) * moves, swing);
+    if (!this.fallsBack) this.step?.hit(x, z, Math.min(1, strength) * moves, swing);
     this.plant?.hit();
     if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
@@ -1348,6 +1351,7 @@ export class CharacterView {
       phase < GONE_THROUGH && (phase >= DRAWN_BACK || (this.step?.active !== true && !this.ranIn)),
       !this.swings?.playing && this.dodge?.active !== true,
       phase < LOADED,
+      input.action === 'DEFEATED',
     );
     this.headPace?.update(real, !airborne && input.action !== 'DEFEATED', phase);
     this.clearance?.update(real);

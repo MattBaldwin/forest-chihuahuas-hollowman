@@ -32,6 +32,11 @@ export function swingFor(
   return find(content, move, step)?.move.motion;
 }
 
+/** Whether an announced attack can take a part off whoever it hits (#310): a bare hand's can not. */
+export function seversWith(content: ContentRegistry, move: string | undefined): boolean {
+  return find(content, move, 0)?.def.severs ?? true;
+}
+
 /**
  * The strike of someone else's announced attack, as the sim sweeps it (#310), so that it is drawn
  * onto what it is about to hit. Undefined when the event does not say how far it reaches.

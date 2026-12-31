@@ -114,6 +114,8 @@ export interface CombatPresenterOptions {
   feedback?: CombatFeedback;
   /** The swing to draw for `ATTACK_STARTED`'s `move` and `step` (#310), when content names one. */
   swingFor?: (move: string | undefined, step: number) => string | undefined;
+  /** Whether `ATTACK_STARTED`'s `move` can take a part off (#310). Absent: every one can. */
+  seversWith?: (move: string | undefined) => boolean;
   /** How that attack sweeps, to draw it onto what it is about to hit (`strikeFor`). */
   strikeFor?: (e: Announced) => Strike | undefined;
 }
@@ -701,8 +703,13 @@ export class CombatPresenter {
     }
   }
 
+  /** Whose last attack can take nothing off (`seversWith`). */
+  private readonly blunt = new Set<EntityId>();
+
   /** The local player's swings are drawn from prediction; everyone else's start here. */
   private attackStarted(e: Extract<SimEvent, { type: 'ATTACK_STARTED' }>): void {
+    if (this.options.seversWith?.(e.move) === false) this.blunt.add(e.entityId);
+    else this.blunt.delete(e.entityId);
     const character = this.options.fighter(e.entityId)?.character;
     if (!character) return;
     const local = e.entityId === this.options.localId();
@@ -741,6 +748,7 @@ export class CombatPresenter {
       damageType: e.damageType ?? 'PHYSICAL',
       blocked: e.blocked === true,
       lethal: e.health !== undefined && e.health <= 0,
+      severs: e.sourceId === null || !this.blunt.has(e.sourceId),
     };
     const t = resolveGoreTreatment(target.gore.rules, settings, event);
     const at = this.hitPoint(target, event.hitLocation, attacker);
@@ -1601,6 +1609,7 @@ export class CombatPresenter {
     this.trails.get(id)?.dispose();
     this.trails.delete(id);
     this.reeling.delete(id);
+    this.blunt.delete(id);
     this.caps.delete(id);
     for (let i = this.spurts.length - 1; i >= 0; i--) {
       if (this.spurts[i]!.id === id) this.spurts.splice(i, 1);

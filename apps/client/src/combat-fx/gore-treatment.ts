@@ -39,6 +39,8 @@ export type GoreEvent =
       readonly blocked: boolean;
       /** This hit took the target to zero health. */
       readonly lethal: boolean;
+      /** What struck can take a part off (a moveset's `severs`). Absent: it can. */
+      readonly severs?: boolean;
     }
   /** Health reached zero and the fighter went down (`ENTITY_DEFEATED`; downed rules are #42's). */
   | { readonly kind: 'DOWNED' }
@@ -111,6 +113,7 @@ function bodyFor(treatment: DeathTreatment): BodyTreatment {
 
 function severFor(rules: GoreRules, e: Extract<GoreEvent, { kind: 'HIT' }>): SeverablePart | null {
   if (!rules.allowDismemberment || e.blocked || e.damageType !== 'PHYSICAL') return null;
+  if (e.severs === false) return null;
   const fraction = e.healthMax > 0 ? e.damage / e.healthMax : 0;
   for (const rule of rules.sever ?? []) {
     if (rule.location !== e.hitLocation) continue;

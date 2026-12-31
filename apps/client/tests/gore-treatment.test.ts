@@ -137,6 +137,10 @@ describe('resolveGoreTreatment', () => {
     expect(t.sever).toBe('HEAD');
     expect(t.spray).toBeGreaterThan(20);
     expect(t.splat).toBeGreaterThan(0);
+    // The same with a bare hand takes nothing off, and still bleeds (#310).
+    const fist = resolveGoreTreatment(flesh, { reduceGore: false }, { ...killing, severs: false });
+    expect(fist.sever).toBeNull();
+    expect(fist.spray).toBeGreaterThan(0);
   });
 
   it('Reduce gore lowers gore for every entity: minimal blood, never dismember, fade', () => {

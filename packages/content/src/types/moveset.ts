@@ -99,6 +99,11 @@ const MovesetType = defineContentType(
     damageType: DamageType.default('PHYSICAL'),
     /** Radius of the striking part (fist, club head, blade), metres. */
     hitRadius: z.number().positive().max(1),
+    /**
+     * Whether such a blow can take a part off whoever it kills or maims (#310); how, the struck
+     * creature's gore profile says. Not a bare hand's: that takes an edge, claws or weight.
+     */
+    severs: z.boolean().default(true),
     light: AttackMove,
     heavy: AttackMove,
     /**

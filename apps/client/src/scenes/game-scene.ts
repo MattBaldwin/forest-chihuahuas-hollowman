@@ -47,7 +47,7 @@ import { attackStep } from '../net/attack-step';
 import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, runsIn, type AimTarget } from '../combat-fx/swing-aim';
-import { strikeFor, swingFor } from '../combat-fx/swing-for';
+import { seversWith, strikeFor, swingFor } from '../combat-fx/swing-for';
 import { warmUpStandIns } from './warm-up-bodies';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
@@ -975,6 +975,7 @@ export function createGameScene({
         overlayParent: renderer.domElement.parentElement,
         feedback: combatFeedbackFor(gameContent()),
         swingFor: (move, step) => swingFor(gameContent(), move, step),
+        seversWith: (move) => seversWith(gameContent(), move),
         strikeFor: (e) => strikeFor(gameContent(), e),
       });
       scene.add(combat.root);

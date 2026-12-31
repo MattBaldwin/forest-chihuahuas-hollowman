@@ -5,6 +5,7 @@ export default MovesetType.define({
   id: 'moveset.unarmed',
   damageType: 'PHYSICAL',
   hitRadius: 0.25,
+  severs: false,
   light: {
     windupMs: 150,
     activeMs: 100,
