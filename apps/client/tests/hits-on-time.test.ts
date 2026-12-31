@@ -8,7 +8,7 @@ import {
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
-import { createSim, initSim, Predictor } from '@fch/sim';
+import { createSim, initSim, Predictor, SYSTEMS } from '@fch/sim';
 import { testStaticWorld } from '@fch/sim/test-arena';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TickClock } from '../src/engine/tick-clock';
@@ -23,7 +23,7 @@ interface Play {
   /** What the player does at a time (ms). */
   does?: (ms: number) => Does;
   seconds?: number;
-  /** No frame is drawn for this long (ms), a second in. */
+  /** No frame is drawn for this long (ms), from `HITCH_AT` on. */
   hitch?: number;
   /** The network: one way late by up to this much more (ms), each message by chance. */
   jitter?: number;
@@ -36,6 +36,8 @@ interface Play {
   enemies?: number;
   /** As it was: the client does not hear that commands wait. */
   before?: boolean;
+  /** Only who sent what and when: nobody moves, fights or is predicted. For long runs. */
+  counts?: boolean;
 }
 
 const HITCH_AT = 6000;
@@ -51,7 +53,11 @@ async function play(p: Play) {
     schedule: (fn, delay) => void later.push({ at: now + delay, fn }),
     random: () => (turn = (turn * 16807) % 2147483647) / 2147483647,
   };
-  const sim = createSim({ seed: 's', mode: 'MULTIPLAYER', staticWorld: world });
+  const sim = createSim({
+    seed: 's',
+    mode: 'MULTIPLAYER',
+    ...(p.counts ? { systems: SYSTEMS.filter((s) => s.name === 'input') } : { staticWorld: world }),
+  });
   const entityId = sim.addPlayer('me', { displayName: 'Me' });
   const me = sim.getPlayerMotion('me')!;
   for (let i = 0; i < (p.enemies ?? 0); i++) {
@@ -98,7 +104,7 @@ async function play(p: Play) {
       : direct;
   const session = new GameSession(transport, { interpolationDelayMs: 100, now: () => now });
   await session.start();
-  session.enablePrediction((spawn) => new Predictor({ staticWorld: world }, spawn));
+  if (!p.counts) session.enablePrediction((spawn) => new Predictor({ staticWorld: world }, spawn));
   const ticks = new TickClock(1000 / TICK_MS);
 
   let seq = 0;
@@ -114,8 +120,9 @@ async function play(p: Play) {
   let starved = 0;
   let told = 0;
   let due = 0;
-  let corrections = 0;
-  let largest = 0;
+  /** How far each moved the player (m). */
+  const corrections: number[] = [];
+  let reconciled = 0;
   const end = (p.seconds ?? 11) * 1000;
   for (; now < end; now++) {
     for (let i = 0; i < later.length;) {
@@ -149,8 +156,9 @@ async function play(p: Play) {
     lastFrame = now;
     session.reconcilePending();
     const correction = session.prediction?.lastCorrection ?? 0;
-    if (now > 500 && correction > 0.001) corrections++;
-    if (now > 500) largest = Math.max(largest, correction);
+    if (now > 500 && correction > 0.001 && session.reconcileCount > reconciled)
+      corrections.push(correction);
+    reconciled = session.reconcileCount;
     const n = Math.min(ticks.advance(session.inputSeconds(dt)), 5);
     for (let i = 0; i < n; i++) {
       const { moveY = 0, attack = false } = p.does?.(now) ?? {};
@@ -177,7 +185,6 @@ async function play(p: Play) {
     starved,
     told,
     corrections,
-    largest,
     off: Math.abs(done.z - (session.prediction?.render(1, 1).transform.z ?? 0)),
   };
   session.stop();
@@ -219,8 +226,10 @@ describe('after a hitch of 300 ms', () => {
     expect(backAfter(after, 300)).toBeLessThanOrEqual(2500);
     // The authority was given and applied the same kind of thing, and the two agree at the end.
     expect(after.off).toBeLessThan(0.001);
-    expect(after.corrections).toBeLessThanOrEqual(before.corrections);
-    expect(after.largest).toBeLessThanOrEqual(before.largest + 1e-9);
+    expect(after.corrections.length).toBeLessThanOrEqual(before.corrections.length);
+    expect(Math.max(0, ...after.corrections)).toBeLessThanOrEqual(
+      Math.max(0, ...before.corrections) + 1e-9,
+    );
     expect(after.starved).toBeLessThanOrEqual(before.starved);
   });
 
@@ -229,8 +238,8 @@ describe('after a hitch of 300 ms', () => {
     const before = await play({ ...fight, before: true });
     const after = await play(fight);
     const usual = mean(answers(await play({ ...fight, hitch: 0 }), 9500, 13500));
-    // 170 ms as it should be; about 320 ms for good after the hitch (to the picture a press fell on).
-    expect(mean(answers(before, 9500, 13500)) - usual).toBeGreaterThan(130);
+    // 170 ms as it should be; 320 ms for good after the hitch.
+    expect(mean(answers(before, 9500, 13500)) - usual).toBe(150);
     expect(mean(answers(after, 9500, 13500))).toBe(usual);
   });
 
@@ -286,8 +295,15 @@ describe('a phone that draws slowly or unevenly, for two minutes', () => {
   const does = (ms: number) => ({ moveY: ms % 2000 < 1000 ? 1 : -1, ...taps(1500)(ms) });
   /** The same with it and without, from the same chance. */
   async function both(frame: () => Frame, chance = 1, seconds = 120) {
-    const now = await play({ does, frame: frame(), seconds, chance });
-    const before = await play({ does, frame: frame(), seconds, chance, before: true });
+    const now = await play({ does, frame: frame(), seconds, chance, counts: true });
+    const before = await play({
+      does,
+      frame: frame(),
+      seconds,
+      chance,
+      counts: true,
+      before: true,
+    });
     return { now, before };
   }
 
@@ -298,16 +314,23 @@ describe('a phone that draws slowly or unevenly, for two minutes', () => {
     expect(now.starved).toBe(before.starved);
   });
 
-  it.each<[string, () => Frame]>([
+  const uneven: [string, () => Frame][] = [
     ['one every 50 to 150 ms', () => (random) => between(50, 150, random())],
     ['one every 30 to 250 ms', () => (random) => between(30, 250, random())],
     ['a slow one every second or two', nowAndThen],
-  ])('%s: what it needs stays, as before', async (_, frame) => {
-    for (const chance of [1, 7, 99]) {
-      const { now, before } = await both(frame, chance);
-      expect(now.starved).toBeLessThanOrEqual(before.starved);
-      expect(now.corrections).toBeLessThanOrEqual(before.corrections);
-    }
+  ];
+  it.each(
+    uneven.flatMap(([name, frame]) => [1, 7, 99].map((chance) => [name, chance, frame] as const)),
+  )('%s (%i): what it needs stays, as before', async (_, chance, frame) => {
+    const { now, before } = await both(frame, chance);
+    expect(now.starved).toBeLessThanOrEqual(before.starved);
+  });
+
+  it.each(uneven)('%s: the player is put right no more often than before', async (_, frame) => {
+    const walk = { does, seconds: 40, chance: 7 };
+    const now = await play({ ...walk, frame: frame() });
+    const before = await play({ ...walk, frame: frame(), before: true });
+    expect(now.corrections.length).toBeLessThanOrEqual(before.corrections.length);
   });
 
   it('a hitch every 10 s is how it runs: let go once, and then what is ready stays', async () => {
@@ -340,7 +363,7 @@ describe('a network that delivers unevenly', () => {
     const before = await play({ ...link, before: true });
     const after = await play(link);
     expect(after.starved).toBeLessThanOrEqual(before.starved);
-    expect(after.corrections).toBeLessThanOrEqual(before.corrections);
+    expect(after.corrections.length).toBeLessThanOrEqual(before.corrections.length);
   });
 
   it.each([50, 100])('by up to %i ms, and a hitch: no tick starved for it', async (jitter) => {
@@ -351,6 +374,6 @@ describe('a network that delivers unevenly', () => {
     // (With as much as 100 ms, one more ready is no more than it can use.)
     expect(wait(after)).toBeLessThan(jitter < 100 ? wait(before) - 0.9 : wait(before) + 0.01);
     expect(after.starved).toBeLessThanOrEqual(before.starved);
-    expect(after.corrections).toBeLessThanOrEqual(before.corrections);
+    expect(after.corrections.length).toBeLessThanOrEqual(before.corrections.length);
   });
 });

@@ -19,6 +19,8 @@ import type { SegmentGrid } from './segments';
 export const CLEARING_MARGIN = 4;
 /** Extra gap between a trail's clear width and any collider. */
 export const TRAIL_MARGIN = 0.6;
+/** Cover bigger than this (metres across) is kept out of sight lanes, like rocks that block. */
+export const LANE_COVER_SIZE = 1;
 /** Stands of one species: noise features about this far apart. */
 const STAND_SCALE = 70;
 /** Spacing varies by up to this fraction (glades and thickets). */
@@ -46,6 +48,9 @@ export interface ScatterContext {
   extent: number;
   /** Dark places, filled with their own close-grown trees instead of the zone's mix. */
   thickets?: readonly Thicket[];
+  /** Sight lanes from the trails towards sites (#442): no trunk stands in one. */
+  lanes?: SegmentGrid;
+  laneHalfWidth?: number;
 }
 
 /** Whether `(x, z)` is inside a site's footprint (plus `pad`). */
@@ -184,6 +189,7 @@ export function scatterTrees(
     const radius = (o.def.trunkRadius * height) / mid;
     const yaw = pick.float(0, DET_TAU);
     if (ctx.trails.distance(x, z) < ctx.trailHalfWidth + TRAIL_MARGIN + radius) return;
+    if (ctx.lanes && ctx.lanes.distance(x, z) < (ctx.laneHalfWidth ?? 0) + radius) return;
     if (len2(x, z) < clearing + radius) return;
     out.s.push(o.index);
     out.x.push(x);
@@ -287,6 +293,14 @@ export function scatterCover(
       const half = size / 2;
       if (ctx.trails.distance(x, z) < ctx.trailHalfWidth + TRAIL_MARGIN + half) continue;
       if (inSite(ctx.sites, x, z, half)) continue;
+      // Nothing that blocks the way or the view stands in a sight lane (#442).
+      if (
+        ctx.lanes &&
+        (o.def.blocker || size > LANE_COVER_SIZE) &&
+        ctx.lanes.distance(x, z) < (ctx.laneHalfWidth ?? 0) + half
+      ) {
+        continue;
+      }
       const y = footHeight(q, x, z, half * 0.5);
       out.k.push(o.index);
       out.x.push(x);

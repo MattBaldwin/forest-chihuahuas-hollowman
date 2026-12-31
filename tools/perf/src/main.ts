@@ -12,7 +12,7 @@
  * Options:
  *   --skip-build       reuse apps/client/dist-perf
  *   --skip-render      Node measurements only
- *   --no-path          skip the 60 s benchmark path
+ *   --no-path          skip the 60 s benchmark path (both runs: software, and phone's GPU name)
  *   --levels=LOW,HIGH  presets to render (default: all)
  *   --write-baseline   write baseline.json from this run
  *   --record-debt      add every over-budget measurement to known-debt.json (use only with the
@@ -37,6 +37,7 @@ import {
 } from './budget-check';
 import { issueFor } from './debt-issues';
 import { runRenderBench, startPreview, type RenderBenchResult } from './render-bench';
+import { PHONE_RUN, SOFTWARE_RUN, uploadRows } from './upload-rows';
 import { runNetBench, type NetBenchResult } from './net-bench';
 import { runSimBench, type SimBenchResult } from './sim-bench';
 
@@ -134,65 +135,7 @@ export function renderMeasurements(render: RenderBenchResult): Measurement[] {
       }
     }
   }
-  // Uploads on the path (#412), per frame: most of them recur every frame, so totals would grow
-  // with the frame rate.
-  const uploads = render.path?.uploads;
-  if (uploads) {
-    const limit = GLOBAL_BUDGETS.pathUploads;
-    const over = `over ${uploads.frames} frames of the flight`;
-    out.push(
-      {
-        id: 'path.uploads.callsMean',
-        label: `Path uploads: calls per frame, mean ${over}`,
-        value: uploads.calls.mean,
-        budget: limit.callsMean,
-        unit: 'count',
-      },
-      {
-        id: 'path.uploads.callsWorst',
-        label: 'Path uploads: calls in the worst frame',
-        value: uploads.calls.worst,
-        budget: limit.callsWorst,
-        unit: 'count',
-      },
-      {
-        id: 'path.uploads.bytesMean',
-        label: `Path uploads: bytes per frame, mean ${over}`,
-        value: uploads.bytes.mean,
-        budget: limit.bytesMean,
-        unit: 'bytes',
-      },
-      {
-        id: 'path.uploads.bytesWorst',
-        label: 'Path uploads: bytes in the worst frame',
-        value: uploads.bytes.worst,
-        budget: limit.bytesWorst,
-        unit: 'bytes',
-      },
-    );
-  }
-  // The circle round the camp: every step comes on much that is new, so its mean says little beside
-  // the flight's, but a frame there may upload no more than any other.
-  const atCamp = render.path?.uploadsAtCamp;
-  if (atCamp) {
-    const limit = GLOBAL_BUDGETS.pathUploads;
-    out.push(
-      {
-        id: 'path.uploadsAtCamp.callsWorst',
-        label: `Uploads round the camp: calls in the worst of ${atCamp.frames} frames`,
-        value: atCamp.calls.worst,
-        budget: limit.callsWorst,
-        unit: 'count',
-      },
-      {
-        id: 'path.uploadsAtCamp.bytesWorst',
-        label: `Uploads round the camp: bytes in the worst of ${atCamp.frames} frames`,
-        value: atCamp.bytes.worst,
-        budget: limit.bytesWorst,
-        unit: 'bytes',
-      },
-    );
-  }
+  out.push(...uploadRows(render.path, SOFTWARE_RUN), ...uploadRows(render.pathPhone, PHONE_RUN));
   out.push({
     id: 'load.firstPlayableBytes',
     label: 'First-playable bytes (gzipped JS + assets)',
@@ -304,6 +247,8 @@ async function main(): Promise<void> {
   writeJson(join(outDir, 'results.json'), { sim, simCreatures, net, netOrbit, render, results });
   writeFileSync(join(outDir, 'report.md'), `${report}\n`);
   if (render?.path) writeJson(join(outDir, 'bench-path.json'), cpuSideOnly(render.path));
+  if (render?.pathPhone)
+    writeJson(join(outDir, 'bench-path-phone.json'), cpuSideOnly(render.pathPhone));
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Performance budgets\n\n${report}\n`);
   }

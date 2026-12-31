@@ -220,7 +220,7 @@ describe('crafting (#307)', () => {
   });
 
   it('learns at the end of the tick the pack changed, and a pause right after keeps it (#307)', () => {
-    // In play: Matt picks something up and opens the pack at once, which pauses a single-player
+    // In play: a player picks something up and opens the pack at once, which pauses a single-player
     // game. The regular look runs every 5th tick; the pack changing makes it run at that tick's end.
     const { sim, ticks } = setup();
     ticks(1); // tick 1: the next tick (2) is not one of the regular looks

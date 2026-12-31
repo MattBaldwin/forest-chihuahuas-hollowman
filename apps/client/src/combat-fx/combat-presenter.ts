@@ -100,7 +100,7 @@ export interface CombatPresenterOptions {
   fighter(id: EntityId): PresentedFighter | null;
   /** Play a sound (content id) at a place in the world, now. */
   sound?: (id: string, at: Vector3, gain: number) => void;
-  /** Everyone drawn as a fighter (for their weapons' smears). */
+  /** Everyone drawn as a fighter: whoever of them is down is shown so, told of it or not. */
   fighterIds?: () => Iterable<EntityId>;
   /** The local player's entity. */
   localId(): EntityId | undefined;
@@ -136,6 +136,8 @@ export type CombatFeedback = Omit<CombatFeedbackDef, 'id'>;
 const FLAT_HEIGHT = DEFAULT_COMBAT.flatHeightFraction * PLAYER_HEIGHT;
 const FADE_DELAY = 0.5;
 const FADE_SECONDS = 1.1;
+/** One seen standing is given this long (s) for the word of the blow that put it down. */
+const WORD_COMES = 0.5;
 /**
  * How far a faded body fades (#296 round 12 review: at 0.22 a downed teammate read as a head and a
  * faint outline, and nobody saves what they cannot see). A body that can still be revived stays
@@ -223,6 +225,8 @@ interface BodyState {
   t: number;
   /** Its pool, until that shows; -1 without one. */
   pool: number;
+  /** Taken from its state, over already: no blow was seen to put it down. */
+  found?: boolean;
 }
 
 interface Spurt {
@@ -964,10 +968,40 @@ export class CombatPresenter {
     }
   }
 
+  /** How long each fighter seen standing has been down since without a word of it (s). */
+  private readonly stood = new Map<EntityId, number>();
+
+  /**
+   * Whoever is down is shown so by their own rules, whether or not the word of it came while they
+   * were drawn (#326): it may have come before their figure did (still loading, a late join, back in
+   * range). Then it is over already: no fall, no new pool.
+   */
+  private findDowned(dt: number): void {
+    const ids = this.options.fighterIds?.();
+    if (!ids) return;
+    for (const id of ids) {
+      const fighter = this.options.fighter(id);
+      if (!fighter?.character) continue;
+      if (!fighter.defeated) {
+        this.stood.set(id, 0);
+        continue;
+      }
+      if (this.bodies.has(id)) continue;
+      const waited = (this.stood.get(id) ?? Infinity) + dt;
+      this.stood.set(id, waited);
+      if (waited < WORD_COMES) continue;
+      const { rules } = fighter.gore;
+      const { body } = resolveGoreTreatment(rules, this.options.settings(), { kind: 'DOWNED' });
+      this.bodies.set(id, { treatment: body, t: FADE_DELAY + FADE_SECONDS, pool: -1, found: true });
+    }
+  }
+
   /** A fighter went down (or died): its body treatment, by its rules. */
   private down(id: EntityId, event: GoreEvent): void {
     const fighter = this.options.fighter(id);
     if (!fighter) return;
+    // (The word of it comes after all: they lie there already.)
+    if (this.bodies.get(id)?.found && fighter.defeated) return;
     const t = resolveGoreTreatment(fighter.gore.rules, this.options.settings(), event);
     const body: BodyState = { treatment: t.body, t: 0, pool: -1 };
     this.bodies.set(id, body);
@@ -1571,6 +1605,7 @@ export class CombatPresenter {
   }
 
   private updateBodies(dt: number): void {
+    this.findDowned(dt);
     for (const [id, body] of this.bodies) {
       const fighter = this.options.fighter(id);
       if (!fighter?.character) {
@@ -1619,6 +1654,7 @@ export class CombatPresenter {
   /** Forget an entity whose view went away. */
   forget(id: EntityId): void {
     this.bodies.delete(id);
+    this.stood.delete(id);
     this.bled.delete(id);
     this.trails.get(id)?.dispose();
     this.trails.delete(id);

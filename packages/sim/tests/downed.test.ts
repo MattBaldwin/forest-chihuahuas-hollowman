@@ -135,6 +135,33 @@ function party(
   };
 }
 
+/** `id` puts on `itemId` from their inventory, into `slot`. */
+function wear(p: Party, id: string, itemId: string, slot: string): void {
+  const stack = p.sim.getInventory(id)!.slots.find((s) => s?.itemId === itemId)!;
+  expect(
+    p.sim.handleIntent(id, { type: 'EQUIP', itemInstanceId: stack.instanceId, slot } as never),
+  ).toEqual({ ok: true });
+}
+
+/** `id` walks up to pack `packId` and takes it. */
+function takePack(p: Party, id: string, packId: number): void {
+  const pack = p.sim.getPacks().find((k) => k.packId === packId)!;
+  p.place(id, pack.x, pack.z + 1.2);
+  p.step();
+  expect(
+    p.sim.handleIntent(id, { type: 'BEGIN_INTERACTION', target: { kind: 'PACK', id: packId } }),
+  ).toEqual({ ok: true });
+  p.run(SERVER_TICK_HZ * 2);
+}
+
+/** What `id` carries, item by item. */
+function carried(p: Party, id: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of p.sim.getInventory(id)!.slots)
+    if (s) out[s.itemId] = (out[s.itemId] ?? 0) + s.count;
+  return out;
+}
+
 const downedOf = (p: Party, id: string) => p.sim.snapshot().entities[p.eid[id]!]?.player?.downed;
 
 describe('the downed rules switch (#42)', () => {
@@ -490,6 +517,95 @@ describe('packs (#42)', () => {
       pack: null,
       by: p.eid.b,
     });
+  });
+
+  it('taken back by its owner, what they wore goes back on where it was', () => {
+    const p = party(['a', 'b']);
+    p.place('a', 20, -15);
+    p.step();
+    for (const item of ['item.stick', 'item.torch', 'item.camp-jacket', 'item.lucky-acorn'])
+      p.sim.giveItem('a', item, 1);
+    p.sim.giveItem('a', 'item.wood', 3);
+    wear(p, 'a', 'item.stick', 'MAIN_HAND');
+    wear(p, 'a', 'item.torch', 'OFF_HAND');
+    wear(p, 'a', 'item.camp-jacket', 'BODY');
+    // The second trinket place, so it is not just the first that fits.
+    wear(p, 'a', 'item.lucky-acorn', 'TRINKET_2');
+    p.knockDown('a');
+    p.run(ticks(RULES.bleedOutSeconds) + 1);
+    const pack = p.sim.getPacks()[0]!;
+    expect(pack.worn).toEqual(
+      expect.arrayContaining([
+        { slot: 'MAIN_HAND', itemId: 'item.stick' },
+        { slot: 'OFF_HAND', itemId: 'item.torch' },
+        { slot: 'BODY', itemId: 'item.camp-jacket' },
+        { slot: 'TRINKET_2', itemId: 'item.lucky-acorn' },
+      ]),
+    );
+    expect(pack.worn).toHaveLength(4);
+    const before = p.events.length;
+    takePack(p, 'a', pack.packId);
+    const eq = p.sim.getEquipment('a')!;
+    expect(eq.MAIN_HAND?.itemId).toBe('item.stick');
+    expect(eq.OFF_HAND?.itemId).toBe('item.torch');
+    expect(eq.BODY?.itemId).toBe('item.camp-jacket');
+    expect(eq.TRINKET_2?.itemId).toBe('item.lucky-acorn');
+    expect(eq.TRINKET_1).toBeNull();
+    // Only what was carried is in the inventory, and the stats know what they wear.
+    expect(carried(p, 'a')).toEqual({ 'item.wood': 3 });
+    const put = ofType(p.events.slice(before), 'EQUIPMENT_CHANGED');
+    expect(put.map((e) => e.reason)).toEqual(['EQUIPPED']);
+    expect(p.sim.getPacks()).toEqual([]);
+  });
+
+  it('a piece whose place is taken again stays in the inventory; the new one stays on', () => {
+    const p = party(['a', 'b']);
+    p.sim.giveItem('a', 'item.stick', 1);
+    p.sim.giveItem('a', 'item.camp-jacket', 1);
+    wear(p, 'a', 'item.stick', 'MAIN_HAND');
+    wear(p, 'a', 'item.camp-jacket', 'BODY');
+    p.knockDown('a');
+    p.run(ticks(RULES.bleedOutSeconds) + 1);
+    const pack = p.sim.getPacks()[0]!;
+    // Back at camp they took up a rock before going back for their pack.
+    p.sim.giveItem('a', 'item.rock', 1);
+    wear(p, 'a', 'item.rock', 'MAIN_HAND');
+    takePack(p, 'a', pack.packId);
+    const eq = p.sim.getEquipment('a')!;
+    expect(eq.MAIN_HAND?.itemId).toBe('item.rock');
+    expect(eq.BODY?.itemId).toBe('item.camp-jacket');
+    expect(carried(p, 'a')).toEqual({ 'item.stick': 1 });
+  });
+
+  it('a two-handed piece goes back on only with the off hand free', () => {
+    const p = party(['a', 'b']);
+    p.sim.giveItem('a', 'item.splitting-maul', 1);
+    wear(p, 'a', 'item.splitting-maul', 'MAIN_HAND');
+    p.knockDown('a');
+    p.run(ticks(RULES.bleedOutSeconds) + 1);
+    const pack = p.sim.getPacks()[0]!;
+    p.sim.giveItem('a', 'item.torch', 1);
+    wear(p, 'a', 'item.torch', 'OFF_HAND');
+    takePack(p, 'a', pack.packId);
+    const eq = p.sim.getEquipment('a')!;
+    // Its own place was empty, but putting it on would have taken the torch off.
+    expect(eq.MAIN_HAND).toBeNull();
+    expect(eq.OFF_HAND?.itemId).toBe('item.torch');
+    expect(carried(p, 'a')).toEqual({ 'item.splitting-maul': 1 });
+  });
+
+  it('a teammate who takes a shared pack wears none of it: all of it goes in their inventory', () => {
+    const p = party(['a', 'b'], { startPhase: 'NIGHT' });
+    p.sim.giveItem('a', 'item.camp-jacket', 1);
+    wear(p, 'a', 'item.camp-jacket', 'BODY');
+    p.knockDown('a');
+    p.run(ticks(RULES.bleedOutSeconds) + 1);
+    const pack = p.sim.getPacks()[0]!;
+    while (p.sim.phase !== 'DAWN') p.sim.tickOnce();
+    p.events.push(...p.sim.events.drain());
+    takePack(p, 'b', pack.packId);
+    expect(p.sim.getEquipment('b')!.BODY).toBeNull();
+    expect(carried(p, 'b')).toEqual({ 'item.camp-jacket': 1 });
   });
 
   it('dying again leaves a second pack; the first stays; an arrival is told of both', () => {

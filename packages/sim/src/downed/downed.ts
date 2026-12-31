@@ -4,6 +4,7 @@ import {
   type DownedState,
   type ItemCount,
   type PackState,
+  type WornPiece,
   type RespawnReason,
   type SimEvent,
 } from '@fch/protocol';
@@ -100,6 +101,8 @@ function merge(lists: readonly ItemCount[][]): ItemCount[] {
  * - Bled out, they respawn at camp at once. Their equipped gear and carried items stay where they
  *   fell, in one pack (`loss: DROPPED`), less whatever the respawn kit gives back, so taking the
  *   pack back never doubles it. Only they may take it until the next dawn, then teammates too.
+ *   Taking back their own, what they wore goes back on where it was, when that slot is empty and
+ *   it fits; the rest goes in their inventory.
  * - When every connected player is down at once (multiplayer), the clock runs on to dawn, and
  *   everyone down respawns at camp with the same loss.
  * - Alone (single player) nobody can revive: after `aloneBleedOutSeconds` they respawn at camp
@@ -162,6 +165,15 @@ export function createDownedRules(deps: DownedDeps): DownedRules {
       return keep > 0 ? [{ itemId, count: keep }] : [];
     });
     if (items.length === 0 || rules.loss === 'LOST') return null;
+    // Where each piece in the pack was worn (what the respawn kit gave back is not in it).
+    const left = new Map(items.map((i) => [i.itemId, i.count]));
+    const wornPieces: WornPiece[] = [];
+    for (const w of worn) {
+      const have = left.get(w.itemId) ?? 0;
+      if (have < w.count) continue;
+      left.set(w.itemId, have - w.count);
+      wornPieces.push({ slot: w.slot, itemId: w.itemId });
+    }
     const at = packSpot(
       {
         x: Transform.x[eid] as number,
@@ -188,6 +200,7 @@ export function createDownedRules(deps: DownedDeps): DownedRules {
       z: at.z,
       shared: false,
       items,
+      ...(wornPieces.length > 0 ? { worn: wornPieces } : {}),
     };
     packs.set(packId, pack);
     events.emit({
@@ -331,8 +344,22 @@ export function createDownedRules(deps: DownedDeps): DownedRules {
     complete(eid, id) {
       const pack = packs.get(id);
       if (!pack) return;
+      // Taken back by its owner, what they wore goes back on where it was (when that slot is
+      // still empty and it fits): in first, so it finds room, then on.
+      const worn = pack.ownerId === playerId(eid) ? (pack.worn ?? []) : [];
+      let rest = pack.items;
+      if (worn.length > 0) {
+        const first = merge([worn.map((w) => ({ itemId: w.itemId, count: 1 }))]);
+        inventory.grant(eid, first);
+        equipment.wearBack(eid, worn);
+        const out = new Map(first.map((i) => [i.itemId, i.count]));
+        rest = pack.items.flatMap(({ itemId, count }) => {
+          const keep = count - (out.get(itemId) ?? 0);
+          return keep > 0 ? [{ itemId, count: keep }] : [];
+        });
+      }
       // Whatever does not fit lands at their feet as loose items.
-      inventory.grant(eid, pack.items);
+      inventory.grant(eid, rest);
       removePack(id, eid);
     },
   };
@@ -414,5 +441,9 @@ export function packSpot(
 }
 
 function copyPack(pack: PackState): PackState {
-  return { ...pack, items: pack.items.map((i) => ({ ...i })) };
+  return {
+    ...pack,
+    items: pack.items.map((i) => ({ ...i })),
+    ...(pack.worn ? { worn: pack.worn.map((w) => ({ ...w })) } : {}),
+  };
 }

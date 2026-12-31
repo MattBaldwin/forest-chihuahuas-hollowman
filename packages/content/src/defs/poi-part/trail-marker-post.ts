@@ -4,7 +4,7 @@ import PoiPartType from '../../types/poi-part';
 export default PoiPartType.define({
   id: 'poi-part.trail-marker-post',
   name: 'Trail Marker Post',
-  groups: ['rotted-picnic-site', 'trail-shelter'],
+  groups: ['rotted-picnic-site', 'trail-shelter', 'trail-sign'],
   slot: 'BELONGINGS',
   placeholder: [
     {
