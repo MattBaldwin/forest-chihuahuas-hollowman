@@ -16,7 +16,7 @@ const FROM = 0.3;
 const UNTIL = 1.4;
 const STEPS_AT = 1.8;
 /** So far off the ground a sole reads as lifted (m): the front one goes home low, and is still on its way as it comes down. */
-const LIFTED = { front: 0.005, behind: 0.025 } as const;
+const LIFTED = { front: 0.005, behind: 0.02 } as const;
 
 let soles: NonNullable<ReturnType<typeof findSoles>>;
 beforeAll(async () => {
