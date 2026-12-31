@@ -165,6 +165,15 @@ describe('the three forms (#397)', () => {
       if (f.kind !== 'pin') return;
       expect(['right', 'left']).toContain(f.spot);
       expect(f.disc.y).toBe(f.dot.y);
+      // A label too wide to go outward (26 upright): beside all the same, the label under it.
+      const wide = chooseForm(
+        input(p, at, { cards: [...hud(p).cards, over], label: { w: 150, h: 22 } }),
+      );
+      expect(wide.kind).toBe('pin');
+      if (wide.kind === 'pin') {
+        expect(['right', 'left']).toContain(wide.spot);
+        expect(wide.disc.y).toBe(wide.dot.y);
+      }
       // The label outward of the disc, level with it.
       const outward = f.spot === 'right' ? f.label.left >= f.disc.x : f.label.right <= f.disc.x;
       expect(outward).toBe(true);

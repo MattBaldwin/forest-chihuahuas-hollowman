@@ -178,6 +178,18 @@ export function pinForm(i: FormInput): Extract<Form, { kind: 'pin' }> | null {
       label: { left, right: left + i.label.w, top: mid, bottom: mid + i.label.h },
     });
   }
+  // Beside, the label under the disc (#397, 26 upright: no room for it outward on a narrow
+  // phone): the disc still level with its dot, never hanging under it.
+  for (const dir of [1, -1] as const) {
+    const disc = { x: dot.x + dir * along, y: dot.y };
+    tries.push({
+      kind: 'pin',
+      spot: dir > 0 ? 'right' : 'left',
+      disc,
+      dot,
+      label: labelAt(i, disc.x, disc.y + r + LABEL_GAP),
+    });
+  }
   // Below: the dot just under the thing's foot, the disc under it, the label under the disc.
   const under = { x: i.foot.x, y: i.foot.y + DOT_GAP };
   for (const stem of [28, STEM_MAX]) {
