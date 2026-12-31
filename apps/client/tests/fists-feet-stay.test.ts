@@ -28,10 +28,16 @@ interface Boot {
   tips: number;
 }
 
-async function play(frame: (typeof BODY_FRAMES)[number], scene: { ahead: number; taps: number[] }) {
+interface Scene {
+  ahead: number;
+  taps: number[];
+  weapon?: string;
+}
+
+async function play(frame: (typeof BODY_FRAMES)[number], scene: Scene) {
   const stage = await fightStage({
     fps: FPS,
-    weapon: null,
+    weapon: scene.weapon ?? null,
     foes: [{ ahead: scene.ahead, right: 0 }],
     health: 1000,
     appearance: { ...DEFAULT_APPEARANCE, bodyFrame: frame },
@@ -100,4 +106,13 @@ describe.each(BODY_FRAMES)('the boots of a %s body with bare fists', (frame) => 
       if (side === 'L') expect(steps, 'the front one steps').toBeGreaterThan(0);
     }
   });
+});
+
+// The last blow of a stick's chain comes with a stamp: the boot hung 24 cm up beside the other knee.
+it.each(BODY_FRAMES)('a %s body with a stick stamps low', async (frame) => {
+  const scene = { ahead: 1.3, taps: [0.4, 0.72, 1.05], weapon: 'item.stick' };
+  const pictures = await play(frame, scene);
+  for (const [i, side] of SIDES.entries())
+    for (const [n, boots] of pictures.entries())
+      expect(boots[i]!.high, `picture ${n}, ${side}: up (m)`).toBeLessThan(0.17);
 });

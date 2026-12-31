@@ -415,8 +415,8 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
   overhead: {
     comes: 0,
     foot: 1,
-    lifts: 0.2,
-    gathers: 0.75,
+    lifts: 0.12,
+    gathers: 0.5,
     shortens: 0.07,
     strides: 0.1,
     bent: 0.9,
