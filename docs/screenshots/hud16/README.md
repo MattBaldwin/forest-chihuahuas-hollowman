@@ -4,18 +4,21 @@
 
 ## The supervisor's 22:20Z decisions and 21:31Z / 22:46Z answers: the fire in a fight, down alone or with a team, the disc below its thing, the name past REVIVE's reach
 
-**Heads.** Code is at `31c45644`. The machine was loaded and walks overshot, so a scene was shot again only where its code changed or its frame came out wrong. Each frame below is named with the head it was shot on (DPR 3, held clock, the counter off). The code between the heads only moves a marker or its label where it would overlap a card or a control: `a962d52d` (the backpack/MENU row is a control), `a2cb4dac` (a label that cannot keep clear gives way) and `31c45644` (that check uses the label's drawn box). Every frame left on an older head was checked: none has a marker on or near a card or that row, so none can differ.
+**Heads.** Code is at `2e5cbf8c`. The machine was loaded and walks overshot, so a scene was shot again only where its code changed or its frame came out wrong. Each frame below is named with the head it was shot on (DPR 3, held clock, the counter off). The code between the heads only moves a marker or its label where it would overlap a card or a control or run off the screen (`a962d52d`, `a2cb4dac`, `31c45644`, `e31118b1`, `2e5cbf8c`), sets the woke card low sideways (`16f62a50`), and adds the own-pack guide line (`729bb979`, shown only while the player's own pack is out, which no frame below on an older head has). Every frame left on an older head was checked: none has an edge label, or a marker on or near a card or that row, so none can differ.
 
-- **`31c45644`** (build b16, final): `10-fight-attack` both ways, `12-edge-marker-*`, `16-guide-equip-upright`, `18-guide-stick-back-upright`, `20` both ways, `27-*` (all four), and `06-fire-out-cold-sideways`.
+- **`2e5cbf8c`** (build b18, final): `07` and `08` both ways (`08` sideways shows the woke card low), `10-fight-attack` both ways, `12-edge-marker-*`, `20` both ways, `27-*` (all four).
+- **`31c45644`** (b16): `16-guide-equip-upright`, `18-guide-stick-back-upright` and `06-fire-out-cold-sideways`.
 - **`a2cb4dac`** (b15): `05` both ways, `06-fire-out-cold-upright`, `11-pack-take-approach` both ways, `11-pack-take-sideways`, `21` both ways, `26` both ways.
 - **`a962d52d`** (b14): `25-*` (all six) and `11-pack-take-upright`.
-- **`5a56692d`** (b13): `01`, `02`, `07`, `08`, `10-fight-attack-clear`, `14-night-guide`, `15-fight-by-fire` and `24` (all both ways), plus `06-fire-out-embers-upright`, `17-guide-fiber-upright`, `17-guide-fiber-arrived-upright`, `19-guide-stick-edge-upright` and the four `22-*`.
+- **`5a56692d`** (b13): `01`, `02`, `10-fight-attack-clear`, `14-night-guide`, `15-fight-by-fire` and `24` (all both ways), plus `06-fire-out-embers-upright`, `17-guide-fiber-upright`, `17-guide-fiber-arrived-upright` and `19-guide-stick-edge-upright`.
 
 **Not in this set, sideways: `16`, `18`, `19`, `17-guide-fiber` and `06-fire-out-embers`.** The script that walks the guide's steps does not reach them sideways. It shoots too late, after the guide has moved on to the night line, in three runs. The embers line (2 s of fuel) never came up sideways in two runs. The upright frames show the same steps; their placement sideways is covered by `marker-in-view-pinned.test.ts` and `edge-disc-never-on-control.test.ts`. **`23-longest-stem` is retired:** no stem longer than about 200 px came up in two runs of its search, and `26-thing-under-top-cards-sideways` shows that one.
 
 **`15-fight-fire-behind` is retired** and its old frames are removed: they showed the old rule. The scene waited for FEED in a fight with a fire burning well. Under decision 1, Use rests then, so FEED never comes (the script waited until the player was killed). The fire in a fight is now shown by the six `25-*` frames, in its three states.
 
 **`04-fire-tag-feed-armed` is retired** and its old frames are removed (an older look and an older guide). The guide teaches feeding the fire only after its earlier steps, which that scene (standing at the fire) never reaches. The fire is shown by `05` (dying), `06` (out) and `25-*` (FEED armed, in a fight).
+
+**`22-camp-fire-armed` is retired** (all four) and its frames are removed. Nothing in them was armed any more: since decision 1 Use rests by a fire that burns well, so there was no ring, no FEED and no tag, and the fire hung off the corner. Being armed by the fire is shown by `25-fight-fire-dying-*` (FEED lit beside ATTACK) and the fire's own states by `05` and `06`.
 
 **12-bottom** is not in the set. Since #397 rule 1, a thing behind the camera takes the side edge its arrow points out of, so no marker reaches the bottom edge. The 12-bottom script found none in two runs, and the earlier set had no such frame either.
 
@@ -34,7 +37,7 @@
 - **The disc below its thing** (rule 7). When the label would be lost under a top card, the disc goes below the thing and its stem rises to it. Never under a control; where both ways are blocked, the label gives way. In `26-thing-under-top-cards-*`, the supply crate on the horizon is under the guide card:
   - Upright, the disc sits just below the crate.
   - Sideways, it sits below LIGHT's row (the stem is long, about 200 px, as the rule asks).
-  - `marker-in-view-pinned.test.ts` sweeps it. Upright, no label is lost now, even with the woke card. Sideways: at most 6%, and 25% with the woke card up (a proposal is below).
+  - `marker-in-view-pinned.test.ts` sweeps it. Upright, no label is lost now, even with the woke card. Sideways: at most 6%, and 10% with the woke card up (now low; it was 25% across the top).
 - **A downed teammate's name**: no tag on the body while in REVIVE's reach (1.85 m). Past it, the rescue marker names them:
   - on the ground ring (1.85–3 m, over the lying body);
   - above the disc (stem form);
@@ -44,10 +47,14 @@
   - Frames: `27-downed-named-far-edge-*` and `27-downed-named-far-inview-*`.
 - **No marker under the backpack/MENU row** (`a962d52d`). That row was counted among the cards, which may give way when nothing else is clear. It is now a control for the marker layer.
 - **A label that cannot keep clear gives way** (`a2cb4dac`, `31c45644`). The disc first tries spots where its label keeps clear too. Next it tries spots where only the disc does, before any card gives way. Where the label still lies on a card or a control, it is hidden; the disc and its arrow stay, and the top row names a teammate. Tested in `edge-disc-never-on-control.test.ts` and `downed-marker-forms.test.ts` (a named teammate swept all round at 18 m on an iPhone 13 sideways, with its real cards and buttons; the label landed on a button at one bearing on `a2cb4dac`). In `10-fight-attack-sideways` and `20-*-sideways`, the teen's disc sits low by BLOCK and DODGE with its label hidden.
-- **Open: a teammate behind and to the right, sideways (`27-downed-named-far-edge-sideways`).** The right edge has no room for the 44 px disc between the MENU row (bottom 138 px) and the buttons (top 168 px). The cards give way, and the clock card is drawn over the disc: only its arrow tip shows. The top row still names her, with the distance. Two ways out, for the supervisor: draw a disc that has to sit on a card above that card, or give the top row its own direction arrow.
+- **The edge of the free picture** (`e31118b1`, the supervisor's decision on 27 sideways). A disc never sits on or under a card. When no spot on the screen's edge is clear, even with the room round the buttons given way, the disc sits inside the column of cards and buttons on that side (left of the backpack button, sideways), at the height nearest its true direction; its arrow still points out of that side. The same on the left. Tested in `downed-marker-forms.test.ts` with the boxes measured on the old 27 frame: a named teammate swept all round at 18 m; on the old code the disc lay on a card at some bearings. Frame: `27-downed-named-far-edge-sideways`. In it, the disc now sits on the right edge between MENU and JUMP, clear of both and of the clock card, its arrow pointing right. Its label is hidden there: no spot beside or below the disc kept it clear. The top row names her with the distance. The inward spot (left of the button column) is used only where the edge has no room at all; this pose did not need it.
+- **An edge label measured with its distance** (`e31118b1`, the supervisor's MUST 1). Upright, a teammate's edge label lost its "m" off the screen in `10`, `20` and `27`. It was measured before its distance was written or shown, and a new distance never measured it again, so the clamp kept the width of a label first seen in view, without a distance. Now the distance is set first, and any change measures again. The label stays 24 px inside the safe area. Tested with labels sized from their real text: names of 3, 12 and 24 letters with the distance, both phones, both edges, each first seen in view; the 12- and 24-letter cases fail on the old code.
+- **An edge label measured before it was laid out** (`2e5cbf8c`). On `e31118b1` the teen's label in `10` and `20` upright still lost its "m". It was measured in a frame before it was laid out, read 0 px wide, and the 0 was kept, so the clamp held none of it. A width of 0 with words in it is no longer kept; it is measured again the next frame. Tested in `downed-marker-forms.test.ts` (no size in the first frames, then its real size, off the right edge, both phones); fails on the old code.
+- **The guide speaks of the player's own pack** (`729bb979`, from the supervisor's play of 9). While their own pack lies where they fell, the line is "Your gear is where you fell: follow the marker, press Take", not the supply crate. A new guide state, `OWN_PACK_OUT` (additive), after the fire's warnings and before the light's. Tested in `guide.test.ts`.
+- **The woke card sideways** (`16f62a50`, the supervisor's decision): low between the stick and the buttons, gone once the player has walked 0.5 m and it has been up 3 s (20 s at most). Upright it stays at the top (2 m or 20 s). Tested in `woke-goes.test.ts`; the marker sweep models it low, and labels lost with it up fall from 25% to at most 10%. Frame: `08-waking-your-pack-sideways`.
 - **11-pack-take, both forms.** On the way, the pack's marker is up with its distance (`11-pack-take-approach-*`). At the pack, TAKE is lit and the pack has its ring and name (`11-pack-take-*`). The two never show together: the pack's marker goes once Use names the pack, or within 2 m (`PACK_MARKER_NEAR_M`, the blind review of `2ec8df25`). Sideways, Use already named it at 3 m, so the approach frame stops at about 5 m.
 
-### Proposal: the woke card sideways
+### The woke card sideways: the numbers behind the decision
 
 Sideways, with "You woke at camp" up, 23.6% of in-view labels give way. The card is 300 px wide and two lines high, across the top centre. Measured with the same sweep (iPhone 13 sideways):
 
@@ -59,7 +66,7 @@ Sideways, with "You woke at camp" up, 23.6% of in-view labels give way. The card
 | One line high, top centre                               | 9.4%                  |
 | At the bottom centre, between the stick and the buttons | 8.5% (7.7% at 240 px) |
 
-Narrowing hardly helps. The band across the top is what costs. The card already goes once the player has walked 2 m (or after 20 s). Proposal: sideways, set it at the bottom centre between the stick and the buttons, and let it go at the first 0.5 m walked. Not built; it is the supervisor's call.
+Narrowing hardly helps. The band across the top is what costs. Decided and built (`16f62a50`): sideways at the bottom centre, gone after 0.5 m walked and at least 3 s up.
 
 ### Conflicts
 
