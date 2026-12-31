@@ -2,15 +2,28 @@
 
 **#397 now carries the whole stack.** It merges `main` (`b817e507`) and goes to `main` by itself; #300, #340 and #343 are in it and close as included. These pictures are of the four together. The README beside each PR's name (`README-300.md`, `README-340.md`, `README-343.md`, `README-397.md`) lists what in the pictures is that PR's work.
 
+## The four cures (supervisor, p13): one head, `01343410`
+
+Four small commits on `2cf1675c`, each with a test that fails on the code before it:
+
+1. **A guide or pack marker keeps its disc until Use names the thing** (`16e1d9ac`). The guide's marker and the pack's marker no longer turn into a plain ground ring as the player comes near (the reeds in `17-guide-fiber-arrived` keep their side tag, and the ring shows only under 1 m). They give way when Use names the thing. Tested in `marker-until-used.test.ts`.
+2. **A touch button fades where it stands, then may move** (`25b460d0`). When a button leaves the cluster (Use gives way to ATTACK, or the other way), it fades out in place (160 ms) before the slots close up, so nothing slides across the thumb. Tested in `button-fade-place.test.ts`.
+3. **Use is quiet with a foe in reach; a use label is two lines at most** (`18507e71`). With a hostile within 3 m, or one winding up or striking within 6 m, Use rests: no FEED and no fire label, whatever the fire's fuel. A downed player in reach (REVIVE) still wins. A long use name keeps to two lines, with the place falling back to a short form. Tested in `fight-close-use.test.ts` and `touch-layout` tests. (Ranges 3 m and 6 m, as the supervisor accepted.)
+4. **Your own pack stays on Use with a foe close, like a revive** (`01343410`). Picking your pack back up is never held back by a fight. Tested in `fight-close-use.test.ts`.
+
+What this changes in the pictures:
+
+- **`25-fight-fire-dying-*`** now shows the fight by a dying fire (110 s of fuel) with the duelist inside 3 m: **Use rests** (plain "Use", no FEED), ATTACK up, the sparring teen still standing. It used to show FEED lit beside ATTACK.
+- **`25-fight-fire-dying-revive-wins-*`** is unchanged in meaning: once the teen is down beside the player, REVIVE wins even with the foe close.
+- **`25-fight-fire-burns-well-*` is retired** (all four) and its frames are removed. Under cure 3, Use rests with a foe in reach whatever the fuel, so it would show the same as `25-fight-fire-dying-*`.
+- `17-guide-fiber-arrived` shows cure 1 (the reeds keep their tag up close). `20` shows USE quiet beside a fist ATTACK.
+- `15-fight-by-fire-*` shows REVIVE lit with a foe close, the rule cure 4 follows for your own pack.
+
+Checks on `01343410`: client unit suite 2158 passed, lint and typecheck clean, and the seven related e2e specs (`fight-use`, `use-name`, `use-name-player`, `use-name-armed-sideways`, `touch-controls`, `downed-marker`, `edge-marker-clear`) 14/14, both ways.
+
 ## The supervisor's 10:06Z and 10:17Z points: every frame shot anew, the downed teen's fade kept, the tag-card spec
 
-**Heads.** The app code is at `c184d394`, the Light button fix below. Before it, `9522cd9c` was the last app change: the two commits between change only e2e specs (`learnt-placement.spec.ts` in `d827a57f`, `tag-card.spec.ts` in `d962c85f`). `c184d394` changes one thing a picture can show: LIGHT's lit look while the light is on. By day the light starts off (and stays off in every day scene here), so a day frame cannot differ; every frame with the light on (dusk and night) is shot on `c184d394`. Every frame in this folder was shot anew this round (DPR 3, held clock, counter off), and each was opened at full size before it went in. No frame in the set is older than the code. (The subfolders `fixes/`, `markers/` and `ring/` are not the set: they are before-and-after records of earlier fixes, each on the head its section names, and none shows a downed teen.) The set comes from three builds:
-
-- **`c184d394`** (b27, the final app code): `05-fire-low`, `06-fire-out-cold`, `14-night-guide` and `15-fight-by-fire`, all both ways.
-- **`9522cd9c`** (b25): `10-*` (all four); `11-pack-take-approach-sideways` and `11-pack-take-sideways`; `16-guide-equip`, `17-guide-fiber`, `17-guide-fiber-arrived`, `18-guide-stick-back` and `19-guide-stick-edge` upright; `20` both ways; `25-*` (all six); `27-*` (all four).
-- **`7ae04d5b`** (b24): `01`, `02`, `07`, `08`, `21`, `24` and `26` both ways; `11-pack-take-approach-upright` and `11-pack-take-upright`; `12-edge-marker-*`; `16-guide-equip`, `18-guide-stick-back` and `19-guide-stick-edge` sideways.
-
-`7ae04d5b` to `9522cd9c` changes one thing a picture could show: the floor of the fade on a revivable downed body (`REVIVABLE_FADE_FLOOR`, 0.88), and only where the gore policy fades or cuts away, which only `TEEN` has. No `7ae04d5b` frame has a downed teen: in `07` the body on the ground is the local player (a young adult) and in `24` the teammate is Bea (an adult). So those frames would come out the same on the final code.
+**Heads.** Every frame in this folder comes from one head, `01343410` (build b28), the last of the four commits below. Each was shot anew on it (DPR 3, held clock, counter off) and opened at full size before it went in. No frame in the set is older than the code. (The subfolders `fixes/`, `markers/` and `ring/` are not the set: they are before-and-after records of earlier fixes, each on the head its section names.)
 
 **New sideways:** `16-guide-equip`, `18-guide-stick-back` and `19-guide-stick-edge`. The walk through the guide's steps used to turn on the spot when Search was not lit at once and never came back. It now waits up to 8 s for Search where the player starts and walks only if it does not come. **Still not in the set sideways: `17-guide-fiber` and `17-guide-fiber-arrived`.** The upright pair shows the step, and the placement sideways is covered by `marker-in-view-pinned.test.ts` and `edge-disc-never-on-control.test.ts`.
 
@@ -27,11 +40,11 @@
 
 ## The supervisor's 22:20Z decisions and 21:31Z / 22:46Z answers: the fire in a fight, down alone or with a team, the disc below its thing, the name past REVIVE's reach
 
-**`15-fight-fire-behind` is retired** and its old frames are removed: they showed the old rule. The scene waited for FEED in a fight with a fire burning well. Under decision 1, Use rests then, so FEED never comes (the script waited until the player was killed). The fire in a fight is now shown by the six `25-*` frames, in its three states.
+**`15-fight-fire-behind` is retired** and its old frames are removed: they showed the old rule. The scene waited for FEED in a fight with a fire burning well. Under decision 1, Use rests then, so FEED never comes (the script waited until the player was killed). The fire in a fight is now shown by the four `25-*` frames.
 
-**`04-fire-tag-feed-armed` is retired** and its old frames are removed (an older look and an older guide). The guide teaches feeding the fire only after its earlier steps, which that scene (standing at the fire) never reaches. The fire is shown by `05` (dying), `06` (out) and `25-*` (FEED armed, in a fight).
+**`04-fire-tag-feed-armed` is retired** and its old frames are removed (an older look and an older guide). The guide teaches feeding the fire only after its earlier steps, which that scene (standing at the fire) never reaches. The fire is shown by `05` (dying), `06` (out) and `25-*` (in a fight).
 
-**`22-camp-fire-armed` is retired** (all four) and its frames are removed. Nothing in them was armed any more: since decision 1 Use rests by a fire that burns well, so there was no ring, no FEED and no tag, and the fire hung off the corner. Being armed by the fire is shown by `25-fight-fire-dying-*` (FEED lit beside ATTACK) and the fire's own states by `05` and `06`.
+**`22-camp-fire-armed` is retired** (all four) and its frames are removed. Nothing in them was armed any more: since decision 1 Use rests by a fire that burns well, so there was no ring, no FEED and no tag, and the fire hung off the corner. Being armed by the fire is shown by `25-fight-fire-dying-*` (since cure 3: Use resting beside ATTACK, the foe in reach) and the fire's own states by `05` and `06`.
 
 **12-bottom** is not in the set. Since #397 rule 1, a thing behind the camera takes the side edge its arrow points out of, so no marker reaches the bottom edge. The 12-bottom script found none in two runs, and the earlier set had no such frame either.
 
@@ -41,7 +54,7 @@
   - Use reads FEED only while the fire is dying (at most `FIRE_LOW_SECONDS`, 120 s of fuel) and LIGHT only while it is out. It is idle while the fire burns well.
   - A revive in reach wins over both.
   - Tested in `fight-quiet.test.ts` (the four cases plus the revive).
-  - Frames: `25-fight-fire-dying-*` (FEED, ATTACK up, the duelist's blows landing), `25-fight-fire-dying-revive-wins-*` (the sparring teen down beside the player: REVIVE) and `25-fight-fire-burns-well-*` (300 s of fuel: Use idle).
+  - Frames: `25-fight-fire-dying-*` and `25-fight-fire-dying-revive-wins-*`. Since cure 3 (above) the dying frame shows Use resting, as the duelist is inside 3 m; `25-fight-fire-burns-well-*` is retired.
 - **Down alone and with a team.**
   - Alone means single player, or every connected player down. There is no stick and no LIGHT, and the card says what happens at 0:00 (`07-going-down-*`).
   - With a teammate who can come, the stick stays ("Crawl toward your teammate.") and LIGHT stays (`24-down-with-team-*`).
