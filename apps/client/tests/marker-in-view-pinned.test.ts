@@ -72,9 +72,13 @@ function cards(p: Setup, woke: boolean): ScreenBox[] {
     { left: l + 24, top: t + 24, right: l + 212, bottom: t + 66 },
     { left: r - 168, top: t + 24, right: r - 24, bottom: t + 86 },
   ];
-  // As measured on the join: about 300 px wide, two lines, under the top row.
-  if (woke)
+  // As measured on the join: about 300 px wide, two lines, under the top row upright; sideways
+  // low between the stick and the buttons (#397, the supervisor's decision on the proposal).
+  const low = p.height - p.safe.bottom - 24;
+  if (woke && p.name === 'upright')
     out.push({ left: p.width / 2 - 150, top: t + 24, right: p.width / 2 + 150, bottom: t + 118 });
+  else if (woke)
+    out.push({ left: p.width / 2 - 150, top: low - 94, right: p.width / 2 + 150, bottom: low });
   return out;
 }
 
@@ -246,10 +250,11 @@ describe('a thing in plain view has its marker on it, never on the edge (#397 bl
         // Where there is no room below either (sideways, the controls low on a short screen), the
         // label gives way, as the decision says.
         // Upright there is room below its thing for every one of them. Sideways, 390 px high, the
-        // woke card and the controls between them leave none for about a quarter: they give way.
+        // controls leave none for a few: they give way. With the woke card low between the stick
+        // and the buttons (#397), at most a tenth; across the top it was about a quarter.
         if (p.name === 'upright') {
           expect(flips).toBeGreaterThan(0);
           expect(bare).toBe(0);
-        } else expect(bare / inView).toBeLessThanOrEqual(woke ? 0.25 : 0.06);
+        } else expect(bare / inView).toBeLessThanOrEqual(woke ? 0.1 : 0.06);
       });
 });
