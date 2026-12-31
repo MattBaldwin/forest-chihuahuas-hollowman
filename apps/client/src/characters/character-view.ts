@@ -55,6 +55,7 @@ import { LungeFeet } from './lunge-feet';
 import { OnGuard } from './on-guard';
 import { SteadyWeapon } from './steady-weapon';
 import { type NearBody, WeaponTuck } from './weapon-tuck';
+import { FeetDown } from './feet-down';
 import { HitStep } from './hit-step';
 import type { SwingClip } from './swing';
 import { GuardShock } from './guard-shock';
@@ -390,6 +391,7 @@ export class CharacterView {
   private standsOff: StandsOff | null = null;
   private turnCap: TurnCap | null = null;
   private readonly turns: LegRig | null;
+  private feetDown: FeetDown | null = null;
   private readonly stickStop: StickStop | null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
@@ -729,6 +731,7 @@ export class CharacterView {
     if (this.trunk && left)
       this.turnCap ??=
         this.turns && new TurnCap(this.root, this.turns, [left, this.strikingArm[0]]);
+    if (this.turns) this.feetDown ??= new FeetDown(this.root, this.turns);
   }
 
   /** Where on a body its claws land, in the world, while such a blow does; else false. */
@@ -1321,6 +1324,13 @@ export class CharacterView {
     // A struck body starts to give in the hit pause itself: only the rest of it holds still.
     const giving = dt > 0 ? dt : real * PAUSED_JOLT;
     this.step?.goes(input.speed);
+    // One who claws stands on both feet once it has struck.
+    const back =
+      this.feetDown !== null &&
+      this.swings?.playing === true &&
+      this.swings.drawnPhase >= STANDS_UP;
+    if (airborne || input.speed > 0.25 || input.action === 'DEFEATED') this.feetDown?.drop();
+    else this.feetDown?.update(giving, back, !back && this.swings?.playing === true);
     if (this.step?.active) {
       const action = input.action ?? 'NONE';
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
