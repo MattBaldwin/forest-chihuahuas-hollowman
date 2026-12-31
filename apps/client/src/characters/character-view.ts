@@ -238,6 +238,9 @@ const NO_HURRY = 0.45;
 const COMES_DOWN = 0.8;
 /** Fully drawn back, and the blow has gone through (phases of a swing). */
 const DRAWN_BACK = 0.45;
+/** Between these phases of its blow one who claws turns into it; then back towards where it faced. */
+const STRIKES_OUT = 0.45;
+const LANDS = 1.02;
 /** From this phase of its blow one who claws stands up out of it again. */
 const STANDS_UP = 2.05;
 const GONE_THROUGH = 2.05;
@@ -374,6 +377,7 @@ export class CharacterView {
   private clawRaise: ClawRaise | null = null;
   private standsOff: StandsOff | null = null;
   private turnCap: TurnCap | null = null;
+  private readonly turns: LegRig | null;
   private readonly stickStop: StickStop | null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
@@ -466,6 +470,7 @@ export class CharacterView {
     this.pace = this.step
       ? new BodyPace(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
       : null;
+    this.turns = this.step ? new LegRig(hips!, legs as unknown as LegRig['legs']) : null;
     const [waist, top] = [named('Abdomen'), named('Head')];
     this.headPace = this.step && waist && top ? new HeadPace(this.root, waist, top) : null;
     const forearm = named('LowerArm.R');
@@ -702,7 +707,8 @@ export class CharacterView {
     const other = this.root.getObjectByName('UpperArmL') ?? null;
     this.clawRaise ??= new ClawRaise(this.root, this.strikingArm, other);
     if (this.trunk && other)
-      this.turnCap ??= new TurnCap(this.root, this.trunk.hips, [other, this.strikingArm[0]]);
+      this.turnCap ??=
+        this.turns && new TurnCap(this.root, this.turns, [other, this.strikingArm[0]]);
   }
 
   /** Where on a body its claws land, in the world, while such a blow does; else false. */
@@ -1367,7 +1373,8 @@ export class CharacterView {
     this.due = null;
     const held = this.swings?.aimed === true && this.weaponLength > 0 ? this.stickReach : null;
     held?.mark();
-    if (strikes) this.turnCap?.update();
+    if (strikes || this.turnCap?.active)
+      this.turnCap?.update(real, strikes && phase > STRIKES_OUT && phase < LANDS);
     if (this.standsOff && this.bodiesNear)
       this.standsOff.update(
         real,
