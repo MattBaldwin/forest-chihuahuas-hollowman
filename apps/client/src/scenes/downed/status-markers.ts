@@ -115,6 +115,7 @@ export function statusMarkers(): MarkerEntry[] {
         rise: PACK_MARKER_RISE,
         top: PACK_DRAWN_TOP,
         ground: PACK_GROUND_RADIUS,
+        untilUsed: true,
       },
     });
   }
