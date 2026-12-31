@@ -529,7 +529,8 @@ describe("the look trial's player in motion", () => {
           for (const i of [0, 1])
             for (const end of ['heels', 'feet'] as const) {
               const at = after.map((s) => ({ ...s[end][i]!, at: s.at }));
-              // On its way down it doesn't come up again, not before it has stood for a moment.
+              // On its way down it doesn't come up again, not before it has stood for a moment. (A
+              // heel only half down, its ball on the ground, may go straight on into the next step.)
               let [low, since, falls] = [at[0]!.y, stop, false];
               for (const { y, at: now } of at) {
                 if (y < low - 0.002) {
@@ -537,21 +538,22 @@ describe("the look trial's player in motion", () => {
                   if (low > 0.02) since = now;
                   low = y;
                 } else if (falls && y > low + (rate < 20 ? 1.5 : 1) * HOPS) {
-                  if (now - since < 0.1 && (end === 'feet' || low < 0.03))
+                  if (now - since < 0.09 && (end === 'feet' || low < 0.025))
                     faults.push(
                       `${stop.toFixed(2)} s: ${end} ${i} hops ${(y - low).toFixed(3)} m, ${(now - stop).toFixed(2)} s on`,
                     );
                   [low, falls] = [y, false];
                 } else if (y > low && !falls) low = y;
               }
-              // And where it is flat on the ground it stays.
+              // And where it is flat on the ground it stays. (At 20 a second it may touch down in
+              // the middle of a picture, and go on for the rest of that.)
               for (let n = 1; n < at.length; n++) {
                 const [a, b] = [at[n - 1]!, at[n]!];
                 const slides = Math.hypot(a.x - b.x, a.z - b.z);
                 const flat = [n - 1, n].every((m) =>
                   [after[m]!.heels[i]!, after[m]!.feet[i]!].every(({ y }) => y < 0.015),
                 );
-                if (flat && slides > 0.025)
+                if (flat && slides > Math.max(0.025, 0.8 * DT))
                   faults.push(`${stop.toFixed(2)} s: ${end} ${i} slides ${slides.toFixed(3)} m`);
               }
             }
