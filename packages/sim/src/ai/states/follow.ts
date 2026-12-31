@@ -1,0 +1,88 @@
+import { goTo, withinLeash, type AiState, type AiView, type Brain } from '../brain';
+
+/**
+ * A crew member (#465) keeps beside its leader: at its own place round them (behind and to a side,
+ * out of their way), within `follow.radius`. Further than that it walks back, and runs once further
+ * than `follow.runBeyond`; near enough, it stands and watches what its leader watches. A foe its
+ * role takes on (`crewTarget`) it goes for.
+ */
+export const follow: AiState = {
+  name: 'FOLLOW',
+  enter(b) {
+    b.target = null;
+    goTo(b, null, 'STOP');
+  },
+  tick(b, v) {
+    const f = b.follow;
+    const lead = b.leader === null ? null : v.position(b.leader);
+    const me = v.position(b.eid);
+    if (!f || !lead || !me) {
+      goTo(b, null, 'STOP');
+      return undefined;
+    }
+    const foe = crewTarget(b, v);
+    if (foe !== null) {
+      b.target = foe;
+      return 'CHASE';
+    }
+    const gap = Math.hypot(lead.x - me.x, lead.z - me.z);
+    const place = placeBy(lead, v.yaw(b.leader as number), f);
+    if (gap <= f.radius && !(b.goal && b.pace !== 'STOP')) {
+      goTo(b, null, 'STOP');
+      b.face = null;
+      return undefined;
+    }
+    // On its way it goes all the way to its place, not just back inside the radius.
+    if (Math.hypot(place.x - me.x, place.z - me.z) <= v.config.arriveDistance) {
+      goTo(b, null, 'STOP');
+      return undefined;
+    }
+    goTo(b, place, gap > f.runBeyond ? 'RUN' : 'WALK');
+    return undefined;
+  },
+};
+
+/** Where a member stands round its leader: `slot` radians from behind them, at 0.6 of the radius. */
+export function placeBy(
+  lead: { x: number; z: number },
+  yaw: number,
+  f: { radius: number; slot: number },
+): { x: number; z: number } {
+  // Facing yaw looks along (-sin yaw, -cos yaw): behind is (sin yaw, cos yaw).
+  const a = yaw + f.slot;
+  const r = f.radius * 0.6;
+  return { x: lead.x + Math.sin(a) * r, z: lead.z + Math.cos(a) * r };
+}
+
+/**
+ * The foe a crew member's role has it take on now (#465), or null. Only within its role's
+ * `engageRadius` of its leader, never a wild chihuahua, and nothing while it is below its role's
+ * `breakOffBelowHealth`. `ATTACKERS` (a `WARDEN`): only foes going for its leader. `THREATS`: those,
+ * and any foe it is alert to. Of those, the nearest to it, or the most hurt (`prefer`).
+ */
+export function crewTarget(b: Brain, v: AiView): number | null {
+  const f = b.follow;
+  if (!f || b.leader === null) return null;
+  const t = f.tactic;
+  if (t.breakOffBelowHealth > 0 && v.healthShare(b.eid) < t.breakOffBelowHealth) return null;
+  const foes = new Set<number>(v.attackersOf(b.leader));
+  if (t.engage === 'THREATS') {
+    for (const [eid, a] of b.awareness) if (a >= v.config.alertAwareness) foes.add(eid);
+  }
+  const me = v.position(b.eid);
+  if (!me) return null;
+  let best: number | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const eid of [...foes].sort((x, y) => x - y)) {
+    if (!v.isThreat(b, eid) || !v.targetable(eid)) continue;
+    const at = v.position(eid);
+    if (!withinLeash(b, at) || !at) continue;
+    const score =
+      t.prefer === 'WEAKEST' ? v.healthShare(eid) : Math.hypot(at.x - me.x, at.z - me.z);
+    if (score < bestScore) {
+      best = eid;
+      bestScore = score;
+    }
+  }
+  return best;
+}

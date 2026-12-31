@@ -213,5 +213,42 @@ declare module './messages' {
     WILD_CHIHUAHUAS: { full: boolean; chihuahuas: { entity: EntityId; chihuahuaId: string }[] };
     /** A name was refused: the prompt stays, with the reason. Private to the player. */
     NAME_REJECTED: { instanceId: string; reason: RecruitRefusal };
+    /**
+     * The crew in the world (#465): every party member's body, whose it is and what it is doing
+     * (its health is in the snapshot, as any fighter's). Sent to everyone in `full` whenever a
+     * body comes, goes or changes state, and to a client that joins or reconnects.
+     */
+    CREW_MEMBERS: { full: boolean; members: CrewMemberState[] };
+    /**
+     * What a revealing crew member (#465: a `SCOUT`) shows its owner: every foe it is alert to, and
+     * where, each time that changes (empty once there are none). Private to the owner.
+     */
+    CREW_REVEALED: {
+      entityId: EntityId;
+      instanceId: string;
+      threats: { entity: EntityId; x: number; z: number }[];
+    };
   }
+}
+
+/** What a party member in the world is doing, as its owner (or the server) last set it (#465). */
+export const CREW_STATES = [
+  'FOLLOW',
+  'HOLD',
+  'ATTACK_TARGET',
+  'RETURN_TO_CAMP',
+  'GUARD_CAMP',
+] as const;
+export type CrewState = (typeof CREW_STATES)[number];
+
+/** One party member's body in the world (#465). */
+export interface CrewMemberState {
+  entity: EntityId;
+  /** Its owner's `playerId`. */
+  owner: string;
+  /** Which of their party it is (`PartyRecord.instanceId`). */
+  instanceId: string;
+  /** Its type, for its look. */
+  chihuahuaId: string;
+  state: CrewState;
 }

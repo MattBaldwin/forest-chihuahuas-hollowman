@@ -1,4 +1,4 @@
-import { goTo, type AiState, type AiView, type Brain } from '../brain';
+import { goTo, leashOf, type AiState, type AiView, type Brain } from '../brain';
 
 /** Spreads swarmers' places round a ring evenly whatever their number (radians). */
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -51,7 +51,7 @@ export const chase: AiState = {
     }
     const me = v.position(b.eid);
     if (!me) return undefined;
-    if (Math.hypot(me.x - b.home.x, me.z - b.home.z) > b.def.ai.leashRadius) {
+    if (Math.hypot(me.x - b.home.x, me.z - b.home.z) > leashOf(b)) {
       b.awareness.clear();
       b.target = null;
       b.lastKnown = null;

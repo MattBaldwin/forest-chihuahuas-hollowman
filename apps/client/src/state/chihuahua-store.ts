@@ -165,6 +165,16 @@ export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
         }
         for (const c of e.chihuahuas) learn(c.entity, c.chihuahuaId);
         break;
+      case 'CREW_MEMBERS': {
+        // A member's body is nobody's to recruit, even on an id a wild one had (#465).
+        const crew = e.members.filter((m) => wild.has(m.entity));
+        if (crew.length > 0) {
+          wild = new Map(wild);
+          for (const m of crew) (wild as Map<EntityId, string>).delete(m.entity);
+          changed = true;
+        }
+        break;
+      }
       case 'PARTY_CHANGED':
         party = e.party;
         changed = true;
