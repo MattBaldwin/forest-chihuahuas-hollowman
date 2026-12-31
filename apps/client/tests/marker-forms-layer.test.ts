@@ -151,6 +151,10 @@ function sweep(p: (typeof PHONES)[number], make: (x: number, z: number) => Marke
       seen[form]++;
       if (form === 'near') {
         if (d > NEAR_M + 0.5) wrong.push(`${where}: near at ${d} m`);
+        // The same mark both ways up (#397 review): the ground ring, under the controls too;
+        // the outline only where the player's own figure hides it (ahead of them).
+        const off = Math.min(k, 48 - k) * (360 / 48);
+        if (el.dataset.ground === 'outline' && off >= 60) wrong.push(`${where}: outline`);
         continue;
       }
       const [m] = drawnMarkers(root, { w: LABEL_W, h: LABEL_H });

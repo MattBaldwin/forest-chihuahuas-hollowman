@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from 'react';
@@ -45,7 +44,6 @@ import {
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
 import { lightShown, onLightShown } from '../../state/light-shown';
-import { foeMarkShown, onFoeMarkShown } from '../../state/foe-mark';
 import {
   circleOnBox,
   namedRingBox,
@@ -57,7 +55,13 @@ import { OFF_VIEW_WORDS, type OffView } from '../../camera/off-view-words';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { guideLight, useGuideAsks } from '../guide/guide-asks';
-import { CANT, selectUnaffordable, useFightHeld, useTouchContext } from './touch-context';
+import {
+  CANT,
+  selectFoeInAim,
+  selectUnaffordable,
+  useFightHeld,
+  useTouchContext,
+} from './touch-context';
 import { TiredWord, TIRED_WORD_MS } from './tired-word';
 import { UseProgress } from './UseProgress';
 import { useGameState } from '../../state/game-store';
@@ -265,7 +269,9 @@ export function TouchOverlay() {
   swap.current ??= new SlotSwap(attackHasCorner(ctx));
   const [swapped, setSwapped] = useState(swap.current.swapped);
   // Attack keeps the corner unless there is something to use (#296 round 10).
-  const diamond = useSyncExternalStore(onFoeMarkShown, foeMarkShown, foeMarkShown);
+  // #397 G (the supervisor): ATTACK's gold is "a blow would land" (the melee assist's own
+  // choice), not whether the diamond could be drawn.
+  const blowLands = useGameState(selectFoeInAim);
   const armedRef = useRef(attackHasCorner(ctx));
   armedRef.current = attackHasCorner(ctx);
   // Armed with no threat near, Use stands next to Attack (#296 round 7): see `GatherBeside`.
@@ -584,10 +590,9 @@ export function TouchOverlay() {
             data-ready={ready ? 'true' : 'false'}
             // #397 rule 5: the control the guide asks for is the one gold thing; others are calm.
             data-guide={guideLight(asks, def.id, visible && (!use || ready)).toLowerCase()}
-            // Attack is gold exactly while the diamond is over its foe (#397 (c), the
-            // supervisor: one condition; no diamond, ATTACK white), and never beside a lit
-            // REVIVE (#397 review C: one gold thing).
-            data-hot={attackHot(diamond, reviveArmed) ? 'true' : 'false'}
+            // Attack is gold exactly while a blow would land (#397 G: sideways the diamond can be
+            // covered while a blow lands), and never beside a lit REVIVE (#397 review C).
+            data-hot={attackHot(blowLands, reviveArmed) ? 'true' : 'false'}
             data-channel={use && channel ? 'true' : undefined}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}
@@ -874,11 +879,11 @@ function UseName({
 }
 
 /**
- * Whether ATTACK is gold (#397 (c) and review C): while the diamond marks its foe, unless REVIVE is
- * lit or held, which is then the one gold thing on screen.
+ * Whether ATTACK is gold (#397 (c), review C and G): while a blow would land, unless REVIVE is lit
+ * or held, which is then the one gold thing on screen.
  */
-export function attackHot(diamond: boolean, reviveArmed: boolean): boolean {
-  return diamond && !reviveArmed;
+export function attackHot(blowLands: boolean, reviveArmed: boolean): boolean {
+  return blowLands && !reviveArmed;
 }
 
 /**

@@ -368,10 +368,17 @@ export function chooseForm(i: FormInput): Form {
   // in-view marker all the same: the disc moved to a clear place, its stem still on the thing.
   // The outward arrow is only for a thing that is not in the picture.
   if (inPicture) {
-    const pin = pinForm(i) ?? movedPin(i);
-    if (pin) return pin;
+    const pin = pinForm(i);
+    if (pin && !endHidden(i, pin.dot)) return pin;
+    const moved = movedPin(i);
+    if (moved) return moved;
   }
   return sideForm(i);
+}
+
+/** Whether a stem's end at `p` would not show: off the picture, or under a control or card. */
+export function endHidden(i: FormInput, p: Point): boolean {
+  return !pointIn(p, frameOf(i)) || [...i.controls, ...i.cards].some((b) => pointIn(p, grow(b, 2)));
 }
 
 /** Directions to try, every 15 degrees, nearest to straight up first (0 is up, y down). */
@@ -382,12 +389,18 @@ const MOVED_ANGLES = Array.from({ length: 24 }, (_, k) => (k * Math.PI) / 12).so
 /**
  * The in-view marker with its disc moved (#397 review D): the nearest clear disc and label round
  * the thing's top (or foot, if the top is off the picture), the stem from the disc back to it, at
- * any angle, at most `MOVED_STEM_MAX`. Null when nothing that close is clear (then the side form).
+ * any angle, at most `MOVED_STEM_MAX`, ending on a part of the thing that shows. Null when the
+ * thing is wholly under a control or card, or nothing that close is clear (then the side form).
  */
 export function movedPin(i: FormInput): Extract<Form, { kind: 'pin' }> | null {
   const r = i.disc;
-  const f = frameOf(i);
-  const dot = pointIn(i.top, f) ? { x: i.top.x, y: i.top.y - DOT_GAP } : { ...i.foot };
+  // The stem must visibly end on the thing (the supervisor): its end on the top or the foot,
+  // whichever shows (in the picture, not under a control or card). Neither: no moved pin.
+  const ends = [{ x: i.top.x, y: i.top.y - DOT_GAP }, { ...i.foot }].filter(
+    (p) => !endHidden(i, p),
+  );
+  const dot = ends[0];
+  if (!dot) return null;
   for (let dist = STEM_MAX * 0.8 + r; dist <= MOVED_STEM_MAX + r; dist += 8) {
     for (const a of MOVED_ANGLES) {
       const disc = { x: dot.x + Math.sin(a) * dist, y: dot.y - Math.cos(a) * dist };

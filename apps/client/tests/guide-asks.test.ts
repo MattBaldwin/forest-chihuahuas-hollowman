@@ -34,7 +34,13 @@ describe('one gold thing (#397 rule 5)', () => {
   it('Light on is calm: no solid gold fill, a softer rim than the lit thing', () => {
     const on = block(".button[data-on='true']::before");
     expect(on).not.toMatch(/rgb\(255 226 160\)/);
-    expect(on).toMatch(/1\.5px solid rgb\(255 196 92 \/ 55%\)/);
+    // #397 review: on is pale warm white, never the guide's gold (the reviewer could not tell
+    // LIGHT on from "press LIGHT now").
+    expect(on).toMatch(/1\.5px solid rgb\(250 240 215 \/ 80%\)/);
+    for (const part of ['', '::before', '::after', ' .caption'])
+      expect(block(`.button[data-on='true']${part}`)).not.toMatch(
+        /255 196 92|255 204 102|255 214 140|--color-flame|240 200 130/,
+      );
     expect(block(".button[data-guide='guided']::before")).toMatch(/2\.5px solid rgb\(255 196 92\)/);
     expect(css).not.toMatch(/\.root\[data-day='true'\] \.button\[data-on='true'\]/);
   });

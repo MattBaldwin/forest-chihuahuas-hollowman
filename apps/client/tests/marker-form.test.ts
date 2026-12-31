@@ -120,29 +120,46 @@ describe('the three forms (#397)', () => {
       }
     });
 
-    it(`${name}: under a card or a control, in view: the disc moved off, its stem still on the thing (#397 review D)`, () => {
+    it(`${name}: wholly under a card or a control: the side form, never on or under a card (#397 D)`, () => {
       const { cards, controls } = hud(p);
-      let pins = 0;
       for (const b of [...cards, ...controls]) {
         const at = { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 };
         const f = chooseForm(input(p, at, { top: at }));
-        expect(f.kind).not.toBe('near');
+        expect(f.kind).toBe('side');
         if (f.kind === 'near') continue;
         for (const c of [...cards, ...controls]) {
           expect(hit(discOf(f), c)).toBe(false);
           expect(hit(f.label, c)).toBe(false);
         }
-        if (f.kind === 'pin') {
-          pins++;
-          // The stem runs to the thing: never an outward arrow for something in view.
-          expect(Math.hypot(f.dot.x - at.x, f.dot.y - at.y)).toBeLessThan(10);
-          expect(Math.hypot(f.disc.x - f.dot.x, f.disc.y - f.dot.y) - 19).toBeLessThanOrEqual(
-            MOVED_STEM_MAX + 1,
-          );
-        } else {
-          // Only when nothing within the longest moved stem is clear.
-          expect(Math.abs(f.disc.x - p.width / 2)).toBeGreaterThan(p.width * 0.05);
+        expect(Math.abs(f.disc.x - p.width / 2)).toBeGreaterThan(p.width * 0.05);
+      }
+    });
+
+    it(`${name}: partly under a control, in view: the disc moved off, its stem ending on the part that shows (#397 D)`, () => {
+      const { cards, controls } = hud(p);
+      let pins = 0;
+      for (const b of controls) {
+        // The foot under the control, the top 40 px above its upper edge, in the picture.
+        const foot = { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 };
+        const top = { x: foot.x, y: b.top - 40 };
+        const f = chooseForm(input(p, foot, { top }));
+        expect(f.kind).not.toBe('near');
+        if (f.kind !== 'pin') continue;
+        pins++;
+        for (const c of [...cards, ...controls]) {
+          expect(hit(discOf(f), c)).toBe(false);
+          expect(hit(f.label, c)).toBe(false);
+          const inside =
+            f.dot.x > c.left && f.dot.x < c.right && f.dot.y > c.top && f.dot.y < c.bottom;
+          expect(inside).toBe(false);
         }
+        // On the thing (its top, side or foot), never past it.
+        expect(Math.abs(f.dot.x - top.x)).toBeLessThan(2);
+        expect(f.dot.y).toBeGreaterThanOrEqual(top.y - 10);
+        expect(f.dot.y).toBeLessThanOrEqual(foot.y + 10);
+        expect(Math.hypot(f.disc.x - f.dot.x, f.disc.y - f.dot.y) - 19).toBeLessThanOrEqual(
+          MOVED_STEM_MAX + 1,
+        );
       }
       expect(pins).toBeGreaterThan(0);
     });

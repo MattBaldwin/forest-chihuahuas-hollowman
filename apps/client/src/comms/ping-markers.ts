@@ -784,7 +784,6 @@ export class PingMarkerLayer {
       right: width - inset.right,
       bottom: height - inset.bottom,
     };
-    const controls = this.edgeClear();
     const chest = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? ping;
     const oval = ping.entityId !== null ? this.oval(ping.entityId) : null;
     const opacity = nearFade(ping.pingType, metres < 0 ? -1 : metres, true).toFixed(3);
@@ -828,22 +827,13 @@ export class PingMarkerLayer {
       if (m.root.dataset.form !== 'near') m.root.dataset.form = 'near';
       this.showEdge(m, false);
       const me = player ? this.playerBox(camera, player, width, height) : null;
-      // Clear of the controls (a ring hugging the stick reads as a second one), and clear of the
-      // controls and the player's own box together; else the body's outline.
-      const ofControls = ringClearShare(camera, chest, view, controls, width, height, [], oval);
-      const clear = ringClearShare(
-        camera,
-        chest,
-        view,
-        controls,
-        width,
-        height,
-        me ? [me] : [],
-        oval,
-      );
+      // The same mark both ways up (#397 review): the ground ring, also under the controls (they
+      // give way over a revivable body, `revive-bodies`); the body's outline only when the
+      // player's own figure hides most of the ring.
+      const clear = ringClearShare(camera, chest, view, [], width, height, me ? [me] : [], oval);
       const back = m.groundLook === 'outline' ? RING_CLEAR_HYSTERESIS : 0;
       const look: GroundLook =
-        ofControls < RING_CLEAR_MIN + back || clear < RING_CLEAR_ANY + back ? 'outline' : 'ring';
+        clear < RING_CLEAR_ANY + back ? 'outline' : 'ring';
       if (m.groundLook !== look) {
         m.groundLook = look;
         m.root.dataset.ground = look;

@@ -35,11 +35,13 @@ describe('touch UI (#219)', () => {
     expect(html).toMatch(/data-testid="touch-flashlight"[^>]*data-visible="true"/);
   });
 
-  it('paints Attack gold exactly while the diamond is drawn over its foe (#397 (c))', () => {
+  it('paints Attack gold by whether a blow would land, not by the diamond (#397 G)', () => {
+    // Sideways the diamond can be hidden by the player's own figure while a blow lands (0 of 80
+    // samples); the gold follows the melee assist's choice instead (attackHot, selectFoeInAim).
     const hot = () =>
       /data-testid="touch-attack"[^>]*data-hot="true"/.test(renderToStaticMarkup(<TouchOverlay />));
     setFoeMarkShown(true);
-    expect(hot()).toBe(true);
+    expect(hot()).toBe(false);
     setFoeMarkShown(false);
     expect(hot()).toBe(false);
   });

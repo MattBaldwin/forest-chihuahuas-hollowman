@@ -95,11 +95,11 @@
   text-shadow: 0 1px 2px rgb(0 0 0 / 90%);
 }
 
+/* A teammate's name as they wrote it, as everywhere else on screen (#397 review: "BEA" here,
+   "Sparring teen" on the downed teammate's marker and card). */
 .name {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ping-color);
 }
 

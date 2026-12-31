@@ -53,3 +53,13 @@ describe('the disc is centred on its marker point (#397 blind review, must 6)', 
     expect(px(rule(".marker[data-layout='ring'] .arrow"), 'width')).toBe(2 * (22 + ARROW_LEN));
   });
 });
+
+describe('one spelling of a name (#397 review)', () => {
+  it('a marker shows a name as written: never capitals by style', () => {
+    const css = readFileSync(
+      new URL('../src/comms/ping-markers.module.css', import.meta.url),
+      'utf8',
+    );
+    expect(css).not.toMatch(/text-transform:\s*uppercase/);
+  });
+});

@@ -123,16 +123,17 @@ import { CampStashView } from './camp/camp-stash-view';
 import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
-import {
-  type GroundOval,
-  RING_CLEAR_MIN,
-  ringClearShare,
-  type ScreenBox,
-} from '../comms/ping-markers';
+import { type GroundOval, type ScreenBox } from '../comms/ping-markers';
 import { DownedGroundRings, type DrawnBody, ringAxes } from './downed/downed-ground-rings';
 import { DOWNED_COLOR } from './downed/status-markers';
 import { setOutlineWidth } from '../characters/outline-hull';
-import { foeHeadCovered, type PlayerShape, playerShape } from '../camera/foe-mark-place';
+import {
+  coveredLift,
+  easeLift,
+  LIFT_CLEAR,
+  type PlayerShape,
+  playerShape,
+} from '../camera/foe-mark-place';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
@@ -469,6 +470,10 @@ export function createGameScene({
   const useSight = new Vector3();
   const sightHead = new Vector3();
   const sightMiddle = new Vector3();
+  /** #397 G: the diamond lifted over the player (hysteresis), and its eased lift, px. */
+  let foeLifted = false;
+  let foeLift = 0;
+  let foeLiftAt = 0;
   const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
     const state = gameStore.getState();
     // Down, nothing can be aimed (round 11): no diamond.
@@ -476,7 +481,12 @@ export function createGameScene({
     const id = self?.player?.downed ? null : selectFoeTarget(state);
     const body = id === null ? null : views.get(id)?.character?.body;
     const head = body?.getObjectByName('Head') ?? body?.getObjectByName('Hips');
-    if (!head || id === null) return setFoeMark(null);
+    if (!head || id === null) {
+      foeLifted = false;
+      foeLift = 0;
+      foeLiftAt = 0;
+      return setFoeMark(null);
+    }
     // Just over the foe's head (round 12 checkpoint: at the hips, a foe right ahead of the player
     // was hidden by them and the mark sat on the player's back).
     const width = window.innerWidth;
@@ -491,6 +501,7 @@ export function createGameScene({
     foeAt.project(camera.camera);
     if (foeAt.z > 1 || foeHeadAt.z > 1) return setFoeMark(null);
     const spot = { x: ((foeAt.x + 1) / 2) * width, y: ((1 - foeAt.y) / 2) * height };
+    const markY = spot.y;
     // Round 12 final review: the diamond whenever the foe's head shows beside or above the
     // player; with the head behind the player, no world mark (the lit crosshair and Attack are
     // enough).
@@ -502,7 +513,13 @@ export function createGameScene({
       myFeet.set(local.x, local.y, local.z);
       me = playerShape(myHead, myFeet, camera.camera, width, height);
     }
-    if (foeHeadCovered(headSpot, me)) return setFoeMark(null);
+    // #397 G: covered by the player's own figure, the diamond is lifted over them at the foe's x,
+    // a stem down to the foe; the change eased, with hysteresis (`coveredLift`).
+    const lifting = coveredLift(headSpot, markY, me, foeLifted);
+    foeLifted = lifting.lifted;
+    const t = performance.now();
+    foeLift = easeLift(foeLift, lifting.lift, foeLiftAt === 0 ? 1 : (t - foeLiftAt) / 1000);
+    foeLiftAt = t;
     // Dimmed while the foe is hidden behind something (#397 blind review: the diamond sat on a
     // lantern's roof, its enemy behind it): neither its head nor its middle in sight.
     camera.camera.getWorldPosition(sightFrom);
@@ -518,7 +535,12 @@ export function createGameScene({
       sightMiddle,
       sightShapes,
     );
-    setFoeMark({ ...spot, covered });
+    setFoeMark({
+      x: spot.x,
+      y: spot.y - foeLift,
+      covered,
+      stem: Math.min(foeLift, LIFT_CLEAR - 2),
+    });
   };
   /** The usable thing's ring and name card this frame, for edge markers to keep clear of. */
   let useBoxes: ScreenBox[] = [];
@@ -597,27 +619,11 @@ export function createGameScene({
     // The ring round a downed teammate surrounds their drawn body (#397 rule 2): an oval fitted to
     // it, while the tag still points at the chest.
     let ringBounds: (TargetBounds & { oval?: TargetOval }) | null = null;
-    // With that oval running under the controls (a body lying by the stick), no ring at all: a
-    // ring hugging the stick reads as a second one (#296 round 12 review), and the body's outline
-    // marks it.
-    let ringUnderControls = false;
     if (bounds && aimed?.kind === 'DOWNED_PLAYER') {
       const body = downedBody(aimed.id);
       const ground = downedOval(aimed.id);
       if (body && ground) {
         const { along, across } = ground;
-        const view = { left: 0, top: 0, right: width, bottom: height };
-        const clear = ringClearShare(
-          camera.camera,
-          ground,
-          view,
-          touchButtonBoxes(),
-          width,
-          height,
-          [],
-          ground,
-        );
-        ringUnderControls = clear < RING_CLEAR_MIN;
         const oval = {
           dx: body.dx,
           dz: body.dz,
@@ -679,7 +685,8 @@ export function createGameScene({
     );
     heldTarget = target;
     const held = holdTag(tagHold, spot, newTarget, performance.now());
-    const ringDrawn = Boolean(rect && bounds) && !ringUnderControls;
+    // Drawn under the controls too, the same both ways up (#397 review): they give way over it.
+    const ringDrawn = Boolean(rect && bounds);
     // A character the camera has faded (#397): Use names them, no tag over the see-through body.
     // A craft's id names its job, not an entity.
     const body = target && target.kind !== 'CRAFT' ? views.get(target.id)?.character : undefined;

@@ -11,6 +11,8 @@ export interface FoeMarkPoint {
   y: number;
   /** Its foe hidden behind something (#397 blind review): the diamond is dimmed. */
   covered?: boolean;
+  /** Lifted over the player's own figure (#397 G): its stem down toward the foe, px. */
+  stem?: number;
 }
 
 let point: FoeMarkPoint | null = null;
@@ -24,9 +26,10 @@ export function setFoeMark(p: FoeMarkPoint | null): void {
       point !== null &&
       Math.round(p.x) === Math.round(point.x) &&
       Math.round(p.y) === Math.round(point.y) &&
-      Boolean(p.covered) === Boolean(point.covered));
+      Boolean(p.covered) === Boolean(point.covered) &&
+      Math.round(p.stem ?? 0) === Math.round(point.stem ?? 0));
   if (same) return;
-  point = p && { x: p.x, y: p.y, covered: Boolean(p.covered) };
+  point = p && { x: p.x, y: p.y, covered: Boolean(p.covered), ...(p.stem ? { stem: p.stem } : {}) };
   for (const l of listeners) l(point);
 }
 
