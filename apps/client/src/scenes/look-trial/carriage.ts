@@ -182,6 +182,8 @@ const CLEARS = 0.13;
 const SHIN = { at: 0.7, thick: 0.07, from: 0.2, rises: 3, sinks: 0.3, most: 0.4 };
 /** A quick one is at least this high (metres). */
 const OVER = 0.05;
+/** How far the forearm goes out and down for it, in a crouch at rest (radians). */
+const READY = { out: -0.45, down: 0.5 } as const;
 /** How level its boot is held then (0 to 1): toes down and heel up, it is still kicked out behind. */
 const LEVELS = 0.6;
 /** How far the hips go down as a body at a run is carried round the corner of something (metres). */
@@ -1002,6 +1004,11 @@ export class Carriage extends Bone {
     ahead.sub(kneeTo.setFromMatrixPosition(forearm.matrixWorld)).normalize();
     const inward = share * (0.62 + 0.5 * MathUtils.smoothstep(speed, 0.3, 1.6));
     spin(forearm, 0, 0, inward * 0.5, ahead);
+    // Crouched still, what it holds points ahead and clear of the head: it stood upright beside the ear.
+    const [, readied, fist] = this.flung[1]!;
+    const holds = fist!.children.some((own) => own.name === 'held-item' && own.visible);
+    const readies = holds ? low * this.held * (1 - this.fight) * (1 - jumps) * share : 0;
+    if (readies) spin(readied!, READY.out * readies, 0, READY.down * readies, side);
     spin(hand, 0, 0, inward * 0.5, ahead);
     // Standing, the eyes wander; whatever the back does, they stay level.
     const idle = share * MathUtils.smoothstep(this.still, 0.8, 2.2);
