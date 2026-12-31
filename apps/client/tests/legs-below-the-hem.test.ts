@@ -23,8 +23,14 @@ const WAY_HOME = 0.17;
 const HOME_FROM = { fists: 0.45, stick: 0.6 } as const;
 /** ... and from here on no knee is drawn above the hem any more: 0.3 s after it lands. */
 const NOT_ABOVE_FROM = { fists: 0.45, stick: 0.5 } as const;
-/** Between two blows of a chain the hips come up by at least this much of what they went down (m). */
-const UP_BETWEEN = 0.08;
+/**
+ * Between two blows of a chain the hips come up by at least this much of what they went down (m). It was
+ * 0.08 with lunges 7 cm deeper; now that they stay up, it is their height that counts.
+ */
+const UP_BETWEEN = 0.055;
+/** The hips over the ground (m) in the first two lunges, and between the blows. They were 0.62 and 0.72. */
+const LUNGES_AT = 0.68;
+const STANDS_BETWEEN = 0.76;
 const ON_GUARD_FROM = 0.8;
 const UNTIL = 2.4;
 
@@ -131,6 +137,8 @@ describe.each([60, 30, 20, 10])('at %d pictures a second', (fps) => {
     const ups = [between(0.3, 0.6), between(0.65, 1)].map((l) => Math.max(...l));
     ups.forEach((up, i) => {
       expect(up - lunges[i]!, `up after blow ${i + 1} (m)`).toBeGreaterThan(UP_BETWEEN);
+      expect(lunges[i]!, `the hips in blow ${i + 1} (m)`).toBeGreaterThan(LUNGES_AT);
+      expect(up, `the hips after blow ${i + 1} (m)`).toBeGreaterThan(STANDS_BETWEEN);
       expect(up - lunges[i + 1]!, `down into blow ${i + 2} (m)`).toBeGreaterThan(0.04);
     });
   });

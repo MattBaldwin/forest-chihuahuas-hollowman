@@ -36,6 +36,7 @@ import { SnapshotReceiver } from '../../src/net/snapshot-receiver';
 import type { GameTransport } from '../../src/net/transport';
 import { EntityDrawer } from '../../src/scenes/entity-drawer';
 import { gameStore } from '../../src/state/game-store';
+import { playedContent } from './tuning';
 import { loadRealRig } from './real-rig';
 
 export interface Stage {
@@ -77,7 +78,7 @@ export async function fightStage(stage: Stage) {
     weapon = 'item.stick',
     fps = 30,
     assist = false,
-    simContent,
+    simContent = playedContent(),
     light = true,
     health = 1000,
   } = stage;

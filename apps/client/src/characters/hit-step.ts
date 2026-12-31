@@ -55,6 +55,8 @@ const CATCHES_AT = 0.28;
 const LEADS = 0.16;
 const LEADS_MOST = 0.45;
 const LIFT = 0.06;
+/** An ankle this much higher than the other (m) is of a foot in the air. */
+const ALOFT = 0.05;
 /** The foot in the air goes no faster than this, light and heavy (m/s). */
 const STEPS_AT = [5.2, 8.7] as const;
 /** Hips: how far they sink (m) and turn with the blow (rad), light and heavy. */
@@ -222,6 +224,11 @@ export class HitStep {
     // (Still reeling from the last one it has that foot out already: the other goes past it.)
     const ahead = l!.dot(this.push) >= r!.dot(this.push);
     this.first = ahead !== reels ? 0 : 1;
+    // One caught in the air comes down before it steps: it hung there through the pause and that step as
+    // well, or the other went meanwhile and slid (#310).
+    const higher = l!.y - r!.y;
+    if (higher > ALOFT * this.size) l!.y = r!.y;
+    else if (-higher > ALOFT * this.size) r!.y = l!.y;
     this.comesUp = flat(l!, r!) > WIDE;
     if (this.comesUp) {
       this.rig.hips.getWorldPosition(want).addScaledVector(this.push, SENT);
@@ -429,6 +436,11 @@ export class HitStep {
     const faster = SINKS * dt;
     this.sunk = Math.max(0, this.sunk - faster, Math.min(SINK_MOST, sink, this.sunk + faster));
     if (this.sunk > 0) rig.moveHips(want.set(0, -this.sunk, 0), 0);
-    for (let i = 0; i < 2; i++) rig.reach(rig.legs[i]!, rig.goal(i));
+    for (let i = 0; i < 2; i++) {
+      rig.reach(rig.legs[i]!, rig.goal(i));
+      const next = this.stepOf(i);
+      const lies = next ? 1 - Math.sin(Math.PI * through(t, next)) : 1;
+      rig.levels(rig.legs[i]!, lies * weight * own[1]! * (1 - this.steep));
+    }
   }
 }
