@@ -146,7 +146,12 @@ import {
 import { SunShafts } from './forest/sun-shafts';
 import { buildCanopyShade, type CanopyShade } from './forest/canopy-shade';
 import { acquireForestMaps, type ForestMaps, releaseForestMaps } from './forest/forest-maps';
-import { chihuahuaStore, resetChihuahuaState, typeDef } from '../state/chihuahua-store';
+import {
+  chihuahuaStore,
+  receiveChihuahuaEvents,
+  resetChihuahuaState,
+  typeDef,
+} from '../state/chihuahua-store';
 import { resetEnemyState } from '../state/enemy-store';
 import { EntityDrawer } from './entity-drawer';
 import { CampStashView } from './camp/camp-stash-view';
@@ -1552,6 +1557,9 @@ export function createGameScene({
       if (DEBUG_HANDLES)
         Object.assign(window, {
           __FCH_SESSION__: session,
+          // The crew's client state, and a way to feed it events (#465: stills of the growl's sign
+          // for a chosen direction, the clock held so page and picture agree). Debug builds only.
+          __FCH_CHIHUAHUA__: { state: chihuahuaStore.getState, feed: receiveChihuahuaEvents },
           // Every drawn player's movement mode, how far its lowest sole is off the ground (#198),
           // and whether its gait has a foot planted (#253: false in a run's flight), all as drawn
           // last frame. The mode is the drawn one: a snapshot that arrived since then is not on
