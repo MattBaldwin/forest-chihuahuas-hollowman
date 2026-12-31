@@ -100,7 +100,7 @@ export const READY: Pose = {
   hips: -28,
   ahead: -0.04,
   aside: 0,
-  down: 0.04,
+  down: 0.085,
   chest: -26,
   lean: 11,
   tilt: 0,

@@ -209,6 +209,9 @@ const WIDE = 0.13;
 const GUARD_FRONT = 0.14;
 const GUARD_BACK = -0.12;
 const GUARD_WIDE = 0.205;
+/** ... and with a stick: further out than its legs are long, they went on stepping on the spot. */
+const STICK_FRONT = 0.18;
+const STICK_BACK = -0.2;
 /**
  * ... unless one looks at the body from so far round its left (rad): turned to somebody on the right
  * of the picture. These two would be in line there, and the feet well behind each other are not.
@@ -1890,7 +1893,9 @@ export class BlowBody {
           Math.min(CARRIED, this.carried * (this.row?.plan.shortens ?? 0))
         : 0;
     const guards = this.isBare && this.since >= 0 && !this.aside;
-    const [front, back] = guards ? [GUARD_FRONT, GUARD_BACK] : [FRONT + strides, BACK];
+    const sticks = !this.isBare && this.since >= 0;
+    const front = guards ? GUARD_FRONT : sticks ? STICK_FRONT : FRONT + strides;
+    const back = guards ? GUARD_BACK : sticks ? STICK_BACK : BACK;
     const wide = guards ? GUARD_WIDE : this.isBare && this.since < 0 ? FIST_WIDE : WIDE;
     let ahead = (i === this.front ? front : back) + this.to[AHEAD]! * 0.8;
     if (this.isBare && this.since < 0 && i === this.front)
