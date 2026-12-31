@@ -373,12 +373,15 @@ export class Rising {
 
   private readonly lain = new Map<string, { at: Vector3; turn: Quaternion }>();
   private readonly spot = new Vector3();
+  /** How high the model stood as it lay (m). */
+  private level = 0;
   private readonly heading = new Vector3();
 
   /** It lies as it is now, its head towards `heading`: it gets up from there. */
   lies(hips: Object3D, heading: Vector3): void {
     this.heading.copy(heading);
     this.spot.setFromMatrixPosition(hips.matrixWorld);
+    this.level = hips.parent!.matrixWorld.elements[13]!;
     hips.parent!.traverse((b) => {
       if (!('isBone' in b)) return;
       const was = this.lain.get(b.name);
@@ -434,6 +437,18 @@ export class Rising {
     return this.t >= 0;
   }
 
+  /**
+   * Where a bone was as it lay, at the height it lay at: the clips under this may have their feet
+   * somewhere else by now, and what rests those on the ground took all of it 39 cm into it.
+   */
+  private wasAt(bone: Object3D, root: Object3D, was: Vector3): Vector3 {
+    c.copy(was);
+    if (bone.parent !== root) return c;
+    c.applyMatrix4(root.matrixWorld);
+    c.y += this.level - root.matrixWorld.elements[13]!;
+    return root.worldToLocal(c);
+  }
+
   /** Bends the model, posed as it would stand, to how far up it is. */
   pose(hips: Object3D, model: Object3D, lying: Lying): void {
     const { t, live } = this;
@@ -443,7 +458,7 @@ export class Rising {
       hips.parent!.traverse((bone) => {
         const from = this.lain.get(bone.name);
         if (!from || !('isBone' in bone)) return;
-        bone.position.lerpVectors(from.at, bone.position, back);
+        bone.position.lerp(this.wasAt(bone, hips.parent!, from.at), 1 - back);
         bone.quaternion.copy(turned.copy(from.turn).slerp(bone.quaternion, back));
       });
       hips.parent!.updateMatrixWorld(true);
@@ -476,7 +491,7 @@ export class Rising {
       for (const { bone } of live) {
         const from = this.lain.get(bone.name);
         if (!from) continue;
-        bone.position.lerpVectors(from.at, bone.position, k);
+        bone.position.lerp(this.wasAt(bone, hips.parent!, from.at), 1 - k);
         bone.quaternion.copy(turned.copy(from.turn).slerp(bone.quaternion, k));
       }
     if (last)

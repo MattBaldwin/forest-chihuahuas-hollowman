@@ -365,6 +365,8 @@ export class Carriage extends Bone {
     // (By the clock, however slow the pictures come, or it is still on its knees seconds later. Only a
     // stop, as while the camp it wakes at is put up, does not count.)
     const rises = this.goesUp(model, own, passed < 0.5 ? passed : dt);
+    this.rises = rises;
+    this.fades = rises && this.fight > 0;
     this.carry?.rests(this.fight === 1 || rises);
     const free = Number(!rises && !felled(model));
     this.lets = MathUtils.clamp(
@@ -711,7 +713,9 @@ export class Carriage extends Bone {
     const looks = this.gaze.to(at, span) * 0.8 * this.held * share;
     const headLag = within(lag(this.headYaw, 0.8) + looks, chestLag, 0.75);
 
-    const runs = !fresh && share > 0.99 && aloft < 0.5 && speed > 0.5 && this.pace < 3;
+    // (Not on its way up: the feet of the fall that fades out point anywhere, but nothing turns.)
+    const runs =
+      !fresh && !this.rises && share > 0.99 && aloft < 0.5 && speed > 0.5 && this.pace < 3;
     if (this.scurry.on && !runs) this.yields();
     // A foot that points well off the new way, or, just after a turn in a crouch, that its
     // clip has left far behind. (Never in a plain gait: the feet are its clip's there.)
@@ -1096,6 +1100,13 @@ export class Carriage extends Bone {
 
   /** How much higher it stays in a crouch for its shins to clear a slope (m). */
   private banked = 0;
+  /** It is on its way up from the ground: its feet are set by that (`rising.ts`). */
+  private rises = false;
+  /**
+   * It gets up, and the fall still fades out under that: what rests the fall's feet on the ground has
+   * the model deep in it, and out of there the hips are not to be lifted. They stayed up for seconds.
+   */
+  private fades = false;
 
   /**
    * On a steep bank a crouch as deep as on level ground has a shin or a knee in it. Over a leg that
@@ -1103,9 +1114,9 @@ export class Carriage extends Bone {
    * higher itself. The hips rise evenly and hold it, so that they don't bob with each step.
    */
   private banks(hips: Object3D, low: number, dt: number, fresh: boolean): void {
-    const was = fresh ? 0 : this.banked;
+    const was = fresh || this.fades ? 0 : this.banked;
     this.banked = was * Math.exp(-SHIN.sinks * dt);
-    if (low < 0.01) return;
+    if (low < 0.01 || this.fades) return;
     hips.updateMatrixWorld(true);
     const most = Math.min(SHIN.most, fresh ? SHIN.most : was + SHIN.rises * dt);
     const [a, b] = this.feet as [Foot, Foot];

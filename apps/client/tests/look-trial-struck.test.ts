@@ -18,7 +18,9 @@ const bin = (name: string) =>
   readBody(new Uint8Array(readFileSync(`src/scenes/look-trial/${name}.bin`)).buffer);
 /** A bank as steep as the forest has them. */
 const bank = (x: number, z: number) => 3 + 0.25 * x - 0.1 * z;
-const DT = 1 / 30;
+/** The rates every movement has to hold at: a phone in its slow state is down to 20 (pictures a second). */
+const RATES = [60, 30, 20, 10];
+let DT = 1 / 30;
 
 const light = coldLight();
 const rigs = {} as Record<'player' | 'hollowed', LoadedRig>;
@@ -77,9 +79,10 @@ function lowest(root: Object3D): Record<string, number> {
 /** Every way a blow can come from, in turns of an eighth, seen from the one it strikes (0: from behind). */
 const BLOWS = [0, 45, 90, 135, 180, 225, 270, 315];
 
-describe('struck down (#326)', () => {
+describe.each(RATES)('struck down (#326), at %i pictures a second', (rate) => {
   const tuning = { ...HOLD_TUNING };
   beforeAll(async () => {
+    DT = 1 / rate;
     Object.assign(HOLD_TUNING, GRIP);
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     standOn(bank);
@@ -260,7 +263,7 @@ describe('struck down (#326)', () => {
     const { view, live } = stand(rigs.player);
     live(4, { mode: 'CROUCH', speed: 1.2 } as never);
     const [size, high]: number[][] = [[], []];
-    for (let i = 0; i < 60; i++) {
+    for (let t = 0; t < 2; t += DT) {
       live(DT, { mode: 'CROUCH', speed: 1.2 } as never);
       const shade = view.footprint({} as never);
       size!.push(shade.radius);
@@ -268,13 +271,6 @@ describe('struck down (#326)', () => {
     }
     // (It grew to two and a half times its size and shrank again with every step.)
     expect(Math.max(...size!) / Math.min(...size!)).toBeLessThan(1.12);
-    console.log(
-      'Q',
-      Math.min(...size!),
-      Math.max(...size!),
-      Math.min(...high!),
-      Math.max(...high!),
-    );
   });
 
   it('at camp it gets up off its hand and over its feet, and never stops half-way', () => {

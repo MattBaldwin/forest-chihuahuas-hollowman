@@ -173,7 +173,7 @@ export class CharacterView {
   private readonly looping: boolean[] = [];
   private readonly clipRates = new Float64Array(STATE_COUNT);
   /** Per state: where its cycle starts over a pose that is not a gait (`ClipSource.enterAt`). */
-  private readonly enterAt: (number | undefined)[] = [];
+  private readonly enterAt: ClipSource['enterAt'][] = [];
   /** Per state: 1 when it stands with both feet down (`ClipSource.plantFeet`). */
   private readonly plants = new Float64Array(STATE_COUNT);
   /** Ground speed each clip was authored for (0: plays at its own rate; see `playbackRate`). */
@@ -570,7 +570,8 @@ export class CharacterView {
         action.enabled = true;
         if (this.looping[i] && lead >= 0 && lead !== i) {
           const from = this.actionList[lead]!;
-          const enter = this.authoredSpeed[lead]! > 0 ? undefined : this.enterAt[i];
+          const own = this.authoredSpeed[lead]! > 0 ? undefined : this.enterAt[i];
+          const enter = typeof own === 'object' ? own[LOCOMOTION_STATES[lead]!] : own;
           action.time = (enter ?? from.time / from.getClip().duration) * action.getClip().duration;
         }
       }

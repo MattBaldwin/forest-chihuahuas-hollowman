@@ -505,6 +505,9 @@ describe('the new people in play (#326)', () => {
 
   it.each([
     ['60', 1 / 60],
+    ['30', 1 / 30],
+    ['20', 1 / 20],
+    ['10', 0.1],
     ['4', 0.25],
   ])('it is up in the same time at %s pictures a second, and in half that if it walks', (_, dt) => {
     const up = (input: object) => {
@@ -520,6 +523,66 @@ describe('the new people in play (#326)', () => {
     };
     expect(up({})).toBeLessThan(1.8);
     expect(up({ speed: 1.5 })).toBeLessThan(0.9);
+  });
+
+  it.each([
+    ['60', 1 / 60],
+    ['30', 1 / 30],
+    ['20', 1 / 20],
+    ['10', 0.1],
+  ])(
+    'is never in the ground on its way up, nor over it after, at %s pictures a second',
+    (_, dt) => {
+      const { view, live } = stand(rigs.player);
+      live(1, {}, dt);
+      const stood = lowest(view.root)['Head']!;
+      live(3, { action: 'DEFEATED' }, dt);
+      const lay = lowest(view.root)['Hips']!;
+      for (let t = 0; t < 0.3; t += dt) {
+        live(dt, {}, dt);
+        // (It went 36 cm down, and hung in the air for seconds after.)
+        expect(lowest(view.root)['Hips']!).toBeGreaterThan(lay - 0.03);
+      }
+      live(2, {}, dt);
+      expect(Math.abs(lowest(view.root)['Head']! - stood)).toBeLessThan(0.02);
+    },
+  );
+
+  it.each([
+    ['60', 1 / 60],
+    ['30', 1 / 30],
+    ['20', 1 / 20],
+    ['10', 0.1],
+  ])('a jog has its feet back soon after a hard turn, at %s pictures a second', (_, dt) => {
+    for (const deg of [90, 180])
+      for (const from of [1.6, 1.8, 2, 2.1]) {
+        const { view, live } = stand(rigs.player);
+        const root = view.root.parent!;
+        live(from, { speed: 2.8 }, dt);
+        const at = (name: string) =>
+          view.body.getObjectByName(name)!.getWorldPosition(new Vector3());
+        let yaw = 0;
+        let far = 0;
+        for (let t = 0; t < 3; t += dt) {
+          yaw = Math.min(MathUtils.degToRad(deg), yaw + 12.5 * dt);
+          root.rotation.y = yaw;
+          root.position.x -= Math.sin(yaw) * 2.8 * dt;
+          root.position.z += (1 - Math.cos(yaw)) * 2.8 * dt;
+          root.position.y = bank(root.position.x, root.position.z) + 0.02;
+          live(dt, { speed: 2.8 }, dt);
+          if (t < 2) continue;
+          for (const side of ['L', 'R'])
+            far = Math.max(
+              far,
+              at(`Foot${side}`)
+                .sub(at(`UpperLeg${side}`))
+                .setY(0)
+                .length(),
+            );
+        }
+        // (One was left 2 m behind, on a leg drawn out straight, for as long as it ran.)
+        expect(far, `${deg} degrees after ${from} s`).toBeLessThan(0.65);
+      }
   });
 
   it.each(['player', 'hollowed'] as const)('one %s fades, and no other does with it', (who) => {
