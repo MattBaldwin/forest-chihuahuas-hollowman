@@ -185,6 +185,9 @@ const SHIN = { at: 0.7, thick: 0.065, from: 0.2, rises: 3, sinks: 0.3, most: 0.4
 const OVER = 0.05;
 /** How far the forearm goes out and down for it, in a crouch at rest (radians). */
 const READY = { out: -0.45, down: 0.5 } as const;
+/** And on its way: how the forearm hangs for it (radians ahead of straight down) where the clip has it
+ * at `middle`, and how much of the clip's swing is left. */
+const CARRIED = { at: 0.2, middle: 0.7, swings: 0.55 } as const;
 /** How level its boot is held then (0 to 1): toes down and heel up, it is still kicked out behind. */
 const LEVELS = 0.6;
 /** How far the hips go down as a body at a run is carried round the corner of something (metres). */
@@ -1016,11 +1019,29 @@ export class Carriage extends Bone {
     ahead.sub(kneeTo.setFromMatrixPosition(forearm.matrixWorld)).normalize();
     const inward = share * (0.62 + 0.5 * MathUtils.smoothstep(speed, 0.3, 1.6));
     spin(forearm, 0, 0, inward * 0.5, ahead);
-    // Crouched still, what it holds points ahead and clear of the head: it stood upright beside the ear.
-    const [, readied, fist] = this.flung[1]!;
-    const holds = fist!.children.some((own) => own.name === 'held-item' && own.visible);
-    const readies = holds ? low * this.held * (1 - this.fight) * (1 - jumps) * share : 0;
-    if (readies) spin(readied!, READY.out * readies, 0, READY.down * readies, side);
+    // What the right hand holds is heavy, and points where the forearm doesn't: square to it, ahead.
+    const [loaded, readied, fist] = this.flung[1]!;
+    const free = share * (1 - this.fight) * (1 - jumps);
+    if (free && fist!.children.some((own) => own.name === 'held-item' && own.visible)) {
+      // Crouched still it points ahead and clear of the head: it stood upright beside the ear.
+      const readies = low * this.held * free;
+      if (readies) spin(readied!, READY.out * readies, 0, READY.down * readies, side);
+      // On the way it is carried low, and swings a little: it went up beside the head at every step.
+      const carries =
+        (1 - low) * (1 - this.held) * free * (1 - MathUtils.smoothstep(speed, 4.2, 5));
+      if (carries) {
+        ahead.set(Math.sin(facing), 0, Math.cos(facing));
+        const hangs = (from: Object3D, to: Object3D) => {
+          shift.setFromMatrixPosition(to.matrixWorld);
+          shift.sub(kneeTo.setFromMatrixPosition(from.matrixWorld));
+          return Math.atan2(shift.dot(ahead), -shift.y);
+        };
+        spin(loaded!, 0, 0, hangs(loaded!, readied!) * (1 - CARRIED.swings) * carries, side);
+        const now = hangs(readied!, fist!);
+        const to = CARRIED.at + (now - CARRIED.middle) * CARRIED.swings;
+        spin(readied!, 0, 0, (now - to) * carries, side);
+      }
+    }
     spin(hand, 0, 0, inward * 0.5, ahead);
     // Standing, the eyes wander; whatever the back does, they stay level.
     const idle = share * MathUtils.smoothstep(this.still, 0.8, 2.2);
