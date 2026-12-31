@@ -140,6 +140,7 @@ import { placeTag, type TagKind } from '../camera/tag-place';
 import { downedTagAim } from '../camera/downed-aim';
 import {
   setPlayerBox,
+  setNamedRingBox,
   setTagSpot,
   setFightQuiet,
   setUseOutOfView,
@@ -704,8 +705,12 @@ export function createGameScene({
     // #397 blind review, rule 2: edge markers keep their 24 px from this ring and name card.
     useBoxes = [];
     const r = layout.ring;
-    if (ringDrawn && r && r.rx !== undefined && r.ry !== undefined)
-      useBoxes.push({ left: r.x - r.rx, top: r.y - r.ry, right: r.x + r.rx, bottom: r.y + r.ry });
+    const ringBox =
+      ringDrawn && r && r.rx !== undefined && r.ry !== undefined
+        ? { left: r.x - r.rx, top: r.y - r.ry, right: r.x + r.rx, bottom: r.y + r.ry }
+        : null;
+    if (ringBox) useBoxes.push(ringBox);
+    setNamedRingBox(ringBox);
     if (held.spot)
       useBoxes.push({
         left: held.spot.left,

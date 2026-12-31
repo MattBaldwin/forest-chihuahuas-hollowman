@@ -202,6 +202,11 @@
   opacity: 0.35;
 }
 
+/* The resting stick ring on a revivable body gives way too (still usable: a thumb fills it). */
+.stickBase[data-active='false'][data-yield='true'] {
+  opacity: 0.35;
+}
+
 .button[data-visible='false'] {
   opacity: 0;
   pointer-events: none;
@@ -715,12 +720,14 @@
 }
 
 .button[data-guide='calm'][data-ready='true'] {
-  color: rgb(232 196 140);
+  /* #397 review C: calm is not gold. The verb in the plain light glyph and caption; only a warm
+     dark fill and a faint warm rim say a tap would do something. */
+  color: rgb(228 232 234);
 }
 
 .button[data-guide='calm'][data-ready='true']::before {
-  background: radial-gradient(circle at 50% 35%, rgb(56 40 20 / 92%), rgb(28 20 10 / 92%));
-  border-color: rgb(255 196 92 / 40%);
+  background: radial-gradient(circle at 50% 35%, rgb(44 38 30 / 92%), rgb(16 15 12 / 92%));
+  border-color: rgb(228 214 190 / 38%);
 }
 
 .button[data-guide='calm'][data-ready='true']::after {
@@ -728,7 +735,7 @@
 }
 
 .button[data-guide='calm'][data-ready='true'] .caption {
-  color: rgb(232 200 150);
+  color: rgb(228 232 234);
 }
 
 /* The stick, while the guide asks the player to walk: lit even at rest (a gold ring and glow). */

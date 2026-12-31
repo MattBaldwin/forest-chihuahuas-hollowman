@@ -46,7 +46,13 @@ import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
 import { lightShown, onLightShown } from '../../state/light-shown';
 import { foeMarkShown, onFoeMarkShown } from '../../state/foe-mark';
-import { playerBox, useNameOnUse, useUseWhere } from '../../state/tag-store';
+import {
+  circleOnBox,
+  namedRingBox,
+  playerBox,
+  useNameOnUse,
+  useUseWhere,
+} from '../../state/tag-store';
 import { OFF_VIEW_WORDS, type OffView } from '../../camera/off-view-words';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
@@ -58,6 +64,7 @@ import { useGameState } from '../../state/game-store';
 import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
 import { carvedDiscMask, DISC_CHISEL } from '../carved/carved-edge';
 import { FadePlaces } from '../../input/touch/fade-place';
+import { onABody, reviveBodies } from '../../state/revive-bodies';
 
 /**
  * Touch controls (#219, ADR 0050): the floating stick, drag-to-look and the context buttons.
@@ -271,6 +278,49 @@ export function TouchOverlay() {
   // A button just hidden fades where it stood, then may move (#397: BLOCK hopped above JUMP as
   // the last enemy died). One more draw when the last fade ends, so it then takes its new place.
   const fadePlaces = useRef(new FadePlaces());
+  // REVIVE lit (#397 (d); #397 and playable 13, the reviewer): every control lying on the
+  // revivable body gives way (35 %, still usable), CROUCH and the resting stick ring too, so the
+  // body stays readable; REVIVE itself stays whole. Where the body is not known on screen, LIGHT
+  // and JUMP, which stand over it in the column. Read each frame, written to the DOM directly.
+  const reviveArmedRef = useRef(reviveArmed);
+  reviveArmedRef.current = reviveArmed;
+  useEffect(() => {
+    let raf = 0;
+    const mark = (el: HTMLElement, on: boolean) => {
+      if (on) {
+        if (el.dataset.yield !== 'true') el.dataset.yield = 'true';
+      } else if (el.dataset.yield !== undefined) delete el.dataset.yield;
+    };
+    const tick = () => {
+      const armed = reviveArmedRef.current;
+      const bodies = armed ? reviveBodies() : [];
+      for (const [id, el] of buttonRefs.current) {
+        const yields =
+          armed &&
+          id !== 'interact' &&
+          (bodies.length > 0
+            ? onABody(el.getBoundingClientRect(), bodies)
+            : yieldsToRevive(id, true));
+        mark(el, yields);
+      }
+      const base = baseRef.current;
+      if (base) {
+        const b = base.getBoundingClientRect();
+        const ring = namedRingBox();
+        // At rest on a revivable body, or on the ring round the thing Use names (#397 review F).
+        const onRing =
+          ring !== null &&
+          circleOnBox(
+            { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2, r: b.width / 2 },
+            ring,
+          );
+        mark(base, (armed && onABody(b, bodies)) || onRing);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, []);
   const [, setFadeDone] = useState(0);
   useEffect(() => {
     const end = fadePlaces.current.fadeEnds(now());
@@ -535,9 +585,9 @@ export function TouchOverlay() {
             // #397 rule 5: the control the guide asks for is the one gold thing; others are calm.
             data-guide={guideLight(asks, def.id, visible && (!use || ready)).toLowerCase()}
             // Attack is gold exactly while the diamond is over its foe (#397 (c), the
-            // supervisor: one condition; no diamond, ATTACK white).
-            data-hot={diamond ? 'true' : 'false'}
-            data-yield={yieldsToRevive(def.id, reviveArmed) ? 'true' : undefined}
+            // supervisor: one condition; no diamond, ATTACK white), and never beside a lit
+            // REVIVE (#397 review C: one gold thing).
+            data-hot={attackHot(diamond, reviveArmed) ? 'true' : 'false'}
             data-channel={use && channel ? 'true' : undefined}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}
@@ -777,6 +827,12 @@ function UseName({
             continue;
           blocked.push(new DOMRect(r.left - STEM_CLEAR, r.top, r.width + 2 * STEM_CLEAR, r.height));
         }
+        // The ring round the named thing (#397 review F, 11 upright: "Your pack" on the ring).
+        const ring = namedRingBox();
+        if (ring)
+          blocked.push(
+            new DOMRect(ring.left, ring.top, ring.right - ring.left, ring.bottom - ring.top),
+          );
         const view = { width: innerWidth, height: innerHeight };
         const me = playerBox();
         let at = placeUseName(use, max, natural, me, blocked, mirror, view, oneLine, (w) =>
@@ -817,7 +873,18 @@ function UseName({
   );
 }
 
-/** The buttons that fade to 35 % while REVIVE is armed (#397 (d)): LIGHT and JUMP, over the body. */
+/**
+ * Whether ATTACK is gold (#397 (c) and review C): while the diamond marks its foe, unless REVIVE is
+ * lit or held, which is then the one gold thing on screen.
+ */
+export function attackHot(diamond: boolean, reviveArmed: boolean): boolean {
+  return diamond && !reviveArmed;
+}
+
+/**
+ * The buttons that fade to 35 % while REVIVE is armed and the body's place on screen is not known
+ * (#397 (d)): LIGHT and JUMP, which stand over it in the column. Known: every control on it.
+ */
 export function yieldsToRevive(id: string, reviveArmed: boolean): boolean {
   return reviveArmed && (id === 'flashlight' || id === 'jump');
 }

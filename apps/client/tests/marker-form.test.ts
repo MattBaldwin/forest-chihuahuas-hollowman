@@ -8,6 +8,7 @@ import {
   BESIDE_DROP_MAX,
   CLEAR_GAP,
   STEM_MAX,
+  MOVED_STEM_MAX,
 } from '../src/comms/marker-form';
 
 /*
@@ -119,20 +120,40 @@ describe('the three forms (#397)', () => {
       }
     });
 
-    it(`${name}: under a card or a control: the side form, never on or under a card`, () => {
+    it(`${name}: under a card or a control, in view: the disc moved off, its stem still on the thing (#397 review D)`, () => {
       const { cards, controls } = hud(p);
+      let pins = 0;
       for (const b of [...cards, ...controls]) {
         const at = { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 };
         const f = chooseForm(input(p, at, { top: at }));
-        expect(f.kind).toBe('side');
+        expect(f.kind).not.toBe('near');
         if (f.kind === 'near') continue;
         for (const c of [...cards, ...controls]) {
           expect(hit(discOf(f), c)).toBe(false);
           expect(hit(f.label, c)).toBe(false);
         }
-        // Never at the bottom centre.
-        expect(Math.abs(f.disc.x - p.width / 2)).toBeGreaterThan(p.width * 0.05);
+        if (f.kind === 'pin') {
+          pins++;
+          // The stem runs to the thing: never an outward arrow for something in view.
+          expect(Math.hypot(f.dot.x - at.x, f.dot.y - at.y)).toBeLessThan(10);
+          expect(Math.hypot(f.disc.x - f.dot.x, f.disc.y - f.dot.y) - 19).toBeLessThanOrEqual(
+            MOVED_STEM_MAX + 1,
+          );
+        } else {
+          // Only when nothing within the longest moved stem is clear.
+          expect(Math.abs(f.disc.x - p.width / 2)).toBeGreaterThan(p.width * 0.05);
+        }
       }
+      expect(pins).toBeGreaterThan(0);
+    });
+
+    it(`${name}: a thing in view beside the buttons gets the in-view marker, not an outward arrow (#397 D, 20 sideways)`, () => {
+      const { controls } = hud(p);
+      // Just left of the lowest right-hand button, in the picture.
+      const b = controls[1]!;
+      const at = { x: b.left - 12, y: (b.top + b.bottom) / 2 };
+      const f = chooseForm(input(p, at));
+      expect(f.kind).toBe('pin');
     });
 
     it(`${name}: a side label is always whole on screen, with long names too`, () => {

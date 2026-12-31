@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { chooseForm, type Box, type FormInput } from '../src/comms/marker-form';
+import {
+  arrowCorners,
+  chooseForm,
+  ARROW_CONTROL_GAP,
+  ARROW_SCREEN_GAP,
+  type Box,
+  type FormInput,
+} from '../src/comms/marker-form';
 
 /*
- * #397 and playable 13, the supervisor (19:13Z): at night, sneaking away from the camp fire
- * (upright, 390x844), the CAMP FIRE marker at the lower left sat just above CROUCH, its arrow's
- * point and the ring round its disc lying ON the button. The side form kept only the disc and
- * the label clear. Now its arrow and the ring round the disc keep clear of every control too.
+ * #397 and playable 13. The supervisor (19:13Z): at night, sneaking away from the camp fire,
+ * the CAMP FIRE arrow's point and the ring round its disc lay ON CROUCH; in 18 sideways the
+ * DEADFALL PILE's point did too. The reviewer: the pink arrow of a downed teammate lost its tip
+ * to the screen's right edge (10, 20, 27 upright and sideways). Every edge marker's arrow (one
+ * construction, `arrowCorners`) is now whole at least 6 px inside the safe area at every angle,
+ * at least 8 px off every control, and the ring round its disc off them too.
  */
 
 const UP = { width: 390, height: 844, insets: { top: 47, right: 0, bottom: 34, left: 0 } };
@@ -28,49 +37,72 @@ function controls(p: typeof UP): Box[] {
 const hit = (a: Box, b: Box) =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
-/** The arrow's point: 32 px out from the disc's middle at a 19 px disc, its head 20 px across. */
-function arrowHead(d: { x: number; y: number }, angle: number): Box {
-  const c = { x: d.x + Math.cos(angle) * 24, y: d.y + Math.sin(angle) * 24 };
-  return { left: c.x - 10, right: c.x + 10, top: c.y - 10, bottom: c.y + 10 };
+function input(p: typeof UP, foot: { x: number; y: number }, disc: number, behind: boolean) {
+  return {
+    width: p.width,
+    height: p.height,
+    insets: p.insets,
+    metres: 20,
+    behind,
+    top: { x: foot.x, y: foot.y - 30 },
+    foot,
+    disc,
+    label: { w: 110, h: 22 },
+    controls: controls(p),
+    cards: [],
+    others: [],
+  } satisfies FormInput;
 }
-/** The ring round the disc (its glow) reaches 6 px past the rim. */
-const ring = (d: { x: number; y: number }): Box => ({
-  left: d.x - 25,
-  right: d.x + 25,
-  top: d.y - 25,
-  bottom: d.y + 25,
-});
 
-describe('a side marker keeps its arrow and ring off every control (#397, playable 13)', () => {
-  for (const [name, p] of Object.entries({ upright: UP, sideways: SIDE })) {
-    it(`${name}: things low at the left and right, out of the picture or behind`, () => {
-      const cs = controls(p);
-      const bad: string[] = [];
-      for (const behind of [false, true])
-        for (const x of [-80, p.width + 80])
-          for (let y = p.height * 0.4; y <= p.height + 200; y += 8) {
-            const i: FormInput = {
-              width: p.width,
-              height: p.height,
-              insets: p.insets,
-              metres: 20,
-              behind,
-              top: { x, y: y - 30 },
-              foot: { x, y },
-              disc: 19,
-              label: { w: 110, h: 22 },
-              controls: cs,
-              cards: [],
-              others: [],
-            };
-            const f = chooseForm(i);
-            if (f.kind !== 'side') continue;
-            for (const c of cs) {
-              if (hit(arrowHead(f.disc, f.angle), c)) bad.push(`${x},${y | 0}: arrow on a control`);
-              if (hit(ring(f.disc), c)) bad.push(`${x},${y | 0}: ring on a control`);
+describe('every edge arrow is whole on screen and off the controls (#397, playable 13)', () => {
+  for (const [name, p] of Object.entries({ upright: UP, sideways: SIDE }))
+    // 19: a disc marker (gold, blue); 22: a downed teammate's ring marker (pink).
+    for (const disc of [19, 22])
+      it(`${name}, a ${disc} px disc: every direction in 5° steps, in front and behind`, () => {
+        const cs = controls(p);
+        const inner = {
+          left: p.insets.left + ARROW_SCREEN_GAP,
+          top: p.insets.top + ARROW_SCREEN_GAP,
+          right: p.width - p.insets.right - ARROW_SCREEN_GAP,
+          bottom: p.height - p.insets.bottom - ARROW_SCREEN_GAP,
+        };
+        const c = { x: p.width / 2, y: p.height / 2 };
+        const bad: string[] = [];
+        let sides = 0;
+        for (const behind of [false, true])
+          for (let deg = 0; deg < 360; deg += 5)
+            for (const far of [0.6, 1, 3]) {
+              const a = (deg * Math.PI) / 180;
+              const foot = {
+                x: c.x + Math.cos(a) * p.width * far,
+                y: c.y + Math.sin(a) * p.height * far,
+              };
+              const f = chooseForm(input(p, foot, disc, behind));
+              if (f.kind !== 'side') continue;
+              sides++;
+              const where = `${behind ? 'behind ' : ''}${deg}° x${far}`;
+              const corners = arrowCorners(f.disc, disc, f.angle);
+              for (const q of corners)
+                if (q.x < inner.left || q.x > inner.right || q.y < inner.top || q.y > inner.bottom)
+                  bad.push(`${where}: arrow at ${q.x | 0},${q.y | 0} past the edge`);
+              const box = {
+                left: Math.min(...corners.map((q) => q.x)) - ARROW_CONTROL_GAP,
+                right: Math.max(...corners.map((q) => q.x)) + ARROW_CONTROL_GAP,
+                top: Math.min(...corners.map((q) => q.y)) - ARROW_CONTROL_GAP,
+                bottom: Math.max(...corners.map((q) => q.y)) + ARROW_CONTROL_GAP,
+              };
+              const ring = {
+                left: f.disc.x - disc - 6,
+                right: f.disc.x + disc + 6,
+                top: f.disc.y - disc - 6,
+                bottom: f.disc.y + disc + 6,
+              };
+              for (const k of cs) {
+                if (hit(box, k)) bad.push(`${where}: arrow within 8 px of a control`);
+                if (hit(ring, k)) bad.push(`${where}: ring on a control`);
+              }
             }
-          }
-      expect(bad).toEqual([]);
-    });
-  }
+        expect(sides).toBeGreaterThan(100);
+        expect([...new Set(bad)]).toEqual([]);
+      });
 });

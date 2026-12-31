@@ -34,6 +34,8 @@ export const NEAR_M = 3;
 export const STEM_ABOVE = [28, 40, 48, 18] as const;
 /** No stem is ever longer than this, CSS px (the supervisor: never a long line). */
 export const STEM_MAX = 48;
+/** The longest stem of an in-view marker whose disc had to move off a control (#397 review D). */
+export const MOVED_STEM_MAX = 96;
 /** The dot sits this far above the thing's top (or below its foot, for the spot below), CSS px. */
 export const DOT_GAP = 6;
 /** Between the disc and its label, CSS px. */
@@ -51,15 +53,37 @@ export const SIDE_INWARD_MAX = 0.42;
 /** A side arrow points at most this far (radians) off straight out of its side. */
 export const SIDE_ARROW_TILT = Math.PI / 3;
 /**
- * A side disc's arrow head: its middle this share of the disc's half size out from the disc's
- * middle (24 px at a 19 px disc; its point reaches 32 px), and this share across, each way
- * (10 px). Kept off the controls with the disc (#397 and playable 13, the supervisor: at night
- * the CAMP FIRE arrow's point lay on CROUCH).
+ * Every edge marker's arrow (#397 and playable 13, the reviewer: one construction for all, gold,
+ * pink and blue; only the colour differs): a head `ARROW_LEN` long and `ARROW_HALF` each way
+ * across, its base on the disc's rim, its point outward. CSS px at scale 1
+ * (`ping-markers.module.css`, `.arrow::before`).
  */
-export const SIDE_ARROW_AT = 24 / 19;
-export const SIDE_ARROW_HALF = 10 / 19;
+export const ARROW_LEN = 17;
+export const ARROW_HALF = 10;
+/** The whole arrow stays this far inside the safe area, CSS px (the reviewer: tips were cut). */
+export const ARROW_SCREEN_GAP = 6;
+/** The arrow keeps this far off every control, CSS px (DEADFALL PILE's point lay on CROUCH). */
+export const ARROW_CONTROL_GAP = 8;
 /** The ring round a disc (its glow) past its rim, as a share of the disc's half size (6 px). */
 export const SIDE_RING = 6 / 19;
+
+/** A side arrow's three corners: its point and the two ends of its base on the rim. */
+export function arrowCorners(
+  disc: Point,
+  r: number,
+  angle: number,
+  len = ARROW_LEN,
+  half = ARROW_HALF,
+): Point[] {
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  const base = { x: disc.x + ux * r, y: disc.y + uy * r };
+  return [
+    { x: disc.x + ux * (r + len), y: disc.y + uy * (r + len) },
+    { x: base.x - uy * half, y: base.y + ux * half },
+    { x: base.x + uy * half, y: base.y - ux * half },
+  ];
+}
 
 export interface FormInput {
   width: number;
@@ -80,6 +104,8 @@ export interface FormInput {
   /** The thing's top on screen (mirrored when behind), and its ground point. */
   top: Point;
   foot: Point;
+  /** The side form's arrow at this marker's scale (`ARROW_LEN`, `ARROW_HALF` when absent). */
+  arrow?: { len: number; half: number };
   /** The disc's radius as drawn, and the label's size as drawn, CSS px. */
   disc: number;
   label: { w: number; h: number };
@@ -100,6 +126,8 @@ export type Form =
       dot: Point;
       /** The label's box. */
       label: Box;
+      /** In the picture but no usual spot clear: the disc moved off, a longer stem (#397 D). */
+      moved?: true;
     }
   | {
       kind: 'side';
@@ -283,21 +311,37 @@ export function sideForm(i: FormInput, noDistance = false): Extract<Form, { kind
     const innerLeft = out > 0 ? d.x - r - LABEL_GAP - i.label.w : d.x + r + LABEL_GAP;
     return [{ left: innerLeft, right: innerLeft + i.label.w, top, bottom: top + i.label.h }];
   };
+  const len = i.arrow?.len ?? ARROW_LEN;
+  const half = i.arrow?.half ?? ARROW_HALF;
+  // The disc's middle far enough in that its whole arrow, pointing straight out, stays inside.
+  const sideIn = Math.max(SIDE_IN, r + len + ARROW_SCREEN_GAP);
+  const inner = grow(f, -ARROW_SCREEN_GAP);
+  const arrowOk = (d: Point, angle: number): boolean => {
+    const c = arrowCorners(d, r, angle, len, half);
+    if (
+      !c.every(
+        (p) => p.x >= inner.left && p.x <= inner.right && p.y >= inner.top && p.y <= inner.bottom,
+      )
+    )
+      return false;
+    const box = {
+      left: Math.min(...c.map((p) => p.x)),
+      right: Math.max(...c.map((p) => p.x)),
+      top: Math.min(...c.map((p) => p.y)),
+      bottom: Math.max(...c.map((p) => p.y)),
+    };
+    // The arrow 8 px off every control, and the ring round the disc off them too.
+    return offControls(i, [grow(box, ARROW_CONTROL_GAP), discBox(d, r * (1 + SIDE_RING))]);
+  };
   for (let inward = 0; inward <= inwardMax; inward += 8) {
-    const x = edge === 'right' ? f.right - SIDE_IN - inward : f.left + SIDE_IN + inward;
+    const x = edge === 'right' ? f.right - sideIn - inward : f.left + sideIn + inward;
     // From its true height outwards, up and down, over the whole side.
     for (let s = 0; s <= hi - lo; s += 6) {
       for (const y of s === 0 ? [wantY] : [wantY + s, wantY - s]) {
         if (y < lo || y > hi) continue;
         const d = { x, y };
         const angle = angleTo(d);
-        // The arrow's head and the ring round the disc stay off every control as well.
-        const head = {
-          x: d.x + Math.cos(angle) * r * SIDE_ARROW_AT,
-          y: d.y + Math.sin(angle) * r * SIDE_ARROW_AT,
-        };
-        if (!offControls(i, [discBox(head, r * SIDE_ARROW_HALF), discBox(d, r * (1 + SIDE_RING))]))
-          continue;
+        if (!arrowOk(d, angle)) continue;
         for (const label of labels(d))
           if (clear(i, [discBox(d, r), label]))
             return { kind: 'side', edge, disc: d, label, angle, noDistance };
@@ -305,7 +349,7 @@ export function sideForm(i: FormInput, noDistance = false): Extract<Form, { kind
     }
   }
   // Nothing clear anywhere on that side: at its true height, the label inward all the same.
-  const d = { x: edge === 'right' ? f.right - SIDE_IN : f.left + SIDE_IN, y: wantY };
+  const d = { x: edge === 'right' ? f.right - sideIn : f.left + sideIn, y: wantY };
   return { kind: 'side', edge, disc: d, label: labels(d)[0]!, angle: angleTo(d), noDistance };
 }
 
@@ -320,5 +364,49 @@ export function chooseForm(i: FormInput): Form {
     const pin = pinForm(i);
     if (pin) return pin;
   }
+  // #397 review D: in the picture (under a control or a card, or with no usual spot clear), the
+  // in-view marker all the same: the disc moved to a clear place, its stem still on the thing.
+  // The outward arrow is only for a thing that is not in the picture.
+  if (inPicture) {
+    const pin = pinForm(i) ?? movedPin(i);
+    if (pin) return pin;
+  }
   return sideForm(i);
+}
+
+/** Directions to try, every 15 degrees, nearest to straight up first (0 is up, y down). */
+const MOVED_ANGLES = Array.from({ length: 24 }, (_, k) => (k * Math.PI) / 12).sort(
+  (a, b) => Math.min(a, 2 * Math.PI - a) - Math.min(b, 2 * Math.PI - b),
+);
+
+/**
+ * The in-view marker with its disc moved (#397 review D): the nearest clear disc and label round
+ * the thing's top (or foot, if the top is off the picture), the stem from the disc back to it, at
+ * any angle, at most `MOVED_STEM_MAX`. Null when nothing that close is clear (then the side form).
+ */
+export function movedPin(i: FormInput): Extract<Form, { kind: 'pin' }> | null {
+  const r = i.disc;
+  const f = frameOf(i);
+  const dot = pointIn(i.top, f) ? { x: i.top.x, y: i.top.y - DOT_GAP } : { ...i.foot };
+  for (let dist = STEM_MAX * 0.8 + r; dist <= MOVED_STEM_MAX + r; dist += 8) {
+    for (const a of MOVED_ANGLES) {
+      const disc = { x: dot.x + Math.sin(a) * dist, y: dot.y - Math.cos(a) * dist };
+      const dx = disc.x - dot.x;
+      const dy = disc.y - dot.y;
+      const spot: 'above' | 'right' | 'left' | 'below' =
+        Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy < 0 ? 'above' : 'below';
+      const mid = disc.y - i.label.h / 2;
+      const outLeft = dx >= 0 ? disc.x + r + LABEL_GAP : disc.x - r - LABEL_GAP - i.label.w;
+      const labels: Box[] = [
+        { left: outLeft, right: outLeft + i.label.w, top: mid, bottom: mid + i.label.h },
+        dy < 0
+          ? labelAt(i, disc.x, disc.y - r - LABEL_GAP - i.label.h)
+          : labelAt(i, disc.x, disc.y + r + LABEL_GAP),
+      ];
+      for (const label of labels)
+        if (clear(i, [discBox(disc, r), label]))
+          return { kind: 'pin', spot, disc, dot, label, moved: true };
+    }
+  }
+  return null;
 }

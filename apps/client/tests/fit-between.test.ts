@@ -5,7 +5,9 @@ import {
   settleTop,
   type Box,
   underCards,
+  UNDER_CARDS_CHECK_MS,
   UNDER_CARDS_UP_MS,
+  underCardsFitter,
 } from '../src/ui/screens/downed/fit-between';
 
 describe('"You\'re down" keeps clear of the cards beside it (#296 round 9)', () => {
@@ -112,4 +114,105 @@ describe('settleTop: down at once, up only once the spot stays free (#397, guide
     s = settleTop(s, 148, 148, 1400 + UNDER_CARDS_UP_MS);
     expect(s.top).toBe(148);
   });
+});
+
+describe('a new guide step is fitted too (#397 and playable 13, the supervisor)', () => {
+  // Sideways 844 x 390: the health card at the top left, the guide card's own place on it.
+  const health: Box = { left: 47, top: 16, right: 260, bottom: 92 };
+  const fake = (top: number) => {
+    const style = {
+      top: '',
+      removeProperty(n: string) {
+        if (n === 'top') style.top = '';
+      },
+    };
+    return {
+      style,
+      getBoundingClientRect: () => {
+        const t = style.top ? Number.parseFloat(style.top) : top;
+        return { left: 47, top: t, right: 420, bottom: t + 40 };
+      },
+    };
+  };
+
+  it('the card that replaces the first (keyed by its step) steps under the health card', () => {
+    let el = fake(16);
+    const fit = underCardsFitter(
+      () => el,
+      () => [health],
+      () => 0,
+    );
+    fit();
+    expect(el.getBoundingClientRect().top).toBe(health.bottom + FIT_GAP);
+    // "Fire out, embers still warm…": a new element at its own place, over the health card.
+    el = fake(16);
+    fit();
+    expect(el.getBoundingClientRect().top).toBe(health.bottom + FIT_GAP);
+  });
+});
+
+describe('no two cards overlap, in any combination (playable 13, the supervisor)', () => {
+  // Sideways phones, the cards' column at the top left and the top row: the health card full
+  // (stamina filling) or hurt (a taller card), the downed teammate's card, the XP card, chat.
+  const PHONES = [
+    { name: '844x390', width: 844, height: 390 },
+    { name: '667x375', width: 667, height: 375 },
+  ] as const;
+  const overlap = (a: Box, b: Box) =>
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const fake = (left: number, width: number, top: number) => {
+    const style = {
+      top: '',
+      removeProperty(n: string) {
+        if (n === 'top') style.top = '';
+      },
+    };
+    return {
+      style,
+      getBoundingClientRect: () => {
+        const t = style.top ? Number.parseFloat(style.top) : top;
+        return { left, top: t, right: left + width, bottom: t + 40 };
+      },
+    };
+  };
+
+  for (const p of PHONES) {
+    const cards: Record<string, Box> = {
+      healthFull: { left: 24, top: 24, right: 212, bottom: 66 },
+      healthHurt: { left: 24, top: 24, right: 212, bottom: 87 },
+      teammate: { left: 235, top: 24, right: p.width - 190, bottom: 66 },
+      xp: { left: 24, top: 96, right: 200, bottom: 128 },
+      chat: { left: 24, top: 140, right: 300, bottom: 176 },
+    };
+    const names = Object.keys(cards).filter((n) => n !== 'healthHurt');
+    it(`${p.name}: the guide card, fitted, lies on none of them, whichever are shown, as they come and go`, () => {
+      const wrong: string[] = [];
+      for (let mask = 0; mask < 1 << names.length; mask++)
+        for (const hurt of [false, true]) {
+          const shown = names
+            .filter((_, k) => mask & (1 << k))
+            .map((n) => (n === 'healthFull' && hurt ? 'healthHurt' : n));
+          // A new step (a new element) at its own place, then a card shown again: refit each time.
+          const el = fake(24, Math.min(374, p.width - 48), 24);
+          let now = 0;
+          let on: string[] = shown.filter((n) => !n.startsWith('health'));
+          const fit = underCardsFitter(
+            () => el,
+            () => on.map((n) => cards[n]!),
+            () => now,
+          );
+          fit();
+          on = shown;
+          now += UNDER_CARDS_CHECK_MS;
+          fit();
+          const g = el.getBoundingClientRect();
+          for (const n of on) if (overlap(g, cards[n]!)) wrong.push(`${shown.join('+')}: on ${n}`);
+          // And the other cards among themselves.
+          for (const a of on)
+            for (const b of on)
+              if (a < b && overlap(cards[a]!, cards[b]!)) wrong.push(`${a} on ${b}`);
+        }
+      expect([...new Set(wrong)]).toEqual([]);
+    });
+  }
 });
