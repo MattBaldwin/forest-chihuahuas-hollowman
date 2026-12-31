@@ -485,6 +485,7 @@ describe("the look trial's player in motion", () => {
             .filter((s) => s.at > stop)
             .map((s) => Math.min(...s.feet.map((foot, i) => Math.min(foot.y, s.heels[i]!.y))));
           // (It rose off the foot behind it before the other was down: 7 cm in the air, for a sixth of a second.)
+          // (At 20 a second that shows on one of the two lines of the game only: the other three rates tell.)
           if (Math.max(...over) > 0.035)
             faults.push(`${stop.toFixed(2)} s: ${Math.max(...over).toFixed(3)} m`);
         }
