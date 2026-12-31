@@ -243,6 +243,11 @@ declare module './messages' {
       dz: number;
       strength: number;
     };
+    /**
+     * A following crew member turns its look aside for a while (#465, the lookout): `look` radians
+     * added to its facing (positive: to its left), for `seconds`. To everyone, for its head.
+     */
+    CREW_LOOKED: { entityId: EntityId; look: number; seconds: number };
   }
 }
 

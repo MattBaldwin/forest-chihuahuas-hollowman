@@ -36,10 +36,11 @@ import { NoiseField } from './noise';
 import type { Observation } from '../observation/observation';
 import { combatPhase, type MoveModifiers, type ResolvedAttack } from '../combat/combat';
 import type { Statuses } from '../status/status';
+import { lookAt } from './lookout';
 import { lungeSpeed } from './lunge';
 import { pressAt } from './press';
 import { takeTurns, type TurnRules } from './turns';
-import { CHEST_HEIGHT, perceive, type Candidate, type Senses } from './perception';
+import { CHEST_HEIGHT, glance, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
 import { hostile, isTargetable } from './targets';
 
@@ -168,6 +169,11 @@ export interface AiRuntime {
   leaderOf(eid: number): number | null;
   /** The foes `eid` is alert to now and may go for (#465: what a `SCOUT` shows), by id. */
   alertTo(eid: number): number[];
+  /**
+   * The foes a crew member's lookout has glanced at long enough to be sure of (#465): not perceived,
+   * so it does not fight them; its growl may warn of them.
+   */
+  glimpsed(eid: number): number[];
   /**
    * Let other enemies go after `eid` even though its type is `ignoredByEnemies`, or stop (#64:
    * the Hollowed come for a wild chihuahua a player is defending).
@@ -798,6 +804,43 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return tickNow >= b.fleeAgainAt ? 'FLEE' : undefined;
   }
 
+  /** Each leader's following lookouts, kept from tick to tick (`lookouts`). */
+  const crews = new Map<number, Brain[]>();
+  /**
+   * The lookout (#465, lookout.ts): each crew's following members, in a fixed order, take turns to
+   * turn their look; any other member looks where it faces. The client is told as a look starts.
+   */
+  function lookouts(tick: number): void {
+    for (const crew of crews.values()) crew.length = 0;
+    let any = false;
+    for (const b of brains.values()) {
+      b.look = 0;
+      if (b.leader === null || !b.follow?.lookout || b.state !== 'FOLLOW') continue;
+      const crew = crews.get(b.leader);
+      if (crew) crew.push(b);
+      else crews.set(b.leader, [b]);
+      any = true;
+    }
+    if (!any) return;
+    for (const crew of crews.values()) {
+      if (crew.length > 1) crew.sort((x, y) => x.eid - y.eid);
+      crew.forEach((b, i) => {
+        const rules = b.follow!.lookout!;
+        const { look, starts } = lookAt(rules, 1 / deps.dt, tick, i, crew.length);
+        b.look = look;
+        if (look !== 0 && starts) {
+          deps.events.emit({
+            type: 'CREW_LOOKED',
+            tick,
+            entityId: b.eid,
+            look,
+            seconds: rules.holdSeconds,
+          });
+        }
+      });
+    }
+  }
+
   function groundY(x: number, z: number): number {
     return physics.groundHeightAt(x, z) ?? 0;
   }
@@ -1116,6 +1159,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
     for (const b of brains.values()) CombatControl.buttons[b.eid] = 0;
     takeTurns(brains.values(), turns);
+    lookouts(tick);
     // Crew members taunting (#465: a `GUARDIAN`): where they stand, and how far it reaches.
     const taunters: { eid: number; x: number; z: number; radius: number; seconds: number }[] = [];
     for (const b of brains.values()) {
@@ -1143,6 +1187,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         counters.perceptions++;
         senses.candidates = candidatesFor(b, fighters);
         perceive(b, { ...p, yaw: Transform.yaw[b.eid] as number }, senses);
+        // The lookout's glance (#465): only the growl reads it.
+        if (b.follow?.lookout && (b.look !== 0 || b.glanced.size > 0))
+          glance(
+            b.def,
+            { ...p, yaw: (Transform.yaw[b.eid] as number) + b.look },
+            senses,
+            b.glanced,
+            b.look !== 0,
+          );
         taunted(b, p, taunters);
         ownerFirst(b, p);
         if (b.follow?.tactic.reveal) reveal(b);
@@ -1860,6 +1913,17 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     leaderOf(eid) {
       return brains.get(eid)?.leader ?? null;
     },
+    glimpsed(eid) {
+      const b = brains.get(eid);
+      if (!b) return [];
+      const out: number[] = [];
+      for (const [foe, a] of b.glanced) {
+        if (a >= config.alertAwareness && isTargetable(c, foe) && view.isThreat(b, foe)) {
+          out.push(foe);
+        }
+      }
+      return out.sort((x, y) => x - y);
+    },
     alertTo(eid) {
       const b = brains.get(eid);
       if (!b) return [];
@@ -1937,6 +2001,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         healthWas: Health.current[eid] ?? 0,
         leader: null,
         follow: null,
+        look: 0,
+        glanced: new Map(),
         tauntedBy: null,
         joined: new Set(),
         struckBy: new Set(),

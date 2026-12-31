@@ -1859,6 +1859,11 @@ export function createGameScene({
         falter.hear(events);
         // Waking at camp (#393): the look level and turned to the pack, not still steeply up.
         for (const e of events) {
+          // The lookout (#465): a crew member turns its head to look aside for a while.
+          if (e.type === 'CREW_LOOKED') {
+            const dog = wilds.get(e.entityId);
+            if (dog instanceof CrewChihuahuaView) dog.look(e.look, e.seconds);
+          }
           if (e.type !== 'PLAYER_RESPAWNED' || e.entityId !== gameStore.getState().localEntityId)
             continue;
           const pack = e.packId === null ? undefined : gameStore.getState().packs[e.packId];

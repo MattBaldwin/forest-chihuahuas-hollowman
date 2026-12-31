@@ -30,6 +30,11 @@ const CROUCH = 0.1;
  * Its growl's set (#465 review: the crouch alone was lost in the grass): head and neck low, ears laid
  * back, tail held out stiff. Turns added to the idle face's, scaled by how far in the growl it is.
  */
+/** How far neck and head turn it to look aside (#465, the lookout), radians; past it, its body. */
+const HEAD_REACH = 1.3;
+/** How much of a look past `HEAD_REACH` its body turns. */
+const BODY_SHARE = 0.6;
+
 const HUNCH: Readonly<Record<string, readonly [number, number, number]>> = {
   neck: [0.32, 0, 0],
   head: [0.22, 0, 0],
@@ -68,6 +73,8 @@ export class CrewChihuahuaView implements DrawnView {
   private readonly size: number;
   /** A growl (#465): the way it faces (sim yaw) and the seconds left of it. */
   private growling: { yaw: number; left: number } | null = null;
+  /** A look aside (#465, the lookout): radians from its facing (positive: left), seconds left. */
+  private looking: { look: number; long: number; left: number } | null = null;
 
   constructor(guardian: GuardianBody, coat: Coat = PLAIN) {
     this.size = SIZE * coat.size;
@@ -97,6 +104,14 @@ export class CrewChihuahuaView implements DrawnView {
     this.growling = { yaw: Math.atan2(-dx, -dz), left: GROWL_SECONDS };
   }
 
+  /**
+   * It looks aside (#465, the lookout): `look` radians from its facing (positive: to its left) for
+   * `seconds`. Neck and head take up to `HEAD_REACH` of it; past that, its body turns some way too.
+   */
+  look(look: number, seconds: number): void {
+    this.looking = { look, long: seconds, left: seconds };
+  }
+
   update(input: LocomotionInput, dt: number): void {
     const { x, z } = this.root.position;
     const heading = this.root.rotation.y + Math.PI;
@@ -105,7 +120,19 @@ export class CrewChihuahuaView implements DrawnView {
     if (g) g.left -= dt;
     if (g && g.left <= 0) this.growling = null;
     const held = g && g.left > 0 ? Math.min(1, g.left / 0.2, (GROWL_SECONDS - g.left) / 0.2) : 0;
-    const turn = g ? Math.atan2(Math.sin(g.yaw - heading), Math.cos(g.yaw - heading)) * held : 0;
+    const l = this.looking;
+    if (l) l.left -= dt;
+    if (l && l.left <= 0) this.looking = null;
+    // In and out over a quarter of a second; a growl takes over from it.
+    const lookHeld =
+      l && l.left > 0 && held === 0 ? Math.min(1, l.left / 0.25, (l.long - l.left) / 0.25) : 0;
+    const head = l ? Math.max(-HEAD_REACH, Math.min(HEAD_REACH, l.look)) * lookHeld : 0;
+    const beyond = l
+      ? (l.look - Math.max(-HEAD_REACH, Math.min(HEAD_REACH, l.look))) * lookHeld
+      : 0;
+    const turn =
+      (g ? Math.atan2(Math.sin(g.yaw - heading), Math.cos(g.yaw - heading)) * held : 0) +
+      BODY_SHARE * beyond;
     const yaw = heading + turn;
     this.body.rotation.y = Math.PI + turn;
     // Low on its legs, with a shiver along its back.
@@ -121,7 +148,7 @@ export class CrewChihuahuaView implements DrawnView {
     }
     this.seconds += dt;
     const { blink, turns: face } = idle(this.seconds);
-    const turns = held > 0 ? hunched(face, held) : face;
+    const turns = held > 0 ? hunched(face, held) : head !== 0 ? lookingAside(face, head) : face;
     this.shine.blink.value = blink;
     this.stride.follow(this.strides, { x, z, yaw, size: this.size }, undefined, turns, {
       passed: Math.min(0.1, Math.max(1e-3, dt)),
@@ -160,6 +187,22 @@ export class CrewChihuahuaView implements DrawnView {
     this.body.geometry.dispose();
     this.material.dispose();
   }
+}
+
+/** The idle face's turns with a look aside of `yaw` radians (positive: left) shared by neck and head. */
+function lookingAside(
+  face: Record<string, readonly [number, number, number]>,
+  yaw: number,
+): Record<string, readonly [number, number, number]> {
+  const out: Record<string, readonly [number, number, number]> = { ...face };
+  for (const [name, share] of [
+    ['neck', 0.45],
+    ['head', 0.55],
+  ] as const) {
+    const [a, b, c] = face[name] ?? [0, 0, 0];
+    out[name] = [a, b + yaw * share, c];
+  }
+  return out;
 }
 
 /** The idle face's turns with the growl's set added, `held` of the way (0 to 1). */

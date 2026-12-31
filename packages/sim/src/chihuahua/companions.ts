@@ -1,6 +1,7 @@
 import type { ChihuahuaDef, ChihuahuaRole, CrewTactic, EnemyDef } from '@fch/content';
 import type { CrewMemberState, CrewState, SimEvent } from '@fch/protocol';
 import type { CrewFollow } from '../ai/brain';
+import type { LookoutRules } from '../ai/lookout';
 import type { CrewDeps } from './crew';
 import { wildBody } from './encounters';
 import { growlDue, pickGrowl, type GrowlRules } from './growl';
@@ -33,6 +34,8 @@ export interface InWorldRules {
   readonly roles: Readonly<Record<ChihuahuaRole, CrewTactic>>;
   /** The warning (growl.ts). */
   readonly growl: GrowlRules;
+  /** The lookout over its owner's back (ai/lookout.ts). */
+  readonly lookout: LookoutRules;
 }
 
 /** A player who may have a crew in the world. */
@@ -67,6 +70,8 @@ export interface CompanionDeps {
   readonly emit: (event: SimEvent) => void;
   /** The foes a body is alert to now, by id. */
   readonly alertTo: (eid: number) => readonly number[];
+  /** Foes its lookout has glanced at (#465): only its growl warns of them. */
+  readonly glimpsed: (eid: number) => readonly number[];
   /** Whether player `owner` (their entity) could see fighter `eid` now. */
   readonly ownerSees: (owner: number, eid: number) => boolean;
   /** Make a body follow its owner (`AiRuntime.lead`). */
@@ -227,6 +232,7 @@ export function createCompanions(deps: CompanionDeps): Companions {
     runBeyond: rules.runBeyond,
     slot: CREW_PLACES[index % CREW_PLACES.length] as number,
     tactic: rules.roles[type.role],
+    lookout: rules.lookout.turnsDegrees.length > 0 ? rules.lookout : null,
   });
 
   return {
@@ -335,7 +341,8 @@ export function createCompanions(deps: CompanionDeps): Companions {
   function growl(body: Body, owner: CrewOwner, rules: InWorldRules, tick: number): void {
     const me = deps.position(body.eid);
     if (!owner.at || !me) return;
-    const g = pickGrowl(rules.growl, me, owner.at, deps.alertTo(body.eid), deps.position, (foe) =>
+    const foes = [...new Set([...deps.alertTo(body.eid), ...deps.glimpsed(body.eid)])];
+    const g = pickGrowl(rules.growl, me, owner.at, foes, deps.position, (foe) =>
       deps.ownerSees(owner.eid, foe),
     );
     if (!g) return;
