@@ -242,6 +242,32 @@ export const ChihuahuaEncounters = z.object({
               KEEPER: CrewTactic.prefault({ engageRadius: 8, breakOffBelowHealth: 0.4 }),
             })
             .prefault({}),
+          /**
+           * The warning (#465): a member growls toward a threat it perceives that its owner cannot
+           * see, at most once in `everySeconds`. It looks for one every `checkTicks` ticks
+           * (members staggered). `strength` is 1 at its owner and 0 at `reach` metres from them.
+           */
+          growl: z
+            .object({
+              everySeconds: z.number().positive().max(60).default(3),
+              checkTicks: z.number().int().positive().max(40).default(5),
+              reach: z.number().positive().max(200).default(30),
+            })
+            .prefault({}),
+          /**
+           * The lookout (#465): following, one member of a crew at a time turns its look (not its
+           * path) by each of `turnsDegrees` in turn (positive: to its left), holding each for
+           * `holdSeconds`, so its sight covers its owner's back; then the next member does. Its
+           * sight goes with the look. No turns: no lookout. Agent's choice: left, behind, right,
+           * 1 s each, so an open threat 8 to 10 m away outside its owner's view is growled at
+           * within 4 s (3.9 s at worst with one, two or four members; 1.2 s gave 4.25 s).
+           */
+          lookout: z
+            .object({
+              turnsDegrees: z.array(z.number().min(-180).max(180)).max(8).default([90, 180, -90]),
+              holdSeconds: z.number().positive().max(10).default(1),
+            })
+            .prefault({}),
         })
         // A member fighting within its role's reach is never taken for left behind.
         .refine((w) => Object.values(w.roles).every((t) => t.engageRadius < w.placeBackDistance), {

@@ -1,3 +1,4 @@
+import type { EnemyDef } from '@fch/content';
 import type { Brain } from './brain';
 import type { NoiseField } from './noise';
 
@@ -53,30 +54,12 @@ export function perceive(
 ): void {
   const p = b.def.perception;
   const dt = senses.interval;
-  const fx = -Math.sin(me.yaw);
-  const fz = -Math.cos(me.yaw);
-  const cosHalf = Math.cos((p.sightHalfAngleDegrees * Math.PI) / 180);
-  const eyeY = me.y + b.def.body.height * EYE_HEIGHT;
+  const look = sight(b.def, me, senses);
   const touched = new Set<number>();
 
   for (const t of senses.candidates) {
-    const dx = t.x - me.x;
-    const dz = t.z - me.z;
-    const d = Math.hypot(dx, dz);
-    const chestY = t.y + t.height * SEEN_HEIGHT;
-    let seen = d <= p.nearSenseRadius;
-    let range = p.nearSenseRadius;
-    if (!seen) {
-      const light = senses.levelAt(t.x, chestY, t.z);
-      range = p.sightRange * (p.darkSightFactor + (1 - p.darkSightFactor) * light);
-      seen =
-        d <= range &&
-        (fx * dx + fz * dz) / Math.max(d, 1e-6) >= cosHalf &&
-        senses.clear(me.x, eyeY, me.z, t.x, chestY, t.z);
-    }
-    if (!seen) continue;
-    // Plainly seen up close; half as fast at the edge of its sight.
-    const strength = d <= p.nearSenseRadius ? 1 : 1 - 0.5 * (d / Math.max(range, 1e-6));
+    const strength = look(t);
+    if (strength === 0) continue;
     const a = Math.min(1, (b.awareness.get(t.eid) ?? 0) + p.awarenessRise * strength * dt);
     b.awareness.set(t.eid, a);
     touched.add(t.eid);
@@ -111,5 +94,69 @@ export function perceive(
     const next = a - p.awarenessDecay * dt;
     if (next <= 0) b.awareness.delete(eid);
     else b.awareness.set(eid, next);
+  }
+}
+
+/**
+ * Its sight from where it stands, facing `me.yaw` (perceive's): how plainly it sees a candidate, 1
+ * within its near sense, from 1 to a half at the edge of its sight range, or 0 if it does not.
+ */
+function sight(
+  def: EnemyDef,
+  me: { x: number; y: number; z: number; yaw: number },
+  senses: Senses,
+): (t: Candidate) => number {
+  const p = def.perception;
+  const fx = -Math.sin(me.yaw);
+  const fz = -Math.cos(me.yaw);
+  const cosHalf = Math.cos((p.sightHalfAngleDegrees * Math.PI) / 180);
+  const eyeY = me.y + def.body.height * EYE_HEIGHT;
+  return (t) => {
+    const dx = t.x - me.x;
+    const dz = t.z - me.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= p.nearSenseRadius) return 1;
+    const chestY = t.y + t.height * SEEN_HEIGHT;
+    const light = senses.levelAt(t.x, chestY, t.z);
+    const range = p.sightRange * (p.darkSightFactor + (1 - p.darkSightFactor) * light);
+    const seen =
+      d <= range &&
+      (fx * dx + fz * dz) / Math.max(d, 1e-6) >= cosHalf &&
+      senses.clear(me.x, eyeY, me.z, t.x, chestY, t.z);
+    // Plainly seen up close; half as fast at the edge of its sight.
+    return seen ? 1 - 0.5 * (d / Math.max(range, 1e-6)) : 0;
+  };
+}
+
+/**
+ * A glance (#465, the lookout): its sight alone, facing `me.yaw`, into an awareness of its own
+ * (`into`) that rises while it is `looking` aside and decays as perceive's does, and only
+ * decays while it is not. What it glances at is not perceived: it
+ * starts no fight and draws no state; the crew's growl reads it.
+ */
+export function glance(
+  def: EnemyDef,
+  me: { x: number; y: number; z: number; yaw: number },
+  senses: Senses,
+  into: Map<number, number>,
+  looking: boolean,
+): void {
+  const p = def.perception;
+  const dt = senses.interval;
+  if (!looking && into.size === 0) return;
+  const look = sight(def, me, senses);
+  const touched = new Set<number>();
+  // Only while it looks aside: otherwise what it glanced at fades.
+  for (const t of looking ? senses.candidates : []) {
+    const strength = look(t);
+    if (strength === 0) continue;
+    into.set(t.eid, Math.min(1, (into.get(t.eid) ?? 0) + p.awarenessRise * strength * dt));
+    touched.add(t.eid);
+  }
+  for (const [eid, a] of into) {
+    if (touched.has(eid)) continue;
+    const next = a - p.awarenessDecay * dt;
+    if (next <= 0) into.delete(eid);
+    else into.set(eid, next);
   }
 }

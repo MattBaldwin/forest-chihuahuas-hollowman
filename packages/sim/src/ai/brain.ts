@@ -1,6 +1,7 @@
 import type { CrewTactic, EnemyDef } from '@fch/content';
 import type { Rng } from '@fch/shared';
 import type { AiConfig } from './config';
+import type { LookoutRules } from './lookout';
 import { heldOff } from './firelight';
 import type { PathPoint } from './nav/path';
 
@@ -199,6 +200,10 @@ export interface Brain {
    */
   leader: number | null;
   follow: CrewFollow | null;
+  /** Radians its look is turned from its facing (#465, the lookout). */
+  look: number;
+  /** What its lookout has glanced at, and how sure it is (perception.ts `glance`): growl only. */
+  glanced: Map<number, number>;
   /** A crew member taunting it (#465: a `GUARDIAN` near it): it goes for that one first. */
   tauntedBy: number | null;
   /** A crew member's foes it is free to fight (#465): its owner's fight, or its own, has begun. */
@@ -221,6 +226,8 @@ export interface CrewFollow {
   readonly slot: number;
   /** How it fights: its role's tactic (`crew.inWorld.roles`). */
   readonly tactic: CrewTactic;
+  /** How it keeps a lookout over its owner's back, or null for none. */
+  readonly lookout: LookoutRules | null;
 }
 
 /** A store a thief raids (#50: the camp stash). */

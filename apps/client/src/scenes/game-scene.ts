@@ -146,7 +146,12 @@ import {
 import { SunShafts } from './forest/sun-shafts';
 import { buildCanopyShade, type CanopyShade } from './forest/canopy-shade';
 import { acquireForestMaps, type ForestMaps, releaseForestMaps } from './forest/forest-maps';
-import { chihuahuaStore, resetChihuahuaState, typeDef } from '../state/chihuahua-store';
+import {
+  chihuahuaStore,
+  receiveChihuahuaEvents,
+  resetChihuahuaState,
+  typeDef,
+} from '../state/chihuahua-store';
 import { resetEnemyState } from '../state/enemy-store';
 import { EntityDrawer } from './entity-drawer';
 import { CampStashView } from './camp/camp-stash-view';
@@ -180,6 +185,12 @@ import {
 import { offViewOf } from '../camera/off-view';
 import type { Vec3 } from '../comms/ping-aim';
 import { setFoeMark } from '../state/foe-mark';
+import { setGrowlSign } from '../state/growl-sign';
+import {
+  headingOf,
+  SIGN_SECONDS as GROWL_SIGN_SECONDS,
+  viewAngle,
+} from '../ui/screens/chihuahuas/growl-sign';
 import { selectFoeClose, selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
 import { fightUse, quietInFight } from '../camera/fight-quiet';
 import { fuelAction, inFreeView, UseViewHold } from '../camera/use-in-view';
@@ -310,6 +321,14 @@ export function createGameScene({
       wilds.remove(id)!.dispose();
       dogView(id);
     }
+  });
+  // A crew member's growl (#465) shows on its body: it turns to the threat and hunches.
+  let growlSeen = -1;
+  chihuahuaStore.subscribe(({ growl }) => {
+    if (!growl || growl.id === growlSeen) return;
+    growlSeen = growl.id;
+    const dog = wilds.get(growl.member);
+    if (dog instanceof CrewChihuahuaView) dog.growl(growl.dx, growl.dz);
   });
   // Camera collision queries the local predictor's Rapier world (the authority's colliders).
   const cameraCollider = new PhysicsCameraCollider();
@@ -622,6 +641,77 @@ export function createGameScene({
       sightShapes,
     );
     setFoeMark({ ...spot, covered });
+  };
+  /**
+   * A crew growl's sign this picture (#465): which way the threat lies in the view, whether it is on
+   * the screen, and where the player's figure is. `CrewGrowlSign` draws it.
+   */
+  const growlThreatAt = new Vector3();
+  const growlForward = new Vector3();
+  const growlHead = new Vector3();
+  const growlFeet = new Vector3();
+  const placeGrowlSign = (local: { x: number; y: number; z: number } | null): void => {
+    const growl = chihuahuaStore.getState().growl;
+    const age = growl ? (performance.now() - growl.at) / 1000 : Infinity;
+    const state = gameStore.getState();
+    const self = state.localEntityId === null ? undefined : state.entities[state.localEntityId];
+    if (!growl || age >= GROWL_SIGN_SECONDS || !local || self?.player?.downed) {
+      return setGrowlSign(null);
+    }
+    const threatBody = views.get(growl.threat)?.character?.body;
+    const threat = state.entities[growl.threat]?.transform;
+    if (threatBody) threatBody.getWorldPosition(growlThreatAt);
+    else if (threat) growlThreatAt.set(threat.x, threat.y, threat.z);
+    else return setGrowlSign(null);
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    camera.camera.getWorldDirection(growlForward);
+    const forward = { x: growlForward.x, z: growlForward.z };
+    const angle = viewAngle(forward, local, growlThreatAt);
+    // Seen: on the screen (its middle, in front of the camera) and not behind anything (the
+    // diamond's sight test, #397). Then its body says where, and the arrow fades. On the screen but
+    // hidden, the arrow stays (the supervisor's review).
+    growlThreatAt.y += 0.8;
+    growlThreatAt.project(camera.camera);
+    let inView =
+      growlThreatAt.z < 1 && Math.abs(growlThreatAt.x) < 0.92 && Math.abs(growlThreatAt.y) < 0.92;
+    if (inView && threatBody) {
+      const head = threatBody.getObjectByName('Head') ?? threatBody.getObjectByName('Hips');
+      const middle = threatBody.getObjectByName('Spine') ?? threatBody.getObjectByName('Hips');
+      if (head && middle) {
+        camera.camera.getWorldPosition(sightFrom);
+        head.getWorldPosition(sightHead);
+        middle.getWorldPosition(sightMiddle);
+        inView = !foeCovered(
+          cameraWorld,
+          sightProps,
+          sightFrom,
+          sightHead,
+          sightMiddle,
+          sightShapes,
+        );
+      }
+    }
+    const myBody = state.localEntityId === null ? null : views.get(state.localEntityId)?.character;
+    const myHeadBone = myBody?.body.getObjectByName('Head');
+    if (!myHeadBone) return setGrowlSign(null);
+    myHeadBone.getWorldPosition(growlHead);
+    growlFeet.set(local.x, local.y, local.z);
+    const shape = playerShape(growlHead, growlFeet, camera.camera, width, height);
+    if (!shape) return setGrowlSign(null);
+    setGrowlSign({
+      id: growl.id,
+      name: growl.name,
+      angle,
+      heading: headingOf(forward),
+      inView,
+      age,
+      figure: {
+        x: (shape.body.left + shape.body.right) / 2,
+        top: shape.head.y - shape.head.r,
+        bottom: shape.body.bottom,
+      },
+    });
   };
   /** The usable thing's ring and name card this frame, for edge markers to keep clear of. */
   let useBoxes: ScreenBox[] = [];
@@ -1467,6 +1557,9 @@ export function createGameScene({
       if (DEBUG_HANDLES)
         Object.assign(window, {
           __FCH_SESSION__: session,
+          // The crew's client state, and a way to feed it events (#465: stills of the growl's sign
+          // for a chosen direction, the clock held so page and picture agree). Debug builds only.
+          __FCH_CHIHUAHUA__: { state: chihuahuaStore.getState, feed: receiveChihuahuaEvents },
           // Every drawn player's movement mode, how far its lowest sole is off the ground (#198),
           // and whether its gait has a foot planted (#253: false in a run's flight), all as drawn
           // last frame. The mode is the drawn one: a snapshot that arrived since then is not on
@@ -1766,6 +1859,11 @@ export function createGameScene({
         falter.hear(events);
         // Waking at camp (#393): the look level and turned to the pack, not still steeply up.
         for (const e of events) {
+          // The lookout (#465): a crew member turns its head to look aside for a while.
+          if (e.type === 'CREW_LOOKED') {
+            const dog = wilds.get(e.entityId);
+            if (dog instanceof CrewChihuahuaView) dog.look(e.look, e.seconds);
+          }
           if (e.type !== 'PLAYER_RESPAWNED' || e.entityId !== gameStore.getState().localEntityId)
             continue;
           const pack = e.packId === null ? undefined : gameStore.getState().packs[e.packId];
@@ -2631,6 +2729,7 @@ export function createGameScene({
       gathering?.update(eye, local, input.state.look.yaw);
       placeInteractPrompt(local);
       placeFoeMark(local);
+      placeGrowlSign(local);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         const sim = simFire.look(time, atmosphere.look.fire.radius);
