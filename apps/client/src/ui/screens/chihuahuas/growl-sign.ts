@@ -100,12 +100,18 @@ export interface SignLayout {
   arrow: { x: number; y: number; angle: number } | null;
   /** Where the words' box goes (its size is the one given). */
   words: { left: number; top: number };
+  /** Which of the words' places it is: pass it back as `keep` while the sign shows. */
+  spot: number;
+  /** The kept place is taken: the words stay there, and the sign should fade out at once. */
+  blocked: boolean;
 }
 
-/** The arrow's drawn size, px (a square it fits in). */
-export const ARROW_SIZE = 26;
+/** The arrow's drawn size, px (a square it fits in): 1.4 times the first cut's 26, for a phone. */
+export const ARROW_SIZE = 36;
+/** The first cut's arrow: the ring keeps the same gap between the figure and the arrow's edge. */
+const FIRST_ARROW = 26;
 /** The gap between the figure and the ring the arrow sits on, px. */
-const RING_GAP = 20;
+const RING_GAP = 20 + (ARROW_SIZE - FIRST_ARROW) / 2;
 const GAP = 8;
 
 const overlaps = (a: Box, b: Box) =>
@@ -124,6 +130,11 @@ const around = (x: number, y: number, half: number): Box => ({
  * not drawn); where a card or control is there, it slides further out along the same ray, then in,
  * so it still points the same way. The words go above the figure's head, else below its feet, else
  * beside it, wherever they are clear of `avoid`, the arrow and the screen's `safe` edge.
+ *
+ * `keep`: the place the words took when the sign appeared. A sign keeps it until it is gone (the
+ * supervisor's review of the films: words that jump from above the head to below the feet while
+ * fading read as a new sign). Where something now covers it, the words still stay and `blocked`
+ * says so; the sign fades out quickly rather than move.
  */
 export function placeSign(
   figure: Figure,
@@ -131,6 +142,7 @@ export function placeSign(
   words: { width: number; height: number },
   avoid: readonly Box[],
   safe: Box,
+  keep?: number,
 ): SignLayout {
   const half = ARROW_SIZE / 2;
   const mid = (figure.top + figure.bottom) / 2;
@@ -140,7 +152,7 @@ export function placeSign(
     const sx = Math.sin(angle);
     const sy = -Math.cos(angle);
     // The ring: round the figure's middle, just clear of it (an upright figure is taller than wide).
-    const ring = Math.max(tall / 2 + RING_GAP, 44);
+    const ring = Math.max(tall / 2 + RING_GAP, 44 + (ARROW_SIZE - FIRST_ARROW) / 2);
     const at = (r: number) => ({ x: figure.x + sx * r, y: mid + sy * r });
     const clear = (r: number) => {
       const p = at(r);
@@ -189,7 +201,47 @@ export function placeSign(
       !(arrowBox && overlaps(box, arrowBox))
     );
   };
-  return { arrow, words: candidates.map(clamp).find(fits) ?? clamp(candidates[0]!) };
+  if (keep !== undefined && candidates[keep]) {
+    const at = clamp(candidates[keep]);
+    return { arrow, words: at, spot: keep, blocked: !fits(at) };
+  }
+  const placed = candidates.map(clamp);
+  const spot = Math.max(0, placed.findIndex(fits));
+  return { arrow, words: placed[spot]!, spot, blocked: false };
+}
+
+/** Where the words' kept place is taken, the sign fades out over this many seconds instead. */
+export const GIVE_WAY = 0.2;
+
+/**
+ * The words' place while a sign shows: the one they took when it appeared, until it is gone. Where
+ * that place is taken, the words stay and the sign fades out over `GIVE_WAY` s (`left`, 1 to 0).
+ * A new growl while the sign shows keeps the place if it fits there, else it is placed afresh.
+ */
+export class WordsHold {
+  private spot: { id: number; index: number } | null = null;
+  private gaveWay: { id: number; age: number } | null = null;
+
+  /** The sign is gone. */
+  clear(): void {
+    this.spot = null;
+    this.gaveWay = null;
+  }
+
+  /** This picture's layout for growl `id`, `age` s old; `place(keep)` is `placeSign` with `keep`. */
+  place(
+    id: number,
+    age: number,
+    place: (keep?: number) => SignLayout,
+  ): { layout: SignLayout; left: number } {
+    if (this.gaveWay && this.gaveWay.id !== id) this.gaveWay = null;
+    let layout = place(this.spot?.index);
+    if (layout.blocked && this.spot && this.spot.id !== id) layout = place();
+    if (layout.blocked && !this.gaveWay) this.gaveWay = { id, age };
+    this.spot = { id, index: layout.spot };
+    const left = this.gaveWay ? Math.max(0, 1 - (age - this.gaveWay.age) / GIVE_WAY) : 1;
+    return { layout, left };
+  }
 }
 
 /** An angle in (-PI, PI]. */

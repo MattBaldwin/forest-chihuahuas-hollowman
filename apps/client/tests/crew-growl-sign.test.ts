@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARROW_SIZE,
+  GIVE_WAY,
   growlWords,
   placeSign,
   SectorHold,
   sectorOf,
   viewAngle,
   wrap,
+  WordsHold,
   type Box,
   type Sector,
 } from '../src/ui/screens/chihuahuas/growl-sign';
@@ -161,5 +163,104 @@ describe('the words keep their sector until the player turns by more than one', 
     expect(hold.say(1, 70 * DEG, 100 * DEG)).toBe('RIGHT');
     // A new growl takes its own.
     expect(hold.say(2, -100 * DEG, 100 * DEG)).toBe('LEFT');
+  });
+});
+
+describe('a sign keeps the place its words took until it is gone (review of the films)', () => {
+  for (const [screen, s] of Object.entries(SCREENS)) {
+    const safe = { left: 12, top: 12, right: s.w - 12, bottom: s.h - 12 };
+    const box = (at: { left: number; top: number }): Box => ({
+      left: at.left,
+      top: at.top,
+      right: at.left + WORDS.width,
+      bottom: at.top + WORDS.height,
+    });
+
+    it(`${screen}: the words never move to another side; where their place is taken, they fade fast`, () => {
+      const hold = new WordsHold();
+      const angle = 110 * DEG;
+      const first = hold.place(1, 0.1, (keep) =>
+        placeSign(s.figure, angle, WORDS, s.avoid, safe, keep),
+      );
+      expect(first.left).toBe(1);
+      const where = first.layout.words;
+      // Something (a stick's ring, a card) now covers that place, and the arrow has gone (hand-over):
+      // free places nearer the figure, or on the other side, are not taken.
+      const taken = [...s.avoid, box(where)];
+      const ages = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75];
+      const left = ages.map((age) => {
+        const step = hold.place(1, age, (keep) =>
+          placeSign(s.figure, null, WORDS, taken, safe, keep),
+        );
+        expect(step.layout.words).toEqual(where);
+        expect(step.layout.spot).toBe(first.layout.spot);
+        expect(step.layout.blocked).toBe(true);
+        return step.left;
+      });
+      // Gone within GIVE_WAY s of being covered, fading all the way.
+      expect(left[0]).toBe(1);
+      for (let i = 1; i < left.length; i++) expect(left[i]!).toBeLessThan(left[i - 1]!);
+      expect(left[Math.ceil(GIVE_WAY / 0.05)]).toBeCloseTo(0, 9);
+      expect(left.at(-1)).toBe(0);
+      // Without a kept place the same picture would have put them somewhere else.
+      const fresh = placeSign(s.figure, null, WORDS, taken, safe);
+      expect(fresh.words).not.toEqual(where);
+    });
+
+    it(`${screen}: while nothing covers it, the place holds even once the arrow goes`, () => {
+      const hold = new WordsHold();
+      const first = hold.place(1, 0.1, (keep) =>
+        placeSign(s.figure, 180 * DEG, WORDS, s.avoid, safe, keep),
+      );
+      for (const age of [0.5, 1, 2, 2.4]) {
+        const step = hold.place(1, age, (keep) =>
+          placeSign(s.figure, null, WORDS, s.avoid, safe, keep),
+        );
+        expect(step.layout.words).toEqual(first.layout.words);
+        expect(step.left).toBe(1);
+      }
+    });
+  }
+
+  it("a second member's growl takes over the place, and a new sign after a gap is placed afresh", () => {
+    const s = SCREENS.upright!;
+    const safe = { left: 12, top: 12, right: s.w - 12, bottom: s.h - 12 };
+    const hold = new WordsHold();
+    const first = hold.place(1, 0.1, (keep) =>
+      placeSign(s.figure, 180 * DEG, WORDS, s.avoid, safe, keep),
+    );
+    const second = hold.place(2, 0.1, (keep) =>
+      placeSign(s.figure, 180 * DEG, WORDS, s.avoid, safe, keep),
+    );
+    expect(second.layout.words).toEqual(first.layout.words);
+    // A new growl whose kept place is taken is a new sign: placed where it fits, not faded.
+    const covered = [
+      ...s.avoid,
+      { ...first.layout.words, right: 999, bottom: first.layout.words.top + 40 },
+    ];
+    const third = hold.place(3, 0.1, (keep) =>
+      placeSign(s.figure, 180 * DEG, WORDS, covered, safe, keep),
+    );
+    expect(third.left).toBe(1);
+    expect(third.layout.blocked).toBe(false);
+    hold.clear();
+    const after = hold.place(4, 0.1, (keep) =>
+      placeSign(s.figure, 180 * DEG, WORDS, s.avoid, safe, keep),
+    );
+    expect(after.layout.blocked).toBe(false);
+  });
+});
+
+describe('the arrow reads on a phone', () => {
+  it('1.4 times the first cut (26 px), its edge as far from the figure as before', () => {
+    expect(ARROW_SIZE).toBeGreaterThanOrEqual(36);
+    const s = SCREENS.upright!;
+    const safe = { left: 12, top: 12, right: s.w - 12, bottom: s.h - 12 };
+    // Straight left, where nothing is in the way: the gap from the figure's middle to the arrow's
+    // inner edge is the first cut's (ring of tall/2 + 20 to the centre of a 26 px arrow).
+    const layout = placeSign(s.figure, -90 * DEG, WORDS, [], safe);
+    const tall = s.figure.bottom - s.figure.top;
+    const innerEdge = s.figure.x - layout.arrow!.x - ARROW_SIZE / 2;
+    expect(innerEdge).toBeCloseTo(tall / 2 + 20 - 26 / 2, 6);
   });
 });

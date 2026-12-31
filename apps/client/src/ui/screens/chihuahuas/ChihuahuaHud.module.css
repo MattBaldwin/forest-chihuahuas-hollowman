@@ -322,18 +322,32 @@
   color: rgb(255 168 140);
 }
 
-/* In the enemy marker's ember (`.foeMark`), not gold: an arrowhead pointing up, turned to the threat. */
+/*
+ * In the enemy marker's ember (`.foeMark`), not gold: an arrowhead pointing up, turned to the threat.
+ * 36 px (ARROW_SIZE in growl-sign.ts), with a thin dark edge so it reads on sunlit ground.
+ */
 .growlArrow {
   position: absolute;
   left: 0;
   top: 0;
-  width: 26px;
-  height: 26px;
-  margin: -13px 0 0 -13px;
-  background: var(--color-ember);
-  clip-path: polygon(50% 0, 100% 78%, 50% 58%, 0 78%);
-  filter: drop-shadow(0 0 1.5px rgb(9 12 16 / 90%));
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
   opacity: var(--growl-fade, 1);
+}
+
+.growlArrowShape {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.growlArrowShape polygon {
+  fill: var(--color-ember);
+  stroke: rgb(9 12 16 / 85%);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
 }
 
 .growlArrow[data-shown='false'] {

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { onGrowlSign, type GrowlSignFrame } from '../../../state/growl-sign';
 import { hudCards } from '../../aim/hud-cards';
-import { growlWords, placeSign, SectorHold, SIGN_SECONDS, type Box } from './growl-sign';
+import { growlWords, placeSign, SectorHold, SIGN_SECONDS, WordsHold, type Box } from './growl-sign';
 import styles from './ChihuahuaHud.module.css';
 
 /** Whatever the sign keeps clear of besides the cards: controls, crew chips, Use's name, markers. */
@@ -35,13 +35,15 @@ export function CrewGrowlSign() {
     let readAt = -Infinity;
     let size = { width: 0, height: 0, text: '' };
     let seen: { id: number; age: number } | null = null;
+    const spot = new WordsHold();
     const draw = (f: GrowlSignFrame | null) => {
       const el = root.current;
       if (!el || !arrow.current || !words.current || !who.current || !where.current) return;
       el.dataset.shown = f ? 'true' : 'false';
-      if (!f) return;
-      const fade = Math.min(1, (SIGN_SECONDS - f.age) / FADE);
-      el.style.setProperty('--growl-fade', fade.toFixed(3));
+      if (!f) {
+        spot.clear();
+        return;
+      }
       const [first, second] = growlWords(f.name, hold.say(f.id, f.angle, f.heading));
       const text = `${first}\n${second}`;
       if (size.text !== text) {
@@ -68,13 +70,19 @@ export function CrewGrowlSign() {
       // Once the threat is seen, the arrow fades over HAND_OVER s where it is, then is gone.
       if (!f.inView || seen?.id !== f.id) seen = f.inView ? { id: f.id, age: f.age } : null;
       const arrowLeft = seen ? 1 - (f.age - seen.age) / HAND_OVER : 1;
-      const layout = placeSign(
-        f.figure,
-        arrowLeft > 0 ? f.angle : null,
-        size,
-        [...hudCards(now), ...controls],
-        safe,
-      );
+      const place = (keep?: number) =>
+        placeSign(
+          f.figure,
+          arrowLeft > 0 ? f.angle : null,
+          size,
+          [...hudCards(now), ...controls],
+          safe,
+          keep,
+        );
+      const { layout, left } = spot.place(f.id, f.age, place);
+      const fade = Math.min(1, (SIGN_SECONDS - f.age) / FADE, left);
+      el.dataset.spot = String(layout.spot);
+      el.style.setProperty('--growl-fade', fade.toFixed(3));
       el.dataset.sector = second;
       words.current.style.translate = `${layout.words.left.toFixed(1)}px ${layout.words.top.toFixed(1)}px`;
       arrow.current.dataset.shown = layout.arrow ? 'true' : 'false';
@@ -105,7 +113,11 @@ export function CrewGrowlSign() {
         data-testid="crew-growl-arrow"
         data-shown="false"
         aria-hidden="true"
-      />
+      >
+        <svg viewBox="0 0 36 36" className={styles.growlArrowShape}>
+          <polygon points="18,2 34,30 18,23 2,30" />
+        </svg>
+      </div>
     </div>
   );
 }
