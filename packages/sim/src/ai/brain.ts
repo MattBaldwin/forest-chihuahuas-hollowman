@@ -203,6 +203,10 @@ export interface Brain {
   tauntedBy: number | null;
   /** A crew member's foes it is free to fight (#465): its owner's fight, or its own, has begun. */
   joined: Set<number>;
+  /** Foes that struck it (#465): a taunting member holds them, unless it must defend itself. */
+  struckBy: Set<number>;
+  /** A taunted foe: since when each taunter's taunt has held it, ticks (#465). */
+  tauntSince: Map<number, number>;
   /** A crew member's: since which tick each foe has stood within its `standOff` of its owner. */
   nearOwnerSince: Map<number, number>;
 }

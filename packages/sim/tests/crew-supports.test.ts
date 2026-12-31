@@ -16,7 +16,7 @@ const CONTENT = loadGameContent();
 const ticks = (seconds: number) => Math.round(seconds * SERVER_TICK_HZ);
 
 /** One fight, seed `n`: who did what share of the damage, and who struck first. */
-function fight(scenario: string, n: number) {
+function fight(scenario: string, n: number, still = false) {
   const sim = createSim({
     seed: `crew-supports-${n}`,
     mode: 'MULTIPLAYER',
@@ -55,6 +55,12 @@ function fight(scenario: string, n: number) {
   );
   const done = { owner: 0, crew: 0 };
   let first: 'owner' | 'crew' | null = null;
+  // The whole crew let go: the foe's health then, and what did it (the first of the owner's blow, a
+  // blow on the owner, or else the time the foe spent close and going for the owner).
+  let released: { health: number; by: 'blow' | 'struck' | 'close' } | null = null;
+  let hit: 'blow' | 'struck' | null = null;
+  // Members that hurt the foe before the crew was let go: only one it went for may.
+  const early = new Set<number>();
   for (let t = 0; t < ticks(60) && (sim.getCombatant(h)?.health ?? 0) > 0; t++) {
     const snap = sim.snapshot().entities;
     const p = snap[me]?.transform;
@@ -62,13 +68,16 @@ function fight(scenario: string, n: number) {
     let moveY = 0;
     let yaw = 0;
     let buttons = 0;
-    if (p && e) {
+    if (p && e && !still) {
       yaw = Math.atan2(-(e.x - p.x), -(e.z - p.z));
       if (Math.hypot(e.x - p.x, e.z - p.z) > 1.6) moveY = 1;
       else if (t % 6 === 0) buttons = INPUT_BUTTON.ATTACK_LIGHT;
     }
+    const health = sim.getCombatant(h)?.health ?? 0;
     for (const ev of step(moveY, yaw, buttons)) {
+      if (ev.type === 'ENTITY_DAMAGED' && ev.entityId === me && ev.sourceId === h) hit ??= 'struck';
       if (ev.type !== 'ENTITY_DAMAGED' || ev.entityId !== h || ev.amount <= 0) continue;
+      if (ev.sourceId === me) hit ??= 'blow';
       const who =
         ev.sourceId === me
           ? 'owner'
@@ -78,10 +87,27 @@ function fight(scenario: string, n: number) {
       if (!who) continue;
       done[who] += ev.amount;
       first ??= who;
+      if (who === 'crew' && !released) early.add(ev.sourceId as number);
     }
+    // Released: at the owner's blow or a blow on them (every member then), or once more than the
+    // one member a foe struck is in on it (the time close at the owner ran out).
+    const inOnIt = [...crew].filter((m) => {
+      const ai = sim.getAi(m);
+      return !!ai && (ai.state === 'CHASE' || ai.state === 'ATTACK') && ai.target === h;
+    }).length;
+    if (!released && (hit !== null || inOnIt >= 2)) released = { health, by: hit ?? 'close' };
   }
-  expect(sim.getCombatant(h)?.health ?? 0).toBe(0);
-  return { share: done.crew / (done.crew + done.owner), first };
+  if (!still) expect(sim.getCombatant(h)?.health ?? 0).toBe(0);
+  const max = sim.getCombatant(h)?.healthMax ?? 1;
+  return {
+    share: done.crew / (done.crew + done.owner),
+    first,
+    released,
+    max,
+    early: early.size,
+    end: sim.getCombatant(h)?.health ?? 0,
+    secs: sim.tick,
+  };
 }
 
 describe('the crew supports, its owner leads (#465)', () => {
@@ -92,6 +118,17 @@ describe('the crew supports, its owner leads (#465)', () => {
       expect(share).toBeGreaterThanOrEqual(0.25);
       expect(share).toBeLessThanOrEqual(0.45);
       expect(fights.filter((f) => f.first === 'crew').length).toBeLessThanOrEqual(3);
+      // Released by its owner's blow: the foe still has at least half its health.
+      for (const f of fights) expect(f.released!.health).toBeGreaterThanOrEqual(f.max / 2);
+    });
+
+    it(`${scenario}: its owner stands still: one member at most fights the foe until the crew is let go (a blow on its owner, or close at them too long), and then the foe has half its health or more`, () => {
+      const fights = Array.from({ length: 10 }, (_, n) => fight(scenario, n, true));
+      for (const f of fights) {
+        expect(f.early).toBeLessThanOrEqual(1);
+        if (f.released) expect(f.released.by).not.toBe('blow');
+        if (f.released) expect(f.released.health).toBeGreaterThanOrEqual(f.max / 2);
+      }
     });
   }
 });

@@ -366,7 +366,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       for (const o of brains.values()) {
         if (!o.follow) continue;
         if (o.leader === e.sourceId || o.eid === e.sourceId) o.joined.add(e.entityId);
-        if (o.leader === e.entityId || o.eid === e.entityId) o.joined.add(e.sourceId);
+        if (o.leader === e.entityId) o.joined.add(e.sourceId);
+        // Struck itself: in at once, but a taunting one holds (see follow's `free`).
+        if (o.eid === e.entityId) {
+          o.struckBy.add(e.sourceId);
+          if (!o.follow.tactic.taunt) o.joined.add(e.sourceId);
+        }
       }
     }
     const by = e.sourceId === null ? undefined : brains.get(e.sourceId);
@@ -989,7 +994,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   function taunted(
     b: Brain,
     p: { x: number; z: number },
-    taunters: readonly { eid: number; x: number; z: number; radius: number }[],
+    taunters: readonly { eid: number; x: number; z: number; radius: number; seconds: number }[],
   ): void {
     b.tauntedBy = null;
     if (b.leader !== null || b.def.ai.temperament === 'GUARDED') return;
@@ -997,7 +1002,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     for (const t of taunters) {
       if (!hostile(c, b.eid, t.eid)) continue;
       const d = Math.hypot(t.x - p.x, t.z - p.z);
-      if (d <= t.radius && d < best) {
+      // Each taunt holds it so long; out of reach, it is forgotten.
+      if (d > t.radius) {
+        b.tauntSince.delete(t.eid);
+        continue;
+      }
+      const since = b.tauntSince.get(t.eid) ?? tickNow;
+      b.tauntSince.set(t.eid, since);
+      if (tickNow - since > ticksIn(t.seconds)) continue;
+      if (d < best) {
         best = d;
         b.tauntedBy = t.eid;
       }
@@ -1104,12 +1117,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     for (const b of brains.values()) CombatControl.buttons[b.eid] = 0;
     takeTurns(brains.values(), turns);
     // Crew members taunting (#465: a `GUARDIAN`): where they stand, and how far it reaches.
-    const taunters: { eid: number; x: number; z: number; radius: number }[] = [];
+    const taunters: { eid: number; x: number; z: number; radius: number; seconds: number }[] = [];
     for (const b of brains.values()) {
       const taunt = b.follow?.tactic.taunt;
       const p = taunt ? at(b.eid) : null;
       if (taunt && p && isTargetable(c, b.eid)) {
-        taunters.push({ eid: b.eid, x: p.x, z: p.z, radius: taunt.radius });
+        taunters.push({ eid: b.eid, x: p.x, z: p.z, radius: taunt.radius, seconds: taunt.seconds });
       }
     }
 
@@ -1926,6 +1939,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         follow: null,
         tauntedBy: null,
         joined: new Set(),
+        struckBy: new Set(),
+        tauntSince: new Map(),
         nearOwnerSince: new Map(),
         shriekReadyAt: tickNow,
         swarmSlot: null,

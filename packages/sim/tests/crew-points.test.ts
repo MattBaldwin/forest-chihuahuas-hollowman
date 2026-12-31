@@ -26,6 +26,8 @@ describe('pointing at a foe it leaves be (#465)', () => {
       target: null,
       awareness: new Map([[10, 1]]),
       joined: new Set<number>(),
+      struckBy: new Set<number>(),
+      tauntSince: new Map<number, number>(),
       nearOwnerSince: new Map<number, number>(),
       def: { ai: { leashRadius: 99 }, body: { radius: 0.18 }, walkSpeed: 1.6 },
     } as unknown as Brain;

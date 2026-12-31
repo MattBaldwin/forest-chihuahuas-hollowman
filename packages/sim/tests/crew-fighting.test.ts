@@ -152,7 +152,7 @@ describe('fighting beside its owner (#465)', () => {
     // Counted only once the foe has looked round within the taunt: on a tick it perceives, where it
     // stood as that tick began. Between those it keeps what it last chose, and further off it may
     // go for whoever it noticed.
-    const radius = rolesOf(CONTENT)[0]!.GUARDIAN.taunt!.radius;
+    const { radius, seconds } = rolesOf(CONTENT)[0]!.GUARDIAN.taunt!;
     const fight = (taunt: boolean) => {
       const content = tuned((roles) => {
         if (!taunt) (roles.GUARDIAN as { taunt: unknown }).taunt = null;
@@ -166,7 +166,8 @@ describe('fighting beside its owner (#465)', () => {
       const every = DEFAULT_AI.perceptionEveryTicks;
       let near = r.apart(h, m!.eid) <= radius;
       let heard = false;
-      r.run(ticks(8), () => {
+      // While a taunt holds (it lets the foe go after `seconds`: next test).
+      r.run(ticks(seconds) - every, () => {
         const before = near;
         near = r.apart(h, m!.eid) <= radius;
         if ((r.sim.tick + h) % every === 0) heard = before;
@@ -196,8 +197,8 @@ describe('fighting beside its owner (#465)', () => {
       r.run(ticks(2));
       const [m] = r.sim.crewBodies();
       const owner = r.sim.playerEntity('a')!;
-      const at = r.sim.snapshot().entities[m!.eid]!.transform;
-      const o = r.sim.snapshot().entities[owner]!.transform;
+      const at = r.sim.snapshot().entities[m!.eid]!.transform!;
+      const o = r.sim.snapshot().entities[owner]!.transform!;
       const away = Math.atan2(at.z - o.z, at.x - o.x);
       const h = r.sim.spawnEnemy(
         'enemy.hollowed',
@@ -218,6 +219,27 @@ describe('fighting beside its owner (#465)', () => {
     expect(near.member).toBeLessThanOrEqual(DEFAULT_AI.perceptionEveryTicks);
     const never = fight(0);
     expect(never.member).toBeGreaterThan(0);
+  });
+
+  it('GUARDIAN: its taunt lets a foe go after its seconds, and the foe turns on its owner; meanwhile it holds the foe and does not bite', () => {
+    const { seconds } = rolesOf(CONTENT)[0]!.GUARDIAN.taunt!;
+    const r = room({ a: ['chihuahua.standard'] });
+    r.run(2);
+    const [m] = r.sim.crewBodies();
+    const owner = r.sim.playerEntity('a');
+    const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 4 }, Math.PI);
+    let bit = false;
+    let faced = false;
+    r.run(ticks(seconds + 2), () => {
+      for (const e of r.events.splice(0))
+        if (e.type === 'ENTITY_DAMAGED' && e.entityId === h && e.sourceId === m!.eid) bit = true;
+      const ai = r.sim.getAi(m!.eid);
+      if (ai?.state === 'FOLLOW' && r.after(h) === m!.eid && r.apart(h, m!.eid) < 4) faced = true;
+    });
+    // Its owner never swung and stood beside it: it held the foe, without a bite.
+    expect(bit).toBe(false);
+    expect(faced).toBe(true);
+    expect(r.after(h)).toBe(owner);
   });
 
   it('SCOUT: shows its owner, and only its owner, every foe it is alert to, and tells the rest of the crew', () => {

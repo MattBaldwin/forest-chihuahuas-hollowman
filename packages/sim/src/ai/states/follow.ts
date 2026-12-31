@@ -39,9 +39,19 @@ export const follow: AiState = {
       watch !== null &&
       watchAt !== null &&
       (v.attackersOf(b.leader as number).includes(watch) ||
+        v.attackersOf(b.eid).includes(watch) ||
         Math.hypot(watchAt.x - lead.x, watchAt.z - lead.z) <= 2 * f.tactic.standOff);
     if (watchAt && closing) {
-      const spot = standOffFrom(b, v, me, watchAt);
+      let spot = standOffFrom(b, v, me, watchAt);
+      // Holding a foe it taunts, it keeps near its owner: it draws the foe to them, not away.
+      const keep = f.tactic.taunt ? f.tactic.taunt.defendsBeyond - 1 : Number.POSITIVE_INFINITY;
+      const out = Math.hypot(spot.x - lead.x, spot.z - lead.z);
+      if (out > keep) {
+        spot = {
+          x: lead.x + ((spot.x - lead.x) * keep) / out,
+          z: lead.z + ((spot.z - lead.z) * keep) / out,
+        };
+      }
       b.face = { x: watchAt.x, z: watchAt.z };
       if (Math.hypot(spot.x - me.x, spot.z - me.z) <= v.config.arriveDistance)
         goTo(b, null, 'STOP');
@@ -241,11 +251,26 @@ function free(
 ): boolean {
   const t = b.follow!.tactic;
   if (t.holdBackSeconds <= 0 || b.joined.has(foe)) return true;
-  if (v.strikingAt?.(foe, b.leader as number) || v.strikingAt?.(foe, b.eid)) {
+  if (v.strikingAt?.(foe, b.leader as number)) {
     b.joined.add(foe);
     return true;
   }
-  if (Math.hypot(at.x - lead.x, at.z - lead.z) > t.standOff) {
+  // Struck itself (or being struck): in at once; a taunting one only holds it, unless its owner is
+  // down or too far to be in the fight soon, and it must defend itself.
+  if (b.struckBy.has(foe) || v.strikingAt?.(foe, b.eid)) {
+    const me = v.position(b.eid);
+    const alone =
+      !v.targetable(b.leader as number) ||
+      (!!me && Math.hypot(me.x - lead.x, me.z - lead.z) > (t.taunt?.defendsBeyond ?? 0));
+    if (!t.taunt || alone) {
+      b.joined.add(foe);
+      return true;
+    }
+  }
+  // The clock runs only while it is close and going for the owner: not while it is busy with a
+  // member beside them (that member alone is in, struck), #465.
+  const forOwner = v.attackersOf(b.leader as number).includes(foe);
+  if (!forOwner || Math.hypot(at.x - lead.x, at.z - lead.z) > t.standOff) {
     b.nearOwnerSince.delete(foe);
     return false;
   }
