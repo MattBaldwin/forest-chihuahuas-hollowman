@@ -17,8 +17,8 @@ import {
 import { GIRTH, type Tree } from './grove';
 import { FIXED, fillViews, type Lure } from './lures';
 import { slab } from './rocks';
-import { CLOTH_UV, PANE_UV, PEG_UV } from './material';
-import { CANVAS, chair, tent } from './set';
+import { CLOTH_UV, HUNG_UV, PANE_UV, PEG_UV } from './material';
+import { BEHIND, CANVAS, chair, tent } from './set';
 import { binding, branch, scrap } from './sticks';
 
 /**
@@ -48,6 +48,8 @@ export interface Trace {
   solid: number;
   /** How far it lies along the ground (m), if it is set to the slope and not upright. */
   lies?: number;
+  /** How far behind its middle its shadow in a flashlight starts (m), if it is thin and hollow. */
+  behind?: number;
   /** Where its lantern hangs, if it has one. */
   lamp?: readonly [number, number, number];
   /** A window: lit at night. */
@@ -221,23 +223,60 @@ function washing(): Trace {
   const line = (x: number) => 2.02 - 0.2 * (1 - (x / 1.8) ** 2);
   rod(
     b,
-    [-1.8, -0.9, 0, 0.9, 1.8].map((x) => V(x, line(x), 0)),
+    Array.from({ length: 13 }, (_, i) => V(-1.8 + 0.3 * i, line(-1.8 + 0.3 * i), 0)),
     0.01,
     ROPE,
     4,
     1,
   );
-  // Folds from where it is pegged, and none of the splashed earth a tent has at its foot.
+  // Folds from the pegs it hangs by (one to each whole number across), all of it by `HUNG_UV`.
   const hung =
-    (widths: number, top = 0, foot = 0.8) =>
+    (from: number, to: number, top = 0, foot = 1) =>
     (u: number, v: number) =>
-      [PEG_UV + 0.04 + (widths - 0.08) * u, top + (foot - top) * v] as const;
+      [HUNG_UV + from + (to - from) * u, 0.96 - 0.8 * (top + (foot - top) * v)] as const;
+  /** Pulled up at each peg (at `pegs` of its width), slack between, creased out from them. */
+  const pull = (pegs: readonly number[], u: number, v: number, w: number) => {
+    const p = pegs.reduce((a, q) => (Math.abs(q - u) < Math.abs(a - u) ? q : a));
+    const next = pegs.reduce((a, q) => (q !== p && Math.abs(q - u) < Math.abs(a - u) ? q : a), 9);
+    const apart = next === 9 ? 1 : Math.abs(next - p);
+    const slack =
+      Math.sin((Math.min(1, (2 * Math.abs(u - p)) / apart) * Math.PI) / 2) ** 2 * (1 - v) ** 3;
+    const way = Math.atan2((u - p) * w, v * 0.9 + 0.05);
+    const deep = Math.min(1, 0.25 + v * 5) * (1 - 0.65 * v);
+    return { drop: 0.03 * slack, crease: Math.cos(way * 11 + p * 5) * deep };
+  };
+  /** A peg over the line, a finger long. */
+  const peg = (px: number, py: number, pz: number) => {
+    rod(b, [V(px, py + 0.035, pz), V(px, py - 0.05, pz + 0.01)], 0.014, PALE, 4, 0.8);
+  };
+  /** A sewn hem along a row of points. */
+  const seam = (points: readonly Vector3[], k: Color) => {
+    const from = b.count;
+    rod(b, points, 0.006, k, 3, 1);
+    for (let i = from; i < b.count; i++) b.uv[i * 2] = b.uv[i * 2 + 1] = CLOTH_UV;
+  };
+  const row = (n: number, at: (t: number) => Vector3) =>
+    Array.from({ length: n + 1 }, (_, i) => at(i / n));
   const shirt = (x: number, k: Color, torn: boolean, turn: number) => {
     const y = line(x);
+    const PEGS = [0.1, 0.55, 0.92];
+    const width = (v: number) => 0.5 + 0.08 * v;
+    const hang = (u: number, v: number) => {
+      const { drop, crease } = pull(PEGS, u, v, 0.5);
+      const px = (u - 0.5) * width(v);
+      return put(
+        px,
+        (y - line(x + px)) * (1 - v) + v * 0.82 + drop + 0.03 * Math.sin(u * 9) * v - 0.022,
+        0.05 * Math.sin(u * 8 + v * 3) * v + 0.016 * crease,
+      );
+    };
     const put = (px: number, py: number, pz: number) =>
       V(x + px * Math.cos(turn), y - py, pz + px * Math.sin(turn));
     const fade = (v: number, u: number) =>
-      k.clone().multiplyScalar(1.02 - 0.3 * v + 0.1 * Math.sin(u * 17));
+      k
+        .clone()
+        // Turned over the line and sewn: double, and darker, down to a hand's breadth.
+        .multiplyScalar(v < 0.07 ? 0.8 : 1.04 - 0.26 * v + 0.38 * pull(PEGS, u, v, 0.5).crease);
     // Where the chest was: torn open from the inside, the edge in rags.
     const [cu, cv] = [0.5, 0.37];
     const reach = (a: number) =>
@@ -246,14 +285,9 @@ function washing(): Trace {
       [Math.hypot((u - cu) * 0.8, v - cv), Math.atan2(v - cv, (u - cu) * 0.8)] as const;
     cloth(
       b,
+      torn ? 22 : 14,
       torn ? 26 : 10,
-      torn ? 30 : 12,
-      (u, v) =>
-        put(
-          (u - 0.5) * (0.5 + 0.08 * v),
-          v * 0.82 + 0.03 * Math.sin(u * 9) * v,
-          0.05 * Math.sin(u * 8 + v * 3) * v,
-        ),
+      hang,
       (u, v) => {
         const [d, a] = from(u, v);
         // A stain that has soaked outwards, unevenly.
@@ -268,35 +302,74 @@ function washing(): Trace {
         const [, a] = from(u, v);
         return [cu + (Math.cos(a) * reach(a)) / 0.8, cv + Math.sin(a) * reach(a)];
       },
-      hung(1.4),
+      hung(-0.24, 2.2),
     );
-    for (const s of [-1, 1])
+    seam(
+      row(7, (t) => hang(t, 0.995)),
+      k.clone().multiplyScalar(0.6),
+    );
+    for (const u of PEGS) {
+      const at = hang(u, 0);
+      peg(at.x, at.y, at.z);
+    }
+    for (const s of [-1, 1]) {
+      // A sleeve hangs from its shoulder and twists: a crease down it, and one across the elbow.
+      const sleeve = (u: number, v: number) =>
+        put(
+          s * (0.21 + 0.11 * u + 0.1 * v + 0.05 * u * (1 - v)),
+          0.005 + 0.05 * u + v * 0.72,
+          0.05 * Math.sin(u * 5 + s) +
+            0.07 * v * s +
+            0.01 * Math.sin(u * 7 + v * 5) * v +
+            0.015 * Math.sin(v * 38) * Math.exp(-(((v - 0.5) / 0.12) ** 2)),
+        );
       cloth(
         b,
-        3,
-        8,
+        4,
+        9,
+        sleeve,
         (u, v) =>
-          put(
-            s * (0.22 + 0.11 * u + 0.1 * v + 0.05 * u * (1 - v)),
-            0.02 + 0.05 * u + v * 0.72,
-            0.05 * Math.sin(u * 5 + s) + 0.07 * v * s,
-          ),
-        (u, v) => fade(v, u),
+          k
+            .clone()
+            .multiplyScalar(
+              0.98 -
+                0.26 * v +
+                0.16 * Math.sin(u * 7 + v * 5) +
+                0.14 * Math.sin(v * 38) * Math.exp(-(((v - 0.5) / 0.12) ** 2)),
+            ),
         undefined,
         undefined,
-        hung(0.7),
+        hung(3.8, 4.5),
       );
+      seam(
+        row(4, (t) => sleeve(t, 0.995)),
+        k.clone().multiplyScalar(0.6),
+      );
+    }
   };
   // Hung by the waist: whole down to the hips, then two legs, each round and bent at the knee.
   const trousers = (x: number, k: Color) => {
     const HIP = 0.3;
+    const PEGS = [0.08, 0.5, 0.92];
+    const waist = (s: number, l: number, v: number) => pull(PEGS, 0.5 + 0.5 * s * l, v, 0.34);
+    /** Bunched behind the knee. */
+    const knee = (l: number, v: number) =>
+      Math.sin(v * 52 + l * 3) * Math.exp(-(((v - 0.62) / 0.09) ** 2));
     const put = (s: number, l: number, v: number) => {
       const d = Math.max(0, (v - HIP) / (1 - HIP));
       const wide = v < HIP ? 0.16 + 0.03 * (v / HIP) : 0.19 - 0.045 * d;
+      const px = x + s * (0.055 * Math.sqrt(d) + l * wide);
       return V(
-        x + s * (0.055 * Math.sqrt(d) + l * wide),
-        line(x) - v * 1.02 + (s > 0 ? 0.03 * d : 0),
-        0.075 * Math.sin(Math.PI * l) * Math.min(1, 0.25 + 3 * d) +
+        px,
+        line(x) +
+          (line(px) - line(x)) * (1 - v) -
+          v * 1.02 +
+          (s > 0 ? 0.03 * d : 0) -
+          waist(s, l, v).drop +
+          0.022,
+        0.006 * waist(s, l, v).crease * (1 - d) +
+          0.004 * knee(l, v) +
+          0.075 * Math.sin(Math.PI * l) * Math.min(1, 0.25 + 3 * d) +
           0.025 * Math.sin(l * s * 6 + v * 3) +
           0.035 * Math.sin(v * 5 + s * 0.8),
       );
@@ -304,31 +377,49 @@ function washing(): Trace {
     const shade = (s: number, l: number, v: number) =>
       k
         .clone()
-        .multiplyScalar(v < 0.055 ? 0.62 : 0.95 - 0.12 * v + 0.07 * Math.sin(l * 9 + v * 13 + s))
+        .multiplyScalar(
+          v < 0.055
+            ? 0.62
+            : 0.97 -
+                0.12 * v +
+                0.42 * waist(s, l, v).crease * (v < HIP ? 1 : 0.7) +
+                0.4 * knee(l, v) +
+                0.1 * Math.sin(l * 9 + v * 5 + s),
+        )
         .lerp(c('#b9b3a0'), 0.28 * Math.exp(-(((v - 0.6) / 0.1) ** 2)) * Math.sin(Math.PI * l))
         .lerp(c('#4b3a2a'), 0.5 * Math.max(0, (v - 0.85) / 0.15));
     const half = (u: number): [number, number] => [u < 0.5 ? -1 : 1, Math.abs(u - 0.5) * 2];
     cloth(
       b,
-      10,
-      4,
+      // Those of the two legs side by side, or light shows through where they meet.
+      12,
+      6,
       (u, v) => put(...half(u), v * HIP),
       (u, v) => shade(...half(u), v * HIP),
       undefined,
       undefined,
-      hung(1.4, 0, 0.8 * HIP),
+      hung(-0.2, 2.2, 0, HIP),
     );
     for (const s of [-1, 1])
       cloth(
         b,
         6,
-        11,
+        14,
         (u, v) => put(s, s > 0 ? u : 1 - u, HIP + v * (1 - HIP)),
         (u, v) => shade(s, s > 0 ? u : 1 - u, HIP + v * (1 - HIP)),
         undefined,
         undefined,
-        hung(0.7, 0.8 * HIP),
+        s > 0 ? hung(1, 2.2, HIP) : hung(-0.2, 1, HIP),
       );
+    for (const s of [-1, 1])
+      seam(
+        row(6, (t) => put(s, t, 0.99)),
+        k.clone().multiplyScalar(0.6),
+      );
+    for (const u of PEGS) {
+      const at = put(...half(u), 0);
+      peg(at.x, at.y, at.z);
+    }
   };
   shirt(-1.12, c('#d9cfb4'), true, 0.12);
   trousers(-0.28, c('#54697a'));
@@ -1424,6 +1515,7 @@ const pitched = (deep: string, lit: string, liner: string) => (): Trace => {
     clear: 2.6,
     solid: 1.5,
     lies: 2,
+    behind: BEHIND,
   };
 };
 const greenTent = pitched('#3a5140', '#8a9a66', '#4a5234');

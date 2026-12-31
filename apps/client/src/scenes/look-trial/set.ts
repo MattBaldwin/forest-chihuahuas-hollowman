@@ -296,6 +296,9 @@ export function tower(H = 18.2): SetPiece {
   return { wood: wood.geometry(), black: black.geometry(), glass: glass.geometry() };
 }
 
+/** A tent's shadow in a flashlight starts this far behind its middle (m): see `Caster.behind`. */
+export const BEHIND = 2;
+
 /**
  * An A-frame tent left open: canvas drawn tight from a rope ridge to five pegs a side, hanging a
  * little between them; both door flaps tied back; lined inside, down to the back wall, with a
@@ -314,6 +317,8 @@ export function tent(
   const W = 1.45;
   const H = 1.85;
   const PEGS = 4;
+  /** Rows up a side, where it is coarse. */
+  const ROWS = 4;
   const flat = () => [CLOTH_UV, CLOTH_UV] as const;
   const indoors = () => [ROOM_UV, ROOM_UV] as const;
   const shade = (v: number) => low.clone().lerp(high, (1 - v) ** 1.4 * 0.85 + 0.15);
@@ -331,7 +336,7 @@ export function tent(
       cloth,
       // Enough across for the curve of the hem between two pegs.
       coarse ? 16 : 32,
-      coarse ? 4 : 12,
+      coarse ? ROWS : 12,
       (u, v) => sheet(s, s > 0 ? u : 1 - u, 1 - v),
       (_, v) => shade(1 - v),
       (u, v) => [PEG_UV + (s > 0 ? u : 1 - u) * PEGS, 1 - v],
@@ -356,7 +361,9 @@ export function tent(
   const patch = (u: number, v: number, lift = 0.006) =>
     sheet(mended, pu + 0.075 * u + 0.008 * v, pv + 0.2 * v - 0.015 * u, lift);
   if (!coarse) {
-    const other = low.clone().lerp(c('#8d8468'), 0.6);
+    // Always of another tone than the cloth it mends.
+    const pale = Math.max(high.r, high.g, high.b) > 0.55;
+    const other = low.clone().lerp(c(pale ? '#3f3a2c' : '#8d8468'), pale ? 0.85 : 0.65);
     sheetOf(
       cloth,
       4,
@@ -383,19 +390,38 @@ export function tent(
           3,
         );
   }
+  /** Folds down a flap: 1 on a ridge, -1 down in a fold, less towards the peak. */
+  const pleats = (u: number, v: number) => Math.sin(u * Math.PI * 5) * Math.min(1, 0.3 + v * 3);
   // Door flaps, gathered by a tie at the height of a hand.
   const flap = (s: number, u: number, v: number, tie: number) => {
     const edge = sheet(s, 0, v);
-    const pinch = 1 - 0.72 * Math.exp(-(((v - tie) / 0.13) ** 2));
-    // At the peak the two only meet: crossing there, each cut diamonds out of the other.
-    const wide = Math.min((0.05 + 0.36 * Math.min(1, v * 2.2)) * pinch, Math.abs(edge.x) - 0.002);
+    // Far off no hem hides where it meets the side: they share that edge,
+    // straight from row to row and tucked behind it, or a slit shows.
+    if (coarse && !u) {
+      const [k, row] = [Math.floor(v * ROWS) / ROWS, 1 / ROWS];
+      return sheet(s, 0, k)
+        .lerp(sheet(s, 0, Math.min(1, k + row)), (v - k) / row)
+        .setZ(L - 0.02);
+    }
+    const pinch = 1 - 0.8 * Math.exp(-(((v - tie) / 0.13) ** 2));
+    // At the peak one lies over the other: crossing at one depth, they cut diamonds out of each
+    // other, and with a slit between them the pole shone through.
+    const wide = Math.min(
+      (0.05 + 0.36 * Math.min(1, v * 2.2)) * pinch,
+      Math.abs(edge.x) + (s > 0 ? 0.018 : 0.004),
+    );
     const x = edge.x - s * Math.max(0, wide) * u;
     // They lie over the pole there, and close against the side all the way down.
-    const over = 0.055 * Math.exp(-((x / 0.055) ** 2));
+    const over = 0.075 * Math.exp(-((x / 0.06) ** 2));
     const pleat = 0.035 * Math.sin(u * Math.PI * 5) * Math.min(1, v * 4) * (0.45 + 0.55 * pinch);
-    const hang = 0.012 + 0.023 * Math.min(1, u * 5) + 0.05 * Math.sin(Math.PI * u) + pleat;
+    const hang =
+      0.012 +
+      (s > 0 ? 0.01 * Math.exp(-((v / 0.3) ** 2)) : 0) +
+      0.023 * Math.min(1, u * 5) +
+      0.05 * Math.sin(Math.PI * u) +
+      pleat;
     // Never past 12 cm: the camera keeps clear of a tent by its outermost point.
-    return V(x, edge.y + 0.004, L + over + hang - (over * hang) / 0.12);
+    return V(x, edge.y + 0.004, L + Math.min(0.12, over + hang - (over * hang) / 0.12));
   };
   const TIES = [
     [-1, 0.6],
@@ -405,20 +431,35 @@ export function tent(
     sheetOf(
       cloth,
       coarse ? 2 : 10,
-      coarse ? 7 : 26,
+      coarse ? 8 : 26,
       (u, v) => flap(s, s > 0 ? 1 - u : u, 1 - v, tie),
-      (_, v) => shade(1 - 0.6 * v),
+      // Little light gets down into a fold, from wherever it comes: by day, in the tent's own shade,
+      // they showed no relief at all.
+      (u, v) =>
+        shade(1 - 0.6 * v).multiplyScalar(
+          1 + 0.3 * pleats(s > 0 ? 1 - u : u, 1 - v) - 0.1 * (s > 0 ? 1 - u : u),
+        ),
       flat,
     );
   // Cloth has an edge: a rolled hem all round, and a sleeve over the ridge rope.
   const line = (n: number, at: (t: number) => Vector3) =>
     Array.from({ length: n + 1 }, (_, i) => at(i / n));
-  const roll = (points: Vector3[], radius: number, k: Color, sides = 5) => {
+  const roll = (
+    points: Vector3[],
+    radius: number,
+    k: Color,
+    sides = 5,
+    thin = (_: number) => 1,
+  ) => {
     if (coarse) return;
     const from = cloth.count;
     tube(
       cloth,
-      points.map((at) => ({ at, radius, color: k })),
+      points.map((at, i) => ({
+        at,
+        radius: radius * thin(i / (points.length - 1)),
+        color: k,
+      })),
       sides,
     );
     for (let i = from; i < cloth.count; i++) cloth.uv[i * 2] = cloth.uv[i * 2 + 1] = CLOTH_UV;
@@ -443,7 +484,7 @@ export function tent(
     for (const u of [0, 1])
       roll(
         line(20, (t) => sheet(s, u, t)),
-        0.015,
+        u ? 0.015 : 0.008,
         u ? hem : low,
         u ? 5 : 7,
       );
@@ -458,8 +499,11 @@ export function tent(
         );
     roll(
       line(coarse ? 1 : 40, (t) => flap(s, 1, t, tie)),
-      0.012,
+      0.006,
       hem,
+      4,
+      // Fine at the peak, where both run together.
+      (t) => 0.35 + 0.65 * Math.min(1, t * 3),
     );
     if (coarse) continue;
     // The tie goes round the gathered flap, twice, and hangs down from its knot.
@@ -479,9 +523,13 @@ export function tent(
     cord(
       line(40, (t) =>
         V(
-          mid.x + Math.cos(t * 12.566) * 0.074,
-          mid.y + 0.018 * (t - 0.5) + 0.008 * Math.sin(t * 12.566),
-          mid.z + 0.012 + Math.sin(t * 12.566) * 0.062,
+          // Tight, and lower on the side it hangs from: level and wider than the cloth it was a bar.
+          mid.x + Math.cos(t * 12.566) * 0.05,
+          mid.y +
+            0.018 * (t - 0.5) -
+            0.014 * s * Math.cos(t * 12.566) -
+            0.01 * Math.sin(t * 12.566),
+          mid.z + 0.012 + Math.sin(t * 12.566) * 0.052,
         ),
       ),
     );
@@ -649,7 +697,7 @@ export function tent(
         ).map((at) => ({ at, radius: 0.009, color: rope })),
         z > 0 ? 7 : 4,
       );
-    mound(wood, V(0, 0, z), 0.13, c('#5e4a30'), c('#77603d'), 4);
+    mound(wood, V(0, 0, z), 0.075, c('#4d3d28'), c('#5a4830'), 4);
     // Off to the side, out of the way of anyone coming in.
     tube(
       wood,
