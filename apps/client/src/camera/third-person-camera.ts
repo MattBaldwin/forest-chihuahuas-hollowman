@@ -99,6 +99,13 @@ export interface CameraConfig {
  */
 const FIGHT_IN = 5.5;
 const FIGHT_OUT = 4;
+/** ... and calmly, where that is all it does in a fight (#484). */
+const STILL_IN = 3;
+const STILL_OUT = 2;
+/** ... upright, where the picture is narrow, a little further off than else, all the time (share). */
+const STILL_OFF = 0.1;
+/** ... held sideways it also looks down a little more, over the player's shoulder (rad). */
+const STILL_OVER = (-5 * Math.PI) / 180;
 /** How fast the picture makes room, and out of a dodge, with the leap and not after it (1/s). */
 const MAKE_ROOM = 5.5;
 const MAKE_ROOM_FAST = 30;
@@ -323,6 +330,8 @@ export interface CameraInput {
   side: 1 | -1;
   /** An enemy is near, or blows are being traded (`FightView`). */
   fighting?: boolean;
+  /** In a fight it stands still to the player (#484): none of the helpers moves it. */
+  still?: boolean;
   /** How far the player is down in a crouch, in any unit: 0 (or nothing) is upright (#333). */
   low?: number;
   /** Something low is overhead: the boom may not rise behind them (#333). */
@@ -401,6 +410,8 @@ export class ThirdPersonCamera {
   private stays = false;
   /** How far the boom is held level under a roof (0..1). */
   private readonly level = new Float64Array(2);
+  /** How far off it is in a fight, of its resting distance, when nobody needs more room. */
+  private readonly nearest = new Float64Array([DEFAULT_CAMERA.fightDistance]);
   /** Whether the standing view is still cut short by the roof they came out from under. */
   private beneath = false;
   /** The fighting view: [0] how far it is in (0..1), [1] how fast that changes (1/s). */
@@ -550,7 +561,7 @@ export class ThirdPersonCamera {
     // Where it is sliding to: that much need not be turned.
     out.slid = this.room.want[0]! * fight;
     out.extra =
-      this.boomLength - Math.min(this.boomLength, this.active.distance * this.active.fightDistance);
+      this.boomLength - Math.min(this.boomLength, this.active.distance * this.nearest[0]!);
     out.buttons = this.shoulderBlend < 0 ? -1 : 1;
     out.clear = this.thumbs.buttons;
   }
@@ -667,11 +678,13 @@ export class ThirdPersonCamera {
     // The spring's exact answer after `dt`, so it looks the same at any frame rate.
     // Who runs off from someone the picture has lost is on the road again, not in a fight: the view
     // from above had a conifer fill it for twice as long.
-    if (input.sprinting !== true) this.fled = false;
+    const still = input.still === true;
+    if (input.sprinting !== true || still) this.fled = false;
     else if (this.lost[0]! > GIVE_UP) this.fled = true;
     const fights = input.fighting === true && !this.fled;
-    spring(this.fight, fights ? 1 : 0, fights ? FIGHT_IN : FIGHT_OUT, dt);
-    const past = input.fighting === true ? (input.past ?? 0) : 0;
+    const comes = still ? STILL_IN : FIGHT_IN;
+    spring(this.fight, fights ? 1 : 0, fights ? comes : still ? STILL_OUT : FIGHT_OUT, dt);
+    const past = input.fighting === true && !still ? (input.past ?? 0) : 0;
     spring(this.centre, past !== 0 ? 1 : 0, past !== 0 ? CENTRE : FIGHT_IN, dt);
     const half = Math.tan(((c.fov / 2) * Math.PI) / 180);
     // Room as the last frame asked for it: it moves with the leap, and otherwise gently.
@@ -709,7 +722,9 @@ export class ThirdPersonCamera {
     this.room.tall[1] = input.otherTall ?? PLAYER_TALL;
     this.make(this.out, want[2]!, quick, MAKE_ROOM, dt);
     const fight = this.fight[0]! * (1 - this.aimBlend);
-    const share = c.fightDistance + (c.roomDistance - c.fightDistance) * this.out[0]!;
+    const near = c.fightDistance + (still ? STILL_OFF * this.portraitT : 0);
+    this.nearest[0] = near;
+    const share = near + (c.roomDistance - near) * this.out[0]!;
     const restDistance =
       (c.distance + (c.aimDistance - c.distance) * this.aimBlend) * (1 - (1 - share) * fight);
     let distance = restDistance;
@@ -734,7 +749,8 @@ export class ThirdPersonCamera {
     // screen as the view zooms in to aim. A view offset (not a hand-made matrix), so three.js
     // keeps it through every later `updateProjectionMatrix` and in the inverse used by rays.
     const across = (over * this.shoulderBlend) / (restDistance * half * this.aspect);
-    const up = Math.tan(c.aimTilt - c.viewPitch - c.fightPitch * fight) / half;
+    const fightPitch = c.fightPitch + (still ? STILL_OVER * (1 - this.portraitT) : 0);
+    const up = Math.tan(c.aimTilt - c.viewPitch - fightPitch * fight) / half;
     this.lensSide = across + this.slid[0]! * fight;
     this.tip(
       up + (this.lifted[0]! - this.room.down[0]!) * fight,
@@ -757,7 +773,7 @@ export class ThirdPersonCamera {
     const pz = input.focus.z;
     // The boom orbits the pivot at the look plus `viewPitch`; the camera looks along the look
     // plus `aimTilt` (the same on the landscape rig, where both are 0).
-    const viewPitch = c.viewPitch + c.fightPitch * fight;
+    const viewPitch = c.viewPitch + fightPitch * fight;
     // In a fight the view never looks above level (#393: looking up, the camera sank under the
     // player's chest and saw the sky, the foe out of view). Eased with the fight itself.
     spring(this.levelled, fights && !input.aiming ? 1 : 0, FIGHT_LEVEL_RATE, dt);
@@ -840,7 +856,8 @@ export class ThirdPersonCamera {
     // Thin scenery (#277): no pull-in, only an eased step out of a trunk the camera would sit in.
     // Asked at the solid distance, so the answer holds while the camera stands in front of it.
     let thinTarget = restDistance;
-    if (collider?.thinEntry && this.currentDistance > 1e-6) {
+    // (Nor for that in a fight: what stands there fades.)
+    if (collider?.thinEntry && this.currentDistance > 1e-6 && !(still && fights)) {
       const thin = this.thin;
       if (collider.thinEntry(sx, py, sz, -lx, -ly, -lz, this.currentDistance, THIN_MARGIN, thin))
         thinTarget = Math.max(c.minDistance, thin[0]!);
@@ -915,7 +932,7 @@ export class ThirdPersonCamera {
     // quaternion → Euler round trip each frame. The boom (lx, ly, lz) is steeper; the lens shift
     // keeps the pivot at the middle of the screen.
     this.camera.rotation.set(aim, input.yaw, 0);
-    const foe = input.fighting === true ? (input.foe ?? null) : null;
+    const foe = input.fighting === true && !still ? (input.foe ?? null) : null;
     if (foe) this.lead(foe, input.focus, dt);
     else this.going.fill(0);
     const buttons = this.shoulderBlend < 0 ? -1 : 1;
@@ -1012,6 +1029,22 @@ export class ThirdPersonCamera {
    */
   get boomLength(): number {
     return this.thin[2]!;
+  }
+
+  /** How far each of the helpers has moved the view by now, for measuring (#484; debug builds). */
+  get moved(): Record<string, number> {
+    return {
+      view: this.fight[0]!,
+      slid: this.slid[0]!,
+      up: this.lifted[0]! - this.room.down[0]!,
+      out: this.out[0]!,
+      centre: this.centre[0]!,
+      clear: this.clear.by[0]!,
+      boom: this.thin[2]!,
+      solid: this.currentDistance,
+      shoulder: this.shoulderBlend,
+      level: this.levelled[0]!,
+    };
   }
 
   get aimAmount(): number {

@@ -17,10 +17,12 @@ export function FoeMark({ armed }: { armed: boolean }) {
     const off = onFoeMark((p) => {
       const el = ref.current;
       if (!el) return;
-      const drop = p === null ? null : foeMarkDrop(diamondAt(p.x, p.y), hudCards());
+      // At the picture's edge (#484) it is an arrow out to them, in a place clear of the cards.
+      const drop = p === null ? null : p.edge ? 0 : foeMarkDrop(diamondAt(p.x, p.y), hudCards());
+      el.dataset.edge = p?.edge ? (p.edge > 0 ? 'right' : 'left') : 'none';
       el.dataset.shown = drop !== null ? 'true' : 'false';
       // The Attack button's gold reads this (#397 (c)): one condition for both.
-      setFoeMarkShown(drop !== null);
+      setFoeMarkShown(drop !== null && !p?.astray);
       el.dataset.covered = p?.covered ? 'true' : 'false';
       if (p) el.style.translate = `${p.x.toFixed(1)}px ${(p.y + (drop ?? 0)).toFixed(1)}px`;
     });
@@ -37,6 +39,7 @@ export function FoeMark({ armed }: { armed: boolean }) {
       data-armed={armed ? 'true' : 'false'}
       data-shown="false"
       data-covered="false"
+      data-edge="none"
       aria-hidden="true"
     />
   );

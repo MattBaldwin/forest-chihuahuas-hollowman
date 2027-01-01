@@ -639,6 +639,7 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
   if (kind === 'stash') return spawnAtStash(sim);
   if (kind === 'clear') return spawnInTheClear(sim, world);
+  if (kind === 'wood') return spawnInTheWood(sim, world);
   if (kind === 'low') return spawnBeforeLowLog(sim, world);
   if (kind === 'hide') return spawnToHide(sim, world);
   if (kind === 'campfire') return spawnAtCampfire(sim);
@@ -796,6 +797,49 @@ function spawnToHide(sim: Sim, world: WorldData): void {
   const spot = hideSpot({ ...world, logs: world.logs.slice(0, -1) });
   if (!motion || !spot) return;
   sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, ...spot.start, vx: 0, vy: 0, vz: 0 });
+}
+
+/** The fight's own room (m), and how far round it the trunks count. */
+const WOOD_ROOM = 2;
+const WOOD_ROUND = 7;
+/** The dead keep away from a burning fire (m). */
+const WOOD_FROM_FIRE = 14;
+
+/**
+ * `?spawn=wood` (#484, recordings of a fight among trees): room for the fight itself, and as many trunks
+ * as there are round it, where the camera stands and the enemies come from.
+ */
+function spawnInTheWood(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  // (A stamped place has its trunks among its posts.)
+  const isTrunk = (b: { radius: number; height: number }) => b.radius < 0.7 && b.height > 4;
+  const trunks = world.blockers.filter(isTrunk).map((b) => ({ x: b.x, z: b.z }));
+  for (let i = 0; i < world.trees.x.length; i++)
+    trunks.push({ x: world.trees.x[i]!, z: world.trees.z[i]! });
+  const others = [
+    ...world.blockers.filter((b) => !isTrunk(b)).map((b) => ({ x: b.x, z: b.z, r: b.radius })),
+    ...world.logs.map((l) => ({ x: l.x, z: l.z, r: l.length / 2 })),
+    ...[...world.pois, ...world.landmarks].map((s) => ({ x: s.x, z: s.z, r: s.radius })),
+    { ...sim.craftingStation, r: WOOD_FROM_FIRE },
+  ];
+  const b = world.bounds ?? { x: 0, z: 0, rx: 80, rz: 80 };
+  let best = { x: motion.x, z: motion.z, score: 0 };
+  for (let x = Math.ceil(b.x - b.rx); x <= b.x + b.rx; x++)
+    for (let z = Math.ceil(b.z - b.rz); z <= b.z + b.rz; z++) {
+      if (Math.hypot((x - b.x) / b.rx, (z - b.z) / b.rz) > 0.75) continue;
+      if (others.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + WOOD_ROOM)) continue;
+      let score = 0;
+      for (const t of trunks) {
+        const off = Math.hypot(t.x - x, t.z - z);
+        if (off < WOOD_ROOM) score = -Infinity;
+        else if (off < WOOD_ROUND) score += 1 / off;
+      }
+      if (score > best.score) best = { x, z, score };
+    }
+  const { x, z } = best;
+  const y = sampleHeightmap(world.heightmap, x, z) + 0.05;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, x, y, z, yaw: 0, vx: 0, vy: 0, vz: 0 });
 }
 
 /** `?spawn=low` (#333): before the trunk that `withLowLog` leaned against a tree, facing it. */
