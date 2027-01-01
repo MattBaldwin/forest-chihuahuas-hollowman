@@ -9,6 +9,14 @@ export interface Face {
 }
 /** How far past the camera the room goes on (m). */
 const PAST = 0.6;
+/** This near a wall the lens would see into it: from there on it is not drawn (m), */
+export const LENS = 0.3;
+/** and what stands in for it moves off this much faster than the camera comes. */
+const GIVES = 1.5;
+/** Its openings slide shut while the camera comes this much nearer before that (m), */
+const SHUTS = 0.5;
+/** but not before someone in one of them, or this near it (m). */
+const INTO = 0.5;
 /** Just in front of the walls it goes on from: nothing flickers (m). */
 const OFF = 0.004;
 
@@ -27,15 +35,23 @@ export function shell(
   hull: { x: number; z: number },
 ): Face[] {
   const t = Math.max(...plan.walls.map((w) => w.t)) / 2;
+  const thin = Math.min(...plan.walls.map((w) => w.t)) / 2;
   // On an open side the picture starts at the inside of the wall, and so does this.
   const edge = (at: number, side: string, end: number) =>
     past.has(side) && Math.abs(at) > end - 1e-6 ? at - Math.sign(at) * t : at;
   const [x0, x1] = [edge(room.x - room.hx, 'x-', hull.x), edge(room.x + room.hx, 'x+', hull.x)];
   const [z0, z1] = [edge(room.z - room.hz, 'z-', hull.z), edge(room.z + room.hz, 'z+', hull.z)];
-  const X0 = past.has('x-') ? Math.min(x0, eye.x - PAST) : x0;
-  const X1 = past.has('x+') ? Math.max(x1, eye.x + PAST) : x1;
-  const Z0 = past.has('z-') ? Math.min(z0, eye.z - PAST) : z0;
-  const Z1 = past.has('z+') ? Math.max(z1, eye.z + PAST) : z1;
+  // A wall the camera comes up to moves off before it, from where it stands on: nothing jumps.
+  const off = (side: string, at: number, eye: number, end: number, k: number) => {
+    if (!past.has(side)) return at;
+    const s = side.endsWith('+') ? 1 : -1;
+    const half = (k > end - 1e-6 ? t : thin) + OFF;
+    return s * Math.min(k - half + GIVES * Math.max(0, s * eye - k + LENS), s * eye + PAST);
+  };
+  const X0 = off('x-', x0, eye.x, hull.x, room.hx - room.x);
+  const X1 = off('x+', x1, eye.x, hull.x, room.x + room.hx);
+  const Z0 = off('z-', z0, eye.z, hull.z, room.hz - room.z);
+  const Z1 = off('z+', z1, eye.z, hull.z, room.z + room.hz);
   const [ridge, slope] = [underRoof(plan, 0), underRoof(plan, 0) - underRoof(plan, 1)];
   const top = (z: number) => ridge - slope * (above * z > 0 ? -Math.abs(z) : Math.abs(z));
   const { floor } = plan;
@@ -144,6 +160,63 @@ export function shell(
           ],
         );
   }
+  return out;
+}
+
+/**
+ * What slides over the doorways and windows of a wall as the camera comes up to it: where the wall goes,
+ * they would be gone in one picture. From the far side of each, as far as the camera is; seen almost
+ * along the wall that is a narrow strip.
+ */
+export function leaves(
+  plan: BuildingPlan,
+  room: Room,
+  eye: { x: number; z: number },
+  who: { x: number; z: number },
+  past: ReadonlySet<string>,
+  hull: { x: number; z: number },
+): Face[] {
+  const out: Face[] = [];
+  for (const axis of ['x', 'z'] as const)
+    for (const s of [1, -1] as const) {
+      if (past.has(axis + (s > 0 ? '+' : '-'))) continue;
+      const other = axis === 'x' ? 'z' : 'x';
+      const k = s * room[axis] + (axis === 'x' ? room.hx : room.hz);
+      const near = Math.min(1, (s * eye[axis] - k + LENS + SHUTS) / SHUTS);
+      if (near < 1e-6) continue;
+      for (const w of plan.walls) {
+        const [p, q] = [
+          { x: w.from[0], z: w.from[1] },
+          { x: w.to[0], z: w.to[1] },
+        ];
+        if (Math.abs(p[axis] - s * k) > 1e-6 || Math.abs(q[axis] - s * k) > 1e-6) continue;
+        const at = s * (k - w.t / 2 - OFF);
+        const way = Math.sign(q[other] - p[other]);
+        for (const o of w.openings ?? []) {
+          const mid = p[other] + way * o.at;
+          if (Math.abs(mid - room[other]) > (axis === 'x' ? room.hz : room.hx)) continue;
+          const to = Math.hypot(who[axis] - s * k, who[other] - mid);
+          const share = near * Math.min(1, Math.max(0, (to - o.w / 2) / INTO));
+          if (share <= 0) continue;
+          const far = eye[other] > mid ? -1 : 1;
+          const a = mid + (far * o.w) / 2;
+          const b = a - far * o.w * share;
+          const [lo, hi] = [plan.floor + o.sill, plan.floor + o.top];
+          out.push({
+            kind: k > hull[axis] - 1e-6 ? 'wall' : 'inner',
+            n: axis === 'x' ? [-s, 0, 0] : [0, 0, -s],
+            at: (
+              [
+                [a, lo],
+                [b, lo],
+                [b, hi],
+                [a, hi],
+              ] as const
+            ).map(([u, y]): P3 => (axis === 'x' ? [at, y, u] : [u, y, at])),
+          });
+        }
+      }
+    }
   return out;
 }
 

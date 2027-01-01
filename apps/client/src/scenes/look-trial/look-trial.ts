@@ -978,6 +978,10 @@ export class LookTrial {
   private rim!: Edge;
   private readonly mounds: Mound[] = [];
   private readonly cutaways: Cutaway[] = [];
+  /** Whether the walls of a building are between two spots: what is there is not marked through them. */
+  walled(a: { x: number; z: number }, b: { x: number; z: number }): boolean {
+    return this.cutaways.some((c) => c.parts(a, b));
+  }
   private readonly glances = new Glances();
   private readonly openings = new Openings();
   private isBig({ size }: Placed, hold: Hold): boolean {

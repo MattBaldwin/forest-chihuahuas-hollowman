@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CABIN, type Solid, solids, underRoof } from '../src/scenes/look-trial/building';
 import { Sight } from '../src/scenes/look-trial/cutaway';
-import { type Face, reaches } from '../src/scenes/look-trial/shell';
+import { type Face, leaves, LENS, reaches, shell } from '../src/scenes/look-trial/shell';
 
 const all: Solid[] = solids(CABIN);
 type At = readonly [x: number, y: number, z: number];
@@ -138,5 +138,45 @@ describe('a picture held sideways (#485)', () => {
             expect(off).toBeLessThan(0.15);
           }
       }
+  });
+
+  it('takes over from a wall where that stands, with its doorways and windows shut by then', () => {
+    const hull = { x: 5, z: 4.25 };
+    const near = new Set<string>();
+    for (const r of CABIN.rooms)
+      for (const axis of ['x', 'z'] as const)
+        for (const s of [1, -1]) {
+          const k = s * r[axis] + (axis === 'x' ? r.hx : r.hz);
+          const wall = CABIN.walls.find((w) =>
+            [w.from, w.to].every((p) => Math.abs(p[axis === 'x' ? 0 : 1] - s * k) < 1e-6),
+          )!;
+          const face = k - wall.t / 2;
+          const side = `${axis}${s > 0 ? '+' : '-'}`;
+          const eye = { x: r.x, z: r.z, [axis]: s * (k - LENS + 1e-4) };
+          const who = { x: r.x, z: r.z };
+          const faces = shell(CABIN, r, eye, new Set([side]), 0, hull);
+          const i = axis === 'x' ? 0 : 2;
+          const stands = faces.filter((f) => f.n[i] === -s && f.kind !== 'floor' && f.n[1] === 0);
+          expect(stands.length, `${r.id} ${side}`).toBeGreaterThan(0);
+          // A thumb's breadth, and moving from there on: no step.
+          for (const f of stands) expect(Math.abs(s * f.at[0]![i]! - face)).toBeLessThan(0.02);
+          const open = (wall.openings ?? []).length;
+          const shut = leaves(CABIN, r, eye, who, near, hull).filter((f) => f.n[i] === -s);
+          if (open && shut.length)
+            for (const f of shut) {
+              const along = f.at.map((p) => p[2 - i]!);
+              expect(Math.max(...along) - Math.min(...along)).toBeGreaterThan(1.09);
+            }
+          // Half a metre before it they are open.
+          const off = { ...eye, [axis]: s * (k - LENS - 0.5) };
+          expect(leaves(CABIN, r, off, who, near, hull).filter((f) => f.n[i] === -s)).toEqual([]);
+        }
+  });
+
+  it('leaves a doorway open for whoever stands in it', () => {
+    const r = CABIN.rooms[0]!;
+    const door = CABIN.doorways.find((d) => d.id === 'front-bedroom')!;
+    const shut = leaves(CABIN, r, { x: door.x - LENS, z: 4 }, door, new Set(), { x: 5, z: 4.25 });
+    for (const f of shut) for (const p of f.at) expect(Math.abs(p[2] - door.z)).toBeGreaterThan(1);
   });
 });

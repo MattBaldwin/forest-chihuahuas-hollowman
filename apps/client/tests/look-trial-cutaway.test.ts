@@ -1,7 +1,8 @@
-import { PerspectiveCamera, Vector3, Vector4 } from 'three';
+import { InstancedMesh, MeshBasicMaterial, PerspectiveCamera, Vector3, Vector4 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { describe, expect, it } from 'vitest';
-import { CABIN, type Solid, solids } from '../src/scenes/look-trial/building';
-import { Sight, startAt } from '../src/scenes/look-trial/cutaway';
+import { CABIN, greyBuilding, type Solid, solids } from '../src/scenes/look-trial/building';
+import { Cutaway, frame, Sight, startAt } from '../src/scenes/look-trial/cutaway';
 
 const all: Solid[] = solids(CABIN);
 type At = readonly [x: number, y: number, z: number];
@@ -134,5 +135,35 @@ describe('a picture that starts at a plane', () => {
       expect(at.z > -1, `${i}`).toBe(kept);
       expect(at.z).toBeLessThan(1);
     });
+  });
+});
+
+describe('a room that opens from its doorway', () => {
+  it('opens from the whole outline of the doorway to all sides, and never in one step', () => {
+    const door = [0.3, 0.62, 0.25, 0.55] as const;
+    expect(frame(door, 0)).toEqual(door);
+    frame(door, 1).forEach((e, i) => expect(e).toBeCloseTo(i % 2));
+    let was = frame(door, 0);
+    // Thirty pictures a second, 0.35 s.
+    for (let i = 1; i <= 11; i++) {
+      const now = frame(door, Math.min(1, i / 10.5));
+      now.forEach((e, k) => {
+        expect(Math.abs(e - was[k]!)).toBeLessThan(0.08);
+        expect(k % 2 ? e >= was[k]! : e <= was[k]!).toBe(true);
+      });
+      was = now;
+    }
+  });
+
+  it('knows when its walls are between two spots, for the rings that must not show through them', () => {
+    const parts = greyBuilding(all);
+    for (const g of parts) g.setIndex([...Array(g.getAttribute('position').count).keys()]);
+    const mesh = new InstancedMesh(mergeGeometries(parts), new MeshBasicMaterial(), 1);
+    const cabin = new Cutaway(CABIN, all, parts, mesh, { x: 0, y: 0, z: 0, yaw: 0 });
+    const [a, b] = CABIN.rooms as [(typeof CABIN.rooms)[0], (typeof CABIN.rooms)[0]];
+    expect(cabin.parts(a, { x: a.x + 1, z: a.z - 1 })).toBe(false);
+    expect(cabin.parts(a, b)).toBe(true);
+    expect(cabin.parts(a, { x: 30, z: 0 })).toBe(true);
+    expect(cabin.parts({ x: 30, z: 0 }, { x: -30, z: 0 })).toBe(false);
   });
 });

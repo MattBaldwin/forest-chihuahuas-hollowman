@@ -9,9 +9,9 @@ import {
   Vector3,
   Vector4,
 } from 'three';
-import { type BuildingPlan, DOOR, GREY, type Solid, underRoof } from './building';
+import { type BuildingPlan, DOOR, GREY, type Room, type Solid, underRoof } from './building';
 import { SHELL_UV } from './material';
-import { type Face, type P3, reaches, setBack, shell, type Side } from './shell';
+import { type Face, leaves, LENS, type P3, reaches, setBack, shell, type Side } from './shell';
 
 /** Furniture as high as this (m) can stand between the camera and the player's chest. */
 const TALL = 1.2;
@@ -20,9 +20,7 @@ const HIDES = 0.25;
 const SLACK = 0.2;
 /** What lies wholly this far outside a wall's middle, or further, is on its other side (m). */
 const WALL = 0.13;
-/** This near a wall the lens would see into it: it goes, and nobody sees, as it is behind (m). */
-const LENS = 0.3;
-/** And this near the roof (m). */
+/** This near the roof the lens would see into it (m). */
 const ROOF = 0.1;
 /** The picture starts this far behind whoever it follows, while they are in the doorway (m). */
 const BACK = 0.55;
@@ -38,7 +36,9 @@ const WALKS = 0.3;
 /** The old room opens from the doorway to the picture's edges in this time (s). */
 const OPENS = 0.35;
 /** And then the wood before the new one goes, from the camera on (s). */
-const SWEEPS = 0.15;
+const SWEEPS = 0.3;
+/** What is nearer than this much of the way to where the picture starts is out of it anyway. */
+const BELOW = 0.4;
 /** Longer than this between two pictures (s), or a clock set back, and it is simply there. */
 const GAP = 0.5;
 
@@ -184,9 +184,16 @@ export class Sight {
    * What shows of a room beyond what is built, from there. `looks`: the way the camera looks, if
    * the picture starts right at the lens although there is wood round it.
    */
-  beyond(at: number, view: View, eye: Spot, looks: P3 | null = null): Face[] {
+  beyond(at: number, view: View, eye: Spot, looks: P3 | null = null, chest = eye): Face[] {
     const room = this.plan.rooms[at];
-    if (!room || (!view.past.size && !view.above)) return [];
+    if (!room) return [];
+    return [
+      ...leaves(this.plan, room, eye, chest, view.past, this.hull),
+      ...this.goesOn(room, view, eye, looks),
+    ];
+  }
+  private goesOn(room: Room, view: View, eye: Spot, looks: P3 | null): Face[] {
+    if (!view.past.size && !view.above) return [];
     const faces = shell(this.plan, room, eye, view.past, view.above, this.hull);
     if (looks && view.open.length) {
       const d = looks[0] * eye.x + looks[1] * eye.y + looks[2] * eye.z + LENS_OFF;
@@ -307,8 +314,18 @@ function fill(g: BufferGeometry, faces: readonly Face[], eye: Spot): void {
   at!.needsUpdate = n!.needsUpdate = c!.needsUpdate = true;
 }
 
+/** Left, right, foot and top, as shares of the picture. */
+type Frame = readonly [number, number, number, number];
+/** What is open of the picture once `share` of the time is over: from the doorway's outline to all. */
+export function frame([l, r, foot, top]: Frame, share: number): Frame {
+  const rest = 1 - share * share * (3 - 2 * share);
+  return [l * rest, 1 - (1 - r) * rest, foot * rest, 1 - (1 - top) * rest];
+}
+
 /** Which part of the picture something is drawn in. */
-type Part = 'all' | 'left' | 'right' | 'between';
+type Part = 'all' | 'left' | 'right' | 'over' | 'under' | 'between';
+/** Round what opens. */
+const ROUND = ['left', 'right', 'over', 'under'] as const;
 const box4 = new Vector4();
 const point = new Vector3();
 const size = new Vector2();
@@ -316,9 +333,9 @@ const UNTINTED = new Color(1, 1, 1);
 
 /**
  * A building as drawn. Its solids are one mesh, from which the ones in the way are left out. When
- * whoever it follows goes through a doorway, the room they come from opens from that doorway to both
- * sides: for a moment there are two upright edges in the picture, between them one sees the new room
- * as it will be and outside them the old one. Each is drawn in its own part of the picture only
+ * whoever it follows goes through a doorway, the room they come from opens from that doorway to all
+ * sides: for a moment there is a frame in the picture, in it one sees the new room as it will be and
+ * round it the old one. Each is drawn in its own part of the picture only
  * (scissors), so no material knows about it.
  */
 export class Cutaway {
@@ -339,8 +356,8 @@ export class Cutaway {
   private sweep = 0;
   private last = Number.NEGATIVE_INFINITY;
   private readonly before = { x: 0, z: 0 };
-  /** The edges, as shares of the picture's width. */
-  private readonly edges: [number, number] = [0, 1];
+  /** The frame: left, right, its foot and its top, as shares of the picture. */
+  private edges: Frame = [0, 1, 0, 1];
 
   /** `parts`: each solid's own shape, merged into `mesh` in the same order and indexed. */
   constructor(
@@ -371,8 +388,7 @@ export class Cutaway {
     const [both, old, now] = [0, 1, 2];
     const went = () =>
       geometry.setDrawRange(this.stops[both]!, this.stops[old]! - this.stops[both]!);
-    again(geometry, 'left', went);
-    again(geometry, 'right', went);
+    for (const part of ROUND) again(geometry, part, went);
     again(geometry, 'between', () =>
       geometry.setDrawRange(this.stops[old]!, this.stops[now]! - this.stops[old]!),
     );
@@ -386,8 +402,7 @@ export class Cutaway {
       g.setDrawRange(0, 0);
       return g;
     });
-    again(this.beyond[0]!, 'left');
-    again(this.beyond[0]!, 'right');
+    for (const part of ROUND) again(this.beyond[0]!, part);
     again(this.beyond[1]!, 'between');
   }
 
@@ -398,10 +413,23 @@ export class Cutaway {
       if (!this.old || part === 'all') return;
       const to = renderer.getRenderTarget();
       const { width, height } = to ?? renderer.getDrawingBufferSize(size);
-      const [l, r] = this.edges.map((e) => Math.round(e * width)) as [number, number];
-      const [a, b] = part === 'left' ? [0, l] : part === 'right' ? [r, width] : [l, r];
+      const [l, r, b, t] = this.edges.map((e, i) => Math.round(e * (i < 2 ? width : height))) as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      const [x0, x1] = part === 'left' ? [0, l] : part === 'right' ? [r, width] : [l, r];
+      const [y0, y1] =
+        part === 'over'
+          ? [t, height]
+          : part === 'under'
+            ? [0, b]
+            : part === 'between'
+              ? [b, t]
+              : [0, height];
       renderer.state.setScissorTest(true);
-      renderer.state.scissor(box4.set(a, 0, Math.max(0, b - a), height));
+      renderer.state.scissor(box4.set(x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0)));
     };
     mesh.onAfterRender = (renderer) => renderer.state.setScissorTest(false);
   }
@@ -409,6 +437,13 @@ export class Cutaway {
   /** Whether a spot is in one of its rooms. */
   holds(x: number, z: number): boolean {
     return this.sight.roomAt(this.own({ x, y: 0, z })) >= 0;
+  }
+
+  /** Whether its walls are between two spots: in two rooms, or one of them outside. */
+  parts(a: { x: number; z: number }, b: { x: number; z: number }): boolean {
+    const room = ({ x, z }: { x: number; z: number }) =>
+      this.sight.roomAt(this.own({ x, y: 0, z }));
+    return room(a) !== room(b);
   }
 
   private own(p: Spot): Spot {
@@ -467,9 +502,9 @@ export class Cutaway {
     // A plane some lines of sight never get to would leave them empty, and there is one for both.
     const bare = [view, old].some((v) => v?.open.length && !(v.from && reaches(v.from, corners)));
     const at = bare ? looks : null;
-    fill(this.beyond[1]!, this.sight.beyond(this.room, view, eye, at), eye);
+    fill(this.beyond[1]!, this.sight.beyond(this.room, view, eye, at, chest), eye);
     if (this.old && old) {
-      fill(this.beyond[0]!, this.sight.beyond(this.old.room, old, eye, at), eye);
+      fill(this.beyond[0]!, this.sight.beyond(this.old.room, old, eye, at, chest), eye);
       this.slide(lens, this.old);
     }
     this.show();
@@ -505,24 +540,28 @@ export class Cutaway {
     if (this.old && (this.old.share += passed / OPENS) >= 1) this.old = null;
   }
 
-  /** Where the two edges are: from the doorway's own sides to the picture's. */
+  /** Where the frame is: from the doorway's own to the picture's. */
   private slide(camera: PerspectiveCamera, { door, share }: { door: number; share: number }): void {
     const d = this.sight.plan.doorways[door]!;
     const along = this.sight.doorway(d)!.away[0] === 0;
     const { x, y, z, c, s } = this.at;
     camera.updateMatrixWorld();
-    const sides = [-1, 1].map((e) => {
+    const seen = (e: number, high: number): [number, number] => {
       const [u, v] = [d.x + (along ? (e * DOOR.w) / 2 : 0), d.z + (along ? 0 : (e * DOOR.w) / 2)];
-      point.set(x + u * c + v * s, y + DOOR.top / 2, z - u * s + v * c);
+      point.set(x + u * c + v * s, y + this.sight.plan.floor + high, z - u * s + v * c);
       point.applyMatrix4(camera.matrixWorldInverse);
       // Beside or behind the camera: at that edge of the picture.
-      if (point.z > -camera.near) return point.x > 0 ? 1 : 0;
+      if (point.z > -camera.near) return [point.x > 0 ? 1 : 0, point.y > 0 ? 1 : 0];
       point.applyMatrix4(camera.projectionMatrix);
-      return Math.max(0, Math.min(1, 0.5 + point.x / 2));
-    });
-    const go = share * share * (3 - 2 * share);
-    this.edges[0] = Math.min(...sides) * (1 - go);
-    this.edges[1] = 1 - (1 - Math.max(...sides)) * (1 - go);
+      return [point.x, point.y].map((p) => Math.max(0, Math.min(1, 0.5 + p / 2))) as [
+        number,
+        number,
+      ];
+    };
+    const sides = [-1, 1].map((e) => seen(e, DOOR.top / 2)[0]);
+    const foot = Math.min(...[-1, 1].map((e) => seen(e, 0)[1]));
+    const top = Math.max(...[-1, 1].map((e) => seen(e, DOOR.top)[1]));
+    this.edges = frame([Math.min(...sides), Math.max(...sides), foot, top], share);
   }
 
   private show(): void {
@@ -537,7 +576,10 @@ export class Cutaway {
     const [wx, wz] = [nx * c + nz * s, nz * c - nx * s];
     camera.updateMatrixWorld();
     const e = camera.matrixWorld.elements;
-    const off = this.sweep * (wx * (camera.position.x - x) + wz * (camera.position.z - z) - d);
+    // Evenly as seen on the ground before the camera, not by the metre: by the metre most of it went
+    // in the last picture.
+    const share = BELOW / (1 - (1 - BELOW) * this.sweep);
+    const off = share * (wx * (camera.position.x - x) + wz * (camera.position.z - z) - d);
     // It has to be before the lens by more than what is never drawn there anyway.
     if (-off < camera.near * 2) return;
     plane.set(wx * e[0]! + wz * e[2]!, wx * e[4]! + wz * e[6]!, wx * e[8]! + wz * e[10]!, off);

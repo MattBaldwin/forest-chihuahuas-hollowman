@@ -908,7 +908,9 @@ export function createGameScene({
     );
     heldTarget = target;
     const held = holdTag(tagHold, spot, newTarget, performance.now());
-    const ringDrawn = Boolean(rect && bounds) && !ringUnderControls;
+    // (Nor through the wall of a building: what is beyond it is in no picture.)
+    const walled = Boolean(local && bounds && trial?.walled(local, bounds));
+    const ringDrawn = Boolean(rect && bounds) && !ringUnderControls && !walled;
     // A character the camera has faded (#397): Use names them, no tag over the see-through body.
     // A craft's id names its job, not an entity.
     const body = target && target.kind !== 'CRAFT' ? views.get(target.id)?.character : undefined;
@@ -2626,7 +2628,9 @@ export function createGameScene({
         const thing = fight
           ? undefined
           : pings?.marked.find(
-              (m) => !useRingAt || Math.hypot(m.x - useRingAt.x, m.z - useRingAt.z) > MARKED_SAME_M,
+              (m) =>
+                (!useRingAt || Math.hypot(m.x - useRingAt.x, m.z - useRingAt.z) > MARKED_SAME_M) &&
+                !(local && trial?.walled(local, m)),
             );
         markedRing.update(thing ? { x: thing.x, z: thing.z, radius: thing.radius } : null);
       }
