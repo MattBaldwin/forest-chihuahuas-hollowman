@@ -15,6 +15,8 @@ export interface GrowlSignFrame {
   heading: number;
   /** The threat is on the screen: its own marker and body say where; no arrow. */
   inView: boolean;
+  /** An edge arrow points at the threat already (#482): the words only, no arrow of the growl's own. */
+  edgeArrow?: boolean;
   figure: Figure;
   /** Seconds since the growl: the sign fades over its last moments. */
   age: number;

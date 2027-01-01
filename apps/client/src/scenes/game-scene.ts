@@ -200,6 +200,10 @@ import { setGrowlSign } from '../state/growl-sign';
 import {
   headingOf,
   SIGN_SECONDS as GROWL_SIGN_SECONDS,
+  SAY_AGAIN,
+  GrowlSay,
+  edgeArrowFor,
+  sectorOf,
   viewAngle,
 } from '../ui/screens/chihuahuas/growl-sign';
 import { selectFoeClose, selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
@@ -783,12 +787,14 @@ export function createGameScene({
   const growlForward = new Vector3();
   const growlHead = new Vector3();
   const growlFeet = new Vector3();
+  const growlSay = new GrowlSay();
   const placeGrowlSign = (local: { x: number; y: number; z: number } | null): void => {
-    const growl = chihuahuaStore.getState().growl;
-    const age = growl ? (performance.now() - growl.at) / 1000 : Infinity;
+    const { growl, rushAt } = chihuahuaStore.getState();
+    const now = performance.now();
+    const age = growl ? (now - growl.at) / 1000 : Infinity;
     const state = gameStore.getState();
     const self = state.localEntityId === null ? undefined : state.entities[state.localEntityId];
-    if (!growl || age >= GROWL_SIGN_SECONDS || !local || self?.player?.downed) {
+    if (!growl || age >= SAY_AGAIN || !local || self?.player?.downed) {
       return setGrowlSign(null);
     }
     const threatBody = views.get(growl.threat)?.character?.body;
@@ -801,6 +807,22 @@ export function createGameScene({
     camera.camera.getWorldDirection(growlForward);
     const forward = { x: growlForward.x, z: growlForward.z };
     const angle = viewAngle(forward, local, growlThreatAt);
+    // The growl speaks once per threat (#482): its words only when `GrowlSay` says so; it keeps
+    // watching the threat's side between growls.
+    if (age >= GROWL_SIGN_SECONDS) {
+      growlSay.watch(growl.threat, sectorOf(angle), now / 1000);
+      return setGrowlSign(null);
+    }
+    if (
+      !growlSay.say(
+        growl.id,
+        growl.threat,
+        sectorOf(angle),
+        now / 1000,
+        rushAt === undefined ? -Infinity : rushAt / 1000,
+      )
+    )
+      return setGrowlSign(null);
     // Seen: on the screen (its middle, in front of the camera) and not behind anything (the
     // diamond's sight test, #397). Then its body says where, and the arrow fades. On the screen but
     // hidden, the arrow stays (the supervisor's review).
@@ -838,6 +860,13 @@ export function createGameScene({
       angle,
       heading: headingOf(forward),
       inView,
+      edgeArrow: edgeArrowFor(
+        growl.threat,
+        markedAtEdge,
+        foeMark() !== null,
+        foesBehind.told,
+        (place) => foeArrow(place) !== null,
+      ),
       age,
       figure: {
         x: (shape.body.left + shape.body.right) / 2,

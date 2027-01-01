@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { ARROW_HALF, ARROW_LEN, arrowCorners } from '../src/comms/marker-form';
 import {
   ARROW_SIZE,
+  edgeArrowFor,
   edgeMarkerBox,
   GIVE_WAY,
+  GrowlSay,
+  SAY_AGAIN,
+  SIDE_HOLDS,
+  SIGN_SECONDS,
   growlWords,
   placeSign,
   SectorHold,
@@ -310,5 +315,69 @@ describe("the sign keeps clear of an edge marker's arrow, not only its disc (pla
         edgeMarkerBox(disc),
       ),
     ).toBe(false);
+  });
+});
+
+describe("the growl says each threat once (#482: in take 4 'on your left' stood over him for 9 s)", () => {
+  /** A member growls every 3 s at one threat; which of the growls show their words. */
+  const growls = (
+    sectorAt: (t: number) => Sector,
+    seconds: number,
+    opts: { threatAt?: (t: number) => number; rushAt?: (t: number) => number } = {},
+  ) => {
+    const say = new GrowlSay();
+    const shown: number[] = [];
+    let id = 0;
+    let growlAt = -Infinity;
+    for (let t = 0; t <= seconds + 1e-9; t = Math.round((t + 0.1) * 10) / 10) {
+      const threat = opts.threatAt?.(t) ?? 7;
+      if (t - growlAt >= 3 - 1e-9) {
+        growlAt = t;
+        id++;
+        if (say.say(id, threat, sectorAt(t), t, opts.rushAt?.(t) ?? -Infinity)) shown.push(t);
+      } else say.watch(threat, sectorAt(t), t);
+    }
+    return shown;
+  };
+
+  it('once for one threat on one side; again only after 12 s; the words last 2 s at most', () => {
+    expect(SIGN_SECONDS).toBeLessThanOrEqual(2);
+    expect(growls(() => 'LEFT', 26)).toEqual([0, 12, 24]);
+    expect(SAY_AGAIN).toBe(12);
+  });
+
+  it('again when its side changes and holds 1 s, not for a side that flickers', () => {
+    // Left, then behind from 4 s on: said at 0, and at the growl at 6 (behind held 2 s).
+    expect(growls((t) => (t < 4 ? 'LEFT' : 'BEHIND'), 11)).toEqual([0, 6]);
+    // Behind for half a second just before each growl: never held, never said.
+    expect(growls((t) => (t % 3 > 2.5 ? 'BEHIND' : 'LEFT'), 11)).toEqual([0]);
+    expect(SIDE_HOLDS).toBe(1);
+  });
+
+  it('again for a new enemy, and when a rush at him begins', () => {
+    expect(growls(() => 'LEFT', 11, { threatAt: (t) => (t < 5 ? 7 : 8) })).toEqual([0, 6]);
+    // A rush at him begins at 4 s (known from then on).
+    expect(growls(() => 'LEFT', 11, { rushAt: (t) => (t >= 4 ? 4 : -Infinity) })).toEqual([0, 6]);
+  });
+});
+
+describe('one arrow per enemy (#482): while an edge arrow shows the threat, the growl has none', () => {
+  it('the target mark at the edge, or another arrow, for the same enemy: the edge arrow wins', () => {
+    const shown = (places: boolean[]) => (place: number) => places[place] ?? false;
+    expect(edgeArrowFor(7, 7, true, [], shown([]))).toBe(true);
+    expect(edgeArrowFor(7, 7, false, [], shown([]))).toBe(false);
+    expect(edgeArrowFor(7, null, false, [3, 7], shown([true, true]))).toBe(true);
+    expect(edgeArrowFor(7, null, false, [3, 7], shown([true, false]))).toBe(false);
+    expect(edgeArrowFor(7, 3, true, [3, 5], shown([true, true]))).toBe(false);
+  });
+
+  it('then the sign draws the words only', () => {
+    const figure = { x: 200, top: 300, bottom: 420 };
+    const safe = { left: 12, top: 12, right: 378, bottom: 652 };
+    const words = { width: 120, height: 40 };
+    // CrewGrowlSign passes no angle while an edge arrow shows the threat.
+    const layout = placeSign(figure, null, words, [], safe);
+    expect(layout.arrow).toBeNull();
+    expect(layout.words).toBeDefined();
   });
 });
