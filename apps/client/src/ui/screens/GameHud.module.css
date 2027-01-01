@@ -122,6 +122,11 @@
   clip-path: polygon(0 0, 0 100%, 100% 100%);
 }
 
+/* One out of the picture whom no blow is meant for (#484): the same arrow, coming and going softly. */
+.foeArrow {
+  transition: opacity 250ms ease-out;
+}
+
 /* Its foe hidden behind something (#397 blind review): there, but not drawn as if on it. */
 .foeMark[data-shown='true'][data-covered='true'] {
   opacity: 0.35;

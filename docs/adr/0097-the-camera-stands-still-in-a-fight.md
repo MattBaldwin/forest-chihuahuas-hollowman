@@ -35,3 +35,18 @@ wood with both thumbs at rest, they added up to 3 to 6 m of travel to the player
   thing to try.
 - The old helpers stay in the code for the comparison (`?fightcam=old`, debug builds). They go, with
   their tests, once it is decided.
+
+## Addition: an arrow for those out of the picture
+
+Since the camera no longer comes round by itself, an enemy can come from behind unseen. The edge arrow of
+the one they fight is therefore given to others as well (`camera/foes-behind.ts`): within 10 m and out of
+the picture, if the player had them in plain sight within the last 10 s, or if they run at the player or
+strike. The nearest two at most, counting the arrow of the one they fight, and never over a card, a button
+or a label (then none).
+
+One the player never saw, and who only stands or stalks, gets none: a surprise stays one. "In plain sight"
+means inside the picture and not behind something solid; how dark it is there is not looked at.
+
+Not done: turning the view to somebody the player walks towards without seeing them. The stick would have
+to keep its way in the world while the view turns, and after the turn the thumb points down with the enemy
+ahead. To be tried by hand first.
