@@ -744,11 +744,10 @@ export class Carriage extends Bone {
     this.held = MathUtils.clamp(this.held + (this.still > 0 ? 6 : -6) * (fresh ? 1 : dt), 0, 1);
     // (The character's own place tells: the model in it moves up and down with the blend.)
     // (On a crate or a log that is its ground: at 20 pictures a second it stood 12 cm deep in it.
-    // Less than that is the terrain lying a little lower than the rules have it. A fall goes by it.)
+    // As high as the game's own drawing has it there, or its feet count as in the air. A fall goes by it.)
     const { elements: own } = model.parent!.matrixWorld;
     const at = { x: own[12]!, y: own[13]!, z: own[14]! };
-    const on = model.userData.airborne === true || felled(model) ? 0 : standingHeight(at, terrain);
-    raised = on * MathUtils.smoothstep(on, 0.08, 0.16);
+    raised = model.userData.airborne === true || felled(model) ? 0 : standingHeight(at, terrain);
     const above = at.y - underfoot(x, z);
     const aloft = MathUtils.smoothstep(above, 0.06, 0.16);
     const rests = feet.filter((f) => f.step < 0 || !f.extra);
