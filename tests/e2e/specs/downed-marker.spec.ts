@@ -260,7 +260,9 @@ for (const [name, device] of [
   // them shone through. Their torso looks the same with the ring drawn and hidden, at every step
   // of the turn.
   test(`${name}: the pink ring never shows through the downed body`, async ({ browser }) => {
-    test.setTimeout(240_000);
+    // 24 spots upright, five shots each on a software renderer: about 220 s alone, and more
+    // inside the whole suite (#397 gate: timed out there at 240 s). A time budget, not a limit.
+    test.setTimeout(420_000);
     const { defaultBrowserType: _b, ...dev } = device;
     const context = await browser.newContext({ ...dev });
     const page = await context.newPage();
@@ -471,6 +473,18 @@ for (const [name, device] of [
     const { defaultBrowserType: _b, ...dev } = device;
     const context = await browser.newContext({ ...dev });
     const page = await context.newPage();
+    // #397 gate: twice, inside the whole suite only, the player never moved. What the page saw
+    // (focus lost, a pointer cancelled) is kept, so a failure says why.
+    await page.addInitScript(() => {
+      const log: string[] = [];
+      (window as unknown as { __walkEvents: string[] }).__walkEvents = log;
+      for (const type of ['blur', 'focus', 'pointerdown', 'pointerup', 'pointercancel'])
+        window.addEventListener(
+          type,
+          () => log.push(`${type}@${Math.round(performance.now())}`),
+          true,
+        );
+    });
     try {
       await page.goto('/?kit=1&spar=1');
       await acceptContentWarning(page);
@@ -483,6 +497,15 @@ for (const [name, device] of [
       const sy = stick.y + stick.height / 2;
       // Back away from the teen (the stick pulled down, and a little left so the body, drawn
       // straight ahead, is not hidden behind the player: #397 point A), the camera behind.
+      const under = await page.evaluate(
+        ([x, y]) => {
+          const el = document.elementFromPoint(x, y) as HTMLElement | null;
+          const named = el?.closest<HTMLElement>('[data-testid],[data-touch-button]');
+          const tag = named?.dataset.testid ?? named?.dataset.touchButton ?? 'nothing named';
+          return `${tag} (${el?.tagName.toLowerCase() ?? 'none'}) at ${Math.round(performance.now())}`;
+        },
+        [sx, sy] as const,
+      );
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
         touchPoints: [{ x: sx, y: sy, id: 1 }],
@@ -493,6 +516,13 @@ for (const [name, device] of [
           touchPoints: [{ x: sx - (11 * i) / 6, y: sy + (22 * i) / 6, id: 1 }],
         });
       const seen = { foot: 0, behind: 0, far: 0 };
+      const walk = {
+        first: null as number | null,
+        last: -1,
+        localDown: false,
+        stickActive: 0,
+        frames: 0,
+      };
       // #397, the supervisor: a stem over 150 px reads as a line across the picture. Each stem
       // drawn is counted by its length: up to 150 px, the ordinary case; up to 300 only where no
       // nearer spot is clear; longer, never.
@@ -556,8 +586,19 @@ for (const [name, device] of [
               );
             })(),
             stem: r ? r.height : 0,
+            localDown: !!s.entities[s.localEntityId]?.player?.downed,
+            stickActive:
+              document.querySelector<HTMLElement>('[data-testid="touch-stick"] [data-active]')
+                ?.dataset.active === 'true' ||
+              document.querySelector<HTMLElement>('[data-testid="touch-stick"]')?.dataset.active ===
+                'true',
           };
         });
+        walk.first ??= f.metres;
+        walk.last = f.metres;
+        walk.localDown ||= f.localDown;
+        if (f.stickActive) walk.stickActive++;
+        walk.frames++;
         if (f.metres >= 7) seen.far++;
         if (f.mode === 'edge') {
           // #397 forms: where no pin spot over the body is clear (hidden behind the player,
@@ -592,6 +633,14 @@ for (const [name, device] of [
         if (seen.far > 10) break;
         await page.waitForTimeout(50);
       }
+      const events = await page.evaluate(() =>
+        (window as unknown as { __walkEvents: string[] }).__walkEvents.slice(-12).join(' '),
+      );
+      note(
+        `${name}: walked ${walk.first?.toFixed(1)} → ${walk.last.toFixed(1)} m in ${walk.frames} frames; ` +
+          `stick held in ${walk.stickActive}; local player down: ${walk.localDown}; ` +
+          `under the press: ${under}; page events: ${events}`,
+      );
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       note(
         `${name}: ${seen.foot} feet on the body (at most ${worst.toFixed(1)} px off hips to chest), ${seen.behind} beside the player`,

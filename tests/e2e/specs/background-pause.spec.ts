@@ -115,12 +115,11 @@ test('a stalled page stops the world after about a second, and the backlog is on
     ).__workerMarks;
     // Each store write, by the message being handled when it happened (null: none).
     const writes: (string | null)[] = [];
-    // The world's tick when the last held batch arrives: where it stood when the page came back
-    // (a batch already on its way when the page stalled can come first, with fewer ticks).
-    let batchTick: number | null = null;
+    // The world's tick in each batch, by the batch's number.
+    const batchTicks: Record<number, number> = {};
     const off = store.subscribe(() => {
       writes.push(marks.handling);
-      if (marks.handling?.startsWith('BATCH')) batchTick = store.getState().tick;
+      if (marks.handling?.startsWith('BATCH')) batchTicks[marks.batches] = store.getState().tick;
     });
     const before = store.getState().tick;
     // A page on a loaded machine can be held now and then before this too: count from here.
@@ -130,16 +129,23 @@ test('a stalled page stops the world after about a second, and the backlog is on
     while (performance.now() < until) {
       /* busy */
     }
-    // The next sign of life brings the held batch; on a loaded page it can take a while.
+    // What the worker posted during the stall is read first (a batch already on its way when the
+    // page stalled among it, with fewer ticks). The page's next sign of life then brings the held
+    // batch: the world's tick in it is where the world stood when the page came back. A page
+    // still slow once back can be held again for a moment, and that later batch carries ticks
+    // the world ran after it went on (#397 gate: counted to the last batch, 20 became 36 to 46).
+    await new Promise((r) => setTimeout(r, 0));
+    const queued = Math.max(batchesBefore, marks.batches);
+    // On a loaded page it can take a while.
     const back = performance.now();
-    while (marks.batches === batchesBefore && performance.now() - back < 3000)
+    while (marks.batches === queued && performance.now() - back < 3000)
       await new Promise((r) => setTimeout(r, 50));
     await new Promise((r) => setTimeout(r, 100));
     off();
     const perBatch: Record<string, number> = {};
     for (const w of writes) if (w?.startsWith('BATCH')) perBatch[w] = (perBatch[w] ?? 0) + 1;
     return {
-      ticks: (batchTick ?? store.getState().tick) - before,
+      ticks: (batchTicks[queued + 1] ?? store.getState().tick) - before,
       writes: writes.length,
       perBatch,
     };
