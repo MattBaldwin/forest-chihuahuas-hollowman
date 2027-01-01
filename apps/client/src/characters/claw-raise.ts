@@ -82,6 +82,11 @@ export class ClawRaise {
     return this.had[0]! > 0 || this.had[1]! > 0 || this.had[3]! > 0;
   }
 
+  /** Nothing of it goes on: what holds the body next has it. */
+  drop(): void {
+    this.had.fill(0);
+  }
+
   /**
    * `phase`: how far its swing is drawn, or null once there is none; `raised`: that has the arm go
    * up already.

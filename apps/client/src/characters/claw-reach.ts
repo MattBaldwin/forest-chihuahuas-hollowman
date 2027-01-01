@@ -185,6 +185,15 @@ export class ClawReach {
     return this.on[0]! > 0 || this.lean[0]! !== 0;
   }
 
+  /** It strikes at nobody any more: what holds the body next has the arm and the back. */
+  drop(): void {
+    this.on.fill(0);
+    this.lean.fill(0);
+    this.struck = null;
+    this.landed = false;
+    this.off = 0;
+  }
+
   /** `lands`: its blow is about to land, or has; `phase`: how far the swing is; `left`: how long until it lands (s). */
   update(
     dt: number,

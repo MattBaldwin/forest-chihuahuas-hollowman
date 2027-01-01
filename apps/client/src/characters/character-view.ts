@@ -1497,7 +1497,7 @@ export class CharacterView {
     );
     this.headPace?.update(real, !airborne && input.action !== 'DEFEATED', phase);
     this.clearance?.update(real);
-    const strikes = this.swings?.playing === true;
+    const strikes = this.swings?.playing === true && input.action !== 'DEFEATED';
     // (Reeling into somebody, its arms stop at them too.)
     const reels = this.step?.active === true;
     if (this.cutThrough && this.weaponLength > 0 && this.swings) {
@@ -1524,7 +1524,7 @@ export class CharacterView {
         this.bodiesNear(),
         phase >= STANDS_UP && phase < 4,
       );
-    if (this.clawRaise && (this.swings?.playing || this.clawRaise.active))
+    if (this.clawRaise && (strikes || this.clawRaise.active))
       this.clawRaise.update(
         real,
         this.swings?.playing ? this.swings.drawnPhase : null,
@@ -1918,8 +1918,13 @@ export class CharacterView {
         // (From where it is seen: a layer may have held it lower than the animation had it.)
         this.fallsBack = this.clear?.fallsBack(this.root, this.bodiesNear?.(), bent) ?? false;
         if (bent) this.clear!.seenFrom(this.model);
-        if (bent || this.turnCap?.active) this.joins.look();
+        // (One felled in its own blow strikes at nobody: what brought its hand to them had held it there,
+        // out in the air, while the rest of him fell, and then let go of it in one picture.)
+        const blow = this.clawReach?.active || this.clawRaise?.active;
+        if (bent || blow || this.turnCap?.active) this.joins.look();
         this.turnCap?.drop();
+        this.clawReach?.drop();
+        this.clawRaise?.drop();
         // (The fall bends its back as well: together they broke it.)
         if (this.fallsBack) this.jolt?.leaves(JOLT_IN_A_FALL);
       }

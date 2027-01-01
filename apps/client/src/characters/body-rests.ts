@@ -11,7 +11,7 @@ import { Matrix4, type Object3D, Quaternion, type SkinnedMesh, Vector3 } from 't
 import { type Arm, bringWrist, type Trunk } from './arm-stop';
 import { spread } from './drawn-hand';
 import type { GroundAt } from './ground-contact';
-import { aimBone, setWorldRotation } from './ik';
+import { aimBone, setWorldRotation, solveTwoBone } from './ik';
 
 type Ground = NonNullable<GroundAt>;
 
@@ -45,6 +45,8 @@ const ITS_BODY = 0.24;
 const REACHES = 5;
 /** How fast what falls gets faster (m/s²). */
 const G = 9.81;
+/** A knee bends at least so much about the line from hip to hip (share of a right angle's): a straight one has no way. */
+const STRAIGHT = 0.15;
 /** So often a hand is brought up out of the ground. */
 const LOOKS = 3;
 
@@ -77,6 +79,10 @@ const joint = new Vector3();
 const axis = new Vector3();
 const along = new Vector3();
 const way = new Vector3();
+const hip = new Vector3();
+const knee = new Vector3();
+const foot = new Vector3();
+const hinge = new Vector3();
 const turn = new Quaternion();
 const own = new Quaternion();
 const looks = new Quaternion();
@@ -243,6 +249,30 @@ export class BodyRests {
     this.parts = parts;
   }
 
+  /**
+   * That foot to `to`, its knee on its own hinge: it bends the way it did. (By where it was alone, a folded
+   * leg brought down under its hip had no way to bend: the knee went out behind, or aside, in one picture.)
+   */
+  private stands([upper, lower, end]: Arm, to: Vector3): void {
+    const [one, other] = this.legs;
+    upper.getWorldPosition(hip);
+    lower.getWorldPosition(knee);
+    end.getWorldPosition(foot);
+    const thigh = hip.distanceTo(knee);
+    const shin = knee.distanceTo(foot);
+    if (!other || thigh < 1e-3 || shin < 1e-3) return;
+    // (From hip to hip, and no knee bends the other way: one almost straight came in bent a little backwards.)
+    one!.joints[0].getWorldPosition(axis).sub(other.joints[0].getWorldPosition(second)).normalize();
+    hinge.subVectors(knee, hip).cross(second.subVectors(foot, knee));
+    hinge.addScaledVector(axis, Math.max(0, STRAIGHT * thigh * shin - hinge.dot(axis)));
+    way.subVectors(to, hip).cross(hinge).normalize();
+    solveTwoBone(hip, thigh, shin, to, way, second, axis);
+    aimBone(upper, hip, knee, second);
+    lower.getWorldPosition(knee);
+    end.getWorldPosition(foot);
+    aimBone(lower, knee, foot, axis);
+  }
+
   /** What of these hands or feet would be under the ground is brought up, the elbow or the knee bending for it. */
   private up(limbs: readonly Limb[], ground: Ground): void {
     for (let i = 0; i < limbs.length; i++) {
@@ -253,7 +283,8 @@ export class BodyRests {
         if (!(under > 0.002)) break;
         joints[2].getWorldPosition(at);
         at.y += under;
-        bringWrist(joints, at);
+        if (limbs === this.legs) this.stands(joints, at);
+        else bringWrist(joints, at);
       }
     }
   }
@@ -492,7 +523,7 @@ export class BodyRests {
           if (!(over > 0.005)) break;
           joints[2].getWorldPosition(at);
           at.y -= over;
-          bringWrist(joints, at);
+          this.stands(joints, at);
           left -= over;
         }
       }

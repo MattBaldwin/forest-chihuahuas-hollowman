@@ -177,6 +177,12 @@ export class BodyPace {
     this.behind.subVectors(hips, by);
     for (let i = 0; i < 2; i++) {
       const to = rig.legs[i]![2].getWorldPosition(rig.goal(i));
+      // (Who falls is held back all in one: with the feet left to run ahead of the hips, a leg folded heel to
+      // seat, and its knee went round in one picture.)
+      if (falls) {
+        to.x += this.behind.x;
+        to.z += this.behind.z;
+      }
       local.copy(to).sub(here).applyQuaternion(back);
       if (known) {
         const fast = reels && !thrown ? FOOT_REELS : drawsBack ? FOOT_DRAWS_BACK : FOOT;
