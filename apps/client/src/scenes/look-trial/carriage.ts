@@ -95,6 +95,8 @@ interface Foot {
   wasZ: number;
   quick: number;
   lifts: number;
+  /** How far one set ahead in a sneak is on its way down (0 to 1). */
+  comes: number;
   /** Its step is one of those along what the body is pressed against: a shuffle, hardly off the ground. */
   shuffles: boolean;
   /** And one that comes down whatever height its clip still has it at. */
@@ -169,6 +171,12 @@ const SHORTER = 0.4;
 const SOON = 0.5;
 /** Drawn along sideways, a foot stands until it is so far behind, and comes down so far ahead (metres). */
 const SIDLES = 0.11;
+/** How fast the hips go down as it brakes from a run (m/s). */
+const BRAKES = 1.2;
+/** How quickly the legs have the weight up out of a crouch (a second), and how hard they push (m/s²). */
+const RISES = { rate: 14, most: 20 } as const;
+/** How high a step that goes some way lifts the sole, at least (metres). */
+const PICKS = 0.041;
 /** How much of a step's height, and of the roll of its foot, there is to one of those. */
 const SHUFFLES = { rise: 0.5, curl: 0.15 };
 /**
@@ -183,8 +191,8 @@ const CLEARS = 0.13;
 const SHIN = { at: 0.7, thick: 0.065, from: 0.2, rises: 3, sinks: 0.3, most: 0.4 };
 /** A quick one is at least this high (metres). */
 const OVER = 0.05;
-/** How far the forearm goes out and down for it, in a crouch at rest (radians). */
-const READY = { out: -0.45, down: 0.5 } as const;
+/** Crouched at rest: how far out to its side the forearm goes, and how far ahead of hanging (radians). */
+const READY = { out: -0.3, at: 0.45 } as const;
 /** And on its way: how the forearm hangs for it (radians ahead of straight down) where the clip has it
  * at `middle`, and how much of the clip's swing is left. */
 const CARRIED = { at: 0.2, middle: 0.7, swings: 0.55, runs: 0.12 } as const;
@@ -345,7 +353,7 @@ export class Carriage extends Bone {
     else if (own < this.whole - 0.01) struck = -1;
     else this.whole = own;
     if (struck < 0) this.falls = null;
-    if (this.falls) this.topples(model, struck);
+    if (this.falls) this.topples(model);
     else this.give(model);
     // Struck down: the fall begins from the pose the blow found it in.
     if (struck >= 0 && !this.falls) {
@@ -355,8 +363,8 @@ export class Carriage extends Bone {
       this.falls.begin(blowOn(model) ?? facing, facing);
       // (Seen only now, it has been lying there.)
       this.falls.t = struck > 0.3 ? LANDS.still : 0;
-      this.struckAt = struck;
-      this.topples(model, struck);
+      this.asked = this.now();
+      this.topples(model);
     }
     if (!this.aside || !this.bones) return;
     // As the body has it, before anything moves the arm with the light: that goes by its swing.
@@ -367,19 +375,19 @@ export class Carriage extends Bone {
   }
 
   private falls: Toppling | null = null;
-  private struckAt = 0;
   /** How far the fall's clip had come over the others, at most. */
   private whole = 0;
 
-  /** Its fall, by the fight's own clock, which stops for a moment on the blow; and then it lies there. */
-  private topples(model: Object3D, struck: number): void {
+  /**
+   * Its fall, and then it lies there. By its own clock: the fight's stops on the blow, for up to four
+   * pictures, and it stood there with its knees straight and the word of it already on the screen.
+   */
+  private topples(model: Object3D): void {
     const falls = this.falls!;
     const t = this.now();
     const dt = Math.min(Math.max(0, t - this.asked), 0.1);
     this.asked = t;
-    // (The clip may be over sooner.)
-    falls.t += struck > this.struckAt || falls.t < 0.5 ? Math.max(0, struck - this.struckAt) : dt;
-    this.struckAt = struck;
+    falls.t += dt;
     this.fight = 1;
     this.lets = Math.max(0, this.lets - dt / 0.25);
     // (In the hand it would go round with the fall, and flash.)
@@ -407,7 +415,9 @@ export class Carriage extends Bone {
    * nothing here may move it. The body goes over to that pose, and comes back from it more slowly.
    */
   private give(model: Object3D): void {
-    const own = fights(model);
+    // (Struck down it stays in the pose it was drawn in, for the fall to begin from: a third of the
+    // way over to the clip's in one picture had its stick up level.)
+    const own = felled(model) && !this.falls ? this.fight : fights(model);
     const t = this.now();
     const passed = Math.max(0, t - this.asked);
     const dt = Math.min(passed, 0.1);
@@ -632,6 +642,7 @@ export class Carriage extends Bone {
       wasZ: 0,
       quick: 0,
       lifts: 0,
+      comes: 0,
       shuffles: false,
       drops: false,
       lands: false,
@@ -715,7 +726,9 @@ export class Carriage extends Bone {
         : 0;
     const settles = MathUtils.clamp(out, -0.05, 0.08) * this.held + floats;
     const down = settles * share * (1 - aloft);
-    this.sink = fresh ? down : MathUtils.damp(this.sink, down, 45, dt);
+    // (Down already, slowly: at a stop it dropped 10 cm for two pictures, and rose again.)
+    const sat = this.crouched > 0.9 && this.ducks <= 0 && down > this.sink;
+    this.sink = fresh ? down : MathUtils.damp(this.sink, down, sat ? 7 : 45, dt);
     for (const bone of [hips, feet[0]!.thigh, feet[1]!.thigh]) {
       hip.setFromMatrixPosition(bone.matrixWorld);
       hip.y -= this.sink;
@@ -737,14 +750,37 @@ export class Carriage extends Bone {
     // (Going down or getting up its feet stand otherwise: those steps it still takes.)
     // (By its clips alone: it sinks a little to stand as it stops, too.)
     const ducked = MathUtils.smoothstep(sits - this.sink, 0.2, 0.34);
-    this.ducks =
-      fresh || Math.abs(ducked - this.ducked) > 1.2 * dt ? 0.4 : Math.max(0, this.ducks - dt);
+    // (Nor is it going low that a jog's own bent knees straighten: for a while it stood there then, and
+    // only after that the other foot was drawn up.)
+    const goes = Math.abs(ducked - this.ducked) > 1.2 * dt && Math.max(ducked, this.ducked) > 0.5;
+    this.ducks = fresh || goes ? 0.4 : Math.max(0, this.ducks - dt);
     this.ducked = ducked;
     if (this.still <= 0 || this.ducks > 0) {
       this.rested = false;
       this.stopper = null;
     }
     this.crouched = low;
+    // Getting up its legs push the weight: the blend was at its quickest in the first picture.
+    // (By its clips, which go up and down much less than that in any gait.)
+    const tall = 1 - sits + this.sink;
+    const gets = !fresh && tall - this.tall > 1.1 * dt && (ducked > 0.5 || this.gets > 0);
+    // (Not off the ground it lay on: that has its own way up.)
+    this.bent = share < 1 ? 0.6 : Math.max(0, this.bent - dt);
+    this.gets = fresh || this.bent > 0 ? 0 : gets ? 0.35 : Math.max(0, this.gets - dt);
+    if (this.gets <= 0) {
+      this.weighs *= Math.exp(-14 * dt);
+      this.pushes = 0;
+    } else {
+      this.weighs += tall - this.tall;
+      for (let left = dt; left > 1e-6; left -= 1 / 120) {
+        const step = Math.min(left, 1 / 120);
+        const pull = -RISES.rate * RISES.rate * this.weighs - 2 * RISES.rate * this.pushes;
+        this.pushes += Math.max(pull, -RISES.most) * step;
+        this.weighs += this.pushes * step;
+      }
+    }
+    if (fresh || this.weighs < 0) this.weighs = this.pushes = 0;
+    this.tall = tall;
     // Its limit is a soft one there: a hard stop drags it round as fast as the rules turn.
     const lag = (s: Spring, most: number, soft = 2.3) => {
       const behind = s.to(this.heading, span * (1 - 0.45 * low)) - this.heading;
@@ -815,6 +851,11 @@ export class Carriage extends Bone {
       this.since > TIGHT &&
       speed < 0.8 * this.pace &&
       speed < this.went + dt;
+    // From a run the first foot to brake takes all that weight: the knees give and the chest comes up.
+    if (fresh) this.gives.set(0);
+    else if (this.brakes && !this.braked && this.crouched < 0.5)
+      this.gives.rate -= BRAKES * MathUtils.smoothstep(this.pace, 3, 5.4);
+    this.braked = this.brakes || (this.braked && this.still <= 0 && speed < this.went + dt);
     this.went = speed;
     if (!stops) this.ran = false;
     this.halted = fresh ? 0 : MathUtils.damp(this.halted, Number(stops), 25, dt);
@@ -848,6 +889,7 @@ export class Carriage extends Bone {
       this.settle(vx, vz);
     }
     const sag = this.landing.to(0, span) * share;
+    const knees = this.gives.to(0, span) * share * (1 - aloft);
     const steps = feet.findIndex((f) => f.step >= 0 && f.extra);
     if (steps >= 0) {
       const f = feet[steps]!;
@@ -875,7 +917,7 @@ export class Carriage extends Bone {
         shift.z += (other.drawn.z - pivot.z) * over;
         shift.y -= 0.012 * Math.sin((Math.PI * f.step) / f.lasts);
       }
-    shift.y += sag;
+    shift.y += sag + knees - this.weighs * share * (1 - aloft);
     turn.setFromAxisAngle(UP, hipLag).premultiply(roll.setFromAxisAngle(lean, tilt * 0.4));
     // Over a foot that is about to be left too far behind the hips wait a little.
     this.pull.multiplyScalar(Math.exp(-9 * span));
@@ -998,8 +1040,15 @@ export class Carriage extends Bone {
     side.set(Math.cos(facing), 0, -Math.sin(facing));
     // (Off the ground is in a jump, not where the ground is drawn a little under the rules'.)
     const jumps = MathUtils.smoothstep(above, 0.2, 0.35);
-    const stands = this.still > 0.12 ? share * (1 - low) * (1 - jumps) * (1 - this.fight) : 0;
-    this.ease!.step(stands, span, fresh);
+    // (From the braking on: the clip that stands holds its arms away from the body, like a penguin.)
+    // (And from the first push up out of a crouch: between the two clips both arms went out, and what
+    // the hand holds pointed straight ahead.)
+    const rises = this.gets > 0 && this.still > 0;
+    const stands =
+      this.still > 0 || this.brakes
+        ? share * (rises ? 1 : 1 - low) * (1 - jumps) * (1 - this.fight)
+        : 0;
+    this.ease!.step(stands, span, fresh, rises ? 12 : undefined);
     const calm =
       this.ease!.much *
       (1 - MathUtils.smoothstep(Math.abs(hipLag - chestLag) + Math.abs(this.spins), 0.05, 0.3));
@@ -1007,7 +1056,13 @@ export class Carriage extends Bone {
     const round = this.ease!.looks;
     const chest = (chestLag - hipLag + 0.15 * round) / 2;
     spin(abdomen, chest, tilt * 0.3, 0);
-    spin(torso, chest, tilt * 0.3, -(0.062 + 0.03 * this.ease!.much) * air - 3.2 * sag, side);
+    spin(
+      torso,
+      chest,
+      tilt * 0.3,
+      -(0.062 + 0.03 * this.ease!.much) * air - 3.2 * sag + 2 * knees,
+      side,
+    );
     ahead.set(Math.sin(facing), 0, Math.cos(facing));
     spin(left, 0, 0, 0.1 * air + 5 * sag, ahead);
     spin(right, 0, 0, -0.1 * air - 5 * sag, ahead);
@@ -1023,25 +1078,23 @@ export class Carriage extends Bone {
     const [loaded, readied, fist] = this.flung[1]!;
     const free = share * (1 - this.fight) * (1 - jumps);
     if (free && fist!.children.some((own) => own.name === 'held-item' && own.visible)) {
-      // Crouched still it points ahead and clear of the head: it stood upright beside the ear.
-      const readies = low * this.held * free;
-      if (readies) spin(readied!, READY.out * readies, 0, READY.down * readies, side);
-      // On the way it is carried low, and swings a little: it went up beside the head at every step.
-      const carries = (1 - low) * (1 - this.held) * free;
-      if (carries) {
-        const runs = MathUtils.smoothstep(speed, 3.8, 5);
-        const swings = CARRIED.swings - 0.08 * runs;
-        ahead.set(Math.sin(facing), 0, Math.cos(facing));
-        const hangs = (from: Object3D, to: Object3D) => {
-          shift.setFromMatrixPosition(to.matrixWorld);
-          shift.sub(kneeTo.setFromMatrixPosition(from.matrixWorld));
-          return Math.atan2(shift.dot(ahead), -shift.y);
-        };
-        spin(loaded!, 0, 0, hangs(loaded!, readied!) * (1 - swings) * carries, side);
-        const now = hangs(readied!, fist!);
-        const to = CARRIED.at + runs * CARRIED.runs + (now - CARRIED.middle) * swings;
-        spin(readied!, 0, 0, (now - to) * carries, side);
-      }
+      // It is carried low, and swings a little: it went up beside the head at every step. And so it is
+      // until the arm hangs, come to a stop: for some pictures the clip's own arm raised it again.
+      const runs = MathUtils.smoothstep(speed, 3.8, 5);
+      const swings = CARRIED.swings - 0.08 * runs;
+      ahead.set(Math.sin(facing), 0, Math.cos(facing));
+      const hangs = (from: Object3D, to: Object3D) => {
+        shift.setFromMatrixPosition(to.matrixWorld);
+        shift.sub(kneeTo.setFromMatrixPosition(from.matrixWorld));
+        return Math.atan2(shift.dot(ahead), -shift.y);
+      };
+      spin(loaded!, 0, 0, hangs(loaded!, readied!) * (1 - swings) * free, side);
+      const now = hangs(readied!, fist!);
+      const swung = MathUtils.clamp(now - CARRIED.middle, -0.6, 0.6) * swings;
+      const to = CARRIED.at + runs * CARRIED.runs + swung;
+      // (In a crouch it points ahead over the knee, below the shoulder: it stood beside the ear.)
+      const lies = READY.at + swung * (1 - this.held) * MathUtils.smoothstep(speed, 0.4, 1.5);
+      spin(readied!, READY.out * low * free, 0, (now - MathUtils.lerp(to, lies, low)) * free, side);
     }
     spin(hand, 0, 0, inward * 0.5, ahead);
     // Standing, the eyes wander; whatever the back does, they stay level.
@@ -1082,6 +1135,17 @@ export class Carriage extends Bone {
   private goes = 0;
   /** It is slowing down, and hard. */
   private brakes = false;
+  private braked = false;
+  /** How far the knees give as it brakes (m). */
+  private readonly gives = new Spring(9, 0.6);
+  /** How far its hips are behind the blend as it gets up (m), how fast that changes, and what it was. */
+  private weighs = 0;
+  private pushes = 0;
+  private tall = 0;
+  /** How long it is still getting up for (s). */
+  private gets = 0;
+  /** It was bent double a moment ago, or lay there (s). */
+  private bent = 0;
   /** Which way it last went, along the ground. */
   private readonly bound = new Vector2();
 
@@ -1456,14 +1520,16 @@ export class Carriage extends Bone {
       f.z = f.wasZ - f.ankle.z;
     }
     const rests = this.still > 0 || this.brakes;
+    // (Stood there a while, it stays, however far its clip has it over the bank: it hung there for good.)
+    const settled = this.still > 0.5 && this.crouched < 0.2;
     const down =
       f.kept ||
       caught ||
       ((f.step < 0 || (!f.extra && f.step > 0.1)) &&
         (f.on >= 0
-          ? height < (rests ? 0.07 : f.x * f.x + f.z * f.z > 0.04 ? 0.018 : 0.035)
+          ? height < (settled ? 1 : rests ? 0.07 : f.x * f.x + f.z * f.z > 0.04 ? 0.018 : 0.035)
           : this.still > 0
-            ? height < 0.022
+            ? height < 0.022 || (f.step < 0 && this.still > 0.6 && this.crouched > 0.5)
             : height < 0.016 && moved < 0.6 + 1.25 * speed));
     if (down) {
       // The foot turns about its ankle, so both ends of the sole go round with it.
@@ -1578,7 +1644,7 @@ export class Carriage extends Bone {
       f.z -= Math.sin(way) * much;
     }
     f.curl = curl;
-    const rise =
+    let rise =
       f.step >= 0 && f.extra
         ? Math.sin(Math.PI * Math.min(1, f.step / f.lasts)) *
           (0.036 + 0.05 * Math.min(0.4, Math.hypot(f.from.x, f.from.z))) *
@@ -1587,6 +1653,12 @@ export class Carriage extends Bone {
           // (One that is up already only comes down.)
           (f.lands ? f.fresh : MathUtils.clamp(1 - f.over / 0.05, 0, 1))
         : 0;
+    // (One that goes some way is picked up for it, in a crouch too: it went along flat.)
+    if (f.step >= 0 && f.extra && !f.lands && !f.shuffles) {
+      const far = MathUtils.smoothstep(Math.hypot(f.from.x, f.from.z), 0.12, 0.3);
+      const low = MathUtils.smoothstep(this.crouched, 0.3, 0.8);
+      rise = Math.max(rise, PICKS * low * far * Math.sin(Math.PI * Math.min(1, f.step / f.lasts)));
+    }
     f.drawn.set(f.ankle.x + f.x, f.ankle.y + rise, f.ankle.z + f.z);
     // The ground may lie otherwise there than under the clip's foot.
     f.drawn.y += underfoot(f.drawn.x, f.drawn.z) - underfoot(f.ankle.x, f.ankle.z);
@@ -1637,6 +1709,20 @@ export class Carriage extends Bone {
     } else f.lifts = 0;
     f.drawn.y += f.lifts;
     lowest += f.lifts;
+    // In a sneak one that is ahead and all but there comes down: it hung over its place for a while, and
+    // then it was down in one picture.
+    const before =
+      (f.drawn.x - rootX) * Math.sin(this.heading) + (f.drawn.z - rootZ) * Math.cos(this.heading);
+    const there =
+      f.on < 0 && this.still <= 0 && !f.extra
+        ? this.crouched *
+          MathUtils.smoothstep(before, 0.1, 0.3) *
+          (1 - MathUtils.smoothstep(goes, 0.6, 3))
+        : 0;
+    f.comes = fresh ? 0 : MathUtils.damp(f.comes, f.on < 0 ? there : f.comes * 0.5, 16, dt);
+    const drops = Math.max(0, lowest - 0.006) * f.comes;
+    f.drawn.y -= drops;
+    lowest -= drops;
     // Nor is one that stands far off the ground.
     const upright = this.held * (1 - this.crouched);
     if (f.on >= 0 && this.still <= 0)
@@ -1646,7 +1732,10 @@ export class Carriage extends Bone {
       const left = f.on >= 0 ? 0 : 1 - Math.min(1, f.step / f.lasts);
       const much = upright * MathUtils.smoothstep(1 - left, 0.4, 1);
       f.drawn.y -= Math.max(0, lowest - (f.on >= 0 ? 0.004 : 0.016) - 0.06 * left) * much;
-    }
+    } else if (f.step < 0)
+      // (Nor one its clip has standing there, that never had to step.)
+      f.drawn.y -=
+        Math.max(0, lowest - 0.004) * upright * MathUtils.smoothstep(this.still, 0.2, 0.5);
     // (And not on the ground before it is there: it would slide the last bit.)
     // (One that only comes down is not on the ground before it has slowed down: it skated.)
     const clears = f.lands ? 0.02 * MathUtils.smoothstep(goes, 0.4, 1.4) : 0;
@@ -1782,7 +1871,10 @@ export class Carriage extends Bone {
     // (One set down ahead is short for a moment only: the body comes over it.)
     hip.setFromMatrixPosition(f.thigh.matrixWorld);
     const ahead = (f.drawn.x - hip.x) * vx + (f.drawn.z - hip.z) * vz > 0;
-    const strained = f.short > (this.rested ? 0.11 : 0.05) && (waits || !ahead);
+    // (Nor does a step help one that stands just where its clip has it, on lower ground: it took one
+    // after the other there, for good.)
+    const strained =
+      f.short > (this.rested ? 0.11 : 0.05) && (waits ? off(f) > 0.03 || this.still < 0.5 : !ahead);
     // Walking off again, the other must stand, and its clip not be about to lift it.
     const other = f === a ? b : a;
     if (!waits && (other.on < 0 || other.high > 0.035) && !(strained && f.short > 0.12)) return;

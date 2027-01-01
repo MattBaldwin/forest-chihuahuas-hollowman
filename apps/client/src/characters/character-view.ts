@@ -1582,7 +1582,20 @@ export class CharacterView {
       stance = 0,
       tread = 0,
       low = 0,
-    } = this.model.userData as Partial<Record<'stance' | 'tread' | 'low', number>>;
+      feetX,
+      feetZ,
+    } = this.model.userData as Partial<
+      Record<'stance' | 'tread' | 'low' | 'feetX' | 'feetZ', number>
+    >;
+    // (Feet drawn elsewhere than this pose has them: the shade goes there.)
+    if (feetX !== undefined && feetZ !== undefined) {
+      const [x, z] = [out.x, out.z];
+      this.root.getWorldPosition(footing);
+      out.x = footing.x + feetX;
+      out.z = footing.z + feetZ;
+      if (this.groundAt)
+        out.ground += (this.groundAt(out.x, out.z) ?? 0) - (this.groundAt(x, z) ?? 0);
+    }
     out.apart = stance;
     // In a sneak it keeps the size it says itself.
     out.radius += (tread - out.radius) * low;

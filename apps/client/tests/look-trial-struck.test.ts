@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { MathUtils, Object3D, type SkinnedMesh, Texture, Vector3 } from 'three';
+import { MathUtils, Object3D, Quaternion, type SkinnedMesh, Texture, Vector3 } from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
+import type { Footprint } from '../src/engine/contact-shadows';
 import { aimFromYawPitch, PlayerFlashlight } from '../src/characters/player-flashlight';
 import { HOLD_TUNING } from '../src/characters/flashlight-hold';
 import type { LoadedRig } from '../src/characters/rig-loader';
@@ -98,6 +99,37 @@ describe.each(RATES)('struck down (#326), at %i pictures a second', (rate) => {
     standOn(null);
     vi.restoreAllMocks();
   });
+
+  it.each([0, 110])(
+    'gives at once, and nothing of it in one picture: a pause of %i ms',
+    (pause) => {
+      const { view, live } = stand(rigs.player);
+      // (As in the game: the rules have it on the ground, and not a hand over it.)
+      view.root.parent!.position.y = bank(0, 0);
+      live(1.3, {});
+      const bone = (n: string) => view.body.getObjectByName(n)!;
+      const hips = () => bone('Hips').getWorldPosition(new Vector3()).y;
+      const turns = () =>
+        ['UpperArmR', 'LowerArmR', 'HandR'].map((n) =>
+          bone(n).getWorldQuaternion(new Quaternion()),
+        );
+      const high = hips();
+      let was = turns();
+      for (let t = 0; t < 0.1 + DT / 2; t += DT) {
+        live(DT, { action: 'DEFEATED' });
+        if (!t) view.hitStop(pause);
+        const is = turns();
+        // (The hand had the stick up level in the very picture of the hit.)
+        is.forEach((q, k) =>
+          expect(MathUtils.radToDeg(q.angleTo(was[k]!)), `${k} at ${t}`).toBeLessThan(2 + 420 * DT),
+        );
+        was = is;
+      }
+      // Three pictures of a thirtieth after the hit it is on its way. (It stood there for seven of them,
+      // with the word of it already on the screen.)
+      expect(high - hips()).toBeGreaterThan(0.05);
+    },
+  );
 
   it.each(BLOWS.flatMap((from) => ['standing', 'walking', 'crouched'].map((as) => ({ from, as }))))(
     'falls one way from the hit to the ground: a blow at $from°, $as',
@@ -277,13 +309,43 @@ describe.each(RATES)('struck down (#326), at %i pictures a second', (rate) => {
     const { view, live } = stand(rigs.player);
     live(3, { action: 'DEFEATED' });
     view.root.position.add(new Vector3(12, 3, 0));
+    let was: { x: number; z: number; up: number }[] = [];
+    const highest = [0, 0];
     let seat = 0;
     for (let i = 0; i < 66; i++) {
       live(1 / 30, {}, 1 / 30);
       const low = lowest(view.root);
-      // Both feet stand all the way (one comes after at the end), or it hovers over its own shade.
-      expect(low['FootL'], `left foot at ${i}`).toBeLessThan(0.03);
-      if (i < 54) expect(low['FootR'], `right foot at ${i}`).toBeLessThan(0.03);
+      // One foot always stands, and stays where it is: what has to go elsewhere takes a step there.
+      const feet = (['FootL', 'FootR'] as const).map((n) => {
+        // (The ball of it: that stays as the heel comes down.)
+        const foot = view.body.getObjectByName(n)!;
+        const at = new Vector3(0, 1, 0).transformDirection(foot.matrixWorld).multiplyScalar(0.13);
+        at.add(new Vector3().setFromMatrixPosition(foot.matrixWorld));
+        return { x: at.x, z: at.z, up: low[n]! };
+      });
+      expect(Math.min(...feet.map((f) => f.up)), `a foot at ${i}`).toBeLessThan(0.03);
+      // And its shade lies under them, not where the clip has them.
+      if (i > 33) {
+        const shade = view.footprint({} as Footprint);
+        const [l, r] = [feet[0]!, feet[1]!];
+        const off = Math.hypot(shade.x - (l.x + r.x) / 2, shade.z - (l.z + r.z) / 2);
+        expect(off, `shade at ${i}`).toBeLessThan(0.07);
+      }
+      if (i > 33)
+        feet.forEach((f, k) => {
+          const goes = Math.hypot(f.x - was[k]!.x, f.z - was[k]!.z);
+          if (Math.max(f.up, was[k]!.up) < 0.012)
+            expect(goes, `foot ${k} at ${i}`).toBeLessThan(0.015);
+          highest[k] = Math.max(highest[k]!, f.up);
+        });
+      was = feet;
+      // No leg goes up behind the back: its knee stood up beside the pack for two pictures.
+      const place = (n: string) =>
+        new Vector3().setFromMatrixPosition(view.body.getObjectByName(n)!.matrixWorld);
+      const hips = place('Hips');
+      // (As it sits one is drawn up before its chest, 31 cm over the hips; it went up to 42.)
+      for (const n of ['LowerLegL', 'LowerLegR', 'FootL', 'FootR'])
+        expect(place(n).sub(hips).y, `${n} at ${i}`).toBeLessThan(0.335);
       // The hand beside it holds until the seat is up.
       const hand = Math.min(...['HandR', 'Index4R', 'Middle4R', 'Pinky4R'].map((n) => low[n]!));
       if (low['Hips']! < 0.29) expect(hand, `hand at ${i}`).toBeLessThan(0.045);
@@ -291,6 +353,7 @@ describe.each(RATES)('struck down (#326), at %i pictures a second', (rate) => {
       seat = low['Hips']!;
     }
     expect(seat).toBeGreaterThan(0.85);
+    for (const k of [0, 1]) expect(highest[k], `lift of ${k}`).toBeGreaterThan(0.04);
   });
 
   it('its light only goes out in the fall, and only comes on again once it stands', () => {
