@@ -94,7 +94,7 @@ const HOLDS = 0.8;
 const DEAD = 0.12;
 /** In a room the boom is this share of what it is outdoors, and so long it takes to get there (s). */
 const INSIDE = 0.8;
-const COMES_IN = 0.7;
+export const COMES_IN = 0.7;
 /** Longer than this between two pictures (s), or a clock set back, and it is simply there. */
 const GAP = 0.5;
 /** How far out to the side it still is when it is as near as it goes: the player in the middle. */

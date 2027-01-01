@@ -1,5 +1,6 @@
 import { BufferAttribute, type BufferGeometry, Color, Vector3 } from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+import { HOUSE_UV } from './material';
 
 /**
  * A building to walk into (#485), as data: rooms, walls with their openings, and where its things
@@ -67,7 +68,7 @@ export interface BuildingPlan {
 }
 
 /** A door, a window: the same everywhere in a house. */
-const DOOR = { w: 1.2, sill: 0, top: 2.15 };
+export const DOOR = { w: 1.2, sill: 0, top: 2.15 };
 const WINDOW = { w: 1.1, sill: 1, top: 1.95 };
 const OUT = 0.24;
 const IN = 0.14;
@@ -142,7 +143,7 @@ export const CABIN: BuildingPlan = {
 
 /** A convex solid: its corners, x, y and z in turn. What it is, for its colour. */
 export interface Solid {
-  kind: 'floor' | 'wall' | 'inner' | 'roof' | 'furniture' | 'curtain' | 'dark';
+  kind: 'floor' | 'wall' | 'inner' | 'roof' | 'furniture' | 'curtain';
   id?: string;
   points: number[];
 }
@@ -165,10 +166,13 @@ export function solids(plan: BuildingPlan): Solid[] {
   const z1 = Math.max(...plan.walls.flatMap((w) => [w.from[1], w.to[1]]));
   const x1 = Math.max(...plan.walls.flatMap((w) => [w.from[0], w.to[0]]));
   const under = (z: number) => underRoof(plan, z);
+  // Walls go a little into the roof.
+  const into = roof.t / 3;
   const box = (x0: number, x2: number, z0: number, z2: number, y0: number, y2?: number) => {
     const points: number[] = [];
     const zs = y2 === undefined && z0 < 0 && z2 > 0 ? [z0, 0, z2] : [z0, z2];
-    for (const x of [x0, x2]) for (const z of zs) points.push(x, y0, z, x, y2 ?? under(z), z);
+    for (const x of [x0, x2])
+      for (const z of zs) points.push(x, y0, z, x, y2 ?? under(z) + into, z);
     return points;
   };
   // A floor to each room: with one of them out of the picture the next still has its own edge.
@@ -193,15 +197,15 @@ export function solids(plan: BuildingPlan): Solid[] {
     const meets = plan.walls
       .filter((w) => (w.from[1] === w.to[1]) !== alongX)
       .map((w) => (alongX ? w.from[0] : w.from[1]) - start);
-    const piece = (a: number, b: number, y0: number, y2?: number) => {
+    const piece = (a: number, b: number, y0: number, y2?: number, t2 = t) => {
       const ends = [a, ...meets.filter((m) => m > a + 0.2 && m < b - 0.2), b];
       for (let i = 1; i < ends.length; i++) {
         const [u, v] = [start + ends[i - 1]!, start + ends[i]!];
         out.push({
           kind,
           points: alongX
-            ? box(u, v, from[1] - t / 2, from[1] + t / 2, y0, y2)
-            : box(from[0] - t / 2, from[0] + t / 2, u, v, y0, y2),
+            ? box(u, v, from[1] - t2 / 2, from[1] + t2 / 2, y0, y2)
+            : box(from[0] - t2 / 2, from[0] + t2 / 2, u, v, y0, y2),
         });
       }
     };
@@ -210,8 +214,10 @@ export function solids(plan: BuildingPlan): Solid[] {
     for (const o of openings) {
       const [a, b] = [o.at - o.w / 2, o.at + o.w / 2];
       piece(done, a, -DEEP);
-      if (o.sill > 0) piece(a, b, -DEEP, floor + o.sill);
-      piece(a, b, floor + o.top);
+      // Into the wall beside them and a hair in front of it: no light shows in the joint.
+      const [c, d, t2] = [a - 0.06, b + 0.06, t + 0.006];
+      if (o.sill > 0) piece(c, d, -DEEP, floor + o.sill, t2);
+      piece(c, d, floor + o.top, undefined, t2);
       done = b;
     }
     piece(done, last, -DEEP);
@@ -238,83 +244,37 @@ export function solids(plan: BuildingPlan): Solid[] {
   return out;
 }
 
-/** How far outside the middle of its walls the dark round a cut building lies (m). */
-export const ROUND = 0.13;
-const WIDE = 40;
-/**
- * What is round a building where a whole side of it is left out of the picture (`Cutaway`): dark, or
- * one would look past the open room at the wood. Four to each side: below it, above, and to either
- * side; `id` is that side, and for the last two which corner they are at, or `over` a gable.
- */
-export function surround(plan: BuildingPlan): Solid[] {
-  const x1 = Math.max(...plan.walls.flatMap((w) => [w.from[0], w.to[0]]));
-  const z1 = Math.max(...plan.walls.flatMap((w) => [w.from[1], w.to[1]]));
-  const { floor, roof } = plan;
-  const ridge = floor + roof.ridge;
-  const out: Solid[] = [];
-  const slab = (
-    id: string,
-    level: readonly (readonly [number, number])[],
-    turn: boolean,
-    at: number,
-  ) => {
-    const points: number[] = [];
-    // A centimetre thick, outwards.
-    for (const off of [at, at + Math.sign(at) * 0.01])
-      for (const [u, y] of level) points.push(turn ? off : u, y, turn ? u : off);
-    out.push({ kind: 'dark', id, points });
-  };
-  for (const turn of [true, false])
-    for (const s of [1, -1]) {
-      const id = `${turn ? 'x' : 'z'}${s > 0 ? '+' : '-'}`;
-      const [half, at] = [(turn ? z1 : x1) + ROUND, s * ((turn ? x1 : z1) + ROUND)];
-      const square = (a: number, b: number, lo: number, hi: number) =>
-        [
-          [a, lo],
-          [b, lo],
-          [b, hi],
-          [a, hi],
-        ] as const;
-      slab(id, square(-half, half, -WIDE, floor), turn, at);
-      // Above the roof: over its ends along its slopes, and over its ridge.
-      if (turn) {
-        const low = underRoof(plan, half);
-        for (const e of [-1, 1])
-          slab(
-            `${id} over`,
-            [
-              [0, ridge],
-              [e * half, low],
-              [e * half, WIDE],
-              [0, WIDE],
-            ],
-            turn,
-            at,
-          );
-      } else if (s > 0) slab('z ridge', square(-half, half, ridge, WIDE), turn, 1e-3);
-      for (const e of [1, -1])
-        slab(
-          `${id} ${turn ? 'z' : 'x'}${e > 0 ? '+' : '-'}`,
-          square(e * half, e * WIDE, -WIDE, WIDE),
-          turn,
-          at,
-        );
-    }
-  return out;
-}
-
-const GREY = {
+export const GREY = {
   floor: '#6f6a62',
   wall: '#8d877c',
   inner: '#a39c8f',
   roof: '#5c5a57',
   furniture: '#b08a5a',
   curtain: '#7d6a78',
-  dark: '#050607',
 } as const;
+/** Whether a face there looks into the rooms: on the inner side of the outer walls or
+ * in an opening of theirs, under the roof. */
+export function inRooms(plan: BuildingPlan): (x: number, y: number, z: number) => boolean {
+  const ends = plan.walls.flatMap((w) => [w.from, w.to]);
+  const [x1, z1] = [0, 1].map((k) => Math.max(...ends.map((e) => e[k]!))) as [number, number];
+  return (x, y, z) =>
+    Math.abs(x) < x1 + OUT / 3 &&
+    Math.abs(z) < z1 + OUT / 3 &&
+    y > plan.floor - 0.01 &&
+    y < plan.floor + plan.roof.ridge + plan.roof.t / 2;
+}
 /** The building as plain grey shapes, for walking through before anything of it is made. */
-export function greyBuilding(all: readonly Solid[]): BufferGeometry[] {
+export function greyBuilding(
+  all: readonly Solid[],
+  inside: (x: number, y: number, z: number) => boolean = () => false,
+): BufferGeometry[] {
   return all.map(({ kind, points }) => {
+    // Outer walls and the roof have a side to the wood; what is between them has not.
+    const middle = [0, 2].map(
+      (k) => (points.filter((_, i) => i % 3 === k).reduce((a, b) => a + b) * 3) / points.length,
+    ) as [number, number];
+    const top = Math.max(...points.filter((_, i) => i % 3 === 1));
+    const within = kind !== 'wall' && kind !== 'roof' && inside(middle[0], top, middle[1]);
     const at: Vector3[] = [];
     for (let i = 0; i < points.length; i += 3)
       at.push(new Vector3(points[i], points[i + 1], points[i + 2]));
@@ -328,7 +288,16 @@ export function greyBuilding(all: readonly Solid[]): BufferGeometry[] {
         3,
       ),
     );
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(n * 2).fill(0.5), 2));
+    const p = g.getAttribute('position');
+    const uv = new Float32Array(n * 2).fill(0.5);
+    for (let i = 0; i < n; i += 3) {
+      const of = (k: number) => [0, 1, 2].map((v) => p.getComponent(i + v, k));
+      const [x, z] = [0, 2].map((k) => of(k).reduce((a, b) => a + b) / 3) as [number, number];
+      // Walls go down past the floor.
+      const y = Math.max(...of(1));
+      if (within || inside(x, y, z)) uv.fill(HOUSE_UV, i * 2, i * 2 + 6);
+    }
+    g.setAttribute('uv', new BufferAttribute(uv, 2));
     g.setAttribute('aWind', new BufferAttribute(new Float32Array(n), 1));
     // Whole, however near the lens: one is in it (`HOLD`).
     g.setAttribute('aHold', new BufferAttribute(new Float32Array(n).fill(1), 1));

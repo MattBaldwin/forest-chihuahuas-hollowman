@@ -70,6 +70,7 @@ import {
   moundOf,
   Shoulder,
   STAND_OFF,
+  COMES_IN,
 } from './boom';
 import { type Hold, Openings } from './openings';
 import {
@@ -102,7 +103,7 @@ import {
   unshadedCover,
 } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
-import { CABIN, greyBuilding, solids, surround } from './building';
+import { CABIN, greyBuilding, inRooms, solids } from './building';
 import { Cutaway } from './cutaway';
 import { grove, thinned, type Tree, GIRTH, YOUNG } from './grove';
 import { Spots } from './near';
@@ -217,6 +218,9 @@ const SEEN: readonly (TraceKind | null)[] = [
   null,
   'loneChair',
 ];
+
+/** How much steeper the camera looks down in a room (rad). */
+const LOWER = (5 * Math.PI) / 180;
 
 export class LookTrial {
   readonly root = new Group();
@@ -633,9 +637,7 @@ export class LookTrial {
   private house(material: Material): void {
     const { x, z, yaw } = CABIN_AT;
     const all = solids(CABIN);
-    // All of it is there while nobody is in it: the dark round it only for who is.
-    const shapes = [...all, ...surround(CABIN)];
-    const parts = greyBuilding(shapes);
+    const parts = greyBuilding(all, inRooms(CABIN));
     const g = mergeGeometries(parts);
     g.setIndex([...Array(g.getAttribute('position').count).keys()]);
     const mesh = new InstancedMesh(g, material, 1);
@@ -646,10 +648,10 @@ export class LookTrial {
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.customDepthMaterial = this.gaps;
     this.root.add(mesh);
-    this.stand(parts.slice(0, all.length), { x, z, yaw, size: 1 });
+    this.stand(parts, { x, z, yaw, size: 1 });
     this.shaped.at(-1)!.pieces = all.filter((s) => s.kind !== 'curtain').map((s) => s.points);
     const at = { x, y: drawnHeight(x, z), z, yaw };
-    this.cutaways.push(new Cutaway(CABIN, shapes, parts, mesh, at));
+    this.cutaways.push(new Cutaway(CABIN, all, parts, mesh, at));
     this.slabs.push({ x, z, yaw, w: 5.2, d: 4.55, h: 4.5, shaped: true, hollow: true });
   }
 
@@ -1987,10 +1989,14 @@ export class LookTrial {
   }
 
   private calm = true;
+  /** How far the camera has settled to being in a room (0 to 1), and when it was asked last. */
+  private indoors = 0;
+  private asked = Number.NEGATIVE_INFINITY;
   private riser: Rise | null = null;
   /**
    * How much steeper than `pitch` the camera looks down (rad), to see the player over a tent behind
-   * them. Not while they aim or fight.
+   * them, and in a room to see less of its ceiling and more of its floor. Not while they aim or
+   * fight.
    */
   rise(
     who: { x: number; y: number; z: number },
@@ -2006,14 +2012,21 @@ export class LookTrial {
     },
     aiming: boolean,
   ): number {
-    if (!overShoulder()) return 0;
+    const passed = T.ltTime.value - this.asked;
+    this.asked = T.ltTime.value;
+    const room = !aiming && this.cutaways.some((c) => c.holds(who.x, who.z)) ? 1 : 0;
+    const step = passed >= 0 && passed < 0.5 ? passed / COMES_IN : 1;
+    this.indoors += Math.max(-step, Math.min(step, room - this.indoors));
+    const lower = LOWER * this.indoors * this.indoors * (3 - 2 * this.indoors);
+    if (!overShoulder()) return lower;
     this.riser ??= new Rise(this.mounds, drawnHeight);
     const [down, aside] = [-(pitch + rig.viewPitch), side * rig.shoulder];
     const boom = {
       pivotHeight: rig.pivotHeight,
       distance: aiming ? rig.aimDistance : rig.distance,
     };
-    return this.riser.over(who, yaw, down, T.ltTime.value, boom, aside, this.calm && !aiming);
+    const over = this.riser.over(who, yaw, down, T.ltTime.value, boom, aside, this.calm && !aiming);
+    return Math.max(lower, over);
   }
 
   /** `eye` and `dir` as they would be without that. */
@@ -2123,7 +2136,7 @@ export class LookTrial {
     const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;
     if (follows) T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
     else T.ltWho.value.set(x, -1e6, z);
-    for (const c of this.cutaways) c.update(camera, follows ? T.ltWho.value : null);
+    for (const c of this.cutaways) c.update(camera, follows ? T.ltWho.value : null, T.ltTime.value);
     this.glances.update(
       T.ltTime.value,
       camera.position,

@@ -1,9 +1,9 @@
 import { PerspectiveCamera, Vector3, Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CABIN, type Solid, solids, surround } from '../src/scenes/look-trial/building';
+import { CABIN, type Solid, solids } from '../src/scenes/look-trial/building';
 import { Sight, startAt } from '../src/scenes/look-trial/cutaway';
 
-const all: Solid[] = [...solids(CABIN), ...surround(CABIN)];
+const all: Solid[] = solids(CABIN);
 type At = readonly [x: number, y: number, z: number];
 const span = ({ points }: Solid, k: number) => {
   const along = points.filter((_, i) => i % 3 === k);
@@ -40,12 +40,17 @@ const eyeOf = ([x, , z]: At, a: number, far = 3.3): At => [
 ];
 const xyz = ([x, y, z]: At) => ({ x, y, z });
 
+const sightAt = (chest: At, eye: At) => {
+  const sight = new Sight(CABIN, all);
+  return sight.view(sight.roomAt(xyz(chest)), xyz(chest), xyz(eye));
+};
+
 describe('what a building leaves out of the picture (#485)', () => {
   it('has no wall, roof or high furniture between the camera and the player, wherever they stand', () => {
     for (const { room, chest } of SPOTS)
       for (const a of AROUND) {
         const eye = eyeOf(chest, a);
-        const { drawn } = new Sight(CABIN, all).view(xyz(chest), xyz(eye));
+        const { drawn } = sightAt(chest, eye);
         // Head, chest and knees.
         for (const y of [1.75, 1.26, 0.6])
           for (const [i, s] of all.entries()) {
@@ -63,9 +68,9 @@ describe('what a building leaves out of the picture (#485)', () => {
     for (const r of CABIN.rooms) {
       const chest: At = [r.x, 1.26, r.z];
       // So near that it is in the room: all of it is there, and no dark round it.
-      const { drawn, from } = new Sight(CABIN, all).view(xyz(chest), xyz(eyeOf(chest, 0.6, 1)));
+      const { drawn, from } = sightAt(chest, eyeOf(chest, 0.6, 1));
       expect(from).toBeNull();
-      all.forEach((s, i) => expect(drawn[i], `${r.id} ${s.kind}`).toBe(s.kind !== 'dark'));
+      all.forEach((s, i) => expect(drawn[i], `${r.id} ${s.kind}`).toBe(true));
     }
   });
 
@@ -73,11 +78,14 @@ describe('what a building leaves out of the picture (#485)', () => {
     for (const { room, chest } of SPOTS) {
       const r = CABIN.rooms.find((o) => o.id === room)!;
       for (const a of AROUND) {
-        const { from } = new Sight(CABIN, all).view(xyz(chest), xyz(eyeOf(chest, a)));
+        const { from } = sightAt(chest, eyeOf(chest, a));
         if (!from) continue;
         for (const s of [-1, 1])
           for (const t of [-1, 1])
-            expect(from.nx * (r.x + s * r.hx) + from.nz * (r.z + t * r.hz)).toBeGreaterThan(from.d);
+            // To the inside of its walls.
+            expect(
+              from.nx * (r.x + s * (r.hx - 0.13)) + from.nz * (r.z + t * (r.hz - 0.13)),
+            ).toBeGreaterThan(from.d);
       }
     }
   });
@@ -87,7 +95,7 @@ describe('what a building leaves out of the picture (#485)', () => {
       let was: { nx: number; nz: number } | null = null;
       for (let i = 0; i <= 720; i++) {
         const a = (i / 720) * 2 * Math.PI;
-        const { from } = new Sight(CABIN, all).view(xyz(chest), xyz(eyeOf(chest, a)));
+        const { from } = sightAt(chest, eyeOf(chest, a));
         if (was && from) expect(Math.hypot(from.nx - was.nx, from.nz - was.nz)).toBeLessThan(0.12);
         was = from;
       }
@@ -97,9 +105,9 @@ describe('what a building leaves out of the picture (#485)', () => {
   it('is all there from outside, and out of the way of who has just left it', () => {
     const door = CABIN.doorways.find((d) => d.rooms[1] === null)!;
     const sight = new Sight(CABIN, all);
-    const before = sight.view({ x: door.x, y: 1.1, z: 6 }, { x: door.x, y: 2.8, z: 10 });
-    all.forEach((s, i) => expect(before.drawn[i]).toBe(s.kind !== 'dark'));
-    const left = sight.view({ x: door.x, y: 1.1, z: 6 }, { x: door.x, y: 2.8, z: 2 });
+    const before = sight.view(-1, { x: door.x, y: 1.1, z: 6 }, { x: door.x, y: 2.8, z: 10 });
+    all.forEach((s, i) => expect(before.drawn[i]).toBe(true));
+    const left = sight.view(-1, { x: door.x, y: 1.1, z: 6 }, { x: door.x, y: 2.8, z: 2 });
     all.forEach((s, i) => expect(left.drawn[i]).toBe(s.kind === 'floor'));
   });
 });

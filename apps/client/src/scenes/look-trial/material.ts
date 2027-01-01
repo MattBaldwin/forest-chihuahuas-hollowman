@@ -810,12 +810,13 @@ const nightWood = (
   walls = false,
 ) => /* glsl */ `
   // Inside a tent there is no sky to catch.
-  float ltRoom = ${rooms ? 'step( vLtUv.x, - 40.0 )' : '0.0'};
+  float ltRoom = ${rooms ? 'step( vLtUv.x, - 40.0 ) * step( - 100.0, vLtUv.x )' : '0.0'};
+  ${rooms ? 'float ltHouse = step( vLtUv.x, - 100.0 ); outgoingLight -= ltHouse * mix( 0.88, 0.45, ltDay ) * reflectedLight.indirectDiffuse;' : ''}
   // What stands round a beam's edge in there keeps some of it, or a tent beside the light was a
   // blacker hole than one with no light near.
   ${torch ? `outgoingLight -= ( 1.0 - 0.7 * ltRoom ) * ${MOON_GOES} * reflectedLight.indirectDiffuse;` : ''}
   float ltIn = ltRoom * ( 1.0 - ltDay );
-  ltIndoors = ltRoom;
+  ltIndoors = ${rooms ? 'max( ltRoom, ltHouse )' : 'ltRoom'};
   outgoingLight *= 1.0 - 0.5 * ltIn;
   // By day the wall the sun is on glows; at night a little of the fire's light finds its way in.
   outgoingLight += ltRoom * diffuseColor.rgb * mix( vec3( 0.022, 0.018, 0.018 ), vec3( 0.62, 0.34, 0.16 ) * smoothstep( 0.05, 0.7, dot( - ltN, ltSunDir ) ), ltDay );
@@ -823,9 +824,9 @@ const nightWood = (
   ${walls ? `ltE *= vLtUv.y > ${(WALLED * 0.8).toFixed(1)} ? 0.15 : 1.0;` : ''}
   // On a twig a few pixels wide it was a row of light dots.
   ltE *= 1.0 - smoothstep( 0.3, 0.8, length( fwidth( vLtNormal ) ) );
-  outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) )${torch ? ` * ( 1.0 - ( 1.0 - 0.7 * ltRoom ) * ${MOON_GOES} )` : ''} * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge} * ( 1.0 + 3.0 * ltDk ) ) * ltCold;
+  outgoingLight += ${rooms ? '( 1.0 - 0.9 * ltHouse ) * ' : ''}( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) )${torch ? ` * ( 1.0 - ( 1.0 - 0.7 * ltRoom ) * ${MOON_GOES} )` : ''} * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge} * ( 1.0 + 3.0 * ltDk ) ) * ltCold;
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
-  outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
+  outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay${rooms ? ' * ( 1.0 - 0.7 * ltHouse )' : ''} * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
 
 /**
  * Broad leaves: a rib, veins that run out from the stalk and in again at the tip, and patches of
@@ -884,6 +885,10 @@ export const PEG_UV = 100;
 export const HUNG_UV = 120;
 /** The uv that marks a vertex as indoors: plain, and out of the moonlight. */
 export const ROOM_UV = -50.5;
+/** In a house: only what comes in by its windows and a torch of one's own is light (#485). */
+export const HOUSE_UV = -150.5;
+/** And what of its rooms is only in the picture (`shell`): no sun on that at all. */
+export const SHELL_UV = -250.5;
 /** The uv that marks a vertex as clear glass. */
 export const PANE_UV = 200.5;
 const NOISE = /* glsl */ `
@@ -1216,19 +1221,31 @@ export function trialMaterial(
                 `mix( 1.0, ${s.slice(0, -7)}, step( 50.0, vLtUv.x ) * step( vLtUv.x, 150.0 ) > 0.5 ? ltDay : 1.0 ) : 1.0;`,
             )
           : TORCH_LIGHTS
-        ).replace(
-          SOFTER,
-          `( ${SOFTER} )${
-            // In a tent a torch's light goes from wall to wall: a flap's shadow has no hard edge there.
-            rooms(o) ? ' * ( 1.0 - 0.92 * step( vLtUv.x, - 40.0 ) )' : ''
-          }${
-            // Light that only grazes cloth is in its own shadow one step and out of it the next: a
-            // roof flashed as someone walked up to it.
-            o.cloth
-              ? ' * smoothstep( 0.12, 0.5, ( gl_FrontFacing ? 1.0 : - 1.0 ) * dot( ( viewMatrix * vec4( vLtNormal, 0.0 ) ).xyz, directLight.direction ) )'
-              : ''
-          }`,
-        ),
+        )
+          .replace(
+            'getDirectionalLightInfo( directionalLight, directLight );',
+            (s) =>
+              `${s}${rooms(o) ? ' directLight.color *= step( - 200.0, vLtUv.x ); vec3 ltSun = directLight.color;' : ''}`,
+          )
+          // In a house the shade is whole: none of the sun or the moon comes through the roof.
+          .replace(/getShadow\( directionalShadowMap\[ i \][^;]*;/, (s) =>
+            rooms(o)
+              ? `${s} if ( vLtUv.x < - 100.0 ) directLight.color = max( vec3( 0.0 ), directLight.color - ltSun * ( 1.0 - directionalLightShadow.shadowIntensity ) ) / max( 0.01, directionalLightShadow.shadowIntensity );`
+              : s,
+          )
+          .replace(
+            SOFTER,
+            `( ${SOFTER} )${
+              // In a tent a torch's light goes from wall to wall: a flap's shadow has no hard edge there.
+              rooms(o) ? ' * ( 1.0 - 0.92 * step( vLtUv.x, - 40.0 ) )' : ''
+            }${
+              // Light that only grazes cloth is in its own shadow one step and out of it the next: a
+              // roof flashed as someone walked up to it.
+              o.cloth
+                ? ' * smoothstep( 0.12, 0.5, ( gl_FrontFacing ? 1.0 : - 1.0 ) * dot( ( viewMatrix * vec4( vLtNormal, 0.0 ) ).xyz, directLight.direction ) )'
+                : ''
+            }`,
+          ),
       )
       .replace('#include <shadowmap_pars_fragment>', o.leaves ? CROWN_SHADOWS : SMOOTH_SHADOWS)
       .replace(
