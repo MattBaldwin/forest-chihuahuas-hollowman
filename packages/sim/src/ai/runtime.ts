@@ -97,6 +97,13 @@ export interface AiDeps {
   readonly fireRing?: () => FireZone | null;
   /** A foe after a crew member whose owner is within this, metres, goes for the owner (#465). */
   readonly foesPreferOwnerWithin?: number;
+  /**
+   * FIRE damage to `eid` (#482: the strong kind burning in the firelight), before its resistance;
+   * the sim applies it. Absent: nothing burns.
+   */
+  readonly burn?: (eid: number, amount: number) => void;
+  /** How strong the camp fire's light is now, 0 to 1 (its radius over its full radius). */
+  readonly fireStrength?: () => number;
   /** How many who fear the camp fire may strike at once at someone at (x, z) by it, or null (#394). */
   readonly fireStrikers?: (x: number, z: number) => number | null;
   /** The static colliders' primitives: trunks, logs, blockers, camp props (#280). */
@@ -219,6 +226,16 @@ export interface AiRuntime {
   letBe(eid: number, untilTick: number): void;
   /** When the last peace any player has now ends, a tick (#482); null if nobody is at peace. */
   peaceEnds(): number | null;
+  /**
+   * The strong kind in the firelight (#482): those that may charge into it now, tonight being
+   * night `night`: of a kind with `entersFirelight` from that night, after a player in the fire's
+   * safe ground, within `within` metres of its edge, not charging already. Nearest the edge first.
+   */
+  breachers(night: number, within: number): { eid: number; target: number; gap: number }[];
+  /** Start `eid`'s charge at `target`: announced now, in after its `announceMs`. */
+  startBreach(eid: number, target: number): void;
+  /** The one charging into the light now, announced, in or on its way out, or null. */
+  breaching(): number | null;
   /** A noise enemies can hear (#44): lures (#41) and anything else that makes one. */
   emitNoise(x: number, y: number, z: number, radius: number, source: number | null): void;
   /**
@@ -477,9 +494,16 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return combat.elapsed < combat.attack.windup + combat.attack.active;
   }
 
+  /**
+   * Whether `b` keeps out of the fire's light now (#52): one that fears fire does, except the
+   * strong kind in the light on its charge (#482, `entersFirelight`: in, and on its way out).
+   */
+  const feared = (b: Brain): boolean =>
+    b.def.fearsFire && !(b.breach && b.breach.stage !== 'ANNOUNCE');
+
   /** How many may strike `b`'s target at once by the camp fire it fears (#394), or null. */
   const byTheFire = (b: Brain): number | null => {
-    const at = b.def.fearsFire && b.target !== null ? view.position(b.target) : null;
+    const at = feared(b) && b.target !== null ? view.position(b.target) : null;
     return at ? (deps.fireStrikers?.(at.x, at.z) ?? null) : null;
   };
 
@@ -487,13 +511,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   const sheltered = (b: Brain): boolean => {
     // Whoever struck it from inside the light it may answer a moment (#482).
     if (b.strikeBack && b.strikeBack.by === b.target && tickNow < b.strikeBack.until) return false;
-    const at = b.def.fearsFire && b.target !== null ? view.position(b.target) : null;
+    const at = feared(b) && b.target !== null ? view.position(b.target) : null;
     return !!at && spares(b, at.x, at.z);
   };
 
   /** Whether (x, z) is in the safe ground of a burning fire `b` fears: it strikes nobody there (#394). */
   const spares = (b: Brain, x: number, z: number): boolean => {
-    const zone = b.def.fearsFire ? (deps.fireZone?.() ?? null) : null;
+    const zone = feared(b) ? (deps.fireZone?.() ?? null) : null;
     return !!zone && Math.hypot(x - zone.x, z - zone.z) <= zone.radius;
   };
 
@@ -1254,6 +1278,114 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     }
   }
 
+  /** Outside the fire's light this far past its keep-out, one charging is out again, metres. */
+  const BREACH_OUT_MARGIN = 1;
+  /** Burning, it takes its fire this often, seconds. */
+  const BURN_EVERY_SECONDS = 0.5;
+
+  function breachEvent(b: Brain, stage: 'ANNOUNCED' | 'ENTERED' | 'LEFT', inMs?: number): void {
+    const p = at(b.eid);
+    deps.events.emit({
+      type: 'FIRELIGHT_BREACH',
+      tick: tickNow,
+      entityId: b.eid,
+      enemyId: b.def.id,
+      stage,
+      position: { x: p?.x ?? 0, z: p?.z ?? 0 },
+      targetId: b.breach?.target ?? null,
+      ...(inMs !== undefined ? { inMs } : {}),
+    });
+  }
+
+  /** The point out of the light the way it faces out from the fire, metres past the keep-out. */
+  function breachExit(b: Brain, zone: FireZone, p: { x: number; z: number }) {
+    let dx = p.x - zone.x;
+    let dz = p.z - zone.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-3) {
+      dx = 1;
+      dz = 0;
+    } else {
+      dx /= d;
+      dz /= d;
+    }
+    const r = zone.radius + b.def.body.radius + BREACH_OUT_MARGIN + 1;
+    return { x: zone.x + dx * r, z: zone.z + dz * r };
+  }
+
+  function endBreach(b: Brain): void {
+    breachEvent(b, 'LEFT');
+    const target = b.breach?.target ?? null;
+    b.breach = null;
+    if (Combat.state[b.eid]?.action === 'DEFEATED') return;
+    goTo(b, null, 'STOP');
+    if (target !== null && isTargetable(c, target)) {
+      b.target = target;
+      enter(b, 'CHASE');
+    } else enter(b, 'IDLE');
+  }
+
+  /**
+   * The strong kind's charge into the firelight (#482, `entersFirelight`), once a tick before they
+   * think: announced at the edge, in after its `announceMs`, out again once its one blow is done
+   * (or its `insideMostSeconds` are up), burning while in the light and a little after.
+   */
+  function breaches(tick: number): void {
+    const zone = deps.fireZone?.() ?? null;
+    const night = deps.phase() === 'NIGHT';
+    for (const b of brains.values()) {
+      const rule = b.def.entersFirelight;
+      const p = at(b.eid);
+      const down = Combat.state[b.eid]?.action === 'DEFEATED';
+      const on = b.breach;
+      if (on && rule && p && !down) {
+        const gone = !isTargetable(c, on.target);
+        if (!night || !zone) endBreach(b);
+        else if (on.stage === 'ANNOUNCE') {
+          if (gone) endBreach(b);
+          else if (tick >= on.until) {
+            on.stage = 'IN';
+            on.until = tick + ticksIn(rule.insideMostSeconds);
+            breachEvent(b, 'ENTERED');
+            b.target = on.target;
+            enter(b, 'CHASE');
+          }
+        } else if (on.stage === 'IN') {
+          const action = Combat.state[b.eid]?.action ?? 'NONE';
+          if (ATTACKS.has(action)) on.swung = true;
+          if (gone || tick >= on.until || (on.swung && !ATTACKS.has(action))) {
+            on.stage = 'OUT';
+            on.out = breachExit(b, zone, p);
+            enter(b, 'BREACH');
+          }
+        } else if (
+          Math.hypot(p.x - zone.x, p.z - zone.z) >=
+          zone.radius + b.def.body.radius + BREACH_OUT_MARGIN
+        ) {
+          endBreach(b);
+        }
+      } else if (on && (down || !p)) {
+        breachEvent(b, 'LEFT');
+        b.breach = null;
+      }
+      // Burning: in the light on its charge, and its `afterBurnSeconds` after.
+      if (!rule || !p || down || !deps.burn) continue;
+      const lit =
+        !!b.breach &&
+        b.breach.stage !== 'ANNOUNCE' &&
+        !!zone &&
+        Math.hypot(p.x - zone.x, p.z - zone.z) < zone.radius + b.def.body.radius;
+      if (lit) b.burnUntil = tick + ticksIn(rule.afterBurnSeconds);
+      // Dealt every half second: the same burn, a tenth of the events.
+      const every = ticksIn(BURN_EVERY_SECONDS);
+      if ((lit || tick < (b.burnUntil ?? -1)) && (tick + b.eid) % every === 0) {
+        const strength = Math.max(0, Math.min(1, deps.fireStrength?.() ?? 1));
+        const amount = rule.burnPerSecond * strength * every * deps.dt;
+        if (amount > 0) deps.burn(b.eid, amount);
+      }
+    }
+  }
+
   function think(tick: number): void {
     tickNow = tick;
     counters.perceptions = 0;
@@ -1298,6 +1430,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       rush,
       rushStage,
     );
+    // The strong kind's charge into the light (#482), stage by stage, and its burning.
+    breaches(tick);
     for (const b of brains.values()) CombatControl.buttons[b.eid] = 0;
     takeTurns(brains.values(), turns);
     lookouts(tick);
@@ -1431,9 +1565,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         (!!from &&
           !!there &&
           Math.hypot(there.x - from.x, there.z - from.z) <= reach &&
-          !(b.def.fearsFire && lightBetween(b, view, from, there, lightReach(b))));
+          !(feared(b) && lightBetween(b, view, from, there, lightReach(b))));
       const rushing =
-        there !== null && near && !b.rushWaits && (!b.def.fearsFire || outOfLight(b, view, there));
+        there !== null && near && !b.rushWaits && (!feared(b) || outOfLight(b, view, there));
       if (rushing && b.rushing !== b.target) {
         const lead = b.rushOn?.eid === b.target && rushStage.leads(b.target!, b.eid);
         voices.started(b.eid, b.target, tick, lead);
@@ -1656,8 +1790,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     // Short of the camp fire's safe zone (#52), whoever it is after.
     const step = speed * deps.dt;
     const zone = deps.fireZone?.() ?? null;
-    if (fireBars(zone, b.def.fearsFire, p.x + fx * step, p.z + fz * step, b.def.body.radius))
-      return null;
+    if (fireBars(zone, feared(b), p.x + fx * step, p.z + fz * step, b.def.body.radius)) return null;
     const ahead = step + (Hitbox.radius[b.eid] ?? 0);
     const x = p.x + fx * ahead;
     const z = p.z + fz * ahead;
@@ -1695,7 +1828,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   }
 
   function keepOut(b: Brain): KeepOut | null {
-    if (!b.def.fearsFire) return null;
+    if (!feared(b)) return null;
     const zone = deps.fireZone?.() ?? null;
     if (!zone || zone.radius <= 0) return null;
     return { x: zone.x, z: zone.z, r: zone.radius + b.def.body.radius };
@@ -2089,6 +2222,45 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     letBe(eid, untilTick) {
       if (untilTick > tickNow) peace.set(eid, untilTick);
       else peace.delete(eid);
+    },
+    breachers(night, within) {
+      const zone = deps.fireZone?.() ?? null;
+      if (!zone || deps.phase() !== 'NIGHT') return [];
+      const out: { eid: number; target: number; gap: number }[] = [];
+      for (const b of brains.values()) {
+        const rule = b.def.entersFirelight;
+        if (!rule || night < rule.fromNight || b.breach || b.leaving) continue;
+        if (b.state !== 'CHASE' && b.state !== 'ATTACK') continue;
+        if (b.target === null || view.looks(b.target) === null) continue;
+        if (Combat.state[b.eid]?.action !== 'NONE' || !isTargetable(c, b.target)) continue;
+        const p = at(b.eid);
+        const there = view.position(b.target);
+        if (!p || !there) continue;
+        if (Math.hypot(there.x - zone.x, there.z - zone.z) > zone.radius) continue;
+        const gap = Math.hypot(p.x - zone.x, p.z - zone.z) - zone.radius - b.def.body.radius;
+        if (gap > within) continue;
+        out.push({ eid: b.eid, target: b.target, gap });
+      }
+      return out.sort((x, y) => x.gap - y.gap || x.eid - y.eid);
+    },
+    startBreach(eid, target) {
+      const b = brains.get(eid);
+      const rule = b?.def.entersFirelight;
+      if (!b || !rule) return;
+      b.breach = {
+        target,
+        stage: 'ANNOUNCE',
+        until: tickNow + ticksIn(rule.announceMs / 1000),
+        swung: false,
+        out: null,
+      };
+      b.target = target;
+      enter(b, 'BREACH');
+      breachEvent(b, 'ANNOUNCED', rule.announceMs);
+    },
+    breaching() {
+      for (const b of brains.values()) if (b.breach) return b.eid;
+      return null;
     },
     peaceEnds() {
       let end: number | null = null;

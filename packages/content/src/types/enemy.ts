@@ -330,6 +330,26 @@ const EnemyType = defineContentType(
      * it by the shortest way out. False: the fire means nothing to it (a wild chihuahua).
      */
     fearsFire: z.boolean().default(false),
+    /**
+     * The strong kind (#482, the owner: "only really strong monsters can rush into the firelight").
+     * One that carries this may break the campfire rule, rarely: it is announced (it stops at the
+     * edge facing whoever it is after for `announceMs`, heard and shown from wherever it stands),
+     * comes into the light, strikes once, hard, and goes out again by the shortest way, burning
+     * the while: `burnPerSecond` of FIRE damage at a full fire, less as the light is less, through
+     * its own FIRE resistance, and for `afterBurnSeconds` once out. It leaves after
+     * `insideMostSeconds` whether it struck or not. Never before night `fromNight`. How often, and
+     * when in the night, is the night's (mark rules → `waves.breaches`); one at a time. Absent:
+     * the campfire rule holds for it always. The Hollowman never carries it (bible).
+     */
+    entersFirelight: z
+      .object({
+        fromNight: z.number().int().min(1).max(1000).default(2),
+        announceMs: z.number().int().min(200).max(10_000).default(1500),
+        insideMostSeconds: z.number().positive().max(30).default(6),
+        burnPerSecond: z.number().min(0).max(500).default(10),
+        afterBurnSeconds: z.number().min(0).max(30).default(2),
+      })
+      .optional(),
     ai: EnemyAi.prefault({}),
     perception: Perception.prefault({}),
     light: LightResponse.default({ kind: 'NONE' }),
