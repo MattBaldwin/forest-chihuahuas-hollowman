@@ -297,6 +297,17 @@ export class GameAudio {
 
   /** Cues must sound on the frame they are asked for: loaded once, and kept. */
   private readonly cue: CuePlayer = (id, x, y, z, gain) => {
+    try {
+      this.playHere(id, x, y, z, gain);
+    } catch (error) {
+      // The scene asks in the middle of its frame: no sound may end that (#310). Told of once.
+      if (!this.cueFailed) console.warn('A sound could not be played', id, error);
+      this.cueFailed = true;
+    }
+  };
+  private cueFailed = false;
+
+  private playHere(id: string, x: number, y: number, z: number, gain: number): void {
     const wanted = this.sounds.get(id);
     if (!wanted || !this.engine.running) return;
     const early = this.blows.has(id) && !wanted.variations.every((v) => this.engine.ready(v.asset));
@@ -304,7 +315,7 @@ export class GameAudio {
     this.oneShots++;
     void playOneShot(this.engine, def, { x, y, z, gain, random: this.random });
     if (this.duck && this.blows.has(id)) this.giveWay(this.duck, x, y, z, def);
-  };
+  }
 
   /** The further off a blow is, the less everything else gives way to it. */
   private giveWay(

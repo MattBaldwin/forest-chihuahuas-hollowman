@@ -410,6 +410,9 @@ function whereItTouches(
   return true;
 }
 
+const isPlace = ({ x, y, z }: Vector3): boolean =>
+  Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z);
+
 export class CombatPresenter {
   /** Blows landed by the authority whose drawn weapon is still on its way (#310). */
   private readonly waiting: Waiting[] = [];
@@ -746,27 +749,28 @@ export class CombatPresenter {
 
   private showWaiting(dt: number): void {
     const { waiting } = this;
-    let kept = 0;
     for (let i = 0; i < waiting.length; i++) {
       const w = waiting[i]!;
       w.age += dt;
       const coming = this.onItsWay(w);
-      if ((coming && w.cut) || (!coming && w.gone)) {
-        // (The weapon will not get to them now: they reel and bleed from the side it came from.)
-        this.inPassing = true;
-        this.unseen = true;
+      if (coming && !w.cut) continue;
+      // Off the list before it is shown: one that throws is not tried again in every frame (#310).
+      waiting.splice(i--, 1);
+      try {
+        if (coming || w.gone) {
+          // (The weapon will not get to them now: they reel and bleed from the side it came from.)
+          this.inPassing = true;
+          this.unseen = true;
+        } else {
+          const by = this.options.fighter(blowFrom(w.event)!)?.character;
+          this.inPassing = by?.swingsBegun !== w.swing || (by.striking && w.age < MAX_WAIT);
+        }
         this.present(w.event);
+      } finally {
         this.unseen = false;
-        this.inPassing = false;
-      } else if (coming) waiting[kept++] = w;
-      else {
-        const by = this.options.fighter(blowFrom(w.event)!)?.character;
-        this.inPassing = by?.swingsBegun !== w.swing || (by.striking && w.age < MAX_WAIT);
-        this.present(w.event);
         this.inPassing = false;
       }
     }
-    waiting.length = kept;
   }
 
   /**
@@ -1185,12 +1189,31 @@ export class CombatPresenter {
     at.copy(guardFrom).addScaledVector(guardTo, Math.min(0.9, Math.max(0.3, along)));
   }
 
-  /** Where on the target a blow lands (world space, into a shared scratch vector). */
+  /**
+   * Where on the target a blow lands (world space, into a shared scratch vector). Always a place: with
+   * no sound answer from the bones, at their chest's height over where they stand (#310).
+   */
   private hitPoint(
     target: PresentedFighter,
     location: HitLocation,
     attacker: PresentedFighter | null,
     guard = false,
+  ): Vector3 {
+    const at = this.touchPoint(target, location, attacker, guard);
+    if (isPlace(at)) return at;
+    for (const f of [target, attacker])
+      if (f && isPlace(f.root.position)) {
+        at.copy(f.root.position).y += 1.2;
+        return at;
+      }
+    return at.set(0, 1.2, 0);
+  }
+
+  private touchPoint(
+    target: PresentedFighter,
+    location: HitLocation,
+    attacker: PresentedFighter | null,
+    guard: boolean,
   ): Vector3 {
     const bone = target.rig?.hitBones?.[location];
     const at =

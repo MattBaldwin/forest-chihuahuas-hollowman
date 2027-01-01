@@ -126,6 +126,48 @@ describe('CombatPresenter', () => {
     expect(sounds).toEqual([feedback.sounds!.blow]);
   });
 
+  it('a blow on a body whose bones are nowhere still lands at a place (#310)', async () => {
+    const { presenter, target, camera, attacker } = await setup(fleshGore, {}, feedback);
+    const at: number[][] = [];
+    Object.assign(presenter as unknown as { options: object }, {
+      options: {
+        ...(presenter as unknown as { options: object }).options,
+        sound: (_: string, { x, y, z }: Vector3) => at.push([x, y, z]),
+      },
+    });
+    const bones = target.character!.trunk!;
+    for (const b of [bones.hips, bones.head]) b.matrixWorld.elements.fill(Number.NaN);
+    target.character!.boneWorldPosition = (_, out) => out.set(Number.NaN, Number.NaN, Number.NaN);
+    presenter.handle([hit(20, 80)]);
+    presenter.update(1 / 60, camera);
+    expect(at).toEqual([[0, 1.2, 0]]);
+    // Not even where they stand is known: by the one who struck.
+    target.root.position.x = Number.NaN;
+    presenter.handle([hit(20, 60)]);
+    presenter.update(1 / 60, camera);
+    expect(at[1]).toEqual([attacker.root.position.x, 1.2, 0]);
+  });
+
+  it('a blow that cannot be shown is not tried again in every picture (#310)', async () => {
+    const { presenter, attacker, camera, run, sounds } = await setup(fleshGore, {}, feedback);
+    let striking = true;
+    Object.defineProperty(attacker.character!, 'striking', { get: () => striking });
+    presenter.handle([hit(20, 80)]);
+    const own = presenter as unknown as { present(e: SimEvent): void };
+    const { present } = own;
+    own.present = () => {
+      throw new Error('no');
+    };
+    striking = false;
+    expect(() => presenter.update(1 / 60, camera)).toThrow('no');
+    own.present = present;
+    expect(() => run(0.5)).not.toThrow();
+    expect(sounds).toEqual([]);
+    // The next one is shown as ever.
+    presenter.handle([hit(20, 60)]);
+    expect(sounds).toHaveLength(1);
+  });
+
   const attack = (move: string, step = 0, by = ATTACKER): SimEvent =>
     ({
       type: 'ATTACK_STARTED',

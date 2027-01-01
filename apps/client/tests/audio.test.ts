@@ -3,7 +3,7 @@ import { MusicCueType, SoundType, type SoundDef } from '@fch/content';
 import type { EntityState, SimEvent } from '@fch/protocol';
 import type { ClientGameState } from '../src/state/game-store';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { gameContent } from '../src/content';
 import {
@@ -119,6 +119,56 @@ describe('volume settings (#75)', () => {
     // A softer one meanwhile does not bring them back.
     engine.duck(0.9, 0.45);
     expect(way.gain.value).toBe(0.5);
+  });
+});
+
+describe('a sound from nowhere (#310)', () => {
+  const bad = [Number.NaN, Infinity, -Infinity];
+  it.each(bad)('a mix of %d leaves it as it was', (to) => {
+    const ctx = new FakeAudioContext();
+    const engine = engineWith(ctx);
+    const way = (engine.bus('MUSIC') as unknown as FakeGain).connections[0] as FakeGain;
+    engine.duck(to, 0.45);
+    engine.duck(0.5, to);
+    engine.hush(to, 1);
+    engine.hush(0.5, to);
+    expect(way.gain.value).toBe(1);
+    expect(way.gain.ramp).toBeNull();
+  });
+  it.each(bad)('the listener does not go to %d', (x) => {
+    const ctx = new FakeAudioContext();
+    const engine = engineWith(ctx);
+    engine.setListener(1, 2, 3, 0, 0, -1, 0, 1, 0);
+    for (let i = 0; i < 9; i++) {
+      const at = [7, 7, 7, 0, 0, -1, 0, 1, 0];
+      at[i] = x;
+      engine.setListener(...(at as Parameters<typeof engine.setListener>));
+    }
+    expect(ctx.listener.positionX.value).toBe(1);
+  });
+  it('one-shots and loops leave it out', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.setState('running');
+    const engine = engineWith(ctx);
+    const def = gameContent()
+      .all(SoundType)
+      .find((s) => s.spatial)!;
+    for (const x of bad)
+      for (const at of [{ x }, { y: x }, { z: x }, { gain: x }, { cutoff: x }])
+        await playOneShot(engine, def, at);
+    expect(ctx.sources).toHaveLength(0);
+    const loop = new LoopVoice(engine, def);
+    loop.target = 1;
+    loop.setPosition(1, 2, 3);
+    loop.update(0.1);
+    await flush();
+    for (const x of bad) {
+      loop.setPosition(x, 0, 0);
+      loop.setOcclusion(x, 1);
+      loop.target = x === -Infinity ? 1 : x;
+      loop.update(0.1);
+    }
+    expect(loop.playing).toBe(true);
   });
 });
 
@@ -515,6 +565,21 @@ describe('game audio bridge (#75)', () => {
     await flush();
   });
   afterEach(() => audio.dispose());
+
+  it('no cue ends the picture that asked for it, and it is told of once (#310)', async () => {
+    await run(0.5);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    playCue('sound.blow-stick-body-light', Number.NaN, 2, 0);
+    expect(warn).not.toHaveBeenCalled();
+    vi.spyOn(engine, 'duck').mockImplementation(() => {
+      throw new TypeError('no');
+    });
+    for (let i = 0; i < 3; i++)
+      expect(() => playCue('sound.blow-stick-body-light', 0, 2, 0)).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    await flush();
+  });
 
   it('plays the zone and phase beds, crossfading into night', async () => {
     await run(0.1);
