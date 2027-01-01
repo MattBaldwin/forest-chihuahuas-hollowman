@@ -52,10 +52,18 @@ export interface CharacterConfig {
   snapToGround: number;
 }
 
+type Vec = { x: number; y: number; z: number };
+
 /** Getting less than this much of the way they wanted, a walker is held up by something. */
 const HELD_UP = 0.9;
 /** And less than this much, they get nowhere. */
 const NOWHERE = 0.25;
+/** A walker who gets this little of their stride, whichever way, as good as stands still. */
+const STUCK = 0.1;
+/** What leans no further than this is a wall: so much of its normal is level. */
+const WALL = 0.7;
+/** How far off it a walker is kept who slides along it. */
+const OFF = 0.001;
 
 export const DEFAULT_CHARACTER: CharacterConfig = {
   radius: 0.35,
@@ -343,6 +351,7 @@ export class PhysicsWorld {
     if (!slot) throw new Error(`Entity ${eid} has no character body`);
     let move = { x: 0, y: 0, z: 0 };
     let grounded = false;
+    let airborne = false;
     if (wasGrounded && delta.y < 0) {
       // A grounded character first moves level, and snap-to-ground keeps its feet down. Resting
       // on the controller's skin, a sweep that also presses down (gravity) is unreliable: at
@@ -380,13 +389,28 @@ export class PhysicsWorld {
           grounded = true;
         }
       }
-      // Up and not on: in a corner they would bob up and down for as long as they push.
-      if (move.y > 0.002 && move.x * delta.x + move.z * delta.z < NOWHERE * wanted) {
-        move = { x: 0, y: 0, z: 0 };
-        grounded = true;
+      const on = move.x * delta.x + move.z * delta.z;
+      if (on < NOWHERE * wanted) {
+        const way = Math.hypot(move.x, move.z);
+        // Up and not on, or thrown aside: in a corner they would bob and shake for as long as they
+        // push. Sliding along a wall is neither, as slow as it may be: however flat they push,
+        // what they get on is their way along it squared.
+        const thrown = (move.y > 0.002 && move.y > way) || on < (way * way) / 2;
+        if (thrown || way < STUCK * Math.sqrt(wanted)) {
+          const along = this.alongWall(slot.collider, delta);
+          if (along) {
+            move = along.move;
+            grounded = along.grounded;
+            // Off an edge: they fall from the next tick on. Pressing down here would hold them.
+            airborne = !grounded;
+          } else if (thrown) {
+            move = { x: 0, y: 0, z: 0 };
+            grounded = true;
+          }
+        }
       }
     }
-    if (!grounded) {
+    if (!grounded && !airborne) {
       // In the air, or the level move left the ground (off an edge, or down a slope steeper than
       // the snap reaches): the full move, gravity included, as always.
       this.controller.computeColliderMovement(
@@ -404,6 +428,50 @@ export class PhysicsWorld {
     // collide with this one's previous position (one tick of latency is fine at 20 Hz).
     slot.body.setNextKinematicTranslation(next);
     return { x: next.x, y: next.y - slot.centerOffset, z: next.z, grounded };
+  }
+
+  /**
+   * The level move along the wall that holds a walker up, if they get on along it. Where a wall
+   * stands on ground that rises a little, Rapier slides them off the one into the other and back
+   * until it gives up, and they stood still however long they pushed. Null: a corner, or head-on.
+   */
+  private alongWall(
+    collider: Collider,
+    delta: { x: number; z: number },
+  ): { move: Vec; grounded: boolean } | null {
+    const walls: { x: number; z: number }[] = [];
+    const grounds: { x: number; y: number; z: number }[] = [];
+    for (let i = this.controller.numComputedCollisions() - 1; i >= 0; i--) {
+      const n = this.controller.computedCollision(i)?.normal1;
+      if (!n) continue;
+      const flat = Math.hypot(n.x, n.z);
+      if (flat < WALL) {
+        if (n.y > 0) grounds.push(n);
+        continue;
+      }
+      const wall = { x: n.x / flat, z: n.z / flat };
+      const pushes = wall.x * delta.x + wall.z * delta.z < 0;
+      if (pushes && !walls.some((w) => w.x * wall.x + w.z * wall.z > 0.999)) walls.push(wall);
+    }
+    const wanted = Math.hypot(delta.x, delta.z);
+    let best: { move: Vec; grounded: boolean } | null = null;
+    let most = STUCK * wanted;
+    for (const { x, z } of walls) {
+      // A hair off the wall, and as steep as the ground there, so that neither is run into.
+      const into = x * delta.x + z * delta.z - OFF;
+      const slide = { x: delta.x - into * x, y: 0, z: delta.z - into * z };
+      for (const n of grounds) slide.y = Math.max(slide.y, -(slide.x * n.x + slide.z * n.z) / n.y);
+      if (Math.hypot(slide.x, slide.z) <= most) continue;
+      this.controller.computeColliderMovement(collider, slide, undefined, CHARACTER_MOVE_GROUPS);
+      const move = this.controller.computedMovement();
+      const way = Math.hypot(move.x, move.z);
+      // Not back from where they push, and not up instead of on.
+      const on = move.x * delta.x + move.z * delta.z;
+      if (on < (way * way) / 2 || move.y > way || way <= most) continue;
+      best = { move, grounded: this.controller.computedGrounded() };
+      most = way;
+    }
+    return best;
   }
 
   /** Advance the physics world one fixed step. */
