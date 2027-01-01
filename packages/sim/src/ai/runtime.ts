@@ -293,6 +293,8 @@ export function combatMotion(
 /** Attackers within this of their target count as round it (m), and ones this far off the ring get a turn (#372). */
 const PRESSED_ROUND = 5;
 const TURN_NEAR = 1;
+/** Bitten by a crew member this lately, a foe may turn on it (#481), seconds. */
+const PEST_SECONDS = 3;
 /** Another this near ahead is in its way (m), and one this far out from the fire is not in the row (#51). */
 const IN_THE_WAY = 2.2;
 const IN_ROW = 6;
@@ -368,6 +370,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       b.waryUntil = e.tick + ticksIn(WARY_SECONDS);
       b.prowlAgain = e.tick;
     }
+    // Bitten by a crew member, it minds it for a while (#481: it turns on it now and then).
+    if (b && e.sourceId !== null && brains.get(e.sourceId)?.follow)
+      b.bitten = { by: e.sourceId, at: e.tick };
     // A crew member joins a fight once its owner, or it, has struck or been struck (#465).
     if (e.sourceId !== null && e.sourceId !== e.entityId) {
       for (const o of brains.values()) {
@@ -393,7 +398,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
   /** Whether `b` is in the wind-up or strike of an attack at `target`, or has just begun one. */
   function striking(b: Brain, target: number): boolean {
-    if (b.target !== target) return false;
+    if (b.target !== target && b.swipingAt !== target) return false;
     if (b.buttons !== 0 || (CombatControl.buttons[b.eid] ?? 0) !== 0) return true;
     const combat = Combat.state[b.eid];
     if (!combat || !ATTACKS.has(combat.action) || !combat.attack) return false;
@@ -613,6 +618,19 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     strikingAt(foe, target) {
       const f = brains.get(foe);
       return !!f && striking(f, target);
+    },
+    clearBetween: (a, p) => clear(a.x, a.y, a.z, p.x, p.y, p.z),
+    blowLandsIn(foe, target) {
+      const f = brains.get(foe);
+      if (!f || !striking(f, target)) return null;
+      const combat = Combat.state[foe];
+      if (!combat || !ATTACKS.has(combat.action) || !combat.attack) return 1;
+      return Math.max(0, combat.attack.windup - combat.elapsed) * deps.dt;
+    },
+    pest(b) {
+      const bit = b.bitten;
+      if (!bit || tickNow - bit.at > ticksIn(PEST_SECONDS) || !view.targetable(bit.by)) return null;
+      return view.toBody(b.eid, bit.by) <= view.attackReach(b) ? bit.by : null;
     },
     sheltered,
     announceDive(b, target) {

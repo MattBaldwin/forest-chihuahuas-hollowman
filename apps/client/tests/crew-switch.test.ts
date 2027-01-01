@@ -38,10 +38,10 @@ describe('the crew switch (#465)', () => {
   const content = simModule.defaultContent();
   const crewOf = (scenario: string) => content.get(StartScenarioType, scenario)!.crew;
 
-  it('brings two to the midway start and four to the endgame, all real types, named', () => {
+  it('brings one to the start from scratch (#481), two to midway and four to the endgame, all real types, named', () => {
+    expect(crewOf('start-scenario.scratch')).toHaveLength(1);
     expect(crewOf('start-scenario.midway')).toHaveLength(2);
     expect(crewOf('start-scenario.endgame')).toHaveLength(4);
-    expect(crewOf('start-scenario.scratch')).toEqual([]);
     for (const s of content.all(StartScenarioType)) {
       expect(s.crew.length).toBeLessThanOrEqual(MAX_PARTY_SIZE);
       for (const m of s.crew) {

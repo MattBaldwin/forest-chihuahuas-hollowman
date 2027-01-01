@@ -554,7 +554,7 @@ export class LookTrial {
       this.posts.push({ x, z, r: 0.4, h: 1 });
       if (i === 1) this.figures.place('sitting', x, groundHeight(x, z), z, toDark, 1.12);
       // In the playable build (#393) the live Hollowed are the threat: a staged one reads as one
-      // more enemy, so the staged figures stay out (the guardian stays).
+      // more enemy, so the staged figures stay out.
       if (i === 1 && PLAYABLE_BUILD) this.figures.root.children.at(-1)!.visible = false;
     }
     // One more stands where the trail bends, facing whoever comes; and one guardian keeps watch.
@@ -562,6 +562,9 @@ export class LookTrial {
     this.stalker = new Stalker(this.figures.root.children.at(-1)!, STANDING, null);
     if (PLAYABLE_BUILD) this.figures.root.children.at(-1)!.visible = false;
     this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 0.45);
+    // In the playable build the dog at the fire is a real crew member (#481): a placed one that
+    // only blinks would look alive and not be.
+    if (PLAYABLE_BUILD) this.figures.root.children.at(-1)!.visible = false;
     // By the fire, where the picture opens on bare earth.
     for (const [geometry, x, z, yaw, fallen, r] of [
       [campLeavings(), 4.25, -2.3, 2.5, 0, 0.45],

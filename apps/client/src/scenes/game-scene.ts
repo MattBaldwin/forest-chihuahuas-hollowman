@@ -1884,6 +1884,11 @@ export function createGameScene({
             const dog = wilds.get(e.entityId);
             if (dog instanceof CrewChihuahuaView) dog.look(e.look, e.seconds);
           }
+          // A crew member's bite is drawn on its body (#481: the guardian has no bite clips).
+          if (e.type === 'ATTACK_STARTED') {
+            const dog = wilds.get(e.entityId);
+            if (dog instanceof CrewChihuahuaView) dog.bite(e.windupMs, e.activeMs, e.recoveryMs);
+          }
           if (e.type !== 'PLAYER_RESPAWNED' || e.entityId !== gameStore.getState().localEntityId)
             continue;
           const pack = e.packId === null ? undefined : gameStore.getState().packs[e.packId];
