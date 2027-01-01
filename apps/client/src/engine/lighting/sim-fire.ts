@@ -18,6 +18,8 @@ export function emberGlow(share: number): number {
 
 /** The last of its light goes over into the glow of its embers in this long (s), not in one frame. */
 export const DIES_DOWN = 0.5;
+/** How long what is drawn takes to close with the latest word of the fire's size (s). */
+const CLOSES = 0.8;
 
 /**
  * Follows the sim's camp fire (#52) when the game simulates one (`?campfire=on`): the drawn
@@ -31,6 +33,8 @@ export class SimFireFollower {
   /** When its flame died, and how it looked then: the light goes after the ground is safe no more. */
   private diedAt = -Infinity;
   private shareThen = 0;
+  /** How far what is drawn was off from the latest word of its size (m): it closes over `CLOSES`. */
+  private off = 0;
 
   /**
    * `known` gives the fire as the authority last sent it, whenever that was (the interaction
@@ -49,13 +53,16 @@ export class SimFireFollower {
     for (const e of events) {
       if (e.type !== 'CAMPFIRE') continue;
       const was = this.last;
+      const drawn = was?.lit ? this.drawnAt(now) : null;
       if (e.lit) this.diedAt = -Infinity;
       else if (was?.lit && was.fullRadius > 0) {
-        this.shareThen = this.radiusAt(now) / was.fullRadius;
+        this.shareThen = Math.min(1, this.drawnAt(now) / was.fullRadius);
         this.diedAt = now;
       }
       this.last = e;
       this.at = now;
+      // Told once a second, and grown since it was fed: its light slides there, it doesn't jump.
+      this.off = e.lit && drawn !== null ? drawn - e.radius : 0;
     }
   }
 
@@ -93,6 +100,11 @@ export class SimFireFollower {
     return Math.max(0, Math.min(e.fullRadius, e.radius + e.radiusPerSecond * since));
   }
 
+  private drawnAt(now: number): number {
+    const u = Math.min(1, Math.max(0, (now - this.at) / CLOSES));
+    return Math.max(0, this.radiusAt(now) + this.off * (1 - u * u * (3 - 2 * u)));
+  }
+
   /** The fire's look at `now` for a look whose full-size fire is `fullRadius`; null: unchanged. */
   look(now: number, fullRadius: number): FireLook | null {
     if (!this.last) {
@@ -106,7 +118,7 @@ export class SimFireFollower {
       return { radius: left > 0 ? fullRadius * this.shareThen : 0, strength: left };
     }
     if (e.fullRadius <= 0) return { radius: 0, strength: 0 };
-    const share = this.radiusAt(now) / e.fullRadius;
+    const share = Math.min(1, this.drawnAt(now) / e.fullRadius);
     return { radius: fullRadius * share, strength: share };
   }
 }
