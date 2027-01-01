@@ -29,7 +29,10 @@ const FROM_THE_FRONT = -0.17;
 const TURNS_MOST = 0.5;
 const TURNS_IN = 0.15;
 /** ... and one that crumples, whose fall goes to its right and forward, by this. */
-const CRUMPLES_ROUND = 1;
+const CRUMPLES_ROUND = 1.1;
+/** ... and by no less than this, over so long (s). */
+const SIDEWAYS = 0.7;
+const CRUMPLES_IN = 0.3;
 /** It slides only while it goes down (s): somebody who walks up to it later may stand over it. */
 const GOES_DOWN = 1.3;
 /** Someone who stands has their head this far over their hips (m). */
@@ -65,6 +68,7 @@ export class FallsClear {
   private since = Number.POSITIVE_INFINITY;
   /** How far it turns about where it stood, to lie along the blow (rad). */
   private turns = 0;
+  private turnsIn = TURNS_IN;
   /** The way the model looks in its root as it stands (rad). */
   private faces = 0;
 
@@ -98,6 +102,7 @@ export class FallsClear {
     else if (bodies) this.away(bodies);
     this.settled = true;
     this.turns = 0;
+    this.turnsIn = TURNS_IN;
     if (this.out.lengthSq() === 0) return false;
     // (Characters look down their own −z: straight back is +z.)
     root.getWorldDirection(back);
@@ -105,7 +110,12 @@ export class FallsClear {
     if (bent) {
       // To the right of straight ahead: where the blow goes, if it can get round to there.
       const to = Math.atan2(back.z * this.out.x - back.x * this.out.z, -along);
-      this.turns = Math.max(-CRUMPLES_ROUND, Math.min(CRUMPLES_ROUND, GOES_OVER - to));
+      const by = GOES_OVER - to;
+      const round = Math.atan2(Math.sin(by), Math.cos(by));
+      // (Sideways at least: past whoever struck it, it lay hidden behind them. And its fall has no left.)
+      this.turns =
+        round > 0 ? -CRUMPLES_ROUND : Math.max(-CRUMPLES_ROUND, Math.min(-SIDEWAYS, round));
+      this.turnsIn = CRUMPLES_IN;
       return false;
     }
     if (along < FROM_THE_FRONT) return false;
@@ -140,7 +150,7 @@ export class FallsClear {
     }
     this.time += dt;
     if (this.turns !== 0) {
-      const u = Math.min(1, this.time / TURNS_IN);
+      const u = Math.min(1, this.time / this.turnsIn);
       model.rotation.y = this.faces + this.turns * u * u * (3 - 2 * u);
       model.updateMatrixWorld(true);
     }

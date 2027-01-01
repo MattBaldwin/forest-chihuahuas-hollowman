@@ -210,6 +210,10 @@ describe('struck by a fist', () => {
       const up = Math.max(...at.map((a) => a.Head.up));
       expect.soft(up, `${motion}, from ${high.toFixed(2)} m`).toBeLessThan(0.06);
       expect.soft(at[FOLLOWED]!.Head.up, `${motion}, down`).toBeLessThan(-0.35);
+      // (Past whoever struck them they lay hidden behind that one.)
+      expect
+        .soft(at[FOLLOWED]!.Head.back, `${motion}, not towards the player`)
+        .toBeGreaterThan(-0.15);
     }
   }, 30_000);
 });

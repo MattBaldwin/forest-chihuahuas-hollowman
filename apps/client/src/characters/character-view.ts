@@ -1412,6 +1412,7 @@ export class CharacterView {
       this.jolt?.update(dt > 0 ? dt : real * this.gives);
       this.blows!.steady(dt, this.jolt?.active === true);
       this.settleOnGround(input, dt, real, layer, airborne);
+      this.step?.waits();
       // What holds the other moves to a pace goes on from here once they are back.
       this.pace?.see();
       this.headPace?.update(real, true, 1, false);

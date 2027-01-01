@@ -256,6 +256,16 @@ export class HitStep {
     }
   }
 
+  /**
+   * Its own blow has the body: this waits, from where that one has the feet. Left as it was, a hit taken
+   * on the way in put them back 0.7 m to where they had stood then, for one picture, as the blow was
+   * broken off by the next.
+   */
+  waits(): void {
+    if (!this.active) return;
+    for (let i = 0; i < 2; i++) this.rig.legs[i]![2].getWorldPosition(this.stood[i]!);
+  }
+
   /** The blow just landed was a heavy one: it staggers. */
   stagger(): void {
     if (this.t >= LIGHT[0][0]![0] + FIRST) return;

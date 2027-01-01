@@ -11,6 +11,7 @@ import { type Object3D, Quaternion, Vector3 } from 'three';
 import { type Arm, bringWrist, type Trunk } from './arm-stop';
 import { aimBone } from './ik';
 import type { BodySkin } from './body-skin';
+import { drawnHand } from './drawn-hand';
 
 /** From the middle of a person's trunk to a palm on its skin (m), and hips to head. */
 const SKIN = 0.17;
@@ -153,6 +154,8 @@ export class ClawReach {
   /** Each finger's last joint and the one before; and its knuckle. */
   private readonly fingers: readonly (readonly [Object3D, Object3D])[];
   private readonly knuckles: readonly Object3D[];
+  /** Instead of those, where its hand is drawn all in one: places on it, in the hand's own frame. */
+  private readonly drawn: readonly Vector3[];
   /** The lowest bone of its back over the hips. */
   private readonly back: Object3D | null;
   private readonly head: Object3D | null;
@@ -169,6 +172,7 @@ export class ClawReach {
       const last = 'isBone' in o && !o.children.some((c) => 'isBone' in c);
       if (last && o !== arm[2] && o.parent) fingers.push([o, o.parent]);
     });
+    this.drawn = drawnHand(root, arm[2]);
     this.fingers = fingers;
     let back: Object3D | null = arm[0];
     while (back?.parent && !back.parent.name.startsWith('Hips')) back = back.parent;
@@ -351,6 +355,19 @@ export class ClawReach {
     // (Read from the bones as they are now, all brought up to date at once.)
     elbow.updateWorldMatrix(true, true);
     let most = Number.NaN;
+    if (this.drawn.length > 0) {
+      for (let i = 0; i < this.drawn.length; i++) {
+        p.copy(this.drawn[i]!).applyMatrix4(hand.matrixWorld);
+        most = this.further(most, skin, 0, 1);
+      }
+      most += shy;
+    } else most = this.jointed(skin, hand, size) + shy;
+    return whole ? this.forearm(most, skin, size) : most;
+  }
+
+  /** The same of a hand whose fingers are bones. */
+  private jointed(skin: BodySkin, hand: Object3D, size: number): number {
+    let most = Number.NaN;
     for (let i = 0; i < this.fingers.length; i++) {
       const [last, before] = this.fingers[i]!;
       p.setFromMatrixPosition(last.matrixWorld);
@@ -368,8 +385,12 @@ export class ClawReach {
     // The back of the hand, half-way to the wrist.
     p.copy(this.palm).applyMatrix4(hand.matrixWorld);
     p.lerp(by.setFromMatrixPosition(hand.matrixWorld), 0.5);
-    most = this.further(most, skin, BACK * size, 1) + shy;
-    if (!whole) return most;
+    return this.further(most, skin, BACK * size, 1);
+  }
+
+  /** ... and of its forearm, if that has further to go than `most`. */
+  private forearm(most: number, skin: BodySkin, size: number): number {
+    const [, elbow, hand] = this.arm;
     for (let i = 0; i < FOREARM.length; i++) {
       const u = FOREARM[i]!;
       by.setFromMatrixPosition(elbow.matrixWorld);

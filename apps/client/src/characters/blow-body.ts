@@ -230,6 +230,8 @@ const FOLLOWS = 0.15;
 /** The feet are no further apart than this (m), or the one behind comes after so fast (m/s). */
 const SPLITS = 0.86;
 const DRAGS_AT = 6;
+/** Under a fist's lunge the one behind reaches so far back from the hips, up on its ball (m). */
+const TRAILS_BY = 0.44;
 /** ... and the one in front lands so much less far out, for whom it strikes right on its side (m). */
 const TURNS_BACK = 0.16;
 /** A foot in the air as a blow begins that needs it on the ground is there in (s). */
@@ -322,6 +324,12 @@ const KNEES_OUT = { fists: [-35 * D, 50 * D], stick: [50 * D, -25 * D] } as cons
 const GIVES_AFTER = { fists: 0.15, stick: 0.04 } as const;
 const GIVES_WAY = 0.08;
 const GIVES_AT = 0.4;
+/** Drawn back for the next blow with a stick a foot is up on its ball for so much (m), then they go down by up to this, and up at (m/s). */
+const UP_ON_IT = 0.055;
+const SINKS_FOR = 0.1;
+const UP_AGAIN = 1.2;
+/** ... with this long to go (s): from there on the blow has the hips. */
+const DRAWN_BACK_TO = 0.1;
 /** A step takes so long (s), and lifts the foot so high (m). */
 const STEP = 0.17;
 const LIFT = 0.085;
@@ -2065,6 +2073,19 @@ export class BlowBody {
     // A long lunge drags the one behind after it, on its toe.
     const rear = feet[1 - this.front]!;
     const front = feet[this.front]!;
+    if (going && left > dt && this.isBare && stepping[1 - this.front]! < 0) {
+      // Where the hips land it is out of reach of its leg: it comes along on the way there, and not all
+      // of it in the picture of the contact, when the leg had nothing left.
+      way.copy(AHEADWARD).applyQuaternion(q.setFromAxisAngle(UP, this.heads));
+      way.applyQuaternion(rootTurn);
+      const hip = this.lands[AHEAD]! + pace * left;
+      const x = here.x + way.x * hip - rear.x;
+      const z = here.z + way.z * hip - rear.z;
+      const far = Math.hypot(x, z);
+      const comes = far > TRAILS_BY ? ((far - TRAILS_BY) / far) * Math.min(1, dt / left) : 0;
+      rear.x += x * comes;
+      rear.z += z * comes;
+    }
     const apart = Math.hypot(rear.x - front.x, rear.z - front.z);
     if (apart <= SPLITS || stepping[1 - this.front]! >= 0) return;
     const drag = Math.min(apart - SPLITS, DRAGS_AT * dt) / apart;
@@ -2231,6 +2252,7 @@ export class BlowBody {
   private live(dt: number): void {
     const ready = this.since - this.through - COMES_BACK * (this.isBare ? 0.3 : 0.6);
     const want = this.since >= 0 && ready > 0 ? 1 : 0;
+    this.yields[0] = Math.max(0, this.yields[0]! - UP_AGAIN * dt);
     this.alive += Math.max(-6 * dt, Math.min(2.5 * dt, want - this.alive));
     this.beat = (this.beat + dt) % (2 * SHIFTS);
     const { x, shown, alive } = this;
@@ -2421,6 +2443,30 @@ export class BlowBody {
     aimBone(arm[1], elbow, wrist, end);
   }
 
+  /** How far they are down for a foot as the next blow is drawn back (m). */
+  private readonly yields = new Float64Array(1);
+
+  /** The next blow with a stick is being drawn back, and has not got the hips yet. */
+  private get winds(): boolean {
+    return this.since < 0 && !this.isBare && this.left > DRAWN_BACK_TO;
+  }
+
+  /**
+   * Drawn back for the next blow with a stick the foot out in front stays where it stands: it comes up on
+   * its ball, and what its leg is short of after that the hips go down. Next to flat as that leg is, three
+   * centimetres short it came in over the ground by 20 in one picture, and looked like a hop.
+   */
+  private drawsBack(): void {
+    if (!this.winds) return;
+    for (let i = 0; i < 2; i++) {
+      if (this.stepping[i]! >= 0) continue;
+      v.copy(this.feet[i]!);
+      v.y += this.ankle[i]! + this.rises(v.x, v.z);
+      const short = this.rig.beyond(this.rig.legs[i]!, v) - UP_ON_IT;
+      this.yields[0] = Math.max(this.yields[0]!, Math.min(SINKS_FOR, short));
+    }
+  }
+
   /**
    * On guard it is the hips that give way to a foot, and not the foot to them: standing as tall as
    * a leg is long, one stepped on the spot with every sway. As the stick goes home it is so at once for
@@ -2430,6 +2476,7 @@ export class BlowBody {
     const { rig, bones, since } = this;
     const guard = since - GIVES_AFTER[this.isBare ? 'fists' : 'stick'];
     let short = 0;
+    this.drawsBack();
     for (let i = 0; i < 2; i++) {
       const gives = !this.isBare && i === this.front && this.stepping[i]! < 0 ? since : guard;
       if (gives <= 0) continue;
@@ -2437,7 +2484,7 @@ export class BlowBody {
       v.y += this.ankle[i]! + this.rises(v.x, v.z);
       short = Math.max(short, Math.min(rig.beyond(rig.legs[i]!, v), gives * GIVES_AT));
     }
-    short = Math.min(short, GIVES_WAY);
+    short = Math.max(Math.min(short, GIVES_WAY), this.yields[0]!);
     if (short <= 0) return;
     rig.moveHips(v.set(0, -short * this.legs, 0), 0);
     bones.hips.updateWorldMatrix(false, false);
@@ -2474,7 +2521,8 @@ export class BlowBody {
     let heel = Math.min(most, Math.max(drives, (behind - 0.16) * 2.2));
     if (heel > 0) this.onItsBall(i, heel, drives, points);
     // The leg at its full length behind: the heel comes up further before the foot is dragged.
-    if (!this.isBare && i !== this.front && share > 0.98 && this.since < this.through)
+    const inBlow = i !== this.front && this.since < this.through;
+    if (!this.isBare && (inBlow || (this.winds && this.stepping[i]! < 0)) && share > 0.98)
       for (let more = 0; more < 4 && heel < most; more++) {
         const short = rig.beyond(leg, v);
         if (short <= 0) break;

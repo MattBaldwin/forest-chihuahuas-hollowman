@@ -19,6 +19,8 @@ const PARTS: readonly (readonly [axis: string, ...also: string[]])[] = [
   ['Abdomen'],
   ['Torso'],
   ['Chest'],
+  // (What is carried on the back, where a body has a bone for it.)
+  ['Pack'],
   // (On their own: they turn with a raised arm.)
   ['Shoulder.L'],
   ['Shoulder.R'],
@@ -96,7 +98,8 @@ function read(source: Object3D): readonly Shape[] {
   const ids = [0, 0, 0];
   source.traverse((o) => {
     const mesh = o as SkinnedMesh;
-    if (!mesh.isSkinnedMesh) return;
+    // (A body may keep its old one, put away, under what is drawn: that is nobody's skin.)
+    if (!mesh.isSkinnedMesh || !mesh.visible) return;
     const { skinIndex, skinWeight, position } = mesh.geometry.attributes;
     const index = mesh.geometry.index;
     if (!skinIndex || !skinWeight || !position) return;

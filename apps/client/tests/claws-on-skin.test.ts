@@ -17,6 +17,8 @@ const FROM_AFAR = [
 ];
 const KINDS = [
   { foe: 'enemy.hollowed', foes: FROM_AFAR },
+  // As the game draws them both: its claws are part of the hand there, and it has a shirt and a pack (#440).
+  { foe: 'enemy.hollowed', foes: FROM_AFAR, trial: true },
   { foe: 'enemy.rattler', foes: FROM_AFAR },
   {
     foe: 'enemy.bark-skin',
@@ -32,11 +34,12 @@ const LONGEST = 90;
 
 beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dispose());
 
-describe.each(KINDS)('$foe strikes', ({ foe, foes }) => {
+describe.each(KINDS)('$foe strikes, its own sculpt: $trial', ({ foe, foes, trial = false }) => {
   it.each(BODY_FRAMES)('its hand comes to rest on the skin, %s body', async (bodyFrame) => {
     const stage = await fightStage({
       foe,
       foes,
+      trial,
       appearance: { ...DEFAULT_APPEARANCE, bodyFrame },
     });
     const by: number[] = [];

@@ -38,6 +38,7 @@ import { EntityDrawer } from '../../src/scenes/entity-drawer';
 import { gameStore } from '../../src/state/game-store';
 import { playedContent } from './tuning';
 import { loadRealRig } from './real-rig';
+import { trialRigs } from './trial-rigs';
 
 export interface Stage {
   /** Where the enemies stand (m ahead of the player, and to the right). */
@@ -57,6 +58,8 @@ export interface Stage {
    * left as the game starts it (`false`: off, by day, since #397).
    */
   light?: boolean;
+  /** Both as the game draws them in the look trial: their own sculpts on the same bones. */
+  trial?: boolean;
 }
 
 export interface Seen {
@@ -80,12 +83,14 @@ export async function fightStage(stage: Stage) {
     assist = false,
     simContent = playedContent(),
     light = true,
+    trial = false,
     health = 1000,
   } = stage;
-  const rigs = {
+  const bodies = {
     MASCULINE: await loadRealRig('MASCULINE'),
     FEMININE: await loadRealRig('FEMININE'),
   };
+  const { rigs, theirs } = trial ? trialRigs(bodies) : { rigs: bodies, theirs: bodies };
   const content = gameContent();
   let now = 0;
   const snapshots = new Set<(m: SnapshotMessage) => void>();
@@ -216,7 +221,7 @@ export async function fightStage(stage: Stage) {
     for (const id of session.mirror.ids()) {
       const e = session.mirror.get(id)!;
       if (drawer.has(id) || (e.kind !== 'PLAYER' && !e.combat)) continue;
-      const view = new PlayerView(rigs);
+      const view = new PlayerView(e.kind === 'PLAYER' ? rigs : theirs);
       view.groundAt = () => 0;
       view.bodiesNear = () => foesOf(id);
       view.swingAim = (strike, closing, keep) =>
