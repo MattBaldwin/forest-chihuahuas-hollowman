@@ -616,6 +616,13 @@ describe('the line names the button shown (#397 blind review of 2ec8df25, must 5
       'Pick up the bone ×5 first: press Pick up',
     );
   });
+  it('Use lit on something the player lacks the tool for: the step keeps its own line (playable 13)', () => {
+    // Beside a fallen hardwood without a hatchet it said "press Chop", with "Needs a tool" on the label.
+    const search = steps().find((s) => s.point?.kind === 'CONTAINER')!;
+    const hardwood = { kind: 'RESOURCE_NODE', verb: 'Chop', name: 'Fallen hardwood' };
+    expect(offStepUse(search, false, hardwood)).toBe('Chop the fallen hardwood first: press Chop');
+    expect(offStepUse(search, false, { ...hardwood, missingTool: 'CHOPPING' })).toBeNull();
+  });
   it('a name with its own word before it keeps it, and a person is named as they are', () => {
     const fiber = steps().find((s) => s.point?.kind === 'NODE' && s.point.item === 'item.fiber')!;
     // The interim shots: "Take the your pack first".

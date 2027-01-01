@@ -299,14 +299,21 @@ export function litStep(
  * review of 2ec8df25, must 5: the line said "strip the reeds" while the ring and the button were
  * about a bone at the player's feet). The line names the button shown: "Pick up the bone ×5
  * first: press Pick up". Null when Use is lit on the step's own kind, on nothing, or the step
- * points at nothing, is a warning, or is done.
+ * points at nothing, is a warning, or is done; and when what Use names needs a tool the player
+ * lacks: "press Chop" beside a "Needs a tool" label was an order nobody could follow (playable 13).
  */
 export function offStepUse(
   step: GuideStepDef,
   done: boolean,
-  lit: { readonly kind: string; readonly verb: string; readonly name: string } | null,
+  lit: {
+    readonly kind: string;
+    readonly verb: string;
+    readonly name: string;
+    readonly missingTool?: string | null | undefined;
+  } | null,
 ): string | null {
-  if (!lit || done || step.point === undefined || step.urgent === true) return null;
+  if (!lit || lit.missingTool || done || step.point === undefined || step.urgent === true)
+    return null;
   if (POINT_TARGET[step.point.kind] === lit.kind) return null;
   return `${lit.verb} ${litNoun(lit)} first: press ${lit.verb}`;
 }
