@@ -5,9 +5,12 @@ import { attackHot } from '../src/ui/touch/TouchControls';
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const touch = read('../src/ui/touch/TouchControls.module.css');
 const hud = read('../src/ui/screens/GameHud.module.css');
+/** A rule's body by one of its selectors, alone or in a list (`a,\nb {`). */
 const block = (css: string, selector: string) => {
-  const at = css.indexOf(`${selector} {`);
-  expect(at, selector).toBeGreaterThanOrEqual(0);
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = new RegExp(`(^|[,}]\\s*)${esc}(\\s*,[^{]*)?\\s*\\{`, 'm').exec(css);
+  expect(m, selector).not.toBeNull();
+  const at = m!.index + m![0].length;
   return css.slice(at, css.indexOf('}', at));
 };
 /** Classes, attributes and pseudo-classes in a selector: its weight against another class rule. */

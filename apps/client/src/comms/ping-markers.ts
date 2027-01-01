@@ -832,8 +832,7 @@ export class PingMarkerLayer {
       // player's own figure hides most of the ring.
       const clear = ringClearShare(camera, chest, view, [], width, height, me ? [me] : [], oval);
       const back = m.groundLook === 'outline' ? RING_CLEAR_HYSTERESIS : 0;
-      const look: GroundLook =
-        clear < RING_CLEAR_ANY + back ? 'outline' : 'ring';
+      const look: GroundLook = clear < RING_CLEAR_ANY + back ? 'outline' : 'ring';
       if (m.groundLook !== look) {
         m.groundLook = look;
         m.root.dataset.ground = look;
