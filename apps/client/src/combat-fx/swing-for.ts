@@ -1,4 +1,10 @@
-import { movesetMove, MovesetType, type ContentRegistry } from '@fch/content';
+import {
+  movesetMove,
+  MovesetType,
+  type BlowStrength,
+  type ContentRegistry,
+  type Strikes,
+} from '@fch/content';
 import { TICK_MS } from '@fch/protocol';
 import type { Strike } from '../characters/swing-layer';
 
@@ -16,7 +22,7 @@ function find(content: ContentRegistry, move: string | undefined, step: number) 
   const kind = move.slice(at + 1);
   const def = content.get(MovesetType, move.slice(0, at));
   if (!def || (kind !== 'LIGHT' && kind !== 'HEAVY')) return undefined;
-  return { def, move: movesetMove(def, kind, step) };
+  return { def, kind, move: movesetMove(def, kind, step) };
 }
 
 /**
@@ -37,6 +43,27 @@ export function swingFor(
 /** Whether an announced attack can take a part off whoever it hits (#310): a bare hand's can not. */
 export function seversWith(content: ContentRegistry, move: string | undefined): boolean {
   return find(content, move, 0)?.def.severs ?? true;
+}
+
+/** What an announced attack sounds like where it lands (#487); `strikes` absent: no weapon of its own. */
+export interface BlowKind {
+  strikes: Strikes | undefined;
+  strength: Exclude<BlowStrength, 'kill'>;
+}
+
+export function blowFor(
+  content: ContentRegistry,
+  move: string | undefined,
+  step = 0,
+): BlowKind | undefined {
+  const found = find(content, move, step);
+  if (!found) return undefined;
+  const { def, kind } = found;
+  const last = def.chain.length > 0 && step === def.chain.length;
+  return {
+    strikes: def.strikes,
+    strength: kind === 'HEAVY' ? 'heavy' : last ? 'chain' : 'light',
+  };
 }
 
 /**

@@ -258,64 +258,97 @@ import def218 from '../defs/session-preset/single-player';
 import def219 from '../defs/session-preset/standard';
 import def220 from '../defs/sound/autumn-day';
 import def221 from '../defs/sound/autumn-night';
-import def222 from '../defs/sound/blow-body';
-import def223 from '../defs/sound/branch-snap';
-import def224 from '../defs/sound/calm-cello';
-import def225 from '../defs/sound/campfire-far';
-import def226 from '../defs/sound/campfire-near';
-import def227 from '../defs/sound/chihuahua-bark';
-import def228 from '../defs/sound/chihuahua-growl';
-import def229 from '../defs/sound/combat-pulse';
-import def230 from '../defs/sound/creek';
-import def231 from '../defs/sound/crows-distant';
-import def232 from '../defs/sound/deep-wind';
-import def233 from '../defs/sound/dread-drone';
-import def234 from '../defs/sound/fireside-guitar';
-import def235 from '../defs/sound/flashlight-click';
-import def236 from '../defs/sound/flashlight-dies';
-import def237 from '../defs/sound/flashlight-low';
-import def238 from '../defs/sound/footsteps-leaves';
-import def239 from '../defs/sound/hollowman-breathing';
-import def240 from '../defs/sound/hollowman-growl-distant';
-import def241 from '../defs/sound/night-call';
-import def242 from '../defs/sound/owl-distant';
-import def243 from '../defs/sound/pines-wind';
-import def244 from '../defs/sound/rattle';
-import def245 from '../defs/sound/stinger';
-import def246 from '../defs/sound/tension-shimmer';
-import def247 from '../defs/sound/theft-stab';
-import def248 from '../defs/sound/weapon-whoosh';
-import def249 from '../defs/sound/wood-creak';
-import def250 from '../defs/sound-emitter/camp-fire';
-import def251 from '../defs/sound-emitter/footsteps-crouch';
-import def252 from '../defs/sound-emitter/footsteps-sprint';
-import def253 from '../defs/sound-emitter/footsteps-walk';
-import def254 from '../defs/sound-emitter/hollowed-steps';
-import def255 from '../defs/sound-emitter/hollowed-straggler-steps';
-import def256 from '../defs/sound-emitter/rattler';
-import def257 from '../defs/soundscape/bone-orchard';
-import def258 from '../defs/soundscape/campground-edge';
-import def259 from '../defs/soundscape/drowned-hollow';
-import def260 from '../defs/soundscape/hollowheart';
-import def261 from '../defs/soundscape/whispering-pines';
-import def262 from '../defs/start-scenario/endgame';
-import def263 from '../defs/start-scenario/failing-flashlight';
-import def264 from '../defs/start-scenario/midway';
-import def265 from '../defs/start-scenario/scratch';
-import def266 from '../defs/tree-species/american-beech';
-import def267 from '../defs/tree-species/charred-snag';
-import def268 from '../defs/tree-species/eastern-hemlock';
-import def269 from '../defs/tree-species/grey-snag';
-import def270 from '../defs/tree-species/paper-birch';
-import def271 from '../defs/tree-species/red-oak';
-import def272 from '../defs/tree-species/red-spruce';
-import def273 from '../defs/tree-species/sugar-maple';
-import def274 from '../defs/tree-species/white-pine';
-import def275 from '../defs/zone/bone-orchard';
-import def276 from '../defs/zone/campground-edge';
-import def277 from '../defs/zone/drowned-hollow';
-import def278 from '../defs/zone/hollowheart';
-import def279 from '../defs/zone/whispering-pines';
+import def222 from '../defs/sound/blow-bite-body-chain';
+import def223 from '../defs/sound/blow-bite-body-heavy';
+import def224 from '../defs/sound/blow-bite-body-kill';
+import def225 from '../defs/sound/blow-bite-body-light';
+import def226 from '../defs/sound/blow-body';
+import def227 from '../defs/sound/blow-claw-player-chain';
+import def228 from '../defs/sound/blow-claw-player-heavy';
+import def229 from '../defs/sound/blow-claw-player-kill';
+import def230 from '../defs/sound/blow-claw-player-light';
+import def231 from '../defs/sound/blow-fist-body-chain';
+import def232 from '../defs/sound/blow-fist-body-heavy';
+import def233 from '../defs/sound/blow-fist-body-kill';
+import def234 from '../defs/sound/blow-fist-body-light';
+import def235 from '../defs/sound/blow-guard-wood-chain';
+import def236 from '../defs/sound/blow-guard-wood-heavy';
+import def237 from '../defs/sound/blow-guard-wood-kill';
+import def238 from '../defs/sound/blow-guard-wood-light';
+import def239 from '../defs/sound/blow-maul-body-chain';
+import def240 from '../defs/sound/blow-maul-body-heavy';
+import def241 from '../defs/sound/blow-maul-body-kill';
+import def242 from '../defs/sound/blow-maul-body-light';
+import def243 from '../defs/sound/blow-rock-body-chain';
+import def244 from '../defs/sound/blow-rock-body-heavy';
+import def245 from '../defs/sound/blow-rock-body-kill';
+import def246 from '../defs/sound/blow-rock-body-light';
+import def247 from '../defs/sound/blow-stick-body-chain';
+import def248 from '../defs/sound/blow-stick-body-heavy';
+import def249 from '../defs/sound/blow-stick-body-kill';
+import def250 from '../defs/sound/blow-stick-body-light';
+import def251 from '../defs/sound/blow-stick-wood-chain';
+import def252 from '../defs/sound/blow-stick-wood-heavy';
+import def253 from '../defs/sound/blow-stick-wood-kill';
+import def254 from '../defs/sound/blow-stick-wood-light';
+import def255 from '../defs/sound/body-falls';
+import def256 from '../defs/sound/branch-snap';
+import def257 from '../defs/sound/calm-cello';
+import def258 from '../defs/sound/campfire-far';
+import def259 from '../defs/sound/campfire-near';
+import def260 from '../defs/sound/chihuahua-bark';
+import def261 from '../defs/sound/chihuahua-growl';
+import def262 from '../defs/sound/combat-pulse';
+import def263 from '../defs/sound/creek';
+import def264 from '../defs/sound/crows-distant';
+import def265 from '../defs/sound/deep-wind';
+import def266 from '../defs/sound/dread-drone';
+import def267 from '../defs/sound/fireside-guitar';
+import def268 from '../defs/sound/flashlight-click';
+import def269 from '../defs/sound/flashlight-dies';
+import def270 from '../defs/sound/flashlight-low';
+import def271 from '../defs/sound/footsteps-leaves';
+import def272 from '../defs/sound/hollowman-breathing';
+import def273 from '../defs/sound/hollowman-growl-distant';
+import def274 from '../defs/sound/night-call';
+import def275 from '../defs/sound/owl-distant';
+import def276 from '../defs/sound/pines-wind';
+import def277 from '../defs/sound/rattle';
+import def278 from '../defs/sound/stinger';
+import def279 from '../defs/sound/tension-shimmer';
+import def280 from '../defs/sound/theft-stab';
+import def281 from '../defs/sound/weapon-whoosh';
+import def282 from '../defs/sound/wood-creak';
+import def283 from '../defs/sound-emitter/camp-fire';
+import def284 from '../defs/sound-emitter/footsteps-crouch';
+import def285 from '../defs/sound-emitter/footsteps-sprint';
+import def286 from '../defs/sound-emitter/footsteps-walk';
+import def287 from '../defs/sound-emitter/hollowed-steps';
+import def288 from '../defs/sound-emitter/hollowed-straggler-steps';
+import def289 from '../defs/sound-emitter/rattler';
+import def290 from '../defs/soundscape/bone-orchard';
+import def291 from '../defs/soundscape/campground-edge';
+import def292 from '../defs/soundscape/drowned-hollow';
+import def293 from '../defs/soundscape/hollowheart';
+import def294 from '../defs/soundscape/whispering-pines';
+import def295 from '../defs/start-scenario/endgame';
+import def296 from '../defs/start-scenario/failing-flashlight';
+import def297 from '../defs/start-scenario/midway';
+import def298 from '../defs/start-scenario/scratch';
+import def299 from '../defs/tree-species/american-beech';
+import def300 from '../defs/tree-species/charred-snag';
+import def301 from '../defs/tree-species/eastern-hemlock';
+import def302 from '../defs/tree-species/grey-snag';
+import def303 from '../defs/tree-species/paper-birch';
+import def304 from '../defs/tree-species/red-oak';
+import def305 from '../defs/tree-species/red-spruce';
+import def306 from '../defs/tree-species/sugar-maple';
+import def307 from '../defs/tree-species/white-pine';
+import def308 from '../defs/zone/bone-orchard';
+import def309 from '../defs/zone/campground-edge';
+import def310 from '../defs/zone/drowned-hollow';
+import def311 from '../defs/zone/hollowheart';
+import def312 from '../defs/zone/whispering-pines';
 
 export const CONTENT_TYPES: readonly ContentType[] = [
   type0,
@@ -638,4 +671,37 @@ export const CONTENT_DEFS: readonly unknown[] = [
   def277,
   def278,
   def279,
+  def280,
+  def281,
+  def282,
+  def283,
+  def284,
+  def285,
+  def286,
+  def287,
+  def288,
+  def289,
+  def290,
+  def291,
+  def292,
+  def293,
+  def294,
+  def295,
+  def296,
+  def297,
+  def298,
+  def299,
+  def300,
+  def301,
+  def302,
+  def303,
+  def304,
+  def305,
+  def306,
+  def307,
+  def308,
+  def309,
+  def310,
+  def311,
+  def312,
 ].flat();

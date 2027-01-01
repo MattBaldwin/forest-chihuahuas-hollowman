@@ -4,6 +4,7 @@ import MovesetType from '../../types/moveset';
 export default MovesetType.define({
   id: 'moveset.club',
   damageType: 'PHYSICAL',
+  strikes: 'WOOD',
   hitRadius: 0.2,
   // Forehand, backhand, and an overhead that ends the chain (#310).
   light: {

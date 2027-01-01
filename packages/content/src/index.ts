@@ -33,10 +33,21 @@ export {
 export { default as NameFilterType, rot13, type NameFilterDef } from './types/name-filter';
 export {
   default as CombatFeedbackType,
+  checkBlowSounds,
   checkCombatFeedback,
   combatFeedbackFor,
   type CombatFeedbackDef,
 } from './types/combat-feedback';
+export {
+  blowSound,
+  BLOW_STRENGTHS,
+  BODIES,
+  STRIKES,
+  STRUCK,
+  type BlowStrength,
+  type Strikes,
+  type Struck,
+} from './schema/blows';
 export * from './appearance-fields';
 export {
   default as ItemType,

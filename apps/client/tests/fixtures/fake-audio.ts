@@ -21,6 +21,16 @@ export class FakeParam {
     this.value = v;
     return this;
   }
+  /** Where it is on its way to, and when it gets there. */
+  ramp: [number, number] | null = null;
+  linearRampToValueAtTime(v: number, at: number): this {
+    this.ramp = [v, at];
+    return this;
+  }
+  cancelScheduledValues(): this {
+    this.ramp = null;
+    return this;
+  }
 }
 
 export class FakeNode {
@@ -125,6 +135,9 @@ export class FakeAudioContext {
   createGain() {
     return new FakeGain();
   }
+  createWaveShaper() {
+    return new FakeNode('shaper');
+  }
   createBiquadFilter() {
     return new FakeFilter();
   }
@@ -137,10 +150,11 @@ export class FakeAudioContext {
   createBuffer(_c: number, length: number, rate: number) {
     return { duration: length / rate };
   }
-  async decodeAudioData(bytes: ArrayBuffer): Promise<{ duration: number }> {
+  async decodeAudioData(bytes: ArrayBuffer): Promise<{ duration: number; url: string }> {
     if (this.failDecode(bytes)) throw new Error('decode failed');
-    this.decoded.push(new TextDecoder().decode(bytes));
-    return { duration: 30.02 };
+    const url = new TextDecoder().decode(bytes);
+    this.decoded.push(url);
+    return { duration: 30.02, url };
   }
   async resume(): Promise<void> {
     this.resumeCalls++;
