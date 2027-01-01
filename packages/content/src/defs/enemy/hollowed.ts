@@ -24,8 +24,8 @@ export default EnemyType.define({
   runSpeed: 5.6,
   // Thrown back it has to get going again: it was on them in one picture, as if on a spring.
   runUpMs: 400,
-  // It screams as it rushes someone (#482). A stand-in, the jump-scare stinger, until its own scream.
-  sounds: { rush: 'sound.stinger' },
+  // It screams as it rushes someone (#492).
+  sounds: { rush: 'sound.rush-scream' },
   // A minion of the Hollowman: no firelight (#52).
   fearsFire: true,
   ai: {

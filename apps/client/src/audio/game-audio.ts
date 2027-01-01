@@ -41,6 +41,7 @@ import {
 } from './mix';
 import { isLocalCombat, MusicDirector, musicStateFor } from './music';
 import { type CuePlayer, setCuePlayer } from './cues';
+import { RushScreams } from './rush-screams';
 import { LoopVoice, playOneShot } from './voices';
 
 /** A wild chihuahua's bark and growl (#64), and how high its mouth is, metres. */
@@ -195,6 +196,7 @@ export class GameAudio {
   private readonly shown: () => boolean;
   /** The sounds of blows, which the music and the forest give way to (#487). */
   private readonly blows: ReadonlySet<string>;
+  private readonly screams: RushScreams;
   private readonly duck: { to: number; seconds: number } | undefined;
   private clock = 0;
   private lastCombatAt = -Infinity;
@@ -218,6 +220,9 @@ export class GameAudio {
     this.cueSounds = fight ? [fight.swing, fight.blow] : [];
     this.standIn = fight?.blow;
     this.shown = options.shown ?? (() => true);
+    this.screams = new RushScreams(this.engine, content, (id) => this.sound(id), this.random);
+    // (A rush can come before the last of the blows has: the screams are few and small.)
+    this.later.push(...this.screams.recordings);
     for (const id of [...this.blows, ...(fight?.fall ? [fight.fall] : [])])
       this.later.push(...this.sound(id).variations.map((v) => v.asset));
 
@@ -406,6 +411,7 @@ export class GameAudio {
       const e = events[i]!;
       if (isLocalCombat(e, state.localEntityId)) this.lastCombatAt = this.clock;
       this.voiceOf(e, state);
+      if (this.engine.running) this.screams.hear(e, state.localEntityId);
     }
     this.lastEvent = events.at(-1) ?? null;
   }
@@ -484,6 +490,7 @@ export class GameAudio {
       lz = m[14]!;
       this.engine.setListener(lx, ly, lz, -m[8]!, -m[9]!, -m[10]!, m[4]!, m[5]!, m[6]!);
     }
+    this.screams.update(dt, state, lx, ly, lz);
     const local = state.localEntityId === null ? undefined : state.entities[state.localEntityId];
     const lt = local?.transform;
     const groundY = lt ? lt.y : ly - 2;
@@ -644,6 +651,7 @@ export class GameAudio {
 
   dispose(): void {
     setCuePlayer(null);
+    this.screams.dispose();
     this.unsubscribe();
     for (const v of this.bedVoices) v.dispose();
     for (const t of this.music) for (const s of t.stems) s.voice.dispose();

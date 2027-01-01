@@ -182,6 +182,23 @@ recordings, laid on one onset (`tools/audio-library/src/blows.ts`). The stick's 
 | 504626       | BODY FALL - V HVY - DIRT (A heavy body falling on dirt)                                                                | leonelmail    | CC0-1.0 | https://freesound.org/people/leonelmail/sounds/504626/       |
 | 235702       | Bodyfall_wood surface.wav (A body falling on a wooden surface)                                                         | speedygonzo   | CC0-1.0 | https://freesound.org/people/speedygonzo/sounds/235702/      |
 
+### Screams (#492)
+
+What a Hollowed screams as it starts to run at someone, in six takes: recorded people, two to a take
+(`tools/audio-library/src/screams.ts`). Pitched down, trembling, the man's voice an octave lower
+under both, a little echo; mono, under two seconds.
+
+| Asset                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Made from                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `assets/audio/creature/rush-scream-a.ogg`, `assets/audio/creature/rush-scream-a.aac.m4a`, `assets/audio/creature/rush-scream-b.ogg`, `assets/audio/creature/rush-scream-b.aac.m4a`, `assets/audio/creature/rush-scream-c.ogg`, `assets/audio/creature/rush-scream-c.aac.m4a`, `assets/audio/creature/rush-scream-d.ogg`, `assets/audio/creature/rush-scream-d.aac.m4a`, `assets/audio/creature/rush-scream-e.ogg`, `assets/audio/creature/rush-scream-e.aac.m4a`, `assets/audio/creature/rush-scream-f.ogg`, `assets/audio/creature/rush-scream-f.aac.m4a` (Opus 30 kbit/s, AAC 64 kbit/s) | Freesound #325548 in every take, with #208893 (a, c, f), #406088 (b) or #502924 (d, e) |
+
+| Freesound ID | Title                                                                              | Author           | License | URL                                                          |
+| ------------ | ---------------------------------------------------------------------------------- | ---------------- | ------- | ------------------------------------------------------------ |
+| 325548       | Man screaming.wav (A man screaming, several times over)                            | Archeos          | CC0-1.0 | https://freesound.org/people/Archeos/sounds/325548/          |
+| 208893       | Scream, female x2 (A woman screaming, twice)                                       | peridactyloptrix | CC0-1.0 | https://freesound.org/people/peridactyloptrix/sounds/208893/ |
+| 406088       | Loud Female Scream.wav (One loud scream of a woman)                                | Yin_Yang_Jake007 | CC0-1.0 | https://freesound.org/people/Yin_Yang_Jake007/sounds/406088/ |
+| 502924       | Hysterical female screams.wav (A woman screaming hysterically, several times over) | tosha73          | CC0-1.0 | https://freesound.org/people/tosha73/sounds/502924/          |
+
 ## Demo video sound fallback (not shipped)
 
 The prototype demo video (#132) now uses the recorded library above. Its original synthesized

@@ -436,6 +436,39 @@ export const SOURCES = {
     '890c51a285c90090f261f7fc41635d72aaaefe2633c7239d39e18fc6803c5127',
     'A body falling on a wooden surface',
   ),
+  // Screams (#492, screams.ts).
+  manScreaming: fs(
+    '325548',
+    'Archeos',
+    '2826150',
+    'Man screaming.wav',
+    '5efba53c2748b64ccba6d64694a230d875d1131c4bbde8fe1ce5c7273cd9e937',
+    'A man screaming, several times over',
+  ),
+  womanScreaming: fs(
+    '208893',
+    'peridactyloptrix',
+    '2737063',
+    'Scream, female x2',
+    '8c543a2020883c6cdca143fcf637290d550ecc0039d7d9f237857bec9a1b8cd1',
+    'A woman screaming, twice',
+  ),
+  loudScream: fs(
+    '406088',
+    'Yin_Yang_Jake007',
+    '7919598',
+    'Loud Female Scream.wav',
+    '38f35b7a47485fb13214706c3bd290bdea18c500914e10e502557d43e78d2154',
+    'One loud scream of a woman',
+  ),
+  hystericalScream: fs(
+    '502924',
+    'tosha73',
+    '10725617',
+    'Hysterical female screams.wav',
+    'c5eaece1f348668f3b11788e0d8a1f57d5caa4c3aadb677a3a4f68c160dfe35a',
+    'A woman screaming hysterically, several times over',
+  ),
 } as const satisfies Record<string, Source>;
 
 export type SourceKey = keyof typeof SOURCES;
@@ -1221,7 +1254,11 @@ export function outputFiles(sound: Pick<Sound, 'category' | 'name'>): { ogg: str
   return { ogg: `${base}.ogg`, aac: `${base}.aac.m4a` };
 }
 
+/** What encoding needs to know of a sound; `opus`: its own bitrate for Opus, kbit/s. */
+export type Encoded = Pick<Sound, 'channels'> & { opus?: number };
+
 /** Encoder bitrates, kbit/s. */
-export function bitrates(sound: Pick<Sound, 'channels'>): { opus: number; aac: number } {
-  return sound.channels === 1 ? { opus: 48, aac: 64 } : { opus: 80, aac: 112 };
+export function bitrates(sound: Encoded): { opus: number; aac: number } {
+  const { opus, aac } = sound.channels === 1 ? { opus: 48, aac: 64 } : { opus: 80, aac: 112 };
+  return { opus: sound.opus ?? opus, aac };
 }
