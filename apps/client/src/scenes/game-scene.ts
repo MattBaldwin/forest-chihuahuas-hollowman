@@ -1455,8 +1455,15 @@ export function createGameScene({
           // Who struck at them is a foe as well, if they never struck back; but with the stick pushed the
           // view does not come right round for that one, or ahead would lead back to them.
           const foe = f.id === foughtId || (f.id === strikerId && !walking);
-          if (strikes || fought || foe)
-            stays.see(p.x - at.x, p.z - at.z, (strikes ? 2 : 0) + (foe ? 1 : 0));
+          // (One who does nothing yet is in the picture all the same: then it stays.)
+          if (off < MELEE_RANGE ** 2 || strikes || fought || foe)
+            stays.see(
+              p.x - at.x,
+              p.z - at.z,
+              strikes || fought || foe ? (strikes ? 2 : 0) + (foe ? 1 : 0) : -1,
+              f.id,
+              f.id === aimed,
+            );
           if (off < ROUND * ROUND)
             group.see(f.id, p, tallness(f.id) ?? 0, f.id === foughtId, strikes, f.id === aimed);
         }
@@ -2679,7 +2686,7 @@ export function createGameScene({
           }
           if (!input.pushingOn || prevButtons & INPUT_BUTTON.BLOCK) framing.ask();
           const by = calm
-            ? stays.turn(framingView, look.yaw, leaps ? vx : 0, leaps ? vz : 0, dt)
+            ? stays.turn(framingView, look.yaw, leaps ? vx : 0, leaps ? vz : 0, dt, walking)
             : framing.turn(framingView, look.yaw, local, vx, vz, fought, dt);
           turnedBy = by;
           if (by !== 0) input.turnView(by);

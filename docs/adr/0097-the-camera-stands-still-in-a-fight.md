@@ -27,6 +27,22 @@ wood with both thumbs at rest, they added up to 3 to 6 m of travel to the player
 - **Struck down**, the view sinks to the body over 1.5 s, and is no steeper than 40 degrees. The boom
   used to rise by 0.7 rad, which looked down at 63 degrees upright, in half a second.
 
+### Among several (correction)
+
+Since a crew's foes keep to the player (#465) they come from every side and take turns, and "who strikes at
+them" was a new one every second: the view went round to each, 1,150 degrees in half a minute with the
+hands off it, at up to 81 in one second. So:
+
+- **Anybody within 3 m in the picture is enough for it to stay.** That is so for a player who stands or only
+  strikes. The others have the arrow.
+- It turns when nobody is in it (the shortest way to somebody), for the one the player strikes at, and, while
+  they walk, for one they fight, if that takes nobody who counts as much out of it.
+- **One turn is for one foe**, until he is well inside; then it rests for 2.5 s. Only for the same one again, or
+  with nobody in the picture, does it turn sooner.
+- 80 degrees a second only while the player walks; standing, 60 at most.
+
+This replaces "until all of them stand inside" above: with three round the player they never all do.
+
 ## Consequences
 
 - One the player walks straight past is out of the picture until the stick is let go and for about a

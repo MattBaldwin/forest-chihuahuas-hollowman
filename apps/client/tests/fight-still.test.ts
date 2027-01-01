@@ -84,14 +84,41 @@ describe.each([60, 30, 20, 10])('the fight camera at %i pictures a second', (rat
     }
   });
 
-  it('keeps the one who winds up inside when two do not fit', () => {
+  it('standing, stays for the one in the picture when another winds up out of it', () => {
+    const still = new FightStill();
+    for (let i = 0; i < 4 * rate; i++) {
+      still.begin();
+      still.see(0, -1.5, 1, 1);
+      still.see(-1.6, 0.8, 3, 2);
+      expect(still.turn(UPRIGHT, 0, 0, 0, 1 / rate)).toBe(0);
+    }
+  });
+
+  it('standing, turns for the one they strike at, and then rests', () => {
+    const still = new FightStill();
+    let yaw = 0;
+    let stopped = 0;
+    for (let i = 1; i <= 8 * rate; i++) {
+      const first = i < 3 * rate;
+      still.begin();
+      still.see(1.9, -0.6, 1, 1, !first);
+      still.see(-1.9, 0.2, 1, 2, first);
+      const by = still.turn(UPRIGHT, yaw, 0, 0, 1 / rate);
+      if (by === 0 && yaw > 0 && !stopped) stopped = i / rate;
+      if (stopped && i / rate < stopped + 2) expect(by).toBe(0);
+      yaw += by;
+    }
+    expect(stopped).toBeGreaterThan(0);
+  });
+
+  it('walking, keeps the one who winds up inside when two do not fit', () => {
     const still = new FightStill();
     let yaw = 0;
     for (let i = 0; i < 4 * rate; i++) {
       still.begin();
       still.see(1.6, -0.2, 1);
       still.see(-1.6, -0.2, 2);
-      yaw += still.turn(UPRIGHT, yaw, 0, 0, 1 / rate);
+      yaw += still.turn(UPRIGHT, yaw, 0, 0, 1 / rate, true);
     }
     const aside = Math.atan2(
       -1.6 * Math.cos(yaw) + 0.2 * Math.sin(yaw),
