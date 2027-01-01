@@ -24,7 +24,7 @@ describe('sources', () => {
   it('every source is used by a sound', () => {
     const used = new Set([
       ...[...SOUNDS, ...BLOWS].flatMap((s) => s.layers.map((l) => l.source)),
-      ...SCREAMS.flatMap((s) => [s.voice.source, s.over.source]),
+      ...SCREAMS.flatMap((s) => s.throats.map((t) => t.source)),
     ]);
     expect([...used].sort()).toEqual(Object.keys(SOURCES).sort());
   });

@@ -86,8 +86,10 @@ The scream of one that starts to run at someone (#492) is the enemy's `sounds.ru
 `tools/audio-library/src/screams.ts` makes the Hollowed's six takes. The sim says who screams and
 when (`RUSH_STARTED`; `RUSH_HUSHED` is the quiet before it), and `apps/client/src/audio/rush-screams.ts`
 plays it from the creature's mouth all the way, each creature at a pitch of its own. Full level within
-10 m, 4 dB less at 20 m, 7.5 dB less at 30 m; at its loudest it stays about 4 dB under a light blow
-that lands on the player. One that answers another is softer and shorter (`sounds.rushAnswer`).
+10 m, 3 dB less at 20 m, 5 dB less at 30 m; at its loudest it stays about 3 dB under a light blow
+that lands on the player. It rises until it is cut off, and the cut comes with the blow: a take at
+least as long as the run ahead is picked, a short run comes into it later, and its pace follows what
+is left of the run. One that answers another is softer and shorter (`sounds.rushAnswer`).
 
 ## Out of scope for this document
 

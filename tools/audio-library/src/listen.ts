@@ -23,7 +23,7 @@ type Listed = Pick<Sound, 'name' | 'category' | 'description' | 'loop'> & {
 export const LISTED: readonly Listed[] = [
   ...SOUNDS,
   ...BLOWS,
-  ...SCREAMS.map((s) => ({ ...s, layers: [s.voice, s.over] })),
+  ...SCREAMS.map((s) => ({ ...s, layers: s.throats })),
 ];
 
 export function listeningPage(sounds: readonly Listed[], base: string): string {

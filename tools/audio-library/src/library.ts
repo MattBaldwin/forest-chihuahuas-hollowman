@@ -437,13 +437,21 @@ export const SOURCES = {
     'A body falling on a wooden surface',
   ),
   // Screams (#492, screams.ts).
-  manScreaming: fs(
-    '325548',
-    'Archeos',
-    '2826150',
-    'Man screaming.wav',
-    '5efba53c2748b64ccba6d64694a230d875d1131c4bbde8fe1ce5c7273cd9e937',
-    'A man screaming, several times over',
+  horrorShrieks: fs(
+    '320740',
+    'AderuMoro',
+    '1118942',
+    'Horror shrieks woman',
+    'b15ef1e000b2f2fdc97381ab4c12a659e83c12b1758cb7d9c40c72fe1e2a6fba',
+    'A woman shrieking, twice',
+  ),
+  chokedBreath: fs(
+    '520286',
+    'hisoul',
+    '1929421',
+    'Zisa, Choke, Inhale, Wheeze, Strangle, High Pitched_4.wav',
+    '1a411ac243d25a6e13a4589a197f0694b002862a9b9cd48b192ef75788c443ff',
+    'A choked, high breath drawn in',
   ),
   womanScreaming: fs(
     '208893',
