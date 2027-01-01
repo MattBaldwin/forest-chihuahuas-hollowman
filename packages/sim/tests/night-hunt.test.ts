@@ -119,26 +119,27 @@ describe('out of the light anywhere at night, the wave hunts you (#482)', () => 
     expect(CONTENT.require(EnemyType, HOLLOWED).ai.rushOutOfLight).toBe(REACH);
   });
 
-  it.each([1, 2, 3, 8])(
-    'night %i: standing 15, 21, 30 or 45 m out in any of four ways, the first rush in time, screamed at the rush',
-    (n) => {
+  // One night and one distance a case (they were one test a night, 16 nights long, which ran out
+  // of time under a full run's load): the same checks, each distance on its own.
+  it.each([1, 2, 3, 8].flatMap((n) => [15, 21, 30, 45].map((from) => [n, from] as const)))(
+    'night %i: standing %i m out in any of four ways, the first rush in time, screamed at the rush',
+    (n, from) => {
       const most = within(n);
       const times: string[] = [];
       let longest = 0;
-      for (const from of [15, 21, 30, 45])
-        for (const [k, bearing] of BEARINGS.entries()) {
-          const { screams } = night(n, `hunt-${n}-${from}-${k}`, at(from, bearing), most + 10);
-          const first = screams[0];
-          times.push(`${from} m ${k}: ${first ? first.t.toFixed(1) : 'none'}`);
-          longest = Math.max(longest, first?.t ?? Infinity);
-          // Each scream at the rush: within its reach of her, and it runs at her at once (half a
-          // second later 1 m nearer, or on her).
-          for (const s of screams) {
-            const what = `${from} m ${k} at ${s.t}: ${s.gap.toFixed(1)} then ${s.soon?.toFixed(1)}`;
-            expect(s.gap, what).toBeLessThanOrEqual(REACH + 1);
-            if (s.soon !== null) expect(s.soon <= 2.5 || s.soon <= s.gap - 1, what).toBe(true);
-          }
+      for (const [k, bearing] of BEARINGS.entries()) {
+        const { screams } = night(n, `hunt-${n}-${from}-${k}`, at(from, bearing), most + 10);
+        const first = screams[0];
+        times.push(`${from} m ${k}: ${first ? first.t.toFixed(1) : 'none'}`);
+        longest = Math.max(longest, first?.t ?? Infinity);
+        // Each scream at the rush: within its reach of her, and it runs at her at once (half a
+        // second later 1 m nearer, or on her).
+        for (const s of screams) {
+          const what = `${from} m ${k} at ${s.t}: ${s.gap.toFixed(1)} then ${s.soon?.toFixed(1)}`;
+          expect(s.gap, what).toBeLessThanOrEqual(REACH + 1);
+          if (s.soon !== null) expect(s.soon <= 2.5 || s.soon <= s.gap - 1, what).toBe(true);
         }
+      }
       expect(longest, times.join('; ')).toBeLessThanOrEqual(most);
     },
   );

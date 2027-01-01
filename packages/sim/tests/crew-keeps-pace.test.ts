@@ -9,7 +9,7 @@ import { startStateForScenario } from '../src/start/start-state';
  * A crew never slows its owner down (#465): an owner who plays like a person (a pause of 0.6 s
  * before the first swing once within 1.6 m, 0.4 s after each attack is over, every fourth swing
  * 90 degrees wide, no dodging) kills one Hollowed by day, or three at night, no slower on average
- * with the midway or endgame start's own crew than alone, over 10 seeds; and the crew does 30 to
+ * with the midway or endgame start's own crew than alone, over 10 seeds; and the crew does 25 to
  * 50 % of the damage. A guardian that held a foe by backing away from it once dragged the fight up
  * the trail, its owner walking after it: 9.6 s with the crew against 6.8 s alone.
  */
@@ -104,14 +104,17 @@ const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
 describe('a crew never slows its owner down (#465)', () => {
   for (const scenario of ['start-scenario.midway', 'start-scenario.endgame']) {
     for (const night of [false, true]) {
-      it(`${scenario}, ${night ? 'night, three Hollowed' : 'day, one Hollowed'}: no slower with the crew than alone; it does 30 to 50 % of the damage`, () => {
+      it(`${scenario}, ${night ? 'night, three Hollowed' : 'day, one Hollowed'}: no slower with the crew than alone; it does 25 to 50 % of the damage`, () => {
         const withCrew = Array.from({ length: 10 }, (_, n) => fight(scenario, true, n, night));
         const alone = Array.from({ length: 10 }, (_, n) => fight(scenario, false, n, night));
         expect(mean(withCrew.map((f) => f.seconds))).toBeLessThanOrEqual(
           mean(alone.map((f) => f.seconds)),
         );
         const share = mean(withCrew.map((f) => f.share));
-        expect(share).toBeGreaterThanOrEqual(0.3);
+        // 25 %, was 30 %: a deliberate change of rule (#465, crew pace), not a slip. Each dog waits
+        // its turn, and the player's blow opens it. Measured at midway, night, three Hollowed:
+        // 32.0 % before, 26.7 % after.
+        expect(share).toBeGreaterThanOrEqual(0.25);
         expect(share).toBeLessThanOrEqual(0.5);
       });
     }

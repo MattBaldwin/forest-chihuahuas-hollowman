@@ -1,5 +1,5 @@
 import { ChihuahuaType, SessionPresetType, loadGameContent } from '@fch/content';
-import { SERVER_TICK_HZ, type Intent, type SimEvent } from '@fch/protocol';
+import { INPUT_BUTTON, SERVER_TICK_HZ, type Intent, type SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_AI } from '../src/ai/config';
 import { FLAT_GROUND } from '../src/physics/static-world';
@@ -47,25 +47,60 @@ function room(crews: Record<string, readonly string[]>, extra: Partial<SimOption
   const events: SimEvent[] = [];
   events.push(...sim.events.drain());
   const seq: Record<string, number> = {};
+  /**
+   * A foe the first player is to land one blow on (#465: the crew bites in the openings its owner
+   * makes), standing where they are, facing it, swinging once it is within reach; then still again.
+   */
+  let landOn: number | null = null;
+  let nextSwing = 0;
   const run = (n: number, each?: () => void) => {
     for (let i = 0; i < n; i++) {
       for (const id of ids) {
         if (!sim.getPlayerMotion(id)) continue;
         seq[id] = (seq[id] ?? 0) + 1;
+        let yaw = 0;
+        let moveY = 0;
+        let buttons = 0;
+        const me = sim.playerEntity(id);
+        const [p, q] = [me, landOn].map((e) =>
+          e === null || e === undefined ? undefined : sim.snapshot().entities[e]?.transform,
+        );
+        if (id === ids[0] && p && q) {
+          yaw = Math.atan2(-(q.x - p.x), -(q.z - p.z));
+          // It walks up to the foe to strike it.
+          if (Math.hypot(q.x - p.x, q.z - p.z) >= 1.6) moveY = 1;
+          else if (sim.tick >= nextSwing) {
+            buttons = INPUT_BUTTON.ATTACK_LIGHT;
+            nextSwing = sim.tick + ticks(0.5);
+          }
+        }
         sim.applyInput(id, {
           seq: seq[id],
           tick: sim.tick + 1,
           moveX: 0,
-          moveY: 0,
-          yaw: 0,
+          moveY,
+          yaw,
           pitch: 0,
-          buttons: 0,
+          buttons,
         });
       }
       sim.tickOnce();
-      events.push(...sim.events.drain());
+      for (const e of sim.events.drain()) {
+        events.push(e);
+        if (
+          e.type === 'ENTITY_DAMAGED' &&
+          e.entityId === landOn &&
+          e.sourceId === sim.playerEntity(ids[0]!) &&
+          e.amount > 0
+        )
+          landOn = null;
+      }
       each?.();
     }
+  };
+  /** The first player lands one blow on `foe` as soon as it is within reach. */
+  const land = (foe: number) => {
+    landOn = foe;
   };
   /** Who `foe` is going for now: its target. */
   const after = (foe: number) => sim.getAi(foe)?.target ?? null;
@@ -74,7 +109,7 @@ function room(crews: Record<string, readonly string[]>, extra: Partial<SimOption
     const [p, q] = [a, b].map((e) => sim.snapshot().entities[e]?.transform);
     return p && q ? Math.hypot(p.x - q.x, p.z - q.z) : Infinity;
   };
-  return { sim, run, events, after, apart };
+  return { sim, run, events, after, apart, land };
 }
 
 describe('fighting beside its owner (#465)', () => {
@@ -97,6 +132,8 @@ describe('fighting beside its owner (#465)', () => {
     let foughtBack = false;
     let aimedAt = 0;
     let seen = r.events.length;
+    // Its owner lands one blow: that opens the crew's bites (#465).
+    r.land(h);
     r.run(ticks(6), () => {
       if (r.sim.getAi(m!.eid)?.state === 'ATTACK' && r.sim.getAi(m!.eid)?.target === h)
         struck = true;
@@ -115,8 +152,13 @@ describe('fighting beside its owner (#465)', () => {
     });
     expect(struck).toBe(true);
     expect(foughtBack).toBe(true);
-    // The owner never swung: every wound is the member's.
-    expect(r.sim.getCombatant(h)!.health).toBeLessThan(r.sim.getCombatant(h)!.healthMax);
+    // It wounded the foe itself (its owner's one blow aside).
+    expect(
+      r.events.some(
+        (e) =>
+          e.type === 'ENTITY_DAMAGED' && e.entityId === h && e.sourceId === m!.eid && e.amount > 0,
+      ),
+    ).toBe(true);
     // The foe struck at the member, aimed at it. Whether that wounds it is another matter: it
     // gets out from under most blows at it now (#481: three in four, with a dodge).
     expect(aimedAt).toBeGreaterThan(0);
@@ -131,7 +173,13 @@ describe('fighting beside its owner (#465)', () => {
     const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 2 }, 0);
     let struckFirst: 'member' | 'foe' | null = null;
     let stoodOff = false;
+    let landing = false;
     r.run(ticks(12), () => {
+      // Once the foe has struck, its owner lands one blow: that opens the crew's bites (#465).
+      if (struckFirst === 'foe' && !landing) {
+        landing = true;
+        r.land(h);
+      }
       const ai = r.sim.getAi(m!.eid);
       const foe = r.sim.getAi(h);
       if (
@@ -147,7 +195,12 @@ describe('fighting beside its owner (#465)', () => {
     expect(struckFirst).toBe('foe');
     expect(stoodOff).toBe(true);
     // Then in: it hurt the foe.
-    expect(r.sim.getCombatant(h)?.health ?? 0).toBeLessThan(r.sim.getCombatant(h)?.healthMax ?? 1);
+    expect(
+      r.events.some(
+        (e) =>
+          e.type === 'ENTITY_DAMAGED' && e.entityId === h && e.sourceId === m!.eid && e.amount > 0,
+      ),
+    ).toBe(true);
   });
 
   it('leaves a wild chihuahua be, right beside its owner', () => {

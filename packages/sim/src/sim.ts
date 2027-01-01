@@ -78,7 +78,7 @@ import { createAiRuntime, type AiCounters, type AiStateView } from './ai/runtime
 import { createSpawner } from './ai/spawner';
 import { wayOut } from './ai/way-out';
 import { createMercy } from './ai/mercy';
-import { isTargetable } from './ai/targets';
+import { hostile, isTargetable } from './ai/targets';
 import {
   combatPhase,
   idleCombat,
@@ -950,7 +950,71 @@ export function createSim(options: SimOptions): Sim {
   const statuses = createStatuses(c, () => tick, DT);
   // Made below, once the light and the pack exist; the AI reads its zone only while running.
   let campfire: CampfireRuntime | undefined;
+  // The crew keeps its owner's pace (#465): the last tick each player landed a blow on a foe or
+  // parried one.
+  const paceOpenedAt = new Map<number, number>();
+  /** The opening each player's crew last bit on: one bite an opening. */
+  const paceSpentOn = new Map<number, { on: number; bites: number; at: number }>();
+  /** Since when each player has had a foe on them with no opening; and openings that came alone. */
+  const paceFoughtSince = new Map<number, number>();
+  const paceUnopened = new Map<number, number>();
+  const foes = (a: number, b: number) =>
+    Combat.faction[a] !== undefined &&
+    Combat.faction[b] !== undefined &&
+    Combat.faction[a] !== Combat.faction[b];
+  const opensPace = (player: number, other: number | null) => {
+    if (other === null || Player.connected[player] === undefined || !foes(player, other)) return;
+    paceOpenedAt.set(player, tick);
+  };
+  // A blow its owner lands opens a bite; one they take does not (their crew springs to their
+  // defence instead, without damage: the AI's `defend`).
+  events.on('ENTITY_DAMAGED', (e) => opensPace(e.sourceId ?? -1, e.entityId));
+  events.on('ATTACK_PARRIED', (e) => opensPace(e.entityId, e.sourceId));
   const ai = createAiRuntime({
+    crewPace: (leader, fought) => {
+      const rules = preset.chihuahuaEncounters.crew.inWorld;
+      const window = rules.biteWindowSeconds;
+      // A foe on its owner and no opening for a while: one opens by itself, for one bite.
+      const last = paceOpenedAt.get(leader);
+      if (!fought) paceFoughtSince.delete(leader);
+      else if (!paceFoughtSince.has(leader)) paceFoughtSince.set(leader, tick);
+      const since = Math.max(last ?? -1, paceFoughtSince.get(leader) ?? tick);
+      if (
+        fought &&
+        rules.biteUnopenedSeconds > 0 &&
+        tick - since >= Math.round(rules.biteUnopenedSeconds / DT)
+      ) {
+        paceOpenedAt.set(leader, tick);
+        paceUnopened.set(leader, tick);
+      }
+      const opened = paceOpenedAt.get(leader);
+      // No limit, or its owner down: every tick is an opening (it bites as it can).
+      if (window <= 0 || !!downed?.isDowned(leader)) {
+        return { bites: true, openedAt: tick, feintsPerSecond: rules.feintsPerSecondHeld };
+      }
+      const bites =
+        opened !== undefined &&
+        tick - opened <= Math.round(window / DT) &&
+        !(
+          paceSpentOn.get(leader)?.on === opened &&
+          (paceSpentOn.get(leader)?.bites ?? 0) >=
+            (paceUnopened.get(leader) === opened ? 1 : rules.bitesPerOpening)
+        ) &&
+        // Its bites come apart, not in one rush.
+        !(
+          paceSpentOn.get(leader)?.on === opened &&
+          tick - (paceSpentOn.get(leader)?.at ?? -Infinity) < Math.round(rules.biteGapSeconds / DT)
+        );
+      return { bites, openedAt: opened ?? -1, feintsPerSecond: rules.feintsPerSecondHeld };
+    },
+    spendCrewPace: (leader, openedAt) => {
+      const spent = paceSpentOn.get(leader);
+      paceSpentOn.set(leader, {
+        on: openedAt,
+        bites: spent?.on === openedAt ? spent.bites + 1 : 1,
+        at: tick,
+      });
+    },
     world,
     c,
     observation,
@@ -2716,8 +2780,17 @@ export function createSim(options: SimOptions): Sim {
       return state === 'CHASE' || state === 'ATTACK';
     },
     lead: (eid, owner, follow) => ai.lead(eid, owner, follow),
+    order: (eid, order) => ai.order(eid, order),
+    camp: () => campfire?.zone() ?? null,
+    isThreat: (owner, foe) =>
+      isTargetable(c, foe) &&
+      hostile(c, owner, foe) &&
+      ai.crewMayFight(foe) &&
+      Combat.state[foe]?.action !== 'DEFEATED',
+    playerIdOf: (eid) => Player.playerId[eid],
   });
   crewMembers = companions;
+  Object.assign(intentHandlers, companions.intents);
   // Trials first: a duel's yield is a win before encounters see a retreat.
   ai.useSpawner((t) => {
     recruitment.step(t);
