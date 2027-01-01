@@ -49,8 +49,9 @@ import { BodyPace } from './body-pace';
 import { HeadPace } from './head-pace';
 import { crumplesFrom } from './fall-clip';
 import { FallsClear } from './falls-clear';
+import { hinge } from './elbow';
 import { Lies } from './lies';
-import { BodyRests } from './body-rests';
+import { BodyRests, laysItself } from './body-rests';
 import { StickPace } from './stick-pace';
 import { ArmsThrown } from './arms-thrown';
 import { HitJolt } from './hit-jolt';
@@ -564,9 +565,6 @@ export class CharacterView {
     this.armStop = strikers.every((a) => a.every(Boolean))
       ? new ArmStop(strikers as unknown as Arm[])
       : null;
-    this.rests = strikers.every((a) => a.every(Boolean))
-      ? new BodyRests(model, strikers as unknown as Arm[])
-      : null;
     this.strikingArm = this.armStop ? (strikers[1] as unknown as Arm) : null;
     this.stickStop =
       this.strikingArm && this.weaponGrip
@@ -596,6 +594,10 @@ export class CharacterView {
             skin: BodySkin.create(source, model),
             ...(limbs.every((l) => l.every(Boolean)) ? { legs: limbs as unknown as Leg[] } : {}),
           }
+        : null;
+    this.rests =
+      this.trunk && [...strikers, ...legs].every((a) => a.every(Boolean)) && !laysItself(model)
+        ? new BodyRests(model, this.trunk, strikers as unknown as Arm[], legs as unknown as Arm[])
         : null;
     this.lies = this.trunk && new Lies(this.trunk.hips, this.trunk.head);
     this.weights[LOCOMOTION_STATES.indexOf('idle')] = 1;
@@ -1511,7 +1513,7 @@ export class CharacterView {
     this.due = null;
     const held = this.swings?.aimed === true && this.weaponLength > 0 ? this.stickReach : null;
     held?.mark();
-    if (strikes || this.turnCap?.active)
+    if (input.action !== 'DEFEATED' && (strikes || this.turnCap?.active))
       this.turnCap?.update(real, strikes && phase > STRIKES_OUT && phase < LANDS);
     if (this.standsOff && this.bodiesNear)
       this.standsOff.update(
@@ -1537,6 +1539,10 @@ export class CharacterView {
         this.bodiesNear(),
         this.swings?.secondsToGo ?? 0,
       );
+    if (this.clawRaise && this.armStop && (this.swings?.playing || this.clawReach?.active)) {
+      hinge(this.armStop.arms[0]!, 1);
+      hinge(this.armStop.arms[1]!, -1);
+    }
     if (this.stickStop && this.weaponLength > 0 && this.swings?.aimed && this.bodiesNear)
       this.stickStop.update(this.swings.drawnPhase, this.swings.across, this.bodiesNear());
     if (this.swings?.playing) this.cutThrough?.seen();
@@ -1685,11 +1691,7 @@ export class CharacterView {
     );
     if (this.clear && this.bodiesNear)
       this.clear.update(dt, input.action === 'DEFEATED', this.model, this.bodiesNear());
-    if (this.rests && this.trunk) {
-      this.trunk.hips.getWorldPosition(footing);
-      const under = this.groundAt?.(footing.x, footing.z) ?? this.root.getWorldPosition(footing).y;
-      this.rests.update(input.action === 'DEFEATED' && !airborne, this.model, under, dt);
-    }
+    this.rests?.update(input.action === 'DEFEATED' && !airborne, this.model, this.groundAt, dt);
     this.lies?.update(
       input.action === 'DEFEATED' && !airborne,
       this.root.scale.y,
@@ -1906,8 +1908,10 @@ export class CharacterView {
         this.crumples = this.clear ? crumplesFrom(this.clear.headOf(this.model)) : null;
         const bent = this.crumples !== null;
         // (From where it is seen: a layer may have held it lower than the animation had it.)
-        if (bent) this.joins.look();
         this.fallsBack = this.clear?.fallsBack(this.root, this.bodiesNear?.(), bent) ?? false;
+        if (bent) this.clear!.seenFrom(this.model);
+        if (bent || this.turnCap?.active) this.joins.look();
+        this.turnCap?.drop();
         // (The fall bends its back as well: together they broke it.)
         if (this.fallsBack) this.jolt?.leaves(JOLT_IN_A_FALL);
       }

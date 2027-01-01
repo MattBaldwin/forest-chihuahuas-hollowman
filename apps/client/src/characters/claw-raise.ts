@@ -23,7 +23,14 @@ const REACHES = [0.78, 1] as const;
 const BACK_UP = 0.6;
 const HEAD_UP = 0.75;
 /** The wrist from its shoulder, at a person's size (m): up, out to its own side, and back. */
-const HAND = [0.16, 0.24, 0.1] as const;
+const HAND = [0.26, 0.26, 0.06] as const;
+/**
+ * ... over an elbow that hangs under the line from the shoulder to it, a little out to the side (m). It was
+ * left behind the back, where the recorded swing has it, with the hand over the shoulder: no arm folds like that.
+ */
+const ELBOW = [0.3, -0.6, 0.8] as const;
+/** Half way up it is this much further out (m). */
+const WIDE = 0.25;
 /** Over these phases it folds in, to there (down, out to its own side, ahead); and is let go again. */
 const FOLDS = [2, 2.75] as const;
 const HOME = [0.42, 0.1, 0.2] as const;
@@ -118,7 +125,16 @@ export class ClawRaise {
     to.z += out.x * HAND[2] * size;
     hand.getWorldPosition(at);
     const share = lifts * Math.max(smooth(0, BELOW * size, to.y - at.y), this.stays);
-    if (share > 1e-3) bringWrist(this.arm, at.lerp(to, share));
+    if (share <= 1e-3) return;
+    // (Round, not past the shoulder: so near to it the arm was folded up, and its elbow turned over.)
+    at.lerp(to, share).addScaledVector(
+      out,
+      4 * share * (1 - share) * (1 - this.stays) * WIDE * size,
+    );
+    const { x, z } = out;
+    out.set(x * ELBOW[0] - z * ELBOW[2], ELBOW[1], z * ELBOW[0] + x * ELBOW[2]);
+    out.multiplyScalar(share);
+    bringWrist(this.arm, at, out);
   }
 
   /** The wrist `share` of the way to where it hangs, bent, by its own hip. */

@@ -71,6 +71,11 @@ export class TurnCap {
     return this.shown[2]! > 0;
   }
 
+  /** It falls: which way the shoulders of a lying body face says nothing. Held on to, one arm of the dead stood up in the air. */
+  drop(): void {
+    this.shown[2] = 0;
+  }
+
   /** How far a pair of joints is turned from the way it faces (rad; the wide blow takes them below 0). */
   private turned(pair: Pair): number {
     pair[0].getWorldPosition(left);

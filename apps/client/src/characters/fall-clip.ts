@@ -27,32 +27,19 @@ export const FALL_BACK_CLIP = 'fall back';
 /** Which way it goes over, right of straight ahead (radians). */
 export const GOES_OVER = Math.PI / 4;
 /**
- * How high the head is in the fall over the knees, so far into it (s, m at a person's size). One who was
- * bent double already begins it where its head is no higher than theirs: from the start of it, or over
- * backwards, they got up first, by half a metre, and then fell.
+ * One with their head lower than the first of these (m) is bent double. They begin the fall over the knees
+ * that far into it (s), at the second that much further. From the start of it, or over backwards, they got
+ * up first, by half a metre, and then fell. And it comes down on its knees with its back straight: begun
+ * there, they sat up for it. So they are past that, and already going over.
  */
-const HEAD_AT = [
-  [0, 1.53],
-  [0.07, 1.52],
-  [0.13, 1.44],
-  [0.2, 1.35],
-  [0.27, 1.05],
-] as const;
-/** They are bent double with their head lower than this (m). */
-const BENT = 1.38;
-/** ... and they begin it this much lower: on the way into it the legs straighten (m). */
-const ON_DOWN = 0.05;
+const BENT = [1.38, 1.2] as const;
+const INTO_IT = [0.3, 0.45] as const;
 
 /** One with their head at `height` falls over their knees from here on (s); null: they stand. */
 export function crumplesFrom(height: number): number | null {
-  if (!(height < BENT)) return null;
-  height -= ON_DOWN;
-  for (let i = 1; i < HEAD_AT.length; i++) {
-    const [t, high] = HEAD_AT[i]!;
-    const [was, higher] = HEAD_AT[i - 1]!;
-    if (height >= high) return was + ((t - was) * (higher - height)) / (higher - high);
-  }
-  return HEAD_AT.at(-1)![0];
+  if (!(height < BENT[0])) return null;
+  const much = Math.min(1, (BENT[0] - height) / (BENT[0] - BENT[1]));
+  return INTO_IT[0] + (INTO_IT[1] - INTO_IT[0]) * much;
 }
 const FPS = 30;
 

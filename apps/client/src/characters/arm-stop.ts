@@ -81,7 +81,7 @@ export function bringWrist(arm: Arm, to: Vector3, aside: Vector3 | null = null):
 }
 
 export class ArmStop {
-  private readonly arms: readonly Arm[];
+  readonly arms: readonly Arm[];
   /** How much of it is on (0..1); [1]: how far the last arm looked at has to come back (m). */
   private readonly state = new Float64Array(2);
   /** Which way, and how far, each arm was held back last (world, m). */

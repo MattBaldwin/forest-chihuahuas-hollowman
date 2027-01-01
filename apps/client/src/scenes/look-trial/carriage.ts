@@ -219,6 +219,8 @@ const upperAt = (upper: Object3D) => shoulderAt.setFromMatrixPosition(upper.matr
  * model, so it has bent the body before the flashlight's hold reads the arms.
  */
 export class Carriage extends Bone {
+  /** Struck down it is put on the ground here (`toppling.ts`): nothing else does (`body-rests.ts`). */
+  readonly laysItself = true;
   private readonly soles: readonly Sole[];
   private readonly now: () => number;
   /** How it gets up again. */

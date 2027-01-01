@@ -6,7 +6,7 @@
  * In the drawing alone: the sim's body lies where it fell. Allocates nothing per frame.
  */
 import { GOES_OVER } from './fall-clip';
-import { type Object3D, Vector3 } from 'three';
+import { type Object3D, Quaternion, Vector3 } from 'three';
 import type { Trunk } from './arm-stop';
 
 /** From the hips and the ankles of one who stands to the middle of a lying body's trunk or legs (m). */
@@ -28,11 +28,12 @@ const FROM_THE_FRONT = -0.17;
  */
 const TURNS_MOST = 0.5;
 const TURNS_IN = 0.15;
-/** ... and one that crumples, whose fall goes to its right and forward, by this. */
-const CRUMPLES_ROUND = 1.1;
-/** ... and by no less than this, over so long (s). */
-const SIDEWAYS = 0.7;
-const CRUMPLES_IN = 0.3;
+/**
+ * One bent double goes on down the way it leans, or if it stands over its own feet the way the blow goes;
+ * no further off that than this (rad), or it falls on whoever struck it.
+ */
+const OFF_THE_BLOW = 1.2;
+const LEANS = 0.15;
 /** It slides only while it goes down (s): somebody who walks up to it later may stand over it. */
 const GOES_DOWN = 1.3;
 /** Someone who stands has their head this far over their hips (m). */
@@ -44,6 +45,11 @@ const from = new Vector3();
 const to = new Vector3();
 const world = new Vector3();
 const back = new Vector3();
+const UP = new Vector3(0, 1, 0);
+const turn = new Quaternion();
+const own = new Quaternion();
+const held = new Quaternion();
+const unheld = new Quaternion();
 
 /** How far (px, pz) is from the line between `from` and `to`, seen from above. */
 function besides(px: number, pz: number): number {
@@ -108,14 +114,20 @@ export class FallsClear {
     root.getWorldDirection(back);
     const along = back.x * this.out.x + back.z * this.out.z;
     if (bent) {
-      // To the right of straight ahead: where the blow goes, if it can get round to there.
-      const to = Math.atan2(back.z * this.out.x - back.x * this.out.z, -along);
-      const by = GOES_OVER - to;
-      const round = Math.atan2(Math.sin(by), Math.cos(by));
-      // (Sideways at least: past whoever struck it, it lay hidden behind them. And its fall has no left.)
+      this.own.hips.getWorldPosition(from);
+      this.own.head.getWorldPosition(to).sub(from).setY(0);
+      const { x, z } = this.out;
+      const off = to.length() < LEANS ? 0 : Math.atan2(z * to.x - x * to.z, x * to.x + z * to.z);
+      const goes = Math.max(-OFF_THE_BLOW, Math.min(OFF_THE_BLOW, off));
+      this.out.applyAxisAngle(UP, goes);
+      // (The fall goes to the right of straight ahead; it is turned to where this goes, all at once: see `seenFrom`.)
       this.turns =
-        round > 0 ? -CRUMPLES_ROUND : Math.max(-CRUMPLES_ROUND, Math.min(-SIDEWAYS, round));
-      this.turnsIn = CRUMPLES_IN;
+        GOES_OVER -
+        Math.atan2(
+          back.z * this.out.x - back.x * this.out.z,
+          -(back.x * this.out.x + back.z * this.out.z),
+        );
+      this.turnsIn = 0;
       return false;
     }
     if (along < FROM_THE_FRONT) return false;
@@ -124,6 +136,35 @@ export class FallsClear {
     return true;
   }
   private settled = false;
+
+  /**
+   * Turns the model to where it falls, and the body in it back: it is seen as it was, and its fall is joined
+   * from there. (Turned at the end of that picture, what holds a body's pace had it whirled round for one.)
+   */
+  seenFrom(model: Object3D): void {
+    this.faces = model.rotation.y;
+    this.turned = true;
+    if (this.turns === 0) return;
+    turn.setFromAxisAngle(UP, -this.turns);
+    model.updateWorldMatrix(true, true);
+    const beside = this.own.hips.parent!;
+    for (let i = 0; i < beside.children.length; i++) {
+      const bone = beside.children[i]!;
+      model.worldToLocal(bone.getWorldPosition(world)).applyQuaternion(turn);
+      // (In the model's own terms, then back in the parent's.)
+      model.getWorldQuaternion(held);
+      bone
+        .getWorldQuaternion(own)
+        .premultiply(unheld.copy(held).invert())
+        .premultiply(turn)
+        .premultiply(held);
+      bone.position.copy(beside.worldToLocal(model.localToWorld(world)));
+      bone.quaternion.copy(beside.getWorldQuaternion(held).invert().multiply(own));
+    }
+    model.rotation.y = this.faces + this.turns;
+    model.updateWorldMatrix(false, true);
+  }
+  private turned = false;
 
   /** `down`: it falls or lies. Moves `model`, over all that has posed it, from side to side only. */
   update(
@@ -138,19 +179,19 @@ export class FallsClear {
         model.rotation.y = this.faces;
       }
       this.since += dt;
-      this.settled = false;
+      this.settled = this.turned = false;
       this.time = -1;
       this.by = this.speed = 0;
       return;
     }
     if (this.time < 0) {
       this.time = 0;
-      this.faces = model.rotation.y;
+      if (!this.turned) this.faces = model.rotation.y;
       if (!this.settled) this.away(bodies);
     }
     this.time += dt;
     if (this.turns !== 0) {
-      const u = Math.min(1, this.time / this.turnsIn);
+      const u = this.turnsIn > 0 ? Math.min(1, this.time / this.turnsIn) : 1;
       model.rotation.y = this.faces + this.turns * u * u * (3 - 2 * u);
       model.updateMatrixWorld(true);
     }

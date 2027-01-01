@@ -39,6 +39,8 @@ import { gameStore } from '../../src/state/game-store';
 import { playedContent } from './tuning';
 import { loadRealRig } from './real-rig';
 import { trialRigs } from './trial-rigs';
+import { standOn } from '../../src/scenes/look-trial/footing';
+import { NewPeople } from '../../src/scenes/look-trial/people';
 
 export interface Stage {
   /** Where the enemies stand (m ahead of the player, and to the right). */
@@ -60,6 +62,8 @@ export interface Stage {
   light?: boolean;
   /** Both as the game draws them in the look trial: their own sculpts on the same bones. */
   trial?: boolean;
+  /** How high the ground is as drawn (m; the rules' own is level). */
+  ground?: (x: number, z: number) => number;
 }
 
 export interface Seen {
@@ -84,6 +88,7 @@ export async function fightStage(stage: Stage) {
     simContent = playedContent(),
     light = true,
     trial = false,
+    ground = () => 0,
     health = 1000,
   } = stage;
   const bodies = {
@@ -93,6 +98,7 @@ export async function fightStage(stage: Stage) {
   const { rigs, theirs } = trial ? trialRigs(bodies) : { rigs: bodies, theirs: bodies };
   const content = gameContent();
   let now = 0;
+  if (trial) standOn(ground);
   const snapshots = new Set<(m: SnapshotMessage) => void>();
   const events = new Set<(m: EventsMessage) => void>();
   let welcome: WelcomeMessage | null = null;
@@ -222,7 +228,8 @@ export async function fightStage(stage: Stage) {
       const e = session.mirror.get(id)!;
       if (drawer.has(id) || (e.kind !== 'PLAYER' && !e.combat)) continue;
       const view = new PlayerView(e.kind === 'PLAYER' ? rigs : theirs);
-      view.groundAt = () => 0;
+      view.groundAt = ground;
+      if (trial) NewPeople.follow(view);
       view.bodiesNear = () => foesOf(id);
       view.swingAim = (strike, closing, keep) =>
         aimStrike(
