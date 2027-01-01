@@ -1476,6 +1476,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         if (b.follow?.tactic.reveal) reveal(b);
       }
       if (b.leader !== null) crewFight(b);
+      // On its charge into the firelight (#482) it is after the one it announced, whoever taunts
+      // or strikes it meanwhile: it is not turned aside by her crew.
+      if (b.breach && b.breach.stage !== 'OUT') b.target = b.breach.target;
       // Held still, decided afresh every tick. A stalker is held while the observation system saw
       // a foe observe it this tick (#45): its own side's gaze does not count. Any enemy is held
       // while a status in its `heldBy` is on it (#48: revealed).
@@ -2226,20 +2229,31 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     breachers(night, within) {
       const zone = deps.fireZone?.() ?? null;
       if (!zone || deps.phase() !== 'NIGHT') return [];
+      const fighters = gatherFighters();
       const out: { eid: number; target: number; gap: number }[] = [];
       for (const b of brains.values()) {
         const rule = b.def.entersFirelight;
         if (!rule || night < rule.fromNight || b.breach || b.leaving) continue;
+        // Roused (after someone, her crew in the dark as like as not) and free to move.
         if (b.state !== 'CHASE' && b.state !== 'ATTACK') continue;
-        if (b.target === null || view.looks(b.target) === null) continue;
-        if (Combat.state[b.eid]?.action !== 'NONE' || !isTargetable(c, b.target)) continue;
+        if (Combat.state[b.eid]?.action !== 'NONE') continue;
         const p = at(b.eid);
-        const there = view.position(b.target);
-        if (!p || !there) continue;
-        if (Math.hypot(there.x - zone.x, there.z - zone.z) > zone.radius) continue;
+        if (!p) continue;
         const gap = Math.hypot(p.x - zone.x, p.z - zone.z) - zone.radius - b.def.body.radius;
         if (gap > within) continue;
-        out.push({ eid: b.eid, target: b.target, gap });
+        // It charges at a player in the fire's safe ground, the nearest to it (not their dog).
+        let target: number | null = null;
+        let best = Infinity;
+        for (const f of fighters) {
+          if (view.looks(f.eid) === null || !view.isThreat(b, f.eid)) continue;
+          if (Math.hypot(f.x - zone.x, f.z - zone.z) > zone.radius) continue;
+          const d = Math.hypot(f.x - p.x, f.z - p.z);
+          if (d < best) {
+            best = d;
+            target = f.eid;
+          }
+        }
+        if (target !== null) out.push({ eid: b.eid, target, gap });
       }
       return out.sort((x, y) => x.gap - y.gap || x.eid - y.eid);
     },

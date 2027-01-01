@@ -52,9 +52,12 @@ function byTheFire(o: {
   fuel?: number;
   brutes?: number;
   bearing?: number;
+  crew?: boolean;
   out?: number;
 }) {
-  const base = startStateForScenario(CONTENT, 'start-scenario.scratch', 'a')!;
+  const base = startStateForScenario(CONTENT, 'start-scenario.scratch', 'a', {
+    crew: o.crew ?? false,
+  })!;
   const start: GameStartState = {
     ...base,
     day: o.night,
@@ -70,6 +73,7 @@ function byTheFire(o: {
     campfireOn: true,
     nightWavesOn: true,
     downedRulesOn: true,
+    crewInWorld: o.crew ?? false,
   });
   sim.addPlayer('a', { displayName: 'A' });
   const me = sim.playerEntity('a')!;
@@ -272,8 +276,14 @@ type Answer = 'stands' | 'blocks' | 'dodges';
  * but face it), `blocks` (holds block from the warning on, facing it) or `dodges` (to the side as
  * its blow winds up). What she loses, and what the fire does to it.
  */
-function charge(answer: Answer, n: number, fuel = 1) {
-  const w = byTheFire({ night: 2, seed: `fair-${n}`, fuel, bearing: (n * 2 * Math.PI) / 10 });
+function charge(answer: Answer, n: number, fuel = 1, crew = false) {
+  const w = byTheFire({
+    night: 2,
+    seed: `fair-${n}`,
+    fuel,
+    bearing: (n * 2 * Math.PI) / 10,
+    crew,
+  });
   const brute = w.brutes[0]!;
   const full = w.sim.getCombatant(w.me)!.health;
   let dodged = false;
@@ -303,7 +313,15 @@ function charge(answer: Answer, n: number, fuel = 1) {
   const burnt = w.events
     .filter((x) => x.type === 'ENTITY_DAMAGED' && x.entityId === brute && x.damageType === 'FIRE')
     .reduce((t, x) => t + (x.type === 'ENTITY_DAMAGED' ? x.amount : 0), 0);
+  const crewIds = new Set(w.sim.crewBodies().map((b) => b.eid));
+  const struck = w.events.filter(
+    (x) => x.type === 'ENTITY_DAMAGED' && x.sourceId === brute && x.damageType !== 'FIRE',
+  );
   return {
+    /** Whom its blow struck: her, or one of her crew. */
+    onHer: struck.some((x) => x.type === 'ENTITY_DAMAGED' && x.entityId === w.me),
+    onCrew: struck.some((x) => x.type === 'ENTITY_DAMAGED' && crewIds.has(x.entityId)),
+    crew: crewIds.size,
     left,
     lost: 1 - w.sim.getCombatant(w.me)!.health / full,
     burnt,
@@ -326,6 +344,8 @@ describe('fair (#482): one charge at a player awake by the fire', () => {
           lost: r.map((x) => +x.lost.toFixed(2)),
           burnt: +mean(r.map((x) => x.burnt)).toFixed(1),
           died: r.filter((x) => x.died).length,
+          onHer: r.filter((x) => x.onHer).length,
+          onCrew: r.filter((x) => x.onCrew).length,
         }),
       );
     return r;
@@ -351,5 +371,11 @@ describe('fair (#482): one charge at a player awake by the fire', () => {
       row('stands, fire at 15 %', (n) => charge('stands', n, 0.15)).map((x) => x.burnt),
     );
     expect(low).toBeLessThan(full);
+  }, 300_000);
+
+  it('with her crew beside her it is still she it strikes, and they do not stand in its way for free', () => {
+    const r = row('stands, crew beside her', (n) => charge('stands', n, 1, true));
+    for (const x of r) expect(x.crew).toBeGreaterThan(0);
+    expect(r.filter((x) => x.onHer).length).toBeGreaterThanOrEqual(8);
   }, 300_000);
 });
