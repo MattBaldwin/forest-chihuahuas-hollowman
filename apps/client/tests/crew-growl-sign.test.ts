@@ -371,6 +371,14 @@ describe('one arrow per enemy (#482): while an edge arrow shows the threat, the 
     expect(edgeArrowFor(7, 3, true, [3, 5], shown([true, true]))).toBe(false);
   });
 
+  it('the enemy being fought, whose arrow is now one of the two at the edge (#484), counts too', () => {
+    // FoesBehind puts the fought enemy in a place of its own: the growl at it has no arrow.
+    const told = [9, 7];
+    expect(edgeArrowFor(7, null, false, told, () => true)).toBe(true);
+    // Its arrow faded out (none drawn in that place): the growl's arrow shows again.
+    expect(edgeArrowFor(7, null, false, told, (place) => place === 0)).toBe(false);
+  });
+
   it('then the sign draws the words only', () => {
     const figure = { x: 200, top: 300, bottom: 420 };
     const safe = { left: 12, top: 12, right: 378, bottom: 652 };

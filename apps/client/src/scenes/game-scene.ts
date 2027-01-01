@@ -192,6 +192,7 @@ import {
   arrowX,
   clearAtEdge,
   edgeMark,
+  foeArrow,
   type FoeMarkPoint,
   setFoeArrow,
   setFoeMark,
@@ -856,10 +857,11 @@ export function createGameScene({
       angle,
       heading: headingOf(forward),
       inView,
+      // The edge arrows (#484) hold whom they fight out of the picture too: only they count.
       edgeArrow: edgeArrowFor(
         growl.threat,
-        markedAtEdge,
-        foeMark() !== null,
+        null,
+        false,
         foesBehind.told,
         (place) => foeArrow(place) !== null,
       ),
