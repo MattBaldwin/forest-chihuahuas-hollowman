@@ -70,10 +70,8 @@ export const TAG_GAPS = [14, 12, 16, 18, 20] as const;
 export const AIM_CLEAR = 22;
 /** Kept clear of a touch button, px. */
 const CONTROL_GAP = 8;
-/** Kept clear of the player and the object, px. */
+/** Kept clear of the object, px (the player: their outline + `OUTLINE_GAP`). */
 const BODY_GAP = 4;
-/** Upright: the lane ahead reaches this far either side of the player's drawn width, px. */
-export const LANE_MARGIN = 24;
 /** Kept inside the screen's sides, px. */
 const EDGE = 8;
 /** Beside or below the object, the gap to it, px: the tail spans it, short as above. */
@@ -136,8 +134,15 @@ function tipToRing(
   if (!ring || ring.rx === undefined || ring.ry === undefined) return false;
   const w = target.right - target.left;
   const h = target.bottom - target.top;
-  return target.top >= ring.y - ring.ry - RING_CLEAR || w >= FLAT_RATIO * h;
+  return target.top >= ring.y - ring.ry - RING_CLEAR - RING_RISE || w >= FLAT_RATIO * h;
 }
+
+/**
+ * How far a thing may rise over its ring's far line, CSS px, and still count as in the ring (the
+ * tip then ends `TIP_OUT` over the ring line, at the thing's top). #397 full set, 16 sideways:
+ * three marshmallows whose drawn box rose 9 px over the ring's line had the tag's tip 20 px up in the air.
+ */
+const RING_RISE = 12;
 
 type Box = { left: number; top: number; right: number; bottom: number };
 
@@ -182,18 +187,83 @@ export function tagObstacles(target: ScreenRect, l: TagLayout): Box[] {
   for (const c of l.keepClear ?? []) out.push(grow(c, CONTROL_GAP));
   const p = l.player;
   if (p) {
-    out.push(grow(p, BODY_GAP));
+    // #397 blind review of 6b8eaa8b, 32 upright: the player's drawn outline (head over shoulders)
+    // + 8 device px, not one box as wide as the shoulders from the feet to the crosshair. A label
+    // over the log beside the player's head no longer counts as on the player or their path.
+    const [head, body] = playerOutline(p);
+    out.push(grow(head, OUTLINE_GAP), grow(body, OUTLINE_GAP));
     // Upright: the path ahead, from the player's head up to the crosshair (#273).
     if (l.portrait && l.touch && p.top > l.crosshairY) {
       out.push({
-        left: p.left - LANE_MARGIN,
+        left: head.left - OUTLINE_GAP,
         top: l.crosshairY,
-        right: p.right + LANE_MARGIN,
+        right: head.right + OUTLINE_GAP,
         bottom: p.top,
       });
     }
   }
   return out;
+}
+
+/** The player's head, as a share of their drawn box's width and height. */
+const HEAD_WIDE = 0.45;
+const HEAD_TALL = 0.17;
+
+/** 8 device px at DPR 3: how far a label keeps from a drawn outline, CSS px. */
+const OUTLINE_GAP = 8 / 3;
+
+/** The player's drawn outline as two boxes: the head, then shoulders to feet. */
+export function playerOutline(p: ScreenRect): readonly [Box, Box] {
+  const w = p.right - p.left;
+  const cx = (p.left + p.right) / 2;
+  const neck = p.top + (p.bottom - p.top) * HEAD_TALL;
+  return [
+    { left: cx - (w * HEAD_WIDE) / 2, top: p.top, right: cx + (w * HEAD_WIDE) / 2, bottom: neck },
+    { left: p.left, top: neck, right: p.right, bottom: p.bottom },
+  ];
+}
+
+/**
+ * Where the tail of a tag drawn at `s` ends (as `tagPath` draws it, `radius` its corners).
+ */
+export function tagTip(s: TagSpot, radius = 6): { x: number; y: number } {
+  const x0 = s.left;
+  const y0 = s.top;
+  const x1 = x0 + s.width;
+  const y1 = y0 + s.height;
+  const r = Math.min(radius, s.height / 2);
+  const reach = TAIL_MAX - 2;
+  const along = (lo: number, hi: number, v: number) =>
+    Math.min(hi - r - TAIL_HALF, Math.max(lo + r + TAIL_HALF, v));
+  const lean = (q: number, aim: number) => Math.min(q + reach, Math.max(q - reach, aim));
+  if (s.aimY >= y1)
+    return { x: lean(along(x0, x1, s.aimX), s.aimX), y: Math.min(s.aimY - 2, y1 + reach) };
+  if (s.aimY <= y0)
+    return { x: lean(along(x0, x1, s.aimX), s.aimX), y: Math.max(s.aimY + 2, y0 - reach) };
+  if (s.aimX >= x1)
+    return { x: Math.min(s.aimX - 2, x1 + reach), y: lean(along(y0, y1, s.aimY), s.aimY) };
+  return { x: Math.max(s.aimX + 2, x0 - reach), y: lean(along(y0, y1, s.aimY), s.aimY) };
+}
+
+/**
+ * Whether a tag's tip ends on or at the player's body: at the tip, or just past it toward what it
+ * points at (the thing or its ring, there hidden by them). #397 blind review of 6b8eaa8b: "Fallen
+ * hardwood, needs a tool" ended at the player's arm, the ring there behind them, and read as the
+ * player's label. Then the next place is tried.
+ */
+export function tipOnBody(s: TagSpot, player: ScreenRect | null | undefined): boolean {
+  if (!player) return false;
+  const tip = tagTip(s);
+  const dx = s.aimX - tip.x;
+  const dy = s.aimY - tip.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const past = { x: tip.x + (dx / len) * TIP_OUT[1], y: tip.y + (dy / len) * TIP_OUT[1] };
+  const inside = (b: Box, q: { x: number; y: number }) =>
+    q.x >= b.left && q.x <= b.right && q.y >= b.top && q.y <= b.bottom;
+  return playerOutline(player).some((b) => {
+    const g = grow(b, OUTLINE_GAP);
+    return inside(g, tip) || inside(g, past);
+  });
 }
 
 /**
@@ -276,13 +346,15 @@ export function placeTag(
     };
   };
 
+  const free = (s: TagSpot): boolean => !tipOnBody(s, l.player);
+
   const tryKind = (kind: TagKind): TagSpot | null => {
     switch (kind) {
       case 'ABOVE': {
         const left = clampX(tcx - w / 2);
         for (const bottom of bottoms) {
           const b = box(left, bottom - h);
-          if (clear(b)) return spot('ABOVE', b);
+          if (clear(b) && free(spot('ABOVE', b))) return spot('ABOVE', b);
         }
         return null;
       }
@@ -303,7 +375,7 @@ export function placeTag(
               const tip = tipOver(left, w, fullRing!.x);
               for (const out of TIP_OUT) {
                 const b = box(left, arcTop(fullRing!, tip) - out - reach - h);
-                if (clear(b)) return spot('SHIFTED', b);
+                if (clear(b) && free(spot('SHIFTED', b))) return spot('SHIFTED', b);
               }
             }
           }
@@ -317,7 +389,7 @@ export function placeTag(
             const left = tcx - w / 2 + dir * d;
             if (left !== clampX(left)) continue;
             const b = box(left, t);
-            if (clear(b)) return spot('SHIFTED', b);
+            if (clear(b) && free(spot('SHIFTED', b))) return spot('SHIFTED', b);
           }
         }
         return null;
@@ -336,7 +408,8 @@ export function placeTag(
             : [fullRing.x + reach + 12 - w, target.left - SIDE_GAP - w]) {
             if (left !== clampX(left)) continue;
             const b = box(left, t);
-            if (clear(b) && ringGap(b, fullRing) <= TAIL_MAX) return spot(kind, b);
+            if (clear(b) && ringGap(b, fullRing) <= TAIL_MAX && free(spot(kind, b)))
+              return spot(kind, b);
           }
           // Upright, with the object at the player's feet, the player's body takes every spot
           // above it: then level with the ring, just beside it (never over its front edge), its
@@ -356,7 +429,7 @@ export function placeTag(
             for (let d = 0; d <= h / 2 - BESIDE_INSET; d += SLIDE_STEP) {
               for (const dir of d === 0 ? [0] : [1, -1]) {
                 const b = box(left, level + dir * d);
-                if (clear(b)) return spot(kind, b);
+                if (clear(b) && free(spot(kind, b))) return spot(kind, b);
               }
             }
           }
@@ -384,7 +457,7 @@ export function placeTag(
         for (const { left, t } of tries) {
           if (left !== clampX(left)) continue;
           const b = box(left, t);
-          if (clear(b)) return spot(kind, b);
+          if (clear(b) && free(spot(kind, b))) return spot(kind, b);
         }
         // #296 round 9: slid a little up or down (a button just above or below the level spot),
         // while the line the tail runs along still meets the tag's side `BESIDE_INSET` or more
@@ -396,7 +469,7 @@ export function placeTag(
             for (const { left } of tries) {
               if (left !== clampX(left)) continue;
               const b = box(left, aimY - h / 2 + dir * d);
-              if (clear(b)) return spot(kind, b);
+              if (clear(b) && free(spot(kind, b))) return spot(kind, b);
             }
           }
         }
@@ -406,7 +479,7 @@ export function placeTag(
         // Never below the ring: it would sit over its front edge (#296 round 10).
         if (fullRing) return null;
         const b = box(clampX(tcx - w / 2), target.bottom + SIDE_GAP);
-        return clear(b) ? spot('BELOW', b) : null;
+        return clear(b) && free(spot('BELOW', b)) ? spot('BELOW', b) : null;
       }
     }
   };

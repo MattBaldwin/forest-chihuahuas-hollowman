@@ -156,8 +156,10 @@
 }
 
 /* #397 blind review of 6b8eaa8b, point 6: while the guide's gold marker is drawn, the one gold
-   thing on screen is what it points at; a loot or thing label takes the plain edge (a panel's). */
-:global(body:has([data-ping-type='status.guide']:not([data-form='near'])))
+   thing on screen is what it points at; a loot or thing label takes the plain edge (a panel's).
+   #397 full set, 16: the same while the guide lights a control instead (the pack button, a touch
+   button or the stick: `data-guide='guided'`). */
+:global(body:has([data-ping-type='status.guide']:not([data-form='near']), [data-guide='guided']))
   .shape
   path:not(:global(.carved-shadow), [data-blocked='true']) {
   stroke: rgb(201 216 230 / 45%);

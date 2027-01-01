@@ -2,6 +2,43 @@
 
 **#397 now carries the whole stack.** It merges `main` (`b817e507`) and goes to `main` by itself; #300, #340 and #343 are in it and close as included. These pictures are of the four together. The README beside each PR's name (`README-300.md`, `README-340.md`, `README-343.md`, `README-397.md`) lists what in the pictures is that PR's work.
 
+## The blind review of `6b8eaa8b`: points 1–9, 46, the label on a body, and every tip checked
+
+**Frames:** all 58 at the top of this folder were shot again (DPR 3, held clock, no counter) on builds of this head. 16, 18 and 19 were shot last, on the final build with point 6 extended (below). Every frame was opened at full size. `17-guide-fiber-sideways-day` is new. The `fixes/`, `markers/` and `ring/` folders were not shot again.
+
+1. **Ring through the body.** A downed body's depth copies draw before the ground ring, so the ring never shows where the body covers it. An e2e test compares torso pixels with the ring on and off; it fails on the old code both ways up. (`15-*`, `25-*-revive-wins-*`)
+2. **REVIVE over the body is hollow** (rim, hand, word). Controls over the body or its ring give way. REVIVE that stands clear of the body stays solid (`25-*-revive-wins-upright`, about 500 px away).
+3. **No name beside REVIVE.**
+4. **"Needs a tool":** CHOP is greyed like an unusable Use. A ring's screen box is its projected outline, so the label's tip lands by the log. (`32-*`)
+5. **The lifted foe diamond has no stem.** (`29`)
+6. **Tips end 8–10 device px outside the ring's outer line.** Labels take the plain edge while the guide marks a thing in gold, **and now also while the guide lights a control** (the pack, the stick): the tag's edge, the name beside Use and its pointer (`16-*`, where the gold is on the pack). Tests in `use-name-pointer.test.ts` fail without either CSS rule.
+7. **Crew edge arrows have the gold arrows' shaft.** (`27-*-edge-*`)
+8. **The name on Use points at its ring.**
+9. **The marker dot sits above the reeds and the flame.** (`17-guide-fiber-*`, `05`, `06`)
+10. **LIGHT, USE and JUMP fade to half over a standing teammate while untouched.** (`25-*`)
+
+**A label is never tipped at a body (32 upright, must).** A label standing above the player's waist was tested against the walking lane, so its tip could end at his arm. The player is now two boxes, the head and shoulders-to-feet (`playerOutline`), grown by 8 px, plus the head's column up to the aim point. A spot is refused when its tip, or the point just past it toward the thing, falls inside them (`tipOnBody`), and the next spot is tried. In `32-needs-a-tool-upright` the label stands over the log between the player and LIGHT, with its tip on the log's ring. Tests in `tag-place.test.ts`: the reviewed 32 layout, a tip that would end on the player is never used, and `tagTip` matches where `tagPath` draws the tip on every side.
+
+**A thing just over its ring line (full set, 16 sideways).** The marshmallows' drawn box rose 9 px above the ring's line, so the placer read them as standing and aimed the tip at them rather than past the ring. The ring test now allows 12 px (`RING_RISE`). The test for it fails without the fix.
+
+**The name of something ahead ("Cooler", #315)** is not drawn during a fight's quiet, and it is not drawn upright at all. It has a fixed place above the horizon, which upright falls in the treetops, far from the thing. Sideways, out of a fight, it still shows. There are three tests in `fight-quiet-tag.test.tsx`, and two of them fail without the fix.
+
+**Every tipped label checked for what lies at its tip.** Each capture records the tip of every drawn label, meaning the point of its path farthest outside its box. A sheet crops 80 CSS px around each tip. Nine labels in the set carry a tip:
+
+| Frame                           | Label           | At the tip                                 |
+| ------------------------------- | --------------- | ------------------------------------------ |
+| 11-pack-take-approach upright   | Your pack       | the ring                                   |
+| 11-pack-take upright            | Your pack       | the ring                                   |
+| 11-pack-take sideways           | Your pack       | the ring                                   |
+| 16-guide-equip-fist sideways    | Marshmallow ×4  | the ring                                   |
+| 17-guide-fiber-arrived upright  | Dry reeds       | the ring                                   |
+| 17-guide-fiber-arrived sideways | Dry reeds       | **grass, ~34 CSS px above the reed heads** |
+| 28-guide-and-health sideways    | Camp fire · out | the ring                                   |
+| 32-needs-a-tool upright         | Fallen hardwood | the ring, behind the log                   |
+| 32-needs-a-tool sideways        | Fallen hardwood | the log                                    |
+
+No tip ends on a body. The one miss is the reeds close up sideways. The tag aims at the top of the reeds' projected outline, and that outline sits a few centimetres above the drawn heads. At about 1.5 m from the camera, those centimetres become 34 px. This is left as a finding and not changed here.
+
 ## The supervisor's 02:31Z and 02:35Z points: the ring across the player, one downed mark, reeds behind, 12-left
 
 **Frames shot again** (DPR 3, held clock, opened at full size): `11-pack-take-approach-*`, `11-pack-take-*`, `15-fight-by-fire-*`, `25-fight-fire-dying-*` and `25-fight-fire-dying-revive-wins-*` (all both ways) and `12-edge-marker-left-upright-day`, on a build of this branch before the node rule below; `17-guide-fiber-upright-day` and `17-guide-fiber-arrived-*` (both ways; sideways is new) on the final build. The node rule cannot change the first group: a pack comes before a node not faced, a fight holds nodes back, and in `12-edge-marker-left` no node stands within reach. A reshoot of `12` on the final build was not used: the sidestep ended on the camp fire.

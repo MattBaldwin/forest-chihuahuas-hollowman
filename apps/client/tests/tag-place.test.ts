@@ -6,6 +6,9 @@ import { ResourceNodeType } from '@fch/content';
 import {
   AIM_CLEAR,
   placeTag,
+  playerOutline,
+  tipOnBody,
+  tagTip,
   TAG_GAPS,
   TAIL_HALF,
   TAIL_MAX,
@@ -86,10 +89,124 @@ describe('the tag sits on its object', () => {
     expect(target.top - (s.top + s.height)).toBeGreaterThanOrEqual(12);
   });
 
-  it('#296 round 4: with no clear spot close to the object, no tag (never one across the player)', () => {
-    // A pile in the lane right ahead of the player: above is the path, below is the player.
+  it('#296 round 4: a pile right ahead of the player: never a tag across them or their path', () => {
+    // Above is the path, below is the player. #397 blind review of 6b8eaa8b: the player is their
+    // drawn outline + 8 device px (and the path the column over their head), so the spot beside
+    // the pile is open; the tip ends at the pile, not on the player.
     const target = { left: 160, top: 400, right: 230, bottom: 445 };
-    expect(placeTag(target, up, SIZE)).toBeNull();
+    const s = placeTag(target, up, SIZE);
+    if (s) {
+      for (const b of playerOutline(up.player!)) expect(overlaps(box(s), b)).toBe(false);
+      const [head] = playerOutline(up.player!);
+      expect(overlaps(box(s), { ...head, top: up.crosshairY, bottom: up.player!.top })).toBe(false);
+      expect(tipOnBody(s, up.player)).toBe(false);
+    }
+  });
+
+  it('#397 blind review of 6b8eaa8b, 32 upright: over the log beside his head, tip on the log', () => {
+    // Device px / 3: his arm to 189, LIGHT from 304, the log's top edge at y 477 around x 247.
+    const player = { left: 128, top: 455, right: 189, bottom: 640 };
+    const ring = { x: 298, y: 539, rx: 168, ry: 72 };
+    const lay: TagLayout = {
+      ...up,
+      crosshairY: 300,
+      player,
+      ring,
+      keepClear: [{ left: 305, top: 465, right: 351, bottom: 511 }],
+    };
+    const s = placeTag({ left: 140, top: 410, right: 466, bottom: 600 }, lay, {
+      width: 108.7,
+      height: 62,
+    })!;
+    expect(s).not.toBeNull();
+    expect(tipOnBody(s, player)).toBe(false);
+    for (const b of playerOutline(player)) expect(overlaps(box(s), b)).toBe(false);
+    // Above the log, not beside the player.
+    expect(s.top + s.height).toBeLessThanOrEqual(ring.y - ring.ry);
+    expect(s.left).toBeGreaterThan(player.right - 20);
+  });
+
+  it('#397 full set, 16 sideways: a small thing just over its ring line: the tip ends at the ring', () => {
+    // Three marshmallows whose drawn box rises 9 px over the far line of their ring.
+    const ring = { x: 432, y: 296, rx: 28, ry: 11 };
+    const lay: TagLayout = {
+      width: 844,
+      height: 390,
+      crosshairY: 195,
+      portrait: false,
+      touch: true,
+      ring,
+    };
+    const s = placeTag({ left: 420, top: 276, right: 444, bottom: 300 }, lay, SIZE)!;
+    expect(s.kind).toBe('ABOVE');
+    const tip = tagTip(s);
+    const line = ring.y - ring.ry;
+    expect(line - tip.y).toBeGreaterThanOrEqual(TIP_OUT[0] - 0.5);
+    expect(line - tip.y).toBeLessThanOrEqual(TIP_OUT[1] + 0.5);
+  });
+
+  it('tagTip is where tagPath draws the tip, every side', () => {
+    const base = {
+      kind: 'ABOVE' as const,
+      left: 100,
+      top: 100,
+      width: 108,
+      height: 40,
+      pointer: 'TAIL' as const,
+    };
+    for (const [aimX, aimY] of [
+      [150, 300],
+      [60, 20],
+      [400, 120],
+      [20, 130],
+      [230, 180],
+    ] as const) {
+      const s = { ...base, aimX, aimY };
+      const out = (x: number, y: number) =>
+        Math.max(s.left - x, x - (s.left + s.width), s.top - y, y - (s.top + s.height));
+      const far = [...tagPath(s).matchAll(/L(-?[\d.]+) (-?[\d.]+)/g)]
+        .map((m) => [+m[1]!, +m[2]!] as const)
+        .reduce((a, c) => (out(c[0], c[1]) > out(a[0], a[1]) ? c : a));
+      const t = tagTip(s);
+      expect(t.x).toBeCloseTo(far[0], 0);
+      expect(t.y).toBeCloseTo(far[1], 0);
+    }
+  });
+
+  it('a tip that would end on the player (the ring there behind them) is never used', () => {
+    const player = { left: 128, top: 455, right: 189, bottom: 640 };
+    const at = (aimX: number) =>
+      tipOnBody(
+        {
+          kind: 'BESIDE_LEFT',
+          left: 10,
+          top: 520,
+          width: 108,
+          height: 40,
+          aimX,
+          aimY: 540,
+          pointer: 'TAIL',
+        },
+        player,
+      );
+    // Pointing right into his side: the tip ends just outside his outline.
+    expect(at(300)).toBe(true);
+    // A tag well clear to the left of him, pointing at a thing left of him: fine.
+    expect(
+      tipOnBody(
+        {
+          kind: 'ABOVE',
+          left: 10,
+          top: 300,
+          width: 108,
+          height: 40,
+          aimX: 60,
+          aimY: 380,
+          pointer: 'TAIL',
+        },
+        player,
+      ),
+    ).toBe(false);
   });
 
   it('#296 round 4 review frame: upright with real insets, armed, the pile right of the player', () => {
