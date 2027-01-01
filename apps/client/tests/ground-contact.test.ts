@@ -74,6 +74,25 @@ describe.each(BODY_FRAMES)('%s on uneven ground', (frame) => {
     });
   });
 
+  it('stands on what the simulation has it on, not sunk to the terrain under that (#483)', async () => {
+    const rig = await loadRealRig(frame);
+    for (const grade of [0, 0.3])
+      for (const high of [0, 0.2, 0.3, 0.54, 0.9]) {
+        const view = new CharacterView(PLAYER_RIGS[frame], rig.source, rig.clips);
+        view.groundAt = (_x, z) => z * grade;
+        // The round foot of the simulation's body hangs a little above a slope.
+        const hang = 0.02 + 0.35 * (Math.hypot(1, grade) - 1);
+        view.root.position.y = high + hang;
+        for (let i = 0; i < 60; i++) view.update({ mode: 'WALK', speed: 0, vy: 0 }, 1 / 60);
+        expect(
+          view.root.position.y + view.groundOffset,
+          `${high} up, grade ${grade}`,
+        ).toBeGreaterThan(high - 0.09 * (grade ? 1 : 0) - 0.03);
+        expect(Math.abs(view.groundClearance()), `${high} up, grade ${grade}`).toBeLessThan(0.02);
+        view.dispose();
+      }
+  });
+
   it.each([-0.3, -0.15, 0.15, 0.3])(
     'a still crouch has both feet on a slope of %d, and level ground leaves it alone',
     async (grade) => {

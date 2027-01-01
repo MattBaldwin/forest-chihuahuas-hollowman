@@ -93,8 +93,10 @@ describe.each(BODY_FRAMES)('%s planted frames', (frame) => {
   it('a runner who cannot reach the ground hovers in its planted frames', async () => {
     const rig = await loadRealRig(frame);
     const view = new CharacterView(PLAYER_RIGS[frame], rig.source, rig.clips);
-    // Ground further down than the contact may move the body: it runs on air.
-    view.groundAt = () => -(GROUND_REACH.down + 0.2);
+    // Ground under its middle, and under its feet further down than the contact may move the body: it
+    // runs on air. (Were it down there under the middle too, the body would stand on something, #483.)
+    view.groundAt = (x, z) =>
+      Math.hypot(x, z - view.root.position.z) < 0.02 ? 0 : -(GROUND_REACH.down + 0.2);
     const planted = drive(view, GAIT_INPUTS.run!, 120, 2).filter((f) => f.planted);
     expect(planted.length).toBeGreaterThan(0);
     for (const f of planted) expect(f.clearance).toBeGreaterThan(LIMIT);
