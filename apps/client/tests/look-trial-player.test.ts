@@ -730,31 +730,41 @@ describe("the look trial's player in motion", () => {
     60_000,
   );
 
+  /** How far it leans as it just walks, by rate and way of walking. */
+  const leans = new Map<string, number>();
   it.each(
     RATES.slice(1).flatMap((rate) =>
       (['WALK', 'CROUCH'] as const).flatMap((mode) =>
-        [-109, 69, 180].map((deg) => ({ rate, mode, deg })),
+        [-109, 69, 180].flatMap((deg) => [0, 1].map((from) => ({ rate, mode, deg, from }))),
       ),
     ),
-  )('and so it does at $rate pictures a second: $mode, $deg°', async ({ rate, mode, deg }) => {
-    DT = 1 / rate;
-    try {
-      const by = MathUtils.degToRad(deg);
-      const round = (t: number) => Math.sign(by) * Math.min(Math.abs(by), Math.max(0, t) * 12.5);
-      const gait = (await led(4, mode, () => ({ speed: 1.5, yaw: 0 }))).filter((s) => s.at > 1.5);
-      const usual = Math.max(...gait.map((s) => s.lean));
-      const faults: string[] = [];
-      for (let k = 0; k < 10; k++) {
-        const at = 1.5 + k / 10;
-        const seen = await led(at + 2, mode, (t) => ({ speed: 1.5, yaw: round(t - at) }));
-        const what = turned(seen, at, mode === 'CROUCH', usual);
-        if (what.length) faults.push(`${at.toFixed(2)}: ${what.join(', ')}`);
+  )(
+    'and so it does at $rate pictures a second: $mode, $deg°, moments $from',
+    async ({ rate, mode, deg, from }) => {
+      DT = 1 / rate;
+      try {
+        const by = MathUtils.degToRad(deg);
+        const round = (t: number) => Math.sign(by) * Math.min(Math.abs(by), Math.max(0, t) * 12.5);
+        const key = `${rate} ${mode}`;
+        if (!leans.has(key)) {
+          const gait = await led(4, mode, () => ({ speed: 1.5, yaw: 0 }));
+          leans.set(key, Math.max(...gait.filter((s) => s.at > 1.5).map((s) => s.lean)));
+        }
+        const usual = leans.get(key)!;
+        const faults: string[] = [];
+        // (Ten moments, in two halves: every second one each, or a case takes too long.)
+        for (let k = from; k < 10; k += 2) {
+          const at = 1.5 + k / 10;
+          const seen = await led(at + 2, mode, (t) => ({ speed: 1.5, yaw: round(t - at) }));
+          const what = turned(seen, at, mode === 'CROUCH', usual);
+          if (what.length) faults.push(`${at.toFixed(2)}: ${what.join(', ')}`);
+        }
+        expect(faults).toEqual([]);
+      } finally {
+        DT = 1 / 60;
       }
-      expect(faults).toEqual([]);
-    } finally {
-      DT = 1 / 60;
-    }
-  });
+    },
+  );
 
   it.each([-180, -120, -60, 60, 120, 180])(
     'turns %s° at the full walk without a lunge',
