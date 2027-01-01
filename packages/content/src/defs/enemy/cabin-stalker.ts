@@ -28,7 +28,8 @@ export default EnemyType.define({
     searchSeconds: 5,
     stopAtHideShare: 0.5,
     stopSeconds: 3,
-    leanSeconds: 1,
+    // A peek shorter than this costs a scare (the turn is heard), not the pack (#485).
+    leanSeconds: 1.8,
     // From its second search of a visit: at your hiding place 7 times in 10, for 3–5 s.
     lingerShare: 0.7,
     lingerSeconds: [3, 5],

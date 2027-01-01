@@ -95,6 +95,19 @@ declare module './messages' {
       seconds: number;
     };
     /**
+     * The stalker at hiding place `spotId` of `buildingId` turns to it: someone hiding there is
+     * peeking (#485: a breath and a creak at the curtain). Public. Whoever stops peeking within
+     * `seconds` is not caught; the look cost them a scare, not the pack.
+     */
+    STALKER_LEAN: {
+      buildingId: number;
+      entityId: EntityId;
+      spotId: number;
+      x: number;
+      z: number;
+      seconds: number;
+    };
+    /**
      * A stretch of `buildingId`'s hold is done (`stage` of `stages`): a clunk and a light coming on.
      * Public. `x, z`: the control.
      */

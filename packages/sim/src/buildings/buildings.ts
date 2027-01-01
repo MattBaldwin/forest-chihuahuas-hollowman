@@ -680,7 +680,19 @@ export function createBuildings(deps: BuildingsDeps): Buildings {
           if (who !== null && hidden.get(who)?.peeking) {
             s.engagedTick = now;
             s.mode = { kind: 'LEAN', hide: m.hide, untilTick: now + ticks(s.rules.leanSeconds) };
-            directTo(s, null, 'STOP', hideAt(s, m.hide));
+            const h = hideAt(s, m.hide);
+            directTo(s, null, 'STOP', h);
+            // The moment it turns to the peeker, heard (#485: a short look costs a scare).
+            events.emit({
+              type: 'STALKER_LEAN',
+              tick: now,
+              buildingId: s.id,
+              entityId: s.stalker,
+              spotId: m.hide,
+              x: h.x,
+              z: h.z,
+              seconds: s.rules.leanSeconds,
+            });
             changed(s);
             return;
           }

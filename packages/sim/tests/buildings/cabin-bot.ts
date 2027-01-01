@@ -38,9 +38,12 @@ export interface BotStyle {
   /** The share of hides they come out this many seconds too early. */
   earlyShare: number;
   earlyBy: number;
-  /** Peeks once per hide, at a moment drawn from these seconds `[min, max]`, for `peekFor` (null: never). */
+  /**
+   * Peeks once per hide, at a moment drawn from these seconds `[min, max]`, for a time drawn from
+   * `peekFor` `[min, max]` (null: never).
+   */
   peekAfter: [number, number] | null;
-  peekFor: number;
+  peekFor: [number, number];
   /** Runs everywhere. */
   sprint: boolean;
 }
@@ -55,7 +58,7 @@ export const CAREFUL: BotStyle = {
   earlyShare: 0,
   earlyBy: 0,
   peekAfter: null,
-  peekFor: 0,
+  peekFor: [0, 0],
   sprint: false,
 };
 /** Peeks once per hide, hides a second after the warning, one time in three comes out 3 s early. */
@@ -65,7 +68,9 @@ export const HUMAN: BotStyle = {
   earlyShare: 1 / 3,
   earlyBy: 3,
   peekAfter: [1, 8],
-  peekFor: 1.2,
+  // How long a person looks is a guess, not a measurement: from a glance to a good look (#485).
+  // Under the lean time it costs a scare; over it, they are caught if it stands there.
+  peekFor: [0.8, 3],
 };
 /** Runs everywhere, hides late, comes out at once, and peeks for a good look. */
 export const HASTY: BotStyle = {
@@ -77,7 +82,7 @@ export const HASTY: BotStyle = {
   earlyShare: 0,
   earlyBy: 0,
   peekAfter: [1, 6],
-  peekFor: 2,
+  peekFor: [2, 2],
   sprint: true,
 };
 
@@ -102,6 +107,7 @@ export function runBot(
   let peeked = false;
   let earlyThisHide = false;
   let peekAt = 0;
+  let peekFor = 0;
   let wasHidden = false;
   let threatSince: number | null = null;
   const eid = arena.eid(id);
@@ -256,11 +262,12 @@ export function runBot(
         peekAt = style.peekAfter
           ? style.peekAfter[0] + whim() * (style.peekAfter[1] - style.peekAfter[0])
           : 0;
+        peekFor = style.peekFor[0] + whim() * (style.peekFor[1] - style.peekFor[0]);
       }
       const since = (sim.tick - hiddenTick) / SECOND;
       if (style.peekAfter !== null && !peeked && since >= peekAt) {
         if (!sim.hiding(eid).peeking) sim.handleIntent(id, { type: 'HIDE_PEEK', peek: true });
-        if (since >= peekAt + style.peekFor) {
+        if (since >= peekAt + peekFor) {
           sim.handleIntent(id, { type: 'HIDE_PEEK', peek: false });
           peeked = true;
         }
