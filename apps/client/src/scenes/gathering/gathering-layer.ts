@@ -77,9 +77,13 @@ export interface GatheringLayer {
     camera: { x: number; z: number },
     player: { x: number; z: number } | null,
     yaw: number,
+    /** The guide's marks, out of a fight only (#397): a marked node in reach, not faced, wins. */
+    marked?: readonly { x: number; z: number; radius: number }[],
   ): void;
   dispose(): void;
 }
+
+const NO_MARKS: readonly { x: number; z: number; radius: number }[] = [];
 
 /** Past this gap from the stash's edge its view closes: the authority's reach plus its slack. */
 const STASH_CLOSE_GAP = INTERACTION_REACH + 0.6;
@@ -213,6 +217,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     packs: [] as PackLook[],
     searched: interactionStore.getState().searched,
     containerCount: interactionStore.getState().containerCount,
+    marked: NO_MARKS as LookState['marked'],
   };
   return {
     nodes,
@@ -233,7 +238,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     },
     sync: (changes) => items.sync(changes),
     targetBounds: () => (interactionStore.getState().prompt ? targets.bounds() : null),
-    update(camera, player, yaw) {
+    update(camera, player, yaw, marked) {
       const { depleted, searched, containerCount } = interactionStore.getState();
       nodes.update(camera, depleted);
       items.update(performance.now() / 1000);
@@ -252,6 +257,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
       look.depleted = depleted;
       look.searched = searched;
       look.containerCount = containerCount;
+      look.marked = marked ?? NO_MARKS;
       look.mainHand = gameStore.getState().equipment?.MAIN_HAND?.itemId;
       look.items = items.ids();
       look.stash = stashLook(gameStore.getState().stash, look.stash);
