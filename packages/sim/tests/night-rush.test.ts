@@ -441,6 +441,98 @@ describe('the step out of the light (#482)', () => {
     if (later >= 4) expect(laterHeavy / later).toBeLessThan(0.6);
   });
 
+  it('every step-out is led by a scream from the first to set off, and every scream runs at him at once', () => {
+    let steps = 0;
+    let screamsSeen = 0;
+    for (const [seed, crew] of [
+      ['scream-a', false],
+      ['scream-b', false],
+      ['scream-c', false],
+      ['scream-d', true],
+      ['scream-e', true],
+      ['scream-f', true],
+    ] as const) {
+      const n = night(1, seed, crew);
+      n.stand.bearing = -Math.PI / 2;
+      n.run(GATHERED);
+      // Out and back three times, 4 s each way: the later step-outs come within each creature's
+      // own 8 s between screams.
+      for (let k = 0; k < 3; k++) {
+        n.heard.length = 0;
+        n.stand.out = 3;
+        const members = n.members();
+        const me = n.spot();
+        const gap = (eid: number) => {
+          const p = n.pos(eid);
+          return Math.hypot(p.x - me.x, p.z - me.z);
+        };
+        /** Each creature's distance to him, tick by tick from the step-out. */
+        const gaps = new Map(members.map((eid) => [eid, [gap(eid)]]));
+        const start = n.sim.tick;
+        /** The first tick any of them went for him (after him, and closing or on him), and who. */
+        let wentAt: number | null = null;
+        const went = new Set<number>();
+        n.run(4, () => {
+          for (const eid of members) gaps.get(eid)!.push(gap(eid));
+          if (wentAt !== null) return;
+          for (const eid of members) {
+            const ai = n.sim.getAi(eid)!;
+            const g = gaps.get(eid)!;
+            const closing = g.length > 1 && g.at(-2)! - g.at(-1)! > 0.05;
+            if (
+              (ai.state === 'CHASE' || ai.state === 'ATTACK') &&
+              ai.target === n.ann &&
+              (closing || g.at(-1)! <= 2.5)
+            )
+              went.add(eid);
+          }
+          if (went.size > 0) wentAt = n.sim.tick - start;
+        });
+        const at = (e: SimEvent) => e.tick - start;
+        const screams = n.heard.filter(
+          (e): e is Extract<SimEvent, { type: 'RUSH_STARTED' }> =>
+            e.type === 'RUSH_STARTED' && gaps.has(e.entityId),
+        );
+        // Who set off first: the first of them to close 1 m on him within half a second.
+        let first: { eid: number; t: number } | null = null;
+        for (const [eid, g] of gaps)
+          for (let t = 0; t + TPS / 2 < g.length; t++)
+            if (g[t]! - g[t + TPS / 2]! >= 1) {
+              if (!first || t < first.t) first = { eid, t };
+              break;
+            }
+        // (None to set off: they are on him at once, at the step-out itself.)
+        steps++;
+        const lead = screams.find((e) => !e.answer);
+        expect(lead, `${seed} step-out ${k}: a leading scream`).toBeDefined();
+        expect(at(lead!), `${seed} step-out ${k}: as the first sets off`).toBeLessThanOrEqual(
+          (first?.t ?? 0) + TPS / 2,
+        );
+        // And it is the one that went for him first.
+        expect(
+          went.has(lead!.entityId),
+          `${seed} step-out ${k}: led by ${lead!.entityId}, first went ${[...went]} at ${wentAt}`,
+        ).toBe(true);
+        // A scream is always followed at once by running at him (or it is on him already).
+        for (const e of screams) {
+          screamsSeen++;
+          const g = gaps.get(e.entityId)!;
+          const t = Math.min(at(e), g.length - 1);
+          const then = g[t]!;
+          const soon = g[Math.min(t + TPS / 2, g.length - 1)]!;
+          expect(
+            then - soon >= 1 || soon <= 2.5,
+            `${seed} step-out ${k}: ${e.entityId} screamed at ${then.toFixed(1)} m, then ${soon.toFixed(1)} m`,
+          ).toBe(true);
+        }
+        n.stand.out = -3;
+        n.run(4);
+      }
+    }
+    expect(steps).toBe(18);
+    expect(screamsSeen).toBeGreaterThanOrEqual(steps);
+  });
+
   describe('his dog at night (#482): it keeps in the light with him', () => {
     const pip = (n: ReturnType<typeof night>) => n.sim.crewBodies()[0]!.eid;
     const fromFire = (n: ReturnType<typeof night>, eid: number) => {

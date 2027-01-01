@@ -1273,21 +1273,6 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       rush,
       rushStage,
     );
-    // Who has started to rush someone screams (#482): after them, and able to reach them (out of
-    // the light of a fire it fears).
-    for (const b of brains.values()) {
-      const there =
-        b.def.sounds?.rush !== undefined &&
-        b.target !== null &&
-        (b.state === 'CHASE' || b.state === 'ATTACK')
-          ? view.position(b.target)
-          : null;
-      const rushing =
-        there !== null && !b.rushWaits && (!b.def.fearsFire || outOfLight(b, view, there));
-      if (rushing && b.rushing !== b.target) voices.started(b.eid, b.target, tick);
-      b.rushing = rushing ? b.target : null;
-    }
-    voices.tick(tick);
     for (const b of brains.values()) CombatControl.buttons[b.eid] = 0;
     takeTurns(brains.values(), turns);
     lookouts(tick);
@@ -1401,6 +1386,26 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       b.buttons = 0;
       CombatControl.yaw[b.eid] = aimYaw(b, p);
     }
+
+    // Who has set off to rush someone screams (#482): after them, able to reach them (out of the
+    // light of a fire it fears), and running at them now (or already striking), never one that
+    // is about to wait. The one that leads a step-out's rush always does.
+    for (const b of brains.values()) {
+      const there =
+        b.def.sounds?.rush !== undefined &&
+        b.target !== null &&
+        (b.state === 'ATTACK' || (b.state === 'CHASE' && b.pace === 'RUN' && b.goal !== null))
+          ? view.position(b.target)
+          : null;
+      const rushing =
+        there !== null && !b.rushWaits && (!b.def.fearsFire || outOfLight(b, view, there));
+      if (rushing && b.rushing !== b.target) {
+        const lead = b.rushOn?.eid === b.target && rushStage.leads(b.target!, b.eid);
+        voices.started(b.eid, b.target, tick, lead);
+      }
+      b.rushing = rushing ? b.target : null;
+    }
+    voices.tick(tick);
 
     // Thieves that got away are gone.
     for (const eid of departing.splice(0)) {

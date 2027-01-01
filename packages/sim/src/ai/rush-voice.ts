@@ -5,7 +5,9 @@ import type { Rng } from '@fch/shared';
  * chase screams, but not again within `AGAIN_SECONDS` (it only went round a tree, or lost sight of
  * him a moment). One that starts within `PACK_SECONDS` of another's scream answers it,
  * `ANSWER_SECONDS` later, and no more than `VOICES` scream at once. An answer not yet given is
- * dropped if the creature goes down or is staggered first.
+ * dropped if the creature goes down or is staggered first. The one that leads a rush out of the
+ * light at someone who stepped out always screams as it sets off: neither `AGAIN_SECONDS` nor
+ * `VOICES` holds it back.
  */
 
 /** A creature screams at most once in this long, seconds. */
@@ -34,8 +36,8 @@ export interface RushVoiceDeps {
 }
 
 export interface RushVoices {
-  /** `eid` started to rush `target`: it screams now, later, or not at all. */
-  started(eid: number, target: number | null, tick: number): void;
+  /** `eid` started to rush `target`: it screams now, later, or not at all (`lead`: now). */
+  started(eid: number, target: number | null, tick: number, lead?: boolean): void;
   /** Answers that are due. Every tick. */
   tick(tick: number): void;
 }
@@ -60,10 +62,16 @@ export function createRushVoices(deps: RushVoiceDeps): RushVoices {
   };
 
   return {
-    started(eid, target, tick) {
+    started(eid, target, tick, lead = false) {
+      if (!deps.able(eid)) return;
+      if (lead) {
+        last.set(eid, tick);
+        ledAt = tick;
+        voice(eid, target, tick, false);
+        return;
+      }
       const before = last.get(eid);
       if (before !== undefined && tick - before < deps.ticks(AGAIN_SECONDS)) return;
-      if (!deps.able(eid)) return;
       const answer = tick - ledAt <= deps.ticks(PACK_SECONDS);
       if (loud(tick) + (answer ? pending.length : 0) >= VOICES) return;
       last.set(eid, tick);

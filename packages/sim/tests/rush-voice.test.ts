@@ -19,7 +19,7 @@ function voices() {
   const run = (seconds: number) => {
     for (let i = 0; i < seconds * TPS; i++) v.tick(++now);
   };
-  const start = (eid: number) => v.started(eid, 1, now);
+  const start = (eid: number, lead = false) => v.started(eid, 1, now, lead);
   return { heard, down, run, start };
 }
 
@@ -59,6 +59,21 @@ describe('the Hollowed scream as they rush (#482)', () => {
     down.add(11);
     run(2);
     expect(heard.map((h) => h.eid)).toEqual([10]);
+  });
+
+  it('the lead of a step-out screams as it sets off: inside its own 8 s, and with three sounding', () => {
+    const { heard, run, start } = voices();
+    start(10);
+    run(3);
+    start(10, true);
+    expect(heard.map((h) => [h.eid, h.tick, h.answer])).toEqual([
+      [10, 0, false],
+      [10, 3 * TPS, false],
+    ]);
+    for (const eid of [11, 12, 13]) start(eid);
+    run(1);
+    start(14, true);
+    expect(heard.at(-1)).toEqual({ eid: 14, tick: 4 * TPS, answer: false });
   });
 
   it('one that rushes alone, later, leads again', () => {

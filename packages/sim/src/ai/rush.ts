@@ -83,6 +83,8 @@ export interface RushStage {
   opening(target: number, tick: number): boolean;
   /** Whether `eid` is the first to rush `target` in this step-out (the first asked is). */
   opens(target: number, eid: number): boolean;
+  /** Whether `eid` leads this step-out's rush at `target`: yes once, to the first to set off at them. */
+  leads(target: number, eid: number): boolean;
 }
 
 export function createRushStage(
@@ -90,7 +92,7 @@ export function createRushStage(
   hush: (target: number, seconds: number) => void,
 ): RushStage {
   /** Each step-out under way: when its rush may start, and when it was last wanted. */
-  const out = new Map<number, { from: number; wanted: number; staged: boolean; opener?: number }>();
+  const out = new Map<number, { from: number; wanted: number; staged: boolean; opener?: number; lead?: number }>();
   const hushed = new Map<number, number>();
   return {
     holds(target, tick) {
@@ -114,6 +116,12 @@ export function createRushStage(
       if (!o) return false;
       o.opener ??= eid;
       return o.opener === eid;
+    },
+    leads(target, eid) {
+      const o = out.get(target);
+      if (!o || o.lead !== undefined) return false;
+      o.lead = eid;
+      return true;
     },
     opening(target, tick) {
       const o = out.get(target);
@@ -150,6 +158,12 @@ function holdsOn(
   if (!on.struck && b.attacking && b.target === on.eid) on.struck = true;
   if (on.struck && !b.attacking) on.ended = true;
   if (there && on.home === null && !outOfLight(b, v, there)) on.home = v.tick;
+  // Followed home, and he steps out again: a new rush at him, for a new step-out.
+  else if (there && on.home !== null && outOfLight(b, v, there)) {
+    on.home = null;
+    on.struck = false;
+    on.ended = false;
+  }
   // Others already strike at him in every place there is: it lets go, and the usual rules say
   // where it waits (it would only stand about, held on someone it may not reach).
   const crowded = on.home === null && !on.struck && !b.attacking && !mayStrike(b, on.eid);
