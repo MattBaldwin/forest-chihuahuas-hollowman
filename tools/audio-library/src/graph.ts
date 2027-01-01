@@ -144,7 +144,7 @@ export function normalizeGain(sound: Sound, measuredPeakDb: number): number {
 
 /** ffmpeg arguments that level and encode a rendered WAV. */
 export function encodeArgs(
-  sound: Sound,
+  sound: Pick<Sound, 'channels'>,
   wav: string,
   gainDb: number,
   format: 'opus' | 'aac',

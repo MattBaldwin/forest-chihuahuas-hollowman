@@ -2,6 +2,7 @@ import { HIT_LOCATIONS } from '@fch/protocol';
 import { z } from 'zod';
 import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
 import { HexColor } from '../schema/appearance';
+import { BODIES } from '../schema/blows';
 import { BloodLevel, DeathTreatment } from './gore-policy';
 
 /** Body parts a gore profile can sever. A rig maps each to a bone (presentation, #40). */
@@ -71,6 +72,8 @@ const GoreProfileType = defineContentType(
   'gore-profile',
   z.object({
     bloodLevel: BloodLevel,
+    /** What it is made of, for how a blow on it sounds (#487). */
+    body: z.enum(BODIES).default('FLESH'),
     /** Colour of blood, spatter and pools (dark red for flesh, amber sap for bark). */
     bloodColor: HexColor,
     /**

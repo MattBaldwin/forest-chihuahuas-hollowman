@@ -66,6 +66,22 @@ To add a sound: find a CC0 recording (Freesound with the CC0 filter, OpenGameArt
 archive.org public domain), add an entry to `library.ts`, run the three commands, list the new
 files in `ASSETS.md`, and listen to it on the review page before committing.
 
+### Blows
+
+The sounds of a fight (#487) are in `tools/audio-library/src/blows.ts`: families (a stick on a body, a
+fist on a body, a blow caught on a held weapon, ...), each light, at the end of a chain, heavy and
+killing, in four takes. All are dry and blunt, over at once, and strike once: a take whose recording
+knocks again is cut off before it, and a test listens for it in the shipped files. The owner chose the
+stick's from three mixes; the others are made to go with it.
+
+Which family is heard is content: a moveset says what it `strikes` with, a gore profile what its `body` is
+made of, and `combat-feedback`'s `sounds.blows` names the sound of every pair. To add a weapon or a
+creature, name its material there; for a new material, add it to `packages/content/src/schema/blows.ts`
+and a row for each pair it makes. Content validation reports a pair without a sound.
+
+The recordings of blows load after the game's first frame, four at a time, so that nobody waits for
+them; a blow that lands sooner sounds with the plain `sounds.blow`.
+
 ## Out of scope for this document
 
 Run-time mixing (buses, ducking, the Dread meter's audio distortion, HRTF settings) belongs to the

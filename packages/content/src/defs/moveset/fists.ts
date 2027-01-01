@@ -7,6 +7,7 @@ import MovesetType from '../../types/moveset';
 export default MovesetType.define({
   id: 'moveset.fists',
   damageType: 'PHYSICAL',
+  strikes: 'FIST',
   hitRadius: 0.25,
   severs: false,
   // A straight right, a hook, and one from below that ends the chain. The left holds the light.

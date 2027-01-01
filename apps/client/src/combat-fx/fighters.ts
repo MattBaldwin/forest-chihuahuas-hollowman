@@ -8,8 +8,19 @@
  *
  * Blood colours come from the fallback profile for players too: people bleed like flesh.
  */
-import { type ContentRegistry, goreProfileFor, gorePolicyFor } from '@fch/content';
+import {
+  combatFeedbackFor,
+  type ContentRegistry,
+  EnemyType,
+  goreProfileFor,
+  gorePolicyFor,
+  ItemType,
+  MovesetType,
+  type Strikes,
+  type Struck,
+} from '@fch/content';
 import type { EntityId, EntityState } from '@fch/protocol';
+import { enemyIdOf } from '../state/enemy-store';
 import type { PlayerView } from '../characters/player-view';
 import type { FighterGore, PresentedFighter } from './combat-presenter';
 
@@ -41,6 +52,32 @@ export class GoreLookup {
     return gore;
   }
 
+  /** What a blow on an entity strikes, and what it strikes with when it has no weapon (#487). */
+  blowsOn(entity: EntityState | undefined, id: EntityId): Blows {
+    const { content } = this;
+    const { sounds } = combatFeedbackFor(content);
+    if (entity?.kind === 'PLAYER') {
+      const held = entity.player?.equipment?.MAIN_HAND;
+      const moveset = held === undefined ? undefined : content.get(ItemType, held)?.moveset;
+      const strikes =
+        moveset === undefined ? undefined : content.get(MovesetType, moveset)?.strikes;
+      const guards = strikes !== undefined && sounds?.guards.includes(strikes) === true;
+      return {
+        struck: 'PLAYER',
+        caught: guards ? 'GUARD' : 'ARMS',
+        unarmed: sounds?.unarmed.PLAYER ?? 'FIST',
+      };
+    }
+    const enemy = entity?.kind === 'ENEMY' ? enemyIdOf(id) : undefined;
+    const profile = enemy === undefined ? undefined : content.get(EnemyType, enemy)?.goreProfile;
+    const unarmed = sounds?.unarmed[entity?.kind === 'CHIHUAHUA' ? 'CHIHUAHUA' : 'ENEMY'];
+    return {
+      struck: goreProfileFor(content, profile).body,
+      caught: 'ARMS',
+      unarmed: unarmed ?? 'CLAWS',
+    };
+  }
+
   private creatureGore(): FighterGore {
     if (!this.creature) {
       const profile = goreProfileFor(this.content);
@@ -54,6 +91,15 @@ export class GoreLookup {
     }
     return this.creature;
   }
+}
+
+/** How blows with and on someone sound (#487). */
+export interface Blows {
+  struck: Struck;
+  /** What a blow they block strikes. */
+  caught: Struck;
+  /** What they strike with when their attack names nothing. */
+  unarmed: Strikes;
 }
 
 /** A drawn entity as combat presentation sees it (reads the view and mirror live). */
@@ -89,6 +135,10 @@ export class DrawnFighter implements PresentedFighter {
 
   get gore(): FighterGore {
     return this.gores.forEntity(this.entity(this.id));
+  }
+
+  get blows(): Blows {
+    return this.gores.blowsOn(this.entity(this.id), this.id);
   }
 
   get healthMax(): number {
