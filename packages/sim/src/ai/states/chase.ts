@@ -1,4 +1,5 @@
 import { goTo, leashOf, type AiState, type AiView, type Brain } from '../brain';
+import { crewFight } from '../crew-fight';
 import {
   asNearAs,
   besieges,
@@ -107,6 +108,9 @@ export const chase: AiState = {
     }
     const memory = v.ticks(b.def.perception.memorySeconds);
     if (v.tick - b.seenAt > memory) return 'INVESTIGATE';
+    // A crew member fights from its flank, where the camera sees it (#481).
+    const fight = crewFight(b, v);
+    if (fight) return fight === 'CHASE' ? undefined : 'ATTACK';
     const near = v.toBody(b.eid, target);
     // Not its turn (#372): it presses round its target instead.
     if (

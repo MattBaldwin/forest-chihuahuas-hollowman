@@ -4,6 +4,7 @@ import type { AiConfig } from './config';
 import type { LookoutRules } from './lookout';
 import { heldOff } from './firelight';
 import type { PathPoint } from './nav/path';
+import type { CrewFight } from './crew-fight';
 
 /** The states an enemy can be in (#44). */
 export const AI_STATES = [
@@ -239,6 +240,14 @@ export interface Brain {
   edgeWatch?: number | null;
   /** Foes that struck it (#465): a taunting member holds them, unless it must defend itself. */
   struckBy: Set<number>;
+  /** A crew member's place in a fight (#481: crew-fight.ts). */
+  crewFight?: CrewFight;
+  /** The crew member that last bit it, and when (#481): it turns on it now and then. */
+  bitten?: { by: number; at: number } | null;
+  /** The crew member its blow now under way is aimed at, instead of its target (#481). */
+  swipingAt?: number | null;
+  /** It may turn on a crew member again from this tick. */
+  swipeAgainAt?: number;
   /** A taunted foe: since when each taunter's taunt has held it, ticks (#465). */
   tauntSince: Map<number, number>;
   /** A crew member's: since which tick each foe has stood within its `standOff` of its owner. */
@@ -355,6 +364,15 @@ export interface AiView {
   fireRing?(): { x: number; z: number; radius: number } | null;
   /** Whether `foe` is winding up or striking an attack at `target` (#465), or has just begun one. */
   strikingAt?(foe: number, target: number): boolean;
+  /** Seconds until `foe`'s blow at `target` can land (its wind-up left), or null if it is not striking at it (#481). */
+  blowLandsIn?(foe: number, target: number): number | null;
+  /** Whether nothing fixed stands between two points (trunks, tents, rocks): a straight ray (#481). */
+  clearBetween?(
+    a: { x: number; y: number; z: number },
+    b: { x: number; y: number; z: number },
+  ): boolean;
+  /** A crew member that bit `b` lately and is within its reach, or null (#481). */
+  pest?(b: Brain): number | null;
   /** Foes going for `eid` (#465): those chasing or striking it, by id. */
   attackersOf(eid: number): readonly number[];
   /** Whether `b` may take `eid` on at all: of another side, and not one enemies leave be. */

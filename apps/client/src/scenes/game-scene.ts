@@ -29,6 +29,7 @@ import {
 import type { GLTF } from '../assets/three-loaders';
 import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
+import { FightStill } from '../camera/fight-still';
 import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
 import { ROUND } from '../camera/group-look';
@@ -185,7 +186,7 @@ import {
 } from '../state/tag-store';
 import { offViewOf } from '../camera/off-view';
 import type { Vec3 } from '../comms/ping-aim';
-import { setFoeMark } from '../state/foe-mark';
+import { edgeMark, type FoeMarkPoint, setFoeMark } from '../state/foe-mark';
 import { setGrowlSign } from '../state/growl-sign';
 import {
   headingOf,
@@ -223,6 +224,8 @@ const HALF_TRUNK = 0.25;
 /** Someone this near a swinging player (m) is being fought; the view lingers this long (s). */
 const MELEE_RANGE = 3;
 const MELEE_LINGER = 1.6;
+/** Who strikes at the player counts as a foe for this long, struck back or not (s). */
+const STRUCK_FOR = 3;
 
 /** A player light's height when the roster has not said which light they carry yet, metres. */
 const FALLBACK_LIGHT_HEIGHT = 1.3;
@@ -606,6 +609,23 @@ export function createGameScene({
   const useSight = new Vector3();
   const sightHead = new Vector3();
   const sightMiddle = new Vector3();
+  /** Whom they fight at the picture's edge or past it: the mark stays at the edge (#484), never nothing. */
+  const atTheEdge = (id: EntityId | null): FoeMarkPoint | null => {
+    const self = gameStore.getState().localEntityId;
+    const down = self === null || gameStore.getState().entities[self]?.player?.downed;
+    const body = id === null || down ? null : fighters.get(id)?.character?.body;
+    const head = body?.getObjectByName('Head') ?? body?.getObjectByName('Hips');
+    if (!head || fighters.get(id!)?.defeated) return null;
+    head.getWorldPosition(foeHeadAt).project(camera.camera);
+    return edgeMark(
+      foeHeadAt.x,
+      foeHeadAt.y,
+      foeHeadAt.z > 1,
+      window.innerWidth,
+      window.innerHeight,
+      id === selectFoeTarget(gameStore.getState()),
+    );
+  };
   const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
     const state = gameStore.getState();
     // Down, nothing can be aimed (round 11): no diamond.
@@ -613,7 +633,7 @@ export function createGameScene({
     const id = self?.player?.downed ? null : selectFoeTarget(state);
     const body = id === null ? null : views.get(id)?.character?.body;
     const head = body?.getObjectByName('Head') ?? body?.getObjectByName('Hips');
-    if (!head || id === null) return setFoeMark(null);
+    if (!head || id === null) return setFoeMark(atTheEdge(foughtId ?? strikerId));
     // Just over the foe's head (round 12 checkpoint: at the hips, a foe right ahead of the player
     // was hidden by them and the mark sat on the player's back).
     const width = window.innerWidth;
@@ -626,7 +646,8 @@ export function createGameScene({
     };
     foeAt.y += head.name === 'Head' ? FOE_MARK_ABOVE_HEAD : FOE_MARK_ABOVE_HIPS;
     foeAt.project(camera.camera);
-    if (foeAt.z > 1 || foeHeadAt.z > 1) return setFoeMark(null);
+    const edge = atTheEdge(id);
+    if (edge || foeAt.z > 1 || foeHeadAt.z > 1) return setFoeMark(edge);
     const spot = { x: ((foeAt.x + 1) / 2) * width, y: ((1 - foeAt.y) / 2) * height };
     // Round 12 final review: the diamond whenever the foe's head shows beside or above the
     // player; with the head behind the player, no world mark (the lit crosshair and Attack are
@@ -1218,8 +1239,15 @@ export function createGameScene({
   /** Who they are trading blows with (where they stand), or null. */
   let fought: { x: number; y: number; z: number } | null = null;
   let foughtId: EntityId | null = null;
+  /** Who struck at them last, and how long that counts yet (s). */
+  let strikerId: EntityId | null = null;
+  let strikerFor = 0;
   /** Keeps them on the screen: the view turns after them when a dodge would lose them. */
   const framing = new FightFraming();
+  /** #484: it stands still in a fight. `?fightcam=old`: as it was, to compare. */
+  const calm = !(DEBUG_HANDLES && new URLSearchParams(location.search).get('fightcam') === 'old');
+  const stays = new FightStill();
+  cameraInput.still = calm;
   const framingView: FramingView = {
     depth: 1,
     side: 0,
@@ -1229,6 +1257,8 @@ export function createGameScene({
     clear: 1,
   };
   const fightView = new FightView();
+  /** How far the view turned by itself in this frame (rad): for measuring. */
+  let turnedBy = 0;
   const trading = new Trading<EntityId>();
   /** Whom the picture makes room for: the nearest, whoever they strike at, and the next. */
   const nearest = new Trading<EntityId>();
@@ -1260,7 +1290,7 @@ export function createGameScene({
     const dodging = session?.prediction?.state.combat.action === 'DODGE';
     const swinging =
       !dodging && me !== undefined && (fighters.get(me)?.character?.swinging ?? false);
-    if (framing.watch(dodging, swinging, roundThem)) {
+    if (framing.watch(dodging, swinging, calm ? 0 : roundThem)) {
       framing.gentle = reducedMotion?.matches === true;
       roundThem = 0;
     }
@@ -1276,6 +1306,9 @@ export function createGameScene({
     const own = me === undefined ? undefined : fighters.get(me)?.character;
     const aimed = swinging ? own?.aimedAt : undefined;
     group.begin(dt);
+    stays.begin();
+    strikerFor = Math.max(0, strikerFor - dt);
+    if (strikerFor === 0) strikerId = null;
     if (me !== undefined && fighters.has(me))
       for (const f of fighters.values()) {
         if (f.id === me || f.defeated) continue;
@@ -1288,15 +1321,19 @@ export function createGameScene({
           near = Math.min(near, off);
           nearest.see(f.id, Math.sqrt(off), FIGHT_NEAR, first);
           const action = entity?.combat?.action;
+          const strikes = action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK';
+          // (Those who do neither count only in a fight: nobody turns to who merely walks by.)
+          if (strikes && off < MELEE_RANGE ** 2) {
+            strikerId = f.id;
+            strikerFor = STRUCK_FOR;
+          }
+          // Who struck at them is a foe as well, if they never struck back; but with the stick pushed the
+          // view does not come right round for that one, or ahead would lead back to them.
+          const foe = f.id === foughtId || (f.id === strikerId && !walking);
+          if (strikes || fought || foe)
+            stays.see(p.x - at.x, p.z - at.z, (strikes ? 2 : 0) + (foe ? 1 : 0));
           if (off < ROUND * ROUND)
-            group.see(
-              f.id,
-              p,
-              tallness(f.id) ?? 0,
-              f.id === foughtId,
-              action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK',
-              f.id === aimed,
-            );
+            group.see(f.id, p, tallness(f.id) ?? 0, f.id === foughtId, strikes, f.id === aimed);
         }
         if (looking) trading.see(f.id, Math.sqrt(off), MELEE_RANGE, foughtId);
       }
@@ -1371,8 +1408,11 @@ export function createGameScene({
     foes.length = 0;
     const me = session?.welcome?.entityId;
     const kind = session?.mirror.get(id)?.kind;
+    // (They are drawn in this order.)
+    let behind = false;
     for (const f of fighters.values()) {
       const entity = session?.mirror.get(f.id);
+      behind ||= f.id === id;
       if (f.id === id || f.defeated || entity?.kind === kind) continue;
       const at = f.root.position;
       const body = entity?.combat?.body;
@@ -1386,6 +1426,8 @@ export function createGameScene({
         reeling: false,
         trunk: null,
         truth: null,
+        velocity: undefined,
+        behind: false,
       });
       foe.id = f.id;
       foe.x = at.x;
@@ -1395,6 +1437,8 @@ export function createGameScene({
       foe.height = body?.height;
       foe.reeling = entity?.combat?.action === 'STAGGER';
       foe.trunk = f.character?.trunk ?? null;
+      foe.velocity = entity?.velocity;
+      foe.behind = behind;
       foe.truth = f.id === me && session?.transformInto(f.id, truth) ? truth : null;
       const own = id === me ? fighters.get(id) : undefined;
       const mine = own?.root.position;
@@ -1883,6 +1927,11 @@ export function createGameScene({
           if (e.type === 'CREW_LOOKED') {
             const dog = wilds.get(e.entityId);
             if (dog instanceof CrewChihuahuaView) dog.look(e.look, e.seconds);
+          }
+          // A crew member's bite is drawn on its body (#481: the guardian has no bite clips).
+          if (e.type === 'ATTACK_STARTED') {
+            const dog = wilds.get(e.entityId);
+            if (dog instanceof CrewChihuahuaView) dog.bite(e.windupMs, e.activeMs, e.recoveryMs);
           }
           if (e.type !== 'PLAYER_RESPAWNED' || e.entityId !== gameStore.getState().localEntityId)
             continue;
@@ -2475,8 +2524,13 @@ export function createGameScene({
           inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
         cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
         cameraInput.fighting = fighting(local, dt);
+        const leaps = session.prediction?.state.combat.action === 'DODGE';
+        if (calm) cameraInput.focus = stays.follow(local, leaps && fought !== null, dt);
         framing.lean(input.takeLean());
-        if (input.takeDragged()) framing.yield();
+        if (input.takeDragged()) {
+          framing.yield();
+          stays.yield();
+        }
         if (inputModeStore.getState().mode === 'TOUCH' && !aiming && session.prediction) {
           camera.framing(local, drawnYaw, framingView);
           const { vx, vz } = session.prediction.state;
@@ -2488,7 +2542,10 @@ export function createGameScene({
             if (!swingAhead && !fightView.dodged) framing.settle();
           }
           if (!input.pushingOn || prevButtons & INPUT_BUTTON.BLOCK) framing.ask();
-          const by = framing.turn(framingView, look.yaw, local, vx, vz, fought, dt);
+          const by = calm
+            ? stays.turn(framingView, look.yaw, leaps ? vx : 0, leaps ? vz : 0, dt)
+            : framing.turn(framingView, look.yaw, local, vx, vz, fought, dt);
+          turnedBy = by;
           if (by !== 0) input.turnView(by);
           cameraInput.yaw = look.yaw;
         }
@@ -2518,6 +2575,32 @@ export function createGameScene({
           cameraInput.body = ownScratch;
         }
         camera.update(cameraInput, dt);
+        if (DEBUG_HANDLES) {
+          const { x, y, z } = camera.camera.position;
+          Object.assign(window, {
+            __FCH_CAM__: {
+              ...camera.moved,
+              eye: [x, y, z],
+              at: [local.x, local.y, local.z],
+              yaw: look.yaw,
+              pitch: cameraInput.pitch,
+              turned: turnedBy,
+              side: cameraInput.side,
+              fighting: cameraInput.fighting,
+              foe: fought && [fought.x, fought.y, fought.z],
+              // Everyone's trunk in the picture (NDC): its middle and half its width.
+              seen: [...fighters.values()]
+                .filter((f) => f.id !== session?.welcome?.entityId && !f.defeated)
+                .map((f) => {
+                  const p = f.root.position.clone();
+                  p.y += 1.2;
+                  const far = -p.clone().applyMatrix4(camera.camera.matrixWorldInverse).z;
+                  const half = 0.25 * camera.camera.projectionMatrix.elements[0]!;
+                  return [f.id, p.project(camera.camera).x, half / far, f.id === foughtId];
+                }),
+            },
+          });
+        }
         // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
         // line meets the ground far ahead (#273). The local beam and the aim sent to the authority
         // point at that same spot (the input sampled next frame takes this frame's offset).
@@ -2723,7 +2806,7 @@ export function createGameScene({
         }
         f.character.setOpens(share > 0);
       }
-      if (looks && local) camera.clear.settle(eye, local.y, !!fought || downed, dt);
+      if (looks && local) camera.clear.settle(eye, local.y, (!!fought && !calm) || downed, dt);
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();
       if (local) for (const w of wholes) w.update(eye, local, fought, dt);

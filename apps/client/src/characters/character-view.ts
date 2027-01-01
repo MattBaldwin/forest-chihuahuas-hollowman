@@ -719,6 +719,8 @@ export class CharacterView {
         this.aimed.id = target.id;
         this.aimed.late = target.late ?? 0;
         this.aimed.onward = target.onward;
+        this.aimed.runs = (target.runs ?? 0) * own;
+        this.aimed.behind = target.behind === true;
         this.aimed.distance = target.distance * own;
         this.aimed.bearing = target.bearing;
         this.aimed.after = target.after;

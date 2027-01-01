@@ -11,6 +11,42 @@ export interface FoeMarkPoint {
   y: number;
   /** Its foe hidden behind something (#397 blind review): the diamond is dimmed. */
   covered?: boolean;
+  /** At the picture's edge, its foe beside or past it (#484): which side of the picture. */
+  edge?: -1 | 1;
+  /** No blow would land on them as they stand: the mark says only where they are. */
+  astray?: boolean;
+}
+
+/** How near the picture's side (CSS px) a head is cut, and how far in from it the mark stands. */
+const CUT = 16;
+const FROM_THE_SIDE = 20;
+/** It stays between the cards at the top and the controls at the bottom (shares of the height). */
+const HIGHEST = 0.25;
+const LOWEST = 0.5;
+
+/**
+ * The mark for a foe whose head is at (x, y) in the picture (NDC; `behind`: behind the camera), if that
+ * is at its side or past it: at the side, pointing out to them. Else null.
+ */
+export function edgeMark(
+  x: number,
+  y: number,
+  behind: boolean,
+  width: number,
+  height: number,
+  lands: boolean,
+): FoeMarkPoint | null {
+  const px = ((x + 1) / 2) * width;
+  if (!behind && px > CUT && px < width - CUT) return null;
+  // Behind the camera everything is the other way round.
+  const edge = x < 0 === behind ? 1 : -1;
+  const py = behind ? (HIGHEST + LOWEST) / 2 : (1 - y) / 2;
+  return {
+    x: edge > 0 ? width - FROM_THE_SIDE : FROM_THE_SIDE,
+    y: Math.min(LOWEST, Math.max(HIGHEST, py)) * height,
+    edge,
+    astray: !lands,
+  };
 }
 
 let point: FoeMarkPoint | null = null;
@@ -24,9 +60,11 @@ export function setFoeMark(p: FoeMarkPoint | null): void {
       point !== null &&
       Math.round(p.x) === Math.round(point.x) &&
       Math.round(p.y) === Math.round(point.y) &&
-      Boolean(p.covered) === Boolean(point.covered));
+      Boolean(p.covered) === Boolean(point.covered) &&
+      p.edge === point.edge &&
+      Boolean(p.astray) === Boolean(point.astray));
   if (same) return;
-  point = p && { x: p.x, y: p.y, covered: Boolean(p.covered) };
+  point = p && { x: p.x, y: p.y, covered: Boolean(p.covered), edge: p.edge, astray: p.astray };
   for (const l of listeners) l(point);
 }
 
