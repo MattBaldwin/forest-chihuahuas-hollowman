@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
 import { DEFAULT_MOVEMENT, turnTowards } from '@fch/sim';
-import { MathUtils, MeshBasicMaterial, type Object3D, Vector3 } from 'three';
+import { MathUtils, MeshBasicMaterial, Object3D, Vector3 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
@@ -12,6 +12,7 @@ import { PLAYER_RIGS } from '../src/characters/rigs';
 import { createFlashlightModel, FLASHLIGHT_LENGTH } from '../src/engine/lighting/flashlight-model';
 import { readBody } from '../src/scenes/look-trial/body';
 import { Carriage } from '../src/scenes/look-trial/carriage';
+import { followFights } from '../src/scenes/look-trial/fighting';
 import { standOn } from '../src/scenes/look-trial/footing';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import {
@@ -232,6 +233,8 @@ async function led(
   carriage.parent = source;
   const view = new CharacterView(PLAYER_RIGS.FEMININE, source, clips);
   view.groundAt = ground;
+  // (A `PlayerView` holds it in a root of its own.)
+  followFights(new Object3D().add(view.root), () => view);
   view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'FEMININE' });
   const bones = new Map<string, Object3D>();
   const bone = (name: string) => {

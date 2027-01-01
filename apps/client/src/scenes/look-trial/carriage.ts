@@ -13,7 +13,7 @@ import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
 import { Aside } from './aside';
 import { Carry } from './carry';
 import { Ease, type EasyArm } from './ease';
-import { blowOn, fallen, fights, felled } from './fighting';
+import { blowOn, ducks, fallen, fights, felled } from './fighting';
 import { Lying, type LyingArm } from './lying';
 import { underfoot } from './footing';
 import { level, type Runner, Scurry } from './scurry';
@@ -354,7 +354,7 @@ export class Carriage extends Bone {
     else this.whole = own;
     if (struck < 0) this.falls = null;
     if (this.falls) this.topples(model);
-    else this.give(model);
+    else this.give(model, struck >= 0);
     // Struck down: the fall begins from the pose the blow found it in.
     if (struck >= 0 && !this.falls) {
       if (!this.bones) this.find(model);
@@ -414,10 +414,10 @@ export class Carriage extends Bone {
    * A blow, a dodge or a fall is posed whole, from the fist to the feet, to land where the rules say:
    * nothing here may move it. The body goes over to that pose, and comes back from it more slowly.
    */
-  private give(model: Object3D): void {
+  private give(model: Object3D, hit: boolean): void {
     // (Struck down it stays in the pose it was drawn in, for the fall to begin from: a third of the
     // way over to the clip's in one picture had its stick up level.)
-    const own = felled(model) && !this.falls ? this.fight : fights(model);
+    const own = hit ? this.fight : fights(model);
     const t = this.now();
     const passed = Math.max(0, t - this.asked);
     const dt = Math.min(passed, 0.1);
@@ -763,7 +763,9 @@ export class Carriage extends Bone {
     // Getting up its legs push the weight: the blend was at its quickest in the first picture.
     // (By its clips, which go up and down much less than that in any gait.)
     const tall = 1 - sits + this.sink;
-    const gets = !fresh && tall - this.tall > 1.1 * dt && (ducked > 0.5 || this.gets > 0);
+    // (Nor is it getting up that it sets off in a crouch, a little higher than it sat.)
+    const leaves = (ducked > 0.5 || this.gets > 0) && !ducks(model);
+    const gets = !fresh && tall - this.tall > 1.1 * dt && leaves;
     // (Not off the ground it lay on: that has its own way up.)
     this.bent = share < 1 ? 0.6 : Math.max(0, this.bent - dt);
     this.gets = fresh || this.bent > 0 ? 0 : gets ? 0.35 : Math.max(0, this.gets - dt);
