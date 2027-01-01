@@ -467,14 +467,14 @@ describe("the look trial's player in motion", () => {
     },
   );
 
-  it.each(RATES.flatMap((rate) => [0, 1, 2].map((third) => ({ rate, third }))))(
-    'stops out of a walk with a foot on the ground all the way: $rate pictures a second, $third',
-    async ({ rate, third }) => {
+  it.each(RATES.flatMap((rate) => [0, 1, 2, 3, 4, 5].map((part) => ({ rate, part }))))(
+    'stops out of a walk with a foot on the ground all the way: $rate pictures a second, $part',
+    async ({ rate, part }) => {
       DT = 1 / rate;
       try {
         const faults: string[] = [];
-        // Whatever its feet are at: all round a stride, in three parts.
-        for (let k = third; k < 16; k += 3) {
+        // Whatever its feet are at: all round a stride, in six parts.
+        for (let k = part; k < 16; k += 6) {
           const stop = 1.6 + k * 0.07;
           const seen = await led(
             stop + 0.7,
