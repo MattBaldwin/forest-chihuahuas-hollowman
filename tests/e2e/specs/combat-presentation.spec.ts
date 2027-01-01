@@ -6,9 +6,10 @@ import { lockPointer } from '../support/pointer-lock';
 
 /**
  * #40: combat presentation on the sparring ground (`?spar=1`, test builds only). Blocking the
- * duelist throws sparks; hitting the target draws blood and its killing blow severs a part (its
- * gore profile allows it); the sparring teen, downed by the executioner, fades and is never
- * dismembered (the teen gore policy). None of it compiles a shader after the warm-up.
+ * duelist throws sparks; hitting the target draws blood and its killing blow severs a part with a
+ * stick in the hand (its gore profile allows it), and none with bare fists (#310); the sparring teen,
+ * downed by the executioner, fades and is never dismembered (the teen gore policy). None of it
+ * compiles a shader after the warm-up.
  */
 
 interface CombatHandle {
@@ -227,11 +228,91 @@ interface SessionHandle {
   };
 }
 
+/** Take `itemId` from the kit (`?kit=1`) into the hand, by the command the pack's own button sends. */
+async function takeInHand(page: Page, itemId: string): Promise<void> {
+  type Slots = ({ itemId: string; instanceId: string } | null)[];
+  interface Kit {
+    __FCH__: {
+      game: {
+        getState(): {
+          inventory: { slots: Slots } | null;
+          equipment: Record<string, { itemId: string } | null | undefined> | null;
+        };
+      };
+    };
+    __FCH_SESSION__: { transport: { sendIntent(intent: object): void } };
+  }
+  await page.waitForFunction(
+    (id) =>
+      (window as unknown as Kit).__FCH__.game
+        .getState()
+        .inventory?.slots.some((slot) => slot?.itemId === id),
+    itemId,
+  );
+  await page.evaluate((id) => {
+    const w = window as unknown as Kit;
+    const held = w.__FCH__.game.getState().inventory!.slots.find((slot) => slot?.itemId === id)!;
+    w.__FCH_SESSION__.transport.sendIntent({
+      type: 'EQUIP',
+      itemInstanceId: held.instanceId,
+      slot: 'MAIN_HAND',
+    });
+  }, itemId);
+  await page.waitForFunction(
+    (id) => (window as unknown as Kit).__FCH__.game.getState().equipment?.MAIN_HAND?.itemId === id,
+    itemId,
+  );
+}
+
+/**
+ * Beat `target` (just ahead) down with light or heavy blows. Each swing is paced by the sim, not the clock
+ * (#241): the sim starts an attack on a fresh press while the fighter is free (a press during the last
+ * swing's recovery is dropped once its input buffer runs out), and on a software renderer one frame can
+ * take seconds, so fixed sleeps between taps waste most of them. Needs `trackFighter`.
+ */
+async function beatDown(page: Page, target: Fighter, blows: 'LIGHT' | 'HEAVY'): Promise<void> {
+  const press = () => (blows === 'HEAVY' ? page.keyboard.down('KeyR') : page.mouse.down());
+  const letGo = () => (blows === 'HEAVY' ? page.keyboard.up('KeyR') : page.mouse.up());
+  // At most this many swings: three blows kill the target; the rest is slack for a press
+  // the duelist's blows swallow with a stagger.
+  for (let swing = 0; swing < 8; swing++) {
+    // Free (by sim time), the counts so far, and whether the target is down: one round trip.
+    const before = (await (
+      await page.waitForFunction(
+        (targetId) => {
+          const w = window as unknown as SparWindow;
+          const t = w.__FCH_SPAR_TRACK__;
+          const s = w.__FCH_SESSION__;
+          const down = s.mirror.toRecord()[targetId]?.combat?.action === 'DEFEATED';
+          return s.mirror.tick >= t.busyUntil && { ...t, down };
+        },
+        target.id,
+        { timeout: 20_000 },
+      )
+    ).jsonValue()) as SparTracker & { down: boolean };
+    if (before.down) break;
+    await press();
+    // Held until the sim has taken the press: an attack, or a stagger that swallowed it.
+    await page.waitForFunction(
+      (b) => {
+        const t = (window as unknown as SparWindow).__FCH_SPAR_TRACK__;
+        return t.started > b.started || t.staggered > b.staggered;
+      },
+      before,
+      { timeout: 20_000 },
+    );
+    await letGo();
+  }
+  // The last blow lands after its wind-up; DEFEATED stays, so a frame cannot miss it.
+  await expect.poll(() => actionOf(page, target.id)).toBe('DEFEATED');
+  note('the target is down');
+}
+
 // Also with the look trial (#353): in single player it skips the stand-in bodies, and the warm-up
 // once skipped the wound cap and the hit particles with them.
 for (const [look, search] of [
-  ['', '/?spar=1'],
-  [', with the look trial', '/?spar=1&look=trial'],
+  ['', '/?spar=1&kit=1'],
+  [', with the look trial', '/?spar=1&kit=1&look=trial'],
 ] as const) {
   test(`sparks on a block, blood and a severed part on the target, a fading teen; no compiles${look}`, async ({
     browser,
@@ -252,54 +333,23 @@ for (const [look, search] of [
     note(`programs after loading: ${start}`);
     await lockPointer(page, { x: 0.5, y: 0.5 });
 
+    // Bare fists take nothing off (the test after this one): what severs is a weapon.
+    await takeInHand(page, 'item.stick');
+
     // Block the duelist's blows: sparks, no blood.
     const sparked = await watchSparks(page);
     await page.keyboard.down('KeyQ');
     await sparked();
     await page.keyboard.up('KeyQ');
 
-    // Beat the target (just ahead) down with heavy blows. Each swing is paced by the sim, not the
-    // clock (#241): the sim starts an attack on a fresh press while the fighter is free (a press
-    // during the last swing's recovery is dropped once its input buffer runs out), and on a software
-    // renderer one frame can take seconds, so fixed sleeps between taps waste most of them.
     const fightersNow = await fighters(page);
     const target = fightersNow.find((f) => f.kind === 'ENEMY' && f.healthMax <= 20)!;
     const me = fightersNow.find((f) => f.local)!;
     expect(target).toBeDefined();
     await trackFighter(page, me.id);
-    // At most this many swings: three heavy blows kill the target; the rest is slack for a press
-    // the duelist's blows swallow with a stagger.
-    for (let swing = 0; swing < 8; swing++) {
-      // Free (by sim time), the counts so far, and whether the target is down: one round trip.
-      const before = (await (
-        await page.waitForFunction(
-          (targetId) => {
-            const w = window as unknown as SparWindow;
-            const t = w.__FCH_SPAR_TRACK__;
-            const s = w.__FCH_SESSION__;
-            const down = s.mirror.toRecord()[targetId]?.combat?.action === 'DEFEATED';
-            return s.mirror.tick >= t.busyUntil && { ...t, down };
-          },
-          target.id,
-          { timeout: 20_000 },
-        )
-      ).jsonValue()) as SparTracker & { down: boolean };
-      if (before.down) break;
-      await page.keyboard.down('KeyR');
-      // Held until the sim has taken the press: an attack, or a stagger that swallowed it.
-      await page.waitForFunction(
-        (b) => {
-          const t = (window as unknown as SparWindow).__FCH_SPAR_TRACK__;
-          return t.started > b.started || t.staggered > b.staggered;
-        },
-        before,
-        { timeout: 20_000 },
-      );
-      await page.keyboard.up('KeyR');
-    }
-    // The last blow lands after its wind-up; DEFEATED stays, so a frame cannot miss it.
-    await expect.poll(() => actionOf(page, target.id)).toBe('DEFEATED');
-    note('the target is down');
+    // Light ones: a heavy blow with the stick takes over 60 % of the target's health, and an arm with
+    // it before the target is down. What is looked at here is the killing blow.
+    await beatDown(page, target, 'LIGHT');
     expect((await stats(page))?.sprays, 'blood sprays from a hit').toBeGreaterThan(0);
     await expect.poll(async () => (await stats(page))?.pieces ?? 0).toBeGreaterThan(0);
     const handle = (id: number) =>
@@ -349,3 +399,31 @@ for (const [look, search] of [
     expect(await programs(page)).toBe(start);
   });
 }
+
+test('a target beaten down with bare fists bleeds and loses no part (#310)', async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const page = await openPlayer(browser, 'Spar', '/?spar=1');
+  opened.push(page);
+  await page.getByTestId('menu-single-player').click();
+  await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
+  await page.waitForFunction(() => '__FCH_COMBAT__' in window, null, { timeout: 60_000 });
+  await lockPointer(page, { x: 0.5, y: 0.5 });
+  const fightersNow = await fighters(page);
+  const target = fightersNow.find((f) => f.kind === 'ENEMY' && f.healthMax <= 20)!;
+  expect(target).toBeDefined();
+  await trackFighter(page, fightersNow.find((f) => f.local)!.id);
+  await beatDown(page, target, 'HEAVY');
+  expect((await stats(page))?.sprays, 'blood sprays from a hit').toBeGreaterThan(0);
+  // (With a weapon the part comes off with the collapse: once that shows, none is still to come.)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (id) => (window as unknown as { __FCH_COMBAT__: CombatHandle }).__FCH_COMBAT__.treating(id),
+        target.id,
+      ),
+    )
+    .toBe('COLLAPSE');
+  expect((await stats(page))?.pieces).toBe(0);
+});
