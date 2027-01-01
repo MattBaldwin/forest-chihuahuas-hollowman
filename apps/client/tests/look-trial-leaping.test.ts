@@ -42,7 +42,8 @@ function jump(rate: number, speed: number, crate: number, lamp?: 'lit' | 'off'):
     rig.combatClips,
   );
   let floor = 0;
-  view.groundAt = () => floor;
+  // (A crate is no terrain: only the character's own place says that it stands on one, #483.)
+  view.groundAt = () => 0;
   const root = new Object3D();
   root.add(view.root);
   followFights(root, () => view);
@@ -140,6 +141,9 @@ describe('a jump (#326)', () => {
       const rest = seen.filter((s) => s.landed > 0.7).map((s) => s.hips);
       const after = seen.filter((s) => s.landed >= 0 && s.landed < 0.5);
       const mean = rest.reduce((a, b) => a + b) / rest.length;
+      // (At 20 a second it stood 12 cm deep in the crate until it walked off.)
+      const stood = seen.filter((s) => s.t < 0).map((s) => s.hips);
+      if (!speed) expect(Math.abs(mean - stood.at(-1)!)).toBeLessThan(0.03);
       const low = after.reduce((a, b) => (b.hips < a.hips ? b : a));
       expect(mean - low.hips).toBeGreaterThan(0.08);
       expect(mean - low.hips).toBeLessThan(0.17);

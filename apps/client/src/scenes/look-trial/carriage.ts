@@ -16,7 +16,8 @@ import { Ease, type EasyArm } from './ease';
 import { Leaping } from './leaping';
 import { blowOn, ducks, fallen, fights, felled } from './fighting';
 import { Lying, type LyingArm } from './lying';
-import { underfoot } from './footing';
+import { underfoot as terrain } from './footing';
+import { standingHeight } from '../../characters/standing-height';
 import { level, type Runner, Scurry } from './scurry';
 import type { Rising } from './rising';
 import { Spring } from './spring';
@@ -207,7 +208,14 @@ const CREEPS = 0.9;
  * Setting off low: from how deep on, up to what speed (m/s), for how long, and how long after a turn
  * (s); how far from under its hip the boot that carries may be (m); how much quicker the other goes.
  */
-const CARRIES = { low: 0.05, speed: 2.5, lasts: 0.8, turned: 0.5, reach: 0.45, hurry: 1.6 } as const;
+const CARRIES = {
+  low: 0.05,
+  speed: 2.5,
+  lasts: 0.8,
+  turned: 0.5,
+  reach: 0.45,
+  hurry: 1.6,
+} as const;
 /** Pointing down by more than this (radians), a foot is up on its toes. */
 const TOES = 0.0095;
 /** One breath of someone out cold (seconds). */
@@ -735,7 +743,11 @@ export class Carriage extends Bone {
     // that isn't taking a step. Not in a jump.
     this.held = MathUtils.clamp(this.held + (this.still > 0 ? 6 : -6) * (fresh ? 1 : dt), 0, 1);
     // (The character's own place tells: the model in it moves up and down with the blend.)
-    const above = model.parent!.matrixWorld.elements[13]! - underfoot(x, z);
+    // (On a crate or a log that is its ground: at 20 pictures a second it stood 12 cm deep in it.)
+    const { elements: own } = model.parent!.matrixWorld;
+    const at = { x: own[12]!, y: own[13]!, z: own[14]! };
+    raised = model.userData.airborne === true ? 0 : standingHeight(at, terrain);
+    const above = at.y - underfoot(x, z);
     const aloft = MathUtils.smoothstep(above, 0.06, 0.16);
     const rests = feet.filter((f) => f.step < 0 || !f.extra);
     const hangs = Math.min(...rests.flatMap((f) => [this.over(f, 0), this.over(f, 1)]));
@@ -1984,6 +1996,10 @@ export class Carriage extends Bone {
     f.from.yaw = f.yaw;
   }
 }
+
+/** How much higher than the terrain the one that is posed now stands, on something (m). */
+let raised = 0;
+const underfoot = (x: number, z: number): number => terrain(x, z) + raised;
 
 /** Puts a bone at a place in the world, turned so. */
 function place(bone: Object3D, at: Vector3, world: Quaternion): void {
