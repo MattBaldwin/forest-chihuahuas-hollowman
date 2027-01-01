@@ -72,6 +72,8 @@ export interface CompanionDeps {
   readonly alertTo: (eid: number) => readonly number[];
   /** Foes its lookout has glanced at (#465): only its growl warns of them. */
   readonly glimpsed: (eid: number) => readonly number[];
+  /** The foe a member stands guard against at the light's edge (#482): it growls at it, seen or not. */
+  readonly edgeWatch?: (eid: number) => number | null;
   /** Whether player `owner` (their entity) could see fighter `eid` now. */
   readonly ownerSees: (owner: number, eid: number) => boolean;
   /** Make a body follow its owner (`AiRuntime.lead`). */
@@ -342,8 +344,15 @@ export function createCompanions(deps: CompanionDeps): Companions {
     const me = deps.position(body.eid);
     if (!owner.at || !me) return;
     const foes = [...new Set([...deps.alertTo(body.eid), ...deps.glimpsed(body.eid)])];
-    const g = pickGrowl(rules.growl, me, owner.at, foes, deps.position, (foe) =>
-      deps.ownerSees(owner.eid, foe),
+    // At the light's edge it growls at the one out there it stands against, seen or not (#482).
+    const guard = deps.edgeWatch?.(body.eid) ?? null;
+    const g = pickGrowl(
+      rules.growl,
+      me,
+      owner.at,
+      guard !== null ? [guard] : foes,
+      deps.position,
+      (foe) => guard === null && deps.ownerSees(owner.eid, foe),
     );
     if (!g) return;
     body.growledAt = tick;

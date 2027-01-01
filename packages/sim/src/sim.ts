@@ -2695,6 +2695,7 @@ export function createSim(options: SimOptions): Sim {
     yaw: (eid) => Transform.yaw[eid] ?? 0,
     alertTo: (eid) => ai.alertTo(eid),
     glimpsed: (eid) => ai.glimpsed(eid),
+    edgeWatch: (eid) => ai.edgeWatch(eid),
     ownerSees: (owner, eid) => observation.sees(owner, eid),
     fighting: (eid) => {
       const state = ai.view(eid)?.state;

@@ -177,6 +177,8 @@ export interface AiRuntime {
    * so it does not fight them; its growl may warn of them.
    */
   glimpsed(eid: number): number[];
+  /** The foe a crew member stands guard against at the light's edge, growling, or null (#482). */
+  edgeWatch(eid: number): number | null;
   /**
    * Let other enemies go after `eid` even though its type is `ignoredByEnemies`, or stop (#64:
    * the Hollowed come for a wild chihuahua a player is defending).
@@ -666,6 +668,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       return { at: before, of };
     },
     keepOut: (b) => keepOut(b),
+    nightLight: () => nightLight(),
+    firelit(p) {
+      const l = nightLight();
+      return l ? Math.hypot(p.x - l.x, p.z - l.z) < l.r : null;
+    },
     fireRing: () => deps.fireRing?.() ?? null,
     strikingAt(foe, target) {
       const f = brains.get(foe);
@@ -1192,6 +1199,20 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       return;
     }
     const there = at(t);
+    // Its owner back in the light at night (#482): it breaks off a foe out in the dark and keeps
+    // by them.
+    const lead = b.leader !== null ? at(b.leader) : null;
+    if (
+      there &&
+      lead &&
+      b.follow?.tactic.staysInLight &&
+      view.firelit!(lead) === true &&
+      view.firelit!(there) === false
+    ) {
+      b.target = null;
+      enter(b, 'FOLLOW');
+      return;
+    }
     if (there && withinLeash(b, there)) {
       b.seenAt = tickNow;
       b.lastKnown = { x: there.x, z: there.z };
@@ -1607,6 +1628,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   }
 
   /** The fire's keep-out for `b` (#52): its safe zone grown by `b`'s body, or null. */
+  /** The camp fire's light at night (#482: the crew keeps in it with its owner), or null. */
+  function nightLight(): KeepOut | null {
+    if (deps.phase() !== 'NIGHT') return null;
+    const zone = deps.fireZone?.() ?? null;
+    return zone && zone.radius > 0 ? { x: zone.x, z: zone.z, r: zone.radius } : null;
+  }
+
   function keepOut(b: Brain): KeepOut | null {
     if (!b.def.fearsFire) return null;
     const zone = deps.fireZone?.() ?? null;
@@ -2021,6 +2049,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         }
       }
       return out.sort((x, y) => x - y);
+    },
+    edgeWatch(eid) {
+      return brains.get(eid)?.edgeWatch ?? null;
     },
     alertTo(eid) {
       const b = brains.get(eid);

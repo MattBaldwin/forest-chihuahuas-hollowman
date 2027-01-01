@@ -73,7 +73,8 @@ function night(fuelShare: number, seed = 'rush', crew = false) {
     sim.tickOnce();
     for (const e of sim.events.drain())
       if (e.type === 'ENTITY_DAMAGED' && e.entityId === ann) struck++;
-      else if (e.type === 'RUSH_STARTED' || e.type === 'RUSH_HUSHED') heard.push(e);
+      else if (e.type === 'RUSH_STARTED' || e.type === 'RUSH_HUSHED' || e.type === 'CREW_GROWLED')
+        heard.push(e);
   };
   const members = () =>
     [...sim.waves!.members()].filter(
@@ -406,4 +407,73 @@ describe('the step out of the light (#482)', () => {
       }
     },
   );
+
+  describe('his dog at night (#482): it keeps in the light with him', () => {
+    const pip = (n: ReturnType<typeof night>) => n.sim.crewBodies()[0]!.eid;
+    const fromFire = (n: ReturnType<typeof night>, eid: number) => {
+      const p = n.pos(eid);
+      return Math.hypot(p.x - n.camp.x, p.z - n.camp.z);
+    };
+
+    it('by the edge it stands guard between him and the nearest out there, growling, shifting about, and never goes out', () => {
+      for (const seed of ['guard-a', 'guard-b']) {
+        const n = night(1, seed, true);
+        n.stand.bearing = -Math.PI / 2;
+        n.stand.out = -2;
+        n.run(GATHERED);
+        const dog = pip(n);
+        n.heard.length = 0;
+        let outside = 0;
+        let between = 0;
+        let moved = 0;
+        let last = n.pos(dog);
+        let looks = 0;
+        n.run(20, () => {
+          if (n.sim.tick % 4 !== 0) return;
+          looks++;
+          if (fromFire(n, dog) >= n.edge()) outside++;
+          const p = n.pos(dog);
+          if (Math.hypot(p.x - last.x, p.z - last.z) > 0.02) moved++;
+          last = p;
+          const me = n.spot();
+          const near = n
+            .members()
+            .filter((eid) => n.out(eid) > 0)
+            .map((eid) => n.pos(eid))
+            .sort(
+              (a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z),
+            )[0];
+          if (
+            near &&
+            Math.hypot(near.x - p.x, near.z - p.z) < Math.hypot(near.x - me.x, near.z - me.z)
+          )
+            between++;
+        });
+        expect(outside).toBe(0);
+        expect(n.heard.filter((e) => e.type === 'CREW_GROWLED').length).toBeGreaterThan(2);
+        expect(between / looks).toBeGreaterThan(0.6);
+        expect(moved / looks).toBeGreaterThan(0.4);
+        expect(n.struck).toBe(0);
+      }
+    });
+
+    it('when he steps out it is at his side within a second; when he is back in, it is back in the light within 2 s', () => {
+      for (const seed of ['side-a', 'side-b', 'side-c']) {
+        const n = night(1, seed, true);
+        n.stand.bearing = -Math.PI / 2;
+        n.stand.out = -1;
+        n.run(GATHERED);
+        const dog = pip(n);
+        n.stand.out = 3;
+        n.run(1);
+        const me = n.spot();
+        const d = n.pos(dog);
+        expect(Math.hypot(d.x - me.x, d.z - me.z), seed).toBeLessThan(3);
+        n.run(3);
+        n.stand.out = -3;
+        n.run(2);
+        expect(fromFire(n, dog), seed).toBeLessThan(n.edge());
+      }
+    });
+  });
 });

@@ -235,6 +235,8 @@ export interface Brain {
   tauntedBy: number | null;
   /** A crew member's foes it is free to fight (#465): its owner's fight, or its own, has begun. */
   joined: Set<number>;
+  /** The foe out in the dark it stands guard against at the light's edge, growling (#482). */
+  edgeWatch?: number | null;
   /** Foes that struck it (#465): a taunting member holds them, unless it must defend itself. */
   struckBy: Set<number>;
   /** A taunted foe: since when each taunter's taunt has held it, ticks (#465). */
@@ -324,6 +326,13 @@ export interface AiView {
    * is out, there is none, or `b` does not fear fire). Nothing that fears fire stands inside it.
    */
   keepOut(b: Brain): { x: number; z: number; r: number } | null;
+  /**
+   * At night, whether `p` is in the camp fire's light (its safe zone, #482); null by day, or with
+   * no fire lit, when the light makes no difference to the crew.
+   */
+  firelit?(p: { x: number; z: number }): boolean | null;
+  /** The camp fire's light at night (#482), or null by day or with none: its centre and reach. */
+  nightLight?(): { x: number; z: number; r: number } | null;
   /** Whether `b`'s target stands in the safe ground of a burning fire `b` fears (#394). */
   sheltered(b: Brain): boolean;
   /** A flier drops at `target` (#47): tells everyone (`ENEMY_DIVED`, scare-eligible). */
