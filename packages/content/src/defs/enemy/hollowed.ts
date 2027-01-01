@@ -22,12 +22,19 @@ export default EnemyType.define({
   goreProfile: 'gore-profile.flesh',
   walkSpeed: 1.0,
   runSpeed: 5.6,
+  // Thrown back it has to get going again: it was on them in one picture, as if on a spring.
+  runUpMs: 400,
+  // It screams as it rushes someone (#492).
+  sounds: { rush: 'sound.rush-scream' },
   // A minion of the Hollowman: no firelight (#52).
   fearsFire: true,
   ai: {
     temperament: 'HUNTER',
     patrolRadius: 8,
     leashRadius: 40,
+    // Out of the light, it comes at once (#482): from anywhere at the fire's edge.
+    rushOutOfLight: 25,
+    rushBlow: 'HEAVY',
     heavyAttackShare: 0.15,
     attackCooldownMs: 900,
     alertRadius: 14,

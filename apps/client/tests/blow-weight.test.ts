@@ -23,6 +23,8 @@ const RECORDED = {
   overhead: { sinks: 0.182, turns: 81.9 },
 };
 const OF_IT = 0.9;
+/** The backhand sinks less by so much (m): from behind, the front thigh of a deeper one hid the belt. */
+const HIGHER = { forehand: 0, backhand: 0.07, overhead: 0 };
 /** The hips are half way there this much before the chest is (s): as good as together, before. */
 const LEADS = 0.03;
 
@@ -97,7 +99,7 @@ describe.each(['forehand', 'backhand', 'overhead'] as const)('the weight of a %s
   it('sinks into its load', () => {
     const stands = pictures[Math.round(0.7 * FPS)]!.height;
     const low = Math.min(...strike(blow).map((p) => p.height));
-    expect(stands - low).toBeGreaterThan(RECORDED[blow].sinks * OF_IT);
+    expect(stands - low).toBeGreaterThan(RECORDED[blow].sinks * OF_IT - HIGHER[blow]);
   });
 
   it('turns the chest away and through', () => {

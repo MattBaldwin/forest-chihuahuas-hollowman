@@ -27,6 +27,7 @@ import {
   type PresentedFighter,
 } from '../src/combat-fx/combat-presenter';
 import { GoreLookup } from '../src/combat-fx/fighters';
+import { blowFor } from '../src/combat-fx/swing-for';
 import type { GoreSettings } from '../src/combat-fx/gore-treatment';
 import type { ImpactSettings } from '../src/combat-fx/impact-feel';
 import { loadRealRig } from './fixtures/real-rig';
@@ -78,6 +79,7 @@ async function setup(
     }),
     random,
     feedback,
+    blowFor: (move, step) => blowFor(content, move, step),
   });
   const camera = new PerspectiveCamera();
   const run = (seconds: number) => {
@@ -124,6 +126,141 @@ describe('CombatPresenter', () => {
     expect(sounds).toEqual([feedback.sounds!.blow]);
   });
 
+  it('a blow on a body whose bones are nowhere still lands at a place (#310)', async () => {
+    const { presenter, target, camera, attacker } = await setup(fleshGore, {}, feedback);
+    const at: number[][] = [];
+    Object.assign(presenter as unknown as { options: object }, {
+      options: {
+        ...(presenter as unknown as { options: object }).options,
+        sound: (_: string, { x, y, z }: Vector3) => at.push([x, y, z]),
+      },
+    });
+    const bones = target.character!.trunk!;
+    for (const b of [bones.hips, bones.head]) b.matrixWorld.elements.fill(Number.NaN);
+    target.character!.boneWorldPosition = (_, out) => out.set(Number.NaN, Number.NaN, Number.NaN);
+    presenter.handle([hit(20, 80)]);
+    presenter.update(1 / 60, camera);
+    expect(at).toEqual([[0, 1.2, 0]]);
+    // Not even where they stand is known: by the one who struck.
+    target.root.position.x = Number.NaN;
+    presenter.handle([hit(20, 60)]);
+    presenter.update(1 / 60, camera);
+    expect(at[1]).toEqual([attacker.root.position.x, 1.2, 0]);
+  });
+
+  it('a blow that cannot be shown is not tried again in every picture (#310)', async () => {
+    const { presenter, attacker, camera, run, sounds } = await setup(fleshGore, {}, feedback);
+    let striking = true;
+    Object.defineProperty(attacker.character!, 'striking', { get: () => striking });
+    presenter.handle([hit(20, 80)]);
+    const own = presenter as unknown as { present(e: SimEvent): void };
+    const { present } = own;
+    own.present = () => {
+      throw new Error('no');
+    };
+    striking = false;
+    expect(() => presenter.update(1 / 60, camera)).toThrow('no');
+    own.present = present;
+    expect(() => run(0.5)).not.toThrow();
+    expect(sounds).toEqual([]);
+    // The next one is shown as ever.
+    presenter.handle([hit(20, 60)]);
+    expect(sounds).toHaveLength(1);
+  });
+
+  const attack = (move: string, step = 0, by = ATTACKER): SimEvent =>
+    ({
+      type: 'ATTACK_STARTED',
+      tick: 1,
+      entityId: by,
+      move,
+      step,
+      windupMs: 100,
+      activeMs: 100,
+      recoveryMs: 300,
+    }) as SimEvent;
+
+  it.each([
+    ['moveset.club:LIGHT', 0, hit(10, 50), 'stick-body-light'],
+    ['moveset.club:LIGHT', 1, hit(10, 50), 'stick-body-light'],
+    ['moveset.club:LIGHT', 2, hit(10, 50), 'stick-body-chain'],
+    ['moveset.club:HEAVY', 0, hit(10, 50), 'stick-body-heavy'],
+    ['moveset.club:LIGHT', 0, hit(10, 0), 'stick-body-kill'],
+    ['moveset.fists:LIGHT', 0, hit(10, 50), 'fist-body-light'],
+    ['moveset.hand-stone:LIGHT', 0, hit(10, 50), 'rock-body-light'],
+    ['moveset.heavy-two-handed:HEAVY', 0, hit(10, 50), 'maul-body-heavy'],
+    ['moveset.claws:LIGHT', 0, hit(10, 50, { blocked: true }), 'fist-body-light'],
+  ])('%s (%i) sounds of what strikes and how hard (#487)', async (move, step, event, sound) => {
+    const { presenter, sounds } = await setup(fleshGore, {}, feedback);
+    presenter.handle([attack(move, step), event]);
+    expect(sounds).toEqual([`sound.blow-${sound}`]);
+  });
+
+  it('sounds of what is struck: a player, a weapon held against it, wood (#487)', async () => {
+    const { presenter, target, sounds } = await setup(fleshGore, {}, feedback);
+    const blows = { struck: 'PLAYER', caught: 'GUARD', unarmed: 'FIST' };
+    Object.assign(target, { blows });
+    presenter.handle([attack('moveset.claws:LIGHT'), hit(10, 50), hit(2, 50, { blocked: true })]);
+    presenter.handle([
+      { type: 'ATTACK_PARRIED', tick: 1, entityId: TARGET, sourceId: ATTACKER } as SimEvent,
+    ]);
+    Object.assign(target, { blows: { ...blows, struck: 'WOOD' } });
+    presenter.handle([attack('moveset.club:LIGHT'), hit(10, 50)]);
+    expect(sounds).toEqual(
+      ['claw-player-light', 'guard-wood-light', 'guard-wood-light', 'stick-wood-light'].map(
+        (s) => `sound.blow-${s}`,
+      ),
+    );
+  });
+
+  it('keeps the sound of its own attack for a blow shown after the next began (#487)', async () => {
+    const { presenter, attacker, camera, sounds } = await setup(fleshGore, {}, feedback);
+    let striking = true;
+    Object.defineProperty(attacker.character!, 'striking', { get: () => striking });
+    presenter.handle([attack('moveset.club:HEAVY'), hit(20, 80)]);
+    presenter.handle([attack('moveset.club:LIGHT')]);
+    striking = false;
+    presenter.update(1 / 60, camera);
+    expect(sounds).toEqual(['sound.blow-stick-body-heavy']);
+  });
+
+  it('without a weapon of its own a dog bites and a person punches (#487)', async () => {
+    const { presenter, attacker, sounds } = await setup(fleshGore, {}, feedback);
+    const of = { struck: 'FLESH', caught: 'ARMS' };
+    Object.assign(attacker, { blows: { ...of, unarmed: 'TEETH' } });
+    presenter.handle([attack('moveset.unarmed:LIGHT'), hit(5, 50)]);
+    Object.assign(attacker, { blows: { ...of, unarmed: 'FIST' } });
+    presenter.handle([attack('moveset.unarmed:LIGHT'), hit(5, 40)]);
+    expect(sounds).toEqual(['sound.blow-bite-body-light', 'sound.blow-fist-body-light']);
+  });
+
+  it('is heard to fall once it lies, and only then (#487)', async () => {
+    const { presenter, target, camera, sounds } = await setup(fleshGore, {}, feedback);
+    presenter.handle([hit(20, 0), defeated]);
+    target.defeated = true;
+    const hips = target.character!.trunk!.hips;
+    const lying = (now: boolean) => {
+      target.character!.root.updateWorldMatrix(true, true);
+      const at = hips.getWorldPosition(new Vector3());
+      target.character!.root.position.y += (now ? 0.1 : 0.9) - at.y;
+    };
+    const falls = () => sounds.filter((s) => s === feedback.sounds!.fall).length;
+    lying(false);
+    presenter.update(0.1, camera);
+    expect(falls()).toBe(0);
+    lying(true);
+    presenter.update(0.1, camera);
+    presenter.update(0.1, camera);
+    expect(falls()).toBe(1);
+  });
+
+  it('a miss is only its swing (#487)', async () => {
+    const { presenter, sounds, run } = await setup(fleshGore, {}, feedback);
+    presenter.handle([attack('moveset.club:LIGHT')]);
+    run(1);
+    expect(sounds.filter((s) => s !== feedback.sounds!.swing)).toEqual([]);
+  });
+
   it.each([
     ['on the far side is drawn over the body it is on', 3, 0],
     ['on the near side stays where it is', -3, -1],
@@ -142,6 +279,34 @@ describe('CombatPresenter', () => {
     else expect(x).toBeLessThan(0);
     expect(x).toBeGreaterThan(nearest);
   });
+
+  it.each([
+    ['blood-drops', fleshGore],
+    ['blood', playerGore('TEEN')],
+  ] as const)(
+    'struck from the front and seen from behind, the %s leave beside the body and never lie on its back (#310)',
+    async (name, gore) => {
+      let seed = 5;
+      const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+      const { presenter, camera } = await setup(gore, {}, feedback, random);
+      camera.position.set(3, 1.2, 0);
+      camera.updateMatrixWorld();
+      presenter.update(1 / 60, camera);
+      presenter.handle([hit(30, 70)]); // from x = -1, on one who stands at 0
+      const mesh = presenter.root.getObjectByName(name) as InstancedMesh;
+      let beside = 0;
+      for (let f = 0; f < 30; f++) {
+        presenter.update(1 / 60, camera);
+        const m = mesh.instanceMatrix.array;
+        for (let i = 0; i < mesh.count; i++) {
+          const [x, z] = [m[i * 16 + 12]!, m[i * 16 + 14]!];
+          if (Math.abs(z) > 0.25) beside++;
+          else expect(x, `picture ${f}: in front of its back`).toBeLessThan(0.05);
+        }
+      }
+      expect(beside, 'drops seen beside the body').toBeGreaterThan(0);
+    },
+  );
 
   it('never holds a blow back for long, and thuds only when one lands', async () => {
     const { presenter, attacker, run, sounds } = await setup(fleshGore, {}, feedback);
@@ -610,6 +775,28 @@ describe('CombatPresenter', () => {
         presenter.handle([hit(0, 80)]);
         expect(presenter.stats.flashes).toBe(0);
       }
+    });
+
+    it('flashes a blow the player takes smaller and redder than one they give', async () => {
+      const seen = [];
+      for (const [entityId, sourceId] of [
+        [TARGET, ATTACKER],
+        [ATTACKER, TARGET],
+      ]) {
+        const { presenter, camera } = await setup(fleshGore, {}, feedback);
+        presenter.setViewport(390);
+        camera.position.set(-0.5, 1.6, 4);
+        camera.updateMatrixWorld();
+        presenter.handle([hit(20, 80, { entityId, sourceId } as Partial<SimEvent>)]);
+        presenter.update(0.001, camera);
+        const mesh = presenter.root.getObjectByName('block-flash') as InstancedMesh;
+        const [r, , b] = mesh.instanceColor!.array;
+        seen.push({ wide: widest(presenter, 'block-flash'), red: r! / b! });
+      }
+      const [given, taken] = seen as [(typeof seen)[0], (typeof seen)[0]];
+      expect(taken.wide).toBeGreaterThan(0);
+      expect(taken.wide).toBeLessThan(given.wide * 0.85);
+      expect(taken.red).toBeGreaterThan(given.red * 4);
     });
   });
 });

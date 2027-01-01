@@ -15,6 +15,8 @@ import { CarvedEdge } from '../carved/CarvedEdge';
 import { InteractPrompt } from './InteractPrompt';
 import { TouchControls } from '../touch/TouchControls';
 import { selectArmed, selectDowned } from '../touch/touch-context';
+import { CrewGrowlSign } from './chihuahuas/CrewGrowlSign';
+import { FoeArrows } from './FoeArrows';
 import { FoeMark } from './FoeMark';
 import { Reticle } from './Reticle';
 import { useInputMode } from '../../input/touch/input-mode';
@@ -132,6 +134,8 @@ export function GameHud() {
         <VitalsSlot touch={touch} onFlags={setVitalsFlags} />
       </HudBoundary>
       {!down && !menuOpen && <FoeMark armed={armed} />}
+      {!down && !menuOpen && <FoeArrows />}
+      {!down && !menuOpen && <CrewGrowlSign />}
       {!down && (
         <Reticle
           aiming={aiming}

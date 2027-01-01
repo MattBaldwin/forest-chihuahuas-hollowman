@@ -8,7 +8,7 @@ interface Fighter {
     readonly time?: number;
   };
   readonly swinging?: boolean;
-  /** A light blow's own step has the feet (once #440 is in). */
+  /** A light blow has its feet (#310): no clip tells of it. */
   readonly steps?: boolean;
   /** How it moves, by the rules (`CROUCH` for one). */
   readonly mode?: string | null;

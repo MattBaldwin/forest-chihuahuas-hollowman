@@ -67,7 +67,7 @@ export const combatHitsSystem = defineSystem({
         // Somebody in a fire's safe ground is out of reach of all who fear it (#394).
         const x = Transform.x[target] as number;
         const z = Transform.z[target] as number;
-        if (ctx.ai?.spares(attacker, x, z)) continue;
+        if (ctx.ai?.spares(attacker, x, z, target)) continue;
         const body = {
           x,
           y: Transform.y[target] as number,

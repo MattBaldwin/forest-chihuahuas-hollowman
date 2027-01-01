@@ -1,6 +1,7 @@
 import { DAMAGE_TYPES, TICK_MS } from '@fch/protocol';
 import { z } from 'zod';
 import { defineContentType, type ContentOf } from '../registry';
+import { Strikes } from '../schema/blows';
 
 /*
  * Movesets: how a melee weapon (or a bare fist) attacks (#39, bible → Combat). A main-hand item
@@ -102,8 +103,18 @@ const MovesetType = defineContentType(
   z.object({
     /** The kind of damage every hit deals. */
     damageType: DamageType.default('PHYSICAL'),
+    /**
+     * What strikes, for how its blows sound (#487). Absent: whoever has no weapon strikes with what
+     * they have (`combat-feedback`'s `unarmed`).
+     */
+    strikes: Strikes.optional(),
     /** Radius of the striking part (fist, club head, blade), metres. */
     hitRadius: z.number().positive().max(1),
+    /**
+     * Whether such a blow can take a part off whoever it kills or maims (#310); how, the struck
+     * creature's gore profile says. Not a bare hand's: that takes an edge, claws or weight.
+     */
+    severs: z.boolean().default(true),
     light: AttackMove,
     heavy: AttackMove,
     /**

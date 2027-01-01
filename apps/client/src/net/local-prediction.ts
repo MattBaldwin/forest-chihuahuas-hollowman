@@ -266,6 +266,19 @@ export class LocalPrediction {
     return c?.buffered === 'LIGHT' || c?.buffered === 'HEAVY';
   }
 
+  /**
+   * An attack is asked for, or the authority may not have struck yet: its wind-up, and `lateTicks`
+   * ticks after it, as late as the authority can start it. With a backlog of commands waiting it
+   * skips the oldest and carries its press on (#460), up to `MAX_INPUT_BACKLOG` ticks after the
+   * prediction began the swing (#393). The caller passes that number: this module takes only types
+   * from the sim, so loading it does not load the sim (frame-allocations measures this module).
+   */
+  swingDueWithin(lateTicks: number): boolean {
+    const c = this.current.combat;
+    if (c?.attack && c.elapsed + 1 < c.attack.windup + lateTicks) return true;
+    return c?.buffered === 'LIGHT' || c?.buffered === 'HEAVY';
+  }
+
   /** The way the blow being struck goes, for the next in the chain (NaN: none is). */
   get blowYaw(): number {
     return this.current.combat?.attack ? this.current.yaw : Number.NaN;

@@ -63,6 +63,10 @@ export interface SwingTarget {
   late?: number;
   /** Others stand further on in its way, the last of them this far to the left (rad). */
   onward?: number | undefined;
+  /** How fast they come nearer by themselves (m/s). */
+  runs?: number;
+  /** They are yet to be drawn in this picture: what one sees of them is the last one's. */
+  behind?: boolean;
   /** Who it is (an entity id), when the aim knows. */
   id?: number | undefined;
 }
@@ -468,7 +472,9 @@ export class SwingLayer {
 
   /** It does not stop at whom it hits: there are more in its way. */
   get goesThrough(): boolean {
-    return this.time >= this.contact - 1e-4 && !this.settling && this.target?.onward !== undefined;
+    // (Knocked out of a blow there is none to go on with: the hand was at the next one in one picture.)
+    if (!this.clip || this.settling) return false;
+    return this.time >= this.contact - 1e-4 && this.target?.onward !== undefined;
   }
 
   /** The authority says the blow this swing is on the way to lands: the weapon may touch. */
@@ -495,10 +501,20 @@ export class SwingLayer {
     return this.clip ? this.legs : 0;
   }
 
+  /** What carries the body is the step of its own blow, from a stand; and no walk. */
+  get ownStep(): boolean {
+    return this.clip !== null && this.stood && this.strode <= LUNGE_MOST;
+  }
+
   /** When each foot steps, while the legs carry a body from a stand into its blow; else null. */
   get lunge(): SwingClip['lunge'] | null {
     if (!this.clip || !this.stood || this.strode > LUNGE_MOST) return null;
     return this.clip.clip.lunge ?? null;
+  }
+
+  /** How long the sim still winds up for its blow (s; 0: it strikes, or there is none). */
+  get windsUp(): number {
+    return this.clip && !this.settling ? Math.max(0, this.windup - this.sim) : 0;
   }
 
   /** Its own blow is on its way and lands within `seconds`. */
@@ -965,6 +981,11 @@ export class SwingLayer {
         rate *= Math.min(1, RELEASE + (1 - RELEASE) * (this.since / RELEASE_SECONDS));
     }
     this.time += dt * rate;
+    // (In one long picture it went past that pose, and was there before the sim had begun it.)
+    if (this.early) {
+      const drawn = contact * Math.max(EARLY_REACH, this.entry + EARLY_START);
+      this.time = Math.max(before, Math.min(this.time, drawn));
+    }
     // (At nothing, there is nothing to wait: it stays with the sim.)
     if (before < contact && this.follows && this.target !== null)
       this.noFaster(before, dt, gap < IN_STEP);

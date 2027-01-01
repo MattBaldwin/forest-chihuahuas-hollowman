@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { ContainerType } from '@fch/content';
 import { INPUT_BUTTON } from '@fch/protocol';
 import { createSim, initSim, type Sim } from '@fch/sim';
@@ -16,7 +17,9 @@ import { worldForSeed } from '../src/world';
  * single player's world as the workers do it. What is drawn stands where these bodies do
  * (`look-trial-stamp.test.ts`).
  */
-const place = written as unknown as WorldStamp;
+const place = (process.env['STAMP']
+  ? JSON.parse(readFileSync(process.env['STAMP'], 'utf8'))
+  : written) as unknown as WorldStamp;
 const bounds = place.bounds!;
 const TPS = 20;
 const TRUNK = 6;
@@ -115,7 +118,7 @@ describe('a game in the trial’s place', () => {
     expect(targets.notice({ ...by, searched: new Set([c.id]) })).toBeNull();
   });
 
-  it('stops the player at the fire, a trunk, a tent and a log, from every side', () => {
+  it('stops the player at the fire, a trunk and a wall of the wood, from every side', () => {
     const sim = start();
     const trunk = place.posts.find(([x, z, , h]) => h > TRUNK && Math.hypot(x, z) < 20)!;
     const round = [[0, 0, 0.9], trunk] as const;
@@ -129,6 +132,131 @@ describe('a game in the trial’s place', () => {
       expect(walk(sim, x, z, 60)).toBeGreaterThan(Math.min(w, d) + 0.1);
     }
     sim.dispose();
+  }, 30_000);
+
+  /** The fire's own logs: where, which way they lie and how long they are. */
+  const LOGS = [
+    { x: -2.5, z: 0.3, yaw: 1.45, top: 0.35 },
+    { x: -0.7, z: -2.5, yaw: 0.35, top: 0.38 },
+  ] as const;
+  const high = (sim: Sim) => {
+    const me = sim.getPlayerMotion('ann')!;
+    return me.y - sampleHeightmap(world.heightmap, me.x, me.z);
+  };
+
+  it('lets them walk and run over the logs by the fire, their feet on top', () => {
+    const sim = start();
+    for (const { x, z, yaw, top } of LOGS)
+      for (const way of [1, -1])
+        for (const buttons of [0, INPUT_BUTTON.SPRINT]) {
+          const [ux, uz] = [Math.sin(yaw) * way, Math.cos(yaw) * way];
+          put(sim, x - 2.2 * ux, z - 2.2 * uz);
+          let [most, jolt, last] = [0, 0, 0];
+          for (let i = 0; i < 24; i++) {
+            const cmd = { moveX: 0, moveY: 1, yaw: Math.atan2(-ux, -uz), pitch: 0, buttons };
+            sim.applyInput('ann', { ...cmd, seq: ++seq, tick: sim.tick + 1 });
+            sim.tickOnce();
+            jolt = Math.max(jolt, high(sim) - last);
+            last = high(sim);
+            most = Math.max(most, last);
+          }
+          const me = sim.getPlayerMotion('ann')!;
+          expect((me.x - x) * ux + (me.z - z) * uz, `log at ${x}, ${z}`).toBeGreaterThan(0.6);
+          expect(most).toBeGreaterThan(top);
+          expect(jolt).toBeLessThan(0.4);
+        }
+    sim.dispose();
+  }, 30_000);
+
+  it('gets them onto a crate with a jump', () => {
+    const sim = start();
+    const crate = place.sites[0]!.parts[0]!;
+    let on = 0;
+    for (let a = 0; a < 6.2; a += 0.785) {
+      put(sim, crate.x + 1.5 * Math.cos(a), crate.z + 1.5 * Math.sin(a));
+      const yaw = Math.atan2(Math.cos(a), Math.sin(a));
+      let stood = false;
+      for (let i = 0; i < 24; i++) {
+        const me = sim.getPlayerMotion('ann')!;
+        const there = Math.hypot(me.x - crate.x, me.z - crate.z) < 0.25;
+        const buttons = i < 6 ? INPUT_BUTTON.JUMP : 0;
+        const cmd = { moveX: 0, moveY: there ? 0 : 1, yaw, pitch: 0, buttons };
+        sim.applyInput('ann', { ...cmd, seq: ++seq, tick: sim.tick + 1 });
+        sim.tickOnce();
+        stood = high(sim) > 0.4;
+      }
+      if (stood) on++;
+    }
+    expect(on).toBeGreaterThanOrEqual(6);
+    sim.dispose();
+  }, 30_000);
+
+  it('never holds anyone fast: wherever they walk into the camp’s things, there is a way on', () => {
+    const sim = start();
+    const fast: string[] = [];
+    let begun = 0;
+    const tall = new Set(
+      place.models!.flatMap((pieces, m) =>
+        pieces.flat().some((v, i) => i % 3 === 1 && v > 1.2) ? [m] : [],
+      ),
+    );
+    /** Whether half a second of walking some way or other gets them off. */
+    const free = () => {
+      const from = sim.getPlayerMotion('ann')!;
+      let most = 0;
+      for (let b = 0; b < 6.2 && most < 0.9; b += 0.393) {
+        sim.setPlayerMotion('ann', from);
+        walk(sim, from.x + 50 * Math.cos(b), from.z + 50 * Math.sin(b), TPS / 2);
+        const me = sim.getPlayerMotion('ann')!;
+        most = Math.hypot(me.x - from.x, me.z - from.z);
+      }
+      sim.setPlayerMotion('ann', from);
+      return most > 0.9;
+    };
+    for (let side = 0; side < 16; side++)
+      for (let off = -8; off <= 8; off += 2) {
+        const a = (side * Math.PI) / 8;
+        const [ux, uz] = [Math.cos(a), Math.sin(a)];
+        put(sim, -ux * 13 - uz * off, -uz * 13 + ux * off);
+        // Put down inside a tent or a chair: nobody gets in there on foot.
+        const me = sim.getPlayerMotion('ann')!;
+        const inIt = ([m, x, z]: readonly number[]) =>
+          Math.hypot(x! - me.x, z! - me.z) < (tall.has(m!) ? 3 : 0.9);
+        if (place.placed!.some(inIt)) continue;
+        begun++;
+        walk(sim, ux * 99 - uz * off, uz * 99 + ux * off, 7 * TPS);
+        const { x, z } = sim.getPlayerMotion('ann')!;
+        if (!free()) fast.push(`${x.toFixed(2)}, ${z.toFixed(2)}`);
+      }
+    expect(begun).toBeGreaterThan(80);
+    expect(fast).toEqual([]);
+    sim.dispose();
+  }, 60_000);
+
+  it('sends a Hollowed round a tent and over the logs to whoever it hears', () => {
+    const tent = place.placed![0]!;
+    const [side, log] = [tent[3] + Math.PI / 2, LOGS[1]];
+    for (const [x, z, a, d] of [
+      [tent[1], tent[2], side, 3.5],
+      [log.x, log.z, log.yaw, 3],
+    ] as const) {
+      const sim = start({ campfireOn: false });
+      const [ux, uz] = [Math.sin(a), Math.cos(a)];
+      put(sim, x + d * ux, z + d * uz);
+      const eid = sim.spawnEnemy('enemy.hollowed', { x: x - d * ux, z: z - d * uz }, a);
+      let near = Infinity;
+      for (let i = 0; i < 16 * TPS && near > 1.8; i++) {
+        put(sim, x + d * ux, z + d * uz);
+        const cmd = { moveX: 0, moveY: 1, yaw: 0, pitch: 0, buttons: INPUT_BUTTON.SPRINT };
+        sim.applyInput('ann', { ...cmd, seq: ++seq, tick: sim.tick + 1 });
+        sim.tickOnce();
+        const t = sim.snapshot().entities[eid]?.transform;
+        const me = sim.getPlayerMotion('ann')!;
+        if (t) near = Math.min(near, Math.hypot(t.x - me.x, t.z - me.z));
+      }
+      expect(near, `past ${x}, ${z}`).toBeLessThan(1.8);
+      sim.dispose();
+    }
   }, 30_000);
 
   it('has no way out, whichever way the player goes', () => {

@@ -9,6 +9,8 @@ import { DEFAULT_COMBAT } from '@fch/sim';
 import { describe, expect, it } from 'vitest';
 import { BlowBody } from '../src/characters/blow-body';
 import { gameContent } from '../src/content';
+import { ITEM_HOLDS } from '../src/items/hold';
+import { ITEM_MODELS } from '../src/items/registry';
 import { fightStage } from './fixtures/fight-stage';
 
 const content = gameContent();
@@ -43,6 +45,13 @@ const old = (moveset: string) =>
 describe('every blow a player can strike', () => {
   it('knows what a player can get', () => {
     expect(got.map((w) => w.id)).toEqual(expect.arrayContaining(['item.stick', 'item.rock']));
+  });
+
+  // The rock had none: its blow was played with a hand that looked empty.
+  it.each(got)('shows $id in the hand', ({ id }) => {
+    const { asset } = content.require(ItemType, id);
+    expect(ITEM_MODELS.has(asset), 'has a model').toBe(true);
+    expect(ITEM_HOLDS.has(asset), 'has a hold (`items/holds`)').toBe(true);
   });
 
   it.each([{ id: null, moveset: DEFAULT_COMBAT.bareHandsMoveset }, ...got])(

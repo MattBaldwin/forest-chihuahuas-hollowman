@@ -19,6 +19,7 @@ import type { Body } from './combat/bodies';
 import type { MovementConfig } from './movement';
 import type { PhysicsWorld } from './physics/physics-world';
 import type { StaticWorldData } from './physics/static-world';
+import type { ResourceNodeSite } from '@fch/worldgen';
 import { createSim, type PlayerMotionState, type Sim } from './sim';
 import { MOVEMENT_SYSTEMS } from './systems';
 
@@ -123,6 +124,10 @@ export interface PredictorOptions {
   /** Where water is too deep to wade: must match the authority's world (absent: nowhere). */
   deepWaterAt?: (x: number, z: number) => boolean;
   movement?: Partial<MovementConfig>;
+  /** The world's resource nodes, which have bodies while they are there (#483). */
+  resourceNodes?: readonly ResourceNodeSite[];
+  /** Which of those are used up, as the authority last said: asked before every input. */
+  spentNodes?: () => ReadonlySet<number>;
   /**
    * Whether the authority has the downed rules (`WELCOME.downedRules`, #42): with them a downed
    * player crawls, without them a defeated one cannot move. Default off, as the authority's.
@@ -162,6 +167,8 @@ export class Predictor {
   private readonly historySize: number;
   private static readonly ID = 'predicted';
   private inSync = false;
+  private spent: ReadonlySet<number> | null = null;
+  private readonly spentNodes: PredictorOptions['spentNodes'];
   private others: readonly Body[] = [];
   private othersAck = 0;
   /** The input being predicted. */
@@ -174,11 +181,13 @@ export class Predictor {
       systems: MOVEMENT_SYSTEMS,
       othersAround: () => this.othersNow(),
       staticWorld: options.staticWorld,
+      ...(options.resourceNodes ? { resourceNodes: options.resourceNodes } : {}),
       ...(options.deepWaterAt ? { deepWaterAt: options.deepWaterAt } : {}),
       downedRulesOn: options.downedRules ?? false,
       ...(options.movement ? { config: { movement: options.movement } } : {}),
     });
     this.historySize = options.historySize ?? 64;
+    this.spentNodes = options.spentNodes;
     this.sim.addPlayer(Predictor.ID, { displayName: Predictor.ID });
     this.sim.setPlayerMotion(Predictor.ID, this.compose(spawn, undefined, 0));
     // The spawn is the state after input 0: a first snapshot that agrees needs no rewind.
@@ -227,6 +236,7 @@ export class Predictor {
   /** Apply a new input now and return the predicted state after it. */
   predict(cmd: InputCommand): PlayerMotionState {
     this.seq = cmd.seq;
+    if (this.spentNodes) this.setSpentNodes(this.spentNodes());
     this.sim.applyInput(Predictor.ID, cmd);
     this.sim.tickOnce();
     const state = this.state;
@@ -298,6 +308,13 @@ export class Predictor {
    */
   setEquipment(equipment: EquipmentState, stats?: CharacterStatsState): void {
     this.sim.mirrorEquipment(Predictor.ID, equipment, stats);
+  }
+
+  /** Mirror which resource nodes are used up, as the authority last said (#483). */
+  setSpentNodes(spent: ReadonlySet<number>): void {
+    if (spent === this.spent) return;
+    this.spent = spent;
+    this.sim.mirrorSpentNodes(spent);
   }
 
   dispose(): void {

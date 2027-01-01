@@ -226,7 +226,8 @@ describe('a started player stands on reachable, dry ground (#306)', () => {
 
 describe('a scenario’s crew (#465)', () => {
   it('is given only to a game that asks for a crew, under the names content gives it', () => {
-    for (const name of ['midway', 'endgame']) {
+    // From scratch too (#481): one dog, the one by the fire.
+    for (const name of ['scratch', 'midway', 'endgame']) {
       const id = `start-scenario.${name}`;
       const def = content.require(StartScenarioType, id);
       expect(def.crew.length, id).toBeGreaterThan(0);
@@ -235,9 +236,10 @@ describe('a scenario’s crew (#465)', () => {
       expect(asked.crew).toEqual(def.crew.map((m) => m.chihuahua));
       expect(asked.crewNames).toEqual(def.crew.map((m) => m.name));
     }
+    // A start with no crew in content gives none, asked or not.
     expect(
-      startStateForScenario(content, 'start-scenario.scratch', ME, { crew: true })!.players![ME]!
-        .crew,
+      startStateForScenario(content, 'start-scenario.failing-flashlight', ME, { crew: true })!
+        .players?.[ME]?.crew,
     ).toBeUndefined();
   });
 

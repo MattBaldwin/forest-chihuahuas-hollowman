@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { ARROW_HALF, ARROW_LEN } from '../src/comms/marker-form';
 
 /*
  * #397 blind review of 2ec8df25, must 6: the disc sat about 6 px (at 3x) right of its stem, and
@@ -38,10 +39,17 @@ describe('the disc is centred on its marker point (#397 blind review, must 6)', 
     expect(px(arrow, 'left')).toBe(-px(arrow, 'width') / 2);
     expect(px(arrow, 'top')).toBe(-px(arrow, 'height') / 2);
   });
-  it("the guide's edge arrow casts one shadow, not one per part", () => {
+  it('every edge arrow casts one shadow, not one per part (one construction, #397)', () => {
     const guide = ".marker[data-edge='true'][data-ping-type='status.guide'] .arrow";
-    expect(rule(guide)).toMatch(/filter: drop-shadow/);
-    expect(rule(`${guide}::before`)).toMatch(/filter: none/);
+    expect(rule('.arrow')).toMatch(/filter: drop-shadow/);
+    expect(rule('.arrow::before')).not.toMatch(/filter:/);
     expect(rule(`${guide}::after`)).not.toMatch(/filter:/);
+  });
+  it('one arrow head for every disc: its base on the rim, as the side form keeps it on screen', () => {
+    const head = rule('.arrow::before');
+    expect(px(head, 'border-left')).toBe(ARROW_LEN);
+    expect(px(head, 'border-top')).toBe(ARROW_HALF);
+    expect(px(rule('.arrow'), 'width')).toBe(2 * (19 + ARROW_LEN));
+    expect(px(rule(".marker[data-layout='ring'] .arrow"), 'width')).toBe(2 * (22 + ARROW_LEN));
   });
 });

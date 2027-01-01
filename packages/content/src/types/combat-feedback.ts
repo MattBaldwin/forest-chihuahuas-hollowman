@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
 import { HexColor } from '../schema/appearance';
+import { BlowSounds, STRIKES, STRUCK, Strikes } from '../schema/blows';
+import { ref } from '../schema/refs';
 import { BLOOD_LEVELS } from './gore-policy';
 
 /** A size on the screen, in CSS pixels (what a player sees, whatever the pixel ratio). */
@@ -31,6 +33,29 @@ type CombatFeedbackFields = {
   mistMinPx: ByLevel;
   adultDrops?: { smallMinPx: number; smallMaxPx: number };
 };
+
+/** Where blows have sounds, every pair of what strikes and what is struck has one, and only one (#487). */
+export function checkBlowSounds(
+  defs: readonly { id: string; sounds?: { blows: readonly BlowSounds[] } | undefined }[],
+): RuleViolation[] {
+  const out: RuleViolation[] = [];
+  for (const { id, sounds } of defs) {
+    if (!sounds || sounds.blows.length === 0) continue;
+    for (const strikes of STRIKES)
+      for (const struck of STRUCK) {
+        const n = sounds.blows.filter(
+          (b) => b.strikes.includes(strikes) && b.struck.includes(struck),
+        ).length;
+        if (n !== 1)
+          out.push({
+            id,
+            path: ['sounds', 'blows'],
+            message: `${strikes} on ${struck} has ${n} sounds, not one`,
+          });
+      }
+  }
+  return out;
+}
 
 /**
  * One combat-feedback definition per game (presentation reads the only one), and a lower blood
@@ -87,6 +112,11 @@ const CombatFeedbackType = defineContentType(
      * background, for every age band, without more blood. Smaller and paler than the block flash.
      */
     hitFlash: Flash,
+    /**
+     * The same for a blow the local player takes (#310). Smaller and of another colour: both can land
+     * in one picture, and which of the two was theirs has to show. Left out: `hitFlash`.
+     */
+    hurtFlash: Flash.optional(),
     /** The smallest on-screen width of a blood droplet in the air, by blood level. */
     bloodMinPx: BloodMinPx,
     /** The smallest on-screen width of the mist puff at a wound, by blood level. */
@@ -129,9 +159,29 @@ const CombatFeedbackType = defineContentType(
       hitStopMs: z.number().int().min(0).max(200),
     }),
     /** Sounds of a fight (#310, sound ids): a weapon cutting the air, and a blow landing. */
-    sounds: z.object({ swing: z.string(), blow: z.string() }).optional(),
+    sounds: z
+      .object({
+        swing: ref('sound'),
+        /** Where nobody said what struck (a hurt without an attack). */
+        blow: ref('sound'),
+        /** What strikes on what is struck, by how hard (#487). Every pair once. */
+        blows: z.array(BlowSounds).default([]),
+        /** What someone without a weapon strikes with, by what they are. */
+        unarmed: z
+          .object({ PLAYER: Strikes, CHIHUAHUA: Strikes, ENEMY: Strikes })
+          .default({ PLAYER: 'FIST', CHIHUAHUA: 'TEETH', ENEMY: 'CLAWS' }),
+        /** The weapons a blow is caught on (`GUARD`); with any other the arms catch it (`ARMS`). */
+        guards: z.array(Strikes).default([]),
+        /** A body struck down comes to lie. */
+        fall: ref('sound').optional(),
+        /** Music and ambience give way to a blow: down to this share of their level, and back. */
+        duck: z
+          .object({ to: z.number().min(0).max(1), seconds: z.number().positive().max(3) })
+          .optional(),
+      })
+      .optional(),
   }),
-  { check: checkCombatFeedback },
+  { check: (defs) => [...checkCombatFeedback(defs), ...checkBlowSounds(defs)] },
 );
 export default CombatFeedbackType;
 export type CombatFeedbackDef = ContentOf<typeof CombatFeedbackType>;

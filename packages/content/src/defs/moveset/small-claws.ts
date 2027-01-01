@@ -4,6 +4,7 @@ import MovesetType from '../../types/moveset';
 export default MovesetType.define({
   id: 'moveset.small-claws',
   damageType: 'PHYSICAL',
+  strikes: 'CLAWS',
   hitRadius: 0.25,
   light: {
     windupMs: 350,

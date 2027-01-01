@@ -50,7 +50,20 @@
 }
 .prompt[data-touch='true'] .label {
   text-wrap: balance;
-  overflow-wrap: anywhere;
+  /* Between words only (playable 13: "Fallen / hardw / ood" beside "Needs a tool"): a word longer
+     than the box widens it (`min-width` above). */
+  overflow-wrap: normal;
+}
+
+/* On a phone what it lacks goes on its own line under the name, never beside it. */
+.prompt[data-touch='true'][data-blocked='true'] {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.prompt[data-touch='true'] .need {
+  padding-left: 0;
+  border-left: 0;
 }
 
 /* A name's last word with its count: one piece, on one line (#397: "Marshmallow ×" / "2"). */

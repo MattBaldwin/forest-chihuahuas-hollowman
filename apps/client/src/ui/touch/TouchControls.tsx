@@ -60,6 +60,8 @@ import { useGameState } from '../../state/game-store';
 import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
 import { carvedDiscMask, DISC_CHISEL } from '../carved/carved-edge';
 import { drawTouch } from './dom-writes';
+import { FadePlaces } from '../../input/touch/fade-place';
+import { onABody, reviveBodies } from '../../state/revive-bodies';
 
 /**
  * Touch controls (#219, ADR 0050): the floating stick, drag-to-look and the context buttons.
@@ -135,6 +137,15 @@ const STICK_CLEAR = 12;
  * reach the stick: upright (the dock sits above the arc) or left-handed (the stick is on the
  * right, the dock already clear of that side's controls).
  */
+/**
+ * Whether Use is lit (amber, and gold when the guide asks for it): while it stops a channel, or names
+ * something it can act on now. A thing that needs a tool the player is not holding is named, plain
+ * (playable 13: Chop lit gold beside "Needs a tool").
+ */
+export function litForUse(channeling: boolean, verb: string | null, missingTool: boolean): boolean {
+  return channeling || (verb !== null && !missingTool);
+}
+
 export function stickReach(layout: OrientationLayout, stickOnLeft: boolean, scale: number): number {
   if (!stickOnLeft) return 0;
   return Math.ceil(layout.stickHome.left + layout.stickRadius * scale + STICK_CLEAR);
@@ -232,6 +243,9 @@ export function TouchOverlay() {
   const asks = useGuideAsks();
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
+  // A thing it needs a tool for: Use names it, plain, never lit (the supervisor, playable 13: beside
+  // a fallen hardwood without a hatchet, Chop was gold and the label said it needed a tool).
+  const promptBlocked = useInteractionState((s) => Boolean(s.prompt?.missingTool));
   const promptForm = useInteractionState((s) => s.prompt?.nodeForm);
   const promptName = useInteractionState((s) => (fightHeld ? null : (s.prompt?.name ?? null)));
   // A teammate to revive: their name on one line, clear of their marker's stem (#397 point B).
@@ -272,6 +286,48 @@ export function TouchOverlay() {
   const wantBesideRef = useRef(wantsGatherBeside(ctx));
   wantBesideRef.current = wantsGatherBeside(ctx);
   const stickScale = settings.stickScale;
+  // A button just hidden fades where it stood, then may move (#397: BLOCK hopped above JUMP as
+  // the last enemy died). One more draw when the last fade ends, so it then takes its new place.
+  const fadePlaces = useRef(new FadePlaces());
+  // REVIVE lit (#397 (d); #397 and playable 13, the reviewer): every control lying on the
+  // revivable body gives way (35 %, still usable), CROUCH and the resting stick ring too, so the
+  // body stays readable; REVIVE itself stays whole. Where the body is not known on screen, LIGHT
+  // and JUMP, which stand over it in the column. Read each frame, written to the DOM directly.
+  const reviveArmedRef = useRef(reviveArmed);
+  reviveArmedRef.current = reviveArmed;
+  useEffect(() => {
+    let raf = 0;
+    const mark = (el: HTMLElement, on: boolean) => {
+      if (on) {
+        if (el.dataset.yield !== 'true') el.dataset.yield = 'true';
+      } else if (el.dataset.yield !== undefined) delete el.dataset.yield;
+    };
+    const tick = () => {
+      const armed = reviveArmedRef.current;
+      const bodies = armed ? reviveBodies() : [];
+      for (const [id, el] of buttonRefs.current) {
+        const yields =
+          armed &&
+          id !== 'interact' &&
+          (bodies.length > 0
+            ? onABody(el.getBoundingClientRect(), bodies)
+            : yieldsToRevive(id, true));
+        mark(el, yields);
+      }
+      const base = baseRef.current;
+      if (base) mark(base, armed && onABody(base.getBoundingClientRect(), bodies));
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  const [, setFadeDone] = useState(0);
+  useEffect(() => {
+    const end = fadePlaces.current.fadeEnds(now());
+    if (end === null) return;
+    const t = window.setTimeout(() => setFadeDone((n) => n + 1), end - now() + 1);
+    return () => window.clearTimeout(t);
+  });
   const placed = useMemo(
     () => placeButtons(layout, vp, mirror, { swapped, stickScale, gatherBeside: beside }),
     [layout, vp, mirror, swapped, stickScale, beside],
@@ -508,13 +564,14 @@ export function TouchOverlay() {
         aria-hidden="true"
       />
       <div ref={knobRef} className={styles.stickKnob} aria-hidden="true" />
-      {placed.map(({ def, x, y, size, corner, secondary }) => {
+      {placed.map(({ def, x: layoutX, y: layoutY, size, corner, secondary }) => {
         const visible = buttonVisible(def, ctx);
+        const { x, y } = fadePlaces.current.place(def.id, visible, layoutX, layoutY, now());
         const use = def.id === 'interact';
         // Use carries what it will do (#296 round 3): amber with the verb and its glyph when
         // something is in reach, its quiet state when nothing is.
         const verb = fightHeld ? null : promptVerb;
-        const ready = use && (channeling || verb !== null);
+        const ready = use && litForUse(channeling, verb, promptBlocked);
         const label = use && channeling ? 'Stop' : use && verb ? verb : def.label;
         const icon = use && verb ? useIcon(promptKind, promptForm) : handIcon(def.icon, mainHand);
         return (
@@ -542,7 +599,6 @@ export function TouchOverlay() {
             // Attack is gold exactly while the diamond is over its foe (#397 (c), the
             // supervisor: one condition; no diamond, ATTACK white).
             data-hot={diamond ? 'true' : 'false'}
-            data-yield={yieldsToRevive(def.id, reviveArmed) ? 'true' : undefined}
             data-channel={use && channel ? 'true' : undefined}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}
@@ -642,6 +698,36 @@ function hug(el: HTMLElement, room: number): void {
   if (widest > 0) el.style.width = `${Math.ceil(widest) + 2 * USE_NAME_PAD + border}px`;
 }
 
+/** The separator between a name and which way it lies (`useNameText`). */
+const WHERE_SEP = ' · ';
+
+/** The name, with which way it lies in its own part, so the overlay can drop it (#397). */
+function withWhere(children: ReactNode): ReactNode {
+  if (typeof children !== 'string') return children;
+  const at = children.indexOf(WHERE_SEP);
+  if (at < 0) return children;
+  return (
+    <>
+      {children.slice(0, at)}
+      <span data-part="where">{children.slice(at)}</span>
+    </>
+  );
+}
+
+/** How many lines the name in `el` takes at `width` px (its box), then laid out as before. */
+function linesAt(el: HTMLElement, width: number, max: number): number {
+  const cs = getComputedStyle(el);
+  const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+  const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const was = el.style.width;
+  el.style.maxWidth = `${width}px`;
+  el.style.width = `${width}px`;
+  const lines = Math.round((el.clientHeight - pad) / line);
+  el.style.width = was;
+  el.style.maxWidth = `${max}px`;
+  return lines;
+}
+
 /**
  * The words beside Use (#296 round 4): the thing's name, while Use carries it; out of the picture
  * with which way it lies (#397 blind review of 2ec8df25, must 8: "Camp fire" with no fire in view).
@@ -652,7 +738,7 @@ export function useNameText(
   where: OffView | null,
 ): string | null {
   if (!name || !onUse) return null;
-  return where ? `${name} · ${OFF_VIEW_WORDS[where]}` : name;
+  return where ? `${name}${WHERE_SEP}${OFF_VIEW_WORDS[where]}` : name;
 }
 
 /** A drawn teammate marker's stem and disc, and how far a name beside Use keeps off it, CSS px. */
@@ -732,7 +818,10 @@ function UseName({
       const button = el.parentElement;
       const use = button?.getBoundingClientRect();
       if (button && use) {
-        // Its size laid out at its widest, then the other buttons it must keep off.
+        // Its size laid out at its widest (which way it lies shown), then the other buttons it
+        // must keep off.
+        const whereEl = el.querySelector<HTMLElement>('[data-part="where"]');
+        if (whereEl) whereEl.style.display = '';
         el.style.maxWidth = `${max}px`;
         el.style.width = '';
         delete el.dataset.fit;
@@ -750,16 +839,23 @@ function UseName({
             continue;
           blocked.push(new DOMRect(r.left - STEM_CLEAR, r.top, r.width + 2 * STEM_CLEAR, r.height));
         }
-        const at = placeUseName(
-          use,
-          max,
-          natural,
-          playerBox(),
-          blocked,
-          mirror,
-          { width: innerWidth, height: innerHeight },
-          oneLine,
+        const view = { width: innerWidth, height: innerHeight };
+        const me = playerBox();
+        let at = placeUseName(use, max, natural, me, blocked, mirror, view, oneLine, (w) =>
+          linesAt(el, w, max),
         );
+        // Two lines at most (#397): with no place for the whole, the name without which way it
+        // lies ("· to your left").
+        if (whereEl) {
+          const drop = at.place === 'NONE';
+          whereEl.style.display = drop ? 'none' : '';
+          if (drop) {
+            const short = { width: el.offsetWidth, height: el.offsetHeight };
+            at = placeUseName(use, max, short, me, blocked, mirror, view, oneLine, (w) =>
+              linesAt(el, w, max),
+            );
+          }
+        }
         hug(el, at.width);
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
@@ -778,12 +874,15 @@ function UseName({
       data-testid={leaving ? undefined : 'touch-use-name'}
       style={{ maxWidth: max }}
     >
-      {children}
+      {withWhere(children)}
     </span>
   );
 }
 
-/** The buttons that fade to 35 % while REVIVE is armed (#397 (d)): LIGHT and JUMP, over the body. */
+/**
+ * The buttons that fade to 35 % while REVIVE is armed and the body's place on screen is not known
+ * (#397 (d)): LIGHT and JUMP, which stand over it in the column. Known: every control on it.
+ */
 export function yieldsToRevive(id: string, reviveArmed: boolean): boolean {
   return reviveArmed && (id === 'flashlight' || id === 'jump');
 }

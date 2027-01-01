@@ -9,6 +9,7 @@ import MovesetType from '../../types/moveset';
 export default MovesetType.define({
   id: 'moveset.chihuahua-bite',
   damageType: 'PHYSICAL',
+  strikes: 'TEETH',
   hitRadius: 0.45,
   light: {
     windupMs: 150,

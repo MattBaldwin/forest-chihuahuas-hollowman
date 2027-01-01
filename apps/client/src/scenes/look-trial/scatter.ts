@@ -29,10 +29,39 @@ export interface Level {
   counts?: BufferGeometry | undefined;
 }
 /** A simple stand-in that only casts the shadow. */
+/** A flashlight's view, not one of the six square ones of a fire. */
+const isTorch = (c: Camera): c is PerspectiveCamera =>
+  (c as Partial<PerspectiveCamera>).isPerspectiveCamera === true &&
+  (c as PerspectiveCamera).fov !== 90;
+
+/**
+ * Moves what a light's view `mv` shows straight away from the light, by `by` m at the nearest of
+ * `places`: larger as it is further, it keeps its outline to the pixel.
+ */
+export function setBack(
+  mv: Matrix4,
+  by: number,
+  places: ArrayLike<number>,
+  light: { matrixWorld: Matrix4 },
+): void {
+  const [x, y, z] = light.matrixWorld.elements.slice(12) as [number, number, number];
+  let near = Infinity;
+  for (let i = 12; i < places.length; i += 16)
+    near = Math.min(near, Math.hypot(places[i]! - x, places[i + 1]! - y, places[i + 2]! - z));
+  const k = 1 + by / Math.max(near, 1);
+  for (let i = 0; i < 16; i++) if (i % 4 < 3) mv.elements[i]! *= k;
+}
+
 export interface Caster {
   geometry: BufferGeometry;
   material: Material;
   depth?: Material;
+  /**
+   * How far behind the middle of it (m) its shadow in a flashlight starts. The stand-in is coarser
+   * than what is drawn and stuck out of it: light that grazed a tent's roof left blots on the cloth
+   * that crawled with every step. What stands before it still throws its shadow on it.
+   */
+  behind?: number;
 }
 export interface Crop {
   material: Material;
@@ -330,6 +359,7 @@ export class Scatter {
         // The sun's view is square-on; a flashlight or fire only throws the nearest shadows.
         const all = (light as { isOrthographicCamera?: boolean }).isOrthographicCamera;
         m.count = (all ? m.userData.casting : m.userData.near) as number;
+        if (c.behind && isTorch(light)) setBack(m.modelViewMatrix, c.behind, crop.matrices, light);
       };
       m.onAfterShadow = () => void (m.count = 0);
       m.userData.casting = m.userData.near = 0;

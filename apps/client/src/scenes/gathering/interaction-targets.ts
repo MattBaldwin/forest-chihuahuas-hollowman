@@ -176,6 +176,30 @@ export function itemScore(
   return HALF_ANGLE + 1 + d * 0.05;
 }
 
+/**
+ * A resource node's score (#397, the owner's fiber step: reeds at the heels, behind the look, gave
+ * Use nothing; the authority now works a node in reach facing any way and turns the body to it).
+ * Faced, as any target, and what is faced always wins. In reach but not faced: the guide's marked
+ * node next (`marked`), before the other things taken whatever the look; any other node last.
+ */
+export function nodeScore(
+  px: number,
+  pz: number,
+  yaw: number,
+  x: number,
+  z: number,
+  radius: number,
+  marked = false,
+): number {
+  const d = Math.hypot(x - px, z - pz);
+  if (d - radius > REACH) return Infinity;
+  // Faced means in the look's cone, even at the heels (where the authority asks no facing): a
+  // node behind at 0.8 m never takes Use from one faced at 1.5 m.
+  const faced = d > 1e-6 && facedAngle(px, pz, yaw, x, z) <= HALF_ANGLE;
+  if (faced) return targetScore(px, pz, yaw, x, z, radius);
+  return HALF_ANGLE + (marked ? 0.5 : 2) + (d - radius) * 0.05;
+}
+
 /** The angle between a player's look and a point (radians). */
 function facedAngle(px: number, pz: number, yaw: number, x: number, z: number): number {
   const dx = x - px;
@@ -216,6 +240,11 @@ export interface LookState {
   downed?: readonly DownedLook[];
   /** Packs the player may take (#42). */
   packs?: readonly PackLook[];
+  /**
+   * Where the guide's marks stand, out of a fight only (#397): a marked node in reach comes before
+   * the other things not faced.
+   */
+  marked?: readonly { x: number; z: number; radius: number }[];
   /** Searched containers (never offered, #37). */
   searched?: ReadonlySet<number>;
   /** How many containers this game has (#37): ids at or above are never offered. Default 0. */
@@ -237,6 +266,9 @@ export interface LookState {
 /** The camp stash's prompt (#38). Its id comes from the authority. */
 
 const STASH_PROMPT = { verb: 'Open', name: 'Camp stash' } as const;
+
+/** A guide mark this near a node's middle (or inside the mark's ring) is on that node. */
+const MARK_MATCH_M = 0.5;
 
 /** From how far, and how far off the look, something to search is named before it is in reach. */
 const NOTICE_RANGE = 5;
@@ -291,7 +323,10 @@ export class InteractionTargets {
       // Cheap reject before the trig.
       if (Math.abs(n.x - look.x) > 4 || Math.abs(n.z - look.z) > 4) continue;
       if (look.depleted.has(n.id)) continue;
-      consider('NODE', n.id, targetScore(look.x, look.z, look.yaw, n.x, n.z, n.size / 2));
+      const marked = look.marked?.some(
+        (m) => Math.hypot(m.x - n.x, m.z - n.z) <= Math.max(MARK_MATCH_M, m.radius),
+      );
+      consider('NODE', n.id, nodeScore(look.x, look.z, look.yaw, n.x, n.z, n.size / 2, marked));
     }
     for (const k of this.containers) {
       if (Math.abs(k.x - look.x) > 4 || Math.abs(k.z - look.z) > 4) continue;

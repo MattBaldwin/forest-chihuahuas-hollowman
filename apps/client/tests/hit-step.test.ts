@@ -139,14 +139,17 @@ describe.each(BODY_FRAMES)('a struck %s body', (frame) => {
     expect(Math.max(...off.slice(41, 52))).toBeGreaterThan(0.2);
   });
 
-  it('gives at the hips, and a heavy blow makes it sink further', async () => {
+  it('gives at the hips, and a heavy blow makes it sink further, but it does not sit down', async () => {
     const sink = async (heavy: boolean) => {
       const { rest, frames } = await struck(0.2, 0, 1, heavy);
       return rest.hips.y - Math.min(...frames.map((f) => f.hips.y));
     };
     const light = await sink(false);
     expect(light).toBeGreaterThan(0.02);
-    expect(await sink(true)).toBeGreaterThan(light * 1.8);
+    const heavy = await sink(true);
+    expect(heavy).toBeGreaterThan(light);
+    // (It went down by 19 cm, over bent knees with both feet before it: that looked like sitting on air.)
+    expect(heavy).toBeLessThan(0.13);
   });
 
   it('stays on its feet when driven back a metre', async () => {

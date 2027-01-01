@@ -15,6 +15,12 @@ export type FightFire = Pick<CampfireState, 'lit' | 'fuel'> &
  * is dying (`FIRE_LOW_SECONDS` of fuel or less), LIGHT only while it is out, nothing while it
  * burns well. A revive in reach wins: the picker offers a downed teammate first. Anything else in
  * reach is not offered until the fight ends. Presentation only: the sim decides what a press does.
+ *
+ * `close`: a foe is in reach of the player or attacking (`selectFoeClose`). Then only a revive and
+ * your own pack are offered: no label and no gold for the fire or anything else unrelated to the
+ * fight (#397, the supervisor on playable 12's fight films: fire out, an attacker 1.5 m in front,
+ * "Camp fire · to your left" and a lit FEED stayed up through the whole fight). Your own pack lies
+ * where you died, often with an enemy beside it: held back, it could never be fetched.
  */
 export function fightUse(
   prompt: {
@@ -22,10 +28,12 @@ export function fightUse(
     own?: boolean | undefined;
   } | null,
   fire: FightFire | null = null,
+  close = false,
 ): boolean {
   if (!prompt) return false;
   if (prompt.target.kind === 'DOWNED_PLAYER') return true;
   if (prompt.target.kind === 'PACK' && prompt.own === true) return true;
+  if (close) return false;
   if (prompt.target.kind === 'CAMPFIRE' && fire) return fireInFight(fire) !== 'NONE';
   return false;
 }

@@ -98,6 +98,7 @@ import { PLAYER_SLOT_KINDS } from './equipment/equipment';
 import { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
 import type { CharacterStats } from './equipment/stats';
 import { EventBus } from './events';
+import { createNodeBodies } from './gathering/node-bodies';
 import { createResourceNodes, type ResourceNodeView } from './gathering/resource-nodes';
 import { WORLD_ITEM_RADIUS, createWorldItemPickup } from './gathering/world-items';
 import { DEFAULT_INTERACTION, type InteractionConfig } from './interaction/config';
@@ -253,6 +254,18 @@ export interface SimOptions {
    * the content's `mark-rules` `waves.atLeast` (#394: a first game's night is never empty).
    */
   nightWaveAtLeast?: number;
+  /**
+   * In place of both, night by night (#482): `byNight[0]` on night one, the next on night two, the
+   * last on every night after, and `halfNightExtra` more join half-way through each night.
+   */
+  nightWaveLadder?: { readonly byNight: readonly number[]; readonly halfNightExtra: number };
+  /** In place of the content's `mark-rules` `waves.replace` (#482): the killed are replaced. */
+  nightWaveReplace?: {
+    readonly afterSeconds: readonly [number, number];
+    readonly firstNightSlower: number;
+    readonly notInLastSeconds: number;
+    readonly mostTimes: number;
+  };
   /**
    * Whether this game has crafting (#307). Defaults to the session preset it starts with
    * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
@@ -623,6 +636,11 @@ export interface Sim {
    */
   mirrorEquipment(playerId: string, equipment: EquipmentState, stats?: CharacterStatsState): void;
   /**
+   * Take exactly these resource nodes for used up: their bodies go, all others stand (#483). Only
+   * for client-side prediction, which mirrors `RESOURCE_NODES_CHANGED`.
+   */
+  mirrorSpentNodes(spent: ReadonlySet<number>): void;
+  /**
    * Make the player's light shine or not (no charge spent, no event). Only for client-side
    * prediction, as `mirrorEquipment`: a light that is on changes how its holder turns (ADR 0092).
    */
@@ -890,6 +908,8 @@ export function createSim(options: SimOptions): Sim {
     ? worldColliders(options.world)
     : (options.staticWorld ?? FLAT_GROUND);
   if (!prebuilt) physics.addStaticWorld(staticData);
+  const nodeSites = options.resourceNodes ?? options.world?.resourceNodes ?? [];
+  const nodeBodies = createNodeBodies(physics, nodeSites, content);
   physics.step(); // build the query pipeline so spawn raycasts see static geometry
   const systems = sortSystems(options.systems ?? SYSTEMS);
   const runners = systems.map((s) =>
@@ -1040,7 +1060,8 @@ export function createSim(options: SimOptions): Sim {
     config: config.interaction,
   });
   const resourceNodes = createResourceNodes({
-    sites: options.resourceNodes ?? options.world?.resourceNodes ?? [],
+    sites: nodeSites,
+    bodies: nodeBodies,
     content,
     events,
     tick: () => tick,
@@ -1749,6 +1770,8 @@ export function createSim(options: SimOptions): Sim {
       return eid === undefined ? undefined : equipment.sync(eid);
     },
 
+    mirrorSpentNodes: (spent) => nodeBodies.sync(spent),
+
     mirrorEquipment(playerId, state, stats) {
       const eid = players.get(playerId);
       if (eid === undefined) return;
@@ -2290,6 +2313,20 @@ export function createSim(options: SimOptions): Sim {
     const waveRules = {
       ...markRules.waves,
       ...(options.nightWaveAtLeast === undefined ? {} : { atLeast: options.nightWaveAtLeast }),
+      ...(options.nightWaveLadder === undefined
+        ? {}
+        : {
+            atLeastByNight: [...options.nightWaveLadder.byNight],
+            halfNightExtra: options.nightWaveLadder.halfNightExtra,
+          }),
+      ...(options.nightWaveReplace === undefined
+        ? {}
+        : {
+            replace: {
+              ...options.nightWaveReplace,
+              afterSeconds: [...options.nightWaveReplace.afterSeconds] as [number, number],
+            },
+          }),
     };
     const upPlayers = () => {
       const out: { eid: number; x: number; z: number; up: boolean }[] = [];
@@ -2340,6 +2377,14 @@ export function createSim(options: SimOptions): Sim {
       rng: rootRng.fork('night-waves'),
       dt: DT,
       phase: () => clock.state.phase,
+      night: () => clock.state.day,
+      nightShare: () => {
+        const { startedAtMs, endsAtMs } = clock.state;
+        return endsAtMs > startedAtMs
+          ? (tick * TICK_MS - startedAtMs) / (endsAtMs - startedAtMs)
+          : 0;
+      },
+      nightLeft: () => Math.max(0, (clock.state.endsAtMs - tick * TICK_MS) / 1000),
       enabled: spawnsOn,
       camp,
       players: () => upPlayers().filter((p) => p.up),
@@ -2360,6 +2405,8 @@ export function createSim(options: SimOptions): Sim {
       exists: (eid) => ai.has(eid),
       position: (eid) =>
         ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
+      peaceEnds: () => ai.peaceEnds(),
+      anyDown: () => upPlayers().some((p) => !p.up),
     });
     ai.useSpawner(waves.spawner);
   }
@@ -2396,6 +2443,7 @@ export function createSim(options: SimOptions): Sim {
           spawnedByZone.delete(eid);
           sim.despawnCombatant(eid);
         },
+        sentAway: (eid, tick) => waves?.sentAway(eid, tick),
       }),
     );
   }
@@ -2660,6 +2708,9 @@ export function createSim(options: SimOptions): Sim {
     emit: (e) => events.emit(e),
     yaw: (eid) => Transform.yaw[eid] ?? 0,
     alertTo: (eid) => ai.alertTo(eid),
+    glimpsed: (eid) => ai.glimpsed(eid),
+    edgeWatch: (eid) => ai.edgeWatch(eid),
+    ownerSees: (owner, eid) => observation.sees(owner, eid),
     fighting: (eid) => {
       const state = ai.view(eid)?.state;
       return state === 'CHASE' || state === 'ATTACK';

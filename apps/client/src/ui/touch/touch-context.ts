@@ -8,7 +8,7 @@ import { ItemType } from '@fch/content';
 import type { EntityId, EntityState, SimEvent } from '@fch/protocol';
 import type { ClientGameState } from '../../state/game-store';
 import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
-import { useInteractionState } from '../../state/interaction-store';
+import { useInteractionState, type InteractionState } from '../../state/interaction-store';
 import { tagStore } from '../../state/tag-store';
 import { fuelAction, useOffered } from '../../camera/use-in-view';
 import { fightUse } from '../../camera/fight-quiet';
@@ -198,8 +198,41 @@ export function selectDownAlone(s: ClientGameState): boolean {
  * neither it nor its glyph, lit or grey, and the scene draws no ring for it.
  */
 export function useFightHeld(threat: boolean): boolean {
-  const held = useInteractionState((s) => s.prompt !== null && !fightUse(s.prompt, s.campfire));
+  const close = useGameState(selectFoeClose);
+  const held = useInteractionState((s) => promptHeld(s, close));
   return threat && held;
+}
+
+/**
+ * Whether the prompt in `s` is held back in a fight (`fightUse`), with a foe in reach or attacking
+ * (`close`) or not. `useFightHeld` is this while there is a threat.
+ */
+export function promptHeld(
+  s: Pick<InteractionState, 'prompt' | 'campfire'>,
+  close: boolean,
+): boolean {
+  return s.prompt !== null && !fightUse(s.prompt, s.campfire, close);
+}
+
+/** A foe this near, metres, is in reach: Use offers only a revive (`fightUse`'s `close`). */
+export const FOE_CLOSE_RANGE = REVIVE_CALM_RANGE;
+/** A foe mid-attack (wind-up or strike) this near, metres, counts as attacking the player. */
+export const FOE_ATTACKING_RANGE = 6;
+
+/** Whether a foe is in reach of the local player, or attacking near them (#397). */
+export function selectFoeClose(s: ClientGameState): boolean {
+  if (s.localEntityId === null) return false;
+  const me = s.entities[s.localEntityId]?.transform;
+  if (!me) return false;
+  for (const id in s.entities) {
+    const e = s.entities[id]!;
+    if (!isHostile(e) || !e.transform) continue;
+    const d = Math.hypot(e.transform.x - me.x, e.transform.z - me.z);
+    if (d <= FOE_CLOSE_RANGE) return true;
+    const striking = e.combat?.phase === 'WINDUP' || e.combat?.phase === 'ACTIVE';
+    if (striking && d <= FOE_ATTACKING_RANGE) return true;
+  }
+  return false;
 }
 
 export function useTouchContext(): TouchContext {

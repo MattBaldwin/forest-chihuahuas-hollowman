@@ -234,6 +234,12 @@ export interface Observation {
    * still sees theirs.
    */
   pointObserved(p: Vec3, range?: number): boolean;
+  /**
+   * Whether player `viewer` could see fighter `eid` now, by its hit capsule, by the same rule as
+   * any observable (#465: what a crew member growls at is what its owner cannot see). Asked on
+   * demand: `eid` need not be watched. Someone down still sees. False if either is gone.
+   */
+  sees(viewer: number, eid: number): boolean;
   readonly counters: ObservationCounters;
 }
 
@@ -257,19 +263,26 @@ export function createObservation(deps: ObservationDeps): Observation {
     for (const eid of query(world, [c.Player, c.Transform, c.Look])) {
       if (c.Player.connected[eid] !== true) continue;
       if (!downToo && !((c.Health.current[eid] ?? 1) > 0)) continue;
-      const cmd = c.PlayerInput.current[eid];
-      out.push({
-        eid,
-        x: c.Transform.x[eid] as number,
-        y: (c.Transform.y[eid] as number) + config.eyeHeight,
-        z: c.Transform.z[eid] as number,
-        // This tick's look, from the input command the player acts on this tick (player movement
-        // copies it into `Look` later in the tick, after the AI has read who is watching).
-        yaw: cmd?.yaw ?? c.Look.yaw[eid] ?? (c.Transform.yaw[eid] as number),
-        pitch: cmd?.pitch ?? c.Look.pitch[eid] ?? 0,
-      });
+      const v = viewerOf(eid);
+      if (v) out.push(v);
     }
     return out;
+  }
+
+  /** One connected player's eyes and look, as `viewers` gives them, or null. */
+  function viewerOf(eid: number): Viewer | null {
+    if (c.Player.connected[eid] !== true || c.Transform.x[eid] === undefined) return null;
+    const cmd = c.PlayerInput.current[eid];
+    return {
+      eid,
+      x: c.Transform.x[eid] as number,
+      y: (c.Transform.y[eid] as number) + config.eyeHeight,
+      z: c.Transform.z[eid] as number,
+      // This tick's look, from the input command the player acts on this tick (player movement
+      // copies it into `Look` later in the tick, after the AI has read who is watching).
+      yaw: cmd?.yaw ?? c.Look.yaw[eid] ?? (c.Transform.yaw[eid] as number),
+      pitch: cmd?.pitch ?? c.Look.pitch[eid] ?? 0,
+    };
   }
 
   const shape = (eid: number): Sighted => ({
@@ -282,6 +295,19 @@ export function createObservation(deps: ObservationDeps): Observation {
 
   return {
     counters,
+    sees(viewer, eid) {
+      const v = viewerOf(viewer);
+      const height = c.Hitbox.height[eid];
+      if (!v || height === undefined || c.Transform.x[eid] === undefined) return false;
+      const at: Sighted = {
+        x: c.Transform.x[eid] as number,
+        y: (c.Transform.y[eid] as number) + height * 0.6,
+        z: c.Transform.z[eid] as number,
+        radius: c.Hitbox.radius[eid] ?? 0,
+        top: height * 0.4,
+      };
+      return observes(v, at, config.maxRange, config, clear, deps.lightAt);
+    },
     watch(eid, o) {
       if (!hasComponent(world, eid, O)) addComponent(world, eid, O);
       O.range[eid] = o.range ?? config.maxRange;

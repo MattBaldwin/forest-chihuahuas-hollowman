@@ -30,7 +30,7 @@ export class Carry extends Bone {
   /** While something else moves the arm: those are not the hold's three touches. */
   waits = false;
   /** How far through that it is (0 to 1), and how the arm would hang, from the shoulder, as it faces. */
-  private lifted = 0;
+  lifted = 0;
   /** How the flashlight lies in the fist, before the hold turns it there. */
   private readonly held = { turn: new Quaternion(), at: new Vector3(), eased: true };
   private readonly hangs = {

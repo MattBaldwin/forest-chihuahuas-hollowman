@@ -17,7 +17,8 @@ import { aimBone } from './ik';
 /** Over these phases of the swing it goes up, and the blow comes out of it. */
 const GOES_UP = [0.02, 0.4] as const;
 const STRIKES = [0.6, 1] as const;
-const REACHES = [0.62, 0.92] as const;
+/** ... and the hand quicker and quicker, up to the skin: slower at the end it seemed to be there already. */
+const REACHES = [0.78, 1] as const;
 /** How much of its lean the back loses, and the neck (0..1). */
 const BACK_UP = 0.6;
 const HEAD_UP = 0.75;
@@ -46,6 +47,9 @@ const smooth = (a: number, b: number, v: number): number => {
   return u * u * (3 - 2 * u);
 };
 
+const quicker = (a: number, b: number, v: number): number =>
+  Math.min(1, Math.max(0, (v - a) / (b - a))) ** 2;
+
 export class ClawRaise {
   private readonly arm: Arm;
   private readonly other: Object3D | null;
@@ -63,6 +67,9 @@ export class ClawRaise {
     this.neck = root.getObjectByName('Neck') ?? null;
     this.head = root.getObjectByName('Head') ?? null;
   }
+
+  /** Up there, it stays until it strikes, whatever the swing has it do. */
+  private stays = 0;
 
   get active(): boolean {
     return this.had[0]! > 0 || this.had[1]! > 0 || this.had[3]! > 0;
@@ -91,10 +98,11 @@ export class ClawRaise {
       const tall = smooth(TALL[0], TALL[1], size);
       const w = smooth(GOES_UP[0], GOES_UP[1], phase) * tall;
       had[0] = trunk = w * (1 - smooth(STRIKES[0], STRIKES[1], phase));
-      had[1] = lifts = raised ? 0 : w * (1 - smooth(REACHES[0], REACHES[1], phase));
+      had[1] = lifts = raised ? 0 : w * (1 - quicker(REACHES[0], REACHES[1], phase));
       had[3] = home =
         smooth(FOLDS[0], FOLDS[1], phase) * (1 - smooth(UNFOLDS[0], UNFOLDS[1], phase)) * tall;
       had[2] = 0;
+      this.stays = smooth(0.4, 0.6, phase);
     }
     if (home > 1e-3) this.fold(home, size);
     if (trunk < 1e-3 && lifts < 1e-3) return;
@@ -109,7 +117,7 @@ export class ClawRaise {
     to.x -= out.z * HAND[2] * size;
     to.z += out.x * HAND[2] * size;
     hand.getWorldPosition(at);
-    const share = lifts * smooth(0, BELOW * size, to.y - at.y);
+    const share = lifts * Math.max(smooth(0, BELOW * size, to.y - at.y), this.stays);
     if (share > 1e-3) bringWrist(this.arm, at.lerp(to, share));
   }
 

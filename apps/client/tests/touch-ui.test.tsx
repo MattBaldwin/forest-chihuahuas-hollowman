@@ -6,6 +6,7 @@ import {
   stickReach,
   TouchControls,
   TouchOverlay,
+  litForUse,
   yieldsToRevive,
 } from '../src/ui/touch/TouchControls';
 import { crouchCue, setCrouchHeld } from '../src/state/crouch-cue';
@@ -51,6 +52,14 @@ describe('touch UI (#219)', () => {
     expect(hot()).toBe(true);
     setFoeMarkShown(false);
     expect(hot()).toBe(false);
+  });
+
+  it('lights Use for a thing in reach, but not for one the player lacks the tool for (playable 13)', () => {
+    expect(litForUse(false, 'Chop', false)).toBe(true);
+    // Beside a fallen hardwood without a hatchet: named, plain, never the gold of a step's control.
+    expect(litForUse(false, 'Chop', true)).toBe(false);
+    expect(litForUse(true, null, false)).toBe(true);
+    expect(litForUse(false, null, false)).toBe(false);
   });
 
   it('fades LIGHT and JUMP while REVIVE is armed, never REVIVE itself (#397 (d))', () => {

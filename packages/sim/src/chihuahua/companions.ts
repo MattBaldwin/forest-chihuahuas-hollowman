@@ -1,8 +1,10 @@
 import type { ChihuahuaDef, ChihuahuaRole, CrewTactic, EnemyDef } from '@fch/content';
 import type { CrewMemberState, CrewState, SimEvent } from '@fch/protocol';
 import type { CrewFollow } from '../ai/brain';
+import type { LookoutRules } from '../ai/lookout';
 import type { CrewDeps } from './crew';
 import { wildBody } from './encounters';
+import { growlDue, pickGrowl, type GrowlRules } from './growl';
 import type { PartyStore } from './party';
 
 /*
@@ -15,6 +17,7 @@ import type { PartyStore } from './party';
  * - **Following.** Its mind is the AI runtime's (`FOLLOW`), its home is its owner.
  * - **Placed back.** Left behind (too far, or no nearer for a while), it is put beside its owner
  *   again, behind them, out of their view.
+ * - **Warning.** It growls toward a threat it perceives that its owner cannot see (growl.ts).
  *
  * Generic: the body is the preset's chihuahua body with the type's own numbers, on the players'
  * side. Off unless the preset's `crew.inWorld.enabled`.
@@ -29,6 +32,10 @@ export interface InWorldRules {
   readonly placeBackSeconds: number;
   /** How each role fights. */
   readonly roles: Readonly<Record<ChihuahuaRole, CrewTactic>>;
+  /** The warning (growl.ts). */
+  readonly growl: GrowlRules;
+  /** The lookout over its owner's back (ai/lookout.ts). */
+  readonly lookout: LookoutRules;
 }
 
 /** A player who may have a crew in the world. */
@@ -63,6 +70,12 @@ export interface CompanionDeps {
   readonly emit: (event: SimEvent) => void;
   /** The foes a body is alert to now, by id. */
   readonly alertTo: (eid: number) => readonly number[];
+  /** Foes its lookout has glanced at (#465): only its growl warns of them. */
+  readonly glimpsed: (eid: number) => readonly number[];
+  /** The foe a member stands guard against at the light's edge (#482): it growls at it, seen or not. */
+  readonly edgeWatch?: (eid: number) => number | null;
+  /** Whether player `owner` (their entity) could see fighter `eid` now. */
+  readonly ownerSees: (owner: number, eid: number) => boolean;
   /** Make a body follow its owner (`AiRuntime.lead`). */
   readonly lead: (eid: number, owner: number, follow: CrewFollow) => void;
 }
@@ -80,6 +93,8 @@ interface Body {
   /** The nearest it has come to its owner since it last gained ground, and when that was. */
   nearest: number;
   nearestAt: number;
+  /** When it last growled (-Infinity: never). */
+  growledAt: number;
 }
 
 export interface CrewMember {
@@ -219,6 +234,7 @@ export function createCompanions(deps: CompanionDeps): Companions {
     runBeyond: rules.runBeyond,
     slot: CREW_PLACES[index % CREW_PLACES.length] as number,
     tactic: rules.roles[type.role],
+    lookout: rules.lookout.turnsDegrees.length > 0 ? rules.lookout : null,
   });
 
   return {
@@ -259,6 +275,7 @@ export function createCompanions(deps: CompanionDeps): Companions {
                 shown: '',
                 nearest: Math.hypot(spot.x - owner.at.x, spot.z - owner.at.z),
                 nearestAt: tick,
+                growledAt: -Infinity,
               };
               byKey.set(key, made);
               byEid.set(eid, made);
@@ -268,6 +285,8 @@ export function createCompanions(deps: CompanionDeps): Companions {
             }
             placeBack(body, owner.at, rules, i, tick);
             if (body.reveals) reveal(body, tick);
+            if (growlDue(rules.growl, body.eid, tick, body.growledAt, deps.dt))
+              growl(body, owner, rules, tick);
           }
         }
       }
@@ -317,6 +336,36 @@ export function createCompanions(deps: CompanionDeps): Companions {
       entityId: body.eid,
       instanceId: body.instanceId,
       threats,
+    });
+  }
+
+  /** The warning (growl.ts): to its owner only. */
+  function growl(body: Body, owner: CrewOwner, rules: InWorldRules, tick: number): void {
+    const me = deps.position(body.eid);
+    if (!owner.at || !me) return;
+    const foes = [...new Set([...deps.alertTo(body.eid), ...deps.glimpsed(body.eid)])];
+    // At the light's edge it growls at the one out there it stands against, seen or not (#482).
+    const guard = deps.edgeWatch?.(body.eid) ?? null;
+    const g = pickGrowl(
+      rules.growl,
+      me,
+      owner.at,
+      guard !== null ? [guard] : foes,
+      deps.position,
+      (foe) => guard === null && deps.ownerSees(owner.eid, foe),
+    );
+    if (!g) return;
+    body.growledAt = tick;
+    deps.emit({
+      type: 'CREW_GROWLED',
+      tick,
+      audience: body.owner,
+      entityId: body.eid,
+      instanceId: body.instanceId,
+      threat: g.foe,
+      dx: g.dx,
+      dz: g.dz,
+      strength: g.strength,
     });
   }
 

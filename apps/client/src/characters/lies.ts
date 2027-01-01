@@ -84,9 +84,15 @@ export class Lies {
     if (under === 0) return;
     hips.setFromMatrixPosition(this.hips.matrixWorld);
     head.setFromMatrixPosition(this.head.matrixWorld);
-    out.alongX = head.x - hips.x;
-    out.alongZ = head.z - hips.z;
-    out.long = 1 + (LONG - 1) * w;
+    // Out of a wide stance it is long already, from foot to foot: from that way it turns into this.
+    const [ax, az] = [out.alongX ?? 0, out.alongZ ?? 0];
+    const [bx, bz] = [head.x - hips.x, head.z - hips.z];
+    const a = (((out.long ?? 1) - 1) * (1 - under)) / Math.max(1e-6, Math.sqrt(ax * ax + az * az));
+    const b = ((LONG - 1) * w) / Math.max(1e-6, Math.sqrt(bx * bx + bz * bz));
+    const same = ax * bx + az * bz < 0 ? -a : a;
+    out.alongX = ax * same + bx * b;
+    out.alongZ = az * same + bz * b;
+    out.long = 1 + Math.sqrt(out.alongX * out.alongX + out.alongZ * out.alongZ);
     out.x += (hips.x - out.x) * under;
     out.z += (hips.z - out.z) * under;
     if (groundAt) out.ground = groundAt(out.x, out.z);

@@ -36,6 +36,10 @@ export interface AimTarget extends AimBody {
    * by then (`runsIn`).
    */
   readonly truth?: { readonly x: number; readonly z: number } | null;
+  /** How it moves over the ground (m/s). */
+  readonly velocity?: { readonly x: number; readonly z: number } | undefined;
+  /** It is drawn after who swings: this is still where the last picture had it. */
+  readonly behind?: boolean;
   /** Its trunk as last drawn: bent forward, it is met that much sooner. */
   readonly trunk?: Trunk | null;
 }
@@ -87,24 +91,27 @@ const STAYS_WITH = 0.3;
 
 const wider = { arc: 0 };
 
-/** The authority judges the player's blow this much after the newest it has told of the others (s). */
-const LEADS = 0.1;
+/** The authority judges the player's blow this much after the newest it has told of the others (s), once it is
+ * due: two ticks for the way of the command, and some of one that the newest is old by then. */
+const LEADS = 0.115;
 
 /**
  * Where one the local player strikes at will be as the authority judges the blow, into `out`; null when
  * they do not come nearer. One who ran into the end of a blow was hit by it and drawn at by nobody: the
- * blood came two or three pictures after the fist, wherever that was by then (#310).
+ * blood came two or three pictures after the fist, wherever that was by then (#310). `due`: how long the
+ * blow still winds up (s). Without it they were seen coming with the blow already on its way.
  */
 export function runsIn(
   from: { readonly x: number; readonly z: number },
   at: { readonly x: number; readonly z: number } | undefined,
   velocity: { readonly x: number; readonly z: number } | undefined,
   out: { x: number; z: number },
+  due = 0,
 ): { readonly x: number; readonly z: number } | null {
   if (!at || !velocity) return null;
   if ((at.x - from.x) * velocity.x + (at.z - from.z) * velocity.z >= 0) return null;
-  out.x = at.x + velocity.x * LEADS;
-  out.z = at.z + velocity.z * LEADS;
+  out.x = at.x + velocity.x * (LEADS + due);
+  out.z = at.z + velocity.z * (LEADS + due);
   return out;
 }
 
@@ -117,6 +124,8 @@ const found: SwingTarget = {
   id: undefined,
   late: 0,
   onward: undefined,
+  runs: 0,
+  behind: false,
 };
 
 /**
@@ -201,6 +210,9 @@ export function aimStrike(
     found.height = origin.y === shoulderY ? undefined : origin.y - from.y;
     found.radius = t.radius;
     found.id = t.id;
+    found.behind = t.behind === true;
+    const { velocity: v } = t;
+    found.runs = v && distance > 1e-3 ? Math.max(0, -(dx * v.x + dz * v.z) / distance) : 0;
     found.late = 0;
     best = found;
   }

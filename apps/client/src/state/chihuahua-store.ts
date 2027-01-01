@@ -31,6 +31,21 @@ export interface Cue {
   at: number;
 }
 
+/**
+ * One of the player's own crew growls at a threat they cannot see (#465): who (its body and name),
+ * at what (followed while the sign shows), the way it faced then, and when it arrived.
+ */
+export interface CrewGrowl {
+  id: number;
+  member: EntityId;
+  threat: EntityId;
+  name: string;
+  dx: number;
+  dz: number;
+  /** `performance.now()` when it arrived. */
+  at: number;
+}
+
 export interface ChihuahuaNotice {
   id: number;
   text: string;
@@ -45,6 +60,10 @@ export interface ChihuahuaState {
   crew: ReadonlyMap<EntityId, string>;
   trial: TrialView | null;
   cue: Cue | null;
+  /** The last crew growl (#465), for its sign and the member's pose. */
+  growl: CrewGrowl | null;
+  /** `performance.now()` when a rush at the local player last began (#482: the growl speaks again). */
+  rushAt?: number;
   notice: ChihuahuaNotice | null;
   /** Party members whose naming prompt the player put away (it comes back from the party list). */
   skipped: ReadonlySet<string>;
@@ -61,6 +80,7 @@ export const INITIAL_CHIHUAHUA_STATE: ChihuahuaState = {
   crew: new Map(),
   trial: null,
   cue: null,
+  growl: null,
   notice: null,
   skipped: new Set(),
   choosing: null,
@@ -152,7 +172,7 @@ export function recruitRefusalText(
 export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
   const me = gameStore.getState().localEntityId;
   const myId = gameStore.getState().localPlayerId;
-  let { party, wild, crew, trial, cue, choosing } = chihuahuaStore.getState();
+  let { party, wild, crew, trial, cue, growl, choosing } = chihuahuaStore.getState();
   let changed = false;
   const learn = (eid: EntityId, chihuahuaId: string) => {
     if (wild.get(eid) === chihuahuaId) return;
@@ -198,6 +218,27 @@ export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
           changed = true;
         }
         notify(`It growls: back off for ${Math.round(e.seconds * 10) / 10} s`, 'REFUSED');
+        break;
+      }
+      case 'RUSH_STARTED': {
+        if (me !== null && e.targetId === me && !e.answer) {
+          chihuahuaStore.setState({ rushAt: now() });
+        }
+        break;
+      }
+      case 'CREW_GROWLED': {
+        // Private to the owner: it is ours.
+        const name = party?.members.find((m) => m.instanceId === e.instanceId)?.name ?? 'Your crew';
+        growl = {
+          id: ++seq,
+          member: e.entityId,
+          threat: e.threat,
+          name,
+          dx: e.dx,
+          dz: e.dz,
+          at: now(),
+        };
+        changed = true;
         break;
       }
       case 'CHIHUAHUA_RECRUITED': {
@@ -246,7 +287,7 @@ export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
         break;
     }
   }
-  if (changed) chihuahuaStore.setState({ party, wild, crew, trial, cue, choosing });
+  if (changed) chihuahuaStore.setState({ party, wild, crew, trial, cue, growl, choosing });
 }
 
 /** Press a recruitment method on a wild one: send it, or open the chooser if the party is full. */

@@ -11,5 +11,6 @@ const own = moment({ at: 0, day: 1 });
 export function openAir(daylight: number): void {
   setMoment(plain(daylight, own));
   T.ltAir.value.set(1e6, 0, 0, 0);
+  T.ltSafe.value.set(0, 0, 0);
   for (const place of T.ltPlaces.value) place.w = 0;
 }

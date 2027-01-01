@@ -654,6 +654,12 @@ export const USE_NAME_MIN = 64;
 /** The tallest the name beside Use is taken to be (three balanced lines), px. */
 export const USE_NAME_TALL = 56;
 
+/**
+ * The most lines the name beside Use may take (#397, the supervisor on playable 12's fight films:
+ * "Camp fire · to your left", narrowed beside Use near the button column, wrapped to four lines).
+ */
+export const USE_NAME_LINES_MAX = 2;
+
 /** Where the name beside Use is drawn: beside it, above it, or not at all. */
 export type UseNamePlace = { place: 'BESIDE' | 'ABOVE' | 'NONE'; width: number };
 
@@ -669,6 +675,9 @@ const crosses = (a: NameBox, b: NameBox): boolean =>
  *   then wraps onto more lines), while that is at least `USE_NAME_MIN`;
  * - above Use, at its own width;
  * - nowhere: the in-world tag still names the thing, and the button its verb.
+ * With `linesAt` (how many lines the name takes at a width), a place where it would take more
+ * than `USE_NAME_LINES_MAX` lines is not taken; the overlay then tries the name without which way
+ * it lies.
  * A place is taken only when its box is on screen and crosses neither the player (with a gap)
  * nor any box in `blocked` (the other buttons). `natural`: the name's size laid out at `max`.
  * `player`: the local player's box on screen this frame (null: not drawn). Every layout: sideways
@@ -683,7 +692,10 @@ export function placeUseName(
   mirror: boolean,
   view: { width: number; height: number },
   oneLine = false,
+  linesAt?: (width: number) => number,
 ): UseNamePlace {
+  // Never more than `USE_NAME_LINES_MAX` lines: a place that would take more is not taken.
+  const fits = (w: number) => !linesAt || linesAt(w) <= USE_NAME_LINES_MAX;
   const body = player && {
     left: player.left - USE_NAME_PLAYER_GAP,
     top: player.top - USE_NAME_PLAYER_GAP,
@@ -710,7 +722,7 @@ export function placeUseName(
   // One line only (#397, the supervisor: a teammate's name by REVIVE, wrapped, lay across the
   // stem): beside at its natural width, else above, else not at all.
   if (oneLine && width < natural.width) width = 0;
-  if (width >= USE_NAME_MIN) {
+  if (width >= USE_NAME_MIN && fits(width)) {
     const w = Math.min(width, natural.width);
     // Narrower than its natural width it wraps: taken at its tallest.
     const h = width >= natural.width ? natural.height : Math.max(natural.height, USE_NAME_TALL);
@@ -724,6 +736,7 @@ export function placeUseName(
   const left = mirror ? use.left : use.right - w;
   if (
     !(oneLine && natural.width > USE_NAME_MAX) &&
+    fits(USE_NAME_MAX) &&
     clear({ left, top: bottom - h, right: left + w, bottom })
   ) {
     return { place: 'ABOVE', width: USE_NAME_MAX };

@@ -138,9 +138,13 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   // What Use names, for the line when it names something the step does not (must 5).
   const litVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const litName = useInteractionState((s) => s.prompt?.name ?? null);
+  const litNeeds = useInteractionState((s) => s.prompt?.missingTool ?? null);
   const lit = useMemo(
-    () => (litKind && litVerb && litName ? { kind: litKind, verb: litVerb, name: litName } : null),
-    [litKind, litVerb, litName],
+    () =>
+      litKind && litVerb && litName
+        ? { kind: litKind, verb: litVerb, name: litName, missingTool: litNeeds }
+        : null,
+    [litKind, litVerb, litName, litNeeds],
   );
   const [idle, setIdle] = useState(false);
   useEffect(() => {
@@ -241,7 +245,12 @@ export function GuideCard({
   step: GuideStepDef;
   done: boolean;
   /** What Use names now: a thing of another kind than the step's, the line names its button. */
-  lit?: { readonly kind: string; readonly verb: string; readonly name: string } | null;
+  lit?: {
+    readonly kind: string;
+    readonly verb: string;
+    readonly name: string;
+    readonly missingTool?: string | null;
+  } | null;
   /** The step is back after a later one was done: its `again` line. */
   again?: boolean;
 }) {

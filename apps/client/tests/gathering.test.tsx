@@ -102,7 +102,12 @@ describe('what the player is looking at', () => {
     expect(
       targets.pick(look({ depleted: new Set([0]), mainHand: 'item.splitting-maul' })),
     ).not.toHaveProperty('missingTool');
-    expect(targets.pick(look({ yaw: Math.PI / 2 + 0.9 }))).toBeNull();
+    // Turned away, a node in reach is still offered: the authority works it facing any way and
+    // turns the body to it (#397 point 2). Out of reach, nothing.
+    expect(targets.pick(look({ yaw: Math.PI / 2 + 0.9 }))).toMatchObject({
+      target: { kind: 'RESOURCE_NODE' },
+    });
+    expect(targets.pick(look({ x: 0, z: 4, yaw: Math.PI / 2 + 0.9 }))).toBeNull();
   });
 
   it('marks one of several close targets and does not flicker between them (#296 round 3)', () => {

@@ -6,6 +6,7 @@ import {
   type Box,
   underCards,
   UNDER_CARDS_UP_MS,
+  underCardsFitter,
 } from '../src/ui/screens/downed/fit-between';
 
 describe('"You\'re down" keeps clear of the cards beside it (#296 round 9)', () => {
@@ -111,5 +112,40 @@ describe('settleTop: down at once, up only once the spot stays free (#397, guide
     expect(s.top).toBe(197);
     s = settleTop(s, 148, 148, 1400 + UNDER_CARDS_UP_MS);
     expect(s.top).toBe(148);
+  });
+});
+
+describe('a new guide step is fitted too (#397 and playable 13, the supervisor)', () => {
+  // Sideways 844 x 390: the health card at the top left, the guide card's own place on it.
+  const health: Box = { left: 47, top: 16, right: 260, bottom: 92 };
+  const fake = (top: number) => {
+    const style = {
+      top: '',
+      removeProperty(n: string) {
+        if (n === 'top') style.top = '';
+      },
+    };
+    return {
+      style,
+      getBoundingClientRect: () => {
+        const t = style.top ? Number.parseFloat(style.top) : top;
+        return { left: 47, top: t, right: 420, bottom: t + 40 };
+      },
+    };
+  };
+
+  it('the card that replaces the first (keyed by its step) steps under the health card', () => {
+    let el = fake(16);
+    const fit = underCardsFitter(
+      () => el,
+      () => [health],
+      () => 0,
+    );
+    fit();
+    expect(el.getBoundingClientRect().top).toBe(health.bottom + FIT_GAP);
+    // "Fire out, embers still warm…": a new element at its own place, over the health card.
+    el = fake(16);
+    fit();
+    expect(el.getBoundingClientRect().top).toBe(health.bottom + FIT_GAP);
   });
 });

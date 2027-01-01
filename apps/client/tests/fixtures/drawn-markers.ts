@@ -3,6 +3,8 @@ import type { FakeElement } from './fake-marker-dom';
 
 /** The disc's radius as drawn (`.badge` is 38 px across), CSS px, before the marker's scale. */
 export const BADGE_HALF = 19;
+/** A ring marker's disc (`.marker[data-layout='ring'] .badge`, 44 px across). */
+export const RING_HALF = 22;
 
 export interface DrawnMarker {
   el: FakeElement;
@@ -45,14 +47,15 @@ export function drawnMarkers(root: FakeElement, label: { w: number; h: number })
       dot = { x: x - Math.sin(turn) * len, y: y + Math.cos(turn) * len };
     }
     const arrow = m.children.find((c) => /rotate/.test(c.style.transform ?? '') && c !== stem);
+    const half = m.dataset.layout === 'ring' ? RING_HALF : BADGE_HALF;
     out.push({
       el: m,
       form: m.dataset.form as DrawnMarker['form'],
       disc: {
-        left: x - BADGE_HALF * k,
-        right: x + BADGE_HALF * k,
-        top: y - BADGE_HALF * k,
-        bottom: y + BADGE_HALF * k,
+        left: x - half * k,
+        right: x + half * k,
+        top: y - half * k,
+        bottom: y + half * k,
       },
       label: { left: lx, top: ly, right: lx + label.w * k, bottom: ly + label.h * k },
       dot,

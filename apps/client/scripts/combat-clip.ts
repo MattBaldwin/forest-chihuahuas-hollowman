@@ -16,7 +16,7 @@
  * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
  * BLOCK="0.5,2" (s: hold block from, until, from, ...), LIGHT=1 (switch the flashlight first),
  * HEAVY=1 (each press held: heavy blows), LITE=1 (the lights of a machine without a graphics chip),
- * HOLD (item ID in the hand, or none; the stick if left out), SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
+ * HOLD (item ID in the hand, or none; the stick if left out), SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (aside: the camp's own ground, out of the fire's reach; clear: open ground away from the camp), LOOK=trial (the new look, #315).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
 import { execFileSync } from 'node:child_process';
@@ -151,6 +151,8 @@ const query = new URLSearchParams({
   phase: env.PHASE ?? 'day',
   ...(env.STATS ? { stats: '1' } : {}),
   ...(env.SPAWN ? { spawn: env.SPAWN } : {}),
+  ...(env.FIGHTCAM ? { fightcam: env.FIGHTCAM } : {}),
+  ...(env.LOOK ? { look: env.LOOK } : {}),
 });
 await page.goto(`${base}/?${query}`);
 await page.getByTestId('age-confirm').click();
@@ -276,7 +278,7 @@ for (let i = -settle; i < total; i++) {
   if (env.MOVE && env.STOP && i === Math.round(Number(env.STOP) * FPS)) await touch(cdp, 1, null);
   if (env.LETGO && i === Math.round(Number(env.LETGO) * FPS)) await touch(cdp, 1, null);
   if (env.SIDE && i === -settle) {
-    const back = Number(env.SIDE) > 1 ? Number(env.SIDE) : 3.2;
+    const back = Math.abs(Number(env.SIDE)) > 1 ? Number(env.SIDE) : 3.2;
     // Midway between the two, wherever the target stands; a lunge or a push moves either way.
     const mid = Number(env.MID ?? Number(env.AHEAD ?? 1.6) / 2);
     await page.evaluate(
@@ -325,12 +327,13 @@ for (let i = -settle; i < total; i++) {
     }
   }, 1000 / FPS);
   if (i < 0) continue;
-  await page.screenshot({
-    path: join(out, `${String(i).padStart(4, '0')}.jpg`),
-    type: 'jpeg',
-    quality: 92,
-    timeout: 120_000,
-  });
+  if (!env.BLIND)
+    await page.screenshot({
+      path: join(out, `${String(i).padStart(4, '0')}.jpg`),
+      type: 'jpeg',
+      quality: 92,
+      timeout: 120_000,
+    });
   log.push(
     await page.evaluate(() => {
       const w = window as unknown as {
@@ -352,6 +355,17 @@ for (let i = -settle; i < total; i++) {
         fighters: [...w.__FCH_SESSION__.mirror.all()]
           .filter(([, e]) => e.combat)
           .map(([id, e]) => ({ id, kind: e.kind, at: e.transform, combat: e.combat })),
+        mark: { ...document.querySelector<HTMLElement>('[data-testid="foe-mark"]')?.dataset },
+        arrows: Array.from(
+          document.querySelectorAll<HTMLElement>('[data-testid="foe-arrow"]'),
+          (el) => ({
+            shown: el.dataset.shown === 'true',
+            opacity: Number(getComputedStyle(el).opacity),
+            edge: el.dataset.edge,
+            at: el.style.translate,
+          }),
+        ),
+        cam: (window as unknown as { __FCH_CAM__?: object }).__FCH_CAM__,
         programs: /(\d+) programs/.exec(document.body.innerText)?.[1],
       };
     }),

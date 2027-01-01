@@ -22,7 +22,7 @@ import { HOLLOWED_STAND_IN } from '../../src/characters/stand-ins';
 import { CombatPresenter } from '../../src/combat-fx/combat-presenter';
 import { DrawnFighter, GoreLookup } from '../../src/combat-fx/fighters';
 import { type AimTarget, aimStrike, runsIn, PLAYER_HEIGHT } from '../../src/combat-fx/swing-aim';
-import { strikeFor, swingFor } from '../../src/combat-fx/swing-for';
+import { blowFor, seversWith, strikeFor, swingFor } from '../../src/combat-fx/swing-for';
 import { gameContent } from '../../src/content';
 import { TickClock } from '../../src/engine/tick-clock';
 import { PlayerInput } from '../../src/input/player-input';
@@ -36,6 +36,7 @@ import { SnapshotReceiver } from '../../src/net/snapshot-receiver';
 import type { GameTransport } from '../../src/net/transport';
 import { EntityDrawer } from '../../src/scenes/entity-drawer';
 import { gameStore } from '../../src/state/game-store';
+import { playedContent } from './tuning';
 import { loadRealRig } from './real-rig';
 
 export interface Stage {
@@ -77,9 +78,9 @@ export async function fightStage(stage: Stage) {
     weapon = 'item.stick',
     fps = 30,
     assist = false,
-    simContent,
-    health = 1000,
+    simContent = playedContent(),
     light = true,
+    health = 1000,
   } = stage;
   const rigs = {
     MASCULINE: await loadRealRig('MASCULINE'),
@@ -172,12 +173,16 @@ export async function fightStage(stage: Stage) {
     settings: () => ({ reduceGore: false, impactEffects: 'FULL', reducedMotion: false }),
     feedback: combatFeedbackFor(content),
     swingFor: (move, step) => swingFor(content, move, step),
+    seversWith: (move) => seversWith(content, move),
+    blowFor: (move, step) => blowFor(content, move, step),
     strikeFor: (e) => strikeFor(content, e),
     random: () => 0.5,
   });
   const foesOf = (id: EntityId): (AimTarget & { id: EntityId; trunk: Trunk | null })[] => {
     const kind = session.mirror.get(id)?.kind;
+    let behind = false;
     return [...fighters.values()].flatMap((f) => {
+      behind ||= f.id === id;
       const e = session.mirror.get(f.id);
       if (f.id === id || f.defeated || e?.kind === kind) return [];
       const { x, y, z } = f.root.position;
@@ -186,9 +191,26 @@ export async function fightStage(stage: Stage) {
       const trunk = f.character?.trunk ?? null;
       const at = { x: 0, y: 0, z: 0, yaw: 0 };
       const truth = f.id === session.welcome?.entityId ? session.transformInto(f.id, at) : null;
-      const mine = id === session.welcome?.entityId ? fighters.get(id)!.root.position : null;
-      const soon = mine && runsIn(mine, e?.transform, e?.velocity, { x: 0, z: 0 });
-      return [{ id: f.id, x, y, z, radius, height, reeling, trunk, truth: truth ?? soon }];
+      const own = id === session.welcome?.entityId ? fighters.get(id)! : null;
+      const mine = own?.root.position;
+      const soon =
+        mine && runsIn(mine, e?.transform, e?.velocity, { x: 0, z: 0 }, own?.character?.windsUp);
+      const velocity = e?.velocity;
+      return [
+        {
+          id: f.id,
+          x,
+          y,
+          z,
+          radius,
+          height,
+          reeling,
+          trunk,
+          velocity,
+          behind,
+          truth: truth ?? soon,
+        },
+      ];
     });
   };
   const sync = () => {
@@ -220,8 +242,7 @@ export async function fightStage(stage: Stage) {
   session.onEvents((e) => presenter.handle(e));
   session.enablePrediction((spawn) => new Predictor({ staticWorld: FLAT_GROUND }, spawn));
   await session.start();
-  // By day the game starts the light off (#397); the fights here are made with it on unless asked.
-  if (light) transport.sendIntent({ type: 'TOGGLE_FLASHLIGHT', on: true });
+  transport.sendIntent({ type: 'TOGGLE_FLASHLIGHT', on: light });
   const input = new PlayerInput(
     Object.assign(new EventTarget(), {
       ownerDocument: Object.assign(new EventTarget(), { defaultView: new EventTarget() }),
