@@ -124,6 +124,12 @@ export const EnemyAi = z.object({
    * would anyone. Agent's choice for the balance pass.
    */
   rushOutOfLight: z.number().min(0).max(60).default(0),
+  /**
+   * The first blow of the first rush at a player stepping out of the light (#482): `HEAVY` opens
+   * with its heavy attack (full wind-up, so a dodge or block still answers it); `ANY` as always.
+   * Others beside it, and its blows after, as always.
+   */
+  rushBlow: z.enum(['ANY', 'HEAVY']).default('ANY'),
   /** Flees once its health falls to this share of its maximum (0: never). */
   fleeBelowHealth: z.number().min(0).max(1).default(0),
   /**

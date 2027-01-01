@@ -81,6 +81,8 @@ export interface RushStage {
   holds(target: number, tick: number): boolean;
   /** Whether the first, staged rush at `target` is still in its first moments (those behind them wait). */
   opening(target: number, tick: number): boolean;
+  /** Whether `eid` is the first to rush `target` in this step-out (the first asked is). */
+  opens(target: number, eid: number): boolean;
 }
 
 export function createRushStage(
@@ -88,7 +90,7 @@ export function createRushStage(
   hush: (target: number, seconds: number) => void,
 ): RushStage {
   /** Each step-out under way: when its rush may start, and when it was last wanted. */
-  const out = new Map<number, { from: number; wanted: number; staged: boolean }>();
+  const out = new Map<number, { from: number; wanted: number; staged: boolean; opener?: number }>();
   const hushed = new Map<number, number>();
   return {
     holds(target, tick) {
@@ -106,6 +108,12 @@ export function createRushStage(
       }
       o.wanted = tick;
       return tick < o.from;
+    },
+    opens(target, eid) {
+      const o = out.get(target);
+      if (!o) return false;
+      o.opener ??= eid;
+      return o.opener === eid;
     },
     opening(target, tick) {
       const o = out.get(target);
@@ -229,7 +237,12 @@ export function rushOutOfTheLight(
           (held && Math.hypot(there.x - me.x, there.z - me.z) > HUSH_HOLDS_BEYOND) ||
           waitsBehind(b, v, all, b.target, there, me, stage);
         if (b.rushSpent !== b.target)
-          b.rushOn = { eid: b.target, struck: false, ended: false, home: null };
+          b.rushOn = {
+            eid: b.target,
+            struck: false,
+            ended: false,
+            home: null,
+          };
         continue;
       }
     }
@@ -268,6 +281,11 @@ export function rushOutOfTheLight(
     b.lastKnownAt = v.tick;
     chase(b, best.eid);
     if (player && b.rushSpent !== best.eid)
-      b.rushOn = { eid: best.eid, struck: false, ended: false, home: null };
+      b.rushOn = {
+        eid: best.eid,
+        struck: false,
+        ended: false,
+        home: null,
+      };
   }
 }

@@ -67,8 +67,16 @@ export const attack: AiState = {
       v.mayStrike(b, target)
     ) {
       b.turnUntil = v.tick;
+      // The first rusher of a step-out opens with its rushBlow (#482); dodged or blocked, the
+      // rush is over and its blows go on as always.
+      const opens =
+        b.def.ai.rushBlow === 'HEAVY' &&
+        !!b.rushOn &&
+        !b.rushOn.struck &&
+        b.rushOn.eid === target &&
+        !!v.opensRush?.(target, b.eid);
       b.buttons =
-        v.rng.next() < b.def.ai.heavyAttackShare
+        opens || v.rng.next() < b.def.ai.heavyAttackShare
           ? INPUT_BUTTON.ATTACK_HEAVY
           : INPUT_BUTTON.ATTACK_LIGHT;
     }

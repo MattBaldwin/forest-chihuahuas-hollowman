@@ -73,7 +73,12 @@ function night(fuelShare: number, seed = 'rush', crew = false) {
     sim.tickOnce();
     for (const e of sim.events.drain())
       if (e.type === 'ENTITY_DAMAGED' && e.entityId === ann) struck++;
-      else if (e.type === 'RUSH_STARTED' || e.type === 'RUSH_HUSHED' || e.type === 'CREW_GROWLED')
+      else if (
+        e.type === 'RUSH_STARTED' ||
+        e.type === 'RUSH_HUSHED' ||
+        e.type === 'CREW_GROWLED' ||
+        e.type === 'ATTACK_STARTED'
+      )
         heard.push(e);
   };
   const members = () =>
@@ -407,6 +412,34 @@ describe('the step out of the light (#482)', () => {
       }
     },
   );
+
+  it('the first blow of a step-out is a heavy one; later blows, and the others beside it, as always', () => {
+    let opened = 0;
+    let later = 0;
+    let laterHeavy = 0;
+    for (const seed of ['heavy-a', 'heavy-b', 'heavy-c', 'heavy-d']) {
+      const n = night(1, seed);
+      n.stand.bearing = -Math.PI / 2;
+      n.run(GATHERED);
+      n.heard.length = 0;
+      n.stand.out = 3;
+      n.run(6);
+      const members = new Set(n.members());
+      const blows = n.heard.filter((e) => e.type === 'ATTACK_STARTED' && members.has(e.entityId));
+      if (blows.length === 0) continue;
+      const [first, ...rest] = blows;
+      expect(first!.type === 'ATTACK_STARTED' && first!.attack, seed).toBe('HEAVY');
+      opened++;
+      for (const e of rest)
+        if (e.type === 'ATTACK_STARTED') {
+          later++;
+          if (e.attack === 'HEAVY') laterHeavy++;
+        }
+    }
+    expect(opened).toBeGreaterThanOrEqual(3);
+    // Later blows keep their own share of heavy ones (0.15): nowhere near all of them.
+    if (later >= 4) expect(laterHeavy / later).toBeLessThan(0.6);
+  });
 
   describe('his dog at night (#482): it keeps in the light with him', () => {
     const pip = (n: ReturnType<typeof night>) => n.sim.crewBodies()[0]!.eid;

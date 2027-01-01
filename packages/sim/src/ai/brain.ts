@@ -192,7 +192,12 @@ export interface Brain {
    * at them is over (`struck`), or, once they are back in the light, for `FOLLOWS_HOME` more
    * (`home`: from when), pacing at the edge in their sight.
    */
-  rushOn?: { eid: number; struck: boolean; ended: boolean; home: number | null } | null;
+  rushOn?: {
+    eid: number;
+    struck: boolean;
+    ended: boolean;
+    home: number | null;
+  } | null;
   /** The player its rush is spent on (its first blow over): no new one at them till they are back in the light. */
   rushSpent?: number | null;
   siegeSlot?: number;
@@ -340,6 +345,11 @@ export interface AiView {
    * no fire lit, when the light makes no difference to the crew.
    */
   firelit?(p: { x: number; z: number }): boolean | null;
+  /**
+   * Whether `eid`'s blow now at `target` is the first blow of this step-out's rush at them (#482):
+   * the first to ask, within a step-out, is.
+   */
+  opensRush?(target: number, eid: number): boolean;
   /** The camp fire's light at night (#482), or null by day or with none: its centre and reach. */
   nightLight?(): { x: number; z: number; r: number } | null;
   /** Whether `b`'s target stands in the safe ground of a burning fire `b` fears (#394). */

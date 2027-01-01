@@ -34,6 +34,7 @@ export default EnemyType.define({
     leashRadius: 40,
     // Out of the light, it comes at once (#482): from anywhere at the fire's edge.
     rushOutOfLight: 25,
+    rushBlow: 'HEAVY',
     heavyAttackShare: 0.15,
     attackCooldownMs: 900,
     alertRadius: 14,

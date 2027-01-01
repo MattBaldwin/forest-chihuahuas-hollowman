@@ -674,6 +674,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     keepOut: (b) => keepOut(b),
     nightLight: () => nightLight(),
+    opensRush: (target, eid) => rushStage.opens(target, eid),
     firelit(p) {
       const l = nightLight();
       return l ? Math.hypot(p.x - l.x, p.z - l.z) < l.r : null;
