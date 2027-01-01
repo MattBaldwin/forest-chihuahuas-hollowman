@@ -37,9 +37,11 @@ import { Glances } from './glances';
 import { type Ground, createGround, drawnHeight } from './ground';
 import {
   CAMP,
+  CABIN_AT,
   CAMPSITE,
   CHAIRS,
   clearing,
+  offBox,
   closing,
   STAIRS,
   STANDING,
@@ -99,6 +101,8 @@ import {
   unshadedCover,
 } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
+import { CABIN, greyBuilding, solids } from './building';
+import { Indoors } from './indoors';
 import { grove, thinned, type Tree, GIRTH, YOUNG } from './grove';
 import { Spots } from './near';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
@@ -610,8 +614,9 @@ export class LookTrial {
       this.stand([mesh.geometry], { x, z, yaw, size: 1 }, [bedded]);
       this.slabs.push({ x, z, yaw, w: len / 2, d: r, h: 2 * r, shaped: true });
     }
-    yield;
     yield* this.leave(props);
+    yield;
+    this.house(props);
     yield;
     this.hang(props);
     // Ground cover: its own leaves, with no shadow lookups, behind a switch (#412).
@@ -621,6 +626,25 @@ export class LookTrial {
     yield* this.undergrowth(cover, stones, hearth, wood);
     yield;
     ground.press((x, z) => Math.min(this.footprints.gap(x, z), this.fromRock(x, z)));
+  }
+
+  /** The cabin to go into, grey for now (#485): its shapes are its bodies, one and the same. */
+  private house(material: Material): void {
+    const { x, z, yaw } = CABIN_AT;
+    const all = solids(CABIN);
+    const g = greyBuilding(all);
+    const mesh = new InstancedMesh(g, material, 1);
+    mesh.setColorAt(0, UNTINTED);
+    mesh.computeBoundingSphere();
+    mesh.position.set(x, drawnHeight(x, z), z);
+    mesh.rotation.y = yaw;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.customDepthMaterial = this.gaps;
+    this.root.add(mesh);
+    this.stand([g], { x, z, yaw, size: 1 });
+    this.shaped.at(-1)!.pieces = all.map((s) => s.points);
+    this.indoors.push(new Indoors(CABIN, { x, y: drawnHeight(x, z), z, yaw }));
+    this.slabs.push({ x, z, yaw, w: 5.2, d: 3.8, h: 4.5, shaped: true, hollow: true });
   }
 
   /** Keeps plants out from under a shape people put down. `lies`: that shape as it lies there. */
@@ -782,7 +806,10 @@ export class LookTrial {
     // The way out of this wood is overgrown; the tower's foot closes the rest, and nothing lies
     // before it: the way leads up to its stairs, and to what was left there.
     this.rim = edgeOf(WOOD, (x, z) => Math.hypot(x - TOWER.x, z - TOWER.z) < 8.6, 'look-trial');
-    const all = thinned(this.grown);
+    // Nor where the cabin stands (#485). Last, so that all else stays where it was without it.
+    const all = thinned(this.grown).filter(
+      (t) => offBox(CABIN_AT, 5.5, 4, t) > 1.3 + GIRTH[t.kind]! * t.size,
+    );
     for (const f of this.rim.firs)
       if (all.every((t) => Math.hypot(t.x - f.x, t.z - f.z) > 1.6))
         all.push({ ...f, tint: f.tint ?? 0, kind: 7, r: 1.7 });
@@ -942,6 +969,7 @@ export class LookTrial {
   private grown: Tree[] = [];
   private rim!: Edge;
   private readonly mounds: Mound[] = [];
+  private readonly indoors: Indoors[] = [];
   private readonly glances = new Glances();
   private readonly openings = new Openings();
   private isBig({ size }: Placed, hold: Hold): boolean {
@@ -1910,13 +1938,19 @@ export class LookTrial {
         ...this.trunks
           .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
           .filter((t) => t.r > 0.12),
-        ...this.slabs.filter((b) => b.h > BIG_HIGH).flatMap(columnsOf),
+        ...this.slabs.filter((b) => b.h > BIG_HIGH && !b.hollow).flatMap(columnsOf),
       ],
     };
   }
 
   boom(world: CameraCollider): CameraCollider {
-    return new GroundCollider(this.stamped ? null : world, drawnHeight, undefined, this.mounds);
+    return new GroundCollider(
+      this.stamped ? null : world,
+      drawnHeight,
+      undefined,
+      this.mounds,
+      this.indoors,
+    );
   }
 
   /** The trunks that count for the shoulder. */
@@ -2058,7 +2092,7 @@ export class LookTrial {
     // Tents and huts as well: the air's glow went in at a door and came out through the roof.
     this.barks ??= [
       ...this.stems(),
-      ...this.slabs.filter((b) => b.h > BIG_HIGH).flatMap(columnsOf),
+      ...this.slabs.filter((b) => b.h > BIG_HIGH && !b.hollow).flatMap(columnsOf),
     ];
     const reach = airReach(lens, aim, lens.distanceTo(point), this.barks);
     this.air?.update(lens, aim, reach, level * AIR * torchlight(T.ltDay.value));

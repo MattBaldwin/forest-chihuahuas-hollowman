@@ -37,10 +37,17 @@ function rotate(
 
 /** How high (m) a hull may stand and still be stepped over: no path leads round it. */
 const STEPPED_OVER = 0.3;
+/** And how high it may begin and be walked under: a lintel, a roof. */
+const WALKED_UNDER = 2;
 
-/** Whether paths go round it: all there is but low hulls, which every walker steps over (#483). */
+/**
+ * Whether paths go round it: all there is but low hulls, which every walker steps over (#483), and
+ * those overhead (#485).
+ */
 function inTheWay({ shape }: StaticPrimitive): boolean {
-  return shape.type !== 'HULL' || shape.points.some((v, i) => i % 3 === 1 && v > STEPPED_OVER);
+  if (shape.type !== 'HULL') return true;
+  const ys = shape.points.filter((_, i) => i % 3 === 1);
+  return Math.max(...ys) > STEPPED_OVER && Math.min(...ys) < WALKED_UNDER;
 }
 
 /** The narrowest box round a hull, seen from above: along one of the ways between its points. */

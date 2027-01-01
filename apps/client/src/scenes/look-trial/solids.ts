@@ -15,6 +15,8 @@ export interface Standing {
     lean?: { x: number; z: number };
   }[];
   sink?: number;
+  /** Its convex pieces, where they are known: nothing is taken from the shapes then. */
+  pieces?: readonly (readonly number[])[];
 }
 
 /** Higher than this (m) nothing stops anyone: a head goes under it. */
@@ -304,10 +306,12 @@ export function modelsOf(
   const models: number[][][] = [];
   const placed: NonNullable<WorldStamp['placed']>[number][] = [];
   const mm = (v: number) => Math.round(v * 1000) / 1000 + 0;
-  for (const { shapes, at, sink } of standing) {
+  for (const { shapes, at, sink, pieces } of standing) {
     const here = at.filter(near);
     if (!here.length) continue;
-    const model = solidsOf(shapes, sink, Math.max(...here.map((o) => o.size)));
+    const model = pieces
+      ? pieces.map((p) => p.map(cm))
+      : solidsOf(shapes, sink, Math.max(...here.map((o) => o.size)));
     if (!model.length) continue;
     const top = Math.max(...model.flat().filter((_, i) => i % 3 === 1));
     for (const o of here) {

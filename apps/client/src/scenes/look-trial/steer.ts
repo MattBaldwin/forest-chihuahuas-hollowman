@@ -20,6 +20,8 @@ export interface Slab {
   d: number;
   h: number;
   shaped?: true;
+  /** One goes into it: from inside it hides nothing. */
+  hollow?: true;
 }
 
 /** Where the forest is deep enough to walk in: an oval round the trail, ending before the tower. */
