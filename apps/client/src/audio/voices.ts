@@ -9,7 +9,7 @@
  */
 import type { SoundDef } from '@fch/content';
 import { dbToGain } from './mix';
-import type { AudioEngine } from './engine';
+import { type AudioEngine, finite } from './engine';
 import { pickVariation } from './variation';
 
 /** Below this, a voice counts as silent. */
@@ -33,18 +33,18 @@ export function configurePanner(
   panner.rolloffFactor = spatial.rolloff;
 }
 
-function setParam(param: AudioParam, value: number, now: number, smoothing: number): void {
-  if (Math.abs(param.value - value) < 1e-4) return;
+export function setParam(param: AudioParam, value: number, now: number, smoothing: number): void {
+  if (!Number.isFinite(value) || Math.abs(param.value - value) < 1e-4) return;
   param.setTargetAtTime(value, now, smoothing);
 }
 
-interface Chain {
+export interface Chain {
   level: GainNode;
   filter: BiquadFilterNode | null;
   panner: PannerNode | null;
 }
 
-function buildChain(ctx: BaseAudioContext, def: SoundDef, out: AudioNode): Chain {
+export function buildChain(ctx: BaseAudioContext, def: SoundDef, out: AudioNode): Chain {
   const level = ctx.createGain();
   level.gain.value = 0;
   if (!def.spatial) {
@@ -107,7 +107,9 @@ export class LoopVoice {
     return this.source !== null;
   }
 
+  /** (Nowhere is no place to go: it stays where it was.) */
   setPosition(x: number, y: number, z: number): void {
+    if (!finite(x, y, z)) return;
     this.x = x;
     this.y = y;
     this.z = z;
@@ -244,6 +246,8 @@ export async function playOneShot(
   const ctx = engine.context;
   const bus = engine.bus(def.bus);
   if (!ctx || !bus || ctx.state !== 'running') return;
+  const { x = 0, y = 0, z = 0, gain = 1, cutoff } = options;
+  if (!finite(x, y, z) || !finite(gain, cutoff ?? 0)) return;
   const random = options.random ?? Math.random;
   const index = pickVariation(def.variations, lastPlayed.get(def) ?? -1, random);
   lastPlayed.set(def, index);
@@ -255,12 +259,13 @@ export async function playOneShot(
     return;
   }
   const chain = buildChain(ctx, def, bus);
-  chain.level.gain.value = (options.gain ?? 1) * dbToGain(def.gainDb + variation.gainDb);
-  if (chain.filter && options.cutoff !== undefined) chain.filter.frequency.value = options.cutoff;
+  const jitterDb = def.gainJitterDb > 0 ? (random() * 2 - 1) * def.gainJitterDb : 0;
+  chain.level.gain.value = gain * dbToGain(def.gainDb + variation.gainDb + jitterDb);
+  if (chain.filter && cutoff !== undefined) chain.filter.frequency.value = cutoff;
   if (chain.panner) {
-    chain.panner.positionX.value = options.x ?? 0;
-    chain.panner.positionY.value = options.y ?? 0;
-    chain.panner.positionZ.value = options.z ?? 0;
+    chain.panner.positionX.value = x;
+    chain.panner.positionY.value = y;
+    chain.panner.positionZ.value = z;
   }
   const source = ctx.createBufferSource();
   source.buffer = buffer;

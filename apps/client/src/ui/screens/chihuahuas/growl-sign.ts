@@ -17,8 +17,63 @@ import { ARROW_LEN } from '../../../comms/marker-form';
 
 export type Sector = 'AHEAD' | 'RIGHT' | 'BEHIND' | 'LEFT';
 
-/** How long the sign shows after a growl, seconds (a member growls at most every 3 s). */
-export const SIGN_SECONDS = 2.5;
+/** How long the sign shows after a growl, seconds (a member growls at most every 3 s; #482: 2 s at most). */
+export const SIGN_SECONDS = 2;
+
+/** Its words come again for the same threat, from the same side, no sooner than this, seconds (#482). */
+export const SAY_AGAIN = 12;
+/** A new side is said once the threat has held it this long, seconds (#482). */
+export const SIDE_HOLDS = 1;
+
+/**
+ * Whether a growl's words show (#482, the supervisor: "Pip's growl nags"). The dog growls every few
+ * seconds as a sound; its words say each threat once, and again only when the threat's side has
+ * changed (held `SIDE_HOLDS`), when a rush at the player has begun since, or after `SAY_AGAIN`.
+ * Decided once per growl, on its first picture. Pure: times in seconds, any clock.
+ */
+export class GrowlSay {
+  private readonly said = new Map<number, { sector: Sector; at: number }>();
+  private seen: { threat: number; sector: Sector; since: number } | null = null;
+  private decided: { id: number; say: boolean } | null = null;
+
+  /** This picture: growl `id` at `threat`, which lies in `sector` of the view; `rushAt`: when a rush at the player last began. */
+  say(id: number, threat: number, sector: Sector, now: number, rushAt = -Infinity): boolean {
+    if (!this.seen || this.seen.threat !== threat || this.seen.sector !== sector)
+      this.seen = { threat, sector, since: now };
+    if (this.decided?.id === id) return this.decided.say;
+    const before = this.said.get(threat);
+    const say =
+      !before ||
+      now - before.at >= SAY_AGAIN ||
+      rushAt > before.at ||
+      (sector !== before.sector && now - this.seen.since >= SIDE_HOLDS);
+    if (say) this.said.set(threat, { sector, at: now });
+    this.decided = { id, say };
+    return say;
+  }
+
+  /** Between growls: where the threat lies now (for how long a new side has held). */
+  watch(threat: number, sector: Sector, now: number): void {
+    if (!this.seen || this.seen.threat !== threat || this.seen.sector !== sector)
+      this.seen = { threat, sector, since: now };
+  }
+}
+
+/**
+ * Whether an edge arrow already points at `threat` this picture (#482, the supervisor: one arrow
+ * per enemy): the target's own mark at the edge, or one of the others' arrows. Then the growl says
+ * its words only, with no arrow of its own.
+ */
+export function edgeArrowFor(
+  threat: number,
+  markedAtEdge: number | null,
+  markShown: boolean,
+  told: readonly (number | null | undefined)[],
+  arrowShown: (place: number) => boolean,
+): boolean {
+  if (markShown && markedAtEdge === threat) return true;
+  return told.some((id, place) => id === threat && arrowShown(place));
+}
 
 const WORDS: Readonly<Record<Sector, string>> = {
   AHEAD: 'ahead of you',

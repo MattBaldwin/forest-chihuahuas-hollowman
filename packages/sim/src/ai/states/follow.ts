@@ -31,6 +31,12 @@ export const follow: AiState = {
       b.target = foe;
       return 'CHASE';
     }
+    // At night in the light with its owner (#482): near the edge it stands between them and the
+    // nearest one out in the dark, facing it, growling, shifting about.
+    if (edgeWatch(b, v, lead, me)) return undefined;
+    // Its owner out in the dark at night (#482): it keeps at their side, running there, and does
+    // not stand off from the foe it may not yet go for (that would leave them alone with it).
+    const outWithOwner = f.tactic.staysInLight && v.firelit?.(lead) === false;
     // Its owner leads (#465): it stands off from a foe, facing it, alert, until it may go in.
     // Only a foe after its owner or near them: one further off that has not noticed them it leaves
     // be, and keeps its place (it would only wake it).
@@ -42,7 +48,7 @@ export const follow: AiState = {
       (v.attackersOf(b.leader as number).includes(watch) ||
         v.attackersOf(b.eid).includes(watch) ||
         Math.hypot(watchAt.x - lead.x, watchAt.z - lead.z) <= 2 * f.tactic.standOff);
-    if (watchAt && closing) {
+    if (watchAt && closing && !outWithOwner) {
       // Holding a foe it taunts, it holds on its owner's side of it, off the line between them (out
       // of their swing): the foe it draws comes to its owner. On its own side it backed away from
       // them, the foe after it, and its owner walked after both until the taunt ran out.
@@ -115,7 +121,11 @@ export const follow: AiState = {
       goTo(b, null, 'STOP');
       return undefined;
     }
-    goTo(b, roundLeader(me, place, lead, f.slot), gap > f.runBeyond ? 'RUN' : 'WALK');
+    goTo(
+      b,
+      roundLeader(me, place, lead, f.slot),
+      gap > f.runBeyond || (outWithOwner && toPlace > 1) ? 'RUN' : 'WALK',
+    );
     return undefined;
   },
 };
@@ -281,12 +291,21 @@ function crewFoes(b: Brain, v: AiView): { fight: number | null; held: number | n
   let held: number | null = null;
   let fightScore = Number.POSITIVE_INFINITY;
   let heldScore = Number.POSITIVE_INFINITY;
+  // At night by the camp fire (#482): whether its owner is in the light.
+  const ownerLit = t.staysInLight ? (v.firelit?.(lead) ?? null) : null;
   for (const eid of [...foes].sort((x, y) => x - y)) {
     if (!v.isThreat(b, eid) || !v.targetable(eid)) continue;
     const at = v.position(eid);
     if (!withinLeash(b, at) || !at) continue;
     const score =
       t.prefer === 'WEAKEST' ? v.healthShare(eid) : Math.hypot(at.x - me.x, at.z - me.z);
+    if (ownerLit !== null && !lightAllows(b, v, eid, at, ownerLit)) {
+      if (score < heldScore) {
+        held = eid;
+        heldScore = score;
+      }
+      continue;
+    }
     if (free(b, v, eid, at, lead)) {
       if (score < fightScore) {
         fight = eid;
@@ -298,6 +317,102 @@ function crewFoes(b: Brain, v: AiView): { fight: number | null; held: number | n
     }
   }
   return { fight, held: fight === null ? held : null };
+}
+
+/**
+ * At night by the camp fire (#482, `staysInLight`): a foe out in the dark it may go for only once
+ * its owner is out there too and their fight has begun (it or its owner struck or was struck by
+ * it, or it strikes at either). One in the light it may always. A fight begun out there ends for
+ * it when its owner is back in the light.
+ */
+function lightAllows(
+  b: Brain,
+  v: AiView,
+  foe: number,
+  at: { x: number; z: number },
+  ownerLit: boolean,
+): boolean {
+  if (v.firelit?.(at) !== false) return true;
+  if (ownerLit) {
+    b.joined.delete(foe);
+    return false;
+  }
+  return (
+    b.joined.has(foe) ||
+    b.struckBy.has(foe) ||
+    !!v.strikingAt?.(foe, b.leader as number) ||
+    !!v.strikingAt?.(foe, b.eid)
+  );
+}
+
+/** It stands guard against one out in the dark no further than this from its owner, metres. */
+const EDGE_WATCH = 9;
+/** ...this far out from its owner towards it, metres, and no nearer the edge than `EDGE_KEEP`. */
+const EDGE_GUARD = 1.4;
+const EDGE_KEEP = 1;
+/** It shifts this far either way across the line, metres, once in this long, seconds. */
+const EDGE_SHIFT = 0.5;
+const EDGE_SHIFT_SECONDS = 2.2;
+
+/**
+ * The guard at the light's edge (#482): while its owner is in the camp fire's light at night and
+ * one it may not go for (out in the dark) is within `EDGE_WATCH` of them, it stands between them
+ * and it, on the light's side, faces it and shifts about; `edgeWatch` says whom it growls at.
+ * Returns whether it is on guard.
+ */
+function edgeWatch(
+  b: Brain,
+  v: AiView,
+  lead: { x: number; z: number },
+  me: { x: number; z: number },
+): boolean {
+  b.edgeWatch = null;
+  const f = b.follow!;
+  const light = f.tactic.staysInLight ? (v.nightLight?.() ?? null) : null;
+  if (!light || Math.hypot(lead.x - light.x, lead.z - light.z) >= light.r) return false;
+  let foe: number | null = null;
+  let at: { x: number; z: number } | null = null;
+  let best = EDGE_WATCH;
+  for (const eid of new Set([...b.awareness.keys(), ...v.attackersOf(b.leader as number)])) {
+    if (
+      (b.awareness.get(eid) ?? 0) < v.config.alertAwareness &&
+      !v.attackersOf(b.leader as number).includes(eid)
+    )
+      continue;
+    if (!v.isThreat(b, eid) || !v.targetable(eid)) continue;
+    const p = v.position(eid);
+    if (!p || Math.hypot(p.x - light.x, p.z - light.z) < light.r) continue;
+    const d = Math.hypot(p.x - lead.x, p.z - lead.z);
+    if (d < best) {
+      best = d;
+      foe = eid;
+      at = p;
+    }
+  }
+  if (foe === null || !at) return false;
+  b.edgeWatch = foe;
+  const d = Math.max(best, 1e-3);
+  const ux = (at.x - lead.x) / d;
+  const uz = (at.z - lead.z) / d;
+  const shift = EDGE_SHIFT * Math.sin((2 * Math.PI * v.tick) / v.ticks(EDGE_SHIFT_SECONDS) + b.eid);
+  let spot = {
+    x: lead.x + ux * Math.min(EDGE_GUARD, d * 0.6) - uz * shift,
+    z: lead.z + uz * Math.min(EDGE_GUARD, d * 0.6) + ux * shift,
+  };
+  // On the light's side of its edge.
+  const out = Math.hypot(spot.x - light.x, spot.z - light.z);
+  const keep = light.r - EDGE_KEEP;
+  if (out > keep) {
+    spot = {
+      x: light.x + ((spot.x - light.x) * keep) / out,
+      z: light.z + ((spot.z - light.z) * keep) / out,
+    };
+  }
+  b.face = { x: at.x, z: at.z };
+  const gap = Math.hypot(spot.x - me.x, spot.z - me.z);
+  if (gap <= v.config.arriveDistance * 0.5) goTo(b, null, 'STOP');
+  else goTo(b, spot, gap > 2 ? 'RUN' : 'WALK');
+  return true;
 }
 
 /** Whether it may go in on `foe` (#465): see `holdBackSeconds`. */

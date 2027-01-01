@@ -1,10 +1,12 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { BLOWS } from '../src/blows';
 import { encodeArgs, layerLength, normalizeGain, renderArgs } from '../src/graph';
 import { ALLOWED_LICENSES, outputFiles, SOUNDS, SOURCES } from '../src/library';
-import { listeningPage } from '../src/listen';
+import { LISTED, listeningPage } from '../src/listen';
 import { PUBLIC_DIR, REPO_ROOT } from '../src/paths';
+import { SCREAMS } from '../src/screams';
 
 const assetsMd = readFileSync(join(REPO_ROOT, 'ASSETS.md'), 'utf8');
 const graphOf = (args: string[]) => args[args.indexOf('-filter_complex') + 1]!;
@@ -20,14 +22,17 @@ describe('sources', () => {
   });
 
   it('every source is used by a sound', () => {
-    const used = new Set(SOUNDS.flatMap((s) => s.layers.map((l) => l.source)));
+    const used = new Set([
+      ...[...SOUNDS, ...BLOWS].flatMap((s) => s.layers.map((l) => l.source)),
+      ...SCREAMS.flatMap((s) => [s.voice.source, s.over.source]),
+    ]);
     expect([...used].sort()).toEqual(Object.keys(SOURCES).sort());
   });
 });
 
 describe('sounds', () => {
   it('have unique kebab-case names', () => {
-    const names = SOUNDS.map((s) => s.name);
+    const names = [...SOUNDS, ...BLOWS, ...SCREAMS].map((s) => s.name);
     expect(new Set(names).size).toBe(names.length);
     for (const n of names) expect(n).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
   });
@@ -68,7 +73,7 @@ describe('sounds', () => {
 });
 
 describe('built files', () => {
-  it.each(SOUNDS.map((s) => [s.name, s] as const))(
+  it.each([...SOUNDS, ...BLOWS].map((s) => [s.name, s] as const))(
     '%s is shipped as Opus and AAC and listed in ASSETS.md',
     (_name, sound) => {
       const files = outputFiles(sound);
@@ -84,7 +89,9 @@ describe('built files', () => {
 
   it('has no stray files in the audio bundle', () => {
     const dir = join(PUBLIC_DIR, 'assets/audio');
-    const expected = SOUNDS.flatMap((s) => Object.values(outputFiles(s))).sort();
+    const expected = [...SOUNDS, ...BLOWS, ...SCREAMS]
+      .flatMap((s) => Object.values(outputFiles(s)))
+      .sort();
     const found = readdirSync(dir, { recursive: true, withFileTypes: true })
       .filter((e) => e.isFile())
       .map((e) => `assets/audio/${relative(dir, join(e.parentPath, e.name)).split(sep).join('/')}`)
@@ -92,12 +99,18 @@ describe('built files', () => {
     expect(found).toEqual(expected);
   });
 
-  const opusBytes = (sounds: readonly (typeof SOUNDS)[number][]) =>
+  const opusBytes = (sounds: readonly Parameters<typeof outputFiles>[0][]) =>
     sounds.reduce((sum, s) => sum + statSync(join(PUBLIC_DIR, outputFiles(s).ogg)).size, 0);
 
   it('stays well inside the 20 MB first-playable budget', () => {
     // Core sounds only: streamed ones load on demand once the game runs (#75).
-    expect(opusBytes(SOUNDS.filter((s) => !s.streamed))).toBeLessThan(2.5 * 1024 * 1024);
+    expect(opusBytes([...SOUNDS.filter((s) => !s.streamed), ...BLOWS, ...SCREAMS])).toBeLessThan(
+      2.5 * 1024 * 1024,
+    );
+    // The blows alone (#487): every take of every pair.
+    expect(opusBytes(BLOWS)).toBeLessThan(300 * 1024);
+    // And the screams (#492).
+    expect(opusBytes(SCREAMS)).toBeLessThan(100 * 1024);
   });
 
   it('keeps the streamed zone accents and music small', () => {
@@ -166,8 +179,8 @@ describe('graph', () => {
 
 describe('listening page', () => {
   it('plays every sound with its fallback and credits its sources', () => {
-    const html = listeningPage(SOUNDS, '../public');
-    for (const sound of SOUNDS) {
+    const html = listeningPage(LISTED, '../public');
+    for (const sound of LISTED) {
       const files = outputFiles(sound);
       expect(html).toContain(`../public/${files.ogg}`);
       expect(html).toContain(`../public/${files.aac}`);

@@ -101,7 +101,9 @@ function firstStraggler(world: WorldData, plan: Plan): number | null {
 }
 
 const OUT: [number, number] = [0, -18];
-const OUT2: [number, number] = [4, -20];
+// (Where a straggler appears is rolled once a second, and most rolls fail: how soon one comes hangs on
+// what stands round the player. Here it is soon.)
+const OUT2: [number, number] = [5, -17];
 
 describe('playable build 7: the first straggler waits for a stick in hand', () => {
   let world: WorldData;

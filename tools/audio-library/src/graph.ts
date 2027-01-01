@@ -8,7 +8,7 @@
  *    Output: 48 kHz float WAV.
  * 2. `encodeArgs`: peak-normalize that WAV and encode it to Opus-in-Ogg or AAC-in-MP4.
  */
-import type { Layer, Reverb, Sound } from './library';
+import type { Encoded, Layer, Reverb, Sound } from './library';
 import { bitrates } from './library';
 
 export const SAMPLE_RATE = 48000;
@@ -144,7 +144,7 @@ export function normalizeGain(sound: Sound, measuredPeakDb: number): number {
 
 /** ffmpeg arguments that level and encode a rendered WAV. */
 export function encodeArgs(
-  sound: Sound,
+  sound: Encoded,
   wav: string,
   gainDb: number,
   format: 'opus' | 'aac',

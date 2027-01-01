@@ -80,6 +80,18 @@ const ResourceNodeType = defineContentType(
     colorAlt: HexColor.optional(),
     /** A detail colour: moss on wood, lichen on stone, old paint on scrap, antler on bone. */
     colorAccent: HexColor.optional(),
+    /**
+     * What it is to walk into and over (#483), as shares of `size`: a `MOUND` is rounded on every
+     * side, a `LOG` lies along its length. Leave it out for what feet pass through or press flat.
+     */
+    body: z
+      .object({
+        shape: z.enum(['MOUND', 'LOG']),
+        length: z.number().positive().max(1),
+        width: z.number().positive().max(1),
+        height: z.number().positive().max(0.5),
+      })
+      .optional(),
     /** Seconds of channelling per gather, before any tool's speed. */
     gatherSeconds: z.number().positive().max(30),
     /** Gathers before the node is spent. */

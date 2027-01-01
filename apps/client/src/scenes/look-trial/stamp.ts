@@ -1,8 +1,13 @@
 import { createRng } from '@fch/shared';
 import type { WorldStamp } from '@fch/worldgen';
+import type { BufferGeometry } from 'three';
 import { drawnHeight } from './ground';
 import { TRAIL_LINE, trailDistance } from './layout';
+import { modelsOf, type Standing } from './solids';
 import { type Post, type Slab, WOOD } from './steer';
+
+/** What a part of a site is drawn as, by its id. */
+export type DrawnAs = (part: string) => BufferGeometry;
 
 /** The world's own height grid: a point every so many metres. */
 const CELL = 4;
@@ -18,12 +23,12 @@ const NODES: readonly (readonly [Kind, number])[] = [
   ['fallen-hardwood', 2],
   ['rusted-scrap', 2],
 ];
-/** What can be searched: the part, its slot, its loot rolls and what it blocks. */
+/** What can be searched: the part, its slot, its loot rolls and how far it keeps from the rest (m). */
 const FINDS = [
-  ['poi-part.supply-crate', 'LOOT', 2, { radius: 0.42, height: 0.5 }],
-  ['poi-part.overturned-cooler', 'BELONGINGS', 1, { radius: 0.32, height: 0.4 }],
-  ['poi-part.spilled-backpack', 'BELONGINGS', 1, undefined],
-  ['poi-part.supply-crate', 'LOOT', 1, { radius: 0.42, height: 0.5 }],
+  ['poi-part.supply-crate', 'LOOT', 2, 0.42],
+  ['poi-part.overturned-cooler', 'BELONGINGS', 1, 0.32],
+  ['poi-part.spilled-backpack', 'BELONGINGS', 1, 0.4],
+  ['poi-part.supply-crate', 'LOOT', 1, 0.42],
 ] as const;
 
 const round = (v: number) => Math.round(v * 1000) / 1000 + 0;
@@ -32,7 +37,13 @@ const round = (v: number) => Math.round(v * 1000) / 1000 + 0;
  * The trial's place as data a world can be made from (#315): its ground, all that is solid on it,
  * and things to gather and search along the way, put where nothing else stands.
  */
-export function stampOf(posts: readonly Post[], slabs: readonly Slab[], seed: string): WorldStamp {
+export function stampOf(
+  posts: readonly Post[],
+  slabs: readonly Slab[],
+  standing: readonly Standing[],
+  drawnAs: DrawnAs,
+  seed: string,
+): WorldStamp {
   const cols = (AREA.x1 - AREA.x0) / CELL + 1;
   const rows = (AREA.z1 - AREA.z0) / CELL + 1;
   const heights: number[] = [];
@@ -79,7 +90,7 @@ export function stampOf(posts: readonly Post[], slabs: readonly Slab[], seed: st
   /** Spread from beside the camp to the foot of the tower. */
   const spread = (i: number, n: number, shift: number) => 4 - 68 * ((i + shift) / n);
 
-  const sites = FINDS.map(([part, slot, loot, solid], i) => ({
+  const sites = FINDS.map(([part, slot, loot, r], i) => ({
     poi: 'poi.hollowed-campsite',
     radius: 1,
     parts: [
@@ -88,8 +99,7 @@ export function stampOf(posts: readonly Post[], slabs: readonly Slab[], seed: st
         slot,
         loot,
         // At the way's edge: whoever walks by has it before them.
-        ...spot(spread(i, FINDS.length, 0.3), 1.35, 1.9, solid?.radius ?? 0.4),
-        ...(solid ? { solid } : {}),
+        ...spot(spread(i, FINDS.length, 0.3), 1.35, 1.9, r),
       },
     ],
   }));
@@ -106,12 +116,24 @@ export function stampOf(posts: readonly Post[], slabs: readonly Slab[], seed: st
     ground: { x0: AREA.x0, z0: AREA.z0, cols, rows, cellSize: CELL, heights },
     blend: 24,
     bounds: { ...WOOD, rx: WOOD.rx - 1, rz: WOOD.rz - 1 },
-    posts: posts.filter(near).map((p) => [round(p.x), round(p.z), round(p.r), round(p.h)] as const),
+    posts: posts
+      .filter((p) => near(p) && !p.shaped)
+      .map((p) => [round(p.x), round(p.z), round(p.bark ?? p.r), round(p.h)] as const),
     boxes: slabs
-      .filter(near)
+      .filter((p) => near(p) && !p.shaped)
       .map(
         (p) => [round(p.x), round(p.z), round(p.yaw), round(p.w), round(p.d), round(p.h)] as const,
       ),
+    // Nothing of what stands inside a post: nobody gets to it.
+    ...modelsOf(
+      [
+        ...standing,
+        ...sites.flatMap(({ parts }) =>
+          parts.map((at) => ({ shapes: [drawnAs(at.part)], at: [{ ...at, size: 1 }] })),
+        ),
+      ],
+      (p) => near(p) && !posts.some((o) => !o.shaped && Math.hypot(p.x - o.x, p.z - o.z) < o.r / 2),
+    ),
     nodes,
     sites,
   };

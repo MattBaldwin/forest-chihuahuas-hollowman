@@ -22,7 +22,9 @@ export type PrimitiveShape =
   | { type: 'BOX'; halfExtents: { x: number; y: number; z: number } }
   | { type: 'SPHERE'; radius: number }
   | { type: 'CAPSULE'; halfHeight: number; radius: number }
-  | { type: 'CYLINDER'; halfHeight: number; radius: number };
+  | { type: 'CYLINDER'; halfHeight: number; radius: number }
+  /** The convex shape round these points: x, y and z in turn (#483). */
+  | { type: 'HULL'; points: readonly number[] };
 
 export interface StaticPrimitive {
   shape: PrimitiveShape;

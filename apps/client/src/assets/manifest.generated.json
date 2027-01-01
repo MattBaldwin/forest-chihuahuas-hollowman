@@ -168,6 +168,78 @@
       "kind": "audio",
       "bytes": 39072
     },
+    "creature/rush-scream-a.aac": {
+      "url": "/assets/audio/creature/rush-scream-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 17051
+    },
+    "creature/rush-scream-a": {
+      "url": "/assets/audio/creature/rush-scream-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7240
+    },
+    "creature/rush-scream-b.aac": {
+      "url": "/assets/audio/creature/rush-scream-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 17083
+    },
+    "creature/rush-scream-b": {
+      "url": "/assets/audio/creature/rush-scream-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7422
+    },
+    "creature/rush-scream-c.aac": {
+      "url": "/assets/audio/creature/rush-scream-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 16971
+    },
+    "creature/rush-scream-c": {
+      "url": "/assets/audio/creature/rush-scream-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7186
+    },
+    "creature/rush-scream-d.aac": {
+      "url": "/assets/audio/creature/rush-scream-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 16672
+    },
+    "creature/rush-scream-d": {
+      "url": "/assets/audio/creature/rush-scream-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7257
+    },
+    "creature/rush-scream-e.aac": {
+      "url": "/assets/audio/creature/rush-scream-e.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 16693
+    },
+    "creature/rush-scream-e": {
+      "url": "/assets/audio/creature/rush-scream-e.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7107
+    },
+    "creature/rush-scream-f.aac": {
+      "url": "/assets/audio/creature/rush-scream-f.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 17083
+    },
+    "creature/rush-scream-f": {
+      "url": "/assets/audio/creature/rush-scream-f.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7245
+    },
     "creature/wood-creak.aac": {
       "url": "/assets/audio/creature/wood-creak.aac.m4a",
       "bundle": "audio",
@@ -180,6 +252,198 @@
       "kind": "audio",
       "bytes": 43894
     },
+    "foley/bite-body-chain-a.aac": {
+      "url": "/assets/audio/foley/bite-body-chain-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2600
+    },
+    "foley/bite-body-chain-a": {
+      "url": "/assets/audio/foley/bite-body-chain-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1445
+    },
+    "foley/bite-body-chain-b.aac": {
+      "url": "/assets/audio/foley/bite-body-chain-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2636
+    },
+    "foley/bite-body-chain-b": {
+      "url": "/assets/audio/foley/bite-body-chain-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1636
+    },
+    "foley/bite-body-chain-c.aac": {
+      "url": "/assets/audio/foley/bite-body-chain-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2609
+    },
+    "foley/bite-body-chain-c": {
+      "url": "/assets/audio/foley/bite-body-chain-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1622
+    },
+    "foley/bite-body-chain-d.aac": {
+      "url": "/assets/audio/foley/bite-body-chain-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2603
+    },
+    "foley/bite-body-chain-d": {
+      "url": "/assets/audio/foley/bite-body-chain-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1272
+    },
+    "foley/bite-body-heavy-a.aac": {
+      "url": "/assets/audio/foley/bite-body-heavy-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2765
+    },
+    "foley/bite-body-heavy-a": {
+      "url": "/assets/audio/foley/bite-body-heavy-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1557
+    },
+    "foley/bite-body-heavy-b.aac": {
+      "url": "/assets/audio/foley/bite-body-heavy-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2733
+    },
+    "foley/bite-body-heavy-b": {
+      "url": "/assets/audio/foley/bite-body-heavy-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1386
+    },
+    "foley/bite-body-heavy-c.aac": {
+      "url": "/assets/audio/foley/bite-body-heavy-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2762
+    },
+    "foley/bite-body-heavy-c": {
+      "url": "/assets/audio/foley/bite-body-heavy-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1377
+    },
+    "foley/bite-body-heavy-d.aac": {
+      "url": "/assets/audio/foley/bite-body-heavy-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2779
+    },
+    "foley/bite-body-heavy-d": {
+      "url": "/assets/audio/foley/bite-body-heavy-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1389
+    },
+    "foley/bite-body-kill-a.aac": {
+      "url": "/assets/audio/foley/bite-body-kill-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2914
+    },
+    "foley/bite-body-kill-a": {
+      "url": "/assets/audio/foley/bite-body-kill-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1691
+    },
+    "foley/bite-body-kill-b.aac": {
+      "url": "/assets/audio/foley/bite-body-kill-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2928
+    },
+    "foley/bite-body-kill-b": {
+      "url": "/assets/audio/foley/bite-body-kill-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1523
+    },
+    "foley/bite-body-kill-c.aac": {
+      "url": "/assets/audio/foley/bite-body-kill-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2947
+    },
+    "foley/bite-body-kill-c": {
+      "url": "/assets/audio/foley/bite-body-kill-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1498
+    },
+    "foley/bite-body-kill-d.aac": {
+      "url": "/assets/audio/foley/bite-body-kill-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2948
+    },
+    "foley/bite-body-kill-d": {
+      "url": "/assets/audio/foley/bite-body-kill-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1714
+    },
+    "foley/bite-body-light-a.aac": {
+      "url": "/assets/audio/foley/bite-body-light-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2596
+    },
+    "foley/bite-body-light-a": {
+      "url": "/assets/audio/foley/bite-body-light-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1576
+    },
+    "foley/bite-body-light-b.aac": {
+      "url": "/assets/audio/foley/bite-body-light-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2589
+    },
+    "foley/bite-body-light-b": {
+      "url": "/assets/audio/foley/bite-body-light-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1570
+    },
+    "foley/bite-body-light-c.aac": {
+      "url": "/assets/audio/foley/bite-body-light-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2588
+    },
+    "foley/bite-body-light-c": {
+      "url": "/assets/audio/foley/bite-body-light-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1251
+    },
+    "foley/bite-body-light-d.aac": {
+      "url": "/assets/audio/foley/bite-body-light-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2598
+    },
+    "foley/bite-body-light-d": {
+      "url": "/assets/audio/foley/bite-body-light-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1241
+    },
     "foley/blow-body.aac": {
       "url": "/assets/audio/foley/blow-body.aac.m4a",
       "bundle": "audio",
@@ -191,6 +455,18 @@
       "bundle": "audio",
       "kind": "audio",
       "bytes": 3872
+    },
+    "foley/body-falls.aac": {
+      "url": "/assets/audio/foley/body-falls.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1641
+    },
+    "foley/body-falls": {
+      "url": "/assets/audio/foley/body-falls.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 882
     },
     "foley/campfire-far.aac": {
       "url": "/assets/audio/foley/campfire-far.aac.m4a",
@@ -215,6 +491,390 @@
       "bundle": "audio",
       "kind": "audio",
       "bytes": 272215
+    },
+    "foley/claw-player-chain-a.aac": {
+      "url": "/assets/audio/foley/claw-player-chain-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2584
+    },
+    "foley/claw-player-chain-a": {
+      "url": "/assets/audio/foley/claw-player-chain-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1547
+    },
+    "foley/claw-player-chain-b.aac": {
+      "url": "/assets/audio/foley/claw-player-chain-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2577
+    },
+    "foley/claw-player-chain-b": {
+      "url": "/assets/audio/foley/claw-player-chain-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1647
+    },
+    "foley/claw-player-chain-c.aac": {
+      "url": "/assets/audio/foley/claw-player-chain-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2359
+    },
+    "foley/claw-player-chain-c": {
+      "url": "/assets/audio/foley/claw-player-chain-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1446
+    },
+    "foley/claw-player-chain-d.aac": {
+      "url": "/assets/audio/foley/claw-player-chain-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2572
+    },
+    "foley/claw-player-chain-d": {
+      "url": "/assets/audio/foley/claw-player-chain-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1540
+    },
+    "foley/claw-player-heavy-a.aac": {
+      "url": "/assets/audio/foley/claw-player-heavy-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2394
+    },
+    "foley/claw-player-heavy-a": {
+      "url": "/assets/audio/foley/claw-player-heavy-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1528
+    },
+    "foley/claw-player-heavy-b.aac": {
+      "url": "/assets/audio/foley/claw-player-heavy-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2490
+    },
+    "foley/claw-player-heavy-b": {
+      "url": "/assets/audio/foley/claw-player-heavy-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1671
+    },
+    "foley/claw-player-heavy-c.aac": {
+      "url": "/assets/audio/foley/claw-player-heavy-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2217
+    },
+    "foley/claw-player-heavy-c": {
+      "url": "/assets/audio/foley/claw-player-heavy-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1297
+    },
+    "foley/claw-player-heavy-d.aac": {
+      "url": "/assets/audio/foley/claw-player-heavy-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2753
+    },
+    "foley/claw-player-heavy-d": {
+      "url": "/assets/audio/foley/claw-player-heavy-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1602
+    },
+    "foley/claw-player-kill-a.aac": {
+      "url": "/assets/audio/foley/claw-player-kill-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2222
+    },
+    "foley/claw-player-kill-a": {
+      "url": "/assets/audio/foley/claw-player-kill-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1419
+    },
+    "foley/claw-player-kill-b.aac": {
+      "url": "/assets/audio/foley/claw-player-kill-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2253
+    },
+    "foley/claw-player-kill-b": {
+      "url": "/assets/audio/foley/claw-player-kill-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1333
+    },
+    "foley/claw-player-kill-c.aac": {
+      "url": "/assets/audio/foley/claw-player-kill-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2175
+    },
+    "foley/claw-player-kill-c": {
+      "url": "/assets/audio/foley/claw-player-kill-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1350
+    },
+    "foley/claw-player-kill-d.aac": {
+      "url": "/assets/audio/foley/claw-player-kill-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2229
+    },
+    "foley/claw-player-kill-d": {
+      "url": "/assets/audio/foley/claw-player-kill-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1351
+    },
+    "foley/claw-player-light-a.aac": {
+      "url": "/assets/audio/foley/claw-player-light-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2409
+    },
+    "foley/claw-player-light-a": {
+      "url": "/assets/audio/foley/claw-player-light-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1476
+    },
+    "foley/claw-player-light-b.aac": {
+      "url": "/assets/audio/foley/claw-player-light-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2500
+    },
+    "foley/claw-player-light-b": {
+      "url": "/assets/audio/foley/claw-player-light-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1550
+    },
+    "foley/claw-player-light-c.aac": {
+      "url": "/assets/audio/foley/claw-player-light-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2415
+    },
+    "foley/claw-player-light-c": {
+      "url": "/assets/audio/foley/claw-player-light-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1678
+    },
+    "foley/claw-player-light-d.aac": {
+      "url": "/assets/audio/foley/claw-player-light-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2234
+    },
+    "foley/claw-player-light-d": {
+      "url": "/assets/audio/foley/claw-player-light-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1309
+    },
+    "foley/fist-body-chain-a.aac": {
+      "url": "/assets/audio/foley/fist-body-chain-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2807
+    },
+    "foley/fist-body-chain-a": {
+      "url": "/assets/audio/foley/fist-body-chain-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1700
+    },
+    "foley/fist-body-chain-b.aac": {
+      "url": "/assets/audio/foley/fist-body-chain-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3097
+    },
+    "foley/fist-body-chain-b": {
+      "url": "/assets/audio/foley/fist-body-chain-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1644
+    },
+    "foley/fist-body-chain-c.aac": {
+      "url": "/assets/audio/foley/fist-body-chain-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3283
+    },
+    "foley/fist-body-chain-c": {
+      "url": "/assets/audio/foley/fist-body-chain-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2028
+    },
+    "foley/fist-body-chain-d.aac": {
+      "url": "/assets/audio/foley/fist-body-chain-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3101
+    },
+    "foley/fist-body-chain-d": {
+      "url": "/assets/audio/foley/fist-body-chain-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1645
+    },
+    "foley/fist-body-heavy-a.aac": {
+      "url": "/assets/audio/foley/fist-body-heavy-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3093
+    },
+    "foley/fist-body-heavy-a": {
+      "url": "/assets/audio/foley/fist-body-heavy-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1829
+    },
+    "foley/fist-body-heavy-b.aac": {
+      "url": "/assets/audio/foley/fist-body-heavy-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2924
+    },
+    "foley/fist-body-heavy-b": {
+      "url": "/assets/audio/foley/fist-body-heavy-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1665
+    },
+    "foley/fist-body-heavy-c.aac": {
+      "url": "/assets/audio/foley/fist-body-heavy-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2926
+    },
+    "foley/fist-body-heavy-c": {
+      "url": "/assets/audio/foley/fist-body-heavy-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1754
+    },
+    "foley/fist-body-heavy-d.aac": {
+      "url": "/assets/audio/foley/fist-body-heavy-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3289
+    },
+    "foley/fist-body-heavy-d": {
+      "url": "/assets/audio/foley/fist-body-heavy-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1778
+    },
+    "foley/fist-body-kill-a.aac": {
+      "url": "/assets/audio/foley/fist-body-kill-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2941
+    },
+    "foley/fist-body-kill-a": {
+      "url": "/assets/audio/foley/fist-body-kill-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1638
+    },
+    "foley/fist-body-kill-b.aac": {
+      "url": "/assets/audio/foley/fist-body-kill-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3084
+    },
+    "foley/fist-body-kill-b": {
+      "url": "/assets/audio/foley/fist-body-kill-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1685
+    },
+    "foley/fist-body-kill-c.aac": {
+      "url": "/assets/audio/foley/fist-body-kill-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2804
+    },
+    "foley/fist-body-kill-c": {
+      "url": "/assets/audio/foley/fist-body-kill-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1505
+    },
+    "foley/fist-body-kill-d.aac": {
+      "url": "/assets/audio/foley/fist-body-kill-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2795
+    },
+    "foley/fist-body-kill-d": {
+      "url": "/assets/audio/foley/fist-body-kill-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1906
+    },
+    "foley/fist-body-light-a.aac": {
+      "url": "/assets/audio/foley/fist-body-light-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3110
+    },
+    "foley/fist-body-light-a": {
+      "url": "/assets/audio/foley/fist-body-light-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1862
+    },
+    "foley/fist-body-light-b.aac": {
+      "url": "/assets/audio/foley/fist-body-light-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3004
+    },
+    "foley/fist-body-light-b": {
+      "url": "/assets/audio/foley/fist-body-light-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1755
+    },
+    "foley/fist-body-light-c.aac": {
+      "url": "/assets/audio/foley/fist-body-light-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3061
+    },
+    "foley/fist-body-light-c": {
+      "url": "/assets/audio/foley/fist-body-light-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1605
+    },
+    "foley/fist-body-light-d.aac": {
+      "url": "/assets/audio/foley/fist-body-light-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2915
+    },
+    "foley/fist-body-light-d": {
+      "url": "/assets/audio/foley/fist-body-light-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1526
     },
     "foley/flashlight-click.aac": {
       "url": "/assets/audio/foley/flashlight-click.aac.m4a",
@@ -263,6 +923,966 @@
       "bundle": "audio",
       "kind": "audio",
       "bytes": 45434
+    },
+    "foley/guard-wood-chain-a.aac": {
+      "url": "/assets/audio/foley/guard-wood-chain-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2164
+    },
+    "foley/guard-wood-chain-a": {
+      "url": "/assets/audio/foley/guard-wood-chain-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 939
+    },
+    "foley/guard-wood-chain-b.aac": {
+      "url": "/assets/audio/foley/guard-wood-chain-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2216
+    },
+    "foley/guard-wood-chain-b": {
+      "url": "/assets/audio/foley/guard-wood-chain-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 993
+    },
+    "foley/guard-wood-chain-c.aac": {
+      "url": "/assets/audio/foley/guard-wood-chain-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2260
+    },
+    "foley/guard-wood-chain-c": {
+      "url": "/assets/audio/foley/guard-wood-chain-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1021
+    },
+    "foley/guard-wood-chain-d.aac": {
+      "url": "/assets/audio/foley/guard-wood-chain-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2253
+    },
+    "foley/guard-wood-chain-d": {
+      "url": "/assets/audio/foley/guard-wood-chain-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1021
+    },
+    "foley/guard-wood-heavy-a.aac": {
+      "url": "/assets/audio/foley/guard-wood-heavy-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2376
+    },
+    "foley/guard-wood-heavy-a": {
+      "url": "/assets/audio/foley/guard-wood-heavy-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1066
+    },
+    "foley/guard-wood-heavy-b.aac": {
+      "url": "/assets/audio/foley/guard-wood-heavy-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2289
+    },
+    "foley/guard-wood-heavy-b": {
+      "url": "/assets/audio/foley/guard-wood-heavy-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1091
+    },
+    "foley/guard-wood-heavy-c.aac": {
+      "url": "/assets/audio/foley/guard-wood-heavy-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2252
+    },
+    "foley/guard-wood-heavy-c": {
+      "url": "/assets/audio/foley/guard-wood-heavy-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1081
+    },
+    "foley/guard-wood-heavy-d.aac": {
+      "url": "/assets/audio/foley/guard-wood-heavy-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2278
+    },
+    "foley/guard-wood-heavy-d": {
+      "url": "/assets/audio/foley/guard-wood-heavy-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1084
+    },
+    "foley/guard-wood-kill-a.aac": {
+      "url": "/assets/audio/foley/guard-wood-kill-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2468
+    },
+    "foley/guard-wood-kill-a": {
+      "url": "/assets/audio/foley/guard-wood-kill-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1172
+    },
+    "foley/guard-wood-kill-b.aac": {
+      "url": "/assets/audio/foley/guard-wood-kill-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2454
+    },
+    "foley/guard-wood-kill-b": {
+      "url": "/assets/audio/foley/guard-wood-kill-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1173
+    },
+    "foley/guard-wood-kill-c.aac": {
+      "url": "/assets/audio/foley/guard-wood-kill-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2476
+    },
+    "foley/guard-wood-kill-c": {
+      "url": "/assets/audio/foley/guard-wood-kill-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1202
+    },
+    "foley/guard-wood-kill-d.aac": {
+      "url": "/assets/audio/foley/guard-wood-kill-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2461
+    },
+    "foley/guard-wood-kill-d": {
+      "url": "/assets/audio/foley/guard-wood-kill-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1220
+    },
+    "foley/guard-wood-light-a.aac": {
+      "url": "/assets/audio/foley/guard-wood-light-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2117
+    },
+    "foley/guard-wood-light-a": {
+      "url": "/assets/audio/foley/guard-wood-light-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 926
+    },
+    "foley/guard-wood-light-b.aac": {
+      "url": "/assets/audio/foley/guard-wood-light-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2133
+    },
+    "foley/guard-wood-light-b": {
+      "url": "/assets/audio/foley/guard-wood-light-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 933
+    },
+    "foley/guard-wood-light-c.aac": {
+      "url": "/assets/audio/foley/guard-wood-light-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2069
+    },
+    "foley/guard-wood-light-c": {
+      "url": "/assets/audio/foley/guard-wood-light-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 947
+    },
+    "foley/guard-wood-light-d.aac": {
+      "url": "/assets/audio/foley/guard-wood-light-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2103
+    },
+    "foley/guard-wood-light-d": {
+      "url": "/assets/audio/foley/guard-wood-light-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 921
+    },
+    "foley/maul-body-chain-a.aac": {
+      "url": "/assets/audio/foley/maul-body-chain-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3816
+    },
+    "foley/maul-body-chain-a": {
+      "url": "/assets/audio/foley/maul-body-chain-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2207
+    },
+    "foley/maul-body-chain-b.aac": {
+      "url": "/assets/audio/foley/maul-body-chain-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4138
+    },
+    "foley/maul-body-chain-b": {
+      "url": "/assets/audio/foley/maul-body-chain-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2210
+    },
+    "foley/maul-body-chain-c.aac": {
+      "url": "/assets/audio/foley/maul-body-chain-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4126
+    },
+    "foley/maul-body-chain-c": {
+      "url": "/assets/audio/foley/maul-body-chain-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2212
+    },
+    "foley/maul-body-chain-d.aac": {
+      "url": "/assets/audio/foley/maul-body-chain-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3469
+    },
+    "foley/maul-body-chain-d": {
+      "url": "/assets/audio/foley/maul-body-chain-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2009
+    },
+    "foley/maul-body-heavy-a.aac": {
+      "url": "/assets/audio/foley/maul-body-heavy-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3633
+    },
+    "foley/maul-body-heavy-a": {
+      "url": "/assets/audio/foley/maul-body-heavy-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2198
+    },
+    "foley/maul-body-heavy-b.aac": {
+      "url": "/assets/audio/foley/maul-body-heavy-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3632
+    },
+    "foley/maul-body-heavy-b": {
+      "url": "/assets/audio/foley/maul-body-heavy-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2283
+    },
+    "foley/maul-body-heavy-c.aac": {
+      "url": "/assets/audio/foley/maul-body-heavy-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4356
+    },
+    "foley/maul-body-heavy-c": {
+      "url": "/assets/audio/foley/maul-body-heavy-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2456
+    },
+    "foley/maul-body-heavy-d.aac": {
+      "url": "/assets/audio/foley/maul-body-heavy-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4134
+    },
+    "foley/maul-body-heavy-d": {
+      "url": "/assets/audio/foley/maul-body-heavy-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2284
+    },
+    "foley/maul-body-kill-a.aac": {
+      "url": "/assets/audio/foley/maul-body-kill-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 5010
+    },
+    "foley/maul-body-kill-a": {
+      "url": "/assets/audio/foley/maul-body-kill-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2792
+    },
+    "foley/maul-body-kill-b.aac": {
+      "url": "/assets/audio/foley/maul-body-kill-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4984
+    },
+    "foley/maul-body-kill-b": {
+      "url": "/assets/audio/foley/maul-body-kill-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2872
+    },
+    "foley/maul-body-kill-c.aac": {
+      "url": "/assets/audio/foley/maul-body-kill-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4673
+    },
+    "foley/maul-body-kill-c": {
+      "url": "/assets/audio/foley/maul-body-kill-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2703
+    },
+    "foley/maul-body-kill-d.aac": {
+      "url": "/assets/audio/foley/maul-body-kill-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 5427
+    },
+    "foley/maul-body-kill-d": {
+      "url": "/assets/audio/foley/maul-body-kill-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3254
+    },
+    "foley/maul-body-light-a.aac": {
+      "url": "/assets/audio/foley/maul-body-light-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3619
+    },
+    "foley/maul-body-light-a": {
+      "url": "/assets/audio/foley/maul-body-light-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2142
+    },
+    "foley/maul-body-light-b.aac": {
+      "url": "/assets/audio/foley/maul-body-light-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3353
+    },
+    "foley/maul-body-light-b": {
+      "url": "/assets/audio/foley/maul-body-light-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1956
+    },
+    "foley/maul-body-light-c.aac": {
+      "url": "/assets/audio/foley/maul-body-light-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3279
+    },
+    "foley/maul-body-light-c": {
+      "url": "/assets/audio/foley/maul-body-light-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1935
+    },
+    "foley/maul-body-light-d.aac": {
+      "url": "/assets/audio/foley/maul-body-light-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3350
+    },
+    "foley/maul-body-light-d": {
+      "url": "/assets/audio/foley/maul-body-light-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1961
+    },
+    "foley/rock-body-chain-a.aac": {
+      "url": "/assets/audio/foley/rock-body-chain-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2921
+    },
+    "foley/rock-body-chain-a": {
+      "url": "/assets/audio/foley/rock-body-chain-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1535
+    },
+    "foley/rock-body-chain-b.aac": {
+      "url": "/assets/audio/foley/rock-body-chain-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2937
+    },
+    "foley/rock-body-chain-b": {
+      "url": "/assets/audio/foley/rock-body-chain-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1544
+    },
+    "foley/rock-body-chain-c.aac": {
+      "url": "/assets/audio/foley/rock-body-chain-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2858
+    },
+    "foley/rock-body-chain-c": {
+      "url": "/assets/audio/foley/rock-body-chain-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1516
+    },
+    "foley/rock-body-chain-d.aac": {
+      "url": "/assets/audio/foley/rock-body-chain-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3130
+    },
+    "foley/rock-body-chain-d": {
+      "url": "/assets/audio/foley/rock-body-chain-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1750
+    },
+    "foley/rock-body-heavy-a.aac": {
+      "url": "/assets/audio/foley/rock-body-heavy-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2951
+    },
+    "foley/rock-body-heavy-a": {
+      "url": "/assets/audio/foley/rock-body-heavy-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1904
+    },
+    "foley/rock-body-heavy-b.aac": {
+      "url": "/assets/audio/foley/rock-body-heavy-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3283
+    },
+    "foley/rock-body-heavy-b": {
+      "url": "/assets/audio/foley/rock-body-heavy-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1865
+    },
+    "foley/rock-body-heavy-c.aac": {
+      "url": "/assets/audio/foley/rock-body-heavy-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2884
+    },
+    "foley/rock-body-heavy-c": {
+      "url": "/assets/audio/foley/rock-body-heavy-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1540
+    },
+    "foley/rock-body-heavy-d.aac": {
+      "url": "/assets/audio/foley/rock-body-heavy-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2599
+    },
+    "foley/rock-body-heavy-d": {
+      "url": "/assets/audio/foley/rock-body-heavy-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1400
+    },
+    "foley/rock-body-kill-a.aac": {
+      "url": "/assets/audio/foley/rock-body-kill-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2488
+    },
+    "foley/rock-body-kill-a": {
+      "url": "/assets/audio/foley/rock-body-kill-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1638
+    },
+    "foley/rock-body-kill-b.aac": {
+      "url": "/assets/audio/foley/rock-body-kill-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2554
+    },
+    "foley/rock-body-kill-b": {
+      "url": "/assets/audio/foley/rock-body-kill-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1625
+    },
+    "foley/rock-body-kill-c.aac": {
+      "url": "/assets/audio/foley/rock-body-kill-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2483
+    },
+    "foley/rock-body-kill-c": {
+      "url": "/assets/audio/foley/rock-body-kill-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1716
+    },
+    "foley/rock-body-kill-d.aac": {
+      "url": "/assets/audio/foley/rock-body-kill-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2577
+    },
+    "foley/rock-body-kill-d": {
+      "url": "/assets/audio/foley/rock-body-kill-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1621
+    },
+    "foley/rock-body-light-a.aac": {
+      "url": "/assets/audio/foley/rock-body-light-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3248
+    },
+    "foley/rock-body-light-a": {
+      "url": "/assets/audio/foley/rock-body-light-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1712
+    },
+    "foley/rock-body-light-b.aac": {
+      "url": "/assets/audio/foley/rock-body-light-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3227
+    },
+    "foley/rock-body-light-b": {
+      "url": "/assets/audio/foley/rock-body-light-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1725
+    },
+    "foley/rock-body-light-c.aac": {
+      "url": "/assets/audio/foley/rock-body-light-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2951
+    },
+    "foley/rock-body-light-c": {
+      "url": "/assets/audio/foley/rock-body-light-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1592
+    },
+    "foley/rock-body-light-d.aac": {
+      "url": "/assets/audio/foley/rock-body-light-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3152
+    },
+    "foley/rock-body-light-d": {
+      "url": "/assets/audio/foley/rock-body-light-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1692
+    },
+    "foley/stick-body-chain-a.aac": {
+      "url": "/assets/audio/foley/stick-body-chain-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2763
+    },
+    "foley/stick-body-chain-a": {
+      "url": "/assets/audio/foley/stick-body-chain-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1705
+    },
+    "foley/stick-body-chain-b.aac": {
+      "url": "/assets/audio/foley/stick-body-chain-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2881
+    },
+    "foley/stick-body-chain-b": {
+      "url": "/assets/audio/foley/stick-body-chain-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1714
+    },
+    "foley/stick-body-chain-c.aac": {
+      "url": "/assets/audio/foley/stick-body-chain-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3092
+    },
+    "foley/stick-body-chain-c": {
+      "url": "/assets/audio/foley/stick-body-chain-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1731
+    },
+    "foley/stick-body-chain-d.aac": {
+      "url": "/assets/audio/foley/stick-body-chain-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3102
+    },
+    "foley/stick-body-chain-d": {
+      "url": "/assets/audio/foley/stick-body-chain-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1779
+    },
+    "foley/stick-body-heavy-a.aac": {
+      "url": "/assets/audio/foley/stick-body-heavy-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4272
+    },
+    "foley/stick-body-heavy-a": {
+      "url": "/assets/audio/foley/stick-body-heavy-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2826
+    },
+    "foley/stick-body-heavy-b.aac": {
+      "url": "/assets/audio/foley/stick-body-heavy-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4691
+    },
+    "foley/stick-body-heavy-b": {
+      "url": "/assets/audio/foley/stick-body-heavy-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2746
+    },
+    "foley/stick-body-heavy-c.aac": {
+      "url": "/assets/audio/foley/stick-body-heavy-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4145
+    },
+    "foley/stick-body-heavy-c": {
+      "url": "/assets/audio/foley/stick-body-heavy-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2265
+    },
+    "foley/stick-body-heavy-d.aac": {
+      "url": "/assets/audio/foley/stick-body-heavy-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4759
+    },
+    "foley/stick-body-heavy-d": {
+      "url": "/assets/audio/foley/stick-body-heavy-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2619
+    },
+    "foley/stick-body-kill-a.aac": {
+      "url": "/assets/audio/foley/stick-body-kill-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4571
+    },
+    "foley/stick-body-kill-a": {
+      "url": "/assets/audio/foley/stick-body-kill-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2998
+    },
+    "foley/stick-body-kill-b.aac": {
+      "url": "/assets/audio/foley/stick-body-kill-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4553
+    },
+    "foley/stick-body-kill-b": {
+      "url": "/assets/audio/foley/stick-body-kill-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2654
+    },
+    "foley/stick-body-kill-c.aac": {
+      "url": "/assets/audio/foley/stick-body-kill-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3813
+    },
+    "foley/stick-body-kill-c": {
+      "url": "/assets/audio/foley/stick-body-kill-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2338
+    },
+    "foley/stick-body-kill-d.aac": {
+      "url": "/assets/audio/foley/stick-body-kill-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3642
+    },
+    "foley/stick-body-kill-d": {
+      "url": "/assets/audio/foley/stick-body-kill-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2213
+    },
+    "foley/stick-body-light-a.aac": {
+      "url": "/assets/audio/foley/stick-body-light-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1725
+    },
+    "foley/stick-body-light-a": {
+      "url": "/assets/audio/foley/stick-body-light-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1103
+    },
+    "foley/stick-body-light-b.aac": {
+      "url": "/assets/audio/foley/stick-body-light-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2405
+    },
+    "foley/stick-body-light-b": {
+      "url": "/assets/audio/foley/stick-body-light-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1478
+    },
+    "foley/stick-body-light-c.aac": {
+      "url": "/assets/audio/foley/stick-body-light-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2892
+    },
+    "foley/stick-body-light-c": {
+      "url": "/assets/audio/foley/stick-body-light-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1594
+    },
+    "foley/stick-body-light-d.aac": {
+      "url": "/assets/audio/foley/stick-body-light-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3082
+    },
+    "foley/stick-body-light-d": {
+      "url": "/assets/audio/foley/stick-body-light-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1940
+    },
+    "foley/stick-wood-chain-a.aac": {
+      "url": "/assets/audio/foley/stick-wood-chain-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2878
+    },
+    "foley/stick-wood-chain-a": {
+      "url": "/assets/audio/foley/stick-wood-chain-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1700
+    },
+    "foley/stick-wood-chain-b.aac": {
+      "url": "/assets/audio/foley/stick-wood-chain-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2856
+    },
+    "foley/stick-wood-chain-b": {
+      "url": "/assets/audio/foley/stick-wood-chain-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1460
+    },
+    "foley/stick-wood-chain-c.aac": {
+      "url": "/assets/audio/foley/stick-wood-chain-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2831
+    },
+    "foley/stick-wood-chain-c": {
+      "url": "/assets/audio/foley/stick-wood-chain-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1424
+    },
+    "foley/stick-wood-chain-d.aac": {
+      "url": "/assets/audio/foley/stick-wood-chain-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2770
+    },
+    "foley/stick-wood-chain-d": {
+      "url": "/assets/audio/foley/stick-wood-chain-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1433
+    },
+    "foley/stick-wood-heavy-a.aac": {
+      "url": "/assets/audio/foley/stick-wood-heavy-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2994
+    },
+    "foley/stick-wood-heavy-a": {
+      "url": "/assets/audio/foley/stick-wood-heavy-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1593
+    },
+    "foley/stick-wood-heavy-b.aac": {
+      "url": "/assets/audio/foley/stick-wood-heavy-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2977
+    },
+    "foley/stick-wood-heavy-b": {
+      "url": "/assets/audio/foley/stick-wood-heavy-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1513
+    },
+    "foley/stick-wood-heavy-c.aac": {
+      "url": "/assets/audio/foley/stick-wood-heavy-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2974
+    },
+    "foley/stick-wood-heavy-c": {
+      "url": "/assets/audio/foley/stick-wood-heavy-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1567
+    },
+    "foley/stick-wood-heavy-d.aac": {
+      "url": "/assets/audio/foley/stick-wood-heavy-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2994
+    },
+    "foley/stick-wood-heavy-d": {
+      "url": "/assets/audio/foley/stick-wood-heavy-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1547
+    },
+    "foley/stick-wood-kill-a.aac": {
+      "url": "/assets/audio/foley/stick-wood-kill-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3215
+    },
+    "foley/stick-wood-kill-a": {
+      "url": "/assets/audio/foley/stick-wood-kill-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1727
+    },
+    "foley/stick-wood-kill-b.aac": {
+      "url": "/assets/audio/foley/stick-wood-kill-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3350
+    },
+    "foley/stick-wood-kill-b": {
+      "url": "/assets/audio/foley/stick-wood-kill-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1843
+    },
+    "foley/stick-wood-kill-c.aac": {
+      "url": "/assets/audio/foley/stick-wood-kill-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3303
+    },
+    "foley/stick-wood-kill-c": {
+      "url": "/assets/audio/foley/stick-wood-kill-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1779
+    },
+    "foley/stick-wood-kill-d.aac": {
+      "url": "/assets/audio/foley/stick-wood-kill-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3300
+    },
+    "foley/stick-wood-kill-d": {
+      "url": "/assets/audio/foley/stick-wood-kill-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1769
+    },
+    "foley/stick-wood-light-a.aac": {
+      "url": "/assets/audio/foley/stick-wood-light-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2678
+    },
+    "foley/stick-wood-light-a": {
+      "url": "/assets/audio/foley/stick-wood-light-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1704
+    },
+    "foley/stick-wood-light-b.aac": {
+      "url": "/assets/audio/foley/stick-wood-light-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2633
+    },
+    "foley/stick-wood-light-b": {
+      "url": "/assets/audio/foley/stick-wood-light-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1325
+    },
+    "foley/stick-wood-light-c.aac": {
+      "url": "/assets/audio/foley/stick-wood-light-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2598
+    },
+    "foley/stick-wood-light-c": {
+      "url": "/assets/audio/foley/stick-wood-light-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1191
+    },
+    "foley/stick-wood-light-d.aac": {
+      "url": "/assets/audio/foley/stick-wood-light-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2674
+    },
+    "foley/stick-wood-light-d": {
+      "url": "/assets/audio/foley/stick-wood-light-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1287
     },
     "foley/weapon-whoosh-a.aac": {
       "url": "/assets/audio/foley/weapon-whoosh-a.aac.m4a",
@@ -811,14 +2431,124 @@
       "creature/hollowman-growl-distant",
       "creature/rattle.aac",
       "creature/rattle",
+      "creature/rush-scream-a.aac",
+      "creature/rush-scream-a",
+      "creature/rush-scream-b.aac",
+      "creature/rush-scream-b",
+      "creature/rush-scream-c.aac",
+      "creature/rush-scream-c",
+      "creature/rush-scream-d.aac",
+      "creature/rush-scream-d",
+      "creature/rush-scream-e.aac",
+      "creature/rush-scream-e",
+      "creature/rush-scream-f.aac",
+      "creature/rush-scream-f",
       "creature/wood-creak.aac",
       "creature/wood-creak",
+      "foley/bite-body-chain-a.aac",
+      "foley/bite-body-chain-a",
+      "foley/bite-body-chain-b.aac",
+      "foley/bite-body-chain-b",
+      "foley/bite-body-chain-c.aac",
+      "foley/bite-body-chain-c",
+      "foley/bite-body-chain-d.aac",
+      "foley/bite-body-chain-d",
+      "foley/bite-body-heavy-a.aac",
+      "foley/bite-body-heavy-a",
+      "foley/bite-body-heavy-b.aac",
+      "foley/bite-body-heavy-b",
+      "foley/bite-body-heavy-c.aac",
+      "foley/bite-body-heavy-c",
+      "foley/bite-body-heavy-d.aac",
+      "foley/bite-body-heavy-d",
+      "foley/bite-body-kill-a.aac",
+      "foley/bite-body-kill-a",
+      "foley/bite-body-kill-b.aac",
+      "foley/bite-body-kill-b",
+      "foley/bite-body-kill-c.aac",
+      "foley/bite-body-kill-c",
+      "foley/bite-body-kill-d.aac",
+      "foley/bite-body-kill-d",
+      "foley/bite-body-light-a.aac",
+      "foley/bite-body-light-a",
+      "foley/bite-body-light-b.aac",
+      "foley/bite-body-light-b",
+      "foley/bite-body-light-c.aac",
+      "foley/bite-body-light-c",
+      "foley/bite-body-light-d.aac",
+      "foley/bite-body-light-d",
       "foley/blow-body.aac",
       "foley/blow-body",
+      "foley/body-falls.aac",
+      "foley/body-falls",
       "foley/campfire-far.aac",
       "foley/campfire-far",
       "foley/campfire-near.aac",
       "foley/campfire-near",
+      "foley/claw-player-chain-a.aac",
+      "foley/claw-player-chain-a",
+      "foley/claw-player-chain-b.aac",
+      "foley/claw-player-chain-b",
+      "foley/claw-player-chain-c.aac",
+      "foley/claw-player-chain-c",
+      "foley/claw-player-chain-d.aac",
+      "foley/claw-player-chain-d",
+      "foley/claw-player-heavy-a.aac",
+      "foley/claw-player-heavy-a",
+      "foley/claw-player-heavy-b.aac",
+      "foley/claw-player-heavy-b",
+      "foley/claw-player-heavy-c.aac",
+      "foley/claw-player-heavy-c",
+      "foley/claw-player-heavy-d.aac",
+      "foley/claw-player-heavy-d",
+      "foley/claw-player-kill-a.aac",
+      "foley/claw-player-kill-a",
+      "foley/claw-player-kill-b.aac",
+      "foley/claw-player-kill-b",
+      "foley/claw-player-kill-c.aac",
+      "foley/claw-player-kill-c",
+      "foley/claw-player-kill-d.aac",
+      "foley/claw-player-kill-d",
+      "foley/claw-player-light-a.aac",
+      "foley/claw-player-light-a",
+      "foley/claw-player-light-b.aac",
+      "foley/claw-player-light-b",
+      "foley/claw-player-light-c.aac",
+      "foley/claw-player-light-c",
+      "foley/claw-player-light-d.aac",
+      "foley/claw-player-light-d",
+      "foley/fist-body-chain-a.aac",
+      "foley/fist-body-chain-a",
+      "foley/fist-body-chain-b.aac",
+      "foley/fist-body-chain-b",
+      "foley/fist-body-chain-c.aac",
+      "foley/fist-body-chain-c",
+      "foley/fist-body-chain-d.aac",
+      "foley/fist-body-chain-d",
+      "foley/fist-body-heavy-a.aac",
+      "foley/fist-body-heavy-a",
+      "foley/fist-body-heavy-b.aac",
+      "foley/fist-body-heavy-b",
+      "foley/fist-body-heavy-c.aac",
+      "foley/fist-body-heavy-c",
+      "foley/fist-body-heavy-d.aac",
+      "foley/fist-body-heavy-d",
+      "foley/fist-body-kill-a.aac",
+      "foley/fist-body-kill-a",
+      "foley/fist-body-kill-b.aac",
+      "foley/fist-body-kill-b",
+      "foley/fist-body-kill-c.aac",
+      "foley/fist-body-kill-c",
+      "foley/fist-body-kill-d.aac",
+      "foley/fist-body-kill-d",
+      "foley/fist-body-light-a.aac",
+      "foley/fist-body-light-a",
+      "foley/fist-body-light-b.aac",
+      "foley/fist-body-light-b",
+      "foley/fist-body-light-c.aac",
+      "foley/fist-body-light-c",
+      "foley/fist-body-light-d.aac",
+      "foley/fist-body-light-d",
       "foley/flashlight-click.aac",
       "foley/flashlight-click",
       "foley/footsteps-dirt.aac",
@@ -827,6 +2557,166 @@
       "foley/footsteps-leaves",
       "foley/footsteps-wood.aac",
       "foley/footsteps-wood",
+      "foley/guard-wood-chain-a.aac",
+      "foley/guard-wood-chain-a",
+      "foley/guard-wood-chain-b.aac",
+      "foley/guard-wood-chain-b",
+      "foley/guard-wood-chain-c.aac",
+      "foley/guard-wood-chain-c",
+      "foley/guard-wood-chain-d.aac",
+      "foley/guard-wood-chain-d",
+      "foley/guard-wood-heavy-a.aac",
+      "foley/guard-wood-heavy-a",
+      "foley/guard-wood-heavy-b.aac",
+      "foley/guard-wood-heavy-b",
+      "foley/guard-wood-heavy-c.aac",
+      "foley/guard-wood-heavy-c",
+      "foley/guard-wood-heavy-d.aac",
+      "foley/guard-wood-heavy-d",
+      "foley/guard-wood-kill-a.aac",
+      "foley/guard-wood-kill-a",
+      "foley/guard-wood-kill-b.aac",
+      "foley/guard-wood-kill-b",
+      "foley/guard-wood-kill-c.aac",
+      "foley/guard-wood-kill-c",
+      "foley/guard-wood-kill-d.aac",
+      "foley/guard-wood-kill-d",
+      "foley/guard-wood-light-a.aac",
+      "foley/guard-wood-light-a",
+      "foley/guard-wood-light-b.aac",
+      "foley/guard-wood-light-b",
+      "foley/guard-wood-light-c.aac",
+      "foley/guard-wood-light-c",
+      "foley/guard-wood-light-d.aac",
+      "foley/guard-wood-light-d",
+      "foley/maul-body-chain-a.aac",
+      "foley/maul-body-chain-a",
+      "foley/maul-body-chain-b.aac",
+      "foley/maul-body-chain-b",
+      "foley/maul-body-chain-c.aac",
+      "foley/maul-body-chain-c",
+      "foley/maul-body-chain-d.aac",
+      "foley/maul-body-chain-d",
+      "foley/maul-body-heavy-a.aac",
+      "foley/maul-body-heavy-a",
+      "foley/maul-body-heavy-b.aac",
+      "foley/maul-body-heavy-b",
+      "foley/maul-body-heavy-c.aac",
+      "foley/maul-body-heavy-c",
+      "foley/maul-body-heavy-d.aac",
+      "foley/maul-body-heavy-d",
+      "foley/maul-body-kill-a.aac",
+      "foley/maul-body-kill-a",
+      "foley/maul-body-kill-b.aac",
+      "foley/maul-body-kill-b",
+      "foley/maul-body-kill-c.aac",
+      "foley/maul-body-kill-c",
+      "foley/maul-body-kill-d.aac",
+      "foley/maul-body-kill-d",
+      "foley/maul-body-light-a.aac",
+      "foley/maul-body-light-a",
+      "foley/maul-body-light-b.aac",
+      "foley/maul-body-light-b",
+      "foley/maul-body-light-c.aac",
+      "foley/maul-body-light-c",
+      "foley/maul-body-light-d.aac",
+      "foley/maul-body-light-d",
+      "foley/rock-body-chain-a.aac",
+      "foley/rock-body-chain-a",
+      "foley/rock-body-chain-b.aac",
+      "foley/rock-body-chain-b",
+      "foley/rock-body-chain-c.aac",
+      "foley/rock-body-chain-c",
+      "foley/rock-body-chain-d.aac",
+      "foley/rock-body-chain-d",
+      "foley/rock-body-heavy-a.aac",
+      "foley/rock-body-heavy-a",
+      "foley/rock-body-heavy-b.aac",
+      "foley/rock-body-heavy-b",
+      "foley/rock-body-heavy-c.aac",
+      "foley/rock-body-heavy-c",
+      "foley/rock-body-heavy-d.aac",
+      "foley/rock-body-heavy-d",
+      "foley/rock-body-kill-a.aac",
+      "foley/rock-body-kill-a",
+      "foley/rock-body-kill-b.aac",
+      "foley/rock-body-kill-b",
+      "foley/rock-body-kill-c.aac",
+      "foley/rock-body-kill-c",
+      "foley/rock-body-kill-d.aac",
+      "foley/rock-body-kill-d",
+      "foley/rock-body-light-a.aac",
+      "foley/rock-body-light-a",
+      "foley/rock-body-light-b.aac",
+      "foley/rock-body-light-b",
+      "foley/rock-body-light-c.aac",
+      "foley/rock-body-light-c",
+      "foley/rock-body-light-d.aac",
+      "foley/rock-body-light-d",
+      "foley/stick-body-chain-a.aac",
+      "foley/stick-body-chain-a",
+      "foley/stick-body-chain-b.aac",
+      "foley/stick-body-chain-b",
+      "foley/stick-body-chain-c.aac",
+      "foley/stick-body-chain-c",
+      "foley/stick-body-chain-d.aac",
+      "foley/stick-body-chain-d",
+      "foley/stick-body-heavy-a.aac",
+      "foley/stick-body-heavy-a",
+      "foley/stick-body-heavy-b.aac",
+      "foley/stick-body-heavy-b",
+      "foley/stick-body-heavy-c.aac",
+      "foley/stick-body-heavy-c",
+      "foley/stick-body-heavy-d.aac",
+      "foley/stick-body-heavy-d",
+      "foley/stick-body-kill-a.aac",
+      "foley/stick-body-kill-a",
+      "foley/stick-body-kill-b.aac",
+      "foley/stick-body-kill-b",
+      "foley/stick-body-kill-c.aac",
+      "foley/stick-body-kill-c",
+      "foley/stick-body-kill-d.aac",
+      "foley/stick-body-kill-d",
+      "foley/stick-body-light-a.aac",
+      "foley/stick-body-light-a",
+      "foley/stick-body-light-b.aac",
+      "foley/stick-body-light-b",
+      "foley/stick-body-light-c.aac",
+      "foley/stick-body-light-c",
+      "foley/stick-body-light-d.aac",
+      "foley/stick-body-light-d",
+      "foley/stick-wood-chain-a.aac",
+      "foley/stick-wood-chain-a",
+      "foley/stick-wood-chain-b.aac",
+      "foley/stick-wood-chain-b",
+      "foley/stick-wood-chain-c.aac",
+      "foley/stick-wood-chain-c",
+      "foley/stick-wood-chain-d.aac",
+      "foley/stick-wood-chain-d",
+      "foley/stick-wood-heavy-a.aac",
+      "foley/stick-wood-heavy-a",
+      "foley/stick-wood-heavy-b.aac",
+      "foley/stick-wood-heavy-b",
+      "foley/stick-wood-heavy-c.aac",
+      "foley/stick-wood-heavy-c",
+      "foley/stick-wood-heavy-d.aac",
+      "foley/stick-wood-heavy-d",
+      "foley/stick-wood-kill-a.aac",
+      "foley/stick-wood-kill-a",
+      "foley/stick-wood-kill-b.aac",
+      "foley/stick-wood-kill-b",
+      "foley/stick-wood-kill-c.aac",
+      "foley/stick-wood-kill-c",
+      "foley/stick-wood-kill-d.aac",
+      "foley/stick-wood-kill-d",
+      "foley/stick-wood-light-a.aac",
+      "foley/stick-wood-light-a",
+      "foley/stick-wood-light-b.aac",
+      "foley/stick-wood-light-b",
+      "foley/stick-wood-light-c.aac",
+      "foley/stick-wood-light-c",
+      "foley/stick-wood-light-d.aac",
+      "foley/stick-wood-light-d",
       "foley/weapon-whoosh-a.aac",
       "foley/weapon-whoosh-a",
       "foley/weapon-whoosh-b.aac",

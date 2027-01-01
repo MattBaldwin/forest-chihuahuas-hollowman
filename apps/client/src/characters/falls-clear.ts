@@ -146,7 +146,7 @@ export class FallsClear {
       if (!trunk || trunk === this.own) continue;
       trunk.hips.getWorldPosition(them);
       const d = Math.hypot(from.x - them.x, from.z - them.z);
-      if (d >= nearest || d < 1e-3) continue;
+      if (!(d < nearest) || d < 1e-3) continue;
       nearest = d;
       this.out.set((from.x - them.x) / d, 0, (from.z - them.z) / d);
     }

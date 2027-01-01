@@ -15,7 +15,7 @@
  */
 import { DEFAULT_COMBAT } from '@fch/sim';
 import { PLAYER_HEIGHT } from './swing-aim';
-import type { CombatFeedbackDef } from '@fch/content';
+import { blowSound, type CombatFeedbackDef } from '@fch/content';
 import type { EntityId, HitLocation, SimEvent } from '@fch/protocol';
 import {
   AdditiveBlending,
@@ -60,7 +60,8 @@ import { ParticlePool } from './particles';
 import type { Footprint } from '../engine/contact-shadows';
 import { FlyingPiece } from './flying-piece';
 import { buildSeveredPiece, findBone } from './severed-parts';
-import type { Announced } from './swing-for';
+import type { Blows } from './fighters';
+import type { Announced, BlowKind } from './swing-for';
 import { sampleTrail, SwingTrail, trailMaterial } from './swing-trail';
 
 /** A fighter's gore rules and colours (from its policy or profile). */
@@ -82,6 +83,8 @@ export interface PresentedFighter {
   readonly rig: CharacterRig | null;
   readonly gore: FighterGore;
   readonly healthMax: number;
+  /** How blows with and on it sound (#487); absent: as on a creature of flesh. */
+  readonly blows?: Blows;
   /** The authority shows it down (`DEFEATED`); when it is up again its treatment is undone. */
   readonly defeated: boolean;
   /**
@@ -101,6 +104,8 @@ export interface CombatPresenterOptions {
   fighter(id: EntityId): PresentedFighter | null;
   /** Play a sound (content id) at a place in the world, now. */
   sound?: (id: string, at: Vector3, gain: number) => void;
+  /** What an attack sounds like where it lands (#487): `ATTACK_STARTED`'s `move` and `step`. */
+  blowFor?: (move: string | undefined, step: number | undefined) => BlowKind | undefined;
   /** Everyone drawn as a fighter: whoever of them is down is shown so, told of it or not. */
   fighterIds?: () => Iterable<EntityId>;
   /** The local player's entity. */
@@ -220,6 +225,11 @@ const SURFACE_DEPTH: Readonly<Record<HitLocation, number>> = {
   LEGS: 0.07,
 };
 
+/** With its hips this low a body struck down has come to lie (m)... */
+const LIES = 0.3;
+/** ...and this long after it has, however it is drawn (s). */
+const FALLEN = 1.2;
+
 interface BodyState {
   treatment: BodyTreatment;
   t: number;
@@ -227,6 +237,8 @@ interface BodyState {
   pool: number;
   /** Taken from its state, over already: no blow was seen to put it down. */
   found?: boolean;
+  /** It stood when it was struck down, and has yet to come to lie (#487: that is heard). */
+  falls?: boolean;
 }
 
 interface Spurt {
@@ -397,6 +409,9 @@ function whereItTouches(
   }
   return true;
 }
+
+const isPlace = ({ x, y, z }: Vector3): boolean =>
+  Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z);
 
 export class CombatPresenter {
   /** Blows landed by the authority whose drawn weapon is still on its way (#310). */
@@ -649,8 +664,42 @@ export class CombatPresenter {
 
   /** Present a batch of the authority's events. */
   handle(events: readonly SimEvent[]): void {
-    for (const e of events) if (!this.waits(e)) this.present(e);
+    for (const e of events) {
+      this.note(e);
+      if (!this.waits(e)) this.present(e);
+    }
     for (const e of events) if (e.type === 'ENTITY_STAGGERED') this.cutOff(e.entityId);
+  }
+
+  /** Everyone's last attack, and of each hurt the attack it came from: it may be shown in the next (#487). */
+  private readonly attacks = new Map<EntityId, BlowKind | undefined>();
+  private readonly hurtBy = new WeakMap<SimEvent, BlowKind>();
+
+  private note(e: SimEvent): void {
+    if (e.type === 'ATTACK_STARTED')
+      this.attacks.set(e.entityId, this.options.blowFor?.(e.move, e.step));
+    const from = blowFrom(e);
+    const by = from === null ? undefined : this.attacks.get(from);
+    if (by) this.hurtBy.set(e, by);
+  }
+
+  /** The sound of a blow, by what strikes, what is struck and how hard (#487). */
+  private soundOf(
+    e: SimEvent,
+    attacker: PresentedFighter | null,
+    target: PresentedFighter,
+    at: Vector3,
+    how: { caught: boolean; lethal: boolean },
+  ): void {
+    const { sounds } = this.options.feedback ?? {};
+    if (!sounds) return;
+    const by = this.hurtBy.get(e);
+    const strikes = by?.strikes ?? attacker?.blows?.unarmed;
+    const { struck = 'FLESH', caught = 'ARMS' } = target.blows ?? {};
+    const strength = how.lethal ? 'kill' : (by?.strength ?? 'light');
+    const id = strikes && blowSound(sounds.blows, strikes, how.caught ? caught : struck, strength);
+    if (id) this.options.sound?.(id, at, 1);
+    else if (!how.caught) this.options.sound?.(sounds.blow, at, 1);
   }
 
   /**
@@ -700,27 +749,28 @@ export class CombatPresenter {
 
   private showWaiting(dt: number): void {
     const { waiting } = this;
-    let kept = 0;
     for (let i = 0; i < waiting.length; i++) {
       const w = waiting[i]!;
       w.age += dt;
       const coming = this.onItsWay(w);
-      if ((coming && w.cut) || (!coming && w.gone)) {
-        // (The weapon will not get to them now: they reel and bleed from the side it came from.)
-        this.inPassing = true;
-        this.unseen = true;
+      if (coming && !w.cut) continue;
+      // Off the list before it is shown: one that throws is not tried again in every frame (#310).
+      waiting.splice(i--, 1);
+      try {
+        if (coming || w.gone) {
+          // (The weapon will not get to them now: they reel and bleed from the side it came from.)
+          this.inPassing = true;
+          this.unseen = true;
+        } else {
+          const by = this.options.fighter(blowFrom(w.event)!)?.character;
+          this.inPassing = by?.swingsBegun !== w.swing || (by.striking && w.age < MAX_WAIT);
+        }
         this.present(w.event);
+      } finally {
         this.unseen = false;
-        this.inPassing = false;
-      } else if (coming) waiting[kept++] = w;
-      else {
-        const by = this.options.fighter(blowFrom(w.event)!)?.character;
-        this.inPassing = by?.swingsBegun !== w.swing || (by.striking && w.age < MAX_WAIT);
-        this.present(w.event);
         this.inPassing = false;
       }
     }
-    waiting.length = kept;
   }
 
   /**
@@ -787,7 +837,7 @@ export class CombatPresenter {
         this.options.fighter(e.entityId)?.character?.stumble();
         break;
       case 'ATTACK_PARRIED':
-        this.parried(e.entityId, e.sourceId);
+        this.parried(e);
         break;
       case 'ATTACK_STARTED':
         this.attackStarted(e);
@@ -865,8 +915,8 @@ export class CombatPresenter {
       if (!this.unseen) this.flashAt(at);
     }
     if (t.embers > 0) this.burst(this.sparks, at, dir, t.embers, this.emberColor, 2.2, 0.02);
-    if (fb?.sounds && !event.blocked && e.amount > 0)
-      this.options.sound?.(fb.sounds.blow, at, 0.65 + 0.35 * severity);
+    if (event.blocked || e.amount > 0)
+      this.soundOf(e, attacker, target, at, { caught: event.blocked, lethal: event.lethal });
     // A blow that lands flashes small and pale at the wound, whatever the blood (#251).
     // One the player takes is told apart from one they give: both may land in one picture (#310).
     if (!event.blocked && e.amount > 0 && !this.unseen) {
@@ -1014,12 +1064,14 @@ export class CombatPresenter {
     });
   }
 
-  private parried(defenderId: EntityId, attackerId: EntityId): void {
+  private parried(e: Extract<SimEvent, { type: 'ATTACK_PARRIED' }>): void {
+    const { entityId: defenderId, sourceId: attackerId } = e;
     const defender = this.options.fighter(defenderId);
     if (!defender) return;
     const attacker = this.options.fighter(attackerId);
     const at = this.hitPoint(defender, 'TORSO', attacker, true);
     this.blowDirection(defender, attacker, dir).negate();
+    this.soundOf(e, attacker, defender, at, { caught: true, lethal: false });
     this.burst(
       this.sparks,
       at,
@@ -1100,7 +1152,12 @@ export class CombatPresenter {
     // (The word of it comes after all: they lie there already.)
     if (this.bodies.get(id)?.found && fighter.defeated) return;
     const t = resolveGoreTreatment(fighter.gore.rules, this.options.settings(), event);
-    const body: BodyState = { treatment: t.body, t: 0, pool: -1 };
+    const body: BodyState = {
+      treatment: t.body,
+      t: 0,
+      pool: -1,
+      falls: this.hipsOver(fighter) > LIES,
+    };
     this.bodies.set(id, body);
     if (t.pool > 0) {
       const p = fighter.root.position;
@@ -1110,6 +1167,16 @@ export class CombatPresenter {
       body.pool = this.decals.add(p.x, p.z, t.pool, color, yaw, POOL_SPREADS, POOL_AFTER);
     }
     if (t.body === 'CUT_AWAY' && id === this.options.localId() && this.overlay) this.overlayT = 0;
+  }
+
+  /** How high its hips are over the ground, for a body of a person's size (m). */
+  private hipsOver(fighter: PresentedFighter): number {
+    const { x, y, z } = fighter.root.position;
+    const hips = fighter.character?.trunk?.hips.getWorldPosition(scratch);
+    if (!hips) return 0;
+    const ground = this.options.groundAt(hips.x, hips.z);
+    const under = Number.isNaN(ground) ? this.options.groundAt(x, z) : ground;
+    return (hips.y - (Number.isNaN(under) ? y : under)) / (Math.abs(fighter.root.scale.y) || 1);
   }
 
   /** A caught blow meets the weapon held against it, not the body behind: `at` moves there. */
@@ -1122,12 +1189,31 @@ export class CombatPresenter {
     at.copy(guardFrom).addScaledVector(guardTo, Math.min(0.9, Math.max(0.3, along)));
   }
 
-  /** Where on the target a blow lands (world space, into a shared scratch vector). */
+  /**
+   * Where on the target a blow lands (world space, into a shared scratch vector). Always a place: with
+   * no sound answer from the bones, at their chest's height over where they stand (#310).
+   */
   private hitPoint(
     target: PresentedFighter,
     location: HitLocation,
     attacker: PresentedFighter | null,
     guard = false,
+  ): Vector3 {
+    const at = this.touchPoint(target, location, attacker, guard);
+    if (isPlace(at)) return at;
+    for (const f of [target, attacker])
+      if (f && isPlace(f.root.position)) {
+        at.copy(f.root.position).y += 1.2;
+        return at;
+      }
+    return at.set(0, 1.2, 0);
+  }
+
+  private touchPoint(
+    target: PresentedFighter,
+    location: HitLocation,
+    attacker: PresentedFighter | null,
+    guard: boolean,
   ): Vector3 {
     const bone = target.rig?.hitBones?.[location];
     const at =
@@ -1709,6 +1795,11 @@ export class CombatPresenter {
         continue;
       }
       body.t += dt;
+      if (body.falls && (this.hipsOver(fighter) < LIES || body.t > FALLEN)) {
+        body.falls = false;
+        const fall = this.options.feedback?.sounds?.fall;
+        if (fall) this.options.sound?.(fall, fighter.root.position, 1);
+      }
       // Where its chest comes down, not where it stood: a tall body falls more than a metre.
       if (body.pool >= 0) {
         const chest = fighter.rig?.hitBones?.TORSO;

@@ -10,6 +10,7 @@ import type { ResourceNodeSite } from '@fch/worldgen';
 import type { EventBus } from '../events';
 import type { BeginResult, InteractionProvider, TargetPlace } from '../interaction/interaction';
 import type { GrantResult } from '../inventory/actions';
+import type { NodeBodies } from './node-bodies';
 
 export interface ResourceNodeDeps {
   /** The generated world's nodes (`WorldData.resourceNodes`); a node's id is its index. */
@@ -23,6 +24,8 @@ export interface ResourceNodeDeps {
   readonly mainHand: (eid: number) => string | undefined;
   /** Put items in `eid`'s inventory, dropping what does not fit. */
   readonly grant: (eid: number, items: readonly ItemCount[]) => GrantResult;
+  /** What nodes are to walk into (`createNodeBodies`): gone with a spent node, back with it. */
+  readonly bodies?: NodeBodies;
   /** The player id that owns `eid` (gather events are private to them). */
   readonly owner: (eid: number) => string | undefined;
 }
@@ -86,6 +89,8 @@ export function createResourceNodes(deps: ResourceNodeDeps): ResourceNodes {
   }
 
   function changed(depleted: number[], respawned: number[]): void {
+    for (const id of depleted) deps.bodies?.set(id, false);
+    for (const id of respawned) deps.bodies?.set(id, true);
     events.emit({ type: 'RESOURCE_NODES_CHANGED', tick: deps.tick(), depleted, respawned });
   }
 
@@ -95,7 +100,9 @@ export function createResourceNodes(deps: ResourceNodeDeps): ResourceNodes {
     locate(id): TargetPlace | null {
       const s = site(id);
       if (!s || !defs[id]) return null;
-      return { x: s.x, y: s.y, z: s.z, radius: s.size / 2 };
+      // Worked facing any way within reach (#397: reeds at the heels gave nothing to press); the
+      // channel turns the body to it. The client still offers what is faced first.
+      return { x: s.x, y: s.y, z: s.z, radius: s.size / 2, anyFacing: true };
     },
 
     begin(eid, id): BeginResult {

@@ -44,6 +44,10 @@ import { takeTurns, type TurnRules } from './turns';
 import { CHEST_HEIGHT, glance, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
 import { hostile, isTargetable } from './targets';
+import { lightBetween } from './firelight';
+import { huntOutOfTheLight } from './hunt';
+import { createRushStage, lightReach, outOfLight, rushOutOfTheLight } from './rush';
+import { createRushVoices } from './rush-voice';
 
 /** Light queries the AI needs (#32). */
 export interface AiLight {
@@ -175,6 +179,8 @@ export interface AiRuntime {
    * so it does not fight them; its growl may warn of them.
    */
   glimpsed(eid: number): number[];
+  /** The foe a crew member stands guard against at the light's edge, growling, or null (#482). */
+  edgeWatch(eid: number): number | null;
   /**
    * Let other enemies go after `eid` even though its type is `ignoredByEnemies`, or stop (#64:
    * the Hollowed come for a wild chihuahua a player is defending).
@@ -188,8 +194,12 @@ export interface AiRuntime {
   enemyIds(): { entity: number; enemyId: string }[];
   /** Why blows on an AI enemy do nothing now, if they do (`UNLIT`: hurt only in light). */
   immunity(eid: number): DamageImmunity | undefined;
-  /** Whether it strikes nobody who stands at (x, z): the safe ground of a fire it fears (#394). */
-  spares(eid: number, x: number, z: number): boolean;
+  /**
+   * Whether it strikes nobody who stands at (x, z): the safe ground of a fire it fears (#394).
+   * `target`, when given: who stands there; one who struck it from inside a moment ago is not
+   * spared (#482).
+   */
+  spares(eid: number, x: number, z: number, target?: number): boolean;
   /** How fast an AI enemy may turn during an attack's wind-up, radians per second (#310). */
   attackTurnRate(eid: number): number | undefined;
   /** Every AI enemy, in id order. */
@@ -207,6 +217,8 @@ export interface AiRuntime {
   atPeace(eid: number): boolean;
   /** Enemies neither see nor hear player `eid` until `untilTick`, or until they strike (#394). */
   letBe(eid: number, untilTick: number): void;
+  /** When the last peace any player has now ends, a tick (#482); null if nobody is at peace. */
+  peaceEnds(): number | null;
   /** A noise enemies can hear (#44): lures (#41) and anything else that makes one. */
   emitNoise(x: number, y: number, z: number, radius: number, source: number | null): void;
   /**
@@ -253,6 +265,10 @@ const FOE_EASE = 0.15;
 const FIRE_EDGE = 0.25;
 /** Struck by someone the fire keeps it from, it keeps further out for this long, seconds (#394). */
 const WARY_SECONDS = 6;
+/** Struck from inside the light within its reach, it may strike back this long, seconds (#482). */
+const STRIKES_BACK_SECONDS = 3;
+/** Their body's depth counted in that reach, metres. */
+const TARGET_REACH = 0.4;
 /** A goal that moved this far since a failed search is a new goal: no backoff, metres. */
 const RETRY_MOVED = 2;
 
@@ -317,6 +333,41 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   const pathQueue: number[] = [];
   const counters: AiCounters = { perceptions: 0, rays: 0, pathSearches: 0, pathNodes: 0 };
   const ticksIn = (seconds: number) => Math.round(seconds / deps.dt);
+  // They scream as they rush (#482): their own stream, so the AI's own draws stay as they were.
+  const voices = createRushVoices({
+    rng: rng.fork('rush-voices'),
+    ticks: ticksIn,
+    able: (eid) => {
+      const action = Combat.state[eid]?.action;
+      return Combat.state[eid] !== undefined && action !== 'STAGGER' && action !== 'DEFEATED';
+    },
+    position: (eid) => view.position(eid),
+    running: (eid, target) => {
+      const b = brains.get(eid);
+      if (!b || target === null || b.rushing !== target) return false;
+      // Striking, or its turn to; else with a metre or more still to run before it would stop to
+      // press round them.
+      return (
+        b.state === 'ATTACK' ||
+        b.turn === target ||
+        view.toBody(eid, target) > pressAt(b, view) + 0.35 + 1
+      );
+    },
+    scream: (eid, position, answer, targetId) =>
+      deps.events.emit({
+        type: 'RUSH_STARTED',
+        tick: tickNow,
+        entityId: eid,
+        enemyId: brains.get(eid)?.def.id ?? '',
+        position,
+        answer,
+        targetId,
+      }),
+  });
+  // The first rush of a step-out out of the light waits for the forest to fall quiet (#482).
+  const rushStage = createRushStage(ticksIn, (target, seconds) =>
+    deps.events.emit({ type: 'RUSH_HUSHED', tick: tickNow, entityId: target, seconds }),
+  );
   /** Players enemies let be, and until when (#394). */
   const peace = new Map<number, number>();
   const letBe = (eid: number) => {
@@ -365,8 +416,29 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     }
     // Struck while it waits its turn, it answers; an attack that was blocked is over (#372).
     if (b && b.turn === null && e.sourceId === b.target) b.answers = true;
-    // Struck by someone the fire keeps it from, it gives ground (#394).
-    if (b && from && insideKeepOut(keepOut(b), from.x, from.z)) {
+    // Struck from inside the light by someone it can reach from the edge, it may strike back for
+    // a moment (#482): the edge of the light is no free kill. Out of its reach, it gives ground.
+    const rim = b && from ? keepOut(b) : null;
+    if (
+      b &&
+      from &&
+      rim &&
+      e.sourceId !== null &&
+      insideKeepOut(rim, from.x, from.z) &&
+      rim.r - Math.hypot(from.x - rim.x, from.z - rim.z) <= view.attackReach(b) + TARGET_REACH
+    ) {
+      b.strikeBack = { by: e.sourceId, until: e.tick + ticksIn(STRIKES_BACK_SECONDS) };
+      b.awareness.set(
+        e.sourceId,
+        Math.max(b.awareness.get(e.sourceId) ?? 0, config.alertAwareness),
+      );
+      b.seenAt = e.tick;
+      b.lastKnown = { x: from.x, z: from.z };
+      b.lastKnownAt = e.tick;
+      b.answers = true;
+      rush(b, e.sourceId);
+    } else if (b && from && insideKeepOut(keepOut(b), from.x, from.z)) {
+      // Struck by someone the fire keeps it from, it gives ground (#394).
       b.waryUntil = e.tick + ticksIn(WARY_SECONDS);
       b.prowlAgain = e.tick;
     }
@@ -413,6 +485,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
   /** Whether `b`'s target stands in the safe ground of a burning fire `b` fears. */
   const sheltered = (b: Brain): boolean => {
+    // Whoever struck it from inside the light it may answer a moment (#482).
+    if (b.strikeBack && b.strikeBack.by === b.target && tickNow < b.strikeBack.until) return false;
     const at = b.def.fearsFire && b.target !== null ? view.position(b.target) : null;
     return !!at && spares(b, at.x, at.z);
   };
@@ -614,6 +688,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       return { at: before, of };
     },
     keepOut: (b) => keepOut(b),
+    nightLight: () => nightLight(),
+    opensRush: (target, eid) => rushStage.opens(target, eid),
+    firelit(p) {
+      const l = nightLight();
+      return l ? Math.hypot(p.x - l.x, p.z - l.z) < l.r : null;
+    },
     fireRing: () => deps.fireRing?.() ?? null,
     strikingAt(foe, target) {
       const f = brains.get(foe);
@@ -987,6 +1067,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return out.sort((a, b) => a.eid - b.eid);
   }
 
+  /** Sends `b` running after `target` (#482: out of the light). */
+  function rush(b: Brain, target: number): void {
+    b.target = target;
+    if (b.state !== 'CHASE' && b.state !== 'ATTACK') enter(b, 'CHASE');
+  }
+
   /** Sprinting players make noise every tick they sprint. */
   function sprintNoises(tick: number): void {
     for (const eid of query(world, [c.Player, c.Mover, Transform])) {
@@ -1079,6 +1165,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     }
     const t = b.tauntedBy;
     if (t === null) return;
+    // A rush out of the dark keeps to the player it is on till its first blow (#482).
+    if (b.rushOn) return;
     b.awareness.set(t, Math.max(b.awareness.get(t) ?? 0, config.alertAwareness));
     if (b.target !== null && b.target !== t && (b.state === 'CHASE' || b.state === 'ATTACK')) {
       b.target = t;
@@ -1145,6 +1233,20 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       return;
     }
     const there = at(t);
+    // Its owner back in the light at night (#482): it breaks off a foe out in the dark and keeps
+    // by them.
+    const lead = b.leader !== null ? at(b.leader) : null;
+    if (
+      there &&
+      lead &&
+      b.follow?.tactic.staysInLight &&
+      view.firelit!(lead) === true &&
+      view.firelit!(there) === false
+    ) {
+      b.target = null;
+      enter(b, 'FOLLOW');
+      return;
+    }
     if (there && withinLeash(b, there)) {
       b.seenAt = tickNow;
       b.lastKnown = { x: there.x, z: there.z };
@@ -1176,6 +1278,26 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         Combat.faction[a] !== undefined && Combat.faction[a] === Combat.faction[b],
     };
 
+    // Out in the dark anywhere, tonight's wave hunts them (#482) ...
+    huntOutOfTheLight(
+      brains.values(),
+      view,
+      fighters,
+      (b, eid) => view.isThreat(b, eid),
+      config.alertAwareness,
+      rush,
+      (b) => enter(b, 'PATROL'),
+    );
+    // ... and out of the fire's light, they come at once (#482).
+    rushOutOfTheLight(
+      brains.values(),
+      view,
+      fighters,
+      (b, eid) => view.isThreat(b, eid),
+      config.alertAwareness,
+      rush,
+      rushStage,
+    );
     for (const b of brains.values()) CombatControl.buttons[b.eid] = 0;
     takeTurns(brains.values(), turns);
     lookouts(tick);
@@ -1277,6 +1399,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (b.watched && !b.def.ai.strikesWhileHeld) continue;
       const after = AI_STATE_TABLE[b.state].tick(b, view);
       if (after && after !== b.state) enter(b, after);
+      // The forest falls quiet before the first rush of a step-out (#482): it waits where it stands.
+      if (b.rushWaits) {
+        goTo(b, null, 'STOP');
+        b.buttons = 0;
+      }
       // Inside the camp fire's keep-out it starts no blow (#52): it is there only because the fire
       // grew over it, and it strikes no one from there.
       const fire = keepOut(b);
@@ -1284,6 +1411,36 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       b.buttons = 0;
       CombatControl.yaw[b.eid] = aimYaw(b, p);
     }
+
+    // Who has set off to rush someone screams (#482): after them, able to reach them (out of the
+    // light of a fire it fears), and running at them now (or already striking), never one that
+    // is about to wait. The one that leads a step-out's rush always does. One hunting them from
+    // far off screams at the rush, within its `rushOutOfLight` of them, not along the way.
+    for (const b of brains.values()) {
+      const there =
+        b.def.sounds?.rush !== undefined &&
+        b.target !== null &&
+        (b.state === 'ATTACK' || (b.state === 'CHASE' && b.pace === 'RUN' && b.goal !== null))
+          ? view.position(b.target)
+          : null;
+      const from = there && view.position(b.eid);
+      const reach = b.def.ai.rushOutOfLight;
+      // ... with a clear run at them: no fire's light it keeps from between (it goes round that).
+      const near =
+        reach <= 0 ||
+        (!!from &&
+          !!there &&
+          Math.hypot(there.x - from.x, there.z - from.z) <= reach &&
+          !(b.def.fearsFire && lightBetween(b, view, from, there, lightReach(b))));
+      const rushing =
+        there !== null && near && !b.rushWaits && (!b.def.fearsFire || outOfLight(b, view, there));
+      if (rushing && b.rushing !== b.target) {
+        const lead = b.rushOn?.eid === b.target && rushStage.leads(b.target!, b.eid);
+        voices.started(b.eid, b.target, tick, lead);
+      }
+      b.rushing = rushing ? b.target : null;
+    }
+    voices.tick(tick);
 
     // Thieves that got away are gone.
     for (const eid of departing.splice(0)) {
@@ -1530,6 +1687,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   }
 
   /** The fire's keep-out for `b` (#52): its safe zone grown by `b`'s body, or null. */
+  /** The camp fire's light at night (#482: the crew keeps in it with its owner), or null. */
+  function nightLight(): KeepOut | null {
+    if (deps.phase() !== 'NIGHT') return null;
+    const zone = deps.fireZone?.() ?? null;
+    return zone && zone.radius > 0 ? { x: zone.x, z: zone.z, r: zone.radius } : null;
+  }
+
   function keepOut(b: Brain): KeepOut | null {
     if (!b.def.fearsFire) return null;
     const zone = deps.fireZone?.() ?? null;
@@ -1885,6 +2049,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       // One sent away for good is not called back.
       if (!b || b.leaving) return;
       b.home = { x, z };
+      b.campHome = { x, z };
+      b.hunting = null;
       b.summoned = true;
       b.returning = true;
       enter(b, 'PATROL');
@@ -1893,6 +2059,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const b = brains.get(eid);
       if (!b) return;
       b.target = null;
+      // Off for good (#400): no hunt or rush out of the dark goes on (#482).
+      b.hunting = null;
+      b.rushOn = null;
       b.lastKnown = null;
       b.awareness.clear();
       b.leaving = true;
@@ -1921,6 +2090,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (untilTick > tickNow) peace.set(eid, untilTick);
       else peace.delete(eid);
     },
+    peaceEnds() {
+      let end: number | null = null;
+      for (const until of peace.values())
+        if (until > tickNow && (end === null || until > end)) end = until;
+      return end;
+    },
     lead(eid, leader, follow) {
       const b = brains.get(eid);
       if (!b) return;
@@ -1944,6 +2119,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         }
       }
       return out.sort((x, y) => x - y);
+    },
+    edgeWatch(eid) {
+      return brains.get(eid)?.edgeWatch ?? null;
     },
     alertTo(eid) {
       const b = brains.get(eid);
@@ -2095,9 +2273,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (!b || b.def.light.kind !== 'VULNERABLE_ONLY_IN') return undefined;
       return b.lit >= b.def.light.threshold ? undefined : 'UNLIT';
     },
-    spares(eid, x, z) {
+    spares(eid, x, z, target) {
       const b = brains.get(eid);
-      return b !== undefined && spares(b, x, z);
+      if (b === undefined) return false;
+      const back = b.strikeBack;
+      if (back && target === back.by && tickNow < back.until) return false;
+      return spares(b, x, z);
     },
     attackTurnRate(eid) {
       const b = brains.get(eid);

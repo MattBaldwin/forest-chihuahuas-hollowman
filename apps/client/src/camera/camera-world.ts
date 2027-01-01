@@ -26,9 +26,21 @@ export const THIN_RADIUS = 0.6;
 /** How far from vertical a thin part's axis may lean: about 30°. */
 const THIN_MAX_LEAN_COS = Math.cos(Math.PI / 6);
 
+/** How far a hull reaches from where it stands, seen from above, and how high and low (m). */
+function hullSize(points: readonly number[]): { radius: number; bottom: number; top: number } {
+  let [radius, bottom, top] = [0, Infinity, -Infinity];
+  for (let i = 0; i < points.length; i += 3) {
+    radius = Math.max(radius, Math.hypot(points[i]!, points[i + 2]!));
+    bottom = Math.min(bottom, points[i + 1]!);
+    top = Math.max(top, points[i + 1]!);
+  }
+  return { radius, bottom, top };
+}
+
 /** Whether a static part is thin (see `THIN_RADIUS`). */
 export function isThinPrimitive(p: StaticPrimitive): boolean {
   const s = p.shape;
+  if (s.type === 'HULL') return hullSize(s.points).radius <= THIN_RADIUS;
   if (s.type !== 'CYLINDER' && s.type !== 'CAPSULE') return false;
   if (!(s.radius <= THIN_RADIUS)) return false;
   // The shape's axis is its local +Y. Rotated, its vertical component is 1 - 2(x² + z²) for a
@@ -76,13 +88,20 @@ export class ThinIndex {
     const lists = new Map<number, number[]>();
     for (let i = 0; i < n; i++) {
       const p = parts[i]!;
-      const s = p.shape as { type: 'CYLINDER' | 'CAPSULE'; halfHeight: number; radius: number };
-      const half = s.halfHeight + (s.type === 'CAPSULE' ? s.radius : 0);
+      const s = p.shape;
       this.cx[i] = p.position.x;
       this.cz[i] = p.position.z;
-      this.radius[i] = s.radius;
-      this.bottom[i] = p.position.y - half;
-      this.top[i] = p.position.y + half;
+      if (s.type === 'HULL') {
+        const { radius, bottom, top } = hullSize(s.points);
+        this.radius[i] = radius;
+        this.bottom[i] = p.position.y + bottom;
+        this.top[i] = p.position.y + top;
+      } else if (s.type === 'CYLINDER' || s.type === 'CAPSULE') {
+        const half = s.halfHeight + (s.type === 'CAPSULE' ? s.radius : 0);
+        this.radius[i] = s.radius;
+        this.bottom[i] = p.position.y - half;
+        this.top[i] = p.position.y + half;
+      }
       const key = cellKey(Math.floor(p.position.x / CELL), Math.floor(p.position.z / CELL));
       const list = lists.get(key);
       if (list) list.push(i);

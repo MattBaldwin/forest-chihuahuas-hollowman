@@ -63,6 +63,10 @@ export interface SwingTarget {
   late?: number;
   /** Others stand further on in its way, the last of them this far to the left (rad). */
   onward?: number | undefined;
+  /** How fast they come nearer by themselves (m/s). */
+  runs?: number;
+  /** They are yet to be drawn in this picture: what one sees of them is the last one's. */
+  behind?: boolean;
   /** Who it is (an entity id), when the aim knows. */
   id?: number | undefined;
 }
@@ -468,7 +472,9 @@ export class SwingLayer {
 
   /** It does not stop at whom it hits: there are more in its way. */
   get goesThrough(): boolean {
-    return this.time >= this.contact - 1e-4 && !this.settling && this.target?.onward !== undefined;
+    // (Knocked out of a blow there is none to go on with: the hand was at the next one in one picture.)
+    if (!this.clip || this.settling) return false;
+    return this.time >= this.contact - 1e-4 && this.target?.onward !== undefined;
   }
 
   /** The authority says the blow this swing is on the way to lands: the weapon may touch. */
@@ -975,6 +981,11 @@ export class SwingLayer {
         rate *= Math.min(1, RELEASE + (1 - RELEASE) * (this.since / RELEASE_SECONDS));
     }
     this.time += dt * rate;
+    // (In one long picture it went past that pose, and was there before the sim had begun it.)
+    if (this.early) {
+      const drawn = contact * Math.max(EARLY_REACH, this.entry + EARLY_START);
+      this.time = Math.max(before, Math.min(this.time, drawn));
+    }
     // (At nothing, there is nothing to wait: it stays with the sim.)
     if (before < contact && this.follows && this.target !== null)
       this.noFaster(before, dt, gap < IN_STEP);

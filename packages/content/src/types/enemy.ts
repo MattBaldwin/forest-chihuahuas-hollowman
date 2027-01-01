@@ -117,6 +117,19 @@ export const EnemyAi = z.object({
   patrolRadius: z.number().min(0).max(100).default(10),
   /** Gives up a chase and goes home past this distance from home. */
   leashRadius: z.number().positive().max(300).default(45),
+  /**
+   * The step out of the light (#482). Laying siege to a camp fire it fears, the moment a foe steps
+   * out of the fire's light within this many metres of it, it runs at them, at once, whatever it
+   * was doing: every one of them near does, from wherever each stands. 0: it notices them as it
+   * would anyone. Agent's choice for the balance pass.
+   */
+  rushOutOfLight: z.number().min(0).max(60).default(0),
+  /**
+   * The first blow of the first rush at a player stepping out of the light (#482): `HEAVY` opens
+   * with its heavy attack (full wind-up, so a dodge or block still answers it); `ANY` as always.
+   * Others beside it, and its blows after, as always.
+   */
+  rushBlow: z.enum(['ANY', 'HEAVY']).default('ANY'),
   /** Flees once its health falls to this share of its maximum (0: never). */
   fleeBelowHealth: z.number().min(0).max(1).default(0),
   /**
@@ -229,6 +242,23 @@ const EnemyType = defineContentType(
      * later (#310), ms. 0: it runs again at once.
      */
     runUpMs: z.number().int().min(0).max(3000).default(0),
+    /** What it sounds like (#482). */
+    sounds: z
+      .object({
+        /** Screamed as it starts to rush someone (`RUSH_STARTED`). Absent: it rushes silently. */
+        rush: ref('sound').optional(),
+        /**
+         * One that answers another of its pack (`RUSH_STARTED.answer`) screams this much lower in
+         * level, and breaks off after so many seconds (#492).
+         */
+        rushAnswer: z
+          .object({
+            gainDb: z.number().min(-24).max(0).default(-5),
+            seconds: z.number().min(0.3).max(2).default(1.1),
+          })
+          .prefault({}),
+      })
+      .prefault({}),
     /** Tier for kill XP (#43; 1 = easiest). */
     xpTier: z.number().int().min(1).max(10),
     /** How violence shows on it (#40); the fallback profile if absent. */

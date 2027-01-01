@@ -180,6 +180,10 @@ export interface LocalGameOptions {
   nightWavesOn?: boolean;
   /** At least this many come to camp every night (`SimOptions.nightWaveAtLeast`). */
   nightWaveAtLeast?: number;
+  /** Night by night in place of that (`SimOptions.nightWaveLadder`, #482). */
+  nightWaveLadder?: { readonly byNight: readonly number[]; readonly halfNightExtra: number };
+  /** The killed replaced (`SimOptions.nightWaveReplace`, #482). */
+  nightWaveReplace?: SimOptions['nightWaveReplace'];
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -296,6 +300,12 @@ export class LocalGameHost {
       ...(this.options.nightWaveAtLeast === undefined
         ? {}
         : { nightWaveAtLeast: this.options.nightWaveAtLeast }),
+      ...(this.options.nightWaveLadder === undefined
+        ? {}
+        : { nightWaveLadder: this.options.nightWaveLadder }),
+      ...(this.options.nightWaveReplace === undefined
+        ? {}
+        : { nightWaveReplace: this.options.nightWaveReplace }),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),
@@ -631,6 +641,21 @@ const SPAWN_CAMP_CLEARANCE = 45;
 /** …but no further than this from the camp, where the light and the ground are kinder (m). */
 const SPAWN_MAX_RANGE = 130;
 
+/** What stands in the way on the ground, as circles: not what is low enough to step on. */
+function solidsOf(world: WorldData): { x: number; z: number; r: number }[] {
+  const out = world.blockers.map((b) => ({ x: b.x, z: b.z, r: b.radius }));
+  for (const { shape, position } of world.solids ?? []) {
+    if (shape.type !== 'HULL') continue;
+    let [r, top] = [0, 0];
+    for (let i = 0; i < shape.points.length; i += 3) {
+      r = Math.max(r, Math.hypot(shape.points[i]!, shape.points[i + 2]!));
+      top = Math.max(top, shape.points[i + 1]!);
+    }
+    if (top > 0.3) out.push({ x: position.x, z: position.z, r });
+  }
+  return out;
+}
+
 /**
  * Put the local player in front of a node of `kind` near the camp, facing it (−Z). A `container.`
  * kind stands them before a container of that kind (#37) instead.
@@ -639,6 +664,7 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
   if (kind === 'stash') return spawnAtStash(sim);
   if (kind === 'clear') return spawnInTheClear(sim, world);
+  if (kind === 'wood') return spawnInTheWood(sim, world);
   if (kind === 'low') return spawnBeforeLowLog(sim, world);
   if (kind === 'hide') return spawnToHide(sim, world);
   if (kind === 'campfire') return spawnAtCampfire(sim);
@@ -650,11 +676,7 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   // The world's own heightmap: far from camp the physics ground may not be loaded yet.
   const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
   // Trunks, boulders and sites, to keep the player and the camera behind them in the open.
-  const solids: { x: number; z: number; r: number }[] = world.blockers.map((b) => ({
-    x: b.x,
-    z: b.z,
-    r: b.radius,
-  }));
+  const solids: { x: number; z: number; r: number }[] = solidsOf(world);
   const container = kind.startsWith('container.');
   const poi = kind.startsWith('poi.');
   // A container stands inside its point of interest, so the site's own circle is no obstacle;
@@ -743,11 +765,7 @@ function spawnBesideLog(sim: Sim, world: WorldData): void {
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
   const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
-  const solids: { x: number; z: number; r: number }[] = world.blockers.map((b) => ({
-    x: b.x,
-    z: b.z,
-    r: b.radius,
-  }));
+  const solids: { x: number; z: number; r: number }[] = solidsOf(world);
   for (let i = 0; i < world.trees.x.length; i++) {
     solids.push({ x: world.trees.x[i]!, z: world.trees.z[i]!, r: world.trees.radius[i]! });
   }
@@ -796,6 +814,49 @@ function spawnToHide(sim: Sim, world: WorldData): void {
   const spot = hideSpot({ ...world, logs: world.logs.slice(0, -1) });
   if (!motion || !spot) return;
   sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, ...spot.start, vx: 0, vy: 0, vz: 0 });
+}
+
+/** The fight's own room (m), and how far round it the trunks count. */
+const WOOD_ROOM = 2;
+const WOOD_ROUND = 7;
+/** The dead keep away from a burning fire (m). */
+const WOOD_FROM_FIRE = 14;
+
+/**
+ * `?spawn=wood` (#484, recordings of a fight among trees): room for the fight itself, and as many trunks
+ * as there are round it, where the camera stands and the enemies come from.
+ */
+function spawnInTheWood(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  // (A stamped place has its trunks among its posts.)
+  const isTrunk = (b: { radius: number; height: number }) => b.radius < 0.7 && b.height > 4;
+  const trunks = world.blockers.filter(isTrunk).map((b) => ({ x: b.x, z: b.z }));
+  for (let i = 0; i < world.trees.x.length; i++)
+    trunks.push({ x: world.trees.x[i]!, z: world.trees.z[i]! });
+  const others = [
+    ...world.blockers.filter((b) => !isTrunk(b)).map((b) => ({ x: b.x, z: b.z, r: b.radius })),
+    ...world.logs.map((l) => ({ x: l.x, z: l.z, r: l.length / 2 })),
+    ...[...world.pois, ...world.landmarks].map((s) => ({ x: s.x, z: s.z, r: s.radius })),
+    { ...sim.craftingStation, r: WOOD_FROM_FIRE },
+  ];
+  const b = world.bounds ?? { x: 0, z: 0, rx: 80, rz: 80 };
+  let best = { x: motion.x, z: motion.z, score: 0 };
+  for (let x = Math.ceil(b.x - b.rx); x <= b.x + b.rx; x++)
+    for (let z = Math.ceil(b.z - b.rz); z <= b.z + b.rz; z++) {
+      if (Math.hypot((x - b.x) / b.rx, (z - b.z) / b.rz) > 0.75) continue;
+      if (others.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + WOOD_ROOM)) continue;
+      let score = 0;
+      for (const t of trunks) {
+        const off = Math.hypot(t.x - x, t.z - z);
+        if (off < WOOD_ROOM) score = -Infinity;
+        else if (off < WOOD_ROUND) score += 1 / off;
+      }
+      if (score > best.score) best = { x, z, score };
+    }
+  const { x, z } = best;
+  const y = sampleHeightmap(world.heightmap, x, z) + 0.05;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, x, y, z, yaw: 0, vx: 0, vy: 0, vz: 0 });
 }
 
 /** `?spawn=low` (#333): before the trunk that `withLowLog` leaned against a tree, facing it. */

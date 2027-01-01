@@ -7,9 +7,10 @@ import { InteractionTargets } from '../src/scenes/gathering/interaction-targets'
 /**
  * #397, the supervisor's CHECK 3: with the guide asking for fiber, and dry reeds and loose stones
  * side by side in reach, which one does Use take? The answer, pinned here: the one the player
- * faces. The pick knows nothing of the guide; it scores what is in reach by how squarely it is
- * faced (then how near), and keeps the current target unless another is clearly better aimed at
- * (`SWITCH_MARGIN`). The guide leads the player by its marker on the reeds, not by the button.
+ * faces. The pick scores what is in reach by how squarely it is faced (then how near), and keeps
+ * the current target unless another is clearly better aimed at (`SWITCH_MARGIN`). Only when nothing
+ * is faced does the guide's mark count (#397 point 2): a node in reach can be worked facing any
+ * way, and the marked one comes first.
  */
 const content = gameContent();
 const nodeDefs = content.all(ResourceNodeType);
@@ -60,5 +61,38 @@ describe('reeds and stones side by side, the guide asking for fiber (#397 CHECK 
     expect(name(t, 0)).toBe('Loose stones');
     // Well round toward the reeds: the reeds.
     expect(name(t, 0.5)).toBe('Dry reeds');
+  });
+});
+
+describe('a node in reach, not faced (#397 point 2: the authority works it facing any way)', () => {
+  const at = (yaw: number, marked?: { x: number; z: number; radius: number }[]) => ({
+    ...look(yaw),
+    ...(marked ? { marked } : {}),
+  });
+
+  it('what is faced wins: stones faced at 1.5 m beat reeds behind at 0.8 m', () => {
+    const faced = site(0, 'resource-node.loose-stones', 0, -1.5);
+    const behind = site(1, 'resource-node.dry-reeds', 0, 0.8);
+    const t = new InteractionTargets({ nodes: [faced, behind], content, nodeDefs });
+    expect(t.pick(at(0))?.name).toBe('Loose stones');
+    // Even with the guide marking the reeds behind.
+    const guided = new InteractionTargets({ nodes: [faced, behind], content, nodeDefs });
+    expect(guided.pick(at(0, [{ x: 0, z: 0.8, radius: 0.5 }]))?.name).toBe('Loose stones');
+  });
+
+  it("nothing faced: the guide's marked node behind, before a nearer one", () => {
+    const reedsBehind = site(0, 'resource-node.dry-reeds', 0.5, 1.2);
+    const stonesBehind = site(1, 'resource-node.loose-stones', -0.4, 0.7);
+    const t = new InteractionTargets({ nodes: [reedsBehind, stonesBehind], content, nodeDefs });
+    expect(t.pick(at(0, [{ x: 0.5, z: 1.2, radius: 0.5 }]))?.name).toBe('Dry reeds');
+    // Unmarked (or in a fight, where the scene passes no marks): the nearer one, still offered.
+    const plain = new InteractionTargets({ nodes: [reedsBehind, stonesBehind], content, nodeDefs });
+    expect(plain.pick(at(0))?.name).toBe('Loose stones');
+  });
+
+  it('out of reach behind is never offered', () => {
+    const far = site(0, 'resource-node.dry-reeds', 0, 2.6);
+    const t = new InteractionTargets({ nodes: [far], content, nodeDefs });
+    expect(t.pick(at(0, [{ x: 0, z: 2.6, radius: 0.5 }]))).toBeNull();
   });
 });

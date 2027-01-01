@@ -6,6 +6,7 @@ import GoreProfileType from '../../types/gore-profile';
  */
 export default GoreProfileType.define({
   id: 'gore-profile.splinter',
+  body: 'WOOD',
   bloodLevel: 'LIGHT',
   bloodColor: '#5a3a12',
   woundColor: '#c9a56a',

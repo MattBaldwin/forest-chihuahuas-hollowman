@@ -105,7 +105,8 @@ export class StandsOff {
       if (!trunk) continue;
       trunk.hips.getWorldPosition(theirHips);
       const d = (theirHips.x - hips.x) ** 2 + (theirHips.z - hips.z) ** 2;
-      if (d >= nearest) continue;
+      // (One that is nowhere, NaN, is nobody: it would stay in `by`.)
+      if (!(d < nearest)) continue;
       nearest = d;
       whom = trunk;
     }

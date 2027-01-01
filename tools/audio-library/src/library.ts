@@ -368,6 +368,107 @@ export const SOURCES = {
     '4287f19866a5cb5910afb332dad1057d160295fb3b63e74bba00221d5afe9e80',
     'A recorded orchestral bass drum hit (Versilian Studios Chamber Orchestra 2 CE)',
   ),
+  // Blows (#487, blows.ts).
+  stickOnBall: fs(
+    '569541',
+    'bmacphail',
+    '12816528',
+    'Wooden Stick Whacks Medicine Ball.wav',
+    '424986060d370a1e2fcea1e49fcc07ba116b29cd25d0e03a59a148299b590d4d',
+    'A wooden stick striking a heavy medicine ball',
+  ),
+  trunkOnGround: fs(
+    '550918',
+    'Profispiesser',
+    '6667441',
+    'FXSaSc Wood Tree Trunk Impact Ground Forest 5 Variants',
+    'adab599b317cd3255d838a999793c6a8b58c56739f31fa5d24895d43b283daf8',
+    'A piece of tree trunk dropped on the forest floor, five times',
+  ),
+  kickedTrunk: fs(
+    '845997',
+    'Dakenber',
+    '18492521',
+    'WOODHit_Kick-Tree-Trunk-Solid-Impact_Dakenber_H1e-32b',
+    '423a5176a0c0a5624f942481d6675957027bfcdeb8c82dfe814597f7a0f7fc05',
+    'A solid kick against a tree trunk',
+  ),
+  punchingBag: fs(
+    '53985',
+    'qubodup',
+    '71257',
+    'Punching Bag Sound Effects',
+    'f98b901b9a050a30292afd68d2e08ca2d34b2a6d3f3e709a675cddf01272e7a4',
+    'Fists on a punching bag',
+  ),
+  punches: fs(
+    '753427',
+    'Vrymaa',
+    '13973196',
+    'Hits & Fight - Punching',
+    '610a0c7945b0527c86284ed0b95e751d77a7906bcfd7071bf9f2561f0d29e779',
+    'Punches landing, dry',
+  ),
+  meatPounded: {
+    ...fs(
+      '871872',
+      'H%C3%BClyeHangok',
+      '19229683',
+      'Someone is pounding a piece of meat',
+      '00457a5f36d51e9370674a3ffb29cf47992cdafb9946e70cdfdf7629b6e988a6',
+      'A piece of meat being pounded',
+    ),
+    author: 'HülyeHangok',
+  },
+  bodyOnDirt: fs(
+    '504626',
+    'leonelmail',
+    '4437257',
+    'BODY FALL - V HVY - DIRT',
+    '336a44d95279173764073a9b2d4d7e12f4167cfb0c1ad5c58e316895e129c6bb',
+    'A heavy body falling on dirt',
+  ),
+  bodyOnWood: fs(
+    '235702',
+    'speedygonzo',
+    '3865966',
+    'Bodyfall_wood surface.wav',
+    '890c51a285c90090f261f7fc41635d72aaaefe2633c7239d39e18fc6803c5127',
+    'A body falling on a wooden surface',
+  ),
+  // Screams (#492, screams.ts).
+  manScreaming: fs(
+    '325548',
+    'Archeos',
+    '2826150',
+    'Man screaming.wav',
+    '5efba53c2748b64ccba6d64694a230d875d1131c4bbde8fe1ce5c7273cd9e937',
+    'A man screaming, several times over',
+  ),
+  womanScreaming: fs(
+    '208893',
+    'peridactyloptrix',
+    '2737063',
+    'Scream, female x2',
+    '8c543a2020883c6cdca143fcf637290d550ecc0039d7d9f237857bec9a1b8cd1',
+    'A woman screaming, twice',
+  ),
+  loudScream: fs(
+    '406088',
+    'Yin_Yang_Jake007',
+    '7919598',
+    'Loud Female Scream.wav',
+    '38f35b7a47485fb13214706c3bd290bdea18c500914e10e502557d43e78d2154',
+    'One loud scream of a woman',
+  ),
+  hystericalScream: fs(
+    '502924',
+    'tosha73',
+    '10725617',
+    'Hysterical female screams.wav',
+    'c5eaece1f348668f3b11788e0d8a1f57d5caa4c3aadb677a3a4f68c160dfe35a',
+    'A woman screaming hysterically, several times over',
+  ),
 } as const satisfies Record<string, Source>;
 
 export type SourceKey = keyof typeof SOURCES;
@@ -1148,12 +1249,16 @@ export const OUTPUT_DIR = 'apps/client/public/assets/audio';
  * Opus can't play), so it must not `loadBundle` both. Asset refs are `<category>/<name>` and
  * `<category>/<name>.aac`.
  */
-export function outputFiles(sound: Sound): { ogg: string; aac: string } {
+export function outputFiles(sound: Pick<Sound, 'category' | 'name'>): { ogg: string; aac: string } {
   const base = `assets/audio/${sound.category}/${sound.name}`;
   return { ogg: `${base}.ogg`, aac: `${base}.aac.m4a` };
 }
 
+/** What encoding needs to know of a sound; `opus`: its own bitrate for Opus, kbit/s. */
+export type Encoded = Pick<Sound, 'channels'> & { opus?: number };
+
 /** Encoder bitrates, kbit/s. */
-export function bitrates(sound: Sound): { opus: number; aac: number } {
-  return sound.channels === 1 ? { opus: 48, aac: 64 } : { opus: 80, aac: 112 };
+export function bitrates(sound: Encoded): { opus: number; aac: number } {
+  const { opus, aac } = sound.channels === 1 ? { opus: 48, aac: 64 } : { opus: 80, aac: 112 };
+  return { opus: sound.opus ?? opus, aac };
 }

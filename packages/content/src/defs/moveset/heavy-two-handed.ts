@@ -4,6 +4,7 @@ import MovesetType from '../../types/moveset';
 export default MovesetType.define({
   id: 'moveset.heavy-two-handed',
   damageType: 'PHYSICAL',
+  strikes: 'HEAVY',
   hitRadius: 0.3,
   light: {
     windupMs: 400,

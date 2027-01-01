@@ -12,6 +12,37 @@ const FADER_SMOOTHING = 0.05;
 /** A buffer nobody holds is kept this long, in case it is wanted again at once. */
 const RELEASE_GRACE_MS = 15_000;
 
+/** Music and ambience give way to what matters for a moment (#487). */
+const GIVES_WAY: readonly AudioBus[] = ['MUSIC', 'AMBIENCE'];
+
+/** How soon a hush has fallen, and how soon after it all is back, seconds. */
+const HUSHES = 0.12;
+const COMES_BACK = 0.27;
+
+/**
+ * The mix as it is up to `KNEE`, rounded off above it towards `CEILING` (#487): several blows in one
+ * picture never clip. The curve covers ±`SPAN`; a shaper reads it between -1 and 1.
+ */
+const KNEE = 0.8;
+const CEILING = 0.95;
+const SPAN = 8;
+
+/**
+ * Web Audio throws at a number that is not finite, and what throws in a frame ends it: the picture went
+ * black (#310). Such a sound is left out.
+ */
+export const finite = (a: number, b: number, c = 0): boolean =>
+  Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c);
+
+export function guardCurve(points = 8193): Float32Array<ArrayBuffer> {
+  return Float32Array.from({ length: points }, (_, i) => {
+    const x = ((i / (points - 1)) * 2 - 1) * SPAN;
+    const over = Math.abs(x) - KNEE;
+    if (over <= 0) return x;
+    return Math.sign(x) * (KNEE + (CEILING - KNEE) * Math.tanh(over / (CEILING - KNEE)));
+  });
+}
+
 export interface AudioEngineOptions {
   /** URL of an asset ref (`ambience/autumn-night`, `...aac`), or null if it is unknown. */
   resolveUrl(ref: string): string | null;
@@ -24,6 +55,8 @@ export interface AudioEngineOptions {
 
 interface BufferSlot {
   promise: Promise<AudioBuffer>;
+  /** Loaded and decoded. */
+  ready: boolean;
   refs: number;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -41,6 +74,7 @@ export function canPlayOggOpus(): boolean {
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private readonly busNodes = new Map<VolumeChannel, GainNode>();
+  private way: GainNode | null = null;
   private readonly buffers = new Map<string, BufferSlot>();
   private readonly options: AudioEngineOptions;
   private oggOpus: boolean;
@@ -73,16 +107,47 @@ export class AudioEngine {
     }
     const ctx = this.ctx;
     const master = ctx.createGain();
-    master.connect(ctx.destination);
+    const into = ctx.createGain();
+    into.gain.value = 1 / SPAN;
+    const guard = ctx.createWaveShaper();
+    guard.curve = guardCurve();
+    master.connect(into);
+    into.connect(guard);
+    guard.connect(ctx.destination);
+    this.way = ctx.createGain();
+    this.way.connect(master);
     this.busNodes.set('MASTER', master);
     for (const bus of AUDIO_BUSES) {
       const node = ctx.createGain();
-      node.connect(master);
+      node.connect(GIVES_WAY.includes(bus) ? this.way : master);
       this.busNodes.set(bus, node);
     }
     this.applyVolumes(volumeStore.getState(), true);
     this.unsubscribe = volumeStore.subscribe((v) => this.applyVolumes(v, false));
     return ctx;
+  }
+
+  /** Music and ambience go down to `to` of their level at once, and come back over `seconds`. */
+  duck(to: number, seconds: number): void {
+    const gain = this.way?.gain;
+    if (!gain || !this.ctx || !finite(to, seconds)) return;
+    const now = this.ctx.currentTime;
+    const from = Math.min(gain.value, to);
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(from, now);
+    gain.linearRampToValueAtTime(1, now + seconds);
+  }
+
+  /** Music and ambience fall to `to` of their level and stay there, back again after `seconds` (#492). */
+  hush(to: number, seconds: number): void {
+    const gain = this.way?.gain;
+    if (!gain || !this.ctx || !finite(to, seconds)) return;
+    const now = this.ctx.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(gain.value, now);
+    gain.linearRampToValueAtTime(to, now + Math.min(HUSHES, seconds / 2));
+    gain.setValueAtTime(to, now + seconds);
+    gain.linearRampToValueAtTime(1, now + seconds + COMES_BACK);
   }
 
   /** The node a sound on `bus` connects to (null before the context exists). */
@@ -121,7 +186,7 @@ export class AudioEngine {
     uz: number,
   ): void {
     const l = this.ctx?.listener;
-    if (!l) return;
+    if (!l || !finite(px, py, pz) || !finite(fx, fy, fz) || !finite(ux, uy, uz)) return;
     if (l.positionX) {
       l.positionX.value = px;
       l.positionY.value = py;
@@ -150,10 +215,18 @@ export class AudioEngine {
       }
       return slot.promise;
     }
-    const fresh: BufferSlot = { refs: 1, timer: null, promise: this.load(ref) };
-    fresh.promise.catch(() => this.buffers.delete(ref));
+    const fresh: BufferSlot = { refs: 1, timer: null, ready: false, promise: this.load(ref) };
+    fresh.promise.then(
+      () => (fresh.ready = true),
+      () => this.buffers.delete(ref),
+    );
     this.buffers.set(ref, fresh);
     return fresh.promise;
+  }
+
+  /** Whether a recording would sound at once. */
+  ready(ref: string): boolean {
+    return this.buffers.get(ref)?.ready === true;
   }
 
   release(ref: string): void {
@@ -197,6 +270,7 @@ export class AudioEngine {
     this.buffers.clear();
     void this.ctx?.close().catch(() => {});
     this.ctx = null;
+    this.way = null;
     this.busNodes.clear();
   }
 }

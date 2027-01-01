@@ -1,7 +1,16 @@
 import type { ContentRegistry } from '@fch/content';
 import { SERVER_TICK_HZ, type EntityId, type EntityState } from '@fch/protocol';
 import { createRng } from '@fch/shared';
-import { Color, Group, Mesh, MeshStandardMaterial, Vector3, type Object3D } from 'three';
+import { type Heightmap, sampleTerrainMesh } from '@fch/worldgen';
+import {
+  Color,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  Quaternion,
+  Vector3,
+  type Object3D,
+} from 'three';
 import type { AssetManager } from '../../assets/asset-manager';
 import type { FloraMaterials } from '../flora/materials';
 import { MeshBuilder, shade } from '../flora/mesh-builder';
@@ -183,6 +192,43 @@ function packGeometry() {
   return b.build();
 }
 
+/** The ground what was dropped lies on. */
+export interface LiesOn {
+  /** How much higher it is drawn there than the simulation has it (m). */
+  lift(x: number, z: number): number;
+  /** Its height as drawn (m), where that is finer than the simulation's: what lies there lies along it. */
+  drawnAt?: ((x: number, z: number) => number) | undefined;
+}
+/**
+ * The ground drawn at `drawnAt` over a world of `heightmap`: the simulation drops things on its
+ * triangles (a ray down), which lie centimetres off `heightAt` in the middle of a 4 m cell.
+ */
+export const drawnOver = (
+  heightmap: Heightmap,
+  drawnAt: (x: number, z: number) => number,
+): LiesOn => ({
+  lift: (x, z) => drawnAt(x, z) - sampleTerrainMesh(heightmap, x, z),
+  drawnAt,
+});
+/** Half of how long a find is, about (m). */
+const REACH = 0.14;
+const UP = new Vector3(0, 1, 0);
+
+/** Lays `object` at (`x`, `z`) along the ground: level, one end of a torch was in the bank. */
+export function layOn(object: Object3D, x: number, y: number, z: number, yaw: number, on: LiesOn) {
+  object.position.set(x, y + on.lift(x, z), z);
+  object.rotation.set(0, yaw, 0);
+  const at = on.drawnAt;
+  // On top of something, it is that which it lies on.
+  if (!at || object.position.y > at(x, z) + 0.05) return;
+  const [w, e] = [at(x - REACH, z), at(x + REACH, z)];
+  const [n, s] = [at(x, z - REACH), at(x, z + REACH)];
+  const up = new Vector3(w - e, 2 * REACH, n - s).normalize();
+  object.quaternion.premultiply(new Quaternion().setFromUnitVectors(UP, up));
+  // In a hollow or over an edge: not below the ground under its ends, either.
+  object.position.y += Math.max(0, (w + e) / 2 - at(x, z), (n + s) / 2 - at(x, z));
+}
+
 /**
  * Items lying in the world (#34: gathering overflow, drops), drawn where the authority put them
  * so players can find them and pick them up again: as the item's own model (#37), or as a tied
@@ -193,7 +239,7 @@ export function createWorldItemsView(
   source: WorldItemSource,
   materials: FloraMaterials,
   modelSource?: WorldItemModelSource,
-  lift: (x: number, z: number) => number = () => 0,
+  on: LiesOn = { lift: () => 0 },
 ): WorldItemsView {
   const root = new Group();
   root.name = 'world-items';
@@ -236,8 +282,7 @@ export function createWorldItemsView(
     }
     object.name = `world-item:${id}`;
     const { x, y, z } = e.transform;
-    object.position.set(x, y + lift(x, z), z);
-    object.rotation.y = e.transform.yaw;
+    layOn(object, x, y, z, e.transform.yaw, on);
     drawn.set(id, {
       object,
       itemId: e.item.itemId,
@@ -252,7 +297,7 @@ export function createWorldItemsView(
       const mesh = new Mesh(packShape, material);
       mesh.name = `pack:${id}`;
       const { x, y, z } = e.transform;
-      mesh.position.set(x, y + lift(x, z), z);
+      mesh.position.set(x, y + on.lift(x, z), z);
       // Slumped back a little, as a pack dropped on its base falls against its straps.
       mesh.rotation.set(-0.14, e.transform.yaw, 0, 'YXZ');
       mesh.castShadow = true;

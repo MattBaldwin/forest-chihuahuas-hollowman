@@ -14,6 +14,13 @@ export const CrewTactic = z.object({
    * (chasing or striking them), seen or not.
    */
   engage: z.enum(['THREATS', 'ATTACKERS']).default('THREATS'),
+  /**
+   * At night, while its owner is in the camp fire's light, it keeps in the light with them (#482):
+   * it goes for a foe out in the dark only once its owner is out there too and that fight has
+   * begun, or for one that comes into the light. Near the edge it stands between its owner and
+   * the nearest one out there, growling. Off: it goes out for them as by day.
+   */
+  staysInLight: z.boolean().default(true),
   /** Metres round its owner: it takes on nothing beyond, and breaks off a chase that goes there. */
   engageRadius: z.number().positive().max(40).default(10),
   /** Of the foes it may take on: the nearest to it, or the most hurt. */
