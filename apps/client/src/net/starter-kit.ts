@@ -154,10 +154,13 @@ export function wantsCampfire(search: string, allowed = TEST_KIT): boolean {
 /**
  * Whether a launch keeps Mark and brings it to camp at night (#51). `?nightwaves=on`, test-kit
  * builds only: every shipped preset keeps it off until the HUD shows Mark. The wave also needs
- * creatures on (`?creatures=on`); without them the dusk summary says no wave can come.
+ * creatures on (`?creatures=on`); without them the dusk summary says no wave can come. The playable
+ * build (#393) has them unless `?nightwaves=off` (playable 15: to play a night without the wave).
  */
-export function wantsNightWaves(search: string, allowed = TEST_KIT): boolean {
-  return allowed && new URLSearchParams(search).get('nightwaves') === 'on';
+export function wantsNightWaves(search: string, allowed = TEST_KIT, playable = false): boolean {
+  const asked = new URLSearchParams(search).get('nightwaves');
+  if (playable) return asked !== 'off';
+  return allowed && asked === 'on';
 }
 
 /**

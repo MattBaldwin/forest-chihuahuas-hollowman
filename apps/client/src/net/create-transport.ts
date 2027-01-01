@@ -87,8 +87,8 @@ export function parseGameLaunch(
     const crew = wantsCrewInWorld(search, testKit);
     // The simulated camp fire (#52): the same.
     const campfire = PLAYABLE_BUILD || wantsCampfire(search, testKit);
-    // Mark and the night's wave (#51): the same.
-    const nightWaves = PLAYABLE_BUILD || wantsNightWaves(search, testKit);
+    // Mark and the night's wave (#51): the same, but the playable build's is off on `?nightwaves=off`.
+    const nightWaves = wantsNightWaves(search, testKit, PLAYABLE_BUILD);
     return {
       mode: 'SINGLE_PLAYER',
       ...(scenario ? { scenario } : {}),

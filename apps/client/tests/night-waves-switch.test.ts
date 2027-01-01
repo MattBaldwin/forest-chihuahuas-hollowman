@@ -11,6 +11,14 @@ import { wantsNightWaves } from '../src/net/starter-kit';
  * Test-kit builds turn them on for one game, `?nightwaves=on`.
  */
 describe('the night waves switch (#51)', () => {
+  it('is on in the playable build unless ?nightwaves=off (playable 15)', () => {
+    expect(wantsNightWaves('', false, true)).toBe(true);
+    expect(wantsNightWaves('?start=endgame', false, true)).toBe(true);
+    expect(wantsNightWaves('?nightwaves=on', false, true)).toBe(true);
+    expect(wantsNightWaves('?nightwaves=off', false, true)).toBe(false);
+    expect(wantsNightWaves('?nightwaves=off', true, true)).toBe(false);
+  });
+
   it('is read from ?nightwaves=on, only with the test kit, single player only', () => {
     expect(wantsNightWaves('?nightwaves=on', true)).toBe(true);
     expect(wantsNightWaves('?nightwaves=on', false)).toBe(false);
