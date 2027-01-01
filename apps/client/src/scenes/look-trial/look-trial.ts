@@ -103,6 +103,7 @@ import { grove, thinned, type Tree, GIRTH, YOUNG } from './grove';
 import { Spots } from './near';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
+import { keepSafe, type Safe } from './safe-ground';
 import { LAST, type Caster, type Level, Scatter, triangles } from './scatter';
 import { type Edge, edgeOf, TRUNK } from './edge';
 import { type DrawnAs, stampOf } from './stamp';
@@ -2192,6 +2193,11 @@ export class LookTrial {
   };
 
   /** The sun or moon, and the light of the sky and the ground. After the atmosphere's own update. */
+  /** The ground the fire keeps safe now, as the simulation tells it: the mist gives way there. */
+  clear(safe: Safe | null, dt: number): void {
+    keepSafe(T.ltSafe.value, safe, dt);
+  }
+
   light(key: DirectionalLight, sky: HemisphereLight, daylight: number, dt: number): void {
     const m = this.moment;
     if (!this.twilight) plain(daylight, m);

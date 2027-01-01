@@ -30,6 +30,8 @@ export const T = {
   ltWho: { value: new Vector3(0, -1e6, 0) },
   /** The heart of the camp's fire (world). */
   ltHearth: { value: new Vector3(0, -1e6, 0) },
+  /** The ground the fire keeps safe: x, z and how far (`keepSafe`); below 0 before any word of it. */
+  ltSafe: { value: new Vector3(0, 0, -1) },
   /** Where the camera and that chest were in the last moments, newest first (`Glances`). */
   ltGazes: { value: Array.from({ length: GLANCES }, () => new Vector3()) },
   ltWhos: { value: Array.from({ length: GLANCES }, () => new Vector3(0, -1e6, 0)) },

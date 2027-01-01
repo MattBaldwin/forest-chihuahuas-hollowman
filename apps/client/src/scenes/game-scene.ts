@@ -3008,6 +3008,7 @@ export function createGameScene({
           }
         }
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
+        trial?.clear(simFire.safe, dt);
         trial?.light(atmosphere.moon.key, atmosphere.moon.sky, atmosphere.look.sky.daylight, dt);
         // Behind a chair someone crouched or down is hidden long before their chest would be.
         const { entities, localEntityId } = gameStore.getState();
