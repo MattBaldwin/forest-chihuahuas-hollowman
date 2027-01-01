@@ -36,6 +36,10 @@ export interface AimTarget extends AimBody {
    * by then (`runsIn`).
    */
   readonly truth?: { readonly x: number; readonly z: number } | null;
+  /** How it moves over the ground (m/s). */
+  readonly velocity?: { readonly x: number; readonly z: number } | undefined;
+  /** It is drawn after who swings: this is still where the last picture had it. */
+  readonly behind?: boolean;
   /** Its trunk as last drawn: bent forward, it is met that much sooner. */
   readonly trunk?: Trunk | null;
 }
@@ -120,6 +124,8 @@ const found: SwingTarget = {
   id: undefined,
   late: 0,
   onward: undefined,
+  runs: 0,
+  behind: false,
 };
 
 /**
@@ -204,6 +210,9 @@ export function aimStrike(
     found.height = origin.y === shoulderY ? undefined : origin.y - from.y;
     found.radius = t.radius;
     found.id = t.id;
+    found.behind = t.behind === true;
+    const { velocity: v } = t;
+    found.runs = v && distance > 1e-3 ? Math.max(0, -(dx * v.x + dz * v.z) / distance) : 0;
     found.late = 0;
     best = found;
   }

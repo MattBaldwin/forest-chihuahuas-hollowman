@@ -180,7 +180,9 @@ export async function fightStage(stage: Stage) {
   });
   const foesOf = (id: EntityId): (AimTarget & { id: EntityId; trunk: Trunk | null })[] => {
     const kind = session.mirror.get(id)?.kind;
+    let behind = false;
     return [...fighters.values()].flatMap((f) => {
+      behind ||= f.id === id;
       const e = session.mirror.get(f.id);
       if (f.id === id || f.defeated || e?.kind === kind) return [];
       const { x, y, z } = f.root.position;
@@ -193,7 +195,22 @@ export async function fightStage(stage: Stage) {
       const mine = own?.root.position;
       const soon =
         mine && runsIn(mine, e?.transform, e?.velocity, { x: 0, z: 0 }, own?.character?.windsUp);
-      return [{ id: f.id, x, y, z, radius, height, reeling, trunk, truth: truth ?? soon }];
+      const velocity = e?.velocity;
+      return [
+        {
+          id: f.id,
+          x,
+          y,
+          z,
+          radius,
+          height,
+          reeling,
+          trunk,
+          velocity,
+          behind,
+          truth: truth ?? soon,
+        },
+      ];
     });
   };
   const sync = () => {
