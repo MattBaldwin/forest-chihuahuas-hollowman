@@ -985,7 +985,13 @@ function Tooltip({ anchor, children }: { anchor: HTMLElement | null; children: R
 }
 
 /** Everything about an item: rarity, kind, stats, effects, who can use it, and a comparison. */
-function ItemCard({ source, equipment }: { source: ItemSource; equipment: EquipmentState | null }) {
+export function ItemCard({
+  source,
+  equipment,
+}: {
+  source: ItemSource;
+  equipment: EquipmentState | null;
+}) {
   const styles = useStyles();
   const lookupFn = items();
   const { stack } = source;
@@ -1035,6 +1041,11 @@ function ItemCard({ source, equipment }: { source: ItemSource; equipment: Equipm
             <li key={line}>{line}</li>
           ))}
         </ul>
+      )}
+      {def.note && (
+        <p className={styles.cardNote} data-testid="item-note">
+          {resolveText(def.note)}
+        </p>
       )}
       {plan && (
         <div className={styles.compare} data-testid="stat-comparison">

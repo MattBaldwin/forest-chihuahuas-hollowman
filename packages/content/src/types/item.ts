@@ -225,6 +225,11 @@ const ItemType = defineContentType(
   z.object({
     name: LocalizableText,
     description: LocalizableText,
+    /**
+     * What wearing or holding it costs or gives, in one plain line for the item card, when the
+     * numbers alone do not say it (#485): "Your armor counts for nothing."
+     */
+    note: LocalizableText.optional(),
     rarity: Rarity,
     category: ItemCategory,
     /** Gear progression tier; omit for things that are not gear (resources, keys). */

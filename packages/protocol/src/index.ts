@@ -3,6 +3,7 @@
  * Transport-agnostic: no Colyseus (or any network library) imports here.
  */
 export * from './appearance';
+export * from './buildings';
 export * from './chihuahuas';
 export * from './combat';
 export * from './comms';

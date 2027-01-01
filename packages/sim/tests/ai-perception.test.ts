@@ -40,6 +40,8 @@ function brain(d: EnemyDef): Brain {
     lastKnown: null,
     lastKnownAt: -1,
     seenAt: Number.NEGATIVE_INFINITY,
+    sightedAt: new Map(),
+    directive: null,
     awareness: new Map(),
     heardUpTo: 0,
     goal: null,

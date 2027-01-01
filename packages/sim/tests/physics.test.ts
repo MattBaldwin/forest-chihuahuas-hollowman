@@ -206,6 +206,7 @@ describe('sim physics integration', () => {
       'light',
       'campfire', // #52: after the light system burnt the fire's fuel
       'mark', // #51: after the AI decided who it went for
+      'buildings', // #485: after the AI perceived, before channels advance
       'interaction',
       'xp-awards',
     ]);

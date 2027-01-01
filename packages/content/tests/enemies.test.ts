@@ -88,6 +88,7 @@ describe('enemies (#44)', () => {
     const enemies = content.all(EnemyType);
     expect(enemies.map((e) => e.id).sort()).toEqual([
       'enemy.bark-skin',
+      'enemy.cabin-stalker',
       'enemy.hollowed',
       'enemy.needle-crow',
       'enemy.practice-hollowed',

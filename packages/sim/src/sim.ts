@@ -93,6 +93,12 @@ import { DEFAULT_STASH, type StashConfig } from './stash/config';
 import { createCampStash, type CampStash } from './stash/stash';
 import { DEFAULT_LOOT, type LootConfig } from './loot/config';
 import { containerSites, createLoot, type ContainerSite, type ContainerView } from './loot/loot';
+import {
+  createBuildings,
+  type BuildingSite,
+  type Buildings,
+  type BuildingView,
+} from './buildings/buildings';
 import { createCampfire, fireBars, type CampfireRuntime } from './camp/campfire';
 import { createMark, type MarkRuntime } from './mark/mark';
 import { createWaves, waveSize, type WaveRuntime } from './mark/waves';
@@ -189,6 +195,11 @@ export interface SimOptions {
    * containers are on (`containersOn`); tests pass a few by hand, which turns them on.
    */
   containers?: readonly ContainerSite[];
+  /**
+   * Buildings to explore (#485), placed in the world: their rooms, task, stalker and chest. None
+   * by default; the world's placement of the cabin comes with its model (part B).
+   */
+  buildings?: readonly BuildingSite[];
   /**
    * Whether this game has lootable containers (#37). Defaults to the session preset it starts
    * with (`session-preset.containers`, off in every preset for now); test-kit, dev and test
@@ -551,6 +562,12 @@ export interface Sim {
    * emitted: adapters send it to a client on join, reconnect or reload.
    */
   containerSync(): SimEvent;
+  /** Every building and hidden player, as events, not emitted (join, #485). */
+  buildingSync(): SimEvent[];
+  /** A building's state (#485), for tests and tools. */
+  building(id: number): BuildingView | undefined;
+  /** Whether a player is in a hiding place, and which building they are in (#485). */
+  hiding(eid: number): { hidden: boolean; peeking: boolean; inside: number | null };
   /** A container's state by id, or undefined (tests, tools). */
   getContainer(containerId: number): ContainerView | undefined;
   /** The loot context at a point now: ring, zone, phase, firelight, Mark (#37). */
@@ -824,6 +841,8 @@ export function createSim(options: SimOptions): Sim {
   const statuses = createStatuses(c, () => tick, DT);
   // Made below, once the light and the pack exist; the AI reads its zone only while running.
   let campfire: CampfireRuntime | undefined;
+  // Buildings to explore (#485), made once the loot and the downed rules exist.
+  let buildings: Buildings | undefined;
   const ai = createAiRuntime({
     world,
     c,
@@ -844,6 +863,8 @@ export function createSim(options: SimOptions): Sim {
     },
     dt: DT,
     phase: () => clock.state.phase,
+    // A player in a building's hiding place (#485). `buildings` is made below.
+    concealed: (eid) => buildings?.isHidden(eid) ?? false,
     strikeReach: (eid) =>
       (CombatProfile.stats[eid]?.REACH ?? 0) +
       weapons.forMoveset(
@@ -1035,6 +1056,49 @@ export function createSim(options: SimOptions): Sim {
   // Off (#37), it has no sites, so it offers and finds no container; it stays registered because
   // its update also rots drops and drops fighters' loot.
   interactions.register(loot.provider);
+  if (options.buildings && options.buildings.length > 0) {
+    // Caught is the same path as dying (#485): no building without the death rules.
+    if (!downed) throw new Error('createSim: buildings need the downed rules (downedRulesOn)');
+    const death = downed;
+    buildings = createBuildings({
+      events,
+      tick: () => tick,
+      content,
+      sites: options.buildings,
+      rng: rootRng.fork('buildings'),
+      lootRng: lootRng.fork('buildings'),
+      roller: loot.roller,
+      inventory,
+      players: () => [...players.values()].filter((eid) => c.Player.connected[eid] === true),
+      playerIdOf: (eid) => c.Player.playerId[eid],
+      positionOf: (eid) =>
+        Transform.x[eid] === undefined
+          ? null
+          : {
+              x: Transform.x[eid] as number,
+              y: Transform.y[eid] as number,
+              z: Transform.z[eid] as number,
+            },
+      sprinting: (eid) => c.Mover.mode[eid] === 'SPRINT',
+      place: (eid, p) => {
+        const feet = { x: p.x, y: (physics.groundHeightAt(p.x, p.z) ?? 0) + 0.05, z: p.z };
+        setVec3(Transform, eid, feet.x, feet.y, feet.z);
+        physics.setCharacterPosition(eid, feet);
+      },
+      groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
+      spawnEnemy: (enemyId, p, yaw) => sim.spawnEnemy(enemyId, p, yaw),
+      despawn: (eid) => sim.despawnCombatant(eid),
+      direct: (eid, d) => ai.direct(eid, d),
+      sightedAt: (stalker, eid) => ai.view(stalker)?.sightedAt[eid],
+      emitNoise: (p, radius, source) =>
+        ai.emitNoise(p.x, physics.groundHeightAt(p.x, p.z) ?? 0, p.z, radius, source),
+      channelOf: (eid) => interactions.channelOf(eid)?.target,
+      respawnCaught: (eid) => death.respawnNow(eid, 'CAUGHT'),
+      day: () => clock.state.day,
+      phase: () => clock.state.phase,
+    });
+    for (const p of buildings.providers) interactions.register(p);
+  }
   // The camp fire (#52), at the crafting station's campfire: the camp's centre. Tier 1 until camp
   // tiers exist (#53).
   const campfireOn =
@@ -1165,6 +1229,7 @@ export function createSim(options: SimOptions): Sim {
       ...(downed ? { downed } : {}),
       ...(campfire ? { campfire } : {}),
       ...(mark ? { mark } : {}),
+      ...(buildings ? { buildings } : {}),
       ai,
       observation,
     };
@@ -1396,6 +1461,7 @@ export function createSim(options: SimOptions): Sim {
       inputQueues.delete(eid);
       downed?.forget(eid);
       mark?.remove(eid);
+      buildings?.forget(eid);
       interactions.forget(eid);
       physics.removeCharacter(eid);
       for (const store of PLAYER_COMPONENTS) {
@@ -1703,6 +1769,13 @@ export function createSim(options: SimOptions): Sim {
     resourceNodeSync: () => resourceNodes.sync(),
     getResourceNode: (nodeId) => resourceNodes.view(nodeId),
     containerSync: () => loot.sync(),
+    buildingSync: () => buildings?.sync() ?? [],
+    building: (id) => buildings?.view(id),
+    hiding: (eid) => ({
+      hidden: buildings?.isHidden(eid) ?? false,
+      peeking: buildings?.isPeeking(eid) ?? false,
+      inside: buildings?.insideOf(eid) ?? null,
+    }),
     getContainer: (id) => loot.view(id),
     lootContextAt: (p) => loot.contextAt(p),
     rollLoot: (tableId, context, seedLabel) =>
@@ -1817,6 +1890,8 @@ export function createSim(options: SimOptions): Sim {
         { enemy: true },
       );
     }
+    // It cannot be killed (#485): blows land, but its health never drops below full.
+    if (def.unkillable) Health.floor[eid] = def.healthMax;
     ai.adopt(eid, def, { x: at.x, z: at.z });
     events.emit({
       type: 'ENEMIES',
@@ -2116,6 +2191,7 @@ export function createSim(options: SimOptions): Sim {
   });
   interactions.register(recruitment.provider);
   Object.assign(intentHandlers, recruitment.intents);
+  if (buildings) Object.assign(intentHandlers, buildings.intents);
 
   // What a crew gives its owner, and dismissing a member to the forest (#458).
   const crew = createCrew({

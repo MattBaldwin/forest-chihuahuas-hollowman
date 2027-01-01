@@ -126,6 +126,22 @@ export {
   type LootTableDef,
 } from './types/loot-table';
 export {
+  default as BuildingType,
+  checkBuildings,
+  HIDE_FORMS,
+  HideForm,
+  OUTSIDE,
+  type BuildingDef,
+} from './types/building';
+export {
+  default as BuildingTaskType,
+  checkBuildingTasks,
+  BUILDING_TASK_KINDS,
+  BuildingTaskKind,
+  TaskHold,
+  type BuildingTaskDef,
+} from './types/building-task';
+export {
   default as ContainerType,
   checkContainers,
   CONTAINER_FORMS,
@@ -150,6 +166,7 @@ export {
   LightResponse,
   Perception,
   Thief,
+  StalkerRules,
   type EnemyDef,
   type LightResponseKind,
 } from './types/enemy';

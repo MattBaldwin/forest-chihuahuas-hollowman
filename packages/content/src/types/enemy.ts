@@ -183,6 +183,63 @@ export const EnemyAi = z.object({
 });
 export type EnemyAi = z.infer<typeof EnemyAi>;
 
+/** Seconds `[min, max]`, min ≤ max. */
+const SecondsRange = z
+  .tuple([z.number().min(0).max(600), z.number().min(0).max(600)])
+  .refine(([min, max]) => min <= max, 'Range must be [min, max] with min ≤ max');
+
+/**
+ * How a building's stalker hunts (#485). The rule that matters most: it catches nobody it has not
+ * warned at least `warnSeconds` before (heard waking, coming in, or near).
+ */
+export const StalkerRules = z.object({
+  /** From the task starting to it being heard outside, seconds. */
+  wakeAfterSeconds: z.number().min(0).max(120).default(6),
+  /** From being heard outside to coming in by the door, seconds (at least `warnSeconds`). */
+  arriveSeconds: z.number().min(0).max(60).default(4),
+  /** It hears a player running (sprinting) this near, through walls, metres. */
+  hearRadius: z.number().positive().max(40).default(12),
+  /** A player this near hears it close (a `NEAR` warning), metres. */
+  nearRadius: z.number().positive().max(40).default(9),
+  /** The least warning before a catch, seconds. */
+  warnSeconds: z.number().positive().max(30).default(2.5),
+  /** Looking round a room, seconds. */
+  searchSeconds: z.number().min(0).max(60).default(5),
+  /** The share of rooms it searches where it stops at a hiding place, 0–1. */
+  stopAtHideShare: z.number().min(0).max(1).default(0.5),
+  /** Standing at a hiding place, seconds. */
+  stopSeconds: z.number().min(0).max(30).default(3),
+  /** After someone peeks while it stands there, the time to stop peeking before it is caught. */
+  leanSeconds: z.number().positive().max(10).default(1),
+  /**
+   * From its second search of a visit on: the share of its rounds that take it to the room where
+   * someone hides, where it stands at their hiding place (breathing, a hand on the curtain), 0–1.
+   * It never catches someone who keeps still.
+   */
+  lingerShare: z.number().min(0).max(1).default(0.7),
+  /** How long it stands there, seconds `[min, max]`. */
+  lingerSeconds: SecondsRange.default([3, 5]),
+  /** After this long inside, over the whole hunt, it comes back sooner (`lateReturnAfter`). */
+  lateAfterSeconds: z.number().min(0).max(900).default(90),
+  /** Gone, late in the hunt, it comes back after this long, seconds `[min, max]`. */
+  lateReturnAfter: SecondsRange.default([15, 25]),
+  /** Inside with no one seen for this long, it leaves, seconds `[min, max]`. */
+  leaveAfter: SecondsRange.default([20, 35]),
+  /** Gone, it comes back after this long while the task is not done, seconds `[min, max]`. */
+  returnAfter: SecondsRange.default([25, 50]),
+  /** A held task's noise cuts the time to its return by this share per second held, 0–1. */
+  drawnBackPerHeldSecond: z.number().min(0).max(1).default(0.04),
+  /** Hearing someone run inside, it comes to the sound at a run, not a walk (#485). */
+  runsToRunning: z.boolean().default(false),
+  /** It catches a player within this reach, metres. */
+  catchRange: z.number().positive().max(5).default(1.1),
+  /** Losing sight of whoever it chases for this long, it searches where they were, seconds. */
+  loseAfterSeconds: z.number().positive().max(30).default(2),
+  /** A step heard through walls every this many metres it walks (`STALKER_STEP`). */
+  stepMetres: z.number().positive().max(5).default(0.9),
+});
+export type StalkerRules = z.infer<typeof StalkerRules>;
+
 const EnemyType = defineContentType(
   'enemy',
   z.object({
@@ -282,6 +339,16 @@ const EnemyType = defineContentType(
      * it by the shortest way out. False: the fire means nothing to it (a wild chihuahua).
      */
     fearsFire: z.boolean().default(false),
+    /**
+     * It cannot be killed (#485: a building's stalker): blows land and stagger, but its health
+     * never drops below its maximum. The sim's existing health floor, set at its full health.
+     */
+    unkillable: z.boolean().default(false),
+    /**
+     * A building's stalker (#485): the numbers of its hunt. It walks (`walkSpeed`) and chases
+     * (`runSpeed`); a building names which enemy stalks it. Absent: not a stalker.
+     */
+    stalker: StalkerRules.optional(),
     ai: EnemyAi.prefault({}),
     perception: Perception.prefault({}),
     light: LightResponse.default({ kind: 'NONE' }),
@@ -296,6 +363,7 @@ type EnemyFields = {
   walkSpeed: number;
   runSpeed: number;
   ai: { patrolRadius: number; leashRadius: number };
+  stalker?: { arriveSeconds: number; warnSeconds: number } | undefined;
 };
 
 /** A run is no slower than a walk, and the leash reaches past the patrol. */
@@ -304,6 +372,14 @@ export function checkEnemies(defs: readonly EnemyFields[]): RuleViolation[] {
   for (const def of defs) {
     if (def.runSpeed < def.walkSpeed) {
       out.push({ id: def.id, path: ['runSpeed'], message: 'runSpeed must be at least walkSpeed' });
+    }
+    // Heard outside, it comes in no sooner than the warning it must give (#485).
+    if (def.stalker && def.stalker.arriveSeconds < def.stalker.warnSeconds) {
+      out.push({
+        id: def.id,
+        path: ['stalker', 'arriveSeconds'],
+        message: 'arriveSeconds must be at least warnSeconds',
+      });
     }
     if (def.ai.leashRadius <= def.ai.patrolRadius) {
       out.push({

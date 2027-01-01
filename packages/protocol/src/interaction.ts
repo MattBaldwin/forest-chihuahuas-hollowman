@@ -35,6 +35,12 @@ export const INTERACTION_TARGET_KINDS = [
   'CRAFT',
   /** A wild chihuahua's entity id: an offering's channel (#64, started by the `RECRUIT` intent). */
   'CHIHUAHUA',
+  /** A hiding place in a building (#485): `id` is the building's id × 256 + the place's index. */
+  'HIDING_SPOT',
+  /** A building's task socket (#485): set an item in it, or hold it. `id` is the building's id. */
+  'TASK_SOCKET',
+  /** A building's chest (#485): it opens once the task is done. `id` is the building's id. */
+  'BUILDING_CHEST',
 ] as const;
 export type InteractionTargetKind = (typeof INTERACTION_TARGET_KINDS)[number];
 
@@ -107,6 +113,12 @@ export const INTERACTION_REFUSALS = [
   'NEEDS_STATION',
   /** Crafting is off in this game (its session preset). */
   'CRAFTING_OFF',
+  /** A building's stalker sees the player: no hiding under its eyes (#485). */
+  'SEEN',
+  /** A building's chest before its task is done, or opened already this day (#485). */
+  'LOCKED',
+  /** A task socket wants nothing the player carries (#485). */
+  'NOTHING_TO_PLACE',
 ] as const;
 export type InteractionRefusal = (typeof INTERACTION_REFUSALS)[number];
 

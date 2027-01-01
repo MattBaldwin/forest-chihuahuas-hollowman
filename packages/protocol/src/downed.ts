@@ -26,6 +26,8 @@ export const RESPAWN_REASONS = [
   'BLED_OUT',
   /** Every connected player was down at once: the clock ran on to dawn. */
   'TEAM_WIPE',
+  /** A building's stalker caught them (#485): the same as dying, with no revive. */
+  'CAUGHT',
 ] as const;
 export type RespawnReason = (typeof RESPAWN_REASONS)[number];
 

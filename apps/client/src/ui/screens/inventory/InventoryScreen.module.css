@@ -542,6 +542,13 @@
   line-height: 1.35;
   color: #b7c1c8;
 }
+/* The item's price or gift in plain words (#485): not italic, in the card's strong colour. */
+.cardNote {
+  margin: 0;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--color-moon);
+}
 .cardStats {
   margin: 0;
   padding-top: var(--space-1);

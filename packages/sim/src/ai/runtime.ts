@@ -20,6 +20,7 @@ import {
   provoked,
   withinLeash,
   type AiCache,
+  type AiDirective,
   type AiStateName,
   type AiView,
   type Brain,
@@ -95,6 +96,11 @@ export interface AiDeps {
   readonly caches?: AiCaches;
   /** Take away a thief that got away (`ENEMY_ESCAPED` is already announced); else it is forgotten. */
   readonly depart?: (eid: number) => void;
+  /**
+   * Fighters hidden from every enemy's senses (#485: a player in a hiding place): not seen, not
+   * heard, not chased. Absent: nobody is.
+   */
+  readonly concealed?: (eid: number) => boolean;
 }
 
 /** An enemy's mind as tests and tools see it. */
@@ -113,6 +119,8 @@ export interface AiStateView {
   disguised: boolean;
   /** What a thief carries off (#50), or null. */
   carrying: string | null;
+  /** Tick each fighter was last seen, by entity (#485). */
+  sightedAt: Record<number, number>;
 }
 
 /** Things to count per tick (the cost report and its test). */
@@ -171,6 +179,11 @@ export interface AiRuntime {
   /** After combat control: steer the bodies (`enemy-movement` system). */
   move(tick: number): void;
   view(eid: number): AiStateView | undefined;
+  /**
+   * Send an enemy where something outside the AI decides (#485), or hand it back (null): it
+   * turns `DIRECTED` and follows the directive until it is cleared.
+   */
+  direct(eid: number, directive: AiDirective | null): void;
   readonly grid: NavGrid;
   /** Counters for the last tick. */
   readonly counters: AiCounters;
@@ -647,7 +660,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   function gatherFighters(): Candidate[] {
     const out: Candidate[] = [];
     for (const eid of query(world, [Combat, Health, Transform, Hitbox])) {
-      if (!isTargetable(c, eid)) continue;
+      if (!isTargetable(c, eid) || deps.concealed?.(eid)) continue;
       out.push({
         eid,
         x: Transform.x[eid] as number,
@@ -663,6 +676,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   function sprintNoises(tick: number): void {
     for (const eid of query(world, [c.Player, c.Mover, Transform])) {
       if (c.Mover.mode[eid] !== 'SPRINT' || c.Player.connected[eid] !== true) continue;
+      if (deps.concealed?.(eid)) continue;
       const p = at(eid) as { x: number; y: number; z: number };
       noises.emit({ ...p, radius: config.noise.sprint, source: eid, tick });
     }
@@ -774,7 +788,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         b.watched = deps.statuses.any(b.eid, b.def.ai.heldBy);
       }
       // A thief caught (#50) drops what it carries and runs, before anything else.
-      let next = caughtThief(b, p, fighters) ?? answerLight(b, p);
+      // A directed one (#485) does as it is told: its director reads its senses.
+      let next = b.directive ? undefined : (caughtThief(b, p, fighters) ?? answerLight(b, p));
       // A `GUARDED` one fights only while provoked (#64): when that ends, it goes home.
       if (
         !next &&
@@ -789,6 +804,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       }
       if (
         !next &&
+        !b.directive &&
         b.def.ai.fleeBelowHealth > 0 &&
         b.state !== 'FLEE' &&
         b.state !== 'STUNNED' &&
@@ -1286,6 +1302,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         lastKnown: null,
         lastKnownAt: -1,
         seenAt: Number.NEGATIVE_INFINITY,
+        sightedAt: new Map(),
+        directive: null,
         awareness: new Map(),
         heardUpTo: noises.latest,
         goal: null,
@@ -1400,7 +1418,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           !b.attacking &&
           !deps.statuses.any(b.eid, b.def.disguise.droppedBy),
         carrying: b.carrying,
+        sightedAt: Object.fromEntries(b.sightedAt),
       };
+    },
+    direct(eid, directive) {
+      const b = brains.get(eid);
+      if (!b) return;
+      b.directive = directive;
+      if (directive && b.state !== 'DIRECTED') enter(b, 'DIRECTED');
+      if (!directive && b.state === 'DIRECTED') enter(b, 'IDLE');
     },
     grid,
     counters,

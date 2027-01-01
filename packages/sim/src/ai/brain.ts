@@ -20,6 +20,12 @@ export const AI_STATES = [
   'PERCH',
   'DIVE',
   'RETREAT',
+  /**
+   * Told where to go by something outside the AI (#485: a building's stalker, whose rules need
+   * the building's rooms and hiding places). It walks or runs where `directive` says and faces
+   * where it says; perception, paths and steering are the usual ones.
+   */
+  'DIRECTED',
 ] as const;
 
 /** The states a flier (`def.flight`) may be in; it is never in another. */
@@ -35,6 +41,14 @@ export type AiStateName = (typeof AI_STATES)[number];
 
 /** How fast it wants to go. */
 export type Pace = 'STOP' | 'WALK' | 'RUN';
+
+/** Where a directed enemy goes and looks (#485). A null goal: it stands. */
+export interface AiDirective {
+  goal: PathPoint | null;
+  pace: Pace;
+  /** Where to face while standing; null: the way it walks. */
+  face: PathPoint | null;
+}
 
 /** One enemy's mind: everything the AI keeps about it between ticks. */
 export interface Brain {
@@ -58,6 +72,10 @@ export interface Brain {
   lastKnownAt: number;
   /** Tick the target was last seen (not just heard). */
   seenAt: number;
+  /** Tick each fighter was last seen (not heard), by entity (#485: "it sees you"). */
+  readonly sightedAt: Map<number, number>;
+  /** Where something outside the AI sends it (`DIRECTED`), or null (#485). */
+  directive: AiDirective | null;
   /** Awareness of each noticed fighter, 0–1. */
   readonly awareness: Map<number, number>;
   /** Noises after this one (`NoiseField.latest` when it last listened) are still unheard. */

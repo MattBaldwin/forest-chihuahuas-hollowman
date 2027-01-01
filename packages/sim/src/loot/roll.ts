@@ -28,6 +28,11 @@ export interface LootContext {
   mark: number;
   /** The opener's Mark multiplier at night outside firelight (#51); 1 if absent. */
   markMultiplier?: number;
+  /**
+   * The odds exactly as the table writes them: no ring, night or Mark scaling (#485: a building's
+   * chest, whose odds are published).
+   */
+  fixedOdds?: boolean;
 }
 
 /** An item a roll gave: `guaranteed` when a table's `guaranteed` line gave it (those never rot). */
@@ -69,6 +74,7 @@ export function createLootRoller(
     RARITIES.indexOf(content.get(ItemType, itemId)?.rarity ?? 'NORMAL');
 
   function factor(r: number, ctx: LootContext): number {
+    if (ctx.fixedOdds) return 1;
     const tier = tierOf(ctx.ring);
     let f = r <= tier ? config.belowTier ** (tier - r) : config.aboveTier ** (r - tier);
     if (r > 0) {

@@ -74,6 +74,7 @@ export function perceive(
     const strength = d <= p.nearSenseRadius ? 1 : 1 - 0.5 * (d / Math.max(range, 1e-6));
     const a = Math.min(1, (b.awareness.get(t.eid) ?? 0) + p.awarenessRise * strength * dt);
     b.awareness.set(t.eid, a);
+    b.sightedAt.set(t.eid, senses.tick);
     touched.add(t.eid);
     if (b.target === null || b.target === t.eid) {
       b.seenAt = senses.tick;

@@ -34,6 +34,7 @@ import {
 import { INITIAL_VIEW_STATE, viewStore } from '../src/state/view-store';
 import {
   InventoryView,
+  ItemCard,
   type InventoryViewProps,
 } from '../src/ui/screens/inventory/InventoryScreen';
 import {
@@ -425,6 +426,18 @@ describe('InventoryView', () => {
     expect(gameStore.getState()).toBe(before);
     expect(sink.sendIntent).not.toHaveBeenCalled();
     bindIntentSink(null);
+  });
+
+  it("says an item's price in plain words on its card (#485)", () => {
+    const card = (itemId: string) =>
+      renderToStaticMarkup(
+        <ItemCard source={inv(0, stack(itemId))} equipment={emptyEquipment()} />,
+      );
+    expect(card('item.heartwood-sliver')).toContain('Your armor counts for nothing.');
+    expect(card('item.drowned-mans-waders')).toContain('data-testid="item-note"');
+    expect(card('item.cairnstone-coat')).toContain('data-testid="item-note"');
+    // Items whose numbers say it all have no line.
+    expect(card('item.hiking-boots')).not.toContain('data-testid="item-note"');
   });
 
   it('says the world keeps going in multiplayer', () => {

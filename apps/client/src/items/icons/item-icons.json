@@ -2,71 +2,91 @@
   "cell": 256,
   "columns": 8,
   "width": 2048,
-  "height": 512,
+  "height": 768,
   "icons": {
     "models/items/bone": {
       "index": 0,
-      "hash": "2c547c1445484d2d"
+      "hash": "d336af371318e3fb"
+    },
+    "models/items/cairnstone-coat": {
+      "index": 1,
+      "hash": "f2d8a88014a0d55c"
     },
     "models/items/camp-jacket": {
-      "index": 1,
-      "hash": "2ed8b52eae5ad5c9"
+      "index": 2,
+      "hash": "0dcef96a3e9d18bd"
     },
     "models/items/cloth": {
-      "index": 2,
-      "hash": "4a7cc151d337b58c"
+      "index": 3,
+      "hash": "685a60d1edd6b6d4"
+    },
+    "models/items/drowned-mans-waders": {
+      "index": 4,
+      "hash": "e8f765f60ddda783"
     },
     "models/items/fiber": {
-      "index": 3,
-      "hash": "ad4b3597f425c3b3"
+      "index": 5,
+      "hash": "c96cdb684f18d7e3"
     },
     "models/items/flashlight-battery": {
-      "index": 4,
-      "hash": "68a3b49709dd08cf"
+      "index": 6,
+      "hash": "cfc983da757182b1"
+    },
+    "models/items/heartwood-sliver": {
+      "index": 7,
+      "hash": "47de0facc28ce4a7"
     },
     "models/items/hiking-boots": {
-      "index": 5,
-      "hash": "c738b03646312560"
+      "index": 8,
+      "hash": "12a496e521ae8f01"
     },
     "models/items/lucky-acorn": {
-      "index": 6,
-      "hash": "494dc8546c6d6dcc"
+      "index": 9,
+      "hash": "7a39629095227bae"
     },
     "models/items/marshmallow": {
-      "index": 7,
-      "hash": "c7ca272fab2c22b0"
+      "index": 10,
+      "hash": "1cdfdb110aa3ff60"
+    },
+    "models/items/orchard-pruning-hook": {
+      "index": 11,
+      "hash": "9c5bed36fc496ca1"
+    },
+    "models/items/rangers-pry-axe": {
+      "index": 12,
+      "hash": "c2e706461e4d69a2"
     },
     "models/items/rock": {
-      "index": 8,
-      "hash": "75382be4fec33ff4"
+      "index": 13,
+      "hash": "b45e5787ba7eebfe"
     },
     "models/items/scrap-metal": {
-      "index": 9,
-      "hash": "06640763559e394e"
+      "index": 14,
+      "hash": "ff901d180b4a8cfc"
     },
     "models/items/splitting-maul": {
-      "index": 10,
-      "hash": "f49b99d43a8f7391"
+      "index": 15,
+      "hash": "91438f01dcb2567c"
     },
     "models/items/stick": {
-      "index": 11,
-      "hash": "6fa794737039ba16"
+      "index": 16,
+      "hash": "9d0f75baab6f8717"
     },
     "models/items/stone": {
-      "index": 12,
-      "hash": "f7c4b15c584e7edb"
+      "index": 17,
+      "hash": "e037509457a55a38"
     },
     "models/items/torch": {
-      "index": 13,
-      "hash": "e52b14b40924a8ae"
+      "index": 18,
+      "hash": "f8bf91d807b7c1da"
     },
     "models/items/wood": {
-      "index": 14,
-      "hash": "11b8657941e15bcf"
+      "index": 19,
+      "hash": "1f77cda657f233dc"
     },
     "models/items/work-gloves": {
-      "index": 15,
-      "hash": "b11d45e490c1d0f6"
+      "index": 20,
+      "hash": "886f0432a1c6af3c"
     }
   }
 }

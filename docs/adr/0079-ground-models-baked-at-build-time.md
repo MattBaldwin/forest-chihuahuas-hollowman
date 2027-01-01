@@ -73,7 +73,9 @@ Chrome's trace.
 
 **Download:** 662 KB for all 16 files (394 KB gzipped), 11 to 146 KB each. A file loads only
 when its item first lies in view. The shared surface maps and scans they name are already in
-the `items` bundle.
+the `items` bundle. The test holds the total to 50 KB per model on average (800 KB for the
+first 16), so each new item brings its own share: with the five higher-tier items of #485 it is
+911 KB for 21.
 
 **Looks:** the finds look the same on a phone, by day and by night
 (`docs/screenshots/loot-finds-352/`). The icons are unchanged: the atlas and its hashes are not
