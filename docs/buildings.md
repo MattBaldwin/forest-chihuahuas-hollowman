@@ -16,7 +16,7 @@ stalker in `enemy/` and the chest's tables in `loot-table/`. The rules live in
    at a hiding place. Its first search of a visit is plain. From the second on, seven rounds in
    ten (`lingerShare`) take it to the room where someone hides, and it stands at their hiding
    place for 3–5 s (`lingerSeconds`; `STALKER_LINGER`: breathing, a hand on the curtain). Keeping
-   still is always safe. It hears a player running within `hearRadius`, through walls, and the task's
+   still is always safe. It hears a player running within `hearRadius`, through walls (and comes to them at a run, `runsToRunning`), and the task's
    hold within its `noiseRadius`, and goes to look. A player within `nearRadius` gets a `NEAR`
    warning. Its steps sound through walls (`STALKER_STEP`, with where it is).
 4. **Seen, it chases** at its run speed. That is faster than a player's walk and clearly slower
@@ -52,7 +52,7 @@ a stretch (8 m to 16 m). Stopping keeps what is done, and the progress shows.
 | Walk / chase                             | 1.4 / 4.6 m/s (player walk 3.6, sprint 6.4)  |
 | Heard outside after the task starts      | 6 s, then in 4 s later                       |
 | Warning before any catch                 | at least 2.5 s                               |
-| Hears running / near warning             | 12 m / 9 m                                   |
+| Hears running / near warning             | 12 m (comes at a run) / 9 m                  |
 | Search a room / stand at a hiding place  | 5 s / 3 s; stops at one in half the rooms    |
 | Peeking while it stands there            | caught 1 s later unless back in              |
 | At your hiding place (second search on)  | 7 rounds in 10, for 3–5 s                    |

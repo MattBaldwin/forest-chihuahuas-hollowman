@@ -270,6 +270,55 @@ describe('buildings (#485): the rules', () => {
     expect(ofType(a, 'PLAYER_CAUGHT')).toEqual([]);
   });
 
+  it('hearing someone run, it comes to the sound at a run; a walk it does not hear (#485)', () => {
+    const speedAfterHearing = (sprint: boolean) => {
+      const a = createArena(sprint ? 'runs-to-running' : 'walk-unheard', ['p', 'q']);
+      a.place('p', a.world({ x: 0, z: 30 }));
+      // q works the generator in the back room; it comes in by the front door.
+      const socket = a.world({ x: 2.5, z: -4.2 });
+      a.place('q', { x: socket.x - 0.2, z: socket.z + 0.8 });
+      a.sim.giveItem('q', 'item.flashlight-battery', 4);
+      a.step({ q: { yaw: yawTo(a.at('q'), socket) } });
+      // Set every battery, then crank: the hunt is on.
+      for (let i = 0; i < 20 * SECOND && a.sim.building(0)?.stalker !== 'ROAM'; i++) {
+        if (i % SECOND === 0) a.begin('q', 'TASK_SOCKET', 0);
+        a.step({ q: { yaw: yawTo(a.at('q'), socket) } });
+      }
+      expect(a.sim.building(0)?.stalker).toBe('ROAM');
+      a.sim.handleIntent('q', { type: 'CANCEL_INTERACTION' });
+      const s = a.sim.building(0)!.stalkerEid!;
+      const pos = () => ({ ...a.sim.snapshot().entities[s]!.transform! });
+      expect(until(a, () => a.roomAt(pos()) !== null, 5)).toBe(true);
+      expect(a.roomAt(pos())).not.toBe('back-room');
+      // Back and forth along the back room's far wall, out of its sight.
+      const ends = [a.world({ x: 1, z: -4.2 }), a.world({ x: 4.2, z: -4.2 })];
+      let leg = 0;
+      const pace = () => {
+        if (Math.hypot(a.at('q').x - ends[leg]!.x, a.at('q').z - ends[leg]!.z) < 0.5) leg = 1 - leg;
+        a.step({ q: walkInput(a.at('q'), ends[leg]!, sprint) });
+      };
+      let searched = false;
+      for (let i = 0; i < 3 * SECOND && !searched; i++) {
+        pace();
+        const e = ofType(a, 'BUILDING_CHANGED').at(-1);
+        searched = e?.stalker === 'SEARCH' && a.sim.building(0)?.stalker === 'SEARCH';
+      }
+      if (!searched) return null;
+      const from = pos();
+      for (let i = 0; i < SECOND / 2; i++) pace();
+      expect(a.sim.building(0)?.stalker).toBe('SEARCH');
+      const to = pos();
+      return Math.hypot(to.x - from.x, to.z - from.z) / 0.5;
+    };
+    const shipped = arenaContent();
+    const stalker = shipped.require(EnemyType, shipped.require(BuildingType, CABIN).stalker);
+    const running = speedAfterHearing(true);
+    expect(running).not.toBeNull();
+    expect(running!).toBeGreaterThan(stalker.walkSpeed * 1.8);
+    // Walking, it is not heard at all: no search toward q in those 3 s.
+    expect(speedAfterHearing(false)).toBeNull();
+  });
+
   it('walking off moves you out of hiding; hidden players are not heard running', () => {
     const a = boxArena();
     hide(a);
@@ -545,7 +594,7 @@ describe('buildings (#485): the generator cabin', () => {
     expect(times.at(-1)).toBeLessThanOrEqual(300);
   }, 120_000);
 
-  it('a careful player gets out nine times in ten, a human-ish one about seven, a hasty one less (fifty seeds each)', () => {
+  it('a careful player gets out nine times in ten, a human-ish one about seven, a hasty one four or five (fifty seeds each)', () => {
     const clean = (style: typeof CAREFUL, name: string) => {
       let n = 0;
       for (let i = 0; i < 50; i++) {
@@ -563,12 +612,12 @@ describe('buildings (#485): the generator cabin', () => {
     const human = clean(HUMAN, 'human');
     expect(human).toBeGreaterThanOrEqual(30);
     expect(human).toBeLessThanOrEqual(40);
-    // A hasty one (a long look every hide, late to hide, out at once) is caught more often. Over
-    // a hundred seeds it got out about six times in ten, above the goal of four or five: its long
-    // looks are the only thing that catches it, and the lean time barely moves that.
+    // A hasty one (runs everywhere, a long look every hide, late to hide, out at once) gets out
+    // four or five times in ten: running is heard and it comes at a run (`runsToRunning`). Over
+    // 200 seeds: careful 200, human 153, hasty 82 (hasty was 129 with it walking to the sound).
     const hasty = clean(HASTY, 'hasty');
-    expect(hasty).toBeGreaterThanOrEqual(15);
-    expect(hasty).toBeLessThanOrEqual(human);
+    expect(hasty).toBeGreaterThanOrEqual(18);
+    expect(hasty).toBeLessThanOrEqual(27);
   }, 300_000);
 
   it('never catches anyone without a warning at least its warning time before, over fifty seeds of random players', () => {

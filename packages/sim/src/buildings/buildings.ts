@@ -412,7 +412,7 @@ export function createBuildings(deps: BuildingsDeps): Buildings {
     directTo(s, goal, 'WALK');
   }
 
-  function search(s: Site, point: Point): void {
+  function search(s: Site, point: Point, pace: Pace = 'WALK'): void {
     const room = roomAt(s, point);
     const hides = s.def.hides.map((h, i) => ({ h, i })).filter(({ h }) => h.room === room);
     // From its second search of a visit on, it is drawn to where someone hides in this room.
@@ -429,7 +429,7 @@ export function createBuildings(deps: BuildingsDeps): Buildings {
       stopping: false,
       linger,
     };
-    directTo(s, s.mode.at, 'WALK');
+    directTo(s, s.mode.at, pace);
   }
 
   function leave(s: Site): void {
@@ -495,16 +495,16 @@ export function createBuildings(deps: BuildingsDeps): Buildings {
     return best;
   }
 
-  /** What it hears inside now: the held task, or a player running. Null: nothing. */
-  function heard(s: Site, from: Point): Point | null {
+  /** What it hears inside now: the held task, or a player running (`running`). Null: nothing. */
+  function heard(s: Site, from: Point): { at: Point; running: boolean } | null {
     const hold = s.task.hold;
     if (hold && holding(s) && dist(toWorld(s, s.def.socket), from) <= holdNoise(s)) {
-      return toWorld(s, s.def.socket);
+      return { at: toWorld(s, s.def.socket), running: false };
     }
     for (const p of s.inside) {
       if (hidden.has(p) || !deps.sprinting(p)) continue;
       const pp = at(p);
-      if (pp && dist(pp, from) <= s.rules.hearRadius) return pp;
+      if (pp && dist(pp, from) <= s.rules.hearRadius) return { at: pp, running: true };
     }
     return null;
   }
@@ -636,9 +636,10 @@ export function createBuildings(deps: BuildingsDeps): Buildings {
       case 'ROAM':
       case 'SEARCH': {
         const noise = heard(s, here);
-        if (noise && (m.kind === 'ROAM' || dist(noise, m.at) > ARRIVE * 2)) {
+        if (noise && (m.kind === 'ROAM' || dist(noise.at, m.at) > ARRIVE * 2)) {
           s.engagedTick = now;
-          search(s, noise);
+          // Running is heard for what it is: it comes at a run (#485: run and it hears you).
+          search(s, noise.at, noise.running && s.rules.runsToRunning ? 'RUN' : 'WALK');
           changed(s);
           return;
         }

@@ -229,6 +229,8 @@ export const StalkerRules = z.object({
   returnAfter: SecondsRange.default([25, 50]),
   /** A held task's noise cuts the time to its return by this share per second held, 0–1. */
   drawnBackPerHeldSecond: z.number().min(0).max(1).default(0.04),
+  /** Hearing someone run inside, it comes to the sound at a run, not a walk (#485). */
+  runsToRunning: z.boolean().default(false),
   /** It catches a player within this reach, metres. */
   catchRange: z.number().positive().max(5).default(1.1),
   /** Losing sight of whoever it chases for this long, it searches where they were, seconds. */

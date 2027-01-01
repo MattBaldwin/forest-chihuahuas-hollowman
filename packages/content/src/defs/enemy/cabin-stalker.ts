@@ -2,8 +2,8 @@ import EnemyType from '../../types/enemy';
 
 /**
  * What stalks a cabin (#485; not the Hollowman). It wakes when someone starts the cabin's task,
- * is heard outside, comes in and walks the rooms; it hears running and the generator's crank,
- * searches, leaves and comes back until the task is done. It cannot be killed, and it never
+ * is heard outside, comes in and walks the rooms; it hears running (and comes at a run) and the
+ * generator's crank, searches, leaves and comes back until the task is done. It cannot be killed, and it never
  * fights: it catches. Its walk is slower than a player's; its chase is faster than their walk and
  * clearly slower than their sprint, which costs stamina, so running buys a room, not escape.
  * Drawn as the hollowed stand-in until it has a model (part C).
@@ -23,6 +23,9 @@ export default EnemyType.define({
     wakeAfterSeconds: 6,
     arriveSeconds: 4,
     hearRadius: 12,
+    // Running is heard for what it is: it comes to the sound at a run (#485). The cabin is
+    // 10 m across, so hearing farther would change nothing; this is what makes running cost.
+    runsToRunning: true,
     nearRadius: 9,
     warnSeconds: 2.5,
     searchSeconds: 5,
