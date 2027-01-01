@@ -2265,9 +2265,8 @@ export function createSim(options: SimOptions): Sim {
       // the day's one place. Struck, he is no longer leaving and stays.
       for (const eid of [...spawnedByZone]) {
         if (!ai.has(eid) || !ai.leaving(eid)) continue;
-        const ex = Transform.x[eid] as number;
-        const ez = Transform.z[eid] as number;
-        if (ai.watched({ x: ex, y: (physics.groundHeightAt(ex, ez) ?? 0) + 1, z: ez })) continue;
+        // All of him: half behind a trunk, he is still in view.
+        if (observation.bodyObserved(eid)) continue;
         gone.delete(eid);
         spawnedByZone.delete(eid);
         sim.despawnCombatant(eid);

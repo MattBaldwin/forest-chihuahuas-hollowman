@@ -235,6 +235,11 @@ export interface Observation {
    */
   pointObserved(p: Vec3, range?: number): boolean;
   /**
+   * The same for a fighter already there, by its whole hit capsule: half behind a trunk it still
+   * shows, so it may not disappear yet (#400).
+   */
+  bodyObserved(eid: number): boolean;
+  /**
    * Whether player `viewer` could see fighter `eid` now, by its hit capsule, by the same rule as
    * any observable (#465: what a crew member growls at is what its owner cannot see). Asked on
    * demand: `eid` need not be watched. Someone down still sees. False if either is gone.
@@ -293,19 +298,25 @@ export function createObservation(deps: ObservationDeps): Observation {
     top: O.top[eid] ?? 0,
   });
 
+  /** A fighter by its hit capsule, or null if it is gone. */
+  const body = (eid: number): Sighted | null => {
+    const height = c.Hitbox.height[eid];
+    if (height === undefined || c.Transform.x[eid] === undefined) return null;
+    return {
+      x: c.Transform.x[eid] as number,
+      y: (c.Transform.y[eid] as number) + height * 0.6,
+      z: c.Transform.z[eid] as number,
+      radius: c.Hitbox.radius[eid] ?? 0,
+      top: height * 0.4,
+    };
+  };
+
   return {
     counters,
     sees(viewer, eid) {
       const v = viewerOf(viewer);
-      const height = c.Hitbox.height[eid];
-      if (!v || height === undefined || c.Transform.x[eid] === undefined) return false;
-      const at: Sighted = {
-        x: c.Transform.x[eid] as number,
-        y: (c.Transform.y[eid] as number) + height * 0.6,
-        z: c.Transform.z[eid] as number,
-        radius: c.Hitbox.radius[eid] ?? 0,
-        top: height * 0.4,
-      };
+      const at = body(eid);
+      if (!v || !at) return false;
       return observes(v, at, config.maxRange, config, clear, deps.lightAt);
     },
     watch(eid, o) {
@@ -365,6 +376,10 @@ export function createObservation(deps: ObservationDeps): Observation {
     },
     pointObserved(p, range = config.maxRange) {
       return viewers(true).some((v) => observes(v, p, range, config, clear, () => 1));
+    },
+    bodyObserved(eid) {
+      const at = body(eid);
+      return at !== null && this.pointObserved(at);
     },
   };
 }
