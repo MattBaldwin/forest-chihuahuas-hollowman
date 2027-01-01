@@ -252,6 +252,13 @@ export interface Brain {
   struckBy: Set<number>;
   /** A crew member's place in a fight (#481: crew-fight.ts). */
   crewFight?: CrewFight;
+  /** When this crew member last bit (#465: the crew takes its bites in turn). */
+  lastBiteAt?: number;
+  /**
+   * A crew member drew this foe off its owner (#465: it sprang at the foe that struck them): the
+   * foe goes for it, as for a taunt, till `until`.
+   */
+  drawnBy?: { eid: number; until: number } | null;
   /** The crew member that last bit it, and when (#481): it turns on it now and then. */
   bitten?: { by: number; at: number } | null;
   /** The crew member its blow now under way is aimed at, instead of its target (#481). */
@@ -381,6 +388,18 @@ export interface AiView {
   strikingAt?(foe: number, target: number): boolean;
   /** Seconds until `foe`'s blow at `target` can land (its wind-up left), or null if it is not striking at it (#481). */
   blowLandsIn?(foe: number, target: number): number | null;
+  /**
+   * Whether a crew member of `leader` may bite now (#465: the crew keeps its owner's pace), and
+   * how often it feints while it may not, per second. Absent: always, at its usual rate.
+   */
+  crewPace?(
+    leader: number,
+    fought?: boolean,
+  ): { bites: boolean; openedAt: number; feintsPerSecond: number };
+  /** A crew member of `leader` bit on its opening `openedAt`: that opening is used up (#465). */
+  spendCrewPace?(leader: number, openedAt: number): void;
+  /** The crew members of `leader` in a fight now (CHASE or ATTACK), by entity (#465). */
+  crewFighting?(leader: number): readonly Brain[];
   /** Whether nothing fixed stands between two points (trunks, tents, rocks): a straight ray (#481). */
   clearBetween?(
     a: { x: number; y: number; z: number },

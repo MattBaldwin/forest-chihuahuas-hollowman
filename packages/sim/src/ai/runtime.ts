@@ -72,6 +72,17 @@ export interface AiCaches {
 }
 
 export interface AiDeps {
+  /** An opening used up by a bite (#465: `AiView.spendCrewPace`). */
+  readonly spendCrewPace?: (leader: number, openedAt: number) => void;
+  /** Whether a crew member of `leader` may bite now, and its feint rate (#465: `AiView.crewPace`). */
+  readonly crewPace?: (
+    leader: number,
+    fought?: boolean,
+  ) => {
+    bites: boolean;
+    openedAt: number;
+    feintsPerSecond: number;
+  };
   readonly world: SimWorld;
   readonly c: Components;
   /** Who is looking at what (#45): holds a stalker still, keeps spawns out of view. */
@@ -311,6 +322,26 @@ const PRESSED_ROUND = 5;
 const TURN_NEAR = 1;
 /** Bitten by a crew member this lately, a foe may turn on it (#481), seconds. */
 const PEST_SECONDS = 3;
+/**
+ * Its owner struck, the nearest ready crew member springs at the foe that struck them and draws it
+ * off for this long, seconds; once in `DEFENDS_EVERY_SECONDS` for the whole crew (#465: defence,
+ * no damage).
+ */
+const DRAWS_FOR_SECONDS = 2;
+const DEFENDS_EVERY_SECONDS = 4;
+/** How near the struck owner a member must be to spring to it, metres. */
+const DEFENDS_WITHIN = 8;
+/**
+ * Foes go for the player first (#465): a crew member draws a foe off its owner only once the foe
+ * has landed `DEFENDS_AFTER_BLOWS` on them within `DEFENDS_BLOWS_WITHIN_SECONDS`, with its owner
+ * below `DEFENDS_BELOW_HEALTH` of their health, and never while a taunt holds the foe or within
+ * `DEFENDS_AFTER_TAUNT_SECONDS` of one running out.
+ */
+const DEFENDS_AFTER_BLOWS = 2;
+const DEFENDS_BLOWS_WITHIN_SECONDS = 6;
+const DEFENDS_AFTER_TAUNT_SECONDS = 4;
+/** And only while its owner is in trouble: below this share of their health. */
+const DEFENDS_BELOW_HEALTH = 0.5;
 /** Another this near ahead is in its way (m), and one this far out from the fire is not in the row (#51). */
 const IN_THE_WAY = 2.2;
 const IN_ROW = 6;
@@ -393,6 +424,70 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     const p = at(e.entityId);
     if (p) loud({ ...p, radius: config.noise.attack, source: e.entityId, tick: e.tick });
   });
+  /** When each owner's crew last sprang to their defence (#465). */
+  const defendedAt = new Map<number, number>();
+  /** The ticks of the blows each foe landed lately, by owner: `${foe}:${owner}`. */
+  const blowsOn = new Map<string, number[]>();
+  deps.events.on('ENTITY_DAMAGED', (e) => {
+    if (!e.blocked && e.amount > 0) defend(e.entityId, e.sourceId, e.tick);
+  });
+  /**
+   * An owner struck by a foe (#465): the nearest ready member of their crew springs at it and
+   * draws it off for `DRAWS_FOR_SECONDS`, at most once in `DEFENDS_EVERY_SECONDS` for the crew.
+   */
+  function defend(owner: number, foe: number | null, tick: number): void {
+    if (foe === null || !hostile(c, owner, foe)) return;
+    const f = brains.get(foe);
+    const there = at(owner);
+    // A rush out of the dark keeps to the player it is on till its first blow (#482).
+    if (!f || !there || f.leader !== null || f.rushOn) return;
+    // Its blows on them lately: the first is theirs to take.
+    const key = `${foe}:${owner}`;
+    const blows = (blowsOn.get(key) ?? []).filter(
+      (t) => tick - t < ticksIn(DEFENDS_BLOWS_WITHIN_SECONDS),
+    );
+    blows.push(tick);
+    blowsOn.set(key, blows);
+    if (blows.length < DEFENDS_AFTER_BLOWS) return;
+    // They are in trouble: a dog jumps in.
+    const hp = Health.current[owner];
+    const max = Health.max[owner];
+    if (hp === undefined || !max || hp >= DEFENDS_BELOW_HEALTH * max) return;
+    // Held by a taunt, or lately let go by one: the taunt has its say.
+    if (f.tauntedBy !== null) return;
+    for (const [t, since] of f.tauntSince) {
+      const seconds = brains.get(t)?.follow?.tactic.taunt?.seconds ?? 0;
+      if (tick <= since + ticksIn(seconds + DEFENDS_AFTER_TAUNT_SECONDS)) return;
+    }
+    const last = defendedAt.get(owner);
+    if (last !== undefined && tick - last < ticksIn(DEFENDS_EVERY_SECONDS)) return;
+    let best: Brain | null = null;
+    let near = DEFENDS_WITHIN;
+    for (const o of brains.values()) {
+      if (o.leader !== owner || !o.follow || o.attacking) continue;
+      if (!isTargetable(c, o.eid) || Combat.state[o.eid]?.action !== 'NONE') continue;
+      const p = at(o.eid);
+      if (!p) continue;
+      const d = Math.hypot(p.x - there.x, p.z - there.z);
+      if (d < near || (d === near && best !== null && o.eid < best.eid)) {
+        near = d;
+        best = o;
+      }
+    }
+    if (!best) return;
+    defendedAt.set(owner, tick);
+    blowsOn.delete(key);
+    f.drawnBy = { eid: best.eid, until: tick + ticksIn(DRAWS_FOR_SECONDS) };
+    // It springs at the foe: a feint in, not a bite (the bites keep their turns).
+    best.target = foe;
+    best.awareness.set(foe, Math.max(best.awareness.get(foe) ?? 0, config.alertAwareness));
+    best.joined.add(foe);
+    if (best.crewFight) {
+      best.crewFight.step = 'FEINT';
+      best.crewFight.until = tick + ticksIn(DRAWS_FOR_SECONDS / 2);
+    }
+    if (best.state !== 'CHASE' && best.state !== 'ATTACK') enter(best, 'CHASE');
+  }
   deps.events.on('ENTITY_DAMAGED', (e) => {
     // Whoever strikes first has no more peace.
     if (e.sourceId !== null && e.sourceId !== e.entityId) peace.delete(e.sourceId);
@@ -700,6 +795,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       return !!f && striking(f, target);
     },
     clearBetween: (a, p) => clear(a.x, a.y, a.z, p.x, p.y, p.z),
+    crewPace: deps.crewPace,
+    spendCrewPace: deps.spendCrewPace,
+    crewFighting(leader) {
+      const out: Brain[] = [];
+      for (const o of brains.values()) {
+        if (o.leader === leader && (o.state === 'CHASE' || o.state === 'ATTACK')) out.push(o);
+      }
+      return out;
+    },
     blowLandsIn(foe, target) {
       const f = brains.get(foe);
       if (!f || !striking(f, target)) return null;
@@ -1163,6 +1267,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         b.tauntedBy = t.eid;
       }
     }
+    // Drawn off its target by a crew member defending its owner (#465): that member, for a while.
+    const drawn = b.drawnBy;
+    if (drawn && tickNow < drawn.until && isTargetable(c, drawn.eid)) b.tauntedBy = drawn.eid;
+    else b.drawnBy = null;
     const t = b.tauntedBy;
     if (t === null) return;
     // A rush out of the dark keeps to the player it is on till its first blow (#482).

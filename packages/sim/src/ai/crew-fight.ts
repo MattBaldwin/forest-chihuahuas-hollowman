@@ -25,6 +25,11 @@ const REST_SECONDS = 2;
 /** How far round it swings to and fro at its flank, radians, and once in how long, seconds. */
 const SWING = 0.4;
 const SWING_SECONDS = 1.4;
+/**
+ * The crew takes its bites in turn (#465): for this long after an opening, the members that bit more
+ * lately give way to one ready that bit longer ago, seconds; after it anyone ready may.
+ */
+const TURN_GRACE_SECONDS = 0.6;
 /** It goes in from no further than this from the foe, metres. */
 const GOES_IN_FROM = 3;
 /** A feint: this near the foe, metres, for this long, seconds; about this often, per second. */
@@ -57,6 +62,20 @@ export interface CrewFight {
   restUntil: number;
   /** The foe was striking at it last tick. */
   struckAt: boolean;
+}
+
+/**
+ * Whether another crew member could take a bite now (#465: the crew's turn goes round those ready):
+ * not in one, rested, free, and near its foe. One resting or far off does not hold the turn.
+ */
+function readyToBite(o: Brain, v: AiView): boolean {
+  if (o.attacking || o.target === null || !o.crewFight) return false;
+  if (v.tick < o.attackReadyAt || v.tick < o.crewFight.restUntil || !v.free(o.eid)) return false;
+  // It must hold the foe's turn to strike and have room to (#372), or it would only hold up the rest.
+  if (o.turn !== o.target || !v.mayStrike(o, o.target)) return false;
+  const me = v.position(o.eid);
+  const foe = v.position(o.target);
+  return !!me && !!foe && Math.hypot(foe.x - me.x, foe.z - me.z) <= GOES_IN_FROM;
 }
 
 /** A number in [0, 1) from two integers: the same every run, and no draw from the AI's stream. */
@@ -143,6 +162,12 @@ export function crewFight(b: Brain, v: AiView): 'CHASE' | 'ATTACK' | null {
     b.buttons = INPUT_BUTTON.DODGE;
     return 'CHASE';
   }
+  // It keeps its owner's pace (#465): between the owner's blows it fights on without biting.
+  // A foe on its owner or on one of the crew in the fight (the same for every member).
+  const fought =
+    v.attackersOf(b.leader).length > 0 ||
+    (v.crewFighting?.(b.leader) ?? []).some((o) => v.attackersOf(o.eid).length > 0);
+  const pace = v.crewPace?.(b.leader, fought) ?? null;
   switch (f.step) {
     case 'BACK':
       goTo(b, spot(SPRINGS_TO), 'RUN');
@@ -160,6 +185,8 @@ export function crewFight(b: Brain, v: AiView): 'CHASE' | 'ATTACK' | null {
       if (v.toBody(b.eid, target) <= v.attackReach(b) && v.free(b.eid) && v.mayStrike(b, target)) {
         goTo(b, null, 'STOP');
         b.turnUntil = tick;
+        if (pace) v.spendCrewPace?.(b.leader, pace.openedAt);
+        b.lastBiteAt = tick;
         // Its bites as its ordinary attack picks them: heavy now and then (damage as before).
         b.buttons =
           v.rng.next() < b.def.ai.heavyAttackShare
@@ -171,7 +198,22 @@ export function crewFight(b: Brain, v: AiView): 'CHASE' | 'ATTACK' | null {
     default:
       break;
   }
+  // One bite an opening for the whole crew, and the crew takes them in turn: of those in the fight,
+  // the one that bit longest ago (#465).
+  const mine = b.lastBiteAt ?? -1;
+  const myTurn =
+    !pace ||
+    // Nobody else took it in time: anyone may, so no opening is lost.
+    tick - pace.openedAt >= v.ticks(TURN_GRACE_SECONDS) ||
+    !(v.crewFighting?.(b.leader) ?? []).some(
+      (o) =>
+        o !== b &&
+        readyToBite(o, v) &&
+        ((o.lastBiteAt ?? -1) < mine || ((o.lastBiteAt ?? -1) === mine && o.eid < b.eid)),
+    );
+  const mayBite = !pace || (pace.bites && myTurn);
   const ready =
+    mayBite &&
     tick >= b.attackReadyAt &&
     tick >= f.restUntil &&
     v.free(b.eid) &&
@@ -184,7 +226,8 @@ export function crewFight(b: Brain, v: AiView): 'CHASE' | 'ATTACK' | null {
     goTo(b, foe, 'RUN');
     return 'ATTACK';
   }
-  if (hash(b.eid, tick) < FEINTS_PER_SECOND / v.ticks(1)) {
+  const feints = !mayBite && pace ? pace.feintsPerSecond : FEINTS_PER_SECOND;
+  if (hash(b.eid, tick) < feints / v.ticks(1)) {
     f.step = 'FEINT';
     f.until = tick + v.ticks(FEINT_SECONDS);
   }

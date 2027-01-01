@@ -68,6 +68,28 @@ export const follow: AiState = {
       else goTo(b, spot, 'RUN');
       return undefined;
     }
+    // A foe near it that it has nothing to do with (#465: never idle in a fight): a warden stays
+    // beside its owner turning to it; any other circles to and fro at its place, facing it,
+    // growling. No bite, nothing shown.
+    const near = nearFoe(b, v, me);
+    const lv1 = v.velocity?.(b.leader as number) ?? null;
+    if (near && !outWithOwner && (!lv1 || Math.hypot(lv1.x, lv1.z) < LEADER_MOVING)) {
+      b.face = { x: near.x, z: near.z };
+      const at = offFire(inView(b, v, lead, f), b, v, lead, f.slot);
+      if (f.tactic.engage === 'ATTACKERS') {
+        if (Math.hypot(at.x - me.x, at.z - me.z) <= v.config.arriveDistance) goTo(b, null, 'STOP');
+        else goTo(b, at, 'WALK');
+        return undefined;
+      }
+      // To and fro across the foe's line, about its place.
+      const ax = near.x - at.x;
+      const az = near.z - at.z;
+      const len = Math.hypot(ax, az) || 1;
+      const sway = SWAY * Math.sin((2 * Math.PI * v.tick) / v.ticks(SWAY_SECONDS) + b.eid);
+      const spot = { x: at.x - (az / len) * sway, z: at.z + (ax / len) * sway };
+      goTo(b, v.walkable(b, spot) ? spot : at, 'WALK');
+      return undefined;
+    }
     b.face = null;
     const gap = Math.hypot(lead.x - me.x, lead.z - me.z);
     const lv0 = v.velocity?.(b.leader as number) ?? null;
@@ -129,6 +151,33 @@ export const follow: AiState = {
     return undefined;
   },
 };
+
+/** A foe this near a crew member it has nothing to do with, it faces (#465), metres. */
+const NEAR_FOE = 4;
+/** How far it sways to and fro at its place facing it, metres, and once in how long, seconds. */
+const SWAY = 0.6;
+const SWAY_SECONDS = 1.8;
+
+/** The nearest foe within `NEAR_FOE` of a crew member that it knows of, or null (#465). */
+function nearFoe(
+  b: Brain,
+  v: AiView,
+  me: { x: number; z: number },
+): { x: number; z: number } | null {
+  let best: { x: number; z: number } | null = null;
+  let d = NEAR_FOE;
+  for (const [eid, a] of b.awareness) {
+    if (a < v.config.alertAwareness || !v.isThreat(b, eid) || !v.targetable(eid)) continue;
+    const p = v.position(eid);
+    if (!p) continue;
+    const gap = Math.hypot(p.x - me.x, p.z - me.z);
+    if (gap <= d) {
+      d = gap;
+      best = p;
+    }
+  }
+  return best;
+}
 
 /**
  * `p`, or a point off the camp fire's ring of stones (#465): the ring and a dog's length (its body
