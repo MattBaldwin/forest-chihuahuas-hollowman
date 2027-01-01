@@ -172,6 +172,19 @@ export interface Brain {
   placeAgain: number;
   /** Which way it prowls round the camp fire's edge when its target is inside (#52): 1 or −1. */
   prowlDir: number;
+  /**
+   * Struck from inside the fire's light by `by` within its reach (#482): it may strike that one
+   * back, in the light or not, until `until` (ticks).
+   */
+  strikeBack?: { by: number; until: number } | null;
+  /** Waiting out of the light, it darts in to the very edge until this tick (#482: a feint). */
+  feintUntil?: number;
+  /** Laying siege: the nearest foe it could strike, wherever they are (#482), and its place
+   * round the fire from that foe's bearing, radians (it keeps near them). */
+  siegeNear?: PathPoint | null;
+  siegeSlot?: number;
+  /** Barred on its way to that place, it prowls as it will until this tick. */
+  slotAgain?: number;
   /** A flier (#47): the perch it sits on or makes for, or null. */
   perch: FlyPoint | null;
   /** A flier: where it flies straight to, and how fast (m/s); null: it holds still. */

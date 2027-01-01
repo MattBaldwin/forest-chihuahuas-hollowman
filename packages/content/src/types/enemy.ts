@@ -117,6 +117,13 @@ export const EnemyAi = z.object({
   patrolRadius: z.number().min(0).max(100).default(10),
   /** Gives up a chase and goes home past this distance from home. */
   leashRadius: z.number().positive().max(300).default(45),
+  /**
+   * The step out of the light (#482). Laying siege to a camp fire it fears, the moment a foe steps
+   * out of the fire's light within this many metres of it, it runs at them, at once, whatever it
+   * was doing: every one of them near does, from wherever each stands. 0: it notices them as it
+   * would anyone. Agent's choice for the balance pass.
+   */
+  rushOutOfLight: z.number().min(0).max(60).default(0),
   /** Flees once its health falls to this share of its maximum (0: never). */
   fleeBelowHealth: z.number().min(0).max(1).default(0),
   /**

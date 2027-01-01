@@ -254,6 +254,11 @@ export interface SimOptions {
    */
   nightWaveAtLeast?: number;
   /**
+   * In place of both, night by night (#482): `byNight[0]` on night one, the next on night two, the
+   * last on every night after, and `halfNightExtra` more join half-way through each night.
+   */
+  nightWaveLadder?: { readonly byNight: readonly number[]; readonly halfNightExtra: number };
+  /**
    * Whether this game has crafting (#307). Defaults to the session preset it starts with
    * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
    */
@@ -2290,6 +2295,12 @@ export function createSim(options: SimOptions): Sim {
     const waveRules = {
       ...markRules.waves,
       ...(options.nightWaveAtLeast === undefined ? {} : { atLeast: options.nightWaveAtLeast }),
+      ...(options.nightWaveLadder === undefined
+        ? {}
+        : {
+            atLeastByNight: [...options.nightWaveLadder.byNight],
+            halfNightExtra: options.nightWaveLadder.halfNightExtra,
+          }),
     };
     const upPlayers = () => {
       const out: { eid: number; x: number; z: number; up: boolean }[] = [];
@@ -2340,6 +2351,13 @@ export function createSim(options: SimOptions): Sim {
       rng: rootRng.fork('night-waves'),
       dt: DT,
       phase: () => clock.state.phase,
+      night: () => clock.state.day,
+      nightShare: () => {
+        const { startedAtMs, endsAtMs } = clock.state;
+        return endsAtMs > startedAtMs
+          ? (tick * TICK_MS - startedAtMs) / (endsAtMs - startedAtMs)
+          : 0;
+      },
       enabled: spawnsOn,
       camp,
       players: () => upPlayers().filter((p) => p.up),

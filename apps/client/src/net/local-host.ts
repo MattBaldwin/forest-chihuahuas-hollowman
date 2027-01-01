@@ -180,6 +180,8 @@ export interface LocalGameOptions {
   nightWavesOn?: boolean;
   /** At least this many come to camp every night (`SimOptions.nightWaveAtLeast`). */
   nightWaveAtLeast?: number;
+  /** Night by night in place of that (`SimOptions.nightWaveLadder`, #482). */
+  nightWaveLadder?: { readonly byNight: readonly number[]; readonly halfNightExtra: number };
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -296,6 +298,9 @@ export class LocalGameHost {
       ...(this.options.nightWaveAtLeast === undefined
         ? {}
         : { nightWaveAtLeast: this.options.nightWaveAtLeast }),
+      ...(this.options.nightWaveLadder === undefined
+        ? {}
+        : { nightWaveLadder: this.options.nightWaveLadder }),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),

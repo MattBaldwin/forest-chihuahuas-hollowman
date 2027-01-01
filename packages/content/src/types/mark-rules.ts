@@ -32,6 +32,13 @@ const MarkRulesType = defineContentType(
         playerExponent: z.number().min(0).max(1).default(0.5),
         /** This many come even to a room without any Mark, from the camp's own tables (#394). */
         atLeast: z.number().int().min(0).max(24).default(0),
+        /**
+         * In place of `atLeast`, night by night (#482): the first entry on night one, the next on
+         * night two, the last on every night after. Absent: `atLeast` every night.
+         */
+        atLeastByNight: z.array(z.number().int().min(0).max(24)).min(1).max(30).optional(),
+        /** This many more join the wave half-way through each night (#482). */
+        halfNightExtra: z.number().int().min(0).max(24).default(0),
         /** Most enemies a wave may hold in all. */
         maxTotal: z.number().int().min(0).max(200).default(24),
         /** Most of a wave alive at once (sized for a phone); the rest queue. */

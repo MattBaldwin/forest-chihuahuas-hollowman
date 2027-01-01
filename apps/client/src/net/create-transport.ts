@@ -271,8 +271,11 @@ export async function createTransport(
               armedGrace: { afterSeconds: 20, earliestSeconds: 150, latestSeconds: 300 },
             },
             enemiesPerPlayer: 1,
-            // At least three come to camp every night (combat lane, #396).
+            // At least three come to camp every night (combat lane, #396) ...
             nightWaveAtLeast: 3,
+            // ... but the first night one, two from half-way through, one more each night after
+            // (the supervisor, #482): 1→2, 2→3, 3→4, then 3→4 every night.
+            nightWaveLadder: { byNight: [1, 2, 3], halfNightExtra: 1 },
           }
         : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),

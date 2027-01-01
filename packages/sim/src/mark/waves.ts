@@ -70,6 +70,10 @@ export interface WaveDeps {
   readonly rng: Rng;
   readonly dt: number;
   readonly phase: () => Phase;
+  /** Which night it is: 1 on the first (#482: `atLeastByNight`). */
+  readonly night?: () => number;
+  /** How far through the night it is, 0 to 1 (#482: `halfNightExtra`). */
+  readonly nightShare?: () => number;
   /** Whether waves may come at all (the switch, and enemy spawning). */
   readonly enabled: () => boolean;
   readonly camp: { readonly x: number; readonly z: number };
@@ -118,14 +122,29 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
   let lastPhase: Phase | null = null;
   const every = Math.max(1, Math.round(rules.spawnEverySeconds / deps.dt));
 
-  const nightfall = () => {
-    queue = [];
-    if (!deps.enabled()) return;
+  /** Those still to join half-way through tonight (#482). */
+  let extra = 0;
+  /** The night's wave, `more` of them or as many as tonight's Mark brings. */
+  const plan = (more?: number): string[] => {
     const t = deps.tonight();
-    const size = waveSize(rules, t.total, t.players.length);
     const home = t.angered.size === 0 && t.zones.size === 0 ? (deps.home?.() ?? null) : null;
     const zones = home === null ? t.zones : new Map([[home, 1]]);
-    queue = planWave(rules, size, t.angered, zones, deps.tablesFor, rng);
+    const byNight = rules.atLeastByNight;
+    const night = Math.max(1, deps.night?.() ?? 1);
+    const atLeast = byNight ? (byNight[Math.min(night, byNight.length) - 1] ?? 0) : rules.atLeast;
+    const size = more ?? waveSize({ ...rules, atLeast }, t.total, t.players.length);
+    return planWave(rules, size, t.angered, zones, deps.tablesFor, rng);
+  };
+  let planned = 0;
+
+  const nightfall = () => {
+    queue = [];
+    extra = 0;
+    planned = 0;
+    if (!deps.enabled()) return;
+    queue = plan();
+    planned = queue.length;
+    extra = Math.max(0, Math.min(rules.halfNightExtra, rules.maxTotal - planned));
   };
 
   /** A point it may appear at: out of sight, beyond every light, away from anyone out there. */
@@ -188,6 +207,10 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
         deps.despawn(eid);
       }
       return;
+    }
+    if (phase === 'NIGHT' && extra > 0 && (deps.nightShare?.() ?? 0) >= 0.5) {
+      queue.push(...plan(extra));
+      extra = 0;
     }
     if (phase !== 'NIGHT' || queue.length === 0 || tick % every !== 0) return;
     let living = 0;
