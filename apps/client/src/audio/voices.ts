@@ -255,7 +255,8 @@ export async function playOneShot(
     return;
   }
   const chain = buildChain(ctx, def, bus);
-  chain.level.gain.value = (options.gain ?? 1) * dbToGain(def.gainDb + variation.gainDb);
+  const jitterDb = def.gainJitterDb > 0 ? (random() * 2 - 1) * def.gainJitterDb : 0;
+  chain.level.gain.value = (options.gain ?? 1) * dbToGain(def.gainDb + variation.gainDb + jitterDb);
   if (chain.filter && options.cutoff !== undefined) chain.filter.frequency.value = options.cutoff;
   if (chain.panner) {
     chain.panner.positionX.value = options.x ?? 0;

@@ -22,7 +22,7 @@ import { HOLLOWED_STAND_IN } from '../../src/characters/stand-ins';
 import { CombatPresenter } from '../../src/combat-fx/combat-presenter';
 import { DrawnFighter, GoreLookup } from '../../src/combat-fx/fighters';
 import { type AimTarget, aimStrike, runsIn, PLAYER_HEIGHT } from '../../src/combat-fx/swing-aim';
-import { seversWith, strikeFor, swingFor } from '../../src/combat-fx/swing-for';
+import { blowFor, seversWith, strikeFor, swingFor } from '../../src/combat-fx/swing-for';
 import { gameContent } from '../../src/content';
 import { TickClock } from '../../src/engine/tick-clock';
 import { PlayerInput } from '../../src/input/player-input';
@@ -174,6 +174,7 @@ export async function fightStage(stage: Stage) {
     feedback: combatFeedbackFor(content),
     swingFor: (move, step) => swingFor(content, move, step),
     seversWith: (move) => seversWith(content, move),
+    blowFor: (move, step) => blowFor(content, move, step),
     strikeFor: (e) => strikeFor(content, e),
     random: () => 0.5,
   });

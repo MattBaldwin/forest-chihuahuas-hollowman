@@ -6,13 +6,19 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { outputFiles, type Sound, SOUNDS, SOURCES } from './library';
+import { BLOWS } from './blows';
+import { outputFiles, type Sound, type SourceKey, SOUNDS, SOURCES } from './library';
 import { OUT_DIR, PUBLIC_DIR } from './paths';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+type Listed = Pick<Sound, 'name' | 'category' | 'description' | 'loop'> & {
+  length?: number;
+  layers: readonly { source: SourceKey }[];
+};
+
 /** The review page; `base` is the relative path from the page to apps/client/public. */
-export function listeningPage(sounds: readonly Sound[], base: string): string {
+export function listeningPage(sounds: readonly Listed[], base: string): string {
   const rows = sounds.map((sound) => {
     const files = outputFiles(sound);
     const sources = [...new Set(sound.layers.map((l) => l.source))].map((key) => {
@@ -20,7 +26,7 @@ export function listeningPage(sounds: readonly Sound[], base: string): string {
       return `<a href="${esc(s.page)}">${esc(s.title)}</a> by ${esc(s.author)} (${s.license})`;
     });
     return `<section>
-  <h2>${esc(sound.name)} <small>${sound.category} · ${sound.length} s${sound.loop ? ' · loop' : ''}</small></h2>
+  <h2>${esc(sound.name)} <small>${sound.category}${sound.length ? ` · ${sound.length} s` : ''}${sound.loop ? ' · loop' : ''}</small></h2>
   <p>${esc(sound.description)}</p>
   <audio controls preload="none"${sound.loop ? ' loop' : ''}>
     <source src="${base}/${files.ogg}" type="audio/ogg; codecs=opus">
@@ -76,6 +82,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   await mkdir(OUT_DIR, { recursive: true });
   const page = join(OUT_DIR, 'listen.html');
   const base = relative(OUT_DIR, PUBLIC_DIR).split('\\').join('/');
-  await writeFile(page, listeningPage(SOUNDS, base));
+  await writeFile(page, listeningPage([...SOUNDS, ...BLOWS], base));
   console.log(`Open ${pathToFileURL(page).href} in a browser to review every sound.`);
 }

@@ -368,6 +368,74 @@ export const SOURCES = {
     '4287f19866a5cb5910afb332dad1057d160295fb3b63e74bba00221d5afe9e80',
     'A recorded orchestral bass drum hit (Versilian Studios Chamber Orchestra 2 CE)',
   ),
+  // Blows (#487, blows.ts).
+  stickOnBall: fs(
+    '569541',
+    'bmacphail',
+    '12816528',
+    'Wooden Stick Whacks Medicine Ball.wav',
+    '424986060d370a1e2fcea1e49fcc07ba116b29cd25d0e03a59a148299b590d4d',
+    'A wooden stick striking a heavy medicine ball',
+  ),
+  trunkOnGround: fs(
+    '550918',
+    'Profispiesser',
+    '6667441',
+    'FXSaSc Wood Tree Trunk Impact Ground Forest 5 Variants',
+    'adab599b317cd3255d838a999793c6a8b58c56739f31fa5d24895d43b283daf8',
+    'A piece of tree trunk dropped on the forest floor, five times',
+  ),
+  kickedTrunk: fs(
+    '845997',
+    'Dakenber',
+    '18492521',
+    'WOODHit_Kick-Tree-Trunk-Solid-Impact_Dakenber_H1e-32b',
+    '423a5176a0c0a5624f942481d6675957027bfcdeb8c82dfe814597f7a0f7fc05',
+    'A solid kick against a tree trunk',
+  ),
+  punchingBag: fs(
+    '53985',
+    'qubodup',
+    '71257',
+    'Punching Bag Sound Effects',
+    'f98b901b9a050a30292afd68d2e08ca2d34b2a6d3f3e709a675cddf01272e7a4',
+    'Fists on a punching bag',
+  ),
+  punches: fs(
+    '753427',
+    'Vrymaa',
+    '13973196',
+    'Hits & Fight - Punching',
+    '610a0c7945b0527c86284ed0b95e751d77a7906bcfd7071bf9f2561f0d29e779',
+    'Punches landing, dry',
+  ),
+  meatPounded: {
+    ...fs(
+      '871872',
+      'H%C3%BClyeHangok',
+      '19229683',
+      'Someone is pounding a piece of meat',
+      '00457a5f36d51e9370674a3ffb29cf47992cdafb9946e70cdfdf7629b6e988a6',
+      'A piece of meat being pounded',
+    ),
+    author: 'HülyeHangok',
+  },
+  bodyOnDirt: fs(
+    '504626',
+    'leonelmail',
+    '4437257',
+    'BODY FALL - V HVY - DIRT',
+    '336a44d95279173764073a9b2d4d7e12f4167cfb0c1ad5c58e316895e129c6bb',
+    'A heavy body falling on dirt',
+  ),
+  bodyOnWood: fs(
+    '235702',
+    'speedygonzo',
+    '3865966',
+    'Bodyfall_wood surface.wav',
+    '890c51a285c90090f261f7fc41635d72aaaefe2633c7239d39e18fc6803c5127',
+    'A body falling on a wooden surface',
+  ),
 } as const satisfies Record<string, Source>;
 
 export type SourceKey = keyof typeof SOURCES;
@@ -1148,12 +1216,12 @@ export const OUTPUT_DIR = 'apps/client/public/assets/audio';
  * Opus can't play), so it must not `loadBundle` both. Asset refs are `<category>/<name>` and
  * `<category>/<name>.aac`.
  */
-export function outputFiles(sound: Sound): { ogg: string; aac: string } {
+export function outputFiles(sound: Pick<Sound, 'category' | 'name'>): { ogg: string; aac: string } {
   const base = `assets/audio/${sound.category}/${sound.name}`;
   return { ogg: `${base}.ogg`, aac: `${base}.aac.m4a` };
 }
 
 /** Encoder bitrates, kbit/s. */
-export function bitrates(sound: Sound): { opus: number; aac: number } {
+export function bitrates(sound: Pick<Sound, 'channels'>): { opus: number; aac: number } {
   return sound.channels === 1 ? { opus: 48, aac: 64 } : { opus: 80, aac: 112 };
 }

@@ -13,7 +13,7 @@ import {
   setVolume,
   volumeStore,
 } from '../src/audio/audio-settings';
-import { AudioEngine } from '../src/audio/engine';
+import { AudioEngine, guardCurve } from '../src/audio/engine';
 import { GameAudio } from '../src/audio/game-audio';
 import {
   clearingCrossing,
@@ -31,6 +31,7 @@ import {
   musicStateFor,
 } from '../src/audio/music';
 import { installAudioUnlock, UNLOCK_EVENTS } from '../src/audio/unlock';
+import { playCue } from '../src/audio/cues';
 import { pickVariation } from '../src/audio/variation';
 import { LoopVoice, playOneShot } from '../src/audio/voices';
 import { INITIAL_GAME_STATE } from '../src/state/game-store';
@@ -88,11 +89,36 @@ describe('volume settings (#75)', () => {
     setVolume('MASTER', 0);
     expect(engine.busGain('MASTER')).toBe(0);
     // Every bus feeds master, which feeds the speakers.
-    const master = (engine.bus('MUSIC') as unknown as FakeGain).connections[0] as FakeGain;
-    expect(master.connections[0]).toBe(ctx.destination);
-    for (const bus of ['MUSIC', 'SFX', 'AMBIENCE', 'VOCAL', 'UI'] as const) {
-      expect((engine.bus(bus) as unknown as FakeGain).connections[0]).toBe(master);
-    }
+    const next = (n: unknown) => (n as FakeNode).connections[0] as FakeGain;
+    const master = next(engine.bus('SFX'));
+    // (Through the guard against clipping, #487: down into its curve's range, and the curve.)
+    expect(next(next(next(master)))).toBe(ctx.destination);
+    for (const bus of ['VOCAL', 'UI'] as const) expect(next(engine.bus(bus))).toBe(master);
+    // Music and ambience through what gives way to a blow.
+    expect(next(engine.bus('MUSIC'))).toBe(next(engine.bus('AMBIENCE')));
+    expect(next(next(engine.bus('MUSIC')))).toBe(master);
+  });
+
+  it('leaves the mix as it is up to 0.8, and never lets it past full scale (#487)', () => {
+    const curve = guardCurve();
+    const span = 8;
+    const out = (x: number) => curve[Math.round(((x / span + 1) / 2) * (curve.length - 1))]!;
+    for (const x of [-0.75, -0.25, 0, 0.5, 0.75]) expect(out(x)).toBeCloseTo(x, 3);
+    for (let i = 1; i < curve.length; i++) expect(curve[i]!).toBeGreaterThanOrEqual(curve[i - 1]!);
+    // Three of the hardest blows in one picture, at full volume.
+    expect(out(3 * 0.85 * 10 ** (7 / 20))).toBeLessThan(1);
+  });
+
+  it('music and ambience give way to a blow at once, and are back in less than half a second (#487)', () => {
+    const ctx = new FakeAudioContext();
+    const engine = engineWith(ctx);
+    const way = (engine.bus('MUSIC') as unknown as FakeGain).connections[0] as FakeGain;
+    engine.duck(0.5, 0.45);
+    expect(way.gain.value).toBe(0.5);
+    expect(way.gain.ramp).toEqual([1, 0.45]);
+    // A softer one meanwhile does not bring them back.
+    engine.duck(0.9, 0.45);
+    expect(way.gain.value).toBe(0.5);
   });
 });
 
@@ -379,6 +405,27 @@ describe('voices (#75)', () => {
     expect(rate).toBeGreaterThanOrEqual(low.rate! * (1 - low.pitchJitter));
     expect(rate).toBeLessThanOrEqual(low.rate! * (1 + low.pitchJitter));
   });
+
+  it('plays each take of a blow a little higher or lower, louder or softer, never twice running (#487)', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.setState('running');
+    const engine = engineWith(ctx);
+    const blow = sound('sound.blow-stick-body-light');
+    const random = seeded(9);
+    const gains: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      await playOneShot(engine, blow, { random });
+      const source = ctx.sources.at(-1)!;
+      expect(source.playbackRate.value).toBeGreaterThanOrEqual(0.97);
+      expect(source.playbackRate.value).toBeLessThanOrEqual(1.03);
+      gains.push(20 * Math.log10((source.connections[0] as FakeGain).gain.value) - blow.gainDb);
+    }
+    for (const db of gains) expect(Math.abs(db)).toBeLessThanOrEqual(1);
+    expect(Math.max(...gains) - Math.min(...gains)).toBeGreaterThan(1);
+    const takes = ctx.sources.map((s) => s.buffer);
+    for (let i = 1; i < takes.length; i++) expect(takes[i]).not.toBe(takes[i - 1]);
+    expect(new Set(takes).size).toBe(4);
+  });
 });
 
 describe('game audio bridge (#75)', () => {
@@ -434,6 +481,23 @@ describe('game audio bridge (#75)', () => {
       fireRadius: 9,
       random: seeded(11),
     });
+  });
+
+  it('has every sound of a fight at hand, and the forest gives way to a blow (#487)', async () => {
+    await run(0.1);
+    for (const strength of ['light', 'chain', 'heavy', 'kill'])
+      expect(ctx.decoded.filter((u) => u.includes(`stick-body-${strength}-`))).toHaveLength(4);
+    expect(ctx.decoded.some((u) => u.includes('body-falls'))).toBe(true);
+    const way = (engine.bus('AMBIENCE') as unknown as FakeGain).connections[0] as FakeGain;
+    playCue('sound.weapon-whoosh', 0, 2, 0);
+    expect(way.gain.value).toBe(1);
+    // Close by all the way down; ten times as far, a tenth of it.
+    const { x, y, z } = camera.position;
+    playCue('sound.blow-stick-body-light', x + 40, y, z);
+    expect(way.gain.value).toBeCloseTo(0.95, 5);
+    playCue('sound.blow-stick-body-light', x + 2, y, z);
+    expect(way.gain.value).toBe(0.5);
+    await flush();
   });
   afterEach(() => audio.dispose());
 

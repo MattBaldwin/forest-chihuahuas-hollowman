@@ -59,7 +59,7 @@ import { wantsTestSpawn } from '../net/starter-kit';
 import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, runsIn, type AimTarget } from '../combat-fx/swing-aim';
-import { seversWith, strikeFor, swingFor } from '../combat-fx/swing-for';
+import { blowFor, seversWith, strikeFor, swingFor } from '../combat-fx/swing-for';
 import { warmUpStandIns } from './warm-up-bodies';
 import { gameShown } from './world-shown';
 import { shoulderCalm } from './look-trial/shoulder-calm';
@@ -1837,6 +1837,7 @@ export function createGameScene({
           swingFor(sparFlat(pageSearch()) ? sparContent() : gameContent(), move, step),
         strikeFor: (e) => strikeFor(sparFlat(pageSearch()) ? sparContent() : gameContent(), e),
         seversWith: (move) => seversWith(gameContent(), move),
+        blowFor: (move, step) => blowFor(gameContent(), move, step),
       });
       scene.add(combat.root);
       // Downed teammates close by: a ring on the ground round the chest, in the HUD's pink.

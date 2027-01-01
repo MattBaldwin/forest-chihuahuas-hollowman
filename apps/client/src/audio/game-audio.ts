@@ -5,6 +5,7 @@
  * voices: nothing is allocated unless a sound starts or stops.
  */
 import {
+  BLOW_STRENGTHS,
   MusicCueType,
   SoundEmitterType,
   SoundscapeType,
@@ -179,6 +180,9 @@ export class GameAudio {
 
   /** Sounds of `playCue` still to be loaded. */
   private readonly cueSounds: string[];
+  /** The sounds of blows, which the music and the forest give way to (#487). */
+  private readonly blows: ReadonlySet<string>;
+  private readonly duck: { to: number; seconds: number } | undefined;
   private clock = 0;
   private lastCombatAt = -Infinity;
   private nearestEnemy = Infinity;
@@ -195,7 +199,12 @@ export class GameAudio {
     this.random = options.random ?? Math.random;
     const content = options.content;
     this.sounds = new Map(content.all(SoundType).map((s) => [s.id as string, s]));
-    this.cueSounds = Object.values(content.all(CombatFeedbackType)[0]?.sounds ?? {});
+    const fight = content.all(CombatFeedbackType)[0]?.sounds;
+    this.blows = new Set(fight?.blows.flatMap((b) => BLOW_STRENGTHS.map((s) => b[s] as string)));
+    this.duck = fight?.duck;
+    this.cueSounds = fight
+      ? [fight.swing, fight.blow, ...(fight.fall ? [fight.fall] : []), ...this.blows]
+      : [];
 
     // Ambience: one voice per bed sound, shared by every ring that uses it, so a bed common to
     // neighbouring rings carries straight across the boundary.
@@ -272,7 +281,22 @@ export class GameAudio {
     if (!def || !this.engine.running) return;
     this.oneShots++;
     void playOneShot(this.engine, def, { x, y, z, gain, random: this.random });
+    if (this.duck && this.blows.has(id)) this.giveWay(this.duck, x, y, z, def);
   };
+
+  /** The further off a blow is, the less everything else gives way to it. */
+  private giveWay(
+    { to, seconds }: { to: number; seconds: number },
+    x: number,
+    y: number,
+    z: number,
+    def: SoundDef,
+  ): void {
+    const m = this.camera()?.matrixWorld.elements;
+    const away = m ? Math.hypot(x - m[12]!, y - m[13]!, z - m[14]!) : 0;
+    const near = def.spatial?.refDistance ?? Infinity;
+    this.engine.duck(1 - (1 - to) * Math.min(1, near / Math.max(away, 1e-3)), seconds);
+  }
 
   private warmCues(): void {
     for (const id of this.cueSounds)

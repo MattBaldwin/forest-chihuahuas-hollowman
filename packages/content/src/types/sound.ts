@@ -54,6 +54,8 @@ const SoundType = defineContentType(
     gainDb: GainDb.default(0),
     /** Random playback-rate change per play, ± this fraction (0.05 = ±5 %). */
     pitchJitter: z.number().min(0).max(0.5).default(0),
+    /** Random level change per play, ± this many dB (#487). */
+    gainJitterDb: z.number().min(0).max(6).default(0),
     /**
      * Playback rate (pitch and speed together), before the jitter: below 1 plays a recording
      * lower and slower, so one recording can serve several sounds (#380). Omitted: 1.

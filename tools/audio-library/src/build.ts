@@ -1,14 +1,16 @@
 /**
- * pnpm audio:build [name ...] — render every sound in SOUNDS (or the named ones) with ffmpeg,
- * peak-normalize it, and write `<name>.ogg` (Opus) and `<name>.aac.m4a` (AAC) to
+ * pnpm audio:build [name ...] — render every sound in SOUNDS and BLOWS (or the named ones) with
+ * ffmpeg (the blows with dsp.ts), set its level, and write `<name>.ogg` (Opus) and `<name>.aac.m4a` (AAC) to
  * apps/client/public/assets/audio/<category>/. Run `pnpm audio:fetch` first.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, stat } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { BLOWS, HEADROOM_DB, makeBlow } from './blows';
+import { RATE, type Samples } from './dsp';
 import { encodeArgs, normalizeGain, renderArgs } from './graph';
-import { outputFiles, SOUNDS, SOURCES } from './library';
+import { outputFiles, type Sound, type SourceKey, SOUNDS, SOURCES } from './library';
 import { FFMPEG, OUT_DIR, PUBLIC_DIR, sourcePath } from './paths';
 
 function ffmpeg(args: string[]): string {
@@ -41,14 +43,19 @@ const sounds = SOUNDS.filter((s) => only.size === 0 || only.has(s.name));
 await mkdir(join(OUT_DIR, 'render'), { recursive: true });
 const kb = (n: number) => `${(n / 1024).toFixed(0)} KB`;
 let total = 0;
-for (const sound of sounds) {
-  const inputs = sound.layers.map((l) => sourcePath(SOURCES[l.source]));
-  for (const input of inputs) {
-    if (!existsSync(input)) throw new Error(`${input} is missing: run pnpm audio:fetch`);
-  }
-  const wav = join(OUT_DIR, 'render', `${sound.name}.wav`);
-  ffmpeg(renderArgs(sound, inputs, wav));
-  const gain = normalizeGain(sound, measurePeak(wav, sound.channels));
+
+const input = (key: SourceKey): string => {
+  const path = sourcePath(SOURCES[key]);
+  if (!existsSync(path)) throw new Error(`${path} is missing: run pnpm audio:fetch`);
+  return path;
+};
+
+async function encode(
+  sound: Pick<Sound, 'name' | 'category' | 'channels'>,
+  seconds: number,
+  wav: string,
+  gain: number,
+): Promise<void> {
   const files = outputFiles(sound);
   const sizes: string[] = [];
   for (const [format, rel] of [
@@ -62,6 +69,46 @@ for (const sound of sounds) {
     if (format === 'opus') total += size;
     sizes.push(`${format} ${kb(size)}`);
   }
-  console.log(`${sound.name.padEnd(24)} ${sound.length}s  gain ${gain} dB  ${sizes.join(', ')}`);
+  console.log(`${sound.name.padEnd(24)} ${seconds}s  gain ${gain} dB  ${sizes.join(', ')}`);
 }
-console.log(`Built ${sounds.length} sound(s), ${kb(total)} of Opus. List new files in ASSETS.md.`);
+
+for (const sound of sounds) {
+  const wav = join(OUT_DIR, 'render', `${sound.name}.wav`);
+  ffmpeg(
+    renderArgs(
+      sound,
+      sound.layers.map((l) => input(l.source)),
+      wav,
+    ),
+  );
+  await encode(sound, sound.length, wav, normalizeGain(sound, measurePeak(wav, sound.channels)));
+}
+
+/** Decoded recordings the blows are cut from. */
+const decoded = new Map<SourceKey, Samples>();
+function recording(key: SourceKey): Samples {
+  let x = decoded.get(key);
+  if (!x) {
+    const raw = ['-v', 'error', '-i', input(key), '-ac', '1', '-ar', String(RATE), '-f', 'f32le'];
+    const r = spawnSync(FFMPEG, [...raw, '-'], { maxBuffer: 1 << 28 });
+    if (r.status !== 0) throw new Error(`ffmpeg failed (${r.status}): ${String(r.stderr)}`);
+    const bytes = new Uint8Array(r.stdout);
+    x = Float64Array.from(new Float32Array(bytes.buffer, 0, bytes.length >> 2));
+    decoded.set(key, x);
+  }
+  return x;
+}
+
+const blows = BLOWS.filter((b) => only.size === 0 || only.has(b.name));
+for (const blow of blows) {
+  const made = makeBlow(blow, recording);
+  const base = join(OUT_DIR, 'render', blow.name);
+  await writeFile(`${base}.f32`, Buffer.from(Float32Array.from(made).buffer));
+  const wav = `${base}.wav`;
+  const raw = ['-v', 'error', '-y', '-f', 'f32le', '-ar', String(RATE), '-ac', '1'];
+  ffmpeg([...raw, '-i', `${base}.f32`, '-c:a', 'pcm_f32le', wav]);
+  await encode(blow, Number((made.length / RATE).toFixed(2)), wav, -HEADROOM_DB);
+}
+console.log(
+  `Built ${sounds.length + blows.length} sound(s), ${kb(total)} of Opus. List new files in ASSETS.md.`,
+);

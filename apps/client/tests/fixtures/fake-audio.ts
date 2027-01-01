@@ -21,6 +21,16 @@ export class FakeParam {
     this.value = v;
     return this;
   }
+  /** Where it is on its way to, and when it gets there. */
+  ramp: [number, number] | null = null;
+  linearRampToValueAtTime(v: number, at: number): this {
+    this.ramp = [v, at];
+    return this;
+  }
+  cancelScheduledValues(): this {
+    this.ramp = null;
+    return this;
+  }
 }
 
 export class FakeNode {
@@ -124,6 +134,9 @@ export class FakeAudioContext {
 
   createGain() {
     return new FakeGain();
+  }
+  createWaveShaper() {
+    return new FakeNode('shaper');
   }
   createBiquadFilter() {
     return new FakeFilter();
