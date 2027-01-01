@@ -27,7 +27,8 @@ export type TouchVisibility =
   'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT' | 'ON_FEET' | 'UNLESS_DOWN_ALONE';
 
 /** A button's glyph: its own, or what Use will do (`useIcon`). */
-export type TouchIcon = TouchButtonId | 'gather' | 'search' | 'pickUp' | 'fist' | 'feed' | 'strip';
+export type TouchIcon =
+  TouchButtonId | 'gather' | 'search' | 'pickUp' | 'fist' | 'feed' | 'strip' | 'chop';
 
 /**
  * A button's glyph by what the main hand holds (#397, the supervisor): with nothing in it the
@@ -566,9 +567,12 @@ export interface TouchContext {
 export const REVIVE_CALM_RANGE = 3;
 
 /** The glyph Use shows for what it will do (by target kind, never by content id). */
-export function useIcon(kind: string | null, nodeForm?: string): TouchIcon {
+export function useIcon(kind: string | null, nodeForm?: string, nodeTool?: string): TouchIcon {
   switch (kind) {
     case 'RESOURCE_NODE':
+      // A node worked with an axe or maul shows the axe (#397 blind review of 8bf8fb88, should 6:
+      // CHOP showed the gathering hand and its plant), by the node's tool kind, never its id.
+      if (nodeTool === 'CHOPPING') return 'chop';
       // Fibre is stripped from a stalk, not picked up like a twig (#397 blind review of 2ec8df25):
       // by the node's form, a drawing class, never by which node it is.
       return nodeForm === 'FIBER_PATCH' ? 'strip' : 'gather';

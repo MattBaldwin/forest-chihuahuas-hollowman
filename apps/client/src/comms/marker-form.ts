@@ -42,6 +42,8 @@ export const DOT_GAP = 6;
 export const LABEL_GAP = 6;
 /** Kept round every part against cards, controls and other markers, CSS px. */
 export const CLEAR_GAP = 6;
+/** The stem's dot as drawn, CSS px: 10 across with a 2 px dark ring (`.stem::after`). */
+export const DOT_RADIUS = 7;
 /** A beside disc may drop under its dot by this share of its reach, to clear a card above. */
 export const BESIDE_DROP_MAX = 0.45;
 /** Kept inside the safe area, CSS px. */
@@ -58,8 +60,8 @@ export const SIDE_ARROW_TILT = Math.PI / 3;
  * across, its base on the disc's rim, its point outward. CSS px at scale 1
  * (`ping-markers.module.css`, `.arrow::before`).
  */
-export const ARROW_LEN = 17;
-export const ARROW_HALF = 10;
+export const ARROW_LEN = 21;
+export const ARROW_HALF = 8;
 /**
  * The shaft between the disc's rim and the head of every edge arrow but the guide's, px (#397 blind
  * review of 6b8eaa8b, point 7: the crew marker had a bare head; now the same shafted arrow as the
@@ -292,7 +294,11 @@ export function pinForm(i: FormInput): Extract<Form, { kind: 'pin' }> | null {
       label: labelAt(i, disc.x, disc.y + r + LABEL_GAP),
     });
   }
-  return tries.find((t) => clear(i, [discBox(t.disc, r), t.label])) ?? null;
+  // The dot too (#397 blind review of 8bf8fb88, should 7: 26 sideways, the crate's dot 14 device
+  // px from the day card's corner, where the disc and label keep `CLEAR_GAP`).
+  return (
+    tries.find((t) => clear(i, [discBox(t.disc, r), t.label, discBox(t.dot, DOT_RADIUS)])) ?? null
+  );
 }
 
 /** FORM 2: the disc at the free picture's left or right side, its label always shown. */
@@ -406,7 +412,11 @@ export function movedPin(i: FormInput): Extract<Form, { kind: 'pin' }> | null {
   const ends = [{ x: i.top.x, y: i.top.y - DOT_GAP }, { ...i.foot }].filter(
     (p) => !endHidden(i, p),
   );
-  const dot = ends[0];
+  // An end whose dot keeps `CLEAR_GAP` from the cards and controls first (#397 blind review of
+  // 8bf8fb88, should 7: the crate's dot 14 device px from the day card's corner).
+  const roomy = (p: Point) =>
+    ![...i.controls, ...i.cards].some((k) => hits(grow(discBox(p, DOT_RADIUS), CLEAR_GAP), k));
+  const dot = ends.find(roomy) ?? ends[0];
   if (!dot) return null;
   for (let dist = STEM_MAX * 0.8 + r; dist <= MOVED_STEM_MAX + r; dist += 8) {
     for (const a of MOVED_ANGLES) {

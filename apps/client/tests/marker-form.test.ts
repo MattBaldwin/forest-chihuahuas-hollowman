@@ -9,6 +9,7 @@ import {
   CLEAR_GAP,
   STEM_MAX,
   MOVED_STEM_MAX,
+  DOT_RADIUS,
 } from '../src/comms/marker-form';
 
 /*
@@ -269,4 +270,27 @@ describe('the three forms (#397)', () => {
       }
     });
   }
+});
+
+describe('the dot keeps the same gap from a card as the disc (#397 blind review of 8bf8fb88, should 7)', () => {
+  it('26 sideways: a crate just left of the day card, its dot not 14 device px from the corner', () => {
+    const p = PHONES.sideways;
+    const day = hud(p).cards[1]!;
+    // The crate's top just outside the card's keep-clear box, beside its left edge.
+    for (const dy of [4, 10, 20, 40]) {
+      const top = { x: day.left - CLEAR_GAP - 4, y: day.top + dy };
+      // Its foot below the card, as the crate's stood under the trees.
+      const f = chooseForm(input(p, { x: top.x, y: day.bottom + 40 }, { top }));
+      expect(f.kind, `dy ${dy}`).not.toBe('near');
+      if (f.kind !== 'pin') continue;
+      const dot: Box = {
+        left: f.dot.x - DOT_RADIUS - CLEAR_GAP,
+        right: f.dot.x + DOT_RADIUS + CLEAR_GAP,
+        top: f.dot.y - DOT_RADIUS - CLEAR_GAP,
+        bottom: f.dot.y + DOT_RADIUS + CLEAR_GAP,
+      };
+      for (const c of hud(p).cards)
+        expect(hit(dot, c), `dy ${dy}: dot ${JSON.stringify(f.dot)}`).toBe(false);
+    }
+  });
 });

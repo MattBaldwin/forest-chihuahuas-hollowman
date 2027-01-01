@@ -48,4 +48,16 @@ describe('an oval ring on screen', () => {
     // The old box mirrored the near half: its top that far over the centre, well above the far side.
     expect(far - (centre - (near - centre))).toBeGreaterThan(20);
   });
+
+  it('on a slope, its line stands on the ground under it, as drawn (#397 blind review of 8bf8fb88, should 5)', () => {
+    // The ground rising 0.3 m per metre away from the camera: the ring's far side is drawn higher
+    // than the log's own height, and the box (the tag's tip goes over its top) must follow it.
+    const slope = (_x: number, z: number) => (-2 - z) * 0.3;
+    const flat = projectGroundRing(log, camera, width, height, { x: 0, y: 0, rx: 0, ry: 0 })!;
+    const flatTop = flat.y - flat.ry;
+    const r = projectGroundRing(log, camera, width, height, { x: 0, y: 0, rx: 0, ry: 0 }, slope)!;
+    const farZ = -2 - 0.3 - RING_OUTER;
+    expect(r.y - r.ry).toBeCloseTo(y(new Vector3(0, slope(0, farZ), farZ)), 0);
+    expect(flatTop - (r.y - r.ry)).toBeGreaterThan(5);
+  });
 });

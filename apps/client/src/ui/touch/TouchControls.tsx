@@ -242,6 +242,7 @@ export function TouchOverlay() {
   // A thing that needs a tool the player lacks: Use names it, never gold (#397, playing 13).
   const promptBlocked = useInteractionState((s) => Boolean(s.prompt?.missingTool));
   const promptForm = useInteractionState((s) => s.prompt?.nodeForm);
+  const promptTool = useInteractionState((s) => s.prompt?.nodeTool);
   const promptName = useInteractionState((s) => (fightHeld ? null : (s.prompt?.name ?? null)));
   // A teammate to revive: their name on one line, clear of their marker's stem (#397 point B).
   const reviving = useInteractionState((s) => s.prompt?.target.kind === 'DOWNED_PLAYER');
@@ -581,7 +582,8 @@ export function TouchOverlay() {
         const verb = fightHeld ? null : promptVerb;
         const ready = use && (channeling || verb !== null);
         const label = use && channeling ? 'Stop' : use && verb ? verb : def.label;
-        const icon = use && verb ? useIcon(promptKind, promptForm) : handIcon(def.icon, mainHand);
+        const icon =
+          use && verb ? useIcon(promptKind, promptForm, promptTool) : handIcon(def.icon, mainHand);
         return (
           <div
             key={def.id}
@@ -833,19 +835,8 @@ function UseName({
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
         keep(at.place !== 'NONE');
-        // #397 blind review of 6b8eaa8b, point 8: with its thing in view ("Your pack" by TAKE, the
-        // pack's ring across the screen), the name points at the ring.
-        const pointer = el.querySelector<HTMLElement>('[data-part="pointer"]');
-        if (pointer) {
-          const aim =
-            ring && at.place !== 'NONE' ? useNamePointer(el.getBoundingClientRect(), ring) : null;
-          pointer.dataset.shown = aim ? 'true' : 'false';
-          if (aim) {
-            pointer.style.left = `${aim.left.toFixed(1)}px`;
-            pointer.style.top = `${aim.top.toFixed(1)}px`;
-            pointer.style.rotate = `${aim.angle.toFixed(3)}rad`;
-          }
-        }
+        // No pointer from the name to its ring (#397 blind review of 8bf8fb88, must 1: a loose
+        // triangle on the name's edge, turned wrong, read as broken).
       }
       raf = requestAnimationFrame(place);
     };
@@ -861,37 +852,8 @@ function UseName({
       style={{ maxWidth: max }}
     >
       {withWhere(children)}
-      <span
-        data-part="pointer"
-        className={styles.useNamePointer}
-        data-shown="false"
-        aria-hidden="true"
-      />
     </span>
   );
-}
-
-/**
- * Where the Use name's pointer sits (#397 blind review of 6b8eaa8b, point 8): on the name's edge,
- * where the line from its middle to the middle of its thing's ring leaves it, turned along that
- * line. Px from the name's top left; null when the ring's middle lies inside the name.
- */
-export function useNamePointer(
-  name: { left: number; top: number; right: number; bottom: number },
-  ring: { left: number; top: number; right: number; bottom: number },
-): { left: number; top: number; angle: number } | null {
-  const cx = (name.left + name.right) / 2;
-  const cy = (name.top + name.bottom) / 2;
-  const dx = (ring.left + ring.right) / 2 - cx;
-  const dy = (ring.top + ring.bottom) / 2 - cy;
-  const hw = (name.right - name.left) / 2;
-  const hh = (name.bottom - name.top) / 2;
-  const t = Math.min(
-    dx === 0 ? Infinity : hw / Math.abs(dx),
-    dy === 0 ? Infinity : hh / Math.abs(dy),
-  );
-  if (!(t < 1)) return null;
-  return { left: hw + dx * t, top: hh + dy * t, angle: Math.atan2(dy, dx) };
 }
 
 /**

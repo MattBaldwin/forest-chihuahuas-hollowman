@@ -329,34 +329,12 @@
   animation: name-in 150ms ease-out;
 }
 
-/* #397 blind review of 6b8eaa8b, point 8: the name points at its thing's ring when it is in view,
-   a short head on the name's edge in its rim's gold, as the tags' tails. */
-.useNamePointer {
-  position: absolute;
-  width: 9px;
-  height: 14px;
-  margin-top: -7px;
-  transform-origin: 0 50%;
-  background: rgb(255 196 92 / 90%);
-  clip-path: polygon(0 0, 100% 50%, 0 100%);
-  pointer-events: none;
-}
-
 /* #397 blind review of 6b8eaa8b, point 6 (and the full set, 16): while the guide lights its
    target gold (its marker, or a control it asks for), the name beside Use takes a panel's plain
    edge, as the tags do: one gold thing on screen. */
 :global(body:has([data-ping-type='status.guide']:not([data-form='near']), [data-guide='guided']))
   .useName {
   border-color: rgb(201 216 230 / 45%);
-}
-
-:global(body:has([data-ping-type='status.guide']:not([data-form='near']), [data-guide='guided']))
-  .useNamePointer {
-  background: rgb(201 216 230 / 45%);
-}
-
-.useNamePointer[data-shown='false'] {
-  display: none;
 }
 
 .useName[data-leaving='true'] {

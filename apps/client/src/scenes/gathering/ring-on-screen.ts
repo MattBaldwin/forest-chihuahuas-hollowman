@@ -14,7 +14,8 @@ const centre = new Vector3();
 
 /**
  * Where a ground ring round `b` (radius `b.radius`, its outer line `RING_OUTER` outside it) falls on a
- * `width` × `height` screen drawn by `camera`; null behind the camera. The box of its outer line as
+ * `width` × `height` screen drawn by `camera`; null behind the camera. With `ground`, each point of
+ * the line stands on the ground under it, as `TargetMarker` draws it. The box of its outer line as
  * drawn: `x`, `y` its middle, `rx`, `ry` half its width and height. Writes `out` and returns it.
  * Presentation only.
  */
@@ -24,6 +25,7 @@ export function projectGroundRing(
   width: number,
   height: number,
   out: RingOnScreen,
+  ground?: (x: number, z: number) => number,
 ): RingOnScreen | null {
   centre.set(b.x, b.y, b.z).project(camera);
   if (centre.z > 1) return null; // behind the camera
@@ -37,6 +39,7 @@ export function projectGroundRing(
     width,
     height,
     out,
+    ground,
   );
 }
 
@@ -54,6 +57,7 @@ function projectOval(
   width: number,
   height: number,
   out: RingOnScreen,
+  ground?: (x: number, z: number) => number,
 ): RingOnScreen | null {
   let left = Infinity;
   let right = -Infinity;
@@ -63,7 +67,12 @@ function projectOval(
     const a = (i / OVAL_SAMPLES) * Math.PI * 2;
     const u = Math.cos(a) * (o.along + RING_OUTER);
     const w = Math.sin(a) * (o.across + RING_OUTER);
-    centre.set(b.x + o.dx * u - o.dz * w, b.y, b.z + o.dz * u + o.dx * w).project(camera);
+    const x = b.x + o.dx * u - o.dz * w;
+    const z = b.z + o.dz * u + o.dx * w;
+    // On the ground under it, as the ring is drawn (#397 blind review of 8bf8fb88, should 5: on a
+    // slope the far side rose over the thing's own height, and the tag's tip ended on the line).
+    const g = ground?.(x, z);
+    centre.set(x, g !== undefined && Number.isFinite(g) ? g : b.y, z).project(camera);
     if (centre.z > 1) continue; // a point behind the camera
     const sx = ((centre.x + 1) / 2) * width;
     const sy = ((1 - centre.y) / 2) * height;

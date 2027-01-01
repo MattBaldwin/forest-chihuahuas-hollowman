@@ -13,6 +13,19 @@ describe('the guide dot over the thing, not on it', () => {
       expect(nodeHeight(size, 'FIBER_PATCH')).toBeGreaterThanOrEqual(size);
   });
 
+  it("reeds: over the model's tallest part, the spikes over the seed heads (#397 review of 8bf8fb88, should 4)", async () => {
+    const { buildNodeGeometry } = await import('../src/scenes/gathering/node-geometry');
+    const { drawnShape } = await import('../src/scenes/gathering/drawn-shape');
+    const { gameContent } = await import('../src/content');
+    const { ResourceNodeType } = await import('@fch/content');
+    const def = gameContent().require(ResourceNodeType, 'resource-node.dry-reeds');
+    for (const stout of [false, true]) {
+      // In model units (one unit is the node's size): the dot's height per size clears the top.
+      const top = drawnShape(buildNodeGeometry(def, stout)).height;
+      expect(nodeHeight(1, 'FIBER_PATCH'), `stout ${stout}`).toBeGreaterThan(top);
+    }
+  });
+
   it('other forms, and the prompt (no form), keep the old height', () => {
     expect(nodeHeight(2, 'LOG')).toBeCloseTo(1.4);
     expect(nodeHeight(2)).toBeCloseTo(1.4);

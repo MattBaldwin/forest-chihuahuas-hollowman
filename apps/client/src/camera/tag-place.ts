@@ -36,6 +36,12 @@ export interface TagLayout extends PromptLayout {
    * A tag beside or below the object aims here, and sits level with it when that is clear.
    */
   ring?: { x: number; y: number; rx?: number; ry?: number } | null;
+  /**
+   * The thing's drawn top points on screen, CSS px, x then y (`projectBounds`' `tops`). With them a
+   * tag above the thing is used only where something drawn lies just under its tip (#397 blind
+   * review of 8bf8fb88: close up, "Dry reeds" ended on grass over the seed heads).
+   */
+  drawn?: readonly number[] | null;
 }
 /*
  * `ring.ry`: half the ring's drawn height (to its front edge), CSS px (#296 round 10 review: a
@@ -266,6 +272,46 @@ export function tipOnBody(s: TagSpot, player: ScreenRect | null | undefined): bo
   });
 }
 
+/** How far across from a tip something drawn may lie and still be under it, CSS px. */
+const DRAWN_X = 14;
+/** How far under a tip something drawn may lie, CSS px: the widest gap over the top, and some. */
+const DRAWN_Y = Math.max(...TAG_GAPS) - (TAIL_MAX - 2) + 6;
+
+/**
+ * The x of the thing's drawn tops a tag above it may aim at instead of its middle: those within
+ * the top gap of its outline's top, the highest first, one per 8 px. None for a tag into its ring.
+ */
+function drawnAims(
+  target: ScreenRect,
+  drawn: readonly number[] | null | undefined,
+  toRing: boolean,
+): number[] {
+  if (toRing || !drawn) return [];
+  const tops: [number, number][] = [];
+  for (let i = 0; i + 1 < drawn.length; i += 2)
+    if (drawn[i + 1]! <= target.top + TAG_GAPS[0]) tops.push([drawn[i]!, drawn[i + 1]!]);
+  tops.sort((a, b) => a[1] - b[1]);
+  const out: number[] = [];
+  for (const [x] of tops) if (out.every((o) => Math.abs(o - x) >= 8)) out.push(x);
+  return out;
+}
+
+/**
+ * Whether something drawn lies just under the tip of a tag above the thing: one of `drawn`'s top
+ * points within `DRAWN_X` across and `DRAWN_Y` below it. Without points, yes. #397 blind review of
+ * 8bf8fb88: a tip may end on what is drawn of the thing, never on the grass over it; where no spot
+ * over it has that, the next kind of spot is tried, and with none there is no tip at all.
+ */
+export function tipOverDrawn(s: TagSpot, drawn: readonly number[] | null | undefined): boolean {
+  if (!drawn || drawn.length < 2) return true;
+  const tip = tagTip(s);
+  for (let i = 0; i + 1 < drawn.length; i += 2) {
+    const dy = drawn[i + 1]! - tip.y;
+    if (Math.abs(drawn[i]! - tip.x) <= DRAWN_X && dy >= -1 && dy <= DRAWN_Y) return true;
+  }
+  return false;
+}
+
 /**
  * The tag's spot for a target drawn at `target`, `size` big, or null when the target is off
  * screen (or no target). `previous` is kept while it is still clear, so the tag does not hop.
@@ -315,7 +361,7 @@ export function placeTag(
     b.right <= rightEdge + 0.5 &&
     !obstacles.some((o) => overlaps(b, o));
 
-  const spot = (kind: TagKind, b: Box): TagSpot => {
+  const spot = (kind: TagKind, b: Box, drawnX: number | null = null): TagSpot => {
     let aimX = tcx;
     let aimY = target.top;
     const ring = l.ring;
@@ -334,6 +380,10 @@ export function placeTag(
     } else if (kind === 'BELOW') {
       aimY = target.bottom;
     }
+    if (drawnX !== null) {
+      aimX = drawnX;
+      aimY = target.top;
+    }
     return {
       kind,
       left: b.left,
@@ -346,15 +396,22 @@ export function placeTag(
     };
   };
 
-  const free = (s: TagSpot): boolean => !tipOnBody(s, l.player);
+  const free = (s: TagSpot): boolean =>
+    !tipOnBody(s, l.player) &&
+    (toRing || (s.kind !== 'ABOVE' && s.kind !== 'SHIFTED') || tipOverDrawn(s, l.drawn));
 
   const tryKind = (kind: TagKind): TagSpot | null => {
     switch (kind) {
       case 'ABOVE': {
-        const left = clampX(tcx - w / 2);
-        for (const bottom of bottoms) {
-          const b = box(left, bottom - h);
-          if (clear(b) && free(spot('ABOVE', b))) return spot('ABOVE', b);
+        // Over the thing's middle; else (#397 blind review of 8bf8fb88: nothing drawn under that
+        // tip) over one of its drawn tops, the highest first, the tip at it.
+        for (const at of [null, ...drawnAims(target, l.drawn, toRing)]) {
+          const left = clampX((at ?? tcx) - w / 2);
+          for (const bottom of bottoms) {
+            const b = box(left, bottom - h);
+            const s = spot('ABOVE', b, at);
+            if (clear(b) && free(s)) return s;
+          }
         }
         return null;
       }

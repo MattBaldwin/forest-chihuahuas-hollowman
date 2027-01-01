@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ARROW_HALF, ARROW_LEN } from '../src/comms/marker-form';
+import { ARROW_HALF, ARROW_LEN, ARROW_SHAFT } from '../src/comms/marker-form';
 
 /*
  * #397 blind review of 2ec8df25, must 6: the disc sat about 6 px (at 3x) right of its stem, and
@@ -51,6 +51,20 @@ describe('the disc is centred on its marker point (#397 blind review, must 6)', 
     expect(px(head, 'border-top')).toBe(ARROW_HALF);
     expect(px(rule('.arrow'), 'width')).toBe(2 * (19 + ARROW_LEN));
     expect(px(rule(".marker[data-layout='ring'] .arrow"), 'width')).toBe(2 * (22 + ARROW_LEN));
+  });
+  it('the head is longer than wide, so it points along its shaft at any turn (#397 blind review of 8bf8fb88, must 2)', () => {
+    // An equal-sided head turned a third of a turn looks unturned (Bea's, down-left, read as right).
+    expect(ARROW_LEN).toBeGreaterThanOrEqual(1.25 * 2 * ARROW_HALF);
+    // The shafts still meet the head's base: the guide's at the rim, the others a shaft out.
+    const guide = rule(".marker[data-edge='true'][data-ping-type='status.guide'] .arrow::after");
+    expect(px(guide, 'left') + px(guide, 'width')).toBe(px(rule('.arrow'), 'width') / 2 + 19 + 1);
+    const shafted = rule(
+      ".marker[data-edge='true']:not([data-ping-type='status.guide']) .arrow::after",
+    );
+    expect(px(shafted, 'right')).toBe(ARROW_LEN);
+    expect(
+      px(rule(".marker[data-edge='true']:not([data-ping-type='status.guide']) .arrow"), 'width'),
+    ).toBe(2 * (19 + ARROW_SHAFT + ARROW_LEN));
   });
 });
 

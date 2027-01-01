@@ -411,6 +411,8 @@ export function createGameScene({
     return out;
   };
   const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  /** The target's drawn top points on screen, for the tag's tip (#397: never on grass). */
+  const drawnTops: number[] = [];
   // The target's ring on screen (its centre on the ground), for the tag's tail (#296 round 6).
   const ringAt = { x: 0, y: 0, rx: 0, ry: 0 };
   const playerRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -423,7 +425,7 @@ export function createGameScene({
     b: { x: number; y: number; z: number; radius: number; oval?: TargetOval | undefined },
     width: number,
     height: number,
-  ) => projectGroundRing(b, camera.camera, width, height, ringAt);
+  ) => projectGroundRing(b, camera.camera, width, height, ringAt, groundAt);
   /**
    * #296 round 12: the target look goes on the foe a swing would land on (the melee assist's own
    * choice), just over its head, not at the screen's centre. None while down or off screen.
@@ -636,7 +638,8 @@ export function createGameScene({
         downedTagAim(onScreen, width, height, [player, ...standingOnScreen(width, height)]) ===
         'ON_USE';
     }
-    const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);
+    const rect =
+      bounds && projectBounds(bounds, camera.camera, width, height, promptRect, drawnTops);
     const layout = {
       width,
       height,
@@ -648,6 +651,7 @@ export function createGameScene({
       player,
       safe: safeInsets(),
       ring: rect && bounds ? projectRing(ringBounds ?? bounds, width, height) : null,
+      drawn: rect ? drawnTops : null,
     };
     const ringOverPlayer = ringMeetsPlayer(layout.ring, player);
     const spot = placeTag(rect, layout, tagSize(), tagKind);

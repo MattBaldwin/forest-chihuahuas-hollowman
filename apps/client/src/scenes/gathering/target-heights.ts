@@ -8,10 +8,11 @@ const NODE_HEIGHT_FOR_SIZE = 0.7;
 
 /**
  * Forms drawn taller than `NODE_HEIGHT_FOR_SIZE` for their size (#397 blind review of 6b8eaa8b,
- * point 9: the guide's dot sat on the reeds). Reeds: blades up to the size's full height, their
- * cards' width on top.
+ * point 9: the guide's dot sat on the reeds). Reeds: their cattails' seed heads stand to 1.28 of
+ * the size, their bare spikes to 1.35. #397 blind review of 8bf8fb88, should 4: at 1.05 the dot
+ * still lay on the brown heads the guide tells the player to look for; now it is over the spikes.
  */
-const NODE_HEIGHT_BY_FORM: Readonly<Record<string, number>> = { FIBER_PATCH: 1.05 };
+const NODE_HEIGHT_BY_FORM: Readonly<Record<string, number>> = { FIBER_PATCH: 1.4 };
 
 /**
  * A resource node of `size` (as its site gives it), drawn. With its `form`, that form's own height

@@ -672,3 +672,46 @@ describe('#397 blind review of 6b8eaa8b, points 4 and 6: the tag close to its ri
     expect(overlaps(b, tree)).toBe(false);
   });
 });
+
+describe('a tip ends on what is drawn, never on the grass over it (#397 blind review of 8bf8fb88)', () => {
+  it("the reeds' outline tops are their seed heads, not the hair-thin spikes over them", () => {
+    const def = gameContent().require(ResourceNodeType, 'resource-node.dry-reeds');
+    for (const stout of [false, true]) {
+      const shape = drawnShape(buildNodeGeometry(def, stout));
+      let top = 0;
+      for (let i = 1; i < shape.points.length; i += 3) top = Math.max(top, shape.points[i]!);
+      // The spikes rise 0.06 to 0.13 over the heads (and set `height`); the outline stops at the
+      // heads.
+      expect(top, `stout ${stout}`).toBeLessThan(shape.height - 0.05);
+      expect(top, `stout ${stout}`).toBeGreaterThan(0.8);
+    }
+  });
+
+  // 17-arrived sideways: reeds close up at the bottom of the picture, their seed heads in two
+  // clumps (x 380 and 520), the outline's box wider than both. Over the box's middle lies grass.
+  const target = { left: 360, top: 250, right: 560, bottom: 420 };
+  const heads = [376, 262, 384, 258, 516, 270, 524, 266, 520, 300, 380, 320];
+  const at: TagLayout = { ...side, crosshairY: 120, ring: { x: 460, y: 400, rx: 60, ry: 14 } };
+
+  it('the tip over the middle is refused; the tag slides until its tip is over a head', () => {
+    expect(placeTag(target, at, SIZE)!.kind).toBe('ABOVE');
+    const s = placeTag(target, { ...at, drawn: heads }, SIZE)!;
+    expect(s).not.toBeNull();
+    const tip = tagTip(s);
+    const under = [];
+    for (let i = 0; i < heads.length; i += 2)
+      if (Math.abs(heads[i]! - tip.x) <= 14 && heads[i + 1]! >= tip.y - 1)
+        under.push(heads[i + 1]! - tip.y);
+    expect(under.length, `tip ${JSON.stringify(tip)} (${s.kind})`).toBeGreaterThan(0);
+    expect(Math.min(...under)).toBeLessThanOrEqual(20);
+  });
+
+  it('with nothing drawn near any spot over the thing, no tip ends over it at all', () => {
+    const far = [200, 330, 700, 330];
+    const s = placeTag(target, { ...at, drawn: far }, SIZE);
+    if (s && (s.kind === 'ABOVE' || s.kind === 'SHIFTED')) {
+      const tip = tagTip(s);
+      expect(far.some((v, i) => i % 2 === 0 && Math.abs(v - tip.x) <= 14)).toBe(true);
+    }
+  });
+});
