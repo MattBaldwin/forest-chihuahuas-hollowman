@@ -11,7 +11,7 @@ export default SoundType.define({
   variations: ['a', 'b', 'c', 'd', 'e', 'f'].map((take) => ({
     asset: `creature/rush-scream-${take}`,
   })),
-  gainDb: 5,
+  gainDb: 5.5,
   pitchJitter: 0.015,
   spatial: { refDistance: 10, maxDistance: 60, rolloff: 0.4 },
 });

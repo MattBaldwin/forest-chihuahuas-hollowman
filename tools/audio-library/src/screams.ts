@@ -24,6 +24,8 @@ export interface Throat {
   db?: number;
   /** It trembles about so many times a second. */
   trembles?: number;
+  /** Its pitch is torn about by so much (a share), never evenly: a clean voice is a whistle. */
+  torn?: number;
   low?: number;
 }
 
@@ -67,12 +69,29 @@ export const SCREAMS: readonly Scream[] = [
     { source: 'womanScreaming', from: 4.49, to: 5.8, pitch: [0.6, 1], back, db: -6, low: 200 },
   ]),
   scream('b', 2, 2.4, [
-    { source: 'horrorShrieks', from: 5.4, to: 7.5, pitch: [0.72, 1.06], back },
-    { source: 'chokedBreath', from: 0.5, to: 3.3, pitch: [0.86, 1.22], db: -2, trembles: 46 },
-    { source: 'womanScreaming', from: 1.2, to: 2.05, pitch: [0.52, 0.9], back, db: -6, low: 200 },
+    { source: 'horrorShrieks', from: 0.95, to: 3.1, pitch: [0.72, 1.06], back, torn: 0.03 },
+    {
+      source: 'chokedBreath',
+      from: 0.5,
+      to: 3.3,
+      pitch: [0.86, 1.22],
+      db: -2,
+      trembles: 46,
+      torn: 0.03,
+    },
+    {
+      source: 'womanScreaming',
+      from: 1.2,
+      to: 2.05,
+      pitch: [0.52, 0.9],
+      back,
+      db: -4,
+      low: 200,
+      torn: 0.03,
+    },
   ]),
   scream('c', 3, 2.9, [
-    { source: 'loudScream', from: 1.03, to: 2, pitch: [0.44, 0.92], back },
+    { source: 'loudScream', from: 1.03, to: 2, pitch: [0.44, 0.92], back, torn: 0.07 },
     {
       source: 'hystericalScream',
       from: 7.33,
@@ -80,29 +99,81 @@ export const SCREAMS: readonly Scream[] = [
       pitch: [0.38, 0.56],
       back,
       before: 1,
-      db: -2,
+      db: -1,
+      torn: 0.07,
     },
-    { source: 'chokedBreath', from: 0.1, to: 3.3, pitch: [0.88, 1.24], trembles: 57 },
+    { source: 'chokedBreath', from: 0.1, to: 3.3, pitch: [0.88, 1.24], trembles: 57, torn: 0.07 },
   ]),
   scream('d', 4, 3.4, [
-    { source: 'horrorShrieks', from: 1.1, to: 3.2, pitch: [0.62, 1.12], back },
-    { source: 'womanScreaming', from: 4.49, to: 5.7, pitch: [0.44, 0.66], back, before: 2, db: -2 },
-    { source: 'chokedBreath', from: 0.1, to: 3.3, pitch: [0.74, 1.08], db: -3, trembles: 41 },
+    { source: 'horrorShrieks', from: 1.1, to: 3.2, pitch: [0.62, 1.12], back, torn: 0.02 },
+    {
+      source: 'womanScreaming',
+      from: 4.49,
+      to: 5.7,
+      pitch: [0.44, 0.66],
+      back,
+      before: 1.9,
+      db: -2,
+      torn: 0.04,
+    },
+    {
+      source: 'chokedBreath',
+      from: 0.1,
+      to: 3.3,
+      pitch: [0.74, 1.08],
+      db: -3,
+      trembles: 41,
+      torn: 0.03,
+    },
   ]),
   scream('e', 5, 4, [
-    { source: 'hystericalScream', from: 10.36, to: 11.35, pitch: [0.46, 0.84], back },
-    { source: 'horrorShrieks', from: 4.45, to: 6.3, pitch: [0.5, 0.78], back, before: 1.4, db: -2 },
-    { source: 'chokedBreath', from: 0.1, to: 3.3, pitch: [0.6, 0.96], db: -3, trembles: 49 },
+    { source: 'hystericalScream', from: 10.36, to: 11.35, pitch: [0.46, 0.84], back, torn: 0.05 },
+    {
+      source: 'horrorShrieks',
+      from: 4.4,
+      to: 5.9,
+      pitch: [0.46, 0.72],
+      back,
+      before: 1.3,
+      db: -2,
+      torn: 0.05,
+    },
+    {
+      source: 'chokedBreath',
+      from: 0.1,
+      to: 3.3,
+      pitch: [0.6, 0.96],
+      db: -1,
+      trembles: 49,
+      torn: 0.05,
+    },
   ]),
   scream('f', 6, 4.2, [
-    { source: 'womanScreaming', from: 1.17, to: 2.1, pitch: [0.42, 0.88], back },
-    { source: 'horrorShrieks', from: 0.6, to: 2.9, pitch: [0.56, 0.74], back, before: 1.1, db: -2 },
-    { source: 'chokedBreath', from: 0.1, to: 3.3, pitch: [0.56, 0.9], db: -2, trembles: 55 },
+    { source: 'womanScreaming', from: 1.17, to: 2.1, pitch: [0.42, 0.88], back, torn: 0.02 },
+    {
+      source: 'horrorShrieks',
+      from: 0.6,
+      to: 2.9,
+      pitch: [0.56, 0.74],
+      back,
+      before: 1.1,
+      db: -2,
+      torn: 0.02,
+    },
+    {
+      source: 'chokedBreath',
+      from: 0.1,
+      to: 3.3,
+      pitch: [0.56, 0.9],
+      db: -2,
+      trembles: 55,
+      torn: 0.02,
+    },
   ]),
 ];
 
 /** As loud as this at its loudest: 150 ms of it above 200 Hz, about what a phone gives of it (dB). */
-export const SCREAM_DB = -8;
+export const SCREAM_DB = -8.5;
 /** What is left of it after the cut: the trees' answer (s, `ECHO` in the client's `rush-screams.ts`). */
 export const ECHO = 0.35;
 
@@ -136,14 +207,28 @@ export function loudest(x: Samples): number {
   return 20 * Math.log10(loudness(shaped(long, 200), 150).reduce((m, v) => Math.max(m, v), 1e-9));
 }
 
+/** How fast a torn voice changes its mind, a sample; and what smoothing takes from it. */
+const TEARS = (2 * Math.PI * 45) / RATE;
+const LOSES = Math.sqrt(3) * Math.sqrt(4 / TEARS);
+
 /** One throat, its pitch sliding from end to end, brought to one level. */
-function piece(recording: Samples, t: Throat): Samples {
+function piece(recording: Samples, t: Throat, random: () => number): Samples {
   const x = recording.slice(Math.trunc(t.from * RATE), Math.trunc(t.to * RATE));
   if (t.back) x.reverse();
   const [a, b] = t.pitch;
   const n = Math.trunc((2 * x.length) / (a + b));
   const out: number[] = [];
-  for (let i = 0, at = 0; i <= n && at < x.length - 1; i++, at += a + ((b - a) * i) / n) {
+  // (Two steps of smoothing leave what wavers about 30 times a second.)
+  let [jolt, tear] = [0, 0];
+  for (
+    let i = 0, at = 0;
+    i <= n && at < x.length - 1;
+    i++, at += (a + ((b - a) * i) / n) * (1 + tear)
+  ) {
+    if (t.torn) {
+      jolt += (random() * 2 - 1 - jolt) * TEARS;
+      tear += (jolt * t.torn * LOSES - tear) * TEARS;
+    }
     const j = Math.trunc(at);
     out.push(x[j]! + (x[j + 1]! - x[j]!) * (at - j));
   }
@@ -190,12 +275,11 @@ function echoed(x: Samples, random: () => number): Samples {
 }
 
 /**
- * How strong it is so long before the cut (s). Far off at the start of a long run it needs more than
- * close by at the start of a short one, which is where its last two seconds are heard.
+ * How strong it is so long before the cut (s). It is level until the last second and a half; on a
+ * longer run its creature comes closer all that while, which is what makes it grow.
  */
 const RISES = [
-  [-4.2, 0.85],
-  [-2.4, 0.62],
+  [-4.2, 0.46],
   [-1.55, 0.48],
   [-0.12, 1],
   [0, 1],
@@ -208,14 +292,17 @@ export function makeScream(s: Scream, recording: (source: SourceKey) => Samples)
   const n = Math.round(s.seconds * RATE);
   const mixed = new Float64Array(n);
   for (const t of s.throats) {
-    const one = piece(recording(t.source), t);
+    const one = piece(recording(t.source), t, random);
     const x = t.trembles ? trembling(one, t.trembles, 0.5, random) : one;
     // All of them end at the cut, or so long before it.
     const at = n - x.length - Math.round((t.before ?? 0) * RATE);
     for (let i = Math.max(0, -at); i < x.length; i++) mixed[at + i]! += x[i]!;
   }
   const comes = 0.004 * RATE;
-  const risen = mixed.map((v, i) => v * Math.min(1, i / comes) * ramp((i - n) / RATE, RISES));
+  // Where one throat gives way to another it would sink: what it is made of is level, and then rises.
+  const level = loudness(mixed, 260);
+  const even = s.throats.some((t) => t.torn) ? mixed.map((v, i) => v / (level[i]! + 0.05)) : mixed;
+  const risen = even.map((v, i) => v * Math.min(1, i / comes) * ramp((i - n) / RATE, RISES));
   // (Making it dense takes half of that away again; a little of it is given back.)
   const pressed = dense(risen, 1.6).map((v, i) => v * ramp((i - n) / RATE, RISES) ** GIVEN_BACK);
   const whole = echoed(pressed, random).slice(0, n + Math.round(ECHO * RATE));

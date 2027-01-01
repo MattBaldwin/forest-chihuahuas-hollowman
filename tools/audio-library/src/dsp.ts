@@ -8,7 +8,7 @@ export const RATE = 48_000;
 export type Samples = Float64Array<ArrayBuffer>;
 
 /** In-place radix-2 FFT (`inverse`: unscaled). */
-function fft(re: Samples, im: Samples, inverse = false): void {
+export function fft(re: Samples, im: Samples, inverse = false): void {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
