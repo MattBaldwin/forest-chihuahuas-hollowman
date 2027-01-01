@@ -277,6 +277,12 @@ interface Waiting {
   readonly tip: Vector3;
   /** Its blow was over by the time the word of it came. */
   late: boolean;
+  /** Its striker was knocked out of the blow before the weapon got to them (`cutOff`). */
+  cut: boolean;
+  /** The weapon has been looked for on its way to them on a frame before this one. */
+  looked: boolean;
+  /** It came nearest them on the frame before, and has drawn away all this one. */
+  gone: boolean;
 }
 
 /** The longest a landed blow waits for the drawn weapon (s). */
@@ -402,6 +408,11 @@ export class CombatPresenter {
    * already in the next swing. Neither has landed with it, and neither stops for it.
    */
   private inPassing = false;
+  /**
+   * The hit being shown is one the drawn weapon never got to: its striker was staggered first. It
+   * shows on the skin facing the striker, without the flash, which belongs where a weapon is (#310).
+   */
+  private unseen = false;
   private readonly trails = new Map<EntityId, SwingTrail>();
   /** Who was hit when, and how many blows in a row that made (0: the first). */
   private readonly reeling = new Map<
@@ -639,6 +650,16 @@ export class CombatPresenter {
   /** Present a batch of the authority's events. */
   handle(events: readonly SimEvent[]): void {
     for (const e of events) if (!this.waits(e)) this.present(e);
+    for (const e of events) if (e.type === 'ENTITY_STAGGERED') this.cutOff(e.entityId);
+  }
+
+  /**
+   * `id` is staggered: its drawn weapon stops where it is, and goes no further round to those its blow
+   * hit beyond it. Those hits are shown at once, not when its next swing begins: a flash came five
+   * pictures late, a metre from the stick (#310).
+   */
+  private cutOff(id: EntityId): void {
+    for (const w of this.waiting) if (blowFrom(w.event) === id) w.cut = true;
   }
 
   /**
@@ -667,6 +688,9 @@ export class CombatPresenter {
       tip: new Vector3(),
       swing,
       late: by !== undefined && by !== null && swing !== by.swingsBegun,
+      cut: false,
+      looked: false,
+      gone: false,
     };
     by?.weaponAt(0, w.fist);
     by?.weaponAt(1, w.tip);
@@ -680,7 +704,15 @@ export class CombatPresenter {
     for (let i = 0; i < waiting.length; i++) {
       const w = waiting[i]!;
       w.age += dt;
-      if (this.onItsWay(w)) waiting[kept++] = w;
+      const coming = this.onItsWay(w);
+      if ((coming && w.cut) || (!coming && w.gone)) {
+        // (The weapon will not get to them now: they reel and bleed from the side it came from.)
+        this.inPassing = true;
+        this.unseen = true;
+        this.present(w.event);
+        this.unseen = false;
+        this.inPassing = false;
+      } else if (coming) waiting[kept++] = w;
       else {
         const by = this.options.fighter(blowFrom(w.event)!)?.character;
         this.inPassing = by?.swingsBegun !== w.swing || (by.striking && w.age < MAX_WAIT);
@@ -727,6 +759,11 @@ export class CombatPresenter {
     const coming = striking && w.on === by.aimedAt;
     // (Nor has it passed the next one while it stands on the first: it only gives there a little.)
     const passed = nearest < BETWEEN && gap < near && !coming && !by.staysOnHit;
+    // (Nearest as the frame before ended, it has been drawn away since: shown now it would flash in
+    // the air behind the weapon. A runner just come into the end of a blow was flashed half a metre
+    // off it.)
+    w.gone = passed && nearest === 0 && w.looked && gap >= ON_THEM;
+    w.looked = true;
     if (
       (gap < ON_THEM && (!coming || by.comesDown)) ||
       (at && (gap < NEARLY || w.age > SETTLES)) ||
@@ -734,7 +771,8 @@ export class CombatPresenter {
     )
       return false;
     if (!by.swinging || w.age >= (striking ? MAX_WAIT : PASSES_WITHIN)) return false;
-    if (w.on !== by.aimedAt || !striking) by.goesOnTo(trunk);
+    // (Cut off, it goes no further: they are shown at once.)
+    if (!w.cut && (w.on !== by.aimedAt || !striking)) by.goesOnTo(trunk);
     return true;
   }
 
@@ -824,14 +862,14 @@ export class CombatPresenter {
     }
     if (t.sparks > 0) {
       this.burst(this.sparks, at, dir, t.sparks, this.sparkColor, 4.5, 0.012, fb?.sparkMinPx);
-      this.flashAt(at);
+      if (!this.unseen) this.flashAt(at);
     }
     if (t.embers > 0) this.burst(this.sparks, at, dir, t.embers, this.emberColor, 2.2, 0.02);
     if (fb?.sounds && !event.blocked && e.amount > 0)
       this.options.sound?.(fb.sounds.blow, at, 0.65 + 0.35 * severity);
     // A blow that lands flashes small and pale at the wound, whatever the blood (#251).
     // One the player takes is told apart from one they give: both may land in one picture (#310).
-    if (!event.blocked && e.amount > 0) {
+    if (!event.blocked && e.amount > 0 && !this.unseen) {
       const mine = fb?.hurtFlash !== undefined && e.entityId === this.options.localId();
       if (mine) this.flashAt(at, fb.hurtFlash, this.hurtFlashColor);
       else this.flashAt(at, fb?.hitFlash, this.hitFlashColor);
@@ -1097,7 +1135,7 @@ export class CombatPresenter {
         ? scratch2
         : scratch2.copy(target.root.position).setY(target.root.position.y + 1.2);
     // Where the drawn weapon touches the body, when it is a swing that put it there (#310).
-    const from = attacker?.character;
+    const from = this.unseen ? null : attacker?.character;
     if (!guard && from?.swinging) {
       // Claws go to a place on the body themselves.
       if (from.clawAt(weaponPoint)) return at.copy(weaponPoint);
