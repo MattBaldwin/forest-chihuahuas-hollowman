@@ -15,11 +15,11 @@ export type LyingArm = readonly [Object3D, Object3D, Object3D, Object3D];
 
 /**
  * The ground under a hand is not the slope under the body: what of an arm would be in it (`much`, 0
- * to 1, of that) is raised, joint by joint, and the hand with what it holds stays to be seen.
+ * to 1, of that) is raised, the first `joints` of it one by one, and the hand with what it holds stays to be seen.
  */
-export function layOver(arm: LyingArm, much: number): void {
+export function layOver(arm: LyingArm, much: number, joints = 3): void {
   if (much <= 0) return;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < joints; i++) {
     const [from, end] = [arm[i]!, arm[i + 1]!];
     at.setFromMatrixPosition(from.matrixWorld);
     foot.setFromMatrixPosition(end.matrixWorld);

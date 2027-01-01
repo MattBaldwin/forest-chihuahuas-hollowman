@@ -147,7 +147,7 @@ const LOOKS: Way = {
   ...SAT,
   leans: { Hips: -0.16, Abdomen: 0.2, Torso: 0.12, Neck: -0.02, Head: -0.12 },
 };
-/** Its chest comes forward over a foot drawn in under it, off the hand on the ground; the other foot is behind. */
+/** Its chest comes forward over a foot drawn in under it, off the hand on the ground; the other foot is a little behind. */
 const PUSHES: Way = {
   hips: [0.325, -0.1],
   turned: 0.55,
@@ -159,9 +159,9 @@ const PUSHES: Way = {
       [0.12, -0.35, 1],
     ],
     R: [
-      [-0.12, 0.16, -0.2],
-      [-0.12, 0.1, 1],
-      [-0.08, -0.9, 0.5],
+      [-0.13, 0.1, 0.18],
+      [-0.2, 0.6, 1],
+      [-0.14, -0.35, 1],
     ],
   },
   arms: {
@@ -189,9 +189,9 @@ const HALF: Way = {
       [0.12, -0.35, 1],
     ],
     R: [
-      [-0.12, 0.17, -0.3],
-      [-0.1, 0.1, 1],
-      [-0.08, -0.9, 0.5],
+      [-0.13, 0.1, 0.18],
+      [-0.14, 0.4, 1],
+      [-0.14, -0.35, 1],
     ],
   },
   arms: {
@@ -219,9 +219,9 @@ const FOLLOWS: Way = {
       [0.12, -0.35, 1],
     ],
     R: [
-      [-0.11, 0.2, 0],
-      [-0.06, 0.2, 1],
-      [-0.08, -0.6, 0.9],
+      [-0.13, 0.1, 0.18],
+      [-0.08, 0.2, 1],
+      [-0.14, -0.35, 1],
     ],
   },
   arms: {
@@ -272,14 +272,14 @@ const STEPS = {
   /** In under it as its weight goes to the hand, the left one for good; then the right one after (seconds). */
   L: [{ from: 1.05, to: 1.32, rise: 0.06 }],
   R: [
-    { from: 1.24, to: 1.5, rise: 0.05 },
+    { from: 1.3, to: 1.54, rise: 0.03 },
     { from: 1.9, to: 2.4, rise: 0.09 },
   ],
 } as const;
 /** How high any of a sole goes in one of them, toes as well (metres). */
 const TOES = 0.035;
-/** How far outside the first step of the right foot goes round (m). */
-const ROUND = 0.1;
+/** How far over the ground its clips may have a foot that stands (m). */
+const HANGS = 0.15;
 /** The pose the feet are under it in, from which on the left one bears it. */
 const STANDS = 3;
 
@@ -561,6 +561,15 @@ export class Rising {
       const foot = root.getObjectByName(PropertyBinding.sanitizeNodeName(`Foot.${s}`))!;
       this.own[s].at.setFromMatrixPosition(foot.matrixWorld);
       foot.getWorldQuaternion(this.own[s].turn);
+      // (With its sole on the ground there: as it stands by its clips it may be over a bank, and hung.)
+      let hangs = 1;
+      for (const end of this.soles[s === 'L' ? 0 : 1]!) {
+        at.copy(end).applyMatrix4(foot.matrixWorld);
+        hangs = Math.min(hangs, at.y - underfoot(at.x, at.z));
+      }
+      this.own[s].at.y -=
+        MathUtils.clamp(hangs, 0, HANGS) *
+        (1 - MathUtils.smoothstep(this.t, WAKES.at(-2)!, WAKES.at(-1)!));
     }
     const { feet } = this.ways[1];
     const from = feet[Math.max(i, STANDS)]!.L.at;
@@ -590,7 +599,7 @@ export class Rising {
       foot.getWorldQuaternion(sat.turn);
       return false;
     }
-    // The right one's first place is behind it, on its ball.
+    // The right one's first place is a little behind the left.
     const mid = this.ways[1].feet[STANDS]![side];
     const under = side === 'L' ? this.own.L : behind;
     if (side === 'R') {
@@ -608,34 +617,16 @@ export class Rising {
     at.lerpVectors(leaves.at, comes.at, MathUtils.smoothstep(k, 0.08, 0.92));
     at.y += rise * Math.sin(Math.PI * k);
     turned.copy(leaves.turn).slerp(comes.turn, MathUtils.smoothstep(k, 0, 1));
-    if (side === 'R' && !second && k > 0 && k < 1) {
-      // Round outside, its knee low: pulled straight back under the seat, folded up, that stood higher
-      // than the hips, and a trouser leg came out of the back beside the pack.
-      out.set(-1, 0, 0).applyQuaternion(root.getObjectByName('Hips')!.getWorldQuaternion(hipTurn));
-      out.setY(0).normalize();
-      at.addScaledVector(
-        out,
-        ROUND * MathUtils.smoothstep(k, 0, 0.35) * (1 - MathUtils.smoothstep(k, 0.5, 0.85)),
-      );
-      // (Its knee out and low, and then to the front, where it is once the foot is down.)
-      const comes = MathUtils.smoothstep(k, 0.55, 1);
-      front
-        .crossVectors(UP, out)
-        .multiplyScalar(comes)
-        .addScaledVector(UP, 0.65 * comes - 0.35);
-      front.addScaledVector(out, 1 - comes).normalize();
-      this.reach(thigh, shin, foot, MathUtils.smoothstep(k, 0, 0.35));
-    } else this.reach(thigh, shin, foot);
-    return k > 0 && k < 1 && TOES * Math.sin(Math.PI * k);
+    this.reach(thigh, shin, foot);
+    return k > 0 && k < 1 && Math.min(TOES, 0.8 * rise) * Math.sin(Math.PI * k);
   }
 
-  /** A leg to where its ankle is to be, `at`, its foot turned as `turned`; the knee where it was bent to, or `wide` of it to `front`. */
-  private reach(thigh: Object3D, shin: Object3D, foot: Object3D, wide = 0): void {
+  /** A leg to where its ankle is to be, `at`, its foot turned as `turned`; the knee where it was bent to. */
+  private reach(thigh: Object3D, shin: Object3D, foot: Object3D): void {
     a.setFromMatrixPosition(thigh.matrixWorld);
     b.setFromMatrixPosition(shin.matrixWorld);
     c.setFromMatrixPosition(foot.matrixWorld);
     bends.copy(b).sub(knee.copy(a).add(c).multiplyScalar(0.5));
-    if (wide) bends.normalize().lerp(front, wide);
     solveTwoBone(a, a.distanceTo(b), b.distanceTo(c), at, bends, knee, ankle);
     aimBone(thigh, a, b, knee);
     aimBone(shin, knee, at.setFromMatrixPosition(foot.matrixWorld), ankle);
@@ -704,9 +695,6 @@ const bends = new Vector3();
 const knee = new Vector3();
 const ankle = new Vector3();
 const turned = new Quaternion();
-const out = new Vector3();
-const front = new Vector3();
-const hipTurn = new Quaternion();
 
 const ACROSS = new Vector3(1, 0, 0);
 const UP = new Vector3(0, 1, 0);

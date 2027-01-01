@@ -2,6 +2,7 @@ import { MathUtils, Matrix4, type Object3D, PropertyBinding, Quaternion, Vector3
 import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
 import { layOver, type LyingArm } from './lying';
 import { inSolid, underfoot } from './footing';
+import { type GripFrame, gripFrame } from '../../characters/grip';
 
 /**
  * Struck down (#326): one fall, the way the blow went, from the hit to the ground. The knees give,
@@ -47,6 +48,12 @@ const LAMP = 0.27;
 const TOUCHES = 0.02;
 const KNEE = 0.065;
 const ANKLE = 0.06;
+/** A hand still hangs down until its wrist is this much over where it will lie (m): from there it levels out. */
+const HANGS = 0.4;
+const WRIST = 0.055;
+/** What a fist holds reaches this far past it, and its end lies this high over the ground (m). */
+const STICK = 0.61;
+const TIP = 0.04;
 
 const TRUNK = ['Hips', 'Abdomen', 'Torso', 'Neck', 'Head'] as const;
 /** How long after the hips each of them goes over (seconds). */
@@ -163,6 +170,10 @@ export class Toppling {
   /** Where a thigh hangs from the hips, in their own space. */
   private readonly beside: Vector3[] = [];
   private readonly arms: readonly LyingArm[];
+  /** Which of its hands has the flashlight: that lies level as the palm lies. */
+  lamps: readonly [boolean, boolean] = [false, false];
+  /** How each fist holds what it holds, the left one first. */
+  private readonly grips: readonly (GripFrame | null)[];
 
   /** The way of the blow, and to the left of it. */
   private readonly on = new Vector3();
@@ -189,6 +200,7 @@ export class Toppling {
       find(root, `Hand.${s}`),
       find(root, `Middle2.${s}`),
     ]);
+    this.grips = (['L', 'R'] as const).map((s) => gripFrame(root, s));
   }
 
   /** The hit: from the pose it is in now. `way`: where the blow went, in the world. */
@@ -414,8 +426,13 @@ export class Toppling {
       thigh.updateMatrixWorld(true);
     });
     this.limbs.legs.forEach((leg, i) => this.leg(leg, this.feet[i]!));
-    for (const arm of this.limbs.arms) this.arm(arm);
-    for (const arm of this.arms) layOver(arm, MathUtils.smoothstep(t, ARMS_GO, FEET_GO));
+    this.limbs.arms.forEach((arm, i) => {
+      const along = this.arm(arm);
+      // (The hand after that: levelled out first, it was thrown up by what raised the wrist.)
+      layOver(this.arms[i]!, MathUtils.smoothstep(t, ARMS_GO, FEET_GO), 2);
+      const grip = this.grips[i];
+      if (grip) this.levels(arm.bones[2], along, grip, i as 0 | 1);
+    });
   }
 
   /** The level way between how it goes on the front and on the side, in the world. */
@@ -450,13 +467,24 @@ export class Toppling {
     // Then the thigh goes the short way to where it lies, and the foot slides there over the ground.
     this.reach(from, this.to(lays.thigh, way3), leg.long[0], KNEE, knee);
     this.reach(knee, this.to(lays.shin, look), leg.long[1], ANKLE, lain);
-    // (Its front, as it lies, is the side its knee bends to.)
+    // (Its front, as it lies, is the side its knee bends to. The same from the hit on: as the hips rolled
+    // it changed, and with it which way round was the shorter: a thigh turned over in one picture.)
+    this.to(lays.thigh, way3);
+    this.to(lays.shin, calf);
     pole
-      .copy(knee)
-      .addScaledVector(goal.copy(from).add(lain), -0.5)
+      .copy(way3)
+      .multiplyScalar(leg.long[0])
+      .addScaledVector(calf, -leg.long[1])
+      .multiplyScalar(0.5)
       .addScaledVector(UP, 0.02)
       .normalize();
-    this.sweeps(bent, look.copy(knee).sub(from).normalize(), go, leg, bent);
+    const back = behind.copy(pole).negate();
+    // (As it lies the calf looks up a little: turned under, the leg took the shirt's hem along.)
+    back.y += 0.5;
+    const thighLies = lies(way3, back, legLies[0]!);
+    const shinLies = lies(calf, back, legLies[1]!);
+    look.copy(knee).sub(from).normalize();
+    const round = this.sweeps(bent, look, go, leg, bent);
     knee.copy(from).addScaledVector(bent, leg.long[0]);
     const least = underfoot(knee.x, knee.z) + KNEE;
     if (knee.y < least)
@@ -466,13 +494,10 @@ export class Toppling {
     tipAt.copy(goal).sub(knee).setLength(leg.long[1]).add(knee);
     tipAt.y = Math.max(tipAt.y, underfoot(tipAt.x, tipAt.z) + ANKLE);
     tipAt.sub(knee).setLength(leg.long[1]).add(knee);
-    // (As it lies the calf looks up a little: turned under, the leg took the shirt's hem along.)
-    const back = way3.copy(pole).negate();
-    back.y += 0.5 * go;
-    this.lay(thigh, leg.was[0], look.copy(knee).sub(from), back, go, from, knee);
-    this.lay(shin, leg.was[1], look.copy(tipAt).sub(knee), back, go, knee, tipAt);
+    this.lay(thigh, leg.was[0], thighLies, go, from, knee, round);
+    this.lay(shin, leg.was[1], shinLies, go, knee, tipAt);
     // The foot lies on along the shin, turned out.
-    look.copy(tipAt).sub(knee).normalize().addScaledVector(pole.normalize(), 0.35).normalize();
+    look.copy(calf).addScaledVector(pole, 0.35).normalize();
     lies(look, back, own);
     setWorldRotation(end, spin.copy(leg.was[2]).slerp(own, go));
     end.updateMatrixWorld(true);
@@ -480,10 +505,10 @@ export class Toppling {
 
   /**
    * A thigh from where the bent knee has it to where it lies: round its own side of the body, level by
-   * level. (The short way went under the hips, or over them.)
+   * level. (The short way went under the hips, or over them.) Says how far round that is in all.
    */
-  private sweeps(is: Vector3, to: Vector3, k: number, leg: Limb, out: Vector3): void {
-    if (k <= 0) return;
+  private sweeps(is: Vector3, to: Vector3, k: number, leg: Limb, out: Vector3): number {
+    if (k <= 0) return 0;
     const { on, left } = this;
     const round = (v: Vector3) => Math.atan2(v.dot(left), v.dot(on));
     // (From the way the knee was bent when it was hit: what is all but upright has no way of its own.)
@@ -498,9 +523,11 @@ export class Toppling {
       .multiplyScalar(Math.cos(high))
       .addScaledVector(UP, Math.sin(high));
     out.lerpVectors(is, swept, MathUtils.smoothstep(k, 0, 0.5)).normalize();
+    return by;
   }
 
-  private arm(arm: Limb): void {
+  /** An arm on its way; says which way its forearm will lie. */
+  private arm(arm: Limb): Vector3 {
     const { t } = this;
     const [upper, fore, hand] = arm.bones;
     const lays = (this.drawnIn ? ARMS_IN : ARMS)[arm.side === this.side ? 'far' : 'near'];
@@ -513,10 +540,10 @@ export class Toppling {
     // Each part from the way it pointed to the way it lies: over the ground, never through it.
     swing(look.copy(arm.mid).normalize(), way3.copy(knee).sub(from).normalize(), go, look);
     knee.copy(from).addScaledVector(look, arm.long[0]);
-    this.lay(upper, arm.was[0], look, UP, go, from, knee);
+    this.lay(upper, arm.was[0], lies(look, UP, legLies[0]!), go, from, knee);
     swing(look.copy(arm.end).sub(arm.mid).normalize(), along, go, look);
     goal.copy(knee).addScaledVector(look, arm.long[1]);
-    this.lay(fore, arm.was[1], look, UP, go, knee, goal);
+    this.lay(fore, arm.was[1], lies(look, UP, legLies[1]!), go, knee, goal);
     // The palm down, a little over to the thumb's far side: a flashlight lies level then.
     lies(
       look.copy(along),
@@ -528,26 +555,92 @@ export class Toppling {
     );
     setWorldRotation(hand, spin.copy(arm.was[2]).slerp(own, go));
     hand.updateMatrixWorld(true);
+    return along;
   }
 
-  /** Turns a bone from how it `was` to pointing from `a` to `b`, its front towards `z`. */
+  /**
+   * A hand that comes down levels out on its way, and turns round its own length until what it holds
+   * lies on the ground. (It hung down to the last: the stick went into the ground to the fist, and as
+   * the wrist landed both were thrown up, 60 degrees in one picture.)
+   */
+  private levels(bone: Object3D, along: Vector3, grip: GripFrame, side: 0 | 1): void {
+    const go = ahead(this.t, ARMS_GO, LIMBS_LIE) ** 1.5;
+    const wrist = goal.setFromMatrixPosition(bone.matrixWorld);
+    const hand = bone.getWorldQuaternion(spin);
+    bone.getWorldScale(sized);
+    way3.copy(grip.along).applyQuaternion(hand);
+    const over = wrist.y - underfoot(wrist.x, wrist.z) - WRIST;
+    look.copy(way3);
+    tilts(look, Math.asin(MathUtils.clamp(-over / HANGS, -1, 1)), 1, along);
+    hand.premultiply(tip.setFromUnitVectors(way3, look));
+    // (The turn moves the fist a little: the second time makes up for that.)
+    for (let i = 0; i < (this.lamps[side] ? 0 : 2); i++) {
+      way3.copy(grip.axis).applyQuaternion(hand);
+      at2.copy(grip.point).multiply(sized).applyQuaternion(hand).add(wrist);
+      lain.copy(way3).multiplyScalar(STICK).add(at2);
+      const rise = underfoot(lain.x, lain.z) + TIP - at2.y;
+      look.copy(way3);
+      tilts(look, Math.asin(MathUtils.clamp(rise / STICK, -1, 1)), 1, along);
+      tilts(look, Math.asin(MathUtils.clamp(rise / STICK, -1, 1)), go, along, true);
+      hand.premultiply(tip.setFromUnitVectors(way3, look));
+    }
+    // Its knuckles over the ground there, turned about the stick: that stays where it is.
+    const long = this.arms[side]![3].position.length() * sized.x;
+    way3.copy(grip.along).applyQuaternion(hand);
+    lain.copy(way3).multiplyScalar(long).add(wrist);
+    const least = (underfoot(lain.x, lain.z) + WRIST - wrist.y) / long;
+    if (way3.y < least) {
+      look.copy(grip.axis).applyQuaternion(hand);
+      hand.premultiply(tip.setFromAxisAngle(look, raises(way3, look, least)));
+    }
+    setWorldRotation(bone, hand);
+    bone.updateMatrixWorld(true);
+  }
+
+  /** Turns a bone from how it `was` to how it `lies`, and has it point from `a` to `b`. */
   private lay(
     bone: Object3D,
     was: Quaternion,
-    along: Vector3,
-    z: Vector3,
+    lies: Quaternion,
     go: number,
     a: Vector3,
     b: Vector3,
+    round = 0,
   ): void {
-    lies(along.clone().normalize(), z, own);
-    setWorldRotation(bone, spin.copy(was).slerp(own, go));
+    // (Turned along with its way `round`, or what goes half round rolls over at some point of it.)
+    lies.premultiply(tip.setFromAxisAngle(UP, -round));
+    spin
+      .copy(was)
+      .slerp(lies, go)
+      .premultiply(tip.setFromAxisAngle(UP, round * go));
+    setWorldRotation(bone, spin);
     bone.updateMatrixWorld(true);
     aimBone(bone, a, tipOf.set(0, 1, 0).applyQuaternion(turnOf(bone)).add(a), b);
   }
 }
 
 const turnOf = (bone: Object3D) => bone.getWorldQuaternion(own);
+
+/**
+ * Turns a way up to an angle over the level, by `k`, if it is under it (or down to it, `down`). What
+ * points all but straight up or down has no way of its own on the level: it takes that of `side`.
+ */
+function tilts(way: Vector3, angle: number, k: number, side: Vector3, down = false): void {
+  const is = Math.asin(MathUtils.clamp(way.y, -1, 1));
+  if (down ? is <= angle : is >= angle) return;
+  const to = MathUtils.lerp(is, angle, k);
+  way.addScaledVector(side, 0.15).setY(0).setLength(Math.cos(to)).setY(Math.sin(to));
+}
+
+/** How far `way` has to turn about `axis`, the nearer way, to rise to `y`, or as near as it gets (radians). */
+function raises(way: Vector3, axis: Vector3, y: number): number {
+  const own = way.dot(axis) * axis.y;
+  const a = way.y - own;
+  const b = axis.z * way.x - axis.x * way.z;
+  const most = Math.acos(MathUtils.clamp((y - own) / Math.max(1e-4, Math.hypot(a, b)), -1, 1));
+  const top = Math.atan2(b, a);
+  return top > 0 ? top - most : top + most;
+}
 
 /** From one way to another by `k`, the shortest way round. */
 function swing(a: Vector3, b: Vector3, k: number, out: Vector3): void {
@@ -573,6 +666,11 @@ const lain = new Vector3();
 const bends = new Vector3();
 const swept = new Vector3();
 const tipOf = new Vector3();
+const behind = new Vector3();
+const sized = new Vector3();
+const at2 = new Vector3();
+const calf = new Vector3();
+const legLies = [new Quaternion(), new Quaternion()];
 const spin = new Quaternion();
 const own = new Quaternion();
 const tip = new Quaternion();
