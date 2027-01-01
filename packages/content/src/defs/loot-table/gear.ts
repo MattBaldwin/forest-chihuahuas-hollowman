@@ -14,9 +14,9 @@ export default LootTableType.define({
     { kind: 'ITEM', item: 'item.splitting-maul', weight: 2, minRing: 2 },
     // The higher tiers from the ring the bible gives their rarity (#485): rare from Drowned
     // Hollow (3), epic from The Bone Orchard (4), legendary only in Hollowheart (5). The
-    // Drowned Man's Waders (3) and the Cairnstone Coat (4) join once the figure wears them.
+    // Drowned Man's Waders (3), the Orchard Pruning Hook and the Cairnstone Coat (4) join once
+    // the figure can wear and hold them (the hook needs a two-handed grip).
     { kind: 'ITEM', item: 'item.rangers-pry-axe', weight: 1, minRing: 3 },
-    { kind: 'ITEM', item: 'item.orchard-pruning-hook', weight: 1, minRing: 4 },
     { kind: 'ITEM', item: 'item.heartwood-sliver', weight: 1, minRing: 5 },
   ],
 });

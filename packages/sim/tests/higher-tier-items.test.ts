@@ -133,7 +133,7 @@ describe('higher-tier items (#485)', () => {
     expect(rarities).toEqual(['RARE', 'RARE', 'EPIC', 'EPIC', 'LEGENDARY']);
   });
 
-  it('the waders and the coat drop nowhere until the figure wears them', () => {
+  it('the waders, the coat and the hook drop nowhere until the figure wears and holds them', () => {
     const roller = createLootRoller(content);
     const rng = createRng('not-worn-yet');
     for (const table of ['loot-table.gear', 'loot-table.cabin-chest']) {
@@ -143,6 +143,7 @@ describe('higher-tier items (#485)', () => {
           for (const d of roller.roll(table, ctx, rng)) {
             expect(d.itemId).not.toBe('item.drowned-mans-waders');
             expect(d.itemId).not.toBe('item.cairnstone-coat');
+            expect(d.itemId).not.toBe('item.orchard-pruning-hook');
           }
         }
       }
@@ -154,7 +155,6 @@ describe('higher-tier items (#485)', () => {
     const rng = createRng('higher-tier-rings');
     const from: Record<string, number> = {
       'item.rangers-pry-axe': 3,
-      'item.orchard-pruning-hook': 4,
       'item.heartwood-sliver': 5,
     };
     for (let ring = 1; ring <= 5; ring++) {

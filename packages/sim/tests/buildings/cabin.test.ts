@@ -504,9 +504,10 @@ describe('buildings (#485): the generator cabin', () => {
   const cabin = content.require(BuildingType, CABIN);
 
   it("the chest's odds are exactly as written: NORMAL 40, UNCOMMON 30, RARE 18, EPIC 9, LEGENDARY 3", () => {
-    // The shipped chest, counted by what each drop is.
+    // The shipped chest, counted by what each drop is. Until an epic item can drop (the hook and
+    // the coat wait for the figure to hold and wear them), the EPIC tier gives a rare thing.
     const tiers = ['NORMAL', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY'] as const;
-    const weights = [40, 30, 18, 9, 3];
+    const weights = [40, 30, 18 + 9, 0, 3];
     const c = content;
     const roller = createLootRoller(c);
     const rng = createRng('odds');

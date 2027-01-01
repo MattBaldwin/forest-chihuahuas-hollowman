@@ -556,7 +556,7 @@
       "url": "/assets/items/models/ground/heartwood-sliver.glb",
       "bundle": "items",
       "kind": "gltf",
-      "bytes": 25112
+      "bytes": 57040
     },
     "models/ground/hiking-boots": {
       "url": "/assets/items/models/ground/hiking-boots.glb",

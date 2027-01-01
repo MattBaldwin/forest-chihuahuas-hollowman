@@ -83,11 +83,15 @@ One roll by tier, at **fixed odds**: no ring, night or Mark scaling.
 | LEGENDARY | 3 %    |
 
 Each tier is its own table (`loot-table.cabin-chest-<tier>`) of that rarity's items: RARE holds
-the Ranger's Pry-Axe and the Drowned Man's Waders, EPIC the Orchard Pruning Hook and the
-Cairnstone Coat, LEGENDARY the Heartwood Sliver. The odds are tested over 10,000 rolls of the
-shipped chest, counted by each drop's rarity. Out in the forest the same items are in
+the Ranger's Pry-Axe, LEGENDARY the Heartwood Sliver. The odds are tested over 10,000 rolls of
+the shipped chest, counted by each drop's rarity. Out in the forest the same items are in
 `loot-table.gear` from the ring the bible gives their rarity (RARE from ring 3, EPIC from 4,
 LEGENDARY only in 5).
+
+Three items wait for the figure to show them: the Drowned Man's Waders (RARE) and the Cairnstone
+Coat (EPIC) until it wears them, the Orchard Pruning Hook (EPIC) until it has a two-handed grip.
+They drop nowhere until then, and the EPIC tier gives a RARE thing instead (so RARE comes up
+27 % of the time, EPIC never).
 
 ## Adding a building
 

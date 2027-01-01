@@ -54,36 +54,76 @@ function section(a: number, hx: number, hz: number): number {
   return 1 / Math.pow(Math.pow(s / hx, FLAT) + Math.pow(c / hz, FLAT), 1 / FLAT);
 }
 
+/** A soft edge: 1 inside `w` of the centre, falling smoothly to 0 by twice `w`. */
+function soft(d: number, w: number): number {
+  const x = Math.min(1, Math.max(0, (Math.abs(d) - w) / w));
+  return 1 - x * x * (3 - 2 * x);
+}
+
+/** A fixed, repeatable number in 0..1 for (i, k): no randomness in a model. */
+function hash(i: number, k: number): number {
+  const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+/**
+ * Long streaks in the grain: each a dark line across the face at its own place, wandering a
+ * little, widest in its middle and tapering to nothing at both ends. `dark` says how dark.
+ */
+const STREAKS = Array.from({ length: 16 }, (_, i) => ({
+  u: -0.5 + 1.45 * hash(i, 1),
+  from: -0.15 + 0.9 * hash(i, 2),
+  length: 0.35 + 0.7 * hash(i, 3),
+  width: 0.03 + 0.05 * hash(i, 4),
+  dark: 0.22 + 0.3 * hash(i, 5),
+}));
+/** The two checks: long cracks, darker and longer than any streak. */
+const CHECKS = [
+  { u: 0.15, from: 0.02, length: 0.9, width: 0.05, dark: 0.82 },
+  { u: 0.62, from: 0.2, length: 0.85, width: 0.04, dark: 0.8 },
+];
+
+/** How much the streaks and checks darken the face at (u, t): 1 = not at all. */
+function grainShade(u: number, t: number, seed: number, checks: boolean): number {
+  let k = 1;
+  const lines = checks ? [...STREAKS, ...CHECKS] : STREAKS;
+  lines.forEach((l, i) => {
+    const s = (t - l.from) / l.length;
+    if (s <= 0 || s >= 1) return;
+    const taper = Math.pow(Math.sin(Math.PI * s), 0.7);
+    const at = l.u + 0.025 * noise3(t * 6, i, 0, seed + 3);
+    k *= 1 - l.dark * soft(u - at, l.width * taper);
+  });
+  return k;
+}
+
 /**
  * Split wood, linear colour. The split face (toward +z) is pale raw wood over most of its width,
- * with long grain and two dark checks; the bark side (−x) is a dark edge; the back and the
- * other side are older, darker wood.
+ * with long grain, long tapering streaks and two dark checks; the bark side (−x) is a dark edge;
+ * the back and the other side are older, darker wood. Every change is soft: the colours are
+ * painted on vertices, and a hard edge between two would show as steps.
  */
 function woodColour(p: Vector3, seed: number, splinter = false): [number, number, number] {
-  const t = Math.min(1, Math.max(0, (p.y + LENGTH / 2) / LENGTH));
+  const rawT = (p.y + LENGTH / 2) / LENGTH;
+  const t = Math.min(1, Math.max(0, rawT));
   const c = centre(t);
   const [hx, hz] = halfSize(t);
   const u = (p.x - c.x) / hx; // −1 at the bark side, 1 at the other
-  const grain = 0.5 + 0.5 * fbm3(p.x * 500, p.y * 5, p.z * 500, 3, seed);
-  const streak = Math.abs(fbm3(p.x * 220, p.y * 2.5, p.z * 220, 2, seed + 1)) < 0.05 ? 0.7 : 1;
-  // Two checks: long dark cracks along the grain, at fixed places across the face.
-  const check =
-    Math.abs(u - 0.15 - 0.03 * noise3(p.y * 30, 0, 0, seed + 3)) < 0.035 ||
-    Math.abs(u - 0.62 - 0.03 * noise3(p.y * 30, 1, 0, seed + 3)) < 0.03
-      ? 0.18
-      : 1;
-  const face = p.z - c.z > hz * 0.55;
-  const bark = u < -0.55 + 0.06 * noise3(p.y * 25, 2, 0, seed + 4);
-  if (splinter || (face && !bark)) {
-    const k = (0.42 + 0.2 * grain) * streak * (splinter ? 1 : check);
-    return [k, k * 0.82, k * 0.58];
-  }
-  if (bark) {
-    const k = 0.006 + 0.008 * grain;
-    return [k, k * 0.92, k * 0.85];
-  }
-  const k = (0.05 + 0.05 * grain) * streak;
-  return [k, k * 0.82, k * 0.62];
+  const grain = 0.5 + 0.5 * fbm3(p.x * 140, p.y * 4, p.z * 140, 3, seed);
+  // On the face, and away from the bark edge: both blended over a few millimetres.
+  const faceW = splinter ? 1 : Math.min(1, Math.max(0, ((p.z - c.z) / hz - 0.35) / 0.35));
+  const barkEdge = -0.55 + 0.06 * noise3(p.y * 25, 2, 0, seed + 4);
+  const barkW = splinter ? 0 : Math.min(1, Math.max(0, (barkEdge - u) / 0.12 + 0.5));
+  const paleK = (0.42 + 0.2 * grain) * grainShade(u, rawT, seed, !splinter);
+  const backK = (0.05 + 0.05 * grain) * grainShade(u, rawT, seed, false);
+  const barkK = 0.006 + 0.008 * grain;
+  const pale = faceW * (1 - barkW);
+  const back = (1 - faceW) * (1 - barkW);
+  return [
+    paleK * pale + backK * back + barkK * barkW,
+    paleK * 0.82 * pale + backK * 0.82 * back + barkK * 0.92 * barkW,
+    paleK * 0.58 * pale + backK * 0.62 * back + barkK * 0.85 * barkW,
+  ];
 }
 
 /** One splinter off the broken end: a thin flat sliver tapering to a point, leaning a little. */
@@ -102,10 +142,10 @@ function splinter(
       const k = Math.pow(1 - t, 0.9) * (t < 0.02 ? 0.6 + 20 * t : 1);
       return section(a, w * k + 0.0002, h * k + 0.0002);
     },
-    lengthSegments: kit.segments(24, 6),
-    radialSegments: kit.segments(12, 6),
+    lengthSegments: kit.segments(48, 6),
+    radialSegments: kit.segments(32, 6),
   });
-  if (kit.detail >= 1) displace(g, (p) => 0.0002 * noise3(p.x * 900, p.y * 60, p.z * 900, seed));
+  if (kit.detail >= 1) displace(g, (p) => 0.0002 * noise3(p.x * 300, p.y * 60, p.z * 300, seed));
   smoothNormals(g);
   paint(g, (p) => woodColour(p, 140, true));
   return g;
@@ -124,22 +164,26 @@ export default defineItemModel({
       path: centre,
       radius: (t, a) => {
         const [hx, hz] = halfSize(t);
-        const torn = 1 + 0.03 * noise3(Math.cos(a) * 4, t * 30, Math.sin(a) * 4, 141);
+        // Ragged at the edges, smooth across the flat faces (a wobble there reads as lumps).
+        const edge = Math.pow(Math.abs(Math.sin(a)), 6);
+        const torn = 1 + 0.03 * edge * noise3(Math.cos(a) * 4, t * 30, Math.sin(a) * 4, 141);
         const bottom = t < 0.025 ? Math.sqrt(t / 0.025) * 0.85 + 0.15 : 1;
         const stop = 0.955 + 0.03 * noise3(Math.cos(a) * 3, Math.sin(a) * 3, 0, 142);
         const top = t > stop ? Math.max(0, 1 - (t - stop) / (1 - stop)) : 1;
         return section(a, hx, hz) * torn * bottom * top;
       },
-      lengthSegments: kit.segments(120, 16),
-      radialSegments: kit.segments(48, 12),
+      lengthSegments: kit.segments(200, 16),
+      radialSegments: kit.segments(160, 12),
     });
     if (kit.detail >= 1) {
-      // Long grain in the surface: shallow grooves running the length.
-      displace(
-        body,
-        (p) =>
-          -0.00035 * Math.max(0, 0.6 - Math.abs(fbm3(p.x * 260, p.y * 3, p.z * 260, 2, 141)) * 15),
-      );
+      // The streaks and checks are shallow grooves too, so the light finds them.
+      displace(body, (p) => {
+        const t = (p.y + LENGTH / 2) / LENGTH;
+        const c = centre(Math.min(1, Math.max(0, t)));
+        const [hx, hz] = halfSize(Math.min(1, Math.max(0, t)));
+        const face = Math.min(1, Math.max(0, ((p.z - c.z) / hz - 0.35) / 0.35));
+        return -0.0005 * face * (1 - grainShade((p.x - c.x) / hx, t, 140, true));
+      });
     }
     smoothNormals(body);
     paint(body, (p) => woodColour(p, 140));
@@ -150,18 +194,22 @@ export default defineItemModel({
     const [hx, hz] = halfSize(topT);
     const SPLINTERS: [number, number, number, number][] = [
       // x across (−1..1), z across (−1..1), length, lean
-      [-0.55, 0.2, 0.062, -0.008],
+      [-0.4, 0.2, 0.062, -0.008],
       [-0.1, -0.3, 0.048, -0.002],
       [0.28, 0.25, 0.085, 0.003],
-      [0.7, -0.1, 0.055, 0.008],
+      [0.5, -0.1, 0.055, 0.008],
     ];
     SPLINTERS.forEach(([ax, az, len, lean], i) => {
       const c = centre(topT);
-      const from = new Vector3(c.x + ax * hx * 0.9, c.y - 0.004, c.z + az * hz * 0.8);
       const w = hx * (0.42 + 0.1 * ((i * 7) % 3));
+      const h = hz * 0.75;
+      // Rooted a centimetre below the break, inside the stave, with its front flush with the
+      // face (or the back) it splits from: it grows out of the grain, not out of a slot.
+      const flush = az > 0 ? hz - h : -(hz - h);
+      const from = new Vector3(c.x + ax * hx * 0.9, c.y - 0.01, c.z + flush);
       root.add(
         new Mesh(
-          splinter(kit, from, len, new Vector3(lean, 0, lean * 0.3), w, hz * 0.75, 143 + i),
+          splinter(kit, from, len + 0.006, new Vector3(lean, 0, lean * 0.3), w, h, 143 + i),
           wood,
         ),
       );
