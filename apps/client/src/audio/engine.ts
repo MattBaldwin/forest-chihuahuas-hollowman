@@ -44,6 +44,8 @@ export interface AudioEngineOptions {
 
 interface BufferSlot {
   promise: Promise<AudioBuffer>;
+  /** Loaded and decoded. */
+  ready: boolean;
   refs: number;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -190,10 +192,18 @@ export class AudioEngine {
       }
       return slot.promise;
     }
-    const fresh: BufferSlot = { refs: 1, timer: null, promise: this.load(ref) };
-    fresh.promise.catch(() => this.buffers.delete(ref));
+    const fresh: BufferSlot = { refs: 1, timer: null, ready: false, promise: this.load(ref) };
+    fresh.promise.then(
+      () => (fresh.ready = true),
+      () => this.buffers.delete(ref),
+    );
     this.buffers.set(ref, fresh);
     return fresh.promise;
+  }
+
+  /** Whether a recording would sound at once. */
+  ready(ref: string): boolean {
+    return this.buffers.get(ref)?.ready === true;
   }
 
   release(ref: string): void {

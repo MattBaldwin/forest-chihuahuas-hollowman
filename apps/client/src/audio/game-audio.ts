@@ -65,7 +65,12 @@ export interface GameAudioOptions {
   /** Radius of the camp fire's light, metres. */
   fireRadius: number;
   random?: () => number;
+  /** Whether the game is on the screen: what can wait for that is loaded after it (#487). */
+  shown?: () => boolean;
 }
+
+/** So many recordings of blows load at once: the world's own files go first. */
+const LOADS_AT_ONCE = 4;
 
 interface BedTerm {
   voice: number;
@@ -180,6 +185,14 @@ export class GameAudio {
 
   /** Sounds of `playCue` still to be loaded. */
   private readonly cueSounds: string[];
+  /**
+   * Recordings of the blows still to be loaded: not before the game is on the screen, so that
+   * nobody waits for them. Until they are here, `standIn` sounds for a blow.
+   */
+  private readonly later: string[] = [];
+  private loads = 0;
+  private readonly standIn: string | undefined;
+  private readonly shown: () => boolean;
   /** The sounds of blows, which the music and the forest give way to (#487). */
   private readonly blows: ReadonlySet<string>;
   private readonly duck: { to: number; seconds: number } | undefined;
@@ -202,9 +215,11 @@ export class GameAudio {
     const fight = content.all(CombatFeedbackType)[0]?.sounds;
     this.blows = new Set(fight?.blows.flatMap((b) => BLOW_STRENGTHS.map((s) => b[s] as string)));
     this.duck = fight?.duck;
-    this.cueSounds = fight
-      ? [fight.swing, fight.blow, ...(fight.fall ? [fight.fall] : []), ...this.blows]
-      : [];
+    this.cueSounds = fight ? [fight.swing, fight.blow] : [];
+    this.standIn = fight?.blow;
+    this.shown = options.shown ?? (() => true);
+    for (const id of [...this.blows, ...(fight?.fall ? [fight.fall] : [])])
+      this.later.push(...this.sound(id).variations.map((v) => v.asset));
 
     // Ambience: one voice per bed sound, shared by every ring that uses it, so a bed common to
     // neighbouring rings carries straight across the boundary.
@@ -277,8 +292,10 @@ export class GameAudio {
 
   /** Cues must sound on the frame they are asked for: loaded once, and kept. */
   private readonly cue: CuePlayer = (id, x, y, z, gain) => {
-    const def = this.sounds.get(id);
-    if (!def || !this.engine.running) return;
+    const wanted = this.sounds.get(id);
+    if (!wanted || !this.engine.running) return;
+    const early = this.blows.has(id) && !wanted.variations.every((v) => this.engine.ready(v.asset));
+    const def = early && this.standIn ? this.sound(this.standIn) : wanted;
     this.oneShots++;
     void playOneShot(this.engine, def, { x, y, z, gain, random: this.random });
     if (this.duck && this.blows.has(id)) this.giveWay(this.duck, x, y, z, def);
@@ -302,6 +319,18 @@ export class GameAudio {
     for (const id of this.cueSounds)
       for (const v of this.sound(id).variations) void this.engine.acquire(v.asset).catch(() => {});
     this.cueSounds.length = 0;
+  }
+
+  private loadLater(): void {
+    while (this.loads < LOADS_AT_ONCE && this.later.length > 0) {
+      this.loads++;
+      // (The next follows at once, not on the next frame: a slow device would wait the longest.)
+      const done = () => {
+        this.loads--;
+        this.loadLater();
+      };
+      this.engine.acquire(this.later.shift()!).then(done, done);
+    }
   }
 
   private sound(id: string): SoundDef {
@@ -438,6 +467,7 @@ export class GameAudio {
     this.clock += dt;
     if (!this.engine.running) return;
     if (this.cueSounds.length > 0) this.warmCues();
+    if (this.later.length > 0 && this.shown()) this.loadLater();
     const state = this.store.getState();
     // Learnt which enemy some are since (#49): give them their own sounds.
     if (this.enemiesSeen !== enemyStoreVersion()) this.syncEntities(state);

@@ -446,7 +446,9 @@ describe('game audio bridge (#75)', () => {
     audio.update(step);
   };
 
+  let shown = true;
   beforeEach(() => {
+    shown = true;
     ctx = new FakeAudioContext();
     ctx.setState('running');
     engine = engineWith(ctx);
@@ -480,17 +482,30 @@ describe('game audio bridge (#75)', () => {
       store,
       fireRadius: 9,
       random: seeded(11),
+      shown: () => shown,
     });
   });
 
   it('has every sound of a fight at hand, and the forest gives way to a blow (#487)', async () => {
-    await run(0.1);
+    // Not before the game is on the screen: nobody waits for them. A blow sounds like one meanwhile.
+    shown = false;
+    await run(0.5);
+    const blows = () => ctx.decoded.filter((u) => /-(light|chain|heavy|kill)-/.test(u));
+    expect(blows()).toEqual([]);
+    playCue('sound.blow-stick-body-light', 4000, 2, 0);
+    await flush();
+    expect(ctx.sources.at(-1)!.buffer).toMatchObject({ url: expect.stringContaining('blow-body') });
+    shown = true;
+    audio.update(1 / 30);
+    await flush();
+    for (let i = 0; i < 40; i++) await flush();
     for (const strength of ['light', 'chain', 'heavy', 'kill'])
       expect(ctx.decoded.filter((u) => u.includes(`stick-body-${strength}-`))).toHaveLength(4);
     expect(ctx.decoded.some((u) => u.includes('body-falls'))).toBe(true);
     const way = (engine.bus('AMBIENCE') as unknown as FakeGain).connections[0] as FakeGain;
+    const before = way.gain.value;
     playCue('sound.weapon-whoosh', 0, 2, 0);
-    expect(way.gain.value).toBe(1);
+    expect(way.gain.value).toBe(before);
     // Close by all the way down; ten times as far, a tenth of it.
     const { x, y, z } = camera.position;
     playCue('sound.blow-stick-body-light', x + 40, y, z);

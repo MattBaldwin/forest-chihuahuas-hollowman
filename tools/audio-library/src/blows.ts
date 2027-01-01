@@ -433,7 +433,7 @@ const HURT: Family = {
     ];
   },
   drive: 1.9,
-  levels: by(-13, -11.8, -10.3, -8.8),
+  levels: by(-15, -13.8, -12.3, -10.8),
 };
 
 const BITE: Family = {

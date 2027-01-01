@@ -79,6 +79,9 @@ made of, and `combat-feedback`'s `sounds.blows` names the sound of every pair. T
 creature, name its material there; for a new material, add it to `packages/content/src/schema/blows.ts`
 and a row for each pair it makes. Content validation reports a pair without a sound.
 
+The recordings of blows load after the game's first frame, four at a time, so that nobody waits for
+them; a blow that lands sooner sounds with the plain `sounds.blow`.
+
 ## Out of scope for this document
 
 Run-time mixing (buses, ducking, the Dread meter's audio distortion, HRTF settings) belongs to the

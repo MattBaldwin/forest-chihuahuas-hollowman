@@ -424,193 +424,193 @@
       "url": "/assets/audio/foley/claw-player-chain-a.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2573
+      "bytes": 2584
     },
     "foley/claw-player-chain-a": {
       "url": "/assets/audio/foley/claw-player-chain-a.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1569
+      "bytes": 1547
     },
     "foley/claw-player-chain-b.aac": {
       "url": "/assets/audio/foley/claw-player-chain-b.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2588
+      "bytes": 2577
     },
     "foley/claw-player-chain-b": {
       "url": "/assets/audio/foley/claw-player-chain-b.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1661
+      "bytes": 1647
     },
     "foley/claw-player-chain-c.aac": {
       "url": "/assets/audio/foley/claw-player-chain-c.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2374
+      "bytes": 2359
     },
     "foley/claw-player-chain-c": {
       "url": "/assets/audio/foley/claw-player-chain-c.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1488
+      "bytes": 1446
     },
     "foley/claw-player-chain-d.aac": {
       "url": "/assets/audio/foley/claw-player-chain-d.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2504
+      "bytes": 2572
     },
     "foley/claw-player-chain-d": {
       "url": "/assets/audio/foley/claw-player-chain-d.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1595
+      "bytes": 1540
     },
     "foley/claw-player-heavy-a.aac": {
       "url": "/assets/audio/foley/claw-player-heavy-a.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2425
+      "bytes": 2394
     },
     "foley/claw-player-heavy-a": {
       "url": "/assets/audio/foley/claw-player-heavy-a.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1585
+      "bytes": 1528
     },
     "foley/claw-player-heavy-b.aac": {
       "url": "/assets/audio/foley/claw-player-heavy-b.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2507
+      "bytes": 2490
     },
     "foley/claw-player-heavy-b": {
       "url": "/assets/audio/foley/claw-player-heavy-b.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1707
+      "bytes": 1671
     },
     "foley/claw-player-heavy-c.aac": {
       "url": "/assets/audio/foley/claw-player-heavy-c.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2243
+      "bytes": 2217
     },
     "foley/claw-player-heavy-c": {
       "url": "/assets/audio/foley/claw-player-heavy-c.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1366
+      "bytes": 1297
     },
     "foley/claw-player-heavy-d.aac": {
       "url": "/assets/audio/foley/claw-player-heavy-d.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2760
+      "bytes": 2753
     },
     "foley/claw-player-heavy-d": {
       "url": "/assets/audio/foley/claw-player-heavy-d.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1659
+      "bytes": 1602
     },
     "foley/claw-player-kill-a.aac": {
       "url": "/assets/audio/foley/claw-player-kill-a.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2320
+      "bytes": 2222
     },
     "foley/claw-player-kill-a": {
       "url": "/assets/audio/foley/claw-player-kill-a.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1463
+      "bytes": 1419
     },
     "foley/claw-player-kill-b.aac": {
       "url": "/assets/audio/foley/claw-player-kill-b.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2282
+      "bytes": 2253
     },
     "foley/claw-player-kill-b": {
       "url": "/assets/audio/foley/claw-player-kill-b.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1422
+      "bytes": 1333
     },
     "foley/claw-player-kill-c.aac": {
       "url": "/assets/audio/foley/claw-player-kill-c.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2255
+      "bytes": 2175
     },
     "foley/claw-player-kill-c": {
       "url": "/assets/audio/foley/claw-player-kill-c.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1445
+      "bytes": 1350
     },
     "foley/claw-player-kill-d.aac": {
       "url": "/assets/audio/foley/claw-player-kill-d.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2269
+      "bytes": 2229
     },
     "foley/claw-player-kill-d": {
       "url": "/assets/audio/foley/claw-player-kill-d.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1476
+      "bytes": 1351
     },
     "foley/claw-player-light-a.aac": {
       "url": "/assets/audio/foley/claw-player-light-a.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2416
+      "bytes": 2409
     },
     "foley/claw-player-light-a": {
       "url": "/assets/audio/foley/claw-player-light-a.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1488
+      "bytes": 1476
     },
     "foley/claw-player-light-b.aac": {
       "url": "/assets/audio/foley/claw-player-light-b.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2508
+      "bytes": 2500
     },
     "foley/claw-player-light-b": {
       "url": "/assets/audio/foley/claw-player-light-b.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1596
+      "bytes": 1550
     },
     "foley/claw-player-light-c.aac": {
       "url": "/assets/audio/foley/claw-player-light-c.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2397
+      "bytes": 2415
     },
     "foley/claw-player-light-c": {
       "url": "/assets/audio/foley/claw-player-light-c.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1687
+      "bytes": 1678
     },
     "foley/claw-player-light-d.aac": {
       "url": "/assets/audio/foley/claw-player-light-d.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 2225
+      "bytes": 2234
     },
     "foley/claw-player-light-d": {
       "url": "/assets/audio/foley/claw-player-light-d.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 1345
+      "bytes": 1309
     },
     "foley/fist-body-chain-a.aac": {
       "url": "/assets/audio/foley/fist-body-chain-a.aac.m4a",
