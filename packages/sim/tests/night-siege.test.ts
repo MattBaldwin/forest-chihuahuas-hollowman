@@ -222,9 +222,17 @@ describe('the night’s wave and the camp fire (#394)', () => {
   );
 
   // Both ways into it: standing there all along, and stepping in from under a blow already begun.
-  it.each(WALKERS.map((e) => [e.id, e.ai.movesOnlyWhenUnseen] as const))(
-    '%s: nobody in the safe ground is struck at any fuel level, by a blow already begun either',
-    (kind, shy) => {
+  // One band of fuel levels per case (BANDS of them, each on its own siege), so a slow machine runs
+  // each in time; the blows begun are counted over all bands, in the last case.
+  const BANDS = 3;
+  const begunBy = new Map<string, number>();
+  it.each(
+    WALKERS.flatMap((e) =>
+      Array.from({ length: BANDS }, (_, band) => [e.id, e.ai.movesOnlyWhenUnseen, band] as const),
+    ),
+  )(
+    '%s: nobody in the safe ground is struck at any fuel level, by a blow already begun either (shy %s, band %i)',
+    (kind, shy, band) => {
       const { sim } = siege(
         kind,
         45,
@@ -252,15 +260,25 @@ describe('the night’s wave and the camp fire (#394)', () => {
       const winding = () =>
         members().some((e) => /ATTACK/.test(sim.snapshot().entities[e]!.combat?.action ?? ''));
       const most = FIRE.fullAtShare * sim.campfire!.state().fuelMax;
-      for (let fuel = most + STEP; fuel > 0; fuel -= STEP) {
+      const levels: number[] = [];
+      for (let fuel = most + STEP; fuel > 0; fuel -= STEP) levels.push(fuel);
+      const size = Math.ceil(levels.length / BANDS);
+      for (const fuel of levels.slice(band * size, (band + 1) * size)) {
         // Out in the dark until somebody swings, then in.
         for (let t = 0; t < 6 * TPS && !winding(); t++) tick(fuel, 0.8);
         if (winding()) begun++;
         for (let t = 0; t < 2 * TPS; t++) if (tick(fuel, -0.05) > 0) struckAt.add(fuel);
       }
       expect([...struckAt], 'fuel levels').toEqual([]);
+      begunBy.set(kind, (begunBy.get(kind) ?? 0) + begun);
+    },
+  );
+
+  it.each(WALKERS.map((e) => [e.id, e.ai.movesOnlyWhenUnseen] as const))(
+    '%s: over all its bands, blows were begun at him by the light (shy %s)',
+    (kind, shy) => {
       // (One that moves only unseen seldom gets to swing at somebody so near the light.)
-      if (!shy) expect(begun, 'blows begun').toBeGreaterThan(5);
+      if (!shy) expect(begunBy.get(kind) ?? 0, 'blows begun').toBeGreaterThan(5);
     },
   );
 
