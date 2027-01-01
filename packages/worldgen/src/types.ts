@@ -159,7 +159,9 @@ export interface WorldPrimitive {
   shape:
     | { type: 'CAPSULE'; halfHeight: number; radius: number }
     | { type: 'CYLINDER'; halfHeight: number; radius: number }
-    | { type: 'BOX'; halfExtents: { x: number; y: number; z: number } };
+    | { type: 'BOX'; halfExtents: { x: number; y: number; z: number } }
+    /** The convex shape round these points: x, y and z in turn, from `position`. */
+    | { type: 'HULL'; points: readonly number[] };
   position: { x: number; y: number; z: number };
   rotation: { x: number; y: number; z: number; w: number };
 }

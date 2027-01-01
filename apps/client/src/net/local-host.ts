@@ -631,6 +631,21 @@ const SPAWN_CAMP_CLEARANCE = 45;
 /** …but no further than this from the camp, where the light and the ground are kinder (m). */
 const SPAWN_MAX_RANGE = 130;
 
+/** What stands in the way on the ground, as circles: not what is low enough to step on. */
+function solidsOf(world: WorldData): { x: number; z: number; r: number }[] {
+  const out = world.blockers.map((b) => ({ x: b.x, z: b.z, r: b.radius }));
+  for (const { shape, position } of world.solids ?? []) {
+    if (shape.type !== 'HULL') continue;
+    let [r, top] = [0, 0];
+    for (let i = 0; i < shape.points.length; i += 3) {
+      r = Math.max(r, Math.hypot(shape.points[i]!, shape.points[i + 2]!));
+      top = Math.max(top, shape.points[i + 1]!);
+    }
+    if (top > 0.3) out.push({ x: position.x, z: position.z, r });
+  }
+  return out;
+}
+
 /**
  * Put the local player in front of a node of `kind` near the camp, facing it (−Z). A `container.`
  * kind stands them before a container of that kind (#37) instead.
@@ -651,11 +666,7 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   // The world's own heightmap: far from camp the physics ground may not be loaded yet.
   const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
   // Trunks, boulders and sites, to keep the player and the camera behind them in the open.
-  const solids: { x: number; z: number; r: number }[] = world.blockers.map((b) => ({
-    x: b.x,
-    z: b.z,
-    r: b.radius,
-  }));
+  const solids: { x: number; z: number; r: number }[] = solidsOf(world);
   const container = kind.startsWith('container.');
   const poi = kind.startsWith('poi.');
   // A container stands inside its point of interest, so the site's own circle is no obstacle;
@@ -744,11 +755,7 @@ function spawnBesideLog(sim: Sim, world: WorldData): void {
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
   const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
-  const solids: { x: number; z: number; r: number }[] = world.blockers.map((b) => ({
-    x: b.x,
-    z: b.z,
-    r: b.radius,
-  }));
+  const solids: { x: number; z: number; r: number }[] = solidsOf(world);
   for (let i = 0; i < world.trees.x.length; i++) {
     solids.push({ x: world.trees.x[i]!, z: world.trees.z[i]!, r: world.trees.radius[i]! });
   }

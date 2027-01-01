@@ -35,11 +35,62 @@ function rotate(
   };
 }
 
+/** How high (m) a hull may stand and still be stepped over: no path leads round it. */
+const STEPPED_OVER = 0.3;
+
+/** Whether paths go round it: all there is but low hulls, which every walker steps over (#483). */
+function inTheWay({ shape }: StaticPrimitive): boolean {
+  return shape.type !== 'HULL' || shape.points.some((v, i) => i % 3 === 1 && v > STEPPED_OVER);
+}
+
+/** The narrowest box round a hull, seen from above: along one of the ways between its points. */
+function hullFootprint(
+  points: readonly number[],
+  q: { x: number; y: number; z: number; w: number },
+  x: number,
+  z: number,
+): Footprint {
+  const at: { x: number; z: number }[] = [];
+  for (let i = 0; i < points.length; i += 3)
+    at.push(rotate(q, points[i]!, points[i + 1]!, points[i + 2]!));
+  let best = { area: Infinity, ux: 1, uz: 0, a0: 0, a1: 0, b0: 0, b1: 0 };
+  // Sixteen ways over a quarter turn: within three degrees of the narrowest.
+  for (let k = 0; k < 16; k++) {
+    const turn = (k * Math.PI) / 32;
+    const [ux, uz] = [Math.cos(turn), Math.sin(turn)];
+    let [a0, a1, b0, b1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const p of at) {
+      const [a, b] = [p.x * ux + p.z * uz, p.z * ux - p.x * uz];
+      a0 = Math.min(a0, a);
+      a1 = Math.max(a1, a);
+      b0 = Math.min(b0, b);
+      b1 = Math.max(b1, b);
+    }
+    const area = (a1 - a0) * (b1 - b0);
+    if (area < best.area) best = { area, ux, uz, a0, a1, b0, b1 };
+  }
+  let { ux, uz } = best;
+  const [a, b] = [(best.a0 + best.a1) / 2, (best.b0 + best.b1) / 2];
+  const [mx, mz] = [x + a * ux - b * uz, z + a * uz + b * ux];
+  let [half, radius] = [(best.a1 - best.a0) / 2, (best.b1 - best.b0) / 2];
+  if (half < radius) [half, radius, ux, uz] = [radius, half, -uz, ux];
+  const len = half - radius;
+  return {
+    ax: mx - ux * len,
+    az: mz - uz * len,
+    bx: mx + ux * len,
+    bz: mz + uz * len,
+    radius,
+    square: { x: ux, z: uz },
+  };
+}
+
 /** The footprint of one primitive (its shape's axis projected onto the ground). */
 export function footprintOf(p: StaticPrimitive): Footprint {
   const q = p.rotation ?? { x: 0, y: 0, z: 0, w: 1 };
   const { x, z } = p.position;
   const s = p.shape;
+  if (s.type === 'HULL') return hullFootprint(s.points, q, x, z);
   if (s.type === 'SPHERE') return { ax: x, az: z, bx: x, bz: z, radius: s.radius };
   if (s.type === 'BOX') {
     // Along its longer horizontal side, as wide as the shorter one.
@@ -101,7 +152,7 @@ export class FootprintIndex {
 
   constructor(primitives: readonly StaticPrimitive[], size = 8) {
     this.size = size;
-    for (const p of primitives) this.add(footprintOf(p));
+    for (const p of primitives) if (inTheWay(p)) this.add(footprintOf(p));
   }
 
   add(f: Footprint): void {

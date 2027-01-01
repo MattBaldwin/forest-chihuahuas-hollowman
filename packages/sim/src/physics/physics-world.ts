@@ -26,6 +26,8 @@ function primitiveShape(R: ReturnType<typeof requireRapier>, s: PrimitiveShape):
       return new R.Capsule(s.halfHeight, s.radius);
     case 'CYLINDER':
       return new R.Cylinder(s.halfHeight, s.radius);
+    case 'HULL':
+      return new R.ConvexPolyhedron(Float32Array.from(s.points), null);
   }
 }
 
@@ -41,9 +43,19 @@ export interface CharacterConfig {
   /** Highest step climbed automatically, and the minimum free width on top of it. */
   autostepMaxHeight: number;
   autostepMinWidth: number;
+  /**
+   * The width tried next by someone on the ground who gets no further. A log met head-on needs the
+   * narrow step; met at a slant, that much ahead is still its steep side, and they slid along it (#483).
+   */
+  autostepSlantWidth: number;
   /** Distance within which the character sticks to the ground when walking down slopes. */
   snapToGround: number;
 }
+
+/** Getting less than this much of the way they wanted, a walker is held up by something. */
+const HELD_UP = 0.9;
+/** And less than this much, they get nowhere. */
+const NOWHERE = 0.25;
 
 export const DEFAULT_CHARACTER: CharacterConfig = {
   radius: 0.35,
@@ -53,6 +65,7 @@ export const DEFAULT_CHARACTER: CharacterConfig = {
   minSlopeSlideRadians: (50 * Math.PI) / 180,
   autostepMaxHeight: 0.35,
   autostepMinWidth: 0.2,
+  autostepSlantWidth: 0.3,
   snapToGround: 0.3,
 };
 
@@ -221,6 +234,10 @@ export class PhysicsWorld {
       case 'CYLINDER':
         desc = R.ColliderDesc.cylinder(s.halfHeight, s.radius);
         break;
+      case 'HULL':
+        desc = R.ColliderDesc.convexHull(Float32Array.from(s.points));
+        if (!desc) throw new RangeError('A hull needs points that span a volume');
+        break;
     }
     desc.setTranslation(p.position.x, p.position.y, p.position.z);
     if (p.rotation) desc.setRotation(p.rotation);
@@ -340,6 +357,34 @@ export class PhysicsWorld {
       );
       move = this.controller.computedMovement();
       grounded = this.controller.computedGrounded();
+      const wanted = delta.x * delta.x + delta.z * delta.z;
+      const got = move.x * delta.x + move.z * delta.z;
+      if (got < HELD_UP * wanted) {
+        const { autostepMaxHeight: high, autostepMinWidth, autostepSlantWidth } = this.character;
+        this.controller.enableAutostep(high, autostepSlantWidth, false);
+        this.controller.computeColliderMovement(
+          slot.collider,
+          { x: delta.x, y: 0, z: delta.z },
+          undefined,
+          CHARACTER_MOVE_GROUPS,
+        );
+        this.controller.enableAutostep(high, autostepMinWidth, false);
+        const over = this.controller.computedMovement();
+        // Only for a step up: along a wall both come to the same.
+        if (
+          this.controller.computedGrounded() &&
+          over.y > move.y + 0.01 &&
+          over.x * delta.x + over.z * delta.z > got
+        ) {
+          move = over;
+          grounded = true;
+        }
+      }
+      // Up and not on: in a corner they would bob up and down for as long as they push.
+      if (move.y > 0.002 && move.x * delta.x + move.z * delta.z < NOWHERE * wanted) {
+        move = { x: 0, y: 0, z: 0 };
+        grounded = true;
+      }
     }
     if (!grounded) {
       // In the air, or the level move left the ground (off an edge, or down a slope steeper than
