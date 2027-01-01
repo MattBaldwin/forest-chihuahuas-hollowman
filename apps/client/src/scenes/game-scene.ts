@@ -2820,7 +2820,13 @@ export function createGameScene({
       vegetation?.sway(dt, atmosphere?.look.sky.daylight);
       if (!trial) vegetation?.update(viewWedge());
       if (!trial) scenery?.update(eye);
-      gathering?.update(eye, local, input.state.look.yaw);
+      // The guide's marks, out of a fight (#397): a marked node in reach takes Use when nothing is faced.
+      gathering?.update(
+        eye,
+        local,
+        input.state.look.yaw,
+        pings && !selectThreat(gameStore.getState()) ? pings.marked : undefined,
+      );
       placeInteractPrompt(local);
       placeFoeMark(local);
       placeGrowlSign(local);

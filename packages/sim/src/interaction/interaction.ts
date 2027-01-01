@@ -22,7 +22,7 @@ export interface TargetPlace {
   radius: number;
   /**
    * Used facing any way: a craft at a station the player stands at (#362), where the screen, not
-   * the view, picked it; a downed teammate or a pack on the ground within reach (#397).
+   * the view, picked it; a downed teammate, a pack on the ground or a resource node within reach (#397).
    */
   anyFacing?: boolean;
 }
@@ -113,6 +113,18 @@ export function createInteractions(deps: InteractionDeps): InteractionRuntime {
     return cos >= Math.cos(config.facingHalfAngle);
   }
 
+  /**
+   * A channel turns the body (never the look) to its target (#397), so a thing worked facing any
+   * way is worked face on. Standing still keeps the body's facing, so it stays turned.
+   */
+  function turnTo(eid: number, at: TargetPlace): void {
+    const dx = at.x - (c.Transform.x[eid] ?? 0);
+    const dz = at.z - (c.Transform.z[eid] ?? 0);
+    if (Math.hypot(dx, dz) < 1e-3) return;
+    // Forward is (−sin yaw, −cos yaw).
+    c.Transform.yaw[eid] = Math.atan2(-dx, -dz);
+  }
+
   function end(
     eid: number,
     channel: Channel,
@@ -175,6 +187,7 @@ export function createInteractions(deps: InteractionDeps): InteractionRuntime {
       health: c.Health.current[eid] ?? 0,
     };
     channels.set(eid, channel);
+    turnTo(eid, at);
     events.emit({
       type: 'INTERACTION_STARTED',
       tick,
