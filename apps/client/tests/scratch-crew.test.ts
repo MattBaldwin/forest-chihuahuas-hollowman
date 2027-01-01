@@ -18,8 +18,14 @@ const place = written as unknown as WorldStamp;
 const bounds = place.bounds!;
 const TPS = 20;
 const ME = 'ann';
-/** It keeps this near its owner, metres, all the walk long (its follow radius is 2.5, it runs beyond 6). */
-const KEEPS_WITHIN = 12;
+/**
+ * Nine tenths of the time it is within this of its owner, metres (#481: about 2 to 4 m walking,
+ * 6 at a run; its follow radius is 2.5), and never further than `KEEPS_WITHIN`.
+ */
+const MOSTLY_WITHIN = { walk: 4, run: 6 } as const;
+const KEEPS_WITHIN = 8;
+/** At least this share of the time it is in an upright phone's picture (its rig: 4.8 m behind, 19 degrees either side). */
+const IN_PICTURE = 0.5;
 /** Longest it may be further than it runs from and no nearer, seconds. */
 const STUCK_SECONDS = 3;
 
@@ -92,6 +98,9 @@ describe('the dog by the fire, from scratch (#481)', () => {
     let walked = 0;
     let placedBack = 0;
     let was = where(sim, body!.eid)!;
+    const gaps = { walk: [] as number[], run: [] as number[] };
+    let seen = 0;
+    let all = 0;
     for (const leg of legs) {
       for (let i = 0; i < TPS * 30; i++) {
         const me = sim.getPlayerMotion(ME)!;
@@ -105,6 +114,15 @@ describe('the dog by the fire, from scratch (#481)', () => {
         was = p;
         const gap = Math.hypot(p.x - after.x, p.z - after.z);
         far = Math.max(far, gap);
+        gaps[leg.run ? 'run' : 'walk'].push(gap);
+        // In an upright phone's picture: ahead of the camera 4.8 m behind them, within 17 degrees.
+        const fx = -Math.sin(yaw);
+        const fz = -Math.cos(yaw);
+        const rx = p.x - (after.x - fx * 4.8);
+        const rz = p.z - (after.z - fz * 4.8);
+        const along = rx * fx + rz * fz;
+        if (along > 2 && Math.abs(rz * fx - rx * fz) / along < Math.tan((17 * Math.PI) / 180)) seen++;
+        all++;
         // Stuck: further than it runs from its owner, and no nearer than it has been.
         if (gap > 6 && gap >= nearestAway - 0.05) stuck++;
         else stuck = 0;
@@ -114,6 +132,10 @@ describe('the dog by the fire, from scratch (#481)', () => {
     }
     expect(walked).toBeGreaterThan(200);
     expect(far).toBeLessThan(KEEPS_WITHIN);
+    const tenth = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(0.9 * (xs.length - 1))]!;
+    expect(tenth(gaps.walk)).toBeLessThanOrEqual(MOSTLY_WITHIN.walk);
+    expect(tenth(gaps.run)).toBeLessThanOrEqual(MOSTLY_WITHIN.run);
+    expect(seen / all).toBeGreaterThanOrEqual(IN_PICTURE);
     expect(longest).toBeLessThanOrEqual(STUCK_SECONDS);
     expect(placedBack).toBe(0);
     // One body all the way.
