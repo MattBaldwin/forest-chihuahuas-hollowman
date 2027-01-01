@@ -21,7 +21,12 @@ const FOES = [
   { ahead: 2.4, right: 1.6 },
 ];
 const TAPS = [0.8, 1.2, 1.6];
-const PAUSES = [undefined, 200, 900];
+/**
+ * What the enemies wait between two attacks (ms): as made, and what builds have been tuned to. With
+ * the Hollowed's run-up (#310) a blow meets the dodge at one picture in each (76, or 64), where it
+ * met three in a row at 71 to 73: 500 keeps more than three such cases to look at.
+ */
+const PAUSES = [undefined, 200, 500, 900];
 /** The dodge itself opens the feet to 0.75 (m). */
 const APART = 0.95;
 /** Standing hips are at 0.8, and a dodge takes them half of the way down (m). */
