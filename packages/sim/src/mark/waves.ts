@@ -104,6 +104,10 @@ export interface WaveDeps {
   readonly peaceEnds?: () => number | null;
   /** Whether a player is down now. */
   readonly anyDown?: () => boolean;
+  /** Whether packs come tonight (#486: `rules.packs`). Absent: no. */
+  readonly packsOn?: boolean;
+  /** How far into the night it is, seconds (#486). */
+  readonly nightSeconds?: () => number;
 }
 
 export interface WaveRuntime {
@@ -153,6 +157,12 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
   let due: number[] = [];
   /** Members sent away by mercy, not yet given a time to be replaced: the tick each was sent. */
   let owed: number[] = [];
+  /** Every pack's members (#486): none of them is of the wave's count, or replaced. */
+  const pack = new Set<number>();
+  /** The last pack, when it set out, and when the next may. */
+  const current = new Set<number>();
+  let packAt = -1;
+  let nextPackAt = Number.POSITIVE_INFINITY;
   /** Those of the wave counted as killed, and how many were replaced tonight. */
   const fallen = new Set<number>();
   let replaced = 0;
@@ -166,6 +176,9 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     due = [];
     owed = [];
     fallen.clear();
+    current.clear();
+    packAt = -1;
+    nextPackAt = Number.POSITIVE_INFINITY;
     replaced = 0;
     wanted = 0;
     if (!deps.enabled()) return;
@@ -218,6 +231,78 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     owed = still;
   };
 
+  /** Whether tonight's pack is about: one of it up and not leaving. */
+  const packAbout = () => {
+    for (const eid of current) if (deps.alive(eid) && !leaving.has(eid)) return true;
+    return false;
+  };
+
+  /**
+   * A pack (#486): a kind that comes several at once, as its own beat between the wave's attacks.
+   * From `fromNight` on, `firstAfterSeconds` into the night at the soonest and `gapSeconds` after
+   * the last pack was gone; only while the wave is short of its count (one down and not yet
+   * replaced), never with a full wave, and none in the night's last seconds. Those of it still
+   * about after `staySeconds` turn and go. While it is about, the wave's own wait.
+   */
+  const packs = (tick: number) => {
+    const p = rules.packs;
+    if (!p || !deps.packsOn) return;
+    const night = Math.max(1, deps.night?.() ?? 1);
+    if (night < p.fromNight) return;
+    const seconds = (ticks: number) => ticks * deps.dt;
+    if (packAt >= 0) {
+      if (seconds(tick - packAt) >= p.staySeconds) {
+        for (const eid of current) {
+          if (leaving.has(eid) || !deps.alive(eid)) continue;
+          leaving.add(eid);
+          const at = deps.position(eid);
+          if (!at) continue;
+          const wade = wades.get(eid) ?? 0;
+          const to = wayOut(camp, at, rules.leaveDistance, (x, z) => deps.walkable(x, z, wade));
+          deps.sendTo(eid, to.x, to.z);
+        }
+      }
+      if (packAbout()) return;
+      // Gone: the next may come after a while.
+      if (nextPackAt === Number.POSITIVE_INFINITY) {
+        const [lo, hi] = p.gapSeconds;
+        nextPackAt = tick + Math.round((lo + rng.next() * Math.max(0, hi - lo)) / deps.dt);
+      }
+    }
+    if ((deps.nightSeconds?.() ?? Infinity) < p.firstAfterSeconds) return;
+    if (packAt >= 0 && tick < nextPackAt) return;
+    if ((deps.nightLeft?.() ?? Infinity) <= (rules.replace?.notInLastSeconds ?? 40)) return;
+    let living = 0;
+    for (const eid of members) if (!pack.has(eid) && deps.alive(eid) && !fallen.has(eid)) living++;
+    if (living >= wanted) return;
+    // Which kind, how many, and where: all of them together, out of sight.
+    const total = p.kinds.reduce((s, k) => s + k.weight, 0);
+    let pick = rng.next() * total;
+    const kind = p.kinds.find((k) => (pick -= k.weight) < 0) ?? p.kinds[p.kinds.length - 1]!;
+    const def = deps.enemy(kind.enemy);
+    if (!def) return;
+    const at = pointFor(def);
+    if (!at) return;
+    current.clear();
+    const size = kind.early && night <= kind.early.throughNight ? kind.early.size : kind.size;
+    const n = size.min + Math.floor(rng.next() * (size.max - size.min + 1));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 2 * Math.PI;
+      const x = at.x + (i === 0 ? 0 : Math.cos(a) * 1.5);
+      const z = at.z + (i === 0 ? 0 : Math.sin(a) * 1.5);
+      const there = deps.walkable(x, z, def.ai.maxWadeDepth) ? { x, z } : at;
+      const yaw = Math.atan2(-(camp.x - there.x), -(camp.z - there.z));
+      const eid = deps.spawn(kind.enemy, there.x, there.z, yaw);
+      members.add(eid);
+      pack.add(eid);
+      current.add(eid);
+      wades.set(eid, def.ai.maxWadeDepth);
+      deps.summon(eid, camp.x, camp.z);
+    }
+    packAt = tick;
+    nextPackAt = Number.POSITIVE_INFINITY;
+  };
+
   /** A point it may appear at: out of sight, beyond every light, away from anyone out there. */
   const pointFor = (def: EnemyDef): { x: number; z: number } | null => {
     const players = deps.players();
@@ -263,13 +348,21 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     for (const eid of members) {
       if (!deps.exists(eid)) {
         // Gone before it was seen down (#482): it counts as killed all the same.
-        if (phase === 'NIGHT' && rules.replace && !fallen.has(eid) && !leaving.has(eid))
+        if (
+          phase === 'NIGHT' &&
+          rules.replace &&
+          !pack.has(eid) &&
+          !fallen.has(eid) &&
+          !leaving.has(eid)
+        )
           replaceLater(tick);
         // Its id may be given to another later.
         fallen.delete(eid);
         members.delete(eid);
         wades.delete(eid);
         leaving.delete(eid);
+        pack.delete(eid);
+        current.delete(eid);
       }
     }
     // By day, the wave is gone as soon as no one sees it.
@@ -280,6 +373,8 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
         members.delete(eid);
         wades.delete(eid);
         leaving.delete(eid);
+        pack.delete(eid);
+        current.delete(eid);
         deps.despawn(eid);
       }
       return;
@@ -291,17 +386,19 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     }
     if (phase === 'NIGHT' && rules.replace) {
       for (const eid of members) {
-        if (fallen.has(eid) || leaving.has(eid) || deps.alive(eid)) continue;
+        if (pack.has(eid) || fallen.has(eid) || leaving.has(eid) || deps.alive(eid)) continue;
         fallen.add(eid);
         replaceLater(tick);
       }
       settleOwed(tick);
       const late = (deps.nightLeft?.() ?? Infinity) <= rules.replace.notInLastSeconds;
       if (late) due = [];
-      else if (due.length > 0) {
+      // While a pack is about, the wave's own wait (#486): it is a beat of its own.
+      else if (due.length > 0 && !packAbout()) {
         // One sent away and still walking off is no longer of it.
         let living = 0;
-        for (const eid of members) if (deps.alive(eid) && !fallen.has(eid)) living++;
+        for (const eid of members)
+          if (!pack.has(eid) && deps.alive(eid) && !fallen.has(eid)) living++;
         // Up to the wave's count: never more of it about at once than the night brought. One
         // that cannot come yet waits for room.
         due.sort((a, b) => a - b);
@@ -312,9 +409,11 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
         }
       }
     }
+    if (phase === 'NIGHT') packs(tick);
     if (phase !== 'NIGHT' || queue.length === 0 || tick % every !== 0) return;
+    if (packAbout()) return;
     let living = 0;
-    for (const eid of members) if (deps.alive(eid)) living++;
+    for (const eid of members) if (!pack.has(eid) && deps.alive(eid)) living++;
     if (living >= rules.liveCap) return;
     const enemyId = queue[0] as string;
     const def = deps.enemy(enemyId);
@@ -337,7 +436,7 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     members: () => [...members],
     sentAway(eid, tick) {
       if (deps.phase() !== 'NIGHT' || !rules.replace) return;
-      if (!members.has(eid) || fallen.has(eid) || leaving.has(eid)) return;
+      if (!members.has(eid) || pack.has(eid) || fallen.has(eid) || leaving.has(eid)) return;
       fallen.add(eid);
       owed.push(tick);
     },
