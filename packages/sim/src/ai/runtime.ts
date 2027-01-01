@@ -350,6 +350,15 @@ const DEFENDS_BLOWS_WITHIN_SECONDS = 6;
 const DEFENDS_AFTER_TAUNT_SECONDS = 4;
 /** And only while its owner is in trouble: below this share of their health. */
 const DEFENDS_BELOW_HEALTH = 0.5;
+/**
+ * A crew's owner is never left alone in the fight (#465): after this long with no foe on him (within
+ * `ON_HIM` of him, or going for him) while foes fight his crew, the nearest fit one of them turns on
+ * him, and keeps to him while it is fit.
+ */
+const KEEP_ONE_AFTER_SECONDS = 1;
+const ON_HIM = 4;
+/** A foe drawn off him by a dog's defence is let go once it is this far from him, metres (#465). */
+const DRAWN_NO_FARTHER = 4;
 /** Another this near ahead is in its way (m), and one this far out from the fire is not in the row (#51). */
 const IN_THE_WAY = 2.2;
 const IN_ROW = 6;
@@ -434,6 +443,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   });
   /** When each owner's crew last sprang to their defence (#465). */
   const defendedAt = new Map<number, number>();
+  /** Since when each crew's owner has had no foe on him in a fight (#465: `keepOneOn`). */
+  const lullSince = new Map<number, number>();
   /** The ticks of the blows each foe landed lately, by owner: `${foe}:${owner}`. */
   const blowsOn = new Map<string, number[]>();
   deps.events.on('ENTITY_DAMAGED', (e) => {
@@ -448,7 +459,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     const f = brains.get(foe);
     const there = at(owner);
     // A rush out of the dark keeps to the player it is on till its first blow (#482).
-    if (!f || !there || f.leader !== null || f.rushOn) return;
+    // Nor the one foe kept on them (it is the fight they must face).
+    if (!f || !there || f.leader !== null || f.rushOn || (f.keptOn ?? null) === owner) return;
     // Its blows on them lately: the first is theirs to take.
     const key = `${foe}:${owner}`;
     const blows = (blowsOn.get(key) ?? []).filter(
@@ -485,7 +497,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     if (!best) return;
     defendedAt.set(owner, tick);
     blowsOn.delete(key);
-    f.drawnBy = { eid: best.eid, until: tick + ticksIn(DRAWS_FOR_SECONDS) };
+    f.drawnBy = { eid: best.eid, until: tick + ticksIn(DRAWS_FOR_SECONDS), off: owner };
     // It springs at the foe: a feint in, not a bite (the bites keep their turns).
     best.target = foe;
     best.awareness.set(foe, Math.max(best.awareness.get(foe) ?? 0, config.alertAwareness));
@@ -496,6 +508,93 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     }
     if (best.state !== 'CHASE' && best.state !== 'ATTACK') enter(best, 'CHASE');
   }
+  /**
+   * Nobody is left alone while his crew fights (#465): for each crew's owner in a fight, after
+   * `KEEP_ONE_AFTER_SECONDS` with no foe on him, the nearest fit foe in it turns on him and keeps
+   * to him (`keptOn`) while it is fit and he is up.
+   */
+  function keepOneOn(tick: number): void {
+    const crews = new Map<number, Set<number>>();
+    for (const o of brains.values()) {
+      if (o.leader === null) continue;
+      let s = crews.get(o.leader);
+      if (!s) crews.set(o.leader, (s = new Set()));
+      s.add(o.eid);
+    }
+    for (const b of brains.values()) {
+      const k = b.keptOn ?? null;
+      if (k !== null && (!crews.has(k) || !isTargetable(c, k) || !fitFor(b, k))) b.keptOn = null;
+    }
+    for (const [owner, crew] of crews) {
+      const there = at(owner);
+      if (!there || !isTargetable(c, owner)) {
+        lullSince.delete(owner);
+        continue;
+      }
+      let onHim = false;
+      let kept: Brain | null = null;
+      let pick: Brain | null = null;
+      let pickAt = Number.POSITIVE_INFINITY;
+      for (const b of brains.values()) {
+        if (b.leader !== null) continue;
+        if ((b.keptOn ?? null) === owner) kept = b;
+        const t = b.target;
+        const fighting = b.state === 'CHASE' || b.state === 'ATTACK';
+        if (!fighting || t === null || (t !== owner && !crew.has(t))) continue;
+        const p = at(b.eid);
+        if (!p) continue;
+        const d = Math.hypot(p.x - there.x, p.z - there.z);
+        if (d <= ON_HIM || t === owner) onHim = true;
+        if (fitFor(b, owner) && (d < pickAt || (d === pickAt && pick && b.eid < pick.eid))) {
+          pick = b;
+          pickAt = d;
+        }
+      }
+      if (kept) {
+        holdOn(kept, owner);
+        lullSince.delete(owner);
+        continue;
+      }
+      if (onHim || !pick) {
+        lullSince.delete(owner);
+        continue;
+      }
+      const since = lullSince.get(owner) ?? tick;
+      lullSince.set(owner, since);
+      if (tick - since < ticksIn(KEEP_ONE_AFTER_SECONDS)) continue;
+      lullSince.delete(owner);
+      pick.keptOn = owner;
+      holdOn(pick, owner);
+    }
+  }
+
+  /** Whether foe `b` may be the one kept on `owner`: up, hostile, fighting, not running or held. */
+  function fitFor(b: Brain, owner: number): boolean {
+    if (b.leader !== null || b.def.ai.temperament === 'GUARDED' || b.leaving) return false;
+    if (!isTargetable(c, b.eid) || !hostile(c, b.eid, owner)) return false;
+    if (b.state === 'FLEE' || b.state === 'RETREAT' || b.state === 'STUNNED') return false;
+    if (b.def.ai.fleeBelowHealth > 0 && view.healthShare(b.eid) <= b.def.ai.fleeBelowHealth)
+      return false;
+    // A rush out of the dark is already on the player it is on (#482).
+    return !b.rushOn;
+  }
+
+  /** The kept one goes for him: it knows where he is, whoever held it. */
+  function holdOn(b: Brain, owner: number): void {
+    const there = at(owner);
+    if (!there) return;
+    b.tauntedBy = null;
+    b.drawnBy = null;
+    b.awareness.set(owner, Math.max(b.awareness.get(owner) ?? 0, config.alertAwareness));
+    b.lastKnown = { x: there.x, z: there.z };
+    b.lastKnownAt = tickNow;
+    b.seenAt = tickNow;
+    if (b.target !== owner) {
+      b.target = owner;
+      if (b.state !== 'CHASE' && b.state !== 'ATTACK') enter(b, 'CHASE');
+    }
+  }
+
   deps.events.on('ENTITY_DAMAGED', (e) => {
     // Whoever strikes first has no more peace.
     if (e.sourceId !== null && e.sourceId !== e.entityId) peace.delete(e.sourceId);
@@ -1258,6 +1357,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   ): void {
     b.tauntedBy = null;
     if (b.leader !== null || b.def.ai.temperament === 'GUARDED') return;
+    // The one kept on a crew's owner: no taunt or draw takes it off him.
+    if ((b.keptOn ?? null) !== null) {
+      b.drawnBy = null;
+      return;
+    }
     let best = Number.POSITIVE_INFINITY;
     for (const t of taunters) {
       if (!hostile(c, b.eid, t.eid)) continue;
@@ -1277,7 +1381,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     }
     // Drawn off its target by a crew member defending its owner (#465): that member, for a while.
     const drawn = b.drawnBy;
-    if (drawn && tickNow < drawn.until && isTargetable(c, drawn.eid)) b.tauntedBy = drawn.eid;
+    const from = drawn?.off === undefined ? null : at(drawn.off);
+    const near = !from || Math.hypot(from.x - p.x, from.z - p.z) <= DRAWN_NO_FARTHER;
+    if (drawn && tickNow < drawn.until && isTargetable(c, drawn.eid) && near)
+      b.tauntedBy = drawn.eid;
     else b.drawnBy = null;
     const t = b.tauntedBy;
     if (t === null) return;
@@ -1417,6 +1524,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     for (const b of brains.values()) CombatControl.buttons[b.eid] = 0;
     takeTurns(brains.values(), turns);
     lookouts(tick);
+    keepOneOn(tick);
     // Crew members taunting (#465: a `GUARDIAN`): where they stand, and how far it reaches.
     const taunters: { eid: number; x: number; z: number; radius: number; seconds: number }[] = [];
     for (const b of brains.values()) {

@@ -286,7 +286,12 @@ export interface Brain {
    * A crew member drew this foe off its owner (#465: it sprang at the foe that struck them): the
    * foe goes for it, as for a taunt, till `until`.
    */
-  drawnBy?: { eid: number; until: number } | null;
+  drawnBy?: { eid: number; until: number; off?: number } | null;
+  /**
+   * The crew owner it keeps to (#465): the one foe left on him while the rest fight his dogs. No
+   * taunt or draw takes it off him while it is fit.
+   */
+  keptOn?: number | null;
   /** The crew member that last bit it, and when (#481): it turns on it now and then. */
   bitten?: { by: number; at: number } | null;
   /** The crew member its blow now under way is aimed at, instead of its target (#481). */
