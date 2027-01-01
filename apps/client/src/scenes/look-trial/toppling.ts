@@ -462,7 +462,10 @@ export class Toppling {
     const go = MathUtils.smoothstep(t, FEET_GO, LIMBS_LIE);
     from.setFromMatrixPosition(thigh.matrixWorld);
     // The foot stays where it stood, and the knee gives the way it was bent.
-    solveTwoBone(from, leg.long[0], leg.long[1], foot, leg.bend, knee, tipAt);
+    // (And up, as the hips come down behind it: a leg that lay the way its knee was bent had no way to
+    // bend it, and the knee dropped 18 cm in one picture.)
+    way3.copy(leg.bend).addScaledVector(UP, MathUtils.smoothstep(t, 0, LANDS.hips));
+    solveTwoBone(from, leg.long[0], leg.long[1], foot, way3, knee, tipAt);
     const bent = bends.copy(knee).sub(from).normalize();
     // Then the thigh goes the short way to where it lies, and the foot slides there over the ground.
     this.reach(from, this.to(lays.thigh, way3), leg.long[0], KNEE, knee);
