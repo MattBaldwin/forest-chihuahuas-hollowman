@@ -136,8 +136,10 @@ describe('the step out of the light (#482)', () => {
     },
   );
 
-  it('a rush out of the dark is at him, not at his dog nearer it, and on him till its first blow', () => {
-    for (const seed of ['pip-a', 'pip-b', 'pip-c']) {
+  // One night per case, so a slow machine runs each in time.
+  it.each(['pip-a', 'pip-b', 'pip-c'])(
+    'a rush out of the dark is at him, not at his dog nearer it, and on him till its first blow (%s)',
+    (seed) => {
       const n = night(1, seed, true);
       n.run(GATHERED);
       const pip = n.sim.crewBodies()[0]!.eid;
@@ -161,8 +163,8 @@ describe('the step out of the light (#482)', () => {
       // Until its first blow at him it does not turn to the dog.
       expect(onPip).toBe(0);
       expect(n.struck).toBeGreaterThan(before);
-    }
-  });
+    },
+  );
 
   it('the first one he sees run at him: on the first step-out the first to run comes from in front of him or his side', () => {
     let fronts = 0;
