@@ -606,7 +606,8 @@ export class LookTrial {
         );
       mesh.onAfterShadow = () => mesh.geometry.setDrawRange(0, count);
       this.root.add(mesh);
-      this.stand([mesh.geometry], { x, z, yaw, size: 1 });
+      const bedded = mesh.geometry.clone().translate(0, mesh.position.y - drawnHeight(x, z), 0);
+      this.stand([mesh.geometry], { x, z, yaw, size: 1 }, [bedded]);
       this.slabs.push({ x, z, yaw, w: len / 2, d: r, h: 2 * r, shaped: true });
     }
     yield;
@@ -693,9 +694,7 @@ export class LookTrial {
       const y = drawnHeight(p.x, p.z);
       q.setFromAxisAngle(up, p.yaw);
       if (o.tilt) {
-        lie(p.x, p.z, 0.4, slope)
-          .lerp(up, 1 - o.tilt)
-          .normalize();
+        leaning(p.x, p.z, o.tilt, slope);
         q.premultiply(t.setFromUnitVectors(up, slope));
       }
       m.compose(
@@ -1872,7 +1871,9 @@ export class LookTrial {
     yield;
     // By their own rolls: one stops at its shape, and that is the same on every device.
     split([...this.bedded], 4, stony).forEach((at, i) => {
-      this.shaped.push({ shapes: [boulder(`rock${i}`, 1)], at, sink: ROCK_SINK });
+      const lean = (o: Placed) => leaning(o.x, o.z, ROCK_TILT, new Vector3());
+      const lying = at.map((o) => ({ ...o, lean: lean(o) }));
+      this.shaped.push({ shapes: [boulder(`rock${i}`, 1)], at: lying, sink: ROCK_SINK });
       this.scatter(
         stones,
         this.levels((d) => boulder(`rock${i}`, d), [15, 28, 80]),
@@ -1880,7 +1881,7 @@ export class LookTrial {
         // Set to the slope, or the side downhill hangs out of the bank.
         {
           sink: ROCK_SINK,
-          tilt: 0.8,
+          tilt: ROCK_TILT,
           casters: [this.plain(boulder(`rock${i}`, 1), stones)],
         },
       );
@@ -2274,6 +2275,14 @@ function solid(g: BufferGeometry, mark = 1): BufferGeometry {
   const n = g.getAttribute('position').count;
   return g.setAttribute('aHold', new BufferAttribute(new Float32Array(n).fill(mark), 1));
 }
+/** How far a stone goes with the slope it lies on. */
+const ROCK_TILT = 0.8;
+/** Where the top points of what goes with the slope by a share of `much`. */
+const leaning = (x: number, z: number, much: number, out: Vector3) =>
+  lie(x, z, 0.4, out)
+    .lerp(UPRIGHT, 1 - much)
+    .normalize();
+const UPRIGHT = new Vector3(0, 1, 0);
 /** Straight up from the ground at (x, z), taken over `e` metres either way. */
 function lie(x: number, z: number, e: number, out: Vector3): Vector3 {
   return out
