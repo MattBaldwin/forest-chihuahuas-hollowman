@@ -10,6 +10,8 @@ interface Fighter {
   readonly swinging?: boolean;
   /** A light blow's own step has the feet (once #440 is in). */
   readonly steps?: boolean;
+  /** How it moves, by the rules (`CROUCH` for one). */
+  readonly mode?: string | null;
 }
 
 const views = new WeakMap<Object3D, () => Fighter | null>();
@@ -25,6 +27,12 @@ export function fights(model: Object3D): number {
   const own = root ? views.get(root)?.() : null;
   if (!own) return 0;
   return own.swinging || own.steps ? 1 : own.combatLayer.weight;
+}
+
+/** Whether a model's character is crouched, by the rules: at once, whatever its clips still show. */
+export function ducks(model: Object3D): boolean {
+  const root = model.parent?.parent;
+  return (root ? views.get(root)?.()?.mode : null) === 'CROUCH';
 }
 
 /** Whether a model's character is down. */

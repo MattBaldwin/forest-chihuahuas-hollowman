@@ -569,7 +569,14 @@ export class Soles extends InstancedMesh {
     const spread = Math.hypot(a.x - b.x, a.z - b.z) / 2 + 0.13;
     this.tread = follow(this.tread, spread, 0.8, 0.03);
     if (this.parent)
-      Object.assign(this.parent.userData, { stance: this.apart, tread: this.tread, low });
+      Object.assign(this.parent.userData, {
+        stance: this.apart,
+        tread: this.tread,
+        low,
+        // Where they are drawn, from where it stands: the body's shade lay by the clip's feet instead.
+        feetX: middle.x - this.parent.matrixWorld.elements[12]!,
+        feetZ: middle.z - this.parent.matrixWorld.elements[14]!,
+      });
     const apart = Math.abs((a.x - b.x) * sun.z - (a.z - b.z) * sun.x) / Math.hypot(sun.x, sun.z);
     const alone = MathUtils.lerp(0.6, 1, MathUtils.smoothstep(apart, 0, STREAKS.leg.wide * 0.8));
     this.casts.forEach(({ x, y, z }, i) => {

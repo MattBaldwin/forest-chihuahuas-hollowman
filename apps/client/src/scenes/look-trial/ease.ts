@@ -55,9 +55,12 @@ export class Ease {
     this.arms = arms;
   }
 
-  /** `stands`: how much of the pose is its to give (0 to 1); none on the move, in a crouch or a blow. */
-  step(stands: number, dt: number, fresh: boolean): void {
-    const rate = stands > this.much ? COMES : GOES;
+  /**
+   * `stands`: how much of the pose is its to give (0 to 1); none on the move, in a crouch or a blow.
+   * `comes`: how soon it is there (1/s).
+   */
+  step(stands: number, dt: number, fresh: boolean, comes = COMES): void {
+    const rate = stands > this.much ? comes : GOES;
     this.much = fresh ? 0 : MathUtils.damp(this.much, stands, rate, dt);
     if (this.much < 1e-3) this.much = 0;
     this.since = this.much > 0.5 ? this.since + dt : 0;

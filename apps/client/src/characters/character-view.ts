@@ -1,4 +1,4 @@
-import type { Vector3 } from 'three';
+import { Vector3 } from 'three';
 import type { PosesBody } from './flashlight-hold';
 import {
   type AnimationAction,
@@ -152,6 +152,8 @@ const UPPER_BODY_WEIGHT_MAX = 49;
 
 /** Scale a severed bone collapses to (not 0: a singular matrix breaks skinning normals). */
 const SEVERED_SCALE = 1e-4;
+/** Where its root stands, for its shade (scratch). */
+const footing = new Vector3();
 
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 export class CharacterView {
@@ -656,7 +658,20 @@ export class CharacterView {
       stance = 0,
       tread = 0,
       low = 0,
-    } = this.model.userData as Partial<Record<'stance' | 'tread' | 'low', number>>;
+      feetX,
+      feetZ,
+    } = this.model.userData as Partial<
+      Record<'stance' | 'tread' | 'low' | 'feetX' | 'feetZ', number>
+    >;
+    // (Feet drawn elsewhere than this pose has them: the shade goes there.)
+    if (feetX !== undefined && feetZ !== undefined) {
+      const [x, z] = [out.x, out.z];
+      this.root.getWorldPosition(footing);
+      out.x = footing.x + feetX;
+      out.z = footing.z + feetZ;
+      if (this.groundAt)
+        out.ground += (this.groundAt(out.x, out.z) ?? 0) - (this.groundAt(x, z) ?? 0);
+    }
     out.apart = stance;
     // In a sneak it keeps the size it says itself.
     out.radius += (tread - out.radius) * low;

@@ -238,9 +238,15 @@ const FOLLOWS: Way = {
   },
 };
 
+interface Spot {
+  readonly at: Vector3;
+  readonly turn: Quaternion;
+}
 /** One way up: its poses, and when each is reached; at the last of them it stands (seconds). */
 export interface WayUp {
   readonly poses: readonly Pose[];
+  /** Where the ankles are in each, in the model's own space. */
+  readonly feet: readonly Readonly<Record<Side, Spot>>[];
   readonly times: readonly number[];
 }
 /** Helped up where it lay; and at camp, once the picture is back (`WakeFade`). */
@@ -257,6 +263,25 @@ const STRAIGHTENS = 0.35;
 const HURRY = 3;
 
 type Pose = ReadonlyMap<string, { readonly at: Vector3; readonly turn: Quaternion }>;
+
+/**
+ * Its feet as it wakes at camp. One that bears weight stays where it stands, and the body comes over it;
+ * any other place is a step, up off the ground. (Bent from pose to pose, both slid under it as it rose.)
+ */
+const STEPS = {
+  /** In under it as its weight goes to the hand, the left one for good; then the right one after (seconds). */
+  L: [{ from: 1.05, to: 1.32, rise: 0.06 }],
+  R: [
+    { from: 1.24, to: 1.5, rise: 0.05 },
+    { from: 1.9, to: 2.4, rise: 0.09 },
+  ],
+} as const;
+/** How high any of a sole goes in one of them, toes as well (metres). */
+const TOES = 0.035;
+/** How far outside the first step of the right foot goes round (m). */
+const ROUND = 0.1;
+/** The pose the feet are under it in, from which on the left one bears it. */
+const STANDS = 3;
 
 /** The two ways up, from where a fall ends and from sitting at camp. Leaves `source` as it was. */
 export function waysUp(source: Object3D, fall: AnimationClip): readonly [WayUp, WayUp] {
@@ -345,8 +370,22 @@ export function waysUp(source: Object3D, fall: AnimationClip): readonly [WayUp, 
     // (It stays as it was until the picture is back.)
     { poses: [sat, sat, solve(LOOKS), solve(PUSHES), solve(HALF), solve(FOLLOWS)], times: WAKES },
   ] as const;
+  const back = source.matrixWorld.clone().invert();
+  const facing = source.getWorldQuaternion(new Quaternion()).invert();
+  const stood = (side: Side): Spot => {
+    const foot = bone(`Foot.${side}`);
+    const turn = foot.getWorldQuaternion(new Quaternion()).premultiply(facing);
+    return { at: place(foot).applyMatrix4(back), turn };
+  };
+  const all = ways.map((way) => ({
+    ...way,
+    feet: way.poses.map((pose) => {
+      put(pose);
+      return { L: stood('L'), R: stood('R') };
+    }),
+  })) as unknown as readonly [WayUp, WayUp];
   put(was);
-  return ways;
+  return all;
 }
 
 /**
@@ -474,6 +513,8 @@ export class Rising {
       last || i === 0 || poses[i] === poses[i + 1] ? ease : MathUtils.lerp(goes, ease, 0.15);
     live.length = 0;
     const lay = i === 0 && this.way === 0;
+    const wakes = this.way === 1;
+    if (wakes) this.over(hips.parent!, model, i, last ? 0 : k);
     hips.parent!.traverse((bone) => {
       const from = poses[lay ? 1 : i]!.get(bone.name);
       if (!from) return;
@@ -485,6 +526,7 @@ export class Rising {
       bone.position.lerp(to.at, k);
       bone.quaternion.slerp(to.turn, k);
     });
+    if (wakes) this.shifts(hips.parent!, model);
     if (this.way === 0) this.where(hips, model, 1 - MathUtils.smoothstep(t, times[1]!, times[3]!));
     lying.put(model, hips, 1);
     if (lay)
@@ -500,8 +542,105 @@ export class Rising {
         bone.quaternion.slerp(turn, k);
       }
     hips.parent!.updateMatrixWorld(true);
-    for (const s of ['L', 'R'] as const) this.clear(hips.parent!, s, last ? 1 - k : 1);
-    if (this.way === 1) this.leansOn(hips.parent!, t);
+    for (const s of ['L', 'R'] as const) {
+      const up = wakes && this.steps(hips.parent!, model, s, t);
+      this.clear(hips.parent!, s, up ? 0 : last ? 1 - k : 1, up || 0);
+    }
+    if (wakes) this.leansOn(hips.parent!, t);
+  }
+
+  /** Where its feet will stand, in the world; and where they were as it sat. */
+  private readonly own = { L: spot(), R: spot() };
+  private readonly sat = { L: spot(), R: spot() };
+  /** How far the body is moved, for the left foot to be where it will stand. */
+  private readonly shift = new Vector3();
+
+  /** Reads where it stands, before it is bent; and how far off a pose, `k` on from the `i`th, is from it. */
+  private over(root: Object3D, model: Object3D, i: number, k: number): void {
+    for (const s of ['L', 'R'] as const) {
+      const foot = root.getObjectByName(PropertyBinding.sanitizeNodeName(`Foot.${s}`))!;
+      this.own[s].at.setFromMatrixPosition(foot.matrixWorld);
+      foot.getWorldQuaternion(this.own[s].turn);
+    }
+    const { feet } = this.ways[1];
+    const from = feet[Math.max(i, STANDS)]!.L.at;
+    const to = feet[Math.min(Math.max(i + 1, STANDS), feet.length - 1)]!.L.at;
+    at.lerpVectors(from, to, k).applyMatrix4(model.matrixWorld);
+    this.shift.subVectors(this.own.L.at, at).setY(0);
+  }
+
+  private shifts(root: Object3D, model: Object3D): void {
+    model.updateWorldMatrix(true, false);
+    for (const bone of root.children) {
+      if (!/^(Hips|UpperLeg)/.test(bone.name)) continue;
+      at.copy(bone.position).applyMatrix4(root.matrixWorld).add(this.shift);
+      bone.position.copy(root.worldToLocal(at));
+    }
+  }
+
+  /** A foot to where it stands `t` seconds on, or to where it has got to on its way; how high it is to be at least. */
+  private steps(root: Object3D, model: Object3D, side: Side, t: number): number | false {
+    const [thigh, shin, foot] = ['UpperLeg', 'LowerLeg', 'Foot'].map((n) =>
+      root.getObjectByName(PropertyBinding.sanitizeNodeName(`${n}.${side}`))!,
+    ) as [Object3D, Object3D, Object3D];
+    const steps = STEPS[side];
+    const sat = this.sat[side];
+    if (t < WAKES[2]!) {
+      sat.at.setFromMatrixPosition(foot.matrixWorld);
+      foot.getWorldQuaternion(sat.turn);
+      return false;
+    }
+    // The right one's first place is behind it, on its ball.
+    const mid = this.ways[1].feet[STANDS]![side];
+    const under = side === 'L' ? this.own.L : behind;
+    if (side === 'R') {
+      const e = model.matrixWorld.elements;
+      a.copy(mid.at).applyMatrix4(model.matrixWorld);
+      c.copy(this.ways[1].feet[STANDS]!.L.at).applyMatrix4(model.matrixWorld);
+      behind.at.subVectors(this.own.L.at, c).setY(0).add(a);
+      behind.at.y += underfoot(behind.at.x, behind.at.z) - e[13]!;
+      behind.turn.copy(mid.turn).premultiply(model.getWorldQuaternion(turned));
+    }
+    const second = steps[1] && t >= steps[1].from ? steps[1] : null;
+    const { from, to, rise } = second ?? steps[0];
+    const [leaves, comes] = second ? [under, this.own[side]] : [sat, under];
+    const k = MathUtils.clamp((t - from) / (to - from), 0, 1);
+    at.lerpVectors(leaves.at, comes.at, MathUtils.smoothstep(k, 0.08, 0.92));
+    at.y += rise * Math.sin(Math.PI * k);
+    turned.copy(leaves.turn).slerp(comes.turn, MathUtils.smoothstep(k, 0, 1));
+    if (side === 'R' && !second && k > 0 && k < 1) {
+      // Round outside, its knee low: pulled straight back under the seat, folded up, that stood higher
+      // than the hips, and a trouser leg came out of the back beside the pack.
+      out.set(-1, 0, 0).applyQuaternion(root.getObjectByName('Hips')!.getWorldQuaternion(hipTurn));
+      out.setY(0).normalize();
+      at.addScaledVector(
+        out,
+        ROUND * MathUtils.smoothstep(k, 0, 0.35) * (1 - MathUtils.smoothstep(k, 0.5, 0.85)),
+      );
+      // (Its knee out and low, and then to the front, where it is once the foot is down.)
+      const comes = MathUtils.smoothstep(k, 0.55, 1);
+      front
+        .crossVectors(UP, out)
+        .multiplyScalar(comes)
+        .addScaledVector(UP, 0.65 * comes - 0.35);
+      front.addScaledVector(out, 1 - comes).normalize();
+      this.reach(thigh, shin, foot, MathUtils.smoothstep(k, 0, 0.35));
+    } else this.reach(thigh, shin, foot);
+    return k > 0 && k < 1 && TOES * Math.sin(Math.PI * k);
+  }
+
+  /** A leg to where its ankle is to be, `at`, its foot turned as `turned`; the knee where it was bent to, or `wide` of it to `front`. */
+  private reach(thigh: Object3D, shin: Object3D, foot: Object3D, wide = 0): void {
+    a.setFromMatrixPosition(thigh.matrixWorld);
+    b.setFromMatrixPosition(shin.matrixWorld);
+    c.setFromMatrixPosition(foot.matrixWorld);
+    bends.copy(b).sub(knee.copy(a).add(c).multiplyScalar(0.5));
+    if (wide) bends.normalize().lerp(front, wide);
+    solveTwoBone(a, a.distanceTo(b), b.distanceTo(c), at, bends, knee, ankle);
+    aimBone(thigh, a, b, knee);
+    aimBone(shin, knee, at.setFromMatrixPosition(foot.matrixWorld), ankle);
+    setWorldRotation(foot, turned);
+    foot.updateMatrixWorld(true);
   }
 
   private readonly held = new Vector3();
@@ -533,7 +672,7 @@ export class Rising {
    * On its way from one to the next a foot goes over the ground, not through it; and one that is all but
    * on it stands there, and does not hover over its own shade.
    */
-  private clear(root: Object3D, side: Side, much: number): void {
+  private clear(root: Object3D, side: Side, much: number, over: number): void {
     const [thigh, shin, foot] = ['UpperLeg', 'LowerLeg', 'Foot'].map((n) =>
       root.getObjectByName(PropertyBinding.sanitizeNodeName(`${n}.${side}`))!,
     ) as [Object3D, Object3D, Object3D];
@@ -542,27 +681,21 @@ export class Rising {
     // (The toes go on past the ball.)
     for (const along of [0, 1, 1.45]) {
       at.lerpVectors(heel, ball, along).applyMatrix4(foot.matrixWorld);
-      under = Math.max(under, underfoot(at.x, at.z) - at.y);
+      under = Math.max(under, underfoot(at.x, at.z) + over - at.y);
     }
     // (On its side it is as thick as this round the ankle.)
     at.setFromMatrixPosition(foot.matrixWorld);
     under = Math.max(under, underfoot(at.x, at.z) + 0.055 - at.y);
     if (under < 0) under *= (1 - MathUtils.smoothstep(-under, 0.05, 0.12)) * much;
     if (!under) return;
-    a.setFromMatrixPosition(thigh.matrixWorld);
-    b.setFromMatrixPosition(shin.matrixWorld);
-    c.setFromMatrixPosition(foot.matrixWorld);
     foot.getWorldQuaternion(turned);
-    bends.copy(b).sub(at.copy(a).add(c).multiplyScalar(0.5));
-    at.copy(c).y += under;
-    solveTwoBone(a, a.distanceTo(b), b.distanceTo(c), at, bends, knee, ankle);
-    aimBone(thigh, a, b, knee);
-    aimBone(shin, knee, at.setFromMatrixPosition(foot.matrixWorld), ankle);
-    setWorldRotation(foot, turned);
-    foot.updateMatrixWorld(true);
+    at.setFromMatrixPosition(foot.matrixWorld).y += under;
+    this.reach(thigh, shin, foot);
   }
 }
 
+const spot = () => ({ at: new Vector3(), turn: new Quaternion() });
+const behind = spot();
 const at = new Vector3();
 const a = new Vector3();
 const b = new Vector3();
@@ -571,6 +704,9 @@ const bends = new Vector3();
 const knee = new Vector3();
 const ankle = new Vector3();
 const turned = new Quaternion();
+const out = new Vector3();
+const front = new Vector3();
+const hipTurn = new Quaternion();
 
 const ACROSS = new Vector3(1, 0, 0);
 const UP = new Vector3(0, 1, 0);

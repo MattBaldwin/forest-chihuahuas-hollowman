@@ -352,7 +352,14 @@ export class Toppling {
     this.stands();
     const lay = this.onSide;
     // The hips: down like anything that falls, and along with the blow.
-    const x = drops(t, LANDS.hips);
+    // (They are on their way by the third picture: what is hit does not wait to fall.)
+    // (Out of a crouch there's half the way to go, and it goes as before.)
+    const stood = MathUtils.smoothstep(
+      this.start.y - underfoot(this.start.x, this.start.z),
+      0.6,
+      0.8,
+    );
+    const x = ahead(t, 0, LANDS.hips) ** (2 - 0.5 * stood);
     at.copy(this.start).addScaledVector(this.goes, x);
     const under = underfoot(at.x, at.z);
     at.y = MathUtils.lerp(this.start.y, under + 0.05, x);

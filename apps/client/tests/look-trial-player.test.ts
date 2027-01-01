@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
-import { MathUtils, MeshBasicMaterial, type Object3D, Vector3 } from 'three';
+import { MathUtils, MeshBasicMaterial, Object3D, Vector3 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
@@ -10,6 +10,7 @@ import { PLAYER_RIGS } from '../src/characters/rigs';
 import { createFlashlightModel, FLASHLIGHT_LENGTH } from '../src/engine/lighting/flashlight-model';
 import { readBody } from '../src/scenes/look-trial/body';
 import { Carriage } from '../src/scenes/look-trial/carriage';
+import { followFights } from '../src/scenes/look-trial/fighting';
 import { standOn } from '../src/scenes/look-trial/footing';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import {
@@ -227,6 +228,8 @@ async function led(
   carriage.parent = source;
   const view = new CharacterView(PLAYER_RIGS.FEMININE, source, clips);
   view.groundAt = ground;
+  // (A `PlayerView` holds it in a root of its own.)
+  followFights(new Object3D().add(view.root), () => view);
   view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'FEMININE' });
   const bones = new Map<string, Object3D>();
   const bone = (name: string) => {
@@ -795,6 +798,7 @@ describe("the look trial's player in motion", () => {
       for (const s of after)
         s.feet.forEach((foot, k) => {
           const last = after.at(-1)!.feet[k]!;
+          expect(Math.min(foot.y, s.heels[k]!.y)).toBeLessThan(0.02);
           expect(foot.y - last.y).toBeLessThan(0.005);
           expect(Math.hypot(foot.x - last.x, foot.z - last.z)).toBeLessThan(0.005);
         });
@@ -1080,6 +1084,155 @@ describe("the look trial's player in motion", () => {
       DT = 1 / 60;
     }
   });
+
+  // What the eye follows: a sole that bears weight stays where it is, one in the air is on its way
+  // somewhere, and one that goes somewhere is picked up for it.
+  const ends: Record<string, [(t: number) => LocomotionInput['mode'], number, number]> = {
+    'a jog ends': [() => 'WALK', 3.6, 1.6],
+    'a run ends': [() => 'SPRINT', 5.6, 1.6],
+    'a sneak ends': [() => 'CROUCH', 1.5, 1.6],
+    'it goes low out of a walk': [(t) => (t < 1.7 ? 'WALK' : 'CROUCH'), 1.5, 1.6],
+    'it goes low and gets up': [(t) => (t > 0.8 && t < 1.7 ? 'CROUCH' : 'WALK'), 0, 0],
+  };
+  it.each(
+    RATES.flatMap((rate) =>
+      Object.keys(ends).flatMap((way) => [0, 0.15].map((slope) => ({ rate, way, slope }))),
+    ),
+  )(
+    'neither glides nor hangs as $way, at $rate pictures a second, slope $slope',
+    async ({ rate, way, slope }) => {
+      const [mode, speed, from] = ends[way]!;
+      DT = 1 / rate;
+      try {
+        const faults: string[] = [];
+        for (const k of [0, 1, 2, 3, 4]) {
+          ground = (_x, z) => slope * z;
+          standOn(ground);
+          const stop = from + k * 0.13;
+          const shift = (t: number) => mode(from ? t - k * 0.13 : t);
+          const seen = await led(stop + 1.6 + (from ? 0 : 1.2), shift, (t) => ({
+            speed: speed * MathUtils.clamp(1 - (t - stop) / 0.12, 0, 1),
+            yaw: 0,
+          }));
+          const after = seen.filter((s) => s.at >= stop - 1e-6);
+          for (const i of [0, 1]) {
+            const where = `slope ${slope}, ${stop.toFixed(2)} s, foot ${i}`;
+            let [hangs, lift, since] = [0, 0, 0];
+            let stands: { x: number; z: number } | null = null;
+            let left = after[0]!.feet[i]!;
+            for (let n = 1; n < after.length; n++) {
+              const [was, is] = [after[n - 1]!, after[n]!];
+              const [ball, heel] = [is.feet[i]!, is.heels[i]!];
+              const up = Math.min(ball.y, heel.y);
+              const flat = Math.max(ball.y, heel.y) < 0.015;
+              const goes = Math.hypot(ball.x - was.feet[i]!.x, ball.z - was.feet[i]!.z);
+              const sinks = Math.abs(up - Math.min(was.feet[i]!.y, was.heels[i]!.y));
+              if (flat) {
+                const far = Math.hypot(ball.x - left.x, ball.z - left.z);
+                // (At 10 a second a whole step may fall between two pictures.)
+                const seen = since > 1 || rate > 10;
+                if (far > 0.15 && lift < (rate > 10 ? 0.03 : 0.025) && seen)
+                  faults.push(`${where}: goes ${far.toFixed(2)} m, ${lift.toFixed(3)} m up`);
+                stands ??= ball;
+                const slid = Math.hypot(ball.x - stands.x, ball.z - stands.z);
+                if (slid > 0.03 && lift < 0.015 && seen)
+                  faults.push(`${where}: slides ${slid.toFixed(3)} m at ${is.at.toFixed(2)}`);
+                if (lift >= 0.015 || !seen) stands = ball;
+                [left, lift, since] = [ball, 0, 0];
+              } else lift = Math.max(lift, ball.y, heel.y);
+              since++;
+              // In the air, and going nowhere.
+              if (up > 0.02 && goes < 0.15 * DT && sinks < 0.1 * DT) hangs += DT;
+              else hangs = 0;
+              if (hangs > 0.14)
+                faults.push(`${where}: hangs ${up.toFixed(3)} m up at ${is.at.toFixed(2)}`);
+            }
+          }
+        }
+        expect(faults).toEqual([]);
+      } finally {
+        DT = 1 / 60;
+        ground = drawnHeight;
+        standOn(ground);
+      }
+    },
+  );
+
+  it.each(
+    RATES.flatMap((rate) =>
+      (
+        [
+          ['WALK', 1.5],
+          ['CROUCH', 1.5],
+          ['WALK', 3.6],
+          ['SPRINT', 5.6],
+        ] as const
+      ).map(([mode, speed]) => ({ rate, mode, speed })),
+    ),
+  )(
+    'stands where it stopped, and sets no foot again: $mode at $speed m/s, $rate pictures a second',
+    async ({ rate, mode, speed }) => {
+      DT = 1 / rate;
+      ground = () => 0;
+      standOn(ground);
+      try {
+        const faults: string[] = [];
+        // (After a jog the front foot was set 20 cm back, when it had stood for half a second.)
+        for (let k = 0; k < 6; k++) {
+          const stop = 1.6 + k * 0.12;
+          const seen = await led(
+            stop + 2.2,
+            () => mode,
+            (t) => ({ speed: speed * MathUtils.clamp(1 - (t - stop) / 0.15, 0, 1), yaw: 0 }),
+          );
+          // How often a foot that stands is set elsewhere: each that leaves after the second has closed up.
+          const flat = (s: Seen, i: number) => Math.max(s.feet[i]!.y, s.heels[i]!.y) < 0.015;
+          const steps: string[] = [];
+          for (const i of [0, 1]) {
+            let stands: { x: number; z: number } | null = null;
+            let left = 0;
+            for (const s of seen.filter((s) => s.at > stop + 0.15 && flat(s, i))) {
+              const far = stands ? Math.hypot(s.feet[i]!.x - stands.x, s.feet[i]!.z - stands.z) : 0;
+              if (stands && far < 0.03) left = s.at;
+              else {
+                if (left > stop + 0.45)
+                  steps.push(`${(left - stop).toFixed(2)} s: ${far.toFixed(2)} m`);
+                [stands, left] = [s.feet[i]!, s.at];
+              }
+            }
+          }
+          if (steps.length) faults.push(`let go at ${stop.toFixed(2)}: ${steps.join(', ')}`);
+        }
+        expect(faults).toEqual([]);
+      } finally {
+        DT = 1 / 60;
+        ground = drawnHeight;
+        standOn(ground);
+      }
+    },
+  );
+
+  it.each(RATES)(
+    'gets up with its weight: no start at full speed, at %i a second',
+    async (rate) => {
+      DT = 1 / rate;
+      try {
+        const seen = await led(
+          2.6,
+          (t) => (t < 1.4 ? 'CROUCH' : 'IDLE'),
+          () => ({ speed: 0, yaw: 0 }),
+        );
+        const first = seen.findIndex((s) => s.at >= 1.4 - 1e-6);
+        const [from, to] = [seen[first - 1]!.hips, seen.at(-1)!.hips];
+        const rise = (n: number) => (seen[first - 1 + n]!.hips - from) / (to - from);
+        // (Half of it was in the first picture at 20 a second, and 18 % at 60.)
+        expect(rise(1)).toBeLessThan(4.5 * DT);
+        expect(rise(Math.ceil(0.7 / DT))).toBeGreaterThan(0.9);
+      } finally {
+        DT = 1 / 60;
+      }
+    },
+  );
 
   it('goes down into a crouch over eight pictures, not in a drop', async () => {
     for (const speed of [0, 1.5]) {
