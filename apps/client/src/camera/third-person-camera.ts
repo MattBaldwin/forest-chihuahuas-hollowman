@@ -366,9 +366,12 @@ export interface CameraInput {
 /**
  * How long the view takes to go over to a downed player's, and back on waking, s (#393). In a
  * sixth of a second the player shrank by a quarter within four frames of a film (the supervisor:
- * 0.4 to 0.6 s). The body is in the picture all the way.
+ * 0.4 to 0.6 s). Going down it is slower still: in half a second it read as the camera falling over
+ * (#484). The body is in the picture all the way.
  */
-export const DOWN_EASE_S = 0.5;
+export const DOWN_EASE_S = 1.5;
+const WAKE_EASE_S = 0.5;
+const UP_FROM_UNDER_S = 0.15;
 
 /**
  * Going down, the body's middle is kept at least this far inside the picture's edges (NDC, 1 the
@@ -378,6 +381,11 @@ export const DOWN_EASE_S = 0.5;
  * downhill; that edge now comes into the picture within 3 frames.
  */
 const BODY_IN_VIEW = 0.9;
+/**
+ * ... and before anybody lies there (`UP_FROM_UNDER_S`) the ground this far before it, towards the camera (m),
+ * is in the picture too: on a slope that falls away towards the camera it is well below the body.
+ */
+const GROUND_BEFORE = 0.8;
 
 export class ThirdPersonCamera {
   readonly camera: PerspectiveCamera;
@@ -410,6 +418,7 @@ export class ThirdPersonCamera {
   private stays = false;
   /** How far the boom is held level under a roof (0..1). */
   private readonly level = new Float64Array(2);
+  private readonly before = new Float64Array(1);
   /** How far off it is in a fight, of its resting distance, when nobody needs more room. */
   private readonly nearest = new Float64Array([DEFAULT_CAMERA.fightDistance]);
   /** Whether the standing view is still cut short by the roof they came out from under. */
@@ -541,7 +550,30 @@ export class ThirdPersonCamera {
     camera.quaternion.slerpQuaternions(this.upright, this.onBody, turn);
     camera.updateMatrixWorld();
     const p = this.bodyNdc.set(focus.x, focus.y + DOWNED_BODY_HEIGHT, focus.z).project(camera);
-    return p.z < 1 && Math.abs(p.x) <= BODY_IN_VIEW && Math.abs(p.y) <= BODY_IN_VIEW;
+    if (p.z >= 1 || Math.abs(p.x) > BODY_IN_VIEW || Math.abs(p.y) > BODY_IN_VIEW) return false;
+    const before = this.before[0]!;
+    if (Number.isNaN(before)) return true;
+    const soon = Math.min(1, (this.down * DOWN_EASE_S) / UP_FROM_UNDER_S);
+    this.groundBefore(focus, p).y = before;
+    p.project(camera);
+    return p.y >= -BODY_IN_VIEW - (1 - soon);
+  }
+
+  /** `out`: the spot on the ground before the body, towards the camera (its height is not set). */
+  private groundBefore(focus: Vec3, out: Vector3): Vector3 {
+    const { position } = this.camera;
+    const x = position.x - focus.x;
+    const z = position.z - focus.z;
+    const share = GROUND_BEFORE / Math.max(GROUND_BEFORE, Math.hypot(x, z));
+    return out.set(focus.x + x * share, focus.y, focus.z + z * share);
+  }
+
+  /** How high the ground is there (NaN: nobody knows). Once a picture. */
+  private lookBefore(focus: Vec3): void {
+    const { x, z } = this.groundBefore(focus, this.bodyNdc);
+    const top = focus.y + 2;
+    const far = this.collider?.castRay(x, top, z, 0, -1, 0, 4) ?? null;
+    this.before[0] = far === null ? Number.NaN : top - far;
   }
 
   /**
@@ -650,14 +682,24 @@ export class ThirdPersonCamera {
     // (at once the first time): the look's tilt capped, the lens centred, the aim on the body. At
     // once, the picture jumped up to most of the screen's height in a frame.
     const looked = input.pitch;
-    if (input.downed) downedView(input);
+    const { viewPitch: tilts } = this.active;
+    if (input.downed) downedView(input, tilts);
     const goal = input.downed ? 1 : 0;
     this.down = !this.set
       ? goal
-      : clamp(this.down + Math.sign(goal - this.down) * (dt / DOWN_EASE_S), 0, 1);
+      : clamp(
+          this.down +
+            Math.sign(goal - this.down) * (dt / (input.downed ? DOWN_EASE_S : WAKE_EASE_S)),
+          0,
+          1,
+        );
     if (Math.abs(this.down - goal) < 1e-9) this.down = goal;
     const downed = this.downEase();
-    input.pitch = looked + (Math.min(looked, DOWNED_MAX_PITCH) - looked) * downed;
+    // (Looking up at the sky it is under them: out of there it is quick.)
+    const level = Math.min(looked, 0);
+    const out = input.downed ? Math.min(1, (this.down * DOWN_EASE_S) / UP_FROM_UNDER_S) : 0;
+    const from = looked + (level - looked) * out;
+    input.pitch = from + (Math.min(level, DOWNED_MAX_PITCH - tilts) - from) * downed;
     if (this.portraitT !== this.portraitTarget) {
       const t = damp(this.portraitT, this.portraitTarget, PORTRAIT_BLEND_RATE, dt);
       this.blendTo(Math.abs(t - this.portraitTarget) < 1e-4 ? this.portraitTarget : t);
@@ -973,6 +1015,7 @@ export class ThirdPersonCamera {
         this.onBody.copy(this.camera.quaternion);
         // Going down, the aim turns at least as far as keeps the body well inside the picture (a
         // look tilted up at the sky, a fight's framing far to the side), and never back.
+        if (input.downed) this.lookBefore(input.focus);
         let turn = input.downed ? Math.max(downed, this.aimAhead) : downed;
         if (input.downed && !this.bodyInView(input.focus, turn)) {
           let lo = turn;
